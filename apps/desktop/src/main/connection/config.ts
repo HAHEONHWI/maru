@@ -12,13 +12,14 @@ import {
   type SaveResult,
 } from '../../shared/connection'
 
+/** `source` names where the token came from, or where the URL came from when there is no token. */
 export type GatewayConfig = { url: string; token: string | undefined; source: ConnectionSource }
 
 /** The subset of Electron's safeStorage this module uses. */
 export type SecretBox = {
-  isEncryptionAvailable(): boolean
-  encryptString(plain: string): Buffer
-  decryptString(encrypted: Buffer): string
+  isAsyncEncryptionAvailable(): Promise<boolean>
+  encryptStringAsync(plain: string): Promise<Buffer>
+  decryptStringAsync(encrypted: Buffer): Promise<{ result: string }>
 }
 
 export type SettingsFile = {
@@ -41,7 +42,7 @@ export type ConnectionConfig = {
   view(): ConnectionView
   /** The URL and token a save of this draft would use. A kept token never follows a new URL unless it was saved. */
   draftConfig(draft: ConnectionDraft): { url: string; token: string | undefined }
-  save(draft: ConnectionDraft): SaveResult
+  save(draft: ConnectionDraft): Promise<SaveResult>
   setStatus(status: ConnectionState): void
   /** Fires after every save, so saving also retries the connection. */
   onConfigChange(listener: () => void): () => void
@@ -58,13 +59,10 @@ export function resolveGateway(
   const envUrl = env['MARU_GATEWAY_URL'] || undefined
   const envToken = env['OPENCLAW_GATEWAY_TOKEN'] || undefined
   const url = envUrl ?? DEFAULT_GATEWAY_URL
-  if (envUrl || envToken) {
-    const token =
-      envToken ?? (isLoopbackUrl(url) ? tokenFromOpenclawConfig(readOpenclawConfig()) : undefined)
-    return { url, token, source: 'env' }
-  }
-  const token = isLoopbackUrl(url) ? tokenFromOpenclawConfig(readOpenclawConfig()) : undefined
-  return { url, token, source: token ? 'local-openclaw' : 'default' }
+  if (envToken) return { url, token: envToken, source: 'env' }
+  const local = isLoopbackUrl(url) ? tokenFromOpenclawConfig(readOpenclawConfig()) : undefined
+  if (local) return { url, token: local, source: 'local-openclaw' }
+  return { url, token: undefined, source: envUrl ? 'env' : 'default' }
 }
 
 export function tokenFromOpenclawConfig(text: string | null): string | undefined {
@@ -104,31 +102,36 @@ export function settingsFile(path: string): SettingsFile {
 
 type StoredFile = { version: 1; url: string; token: string | null }
 
-function loadSaved(deps: ConnectionConfigDeps): Saved | null {
+async function loadSaved(deps: ConnectionConfigDeps, secure: boolean): Promise<Saved | null> {
   const text = deps.file.read()
   if (!text) return null
+  let stored: Partial<StoredFile>
   try {
-    const stored = JSON.parse(text) as Partial<StoredFile>
-    if (typeof stored.url !== 'string' || gatewayUrlError(stored.url)) return null
-    if (typeof stored.token !== 'string') return { url: stored.url, token: undefined }
-    if (!deps.secrets.isEncryptionAvailable()) {
-      deps.log?.('secure storage is unavailable, so the saved Gateway token cannot be read')
-      return { url: stored.url, token: undefined }
-    }
-    return {
-      url: stored.url,
-      token: deps.secrets.decryptString(Buffer.from(stored.token, 'base64')),
-    }
+    stored = JSON.parse(text) as Partial<StoredFile>
   } catch {
     deps.log?.('the saved Gateway connection could not be read, so it is ignored')
     return null
+  }
+  if (typeof stored.url !== 'string' || gatewayUrlError(stored.url)) return null
+  if (typeof stored.token !== 'string') return { url: stored.url, token: undefined }
+  if (!secure) {
+    deps.log?.('secure storage is unavailable, so the saved Gateway token cannot be read')
+    return { url: stored.url, token: undefined }
+  }
+  try {
+    const { result } = await deps.secrets.decryptStringAsync(Buffer.from(stored.token, 'base64'))
+    return { url: stored.url, token: result }
+  } catch {
+    deps.log?.('the saved Gateway token could not be decrypted, so it is ignored')
+    return { url: stored.url, token: undefined }
   }
 }
 
 const INITIAL_STATUS: ConnectionState = { kind: 'connecting' }
 
-export function createConnectionConfig(deps: ConnectionConfigDeps): ConnectionConfig {
-  let saved = loadSaved(deps)
+export async function loadConnectionConfig(deps: ConnectionConfigDeps): Promise<ConnectionConfig> {
+  const secure = await deps.secrets.isAsyncEncryptionAvailable()
+  let saved = await loadSaved(deps, secure)
   let status = INITIAL_STATUS
   const configListeners = new Set<() => void>()
   const viewListeners = new Set<(view: ConnectionView) => void>()
@@ -142,7 +145,7 @@ export function createConnectionConfig(deps: ConnectionConfigDeps): ConnectionCo
       hasToken: config.token !== undefined,
       source: config.source,
       status,
-      canSaveToken: deps.secrets.isEncryptionAvailable(),
+      canSaveToken: secure,
     }
   }
 
@@ -170,25 +173,25 @@ export function createConnectionConfig(deps: ConnectionConfigDeps): ConnectionCo
     current,
     view,
     draftConfig,
-    save(draft) {
+    async save(draft) {
       const next = draftConfig(draft)
       const urlError = gatewayUrlError(next.url)
       if (urlError) return { ok: false, error: urlError }
-      if (next.token !== undefined && !deps.secrets.isEncryptionAvailable()) {
+      if (next.token !== undefined && !secure) {
         return {
           ok: false,
           error: 'This system has no secure storage, so the token cannot be saved.',
         }
       }
-      const stored: StoredFile = {
-        version: 1,
-        url: next.url,
-        token:
-          next.token === undefined
-            ? null
-            : deps.secrets.encryptString(next.token).toString('base64'),
-      }
       try {
+        const stored: StoredFile = {
+          version: 1,
+          url: next.url,
+          token:
+            next.token === undefined
+              ? null
+              : (await deps.secrets.encryptStringAsync(next.token)).toString('base64'),
+        }
         deps.file.write(`${JSON.stringify(stored, null, 2)}\n`)
       } catch (error) {
         return {

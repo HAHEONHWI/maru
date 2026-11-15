@@ -56,7 +56,7 @@ export function registerConnectionIpc({
   })
 
   ipc.handle(CONNECTION_CHANNELS.get, () => connection.view())
-  ipc.handle(CONNECTION_CHANNELS.save, (event, raw: unknown): SaveResult => {
+  ipc.handle(CONNECTION_CHANNELS.save, async (event, raw: unknown): Promise<SaveResult> => {
     if (!fromWindow(event.sender)) return { ok: false, error: 'Unknown sender.' }
     const draft = parseDraft(raw)
     return draft ? connection.save(draft) : { ok: false, error: INVALID_DRAFT }

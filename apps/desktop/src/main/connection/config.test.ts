@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import { DEFAULT_GATEWAY_URL } from '../../shared/connection'
-import { createConnectionConfig, resolveGateway, type SecretBox, type SettingsFile } from './config'
+import { loadConnectionConfig, resolveGateway, type SecretBox, type SettingsFile } from './config'
 
 const LOCAL_TOKEN = 'local-file-token'
 const SAVED_TOKEN = 'saved-remote-token'
@@ -9,9 +9,11 @@ const openclaw = () => JSON.stringify({ gateway: { auth: { token: LOCAL_TOKEN } 
 
 function fakeSecrets(available = true): SecretBox {
   return {
-    isEncryptionAvailable: () => available,
-    encryptString: (plain) => Buffer.from(`sealed:${[...plain].reverse().join('')}`),
-    decryptString: (sealed) => [...sealed.toString().replace(/^sealed:/, '')].reverse().join(''),
+    isAsyncEncryptionAvailable: async () => available,
+    encryptStringAsync: async (plain) => Buffer.from(`sealed:${[...plain].reverse().join('')}`),
+    decryptStringAsync: async (sealed) => ({
+      result: [...sealed.toString().replace(/^sealed:/, '')].reverse().join(''),
+    }),
   }
 }
 
@@ -27,7 +29,7 @@ function memoryFile(initial: string | null = null): SettingsFile & { text: strin
   }
 }
 
-function setup({
+async function setup({
   env = {},
   file = memoryFile(),
   secrets = fakeSecrets(),
@@ -36,7 +38,7 @@ function setup({
   file?: ReturnType<typeof memoryFile>
   secrets?: SecretBox
 } = {}) {
-  const config = createConnectionConfig({ file, secrets, env, readOpenclawConfig: openclaw })
+  const config = await loadConnectionConfig({ file, secrets, env, readOpenclawConfig: openclaw })
   return { config, file }
 }
 
@@ -75,10 +77,16 @@ describe('resolveGateway', () => {
       token: LOCAL_TOKEN,
       source: 'local-openclaw',
     })
-    expect(resolveGateway(null, { MARU_GATEWAY_URL: 'ws://localhost:18789' }, openclaw).token).toBe(
-      LOCAL_TOKEN,
-    )
-    expect(resolveGateway(null, { MARU_GATEWAY_URL: REMOTE }, openclaw).token).toBeUndefined()
+    expect(resolveGateway(null, { MARU_GATEWAY_URL: 'ws://localhost:18789' }, openclaw)).toEqual({
+      url: 'ws://localhost:18789',
+      token: LOCAL_TOKEN,
+      source: 'local-openclaw',
+    })
+    expect(resolveGateway(null, { MARU_GATEWAY_URL: REMOTE }, openclaw)).toEqual({
+      url: REMOTE,
+      token: undefined,
+      source: 'env',
+    })
   })
 
   it('has no token when the local config is missing, malformed, or lacks one', () => {
@@ -93,10 +101,10 @@ describe('resolveGateway', () => {
   })
 })
 
-describe('createConnectionConfig', () => {
-  it('saves the token encrypted and reads it back after a restart', () => {
-    const { config, file } = setup()
-    const saved = config.save({ url: REMOTE, token: { kind: 'replace', value: SAVED_TOKEN } })
+describe('loadConnectionConfig', () => {
+  it('saves the token encrypted and reads it back after a restart', async () => {
+    const { config, file } = await setup()
+    const saved = await config.save({ url: REMOTE, token: { kind: 'replace', value: SAVED_TOKEN } })
 
     expect(saved).toMatchObject({
       ok: true,
@@ -105,14 +113,14 @@ describe('createConnectionConfig', () => {
     expect(file.text).not.toContain(SAVED_TOKEN)
     expect(JSON.stringify(saved)).not.toContain(SAVED_TOKEN)
 
-    const restarted = setup({ file }).config
+    const restarted = (await setup({ file })).config
     expect(restarted.current()).toEqual({ url: REMOTE, token: SAVED_TOKEN, source: 'saved' })
   })
 
-  it('clears the saved token without falling back to the local one', () => {
-    const { config } = setup()
-    config.save({ url: DEFAULT_GATEWAY_URL, token: { kind: 'replace', value: SAVED_TOKEN } })
-    config.save({ url: DEFAULT_GATEWAY_URL, token: { kind: 'clear' } })
+  it('clears the saved token without falling back to the local one', async () => {
+    const { config } = await setup()
+    await config.save({ url: DEFAULT_GATEWAY_URL, token: { kind: 'replace', value: SAVED_TOKEN } })
+    await config.save({ url: DEFAULT_GATEWAY_URL, token: { kind: 'clear' } })
 
     expect(config.current()).toEqual({
       url: DEFAULT_GATEWAY_URL,
@@ -122,42 +130,44 @@ describe('createConnectionConfig', () => {
     expect(config.view().hasToken).toBe(false)
   })
 
-  it('keeps a saved token across a URL change, but never carries the local token to a new URL', () => {
-    const local = setup().config
+  it('keeps a saved token across a URL change, but never carries the local token to a new URL', async () => {
+    const local = (await setup()).config
     expect(local.draftConfig({ url: DEFAULT_GATEWAY_URL, token: { kind: 'keep' } }).token).toBe(
       LOCAL_TOKEN,
     )
     expect(local.draftConfig({ url: REMOTE, token: { kind: 'keep' } }).token).toBeUndefined()
 
-    local.save({ url: REMOTE, token: { kind: 'replace', value: SAVED_TOKEN } })
-    local.save({ url: 'wss://other.example.com', token: { kind: 'keep' } })
+    await local.save({ url: REMOTE, token: { kind: 'replace', value: SAVED_TOKEN } })
+    await local.save({ url: 'wss://other.example.com', token: { kind: 'keep' } })
     expect(local.current().token).toBe(SAVED_TOKEN)
   })
 
-  it('rejects a non-WebSocket URL and a token it cannot encrypt', () => {
+  it('rejects a non-WebSocket URL and a token it cannot encrypt', async () => {
     expect(
-      setup().config.save({ url: 'http://gateway.example.com', token: { kind: 'keep' } }),
+      await (
+        await setup()
+      ).config.save({ url: 'http://gateway.example.com', token: { kind: 'keep' } }),
     ).toEqual({
       ok: false,
       error: expect.stringContaining('ws://') as string,
     })
-    const insecure = setup({ secrets: fakeSecrets(false) })
+    const insecure = await setup({ secrets: fakeSecrets(false) })
     expect(
-      insecure.config.save({ url: REMOTE, token: { kind: 'replace', value: SAVED_TOKEN } }),
+      await insecure.config.save({ url: REMOTE, token: { kind: 'replace', value: SAVED_TOKEN } }),
     ).toMatchObject({ ok: false })
     expect(insecure.file.text).toBeNull()
     expect(insecure.config.view().canSaveToken).toBe(false)
   })
 
-  it('notifies for a reconnect on every save and pushes status changes to the view', () => {
-    const { config } = setup()
+  it('notifies for a reconnect on every save and pushes status changes to the view', async () => {
+    const { config } = await setup()
     const reconnect = vi.fn()
     const views = vi.fn()
     config.onConfigChange(reconnect)
     config.onViewChange(views)
 
-    config.save({ url: REMOTE, token: { kind: 'replace', value: SAVED_TOKEN } })
-    config.save({ url: REMOTE, token: { kind: 'keep' } })
+    await config.save({ url: REMOTE, token: { kind: 'replace', value: SAVED_TOKEN } })
+    await config.save({ url: REMOTE, token: { kind: 'keep' } })
     config.setStatus({ kind: 'connected', serverVersion: '2026.11.3' })
 
     expect(reconnect).toHaveBeenCalledTimes(2)
@@ -167,7 +177,9 @@ describe('createConnectionConfig', () => {
     expect(JSON.stringify(views.mock.calls)).not.toContain(SAVED_TOKEN)
   })
 
-  it('ignores a corrupt settings file', () => {
-    expect(setup({ file: memoryFile('{ not json') }).config.current().source).toBe('local-openclaw')
+  it('ignores a corrupt settings file', async () => {
+    expect((await setup({ file: memoryFile('{ not json') })).config.current().source).toBe(
+      'local-openclaw',
+    )
   })
 })

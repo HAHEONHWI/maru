@@ -3,7 +3,7 @@ import { join } from 'node:path'
 import { registerRuns } from './runs'
 import { startAssistant } from './assistant/ipc'
 import { startApprovals } from './approvals/connect'
-import { createConnectionConfig, readOpenclawConfig, settingsFile } from './connection/config'
+import { loadConnectionConfig, readOpenclawConfig, settingsFile } from './connection/config'
 import { registerConnectionIpc } from './connection/ipc'
 import { mainWindowOptions } from './window'
 
@@ -36,11 +36,11 @@ function createMainWindow(): void {
   }
 }
 
-void app.whenReady().then(() => {
+void app.whenReady().then(async () => {
   session.defaultSession.setPermissionRequestHandler((_webContents, _permission, callback) =>
     callback(false),
   )
-  const connection = createConnectionConfig({
+  const connection = await loadConnectionConfig({
     file: settingsFile(join(app.getPath('userData'), 'gateway-connection.json')),
     secrets: safeStorage,
     env: process.env,
