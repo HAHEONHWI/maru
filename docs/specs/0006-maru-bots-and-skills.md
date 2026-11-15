@@ -77,7 +77,7 @@ my-bot/
 | `instructions` 중 규칙·절차 | `workspace/AGENTS.md`, 반복 절차는 스킬 | 상태 보고(외부 알림) 블록은 버려요 |
 | `skills[]` (`name`, `description`, `instructions`) | `skills/<slug>/SKILL.md` + `CLAW.md`의 `skills: - path:` | 같은 이름은 하나로 합쳐요 |
 | `routines[]`, `trigger: schedule` | `automations[]` (`schedule: {cron, timezone}`, `session: isolated`, `message`, `enabled: false`) | `paused`와 상관없이 꺼진 상태 |
-| `routines[]`, 이벤트 트리거 (email, webhook, Slack 등) | `BOOTSTRAP.md`의 "직접 다시 만들 것" 목록 | Template에 대응 필드가 없어요 |
+| `routines[]`, 이벤트 트리거 (email, webhook, Slack 등) | OpenClaw hooks·webhooks로 변환 (가능하면 패키지에 포함) | 1:1이 안 되는 트리거는 `BOOTSTRAP.md`에 남기고 이유를 적어요 |
 | `routines[].skills` | 자동화 `message`에 스킬 이름 명시 | |
 | `apps[]` 중 `mcp_url` 있는 것 | `mcpServers` (URL만, 토큰 자리는 `${ENV}`) | 쿼리 문자열의 키는 지워요 |
 | `apps[]` 나머지 | `BOOTSTRAP.md`의 "연결할 앱" 목록 | |
@@ -112,8 +112,8 @@ my-bot/
    내부 호스트 이름, 이메일 주소, 학교·실명 같은 개인 식별자. 하나라도 걸리면 만들지 않아요.
 5. 공유 방법을 골라요.
    - **파일**: 결정적인 `.tgz` (같은 입력이면 같은 바이트).
-   - **링크**: 내 서버의 공유 경로(FUTURE F1)에 `.tgz`와 미리보기 페이지를 올려요. 언제든 끊을 수 있어요.
-   - **ClawHub 게시**: 사람이 직접 Publish를 눌러야 해요. 에이전트는 게시할 수 없어요 (스펙 0003 승인 필요).
+   - **링크**: **Maru Bot 전용** 공유 경로에 `.tgz`와 미리보기 페이지를 올려요. 노트·HTML 공개 공유(FUTURE F1)와는 다른 길이에요. 언제든 끊을 수 있어요.
+   - **ClawHub 게시** (선택): [ClawHub](https://clawhub.ai)는 OpenClaw 공식 스킬·템플릿 저장소예요. 사람이 직접 Publish를 눌러야 해요. 에이전트는 게시할 수 없어요 (스펙 0003 승인 필요).
 6. 받은 사람은 Maru 앱의 **Maru Bot 추가** 또는 `openclaw templates add <파일|@게시자/slug>`로 새 에이전트를
    만들어요. 같은 봇을 다시 추가하면 에이전트가 하나 더 생겨요.
 
@@ -147,11 +147,16 @@ my-bot/
   같은 패키지를 확인해요. `package.json`의 `maru` 필드가 거부되지 않는지도 이때 확인해요.
 - 공유 전 검사에 개인 경로나 이메일을 넣은 패키지가 거부되는지 확인해요.
 
+## 결정된 질문
+
+1. **OpenClaw Templates 정식 시점** — 아직 정하지 않아요. 그전까지는 Maru가 공개된 스키마대로 직접 만들고
+   검사해요. (ADR 0004)
+2. **Grok 이벤트 루틴** — OpenClaw hooks·webhooks로 **자동 변환**해요. 1:1이 안 되면 `BOOTSTRAP.md`에 남기고
+   이유를 적어요.
+3. **링크 공유** — 봇 패키지(`.tgz` + 미리보기)를 나누는 길이에요. 노트·문서 공개 공유(FUTURE F1)와 **합치지
+   않아요**.
+
 ## 열린 질문
 
-1. OpenClaw `templates` CLI와 `create-template` 스킬이 안정 릴리스에 들어오는 시점. 그전까지는 Maru가 공개된
-   스키마대로 직접 만들고 검사해요. (ADR 0004 결과)
-2. Grok 이벤트 루틴(email, webhook)을 OpenClaw hooks·webhooks로 자동 변환할지, 목록으로만 남길지.
-3. ClawHub 게시 계정과 게시자 이름을 무엇으로 할지.
-4. 링크 공유를 FUTURE F1 공유 경로와 합칠지, 별도 경로로 둘지.
-5. OpenBot ZIP 같은 다른 Grok 가져오기 형식도 지원할지.
+1. ClawHub에 올릴지, 올린다면 게시 계정·게시자 이름을 무엇으로 할지. (ClawHub = OpenClaw 스킬·템플릿 공개 저장소)
+2. OpenBot ZIP 같은 다른 Grok 가져오기 형식도 지원할지.
