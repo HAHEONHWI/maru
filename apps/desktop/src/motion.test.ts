@@ -1,8 +1,8 @@
 import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 
-const motionCss = readFileSync(new URL('./motion.css', import.meta.url), 'utf8')
-const tokensCss = readFileSync(new URL('./tokens.css', import.meta.url), 'utf8')
+const motionCss = readFileSync(new URL('./renderer/assistant/motion.css', import.meta.url), 'utf8')
+const tokensCss = readFileSync(new URL('./renderer/assistant/tokens.css', import.meta.url), 'utf8')
 
 describe('motion system', () => {
   it('defines the shared duration and easing tokens', () => {
@@ -23,7 +23,7 @@ describe('motion system', () => {
     expect(motionCss).toContain('animation-duration: 0.01ms !important')
     expect(motionCss).toContain('animation-iteration-count: 1 !important')
     expect(motionCss).toContain('transition-duration: 0.01ms !important')
-    expect(motionCss).toContain('.work[data-run=\'running\'] .work-toggle > span:first-child')
+    expect(motionCss).toContain(".work[data-run='running'] .work-toggle > span:first-child")
     expect(motionCss).toContain('background-image: none')
   })
 
