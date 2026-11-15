@@ -18,7 +18,5 @@ export function filterSessionList<T extends { key: string }>(
 ): T[] {
   if (options.showTestSessions) return sessions
   const openKey = options.openSessionKey ?? null
-  return sessions.filter(
-    (session) => !isTestSessionKey(session.key) || session.key === openKey,
-  )
+  return sessions.filter((session) => !isTestSessionKey(session.key) || session.key === openKey)
 }
