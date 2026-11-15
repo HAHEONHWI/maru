@@ -15,6 +15,8 @@ export type ConnectionView = {
   status: ConnectionState
   /** False when the OS offers no secure storage, so secrets cannot be saved. */
   canSaveToken: boolean
+  /** This install's device id, a hash of its public key. */
+  deviceId: string
 }
 
 /** A write-only edit of a stored secret. */
@@ -31,7 +33,7 @@ export type TestResult =
   | { kind: 'ok'; serverVersion: string }
   | { kind: 'auth-failed'; reason: string }
   | { kind: 'access-rejected'; reason: string }
-  | { kind: 'pairing-required'; requestId: string | null }
+  | { kind: 'pairing-required'; requestId: string | null; deviceId: string }
   | { kind: 'unreachable'; reason: string }
   | { kind: 'invalid'; reason: string }
 

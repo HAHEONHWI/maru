@@ -1,4 +1,4 @@
-import { readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import type { CloudflareAccessCredentials } from '@chaeyn/maru-openclaw-bridge'
@@ -14,13 +14,14 @@ import {
   type TokenChange,
 } from '../../shared/connection'
 
-/** `source` names where the token came from, or where the URL came from when there is no token. */
-export type GatewayConfig = {
+export type GatewayTarget = {
   url: string
   token: string | undefined
   cloudflareAccess: CloudflareAccessCredentials | undefined
-  source: ConnectionSource
 }
+
+/** `source` names where the token came from, or where the URL came from when there is no token. */
+export type GatewayConfig = GatewayTarget & { source: ConnectionSource }
 
 /** The subset of Electron's safeStorage this module uses. */
 export type SecretBox = {
@@ -54,6 +55,7 @@ export type ConnectionConfigDeps = {
   secrets: SecretBox
   env: Record<string, string | undefined>
   readOpenclawConfig: () => string | null
+  deviceId: string
   log?: (message: string) => void
 }
 
@@ -61,11 +63,7 @@ export type ConnectionConfig = {
   current(): GatewayConfig
   view(): ConnectionView
   /** The URL and secrets a save of this draft would use. A kept secret never follows a new URL unless it was saved. */
-  draftConfig(draft: ConnectionDraft): {
-    url: string
-    token: string | undefined
-    cloudflareAccess: CloudflareAccessCredentials | undefined
-  }
+  draftConfig(draft: ConnectionDraft): GatewayTarget
   save(draft: ConnectionDraft): Promise<SaveResult>
   setStatus(status: ConnectionState): void
   /** Fires after every save, so saving also retries the connection. */
@@ -147,8 +145,10 @@ export function settingsFile(path: string): SettingsFile {
       }
     },
     write(text) {
-      rmSync(path, { force: true })
-      writeFileSync(path, text, { mode: 0o600 })
+      const temp = `${path}.${String(process.pid)}.tmp`
+      rmSync(temp, { force: true })
+      writeFileSync(temp, text, { mode: 0o600 })
+      renameSync(temp, path)
     },
   }
 }
@@ -250,6 +250,7 @@ export async function loadConnectionConfig(deps: ConnectionConfigDeps): Promise<
       source: config.source,
       status,
       canSaveToken: secure,
+      deviceId: deps.deviceId,
     }
   }
 

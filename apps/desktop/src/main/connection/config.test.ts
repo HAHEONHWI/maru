@@ -45,7 +45,13 @@ async function setup({
   file?: ReturnType<typeof memoryFile>
   secrets?: SecretBox
 } = {}) {
-  const config = await loadConnectionConfig({ file, secrets, env, readOpenclawConfig: openclaw })
+  const config = await loadConnectionConfig({
+    file,
+    secrets,
+    env,
+    readOpenclawConfig: openclaw,
+    deviceId: 'test-device-id',
+  })
   return { config, file }
 }
 

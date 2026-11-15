@@ -7,17 +7,19 @@ import {
   type TokenChange,
 } from '../../shared/connection'
 import {
+  shortDeviceCode,
   SOURCE_LABEL,
   statusSummary,
   testSummary,
   useConnectionView,
   type Summary,
 } from './connection'
+import { PairingHint } from './Pairing'
 import { Group, Row } from './ui'
 
-function StatusLine({ summary, live }: { summary: Summary; live?: boolean }) {
+function StatusLine({ summary }: { summary: Summary }) {
   return (
-    <p className="status-line" data-tone={summary.tone} role={live ? 'status' : undefined}>
+    <p className="status-line" data-tone={summary.tone}>
       <span className="status-line-dot" aria-hidden="true" />
       {summary.text}
     </p>
@@ -126,6 +128,7 @@ function Form({ api, view }: { api: ConnectionApi; view: ConnectionView }) {
   const [busy, setBusy] = useState<'test' | 'save' | null>(null)
   const [result, setResult] = useState<Summary | null>(null)
 
+  const live = statusSummary(view.status)
   const urlError = gatewayUrlError(url.trim())
   const incomplete =
     (token.kind === 'replace' && token.value.trim() === '') ||
@@ -248,10 +251,19 @@ function Form({ api, view }: { api: ConnectionApi; view: ConnectionView }) {
           {busy === 'save' ? 'Saving…' : 'Save'}
         </button>
       </div>
-      {result && <StatusLine summary={result} live />}
+      {result && (
+        <div role="status">
+          <StatusLine summary={result} />
+          {result.pairing && <PairingHint pairing={result.pairing} />}
+        </div>
+      )}
       <Group title="Status">
         <Row label="Live connection" description="What Maru sees right now.">
-          <StatusLine summary={statusSummary(view.status)} />
+          <StatusLine summary={live} />
+        </Row>
+        {live.pairing && <PairingHint pairing={live.pairing} />}
+        <Row label="This device" description="Listed by openclaw devices list on the Gateway host.">
+          <span className="device-code">{shortDeviceCode(view.deviceId)}</span>
         </Row>
       </Group>
     </>

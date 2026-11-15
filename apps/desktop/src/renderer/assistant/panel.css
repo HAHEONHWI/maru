@@ -2460,6 +2460,48 @@
   background: var(--danger);
 }
 
+.pairing-hint {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-1);
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+}
+
+.status-line + .pairing-hint {
+  margin: var(--space-2) 0 0 calc(var(--space-1) + var(--size-dot) + var(--space-2));
+}
+
+.settings-card > .pairing-hint {
+  padding: var(--space-3) var(--space-4);
+  border-top: var(--hairline) solid var(--border);
+}
+
+.settings-card > .pairing-hint + .settings-row {
+  border-top: var(--hairline) solid var(--border);
+}
+
+.new-chat .pairing-hint {
+  align-items: center;
+}
+
+.approve-command,
+.device-code {
+  color: var(--text);
+  font-family: var(--font-mono);
+  font-size: var(--text-sm);
+}
+
+/* One click selects the whole command for copying. */
+.approve-command {
+  padding: var(--space-1) var(--space-2);
+  border-radius: var(--radius-sm);
+  background: var(--code-inline-bg);
+  overflow-wrap: anywhere;
+  user-select: all;
+}
+
 .new-chat .text-button {
   margin-top: var(--space-3);
 }

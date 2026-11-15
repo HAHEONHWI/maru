@@ -22,12 +22,18 @@ function messageOf(error: unknown): string {
 }
 
 // The bridge's error classes can load twice (source alias and built package), so match on shape.
-function classify(error: unknown): TestResult {
-  const fields = (error ?? {}) as { name?: unknown; detailCode?: unknown; requestId?: unknown }
+function classify(error: unknown, deviceId: string): TestResult {
+  const fields = (error ?? {}) as {
+    name?: unknown
+    detailCode?: unknown
+    requestId?: unknown
+    deviceId?: unknown
+  }
   if (fields.name === 'PairingRequiredError') {
     return {
       kind: 'pairing-required',
       requestId: typeof fields.requestId === 'string' ? fields.requestId : null,
+      deviceId: typeof fields.deviceId === 'string' ? fields.deviceId : deviceId,
     }
   }
   const detailCode = typeof fields.detailCode === 'string' ? fields.detailCode : null
@@ -45,6 +51,7 @@ function classify(error: unknown): TestResult {
 /** Opens a throwaway connection with the given settings and reports how it went. */
 export async function probeGateway(
   createBridge: () => ProbeBridge,
+  deviceId: string,
   timeoutMs = PROBE_TIMEOUT_MS,
 ): Promise<TestResult> {
   let bridge: ProbeBridge
@@ -71,7 +78,7 @@ export async function probeGateway(
     const info = await bridge.connect({ signal: controller.signal })
     return { kind: 'ok', serverVersion: info.serverVersion }
   } catch (error) {
-    return classify(error)
+    return classify(error, deviceId)
   } finally {
     clearTimeout(timer)
     off()

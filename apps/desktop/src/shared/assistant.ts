@@ -10,7 +10,7 @@ export type ConnectionState =
   | { kind: 'connecting' }
   | { kind: 'connected'; serverVersion: string }
   | { kind: 'reconnecting'; retryInMs: number | null }
-  | { kind: 'pairing-required'; requestId: string | null }
+  | { kind: 'pairing-required'; requestId: string | null; deviceId: string }
   | { kind: 'unavailable'; reason: string }
 
 export type AgentStatus = 'working' | 'idle' | 'needs-user' | 'error'

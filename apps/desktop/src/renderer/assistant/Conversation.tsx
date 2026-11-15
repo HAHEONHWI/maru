@@ -3,7 +3,7 @@ import { useMemo, useRef, useState, type DragEvent } from 'react'
 import type { Agent, ConnectionState, Session } from '../../shared/assistant'
 import { Avatar } from './Avatar'
 import { Composer, type ComposerHandle } from './Composer'
-import { statusSummary } from './connection'
+import { PAIRING_TITLE, statusSummary } from './connection'
 import { useAssistant, useAssistantState, useNow, usePortalContainer } from './context'
 import { formatAge } from './format'
 import { Icon } from './icons'
@@ -20,6 +20,7 @@ import {
   type AssistantState,
 } from './store'
 import { Thread } from './Thread'
+import { PairingHint } from './Pairing'
 import { IconButton } from './ui'
 import { subagentCountLabel } from './work'
 
@@ -45,19 +46,35 @@ function ConnectionBanner({
   )
 }
 
-function ConnectEmptyState({ onOpenConnection }: { onOpenConnection(): void }) {
+function ConnectEmptyState({
+  connection,
+  onOpenConnection,
+}: {
+  connection: ConnectionState
+  onOpenConnection(): void
+}) {
+  const pairing = connection.kind === 'pairing-required' ? connection : null
   return (
     <div className="new-chat">
       <Icon name="globe" size={28} />
-      <h2 className="page-title">Connect to your Gateway</h2>
-      <p className="page-subtitle">
-        Agents appear here once Maru reaches your OpenClaw Gateway. Set its URL and token in
-        Connection settings.
-      </p>
+      {pairing ? (
+        <>
+          <h2 className="page-title">{PAIRING_TITLE}</h2>
+          <PairingHint pairing={pairing} />
+        </>
+      ) : (
+        <>
+          <h2 className="page-title">Connect to your Gateway</h2>
+          <p className="page-subtitle">
+            Agents appear here once Maru reaches your OpenClaw Gateway. Set its URL and token in
+            Connection settings.
+          </p>
+        </>
+      )}
       <button
         type="button"
         className="text-button"
-        data-variant="primary"
+        data-variant={pairing ? undefined : 'primary'}
         onClick={onOpenConnection}
       >
         Open Connection settings
@@ -262,7 +279,9 @@ export function Conversation({ onOpenConnection }: { onOpenConnection(): void })
     state.index.connection.kind !== 'connected' &&
     state.index.connection.kind !== 'connecting'
   ) {
-    body = <ConnectEmptyState onOpenConnection={onOpenConnection} />
+    body = (
+      <ConnectEmptyState connection={state.index.connection} onOpenConnection={onOpenConnection} />
+    )
   } else if (!view) {
     body = (
       <div className="center-note">

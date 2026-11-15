@@ -642,7 +642,7 @@ describe('parseSendInput', () => {
 describe('toConnection', () => {
   it('surfaces the pause detail code as the unavailable reason', () => {
     expect(
-      toConnection({ kind: 'paused', detailCode: 'AUTH_TOKEN_MISMATCH', reason: 'x' }),
+      toConnection({ kind: 'paused', detailCode: 'AUTH_TOKEN_MISMATCH', reason: 'x' }, 'dev-1'),
     ).toEqual({ kind: 'unavailable', reason: 'AUTH_TOKEN_MISMATCH' })
   })
 })

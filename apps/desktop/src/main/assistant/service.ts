@@ -12,7 +12,7 @@ import {
   type SendResult,
   type Subagent,
 } from '../../shared/assistant'
-import { backoffDelay } from './backoff'
+import { backoffDelay } from '../connection/backoff'
 import {
   parseAgentFrame,
   parseAgents,
@@ -49,6 +49,8 @@ export type Clock = {
 
 export type AssistantServiceDeps = {
   createBridge: () => GatewayBridge
+  /** Shown while pairing when the Gateway's answer names no device. */
+  deviceId: string
   clock: Clock
   notifier: { show(notice: Notice): void }
   isFocused: () => boolean
@@ -269,7 +271,11 @@ export function createAssistantService(deps: AssistantServiceDeps): AssistantSer
   }
 
   const onStatus = (gateway: GatewayBridge, status: BridgeStatus) => {
-    dispatch({ type: 'connection', connection: toConnection(status) })
+    // Each retry while waiting for approval starts a new bridge; its start must not hide the approve hint.
+    const retryStart = status.kind === 'idle' || status.kind === 'connecting'
+    if (!(retryStart && state.connection.kind === 'pairing-required')) {
+      dispatch({ type: 'connection', connection: toConnection(status, deps.deviceId) })
+    }
     if (status.kind === 'connected') {
       live = gateway
       attempt = 0
@@ -277,7 +283,7 @@ export function createAssistantService(deps: AssistantServiceDeps): AssistantSer
       return
     }
     live = null
-    if (status.kind === 'paused') retryLater()
+    if (status.kind === 'paused' || status.kind === 'pairing-required') retryLater()
   }
 
   function connect() {
