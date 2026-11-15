@@ -13,12 +13,43 @@ Production (non-dev) npm dependencies that ship with Maru product packages (`app
 | --- | --- | --- | --- |
 | `@openclaw/gateway-client` | 2026.11.3 | MIT | [https://github.com/openclaw/openclaw/tree/HEAD/packages/gateway-client](https://github.com/openclaw/openclaw/tree/HEAD/packages/gateway-client) |
 | `@openclaw/gateway-protocol` | 2026.11.3 | MIT | [https://github.com/openclaw/openclaw/tree/HEAD/packages/gateway-protocol](https://github.com/openclaw/openclaw/tree/HEAD/packages/gateway-protocol) |
+| `@radix-ui/primitive` | 1.2.0 | MIT | [https://github.com/radix-ui/primitives/tree/HEAD/packages/core/primitive](https://github.com/radix-ui/primitives/tree/HEAD/packages/core/primitive) |
+| `@radix-ui/react-compose-refs` | 1.1.5 | MIT | [https://github.com/radix-ui/primitives/tree/HEAD/packages/react/compose-refs](https://github.com/radix-ui/primitives/tree/HEAD/packages/react/compose-refs) |
+| `@radix-ui/react-context` | 1.3.0 | MIT | [https://github.com/radix-ui/primitives/tree/HEAD/packages/react/context](https://github.com/radix-ui/primitives/tree/HEAD/packages/react/context) |
+| `@radix-ui/react-dialog` | 1.3.1 | MIT | [https://github.com/radix-ui/primitives/tree/HEAD/packages/react/dialog](https://github.com/radix-ui/primitives/tree/HEAD/packages/react/dialog) |
+| `@radix-ui/react-dismissable-layer` | 1.2.1 | MIT | [https://github.com/radix-ui/primitives/tree/HEAD/packages/react/dismissable-layer](https://github.com/radix-ui/primitives/tree/HEAD/packages/react/dismissable-layer) |
+| `@radix-ui/react-focus-guards` | 1.2.0 | MIT | [https://github.com/radix-ui/primitives/tree/HEAD/packages/react/focus-guards](https://github.com/radix-ui/primitives/tree/HEAD/packages/react/focus-guards) |
+| `@radix-ui/react-focus-scope` | 1.3.1 | MIT | [https://github.com/radix-ui/primitives/tree/HEAD/packages/react/focus-scope](https://github.com/radix-ui/primitives/tree/HEAD/packages/react/focus-scope) |
+| `@radix-ui/react-id` | 1.1.4 | MIT | [https://github.com/radix-ui/primitives/tree/HEAD/packages/react/id](https://github.com/radix-ui/primitives/tree/HEAD/packages/react/id) |
+| `@radix-ui/react-portal` | 1.2.0 | MIT | [https://github.com/radix-ui/primitives/tree/HEAD/packages/react/portal](https://github.com/radix-ui/primitives/tree/HEAD/packages/react/portal) |
+| `@radix-ui/react-presence` | 1.1.11 | MIT | [https://github.com/radix-ui/primitives/tree/HEAD/packages/react/presence](https://github.com/radix-ui/primitives/tree/HEAD/packages/react/presence) |
+| `@radix-ui/react-primitive` | 2.2.0 | MIT | [https://github.com/radix-ui/primitives/tree/HEAD/packages/react/primitive](https://github.com/radix-ui/primitives/tree/HEAD/packages/react/primitive) |
+| `@radix-ui/react-slot` | 1.5.0 | MIT | [https://github.com/radix-ui/primitives/tree/HEAD/packages/react/slot](https://github.com/radix-ui/primitives/tree/HEAD/packages/react/slot) |
+| `@radix-ui/react-use-callback-ref` | 1.1.5 | MIT | [https://github.com/radix-ui/primitives/tree/HEAD/packages/react/use-callback-ref](https://github.com/radix-ui/primitives/tree/HEAD/packages/react/use-callback-ref) |
+| `@radix-ui/react-use-controllable-state` | 1.3.0 | MIT | [https://github.com/radix-ui/primitives/tree/HEAD/packages/react/use-controllable-state](https://github.com/radix-ui/primitives/tree/HEAD/packages/react/use-controllable-state) |
+| `@radix-ui/react-use-effect-event` | 0.0.5 | MIT | [https://github.com/radix-ui/primitives/tree/HEAD/packages/react/use-effect-event](https://github.com/radix-ui/primitives/tree/HEAD/packages/react/use-effect-event) |
+| `@radix-ui/react-use-layout-effect` | 1.1.4 | MIT | [https://github.com/radix-ui/primitives/tree/HEAD/packages/react/use-layout-effect](https://github.com/radix-ui/primitives/tree/HEAD/packages/react/use-layout-effect) |
+| `aria-hidden` | 1.2.6 | MIT | [https://github.com/theKashey/aria-hidden](https://github.com/theKashey/aria-hidden) |
+| `detect-node-es` | 1.1.0 | MIT | [https://github.com/thekashey/detect-node](https://github.com/thekashey/detect-node) |
+| `get-nonce` | 1.0.1 | MIT | [https://github.com/theKashey/get-nonce](https://github.com/theKashey/get-nonce) |
+| `ghostty-web` | 0.4.0 | MIT | [https://github.com/coder/ghostty-web](https://github.com/coder/ghostty-web) |
 | `react` | 19.3.1 | MIT | [https://github.com/react/react/tree/HEAD/packages/react](https://github.com/react/react/tree/HEAD/packages/react) |
 | `react-dom` | 19.3.1 | MIT | [https://github.com/react/react/tree/HEAD/packages/react-dom](https://github.com/react/react/tree/HEAD/packages/react-dom) |
+| `react-remove-scroll` | 2.7.2 | MIT | [https://github.com/theKashey/react-remove-scroll](https://github.com/theKashey/react-remove-scroll) |
+| `react-remove-scroll-bar` | 2.3.8 | MIT | [https://github.com/theKashey/react-remove-scroll-bar](https://github.com/theKashey/react-remove-scroll-bar) |
+| `react-style-singleton` | 2.2.3 | MIT | [https://github.com/theKashey/react-style-singleton](https://github.com/theKashey/react-style-singleton) |
 | `scheduler` | 0.28.0 | MIT | [https://github.com/react/react/tree/HEAD/packages/scheduler](https://github.com/react/react/tree/HEAD/packages/scheduler) |
+| `use-callback-ref` | 1.3.3 | MIT | [https://github.com/theKashey/use-callback-ref/](https://github.com/theKashey/use-callback-ref/) |
+| `use-sidecar` | 1.1.3 | MIT | [https://github.com/theKashey/use-sidecar](https://github.com/theKashey/use-sidecar) |
 
 Copyright notices:
 
+- Copyright (c) 2017 Anton Korzunov
+- Copyright (c) 2017 Ilya Kantor
+- Copyright (c) 2020 Anton Korzunov
+- Copyright (c) 2022 WorkOS
+- Copyright (c) 2025 Anton Korzunov <thekashey@gmail.com>
+- Copyright (c) 2025 Coder
 - Copyright (c) 2026 OpenClaw Foundation
 - Copyright (c) Meta Platforms, Inc. and affiliates.
 
@@ -78,6 +109,123 @@ THE SOFTWARE.
 
 | Package | Version | License | Repository |
 | --- | --- | --- | --- |
+| `node-addon-api` | 7.1.1 | MIT | [https://github.com/nodejs/node-addon-api](https://github.com/nodejs/node-addon-api) |
+
+Copyright notices:
+
+- Copyright (c) 2017 [Node.js API collaborators](https://github.com/nodejs/node-addon-api#collaborators)
+
+<pre>
+The MIT License (MIT)
+
+Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the "Software"), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+</pre>
+
+### 4. MIT
+
+| Package | Version | License | Repository |
+| --- | --- | --- | --- |
+| `node-pty` | 1.1.0 | MIT | [https://github.com/microsoft/node-pty](https://github.com/microsoft/node-pty) |
+
+Copyright notices:
+
+- Copyright (c) 2012-2015, Christopher Jeffrey (https://github.com/chjj/)
+- Copyright (c) 2016, Daniel Imms (http://www.growingwiththeweb.com)
+- Copyright (c) 2018 - present Microsoft Corporation
+
+<pre>
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in
+all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
+THE SOFTWARE.
+
+The MIT License (MIT)
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+MIT License
+
+All rights reserved.
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+</pre>
+
+### 5. 0BSD
+
+| Package | Version | License | Repository |
+| --- | --- | --- | --- |
+| `tslib` | 2.9.1 | 0BSD | [https://github.com/Microsoft/tslib](https://github.com/Microsoft/tslib) |
+
+Copyright notices:
+
+- Copyright (c) Microsoft Corporation.
+
+<pre>
+Permission to use, copy, modify, and/or distribute this software for any
+purpose with or without fee is hereby granted.
+
+THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES WITH
+REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF MERCHANTABILITY
+AND FITNESS. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR ANY SPECIAL, DIRECT,
+INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES WHATSOEVER RESULTING FROM
+LOSS OF USE, DATA OR PROFITS, WHETHER IN AN ACTION OF CONTRACT, NEGLIGENCE OR
+OTHER TORTIOUS ACTION, ARISING OUT OF OR IN CONNECTION WITH THE USE OR
+PERFORMANCE OF THIS SOFTWARE.
+</pre>
+
+### 6. MIT
+
+| Package | Version | License | Repository |
+| --- | --- | --- | --- |
 | `typebox` | 1.3.35 | MIT | [https://github.com/sinclairzx81/typebox](https://github.com/sinclairzx81/typebox) |
 
 Copyright notices:
@@ -108,7 +256,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 </pre>
 
-### 4. MIT
+### 7. MIT
 
 | Package | Version | License | Repository |
 | --- | --- | --- | --- |

@@ -176,6 +176,12 @@ function findLicenseFile(dir) {
   return preferred[0] ? path.join(dir, preferred[0]) : null;
 }
 
+/** For packages that ship no LICENSE file: the upstream text, saved from the repository. */
+function vendoredLicenseFile(name) {
+  const file = path.join(ROOT, "scripts", "licenses", `${name.replace("/", "__")}.LICENSE`);
+  return fs.existsSync(file) ? file : null;
+}
+
 function normalizeRepoUrl(repo) {
   if (!repo) return "";
   if (typeof repo === "string") {
@@ -262,7 +268,7 @@ function enrichPackages(deps) {
       throw new Error(`Missing package.json for ${id} at ${dir}`);
     }
     const packageJson = readJson(packageJsonPath);
-    const licenseFile = findLicenseFile(dir);
+    const licenseFile = findLicenseFile(dir) ?? vendoredLicenseFile(name);
     if (!licenseFile) {
       throw new Error(`Missing LICENSE file for ${id} in ${dir}`);
     }
