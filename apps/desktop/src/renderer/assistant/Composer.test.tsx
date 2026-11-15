@@ -3,6 +3,7 @@ import { cleanup, fireEvent, render, screen, within } from '@testing-library/rea
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { MAX_ATTACHMENT_BYTES } from '../../shared/assistant'
 import { Composer } from './Composer'
+import { UiProvider } from './ui'
 
 afterEach(cleanup)
 
@@ -17,6 +18,7 @@ function renderComposer({ running = false } = {}) {
       onSend={onSend}
       onAbort={onAbort}
     />,
+    { wrapper: ({ children }) => <UiProvider container={null}>{children}</UiProvider> },
   )
   const input = screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Message Research' })
   return { onSend, onAbort, input }

@@ -4,6 +4,7 @@ import { formatBytes } from './format'
 import { Icon } from './icons'
 import { Markdown } from './Markdown'
 import { formatTime, type Delivery, type TimelineItem } from './timeline'
+import { IconButton } from './ui'
 import { WorkTrace } from './WorkTrace'
 
 const STICK_THRESHOLD_PX = 96
@@ -32,16 +33,13 @@ function CopyButton({ text }: { text: string }) {
     })
   }
   return (
-    <button
-      type="button"
-      className="icon-button"
-      data-size="sm"
-      aria-label={copied ? 'Copied' : 'Copy message'}
-      title={copied ? 'Copied' : 'Copy'}
+    <IconButton
+      label={copied ? 'Copied' : 'Copy message'}
+      icon={copied ? 'check' : 'copy'}
+      iconSize={14}
+      size="sm"
       onClick={copy}
-    >
-      <Icon name={copied ? 'check' : 'copy'} size={14} />
-    </button>
+    />
   )
 }
 

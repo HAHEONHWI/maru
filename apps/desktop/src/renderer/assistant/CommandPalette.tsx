@@ -1,7 +1,14 @@
+import * as Dialog from '@radix-ui/react-dialog'
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
 import type { Agent, Session } from '../../shared/assistant'
 import { Avatar } from './Avatar'
-import { AGENT_SHORTCUT_COUNT, shortcutLabel, useAssistant, useAssistantState } from './context'
+import {
+  AGENT_SHORTCUT_COUNT,
+  shortcutLabel,
+  useAssistant,
+  useAssistantState,
+  usePortalContainer,
+} from './context'
 import { Icon, type IconName } from './icons'
 import { selectAgents, selectAgentSessions, type AssistantState } from './store'
 import type { SettingsSection } from './Sidebar'
@@ -112,6 +119,7 @@ type Props = {
 
 export function CommandPalette({ onClose, onNewChat, onOpenSettings }: Props) {
   const { store, platform } = useAssistant()
+  const container = usePortalContainer()
   const state = useAssistantState()
   const [query, setQuery] = useState('')
   const [active, setActive] = useState(0)
@@ -147,63 +155,60 @@ export function CommandPalette({ onClose, onNewChat, onOpenSettings }: Props) {
     } else if (event.key === 'Enter' && !event.nativeEvent.isComposing) {
       event.preventDefault()
       if (activeItem) run(activeItem)
-    } else if (event.key === 'Escape') {
-      event.preventDefault()
-      onClose()
     }
   }
 
   return (
-    <div
-      className="scrim"
-      data-align="top"
-      onPointerDown={(event) => event.target === event.currentTarget && onClose()}
-    >
-      <div className="palette" role="dialog" aria-modal="true" aria-label="Command palette">
-        <div className="palette-search">
-          <Icon name="search" size={18} />
-          <input
-            className="palette-input"
-            role="combobox"
-            aria-expanded="true"
-            aria-controls="palette-list"
-            aria-activedescendant={activeItem ? `palette-${activeItem.id}` : undefined}
-            aria-label="Search agents, chats, settings"
-            placeholder="Search agents, chats, settings…"
-            value={query}
-            autoFocus
-            onChange={(event) => {
-              setQuery(event.target.value)
-              setActive(0)
-            }}
-            onKeyDown={onKeyDown}
-          />
-          <kbd className="kbd">Esc</kbd>
-        </div>
-        <div className="palette-list" id="palette-list" role="listbox" ref={list}>
-          {sections.length === 0 && <p className="palette-empty">No results for “{query}”.</p>}
-          {sections.map((section) => (
-            <div key={section.label} role="group" aria-label={section.label}>
-              <div className="palette-section" aria-hidden="true">
-                {section.label}
-              </div>
-              {section.items.map((item) => (
-                <div
-                  key={item.id}
-                  id={`palette-${item.id}`}
-                  role="option"
-                  aria-selected={item.id === activeItem?.id}
-                  className="palette-row"
-                  onPointerMove={() => setActive(items.indexOf(item))}
-                  onClick={() => run(item)}
-                >
-                  <Row item={item} />
+    <Dialog.Root open onOpenChange={(open) => !open && onClose()}>
+      <Dialog.Portal container={container}>
+        <Dialog.Overlay className="scrim" data-align="top">
+          <Dialog.Content className="palette" aria-describedby={undefined}>
+            <Dialog.Title className="sr-only">Command palette</Dialog.Title>
+            <div className="palette-search">
+              <Icon name="search" size={18} />
+              <input
+                className="palette-input"
+                role="combobox"
+                aria-expanded="true"
+                aria-controls="palette-list"
+                aria-activedescendant={activeItem ? `palette-${activeItem.id}` : undefined}
+                aria-label="Search agents, chats, settings"
+                placeholder="Search agents, chats, settings…"
+                value={query}
+                onChange={(event) => {
+                  setQuery(event.target.value)
+                  setActive(0)
+                }}
+                onKeyDown={onKeyDown}
+              />
+              <kbd className="kbd">Esc</kbd>
+            </div>
+            <div className="palette-list" id="palette-list" role="listbox" ref={list}>
+              {sections.length === 0 && <p className="palette-empty">No results for “{query}”.</p>}
+              {sections.map((section) => (
+                <div key={section.label} role="group" aria-label={section.label}>
+                  <div className="palette-section" aria-hidden="true">
+                    {section.label}
+                  </div>
+                  {section.items.map((item) => (
+                    <div
+                      key={item.id}
+                      id={`palette-${item.id}`}
+                      role="option"
+                      aria-selected={item.id === activeItem?.id}
+                      className="palette-row"
+                      onPointerMove={() => setActive(items.indexOf(item))}
+                      onClick={() => run(item)}
+                    >
+                      <Row item={item} />
+                    </div>
+                  ))}
                 </div>
               ))}
             </div>
-          ))}
-        </div>
-      </div>
-    </div>
+          </Dialog.Content>
+        </Dialog.Overlay>
+      </Dialog.Portal>
+    </Dialog.Root>
   )
 }

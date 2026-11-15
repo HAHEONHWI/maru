@@ -2,12 +2,20 @@
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { SettingsModal } from './SettingsModal'
+import { UiProvider } from './ui'
 
 afterEach(cleanup)
 
 function renderSettings() {
   render(
-    <SettingsModal section="general" versions={null} onSectionChange={vi.fn()} onClose={vi.fn()} />,
+    <UiProvider container={null}>
+      <SettingsModal
+        section="general"
+        versions={null}
+        onSectionChange={vi.fn()}
+        onClose={vi.fn()}
+      />
+    </UiProvider>,
   )
 }
 

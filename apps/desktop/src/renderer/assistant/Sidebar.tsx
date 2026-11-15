@@ -1,7 +1,9 @@
-import { useCallback, useMemo, useRef, useState } from 'react'
+import * as Collapsible from '@radix-ui/react-collapsible'
+import * as DropdownMenu from '@radix-ui/react-dropdown-menu'
+import { useMemo } from 'react'
 import type { Agent, Session } from '../../shared/assistant'
 import { Avatar, CountBadge, StatusDot } from './Avatar'
-import { useAssistant, useAssistantState, useNow } from './context'
+import { useAssistant, useAssistantState, useNow, usePortalContainer } from './context'
 import { formatAge, STATUS_LABELS } from './format'
 import { Icon } from './icons'
 import {
@@ -11,7 +13,7 @@ import {
   selectBriefingUnread,
   selectRecentSessions,
 } from './store'
-import { useDismiss } from './useDismiss'
+import { Hint, IconButton } from './ui'
 
 const VISIBLE_RECENT = 8
 
@@ -40,21 +42,22 @@ function AgentTile({
   onSelect(): void
 }) {
   return (
-    <button
-      type="button"
-      className="agent-tile"
-      aria-pressed={selected}
-      aria-label={agentLabel(agent)}
-      title={agent.name}
-      onClick={onSelect}
-    >
-      <span className="agent-tile-avatar">
-        <Avatar id={agent.id} name={agent.name} emoji={agent.emoji} size="lg" />
-        <StatusDot status={agent.status} />
-        <CountBadge count={agent.unread} label="unread" />
-      </span>
-      <span className="agent-tile-name">{agent.name}</span>
-    </button>
+    <Hint label={agent.name} side="right">
+      <button
+        type="button"
+        className="agent-tile"
+        aria-pressed={selected}
+        aria-label={agentLabel(agent)}
+        onClick={onSelect}
+      >
+        <span className="agent-tile-avatar">
+          <Avatar id={agent.id} name={agent.name} emoji={agent.emoji} size="lg" />
+          <StatusDot status={agent.status} />
+          <CountBadge count={agent.unread} label="unread" />
+        </span>
+        <span className="agent-tile-name">{agent.name}</span>
+      </button>
+    </Hint>
   )
 }
 
@@ -106,46 +109,10 @@ function UserChip({
   collapsed: boolean
   onOpenSettings(section: SettingsSection): void
 }) {
-  const [open, setOpen] = useState(false)
-  const container = useRef<HTMLDivElement>(null)
-  const close = useCallback(() => setOpen(false), [])
-  useDismiss(container, open, close)
-  const choose = (section: SettingsSection) => {
-    setOpen(false)
-    onOpenSettings(section)
-  }
+  const container = usePortalContainer()
   return (
-    <div className="user-chip-wrap" ref={container}>
-      {open && (
-        <div className="menu" role="menu" aria-label="Account" data-placement="above">
-          <button
-            type="button"
-            role="menuitem"
-            className="menu-item"
-            onClick={() => choose('usage')}
-          >
-            <Icon name="usage" />
-            Usage
-          </button>
-          <button
-            type="button"
-            role="menuitem"
-            className="menu-item"
-            onClick={() => choose('general')}
-          >
-            <Icon name="settings" />
-            Settings
-          </button>
-        </div>
-      )}
-      <button
-        type="button"
-        className="user-chip"
-        aria-haspopup="menu"
-        aria-expanded={open}
-        aria-label="Account menu"
-        onClick={() => setOpen((value) => !value)}
-      >
+    <DropdownMenu.Root>
+      <DropdownMenu.Trigger className="user-chip" aria-label="Account menu">
         <span className="avatar" data-size="sm" data-glyph="initial" data-variant="user">
           Y
         </span>
@@ -155,8 +122,27 @@ function UserChip({
             <Icon name="more" />
           </>
         )}
-      </button>
-    </div>
+      </DropdownMenu.Trigger>
+      <DropdownMenu.Portal container={container}>
+        <DropdownMenu.Content
+          className="menu"
+          data-width={collapsed ? 'content' : 'trigger'}
+          side="top"
+          align="start"
+          sideOffset={6}
+          aria-label="Account"
+        >
+          <DropdownMenu.Item className="menu-item" onSelect={() => onOpenSettings('usage')}>
+            <Icon name="usage" />
+            Usage
+          </DropdownMenu.Item>
+          <DropdownMenu.Item className="menu-item" onSelect={() => onOpenSettings('general')}>
+            <Icon name="settings" />
+            Settings
+          </DropdownMenu.Item>
+        </DropdownMenu.Content>
+      </DropdownMenu.Portal>
+    </DropdownMenu.Root>
   )
 }
 
@@ -170,7 +156,6 @@ export function Sidebar({
   const { store } = useAssistant()
   const state = useAssistantState()
   const now = useNow(true, 60_000)
-  const [hiddenOpen, setHiddenOpen] = useState(false)
   const agents = useMemo(() => selectAgents(state), [state])
   const recent = useMemo(() => selectRecentSessions(state), [state])
   const briefingUnread = selectBriefingUnread(state)
@@ -196,51 +181,33 @@ export function Sidebar({
   return (
     <aside className="sidebar" aria-label="Agents and chats">
       <div className="sidebar-top">
-        <button
-          type="button"
-          className="icon-button"
-          aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
-          title={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+        <IconButton
+          label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+          icon="sidebar"
+          hintSide="right"
           onClick={onToggleCollapsed}
-        >
-          <Icon name="sidebar" size={18} />
-        </button>
+        />
         <span className="sidebar-top-spacer" />
-        <button
-          type="button"
-          className="icon-button"
-          aria-label="Search"
-          title="Search"
-          onClick={onSearch}
-        >
-          <Icon name="search" size={18} />
-        </button>
-        <button
-          type="button"
-          className="icon-button"
-          aria-label="New chat"
-          title="New chat"
-          onClick={onNewChat}
-        >
-          <Icon name="compose" size={18} />
-        </button>
+        <IconButton label="Search" icon="search" onClick={onSearch} />
+        <IconButton label="New chat" icon="compose" onClick={onNewChat} />
       </div>
 
       <nav className="sidebar-scroll" aria-label="Agents">
-        <button
-          type="button"
-          className="briefings-entry"
-          aria-current={view?.kind === 'briefings' ? 'page' : undefined}
-          aria-label={briefingUnread ? `Briefings, ${briefingUnread} unread` : 'Briefings'}
-          title="Briefings"
-          onClick={() => store.dispatch({ type: 'select-briefings' })}
-        >
-          <span className="briefings-icon">
-            <Icon name="inbox" size={18} />
-          </span>
-          <span className="briefings-label">Briefings</span>
-          <CountBadge count={briefingUnread} label="unread briefings" />
-        </button>
+        <Hint label="Briefings" side="right">
+          <button
+            type="button"
+            className="briefings-entry"
+            aria-current={view?.kind === 'briefings' ? 'page' : undefined}
+            aria-label={briefingUnread ? `Briefings, ${briefingUnread} unread` : 'Briefings'}
+            onClick={() => store.dispatch({ type: 'select-briefings' })}
+          >
+            <span className="briefings-icon">
+              <Icon name="inbox" size={18} />
+            </span>
+            <span className="briefings-label">Briefings</span>
+            <CountBadge count={briefingUnread} label="unread briefings" />
+          </button>
+        </Hint>
 
         <div className="agent-grid">
           {agents.map((agent) => (
@@ -258,19 +225,16 @@ export function Sidebar({
             <h2 className="section-label">Recent</h2>
             <ul className="session-list">{visible.map(row)}</ul>
             {hidden.length > 0 && (
-              <>
-                <button
-                  type="button"
-                  className="hidden-toggle"
-                  aria-expanded={hiddenOpen}
-                  onClick={() => setHiddenOpen((value) => !value)}
-                >
-                  <Icon name={hiddenOpen ? 'chevronDown' : 'chevronRight'} size={14} />
+              <Collapsible.Root>
+                <Collapsible.Trigger className="hidden-toggle">
+                  <Icon name="chevronRight" size={14} />
                   Hidden
                   <span className="hidden-count">{hidden.length}</span>
-                </button>
-                {hiddenOpen && <ul className="session-list">{hidden.map(row)}</ul>}
-              </>
+                </Collapsible.Trigger>
+                <Collapsible.Content>
+                  <ul className="session-list">{hidden.map(row)}</ul>
+                </Collapsible.Content>
+              </Collapsible.Root>
             )}
           </section>
         )}

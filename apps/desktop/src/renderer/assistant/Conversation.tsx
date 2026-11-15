@@ -1,8 +1,9 @@
-import { useCallback, useMemo, useRef, useState, type DragEvent } from 'react'
+import * as DropdownMenu from '@radix-ui/react-dropdown-menu'
+import { useMemo, useRef, useState, type DragEvent } from 'react'
 import type { Agent, ConnectionState, Session } from '../../shared/assistant'
 import { Avatar } from './Avatar'
 import { Composer, type ComposerHandle } from './Composer'
-import { useAssistant, useAssistantState, useNow } from './context'
+import { useAssistant, useAssistantState, useNow, usePortalContainer } from './context'
 import { formatAge } from './format'
 import { Icon } from './icons'
 import {
@@ -17,7 +18,7 @@ import {
   type AssistantState,
 } from './store'
 import { Thread } from './Thread'
-import { useDismiss } from './useDismiss'
+import { IconButton } from './ui'
 
 function connectionText(connection: ConnectionState): string | null {
   switch (connection.kind) {
@@ -67,10 +68,7 @@ function ContextSwitcher({
   now: number
 }) {
   const { store } = useAssistant()
-  const [open, setOpen] = useState(false)
-  const container = useRef<HTMLDivElement>(null)
-  const close = useCallback(() => setOpen(false), [])
-  useDismiss(container, open, close)
+  const container = usePortalContainer()
   const view = state.view
   if (!view) return null
 
@@ -86,20 +84,12 @@ function ContextSwitcher({
     current: session.key === openKey,
     unread: isSessionUnread(state, session),
   }))
-  const choose = (action: () => void) => {
-    setOpen(false)
-    action()
-  }
 
   return (
-    <div className="context-switcher" ref={container}>
-      <button
-        type="button"
+    <DropdownMenu.Root>
+      <DropdownMenu.Trigger
         className="context-chip"
-        aria-haspopup="menu"
-        aria-expanded={open}
         aria-label={`${briefings ? 'Briefings' : (agent?.name ?? 'Agent')} chats`}
-        onClick={() => setOpen((value) => !value)}
       >
         {briefings ? (
           <span className="context-chip-icon">
@@ -110,48 +100,40 @@ function ContextSwitcher({
         )}
         <span className="context-chip-name">{briefings ? 'Briefings' : agent?.name}</span>
         <Icon name="chevronDown" size={14} />
-      </button>
-      {open && (
-        <div className="menu" role="menu" data-placement="below">
-          <button
-            type="button"
-            role="menuitem"
+      </DropdownMenu.Trigger>
+      <DropdownMenu.Portal container={container}>
+        <DropdownMenu.Content className="menu" side="bottom" align="center" sideOffset={6}>
+          <DropdownMenu.Item
             className="menu-item"
-            onClick={() =>
-              choose(() =>
-                store.dispatch(
-                  view.kind === 'briefings'
-                    ? { type: 'select-briefings' }
-                    : { type: 'new-chat', agentId: view.agentId },
-                ),
+            onSelect={() =>
+              store.dispatch(
+                view.kind === 'briefings'
+                  ? { type: 'select-briefings' }
+                  : { type: 'new-chat', agentId: view.agentId },
               )
             }
           >
             <Icon name={briefings ? 'inbox' : 'compose'} />
             {briefings ? 'All briefings' : 'New chat'}
-          </button>
-          {entries.length > 0 && <div className="menu-separator" role="separator" />}
+          </DropdownMenu.Item>
+          {entries.length > 0 && <DropdownMenu.Separator className="menu-separator" />}
           <div className="menu-scroll">
             {entries.map((entry) => (
-              <button
+              <DropdownMenu.Item
                 key={entry.key}
-                type="button"
-                role="menuitem"
                 className="menu-item"
                 aria-current={entry.current ? 'true' : undefined}
-                onClick={() =>
-                  choose(() => store.dispatch({ type: 'select-session', sessionKey: entry.key }))
-                }
+                onSelect={() => store.dispatch({ type: 'select-session', sessionKey: entry.key })}
               >
                 <span className="menu-item-title">{entry.title}</span>
                 {entry.unread && <span className="unread-dot" aria-label="Unread" />}
                 <span className="menu-item-detail">{entry.detail}</span>
-              </button>
+              </DropdownMenu.Item>
             ))}
           </div>
-        </div>
-      )}
-    </div>
+        </DropdownMenu.Content>
+      </DropdownMenu.Portal>
+    </DropdownMenu.Root>
   )
 }
 
@@ -293,25 +275,13 @@ export function Conversation({
       <header className="conversation-top">
         <ContextSwitcher state={state} agent={agent} now={now} />
         <div className="conversation-actions">
-          <button
-            type="button"
-            className="icon-button"
-            aria-label="Share (coming soon)"
-            title="Share (coming soon)"
-            disabled
-          >
-            <Icon name="share" size={18} />
-          </button>
-          <button
-            type="button"
-            className="icon-button"
-            aria-label={railOpen ? 'Hide activity' : 'Show activity'}
-            title={railOpen ? 'Hide activity' : 'Show activity'}
+          <IconButton label="Share (coming soon)" icon="share" disabled />
+          <IconButton
+            label={railOpen ? 'Hide activity' : 'Show activity'}
+            icon="panelRight"
             aria-pressed={railOpen}
             onClick={onToggleRail}
-          >
-            <Icon name="panelRight" size={18} />
-          </button>
+          />
         </div>
       </header>
       <ConnectionBanner connection={state.index.connection} />

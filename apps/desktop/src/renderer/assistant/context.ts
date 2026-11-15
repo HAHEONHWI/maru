@@ -38,6 +38,13 @@ export function useNow(live: boolean, intervalMs = 1000): number {
   return now
 }
 
+export const PortalContainer = createContext<HTMLElement | null>(null)
+
+/** Where menus, dialogs, and tooltips mount, so the panel's scoped styles still reach them. */
+export function usePortalContainer(): HTMLElement | null {
+  return useContext(PortalContainer)
+}
+
 export const AGENT_SHORTCUT_COUNT = 9
 
 function isMac(platform: string): boolean {

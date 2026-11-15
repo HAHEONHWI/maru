@@ -82,6 +82,7 @@
   --z-drop: 10;
   --z-rail: 30;
   --z-overlay: 50;
+  --z-tooltip: 60;
 
   --duration-fast: 120ms;
   --duration: 180ms;

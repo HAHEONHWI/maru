@@ -16,6 +16,7 @@ import { appearanceStore } from './settings'
 import { SettingsModal } from './SettingsModal'
 import { Sidebar, type SettingsSection } from './Sidebar'
 import { createAssistantStore, selectAgents, type AssistantState } from './store'
+import { UiProvider } from './ui'
 import './tokens.css'
 import './panel.css'
 
@@ -34,6 +35,7 @@ function Panel() {
   const [collapsed, setCollapsed] = useState(false)
   const [railOpen, setRailOpen] = useState(true)
   const [overlay, setOverlay] = useState<Overlay>({ kind: 'none' })
+  const [root, setRoot] = useState<HTMLDivElement | null>(null)
 
   useEffect(() => store.start(), [store])
   useEffect(() => appearanceStore.start(), [])
@@ -68,33 +70,36 @@ function Panel() {
   const close = () => setOverlay({ kind: 'none' })
 
   return (
-    <div
-      className="assistant"
-      data-sidebar={collapsed ? 'collapsed' : 'expanded'}
-      data-rail={railOpen ? 'open' : 'closed'}
-      data-has-view={state.view ? 'true' : 'false'}
-    >
-      <Sidebar
-        collapsed={collapsed}
-        onToggleCollapsed={() => setCollapsed((value) => !value)}
-        onSearch={() => setOverlay({ kind: 'palette' })}
-        onNewChat={newChat}
-        onOpenSettings={openSettings}
-      />
-      <Conversation railOpen={railOpen} onToggleRail={() => setRailOpen((value) => !value)} />
-      {railOpen && <RightRail onClose={() => setRailOpen(false)} />}
-      {overlay.kind === 'palette' && (
-        <CommandPalette onClose={close} onNewChat={newChat} onOpenSettings={openSettings} />
-      )}
-      {overlay.kind === 'settings' && (
-        <SettingsModal
-          section={overlay.section}
-          versions={versions}
-          onSectionChange={openSettings}
-          onClose={close}
+    <UiProvider container={root}>
+      <div
+        ref={setRoot}
+        className="assistant"
+        data-sidebar={collapsed ? 'collapsed' : 'expanded'}
+        data-rail={railOpen ? 'open' : 'closed'}
+        data-has-view={state.view ? 'true' : 'false'}
+      >
+        <Sidebar
+          collapsed={collapsed}
+          onToggleCollapsed={() => setCollapsed((value) => !value)}
+          onSearch={() => setOverlay({ kind: 'palette' })}
+          onNewChat={newChat}
+          onOpenSettings={openSettings}
         />
-      )}
-    </div>
+        <Conversation railOpen={railOpen} onToggleRail={() => setRailOpen((value) => !value)} />
+        {railOpen && <RightRail onClose={() => setRailOpen(false)} />}
+        {overlay.kind === 'palette' && (
+          <CommandPalette onClose={close} onNewChat={newChat} onOpenSettings={openSettings} />
+        )}
+        {overlay.kind === 'settings' && (
+          <SettingsModal
+            section={overlay.section}
+            versions={versions}
+            onSectionChange={openSettings}
+            onClose={close}
+          />
+        )}
+      </div>
+    </UiProvider>
   )
 }
 

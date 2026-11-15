@@ -9,6 +9,7 @@ import {
 import { MAX_ATTACHMENT_BYTES } from '../../shared/assistant'
 import { formatBytes } from './format'
 import { Icon } from './icons'
+import { IconButton } from './ui'
 
 export type ComposerHandle = { addFiles(files: File[]): void; focus(): void }
 
@@ -110,15 +111,7 @@ export function Composer({ ref, agentName, running, disabled, onSend, onAbort }:
           </ul>
         )}
         <div className="composer-row">
-          <button
-            type="button"
-            className="icon-button"
-            aria-label="Attach files"
-            title="Attach files"
-            onClick={() => picker.current?.click()}
-          >
-            <Icon name="plus" size={18} />
-          </button>
+          <IconButton label="Attach files" icon="plus" onClick={() => picker.current?.click()} />
           <input
             ref={picker}
             type="file"
@@ -145,36 +138,25 @@ export function Composer({ ref, agentName, running, disabled, onSend, onAbort }:
             onKeyDown={onKeyDown}
             onPaste={onPaste}
           />
-          <button
-            type="button"
-            className="icon-button"
-            aria-label="Voice input (coming soon)"
-            title="Voice input (coming soon)"
-            disabled
-          >
-            <Icon name="mic" size={18} />
-          </button>
+          <IconButton label="Voice input (coming soon)" icon="mic" disabled />
           {running ? (
-            <button
-              type="button"
+            <IconButton
               className="send-button"
               data-variant="stop"
-              aria-label="Stop"
-              title="Stop"
+              label="Stop"
+              icon="stop"
+              iconSize={16}
               onClick={onAbort}
-            >
-              <Icon name="stop" size={16} />
-            </button>
+            />
           ) : (
-            <button
+            <IconButton
               type="submit"
               className="send-button"
-              aria-label="Send"
-              title="Send"
+              label="Send"
+              icon="arrowUp"
+              iconSize={16}
               disabled={!canSend}
-            >
-              <Icon name="arrowUp" size={16} />
-            </button>
+            />
           )}
         </div>
       </div>

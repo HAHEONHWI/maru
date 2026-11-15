@@ -1,8 +1,13 @@
-import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
+import * as Dialog from '@radix-ui/react-dialog'
+import * as RadioGroup from '@radix-ui/react-radio-group'
+import * as Tabs from '@radix-ui/react-tabs'
+import { useState, useSyncExternalStore, type ReactNode } from 'react'
 import type { MaruBridge } from '../../shared/bridge'
 import { Icon } from './icons'
 import { ACCENTS, appearanceStore, isHexColor, type ThemePreference } from './settings'
 import type { SettingsSection } from './Sidebar'
+import { usePortalContainer } from './context'
+import { IconButton } from './ui'
 
 const THEMES: { id: ThemePreference; label: string }[] = [
   { id: 'system', label: 'System' },
@@ -14,6 +19,14 @@ const SECTIONS: { id: SettingsSection; label: string; icon: 'settings' | 'usage'
   { id: 'general', label: 'General', icon: 'settings' },
   { id: 'usage', label: 'Usage', icon: 'usage' },
 ]
+
+function isSection(value: string): value is SettingsSection {
+  return SECTIONS.some((section) => section.id === value)
+}
+
+function isTheme(value: string): value is ThemePreference {
+  return THEMES.some((theme) => theme.id === value)
+}
 
 function Group({ title, children }: { title: string; children: ReactNode }) {
   return (
@@ -47,27 +60,29 @@ function Row({
 function AccentPicker() {
   const appearance = useSyncExternalStore(appearanceStore.subscribe, appearanceStore.get)
   const [draft, setDraft] = useState(appearance.accent)
-  const setAccent = (accent: string) => {
-    setDraft(accent)
-    appearanceStore.set({ ...appearance, accent })
-  }
+  const current = appearance.accent.toLowerCase()
   return (
     <div className="accent-picker">
-      <div className="swatches" role="radiogroup" aria-label="Accent color">
+      <RadioGroup.Root
+        className="swatches"
+        aria-label="Accent color"
+        orientation="horizontal"
+        value={ACCENTS.some((accent) => accent.value === current) ? current : ''}
+        onValueChange={(accent) => {
+          setDraft(accent)
+          appearanceStore.set({ ...appearance, accent })
+        }}
+      >
         {ACCENTS.map((accent) => (
-          <button
+          <RadioGroup.Item
             key={accent.value}
-            type="button"
-            role="radio"
+            value={accent.value}
             className="swatch"
-            aria-checked={appearance.accent.toLowerCase() === accent.value}
             aria-label={accent.name}
-            title={accent.name}
             style={{ background: accent.value }}
-            onClick={() => setAccent(accent.value)}
           />
         ))}
-      </div>
+      </RadioGroup.Root>
       <input
         className="hex-input"
         aria-label="Custom accent hex"
@@ -91,20 +106,21 @@ function General({ versions }: { versions: MaruBridge['versions'] | null }) {
     <>
       <Group title="Appearance">
         <Row label="Theme" description="Follow the system setting or pick one.">
-          <div className="segmented" role="radiogroup" aria-label="Theme">
+          <RadioGroup.Root
+            className="segmented"
+            aria-label="Theme"
+            orientation="horizontal"
+            value={appearance.theme}
+            onValueChange={(theme) => {
+              if (isTheme(theme)) appearanceStore.set({ ...appearance, theme })
+            }}
+          >
             {THEMES.map((theme) => (
-              <button
-                key={theme.id}
-                type="button"
-                role="radio"
-                className="segment"
-                aria-checked={appearance.theme === theme.id}
-                onClick={() => appearanceStore.set({ ...appearance, theme: theme.id })}
-              >
+              <RadioGroup.Item key={theme.id} value={theme.id} className="segment">
                 {theme.label}
-              </button>
+              </RadioGroup.Item>
             ))}
-          </div>
+          </RadioGroup.Root>
         </Row>
         <Row label="Accent" description="Used for focus rings, selection, and the send button.">
           <AccentPicker />
@@ -144,57 +160,48 @@ type Props = {
 }
 
 export function SettingsModal({ section, versions, onSectionChange, onClose }: Props) {
-  const title = SECTIONS.find((candidate) => candidate.id === section)?.label
-  const dialog = useRef<HTMLDivElement>(null)
-  useEffect(() => dialog.current?.focus(), [])
+  const container = usePortalContainer()
   return (
-    <div
-      className="scrim"
-      data-align="center"
-      onPointerDown={(event) => event.target === event.currentTarget && onClose()}
-      onKeyDown={(event) => event.key === 'Escape' && onClose()}
-    >
-      <div
-        className="modal"
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="settings-title"
-        tabIndex={-1}
-        ref={dialog}
-      >
-        <nav className="modal-nav" aria-label="Settings sections">
-          <h2 className="modal-nav-title" id="settings-title">
-            Settings
-          </h2>
-          {SECTIONS.map((candidate) => (
-            <button
-              key={candidate.id}
-              type="button"
-              className="modal-nav-item"
-              aria-current={candidate.id === section ? 'page' : undefined}
-              onClick={() => onSectionChange(candidate.id)}
+    <Dialog.Root open onOpenChange={(open) => !open && onClose()}>
+      <Dialog.Portal container={container}>
+        <Dialog.Overlay className="scrim" data-align="center">
+          <Dialog.Content className="modal" aria-describedby={undefined}>
+            <Tabs.Root
+              className="modal-tabs"
+              orientation="vertical"
+              value={section}
+              onValueChange={(value) => isSection(value) && onSectionChange(value)}
             >
-              <Icon name={candidate.icon} />
-              {candidate.label}
-            </button>
-          ))}
-        </nav>
-        <div className="modal-body">
-          <header className="modal-header">
-            <h3 className="modal-title">{title}</h3>
-            <button
-              type="button"
-              className="icon-button"
-              aria-label="Close settings"
-              title="Close"
-              onClick={onClose}
-            >
-              <Icon name="close" size={16} />
-            </button>
-          </header>
-          {section === 'general' ? <General versions={versions} /> : <Usage />}
-        </div>
-      </div>
-    </div>
+              <div className="modal-nav">
+                <Dialog.Title className="modal-nav-title">Settings</Dialog.Title>
+                <Tabs.List className="modal-nav-list" aria-label="Settings sections">
+                  {SECTIONS.map((candidate) => (
+                    <Tabs.Trigger
+                      key={candidate.id}
+                      value={candidate.id}
+                      className="modal-nav-item"
+                    >
+                      <Icon name={candidate.icon} />
+                      {candidate.label}
+                    </Tabs.Trigger>
+                  ))}
+                </Tabs.List>
+              </div>
+              {SECTIONS.map((candidate) => (
+                <Tabs.Content key={candidate.id} value={candidate.id} className="modal-body">
+                  <header className="modal-header">
+                    <h3 className="modal-title">{candidate.label}</h3>
+                    <Dialog.Close asChild>
+                      <IconButton label="Close settings" icon="close" iconSize={16} />
+                    </Dialog.Close>
+                  </header>
+                  {candidate.id === 'general' ? <General versions={versions} /> : <Usage />}
+                </Tabs.Content>
+              ))}
+            </Tabs.Root>
+          </Dialog.Content>
+        </Dialog.Overlay>
+      </Dialog.Portal>
+    </Dialog.Root>
   )
 }
