@@ -224,6 +224,8 @@ These do not change with the theme.
 | `--code-max-height` | `240px` |
 | `--user-bubble-max` | `78%` |
 
+`--sidebar-width` defaults to `272px` and the user may drag it between 200 and 420 px (`maru.sidebar-width` in `localStorage`). `--right-rail-width` defaults to `320px` and may drag between 280 and 560 px (`maru.right-rail-width`).
+
 #### Layers
 
 | Token | Value |
