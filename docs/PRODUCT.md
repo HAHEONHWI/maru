@@ -244,7 +244,7 @@ Grok Bot을 먼저 끊는 게 가장 큰 일상 효과라서, 첫 2주는 비서
 - 벤더링된 Claude Code 등 독점 바이너리 재배포
 - 참고 레포의 범위 밖 기능(월드 엔진, SRS, EPUB, CAD/3D 등)
 - 승인 없이 메일 발송·중요 일정 변경·외부 게시를 하는 자동화
-- 공개 공유 문서, Computer Use 등 후속 기능 → [`FUTURE.md`](FUTURE.md)
+- 공개 공유 문서, Computer Use, 로컬 에이전트 메모리 플러그인(Aside/Codex/Claude Code 선택 임포트) 등 후속 기능 → [`FUTURE.md`](FUTURE.md)
 
 ---
 
