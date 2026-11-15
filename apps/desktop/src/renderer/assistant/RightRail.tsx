@@ -3,6 +3,7 @@ import * as Tabs from '@radix-ui/react-tabs'
 import { useState } from 'react'
 import type { AttachmentInfo, Routine, Run, Session } from '../../shared/assistant'
 import { ApprovalsBadge, ApprovalsSection } from '../approvals'
+import { RunsPanel } from '../runs'
 import { Avatar } from './Avatar'
 import { useAssistant, useAssistantState, useNow } from './context'
 import {
@@ -31,6 +32,7 @@ const TABS: { id: RailTab; label: string }[] = [
   { id: 'activity', label: 'Activity' },
   { id: 'library', label: 'Library' },
   { id: 'subagents', label: 'Subagents' },
+  { id: 'runs', label: 'Runs' },
 ]
 
 function isRailTab(value: string): value is RailTab {
@@ -272,7 +274,7 @@ export function RightRail() {
         value={state.rail.tab}
         onValueChange={(tab) => isRailTab(tab) && store.dispatch({ type: 'rail-tab', tab })}
       >
-        <Tabs.List className="tabs" aria-label="Activity, library, and subagents">
+        <Tabs.List className="tabs" aria-label="Activity, library, subagents, and background runs">
           {TABS.map((tab) => (
             <Tabs.Trigger key={tab.id} value={tab.id} className="tab">
               {tab.label}
@@ -288,6 +290,9 @@ export function RightRail() {
         </Tabs.Content>
         <Tabs.Content value="subagents" className="rail-panel">
           <SubagentsPanel />
+        </Tabs.Content>
+        <Tabs.Content value="runs" className="rail-panel">
+          <RunsPanel />
         </Tabs.Content>
       </Tabs.Root>
     </aside>

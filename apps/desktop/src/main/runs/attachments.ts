@@ -1,0 +1,319 @@
+import type { IPty } from 'node-pty'
+import type { ConnectionStatus, RunId } from '../../shared/runs'
+import type { RunsAudit } from './audit'
+import type { Tmux } from './tmux'
+import { isWindowAlive, windowArg, type TmuxTarget } from './tmux-target'
+
+export type Pty = Pick<IPty, 'onData' | 'onExit' | 'write' | 'resize' | 'kill'>
+
+export type SpawnPty = (
+  file: string,
+  args: string[],
+  options: { name: string; cols: number; rows: number; env: Record<string, string> },
+) => Pty
+
+export interface TermSize {
+  readonly cols: number
+  readonly rows: number
+}
+
+export interface RunSink {
+  readonly id: number
+  data(runId: RunId, data: string): void
+  status(runId: RunId, status: ConnectionStatus): void
+}
+
+export interface AttachmentDeps {
+  readonly tmux: Tmux
+  readonly spawnPty: SpawnPty
+  readonly audit: RunsAudit
+  readonly env: NodeJS.ProcessEnv
+  readonly pid: number
+}
+
+export const VIEWER_PREFIX = 'maru-view-'
+const PLACEHOLDER_WINDOW = 'maru-placeholder'
+export const RECONNECT_BACKOFF_MS = [250, 1000, 3000] as const
+/** A connection that lived this long resets the reconnect backoff. */
+const STABLE_MS = 3000
+const FLUSH_MS = 16
+
+type Phase =
+  | { readonly kind: 'connecting'; readonly retries: number }
+  | {
+      readonly kind: 'connected'
+      readonly retries: number
+      readonly pty: Pty
+      readonly viewer: string
+      readonly since: number
+    }
+  | {
+      readonly kind: 'reconnecting'
+      readonly retries: number
+      timer: ReturnType<typeof setTimeout> | null
+    }
+  | { readonly kind: 'closed' }
+
+interface Attachment {
+  readonly runId: RunId
+  readonly target: TmuxTarget
+  size: TermSize
+  phase: Phase
+  readonly subscribers: Map<number, { readonly sink: RunSink; count: number }>
+  inputBytes: number
+  pending: string
+  flushTimer: ReturnType<typeof setTimeout> | null
+  ready: Promise<void>
+}
+
+/** Phases change across awaits, which TypeScript's narrowing cannot see. */
+const phaseOf = (att: Attachment): Phase => att.phase
+
+function ptyEnv(env: NodeJS.ProcessEnv): Record<string, string> {
+  const result: Record<string, string> = {}
+  for (const [key, value] of Object.entries(env)) {
+    // With $TMUX set (Maru started inside tmux), `tmux attach` refuses to nest.
+    if (value !== undefined && key !== 'TMUX' && key !== 'TMUX_PANE') result[key] = value
+  }
+  return { ...result, TERM: 'xterm-256color', COLORTERM: 'truecolor' }
+}
+
+/** tmux keeps each run's session; an attachment only owns the viewing client. */
+export function createAttachments(deps: AttachmentDeps) {
+  const attachments = new Map<RunId, Attachment>()
+  let viewerSeq = 0
+
+  const killViewer = (viewer: string) => deps.tmux(['kill-session', '-t', `=${viewer}`])
+
+  /**
+   * A viewer session that holds only the run's window. A grouped session
+   * would move to another run's window when this one closes and keep taking
+   * input there; with a single linked window the viewer ends with the run.
+   */
+  async function openViewer(att: Attachment): Promise<{ viewer: string; pty: Pty }> {
+    const viewer = `${VIEWER_PREFIX}${deps.pid}-${++viewerSeq}`
+    const steps = [
+      ['new-session', '-d', '-s', viewer, '-n', PLACEHOLDER_WINDOW, 'sleep', '86400'],
+      ['link-window', '-k', '-s', windowArg(att.target), '-t', `=${viewer}:=${PLACEHOLDER_WINDOW}`],
+      ['set-option', '-t', `=${viewer}:`, 'status', 'off'],
+    ]
+    try {
+      for (const args of steps) {
+        if (!(await deps.tmux(args)).ok) throw new Error(`tmux ${args[0]} failed`)
+      }
+      // ignore-size: never resize a window the user also has attached.
+      const pty = deps.spawnPty(
+        'tmux',
+        ['attach-session', '-f', 'ignore-size', '-t', `=${viewer}`],
+        {
+          name: 'xterm-256color',
+          cols: att.size.cols,
+          rows: att.size.rows,
+          env: ptyEnv(deps.env),
+        },
+      )
+      return { viewer, pty }
+    } catch (error) {
+      void killViewer(viewer)
+      throw error
+    }
+  }
+
+  function flush(att: Attachment): void {
+    if (att.flushTimer) clearTimeout(att.flushTimer)
+    att.flushTimer = null
+    const data = att.pending
+    att.pending = ''
+    if (data) for (const { sink } of att.subscribers.values()) sink.data(att.runId, data)
+  }
+
+  function broadcast(att: Attachment, status: ConnectionStatus): void {
+    flush(att)
+    for (const { sink } of att.subscribers.values()) sink.status(att.runId, status)
+  }
+
+  async function connect(att: Attachment, retries: number): Promise<void> {
+    att.phase = { kind: 'connecting', retries }
+    const { viewer, pty } = await openViewer(att)
+    if (phaseOf(att).kind === 'closed') {
+      pty.kill()
+      void killViewer(viewer)
+      return
+    }
+    const phase = { kind: 'connected', retries, pty, viewer, since: Date.now() } as const
+    att.phase = phase
+    pty.onData((data) => {
+      if (att.phase !== phase) return
+      att.pending += data
+      att.flushTimer ??= setTimeout(() => flush(att), FLUSH_MS)
+    })
+    pty.onExit(() => {
+      if (att.phase !== phase) return
+      void killViewer(viewer)
+      void lost(att, retries, Date.now() - phase.since)
+    })
+  }
+
+  async function lost(att: Attachment, retries: number, livedMs: number): Promise<void> {
+    if (att.phase.kind === 'closed') return
+    const streak = livedMs >= STABLE_MS ? 0 : retries
+    att.phase = { kind: 'reconnecting', retries: streak, timer: null }
+    const alive = await isWindowAlive(deps.tmux, att.target)
+    const phase = phaseOf(att)
+    if (phase.kind !== 'reconnecting') return
+    const delay = RECONNECT_BACKOFF_MS[streak]
+    if (!alive || delay === undefined) return close(att, 'disconnected')
+    broadcast(att, 'reconnecting')
+    phase.timer = setTimeout(() => void reconnect(att, streak + 1), delay)
+  }
+
+  async function reconnect(att: Attachment, retries: number): Promise<void> {
+    if (att.phase.kind !== 'reconnecting') return
+    try {
+      await connect(att, retries)
+    } catch {
+      return lost(att, retries, 0)
+    }
+    if (phaseOf(att).kind === 'connected') broadcast(att, 'connected')
+  }
+
+  function close(att: Attachment, status?: ConnectionStatus): void {
+    const phase = att.phase
+    if (phase.kind === 'closed') return
+    att.phase = { kind: 'closed' }
+    if (attachments.get(att.runId) === att) attachments.delete(att.runId)
+    if (phase.kind === 'reconnecting' && phase.timer) clearTimeout(phase.timer)
+    if (phase.kind === 'connected') {
+      phase.pty.kill()
+      void killViewer(phase.viewer)
+    }
+    if (status) broadcast(att, status)
+    if (att.flushTimer) clearTimeout(att.flushTimer)
+    void deps.audit({ action: 'detach', runId: att.runId, detail: { inputBytes: att.inputBytes } })
+  }
+
+  async function redraw(viewer: string): Promise<void> {
+    const clients = await deps.tmux(['list-clients', '-t', `=${viewer}`, '-F', '#{client_tty}'])
+    const tty = clients.ok ? clients.stdout.split('\n')[0] : undefined
+    if (tty) await deps.tmux(['refresh-client', '-t', tty])
+  }
+
+  function subscribe(att: Attachment, sink: RunSink): void {
+    const subscription = att.subscribers.get(sink.id)
+    if (subscription) subscription.count++
+    else att.subscribers.set(sink.id, { sink, count: 1 })
+  }
+
+  function connected(runId: RunId) {
+    const att = attachments.get(runId)
+    return att?.phase.kind === 'connected' ? { att, phase: att.phase } : null
+  }
+
+  return {
+    async attach(sink: RunSink, runId: RunId, target: TmuxTarget, size: TermSize): Promise<void> {
+      const existing = attachments.get(runId)
+      if (existing) {
+        subscribe(existing, sink)
+        await existing.ready
+        if (existing.phase.kind === 'connected') void redraw(existing.phase.viewer)
+        if (existing.phase.kind === 'reconnecting') sink.status(runId, 'reconnecting')
+        return
+      }
+      const att: Attachment = {
+        runId,
+        target,
+        size,
+        phase: { kind: 'connecting', retries: 0 },
+        subscribers: new Map(),
+        inputBytes: 0,
+        pending: '',
+        flushTimer: null,
+        ready: Promise.resolve(),
+      }
+      attachments.set(runId, att)
+      subscribe(att, sink)
+      void deps.audit({ action: 'attach', runId, detail: { cols: size.cols, rows: size.rows } })
+      att.ready = connect(att, 0).catch((error: unknown) => {
+        close(att)
+        throw error
+      })
+      await att.ready
+    },
+
+    detach(sinkId: number, runId: RunId): void {
+      const att = attachments.get(runId)
+      const subscription = att?.subscribers.get(sinkId)
+      if (!att || !subscription) return
+      if (--subscription.count === 0) att.subscribers.delete(sinkId)
+      if (att.subscribers.size === 0) close(att)
+    },
+
+    detachAll(sinkId: number): void {
+      for (const att of [...attachments.values()]) {
+        if (att.subscribers.delete(sinkId) && att.subscribers.size === 0) close(att)
+      }
+    },
+
+    input(runId: RunId, data: string): void {
+      const live = connected(runId)
+      if (!live) return
+      live.phase.pty.write(data)
+      live.att.inputBytes += Buffer.byteLength(data)
+    },
+
+    resize(runId: RunId, size: TermSize): void {
+      const att = attachments.get(runId)
+      if (!att) return
+      att.size = size
+      if (att.phase.kind === 'connected') att.phase.pty.resize(size.cols, size.rows)
+    },
+
+    async scroll(runId: RunId, lines: number): Promise<void> {
+      const live = connected(runId)
+      if (!live) return
+      const pane = `=${live.phase.viewer}:`
+      const count = String(Math.abs(lines))
+      const up = lines < 0
+      // Full-screen apps get arrow keys, like a terminal's alternate scroll
+      // mode. Everything else scrolls tmux's history, which tmux owns.
+      const alt = await deps.tmux(['display-message', '-p', '-t', pane, '#{alternate_on}'])
+      if (alt.ok && alt.stdout.trim() === '1') {
+        await deps.tmux(['send-keys', '-t', pane, '-N', count, up ? 'Up' : 'Down'])
+        return
+      }
+      if (up) await deps.tmux(['copy-mode', '-e', '-t', pane])
+      await deps.tmux([
+        'send-keys',
+        '-t',
+        pane,
+        '-X',
+        '-N',
+        count,
+        up ? 'scroll-up' : 'scroll-down',
+      ])
+    },
+
+    /** Kills viewer sessions a crashed or killed Maru left behind. */
+    async reapStaleViewers(): Promise<void> {
+      const own = `${VIEWER_PREFIX}${deps.pid}-`
+      const result = await deps.tmux([
+        'list-sessions',
+        '-F',
+        '#{session_name}\t#{session_attached}',
+      ])
+      if (!result.ok) return
+      for (const line of result.stdout.split('\n')) {
+        const [name = '', attached] = line.split('\t')
+        if (name.startsWith(VIEWER_PREFIX) && !name.startsWith(own) && attached === '0') {
+          await killViewer(name)
+        }
+      }
+    },
+
+    dispose(): void {
+      for (const att of [...attachments.values()]) close(att)
+    },
+  }
+}
+
+export type Attachments = ReturnType<typeof createAttachments>

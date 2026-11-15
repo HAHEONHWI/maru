@@ -32,7 +32,7 @@ export type View =
   | { kind: 'agent'; agentId: string; session: OpenSession | null }
   | { kind: 'briefings'; session: OpenSession | null }
 
-export type RailTab = 'activity' | 'library' | 'subagents'
+export type RailTab = 'activity' | 'library' | 'subagents' | 'runs'
 
 /** The right rail. `child` is the subagent session open in the Subagents tab. */
 export type Rail = { open: boolean; tab: RailTab; child: string | null }
