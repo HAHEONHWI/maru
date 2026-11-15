@@ -1,0 +1,310 @@
+// @vitest-environment jsdom
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import type { AssistantApi, AssistantIndex, Message, ReactResult } from '../../shared/assistant'
+import { AssistantApp } from './AssistantPanel'
+
+const MAIN = 'agent:chief:main'
+const now = Date.now()
+
+const index: AssistantIndex = {
+  connection: { kind: 'connected', serverVersion: 'test' },
+  agents: [{ id: 'chief', name: 'Chief', emoji: null, isDefault: true, status: 'idle', unread: 0 }],
+  sessions: [
+    {
+      key: MAIN,
+      agentId: 'chief',
+      title: 'Plans',
+      preview: '',
+      updatedAt: now,
+      unread: false,
+      running: false,
+      briefing: false,
+    },
+  ],
+  routines: [],
+}
+
+const message = (
+  id: string,
+  role: Message['role'],
+  text: string,
+  minutesAgo: number,
+  extra: Partial<Message> = {},
+): Message => ({
+  id,
+  role,
+  text,
+  timestamp: now - minutesAgo * 60_000,
+  attachments: [],
+  error: false,
+  tool: null,
+  ...extra,
+})
+
+const history = [
+  message('m1', 'user', 'Plan my week', 30),
+  message('m2', 'assistant', 'Here is **the plan** for the week.', 29),
+  message('m3', 'user', 'Thanks, block it', 20, {
+    replyTo: { id: 'm2', text: 'Here is **the plan** for the week.', sender: 'Chief' },
+  }),
+  message('m4', 'assistant', 'Done. Blocked **Tuesday**.', 19),
+]
+
+let clipboard: string[] = []
+
+beforeEach(() => {
+  clipboard = []
+  Object.defineProperty(navigator, 'clipboard', {
+    configurable: true,
+    value: { writeText: vi.fn(async (text: string) => void clipboard.push(text)) },
+  })
+  Element.prototype.scrollIntoView = vi.fn()
+})
+
+afterEach(cleanup)
+
+function stubApi(
+  react: (input: unknown) => Promise<ReactResult> = async () => ({
+    ok: true,
+    reactions: [{ emoji: '👍', count: 1 }],
+  }),
+) {
+  return {
+    snapshot: vi.fn(async () => ({ index, runs: [], subagents: [] })),
+    openSession: vi.fn(async () => history),
+    readSession: vi.fn(async () => []),
+    send: vi.fn(async () => ({ ok: true as const, runId: 'run-2' })),
+    abort: vi.fn(async () => undefined),
+    react: vi.fn(react),
+    listReactions: vi.fn(async () => ({})),
+    subscribe: vi.fn(() => () => undefined),
+  } satisfies AssistantApi
+}
+
+async function renderPanel(api = stubApi()) {
+  render(
+    <AssistantApp
+      api={api}
+      platform="linux"
+      versions={null}
+      hasApprovals={false}
+      connection={null}
+    />,
+  )
+  const log = await screen.findByRole('log', { name: 'Conversation' })
+  await within(log).findByText('Plan my week')
+  const composer = screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Message Chief' })
+  return { api, log, composer }
+}
+
+function messageEl(log: HTMLElement, id: string): HTMLElement {
+  const element = log.querySelector<HTMLElement>(`[data-message-id="${id}"]`)
+  if (!element) throw new Error(`no message ${id}`)
+  return element
+}
+
+describe('message actions', () => {
+  it('replies with a chip in the composer and sends the Gateway id', async () => {
+    const { api, log, composer } = await renderPanel()
+    const reply = within(messageEl(log, 'm2')).getByRole('button', { name: 'Reply (R)' })
+    fireEvent.click(reply)
+
+    expect(screen.getByText('Replying to')).toBeTruthy()
+    expect(document.activeElement).toBe(composer)
+    fireEvent.change(composer, { target: { value: 'Move Friday too' } })
+    fireEvent.keyDown(composer, { key: 'Enter' })
+
+    await vi.waitFor(() =>
+      expect(api.send).toHaveBeenCalledWith({
+        sessionKey: MAIN,
+        text: 'Move Friday too',
+        files: [],
+        replyToId: 'm2',
+      }),
+    )
+    expect(screen.queryByText('Replying to')).toBeNull()
+  })
+
+  it('cancels a reply with Escape', async () => {
+    const { log, composer } = await renderPanel()
+    fireEvent.keyDown(messageEl(log, 'm2'), { key: 'r' })
+    expect(screen.getByText('Replying to')).toBeTruthy()
+
+    fireEvent.keyDown(composer, { key: 'Escape' })
+    expect(screen.queryByText('Replying to')).toBeNull()
+  })
+
+  it('copies Markdown with C and plain text with Shift+C', async () => {
+    const { log } = await renderPanel()
+    const reply = messageEl(log, 'm2')
+    await act(async () => {
+      fireEvent.keyDown(reply, { key: 'c' })
+      fireEvent.keyDown(reply, { key: 'C', shiftKey: true })
+    })
+    expect(clipboard).toEqual([
+      'Here is **the plan** for the week.',
+      'Here is the plan for the week.',
+    ])
+    expect(screen.getByRole('status', { name: '' }).textContent).toBe('Copied as plain text')
+  })
+
+  it('offers Edit only on the last user message and Regenerate only on the last reply', async () => {
+    const { log } = await renderPanel()
+    const edit = (id: string) =>
+      within(messageEl(log, id)).queryByRole('button', { name: 'Edit and resend (E)' })
+    const regenerate = (id: string) =>
+      within(messageEl(log, id)).queryByRole('button', { name: 'Regenerate (G)' })
+    expect(edit('m1')).toBeNull()
+    expect(edit('m3')).toBeTruthy()
+    expect(regenerate('m2')).toBeNull()
+    expect(regenerate('m4')).toBeTruthy()
+  })
+
+  it('edits the last message in the composer and resends it in its place', async () => {
+    const { api, log, composer } = await renderPanel()
+    fireEvent.click(
+      within(messageEl(log, 'm3')).getByRole('button', { name: 'Edit and resend (E)' }),
+    )
+
+    expect(composer.value).toBe('Thanks, block it')
+    fireEvent.change(composer, { target: { value: 'Thanks, block Tuesday' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Send edited message' }))
+
+    await vi.waitFor(() =>
+      expect(api.send).toHaveBeenCalledWith({
+        sessionKey: MAIN,
+        text: 'Thanks, block Tuesday',
+        files: [],
+        replyToId: 'm2',
+        replaceId: 'm3',
+      }),
+    )
+    expect(log.querySelector('[data-message-id="m4"]')).toBeNull()
+  })
+
+  it('starts editing the last message with Up in an empty composer', async () => {
+    const { composer } = await renderPanel()
+    fireEvent.keyDown(composer, { key: 'ArrowUp' })
+    expect(composer.value).toBe('Thanks, block it')
+    expect(screen.getByText(/Editing your message/)).toBeTruthy()
+  })
+
+  it('regenerates the last reply by resending its question in place', async () => {
+    const { api, log } = await renderPanel()
+    fireEvent.keyDown(messageEl(log, 'm4'), { key: 'g' })
+
+    await vi.waitFor(() =>
+      expect(api.send).toHaveBeenCalledWith({
+        sessionKey: MAIN,
+        text: 'Thanks, block it',
+        files: [],
+        replyToId: 'm2',
+        replaceId: 'm3',
+      }),
+    )
+  })
+
+  it('adds a reaction through the Gateway and removes it again', async () => {
+    const api = stubApi()
+    api.react
+      .mockResolvedValueOnce({ ok: true, reactions: [{ emoji: '👍', count: 1 }] })
+      .mockResolvedValueOnce({ ok: true, reactions: [] })
+    const { log } = await renderPanel(api)
+    fireEvent.keyDown(messageEl(log, 'm4'), { key: '+' })
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Thumbs up' }))
+
+    const chip = await within(messageEl(log, 'm4')).findByRole('button', {
+      name: 'Thumbs up, 1. You reacted. Press to remove.',
+    })
+    expect(chip.getAttribute('aria-pressed')).toBe('true')
+    expect(api.react).toHaveBeenCalledWith({
+      sessionKey: MAIN,
+      messageId: 'm4',
+      emoji: '👍',
+      remove: false,
+    })
+
+    fireEvent.click(chip)
+    await vi.waitFor(() =>
+      expect(api.react).toHaveBeenLastCalledWith({
+        sessionKey: MAIN,
+        messageId: 'm4',
+        emoji: '👍',
+        remove: true,
+      }),
+    )
+    await vi.waitFor(() =>
+      expect(within(messageEl(log, 'm4')).queryByRole('list', { name: 'Reactions' })).toBeNull(),
+    )
+  })
+
+  it('keeps a reaction on this device and says so when the Gateway refuses it', async () => {
+    const api = stubApi(async () => ({ ok: false, error: 'identified reaction author required' }))
+    const { log } = await renderPanel(api)
+    fireEvent.keyDown(messageEl(log, 'm2'), { key: '+' })
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Heart' }))
+
+    expect(await within(messageEl(log, 'm2')).findByText('Only on this device')).toBeTruthy()
+    const chip = within(messageEl(log, 'm2')).getByRole('button', { name: /^Heart, 1\./ })
+    expect(chip.getAttribute('aria-label')).toContain('identified reaction author required')
+  })
+
+  it('jumps to the quoted message from the quote and with J', async () => {
+    const { log } = await renderPanel()
+    fireEvent.click(
+      within(messageEl(log, 'm3')).getByRole('button', {
+        name: 'Jump to quoted message from Chief: Here is the plan for the week.',
+      }),
+    )
+    expect(document.activeElement).toBe(messageEl(log, 'm2'))
+    expect(messageEl(log, 'm2').dataset.flash).toBe('true')
+
+    messageEl(log, 'm3').focus()
+    fireEvent.keyDown(messageEl(log, 'm3'), { key: 'j' })
+    expect(document.activeElement).toBe(messageEl(log, 'm2'))
+  })
+
+  it('moves between messages with arrow keys, Home, and End', async () => {
+    const { log } = await renderPanel()
+    const last = messageEl(log, 'm4')
+    expect(last.tabIndex).toBe(0)
+    expect(messageEl(log, 'm1').tabIndex).toBe(-1)
+
+    last.focus()
+    fireEvent.keyDown(last, { key: 'ArrowUp' })
+    expect(document.activeElement).toBe(messageEl(log, 'm3'))
+    fireEvent.keyDown(messageEl(log, 'm3'), { key: 'Home' })
+    expect(document.activeElement).toBe(messageEl(log, 'm1'))
+    expect(messageEl(log, 'm1').tabIndex).toBe(0)
+    fireEvent.keyDown(messageEl(log, 'm1'), { key: 'End' })
+    expect(document.activeElement).toBe(last)
+  })
+
+  it('moves through the toolbar with arrow keys and back to the message with Escape', async () => {
+    const { log } = await renderPanel()
+    const reply = messageEl(log, 'm2')
+    reply.focus()
+    fireEvent.keyDown(reply, { key: 'Enter' })
+    const toolbar = within(reply).getByRole('toolbar', { name: 'Message actions' })
+    const buttons = within(toolbar).getAllByRole('button')
+    expect(document.activeElement).toBe(buttons[0])
+    expect(buttons.filter((button) => button.tabIndex === 0)).toHaveLength(1)
+
+    fireEvent.keyDown(buttons[0]!, { key: 'ArrowRight' })
+    expect(document.activeElement).toBe(buttons[1])
+    fireEvent.keyDown(buttons[1]!, { key: 'ArrowLeft' })
+    fireEvent.keyDown(buttons[0]!, { key: 'ArrowLeft' })
+    expect(document.activeElement).toBe(buttons.at(-1))
+    fireEvent.keyDown(buttons.at(-1)!, { key: 'Escape' })
+    expect(document.activeElement).toBe(reply)
+  })
+
+  it('labels each message with its sender and full time for screen readers', async () => {
+    const { log } = await renderPanel()
+    const label = messageEl(log, 'm2').getAttribute('aria-label') ?? ''
+    expect(label.startsWith('Chief, ')).toBe(true)
+    expect(label).toMatch(/\d{4}/)
+    expect(messageEl(log, 'm1').getAttribute('aria-label')?.startsWith('You, ')).toBe(true)
+  })
+})
