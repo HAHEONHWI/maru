@@ -50,6 +50,7 @@ export type AssistantEvent =
       routines: Routine[]
       at: number
     }
+  | { type: 'routines-loaded'; routines: Routine[] }
   | { type: 'subagents-loaded'; parentKey: string; sessions: SessionRecord[]; at: number }
   | { type: 'session-changed'; change: SessionChange }
   | { type: 'session-read'; sessionKey: string }
@@ -78,6 +79,8 @@ export function reduce(state: AssistantState, event: AssistantEvent): AssistantS
       return { ...state, connection: event.connection }
     case 'index-loaded':
       return loadIndex(state, event)
+    case 'routines-loaded':
+      return { ...state, routines: event.routines }
     case 'subagents-loaded': {
       const children = event.sessions.map((record) => ({
         ...record,

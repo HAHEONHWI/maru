@@ -1,11 +1,14 @@
+import * as Dialog from '@radix-ui/react-dialog'
 import * as Switch from '@radix-ui/react-switch'
 import * as Tabs from '@radix-ui/react-tabs'
 import { useState } from 'react'
-import type { AttachmentInfo, Routine, Run, Session } from '../../shared/assistant'
+import type { Agent, AttachmentInfo, Routine, Run, Session } from '../../shared/assistant'
 import { ApprovalsBadge, ApprovalsSection } from '../approvals'
 import { RunsActivity, RunsPanel } from '../runs'
-import { Avatar } from './Avatar'
-import { useAssistant, useAssistantState, useNow } from './context'
+import { useResolvedAppearance } from './agentAppearance'
+import { AgentAvatar } from './Avatar'
+import { useAssistant, useAssistantState, useNow, usePortalContainer } from './context'
+import { EditAgentDialog } from './EditAgentDialog'
 import {
   formatAge,
   formatAgo,
@@ -75,24 +78,129 @@ function RunRow({ run, session, now }: { run: Run; session: Session | undefined;
   )
 }
 
+const LAST_STATUS_LABELS: Record<NonNullable<Routine['lastStatus']>, string> = {
+  ok: 'Last run ok',
+  error: 'Last run failed',
+  skipped: 'Last run skipped',
+}
+
 function RoutineRow({ routine, now }: { routine: Routine; now: number }) {
+  const { store } = useAssistant()
+  const container = usePortalContainer()
+  const [optimistic, setOptimistic] = useState<boolean | null>(null)
+  const [pending, setPending] = useState(false)
+  const [running, setRunning] = useState(false)
+  const [confirmOpen, setConfirmOpen] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const enabled = optimistic ?? routine.enabled
+
+  const toggle = (next: boolean) => {
+    if (pending) return
+    setOptimistic(next)
+    setPending(true)
+    setError(null)
+    void store.setRoutineEnabled(routine.id, next).then((result) => {
+      setPending(false)
+      setOptimistic(null)
+      if (!result.ok) setError(result.error)
+    })
+  }
+
+  const openSession = () => {
+    setError(null)
+    void store.openRoutineSession(routine.id).then((result) => {
+      if (!result.ok) {
+        setError(result.error)
+        return
+      }
+      store.dispatch({ type: 'select-session', sessionKey: result.sessionKey })
+    })
+  }
+
+  const runNow = () => {
+    if (running) return
+    setRunning(true)
+    setError(null)
+    void store.runRoutine(routine.id).then((result) => {
+      setRunning(false)
+      setConfirmOpen(false)
+      if (!result.ok) setError(result.error)
+    })
+  }
+
+  const nextLabel = routine.enabled ? formatNextRun(routine.nextRunAt, now) : 'Paused'
+  const statusLabel = routine.lastStatus ? LAST_STATUS_LABELS[routine.lastStatus] : 'No runs yet'
+
   return (
-    <li className="routine-row">
-      <span className="routine-row-text">
-        <span className="routine-row-title">{routine.name}</span>
-        <span className="routine-row-detail">
-          <Icon name="clock" size={12} />
-          {routine.enabled ? formatNextRun(routine.nextRunAt, now) : 'Paused'}
-        </span>
-      </span>
-      <Switch.Root
-        className="switch"
-        checked={routine.enabled}
-        disabled
-        aria-label={`${routine.name} enabled`}
-      >
-        <Switch.Thumb className="switch-thumb" />
-      </Switch.Root>
+    <li className="routine-row" data-enabled={enabled ? 'true' : 'false'}>
+      <div className="routine-row-main">
+        <button type="button" className="routine-row-open" onClick={openSession}>
+          <span className="routine-row-title">{routine.name}</span>
+          <span className="routine-row-detail">
+            <Icon name="clock" size={12} />
+            <span>{routine.schedule}</span>
+            <span aria-hidden="true">·</span>
+            <span>{nextLabel}</span>
+            <span aria-hidden="true">·</span>
+            <span data-status={routine.lastStatus ?? 'none'}>{statusLabel}</span>
+          </span>
+        </button>
+        <div className="routine-row-actions">
+          <Dialog.Root open={confirmOpen} onOpenChange={(open) => setConfirmOpen(open && !running)}>
+            <Dialog.Trigger asChild>
+              <button
+                type="button"
+                className="routine-run-button"
+                disabled={running}
+                aria-label={`Run ${routine.name} now`}
+              >
+                {running ? 'Running…' : 'Run now'}
+              </button>
+            </Dialog.Trigger>
+            <Dialog.Portal container={container}>
+              <Dialog.Overlay className="scrim" data-align="center" />
+              <Dialog.Content className="routine-run-dialog">
+                <Dialog.Title className="routine-run-dialog-title">
+                  Run {routine.name} now?
+                </Dialog.Title>
+                <Dialog.Description className="routine-run-dialog-description">
+                  Maru asks the Gateway to start this routine immediately.
+                </Dialog.Description>
+                <div className="routine-run-dialog-actions">
+                  <Dialog.Close asChild>
+                    <button type="button" className="text-button" disabled={running}>
+                      Cancel
+                    </button>
+                  </Dialog.Close>
+                  <button
+                    type="button"
+                    className="text-button"
+                    data-variant="primary"
+                    disabled={running}
+                    onClick={runNow}
+                  >
+                    {running ? 'Running…' : 'Run now'}
+                  </button>
+                </div>
+              </Dialog.Content>
+            </Dialog.Portal>
+          </Dialog.Root>
+          <Switch.Root
+            className="switch"
+            checked={enabled}
+            disabled={pending}
+            onCheckedChange={toggle}
+            aria-label={`${routine.name} enabled`}
+          >
+            <Switch.Thumb className="switch-thumb" />
+          </Switch.Root>
+        </div>
+      </div>
+      {error && (
+        <p className="routine-row-error" role="alert">
+          {error}
+        </p>
+      )}
     </li>
   )
 }
@@ -184,7 +292,6 @@ function Activity({
             ))}
           </ul>
         )}
-        <p className="rail-footnote">Turn routines on or off in the Gateway config.</p>
       </section>
     </div>
   )
@@ -242,6 +349,32 @@ function Library({ state, now }: { state: AssistantState; now: number }) {
   )
 }
 
+function RailAgentHeader({ agent }: { agent: Agent }) {
+  const appearance = useResolvedAppearance(agent.id, agent.name)
+  const [editing, setEditing] = useState(false)
+  return (
+    <>
+      <AgentAvatar id={agent.id} name={agent.name} size="lg" />
+      <div className="rail-header-text">
+        <h2 className="rail-title">{appearance.displayName}</h2>
+        <p className="rail-subtitle" data-status={agent.status}>
+          <span className="status-dot" data-status={agent.status} />
+          {STATUS_LABELS[agent.status]}
+        </p>
+      </div>
+      <IconButton
+        label="Edit agent"
+        icon="settings"
+        iconSize={16}
+        onClick={() => setEditing(true)}
+      />
+      {editing && (
+        <EditAgentDialog key={agent.id} agent={agent} onClose={() => setEditing(false)} />
+      )}
+    </>
+  )
+}
+
 export function RightRail() {
   const { store, hasApprovals } = useAssistant()
   const state = useAssistantState()
@@ -256,21 +389,17 @@ export function RightRail() {
     <aside className="right-rail" aria-label="Agent activity">
       <header className="rail-header">
         {agent ? (
-          <Avatar id={agent.id} name={agent.name} emoji={agent.emoji} size="lg" />
+          <RailAgentHeader agent={agent} />
         ) : (
-          <span className="avatar" data-size="lg" data-glyph="icon">
-            <Icon name={briefings ? 'inbox' : 'bolt'} size={22} />
-          </span>
+          <>
+            <span className="avatar" data-size="lg" data-glyph="icon">
+              <Icon name={briefings ? 'inbox' : 'bolt'} size={22} />
+            </span>
+            <div className="rail-header-text">
+              <h2 className="rail-title">{briefings ? 'Briefings' : 'Activity'}</h2>
+            </div>
+          </>
         )}
-        <div className="rail-header-text">
-          <h2 className="rail-title">{agent?.name ?? (briefings ? 'Briefings' : 'Activity')}</h2>
-          {agent && (
-            <p className="rail-subtitle" data-status={agent.status}>
-              <span className="status-dot" data-status={agent.status} />
-              {STATUS_LABELS[agent.status]}
-            </p>
-          )}
-        </div>
         <IconButton
           label="Close activity"
           icon="close"

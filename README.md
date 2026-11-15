@@ -117,7 +117,7 @@ Apple Silicon only for the packaged app today.
    openclaw devices approve <request id>
    ```
 
-   Check that the request shows the "Maru (desktop)" device and the operator scopes `operator.read`, `operator.write`, and `operator.approvals`. Maru keeps retrying and connects within about 30 seconds of approval, with no restart. The Gateway then issues a device token, which Maru stores encrypted like the other secrets. Each Maru install has its own device. If you remove the device on the Gateway, Maru asks again. A loopback connection, including an SSH tunnel, is approved silently.
+   Check that the request shows the "Maru (desktop)" device and the operator scopes `operator.read`, `operator.write`, `operator.approvals`, and `operator.admin`. Maru keeps retrying and connects within about 30 seconds of approval, with no restart. The Gateway then issues a device token, which Maru stores encrypted like the other secrets. Each Maru install has its own device. If you remove the device on the Gateway, Maru asks again. A loopback connection, including an SSH tunnel, is approved silently.
 
    **Alternative: SSH tunnel.** The Gateway listens on loopback only. You can still forward it and use a loopback URL:
 
