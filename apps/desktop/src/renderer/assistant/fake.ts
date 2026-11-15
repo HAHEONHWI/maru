@@ -6,13 +6,16 @@ import type {
   Message,
   Routine,
   Run,
+  RunStep,
   Session,
+  Subagent,
 } from '../../shared/assistant'
 
 // Synthetic data for layout work without a Gateway (browser preview or ?fake=1).
 // Every name and message here is made up.
 
-const MINUTE = 60_000
+const SECOND = 1000
+const MINUTE = 60 * SECOND
 
 function at(daysAgo: number, hour: number, minute: number): number {
   const date = new Date()
@@ -22,7 +25,14 @@ function at(daysAgo: number, hour: number, minute: number): number {
 }
 
 const agents: Agent[] = [
-  { id: 'chief', name: 'Chief of Staff', emoji: '🧭', isDefault: true, status: 'idle', unread: 0 },
+  {
+    id: 'chief',
+    name: 'Chief of Staff',
+    emoji: '🧭',
+    isDefault: true,
+    status: 'working',
+    unread: 0,
+  },
   { id: 'research', name: 'Research', emoji: '🔎', isDefault: false, status: 'working', unread: 0 },
   { id: 'writing', name: 'Writing', emoji: '✍️', isDefault: false, status: 'idle', unread: 0 },
   { id: 'study', name: 'Study', emoji: '📚', isDefault: false, status: 'needs-user', unread: 0 },
@@ -39,7 +49,15 @@ type SessionSeed = [
   unread?: boolean,
 ]
 
+const PRICES_KEY = 'agent:chief:prices'
+
 const seeds: SessionSeed[] = [
+  [
+    PRICES_KEY,
+    'Parts price check',
+    'Checking three shops for each part…',
+    Date.now() - 20 * SECOND,
+  ],
   [
     'agent:chief:main',
     'Weekly plan',
@@ -190,6 +208,183 @@ for path in Path("exports").glob("*.csv"):
 
 Run it from the folder that contains \`exports/\`.`
 
+function toolMsg(id: string, title: string, timestamp: number, tool: Message['tool']): Message {
+  return msg('tool', '', timestamp, { id, tool: tool && { ...tool, title } })
+}
+
+function step(
+  id: string,
+  tool: string,
+  title: string,
+  startedAt: number,
+  output: string | null,
+  input: string | null = null,
+): RunStep {
+  return {
+    id,
+    tool,
+    title,
+    status: output === null ? 'running' : 'done',
+    startedAt,
+    endedAt: output === null ? null : startedAt + 2 * SECOND,
+    input,
+    output,
+  }
+}
+
+type ChildSeed = {
+  letter: 'a' | 'b' | 'c'
+  model: string
+  activity: string
+  part: string
+  listings: string
+  reply: string
+}
+
+const CHILDREN: ChildSeed[] = [
+  {
+    letter: 'a',
+    model: 'model-a',
+    activity: 'Browsing the web',
+    part: 'part A',
+    listings: '1. Shop One: 42.00\n2. Shop Two: 39.50\n3. Shop Three: 44.90',
+    reply: 'Lowest price for part A: **39.50** at Shop Two. Four listings checked.',
+  },
+  {
+    letter: 'b',
+    model: 'model-b',
+    activity: 'Reading search results',
+    part: 'part B',
+    listings: '1. Shop One: 18.20\n2. Shop Four: 17.95',
+    reply: 'Lowest price for part B: **17.95** at Shop Four.',
+  },
+  {
+    letter: 'c',
+    model: 'model-a',
+    activity: 'Comparing shops',
+    part: 'part C',
+    listings: '1. Shop Two: 126.00\n2. Shop Three: 119.00\n3. Shop Five: 131.40',
+    reply: 'Lowest price for part C: **119.00** at Shop Three.',
+  },
+]
+
+const childKey = (letter: string) => `agent:chief:subagent:price-${letter}`
+
+/** A live parent run that started three price-check subagents; A finishes during the demo. */
+function seedPriceCheck(start: number) {
+  const steps: RunStep[] = [
+    step(
+      'call-read',
+      'read',
+      'Read parts-list.md',
+      start + 1 * SECOND,
+      '- part A\n- part B\n- part C',
+      '{"path": "parts-list.md"}',
+    ),
+    step(
+      'call-search',
+      'web_search',
+      'Web search typical part prices',
+      start + 3 * SECOND,
+      'Typical ranges: part A 35-50, part B 15-20, part C 110-140.',
+      '{"query": "typical part prices"}',
+    ),
+    ...CHILDREN.map((child, index) =>
+      step(
+        `call-spawn-${child.letter}`,
+        'sessions_spawn',
+        `Sub-agent Price check ${child.letter.toUpperCase()}`,
+        start + (5 + index) * SECOND,
+        `{"status": "accepted", "childSessionKey": "${childKey(child.letter)}"}`,
+        `{"label": "Price check ${child.letter.toUpperCase()}", "task": "Find the lowest price for ${child.part}."}`,
+      ),
+    ),
+    step('call-yield', 'sessions_yield', 'Wait for subagents', start + 8 * SECOND, null),
+  ]
+  const run: Run = {
+    runId: 'fake-run-prices',
+    sessionKey: PRICES_KEY,
+    agentId: 'chief',
+    state: 'running',
+    startedAt: start,
+    endedAt: null,
+    progress: 'Waiting for subagents',
+    draft: '',
+    error: null,
+    steps,
+  }
+  const saved = (id: string) => steps.find((candidate) => candidate.id === id) as RunStep
+  const asTool = ({ id, tool, title, startedAt, input, output }: RunStep) =>
+    toolMsg(id, title, startedAt, { tool, title, input, output })
+  const transcript = [
+    msg(
+      'user',
+      'Compare current prices for the three parts on my list and tell me which shop is cheapest for each.',
+      start - 1 * SECOND,
+    ),
+    asTool(saved('call-read')),
+    asTool(saved('call-search')),
+    msg(
+      'assistant',
+      'I’ll check the three parts in parallel and compare the results.',
+      start + 5 * SECOND,
+    ),
+    ...CHILDREN.map((child) => asTool(saved(`call-spawn-${child.letter}`))),
+  ]
+  const subagents: Subagent[] = CHILDREN.map((child, index) => ({
+    sessionKey: childKey(child.letter),
+    parentSessionKey: PRICES_KEY,
+    label: `Price check ${child.letter.toUpperCase()}`,
+    model: child.model,
+    activity: child.activity,
+    state: 'running',
+    startedAt: start + (5 + index) * SECOND,
+    endedAt: null,
+  }))
+  const children = CHILDREN.map((child, index) => {
+    const key = childKey(child.letter)
+    const began = start + (6 + index) * SECOND
+    const search = step(
+      `${key}:search`,
+      'web_search',
+      `Web search ${child.part} price`,
+      began + 1 * SECOND,
+      child.listings,
+      `{"query": "${child.part} price"}`,
+    )
+    const fetch = step(
+      `${key}:fetch`,
+      'web_fetch',
+      `Web fetch https://shop.example/${child.letter}`,
+      began + 4 * SECOND,
+      null,
+      `{"url": "https://shop.example/${child.letter}"}`,
+    )
+    const childRun: Run = {
+      runId: `fake-run-${key}`,
+      sessionKey: key,
+      agentId: 'chief',
+      state: 'running',
+      startedAt: began,
+      endedAt: null,
+      progress: child.activity,
+      draft: '',
+      error: null,
+      steps: [search, fetch],
+    }
+    const history = [
+      msg(
+        'user',
+        `Find the current price of ${child.part} at three shops. Report the lowest price and the shop name.`,
+        began,
+      ),
+      asTool(search),
+    ]
+    return { key, child, run: childRun, history }
+  })
+  return { run, transcript, subagents, children }
+}
+
 function seedTranscripts(): Record<string, Message[]> {
   return {
     'agent:chief:main': [
@@ -299,9 +494,17 @@ export function createFakeAssistant(): AssistantApi {
     ...seeds.map((seed) => toSession(seed, false)),
     ...briefingSeeds.map((seed) => toSession(seed, true)),
   ]
-  const transcripts = seedTranscripts()
+  const demo = seedPriceCheck(Date.now() - 24 * SECOND)
+  const transcripts: Record<string, Message[]> = {
+    ...seedTranscripts(),
+    [PRICES_KEY]: demo.transcript,
+    ...Object.fromEntries(demo.children.map((child) => [child.key, child.history])),
+  }
   const timers = new Map<string, number[]>()
+  let subagents = demo.subagents
   let runs: Run[] = [
+    demo.run,
+    ...demo.children.map((child) => child.run),
     {
       runId: 'fake-run-research',
       sessionKey: 'agent:research:battery',
@@ -374,6 +577,29 @@ export function createFakeAssistant(): AssistantApi {
     transcripts[sessionKey] = [...(transcripts[sessionKey] ?? []), message]
     emit({ type: 'message', sessionKey, message })
   }
+  const setSubagent = (subagent: Subagent) => {
+    subagents = subagents.map((existing) =>
+      existing.sessionKey === subagent.sessionKey ? subagent : existing,
+    )
+    emit({ type: 'subagent', subagent })
+  }
+  const isChild = (sessionKey: string) =>
+    subagents.some((subagent) => subagent.sessionKey === sessionKey)
+  const finishChild = ({ key, child, run }: (typeof demo.children)[number]) => {
+    const endedAt = Date.now()
+    const steps = run.steps.map((candidate) =>
+      candidate.status === 'running'
+        ? { ...candidate, status: 'done' as const, endedAt, output: child.listings }
+        : candidate,
+    )
+    append(key, msg('assistant', child.reply, endedAt))
+    setRun({ ...run, state: 'done', endedAt, progress: null, steps })
+    const subagent = subagents.find((candidate) => candidate.sessionKey === key)
+    if (subagent) setSubagent({ ...subagent, state: 'done', activity: 'Reported back', endedAt })
+  }
+  const [first] = demo.children
+  if (first) later(first.key, 8 * SECOND, () => finishChild(first))
+
   const touch = (sessionKey: string, title: string, preview: string) => {
     const position = sessions.findIndex((session) => session.key === sessionKey)
     const existing = sessions[position]
@@ -384,7 +610,7 @@ export function createFakeAssistant(): AssistantApi {
 
   return {
     async snapshot() {
-      return { index: index(), runs, subagents: [] }
+      return { index: index(), runs, subagents }
     },
     async openSession(sessionKey) {
       if (!sessionKey) return []
@@ -418,7 +644,8 @@ export function createFakeAssistant(): AssistantApi {
         }),
       )
       const title = text.split(/\s+/).slice(0, 5).join(' ') || 'New chat'
-      touch(sessionKey, title, text || files[0]?.name || 'Attachment')
+      const child = isChild(sessionKey)
+      if (!child) touch(sessionKey, title, text || files[0]?.name || 'Attachment')
       const startedAt = Date.now()
       const base: Run = {
         runId,
@@ -447,7 +674,7 @@ export function createFakeAssistant(): AssistantApi {
       later(sessionKey, 1800 + words.length * 45, () => {
         append(sessionKey, msg('assistant', REPLY, Date.now()))
         setRun({ ...base, state: 'done', endedAt: Date.now(), progress: null, draft: REPLY })
-        touch(sessionKey, title, 'Got it. This is fake mode.')
+        if (!child) touch(sessionKey, title, 'Got it. This is fake mode.')
       })
       return { ok: true, runId }
     },
@@ -457,6 +684,10 @@ export function createFakeAssistant(): AssistantApi {
       const active = runs.find((run) => run.sessionKey === sessionKey && run.state === 'running')
       if (active) setRun({ ...active, state: 'aborted', endedAt: Date.now(), progress: null })
       append(sessionKey, msg('system', 'Stopped', Date.now()))
+      const subagent = subagents.find((candidate) => candidate.sessionKey === sessionKey)
+      if (subagent?.state === 'running') {
+        setSubagent({ ...subagent, state: 'aborted', activity: 'Stopped', endedAt: Date.now() })
+      }
     },
     subscribe(listener) {
       listeners.add(listener)
