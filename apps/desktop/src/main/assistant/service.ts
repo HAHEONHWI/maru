@@ -12,7 +12,7 @@ import {
   type SendResult,
   type Subagent,
 } from '../../shared/assistant'
-import { backoffDelay } from './backoff'
+import { backoffDelay } from '../connection/backoff'
 import {
   parseAgentFrame,
   parseAgents,
