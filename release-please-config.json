@@ -1,0 +1,12 @@
+{
+  "bootstrap-sha": "ffae0cc2ae94daa268e01dc35966688c4a0fb136",
+  "packages": {
+    ".": {
+      "release-type": "simple",
+      "bump-minor-pre-major": true,
+      "bump-patch-for-minor-pre-major": false,
+      "include-component-in-tag": false,
+      "changelog-path": "CHANGELOG.md"
+    }
+  }
+}
