@@ -192,7 +192,7 @@ describe('assistant service', () => {
       activity: null,
       state: 'done',
       startedAt: 0,
-      endedAt: null,
+      endedAt: 0,
     }
     expect(h.service.snapshot().subagents).toEqual([seeded])
     expect(h.of('subagent').map((push) => push.subagent)).toEqual([seeded])

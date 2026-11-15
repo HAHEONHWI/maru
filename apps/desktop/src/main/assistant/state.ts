@@ -413,7 +413,7 @@ function subagentOf(state: AssistantState, sessionKey: string): Subagent | null 
     activity: runState === 'running' ? (run?.progress ?? null) : null,
     state: runState,
     startedAt: record.startedAt ?? run?.startedAt ?? record.updatedAt,
-    endedAt: runState === 'running' ? null : (record.endedAt ?? run?.endedAt ?? null),
+    endedAt: runState === 'running' ? null : (record.endedAt ?? run?.endedAt ?? record.updatedAt),
   }
 }
 

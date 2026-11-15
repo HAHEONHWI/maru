@@ -504,6 +504,20 @@ describe('subagents', () => {
     })
   })
 
+  it('ends a finished child with no times at its last update instead of counting up', () => {
+    const seeded = reduce(loaded([session(DESK)]), {
+      type: 'subagents-loaded',
+      parentKey: DESK,
+      at: 20,
+      sessions: parseSessions({
+        sessions: [
+          { key: CHILD, spawnedBy: DESK, label: 'old', hasActiveRun: false, updatedAt: 7 },
+        ],
+      }),
+    })
+    expect(subagents(seeded)[0]).toMatchObject({ state: 'done', startedAt: 7, endedAt: 7 })
+  })
+
   it('groups children by parent and keeps the newest fifty of each', () => {
     const rows = (parent: string, count: number) =>
       Array.from({ length: count }, (_, n) =>

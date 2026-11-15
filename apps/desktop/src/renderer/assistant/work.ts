@@ -63,7 +63,8 @@ export function subagentGroupLabel(subagents: Subagent[]): string {
 }
 
 export function subagentElapsed(subagent: Subagent, now: number): string {
-  return formatDuration((subagent.endedAt ?? now) - subagent.startedAt)
+  const elapsed = (subagent.endedAt ?? now) - subagent.startedAt
+  return subagent.state !== 'running' && elapsed <= 0 ? '' : formatDuration(elapsed)
 }
 
 /** A stable color per subagent, so its dot matches in the trace and the rail. */
