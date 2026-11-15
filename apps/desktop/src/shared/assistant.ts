@@ -53,6 +53,19 @@ export type AssistantIndex = {
 
 export type RunState = 'running' | 'done' | 'error' | 'aborted'
 
+export type StepStatus = 'running' | 'done' | 'error'
+
+export type RunStep = {
+  id: string
+  tool: string
+  title: string
+  status: StepStatus
+  startedAt: number
+  endedAt: number | null
+  input: string | null
+  output: string | null
+}
+
 export type Run = {
   runId: string
   sessionKey: string
@@ -63,17 +76,32 @@ export type Run = {
   progress: string | null
   draft: string
   error: string | null
+  steps: RunStep[]
+}
+
+export type Subagent = {
+  sessionKey: string
+  parentSessionKey: string
+  label: string
+  model: string | null
+  activity: string | null
+  state: RunState
+  startedAt: number
+  endedAt: number | null
 }
 
 export type AttachmentInfo = { name: string; mimeType: string; size: number }
 
+export type ToolCall = { tool: string; title: string; input: string | null; output: string | null }
+
 export type Message = {
   id: string
-  role: 'user' | 'assistant' | 'system'
+  role: 'user' | 'assistant' | 'system' | 'tool'
   text: string
   timestamp: number
   attachments: AttachmentInfo[]
   error: boolean
+  tool: ToolCall | null
 }
 
 export type OutgoingFile = { name: string; mimeType: string; data: Uint8Array }
@@ -85,12 +113,13 @@ export type SendResult = { ok: true; runId: string } | { ok: false; error: strin
 export type AssistantPush =
   | { type: 'index'; index: AssistantIndex }
   | { type: 'run'; run: Run }
+  | { type: 'subagent'; subagent: Subagent }
   | { type: 'message'; sessionKey: string; message: Message }
   | { type: 'backfill'; sessionKey: string; messages: Message[] }
   | { type: 'open-session'; sessionKey: string }
 
 export interface AssistantApi {
-  snapshot(): Promise<{ index: AssistantIndex; runs: Run[] }>
+  snapshot(): Promise<{ index: AssistantIndex; runs: Run[]; subagents: Subagent[] }>
   openSession(sessionKey: string | null): Promise<Message[]>
   send(input: SendInput): Promise<SendResult>
   abort(sessionKey: string): Promise<void>
