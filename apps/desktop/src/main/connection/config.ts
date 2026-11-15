@@ -1,4 +1,4 @@
-import { readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import type { CloudflareAccessCredentials } from '@chaeyn/maru-openclaw-bridge'
@@ -145,8 +145,10 @@ export function settingsFile(path: string): SettingsFile {
       }
     },
     write(text) {
-      rmSync(path, { force: true })
-      writeFileSync(path, text, { mode: 0o600 })
+      const temp = `${path}.${String(process.pid)}.tmp`
+      rmSync(temp, { force: true })
+      writeFileSync(temp, text, { mode: 0o600 })
+      renameSync(temp, path)
     },
   }
 }
