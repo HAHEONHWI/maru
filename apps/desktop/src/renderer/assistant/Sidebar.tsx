@@ -2,6 +2,7 @@ import * as Collapsible from '@radix-ui/react-collapsible'
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu'
 import { useMemo, useState } from 'react'
 import type { Agent, Session } from '../../shared/assistant'
+import { filterSessionList } from '../../shared/testSessions'
 import { useResolvedAppearance } from './agentAppearance'
 import { AgentAvatar, CountBadge, StatusDot } from './Avatar'
 import { useAssistant, useAssistantState, useNow, usePortalContainer } from './context'
@@ -16,7 +17,8 @@ import {
   selectRecentSessions,
 } from './store'
 import { PanelResizeHandle } from './PanelResizeHandle'
-import { Hint } from './ui'
+import { loadShowTestSessions, saveShowTestSessions } from './showTestSessions'
+import { Hint, IconButton } from './ui'
 
 const VISIBLE_RECENT = 8
 
@@ -194,6 +196,45 @@ function UserChip({
   )
 }
 
+function RecentOptionsMenu({
+  showTestSessions,
+  onShowTestSessionsChange,
+}: {
+  showTestSessions: boolean
+  onShowTestSessionsChange(value: boolean): void
+}) {
+  const container = usePortalContainer()
+  return (
+    <DropdownMenu.Root>
+      <DropdownMenu.Trigger asChild>
+        <IconButton
+          label="Session list options"
+          icon="more"
+          size="sm"
+          iconSize={14}
+          className="icon-button section-menu-trigger"
+        />
+      </DropdownMenu.Trigger>
+      <DropdownMenu.Portal container={container}>
+        <DropdownMenu.Content className="menu" side="bottom" align="end" sideOffset={4}>
+          <DropdownMenu.CheckboxItem
+            className="menu-item menu-item-checkbox"
+            checked={showTestSessions}
+            onCheckedChange={(checked) => onShowTestSessionsChange(checked === true)}
+          >
+            <span className="menu-item-indicator" aria-hidden="true">
+              <DropdownMenu.ItemIndicator>
+                <Icon name="check" size={14} />
+              </DropdownMenu.ItemIndicator>
+            </span>
+            <span className="menu-item-title">Show test sessions</span>
+          </DropdownMenu.CheckboxItem>
+        </DropdownMenu.Content>
+      </DropdownMenu.Portal>
+    </DropdownMenu.Root>
+  )
+}
+
 export function Sidebar({
   collapsed,
   onOpenSettings,
@@ -208,10 +249,19 @@ export function Sidebar({
   const state = useAssistantState()
   const now = useNow(true, 60_000)
   const agents = useMemo(() => selectAgents(state), [state])
-  const recent = useMemo(() => selectRecentSessions(state), [state])
+  const allRecent = useMemo(() => selectRecentSessions(state), [state])
   const briefingUnread = selectBriefingUnread(state)
   const view = state.view
   const openKey = openSessionKey(state)
+  const [showTestSessions, setShowTestSessions] = useState(loadShowTestSessions)
+  const recent = useMemo(
+    () =>
+      filterSessionList(allRecent, {
+        showTestSessions,
+        openSessionKey: openKey,
+      }),
+    [allRecent, showTestSessions, openKey],
+  )
   const agentsById = new Map(agents.map((agent) => [agent.id, agent]))
   const visible = recent.slice(0, VISIBLE_RECENT)
   const hidden = recent.slice(VISIBLE_RECENT)
@@ -261,10 +311,19 @@ export function Sidebar({
           ))}
         </div>
 
-        {!collapsed && recent.length > 0 && (
+        {!collapsed && allRecent.length > 0 && (
           <section className="session-section" aria-label="Recent chats">
-            <h2 className="section-label">Recent</h2>
-            <ul className="session-list">{visible.map(row)}</ul>
+            <div className="section-heading">
+              <h2 className="section-label">Recent</h2>
+              <RecentOptionsMenu
+                showTestSessions={showTestSessions}
+                onShowTestSessionsChange={(value) => {
+                  setShowTestSessions(value)
+                  saveShowTestSessions(value)
+                }}
+              />
+            </div>
+            {visible.length > 0 && <ul className="session-list">{visible.map(row)}</ul>}
             {hidden.length > 0 && (
               <Collapsible.Root>
                 <Collapsible.Trigger className="hidden-toggle">
