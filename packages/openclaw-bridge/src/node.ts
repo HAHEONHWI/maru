@@ -7,7 +7,13 @@ import {
   type DeviceIdentity,
   type GatewayClientHostDeps,
 } from "@openclaw/gateway-client";
-import { BRIDGE_CLIENT_CAPS, createBridge, type Bridge } from "./core.js";
+import {
+  BRIDGE_CLIENT_CAPS,
+  createBridge,
+  resolveCloudflareAccessHeaders,
+  type Bridge,
+  type CloudflareAccessCredentials,
+} from "./core.js";
 
 export * from "./core.js";
 export type { DeviceIdentity };
@@ -139,17 +145,21 @@ export type NodeBridgeOptions = {
   url: string;
   token?: string;
   password?: string;
+  /** Cloudflare Access service token; sent only on wss:// non-loopback upgrades. */
+  cloudflareAccess?: CloudflareAccessCredentials;
   store?: FileDeviceStore;
   scopes?: readonly string[];
 };
 
 export function createNodeBridge(opts: NodeBridgeOptions): Bridge {
   const store = opts.store ?? createFileDeviceStore();
+  const edgeAuthHeaders = resolveCloudflareAccessHeaders(opts.url, opts.cloudflareAccess);
   return createBridge((sink) => {
     const client = new GatewayClient({
       url: opts.url,
       ...(opts.token ? { token: opts.token } : {}),
       ...(opts.password ? { password: opts.password } : {}),
+      ...(edgeAuthHeaders ? { edgeAuthHeaders } : {}),
       clientName: "gateway-client",
       clientDisplayName: "Maru",
       clientVersion: BRIDGE_VERSION,

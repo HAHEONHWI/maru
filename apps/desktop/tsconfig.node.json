@@ -17,6 +17,7 @@
     "src/shared",
     "src/design.test.ts",
     "../../packages/openclaw-bridge/src/node.ts",
-    "../../packages/openclaw-bridge/src/core.ts"
+    "../../packages/openclaw-bridge/src/core.ts",
+    "../../packages/openclaw-bridge/src/cloudflare-access.ts"
   ]
 }

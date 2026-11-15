@@ -10,6 +10,17 @@ import type {
   EventFrame,
   HelloOk,
 } from "@openclaw/gateway-protocol";
+import {
+  EDGE_ACCESS_REJECTED,
+  isCloudflareAccessRejected,
+} from "./cloudflare-access.js";
+
+export {
+  EDGE_ACCESS_REJECTED,
+  isCloudflareAccessRejected,
+  resolveCloudflareAccessHeaders,
+  type CloudflareAccessCredentials,
+} from "./cloudflare-access.js";
 
 export type TransportSink = {
   hello(hello: HelloOk): void;
@@ -212,15 +223,24 @@ export function createBridge(factory: TransportFactory): Bridge {
       const pairing = readPairingConnectErrorDetails(
         (error as { details?: unknown }).details,
       );
-      if (!pairing) return;
-      dispatch({
-        type: "pairing-required",
-        pairing: {
-          requestId: pairing.requestId ?? null,
-          deviceId: pairing.deviceId ?? null,
-          requestedScopes: pairing.requestedScopes ?? [],
-        },
-      });
+      if (pairing) {
+        dispatch({
+          type: "pairing-required",
+          pairing: {
+            requestId: pairing.requestId ?? null,
+            deviceId: pairing.deviceId ?? null,
+            requestedScopes: pairing.requestedScopes ?? [],
+          },
+        });
+        return;
+      }
+      if (isCloudflareAccessRejected(error)) {
+        dispatch({
+          type: "paused",
+          detailCode: EDGE_ACCESS_REJECTED,
+          reason: "Cloudflare Access rejected the request.",
+        });
+      }
     },
     paused: (info) => {
       dispatch({ type: "paused", detailCode: info.detailCode, reason: info.reason });
