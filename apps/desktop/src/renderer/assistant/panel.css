@@ -764,7 +764,7 @@
   align-items: center;
   gap: var(--space-3);
   margin: var(--space-4) 0 var(--space-1);
-  color: var(--accent);
+  color: var(--accent-text);
   font-size: var(--text-2xs);
   font-weight: var(--weight-semibold);
   letter-spacing: var(--tracking-caps);
@@ -1183,7 +1183,7 @@
 }
 
 .markdown a {
-  color: var(--accent);
+  color: var(--accent-text);
   text-decoration: underline;
   text-decoration-color: var(--accent-line);
   text-underline-offset: 2px;
