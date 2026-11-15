@@ -28,6 +28,7 @@ import {
   type RailTab,
 } from './store'
 import { MemoryPanel } from './MemoryPanel'
+import { ScheduleEditorDialog } from './ScheduleEditor'
 import { PanelResizeHandle } from './PanelResizeHandle'
 import { SubagentList } from './Subagents'
 import { SubagentsPanel } from './SubagentsPanel'
@@ -91,11 +92,14 @@ function RoutineRow({ routine, now }: { routine: Routine; now: number }) {
   const { store } = useAssistant()
   const container = usePortalContainer()
   const [optimistic, setOptimistic] = useState<boolean | null>(null)
+  const [scheduleLabel, setScheduleLabel] = useState<string | null>(null)
   const [pending, setPending] = useState(false)
   const [running, setRunning] = useState(false)
   const [confirmOpen, setConfirmOpen] = useState(false)
+  const [editOpen, setEditOpen] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const enabled = optimistic ?? routine.enabled
+  const schedule = scheduleLabel ?? routine.schedule
 
   const toggle = (next: boolean) => {
     if (pending) return
@@ -141,7 +145,7 @@ function RoutineRow({ routine, now }: { routine: Routine; now: number }) {
           <span className="routine-row-title">{routine.name}</span>
           <span className="routine-row-detail">
             <Icon name="clock" size={12} />
-            <span>{routine.schedule}</span>
+            <span>{schedule}</span>
             <span aria-hidden="true">·</span>
             <span>{nextLabel}</span>
             <span aria-hidden="true">·</span>
@@ -149,6 +153,27 @@ function RoutineRow({ routine, now }: { routine: Routine; now: number }) {
           </span>
         </button>
         <div className="routine-row-actions">
+          <button
+            type="button"
+            className="routine-run-button"
+            aria-label={`Edit schedule for ${routine.name}`}
+            onClick={() => {
+              setError(null)
+              setEditOpen(true)
+            }}
+          >
+            Edit
+          </button>
+          <ScheduleEditorDialog
+            routine={routine}
+            open={editOpen}
+            onOpenChange={setEditOpen}
+            onSaved={(label) => setScheduleLabel(label)}
+            onError={(message) => {
+              setScheduleLabel(null)
+              setError(message)
+            }}
+          />
           <Dialog.Root open={confirmOpen} onOpenChange={(open) => setConfirmOpen(open && !running)}>
             <Dialog.Trigger asChild>
               <button

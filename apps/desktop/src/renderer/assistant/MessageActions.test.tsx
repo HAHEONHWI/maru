@@ -79,6 +79,7 @@ function stubApi(
     react: vi.fn(react),
     listReactions: vi.fn(async () => ({})),
     setRoutineEnabled: vi.fn(async () => ({ ok: true as const })),
+    updateRoutineSchedule: vi.fn(async () => ({ ok: true as const })),
     runRoutine: vi.fn(async () => ({ ok: true as const })),
     openRoutineSession: vi.fn(async () => ({ ok: false as const, error: 'No session yet' })),
     subscribe: vi.fn(() => () => undefined),

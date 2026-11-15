@@ -38,6 +38,7 @@ const idleApi: AssistantApi = {
   react: async () => ({ ok: true as const, reactions: [] }),
   listReactions: async () => ({}),
   setRoutineEnabled: async () => ({ ok: false, error: 'offline' }),
+  updateRoutineSchedule: async () => ({ ok: false, error: 'offline' }),
   runRoutine: async () => ({ ok: false, error: 'offline' }),
   openRoutineSession: async () => ({ ok: false, error: 'offline' }),
   subscribe: () => () => undefined,

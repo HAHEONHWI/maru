@@ -20,7 +20,7 @@ import { Hint } from './ui'
 
 const VISIBLE_RECENT = 8
 
-export type SettingsSection = 'general' | 'connection' | 'runs' | 'usage'
+export type SettingsSection = 'general' | 'connection' | 'briefings' | 'runs' | 'usage'
 
 type Props = {
   collapsed: boolean
