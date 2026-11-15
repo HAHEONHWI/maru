@@ -58,8 +58,15 @@ describe('parseSessions', () => {
         { key: 'agent:chief:old', agentId: 'chief', archived: true },
       ],
     })
+    const plain = {
+      parentKey: null,
+      model: null,
+      startedAt: null,
+      endedAt: null,
+    }
     expect(sessions).toEqual([
       {
+        ...plain,
         key: 'agent:chief:desk',
         agentId: 'chief',
         title: 'Desk',
@@ -68,9 +75,10 @@ describe('parseSessions', () => {
         unread: true,
         running: true,
         attention: 'needs-user',
-        failed: false,
+        outcome: null,
       },
       {
+        ...plain,
         key: 'agent:chief:notes',
         agentId: 'chief',
         title: 'Notes',
@@ -79,9 +87,10 @@ describe('parseSessions', () => {
         unread: false,
         running: false,
         attention: null,
-        failed: true,
+        outcome: 'error',
       },
       {
+        ...plain,
         key: 'agent:study:plain',
         agentId: 'study',
         title: null,
@@ -90,9 +99,49 @@ describe('parseSessions', () => {
         unread: false,
         running: false,
         attention: null,
-        failed: false,
+        outcome: null,
       },
     ])
+  })
+
+  it('reads the parent, model, run window, and outcome of spawned child rows', () => {
+    const [child, killed] = parseSessions({
+      sessions: [
+        {
+          key: 'agent:test:subagent:1',
+          spawnedBy: 'agent:test:main',
+          parentSessionKey: 'agent:test:main',
+          label: 'pong-check',
+          displayName: 'pong-check',
+          model: 'model-a',
+          status: 'done',
+          startedAt: 100,
+          endedAt: 160,
+          updatedAt: 161,
+        },
+        {
+          key: 'agent:test:subagent:2',
+          parentSessionKey: 'agent:test:main',
+          displayName: 'long-task',
+          status: 'killed',
+        },
+      ],
+    })
+    expect(child).toMatchObject({
+      agentId: 'test',
+      parentKey: 'agent:test:main',
+      title: 'pong-check',
+      model: 'model-a',
+      running: false,
+      outcome: 'done',
+      startedAt: 100,
+      endedAt: 160,
+    })
+    expect(killed).toMatchObject({
+      parentKey: 'agent:test:main',
+      title: 'long-task',
+      outcome: 'aborted',
+    })
   })
 })
 
@@ -123,7 +172,7 @@ describe('parseSessionChange', () => {
       status: 'done',
       session: { hasActiveRun: true, status: 'running' },
     })
-    expect(change).toMatchObject({ agentId: 'chief', fields: { running: false, failed: false } })
+    expect(change).toMatchObject({ agentId: 'chief', fields: { running: false, outcome: 'done' } })
   })
 
   it('reports deletes and archives as removals', () => {
@@ -462,11 +511,24 @@ describe('parseAgentFrame', () => {
       runId: 'r1',
       sessionKey: 'agent:chief:desk',
       agentId: 'chief',
+      parentKey: null,
       signal: {
         kind: 'step',
         step: { id: 't1', tool: 'exec', title: 'Exec date', status: 'running' },
       },
     })
+  })
+
+  it('carries the parent session key of a spawned child run', () => {
+    expect(
+      parseAgentFrame({
+        runId: 'r2',
+        sessionKey: 'agent:test:subagent:1',
+        spawnedBy: 'agent:test:main',
+        stream: 'lifecycle',
+        data: { phase: 'start' },
+      }),
+    ).toMatchObject({ sessionKey: 'agent:test:subagent:1', parentKey: 'agent:test:main' })
   })
 
   it('ends a step done or failed and ignores items that are not tools', () => {

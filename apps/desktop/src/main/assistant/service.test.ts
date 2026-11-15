@@ -9,6 +9,7 @@ type Request = { method: string; params: Record<string, unknown> }
 
 const DESK = 'agent:chief:desk'
 const BRIEFING = 'agent:brief:cron:job-1'
+const CHILD = 'agent:chief:subagent:1'
 const CONNECTED: BridgeStatus = { kind: 'connected', scopes: [], serverVersion: '2026.11.3' }
 
 const text = (role: string, body: string, id: string, timestamp = 1) => ({
@@ -21,6 +22,31 @@ const text = (role: string, body: string, id: string, timestamp = 1) => ({
 const histories: Record<string, unknown[]> = {
   [DESK]: [text('user', 'earlier question', 'd1'), text('assistant', 'earlier answer', 'd2')],
   [BRIEFING]: [text('assistant', 'yesterday briefing', 'b0')],
+  [CHILD]: [
+    { role: 'user', content: 'Run echo pong and reply with its output.', timestamp: 1 },
+    {
+      role: 'assistant',
+      content: [
+        {
+          type: 'toolcall',
+          id: 't1',
+          name: 'mcp__openclaw__exec',
+          arguments: { command: 'echo pong' },
+        },
+        { type: 'tool_result', tool_use_id: 't1', content: [{ type: 'text', text: 'pong' }] },
+      ],
+      timestamp: 2,
+    },
+    text('assistant', 'It printed pong.', 'c3', 3),
+  ],
+}
+
+const childRow = {
+  key: CHILD,
+  spawnedBy: DESK,
+  label: 'pong-check',
+  model: 'model-a',
+  status: 'done',
 }
 
 const gateway: Record<string, (params: Record<string, unknown>) => unknown> = {
@@ -31,12 +57,15 @@ const gateway: Record<string, (params: Record<string, unknown>) => unknown> = {
       { id: 'brief', identity: { name: 'Briefer' } },
     ],
   }),
-  'sessions.list': () => ({
-    sessions: [
-      { key: DESK, agentId: 'chief', label: 'Desk', updatedAt: 2, unread: true },
-      { key: BRIEFING, agentId: 'brief', updatedAt: 1, unread: false },
-    ],
-  }),
+  'sessions.list': (params) =>
+    params.spawnedBy === DESK
+      ? { sessions: [childRow] }
+      : {
+          sessions: [
+            { key: DESK, agentId: 'chief', label: 'Desk', updatedAt: 2, unread: true },
+            { key: BRIEFING, agentId: 'brief', updatedAt: 1, unread: false },
+          ],
+        },
   'cron.list': () => ({ jobs: [] }),
   'chat.history': (params) => ({ messages: histories[String(params.sessionKey)] ?? [] }),
   'chat.send': () => ({ runId: 'run-1', status: 'started' }),
@@ -143,8 +172,114 @@ describe('assistant service', () => {
       ],
     })
     expect(h.sent('sessions.subscribe')).toHaveLength(1)
+    expect(h.sent('sessions.list').map((r) => r.params)).toEqual([
+      expect.objectContaining({ excludeSubagents: true }),
+    ])
     expect(h.sent('sessions.messages.subscribe').map((r) => r.params)).toEqual([{ key: BRIEFING }])
     expect(h.of('backfill')).toEqual([])
+  })
+
+  it('seeds the subagents of the opened session again after a reconnect', async () => {
+    const h = harness()
+    await h.connect()
+
+    await h.service.openSession(DESK)
+    const seeded = {
+      sessionKey: CHILD,
+      parentSessionKey: DESK,
+      label: 'pong-check',
+      model: 'model-a',
+      activity: null,
+      state: 'done',
+      startedAt: 0,
+      endedAt: null,
+    }
+    expect(h.service.snapshot().subagents).toEqual([seeded])
+    expect(h.of('subagent').map((push) => push.subagent)).toEqual([seeded])
+    expect(h.service.snapshot().index.sessions.map((session) => session.key)).not.toContain(CHILD)
+
+    h.bridge().status({ kind: 'reconnecting', code: 1006, reason: 'socket closed' })
+    h.bridge().status(CONNECTED)
+    await flush()
+
+    expect(h.sent('sessions.list').filter((r) => r.params.spawnedBy === DESK)).toHaveLength(2)
+  })
+
+  it('pushes live subagent activity from child frames', async () => {
+    const h = harness()
+    await h.connect()
+    const child = (stream: string, data: Record<string, unknown>) =>
+      h.bridge().frame('agent', {
+        runId: 'child-run',
+        sessionKey: CHILD,
+        spawnedBy: DESK,
+        stream,
+        data,
+      })
+
+    h.bridge().frame('sessions.changed', {
+      sessionKey: CHILD,
+      reason: 'create',
+      spawnedBy: DESK,
+      label: 'pong-check',
+      model: 'model-a',
+      status: 'running',
+      hasActiveRun: true,
+    })
+    child('item', {
+      toolCallId: 't1',
+      kind: 'tool',
+      name: 'exec',
+      phase: 'start',
+      title: 'Exec echo pong',
+    })
+    child('item', {
+      toolCallId: 't1',
+      kind: 'tool',
+      name: 'exec',
+      phase: 'end',
+      status: 'completed',
+    })
+    child('lifecycle', { phase: 'end', terminalReply: { disposition: 'visible', text: 'pong' } })
+    h.bridge().frame('sessions.changed', {
+      sessionKey: CHILD,
+      reason: 'subagent-status',
+      spawnedBy: DESK,
+      status: 'done',
+      hasActiveRun: false,
+    })
+
+    expect(
+      h.of('subagent').map(({ subagent }) => [subagent.label, subagent.state, subagent.activity]),
+    ).toEqual([
+      ['pong-check', 'running', null],
+      ['pong-check', 'running', 'Exec echo pong'],
+      ['pong-check', 'running', null],
+      ['pong-check', 'done', null],
+    ])
+    expect(h.of('index')).toHaveLength(2)
+  })
+
+  it('opens a child session with its task and tool calls and sends follow-ups to it', async () => {
+    const h = harness()
+    await h.connect()
+
+    const opened = await h.service.openSession(CHILD)
+    expect(opened.map(({ role, text, tool }) => ({ role, text, tool }))).toEqual([
+      { role: 'user', text: 'Run echo pong and reply with its output.', tool: null },
+      {
+        role: 'tool',
+        text: '',
+        tool: { tool: 'exec', title: 'Exec echo pong', input: 'echo pong', output: 'pong' },
+      },
+      { role: 'assistant', text: 'It printed pong.', tool: null },
+    ])
+
+    const result = await h.service.send({ sessionKey: CHILD, text: 'run it twice', files: [] })
+    expect(result).toEqual({ ok: true, runId: 'run-1' })
+    expect(h.sent('chat.send').map((r) => r.params)).toEqual([
+      { sessionKey: CHILD, message: 'run it twice', idempotencyKey: expect.any(String) },
+    ])
   })
 
   it('sends text and attachments to chat.send and tracks the run', async () => {

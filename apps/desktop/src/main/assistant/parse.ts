@@ -18,13 +18,17 @@ export type RunOutcome = 'done' | 'error' | 'aborted'
 export type SessionRecord = {
   key: string
   agentId: string
+  parentKey: string | null
   title: string | null
   preview: string
   updatedAt: number
   unread: boolean
   running: boolean
   attention: 'needs-user' | 'error' | null
-  failed: boolean
+  outcome: RunOutcome | null
+  model: string | null
+  startedAt: number | null
+  endedAt: number | null
 }
 
 export type SessionFields = Partial<Omit<SessionRecord, 'key' | 'agentId'>>
@@ -48,6 +52,7 @@ export type AgentFrame = {
   runId: string
   sessionKey: string
   agentId: string | null
+  parentKey: string | null
   signal: AgentSignal | null
 }
 
@@ -86,13 +91,17 @@ export function sessionRecord(
   return {
     key,
     agentId,
+    parentKey: null,
     title: null,
     preview: '',
     updatedAt: 0,
     unread: false,
     running: false,
     attention: null,
-    failed: false,
+    outcome: null,
+    model: null,
+    startedAt: null,
+    endedAt: null,
     ...fields,
   }
 }
@@ -116,6 +125,14 @@ export function parseAgents(raw: unknown): AgentProfile[] {
 
 const NEEDS_USER_ATTENTION = new Set(['hand', 'key', 'lock', 'flag'])
 
+const ROW_OUTCOMES: Partial<Record<string, RunOutcome>> = {
+  done: 'done',
+  failed: 'error',
+  timeout: 'error',
+  killed: 'aborted',
+  interrupted: 'aborted',
+}
+
 function readAttention(agentStatus: unknown): SessionRecord['attention'] {
   if (!isRecord(agentStatus)) return null
   if (agentStatus.attention === 'alert') return 'error'
@@ -124,6 +141,8 @@ function readAttention(agentStatus: unknown): SessionRecord['attention'] {
 
 function readSessionFields(row: Raw): SessionFields {
   const fields: SessionFields = {}
+  const parentKey = str(row.spawnedBy) ?? str(row.parentSessionKey)
+  if (parentKey) fields.parentKey = parentKey
   const title = str(row.label) ?? str(row.displayName) ?? str(row.derivedTitle)
   if (title) fields.title = title
   if (typeof row.lastMessagePreview === 'string') fields.preview = row.lastMessagePreview
@@ -133,8 +152,12 @@ function readSessionFields(row: Raw): SessionFields {
   const status = str(row.status)
   if (typeof row.hasActiveRun === 'boolean') fields.running = row.hasActiveRun
   else if (status) fields.running = status === 'running' || status === 'queued'
-  if (status) fields.failed = status === 'failed' || status === 'timeout'
+  if (status) fields.outcome = ROW_OUTCOMES[status] ?? null
   if ('agentStatus' in row) fields.attention = readAttention(row.agentStatus)
+  const model = str(row.model)
+  if (model) fields.model = model
+  if ('startedAt' in row) fields.startedAt = num(row.startedAt)
+  if ('endedAt' in row) fields.endedAt = num(row.endedAt)
   return fields
 }
 
@@ -501,6 +524,7 @@ export function parseAgentFrame(payload: unknown): AgentFrame | null {
     runId,
     sessionKey,
     agentId: str(payload.agentId),
+    parentKey: str(payload.spawnedBy),
     signal,
   }
 }

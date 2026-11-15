@@ -10,6 +10,7 @@ import {
   type Run,
   type SendInput,
   type SendResult,
+  type Subagent,
 } from '../../shared/assistant'
 import { backoffDelay } from './backoff'
 import {
@@ -26,9 +27,12 @@ import {
 } from './parse'
 import {
   briefingNotice,
+  changedSubagents,
+  findSession,
   initialState,
   recentRuns,
   reduce,
+  subagents,
   toIndex,
   type AssistantEvent,
   type Notice,
@@ -55,7 +59,7 @@ export type AssistantServiceDeps = {
 
 export type AssistantService = {
   start(): void
-  snapshot(): { index: AssistantIndex; runs: Run[] }
+  snapshot(): { index: AssistantIndex; runs: Run[]; subagents: Subagent[] }
   openSession(sessionKey: string | null): Promise<Message[]>
   send(input: SendInput): Promise<SendResult>
   abort(sessionKey: string): Promise<void>
@@ -64,6 +68,7 @@ export type AssistantService = {
 
 const SESSION_LIMIT = 200
 const HISTORY_LIMIT = 200
+const SUBAGENT_LIMIT = 50
 
 function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error)
@@ -106,10 +111,12 @@ export function createAssistantService(deps: AssistantServiceDeps): AssistantSer
     ) {
       deps.emit({ type: 'index', index: toIndex(state) })
     }
-    if (prev.runs === state.runs) return
-    for (const [runId, { run }] of state.runs) {
-      if (prev.runs.get(runId)?.run !== run) deps.emit({ type: 'run', run })
+    if (prev.runs !== state.runs) {
+      for (const [runId, { run }] of state.runs) {
+        if (prev.runs.get(runId)?.run !== run) deps.emit({ type: 'run', run })
+      }
     }
+    for (const subagent of changedSubagents(prev, state)) deps.emit({ type: 'subagent', subagent })
   }
 
   const history = async (gateway: GatewayBridge, sessionKey: string) =>
@@ -132,7 +139,7 @@ export function createAssistantService(deps: AssistantServiceDeps): AssistantSer
   }
 
   const markRead = async (key: string) => {
-    if (!live || !state.sessions.get(key)?.unread) return
+    if (!live || !findSession(state, key)?.unread) return
     dispatch({ type: 'session-read', sessionKey: key })
     try {
       await live.request('sessions.patch', { key, unread: false })
@@ -147,6 +154,7 @@ export function createAssistantService(deps: AssistantServiceDeps): AssistantSer
       gateway.request('sessions.list', {
         includeLastMessage: true,
         includeDerivedTitles: true,
+        excludeSubagents: true,
         limit: SESSION_LIMIT,
       }),
       gateway.request('cron.list', { includeDisabled: true }),
@@ -160,14 +168,44 @@ export function createAssistantService(deps: AssistantServiceDeps): AssistantSer
     })
   }
 
+  const loadSubagents = async (gateway: GatewayBridge, parentKey: string) => {
+    try {
+      const rows = await gateway.request('sessions.list', {
+        spawnedBy: parentKey,
+        limit: SUBAGENT_LIMIT,
+      })
+      dispatch({
+        type: 'subagents-loaded',
+        parentKey,
+        sessions: parseSessions(rows),
+        at: deps.clock.now(),
+      })
+    } catch (error) {
+      log(`subagents load failed: ${errorMessage(error)}`)
+    }
+  }
+
   const sync = async (gateway: GatewayBridge, first: boolean) => {
     messageKeys = new Set()
     try {
       await gateway.request('sessions.subscribe', {})
       await loadIndex(gateway)
-      const briefings = [...state.sessions.keys()].filter(isBriefingSession)
+      const sessions = [...state.sessions.values()]
+      const briefings = sessions.map((record) => record.key).filter(isBriefingSession)
       const keys = [...new Set([...(openKey ? [openKey] : []), ...briefings])]
-      await Promise.all(keys.map((key) => subscribeMessages(gateway, key)))
+      const active = sessions.filter((record) => record.running).map((record) => record.key)
+      const watched = [...state.children.values()].filter((record) => record.running)
+      const parents = [
+        ...new Set([
+          ...(openKey ? [openKey] : []),
+          ...active,
+          ...watched.map((record) => record.parentKey),
+        ]),
+      ]
+      await Promise.all([
+        ...keys.map((key) => subscribeMessages(gateway, key)),
+        ...parents.map((key) => loadSubagents(gateway, key)),
+      ])
       const backfill = first ? keys.filter((key) => key === openKey) : keys
       await Promise.all(
         backfill.map(async (key) =>
@@ -266,7 +304,11 @@ export function createAssistantService(deps: AssistantServiceDeps): AssistantSer
 
   return {
     start: connect,
-    snapshot: () => ({ index: toIndex(state), runs: recentRuns(state) }),
+    snapshot: () => ({
+      index: toIndex(state),
+      runs: recentRuns(state),
+      subagents: subagents(state),
+    }),
     async openSession(sessionKey) {
       const previous = openKey
       openKey = sessionKey
@@ -278,7 +320,11 @@ export function createAssistantService(deps: AssistantServiceDeps): AssistantSer
       const gateway = live
       if (!sessionKey || !gateway) return []
       await subscribeMessages(gateway, sessionKey)
-      const [messages] = await Promise.all([history(gateway, sessionKey), markRead(sessionKey)])
+      const [messages] = await Promise.all([
+        history(gateway, sessionKey),
+        markRead(sessionKey),
+        loadSubagents(gateway, sessionKey),
+      ])
       return messages
     },
     async send(input) {

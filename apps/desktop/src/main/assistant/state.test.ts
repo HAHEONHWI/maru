@@ -1,11 +1,20 @@
 import { describe, expect, it } from 'vitest'
 import type { Message } from '../../shared/assistant'
-import type { AgentFrame, ChatEvent, SessionRecord, StepUpdate } from './parse'
+import {
+  parseSessions,
+  sessionRecord,
+  type AgentFrame,
+  type ChatEvent,
+  type SessionRecord,
+  type StepUpdate,
+} from './parse'
 import {
   briefingNotice,
+  changedSubagents,
   initialState,
   recentRuns,
   reduce,
+  subagents,
   toIndex,
   type AssistantEvent,
   type AssistantState,
@@ -13,19 +22,10 @@ import {
 
 const DESK = 'agent:chief:desk'
 const BRIEFING = 'agent:brief:cron:job-1'
+const CHILD = 'agent:chief:subagent:1'
 
-const session = (key: string, overrides: Partial<SessionRecord> = {}): SessionRecord => ({
-  key,
-  agentId: key.split(':')[1] ?? '',
-  title: null,
-  preview: '',
-  updatedAt: 0,
-  unread: false,
-  running: false,
-  attention: null,
-  failed: false,
-  ...overrides,
-})
+const session = (key: string, overrides: Partial<SessionRecord> = {}): SessionRecord =>
+  sessionRecord(key, key.split(':')[1] ?? '', overrides)
 
 const loaded = (sessions: SessionRecord[]): AssistantState =>
   reduce(initialState, {
@@ -48,11 +48,17 @@ const chat = (seq: number, frame: Partial<ChatEvent>, at = 10): AssistantEvent =
 const agent = (signal: AgentFrame['signal'], at = 10, runId = 'r1'): AssistantEvent => ({
   type: 'agent',
   at,
-  frame: { runId, sessionKey: DESK, agentId: 'chief', signal },
+  frame: { runId, sessionKey: DESK, agentId: 'chief', parentKey: null, signal },
 })
 
 const step = (update: StepUpdate, at = 10, runId = 'r1') =>
   agent({ kind: 'step', step: update }, at, runId)
+
+const childFrame = (signal: AgentFrame['signal'], at: number): AssistantEvent => ({
+  type: 'agent',
+  at,
+  frame: { runId: 'child-run', sessionKey: CHILD, agentId: 'chief', parentKey: DESK, signal },
+})
 
 const assistantText = (text: string) => ({
   role: 'assistant',
@@ -272,6 +278,7 @@ describe('run steps', () => {
           runId: 'cron-run',
           sessionKey: BRIEFING,
           agentId: 'brief',
+          parentKey: null,
           signal: { kind: 'step', step: { id: 't1', tool: 'web_search', status: 'running' } },
         },
       },
@@ -312,7 +319,7 @@ describe('index', () => {
   })
 
   it('reports an error for an unread failed session and idles once it is read', () => {
-    const state = loaded([session(DESK, { failed: true, unread: true })])
+    const state = loaded([session(DESK, { outcome: 'error', unread: true })])
     expect(toIndex(state).agents[0]?.status).toBe('error')
     const read = reduce(state, { type: 'session-read', sessionKey: DESK })
     expect(toIndex(read).agents[0]?.status).toBe('idle')
@@ -361,6 +368,166 @@ describe('index', () => {
       change: { kind: 'removed', key: DESK },
     })
     expect(toIndex(removed).sessions).toEqual([])
+  })
+})
+
+describe('subagents', () => {
+  const announced = (fields: Partial<SessionRecord>): AssistantEvent => ({
+    type: 'session-changed',
+    change: {
+      kind: 'updated',
+      key: CHILD,
+      agentId: 'chief',
+      fields: { parentKey: DESK, ...fields },
+    },
+  })
+
+  it('follows a spawned child from its row through its run steps to the row saying done', () => {
+    const spawned = fold(loaded([session(DESK)]), [
+      announced({ title: 'pong-check', model: 'model-a', running: true, startedAt: 4 }),
+    ])
+    expect(subagents(spawned)).toEqual([
+      {
+        sessionKey: CHILD,
+        parentSessionKey: DESK,
+        label: 'pong-check',
+        model: 'model-a',
+        activity: null,
+        state: 'running',
+        startedAt: 4,
+        endedAt: null,
+      },
+    ])
+
+    const working = fold(spawned, [
+      childFrame(null, 5),
+      childFrame({ kind: 'model', model: 'model-b' }, 5),
+      childFrame(
+        { kind: 'step', step: { id: 't1', title: 'Exec echo pong', status: 'running' } },
+        6,
+      ),
+    ])
+    expect(subagents(working)[0]).toMatchObject({
+      activity: 'Exec echo pong',
+      model: 'model-b',
+      state: 'running',
+      startedAt: 4,
+    })
+
+    const runEnded = fold(working, [
+      childFrame({ kind: 'step', step: { id: 't1', status: 'done' } }, 7),
+      childFrame({ kind: 'end', end: { outcome: 'done', error: null, reply: 'pong' } }, 9),
+    ])
+    expect(subagents(runEnded)[0]).toMatchObject({ activity: null, state: 'running' })
+
+    const settled = reduce(runEnded, announced({ running: false, outcome: 'done', endedAt: 8 }))
+    expect(subagents(settled)[0]).toMatchObject({
+      activity: null,
+      state: 'done',
+      startedAt: 4,
+      endedAt: 8,
+    })
+  })
+
+  it('uses the run it saw until the row reports the child', () => {
+    const early = fold(loaded([session(DESK)]), [
+      childFrame(null, 5),
+      childFrame({ kind: 'end', end: { outcome: 'error', error: 'boom', reply: null } }, 9),
+    ])
+    expect(subagents(early)[0]).toMatchObject({ state: 'error', startedAt: 5, endedAt: 9 })
+  })
+
+  it('reports exactly the subagents whose view changed', () => {
+    const spawned = fold(loaded([session(DESK)]), [announced({ title: 'pong-check' })])
+    expect(changedSubagents(loaded([session(DESK)]), spawned)).toEqual([
+      expect.objectContaining({ sessionKey: CHILD, label: 'pong-check' }),
+    ])
+
+    const running = reduce(spawned, childFrame(null, 5))
+    expect(changedSubagents(spawned, running)).toEqual([
+      expect.objectContaining({ sessionKey: CHILD, state: 'running' }),
+    ])
+
+    const parentStreams = reduce(
+      running,
+      chat(1, { state: 'delta', deltaText: 'Hi', message: assistantText('Hi') }),
+    )
+    expect(changedSubagents(running, parentStreams)).toEqual([])
+  })
+
+  it('registers a child from its frames before its row arrives', () => {
+    const early = reduce(loaded([session(DESK)]), childFrame(null, 5))
+    expect(subagents(early)).toEqual([
+      expect.objectContaining({ sessionKey: CHILD, label: 'subagent:1', state: 'running' }),
+    ])
+    const named = reduce(early, announced({ title: 'pong-check' }))
+    expect(subagents(named)[0]?.label).toBe('pong-check')
+  })
+
+  it('seeds children from sessions.list rows and settles their stale runs', () => {
+    const running = fold(loaded([session(DESK)]), [childFrame(null, 5)])
+    const seeded = reduce(running, {
+      type: 'subagents-loaded',
+      parentKey: DESK,
+      at: 20,
+      sessions: parseSessions({
+        sessions: [
+          { key: CHILD, spawnedBy: DESK, label: 'pong-check', status: 'done', endedAt: 18 },
+          {
+            key: 'agent:chief:subagent:2',
+            label: 'older',
+            model: 'model-a',
+            status: 'failed',
+            startedAt: 1,
+            endedAt: 2,
+          },
+        ],
+      }),
+    })
+    expect(subagents(seeded)).toEqual([
+      {
+        sessionKey: 'agent:chief:subagent:2',
+        parentSessionKey: DESK,
+        label: 'older',
+        model: 'model-a',
+        activity: null,
+        state: 'error',
+        startedAt: 1,
+        endedAt: 2,
+      },
+      expect.objectContaining({ sessionKey: CHILD, state: 'done', startedAt: 5, endedAt: 18 }),
+    ])
+    expect(recentRuns(seeded)[0]).toMatchObject({
+      sessionKey: CHILD,
+      state: 'done',
+      endedAt: 20,
+    })
+  })
+
+  it('groups children by parent and keeps the newest fifty of each', () => {
+    const rows = (parent: string, count: number) =>
+      Array.from({ length: count }, (_, n) =>
+        session(`${parent}:subagent:${String(n)}`, { parentKey: parent, startedAt: n }),
+      )
+    const state = fold(initialState, [
+      { type: 'subagents-loaded', parentKey: DESK, at: 0, sessions: rows(DESK, 55) },
+      { type: 'subagents-loaded', parentKey: BRIEFING, at: 0, sessions: rows(BRIEFING, 2) },
+    ])
+    const list = subagents(state)
+    const ofDesk = list.filter((subagent) => subagent.parentSessionKey === DESK)
+    expect(ofDesk).toHaveLength(50)
+    expect(ofDesk[0]?.startedAt).toBe(5)
+    expect(ofDesk.at(-1)?.startedAt).toBe(54)
+    expect(list.filter((subagent) => subagent.parentSessionKey === BRIEFING)).toHaveLength(2)
+  })
+
+  it('keeps children out of the session index', () => {
+    const state = fold(loaded([session(DESK), session(CHILD, { parentKey: DESK, unread: true })]), [
+      announced({ unread: true, running: true }),
+    ])
+    expect(toIndex(state).sessions.map((s) => s.key)).toEqual([DESK])
+    expect(toIndex(state).agents[0]).toMatchObject({ status: 'idle', unread: 0 })
+    expect(subagents(state).map((s) => s.sessionKey)).toEqual([CHILD])
   })
 })
 
