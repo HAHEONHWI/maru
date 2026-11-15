@@ -2463,3 +2463,7 @@
 .new-chat .text-button {
   margin-top: var(--space-3);
 }
+
+.form-actions ~ .settings-group {
+  margin-top: var(--space-6);
+}
