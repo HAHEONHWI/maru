@@ -103,6 +103,15 @@ Apple Silicon only for the packaged app today.
 
    **Remote Gateway (recommended).** Publish the Gateway as `wss://` behind Cloudflare Tunnel + Access (PRODUCT.md §5.1). In Connection, set the `wss://` URL, the Gateway token, and the Access service token pair.
 
+   **Remote Gateway: approve Maru once.** A remote Gateway does not trust a new device until its owner approves it. The first time Maru connects, the main window and **Settings → Connection** show "Waiting for approval on your Gateway", a short device code, and the command to run on the Gateway host:
+
+   ```sh
+   openclaw devices list
+   openclaw devices approve <request id>
+   ```
+
+   Check that the request shows the "Maru (desktop)" device and the operator scopes `operator.read`, `operator.write`, and `operator.approvals`. Maru keeps retrying and connects within about 30 seconds of approval, with no restart. The Gateway then issues a device token, which Maru stores encrypted like the other secrets. Each Maru install has its own device. If you remove the device on the Gateway, Maru asks again. A loopback connection, including an SSH tunnel, is approved silently.
+
    **Alternative: SSH tunnel.** The Gateway listens on loopback only. You can still forward it and use a loopback URL:
 
    ```sh
