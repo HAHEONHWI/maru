@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
+  formatGatewayError,
   parseAgentFrame,
   parseAgents,
   parseHistory,
@@ -8,6 +9,7 @@ import {
   parseReactionList,
   parseReactionSet,
   parseRewindAttachments,
+  parseRoutineRunSessionKey,
   parseRoutines,
   parseSendInput,
   parseSessionChange,
@@ -490,14 +492,17 @@ describe('parseRoutines', () => {
           displayName: 'Morning briefing',
           agentId: 'brief',
           enabled: true,
+          schedule: { kind: 'cron', expr: '30 7 * * 1-5', tz: 'Asia/Seoul' },
           nextRunAtMs: 100,
           lastRunStatus: 'ok',
+          sessionKey: 'agent:brief:cron:job-1',
         },
         {
           id: 'job-2',
           name: 'weekly',
           effectiveAgentId: 'chief',
           enabled: false,
+          schedule: { kind: 'every', everyMs: 3_600_000 },
           state: { nextRunAtMs: 200, lastRunStatus: 'weird' },
         },
       ],
@@ -508,18 +513,74 @@ describe('parseRoutines', () => {
         name: 'Morning briefing',
         agentId: 'brief',
         enabled: true,
+        schedule: 'Weekdays at 7:30 AM (Asia/Seoul)',
         nextRunAt: 100,
         lastStatus: 'ok',
+        sessionKey: 'agent:brief:cron:job-1',
       },
       {
         id: 'job-2',
         name: 'weekly',
         agentId: 'chief',
         enabled: false,
+        schedule: 'Every hour',
         nextRunAt: 200,
         lastStatus: null,
+        sessionKey: null,
       },
     ])
+  })
+})
+
+describe('parseRoutineRunSessionKey', () => {
+  it('prefers the newest run entry session key', () => {
+    expect(
+      parseRoutineRunSessionKey({
+        entries: [{ sessionKey: 'agent:brief:cron:job-1' }, { sessionKey: 'agent:brief:other' }],
+      }),
+    ).toBe('agent:brief:cron:job-1')
+    expect(parseRoutineRunSessionKey({ sessionKey: 'agent:brief:sticky' })).toBe(
+      'agent:brief:sticky',
+    )
+    expect(parseRoutineRunSessionKey({ entries: [{}] })).toBeNull()
+  })
+})
+
+describe('formatGatewayError', () => {
+  it('names a missing operator.admin scope from structured details', () => {
+    expect(
+      formatGatewayError(
+        {
+          code: 'FORBIDDEN',
+          gatewayCode: 'FORBIDDEN',
+          message: 'missing scope: operator.admin',
+          details: {
+            code: 'MISSING_SCOPE',
+            missingScope: 'operator.admin',
+            requiredScopes: ['operator.admin'],
+          },
+        },
+        'cron.update',
+      ),
+    ).toBe('Gateway denied cron.update: missing scope operator.admin (requires operator.admin)')
+  })
+
+  it('falls back to the legacy missing-scope message shape', () => {
+    expect(
+      formatGatewayError(
+        { code: 'FORBIDDEN', message: 'missing scope: operator.admin' },
+        'cron.run',
+      ),
+    ).toBe('Gateway denied cron.run: missing scope operator.admin (requires operator.admin)')
+  })
+
+  it('names an unknown cron method', () => {
+    expect(
+      formatGatewayError(
+        { code: 'INVALID_REQUEST', message: 'unknown method: cron.enable' },
+        'cron.enable',
+      ),
+    ).toBe('Gateway does not support cron.enable: unknown method: cron.enable')
   })
 })
 

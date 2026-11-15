@@ -367,6 +367,9 @@ describe('createAssistantStore', () => {
       abort: vi.fn(async () => undefined),
       react: vi.fn(async () => ({ ok: true as const, reactions: [] })),
       listReactions: vi.fn(async () => ({})),
+      setRoutineEnabled: vi.fn(async () => ({ ok: true as const })),
+      runRoutine: vi.fn(async () => ({ ok: true as const })),
+      openRoutineSession: vi.fn(async () => ({ ok: false as const, error: 'No session yet' })),
       subscribe: vi.fn(() => () => undefined),
     } satisfies AssistantApi
     return api

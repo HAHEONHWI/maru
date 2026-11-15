@@ -5,8 +5,10 @@ import {
   type AssistantIndex,
   type AssistantPush,
   type Message,
+  type OpenRoutineResult,
   type OutgoingFile,
   type ReplyRef,
+  type RoutineActionResult,
   type Run,
   type Session,
   type Subagent,
@@ -588,6 +590,9 @@ export type AssistantStore = {
   react(messageId: string, emoji: string): Promise<void>
   /** Stops the run in `sessionKey`, or in the open conversation when it is omitted. */
   abort(sessionKey?: string): Promise<void>
+  setRoutineEnabled(id: string, enabled: boolean): Promise<RoutineActionResult>
+  runRoutine(id: string): Promise<RoutineActionResult>
+  openRoutineSession(id: string): Promise<OpenRoutineResult>
 }
 
 export type SendOptions = {
@@ -815,6 +820,9 @@ export function createAssistantStore(
       const sessionKey = target ?? openSessionKey(state)
       if (sessionKey) await api.abort(sessionKey)
     },
+    setRoutineEnabled: (id, enabled) => api.setRoutineEnabled(id, enabled),
+    runRoutine: (id) => api.runRoutine(id),
+    openRoutineSession: (id) => api.openRoutineSession(id),
   }
   return store
 }
