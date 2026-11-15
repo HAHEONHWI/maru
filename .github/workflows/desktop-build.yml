@@ -78,8 +78,9 @@ jobs:
           echo "codesign: ok ($APP)"
           echo "== spctl -a -vvv -t install =="
           spctl -a -vvv -t install "$APP"
-          echo "== xcrun stapler validate (dmg) =="
-          xcrun stapler validate "$DMG"
+          echo "== xcrun stapler validate (app) =="
+          # electron-builder notarizes and staples Maru.app; the DMG wrapper is not stapled.
+          xcrun stapler validate "$APP"
           echo "verification complete"
       - name: Remove App Store Connect API key
         if: always()
