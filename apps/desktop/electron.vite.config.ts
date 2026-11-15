@@ -1,9 +1,23 @@
 import react from '@vitejs/plugin-react'
 import { defineConfig } from 'electron-vite'
+import { execFileSync } from 'node:child_process'
 import { resolve } from 'node:path'
+
+/** Stamped into the main process so a report names the exact build, not just the version. */
+function buildCommit(): string {
+  const git = (...args: string[]) =>
+    execFileSync('git', args, { cwd: __dirname, encoding: 'utf8' }).trim()
+  try {
+    const commit = process.env['GITHUB_SHA']?.slice(0, 12) ?? git('rev-parse', '--short=12', 'HEAD')
+    return git('status', '--porcelain', '--untracked-files=no') === '' ? commit : `${commit}-dirty`
+  } catch {
+    return 'unknown'
+  }
+}
 
 export default defineConfig({
   main: {
+    define: { __MARU_BUILD__: JSON.stringify(buildCommit()) },
     resolve: {
       alias: [
         {

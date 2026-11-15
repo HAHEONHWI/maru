@@ -130,6 +130,16 @@ Apple Silicon only for the packaged app today.
      --env MARU_CF_ACCESS_CLIENT_SECRET=<access-client-secret>
    ```
 
+5. **If Maru does not connect.** The main window, **Settings → Connection**, and the approvals card name the cause (for example "Can’t find the Gateway host." or "Cloudflare Access rejected the request.") with the next step. **Settings → Connection → Diagnostics** has **Copy diagnostics** and **Open logs folder**. The log is `~/Library/Application Support/Maru/logs/main.log` (`~/.config/Maru/logs/main.log` on Linux) and never holds tokens or Access secrets.
+
+   From a terminal, `--diag` prints the build, the resolved connection without secrets, secure storage and device identity status, and the result of one real connect attempt, then exits:
+
+   ```sh
+   /Applications/Maru.app/Contents/MacOS/Maru --diag
+   ```
+
+   It reads the same environment variables and saved settings as the app. Exit code 0 means the Gateway answered (connected or waiting for approval). Compare the `build` commit with the commit you expect: two builds with the same version can differ.
+
 ## See your agents' runs from the Mac
 
 Claude Code and Cursor runs often live on a home server: one tmux window per run in a session such as `maru`, and one folder per run under `~/dev/maru-runs/<key>/` (`started_at`, `meta.txt`, `prompt.txt`, `tty.log`, and `result.md` when the run is done). Maru on the Mac reads them over ssh.

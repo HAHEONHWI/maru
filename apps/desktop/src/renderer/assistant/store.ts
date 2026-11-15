@@ -250,7 +250,10 @@ function mapViewSession(
 }
 
 function indexWithConnection(state: AssistantState, error: string): AssistantIndex {
-  return { ...state.index, connection: { kind: 'unavailable', reason: error } }
+  return {
+    ...state.index,
+    connection: { kind: 'unavailable', problem: { code: 'app-error', detail: error } },
+  }
 }
 
 export function applyPush(state: AssistantState, event: StoreEvent): AssistantState {

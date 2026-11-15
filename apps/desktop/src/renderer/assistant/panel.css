@@ -735,6 +735,10 @@
   background: var(--text-faint);
 }
 
+.connection-action {
+  color: var(--text-faint);
+}
+
 .thread-scroll,
 .page-scroll {
   position: relative;
@@ -2484,6 +2488,37 @@
 
 .new-chat .pairing-hint {
   align-items: center;
+}
+
+/* The next action, then the raw cause, so a failure is never just "Connection lost". */
+.problem-detail {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-1);
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+}
+
+.status-line + .problem-detail {
+  margin: var(--space-2) 0 0 calc(var(--space-1) + var(--size-dot) + var(--space-2));
+}
+
+.new-chat .problem-detail {
+  align-items: center;
+  max-width: 36rem;
+  text-align: center;
+}
+
+.problem-cause {
+  padding: var(--space-1) var(--space-2);
+  border-radius: var(--radius-sm);
+  background: var(--code-inline-bg);
+  color: var(--text);
+  font-family: var(--font-mono);
+  font-size: var(--text-sm);
+  overflow-wrap: anywhere;
+  user-select: all;
 }
 
 .approve-command,

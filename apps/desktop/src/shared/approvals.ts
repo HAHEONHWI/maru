@@ -1,3 +1,5 @@
+import type { ConnectionProblem } from './problems'
+
 export type ApprovalKind = 'exec' | 'plugin'
 
 export interface ApprovalRequest {
@@ -18,7 +20,8 @@ export type ApprovalDecision = 'allow-once' | 'deny'
 export type GatewayLink =
   | { readonly state: 'connecting' }
   | { readonly state: 'connected' }
-  | { readonly state: 'offline'; readonly reason: string }
+  | { readonly state: 'offline'; readonly problem: ConnectionProblem }
+  | { readonly state: 'pairing-required'; readonly requestId: string | null }
 
 export interface ApprovalsSnapshot {
   readonly link: GatewayLink

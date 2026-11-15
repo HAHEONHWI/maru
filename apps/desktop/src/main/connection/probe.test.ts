@@ -44,18 +44,21 @@ describe('probeGateway', () => {
   })
 
   it('reports an auth failure from the pause detail code', async () => {
-    const error = named('BridgePausedError', { detailCode: 'AUTH_TOKEN_MISMATCH' })
+    const error = named('BridgePausedError', {
+      detailCode: 'AUTH_TOKEN_MISMATCH',
+      reason: 'token mismatch',
+    })
     expect(await probeGateway(() => fakeBridge({ error }), DEVICE_ID)).toEqual({
-      kind: 'auth-failed',
-      reason: 'The Gateway rejected this token.',
+      kind: 'failed',
+      problem: { code: 'gateway-auth-failed', detail: 'AUTH_TOKEN_MISMATCH: token mismatch' },
     })
   })
 
   it('reports Access rejected from the EDGE_ACCESS_REJECTED pause detail', async () => {
     const error = named('BridgePausedError', { detailCode: 'EDGE_ACCESS_REJECTED' })
-    expect(await probeGateway(() => fakeBridge({ error }), DEVICE_ID)).toEqual({
-      kind: 'access-rejected',
-      reason: 'Cloudflare Access rejected the request. Check the service token.',
+    expect(await probeGateway(() => fakeBridge({ error }), DEVICE_ID)).toMatchObject({
+      kind: 'failed',
+      problem: { code: 'access-rejected' },
     })
   })
 
@@ -77,13 +80,27 @@ describe('probeGateway', () => {
     })
   })
 
-  it('reports unreachable when the socket closes or nothing answers', async () => {
-    const closed = fakeBridge({ status: { kind: 'reconnecting', code: 1006, reason: '' } })
-    expect(await probeGateway(() => closed, DEVICE_ID)).toMatchObject({ kind: 'unreachable' })
+  it('reports why the socket closed, or a timeout when nothing answers', async () => {
+    const closed = fakeBridge({
+      status: {
+        kind: 'reconnecting',
+        code: 1006,
+        reason: '',
+        failure: {
+          message: 'getaddrinfo ENOTFOUND gw.example.com',
+          code: 'ENOTFOUND',
+          httpStatus: null,
+        },
+      },
+    })
+    expect(await probeGateway(() => closed, DEVICE_ID)).toEqual({
+      kind: 'failed',
+      problem: { code: 'dns', detail: 'getaddrinfo ENOTFOUND gw.example.com' },
+    })
     expect(closed.closed).toBe(true)
     expect(await probeGateway(() => fakeBridge('hang'), DEVICE_ID, 5)).toMatchObject({
-      kind: 'unreachable',
-      reason: expect.stringContaining('No answer') as string,
+      kind: 'failed',
+      problem: { code: 'timeout', detail: expect.stringContaining('No answer') as string },
     })
   })
 
@@ -92,6 +109,6 @@ describe('probeGateway', () => {
       await probeGateway(() => {
         throw new Error('bad url')
       }, DEVICE_ID),
-    ).toEqual({ kind: 'invalid', reason: 'bad url' })
+    ).toEqual({ kind: 'failed', problem: { code: 'invalid-config', detail: 'bad url' } })
   })
 })

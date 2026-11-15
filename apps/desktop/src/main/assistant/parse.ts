@@ -1,4 +1,5 @@
 import type { BridgeStatus, reduceReply } from '@chaeyn/maru-openclaw-bridge/core'
+import { problemFromStatus } from '../connection/problem'
 import type {
   AttachmentInfo,
   ConnectionState,
@@ -550,7 +551,7 @@ export function toConnection(status: BridgeStatus, deviceId: string): Connection
     case 'connected':
       return { kind: 'connected', serverVersion: status.serverVersion }
     case 'reconnecting':
-      return { kind: 'reconnecting', retryInMs: null }
+      return { kind: 'reconnecting', retryInMs: null, problem: problemFromStatus(status) }
     case 'pairing-required':
       return {
         kind: 'pairing-required',
@@ -558,9 +559,8 @@ export function toConnection(status: BridgeStatus, deviceId: string): Connection
         deviceId: status.pairing.deviceId ?? deviceId,
       }
     case 'paused':
-      return { kind: 'unavailable', reason: status.detailCode ?? status.reason }
     case 'stopped':
-      return { kind: 'unavailable', reason: 'stopped' }
+      return { kind: 'unavailable', problem: problemFromStatus(status) }
   }
 }
 

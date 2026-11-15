@@ -75,10 +75,12 @@ Typed channels in `src/shared/connection.ts`:
 | --- | --- | --- |
 | `connection:get` | renderer → main | returns `ConnectionView` |
 | `connection:save` | renderer → main | `{ url, token, cfAccessClientId, cfAccessClientSecret }` → `SaveResult` |
-| `connection:test` | renderer → main | same draft → `ok \| auth-failed \| access-rejected \| pairing-required \| unreachable \| invalid`. `pairing-required` carries the request id and device id. |
+| `connection:test` | renderer → main | same draft → `ok \| pairing-required \| failed \| invalid`. `pairing-required` carries the request id and device id. `failed` carries a `ConnectionProblem`. |
+| `connection:copy-diagnostics` | renderer → main | puts the diagnostics report on the clipboard |
+| `connection:open-logs` | renderer → main | opens `userData/logs` |
 | `connection:changed` | main → renderer | `ConnectionView` |
 
-`ConnectionView` is `{ url, hasToken, hasCfAccessClientId, hasCfAccessClientSecret, source, status, canSaveToken, deviceId }`. The device id is a public-key hash, not a secret. Secrets go from renderer to main only on save or test, and main never sends them back. Save and test accept calls only from the main window.
+`ConnectionView` is `{ url, hasToken, hasCfAccessClientId, hasCfAccessClientSecret, source, status, canSaveToken, deviceId, deviceUnsavedReason }`. The device id is a public-key hash, not a secret. Secrets go from renderer to main only on save or test, and main never sends them back. Save and test accept calls only from the main window.
 
 ### Reconnect
 
@@ -86,7 +88,43 @@ Every save fires a config change. The assistant service drops its bridge and con
 
 ### Test connection
 
-Test opens a throwaway bridge with the draft settings and waits up to 8 s. A pause with `EDGE_ACCESS_REJECTED` means Cloudflare Access rejected the upgrade (HTTP 302 to `*.cloudflareaccess.com`, 401, or 403). A pause with an `AUTH_*` detail code means Gateway authentication failed. A socket close or no answer means unreachable.
+Test opens a throwaway bridge with the draft settings and waits up to 8 s. It returns the same `ConnectionProblem` the live status uses (next section), or `timeout` when nothing answers.
+
+### Connection problems
+
+Nothing that stops a connection is reported as a bare "connection lost". The bridge keeps the error of the failed attempt (`message`, error `code`, HTTP status of a rejected upgrade) on its `reconnecting` status. The main process maps that, a pause detail code, or a bridge that cannot be built to a `ConnectionProblem { code, detail }`:
+
+| Code | From |
+| --- | --- |
+| `dns` | `ENOTFOUND`, `EAI_AGAIN` |
+| `tls` | `CERT_*`, `ERR_TLS_*`, self-signed chains |
+| `timeout` | `ETIMEDOUT`, or Test getting no answer in 8 s |
+| `unreachable` | refused, unreachable host, any other socket error |
+| `upgrade-rejected` | the upgrade got an HTTP answer other than 401 or 403 |
+| `access-rejected` | `EDGE_ACCESS_REJECTED` pause, or a 401 or 403 upgrade |
+| `gateway-auth-failed` | an `AUTH_*` pause detail code |
+| `gateway-refused` | any other pause, or approvals that cannot load |
+| `insecure-url` | the Gateway client refused plain `ws://` to a remote host |
+| `invalid-config` | the bridge could not be built from the settings |
+| `identity-unavailable` | reserved for a device identity that cannot be created |
+| `app-error` | the renderer could not reach the main process |
+| `closed` | a live connection dropped; detail is the close code and reason |
+
+`ConnectionState` carries it on `reconnecting` and `unavailable`, and the approvals link carries it on `offline`. `src/shared/problems.ts` holds the headline and next action for each code. DESIGN.md shows how the UI presents them.
+
+### Secure storage on macOS
+
+On macOS, Electron's async `safeStorage` waits for the Keychain and never answers "unavailable". A Keychain that stalls on a prompt would hold startup before any window or connection. Every secure storage call therefore has a 10 s deadline. A stall or a refusal falls back to an in-memory device identity, and `deviceUnsavedReason` names the cause in Settings, the log, and `--diag`.
+
+### App identity and data folder
+
+`app.setName('Maru')` runs before ready, and `userData` is `<appData>/Maru` (`~/Library/Application Support/Maru` on macOS, `~/.config/Maru` on Linux). Menus, notifications, the Keychain prompt, and the folder all say "Maru". On the first launch with this folder, Maru copies its own files (`gateway-*.json`, `runs-settings.json`, `approvals-audit.jsonl`, `audit/`, `logs/`) from `@chaeyn/maru-desktop`, else `@maru/desktop`. It copies once, only while the new folder has none of them, and never changes or deletes the old folder. Sealed secrets that the new name's Keychain or keyring entry cannot open count as unreadable. Maru keeps the sealed connection fields and creates a new device identity, which the Gateway owner approves once more.
+
+### Log and diagnostics
+
+`userData/logs/main.log` (mode 0600, rotated to `main.1.log` at 512 KB) records startup with version and build commit, the data-folder copy, the resolved connection (URL, source, whether a token and Access pair are set), device identity storage, and each status change with its problem. Every line passes through redaction: the current token and Access pair are replaced wherever they appear, and credential-looking headers and fields are masked.
+
+The diagnostics report holds the version and build commit, data folder (home shown as `~`), settings source, whether secrets are set, secure storage, device code and whether it is saved, status, and the last 20 log lines. Settings → Connection copies it. `Maru --diag` prints it to stdout with the result of one real connect attempt instead of the status, and exits 0 when the Gateway answered (`ok` or pairing required), 1 otherwise. The build commit comes from `GITHUB_SHA` or `git rev-parse` at build time, with `-dirty` for uncommitted changes, so two builds with the same version can be told apart.
 
 ### UI
 
@@ -94,15 +132,16 @@ DESIGN.md covers the Connection form (including the Cloudflare Access card), the
 
 ## Security and approvals
 
-- The Gateway token, the Access pair, the device private key, and device tokens never reach the renderer, logs, or a file in plain text.
+- The Gateway token, the Access pair, the device private key, and device tokens never reach the renderer, `main.log`, the diagnostics report, `--diag` output, or a file in plain text.
 - Maru never approves its own pairing request and never asks for `operator.admin` or `operator.pairing`.
 - Saving connection settings is a local, reversible change, so it does not go through the approval path.
 
 ## Test plan
 
 - Unit: resolution order, save and clear with a mock `safeStorage`, restart read-back, the keep-secret rule, no secure storage, Access header gating for loopback/`ws://`, Access-rejected vs auth-failed probe results, the reconnect on save, and an IPC test that no reply or push carries secrets. Device registry: same id across reloads, no plain-text key or token on disk, tokens isolated per Gateway, no secure storage. Assistant and approvals retry after `pairing-required` and keep the pairing state across retries.
-- Renderer: the empty state opens Connection settings, save sends a replace or clear draft, Access fields save, and an invalid URL disables Save.
-- Live: the built app under xvfb against a real Access-published Gateway. Save through Settings, then reach connected and complete one chat round trip. Confirm Test reports Access rejected without the Access pair. With a new device, confirm `openclaw devices list` shows the pending request, approve it with operator scopes, and confirm the app connects and completes a chat round trip without a restart.
+- Problems: socket failure codes, pause detail codes, and close reasons map to problem codes. The bridge keeps the failed attempt's error on `reconnecting`. A Keychain that never answers or refuses yields an in-memory identity with a reason, not a hang. The log rotates and redacts. The data-folder copy runs once and leaves old folders alone. The diagnostics report holds no secrets or home path.
+- Renderer: the empty state opens Connection settings, a DNS failure shows its headline, action, and cause instead of "Connection lost", Copy diagnostics and Open logs folder call main, save sends a replace or clear draft, Access fields save, and an invalid URL disables Save.
+- Live: `--diag` under xvfb against a real Access-published Gateway (pairing required, exit 0), an unknown host (`dns`), no Access pair (`access-rejected`), and a wrong token (`gateway-auth-failed`). The built app under xvfb against a real Access-published Gateway. Save through Settings, then reach connected and complete one chat round trip. Confirm Test reports Access rejected without the Access pair. With a new device, confirm `openclaw devices list` shows the pending request, approve it with operator scopes, and confirm the app connects and completes a chat round trip without a restart.
 
 ## Open questions
 

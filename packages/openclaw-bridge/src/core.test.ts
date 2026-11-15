@@ -107,9 +107,59 @@ describe("connect", () => {
     void t.bridge.connect();
     t.sink.hello(hello());
     t.sink.close(1006, "abnormal");
-    expect(t.bridge.status).toEqual({ kind: "reconnecting", code: 1006, reason: "abnormal" });
+    expect(t.bridge.status).toEqual({
+      kind: "reconnecting",
+      code: 1006,
+      reason: "abnormal",
+      failure: null,
+    });
     t.sink.hello(hello());
     expect(seen).toEqual(["connecting", "connected", "reconnecting", "connected"]);
+  });
+
+  it("says why the socket closed when the connect attempt failed before the handshake", () => {
+    const t = mockTransport();
+    void t.bridge.connect();
+    t.sink.connectError(
+      Object.assign(new Error("getaddrinfo ENOTFOUND gateway.example.com"), { code: "ENOTFOUND" }),
+    );
+    t.sink.close(1006, "");
+    expect(t.bridge.status).toEqual({
+      kind: "reconnecting",
+      code: 1006,
+      reason: "",
+      failure: {
+        message: "getaddrinfo ENOTFOUND gateway.example.com",
+        code: "ENOTFOUND",
+        httpStatus: null,
+      },
+    });
+  });
+
+  it("keeps the HTTP status of a rejected WebSocket upgrade", () => {
+    const t = mockTransport();
+    void t.bridge.connect();
+    t.sink.connectError(
+      Object.assign(new Error("gateway rejected websocket upgrade (HTTP 530)"), {
+        code: "UNAVAILABLE",
+        details: { reason: "websocket-upgrade-rejected", httpStatus: 530 },
+      }),
+    );
+    t.sink.close(1006, "");
+    expect(t.bridge.status).toMatchObject({
+      kind: "reconnecting",
+      failure: { code: "UNAVAILABLE", httpStatus: 530 },
+    });
+  });
+
+  it("forgets the last failure once a connection succeeds", () => {
+    const t = mockTransport();
+    void t.bridge.connect();
+    t.sink.connectError(Object.assign(new Error("connect ECONNREFUSED"), { code: "ECONNREFUSED" }));
+    t.sink.close(1006, "");
+    t.sink.hello(hello());
+    t.sink.close(1001, "going away");
+    expect(t.bridge.status).toMatchObject({ kind: "reconnecting", failure: null });
   });
 
   it("rejects with the pending pairing request id", async () => {

@@ -223,7 +223,7 @@ describe('assistant service', () => {
     expect(h.of('subagent').map((push) => push.subagent)).toEqual([seeded])
     expect(h.service.snapshot().index.sessions.map((session) => session.key)).not.toContain(CHILD)
 
-    h.bridge().status({ kind: 'reconnecting', code: 1006, reason: 'socket closed' })
+    h.bridge().status({ kind: 'reconnecting', code: 1006, reason: 'socket closed', failure: null })
     h.bridge().status(CONNECTED)
     await flush()
 
@@ -444,10 +444,11 @@ describe('assistant service', () => {
     const opened = await h.service.openSession(DESK)
     expect(opened.map((m) => m.id)).toEqual(['d1', 'd2'])
 
-    h.bridge().status({ kind: 'reconnecting', code: 1006, reason: 'socket closed' })
+    h.bridge().status({ kind: 'reconnecting', code: 1006, reason: 'socket closed', failure: null })
     expect(h.of('index').at(-1)?.index.connection).toEqual({
       kind: 'reconnecting',
       retryInMs: null,
+      problem: { code: 'closed', detail: 'close code 1006: socket closed' },
     })
     h.bridge().status(CONNECTED)
     await flush()
@@ -526,7 +527,7 @@ describe('assistant service', () => {
     h.bridge().status({ kind: 'paused', detailCode: 'AUTH_TOKEN_MISMATCH', reason: 'bad token' })
     expect(h.of('index').at(-1)?.index.connection).toEqual({
       kind: 'unavailable',
-      reason: 'AUTH_TOKEN_MISMATCH',
+      problem: { code: 'gateway-auth-failed', detail: 'AUTH_TOKEN_MISMATCH: bad token' },
     })
     expect(h.bridges[0]?.closed).toBe(true)
     h.timers[0]?.run()
@@ -590,15 +591,16 @@ describe('assistant service', () => {
     })
 
     h.timers[0]?.run()
-    h.bridge().status({ kind: 'reconnecting', code: 1006, reason: 'socket closed' })
+    h.bridge().status({ kind: 'reconnecting', code: 1006, reason: 'socket closed', failure: null })
     expect(h.of('index').at(-1)?.index.connection).toEqual({
       kind: 'reconnecting',
       retryInMs: null,
+      problem: { code: 'closed', detail: 'close code 1006: socket closed' },
     })
     h.bridge().status({ kind: 'paused', detailCode: 'AUTH_TOKEN_MISMATCH', reason: 'bad token' })
     expect(h.of('index').at(-1)?.index.connection).toEqual({
       kind: 'unavailable',
-      reason: 'AUTH_TOKEN_MISMATCH',
+      problem: { code: 'gateway-auth-failed', detail: 'AUTH_TOKEN_MISMATCH: bad token' },
     })
     expect(h.timers).toHaveLength(2)
   })

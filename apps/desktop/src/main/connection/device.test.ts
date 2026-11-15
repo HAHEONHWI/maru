@@ -1,6 +1,7 @@
 import { createPublicKey, verify } from 'node:crypto'
 import { describe, expect, it } from 'vitest'
 import type { SecretBox, SettingsFile } from './config'
+import { boundedSecrets } from './config'
 import { loadDeviceRegistry } from './device'
 
 const GATEWAY = 'wss://gateway.example.com'
@@ -173,6 +174,7 @@ describe('device registry', () => {
     await hostDeps.storeDeviceAuthToken?.({ ...id, token: DEVICE_TOKEN, scopes: [] })
 
     expect(registry.persistent).toBe(false)
+    expect(registry.unsavedReason).toBe('secure storage is unavailable')
     expect(registry.deviceId).toMatch(/^[0-9a-f]{64}$/)
     expect(hostDeps.loadDeviceAuthToken?.(id)).toMatchObject({ token: DEVICE_TOKEN })
     expect(disk.writes()).toBe(0)
@@ -208,5 +210,37 @@ describe('device registry', () => {
 
     expect(registry.deviceId).toMatch(/^[0-9a-f]{64}$/)
     expect(disk.text()).toContain(registry.deviceId)
+  })
+
+  // On macOS, Electron's async safeStorage waits for the Keychain and never answers false.
+  it('gives up on a Keychain that never answers and says so, instead of hanging startup', async () => {
+    const disk = memoryFile()
+    const pending = () => new Promise<never>(() => undefined)
+    const registry = await loadDeviceRegistry({
+      file: disk.file,
+      secrets: boundedSecrets(
+        secretBox({ isAsyncEncryptionAvailable: pending, encryptStringAsync: pending }),
+        20,
+      ),
+      log: () => undefined,
+    })
+
+    expect(registry.persistent).toBe(false)
+    expect(registry.unsavedReason).toMatch(/did not answer within/)
+    expect(disk.writes()).toBe(0)
+  })
+
+  it('reports a Keychain refusal as the reason the identity is not saved', async () => {
+    const disk = memoryFile()
+    const registry = await loadDeviceRegistry({
+      file: disk.file,
+      secrets: secretBox({
+        encryptStringAsync: () => Promise.reject(new Error('User denied Keychain access')),
+      }),
+      log: () => undefined,
+    })
+
+    expect(registry.persistent).toBe(false)
+    expect(registry.unsavedReason).toContain('User denied Keychain access')
   })
 })

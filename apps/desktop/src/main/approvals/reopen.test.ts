@@ -84,7 +84,7 @@ describe('keepReopening', () => {
   it('leaves a healthy link alone', () => {
     const h = harness()
     h.last().emit(CONNECTED)
-    h.last().emit({ kind: 'reconnecting', code: 1006, reason: 'socket closed' })
+    h.last().emit({ kind: 'reconnecting', code: 1006, reason: 'socket closed', failure: null })
 
     expect(h.links).toHaveLength(1)
     expect(h.links[0]?.closed).toBe(false)
