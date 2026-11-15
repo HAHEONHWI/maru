@@ -1,0 +1,348 @@
+import type { Bridge, BridgeStatus } from '@chaeyn/maru-openclaw-bridge/core'
+import { describe, expect, it } from 'vitest'
+import { MAX_ATTACHMENT_BYTES, type AssistantPush, type Message } from '../../shared/assistant'
+import { createAssistantService, type GatewayBridge } from './service'
+import type { Notice } from './state'
+
+type EventFrame = Parameters<Parameters<Bridge['onEvent']>[0]>[0]
+type Request = { method: string; params: Record<string, unknown> }
+
+const DESK = 'agent:chief:desk'
+const BRIEFING = 'agent:brief:cron:job-1'
+const CONNECTED: BridgeStatus = { kind: 'connected', scopes: [], serverVersion: '2026.11.3' }
+
+const text = (role: string, body: string, id: string, timestamp = 1) => ({
+  role,
+  content: [{ type: 'text', text: body }],
+  timestamp,
+  __openclaw: { id },
+})
+
+const histories: Record<string, unknown[]> = {
+  [DESK]: [text('user', 'earlier question', 'd1'), text('assistant', 'earlier answer', 'd2')],
+  [BRIEFING]: [text('assistant', 'yesterday briefing', 'b0')],
+}
+
+const gateway: Record<string, (params: Record<string, unknown>) => unknown> = {
+  'agents.list': () => ({
+    defaultId: 'chief',
+    agents: [
+      { id: 'chief', identity: { name: 'Chief' } },
+      { id: 'brief', identity: { name: 'Briefer' } },
+    ],
+  }),
+  'sessions.list': () => ({
+    sessions: [
+      { key: DESK, agentId: 'chief', label: 'Desk', updatedAt: 2, unread: true },
+      { key: BRIEFING, agentId: 'brief', updatedAt: 1, unread: false },
+    ],
+  }),
+  'cron.list': () => ({ jobs: [] }),
+  'chat.history': (params) => ({ messages: histories[String(params.sessionKey)] ?? [] }),
+  'chat.send': () => ({ runId: 'run-1', status: 'started' }),
+}
+
+class FakeBridge implements GatewayBridge {
+  readonly requests: Request[] = []
+  closed = false
+  private readonly statusListeners = new Set<(status: BridgeStatus) => void>()
+  private readonly eventListeners = new Set<(event: EventFrame) => void>()
+
+  onStatus(listener: (status: BridgeStatus) => void) {
+    this.statusListeners.add(listener)
+    return () => this.statusListeners.delete(listener)
+  }
+
+  onEvent(listener: (event: EventFrame) => void) {
+    this.eventListeners.add(listener)
+    return () => this.eventListeners.delete(listener)
+  }
+
+  connect() {
+    return new Promise<never>(() => undefined)
+  }
+
+  request<T>(method: string, params?: unknown): Promise<T> {
+    const record = (params ?? {}) as Record<string, unknown>
+    this.requests.push({ method, params: record })
+    return Promise.resolve((gateway[method]?.(record) ?? {}) as T)
+  }
+
+  close() {
+    this.closed = true
+    return Promise.resolve()
+  }
+
+  status(status: BridgeStatus) {
+    for (const listener of this.statusListeners) listener(status)
+  }
+
+  frame(event: string, payload: unknown) {
+    for (const listener of this.eventListeners) listener({ type: 'event', event, payload })
+  }
+}
+
+const flush = () => new Promise((resolve) => setTimeout(resolve, 0))
+
+function harness() {
+  const bridges: FakeBridge[] = []
+  const pushes: AssistantPush[] = []
+  const notices: Notice[] = []
+  const timers: { ms: number; run: () => void }[] = []
+  const window = { focused: false }
+  const service = createAssistantService({
+    createBridge: () => {
+      const bridge = new FakeBridge()
+      bridges.push(bridge)
+      return bridge
+    },
+    clock: {
+      now: () => 1_000,
+      setTimeout: (run, ms) => {
+        timers.push({ ms, run })
+        return () => undefined
+      },
+    },
+    notifier: { show: (notice) => notices.push(notice) },
+    isFocused: () => window.focused,
+    emit: (push) => pushes.push(push),
+    random: () => 0,
+    log: () => undefined,
+  })
+  const bridge = () => {
+    const current = bridges.at(-1)
+    if (!current) throw new Error('no bridge created')
+    return current
+  }
+  const connect = async () => {
+    service.start()
+    bridge().status(CONNECTED)
+    await flush()
+  }
+  const sent = (method: string) =>
+    bridges.flatMap((b) => b.requests).filter((r) => r.method === method)
+  const of = <T extends AssistantPush['type']>(type: T) =>
+    pushes.filter((push): push is Extract<AssistantPush, { type: T }> => push.type === type)
+  return { service, bridges, bridge, pushes, notices, timers, window, connect, sent, of }
+}
+
+describe('assistant service', () => {
+  it('loads the index once connected and subscribes to session and briefing updates', async () => {
+    const h = harness()
+    await h.connect()
+
+    expect(h.of('index').at(-1)?.index).toMatchObject({
+      connection: { kind: 'connected', serverVersion: '2026.11.3' },
+      agents: [
+        { id: 'chief', name: 'Chief', isDefault: true, status: 'idle', unread: 1 },
+        { id: 'brief', name: 'Briefer', isDefault: false, status: 'idle', unread: 0 },
+      ],
+      sessions: [
+        { key: DESK, title: 'Desk', unread: true, briefing: false },
+        { key: BRIEFING, unread: false, briefing: true },
+      ],
+    })
+    expect(h.sent('sessions.subscribe')).toHaveLength(1)
+    expect(h.sent('sessions.messages.subscribe').map((r) => r.params)).toEqual([{ key: BRIEFING }])
+    expect(h.of('backfill')).toEqual([])
+  })
+
+  it('sends text and attachments to chat.send and tracks the run', async () => {
+    const h = harness()
+    await h.connect()
+
+    const result = await h.service.send({
+      sessionKey: DESK,
+      text: 'see attached',
+      files: [{ name: 'note.txt', mimeType: 'text/plain', data: new TextEncoder().encode('hi') }],
+    })
+
+    expect(result).toEqual({ ok: true, runId: 'run-1' })
+    expect(h.sent('chat.send').map((r) => r.params)).toEqual([
+      {
+        sessionKey: DESK,
+        message: 'see attached',
+        idempotencyKey: expect.any(String),
+        attachments: [
+          {
+            type: 'file',
+            mimeType: 'text/plain',
+            fileName: 'note.txt',
+            origin: 'file',
+            content: 'aGk=',
+            sizeBytes: 2,
+          },
+        ],
+      },
+    ])
+    expect(h.of('run').at(-1)?.run).toMatchObject({
+      runId: 'run-1',
+      sessionKey: DESK,
+      agentId: 'chief',
+      state: 'running',
+    })
+  })
+
+  it('rejects an oversize attachment without calling the Gateway', async () => {
+    const h = harness()
+    await h.connect()
+
+    const result = await h.service.send({
+      sessionKey: DESK,
+      text: 'too big',
+      files: [
+        {
+          name: 'big.bin',
+          mimeType: 'application/octet-stream',
+          data: new Uint8Array(MAX_ATTACHMENT_BYTES + 1),
+        },
+      ],
+    })
+
+    expect(result.ok).toBe(false)
+    expect(h.sent('chat.send')).toEqual([])
+  })
+
+  it('refuses to send before the Gateway connects', async () => {
+    const h = harness()
+    h.service.start()
+
+    expect(await h.service.send({ sessionKey: DESK, text: 'hi', files: [] })).toMatchObject({
+      ok: false,
+    })
+    expect(h.sent('chat.send')).toEqual([])
+  })
+
+  it('streams a reply into run pushes and pushes each persisted message once', async () => {
+    const h = harness()
+    await h.connect()
+    await h.service.openSession(DESK)
+    const chat = (seq: number, frame: Record<string, unknown>) =>
+      h.bridge().frame('chat', { runId: 'run-1', sessionKey: DESK, seq, ...frame })
+
+    h.bridge().frame('session.message', { sessionKey: DESK, message: text('user', 'ping', 'u1') })
+    h.bridge().frame('agent', {
+      runId: 'run-1',
+      sessionKey: DESK,
+      stream: 'item',
+      data: { phase: 'start', title: 'Exec date' },
+    })
+    chat(1, { state: 'delta', deltaText: 'po', message: text('assistant', 'po', 'x') })
+    chat(2, { state: 'delta', deltaText: 'ng' })
+    h.bridge().frame('session.message', {
+      sessionKey: DESK,
+      message: text('assistant', 'pong', 'a1'),
+    })
+    chat(3, { state: 'final', message: text('assistant', 'pong', 'x') })
+
+    const runs = h.of('run').map((push) => push.run)
+    expect(runs.map(({ state, progress, draft }) => ({ state, progress, draft }))).toEqual([
+      { state: 'running', progress: 'Exec date', draft: '' },
+      { state: 'running', progress: null, draft: 'po' },
+      { state: 'running', progress: null, draft: 'pong' },
+      { state: 'done', progress: null, draft: 'pong' },
+    ])
+    expect(h.of('message').map((push) => [push.sessionKey, push.message.id])).toEqual([
+      [DESK, 'u1'],
+      [DESK, 'a1'],
+    ])
+  })
+
+  it('backfills the open session and briefing sessions after a reconnect', async () => {
+    const h = harness()
+    await h.connect()
+    const opened = await h.service.openSession(DESK)
+    expect(opened.map((m) => m.id)).toEqual(['d1', 'd2'])
+
+    h.bridge().status({ kind: 'reconnecting', code: 1006, reason: 'socket closed' })
+    expect(h.of('index').at(-1)?.index.connection).toEqual({
+      kind: 'reconnecting',
+      retryInMs: null,
+    })
+    h.bridge().status(CONNECTED)
+    await flush()
+
+    const backfills = h.of('backfill').map((push) => ({
+      sessionKey: push.sessionKey,
+      ids: push.messages.map((message: Message) => message.id),
+    }))
+    expect(backfills).toEqual(
+      expect.arrayContaining([
+        { sessionKey: DESK, ids: ['d1', 'd2'] },
+        { sessionKey: BRIEFING, ids: ['b0'] },
+      ]),
+    )
+    expect(backfills).toHaveLength(2)
+    const resubscribed = h
+      .sent('sessions.messages.subscribe')
+      .slice(-2)
+      .map((r) => r.params.key)
+    expect(resubscribed.sort()).toEqual([BRIEFING, DESK].sort())
+  })
+
+  it('marks an unread session read when it is opened', async () => {
+    const h = harness()
+    await h.connect()
+
+    await h.service.openSession(DESK)
+    await h.service.openSession(BRIEFING)
+
+    expect(h.sent('sessions.patch').map((r) => r.params)).toEqual([{ key: DESK, unread: false }])
+    expect(h.service.snapshot().index.agents.find((a) => a.id === 'chief')?.unread).toBe(0)
+  })
+
+  it('notifies about a new briefing reply only while the window is unfocused', async () => {
+    const h = harness()
+    await h.connect()
+    const briefing = (id: string) =>
+      h.bridge().frame('session.message', {
+        sessionKey: BRIEFING,
+        message: text('assistant', 'Three things today\nmore detail', id),
+      })
+
+    briefing('b1')
+    h.window.focused = true
+    briefing('b2')
+
+    expect(h.notices).toEqual([
+      { title: 'Briefer', body: 'Three things today', sessionKey: BRIEFING },
+    ])
+  })
+
+  it('retries a paused bridge with growing backoff and resets after connecting', async () => {
+    const h = harness()
+    h.service.start()
+
+    h.bridge().status({ kind: 'paused', detailCode: 'AUTH_TOKEN_MISMATCH', reason: 'bad token' })
+    expect(h.of('index').at(-1)?.index.connection).toEqual({
+      kind: 'unavailable',
+      reason: 'AUTH_TOKEN_MISMATCH',
+    })
+    expect(h.bridges[0]?.closed).toBe(true)
+    h.timers[0]?.run()
+    h.bridge().status({ kind: 'paused', detailCode: null, reason: 'still paused' })
+    h.timers[1]?.run()
+    h.bridge().status(CONNECTED)
+    await flush()
+    h.bridge().status({ kind: 'paused', detailCode: null, reason: 'paused again' })
+
+    expect(h.bridges).toHaveLength(3)
+    expect(h.timers.map((timer) => timer.ms)).toEqual([1_000, 2_000, 1_000])
+  })
+
+  it('waits for approval instead of retrying when pairing is required', () => {
+    const h = harness()
+    h.service.start()
+
+    h.bridge().status({
+      kind: 'pairing-required',
+      pairing: { requestId: 'req-1', deviceId: null, requestedScopes: [] },
+    })
+
+    expect(h.of('index').at(-1)?.index.connection).toEqual({
+      kind: 'pairing-required',
+      requestId: 'req-1',
+    })
+    expect(h.timers).toEqual([])
+  })
+})

@@ -1,0 +1,317 @@
+import { randomUUID } from 'node:crypto'
+import type { Bridge, BridgeStatus } from '@chaeyn/maru-openclaw-bridge/core'
+import {
+  isBriefingSession,
+  MAX_ATTACHMENT_BYTES,
+  type AssistantIndex,
+  type AssistantPush,
+  type Message,
+  type OutgoingFile,
+  type Run,
+  type SendInput,
+  type SendResult,
+} from '../../shared/assistant'
+import { backoffDelay } from './backoff'
+import {
+  parseAgentFrame,
+  parseAgents,
+  parseChatEvent,
+  parseHistory,
+  parseRoutines,
+  parseSessionChange,
+  parseSessionMessage,
+  parseSessions,
+  readRunId,
+  toConnection,
+} from './parse'
+import {
+  briefingNotice,
+  initialState,
+  recentRuns,
+  reduce,
+  toIndex,
+  type AssistantEvent,
+  type Notice,
+} from './state'
+
+export type GatewayBridge = Pick<Bridge, 'onStatus' | 'onEvent' | 'connect' | 'request' | 'close'>
+
+type EventFrame = Parameters<Parameters<Bridge['onEvent']>[0]>[0]
+
+export type Clock = {
+  now(): number
+  setTimeout(callback: () => void, ms: number): () => void
+}
+
+export type AssistantServiceDeps = {
+  createBridge: () => GatewayBridge
+  clock: Clock
+  notifier: { show(notice: Notice): void }
+  isFocused: () => boolean
+  emit: (push: AssistantPush) => void
+  random?: () => number
+  log?: (message: string) => void
+}
+
+export type AssistantService = {
+  start(): void
+  snapshot(): { index: AssistantIndex; runs: Run[] }
+  openSession(sessionKey: string | null): Promise<Message[]>
+  send(input: SendInput): Promise<SendResult>
+  abort(sessionKey: string): Promise<void>
+  close(): Promise<void>
+}
+
+const SESSION_LIMIT = 200
+const HISTORY_LIMIT = 200
+
+function errorMessage(error: unknown): string {
+  return error instanceof Error ? error.message : String(error)
+}
+
+function toAttachment(file: OutgoingFile) {
+  return {
+    type: file.mimeType.startsWith('image/') ? 'image' : 'file',
+    mimeType: file.mimeType,
+    fileName: file.name,
+    origin: 'file',
+    content: Buffer.from(file.data.buffer, file.data.byteOffset, file.data.byteLength).toString(
+      'base64',
+    ),
+    sizeBytes: file.data.byteLength,
+  }
+}
+
+export function createAssistantService(deps: AssistantServiceDeps): AssistantService {
+  const random = deps.random ?? Math.random
+  const log = deps.log ?? ((message: string) => console.warn(`[assistant] ${message}`))
+  let state = initialState
+  let bridge: GatewayBridge | null = null
+  let live: GatewayBridge | null = null
+  let connections = 0
+  let attempt = 0
+  let cancelRetry: (() => void) | null = null
+  let closed = false
+  let openKey: string | null = null
+  let messageKeys = new Set<string>()
+
+  const dispatch = (event: AssistantEvent) => {
+    const prev = state
+    state = reduce(state, event)
+    if (
+      prev.connection !== state.connection ||
+      prev.agents !== state.agents ||
+      prev.sessions !== state.sessions ||
+      prev.routines !== state.routines
+    ) {
+      deps.emit({ type: 'index', index: toIndex(state) })
+    }
+    if (prev.runs === state.runs) return
+    for (const [runId, record] of state.runs) {
+      if (prev.runs.get(runId) !== record) deps.emit({ type: 'run', run: record.run })
+    }
+  }
+
+  const history = async (gateway: GatewayBridge, sessionKey: string) =>
+    parseHistory(await gateway.request('chat.history', { sessionKey, limit: HISTORY_LIMIT }))
+
+  const subscribeMessages = async (gateway: GatewayBridge, key: string) => {
+    if (messageKeys.has(key)) return
+    messageKeys.add(key)
+    try {
+      await gateway.request('sessions.messages.subscribe', { key })
+    } catch (error) {
+      messageKeys.delete(key)
+      throw error
+    }
+  }
+
+  const unsubscribeMessages = async (key: string) => {
+    if (!live || !messageKeys.delete(key)) return
+    await live.request('sessions.messages.unsubscribe', { key })
+  }
+
+  const markRead = async (key: string) => {
+    if (!live || !state.sessions.get(key)?.unread) return
+    dispatch({ type: 'session-read', sessionKey: key })
+    try {
+      await live.request('sessions.patch', { key, unread: false })
+    } catch (error) {
+      log(`mark read failed: ${errorMessage(error)}`)
+    }
+  }
+
+  const loadIndex = async (gateway: GatewayBridge) => {
+    const [agents, sessions, routines] = await Promise.all([
+      gateway.request('agents.list', {}),
+      gateway.request('sessions.list', {
+        includeLastMessage: true,
+        includeDerivedTitles: true,
+        limit: SESSION_LIMIT,
+      }),
+      gateway.request('cron.list', { includeDisabled: true }),
+    ])
+    dispatch({
+      type: 'index-loaded',
+      agents: parseAgents(agents),
+      sessions: parseSessions(sessions),
+      routines: parseRoutines(routines),
+      at: deps.clock.now(),
+    })
+  }
+
+  const sync = async (gateway: GatewayBridge, first: boolean) => {
+    messageKeys = new Set()
+    try {
+      await gateway.request('sessions.subscribe', {})
+      await loadIndex(gateway)
+      const briefings = [...state.sessions.keys()].filter(isBriefingSession)
+      const keys = [...new Set([...(openKey ? [openKey] : []), ...briefings])]
+      await Promise.all(keys.map((key) => subscribeMessages(gateway, key)))
+      const backfill = first ? keys.filter((key) => key === openKey) : keys
+      await Promise.all(
+        backfill.map(async (key) =>
+          deps.emit({ type: 'backfill', sessionKey: key, messages: await history(gateway, key) }),
+        ),
+      )
+    } catch (error) {
+      log(`sync failed: ${errorMessage(error)}`)
+    }
+  }
+
+  const onFrame = (frame: EventFrame) => {
+    switch (frame.event) {
+      case 'sessions.changed': {
+        const change = parseSessionChange(frame.payload)
+        if (!change) return
+        dispatch({ type: 'session-changed', change })
+        if (change.kind === 'removed' || !live) return
+        if (isBriefingSession(change.key)) {
+          subscribeMessages(live, change.key).catch((error: unknown) => {
+            log(`subscribe failed: ${errorMessage(error)}`)
+          })
+        }
+        if (change.key === openKey && deps.isFocused()) void markRead(change.key)
+        return
+      }
+      case 'session.message': {
+        const parsed = parseSessionMessage(frame.payload)
+        if (!parsed) return
+        deps.emit({ type: 'message', ...parsed })
+        const notice = briefingNotice(state, parsed.sessionKey, parsed.message, deps.isFocused())
+        if (notice) deps.notifier.show(notice)
+        return
+      }
+      case 'chat': {
+        const event = parseChatEvent(frame.payload)
+        if (event) dispatch({ type: 'chat', event, at: deps.clock.now() })
+        return
+      }
+      case 'agent': {
+        const agentFrame = parseAgentFrame(frame.payload)
+        if (agentFrame) dispatch({ type: 'agent', frame: agentFrame, at: deps.clock.now() })
+        return
+      }
+    }
+  }
+
+  const retryLater = () => {
+    const stale = bridge
+    bridge = null
+    live = null
+    stale?.close().catch(() => undefined)
+    cancelRetry = deps.clock.setTimeout(connect, backoffDelay(attempt++, random))
+  }
+
+  const onStatus = (gateway: GatewayBridge, status: BridgeStatus) => {
+    dispatch({ type: 'connection', connection: toConnection(status) })
+    if (status.kind === 'connected') {
+      live = gateway
+      attempt = 0
+      void sync(gateway, connections++ === 0)
+      return
+    }
+    live = null
+    if (status.kind === 'paused') retryLater()
+  }
+
+  function connect() {
+    cancelRetry = null
+    if (closed) return
+    let gateway: GatewayBridge
+    try {
+      gateway = deps.createBridge()
+    } catch (error) {
+      dispatch({
+        type: 'connection',
+        connection: { kind: 'unavailable', reason: errorMessage(error) },
+      })
+      retryLater()
+      return
+    }
+    bridge = gateway
+    gateway.onStatus((status) => {
+      if (bridge === gateway) onStatus(gateway, status)
+    })
+    gateway.onEvent((frame) => {
+      if (bridge === gateway) onFrame(frame)
+    })
+    // The status listener owns every outcome; a rejection here repeats what it already saw.
+    gateway.connect().catch(() => undefined)
+  }
+
+  return {
+    start: connect,
+    snapshot: () => ({ index: toIndex(state), runs: recentRuns(state) }),
+    async openSession(sessionKey) {
+      const previous = openKey
+      openKey = sessionKey
+      if (previous && previous !== sessionKey && !isBriefingSession(previous)) {
+        unsubscribeMessages(previous).catch((error: unknown) => {
+          log(`unsubscribe failed: ${errorMessage(error)}`)
+        })
+      }
+      const gateway = live
+      if (!sessionKey || !gateway) return []
+      await subscribeMessages(gateway, sessionKey)
+      const [messages] = await Promise.all([history(gateway, sessionKey), markRead(sessionKey)])
+      return messages
+    },
+    async send(input) {
+      const oversize = input.files.find((file) => file.data.byteLength > MAX_ATTACHMENT_BYTES)
+      if (oversize) {
+        return {
+          ok: false,
+          error: `${oversize.name} is larger than the ${String(MAX_ATTACHMENT_BYTES / 1024 / 1024)} MB attachment limit`,
+        }
+      }
+      const gateway = live
+      if (!gateway) return { ok: false, error: 'Not connected to the Gateway' }
+      try {
+        const ack = await gateway.request('chat.send', {
+          sessionKey: input.sessionKey,
+          message: input.text,
+          idempotencyKey: randomUUID(),
+          ...(input.files.length > 0 ? { attachments: input.files.map(toAttachment) } : {}),
+        })
+        const runId = readRunId(ack)
+        if (!runId) return { ok: false, error: 'The Gateway did not start a run' }
+        dispatch({ type: 'run-started', runId, sessionKey: input.sessionKey, at: deps.clock.now() })
+        return { ok: true, runId }
+      } catch (error) {
+        return { ok: false, error: errorMessage(error) }
+      }
+    },
+    async abort(sessionKey) {
+      await live?.request('chat.abort', { sessionKey })
+    },
+    async close() {
+      closed = true
+      cancelRetry?.()
+      const gateway = bridge
+      bridge = null
+      live = null
+      await gateway?.close()
+    },
+  }
+}
