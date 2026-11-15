@@ -2,21 +2,25 @@
 
 - Status: accepted
 - Date: 2026-11-15
+- Updated: 2026-11-15 (Cloudflare Access pair, issue #57)
 
 ## Context
 
 Spec 0008 lets the user save a Gateway URL and token in the desktop app. The token grants operator access to the Gateway, so it needs protection at rest and must stay out of the renderer. PRODUCT.md §4 already says device credentials live in the Keychain or the Electron main process only.
 
+PRODUCT.md §5.1 also requires per-device Cloudflare Access service tokens for native clients that reach a Gateway published behind Cloudflare Tunnel + Access. Those credentials need the same at-rest protection as the Gateway token.
+
 ## Decision
 
-1. Store the token as an Electron `safeStorage` blob (async API) in `userData/gateway-connection.json` with mode 0600. On macOS the Keychain backs the key.
-2. When `safeStorage` reports no encryption, refuse to save a token. Do not fall back to Electron's plain-text backend.
-3. Only the main process decrypts the token. The renderer sees `{ url, hasToken, source, status, canSaveToken }`.
-4. Saved settings win over the environment. The local OpenClaw config token is used only for a loopback URL with nothing saved.
+1. Store the Gateway token and the optional Cloudflare Access Client ID / Client Secret as Electron `safeStorage` blobs (async API) in `userData/gateway-connection.json` with mode 0600. On macOS the Keychain backs the key.
+2. When `safeStorage` reports no encryption, refuse to save any of these secrets. Do not fall back to Electron's plain-text backend.
+3. Only the main process decrypts secrets. The renderer sees `{ url, hasToken, hasCfAccessClientId, hasCfAccessClientSecret, source, status, canSaveToken }`.
+4. Saved settings win over the environment. The local OpenClaw config token is used only for a loopback URL with nothing saved. Access credentials from `MARU_CF_ACCESS_CLIENT_ID` / `MARU_CF_ACCESS_CLIENT_SECRET` apply only when nothing is saved.
+5. Access headers are attached only for `wss://` non-loopback Gateway URLs.
 
 ## Consequences
 
 - No new dependency. `keytar` and similar native modules are not needed.
-- A Linux desktop without a keyring daemon cannot save a token. It can still use `OPENCLAW_GATEWAY_TOKEN`.
-- macOS can ask for Keychain access the first time the app reads the token.
-- A blob made on one machine does not decrypt on another, so the settings file does not move with a backup restore. The user enters the token again.
+- A Linux desktop without a keyring daemon cannot save secrets. It can still use environment variables.
+- macOS can ask for Keychain access the first time the app reads a secret.
+- A blob made on one machine does not decrypt on another, so the settings file does not move with a backup restore. The user enters secrets again.
