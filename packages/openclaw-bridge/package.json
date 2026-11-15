@@ -1,6 +1,6 @@
 {
   "name": "@chaeyn/maru-openclaw-bridge",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "private": true,
   "description": "Typed bridge from Maru to the OpenClaw Gateway (connect, pairing, chat streaming, approvals).",
   "license": "MIT",
