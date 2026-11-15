@@ -187,19 +187,22 @@ class FakeBridge implements GatewayBridge {
 
 const flush = () => new Promise((resolve) => setTimeout(resolve, 0))
 
-function harness() {
+function harness(opts: { approvedScopes?: readonly string[] | null } = {}) {
   deskRow = { ...DESK_ROW }
   const bridges: FakeBridge[] = []
+  const createOpts: ({ scopes?: readonly string[] } | undefined)[] = []
   const pushes: AssistantPush[] = []
   const notices: Notice[] = []
   const timers: { ms: number; run: () => void }[] = []
   const window = { focused: false }
   const service = createAssistantService({
-    createBridge: () => {
+    createBridge: (create) => {
+      createOpts.push(create)
       const bridge = new FakeBridge()
       bridges.push(bridge)
       return bridge
     },
+    approvedScopes: () => opts.approvedScopes ?? null,
     deviceId: DEVICE_ID,
     clock: {
       now: () => 1_000,
@@ -228,7 +231,19 @@ function harness() {
     bridges.flatMap((b) => b.requests).filter((r) => r.method === method)
   const of = <T extends AssistantPush['type']>(type: T) =>
     pushes.filter((push): push is Extract<AssistantPush, { type: T }> => push.type === type)
-  return { service, bridges, bridge, pushes, notices, timers, window, connect, sent, of }
+  return {
+    service,
+    bridges,
+    bridge,
+    createOpts,
+    pushes,
+    notices,
+    timers,
+    window,
+    connect,
+    sent,
+    of,
+  }
 }
 
 describe('assistant service', () => {
@@ -890,6 +905,104 @@ describe('assistant service', () => {
     expect(h.bridges).toHaveLength(3)
     expect(h.timers.map((timer) => timer.ms)).toEqual([1_000, 2_000])
     expect(h.sent('sessions.subscribe')).toHaveLength(1)
+  })
+
+  it('falls back to approved scopes when a full-scope connect needs a scope upgrade', async () => {
+    const approved = ['operator.read', 'operator.write', 'operator.approvals']
+    const h = harness({ approvedScopes: approved })
+    h.service.start()
+    expect(h.createOpts[0]).toBeUndefined()
+
+    h.bridge().status({
+      kind: 'pairing-required',
+      pairing: {
+        requestId: 'req-upgrade',
+        deviceId: null,
+        requestedScopes: [...approved, 'operator.admin'],
+      },
+    })
+    expect(h.bridges[0]?.closed).toBe(true)
+    expect(h.createOpts[1]).toEqual({ scopes: approved })
+
+    h.bridge().status({
+      kind: 'connected',
+      scopes: approved,
+      methods: [],
+      serverVersion: '2026.11.3',
+    })
+    await flush()
+
+    expect(h.of('index').at(-1)?.index.connection).toEqual({
+      kind: 'connected',
+      serverVersion: '2026.11.3',
+      scopes: approved,
+      methods: [],
+      scopeUpgrade: { requestId: 'req-upgrade', missingScopes: ['operator.admin'] },
+    })
+    expect(h.timers.map((timer) => timer.ms)).toContain(5 * 60 * 1000)
+    expect(h.sent('sessions.subscribe')).toHaveLength(1)
+  })
+
+  it('retries a full-scope connect from the upgrade notice and on the periodic timer', async () => {
+    const approved = ['operator.read', 'operator.write', 'operator.approvals']
+    const h = harness({ approvedScopes: approved })
+    h.service.start()
+    h.bridge().status({
+      kind: 'pairing-required',
+      pairing: {
+        requestId: 'req-1',
+        deviceId: null,
+        requestedScopes: [...approved, 'operator.admin'],
+      },
+    })
+    h.bridge().status({
+      kind: 'connected',
+      scopes: approved,
+      methods: [],
+      serverVersion: '2026.11.3',
+    })
+    await flush()
+
+    const upgradeTimer = h.timers.find((timer) => timer.ms === 5 * 60 * 1000)
+    expect(upgradeTimer).toBeDefined()
+    upgradeTimer?.run()
+    expect(h.createOpts.at(-1)).toBeUndefined()
+
+    h.bridge().status({
+      kind: 'pairing-required',
+      pairing: {
+        requestId: 'req-2',
+        deviceId: null,
+        requestedScopes: [...approved, 'operator.admin'],
+      },
+    })
+    h.bridge().status({
+      kind: 'connected',
+      scopes: approved,
+      methods: [],
+      serverVersion: '2026.11.3',
+    })
+    await flush()
+    expect(h.of('index').at(-1)?.index.connection).toMatchObject({
+      kind: 'connected',
+      scopeUpgrade: { requestId: 'req-2', missingScopes: ['operator.admin'] },
+    })
+
+    h.service.requestScopeUpgrade()
+    expect(h.createOpts.at(-1)).toBeUndefined()
+    h.bridge().status({
+      kind: 'connected',
+      scopes: [...approved, 'operator.admin'],
+      methods: [],
+      serverVersion: '2026.11.3',
+    })
+    await flush()
+    expect(h.of('index').at(-1)?.index.connection).toEqual({
+      kind: 'connected',
+      serverVersion: '2026.11.3',
+      scopes: [...approved, 'operator.admin'],
+      methods: [],
+    })
   })
 
   it('stops showing the pairing state when a retry fails another way', () => {

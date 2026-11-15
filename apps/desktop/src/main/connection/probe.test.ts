@@ -1,6 +1,6 @@
 import type { BridgeStatus } from '@chaeyn/maru-openclaw-bridge/core'
 import { describe, expect, it } from 'vitest'
-import { probeGateway, type ProbeBridge } from './probe'
+import { probeGateway, probeGatewayWithScopeFallback, type ProbeBridge } from './probe'
 
 type Outcome = { connected: string } | { error: Error } | { status: BridgeStatus } | 'hang'
 
@@ -39,6 +39,7 @@ describe('probeGateway', () => {
     expect(await probeGateway(() => bridge, DEVICE_ID)).toEqual({
       kind: 'ok',
       serverVersion: '2026.11.3',
+      scopes: [],
     })
     expect(bridge.closed).toBe(true)
   })
@@ -110,5 +111,39 @@ describe('probeGateway', () => {
         throw new Error('bad url')
       }, DEVICE_ID),
     ).toEqual({ kind: 'failed', problem: { code: 'invalid-config', detail: 'bad url' } })
+  })
+})
+
+describe('probeGatewayWithScopeFallback', () => {
+  it('falls back to approved scopes when a full connect needs a scope upgrade', async () => {
+    const approved = ['operator.read', 'operator.write', 'operator.approvals']
+    const full = named('PairingRequiredError', { requestId: 'req-up', deviceId: DEVICE_ID })
+    const result = await probeGatewayWithScopeFallback({
+      createFull: () => fakeBridge({ error: full }),
+      createApproved: (scopes) => {
+        expect(scopes).toEqual(approved)
+        return fakeBridge({ connected: '2026.11.3' })
+      },
+      approvedScopes: approved,
+      deviceId: DEVICE_ID,
+    })
+    expect(result).toEqual({
+      kind: 'ok',
+      serverVersion: '2026.11.3',
+      scopes: approved,
+      scopeUpgrade: { requestId: 'req-up', missingScopes: ['operator.admin'] },
+    })
+  })
+
+  it('keeps pairing-required when there are no approved scopes to fall back to', async () => {
+    const full = named('PairingRequiredError', { requestId: 'req-1', deviceId: DEVICE_ID })
+    expect(
+      await probeGatewayWithScopeFallback({
+        createFull: () => fakeBridge({ error: full }),
+        createApproved: () => fakeBridge({ connected: '2026.11.3' }),
+        approvedScopes: null,
+        deviceId: DEVICE_ID,
+      }),
+    ).toEqual({ kind: 'pairing-required', requestId: 'req-1', deviceId: DEVICE_ID })
   })
 })

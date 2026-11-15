@@ -190,7 +190,7 @@ describe('connection IPC', () => {
       cfAccessClientId: { kind: 'replace', value: CF_ID },
       cfAccessClientSecret: { kind: 'replace', value: CF_SECRET },
     })
-    expect(result).toEqual({ kind: 'ok', serverVersion: '2026.11.3' })
+    expect(result).toEqual({ kind: 'ok', serverVersion: '2026.11.3', scopes: [] })
     expect(h.probed).toEqual([
       {
         url: 'wss://gateway.example.com',

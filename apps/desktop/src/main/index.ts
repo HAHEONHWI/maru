@@ -18,9 +18,9 @@ import {
   type ConnectionConfig,
 } from './connection/config'
 import { loadDeviceRegistry, type DeviceRegistry } from './connection/device'
-import { openGatewayBridge } from './connection/gateway'
+import { loadApprovedOperatorScopes, openGatewayBridge } from './connection/gateway'
 import { registerConnectionIpc } from './connection/ipc'
-import { probeGateway } from './connection/probe'
+import { probeGatewayWithScopeFallback } from './connection/probe'
 import { diagnosticsReport } from './diagnostics'
 import { APP_NAME, migrateUserData, userDataDir, type Migration } from './identity'
 import { createMainLog } from './log'
@@ -126,7 +126,12 @@ function logStatus(previous: ConnectionState | null, next: ConnectionState): voi
       log.info('connection', `pairing required, request ${next.requestId ?? 'unknown'}`)
       return
     case 'connected':
-      log.info('connection', `connected to Gateway ${next.serverVersion}`)
+      log.info(
+        'connection',
+        next.scopeUpgrade
+          ? `connected to Gateway ${next.serverVersion} with approved scopes; ${next.scopeUpgrade.missingScopes.join(', ') || 'scope'} upgrade pending (request ${next.scopeUpgrade.requestId ?? 'unknown'})`
+          : `connected to Gateway ${next.serverVersion}`,
+      )
       return
     case 'connecting':
       log.info('connection', 'connecting')
@@ -172,7 +177,12 @@ async function runDiag(): Promise<void> {
   const urlError = gatewayUrlError(config.url)
   const attempt: TestResult = urlError
     ? { kind: 'invalid', reason: urlError }
-    : await probeGateway(() => openGatewayBridge(config, loaded.devices), loaded.devices.deviceId)
+    : await probeGatewayWithScopeFallback({
+        createFull: () => openGatewayBridge(config, loaded.devices),
+        createApproved: (scopes) => openGatewayBridge(config, loaded.devices, { scopes }),
+        approvedScopes: loadApprovedOperatorScopes(loaded.devices, config.url),
+        deviceId: loaded.devices.deviceId,
+      })
   log.info(
     'diag',
     `connect attempt: ${attempt.kind === 'failed' ? describeProblem(attempt.problem) : attempt.kind}`,

@@ -4,7 +4,8 @@ import { join } from 'node:path'
 import { APPROVALS_CHANNELS, type ApprovalRequest } from '../../shared/approvals'
 import type { ConnectionConfig, GatewayTarget } from '../connection/config'
 import type { DeviceRegistry } from '../connection/device'
-import { openGatewayBridge } from '../connection/gateway'
+import { loadApprovedOperatorScopes, openGatewayBridge } from '../connection/gateway'
+import { canFallBackToApprovedScopes } from '../connection/scope-fallback'
 import { INVALID_CONFIG } from '../connection/problem'
 import { createFileAudit } from './audit'
 import { keepReopening } from './reopen'
@@ -26,13 +27,14 @@ function unavailableBridge(reason: string): ApprovalsBridge {
 function openBridge(
   target: GatewayTarget,
   devices: DeviceRegistry,
+  scopes?: readonly string[],
 ): {
   bridge: ApprovalsBridge
   close: () => Promise<void>
 } {
   let bridge: Bridge
   try {
-    bridge = openGatewayBridge(target, devices)
+    bridge = openGatewayBridge(target, devices, scopes ? { scopes } : undefined)
   } catch (error) {
     const reason = error instanceof Error ? error.message : String(error)
     return { bridge: unavailableBridge(reason), close: () => Promise.resolve() }
@@ -74,12 +76,31 @@ export function startApprovals(
     notification.show()
   }
 
+  // After a scope-upgrade pairing-required, the next reopen uses saved scopes.
+  let useApprovedScopes = false
+
   const open = (): {
     bridge: ApprovalsBridge
     service: ApprovalsService
     close: () => Promise<void>
   } => {
-    const { bridge, close } = openBridge(connection.current(), devices)
+    const target = connection.current()
+    const approved = loadApprovedOperatorScopes(devices, target.url)
+    const scopes = useApprovedScopes && canFallBackToApprovedScopes(approved) ? approved : undefined
+    const { bridge, close } = openBridge(target, devices, scopes)
+    const offStatus = bridge.onStatus((status) => {
+      if (status.kind === 'connected') {
+        useApprovedScopes = false
+        return
+      }
+      if (
+        status.kind === 'pairing-required' &&
+        !useApprovedScopes &&
+        canFallBackToApprovedScopes(approved)
+      ) {
+        useApprovedScopes = true
+      }
+    })
     const service = createApprovalsService({
       bridge,
       audit: (record) => {
@@ -102,6 +123,7 @@ export function startApprovals(
       bridge,
       service,
       close: async () => {
+        offStatus()
         service.dispose()
         await close()
       },
