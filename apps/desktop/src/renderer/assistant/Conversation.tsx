@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState, type DragEvent } from 'react'
+import { useEffect, useMemo, useRef, useState, type DragEvent } from 'react'
 import type { Agent, ConnectionState, Message } from '../../shared/assistant'
 import { useResolvedAppearance } from './agentAppearance'
 import { AgentAvatar } from './Avatar'
@@ -8,6 +8,8 @@ import { ProblemDetail } from './ProblemDetail'
 import { useAssistant, useAssistantState, useNow } from './context'
 import { formatAge } from './format'
 import { Icon } from './icons'
+import { MessageQueue } from './MessageQueue'
+import { messageQueueStore } from './messageQueue'
 import type { MessageActions } from './thread-context'
 import { excerpt, messageTargets, replyRef } from './messages'
 import {
@@ -224,10 +226,22 @@ export function Conversation({ onOpenConnection }: { onOpenConnection(): void })
   const compose = state.compose?.sessionKey === openKey ? state.compose : null
   const messages = transcript?.status === 'ready' ? transcript.messages : null
   const sessionReactions = openKey ? state.reactions[openKey] : undefined
+  const wasRunning = useRef(running)
+  const suppressAutoDispatch = useRef(new Set<string>())
   const targets = useMemo(
     () => messageTargets(messages ?? [], running || !connected),
     [messages, running, connected],
   )
+
+  useEffect(() => {
+    const sessionKey = openKey
+    const finished = wasRunning.current && !running
+    wasRunning.current = running
+    if (!sessionKey || !finished) return
+    if (suppressAutoDispatch.current.has(sessionKey)) return
+    const next = messageQueueStore.takeNext(sessionKey)
+    if (next) void store.send(next.text, next.files, sessionKey)
+  }, [openKey, running, store])
 
   const actions = useMemo<MessageActions | null>(() => {
     if (!openKey) return null
@@ -316,13 +330,34 @@ export function Conversation({ onOpenConnection }: { onOpenConnection(): void })
       {showComposer && (
         <div className="composer-dock">
           {runningSubagents > 0 && <SubagentChip count={runningSubagents} />}
+          {openKey && (
+            <MessageQueue
+              sessionKey={openKey}
+              onSendNow={(id) => {
+                const item = messageQueueStore.takeById(openKey, id)
+                if (!item) return
+                suppressAutoDispatch.current.add(openKey)
+                void store
+                  .send(item.text, item.files, openKey, { queueMode: 'interrupt' })
+                  .finally(() => {
+                    suppressAutoDispatch.current.delete(openKey)
+                  })
+              }}
+            />
+          )}
           <Composer
             key={conversationId}
             ref={composer}
             placeholder={`Message ${agent?.name ?? 'agent'}`}
             running={running}
             disabled={!connected}
-            onSend={(text, files) => void store.send(text, files, undefined, sendOptions(compose))}
+            onSend={(text, files) => {
+              if (running && openKey) {
+                messageQueueStore.enqueue(openKey, text, files)
+                return
+              }
+              void store.send(text, files, undefined, sendOptions(compose))
+            }}
             onAbort={() => void store.abort()}
             intent={composerIntent(compose)}
             onCancelIntent={() => store.dispatch({ type: 'compose', intent: null })}
