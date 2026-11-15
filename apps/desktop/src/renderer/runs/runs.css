@@ -5,7 +5,7 @@
 
 .runs-workspace {
   display: grid;
-  grid-template-columns: var(--right-rail-width, 320px) minmax(0, 1fr);
+  grid-template-columns: minmax(180px, 240px) minmax(0, 1fr);
   gap: var(--space-4, 16px);
   min-height: 0;
   height: 100%;
