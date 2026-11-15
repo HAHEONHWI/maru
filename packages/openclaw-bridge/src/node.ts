@@ -46,15 +46,24 @@ export function signDevicePayload(privateKeyPem: string, payload: string): strin
   return sign(null, Buffer.from(payload, "utf8"), privateKeyPem).toString("base64url");
 }
 
+export function createDeviceIdentity(): DeviceIdentity {
+  const { publicKey, privateKey } = generateKeyPairSync("ed25519");
+  const publicKeyPem = publicKey.export({ type: "spki", format: "pem" });
+  const privateKeyPem = privateKey.export({ type: "pkcs8", format: "pem" });
+  return { deviceId: deriveDeviceId(publicKeyPem), publicKeyPem, privateKeyPem };
+}
+
 type TokenRecord = { token: string; scopes: string[]; updatedAtMs: number };
 type TokenFile = { version: 1; tokens: Record<string, TokenRecord> };
 type IdentityFile = DeviceIdentity & { version: 1; createdAtMs: number };
 
-export type FileDeviceStore = {
-  readonly dir: string;
+/** Supplies the device identity and the device-token storage callbacks for one Gateway client. */
+export type DeviceStore = {
   identity(): DeviceIdentity;
   readonly hostDeps: GatewayClientHostDeps;
 };
+
+export type FileDeviceStore = DeviceStore & { readonly dir: string };
 
 export function createFileDeviceStore(
   dir: string = join(defaultConfigDir(), "openclaw"),
@@ -99,10 +108,7 @@ export function createFileDeviceStore(
       };
       return cachedIdentity;
     }
-    const { publicKey, privateKey } = generateKeyPairSync("ed25519");
-    const publicKeyPem = publicKey.export({ type: "spki", format: "pem" });
-    const privateKeyPem = privateKey.export({ type: "pkcs8", format: "pem" });
-    cachedIdentity = { deviceId: deriveDeviceId(publicKeyPem), publicKeyPem, privateKeyPem };
+    cachedIdentity = createDeviceIdentity();
     const file: IdentityFile = { version: 1, createdAtMs: Date.now(), ...cachedIdentity };
     writePrivate(identityPath, file);
     return cachedIdentity;
@@ -147,8 +153,11 @@ export type NodeBridgeOptions = {
   password?: string;
   /** Cloudflare Access service token; sent only on wss:// non-loopback upgrades. */
   cloudflareAccess?: CloudflareAccessCredentials;
-  store?: FileDeviceStore;
+  store?: DeviceStore;
   scopes?: readonly string[];
+  /** `ui` for an operator app a person watches, `backend` for headless tools. */
+  clientMode?: "backend" | "ui";
+  clientDisplayName?: string;
 };
 
 export function createNodeBridge(opts: NodeBridgeOptions): Bridge {
@@ -161,9 +170,9 @@ export function createNodeBridge(opts: NodeBridgeOptions): Bridge {
       ...(opts.password ? { password: opts.password } : {}),
       ...(edgeAuthHeaders ? { edgeAuthHeaders } : {}),
       clientName: "gateway-client",
-      clientDisplayName: "Maru",
+      clientDisplayName: opts.clientDisplayName ?? "Maru",
       clientVersion: BRIDGE_VERSION,
-      mode: "backend",
+      mode: opts.clientMode ?? "backend",
       platform: process.platform,
       role: "operator",
       scopes: [...(opts.scopes ?? DEFAULT_OPERATOR_SCOPES)],
