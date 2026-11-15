@@ -3,6 +3,7 @@ import { useMemo, useRef, useState, type DragEvent } from 'react'
 import type { Agent, ConnectionState, Session } from '../../shared/assistant'
 import { Avatar } from './Avatar'
 import { Composer, type ComposerHandle } from './Composer'
+import { statusSummary } from './connection'
 import { useAssistant, useAssistantState, useNow, usePortalContainer } from './context'
 import { formatAge } from './format'
 import { Icon } from './icons'
@@ -22,32 +23,45 @@ import { Thread } from './Thread'
 import { IconButton } from './ui'
 import { subagentCountLabel } from './work'
 
-function connectionText(connection: ConnectionState): string | null {
-  switch (connection.kind) {
-    case 'connected':
-      return null
-    case 'connecting':
-      return 'Connecting to the Gateway…'
-    case 'reconnecting':
-      return connection.retryInMs === null
-        ? 'Connection lost. Reconnecting…'
-        : `Connection lost. Reconnecting in ${Math.ceil(connection.retryInMs / 1000)}s…`
-    case 'pairing-required':
-      return connection.requestId
-        ? `Pairing required. Approve request ${connection.requestId} on the Gateway host.`
-        : 'Pairing required. Approve this device on the Gateway host.'
-    case 'unavailable':
-      return `Gateway unavailable: ${connection.reason}`
-  }
-}
-
-function ConnectionBanner({ connection }: { connection: ConnectionState }) {
-  const text = connectionText(connection)
-  if (!text) return null
+function ConnectionBanner({
+  connection,
+  onOpenConnection,
+}: {
+  connection: ConnectionState
+  onOpenConnection(): void
+}) {
+  if (connection.kind === 'connected') return null
+  const summary = statusSummary(connection)
   return (
     <div className="connection-banner" role="status" data-kind={connection.kind}>
       <span className="connection-dot" aria-hidden="true" />
-      {text}
+      {summary.text}
+      {summary.tone === 'error' && (
+        <button type="button" className="link-button" onClick={onOpenConnection}>
+          Connection settings
+        </button>
+      )}
+    </div>
+  )
+}
+
+function ConnectEmptyState({ onOpenConnection }: { onOpenConnection(): void }) {
+  return (
+    <div className="new-chat">
+      <Icon name="globe" size={28} />
+      <h2 className="page-title">Connect to your Gateway</h2>
+      <p className="page-subtitle">
+        Agents appear here once Maru reaches your OpenClaw Gateway. Set its URL and token in
+        Connection settings.
+      </p>
+      <button
+        type="button"
+        className="text-button"
+        data-variant="primary"
+        onClick={onOpenConnection}
+      >
+        Open Connection settings
+      </button>
     </div>
   )
 }
@@ -220,7 +234,7 @@ function SubagentChip({ count }: { count: number }) {
   )
 }
 
-export function Conversation() {
+export function Conversation({ onOpenConnection }: { onOpenConnection(): void }) {
   const { store } = useAssistant()
   const state = useAssistantState()
   const now = useNow(true, 60_000)
@@ -243,12 +257,18 @@ export function Conversation() {
       : `new:${view?.kind === 'agent' ? view.agentId : ''}`
 
   let body
-  if (!view) {
+  if (
+    !view &&
+    state.index.connection.kind !== 'connected' &&
+    state.index.connection.kind !== 'connecting'
+  ) {
+    body = <ConnectEmptyState onOpenConnection={onOpenConnection} />
+  } else if (!view) {
     body = (
       <div className="center-note">
         {state.index.connection.kind === 'connected'
           ? 'No agents are configured on the Gateway.'
-          : 'Agents appear here once the Gateway connects.'}
+          : 'Connecting to the Gateway…'}
       </div>
     )
   } else if (inbox) {
@@ -296,7 +316,7 @@ export function Conversation() {
           />
         </div>
       </header>
-      <ConnectionBanner connection={state.index.connection} />
+      <ConnectionBanner connection={state.index.connection} onOpenConnection={onOpenConnection} />
       {body}
       {showComposer && (
         <div className="composer-dock">

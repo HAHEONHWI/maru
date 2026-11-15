@@ -1,14 +1,16 @@
 import * as Dialog from '@radix-ui/react-dialog'
 import * as RadioGroup from '@radix-ui/react-radio-group'
 import * as Tabs from '@radix-ui/react-tabs'
-import { useState, useSyncExternalStore, type ReactNode } from 'react'
+import { useState, useSyncExternalStore } from 'react'
 import type { MaruBridge } from '../../shared/bridge'
 import { RunsSettings } from '../runs'
 import { Icon } from './icons'
 import { ACCENTS, appearanceStore, isHexColor, type ThemePreference } from './settings'
 import type { SettingsSection } from './Sidebar'
 import { usePortalContainer } from './context'
-import { IconButton } from './ui'
+import { ConnectionSettings } from './ConnectionSettings'
+import type { ConnectionApi } from '../../shared/connection'
+import { Group, IconButton, Row } from './ui'
 
 const THEMES: { id: ThemePreference; label: string }[] = [
   { id: 'system', label: 'System' },
@@ -16,12 +18,16 @@ const THEMES: { id: ThemePreference; label: string }[] = [
   { id: 'dark', label: 'Dark' },
 ]
 
-const SECTIONS: { id: SettingsSection; label: string; icon: 'settings' | 'terminal' | 'usage' }[] =
-  [
-    { id: 'general', label: 'General', icon: 'settings' },
-    { id: 'runs', label: 'Runs', icon: 'terminal' },
-    { id: 'usage', label: 'Usage', icon: 'usage' },
-  ]
+const SECTIONS: {
+  id: SettingsSection
+  label: string
+  icon: 'settings' | 'globe' | 'terminal' | 'usage'
+}[] = [
+  { id: 'general', label: 'General', icon: 'settings' },
+  { id: 'connection', label: 'Connection', icon: 'globe' },
+  { id: 'runs', label: 'Runs', icon: 'terminal' },
+  { id: 'usage', label: 'Usage', icon: 'usage' },
+]
 
 function isSection(value: string): value is SettingsSection {
   return SECTIONS.some((section) => section.id === value)
@@ -29,35 +35,6 @@ function isSection(value: string): value is SettingsSection {
 
 function isTheme(value: string): value is ThemePreference {
   return THEMES.some((theme) => theme.id === value)
-}
-
-function Group({ title, children }: { title: string; children: ReactNode }) {
-  return (
-    <section className="settings-group">
-      <h4 className="settings-group-title">{title}</h4>
-      <div className="settings-card">{children}</div>
-    </section>
-  )
-}
-
-function Row({
-  label,
-  description,
-  children,
-}: {
-  label: string
-  description: string
-  children: ReactNode
-}) {
-  return (
-    <div className="settings-row">
-      <div className="settings-row-text">
-        <span className="settings-row-label">{label}</span>
-        <span className="settings-row-description">{description}</span>
-      </div>
-      <div className="settings-row-control">{children}</div>
-    </div>
-  )
 }
 
 function AccentPicker() {
@@ -130,6 +107,9 @@ function General({ versions }: { versions: MaruBridge['versions'] | null }) {
         </Row>
       </Group>
       <Group title="About">
+        <Row label="Copyright" description="MIT licensed. Holder matches LICENSE.">
+          <span className="settings-value">Geunyoung Chae</span>
+        </Row>
         <Row label="Runtime" description="Versions bundled with this desktop build.">
           <span className="settings-value">
             {versions
@@ -158,11 +138,12 @@ function Usage() {
 type Props = {
   section: SettingsSection
   versions: MaruBridge['versions'] | null
+  connection: ConnectionApi | null
   onSectionChange(section: SettingsSection): void
   onClose(): void
 }
 
-export function SettingsModal({ section, versions, onSectionChange, onClose }: Props) {
+export function SettingsModal({ section, versions, connection, onSectionChange, onClose }: Props) {
   const container = usePortalContainer()
   return (
     <Dialog.Root open onOpenChange={(open) => !open && onClose()}>
@@ -199,6 +180,7 @@ export function SettingsModal({ section, versions, onSectionChange, onClose }: P
                     </Dialog.Close>
                   </header>
                   {candidate.id === 'general' && <General versions={versions} />}
+                  {candidate.id === 'connection' && <ConnectionSettings api={connection} />}
                   {candidate.id === 'runs' && <RunsSettings />}
                   {candidate.id === 'usage' && <Usage />}
                 </Tabs.Content>

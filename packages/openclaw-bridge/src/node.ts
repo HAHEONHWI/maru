@@ -18,7 +18,7 @@ export const DEFAULT_OPERATOR_SCOPES = [
   "operator.approvals",
 ] as const;
 
-export const BRIDGE_VERSION = "0.0.0";
+export const BRIDGE_VERSION = "0.1.0";
 
 export function defaultConfigDir(): string {
   return join(homedir(), ".config", "maru");

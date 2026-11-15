@@ -81,7 +81,7 @@ export function createBrowserBridge(opts: BrowserBridgeOptions): Bridge {
     id: identity.id,
     mode: identity.mode,
     displayName: "Maru",
-    version: opts.clientVersion ?? "0.0.0",
+    version: opts.clientVersion ?? "0.1.0",
     platform: opts.platform ?? "web",
   };
   const scopes = opts.scopes ?? DEFAULT_OPERATOR_SCOPES;

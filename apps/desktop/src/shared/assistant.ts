@@ -1,4 +1,4 @@
-export const MAX_ATTACHMENT_BYTES = 25 * 1024 * 1024
+export const MAX_ATTACHMENT_BYTES = 20 * 1024 * 1024
 
 const BRIEFING_KEY_MARKERS = [':briefing', ':cron:'] as const
 

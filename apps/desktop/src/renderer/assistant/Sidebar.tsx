@@ -17,7 +17,7 @@ import { Hint, IconButton } from './ui'
 
 const VISIBLE_RECENT = 8
 
-export type SettingsSection = 'general' | 'runs' | 'usage'
+export type SettingsSection = 'general' | 'connection' | 'runs' | 'usage'
 
 type Props = {
   collapsed: boolean
@@ -135,6 +135,10 @@ function UserChip({
           <DropdownMenu.Item className="menu-item" onSelect={() => onOpenSettings('usage')}>
             <Icon name="usage" />
             Usage
+          </DropdownMenu.Item>
+          <DropdownMenu.Item className="menu-item" onSelect={() => onOpenSettings('connection')}>
+            <Icon name="globe" />
+            Connection
           </DropdownMenu.Item>
           <DropdownMenu.Item className="menu-item" onSelect={() => onOpenSettings('general')}>
             <Icon name="settings" />

@@ -78,7 +78,7 @@ OpenClaw multi-agent(에이전트마다 workspace, `AGENTS.md`, 세션 저장소
 ### 첨부
 
 - 드래그 앤 드롭 또는 붙여넣기로 첨부해요. 파일은 main 프로세스가 Gateway로 올려요.
-- 크기 제한은 Cloudflare 요청 본문 100MB 제한(PRODUCT.md §5.1)보다 작게 둬요. 기본값은 25MB이고 설정으로 바꿔요.
+- 크기 제한은 Gateway와 맞춰 20MB예요. Cloudflare 요청 본문 100MB 제한(PRODUCT.md §5.1)보다 작게 둬요.
 
 ### 에이전트 상태
 

@@ -7,6 +7,7 @@ import {
   type KeyboardEvent as ReactKeyboardEvent,
 } from 'react'
 import type { MaruBridge } from '../../shared/bridge'
+import type { ConnectionApi } from '../../shared/connection'
 import type { AssistantState, AssistantStore } from './store'
 
 export type AssistantEnvironment = {
@@ -14,6 +15,7 @@ export type AssistantEnvironment = {
   platform: string
   versions: MaruBridge['versions'] | null
   hasApprovals: boolean
+  connection: ConnectionApi | null
 }
 
 export const AssistantContext = createContext<AssistantEnvironment | null>(null)

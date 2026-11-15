@@ -1,11 +1,14 @@
-appId: studio.innolive.maru
+appId: com.chaeyn.maru
 productName: Maru
 executableName: Maru
-copyright: Copyright © Innolive Studio
+copyright: Copyright © Geunyoung Chae
 electronVersion: 45.3.2
 
 directories:
   output: release
+  buildResources: build
+
+icon: build/icon.png
 
 files:
   - out/**/*

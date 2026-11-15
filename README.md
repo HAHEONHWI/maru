@@ -2,48 +2,50 @@
 
 > 마루 — the central floor of a hanok that every room opens onto.
 
-**Maru is an open-source, on-premises AI Workspace.** It brings what you do today in assistant bots like Grok Bot, coding-agent runs like Claude Code, and a terminal/editor/panes workspace into **one desktop app running against your own server**.
+**Maru is the on-prem control plane for CLI-like agent bots across your machines.**  
+Coding-CLI UX. Your data stays home.
 
-- **Many agents at once, still clean.** Run several AI agents side by side and see every run live — with the simplicity of a hosted assistant bot and no setup.
-- **Open.** MIT licensed, self-hosted, no lock-in. Your data stays on your server.
-- **Developer-friendly.** CLI, SDK, plugins and skills; readable config files; everything scriptable.
-- **Strong agents out of the box.** The target is agent performance on par with [Hermes Agent](https://github.com/NousResearch/hermes-agent): install it and it works.
-- **Built on [OpenClaw](https://github.com/openclaw/openclaw)**, consumed as an upstream dependency, not a fork.
+It is an open-source (MIT) workspace built on [OpenClaw](https://github.com/openclaw/openclaw) as an **upstream dependency** (not a fork): desktop, web, and iOS clients talk to **your** gateway and workers.
 
-| | Grok Bot | OpenMausBot | Hermes Agent | OpenClaw | **Maru** |
-| --- | --- | --- | --- | --- | --- |
-| In short | simple assistant bot | open-source Grok Bot alternative (chat app) | strong open agent | open agent runtime | **simple + open + on-prem + workspace** |
-| Source | closed | open (Apache-2.0) | open (MIT) | open (MIT) | open (MIT) |
-| Agents run on | hosted service | local Claude/Codex + a cloud computer per bot | your machine | your server | your server's OpenClaw Gateway, no cloud computers required |
-| Terminal / editor / panes | no | chat-first | out of scope | out of scope | built in, plus Claude Code runs |
-| Extend with | in-app features | connected apps | skills, tools | plugins, skills | skills, plugins, CLI, SDK, readable config |
+## Wedge
 
-The closest open-source project is [OpenMausBot](https://github.com/milind-soni/OpenMausBot). Maru differs in three ways: it is **on-premises** (agents run on your own server through the OpenClaw Gateway), it is a **workspace** (terminal, editor, panes and Claude Code runs, not only chat), and it is **developer-first** (skills, plugins, CLI).
+| | |
+| --- | --- |
+| **On-premises** | Bots, memory, and tools run on infrastructure you control. No hosted-bot lock-in. |
+| **AI Agent Bots** | Packages you *run* (standard Agent Skills / `SKILL.md` + Maru Bot templates), not only chat threads. |
+| **CLI code-tool UX** | Intent → execute on a real machine → leave an artifact (briefing, patch, file, run log). Chat is the surface, not the finish line. |
+| **Across your machines** | One control plane routes work (e.g. Mac app + home-server worker). Re-explaining context while hopping devices is a **failure signal**. |
 
-Maru runs on **desktop (Electron), web, and iOS (SwiftUI)**. The home server is the source of truth; every client is a thin, offline-capable view of it.
+Multi-device routing is a **differentiator**, not the category name. We lead with on-prem + CLI-like bots; orchestration is how that promise holds when you have more than one node.
 
-> 한국어: Maru는 오픈소스 온프레미스 AI 워크스페이스예요. 비서 봇·코딩 에이전트·터미널 작업 공간을 내 서버 위의 앱 하나로 모아요. 자세한 내용은 [제품 정의서](docs/PRODUCT.md)를 보세요.
+Longer write-up: [docs/POSITIONING.md](docs/POSITIONING.md) · product plan: [docs/PRODUCT.md](docs/PRODUCT.md).
 
-**Status:** pre-alpha, planning (M0). Not usable yet.
+## Compared to nearby tools
+
+| | Grok Bot | OpenMausBot | Hermes Agent | OpenClaw | Coding harnesses (e.g. OmO / Claude Code) | **Maru** |
+| --- | --- | --- | --- | --- | --- | --- |
+| In short | hosted assistant bot | open Grok-like chat app | strong open agent | open agent runtime | single-machine multi-agent coding | **on-prem bot control plane + workspace** |
+| Source | closed | open (Apache-2.0) | open (MIT) | open (MIT) | open / product mix | open (MIT) |
+| Agents run on | hosted service | local models + cloud computer per bot | your machine | your server | one dev machine (typical) | **your nodes** via OpenClaw Gateway |
+| Bot / skill packages | in-app | connected apps | skills, tools | plugins, skills | harness-specific | **Maru Bots + standard skills** |
+| Multi-device job continuity | app-bound | chat-first | out of scope | runtime only | usually single host | **control plane goal** (MVP: app + home server) |
+| Terminal / editor / live runs | no | chat-first | out of scope | out of scope | terminal-centric | built in (live runs, Claude Code attach) |
+
+The closest open **chat** alternative is [OpenMausBot](https://github.com/milind-soni/OpenMausBot). Maru differs by staying **on-premises**, shipping a **workspace** (not chat-only), and treating **bots you run like a coding CLI** as the unit of work—with a path to **more than one machine**.
+
+Maru is **not** “a coding-harness clone.” Coding CLIs stay excellent at repo work; Maru is where **personal bots, skills, approvals, and device workers** meet under one plane.
+
+> 한국어: Maru는 **내 기기들 위에서 CLI처럼 돌아가는 에이전트 봇**을 묶는 온프레미스 컨트롤 플레인이에요. 데이터는 홈 서버에 두고, 앱은 그 위를 비추는 화면이에요. 포지션 요약은 [POSITIONING.md](docs/POSITIONING.md), 제품 순서는 [PRODUCT.md](docs/PRODUCT.md)를 보세요.
+
+**Status:** pre-alpha. Signed macOS arm64 builds and a one-line installer path exist; M1 (hosted-bot replacement dogfood) is in progress. Expect sharp edges.
 
 ## Documents
 
+- [Positioning](docs/POSITIONING.md) — wedge, failure signals, copy
 - [Product definition](docs/PRODUCT.md) — what we build, why, and in what order
 - [Future features](docs/FUTURE.md) — ideas outside the current milestones
 - [Architecture decision records](docs/adr/)
 - [Specs](docs/specs/) — written before code
-
-## Install
-
-One-liner (macOS arm64 or Linux x86_64):
-
-```sh
-curl -fsSL https://maru.chaeyn.com/install.sh | sh
-```
-
-Optional env: `MARU_VERSION` (default `latest`), `MARU_BASE_URL` (default `https://maru.chaeyn.com`).
-
-**Manual macOS:** download `Maru-mac-arm64.dmg` from [Releases](https://github.com/chaeyn/maru/releases) or [desktop-build](https://github.com/chaeyn/maru/actions/workflows/desktop-build.yml) artifacts, open it, and drag Maru into Applications.
 
 ## Development
 
@@ -71,7 +73,13 @@ Artifacts write to `apps/desktop/release/`. CI produces a Developer ID–signed 
 
 Apple Silicon only for the packaged app today.
 
-1. **Install a build.** Download the signed and notarized macOS arm64 DMG (or ZIP) from [Releases](https://github.com/chaeyn/maru/releases) or from a [desktop-build](https://github.com/chaeyn/maru/actions/workflows/desktop-build.yml) Actions artifact. Open the DMG and drag Maru into Applications. Or run from source:
+1. **Install a build.** Prefer the public one-liner when published:
+
+   ```sh
+   curl -fsSL https://maru.chaeyn.com/install.sh | sh
+   ```
+
+   Or download the signed and notarized macOS arm64 DMG (or ZIP) from [chaeyn/maru-releases](https://github.com/chaeyn/maru-releases) / [Releases](https://github.com/chaeyn/maru/releases) or a [desktop-build](https://github.com/chaeyn/maru/actions/workflows/desktop-build.yml) Actions artifact. Open the DMG and drag Maru into Applications. Or run from source:
 
    ```sh
    npm ci
@@ -84,23 +92,29 @@ Apple Silicon only for the packaged app today.
    xattr -dr com.apple.quarantine /Applications/Maru.app
    ```
 
-3. **Reach the home-server Gateway.** The Gateway listens on loopback only. Forward it over SSH, then point Maru at the tunnel:
+3. **Connect to your Gateway.** Open **Settings → Connection** from the account menu, the command palette (Ctrl+K or ⌘K, "Gateway connection"), or the **Open Connection settings** button that the main window shows while no Gateway is connected.
+
+   - **Gateway URL:** the WebSocket address, such as `ws://127.0.0.1:18789`.
+   - **Token:** the `gateway.auth.token` value from `~/.openclaw/openclaw.json` on the Gateway host. Never commit it.
+   - Select **Test connection** to check the settings, then **Save**. The assistant and approvals reconnect right away. You do not need to restart the app.
+
+   Maru keeps the token encrypted with the OS keychain through Electron `safeStorage`, and the window never sees it. **Replace** and **Clear** change it. Saved settings win over the `MARU_GATEWAY_URL` and `OPENCLAW_GATEWAY_TOKEN` environment variables. With nothing saved, Maru uses the local OpenClaw token only for a loopback URL.
+
+   **Gateway on another machine.** The Gateway listens on loopback only. One option is an SSH tunnel, after which the URL above works unchanged:
 
    ```sh
    ssh -N -L 18789:127.0.0.1:18789 <home-server>
    ```
 
-   Read the token from the server’s `~/.openclaw/openclaw.json` (`gateway.auth.token`). Never commit it.
+   Use the server's token, not the one in your local `~/.openclaw/openclaw.json`.
 
-4. **Pass env into a GUI-launched app.** Finder/Dock launches do not inherit your shell environment. Maru’s main process reads `process.env.MARU_GATEWAY_URL` and `process.env.OPENCLAW_GATEWAY_TOKEN` (see `apps/desktop/src/main/approvals/connect.ts`). macOS `open(1)` documents `--env NAME=VALUE` as adding that variable to the launched application’s environment, so use:
+4. **Optional env fallback.** With nothing saved in Settings, you can still pass `MARU_GATEWAY_URL` and `OPENCLAW_GATEWAY_TOKEN` into a GUI launch (saved settings win when present):
 
    ```sh
    open -n -a Maru \
      --env MARU_GATEWAY_URL=ws://127.0.0.1:18789 \
      --env OPENCLAW_GATEWAY_TOKEN=<token>
    ```
-
-   `launchctl setenv` can set a user-domain default for some launch paths, but it is easy to miss for apps already open or launched via Launch Services; prefer `open --env` for a single test session.
 
 ## Contributing
 

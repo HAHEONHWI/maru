@@ -28,6 +28,11 @@ type Section = { label: string; items: PaletteItem[] }
 const ACTIONS: { title: string; icon: IconName; action: Action }[] = [
   { title: 'New chat', icon: 'compose', action: { type: 'new-chat' } },
   { title: 'Settings', icon: 'settings', action: { type: 'settings', section: 'general' } },
+  {
+    title: 'Gateway connection',
+    icon: 'globe',
+    action: { type: 'settings', section: 'connection' },
+  },
   { title: 'Runs settings', icon: 'terminal', action: { type: 'settings', section: 'runs' } },
   { title: 'Usage', icon: 'usage', action: { type: 'settings', section: 'usage' } },
 ]

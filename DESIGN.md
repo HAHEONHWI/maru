@@ -203,6 +203,7 @@ These do not change with the theme.
 | `--size-switch-knob` | `14px` |
 | `--size-swatch` | `20px` |
 | `--hex-input-width` | `84px` |
+| `--url-input-width` | `260px` |
 | `--attachment-name-max` | `220px` |
 
 #### Layout
@@ -258,11 +259,11 @@ These do not change with the theme.
 | Region | Size | Contents |
 | --- | --- | --- |
 | Sidebar | `--sidebar-width`, collapses to `--sidebar-rail-width` | Search and new chat buttons. Briefings entry with an unread badge. Agent grid with avatar, status dot, and unread badge. Recent chats, eight visible and the rest in a collapsible "Hidden" group. Account menu at the bottom. |
-| Conversation column | up to `--column-width` | Top bar with the chat switcher, Share, and the rail toggle. Connection banner. The thread. The composer dock with the subagent chip. |
+| Conversation column | up to `--column-width` | Top bar with the chat switcher, Share, and the rail toggle. Connection banner. The thread. The composer dock with the subagent chip. When no agent is loaded and the connection failed, the thread area shows the connect empty state instead. |
 | Composer | `--column-width` | Attach, a growing text box, voice (not yet available), and Send. Send turns into Stop while a run works. Files drop anywhere on the column. |
 | Right rail | `--right-rail-width` | Agent header and three tabs: **Activity** (runs, recent subagents, approvals, upcoming routines), **Library** (files shared in the chat, filtered by media or file), and **Subagents** (the chat's subagents, or one subagent's conversation). Below 1100 px wide it floats over the conversation. |
 | Command palette | `--palette-width` | Opens with Ctrl+K or ⌘K. Search agents, chats, and settings. Arrow keys move, Enter opens, Esc closes. |
-| Settings | `--modal-width` by `--modal-height` | Sections on the left (General, Usage). Theme, accent, and runtime versions. |
+| Settings | `--modal-width` by `--modal-height` | Sections on the left (General, Connection, Usage). General has theme, accent, and runtime versions. Connection has the Gateway URL, the token, Test connection, Save, and the live status. |
 
 ## Components
 
@@ -285,6 +286,11 @@ These do not change with the theme.
 | Tabs | Tabs | Rail tabs and Settings sections. Arrow keys move between tabs. |
 | Icon button | Tooltip | Every icon-only button has a label and shows it as a tooltip on hover or focus. |
 | Approvals | none | Owned by `src/renderer/approvals` and mounted in the Activity tab when the desktop bridge is present. |
+| Connection form | none | Gateway URL field (`--url-input-width`, mono, red border when it is not a `ws://` or `wss://` URL). The token is write-only: the row shows dots and its source, never the value. Replace opens a password field with Cancel, Clear marks it for removal with Undo. Test connection and Save sit right-aligned under the card. Save is the accent button. Both are disabled while one runs or the draft is invalid. A status line under the buttons reports the result: ok, authentication failed, pairing required, or unreachable. A Status card shows the live connection. In the browser preview the section only says it needs the desktop app. |
+| Connect empty state | none | A globe icon, "Connect to your Gateway", one muted line, and an accent "Open Connection settings" button. It replaces the blank thread when no agent is loaded and the connection has failed or keeps retrying. During the first attempt the thread reads "Connecting to the Gateway…" instead. The connection banner above it keeps the live status. |
+| Connection banner | none | Pill above the thread while the Gateway is not connected. A warning dot pulses while connecting or retrying. A danger dot marks a failure, such as a rejected token, and the banner then adds a "Connection settings" link. |
+| Text button | none | `--size-control` high, raised surface with a strong hairline. The primary variant fills with the accent. Disabled drops to half opacity. |
+| Status line | none | A `--size-dot` dot and muted small text. Green (`--status-working`) for ok, `--warning` for pending, `--danger` for errors. |
 
 ## Accessibility
 
@@ -296,6 +302,15 @@ These do not change with the theme.
 - Icon-only buttons have an accessible name. Status marks have a text label: Running, Done, Failed, or Stopped.
 - `prefers-reduced-motion: reduce` turns off animations and transitions, including spinners. Timer text still updates.
 - `eslint-plugin-jsx-a11y` recommended rules run on every renderer component.
+
+## App icon
+
+Placeholder brand mark for packaging (electron-builder `icon`):
+
+- Source: [`apps/desktop/build/icon.svg`](apps/desktop/build/icon.svg) — original, minimal dark rounded square with a light roof and floor ("maru") line.
+- Raster: [`apps/desktop/build/icon.png`](apps/desktop/build/icon.png) (1024×1024), generated from that geometry with a small Node script (zlib PNG; ImageMagick / rsvg-convert were not available).
+
+Replace both before a public release when a final mark exists.
 
 ## References
 
