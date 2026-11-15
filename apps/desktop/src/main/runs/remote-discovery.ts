@@ -3,7 +3,7 @@ import { parseRunId, type RunId } from '../../shared/runs'
 import { byStart, toRunRecord, type RunFiles, type RunRecord } from './discovery'
 import { shellQuote } from './ssh'
 import { windowKey } from './tmux-target'
-import { lastLine } from './tty-log'
+import { lastLine, screenLastLine } from './tty-log'
 
 export interface RemoteRunsConfig {
   /** Absolute, or `~/…` for the remote home. */
@@ -11,9 +11,11 @@ export interface RemoteRunsConfig {
   readonly defaultSession: string
 }
 
-const HEAD_BYTES = 4096
-const TAIL_BYTES = 8192
-const TEXT_FILES = ['started_at', 'ended_at', 'exit_code', 'tmux_target', 'meta.txt', 'result.md']
+const HEAD_BYTES = 512
+const RESULT_LINE_BYTES = 400
+const TAIL_BYTES = 2048
+const SCREEN_LINES = 15
+const TEXT_FILES = ['started_at', 'ended_at', 'exit_code', 'tmux_target', 'meta.txt']
 const MARKERS = ['.done', '.stopped', '.reported']
 
 /** `~/x` becomes `"$HOME"/'x'` so the remote shell expands only the home. */
@@ -24,12 +26,15 @@ export function remotePath(path: string): string {
 /**
  * One POSIX sh script that prints the tmux windows and every run directory's
  * metadata, so a refresh costs one ssh round trip. File contents travel as
- * base64 so no byte in them can break the line format.
+ * base64 so no byte in them can break the line format. A finished run sends
+ * only its result's first line; an unfinished one also sends its rendered
+ * screen, or the tail of tty.log when its window is gone.
  */
 export function discoveryScript(config: RemoteRunsConfig): string {
   const files = TEXT_FILES.map(shellQuote).join(' ')
   const markers = MARKERS.map(shellQuote).join(' ')
   return `set -u
+session=${shellQuote(config.defaultSession)}
 b64() { base64 | tr -d '\\n'; }
 echo 'maru-runs 1'
 if command -v tmux >/dev/null 2>&1; then
@@ -49,7 +54,18 @@ for k in *; do
   for f in result.md tty.log; do
     [ -f "$k/$f" ] && printf 'T\\t%s\\t%s\\n' "$f" "$(date -r "$k/$f" +%s 2>/dev/null)"
   done
-  [ -f "$k/tty.log" ] && { printf 'L\\t'; tail -c ${TAIL_BYTES} "$k/tty.log" | b64; echo; }
+  if [ -f "$k/result.md" ]; then
+    printf 'F\\tresult.md\\t'
+    grep -m 1 '[^[:space:]]' "$k/result.md" | head -c ${RESULT_LINE_BYTES} | b64
+    echo
+    continue
+  fi
+  screen=$(tmux capture-pane -p -J -t "=$session:=$k" 2>/dev/null | tail -n ${SCREEN_LINES})
+  if [ -n "$screen" ]; then
+    printf 'P\\t'; printf '%s\\n' "$screen" | b64; echo
+  elif [ -f "$k/tty.log" ]; then
+    printf 'L\\t'; tail -c ${TAIL_BYTES} "$k/tty.log" | b64; echo
+  fi
 done
 exit 0
 `
@@ -65,6 +81,7 @@ interface Draft {
   markers: Set<string>
   times: Map<string, number>
   tail: string | null
+  screen: string | null
 }
 
 const decode = (value: string) => Buffer.from(value, 'base64').toString('utf8')
@@ -96,7 +113,9 @@ function toFiles(draft: Draft): RunFiles {
     stopped: draft.markers.has('.stopped'),
     reported: draft.markers.has('.reported'),
     ttyModifiedAt: time('tty.log'),
-    lastLine: draft.tail === null ? null : lastLine(decodeTail(draft.tail, TAIL_BYTES)),
+    lastLine:
+      (draft.screen === null ? null : screenLastLine(decode(draft.screen))) ??
+      (draft.tail === null ? null : lastLine(decodeTail(draft.tail, TAIL_BYTES))),
   }
 }
 
@@ -121,7 +140,9 @@ export function parseDiscovery(output: string, config: RemoteRunsConfig): Discov
         break
       case 'R': {
         const id = parseRunId(a)
-        current = id ? { text: new Map(), markers: new Set(), times: new Map(), tail: null } : null
+        current = id
+          ? { text: new Map(), markers: new Set(), times: new Map(), tail: null, screen: null }
+          : null
         if (id && current) drafts.set(id, current)
         break
       }
@@ -138,6 +159,9 @@ export function parseDiscovery(output: string, config: RemoteRunsConfig): Discov
       }
       case 'L':
         if (current) current.tail = a
+        break
+      case 'P':
+        if (current) current.screen = a
         break
     }
   }

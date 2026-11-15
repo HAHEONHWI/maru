@@ -5,6 +5,7 @@ import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { discoveryScript, parseDiscovery, remotePath } from './remote-discovery'
 import { writeRun } from './test-support'
+import { screenLastLine } from './tty-log'
 
 let home: string
 
@@ -24,14 +25,24 @@ const which = (tool: string) =>
   )
 
 /** Runs the script the way ssh would, with HOME and a tmux stub standing in for the host. */
-async function runScript(script: string, windows: string | null): Promise<string> {
+async function runScript(script: string, windows: string | null, screen = ''): Promise<string> {
   const bin = join(home, 'bin')
   await mkdir(bin, { recursive: true })
-  for (const tool of ['base64', 'tr', 'head', 'tail', 'date']) {
+  for (const tool of ['base64', 'tr', 'head', 'tail', 'date', 'grep']) {
     await symlink(await which(tool), join(bin, tool)).catch(() => {})
   }
   if (windows !== null) {
-    await writeFile(join(bin, 'tmux'), `#!/bin/sh\nprintf '%s' '${windows}'\n`)
+    await writeFile(
+      join(bin, 'tmux'),
+      [
+        '#!/bin/sh',
+        'case "$1" in',
+        `list-windows) printf '%s' '${windows}' ;;`,
+        `capture-pane) [ "$5" = '=maru:=gateway-settings' ] && printf '%s' '${screen}' ;;`,
+        'esac',
+        '',
+      ].join('\n'),
+    )
     await chmod(join(bin, 'tmux'), 0o755)
   } else {
     await rm(join(bin, 'tmux'), { force: true })
@@ -83,7 +94,17 @@ describe('discovery over one shell script', () => {
       '',
     ].join('\n')
 
-    const output = await runScript(discoveryScript(config), windows)
+    const screen = [
+      '● Running the tests',
+      '✢ Unraveling… (2m 15s · thinking)',
+      '  ⎿  Tip: Use /btw to ask a side question',
+      '──────────',
+      '❯ ',
+      '──────────',
+      '  ⏵⏵ bypass permissions on (shift+tab to cycle) · esc to interrupt',
+      '',
+    ].join('\n')
+    const output = await runScript(discoveryScript(config), windows, screen)
     const { records, problem } = parseDiscovery(output, config)
 
     expect(problem).toBeNull()
@@ -97,7 +118,7 @@ describe('discovery over one shell script', () => {
     expect(running?.summary).toMatchObject({
       name: 'gateway-settings',
       engine: 'claude-code',
-      lastLine: '✓ 12 passed',
+      lastLine: '✢ Unraveling… (2m 15s · thinking)',
       startedAt: Date.parse('2026-11-15T20:08:22+09:00'),
       endedAt: null,
     })
@@ -151,5 +172,28 @@ describe('remotePath', () => {
   it('lets the remote shell expand only the home', () => {
     expect(remotePath('~/dev/maru runs')).toBe(`"$HOME"/'dev/maru runs'`)
     expect(remotePath('/srv/$(id)')).toBe(`'/srv/$(id)'`)
+  })
+})
+
+describe('screenLastLine', () => {
+  it.each([
+    [
+      'a Claude Code screen',
+      ['⏺ Fixed the test', '──', '│ > │', '──', '  ? for shortcuts'],
+      '⏺ Fixed the test',
+    ],
+    [
+      'a Cursor screen',
+      [
+        '  Verify: tests pass',
+        '  → Add a follow-up',
+        '  Auto · 31.2% · 17 files edited',
+        '  ~/src/app · main · #1',
+      ],
+      'Verify: tests pass',
+    ],
+    ['only chrome', ['────', '❯ '], null],
+  ])('finds the last output line on %s', (_name, lines, expected) => {
+    expect(screenLastLine(lines.join('\n'))).toBe(expected)
   })
 })

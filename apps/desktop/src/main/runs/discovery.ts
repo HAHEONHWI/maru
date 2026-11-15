@@ -3,8 +3,8 @@ import { join } from 'node:path'
 import { parseRunId, runName, type RunEngine, type RunId, type RunSummary } from '../../shared/runs'
 import { computeRunState } from './state'
 import type { Tmux } from './tmux'
-import { liveWindows, parseTmuxTarget, windowKey, type TmuxTarget } from './tmux-target'
-import { readLastLine } from './tty-log'
+import { liveWindows, parseTmuxTarget, windowArg, windowKey, type TmuxTarget } from './tmux-target'
+import { readLastLine, screenLastLine } from './tty-log'
 
 export interface RunsConfig {
   readonly root: string
@@ -175,13 +175,30 @@ async function readRunFiles(dir: string): Promise<RunFiles> {
   }
 }
 
+/** A live, unfinished run's rendered screen says more than a TUI's raw output stream. */
+async function screenLine(tmux: Tmux, target: TmuxTarget): Promise<string | null> {
+  const screen = await tmux(['capture-pane', '-p', '-J', '-t', windowArg(target)])
+  return screen.ok ? screenLastLine(screen.stdout) : null
+}
+
 async function readRun(
   config: RunsConfig,
+  tmux: Tmux,
   id: RunId,
   windows: ReadonlySet<string>,
 ): Promise<RunRecord | null> {
   const dir = join(config.root, id)
-  return toRunRecord(id, dir, await readRunFiles(dir), config.defaultSession, windows)
+  const files = await readRunFiles(dir)
+  const target = parseTmuxTarget(files.tmuxTarget, id, config.defaultSession)
+  const live = target !== null && windows.has(windowKey(target.session, target.window))
+  const screen = live && files.result === null ? await screenLine(tmux, target) : null
+  return toRunRecord(
+    id,
+    dir,
+    { ...files, lastLine: screen ?? files.lastLine },
+    config.defaultSession,
+    windows,
+  )
 }
 
 /** Newest first. */
@@ -198,7 +215,7 @@ export async function listRecords(config: RunsConfig, tmux: Tmux): Promise<RunRe
     const id = entry.isDirectory() ? parseRunId(entry.name) : null
     return id ? [id] : []
   })
-  const records = await Promise.all(ids.map((id) => readRun(config, id, windows)))
+  const records = await Promise.all(ids.map((id) => readRun(config, tmux, id, windows)))
   return records
     .flatMap((record) => (record ? [record] : []))
     .sort((a, b) => byStart(a.summary, b.summary))
@@ -218,5 +235,5 @@ export async function findRun(
     () => false,
   )
   if (!isDir) return null
-  return readRun(config, id, await liveWindows(tmux))
+  return readRun(config, tmux, id, await liveWindows(tmux))
 }

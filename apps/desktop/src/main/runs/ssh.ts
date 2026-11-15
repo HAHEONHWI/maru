@@ -38,6 +38,7 @@ export function sshOptions(target: SshTarget): string[] {
     `ConnectTimeout=${CONNECT_TIMEOUT_S}`,
     'ServerAliveInterval=15',
     'ServerAliveCountMax=2',
+    'Compression=yes',
     ...multiplex,
   ].flatMap((option) => ['-o', option])
 }
