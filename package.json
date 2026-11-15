@@ -15,7 +15,8 @@
     "test": "npm run test --workspaces --if-present",
     "build": "npm run build --workspaces --if-present",
     "notices": "node scripts/third-party-notices.mjs",
-    "notices:check": "node scripts/third-party-notices.mjs --check"
+    "notices:check": "node scripts/third-party-notices.mjs --check",
+    "dist:mac:dev": "npm run dist:mac:dev -w @chaeyn/maru-desktop"
   },
   "allowScripts": {
     "fsevents@2.3.3": true,
