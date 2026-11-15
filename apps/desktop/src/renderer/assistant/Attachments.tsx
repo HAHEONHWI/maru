@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import type { AttachmentInfo } from '../../shared/assistant'
 import { isImageMime, isPreviewable, previewImagesOf, toPreviewImage } from './attachments'
 import { formatBytes } from './format'
@@ -42,17 +42,12 @@ type ThumbProps = {
 }
 
 function ImageThumb({ attachment, size, removable = false, onRemove, onOpen }: ThumbProps) {
-  const [broken, setBroken] = useState(false)
+  const [brokenSrc, setBrokenSrc] = useState<string | null>(null)
   const preview = toPreviewImage(attachment)
-
-  useEffect(() => {
-    setBroken(false)
-  }, [attachment.url])
+  const broken = !preview || brokenSrc === preview.src
 
   if (!preview || broken) {
-    return (
-      <AttachmentChip attachment={attachment} removable={removable} onRemove={onRemove} />
-    )
+    return <AttachmentChip attachment={attachment} removable={removable} onRemove={onRemove} />
   }
 
   return (
@@ -69,7 +64,7 @@ function ImageThumb({ attachment, size, removable = false, onRemove, onOpen }: T
           alt={preview.alt}
           loading="lazy"
           decoding="async"
-          onError={() => setBroken(true)}
+          onError={() => setBrokenSrc(preview.src)}
         />
       </button>
       <div className="attachment-thumb-meta">
@@ -117,7 +112,8 @@ export function AttachmentList({
   const openAt = (attachmentIndex: number) => {
     let imageIndex = -1
     for (let i = 0; i <= attachmentIndex; i += 1) {
-      if (isPreviewable(attachments[i]!)) imageIndex += 1
+      const candidate = attachments[i]
+      if (candidate && isPreviewable(candidate)) imageIndex += 1
     }
     if (imageIndex < 0) return
     setLightbox({ open: true, index: imageIndex })
@@ -155,13 +151,4 @@ export function AttachmentList({
       />
     </>
   )
-}
-
-export function fileToAttachment(file: File, previewUrl: string | null): AttachmentInfo {
-  return {
-    name: file.name,
-    mimeType: file.type || 'application/octet-stream',
-    size: file.size,
-    ...(previewUrl ? { url: previewUrl } : {}),
-  }
 }

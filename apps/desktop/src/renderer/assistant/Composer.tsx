@@ -7,7 +7,8 @@ import {
   type Ref,
 } from 'react'
 import { MAX_ATTACHMENT_BYTES } from '../../shared/assistant'
-import { ComposerFiles } from './ComposerFiles'
+import { fileToAttachment, revokePending, toPendingFile, type PendingFile } from './attachments'
+import { AttachmentList } from './Attachments'
 import { formatBytes } from './format'
 import { IconButton } from './ui'
 
@@ -38,7 +39,7 @@ export function Composer({
   onAbort,
 }: Props) {
   const [text, setText] = useState('')
-  const [files, setFiles] = useState<File[]>([])
+  const [pending, setPending] = useState<PendingFile[]>([])
   const [error, setError] = useState<string | null>(null)
   const input = useRef<HTMLTextAreaElement>(null)
   const picker = useRef<HTMLInputElement>(null)
@@ -52,7 +53,7 @@ export function Composer({
         ? `${tooLarge.map((file) => file.name).join(', ')} ${tooLarge.length > 1 ? 'are' : 'is'} over the ${MAX_LABEL} limit.`
         : null,
     )
-    if (accepted.length) setFiles((current) => [...current, ...accepted])
+    if (accepted.length) setPending((current) => [...current, ...accepted.map(toPendingFile)])
   }
 
   useImperativeHandle(ref, () => ({ addFiles, focus: () => input.current?.focus() }))
@@ -64,13 +65,21 @@ export function Composer({
     element.style.height = `${element.scrollHeight}px`
   }
 
-  const canSend = !disabled && (text.trim().length > 0 || files.length > 0)
+  const canSend = !disabled && (text.trim().length > 0 || pending.length > 0)
+
+  const clearPending = () => {
+    for (const item of pending) revokePending(item)
+    setPending([])
+  }
 
   const send = () => {
     if (!canSend) return
-    onSend(text.trim(), files)
+    onSend(
+      text.trim(),
+      pending.map((item) => item.file),
+    )
     setText('')
-    setFiles([])
+    clearPending()
     setError(null)
     window.requestAnimationFrame(resize)
   }
@@ -88,6 +97,8 @@ export function Composer({
     addFiles(pasted)
   }
 
+  const attachments = pending.map((item) => fileToAttachment(item.file, item.previewUrl))
+
   return (
     <form
       className="composer"
@@ -102,10 +113,19 @@ export function Composer({
         </p>
       )}
       <div className="composer-bar">
-        {files.length > 0 && (
-          <ComposerFiles
-            files={files}
-            onRemove={(index) => setFiles((current) => current.filter((_, i) => i !== index))}
+        {pending.length > 0 && (
+          <AttachmentList
+            attachments={attachments}
+            label="Files to send"
+            size="sm"
+            removable
+            onRemove={(index) =>
+              setPending((current) => {
+                const victim = current[index]
+                if (victim) revokePending(victim)
+                return current.filter((_, i) => i !== index)
+              })
+            }
           />
         )}
         <div className="composer-row">

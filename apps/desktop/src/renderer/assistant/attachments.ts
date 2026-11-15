@@ -33,3 +33,25 @@ export function previewImagesOf(attachments: readonly AttachmentInfo[]): Preview
     return image ? [image] : []
   })
 }
+
+export function fileToAttachment(file: File, previewUrl: string | null): AttachmentInfo {
+  return {
+    name: file.name,
+    mimeType: file.type || 'application/octet-stream',
+    size: file.size,
+    ...(previewUrl ? { url: previewUrl } : {}),
+  }
+}
+
+export type PendingFile = { file: File; previewUrl: string | null }
+
+export function toPendingFile(file: File): PendingFile {
+  return {
+    file,
+    previewUrl: isImageMime(file.type) ? URL.createObjectURL(file) : null,
+  }
+}
+
+export function revokePending(pending: PendingFile): void {
+  if (pending.previewUrl) URL.revokeObjectURL(pending.previewUrl)
+}

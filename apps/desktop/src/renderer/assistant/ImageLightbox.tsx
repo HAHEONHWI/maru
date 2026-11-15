@@ -1,8 +1,8 @@
 import * as Dialog from '@radix-ui/react-dialog'
 import { useEffect, useState } from 'react'
 import type { PreviewImage } from './attachments'
-import { formatBytes } from './format'
 import { usePortalContainer } from './context'
+import { formatBytes } from './format'
 import { IconButton } from './ui'
 
 type Props = {
@@ -39,18 +39,98 @@ function downloadImage(image: PreviewImage): void {
   anchor.remove()
 }
 
-export function ImageLightbox({ images, index, open, onOpenChange, onIndexChange }: Props) {
-  const container = usePortalContainer()
+function LightboxBody({
+  image,
+  index,
+  total,
+  onIndexChange,
+}: {
+  image: PreviewImage
+  index: number
+  total: number
+  onIndexChange(index: number): void
+}) {
   const [zoomed, setZoomed] = useState(false)
   const [broken, setBroken] = useState(false)
   const [copied, setCopied] = useState(false)
-  const image = images[index]
 
-  useEffect(() => {
-    setZoomed(false)
-    setBroken(false)
-    setCopied(false)
-  }, [index, open])
+  const caption = [
+    image.name,
+    image.size > 0 ? formatBytes(image.size) : null,
+    image.alt && image.alt !== image.name ? image.alt : null,
+  ]
+    .filter(Boolean)
+    .join(' · ')
+
+  return (
+    <>
+      <Dialog.Title className="sr-only">{image.name}</Dialog.Title>
+      <div className="lightbox-toolbar">
+        <div className="lightbox-toolbar-group">
+          <IconButton
+            label="Previous image"
+            icon="chevronLeft"
+            disabled={total < 2}
+            onClick={() => onIndexChange((index - 1 + total) % total)}
+          />
+          <IconButton
+            label="Next image"
+            icon="chevronRight"
+            disabled={total < 2}
+            onClick={() => onIndexChange((index + 1) % total)}
+          />
+          <span className="lightbox-count" aria-live="polite">
+            {index + 1} / {total}
+          </span>
+        </div>
+        <div className="lightbox-toolbar-group">
+          <IconButton
+            label={zoomed ? 'Fit image' : 'Zoom image'}
+            icon={zoomed ? 'zoomOut' : 'zoomIn'}
+            onClick={() => setZoomed((value) => !value)}
+          />
+          <IconButton label="Download image" icon="download" onClick={() => downloadImage(image)} />
+          <IconButton
+            label={copied ? 'Copied' : 'Copy image'}
+            icon={copied ? 'check' : 'copy'}
+            onClick={() => {
+              void copyImage(image).then(() => {
+                setCopied(true)
+                window.setTimeout(() => setCopied(false), 1200)
+              })
+            }}
+          />
+          <Dialog.Close asChild>
+            <IconButton label="Close" icon="close" />
+          </Dialog.Close>
+        </div>
+      </div>
+      <div className="lightbox-stage" data-zoomed={zoomed || undefined}>
+        {broken ? (
+          <div className="lightbox-fallback" role="status">
+            <p>Could not load this image.</p>
+            <p className="lightbox-fallback-name">{image.name}</p>
+          </div>
+        ) : (
+          <img
+            className="lightbox-image"
+            src={image.src}
+            alt={image.alt}
+            data-zoomed={zoomed || undefined}
+            onError={() => setBroken(true)}
+          />
+        )}
+      </div>
+      <p id="lightbox-caption" className="lightbox-caption">
+        {caption}
+      </p>
+    </>
+  )
+}
+
+export function ImageLightbox({ images, index, open, onOpenChange, onIndexChange }: Props) {
+  const container = usePortalContainer()
+  const image = images[index]
 
   useEffect(() => {
     if (!open || images.length < 2) return
@@ -69,14 +149,6 @@ export function ImageLightbox({ images, index, open, onOpenChange, onIndexChange
 
   if (!image) return null
 
-  const caption = [
-    image.name,
-    image.size > 0 ? formatBytes(image.size) : null,
-    image.alt && image.alt !== image.name ? image.alt : null,
-  ]
-    .filter(Boolean)
-    .join(' · ')
-
   return (
     <Dialog.Root open={open} onOpenChange={onOpenChange}>
       <Dialog.Portal container={container}>
@@ -86,70 +158,13 @@ export function ImageLightbox({ images, index, open, onOpenChange, onIndexChange
             aria-describedby="lightbox-caption"
             onOpenAutoFocus={(event) => event.preventDefault()}
           >
-            <Dialog.Title className="sr-only">{image.name}</Dialog.Title>
-            <div className="lightbox-toolbar">
-              <div className="lightbox-toolbar-group">
-                <IconButton
-                  label="Previous image"
-                  icon="chevronLeft"
-                  disabled={images.length < 2}
-                  onClick={() => onIndexChange((index - 1 + images.length) % images.length)}
-                />
-                <IconButton
-                  label="Next image"
-                  icon="chevronRight"
-                  disabled={images.length < 2}
-                  onClick={() => onIndexChange((index + 1) % images.length)}
-                />
-                <span className="lightbox-count" aria-live="polite">
-                  {index + 1} / {images.length}
-                </span>
-              </div>
-              <div className="lightbox-toolbar-group">
-                <IconButton
-                  label={zoomed ? 'Fit image' : 'Zoom image'}
-                  icon={zoomed ? 'zoomOut' : 'zoomIn'}
-                  onClick={() => setZoomed((value) => !value)}
-                />
-                <IconButton
-                  label="Download image"
-                  icon="download"
-                  onClick={() => downloadImage(image)}
-                />
-                <IconButton
-                  label={copied ? 'Copied' : 'Copy image'}
-                  icon={copied ? 'check' : 'copy'}
-                  onClick={() => {
-                    void copyImage(image).then(() => {
-                      setCopied(true)
-                      window.setTimeout(() => setCopied(false), 1200)
-                    })
-                  }}
-                />
-                <Dialog.Close asChild>
-                  <IconButton label="Close" icon="close" />
-                </Dialog.Close>
-              </div>
-            </div>
-            <div className="lightbox-stage" data-zoomed={zoomed || undefined}>
-              {broken ? (
-                <div className="lightbox-fallback" role="status">
-                  <p>Could not load this image.</p>
-                  <p className="lightbox-fallback-name">{image.name}</p>
-                </div>
-              ) : (
-                <img
-                  className="lightbox-image"
-                  src={image.src}
-                  alt={image.alt}
-                  data-zoomed={zoomed || undefined}
-                  onError={() => setBroken(true)}
-                />
-              )}
-            </div>
-            <p id="lightbox-caption" className="lightbox-caption">
-              {caption}
-            </p>
+            <LightboxBody
+              key={`${image.src}-${index}`}
+              image={image}
+              index={index}
+              total={images.length}
+              onIndexChange={onIndexChange}
+            />
           </Dialog.Content>
         </Dialog.Overlay>
       </Dialog.Portal>
