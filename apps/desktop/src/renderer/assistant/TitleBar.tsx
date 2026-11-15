@@ -2,7 +2,13 @@ import * as DropdownMenu from '@radix-ui/react-dropdown-menu'
 import { useMemo } from 'react'
 import type { Agent, Session } from '../../shared/assistant'
 import { Avatar } from './Avatar'
-import { shortcutLabel, useAssistant, useAssistantState, useNow, usePortalContainer } from './context'
+import {
+  shortcutLabel,
+  useAssistant,
+  useAssistantState,
+  useNow,
+  usePortalContainer,
+} from './context'
 import { formatAge } from './format'
 import { Icon } from './icons'
 import {
@@ -43,8 +49,7 @@ function ContextSwitcher({
     ? selectBriefingSessions(state)
     : selectAgentSessions(state, view.agentId)
   const openSession = openKey ? sessions.find((session) => session.key === openKey) : undefined
-  const sessionTitle =
-    view.session?.kind === 'existing' && openSession ? openSession.title : null
+  const sessionTitle = view.session?.kind === 'existing' && openSession ? openSession.title : null
   const entries: SwitcherEntry[] = sessions.map((session) => ({
     key: session.key,
     title: session.title,
