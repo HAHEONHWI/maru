@@ -291,12 +291,13 @@ describe('message actions', () => {
     expect(document.activeElement).toBe(buttons[0])
     expect(buttons.filter((button) => button.tabIndex === 0)).toHaveLength(1)
 
-    fireEvent.keyDown(buttons[0]!, { key: 'ArrowRight' })
+    const press = (key: string) => fireEvent.keyDown(document.activeElement ?? reply, { key })
+    press('ArrowRight')
     expect(document.activeElement).toBe(buttons[1])
-    fireEvent.keyDown(buttons[1]!, { key: 'ArrowLeft' })
-    fireEvent.keyDown(buttons[0]!, { key: 'ArrowLeft' })
+    press('ArrowLeft')
+    press('ArrowLeft')
     expect(document.activeElement).toBe(buttons.at(-1))
-    fireEvent.keyDown(buttons.at(-1)!, { key: 'Escape' })
+    press('Escape')
     expect(document.activeElement).toBe(reply)
   })
 
