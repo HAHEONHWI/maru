@@ -7,7 +7,7 @@ import {
   type DeviceIdentity,
   type GatewayClientHostDeps,
 } from "@openclaw/gateway-client";
-import { createBridge, type Bridge } from "./core.js";
+import { BRIDGE_CLIENT_CAPS, createBridge, type Bridge } from "./core.js";
 
 export * from "./core.js";
 export type { DeviceIdentity };
@@ -157,7 +157,7 @@ export function createNodeBridge(opts: NodeBridgeOptions): Bridge {
       platform: process.platform,
       role: "operator",
       scopes: [...(opts.scopes ?? DEFAULT_OPERATOR_SCOPES)],
-      caps: ["chat-only-assistant-text"],
+      caps: [...BRIDGE_CLIENT_CAPS],
       deviceIdentity: store.identity(),
       hostDeps: store.hostDeps,
       onHelloOk: (hello) => {

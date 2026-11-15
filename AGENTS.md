@@ -12,8 +12,10 @@ These rules apply to every AI agent (Claude Code, Codex, OpenClaw subagents, …
 
 - One logical change per commit, [Conventional Commits](https://www.conventionalcommits.org/) format (`feat(scope): …`).
 - Work on a branch and open a PR linked to an issue. Never push to `main`.
+- Before opening or updating a PR, follow [docs/agent-pr-hygiene.md](docs/agent-pr-hygiene.md) (labels on the PR, English title/body, real verification commands, docs markdownlint).
 - Keep OpenClaw as an upstream dependency. Do not copy or patch OpenClaw source; prefer plugins, config, or skills. See PRODUCT.md §7.
 - Code borrowed from `lkh0310kr/workspace` must be recorded in `docs/PROVENANCE.md` (source path, commit, what changed). Never copy its vendored third-party bundles.
+- Adding a dependency or copying third-party code requires updating `THIRD_PARTY_NOTICES.md` (run `npm run notices`) in the same PR.
 - Never commit secrets, tokens, personal data, or migrated note contents. Use `.env.example` for configuration shape.
 - Risky actions (sending mail, publishing, deleting, changing production) must go through the approval + audit path described in PRODUCT.md §4.
 
@@ -22,3 +24,4 @@ These rules apply to every AI agent (Claude Code, Codex, OpenClaw subagents, …
 - Run the checks that exist for the area (typecheck, lint, test, build) and report the exact commands and results.
 - Never claim a check passed if you did not run it. Say what was skipped and why.
 - Update docs and CHANGELOG-relevant PR descriptions when behavior changes.
+- If you opened a PR, re-read [docs/agent-pr-hygiene.md](docs/agent-pr-hygiene.md) and confirm labels, `Closes #…`, and the verification block match a recent similar PR.

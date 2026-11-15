@@ -1,0 +1,56 @@
+[
+  {
+    "event": "plugin.approval.requested",
+    "payload": {
+      "approvalKind": "plugin",
+      "id": "plugin:a2fafb3b-6215-4382-8c1d-1bfaee200ae3",
+      "request": {
+        "pluginId": "maru-test",
+        "title": "Delete /tmp/maru-test-approvals-fixture",
+        "description": "Maru approvals live check (synthetic, safe to deny)",
+        "scope": null,
+        "detail": null,
+        "severity": "critical",
+        "toolName": "maru_test_delete",
+        "toolCallId": null,
+        "allowedDecisions": ["allow-once", "deny"],
+        "agentId": "jarvis",
+        "sessionKey": "agent:jarvis:maru-test-approvals",
+        "runId": null,
+        "turnSourceChannel": null,
+        "turnSourceTo": null,
+        "turnSourceAccountId": null,
+        "turnSourceThreadId": null
+      },
+      "createdAtMs": 1794731685133,
+      "expiresAtMs": 1794732285133
+    }
+  },
+  {
+    "event": "plugin.approval.resolved",
+    "payload": {
+      "id": "plugin:a2fafb3b-6215-4382-8c1d-1bfaee200ae3",
+      "decision": "deny",
+      "resolvedBy": "cli",
+      "ts": 1794731691919,
+      "request": {
+        "pluginId": "maru-test",
+        "title": "Delete /tmp/maru-test-approvals-fixture",
+        "description": "Maru approvals live check (synthetic, safe to deny)",
+        "scope": null,
+        "detail": null,
+        "severity": "critical",
+        "toolName": "maru_test_delete",
+        "toolCallId": null,
+        "allowedDecisions": ["allow-once", "deny"],
+        "agentId": "jarvis",
+        "sessionKey": "agent:jarvis:maru-test-approvals",
+        "runId": null,
+        "turnSourceChannel": null,
+        "turnSourceTo": null,
+        "turnSourceAccountId": null,
+        "turnSourceThreadId": null
+      }
+    }
+  }
+]

@@ -1,6 +1,7 @@
 import { app, BrowserWindow, session, shell } from 'electron'
 import { join } from 'node:path'
 import { startAssistant } from './assistant/ipc'
+import { startApprovals } from './approvals/connect'
 import { mainWindowOptions } from './window'
 
 let mainWindow: BrowserWindow | null = null
@@ -35,6 +36,8 @@ void app.whenReady().then(() => {
   createMainWindow()
   const assistant = startAssistant(() => mainWindow)
   app.on('before-quit', () => void assistant.close())
+  const stopApprovals = startApprovals(() => BrowserWindow.getAllWindows()[0] ?? null)
+  app.on('will-quit', () => void stopApprovals())
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) createMainWindow()
   })
