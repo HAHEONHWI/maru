@@ -73,6 +73,10 @@ The exec request `env` is never copied out. `onApproval()` emits `requested` wit
 `resolved` with `id`, `kind`, and `decision`. The Gateway sends no event when an exec or plugin
 approval expires, so clients drop it at `expiresAtMs`.
 
+The Gateway sends approval events only to clients that declare the `approvals` cap, so both
+transports connect with `BRIDGE_CLIENT_CAPS`. A client without the cap still lists approvals but
+never receives `requested` or `resolved` events.
+
 ### Status
 
 `bridge.status` is one of these `kind` values:
