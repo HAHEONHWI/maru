@@ -18,6 +18,7 @@ import { appearanceStore } from './settings'
 import { SettingsModal } from './SettingsModal'
 import { Sidebar, type SettingsSection } from './Sidebar'
 import { createAssistantStore, selectAgents, type AssistantState } from './store'
+import { TitleBar } from './TitleBar'
 import { UiProvider } from './ui'
 import { usePanelWidth } from './usePanelWidth'
 import './tokens.css'
@@ -84,36 +85,42 @@ function Panel() {
       <div
         ref={setRoot}
         className="assistant"
+        data-platform={platform}
         data-sidebar={collapsed ? 'collapsed' : 'expanded'}
         data-rail={state.rail.open ? 'open' : 'closed'}
         data-has-view={state.view ? 'true' : 'false'}
         data-resizing={resizing ? 'true' : undefined}
         style={panelStyle}
       >
-        <Sidebar
+        <TitleBar
           collapsed={collapsed}
           onToggleCollapsed={() => setCollapsed((value) => !value)}
           onSearch={() => setOverlay({ kind: 'palette' })}
           onNewChat={newChat}
-          onOpenSettings={openSettings}
-          width={sidebar.width}
-          widthMin={sidebar.min}
-          widthMax={sidebar.max}
-          onWidthChange={sidebar.setWidth}
-          onWidthReset={sidebar.resetWidth}
-          onResizeDragChange={setResizing}
         />
-        <Conversation onOpenConnection={() => openSettings('connection')} />
-        {state.rail.open && (
-          <RightRail
-            width={rightRail.width}
-            widthMin={rightRail.min}
-            widthMax={rightRail.max}
-            onWidthChange={rightRail.setWidth}
-            onWidthReset={rightRail.resetWidth}
+        <div className="assistant-body">
+          <Sidebar
+            collapsed={collapsed}
+            onOpenSettings={openSettings}
+            width={sidebar.width}
+            widthMin={sidebar.min}
+            widthMax={sidebar.max}
+            onWidthChange={sidebar.setWidth}
+            onWidthReset={sidebar.resetWidth}
             onResizeDragChange={setResizing}
           />
-        )}
+          <Conversation onOpenConnection={() => openSettings('connection')} />
+          {state.rail.open && (
+            <RightRail
+              width={rightRail.width}
+              widthMin={rightRail.min}
+              widthMax={rightRail.max}
+              onWidthChange={rightRail.setWidth}
+              onWidthReset={rightRail.resetWidth}
+              onResizeDragChange={setResizing}
+            />
+          )}
+        </div>
         {overlay.kind === 'palette' && (
           <CommandPalette onClose={close} onNewChat={newChat} onOpenSettings={openSettings} />
         )}
