@@ -117,7 +117,6 @@ function StopButton({ runId, name }: { runId: RunId; name: string }) {
   )
 }
 
-/** The live terminal of one background run: watch, type to steer, stop. */
 export function RunTerminal({ runId }: { runId: RunId }) {
   const transport = useMemo(() => runTransport(runId), [runId])
   const [screenReader, setScreenReader] = useState(false)

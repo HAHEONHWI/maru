@@ -168,7 +168,6 @@ function getSnapshot(): TerminalAppearance {
   return cached.value
 }
 
-/** Terminal colors and fonts from the design tokens, following theme changes. */
 export function useTerminalAppearance(): TerminalAppearance {
   return useSyncExternalStore(subscribe, getSnapshot)
 }

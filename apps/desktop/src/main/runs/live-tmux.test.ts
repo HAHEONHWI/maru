@@ -30,7 +30,6 @@ async function viewers(): Promise<string[]> {
   return names.split('\n').filter((name) => name.startsWith(`${VIEWER_PREFIX}${process.pid}-`))
 }
 
-/** Resolves once a sink has received nothing new for `quietMs`. */
 async function settled(sink: { output: string }, quietMs = 300): Promise<void> {
   let seen = -1
   while (seen !== sink.output.length) {

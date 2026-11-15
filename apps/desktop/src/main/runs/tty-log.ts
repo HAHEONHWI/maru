@@ -16,8 +16,8 @@ export function stripAnsi(text: string): string {
 }
 
 /**
- * Reads the last `maxBytes` of a file. When the read starts mid-file it skips
- * to the first newline so it never begins inside a UTF-8 sequence or an escape.
+ * A read that starts mid-file skips to the first newline, so it never begins
+ * inside a UTF-8 sequence or an escape.
  */
 export async function readTail(path: string, maxBytes: number): Promise<string | null> {
   let handle

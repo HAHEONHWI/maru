@@ -6,7 +6,6 @@ import { runsConfigFromEnv } from './discovery'
 import { registerRunsIpc } from './ipc'
 import { createTmux } from './tmux'
 
-/** Background runs for `window`, wired to the real tmux, pty, and clipboard. */
 export function registerRuns(window: BrowserWindow): () => void {
   return registerRunsIpc({
     window,

@@ -7,7 +7,6 @@ type TerminalScreenProps = Pick<
   readonly label: string
 }
 
-/** The terminal canvas, plus a live region while screen reader mode is on. */
 export function TerminalScreen({
   mount,
   screenReader,

@@ -17,7 +17,6 @@ export interface TermSize {
   readonly rows: number
 }
 
-/** One renderer that receives a run's output and connection status. */
 export interface RunSink {
   readonly id: number
   data(runId: RunId, data: string): void
@@ -79,10 +78,7 @@ function ptyEnv(env: NodeJS.ProcessEnv): Record<string, string> {
   return { ...result, TERM: 'xterm-256color', COLORTERM: 'truecolor' }
 }
 
-/**
- * Live terminal connections, one per run, shared by every renderer that shows
- * the run. tmux keeps the session; this only owns the viewing client.
- */
+/** tmux keeps each run's session; an attachment only owns the viewing client. */
 export function createAttachments(deps: AttachmentDeps) {
   const attachments = new Map<RunId, Attachment>()
   let viewerSeq = 0
@@ -213,7 +209,6 @@ export function createAttachments(deps: AttachmentDeps) {
   }
 
   return {
-    /** Resolves once the run's window is attached; a second caller shares it. */
     async attach(sink: RunSink, runId: RunId, target: TmuxTarget, size: TermSize): Promise<void> {
       const existing = attachments.get(runId)
       if (existing) {
@@ -252,7 +247,6 @@ export function createAttachments(deps: AttachmentDeps) {
       if (att.subscribers.size === 0) close(att)
     },
 
-    /** Drops every subscription of a renderer that reloaded or went away. */
     detachAll(sinkId: number): void {
       for (const att of [...attachments.values()]) {
         if (att.subscribers.delete(sinkId) && att.subscribers.size === 0) close(att)

@@ -26,7 +26,6 @@ export function formatAgo(at: number, now: number): string {
   return `${Math.floor(s / 86_400)}d ago`
 }
 
-/** Running time so far, or total time once ended; null when the end is unknown. */
 export function runElapsed(run: RunSummary, now: number): number | null {
   if (run.state === 'running') return now - run.startedAt
   return run.endedAt === null ? null : run.endedAt - run.startedAt

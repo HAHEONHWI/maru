@@ -25,10 +25,7 @@ async function markStopped(dir: string): Promise<void> {
   }
 }
 
-/**
- * Spec 0005 stop: mark `.stopped`, send Ctrl-C, and close the window if it
- * outlives the grace period. Concurrent stops of one run share one attempt.
- */
+/** Spec 0005 stop. Concurrent stops of one run share one attempt. */
 export function createStopper({ tmux, audit, graceMs = STOP_GRACE_MS }: StopDeps) {
   const inFlight = new Map<RunId, Promise<StopResult>>()
 

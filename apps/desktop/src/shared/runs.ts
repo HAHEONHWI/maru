@@ -1,6 +1,5 @@
 declare const runIdBrand: unique symbol
 
-/** A run directory name, `YYYYMMDD-HHMM-<slug>` (spec 0005). */
 export type RunId = string & { readonly [runIdBrand]: true }
 
 const RUN_ID = /^\d{8}-\d{4}-[a-z0-9][a-z0-9-]{0,62}$/
@@ -9,7 +8,6 @@ export function parseRunId(raw: unknown): RunId | null {
   return typeof raw === 'string' && RUN_ID.test(raw) ? (raw as RunId) : null
 }
 
-/** The slug part of a run id, shown as the run's name. */
 export function runName(id: RunId): string {
   return id.slice('YYYYMMDD-HHMM-'.length)
 }

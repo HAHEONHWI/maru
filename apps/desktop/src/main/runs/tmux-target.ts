@@ -5,7 +5,6 @@ export const DEFAULT_RUNS_SESSION = 'maru-runs'
 
 const NAME = /^[A-Za-z0-9._-]{1,128}$/
 
-/** A run's tmux window. The window name is the run id (spec 0005). */
 export interface TmuxTarget {
   readonly session: string
   readonly window: RunId
@@ -15,10 +14,6 @@ function isName(value: string): boolean {
   return NAME.test(value) && !value.startsWith('-')
 }
 
-/**
- * Parses `tmux_target` content (`session:window`). A missing file falls back
- * to `<defaultSession>:<runId>`. Returns null when the run is not attachable.
- */
 export function parseTmuxTarget(
   content: string | null,
   runId: RunId,
@@ -40,7 +35,6 @@ export function windowKey(session: string, window: string): string {
   return `${session}\t${window}`
 }
 
-/** Every `session<TAB>window` pair tmux has. No tmux or no server means none. */
 export async function liveWindows(tmux: Tmux): Promise<Set<string>> {
   const result = await tmux(['list-windows', '-a', '-F', '#{session_name}\t#{window_name}'])
   if (!result.ok) return new Set()

@@ -8,7 +8,6 @@ type KeyFields = Pick<
 /** Shift+Tab as a terminal sends it (CSI Z). ghostty-web 0.4.0 sends a plain tab. */
 export const BACK_TAB = '\x1b[Z'
 
-/** Keys the engine handles itself instead of passing to ghostty-web. */
 export function keyAction(event: KeyFields, mac: boolean): KeyAction | null {
   if (event.type !== 'keydown') return null
   const only = (ctrl: boolean, shift: boolean, meta: boolean) =>
@@ -21,7 +20,6 @@ export function keyAction(event: KeyFields, mac: boolean): KeyAction | null {
   return null
 }
 
-/** Wheel delta in terminal lines. */
 export function wheelLines(event: Pick<WheelEvent, 'deltaY' | 'deltaMode'>, rows: number): number {
   if (event.deltaMode === 1) return event.deltaY
   if (event.deltaMode === 2) return event.deltaY * rows

@@ -33,23 +33,16 @@ function visibleLines(term: Terminal): string[] {
 }
 
 export interface GhosttyTerminal {
-  /** Callback ref for the element the terminal renders into. */
   readonly mount: (element: HTMLDivElement | null) => void
   readonly session: TerminalSession
-  /** Text for an aria-live region; empty unless screen reader mode is on. */
   readonly announcement: string
   readonly screenReader: boolean
-  /** The terminal's background, so the frame around the canvas matches it. */
   readonly background: string
   /** Sends input as if typed, then returns focus to the terminal. */
   send(data: string): void
   reconnect(): void
 }
 
-/**
- * A ghostty-web terminal wired to a transport. Live sessions take input and
- * resize the remote side; logs render read-only.
- */
 export function useGhosttyTerminal(
   transport: TerminalTransport,
   { screenReader }: { screenReader: boolean },

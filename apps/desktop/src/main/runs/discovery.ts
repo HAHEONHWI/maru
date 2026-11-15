@@ -70,7 +70,6 @@ function parseTime(raw: string | null): number | null {
   return Number.isNaN(time) ? null : time
 }
 
-/** Local time encoded in the run id, used when started_at is unreadable. */
 function idTime(id: RunId): number {
   const n = (from: number, to: number) => Number(id.slice(from, to))
   return new Date(n(0, 4), n(4, 6) - 1, n(6, 8), n(9, 11), n(11, 13)).getTime()

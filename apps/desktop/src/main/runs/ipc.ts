@@ -62,9 +62,8 @@ function parseScroll(raw: unknown): number | null {
 }
 
 /**
- * Wires the runs bridge. Only the window's own top-level frame may call it,
- * because typing into a run is running commands as the user (spec 0005).
- * Returns a dispose function that closes every live attachment.
+ * Only the window's own top-level frame may call the runs bridge, because
+ * typing into a run is running commands as the user (spec 0005).
  */
 export function registerRunsIpc({
   window,

@@ -1,6 +1,5 @@
 import type { RunState } from '../../shared/runs'
 
-/** What disk and tmux say about a run that has `started_at`. */
 export interface RunFacts {
   readonly stopped: boolean
   readonly ended: boolean

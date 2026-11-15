@@ -40,7 +40,6 @@ function subscribe(listener: () => void): () => void {
   }
 }
 
-/** Background runs, polled every 2 s while any component shows them. */
 export function useRuns(): RunsSnapshot {
   return useSyncExternalStore(subscribe, () => snapshot)
 }

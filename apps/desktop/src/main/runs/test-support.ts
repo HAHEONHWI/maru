@@ -3,7 +3,6 @@ import { join } from 'node:path'
 import type { Tmux } from './tmux'
 import { windowKey } from './tmux-target'
 
-/** Writes a synthetic run directory. `undefined` values are skipped. */
 export async function writeRun(
   root: string,
   id: string,
@@ -22,7 +21,6 @@ function keyOf(target: string | undefined): string {
   return match ? windowKey(match[1] ?? '', match[2] ?? '') : ''
 }
 
-/** A tmux stand-in that records argv and models which windows exist. */
 export function createFakeTmux(windows: string[] = []) {
   const state = {
     windows: new Set(windows.map((w) => w.replace(':', '\t'))),
