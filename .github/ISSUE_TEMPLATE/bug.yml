@@ -1,0 +1,36 @@
+name: Bug report
+description: Something is broken
+title: "fix: "
+labels: ["type:bug"]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: Include what you expected instead.
+    validations:
+      required: true
+  - type: textarea
+    id: repro
+    attributes:
+      label: Steps to reproduce
+      placeholder: "1. …\n2. …"
+    validations:
+      required: true
+  - type: dropdown
+    id: platform
+    attributes:
+      label: Platform
+      multiple: true
+      options: [Desktop (macOS), Web, iOS, Home server, OpenClaw Gateway]
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Maru version / commit
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs or screenshots
+      description: Remove tokens, emails, and personal data first.

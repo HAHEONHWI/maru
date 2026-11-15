@@ -1,0 +1,24 @@
+# AGENTS.md — rules for AI coding agents
+
+These rules apply to every AI agent (Claude Code, Codex, OpenClaw subagents, …) working in this repository.
+
+## Before writing code
+
+1. Read [docs/PRODUCT.md](docs/PRODUCT.md) and any spec in `docs/specs/` for the area you touch.
+2. If no spec exists for a non-trivial change, write or update one first and get it reviewed in the PR.
+3. Decisions that change architecture, storage, auth, or dependencies need an ADR in `docs/adr/`.
+
+## While working
+
+- One logical change per commit, [Conventional Commits](https://www.conventionalcommits.org/) format (`feat(scope): …`).
+- Work on a branch and open a PR linked to an issue. Never push to `main`.
+- Keep OpenClaw as an upstream dependency. Do not copy or patch OpenClaw source; prefer plugins, config, or skills. See PRODUCT.md §7.
+- Code borrowed from `lkh0310kr/workspace` must be recorded in `docs/PROVENANCE.md` (source path, commit, what changed). Never copy its vendored third-party bundles.
+- Never commit secrets, tokens, personal data, or migrated note contents. Use `.env.example` for configuration shape.
+- Risky actions (sending mail, publishing, deleting, changing production) must go through the approval + audit path described in PRODUCT.md §4.
+
+## Before you say "done"
+
+- Run the checks that exist for the area (typecheck, lint, test, build) and report the exact commands and results.
+- Never claim a check passed if you did not run it. Say what was skipped and why.
+- Update docs and CHANGELOG-relevant PR descriptions when behavior changes.

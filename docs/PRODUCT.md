@@ -1,0 +1,302 @@
+# Maru — 제품 정의서 (v0.2, 초안)
+
+> 상태: **초안 (승인 전)** · v0.1 2026-11-15 작성 → v0.2 2026-11-15 사용자 결정 반영 · 소유자: 채근영 (chaeyn)
+> 이 문서는 "무엇을, 왜, 어떤 순서로" 만들지 정하는 기준 문서예요. 구현 세부는 이후 `docs/architecture/`에 둬요.
+> `가정:` 표시는 아직 검증·결정되지 않은 전제예요. 현재 마일스톤에 없는 후속 기능은 [`FUTURE.md`](FUTURE.md)(추가 구현 문서)에 둬요.
+
+## v0.2 변경 요약
+
+- 저장소 결정: **홈 서버(Linux)가 기준, 클라이언트는 오프라인 캐시.** Supabase는 기본안에서 제외.
+- Notion(2개 워크스페이스)·chaeyn-brain **전체 대체 + 전체 이전**. Maru가 MCP를 제공해 에이전트가 계속 동작.
+- Google: 개인 Gmail + 학교(dgsw.hs.kr) 두 계정의 **Gmail·Calendar·Drive 전부** 사용.
+- Web·iOS에서 **원격 작업(홈 서버 터미널 / Claude Code) 필수**.
+- iOS: **SwiftUI 네이티브**, 개인 사용(Xcode 설치 / TestFlight 내부 배포, App Store 심사 없음).
+- **Grok Bot 2주 내 완전 대체 (목표 2026-11-29)** 기준으로 마일스톤 재구성.
+- 라이선스: **MIT** (OpenClaw와 동일).
+- 외부 접근: **Cloudflare Tunnel + Access(앱), Tailscale(관리)** (§5.1).
+- GitHub를 처음부터 오픈소스 수준으로 운영 (§13).
+
+---
+
+## 1. 한 줄 정의와 만드는 이유
+
+**Maru는 노트·지식·일정·AI 비서·개발 도구를 한 화면에 모은 개인 AI 워크스페이스예요.**
+데스크톱, 웹, iOS에서 같은 데이터와 같은 비서를 쓰고, 어디서든 홈 서버에서 작업할 수 있어요.
+
+이름: **마루**는 한옥에서 모든 방이 이어지는 중심 공간이에요(산마루 = 꼭대기라는 뜻도 있어요). 흩어진 도구가 Maru를 중심으로 연결된다는 의미예요.
+
+### 왜 만드나요
+
+- 지금 쓰는 도구가 많아요: Grok Bot, Claude Code, Notion, Figma, Discord, Aside, Calendar, chaeyn-brain(Obsidian + MCP).
+- 같은 맥락(프로젝트, 할 일, 노트, 일정)이 도구마다 흩어져 있고, AI 비서가 그 맥락을 한 번에 보지 못해요.
+- **목표: 대체할 수 있는 건 Maru로 대체하고, 대체할 필요 없는 건 Maru 안에서 연결해요.**
+- 나중에 오픈소스(MIT)로 공개해, 같은 문제를 가진 사람이 자기 홈 서버에서 돌릴 수 있게 해요.
+
+---
+
+## 2. 대상 사용자
+
+| 시기 | 사용자 | 의미 |
+|---|---|---|
+| 지금 (M0~M6) | 나 (채근영) — 학생 개발자, TypeScript/React, Web/iOS/AI | 내 워크플로에 맞춰 빠르게 결정해요. 범용 설정 UI는 미뤄요. |
+| 나중 (M7~) | 오픈소스 사용자 — 자기 서버를 운영할 수 있는 개발자 | 설치 문서, 설정 분리, 라이선스 정리가 필요해요. |
+
+가정: 초기 오픈소스 사용자는 홈 서버(또는 VPS)와 OpenClaw Gateway를 직접 운영할 수 있는 개발자예요. 비개발자용 호스팅 서비스는 범위 밖이에요.
+
+---
+
+## 3. 도구별 처리 방침
+
+| 도구 | 방침 | Maru에서의 모습 |
+|---|---|---|
+| Grok Bot | **대체 (목표 2026-11-29)** | OpenClaw를 커스터마이즈한 AI 비서, Maru의 비서 패널로 표시 (M1) |
+| Notion (워크스페이스 2개) | **전체 대체 + 전체 이전** | 노트·문서·DB 기능. 이전 완료 후 Notion 연결은 읽기 전용 → 해제 (M3) |
+| chaeyn-brain (Obsidian 두 번째 뇌) | **전체 대체 + 전체 이전** | Maru 지식 저장소. 에이전트용 **MCP는 Maru가 제공**해 기존 에이전트가 계속 동작 (M3) |
+| Google (개인 Gmail + 학교 dgsw.hs.kr) | **전부 사용** | Gmail·Calendar·Drive 두 계정. M1은 OpenClaw 도구 경유, M4에 Maru 캘린더 UI |
+| Calendar | **대체 (보기)** | Maru 자체 캘린더 뷰 + Google Calendar 양방향 동기화 (M4) |
+| Figma | **연동** | 링크 미리보기, 임베드, Figma MCP |
+| Discord | **연동** | 알림·승인 채널 (OpenClaw 채널 활용) |
+| Aside (AI 브라우저) | **연동 (계속 사용)** | 로컬 MCP(`aside mcp`)/CLI로 연결 |
+| Claude Code | **연동** | 데스크톱 터미널 패인에서 실행. Web/iOS는 홈 서버 원격 터미널로 실행 |
+| flow (협업 툴), Cloudflare | **유지** | 이미 OpenClaw에 연결됨. 비서가 도구로 사용 |
+
+---
+
+## 4. 설계 원칙
+
+1. **홈 서버가 기준(source of truth)이에요.** 노트·지식·메모리·할 일·캘린더·이벤트·감사 로그는 Linux 홈 서버가 저장하고 서비스해요. 클라이언트는 **오프라인 캐시**만 가져요. (결정 2026-11-15)
+2. **클라이언트는 얇게 만들어요.** Desktop/Web/iOS/Discord는 서버 API의 화면이에요. 비즈니스 규칙을 클라이언트마다 복제하지 않아요.
+3. **영향이 큰 행동은 승인 + 감사를 거쳐요.** 메일 발송, 중요한 일정 생성/변경, 파일 변경, 외부 게시, 결제는 사람 승인 후 실행하고 기록해요. 무인 실행용 승인은 **만료 시간**을 둬요.
+4. **비밀값은 모델에 노출하지 않아요.** 토큰·OAuth grant는 서버(또는 Desktop Main 프로세스)만 갖고, 모델/렌더러에는 핸들만 전달해요.
+5. **OpenClaw를 고치지 않고 올라타요.** 엔진은 업스트림 그대로, 차이는 Maru 플러그인과 설정으로 만들어요. (§7)
+6. **상태를 섞지 않아요.** "로컬 캐시 저장", "서버 저장 완료", "외부 백업 완료"는 다른 상태로 표시해요. (참고 레포의 불변식 차용)
+7. **스펙 먼저, 문서 + AGENTS.md로 진행해요.** AI 에이전트가 코드를 함께 쓰므로 경계와 규칙을 문서로 먼저 고정해요.
+8. **작업은 홈 서버에서, 화면은 어디서나.** 상시 실행·원격 작업(터미널, Claude Code)은 홈 서버에 두고, Mac·웹·iPhone은 접속하는 화면이에요.
+
+---
+
+## 5. 시스템 구조
+
+```mermaid
+flowchart LR
+  subgraph Clients["Maru 클라이언트 (얇은 화면 + 오프라인 캐시)"]
+    D["Desktop (Electron, macOS 우선)<br/>패인: 에디터·터미널·브라우저·비서"]
+    W["Web"]
+    I["iOS (SwiftUI)"]
+  end
+
+  subgraph Home["Linux 홈 서버 (source of truth)"]
+    GW["OpenClaw Gateway<br/>(업스트림, 수정 안 함)"]
+    PL["Maru OpenClaw 플러그인<br/>도구·스킬·훅"]
+    API["Maru 데이터 서비스<br/>노트·지식·캘린더·감사·MCP"]
+    SYNC["동기화 (Yjs)"]
+    DB[("홈 서버 DB + 파일 저장소")]
+    TERM["원격 터미널 서비스<br/>(PTY 세션, Claude Code)"]
+  end
+
+  subgraph Ext["외부 서비스"]
+    GG["Google ×2 계정<br/>Gmail·Calendar·Drive"]
+    DC["Discord"]
+    FG["Figma MCP"]
+    FL["flow"]
+  end
+
+  EDGE{{"Cloudflare Tunnel + Access<br/>*.chaeyn.com (§5.1)"}}
+
+  D -- "@openclaw/gateway-client (WS)" --> GW
+  W & I --> EDGE --> GW & API & TERM
+  D -- "HTTPS / 실시간 동기화" --> API
+  GW --> PL --> API --> DB
+  API --- SYNC
+  GW --> DC & FL & FG & GG
+  D -- "로컬 MCP" --> AS["Aside (Mac 로컬)"]
+  D -- "로컬 node-pty 또는 원격" --> TERM
+  API -- "MCP 엔드포인트" --> AG["외부 에이전트 (Claude Code 등)"]
+```
+
+- **Maru 앱 ↔ Gateway:** 공개 패키지 `@openclaw/gateway-client`, `@openclaw/gateway-protocol`로 연결해요. 비서 패널의 채팅·승인 프롬프트·세션 기록이 이 경로예요.
+- **Gateway ↔ Maru 플러그인:** Maru 전용 도구(노트 검색/작성, 캘린더 조회/제안, 지식 링크)와 스킬을 플러그인으로 등록해요.
+- **Maru 데이터 서비스:** 노트·지식·캘린더 데이터의 소유자예요. 플러그인과 클라이언트가 같은 API를 써요. 에이전트용 **MCP 엔드포인트**도 여기서 제공해요(chaeyn-brain MCP 대체).
+- **저장·동기화:** 홈 서버 DB와 파일 저장소에 저장해요. 참고 레포 PKMS의 **Yjs 동기화 개념**은 차용하되, 저장소와 서버는 홈 서버에서 돌려요. 클라이언트는 오프라인 캐시에서 편집하고 재연결 시 병합해요.
+- **원격 터미널 서비스:** 홈 서버의 PTY 세션(Claude Code 포함)을 Web·iOS·Desktop에서 이어서 써요. 세션은 서버에 남아 연결이 끊겨도 유지돼요.
+- **Google:** M1에서는 OpenClaw 도구(예: gog CLI, 가정)로 두 계정의 Gmail·Calendar·Drive를 써요. 토큰은 홈 서버만 가져요.
+
+### 5.1 외부 접근 — Cloudflare Tunnel + Access, Tailscale은 관리용
+
+**결정 (2026-11-15):** 앱 트래픽은 **Cloudflare Tunnel + Cloudflare Access**로, SSH·관리 화면은 **Tailscale**로 나눠요.
+
+- **이유:** Tunnel은 서버가 Cloudflare로 직접 바깥 연결(포트 7844)을 맺고, 클라이언트는 일반 HTTPS 주소로 접속해요. 그래서 **클라이언트나 서버에서 Tailscale을 꺼도 계속 동작**해요. 두 도구가 충돌한다는 공식 문서상 사례도 없어요.
+- **서브도메인 (가정):** `maru.chaeyn.com`(앱 웹·API), `gateway.chaeyn.com`(OpenClaw Gateway), `ssh.chaeyn.com`(Tailscale 꺼졌을 때 쓰는 SSH 비상 경로, 선택).
+- **인증:** 브라우저는 Access 이메일 로그인, iOS·Desktop은 기기별 **서비스 토큰**(Keychain / Electron main 프로세스에만 보관, 기기 분실 시 개별 폐기). Access의 strict service token 모드를 켜요. 서버는 `Cf-Access-Jwt-Assertion` JWT를 검증하고, **Gateway 자체 토큰 인증도 그대로 켜 둬요**(이중 잠금).
+- **서버 쪽 규칙:** 앱과 Gateway는 `127.0.0.1`에만 바인딩하고 Tunnel로만 노출해요. 서버는 exit node를 쓰지 않아요(현재 `RouteAll=false`, 확인함). Funnel은 쓰지 않아요. Gateway 호스트명에 WAF/rate-limit 규칙 1개.
+- **원격 터미널:** Access 뒤의 WebSocket으로만 열고, 세션 시작을 감사 기록에 남겨요.
+- **알아둘 제약:** Cloudflare가 TLS를 끝단에서 풀기 때문에 트래픽 평문을 볼 수 있어요. 응답 대기 125초 제한(스트리밍은 계속 바이트를 보내면 괜찮음), 요청 본문 100MB 제한, WebSocket은 20~30초 ping으로 유지하고 재연결을 구현해요. 무료 Zero Trust 좌석 수는 대시보드에서 확인 필요(가정: 50).
+- **근거:** Cloudflare Tunnel·Access·서비스 토큰·연결 제한 공식 문서, Tailscale exit node·Linux DNS·Funnel 문서 (2026-11-15 조사).
+
+---
+
+## 6. 기능 영역과 플랫폼 지원 범위
+
+표기: ● 지원 · ◐ 축소 지원 · ○ 미지원 · (Mn) 도입 마일스톤
+
+| 영역 | 핵심 기능 | Desktop | Web | iOS |
+|---|---|---|---|---|
+| AI 비서 패널 | OpenClaw 채팅, 승인 프롬프트, 세션 기록, 아침 브리핑, 루틴(스킬→정기 실행), 메모리·프로필, 서브에이전트 | ● (M1) | ● (M5) | ● + 음성 (M6) |
+| Google 연동 | Gmail·Calendar·Drive 2계정 (비서 도구 경유) | ● (M1) | ● (M5) | ● (M6) |
+| Workspace 셸 | 타일 패인(flexlayout), 레이아웃 저장, 명령 팔레트 | ◐ 단일 창 (M1) → ● (M2) | ◐ 단일/2분할 (M5) | ◐ 탭 전환 (M6) |
+| 개발 도구 | 터미널(세션 유지), Claude Code 실행, 내장 브라우저 패인 | ● 로컬 + 원격 터미널 (M2) | ● 원격 터미널 (M5) | ● 원격 터미널 (M6) |
+| 노트·지식 | Markdown 편집(CodeMirror + 라이브 프리뷰), 링크/백링크, 검색, DB형 컬렉션, 동기화(Yjs), MCP | ● (M3) | ● (M5) | ◐ 읽기·빠른 메모 (M6) |
+| 캘린더 | 일/주/월 뷰, Google Calendar 동기화, 비서의 일정 제안(승인 후 반영) | ● (M4) | ● (M5) | ● (M6) |
+| 연동 | Figma 미리보기/MCP, Discord 알림·승인, Aside MCP, flow(비서 도구) | ● | ◐ Aside 제외 | ◐ 알림 위주 |
+
+### 영역별 완료 기준(요약)
+
+- **비서:** Grok Bot으로 하던 일(브리핑, 질문, 위임, 메일·일정 확인)을 Maru 패널에서 할 수 있고, 승인 요청이 패널과 Discord 양쪽에 와요.
+- **셸:** 앱 재시작 후 패인 배치·열린 문서·터미널 세션이 복원돼요.
+- **개발 도구:** 집 밖 Web·iPhone에서 홈 서버 Claude Code 세션을 열고, 끊겼다 다시 붙어도 세션이 이어져요.
+- **노트·지식:** Desktop에서 쓴 문서가 Web에서 5초 안에 보이고, 오프라인 편집이 재연결 후 병합되며, 에이전트가 MCP로 검색·읽기·쓰기 할 수 있어요.
+- **캘린더:** Google Calendar 변경이 Maru에 반영되고, 비서가 만든 일정은 승인 전까지 "제안" 상태로 남아요.
+
+---
+
+## 7. OpenClaw "구독" 방식
+
+OpenClaw(MIT)는 **포크하지 않고 업스트림 의존성으로 소비**해요. OpenClaw 업데이트가 일반 업그레이드로 계속 들어오게 하기 위해서예요.
+
+### 구성
+
+| 레이어 | 방식 |
+|---|---|
+| Gateway 런타임 | 홈 서버에 공식 설치본 사용 (`openclaw update`로 업데이트) |
+| 클라이언트 연결 | `@openclaw/gateway-client` + `@openclaw/gateway-protocol`을 **정확한 버전으로 고정** (예: `npm install --save-exact ...@2026.8.1`) |
+| 확장 | Maru 전용 OpenClaw 플러그인 (도구 플러그인 → 필요 시 feature 플러그인). 플러그인 API는 실험적이라 호스트 버전 고정 + 버전별 테스트 |
+| 커스터마이즈 | 에이전트 설정, 스킬, 워크스페이스 파일(AGENTS.md 등)로 처리 |
+
+### 업데이트 따라가기
+
+1. OpenClaw 새 릴리스가 나오면 `maru` 레포에서 클라이언트 패키지 버전을 올리는 브랜치를 만들어요.
+2. 같은 버전의 Gateway를 스테이징(또는 Mac 로컬)에서 띄우고, 연결·승인·기록·플러그인 도구 스모크 테스트를 돌려요.
+3. 통과하면 홈 서버 Gateway와 클라이언트를 **함께** 올려요. wire protocol 버전 변경은 릴리스 노트로 먼저 확인해요.
+4. `docs/openclaw-compat.md`에 "Maru 버전 ↔ 검증된 OpenClaw 버전" 표를 유지해요.
+
+### OpenClaw를 고치고 싶을 때의 원칙
+
+1. 먼저 **플러그인·설정·스킬**로 해결할 수 있는지 봐요.
+2. 안 되면 **업스트림에 이슈/PR**을 올려요(MIT, 기여 우선).
+3. 급하면 Maru 쪽에 **얇은 어댑터/우회 코드**를 두고, 업스트림 반영 후 제거해요. 우회 목록은 문서로 관리해요.
+4. 포크·패치 유지는 마지막 수단이고, 하게 되면 이 문서를 개정해요.
+
+---
+
+## 8. Workspace 레포(lkh0310kr/workspace)에서 가져올 것
+
+전략: **새 레포(`github.com/chaeyn/maru`, 당분간 private)에서 처음부터 시작**하고, 필요한 코드만 **git 기록 없이** 골라 복사·수정해요.
+
+| 가져올 것 (개념/코드) | 비고 |
+|---|---|
+| Electron 셸 + 타일 패인(flexlayout-react) | electron-vite 구조 참고 |
+| CodeMirror 6 에디터 + Markdown 라이브 프리뷰 | |
+| 터미널: xterm.js + node-pty, 세션 유지 | 홈 서버 원격 터미널 서비스의 기반으로도 사용 |
+| 내장 브라우저 패인 (Electron `<webview>`) | |
+| PKMS: **Yjs CRDT 동기화 개념**, 웹 클라이언트, SwiftUI iOS 구조 | 저장소·서버는 **홈 서버에서 실행**. Supabase / Cloudflare Workers 의존부는 가져오지 않거나 홈 서버용으로 다시 작성 |
+| MCP 엔드포인트 | chaeyn-brain MCP 대체 |
+| 스펙 우선 문서 구조 + AGENTS.md 프로세스 | 인증·데이터 경계 표, 불변식 목록 |
+
+| 가져오지 않을 것 | 이유 |
+|---|---|
+| 벤더링된 Claude Code 번들 | **독점 소프트웨어**. 사용자 설치본을 터미널에서 실행 |
+| 월드 엔진, 벡터 툴, SRS/한자, EPUB, CAD/3D | 범위 밖 |
+| 레거시 iOS 코드 | 새 iOS 클라이언트 기준으로 다시 작성 |
+| git 기록 | 새 레포로 깨끗하게 시작 |
+
+주의: 참고 레포에는 **LICENSE 파일이 없어요.** 작성자(지인)가 구두로 포크를 허락했지만, 오픈소스 공개 전에 **서면 허락 또는 라이선스 추가**가 필요해요(§11). 복사한 파일은 `docs/provenance.md`에 출처를 기록해요.
+
+---
+
+## 9. 마일스톤
+
+순서: **Grok Bot 대체(2주) → 데스크톱 작업 공간 → 노트 이전 → 캘린더 UI → Web → iOS → 오픈소스.**
+Grok Bot을 먼저 끊는 게 가장 큰 일상 효과라서, 첫 2주는 비서 기능에만 집중해요. 노트·Notion 이전은 그 뒤에 해요.
+
+| 단계 | 목표 | 완료 기준 | 목표일 |
+|---|---|---|---|
+| **M0 기반** | 레포·연결 확인 | `chaeyn/maru` private 레포, PRODUCT.md·AGENTS.md·architecture 개요 / **§13 개발 프로세스 세팅 완료**(템플릿·라벨·CI·main 보호·LICENSE) / Electron 빈 앱이 macOS arm64에서 실행 / gateway-client로 홈 서버 Gateway에 페어링·채팅 1회 성공 | 2026-11-18 (가정) |
+| **M1 Grok Bot 대체** | Grok Bot 사용 중지 | Desktop 비서 패널(OpenClaw Gateway 연결: 채팅, 세션 기록) / **아침 브리핑 + 정기 루틴** 동작 / **Gmail·Calendar·Drive 2계정**을 비서가 OpenClaw 도구로 조회·초안 작성 / **승인 요청이 패널과 Discord 양쪽**에 오고 처리 결과가 감사 기록에 남음 / **메모리·프로필** 보기·수정 / 3일 연속 Grok Bot 없이 생활 | **2026-11-29** |
+| **M2 Desktop 작업 공간** | 매일 여는 앱 | 타일 패인 + 레이아웃 복원 / 터미널 패인(로컬 + 홈 서버 원격)에서 Claude Code 실행·세션 유지 / 브라우저 패인 / 명령 팔레트 | — |
+| **M3 노트·지식 + 이전** | Notion·chaeyn-brain 완전 대체 | 홈 서버 저장 + Yjs 동기화 + 오프라인 캐시 / Markdown 편집·링크·검색·DB형 컬렉션 / MCP 엔드포인트로 기존 에이전트가 읽고 씀 / **Notion 2개 워크스페이스·chaeyn-brain 전체 이전** + 누락 검증 보고서 / Notion·chaeyn-brain 연결 해제 | — |
+| **M4 캘린더 UI** | Calendar 대체 | 일/주/월 뷰 / Google Calendar 2계정 양방향 동기화 / 비서 일정 제안 → 승인 → 반영 | — |
+| **M5 Web** | 어디서나 접근 | 비서 패널·노트·캘린더가 웹에서 동작 / **원격 터미널로 홈 서버 Claude Code 사용** / §5.1에서 정한 경로로 인증된 외부 접근 (Tailscale 꺼진 상태 포함) | — |
+| **M6 iOS (SwiftUI)** | 모바일 | 비서(음성 포함)·승인 알림 처리 / 빠른 메모·읽기 / 캘린더 / **원격 터미널로 Claude Code 사용** / Xcode 설치 또는 TestFlight 내부 배포 | — |
+| **M7 오픈소스 준비** | 공개 가능 상태 | §11 체크리스트 완료, 설치 문서, 개인 설정 분리 | — |
+
+가정: M1 일정은 학기 일정과 겹치면 기능을 줄여서라도(예: Drive는 조회만) 2026-11-29에 Grok Bot을 끊는 것을 우선해요. M2 이후 날짜는 M1 완료 후 정해요.
+
+---
+
+## 10. 비목표 (하지 않을 것)
+
+- OpenClaw 포크·코어 수정 유지 (§7 예외 절차 제외)
+- Figma·Discord·Aside·Claude Code 자체를 다시 만드는 것
+- 다중 사용자 협업 SaaS, 팀 권한 관리 (개인용이 우선)
+- 비개발자용 호스팅 서비스 운영
+- Windows/Linux 데스크톱 앱 정식 지원 (M6까지는 macOS만)
+- iOS App Store 공개 배포 (당분간 개인 사용)
+- 벤더링된 Claude Code 등 독점 바이너리 재배포
+- 참고 레포의 범위 밖 기능(월드 엔진, SRS, EPUB, CAD/3D 등)
+- 승인 없이 메일 발송·중요 일정 변경·외부 게시를 하는 자동화
+- 공개 공유 문서, Computer Use 등 후속 기능 → [`FUTURE.md`](FUTURE.md)
+
+---
+
+## 11. 오픈소스 준비 사항
+
+| 항목 | 상태 | 할 일 |
+|---|---|---|
+| Maru 라이선스 | **결정: MIT** | OpenClaw와 동일. 레포에 LICENSE 추가 (M0) |
+| 참고 레포 코드 사용 허락 | 구두 허락만 있음 | 작성자에게 **서면 허락**(이슈/메일) 받기 또는 해당 레포에 LICENSE 추가 요청. 안 되면 복사 코드 재작성 |
+| 출처 기록 | 미작성 | `docs/provenance.md`에 복사·수정한 파일과 원본 위치 기록 |
+| 서드파티 라이선스 | 미점검 | 의존성 라이선스 목록 생성, 독점 번들 미포함 확인 |
+| 비밀값·개인 데이터 | 미점검 | 레포 기록에 토큰·개인 노트·이전된 Notion 데이터가 없는지 스캔, 개인 설정을 예시 파일로 분리 |
+| 이름 충돌 | 확인됨 | GitHub의 `maru`, `maru-app`, `getmaru`, `maruhq`, `maru-os`는 이미 사용 중. 공개 레포·npm 패키지명 후보를 따로 정해야 해요 (예: `chaeyn/maru` 유지 + 패키지 `@chaeyn/maru-*`, 가정) |
+| 상표 | 미점검 | 공개 전 간단한 상표 검색 |
+
+---
+
+## 12. 미결정 사항 (결정 필요)
+
+v0.1의 저장소, 로컬/서버 기준, 외부 접근 방식, 이전 범위, iOS 방식, Google 범위, 웹/iOS 원격 작업, 라이선스, Grok Bot 전환 시점은 **결정 완료**되어 본문에 반영했어요.
+
+| # | 질문 | 선택지 | 제안 (가정) | 언제까지 |
+|---|---|---|---|---|
+| 1 | 외부 접근 서브도메인·Access 정책 세부 | §5.1 제안대로 / 변경 | 방식은 **결정됨**(Tunnel + Access, Tailscale은 관리용). 서브도메인 이름과 SSH 비상 경로 사용 여부만 확인 | M1 (원격 사용 시작 전) |
+| 2 | 이전 도구·방식 | Notion API 내보내기 → 변환 스크립트 / Notion Markdown export / 혼합 · chaeyn-brain은 Obsidian 볼트 직접 가져오기 | DB 속성·관계·첨부·내부 링크 보존 방법, 두 워크스페이스 중복 처리, 검증(문서 수·링크 깨짐) 기준 정하기 | M3 시작 전 |
+| 3 | 홈 서버 DB 엔진·백업 | Postgres / SQLite · 외부 백업 위치(R2 등) | 가정: Postgres + 파일 저장소, 암호화된 외부 백업 | M3 시작 전 |
+| 4 | 메모리·프로필 저장 위치 | OpenClaw 메모리 파일 그대로 / Maru DB로 이전 | M1은 OpenClaw 메모리를 패널에서 보기·수정, M3에서 재검토 | M1 |
+| 5 | 공개 이름·패키지명 | `maru` 유지 + 스코프 패키지 / 다른 공개명 | §11 참고 | M7 |
+
+---
+
+## 13. 개발 프로세스 (오픈소스 수준, 처음부터)
+
+혼자 쓰는 동안에도 **공개 프로젝트처럼** 운영해요. 나중에 공개할 때 정리할 게 없도록요.
+
+| 영역 | 규칙 |
+|---|---|
+| 커밋 | [Conventional Commits](https://www.conventionalcommits.org/) (`feat(scope): …`, `fix:`, `docs:`, `chore:` …). 한 커밋 = 한 논리적 변경 |
+| 브랜치 | `main`은 보호(직접 push 금지, PR + CI 통과 필수, 선형 기록). 작업 브랜치 `type/짧은-설명` |
+| 이슈 | 템플릿 3종(버그·기능·작업) + 라벨(`type:*`, `area:*`, `priority:*`, `milestone` 연결). 모든 PR은 이슈에 연결 |
+| PR | PR 템플릿(무엇·왜·검증·스크린샷), **squash merge**, PR 제목 = Conventional Commit 형식 |
+| CI | GitHub Actions: PR 제목 검사, typecheck·lint·test·build (Desktop부터, Web·iOS는 해당 마일스톤에 추가). 실패 시 머지 불가 |
+| 릴리스 | release-please로 CHANGELOG·버전·태그 자동화 |
+| 의존성 | Dependabot(npm·GitHub Actions) 주간 업데이트. OpenClaw 패키지는 수동으로 Gateway와 함께 올림(§7) |
+| 문서 | `docs/specs/`(기능 스펙 먼저), `docs/adr/`(결정 기록, 이 문서의 결정을 ADR로 옮김), `AGENTS.md`(AI 코딩 에이전트 규칙) |
+| 공동체 파일 | `LICENSE`(MIT), `README`, `CONTRIBUTING`, `CODE_OF_CONDUCT`(Contributor Covenant), `SECURITY`, `CODEOWNERS` |
+| 비밀값 | 레포에 비밀값 금지. `.env.example`만 커밋, GitHub secret scanning·push protection 켜기 |
+
+---
+
+## 부록: 참고 자료
+
+- 참고 레포 README·전체 구조: `lkh0310kr/workspace` — `README.md`, `docs/architecture/01-overview.md` (Electron + flexlayout + xterm/node-pty + CodeMirror 6 + `<webview>`, PKMS Server = Supabase/R2/GitHub, Home Server = D1)
+- OpenClaw 문서: `gateway/clients.md` (gateway-client/protocol 패키지, 정확한 버전 고정, 클라이언트·Gateway 함께 테스트), `plugins/building-plugins.md` (플러그인 API는 실험적, 호스트 버전 고정)
+- 후속 기능: [`FUTURE.md`](FUTURE.md) (공개 공유 문서, Computer Use)

@@ -1,0 +1,14 @@
+node_modules/
+dist/
+out/
+build/
+.DS_Store
+*.log
+.env
+.env.*
+!.env.example
+.dev.vars
+*.p12
+*.mobileprovision
+xcuserdata/
+DerivedData/
