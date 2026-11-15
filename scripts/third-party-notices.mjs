@@ -245,6 +245,43 @@ function spdxOf(pkg, packageJson) {
   return String(raw).trim();
 }
 
+const MIT_TEXT = `Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+`;
+
+function authorName(packageJson) {
+  const author = packageJson.author;
+  const raw = typeof author === "object" && author ? author.name : author;
+  return typeof raw === "string" ? raw.replace(/<[^>]*>|\([^)]*\)/g, "").trim() : "";
+}
+
+/**
+ * Some MIT packages declare the license in package.json but ship no LICENSE file.
+ * The MIT terms are fixed, so the notice is the standard text with the package author.
+ */
+function standardLicenseText(id, license, packageJson) {
+  const holder = authorName(packageJson);
+  if (license !== "MIT" || !holder) {
+    throw new Error(`Missing LICENSE file for ${id}`);
+  }
+  return `MIT License\n\nCopyright (c) ${holder}\n\n${MIT_TEXT}`;
+}
+
 /**
  * @param {Map<string, { key: string, pkg: object }>} deps
  * @returns {BundledPkg[]}
@@ -262,12 +299,11 @@ function enrichPackages(deps) {
       throw new Error(`Missing package.json for ${id} at ${dir}`);
     }
     const packageJson = readJson(packageJsonPath);
-    const licenseFile = findLicenseFile(dir);
-    if (!licenseFile) {
-      throw new Error(`Missing LICENSE file for ${id} in ${dir}`);
-    }
-    const licenseText = fs.readFileSync(licenseFile, "utf8").replace(/\r\n/g, "\n").trimEnd() + "\n";
     const license = spdxOf(pkg, packageJson);
+    const licenseFile = findLicenseFile(dir);
+    const licenseText = licenseFile
+      ? fs.readFileSync(licenseFile, "utf8").replace(/\r\n/g, "\n").trimEnd() + "\n"
+      : standardLicenseText(id, license, packageJson);
     const repository = normalizeRepoUrl(packageJson.repository) ||
       (packageJson.homepage ? String(packageJson.homepage) : "");
     out.push({
