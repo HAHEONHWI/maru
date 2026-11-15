@@ -305,6 +305,7 @@
 /* Sidebar */
 
 .sidebar {
+  position: relative;
   display: flex;
   flex-direction: column;
   flex-shrink: 0;
@@ -313,6 +314,40 @@
   border-right: var(--hairline) solid var(--border);
   background: var(--bg-sidebar);
   transition: width var(--duration) var(--easing);
+}
+
+.assistant[data-resizing='true'] .sidebar,
+.assistant[data-resizing='true'] .right-rail {
+  transition: none;
+}
+
+.panel-resize-handle {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  z-index: 2;
+  width: 6px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  cursor: col-resize;
+  touch-action: none;
+  user-select: none;
+}
+
+.panel-resize-handle[data-edge='end'] {
+  right: -3px;
+}
+
+.panel-resize-handle[data-edge='start'] {
+  left: -3px;
+}
+
+.panel-resize-handle:hover,
+.panel-resize-handle:focus-visible,
+.assistant[data-resizing='true'] .panel-resize-handle:active {
+  background: var(--accent-line);
 }
 
 .sidebar-top {
@@ -1599,6 +1634,7 @@
 /* Right rail */
 
 .right-rail {
+  position: relative;
   display: flex;
   flex-direction: column;
   flex-shrink: 0;
@@ -1606,6 +1642,7 @@
   min-height: 0;
   border-left: var(--hairline) solid var(--border);
   background: var(--bg-sidebar);
+  transition: width var(--duration) var(--easing);
 }
 
 .rail-header {

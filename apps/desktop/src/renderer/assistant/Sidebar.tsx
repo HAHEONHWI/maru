@@ -13,6 +13,7 @@ import {
   selectBriefingUnread,
   selectRecentSessions,
 } from './store'
+import { PanelResizeHandle } from './PanelResizeHandle'
 import { Hint, IconButton } from './ui'
 
 const VISIBLE_RECENT = 8
@@ -25,6 +26,12 @@ type Props = {
   onSearch(): void
   onNewChat(): void
   onOpenSettings(section: SettingsSection): void
+  width: number
+  widthMin: number
+  widthMax: number
+  onWidthChange(width: number): void
+  onWidthReset(): void
+  onResizeDragChange(dragging: boolean): void
 }
 
 function agentLabel(agent: Agent): string {
@@ -156,6 +163,12 @@ export function Sidebar({
   onSearch,
   onNewChat,
   onOpenSettings,
+  width,
+  widthMin,
+  widthMax,
+  onWidthChange,
+  onWidthReset,
+  onResizeDragChange,
 }: Props) {
   const { store } = useAssistant()
   const state = useAssistantState()
@@ -247,6 +260,20 @@ export function Sidebar({
       <div className="sidebar-bottom">
         <UserChip collapsed={collapsed} onOpenSettings={onOpenSettings} />
       </div>
+
+      {!collapsed && (
+        <PanelResizeHandle
+          label="Resize sidebar"
+          edge="end"
+          value={width}
+          min={widthMin}
+          max={widthMax}
+          direction={1}
+          onChange={onWidthChange}
+          onReset={onWidthReset}
+          onDragChange={onResizeDragChange}
+        />
+      )}
     </aside>
   )
 }
