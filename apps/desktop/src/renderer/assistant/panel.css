@@ -878,6 +878,8 @@
   flex-direction: column;
   max-width: 100%;
   margin-top: var(--space-2);
+  border-radius: var(--radius-xl);
+  transition: background-color var(--duration) var(--easing);
 }
 
 .message[data-role='user'] {
@@ -935,12 +937,9 @@
   transition: opacity var(--duration-fast) var(--easing);
 }
 
-.message[data-role='user'] .message-actions {
-  flex-direction: row-reverse;
-}
-
 .message:hover .message-actions,
 .message:focus-within .message-actions,
+.message:has([data-state='open']) .message-actions,
 .message[data-delivery='sending'] .message-actions,
 .message[data-delivery='failed'] .message-actions {
   opacity: 1;
@@ -955,6 +954,146 @@
 
 .message[data-delivery='failed'] .message-note {
   color: var(--danger);
+}
+
+.message[data-flash] {
+  background: var(--selected);
+  box-shadow: 0 0 0 var(--space-1) var(--selected);
+}
+
+.message-toolbar {
+  display: flex;
+  align-items: center;
+  gap: var(--space-0);
+}
+
+.toolbar-slot {
+  display: contents;
+}
+
+/* Reply quote above a user message, and the chip in the composer */
+
+.reply-quote {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1-5);
+  max-width: var(--user-bubble-max);
+  margin-bottom: var(--space-1);
+  padding: var(--space-1) var(--space-2);
+  border-left: var(--focus-ring-width) solid var(--border-strong);
+  border-radius: var(--radius-xs);
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+  line-height: var(--leading-tight);
+  text-align: left;
+  cursor: pointer;
+}
+
+.reply-quote:hover:not(:disabled) {
+  border-left-color: var(--accent-line);
+  background: var(--hover);
+  color: var(--text);
+}
+
+.reply-quote:disabled {
+  cursor: default;
+}
+
+.reply-quote > .icon {
+  color: var(--text-faint);
+}
+
+.reply-quote-sender {
+  flex-shrink: 0;
+  font-weight: var(--weight-medium);
+}
+
+.reply-quote-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Reactions */
+
+.reactions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1-5);
+  margin-top: var(--space-1);
+}
+
+.reaction-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+}
+
+.reaction-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  height: var(--size-control-sm);
+  padding: 0 var(--space-2);
+  border-radius: var(--radius-full);
+  background: var(--surface);
+  box-shadow: inset 0 0 0 var(--hairline) var(--border-strong);
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+}
+
+.reaction-chip:hover {
+  background: var(--hover);
+  color: var(--text);
+}
+
+.reaction-chip[aria-pressed='true'] {
+  background: color-mix(in srgb, var(--accent) 14%, var(--surface));
+  box-shadow: inset 0 0 0 var(--hairline) var(--accent-line);
+  color: var(--text);
+}
+
+.reaction-chip[data-local] {
+  outline: var(--hairline) dashed var(--border-focus);
+  outline-offset: calc(var(--hairline) * -1);
+}
+
+.reaction-emoji,
+.reaction-option {
+  font-family: var(--font-emoji);
+}
+
+.reaction-note {
+  color: var(--text-faint);
+  font-size: var(--text-xs);
+}
+
+.menu.reaction-menu {
+  display: flex;
+  gap: var(--space-0);
+  width: auto;
+}
+
+.reaction-option {
+  display: grid;
+  place-items: center;
+  width: var(--size-control);
+  height: var(--size-control);
+  border-radius: var(--radius-md);
+  font-size: var(--text-lg);
+  outline: none;
+  cursor: pointer;
+}
+
+.reaction-option[data-highlighted] {
+  background: var(--hover);
+}
+
+.reaction-option[data-mine] {
+  background: var(--selected);
+  box-shadow: inset 0 0 0 var(--hairline) var(--accent-line);
 }
 
 .run-progress {
@@ -1491,6 +1630,47 @@
 
 .composer-files {
   padding: var(--space-1) var(--space-1) 0;
+}
+
+.composer-context {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-1) var(--space-1) var(--space-1) var(--space-2);
+  border-left: var(--focus-ring-width) solid var(--accent-line);
+  border-radius: var(--radius-sm);
+  background: var(--surface-sunken);
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+}
+
+.composer-context > .icon {
+  color: var(--accent-text);
+}
+
+.composer-context-text {
+  display: flex;
+  flex: 1;
+  gap: var(--space-1);
+  min-width: 0;
+  white-space: nowrap;
+}
+
+.composer-context-text strong {
+  color: var(--text);
+  font-weight: var(--weight-medium);
+}
+
+.composer-context-quote {
+  min-width: 0;
+  overflow: hidden;
+  margin-left: var(--space-1);
+  color: var(--text-faint);
+  text-overflow: ellipsis;
+}
+
+.composer-context[data-kind='edit'] .composer-context-text {
+  white-space: normal;
 }
 
 .composer-row {

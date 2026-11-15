@@ -1,84 +1,12 @@
-import { useLayoutEffect, useRef, useState } from 'react'
-import type { AttachmentInfo, Message, Run } from '../../shared/assistant'
-import { formatBytes } from './format'
-import { Icon } from './icons'
+import { useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
+import type { Run } from '../../shared/assistant'
 import { Markdown } from './Markdown'
-import { formatTime, type Delivery, type TimelineItem } from './timeline'
-import { IconButton } from './ui'
+import { Bubble } from './MessageBubble'
+import { ThreadContext, type MessageActions, type ThreadServices } from './thread-context'
+import type { TimelineItem } from './timeline'
 import { WorkTrace } from './WorkTrace'
 
 const STICK_THRESHOLD_PX = 96
-
-function AttachmentChips({ attachments }: { attachments: AttachmentInfo[] }) {
-  if (!attachments.length) return null
-  return (
-    <ul className="attachment-list" aria-label="Attachments">
-      {attachments.map((attachment, index) => (
-        <li key={`${attachment.name}-${index}`} className="attachment-chip">
-          <Icon name={attachment.mimeType.startsWith('image/') ? 'image' : 'file'} size={14} />
-          <span className="attachment-name">{attachment.name}</span>
-          <span className="attachment-size">{formatBytes(attachment.size)}</span>
-        </li>
-      ))}
-    </ul>
-  )
-}
-
-function CopyButton({ text }: { text: string }) {
-  const [copied, setCopied] = useState(false)
-  const copy = () => {
-    void navigator.clipboard?.writeText(text).then(() => {
-      setCopied(true)
-      window.setTimeout(() => setCopied(false), 1200)
-    })
-  }
-  return (
-    <IconButton
-      label={copied ? 'Copied' : 'Copy message'}
-      icon={copied ? 'check' : 'copy'}
-      iconSize={14}
-      size="sm"
-      onClick={copy}
-    />
-  )
-}
-
-function Bubble({ message, delivery }: { message: Message; delivery: Delivery }) {
-  const role = message.role === 'user' ? 'user' : 'assistant'
-  return (
-    <div
-      className="message"
-      data-role={role}
-      data-delivery={delivery.state}
-      data-error={message.error || undefined}
-    >
-      <div className="bubble">
-        {role === 'user' ? (
-          <p className="plain-text">{message.text}</p>
-        ) : (
-          <Markdown text={message.text} />
-        )}
-        <AttachmentChips attachments={message.attachments} />
-      </div>
-      <div className="message-actions">
-        {delivery.state === 'failed' ? (
-          <span className="message-note" role="status">
-            Not sent: {delivery.error}
-          </span>
-        ) : delivery.state === 'sending' ? (
-          <span className="message-note">Sending…</span>
-        ) : (
-          <>
-            <time className="message-time" dateTime={new Date(message.timestamp).toISOString()}>
-              {formatTime(message.timestamp)}
-            </time>
-            <CopyButton text={message.text} />
-          </>
-        )}
-      </div>
-    </div>
-  )
-}
 
 function StreamingRun({ run }: { run: Run }) {
   return (
@@ -96,7 +24,15 @@ function StreamingRun({ run }: { run: Run }) {
   )
 }
 
-function Item({ item }: { item: TimelineItem }) {
+function Item({
+  item,
+  active,
+  onActivate,
+}: {
+  item: TimelineItem
+  active: boolean
+  onActivate(id: string): void
+}) {
   switch (item.kind) {
     case 'day-stamp':
       return <div className="day-stamp">{item.label}</div>
@@ -109,7 +45,14 @@ function Item({ item }: { item: TimelineItem }) {
     case 'system-line':
       return <p className="system-line">{item.message.text}</p>
     case 'bubble':
-      return <Bubble message={item.message} delivery={item.delivery} />
+      return (
+        <Bubble
+          message={item.message}
+          delivery={item.delivery}
+          active={active}
+          onActivate={() => onActivate(item.message.id)}
+        />
+      )
     case 'work':
       return <WorkTrace work={item.work} />
     case 'streaming-run':
@@ -126,11 +69,76 @@ function tailSignature(items: TimelineItem[]): string {
   return `${last?.key}:${draft}:${steps}`
 }
 
+const FLASH_MS = 1600
+
+function messageElements(root: HTMLElement): HTMLElement[] {
+  return Array.from(root.querySelectorAll<HTMLElement>('[data-message-id]'))
+}
+
 /** Mount one Thread per session (keyed by session) once its transcript is ready. */
-export function Thread({ items, label }: { items: TimelineItem[]; label: string }) {
+export function Thread({
+  items,
+  label,
+  actions = null,
+}: {
+  items: TimelineItem[]
+  label: string
+  actions?: MessageActions | null
+}) {
   const scroller = useRef<HTMLDivElement>(null)
   const stickToBottom = useRef(true)
   const tail = tailSignature(items)
+  const [activeId, setActiveId] = useState<string | null>(null)
+  const [announcement, setAnnouncement] = useState('')
+  const ids = useMemo(
+    () => items.flatMap((item) => (item.kind === 'bubble' ? [item.message.id] : [])),
+    [items],
+  )
+  // The last message holds the tab stop until another one takes focus.
+  const tabStop = activeId && ids.includes(activeId) ? activeId : (ids.at(-1) ?? null)
+
+  const services = useMemo<ThreadServices>(() => {
+    const known = new Set(ids)
+    return {
+      actions,
+      has: (id) => known.has(id),
+      announce: setAnnouncement,
+      jumpTo(id) {
+        const element = scroller.current?.querySelector<HTMLElement>(
+          `[data-message-id="${CSS.escape(id)}"]`,
+        )
+        if (!element) {
+          setAnnouncement('The quoted message is not in the loaded history.')
+          return
+        }
+        const reduce = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
+        element.scrollIntoView?.({ block: 'center', behavior: reduce ? 'auto' : 'smooth' })
+        setActiveId(id)
+        element.focus({ preventScroll: true })
+        element.dataset.flash = 'true'
+        window.setTimeout(() => delete element.dataset.flash, FLASH_MS)
+      },
+    }
+  }, [actions, ids])
+
+  /** Up and Down move between messages, Home and End jump to the first and last. */
+  const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    const target = event.target as HTMLElement
+    if (!target.dataset.messageId || event.altKey || event.ctrlKey || event.metaKey) return
+    const all = messageElements(event.currentTarget)
+    const at = all.indexOf(target)
+    let next: HTMLElement | undefined
+    if (event.key === 'ArrowDown') next = all[at + 1]
+    else if (event.key === 'ArrowUp') next = all[at - 1]
+    else if (event.key === 'Home') next = all[0]
+    else if (event.key === 'End') next = all.at(-1)
+    else return
+    event.preventDefault()
+    if (!next) return
+    setActiveId(next.dataset.messageId ?? null)
+    next.focus()
+    next.scrollIntoView?.({ block: 'nearest' })
+  }
 
   useLayoutEffect(() => {
     const element = scroller.current
@@ -154,12 +162,30 @@ export function Thread({ items, label }: { items: TimelineItem[]; label: string 
   }
 
   return (
-    <div className="thread-scroll" ref={scroller} onScroll={onScroll}>
-      <div className="thread" role="log" aria-label={label} aria-live="polite">
-        {items.map((item) => (
-          <Item key={item.key} item={item} />
-        ))}
+    <ThreadContext.Provider value={services}>
+      <div className="thread-scroll" ref={scroller} onScroll={onScroll}>
+        {/* Arrow keys move focus between the messages inside the log. */}
+        {/* eslint-disable-next-line jsx-a11y/no-noninteractive-element-interactions */}
+        <div
+          className="thread"
+          role="log"
+          aria-label={label}
+          aria-live="polite"
+          onKeyDown={onKeyDown}
+        >
+          {items.map((item) => (
+            <Item
+              key={item.key}
+              item={item}
+              active={item.kind === 'bubble' && item.message.id === tabStop}
+              onActivate={setActiveId}
+            />
+          ))}
+        </div>
+        <p className="sr-only" role="status">
+          {announcement}
+        </p>
       </div>
-    </div>
+    </ThreadContext.Provider>
   )
 }
