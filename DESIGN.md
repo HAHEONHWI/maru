@@ -182,33 +182,36 @@ These do not change with the theme.
 
 #### Sizes
 
-| Token                      | Value   |
-| -------------------------- | ------- |
-| `--hairline`               | `1px`   |
-| `--size-control-sm`        | `24px`  |
-| `--size-control`           | `30px`  |
-| `--size-chip`              | `28px`  |
-| `--size-topbar`            | `52px`  |
-| `--titlebar-traffic-inset` | `78px`  |
-| `--size-avatar-xs`         | `18px`  |
-| `--size-avatar-sm`         | `24px`  |
-| `--size-avatar-md`         | `32px`  |
-| `--size-avatar-lg`         | `48px`  |
-| `--size-avatar-xl`         | `64px`  |
-| `--size-avatar-rail`       | `40px`  |
-| `--size-dot`               | `7px`   |
-| `--size-status-dot`        | `12px`  |
-| `--size-badge`             | `18px`  |
-| `--size-spinner`           | `12px`  |
-| `--size-subagent-dot`      | `10px`  |
-| `--size-step-icon`         | `22px`  |
-| `--size-switch-width`      | `30px`  |
-| `--size-switch-height`     | `18px`  |
-| `--size-switch-knob`       | `14px`  |
-| `--size-swatch`            | `20px`  |
-| `--hex-input-width`        | `84px`  |
-| `--url-input-width`        | `260px` |
-| `--attachment-name-max`    | `220px` |
+| Token                        | Value   |
+| ---------------------------- | ------- |
+| `--hairline`                 | `1px`   |
+| `--size-control-sm`          | `24px`  |
+| `--size-control`             | `30px`  |
+| `--size-chip`                | `28px`  |
+| `--size-topbar`              | `52px`  |
+| `--titlebar-traffic-inset`   | `78px`  |
+| `--size-avatar-xs`           | `18px`  |
+| `--size-avatar-sm`           | `24px`  |
+| `--size-avatar-md`           | `32px`  |
+| `--size-avatar-lg`           | `48px`  |
+| `--size-avatar-xl`           | `64px`  |
+| `--size-avatar-rail`         | `40px`  |
+| `--size-dot`                 | `7px`   |
+| `--size-status-dot`          | `12px`  |
+| `--size-badge`               | `18px`  |
+| `--size-spinner`             | `12px`  |
+| `--size-subagent-dot`        | `10px`  |
+| `--size-step-icon`           | `22px`  |
+| `--size-switch-width`        | `30px`  |
+| `--size-switch-height`       | `18px`  |
+| `--size-switch-knob`         | `14px`  |
+| `--size-swatch`              | `20px`  |
+| `--hex-input-width`          | `84px`  |
+| `--url-input-width`          | `260px` |
+| `--attachment-name-max`      | `220px` |
+| `--size-thumb`               | `72px`  |
+| `--size-thumb-sm`            | `56px`  |
+| `--lightbox-toolbar-height`  | `44px`  |
 
 #### Layout
 
@@ -282,7 +285,7 @@ Durations and easings for the CSS-first motion system ([spec 0010](docs/specs/00
 | Title bar | full width, `--size-topbar` high | Unified toolbar. On macOS the window uses `titleBarStyle: hiddenInset` so traffic lights sit in the bar (`--titlebar-traffic-inset` clears them). The bar is a drag region; controls are `no-drag`. Left: sidebar toggle, search (⌘K / Ctrl+K), new chat. Center: agent avatar + display name and session title in a pill chat switcher. Right: Actions menu (Share placeholder) and the Activity rail toggle. Linux and Windows keep a normal frame and show the same toolbar inside the client area. |
 | Sidebar | `--sidebar-width` (resizable 200–420 px), collapses to `--sidebar-rail-width` | Scroll stack starts with no top pad so Briefings sits right under the title bar, with `--space-2` between Briefings, the agent grid, and Recent (same in connected, disconnected, and empty states). Briefings entry with an unread badge. Agent grid with avatar face, status dot, and unread badge (right-click a tile to edit). Recent chats, eight visible and the rest in a collapsible "Hidden" group. Account menu at the bottom. No duplicate icon row (those controls live in the title bar). The trailing edge is a drag separator when expanded; collapse keeps the remembered width. |
 | Conversation column | up to `--column-width` | Connection banner. The thread. The composer dock with the subagent chip. When no agent is loaded and the connection failed, the thread area shows the connect empty state instead. |
-| Composer | `--column-width` | Attach, a growing text box, voice (not yet available), and Send. Send turns into Stop while a run works. Files drop anywhere on the column. |
+| Composer | `--column-width` | Attach, a growing text box, voice (not yet available), and Send. Send turns into Stop while a run works. Files drop anywhere on the column. Pending image files show as removable thumbnails above the row; other files stay chips. |
 | Right rail | `--right-rail-width` (resizable 280–560 px) | Agent header and five tabs: **Activity** (runs, background runs, recent subagents, approvals, upcoming routines with enable Switch, Run now, and open-last-session), **Library** (files shared in the chat, filtered by media or file), **Subagents** (the chat's subagents, or one subagent's conversation), **Runs** (all background runs, or one run's terminal), and **Memory** (the selected agent's `USER.md` profile, `MEMORY.md` notes, and recent journal days). The leading edge is a drag separator. Below 1100 px wide it floats over the conversation. |
 | Command palette | `--palette-width` | Opens with Ctrl+K or ⌘K. Search agents, chats, and settings. Arrow keys move, Enter opens, Esc closes. |
 | Settings | `--modal-width` by `--modal-height` | Sections on the left (General, Connection, Runs, Usage). General has theme, accent, and runtime versions. Connection has the Gateway URL, the token, optional Cloudflare Access Client ID and Client Secret, Test connection, Save, and the live status. Runs has where runs live (this computer or over ssh), the ssh host, the tmux session, the runs folder, and Save. |
@@ -292,6 +295,9 @@ Durations and easings for the CSS-first motion system ([spec 0010](docs/specs/00
 | Component | Radix primitive | States and behavior |
 | --- | --- | --- |
 | Message bubble | none | User bubbles sit on the right, filled. Assistant bubbles sit on the left. Sending is dimmed, failed shows "Not sent" with the reason, an error reply gets a danger tint, a streaming draft pulses an accent outline. Hovering or focusing a message shows its toolbar and its time; the time's tooltip has the full date. Each message is an `article` labelled with its sender and full time. |
+| Attachment chip | none | Non-image files (and images without a loadable URL) show as a chip: type icon, truncated name (`--attachment-name-max`), and size. Removable chips in the composer add a close control. |
+| Image thumbnail | none (button) | Image attachments with a loadable URL (`http(s)`, `data:`, `blob:`) render a `--size-thumb` (messages) or `--size-thumb-sm` (composer) rounded preview, lazy-loaded, with name and size under or beside it. Broken loads fall back to the chip look. Activate to open the image lightbox for that gallery. |
+| Image lightbox | Dialog | Full-viewport scrim over the conversation. Shows the current image fitted by default; Zoom toggles a closer view. ←/→ move between images in the open gallery, Esc closes. Toolbar: previous, next, fit/zoom, download, copy, close. Caption shows name, size, and alt text when present. |
 | Message toolbar | DropdownMenu (react, more) | A `role="toolbar"` row of small icon buttons under a delivered message: Reply, Copy (Markdown), Add reaction, Edit and resend (only the user's last message), Regenerate (only the agent's reply after it), and More (Copy as Markdown, Copy as plain text, Jump to quoted message). Edit and Regenerate hide while a run works or the Gateway is offline. One tab stop; Left and Right move, Home and End jump, Esc returns to the message. It stays visible while one of its menus is open. Copies are announced in a polite status line. |
 | Message shortcuts | none | Messages share one tab stop in the thread: Up and Down move between them, Home and End jump to the first and last, Enter moves into the toolbar. On a focused message: R reply, C copy Markdown, Shift+C copy plain text, E edit, G regenerate, J jump to the quoted message, + add a reaction. In the composer, Up in an empty box edits the last message and Esc cancels a reply or an edit. Each message lists its keys in `aria-keyshortcuts`. |
 | Reply quote | none (button) | Above a user message that replied to another: a reply icon, the sender, and a one-line excerpt behind a `--border-strong` left rule, muted. Pressing it scrolls to the quoted message, focuses it, and flashes it with `--selected` for 1.6 s. It is disabled when the quoted message is not in the loaded history. |

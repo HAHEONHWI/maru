@@ -183,6 +183,29 @@ function msg(
   }
 }
 
+/** Tiny synthetic SVG data URLs for fake-mode image previews (no real photos). */
+const FAKE_BOARD_IMAGE =
+  'data:image/svg+xml,' +
+  encodeURIComponent(
+    `<svg xmlns="http://www.w3.org/2000/svg" width="320" height="240" viewBox="0 0 320 240">
+      <rect width="320" height="240" fill="#2a3340"/>
+      <rect x="24" y="28" width="180" height="120" rx="10" fill="#4c8dff" opacity="0.85"/>
+      <rect x="140" y="90" width="140" height="100" rx="10" fill="#7aa2ff" opacity="0.7"/>
+      <text x="24" y="210" fill="#c8d2e0" font-family="system-ui,sans-serif" font-size="16">board-photo</text>
+    </svg>`,
+  )
+
+const FAKE_CROP_IMAGE =
+  'data:image/svg+xml,' +
+  encodeURIComponent(
+    `<svg xmlns="http://www.w3.org/2000/svg" width="320" height="240" viewBox="0 0 320 240">
+      <rect width="320" height="240" fill="#1d242e"/>
+      <rect x="40" y="36" width="200" height="140" rx="8" fill="#3a4554"/>
+      <rect x="200" y="36" width="8" height="140" fill="#e9a23b"/>
+      <text x="40" y="210" fill="#c8d2e0" font-family="system-ui,sans-serif" font-size="16">annotated-crop</text>
+    </svg>`,
+  )
+
 const PLAN = `Here's a plan for **tomorrow**:
 
 | Time | Block | Notes |
@@ -409,6 +432,39 @@ function seedTranscripts(): Record<string, Message[]> {
       msg('system', '→ Handed off to Research', at(0, 8, 41)),
       msg('assistant', RENAME, at(0, 8, 42)),
       msg('user', 'Perfect, that worked.', at(0, 8, 50)),
+      msg('user', 'Does this board photo match the mock?', at(0, 12, 5), {
+        attachments: [
+          {
+            name: 'board-photo.png',
+            mimeType: 'image/svg+xml',
+            size: 420,
+            url: FAKE_BOARD_IMAGE,
+            alt: 'Synthetic board photo for layout preview',
+          },
+        ],
+      }),
+      msg(
+        'assistant',
+        'Close. The spacing on the right edge is tighter in the mock. I annotated a crop:',
+        at(0, 12, 6),
+        {
+          attachments: [
+            {
+              name: 'annotated-crop.png',
+              mimeType: 'image/svg+xml',
+              size: 380,
+              url: FAKE_CROP_IMAGE,
+              alt: 'Annotated crop highlighting the right edge',
+            },
+            {
+              name: 'notes.txt',
+              mimeType: 'text/plain',
+              size: 48,
+              ref: 'media://inbound/notes---fake.txt',
+            },
+          ],
+        },
+      ),
       msg(
         'assistant',
         'Reminder: the proposal draft is due **Wednesday**. I moved your 3 PM review to tomorrow so you have room, and Research expects to finish its summary tonight.',
