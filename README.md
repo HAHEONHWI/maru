@@ -2,7 +2,24 @@
 
 > 마루 — the central floor of a hanok that every room opens onto.
 
-Maru is a personal AI workspace: notes and knowledge, calendar, an AI assistant, and dev tools in one place, on **desktop (Electron), web, and iOS (SwiftUI)**. The home server is the source of truth; every client is a thin, offline-capable view of it. The assistant is powered by [OpenClaw](https://github.com/openclaw/openclaw), consumed as an upstream dependency rather than a fork.
+**Maru is an open-source, on-premises AI Workspace.** It brings what you do today in assistant bots like Grok Bot, coding-agent runs like Claude Code, and a terminal/editor/panes workspace into **one desktop app running against your own server**.
+
+- **Many agents at once, still clean.** Run several AI agents side by side and see every run live — with the simplicity of a hosted assistant bot and no setup.
+- **Open.** MIT licensed, self-hosted, no lock-in. Your data stays on your server.
+- **Developer-friendly.** CLI, SDK, plugins and skills; readable config files; everything scriptable.
+- **Strong agents out of the box.** The target is agent performance on par with [Hermes Agent](https://github.com/NousResearch/hermes-agent): install it and it works.
+- **Built on [OpenClaw](https://github.com/openclaw/openclaw)**, consumed as an upstream dependency, not a fork.
+
+| | Grok Bot | Hermes Agent | OpenClaw | **Maru** |
+| --- | --- | --- | --- | --- |
+| In short | simple assistant bot | strong open agent | open agent runtime | **simple + open + on-prem + workspace** |
+| Source | closed | open (MIT) | open (MIT) | open (MIT) |
+| Runs on | hosted service | your machine | your server | your server |
+| Terminal / editor / panes | no | out of scope | out of scope | built in |
+
+Maru runs on **desktop (Electron), web, and iOS (SwiftUI)**. The home server is the source of truth; every client is a thin, offline-capable view of it.
+
+> 한국어: Maru는 오픈소스 온프레미스 AI 워크스페이스예요. 비서 봇·코딩 에이전트·터미널 작업 공간을 내 서버 위의 앱 하나로 모아요. 자세한 내용은 [제품 정의서](docs/PRODUCT.md)를 보세요.
 
 **Status:** pre-alpha, planning (M0). Not usable yet.
 
