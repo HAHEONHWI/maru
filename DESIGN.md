@@ -210,9 +210,9 @@ These do not change with the theme.
 
 | Token | Value |
 | --- | --- |
-| `--sidebar-width` | `272px` |
+| `--sidebar-width` | `272px` (default; user can drag 200–420 px, stored as `maru.sidebar-width`) |
 | `--sidebar-rail-width` | `64px` |
-| `--right-rail-width` | `320px` |
+| `--right-rail-width` | `320px` (default; user can drag 280–560 px, stored as `maru.right-rail-width`) |
 | `--column-width` | `720px` |
 | `--palette-width` | `600px` |
 | `--modal-width` | `760px` |
@@ -258,10 +258,10 @@ These do not change with the theme.
 
 | Region | Size | Contents |
 | --- | --- | --- |
-| Sidebar | `--sidebar-width`, collapses to `--sidebar-rail-width` | Search and new chat buttons. Briefings entry with an unread badge. Agent grid with avatar, status dot, and unread badge. Recent chats, eight visible and the rest in a collapsible "Hidden" group. Account menu at the bottom. |
+| Sidebar | `--sidebar-width` (resizable 200–420 px), collapses to `--sidebar-rail-width` | Search and new chat buttons. Briefings entry with an unread badge. Agent grid with avatar, status dot, and unread badge. Recent chats, eight visible and the rest in a collapsible "Hidden" group. Account menu at the bottom. The trailing edge is a drag separator when expanded; collapse keeps the remembered width. |
 | Conversation column | up to `--column-width` | Top bar with the chat switcher, Share, and the rail toggle. Connection banner. The thread. The composer dock with the subagent chip. When no agent is loaded and the connection failed, the thread area shows the connect empty state instead. |
 | Composer | `--column-width` | Attach, a growing text box, voice (not yet available), and Send. Send turns into Stop while a run works. Files drop anywhere on the column. |
-| Right rail | `--right-rail-width` | Agent header and four tabs: **Activity** (runs, background runs, recent subagents, approvals, upcoming routines), **Library** (files shared in the chat, filtered by media or file), **Subagents** (the chat's subagents, or one subagent's conversation), and **Runs** (all background runs, or one run's terminal). Below 1100 px wide it floats over the conversation. |
+| Right rail | `--right-rail-width` (resizable 280–560 px) | Agent header and four tabs: **Activity** (runs, background runs, recent subagents, approvals, upcoming routines), **Library** (files shared in the chat, filtered by media or file), **Subagents** (the chat's subagents, or one subagent's conversation), and **Runs** (all background runs, or one run's terminal). The leading edge is a drag separator. Below 1100 px wide it floats over the conversation. |
 | Command palette | `--palette-width` | Opens with Ctrl+K or ⌘K. Search agents, chats, and settings. Arrow keys move, Enter opens, Esc closes. |
 | Settings | `--modal-width` by `--modal-height` | Sections on the left (General, Connection, Runs, Usage). General has theme, accent, and runtime versions. Connection has the Gateway URL, the token, optional Cloudflare Access Client ID and Client Secret, Test connection, Save, and the live status. Runs has where runs live (this computer or over ssh), the ssh host, the tmux session, the runs folder, and Save. |
 
@@ -285,6 +285,7 @@ These do not change with the theme.
 | Dialog | Dialog | The command palette and Settings. Focus stays inside until closed. |
 | Tabs | Tabs | Rail tabs and Settings sections. Arrow keys move between tabs. |
 | Icon button | Tooltip | Every icon-only button has a label and shows it as a tooltip on hover or focus. |
+| Panel resize handle | none (`role="separator"`) | On the sidebar trailing edge and the Activity panel leading edge. `aria-orientation="vertical"` with `aria-valuenow` / `min` / `max` in px. Drag with pointer capture and rAF updates; ArrowLeft/ArrowRight move by 10 px; double-click restores the default. Hover, focus, and drag show `--accent-line` on a 6 px hit target centered on the hairline. |
 | Approvals | none | Owned by `src/renderer/approvals` and mounted in the Activity tab when the desktop bridge is present. |
 | Connection form | none | Gateway URL field (`--url-input-width`, mono, red border when it is not a `ws://` or `wss://` URL). The token is write-only: the row shows dots and its source, never the value. Replace opens a password field with Cancel, Clear marks it for removal with Undo. An optional Cloudflare Access card has the same write-only Client ID and Client Secret rows. Test connection and Save sit right-aligned under the cards. Save is the accent button. Both are disabled while one runs or the draft is invalid. A status line under the buttons reports the result: ok, pairing required, or a connection problem with its next action and raw cause (see Connection problem). A Status card shows the live connection and "This device" with its short device code. When the device identity could not be saved this run, a "Device identity" row reads "This run only" and says why. A Diagnostics card has "Copy diagnostics" (a secret-free report on the clipboard; the button then reads "Copied") and "Open logs folder". In the browser preview the section only says it needs the desktop app. |
 | Connect empty state | none | A globe icon, a title, one muted line, and an accent "Open Connection settings" button. It replaces the blank thread when no agent is loaded and the connection has failed or keeps retrying. With a connection problem the title is the problem headline, then the next action and the raw cause in a selectable mono line. Without one it reads "Connect to your Gateway". During the first attempt the thread reads "Connecting to the Gateway…" instead. The connection banner above it keeps the live status. |
