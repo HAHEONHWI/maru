@@ -50,8 +50,8 @@ const StepRow = memo(
 )
 
 /**
- * The "Working for 21s" trace for one run: open while it runs, collapsed once it is done,
- * unless the user toggled it. The ticking label stays out of the conversation's live region.
+ * The "Working for 21s" trace for one run: open while it or a subagent it started still runs,
+ * collapsed once all of them are done, unless the user toggled it. The ticking label stays out of the conversation's live region.
  */
 export function WorkTrace({ work }: { work: Work }) {
   const running = work.state === 'running'
@@ -62,7 +62,7 @@ export function WorkTrace({ work }: { work: Work }) {
   const hasBody = steps.length > 0 || work.subagents.length > 0
   const label = workLabel(work, now)
   return (
-    <Collapsible.Root asChild open={toggled ?? running} onOpenChange={setToggled}>
+    <Collapsible.Root asChild open={toggled ?? live} onOpenChange={setToggled}>
       <section className="work" data-run={work.state}>
         <Collapsible.Trigger
           className="work-toggle"

@@ -1,7 +1,9 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import type { RunStep } from '../../shared/assistant'
+import type { AssistantApi, RunStep } from '../../shared/assistant'
+import { AssistantContext } from './context'
+import { createAssistantStore } from './store'
 import type { Work } from './timeline'
 import { WorkTrace } from './WorkTrace'
 
@@ -23,6 +25,29 @@ const step: RunStep = {
   output: 'plan.md',
 }
 
+const idleApi: AssistantApi = {
+  snapshot: async () => ({
+    index: { connection: { kind: 'connecting' }, agents: [], sessions: [], routines: [] },
+    runs: [],
+    subagents: [],
+  }),
+  openSession: async () => [],
+  readSession: async () => [],
+  send: async () => ({ ok: false, error: 'offline' }),
+  abort: async () => undefined,
+  subscribe: () => () => undefined,
+}
+
+function InPanel({ children }: { children: React.ReactNode }) {
+  const environment = {
+    store: createAssistantStore(idleApi),
+    platform: 'linux',
+    versions: null,
+    hasApprovals: false,
+  }
+  return <AssistantContext.Provider value={environment}>{children}</AssistantContext.Provider>
+}
+
 const work = (extra: Partial<Work> = {}): Work => ({
   state: 'running',
   startedAt: START,
@@ -33,6 +58,36 @@ const work = (extra: Partial<Work> = {}): Work => ({
 })
 
 describe('WorkTrace', () => {
+  it('stays open after the run yields while a subagent it started still runs', () => {
+    vi.useFakeTimers({ now: START + 9000 })
+    const child = {
+      sessionKey: 'agent:test:subagent:1',
+      parentSessionKey: 'agent:test:main',
+      label: 'Price check A',
+      model: 'model-a',
+      activity: 'Browse the web',
+      state: 'running' as const,
+      startedAt: START + 1000,
+      endedAt: null,
+    }
+    const { rerender } = render(
+      <WorkTrace work={work({ state: 'done', endedAt: START + 5000, subagents: [child] })} />,
+      { wrapper: InPanel },
+    )
+    expect(screen.getByText('Price check A')).toBeTruthy()
+
+    rerender(
+      <WorkTrace
+        work={work({
+          state: 'done',
+          endedAt: START + 5000,
+          subagents: [{ ...child, state: 'done', endedAt: START + 8000 }],
+        })}
+      />,
+    )
+    expect(screen.queryByText('Price check A')).toBeNull()
+  })
+
   it('counts up once a second while the run works, then shows the total', () => {
     vi.useFakeTimers({ now: START + 21_000 })
     const { rerender } = render(<WorkTrace work={work()} />)
