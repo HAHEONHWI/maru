@@ -36,6 +36,8 @@ const assistant: AssistantApi = {
   readSession: (sessionKey) => ipcRenderer.invoke(ASSISTANT_CHANNELS.readSession, sessionKey),
   send: (input) => ipcRenderer.invoke(ASSISTANT_CHANNELS.send, input),
   abort: (sessionKey) => ipcRenderer.invoke(ASSISTANT_CHANNELS.abort, sessionKey),
+  react: (input) => ipcRenderer.invoke(ASSISTANT_CHANNELS.react, input),
+  listReactions: (sessionKey) => ipcRenderer.invoke(ASSISTANT_CHANNELS.listReactions, sessionKey),
   subscribe: (listener) => {
     const handler = (_event: IpcRendererEvent, push: AssistantPush) => listener(push)
     ipcRenderer.on(ASSISTANT_CHANNELS.push, handler)

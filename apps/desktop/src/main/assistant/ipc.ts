@@ -3,7 +3,7 @@ import { ASSISTANT_CHANNELS, type AssistantPush } from '../../shared/assistant'
 import type { ConnectionConfig } from '../connection/config'
 import type { DeviceRegistry } from '../connection/device'
 import { openGatewayBridge } from '../connection/gateway'
-import { parseSendInput } from './parse'
+import { parseReactInput, parseSendInput } from './parse'
 import { createAssistantService, type AssistantService } from './service'
 import type { Notice } from './state'
 
@@ -68,6 +68,14 @@ export function startAssistant(
   ipcMain.handle(ASSISTANT_CHANNELS.abort, async (_event, sessionKey: unknown) => {
     if (typeof sessionKey === 'string') await service.abort(sessionKey)
   })
+
+  ipcMain.handle(ASSISTANT_CHANNELS.react, (_event, raw: unknown) => {
+    const input = parseReactInput(raw)
+    return input ? service.react(input) : { ok: false, error: 'Invalid reaction' }
+  })
+  ipcMain.handle(ASSISTANT_CHANNELS.listReactions, (_event, sessionKey: unknown) =>
+    typeof sessionKey === 'string' && sessionKey !== '' ? service.listReactions(sessionKey) : {},
+  )
 
   connection.onConfigChange(() => service.reconnect())
   service.start()

@@ -7,6 +7,9 @@ import {
   type AssistantPush,
   type Message,
   type OutgoingFile,
+  type ReactInput,
+  type ReactionSummary,
+  type ReactResult,
   type Run,
   type SendInput,
   type SendResult,
@@ -18,6 +21,9 @@ import {
   parseAgents,
   parseChatEvent,
   parseHistory,
+  parseReactionList,
+  parseReactionSet,
+  parseRewindAttachments,
   parseRoutines,
   parseSessionChange,
   parseSessionMessage,
@@ -66,6 +72,8 @@ export type AssistantService = {
   readSession(sessionKey: string): Promise<Message[]>
   send(input: SendInput): Promise<SendResult>
   abort(sessionKey: string): Promise<void>
+  react(input: ReactInput): Promise<ReactResult>
+  listReactions(sessionKey: string): Promise<Record<string, ReactionSummary[]>>
   /** Drops the current connection and connects again with fresh settings. */
   reconnect(): void
   close(): Promise<void>
@@ -358,12 +366,25 @@ export function createAssistantService(deps: AssistantServiceDeps): AssistantSer
       }
       const gateway = live
       if (!gateway) return { ok: false, error: 'Not connected to the Gateway' }
+      let files = input.files
+      if (input.replaceId) {
+        try {
+          const rewound = await gateway.request('sessions.rewind', {
+            sessionKey: input.sessionKey,
+            entryId: input.replaceId,
+          })
+          if (files.length === 0) files = parseRewindAttachments(rewound)
+        } catch (error) {
+          return { ok: false, error: `Couldn’t rewind the chat: ${errorMessage(error)}` }
+        }
+      }
       try {
         const ack = await gateway.request('chat.send', {
           sessionKey: input.sessionKey,
           message: input.text,
           idempotencyKey: randomUUID(),
-          ...(input.files.length > 0 ? { attachments: input.files.map(toAttachment) } : {}),
+          ...(input.replyToId ? { replyToId: input.replyToId } : {}),
+          ...(files.length > 0 ? { attachments: files.map(toAttachment) } : {}),
         })
         const runId = readRunId(ack)
         if (!runId) return { ok: false, error: 'The Gateway did not start a run' }
@@ -375,6 +396,31 @@ export function createAssistantService(deps: AssistantServiceDeps): AssistantSer
     },
     async abort(sessionKey) {
       await live?.request('chat.abort', { sessionKey })
+    },
+    async react(input) {
+      const gateway = live
+      if (!gateway) return { ok: false, error: 'Not connected to the Gateway' }
+      try {
+        const result = await gateway.request('session.reactions.set', {
+          sessionKey: input.sessionKey,
+          messageId: input.messageId,
+          emoji: input.emoji,
+          ...(input.remove ? { remove: true } : {}),
+        })
+        return { ok: true, reactions: parseReactionSet(result) }
+      } catch (error) {
+        return { ok: false, error: errorMessage(error) }
+      }
+    },
+    async listReactions(sessionKey) {
+      const gateway = live
+      if (!gateway) return {}
+      try {
+        return parseReactionList(await gateway.request('session.reactions.list', { sessionKey }))
+      } catch (error) {
+        log(`reactions unavailable: ${errorMessage(error)}`)
+        return {}
+      }
     },
     reconnect() {
       if (closed) return
