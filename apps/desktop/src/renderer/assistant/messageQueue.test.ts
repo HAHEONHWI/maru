@@ -1,0 +1,123 @@
+// @vitest-environment jsdom
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import {
+  clearQueueStorage,
+  createMessageQueueStore,
+  enqueue,
+  loadQueue,
+  mintQueueId,
+  moveItem,
+  removeItem,
+  reorder,
+  takeById,
+  takeNext,
+  updateText,
+} from './messageQueue'
+
+describe('messageQueue reducers', () => {
+  it('enqueues trimmed text and skips empty drafts', () => {
+    expect(enqueue([], '  hello  ')).toEqual([
+      expect.objectContaining({ text: 'hello', files: [] }),
+    ])
+    expect(enqueue([], '   ')).toEqual([])
+    expect(enqueue([], '', [new File(['x'], 'a.txt')])).toEqual([
+      expect.objectContaining({ text: '', files: [expect.any(File)] }),
+    ])
+  })
+
+  it('edits, removes, and reorders by index or keyboard delta', () => {
+    const a = { id: 'a', text: 'one', files: [] as File[] }
+    const b = { id: 'b', text: 'two', files: [] as File[] }
+    const c = { id: 'c', text: 'three', files: [] as File[] }
+    const queue = [a, b, c]
+
+    expect(updateText(queue, 'b', 'two!')).toEqual([a, { ...b, text: 'two!' }, c])
+    expect(removeItem(queue, 'b')).toEqual([a, c])
+    expect(reorder(queue, 0, 2).map((item) => item.id)).toEqual(['b', 'c', 'a'])
+    expect(moveItem(queue, 'b', -1).map((item) => item.id)).toEqual(['b', 'a', 'c'])
+    expect(moveItem(queue, 'a', -1)).toBe(queue)
+    expect(reorder(queue, 9, 0)).toBe(queue)
+  })
+
+  it('takes the next item or a specific id', () => {
+    const queue = [
+      { id: 'a', text: 'one', files: [] as File[] },
+      { id: 'b', text: 'two', files: [] as File[] },
+    ]
+    expect(takeNext(queue)).toEqual({
+      next: queue[0],
+      rest: [queue[1]],
+    })
+    expect(takeById(queue, 'b')).toEqual({ item: queue[1], rest: [queue[0]] })
+    expect(takeById(queue, 'missing')).toBeNull()
+    expect(takeNext([])).toBeNull()
+  })
+
+  it('mints distinct ids', () => {
+    expect(mintQueueId()).not.toBe(mintQueueId())
+  })
+})
+
+describe('messageQueue persistence', () => {
+  beforeEach(() => {
+    window.localStorage.clear()
+  })
+
+  afterEach(() => {
+    window.localStorage.clear()
+  })
+
+  it('persists text per session and drops empty queues', () => {
+    const store = createMessageQueueStore()
+    store.enqueue('agent:test:main', ' later ')
+    store.enqueue('agent:test:main', 'then', [new File(['x'], 'note.txt')])
+
+    expect(loadQueue('agent:test:main')).toEqual([
+      { id: expect.any(String), text: 'later', files: [] },
+      { id: expect.any(String), text: 'then', files: [] },
+    ])
+
+    const reloaded = createMessageQueueStore()
+    const items = reloaded.get('agent:test:main')
+    expect(items.map((item) => item.text)).toEqual(['later', 'then'])
+    expect(items.every((item) => item.files.length === 0)).toBe(true)
+
+    const [first] = items
+    if (!first) throw new Error('expected a queued item')
+    reloaded.remove('agent:test:main', first.id)
+    reloaded.takeNext('agent:test:main')
+    expect(loadQueue('agent:test:main')).toEqual([])
+    expect(window.localStorage.getItem('maru.messageQueue')).toBeNull()
+  })
+
+  it('ignores corrupt storage and clears a session', () => {
+    window.localStorage.setItem('maru.messageQueue', '{not-json')
+    expect(loadQueue('agent:test:main')).toEqual([])
+
+    window.localStorage.setItem(
+      'maru.messageQueue',
+      JSON.stringify({ 'agent:test:main': [{ id: '1', text: 'keep' }] }),
+    )
+    clearQueueStorage('agent:test:main')
+    expect(loadQueue('agent:test:main')).toEqual([])
+  })
+
+  it('notifies subscribers when the queue changes', () => {
+    const store = createMessageQueueStore({
+      load: () => [],
+      persist: () => undefined,
+    })
+    let ticks = 0
+    const stop = store.subscribe(() => {
+      ticks += 1
+    })
+    store.enqueue('s', 'a')
+    store.move('s', store.get('s')[0]!.id, 1)
+    const id = store.get('s')[0]!.id
+    store.updateText('s', id, 'b')
+    store.remove('s', id)
+    stop()
+    store.enqueue('s', 'c')
+    expect(ticks).toBe(3)
+  })
+})
