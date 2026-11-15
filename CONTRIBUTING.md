@@ -40,6 +40,11 @@ Versions stay on the `0.x` line while pre-1.0: `feat` bumps minor, `fix` bumps p
 Merging the release PR tags `vX.Y.Z` and updates `CHANGELOG.md`.
 Ship `1.0.0` only by explicit decision (commit footer `Release-As: 1.0.0`).
 
+### Desktop Mac packaging
+
+- **Dev / dogfood** (`npm run dist:mac:dev`, or the same script via `-w @chaeyn/maru-desktop`): always recompiles (deletes `apps/desktop/out/` first), Developer ID **sign only**, notarization off. Writes `apps/desktop/release/Maru-mac-arm64.dmg` and `Maru-mac-arm64.dmg.sha256`. Installs via `curl | sh` carry no quarantine flag, so Gatekeeper does not require notarization; signing keeps a stable Keychain identity for `safeStorage` and device pairing. Browser-downloaded non-notarized DMGs are blocked by Gatekeeper.
+- **Release / tagged** (`npm run dist:mac -w @chaeyn/maru-desktop` and CI `desktop-build`): always recompiles the same way, then **sign + notarize** when Apple secrets are present.
+
 ## Code of Conduct
 
 This project follows the [Code of Conduct](CODE_OF_CONDUCT.md).
