@@ -24,6 +24,7 @@ import {
   type AssistantState,
   type RailTab,
 } from './store'
+import { MemoryPanel } from './MemoryPanel'
 import { SubagentList } from './Subagents'
 import { SubagentsPanel } from './SubagentsPanel'
 import { IconButton } from './ui'
@@ -33,6 +34,7 @@ const TABS: { id: RailTab; label: string }[] = [
   { id: 'library', label: 'Library' },
   { id: 'subagents', label: 'Subagents' },
   { id: 'runs', label: 'Runs' },
+  { id: 'memory', label: 'Memory' },
 ]
 
 function isRailTab(value: string): value is RailTab {
@@ -283,7 +285,7 @@ export function RightRail() {
         value={state.rail.tab}
         onValueChange={(tab) => isRailTab(tab) && store.dispatch({ type: 'rail-tab', tab })}
       >
-        <Tabs.List className="tabs" aria-label="Activity, library, subagents, and background runs">
+        <Tabs.List className="tabs" aria-label="Activity, library, subagents, runs, and memory">
           {TABS.map((tab) => (
             <Tabs.Trigger key={tab.id} value={tab.id} className="tab">
               {tab.label}
@@ -307,6 +309,9 @@ export function RightRail() {
         </Tabs.Content>
         <Tabs.Content value="runs" className="rail-panel">
           <RunsPanel />
+        </Tabs.Content>
+        <Tabs.Content value="memory" className="rail-scroll">
+          <MemoryPanel />
         </Tabs.Content>
       </Tabs.Root>
     </aside>

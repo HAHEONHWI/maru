@@ -1,6 +1,7 @@
 import type { AssistantApi } from '../../shared/assistant'
 import type { MaruBridge } from '../../shared/bridge'
 import type { ConnectionApi } from '../../shared/connection'
+import type { MemoryApi } from '../../shared/memory'
 
 export type ResolvedEnvironment = {
   api: AssistantApi
@@ -10,6 +11,7 @@ export type ResolvedEnvironment = {
   hasApprovals: boolean
   /** Gateway connection settings live in the main process, so the browser preview has none. */
   connection: ConnectionApi | null
+  memory: MemoryApi | null
 }
 
 /**
@@ -27,14 +29,19 @@ export async function resolveEnvironment(): Promise<ResolvedEnvironment> {
       versions: bridge.versions,
       hasApprovals,
       connection: bridge.connection,
+      memory: bridge.memory,
     }
   }
-  const { createFakeAssistant } = await import('./fake')
+  const [{ createFakeAssistant }, { createFakeMemory }] = await Promise.all([
+    import('./fake'),
+    import('./fakeMemory'),
+  ])
   return {
     api: createFakeAssistant(),
     platform: bridge?.platform ?? (navigator.userAgent.includes('Mac') ? 'darwin' : 'linux'),
     versions: bridge?.versions ?? null,
     hasApprovals,
     connection: null,
+    memory: createFakeMemory(),
   }
 }
