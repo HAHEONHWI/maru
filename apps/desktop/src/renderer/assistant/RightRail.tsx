@@ -28,6 +28,7 @@ import {
   type RailTab,
 } from './store'
 import { MemoryPanel } from './MemoryPanel'
+import { PanelResizeHandle } from './PanelResizeHandle'
 import { SubagentList } from './Subagents'
 import { SubagentsPanel } from './SubagentsPanel'
 import { IconButton } from './ui'
@@ -377,7 +378,23 @@ function RailAgentHeader({ agent }: { agent: Agent }) {
   )
 }
 
-export function RightRail() {
+type ResizeProps = {
+  width: number
+  widthMin: number
+  widthMax: number
+  onWidthChange(width: number): void
+  onWidthReset(): void
+  onResizeDragChange(dragging: boolean): void
+}
+
+export function RightRail({
+  width,
+  widthMin,
+  widthMax,
+  onWidthChange,
+  onWidthReset,
+  onResizeDragChange,
+}: ResizeProps) {
   const { store, hasApprovals } = useAssistant()
   const state = useAssistantState()
   const agent = selectCurrentAgent(state)
@@ -389,6 +406,17 @@ export function RightRail() {
 
   return (
     <aside className="right-rail" aria-label="Agent activity">
+      <PanelResizeHandle
+        label="Resize activity panel"
+        edge="start"
+        value={width}
+        min={widthMin}
+        max={widthMax}
+        direction={-1}
+        onChange={onWidthChange}
+        onReset={onWidthReset}
+        onDragChange={onResizeDragChange}
+      />
       <header className="rail-header">
         {agent ? (
           <RailAgentHeader agent={agent} />
