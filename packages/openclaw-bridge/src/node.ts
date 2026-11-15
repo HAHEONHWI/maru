@@ -22,6 +22,7 @@ export const DEFAULT_OPERATOR_SCOPES = [
   "operator.read",
   "operator.write",
   "operator.approvals",
+  "operator.admin",
 ] as const;
 
 export const BRIDGE_VERSION = "0.1.0";
