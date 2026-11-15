@@ -152,7 +152,16 @@ function msg(
   timestamp: number,
   extra: Partial<Message> = {},
 ): Message {
-  return { id: `fake-${++ids}`, role, text, timestamp, attachments: [], error: false, ...extra }
+  return {
+    id: `fake-${++ids}`,
+    role,
+    text,
+    timestamp,
+    attachments: [],
+    error: false,
+    tool: null,
+    ...extra,
+  }
 }
 
 const PLAN = `Here's a plan for **tomorrow**:
@@ -304,6 +313,7 @@ export function createFakeAssistant(): AssistantApi {
       draft:
         'So far, three approaches dominate: **pyrometallurgy** (smelting), **hydrometallurgy** (leaching), and **direct recycling**, which keeps the cathode structure intact.',
       error: null,
+      steps: [],
     },
     {
       runId: 'fake-run-trends',
@@ -315,6 +325,7 @@ export function createFakeAssistant(): AssistantApi {
       progress: null,
       draft: '',
       error: 'Source feed timed out',
+      steps: [],
     },
     {
       runId: 'fake-run-chief',
@@ -326,6 +337,7 @@ export function createFakeAssistant(): AssistantApi {
       progress: null,
       draft: '',
       error: null,
+      steps: [],
     },
     {
       runId: 'fake-run-brief',
@@ -337,6 +349,7 @@ export function createFakeAssistant(): AssistantApi {
       progress: null,
       draft: '',
       error: null,
+      steps: [],
     },
   ]
 
@@ -371,7 +384,7 @@ export function createFakeAssistant(): AssistantApi {
 
   return {
     async snapshot() {
-      return { index: index(), runs }
+      return { index: index(), runs, subagents: [] }
     },
     async openSession(sessionKey) {
       if (!sessionKey) return []
@@ -417,6 +430,7 @@ export function createFakeAssistant(): AssistantApi {
         progress: 'Thinking…',
         draft: '',
         error: null,
+        steps: [],
       }
       later(sessionKey, 300, () => setRun(base))
       later(sessionKey, 1200, () => setRun({ ...base, progress: 'Checking notes' }))

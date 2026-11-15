@@ -4,6 +4,7 @@ import { formatBytes } from './format'
 import { Icon } from './icons'
 import { Markdown } from './Markdown'
 import { formatTime, type Delivery, type TimelineItem } from './timeline'
+import { WorkTrace } from './WorkTrace'
 
 const STICK_THRESHOLD_PX = 96
 
@@ -111,17 +112,27 @@ function Item({ item }: { item: TimelineItem }) {
       return <p className="system-line">{item.message.text}</p>
     case 'bubble':
       return <Bubble message={item.message} delivery={item.delivery} />
+    case 'work':
+      return <WorkTrace work={item.work} />
     case 'streaming-run':
       return <StreamingRun run={item.run} />
   }
+}
+
+/** Changes whenever the bottom of the thread grows, so the view can follow it. */
+function tailSignature(items: TimelineItem[]): string {
+  const last = items.at(-1)
+  const work = items.findLast((item) => item.kind === 'work')
+  const draft = last?.kind === 'streaming-run' ? last.run.draft.length : 0
+  const steps = work?.kind === 'work' ? work.work.steps.length + work.work.subagents.length : 0
+  return `${last?.key}:${draft}:${steps}`
 }
 
 /** Mount one Thread per session (keyed by session) once its transcript is ready. */
 export function Thread({ items }: { items: TimelineItem[] }) {
   const scroller = useRef<HTMLDivElement>(null)
   const stickToBottom = useRef(true)
-  const last = items.at(-1)
-  const tail = last?.kind === 'streaming-run' ? `${last.key}:${last.run.draft.length}` : last?.key
+  const tail = tailSignature(items)
 
   useLayoutEffect(() => {
     const element = scroller.current

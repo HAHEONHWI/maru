@@ -1,11 +1,13 @@
 import { describe, expect, it } from 'vitest'
-import type { Agent, AssistantIndex, Message, Run, Session } from '../../shared/assistant'
+import type { Agent, AssistantIndex, Message, Run, Session, Subagent } from '../../shared/assistant'
 import {
   applyPush,
   initialState,
   selectAgents,
   selectBriefingSessions,
   selectBriefingUnread,
+  selectRunningSubagentCount,
+  selectSubagents,
   selectTimeline,
   type AssistantState,
   type StoreEvent,
@@ -39,9 +41,26 @@ const message = (id: string, role: Message['role'], text: string, timestamp: num
   timestamp,
   attachments: [],
   error: false,
+  tool: null,
 })
 
-const run = (state: Run['state'], draft: string, progress: string | null = null): Run => ({
+const shellStep: Run['steps'][number] = {
+  id: 'step-1',
+  tool: 'exec',
+  title: 'Exec ls',
+  status: 'done',
+  startedAt: 1100,
+  endedAt: 1200,
+  input: 'ls',
+  output: 'notes.md',
+}
+
+const run = (
+  state: Run['state'],
+  draft: string,
+  progress: string | null = null,
+  steps: Run['steps'] = [],
+): Run => ({
   runId: 'run-1',
   sessionKey: 'agent:chief:main',
   agentId: 'chief',
@@ -51,6 +70,18 @@ const run = (state: Run['state'], draft: string, progress: string | null = null)
   progress,
   draft,
   error: null,
+  steps,
+})
+
+const child = (key: string, state: Subagent['state'], startedAt: number): Subagent => ({
+  sessionKey: key,
+  parentSessionKey: 'agent:chief:main',
+  label: key,
+  model: 'model-a',
+  activity: null,
+  state,
+  startedAt,
+  endedAt: state === 'running' ? null : startedAt + 1000,
 })
 
 const index: AssistantIndex = {
@@ -96,8 +127,8 @@ describe('applyPush', () => {
       transcript(key, [message('u1', 'user', 'plan my week', 500)]),
       { type: 'run', run: run('running', 'Here is', 'Reading calendar') },
     )
-    const live = selectTimeline(streaming, 0).at(-1)
-    expect(live).toMatchObject({
+    expect(kinds(streaming)).toEqual(['day-stamp', 'bubble', 'work', 'streaming-run'])
+    expect(selectTimeline(streaming, 0).at(-1)).toMatchObject({
       kind: 'streaming-run',
       run: { draft: 'Here is', progress: 'Reading calendar' },
     })
@@ -107,15 +138,57 @@ describe('applyPush', () => {
       sessionKey: key,
       message: message('a1', 'assistant', 'Here is your week.', 1500),
     })
-    const items = selectTimeline(final, 0)
-    expect(items.some((item) => item.kind === 'streaming-run')).toBe(false)
-    expect(items.at(-1)).toMatchObject({
+    expect(kinds(final)).toEqual(['day-stamp', 'bubble', 'work', 'bubble'])
+    expect(selectTimeline(final, 0).at(-1)).toMatchObject({
       kind: 'bubble',
       message: { text: 'Here is your week.' },
     })
 
     const settled = applyPush(final, { type: 'run', run: run('done', 'Here is your week.') })
-    expect(kinds(settled)).toEqual(kinds(final))
+    expect(kinds(settled)).toEqual(['day-stamp', 'bubble', 'bubble'])
+  })
+
+  it('keeps a finished run’s steps between the question and the reply', () => {
+    const key = 'agent:chief:main'
+    const state = reduce(
+      { type: 'index', index },
+      transcript(key, [message('u1', 'user', 'list my notes', 500)]),
+      { type: 'run', run: run('running', '', null, [{ ...shellStep, status: 'running' }]) },
+      { type: 'run', run: run('done', 'One file.', null, [shellStep]) },
+      { type: 'message', sessionKey: key, message: message('a1', 'assistant', 'One file.', 2100) },
+    )
+    const items = selectTimeline(state, 0)
+    expect(items.map((item) => item.kind)).toEqual(['day-stamp', 'bubble', 'work', 'bubble'])
+    expect(items[2]).toMatchObject({
+      kind: 'work',
+      work: { state: 'done', startedAt: 1000, endedAt: 2000, steps: [{ status: 'done' }] },
+    })
+  })
+
+  it('upserts subagents by session key and counts the running ones per parent', () => {
+    const state = reduce(
+      { type: 'index', index },
+      {
+        type: 'snapshot',
+        index,
+        runs: [],
+        subagents: [
+          child('agent:chief:subagent:b', 'running', 20),
+          child('agent:chief:subagent:a', 'running', 10),
+        ],
+      },
+      {
+        type: 'subagent',
+        subagent: { ...child('agent:research:subagent:c', 'running', 5), parentSessionKey: 'x' },
+      },
+      { type: 'subagent', subagent: child('agent:chief:subagent:a', 'done', 10) },
+    )
+    expect(selectSubagents(state, 'agent:chief:main').map((s) => [s.sessionKey, s.state])).toEqual([
+      ['agent:chief:subagent:a', 'done'],
+      ['agent:chief:subagent:b', 'running'],
+    ])
+    expect(selectRunningSubagentCount(state, 'agent:chief:main')).toBe(1)
+    expect(selectRunningSubagentCount(state, 'x')).toBe(1)
   })
 
   it('drops the draft when the run ends without a final message', () => {

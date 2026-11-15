@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest'
-import type { Message } from '../../shared/assistant'
-import { buildTimeline, firstUnreadId, type TimelineItem } from './timeline'
+import type { Message, Run, RunStep, Subagent } from '../../shared/assistant'
+import { buildTimeline, firstUnreadId, type TimelineItem, type Work } from './timeline'
 
-const at = (day: number, hour: number, minute: number) =>
-  new Date(2026, 10, day, hour, minute).getTime()
+const at = (day: number, hour: number, minute: number, second = 0) =>
+  new Date(2026, 10, day, hour, minute, second).getTime()
 
 const now = at(15, 18, 0)
 
@@ -14,13 +14,61 @@ const message = (id: string, role: Message['role'], timestamp: number): Message 
   timestamp,
   attachments: [],
   error: false,
+  tool: null,
 })
 
-const build = (messages: Message[], unread: string | null = null) =>
+const toolMessage = (id: string, timestamp: number): Message => ({
+  ...message(id, 'tool', timestamp),
+  tool: { tool: 'exec', title: `Exec ${id}`, input: `echo ${id}`, output: id },
+})
+
+const step = (id: string): RunStep => ({
+  id,
+  tool: 'exec',
+  title: `Exec ${id}`,
+  status: 'running',
+  startedAt: 0,
+  endedAt: null,
+  input: null,
+  output: null,
+})
+
+const run = (startedAt: number, extra: Partial<Run> = {}): Run => ({
+  runId: 'run-1',
+  sessionKey: 'agent:chief:main',
+  agentId: 'chief',
+  state: 'running',
+  startedAt,
+  endedAt: null,
+  progress: null,
+  draft: '',
+  error: null,
+  steps: [],
+  ...extra,
+})
+
+const subagent = (key: string, startedAt: number): Subagent => ({
+  sessionKey: key,
+  parentSessionKey: 'agent:chief:main',
+  label: key,
+  model: null,
+  activity: null,
+  state: 'running',
+  startedAt,
+  endedAt: null,
+})
+
+const build = (
+  messages: Message[],
+  unread: string | null = null,
+  extra: { run?: Run; subagents?: Subagent[] } = {},
+) =>
   buildTimeline({
     entries: messages.map((m) => ({ message: m, delivery: { state: 'delivered' } })),
     firstUnreadId: unread,
-    run: null,
+    run: extra.run ?? null,
+    draft: null,
+    subagents: extra.subagents ?? [],
     now,
   })
 
@@ -30,6 +78,11 @@ const describeItem = (item: TimelineItem) =>
     : item.kind === 'bubble' || item.kind === 'system-line'
       ? `${item.kind} ${item.message.id}`
       : item.kind
+
+const works = (items: TimelineItem[]): Work[] =>
+  items.flatMap((item) => (item.kind === 'work' ? [item.work] : []))
+
+const stepIds = (work: Work | undefined) => work?.steps.map((s) => s.id)
 
 describe('buildTimeline', () => {
   it('stamps the first message, gaps over half an hour, and new days', () => {
@@ -75,6 +128,108 @@ describe('buildTimeline', () => {
       'system-line handoff',
       'new-divider',
       'bubble b',
+    ])
+  })
+})
+
+describe('buildTimeline work items', () => {
+  it('folds saved tool messages into one finished work item between question and reply', () => {
+    const items = build([
+      message('u1', 'user', at(15, 10, 0, 0)),
+      toolMessage('t1', at(15, 10, 0, 5)),
+      toolMessage('t2', at(15, 10, 0, 12)),
+      message('a1', 'assistant', at(15, 10, 0, 21)),
+    ])
+    expect(items.map(describeItem)).toEqual([
+      'stamp Today 10:00 AM',
+      'bubble u1',
+      'work',
+      'bubble a1',
+    ])
+    expect(works(items)[0]).toMatchObject({
+      state: 'done',
+      startedAt: at(15, 10, 0, 0),
+      endedAt: at(15, 10, 0, 21),
+    })
+    expect(works(items)[0]?.steps).toMatchObject([
+      { id: 't1', tool: 'exec', title: 'Exec t1', input: 'echo t1', output: 't1', status: 'done' },
+      { id: 't2' },
+    ])
+  })
+
+  it('shows the live run under the latest question in place of that turn’s saved tool messages', () => {
+    const items = build(
+      [
+        message('u1', 'user', at(15, 9, 0)),
+        toolMessage('old', at(15, 9, 1)),
+        message('a1', 'assistant', at(15, 9, 2)),
+        message('u2', 'user', at(15, 10, 0)),
+        toolMessage('saved', at(15, 10, 1)),
+      ],
+      null,
+      { run: run(at(15, 10, 0, 1), { steps: [step('live-1'), step('live-2')] }) },
+    )
+    expect(items.map(describeItem)).toEqual([
+      'stamp Today 9:00 AM',
+      'bubble u1',
+      'work',
+      'bubble a1',
+      'stamp Today 10:00 AM',
+      'bubble u2',
+      'work',
+    ])
+    const [history, live] = works(items)
+    expect(stepIds(history)).toEqual(['old'])
+    expect(live).toMatchObject({ state: 'running', endedAt: null })
+    expect(stepIds(live)).toEqual(['live-1', 'live-2'])
+  })
+
+  it('leaves a finished run out of a newer question', () => {
+    const items = build(
+      [message('u1', 'user', at(15, 9, 0)), message('u2', 'user', at(15, 10, 0))],
+      null,
+      { run: run(at(15, 9, 0, 1), { state: 'done', endedAt: at(15, 9, 0, 30) }) },
+    )
+    expect(items.map(describeItem)).toEqual([
+      'stamp Today 9:00 AM',
+      'bubble u1',
+      'stamp Today 10:00 AM',
+      'bubble u2',
+    ])
+  })
+
+  it('files each subagent under the question it started from', () => {
+    const items = build(
+      [
+        message('u1', 'user', at(15, 9, 0)),
+        message('a1', 'assistant', at(15, 9, 5)),
+        message('u2', 'user', at(15, 10, 0)),
+      ],
+      null,
+      { subagents: [subagent('second', at(15, 10, 0, 3)), subagent('first', at(15, 9, 0, 2))] },
+    )
+    expect(works(items).map((work) => work.subagents.map((s) => s.sessionKey))).toEqual([
+      ['first'],
+      ['second'],
+    ])
+    expect(works(items).map((work) => work.state)).toEqual(['running', 'running'])
+  })
+
+  it('puts the NEW divider above the work item when a tool message is the first unread', () => {
+    const items = build(
+      [
+        message('u1', 'user', at(15, 10, 0)),
+        toolMessage('t1', at(15, 10, 1)),
+        message('a1', 'assistant', at(15, 10, 2)),
+      ],
+      't1',
+    )
+    expect(items.map(describeItem)).toEqual([
+      'stamp Today 10:00 AM',
+      'bubble u1',
+      'new-divider',
+      'work',
+      'bubble a1',
     ])
   })
 })

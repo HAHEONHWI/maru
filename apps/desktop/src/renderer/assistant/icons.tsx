@@ -101,6 +101,34 @@ const ICONS = {
       <path d="m7.5 10 1.8 1.8 3.2-3.6" />
     </>
   ),
+  terminal: (
+    <>
+      <rect x="3" y="4" width="14" height="12" rx="2.5" />
+      <path d="m6.5 8 2 2-2 2M10.5 12.5h3" />
+    </>
+  ),
+  globe: (
+    <>
+      <circle cx="10" cy="10" r="6.5" />
+      <path d="M3.5 10h13M10 3.5c1.8 1.8 2.6 4 2.6 6.5s-.8 4.7-2.6 6.5c-1.8-1.8-2.6-4-2.6-6.5s.8-4.7 2.6-6.5z" />
+    </>
+  ),
+  tool: (
+    <path d="M12.6 4.2a3.5 3.5 0 0 0-4.3 4.5l-4.1 4.1a1.4 1.4 0 0 0 2 2l4.1-4.1a3.5 3.5 0 0 0 4.5-4.3l-2 2-1.8-.4-.4-1.8z" />
+  ),
+  subagents: (
+    <>
+      <circle cx="7" cy="7.5" r="2.5" />
+      <circle cx="13.5" cy="8.5" r="2" />
+      <path d="M3 15.5c.5-2.3 2-3.5 4-3.5s3.5 1.2 4 3.5M12 12.2c.5-.2 1-.2 1.5-.2 1.7 0 2.9 1 3.3 3" />
+    </>
+  ),
+  alert: (
+    <>
+      <circle cx="10" cy="10" r="6.5" />
+      <path d="M10 6.5v4M10 13.5v.01" />
+    </>
+  ),
 } satisfies Record<string, ReactNode>
 
 export type IconName = keyof typeof ICONS

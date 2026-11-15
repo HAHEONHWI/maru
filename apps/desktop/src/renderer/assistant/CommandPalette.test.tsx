@@ -43,7 +43,7 @@ const index: AssistantIndex = {
 
 function stubApi(): AssistantApi {
   return {
-    snapshot: vi.fn(async () => ({ index, runs: [] })),
+    snapshot: vi.fn(async () => ({ index, runs: [], subagents: [] })),
     openSession: vi.fn(async () => []),
     send: vi.fn(async () => ({ ok: true as const, runId: 'run-1' })),
     abort: vi.fn(async () => undefined),

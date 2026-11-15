@@ -7,6 +7,7 @@ import type {
   OutgoingFile,
   Run,
   Session,
+  Subagent,
 } from '../../shared/assistant'
 import {
   buildTimeline,
@@ -41,6 +42,8 @@ export type AssistantState = {
   runs: Record<string, Run>
   /** sessionKey to the runId whose draft the conversation shows. */
   streaming: Record<string, string>
+  /** Child sessions by their session key. */
+  subagents: Record<string, Subagent>
   transcripts: Record<string, Transcript>
   outbox: Record<string, TimelineEntry[]>
   /** Newest message timestamp the user saw, per session, recorded on leaving it. */
@@ -49,7 +52,7 @@ export type AssistantState = {
 }
 
 export type LocalEvent =
-  | { type: 'snapshot'; index: AssistantIndex; runs: Run[] }
+  | { type: 'snapshot'; index: AssistantIndex; runs: Run[]; subagents: Subagent[] }
   | { type: 'snapshot-failed'; error: string }
   | { type: 'select-agent'; agentId: string }
   | { type: 'select-briefings' }
@@ -67,6 +70,7 @@ export const initialState: AssistantState = {
   index: { connection: { kind: 'connecting' }, agents: [], sessions: [], routines: [] },
   runs: {},
   streaming: {},
+  subagents: {},
   transcripts: {},
   outbox: {},
   readAt: {},
@@ -126,6 +130,10 @@ function applyRun(state: AssistantState, run: Run): AssistantState {
   if (run.state === 'running') streaming = { ...streaming, [run.sessionKey]: run.runId }
   else if (streaming[run.sessionKey] === run.runId) streaming = omit(streaming, run.sessionKey)
   return { ...state, runs, streaming }
+}
+
+function applySubagent(state: AssistantState, subagent: Subagent): AssistantState {
+  return { ...state, subagents: { ...state.subagents, [subagent.sessionKey]: subagent } }
 }
 
 function resolveMark(mark: UnreadMark, transcript: Transcript | undefined): UnreadMark {
@@ -220,12 +228,14 @@ export function applyPush(state: AssistantState, event: StoreEvent): AssistantSt
     }
     case 'snapshot': {
       const indexed = applyPush(state, { type: 'index', index: event.index })
-      return event.runs.reduce(applyRun, indexed)
+      return event.subagents.reduce(applySubagent, event.runs.reduce(applyRun, indexed))
     }
     case 'snapshot-failed':
       return { ...state, index: indexWithConnection(state, event.error) }
     case 'run':
       return applyRun(state, event.run)
+    case 'subagent':
+      return applySubagent(state, event.subagent)
     case 'message': {
       const transcript = state.transcripts[event.sessionKey]
       const transcripts =
@@ -379,6 +389,29 @@ export function selectActiveRun(state: AssistantState, sessionKey: string | null
   return runId ? (state.runs[runId] ?? null) : null
 }
 
+export function selectLatestRun(state: AssistantState, sessionKey: string): Run | null {
+  let latest: Run | null = null
+  for (const run of Object.values(state.runs)) {
+    if (run.sessionKey === sessionKey && (!latest || run.startedAt > latest.startedAt)) latest = run
+  }
+  return latest
+}
+
+/** Subagents a session started, oldest first. */
+export function selectSubagents(state: AssistantState, parentKey: string | null): Subagent[] {
+  if (!parentKey) return []
+  return Object.values(state.subagents)
+    .filter((subagent) => subagent.parentSessionKey === parentKey)
+    .sort((a, b) => a.startedAt - b.startedAt)
+}
+
+export function selectRunningSubagentCount(
+  state: AssistantState,
+  parentKey: string | null,
+): number {
+  return selectSubagents(state, parentKey).filter((subagent) => subagent.state === 'running').length
+}
+
 export function selectRuns(state: AssistantState, agentId: string | null): Run[] {
   return Object.values(state.runs)
     .filter((run) => agentId === null || run.agentId === agentId)
@@ -393,21 +426,33 @@ export function selectTranscript(state: AssistantState): Transcript | null {
   return key ? (state.transcripts[key] ?? null) : null
 }
 
-export function selectTimeline(state: AssistantState, now: number): TimelineItem[] {
-  const session = state.view?.session
-  if (!session) return []
-  const transcript = state.transcripts[session.key]
+function timelineFor(
+  state: AssistantState,
+  sessionKey: string,
+  unreadId: string | null,
+  now: number,
+): TimelineItem[] {
+  const transcript = state.transcripts[sessionKey]
   const delivered: TimelineEntry[] =
     transcript?.status === 'ready'
       ? transcript.messages.map((message) => ({ message, delivery: { state: 'delivered' } }))
       : []
   return buildTimeline({
-    entries: [...delivered, ...(state.outbox[session.key] ?? [])],
-    firstUnreadId:
-      session.kind === 'existing' && session.unread.kind === 'at' ? session.unread.messageId : null,
-    run: selectActiveRun(state, session.key),
+    entries: [...delivered, ...(state.outbox[sessionKey] ?? [])],
+    firstUnreadId: unreadId,
+    run: selectLatestRun(state, sessionKey),
+    draft: selectActiveRun(state, sessionKey),
+    subagents: selectSubagents(state, sessionKey),
     now,
   })
+}
+
+export function selectTimeline(state: AssistantState, now: number): TimelineItem[] {
+  const session = state.view?.session
+  if (!session) return []
+  const unreadId =
+    session.kind === 'existing' && session.unread.kind === 'at' ? session.unread.messageId : null
+  return timelineFor(state, session.key, unreadId, now)
 }
 
 export type AssistantStore = {
@@ -483,7 +528,7 @@ export function createAssistantStore(api: AssistantApi): AssistantStore {
     start() {
       const unsubscribe = api.subscribe(dispatch)
       api.snapshot().then(
-        ({ index, runs }) => dispatch({ type: 'snapshot', index, runs }),
+        ({ index, runs, subagents }) => dispatch({ type: 'snapshot', index, runs, subagents }),
         (error: unknown) => dispatch({ type: 'snapshot-failed', error: errorText(error) }),
       )
       return unsubscribe
@@ -505,6 +550,7 @@ export function createAssistantStore(api: AssistantApi): AssistantStore {
           size: file.size,
         })),
         error: false,
+        tool: null,
       }
       dispatch({ type: 'outbox-add', sessionKey, message })
       let delivery: Delivery
