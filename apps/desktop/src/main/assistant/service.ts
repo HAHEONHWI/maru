@@ -107,8 +107,8 @@ export function createAssistantService(deps: AssistantServiceDeps): AssistantSer
       deps.emit({ type: 'index', index: toIndex(state) })
     }
     if (prev.runs === state.runs) return
-    for (const [runId, record] of state.runs) {
-      if (prev.runs.get(runId) !== record) deps.emit({ type: 'run', run: record.run })
+    for (const [runId, { run }] of state.runs) {
+      if (prev.runs.get(runId)?.run !== run) deps.emit({ type: 'run', run })
     }
   }
 
@@ -197,9 +197,12 @@ export function createAssistantService(deps: AssistantServiceDeps): AssistantSer
       case 'session.message': {
         const parsed = parseSessionMessage(frame.payload)
         if (!parsed) return
-        deps.emit({ type: 'message', ...parsed })
-        const notice = briefingNotice(state, parsed.sessionKey, parsed.message, deps.isFocused())
-        if (notice) deps.notifier.show(notice)
+        const { sessionKey } = parsed
+        for (const message of parsed.messages) {
+          deps.emit({ type: 'message', sessionKey, message })
+          const notice = briefingNotice(state, sessionKey, message, deps.isFocused())
+          if (notice) deps.notifier.show(notice)
+        }
         return
       }
       case 'chat': {
@@ -207,7 +210,8 @@ export function createAssistantService(deps: AssistantServiceDeps): AssistantSer
         if (event) dispatch({ type: 'chat', event, at: deps.clock.now() })
         return
       }
-      case 'agent': {
+      case 'agent':
+      case 'session.tool': {
         const agentFrame = parseAgentFrame(frame.payload)
         if (agentFrame) dispatch({ type: 'agent', frame: agentFrame, at: deps.clock.now() })
         return

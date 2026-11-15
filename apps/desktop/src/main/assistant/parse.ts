@@ -5,12 +5,15 @@ import type {
   Message,
   OutgoingFile,
   Routine,
+  RunStep,
   SendInput,
 } from '../../shared/assistant'
 
 export type ChatEvent = Parameters<typeof reduceReply>[1]
 
 export type AgentProfile = { id: string; name: string; emoji: string | null; isDefault: boolean }
+
+export type RunOutcome = 'done' | 'error' | 'aborted'
 
 export type SessionRecord = {
   key: string
@@ -30,11 +33,22 @@ export type SessionChange =
   | { kind: 'removed'; key: string }
   | { kind: 'updated'; key: string; agentId: string | null; fields: SessionFields }
 
+export type StepUpdate = { id: string } & Partial<
+  Pick<RunStep, 'tool' | 'title' | 'status' | 'input' | 'output'>
+>
+
+export type RunEnd = { outcome: RunOutcome; error: string | null; reply: string | null }
+
+export type AgentSignal =
+  | { kind: 'step'; step: StepUpdate }
+  | { kind: 'model'; model: string }
+  | { kind: 'end'; end: RunEnd }
+
 export type AgentFrame = {
   runId: string
   sessionKey: string
   agentId: string | null
-  progress: string | null
+  signal: AgentSignal | null
 }
 
 type Raw = Record<string, unknown>
@@ -55,9 +69,32 @@ function rows(value: unknown, field: string): Raw[] {
   return isRecord(value) && Array.isArray(value[field]) ? value[field].filter(isRecord) : []
 }
 
+function blocksOf(message: Raw): Raw[] {
+  return Array.isArray(message.content) ? message.content.filter(isRecord) : []
+}
+
 export function agentIdFromKey(sessionKey: string): string | null {
   const [scope, agentId] = sessionKey.split(':')
   return scope === 'agent' && agentId ? agentId : null
+}
+
+export function sessionRecord(
+  key: string,
+  agentId: string,
+  fields: SessionFields = {},
+): SessionRecord {
+  return {
+    key,
+    agentId,
+    title: null,
+    preview: '',
+    updatedAt: 0,
+    unread: false,
+    running: false,
+    attention: null,
+    failed: false,
+    ...fields,
+  }
 }
 
 export function parseAgents(raw: unknown): AgentProfile[] {
@@ -106,20 +143,7 @@ export function parseSessions(raw: unknown): SessionRecord[] {
     const key = str(row.key)
     const agentId = str(row.agentId) ?? (key ? agentIdFromKey(key) : null)
     if (!key || !agentId || row.archived === true) return []
-    return [
-      {
-        key,
-        agentId,
-        title: null,
-        preview: '',
-        updatedAt: 0,
-        unread: false,
-        running: false,
-        attention: null,
-        failed: false,
-        ...readSessionFields(row),
-      },
-    ]
+    return [sessionRecord(key, agentId, readSessionFields(row))]
   })
 }
 
@@ -159,8 +183,64 @@ export function parseRoutines(raw: unknown): Routine[] {
   })
 }
 
+export const TOOL_TEXT_LIMIT = 4096
+const TOOL_TITLE_CHARS = 80
+const TOOL_LABELS: Partial<Record<string, string>> = {
+  sessions_spawn: 'Sub-agent',
+  sessions_yield: 'Yield',
+}
+const TOOL_SUBJECT_FIELDS = ['command', 'label', 'path', 'file_path', 'query', 'url'] as const
+
+function clip(text: string, limit: number): string {
+  return text.length > limit ? `${text.slice(0, limit - 1)}…` : text
+}
+
+// MCP-routed tools arrive as mcp__<server>__<tool> in transcripts and tool events.
+function toolName(raw: unknown): string {
+  return (str(raw) ?? 'tool').replace(/^mcp__.+?__/, '')
+}
+
+function toolLabel(tool: string): string {
+  return TOOL_LABELS[tool] ?? `${tool.charAt(0).toUpperCase()}${tool.slice(1).replaceAll('_', ' ')}`
+}
+
+function toolTitle(tool: string, args: unknown): string {
+  const subject = isRecord(args)
+    ? TOOL_SUBJECT_FIELDS.map((field) => str(args[field])).find((value) => value !== null)
+    : null
+  const line = subject?.split('\n')[0]?.trim()
+  return line ? `${toolLabel(tool)} ${clip(line, TOOL_TITLE_CHARS)}` : toolLabel(tool)
+}
+
+function toolInput(args: unknown): string | null {
+  if (args === undefined || args === null) return null
+  const text =
+    typeof args === 'string'
+      ? args
+      : ((isRecord(args) ? str(args.command) : null) ?? JSON.stringify(args, null, 2))
+  return clip(text, TOOL_TEXT_LIMIT)
+}
+
+function toolOutput(content: unknown): string | null {
+  if (content === undefined || content === null) return null
+  const texts = Array.isArray(content)
+    ? content
+        .filter(isRecord)
+        .flatMap((block) => (typeof block.text === 'string' ? [block.text] : []))
+    : []
+  const text =
+    typeof content === 'string'
+      ? content
+      : texts.length > 0
+        ? texts.join('\n')
+        : JSON.stringify(content, null, 2)
+  return clip(text, TOOL_TEXT_LIMIT)
+}
+
 const OCTET_STREAM = 'application/octet-stream'
 const ATTACHMENT_BLOCKS = new Set(['image', 'file', 'document'])
+const TOOL_CALL_BLOCKS = new Set(['toolCall', 'toolcall', 'tool_use'])
+const TOOL_RESULT_BLOCKS = new Set(['toolResult', 'tool_result'])
 const MEDIA_NOTE = /^\[media attached(?: \d+\/\d+)?: (.*)\]$/
 const MEDIA_COUNT = /^\d+ files$/
 const INLINED_FILE = /<file name="[^"]*"[^>]*>[\s\S]*?<\/file>/g
@@ -218,11 +298,66 @@ function stripMediaNotes(text: string, media: Map<string, AttachmentInfo>): stri
   return kept.join('\n').trim()
 }
 
-export function parseMessage(raw: unknown, fallbackId: string | null = null): Message | null {
-  if (!isRecord(raw)) return null
+type ToolResult = { output: string | null; error: boolean }
+
+function readToolResult(source: Raw): ToolResult {
+  return {
+    output: toolOutput(source.content),
+    error: source.isError === true || source.is_error === true,
+  }
+}
+
+// Results arrive as separate toolResult messages or as tool_result blocks next to the call.
+function collectToolResults(messages: Raw[]): Map<string, ToolResult> {
+  const results = new Map<string, ToolResult>()
+  for (const message of messages) {
+    const ownId =
+      message.role === 'toolResult' ? (str(message.toolCallId) ?? str(message.tool_use_id)) : null
+    if (ownId) results.set(ownId, readToolResult(message))
+    for (const block of blocksOf(message)) {
+      const id = str(block.tool_use_id) ?? str(block.toolCallId)
+      if (TOOL_RESULT_BLOCKS.has(String(block.type)) && id) results.set(id, readToolResult(block))
+    }
+  }
+  return results
+}
+
+function toolMessage(
+  block: Raw,
+  fallbackId: string,
+  timestamp: number,
+  results: ReadonlyMap<string, ToolResult>,
+): Message {
+  const callId = str(block.id) ?? str(block.toolCallId)
+  const tool = toolName(block.name)
+  const args = block.arguments ?? block.input
+  const result = callId ? results.get(callId) : undefined
+  return {
+    id: callId ?? fallbackId,
+    role: 'tool',
+    text: '',
+    timestamp,
+    attachments: [],
+    error: result?.error ?? false,
+    tool: {
+      tool,
+      title: toolTitle(tool, args),
+      input: toolInput(args),
+      output: result?.output ?? null,
+    },
+  }
+}
+
+// One transcript entry becomes its text message followed by one tool message per tool call.
+function parseMessages(
+  raw: unknown,
+  fallbackId: string | null,
+  results: ReadonlyMap<string, ToolResult>,
+): Message[] {
+  if (!isRecord(raw)) return []
   const { role } = raw
-  if (role !== 'user' && role !== 'assistant' && role !== 'system') return null
-  const blocks = Array.isArray(raw.content) ? raw.content.filter(isRecord) : []
+  if (role !== 'user' && role !== 'assistant' && role !== 'system') return []
+  const blocks = blocksOf(raw)
   const content =
     typeof raw.content === 'string'
       ? raw.content
@@ -238,29 +373,48 @@ export function parseMessage(raw: unknown, fallbackId: string | null = null): Me
     ...blocks.filter((block) => ATTACHMENT_BLOCKS.has(String(block.type))).map(readAttachment),
     ...media.values(),
   ]
-  if (text.trim() === '' && attachments.length === 0) return null
   const timestamp = num(raw.timestamp) ?? 0
-  return {
-    id: str(meta.id) ?? fallbackId ?? `${role}:${String(timestamp)}`,
-    role,
-    text,
-    timestamp,
-    attachments,
-    error: raw.stopReason === 'error',
-  }
+  const id = str(meta.id) ?? fallbackId ?? `${role}:${String(timestamp)}`
+  const tools = blocks
+    .filter((block) => TOOL_CALL_BLOCKS.has(String(block.type)))
+    .map((block, index) => toolMessage(block, `${id}:tool:${String(index)}`, timestamp, results))
+  if (text.trim() === '' && attachments.length === 0) return tools
+  return [
+    {
+      id,
+      role,
+      text,
+      timestamp,
+      attachments,
+      error: raw.stopReason === 'error',
+      tool: null,
+    },
+    ...tools,
+  ]
+}
+
+export function parseMessage(raw: unknown): Message[] {
+  return parseMessages(raw, null, collectToolResults(isRecord(raw) ? [raw] : []))
 }
 
 export function parseHistory(raw: unknown): Message[] {
-  return rows(raw, 'messages').flatMap((row) => parseMessage(row) ?? [])
+  const messages = rows(raw, 'messages')
+  const results = collectToolResults(messages)
+  return messages.flatMap((message) => parseMessages(message, null, results))
 }
 
 export function parseSessionMessage(
   payload: unknown,
-): { sessionKey: string; message: Message } | null {
+): { sessionKey: string; messages: Message[] } | null {
   if (!isRecord(payload)) return null
   const sessionKey = str(payload.sessionKey)
-  const message = parseMessage(payload.message, str(payload.messageId))
-  return sessionKey && message ? { sessionKey, message } : null
+  const raw = payload.message
+  const messages = parseMessages(
+    raw,
+    str(payload.messageId),
+    collectToolResults(isRecord(raw) ? [raw] : []),
+  )
+  return sessionKey && messages.length > 0 ? { sessionKey, messages } : null
 }
 
 export function parseChatEvent(payload: unknown): ChatEvent | null {
@@ -276,14 +430,79 @@ export function parseChatEvent(payload: unknown): ChatEvent | null {
   return payload as ChatEvent
 }
 
+const FAILED_ITEM_STATUSES = new Set(['failed', 'blocked'])
+
+function itemSignal(data: Raw): AgentSignal | null {
+  const id = str(data.toolCallId) ?? str(data.itemId)
+  if (data.kind !== 'tool' || !id) return null
+  const step: StepUpdate = {
+    id,
+    tool: toolName(data.name),
+    status:
+      data.phase !== 'end'
+        ? 'running'
+        : FAILED_ITEM_STATUSES.has(String(data.status))
+          ? 'error'
+          : 'done',
+  }
+  const title = str(data.title)
+  if (title) step.title = title
+  return { kind: 'step', step }
+}
+
+function toolSignal(data: Raw): AgentSignal | null {
+  const id = str(data.toolCallId)
+  if (!id) return null
+  const step: StepUpdate = { id, tool: toolName(data.name) }
+  const input = toolInput(data.args)
+  if (input !== null) step.input = input
+  if (data.phase === 'result') {
+    step.output = toolOutput(data.result) ?? ''
+    step.status = data.isError === true ? 'error' : 'done'
+  }
+  return { kind: 'step', step }
+}
+
+function lifecycleSignal(data: Raw): AgentSignal | null {
+  if (data.phase === 'model') {
+    const model = str(data.model)
+    return model ? { kind: 'model', model } : null
+  }
+  if (data.phase !== 'finishing' && data.phase !== 'end' && data.phase !== 'error') return null
+  const error =
+    str(data.error) ?? (data.phase === 'error' || data.stopReason === 'error' ? 'Run failed' : null)
+  const reply = isRecord(data.terminalReply) ? data.terminalReply : {}
+  return {
+    kind: 'end',
+    end: {
+      outcome: data.aborted === true ? 'aborted' : error ? 'error' : 'done',
+      error,
+      reply: reply.disposition === 'visible' ? str(reply.text) : null,
+    },
+  }
+}
+
+// Parses both `agent` frames and `session.tool` frames; they share one run envelope.
 export function parseAgentFrame(payload: unknown): AgentFrame | null {
   if (!isRecord(payload)) return null
   const runId = str(payload.runId)
   const sessionKey = str(payload.sessionKey)
   if (!runId || !sessionKey) return null
   const data = isRecord(payload.data) ? payload.data : {}
-  const progress = payload.stream === 'item' && data.phase !== 'end' ? str(data.title) : null
-  return { runId, sessionKey, agentId: str(payload.agentId), progress }
+  const signal =
+    payload.stream === 'item'
+      ? itemSignal(data)
+      : payload.stream === 'tool'
+        ? toolSignal(data)
+        : payload.stream === 'lifecycle'
+          ? lifecycleSignal(data)
+          : null
+  return {
+    runId,
+    sessionKey,
+    agentId: str(payload.agentId),
+    signal,
+  }
 }
 
 export function readRunId(ack: unknown): string | null {

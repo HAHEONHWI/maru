@@ -220,13 +220,35 @@ describe('assistant service', () => {
     const chat = (seq: number, frame: Record<string, unknown>) =>
       h.bridge().frame('chat', { runId: 'run-1', sessionKey: DESK, seq, ...frame })
 
+    const item = (phase: string) =>
+      h.bridge().frame('agent', {
+        runId: 'run-1',
+        sessionKey: DESK,
+        stream: 'item',
+        data: {
+          itemId: 'tool:t1',
+          toolCallId: 't1',
+          kind: 'tool',
+          name: 'exec',
+          phase,
+          title: 'Exec date',
+        },
+      })
+
     h.bridge().frame('session.message', { sessionKey: DESK, message: text('user', 'ping', 'u1') })
-    h.bridge().frame('agent', {
+    item('start')
+    h.bridge().frame('session.tool', {
       runId: 'run-1',
       sessionKey: DESK,
-      stream: 'item',
-      data: { phase: 'start', title: 'Exec date' },
+      stream: 'tool',
+      data: {
+        phase: 'result',
+        name: 'exec',
+        toolCallId: 't1',
+        result: [{ type: 'text', text: 'Mon' }],
+      },
     })
+    item('end')
     chat(1, { state: 'delta', deltaText: 'po', message: text('assistant', 'po', 'x') })
     chat(2, { state: 'delta', deltaText: 'ng' })
     h.bridge().frame('session.message', {
@@ -236,11 +258,19 @@ describe('assistant service', () => {
     chat(3, { state: 'final', message: text('assistant', 'pong', 'x') })
 
     const runs = h.of('run').map((push) => push.run)
-    expect(runs.map(({ state, progress, draft }) => ({ state, progress, draft }))).toEqual([
-      { state: 'running', progress: 'Exec date', draft: '' },
-      { state: 'running', progress: null, draft: 'po' },
-      { state: 'running', progress: null, draft: 'pong' },
-      { state: 'done', progress: null, draft: 'pong' },
+    expect(
+      runs.map(({ state, progress, draft, steps }) => ({
+        state,
+        progress,
+        draft,
+        steps: steps.map((step) => `${step.title}:${step.status}:${String(step.output)}`),
+      })),
+    ).toEqual([
+      { state: 'running', progress: 'Exec date', draft: '', steps: ['Exec date:running:null'] },
+      { state: 'running', progress: null, draft: '', steps: ['Exec date:done:Mon'] },
+      { state: 'running', progress: null, draft: 'po', steps: ['Exec date:done:Mon'] },
+      { state: 'running', progress: null, draft: 'pong', steps: ['Exec date:done:Mon'] },
+      { state: 'done', progress: null, draft: 'pong', steps: ['Exec date:done:Mon'] },
     ])
     expect(h.of('message').map((push) => [push.sessionKey, push.message.id])).toEqual([
       [DESK, 'u1'],

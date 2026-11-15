@@ -139,28 +139,10 @@ describe('parseSessionChange', () => {
 })
 
 describe('parseHistory', () => {
-  it('keeps user and assistant text, attachments, and errors and drops tool traffic', () => {
+  it('keeps user and assistant text, attachments, and errors', () => {
     const messages = parseHistory({
       messages: [
         { role: 'user', content: 'hello', timestamp: 1, __openclaw: { id: 'm1' } },
-        {
-          role: 'assistant',
-          content: [{ type: 'toolCall', id: 't1', name: 'exec' }],
-          timestamp: 2,
-          __openclaw: { id: 'm2' },
-        },
-        { role: 'toolResult', content: [{ type: 'text', text: 'output' }], timestamp: 3 },
-        {
-          role: 'assistant',
-          content: [
-            { type: 'text', text: 'part one, ' },
-            { type: 'toolCall', id: 't2', name: 'exec' },
-            { type: 'text', text: 'part two' },
-          ],
-          stopReason: 'stop',
-          timestamp: 4,
-          __openclaw: { id: 'm4' },
-        },
         {
           role: 'user',
           content: [
@@ -180,14 +162,14 @@ describe('parseHistory', () => {
       ],
     })
     expect(messages).toEqual([
-      { id: 'm1', role: 'user', text: 'hello', timestamp: 1, attachments: [], error: false },
       {
-        id: 'm4',
-        role: 'assistant',
-        text: 'part one, part two',
-        timestamp: 4,
+        id: 'm1',
+        role: 'user',
+        text: 'hello',
+        timestamp: 1,
         attachments: [],
         error: false,
+        tool: null,
       },
       {
         id: 'm5',
@@ -196,9 +178,134 @@ describe('parseHistory', () => {
         timestamp: 5,
         attachments: [{ name: 'shot.png', mimeType: 'image/png', size: 10 }],
         error: false,
+        tool: null,
       },
-      { id: 'm6', role: 'assistant', text: 'it broke', timestamp: 6, attachments: [], error: true },
+      {
+        id: 'm6',
+        role: 'assistant',
+        text: 'it broke',
+        timestamp: 6,
+        attachments: [],
+        error: true,
+        tool: null,
+      },
     ])
+  })
+
+  it('turns each tool call into a tool message paired with its separate result', () => {
+    const messages = parseHistory({
+      messages: [
+        {
+          role: 'assistant',
+          content: [
+            { type: 'text', text: 'Checking.' },
+            { type: 'toolCall', id: 't1', name: 'exec', arguments: { command: 'echo pong' } },
+            { type: 'toolCall', id: 't2', name: 'read', arguments: { path: '/tmp/a.txt' } },
+          ],
+          timestamp: 2,
+          __openclaw: { id: 'm2' },
+        },
+        {
+          role: 'toolResult',
+          toolCallId: 't1',
+          content: [{ type: 'text', text: 'pong' }],
+          timestamp: 3,
+        },
+        {
+          role: 'toolResult',
+          toolCallId: 't2',
+          content: [{ type: 'text', text: 'no such file' }],
+          isError: true,
+          timestamp: 3,
+        },
+      ],
+    })
+    expect(messages).toEqual([
+      {
+        id: 'm2',
+        role: 'assistant',
+        text: 'Checking.',
+        timestamp: 2,
+        attachments: [],
+        error: false,
+        tool: null,
+      },
+      {
+        id: 't1',
+        role: 'tool',
+        text: '',
+        timestamp: 2,
+        attachments: [],
+        error: false,
+        tool: { tool: 'exec', title: 'Exec echo pong', input: 'echo pong', output: 'pong' },
+      },
+      {
+        id: 't2',
+        role: 'tool',
+        text: '',
+        timestamp: 2,
+        attachments: [],
+        error: true,
+        tool: {
+          tool: 'read',
+          title: 'Read /tmp/a.txt',
+          input: '{\n  "path": "/tmp/a.txt"\n}',
+          output: 'no such file',
+        },
+      },
+    ])
+  })
+
+  it('pairs inline tool_result blocks and strips the MCP prefix from tool names', () => {
+    const [message] = parseHistory({
+      messages: [
+        {
+          role: 'assistant',
+          content: [
+            {
+              type: 'toolcall',
+              id: 't9',
+              name: 'mcp__openclaw__sessions_spawn',
+              arguments: { task: 'Run echo pong', label: 'pong-check' },
+            },
+            {
+              type: 'tool_result',
+              tool_use_id: 't9',
+              content: [{ type: 'text', text: '{"status":"accepted"}' }],
+            },
+          ],
+          timestamp: 4,
+          __openclaw: { id: 'm4' },
+        },
+      ],
+    })
+    expect(message).toMatchObject({
+      id: 't9',
+      role: 'tool',
+      tool: {
+        tool: 'sessions_spawn',
+        title: 'Sub-agent pong-check',
+        output: '{"status":"accepted"}',
+      },
+    })
+  })
+
+  it('truncates long tool input and output', () => {
+    const [message] = parseHistory({
+      messages: [
+        {
+          role: 'assistant',
+          content: [
+            { type: 'toolCall', id: 't1', name: 'exec', arguments: { command: 'x'.repeat(5000) } },
+            { type: 'tool_result', tool_use_id: 't1', content: 'y'.repeat(5000) },
+          ],
+          timestamp: 1,
+        },
+      ],
+    })
+    expect(message?.tool?.input).toBe(`${'x'.repeat(4095)}…`)
+    expect(message?.tool?.output).toBe(`${'y'.repeat(4095)}…`)
+    expect(message?.tool?.title).toBe(`Exec ${'x'.repeat(79)}…`)
   })
 })
 
@@ -216,21 +323,24 @@ describe('parseMessage with stored files', () => {
     ].join('\n')
     expect(
       parseMessage({ role: 'user', content: stored, timestamp: 1, __openclaw: { id: 'u1' } }),
-    ).toEqual({
-      id: 'u1',
-      role: 'user',
-      text: 'please summarize',
-      timestamp: 1,
-      attachments: [
-        { name: 'notes.txt', mimeType: 'text/plain', size: 0 },
-        { name: 'plan "v2".pdf', mimeType: 'application/pdf', size: 0 },
-      ],
-      error: false,
-    })
+    ).toEqual([
+      {
+        id: 'u1',
+        role: 'user',
+        text: 'please summarize',
+        timestamp: 1,
+        attachments: [
+          { name: 'notes.txt', mimeType: 'text/plain', size: 0 },
+          { name: 'plan "v2".pdf', mimeType: 'application/pdf', size: 0 },
+        ],
+        error: false,
+        tool: null,
+      },
+    ])
   })
 
   it('prefers the structured media list and does not count a file twice', () => {
-    const message = parseMessage({
+    const [message] = parseMessage({
       role: 'user',
       content: 'see file\n[media attached: media://inbound/a---1.txt (text/plain) "a.txt"]',
       timestamp: 2,
@@ -255,7 +365,7 @@ describe('parseMessage with stored files', () => {
 
   it('leaves assistant text that mentions a media note alone', () => {
     const text = '[media attached: media://inbound/x.txt]'
-    expect(parseMessage({ role: 'assistant', content: text })?.text).toBe(text)
+    expect(parseMessage({ role: 'assistant', content: text })[0]?.text).toBe(text)
   })
 })
 
@@ -269,14 +379,17 @@ describe('parseSessionMessage', () => {
       }),
     ).toEqual({
       sessionKey: 'agent:chief:desk',
-      message: {
-        id: 'env-1',
-        role: 'assistant',
-        text: 'hi',
-        timestamp: 3,
-        attachments: [],
-        error: false,
-      },
+      messages: [
+        {
+          id: 'env-1',
+          role: 'assistant',
+          text: 'hi',
+          timestamp: 3,
+          attachments: [],
+          error: false,
+          tool: null,
+        },
+      ],
     })
   })
 })
@@ -326,20 +439,89 @@ describe('parseRoutines', () => {
 
 describe('parseAgentFrame', () => {
   const frame = (stream: string, data: unknown) =>
-    parseAgentFrame({ runId: 'r1', sessionKey: 'agent:chief:desk', stream, data })
+    parseAgentFrame({ runId: 'r1', sessionKey: 'agent:chief:desk', stream, data })?.signal
 
-  it('uses the title of a starting tool item as progress', () => {
-    expect(frame('item', { phase: 'start', title: 'Exec date', name: 'exec' })).toEqual({
+  it('reads a tool item as a step keyed by its tool call id', () => {
+    expect(
+      parseAgentFrame({
+        runId: 'r1',
+        sessionKey: 'agent:chief:desk',
+        agentId: 'chief',
+        stream: 'item',
+        data: {
+          itemId: 'tool:t1',
+          toolCallId: 't1',
+          name: 'exec',
+          kind: 'tool',
+          phase: 'start',
+          title: 'Exec date',
+          status: 'running',
+        },
+      }),
+    ).toEqual({
       runId: 'r1',
       sessionKey: 'agent:chief:desk',
-      agentId: null,
-      progress: 'Exec date',
+      agentId: 'chief',
+      signal: {
+        kind: 'step',
+        step: { id: 't1', tool: 'exec', title: 'Exec date', status: 'running' },
+      },
     })
   })
 
-  it('reports no progress for finished items or lifecycle frames', () => {
-    expect(frame('item', { phase: 'end', title: 'Exec date' })?.progress).toBeNull()
-    expect(frame('lifecycle', { phase: 'start' })?.progress).toBeNull()
+  it('ends a step done or failed and ignores items that are not tools', () => {
+    const item = { itemId: 'tool:t1', kind: 'tool', name: 'exec', phase: 'end' }
+    expect(frame('item', { ...item, status: 'completed' })).toMatchObject({
+      step: { status: 'done' },
+    })
+    expect(frame('item', { ...item, status: 'failed' })).toMatchObject({
+      step: { id: 'tool:t1', status: 'error' },
+    })
+    expect(frame('item', { ...item, kind: 'thinking' })).toBeNull()
+  })
+
+  it('reads tool input on start and output on result from session.tool frames', () => {
+    expect(
+      frame('tool', {
+        phase: 'start',
+        name: 'mcp__openclaw__exec',
+        toolCallId: 't1',
+        args: { command: 'echo pong' },
+      }),
+    ).toEqual({ kind: 'step', step: { id: 't1', tool: 'exec', input: 'echo pong' } })
+    expect(
+      frame('tool', {
+        phase: 'result',
+        name: 'mcp__openclaw__exec',
+        toolCallId: 't1',
+        isError: true,
+        result: [{ type: 'text', text: 'boom' }],
+      }),
+    ).toEqual({ kind: 'step', step: { id: 't1', tool: 'exec', output: 'boom', status: 'error' } })
+  })
+
+  it('ends the run on lifecycle finishing or end with the visible reply', () => {
+    const reply = { disposition: 'visible', text: 'pong' }
+    expect(
+      frame('lifecycle', { phase: 'finishing', aborted: false, terminalReply: reply }),
+    ).toEqual({ kind: 'end', end: { outcome: 'done', error: null, reply: 'pong' } })
+    expect(frame('lifecycle', { phase: 'end', aborted: true })).toEqual({
+      kind: 'end',
+      end: { outcome: 'aborted', error: null, reply: null },
+    })
+    expect(
+      frame('lifecycle', { phase: 'end', stopReason: 'error', error: 'rate limited' }),
+    ).toEqual({ kind: 'end', end: { outcome: 'error', error: 'rate limited', reply: null } })
+  })
+
+  it('reports the model and carries no signal for other lifecycle phases', () => {
+    expect(frame('lifecycle', { phase: 'model', provider: 'anthropic', model: 'm-1' })).toEqual({
+      kind: 'model',
+      model: 'm-1',
+    })
+    expect(frame('lifecycle', { phase: 'model', model: null })).toBeNull()
+    expect(frame('lifecycle', { phase: 'start' })).toBeNull()
+    expect(frame('thinking', { progressTokens: 5 })).toBeNull()
   })
 })
 

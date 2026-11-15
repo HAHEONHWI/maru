@@ -8,20 +8,26 @@ import {
   type Message,
   type Routine,
   type Run,
+  type RunStep,
   type Session,
+  type StepStatus,
 } from '../../shared/assistant'
 import {
   agentIdFromKey,
+  sessionRecord,
   type AgentFrame,
   type AgentProfile,
+  type AgentSignal,
   type ChatEvent,
+  type RunEnd,
   type SessionChange,
   type SessionRecord,
+  type StepUpdate,
 } from './parse'
 
 type ReplyState = Parameters<typeof reduceReply>[0]
 
-export type RunRecord = { run: Run; reply: ReplyState }
+export type RunRecord = { run: Run; reply: ReplyState; phase: string | null; model: string | null }
 
 export type AssistantState = {
   connection: ConnectionState
@@ -93,16 +99,16 @@ function loadIndex(
   for (const [runId, record] of state.runs) {
     const session = sessions.get(record.run.sessionKey)
     if (record.run.state !== 'running' || !session || session.running) continue
-    runs.set(runId, {
-      ...record,
-      run: {
-        ...record.run,
-        state: session.failed ? 'error' : 'done',
-        error: session.failed ? 'Run failed while disconnected' : null,
-        progress: null,
-        endedAt: event.at,
-      },
-    })
+    runs.set(
+      runId,
+      endRun(
+        record,
+        session.failed
+          ? { outcome: 'error', error: 'Run failed while disconnected', reply: null }
+          : { outcome: 'done', error: null, reply: null },
+        event.at,
+      ),
+    )
   }
   return {
     ...state,
@@ -122,19 +128,9 @@ function changeSession(state: AssistantState, change: SessionChange): AssistantS
     return { ...state, sessions }
   }
   if (!existing) {
-    if (!change.agentId) return state
-    return withSession(state, {
-      key: change.key,
-      agentId: change.agentId,
-      title: null,
-      preview: '',
-      updatedAt: 0,
-      unread: false,
-      running: false,
-      attention: null,
-      failed: false,
-      ...change.fields,
-    })
+    return change.agentId
+      ? withSession(state, sessionRecord(change.key, change.agentId, change.fields))
+      : state
   }
   const merged = { ...existing, ...change.fields }
   const unchanged = (Object.keys(merged) as (keyof SessionRecord)[]).every(
@@ -166,8 +162,11 @@ function newRun(
       progress: null,
       draft: '',
       error: null,
+      steps: [],
     },
     reply: { lastSeq: -1, message: undefined, text: '' },
+    phase: null,
+    model: null,
   }
 }
 
@@ -182,18 +181,68 @@ function withRun(state: AssistantState, record: RunRecord): AssistantState {
   return { ...state, runs }
 }
 
-function advanceRun(run: Run, emit: ReplyEvent, at: number): Run {
+function updateRun(
+  record: RunRecord,
+  run: Partial<Run>,
+  phase: string | null = record.phase,
+): RunRecord {
+  const next = { ...record.run, ...run }
+  const running = next.steps.findLast((step) => step.status === 'running')
+  const progress = next.state === 'running' ? (running?.title ?? phase) : null
+  return { ...record, phase, run: { ...next, progress } }
+}
+
+function endRun(record: RunRecord, end: RunEnd, at: number): RunRecord {
+  const status: StepStatus = end.outcome === 'done' ? 'done' : 'error'
+  const steps = record.run.steps.map((step) =>
+    step.status === 'running' ? { ...step, status, endedAt: at } : step,
+  )
+  return updateRun(
+    record,
+    {
+      state: end.outcome,
+      error: end.error,
+      draft: end.reply ?? record.run.draft,
+      endedAt: at,
+      steps,
+    },
+    null,
+  )
+}
+
+function upsertStep(steps: RunStep[], update: StepUpdate, at: number): RunStep[] {
+  const index = steps.findIndex((step) => step.id === update.id)
+  const existing = steps[index]
+  const tool = update.tool ?? existing?.tool ?? 'tool'
+  const status = update.status ?? existing?.status ?? 'running'
+  const step: RunStep = {
+    id: update.id,
+    tool,
+    title: update.title ?? existing?.title ?? tool,
+    status,
+    startedAt: existing?.startedAt ?? at,
+    endedAt: status === 'running' ? null : (existing?.endedAt ?? at),
+    input: update.input ?? existing?.input ?? null,
+    output: update.output ?? existing?.output ?? null,
+  }
+  if (!existing) return [...steps, step]
+  const fields = Object.keys(step) as (keyof RunStep)[]
+  return fields.every((field) => step[field] === existing[field]) ? steps : steps.with(index, step)
+}
+
+function advanceRun(record: RunRecord, emit: ReplyEvent, at: number): RunRecord {
   switch (emit.type) {
     case 'status':
-      return { ...run, progress: emit.phase.replaceAll('_', ' ') }
+      return updateRun(record, {}, emit.phase.replaceAll('_', ' '))
     case 'text':
-      return { ...run, draft: emit.text, progress: null }
+      // The Gateway clears the stream with an empty replace right before the final message.
+      return emit.text === '' ? record : updateRun(record, { draft: emit.text }, null)
     case 'final':
-      return { ...run, state: 'done', draft: emit.text, progress: null, endedAt: at }
+      return endRun(record, { outcome: 'done', error: null, reply: emit.text || null }, at)
     case 'error':
-      return { ...run, state: 'error', error: emit.message, progress: null, endedAt: at }
+      return endRun(record, { outcome: 'error', error: emit.message, reply: null }, at)
     case 'aborted':
-      return { ...run, state: 'aborted', progress: null, endedAt: at }
+      return endRun(record, { outcome: 'aborted', error: null, reply: null }, at)
   }
 }
 
@@ -203,16 +252,28 @@ function applyChat(state: AssistantState, event: ChatEvent, at: number): Assista
   if (record.run.state !== 'running') return state
   const { state: reply, emit } = reduceReply(record.reply, event)
   if (!emit) return existing ? state : withRun(state, record)
-  return withRun(state, { reply, run: advanceRun(record.run, emit, at) })
+  return withRun(state, advanceRun({ ...record, reply }, emit, at))
+}
+
+function applySignal(record: RunRecord, signal: AgentSignal, at: number): RunRecord {
+  switch (signal.kind) {
+    case 'step': {
+      const steps = upsertStep(record.run.steps, signal.step, at)
+      return steps === record.run.steps ? record : updateRun(record, { steps })
+    }
+    case 'model':
+      return signal.model === record.model ? record : { ...record, model: signal.model }
+    case 'end':
+      return endRun(record, signal.end, at)
+  }
 }
 
 function applyAgent(state: AssistantState, frame: AgentFrame, at: number): AssistantState {
   const existing = state.runs.get(frame.runId)
   const record = existing ?? newRun(state, frame.runId, frame.sessionKey, frame.agentId, at)
-  if (record.run.state !== 'running' || !frame.progress || frame.progress === record.run.progress) {
-    return existing ? state : withRun(state, record)
-  }
-  return withRun(state, { ...record, run: { ...record.run, progress: frame.progress } })
+  const next =
+    frame.signal && record.run.state === 'running' ? applySignal(record, frame.signal, at) : record
+  return next === existing ? state : withRun(state, next)
 }
 
 const STATUS_PRIORITY: readonly AgentStatus[] = ['needs-user', 'error', 'working', 'idle']

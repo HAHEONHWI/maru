@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { Message } from '../../shared/assistant'
-import type { ChatEvent, SessionRecord } from './parse'
+import type { AgentFrame, ChatEvent, SessionRecord, StepUpdate } from './parse'
 import {
   briefingNotice,
   initialState,
@@ -45,6 +45,15 @@ const chat = (seq: number, frame: Partial<ChatEvent>, at = 10): AssistantEvent =
   event: { runId: 'r1', sessionKey: DESK, seq, ...frame } as ChatEvent,
 })
 
+const agent = (signal: AgentFrame['signal'], at = 10, runId = 'r1'): AssistantEvent => ({
+  type: 'agent',
+  at,
+  frame: { runId, sessionKey: DESK, agentId: 'chief', signal },
+})
+
+const step = (update: StepUpdate, at = 10, runId = 'r1') =>
+  agent({ kind: 'step', step: update }, at, runId)
+
 const assistantText = (text: string) => ({
   role: 'assistant',
   content: [{ type: 'text', text }],
@@ -77,26 +86,57 @@ describe('run lifecycle', () => {
         progress: null,
         draft: 'Hello there',
         error: null,
+        steps: [],
       },
     ])
   })
 
-  it('shows the status phase and the latest tool title as progress until text streams', () => {
-    const status = fold(initialState, [chat(1, { state: 'status', phase: 'starting_model' })])
-    expect(recentRuns(status)[0]?.progress).toBe('starting model')
+  it('keeps the draft through the empty replace the Gateway sends before the final', () => {
+    const streamed = fold(initialState, [
+      chat(1, { state: 'delta', deltaText: 'Hi there', message: assistantText('Hi there') }),
+      chat(2, { state: 'delta', deltaText: '', replace: true, message: assistantText('') }),
+    ])
+    expect(recentRuns(streamed)[0]).toMatchObject({ state: 'running', draft: 'Hi there' })
 
-    const tool = reduce(status, {
-      type: 'agent',
-      at: 11,
-      frame: { runId: 'r1', sessionKey: DESK, agentId: 'chief', progress: 'Exec date' },
+    const done = reduce(streamed, chat(3, { state: 'final' }, 20))
+    expect(recentRuns(done)[0]).toMatchObject({ state: 'done', draft: 'Hi there' })
+  })
+
+  it('finishes a run seen only through agent events when its lifecycle ends', () => {
+    const state = fold(loaded([session(DESK)]), [
+      agent(null, 5),
+      step({ id: 't1', tool: 'exec', title: 'Exec date', status: 'running' }, 6),
+      agent({ kind: 'end', end: { outcome: 'done', error: null, reply: 'It is Monday.' } }, 9),
+    ])
+    expect(recentRuns(state)).toEqual([
+      expect.objectContaining({
+        runId: 'r1',
+        agentId: 'chief',
+        state: 'done',
+        startedAt: 5,
+        endedAt: 9,
+        progress: null,
+        draft: 'It is Monday.',
+        steps: [expect.objectContaining({ id: 't1', status: 'done', endedAt: 9 })],
+      }),
+    ])
+
+    const late = fold(state, [
+      chat(7, { state: 'final', message: assistantText('It is Monday.') }, 12),
+      step({ id: 't2', tool: 'exec', status: 'running' }, 13),
+    ])
+    expect(recentRuns(late)).toEqual(recentRuns(state))
+  })
+
+  it('marks open steps failed when the run errors or aborts', () => {
+    const aborted = fold(initialState, [
+      step({ id: 't1', tool: 'exec', title: 'Exec sleep 60', status: 'running' }, 5),
+      agent({ kind: 'end', end: { outcome: 'aborted', error: null, reply: null } }, 8),
+    ])
+    expect(recentRuns(aborted)[0]).toMatchObject({
+      state: 'aborted',
+      steps: [{ id: 't1', status: 'error', endedAt: 8 }],
     })
-    expect(recentRuns(tool)[0]?.progress).toBe('Exec date')
-
-    const text = reduce(
-      tool,
-      chat(2, { state: 'delta', deltaText: 'ok', message: assistantText('ok') }),
-    )
-    expect(recentRuns(text)[0]).toMatchObject({ progress: null, draft: 'ok' })
   })
 
   it('ignores replayed frames and anything after the run ends', () => {
@@ -140,6 +180,110 @@ describe('run lifecycle', () => {
       at: 50,
     })
     expect(recentRuns(reloaded)[0]).toMatchObject({ state: 'done', endedAt: 50, progress: null })
+  })
+})
+
+describe('run steps', () => {
+  it('builds steps from tool item start and end frames in call order', () => {
+    const state = fold(initialState, [
+      step({ id: 't1', tool: 'exec', title: 'Exec date', status: 'running' }, 10),
+      step({ id: 't2', tool: 'read', title: 'Read notes.md', status: 'running' }, 11),
+      step({ id: 't1', tool: 'exec', title: 'Exec date', status: 'done' }, 12),
+      step({ id: 't2', tool: 'read', title: 'Read notes.md', status: 'error' }, 13),
+    ])
+    expect(recentRuns(state)[0]?.steps).toEqual([
+      {
+        id: 't1',
+        tool: 'exec',
+        title: 'Exec date',
+        status: 'done',
+        startedAt: 10,
+        endedAt: 12,
+        input: null,
+        output: null,
+      },
+      {
+        id: 't2',
+        tool: 'read',
+        title: 'Read notes.md',
+        status: 'error',
+        startedAt: 11,
+        endedAt: 13,
+        input: null,
+        output: null,
+      },
+    ])
+  })
+
+  it('fills input and output from tool frames whichever arrives first', () => {
+    const itemFirst = fold(initialState, [
+      step({ id: 't1', tool: 'exec', title: 'Exec echo pong', status: 'running' }, 10),
+      step({ id: 't1', tool: 'exec', input: 'echo pong' }, 10),
+      step({ id: 't1', tool: 'exec', output: 'pong', status: 'done' }, 11),
+      step({ id: 't1', tool: 'exec', title: 'Exec echo pong', status: 'done' }, 12),
+    ])
+    const toolFirst = fold(initialState, [
+      step({ id: 't1', tool: 'exec', input: 'echo pong' }, 10),
+      step({ id: 't1', tool: 'exec', title: 'Exec echo pong', status: 'running' }, 10),
+      step({ id: 't1', tool: 'exec', title: 'Exec echo pong', status: 'done' }, 11),
+      step({ id: 't1', tool: 'exec', output: 'pong', status: 'done' }, 12),
+    ])
+    const expected = {
+      id: 't1',
+      tool: 'exec',
+      title: 'Exec echo pong',
+      status: 'done',
+      startedAt: 10,
+      endedAt: 11,
+      input: 'echo pong',
+      output: 'pong',
+    }
+    expect(recentRuns(itemFirst)[0]?.steps).toEqual([expected])
+    expect(recentRuns(toolFirst)[0]?.steps).toEqual([expected])
+  })
+
+  it('shows the latest running step as progress and falls back to the status phase', () => {
+    const status = fold(initialState, [chat(1, { state: 'status', phase: 'starting_model' })])
+    expect(recentRuns(status)[0]?.progress).toBe('starting model')
+
+    const first = reduce(status, step({ id: 't1', title: 'Exec date', status: 'running' }))
+    const second = reduce(first, step({ id: 't2', title: 'Read notes.md', status: 'running' }))
+    expect(recentRuns(second)[0]?.progress).toBe('Read notes.md')
+
+    const secondDone = reduce(second, step({ id: 't2', status: 'done' }))
+    expect(recentRuns(secondDone)[0]?.progress).toBe('Exec date')
+
+    const allDone = reduce(secondDone, step({ id: 't1', status: 'done' }))
+    expect(recentRuns(allDone)[0]?.progress).toBe('starting model')
+
+    const text = reduce(
+      allDone,
+      chat(2, { state: 'delta', deltaText: 'ok', message: assistantText('ok') }),
+    )
+    expect(recentRuns(text)[0]).toMatchObject({ progress: null, draft: 'ok' })
+  })
+
+  it('tracks steps for runs this app did not start', () => {
+    const state = fold(loaded([session(BRIEFING)]), [
+      {
+        type: 'agent',
+        at: 3,
+        frame: {
+          runId: 'cron-run',
+          sessionKey: BRIEFING,
+          agentId: 'brief',
+          signal: { kind: 'step', step: { id: 't1', tool: 'web_search', status: 'running' } },
+        },
+      },
+    ])
+    expect(recentRuns(state)[0]).toMatchObject({
+      runId: 'cron-run',
+      sessionKey: BRIEFING,
+      agentId: 'brief',
+      state: 'running',
+      progress: 'web_search',
+      steps: [{ id: 't1', tool: 'web_search', title: 'web_search', status: 'running' }],
+    })
   })
 })
 
@@ -229,6 +373,7 @@ describe('briefingNotice', () => {
     timestamp: 1,
     attachments: [],
     error: false,
+    tool: null,
     ...overrides,
   })
 
