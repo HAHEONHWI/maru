@@ -16,6 +16,7 @@ import type {
 
 const SECOND = 1000
 const MINUTE = 60 * SECOND
+const HOUR = 60 * MINUTE
 
 function at(daysAgo: number, hour: number, minute: number): number {
   const date = new Date()
@@ -502,46 +503,56 @@ function seedTranscripts(): Record<string, Message[]> {
   }
 }
 
-const routines: Routine[] = [
+let routines: Routine[] = [
   {
     id: 'r-morning',
     name: 'Morning briefing',
     agentId: 'briefing',
     enabled: true,
+    schedule: 'Weekdays at 7:30 AM',
     nextRunAt: at(-1, 7, 30),
     lastStatus: 'ok',
+    sessionKey: 'agent:briefing:cron:morning-today',
   },
   {
     id: 'r-evening',
     name: 'Evening wrap-up',
     agentId: 'briefing',
     enabled: true,
+    schedule: 'Every day at 9:00 PM',
     nextRunAt: at(0, 21, 0),
     lastStatus: 'ok',
+    sessionKey: 'agent:briefing:cron:evening-1',
   },
   {
     id: 'r-weekly',
     name: 'Weekly review',
     agentId: 'chief',
     enabled: true,
+    schedule: 'Fridays at 6:00 PM',
     nextRunAt: at(-3, 18, 0),
     lastStatus: 'ok',
+    sessionKey: null,
   },
   {
     id: 'r-inbox',
     name: 'Inbox triage',
     agentId: 'chief',
     enabled: false,
+    schedule: 'Every day at 8:00 AM',
     nextRunAt: null,
     lastStatus: 'skipped',
+    sessionKey: null,
   },
   {
     id: 'r-trends',
     name: 'Trend digest',
     agentId: 'trends',
     enabled: true,
+    schedule: 'Every day at 9:00 AM',
     nextRunAt: at(-1, 9, 0),
     lastStatus: 'error',
+    sessionKey: 'agent:trends:digest',
   },
 ]
 
@@ -752,6 +763,34 @@ export function createFakeAssistant(): AssistantApi {
       if (subagent?.state === 'running') {
         setSubagent({ ...subagent, state: 'aborted', activity: 'Stopped', endedAt: Date.now() })
       }
+    },
+    async setRoutineEnabled(id, enabled) {
+      const current = routines.find((routine) => routine.id === id)
+      if (!current) return { ok: false, error: `Unknown routine ${id}` }
+      routines = routines.map((routine) =>
+        routine.id === id
+          ? {
+              ...routine,
+              enabled,
+              nextRunAt: enabled ? (routine.nextRunAt ?? Date.now() + HOUR) : null,
+            }
+          : routine,
+      )
+      emit({ type: 'index', index: index() })
+      return { ok: true }
+    },
+    async runRoutine(id) {
+      const routine = routines.find((row) => row.id === id)
+      if (!routine) return { ok: false, error: `Unknown routine ${id}` }
+      routines = routines.map((row) => (row.id === id ? { ...row, lastStatus: 'ok' } : row))
+      emit({ type: 'index', index: index() })
+      return { ok: true }
+    },
+    async openRoutineSession(id) {
+      const routine = routines.find((row) => row.id === id)
+      if (!routine) return { ok: false, error: `Unknown routine ${id}` }
+      if (!routine.sessionKey) return { ok: false, error: 'No session yet for this routine' }
+      return { ok: true, sessionKey: routine.sessionKey }
     },
     subscribe(listener) {
       listeners.add(listener)

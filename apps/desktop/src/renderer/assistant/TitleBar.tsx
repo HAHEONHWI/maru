@@ -1,7 +1,8 @@
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu'
 import { useMemo } from 'react'
 import type { Agent, Session } from '../../shared/assistant'
-import { Avatar } from './Avatar'
+import { useResolvedAppearance } from './agentAppearance'
+import { AgentAvatar } from './Avatar'
 import {
   shortcutLabel,
   useAssistant,
@@ -40,11 +41,13 @@ function ContextSwitcher({
 }) {
   const { store } = useAssistant()
   const container = usePortalContainer()
+  const appearance = useResolvedAppearance(agent?.id ?? '', agent?.name ?? '')
   const view = state.view
   if (!view) return null
 
   const briefings = view.kind === 'briefings'
   const openKey = openSessionKey(state)
+  const agentName = agent ? appearance.displayName : 'Agent'
   const sessions: Session[] = briefings
     ? selectBriefingSessions(state)
     : selectAgentSessions(state, view.agentId)
@@ -62,16 +65,16 @@ function ContextSwitcher({
     <DropdownMenu.Root>
       <DropdownMenu.Trigger
         className="context-chip"
-        aria-label={`${briefings ? 'Briefings' : (agent?.name ?? 'Agent')} chats`}
+        aria-label={`${briefings ? 'Briefings' : agentName} chats`}
       >
         {briefings ? (
           <span className="context-chip-icon">
             <Icon name="inbox" size={14} />
           </span>
         ) : (
-          agent && <Avatar id={agent.id} name={agent.name} emoji={agent.emoji} size="xs" />
+          agent && <AgentAvatar id={agent.id} name={agent.name} size="xs" />
         )}
-        <span className="context-chip-name">{briefings ? 'Briefings' : agent?.name}</span>
+        <span className="context-chip-name">{briefings ? 'Briefings' : agentName}</span>
         {sessionTitle && (
           <>
             <span className="context-chip-sep" aria-hidden="true">

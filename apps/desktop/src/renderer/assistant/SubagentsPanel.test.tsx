@@ -83,6 +83,9 @@ function stubApi() {
     ),
     send: vi.fn(async () => ({ ok: true as const, runId: 'run-2' })),
     abort: vi.fn(async () => undefined),
+    setRoutineEnabled: vi.fn(async () => ({ ok: true as const })),
+    runRoutine: vi.fn(async () => ({ ok: true as const })),
+    openRoutineSession: vi.fn(async () => ({ ok: false as const, error: 'No session yet' })),
     subscribe: vi.fn(() => () => undefined),
   } satisfies AssistantApi
 }
