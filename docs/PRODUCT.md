@@ -14,8 +14,8 @@
 ## v0.2 변경 요약
 
 - 저장소 결정: **홈 서버(Linux)가 기준, 클라이언트는 오프라인 캐시.** Supabase는 기본안에서 제외.
-- Notion(2개 워크스페이스)·chaeyn-brain **전체 대체 + 전체 이전**. Maru가 MCP를 제공해 에이전트가 계속 동작.
-- Google: 개인 Gmail + 학교(dgsw.hs.kr) 두 계정의 **Gmail·Calendar·Drive 전부** 사용.
+- Notion(2개 워크스페이스)·두 번째 뇌(Obsidian + MCP) **전체 대체 + 전체 이전**. Maru가 MCP를 제공해 에이전트가 계속 동작.
+- Google: 개인 Gmail + 학교 Google Workspace 두 계정의 **Gmail·Calendar·Drive 전부** 사용.
 - Web·iOS에서 **원격 작업(홈 서버 터미널 / Claude Code) 필수**.
 - iOS: **SwiftUI 네이티브**, 개인 사용(Xcode 설치 / TestFlight 내부 배포, App Store 심사 없음).
 - **Grok Bot 2주 내 완전 대체 (목표 2026-11-29)** 기준으로 마일스톤 재구성.
@@ -86,8 +86,8 @@ OpenMausBot 코드는 Apache-2.0이라 참고·복사할 수 있어요. 복사�
 |---|---|---|
 | Grok Bot | **대체 (목표 2026-11-29)** | OpenClaw를 커스터마이즈한 AI 비서, Maru의 비서 패널로 표시 (M1) |
 | Notion (워크스페이스 2개) | **전체 대체 + 전체 이전** | 노트·문서·DB 기능. 이전 완료 후 Notion 연결은 읽기 전용 → 해제 (M3) |
-| chaeyn-brain (Obsidian 두 번째 뇌) | **전체 대체 + 전체 이전** | Maru 지식 저장소. 에이전트용 **MCP는 Maru가 제공**해 기존 에이전트가 계속 동작 (M3) |
-| Google (개인 Gmail + 학교 dgsw.hs.kr) | **전부 사용** | Gmail·Calendar·Drive 두 계정. M1은 OpenClaw 도구 경유, M4에 Maru 캘린더 UI |
+| 두 번째 뇌 (Obsidian 볼트 + MCP) | **전체 대체 + 전체 이전** | Maru 지식 저장소. 에이전트용 **MCP는 Maru가 제공**해 기존 에이전트가 계속 동작 (M3) |
+| Google (개인 Gmail + 학교 계정) | **전부 사용** | Gmail·Calendar·Drive 두 계정. M1은 OpenClaw 도구 경유, M4에 Maru 캘린더 UI |
 | Calendar | **대체 (보기)** | Maru 자체 캘린더 뷰 + Google Calendar 양방향 동기화 (M4) |
 | Figma | **연동** | 링크 미리보기, 임베드, Figma MCP |
 | Discord | **연동** | 알림·승인 채널 (OpenClaw 채널 활용) |
@@ -137,7 +137,7 @@ flowchart LR
     FL["flow"]
   end
 
-  EDGE{{"Cloudflare Tunnel + Access<br/>*.chaeyn.com (§5.1)"}}
+  EDGE{{"Cloudflare Tunnel + Access<br/>내 도메인 (§5.1)"}}
 
   D -- "@openclaw/gateway-client (WS)" --> GW
   W & I --> EDGE --> GW & API & TERM
@@ -152,7 +152,7 @@ flowchart LR
 
 - **Maru 앱 ↔ Gateway:** 공개 패키지 `@openclaw/gateway-client`, `@openclaw/gateway-protocol`로 연결해요. 비서 패널의 채팅·승인 프롬프트·세션 기록이 이 경로예요.
 - **Gateway ↔ Maru 플러그인:** Maru 전용 도구(노트 검색/작성, 캘린더 조회/제안, 지식 링크)와 스킬을 플러그인으로 등록해요.
-- **Maru 데이터 서비스:** 노트·지식·캘린더 데이터의 소유자예요. 플러그인과 클라이언트가 같은 API를 써요. 에이전트용 **MCP 엔드포인트**도 여기서 제공해요(chaeyn-brain MCP 대체).
+- **Maru 데이터 서비스:** 노트·지식·캘린더 데이터의 소유자예요. 플러그인과 클라이언트가 같은 API를 써요. 에이전트용 **MCP 엔드포인트**도 여기서 제공해요(기존 두 번째 뇌 MCP 대체).
 - **저장·동기화:** 홈 서버 DB와 파일 저장소에 저장해요. 참고 레포 PKMS의 **Yjs 동기화 개념**은 차용하되, 저장소와 서버는 홈 서버에서 돌려요. 클라이언트는 오프라인 캐시에서 편집하고 재연결 시 병합해요.
 - **원격 터미널 서비스:** 홈 서버의 PTY 세션(Claude Code 포함)을 Web·iOS·Desktop에서 이어서 써요. 세션은 서버에 남아 연결이 끊겨도 유지돼요.
 - **Google:** M1에서는 OpenClaw 도구(예: gog CLI, 가정)로 두 계정의 Gmail·Calendar·Drive를 써요. 토큰은 홈 서버만 가져요.
@@ -162,9 +162,9 @@ flowchart LR
 **결정 (2026-11-15):** 앱 트래픽은 **Cloudflare Tunnel + Cloudflare Access**로, SSH·관리 화면은 **Tailscale**로 나눠요.
 
 - **이유:** Tunnel은 서버가 Cloudflare로 직접 바깥 연결(포트 7844)을 맺고, 클라이언트는 일반 HTTPS 주소로 접속해요. 그래서 **클라이언트나 서버에서 Tailscale을 꺼도 계속 동작**해요. 두 도구가 충돌한다는 공식 문서상 사례도 없어요.
-- **서브도메인 (가정):** `maru.chaeyn.com`(앱 웹·API), `gateway.chaeyn.com`(OpenClaw Gateway), `ssh.chaeyn.com`(Tailscale 꺼졌을 때 쓰는 SSH 비상 경로, 선택).
+- **서브도메인 (가정):** `maru.<내 도메인>`(앱 웹·API), `gateway.<내 도메인>`(OpenClaw Gateway), `ssh.<내 도메인>`(Tailscale 꺼졌을 때 쓰는 SSH 비상 경로, 선택).
 - **인증:** 브라우저는 Access 이메일 로그인, iOS·Desktop은 기기별 **서비스 토큰**(Keychain / Electron main 프로세스에만 보관, 기기 분실 시 개별 폐기). Access의 strict service token 모드를 켜요. 서버는 `Cf-Access-Jwt-Assertion` JWT를 검증하고, **Gateway 자체 토큰 인증도 그대로 켜 둬요**(이중 잠금).
-- **서버 쪽 규칙:** 앱과 Gateway는 `127.0.0.1`에만 바인딩하고 Tunnel로만 노출해요. 서버는 exit node를 쓰지 않아요(현재 `RouteAll=false`, 확인함). Funnel은 쓰지 않아요. Gateway 호스트명에 WAF/rate-limit 규칙 1개.
+- **서버 쪽 규칙:** 앱과 Gateway는 `127.0.0.1`에만 바인딩하고 Tunnel로만 노출해요. 서버는 exit node를 쓰지 않아요(확인함). Funnel은 쓰지 않아요. Gateway 호스트명에 WAF/rate-limit 규칙 1개.
 - **원격 터미널:** Access 뒤의 WebSocket으로만 열고, 세션 시작을 감사 기록에 남겨요.
 - **알아둘 제약:** Cloudflare가 TLS를 끝단에서 풀기 때문에 트래픽 평문을 볼 수 있어요. 응답 대기 125초 제한(스트리밍은 계속 바이트를 보내면 괜찮음), 요청 본문 100MB 제한, WebSocket은 20~30초 ping으로 유지하고 재연결을 구현해요. 무료 Zero Trust 좌석 수는 대시보드에서 확인 필요(가정: 50).
 - **근거:** Cloudflare Tunnel·Access·서비스 토큰·연결 제한 공식 문서, Tailscale exit node·Linux DNS·Funnel 문서 (2026-11-15 조사).
@@ -263,7 +263,7 @@ Grok Bot을 먼저 끊는 게 가장 큰 일상 효과라서, 첫 2주는 비서
 | **M1 Grok Bot 대체** | Grok Bot 사용 중지 | Desktop 비서 패널(OpenClaw Gateway 연결: 채팅, 세션 기록) / **아침 브리핑 + 정기 루틴** 동작 / **Gmail·Calendar·Drive 2계정**을 비서가 OpenClaw 도구로 조회·초안 작성 / **승인 요청이 패널과 Discord 양쪽**에 오고 처리 결과가 감사 기록에 남음 / **메모리·프로필** 보기·수정 / **돌고 있는 일(채팅 실행·서브에이전트·백그라운드 실행)을 패널에서 실시간으로 보고 멈추거나 지시** (§4.9) / 3일 연속 Grok Bot 없이 생활 | **2026-11-29** |
 | **P 공개 알파** | 레포 공개, 첫 외부 사용자 | §11 체크리스트 중 공개 차단 항목 완료(**git 기록 개인 데이터 스캔** 포함) / 한 줄 설치 + 설정 없는 첫 실행으로 비서 패널까지 동작 / 한국어·영어 README + 실시간 작업 보기 데모 GIF / 첫 `0.x` 공개 릴리스 | M1 완료 직후 (가정) |
 | **M2 Desktop 작업 공간** | 매일 여는 앱 | 타일 패인 + 레이아웃 복원 / 터미널 패인(로컬 + 홈 서버 원격)에서 Claude Code 실행·세션 유지 / 브라우저 패인 / 명령 팔레트 | — |
-| **M3 노트·지식 + 이전** | Notion·chaeyn-brain 완전 대체 | 홈 서버 저장 + Yjs 동기화 + 오프라인 캐시 / Markdown 편집·링크·검색·DB형 컬렉션 / MCP 엔드포인트로 기존 에이전트가 읽고 씀 / **Notion 2개 워크스페이스·chaeyn-brain 전체 이전** + 누락 검증 보고서 / Notion·chaeyn-brain 연결 해제 | — |
+| **M3 노트·지식 + 이전** | Notion·두 번째 뇌 완전 대체 | 홈 서버 저장 + Yjs 동기화 + 오프라인 캐시 / Markdown 편집·링크·검색·DB형 컬렉션 / MCP 엔드포인트로 기존 에이전트가 읽고 씀 / **Notion 2개 워크스페이스·두 번째 뇌 전체 이전** + 누락 검증 보고서 / Notion·두 번째 뇌 연결 해제 | — |
 | **M4 캘린더 UI** | Calendar 대체 | 일/주/월 뷰 / Google Calendar 2계정 양방향 동기화 / 비서 일정 제안 → 승인 → 반영 | — |
 | **M5 Web** | 어디서나 접근 | 비서 패널·노트·캘린더가 웹에서 동작 / **원격 터미널로 홈 서버 Claude Code 사용** / §5.1에서 정한 경로로 인증된 외부 접근 (Tailscale 꺼진 상태 포함) | — |
 | **M6 iOS (SwiftUI)** | 모바일 | 비서(음성 포함)·승인 알림 처리 / 빠른 메모·읽기 / 캘린더 / **원격 터미널로 Claude Code 사용** / Xcode 설치 또는 TestFlight 내부 배포 | — |
@@ -310,7 +310,7 @@ v0.1의 저장소, 로컬/서버 기준, 외부 접근 방식, 이전 범위, iO
 | # | 질문 | 선택지 | 제안 (가정) | 언제까지 |
 |---|---|---|---|---|
 | 1 | 외부 접근 서브도메인·Access 정책 세부 | §5.1 제안대로 / 변경 | 방식은 **결정됨**(Tunnel + Access, Tailscale은 관리용). 서브도메인 이름과 SSH 비상 경로 사용 여부만 확인 | M1 (원격 사용 시작 전) |
-| 2 | 이전 도구·방식 | Notion API 내보내기 → 변환 스크립트 / Notion Markdown export / 혼합 · chaeyn-brain은 Obsidian 볼트 직접 가져오기 | DB 속성·관계·첨부·내부 링크 보존 방법, 두 워크스페이스 중복 처리, 검증(문서 수·링크 깨짐) 기준 정하기 | M3 시작 전 |
+| 2 | 이전 도구·방식 | Notion API 내보내기 → 변환 스크립트 / Notion Markdown export / 혼합 · 두 번째 뇌는 Obsidian 볼트 직접 가져오기 | DB 속성·관계·첨부·내부 링크 보존 방법, 두 워크스페이스 중복 처리, 검증(문서 수·링크 깨짐) 기준 정하기 | M3 시작 전 |
 | 3 | 홈 서버 DB 엔진·백업 | Postgres / SQLite · 외부 백업 위치(R2 등) | 가정: Postgres + 파일 저장소, 암호화된 외부 백업 | M3 시작 전 |
 | 4 | 메모리·프로필 저장 위치 | OpenClaw 메모리 파일 그대로 / Maru DB로 이전 | M1은 OpenClaw 메모리를 패널에서 보기·수정, M3에서 재검토 | M1 |
 | 5 | 공개 이름·패키지명 | `maru` 유지 + 스코프 패키지 / 다른 공개명 | §11 참고 | M7 |
