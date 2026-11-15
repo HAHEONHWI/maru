@@ -95,6 +95,19 @@ export function startAssistant(
       ? service.saveMemory(input)
       : { ok: false, code: 'error', reason: 'Invalid memory save request' }
   })
+  ipcMain.handle(ASSISTANT_CHANNELS.setRoutineEnabled, (_event, id: unknown, enabled: unknown) =>
+    typeof id === 'string' && typeof enabled === 'boolean'
+      ? service.setRoutineEnabled(id, enabled)
+      : { ok: false, error: 'Invalid routine toggle' },
+  )
+  ipcMain.handle(ASSISTANT_CHANNELS.runRoutine, (_event, id: unknown) =>
+    typeof id === 'string' ? service.runRoutine(id) : { ok: false, error: 'Invalid routine id' },
+  )
+  ipcMain.handle(ASSISTANT_CHANNELS.openRoutineSession, (_event, id: unknown) =>
+    typeof id === 'string'
+      ? service.openRoutineSession(id)
+      : { ok: false, error: 'Invalid routine id' },
+  )
 
   connection.onConfigChange(() => service.reconnect())
   service.start()

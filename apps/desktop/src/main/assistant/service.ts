@@ -6,7 +6,9 @@ import {
   type AssistantIndex,
   type AssistantPush,
   type Message,
+  type OpenRoutineResult,
   type OutgoingFile,
+  type RoutineActionResult,
   type Run,
   type SendInput,
   type SendResult,
@@ -16,10 +18,12 @@ import type { MemorySaveInput, MemorySaveResult, MemorySnapshot } from '../../sh
 import { backoffDelay } from '../connection/backoff'
 import { loadAgentMemory, saveAgentMemory } from './memory'
 import {
+  formatGatewayError,
   parseAgentFrame,
   parseAgents,
   parseChatEvent,
   parseHistory,
+  parseRoutineRunSessionKey,
   parseRoutines,
   parseSessionChange,
   parseSessionMessage,
@@ -70,6 +74,9 @@ export type AssistantService = {
   abort(sessionKey: string): Promise<void>
   loadMemory(agentId: string): Promise<MemorySnapshot | { error: string }>
   saveMemory(input: MemorySaveInput): Promise<MemorySaveResult>
+  setRoutineEnabled(id: string, enabled: boolean): Promise<RoutineActionResult>
+  runRoutine(id: string): Promise<RoutineActionResult>
+  openRoutineSession(id: string): Promise<OpenRoutineResult>
   /** Drops the current connection and connects again with fresh settings. */
   reconnect(): void
   close(): Promise<void>
@@ -158,6 +165,12 @@ export function createAssistantService(deps: AssistantServiceDeps): AssistantSer
     }
   }
 
+  const refreshRoutines = async (gateway: GatewayBridge) => {
+    const routines = parseRoutines(await gateway.request('cron.list', { includeDisabled: true }))
+    dispatch({ type: 'routines-loaded', routines })
+    return routines
+  }
+
   const loadIndex = async (gateway: GatewayBridge) => {
     const [agents, sessions, routines] = await Promise.all([
       gateway.request('agents.list', {}),
@@ -176,6 +189,31 @@ export function createAssistantService(deps: AssistantServiceDeps): AssistantSer
       routines: parseRoutines(routines),
       at: deps.clock.now(),
     })
+  }
+
+  const resolveRoutineSession = async (
+    gateway: GatewayBridge,
+    id: string,
+  ): Promise<OpenRoutineResult> => {
+    const routine = state.routines.find((row) => row.id === id)
+    if (!routine) return { ok: false, error: `Unknown routine ${id}` }
+    if (routine.sessionKey) return { ok: true, sessionKey: routine.sessionKey }
+
+    try {
+      const fromRuns = parseRoutineRunSessionKey(
+        await gateway.request('cron.runs', { id, scope: 'job', limit: 1 }),
+      )
+      if (fromRuns) return { ok: true, sessionKey: fromRuns }
+    } catch (error) {
+      return { ok: false, error: formatGatewayError(error, 'cron.runs') }
+    }
+
+    const marker = `:cron:${id}`
+    const matched = [...state.sessions.values()].find(
+      (session) => session.key.includes(marker) || session.key.endsWith(`:${id}`),
+    )
+    if (matched) return { ok: true, sessionKey: matched.key }
+    return { ok: false, error: 'No session yet for this routine' }
   }
 
   const loadSubagents = async (gateway: GatewayBridge, parentKey: string) => {
@@ -399,6 +437,35 @@ export function createAssistantService(deps: AssistantServiceDeps): AssistantSer
         return { ok: false, code: 'error', reason: 'Not connected to the Gateway' }
       }
       return saveAgentMemory(gateway, input, scopes)
+    },
+    async setRoutineEnabled(id, enabled) {
+      const gateway = live
+      if (!gateway) return { ok: false, error: 'Not connected to the Gateway' }
+      try {
+        await gateway.request('cron.update', { id, patch: { enabled } })
+        await refreshRoutines(gateway)
+        return { ok: true }
+      } catch (error) {
+        return { ok: false, error: formatGatewayError(error, 'cron.update') }
+      }
+    },
+    async runRoutine(id) {
+      const gateway = live
+      if (!gateway) return { ok: false, error: 'Not connected to the Gateway' }
+      try {
+        await gateway.request('cron.run', { id, mode: 'force' })
+        await refreshRoutines(gateway).catch((error: unknown) => {
+          log(`routine refresh after run failed: ${errorMessage(error)}`)
+        })
+        return { ok: true }
+      } catch (error) {
+        return { ok: false, error: formatGatewayError(error, 'cron.run') }
+      }
+    },
+    async openRoutineSession(id) {
+      const gateway = live
+      if (!gateway) return { ok: false, error: 'Not connected to the Gateway' }
+      return resolveRoutineSession(gateway, id)
     },
     reconnect() {
       if (closed) return
