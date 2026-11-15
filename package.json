@@ -14,5 +14,8 @@
     "lint": "npm run lint --workspaces --if-present",
     "test": "npm run test --workspaces --if-present",
     "build": "npm run build --workspaces --if-present"
+  },
+  "allowScripts": {
+    "fsevents@2.3.3": true
   }
 }
