@@ -283,9 +283,9 @@ v0.1의 저장소, 로컬/서버 기준, 외부 접근 방식, 이전 범위, iO
 | 영역 | 규칙 |
 |---|---|
 | 커밋 | [Conventional Commits](https://www.conventionalcommits.org/) (`feat(scope): …`, `fix:`, `docs:`, `chore:` …). 한 커밋 = 한 논리적 변경 |
-| 브랜치 | `main`은 보호(직접 push 금지, PR + CI 통과 필수, 선형 기록). 작업 브랜치 `type/짧은-설명` |
+| 브랜치 | `main`은 보호(직접 push 금지, PR + CI 통과 필수). 작업 브랜치 `type/짧은-설명` |
 | 이슈 | 템플릿 3종(버그·기능·작업) + 라벨(`type:*`, `area:*`, `priority:*`, `milestone` 연결). 모든 PR은 이슈에 연결 |
-| PR | PR 템플릿(무엇·왜·검증·스크린샷), **squash merge**, PR 제목 = Conventional Commit 형식 |
+| PR | PR 템플릿(무엇·왜·검증·스크린샷), **merge commit**(브랜치 커밋을 그대로 main에 남김, squash·rebase 금지), PR 제목 = Conventional Commit 형식 |
 | CI | GitHub Actions: PR 제목 검사, typecheck·lint·test·build (Desktop부터, Web·iOS는 해당 마일스톤에 추가). 실패 시 머지 불가 |
 | 릴리스 | release-please로 CHANGELOG·버전·태그 자동화 |
 | 의존성 | Dependabot(npm·GitHub Actions) 주간 업데이트. OpenClaw 패키지는 수동으로 Gateway와 함께 올림(§7) |

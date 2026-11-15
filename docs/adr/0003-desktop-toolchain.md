@@ -1,0 +1,23 @@
+# 0003. Desktop toolchain
+
+- Status: accepted
+- Date: 2026-11-15
+
+## Context
+
+M0 needs an empty Electron app that runs on macOS arm64 and Linux, plus CI that runs typecheck, lint, test, and build (PRODUCT.md §8, §13). The reference repository uses electron-vite. The renderer must never see secrets (PRODUCT.md §4.4).
+
+## Decision
+
+1. **Monorepo:** npm workspaces (`apps/*`, `packages/*`) with one root `package-lock.json`. Node 24 or later.
+2. **Desktop stack:** Electron (latest stable), electron-vite, React 19, TypeScript in strict mode.
+3. **Quality tools:** ESLint 9 flat config with typescript-eslint, Prettier, Vitest.
+4. **TypeScript version:** pinned to 6.0.x, because typescript-eslint 8 supports TypeScript below 6.1 only.
+5. **Renderer security baseline:** `contextIsolation: true`, `nodeIntegration: false`, `sandbox: true`. The renderer reaches the main process only through a typed preload bridge (`window.maru`). The bridge exposes no secrets, tokens, or Node APIs.
+6. **Module format:** the desktop package stays CommonJS, because a sandboxed preload script cannot be an ES module.
+
+## Consequences
+
+- The root scripts `typecheck`, `lint`, `test`, and `build` run in each workspace that defines them. New packages join CI when they add these scripts.
+- Upgrading TypeScript past 6.0 waits for typecheck support in typescript-eslint.
+- Each new capability for the renderer is a new, typed bridge method. Secrets stay in the main process.

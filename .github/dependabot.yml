@@ -6,4 +6,23 @@ updates:
       interval: weekly
     commit-message:
       prefix: chore(deps)
-  # npm is added when the first package.json lands (M0).
+    groups:
+      github-actions:
+        patterns: ["*"]
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+    commit-message:
+      prefix: chore(deps)
+    groups:
+      npm:
+        patterns: ["*"]
+    ignore:
+      - dependency-name: "@openclaw/*"
+      - dependency-name: typescript
+        update-types: ["version-update:semver-minor", "version-update:semver-major"]
+      - dependency-name: eslint
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "@eslint/js"
+        update-types: ["version-update:semver-major"]

@@ -8,8 +8,8 @@ Thanks for your interest! Maru is currently a personal project in early developm
 2. **Spec first.** Non-trivial features start with a spec in `docs/specs/`. Architecture decisions get an ADR in `docs/adr/`.
 3. **Branch.** `type/short-description`, e.g. `feat/assistant-panel`.
 4. **Commit** using [Conventional Commits](https://www.conventionalcommits.org/): `feat(assistant): stream replies`, `fix(sync): …`, `docs: …`, `chore: …`.
-5. **Open a PR** using the template. The PR title must also follow Conventional Commits; it becomes the squash-merge commit.
-6. **CI must pass.** `main` is protected; merges are squash-only.
+5. **Open a PR** using the template. The PR title must also follow Conventional Commits; it becomes the merge commit title.
+6. **CI must pass.** `main` is protected; PRs land as merge commits so every branch commit stays in history (squash and rebase are disabled).
 
 ## Labels
 
