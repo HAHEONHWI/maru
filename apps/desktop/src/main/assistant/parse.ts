@@ -1,5 +1,6 @@
 import type { BridgeStatus, reduceReply } from '@chaeyn/maru-openclaw-bridge/core'
 import { problemFromStatus } from '../connection/problem'
+import { parseSessionSettings } from './controls'
 import type {
   AttachmentInfo,
   ConnectionState,
@@ -705,7 +706,12 @@ export function toConnection(status: BridgeStatus, deviceId: string): Connection
     case 'connecting':
       return { kind: 'connecting' }
     case 'connected':
-      return { kind: 'connected', serverVersion: status.serverVersion }
+      return {
+        kind: 'connected',
+        serverVersion: status.serverVersion,
+        scopes: status.scopes,
+        methods: status.methods,
+      }
     case 'reconnecting':
       return { kind: 'reconnecting', retryInMs: null, problem: problemFromStatus(status) }
     case 'pairing-required':
@@ -737,12 +743,15 @@ export function parseSendInput(raw: unknown): SendInput | null {
   if (!files.every(isOutgoingFile)) return null
   const replyToId = str(raw.replyToId)
   const replaceId = str(raw.replaceId)
+  const newSession = raw.newSession === undefined ? undefined : parseSessionSettings(raw.newSession)
+  if (newSession === null) return null
   return {
     sessionKey,
     text,
     files,
     ...(replyToId ? { replyToId } : {}),
     ...(replaceId ? { replaceId } : {}),
+    ...(newSession ? { newSession } : {}),
   }
 }
 

@@ -15,6 +15,13 @@ import {
   type Session,
   type Subagent,
 } from '../../shared/assistant'
+import type {
+  ControlsTarget,
+  ControlsView,
+  PatchResult,
+  SessionSettings,
+  SettingsPatch,
+} from '../../shared/session-settings'
 import { promptFor, quoteMarkdown, truncateAt } from './messages'
 import {
   createLocalReactionStore,
@@ -590,6 +597,8 @@ export type AssistantStore = {
   regenerate(messageId: string): Promise<void>
   /** Adds the user's `emoji` reaction to a message in the open conversation, or removes it. */
   react(messageId: string, emoji: string): Promise<void>
+  controls(target: ControlsTarget): Promise<ControlsView>
+  patchSession(sessionKey: string, patch: SettingsPatch): Promise<PatchResult>
   /** Stops the run in `sessionKey`, or in the open conversation when it is omitted. */
   abort(sessionKey?: string): Promise<void>
   setRoutineEnabled(id: string, enabled: boolean): Promise<RoutineActionResult>
@@ -607,6 +616,8 @@ export type SendOptions = {
   attachments?: Message['attachments']
   /** Forwarded to Gateway `chat.send` (Send now uses `interrupt`). */
   queueMode?: ChatQueueMode
+  /** Overrides for a new chat. Applied only when this send starts the chat. */
+  newSession?: SessionSettings
 }
 
 function browserStorage(): Storage | null {
@@ -726,9 +737,12 @@ export function createAssistantStore(
       )
       return unsubscribe
     },
+    controls: (target) => api.controls(target),
+    patchSession: (sessionKey, patch) => api.patchSession(sessionKey, patch),
     async send(text, files, target, options = {}) {
       const view = state.view
       if (!view) return
+      const startsChat = !target && !view.session
       const sessionKey =
         target ?? view.session?.key ?? (view.kind === 'agent' ? mintSessionKey(view.agentId) : null)
       if (!sessionKey) return
@@ -766,6 +780,7 @@ export function createAssistantStore(
           ...(linked ? { replyToId: linked } : {}),
           ...(replaceId ? { replaceId } : {}),
           ...(options.queueMode ? { queueMode: options.queueMode } : {}),
+          ...(startsChat && options.newSession ? { newSession: options.newSession } : {}),
         })
         delivery = result.ok ? { state: 'delivered' } : { state: 'failed', error: result.error }
       } catch (error) {

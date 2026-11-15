@@ -1,8 +1,11 @@
-import { useEffect, useMemo, useRef, useState, type DragEvent } from 'react'
+import { useEffect, useMemo, useRef, useState, type ComponentProps, type DragEvent } from 'react'
 import type { Agent, ConnectionState, Message } from '../../shared/assistant'
+import type { SessionSettings } from '../../shared/session-settings'
 import { useResolvedAppearance } from './agentAppearance'
 import { AgentAvatar } from './Avatar'
+import { ModelControls, PermissionControl } from './ChatControls'
 import { Composer, type ComposerHandle, type ComposerIntent } from './Composer'
+import { useChatControls } from './useChatControls'
 import { PAIRING_TITLE, statusSummary } from './connection'
 import { ProblemDetail } from './ProblemDetail'
 import { useAssistant, useAssistantState, useNow } from './context'
@@ -149,6 +152,32 @@ function BriefingInbox({ state, now }: { state: AssistantState; now: number }) {
         )}
       </div>
     </div>
+  )
+}
+
+type ChatComposerProps = Omit<
+  ComponentProps<typeof Composer>,
+  'placeholder' | 'leading' | 'trailing' | 'notice' | 'onSend'
+> & {
+  agent: Agent | null
+  sessionKey: string | null
+  connection: ConnectionState
+  onSend(text: string, files: File[], newSession: SessionSettings): void
+}
+
+/** The conversation's composer with this chat's model, effort, and permission controls. */
+function ChatComposer({ agent, sessionKey, connection, onSend, ...props }: ChatComposerProps) {
+  const controls = useChatControls(agent?.id ?? null, sessionKey, connection)
+  const name = agent?.name ?? 'agent'
+  return (
+    <Composer
+      {...props}
+      placeholder={`Message ${name}`}
+      leading={agent && <PermissionControl model={controls} agentName={name} />}
+      trailing={agent && <ModelControls model={controls} />}
+      notice={controls.error}
+      onSend={(text, files) => onSend(text, files, controls.settings)}
+    />
   )
 }
 
@@ -345,18 +374,20 @@ export function Conversation({ onOpenConnection }: { onOpenConnection(): void })
               }}
             />
           )}
-          <Composer
+          <ChatComposer
             key={conversationId}
             ref={composer}
-            placeholder={`Message ${agent?.name ?? 'agent'}`}
+            agent={agent}
+            sessionKey={view.session?.kind === 'existing' ? view.session.key : null}
+            connection={state.index.connection}
             running={running}
             disabled={!connected}
-            onSend={(text, files) => {
+            onSend={(text, files, newSession) => {
               if (running && openKey) {
                 messageQueueStore.enqueue(openKey, text, files)
                 return
               }
-              void store.send(text, files, undefined, sendOptions(compose))
+              void store.send(text, files, undefined, { ...sendOptions(compose), newSession })
             }}
             onAbort={() => void store.abort()}
             intent={composerIntent(compose)}

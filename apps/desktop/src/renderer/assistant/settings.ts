@@ -1,3 +1,5 @@
+import { isPermissionMode, NO_OVERRIDES, type SessionSettings } from '../../shared/session-settings'
+
 export type ThemePreference = 'system' | 'light' | 'dark'
 
 export type Appearance = { theme: ThemePreference; accent: string }
@@ -94,5 +96,47 @@ export const appearanceStore = {
     const onChange = () => apply(appearanceStore.get())
     query?.addEventListener('change', onChange)
     return () => query?.removeEventListener('change', onChange)
+  },
+}
+
+const CHAT_DEFAULTS_KEY = 'maru.chatDefaults'
+
+function loadChatDefaults(): SessionSettings {
+  try {
+    const raw = window.localStorage.getItem(CHAT_DEFAULTS_KEY)
+    const value: unknown = raw ? JSON.parse(raw) : null
+    if (typeof value !== 'object' || value === null) return NO_OVERRIDES
+    const { model, thinkingLevel, permissionMode } = value as Record<string, unknown>
+    return {
+      model: typeof model === 'string' ? model : null,
+      thinkingLevel: typeof thinkingLevel === 'string' ? thinkingLevel : null,
+      permissionMode: isPermissionMode(permissionMode) ? permissionMode : null,
+    }
+  } catch {
+    return NO_OVERRIDES
+  }
+}
+
+let chatDefaults: SessionSettings | null = null
+const chatDefaultsListeners = new Set<() => void>()
+
+/** What a new chat starts with. Null fields follow the agent's own default on the Gateway. */
+export const chatDefaultsStore = {
+  get(): SessionSettings {
+    chatDefaults ??= loadChatDefaults()
+    return chatDefaults
+  },
+  set(next: SessionSettings): void {
+    chatDefaults = next
+    try {
+      window.localStorage.setItem(CHAT_DEFAULTS_KEY, JSON.stringify(next))
+    } catch {
+      // Storage can be unavailable; the choice still applies until the app closes.
+    }
+    for (const listener of chatDefaultsListeners) listener()
+  },
+  subscribe(listener: () => void): () => void {
+    chatDefaultsListeners.add(listener)
+    return () => chatDefaultsListeners.delete(listener)
   },
 }

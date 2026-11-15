@@ -1,31 +1,114 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import type { AssistantApi } from '../../shared/assistant'
+import { NO_OVERRIDES, type ControlsView } from '../../shared/session-settings'
+import { AssistantContext } from './context'
+import { chatDefaultsStore } from './settings'
 import { SettingsModal } from './SettingsModal'
+import { createAssistantStore } from './store'
 import { UiProvider } from './ui'
 
-afterEach(cleanup)
+afterEach(() => {
+  cleanup()
+  chatDefaultsStore.set(NO_OVERRIDES)
+})
 
-function renderSettings() {
+const VIEW: ControlsView = {
+  models: [
+    {
+      ref: 'acme/model-a',
+      name: 'Model A',
+      unavailable: null,
+      thinkingLevels: [{ id: 'high', label: 'high' }],
+      thinkingDefault: null,
+    },
+  ],
+  settings: NO_OVERRIDES,
+  defaults: {
+    model: 'acme/model-a',
+    thinkingLevel: null,
+    thinkingLevels: [],
+    permissionMode: null,
+  },
+}
+
+function api(scopes: string[]): AssistantApi {
+  return {
+    snapshot: vi.fn(async () => ({
+      index: {
+        connection: {
+          kind: 'connected' as const,
+          serverVersion: 'test',
+          scopes,
+          methods: ['models.list', 'sessions.patch'],
+        },
+        agents: [
+          {
+            id: 'chief',
+            name: 'Chief',
+            emoji: null,
+            isDefault: true,
+            status: 'idle' as const,
+            unread: 0,
+          },
+        ],
+        sessions: [],
+        routines: [],
+      },
+      runs: [],
+      subagents: [],
+    })),
+    openSession: vi.fn(async () => []),
+    readSession: vi.fn(async () => []),
+    send: vi.fn(async () => ({ ok: true as const, runId: 'r' })),
+    abort: vi.fn(async () => undefined),
+    react: vi.fn(async () => ({ ok: true as const, reactions: [] })),
+    listReactions: vi.fn(async () => ({})),
+    setRoutineEnabled: vi.fn(async () => ({ ok: true as const })),
+    updateRoutineSchedule: vi.fn(async () => ({ ok: true as const })),
+    runRoutine: vi.fn(async () => ({ ok: true as const })),
+    openRoutineSession: vi.fn(async () => ({ ok: false as const, error: 'No session yet' })),
+    controls: vi.fn(async () => VIEW),
+    patchSession: vi.fn(async () => ({ ok: true as const, view: VIEW })),
+    subscribe: vi.fn(() => () => undefined),
+  }
+}
+
+async function renderSettings(scopes = ['operator.read', 'operator.write']) {
+  const store = createAssistantStore(api(scopes))
+  store.start()
   render(
-    <UiProvider container={null}>
-      <SettingsModal
-        section="general"
-        versions={null}
-        connection={null}
-        onSectionChange={vi.fn()}
-        onClose={vi.fn()}
-      />
-    </UiProvider>,
+    <AssistantContext.Provider
+      value={{
+        store,
+        platform: 'linux',
+        versions: null,
+        hasApprovals: false,
+        connection: null,
+        memory: null,
+      }}
+    >
+      <UiProvider container={null}>
+        <SettingsModal
+          section="general"
+          versions={null}
+          connection={null}
+          onSectionChange={vi.fn()}
+          onClose={vi.fn()}
+        />
+      </UiProvider>
+    </AssistantContext.Provider>,
   )
+  await act(async () => undefined)
 }
 
 const root = document.documentElement
 const savedAppearance = () => JSON.parse(window.localStorage.getItem('maru.appearance') ?? 'null')
 
 describe('SettingsModal', () => {
-  it('switches the theme on <html> and remembers the choice', () => {
-    renderSettings()
+  it('switches the theme on <html> and remembers the choice', async () => {
+    await renderSettings()
 
     fireEvent.click(screen.getByRole('radio', { name: 'Light' }))
     expect(root.dataset['theme']).toBe('light')
@@ -36,21 +119,21 @@ describe('SettingsModal', () => {
     expect(savedAppearance()).toMatchObject({ theme: 'dark' })
   })
 
-  it('follows the OS color scheme when set to System', () => {
+  it('follows the OS color scheme when set to System', async () => {
     vi.stubGlobal('matchMedia', (query: string) => ({
       matches: query === '(prefers-color-scheme: dark)' ? false : true,
       addEventListener: vi.fn(),
       removeEventListener: vi.fn(),
     }))
-    renderSettings()
+    await renderSettings()
 
     fireEvent.click(screen.getByRole('radio', { name: 'System' }))
     expect(root.dataset['theme']).toBe('light')
     vi.unstubAllGlobals()
   })
 
-  it('applies a swatch or a valid custom hex as the accent', () => {
-    renderSettings()
+  it('applies a swatch or a valid custom hex as the accent', async () => {
+    await renderSettings()
 
     fireEvent.click(screen.getByRole('radio', { name: 'Green' }))
     expect(root.style.getPropertyValue('--accent')).toBe('#3fbf7f')
@@ -62,5 +145,27 @@ describe('SettingsModal', () => {
     fireEvent.change(hex, { target: { value: '#FF8800' } })
     expect(root.style.getPropertyValue('--accent')).toBe('#ff8800')
     expect(savedAppearance()).toMatchObject({ accent: '#ff8800' })
+  })
+
+  it('saves a default permission for new chats and blocks full access without the admin scope', async () => {
+    await renderSettings()
+    const cards = screen.getByRole('radiogroup', { name: 'Permissions' })
+
+    fireEvent.click(within(cards).getByRole('radio', { name: /Ask first/ }))
+    expect(chatDefaultsStore.get().permissionMode).toBe('guarded')
+
+    const full = within(cards).getByRole('radio', { name: /Full access/ })
+    expect(full).toHaveProperty('disabled', true)
+    expect(full.textContent).toContain('needs the operator.admin scope')
+  })
+
+  it('asks before making full access the default', async () => {
+    await renderSettings(['operator.admin'])
+    const cards = screen.getByRole('radiogroup', { name: 'Permissions' })
+
+    fireEvent.click(within(cards).getByRole('radio', { name: /Full access/ }))
+    expect(chatDefaultsStore.get().permissionMode).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Allow full access' }))
+    expect(chatDefaultsStore.get().permissionMode).toBe('full')
   })
 })

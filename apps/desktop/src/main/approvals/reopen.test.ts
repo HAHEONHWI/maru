@@ -6,7 +6,12 @@ const PAIRING: BridgeStatus = {
   kind: 'pairing-required',
   pairing: { requestId: 'req-1', deviceId: null, requestedScopes: ['operator.approvals'] },
 }
-const CONNECTED: BridgeStatus = { kind: 'connected', scopes: [], serverVersion: '2026.11.3' }
+const CONNECTED: BridgeStatus = {
+  kind: 'connected',
+  scopes: [],
+  methods: [],
+  serverVersion: '2026.11.3',
+}
 const PAUSED: BridgeStatus = { kind: 'paused', detailCode: 'AUTH_TOKEN_MISMATCH', reason: 'x' }
 
 type FakeLink = Link & { closed: boolean; emit(status: BridgeStatus): void }

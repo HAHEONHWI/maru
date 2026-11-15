@@ -5,6 +5,7 @@ import {
   useState,
   type ClipboardEvent,
   type KeyboardEvent,
+  type ReactNode,
   type Ref,
 } from 'react'
 import { MAX_ATTACHMENT_BYTES } from '../../shared/assistant'
@@ -30,6 +31,12 @@ type Props = {
   running: boolean
   /** Blocks sending (for example while the Gateway is offline); typing and attaching still work. */
   disabled: boolean
+  /** Bottom-row controls after Attach, such as the permission menu. */
+  leading?: ReactNode
+  /** Bottom-row controls before Voice and Send, such as the model and effort menus. */
+  trailing?: ReactNode
+  /** A problem from the controls, shown with attachment errors above the box. */
+  notice?: string | null
   onSend(text: string, files: File[]): void
   onAbort(): void
   intent?: ComposerIntent | null
@@ -46,6 +53,9 @@ export function Composer({
   compact = false,
   running,
   disabled,
+  leading,
+  trailing,
+  notice,
   onSend,
   onAbort,
   intent = null,
@@ -156,9 +166,9 @@ export function Composer({
         send()
       }}
     >
-      {error && (
+      {(error ?? notice) && (
         <p className="composer-error" role="alert">
-          {error}
+          {error ?? notice}
         </p>
       )}
       <div className="composer-bar">
@@ -202,6 +212,23 @@ export function Composer({
             }
           />
         )}
+        <textarea
+          ref={input}
+          className="composer-input"
+          rows={1}
+          value={text}
+          placeholder={placeholder}
+          aria-label={placeholder}
+          // The composer is where a chat starts, so it takes focus when the chat opens.
+          // eslint-disable-next-line jsx-a11y/no-autofocus
+          autoFocus
+          onChange={(event) => {
+            setText(event.target.value)
+            resize()
+          }}
+          onKeyDown={onKeyDown}
+          onPaste={onPaste}
+        />
         <div className="composer-row">
           <IconButton label="Attach files" icon="plus" onClick={() => picker.current?.click()} />
           <input
@@ -215,23 +242,9 @@ export function Composer({
               event.currentTarget.value = ''
             }}
           />
-          <textarea
-            ref={input}
-            className="composer-input"
-            rows={1}
-            value={text}
-            placeholder={placeholder}
-            aria-label={placeholder}
-            // The composer is where a chat starts, so it takes focus when the chat opens.
-            // eslint-disable-next-line jsx-a11y/no-autofocus
-            autoFocus
-            onChange={(event) => {
-              setText(event.target.value)
-              resize()
-            }}
-            onKeyDown={onKeyDown}
-            onPaste={onPaste}
-          />
+          {leading}
+          <span className="composer-row-spacer" />
+          {trailing}
           {!compact && <IconButton label="Voice input (coming soon)" icon="mic" disabled />}
           {running && (
             <IconButton

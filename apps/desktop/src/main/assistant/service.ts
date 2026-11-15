@@ -20,9 +20,17 @@ import {
 } from '../../shared/assistant'
 import { buildCronFromDraft, DEFAULT_ROUTINE_TZ } from '../../shared/routine-schedule'
 import type { MemorySaveInput, MemorySaveResult, MemorySnapshot } from '../../shared/memory'
+import type {
+  ControlsTarget,
+  ControlsView,
+  PatchResult,
+  SettingsPatch,
+} from '../../shared/session-settings'
 import { backoffDelay } from '../connection/backoff'
+import { parseControlsView, setOverrides } from './controls'
 import { loadAgentMemory, saveAgentMemory } from './memory'
 import {
+  agentIdFromKey,
   formatGatewayError,
   parseAgentFrame,
   parseAgents,
@@ -80,6 +88,8 @@ export type AssistantService = {
   readSession(sessionKey: string): Promise<Message[]>
   send(input: SendInput): Promise<SendResult>
   abort(sessionKey: string): Promise<void>
+  controls(target: ControlsTarget): Promise<ControlsView>
+  patchSession(sessionKey: string, patch: SettingsPatch): Promise<PatchResult>
   react(input: ReactInput): Promise<ReactResult>
   listReactions(sessionKey: string): Promise<Record<string, ReactionSummary[]>>
   loadMemory(agentId: string): Promise<MemorySnapshot | { error: string }>
@@ -174,6 +184,19 @@ export function createAssistantService(deps: AssistantServiceDeps): AssistantSer
     } catch (error) {
       log(`mark read failed: ${errorMessage(error)}`)
     }
+  }
+
+  const readControls = async (gateway: GatewayBridge, { agentId, sessionKey }: ControlsTarget) => {
+    const [agents, models, described] = await Promise.all([
+      gateway.request('agents.list', {}),
+      // An empty list leaves the model picker with only the default; the other controls still work.
+      gateway.request('models.list', { agentId }).catch((error: unknown) => {
+        log(`models.list failed: ${errorMessage(error)}`)
+        return null
+      }),
+      sessionKey ? gateway.request('sessions.describe', { key: sessionKey }) : null,
+    ])
+    return parseControlsView(agents, agentId, models, described)
   }
 
   const refreshRoutines = async (gateway: GatewayBridge) => {
@@ -427,6 +450,14 @@ export function createAssistantService(deps: AssistantServiceDeps): AssistantSer
         }
       }
       try {
+        if (input.newSession) {
+          const agentId = agentIdFromKey(input.sessionKey)
+          await gateway.request('sessions.create', {
+            key: input.sessionKey,
+            ...(agentId ? { agentId } : {}),
+            ...setOverrides(input.newSession),
+          })
+        }
         const ack = await gateway.request('chat.send', {
           sessionKey: input.sessionKey,
           message: input.text,
@@ -445,6 +476,23 @@ export function createAssistantService(deps: AssistantServiceDeps): AssistantSer
     },
     async abort(sessionKey) {
       await live?.request('chat.abort', { sessionKey })
+    },
+    async controls(target) {
+      const gateway = live
+      if (!gateway) throw new Error('Not connected to the Gateway')
+      return readControls(gateway, target)
+    },
+    async patchSession(sessionKey, patch) {
+      const gateway = live
+      const agentId = agentIdFromKey(sessionKey)
+      if (!gateway) return { ok: false, error: 'Not connected to the Gateway' }
+      if (!agentId) return { ok: false, error: 'Not an agent chat' }
+      try {
+        await gateway.request('sessions.patch', { key: sessionKey, ...patch })
+        return { ok: true, view: await readControls(gateway, { agentId, sessionKey }) }
+      } catch (error) {
+        return { ok: false, error: errorMessage(error) }
+      }
     },
     async react(input) {
       const gateway = live

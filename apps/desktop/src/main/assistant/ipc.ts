@@ -4,6 +4,7 @@ import { MEMORY_CHANNELS, type MemorySaveInput } from '../../shared/memory'
 import type { ConnectionConfig } from '../connection/config'
 import type { DeviceRegistry } from '../connection/device'
 import { openGatewayBridge } from '../connection/gateway'
+import { parseControlsTarget, parseSettingsPatch } from './controls'
 import { parseReactInput, parseSendInput } from './parse'
 import { createAssistantService, type AssistantService } from './service'
 import type { Notice } from './state'
@@ -133,6 +134,18 @@ export function startAssistant(
   ipcMain.handle(ASSISTANT_CHANNELS.listReactions, (_event, sessionKey: unknown) =>
     typeof sessionKey === 'string' && sessionKey !== '' ? service.listReactions(sessionKey) : {},
   )
+
+  ipcMain.handle(ASSISTANT_CHANNELS.controls, (_event, raw: unknown) => {
+    const target = parseControlsTarget(raw)
+    if (!target) throw new Error('Invalid controls request')
+    return service.controls(target)
+  })
+  ipcMain.handle(ASSISTANT_CHANNELS.patchSession, (_event, sessionKey: unknown, raw: unknown) => {
+    const patch = parseSettingsPatch(raw)
+    return typeof sessionKey === 'string' && sessionKey !== '' && patch
+      ? service.patchSession(sessionKey, patch)
+      : { ok: false, error: 'Invalid settings change' }
+  })
 
   connection.onConfigChange(() => service.reconnect())
   service.start()

@@ -38,7 +38,7 @@ const routines: Routine[] = [
 ]
 
 const index: AssistantIndex = {
-  connection: { kind: 'connected', serverVersion: 'test' },
+  connection: { kind: 'connected', serverVersion: 'test', scopes: [], methods: [] },
   agents: [
     {
       id: 'briefing',
@@ -87,6 +87,8 @@ function stubApi(overrides: Partial<AssistantApi> = {}) {
     updateRoutineSchedule: vi.fn(async () => ({ ok: true as const })),
     runRoutine: vi.fn(async () => ({ ok: true as const })),
     openRoutineSession: vi.fn(async () => ({ ok: true as const, sessionKey: CRON })),
+    controls: vi.fn(() => new Promise<never>(() => undefined)),
+    patchSession: vi.fn(async () => ({ ok: false as const, error: 'unused' })),
     subscribe: vi.fn(() => () => undefined),
     ...overrides,
   } satisfies AssistantApi
