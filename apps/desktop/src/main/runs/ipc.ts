@@ -1,29 +1,32 @@
 import type { BrowserWindow, Clipboard, IpcMain, IpcMainEvent, IpcMainInvokeEvent } from 'electron'
-import { join } from 'node:path'
 import {
   INPUT_MAX_BYTES,
   parseRunId,
+  parseRunsSettings,
   RUNS_CHANNEL,
   SCROLL_MAX_LINES,
   TERMINAL_SIZE,
   type AttachResult,
+  type RunControl,
   type RunId,
+  type RunsListing,
+  type RunsSettings,
+  type SaveSettingsResult,
   type StopResult,
 } from '../../shared/runs'
 import { createAttachments, type RunSink, type SpawnPty, type TermSize } from './attachments'
 import type { RunsAudit } from './audit'
-import { findRun, listRuns, type RunsConfig } from './discovery'
+import type { RunsSettingsStore } from './settings'
+import { RunsSourceError, type RunsSource } from './source'
 import { createStopper } from './stop'
-import type { Tmux } from './tmux'
-import { LOG_VIEW_MAX_BYTES, readTail } from './tty-log'
 
 const COPY_MAX_CHARS = 1024 * 1024
 
 export interface RunsIpcDeps {
   readonly ipcMain: Pick<IpcMain, 'handle' | 'on' | 'removeHandler' | 'removeListener'>
   readonly clipboard: Pick<Clipboard, 'writeText' | 'readText'>
-  readonly config: RunsConfig
-  readonly tmux: Tmux
+  readonly settings: RunsSettingsStore
+  readonly createSource: (settings: RunsSettings) => RunsSource
   readonly spawnPty: SpawnPty
   readonly audit: RunsAudit
   readonly env: NodeJS.ProcessEnv
@@ -52,6 +55,17 @@ function parseInput(raw: unknown): string | null {
     : null
 }
 
+function parseControl(raw: unknown): RunControl | null {
+  return raw === 'watching' || raw === 'control' ? raw : null
+}
+
+/** A source failure is for the user; anything else is a bug and stays in the log. */
+function problemOf(error: unknown, fallback: string): string {
+  if (error instanceof RunsSourceError) return error.message
+  console.error('runs:', error)
+  return fallback
+}
+
 function parseScroll(raw: unknown): number | null {
   return typeof raw === 'number' &&
     Number.isInteger(raw) &&
@@ -72,10 +86,17 @@ export function registerRunsIpc({
   window: Pick<BrowserWindow, 'webContents'>
   deps: RunsIpcDeps
 }): () => void {
-  const { ipcMain, config, tmux } = deps
+  const { ipcMain } = deps
   const contents = window.webContents
   const attachments = createAttachments(deps)
-  const stop = createStopper({ tmux, audit: deps.audit, graceMs: deps.stopGraceMs })
+  const stop = createStopper({ audit: deps.audit, graceMs: deps.stopGraceMs })
+  const useSource = (source: RunsSource) => {
+    void attachments.reapStaleViewers(source.tmux)
+    return source
+  }
+  let current: Promise<RunsSource> = deps.settings
+    .load()
+    .then((view) => useSource(deps.createSource(view.settings)))
   const sink: RunSink = {
     id: contents.id,
     data: (runId, data) => {
@@ -114,25 +135,54 @@ export function registerRunsIpc({
     return id
   }
 
-  handle(RUNS_CHANNEL.list, () => listRuns(config, tmux))
+  handle(RUNS_CHANNEL.list, async (): Promise<RunsListing> => {
+    const source = await current
+    const label = { kind: source.kind, label: source.label }
+    try {
+      const { records, problem } = await source.list()
+      return { source: label, runs: records.map((record) => record.summary), problem }
+    } catch (error) {
+      return { source: label, runs: [], problem: problemOf(error, 'Could not read the runs.') }
+    }
+  })
 
   handle(RUNS_CHANNEL.attach, async (rawId, rawCols, rawRows): Promise<AttachResult> => {
     const id = requireRunId(rawId)
     const size = parseSize(rawCols, rawRows)
     if (!size) throw new Error('Invalid terminal size')
-    const run = await findRun(config, tmux, id)
-    if (!run) return { kind: 'error', reason: 'This run no longer exists.' }
-    if (run.target && run.summary.live) {
-      try {
-        await attachments.attach(sink, id, run.target, size)
-        return { kind: 'live' }
-      } catch (error) {
-        console.error('runs: attach failed', error)
-        return { kind: 'error', reason: 'Could not attach to the run’s tmux window.' }
+    const source = await current
+    try {
+      const run = await source.find(id)
+      if (!run) return { kind: 'error', reason: 'This run no longer exists.' }
+      if (run.target && run.summary.live) {
+        const control = await attachments.attach(sink, id, run.target, size, source)
+        return { kind: 'live', control }
+      }
+      return { kind: 'log', text: await source.readLog(run) }
+    } catch (error) {
+      return {
+        kind: 'error',
+        reason: problemOf(error, 'Could not attach to the run’s tmux window.'),
       }
     }
-    const text = await readTail(join(run.dir, 'tty.log'), LOG_VIEW_MAX_BYTES)
-    return { kind: 'log', text: text ?? '' }
+  })
+
+  handle(RUNS_CHANNEL.control, async (rawId, rawControl): Promise<RunControl> => {
+    const id = requireRunId(rawId)
+    const control = parseControl(rawControl)
+    if (!control) throw new Error('Invalid control')
+    return attachments.setControl(id, control)
+  })
+
+  handle(RUNS_CHANNEL.settings, () => deps.settings.load())
+
+  handle(RUNS_CHANNEL.saveSettings, async (raw): Promise<SaveSettingsResult> => {
+    const settings = parseRunsSettings(raw)
+    if (typeof settings === 'string') return { ok: false, reason: settings }
+    const view = await deps.settings.save(settings)
+    attachments.dispose('disconnected')
+    current = Promise.resolve(useSource(deps.createSource(settings)))
+    return { ok: true, view }
   })
 
   on(RUNS_CHANNEL.detach, (rawId) => {
@@ -159,8 +209,14 @@ export function registerRunsIpc({
   })
 
   handle(RUNS_CHANNEL.stop, async (rawId): Promise<StopResult> => {
-    const run = await findRun(config, tmux, requireRunId(rawId))
-    return run ? stop(run) : { ok: false, reason: 'This run no longer exists.' }
+    const id = requireRunId(rawId)
+    const source = await current
+    try {
+      const run = await source.find(id)
+      return run ? await stop(source, run) : { ok: false, reason: 'This run no longer exists.' }
+    } catch (error) {
+      return { ok: false, reason: problemOf(error, 'Could not stop the run.') }
+    }
   })
 
   handle(RUNS_CHANNEL.copy, (raw) => {
@@ -175,8 +231,6 @@ export function registerRunsIpc({
     if (details.isMainFrame && !details.isSameDocument) attachments.detachAll(sink.id)
   }
   contents.on('did-start-navigation', onNavigate)
-
-  void attachments.reapStaleViewers()
 
   let disposed = false
   return () => {

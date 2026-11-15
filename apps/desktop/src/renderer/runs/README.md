@@ -2,8 +2,9 @@
 
 This folder holds the live run viewer from spec 0005. `index.ts` exports the pieces.
 
-- `RunsSection` lists the runs under the runs root and polls `window.maru.runs.list()` every 2 seconds while mounted.
-- `RunTerminal` shows one run. A live run gets a terminal you can type into, quick keys, and a Stop button. An ended run shows its `tty.log` tail read-only.
+- `RunsSection` and `RunsActivity` list the runs from the configured source (this computer or an ssh host) and poll `window.maru.runs.list()` every 3 seconds while mounted. `RunsActivity` is the Activity tab's card; opening a run there switches to the Runs tab through `setOpenRun`.
+- `RunTerminal` shows one run. A live run opens watching (read-only); **Take control** re-attaches it so you can type, use the quick keys, and stop. An ended run shows its `tty.log` tail read-only.
+- `RunsSettings` is the Settings → Runs section.
 - `useGhosttyTerminal`, `TerminalScreen`, and `TerminalTransport` are the terminal engine. They know nothing about runs, so the M2 terminal pane can pass its own transport.
 
 ## Terminal engine

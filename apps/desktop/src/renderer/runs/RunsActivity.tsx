@@ -1,0 +1,23 @@
+import type { RunId } from '../../shared/runs'
+import { RunsList } from './RunsSection'
+import { setOpenRun } from './useRuns'
+
+const ACTIVITY_RUNS = 6
+
+/** The Activity tab's background runs: running first. Opening one shows its terminal. */
+export function RunsActivity({ onOpenRun }: { onOpenRun: (id: RunId) => void }) {
+  if (!window.maru?.runs) {
+    return <p className="runs-note">Background runs need the desktop app.</p>
+  }
+  return (
+    <div className="runs-section runs-activity">
+      <RunsList
+        limit={ACTIVITY_RUNS}
+        onOpen={(id) => {
+          setOpenRun(id)
+          onOpenRun(id)
+        }}
+      />
+    </div>
+  )
+}

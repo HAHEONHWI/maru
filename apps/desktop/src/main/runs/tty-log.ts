@@ -49,6 +49,30 @@ export function lastLine(text: string): string | null {
   return null
 }
 
+/**
+ * Agent TUIs end their screen with chrome: an input box, rules, key hints,
+ * and a status footer. The last line of real output sits above it.
+ */
+const SCREEN_CHROME: readonly RegExp[] = [
+  /^[\s\u2500-\u257f]*$/, // rules and box edges
+  /^[\s│|]*[❯>›→]/, // the prompt, empty or with a placeholder
+  /esc to interrupt|shift\+tab|\? for shortcuts|ctrl\+[a-z] to/i,
+  /^\s*⎿\s+Tip:/,
+  /^\s*~?\/\S* · /, // cwd · branch footer
+  /^\s*\S+ · \d+(?:\.\d+)?% · /, // model · context footer
+]
+
+export function screenLastLine(screen: string): string | null {
+  const lines = stripAnsi(screen).split('\n')
+  for (let i = lines.length - 1; i >= 0; i--) {
+    const line = lines[i] ?? ''
+    if (!SCREEN_CHROME.some((pattern) => pattern.test(line))) {
+      return line.trim().slice(0, LAST_LINE_MAX_CHARS)
+    }
+  }
+  return null
+}
+
 export async function readLastLine(path: string): Promise<string | null> {
   const tail = await readTail(path, LAST_LINE_SCAN_BYTES)
   return tail === null ? null : lastLine(tail)

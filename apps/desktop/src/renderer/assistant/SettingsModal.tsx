@@ -3,6 +3,7 @@ import * as RadioGroup from '@radix-ui/react-radio-group'
 import * as Tabs from '@radix-ui/react-tabs'
 import { useState, useSyncExternalStore } from 'react'
 import type { MaruBridge } from '../../shared/bridge'
+import { RunsSettings } from '../runs'
 import { Icon } from './icons'
 import { ACCENTS, appearanceStore, isHexColor, type ThemePreference } from './settings'
 import type { SettingsSection } from './Sidebar'
@@ -17,9 +18,14 @@ const THEMES: { id: ThemePreference; label: string }[] = [
   { id: 'dark', label: 'Dark' },
 ]
 
-const SECTIONS: { id: SettingsSection; label: string; icon: 'settings' | 'globe' | 'usage' }[] = [
+const SECTIONS: {
+  id: SettingsSection
+  label: string
+  icon: 'settings' | 'globe' | 'terminal' | 'usage'
+}[] = [
   { id: 'general', label: 'General', icon: 'settings' },
   { id: 'connection', label: 'Connection', icon: 'globe' },
+  { id: 'runs', label: 'Runs', icon: 'terminal' },
   { id: 'usage', label: 'Usage', icon: 'usage' },
 ]
 
@@ -175,6 +181,7 @@ export function SettingsModal({ section, versions, connection, onSectionChange, 
                   </header>
                   {candidate.id === 'general' && <General versions={versions} />}
                   {candidate.id === 'connection' && <ConnectionSettings api={connection} />}
+                  {candidate.id === 'runs' && <RunsSettings />}
                   {candidate.id === 'usage' && <Usage />}
                 </Tabs.Content>
               ))}

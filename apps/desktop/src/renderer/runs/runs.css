@@ -101,6 +101,12 @@
   white-space: nowrap;
 }
 
+.runs-row-meta {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2, 8px);
+}
+
 .runs-row-elapsed,
 .runs-row-meta {
   font-size: var(--text-sm, 12px);
@@ -308,4 +314,76 @@
 
 .runs-back {
   align-self: flex-start;
+}
+
+.runs-source {
+  margin: 0;
+  font-size: var(--text-sm, 12px);
+  color: var(--text-muted, GrayText);
+}
+
+.runs-problem {
+  margin: 0;
+  padding: var(--space-2, 8px) var(--space-3, 12px);
+  border: var(--hairline, 1px) solid var(--danger, #ef6461);
+  border-radius: var(--radius-md, 8px);
+  font-size: var(--text-sm, 12px);
+  line-height: var(--leading, 1.55);
+  color: var(--danger, #ef6461);
+}
+
+.runs-engine {
+  flex-shrink: 0;
+  margin-inline-start: auto;
+  padding: 0 var(--space-1, 4px);
+  border: var(--hairline, 1px) solid
+    var(--border-strong, color-mix(in srgb, currentColor 18%, transparent));
+  border-radius: var(--radius-sm, 6px);
+  font-size: var(--text-xs, 11px);
+  color: var(--text-muted, GrayText);
+  white-space: nowrap;
+}
+
+.runs-terminal-status[data-control='control'] {
+  color: var(--accent-text, var(--accent, Highlight));
+  font-weight: var(--weight-medium, 500);
+}
+
+.runs-activity {
+  overflow: visible;
+}
+
+.runs-settings-field {
+  width: min(260px, 100%);
+  min-height: var(--size-control-sm, 24px);
+  padding: 0 var(--space-2, 8px);
+  border: var(--hairline, 1px) solid
+    var(--border-strong, color-mix(in srgb, currentColor 18%, transparent));
+  border-radius: var(--radius-sm, 6px);
+  background: var(--surface, transparent);
+  color: inherit;
+  font-family: var(--font-mono, ui-monospace, monospace);
+  font-size: var(--text-sm, 12px);
+}
+
+.runs-settings-field:focus-visible {
+  outline: var(--focus-ring-width, 2px) solid var(--accent-line, var(--accent, Highlight));
+  outline-offset: var(--focus-ring-offset, 1px);
+}
+
+.runs-settings-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3, 12px);
+  padding: var(--space-3, 12px) 0 0;
+}
+
+.runs-settings-result {
+  margin: 0;
+  font-size: var(--text-sm, 12px);
+  color: var(--text-muted, GrayText);
+}
+
+.runs-settings-result[data-ok='false'] {
+  color: var(--danger, #ef6461);
 }

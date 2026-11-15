@@ -17,7 +17,7 @@ import { Hint, IconButton } from './ui'
 
 const VISIBLE_RECENT = 8
 
-export type SettingsSection = 'general' | 'connection' | 'usage'
+export type SettingsSection = 'general' | 'connection' | 'runs' | 'usage'
 
 type Props = {
   collapsed: boolean

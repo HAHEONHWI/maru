@@ -116,6 +116,28 @@ Apple Silicon only for the packaged app today.
      --env OPENCLAW_GATEWAY_TOKEN=<token>
    ```
 
+## See your agents' runs from the Mac
+
+Claude Code and Cursor runs often live on a home server: one tmux window per run in a session such as `maru`, and one folder per run under `~/dev/maru-runs/<key>/` (`started_at`, `meta.txt`, `prompt.txt`, `tty.log`, and `result.md` when the run is done). Maru on the Mac reads them over ssh.
+
+1. **Make ssh work without a prompt.** Maru runs ssh with `BatchMode=yes`, so it needs key-based login and a known host key. Add an alias to `~/.ssh/config` and connect once in a terminal to accept the key:
+
+   ```text
+   Host home-server
+     HostName <server address>
+     User <you>
+   ```
+
+   ```sh
+   ssh home-server true
+   ```
+
+2. **Point Maru at the server.** Open **Settings → Runs** (or the command palette, "Runs settings"), choose **Over ssh**, and enter the alias. The tmux session defaults to `maru` and the runs folder to `~/dev/maru-runs`, where `~/` is the server's home. **Save** switches right away. You can also set the defaults with `MARU_RUNS_HOST`, `MARU_RUNS_TMUX_SESSION`, and `MARU_RUNS_ROOT`; saved settings win over them.
+
+3. **Watch a run.** The Activity tab lists background runs with an engine badge (Claude Code or Cursor), the elapsed time, and the last line on screen. Select one to open its terminal in the Runs tab. Maru starts **watching**: a read-only tmux client, so keys and paste never reach the run. Select **Take control** to type into it, and select it again to go back to watching. **Stop** sends Ctrl-C to the run's window after you confirm.
+
+Maru refreshes every 3 seconds while the Activity or Runs tab is open. Each refresh is one ssh command over a shared connection (`ControlMaster`, socket under the app's user data folder). If ssh fails, the runs list says why, such as an unknown host key or a refused key.
+
 ## Contributing
 
 See [CONTRIBUTING.md](CONTRIBUTING.md). Security issues: [SECURITY.md](SECURITY.md).

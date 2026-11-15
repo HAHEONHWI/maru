@@ -1,21 +1,29 @@
 import { app, clipboard, ipcMain, type BrowserWindow } from 'electron'
 import { spawn } from 'node-pty'
+import { mkdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { createRunsAudit } from './audit'
-import { runsConfigFromEnv } from './discovery'
 import { registerRunsIpc } from './ipc'
+import { createRunsSettingsStore } from './settings'
+import { createLocalSource, createSshSource } from './source'
 import { createTmux } from './tmux'
 
 export function registerRuns(window: BrowserWindow): () => void {
+  const userData = app.getPath('userData')
+  const socketDir = join(userData, 'ssh')
+  mkdirSync(socketDir, { recursive: true, mode: 0o700 })
   return registerRunsIpc({
     window,
     deps: {
       ipcMain,
       clipboard,
-      config: runsConfigFromEnv(process.env),
-      tmux: createTmux(),
+      settings: createRunsSettingsStore(join(userData, 'runs-settings.json'), process.env),
+      createSource: (settings) =>
+        settings.kind === 'ssh'
+          ? createSshSource(settings, socketDir)
+          : createLocalSource(settings, createTmux()),
       spawnPty: spawn,
-      audit: createRunsAudit(join(app.getPath('userData'), 'audit', 'runs.jsonl')),
+      audit: createRunsAudit(join(userData, 'audit', 'runs.jsonl')),
       env: process.env,
       pid: process.pid,
     },
