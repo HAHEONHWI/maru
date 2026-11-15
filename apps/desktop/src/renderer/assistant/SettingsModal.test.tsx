@@ -12,6 +12,7 @@ function renderSettings() {
       <SettingsModal
         section="general"
         versions={null}
+        connection={null}
         onSectionChange={vi.fn()}
         onClose={vi.fn()}
       />

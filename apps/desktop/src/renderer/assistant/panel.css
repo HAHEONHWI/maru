@@ -2358,3 +2358,112 @@
     transition-duration: 0.01ms !important;
   }
 }
+
+/* Buttons and fields shared by settings forms and empty states */
+
+.text-button {
+  height: var(--size-control);
+  padding: 0 var(--space-3);
+  border-radius: var(--radius-md);
+  background: var(--surface-raised);
+  box-shadow: inset 0 0 0 var(--hairline) var(--border-strong);
+  color: var(--text);
+  font-size: var(--text-sm);
+  font-weight: var(--weight-medium);
+  transition: opacity var(--duration-fast) var(--easing);
+}
+
+.text-button[data-variant='primary'] {
+  background: var(--accent);
+  box-shadow: none;
+  color: var(--on-accent);
+}
+
+.text-button:hover:not(:disabled) {
+  opacity: 0.88;
+}
+
+.text-button:disabled {
+  opacity: 0.5;
+}
+
+.link-button {
+  color: var(--accent-text);
+  font-size: var(--text-sm);
+  font-weight: var(--weight-medium);
+}
+
+.link-button:hover {
+  text-decoration: underline;
+}
+
+.text-input {
+  width: var(--url-input-width);
+  height: var(--size-chip);
+  padding: 0 var(--space-2);
+  border: var(--hairline) solid var(--border-strong);
+  border-radius: var(--radius-md);
+  outline: none;
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--font-mono);
+  font-size: var(--text-sm);
+}
+
+.assistant .text-input:focus-visible {
+  border-color: var(--accent-line);
+}
+
+.text-input[aria-invalid='true'] {
+  border-color: var(--danger);
+}
+
+.inline-controls {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.form-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--space-2);
+  margin-top: var(--space-3);
+}
+
+.status-line {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin: var(--space-3) 0 0 var(--space-1);
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+}
+
+.settings-row-control .status-line {
+  margin: 0;
+}
+
+.status-line-dot {
+  flex-shrink: 0;
+  width: var(--size-dot);
+  height: var(--size-dot);
+  border-radius: var(--radius-full);
+  background: var(--warning);
+}
+
+.status-line[data-tone='ok'] .status-line-dot {
+  background: var(--status-working);
+}
+
+.status-line[data-tone='error'] .status-line-dot {
+  background: var(--danger);
+}
+
+.new-chat .text-button {
+  margin-top: var(--space-3);
+}
+
+.form-actions ~ .settings-group {
+  margin-top: var(--space-6);
+}

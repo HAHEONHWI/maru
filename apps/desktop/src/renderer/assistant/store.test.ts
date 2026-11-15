@@ -129,6 +129,16 @@ describe('applyPush', () => {
     })
   })
 
+  it('drops the open view when a new Gateway reports other agents or none', () => {
+    const empty: AssistantIndex = { ...index, agents: [], sessions: [] }
+    expect(reduce({ type: 'index', index }, { type: 'index', index: empty }).view).toBeNull()
+    const other: AssistantIndex = { ...index, agents: [agent('other', true)], sessions: [] }
+    expect(reduce({ type: 'index', index }, { type: 'index', index: other }).view).toMatchObject({
+      kind: 'agent',
+      agentId: 'other',
+    })
+  })
+
   it('shows the streamed draft while a run is active and the final message in its place', () => {
     const key = 'agent:chief:main'
     const streaming = reduce(

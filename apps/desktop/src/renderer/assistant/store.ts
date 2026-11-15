@@ -257,7 +257,12 @@ export function applyPush(state: AssistantState, event: StoreEvent): AssistantSt
   switch (event.type) {
     case 'index': {
       const next = { ...state, index: event.index }
-      return next.view ? next : withView(next, defaultView(next))
+      const { view } = next
+      const stale =
+        view !== null &&
+        (event.index.agents.length === 0 ||
+          (view.kind === 'agent' && !event.index.agents.some((agent) => agent.id === view.agentId)))
+      return view && !stale ? next : withView(next, defaultView(next))
     }
     case 'snapshot': {
       const indexed = applyPush(state, { type: 'index', index: event.index })

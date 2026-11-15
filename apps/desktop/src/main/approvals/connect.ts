@@ -2,10 +2,10 @@ import { createNodeBridge, type Bridge } from '@chaeyn/maru-openclaw-bridge'
 import { app, ipcMain, Notification, type BrowserWindow } from 'electron'
 import { join } from 'node:path'
 import { APPROVALS_CHANNELS, type ApprovalRequest } from '../../shared/approvals'
+import type { ConnectionConfig, GatewayConfig } from '../connection/config'
 import { createFileAudit } from './audit'
-import { createApprovalsService, type ApprovalsBridge } from './service'
+import { createApprovalsService, type ApprovalsBridge, type ApprovalsService } from './service'
 
-const DEFAULT_GATEWAY_URL = 'ws://127.0.0.1:18789'
 const NOTIFICATION_BODY_LIMIT = 120
 
 function unavailableBridge(reason: string): ApprovalsBridge {
@@ -19,13 +19,13 @@ function unavailableBridge(reason: string): ApprovalsBridge {
   }
 }
 
-function openBridge(): { bridge: ApprovalsBridge; close: () => Promise<void> } {
+function openBridge({ url, token }: GatewayConfig): {
+  bridge: ApprovalsBridge
+  close: () => Promise<void>
+} {
   let bridge: Bridge
   try {
-    bridge = createNodeBridge({
-      url: process.env['MARU_GATEWAY_URL'] ?? DEFAULT_GATEWAY_URL,
-      token: process.env['OPENCLAW_GATEWAY_TOKEN'],
-    })
+    bridge = createNodeBridge({ url, token })
   } catch (error) {
     const reason = error instanceof Error ? error.message : String(error)
     return { bridge: unavailableBridge(reason), close: () => Promise.resolve() }
@@ -41,8 +41,10 @@ function notificationBody(request: ApprovalRequest): string {
     : body
 }
 
-export function startApprovals(mainWindow: () => BrowserWindow | null): () => Promise<void> {
-  const { bridge, close } = openBridge()
+export function startApprovals(
+  mainWindow: () => BrowserWindow | null,
+  connection: ConnectionConfig,
+): () => Promise<void> {
   const writeAudit = createFileAudit(join(app.getPath('userData'), 'approvals-audit.jsonl'))
   // Electron drops click handlers of notifications that get garbage collected.
   const shown = new Set<Notification>()
@@ -64,34 +66,53 @@ export function startApprovals(mainWindow: () => BrowserWindow | null): () => Pr
     notification.show()
   }
 
-  const service = createApprovalsService({
-    bridge,
-    audit: (record) => {
-      try {
-        writeAudit(record)
-      } catch (error) {
-        console.error('approvals: audit write failed', error)
-      }
-    },
-    notify,
+  const open = (): { service: ApprovalsService; close: () => Promise<void> } => {
+    const { bridge, close } = openBridge(connection.current())
+    const service = createApprovalsService({
+      bridge,
+      audit: (record) => {
+        try {
+          writeAudit(record)
+        } catch (error) {
+          console.error('approvals: audit write failed', error)
+        }
+      },
+      notify,
+    })
+    const publish = () => {
+      const snapshot = service.snapshot()
+      mainWindow()?.webContents.send(APPROVALS_CHANNELS.changed, snapshot)
+      app.setBadgeCount(snapshot.pending.length)
+    }
+    service.onChange(publish)
+    publish()
+    return {
+      service,
+      close: async () => {
+        service.dispose()
+        await close()
+      },
+    }
+  }
+
+  let current = open()
+  const offConfig = connection.onConfigChange(() => {
+    const stale = current
+    current = open()
+    stale.close().catch((error: unknown) => console.error('approvals: close failed', error))
   })
 
-  service.onChange((snapshot) => {
-    mainWindow()?.webContents.send(APPROVALS_CHANNELS.changed, snapshot)
-    app.setBadgeCount(snapshot.pending.length)
-  })
-
-  ipcMain.handle(APPROVALS_CHANNELS.snapshot, () => service.snapshot())
+  ipcMain.handle(APPROVALS_CHANNELS.snapshot, () => current.service.snapshot())
   ipcMain.handle(APPROVALS_CHANNELS.resolve, (event, id: unknown, decision: unknown) =>
     event.sender === mainWindow()?.webContents
-      ? service.resolve(id, decision)
+      ? current.service.resolve(id, decision)
       : { ok: false, reason: 'failed', message: 'Unknown sender.' },
   )
 
   return async () => {
+    offConfig()
     ipcMain.removeHandler(APPROVALS_CHANNELS.snapshot)
     ipcMain.removeHandler(APPROVALS_CHANNELS.resolve)
-    service.dispose()
-    await close()
+    await current.close()
   }
 }
