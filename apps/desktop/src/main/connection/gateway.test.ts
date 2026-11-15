@@ -175,4 +175,20 @@ describe('openGatewayBridge', () => {
     expect(stored).toMatchObject({ token: DEVICE_TOKEN })
     expect(disk.text()).not.toContain(DEVICE_TOKEN)
   })
+
+  it('can open with approved scopes only when falling back from a scope upgrade', async () => {
+    const approved = ['operator.read', 'operator.write', 'operator.approvals']
+    const gateway = await fakeGateway((params) => helloOk(params.scopes))
+    const registry = await loadDeviceRegistry({ file: memoryFile().file, secrets })
+    const bridge = openGatewayBridge(
+      { url: gateway.url, token: GATEWAY_TOKEN, cloudflareAccess: undefined },
+      registry,
+      { scopes: approved },
+    )
+    cleanup.push(() => bridge.close())
+
+    const info = await bridge.connect()
+    expect([...info.scopes].sort()).toEqual([...approved].sort())
+    expect(gateway.connects[0]?.scopes).toEqual(approved)
+  })
 })

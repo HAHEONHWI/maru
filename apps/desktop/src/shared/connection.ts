@@ -33,7 +33,14 @@ export type ConnectionDraft = {
 }
 
 export type TestResult =
-  | { kind: 'ok'; serverVersion: string }
+  | {
+      kind: 'ok'
+      serverVersion: string
+      /** Scopes granted on this attempt when known (probe / --diag). */
+      scopes?: readonly string[]
+      /** Present when the probe fell back to approved scopes after a scope-upgrade pairing. */
+      scopeUpgrade?: { requestId: string | null; missingScopes: readonly string[] }
+    }
   | { kind: 'pairing-required'; requestId: string | null; deviceId: string }
   | { kind: 'failed'; problem: ConnectionProblem }
   | { kind: 'invalid'; reason: string }

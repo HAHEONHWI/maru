@@ -15,6 +15,12 @@ export function isBriefingSession(sessionKey: string): boolean {
   return BRIEFING_KEY_MARKERS.some((marker) => sessionKey.includes(marker))
 }
 
+/** Pending scope upgrade while connected on previously approved scopes. */
+export type ScopeUpgradePending = {
+  requestId: string | null
+  missingScopes: readonly string[]
+}
+
 export type ConnectionState =
   | { kind: 'connecting' }
   | {
@@ -23,6 +29,11 @@ export type ConnectionState =
       scopes: readonly string[]
       /** Methods the Gateway advertised when it accepted the connection. */
       methods: readonly string[]
+      /**
+       * Set when Maru connected with saved scopes after a full-scope connect
+       * got pairing-required (usually missing `operator.admin`).
+       */
+      scopeUpgrade?: ScopeUpgradePending
     }
   | { kind: 'reconnecting'; retryInMs: number | null; problem: ConnectionProblem }
   | { kind: 'pairing-required'; requestId: string | null; deviceId: string }
@@ -216,6 +227,8 @@ export interface AssistantApi {
   updateRoutineSchedule(id: string, schedule: RoutineScheduleInput): Promise<RoutineActionResult>
   runRoutine(id: string): Promise<RoutineActionResult>
   openRoutineSession(id: string): Promise<OpenRoutineResult>
+  /** Retries a full-scope connect while running on approved scopes (scope upgrade). */
+  requestScopeUpgrade(): Promise<void>
   subscribe(listener: (push: AssistantPush) => void): () => void
 }
 
@@ -233,5 +246,6 @@ export const ASSISTANT_CHANNELS = {
   updateRoutineSchedule: 'assistant:update-routine-schedule',
   runRoutine: 'assistant:run-routine',
   openRoutineSession: 'assistant:open-routine-session',
+  requestScopeUpgrade: 'assistant:request-scope-upgrade',
   push: 'assistant:push',
 } as const
