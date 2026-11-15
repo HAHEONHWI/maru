@@ -68,6 +68,19 @@ describe('Composer', () => {
     expect(onSend).toHaveBeenCalledExactlyOnceWith('', [atLimit])
   })
 
+  it('shows a removable thumbnail for pending image files under 20 MB', () => {
+    renderComposer()
+    const photo = new File([new Uint8Array([1, 2, 3, 4])], 'photo.png', { type: 'image/png' })
+    fireEvent.change(screen.getByTestId('composer-file-input'), {
+      target: { files: [photo] },
+    })
+    const list = screen.getByRole('list', { name: 'Files to send' })
+    expect(within(list).getByRole('button', { name: 'Open photo.png' })).toBeTruthy()
+    expect(within(list).getByRole('img', { name: 'photo.png' })).toBeTruthy()
+    fireEvent.click(within(list).getByRole('button', { name: 'Remove photo.png' }))
+    expect(screen.queryByRole('list', { name: 'Files to send' })).toBeNull()
+  })
+
   it('keeps Queue next to Stop while a run is active, and Stop aborts', () => {
     const { onAbort, onSend, input } = renderComposer({ running: true })
     expect(screen.getByRole('button', { name: 'Queue message' })).toBeTruthy()

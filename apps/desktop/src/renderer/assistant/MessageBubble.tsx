@@ -1,30 +1,15 @@
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu'
 import { useContext, useState, type KeyboardEvent, type ReactElement } from 'react'
-import type { AttachmentInfo, Message } from '../../shared/assistant'
+import type { Message } from '../../shared/assistant'
+import { AttachmentList } from './Attachments'
 import { formatFullDate, MESSAGE_SHORTCUTS, ThreadContext } from './thread-context'
 import { usePortalContainer } from './context'
-import { formatBytes } from './format'
 import { Icon } from './icons'
 import { Markdown } from './Markdown'
 import { excerpt, markdownToPlain, reactionName, REACTIONS } from './messages'
 import type { ReactionView } from './reactions'
 import { formatTime, type Delivery } from './timeline'
 import { Hint, IconButton } from './ui'
-
-function AttachmentChips({ attachments }: { attachments: AttachmentInfo[] }) {
-  if (!attachments.length) return null
-  return (
-    <ul className="attachment-list" aria-label="Attachments">
-      {attachments.map((attachment, index) => (
-        <li key={`${attachment.name}-${index}`} className="attachment-chip">
-          <Icon name={attachment.mimeType.startsWith('image/') ? 'image' : 'file'} size={14} />
-          <span className="attachment-name">{attachment.name}</span>
-          <span className="attachment-size">{formatBytes(attachment.size)}</span>
-        </li>
-      ))}
-    </ul>
-  )
-}
 
 function ReplyQuote({ message }: { message: Message }) {
   const thread = useContext(ThreadContext)
@@ -352,7 +337,7 @@ export function Bubble({
         ) : (
           <Markdown text={message.text} />
         )}
-        <AttachmentChips attachments={message.attachments} />
+        <AttachmentList attachments={message.attachments} label="Attachments" />
       </div>
       <ReactionBar message={message} views={views} />
       <div className="message-actions">

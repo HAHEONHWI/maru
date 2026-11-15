@@ -742,7 +742,12 @@ export function createAssistantStore(
         timestamp: Date.now(),
         attachments:
           options.attachments ??
-          files.map((file) => ({ name: file.name, mimeType: file.type, size: file.size })),
+          files.map((file) => ({
+            name: file.name,
+            mimeType: file.type,
+            size: file.size,
+            ...(file.type.startsWith('image/') ? { url: URL.createObjectURL(file) } : {}),
+          })),
         error: false,
         tool: null,
         ...(linked && replyTo ? { replyTo } : {}),

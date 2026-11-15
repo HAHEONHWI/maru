@@ -418,8 +418,18 @@ describe('parseMessage with stored files', () => {
         text: 'please summarize',
         timestamp: 1,
         attachments: [
-          { name: 'notes.txt', mimeType: 'text/plain', size: 0 },
-          { name: 'plan "v2".pdf', mimeType: 'application/pdf', size: 0 },
+          {
+            name: 'notes.txt',
+            mimeType: 'text/plain',
+            size: 0,
+            ref: 'media://inbound/notes---1a2b.txt',
+          },
+          {
+            name: 'plan "v2".pdf',
+            mimeType: 'application/pdf',
+            size: 0,
+            ref: 'media://inbound/plan---3c4d.pdf',
+          },
         ],
         error: false,
         tool: null,
@@ -447,8 +457,63 @@ describe('parseMessage with stored files', () => {
     })
     expect(message).toMatchObject({
       text: 'see file',
-      attachments: [{ name: 'a.txt', mimeType: 'text/plain', size: 21 }],
+      attachments: [
+        { name: 'a.txt', mimeType: 'text/plain', size: 21, ref: 'media://inbound/a---1.txt' },
+      ],
     })
+  })
+
+  it('turns image content and http media into previewable attachments', () => {
+    const [withBytes] = parseMessage({
+      role: 'assistant',
+      content: [
+        { type: 'text', text: 'here' },
+        {
+          type: 'image',
+          mimeType: 'image/png',
+          fileName: 'chart.png',
+          sizeBytes: 4,
+          content: 'iVBORw0KGgo=',
+          alt: 'A chart',
+        },
+      ],
+      timestamp: 3,
+      __openclaw: { id: 'a1' },
+    })
+    expect(withBytes?.attachments).toEqual([
+      {
+        name: 'chart.png',
+        mimeType: 'image/png',
+        size: 4,
+        url: 'data:image/png;base64,iVBORw0KGgo=',
+        alt: 'A chart',
+      },
+    ])
+
+    const [withHttp] = parseMessage({
+      role: 'user',
+      content: 'photo',
+      timestamp: 4,
+      __openclaw: {
+        id: 'u3',
+        media: [
+          {
+            url: 'https://example.com/shot.jpg',
+            contentType: 'image/jpeg',
+            fileName: 'shot.jpg',
+            sizeBytes: 99,
+          },
+        ],
+      },
+    })
+    expect(withHttp?.attachments).toEqual([
+      {
+        name: 'shot.jpg',
+        mimeType: 'image/jpeg',
+        size: 99,
+        url: 'https://example.com/shot.jpg',
+      },
+    ])
   })
 
   it('leaves assistant text that mentions a media note alone', () => {

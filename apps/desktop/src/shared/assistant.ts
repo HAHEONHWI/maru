@@ -100,7 +100,16 @@ export type Subagent = {
   endedAt: number | null
 }
 
-export type AttachmentInfo = { name: string; mimeType: string; size: number }
+export type AttachmentInfo = {
+  name: string
+  mimeType: string
+  size: number
+  /** Browser-loadable preview when the protocol exposes one (`http(s)`, `data:`, `blob:`). */
+  url?: string
+  /** Non-loadable protocol ref such as `media://…`, kept for chips when no `url` exists. */
+  ref?: string
+  alt?: string
+}
 
 export type ToolCall = { tool: string; title: string; input: string | null; output: string | null }
 
