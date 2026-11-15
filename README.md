@@ -54,20 +54,24 @@ Requires Node.js 24 or later.
 ```sh
 npm ci
 npm run typecheck && npm run lint && npm test && npm run build
-npm run dev -w @maru/desktop    # start the desktop app with hot reload
+npm run dev -w @chaeyn/maru-desktop    # start the desktop app with hot reload
 ```
 
 On Linux, if Electron aborts with a `chrome-sandbox` error, make `node_modules/electron/dist/chrome-sandbox` owned by root with mode 4755.
 
-Packaged builds:
+Packaged builds (each run deletes `apps/desktop/out/` first so a stale compile cannot be packaged; the build commit stamp used by `--diag` and `main.log` is embedded at compile time):
 
 ```sh
-npm run dist -w @maru/desktop         # current platform
-npm run dist:mac -w @maru/desktop     # macOS arm64 dmg + zip
-npm run dist:linux -w @maru/desktop   # Linux x64 AppImage
+npm run dist:mac:dev                  # Mac arm64: sign only, no notarization → release/Maru-mac-arm64.dmg (+ .sha256)
+npm run dist:mac -w @chaeyn/maru-desktop     # Mac arm64: sign + notarize (release / tagged builds)
+npm run dist:linux -w @chaeyn/maru-desktop   # Linux x64 AppImage
+npm run dist -w @chaeyn/maru-desktop         # current platform
 ```
 
-Artifacts write to `apps/desktop/release/`. CI produces a Developer ID–signed and notarized macOS DMG when Apple signing secrets are configured; otherwise the workflow builds unsigned so forks stay green.
+Artifacts write to `apps/desktop/release/`.
+
+- **Local / install-script Mac builds** (`dist:mac:dev`): Developer ID **sign only**. Builds installed via `curl | sh` do not carry the quarantine flag, so Gatekeeper does not require notarization; signing still gives a stable Keychain identity for `safeStorage` and device pairing. A browser-downloaded unsigned or signed-but-not-notarized DMG is blocked by Gatekeeper until you clear quarantine or right-click → Open.
+- **Release / tagged builds** (`dist:mac` and the `desktop-build` workflow): **sign + notarize** when Apple signing secrets are present; otherwise the workflow builds unsigned so forks stay green.
 
 ## Run Maru on your Mac
 
@@ -83,14 +87,16 @@ Apple Silicon only for the packaged app today.
 
    ```sh
    npm ci
-   npm run dev -w @maru/desktop
+   npm run dev -w @chaeyn/maru-desktop
    ```
 
-2. **Local unsigned builds only.** A DMG you package yourself without a Developer ID certificate is not notarized. Gatekeeper may block it on first launch: right-click the app → Open → Open, or clear the quarantine flag:
+2. **Local packaging.** Prefer `npm run dist:mac:dev` on a Mac with a Developer ID certificate in the Keychain (sign only, no notarization). That matches the install-script path: no quarantine flag, so Gatekeeper does not demand notarization, while signing keeps a stable Keychain identity. If you download a non-notarized DMG in a browser, Gatekeeper blocks it; use right-click → Open → Open, or clear the quarantine flag:
 
    ```sh
    xattr -dr com.apple.quarantine /Applications/Maru.app
    ```
+
+   A fully unsigned package (no Developer ID) needs the same Gatekeeper bypass.
 
 3. **Connect to your Gateway.** Open **Settings → Connection** from the account menu, the command palette (Ctrl+K or ⌘K, "Gateway connection"), or the **Open Connection settings** button that the main window shows while no Gateway is connected.
 

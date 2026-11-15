@@ -11,7 +11,13 @@ export default tseslint.config(
   js.configs.recommended,
   tseslint.configs.strict,
   {
-    files: ['electron.vite.config.ts', 'eslint.config.mjs', 'src/main/**', 'src/preload/**'],
+    files: [
+      'electron.vite.config.ts',
+      'eslint.config.mjs',
+      'scripts/**',
+      'src/main/**',
+      'src/preload/**',
+    ],
     languageOptions: { globals: globals.node },
   },
   {
