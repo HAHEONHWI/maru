@@ -16,6 +16,7 @@
     "build": "npm run build --workspaces --if-present"
   },
   "allowScripts": {
-    "fsevents@2.3.3": true
+    "fsevents@2.3.3": true,
+    "node-pty@1.1.0": true
   }
 }
