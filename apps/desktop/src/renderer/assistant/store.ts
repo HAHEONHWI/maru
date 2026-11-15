@@ -1,16 +1,30 @@
-import type {
-  Agent,
-  AssistantApi,
-  AssistantIndex,
-  AssistantPush,
-  Message,
-  OpenRoutineResult,
-  OutgoingFile,
-  RoutineActionResult,
-  Run,
-  Session,
-  Subagent,
+import {
+  isGatewayMessageId,
+  type Agent,
+  type AssistantApi,
+  type AssistantIndex,
+  type AssistantPush,
+  type Message,
+  type OpenRoutineResult,
+  type OutgoingFile,
+  type ReplyRef,
+  type RoutineActionResult,
+  type Run,
+  type Session,
+  type Subagent,
 } from '../../shared/assistant'
+import { promptFor, quoteMarkdown, truncateAt } from './messages'
+import {
+  createLocalReactionStore,
+  LOCAL_ONLY_REASON,
+  localEmojis,
+  markLocalOnly,
+  mergeReactions,
+  toggleReaction,
+  type LocalReactionStore,
+  type ReactionView,
+  type SessionReactions,
+} from './reactions'
 import {
   buildTimeline,
   firstUnreadId,
@@ -44,6 +58,11 @@ export type Transcript =
   | { status: 'ready'; messages: Message[] }
   | { status: 'failed'; error: string }
 
+/** What the composer of a session is doing besides writing a new message. */
+export type ComposeIntent =
+  | { kind: 'reply'; sessionKey: string; reply: ReplyRef }
+  | { kind: 'edit'; sessionKey: string; message: Message }
+
 export type AssistantState = {
   index: AssistantIndex
   runs: Record<string, Run>
@@ -57,6 +76,9 @@ export type AssistantState = {
   readAt: Record<string, number>
   view: View | null
   rail: Rail
+  /** Reactions per session. */
+  reactions: Record<string, SessionReactions>
+  compose: ComposeIntent | null
 }
 
 export type LocalEvent =
@@ -73,6 +95,12 @@ export type LocalEvent =
   | { type: 'transcript'; sessionKey: string; transcript: Transcript }
   | { type: 'outbox-add'; sessionKey: string; message: Message }
   | { type: 'outbox-settled'; sessionKey: string; messageId: string; delivery: Delivery }
+  | { type: 'reactions-loaded'; sessionKey: string; reactions: SessionReactions }
+  | { type: 'reactions-set'; sessionKey: string; messageId: string; views: ReactionView[] }
+  /** Starts a reply or an edit in the composer, or ends it with null. */
+  | { type: 'compose'; intent: ComposeIntent | null }
+  /** Drops a message and everything after it, mirroring `sessions.rewind`. */
+  | { type: 'truncate'; sessionKey: string; messageId: string }
 
 export type StoreEvent = AssistantPush | LocalEvent
 
@@ -88,6 +116,8 @@ export const initialState: AssistantState = {
   readAt: {},
   view: null,
   rail: { open: true, tab: 'activity', child: null },
+  reactions: {},
+  compose: null,
 }
 
 function byNewest(a: Session, b: Session): number {
@@ -227,7 +257,8 @@ function withView(state: AssistantState, view: View | null): AssistantState {
   }
   const child = rail.child ? state.subagents[rail.child] : undefined
   if (rail.child && child?.parentSessionKey !== entering?.key) rail = { ...rail, child: null }
-  return { ...state, view, readAt, transcripts, rail }
+  const compose = state.compose?.sessionKey === entering?.key ? state.compose : null
+  return { ...state, view, readAt, transcripts, rail, compose }
 }
 
 function selectSubagent(state: AssistantState, sessionKey: string | null): AssistantState {
@@ -360,6 +391,25 @@ export function applyPush(state: AssistantState, event: StoreEvent): AssistantSt
           ? { ...state.view, session: { kind: 'draft' as const, key: event.sessionKey } }
           : state.view
       return withView({ ...state, outbox }, view)
+    }
+    case 'reactions-loaded':
+      return { ...state, reactions: { ...state.reactions, [event.sessionKey]: event.reactions } }
+    case 'reactions-set': {
+      const others = omit(state.reactions[event.sessionKey] ?? {}, event.messageId)
+      const session = event.views.length ? { ...others, [event.messageId]: event.views } : others
+      return { ...state, reactions: { ...state.reactions, [event.sessionKey]: session } }
+    }
+    case 'compose':
+      return { ...state, compose: event.intent }
+    case 'truncate': {
+      const transcript = state.transcripts[event.sessionKey]
+      if (transcript?.status !== 'ready') return state
+      const messages = truncateAt(transcript.messages, event.messageId)
+      if (messages === transcript.messages) return state
+      return {
+        ...state,
+        transcripts: { ...state.transcripts, [event.sessionKey]: { status: 'ready', messages } },
+      }
     }
     case 'outbox-settled': {
       const pending = state.outbox[event.sessionKey]
@@ -533,12 +583,33 @@ export type AssistantStore = {
   dispatch(event: LocalEvent): void
   start(): () => void
   /** Sends to `sessionKey`, or to the open conversation when it is omitted. */
-  send(text: string, files: File[], sessionKey?: string): Promise<void>
+  send(text: string, files: File[], sessionKey?: string, options?: SendOptions): Promise<void>
+  /** Asks again for the reply `messageId`: rewinds to its question and sends it again. */
+  regenerate(messageId: string): Promise<void>
+  /** Adds the user's `emoji` reaction to a message in the open conversation, or removes it. */
+  react(messageId: string, emoji: string): Promise<void>
   /** Stops the run in `sessionKey`, or in the open conversation when it is omitted. */
   abort(sessionKey?: string): Promise<void>
   setRoutineEnabled(id: string, enabled: boolean): Promise<RoutineActionResult>
   runRoutine(id: string): Promise<RoutineActionResult>
   openRoutineSession(id: string): Promise<OpenRoutineResult>
+}
+
+export type SendOptions = {
+  /** The message this one replies to. */
+  replyTo?: ReplyRef
+  /** A user message this one replaces (Edit and Regenerate). */
+  replaceId?: string
+  /** Attachments to show on the optimistic message when the Gateway re-sends the old ones. */
+  attachments?: Message['attachments']
+}
+
+function browserStorage(): Storage | null {
+  try {
+    return typeof window !== 'undefined' ? window.localStorage : null
+  } catch {
+    return null
+  }
 }
 
 function mintSessionKey(agentId: string): string {
@@ -565,16 +636,42 @@ function subscribedKey(state: AssistantState): string | null {
   return session?.kind === 'existing' ? session.key : null
 }
 
-export function createAssistantStore(api: AssistantApi): AssistantStore {
+export function createAssistantStore(
+  api: AssistantApi,
+  localReactions: LocalReactionStore = createLocalReactionStore(browserStorage()),
+): AssistantStore {
   let state = initialState
   let localIds = 0
   const listeners = new Set<() => void>()
+
+  function loadReactions(sessionKey: string): void {
+    api.listReactions(sessionKey).then(
+      (summaries) => {
+        const local = localReactions.read(sessionKey)
+        const previous = state.reactions[sessionKey] ?? {}
+        const ids = new Set([...Object.keys(summaries), ...Object.keys(local)])
+        const reactions: SessionReactions = {}
+        for (const id of ids) {
+          const views = mergeReactions(
+            summaries[id] ?? [],
+            previous[id] ?? [],
+            local[id] ?? [],
+            'Saved on this device only.',
+          )
+          if (views.length) reactions[id] = views
+        }
+        dispatch({ type: 'reactions-loaded', sessionKey, reactions })
+      },
+      () => undefined,
+    )
+  }
 
   function load(sessionKey: string | null): void {
     api.openSession(sessionKey).then(
       (messages) => {
         if (sessionKey) {
           dispatch({ type: 'transcript', sessionKey, transcript: { status: 'ready', messages } })
+          loadReactions(sessionKey)
         }
       },
       (error: unknown) => {
@@ -609,7 +706,7 @@ export function createAssistantStore(api: AssistantApi): AssistantStore {
     if (child && child !== previous.rail.child) loadChild(child)
   }
 
-  return {
+  const store: AssistantStore = {
     getState: () => state,
     subscribe(listener) {
       listeners.add(listener)
@@ -624,39 +721,105 @@ export function createAssistantStore(api: AssistantApi): AssistantStore {
       )
       return unsubscribe
     },
-    async send(text, files, target) {
+    async send(text, files, target, options = {}) {
       const view = state.view
       if (!view) return
       const sessionKey =
         target ?? view.session?.key ?? (view.kind === 'agent' ? mintSessionKey(view.agentId) : null)
       if (!sessionKey) return
+      const { replyTo, replaceId } = options
+      // The Gateway hands the agent the quoted text for a linked reply. A message it cannot
+      // look up gets the quote inline instead.
+      const linked = replyTo && isGatewayMessageId(replyTo.id) ? replyTo.id : undefined
+      const outgoing = replyTo && !linked ? `${quoteMarkdown(replyTo)}${text}` : text
       const message: Message = {
         id: `local-${++localIds}`,
         role: 'user',
-        text,
+        text: outgoing,
         timestamp: Date.now(),
-        attachments: files.map((file) => ({
-          name: file.name,
-          mimeType: file.type,
-          size: file.size,
-          ...(file.type.startsWith('image/') ? { url: URL.createObjectURL(file) } : {}),
-        })),
+        attachments:
+          options.attachments ??
+          files.map((file) => ({
+            name: file.name,
+            mimeType: file.type,
+            size: file.size,
+            ...(file.type.startsWith('image/') ? { url: URL.createObjectURL(file) } : {}),
+          })),
         error: false,
         tool: null,
+        ...(linked && replyTo ? { replyTo } : {}),
       }
+      if (state.compose?.sessionKey === sessionKey) dispatch({ type: 'compose', intent: null })
+      if (replaceId) dispatch({ type: 'truncate', sessionKey, messageId: replaceId })
       dispatch({ type: 'outbox-add', sessionKey, message })
       let delivery: Delivery
       try {
         const result = await api.send({
           sessionKey,
-          text,
+          text: outgoing,
           files: await Promise.all(files.map(toOutgoing)),
+          ...(linked ? { replyToId: linked } : {}),
+          ...(replaceId ? { replaceId } : {}),
         })
         delivery = result.ok ? { state: 'delivered' } : { state: 'failed', error: result.error }
       } catch (error) {
         delivery = { state: 'failed', error: errorText(error) }
       }
       dispatch({ type: 'outbox-settled', sessionKey, messageId: message.id, delivery })
+      // A failed rewind left the Gateway's chat as it was, so show it again.
+      if (replaceId && delivery.state === 'failed') load(sessionKey)
+    },
+    async regenerate(messageId) {
+      const sessionKey = openSessionKey(state)
+      const transcript = sessionKey ? state.transcripts[sessionKey] : undefined
+      if (!sessionKey || transcript?.status !== 'ready') return
+      const prompt = promptFor(transcript.messages, messageId)
+      if (!prompt || !isGatewayMessageId(prompt.id)) return
+      await store.send(prompt.text, [], sessionKey, {
+        replaceId: prompt.id,
+        attachments: prompt.attachments,
+        ...(prompt.replyTo ? { replyTo: prompt.replyTo } : {}),
+      })
+    },
+    async react(messageId, emoji) {
+      const sessionKey = openSessionKey(state)
+      if (!sessionKey) return
+      const current = state.reactions[sessionKey]?.[messageId] ?? []
+      const { views, remove } = toggleReaction(current, emoji)
+      dispatch({ type: 'reactions-set', sessionKey, messageId, views })
+      const wasLocal = current.some((view) => view.emoji === emoji && view.localOnly !== null)
+      let reason: string | null = null
+      if (wasLocal || !isGatewayMessageId(messageId)) {
+        reason = wasLocal ? 'Saved on this device only.' : LOCAL_ONLY_REASON
+      } else {
+        try {
+          const result = await api.react({ sessionKey, messageId, emoji, remove })
+          if (result.ok) {
+            const latest = state.reactions[sessionKey]?.[messageId] ?? views
+            const local = localEmojis(latest).filter((candidate) => candidate !== emoji)
+            const merged = mergeReactions(
+              result.reactions,
+              latest,
+              local,
+              'Saved on this device only.',
+            )
+            dispatch({ type: 'reactions-set', sessionKey, messageId, views: merged })
+            return
+          }
+          reason = `The Gateway didn’t take it: ${result.error}`
+        } catch (error) {
+          reason = `The Gateway didn’t take it: ${errorText(error)}`
+        }
+        // The reaction still stands on the Gateway, so show it again.
+        if (remove) {
+          dispatch({ type: 'reactions-set', sessionKey, messageId, views: current })
+          return
+        }
+      }
+      const latest = state.reactions[sessionKey]?.[messageId] ?? views
+      const next = remove ? latest : markLocalOnly(latest, emoji, reason)
+      localReactions.write(sessionKey, messageId, localEmojis(next))
+      if (!remove) dispatch({ type: 'reactions-set', sessionKey, messageId, views: next })
     },
     async abort(target) {
       const sessionKey = target ?? openSessionKey(state)
@@ -666,4 +829,5 @@ export function createAssistantStore(api: AssistantApi): AssistantStore {
     runRoutine: (id) => api.runRoutine(id),
     openRoutineSession: (id) => api.openRoutineSession(id),
   }
+  return store
 }

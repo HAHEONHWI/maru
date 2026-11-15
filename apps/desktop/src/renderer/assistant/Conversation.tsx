@@ -1,13 +1,15 @@
 import { useMemo, useRef, useState, type DragEvent } from 'react'
-import type { Agent, ConnectionState } from '../../shared/assistant'
+import type { Agent, ConnectionState, Message } from '../../shared/assistant'
 import { useResolvedAppearance } from './agentAppearance'
 import { AgentAvatar } from './Avatar'
-import { Composer, type ComposerHandle } from './Composer'
+import { Composer, type ComposerHandle, type ComposerIntent } from './Composer'
 import { PAIRING_TITLE, statusSummary } from './connection'
 import { ProblemDetail } from './ProblemDetail'
 import { useAssistant, useAssistantState, useNow } from './context'
 import { formatAge } from './format'
 import { Icon } from './icons'
+import type { MessageActions } from './thread-context'
+import { excerpt, messageTargets, replyRef } from './messages'
 import {
   isSessionUnread,
   openSessionKey,
@@ -18,6 +20,8 @@ import {
   selectTimeline,
   selectTranscript,
   type AssistantState,
+  type ComposeIntent,
+  type SendOptions,
 } from './store'
 import { Thread } from './Thread'
 import { PairingHint } from './Pairing'
@@ -157,6 +161,31 @@ function NewChat({ agent }: { agent: Agent | null }) {
   )
 }
 
+function composerIntent(intent: ComposeIntent | null): ComposerIntent | null {
+  if (!intent) return null
+  if (intent.kind === 'edit') {
+    return { kind: 'edit', id: intent.message.id, text: intent.message.text }
+  }
+  return {
+    kind: 'reply',
+    id: intent.reply.id,
+    sender: intent.reply.sender ?? 'message',
+    excerpt: excerpt(intent.reply.text, 90),
+  }
+}
+
+function sendOptions(intent: ComposeIntent | null): SendOptions {
+  if (intent?.kind === 'reply') return { replyTo: intent.reply }
+  if (intent?.kind === 'edit') {
+    return {
+      replaceId: intent.message.id,
+      attachments: intent.message.attachments,
+      ...(intent.message.replyTo ? { replyTo: intent.message.replyTo } : {}),
+    }
+  }
+  return {}
+}
+
 function hasFiles(event: DragEvent): boolean {
   return Array.from(event.dataTransfer.types).includes('Files')
 }
@@ -183,6 +212,7 @@ export function Conversation({ onOpenConnection }: { onOpenConnection(): void })
   const [dragging, setDragging] = useState(false)
   const view = state.view
   const agent = selectCurrentAgent(state)
+  const agentName = useResolvedAppearance(agent?.id ?? '', agent?.name ?? '').displayName
   const transcript = selectTranscript(state)
   const items = useMemo(() => selectTimeline(state, now), [state, now])
   const openKey = openSessionKey(state)
@@ -190,6 +220,41 @@ export function Conversation({ onOpenConnection }: { onOpenConnection(): void })
   const runningSubagents = selectRunningSubagentCount(state, openKey)
   const inbox = view?.kind === 'briefings' && view.session === null
   const showComposer = view !== null && !inbox
+  const connected = state.index.connection.kind === 'connected'
+  const compose = state.compose?.sessionKey === openKey ? state.compose : null
+  const messages = transcript?.status === 'ready' ? transcript.messages : null
+  const sessionReactions = openKey ? state.reactions[openKey] : undefined
+  const targets = useMemo(
+    () => messageTargets(messages ?? [], running || !connected),
+    [messages, running, connected],
+  )
+
+  const actions = useMemo<MessageActions | null>(() => {
+    if (!openKey) return null
+    const senderName = (message: Message) =>
+      message.role === 'user' ? 'You' : agentName || 'Assistant'
+    const startEdit = (message: Message) => {
+      store.dispatch({ type: 'compose', intent: { kind: 'edit', sessionKey: openKey, message } })
+    }
+    return {
+      senderName,
+      targets,
+      reactions: sessionReactions ?? {},
+      reply(message) {
+        const reply = replyRef(message, senderName(message))
+        store.dispatch({ type: 'compose', intent: { kind: 'reply', sessionKey: openKey, reply } })
+        composer.current?.focus()
+      },
+      edit: startEdit,
+      regenerate: (message) => void store.regenerate(message.id),
+      react: (message, emoji) => void store.react(message.id, emoji),
+    }
+  }, [openKey, agentName, targets, sessionReactions, store])
+
+  const editLast = () => {
+    const message = messages?.find((candidate) => candidate.id === targets.editable)
+    if (message && actions) actions.edit(message)
+  }
 
   const conversationId =
     view?.session?.kind === 'existing'
@@ -218,7 +283,7 @@ export function Conversation({ onOpenConnection }: { onOpenConnection(): void })
   } else if (!view.session || (transcript?.status === 'ready' && items.length === 0)) {
     body = <NewChat agent={agent} />
   } else if (transcript?.status === 'ready') {
-    body = <Thread key={view.session.key} items={items} label="Conversation" />
+    body = <Thread key={view.session.key} items={items} label="Conversation" actions={actions} />
   } else if (transcript?.status === 'failed') {
     body = <div className="center-note">Couldn’t load this chat. {transcript.error}</div>
   } else {
@@ -256,9 +321,12 @@ export function Conversation({ onOpenConnection }: { onOpenConnection(): void })
             ref={composer}
             placeholder={`Message ${agent?.name ?? 'agent'}`}
             running={running}
-            disabled={state.index.connection.kind !== 'connected'}
-            onSend={(text, files) => void store.send(text, files)}
+            disabled={!connected}
+            onSend={(text, files) => void store.send(text, files, undefined, sendOptions(compose))}
             onAbort={() => void store.abort()}
+            intent={composerIntent(compose)}
+            onCancelIntent={() => store.dispatch({ type: 'compose', intent: null })}
+            onEditLast={targets.editable ? editLast : undefined}
           />
         </div>
       )}
