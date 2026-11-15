@@ -1,7 +1,7 @@
 import * as Dialog from '@radix-ui/react-dialog'
 import * as Switch from '@radix-ui/react-switch'
 import * as Tabs from '@radix-ui/react-tabs'
-import { useState } from 'react'
+import { useState, type CSSProperties } from 'react'
 import type { Agent, AttachmentInfo, Routine, Run, Session } from '../../shared/assistant'
 import { ApprovalsBadge, ApprovalsSection } from '../approvals'
 import { RunsActivity, RunsPanel } from '../runs'
@@ -404,8 +404,19 @@ export function RightRail({
   const now = useNow(true, live ? 1000 : 30_000)
   const briefings = state.view?.kind === 'briefings'
 
+  const open = state.rail.open
+  const tabIndex = Math.max(
+    0,
+    TABS.findIndex((tab) => tab.id === state.rail.tab),
+  )
+
   return (
-    <aside className="right-rail" aria-label="Agent activity">
+    <aside
+      className="right-rail"
+      aria-label="Agent activity"
+      aria-hidden={!open}
+      inert={!open ? true : undefined}
+    >
       <PanelResizeHandle
         label="Resize activity panel"
         edge="start"
@@ -442,7 +453,16 @@ export function RightRail({
         value={state.rail.tab}
         onValueChange={(tab) => isRailTab(tab) && store.dispatch({ type: 'rail-tab', tab })}
       >
-        <Tabs.List className="tabs" aria-label="Activity, library, subagents, runs, and memory">
+        <Tabs.List
+          className="tabs"
+          aria-label="Activity, library, subagents, runs, and memory"
+          style={
+            {
+              '--tab-count': TABS.length,
+              '--tab-index': tabIndex,
+            } as CSSProperties
+          }
+        >
           {TABS.map((tab) => (
             <Tabs.Trigger key={tab.id} value={tab.id} className="tab">
               {tab.label}
