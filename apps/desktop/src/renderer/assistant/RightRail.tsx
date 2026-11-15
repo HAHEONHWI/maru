@@ -3,7 +3,7 @@ import * as Tabs from '@radix-ui/react-tabs'
 import { useState } from 'react'
 import type { AttachmentInfo, Routine, Run, Session } from '../../shared/assistant'
 import { ApprovalsBadge, ApprovalsSection } from '../approvals'
-import { RunsPanel } from '../runs'
+import { RunsActivity, RunsPanel } from '../runs'
 import { Avatar } from './Avatar'
 import { useAssistant, useAssistantState, useNow } from './context'
 import {
@@ -121,10 +121,12 @@ function Activity({
   state,
   agentId,
   now,
+  onOpenRuns,
 }: {
   state: AssistantState
   agentId: string | null
   now: number
+  onOpenRuns: () => void
 }) {
   const runs = selectRuns(state, agentId).slice(0, RECENT_RUNS)
   const subagents = selectRecentSubagents(state, agentId).slice(0, RECENT_SUBAGENTS)
@@ -148,6 +150,13 @@ function Activity({
             ))}
           </ul>
         )}
+      </section>
+      <section className="rail-card" aria-labelledby="rail-background-runs">
+        <h3 className="rail-card-title" id="rail-background-runs">
+          <Icon name="terminal" size={14} />
+          Background runs
+        </h3>
+        <RunsActivity onOpenRun={onOpenRuns} />
       </section>
       <section className="rail-card" aria-labelledby="rail-subagents">
         <h3 className="rail-card-title" id="rail-subagents">
@@ -283,7 +292,12 @@ export function RightRail() {
           ))}
         </Tabs.List>
         <Tabs.Content value="activity" className="rail-scroll">
-          <Activity state={state} agentId={agent?.id ?? null} now={now} />
+          <Activity
+            state={state}
+            agentId={agent?.id ?? null}
+            now={now}
+            onOpenRuns={() => store.dispatch({ type: 'rail-tab', tab: 'runs' })}
+          />
         </Tabs.Content>
         <Tabs.Content value="library" className="rail-scroll">
           <Library state={state} now={now} />

@@ -3,6 +3,7 @@ import * as RadioGroup from '@radix-ui/react-radio-group'
 import * as Tabs from '@radix-ui/react-tabs'
 import { useState, useSyncExternalStore, type ReactNode } from 'react'
 import type { MaruBridge } from '../../shared/bridge'
+import { RunsSettings } from '../runs'
 import { Icon } from './icons'
 import { ACCENTS, appearanceStore, isHexColor, type ThemePreference } from './settings'
 import type { SettingsSection } from './Sidebar'
@@ -15,10 +16,12 @@ const THEMES: { id: ThemePreference; label: string }[] = [
   { id: 'dark', label: 'Dark' },
 ]
 
-const SECTIONS: { id: SettingsSection; label: string; icon: 'settings' | 'usage' }[] = [
-  { id: 'general', label: 'General', icon: 'settings' },
-  { id: 'usage', label: 'Usage', icon: 'usage' },
-]
+const SECTIONS: { id: SettingsSection; label: string; icon: 'settings' | 'terminal' | 'usage' }[] =
+  [
+    { id: 'general', label: 'General', icon: 'settings' },
+    { id: 'runs', label: 'Runs', icon: 'terminal' },
+    { id: 'usage', label: 'Usage', icon: 'usage' },
+  ]
 
 function isSection(value: string): value is SettingsSection {
   return SECTIONS.some((section) => section.id === value)
@@ -195,7 +198,9 @@ export function SettingsModal({ section, versions, onSectionChange, onClose }: P
                       <IconButton label="Close settings" icon="close" iconSize={16} />
                     </Dialog.Close>
                   </header>
-                  {candidate.id === 'general' ? <General versions={versions} /> : <Usage />}
+                  {candidate.id === 'general' && <General versions={versions} />}
+                  {candidate.id === 'runs' && <RunsSettings />}
+                  {candidate.id === 'usage' && <Usage />}
                 </Tabs.Content>
               ))}
             </Tabs.Root>

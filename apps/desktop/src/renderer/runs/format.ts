@@ -1,4 +1,4 @@
-import type { RunState, RunSummary } from '../../shared/runs'
+import type { RunEngine, RunState, RunSummary } from '../../shared/runs'
 
 export const STATE_LABEL: Record<RunState, string> = {
   running: 'Running',
@@ -6,6 +6,11 @@ export const STATE_LABEL: Record<RunState, string> = {
   failed: 'Failed',
   stopped: 'Stopped',
   interrupted: 'Interrupted',
+}
+
+export const ENGINE_LABEL: Record<RunEngine, string> = {
+  'claude-code': 'Claude Code',
+  cursor: 'Cursor',
 }
 
 export function formatDuration(ms: number): string {
