@@ -368,7 +368,8 @@ function dataUrlFromContent(mimeType: string, content: unknown): string | null {
 }
 
 function readAttachment(block: Raw): AttachmentInfo {
-  const mimeType = str(block.mimeType) ?? str(block.mediaType) ?? str(block.contentType) ?? OCTET_STREAM
+  const mimeType =
+    str(block.mimeType) ?? str(block.mediaType) ?? str(block.contentType) ?? OCTET_STREAM
   const name = str(block.fileName) ?? str(block.name) ?? String(block.type)
   const size = num(block.sizeBytes) ?? num(block.size) ?? 0
   const alt = str(block.alt) ?? str(block.altText) ?? undefined

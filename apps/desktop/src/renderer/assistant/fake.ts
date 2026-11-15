@@ -429,22 +429,17 @@ function seedTranscripts(): Record<string, Message[]> {
       msg('system', '→ Handed off to Research', at(0, 8, 41)),
       msg('assistant', RENAME, at(0, 8, 42)),
       msg('user', 'Perfect, that worked.', at(0, 8, 50)),
-      msg(
-        'user',
-        'Does this board photo match the mock?',
-        at(0, 12, 5),
-        {
-          attachments: [
-            {
-              name: 'board-photo.png',
-              mimeType: 'image/svg+xml',
-              size: 420,
-              url: FAKE_BOARD_IMAGE,
-              alt: 'Synthetic board photo for layout preview',
-            },
-          ],
-        },
-      ),
+      msg('user', 'Does this board photo match the mock?', at(0, 12, 5), {
+        attachments: [
+          {
+            name: 'board-photo.png',
+            mimeType: 'image/svg+xml',
+            size: 420,
+            url: FAKE_BOARD_IMAGE,
+            alt: 'Synthetic board photo for layout preview',
+          },
+        ],
+      }),
       msg(
         'assistant',
         'Close. The spacing on the right edge is tighter in the mock. I annotated a crop:',
