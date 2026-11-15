@@ -22,6 +22,8 @@ export const DEFAULT_OPERATOR_SCOPES = [
   "operator.read",
   "operator.write",
   "operator.approvals",
+  // agents.files.set in @openclaw/gateway-protocol requires admin (Memory tab saves).
+  "operator.admin",
 ] as const;
 
 export const BRIDGE_VERSION = "0.1.0";
