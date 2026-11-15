@@ -15,6 +15,7 @@
     "src/main",
     "src/preload",
     "src/shared",
+    "src/design.test.ts",
     "../../packages/openclaw-bridge/src/node.ts",
     "../../packages/openclaw-bridge/src/core.ts"
   ]

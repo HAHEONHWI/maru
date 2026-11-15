@@ -11,24 +11,75 @@ Production (non-dev) npm dependencies that ship with Maru product packages (`app
 
 | Package | Version | License | Repository |
 | --- | --- | --- | --- |
+| `@floating-ui/core` | 1.8.0 | MIT | [https://github.com/floating-ui/floating-ui/tree/HEAD/packages/core](https://github.com/floating-ui/floating-ui/tree/HEAD/packages/core) |
+| `@floating-ui/dom` | 1.8.0 | MIT | [https://github.com/floating-ui/floating-ui/tree/HEAD/packages/dom](https://github.com/floating-ui/floating-ui/tree/HEAD/packages/dom) |
+| `@floating-ui/react-dom` | 2.1.9 | MIT | [https://github.com/floating-ui/floating-ui/tree/HEAD/packages/react-dom](https://github.com/floating-ui/floating-ui/tree/HEAD/packages/react-dom) |
+| `@floating-ui/utils` | 0.2.12 | MIT | [https://github.com/floating-ui/floating-ui/tree/HEAD/packages/utils](https://github.com/floating-ui/floating-ui/tree/HEAD/packages/utils) |
+
+Copyright notices:
+
+- Copyright (c) 2021-present Floating UI contributors
+
+<pre>
+MIT License
+
+Permission is hereby granted, free of charge, to any person obtaining a copy of
+this software and associated documentation files (the "Software"), to deal in
+the Software without restriction, including without limitation the rights to
+use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of
+the Software, and to permit persons to whom the Software is furnished to do so,
+subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS
+FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR
+COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER
+IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
+CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+</pre>
+
+### 2. MIT
+
+| Package | Version | License | Repository |
+| --- | --- | --- | --- |
 | `@openclaw/gateway-client` | 2026.11.3 | MIT | [https://github.com/openclaw/openclaw/tree/HEAD/packages/gateway-client](https://github.com/openclaw/openclaw/tree/HEAD/packages/gateway-client) |
 | `@openclaw/gateway-protocol` | 2026.11.3 | MIT | [https://github.com/openclaw/openclaw/tree/HEAD/packages/gateway-protocol](https://github.com/openclaw/openclaw/tree/HEAD/packages/gateway-protocol) |
 | `@radix-ui/primitive` | 1.2.0 | MIT | [https://github.com/radix-ui/primitives/tree/HEAD/packages/core/primitive](https://github.com/radix-ui/primitives/tree/HEAD/packages/core/primitive) |
+| `@radix-ui/react-arrow` | 1.1.17 | MIT | [https://github.com/radix-ui/primitives/tree/HEAD/packages/react/arrow](https://github.com/radix-ui/primitives/tree/HEAD/packages/react/arrow) |
+| `@radix-ui/react-collapsible` | 1.2.1 | MIT | [https://github.com/radix-ui/primitives/tree/HEAD/packages/react/collapsible](https://github.com/radix-ui/primitives/tree/HEAD/packages/react/collapsible) |
+| `@radix-ui/react-collection` | 1.2.0 | MIT | [https://github.com/radix-ui/primitives/tree/HEAD/packages/react/collection](https://github.com/radix-ui/primitives/tree/HEAD/packages/react/collection) |
 | `@radix-ui/react-compose-refs` | 1.1.5 | MIT | [https://github.com/radix-ui/primitives/tree/HEAD/packages/react/compose-refs](https://github.com/radix-ui/primitives/tree/HEAD/packages/react/compose-refs) |
 | `@radix-ui/react-context` | 1.3.0 | MIT | [https://github.com/radix-ui/primitives/tree/HEAD/packages/react/context](https://github.com/radix-ui/primitives/tree/HEAD/packages/react/context) |
 | `@radix-ui/react-dialog` | 1.3.1 | MIT | [https://github.com/radix-ui/primitives/tree/HEAD/packages/react/dialog](https://github.com/radix-ui/primitives/tree/HEAD/packages/react/dialog) |
+| `@radix-ui/react-direction` | 1.2.0 | MIT | [https://github.com/radix-ui/primitives/tree/HEAD/packages/react/direction](https://github.com/radix-ui/primitives/tree/HEAD/packages/react/direction) |
 | `@radix-ui/react-dismissable-layer` | 1.2.1 | MIT | [https://github.com/radix-ui/primitives/tree/HEAD/packages/react/dismissable-layer](https://github.com/radix-ui/primitives/tree/HEAD/packages/react/dismissable-layer) |
+| `@radix-ui/react-dropdown-menu` | 2.2.1 | MIT | [https://github.com/radix-ui/primitives/tree/HEAD/packages/react/dropdown-menu](https://github.com/radix-ui/primitives/tree/HEAD/packages/react/dropdown-menu) |
 | `@radix-ui/react-focus-guards` | 1.2.0 | MIT | [https://github.com/radix-ui/primitives/tree/HEAD/packages/react/focus-guards](https://github.com/radix-ui/primitives/tree/HEAD/packages/react/focus-guards) |
 | `@radix-ui/react-focus-scope` | 1.3.1 | MIT | [https://github.com/radix-ui/primitives/tree/HEAD/packages/react/focus-scope](https://github.com/radix-ui/primitives/tree/HEAD/packages/react/focus-scope) |
 | `@radix-ui/react-id` | 1.1.4 | MIT | [https://github.com/radix-ui/primitives/tree/HEAD/packages/react/id](https://github.com/radix-ui/primitives/tree/HEAD/packages/react/id) |
+| `@radix-ui/react-menu` | 2.2.1 | MIT | [https://github.com/radix-ui/primitives/tree/HEAD/packages/react/menu](https://github.com/radix-ui/primitives/tree/HEAD/packages/react/menu) |
+| `@radix-ui/react-popper` | 1.4.0 | MIT | [https://github.com/radix-ui/primitives/tree/HEAD/packages/react/popper](https://github.com/radix-ui/primitives/tree/HEAD/packages/react/popper) |
 | `@radix-ui/react-portal` | 1.2.0 | MIT | [https://github.com/radix-ui/primitives/tree/HEAD/packages/react/portal](https://github.com/radix-ui/primitives/tree/HEAD/packages/react/portal) |
 | `@radix-ui/react-presence` | 1.1.11 | MIT | [https://github.com/radix-ui/primitives/tree/HEAD/packages/react/presence](https://github.com/radix-ui/primitives/tree/HEAD/packages/react/presence) |
 | `@radix-ui/react-primitive` | 2.2.0 | MIT | [https://github.com/radix-ui/primitives/tree/HEAD/packages/react/primitive](https://github.com/radix-ui/primitives/tree/HEAD/packages/react/primitive) |
+| `@radix-ui/react-radio-group` | 1.5.1 | MIT | [https://github.com/radix-ui/primitives/tree/HEAD/packages/react/radio-group](https://github.com/radix-ui/primitives/tree/HEAD/packages/react/radio-group) |
+| `@radix-ui/react-roving-focus` | 1.2.1 | MIT | [https://github.com/radix-ui/primitives/tree/HEAD/packages/react/roving-focus](https://github.com/radix-ui/primitives/tree/HEAD/packages/react/roving-focus) |
 | `@radix-ui/react-slot` | 1.5.0 | MIT | [https://github.com/radix-ui/primitives/tree/HEAD/packages/react/slot](https://github.com/radix-ui/primitives/tree/HEAD/packages/react/slot) |
+| `@radix-ui/react-switch` | 1.4.1 | MIT | [https://github.com/radix-ui/primitives/tree/HEAD/packages/react/switch](https://github.com/radix-ui/primitives/tree/HEAD/packages/react/switch) |
+| `@radix-ui/react-tabs` | 1.2.1 | MIT | [https://github.com/radix-ui/primitives/tree/HEAD/packages/react/tabs](https://github.com/radix-ui/primitives/tree/HEAD/packages/react/tabs) |
+| `@radix-ui/react-tooltip` | 1.4.1 | MIT | [https://github.com/radix-ui/primitives/tree/HEAD/packages/react/tooltip](https://github.com/radix-ui/primitives/tree/HEAD/packages/react/tooltip) |
 | `@radix-ui/react-use-callback-ref` | 1.1.5 | MIT | [https://github.com/radix-ui/primitives/tree/HEAD/packages/react/use-callback-ref](https://github.com/radix-ui/primitives/tree/HEAD/packages/react/use-callback-ref) |
 | `@radix-ui/react-use-controllable-state` | 1.3.0 | MIT | [https://github.com/radix-ui/primitives/tree/HEAD/packages/react/use-controllable-state](https://github.com/radix-ui/primitives/tree/HEAD/packages/react/use-controllable-state) |
 | `@radix-ui/react-use-effect-event` | 0.0.5 | MIT | [https://github.com/radix-ui/primitives/tree/HEAD/packages/react/use-effect-event](https://github.com/radix-ui/primitives/tree/HEAD/packages/react/use-effect-event) |
+| `@radix-ui/react-use-is-hydrated` | 0.1.3 | MIT | [https://github.com/radix-ui/primitives/tree/HEAD/packages/react/use-is-hydrated](https://github.com/radix-ui/primitives/tree/HEAD/packages/react/use-is-hydrated) |
 | `@radix-ui/react-use-layout-effect` | 1.1.4 | MIT | [https://github.com/radix-ui/primitives/tree/HEAD/packages/react/use-layout-effect](https://github.com/radix-ui/primitives/tree/HEAD/packages/react/use-layout-effect) |
+| `@radix-ui/react-use-rect` | 1.1.4 | MIT | [https://github.com/radix-ui/primitives/tree/HEAD/packages/react/use-rect](https://github.com/radix-ui/primitives/tree/HEAD/packages/react/use-rect) |
+| `@radix-ui/react-use-size` | 1.1.5 | MIT | [https://github.com/radix-ui/primitives/tree/HEAD/packages/react/use-size](https://github.com/radix-ui/primitives/tree/HEAD/packages/react/use-size) |
+| `@radix-ui/react-visually-hidden` | 1.2.13 | MIT | [https://github.com/radix-ui/primitives/tree/HEAD/packages/react/visually-hidden](https://github.com/radix-ui/primitives/tree/HEAD/packages/react/visually-hidden) |
+| `@radix-ui/rect` | 1.1.3 | MIT | [https://github.com/radix-ui/primitives/tree/HEAD/packages/core/rect](https://github.com/radix-ui/primitives/tree/HEAD/packages/core/rect) |
 | `aria-hidden` | 1.2.6 | MIT | [https://github.com/theKashey/aria-hidden](https://github.com/theKashey/aria-hidden) |
 | `detect-node-es` | 1.1.0 | MIT | [https://github.com/thekashey/detect-node](https://github.com/thekashey/detect-node) |
 | `get-nonce` | 1.0.1 | MIT | [https://github.com/theKashey/get-nonce](https://github.com/theKashey/get-nonce) |
@@ -48,9 +99,9 @@ Copyright notices:
 - Copyright (c) 2017 Ilya Kantor
 - Copyright (c) 2020 Anton Korzunov
 - Copyright (c) 2022 WorkOS
-- Copyright (c) 2025 Anton Korzunov <thekashey@gmail.com>
 - Copyright (c) 2025 Coder
 - Copyright (c) 2026 OpenClaw Foundation
+- Copyright (c) Anton Korzunov
 - Copyright (c) Meta Platforms, Inc. and affiliates.
 
 <pre>
@@ -75,7 +126,410 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 </pre>
 
-### 2. MIT
+### 3. MIT
+
+| Package | Version | License | Repository |
+| --- | --- | --- | --- |
+| `@types/debug` | 4.1.13 | MIT | [https://github.com/DefinitelyTyped/DefinitelyTyped/tree/HEAD/types/debug](https://github.com/DefinitelyTyped/DefinitelyTyped/tree/HEAD/types/debug) |
+| `@types/estree` | 1.0.10 | MIT | [https://github.com/DefinitelyTyped/DefinitelyTyped/tree/HEAD/types/estree](https://github.com/DefinitelyTyped/DefinitelyTyped/tree/HEAD/types/estree) |
+| `@types/estree-jsx` | 1.0.5 | MIT | [https://github.com/DefinitelyTyped/DefinitelyTyped/tree/HEAD/types/estree-jsx](https://github.com/DefinitelyTyped/DefinitelyTyped/tree/HEAD/types/estree-jsx) |
+| `@types/hast` | 3.0.5 | MIT | [https://github.com/DefinitelyTyped/DefinitelyTyped/tree/HEAD/types/hast](https://github.com/DefinitelyTyped/DefinitelyTyped/tree/HEAD/types/hast) |
+| `@types/mdast` | 4.0.4 | MIT | [https://github.com/DefinitelyTyped/DefinitelyTyped/tree/HEAD/types/mdast](https://github.com/DefinitelyTyped/DefinitelyTyped/tree/HEAD/types/mdast) |
+| `@types/ms` | 2.1.0 | MIT | [https://github.com/DefinitelyTyped/DefinitelyTyped/tree/HEAD/types/ms](https://github.com/DefinitelyTyped/DefinitelyTyped/tree/HEAD/types/ms) |
+| `@types/unist` | 2.0.11 | MIT | [https://github.com/DefinitelyTyped/DefinitelyTyped/tree/HEAD/types/unist](https://github.com/DefinitelyTyped/DefinitelyTyped/tree/HEAD/types/unist) |
+| `@types/unist` | 3.0.3 | MIT | [https://github.com/DefinitelyTyped/DefinitelyTyped/tree/HEAD/types/unist](https://github.com/DefinitelyTyped/DefinitelyTyped/tree/HEAD/types/unist) |
+
+Copyright notices:
+
+- Copyright (c) Microsoft Corporation.
+
+<pre>
+MIT License
+
+    Permission is hereby granted, free of charge, to any person obtaining a copy
+    of this software and associated documentation files (the "Software"), to deal
+    in the Software without restriction, including without limitation the rights
+    to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+    copies of the Software, and to permit persons to whom the Software is
+    furnished to do so, subject to the following conditions:
+
+    The above copyright notice and this permission notice shall be included in all
+    copies or substantial portions of the Software.
+
+    THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+    IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+    FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+    AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+    LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+    OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+    SOFTWARE
+</pre>
+
+### 4. ISC
+
+| Package | Version | License | Repository |
+| --- | --- | --- | --- |
+| `@ungap/structured-clone` | 1.4.0 | ISC | [https://github.com/ungap/structured-clone](https://github.com/ungap/structured-clone) |
+
+Copyright notices:
+
+- Copyright (c) 2021, Andrea Giammarchi, @WebReflection
+
+<pre>
+ISC License
+
+Permission to use, copy, modify, and/or distribute this software for any
+purpose with or without fee is hereby granted, provided that the above
+copyright notice and this permission notice appear in all copies.
+
+THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES WITH
+REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF MERCHANTABILITY
+AND FITNESS. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR ANY SPECIAL, DIRECT,
+INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES WHATSOEVER RESULTING FROM
+LOSS OF USE, DATA OR PROFITS, WHETHER IN AN ACTION OF CONTRACT, NEGLIGENCE
+OR OTHER TORTIOUS ACTION, ARISING OUT OF OR IN CONNECTION WITH THE USE OR
+PERFORMANCE OF THIS SOFTWARE.
+</pre>
+
+### 5. MIT
+
+| Package | Version | License | Repository |
+| --- | --- | --- | --- |
+| `bail` | 2.0.2 | MIT | [wooorm/bail](wooorm/bail) |
+| `ccount` | 2.0.1 | MIT | [wooorm/ccount](wooorm/ccount) |
+| `character-entities` | 2.0.2 | MIT | [wooorm/character-entities](wooorm/character-entities) |
+| `character-entities-html4` | 2.1.0 | MIT | [wooorm/character-entities-html4](wooorm/character-entities-html4) |
+| `character-entities-legacy` | 3.0.0 | MIT | [wooorm/character-entities-legacy](wooorm/character-entities-legacy) |
+| `character-reference-invalid` | 2.0.1 | MIT | [wooorm/character-reference-invalid](wooorm/character-reference-invalid) |
+| `comma-separated-tokens` | 2.0.3 | MIT | [wooorm/comma-separated-tokens](wooorm/comma-separated-tokens) |
+| `decode-named-character-reference` | 1.3.0 | MIT | [wooorm/decode-named-character-reference](wooorm/decode-named-character-reference) |
+| `devlop` | 1.1.0 | MIT | [wooorm/devlop](wooorm/devlop) |
+| `estree-util-is-identifier-name` | 3.0.0 | MIT | [syntax-tree/estree-util-is-identifier-name](syntax-tree/estree-util-is-identifier-name) |
+| `hast-util-to-jsx-runtime` | 2.3.7 | MIT | [syntax-tree/hast-util-to-jsx-runtime](syntax-tree/hast-util-to-jsx-runtime) |
+| `hast-util-to-text` | 4.0.3 | MIT | [syntax-tree/hast-util-to-text](syntax-tree/hast-util-to-text) |
+| `hast-util-whitespace` | 3.0.0 | MIT | [syntax-tree/hast-util-whitespace](syntax-tree/hast-util-whitespace) |
+| `is-alphabetical` | 2.0.1 | MIT | [wooorm/is-alphabetical](wooorm/is-alphabetical) |
+| `is-alphanumerical` | 2.0.1 | MIT | [wooorm/is-alphanumerical](wooorm/is-alphanumerical) |
+| `is-decimal` | 2.0.1 | MIT | [wooorm/is-decimal](wooorm/is-decimal) |
+| `is-hexadecimal` | 2.0.1 | MIT | [wooorm/is-hexadecimal](wooorm/is-hexadecimal) |
+| `longest-streak` | 3.1.0 | MIT | [wooorm/longest-streak](wooorm/longest-streak) |
+| `lowlight` | 3.3.0 | MIT | [wooorm/lowlight](wooorm/lowlight) |
+| `markdown-table` | 3.1.0 | MIT | [wooorm/markdown-table](wooorm/markdown-table) |
+| `mdast-util-find-and-replace` | 3.0.4 | MIT | [syntax-tree/mdast-util-find-and-replace](syntax-tree/mdast-util-find-and-replace) |
+| `mdast-util-from-markdown` | 2.1.0 | MIT | [syntax-tree/mdast-util-from-markdown](syntax-tree/mdast-util-from-markdown) |
+| `mdast-util-gfm` | 3.1.0 | MIT | [syntax-tree/mdast-util-gfm](syntax-tree/mdast-util-gfm) |
+| `mdast-util-gfm-autolink-literal` | 2.1.0 | MIT | [syntax-tree/mdast-util-gfm-autolink-literal](syntax-tree/mdast-util-gfm-autolink-literal) |
+| `mdast-util-gfm-footnote` | 2.1.0 | MIT | [syntax-tree/mdast-util-gfm-footnote](syntax-tree/mdast-util-gfm-footnote) |
+| `mdast-util-gfm-strikethrough` | 2.0.1 | MIT | [syntax-tree/mdast-util-gfm-strikethrough](syntax-tree/mdast-util-gfm-strikethrough) |
+| `mdast-util-gfm-table` | 2.0.1 | MIT | [syntax-tree/mdast-util-gfm-table](syntax-tree/mdast-util-gfm-table) |
+| `mdast-util-gfm-task-list-item` | 2.0.1 | MIT | [syntax-tree/mdast-util-gfm-task-list-item](syntax-tree/mdast-util-gfm-task-list-item) |
+| `mdast-util-mdx-expression` | 2.0.1 | MIT | [syntax-tree/mdast-util-mdx-expression](syntax-tree/mdast-util-mdx-expression) |
+| `mdast-util-mdx-jsx` | 3.2.1 | MIT | [syntax-tree/mdast-util-mdx-jsx](syntax-tree/mdast-util-mdx-jsx) |
+| `mdast-util-mdxjs-esm` | 2.0.1 | MIT | [syntax-tree/mdast-util-mdxjs-esm](syntax-tree/mdast-util-mdxjs-esm) |
+| `mdast-util-phrasing` | 4.1.0 | MIT | [syntax-tree/mdast-util-phrasing](syntax-tree/mdast-util-phrasing) |
+| `mdast-util-to-hast` | 13.2.2 | MIT | [syntax-tree/mdast-util-to-hast](syntax-tree/mdast-util-to-hast) |
+| `mdast-util-to-markdown` | 2.2.3 | MIT | [syntax-tree/mdast-util-to-markdown](syntax-tree/mdast-util-to-markdown) |
+| `mdast-util-to-string` | 4.0.0 | MIT | [syntax-tree/mdast-util-to-string](syntax-tree/mdast-util-to-string) |
+| `micromark` | 4.0.3 | MIT | [https://github.com/micromark/micromark/tree/main/packages/micromark](https://github.com/micromark/micromark/tree/main/packages/micromark) |
+| `micromark-core-commonmark` | 2.0.4 | MIT | [https://github.com/micromark/micromark/tree/main/packages/micromark-core-commonmark](https://github.com/micromark/micromark/tree/main/packages/micromark-core-commonmark) |
+| `micromark-extension-gfm` | 3.0.0 | MIT | [micromark/micromark-extension-gfm](micromark/micromark-extension-gfm) |
+| `micromark-extension-gfm-autolink-literal` | 2.1.0 | MIT | [micromark/micromark-extension-gfm-autolink-literal](micromark/micromark-extension-gfm-autolink-literal) |
+| `micromark-extension-gfm-footnote` | 2.1.0 | MIT | [micromark/micromark-extension-gfm-footnote](micromark/micromark-extension-gfm-footnote) |
+| `micromark-extension-gfm-strikethrough` | 2.1.0 | MIT | [micromark/micromark-extension-gfm-strikethrough](micromark/micromark-extension-gfm-strikethrough) |
+| `micromark-extension-gfm-table` | 2.1.2 | MIT | [micromark/micromark-extension-gfm-table](micromark/micromark-extension-gfm-table) |
+| `micromark-extension-gfm-tagfilter` | 2.0.0 | MIT | [micromark/micromark-extension-gfm-tagfilter](micromark/micromark-extension-gfm-tagfilter) |
+| `micromark-extension-gfm-task-list-item` | 2.1.0 | MIT | [micromark/micromark-extension-gfm-task-list-item](micromark/micromark-extension-gfm-task-list-item) |
+| `micromark-factory-destination` | 2.0.1 | MIT | [https://github.com/micromark/micromark/tree/main/packages/micromark-factory-destination](https://github.com/micromark/micromark/tree/main/packages/micromark-factory-destination) |
+| `micromark-factory-label` | 2.0.1 | MIT | [https://github.com/micromark/micromark/tree/main/packages/micromark-factory-label](https://github.com/micromark/micromark/tree/main/packages/micromark-factory-label) |
+| `micromark-factory-space` | 2.1.0 | MIT | [https://github.com/micromark/micromark/tree/main/packages/micromark-factory-space](https://github.com/micromark/micromark/tree/main/packages/micromark-factory-space) |
+| `micromark-factory-title` | 2.0.1 | MIT | [https://github.com/micromark/micromark/tree/main/packages/micromark-factory-title](https://github.com/micromark/micromark/tree/main/packages/micromark-factory-title) |
+| `micromark-factory-whitespace` | 2.0.1 | MIT | [https://github.com/micromark/micromark/tree/main/packages/micromark-factory-whitespace](https://github.com/micromark/micromark/tree/main/packages/micromark-factory-whitespace) |
+| `micromark-util-character` | 2.1.1 | MIT | [https://github.com/micromark/micromark/tree/main/packages/micromark-util-character](https://github.com/micromark/micromark/tree/main/packages/micromark-util-character) |
+| `micromark-util-chunked` | 2.0.1 | MIT | [https://github.com/micromark/micromark/tree/main/packages/micromark-util-chunked](https://github.com/micromark/micromark/tree/main/packages/micromark-util-chunked) |
+| `micromark-util-classify-character` | 2.0.1 | MIT | [https://github.com/micromark/micromark/tree/main/packages/micromark-util-classify-character](https://github.com/micromark/micromark/tree/main/packages/micromark-util-classify-character) |
+| `micromark-util-combine-extensions` | 2.0.1 | MIT | [https://github.com/micromark/micromark/tree/main/packages/micromark-util-combine-extensions](https://github.com/micromark/micromark/tree/main/packages/micromark-util-combine-extensions) |
+| `micromark-util-decode-numeric-character-reference` | 2.0.2 | MIT | [https://github.com/micromark/micromark/tree/main/packages/micromark-util-decode-numeric-character-reference](https://github.com/micromark/micromark/tree/main/packages/micromark-util-decode-numeric-character-reference) |
+| `micromark-util-decode-string` | 2.0.1 | MIT | [https://github.com/micromark/micromark/tree/main/packages/micromark-util-decode-string](https://github.com/micromark/micromark/tree/main/packages/micromark-util-decode-string) |
+| `micromark-util-edit-map` | 1.0.0 | MIT | [https://github.com/micromark/micromark/tree/main/packages/micromark-util-edit-map](https://github.com/micromark/micromark/tree/main/packages/micromark-util-edit-map) |
+| `micromark-util-encode` | 2.0.1 | MIT | [https://github.com/micromark/micromark/tree/main/packages/micromark-util-encode](https://github.com/micromark/micromark/tree/main/packages/micromark-util-encode) |
+| `micromark-util-html-tag-name` | 2.0.1 | MIT | [https://github.com/micromark/micromark/tree/main/packages/micromark-util-html-tag-name](https://github.com/micromark/micromark/tree/main/packages/micromark-util-html-tag-name) |
+| `micromark-util-normalize-identifier` | 2.0.1 | MIT | [https://github.com/micromark/micromark/tree/main/packages/micromark-util-normalize-identifier](https://github.com/micromark/micromark/tree/main/packages/micromark-util-normalize-identifier) |
+| `micromark-util-resolve-all` | 2.0.1 | MIT | [https://github.com/micromark/micromark/tree/main/packages/micromark-util-resolve-all](https://github.com/micromark/micromark/tree/main/packages/micromark-util-resolve-all) |
+| `micromark-util-sanitize-uri` | 2.0.1 | MIT | [https://github.com/micromark/micromark/tree/main/packages/micromark-util-sanitize-uri](https://github.com/micromark/micromark/tree/main/packages/micromark-util-sanitize-uri) |
+| `micromark-util-subtokenize` | 2.1.0 | MIT | [https://github.com/micromark/micromark/tree/main/packages/micromark-util-subtokenize](https://github.com/micromark/micromark/tree/main/packages/micromark-util-subtokenize) |
+| `micromark-util-symbol` | 2.0.1 | MIT | [https://github.com/micromark/micromark/tree/main/packages/micromark-util-symbol](https://github.com/micromark/micromark/tree/main/packages/micromark-util-symbol) |
+| `micromark-util-types` | 2.0.3 | MIT | [https://github.com/micromark/micromark/tree/main/packages/micromark-util-types](https://github.com/micromark/micromark/tree/main/packages/micromark-util-types) |
+| `parse-entities` | 4.0.2 | MIT | [wooorm/parse-entities](wooorm/parse-entities) |
+| `property-information` | 7.2.0 | MIT | [wooorm/property-information](wooorm/property-information) |
+| `rehype-highlight` | 7.0.2 | MIT | [rehypejs/rehype-highlight](rehypejs/rehype-highlight) |
+| `remark-gfm` | 4.0.1 | MIT | [remarkjs/remark-gfm](remarkjs/remark-gfm) |
+| `remark-rehype` | 11.1.2 | MIT | [remarkjs/remark-rehype](remarkjs/remark-rehype) |
+| `space-separated-tokens` | 2.0.2 | MIT | [wooorm/space-separated-tokens](wooorm/space-separated-tokens) |
+| `stringify-entities` | 4.0.4 | MIT | [wooorm/stringify-entities](wooorm/stringify-entities) |
+| `trim-lines` | 3.0.1 | MIT | [wooorm/trim-lines](wooorm/trim-lines) |
+| `unist-util-position` | 5.0.0 | MIT | [syntax-tree/unist-util-position](syntax-tree/unist-util-position) |
+| `unist-util-stringify-position` | 4.0.0 | MIT | [syntax-tree/unist-util-stringify-position](syntax-tree/unist-util-stringify-position) |
+| `unist-util-visit` | 5.2.0 | MIT | [syntax-tree/unist-util-visit](syntax-tree/unist-util-visit) |
+| `unist-util-visit-parents` | 6.1.0 | MIT | [syntax-tree/unist-util-visit-parents](syntax-tree/unist-util-visit-parents) |
+| `vfile-message` | 4.0.4 | MIT | [vfile/vfile-message](vfile/vfile-message) |
+| `zwitch` | 2.0.4 | MIT | [wooorm/zwitch](wooorm/zwitch) |
+
+Copyright notices:
+
+- Copyright (c) 2015 Titus Wormer <mailto:tituswormer@gmail.com>
+- Copyright (c) 2015 Titus Wormer <tituswormer@gmail.com>
+- Copyright (c) 2016 Titus Wormer <tituswormer@gmail.com>
+- Copyright (c) 2017 Titus Wormer <tituswormer@gmail.com>
+- Copyright (c) 2017 Victor Felder <victor@draft.li>
+- Copyright (c) 2020 Titus Wormer <tituswormer@gmail.com>
+- Copyright (c) 2021 Titus Wormer <tituswormer@gmail.com>
+- Copyright (c) 2023 Titus Wormer <tituswormer@gmail.com>
+- Copyright (c) Titus Wormer <mailto:tituswormer@gmail.com>
+- Copyright (c) Titus Wormer <tituswormer@gmail.com>
+
+<pre>
+(The MIT License)
+
+Permission is hereby granted, free of charge, to any person obtaining
+a copy of this software and associated documentation files (the
+'Software'), to deal in the Software without restriction, including
+without limitation the rights to use, copy, modify, merge, publish,
+distribute, sublicense, and/or sell copies of the Software, and to
+permit persons to whom the Software is furnished to do so, subject to
+the following conditions:
+
+The above copyright notice and this permission notice shall be
+included in all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED 'AS IS', WITHOUT WARRANTY OF ANY KIND,
+EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF
+MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT.
+IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
+CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,
+TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE
+SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+</pre>
+
+### 6. MIT
+
+| Package | Version | License | Repository |
+| --- | --- | --- | --- |
+| `debug` | 4.4.3 | MIT | [https://github.com/debug-js/debug](https://github.com/debug-js/debug) |
+
+Copyright notices:
+
+- Copyright (c) 2014-2017 TJ Holowaychuk <tj@vision-media.ca>
+- Copyright (c) 2018-2021 Josh Junon
+
+<pre>
+(The MIT License)
+
+Permission is hereby granted, free of charge, to any person obtaining a copy of this software
+and associated documentation files (the 'Software'), to deal in the Software without restriction,
+including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense,
+and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so,
+subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all copies or substantial
+portions of the Software.
+
+THE SOFTWARE IS PROVIDED 'AS IS', WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT
+LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT.
+IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY,
+WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE
+SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+</pre>
+
+### 7. MIT
+
+| Package | Version | License | Repository |
+| --- | --- | --- | --- |
+| `dequal` | 2.0.3 | MIT | [lukeed/dequal](lukeed/dequal) |
+
+Copyright notices:
+
+- Copyright (c) Luke Edwards <luke.edwards05@gmail.com> (lukeed.com)
+
+<pre>
+The MIT License (MIT)
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in
+all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
+THE SOFTWARE.
+</pre>
+
+### 8. MIT
+
+| Package | Version | License | Repository |
+| --- | --- | --- | --- |
+| `escape-string-regexp` | 5.0.0 | MIT | [sindresorhus/escape-string-regexp](sindresorhus/escape-string-regexp) |
+| `is-plain-obj` | 4.1.0 | MIT | [sindresorhus/is-plain-obj](sindresorhus/is-plain-obj) |
+
+Copyright notices:
+
+- Copyright (c) Sindre Sorhus <sindresorhus@gmail.com> (<https://sindresorhus.com>)
+
+<pre>
+MIT License
+
+Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the "Software"), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+</pre>
+
+### 9. MIT
+
+| Package | Version | License | Repository |
+| --- | --- | --- | --- |
+| `extend` | 3.0.2 | MIT | [https://github.com/justmoon/node-extend](https://github.com/justmoon/node-extend) |
+| `style-to-object` | 2.0.2 | MIT | [https://github.com/remarkablemark/style-to-object](https://github.com/remarkablemark/style-to-object) |
+
+Copyright notices:
+
+- Copyright (c) 2014 Stefan Thomas
+- Copyright (c) 2017 Menglin "Mark" Xu <mark@remarkablemark.org>
+
+<pre>
+The MIT License (MIT)
+
+Permission is hereby granted, free of charge, to any person obtaining
+a copy of this software and associated documentation files (the
+"Software"), to deal in the Software without restriction, including
+without limitation the rights to use, copy, modify, merge, publish,
+distribute, sublicense, and/or sell copies of the Software, and to
+permit persons to whom the Software is furnished to do so, subject to
+the following conditions:
+
+The above copyright notice and this permission notice shall be
+included in all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,
+EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF
+MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND
+NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE
+LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
+OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION
+WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+</pre>
+
+### 10. BSD-3-Clause
+
+| Package | Version | License | Repository |
+| --- | --- | --- | --- |
+| `highlight.js` | 11.11.2 | BSD-3-Clause | [https://github.com/highlightjs/highlight.js](https://github.com/highlightjs/highlight.js) |
+
+Copyright notices:
+
+- Copyright (c) 2006, Ivan Sagalaev.
+
+<pre>
+BSD 3-Clause License
+
+All rights reserved.
+
+Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions are met:
+
+* Redistributions of source code must retain the above copyright notice, this
+  list of conditions and the following disclaimer.
+
+* Redistributions in binary form must reproduce the above copyright notice,
+  this list of conditions and the following disclaimer in the documentation
+  and/or other materials provided with the distribution.
+
+* Neither the name of the copyright holder nor the names of its
+  contributors may be used to endorse or promote products derived from
+  this software without specific prior written permission.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
+AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
+IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
+DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE
+FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL
+DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR
+SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER
+CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY,
+OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+</pre>
+
+### 11. MIT
+
+| Package | Version | License | Repository |
+| --- | --- | --- | --- |
+| `html-url-attributes` | 3.0.1 | MIT | [https://github.com/rehypejs/rehype-minify/tree/main/packages/html-url-attributes](https://github.com/rehypejs/rehype-minify/tree/main/packages/html-url-attributes) |
+| `remark-parse` | 11.0.0 | MIT | [https://github.com/remarkjs/remark/tree/main/packages/remark-parse](https://github.com/remarkjs/remark/tree/main/packages/remark-parse) |
+| `remark-stringify` | 11.0.0 | MIT | [https://github.com/remarkjs/remark/tree/main/packages/remark-stringify](https://github.com/remarkjs/remark/tree/main/packages/remark-stringify) |
+| `trough` | 2.2.0 | MIT | [wooorm/trough](wooorm/trough) |
+| `unified` | 11.0.5 | MIT | [unifiedjs/unified](unifiedjs/unified) |
+| `vfile` | 6.0.3 | MIT | [vfile/vfile](vfile/vfile) |
+
+Copyright notices:
+
+- Copyright (c) 2014 Titus Wormer <tituswormer@gmail.com>
+- Copyright (c) 2015 Titus Wormer <tituswormer@gmail.com>
+- Copyright (c) 2016 Titus Wormer <tituswormer@gmail.com>
+- Copyright (c) Titus Wormer
+
+<pre>
+(The MIT License)
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in
+all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
+THE SOFTWARE.
+</pre>
+
+### 12. MIT
+
+| Package | Version | License | Repository |
+| --- | --- | --- | --- |
+| `inline-style-parser` | 0.2.9 | MIT | [https://github.com/remarkablemark/inline-style-parser](https://github.com/remarkablemark/inline-style-parser) |
+
+Copyright notices:
+
+- Copyright (c) 2012 TJ Holowaychuk <tj@vision-media.ca>
+
+<pre>
+(The MIT License)
+
+Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the 'Software'), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED 'AS IS', WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+</pre>
+
+### 13. MIT
 
 | Package | Version | License | Repository |
 | --- | --- | --- | --- |
@@ -105,7 +559,41 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 </pre>
 
-### 3. MIT
+### 14. MIT
+
+| Package | Version | License | Repository |
+| --- | --- | --- | --- |
+| `ms` | 2.1.3 | MIT | [vercel/ms](vercel/ms) |
+| `react-markdown` | 10.1.0 | MIT | [remarkjs/react-markdown](remarkjs/react-markdown) |
+
+Copyright notices:
+
+- Copyright (c) 2020 Vercel, Inc.
+- Copyright (c) Espen Hovlandsdal
+
+<pre>
+The MIT License (MIT)
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+</pre>
+
+### 15. MIT
 
 | Package | Version | License | Repository |
 | --- | --- | --- | --- |
@@ -125,7 +613,7 @@ The above copyright notice and this permission notice shall be included in all c
 THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 </pre>
 
-### 4. MIT
+### 16. MIT
 
 | Package | Version | License | Repository |
 | --- | --- | --- | --- |
@@ -199,7 +687,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 </pre>
 
-### 5. 0BSD
+### 17. 0BSD
 
 | Package | Version | License | Repository |
 | --- | --- | --- | --- |
@@ -222,7 +710,7 @@ OTHER TORTIOUS ACTION, ARISING OUT OF OR IN CONNECTION WITH THE USE OR
 PERFORMANCE OF THIS SOFTWARE.
 </pre>
 
-### 6. MIT
+### 18. MIT
 
 | Package | Version | License | Repository |
 | --- | --- | --- | --- |
@@ -256,7 +744,40 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 </pre>
 
-### 7. MIT
+### 19. MIT
+
+| Package | Version | License | Repository |
+| --- | --- | --- | --- |
+| `unist-util-is` | 6.0.1 | MIT | [syntax-tree/unist-util-is](syntax-tree/unist-util-is) |
+
+Copyright notices:
+
+- Copyright (c) 2015 Titus Wormer <tituswormer@gmail.com>
+
+<pre>
+(The MIT license)
+
+Permission is hereby granted, free of charge, to any person obtaining
+a copy of this software and associated documentation files (the
+'Software'), to deal in the Software without restriction, including
+without limitation the rights to use, copy, modify, merge, publish,
+distribute, sublicense, and/or sell copies of the Software, and to
+permit persons to whom the Software is furnished to do so, subject to
+the following conditions:
+
+The above copyright notice and this permission notice shall be
+included in all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED 'AS IS', WITHOUT WARRANTY OF ANY KIND,
+EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF
+MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT.
+IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
+CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,
+TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE
+SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+</pre>
+
+### 20. MIT
 
 | Package | Version | License | Repository |
 | --- | --- | --- | --- |

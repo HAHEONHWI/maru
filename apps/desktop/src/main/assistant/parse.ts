@@ -1,0 +1,578 @@
+import type { BridgeStatus, reduceReply } from '@chaeyn/maru-openclaw-bridge/core'
+import type {
+  AttachmentInfo,
+  ConnectionState,
+  Message,
+  OutgoingFile,
+  Routine,
+  RunStep,
+  SendInput,
+} from '../../shared/assistant'
+
+export type ChatEvent = Parameters<typeof reduceReply>[1]
+
+export type AgentProfile = { id: string; name: string; emoji: string | null; isDefault: boolean }
+
+export type RunOutcome = 'done' | 'error' | 'aborted'
+
+export type SessionRecord = {
+  key: string
+  agentId: string
+  parentKey: string | null
+  title: string | null
+  preview: string
+  updatedAt: number
+  unread: boolean
+  running: boolean
+  attention: 'needs-user' | 'error' | null
+  outcome: RunOutcome | null
+  model: string | null
+  startedAt: number | null
+  endedAt: number | null
+}
+
+export type SessionFields = Partial<Omit<SessionRecord, 'key' | 'agentId'>>
+
+export type SessionChange =
+  | { kind: 'removed'; key: string }
+  | { kind: 'updated'; key: string; agentId: string | null; fields: SessionFields }
+
+export type StepUpdate = { id: string } & Partial<
+  Pick<RunStep, 'tool' | 'title' | 'status' | 'input' | 'output'>
+>
+
+export type RunEnd = { outcome: RunOutcome; error: string | null; reply: string | null }
+
+export type AgentSignal =
+  | { kind: 'step'; step: StepUpdate }
+  | { kind: 'model'; model: string }
+  | { kind: 'end'; end: RunEnd }
+
+export type AgentFrame = {
+  runId: string
+  sessionKey: string
+  agentId: string | null
+  parentKey: string | null
+  signal: AgentSignal | null
+}
+
+type Raw = Record<string, unknown>
+
+function isRecord(value: unknown): value is Raw {
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
+}
+
+function str(value: unknown): string | null {
+  return typeof value === 'string' && value !== '' ? value : null
+}
+
+function num(value: unknown): number | null {
+  return typeof value === 'number' && Number.isFinite(value) ? value : null
+}
+
+function rows(value: unknown, field: string): Raw[] {
+  return isRecord(value) && Array.isArray(value[field]) ? value[field].filter(isRecord) : []
+}
+
+function blocksOf(message: Raw): Raw[] {
+  return Array.isArray(message.content) ? message.content.filter(isRecord) : []
+}
+
+export function agentIdFromKey(sessionKey: string): string | null {
+  const [scope, agentId] = sessionKey.split(':')
+  return scope === 'agent' && agentId ? agentId : null
+}
+
+export function sessionRecord(
+  key: string,
+  agentId: string,
+  fields: SessionFields = {},
+): SessionRecord {
+  return {
+    key,
+    agentId,
+    parentKey: null,
+    title: null,
+    preview: '',
+    updatedAt: 0,
+    unread: false,
+    running: false,
+    attention: null,
+    outcome: null,
+    model: null,
+    startedAt: null,
+    endedAt: null,
+    ...fields,
+  }
+}
+
+export function parseAgents(raw: unknown): AgentProfile[] {
+  const defaultId = isRecord(raw) ? str(raw.defaultId) : null
+  return rows(raw, 'agents').flatMap((row): AgentProfile[] => {
+    const id = str(row.id)
+    if (!id) return []
+    const identity = isRecord(row.identity) ? row.identity : {}
+    return [
+      {
+        id,
+        name: str(identity.name) ?? str(row.name) ?? id,
+        emoji: str(identity.emoji),
+        isDefault: id === defaultId,
+      },
+    ]
+  })
+}
+
+const NEEDS_USER_ATTENTION = new Set(['hand', 'key', 'lock', 'flag'])
+
+const ROW_OUTCOMES: Partial<Record<string, RunOutcome>> = {
+  done: 'done',
+  failed: 'error',
+  timeout: 'error',
+  killed: 'aborted',
+  interrupted: 'aborted',
+}
+
+function readAttention(agentStatus: unknown): SessionRecord['attention'] {
+  if (!isRecord(agentStatus)) return null
+  if (agentStatus.attention === 'alert') return 'error'
+  return NEEDS_USER_ATTENTION.has(String(agentStatus.attention)) ? 'needs-user' : null
+}
+
+function readSessionFields(row: Raw): SessionFields {
+  const fields: SessionFields = {}
+  const parentKey = str(row.spawnedBy) ?? str(row.parentSessionKey)
+  if (parentKey) fields.parentKey = parentKey
+  const title = str(row.label) ?? str(row.displayName) ?? str(row.derivedTitle)
+  if (title) fields.title = title
+  if (typeof row.lastMessagePreview === 'string') fields.preview = row.lastMessagePreview
+  const updatedAt = num(row.updatedAt)
+  if (updatedAt !== null) fields.updatedAt = updatedAt
+  if (typeof row.unread === 'boolean') fields.unread = row.unread
+  const status = str(row.status)
+  if (typeof row.hasActiveRun === 'boolean') fields.running = row.hasActiveRun
+  else if (status) fields.running = status === 'running' || status === 'queued'
+  if (status) fields.outcome = ROW_OUTCOMES[status] ?? null
+  if ('agentStatus' in row) fields.attention = readAttention(row.agentStatus)
+  const model = str(row.model)
+  if (model) fields.model = model
+  if ('startedAt' in row) fields.startedAt = num(row.startedAt)
+  const endedAt = num(row.endedAt) ?? (status && ROW_OUTCOMES[status] ? finishedAt(row) : null)
+  if ('endedAt' in row || endedAt !== null) fields.endedAt = endedAt
+  return fields
+}
+
+/** Finished rows can omit endedAt; without it a done child would count up from its start forever. */
+function finishedAt(row: Raw): number | null {
+  const startedAt = num(row.startedAt)
+  const runtimeMs = num(row.runtimeMs)
+  if (startedAt !== null && runtimeMs !== null) return startedAt + runtimeMs
+  return num(row.updatedAt)
+}
+
+export function parseSessions(raw: unknown): SessionRecord[] {
+  return rows(raw, 'sessions').flatMap((row): SessionRecord[] => {
+    const key = str(row.key)
+    const agentId = str(row.agentId) ?? (key ? agentIdFromKey(key) : null)
+    if (!key || !agentId || row.archived === true) return []
+    return [sessionRecord(key, agentId, readSessionFields(row))]
+  })
+}
+
+export function parseSessionChange(payload: unknown): SessionChange | null {
+  if (!isRecord(payload)) return null
+  const key = str(payload.sessionKey)
+  if (!key) return null
+  if (payload.reason === 'delete' || payload.archived === true) return { kind: 'removed', key }
+  const session = isRecord(payload.session) ? payload.session : {}
+  return {
+    kind: 'updated',
+    key,
+    agentId: str(payload.agentId) ?? str(session.agentId) ?? agentIdFromKey(key),
+    fields: readSessionFields({ ...session, ...payload }),
+  }
+}
+
+function routineStatus(value: unknown): Routine['lastStatus'] {
+  return value === 'ok' || value === 'error' || value === 'skipped' ? value : null
+}
+
+export function parseRoutines(raw: unknown): Routine[] {
+  return rows(raw, 'jobs').flatMap((job): Routine[] => {
+    const id = str(job.id)
+    if (!id) return []
+    const state = isRecord(job.state) ? job.state : {}
+    return [
+      {
+        id,
+        name: str(job.displayName) ?? str(job.name) ?? id,
+        agentId: str(job.agentId) ?? str(job.effectiveAgentId),
+        enabled: job.enabled !== false,
+        nextRunAt: num(job.nextRunAtMs) ?? num(state.nextRunAtMs),
+        lastStatus: routineStatus(job.lastRunStatus ?? state.lastRunStatus),
+      },
+    ]
+  })
+}
+
+export const TOOL_TEXT_LIMIT = 4096
+const TOOL_TITLE_CHARS = 80
+const TOOL_LABELS: Partial<Record<string, string>> = {
+  sessions_spawn: 'Sub-agent',
+  sessions_yield: 'Yield',
+}
+const TOOL_SUBJECT_FIELDS = ['command', 'label', 'path', 'file_path', 'query', 'url'] as const
+
+function clip(text: string, limit: number): string {
+  return text.length > limit ? `${text.slice(0, limit - 1)}…` : text
+}
+
+// MCP-routed tools arrive as mcp__<server>__<tool> in transcripts and tool events.
+function toolName(raw: unknown): string {
+  return (str(raw) ?? 'tool').replace(/^mcp__.+?__/, '')
+}
+
+function toolLabel(tool: string): string {
+  return TOOL_LABELS[tool] ?? `${tool.charAt(0).toUpperCase()}${tool.slice(1).replaceAll('_', ' ')}`
+}
+
+function toolTitle(tool: string, args: unknown): string {
+  const subject = isRecord(args)
+    ? TOOL_SUBJECT_FIELDS.map((field) => str(args[field])).find((value) => value !== null)
+    : null
+  const line = subject?.split('\n')[0]?.trim()
+  return line ? `${toolLabel(tool)} ${clip(line, TOOL_TITLE_CHARS)}` : toolLabel(tool)
+}
+
+function toolInput(args: unknown): string | null {
+  if (args === undefined || args === null) return null
+  const text =
+    typeof args === 'string'
+      ? args
+      : ((isRecord(args) ? str(args.command) : null) ?? JSON.stringify(args, null, 2))
+  return clip(text, TOOL_TEXT_LIMIT)
+}
+
+function toolOutput(content: unknown): string | null {
+  if (content === undefined || content === null) return null
+  const texts = Array.isArray(content)
+    ? content
+        .filter(isRecord)
+        .flatMap((block) => (typeof block.text === 'string' ? [block.text] : []))
+    : []
+  const text =
+    typeof content === 'string'
+      ? content
+      : texts.length > 0
+        ? texts.join('\n')
+        : JSON.stringify(content, null, 2)
+  return clip(text, TOOL_TEXT_LIMIT)
+}
+
+const OCTET_STREAM = 'application/octet-stream'
+const ATTACHMENT_BLOCKS = new Set(['image', 'file', 'document'])
+const TOOL_CALL_BLOCKS = new Set(['toolCall', 'toolcall', 'tool_use'])
+const TOOL_RESULT_BLOCKS = new Set(['toolResult', 'tool_result'])
+const MEDIA_NOTE = /^\[media attached(?: \d+\/\d+)?: (.*)\]$/
+const MEDIA_COUNT = /^\d+ files$/
+const INLINED_FILE = /<file name="[^"]*"[^>]*>[\s\S]*?<\/file>/g
+
+function readAttachment(block: Raw): AttachmentInfo {
+  return {
+    name: str(block.fileName) ?? str(block.name) ?? String(block.type),
+    mimeType: str(block.mimeType) ?? str(block.mediaType) ?? str(block.contentType) ?? OCTET_STREAM,
+    size: num(block.sizeBytes) ?? 0,
+  }
+}
+
+function basename(ref: string): string {
+  return ref.split('/').at(-1) || ref
+}
+
+function unquote(quoted: string): string {
+  try {
+    return JSON.parse(`"${quoted}"`) as string
+  } catch {
+    return quoted
+  }
+}
+
+function readStoredMedia(meta: Raw): Map<string, AttachmentInfo> {
+  const media = new Map<string, AttachmentInfo>()
+  for (const entry of Array.isArray(meta.media) ? meta.media.filter(isRecord) : []) {
+    const ref = str(entry.url) ?? str(entry.path)
+    if (ref)
+      media.set(ref, { ...readAttachment(entry), name: str(entry.fileName) ?? basename(ref) })
+  }
+  return media
+}
+
+// Transcripts store non-image files as media notes plus the extracted file body in the user text.
+function stripMediaNotes(text: string, media: Map<string, AttachmentInfo>): string {
+  const structured = new Set(media.keys())
+  const kept: string[] = []
+  for (const line of text.replace(INLINED_FILE, '').split('\n')) {
+    const note = MEDIA_NOTE.exec(line.trim())?.[1]
+    if (note === undefined) {
+      kept.push(line)
+      continue
+    }
+    const ref = note.split(/ \(| \| | "/)[0] ?? note
+    if (MEDIA_COUNT.test(note) || structured.has(ref)) continue
+    const quotedName = / "((?:[^"\\]|\\.)*)"$/.exec(note)?.[1]
+    const previous = media.get(ref)
+    media.set(ref, {
+      name: quotedName ? unquote(quotedName) : (previous?.name ?? basename(ref)),
+      mimeType: / \(([^)]+)\)/.exec(note)?.[1] ?? previous?.mimeType ?? OCTET_STREAM,
+      size: 0,
+    })
+  }
+  return kept.join('\n').trim()
+}
+
+type ToolResult = { output: string | null; error: boolean }
+
+function readToolResult(source: Raw): ToolResult {
+  return {
+    output: toolOutput(source.content),
+    error: source.isError === true || source.is_error === true,
+  }
+}
+
+// Results arrive as separate toolResult messages or as tool_result blocks next to the call.
+function collectToolResults(messages: Raw[]): Map<string, ToolResult> {
+  const results = new Map<string, ToolResult>()
+  for (const message of messages) {
+    const ownId =
+      message.role === 'toolResult' ? (str(message.toolCallId) ?? str(message.tool_use_id)) : null
+    if (ownId) results.set(ownId, readToolResult(message))
+    for (const block of blocksOf(message)) {
+      const id = str(block.tool_use_id) ?? str(block.toolCallId)
+      if (TOOL_RESULT_BLOCKS.has(String(block.type)) && id) results.set(id, readToolResult(block))
+    }
+  }
+  return results
+}
+
+function toolMessage(
+  block: Raw,
+  fallbackId: string,
+  timestamp: number,
+  results: ReadonlyMap<string, ToolResult>,
+): Message {
+  const callId = str(block.id) ?? str(block.toolCallId)
+  const tool = toolName(block.name)
+  const args = block.arguments ?? block.input
+  const result = callId ? results.get(callId) : undefined
+  return {
+    id: callId ?? fallbackId,
+    role: 'tool',
+    text: '',
+    timestamp,
+    attachments: [],
+    error: result?.error ?? false,
+    tool: {
+      tool,
+      title: toolTitle(tool, args),
+      input: toolInput(args),
+      output: result?.output ?? null,
+    },
+  }
+}
+
+// One transcript entry becomes its text message followed by one tool message per tool call.
+function parseMessages(
+  raw: unknown,
+  fallbackId: string | null,
+  results: ReadonlyMap<string, ToolResult>,
+): Message[] {
+  if (!isRecord(raw)) return []
+  const { role } = raw
+  if (role !== 'user' && role !== 'assistant' && role !== 'system') return []
+  const blocks = blocksOf(raw)
+  const content =
+    typeof raw.content === 'string'
+      ? raw.content
+      : blocks
+          .flatMap((block) =>
+            block.type === 'text' && typeof block.text === 'string' ? [block.text] : [],
+          )
+          .join('')
+  const meta = isRecord(raw.__openclaw) ? raw.__openclaw : {}
+  const media = readStoredMedia(meta)
+  const text = role === 'user' ? stripMediaNotes(content, media) : content
+  const attachments = [
+    ...blocks.filter((block) => ATTACHMENT_BLOCKS.has(String(block.type))).map(readAttachment),
+    ...media.values(),
+  ]
+  const timestamp = num(raw.timestamp) ?? 0
+  const id = str(meta.id) ?? fallbackId ?? `${role}:${String(timestamp)}`
+  const tools = blocks
+    .filter((block) => TOOL_CALL_BLOCKS.has(String(block.type)))
+    .map((block, index) => toolMessage(block, `${id}:tool:${String(index)}`, timestamp, results))
+  if (text.trim() === '' && attachments.length === 0) return tools
+  return [
+    {
+      id,
+      role,
+      text,
+      timestamp,
+      attachments,
+      error: raw.stopReason === 'error',
+      tool: null,
+    },
+    ...tools,
+  ]
+}
+
+export function parseMessage(raw: unknown): Message[] {
+  return parseMessages(raw, null, collectToolResults(isRecord(raw) ? [raw] : []))
+}
+
+export function parseHistory(raw: unknown): Message[] {
+  const messages = rows(raw, 'messages')
+  const results = collectToolResults(messages)
+  return messages.flatMap((message) => parseMessages(message, null, results))
+}
+
+export function parseSessionMessage(
+  payload: unknown,
+): { sessionKey: string; messages: Message[] } | null {
+  if (!isRecord(payload)) return null
+  const sessionKey = str(payload.sessionKey)
+  const raw = payload.message
+  const messages = parseMessages(
+    raw,
+    str(payload.messageId),
+    collectToolResults(isRecord(raw) ? [raw] : []),
+  )
+  return sessionKey && messages.length > 0 ? { sessionKey, messages } : null
+}
+
+export function parseChatEvent(payload: unknown): ChatEvent | null {
+  if (
+    !isRecord(payload) ||
+    !str(payload.runId) ||
+    !str(payload.sessionKey) ||
+    typeof payload.seq !== 'number' ||
+    typeof payload.state !== 'string'
+  ) {
+    return null
+  }
+  return payload as ChatEvent
+}
+
+const FAILED_ITEM_STATUSES = new Set(['failed', 'blocked'])
+
+function itemSignal(data: Raw): AgentSignal | null {
+  const id = str(data.toolCallId) ?? str(data.itemId)
+  if (data.kind !== 'tool' || !id) return null
+  const step: StepUpdate = {
+    id,
+    tool: toolName(data.name),
+    status:
+      data.phase !== 'end'
+        ? 'running'
+        : FAILED_ITEM_STATUSES.has(String(data.status))
+          ? 'error'
+          : 'done',
+  }
+  const title = str(data.title)
+  if (title) step.title = title
+  return { kind: 'step', step }
+}
+
+function toolSignal(data: Raw): AgentSignal | null {
+  const id = str(data.toolCallId)
+  if (!id) return null
+  const step: StepUpdate = { id, tool: toolName(data.name) }
+  const input = toolInput(data.args)
+  if (input !== null) step.input = input
+  if (data.phase === 'result') {
+    step.output = toolOutput(data.result) ?? ''
+    step.status = data.isError === true ? 'error' : 'done'
+  }
+  return { kind: 'step', step }
+}
+
+function lifecycleSignal(data: Raw): AgentSignal | null {
+  if (data.phase === 'model') {
+    const model = str(data.model)
+    return model ? { kind: 'model', model } : null
+  }
+  if (data.phase !== 'finishing' && data.phase !== 'end' && data.phase !== 'error') return null
+  const error =
+    str(data.error) ?? (data.phase === 'error' || data.stopReason === 'error' ? 'Run failed' : null)
+  const reply = isRecord(data.terminalReply) ? data.terminalReply : {}
+  return {
+    kind: 'end',
+    end: {
+      outcome: data.aborted === true ? 'aborted' : error ? 'error' : 'done',
+      error,
+      reply: reply.disposition === 'visible' ? str(reply.text) : null,
+    },
+  }
+}
+
+// Parses both `agent` frames and `session.tool` frames; they share one run envelope.
+export function parseAgentFrame(payload: unknown): AgentFrame | null {
+  if (!isRecord(payload)) return null
+  const runId = str(payload.runId)
+  const sessionKey = str(payload.sessionKey)
+  if (!runId || !sessionKey) return null
+  const data = isRecord(payload.data) ? payload.data : {}
+  const signal =
+    payload.stream === 'item'
+      ? itemSignal(data)
+      : payload.stream === 'tool'
+        ? toolSignal(data)
+        : payload.stream === 'lifecycle'
+          ? lifecycleSignal(data)
+          : null
+  return {
+    runId,
+    sessionKey,
+    agentId: str(payload.agentId),
+    parentKey: str(payload.spawnedBy),
+    signal,
+  }
+}
+
+export function readRunId(ack: unknown): string | null {
+  return isRecord(ack) ? str(ack.runId) : null
+}
+
+export function toConnection(status: BridgeStatus): ConnectionState {
+  switch (status.kind) {
+    case 'idle':
+    case 'connecting':
+      return { kind: 'connecting' }
+    case 'connected':
+      return { kind: 'connected', serverVersion: status.serverVersion }
+    case 'reconnecting':
+      return { kind: 'reconnecting', retryInMs: null }
+    case 'pairing-required':
+      return { kind: 'pairing-required', requestId: status.pairing.requestId }
+    case 'paused':
+      return { kind: 'unavailable', reason: status.detailCode ?? status.reason }
+    case 'stopped':
+      return { kind: 'unavailable', reason: 'stopped' }
+  }
+}
+
+function isOutgoingFile(value: unknown): value is OutgoingFile {
+  return (
+    isRecord(value) &&
+    typeof value.name === 'string' &&
+    typeof value.mimeType === 'string' &&
+    value.data instanceof Uint8Array
+  )
+}
+
+export function parseSendInput(raw: unknown): SendInput | null {
+  if (!isRecord(raw)) return null
+  const sessionKey = str(raw.sessionKey)
+  const { text, files } = raw
+  if (!sessionKey || typeof text !== 'string' || !Array.isArray(files)) return null
+  return files.every(isOutgoingFile) ? { sessionKey, text, files } : null
+}

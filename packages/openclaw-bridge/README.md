@@ -8,6 +8,7 @@ Typed bridge from Maru clients to the OpenClaw Gateway. It wraps the published
 - send a message to a session
 - stream the assistant reply
 - list pending approvals, watch approval events, and resolve one
+- call any other Gateway method (`request`) and observe raw event frames (`onEvent`)
 
 The bridge pins `@openclaw/gateway-client` and `@openclaw/gateway-protocol` to
 the exact version recorded in [`docs/openclaw-compat.md`](../../docs/openclaw-compat.md).

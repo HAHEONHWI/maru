@@ -1,0 +1,323 @@
+import * as DropdownMenu from '@radix-ui/react-dropdown-menu'
+import { useMemo, useRef, useState, type DragEvent } from 'react'
+import type { Agent, ConnectionState, Session } from '../../shared/assistant'
+import { Avatar } from './Avatar'
+import { Composer, type ComposerHandle } from './Composer'
+import { useAssistant, useAssistantState, useNow, usePortalContainer } from './context'
+import { formatAge } from './format'
+import { Icon } from './icons'
+import {
+  isSessionUnread,
+  openSessionKey,
+  selectActiveRun,
+  selectAgentSessions,
+  selectBriefingSessions,
+  selectCurrentAgent,
+  selectRunningSubagentCount,
+  selectTimeline,
+  selectTranscript,
+  type AssistantState,
+} from './store'
+import { Thread } from './Thread'
+import { IconButton } from './ui'
+import { subagentCountLabel } from './work'
+
+function connectionText(connection: ConnectionState): string | null {
+  switch (connection.kind) {
+    case 'connected':
+      return null
+    case 'connecting':
+      return 'Connecting to the Gateway…'
+    case 'reconnecting':
+      return connection.retryInMs === null
+        ? 'Connection lost. Reconnecting…'
+        : `Connection lost. Reconnecting in ${Math.ceil(connection.retryInMs / 1000)}s…`
+    case 'pairing-required':
+      return connection.requestId
+        ? `Pairing required. Approve request ${connection.requestId} on the Gateway host.`
+        : 'Pairing required. Approve this device on the Gateway host.'
+    case 'unavailable':
+      return `Gateway unavailable: ${connection.reason}`
+  }
+}
+
+function ConnectionBanner({ connection }: { connection: ConnectionState }) {
+  const text = connectionText(connection)
+  if (!text) return null
+  return (
+    <div className="connection-banner" role="status" data-kind={connection.kind}>
+      <span className="connection-dot" aria-hidden="true" />
+      {text}
+    </div>
+  )
+}
+
+type SwitcherEntry = {
+  key: string
+  title: string
+  detail: string
+  current: boolean
+  unread: boolean
+}
+
+function ContextSwitcher({
+  state,
+  agent,
+  now,
+}: {
+  state: AssistantState
+  agent: Agent | null
+  now: number
+}) {
+  const { store } = useAssistant()
+  const container = usePortalContainer()
+  const view = state.view
+  if (!view) return null
+
+  const briefings = view.kind === 'briefings'
+  const openKey = openSessionKey(state)
+  const sessions: Session[] = briefings
+    ? selectBriefingSessions(state)
+    : selectAgentSessions(state, view.agentId)
+  const entries: SwitcherEntry[] = sessions.map((session) => ({
+    key: session.key,
+    title: session.title,
+    detail: formatAge(session.updatedAt, now),
+    current: session.key === openKey,
+    unread: isSessionUnread(state, session),
+  }))
+
+  return (
+    <DropdownMenu.Root>
+      <DropdownMenu.Trigger
+        className="context-chip"
+        aria-label={`${briefings ? 'Briefings' : (agent?.name ?? 'Agent')} chats`}
+      >
+        {briefings ? (
+          <span className="context-chip-icon">
+            <Icon name="inbox" size={14} />
+          </span>
+        ) : (
+          agent && <Avatar id={agent.id} name={agent.name} emoji={agent.emoji} size="xs" />
+        )}
+        <span className="context-chip-name">{briefings ? 'Briefings' : agent?.name}</span>
+        <Icon name="chevronDown" size={14} />
+      </DropdownMenu.Trigger>
+      <DropdownMenu.Portal container={container}>
+        <DropdownMenu.Content className="menu" side="bottom" align="center" sideOffset={6}>
+          <DropdownMenu.Item
+            className="menu-item"
+            onSelect={() =>
+              store.dispatch(
+                view.kind === 'briefings'
+                  ? { type: 'select-briefings' }
+                  : { type: 'new-chat', agentId: view.agentId },
+              )
+            }
+          >
+            <Icon name={briefings ? 'inbox' : 'compose'} />
+            {briefings ? 'All briefings' : 'New chat'}
+          </DropdownMenu.Item>
+          {entries.length > 0 && <DropdownMenu.Separator className="menu-separator" />}
+          <div className="menu-scroll">
+            {entries.map((entry) => (
+              <DropdownMenu.Item
+                key={entry.key}
+                className="menu-item"
+                aria-current={entry.current ? 'true' : undefined}
+                onSelect={() => store.dispatch({ type: 'select-session', sessionKey: entry.key })}
+              >
+                <span className="menu-item-title">{entry.title}</span>
+                {entry.unread && <span className="unread-dot" aria-label="Unread" />}
+                <span className="menu-item-detail">{entry.detail}</span>
+              </DropdownMenu.Item>
+            ))}
+          </div>
+        </DropdownMenu.Content>
+      </DropdownMenu.Portal>
+    </DropdownMenu.Root>
+  )
+}
+
+function BriefingInbox({ state, now }: { state: AssistantState; now: number }) {
+  const { store } = useAssistant()
+  const sessions = selectBriefingSessions(state)
+  const agents = new Map(state.index.agents.map((agent) => [agent.id, agent]))
+  return (
+    <div className="page-scroll">
+      <div className="inbox">
+        <header className="inbox-header">
+          <h1 className="page-title">Briefings</h1>
+          <p className="page-subtitle">Scheduled briefings and alerts from your agents.</p>
+        </header>
+        {sessions.length === 0 ? (
+          <p className="empty-note">No briefings yet.</p>
+        ) : (
+          <ul className="inbox-list">
+            {sessions.map((session) => {
+              const agent = agents.get(session.agentId)
+              const unread = isSessionUnread(state, session)
+              return (
+                <li key={session.key}>
+                  <button
+                    type="button"
+                    className="inbox-card"
+                    data-unread={unread || undefined}
+                    onClick={() =>
+                      store.dispatch({ type: 'select-session', sessionKey: session.key })
+                    }
+                  >
+                    <Avatar
+                      id={session.agentId}
+                      name={agent?.name ?? session.agentId}
+                      emoji={agent?.emoji ?? null}
+                      size="md"
+                    />
+                    <span className="inbox-card-text">
+                      <span className="inbox-card-head">
+                        <span className="inbox-card-title">{session.title}</span>
+                        {unread && <span className="unread-dot" aria-label="Unread" />}
+                        <span className="inbox-card-age">{formatAge(session.updatedAt, now)}</span>
+                      </span>
+                      <span className="inbox-card-preview">{session.preview}</span>
+                    </span>
+                  </button>
+                </li>
+              )
+            })}
+          </ul>
+        )}
+      </div>
+    </div>
+  )
+}
+
+function NewChat({ agent }: { agent: Agent | null }) {
+  return (
+    <div className="new-chat">
+      {agent && <Avatar id={agent.id} name={agent.name} emoji={agent.emoji} size="xl" />}
+      <h1 className="page-title">{agent ? agent.name : 'New chat'}</h1>
+      <p className="page-subtitle">Start a new conversation. Drop files anywhere to attach them.</p>
+    </div>
+  )
+}
+
+function hasFiles(event: DragEvent): boolean {
+  return Array.from(event.dataTransfer.types).includes('Files')
+}
+
+function SubagentChip({ count }: { count: number }) {
+  const { store } = useAssistant()
+  return (
+    <button
+      type="button"
+      className="subagent-chip"
+      onClick={() => store.dispatch({ type: 'select-subagent', sessionKey: null })}
+    >
+      <Icon name="subagents" size={14} />
+      {subagentCountLabel(count)}
+    </button>
+  )
+}
+
+export function Conversation() {
+  const { store } = useAssistant()
+  const state = useAssistantState()
+  const now = useNow(true, 60_000)
+  const composer = useRef<ComposerHandle>(null)
+  const [dragging, setDragging] = useState(false)
+  const view = state.view
+  const agent = selectCurrentAgent(state)
+  const transcript = selectTranscript(state)
+  const items = useMemo(() => selectTimeline(state, now), [state, now])
+  const openKey = openSessionKey(state)
+  const running = selectActiveRun(state, openKey) !== null
+  const runningSubagents = selectRunningSubagentCount(state, openKey)
+  const railOpen = state.rail.open
+  const inbox = view?.kind === 'briefings' && view.session === null
+  const showComposer = view !== null && !inbox
+
+  const conversationId =
+    view?.session?.kind === 'existing'
+      ? view.session.key
+      : `new:${view?.kind === 'agent' ? view.agentId : ''}`
+
+  let body
+  if (!view) {
+    body = (
+      <div className="center-note">
+        {state.index.connection.kind === 'connected'
+          ? 'No agents are configured on the Gateway.'
+          : 'Agents appear here once the Gateway connects.'}
+      </div>
+    )
+  } else if (inbox) {
+    body = <BriefingInbox state={state} now={now} />
+  } else if (!view.session || (transcript?.status === 'ready' && items.length === 0)) {
+    body = <NewChat agent={agent} />
+  } else if (transcript?.status === 'ready') {
+    body = <Thread key={view.session.key} items={items} label="Conversation" />
+  } else if (transcript?.status === 'failed') {
+    body = <div className="center-note">Couldn’t load this chat. {transcript.error}</div>
+  } else {
+    body = <div className="center-note">Loading…</div>
+  }
+
+  const dropHandlers = showComposer
+    ? {
+        onDragOver: (event: DragEvent) => {
+          if (!hasFiles(event)) return
+          event.preventDefault()
+          setDragging(true)
+        },
+        onDragLeave: (event: DragEvent) => {
+          if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setDragging(false)
+        },
+        onDrop: (event: DragEvent) => {
+          if (!hasFiles(event)) return
+          event.preventDefault()
+          setDragging(false)
+          composer.current?.addFiles(Array.from(event.dataTransfer.files))
+        },
+      }
+    : {}
+
+  return (
+    <main className="conversation" data-dragging={dragging || undefined} {...dropHandlers}>
+      <header className="conversation-top">
+        <ContextSwitcher state={state} agent={agent} now={now} />
+        <div className="conversation-actions">
+          <IconButton label="Share (coming soon)" icon="share" disabled />
+          <IconButton
+            label={railOpen ? 'Hide activity' : 'Show activity'}
+            icon="panelRight"
+            aria-pressed={railOpen}
+            onClick={() => store.dispatch({ type: 'rail-open', open: !railOpen })}
+          />
+        </div>
+      </header>
+      <ConnectionBanner connection={state.index.connection} />
+      {body}
+      {showComposer && (
+        <div className="composer-dock">
+          {runningSubagents > 0 && <SubagentChip count={runningSubagents} />}
+          <Composer
+            key={conversationId}
+            ref={composer}
+            placeholder={`Message ${agent?.name ?? 'agent'}`}
+            running={running}
+            disabled={state.index.connection.kind !== 'connected'}
+            onSend={(text, files) => void store.send(text, files)}
+            onAbort={() => void store.abort()}
+          />
+        </div>
+      )}
+      {dragging && (
+        <div className="drop-overlay" aria-hidden="true">
+          <Icon name="paperclip" size={22} />
+          Drop files to attach
+        </div>
+      )}
+    </main>
+  )
+}

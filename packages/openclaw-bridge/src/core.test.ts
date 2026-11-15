@@ -330,6 +330,27 @@ describe("approvals", () => {
   });
 });
 
+describe("raw gateway access", () => {
+  it("forwards any method and its params to the gateway", async () => {
+    const t = mockTransport({ "sessions.list": { sessions: [{ key: "agent:a:main" }] } });
+    await expect(t.bridge.request("sessions.list", { limit: 5 })).resolves.toEqual({
+      sessions: [{ key: "agent:a:main" }],
+    });
+    expect(t.calls).toEqual([{ method: "sessions.list", params: { limit: 5 } }]);
+  });
+
+  it("delivers every event frame until the listener unsubscribes", () => {
+    const t = mockTransport();
+    const seen: string[] = [];
+    const off = t.bridge.onEvent((event) => seen.push(event.event));
+    t.sink.event({ type: "event", event: "sessions.changed", payload: {} });
+    t.sink.event(run(1, { state: "status", phase: "starting_model" }));
+    off();
+    t.sink.event({ type: "event", event: "tick", payload: {} });
+    expect(seen).toEqual(["sessions.changed", "chat"]);
+  });
+});
+
 const execRequest = {
   command: "npm test",
   commandArgv: ["npm", "test"],

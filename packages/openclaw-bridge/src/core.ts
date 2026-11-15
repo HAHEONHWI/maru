@@ -177,6 +177,8 @@ export type Bridge = {
     decision: ApprovalDecision;
   }): Promise<{ applied: boolean }>;
   close(): Promise<void>;
+  request<T>(method: string, params?: unknown, opts?: TransportRequestOptions): Promise<T>;
+  onEvent(listener: (event: EventFrame) => void): () => void;
 };
 
 export function createBridge(factory: TransportFactory): Bridge {
@@ -343,6 +345,13 @@ export function createBridge(factory: TransportFactory): Bridge {
     onApproval,
     resolveApproval,
     close,
+    request: (method, params, opts) => transport.request(method, params, opts),
+    onEvent: (listener) => {
+      eventListeners.add(listener);
+      return () => {
+        eventListeners.delete(listener);
+      };
+    },
   };
 }
 

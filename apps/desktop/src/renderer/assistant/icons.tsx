@@ -1,0 +1,154 @@
+import type { ReactNode } from 'react'
+
+const ICONS = {
+  sidebar: (
+    <>
+      <rect x="3" y="4" width="14" height="12" rx="2.5" />
+      <path d="M8 4v12" />
+    </>
+  ),
+  panelRight: (
+    <>
+      <rect x="3" y="4" width="14" height="12" rx="2.5" />
+      <path d="M12 4v12" />
+    </>
+  ),
+  search: (
+    <>
+      <circle cx="9" cy="9" r="5" />
+      <path d="m13 13 3.5 3.5" />
+    </>
+  ),
+  compose: (
+    <>
+      <path d="M10 4H5.5A1.5 1.5 0 0 0 4 5.5v9A1.5 1.5 0 0 0 5.5 16h9a1.5 1.5 0 0 0 1.5-1.5V10" />
+      <path d="M14.3 3.7a1.5 1.5 0 0 1 2.1 2.1L10.5 11.7 8 12.3l.6-2.5z" />
+    </>
+  ),
+  inbox: (
+    <>
+      <path d="M3.5 11.5 5.6 5h8.8l2.1 6.5V15a1 1 0 0 1-1 1h-11a1 1 0 0 1-1-1z" />
+      <path d="M3.5 11.5H7l1 2h4l1-2h3.5" />
+    </>
+  ),
+  chevronDown: <path d="m6 8 4 4 4-4" />,
+  chevronRight: <path d="m8 6 4 4-4 4" />,
+  chevronLeft: <path d="m12 6-4 4 4 4" />,
+  plus: <path d="M10 4.5v11M4.5 10h11" />,
+  mic: (
+    <>
+      <rect x="7.5" y="3" width="5" height="9" rx="2.5" />
+      <path d="M5 10a5 5 0 0 0 10 0M10 15v2" />
+    </>
+  ),
+  arrowUp: <path d="M10 15.5v-11M5.5 9 10 4.5 14.5 9" />,
+  stop: <rect x="6" y="6" width="8" height="8" rx="1.5" fill="currentColor" stroke="none" />,
+  copy: (
+    <>
+      <rect x="7" y="7" width="9" height="9" rx="2" />
+      <path d="M13 7V5.5A1.5 1.5 0 0 0 11.5 4h-6A1.5 1.5 0 0 0 4 5.5v6A1.5 1.5 0 0 0 5.5 13H7" />
+    </>
+  ),
+  check: <path d="m4.5 10.5 3.5 3.5 7.5-8" />,
+  share: (
+    <>
+      <path d="M10 3.5v9M6.5 7 10 3.5 13.5 7" />
+      <path d="M5 11v3.5A1.5 1.5 0 0 0 6.5 16h7a1.5 1.5 0 0 0 1.5-1.5V11" />
+    </>
+  ),
+  settings: (
+    <>
+      <path d="M4 6.5h6M14 6.5h2M4 13.5h2M10 13.5h6" />
+      <circle cx="12" cy="6.5" r="2" />
+      <circle cx="8" cy="13.5" r="2" />
+    </>
+  ),
+  usage: <path d="M5 15.5v-5M10 15.5v-11M15 15.5v-8" />,
+  close: <path d="m5.5 5.5 9 9M14.5 5.5l-9 9" />,
+  more: (
+    <>
+      <circle cx="5" cy="10" r="1" fill="currentColor" stroke="none" />
+      <circle cx="10" cy="10" r="1" fill="currentColor" stroke="none" />
+      <circle cx="15" cy="10" r="1" fill="currentColor" stroke="none" />
+    </>
+  ),
+  paperclip: (
+    <path d="m15.5 9.5-5.3 5.3a3.4 3.4 0 0 1-4.8-4.8l5.8-5.8a2.2 2.2 0 0 1 3.2 3.2l-5.7 5.7a1.1 1.1 0 0 1-1.6-1.6l5.2-5.2" />
+  ),
+  file: (
+    <>
+      <path d="M6 3h5.5L15 6.5V16a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1z" />
+      <path d="M11 3v4h4" />
+    </>
+  ),
+  image: (
+    <>
+      <rect x="3.5" y="4.5" width="13" height="11" rx="2" />
+      <circle cx="8" cy="8.5" r="1.3" />
+      <path d="m4 14 4-3.5 3 2.5 2-1.5 3.5 2.5" />
+    </>
+  ),
+  clock: (
+    <>
+      <circle cx="10" cy="10" r="6.5" />
+      <path d="M10 6.5V10l2.5 1.5" />
+    </>
+  ),
+  bolt: <path d="M11 3 5 11h4.5L9 17l6-8h-4.5z" />,
+  shield: (
+    <>
+      <path d="M10 3 4.5 5v4.5c0 3.3 2.3 6 5.5 7.5 3.2-1.5 5.5-4.2 5.5-7.5V5z" />
+      <path d="m7.5 10 1.8 1.8 3.2-3.6" />
+    </>
+  ),
+  terminal: (
+    <>
+      <rect x="3" y="4" width="14" height="12" rx="2.5" />
+      <path d="m6.5 8 2 2-2 2M10.5 12.5h3" />
+    </>
+  ),
+  globe: (
+    <>
+      <circle cx="10" cy="10" r="6.5" />
+      <path d="M3.5 10h13M10 3.5c1.8 1.8 2.6 4 2.6 6.5s-.8 4.7-2.6 6.5c-1.8-1.8-2.6-4-2.6-6.5s.8-4.7 2.6-6.5z" />
+    </>
+  ),
+  tool: (
+    <path d="M12.6 4.2a3.5 3.5 0 0 0-4.3 4.5l-4.1 4.1a1.4 1.4 0 0 0 2 2l4.1-4.1a3.5 3.5 0 0 0 4.5-4.3l-2 2-1.8-.4-.4-1.8z" />
+  ),
+  subagents: (
+    <>
+      <circle cx="7" cy="7.5" r="2.5" />
+      <circle cx="13.5" cy="8.5" r="2" />
+      <path d="M3 15.5c.5-2.3 2-3.5 4-3.5s3.5 1.2 4 3.5M12 12.2c.5-.2 1-.2 1.5-.2 1.7 0 2.9 1 3.3 3" />
+    </>
+  ),
+  alert: (
+    <>
+      <circle cx="10" cy="10" r="6.5" />
+      <path d="M10 6.5v4M10 13.5v.01" />
+    </>
+  ),
+} satisfies Record<string, ReactNode>
+
+export type IconName = keyof typeof ICONS
+
+export function Icon({ name, size = 16 }: { name: IconName; size?: number }) {
+  return (
+    <svg
+      className="icon"
+      width={size}
+      height={size}
+      viewBox="0 0 20 20"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={1.5}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+      focusable="false"
+    >
+      {ICONS[name]}
+    </svg>
+  )
+}
