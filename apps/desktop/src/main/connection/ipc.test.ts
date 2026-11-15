@@ -1,0 +1,116 @@
+import type { BrowserWindow, IpcMain } from 'electron'
+import { describe, expect, it } from 'vitest'
+import { CONNECTION_CHANNELS } from '../../shared/connection'
+import { createConnectionConfig, type SettingsFile } from './config'
+import { registerConnectionIpc } from './ipc'
+import type { ProbeBridge } from './probe'
+
+const TOKEN = 'synthetic-secret-token'
+const LOCAL_TOKEN = 'synthetic-local-token'
+
+type Handler = (event: { sender: unknown }, ...args: unknown[]) => unknown
+
+function setup() {
+  const handlers = new Map<string, Handler>()
+  const ipc = {
+    handle: (channel: string, handler: Handler) => handlers.set(channel, handler),
+    removeHandler: (channel: string) => handlers.delete(channel),
+  } as unknown as Pick<IpcMain, 'handle' | 'removeHandler'>
+  const sent: unknown[] = []
+  const webContents = { send: (...args: unknown[]) => sent.push(args) }
+  const window = { isDestroyed: () => false, webContents } as unknown as BrowserWindow
+  let text: string | null = null
+  const file: SettingsFile = { read: () => text, write: (next) => (text = next) }
+  const connection = createConnectionConfig({
+    file,
+    secrets: {
+      isEncryptionAvailable: () => true,
+      encryptString: (plain) => Buffer.from(Buffer.from(plain).map((byte) => byte ^ 0x5a)),
+      decryptString: (sealed) => Buffer.from(sealed.map((byte) => byte ^ 0x5a)).toString(),
+    },
+    env: {},
+    readOpenclawConfig: () => JSON.stringify({ gateway: { auth: { token: LOCAL_TOKEN } } }),
+  })
+  const probed: { url: string; token: string | undefined }[] = []
+  const dispose = registerConnectionIpc({
+    ipc,
+    connection,
+    getWindow: () => window,
+    createProbeBridge: (config) => {
+      probed.push(config)
+      const bridge: ProbeBridge = {
+        onStatus: () => () => undefined,
+        connect: () => Promise.resolve({ scopes: [], serverVersion: '2026.11.3' }),
+        close: () => Promise.resolve(),
+      }
+      return bridge
+    },
+  })
+  const fromWindow = { sender: webContents }
+  const invoke = (channel: string, ...args: unknown[]) =>
+    Promise.resolve(handlers.get(channel)?.(fromWindow, ...args))
+  return { handlers, sent, invoke, probed, connection, dispose, fileText: () => text }
+}
+
+describe('connection IPC', () => {
+  it('never sends a token to the renderer', async () => {
+    const h = setup()
+    const replies = [
+      await h.invoke(CONNECTION_CHANNELS.get),
+      await h.invoke(CONNECTION_CHANNELS.test, {
+        url: 'wss://gateway.example.com',
+        token: { kind: 'replace', value: TOKEN },
+      }),
+      await h.invoke(CONNECTION_CHANNELS.save, {
+        url: 'wss://gateway.example.com',
+        token: { kind: 'replace', value: TOKEN },
+      }),
+      await h.invoke(CONNECTION_CHANNELS.get),
+    ]
+    h.connection.setStatus({ kind: 'connected', serverVersion: '2026.11.3' })
+
+    expect(replies.at(-1)).toMatchObject({ hasToken: true, source: 'saved' })
+    expect(h.sent.length).toBeGreaterThan(0)
+    const crossed = JSON.stringify([replies, h.sent])
+    expect(crossed).not.toContain(TOKEN)
+    expect(crossed).not.toContain(LOCAL_TOKEN)
+    expect(h.fileText()).not.toContain(TOKEN)
+  })
+
+  it('tests a draft with the typed token without saving it', async () => {
+    const h = setup()
+    const result = await h.invoke(CONNECTION_CHANNELS.test, {
+      url: 'wss://gateway.example.com',
+      token: { kind: 'replace', value: TOKEN },
+    })
+    expect(result).toEqual({ kind: 'ok', serverVersion: '2026.11.3' })
+    expect(h.probed).toEqual([{ url: 'wss://gateway.example.com', token: TOKEN }])
+    expect(h.fileText()).toBeNull()
+  })
+
+  it('rejects malformed drafts and other senders', async () => {
+    const h = setup()
+    expect(await h.invoke(CONNECTION_CHANNELS.save, { url: 42 })).toMatchObject({ ok: false })
+    expect(
+      await h.invoke(CONNECTION_CHANNELS.save, {
+        url: 'ws://x',
+        token: { kind: 'replace', value: ' ' },
+      }),
+    ).toMatchObject({ ok: false })
+    expect(
+      await h.invoke(CONNECTION_CHANNELS.test, { url: 'http://x', token: { kind: 'keep' } }),
+    ).toMatchObject({ kind: 'invalid' })
+    const stranger = h.handlers.get(CONNECTION_CHANNELS.save)?.(
+      { sender: {} },
+      { url: 'ws://127.0.0.1:1', token: { kind: 'keep' } },
+    )
+    expect(stranger).toEqual({ ok: false, error: 'Unknown sender.' })
+    expect(h.fileText()).toBeNull()
+  })
+
+  it('removes its handlers on dispose', () => {
+    const h = setup()
+    h.dispose()
+    expect(h.handlers.size).toBe(0)
+  })
+})

@@ -1,8 +1,10 @@
-import { app, BrowserWindow, session, shell } from 'electron'
+import { app, BrowserWindow, ipcMain, safeStorage, session, shell } from 'electron'
 import { join } from 'node:path'
 import { registerRuns } from './runs'
 import { startAssistant } from './assistant/ipc'
 import { startApprovals } from './approvals/connect'
+import { createConnectionConfig, readOpenclawConfig, settingsFile } from './connection/config'
+import { registerConnectionIpc } from './connection/ipc'
 import { mainWindowOptions } from './window'
 
 let mainWindow: BrowserWindow | null = null
@@ -38,10 +40,23 @@ void app.whenReady().then(() => {
   session.defaultSession.setPermissionRequestHandler((_webContents, _permission, callback) =>
     callback(false),
   )
+  const connection = createConnectionConfig({
+    file: settingsFile(join(app.getPath('userData'), 'gateway-connection.json')),
+    secrets: safeStorage,
+    env: process.env,
+    readOpenclawConfig,
+    log: (message) => console.warn(`[connection] ${message}`),
+  })
+  const stopConnectionIpc = registerConnectionIpc({
+    ipc: ipcMain,
+    connection,
+    getWindow: () => mainWindow,
+  })
+  app.on('will-quit', stopConnectionIpc)
   createMainWindow()
-  const assistant = startAssistant(() => mainWindow)
+  const assistant = startAssistant(() => mainWindow, connection)
   app.on('before-quit', () => void assistant.close())
-  const stopApprovals = startApprovals(() => BrowserWindow.getAllWindows()[0] ?? null)
+  const stopApprovals = startApprovals(() => BrowserWindow.getAllWindows()[0] ?? null, connection)
   app.on('will-quit', () => void stopApprovals())
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) createMainWindow()

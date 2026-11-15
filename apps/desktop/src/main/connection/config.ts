@@ -1,0 +1,218 @@
+import { readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { homedir } from 'node:os'
+import { join } from 'node:path'
+import type { ConnectionState } from '../../shared/assistant'
+import {
+  DEFAULT_GATEWAY_URL,
+  gatewayUrlError,
+  isLoopbackUrl,
+  type ConnectionDraft,
+  type ConnectionSource,
+  type ConnectionView,
+  type SaveResult,
+} from '../../shared/connection'
+
+export type GatewayConfig = { url: string; token: string | undefined; source: ConnectionSource }
+
+/** The subset of Electron's safeStorage this module uses. */
+export type SecretBox = {
+  isEncryptionAvailable(): boolean
+  encryptString(plain: string): Buffer
+  decryptString(encrypted: Buffer): string
+}
+
+export type SettingsFile = {
+  read(): string | null
+  write(text: string): void
+}
+
+type Saved = { url: string; token: string | undefined }
+
+export type ConnectionConfigDeps = {
+  file: SettingsFile
+  secrets: SecretBox
+  env: Record<string, string | undefined>
+  readOpenclawConfig: () => string | null
+  log?: (message: string) => void
+}
+
+export type ConnectionConfig = {
+  current(): GatewayConfig
+  view(): ConnectionView
+  /** The URL and token a save of this draft would use. A kept token never follows a new URL unless it was saved. */
+  draftConfig(draft: ConnectionDraft): { url: string; token: string | undefined }
+  save(draft: ConnectionDraft): SaveResult
+  setStatus(status: ConnectionState): void
+  /** Fires after every save, so saving also retries the connection. */
+  onConfigChange(listener: () => void): () => void
+  /** Fires whenever the renderer-facing view changes. */
+  onViewChange(listener: (view: ConnectionView) => void): () => void
+}
+
+export function resolveGateway(
+  saved: Saved | null,
+  env: Record<string, string | undefined>,
+  readOpenclawConfig: () => string | null,
+): GatewayConfig {
+  if (saved) return { url: saved.url, token: saved.token, source: 'saved' }
+  const envUrl = env['MARU_GATEWAY_URL'] || undefined
+  const envToken = env['OPENCLAW_GATEWAY_TOKEN'] || undefined
+  const url = envUrl ?? DEFAULT_GATEWAY_URL
+  if (envUrl || envToken) {
+    const token =
+      envToken ?? (isLoopbackUrl(url) ? tokenFromOpenclawConfig(readOpenclawConfig()) : undefined)
+    return { url, token, source: 'env' }
+  }
+  const token = isLoopbackUrl(url) ? tokenFromOpenclawConfig(readOpenclawConfig()) : undefined
+  return { url, token, source: token ? 'local-openclaw' : 'default' }
+}
+
+export function tokenFromOpenclawConfig(text: string | null): string | undefined {
+  if (!text) return undefined
+  try {
+    const token: unknown = (JSON.parse(text) as { gateway?: { auth?: { token?: unknown } } })
+      .gateway?.auth?.token
+    return typeof token === 'string' && token !== '' ? token : undefined
+  } catch {
+    return undefined
+  }
+}
+
+export function readOpenclawConfig(): string | null {
+  try {
+    return readFileSync(join(homedir(), '.openclaw', 'openclaw.json'), 'utf8')
+  } catch {
+    return null
+  }
+}
+
+export function settingsFile(path: string): SettingsFile {
+  return {
+    read() {
+      try {
+        return readFileSync(path, 'utf8')
+      } catch {
+        return null
+      }
+    },
+    write(text) {
+      rmSync(path, { force: true })
+      writeFileSync(path, text, { mode: 0o600 })
+    },
+  }
+}
+
+type StoredFile = { version: 1; url: string; token: string | null }
+
+function loadSaved(deps: ConnectionConfigDeps): Saved | null {
+  const text = deps.file.read()
+  if (!text) return null
+  try {
+    const stored = JSON.parse(text) as Partial<StoredFile>
+    if (typeof stored.url !== 'string' || gatewayUrlError(stored.url)) return null
+    if (typeof stored.token !== 'string') return { url: stored.url, token: undefined }
+    if (!deps.secrets.isEncryptionAvailable()) {
+      deps.log?.('secure storage is unavailable, so the saved Gateway token cannot be read')
+      return { url: stored.url, token: undefined }
+    }
+    return {
+      url: stored.url,
+      token: deps.secrets.decryptString(Buffer.from(stored.token, 'base64')),
+    }
+  } catch {
+    deps.log?.('the saved Gateway connection could not be read, so it is ignored')
+    return null
+  }
+}
+
+const INITIAL_STATUS: ConnectionState = { kind: 'connecting' }
+
+export function createConnectionConfig(deps: ConnectionConfigDeps): ConnectionConfig {
+  let saved = loadSaved(deps)
+  let status = INITIAL_STATUS
+  const configListeners = new Set<() => void>()
+  const viewListeners = new Set<(view: ConnectionView) => void>()
+
+  const current = () => resolveGateway(saved, deps.env, deps.readOpenclawConfig)
+
+  const view = (): ConnectionView => {
+    const config = current()
+    return {
+      url: config.url,
+      hasToken: config.token !== undefined,
+      source: config.source,
+      status,
+      canSaveToken: deps.secrets.isEncryptionAvailable(),
+    }
+  }
+
+  const emitView = () => {
+    const next = view()
+    for (const listener of viewListeners) listener(next)
+  }
+
+  const draftConfig = (draft: ConnectionDraft) => {
+    const url = draft.url.trim()
+    switch (draft.token.kind) {
+      case 'replace':
+        return { url, token: draft.token.value }
+      case 'clear':
+        return { url, token: undefined }
+      case 'keep': {
+        if (saved) return { url, token: saved.token }
+        const active = current()
+        return { url, token: active.url === url ? active.token : undefined }
+      }
+    }
+  }
+
+  return {
+    current,
+    view,
+    draftConfig,
+    save(draft) {
+      const next = draftConfig(draft)
+      const urlError = gatewayUrlError(next.url)
+      if (urlError) return { ok: false, error: urlError }
+      if (next.token !== undefined && !deps.secrets.isEncryptionAvailable()) {
+        return {
+          ok: false,
+          error: 'This system has no secure storage, so the token cannot be saved.',
+        }
+      }
+      const stored: StoredFile = {
+        version: 1,
+        url: next.url,
+        token:
+          next.token === undefined
+            ? null
+            : deps.secrets.encryptString(next.token).toString('base64'),
+      }
+      try {
+        deps.file.write(`${JSON.stringify(stored, null, 2)}\n`)
+      } catch (error) {
+        return {
+          ok: false,
+          error: `Could not save the connection: ${error instanceof Error ? error.message : String(error)}`,
+        }
+      }
+      saved = next
+      status = INITIAL_STATUS
+      for (const listener of configListeners) listener()
+      emitView()
+      return { ok: true, view: view() }
+    },
+    setStatus(next) {
+      status = next
+      emitView()
+    },
+    onConfigChange(listener) {
+      configListeners.add(listener)
+      return () => configListeners.delete(listener)
+    },
+    onViewChange(listener) {
+      viewListeners.add(listener)
+      return () => viewListeners.delete(listener)
+    },
+  }
+}

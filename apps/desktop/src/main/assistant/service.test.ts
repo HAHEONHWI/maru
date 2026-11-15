@@ -156,6 +156,25 @@ function harness() {
 }
 
 describe('assistant service', () => {
+  it('reconnects with a fresh bridge and ignores the stale one', async () => {
+    const h = harness()
+    await h.connect()
+    const stale = h.bridge()
+
+    h.service.reconnect()
+
+    expect(stale.closed).toBe(true)
+    expect(h.bridges).toHaveLength(2)
+    expect(h.of('index').at(-1)?.index.connection).toEqual({ kind: 'connecting' })
+    stale.status({ kind: 'paused', detailCode: 'AUTH_TOKEN_MISMATCH', reason: 'stale' })
+    expect(h.of('index').at(-1)?.index.connection).toEqual({ kind: 'connecting' })
+
+    h.bridge().status(CONNECTED)
+    await flush()
+    expect(h.of('index').at(-1)?.index.connection).toMatchObject({ kind: 'connected' })
+    expect(h.bridge().requests.map((r) => r.method)).toContain('sessions.subscribe')
+  })
+
   it('loads the index once connected and subscribes to session and briefing updates', async () => {
     const h = harness()
     await h.connect()

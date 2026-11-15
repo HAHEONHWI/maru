@@ -64,6 +64,8 @@ export type AssistantService = {
   readSession(sessionKey: string): Promise<Message[]>
   send(input: SendInput): Promise<SendResult>
   abort(sessionKey: string): Promise<void>
+  /** Drops the current connection and connects again with fresh settings. */
+  reconnect(): void
   close(): Promise<void>
 }
 
@@ -364,6 +366,18 @@ export function createAssistantService(deps: AssistantServiceDeps): AssistantSer
     },
     async abort(sessionKey) {
       await live?.request('chat.abort', { sessionKey })
+    },
+    reconnect() {
+      if (closed) return
+      cancelRetry?.()
+      cancelRetry = null
+      const stale = bridge
+      bridge = null
+      live = null
+      attempt = 0
+      stale?.close().catch(() => undefined)
+      dispatch({ type: 'connection', connection: { kind: 'connecting' } })
+      connect()
     },
     async close() {
       closed = true

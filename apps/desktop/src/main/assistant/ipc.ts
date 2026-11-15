@@ -1,17 +1,21 @@
 import { createNodeBridge } from '@chaeyn/maru-openclaw-bridge'
 import { ipcMain, Notification, type BrowserWindow } from 'electron'
 import { ASSISTANT_CHANNELS, type AssistantPush } from '../../shared/assistant'
-import { gatewayConfig, readOpenclawConfig } from './config'
+import type { ConnectionConfig } from '../connection/config'
 import { parseSendInput } from './parse'
 import { createAssistantService, type AssistantService } from './service'
 import type { Notice } from './state'
 
-export function startAssistant(getWindow: () => BrowserWindow | null): AssistantService {
+export function startAssistant(
+  getWindow: () => BrowserWindow | null,
+  connection: ConnectionConfig,
+): AssistantService {
   const liveWindow = () => {
     const window = getWindow()
     return window && !window.isDestroyed() ? window : null
   }
   const push = (message: AssistantPush) => {
+    if (message.type === 'index') connection.setStatus(message.index.connection)
     liveWindow()?.webContents.send(ASSISTANT_CHANNELS.push, message)
   }
   // Electron drops click handlers of notifications that were garbage collected.
@@ -34,7 +38,10 @@ export function startAssistant(getWindow: () => BrowserWindow | null): Assistant
   }
 
   const service = createAssistantService({
-    createBridge: () => createNodeBridge(gatewayConfig(process.env, readOpenclawConfig)),
+    createBridge: () => {
+      const { url, token } = connection.current()
+      return createNodeBridge({ url, token })
+    },
     clock: {
       now: Date.now,
       setTimeout: (callback, ms) => {
@@ -62,6 +69,7 @@ export function startAssistant(getWindow: () => BrowserWindow | null): Assistant
     if (typeof sessionKey === 'string') await service.abort(sessionKey)
   })
 
+  connection.onConfigChange(() => service.reconnect())
   service.start()
   return service
 }
