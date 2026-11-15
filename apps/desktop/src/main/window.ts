@@ -1,7 +1,13 @@
 import type { BrowserWindowConstructorOptions } from 'electron'
 
-export function mainWindowOptions(preload: string): BrowserWindowConstructorOptions {
-  return {
+/** Vertically centers the 12px traffic lights in `--size-topbar` (52px). */
+const TRAFFIC_LIGHT_POSITION = { x: 16, y: 18 }
+
+export function mainWindowOptions(
+  preload: string,
+  platform: NodeJS.Platform = process.platform,
+): BrowserWindowConstructorOptions {
+  const options: BrowserWindowConstructorOptions = {
     title: 'Maru',
     width: 1200,
     height: 800,
@@ -15,4 +21,9 @@ export function mainWindowOptions(preload: string): BrowserWindowConstructorOpti
       sandbox: true,
     },
   }
+  if (platform === 'darwin') {
+    options.titleBarStyle = 'hiddenInset'
+    options.trafficLightPosition = TRAFFIC_LIGHT_POSITION
+  }
+  return options
 }
