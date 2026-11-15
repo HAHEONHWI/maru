@@ -8,7 +8,7 @@ Thanks for your interest! Maru is currently a personal project in early developm
 2. **Spec first.** Non-trivial features start with a spec in `docs/specs/`. Architecture decisions get an ADR in `docs/adr/`.
 3. **Branch.** `type/short-description`, e.g. `feat/assistant-panel`.
 4. **Commit** using [Conventional Commits](https://www.conventionalcommits.org/): `feat(assistant): stream replies`, `fix(sync): …`, `docs: …`, `chore: …`.
-5. **Open a PR** using the template. The PR title must also follow Conventional Commits; it becomes the merge commit title.
+5. **Open a PR** using the template. The PR title must also follow Conventional Commits; it becomes the merge commit title. AI agents must also follow [docs/agent-pr-hygiene.md](docs/agent-pr-hygiene.md) (PR labels, English metadata, verification commands).
 6. **CI must pass.** `main` is protected; PRs land as merge commits so every branch commit stays in history (squash and rebase are disabled).
 
 ## Labels
