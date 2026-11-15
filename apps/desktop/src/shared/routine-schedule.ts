@@ -134,8 +134,7 @@ export function parseCronToDraft(
 }
 
 export type BuildCronResult =
-  | { ok: true; expr: string; tz: string; schedule: string }
-  | { ok: false; error: string }
+  { ok: true; expr: string; tz: string; schedule: string } | { ok: false; error: string }
 
 function formatClock(hour: number, minute: number): string {
   const suffix = hour >= 12 ? 'PM' : 'AM'
@@ -164,9 +163,11 @@ function formatDowField(days: number[]): string {
   if (sorted.join(',') === '1,2,3,4,5') return '1-5'
   if (sorted.join(',') === '0,6') return '0,6'
   // Compress contiguous runs: 1,2,3 → 1-3
+  const first = sorted[0]
+  if (first === undefined) return '*'
   const parts: string[] = []
-  let start = sorted[0]!
-  let prev = start
+  let start = first
+  let prev = first
   for (let i = 1; i <= sorted.length; i++) {
     const current = sorted[i]
     if (current === prev + 1) {

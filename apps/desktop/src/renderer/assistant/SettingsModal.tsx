@@ -152,12 +152,17 @@ function BriefingsSettings() {
       </p>
       {routines.length === 0 ? (
         <div className="settings-card">
-          <p className="settings-empty">No routines yet. Connect to a Gateway that has cron jobs.</p>
+          <p className="settings-empty">
+            No routines yet. Connect to a Gateway that has cron jobs.
+          </p>
         </div>
       ) : (
         <div className="briefing-schedule-list">
           {routines.map((routine) => (
-            <ScheduleEditorInline key={routine.id} routine={routine} />
+            <ScheduleEditorInline
+              key={`${routine.id}:${routine.cronExpr ?? ''}:${routine.tz ?? ''}`}
+              routine={routine}
+            />
           ))}
         </div>
       )}

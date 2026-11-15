@@ -1,5 +1,5 @@
 import * as Dialog from '@radix-ui/react-dialog'
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import type { Routine, RoutineScheduleInput } from '../../shared/assistant'
 import {
   buildCronFromDraft,
@@ -125,12 +125,13 @@ export function ScheduleEditorDialog({
   const [localError, setLocalError] = useState<string | null>(null)
   const allowMultiple = routineAllowsMultipleTimes(routine.name, routine.cronExpr)
 
-  useEffect(() => {
-    if (open) {
+  const setOpen = (next: boolean) => {
+    if (next) {
       setDraft(draftFromRoutine(routine.cronExpr, routine.tz))
       setLocalError(null)
     }
-  }, [open, routine.cronExpr, routine.tz])
+    onOpenChange(next)
+  }
 
   const save = () => {
     const built = buildCronFromDraft(draft)
@@ -154,7 +155,7 @@ export function ScheduleEditorDialog({
   }
 
   return (
-    <Dialog.Root open={open} onOpenChange={(next) => !saving && onOpenChange(next)}>
+    <Dialog.Root open={open} onOpenChange={(next) => !saving && setOpen(next)}>
       <Dialog.Portal container={container}>
         <Dialog.Overlay className="scrim" data-align="center" />
         <Dialog.Content className="schedule-editor-dialog">
@@ -203,7 +204,7 @@ export function ScheduleEditorDialog({
   )
 }
 
-/** Inline editor for Settings → Briefings. */
+/** Inline editor for Settings → Briefings. Remount with a key when the Gateway refresh changes. */
 export function ScheduleEditorInline({
   routine,
   onError,
@@ -219,11 +220,6 @@ export function ScheduleEditorInline({
   const allowMultiple = routineAllowsMultipleTimes(routine.name, routine.cronExpr)
   const label = optimistic ?? routine.schedule
 
-  useEffect(() => {
-    if (saving) return
-    setDraft(draftFromRoutine(routine.cronExpr, routine.tz))
-  }, [routine.cronExpr, routine.tz, saving])
-
   const save = () => {
     const built = buildCronFromDraft(draft)
     if (!built.ok) {
@@ -233,8 +229,9 @@ export function ScheduleEditorInline({
     setSaving(true)
     setError(null)
     setOptimistic(built.schedule)
-    void store.updateRoutineSchedule(routine.id, { days: draft.days, times: draft.times }).then(
-      (result) => {
+    void store
+      .updateRoutineSchedule(routine.id, { days: draft.days, times: draft.times })
+      .then((result) => {
         setSaving(false)
         if (!result.ok) {
           setOptimistic(null)
@@ -243,8 +240,7 @@ export function ScheduleEditorInline({
           return
         }
         setOptimistic(null)
-      },
-    )
+      })
   }
 
   return (
@@ -262,7 +258,11 @@ export function ScheduleEditorInline({
           setError(null)
         }}
       />
-      {error && <p className="schedule-editor-error">{error}</p>}
+      {error && (
+        <p className="schedule-editor-error" role="alert">
+          {error}
+        </p>
+      )}
       <div className="briefing-schedule-card-actions">
         <button
           type="button"
