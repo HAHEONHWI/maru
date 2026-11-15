@@ -9,7 +9,29 @@ import type {
 
 export type Tone = 'ok' | 'pending' | 'error'
 
-export type Summary = { tone: Tone; text: string }
+export type Pairing = { requestId: string | null; deviceId: string }
+
+export type Summary = { tone: Tone; text: string; pairing?: Pairing }
+
+export const PAIRING_TITLE = 'Waiting for approval on your Gateway'
+
+/** The id prefix `openclaw devices list` shows, so the owner can match this device. */
+export function shortDeviceCode(deviceId: string): string {
+  return deviceId.slice(0, 8)
+}
+
+export function approveHint({ requestId, deviceId }: Pairing): { lead: string; command: string } {
+  const code = shortDeviceCode(deviceId)
+  return requestId
+    ? {
+        lead: `Approve device ${code} on the Gateway host:`,
+        command: `openclaw devices approve ${requestId}`,
+      }
+    : {
+        lead: `Find the request from device ${code} on the Gateway host:`,
+        command: 'openclaw devices list',
+      }
+}
 
 const AUTH_TEXT: Record<string, string> = {
   AUTH_TOKEN_MISSING: 'Authentication failed. The Gateway needs a token.',
@@ -28,10 +50,9 @@ export function statusSummary(status: ConnectionState): Summary {
       return { tone: 'pending', text: 'Can’t reach the Gateway. Retrying…' }
     case 'pairing-required':
       return {
-        tone: 'error',
-        text: status.requestId
-          ? `Pairing required. Approve request ${status.requestId} on the Gateway host.`
-          : 'Pairing required. Approve this device on the Gateway host.',
+        tone: 'pending',
+        text: PAIRING_TITLE,
+        pairing: { requestId: status.requestId, deviceId: status.deviceId },
       }
     case 'unavailable':
       return {

@@ -1,11 +1,18 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import type { AssistantApi } from '../../shared/assistant'
+import type { AssistantApi, ConnectionState } from '../../shared/assistant'
 import type { ConnectionApi, ConnectionView, TestResult } from '../../shared/connection'
 import { AssistantApp } from './AssistantPanel'
 
 afterEach(cleanup)
+
+const DEVICE_ID = 'a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f90'
+const WAITING: ConnectionState = {
+  kind: 'pairing-required',
+  requestId: 'req-1',
+  deviceId: DEVICE_ID,
+}
 
 const view = (extra: Partial<ConnectionView> = {}): ConnectionView => ({
   url: 'ws://127.0.0.1:18789',
@@ -15,7 +22,7 @@ const view = (extra: Partial<ConnectionView> = {}): ConnectionView => ({
   source: 'default',
   status: { kind: 'unavailable', reason: 'AUTH_TOKEN_MISSING' },
   canSaveToken: true,
-  deviceId: 'a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f90',
+  deviceId: DEVICE_ID,
   ...extra,
 })
 
@@ -42,11 +49,13 @@ function connectionApi(initial = view()) {
   return api
 }
 
-function disconnectedAssistant(): AssistantApi {
+function disconnectedAssistant(
+  connection: ConnectionState = { kind: 'unavailable', reason: 'AUTH_TOKEN_MISSING' },
+): AssistantApi {
   return {
     snapshot: vi.fn(async () => ({
       index: {
-        connection: { kind: 'unavailable', reason: 'AUTH_TOKEN_MISSING' } as const,
+        connection,
         agents: [],
         sessions: [],
         routines: [],
@@ -156,6 +165,54 @@ describe('Connection settings', () => {
       await screen.findByText(
         'Access rejected. Cloudflare Access rejected the request. Check the service token.',
       ),
+    ).toBeTruthy()
+  })
+
+  it('shows the approve command and device code while the Gateway waits for approval', async () => {
+    render(
+      <AssistantApp
+        api={disconnectedAssistant(WAITING)}
+        platform="linux"
+        versions={null}
+        hasApprovals={false}
+        connection={connectionApi(view({ status: WAITING }))}
+      />,
+    )
+
+    expect(
+      await screen.findByRole('heading', { name: 'Waiting for approval on your Gateway' }),
+    ).toBeTruthy()
+    expect(screen.queryByRole('heading', { name: 'Connect to your Gateway' })).toBeNull()
+    const banner = screen.getByRole('status')
+    expect(banner.textContent).toBe('Waiting for approval on your Gateway')
+    expect(screen.getByText('Approve device a1b2c3d4 on the Gateway host:')).toBeTruthy()
+    expect(screen.getByText('openclaw devices approve req-1')).toBeTruthy()
+    expect(screen.getByText(/connects once you approve it/)).toBeTruthy()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Open Connection settings' }))
+    await screen.findByRole('textbox', { name: 'Gateway URL' })
+    const settings = within(screen.getByRole('dialog'))
+    expect(settings.getByText('This device')).toBeTruthy()
+    expect(settings.getByText('a1b2c3d4')).toBeTruthy()
+    expect(settings.getByText('openclaw devices approve req-1')).toBeTruthy()
+  })
+
+  it('shows the pairing hint from Test connection', async () => {
+    const api = connectionApi()
+    api.test.mockResolvedValue({
+      kind: 'pairing-required' as const,
+      requestId: null,
+      deviceId: DEVICE_ID,
+    })
+    await openConnectionFromEmptyState(api)
+    fireEvent.click(screen.getByRole('button', { name: 'Test connection' }))
+
+    const result = await screen.findByText('openclaw devices list')
+    expect(result.closest('[role="status"]')?.textContent).toContain(
+      'Waiting for approval on your Gateway',
+    )
+    expect(
+      screen.getByText('Find the request from device a1b2c3d4 on the Gateway host:'),
     ).toBeTruthy()
   })
 
