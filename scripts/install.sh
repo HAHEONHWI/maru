@@ -123,7 +123,7 @@ install_linux() {
   case ":${PATH}:" in
     *":${DEST_DIR}:"*) ;;
     *)
-      printf 'maru install: note: add %s to PATH to run `maru` from any shell\n' "${DEST_DIR}"
+      printf 'maru install: note: add %s to PATH to run maru from any shell\n' "${DEST_DIR}"
       ;;
   esac
   printf 'maru install: run with: %s\n' "${DEST}"
