@@ -343,7 +343,7 @@ v0.1의 저장소, 로컬/서버 기준, 외부 접근 방식, 이전 범위, iO
 | 대상 | 빌드·서명 | 배포 |
 |---|---|---|
 | **Desktop (Electron) 개발·테스트** | 개발자 Mac에서 로컬 빌드 + Developer ID 서명·공증(키체인 인증서). 피드백 루프가 가장 빨라요 | 로컬 설치 또는 Actions 아티팩트 공유 |
-| **Desktop 태그 릴리스** | GitHub Actions (`desktop-build`)가 macOS arm64 DMG·Linux x86_64 AppImage를 빌드. Apple 시크릿이 있으면 CI에서도 서명·공증 | 릴리스 자산 + 안정 이름 복사본(`Maru-mac-arm64.dmg`, `Maru-linux-x86_64.AppImage`)과 `.sha256`. 호스팅은 코디네이터가 별도로 처리. 한 줄 설치: `curl -fsSL https://maru.chaeyn.com/install.sh \| sh` (스펙 [0007](specs/0007-one-line-installer.md)) |
+| **Desktop 태그 릴리스** | GitHub Actions (`desktop-build`)가 macOS arm64 DMG·Linux x86_64 AppImage를 빌드. Apple 시크릿이 있으면 CI에서도 서명·공증 | 릴리스 자산 + 안정 이름 복사본(`Maru-mac-arm64.dmg`, `Maru-linux-x86_64.AppImage`)과 `.sha256`. 호스팅은 코디네이터가 별도로 처리. 한 줄 설치는 README의 `maru.chaeyn.com/install.sh` 경로 (스펙 [0007](specs/0007-one-line-installer.md)) |
 | **iOS (M6, SwiftUI)** | **Xcode Cloud** (App Store Connect) | **TestFlight** 내부 배포 |
 
 Electron 데스크톱에는 Xcode Cloud를 쓰지 않아요. Xcode Cloud는 Xcode 프로젝트·App Store·TestFlight 경로용이고, Developer ID로 서명된 DMG 배포와는 맞지 않아요.
