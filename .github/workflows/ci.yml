@@ -27,5 +27,15 @@ jobs:
         uses: DavidAnson/markdownlint-cli2-action@v19
         with:
           config: .markdownlint.jsonc
-          globs: "**/*.md"
-      # typecheck / lint / test / build jobs are added with the desktop app in M0.
+          globs: |
+            **/*.md
+            #**/node_modules
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm run lint
+      - run: npm test
+      - run: npm run build
