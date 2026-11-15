@@ -278,11 +278,34 @@ const MEDIA_NOTE = /^\[media attached(?: \d+\/\d+)?: (.*)\]$/
 const MEDIA_COUNT = /^\d+ files$/
 const INLINED_FILE = /<file name="[^"]*"[^>]*>[\s\S]*?<\/file>/g
 
+function isDisplayableUrl(value: string): boolean {
+  return /^(https?:|data:|blob:)/i.test(value)
+}
+
+function dataUrlFromContent(mimeType: string, content: unknown): string | null {
+  if (typeof content !== 'string' || content === '') return null
+  if (content.startsWith('data:')) return content
+  return `data:${mimeType};base64,${content}`
+}
+
 function readAttachment(block: Raw): AttachmentInfo {
+  const mimeType = str(block.mimeType) ?? str(block.mediaType) ?? str(block.contentType) ?? OCTET_STREAM
+  const name = str(block.fileName) ?? str(block.name) ?? String(block.type)
+  const size = num(block.sizeBytes) ?? num(block.size) ?? 0
+  const alt = str(block.alt) ?? str(block.altText) ?? undefined
+  const refCandidate =
+    str(block.url) ?? str(block.path) ?? str(block.source) ?? str(block.uri) ?? null
+  const fromContent = dataUrlFromContent(mimeType, block.content ?? block.data)
+  const url =
+    fromContent ?? (refCandidate && isDisplayableUrl(refCandidate) ? refCandidate : undefined)
+  const ref = !url && refCandidate ? refCandidate : undefined
   return {
-    name: str(block.fileName) ?? str(block.name) ?? String(block.type),
-    mimeType: str(block.mimeType) ?? str(block.mediaType) ?? str(block.contentType) ?? OCTET_STREAM,
-    size: num(block.sizeBytes) ?? 0,
+    name,
+    mimeType,
+    size,
+    ...(url ? { url } : {}),
+    ...(ref ? { ref } : {}),
+    ...(alt ? { alt } : {}),
   }
 }
 
@@ -325,7 +348,13 @@ function stripMediaNotes(text: string, media: Map<string, AttachmentInfo>): stri
     media.set(ref, {
       name: quotedName ? unquote(quotedName) : (previous?.name ?? basename(ref)),
       mimeType: / \(([^)]+)\)/.exec(note)?.[1] ?? previous?.mimeType ?? OCTET_STREAM,
-      size: 0,
+      size: previous?.size ?? 0,
+      ...(previous?.url
+        ? { url: previous.url }
+        : isDisplayableUrl(ref)
+          ? { url: ref }
+          : { ref: previous?.ref ?? ref }),
+      ...(previous?.alt ? { alt: previous.alt } : {}),
     })
   }
   return kept.join('\n').trim()
