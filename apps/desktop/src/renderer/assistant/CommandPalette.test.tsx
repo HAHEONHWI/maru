@@ -53,7 +53,15 @@ function stubApi(): AssistantApi {
 }
 
 async function renderPanel() {
-  render(<AssistantApp api={stubApi()} platform="linux" versions={null} hasApprovals={false} />)
+  render(
+    <AssistantApp
+      api={stubApi()}
+      platform="linux"
+      versions={null}
+      hasApprovals={false}
+      connection={null}
+    />,
+  )
   await screen.findByRole('button', { name: 'Chief of Staff chats' })
 }
 

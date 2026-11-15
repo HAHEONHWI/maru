@@ -68,3 +68,32 @@ export function IconButton({
     </Hint>
   )
 }
+
+export function Group({ title, children }: { title: string; children: ReactNode }) {
+  return (
+    <section className="settings-group">
+      <h4 className="settings-group-title">{title}</h4>
+      <div className="settings-card">{children}</div>
+    </section>
+  )
+}
+
+export function Row({
+  label,
+  description,
+  children,
+}: {
+  label: string
+  description: string
+  children: ReactNode
+}) {
+  return (
+    <div className="settings-row">
+      <div className="settings-row-text">
+        <span className="settings-row-label">{label}</span>
+        <span className="settings-row-description">{description}</span>
+      </div>
+      <div className="settings-row-control">{children}</div>
+    </div>
+  )
+}

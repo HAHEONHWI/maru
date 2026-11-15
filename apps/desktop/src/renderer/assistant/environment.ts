@@ -1,5 +1,6 @@
 import type { AssistantApi } from '../../shared/assistant'
 import type { MaruBridge } from '../../shared/bridge'
+import type { ConnectionApi } from '../../shared/connection'
 
 export type ResolvedEnvironment = {
   api: AssistantApi
@@ -7,6 +8,8 @@ export type ResolvedEnvironment = {
   versions: MaruBridge['versions'] | null
   /** Approvals talk to the main process directly, so they need the preload bridge. */
   hasApprovals: boolean
+  /** Gateway connection settings live in the main process, so the browser preview has none. */
+  connection: ConnectionApi | null
 }
 
 /**
@@ -23,6 +26,7 @@ export async function resolveEnvironment(): Promise<ResolvedEnvironment> {
       platform: bridge.platform,
       versions: bridge.versions,
       hasApprovals,
+      connection: bridge.connection,
     }
   }
   const { createFakeAssistant } = await import('./fake')
@@ -31,5 +35,6 @@ export async function resolveEnvironment(): Promise<ResolvedEnvironment> {
     platform: bridge?.platform ?? (navigator.userAgent.includes('Mac') ? 'darwin' : 'linux'),
     versions: bridge?.versions ?? null,
     hasApprovals,
+    connection: null,
   }
 }
