@@ -393,9 +393,8 @@ export function applyPush(state: AssistantState, event: StoreEvent): AssistantSt
     case 'reactions-loaded':
       return { ...state, reactions: { ...state.reactions, [event.sessionKey]: event.reactions } }
     case 'reactions-set': {
-      const session = { ...(state.reactions[event.sessionKey] ?? {}) }
-      if (event.views.length) session[event.messageId] = event.views
-      else delete session[event.messageId]
+      const others = omit(state.reactions[event.sessionKey] ?? {}, event.messageId)
+      const session = event.views.length ? { ...others, [event.messageId]: event.views } : others
       return { ...state, reactions: { ...state.reactions, [event.sessionKey]: session } }
     }
     case 'compose':
@@ -788,7 +787,12 @@ export function createAssistantStore(
           if (result.ok) {
             const latest = state.reactions[sessionKey]?.[messageId] ?? views
             const local = localEmojis(latest).filter((candidate) => candidate !== emoji)
-            const merged = mergeReactions(result.reactions, latest, local, 'Saved on this device only.')
+            const merged = mergeReactions(
+              result.reactions,
+              latest,
+              local,
+              'Saved on this device only.',
+            )
             dispatch({ type: 'reactions-set', sessionKey, messageId, views: merged })
             return
           }

@@ -57,7 +57,12 @@ function plainLine(line: string): string {
     .replace(/^\s{0,3}#{1,6}\s+/, '')
     .replace(/^(\s*>)+\s?/, '')
     .replace(/^(\s*)[*+]\s+/, '$1- ')
-    .replace(/^\s*\|(.*)\|\s*$/, (_, cells: string) => cells.split('|').map((cell) => cell.trim()).join('\t'))
+    .replace(/^\s*\|(.*)\|\s*$/, (_, cells: string) =>
+      cells
+        .split('|')
+        .map((cell) => cell.trim())
+        .join('\t'),
+    )
     .replace(/!\[([^\]]*)\]\([^)]*\)/g, '$1')
     .replace(/\[([^\]]+)\]\(([^)\s]+)[^)]*\)/g, '$1')
     .replace(/`([^`]+)`/g, '$1')
@@ -100,7 +105,9 @@ export function messageTargets(messages: Message[], running: boolean): MessageTa
 /** The user message an assistant reply answers, used by Regenerate. */
 export function promptFor(messages: Message[], replyId: string): Message | null {
   const index = messages.findIndex((message) => message.id === replyId)
-  return messages.slice(0, Math.max(index, 0)).findLast((message) => message.role === 'user') ?? null
+  return (
+    messages.slice(0, Math.max(index, 0)).findLast((message) => message.role === 'user') ?? null
+  )
 }
 
 /** Removes `messageId` and everything after it, as `sessions.rewind` does on the Gateway. */

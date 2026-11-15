@@ -139,8 +139,7 @@ export type ReactionSummary = { emoji: string; count: number }
 
 export type ReactInput = { sessionKey: string; messageId: string; emoji: string; remove: boolean }
 
-export type ReactResult =
-  { ok: true; reactions: ReactionSummary[] } | { ok: false; error: string }
+export type ReactResult = { ok: true; reactions: ReactionSummary[] } | { ok: false; error: string }
 
 export type SendResult = { ok: true; runId: string } | { ok: false; error: string }
 

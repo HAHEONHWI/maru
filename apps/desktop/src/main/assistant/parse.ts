@@ -644,7 +644,8 @@ export function parseReactInput(raw: unknown): ReactInput | null {
 
 /** Reads `editorAttachments` from a `sessions.rewind` result as files to send again. */
 export function parseRewindAttachments(raw: unknown): OutgoingFile[] {
-  const attachments = isRecord(raw) && Array.isArray(raw.editorAttachments) ? raw.editorAttachments : []
+  const attachments =
+    isRecord(raw) && Array.isArray(raw.editorAttachments) ? raw.editorAttachments : []
   return attachments.flatMap((attachment, index) => {
     if (!isRecord(attachment)) return []
     const mimeType = str(attachment.mimeType)

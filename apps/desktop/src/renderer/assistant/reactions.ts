@@ -63,13 +63,23 @@ export function toggleReaction(
 }
 
 /** Marks the user's reaction with `emoji` as kept on this device only. */
-export function markLocalOnly(views: ReactionView[], emoji: string, reason: string): ReactionView[] {
-  return views.map((view) => (view.emoji === emoji && view.mine ? { ...view, localOnly: reason } : view))
+export function markLocalOnly(
+  views: ReactionView[],
+  emoji: string,
+  reason: string,
+): ReactionView[] {
+  return views.map((view) =>
+    view.emoji === emoji && view.mine ? { ...view, localOnly: reason } : view,
+  )
 }
 
 /** The emojis of the user's local-only reactions, for saving. */
 export function localEmojis(views: ReactionView[]): string[] {
   return views.filter((view) => view.mine && view.localOnly !== null).map((view) => view.emoji)
+}
+
+function without<T>(record: Record<string, T>, key: string): Record<string, T> {
+  return Object.fromEntries(Object.entries(record).filter(([candidate]) => candidate !== key))
 }
 
 const STORAGE_KEY = 'maru.local-reactions.v1'
@@ -100,13 +110,10 @@ export function createLocalReactionStore(storage: Storage | null): LocalReaction
     read: (sessionKey) => load()[sessionKey] ?? {},
     write(sessionKey, messageId, emojis) {
       const saved = load()
-      const session = { ...(saved[sessionKey] ?? {}) }
-      if (emojis.length) session[messageId] = emojis
-      else delete session[messageId]
-      const next = { ...saved }
-      if (Object.keys(session).length) next[sessionKey] = session
-      else delete next[sessionKey]
-      save(next)
+      const others = without(saved[sessionKey] ?? {}, messageId)
+      const session = emojis.length ? { ...others, [messageId]: emojis } : others
+      const rest = without(saved, sessionKey)
+      save(Object.keys(session).length ? { ...rest, [sessionKey]: session } : rest)
     },
   }
 }

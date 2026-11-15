@@ -718,10 +718,11 @@ export function createFakeAssistant(): AssistantApi {
     },
     async react({ sessionKey, messageId, emoji, remove }) {
       const session = (reactions[sessionKey] ??= {})
-      const counts = { ...(session[messageId] ?? {}) }
-      const count = (counts[emoji] ?? 0) + (remove ? -1 : 1)
-      if (count > 0) counts[emoji] = count
-      else delete counts[emoji]
+      const previous = session[messageId] ?? {}
+      const count = (previous[emoji] ?? 0) + (remove ? -1 : 1)
+      const counts = Object.fromEntries(
+        Object.entries({ ...previous, [emoji]: count }).filter(([, value]) => value > 0),
+      )
       session[messageId] = counts
       return { ok: true, reactions: summaries(counts) }
     },
