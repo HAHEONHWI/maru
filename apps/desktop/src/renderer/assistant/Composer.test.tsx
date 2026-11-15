@@ -1,0 +1,76 @@
+// @vitest-environment jsdom
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { MAX_ATTACHMENT_BYTES } from '../../shared/assistant'
+import { Composer } from './Composer'
+
+afterEach(cleanup)
+
+function renderComposer({ running = false } = {}) {
+  const onSend = vi.fn()
+  const onAbort = vi.fn()
+  render(
+    <Composer
+      agentName="Research"
+      running={running}
+      disabled={false}
+      onSend={onSend}
+      onAbort={onAbort}
+    />,
+  )
+  const input = screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Message Research' })
+  return { onSend, onAbort, input }
+}
+
+function fileOfSize(name: string, size: number): File {
+  const file = new File(['x'], name, { type: 'application/pdf' })
+  Object.defineProperty(file, 'size', { value: size })
+  return file
+}
+
+describe('Composer', () => {
+  it('sends on Enter, keeps Shift+Enter for a new line, and clears the draft', () => {
+    const { onSend, input } = renderComposer()
+    fireEvent.change(input, { target: { value: 'Summarize this' } })
+
+    fireEvent.keyDown(input, { key: 'Enter', shiftKey: true })
+    expect(onSend).not.toHaveBeenCalled()
+
+    fireEvent.keyDown(input, { key: 'Enter' })
+    expect(onSend).toHaveBeenCalledExactlyOnceWith('Summarize this', [])
+    expect(input.value).toBe('')
+  })
+
+  it('does not send an empty message', () => {
+    const { onSend, input } = renderComposer()
+    fireEvent.change(input, { target: { value: '   ' } })
+    fireEvent.keyDown(input, { key: 'Enter' })
+    expect(onSend).not.toHaveBeenCalled()
+  })
+
+  it('rejects files over 25 MB with an inline error and keeps the rest', () => {
+    const { onSend } = renderComposer()
+    const tooLarge = fileOfSize('scan.pdf', MAX_ATTACHMENT_BYTES + 1)
+    const atLimit = fileOfSize('notes.pdf', MAX_ATTACHMENT_BYTES)
+
+    fireEvent.change(screen.getByTestId('composer-file-input'), {
+      target: { files: [tooLarge, atLimit] },
+    })
+
+    expect(screen.getByRole('alert').textContent).toContain('scan.pdf')
+    const chips = within(screen.getByRole('list', { name: 'Files to send' }))
+    expect(chips.queryByText('scan.pdf')).toBeNull()
+    expect(chips.getByText('notes.pdf')).toBeTruthy()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Send' }))
+    expect(onSend).toHaveBeenCalledExactlyOnceWith('', [atLimit])
+  })
+
+  it('shows Stop instead of Send while a run is active, and Stop aborts', () => {
+    const { onAbort } = renderComposer({ running: true })
+    expect(screen.queryByRole('button', { name: 'Send' })).toBeNull()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Stop' }))
+    expect(onAbort).toHaveBeenCalledOnce()
+  })
+})
