@@ -13,7 +13,7 @@ import {
   selectBriefingUnread,
   selectRecentSessions,
 } from './store'
-import { Hint, IconButton } from './ui'
+import { Hint } from './ui'
 
 const VISIBLE_RECENT = 8
 
@@ -21,9 +21,6 @@ export type SettingsSection = 'general' | 'connection' | 'runs' | 'usage'
 
 type Props = {
   collapsed: boolean
-  onToggleCollapsed(): void
-  onSearch(): void
-  onNewChat(): void
   onOpenSettings(section: SettingsSection): void
 }
 
@@ -150,13 +147,7 @@ function UserChip({
   )
 }
 
-export function Sidebar({
-  collapsed,
-  onToggleCollapsed,
-  onSearch,
-  onNewChat,
-  onOpenSettings,
-}: Props) {
+export function Sidebar({ collapsed, onOpenSettings }: Props) {
   const { store } = useAssistant()
   const state = useAssistantState()
   const now = useNow(true, 60_000)
@@ -184,18 +175,6 @@ export function Sidebar({
 
   return (
     <aside className="sidebar" aria-label="Agents and chats">
-      <div className="sidebar-top">
-        <IconButton
-          label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
-          icon="sidebar"
-          hintSide="right"
-          onClick={onToggleCollapsed}
-        />
-        <span className="sidebar-top-spacer" />
-        <IconButton label="Search" icon="search" onClick={onSearch} />
-        <IconButton label="New chat" icon="compose" onClick={onNewChat} />
-      </div>
-
       <nav className="sidebar-scroll" aria-label="Agents">
         <Hint label="Briefings" side="right">
           <button
