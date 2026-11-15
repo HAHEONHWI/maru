@@ -88,6 +88,20 @@ jobs:
             rm -f "$APPLE_API_KEY_PATH"
           fi
           rm -f "${RUNNER_TEMP}/AuthKey.p8"
+      - name: Stable-named mac artifacts and checksums
+        run: |
+          set -euo pipefail
+          STABLE_DIR="apps/desktop/release/stable"
+          mkdir -p "${STABLE_DIR}"
+          DMG="$(ls apps/desktop/release/*.dmg | head -n 1)"
+          cp "${DMG}" "${STABLE_DIR}/Maru-mac-arm64.dmg"
+          (
+            cd "${STABLE_DIR}"
+            shasum -a 256 "Maru-mac-arm64.dmg" > "Maru-mac-arm64.dmg.sha256"
+          )
+          echo "Stable mac artifact:"
+          ls -la "${STABLE_DIR}/Maru-mac-arm64.dmg" "${STABLE_DIR}/Maru-mac-arm64.dmg.sha256"
+          cat "${STABLE_DIR}/Maru-mac-arm64.dmg.sha256"
       - name: Upload mac artifacts
         uses: actions/upload-artifact@v5
         with:
@@ -95,6 +109,8 @@ jobs:
           path: |
             apps/desktop/release/*.dmg
             apps/desktop/release/*.zip
+            apps/desktop/release/stable/Maru-mac-arm64.dmg
+            apps/desktop/release/stable/Maru-mac-arm64.dmg.sha256
           if-no-files-found: error
       - name: Attach mac artifacts to release
         if: github.event_name == 'release'
@@ -117,11 +133,28 @@ jobs:
       - run: npm ci
       - name: Package Linux AppImage
         run: npm run dist:linux -w @maru/desktop
+      - name: Stable-named Linux artifacts and checksums
+        run: |
+          set -euo pipefail
+          STABLE_DIR="apps/desktop/release/stable"
+          mkdir -p "${STABLE_DIR}"
+          APPIMAGE="$(ls apps/desktop/release/*.AppImage | head -n 1)"
+          cp "${APPIMAGE}" "${STABLE_DIR}/Maru-linux-x86_64.AppImage"
+          (
+            cd "${STABLE_DIR}"
+            sha256sum "Maru-linux-x86_64.AppImage" > "Maru-linux-x86_64.AppImage.sha256"
+          )
+          echo "Stable Linux artifact:"
+          ls -la "${STABLE_DIR}/Maru-linux-x86_64.AppImage" "${STABLE_DIR}/Maru-linux-x86_64.AppImage.sha256"
+          cat "${STABLE_DIR}/Maru-linux-x86_64.AppImage.sha256"
       - name: Upload Linux artifact
         uses: actions/upload-artifact@v5
         with:
           name: maru-linux-x64
-          path: apps/desktop/release/*.AppImage
+          path: |
+            apps/desktop/release/*.AppImage
+            apps/desktop/release/stable/Maru-linux-x86_64.AppImage
+            apps/desktop/release/stable/Maru-linux-x86_64.AppImage.sha256
           if-no-files-found: error
       - name: Attach Linux artifact to release
         if: github.event_name == 'release'
