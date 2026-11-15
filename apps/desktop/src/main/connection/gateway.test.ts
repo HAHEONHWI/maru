@@ -9,6 +9,7 @@ import { openGatewayBridge } from './gateway'
 type FakeSocket = {
   send(text: string): void
   on(event: 'message', listener: (raw: Buffer) => void): void
+  close(code: number, reason: string): void
   terminate(): void
 }
 
@@ -92,7 +93,9 @@ async function fakeGateway(answer: (params: ConnectParams) => Answer) {
       }
       if (frame.type !== 'req' || frame.method !== 'connect') return
       connects.push(frame.params)
-      socket.send(JSON.stringify({ type: 'res', id: frame.id, ...answer(frame.params) }))
+      const reply = answer(frame.params)
+      socket.send(JSON.stringify({ type: 'res', id: frame.id, ...reply }))
+      if (!reply.ok) socket.close(1008, 'connect failed')
     })
   })
   cleanup.push(
@@ -126,10 +129,15 @@ describe('openGatewayBridge', () => {
     const gateway = await fakeGateway(() => pairingRequired)
     const registry = await loadDeviceRegistry({ file: memoryFile().file, secrets })
 
-    await expect(open(gateway.url, registry).connect()).rejects.toMatchObject({
+    const first = open(gateway.url, registry)
+    const seen: string[] = []
+    first.onStatus((status) => seen.push(status.kind))
+    await expect(first.connect()).rejects.toMatchObject({
       name: 'PairingRequiredError',
       requestId: 'req-1',
     })
+    await new Promise((resolve) => setTimeout(resolve, 50))
+    expect(seen).toEqual(['connecting', 'pairing-required'])
     await expect(open(gateway.url, registry).connect()).rejects.toMatchObject({
       name: 'PairingRequiredError',
     })

@@ -540,20 +540,66 @@ describe('assistant service', () => {
     expect(h.timers.map((timer) => timer.ms)).toEqual([1_000, 2_000, 1_000])
   })
 
-  it('waits for approval instead of retrying when pairing is required', () => {
+  it('keeps waiting for approval across retries and connects once approved', async () => {
     const h = harness()
+    const pairing = (requestId: string | null): BridgeStatus => ({
+      kind: 'pairing-required',
+      pairing: { requestId, deviceId: null, requestedScopes: ['operator.read'] },
+    })
     h.service.start()
 
-    h.bridge().status({
-      kind: 'pairing-required',
-      pairing: { requestId: 'req-1', deviceId: null, requestedScopes: [] },
-    })
-
+    h.bridge().status({ kind: 'connecting' })
+    h.bridge().status(pairing('req-1'))
     expect(h.of('index').at(-1)?.index.connection).toEqual({
       kind: 'pairing-required',
       requestId: 'req-1',
       deviceId: DEVICE_ID,
     })
-    expect(h.timers).toEqual([])
+    expect(h.bridges[0]?.closed).toBe(true)
+
+    h.timers[0]?.run()
+    h.bridge().status({ kind: 'connecting' })
+    h.bridge().status(pairing('req-1'))
+    h.timers[1]?.run()
+    h.bridge().status({ kind: 'connecting' })
+    expect(h.of('index').at(-1)?.index.connection).toMatchObject({ kind: 'pairing-required' })
+    h.bridge().status(CONNECTED)
+    await flush()
+
+    const kinds = h.of('index').map((push) => push.index.connection.kind)
+    expect(kinds.slice(0, kinds.indexOf('connected') + 1)).toEqual([
+      'connecting',
+      'pairing-required',
+      'pairing-required',
+      'connected',
+    ])
+    expect(h.bridges).toHaveLength(3)
+    expect(h.timers.map((timer) => timer.ms)).toEqual([1_000, 2_000])
+    expect(h.sent('sessions.subscribe')).toHaveLength(1)
+  })
+
+  it('stops showing the pairing state when a retry fails another way', () => {
+    const h = harness()
+    h.service.start()
+    h.bridge().status({
+      kind: 'pairing-required',
+      pairing: { requestId: 'req-1', deviceId: 'gateway-named-device', requestedScopes: [] },
+    })
+    expect(h.of('index').at(-1)?.index.connection).toMatchObject({
+      deviceId: 'gateway-named-device',
+    })
+
+    h.timers[0]?.run()
+    h.bridge().status({ kind: 'reconnecting', code: 1006, reason: 'socket closed' })
+    expect(h.of('index').at(-1)?.index.connection).toEqual({
+      kind: 'reconnecting',
+      retryInMs: null,
+    })
+    h.bridge().status({ kind: 'paused', detailCode: 'AUTH_TOKEN_MISMATCH', reason: 'bad token' })
+    expect(h.of('index').at(-1)?.index.connection).toEqual({
+      kind: 'unavailable',
+      reason: 'AUTH_TOKEN_MISMATCH',
+    })
+    expect(h.timers).toHaveLength(2)
   })
 })

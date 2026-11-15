@@ -271,7 +271,11 @@ export function createAssistantService(deps: AssistantServiceDeps): AssistantSer
   }
 
   const onStatus = (gateway: GatewayBridge, status: BridgeStatus) => {
-    dispatch({ type: 'connection', connection: toConnection(status, deps.deviceId) })
+    // Each retry while waiting for approval starts a new bridge; its start must not hide the approve hint.
+    const retryStart = status.kind === 'idle' || status.kind === 'connecting'
+    if (!(retryStart && state.connection.kind === 'pairing-required')) {
+      dispatch({ type: 'connection', connection: toConnection(status, deps.deviceId) })
+    }
     if (status.kind === 'connected') {
       live = gateway
       attempt = 0
@@ -279,7 +283,7 @@ export function createAssistantService(deps: AssistantServiceDeps): AssistantSer
       return
     }
     live = null
-    if (status.kind === 'paused') retryLater()
+    if (status.kind === 'paused' || status.kind === 'pairing-required') retryLater()
   }
 
   function connect() {
