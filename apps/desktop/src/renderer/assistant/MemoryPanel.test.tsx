@@ -41,6 +41,7 @@ function stubAssistant(): AssistantApi {
     updateRoutineSchedule: vi.fn(async () => ({ ok: true as const })),
     runRoutine: vi.fn(async () => ({ ok: true as const })),
     openRoutineSession: vi.fn(async () => ({ ok: false as const, error: 'No session yet' })),
+    requestScopeUpgrade: vi.fn(async () => undefined),
     controls: vi.fn(() => new Promise<never>(() => undefined)),
     patchSession: vi.fn(async () => ({ ok: false as const, error: 'unused' })),
     subscribe: vi.fn(() => () => undefined),

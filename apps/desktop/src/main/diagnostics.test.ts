@@ -71,4 +71,28 @@ describe('diagnosticsReport', () => {
     expect(text).toContain('saved: no (secure storage did not answer within 10 s)')
     expect(text).toContain('connect attempt: failed: Cloudflare Access rejected the request.')
   })
+
+  it('reports approved scopes in use and a pending operator.admin upgrade', () => {
+    const text = diagnosticsReport(
+      input({
+        status: {
+          kind: 'connected',
+          serverVersion: '2026.11.3',
+          scopes: ['operator.read', 'operator.write', 'operator.approvals'],
+          methods: [],
+          scopeUpgrade: { requestId: 'req-9', missingScopes: ['operator.admin'] },
+        },
+        attempt: {
+          kind: 'ok',
+          serverVersion: '2026.11.3',
+          scopes: ['operator.read', 'operator.write', 'operator.approvals'],
+          scopeUpgrade: { requestId: 'req-9', missingScopes: ['operator.admin'] },
+        },
+      }),
+    )
+    expect(text).toContain('status: connected (Gateway 2026.11.3)')
+    expect(text).toContain('scopes in use: operator.read operator.write operator.approvals')
+    expect(text).toContain('pending scope upgrade: operator.admin (request req-9)')
+    expect(text).toContain('connect attempt: ok (Gateway 2026.11.3)')
+  })
 })

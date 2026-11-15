@@ -143,7 +143,7 @@ The Node store keeps the identity and device tokens under `~/.config/maru/opencl
 The directory is `0700`. Writes are atomic: the store writes a temporary file and renames it.
 None of these files belong in a repository.
 
-The bridge requests `operator.read`, `operator.write`, `operator.approvals`, and `operator.admin`.
+The bridge requests `operator.read`, `operator.write`, `operator.approvals`, and `operator.admin` by default. Pass `scopes` to request a smaller set (desktop falls back to previously approved scopes when a scope upgrade is pending).
 
 ## Smoke test
 

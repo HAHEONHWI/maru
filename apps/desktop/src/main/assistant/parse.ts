@@ -11,6 +11,7 @@ import type {
   ReplyRef,
   Routine,
   RunStep,
+  ScopeUpgradePending,
   SendInput,
 } from '../../shared/assistant'
 import { formatSchedule } from './schedule'
@@ -700,7 +701,11 @@ export function readRunId(ack: unknown): string | null {
   return isRecord(ack) ? str(ack.runId) : null
 }
 
-export function toConnection(status: BridgeStatus, deviceId: string): ConnectionState {
+export function toConnection(
+  status: BridgeStatus,
+  deviceId: string,
+  scopeUpgrade?: ScopeUpgradePending,
+): ConnectionState {
   switch (status.kind) {
     case 'idle':
     case 'connecting':
@@ -711,6 +716,7 @@ export function toConnection(status: BridgeStatus, deviceId: string): Connection
         serverVersion: status.serverVersion,
         scopes: status.scopes,
         methods: status.methods,
+        ...(scopeUpgrade ? { scopeUpgrade } : {}),
       }
     case 'reconnecting':
       return { kind: 'reconnecting', retryInMs: null, problem: problemFromStatus(status) }

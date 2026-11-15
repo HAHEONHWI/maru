@@ -43,6 +43,7 @@ const idleApi: AssistantApi = {
   updateRoutineSchedule: async () => ({ ok: false, error: 'offline' }),
   runRoutine: async () => ({ ok: false, error: 'offline' }),
   openRoutineSession: async () => ({ ok: false, error: 'offline' }),
+  requestScopeUpgrade: async () => undefined,
   subscribe: () => () => undefined,
 }
 

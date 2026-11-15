@@ -3,7 +3,7 @@ import { ASSISTANT_CHANNELS, type AssistantPush } from '../../shared/assistant'
 import { MEMORY_CHANNELS, type MemorySaveInput } from '../../shared/memory'
 import type { ConnectionConfig } from '../connection/config'
 import type { DeviceRegistry } from '../connection/device'
-import { openGatewayBridge } from '../connection/gateway'
+import { loadApprovedOperatorScopes, openGatewayBridge } from '../connection/gateway'
 import { parseControlsTarget, parseSettingsPatch } from './controls'
 import { parseReactInput, parseSendInput } from './parse'
 import { createAssistantService, type AssistantService } from './service'
@@ -57,7 +57,8 @@ export function startAssistant(
   }
 
   const service = createAssistantService({
-    createBridge: () => openGatewayBridge(connection.current(), devices),
+    createBridge: (opts) => openGatewayBridge(connection.current(), devices, opts),
+    approvedScopes: () => loadApprovedOperatorScopes(devices, connection.current().url),
     deviceId: devices.deviceId,
     clock: {
       now: Date.now,
@@ -145,6 +146,9 @@ export function startAssistant(
     return typeof sessionKey === 'string' && sessionKey !== '' && patch
       ? service.patchSession(sessionKey, patch)
       : { ok: false, error: 'Invalid settings change' }
+  })
+  ipcMain.handle(ASSISTANT_CHANNELS.requestScopeUpgrade, () => {
+    service.requestScopeUpgrade()
   })
 
   connection.onConfigChange(() => service.reconnect())

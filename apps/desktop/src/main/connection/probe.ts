@@ -2,6 +2,7 @@ import type { Bridge } from '@chaeyn/maru-openclaw-bridge/core'
 import type { TestResult } from '../../shared/connection'
 import type { ConnectionProblem } from '../../shared/problems'
 import { problemFromPause, problemFromStatus } from './problem'
+import { canFallBackToApprovedScopes, scopeUpgradeFrom } from './scope-fallback'
 
 export type ProbeBridge = Pick<Bridge, 'connect' | 'onStatus' | 'close'>
 
@@ -71,12 +72,38 @@ export async function probeGateway(
   })
   try {
     const info = await bridge.connect({ signal: controller.signal })
-    return { kind: 'ok', serverVersion: info.serverVersion }
+    return { kind: 'ok', serverVersion: info.serverVersion, scopes: info.scopes }
   } catch (error) {
     return classify(error, deviceId)
   } finally {
     clearTimeout(timer)
     off()
     await bridge.close().catch(() => undefined)
+  }
+}
+
+/**
+ * Tries a full-scope connect first. On pairing-required with saved approved scopes,
+ * retries with those scopes so Test / `--diag` match the live assistant fallback.
+ */
+export async function probeGatewayWithScopeFallback(opts: {
+  createFull: () => ProbeBridge
+  createApproved: (scopes: readonly string[]) => ProbeBridge
+  approvedScopes: readonly string[] | null
+  deviceId: string
+  timeoutMs?: number
+}): Promise<TestResult> {
+  const { deviceId, timeoutMs } = opts
+  const full = await probeGateway(opts.createFull, deviceId, timeoutMs)
+  if (full.kind !== 'pairing-required') return full
+  const approved = opts.approvedScopes
+  if (!canFallBackToApprovedScopes(approved)) return full
+  const reduced = await probeGateway(() => opts.createApproved(approved), deviceId, timeoutMs)
+  if (reduced.kind !== 'ok') return full
+  return {
+    kind: 'ok',
+    serverVersion: reduced.serverVersion,
+    scopes: reduced.scopes?.length ? reduced.scopes : approved,
+    scopeUpgrade: scopeUpgradeFrom(approved, full.requestId),
   }
 }

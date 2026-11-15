@@ -46,6 +46,19 @@ export function approveHint({ requestId, deviceId }: Pairing): { lead: string; c
       }
 }
 
+export function scopeUpgradeSummary(
+  status: Extract<ConnectionState, { kind: 'connected' }>,
+): Summary | null {
+  if (!status.scopeUpgrade) return null
+  const id = status.scopeUpgrade.requestId ?? 'unknown'
+  return {
+    tone: 'pending',
+    text: `Routine and memory editing need operator.admin approval — request ${id}`,
+    action: 'Retry approval',
+    pairing: undefined,
+  }
+}
+
 export function statusSummary(status: ConnectionState): Summary {
   switch (status.kind) {
     case 'connected':

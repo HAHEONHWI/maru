@@ -605,6 +605,8 @@ export type AssistantStore = {
   updateRoutineSchedule(id: string, schedule: RoutineScheduleInput): Promise<RoutineActionResult>
   runRoutine(id: string): Promise<RoutineActionResult>
   openRoutineSession(id: string): Promise<OpenRoutineResult>
+  /** Retries a full-scope connect while running on approved scopes. */
+  requestScopeUpgrade(): Promise<void>
 }
 
 export type SendOptions = {
@@ -850,6 +852,7 @@ export function createAssistantStore(
     updateRoutineSchedule: (id, schedule) => api.updateRoutineSchedule(id, schedule),
     runRoutine: (id) => api.runRoutine(id),
     openRoutineSession: (id) => api.openRoutineSession(id),
+    requestScopeUpgrade: () => api.requestScopeUpgrade(),
   }
   return store
 }

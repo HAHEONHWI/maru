@@ -9,8 +9,8 @@ import {
 } from '../../shared/connection'
 import type { ConnectionConfig, GatewayTarget } from './config'
 import type { DeviceRegistry } from './device'
-import { openGatewayBridge } from './gateway'
-import { probeGateway, type ProbeBridge } from './probe'
+import { loadApprovedOperatorScopes, openGatewayBridge } from './gateway'
+import { probeGatewayWithScopeFallback, type ProbeBridge } from './probe'
 
 type IpcMainLike = Pick<IpcMain, 'handle' | 'removeHandler'>
 
@@ -19,7 +19,7 @@ export type ConnectionIpcDeps = {
   connection: ConnectionConfig
   devices: DeviceRegistry
   getWindow: () => BrowserWindow | null
-  createProbeBridge?: (config: GatewayTarget) => ProbeBridge
+  createProbeBridge?: (config: GatewayTarget, opts?: { scopes?: readonly string[] }) => ProbeBridge
   diagnostics?: { copy(): void; openLogs(): Promise<void> }
 }
 
@@ -65,7 +65,7 @@ export function registerConnectionIpc({
   connection,
   devices,
   getWindow,
-  createProbeBridge = (config) => openGatewayBridge(config, devices),
+  createProbeBridge = (config, opts) => openGatewayBridge(config, devices, opts),
   diagnostics,
 }: ConnectionIpcDeps): () => void {
   const fromWindow = (sender: unknown) => {
@@ -91,7 +91,12 @@ export function registerConnectionIpc({
     const config = connection.draftConfig(draft)
     const urlError = gatewayUrlError(config.url)
     if (urlError) return { kind: 'invalid', reason: urlError }
-    return probeGateway(() => createProbeBridge(config), devices.deviceId)
+    return probeGatewayWithScopeFallback({
+      createFull: () => createProbeBridge(config),
+      createApproved: (scopes) => createProbeBridge(config, { scopes }),
+      approvedScopes: loadApprovedOperatorScopes(devices, config.url),
+      deviceId: devices.deviceId,
+    })
   })
 
   ipc.handle(CONNECTION_CHANNELS.copyDiagnostics, (event) => {

@@ -27,6 +27,12 @@ import type {
   SettingsPatch,
 } from '../../shared/session-settings'
 import { backoffDelay } from '../connection/backoff'
+import {
+  canFallBackToApprovedScopes,
+  SCOPE_UPGRADE_RETRY_MS,
+  scopeUpgradeFrom,
+  type ScopeUpgrade,
+} from '../connection/scope-fallback'
 import { parseControlsView, setOverrides } from './controls'
 import { loadAgentMemory, saveAgentMemory } from './memory'
 import {
@@ -69,8 +75,18 @@ export type Clock = {
   setTimeout(callback: () => void, ms: number): () => void
 }
 
+export type BridgeCreateOptions = {
+  /** When set, the bridge requests these scopes instead of the full default set. */
+  scopes?: readonly string[]
+}
+
 export type AssistantServiceDeps = {
-  createBridge: () => GatewayBridge
+  createBridge: (opts?: BridgeCreateOptions) => GatewayBridge
+  /**
+   * Scopes from the saved device token for this Gateway, or null when none.
+   * Used to fall back after a scope-upgrade pairing-required.
+   */
+  approvedScopes?: () => readonly string[] | null
   /** Shown while pairing when the Gateway's answer names no device. */
   deviceId: string
   clock: Clock
@@ -98,6 +114,8 @@ export type AssistantService = {
   updateRoutineSchedule(id: string, schedule: RoutineScheduleInput): Promise<RoutineActionResult>
   runRoutine(id: string): Promise<RoutineActionResult>
   openRoutineSession(id: string): Promise<OpenRoutineResult>
+  /** Retries a full-scope connect while running on approved scopes. */
+  requestScopeUpgrade(): void
   /** Drops the current connection and connects again with fresh settings. */
   reconnect(): void
   close(): Promise<void>
@@ -124,6 +142,8 @@ function toAttachment(file: OutgoingFile) {
   }
 }
 
+type ConnectMode = 'full' | 'approved'
+
 export function createAssistantService(deps: AssistantServiceDeps): AssistantService {
   const random = deps.random ?? Math.random
   const log = deps.log ?? ((message: string) => console.warn(`[assistant] ${message}`))
@@ -133,10 +153,13 @@ export function createAssistantService(deps: AssistantServiceDeps): AssistantSer
   let connections = 0
   let attempt = 0
   let cancelRetry: (() => void) | null = null
+  let cancelUpgrade: (() => void) | null = null
   let closed = false
   let openKey: string | null = null
   let messageKeys = new Set<string>()
   let scopes: readonly string[] = []
+  let mode: ConnectMode = 'full'
+  let pendingUpgrade: ScopeUpgrade | null = null
 
   const dispatch = (event: AssistantEvent) => {
     const prev = state
@@ -339,24 +362,96 @@ export function createAssistantService(deps: AssistantServiceDeps): AssistantSer
     }
   }
 
-  const retryLater = () => {
+  const readApprovedScopes = () => deps.approvedScopes?.() ?? null
+
+  const clearUpgradeTimer = () => {
+    cancelUpgrade?.()
+    cancelUpgrade = null
+  }
+
+  const scheduleUpgradeRetry = () => {
+    clearUpgradeTimer()
+    if (closed || mode !== 'approved' || !pendingUpgrade) return
+    cancelUpgrade = deps.clock.setTimeout(() => {
+      cancelUpgrade = null
+      requestScopeUpgrade()
+    }, SCOPE_UPGRADE_RETRY_MS)
+  }
+
+  const dropBridge = () => {
     const stale = bridge
     bridge = null
     live = null
+    scopes = []
     stale?.close().catch(() => undefined)
+  }
+
+  const retryLater = () => {
+    dropBridge()
     cancelRetry = deps.clock.setTimeout(connect, backoffDelay(attempt++, random))
   }
 
+  const fallBackToApproved = (requestId: string | null, approved: readonly string[]) => {
+    pendingUpgrade = scopeUpgradeFrom(approved, requestId)
+    mode = 'approved'
+    attempt = 0
+    log(
+      `scope upgrade pending (request ${requestId ?? 'unknown'}); connecting with approved scopes`,
+    )
+    dropBridge()
+    connect()
+  }
+
+  function requestScopeUpgrade() {
+    if (closed || mode !== 'approved') return
+    clearUpgradeTimer()
+    mode = 'full'
+    attempt = 0
+    log('retrying full-scope connect for operator.admin')
+    dropBridge()
+    connect()
+  }
+
   const onStatus = (gateway: GatewayBridge, status: BridgeStatus) => {
+    if (status.kind === 'pairing-required') {
+      const approved = readApprovedScopes()
+      if (mode === 'full' && canFallBackToApprovedScopes(approved)) {
+        // Skip the pairing empty state; reconnect with saved scopes instead.
+        fallBackToApproved(status.pairing.requestId, approved)
+        return
+      }
+      if (mode === 'approved') {
+        // Approved scopes also need pairing (revoked token or first-time race).
+        pendingUpgrade = null
+        clearUpgradeTimer()
+        mode = 'full'
+      }
+    }
+
     // Each retry while waiting for approval starts a new bridge; its start must not hide the approve hint.
     const retryStart = status.kind === 'idle' || status.kind === 'connecting'
     if (!(retryStart && state.connection.kind === 'pairing-required')) {
-      dispatch({ type: 'connection', connection: toConnection(status, deps.deviceId) })
+      dispatch({
+        type: 'connection',
+        connection: toConnection(
+          status,
+          deps.deviceId,
+          status.kind === 'connected' && mode === 'approved' && pendingUpgrade
+            ? pendingUpgrade
+            : undefined,
+        ),
+      })
     }
     if (status.kind === 'connected') {
       live = gateway
       scopes = status.scopes
       attempt = 0
+      if (mode === 'full') {
+        pendingUpgrade = null
+        clearUpgradeTimer()
+      } else {
+        scheduleUpgradeRetry()
+      }
       void sync(gateway, connections++ === 0)
       return
     }
@@ -368,9 +463,16 @@ export function createAssistantService(deps: AssistantServiceDeps): AssistantSer
   function connect() {
     cancelRetry = null
     if (closed) return
+    const approved = mode === 'approved' ? readApprovedScopes() : null
+    if (mode === 'approved' && !approved?.length) {
+      mode = 'full'
+      pendingUpgrade = null
+    }
     let gateway: GatewayBridge
     try {
-      gateway = deps.createBridge()
+      gateway = deps.createBridge(
+        mode === 'approved' && approved?.length ? { scopes: approved } : undefined,
+      )
     } catch (error) {
       dispatch({
         type: 'connection',
@@ -585,16 +687,16 @@ export function createAssistantService(deps: AssistantServiceDeps): AssistantSer
       if (!gateway) return { ok: false, error: 'Not connected to the Gateway' }
       return resolveRoutineSession(gateway, id)
     },
+    requestScopeUpgrade,
     reconnect() {
       if (closed) return
       cancelRetry?.()
       cancelRetry = null
-      const stale = bridge
-      bridge = null
-      live = null
-      scopes = []
+      clearUpgradeTimer()
+      mode = 'full'
+      pendingUpgrade = null
+      dropBridge()
       attempt = 0
-      stale?.close().catch(() => undefined)
       state = initialState
       openKey = null
       messageKeys = new Set()
@@ -604,10 +706,12 @@ export function createAssistantService(deps: AssistantServiceDeps): AssistantSer
     async close() {
       closed = true
       cancelRetry?.()
+      clearUpgradeTimer()
       const gateway = bridge
       bridge = null
       live = null
       scopes = []
+      pendingUpgrade = null
       await gateway?.close()
     },
   }

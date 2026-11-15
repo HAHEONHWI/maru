@@ -69,6 +69,7 @@ function api(scopes: string[]): AssistantApi {
     updateRoutineSchedule: vi.fn(async () => ({ ok: true as const })),
     runRoutine: vi.fn(async () => ({ ok: true as const })),
     openRoutineSession: vi.fn(async () => ({ ok: false as const, error: 'No session yet' })),
+    requestScopeUpgrade: vi.fn(async () => undefined),
     controls: vi.fn(async () => VIEW),
     patchSession: vi.fn(async () => ({ ok: true as const, view: VIEW })),
     subscribe: vi.fn(() => () => undefined),

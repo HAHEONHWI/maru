@@ -266,6 +266,16 @@ function Form({ api, view }: { api: ConnectionApi; view: ConnectionView }) {
           <StatusLine summary={live} />
         </Row>
         {live.pairing && <PairingHint pairing={live.pairing} />}
+        {view.status.kind === 'connected' && view.status.scopeUpgrade && (
+          <Row
+            label="Scope upgrade"
+            description="Chat works with the scopes already approved for this device. Approve the pending request on the Gateway for routine and memory editing."
+          >
+            <span className="settings-value">
+              {`operator.admin pending — request ${view.status.scopeUpgrade.requestId ?? 'unknown'}`}
+            </span>
+          </Row>
+        )}
         <Row label="This device" description="Listed by openclaw devices list on the Gateway host.">
           <span className="device-code">{shortDeviceCode(view.deviceId)}</span>
         </Row>

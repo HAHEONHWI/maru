@@ -87,6 +87,7 @@ function stubApi(overrides: Partial<AssistantApi> = {}) {
     updateRoutineSchedule: vi.fn(async () => ({ ok: true as const })),
     runRoutine: vi.fn(async () => ({ ok: true as const })),
     openRoutineSession: vi.fn(async () => ({ ok: true as const, sessionKey: CRON })),
+    requestScopeUpgrade: vi.fn(async () => undefined),
     controls: vi.fn(() => new Promise<never>(() => undefined)),
     patchSession: vi.fn(async () => ({ ok: false as const, error: 'unused' })),
     subscribe: vi.fn(() => () => undefined),
