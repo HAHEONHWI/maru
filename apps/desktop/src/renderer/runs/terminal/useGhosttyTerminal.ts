@@ -152,7 +152,7 @@ export function useGhosttyTerminal(
       })
       fit.observeResize()
       setSession({ kind: 'live', status: 'connected' })
-    })()
+    })().catch((error: unknown) => setSession({ kind: 'error', reason: String(error) }))
 
     return () => {
       disposed = true
