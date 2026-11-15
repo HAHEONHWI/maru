@@ -30,7 +30,7 @@ export type Session = {
   title: string
   preview: string
   updatedAt: number
-  unread: number
+  unread: boolean
   running: boolean
   briefing: boolean
 }
