@@ -1,11 +1,22 @@
 import type { GatewayLink } from '../../shared/approvals'
+import { PROBLEMS } from '../../shared/problems'
 import { ApprovalCard } from './ApprovalCard'
 import { useApprovals, useNow } from './useApprovals'
 
 function linkText(link: GatewayLink | undefined): string | null {
   if (!link || link.state === 'connecting') return 'Connecting to the Gateway…'
-  if (link.state === 'offline') return `Gateway offline. ${link.reason}`
-  return null
+  switch (link.state) {
+    case 'connected':
+      return null
+    case 'pairing-required':
+      return link.requestId
+        ? `Waiting for approval on your Gateway. Approve request ${link.requestId} on the Gateway host.`
+        : 'Waiting for approval on your Gateway. Approve this device on the Gateway host.'
+    case 'offline': {
+      const { title, action } = PROBLEMS[link.problem.code]
+      return `Gateway offline. ${title} ${action}`
+    }
+  }
 }
 
 export function ApprovalsSection() {

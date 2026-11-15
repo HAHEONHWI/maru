@@ -6,6 +6,7 @@ import type {
   GatewayLink,
   ResolveResult,
 } from '../../shared/approvals'
+import { problemFromStatus } from '../connection/problem'
 import type { AuditRecord } from './audit'
 import { EMPTY_PENDING, earliestExpiry, reducePending, type PendingEvent } from './pending'
 
@@ -43,18 +44,11 @@ export function linkFor(status: BridgeStatus): GatewayLink {
     case 'connected':
       return { state: 'connected' }
     case 'reconnecting':
-      return { state: 'offline', reason: 'Lost the Gateway connection. Retrying.' }
-    case 'pairing-required':
-      return {
-        state: 'offline',
-        reason: status.pairing.requestId
-          ? `Pairing required. Approve request ${status.pairing.requestId} on the Gateway host.`
-          : 'Pairing required. Approve this device on the Gateway host.',
-      }
     case 'paused':
-      return { state: 'offline', reason: status.reason }
     case 'stopped':
-      return { state: 'offline', reason: 'Disconnected from the Gateway.' }
+      return { state: 'offline', problem: problemFromStatus(status) }
+    case 'pairing-required':
+      return { state: 'pairing-required', requestId: status.pairing.requestId }
   }
 }
 
@@ -125,7 +119,13 @@ export function createApprovalsService({
       if (id === latestSync) apply({ type: 'sync', requests: approvals.map(toRequest) })
     } catch (error) {
       if (id !== latestSync || bridge.status.kind !== 'connected') return
-      link = { state: 'offline', reason: `Could not load approvals: ${messageOf(error)}` }
+      link = {
+        state: 'offline',
+        problem: {
+          code: 'gateway-refused',
+          detail: `Could not load approvals: ${messageOf(error)}`,
+        },
+      }
       emit()
     }
   }

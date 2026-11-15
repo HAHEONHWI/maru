@@ -640,9 +640,12 @@ describe('parseSendInput', () => {
 })
 
 describe('toConnection', () => {
-  it('surfaces the pause detail code as the unavailable reason', () => {
+  it('turns a pause into a problem with its detail code', () => {
     expect(
       toConnection({ kind: 'paused', detailCode: 'AUTH_TOKEN_MISMATCH', reason: 'x' }, 'dev-1'),
-    ).toEqual({ kind: 'unavailable', reason: 'AUTH_TOKEN_MISMATCH' })
+    ).toEqual({
+      kind: 'unavailable',
+      problem: { code: 'gateway-auth-failed', detail: 'AUTH_TOKEN_MISMATCH: x' },
+    })
   })
 })

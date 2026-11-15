@@ -1,3 +1,5 @@
+import type { ConnectionProblem } from './problems'
+
 export const MAX_ATTACHMENT_BYTES = 20 * 1024 * 1024
 
 const BRIEFING_KEY_MARKERS = [':briefing', ':cron:'] as const
@@ -9,9 +11,9 @@ export function isBriefingSession(sessionKey: string): boolean {
 export type ConnectionState =
   | { kind: 'connecting' }
   | { kind: 'connected'; serverVersion: string }
-  | { kind: 'reconnecting'; retryInMs: number | null }
+  | { kind: 'reconnecting'; retryInMs: number | null; problem: ConnectionProblem }
   | { kind: 'pairing-required'; requestId: string | null; deviceId: string }
-  | { kind: 'unavailable'; reason: string }
+  | { kind: 'unavailable'; problem: ConnectionProblem }
 
 export type AgentStatus = 'working' | 'idle' | 'needs-user' | 'error'
 

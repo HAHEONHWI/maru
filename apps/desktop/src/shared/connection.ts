@@ -1,4 +1,5 @@
 import type { ConnectionState } from './assistant'
+import type { ConnectionProblem } from './problems'
 
 export const DEFAULT_GATEWAY_URL = 'ws://127.0.0.1:18789'
 
@@ -31,10 +32,8 @@ export type ConnectionDraft = {
 
 export type TestResult =
   | { kind: 'ok'; serverVersion: string }
-  | { kind: 'auth-failed'; reason: string }
-  | { kind: 'access-rejected'; reason: string }
   | { kind: 'pairing-required'; requestId: string | null; deviceId: string }
-  | { kind: 'unreachable'; reason: string }
+  | { kind: 'failed'; problem: ConnectionProblem }
   | { kind: 'invalid'; reason: string }
 
 export type SaveResult = { ok: true; view: ConnectionView } | { ok: false; error: string }

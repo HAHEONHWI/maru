@@ -295,7 +295,10 @@ export function createAssistantService(deps: AssistantServiceDeps): AssistantSer
     } catch (error) {
       dispatch({
         type: 'connection',
-        connection: { kind: 'unavailable', reason: errorMessage(error) },
+        connection: {
+          kind: 'unavailable',
+          problem: { code: 'invalid-config', detail: errorMessage(error) },
+        },
       })
       retryLater()
       return

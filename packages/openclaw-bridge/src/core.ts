@@ -116,10 +116,12 @@ export class PairingRequiredError extends Error {
 
 export class BridgePausedError extends Error {
   readonly detailCode: string | null;
+  readonly reason: string;
   constructor(detailCode: string | null, reason: string) {
     super(`gateway reconnect paused (${detailCode ?? "unknown"}): ${reason}`);
     this.name = "BridgePausedError";
     this.detailCode = detailCode;
+    this.reason = reason;
   }
 }
 

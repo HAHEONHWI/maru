@@ -15,14 +15,18 @@ import {
   type Summary,
 } from './connection'
 import { PairingHint } from './Pairing'
+import { ProblemDetail } from './ProblemDetail'
 import { Group, Row } from './ui'
 
 function StatusLine({ summary }: { summary: Summary }) {
   return (
-    <p className="status-line" data-tone={summary.tone}>
-      <span className="status-line-dot" aria-hidden="true" />
-      {summary.text}
-    </p>
+    <>
+      <p className="status-line" data-tone={summary.tone}>
+        <span className="status-line-dot" aria-hidden="true" />
+        {summary.text}
+      </p>
+      <ProblemDetail summary={summary} />
+    </>
   )
 }
 

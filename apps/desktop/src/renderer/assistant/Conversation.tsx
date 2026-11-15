@@ -4,6 +4,7 @@ import type { Agent, ConnectionState, Session } from '../../shared/assistant'
 import { Avatar } from './Avatar'
 import { Composer, type ComposerHandle } from './Composer'
 import { PAIRING_TITLE, statusSummary } from './connection'
+import { ProblemDetail } from './ProblemDetail'
 import { useAssistant, useAssistantState, useNow, usePortalContainer } from './context'
 import { formatAge } from './format'
 import { Icon } from './icons'
@@ -36,12 +37,15 @@ function ConnectionBanner({
   return (
     <div className="connection-banner" role="status" data-kind={connection.kind}>
       <span className="connection-dot" aria-hidden="true" />
-      {summary.text}
-      {summary.tone === 'error' && (
+      <span>
+        {summary.text}
+        {summary.action && <span className="connection-action"> {summary.action}</span>}
+      </span>
+      {summary.tone !== 'pending' || summary.detail ? (
         <button type="button" className="link-button" onClick={onOpenConnection}>
           Connection settings
         </button>
-      )}
+      ) : null}
     </div>
   )
 }
@@ -54,6 +58,10 @@ function ConnectEmptyState({
   onOpenConnection(): void
 }) {
   const pairing = connection.kind === 'pairing-required' ? connection : null
+  const problem =
+    connection.kind === 'reconnecting' || connection.kind === 'unavailable'
+      ? statusSummary(connection)
+      : null
   return (
     <div className="new-chat">
       <Icon name="globe" size={28} />
@@ -61,6 +69,11 @@ function ConnectEmptyState({
         <>
           <h2 className="page-title">{PAIRING_TITLE}</h2>
           <PairingHint pairing={pairing} />
+        </>
+      ) : problem ? (
+        <>
+          <h2 className="page-title">{problem.text}</h2>
+          <ProblemDetail summary={problem} />
         </>
       ) : (
         <>

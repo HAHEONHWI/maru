@@ -244,7 +244,7 @@ describe('approvals service', () => {
     const t = setup()
     t.gateway.listed = [approval('e1')]
     await t.connect()
-    t.setStatus({ kind: 'reconnecting', code: 1006, reason: 'abnormal' })
+    t.setStatus({ kind: 'reconnecting', code: 1006, reason: 'abnormal', failure: null })
     expect(t.service.snapshot().link).toMatchObject({ state: 'offline' })
     t.gateway.listed = [approval('e2', { createdAtMs: NOW + 1 })]
     await t.connect()
@@ -259,7 +259,10 @@ describe('approvals service', () => {
     await t.connect()
     expect(t.service.snapshot().link).toEqual({
       state: 'offline',
-      reason: 'Could not load approvals: missing scope: operator.approvals',
+      problem: {
+        code: 'gateway-refused',
+        detail: 'Could not load approvals: missing scope: operator.approvals',
+      },
     })
   })
 
@@ -268,7 +271,10 @@ describe('approvals service', () => {
     t.gateway.listed = [approval('e1')]
     await t.connect()
     t.setStatus({ kind: 'paused', detailCode: 'AUTH_TOKEN_MISSING', reason: 'token missing' })
-    expect(t.service.snapshot().link).toEqual({ state: 'offline', reason: 'token missing' })
+    expect(t.service.snapshot().link).toEqual({
+      state: 'offline',
+      problem: { code: 'gateway-auth-failed', detail: 'AUTH_TOKEN_MISSING: token missing' },
+    })
     await expect(t.service.resolve('e1', 'deny')).resolves.toMatchObject({
       ok: false,
       reason: 'failed',

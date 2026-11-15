@@ -5,6 +5,7 @@ import { APPROVALS_CHANNELS, type ApprovalRequest } from '../../shared/approvals
 import type { ConnectionConfig, GatewayTarget } from '../connection/config'
 import type { DeviceRegistry } from '../connection/device'
 import { openGatewayBridge } from '../connection/gateway'
+import { INVALID_CONFIG } from '../connection/problem'
 import { createFileAudit } from './audit'
 import { keepReopening } from './reopen'
 import { createApprovalsService, type ApprovalsBridge, type ApprovalsService } from './service'
@@ -14,7 +15,7 @@ const NOTIFICATION_BODY_LIMIT = 120
 function unavailableBridge(reason: string): ApprovalsBridge {
   const failed = () => Promise.reject(new Error(reason))
   return {
-    status: { kind: 'paused', detailCode: null, reason },
+    status: { kind: 'paused', detailCode: INVALID_CONFIG, reason },
     onStatus: () => () => undefined,
     onApproval: () => () => undefined,
     listApprovals: failed,

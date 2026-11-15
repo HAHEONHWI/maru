@@ -20,7 +20,10 @@ const view = (extra: Partial<ConnectionView> = {}): ConnectionView => ({
   hasCfAccessClientId: false,
   hasCfAccessClientSecret: false,
   source: 'default',
-  status: { kind: 'unavailable', reason: 'AUTH_TOKEN_MISSING' },
+  status: {
+    kind: 'unavailable',
+    problem: { code: 'gateway-auth-failed', detail: 'AUTH_TOKEN_MISSING: token missing' },
+  },
   canSaveToken: true,
   deviceId: DEVICE_ID,
   ...extra,
@@ -41,8 +44,8 @@ function connectionApi(initial = view()) {
       return { ok: true as const, view: current }
     }),
     test: vi.fn(async (): Promise<TestResult> => ({
-      kind: 'auth-failed',
-      reason: 'The Gateway rejected this token.',
+      kind: 'failed',
+      problem: { code: 'gateway-auth-failed', detail: 'AUTH_TOKEN_MISMATCH: token mismatch' },
     })),
     onChange: vi.fn(() => () => undefined),
   } satisfies ConnectionApi
@@ -50,7 +53,10 @@ function connectionApi(initial = view()) {
 }
 
 function disconnectedAssistant(
-  connection: ConnectionState = { kind: 'unavailable', reason: 'AUTH_TOKEN_MISSING' },
+  connection: ConnectionState = {
+    kind: 'unavailable',
+    problem: { code: 'gateway-auth-failed', detail: 'AUTH_TOKEN_MISSING: token missing' },
+  },
 ): AssistantApi {
   return {
     snapshot: vi.fn(async () => ({
@@ -81,8 +87,10 @@ async function openConnectionFromEmptyState(connection: ConnectionApi) {
       connection={connection}
     />,
   )
-  expect(await screen.findByRole('heading', { name: 'Connect to your Gateway' })).toBeTruthy()
-  expect(screen.getByRole('status').textContent).toContain('Authentication failed')
+  expect(
+    await screen.findByRole('heading', { name: 'The Gateway rejected the token.' }),
+  ).toBeTruthy()
+  expect(screen.getByRole('status').textContent).toContain('The Gateway rejected the token.')
   fireEvent.click(screen.getByRole('button', { name: 'Open Connection settings' }))
   return screen.findByRole('textbox', { name: 'Gateway URL' })
 }
@@ -138,9 +146,7 @@ describe('Connection settings', () => {
     await openConnectionFromEmptyState(api)
 
     fireEvent.click(screen.getByRole('button', { name: 'Test connection' }))
-    expect(
-      await screen.findByText('Authentication failed. The Gateway rejected this token.'),
-    ).toBeTruthy()
+    expect(await screen.findByText('AUTH_TOKEN_MISMATCH: token mismatch')).toBeTruthy()
 
     fireEvent.click(screen.getByRole('button', { name: 'Clear' }))
     fireEvent.click(screen.getByRole('button', { name: 'Save' }))
@@ -156,16 +162,41 @@ describe('Connection settings', () => {
   it('shows Access rejected from Test connection', async () => {
     const api = connectionApi()
     api.test.mockResolvedValue({
-      kind: 'access-rejected' as const,
-      reason: 'Cloudflare Access rejected the request. Check the service token.',
+      kind: 'failed' as const,
+      problem: { code: 'access-rejected', detail: 'Cloudflare Access rejected the request.' },
     })
     await openConnectionFromEmptyState(api)
     fireEvent.click(screen.getByRole('button', { name: 'Test connection' }))
     expect(
-      await screen.findByText(
-        'Access rejected. Cloudflare Access rejected the request. Check the service token.',
-      ),
+      await screen.findByText('Cloudflare Access rejected the request.', { selector: 'p' }),
     ).toBeTruthy()
+    expect(
+      screen.getAllByText('Check the Access client id and secret in Connection settings.').length,
+    ).toBeGreaterThan(0)
+  })
+
+  it('names the cause and the next step instead of a bare connection lost', async () => {
+    render(
+      <AssistantApp
+        api={disconnectedAssistant({
+          kind: 'reconnecting',
+          retryInMs: null,
+          problem: { code: 'dns', detail: 'getaddrinfo ENOTFOUND gateway.example.com' },
+        })}
+        platform="linux"
+        versions={null}
+        connection={connectionApi()}
+        hasApprovals={false}
+      />,
+    )
+    expect(
+      await screen.findByRole('heading', { name: 'Can’t find the Gateway host.' }),
+    ).toBeTruthy()
+    expect(screen.getByText('getaddrinfo ENOTFOUND gateway.example.com')).toBeTruthy()
+    const banner = screen.getByRole('status')
+    expect(banner.textContent).toContain('Can’t find the Gateway host.')
+    expect(banner.textContent).toContain('Check the host name in the Gateway URL')
+    expect(banner.textContent).not.toContain('Connection lost')
   })
 
   it('shows the approve command and device code while the Gateway waits for approval', async () => {
