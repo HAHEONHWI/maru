@@ -1,0 +1,91 @@
+# 0009. Composer controls: permission, model, and reasoning effort
+
+- Status: accepted (with first implementation)
+- Milestone: P (public alpha) / desktop
+- Issue: #75
+- Related: PRODUCT.md §4 (security and approvals), spec 0001 (assistant panel), spec 0003 (approvals), spec 0008 (connection settings)
+
+## Goal
+
+Let a user see and change, per chat, which model answers, how hard it thinks, and what it may do on the Gateway host. Let them pick what a new chat starts with.
+
+## Problem
+
+The composer had no permission setting, no model picker, and no effort picker. A user had to edit the OpenClaw config or type slash commands to change any of them, and could not see the current values at all.
+
+## User stories
+
+- In the composer's bottom row I see this chat's permission on the left and its model and effort on the right, and I change each one from a menu.
+- When I pick Full access, Maru warns me and asks first.
+- When this device or Gateway cannot change a control, the control says exactly why, such as the missing scope.
+- In Settings → General I choose what new chats start with.
+
+## Scope
+
+| In | Out |
+| --- | --- |
+| Per-chat model, thinking level, and permission mode through `sessions.patch` | Changing an agent's configured defaults on the Gateway (`config.patch`, admin) |
+| A new chat's first send creates it with its overrides through `sessions.create` | Fast mode, context window, verbose, and tool overrides |
+| Defaults for new chats, stored on this computer | Syncing those defaults between devices |
+| Disabled controls with the reason when a scope or method is missing | Asking the Gateway for more scopes from inside Maru |
+| Confirmation before Full access | Controls in the subagent composer in the rail |
+
+## Design
+
+### Gateway fields
+
+All three live on the OpenClaw session and persist there, verified against Gateway 2026.11.3.
+
+| Control | Read from | Write with | Scope |
+| --- | --- | --- | --- |
+| Model | `sessions.describe` row `model`, `modelProvider`, `modelOverrideSource`; choices from `models.list({ agentId })` | `sessions.patch { model: "provider/id" }`, `null` clears | `operator.write` |
+| Reasoning effort | row `thinkingLevel`, `thinkingLevels`, `thinkingDefault`; each model's `thinkingLevels` | `sessions.patch { thinkingLevel }`, `null` clears | `operator.write` |
+| Permission | row `permissionMode`; agent `defaultPermissionMode` from `agents.list` | `sessions.patch { permissionMode }`, `null` clears | `operator.write`, and `operator.admin` for `full` |
+
+A model counts as overridden only when `modelOverrideSource` is `user`. The effort menu lists the levels the Gateway reports for the selected model, and falls back to off, low, medium, high, and max when it reports none.
+
+The Gateway retired the session fields `execSecurity` and `execAsk`. `permissionMode` replaces them, so Maru never sends the old fields.
+
+### Permission labels
+
+| Mode | Label | What it allows |
+| --- | --- | --- |
+| none | Default (agent's mode) | Follows the agent's setting. The label names the agent's mode when the Gateway reports it. |
+| `read-only` | Read only | Reads in the workspace. No file changes, no commands. |
+| `guarded` | Ask first | Reads and writes in the workspace. A human approves commands outside the allowlist. |
+| `workspace` | Auto review | Reads and writes in the workspace. A reviewer model approves commands and asks a human when unsure. |
+| `full` | Full access | Any file, any command, no approvals. |
+
+### Availability
+
+The bridge reports the granted scopes and the advertised methods on connect. `controlAccess` in `src/shared/session-settings.ts` turns them into one availability per control:
+
+- Not connected: "Connect to the Gateway to change this."
+- No `sessions.patch` method: every control is off, with that method named.
+- No `models.list` method: only the model picker is off.
+- No `operator.write` (or `operator.admin`): every control is off, with the scopes this device has.
+- No `operator.admin`: Full access is off in the menu and in Settings, with the same kind of reason.
+
+Maru pairs with `operator.read`, `operator.write`, and `operator.approvals`, so Full access is unavailable by default.
+
+### Data flow
+
+- `assistant.controls({ agentId, sessionKey })` returns the models, the chat's overrides, and the agent's defaults. A null session key reads a new chat.
+- `assistant.patchSession(key, patch)` patches, then reads the session again and returns what the Gateway saved. On failure the menu shows the old value again and the composer shows the error.
+- A new chat keeps its choices in the renderer. Its first send passes `newSession`, and the main process calls `sessions.create { key, agentId, ...overrides }` before `chat.send`.
+- Settings → General stores the new-chat defaults in `localStorage` (`maru.chatDefaults`). A new chat drops any default the connection or model list cannot apply.
+
+## Security and approvals
+
+- Full access requires a confirmation that says the agent can change any file and run any command without asking, that pending approvals are canceled, and that switching back does not undo its work.
+- The Gateway enforces scopes. Maru only mirrors the rule so the reason shows before the request fails.
+- The main process validates every patch from the renderer. It accepts only the three fields and the four permission modes.
+
+## Test plan
+
+- Unit: the patch and send-input validators, `controlAccess`, the service against a mocked Gateway (read, patch, create-then-send, a rejected full-access patch, a failed `models.list`), and the composer and Settings components.
+- Live: on a `maru-test-*` session, patch model, thinking level, and `guarded`, read them back from `sessions.list` and `sessions.describe`, confirm `full` fails with "missing scope: operator.admin", then clear all three.
+
+## Open questions
+
+1. Should Maru request `operator.admin` during pairing so Full access can work? It widens what a stolen device token could do, so this spec leaves it out.
