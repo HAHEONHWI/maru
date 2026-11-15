@@ -33,7 +33,6 @@ function Panel() {
   const { store, platform, versions } = useAssistant()
   const state = useAssistantState()
   const [collapsed, setCollapsed] = useState(false)
-  const [railOpen, setRailOpen] = useState(true)
   const [overlay, setOverlay] = useState<Overlay>({ kind: 'none' })
   const [root, setRoot] = useState<HTMLDivElement | null>(null)
 
@@ -75,7 +74,7 @@ function Panel() {
         ref={setRoot}
         className="assistant"
         data-sidebar={collapsed ? 'collapsed' : 'expanded'}
-        data-rail={railOpen ? 'open' : 'closed'}
+        data-rail={state.rail.open ? 'open' : 'closed'}
         data-has-view={state.view ? 'true' : 'false'}
       >
         <Sidebar
@@ -85,8 +84,8 @@ function Panel() {
           onNewChat={newChat}
           onOpenSettings={openSettings}
         />
-        <Conversation railOpen={railOpen} onToggleRail={() => setRailOpen((value) => !value)} />
-        {railOpen && <RightRail onClose={() => setRailOpen(false)} />}
+        <Conversation />
+        {state.rail.open && <RightRail />}
         {overlay.kind === 'palette' && (
           <CommandPalette onClose={close} onNewChat={newChat} onOpenSettings={openSettings} />
         )}
@@ -107,13 +106,15 @@ type AppProps = {
   api: AssistantApi
   platform: string
   versions: MaruBridge['versions'] | null
+  hasApprovals: boolean
 }
 
-export function AssistantApp({ api, platform, versions }: AppProps) {
+export function AssistantApp({ api, platform, versions, hasApprovals }: AppProps) {
   const [environment] = useState<AssistantEnvironment>(() => ({
     store: createAssistantStore(api),
     platform,
     versions,
+    hasApprovals,
   }))
   return (
     <AssistantContext.Provider value={environment}>

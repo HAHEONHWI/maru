@@ -13,6 +13,7 @@ export type AssistantEnvironment = {
   store: AssistantStore
   platform: string
   versions: MaruBridge['versions'] | null
+  hasApprovals: boolean
 }
 
 export const AssistantContext = createContext<AssistantEnvironment | null>(null)

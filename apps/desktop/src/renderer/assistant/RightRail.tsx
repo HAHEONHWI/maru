@@ -1,8 +1,10 @@
-import { useMemo, useState } from 'react'
+import * as Switch from '@radix-ui/react-switch'
+import * as Tabs from '@radix-ui/react-tabs'
+import { useState } from 'react'
 import type { AttachmentInfo, Routine, Run, Session } from '../../shared/assistant'
-import { ApprovalsSection } from './ApprovalsSection'
+import { ApprovalsBadge, ApprovalsSection } from '../approvals'
 import { Avatar } from './Avatar'
-import { useAssistantState, useNow } from './context'
+import { useAssistant, useAssistantState, useNow } from './context'
 import {
   formatAge,
   formatAgo,
@@ -13,9 +15,28 @@ import {
   STATUS_LABELS,
 } from './format'
 import { Icon } from './icons'
-import { selectCurrentAgent, selectRuns, selectTranscript, type AssistantState } from './store'
+import {
+  selectCurrentAgent,
+  selectRecentSubagents,
+  selectRuns,
+  selectTranscript,
+  type AssistantState,
+  type RailTab,
+} from './store'
+import { SubagentList } from './Subagents'
+import { SubagentsPanel } from './SubagentsPanel'
+import { IconButton } from './ui'
 
-type Tab = 'activity' | 'library'
+const TABS: { id: RailTab; label: string }[] = [
+  { id: 'activity', label: 'Activity' },
+  { id: 'library', label: 'Library' },
+  { id: 'subagents', label: 'Subagents' },
+]
+
+function isRailTab(value: string): value is RailTab {
+  return TABS.some((tab) => tab.id === value)
+}
+
 type LibraryFilter = 'all' | 'media' | 'files'
 
 const LIBRARY_FILTERS: { id: LibraryFilter; label: string }[] = [
@@ -25,6 +46,7 @@ const LIBRARY_FILTERS: { id: LibraryFilter; label: string }[] = [
 ]
 
 const RECENT_RUNS = 6
+const RECENT_SUBAGENTS = 6
 
 function isMedia(attachment: AttachmentInfo): boolean {
   return /^(image|video|audio)\//.test(attachment.mimeType)
@@ -61,15 +83,35 @@ function RoutineRow({ routine, now }: { routine: Routine; now: number }) {
           {routine.enabled ? formatNextRun(routine.nextRunAt, now) : 'Paused'}
         </span>
       </span>
-      <span
+      <Switch.Root
         className="switch"
-        role="switch"
-        aria-checked={routine.enabled}
-        aria-readonly="true"
-        aria-label={`${routine.name} ${routine.enabled ? 'enabled' : 'paused'}`}
-        title="Edit routines in the Gateway config"
-      />
+        checked={routine.enabled}
+        disabled
+        aria-label={`${routine.name} enabled`}
+      >
+        <Switch.Thumb className="switch-thumb" />
+      </Switch.Root>
     </li>
+  )
+}
+
+function Approvals() {
+  const { hasApprovals } = useAssistant()
+  if (hasApprovals) {
+    return (
+      <div className="rail-card rail-approvals">
+        <ApprovalsSection />
+      </div>
+    )
+  }
+  return (
+    <section className="rail-card" aria-labelledby="rail-approvals">
+      <h3 className="rail-card-title" id="rail-approvals">
+        <Icon name="shield" size={14} />
+        Approvals
+      </h3>
+      <p className="rail-empty">Approvals need the desktop app.</p>
+    </section>
   )
 }
 
@@ -83,6 +125,7 @@ function Activity({
   now: number
 }) {
   const runs = selectRuns(state, agentId).slice(0, RECENT_RUNS)
+  const subagents = selectRecentSubagents(state, agentId).slice(0, RECENT_SUBAGENTS)
   const sessions = new Map(state.index.sessions.map((session) => [session.key, session]))
   const routines = state.index.routines
     .filter((routine) => agentId === null || routine.agentId === agentId)
@@ -104,7 +147,18 @@ function Activity({
           </ul>
         )}
       </section>
-      <ApprovalsSection />
+      <section className="rail-card" aria-labelledby="rail-subagents">
+        <h3 className="rail-card-title" id="rail-subagents">
+          <Icon name="subagents" size={14} />
+          Subagents
+        </h3>
+        {subagents.length === 0 ? (
+          <p className="rail-empty">No recent subagents.</p>
+        ) : (
+          <SubagentList subagents={subagents} now={now} label="Recent subagents" />
+        )}
+      </section>
+      <Approvals />
       <section className="rail-card" aria-labelledby="rail-routines">
         <h3 className="rail-card-title" id="rail-routines">
           <Icon name="clock" size={14} />
@@ -119,6 +173,7 @@ function Activity({
             ))}
           </ul>
         )}
+        <p className="rail-footnote">Turn routines on or off in the Gateway config.</p>
       </section>
     </div>
   )
@@ -176,15 +231,14 @@ function Library({ state, now }: { state: AssistantState; now: number }) {
   )
 }
 
-export function RightRail({ onClose }: { onClose(): void }) {
+export function RightRail() {
+  const { store, hasApprovals } = useAssistant()
   const state = useAssistantState()
-  const [tab, setTab] = useState<Tab>('activity')
   const agent = selectCurrentAgent(state)
-  const hasRunning = useMemo(
-    () => Object.values(state.runs).some((run) => run.state === 'running'),
-    [state.runs],
-  )
-  const now = useNow(true, hasRunning ? 1000 : 30_000)
+  const live =
+    Object.values(state.runs).some((run) => run.state === 'running') ||
+    Object.values(state.subagents).some((subagent) => subagent.state === 'running')
+  const now = useNow(true, live ? 1000 : 30_000)
   const briefings = state.view?.kind === 'briefings'
 
   return (
@@ -206,37 +260,36 @@ export function RightRail({ onClose }: { onClose(): void }) {
             </p>
           )}
         </div>
-        <button
-          type="button"
-          className="icon-button"
-          aria-label="Close activity"
-          title="Close"
-          onClick={onClose}
-        >
-          <Icon name="close" size={16} />
-        </button>
+        <IconButton
+          label="Close activity"
+          icon="close"
+          iconSize={16}
+          onClick={() => store.dispatch({ type: 'rail-open', open: false })}
+        />
       </header>
-      <div className="tabs" role="tablist" aria-label="Activity and library">
-        {(['activity', 'library'] as const).map((id) => (
-          <button
-            key={id}
-            type="button"
-            role="tab"
-            className="tab"
-            aria-selected={tab === id}
-            onClick={() => setTab(id)}
-          >
-            {id === 'activity' ? 'Activity' : 'Library'}
-          </button>
-        ))}
-      </div>
-      <div className="rail-scroll" role="tabpanel">
-        {tab === 'activity' ? (
+      <Tabs.Root
+        className="rail-tabs"
+        value={state.rail.tab}
+        onValueChange={(tab) => isRailTab(tab) && store.dispatch({ type: 'rail-tab', tab })}
+      >
+        <Tabs.List className="tabs" aria-label="Activity, library, and subagents">
+          {TABS.map((tab) => (
+            <Tabs.Trigger key={tab.id} value={tab.id} className="tab">
+              {tab.label}
+              {tab.id === 'activity' && hasApprovals && <ApprovalsBadge />}
+            </Tabs.Trigger>
+          ))}
+        </Tabs.List>
+        <Tabs.Content value="activity" className="rail-scroll">
           <Activity state={state} agentId={agent?.id ?? null} now={now} />
-        ) : (
+        </Tabs.Content>
+        <Tabs.Content value="library" className="rail-scroll">
           <Library state={state} now={now} />
-        )}
-      </div>
+        </Tabs.Content>
+        <Tabs.Content value="subagents" className="rail-panel">
+          <SubagentsPanel />
+        </Tabs.Content>
+      </Tabs.Root>
     </aside>
   )
 }

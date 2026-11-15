@@ -59,6 +59,8 @@
   --size-status-dot: 12px;
   --size-badge: 18px;
   --size-spinner: 12px;
+  --size-subagent-dot: 10px;
+  --size-step-icon: 22px;
   --size-switch-width: 30px;
   --size-switch-height: 18px;
   --size-switch-knob: 14px;
@@ -77,6 +79,7 @@
   --menu-width: 260px;
   --menu-max-height: 320px;
   --composer-max-height: 220px;
+  --code-max-height: 240px;
   --user-bubble-max: 78%;
   --z-menu: 20;
   --z-drop: 10;
@@ -144,6 +147,13 @@
   --tint-8: #2e2e2e;
   --tint-text: #ececec;
 
+  --dot-1: #6ea8fe;
+  --dot-2: #b18cff;
+  --dot-3: #4fd1a5;
+  --dot-4: #f2b84b;
+  --dot-5: #f47c9a;
+  --dot-6: #8fd16a;
+
   --shadow-sm: 0 1px 2px rgb(0 0 0 / 0.4);
   --shadow-md: 0 6px 20px rgb(0 0 0 / 0.35), 0 0 0 1px var(--border);
   --shadow-lg: 0 24px 64px rgb(0 0 0 / 0.55), 0 0 0 1px var(--border-strong);
@@ -203,6 +213,13 @@
   --tint-7: #f1edcf;
   --tint-8: #e8e8e8;
   --tint-text: #171717;
+
+  --dot-1: #2f6fdb;
+  --dot-2: #7c4ddb;
+  --dot-3: #13916a;
+  --dot-4: #b7791f;
+  --dot-5: #d23f6a;
+  --dot-6: #3f8f1f;
 
   --shadow-sm: 0 1px 2px rgb(0 0 0 / 0.06);
   --shadow-md: 0 6px 20px rgb(0 0 0 / 0.08), 0 0 0 1px var(--border);

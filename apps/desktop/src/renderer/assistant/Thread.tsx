@@ -82,7 +82,7 @@ function Bubble({ message, delivery }: { message: Message; delivery: Delivery })
 
 function StreamingRun({ run }: { run: Run }) {
   return (
-    <div className="message" data-role="assistant" aria-live="polite">
+    <div className="message" data-role="assistant">
       <p className="run-progress">
         <span className="spinner" aria-hidden="true" />
         {run.progress ?? 'Thinking…'}
@@ -127,7 +127,7 @@ function tailSignature(items: TimelineItem[]): string {
 }
 
 /** Mount one Thread per session (keyed by session) once its transcript is ready. */
-export function Thread({ items }: { items: TimelineItem[] }) {
+export function Thread({ items, label }: { items: TimelineItem[]; label: string }) {
   const scroller = useRef<HTMLDivElement>(null)
   const stickToBottom = useRef(true)
   const tail = tailSignature(items)
@@ -155,7 +155,7 @@ export function Thread({ items }: { items: TimelineItem[] }) {
 
   return (
     <div className="thread-scroll" ref={scroller} onScroll={onScroll}>
-      <div className="thread" role="log" aria-label="Conversation">
+      <div className="thread" role="log" aria-label={label} aria-live="polite">
         {items.map((item) => (
           <Item key={item.key} item={item} />
         ))}

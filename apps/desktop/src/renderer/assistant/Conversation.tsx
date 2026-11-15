@@ -13,12 +13,14 @@ import {
   selectAgentSessions,
   selectBriefingSessions,
   selectCurrentAgent,
+  selectRunningSubagentCount,
   selectTimeline,
   selectTranscript,
   type AssistantState,
 } from './store'
 import { Thread } from './Thread'
 import { IconButton } from './ui'
+import { subagentCountLabel } from './work'
 
 function connectionText(connection: ConnectionState): string | null {
   switch (connection.kind) {
@@ -204,13 +206,21 @@ function hasFiles(event: DragEvent): boolean {
   return Array.from(event.dataTransfer.types).includes('Files')
 }
 
-export function Conversation({
-  railOpen,
-  onToggleRail,
-}: {
-  railOpen: boolean
-  onToggleRail(): void
-}) {
+function SubagentChip({ count }: { count: number }) {
+  const { store } = useAssistant()
+  return (
+    <button
+      type="button"
+      className="subagent-chip"
+      onClick={() => store.dispatch({ type: 'select-subagent', sessionKey: null })}
+    >
+      <Icon name="subagents" size={14} />
+      {subagentCountLabel(count)}
+    </button>
+  )
+}
+
+export function Conversation() {
   const { store } = useAssistant()
   const state = useAssistantState()
   const now = useNow(true, 60_000)
@@ -222,6 +232,8 @@ export function Conversation({
   const items = useMemo(() => selectTimeline(state, now), [state, now])
   const openKey = openSessionKey(state)
   const running = selectActiveRun(state, openKey) !== null
+  const runningSubagents = selectRunningSubagentCount(state, openKey)
+  const railOpen = state.rail.open
   const inbox = view?.kind === 'briefings' && view.session === null
   const showComposer = view !== null && !inbox
 
@@ -244,7 +256,7 @@ export function Conversation({
   } else if (!view.session || (transcript?.status === 'ready' && items.length === 0)) {
     body = <NewChat agent={agent} />
   } else if (transcript?.status === 'ready') {
-    body = <Thread key={view.session.key} items={items} />
+    body = <Thread key={view.session.key} items={items} label="Conversation" />
   } else if (transcript?.status === 'failed') {
     body = <div className="center-note">Couldn’t load this chat. {transcript.error}</div>
   } else {
@@ -280,7 +292,7 @@ export function Conversation({
             label={railOpen ? 'Hide activity' : 'Show activity'}
             icon="panelRight"
             aria-pressed={railOpen}
-            onClick={onToggleRail}
+            onClick={() => store.dispatch({ type: 'rail-open', open: !railOpen })}
           />
         </div>
       </header>
@@ -288,10 +300,11 @@ export function Conversation({
       {body}
       {showComposer && (
         <div className="composer-dock">
+          {runningSubagents > 0 && <SubagentChip count={runningSubagents} />}
           <Composer
             key={conversationId}
             ref={composer}
-            agentName={agent?.name ?? 'agent'}
+            placeholder={`Message ${agent?.name ?? 'agent'}`}
             running={running}
             disabled={state.index.connection.kind !== 'connected'}
             onSend={(text, files) => void store.send(text, files)}

@@ -12,7 +12,7 @@ function renderComposer({ running = false } = {}) {
   const onAbort = vi.fn()
   render(
     <Composer
-      agentName="Research"
+      placeholder="Message Research"
       running={running}
       disabled={false}
       onSend={onSend}

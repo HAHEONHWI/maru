@@ -1,12 +1,10 @@
 import type { AgentStatus } from '../../shared/assistant'
-import { STATUS_LABELS } from './format'
+import { colorSlot, STATUS_LABELS } from './format'
 
 const TINT_COUNT = 8
 
 function tintFor(id: string): string {
-  let hash = 0
-  for (const char of id) hash = (hash * 31 + char.charCodeAt(0)) >>> 0
-  return `var(--tint-${(hash % TINT_COUNT) + 1})`
+  return `var(--tint-${colorSlot(id, TINT_COUNT)})`
 }
 
 type AvatarSize = 'xs' | 'sm' | 'md' | 'lg' | 'xl'

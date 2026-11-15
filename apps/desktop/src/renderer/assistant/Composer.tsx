@@ -15,7 +15,10 @@ export type ComposerHandle = { addFiles(files: File[]): void; focus(): void }
 
 type Props = {
   ref?: Ref<ComposerHandle>
-  agentName: string
+  /** Also the input's accessible name. */
+  placeholder: string
+  /** Narrow composers (the rail) leave out the voice button. */
+  compact?: boolean
   running: boolean
   /** Blocks sending (for example while the Gateway is offline); typing and attaching still work. */
   disabled: boolean
@@ -25,7 +28,15 @@ type Props = {
 
 const MAX_LABEL = formatBytes(MAX_ATTACHMENT_BYTES)
 
-export function Composer({ ref, agentName, running, disabled, onSend, onAbort }: Props) {
+export function Composer({
+  ref,
+  placeholder,
+  compact = false,
+  running,
+  disabled,
+  onSend,
+  onAbort,
+}: Props) {
   const [text, setText] = useState('')
   const [files, setFiles] = useState<File[]>([])
   const [error, setError] = useState<string | null>(null)
@@ -128,8 +139,8 @@ export function Composer({ ref, agentName, running, disabled, onSend, onAbort }:
             className="composer-input"
             rows={1}
             value={text}
-            placeholder={`Message ${agentName}`}
-            aria-label={`Message ${agentName}`}
+            placeholder={placeholder}
+            aria-label={placeholder}
             autoFocus
             onChange={(event) => {
               setText(event.target.value)
@@ -138,7 +149,7 @@ export function Composer({ ref, agentName, running, disabled, onSend, onAbort }:
             onKeyDown={onKeyDown}
             onPaste={onPaste}
           />
-          <IconButton label="Voice input (coming soon)" icon="mic" disabled />
+          {!compact && <IconButton label="Voice input (coming soon)" icon="mic" disabled />}
           {running ? (
             <IconButton
               className="send-button"
