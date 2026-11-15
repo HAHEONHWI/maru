@@ -342,6 +342,21 @@ describe('runs IPC', () => {
     expect(t.ptys).toHaveLength(4)
   })
 
+  it('stops reconnecting once the last viewer detaches', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] })
+    const t = setup(root, auditFile)
+    await t.invoke(RUNS_CHANNEL.attach, LIVE, 80, 24)
+    t.tmux.state.calls.length = 0
+
+    t.ptys[0]?.exit()
+    await vi.waitFor(() => expect(t.statuses()).toEqual(['reconnecting']))
+    t.send(RUNS_CHANNEL.detach, LIVE)
+    await vi.advanceTimersByTimeAsync(10_000)
+
+    expect(t.ptys).toHaveLength(1)
+    expect(t.tmux.callsTo('new-session')).toEqual([])
+  })
+
   it('reports disconnected when the run window is gone', async () => {
     const t = setup(root, auditFile)
     await t.invoke(RUNS_CHANNEL.attach, LIVE, 80, 24)

@@ -155,6 +155,7 @@ export function createAttachments(deps: AttachmentDeps) {
   }
 
   async function lost(att: Attachment, retries: number, livedMs: number): Promise<void> {
+    if (att.phase.kind === 'closed') return
     const streak = livedMs >= STABLE_MS ? 0 : retries
     att.phase = { kind: 'reconnecting', retries: streak, timer: null }
     const alive = await isWindowAlive(deps.tmux, att.target)
