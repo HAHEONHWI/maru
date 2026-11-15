@@ -121,6 +121,7 @@ export type AssistantPush =
 export interface AssistantApi {
   snapshot(): Promise<{ index: AssistantIndex; runs: Run[]; subagents: Subagent[] }>
   openSession(sessionKey: string | null): Promise<Message[]>
+  readSession(sessionKey: string): Promise<Message[]>
   send(input: SendInput): Promise<SendResult>
   abort(sessionKey: string): Promise<void>
   subscribe(listener: (push: AssistantPush) => void): () => void
@@ -129,6 +130,7 @@ export interface AssistantApi {
 export const ASSISTANT_CHANNELS = {
   snapshot: 'assistant:snapshot',
   openSession: 'assistant:open-session',
+  readSession: 'assistant:read-session',
   send: 'assistant:send',
   abort: 'assistant:abort',
   push: 'assistant:push',

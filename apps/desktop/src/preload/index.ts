@@ -6,6 +6,7 @@ import type { MaruBridge } from '../shared/bridge'
 const assistant: AssistantApi = {
   snapshot: () => ipcRenderer.invoke(ASSISTANT_CHANNELS.snapshot),
   openSession: (sessionKey) => ipcRenderer.invoke(ASSISTANT_CHANNELS.openSession, sessionKey),
+  readSession: (sessionKey) => ipcRenderer.invoke(ASSISTANT_CHANNELS.readSession, sessionKey),
   send: (input) => ipcRenderer.invoke(ASSISTANT_CHANNELS.send, input),
   abort: (sessionKey) => ipcRenderer.invoke(ASSISTANT_CHANNELS.abort, sessionKey),
   subscribe: (listener) => {

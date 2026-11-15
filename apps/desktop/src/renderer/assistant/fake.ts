@@ -630,6 +630,9 @@ export function createFakeAssistant(): AssistantApi {
       }
       return transcripts[sessionKey] ?? []
     },
+    async readSession(sessionKey) {
+      return transcripts[sessionKey] ?? []
+    },
     async send({ sessionKey, text, files }) {
       const runId = `fake-run-${Date.now()}`
       const agentId = sessionKey.split(':')[1] ?? 'chief'

@@ -573,30 +573,16 @@ export function createAssistantStore(api: AssistantApi): AssistantStore {
     )
   }
 
-  /**
-   * The main process streams one opened session at a time, so reading a child's history
-   * unsubscribes the conversation. Reopening the conversation afterwards restores its stream.
-   */
   function loadChild(sessionKey: string): void {
-    api
-      .openSession(sessionKey)
-      .then(
-        (messages) => {
-          dispatch({ type: 'transcript', sessionKey, transcript: { status: 'ready', messages } })
-        },
-        (error: unknown) => {
-          const transcript: Transcript = { status: 'failed', error: errorText(error) }
-          dispatch({ type: 'transcript', sessionKey, transcript })
-        },
-      )
-      .then(() => {
-        const main = subscribedKey(state)
-        if (!main) return
-        return api.openSession(main).then((messages) => {
-          dispatch({ type: 'backfill', sessionKey: main, messages })
-        })
-      })
-      .catch(() => undefined)
+    api.readSession(sessionKey).then(
+      (messages) => {
+        dispatch({ type: 'transcript', sessionKey, transcript: { status: 'ready', messages } })
+      },
+      (error: unknown) => {
+        const transcript: Transcript = { status: 'failed', error: errorText(error) }
+        dispatch({ type: 'transcript', sessionKey, transcript })
+      },
+    )
   }
 
   function dispatch(event: StoreEvent): void {

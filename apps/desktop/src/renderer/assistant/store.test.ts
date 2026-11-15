@@ -352,6 +352,7 @@ describe('createAssistantStore', () => {
         subagents: [child(childKey, 'running', 10)],
       })),
       openSession: vi.fn(async (key: string | null) => (key === childKey ? [task] : [])),
+      readSession: vi.fn(async (key: string) => (key === childKey ? [task] : [])),
       send: vi.fn(async () => ({ ok: true as const, runId: 'run-2' })),
       abort: vi.fn(async () => undefined),
       subscribe: vi.fn(() => () => undefined),
@@ -367,13 +368,15 @@ describe('createAssistantStore', () => {
     return { api, store }
   }
 
-  it('reads a child’s history and then reopens the conversation so it keeps streaming', async () => {
+  it('reads a child’s history without moving the open conversation', async () => {
     const { api, store } = await started()
     store.dispatch({ type: 'select-subagent', sessionKey: childKey })
 
-    await vi.waitFor(() => expect(api.openSession).toHaveBeenCalledTimes(3))
-    expect(api.openSession.mock.calls.map(([key]) => key)).toEqual([mainKey, childKey, mainKey])
-    expect(store.getState().transcripts[childKey]).toEqual({ status: 'ready', messages: [task] })
+    await vi.waitFor(() =>
+      expect(store.getState().transcripts[childKey]).toEqual({ status: 'ready', messages: [task] }),
+    )
+    expect(api.readSession.mock.calls.map(([key]) => key)).toEqual([childKey])
+    expect(api.openSession.mock.calls.map(([key]) => key)).toEqual([mainKey])
     expect(store.getState().view?.session?.key).toBe(mainKey)
   })
 

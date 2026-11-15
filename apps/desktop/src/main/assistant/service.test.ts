@@ -264,7 +264,7 @@ describe('assistant service', () => {
     const h = harness()
     await h.connect()
 
-    const opened = await h.service.openSession(CHILD)
+    const opened = await h.service.readSession(CHILD)
     expect(opened.map(({ role, text, tool }) => ({ role, text, tool }))).toEqual([
       { role: 'user', text: 'Run echo pong and reply with its output.', tool: null },
       {
@@ -454,6 +454,26 @@ describe('assistant service', () => {
 
     expect(h.sent('sessions.patch').map((r) => r.params)).toEqual([{ key: DESK, unread: false }])
     expect(h.service.snapshot().index.agents.find((a) => a.id === 'chief')?.unread).toBe(0)
+  })
+
+  it('reads a session without opening it, subscribing to it, or marking it read', async () => {
+    const h = harness()
+    await h.connect()
+
+    h.window.focused = true
+    await h.service.readSession(DESK)
+    h.bridge().frame('sessions.changed', { sessionKey: DESK, agentId: 'chief', unread: true })
+    await flush()
+    await h.service.openSession(BRIEFING)
+
+    expect(h.sent('chat.history').map((r) => r.params)).toContainEqual(
+      expect.objectContaining({ sessionKey: DESK }),
+    )
+    expect(h.sent('sessions.patch')).toEqual([])
+    expect(h.sent('sessions.messages.subscribe').map((r) => r.params)).not.toContainEqual(
+      expect.objectContaining({ key: DESK }),
+    )
+    expect(h.sent('sessions.messages.unsubscribe')).toEqual([])
   })
 
   it('notifies about a new briefing reply only while the window is unfocused', async () => {

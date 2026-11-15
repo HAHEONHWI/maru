@@ -61,6 +61,7 @@ export type AssistantService = {
   start(): void
   snapshot(): { index: AssistantIndex; runs: Run[]; subagents: Subagent[] }
   openSession(sessionKey: string | null): Promise<Message[]>
+  readSession(sessionKey: string): Promise<Message[]>
   send(input: SendInput): Promise<SendResult>
   abort(sessionKey: string): Promise<void>
   close(): Promise<void>
@@ -323,6 +324,15 @@ export function createAssistantService(deps: AssistantServiceDeps): AssistantSer
       const [messages] = await Promise.all([
         history(gateway, sessionKey),
         markRead(sessionKey),
+        loadSubagents(gateway, sessionKey),
+      ])
+      return messages
+    },
+    async readSession(sessionKey) {
+      const gateway = live
+      if (!gateway) return []
+      const [messages] = await Promise.all([
+        history(gateway, sessionKey),
         loadSubagents(gateway, sessionKey),
       ])
       return messages

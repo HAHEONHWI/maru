@@ -51,6 +51,9 @@ export function startAssistant(getWindow: () => BrowserWindow | null): Assistant
   ipcMain.handle(ASSISTANT_CHANNELS.openSession, (_event, sessionKey: unknown) =>
     service.openSession(typeof sessionKey === 'string' && sessionKey !== '' ? sessionKey : null),
   )
+  ipcMain.handle(ASSISTANT_CHANNELS.readSession, (_event, sessionKey: unknown) =>
+    typeof sessionKey === 'string' && sessionKey !== '' ? service.readSession(sessionKey) : [],
+  )
   ipcMain.handle(ASSISTANT_CHANNELS.send, (_event, raw: unknown) => {
     const input = parseSendInput(raw)
     return input ? service.send(input) : { ok: false, error: 'Invalid message' }

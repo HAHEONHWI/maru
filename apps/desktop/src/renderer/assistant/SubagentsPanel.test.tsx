@@ -76,6 +76,11 @@ function stubApi() {
         ? [message('task-a', 'user', 'Find the lowest price for part A.', now - 15_000)]
         : [message('u1', 'user', 'Compare the three parts.', now - 21_000)],
     ),
+    readSession: vi.fn(async (key: string) =>
+      key === childKey('a')
+        ? [message('task-a', 'user', 'Find the lowest price for part A.', now - 15_000)]
+        : [],
+    ),
     send: vi.fn(async () => ({ ok: true as const, runId: 'run-2' })),
     abort: vi.fn(async () => undefined),
     subscribe: vi.fn(() => () => undefined),
@@ -99,7 +104,8 @@ describe('subagents', () => {
     const child = await screen.findByRole('log', { name: 'Price check A conversation' })
     expect(within(child).getByText('Find the lowest price for part A.')).toBeTruthy()
     expect(screen.getByRole('log', { name: 'Conversation' })).toBeTruthy()
-    expect(api.openSession).toHaveBeenLastCalledWith(MAIN)
+    expect(api.openSession.mock.calls.map(([key]) => key)).toEqual([MAIN])
+    expect(api.readSession).toHaveBeenCalledWith(childKey('a'))
   })
 
   it('sends a follow-up to the subagent, not to the conversation', async () => {

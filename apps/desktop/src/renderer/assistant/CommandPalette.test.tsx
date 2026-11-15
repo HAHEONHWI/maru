@@ -45,6 +45,7 @@ function stubApi(): AssistantApi {
   return {
     snapshot: vi.fn(async () => ({ index, runs: [], subagents: [] })),
     openSession: vi.fn(async () => []),
+    readSession: vi.fn(async () => []),
     send: vi.fn(async () => ({ ok: true as const, runId: 'run-1' })),
     abort: vi.fn(async () => undefined),
     subscribe: vi.fn(() => () => undefined),
