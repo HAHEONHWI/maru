@@ -224,18 +224,20 @@ OpenClaw(MIT)는 **포크하지 않고 업스트림 의존성으로 소비**해�
 
 ---
 
-## 8. Workspace 레포(lkh0310kr/workspace)에서 가져올 것
+## 8. Workspace 레포(lkh0310kr/workspace) — 설계 참고 프로젝트
 
-전략: **새 레포(`github.com/chaeyn/maru`, 당분간 private)에서 처음부터 시작**하고, 필요한 코드만 **git 기록 없이** 골라 복사·수정해요.
+Workspace 레포는 **설계 참고 프로젝트**예요. Maru는 새 레포(`github.com/chaeyn/maru`)에서 처음부터 만들고, Workspace에서는 구조와 개념을 참고해요. 코드를 복사해야 할 때만 **git 기록 없이** 골라 복사·수정하고, 복사한 코드는 [`PROVENANCE.md`](PROVENANCE.md)에 기록해요.
+
+참고할 것:
 
 | 가져올 것 (개념/코드) | 비고 |
 |---|---|
 | Electron 셸 + 타일 패인(flexlayout-react) | electron-vite 구조 참고 |
 | CodeMirror 6 에디터 + Markdown 라이브 프리뷰 | |
-| 터미널: xterm.js + node-pty, 세션 유지 | 홈 서버 원격 터미널 서비스의 기반으로도 사용 |
+| 터미널: Workspace 구조(node-pty, 세션 유지) + **ghostty-web** 화면 엔진 | **결정됨.** 홈 서버 원격 터미널 서비스의 기반으로도 사용 |
 | 내장 브라우저 패인 (Electron `<webview>`) | |
 | PKMS: **Yjs CRDT 동기화 개념**, 웹 클라이언트, SwiftUI iOS 구조 | 저장소·서버는 **홈 서버에서 실행**. Supabase / Cloudflare Workers 의존부는 가져오지 않거나 홈 서버용으로 다시 작성 |
-| MCP 엔드포인트 | chaeyn-brain MCP 대체 |
+| MCP 엔드포인트 | 기존 두 번째 뇌 MCP 대체 |
 | 스펙 우선 문서 구조 + AGENTS.md 프로세스 | 인증·데이터 경계 표, 불변식 목록 |
 
 | 가져오지 않을 것 | 이유 |
@@ -245,7 +247,7 @@ OpenClaw(MIT)는 **포크하지 않고 업스트림 의존성으로 소비**해�
 | 레거시 iOS 코드 | 새 iOS 클라이언트 기준으로 다시 작성 |
 | git 기록 | 새 레포로 깨끗하게 시작 |
 
-주의: 참고 레포에는 **LICENSE 파일이 없어요.** 작성자(지인)가 구두로 포크를 허락했지만, 오픈소스 공개 전에 **서면 허락 또는 라이선스 추가**가 필요해요(§11). 복사한 파일은 `docs/provenance.md`에 출처를 기록해요.
+라이선스: 작성자가 Maru의 사용에 라이선스 문제가 없다고 확인했어요(2026-11-15). 공개를 막는 항목이 아니에요. 그래도 복사한 코드는 출처를 [`PROVENANCE.md`](PROVENANCE.md)에 계속 기록해요.
 
 ---
 
@@ -291,8 +293,8 @@ Grok Bot을 먼저 끊는 게 가장 큰 일상 효과라서, 첫 2주는 비서
 | 항목 | 상태 | 할 일 |
 |---|---|---|
 | Maru 라이선스 | **결정: MIT** | OpenClaw와 동일. 레포에 LICENSE 추가 (M0) |
-| 참고 레포 코드 사용 허락 | 구두 허락만 있음 | 작성자에게 **서면 허락**(이슈/메일) 받기 또는 해당 레포에 LICENSE 추가 요청. 안 되면 복사 코드 재작성 |
-| 출처 기록 | 미작성 | `docs/provenance.md`에 복사·수정한 파일과 원본 위치 기록 |
+| 참고 레포 코드 사용 | **해결됨** | Workspace 레포는 설계 참고 프로젝트. 작성자가 라이선스 문제 없음을 확인 (§8) |
+| 출처 기록 | 운영 중 | [`PROVENANCE.md`](PROVENANCE.md)에 복사·수정한 파일과 원본 위치 기록 |
 | 서드파티 라이선스 | 미점검 | 의존성 라이선스 목록 생성, 독점 번들 미포함 확인 |
 | 비밀값·개인 데이터 | 미점검 | 레포 기록에 토큰·개인 노트·이전된 Notion 데이터가 없는지 스캔, 개인 설정을 예시 파일로 분리 |
 | 이름 충돌 | 확인됨 | GitHub의 `maru`, `maru-app`, `getmaru`, `maruhq`, `maru-os`는 이미 사용 중. 공개 레포·npm 패키지명 후보를 따로 정해야 해요 (예: `chaeyn/maru` 유지 + 패키지 `@chaeyn/maru-*`, 가정) |
