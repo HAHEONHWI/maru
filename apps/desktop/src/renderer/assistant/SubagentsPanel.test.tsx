@@ -89,7 +89,15 @@ function stubApi() {
 
 async function renderPanel() {
   const api = stubApi()
-  render(<AssistantApp api={api} platform="linux" versions={null} hasApprovals={false} />)
+  render(
+    <AssistantApp
+      api={api}
+      platform="linux"
+      versions={null}
+      hasApprovals={false}
+      connection={null}
+    />,
+  )
   const conversation = await screen.findByRole('log', { name: 'Conversation' })
   return { api, conversation }
 }

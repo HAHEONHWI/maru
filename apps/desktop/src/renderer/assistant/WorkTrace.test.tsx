@@ -44,6 +44,7 @@ function InPanel({ children }: { children: React.ReactNode }) {
     platform: 'linux',
     versions: null,
     hasApprovals: false,
+    connection: null,
   }
   return <AssistantContext.Provider value={environment}>{children}</AssistantContext.Provider>
 }

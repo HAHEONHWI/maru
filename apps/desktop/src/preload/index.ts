@@ -2,6 +2,7 @@ import { contextBridge, ipcRenderer, type IpcRendererEvent } from 'electron'
 import { ASSISTANT_CHANNELS, type AssistantApi, type AssistantPush } from '../shared/assistant'
 import { APPROVALS_CHANNELS, type ApprovalsSnapshot } from '../shared/approvals'
 import type { MaruBridge } from '../shared/bridge'
+import { CONNECTION_CHANNELS, type ConnectionApi, type ConnectionView } from '../shared/connection'
 import { RUNS_CHANNEL, type RunId, type RunsApi } from '../shared/runs'
 
 function subscribe<T>(channel: string, id: RunId, callback: (value: T) => void): () => void {
@@ -41,6 +42,19 @@ const assistant: AssistantApi = {
   },
 }
 
+const connection: ConnectionApi = {
+  get: () => ipcRenderer.invoke(CONNECTION_CHANNELS.get),
+  save: (draft) => ipcRenderer.invoke(CONNECTION_CHANNELS.save, draft),
+  test: (draft) => ipcRenderer.invoke(CONNECTION_CHANNELS.test, draft),
+  onChange: (listener) => {
+    const forward = (_event: IpcRendererEvent, view: ConnectionView) => listener(view)
+    ipcRenderer.on(CONNECTION_CHANNELS.changed, forward)
+    return () => {
+      ipcRenderer.removeListener(CONNECTION_CHANNELS.changed, forward)
+    }
+  },
+}
+
 const bridge: MaruBridge = {
   platform: process.platform,
   versions: {
@@ -50,6 +64,7 @@ const bridge: MaruBridge = {
   },
   runs,
   assistant,
+  connection,
   approvals: {
     snapshot: () => ipcRenderer.invoke(APPROVALS_CHANNELS.snapshot),
     onChange: (listener) => {

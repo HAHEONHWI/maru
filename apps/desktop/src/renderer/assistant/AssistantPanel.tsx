@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import type { AssistantApi } from '../../shared/assistant'
 import type { MaruBridge } from '../../shared/bridge'
+import type { ConnectionApi } from '../../shared/connection'
 import { CommandPalette } from './CommandPalette'
 import {
   AGENT_SHORTCUT_COUNT,
@@ -30,7 +31,7 @@ function newChatTarget(state: AssistantState): string | null {
 }
 
 function Panel() {
-  const { store, platform, versions } = useAssistant()
+  const { store, platform, versions, connection } = useAssistant()
   const state = useAssistantState()
   const [collapsed, setCollapsed] = useState(false)
   const [overlay, setOverlay] = useState<Overlay>({ kind: 'none' })
@@ -84,7 +85,7 @@ function Panel() {
           onNewChat={newChat}
           onOpenSettings={openSettings}
         />
-        <Conversation />
+        <Conversation onOpenConnection={() => openSettings('connection')} />
         {state.rail.open && <RightRail />}
         {overlay.kind === 'palette' && (
           <CommandPalette onClose={close} onNewChat={newChat} onOpenSettings={openSettings} />
@@ -93,6 +94,7 @@ function Panel() {
           <SettingsModal
             section={overlay.section}
             versions={versions}
+            connection={connection}
             onSectionChange={openSettings}
             onClose={close}
           />
@@ -107,14 +109,16 @@ type AppProps = {
   platform: string
   versions: MaruBridge['versions'] | null
   hasApprovals: boolean
+  connection: ConnectionApi | null
 }
 
-export function AssistantApp({ api, platform, versions, hasApprovals }: AppProps) {
+export function AssistantApp({ api, platform, versions, hasApprovals, connection }: AppProps) {
   const [environment] = useState<AssistantEnvironment>(() => ({
     store: createAssistantStore(api),
     platform,
     versions,
     hasApprovals,
+    connection,
   }))
   return (
     <AssistantContext.Provider value={environment}>

@@ -92,25 +92,29 @@ Apple Silicon only for the packaged app today.
    xattr -dr com.apple.quarantine /Applications/Maru.app
    ```
 
-3. **Reach the home-server Gateway.** The Gateway listens on loopback only. Forward it over SSH, then point Maru at the tunnel:
+3. **Connect to your Gateway.** Open **Settings → Connection** from the account menu, the command palette (Ctrl+K or ⌘K, "Gateway connection"), or the **Open Connection settings** button that the main window shows while no Gateway is connected.
+
+   - **Gateway URL:** the WebSocket address, such as `ws://127.0.0.1:18789`.
+   - **Token:** the `gateway.auth.token` value from `~/.openclaw/openclaw.json` on the Gateway host. Never commit it.
+   - Select **Test connection** to check the settings, then **Save**. The assistant and approvals reconnect right away. You do not need to restart the app.
+
+   Maru keeps the token encrypted with the OS keychain through Electron `safeStorage`, and the window never sees it. **Replace** and **Clear** change it. Saved settings win over the `MARU_GATEWAY_URL` and `OPENCLAW_GATEWAY_TOKEN` environment variables. With nothing saved, Maru uses the local OpenClaw token only for a loopback URL.
+
+   **Gateway on another machine.** The Gateway listens on loopback only. One option is an SSH tunnel, after which the URL above works unchanged:
 
    ```sh
    ssh -N -L 18789:127.0.0.1:18789 <home-server>
    ```
 
-   Read the token from the server’s OpenClaw config (`gateway.auth.token`). Never commit it.
+   Use the server's token, not the one in your local `~/.openclaw/openclaw.json`.
 
-4. **Pass env into a GUI-launched app.** Finder/Dock launches do not inherit your shell environment. Maru’s main process reads `process.env.MARU_GATEWAY_URL` and `process.env.OPENCLAW_GATEWAY_TOKEN` (see `apps/desktop/src/main/approvals/connect.ts`). macOS `open(1)` documents `--env NAME=VALUE` as adding that variable to the launched application’s environment, so use:
+4. **Optional env fallback.** With nothing saved in Settings, you can still pass `MARU_GATEWAY_URL` and `OPENCLAW_GATEWAY_TOKEN` into a GUI launch (saved settings win when present):
 
    ```sh
    open -n -a Maru \
      --env MARU_GATEWAY_URL=ws://127.0.0.1:18789 \
      --env OPENCLAW_GATEWAY_TOKEN=<token>
    ```
-
-   `launchctl setenv` can set a user-domain default for some launch paths, but it is easy to miss for apps already open or launched via Launch Services; prefer `open --env` for a single test session.
-
-Durable Gateway settings in the app (keychain token, no manual tunnel) are still on the M1 path—see open issues on the repo.
 
 ## Contributing
 
