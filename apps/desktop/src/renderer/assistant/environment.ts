@@ -1,7 +1,9 @@
+import type { AgentAppearanceApi } from '../../shared/agent-appearance'
 import type { AssistantApi } from '../../shared/assistant'
 import type { MaruBridge } from '../../shared/bridge'
 import type { ConnectionApi } from '../../shared/connection'
 import type { MemoryApi } from '../../shared/memory'
+import { agentAppearanceStore, createFakeAgentAppearanceApi } from './agentAppearance'
 
 export type ResolvedEnvironment = {
   api: AssistantApi
@@ -12,6 +14,7 @@ export type ResolvedEnvironment = {
   /** Gateway connection settings live in the main process, so the browser preview has none. */
   connection: ConnectionApi | null
   memory: MemoryApi | null
+  agentAppearance: AgentAppearanceApi
 }
 
 /**
@@ -23,6 +26,7 @@ export async function resolveEnvironment(): Promise<ResolvedEnvironment> {
   const wantsFake = new URLSearchParams(window.location.search).get('fake') === '1'
   const hasApprovals = bridge?.approvals !== undefined
   if (bridge?.assistant && !wantsFake) {
+    agentAppearanceStore.use(bridge.agentAppearance)
     return {
       api: bridge.assistant,
       platform: bridge.platform,
@@ -30,12 +34,15 @@ export async function resolveEnvironment(): Promise<ResolvedEnvironment> {
       hasApprovals,
       connection: bridge.connection,
       memory: bridge.memory,
+      agentAppearance: bridge.agentAppearance,
     }
   }
   const [{ createFakeAssistant }, { createFakeMemory }] = await Promise.all([
     import('./fake'),
     import('./fakeMemory'),
   ])
+  const agentAppearance = createFakeAgentAppearanceApi()
+  agentAppearanceStore.use(agentAppearance)
   return {
     api: createFakeAssistant(),
     platform: bridge?.platform ?? (navigator.userAgent.includes('Mac') ? 'darwin' : 'linux'),
@@ -43,5 +50,6 @@ export async function resolveEnvironment(): Promise<ResolvedEnvironment> {
     hasApprovals,
     connection: null,
     memory: createFakeMemory(),
+    agentAppearance,
   }
 }

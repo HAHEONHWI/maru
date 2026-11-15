@@ -1,36 +1,56 @@
+import type { AvatarId, ResolvedAgentAppearance } from '../../shared/agent-appearance'
 import type { AgentStatus } from '../../shared/assistant'
-import { colorSlot, STATUS_LABELS } from './format'
-
-const TINT_COUNT = 8
-
-function tintFor(id: string): string {
-  return `var(--tint-${colorSlot(id, TINT_COUNT)})`
-}
+import { useResolvedAppearance } from './agentAppearance'
+import { AgentAvatarIcon } from './avatars'
+import { STATUS_LABELS } from './format'
 
 type AvatarSize = 'xs' | 'sm' | 'md' | 'lg' | 'xl'
 
 export function Avatar({
-  id,
-  name,
-  emoji,
+  appearance,
   size,
 }: {
-  id: string
-  name: string
-  emoji: string | null
+  appearance: ResolvedAgentAppearance
   size: AvatarSize
 }) {
   return (
     <span
       className="avatar"
       data-size={size}
-      data-glyph={emoji ? 'emoji' : 'initial'}
-      style={{ background: tintFor(id) }}
+      data-glyph="icon"
+      style={{ background: `var(--avatar-${appearance.colorSlot})` }}
       aria-hidden="true"
     >
-      {emoji ?? name.trim().charAt(0).toUpperCase()}
+      <AgentAvatarIcon id={appearance.avatarId} />
     </span>
   )
+}
+
+export function AgentAvatar({
+  id,
+  name,
+  size,
+}: {
+  id: string
+  name: string
+  size: AvatarSize
+  /** @deprecated Gateway emoji is no longer shown; kept so call sites can migrate gradually. */
+  emoji?: string | null
+}) {
+  const appearance = useResolvedAppearance(id, name)
+  return <Avatar appearance={appearance} size={size} />
+}
+
+export function AvatarPreview({
+  avatarId,
+  colorSlot,
+  size,
+}: {
+  avatarId: AvatarId
+  colorSlot: number
+  size: AvatarSize
+}) {
+  return <Avatar appearance={{ avatarId, colorSlot, displayName: '' }} size={size} />
 }
 
 export function StatusDot({ status }: { status: AgentStatus }) {
