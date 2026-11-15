@@ -1,0 +1,700 @@
+import type {
+  Agent,
+  AssistantApi,
+  AssistantIndex,
+  AssistantPush,
+  Message,
+  Routine,
+  Run,
+  RunStep,
+  Session,
+  Subagent,
+} from '../../shared/assistant'
+
+// Synthetic data for layout work without a Gateway (browser preview or ?fake=1).
+// Every name and message here is made up.
+
+const SECOND = 1000
+const MINUTE = 60 * SECOND
+
+function at(daysAgo: number, hour: number, minute: number): number {
+  const date = new Date()
+  date.setDate(date.getDate() - daysAgo)
+  date.setHours(hour, minute, 0, 0)
+  return date.getTime()
+}
+
+const agents: Agent[] = [
+  {
+    id: 'chief',
+    name: 'Chief of Staff',
+    emoji: '🧭',
+    isDefault: true,
+    status: 'working',
+    unread: 0,
+  },
+  { id: 'research', name: 'Research', emoji: '🔎', isDefault: false, status: 'working', unread: 0 },
+  { id: 'writing', name: 'Writing', emoji: '✍️', isDefault: false, status: 'idle', unread: 0 },
+  { id: 'study', name: 'Study', emoji: '📚', isDefault: false, status: 'needs-user', unread: 0 },
+  { id: 'projects', name: 'Projects', emoji: '🗂️', isDefault: false, status: 'idle', unread: 0 },
+  { id: 'trends', name: 'Trends', emoji: '📈', isDefault: false, status: 'error', unread: 0 },
+  { id: 'briefing', name: 'Briefing', emoji: '📰', isDefault: false, status: 'idle', unread: 0 },
+]
+
+type SessionSeed = [
+  key: string,
+  title: string,
+  preview: string,
+  updatedAt: number,
+  unread?: boolean,
+]
+
+const PRICES_KEY = 'agent:chief:prices'
+
+const seeds: SessionSeed[] = [
+  [
+    PRICES_KEY,
+    'Parts price check',
+    'Checking three shops for each part…',
+    Date.now() - 20 * SECOND,
+  ],
+  [
+    'agent:chief:main',
+    'Weekly plan',
+    'Reminder: the proposal draft is due Wednesday.',
+    at(0, 16, 33),
+    true,
+  ],
+  [
+    'agent:research:battery',
+    'Battery recycling',
+    'Comparing recovery rates across methods…',
+    Date.now() - 2 * MINUTE,
+  ],
+  [
+    'agent:writing:outline',
+    'Proposal outline',
+    'Section 3 now leads with the pilot results.',
+    at(0, 14, 5),
+    true,
+  ],
+  [
+    'agent:study:stats',
+    'Statistics review',
+    'Which chapter should the practice set cover?',
+    at(0, 11, 20),
+    true,
+  ],
+  [
+    'agent:projects:sync',
+    'Team sync notes',
+    'Action items are grouped by owner role.',
+    at(0, 9, 40),
+  ],
+  ['agent:trends:digest', 'Weekly trend digest', 'The source feed timed out twice.', at(1, 19, 2)],
+  [
+    'agent:chief:travel',
+    'Travel checklist',
+    'Packed list and a reminder for the train times.',
+    at(1, 10, 15),
+  ],
+  [
+    'agent:research:survey',
+    'Survey methods',
+    'Stratified sampling fits the budget best.',
+    at(2, 15, 30),
+  ],
+  [
+    'agent:writing:cover',
+    'Cover letter edits',
+    'Tightened the opening to two sentences.',
+    at(3, 17, 45),
+  ],
+  ['agent:chief:gifts', 'Gift ideas', 'Three options under the budget you set.', at(4, 20, 10)],
+  [
+    'agent:study:exams',
+    'Exam schedule',
+    'Added the review sessions to your calendar.',
+    at(6, 8, 0),
+  ],
+  ['agent:projects:board', 'Sprint board cleanup', 'Archived 14 stale cards.', at(8, 13, 25)],
+  ['agent:chief:expenses', 'Expense summary', 'Totals by category for last month.', at(11, 18, 0)],
+  [
+    'agent:trends:formats',
+    'Short-form formats',
+    'Two formats are growing fastest this week.',
+    at(13, 12, 0),
+  ],
+]
+
+const briefingSeeds: SessionSeed[] = [
+  [
+    'agent:briefing:cron:morning-today',
+    'Morning briefing',
+    'Three meetings, one deadline, light rain after 3 PM.',
+    at(0, 7, 30),
+    true,
+  ],
+  [
+    'agent:briefing:cron:evening-1',
+    'Evening wrap-up',
+    'Two tasks carried over to tomorrow.',
+    at(1, 21, 0),
+  ],
+  [
+    'agent:briefing:cron:morning-1',
+    'Morning briefing',
+    'Clear calendar until noon. Proposal review at 2 PM.',
+    at(1, 7, 30),
+  ],
+  [
+    'agent:briefing:alert-1',
+    'Deadline alert',
+    'The scholarship form closes in 48 hours.',
+    at(2, 12, 0),
+  ],
+]
+
+function toSession(
+  [key, title, preview, updatedAt, unread = false]: SessionSeed,
+  briefing: boolean,
+): Session {
+  const agentId = key.split(':')[1] ?? 'chief'
+  return { key, agentId, title, preview, updatedAt, unread, running: false, briefing }
+}
+
+let ids = 0
+function msg(
+  role: Message['role'],
+  text: string,
+  timestamp: number,
+  extra: Partial<Message> = {},
+): Message {
+  return {
+    id: `fake-${++ids}`,
+    role,
+    text,
+    timestamp,
+    attachments: [],
+    error: false,
+    tool: null,
+    ...extra,
+  }
+}
+
+const PLAN = `Here's a plan for **tomorrow**:
+
+| Time | Block | Notes |
+| --- | --- | --- |
+| 9:00–11:00 | Deep work | Draft the project proposal |
+| 11:30–12:00 | Inbox | Replies only, no new threads |
+| 14:00–15:30 | Deep work | Review the dataset notes |
+| 16:00 | Wrap-up | Plan the next day |
+
+I left the late afternoon open. Want me to block it as *focus time* so nothing gets booked?`
+
+const RENAME = `Research has the battery recycling question and will report in its own chat.
+
+For the exports, this renames each file by its modified date:
+
+\`\`\`python
+from datetime import datetime
+from pathlib import Path
+
+for path in Path("exports").glob("*.csv"):
+    stamp = datetime.fromtimestamp(path.stat().st_mtime)
+    path.rename(path.with_name(f"{stamp:%Y-%m-%d}-{path.name}"))
+\`\`\`
+
+Run it from the folder that contains \`exports/\`.`
+
+function toolMsg(id: string, title: string, timestamp: number, tool: Message['tool']): Message {
+  return msg('tool', '', timestamp, { id, tool: tool && { ...tool, title } })
+}
+
+function step(
+  id: string,
+  tool: string,
+  title: string,
+  startedAt: number,
+  output: string | null,
+  input: string | null = null,
+): RunStep {
+  return {
+    id,
+    tool,
+    title,
+    status: output === null ? 'running' : 'done',
+    startedAt,
+    endedAt: output === null ? null : startedAt + 2 * SECOND,
+    input,
+    output,
+  }
+}
+
+type ChildSeed = {
+  letter: 'a' | 'b' | 'c'
+  model: string
+  activity: string
+  part: string
+  listings: string
+  reply: string
+}
+
+const CHILDREN: ChildSeed[] = [
+  {
+    letter: 'a',
+    model: 'model-a',
+    activity: 'Browsing the web',
+    part: 'part A',
+    listings: '1. Shop One: 42.00\n2. Shop Two: 39.50\n3. Shop Three: 44.90',
+    reply: 'Lowest price for part A: **39.50** at Shop Two. Four listings checked.',
+  },
+  {
+    letter: 'b',
+    model: 'model-b',
+    activity: 'Reading search results',
+    part: 'part B',
+    listings: '1. Shop One: 18.20\n2. Shop Four: 17.95',
+    reply: 'Lowest price for part B: **17.95** at Shop Four.',
+  },
+  {
+    letter: 'c',
+    model: 'model-a',
+    activity: 'Comparing shops',
+    part: 'part C',
+    listings: '1. Shop Two: 126.00\n2. Shop Three: 119.00\n3. Shop Five: 131.40',
+    reply: 'Lowest price for part C: **119.00** at Shop Three.',
+  },
+]
+
+const childKey = (letter: string) => `agent:chief:subagent:price-${letter}`
+
+/** A live parent run that started three price-check subagents; A finishes during the demo. */
+function seedPriceCheck(start: number) {
+  const steps: RunStep[] = [
+    step(
+      'call-read',
+      'read',
+      'Read parts-list.md',
+      start + 1 * SECOND,
+      '- part A\n- part B\n- part C',
+      '{"path": "parts-list.md"}',
+    ),
+    step(
+      'call-search',
+      'web_search',
+      'Web search typical part prices',
+      start + 3 * SECOND,
+      'Typical ranges: part A 35-50, part B 15-20, part C 110-140.',
+      '{"query": "typical part prices"}',
+    ),
+    ...CHILDREN.map((child, index) =>
+      step(
+        `call-spawn-${child.letter}`,
+        'sessions_spawn',
+        `Sub-agent Price check ${child.letter.toUpperCase()}`,
+        start + (5 + index) * SECOND,
+        `{"status": "accepted", "childSessionKey": "${childKey(child.letter)}"}`,
+        `{"label": "Price check ${child.letter.toUpperCase()}", "task": "Find the lowest price for ${child.part}."}`,
+      ),
+    ),
+    step('call-yield', 'sessions_yield', 'Wait for subagents', start + 8 * SECOND, null),
+  ]
+  const run: Run = {
+    runId: 'fake-run-prices',
+    sessionKey: PRICES_KEY,
+    agentId: 'chief',
+    state: 'running',
+    startedAt: start,
+    endedAt: null,
+    progress: 'Waiting for subagents',
+    draft: '',
+    error: null,
+    steps,
+  }
+  const saved = (id: string) => steps.find((candidate) => candidate.id === id) as RunStep
+  const asTool = ({ id, tool, title, startedAt, input, output }: RunStep) =>
+    toolMsg(id, title, startedAt, { tool, title, input, output })
+  const transcript = [
+    msg(
+      'user',
+      'Compare current prices for the three parts on my list and tell me which shop is cheapest for each.',
+      start - 1 * SECOND,
+    ),
+    asTool(saved('call-read')),
+    asTool(saved('call-search')),
+    msg(
+      'assistant',
+      'I’ll check the three parts in parallel and compare the results.',
+      start + 5 * SECOND,
+    ),
+    ...CHILDREN.map((child) => asTool(saved(`call-spawn-${child.letter}`))),
+  ]
+  const subagents: Subagent[] = CHILDREN.map((child, index) => ({
+    sessionKey: childKey(child.letter),
+    parentSessionKey: PRICES_KEY,
+    label: `Price check ${child.letter.toUpperCase()}`,
+    model: child.model,
+    activity: child.activity,
+    state: 'running',
+    startedAt: start + (5 + index) * SECOND,
+    endedAt: null,
+  }))
+  const children = CHILDREN.map((child, index) => {
+    const key = childKey(child.letter)
+    const began = start + (6 + index) * SECOND
+    const search = step(
+      `${key}:search`,
+      'web_search',
+      `Web search ${child.part} price`,
+      began + 1 * SECOND,
+      child.listings,
+      `{"query": "${child.part} price"}`,
+    )
+    const fetch = step(
+      `${key}:fetch`,
+      'web_fetch',
+      `Web fetch https://shop.example/${child.letter}`,
+      began + 4 * SECOND,
+      null,
+      `{"url": "https://shop.example/${child.letter}"}`,
+    )
+    const childRun: Run = {
+      runId: `fake-run-${key}`,
+      sessionKey: key,
+      agentId: 'chief',
+      state: 'running',
+      startedAt: began,
+      endedAt: null,
+      progress: child.activity,
+      draft: '',
+      error: null,
+      steps: [search, fetch],
+    }
+    const history = [
+      msg(
+        'user',
+        `Find the current price of ${child.part} at three shops. Report the lowest price and the shop name.`,
+        began,
+      ),
+      asTool(search),
+    ]
+    return { key, child, run: childRun, history }
+  })
+  return { run, transcript, subagents, children }
+}
+
+function seedTranscripts(): Record<string, Message[]> {
+  return {
+    'agent:chief:main': [
+      msg(
+        'user',
+        "Can you put together tomorrow's plan? Two deep-work blocks, and keep the afternoon light.",
+        at(1, 21, 12),
+      ),
+      msg('assistant', PLAN, at(1, 21, 13)),
+      msg('user', 'Yes, block it. Thanks!', at(1, 21, 15)),
+      msg('assistant', 'Done. **16:00–18:00** is now marked as focus time.', at(1, 21, 15)),
+      msg(
+        'user',
+        'Can you rename the exported files to use dates? Also ask Research to look into battery recycling for the report.',
+        at(0, 8, 41),
+        { attachments: [{ name: 'exports.zip', mimeType: 'application/zip', size: 2_457_600 }] },
+      ),
+      msg('system', '→ Handed off to Research', at(0, 8, 41)),
+      msg('assistant', RENAME, at(0, 8, 42)),
+      msg('user', 'Perfect, that worked.', at(0, 8, 50)),
+      msg(
+        'assistant',
+        'Reminder: the proposal draft is due **Wednesday**. I moved your 3 PM review to tomorrow so you have room, and Research expects to finish its summary tonight.',
+        at(0, 16, 33),
+      ),
+    ],
+    'agent:research:battery': [
+      msg('system', 'Brief from Chief of Staff', at(0, 8, 41)),
+      msg(
+        'user',
+        'Summarize current approaches to lithium-ion battery recycling for a short report section. Focus on recovery rates and cost.',
+        at(0, 8, 41),
+      ),
+      msg(
+        'assistant',
+        'Starting with recent review papers and industry reports. I will post a summary here when it is ready.',
+        at(0, 8, 43),
+      ),
+    ],
+    'agent:briefing:cron:morning-today': [
+      msg(
+        'assistant',
+        `**Good morning.** Here is today:
+
+- 10:00 Team sync (30 min)
+- 13:30 Study group
+- 15:00 Proposal review *(moved to tomorrow)*
+
+**Deadline:** proposal draft due Wednesday.
+**Weather:** light rain after 3 PM, so bring an umbrella.`,
+        at(0, 7, 30),
+      ),
+    ],
+  }
+}
+
+const routines: Routine[] = [
+  {
+    id: 'r-morning',
+    name: 'Morning briefing',
+    agentId: 'briefing',
+    enabled: true,
+    nextRunAt: at(-1, 7, 30),
+    lastStatus: 'ok',
+  },
+  {
+    id: 'r-evening',
+    name: 'Evening wrap-up',
+    agentId: 'briefing',
+    enabled: true,
+    nextRunAt: at(0, 21, 0),
+    lastStatus: 'ok',
+  },
+  {
+    id: 'r-weekly',
+    name: 'Weekly review',
+    agentId: 'chief',
+    enabled: true,
+    nextRunAt: at(-3, 18, 0),
+    lastStatus: 'ok',
+  },
+  {
+    id: 'r-inbox',
+    name: 'Inbox triage',
+    agentId: 'chief',
+    enabled: false,
+    nextRunAt: null,
+    lastStatus: 'skipped',
+  },
+  {
+    id: 'r-trends',
+    name: 'Trend digest',
+    agentId: 'trends',
+    enabled: true,
+    nextRunAt: at(-1, 9, 0),
+    lastStatus: 'error',
+  },
+]
+
+const REPLY = `Got it. This is **fake mode**, so no Gateway is connected and nothing was sent anywhere.
+
+When the desktop app connects to a Gateway, this chat streams the agent's real reply instead.`
+
+export function createFakeAssistant(): AssistantApi {
+  const listeners = new Set<(push: AssistantPush) => void>()
+  const sessions = [
+    ...seeds.map((seed) => toSession(seed, false)),
+    ...briefingSeeds.map((seed) => toSession(seed, true)),
+  ]
+  const demo = seedPriceCheck(Date.now() - 24 * SECOND)
+  const transcripts: Record<string, Message[]> = {
+    ...seedTranscripts(),
+    [PRICES_KEY]: demo.transcript,
+    ...Object.fromEntries(demo.children.map((child) => [child.key, child.history])),
+  }
+  const timers = new Map<string, number[]>()
+  let subagents = demo.subagents
+  let runs: Run[] = [
+    demo.run,
+    ...demo.children.map((child) => child.run),
+    {
+      runId: 'fake-run-research',
+      sessionKey: 'agent:research:battery',
+      agentId: 'research',
+      state: 'running',
+      startedAt: Date.now() - 4 * MINUTE,
+      endedAt: null,
+      progress: 'Reading: recovery rates by recycling method',
+      draft:
+        'So far, three approaches dominate: **pyrometallurgy** (smelting), **hydrometallurgy** (leaching), and **direct recycling**, which keeps the cathode structure intact.',
+      error: null,
+      steps: [],
+    },
+    {
+      runId: 'fake-run-trends',
+      sessionKey: 'agent:trends:digest',
+      agentId: 'trends',
+      state: 'error',
+      startedAt: at(1, 19, 0),
+      endedAt: at(1, 19, 2),
+      progress: null,
+      draft: '',
+      error: 'Source feed timed out',
+      steps: [],
+    },
+    {
+      runId: 'fake-run-chief',
+      sessionKey: 'agent:chief:main',
+      agentId: 'chief',
+      state: 'done',
+      startedAt: at(0, 16, 31),
+      endedAt: at(0, 16, 33),
+      progress: null,
+      draft: '',
+      error: null,
+      steps: [],
+    },
+    {
+      runId: 'fake-run-brief',
+      sessionKey: 'agent:briefing:cron:morning-today',
+      agentId: 'briefing',
+      state: 'done',
+      startedAt: at(0, 7, 29),
+      endedAt: at(0, 7, 30),
+      progress: null,
+      draft: '',
+      error: null,
+      steps: [],
+    },
+  ]
+
+  const emit = (push: AssistantPush) => {
+    for (const listener of listeners) listener(push)
+  }
+  const index = (): AssistantIndex => ({
+    connection: { kind: 'connected', serverVersion: 'fake' },
+    agents,
+    sessions: [...sessions],
+    routines,
+  })
+  const setRun = (run: Run) => {
+    runs = [...runs.filter((existing) => existing.runId !== run.runId), run]
+    emit({ type: 'run', run })
+  }
+  const later = (sessionKey: string, delay: number, action: () => void) => {
+    const timer = window.setTimeout(action, delay)
+    timers.set(sessionKey, [...(timers.get(sessionKey) ?? []), timer])
+  }
+  const append = (sessionKey: string, message: Message) => {
+    transcripts[sessionKey] = [...(transcripts[sessionKey] ?? []), message]
+    emit({ type: 'message', sessionKey, message })
+  }
+  const setSubagent = (subagent: Subagent) => {
+    subagents = subagents.map((existing) =>
+      existing.sessionKey === subagent.sessionKey ? subagent : existing,
+    )
+    emit({ type: 'subagent', subagent })
+  }
+  const isChild = (sessionKey: string) =>
+    subagents.some((subagent) => subagent.sessionKey === sessionKey)
+  const finishChild = ({ key, child, run }: (typeof demo.children)[number]) => {
+    const endedAt = Date.now()
+    const steps = run.steps.map((candidate) =>
+      candidate.status === 'running'
+        ? { ...candidate, status: 'done' as const, endedAt, output: child.listings }
+        : candidate,
+    )
+    append(key, msg('assistant', child.reply, endedAt))
+    setRun({ ...run, state: 'done', endedAt, progress: null, steps })
+    const subagent = subagents.find((candidate) => candidate.sessionKey === key)
+    if (subagent) setSubagent({ ...subagent, state: 'done', activity: 'Reported back', endedAt })
+  }
+  const [first] = demo.children
+  if (first) later(first.key, 8 * SECOND, () => finishChild(first))
+
+  const touch = (sessionKey: string, title: string, preview: string) => {
+    const position = sessions.findIndex((session) => session.key === sessionKey)
+    const existing = sessions[position]
+    if (existing) sessions[position] = { ...existing, preview, updatedAt: Date.now() }
+    else sessions.unshift(toSession([sessionKey, title, preview, Date.now()], false))
+    emit({ type: 'index', index: index() })
+  }
+
+  return {
+    async snapshot() {
+      return { index: index(), runs, subagents }
+    },
+    async openSession(sessionKey) {
+      if (!sessionKey) return []
+      const session = sessions.find((candidate) => candidate.key === sessionKey)
+      if (session?.unread) {
+        sessions.splice(sessions.indexOf(session), 1, { ...session, unread: false })
+        window.setTimeout(() => emit({ type: 'index', index: index() }), 0)
+      }
+      if (session && !transcripts[sessionKey]) {
+        const reply = msg('assistant', session.preview, session.updatedAt)
+        transcripts[sessionKey] = session.briefing
+          ? [reply]
+          : [
+              msg('user', `Can you help with “${session.title}”?`, session.updatedAt - 4 * MINUTE),
+              reply,
+            ]
+      }
+      return transcripts[sessionKey] ?? []
+    },
+    async readSession(sessionKey) {
+      return transcripts[sessionKey] ?? []
+    },
+    async send({ sessionKey, text, files }) {
+      const runId = `fake-run-${Date.now()}`
+      const agentId = sessionKey.split(':')[1] ?? 'chief'
+      append(
+        sessionKey,
+        msg('user', text, Date.now(), {
+          attachments: files.map((file) => ({
+            name: file.name,
+            mimeType: file.mimeType,
+            size: file.data.byteLength,
+          })),
+        }),
+      )
+      const title = text.split(/\s+/).slice(0, 5).join(' ') || 'New chat'
+      const child = isChild(sessionKey)
+      if (!child) touch(sessionKey, title, text || files[0]?.name || 'Attachment')
+      const startedAt = Date.now()
+      const base: Run = {
+        runId,
+        sessionKey,
+        agentId,
+        state: 'running',
+        startedAt,
+        endedAt: null,
+        progress: 'Thinking…',
+        draft: '',
+        error: null,
+        steps: [],
+      }
+      later(sessionKey, 300, () => setRun(base))
+      later(sessionKey, 1200, () => setRun({ ...base, progress: 'Checking notes' }))
+      const words = REPLY.split(' ')
+      words.forEach((_, index) => {
+        later(sessionKey, 1600 + index * 45, () =>
+          setRun({
+            ...base,
+            progress: 'Writing reply',
+            draft: words.slice(0, index + 1).join(' '),
+          }),
+        )
+      })
+      later(sessionKey, 1800 + words.length * 45, () => {
+        append(sessionKey, msg('assistant', REPLY, Date.now()))
+        setRun({ ...base, state: 'done', endedAt: Date.now(), progress: null, draft: REPLY })
+        if (!child) touch(sessionKey, title, 'Got it. This is fake mode.')
+      })
+      return { ok: true, runId }
+    },
+    async abort(sessionKey) {
+      for (const timer of timers.get(sessionKey) ?? []) window.clearTimeout(timer)
+      timers.delete(sessionKey)
+      const active = runs.find((run) => run.sessionKey === sessionKey && run.state === 'running')
+      if (active) setRun({ ...active, state: 'aborted', endedAt: Date.now(), progress: null })
+      append(sessionKey, msg('system', 'Stopped', Date.now()))
+      const subagent = subagents.find((candidate) => candidate.sessionKey === sessionKey)
+      if (subagent?.state === 'running') {
+        setSubagent({ ...subagent, state: 'aborted', activity: 'Stopped', endedAt: Date.now() })
+      }
+    },
+    subscribe(listener) {
+      listeners.add(listener)
+      return () => listeners.delete(listener)
+    },
+  }
+}

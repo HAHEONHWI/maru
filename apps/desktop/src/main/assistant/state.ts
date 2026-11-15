@@ -1,0 +1,465 @@
+import { reduceReply, type ReplyEvent } from '@chaeyn/maru-openclaw-bridge/core'
+import {
+  isBriefingSession,
+  type Agent,
+  type AgentStatus,
+  type AssistantIndex,
+  type ConnectionState,
+  type Message,
+  type Routine,
+  type Run,
+  type RunStep,
+  type Session,
+  type StepStatus,
+  type Subagent,
+} from '../../shared/assistant'
+import {
+  agentIdFromKey,
+  sessionRecord,
+  type AgentFrame,
+  type AgentProfile,
+  type AgentSignal,
+  type ChatEvent,
+  type RunEnd,
+  type SessionChange,
+  type SessionRecord,
+  type StepUpdate,
+} from './parse'
+
+type ReplyState = Parameters<typeof reduceReply>[0]
+
+export type RunRecord = { run: Run; reply: ReplyState; phase: string | null; model: string | null }
+
+export type ChildRecord = SessionRecord & { parentKey: string }
+
+export type AssistantState = {
+  connection: ConnectionState
+  agents: ReadonlyMap<string, AgentProfile>
+  sessions: ReadonlyMap<string, SessionRecord>
+  children: ReadonlyMap<string, ChildRecord>
+  routines: readonly Routine[]
+  runs: ReadonlyMap<string, RunRecord>
+}
+
+export type AssistantEvent =
+  | { type: 'connection'; connection: ConnectionState }
+  | {
+      type: 'index-loaded'
+      agents: AgentProfile[]
+      sessions: SessionRecord[]
+      routines: Routine[]
+      at: number
+    }
+  | { type: 'subagents-loaded'; parentKey: string; sessions: SessionRecord[]; at: number }
+  | { type: 'session-changed'; change: SessionChange }
+  | { type: 'session-read'; sessionKey: string }
+  | { type: 'run-started'; runId: string; sessionKey: string; at: number }
+  | { type: 'chat'; event: ChatEvent; at: number }
+  | { type: 'agent'; frame: AgentFrame; at: number }
+
+export type Notice = { title: string; body: string; sessionKey: string }
+
+export const initialState: AssistantState = {
+  connection: { kind: 'connecting' },
+  agents: new Map(),
+  sessions: new Map(),
+  children: new Map(),
+  routines: [],
+  runs: new Map(),
+}
+
+const FINISHED_RUNS_KEPT = 30
+const SUBAGENTS_PER_PARENT = 50
+const NOTICE_BODY_CHARS = 120
+
+export function reduce(state: AssistantState, event: AssistantEvent): AssistantState {
+  switch (event.type) {
+    case 'connection':
+      return { ...state, connection: event.connection }
+    case 'index-loaded':
+      return loadIndex(state, event)
+    case 'subagents-loaded': {
+      const children = event.sessions.map((record) => ({
+        ...record,
+        parentKey: record.parentKey ?? event.parentKey,
+      }))
+      return {
+        ...state,
+        children: withChildren(state.children, children),
+        runs: settleRuns(state.runs, children, event.at),
+      }
+    }
+    case 'session-changed':
+      return changeSession(state, event.change)
+    case 'session-read': {
+      const record = findSession(state, event.sessionKey)
+      return record?.unread ? withSession(state, { ...record, unread: false }) : state
+    }
+    case 'run-started': {
+      const existing = state.runs.get(event.runId)
+      return existing
+        ? state
+        : withRun(state, newRun(state, event.runId, event.sessionKey, null, event.at))
+    }
+    case 'chat':
+      return applyChat(state, event.event, event.at)
+    case 'agent':
+      return applyAgent(state, event.frame, event.at)
+  }
+}
+
+function loadIndex(
+  state: AssistantState,
+  event: Extract<AssistantEvent, { type: 'index-loaded' }>,
+): AssistantState {
+  const children = event.sessions.filter(isChild)
+  return {
+    ...state,
+    agents: new Map(event.agents.map((agent) => [agent.id, agent])),
+    sessions: new Map(
+      event.sessions.filter((record) => !isChild(record)).map((record) => [record.key, record]),
+    ),
+    children: children.length > 0 ? withChildren(state.children, children) : state.children,
+    routines: event.routines,
+    runs: settleRuns(state.runs, event.sessions, event.at),
+  }
+}
+
+// A reloaded row that is no longer running ends the run we lost track of while disconnected.
+function settleRuns(
+  runs: ReadonlyMap<string, RunRecord>,
+  loaded: readonly SessionRecord[],
+  at: number,
+): ReadonlyMap<string, RunRecord> {
+  const rows = new Map(loaded.map((record) => [record.key, record]))
+  const settled = new Map(runs)
+  for (const [runId, record] of runs) {
+    const row = rows.get(record.run.sessionKey)
+    if (record.run.state !== 'running' || !row || row.running) continue
+    const outcome = row.outcome ?? 'done'
+    const error = outcome === 'error' ? 'Run failed while disconnected' : null
+    settled.set(runId, endRun(record, { outcome, error, reply: null }, at))
+  }
+  return settled
+}
+
+function isChild(record: SessionRecord): record is ChildRecord {
+  return record.parentKey !== null
+}
+
+export function findSession(state: AssistantState, key: string): SessionRecord | undefined {
+  return state.sessions.get(key) ?? state.children.get(key)
+}
+
+function sameFields<T extends object>(a: T, b: T): boolean {
+  return (Object.keys(b) as (keyof T)[]).every((field) => a[field] === b[field])
+}
+
+function changeSession(state: AssistantState, change: SessionChange): AssistantState {
+  const existing = findSession(state, change.key)
+  if (change.kind === 'removed') return existing ? withoutSession(state, change.key) : state
+  if (!existing) {
+    return change.agentId
+      ? withSession(state, sessionRecord(change.key, change.agentId, change.fields))
+      : state
+  }
+  const merged = { ...existing, ...change.fields }
+  return sameFields(existing, merged) ? state : withSession(state, merged)
+}
+
+function withChildren(
+  children: ReadonlyMap<string, ChildRecord>,
+  records: readonly ChildRecord[],
+): ReadonlyMap<string, ChildRecord> {
+  const next = new Map(children)
+  for (const record of records) next.set(record.key, record)
+  return next
+}
+
+function withSession(state: AssistantState, record: SessionRecord): AssistantState {
+  if (!isChild(record)) {
+    return { ...state, sessions: new Map(state.sessions).set(record.key, record) }
+  }
+  const children = withChildren(state.children, [record])
+  return state.sessions.has(record.key)
+    ? { ...withoutSession(state, record.key), children }
+    : { ...state, children }
+}
+
+function withoutSession(state: AssistantState, key: string): AssistantState {
+  const sessions = new Map(state.sessions)
+  if (sessions.delete(key)) return { ...state, sessions }
+  const children = new Map(state.children)
+  return children.delete(key) ? { ...state, children } : state
+}
+
+// Child frames can arrive before the sessions.changed frame that announces the child.
+function registerChild(
+  state: AssistantState,
+  sessionKey: string,
+  parentKey: string | null,
+  agentId: string | null,
+): AssistantState {
+  if (!parentKey || findSession(state, sessionKey)) return state
+  const owner = agentId ?? agentIdFromKey(sessionKey) ?? ''
+  return withSession(state, sessionRecord(sessionKey, owner, { parentKey }))
+}
+
+function newRun(
+  state: AssistantState,
+  runId: string,
+  sessionKey: string,
+  agentId: string | null,
+  at: number,
+): RunRecord {
+  return {
+    run: {
+      runId,
+      sessionKey,
+      agentId:
+        agentId ?? findSession(state, sessionKey)?.agentId ?? agentIdFromKey(sessionKey) ?? '',
+      state: 'running',
+      startedAt: at,
+      endedAt: null,
+      progress: null,
+      draft: '',
+      error: null,
+      steps: [],
+    },
+    reply: { lastSeq: -1, message: undefined, text: '' },
+    phase: null,
+    model: null,
+  }
+}
+
+function withRun(state: AssistantState, record: RunRecord): AssistantState {
+  const runs = new Map(state.runs).set(record.run.runId, record)
+  if (record.run.state !== 'running') {
+    const finished = [...runs.values()]
+      .filter(({ run }) => run.state !== 'running')
+      .sort((a, b) => (b.run.endedAt ?? 0) - (a.run.endedAt ?? 0))
+    for (const stale of finished.slice(FINISHED_RUNS_KEPT)) runs.delete(stale.run.runId)
+  }
+  return { ...state, runs }
+}
+
+function updateRun(
+  record: RunRecord,
+  run: Partial<Run>,
+  phase: string | null = record.phase,
+): RunRecord {
+  const next = { ...record.run, ...run }
+  const running = next.steps.findLast((step) => step.status === 'running')
+  const progress = next.state === 'running' ? (running?.title ?? phase) : null
+  return { ...record, phase, run: { ...next, progress } }
+}
+
+function endRun(record: RunRecord, end: RunEnd, at: number): RunRecord {
+  const status: StepStatus = end.outcome === 'done' ? 'done' : 'error'
+  const steps = record.run.steps.map((step) =>
+    step.status === 'running' ? { ...step, status, endedAt: at } : step,
+  )
+  return updateRun(
+    record,
+    {
+      state: end.outcome,
+      error: end.error,
+      draft: end.reply ?? record.run.draft,
+      endedAt: at,
+      steps,
+    },
+    null,
+  )
+}
+
+function upsertStep(steps: RunStep[], update: StepUpdate, at: number): RunStep[] {
+  const index = steps.findIndex((step) => step.id === update.id)
+  const existing = steps[index]
+  const tool = update.tool ?? existing?.tool ?? 'tool'
+  const status = update.status ?? existing?.status ?? 'running'
+  const step: RunStep = {
+    id: update.id,
+    tool,
+    title: update.title ?? existing?.title ?? tool,
+    status,
+    startedAt: existing?.startedAt ?? at,
+    endedAt: status === 'running' ? null : (existing?.endedAt ?? at),
+    input: update.input ?? existing?.input ?? null,
+    output: update.output ?? existing?.output ?? null,
+  }
+  if (!existing) return [...steps, step]
+  return sameFields(existing, step) ? steps : steps.with(index, step)
+}
+
+function advanceRun(record: RunRecord, emit: ReplyEvent, at: number): RunRecord {
+  switch (emit.type) {
+    case 'status':
+      return updateRun(record, {}, emit.phase.replaceAll('_', ' '))
+    case 'text':
+      // The Gateway clears the stream with an empty replace right before the final message.
+      return emit.text === '' ? record : updateRun(record, { draft: emit.text }, null)
+    case 'final':
+      return endRun(record, { outcome: 'done', error: null, reply: emit.text || null }, at)
+    case 'error':
+      return endRun(record, { outcome: 'error', error: emit.message, reply: null }, at)
+    case 'aborted':
+      return endRun(record, { outcome: 'aborted', error: null, reply: null }, at)
+  }
+}
+
+function applyChat(state: AssistantState, event: ChatEvent, at: number): AssistantState {
+  const agentId = event.agentId ?? null
+  const base = registerChild(state, event.sessionKey, event.spawnedBy ?? null, agentId)
+  const existing = base.runs.get(event.runId)
+  const record = existing ?? newRun(base, event.runId, event.sessionKey, agentId, at)
+  if (record.run.state !== 'running') return base
+  const { state: reply, emit } = reduceReply(record.reply, event)
+  if (!emit) return existing ? base : withRun(base, record)
+  return withRun(base, advanceRun({ ...record, reply }, emit, at))
+}
+
+function applySignal(record: RunRecord, signal: AgentSignal, at: number): RunRecord {
+  switch (signal.kind) {
+    case 'step': {
+      const steps = upsertStep(record.run.steps, signal.step, at)
+      return steps === record.run.steps ? record : updateRun(record, { steps })
+    }
+    case 'model':
+      return signal.model === record.model ? record : { ...record, model: signal.model }
+    case 'end':
+      return endRun(record, signal.end, at)
+  }
+}
+
+function applyAgent(state: AssistantState, frame: AgentFrame, at: number): AssistantState {
+  const base = registerChild(state, frame.sessionKey, frame.parentKey, frame.agentId)
+  const existing = base.runs.get(frame.runId)
+  const record = existing ?? newRun(base, frame.runId, frame.sessionKey, frame.agentId, at)
+  const next =
+    frame.signal && record.run.state === 'running' ? applySignal(record, frame.signal, at) : record
+  return next === existing ? base : withRun(base, next)
+}
+
+const STATUS_PRIORITY: readonly AgentStatus[] = ['needs-user', 'error', 'working', 'idle']
+
+function sessionStatus(record: SessionRecord): AgentStatus {
+  if (record.attention) return record.attention
+  if (record.outcome === 'error' && record.unread) return 'error'
+  return record.running ? 'working' : 'idle'
+}
+
+function sessionTitle(record: SessionRecord): string {
+  return record.title ?? (record.key.split(':').slice(2).join(':') || record.key)
+}
+
+function toSession(record: SessionRecord): Session {
+  return {
+    key: record.key,
+    agentId: record.agentId,
+    title: sessionTitle(record),
+    preview: record.preview,
+    updatedAt: record.updatedAt,
+    unread: record.unread,
+    running: record.running,
+    briefing: isBriefingSession(record.key),
+  }
+}
+
+export function toIndex(state: AssistantState): AssistantIndex {
+  const records = [...state.sessions.values()]
+  const agents = [...state.agents.values()].map((profile): Agent => {
+    const own = records.filter((record) => record.agentId === profile.id)
+    const statuses = new Set(own.map(sessionStatus))
+    return {
+      ...profile,
+      status: STATUS_PRIORITY.find((status) => statuses.has(status)) ?? 'idle',
+      unread: own.filter((record) => record.unread).length,
+    }
+  })
+  return {
+    connection: state.connection,
+    agents,
+    sessions: records.map(toSession).sort((a, b) => b.updatedAt - a.updatedAt),
+    routines: [...state.routines],
+  }
+}
+
+export function recentRuns(state: AssistantState): Run[] {
+  return [...state.runs.values()].map(({ run }) => run).sort((a, b) => b.startedAt - a.startedAt)
+}
+
+function latestRun(state: AssistantState, sessionKey: string): RunRecord | undefined {
+  let latest: RunRecord | undefined
+  for (const record of state.runs.values()) {
+    if (record.run.sessionKey !== sessionKey) continue
+    if (!latest || record.run.startedAt >= latest.run.startedAt) latest = record
+  }
+  return latest
+}
+
+// The Gateway row owns lifecycle and times, because a child's first frame can lag its start by
+// seconds. The run we saw adds activity and model, and stands in for a row we have not received.
+function subagentOf(state: AssistantState, sessionKey: string): Subagent | null {
+  const record = state.children.get(sessionKey)
+  if (!record) return null
+  const latest = latestRun(state, sessionKey)
+  const run = latest?.run
+  const runState = record.running ? 'running' : (record.outcome ?? run?.state ?? 'done')
+  return {
+    sessionKey,
+    parentSessionKey: record.parentKey,
+    label: sessionTitle(record),
+    model: latest?.model ?? record.model,
+    activity: runState === 'running' ? (run?.progress ?? null) : null,
+    state: runState,
+    startedAt: record.startedAt ?? run?.startedAt ?? record.updatedAt,
+    endedAt: runState === 'running' ? null : (record.endedAt ?? run?.endedAt ?? record.updatedAt),
+  }
+}
+
+export function subagents(state: AssistantState): Subagent[] {
+  const newestFirst = [...state.children.keys()]
+    .flatMap((key) => subagentOf(state, key) ?? [])
+    .sort((a, b) => b.startedAt - a.startedAt)
+  const perParent = new Map<string, number>()
+  const kept = newestFirst.filter((subagent) => {
+    const count = (perParent.get(subagent.parentSessionKey) ?? 0) + 1
+    perParent.set(subagent.parentSessionKey, count)
+    return count <= SUBAGENTS_PER_PARENT
+  })
+  return kept.reverse()
+}
+
+export function changedSubagents(prev: AssistantState, next: AssistantState): Subagent[] {
+  if (prev.children === next.children && prev.runs === next.runs) return []
+  const keys = new Set<string>()
+  for (const [key, record] of next.children) if (prev.children.get(key) !== record) keys.add(key)
+  for (const [runId, record] of next.runs) {
+    if (prev.runs.get(runId) !== record) keys.add(record.run.sessionKey)
+  }
+  return [...keys].flatMap((key) => {
+    const after = subagentOf(next, key)
+    const before = subagentOf(prev, key)
+    return after && !(before && sameFields(before, after)) ? [after] : []
+  })
+}
+
+export function briefingNotice(
+  state: AssistantState,
+  sessionKey: string,
+  message: Message,
+  focused: boolean,
+): Notice | null {
+  if (focused || message.role !== 'assistant' || !isBriefingSession(sessionKey)) return null
+  const agentId = state.sessions.get(sessionKey)?.agentId ?? agentIdFromKey(sessionKey)
+  const firstLine = message.text.trim().split('\n')[0] ?? ''
+  const body =
+    firstLine.length > NOTICE_BODY_CHARS
+      ? `${firstLine.slice(0, NOTICE_BODY_CHARS - 1)}…`
+      : firstLine || message.attachments.map((attachment) => attachment.name).join(', ')
+  return {
+    title: (agentId ? state.agents.get(agentId)?.name : undefined) ?? agentId ?? 'Maru',
+    body,
+    sessionKey,
+  }
+}
