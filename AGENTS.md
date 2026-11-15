@@ -28,6 +28,7 @@ Private material lives in a private directory **outside the repo**. Never refere
 - Keep OpenClaw as an upstream dependency. Do not copy or patch OpenClaw source; prefer plugins, config, or skills. See PRODUCT.md §7.
 - Code borrowed from the `lkh0310kr/workspace` design reference (or any other project) must be recorded in `docs/PROVENANCE.md` (source path, commit, what changed). Never copy the reference repo's vendored third-party bundles.
 - Adding a dependency or copying third-party code requires updating `THIRD_PARTY_NOTICES.md` (run `npm run notices`) in the same PR.
+- UI work follows [DESIGN.md](DESIGN.md) and updates it in the same PR. Build components in this repo on Radix Primitives; copy proven MIT or Apache-2.0 code only with provenance, and add a UI dependency only for a proven part that is hard to build.
 - Never commit secrets, tokens, personal data, or migrated note contents. Use `.env.example` for configuration shape.
 - Risky actions (sending mail, publishing, deleting, changing production) must go through the approval + audit path described in PRODUCT.md §4.
 
