@@ -1,11 +1,15 @@
+import { createPrivateKey } from "node:crypto";
 import { join } from "node:path";
+import { createBrowserBridge, createWebCryptoDeviceIdentity } from "../browser.js";
 import {
   BridgePausedError,
   PairingRequiredError,
   createFileDeviceStore,
   createNodeBridge,
   defaultConfigDir,
+  publicKeyRawBase64Url,
   type Bridge,
+  type FileDeviceStore,
 } from "../node.js";
 
 const SMOKE_MESSAGE = "ping from maru-bridge smoke test";
@@ -24,6 +28,7 @@ type SmokeConfig = {
   password: string | undefined;
   sessionKey: string;
   configDir: string;
+  transport: "node" | "browser";
 };
 
 function readConfig(env: NodeJS.ProcessEnv): SmokeConfig {
@@ -40,6 +45,7 @@ function readConfig(env: NodeJS.ProcessEnv): SmokeConfig {
     password: env.OPENCLAW_GATEWAY_PASSWORD?.trim() || undefined,
     sessionKey,
     configDir: env.MARU_CONFIG_DIR?.trim() || defaultConfigDir(),
+    transport: env.MARU_SMOKE_TRANSPORT === "browser" ? "browser" : "node",
   };
 }
 
@@ -104,17 +110,62 @@ function reportFailure(error: unknown, deviceId: string): number {
   return 1;
 }
 
+function createBrowserBridgeFromStore(
+  url: string,
+  store: FileDeviceStore,
+  credentials: { token?: string; password?: string },
+): Bridge {
+  const identity = store.identity();
+  const { hostDeps } = store;
+  return createBrowserBridge({
+    url,
+    ...credentials,
+    platform: process.platform,
+    clientIdentity: { id: "gateway-client", mode: "backend" },
+    WebSocketImpl: WebSocket,
+    loadIdentity: async () => {
+      const der = createPrivateKey(identity.privateKeyPem).export({ type: "pkcs8", format: "der" });
+      const privateKey = await crypto.subtle.importKey("pkcs8", der, "Ed25519", false, ["sign"]);
+      const publicKey = await crypto.subtle.importKey(
+        "raw",
+        Buffer.from(publicKeyRawBase64Url(identity.publicKeyPem), "base64url"),
+        "Ed25519",
+        true,
+        ["verify"],
+      );
+      return createWebCryptoDeviceIdentity({ privateKey, publicKey });
+    },
+    tokenStore: {
+      load: ({ deviceId, role }) => {
+        const record = hostDeps.loadDeviceAuthToken?.({ deviceId, role });
+        return record && !(record instanceof Promise) && record.token
+          ? { token: record.token, scopes: record.scopes ?? [] }
+          : null;
+      },
+      store: ({ deviceId, role, token, scopes }) => {
+        hostDeps.storeDeviceAuthToken?.({ deviceId, role, token, scopes });
+      },
+      clear: ({ deviceId, role }) => {
+        hostDeps.clearDeviceAuthToken?.({ deviceId, role });
+      },
+    },
+  });
+}
+
 async function main(): Promise<number> {
   const config = readConfig(process.env);
   const store = createFileDeviceStore(join(config.configDir, "openclaw"));
   const deviceId = store.identity().deviceId;
   console.error(`[device] ${deviceId} (store ${store.dir})`);
-  const bridge = createNodeBridge({
-    url: config.url,
-    store,
+  const credentials = {
     ...(config.token ? { token: config.token } : {}),
     ...(config.password ? { password: config.password } : {}),
-  });
+  };
+  console.error(`[transport] ${config.transport}`);
+  const bridge =
+    config.transport === "browser"
+      ? createBrowserBridgeFromStore(config.url, store, credentials)
+      : createNodeBridge({ url: config.url, store, ...credentials });
   const timeout = setTimeout(() => {
     console.error(`[timeout] no final reply within ${String(TIMEOUT_MS / 1000)}s`);
     process.exit(4);
