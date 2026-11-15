@@ -68,6 +68,9 @@
   --hex-input-width: 84px;
   --url-input-width: 260px;
   --attachment-name-max: 220px;
+  --size-thumb: 72px;
+  --size-thumb-sm: 56px;
+  --lightbox-toolbar-height: 44px;
 
   --sidebar-width: 272px;
   --sidebar-rail-width: 64px;

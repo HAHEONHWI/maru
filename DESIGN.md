@@ -205,6 +205,9 @@ These do not change with the theme.
 | `--hex-input-width` | `84px` |
 | `--url-input-width` | `260px` |
 | `--attachment-name-max` | `220px` |
+| `--size-thumb` | `72px` |
+| `--size-thumb-sm` | `56px` |
+| `--lightbox-toolbar-height` | `44px` |
 
 #### Layout
 
@@ -260,7 +263,7 @@ These do not change with the theme.
 | --- | --- | --- |
 | Sidebar | `--sidebar-width`, collapses to `--sidebar-rail-width` | Search and new chat buttons. Briefings entry with an unread badge. Agent grid with avatar, status dot, and unread badge. Recent chats, eight visible and the rest in a collapsible "Hidden" group. Account menu at the bottom. |
 | Conversation column | up to `--column-width` | Top bar with the chat switcher, Share, and the rail toggle. Connection banner. The thread. The composer dock with the subagent chip. When no agent is loaded and the connection failed, the thread area shows the connect empty state instead. |
-| Composer | `--column-width` | Attach, a growing text box, voice (not yet available), and Send. Send turns into Stop while a run works. Files drop anywhere on the column. |
+| Composer | `--column-width` | Attach, a growing text box, voice (not yet available), and Send. Send turns into Stop while a run works. Files drop anywhere on the column. Pending image files show as removable thumbnails above the row; other files stay chips. |
 | Right rail | `--right-rail-width` | Agent header and four tabs: **Activity** (runs, background runs, recent subagents, approvals, upcoming routines), **Library** (files shared in the chat, filtered by media or file), **Subagents** (the chat's subagents, or one subagent's conversation), and **Runs** (all background runs, or one run's terminal). Below 1100 px wide it floats over the conversation. |
 | Command palette | `--palette-width` | Opens with Ctrl+K or ⌘K. Search agents, chats, and settings. Arrow keys move, Enter opens, Esc closes. |
 | Settings | `--modal-width` by `--modal-height` | Sections on the left (General, Connection, Runs, Usage). General has theme, accent, and runtime versions. Connection has the Gateway URL, the token, optional Cloudflare Access Client ID and Client Secret, Test connection, Save, and the live status. Runs has where runs live (this computer or over ssh), the ssh host, the tmux session, the runs folder, and Save. |
@@ -270,6 +273,9 @@ These do not change with the theme.
 | Component | Radix primitive | States and behavior |
 | --- | --- | --- |
 | Message bubble | none | User bubbles sit on the right, filled. Assistant bubbles sit on the left. Sending is dimmed, failed shows "Not sent" with the reason, an error reply gets a danger tint, a streaming draft pulses an accent outline. Hovering or focusing a message shows its time and a copy button. |
+| Attachment chip | none | Non-image files (and images without a loadable URL) show as a chip: type icon, truncated name (`--attachment-name-max`), and size. Removable chips in the composer add a close control. |
+| Image thumbnail | none (button) | Image attachments with a loadable URL (`http(s)`, `data:`, `blob:`) render a `--size-thumb` (messages) or `--size-thumb-sm` (composer) rounded preview, lazy-loaded, with name and size under or beside it. Broken loads fall back to the chip look. Activate to open the image lightbox for that gallery. |
+| Image lightbox | Dialog | Full-viewport scrim over the conversation. Shows the current image fitted by default; Zoom toggles a closer view. ←/→ move between images in the open gallery, Esc closes. Toolbar: previous, next, fit/zoom, download, copy, close. Caption shows name, size, and alt text when present. |
 | Day stamp | none | Above the first message, after a gap of 30 minutes, and at each new day: "Today 9:00 AM", "Yesterday", a weekday within a week, then a date. |
 | NEW divider | none | Above the first message that arrived since you last read the chat. The thread opens a third of the way above it. |
 | Event line | none | Centered muted line for system events, such as a handoff to another agent or "Stopped". |

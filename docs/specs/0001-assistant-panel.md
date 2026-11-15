@@ -79,6 +79,9 @@ OpenClaw multi-agent(에이전트마다 workspace, `AGENTS.md`, 세션 저장소
 
 - 드래그 앤 드롭 또는 붙여넣기로 첨부해요. 파일은 main 프로세스가 Gateway로 올려요.
 - 크기 제한은 Gateway와 맞춰 20MB예요. Cloudflare 요청 본문 100MB 제한(PRODUCT.md §5.1)보다 작게 둬요.
+- 이미지 첨부는 전송 전 입력창과 보낸·받은 메시지에 썸네일로 보여 줘요. 이름과 크기를 함께 적고, 이미지가 깨지면 아이콘·이름 폴백으로 바꿔요. `loading="lazy"`로 불러와요.
+- Gateway가 노출하는 미리보기 소스를 붙어요: content 블록의 base64/`data:` URL, `http(s)` URL, 그리고 `__openclaw.media`·미디어 노트의 경로. `media://`처럼 브라우저가 직접 열 수 없는 참조는 메타데이터(이름·크기·MIME)만 칩으로 남기고, 로드 가능한 URL이 있을 때만 썸네일을 그려요.
+- 썸네일을 누르면 Radix Dialog 라이트박스가 열려요. Esc로 닫고, 같은 메시지(또는 입력창)의 이미지끼리는 ←/→로 옮겨요. 맞춤(fit)·확대(zoom), 다운로드, 복사, alt 텍스트를 제공해요.
 
 ### 에이전트 상태
 
