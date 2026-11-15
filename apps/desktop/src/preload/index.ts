@@ -9,11 +9,11 @@ import { APPROVALS_CHANNELS, type ApprovalsSnapshot } from '../shared/approvals'
 import type { MaruBridge } from '../shared/bridge'
 import { CONNECTION_CHANNELS, type ConnectionApi, type ConnectionView } from '../shared/connection'
 import { MEMORY_CHANNELS, type MemoryApi, type MemorySaveInput } from '../shared/memory'
-import { RUNS_CHANNEL, type RunId, type RunsApi } from '../shared/runs'
+import { RUNS_CHANNEL, type RunsApi, type SessionKey } from '../shared/runs'
 
-function subscribe<T>(channel: string, id: RunId, callback: (value: T) => void): () => void {
-  const listener = (_event: IpcRendererEvent, runId: unknown, value: T) => {
-    if (runId === id) callback(value)
+function subscribe<T>(channel: string, key: SessionKey, callback: (value: T) => void): () => void {
+  const listener = (_event: IpcRendererEvent, from: unknown, value: T) => {
+    if (from === key) callback(value)
   }
   ipcRenderer.on(channel, listener)
   return () => ipcRenderer.removeListener(channel, listener)
@@ -21,19 +21,24 @@ function subscribe<T>(channel: string, id: RunId, callback: (value: T) => void):
 
 const runs: RunsApi = {
   list: () => ipcRenderer.invoke(RUNS_CHANNEL.list),
-  attach: (id, cols, rows) => ipcRenderer.invoke(RUNS_CHANNEL.attach, id, cols, rows),
-  detach: (id) => ipcRenderer.send(RUNS_CHANNEL.detach, id),
-  input: (id, data) => ipcRenderer.send(RUNS_CHANNEL.input, id, data),
-  resize: (id, cols, rows) => ipcRenderer.send(RUNS_CHANNEL.resize, id, cols, rows),
-  scroll: (id, lines) => ipcRenderer.send(RUNS_CHANNEL.scroll, id, lines),
-  stop: (id) => ipcRenderer.invoke(RUNS_CHANNEL.stop, id),
-  setControl: (id, control) => ipcRenderer.invoke(RUNS_CHANNEL.control, id, control),
+  attach: (key, cols, rows) => ipcRenderer.invoke(RUNS_CHANNEL.attach, key, cols, rows),
+  detach: (key) => ipcRenderer.send(RUNS_CHANNEL.detach, key),
+  input: (key, data) => ipcRenderer.send(RUNS_CHANNEL.input, key, data),
+  resize: (key, cols, rows) => ipcRenderer.send(RUNS_CHANNEL.resize, key, cols, rows),
+  scroll: (key, lines) => ipcRenderer.send(RUNS_CHANNEL.scroll, key, lines),
+  stop: (key) => ipcRenderer.invoke(RUNS_CHANNEL.stop, key),
+  setControl: (key, control) => ipcRenderer.invoke(RUNS_CHANNEL.control, key, control),
   settings: () => ipcRenderer.invoke(RUNS_CHANNEL.settings),
   saveSettings: (settings) => ipcRenderer.invoke(RUNS_CHANNEL.saveSettings, settings),
+  capabilities: (location) => ipcRenderer.invoke(RUNS_CHANNEL.capabilities, location),
+  openTerminal: (input) => ipcRenderer.invoke(RUNS_CHANNEL.openTerminal, input),
+  closeTerminal: (key) => ipcRenderer.invoke(RUNS_CHANNEL.closeTerminal, key),
+  launch: (input) => ipcRenderer.invoke(RUNS_CHANNEL.launch, input),
+  nodeStatus: () => ipcRenderer.invoke(RUNS_CHANNEL.nodeStatus),
   copy: (text) => ipcRenderer.invoke(RUNS_CHANNEL.copy, text),
   readClipboard: () => ipcRenderer.invoke(RUNS_CHANNEL.readClipboard),
-  onData: (id, callback) => subscribe(RUNS_CHANNEL.data, id, callback),
-  onStatus: (id, callback) => subscribe(RUNS_CHANNEL.status, id, callback),
+  onData: (key, callback) => subscribe(RUNS_CHANNEL.data, key, callback),
+  onStatus: (key, callback) => subscribe(RUNS_CHANNEL.status, key, callback),
 }
 
 const assistant: AssistantApi = {
@@ -47,12 +52,12 @@ const assistant: AssistantApi = {
     ipcRenderer.invoke(ASSISTANT_CHANNELS.patchSession, sessionKey, patch),
   react: (input) => ipcRenderer.invoke(ASSISTANT_CHANNELS.react, input),
   listReactions: (sessionKey) => ipcRenderer.invoke(ASSISTANT_CHANNELS.listReactions, sessionKey),
-  setRoutineEnabled: (id, enabled) =>
+  setRoutineEnabled: (key, enabled) =>
     ipcRenderer.invoke(ASSISTANT_CHANNELS.setRoutineEnabled, id, enabled),
-  updateRoutineSchedule: (id, schedule) =>
+  updateRoutineSchedule: (key, schedule) =>
     ipcRenderer.invoke(ASSISTANT_CHANNELS.updateRoutineSchedule, id, schedule),
-  runRoutine: (id) => ipcRenderer.invoke(ASSISTANT_CHANNELS.runRoutine, id),
-  openRoutineSession: (id) => ipcRenderer.invoke(ASSISTANT_CHANNELS.openRoutineSession, id),
+  runRoutine: (key) => ipcRenderer.invoke(ASSISTANT_CHANNELS.runRoutine, id),
+  openRoutineSession: (key) => ipcRenderer.invoke(ASSISTANT_CHANNELS.openRoutineSession, id),
   requestScopeUpgrade: () => ipcRenderer.invoke(ASSISTANT_CHANNELS.requestScopeUpgrade),
   subscribe: (listener) => {
     const handler = (_event: IpcRendererEvent, push: AssistantPush) => listener(push)
@@ -116,7 +121,7 @@ const bridge: MaruBridge = {
         ipcRenderer.removeListener(APPROVALS_CHANNELS.changed, forward)
       }
     },
-    resolve: (id, decision) => ipcRenderer.invoke(APPROVALS_CHANNELS.resolve, id, decision),
+    resolve: (key, decision) => ipcRenderer.invoke(APPROVALS_CHANNELS.resolve, id, decision),
   },
 }
 
