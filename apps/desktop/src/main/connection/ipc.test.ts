@@ -1,7 +1,8 @@
 import type { BrowserWindow, IpcMain } from 'electron'
 import { describe, expect, it } from 'vitest'
 import { CONNECTION_CHANNELS } from '../../shared/connection'
-import { loadConnectionConfig, type SettingsFile } from './config'
+import { loadConnectionConfig, type SecretBox, type SettingsFile } from './config'
+import { loadDeviceRegistry } from './device'
 import { registerConnectionIpc } from './ipc'
 import type { ProbeBridge } from './probe'
 
@@ -23,16 +24,21 @@ async function setup() {
   const window = { isDestroyed: () => false, webContents } as unknown as BrowserWindow
   let text: string | null = null
   const file: SettingsFile = { read: () => text, write: (next) => (text = next) }
+  const secrets: SecretBox = {
+    isAsyncEncryptionAvailable: async () => true,
+    encryptStringAsync: async (plain) => Buffer.from(Buffer.from(plain).map((byte) => byte ^ 0x5a)),
+    decryptStringAsync: async (sealed) => ({
+      result: Buffer.from(sealed.map((byte) => byte ^ 0x5a)).toString(),
+    }),
+  }
+  let deviceText: string | null = null
+  const devices = await loadDeviceRegistry({
+    file: { read: () => deviceText, write: (next) => (deviceText = next) },
+    secrets,
+  })
   const connection = await loadConnectionConfig({
     file,
-    secrets: {
-      isAsyncEncryptionAvailable: async () => true,
-      encryptStringAsync: async (plain) =>
-        Buffer.from(Buffer.from(plain).map((byte) => byte ^ 0x5a)),
-      decryptStringAsync: async (sealed) => ({
-        result: Buffer.from(sealed.map((byte) => byte ^ 0x5a)).toString(),
-      }),
-    },
+    secrets,
     env: {},
     readOpenclawConfig: () => JSON.stringify({ gateway: { auth: { token: LOCAL_TOKEN } } }),
   })
@@ -44,6 +50,7 @@ async function setup() {
   const dispose = registerConnectionIpc({
     ipc,
     connection,
+    devices,
     getWindow: () => window,
     createProbeBridge: (config) => {
       probed.push(config)

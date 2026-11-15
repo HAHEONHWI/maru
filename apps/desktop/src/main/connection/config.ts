@@ -14,13 +14,14 @@ import {
   type TokenChange,
 } from '../../shared/connection'
 
-/** `source` names where the token came from, or where the URL came from when there is no token. */
-export type GatewayConfig = {
+export type GatewayTarget = {
   url: string
   token: string | undefined
   cloudflareAccess: CloudflareAccessCredentials | undefined
-  source: ConnectionSource
 }
+
+/** `source` names where the token came from, or where the URL came from when there is no token. */
+export type GatewayConfig = GatewayTarget & { source: ConnectionSource }
 
 /** The subset of Electron's safeStorage this module uses. */
 export type SecretBox = {
@@ -61,11 +62,7 @@ export type ConnectionConfig = {
   current(): GatewayConfig
   view(): ConnectionView
   /** The URL and secrets a save of this draft would use. A kept secret never follows a new URL unless it was saved. */
-  draftConfig(draft: ConnectionDraft): {
-    url: string
-    token: string | undefined
-    cloudflareAccess: CloudflareAccessCredentials | undefined
-  }
+  draftConfig(draft: ConnectionDraft): GatewayTarget
   save(draft: ConnectionDraft): Promise<SaveResult>
   setStatus(status: ConnectionState): void
   /** Fires after every save, so saving also retries the connection. */

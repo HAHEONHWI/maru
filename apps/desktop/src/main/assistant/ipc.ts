@@ -1,7 +1,8 @@
-import { createNodeBridge } from '@chaeyn/maru-openclaw-bridge'
 import { ipcMain, Notification, type BrowserWindow } from 'electron'
 import { ASSISTANT_CHANNELS, type AssistantPush } from '../../shared/assistant'
 import type { ConnectionConfig } from '../connection/config'
+import type { DeviceRegistry } from '../connection/device'
+import { openGatewayBridge } from '../connection/gateway'
 import { parseSendInput } from './parse'
 import { createAssistantService, type AssistantService } from './service'
 import type { Notice } from './state'
@@ -9,6 +10,7 @@ import type { Notice } from './state'
 export function startAssistant(
   getWindow: () => BrowserWindow | null,
   connection: ConnectionConfig,
+  devices: DeviceRegistry,
 ): AssistantService {
   const liveWindow = () => {
     const window = getWindow()
@@ -38,10 +40,7 @@ export function startAssistant(
   }
 
   const service = createAssistantService({
-    createBridge: () => {
-      const { url, token, cloudflareAccess } = connection.current()
-      return createNodeBridge({ url, token, cloudflareAccess })
-    },
+    createBridge: () => openGatewayBridge(connection.current(), devices),
     clock: {
       now: Date.now,
       setTimeout: (callback, ms) => {

@@ -1,8 +1,10 @@
-import { createNodeBridge, type Bridge } from '@chaeyn/maru-openclaw-bridge'
+import type { Bridge } from '@chaeyn/maru-openclaw-bridge'
 import { app, ipcMain, Notification, type BrowserWindow } from 'electron'
 import { join } from 'node:path'
 import { APPROVALS_CHANNELS, type ApprovalRequest } from '../../shared/approvals'
-import type { ConnectionConfig, GatewayConfig } from '../connection/config'
+import type { ConnectionConfig, GatewayTarget } from '../connection/config'
+import type { DeviceRegistry } from '../connection/device'
+import { openGatewayBridge } from '../connection/gateway'
 import { createFileAudit } from './audit'
 import { createApprovalsService, type ApprovalsBridge, type ApprovalsService } from './service'
 
@@ -19,13 +21,16 @@ function unavailableBridge(reason: string): ApprovalsBridge {
   }
 }
 
-function openBridge({ url, token, cloudflareAccess }: GatewayConfig): {
+function openBridge(
+  target: GatewayTarget,
+  devices: DeviceRegistry,
+): {
   bridge: ApprovalsBridge
   close: () => Promise<void>
 } {
   let bridge: Bridge
   try {
-    bridge = createNodeBridge({ url, token, cloudflareAccess })
+    bridge = openGatewayBridge(target, devices)
   } catch (error) {
     const reason = error instanceof Error ? error.message : String(error)
     return { bridge: unavailableBridge(reason), close: () => Promise.resolve() }
@@ -44,6 +49,7 @@ function notificationBody(request: ApprovalRequest): string {
 export function startApprovals(
   mainWindow: () => BrowserWindow | null,
   connection: ConnectionConfig,
+  devices: DeviceRegistry,
 ): () => Promise<void> {
   const writeAudit = createFileAudit(join(app.getPath('userData'), 'approvals-audit.jsonl'))
   // Electron drops click handlers of notifications that get garbage collected.
@@ -67,7 +73,7 @@ export function startApprovals(
   }
 
   const open = (): { service: ApprovalsService; close: () => Promise<void> } => {
-    const { bridge, close } = openBridge(connection.current())
+    const { bridge, close } = openBridge(connection.current(), devices)
     const service = createApprovalsService({
       bridge,
       audit: (record) => {

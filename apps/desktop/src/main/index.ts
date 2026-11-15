@@ -4,6 +4,7 @@ import { registerRuns } from './runs'
 import { startAssistant } from './assistant/ipc'
 import { startApprovals } from './approvals/connect'
 import { loadConnectionConfig, readOpenclawConfig, settingsFile } from './connection/config'
+import { loadDeviceRegistry } from './connection/device'
 import { registerConnectionIpc } from './connection/ipc'
 import { mainWindowOptions } from './window'
 
@@ -40,8 +41,14 @@ void app.whenReady().then(async () => {
   session.defaultSession.setPermissionRequestHandler((_webContents, _permission, callback) =>
     callback(false),
   )
+  const userData = app.getPath('userData')
+  const devices = await loadDeviceRegistry({
+    file: settingsFile(join(userData, 'gateway-device.json')),
+    secrets: safeStorage,
+    log: (message) => console.warn(`[device] ${message}`),
+  })
   const connection = await loadConnectionConfig({
-    file: settingsFile(join(app.getPath('userData'), 'gateway-connection.json')),
+    file: settingsFile(join(userData, 'gateway-connection.json')),
     secrets: safeStorage,
     env: process.env,
     readOpenclawConfig,
@@ -50,13 +57,18 @@ void app.whenReady().then(async () => {
   const stopConnectionIpc = registerConnectionIpc({
     ipc: ipcMain,
     connection,
+    devices,
     getWindow: () => mainWindow,
   })
   app.on('will-quit', stopConnectionIpc)
   createMainWindow()
-  const assistant = startAssistant(() => mainWindow, connection)
+  const assistant = startAssistant(() => mainWindow, connection, devices)
   app.on('before-quit', () => void assistant.close())
-  const stopApprovals = startApprovals(() => BrowserWindow.getAllWindows()[0] ?? null, connection)
+  const stopApprovals = startApprovals(
+    () => BrowserWindow.getAllWindows()[0] ?? null,
+    connection,
+    devices,
+  )
   app.on('will-quit', () => void stopApprovals())
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) createMainWindow()

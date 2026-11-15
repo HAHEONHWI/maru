@@ -1,5 +1,3 @@
-import { createNodeBridge } from '@chaeyn/maru-openclaw-bridge'
-import type { CloudflareAccessCredentials } from '@chaeyn/maru-openclaw-bridge'
 import type { BrowserWindow, IpcMain } from 'electron'
 import {
   CONNECTION_CHANNELS,
@@ -9,22 +7,19 @@ import {
   type TestResult,
   type TokenChange,
 } from '../../shared/connection'
-import type { ConnectionConfig } from './config'
+import type { ConnectionConfig, GatewayTarget } from './config'
+import type { DeviceRegistry } from './device'
+import { openGatewayBridge } from './gateway'
 import { probeGateway, type ProbeBridge } from './probe'
 
 type IpcMainLike = Pick<IpcMain, 'handle' | 'removeHandler'>
 
-export type ProbeConfig = {
-  url: string
-  token: string | undefined
-  cloudflareAccess: CloudflareAccessCredentials | undefined
-}
-
 export type ConnectionIpcDeps = {
   ipc: IpcMainLike
   connection: ConnectionConfig
+  devices: DeviceRegistry
   getWindow: () => BrowserWindow | null
-  createProbeBridge?: (config: ProbeConfig) => ProbeBridge
+  createProbeBridge?: (config: GatewayTarget) => ProbeBridge
 }
 
 function parseTokenChange(raw: unknown): TokenChange | null {
@@ -67,9 +62,9 @@ const INVALID_DRAFT = 'The connection settings are incomplete.'
 export function registerConnectionIpc({
   ipc,
   connection,
+  devices,
   getWindow,
-  createProbeBridge = ({ url, token, cloudflareAccess }) =>
-    createNodeBridge({ url, token, cloudflareAccess }),
+  createProbeBridge = (config) => openGatewayBridge(config, devices),
 }: ConnectionIpcDeps): () => void {
   const fromWindow = (sender: unknown) => {
     const window = getWindow()
