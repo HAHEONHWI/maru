@@ -3,6 +3,7 @@ import type { RunsApi } from './runs'
 import type { AssistantApi } from './assistant'
 import type { ApprovalsApi } from './approvals'
 import type { ConnectionApi } from './connection'
+import type { MemoryApi } from './memory'
 
 export interface MaruBridge {
   readonly platform: string
@@ -15,5 +16,6 @@ export interface MaruBridge {
   readonly assistant: AssistantApi
   readonly approvals: ApprovalsApi
   readonly connection: ConnectionApi
+  readonly memory: MemoryApi
   readonly agentAppearance: AgentAppearanceApi
 }

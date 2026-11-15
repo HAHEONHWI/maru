@@ -27,6 +27,8 @@ import {
   type AssistantState,
   type RailTab,
 } from './store'
+import { MemoryPanel } from './MemoryPanel'
+import { PanelResizeHandle } from './PanelResizeHandle'
 import { SubagentList } from './Subagents'
 import { SubagentsPanel } from './SubagentsPanel'
 import { IconButton } from './ui'
@@ -36,6 +38,7 @@ const TABS: { id: RailTab; label: string }[] = [
   { id: 'library', label: 'Library' },
   { id: 'subagents', label: 'Subagents' },
   { id: 'runs', label: 'Runs' },
+  { id: 'memory', label: 'Memory' },
 ]
 
 function isRailTab(value: string): value is RailTab {
@@ -375,7 +378,23 @@ function RailAgentHeader({ agent }: { agent: Agent }) {
   )
 }
 
-export function RightRail() {
+type ResizeProps = {
+  width: number
+  widthMin: number
+  widthMax: number
+  onWidthChange(width: number): void
+  onWidthReset(): void
+  onResizeDragChange(dragging: boolean): void
+}
+
+export function RightRail({
+  width,
+  widthMin,
+  widthMax,
+  onWidthChange,
+  onWidthReset,
+  onResizeDragChange,
+}: ResizeProps) {
   const { store, hasApprovals } = useAssistant()
   const state = useAssistantState()
   const agent = selectCurrentAgent(state)
@@ -387,6 +406,17 @@ export function RightRail() {
 
   return (
     <aside className="right-rail" aria-label="Agent activity">
+      <PanelResizeHandle
+        label="Resize activity panel"
+        edge="start"
+        value={width}
+        min={widthMin}
+        max={widthMax}
+        direction={-1}
+        onChange={onWidthChange}
+        onReset={onWidthReset}
+        onDragChange={onResizeDragChange}
+      />
       <header className="rail-header">
         {agent ? (
           <RailAgentHeader agent={agent} />
@@ -412,7 +442,7 @@ export function RightRail() {
         value={state.rail.tab}
         onValueChange={(tab) => isRailTab(tab) && store.dispatch({ type: 'rail-tab', tab })}
       >
-        <Tabs.List className="tabs" aria-label="Activity, library, subagents, and background runs">
+        <Tabs.List className="tabs" aria-label="Activity, library, subagents, runs, and memory">
           {TABS.map((tab) => (
             <Tabs.Trigger key={tab.id} value={tab.id} className="tab">
               {tab.label}
@@ -436,6 +466,9 @@ export function RightRail() {
         </Tabs.Content>
         <Tabs.Content value="runs" className="rail-panel">
           <RunsPanel />
+        </Tabs.Content>
+        <Tabs.Content value="memory" className="rail-scroll">
+          <MemoryPanel />
         </Tabs.Content>
       </Tabs.Root>
     </aside>

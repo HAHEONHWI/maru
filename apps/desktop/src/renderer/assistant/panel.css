@@ -373,6 +373,7 @@
 /* Sidebar */
 
 .sidebar {
+  position: relative;
   display: flex;
   flex-direction: column;
   flex-shrink: 0;
@@ -381,6 +382,40 @@
   border-right: var(--hairline) solid var(--border);
   background: var(--bg-sidebar);
   transition: width var(--duration) var(--easing);
+}
+
+.assistant[data-resizing='true'] .sidebar,
+.assistant[data-resizing='true'] .right-rail {
+  transition: none;
+}
+
+.panel-resize-handle {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  z-index: 2;
+  width: 6px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  cursor: col-resize;
+  touch-action: none;
+  user-select: none;
+}
+
+.panel-resize-handle[data-edge='end'] {
+  right: -3px;
+}
+
+.panel-resize-handle[data-edge='start'] {
+  left: -3px;
+}
+
+.panel-resize-handle:hover,
+.panel-resize-handle:focus-visible,
+.assistant[data-resizing='true'] .panel-resize-handle:active {
+  background: var(--accent-line);
 }
 
 .sidebar-scroll {
@@ -1797,6 +1832,7 @@
 /* Right rail */
 
 .right-rail {
+  position: relative;
   display: flex;
   flex-direction: column;
   flex-shrink: 0;
@@ -1804,6 +1840,7 @@
   min-height: 0;
   border-left: var(--hairline) solid var(--border);
   background: var(--bg-sidebar);
+  transition: width var(--duration) var(--easing);
 }
 
 .rail-header {
@@ -2794,6 +2831,149 @@
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
   }
+}
+
+/* Memory tab (profile + durable notes + recent journal) */
+
+.memory-panel {
+  padding-bottom: var(--space-4);
+}
+
+.memory-banner {
+  margin: 0;
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-md);
+  background: color-mix(in srgb, var(--warning) 12%, var(--surface));
+  box-shadow: inset 0 0 0 var(--hairline) color-mix(in srgb, var(--warning) 35%, var(--border));
+  color: var(--text);
+  font-size: var(--text-sm);
+  line-height: var(--leading-tight);
+}
+
+.memory-file {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-3);
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+  box-shadow: inset 0 0 0 var(--hairline) var(--border);
+}
+
+.memory-file-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+
+.memory-file-header .rail-card-title {
+  margin-bottom: 0;
+}
+
+.memory-missing {
+  margin-left: var(--space-1);
+  color: var(--text-faint);
+  font-weight: var(--weight-regular);
+  letter-spacing: 0;
+  text-transform: none;
+}
+
+.memory-editor {
+  width: 100%;
+  min-height: 140px;
+  padding: var(--space-2);
+  border: var(--hairline) solid var(--border-strong);
+  border-radius: var(--radius-md);
+  background: var(--surface-sunken);
+  color: var(--text);
+  font-family: var(--font-mono);
+  font-size: var(--text-sm);
+  line-height: var(--leading);
+  resize: vertical;
+}
+
+.memory-editor:focus-visible {
+  outline: var(--focus-ring-width) solid var(--accent-line);
+  outline-offset: var(--focus-ring-offset);
+}
+
+.memory-preview {
+  max-height: 220px;
+  overflow: auto;
+  padding: var(--space-1) 0;
+  font-size: var(--text-sm);
+}
+
+.memory-preview .markdown {
+  font-size: var(--text-sm);
+}
+
+.memory-file-footer {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.memory-note {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+}
+
+.memory-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--space-2);
+}
+
+.memory-journals {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.memory-journal-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  width: 100%;
+  padding: var(--space-1) 0;
+  color: var(--text);
+  font-size: var(--text-sm);
+  font-weight: var(--weight-medium);
+  text-align: left;
+}
+
+.memory-journal-toggle:hover {
+  color: var(--accent-text);
+}
+
+.memory-dialog {
+  width: min(360px, calc(100vw - 32px));
+  padding: var(--space-5);
+  border-radius: var(--radius-lg);
+  background: var(--surface-overlay);
+  box-shadow: var(--shadow-lg);
+}
+
+.memory-dialog-title {
+  margin: 0 0 var(--space-2);
+  font-size: var(--text-lg);
+  font-weight: var(--weight-semibold);
+}
+
+.memory-dialog-description {
+  margin: 0 0 var(--space-4);
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+  line-height: var(--leading);
+}
+
+.memory-dialog-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--space-2);
 }
 
 /* Buttons and fields shared by settings forms and empty states */
