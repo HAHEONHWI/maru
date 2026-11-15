@@ -117,12 +117,9 @@ describe('loadAgentMemory', () => {
       'memory/2030-01-10.md',
       'memory/2030-01-03.md',
     ])
-    expect(bridge.requests.filter((r) => r.method === 'agents.files.get').map((r) => r.params.name)).toEqual([
-      'USER.md',
-      'MEMORY.md',
-      'memory/2030-01-10.md',
-      'memory/2030-01-03.md',
-    ])
+    expect(
+      bridge.requests.filter((r) => r.method === 'agents.files.get').map((r) => r.params.name),
+    ).toEqual(['USER.md', 'MEMORY.md', 'memory/2030-01-10.md', 'memory/2030-01-03.md'])
   })
 
   it('marks the snapshot read-only when write scope is missing', async () => {
@@ -151,7 +148,12 @@ describe('saveAgentMemory', () => {
           content: '- new note',
           expectedHash: HASH_A,
         })
-        return { ok: true, agentId: 'chief', workspace: '/ws', file: file('MEMORY.md', '- new note', HASH_B) }
+        return {
+          ok: true,
+          agentId: 'chief',
+          workspace: '/ws',
+          file: file('MEMORY.md', '- new note', HASH_B),
+        }
       },
     })
     const result = await saveAgentMemory(
@@ -197,7 +199,12 @@ describe('saveAgentMemory', () => {
       'agents.files.set': (params) => {
         expect(params.expectedMissing).toBe(true)
         expect(params.expectedHash).toBeUndefined()
-        return { ok: true, agentId: 'chief', workspace: '/ws', file: file('MEMORY.md', '- first', HASH_A) }
+        return {
+          ok: true,
+          agentId: 'chief',
+          workspace: '/ws',
+          file: file('MEMORY.md', '- first', HASH_A),
+        }
       },
     })
     const result = await saveAgentMemory(
@@ -224,7 +231,11 @@ describe('saveAgentMemory', () => {
       'agents.files.get': () => ({ file: file('USER.md', 'old', HASH_A) }),
       'agents.files.set': () => {
         throw Object.assign(new Error('forbidden'), {
-          details: { code: 'MISSING_SCOPE', missingScope: 'operator.admin', requiredScopes: ['operator.admin'] },
+          details: {
+            code: 'MISSING_SCOPE',
+            missingScope: 'operator.admin',
+            requiredScopes: ['operator.admin'],
+          },
         })
       },
     })

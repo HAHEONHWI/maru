@@ -2,6 +2,15 @@ import type { MemoryApi, MemoryFile, MemorySaveInput, MemorySnapshot } from '../
 
 const HASH = (n: number) => n.toString(16).padStart(64, '0')
 
+type MutableSnapshot = {
+  agentId: string
+  workspace: string | null
+  access: MemorySnapshot['access']
+  profile: MemoryFile
+  notes: MemoryFile
+  journals: MemoryFile[]
+}
+
 function file(name: string, kind: MemoryFile['kind'], content: string, hash: string): MemoryFile {
   return {
     name,
@@ -13,7 +22,7 @@ function file(name: string, kind: MemoryFile['kind'], content: string, hash: str
   }
 }
 
-const seeds: Record<string, MemorySnapshot> = {
+const seeds: Record<string, MutableSnapshot> = {
   chief: {
     agentId: 'chief',
     workspace: '/workspace/chief',
@@ -60,7 +69,7 @@ const seeds: Record<string, MemorySnapshot> = {
   },
 }
 
-function snapshotFor(agentId: string): MemorySnapshot {
+function snapshotFor(agentId: string): MutableSnapshot {
   const seeded = seeds[agentId]
   if (seeded) return structuredClone(seeded)
   return {
@@ -89,7 +98,7 @@ function snapshotFor(agentId: string): MemorySnapshot {
 
 /** Synthetic Gateway memory for browser preview / ?fake=1. */
 export function createFakeMemory(): MemoryApi {
-  const store = new Map<string, MemorySnapshot>()
+  const store = new Map<string, MutableSnapshot>()
 
   const get = (agentId: string) => {
     const existing = store.get(agentId)

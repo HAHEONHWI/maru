@@ -12,9 +12,7 @@ const now = Date.now()
 
 const index: AssistantIndex = {
   connection: { kind: 'connected', serverVersion: 'test' },
-  agents: [
-    { id: 'chief', name: 'Chief', emoji: null, isDefault: true, status: 'idle', unread: 0 },
-  ],
+  agents: [{ id: 'chief', name: 'Chief', emoji: null, isDefault: true, status: 'idle', unread: 0 }],
   sessions: [
     {
       key: 'agent:chief:main',
@@ -97,41 +95,38 @@ describe('MemoryPanel', () => {
   })
 
   it('shows a read-only reason when the Gateway scope cannot write', async () => {
+    const loaded = await createFakeMemory().load('chief')
+    if ('error' in loaded) throw new Error(loaded.error)
+    const reason =
+      'Read-only: the Gateway granted operator.write, but saving agent files needs operator.admin.'
     const snapshot: MemorySnapshot = {
-      ...(await createFakeMemory().load('chief')),
-      access: {
-        canWrite: false,
-        reason:
-          'Read-only: the Gateway granted operator.write, but saving agent files needs operator.admin.',
-      },
+      ...loaded,
+      access: { canWrite: false, reason },
     }
     const memory: MemoryApi = {
       load: vi.fn(async () => snapshot),
-      save: vi.fn(async () => ({
-        ok: false,
-        code: 'forbidden',
-        reason: snapshot.access.canWrite ? '' : snapshot.access.reason,
-      })),
+      save: vi.fn(async () => ({ ok: false as const, code: 'forbidden' as const, reason })),
     }
     await renderWithMemory(memory)
-    expect(
-      await screen.findByText(/saving agent files needs operator\.admin/i),
-    ).toBeTruthy()
-    const notes = screen.getByRole('heading', { name: /MEMORY\.md/ }).closest('section') as HTMLElement
+    expect(await screen.findByText(/saving agent files needs operator\.admin/i)).toBeTruthy()
+    const notes = screen
+      .getByRole('heading', { name: /MEMORY\.md/ })
+      .closest('section') as HTMLElement
     expect(
       (within(notes).getByRole('button', { name: 'Edit' }) as HTMLButtonElement).disabled,
     ).toBe(true)
   })
 
   it('reloads the file when the Gateway reports a conflict', async () => {
-    const base = await createFakeMemory().load('chief')
+    const loaded = await createFakeMemory().load('chief')
+    if ('error' in loaded) throw new Error(loaded.error)
     const memory: MemoryApi = {
-      load: vi.fn(async () => base),
+      load: vi.fn(async () => loaded),
       save: vi.fn(async () => ({
-        ok: false,
-        code: 'conflict',
+        ok: false as const,
+        code: 'conflict' as const,
         file: {
-          ...base.notes,
+          ...loaded.notes,
           content: '- Staging host is test-box. (2030-01-15)\n',
           hash: 'c'.repeat(64),
         },

@@ -23,14 +23,12 @@ function emptyDraft(content: string): Draft {
 function FileEditor({
   file,
   canWrite,
-  readOnlyReason,
   api,
   agentId,
   onReloaded,
 }: {
   file: MemoryFile
   canWrite: boolean
-  readOnlyReason: string | null
   api: MemoryApi
   agentId: string
   onReloaded: (next: MemoryFile) => void
@@ -38,10 +36,6 @@ function FileEditor({
   const container = usePortalContainer()
   const [draft, setDraft] = useState(() => emptyDraft(file.content))
   const dirty = draft.content !== file.content
-
-  useEffect(() => {
-    setDraft(emptyDraft(file.content))
-  }, [file.name, file.hash, file.content])
 
   const save = async () => {
     setDraft((current) => ({ ...current, saving: true, confirm: false, status: null }))
@@ -119,7 +113,6 @@ function FileEditor({
         </p>
       )}
       <footer className="memory-file-footer">
-        {readOnlyReason && <p className="memory-note">{readOnlyReason}</p>}
         {draft.status && (
           <p className="memory-note" role="status">
             {draft.status}
@@ -131,7 +124,9 @@ function FileEditor({
               type="button"
               className="text-button"
               disabled={!dirty || draft.saving}
-              onClick={() => setDraft((current) => ({ ...current, content: file.content, status: null }))}
+              onClick={() =>
+                setDraft((current) => ({ ...current, content: file.content, status: null }))
+              }
             >
               Reset
             </button>
@@ -230,48 +225,27 @@ function applyFile(snapshot: MemorySnapshot, file: MemoryFile): MemorySnapshot {
   }
 }
 
-export function MemoryPanel() {
-  const { memory: api } = useAssistant()
-  const state = useAssistantState()
-  const agent = selectCurrentAgent(state)
+function MemoryPanelBody({ agentId, api }: { agentId: string; api: MemoryApi }) {
   const [snapshot, setSnapshot] = useState<MemorySnapshot | null>(null)
   const [error, setError] = useState<string | null>(null)
-  const [loading, setLoading] = useState(false)
 
   useEffect(() => {
     let cancelled = false
-    if (!agent || !api) {
-      setSnapshot(null)
-      setError(null)
-      setLoading(false)
-      return
-    }
-    setLoading(true)
-    setError(null)
-    void api.load(agent.id).then((result) => {
+    void api.load(agentId).then((result) => {
       if (cancelled) return
-      setLoading(false)
       if ('error' in result) {
-        setSnapshot(null)
         setError(result.error)
+        setSnapshot(null)
         return
       }
       setSnapshot(result)
+      setError(null)
     })
     return () => {
       cancelled = true
     }
-  }, [agent?.id, api])
+  }, [agentId, api])
 
-  if (!agent) {
-    return <p className="rail-empty">Select an agent to view its profile and memory.</p>
-  }
-  if (!api) {
-    return <p className="rail-empty">Memory needs the desktop app.</p>
-  }
-  if (loading && !snapshot) {
-    return <p className="rail-empty">Loading memory…</p>
-  }
   if (error) {
     return (
       <p className="rail-empty" role="alert">
@@ -279,7 +253,9 @@ export function MemoryPanel() {
       </p>
     )
   }
-  if (!snapshot) return null
+  if (!snapshot) {
+    return <p className="rail-empty">Loading memory…</p>
+  }
 
   const canWrite = snapshot.access.canWrite
   const readOnlyReason = snapshot.access.canWrite ? null : snapshot.access.reason
@@ -294,18 +270,20 @@ export function MemoryPanel() {
       <FileEditor
         file={snapshot.profile}
         canWrite={canWrite}
-        readOnlyReason={null}
         api={api}
-        agentId={agent.id}
-        onReloaded={(file) => setSnapshot((current) => (current ? applyFile(current, file) : current))}
+        agentId={agentId}
+        onReloaded={(file) =>
+          setSnapshot((current) => (current ? applyFile(current, file) : current))
+        }
       />
       <FileEditor
         file={snapshot.notes}
         canWrite={canWrite}
-        readOnlyReason={null}
         api={api}
-        agentId={agent.id}
-        onReloaded={(file) => setSnapshot((current) => (current ? applyFile(current, file) : current))}
+        agentId={agentId}
+        onReloaded={(file) =>
+          setSnapshot((current) => (current ? applyFile(current, file) : current))
+        }
       />
       <section className="memory-file" aria-labelledby="memory-journals">
         <h3 className="rail-card-title" id="memory-journals">
@@ -316,4 +294,18 @@ export function MemoryPanel() {
       </section>
     </div>
   )
+}
+
+export function MemoryPanel() {
+  const { memory: api } = useAssistant()
+  const state = useAssistantState()
+  const agent = selectCurrentAgent(state)
+
+  if (!agent) {
+    return <p className="rail-empty">Select an agent to view its profile and memory.</p>
+  }
+  if (!api) {
+    return <p className="rail-empty">Memory needs the desktop app.</p>
+  }
+  return <MemoryPanelBody key={agent.id} agentId={agent.id} api={api} />
 }

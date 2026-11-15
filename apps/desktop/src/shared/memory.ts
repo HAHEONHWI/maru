@@ -20,8 +20,7 @@ export type MemoryFile = {
 }
 
 export type MemoryAccess =
-  | { readonly canWrite: true }
-  | { readonly canWrite: false; readonly reason: string }
+  { readonly canWrite: true } | { readonly canWrite: false; readonly reason: string }
 
 export type MemorySnapshot = {
   readonly agentId: string
@@ -59,10 +58,7 @@ export const MEMORY_CHANNELS = {
 export function memoryFileKind(name: string): MemoryFileKind | null {
   if (name === MEMORY_PROFILE_NAME) return 'profile'
   if (name === MEMORY_NOTES_NAME) return 'notes'
-  if (
-    name.startsWith(MEMORY_JOURNAL_PREFIX) &&
-    /^memory\/\d{4}-\d{2}-\d{2}\.md$/.test(name)
-  ) {
+  if (name.startsWith(MEMORY_JOURNAL_PREFIX) && /^memory\/\d{4}-\d{2}-\d{2}\.md$/.test(name)) {
     return 'journal'
   }
   return null
@@ -80,8 +76,7 @@ export function writeAccess(scopes: readonly string[]): MemoryAccess {
   if (scopes.includes('operator.read')) {
     return {
       canWrite: false,
-      reason:
-        'Read-only: this connection has operator.read only. Saving needs operator.admin.',
+      reason: 'Read-only: this connection has operator.read only. Saving needs operator.admin.',
     }
   }
   return {
