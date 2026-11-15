@@ -30,6 +30,33 @@ export type SecretBox = {
   decryptStringAsync(encrypted: Buffer): Promise<{ result: string }>
 }
 
+export const SECURE_STORAGE_DEADLINE_MS = 10_000
+
+function withDeadline<T>(promise: Promise<T>, ms: number, what: string): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const deadline = new Promise<never>((_resolve, reject) => {
+    timer = setTimeout(
+      () =>
+        reject(new Error(`secure storage did not answer within ${String(ms / 1000)} s (${what})`)),
+      ms,
+    )
+  })
+  return Promise.race([promise, deadline]).finally(() => clearTimeout(timer))
+}
+
+/**
+ * Bounds every secure storage call. On macOS each call waits for the Keychain, which can stall on a
+ * prompt nobody sees; a stall then reads as "unavailable" with a reason instead of a silent hang.
+ */
+export function boundedSecrets(secrets: SecretBox, ms = SECURE_STORAGE_DEADLINE_MS): SecretBox {
+  return {
+    isAsyncEncryptionAvailable: () =>
+      withDeadline(secrets.isAsyncEncryptionAvailable(), ms, 'availability check'),
+    encryptStringAsync: (plain) => withDeadline(secrets.encryptStringAsync(plain), ms, 'encrypt'),
+    decryptStringAsync: (sealed) => withDeadline(secrets.decryptStringAsync(sealed), ms, 'decrypt'),
+  }
+}
+
 export type SettingsFile = {
   read(): string | null
   write(text: string): void
@@ -226,7 +253,12 @@ async function loadSaved(deps: ConnectionConfigDeps, secure: boolean): Promise<S
 const INITIAL_STATUS: ConnectionState = { kind: 'connecting' }
 
 export async function loadConnectionConfig(deps: ConnectionConfigDeps): Promise<ConnectionConfig> {
-  const secure = await deps.secrets.isAsyncEncryptionAvailable()
+  const secure = await deps.secrets.isAsyncEncryptionAvailable().catch((error: unknown) => {
+    deps.log?.(
+      `secure storage is unavailable: ${error instanceof Error ? error.message : String(error)}`,
+    )
+    return false
+  })
   let saved = await loadSaved(deps, secure)
   let status = INITIAL_STATUS
   const configListeners = new Set<() => void>()

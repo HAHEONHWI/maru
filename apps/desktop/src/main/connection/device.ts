@@ -13,6 +13,8 @@ export type DeviceRegistry = {
   readonly deviceId: string
   /** False when the OS has no secure storage, so the identity lasts until Maru quits. */
   readonly persistent: boolean
+  /** Why the identity is kept only in memory, or null when it is saved. */
+  readonly unsavedReason: string | null
   forGateway(url: string): DeviceStore
 }
 
@@ -156,6 +158,7 @@ function createRegistry(
   identity: DeviceIdentity,
   saved: Saved | null,
   tokens: TokenTable,
+  unsavedReason: string | null = null,
 ): DeviceRegistry {
   const now = deps.now ?? Date.now
 
@@ -224,15 +227,19 @@ function createRegistry(
     }
   }
 
-  return { deviceId: identity.deviceId, persistent: saved !== null, forGateway }
+  return { deviceId: identity.deviceId, persistent: saved !== null, unsavedReason, forGateway }
 }
 
 export async function loadDeviceRegistry(deps: DeviceRegistryDeps): Promise<DeviceRegistry> {
-  if (!(await deps.secrets.isAsyncEncryptionAvailable())) {
+  const available = await deps.secrets
+    .isAsyncEncryptionAvailable()
+    .then((ok) => (ok ? null : 'secure storage is unavailable'))
+    .catch((error: unknown) => messageOf(error))
+  if (available !== null) {
     deps.log?.(
-      'secure storage is unavailable, so this device identity lasts until Maru quits and a remote Gateway asks for approval again next time',
+      `${available}, so this device identity lasts until Maru quits and a remote Gateway asks for approval again next time`,
     )
-    return createRegistry(deps, createDeviceIdentity(), null, new Map())
+    return createRegistry(deps, createDeviceIdentity(), null, new Map(), available)
   }
   const restored = await restore(deps)
   if (restored) return createRegistry(deps, restored.identity, restored.saved, restored.tokens)
@@ -246,9 +253,8 @@ export async function loadDeviceRegistry(deps: DeviceRegistryDeps): Promise<Devi
     deps.file.write(deviceFileText(identity, saved, {}))
     return createRegistry(deps, identity, saved, new Map())
   } catch (error) {
-    deps.log?.(
-      `the device identity could not be saved (${messageOf(error)}), so it lasts until Maru quits`,
-    )
-    return createRegistry(deps, identity, null, new Map())
+    const reason = `the device identity could not be saved: ${messageOf(error)}`
+    deps.log?.(`${reason}, so it lasts until Maru quits`)
+    return createRegistry(deps, identity, null, new Map(), reason)
   }
 }
