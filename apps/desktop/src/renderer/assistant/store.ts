@@ -389,12 +389,8 @@ export function selectActiveRun(state: AssistantState, sessionKey: string | null
   return runId ? (state.runs[runId] ?? null) : null
 }
 
-export function selectLatestRun(state: AssistantState, sessionKey: string): Run | null {
-  let latest: Run | null = null
-  for (const run of Object.values(state.runs)) {
-    if (run.sessionKey === sessionKey && (!latest || run.startedAt > latest.startedAt)) latest = run
-  }
-  return latest
+function selectSessionRuns(state: AssistantState, sessionKey: string): Run[] {
+  return Object.values(state.runs).filter((run) => run.sessionKey === sessionKey)
 }
 
 /** Subagents a session started, oldest first. */
@@ -440,7 +436,7 @@ function timelineFor(
   return buildTimeline({
     entries: [...delivered, ...(state.outbox[sessionKey] ?? [])],
     firstUnreadId: unreadId,
-    run: selectLatestRun(state, sessionKey),
+    runs: selectSessionRuns(state, sessionKey),
     draft: selectActiveRun(state, sessionKey),
     subagents: selectSubagents(state, sessionKey),
     now,

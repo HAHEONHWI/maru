@@ -91,31 +91,52 @@ export function firstUnreadId(messages: Message[], lastReadAt: number | null): s
   return index > 0 ? (messages[index]?.id ?? null) : null
 }
 
-/** A user message and everything the agent posted before the next one. */
-type Turn = { user: TimelineEntry | null; replies: TimelineEntry[] }
+/**
+ * A work item before layout. `at` is the index of the entry it sits in front of;
+ * `entries.length` puts it at the end.
+ */
+type Unit = { key: string; at: number; claims: Set<string>; work: Work; fromRun: boolean }
 
-function splitTurns(entries: TimelineEntry[]): Turn[] {
-  const turns: Turn[] = []
-  for (const entry of entries) {
-    const last = turns.at(-1)
-    if (entry.message.role === 'user') turns.push({ user: entry, replies: [] })
-    else if (last) last.replies.push(entry)
-    else turns.push({ user: null, replies: [entry] })
-  }
-  return turns
+const SPAWN_TITLE = 'Sub-agent '
+
+function isTool(entry: TimelineEntry | undefined): boolean {
+  return entry?.message.role === 'tool'
 }
 
-function turnStart(turn: Turn): number {
-  return turn.user ? turn.user.message.timestamp - CLOCK_SKEW_MS : -Infinity
+function isReply(entry: TimelineEntry | undefined): boolean {
+  return !!entry && entry.message.role !== 'user' && entry.message.role !== 'tool'
 }
 
-function subagentsByTurn(turns: Turn[], subagents: Subagent[]): Subagent[][] {
-  const byTurn = turns.map((): Subagent[] => [])
-  for (const subagent of subagents) {
-    const index = turns.findLastIndex((turn) => turnStart(turn) <= subagent.startedAt)
-    byTurn[Math.max(index, 0)]?.push(subagent)
+/**
+ * A turn is a user message and everything after it up to the next one. Turn -1 holds
+ * whatever comes before the first user message.
+ */
+class Turns {
+  private readonly starts: number[]
+
+  constructor(private readonly entries: TimelineEntry[]) {
+    this.starts = entries.flatMap((entry, index) => (entry.message.role === 'user' ? [index] : []))
   }
-  return byTurn
+
+  /** The turn under way at `time`. */
+  at(time: number): number {
+    return this.starts.findLastIndex(
+      (index) => (this.entries[index]?.message.timestamp ?? 0) - CLOCK_SKEW_MS <= time,
+    )
+  }
+
+  /** The turn a unit sitting in front of entry `at` shows in. */
+  holding(at: number): number {
+    return this.starts.findLastIndex((start) => start < at)
+  }
+
+  /** The turn's first entry index and the index where it ends. */
+  range(turn: number): { from: number; to: number } {
+    return {
+      from: turn < 0 ? 0 : (this.starts[turn] ?? 0),
+      to: this.starts[turn + 1] ?? this.entries.length,
+    }
+  }
 }
 
 function toolStep(message: Message): RunStep {
@@ -131,56 +152,176 @@ function toolStep(message: Message): RunStep {
   }
 }
 
-/** A run that ended without steps or subagents leaves nothing worth a row. */
-function runWork(run: Run, subagents: Subagent[]): Work | null {
-  const { state, startedAt, endedAt, steps } = run
-  if (state !== 'running' && !steps.length && !subagents.length) return null
-  return { state, startedAt, endedAt, steps, subagents }
+/**
+ * A run sits where its first tool message is. Without one, it sits in front of the reply
+ * it produced: for a live run the first reply since it started (the saved reply can land
+ * before the run's final push), for a finished run the reply it ended with. With no such
+ * reply it closes its turn.
+ */
+function runUnit(run: Run, entries: TimelineEntry[], turns: Turns): Unit {
+  const claims = new Set(run.steps.map((step) => step.id))
+  let at = entries.findIndex((entry) => isTool(entry) && claims.has(entry.message.id))
+  if (at < 0) {
+    const { from, to } = turns.range(turns.at(run.startedAt))
+    const since =
+      (run.state === 'running' ? run.startedAt : (run.endedAt ?? run.startedAt)) - CLOCK_SKEW_MS
+    at = entries.findIndex(
+      (entry, index) =>
+        index >= from && index < to && isReply(entry) && entry.message.timestamp >= since,
+    )
+    if (at < 0) at = to
+  }
+  const { runId, state, startedAt, endedAt, steps } = run
+  const work: Work = { state, startedAt, endedAt, steps, subagents: [] }
+  return { key: `work-${runId}`, at, claims, work, fromRun: true }
 }
 
-function historyWork(turn: Turn, tools: Message[], subagents: Subagent[]): Work | null {
-  if (!tools.length && !subagents.length) return null
-  const running = subagents.some((subagent) => subagent.state === 'running')
-  const times = [
-    ...tools.map((tool) => tool.timestamp),
-    ...subagents.map((subagent) => subagent.endedAt ?? subagent.startedAt),
-  ]
-  const lastReply = turn.replies.at(-1)?.message.timestamp ?? 0
-  return {
-    state: running ? 'running' : 'done',
-    startedAt: turn.user?.message.timestamp ?? Math.min(...times),
-    endedAt: running ? null : Math.max(lastReply, ...times),
-    steps: tools.map(toolStep),
-    subagents,
+/** Saved tool messages that no known run covers, one unit per unbroken stretch. */
+function historyUnits(entries: TimelineEntry[], claimed: Set<string>): Unit[] {
+  const units: Unit[] = []
+  let stretch: Message[] = []
+  const close = (next: number) => {
+    const first = stretch[0]
+    const last = stretch.at(-1)
+    if (first && last) {
+      const reply = entries[next]
+      const endedAt = isReply(reply) ? (reply?.message.timestamp ?? 0) : last.timestamp
+      units.push({
+        key: `work-${first.id}`,
+        at: next - stretch.length,
+        claims: new Set(stretch.map((message) => message.id)),
+        work: {
+          state: 'done',
+          startedAt: first.timestamp,
+          endedAt,
+          steps: stretch.map(toolStep),
+          subagents: [],
+        },
+        fromRun: false,
+      })
+    }
+    stretch = []
   }
+  entries.forEach((entry, index) => {
+    if (isTool(entry) && !claimed.has(entry.message.id)) stretch.push(entry.message)
+    else close(index)
+  })
+  close(entries.length)
+  return units
 }
 
 /**
- * Lays out a transcript. Each turn's tool messages and subagents fold into one work item
- * under the user's message. The session's latest run stands in for that history in the
- * turn it answers, so live steps and saved tool messages never show twice.
+ * Matches a subagent to the step that spawned it, else to the latest work in its turn that
+ * began before it.
+ */
+function homeFor(subagent: Subagent, units: Unit[], turns: Turns): Unit | undefined {
+  const title = `${SPAWN_TITLE}${subagent.label}`
+  const turn = turns.at(subagent.startedAt)
+  return (
+    units.find((unit) => unit.work.steps.some((step) => step.title === title)) ??
+    units
+      .filter(
+        (unit) =>
+          turns.holding(unit.at) === turn &&
+          unit.work.startedAt - CLOCK_SKEW_MS <= subagent.startedAt,
+      )
+      .sort((a, b) => b.work.startedAt - a.work.startedAt)[0]
+  )
+}
+
+function placeSubagents(subagents: Subagent[], units: Unit[], turns: Turns): Unit[] {
+  const strays = new Map<number, Unit>()
+  for (const subagent of [...subagents].sort((a, b) => a.startedAt - b.startedAt)) {
+    const home = homeFor(subagent, units, turns)
+    if (home) {
+      home.work.subagents.push(subagent)
+      continue
+    }
+    const { to } = turns.range(turns.at(subagent.startedAt))
+    const stray = strays.get(to) ?? {
+      key: `work-${subagent.sessionKey}`,
+      at: to,
+      claims: new Set<string>(),
+      work: {
+        state: 'done',
+        startedAt: subagent.startedAt,
+        endedAt: null,
+        steps: [],
+        subagents: [],
+      },
+      fromRun: false,
+    }
+    stray.work.subagents.push(subagent)
+    strays.set(to, stray)
+  }
+  return [...units, ...strays.values()]
+}
+
+/** History work stays live while a subagent it started is still running. */
+function settle(unit: Unit): Unit {
+  if (unit.fromRun) return unit
+  const { work } = unit
+  const running = work.subagents.some((subagent) => subagent.state === 'running')
+  const ends = [
+    work.endedAt ?? work.startedAt,
+    ...work.subagents.map((subagent) => subagent.endedAt ?? subagent.startedAt),
+  ]
+  return {
+    ...unit,
+    work: {
+      ...work,
+      state: running ? 'running' : 'done',
+      endedAt: running ? null : Math.max(...ends),
+    },
+  }
+}
+
+/** A run that ended without steps or subagents leaves nothing worth a row. */
+function isEmpty({ work }: Unit): boolean {
+  return work.state !== 'running' && !work.steps.length && !work.subagents.length
+}
+
+/**
+ * Lays out a transcript with one work item per run. Live steps and saved tool messages share
+ * the tool call id, so a run claims its saved tool messages and nothing shows twice. Saved
+ * tool messages from runs the panel never saw group by unbroken stretch.
  */
 export function buildTimeline(input: {
   entries: TimelineEntry[]
   firstUnreadId: string | null
-  /** The session's most recent run, in any state. */
-  run: Run | null
+  /** The session's runs, in any state. */
+  runs: Run[]
   /** The run whose draft is still streaming. */
   draft: Run | null
   subagents: Subagent[]
   now: number
 }): TimelineItem[] {
+  const { entries } = input
   const items: TimelineItem[] = []
-  const turns = splitTurns(input.entries)
-  const subagents = subagentsByTurn(turns, input.subagents)
-  const lastTurn = turns.at(-1)
-  const run =
-    input.run &&
-    lastTurn &&
-    (input.run.state === 'running' || input.run.startedAt >= turnStart(lastTurn))
-      ? input.run
-      : null
+  const turns = new Turns(entries)
+  const runUnits = [...input.runs]
+    .sort((a, b) => a.startedAt - b.startedAt)
+    .map((run) => runUnit(run, entries, turns))
+  const claimed = new Set(runUnits.flatMap((unit) => [...unit.claims]))
+  const units = placeSubagents(
+    input.subagents,
+    [...runUnits, ...historyUnits(entries, claimed)],
+    turns,
+  )
+    .map(settle)
+    .filter((unit) => !isEmpty(unit))
+    .sort((a, b) => a.at - b.at || a.work.startedAt - b.work.startedAt)
   let previous: Message | undefined
+
+  const pushUnits = (index: number) => {
+    for (const unit of units) {
+      if (unit.at !== index) continue
+      if (input.firstUnreadId && unit.claims.has(input.firstUnreadId)) {
+        items.push({ kind: 'new-divider', key: `new-${input.firstUnreadId}` })
+      }
+      items.push({ kind: 'work', key: unit.key, work: unit.work })
+    }
+  }
 
   const pushMessage = ({ message, delivery }: TimelineEntry) => {
     if (message.id === input.firstUnreadId) {
@@ -201,26 +342,11 @@ export function buildTimeline(input: {
     previous = message
   }
 
-  turns.forEach((turn, index) => {
-    const tools = turn.replies.map((entry) => entry.message).filter((m) => m.role === 'tool')
-    const turnRun = turn === lastTurn ? run : null
-    const turnSubagents = subagents[index] ?? []
-    const work =
-      (turnRun && runWork(turnRun, turnSubagents)) ?? historyWork(turn, tools, turnSubagents)
-    const pushWork = () => {
-      if (!work) return
-      const unreadTool = tools.find((tool) => tool.id === input.firstUnreadId)
-      if (unreadTool) items.push({ kind: 'new-divider', key: `new-${unreadTool.id}` })
-      const anchor = turn.user?.message.id ?? tools[0]?.id ?? turnRun?.runId ?? String(index)
-      items.push({ kind: 'work', key: `work-${anchor}`, work })
-    }
-    if (turn.user) {
-      pushMessage(turn.user)
-      pushWork()
-    }
-    for (const reply of turn.replies) if (reply.message.role !== 'tool') pushMessage(reply)
-    if (!turn.user) pushWork()
+  entries.forEach((entry, index) => {
+    pushUnits(index)
+    if (!isTool(entry)) pushMessage(entry)
   })
+  pushUnits(entries.length)
   if (input.draft) {
     items.push({ kind: 'streaming-run', key: `run-${input.draft.runId}`, run: input.draft })
   }

@@ -17,15 +17,15 @@ const message = (id: string, role: Message['role'], timestamp: number): Message 
   tool: null,
 })
 
-const toolMessage = (id: string, timestamp: number): Message => ({
+const toolMessage = (id: string, timestamp: number, title = `Exec ${id}`): Message => ({
   ...message(id, 'tool', timestamp),
-  tool: { tool: 'exec', title: `Exec ${id}`, input: `echo ${id}`, output: id },
+  tool: { tool: 'exec', title, input: `echo ${id}`, output: id },
 })
 
-const step = (id: string): RunStep => ({
+const step = (id: string, title = `Exec ${id}`): RunStep => ({
   id,
   tool: 'exec',
-  title: `Exec ${id}`,
+  title,
   status: 'running',
   startedAt: 0,
   endedAt: null,
@@ -33,8 +33,8 @@ const step = (id: string): RunStep => ({
   output: null,
 })
 
-const run = (startedAt: number, extra: Partial<Run> = {}): Run => ({
-  runId: 'run-1',
+const run = (runId: string, startedAt: number, extra: Partial<Run> = {}): Run => ({
+  runId,
   sessionKey: 'agent:chief:main',
   agentId: 'chief',
   state: 'running',
@@ -61,12 +61,12 @@ const subagent = (key: string, startedAt: number): Subagent => ({
 const build = (
   messages: Message[],
   unread: string | null = null,
-  extra: { run?: Run; subagents?: Subagent[] } = {},
+  extra: { runs?: Run[]; subagents?: Subagent[] } = {},
 ) =>
   buildTimeline({
     entries: messages.map((m) => ({ message: m, delivery: { state: 'delivered' } })),
     firstUnreadId: unread,
-    run: extra.run ?? null,
+    runs: extra.runs ?? [],
     draft: null,
     subagents: extra.subagents ?? [],
     now,
@@ -148,7 +148,7 @@ describe('buildTimeline work items', () => {
     ])
     expect(works(items)[0]).toMatchObject({
       state: 'done',
-      startedAt: at(15, 10, 0, 0),
+      startedAt: at(15, 10, 0, 5),
       endedAt: at(15, 10, 0, 21),
     })
     expect(works(items)[0]?.steps).toMatchObject([
@@ -157,17 +157,117 @@ describe('buildTimeline work items', () => {
     ])
   })
 
-  it('shows the live run under the latest question in place of that turn’s saved tool messages', () => {
+  it('lets a run claim its saved tool messages by id so each step shows once', () => {
     const items = build(
       [
         message('u1', 'user', at(15, 9, 0)),
         toolMessage('old', at(15, 9, 1)),
         message('a1', 'assistant', at(15, 9, 2)),
         message('u2', 'user', at(15, 10, 0)),
-        toolMessage('saved', at(15, 10, 1)),
+        message('a2', 'assistant', at(15, 10, 0, 4)),
+        toolMessage('live-1', at(15, 10, 0, 4)),
       ],
       null,
-      { run: run(at(15, 10, 0, 1), { steps: [step('live-1'), step('live-2')] }) },
+      { runs: [run('run-2', at(15, 10, 0, 1), { steps: [step('live-1'), step('live-2')] })] },
+    )
+    expect(items.map(describeItem)).toEqual([
+      'stamp Today 9:00 AM',
+      'bubble u1',
+      'work',
+      'bubble a1',
+      'stamp Today 10:00 AM',
+      'bubble u2',
+      'bubble a2',
+      'work',
+    ])
+    const [history, live] = works(items)
+    expect(stepIds(history)).toEqual(['old'])
+    expect(live).toMatchObject({ state: 'running', endedAt: null })
+    expect(stepIds(live)).toEqual(['live-1', 'live-2'])
+  })
+
+  it('places a finished run in front of the reply it ended with', () => {
+    const items = build(
+      [message('u1', 'user', at(15, 9, 0)), message('a1', 'assistant', at(15, 9, 0, 30))],
+      null,
+      {
+        runs: [
+          run('run-1', at(15, 9, 0, 1), {
+            state: 'done',
+            endedAt: at(15, 9, 0, 29),
+            steps: [step('s1')],
+          }),
+        ],
+      },
+    )
+    expect(items.map(describeItem)).toEqual([
+      'stamp Today 9:00 AM',
+      'bubble u1',
+      'work',
+      'bubble a1',
+    ])
+  })
+
+  it('drops a finished run that has no steps or subagents', () => {
+    const items = build([message('u1', 'user', at(15, 9, 0))], null, {
+      runs: [run('run-1', at(15, 9, 0, 1), { state: 'done', endedAt: at(15, 9, 0, 30) })],
+    })
+    expect(items.map(describeItem)).toEqual(['stamp Today 9:00 AM', 'bubble u1'])
+  })
+
+  it('gives the wake-up run after a subagent finishes its own work item', () => {
+    const spawn = 'Sub-agent Price check A'
+    const items = build(
+      [
+        message('u1', 'user', at(15, 9, 0)),
+        message('a1', 'assistant', at(15, 9, 0, 3)),
+        toolMessage('spawn-1', at(15, 9, 0, 3), spawn),
+        message('a2', 'assistant', at(15, 9, 0, 5)),
+      ],
+      null,
+      {
+        runs: [
+          run('run-1', at(15, 9, 0, 1), {
+            state: 'done',
+            endedAt: at(15, 9, 0, 5),
+            steps: [{ ...step('spawn-1', spawn), tool: 'sessions_spawn', status: 'done' }],
+          }),
+          run('wake', at(15, 9, 2), { steps: [step('read-1')] }),
+        ],
+        subagents: [
+          { ...subagent('agent:chief:subagent:a', at(15, 9, 0, 4)), label: 'Price check A' },
+        ],
+      },
+    )
+    expect(items.map(describeItem)).toEqual([
+      'stamp Today 9:00 AM',
+      'bubble u1',
+      'bubble a1',
+      'work',
+      'bubble a2',
+      'work',
+    ])
+    const [spawned, wake] = works(items)
+    expect(spawned?.subagents.map((s) => s.label)).toEqual(['Price check A'])
+    expect(wake).toMatchObject({ state: 'running', subagents: [] })
+    expect(stepIds(wake)).toEqual(['read-1'])
+  })
+
+  it('files a subagent without a spawn step under earlier work in its turn, else at the turn end', () => {
+    const items = build(
+      [
+        message('u1', 'user', at(15, 9, 0)),
+        toolMessage('t1', at(15, 9, 0, 2)),
+        message('a1', 'assistant', at(15, 9, 5)),
+        message('u2', 'user', at(15, 10, 0)),
+      ],
+      null,
+      {
+        subagents: [
+          subagent('later', at(15, 10, 0, 3)),
+          { ...subagent('first', at(15, 9, 0, 3)), state: 'done', endedAt: at(15, 9, 3) },
+        ],
+      },
     )
     expect(items.map(describeItem)).toEqual([
       'stamp Today 9:00 AM',
@@ -178,41 +278,11 @@ describe('buildTimeline work items', () => {
       'bubble u2',
       'work',
     ])
-    const [history, live] = works(items)
-    expect(stepIds(history)).toEqual(['old'])
-    expect(live).toMatchObject({ state: 'running', endedAt: null })
-    expect(stepIds(live)).toEqual(['live-1', 'live-2'])
-  })
-
-  it('leaves a finished run out of a newer question', () => {
-    const items = build(
-      [message('u1', 'user', at(15, 9, 0)), message('u2', 'user', at(15, 10, 0))],
-      null,
-      { run: run(at(15, 9, 0, 1), { state: 'done', endedAt: at(15, 9, 0, 30) }) },
-    )
-    expect(items.map(describeItem)).toEqual([
-      'stamp Today 9:00 AM',
-      'bubble u1',
-      'stamp Today 10:00 AM',
-      'bubble u2',
-    ])
-  })
-
-  it('files each subagent under the question it started from', () => {
-    const items = build(
-      [
-        message('u1', 'user', at(15, 9, 0)),
-        message('a1', 'assistant', at(15, 9, 5)),
-        message('u2', 'user', at(15, 10, 0)),
-      ],
-      null,
-      { subagents: [subagent('second', at(15, 10, 0, 3)), subagent('first', at(15, 9, 0, 2))] },
-    )
     expect(works(items).map((work) => work.subagents.map((s) => s.sessionKey))).toEqual([
       ['first'],
-      ['second'],
+      ['later'],
     ])
-    expect(works(items).map((work) => work.state)).toEqual(['running', 'running'])
+    expect(works(items).map((work) => work.state)).toEqual(['done', 'running'])
   })
 
   it('puts the NEW divider above the work item when a tool message is the first unread', () => {
