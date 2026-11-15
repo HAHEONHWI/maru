@@ -11,7 +11,7 @@ import {
   type MessageQueueStore,
   type QueuedMessage,
   type SessionQueue,
-} from './messageQueue'
+} from './messageQueueModel'
 import { IconButton } from './ui'
 
 type Props = {

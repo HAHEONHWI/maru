@@ -2,7 +2,7 @@
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { MessageQueue } from './MessageQueue'
-import { createMessageQueueStore } from './messageQueue'
+import { createMessageQueueStore } from './messageQueueModel'
 import { UiProvider } from './ui'
 
 afterEach(cleanup)

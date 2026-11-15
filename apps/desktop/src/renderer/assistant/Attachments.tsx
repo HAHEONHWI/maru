@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import type { AttachmentInfo } from '../../shared/assistant'
-import { isImageMime, isPreviewable, previewImagesOf, toPreviewImage } from './attachments'
+import { isImageMime, isPreviewable, previewImagesOf, toPreviewImage } from './attachmentModel'
 import { formatBytes } from './format'
 import { Icon } from './icons'
 import { ImageLightbox } from './ImageLightbox'

@@ -12,7 +12,7 @@ import { useAssistant, useAssistantState, useNow } from './context'
 import { formatAge } from './format'
 import { Icon } from './icons'
 import { MessageQueue } from './MessageQueue'
-import { messageQueueStore } from './messageQueue'
+import { messageQueueStore } from './messageQueueModel'
 import type { MessageActions } from './thread-context'
 import { excerpt, messageTargets, replyRef } from './messages'
 import {

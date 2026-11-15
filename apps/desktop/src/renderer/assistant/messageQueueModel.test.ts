@@ -12,7 +12,7 @@ import {
   takeById,
   takeNext,
   updateText,
-} from './messageQueue'
+} from './messageQueueModel'
 
 describe('messageQueue reducers', () => {
   it('enqueues trimmed text and skips empty drafts', () => {

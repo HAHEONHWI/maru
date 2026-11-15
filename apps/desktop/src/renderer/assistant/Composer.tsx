@@ -9,7 +9,7 @@ import {
   type Ref,
 } from 'react'
 import { MAX_ATTACHMENT_BYTES } from '../../shared/assistant'
-import { fileToAttachment, revokePending, toPendingFile, type PendingFile } from './attachments'
+import { fileToAttachment, revokePending, toPendingFile, type PendingFile } from './attachmentModel'
 import { AttachmentList } from './Attachments'
 import { formatBytes } from './format'
 import { Icon } from './icons'
