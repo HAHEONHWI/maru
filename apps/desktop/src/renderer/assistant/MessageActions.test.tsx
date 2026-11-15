@@ -8,7 +8,7 @@ const MAIN = 'agent:chief:main'
 const now = Date.now()
 
 const index: AssistantIndex = {
-  connection: { kind: 'connected', serverVersion: 'test' },
+  connection: { kind: 'connected', serverVersion: 'test', scopes: [], methods: [] },
   agents: [{ id: 'chief', name: 'Chief', emoji: null, isDefault: true, status: 'idle', unread: 0 }],
   sessions: [
     {
@@ -82,6 +82,8 @@ function stubApi(
     updateRoutineSchedule: vi.fn(async () => ({ ok: true as const })),
     runRoutine: vi.fn(async () => ({ ok: true as const })),
     openRoutineSession: vi.fn(async () => ({ ok: false as const, error: 'No session yet' })),
+    controls: vi.fn(() => new Promise<never>(() => undefined)),
+    patchSession: vi.fn(async () => ({ ok: false as const, error: 'unused' })),
     subscribe: vi.fn(() => () => undefined),
   } satisfies AssistantApi
 }

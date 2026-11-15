@@ -8,6 +8,7 @@ import { Icon } from './icons'
 import { ACCENTS, appearanceStore, isHexColor, type ThemePreference } from './settings'
 import type { SettingsSection } from './Sidebar'
 import { usePortalContainer } from './context'
+import { ChatDefaults } from './ChatDefaults'
 import { ConnectionSettings } from './ConnectionSettings'
 import type { ConnectionApi } from '../../shared/connection'
 import { useAssistantState } from './context'
@@ -109,6 +110,7 @@ function General({ versions }: { versions: MaruBridge['versions'] | null }) {
           <AccentPicker />
         </Row>
       </Group>
+      <ChatDefaults />
       <Group title="About">
         <Row label="Copyright" description="MIT licensed. Holder matches LICENSE.">
           <span className="settings-value">Geunyoung Chae</span>

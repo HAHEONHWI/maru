@@ -1,4 +1,11 @@
 import type { ConnectionProblem } from './problems'
+import type {
+  ControlsTarget,
+  ControlsView,
+  PatchResult,
+  SessionSettings,
+  SettingsPatch,
+} from './session-settings'
 
 export const MAX_ATTACHMENT_BYTES = 20 * 1024 * 1024
 
@@ -10,7 +17,13 @@ export function isBriefingSession(sessionKey: string): boolean {
 
 export type ConnectionState =
   | { kind: 'connecting' }
-  | { kind: 'connected'; serverVersion: string }
+  | {
+      kind: 'connected'
+      serverVersion: string
+      scopes: readonly string[]
+      /** Methods the Gateway advertised when it accepted the connection. */
+      methods: readonly string[]
+    }
   | { kind: 'reconnecting'; retryInMs: number | null; problem: ConnectionProblem }
   | { kind: 'pairing-required'; requestId: string | null; deviceId: string }
   | { kind: 'unavailable'; problem: ConnectionProblem }
@@ -166,6 +179,8 @@ export type SendInput = {
   replaceId?: string
   /** When set, forwarded to Gateway `chat.send` (e.g. interrupt for Send now). */
   queueMode?: ChatQueueMode
+  /** Set on the first send of a new chat: the Gateway creates it with these overrides. */
+  newSession?: SessionSettings
 }
 
 export type ReactionSummary = { emoji: string; count: number }
@@ -190,6 +205,9 @@ export interface AssistantApi {
   readSession(sessionKey: string): Promise<Message[]>
   send(input: SendInput): Promise<SendResult>
   abort(sessionKey: string): Promise<void>
+  /** Models, the chat's overrides, and the agent's defaults. A null session key reads a new chat. */
+  controls(target: ControlsTarget): Promise<ControlsView>
+  patchSession(sessionKey: string, patch: SettingsPatch): Promise<PatchResult>
   /** Adds or removes the user's reaction on a message through `session.reactions.set`. */
   react(input: ReactInput): Promise<ReactResult>
   /** Reactions per message id, from `session.reactions.list`. Empty when the Gateway has none. */
@@ -207,6 +225,8 @@ export const ASSISTANT_CHANNELS = {
   readSession: 'assistant:read-session',
   send: 'assistant:send',
   abort: 'assistant:abort',
+  controls: 'assistant:controls',
+  patchSession: 'assistant:patch-session',
   react: 'assistant:react',
   listReactions: 'assistant:list-reactions',
   setRoutineEnabled: 'assistant:set-routine-enabled',

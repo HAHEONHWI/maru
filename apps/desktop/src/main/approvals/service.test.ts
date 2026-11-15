@@ -80,7 +80,12 @@ function setup() {
     for (const listener of approvalListeners) listener(event)
   }
   const connect = async () => {
-    setStatus({ kind: 'connected', scopes: ['operator.approvals'], serverVersion: '2026.11.3' })
+    setStatus({
+      kind: 'connected',
+      scopes: ['operator.approvals'],
+      methods: [],
+      serverVersion: '2026.11.3',
+    })
     await flush()
   }
   const outcomes = () => audited.map(({ id, decision, by }) => ({ id, decision, by }))

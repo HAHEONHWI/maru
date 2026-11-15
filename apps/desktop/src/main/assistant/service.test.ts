@@ -10,7 +10,12 @@ type Request = { method: string; params: Record<string, unknown> }
 const DESK = 'agent:chief:desk'
 const BRIEFING = 'agent:brief:cron:job-1'
 const CHILD = 'agent:chief:subagent:1'
-const CONNECTED: BridgeStatus = { kind: 'connected', scopes: [], serverVersion: '2026.11.3' }
+const CONNECTED: BridgeStatus = {
+  kind: 'connected',
+  scopes: [],
+  methods: [],
+  serverVersion: '2026.11.3',
+}
 const DEVICE_ID = 'a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f90'
 
 const text = (role: string, body: string, id: string, timestamp = 1) => ({
@@ -50,11 +55,34 @@ const childRow = {
   status: 'done',
 }
 
+const LEVELS = [
+  { id: 'low', label: 'low' },
+  { id: 'high', label: 'high' },
+]
+
+const DESK_ROW = {
+  key: DESK,
+  model: 'model-a',
+  modelProvider: 'acme',
+  modelOverrideSource: null as string | null,
+  thinkingLevels: LEVELS,
+  thinkingDefault: 'low',
+} as Record<string, unknown>
+
+let deskRow = { ...DESK_ROW }
+
 const gateway: Record<string, (params: Record<string, unknown>) => unknown> = {
   'agents.list': () => ({
     defaultId: 'chief',
     agents: [
-      { id: 'chief', identity: { name: 'Chief' } },
+      {
+        id: 'chief',
+        identity: { name: 'Chief' },
+        model: { primary: 'acme/model-a' },
+        thinkingDefault: 'low',
+        thinkingLevels: LEVELS,
+        defaultPermissionMode: 'guarded',
+      },
       { id: 'brief', identity: { name: 'Briefer' } },
     ],
   }),
@@ -89,6 +117,29 @@ const gateway: Record<string, (params: Record<string, unknown>) => unknown> = {
   }),
   'chat.history': (params) => ({ messages: histories[String(params.sessionKey)] ?? [] }),
   'chat.send': () => ({ runId: 'run-1', status: 'started' }),
+  'models.list': () => ({
+    models: [
+      { id: 'model-a', name: 'Model A', provider: 'acme', thinkingLevels: LEVELS },
+      {
+        id: 'model-b',
+        name: 'Model B',
+        provider: 'acme',
+        available: false,
+        unavailableReason: 'missing-auth',
+      },
+    ],
+  }),
+  'sessions.describe': (params) => (params.key === DESK ? { session: deskRow } : {}),
+  'sessions.patch': ({ key, ...patch }) => {
+    if (patch.permissionMode === 'full') throw new Error('missing scope: operator.admin')
+    if (key !== DESK) return { ok: true }
+    const { model, ...rest } = patch
+    deskRow = { ...deskRow, ...rest }
+    if (typeof model === 'string') {
+      deskRow = { ...deskRow, model: model.split('/')[1], modelOverrideSource: 'user' }
+    }
+    return { ok: true }
+  },
 }
 
 class FakeBridge implements GatewayBridge {
@@ -117,7 +168,7 @@ class FakeBridge implements GatewayBridge {
     this.requests.push({ method, params: record })
     const failure = this.rejects.get(method)
     if (failure) return Promise.reject(failure)
-    return Promise.resolve((gateway[method]?.(record) ?? {}) as T)
+    return new Promise<T>((resolve) => resolve((gateway[method]?.(record) ?? {}) as T))
   }
 
   close() {
@@ -137,6 +188,7 @@ class FakeBridge implements GatewayBridge {
 const flush = () => new Promise((resolve) => setTimeout(resolve, 0))
 
 function harness() {
+  deskRow = { ...DESK_ROW }
   const bridges: FakeBridge[] = []
   const pushes: AssistantPush[] = []
   const notices: Notice[] = []
@@ -208,7 +260,7 @@ describe('assistant service', () => {
     await h.connect()
 
     expect(h.of('index').at(-1)?.index).toMatchObject({
-      connection: { kind: 'connected', serverVersion: '2026.11.3' },
+      connection: { kind: 'connected', serverVersion: '2026.11.3', scopes: [], methods: [] },
       agents: [
         { id: 'chief', name: 'Chief', isDefault: true, status: 'idle', unread: 1 },
         { id: 'brief', name: 'Briefer', isDefault: false, status: 'idle', unread: 0 },
@@ -385,6 +437,113 @@ describe('assistant service', () => {
       agentId: 'chief',
       state: 'running',
     })
+  })
+
+  it('creates a new chat with its overrides before the first chat.send', async () => {
+    const h = harness()
+    await h.connect()
+
+    const result = await h.service.send({
+      sessionKey: 'agent:chief:maru-new',
+      text: 'hello',
+      files: [],
+      newSession: { model: 'acme/model-a', thinkingLevel: null, permissionMode: 'guarded' },
+    })
+
+    expect(result).toEqual({ ok: true, runId: 'run-1' })
+    expect(h.sent('sessions.create').map((r) => r.params)).toEqual([
+      {
+        key: 'agent:chief:maru-new',
+        agentId: 'chief',
+        model: 'acme/model-a',
+        permissionMode: 'guarded',
+      },
+    ])
+    const order = h.bridge().requests.map((r) => r.method)
+    expect(order.indexOf('sessions.create')).toBeLessThan(order.indexOf('chat.send'))
+  })
+
+  it('reads models, the chat overrides, and the agent defaults', async () => {
+    const h = harness()
+    await h.connect()
+
+    const view = await h.service.controls({ agentId: 'chief', sessionKey: DESK })
+
+    expect(h.sent('models.list').map((r) => r.params)).toEqual([{ agentId: 'chief' }])
+    expect(view.models).toEqual([
+      {
+        ref: 'acme/model-a',
+        name: 'Model A',
+        unavailable: null,
+        thinkingLevels: LEVELS,
+        thinkingDefault: null,
+      },
+      {
+        ref: 'acme/model-b',
+        name: 'Model B',
+        unavailable: 'No credentials on the Gateway',
+        thinkingLevels: [],
+        thinkingDefault: null,
+      },
+    ])
+    expect(view.settings).toEqual({ model: null, thinkingLevel: null, permissionMode: null })
+    expect(view.defaults).toEqual({
+      model: 'acme/model-a',
+      thinkingLevel: 'low',
+      thinkingLevels: LEVELS,
+      permissionMode: 'guarded',
+    })
+  })
+
+  it('patches a chat and answers with what the Gateway saved', async () => {
+    const h = harness()
+    await h.connect()
+
+    const result = await h.service.patchSession(DESK, {
+      model: 'acme/model-b',
+      thinkingLevel: 'high',
+      permissionMode: 'workspace',
+    })
+
+    expect(h.sent('sessions.patch').at(-1)?.params).toEqual({
+      key: DESK,
+      model: 'acme/model-b',
+      thinkingLevel: 'high',
+      permissionMode: 'workspace',
+    })
+    expect(result).toMatchObject({
+      ok: true,
+      view: {
+        settings: { model: 'acme/model-b', thinkingLevel: 'high', permissionMode: 'workspace' },
+      },
+    })
+  })
+
+  it('reports a rejected patch, such as full access without the admin scope', async () => {
+    const h = harness()
+    await h.connect()
+
+    expect(await h.service.patchSession(DESK, { permissionMode: 'full' })).toEqual({
+      ok: false,
+      error: 'missing scope: operator.admin',
+    })
+  })
+
+  it('still reads the other controls when models.list fails', async () => {
+    const h = harness()
+    await h.connect()
+    const original = gateway['models.list']
+    gateway['models.list'] = () => {
+      throw new Error('unknown method: models.list')
+    }
+    try {
+      const view = await h.service.controls({ agentId: 'chief', sessionKey: null })
+      expect(view.models).toEqual([])
+      expect(view.defaults.permissionMode).toBe('guarded')
+      expect(h.sent('sessions.describe')).toEqual([])
+    } finally {
+      if (original) gateway['models.list'] = original
+    }
   })
 
   it('sends a reply with its Gateway id', async () => {

@@ -58,7 +58,12 @@ export type ConnectFailure = {
 export type BridgeStatus =
   | { kind: "idle" }
   | { kind: "connecting" }
-  | { kind: "connected"; scopes: readonly string[]; serverVersion: string }
+  | {
+      kind: "connected";
+      scopes: readonly string[];
+      methods: readonly string[];
+      serverVersion: string;
+    }
   | { kind: "reconnecting"; code: number; reason: string; failure: ConnectFailure | null }
   | { kind: "pairing-required"; pairing: PairingRequest }
   | { kind: "paused"; detailCode: string | null; reason: string }
@@ -66,7 +71,12 @@ export type BridgeStatus =
 
 export type StatusSignal =
   | { type: "start" }
-  | { type: "hello"; scopes: readonly string[]; serverVersion: string }
+  | {
+      type: "hello";
+      scopes: readonly string[];
+      methods: readonly string[];
+      serverVersion: string;
+    }
   | { type: "close"; code: number; reason: string; failure: ConnectFailure | null }
   | { type: "pairing-required"; pairing: PairingRequest }
   | { type: "paused"; detailCode: string | null; reason: string }
@@ -78,7 +88,12 @@ export function reduceStatus(status: BridgeStatus, signal: StatusSignal): Bridge
     case "start":
       return status.kind === "idle" || status.kind === "stopped" ? { kind: "connecting" } : status;
     case "hello":
-      return { kind: "connected", scopes: signal.scopes, serverVersion: signal.serverVersion };
+      return {
+        kind: "connected",
+        scopes: signal.scopes,
+        methods: signal.methods,
+        serverVersion: signal.serverVersion,
+      };
     case "close":
       return status.kind === "connected" ||
         status.kind === "connecting" ||
@@ -236,6 +251,7 @@ export function createBridge(factory: TransportFactory): Bridge {
       dispatch({
         type: "hello",
         scopes: hello.auth.scopes,
+        methods: hello.features.methods,
         serverVersion: hello.server.version,
       });
     },

@@ -11,6 +11,12 @@ import type {
   Subagent,
 } from '../../shared/assistant'
 import { buildCronFromDraft, DEFAULT_ROUTINE_TZ } from '../../shared/routine-schedule'
+import {
+  NO_OVERRIDES,
+  type ControlsView,
+  type ModelOption,
+  type SessionSettings,
+} from '../../shared/session-settings'
 
 // Synthetic data for layout work without a Gateway (browser preview or ?fake=1).
 // Every name and message here is made up.
@@ -581,6 +587,20 @@ const REPLY = `Got it. This is **fake mode**, so no Gateway is connected and not
 
 When the desktop app connects to a Gateway, this chat streams the agent's real reply instead.`
 
+const LEVELS = ['low', 'medium', 'high', 'xhigh', 'max'].map((id) => ({ id, label: id }))
+
+const MODELS: ModelOption[] = [
+  ['anthropic/claude-opus-5-5', 'Claude Opus 5.5'],
+  ['anthropic/claude-sonnet-5-5', 'Claude Sonnet 5.5'],
+  ['anthropic/claude-haiku-5-5', 'Claude Haiku 5.5'],
+].map(([ref = '', name = '']) => ({
+  ref,
+  name,
+  unavailable: null,
+  thinkingLevels: LEVELS,
+  thinkingDefault: 'medium',
+}))
+
 export function createFakeAssistant(): AssistantApi {
   const listeners = new Set<(push: AssistantPush) => void>()
   const sessions = [
@@ -594,6 +614,26 @@ export function createFakeAssistant(): AssistantApi {
     ...Object.fromEntries(demo.children.map((child) => [child.key, child.history])),
   }
   const timers = new Map<string, number[]>()
+  const overrides = new Map<string, SessionSettings>()
+  const controlsView = (sessionKey: string | null): ControlsView => ({
+    models: [
+      ...MODELS,
+      {
+        ref: 'example/offline-model',
+        name: 'Offline Model',
+        unavailable: 'No credentials on the Gateway',
+        thinkingLevels: [],
+        thinkingDefault: null,
+      },
+    ],
+    settings: (sessionKey && overrides.get(sessionKey)) || NO_OVERRIDES,
+    defaults: {
+      model: MODELS[0]?.ref ?? null,
+      thinkingLevel: 'medium',
+      thinkingLevels: LEVELS,
+      permissionMode: 'guarded',
+    },
+  })
   // Reactions per session, then per message id: emoji to count.
   const reactions: Record<string, Record<string, Record<string, number>>> = {}
   const chiefPlan = transcripts['agent:chief:main']?.[1]
@@ -659,7 +699,12 @@ export function createFakeAssistant(): AssistantApi {
     for (const listener of listeners) listener(push)
   }
   const index = (): AssistantIndex => ({
-    connection: { kind: 'connected', serverVersion: 'fake' },
+    connection: {
+      kind: 'connected',
+      serverVersion: 'fake',
+      scopes: ['operator.read', 'operator.write', 'operator.approvals'],
+      methods: ['chat.send', 'models.list', 'sessions.patch', 'sessions.create'],
+    },
     agents,
     sessions: [...sessions],
     routines,
@@ -744,7 +789,8 @@ export function createFakeAssistant(): AssistantApi {
     async readSession(sessionKey) {
       return transcripts[sessionKey] ?? []
     },
-    async send({ sessionKey, text, files, replyToId, replaceId, queueMode }) {
+    async send({ sessionKey, text, files, replyToId, replaceId, queueMode, newSession }) {
+      if (newSession) overrides.set(sessionKey, newSession)
       if (queueMode === 'interrupt') await abortRun(sessionKey)
       const runId = `fake-run-${Date.now()}`
       const agentId = sessionKey.split(':')[1] ?? 'chief'
@@ -872,6 +918,13 @@ export function createFakeAssistant(): AssistantApi {
       if (!routine) return { ok: false, error: `Unknown routine ${id}` }
       if (!routine.sessionKey) return { ok: false, error: 'No session yet for this routine' }
       return { ok: true, sessionKey: routine.sessionKey }
+    },
+    async controls({ sessionKey }) {
+      return controlsView(sessionKey)
+    },
+    async patchSession(sessionKey, patch) {
+      overrides.set(sessionKey, { ...(overrides.get(sessionKey) ?? NO_OVERRIDES), ...patch })
+      return { ok: true, view: controlsView(sessionKey) }
     },
     subscribe(listener) {
       listeners.add(listener)
