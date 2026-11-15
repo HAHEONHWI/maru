@@ -1,6 +1,7 @@
 import { useMemo, useRef, useState, type DragEvent } from 'react'
 import type { Agent, ConnectionState } from '../../shared/assistant'
-import { Avatar } from './Avatar'
+import { useResolvedAppearance } from './agentAppearance'
+import { AgentAvatar } from './Avatar'
 import { Composer, type ComposerHandle } from './Composer'
 import { PAIRING_TITLE, statusSummary } from './connection'
 import { ProblemDetail } from './ProblemDetail'
@@ -121,10 +122,9 @@ function BriefingInbox({ state, now }: { state: AssistantState; now: number }) {
                       store.dispatch({ type: 'select-session', sessionKey: session.key })
                     }
                   >
-                    <Avatar
+                    <AgentAvatar
                       id={session.agentId}
                       name={agent?.name ?? session.agentId}
-                      emoji={agent?.emoji ?? null}
                       size="md"
                     />
                     <span className="inbox-card-text">
@@ -147,10 +147,11 @@ function BriefingInbox({ state, now }: { state: AssistantState; now: number }) {
 }
 
 function NewChat({ agent }: { agent: Agent | null }) {
+  const appearance = useResolvedAppearance(agent?.id ?? '', agent?.name ?? '')
   return (
     <div className="new-chat">
-      {agent && <Avatar id={agent.id} name={agent.name} emoji={agent.emoji} size="xl" />}
-      <h1 className="page-title">{agent ? agent.name : 'New chat'}</h1>
+      {agent && <AgentAvatar id={agent.id} name={agent.name} size="xl" />}
+      <h1 className="page-title">{agent ? appearance.displayName : 'New chat'}</h1>
       <p className="page-subtitle">Start a new conversation. Drop files anywhere to attach them.</p>
     </div>
   )
