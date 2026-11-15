@@ -1,0 +1,49 @@
+import { readFileSync } from 'node:fs'
+import { describe, expect, it } from 'vitest'
+
+const motionCss = readFileSync(new URL('./renderer/assistant/motion.css', import.meta.url), 'utf8')
+const tokensCss = readFileSync(new URL('./renderer/assistant/tokens.css', import.meta.url), 'utf8')
+
+describe('motion system', () => {
+  it('defines the shared duration and easing tokens', () => {
+    for (const token of [
+      '--duration-fast: 120ms',
+      '--duration: 200ms',
+      '--duration-slow: 280ms',
+      '--easing-standard: cubic-bezier(0.2, 0, 0, 1)',
+      '--easing-emphasized: cubic-bezier(0.05, 0.7, 0.1, 1)',
+      '--easing: cubic-bezier(0.2, 0, 0, 1)',
+    ]) {
+      expect(tokensCss).toContain(token)
+    }
+  })
+
+  it('disables non-essential motion under prefers-reduced-motion', () => {
+    expect(motionCss).toMatch(/@media\s*\(\s*prefers-reduced-motion:\s*reduce\s*\)/)
+    expect(motionCss).toContain('animation-duration: 0.01ms !important')
+    expect(motionCss).toContain('animation-iteration-count: 1 !important')
+    expect(motionCss).toContain('transition-duration: 0.01ms !important')
+    expect(motionCss).toContain(".work[data-run='running'] .work-toggle > span:first-child")
+    expect(motionCss).toContain('background-image: none')
+  })
+
+  it('covers the surfaces named in the motion spec', () => {
+    for (const hook of [
+      '.sidebar',
+      '.right-rail',
+      ".assistant[data-rail='closed'] .right-rail",
+      ".menu[data-state='open']",
+      ".menu[data-state='closed']",
+      ".palette[data-state='open']",
+      ".modal[data-state='open']",
+      ".scrim[data-state='open']",
+      '.message',
+      'motion-shimmer',
+      '.tabs::before',
+      '--tab-index',
+      '.connection-banner',
+    ]) {
+      expect(motionCss).toContain(hook)
+    }
+  })
+})

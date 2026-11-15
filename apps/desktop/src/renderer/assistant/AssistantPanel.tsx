@@ -25,6 +25,7 @@ import { UiProvider } from './ui'
 import { usePanelWidth } from './usePanelWidth'
 import './tokens.css'
 import './panel.css'
+import './motion.css'
 
 type Overlay =
   { kind: 'none' } | { kind: 'palette' } | { kind: 'settings'; section: SettingsSection }
@@ -119,16 +120,14 @@ function Panel() {
             onResizeDragChange={setResizing}
           />
           <Conversation onOpenConnection={() => openSettings('connection')} />
-          {state.rail.open && (
-            <RightRail
-              width={rightRail.width}
-              widthMin={rightRail.min}
-              widthMax={rightRail.max}
-              onWidthChange={rightRail.setWidth}
-              onWidthReset={rightRail.resetWidth}
-              onResizeDragChange={setResizing}
-            />
-          )}
+          <RightRail
+            width={rightRail.width}
+            widthMin={rightRail.min}
+            widthMax={rightRail.max}
+            onWidthChange={rightRail.setWidth}
+            onWidthReset={rightRail.resetWidth}
+            onResizeDragChange={setResizing}
+          />
         </div>
         {overlay.kind === 'palette' && (
           <CommandPalette onClose={close} onNewChat={newChat} onOpenSettings={openSettings} />
