@@ -1,7 +1,16 @@
-import { describe, expect, it } from 'vitest'
-import type { Agent, AssistantIndex, Message, Run, Session, Subagent } from '../../shared/assistant'
+import { describe, expect, it, vi } from 'vitest'
+import type {
+  Agent,
+  AssistantApi,
+  AssistantIndex,
+  Message,
+  Run,
+  Session,
+  Subagent,
+} from '../../shared/assistant'
 import {
   applyPush,
+  createAssistantStore,
   initialState,
   selectAgents,
   selectBriefingSessions,
@@ -287,5 +296,98 @@ describe('applyPush', () => {
       delivery: { state: 'delivered' },
     })
     expect(started.view).toMatchObject({ session: { kind: 'existing', key } })
+  })
+})
+
+describe('subagents in the rail', () => {
+  const childKey = 'agent:chief:subagent:a'
+  const withChild = (parentSessionKey = 'agent:chief:main'): StoreEvent => ({
+    type: 'subagent',
+    subagent: { ...child(childKey, 'running', 10), parentSessionKey },
+  })
+
+  it('opens a child on the Subagents tab and keeps the conversation it came from', () => {
+    const state = reduce({ type: 'index', index }, withChild(), {
+      type: 'select-subagent',
+      sessionKey: childKey,
+    })
+    expect(state.rail).toEqual({ open: true, tab: 'subagents', child: childKey })
+    expect(state.view?.session?.key).toBe('agent:chief:main')
+    expect(state.transcripts[childKey]).toEqual({ status: 'loading' })
+
+    const back = applyPush(state, { type: 'select-subagent', sessionKey: null })
+    expect(back.rail).toEqual({ open: true, tab: 'subagents', child: null })
+  })
+
+  it('closes the child when another conversation opens', () => {
+    const state = reduce(
+      { type: 'index', index },
+      withChild(),
+      { type: 'select-subagent', sessionKey: childKey },
+      { type: 'select-session', sessionKey: 'agent:research:scan' },
+    )
+    expect(state.rail.child).toBeNull()
+  })
+
+  it('opens the parent conversation of a child started elsewhere', () => {
+    const state = reduce({ type: 'index', index }, withChild('agent:research:scan'), {
+      type: 'select-subagent',
+      sessionKey: childKey,
+    })
+    expect(state.view?.session?.key).toBe('agent:research:scan')
+    expect(state.rail.child).toBe(childKey)
+  })
+})
+
+describe('createAssistantStore', () => {
+  const mainKey = 'agent:chief:main'
+  const childKey = 'agent:chief:subagent:a'
+  const task = message('task', 'user', 'Check the price', 10)
+
+  function stubApi() {
+    const api = {
+      snapshot: vi.fn(async () => ({
+        index,
+        runs: [],
+        subagents: [child(childKey, 'running', 10)],
+      })),
+      openSession: vi.fn(async (key: string | null) => (key === childKey ? [task] : [])),
+      send: vi.fn(async () => ({ ok: true as const, runId: 'run-2' })),
+      abort: vi.fn(async () => undefined),
+      subscribe: vi.fn(() => () => undefined),
+    } satisfies AssistantApi
+    return api
+  }
+
+  async function started() {
+    const api = stubApi()
+    const store = createAssistantStore(api)
+    store.start()
+    await vi.waitFor(() => expect(store.getState().view?.session?.key).toBe(mainKey))
+    return { api, store }
+  }
+
+  it('reads a child’s history and then reopens the conversation so it keeps streaming', async () => {
+    const { api, store } = await started()
+    store.dispatch({ type: 'select-subagent', sessionKey: childKey })
+
+    await vi.waitFor(() => expect(api.openSession).toHaveBeenCalledTimes(3))
+    expect(api.openSession.mock.calls.map(([key]) => key)).toEqual([mainKey, childKey, mainKey])
+    expect(store.getState().transcripts[childKey]).toEqual({ status: 'ready', messages: [task] })
+    expect(store.getState().view?.session?.key).toBe(mainKey)
+  })
+
+  it('sends a follow-up and stops a run in the child session it names', async () => {
+    const { api, store } = await started()
+    await store.send('Also check shipping', [], childKey)
+    await store.abort(childKey)
+
+    expect(api.send).toHaveBeenCalledWith({
+      sessionKey: childKey,
+      text: 'Also check shipping',
+      files: [],
+    })
+    expect(api.abort).toHaveBeenCalledWith(childKey)
+    expect(store.getState().view?.session?.key).toBe(mainKey)
   })
 })
