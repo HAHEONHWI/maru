@@ -61,7 +61,11 @@ function mockTransport(responses: Record<string, unknown> = {}) {
 }
 
 const hello = (scopes: string[] = ["operator.read"]) =>
-  ({ auth: { role: "operator", scopes }, server: { version: "2026.11.3", connId: "c1" } }) as unknown as HelloOk;
+    ({
+    auth: { role: "operator", scopes },
+    server: { version: "2026.11.3", connId: "c1" },
+    features: { methods: ["chat.send", "sessions.patch"], events: [] },
+  }) as unknown as HelloOk;
 
 const chat = (payload: Record<string, unknown>): EventFrame =>
   ({ type: "event", event: "chat", payload });
@@ -98,6 +102,13 @@ describe("connect", () => {
     });
     await expect(second).resolves.toMatchObject({ serverVersion: "2026.11.3" });
     expect(t.started).toBe(1);
+  });
+
+  it("reports the methods the Gateway advertised", () => {
+    const t = mockTransport();
+    void t.bridge.connect();
+    t.sink.hello(hello());
+    expect(t.bridge.status).toMatchObject({ methods: ["chat.send", "sessions.patch"] });
   });
 
   it("reports reconnecting on close and connected again on the next hello", () => {
