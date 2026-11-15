@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
+import { readFileSync } from "node:fs";
 import type { EventFrame, HelloOk } from "@openclaw/gateway-protocol";
 import {
+  BRIDGE_CLIENT_CAPS,
   BridgePausedError,
   PairingRequiredError,
   ReplyFailedError,
@@ -464,5 +466,39 @@ describe("onApproval", () => {
     off();
     t.sink.event(frame("exec.approval.resolved", { id: "e1", decision: "deny" }));
     expect(events).toEqual([]);
+  });
+});
+
+describe("recorded Gateway 2026.11.3 approval frames", () => {
+  const recorded = JSON.parse(
+    readFileSync(new URL("./fixtures/plugin-approval-gateway-2026.11.3.json", import.meta.url), "utf8"),
+  ) as { event: string; payload: unknown }[];
+
+  it("declares the approvals cap the Gateway requires before it sends approval events", () => {
+    expect(BRIDGE_CLIENT_CAPS).toContain("approvals");
+  });
+
+  it("turns a live plugin request and its denial into requested and resolved events", () => {
+    const t = mockTransport();
+    const events: ApprovalEvent[] = [];
+    t.bridge.onApproval((event) => events.push(event));
+    for (const { event, payload } of recorded) t.sink.event(frame(event, payload));
+    expect(events).toMatchObject([
+      {
+        type: "requested",
+        approval: {
+          id: "plugin:a2fafb3b-6215-4382-8c1d-1bfaee200ae3",
+          kind: "plugin",
+          title: "Delete /tmp/maru-test-approvals-fixture",
+          agentId: "jarvis",
+          sessionKey: "agent:jarvis:maru-test-approvals",
+          severity: "critical",
+          createdAtMs: 1794731685133,
+          expiresAtMs: 1794732285133,
+        },
+      },
+      { type: "resolved", id: "plugin:a2fafb3b-6215-4382-8c1d-1bfaee200ae3", kind: "plugin", decision: "deny" },
+    ]);
+    expect(events).toHaveLength(2);
   });
 });

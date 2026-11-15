@@ -2,6 +2,7 @@ import {
   mergeChatStreamMessage,
   readPairingConnectErrorDetails,
 } from "@openclaw/gateway-client/browser";
+import { GATEWAY_CLIENT_CAPS } from "@openclaw/gateway-protocol/client-info";
 import type {
   ApprovalResolveParams,
   ApprovalResolveResult,
@@ -131,6 +132,9 @@ export type ReplyStream = AsyncIterable<ReplyEvent> & {
   readonly runId: Promise<string>;
   text(): Promise<string>;
 };
+
+// The Gateway sends approval events only to clients that declare the approvals cap.
+export const BRIDGE_CLIENT_CAPS = ["chat-only-assistant-text", GATEWAY_CLIENT_CAPS.APPROVALS];
 
 export type ApprovalKind = "exec" | "plugin";
 export type ApprovalDecision = ApprovalResolveParams["decision"];
