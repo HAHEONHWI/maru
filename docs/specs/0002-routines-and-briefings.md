@@ -2,7 +2,7 @@
 
 - 상태: draft
 - 마일스톤: M1 (Grok Bot 대체)
-- 이슈: #7
+- 이슈: #7, #73 (maru-brief 스킬)
 - 관련: [PRODUCT.md](../PRODUCT.md) §6, 스펙 [0001](0001-assistant-panel.md)·[0003](0003-approvals-and-safety.md)
 
 ## 목표
@@ -82,6 +82,38 @@
 | 실패 알림 | Automation 실패 알림과 repair 요청 정책 |
 | 공통 규칙 | 브리핑 에이전트 `AGENTS.md`의 standing order |
 
+### maru-brief 스킬 (첫 구현)
+
+Grok Bot "Brief"를 대신하는 첫 조각은 레포의 [`skills/maru-brief/`](../../skills/maru-brief/SKILL.md)예요.
+데이터와 계정 정보는 들어 있지 않고, OpenClaw 에이전트가 이 스킬을 읽고 실행해요.
+
+| 파일 | 하는 일 |
+|---|---|
+| `SKILL.md` | 브리핑·알림 절차, 출력 형식, 안전 규칙 |
+| `scripts/collect.mjs` | `brief`/`alerts` 모드로 소스를 모아 JSON 출력. 소스마다 `{ name, ok, items \| error }` |
+| `scripts/gog.mjs` | Google Calendar·Gmail 읽기. `gog --readonly --gmail-no-send`로만 불러요 |
+| `scripts/caldav.mjs` | iCloud Calendar CalDAV 클라이언트 (의존성 없음, 반복 일정은 서버 `expand`) |
+| `scripts/seen.mjs` | 중복 방지 파일 `filter` / `mark` (`id=메모` 한 줄 형식) |
+| `brief.example.json` | 설정 예시 (가짜 계정) |
+
+- 설정은 레포 밖 `~/.config/maru/brief.json`, iCloud 자격 증명은 환경 변수 `ICLOUD_USER`·`ICLOUD_APP_PASSWORD` 또는 `~/.config/maru/icloud.env`예요.
+- flow 할 일은 스크립트가 아니라 에이전트가 flow MCP 도구로 읽어요. OAuth가 Gateway에 있기 때문이에요.
+- 한 소스가 실패해도 나머지는 계속 돌고, 실패한 소스는 "읽지 못한 소스"로 보고해요.
+- 알림 루틴은 판단한 항목을 모두 `seen.mjs mark`로 기록하고, 알릴 게 없으면 `NO_REPLY`로 끝나요. 브리핑도 보고한 메일·flow id를 기록해서 같은 항목이 알림으로 다시 오지 않아요.
+- 전달: 세션 키에 `:briefing`이 들어간 세션으로 보내요. Maru의 Briefings 받은편지함이 이 세션을 모으고 macOS 알림을 띄워요.
+- 테스트: `npm run test:skills` (`node:test`, 합성 데이터만).
+
+제안 cron 정의예요. Gateway에 만드는 건 사람이나 코디네이터가 해요.
+
+| 이름 | 일정 (Asia/Seoul) | 메시지 요지 |
+|---|---|---|
+| `maru-brief-weekday` | `15 8 * * 1-5` | maru-brief `brief`, `--days 1` |
+| `maru-brief-weekend` | `0 9 * * 0,6` | maru-brief `brief`, `--days 3` |
+| `maru-brief-friday-night` | `0 22 * * 5` | maru-brief `brief`, `--date <내일> --days 3` |
+| `maru-brief-alerts` | `*/30 7-22 * * *` | maru-brief `alerts`, 없으면 `NO_REPLY` |
+
+모두 `--session-key agent:<에이전트>:briefing`, `--tz Asia/Seoul`을 써요.
+
 ### 중복 방지 저장소
 
 - 알린 항목의 안정적인 id(메일 Message-ID 또는 스레드 id, 글 id, URL)를 한 줄에 하나씩 기록해요.
@@ -140,6 +172,7 @@ roster_check:
 ## 테스트 계획
 
 - 각 루틴을 `cron.run`으로 수동 실행하고 결과를 확인해요.
+- maru-brief 스크립트는 `npm run test:skills`로 ICS·CalDAV 파싱, 시간대 창, 중복 방지 파일을 검사해요.
 - 새 항목이 없는 상태에서 조용한 루틴이 메시지를 보내지 않는지 확인해요.
 - 같은 테스트 메일을 두 번 넣고 알림이 한 번만 오는지 확인해요.
 - 분류 규칙 파일을 바꾸고 결과가 바뀌는지 확인해요.
