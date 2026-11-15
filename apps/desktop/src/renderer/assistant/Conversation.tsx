@@ -1,7 +1,9 @@
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu'
-import { useMemo, useRef, useState, type DragEvent } from 'react'
+import { useMemo, useRef, useState, type DragEvent, type Ref } from 'react'
 import type { Agent, ConnectionState, Session } from '../../shared/assistant'
 import { Avatar } from './Avatar'
+import { ModelControls, PermissionControl } from './ChatControls'
+import { useChatControls } from './useChatControls'
 import { Composer, type ComposerHandle } from './Composer'
 import { PAIRING_TITLE, statusSummary } from './connection'
 import { ProblemDetail } from './ProblemDetail'
@@ -236,6 +238,38 @@ function BriefingInbox({ state, now }: { state: AssistantState; now: number }) {
   )
 }
 
+/** The conversation's composer with this chat's model, effort, and permission controls. */
+function ChatComposer({
+  ref,
+  agent,
+  sessionKey,
+  connection,
+  running,
+}: {
+  ref: Ref<ComposerHandle>
+  agent: Agent | null
+  sessionKey: string | null
+  connection: ConnectionState
+  running: boolean
+}) {
+  const { store } = useAssistant()
+  const controls = useChatControls(agent?.id ?? null, sessionKey, connection)
+  const name = agent?.name ?? 'agent'
+  return (
+    <Composer
+      ref={ref}
+      placeholder={`Message ${name}`}
+      running={running}
+      disabled={connection.kind !== 'connected'}
+      leading={agent && <PermissionControl model={controls} agentName={name} />}
+      trailing={agent && <ModelControls model={controls} />}
+      notice={controls.error}
+      onSend={(text, files) => void store.send(text, files, undefined, controls.settings)}
+      onAbort={() => void store.abort()}
+    />
+  )
+}
+
 function NewChat({ agent }: { agent: Agent | null }) {
   return (
     <div className="new-chat">
@@ -353,14 +387,13 @@ export function Conversation({ onOpenConnection }: { onOpenConnection(): void })
       {showComposer && (
         <div className="composer-dock">
           {runningSubagents > 0 && <SubagentChip count={runningSubagents} />}
-          <Composer
+          <ChatComposer
             key={conversationId}
             ref={composer}
-            placeholder={`Message ${agent?.name ?? 'agent'}`}
+            agent={agent}
+            sessionKey={view.session?.kind === 'existing' ? view.session.key : null}
+            connection={state.index.connection}
             running={running}
-            disabled={state.index.connection.kind !== 'connected'}
-            onSend={(text, files) => void store.send(text, files)}
-            onAbort={() => void store.abort()}
           />
         </div>
       )}

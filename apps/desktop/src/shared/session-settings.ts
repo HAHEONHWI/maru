@@ -29,6 +29,9 @@ export const PERMISSION_COPY: Record<PermissionMode, { label: string; descriptio
   },
 }
 
+/** The menu and radio value for "no override". */
+export const DEFAULT_CHOICE = ''
+
 export type Choice = { id: string; label: string }
 
 export type ModelOption = {

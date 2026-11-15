@@ -9,6 +9,13 @@ import type {
   Session,
   Subagent,
 } from '../../shared/assistant'
+import type {
+  ControlsTarget,
+  ControlsView,
+  PatchResult,
+  SessionSettings,
+  SettingsPatch,
+} from '../../shared/session-settings'
 import {
   buildTimeline,
   firstUnreadId,
@@ -530,8 +537,18 @@ export type AssistantStore = {
   subscribe(listener: () => void): () => void
   dispatch(event: LocalEvent): void
   start(): () => void
-  /** Sends to `sessionKey`, or to the open conversation when it is omitted. */
-  send(text: string, files: File[], sessionKey?: string): Promise<void>
+  /**
+   * Sends to `sessionKey`, or to the open conversation when it is omitted.
+   * `newSession` applies only when this send starts a new chat.
+   */
+  send(
+    text: string,
+    files: File[],
+    sessionKey?: string,
+    newSession?: SessionSettings,
+  ): Promise<void>
+  controls(target: ControlsTarget): Promise<ControlsView>
+  patchSession(sessionKey: string, patch: SettingsPatch): Promise<PatchResult>
   /** Stops the run in `sessionKey`, or in the open conversation when it is omitted. */
   abort(sessionKey?: string): Promise<void>
 }
@@ -619,9 +636,12 @@ export function createAssistantStore(api: AssistantApi): AssistantStore {
       )
       return unsubscribe
     },
-    async send(text, files, target) {
+    controls: (target) => api.controls(target),
+    patchSession: (sessionKey, patch) => api.patchSession(sessionKey, patch),
+    async send(text, files, target, newSession) {
       const view = state.view
       if (!view) return
+      const startsChat = !target && !view.session
       const sessionKey =
         target ?? view.session?.key ?? (view.kind === 'agent' ? mintSessionKey(view.agentId) : null)
       if (!sessionKey) return
@@ -645,6 +665,7 @@ export function createAssistantStore(api: AssistantApi): AssistantStore {
           sessionKey,
           text,
           files: await Promise.all(files.map(toOutgoing)),
+          ...(startsChat && newSession ? { newSession } : {}),
         })
         delivery = result.ok ? { state: 'delivered' } : { state: 'failed', error: result.error }
       } catch (error) {

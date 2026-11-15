@@ -216,6 +216,8 @@ These do not change with the theme.
 | `--column-width` | `720px` |
 | `--palette-width` | `600px` |
 | `--modal-width` | `760px` |
+| `--dialog-width` | `420px` |
+| `--card-min-width` | `180px` |
 | `--modal-height` | `560px` |
 | `--modal-nav-width` | `196px` |
 | `--menu-width` | `260px` |
