@@ -33,6 +33,18 @@ Maru runs on **desktop (Electron), web, and iOS (SwiftUI)**. The home server is 
 - [Architecture decision records](docs/adr/)
 - [Specs](docs/specs/) — written before code
 
+## Install
+
+One-liner (macOS arm64 or Linux x86_64):
+
+```sh
+curl -fsSL https://maru.chaeyn.com/install.sh | sh
+```
+
+Optional env: `MARU_VERSION` (default `latest`), `MARU_BASE_URL` (default `https://maru.chaeyn.com`).
+
+**Manual macOS:** download `Maru-mac-arm64.dmg` from [Releases](https://github.com/chaeyn/maru/releases) or [desktop-build](https://github.com/chaeyn/maru/actions/workflows/desktop-build.yml) artifacts, open it, and drag Maru into Applications.
+
 ## Development
 
 Requires Node.js 24 or later.
