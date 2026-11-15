@@ -1,4 +1,4 @@
-# 0009. Agent appearance
+# 0010. Agent appearance
 
 - Status: ready
 - Milestone: M1
