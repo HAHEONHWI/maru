@@ -37,6 +37,7 @@ Maru Desktop 안에서 OpenClaw Gateway의 비서와 대화하고, 여러 전문
 
 - 패널은 Electron renderer에 있고, Gateway 연결은 main 프로세스가 `@openclaw/gateway-client`로 맺어요. renderer는 IPC로 이벤트만 받아요. 토큰은 main에만 있어요. (PRODUCT.md §4.4)
 - 사용하는 Gateway 메서드: `sessions.list`, `sessions.create`, `sessions.subscribe`, `sessions.messages.subscribe`, `chat.send`, `chat.history`, `chat.abort`, `sessions.rewind`, `session.reactions.set`, `session.reactions.list`, `cron.list`, `cron.runs`, 승인 이벤트(`exec.approval.requested`, `plugin.approval.requested`)와 응답.
+- `chat.send`는 `queueMode`(`steer` · `followup` · `collect` · `interrupt`)를 받을 수 있어요. Maru의 보이는 큐는 클라이언트가 소유하고, "Send now"만 `interrupt`(또는 abort 후 일반 송신)로 Gateway에 넘겨요. `chat.inject`는 `operator.admin` 전용이라 패널에서는 쓰지 않아요.
 - 연결이 끊기면 지수 백오프로 다시 붙고, `chat.history`로 빠진 메시지를 채워요.
 
 ### 에이전트 구성과 라우팅
@@ -75,6 +76,22 @@ OpenClaw multi-agent(에이전트마다 workspace, `AGENTS.md`, 세션 저장소
 - 서브에이전트 줄을 누르면 오른쪽 패널의 "Subagents" 탭에서 그 자식 대화를 열어요. 뒤로 가기, 자식 라벨, 작업 지시(사용자 말풍선), 단계와 답이 보이고, 이벤트로 실시간 갱신돼요. 아래 입력창("Send follow-up with subagent.")은 그 자식 세션으로 보내요.
 - 도구 입력·출력은 렌더링만 하고 실행하지 않아요. 긴 출력은 잘라서 보여 줘요.
 
+### 메시지 큐
+
+실행이 돌고 있는 동안에도 입력창은 열려 있어요. Enter/Send로 넣은 메시지는 바로 보내지 않고, 입력창 위 큐에 쌓여요 (Codex·Claude Code와 같은 패턴).
+
+| 이름 | 내용 |
+|---|---|
+| 기본 | 실행이 끝나거나 실패·중단되면 큐 맨 앞 항목을 자동으로 보냄 |
+| Send now | 지금 실행을 끊고 그 항목을 바로 보냄 (`chat.send` `queueMode: "interrupt"`, 또는 abort 후 송신) |
+| 편집 | 큐 항목 텍스트를 그 자리에서 고침 |
+| 순서 | 드래그 또는 키보드(↑/↓)로 바꿈 |
+| 삭제 | 항목을 큐에서 뺌 |
+
+- 큐는 세션 키마다 `localStorage`에 남겨서 새로고침 후에도 복구해요. 첨부 파일은 메모리에만 두고, 저장·복구 대상은 텍스트예요.
+- 실행이 없을 때 Send는 지금처럼 바로 `chat.send`예요. Stop은 실행 중에만 보여요.
+- Gateway 쪽 `followup` 큐는 쓰지 않아요. 편집·재정렬·삭제를 Maru UI가 맡기 위해서예요.
+
 ### 메시지 동작
 
 메시지마다 Grok Bot·ChatGPT 수준의 동작을 붙여요. 모양과 키보드 동작은 [DESIGN.md](../../DESIGN.md)의 Message toolbar·Message shortcuts·Reply quote·Reaction chips 행을 따라요.
@@ -112,7 +129,7 @@ PRODUCT.md §4.9에 따라, 비서가 시작한 일은 전부 패널에서 실�
 
 | 대상 | 보이는 곳 | 조종 |
 |---|---|---|
-| 채팅 실행 | 대화 안의 Working-for 트레이스와 도구 단계 | 중단 (`chat.abort`) |
+| 채팅 실행 | 대화 안의 Working-for 트레이스와 도구 단계 | 중단 (`chat.abort`), 입력창 위 메시지 큐(끝날 때 자동 송신 · Send now) |
 | OpenClaw 서브에이전트 | 활동 레일의 행 → 오른쪽 레일 상세 | 후속 지시 입력창, 중단 |
 | Claude Code 백그라운드 실행 | 활동 레일의 행 → 라이브 터미널 (스펙 [0005](0005-background-runs.md#라이브-터미널)) | 터미널에 직접 입력, 중단 |
 

@@ -4,6 +4,7 @@ import {
   type AssistantApi,
   type AssistantIndex,
   type AssistantPush,
+  type ChatQueueMode,
   type Message,
   type OpenRoutineResult,
   type OutgoingFile,
@@ -602,6 +603,8 @@ export type SendOptions = {
   replaceId?: string
   /** Attachments to show on the optimistic message when the Gateway re-sends the old ones. */
   attachments?: Message['attachments']
+  /** Forwarded to Gateway `chat.send` (Send now uses `interrupt`). */
+  queueMode?: ChatQueueMode
 }
 
 function browserStorage(): Storage | null {
@@ -760,6 +763,7 @@ export function createAssistantStore(
           files: await Promise.all(files.map(toOutgoing)),
           ...(linked ? { replyToId: linked } : {}),
           ...(replaceId ? { replaceId } : {}),
+          ...(options.queueMode ? { queueMode: options.queueMode } : {}),
         })
         delivery = result.ok ? { state: 'delivered' } : { state: 'failed', error: result.error }
       } catch (error) {

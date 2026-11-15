@@ -139,6 +139,9 @@ export function isGatewayMessageId(id: string): boolean {
 
 export type OutgoingFile = { name: string; mimeType: string; data: Uint8Array }
 
+/** OpenClaw `chat.send` queueMode when a run is already active. */
+export type ChatQueueMode = 'steer' | 'followup' | 'collect' | 'interrupt'
+
 export type SendInput = {
   sessionKey: string
   text: string
@@ -150,6 +153,8 @@ export type SendInput = {
    * new text is sent. With no files, the replaced message's attachments are sent again.
    */
   replaceId?: string
+  /** When set, forwarded to Gateway `chat.send` (e.g. interrupt for Send now). */
+  queueMode?: ChatQueueMode
 }
 
 export type ReactionSummary = { emoji: string; count: number }

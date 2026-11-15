@@ -233,7 +233,7 @@ export function Composer({
             onPaste={onPaste}
           />
           {!compact && <IconButton label="Voice input (coming soon)" icon="mic" disabled />}
-          {running ? (
+          {running && (
             <IconButton
               className="send-button"
               data-variant="stop"
@@ -242,16 +242,17 @@ export function Composer({
               iconSize={16}
               onClick={onAbort}
             />
-          ) : (
-            <IconButton
-              type="submit"
-              className="send-button"
-              label={intent?.kind === 'edit' ? 'Send edited message' : 'Send'}
-              icon="arrowUp"
-              iconSize={16}
-              disabled={!canSend}
-            />
           )}
+          <IconButton
+            type="submit"
+            className="send-button"
+            label={
+              running ? 'Queue message' : intent?.kind === 'edit' ? 'Send edited message' : 'Send'
+            }
+            icon="arrowUp"
+            iconSize={16}
+            disabled={!canSend}
+          />
         </div>
       </div>
     </form>

@@ -429,6 +429,7 @@ export function createAssistantService(deps: AssistantServiceDeps): AssistantSer
           message: input.text,
           idempotencyKey: randomUUID(),
           ...(input.replyToId ? { replyToId: input.replyToId } : {}),
+          ...(input.queueMode ? { queueMode: input.queueMode } : {}),
           ...(files.length > 0 ? { attachments: files.map(toAttachment) } : {}),
         })
         const runId = readRunId(ack)
