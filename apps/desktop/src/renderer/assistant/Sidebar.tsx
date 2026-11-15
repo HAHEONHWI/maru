@@ -15,6 +15,7 @@ import {
   selectBriefingUnread,
   selectRecentSessions,
 } from './store'
+import { PanelResizeHandle } from './PanelResizeHandle'
 import { Hint } from './ui'
 
 const VISIBLE_RECENT = 8
@@ -24,6 +25,12 @@ export type SettingsSection = 'general' | 'connection' | 'runs' | 'usage'
 type Props = {
   collapsed: boolean
   onOpenSettings(section: SettingsSection): void
+  width: number
+  widthMin: number
+  widthMax: number
+  onWidthChange(width: number): void
+  onWidthReset(): void
+  onResizeDragChange(dragging: boolean): void
 }
 
 function agentLabel(name: string, agent: Agent): string {
@@ -187,7 +194,16 @@ function UserChip({
   )
 }
 
-export function Sidebar({ collapsed, onOpenSettings }: Props) {
+export function Sidebar({
+  collapsed,
+  onOpenSettings,
+  width,
+  widthMin,
+  widthMax,
+  onWidthChange,
+  onWidthReset,
+  onResizeDragChange,
+}: Props) {
   const { store } = useAssistant()
   const state = useAssistantState()
   const now = useNow(true, 60_000)
@@ -270,6 +286,19 @@ export function Sidebar({ collapsed, onOpenSettings }: Props) {
       </div>
       {editing && (
         <EditAgentDialog key={editing.id} agent={editing} onClose={() => setEditing(null)} />
+      )}
+      {!collapsed && (
+        <PanelResizeHandle
+          label="Resize sidebar"
+          edge="end"
+          value={width}
+          min={widthMin}
+          max={widthMax}
+          direction={1}
+          onChange={onWidthChange}
+          onReset={onWidthReset}
+          onDragChange={onResizeDragChange}
+        />
       )}
     </aside>
   )
