@@ -50,7 +50,7 @@ describe('Composer', () => {
     expect(onSend).not.toHaveBeenCalled()
   })
 
-  it('rejects files over 25 MB with an inline error and keeps the rest', () => {
+  it('rejects files over 20 MB with an inline error and keeps the rest', () => {
     const { onSend } = renderComposer()
     const tooLarge = fileOfSize('scan.pdf', MAX_ATTACHMENT_BYTES + 1)
     const atLimit = fileOfSize('notes.pdf', MAX_ATTACHMENT_BYTES)
