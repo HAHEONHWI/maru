@@ -10,6 +10,7 @@ import type {
   Session,
   Subagent,
 } from '../../shared/assistant'
+import { buildCronFromDraft, DEFAULT_ROUTINE_TZ } from '../../shared/routine-schedule'
 
 // Synthetic data for layout work without a Gateway (browser preview or ?fake=1).
 // Every name and message here is made up.
@@ -507,7 +508,9 @@ let routines: Routine[] = [
     name: 'Morning briefing',
     agentId: 'briefing',
     enabled: true,
-    schedule: 'Weekdays at 7:30 AM',
+    schedule: 'Weekdays at 7:30 AM (Asia/Seoul)',
+    cronExpr: '30 7 * * 1-5',
+    tz: 'Asia/Seoul',
     nextRunAt: at(-1, 7, 30),
     lastStatus: 'ok',
     sessionKey: 'agent:briefing:cron:morning-today',
@@ -517,7 +520,9 @@ let routines: Routine[] = [
     name: 'Evening wrap-up',
     agentId: 'briefing',
     enabled: true,
-    schedule: 'Every day at 9:00 PM',
+    schedule: 'Every day at 9:00 PM (Asia/Seoul)',
+    cronExpr: '0 21 * * *',
+    tz: 'Asia/Seoul',
     nextRunAt: at(0, 21, 0),
     lastStatus: 'ok',
     sessionKey: 'agent:briefing:cron:evening-1',
@@ -527,7 +532,9 @@ let routines: Routine[] = [
     name: 'Weekly review',
     agentId: 'chief',
     enabled: true,
-    schedule: 'Fridays at 6:00 PM',
+    schedule: 'Fridays at 6:00 PM (Asia/Seoul)',
+    cronExpr: '0 18 * * 5',
+    tz: 'Asia/Seoul',
     nextRunAt: at(-3, 18, 0),
     lastStatus: 'ok',
     sessionKey: null,
@@ -537,9 +544,23 @@ let routines: Routine[] = [
     name: 'Inbox triage',
     agentId: 'chief',
     enabled: false,
-    schedule: 'Every day at 8:00 AM',
+    schedule: 'Every day at 8:00 AM (Asia/Seoul)',
+    cronExpr: '0 8 * * *',
+    tz: 'Asia/Seoul',
     nextRunAt: null,
     lastStatus: 'skipped',
+    sessionKey: null,
+  },
+  {
+    id: 'r-flow-break',
+    name: 'Flow break alerts',
+    agentId: 'briefing',
+    enabled: true,
+    schedule: 'Weekdays at 10:45 AM, 1:45 PM, 6:45 PM (Asia/Seoul)',
+    cronExpr: '45 10,13,18 * * 1-5',
+    tz: 'Asia/Seoul',
+    nextRunAt: at(0, 10, 45),
+    lastStatus: 'ok',
     sessionKey: null,
   },
   {
@@ -547,7 +568,9 @@ let routines: Routine[] = [
     name: 'Trend digest',
     agentId: 'trends',
     enabled: true,
-    schedule: 'Every day at 9:00 AM',
+    schedule: 'Every day at 9:00 AM (Asia/Seoul)',
+    cronExpr: '0 9 * * *',
+    tz: 'Asia/Seoul',
     nextRunAt: at(-1, 9, 0),
     lastStatus: 'error',
     sessionKey: 'agent:trends:digest',
@@ -812,6 +835,25 @@ export function createFakeAssistant(): AssistantApi {
               ...routine,
               enabled,
               nextRunAt: enabled ? (routine.nextRunAt ?? Date.now() + HOUR) : null,
+            }
+          : routine,
+      )
+      emit({ type: 'index', index: index() })
+      return { ok: true }
+    },
+    async updateRoutineSchedule(id, schedule) {
+      const current = routines.find((routine) => routine.id === id)
+      if (!current) return { ok: false, error: `Unknown routine ${id}` }
+      const built = buildCronFromDraft({ ...schedule, tz: DEFAULT_ROUTINE_TZ })
+      if (!built.ok) return { ok: false, error: built.error }
+      routines = routines.map((routine) =>
+        routine.id === id
+          ? {
+              ...routine,
+              cronExpr: built.expr,
+              tz: built.tz,
+              schedule: built.schedule,
+              nextRunAt: routine.enabled ? Date.now() + HOUR : null,
             }
           : routine,
       )

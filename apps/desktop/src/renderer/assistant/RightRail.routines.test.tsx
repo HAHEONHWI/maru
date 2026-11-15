@@ -17,6 +17,8 @@ const routines: Routine[] = [
     agentId: 'briefing',
     enabled: true,
     schedule: 'Weekdays at 7:30 AM',
+    cronExpr: '30 7 * * 1-5',
+    tz: 'Asia/Seoul',
     nextRunAt: now + 60_000,
     lastStatus: 'ok',
     sessionKey: CRON,
@@ -27,6 +29,8 @@ const routines: Routine[] = [
     agentId: 'briefing',
     enabled: false,
     schedule: 'Every day at 8:00 AM',
+    cronExpr: '0 8 * * *',
+    tz: 'Asia/Seoul',
     nextRunAt: null,
     lastStatus: 'skipped',
     sessionKey: null,
@@ -80,6 +84,7 @@ function stubApi(overrides: Partial<AssistantApi> = {}) {
     react: vi.fn(async () => ({ ok: true as const, reactions: [] })),
     listReactions: vi.fn(async () => ({})),
     setRoutineEnabled: vi.fn(async () => ({ ok: true as const })),
+    updateRoutineSchedule: vi.fn(async () => ({ ok: true as const })),
     runRoutine: vi.fn(async () => ({ ok: true as const })),
     openRoutineSession: vi.fn(async () => ({ ok: true as const, sessionKey: CRON })),
     subscribe: vi.fn(() => () => undefined),
@@ -158,5 +163,31 @@ describe('Upcoming routines', () => {
     fireEvent.click(open as HTMLElement)
     await waitFor(() => expect(openRoutineSession).toHaveBeenCalledWith('r-morning'))
     await waitFor(() => expect(openSession).toHaveBeenCalledWith(CRON))
+  })
+
+  it('edits the schedule and rolls back the label when the Gateway denies the update', async () => {
+    const updateRoutineSchedule = vi.fn().mockResolvedValueOnce({
+      ok: false as const,
+      error: 'Gateway denied cron.update: missing scope operator.admin (requires operator.admin)',
+    })
+    await renderPanel(stubApi({ updateRoutineSchedule }))
+
+    fireEvent.click(screen.getByRole('button', { name: 'Edit schedule for Morning briefing' }))
+    expect(screen.getByRole('heading', { name: /Edit schedule · Morning briefing/ })).toBeTruthy()
+    const time = screen.getByLabelText('Time') as HTMLInputElement
+    fireEvent.change(time, { target: { value: '08:15' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+    await waitFor(() =>
+      expect(updateRoutineSchedule).toHaveBeenCalledWith('r-morning', {
+        days: [1, 2, 3, 4, 5],
+        times: [{ hour: 8, minute: 15 }],
+      }),
+    )
+    await waitFor(() =>
+      expect(screen.getByRole('alert').textContent).toContain('missing scope operator.admin'),
+    )
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+    await waitFor(() => expect(screen.queryByRole('heading', { name: /Edit schedule/ })).toBeNull())
+    expect(screen.getByText('Weekdays at 7:30 AM')).toBeTruthy()
   })
 })

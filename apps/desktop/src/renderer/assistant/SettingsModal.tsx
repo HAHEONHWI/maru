@@ -10,6 +10,8 @@ import type { SettingsSection } from './Sidebar'
 import { usePortalContainer } from './context'
 import { ConnectionSettings } from './ConnectionSettings'
 import type { ConnectionApi } from '../../shared/connection'
+import { useAssistantState } from './context'
+import { ScheduleEditorInline } from './ScheduleEditor'
 import { Group, IconButton, Row } from './ui'
 
 const THEMES: { id: ThemePreference; label: string }[] = [
@@ -21,10 +23,11 @@ const THEMES: { id: ThemePreference; label: string }[] = [
 const SECTIONS: {
   id: SettingsSection
   label: string
-  icon: 'settings' | 'globe' | 'terminal' | 'usage'
+  icon: 'settings' | 'globe' | 'clock' | 'terminal' | 'usage'
 }[] = [
   { id: 'general', label: 'General', icon: 'settings' },
   { id: 'connection', label: 'Connection', icon: 'globe' },
+  { id: 'briefings', label: 'Briefings', icon: 'clock' },
   { id: 'runs', label: 'Runs', icon: 'terminal' },
   { id: 'usage', label: 'Usage', icon: 'usage' },
 ]
@@ -135,6 +138,38 @@ function Usage() {
   )
 }
 
+function BriefingsSettings() {
+  const state = useAssistantState()
+  const routines = [...state.index.routines].sort((a, b) => a.name.localeCompare(b.name))
+  return (
+    <section className="settings-group" aria-labelledby="briefings-schedules-title">
+      <h4 className="settings-group-title" id="briefings-schedules-title">
+        Routine schedules
+      </h4>
+      <p className="settings-lede">
+        Days and times for Gateway cron jobs, saved as cron expressions in Asia/Seoul. Alert-style
+        jobs can use more than one time.
+      </p>
+      {routines.length === 0 ? (
+        <div className="settings-card">
+          <p className="settings-empty">
+            No routines yet. Connect to a Gateway that has cron jobs.
+          </p>
+        </div>
+      ) : (
+        <div className="briefing-schedule-list">
+          {routines.map((routine) => (
+            <ScheduleEditorInline
+              key={`${routine.id}:${routine.cronExpr ?? ''}:${routine.tz ?? ''}`}
+              routine={routine}
+            />
+          ))}
+        </div>
+      )}
+    </section>
+  )
+}
+
 type Props = {
   section: SettingsSection
   versions: MaruBridge['versions'] | null
@@ -181,6 +216,7 @@ export function SettingsModal({ section, versions, connection, onSectionChange, 
                   </header>
                   {candidate.id === 'general' && <General versions={versions} />}
                   {candidate.id === 'connection' && <ConnectionSettings api={connection} />}
+                  {candidate.id === 'briefings' && <BriefingsSettings />}
                   {candidate.id === 'runs' && <RunsSettings />}
                   {candidate.id === 'usage' && <Usage />}
                 </Tabs.Content>

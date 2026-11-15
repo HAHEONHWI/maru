@@ -2,7 +2,7 @@
 
 - 상태: draft
 - 마일스톤: M1 (Grok Bot 대체)
-- 이슈: #7, #71 (패널에서 루틴 켜기/끄기·즉시 실행), #73 (maru-brief 스킬)
+- 이슈: #7, #71 (패널에서 루틴 켜기/끄기·즉시 실행), #73 (maru-brief 스킬), #89 (일정 편집)
 - 관련: [PRODUCT.md](../PRODUCT.md) §6, 스펙 [0001](0001-assistant-panel.md)·[0003](0003-approvals-and-safety.md)
 
 ## 목표
@@ -28,7 +28,8 @@
 | 중복 방지 저장소 | |
 | 분류 규칙 (설정 가능한 필터) | |
 | 일회성 루틴, 시작일 이전 건너뛰기 | |
-| Activity **Upcoming routines**: 목록·켜기/끄기·지금 실행·마지막 세션 열기 (#71) | |
+| Activity **Upcoming routines**: 목록·켜기/끄기·지금 실행·마지막 세션 열기 (#71), 일정 편집 (#89) | |
+| Settings → Briefings: 루틴별 요일·시각 편집 (#89) | |
 
 ## 설계
 
@@ -69,18 +70,23 @@
 - 항목당 최대 3줄이에요: 무엇, 마감·날짜, 원문 링크.
 - 인사말과 요약 반복은 넣지 않아요.
 
-### 패널: Upcoming routines (#71)
+### 패널: Upcoming routines (#71, #89)
 
-Activity 탭의 Upcoming routines는 Gateway cron을 그대로 보여 주고 조작해요. 루틴을 새로 만들거나 일정을 고치는 UI는 없어요.
+Activity 탭의 Upcoming routines는 Gateway cron을 그대로 보여 주고 조작해요. 루틴 생성·삭제·프롬프트 편집은 없어요. 일정(요일·시각)은 고칠 수 있어요.
 
 | 동작 | Gateway | UI |
 |---|---|---|
 | 목록 | `cron.list` (`includeDisabled: true`) | 이름, 사람 말 일정, 다음 실행(또는 Paused), 마지막 상태 |
 | 켜기/끄기 | `cron.update` `{ id, patch: { enabled } }` (`operator.admin`) | Radix Switch. 낙관적 반영, 실패 시 되돌리고 정확한 거부 사유 표시 |
+| 일정 편집 | `cron.update` `{ id, patch: { schedule: { kind: "cron", expr, tz: "Asia/Seoul" } } }` (`operator.admin`) | Edit → 요일 칩 + 시각 입력(알림형 루틴은 시각 여러 개). 검증 후 저장, 낙관적 반영, 실패 시 되돌림 |
 | 지금 실행 | `cron.run` `{ id, mode: "force" }` (`operator.admin`) | Run now → 확인 Dialog → 실행 |
 | 마지막 세션 | job `sessionKey`, 없으면 `cron.runs` | 행 이름 클릭 → 채팅에서 해당 세션 열기 |
 
-프로토콜에 `cron.enable`은 없어요. 켜기/끄기는 `cron.update`의 `enabled` 패치예요. 메서드가 없거나 scope가 부족하면 일반 "request failed" 대신 `Gateway denied cron.update: missing scope operator.admin …`처럼 이유를 보여 줘요. 브리지는 이 때문에 `operator.admin`을 기본 요청 scope에 넣어요.
+Settings → Briefings는 같은 일정 편집기를 루틴마다 인라인으로 보여 줘요. 대상은 Gateway에 있는 cron 전부예요 (`maru-brief-*`만이 아님).
+
+사람 말 일정 ↔ cron: 요일 집합 + `HH:MM` 목록으로 파싱·조립해요. 여러 시각은 같은 분(시 나열)이거나 같은 시(분 나열)이거나, 시×분 직사각형을 이룰 때만 한 표현식으로 저장해요. `*/30`처럼 칩으로 펼치면 너무 커지는 간격 cron은 파싱하지 않고, 저장하면 선택한 요일·시각으로 바뀌어요.
+
+프로토콜에 `cron.enable`이나 별도 `cron.patch` 메서드는 없어요. 켜기/끄기와 일정은 모두 `cron.update`의 `patch`예요. 메서드가 없거나 scope가 부족하면 일반 "request failed" 대신 `Gateway denied cron.update: missing scope operator.admin …`처럼 이유를 보여 줘요. 브리지는 이 때문에 `operator.admin`을 기본 요청 scope에 넣어요.
 
 ### OpenClaw 매핑
 
@@ -95,7 +101,7 @@ Activity 탭의 Upcoming routines는 Gateway cron을 그대로 보여 주고 조
 | 결과 전달 | `announce`로 브리핑 에이전트 세션에 보내요. 패널과 Discord에 같이 보여요. |
 | 실패 알림 | Automation 실패 알림과 repair 요청 정책 |
 | 공통 규칙 | 브리핑 에이전트 `AGENTS.md`의 standing order |
-| 패널에서 켜기/끄기·즉시 실행 | `cron.update` / `cron.run` (`operator.admin`) |
+| 패널·Settings에서 켜기/끄기·일정·즉시 실행 | `cron.update` / `cron.run` (`operator.admin`) |
 
 ### maru-brief 스킬 (첫 구현)
 
@@ -193,7 +199,7 @@ roster_check:
 - 분류 규칙 파일을 바꾸고 결과가 바뀌는지 확인해요.
 - 일회성 루틴이 실행 뒤 꺼지는지 확인해요.
 - 3일 동안 기존 봇과 Maru를 병행하고, 비공개 동등성 체크리스트로 빠진 알림을 비교해요.
-- 패널 (#71): mock Gateway로 `cron.update` / `cron.run` / `cron.runs` 호출, scope·unknown method 오류 문구, Switch 낙관적 롤백, Run now 확인 Dialog를 검증해요.
+- 패널 (#71, #89): mock Gateway로 `cron.update` / `cron.run` / `cron.runs` 호출, scope·unknown method 오류 문구, Switch·일정 낙관적 롤백, Run now 확인 Dialog, 요일·시각 → cron(`Asia/Seoul`) 조립·검증을 검사해요.
 
 ## 열린 질문
 

@@ -46,6 +46,8 @@ const assistant: AssistantApi = {
   listReactions: (sessionKey) => ipcRenderer.invoke(ASSISTANT_CHANNELS.listReactions, sessionKey),
   setRoutineEnabled: (id, enabled) =>
     ipcRenderer.invoke(ASSISTANT_CHANNELS.setRoutineEnabled, id, enabled),
+  updateRoutineSchedule: (id, schedule) =>
+    ipcRenderer.invoke(ASSISTANT_CHANNELS.updateRoutineSchedule, id, schedule),
   runRoutine: (id) => ipcRenderer.invoke(ASSISTANT_CHANNELS.runRoutine, id),
   openRoutineSession: (id) => ipcRenderer.invoke(ASSISTANT_CHANNELS.openRoutineSession, id),
   subscribe: (listener) => {

@@ -44,10 +44,21 @@ export type Routine = {
   enabled: boolean
   /** Human-readable schedule, e.g. "Weekdays at 8:15 AM". */
   schedule: string
+  /** Raw cron expression when the Gateway schedule is `kind: "cron"`. */
+  cronExpr: string | null
+  /** Timezone from the cron schedule object, when present. */
+  tz: string | null
   nextRunAt: number | null
   lastStatus: 'ok' | 'error' | 'skipped' | null
   /** Last or sticky session for this job, when the Gateway reported one. */
   sessionKey: string | null
+}
+
+export type RoutineClockTime = { hour: number; minute: number }
+
+export type RoutineScheduleInput = {
+  days: number[]
+  times: RoutineClockTime[]
 }
 
 export type RoutineActionResult = { ok: true } | { ok: false; error: string }
@@ -184,6 +195,7 @@ export interface AssistantApi {
   /** Reactions per message id, from `session.reactions.list`. Empty when the Gateway has none. */
   listReactions(sessionKey: string): Promise<Record<string, ReactionSummary[]>>
   setRoutineEnabled(id: string, enabled: boolean): Promise<RoutineActionResult>
+  updateRoutineSchedule(id: string, schedule: RoutineScheduleInput): Promise<RoutineActionResult>
   runRoutine(id: string): Promise<RoutineActionResult>
   openRoutineSession(id: string): Promise<OpenRoutineResult>
   subscribe(listener: (push: AssistantPush) => void): () => void
@@ -198,6 +210,7 @@ export const ASSISTANT_CHANNELS = {
   react: 'assistant:react',
   listReactions: 'assistant:list-reactions',
   setRoutineEnabled: 'assistant:set-routine-enabled',
+  updateRoutineSchedule: 'assistant:update-routine-schedule',
   runRoutine: 'assistant:run-routine',
   openRoutineSession: 'assistant:open-routine-session',
   push: 'assistant:push',

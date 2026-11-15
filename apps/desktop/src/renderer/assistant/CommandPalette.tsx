@@ -34,6 +34,11 @@ const ACTIONS: { title: string; icon: IconName; action: Action }[] = [
     icon: 'globe',
     action: { type: 'settings', section: 'connection' },
   },
+  {
+    title: 'Briefing schedules',
+    icon: 'clock',
+    action: { type: 'settings', section: 'briefings' },
+  },
   { title: 'Runs settings', icon: 'terminal', action: { type: 'settings', section: 'runs' } },
   { title: 'Usage', icon: 'usage', action: { type: 'settings', section: 'usage' } },
 ]

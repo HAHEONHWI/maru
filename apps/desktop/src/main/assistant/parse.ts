@@ -202,11 +202,17 @@ function routineStatus(value: unknown): Routine['lastStatus'] {
   return value === 'ok' || value === 'error' || value === 'skipped' ? value : null
 }
 
+function cronFields(schedule: unknown): { expr: string | null; tz: string | null } {
+  if (!isRecord(schedule) || str(schedule.kind) !== 'cron') return { expr: null, tz: null }
+  return { expr: str(schedule.expr), tz: str(schedule.tz) }
+}
+
 export function parseRoutines(raw: unknown): Routine[] {
   return rows(raw, 'jobs').flatMap((job): Routine[] => {
     const id = str(job.id)
     if (!id) return []
     const state = isRecord(job.state) ? job.state : {}
+    const cron = cronFields(job.schedule)
     return [
       {
         id,
@@ -214,6 +220,8 @@ export function parseRoutines(raw: unknown): Routine[] {
         agentId: str(job.agentId) ?? str(job.effectiveAgentId),
         enabled: job.enabled !== false,
         schedule: formatSchedule(job.schedule),
+        cronExpr: cron.expr,
+        tz: cron.tz,
         nextRunAt: num(job.nextRunAtMs) ?? num(state.nextRunAtMs),
         lastStatus: routineStatus(job.lastRunStatus ?? state.lastRunStatus),
         sessionKey: str(job.sessionKey) ?? str(state.sessionKey),

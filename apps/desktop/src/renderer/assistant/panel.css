@@ -2959,6 +2959,210 @@
   font-weight: var(--weight-semibold);
 }
 
+.settings-lede {
+  margin: 0 0 var(--space-3) var(--space-1);
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+  line-height: var(--leading);
+}
+
+.settings-empty {
+  margin: 0;
+  padding: var(--space-4);
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+}
+
+.briefing-schedule-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.briefing-schedule-card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  padding: var(--space-4);
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+  box-shadow: inset 0 0 0 var(--hairline) var(--border);
+}
+
+.briefing-schedule-card-header {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-0);
+}
+
+.briefing-schedule-card-title {
+  margin: 0;
+  font-size: var(--text-base);
+  font-weight: var(--weight-medium);
+}
+
+.briefing-schedule-card-label {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+}
+
+.briefing-schedule-card-actions {
+  display: flex;
+  justify-content: flex-end;
+}
+
+.schedule-editor {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.schedule-day-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+}
+
+.schedule-day-chip {
+  min-width: var(--size-chip);
+  height: var(--size-chip);
+  padding: 0 var(--space-2);
+  border-radius: var(--radius-sm);
+  background: var(--surface-sunken);
+  color: var(--text-muted);
+  font-size: var(--text-xs);
+  font-weight: var(--weight-medium);
+  box-shadow: inset 0 0 0 var(--hairline) var(--border);
+}
+
+.schedule-day-chip:hover:not(:disabled) {
+  background: var(--hover);
+  color: var(--text);
+}
+
+.schedule-day-chip[aria-pressed='true'] {
+  background: var(--selected);
+  color: var(--text);
+  box-shadow: inset 0 0 0 var(--hairline) var(--border-strong);
+}
+
+.schedule-day-chip:focus-visible {
+  outline: var(--focus-ring-width) solid var(--accent-line);
+  outline-offset: var(--focus-ring-offset);
+}
+
+.schedule-times {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.schedule-time-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.schedule-time-input {
+  height: var(--size-control);
+  padding: 0 var(--space-2);
+  border-radius: var(--radius-sm);
+  background: var(--surface-sunken);
+  color: var(--text);
+  font-family: var(--font-mono);
+  font-size: var(--text-sm);
+  box-shadow: inset 0 0 0 var(--hairline) var(--border);
+}
+
+.schedule-time-input:focus-visible {
+  outline: var(--focus-ring-width) solid var(--accent-line);
+  outline-offset: var(--focus-ring-offset);
+}
+
+.schedule-time-remove {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--size-control-sm);
+  height: var(--size-control-sm);
+  border-radius: var(--radius-sm);
+  color: var(--text-muted);
+}
+
+.schedule-time-remove:hover:not(:disabled) {
+  background: var(--hover);
+  color: var(--text);
+}
+
+.schedule-add-time {
+  align-self: flex-start;
+  height: var(--size-control-sm);
+  padding: 0 var(--space-2);
+  border-radius: var(--radius-sm);
+  color: var(--accent-text);
+  font-size: var(--text-sm);
+  font-weight: var(--weight-medium);
+}
+
+.schedule-add-time:hover:not(:disabled) {
+  background: var(--hover);
+}
+
+.schedule-tz {
+  margin: 0;
+  color: var(--text-faint);
+  font-size: var(--text-xs);
+}
+
+.schedule-editor-note,
+.schedule-editor-error {
+  margin: 0;
+  font-size: var(--text-sm);
+}
+
+.schedule-editor-note {
+  color: var(--text-muted);
+}
+
+.schedule-editor-error {
+  color: var(--danger);
+}
+
+.schedule-editor-dialog {
+  width: min(420px, calc(100vw - 48px));
+  padding: var(--space-5);
+  border-radius: var(--radius-xl);
+  background: var(--surface-overlay);
+  box-shadow: var(--shadow-lg);
+}
+
+.schedule-editor-dialog:focus {
+  outline: none;
+}
+
+.schedule-editor-dialog-title {
+  margin: 0 0 var(--space-1);
+  font-size: var(--text-lg);
+  font-weight: var(--weight-semibold);
+}
+
+.schedule-editor-dialog-description {
+  margin: 0 0 var(--space-4);
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+}
+
+.schedule-editor-dialog-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--space-2);
+  margin-top: var(--space-4);
+}
+
 .settings-card {
   border-radius: var(--radius-lg);
   background: var(--surface);

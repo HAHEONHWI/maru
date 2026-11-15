@@ -770,6 +770,8 @@ describe('assistant service', () => {
         agentId: 'brief',
         enabled: true,
         schedule: 'Weekdays at 7:30 AM',
+        cronExpr: '30 7 * * 1-5',
+        tz: null,
         nextRunAt: 2_000,
         lastStatus: 'ok',
         sessionKey: BRIEFING,
@@ -794,6 +796,58 @@ describe('assistant service', () => {
     expect(h.sent('cron.runs')).toEqual([])
   })
 
+  it('updates a routine schedule through cron.update with Asia/Seoul', async () => {
+    const h = harness()
+    await h.connect()
+    const original = gateway['cron.list']
+    gateway['cron.list'] = () => ({
+      jobs: [
+        {
+          id: 'job-1',
+          name: 'morning',
+          displayName: 'Morning briefing',
+          agentId: 'brief',
+          enabled: true,
+          schedule: { kind: 'cron', expr: '0 8 * * 1-5', tz: 'Asia/Seoul' },
+          nextRunAtMs: 2_000,
+          lastRunStatus: 'ok',
+          sessionKey: BRIEFING,
+        },
+      ],
+    })
+    try {
+      await expect(
+        h.service.updateRoutineSchedule('job-1', {
+          days: [1, 2, 3, 4, 5],
+          times: [{ hour: 8, minute: 15 }],
+        }),
+      ).resolves.toEqual({ ok: true })
+      expect(h.sent('cron.update').at(-1)).toEqual({
+        method: 'cron.update',
+        params: {
+          id: 'job-1',
+          patch: { schedule: { kind: 'cron', expr: '15 8 * * 1-5', tz: 'Asia/Seoul' } },
+        },
+      })
+      expect(h.of('index').at(-1)?.index.routines[0]).toMatchObject({
+        cronExpr: '0 8 * * 1-5',
+        tz: 'Asia/Seoul',
+        schedule: 'Weekdays at 8:00 AM (Asia/Seoul)',
+      })
+    } finally {
+      if (original) gateway['cron.list'] = original
+    }
+  })
+
+  it('rejects an empty schedule before calling the Gateway', async () => {
+    const h = harness()
+    await h.connect()
+    await expect(
+      h.service.updateRoutineSchedule('job-1', { days: [], times: [{ hour: 8, minute: 0 }] }),
+    ).resolves.toEqual({ ok: false, error: 'Pick at least one day of the week.' })
+    expect(h.sent('cron.update')).toEqual([])
+  })
+
   it('returns a precise reason when cron.update lacks operator.admin', async () => {
     const h = harness()
     await h.connect()
@@ -811,6 +865,16 @@ describe('assistant service', () => {
     )
 
     await expect(h.service.setRoutineEnabled('job-1', false)).resolves.toEqual({
+      ok: false,
+      error: 'Gateway denied cron.update: missing scope operator.admin (requires operator.admin)',
+    })
+
+    await expect(
+      h.service.updateRoutineSchedule('job-1', {
+        days: [1, 2, 3, 4, 5],
+        times: [{ hour: 9, minute: 0 }],
+      }),
+    ).resolves.toEqual({
       ok: false,
       error: 'Gateway denied cron.update: missing scope operator.admin (requires operator.admin)',
     })
