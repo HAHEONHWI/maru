@@ -13,6 +13,7 @@ const run = (overrides: Partial<RunSummary>): RunSummary => ({
   resultFirstLine: null,
   reported: false,
   live: true,
+  engine: null,
   ...overrides,
 })
 

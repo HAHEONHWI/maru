@@ -101,8 +101,8 @@ describe('listRuns', () => {
 
   it('skips entries that are not runs', async () => {
     await writeRun(root, '20261115-0900-no-started-at', { 'tty.log': 'x' })
-    await writeRun(root, 'notes', { started_at: '2026-11-15T09:00:00Z' })
-    await writeRun(root, '20261115-0900-Upper', { started_at: '2026-11-15T09:00:00Z' })
+    await writeRun(root, '.hidden', { started_at: '2026-11-15T09:00:00Z' })
+    await writeRun(root, 'has space', { started_at: '2026-11-15T09:00:00Z' })
     await writeFile(join(root, '20261115-0900-a-file'), 'x')
 
     expect(await listRuns(config, createFakeTmux().tmux)).toEqual([])

@@ -1,24 +1,28 @@
 import { describe, expect, it } from 'vitest'
-import { parseRunId, runName } from './runs'
+import { parseRunId, parseRunsSettings, runName } from './runs'
 
 describe('parseRunId', () => {
   it.each([
     '20261115-1800-prompt',
     '20261115-1800-a',
     '20261115-1800-fix-ci-2',
-    `20261115-1800-a${'b'.repeat(62)}`,
+    'gateway-settings',
+    'approvals.aborted-1619',
+    'Upper_case',
+    `a${'b'.repeat(127)}`,
   ])('accepts %s', (raw) => {
     expect(parseRunId(raw)).toBe(raw)
   })
 
   it.each([
-    ['too short a date', '2026115-1800-prompt'],
-    ['no slug', '20261115-1800-'],
-    ['slug starts with a dash', '20261115-1800--x'],
-    ['uppercase', '20261115-1800-Prompt'],
+    ['empty', ''],
+    ['leading dash', '-t'],
+    ['leading dot', '.hidden'],
     ['path traversal', '20261115-1800-x/../../etc'],
     ['dot segment', '..'],
-    ['slug too long', `20261115-1800-a${'b'.repeat(63)}`],
+    ['too long', `a${'b'.repeat(128)}`],
+    ['shell syntax', 'x$(id)'],
+    ['tmux target syntax', 'maru:x'],
     ['trailing newline', '20261115-1800-prompt\n'],
     ['space', '20261115-1800-a b'],
   ])('rejects %s', (_name, raw) => {
@@ -31,8 +35,36 @@ describe('parseRunId', () => {
 })
 
 describe('runName', () => {
-  it('is the slug after the timestamp', () => {
-    const id = parseRunId('20261115-1800-fix-ci')
-    expect(id && runName(id)).toBe('fix-ci')
+  it('is the slug after the timestamp, or the whole key without one', () => {
+    const dated = parseRunId('20261115-1800-fix-ci')
+    const bare = parseRunId('remote-runs')
+    expect(dated && runName(dated)).toBe('fix-ci')
+    expect(bare && runName(bare)).toBe('remote-runs')
+  })
+})
+
+describe('parseRunsSettings', () => {
+  const ssh = { kind: 'ssh', host: 'test-box', session: 'maru', root: '~/dev/maru-runs' }
+
+  it('accepts local and ssh settings, trimmed', () => {
+    expect(parseRunsSettings({ ...ssh, host: ' me@test-box ' })).toEqual({
+      ...ssh,
+      host: 'me@test-box',
+    })
+    expect(
+      parseRunsSettings({ kind: 'local', host: '', session: 'maru-runs', root: '/srv/runs' }),
+    ).toMatchObject({ kind: 'local' })
+  })
+
+  it.each([
+    ['an ssh option as host', { ...ssh, host: '-oProxyCommand=sh' }],
+    ['a host with spaces', { ...ssh, host: 'test-box ls' }],
+    ['no host for ssh', { ...ssh, host: '' }],
+    ['a session with a colon', { ...ssh, session: 'maru:1' }],
+    ['a relative root', { ...ssh, root: 'dev/runs' }],
+    ['a root with a newline', { ...ssh, root: '/srv/runs\nrm' }],
+    ['an unknown kind', { ...ssh, kind: 'ftp' }],
+  ])('rejects %s', (_name, raw) => {
+    expect(typeof parseRunsSettings(raw)).toBe('string')
   })
 })

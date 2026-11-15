@@ -2,7 +2,7 @@
 
 - 상태: draft
 - 마일스톤: M1 (Grok Bot 대체)
-- 이슈: #7
+- 이슈: #7, #54 (원격 실행)
 - 관련: 스펙 [0001](0001-assistant-panel.md)·[0003](0003-approvals-and-safety.md)·[0004](0004-memory-and-profile.md)
 
 ## 목표
@@ -39,7 +39,7 @@
 에이전트마다 실행 루트가 있고, 실행 하나가 디렉터리 하나예요.
 
 ```text
-<runs-root>/<YYYYMMDD-HHMM>-<slug>/
+<runs-root>/<key>/          # key는 <YYYYMMDD-HHMM>-<slug> 또는 손으로 띄운 실행의 slug
   started_at    # 시작 시각 (ISO 8601)
   tmux_target   # tmux 세션:창 이름 (예: maru-runs:<디렉터리 이름>)
   ended_at      # 완료로 판정한 시각
@@ -49,21 +49,24 @@
   .done         # 실행이 result.md를 쓴 뒤 남기는 명시적 완료 표시 (선택)
   .stopped      # 사용자가 Maru에서 중지함
   .reported     # 보고 완료 표시
+  meta.txt      # 엔진 정보 (선택). engine=cursor model=… 또는 auth_mode=… (Claude Code)
 ```
+
+실행 키(디렉터리 이름 = tmux 창 이름)는 `[A-Za-z0-9._-]`만 쓰고 `-`나 `.`으로 시작하지 않아요. tmux 대상과 원격 셸 스크립트에 들어가기 때문이에요.
 
 `result.md`에는 바뀐 것, 검증 근거, 남은 문제를 써요.
 
 ### 상태
 
 대화형 프로세스는 일을 마친 뒤에도 열려 있을 수 있어요. 그래서 완료는 프로세스 종료만으로 정하지 않아요.
-**끝남 = 프로세스가 종료됐거나 `.done`이 있음. 성공 = 끝났고 `result.md`가 있음.** 래퍼는 끝남을 판정할 때 `ended_at`을 한 번 쓰고, 그 뒤로는 상태 파일을 바꾸지 않아요.
+**끝남 = 프로세스가 종료됐거나 `.done`이나 `result.md`가 있음. 성공 = 끝났고 `result.md`가 있음.** 대화형 에이전트는 `result.md`를 쓴 뒤에도 열려 있는 일이 많아서, Desktop은 `result.md`만 있어도 끝난 실행으로 봐요. 래퍼는 끝남을 판정할 때 `ended_at`을 한 번 쓰고, 그 뒤로는 상태 파일을 바꾸지 않아요.
 상태는 표의 위에서부터 처음 맞는 줄로 정해요. 보고 여부(`.reported`)는 상태와 따로 표시해요.
 
 | 상태 | 조건 |
 |---|---|
 | 중지 | `.stopped` 있음 (사용자가 멈춤) |
-| 성공 | `ended_at` 있음, `result.md` 있음, `exit_code`가 없거나 0 |
-| 실패 | `ended_at` 있음, `result.md` 없거나 `exit_code`가 0이 아님 |
+| 성공 | `result.md` 있음, `exit_code`가 없거나 0 |
+| 실패 | `ended_at`이나 `.done` 있음, `result.md` 없음. 또는 `exit_code`가 0이 아님 |
 | 실행 중 | `started_at` 있음, `ended_at` 없음, tmux 창과 래퍼가 살아 있음 |
 | 중단 | `started_at` 있음, `ended_at` 없음, tmux 창이나 래퍼가 없음 |
 
@@ -125,11 +128,16 @@
 - 스크롤백은 tmux가 가지고 있어요. 휠은 보기 세션의 `copy-mode`로 보내요. 전체 화면 앱(alt screen)에서는 휠을 방향키로 보내요. copy-mode는 창(pane)의 상태라서, 직접 붙은 사용자 화면도 함께 스크롤돼요. 복사는 터미널 선택을 main의 클립보드로 보내요. 앱의 권한 처리기(전부 거부)는 바꾸지 않아요.
 - `tmux_target`의 세션·창 이름은 `[A-Za-z0-9._-]`만 허용하고, 창 이름은 실행 디렉터리 이름과 같아야 해요. tmux에는 인자 배열로만 넘겨요. `tmux_target`이 없으면 `MARU_RUNS_TMUX_SESSION`(기본 `maru-runs`) 세션의 같은 이름 창을 봐요.
 - 실행 루트는 `MARU_RUNS_ROOT`(기본 `~/.maru/runs`)에서 읽어요. (열린 질문 2가 정해지면 바꿔요)
-- 실행이 홈 서버에 있으면 main은 기존 원격 터미널 서비스 경로(PRODUCT.md §5.1, Access 뒤 WebSocket)로 붙어요. 새 포트나 새 공개 경로는 만들지 않아요. 같은 머신이면 로컬 tmux에 바로 붙어요. (M1 구현은 같은 머신만)
+- 실행이 홈 서버에 있으면 main은 사용자의 ssh(키 로그인, `BatchMode=yes`)로 붙어요. 결정 기록: [ADR 0007](../adr/0007-remote-runs-over-ssh.md). 새 포트나 새 공개 경로는 만들지 않아요. 같은 머신이면 로컬 tmux에 바로 붙어요.
+  - 실행 출처는 설정 → 실행(Runs)에서 정해요. 이 컴퓨터 또는 ssh 호스트, tmux 세션(ssh 기본 `maru`), 실행 루트(ssh 기본 `~/dev/maru-runs`). 값은 userData의 JSON에 두고, `MARU_RUNS_HOST`·`MARU_RUNS_TMUX_SESSION`·`MARU_RUNS_ROOT`가 기본값이에요.
+  - 목록은 활동·실행 탭이 보일 때 3초마다 새로 읽어요. 한 번 읽을 때 ssh 명령 하나(공유 ControlMaster 연결)로 창 목록과 모든 실행 디렉터리의 메타데이터를 받아요. 실행 중인 실행의 마지막 줄은 tmux 화면(`capture-pane`)에서 입력창·안내 줄을 빼고 골라요.
+  - ssh 오류(모르는 호스트 키, 거절된 키, 닿지 않는 호스트)는 목록 자리에 문장으로 보여 줘요.
+  - 원격 창은 에이전트가 끝나도 셸이 남아서, ssh로 중지할 때는 Ctrl-C만 보내고 창은 닫지 않아요.
+- **보기와 조종.** 터미널은 보기(watching)로 열려요. main이 읽기 전용 tmux 클라이언트(`-f ignore-size,read-only`)로 붙고 입력을 버려요. "Take control"을 누르면 읽기·쓰기로 다시 붙고, 다시 누르면 보기로 돌아가요. 바꿀 때마다 감사 기록에 남겨요.
 
 #### 감사
 
-- Desktop main이 `<userData>/audit/runs.jsonl`(파일 0600)에 붙기, 떼기, 중지를 남겨요. 입력 내용은 남기지 않고 떼기 기록에 입력 바이트 수만 남겨요. (스펙 0003 "메타데이터만")
+- Desktop main이 `<userData>/audit/runs.jsonl`(파일 0600)에 붙기, 떼기, 조종 전환, 중지를 남겨요. 입력 내용은 남기지 않고 떼기 기록에 입력 바이트 수만 남겨요. (스펙 0003 "메타데이터만")
 
 #### 접근성
 

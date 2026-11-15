@@ -1,7 +1,9 @@
 import './runs.css'
 
+export { RunsActivity } from './RunsActivity'
 export { RunsPanel } from './RunsPanel'
 export { RunsSection } from './RunsSection'
+export { RunsSettings } from './RunsSettings'
 export { RunTerminal } from './RunTerminal'
 export { TerminalScreen } from './terminal/TerminalScreen'
 export type { TerminalSession, TerminalTransport } from './terminal/transport'
