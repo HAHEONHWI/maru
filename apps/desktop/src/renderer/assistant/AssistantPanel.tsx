@@ -18,6 +18,7 @@ import { appearanceStore } from './settings'
 import { SettingsModal } from './SettingsModal'
 import { Sidebar, type SettingsSection } from './Sidebar'
 import { createAssistantStore, selectAgents, type AssistantState } from './store'
+import { TitleBar } from './TitleBar'
 import { UiProvider } from './ui'
 import './tokens.css'
 import './panel.css'
@@ -75,19 +76,22 @@ function Panel() {
       <div
         ref={setRoot}
         className="assistant"
+        data-platform={platform}
         data-sidebar={collapsed ? 'collapsed' : 'expanded'}
         data-rail={state.rail.open ? 'open' : 'closed'}
         data-has-view={state.view ? 'true' : 'false'}
       >
-        <Sidebar
+        <TitleBar
           collapsed={collapsed}
           onToggleCollapsed={() => setCollapsed((value) => !value)}
           onSearch={() => setOverlay({ kind: 'palette' })}
           onNewChat={newChat}
-          onOpenSettings={openSettings}
         />
-        <Conversation onOpenConnection={() => openSettings('connection')} />
-        {state.rail.open && <RightRail />}
+        <div className="assistant-body">
+          <Sidebar collapsed={collapsed} onOpenSettings={openSettings} />
+          <Conversation onOpenConnection={() => openSettings('connection')} />
+          {state.rail.open && <RightRail />}
+        </div>
         {overlay.kind === 'palette' && (
           <CommandPalette onClose={close} onNewChat={newChat} onOpenSettings={openSettings} />
         )}

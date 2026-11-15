@@ -1,18 +1,16 @@
-import * as DropdownMenu from '@radix-ui/react-dropdown-menu'
 import { useMemo, useRef, useState, type DragEvent } from 'react'
-import type { Agent, ConnectionState, Session } from '../../shared/assistant'
+import type { Agent, ConnectionState } from '../../shared/assistant'
 import { Avatar } from './Avatar'
 import { Composer, type ComposerHandle } from './Composer'
 import { PAIRING_TITLE, statusSummary } from './connection'
 import { ProblemDetail } from './ProblemDetail'
-import { useAssistant, useAssistantState, useNow, usePortalContainer } from './context'
+import { useAssistant, useAssistantState, useNow } from './context'
 import { formatAge } from './format'
 import { Icon } from './icons'
 import {
   isSessionUnread,
   openSessionKey,
   selectActiveRun,
-  selectAgentSessions,
   selectBriefingSessions,
   selectCurrentAgent,
   selectRunningSubagentCount,
@@ -22,7 +20,6 @@ import {
 } from './store'
 import { Thread } from './Thread'
 import { PairingHint } from './Pairing'
-import { IconButton } from './ui'
 import { subagentCountLabel } from './work'
 
 function ConnectionBanner({
@@ -93,93 +90,6 @@ function ConnectEmptyState({
         Open Connection settings
       </button>
     </div>
-  )
-}
-
-type SwitcherEntry = {
-  key: string
-  title: string
-  detail: string
-  current: boolean
-  unread: boolean
-}
-
-function ContextSwitcher({
-  state,
-  agent,
-  now,
-}: {
-  state: AssistantState
-  agent: Agent | null
-  now: number
-}) {
-  const { store } = useAssistant()
-  const container = usePortalContainer()
-  const view = state.view
-  if (!view) return null
-
-  const briefings = view.kind === 'briefings'
-  const openKey = openSessionKey(state)
-  const sessions: Session[] = briefings
-    ? selectBriefingSessions(state)
-    : selectAgentSessions(state, view.agentId)
-  const entries: SwitcherEntry[] = sessions.map((session) => ({
-    key: session.key,
-    title: session.title,
-    detail: formatAge(session.updatedAt, now),
-    current: session.key === openKey,
-    unread: isSessionUnread(state, session),
-  }))
-
-  return (
-    <DropdownMenu.Root>
-      <DropdownMenu.Trigger
-        className="context-chip"
-        aria-label={`${briefings ? 'Briefings' : (agent?.name ?? 'Agent')} chats`}
-      >
-        {briefings ? (
-          <span className="context-chip-icon">
-            <Icon name="inbox" size={14} />
-          </span>
-        ) : (
-          agent && <Avatar id={agent.id} name={agent.name} emoji={agent.emoji} size="xs" />
-        )}
-        <span className="context-chip-name">{briefings ? 'Briefings' : agent?.name}</span>
-        <Icon name="chevronDown" size={14} />
-      </DropdownMenu.Trigger>
-      <DropdownMenu.Portal container={container}>
-        <DropdownMenu.Content className="menu" side="bottom" align="center" sideOffset={6}>
-          <DropdownMenu.Item
-            className="menu-item"
-            onSelect={() =>
-              store.dispatch(
-                view.kind === 'briefings'
-                  ? { type: 'select-briefings' }
-                  : { type: 'new-chat', agentId: view.agentId },
-              )
-            }
-          >
-            <Icon name={briefings ? 'inbox' : 'compose'} />
-            {briefings ? 'All briefings' : 'New chat'}
-          </DropdownMenu.Item>
-          {entries.length > 0 && <DropdownMenu.Separator className="menu-separator" />}
-          <div className="menu-scroll">
-            {entries.map((entry) => (
-              <DropdownMenu.Item
-                key={entry.key}
-                className="menu-item"
-                aria-current={entry.current ? 'true' : undefined}
-                onSelect={() => store.dispatch({ type: 'select-session', sessionKey: entry.key })}
-              >
-                <span className="menu-item-title">{entry.title}</span>
-                {entry.unread && <span className="unread-dot" aria-label="Unread" />}
-                <span className="menu-item-detail">{entry.detail}</span>
-              </DropdownMenu.Item>
-            ))}
-          </div>
-        </DropdownMenu.Content>
-      </DropdownMenu.Portal>
-    </DropdownMenu.Root>
   )
 }
 
@@ -277,7 +187,6 @@ export function Conversation({ onOpenConnection }: { onOpenConnection(): void })
   const openKey = openSessionKey(state)
   const running = selectActiveRun(state, openKey) !== null
   const runningSubagents = selectRunningSubagentCount(state, openKey)
-  const railOpen = state.rail.open
   const inbox = view?.kind === 'briefings' && view.session === null
   const showComposer = view !== null && !inbox
 
@@ -336,18 +245,6 @@ export function Conversation({ onOpenConnection }: { onOpenConnection(): void })
 
   return (
     <main className="conversation" data-dragging={dragging || undefined} {...dropHandlers}>
-      <header className="conversation-top">
-        <ContextSwitcher state={state} agent={agent} now={now} />
-        <div className="conversation-actions">
-          <IconButton label="Share (coming soon)" icon="share" disabled />
-          <IconButton
-            label={railOpen ? 'Hide activity' : 'Show activity'}
-            icon="panelRight"
-            aria-pressed={railOpen}
-            onClick={() => store.dispatch({ type: 'rail-open', open: !railOpen })}
-          />
-        </div>
-      </header>
       <ConnectionBanner connection={state.index.connection} onOpenConnection={onOpenConnection} />
       {body}
       {showComposer && (
