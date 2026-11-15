@@ -2,6 +2,18 @@
 
 These rules apply to every AI agent (Claude Code, Codex, OpenClaw subagents, …) working in this repository.
 
+## Privacy rule (read first)
+
+**Never commit personal data.** This repository will be public. Nothing below may appear in code, docs, tests, fixtures, commit messages, issues, or PR text:
+
+- Real names, email addresses, phone numbers, postal addresses, account IDs.
+- Tokens, keys, passwords, cookies, OAuth grants.
+- IP addresses and hostnames of the maintainer's or any user's machines and domains.
+- Chat or assistant exports, memory/profile files, migrated notes.
+- Screenshots of real apps or accounts, including reference screenshots.
+
+Private material lives in a private directory **outside the repo**. Never reference it by a real path in committed files; call it "a private directory outside the repo". Tests use synthetic fixtures only (e.g. `test-box`, `Test Person`, `example.com`). Describe references in words instead of committing them. If you find personal data already in the tree, remove it in a normal commit and tell the maintainer; do not rewrite git history.
+
 ## Before writing code
 
 1. Read [docs/PRODUCT.md](docs/PRODUCT.md) and any spec in `docs/specs/` for the area you touch.
