@@ -26,9 +26,31 @@ body,
   font-weight: 600;
 }
 
+.nav {
+  display: grid;
+  margin-top: 16px;
+}
+
+.nav a {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  color: inherit;
+  text-decoration: none;
+}
+
 .main {
   flex: 1;
+  min-width: 0;
   padding: 24px 32px;
+}
+
+.rail {
+  width: 320px;
+  flex-shrink: 0;
+  padding: 16px;
+  overflow-y: auto;
+  border-left: 1px solid color-mix(in srgb, currentColor 15%, transparent);
 }
 
 .meta {

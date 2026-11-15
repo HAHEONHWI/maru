@@ -1,4 +1,5 @@
 import type { RunsApi } from './runs'
+import type { ApprovalsApi } from './approvals'
 
 export interface MaruBridge {
   readonly platform: string
@@ -8,4 +9,5 @@ export interface MaruBridge {
     readonly node: string
   }
   readonly runs: RunsApi
+  readonly approvals: ApprovalsApi
 }

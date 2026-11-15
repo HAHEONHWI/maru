@@ -1,0 +1,47 @@
+appId: studio.innolive.maru
+productName: Maru
+executableName: Maru
+copyright: Copyright © Innolive Studio
+electronVersion: 45.3.2
+
+directories:
+  output: release
+
+files:
+  - out/**/*
+
+extraResources:
+  - from: ../../LICENSE
+    to: LICENSE
+  - from: ../../THIRD_PARTY_NOTICES.md
+    to: THIRD_PARTY_NOTICES.md
+
+mac:
+  category: public.app-category.productivity
+  target:
+    - target: dmg
+      arch:
+        - arm64
+    - target: zip
+      arch:
+        - arm64
+  hardenedRuntime: true
+  gatekeeperAssess: false
+  entitlements: build/entitlements.mac.plist
+  entitlementsInherit: build/entitlements.mac.plist
+  # electron-builder 26: boolean; credentials via APPLE_API_KEY (+ _ID/_ISSUER).
+  # APPLE_TEAM_ID is not used with App Store Connect API key auth — do not set it.
+  # CI overrides notarize=false when signing secrets are absent.
+  notarize: true
+
+linux:
+  category: Office
+  executableName: Maru
+  desktop:
+    entry:
+      Name: Maru
+      StartupWMClass: Maru
+  target:
+    - target: AppImage
+      arch:
+        - x64

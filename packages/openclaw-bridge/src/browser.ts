@@ -10,7 +10,7 @@ import {
   type GatewayBrowserDeviceTokenStore,
 } from "@openclaw/gateway-client/browser";
 import { PROTOCOL_VERSION } from "@openclaw/gateway-protocol/version";
-import { createBridge, type Bridge } from "./core.js";
+import { BRIDGE_CLIENT_CAPS, createBridge, type Bridge } from "./core.js";
 
 export * from "./core.js";
 export type { GatewayBrowserDeviceIdentity, GatewayBrowserDeviceTokenStore };
@@ -129,7 +129,7 @@ export function createBrowserBridge(opts: BrowserBridgeOptions): Bridge {
         client,
         role: plan.role,
         scopes: plan.scopes,
-        caps: ["chat-only-assistant-text"],
+        caps: [...BRIDGE_CLIENT_CAPS],
         ...(plan.auth ? { auth: plan.auth } : {}),
         ...(plan.device ? { device: plan.device } : {}),
       }),
