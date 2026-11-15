@@ -58,14 +58,17 @@ function saveAll(queues: StoredQueues): void {
   }
 }
 
+function withoutSession(all: StoredQueues, sessionKey: string): StoredQueues {
+  if (!(sessionKey in all)) return all
+  return Object.fromEntries(Object.entries(all).filter(([key]) => key !== sessionKey))
+}
+
 function persist(sessionKey: string, queue: SessionQueue): void {
   const all = loadAll()
   const stored = queue
     .map(({ id, text }) => ({ id, text: text.trim() }))
     .filter((item) => item.text.length > 0)
-  if (stored.length) all[sessionKey] = stored
-  else delete all[sessionKey]
-  saveAll(all)
+  saveAll(stored.length ? { ...all, [sessionKey]: stored } : withoutSession(all, sessionKey))
 }
 
 export function loadQueue(sessionKey: string): SessionQueue {
@@ -73,10 +76,7 @@ export function loadQueue(sessionKey: string): SessionQueue {
 }
 
 export function clearQueueStorage(sessionKey: string): void {
-  const all = loadAll()
-  if (!(sessionKey in all)) return
-  delete all[sessionKey]
-  saveAll(all)
+  saveAll(withoutSession(loadAll(), sessionKey))
 }
 
 let ids = 0

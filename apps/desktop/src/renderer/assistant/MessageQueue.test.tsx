@@ -29,10 +29,17 @@ describe('MessageQueue', () => {
     return onSendNow
   }
 
+  function clickNamed(name: string, index = 0) {
+    const buttons = screen.getAllByRole('button', { name })
+    const button = buttons[index]
+    if (!button) throw new Error(`missing button ${name} at ${index}`)
+    fireEvent.click(button)
+  }
+
   it('lists queued messages and edits text in place', () => {
     renderQueue()
     expect(screen.getByText('2 queued')).toBeTruthy()
-    const list = screen.getByRole('list', { name: 'Message queue' })
+    const list = screen.getByRole('listbox', { name: 'Message queue' })
     const first = within(list).getByLabelText('Edit queued message 1')
     fireEvent.change(first, { target: { value: 'Revised first' } })
     expect(store.get(sessionKey)[0]?.text).toBe('Revised first')
@@ -40,30 +47,31 @@ describe('MessageQueue', () => {
 
   it('reorders with Move down / Move up and removes items', () => {
     renderQueue()
-    fireEvent.click(screen.getAllByRole('button', { name: 'Move down' })[0]!)
+    clickNamed('Move down', 0)
     expect(store.get(sessionKey).map((item) => item.text)).toEqual([
       'Second follow-up',
       'First follow-up',
     ])
-    fireEvent.click(screen.getAllByRole('button', { name: 'Move up' })[1]!)
+    clickNamed('Move up', 1)
     expect(store.get(sessionKey).map((item) => item.text)).toEqual([
       'First follow-up',
       'Second follow-up',
     ])
-    fireEvent.click(screen.getAllByRole('button', { name: 'Remove from queue' })[0]!)
+    clickNamed('Remove from queue', 0)
     expect(store.get(sessionKey).map((item) => item.text)).toEqual(['Second follow-up'])
   })
 
   it('reorders with arrow keys and calls Send now', () => {
     const onSendNow = renderQueue()
-    const firstId = store.get(sessionKey)[0]!.id
-    const row = screen.getByRole('listitem', { name: 'Queued message 1 of 2' })
+    const firstId = store.get(sessionKey)[0]?.id
+    expect(firstId).toBeTruthy()
+    const row = screen.getByRole('option', { name: 'Queued message 1 of 2' })
     fireEvent.keyDown(row, { key: 'ArrowDown' })
     expect(store.get(sessionKey).map((item) => item.text)).toEqual([
       'Second follow-up',
       'First follow-up',
     ])
-    fireEvent.click(screen.getAllByRole('button', { name: 'Send now' })[1]!)
+    clickNamed('Send now', 1)
     expect(onSendNow).toHaveBeenCalledExactlyOnceWith(firstId)
   })
 

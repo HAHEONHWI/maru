@@ -1,7 +1,6 @@
 import {
-  useEffect,
   useRef,
-  useState,
+  useSyncExternalStore,
   type DragEvent,
   type KeyboardEvent,
   type ReactNode,
@@ -22,12 +21,11 @@ type Props = {
 }
 
 function useSessionQueue(sessionKey: string, store: MessageQueueStore): SessionQueue {
-  const [queue, setQueue] = useState(() => store.get(sessionKey))
-  useEffect(() => {
-    setQueue(store.get(sessionKey))
-    return store.subscribe(() => setQueue(store.get(sessionKey)))
-  }, [sessionKey, store])
-  return queue
+  return useSyncExternalStore(
+    store.subscribe,
+    () => store.get(sessionKey),
+    () => store.get(sessionKey),
+  )
 }
 
 function QueueRow({
@@ -49,10 +47,9 @@ function QueueRow({
   onReorder(from: number, to: number): void
   onSendNow(): void
 }) {
-  const [dragging, setDragging] = useState(false)
   const dragFrom = useRef<number | null>(null)
 
-  const onKeyDown = (event: KeyboardEvent<HTMLLIElement>) => {
+  const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     if (event.target !== event.currentTarget) return
     if (event.key === 'ArrowUp' && !event.altKey) {
       event.preventDefault()
@@ -68,39 +65,40 @@ function QueueRow({
 
   const onDragStart = (event: DragEvent<HTMLButtonElement>) => {
     dragFrom.current = index
-    setDragging(true)
+    event.currentTarget.closest('.message-queue-item')?.setAttribute('data-dragging', 'true')
     event.dataTransfer.effectAllowed = 'move'
     event.dataTransfer.setData('text/plain', item.id)
   }
 
-  const onDragOver = (event: DragEvent<HTMLLIElement>) => {
+  const onDragOver = (event: DragEvent<HTMLDivElement>) => {
     event.preventDefault()
     event.dataTransfer.dropEffect = 'move'
   }
 
-  const onDrop = (event: DragEvent<HTMLLIElement>) => {
+  const clearDragging = (event: DragEvent) => {
+    event.currentTarget.closest('.message-queue-item')?.removeAttribute('data-dragging')
+  }
+
+  const onDrop = (event: DragEvent<HTMLDivElement>) => {
     event.preventDefault()
     const from = dragFrom.current
     dragFrom.current = null
-    setDragging(false)
+    clearDragging(event)
     if (from === null || from === index) return
     onReorder(from, index)
   }
 
   return (
-    <li
+    <div
       className="message-queue-item"
-      data-dragging={dragging || undefined}
-      draggable={false}
-      tabIndex={0}
+      role="option"
+      aria-selected="false"
       aria-label={`Queued message ${index + 1} of ${total}`}
+      tabIndex={0}
       onKeyDown={onKeyDown}
       onDragOver={onDragOver}
       onDrop={onDrop}
-      onDragEnd={() => {
-        dragFrom.current = null
-        setDragging(false)
-      }}
+      onDragEnd={clearDragging}
     >
       <button
         type="button"
@@ -154,7 +152,7 @@ function QueueRow({
           onClick={onRemove}
         />
       </div>
-    </li>
+    </div>
   )
 }
 
@@ -174,7 +172,7 @@ export function MessageQueue({
         </span>
         <span className="message-queue-hint">Sends when the run finishes</span>
       </div>
-      <ol className="message-queue-list" aria-label="Message queue">
+      <div className="message-queue-list" role="listbox" aria-label="Message queue">
         {queue.map((item, index) => (
           <QueueRow
             key={item.id}
@@ -188,7 +186,7 @@ export function MessageQueue({
             onSendNow={() => onSendNow(item.id)}
           />
         ))}
-      </ol>
+      </div>
     </div>
   )
 }

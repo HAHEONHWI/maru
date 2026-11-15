@@ -112,10 +112,11 @@ describe('messageQueue persistence', () => {
       ticks += 1
     })
     store.enqueue('s', 'a')
-    store.move('s', store.get('s')[0]!.id, 1)
-    const id = store.get('s')[0]!.id
-    store.updateText('s', id, 'b')
-    store.remove('s', id)
+    const first = store.get('s')[0]
+    if (!first) throw new Error('expected queued item')
+    store.move('s', first.id, 1)
+    store.updateText('s', first.id, 'b')
+    store.remove('s', first.id)
     stop()
     store.enqueue('s', 'c')
     expect(ticks).toBe(3)
