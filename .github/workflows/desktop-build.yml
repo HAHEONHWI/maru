@@ -57,10 +57,10 @@ jobs:
           APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
         run: |
           if [ "${{ steps.creds.outputs.signing }}" = "true" ]; then
-            npm run dist:mac -w @maru/desktop
+            npm run dist:mac -w @chaeyn/maru-desktop
           else
             export CSC_IDENTITY_AUTO_DISCOVERY=false
-            npm run dist:mac -w @maru/desktop -- --config.mac.notarize=false
+            npm run dist:mac -w @chaeyn/maru-desktop -- --config.mac.notarize=false
           fi
       - name: Verify signed mac artifacts
         if: steps.creds.outputs.signing == 'true'
@@ -132,7 +132,7 @@ jobs:
           cache: npm
       - run: npm ci
       - name: Package Linux AppImage
-        run: npm run dist:linux -w @maru/desktop
+        run: npm run dist:linux -w @chaeyn/maru-desktop
       - name: Stable-named Linux artifacts and checksums
         run: |
           set -euo pipefail

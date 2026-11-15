@@ -6,7 +6,7 @@ pinned client packages and the Gateway together, as [PRODUCT.md §7](PRODUCT.md)
 
 | Maru component | Version | `@openclaw/gateway-client` | `@openclaw/gateway-protocol` | Gateway | Wire protocol | Verified |
 | --- | --- | --- | --- | --- | --- | --- |
-| `packages/openclaw-bridge` | 0.0.0 | 2026.11.3 | 2026.11.3 | 2026.11.3 (847611d) | 4 | 2026-11-15 |
+| `packages/openclaw-bridge` | 0.1.0 | 2026.11.3 | 2026.11.3 | 2026.11.3 (847611d) | 4 | 2026-11-15 |
 
 ## Why 2026.11.3 and not 2026.8.1
 
