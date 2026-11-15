@@ -8,6 +8,7 @@ import { ASSISTANT_CHANNELS, type AssistantApi, type AssistantPush } from '../sh
 import { APPROVALS_CHANNELS, type ApprovalsSnapshot } from '../shared/approvals'
 import type { MaruBridge } from '../shared/bridge'
 import { CONNECTION_CHANNELS, type ConnectionApi, type ConnectionView } from '../shared/connection'
+import { MEMORY_CHANNELS, type MemoryApi, type MemorySaveInput } from '../shared/memory'
 import { RUNS_CHANNEL, type RunId, type RunsApi } from '../shared/runs'
 
 function subscribe<T>(channel: string, id: RunId, callback: (value: T) => void): () => void {
@@ -71,6 +72,11 @@ const connection: ConnectionApi = {
   },
 }
 
+const memory: MemoryApi = {
+  load: (agentId) => ipcRenderer.invoke(MEMORY_CHANNELS.load, agentId),
+  save: (input: MemorySaveInput) => ipcRenderer.invoke(MEMORY_CHANNELS.save, input),
+}
+
 const agentAppearance: AgentAppearanceApi = {
   get: () => ipcRenderer.invoke(AGENT_APPEARANCE_CHANNELS.get),
   set: (agentId, override) => ipcRenderer.invoke(AGENT_APPEARANCE_CHANNELS.set, agentId, override),
@@ -93,6 +99,7 @@ const bridge: MaruBridge = {
   runs,
   assistant,
   connection,
+  memory,
   agentAppearance,
   approvals: {
     snapshot: () => ipcRenderer.invoke(APPROVALS_CHANNELS.snapshot),

@@ -2,7 +2,7 @@ import { AssistantApp } from '../assistant/AssistantPanel'
 import type { ResolvedEnvironment } from '../assistant/environment'
 
 export function App({ environment }: { environment: ResolvedEnvironment }) {
-  const { api, platform, versions, hasApprovals, connection } = environment
+  const { api, platform, versions, hasApprovals, connection, memory } = environment
   return (
     <AssistantApp
       api={api}
@@ -10,6 +10,7 @@ export function App({ environment }: { environment: ResolvedEnvironment }) {
       versions={versions}
       hasApprovals={hasApprovals}
       connection={connection}
+      memory={memory}
     />
   )
 }

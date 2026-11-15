@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import type { AssistantApi } from '../../shared/assistant'
 import type { MaruBridge } from '../../shared/bridge'
 import type { ConnectionApi } from '../../shared/connection'
+import type { MemoryApi } from '../../shared/memory'
 import { CommandPalette } from './CommandPalette'
 import {
   AGENT_SHORTCUT_COUNT,
@@ -122,15 +123,24 @@ type AppProps = {
   versions: MaruBridge['versions'] | null
   hasApprovals: boolean
   connection: ConnectionApi | null
+  memory?: MemoryApi | null
 }
 
-export function AssistantApp({ api, platform, versions, hasApprovals, connection }: AppProps) {
+export function AssistantApp({
+  api,
+  platform,
+  versions,
+  hasApprovals,
+  connection,
+  memory = null,
+}: AppProps) {
   const [environment] = useState<AssistantEnvironment>(() => ({
     store: createAssistantStore(api),
     platform,
     versions,
     hasApprovals,
     connection,
+    memory,
   }))
   return (
     <AssistantContext.Provider value={environment}>

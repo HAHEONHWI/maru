@@ -1,11 +1,27 @@
 import { ipcMain, Notification, type BrowserWindow } from 'electron'
 import { ASSISTANT_CHANNELS, type AssistantPush } from '../../shared/assistant'
+import { MEMORY_CHANNELS, type MemorySaveInput } from '../../shared/memory'
 import type { ConnectionConfig } from '../connection/config'
 import type { DeviceRegistry } from '../connection/device'
 import { openGatewayBridge } from '../connection/gateway'
 import { parseReactInput, parseSendInput } from './parse'
 import { createAssistantService, type AssistantService } from './service'
 import type { Notice } from './state'
+
+function parseMemorySave(raw: unknown): MemorySaveInput | null {
+  if (typeof raw !== 'object' || raw === null) return null
+  const value = raw as Record<string, unknown>
+  if (typeof value.agentId !== 'string' || value.agentId === '') return null
+  if (typeof value.name !== 'string' || value.name === '') return null
+  if (typeof value.content !== 'string') return null
+  if (value.expectedHash !== null && typeof value.expectedHash !== 'string') return null
+  return {
+    agentId: value.agentId,
+    name: value.name,
+    content: value.content,
+    expectedHash: value.expectedHash,
+  }
+}
 
 export function startAssistant(
   getWindow: () => BrowserWindow | null,
@@ -67,6 +83,17 @@ export function startAssistant(
   })
   ipcMain.handle(ASSISTANT_CHANNELS.abort, async (_event, sessionKey: unknown) => {
     if (typeof sessionKey === 'string') await service.abort(sessionKey)
+  })
+  ipcMain.handle(MEMORY_CHANNELS.load, (_event, agentId: unknown) =>
+    typeof agentId === 'string' && agentId !== ''
+      ? service.loadMemory(agentId)
+      : { error: 'Select an agent to view memory.' },
+  )
+  ipcMain.handle(MEMORY_CHANNELS.save, (_event, raw: unknown) => {
+    const input = parseMemorySave(raw)
+    return input
+      ? service.saveMemory(input)
+      : { ok: false, code: 'error', reason: 'Invalid memory save request' }
   })
   ipcMain.handle(ASSISTANT_CHANNELS.setRoutineEnabled, (_event, id: unknown, enabled: unknown) =>
     typeof id === 'string' && typeof enabled === 'boolean'

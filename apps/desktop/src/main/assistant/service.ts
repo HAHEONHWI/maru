@@ -17,7 +17,9 @@ import {
   type SendResult,
   type Subagent,
 } from '../../shared/assistant'
+import type { MemorySaveInput, MemorySaveResult, MemorySnapshot } from '../../shared/memory'
 import { backoffDelay } from '../connection/backoff'
+import { loadAgentMemory, saveAgentMemory } from './memory'
 import {
   formatGatewayError,
   parseAgentFrame,
@@ -78,6 +80,8 @@ export type AssistantService = {
   abort(sessionKey: string): Promise<void>
   react(input: ReactInput): Promise<ReactResult>
   listReactions(sessionKey: string): Promise<Record<string, ReactionSummary[]>>
+  loadMemory(agentId: string): Promise<MemorySnapshot | { error: string }>
+  saveMemory(input: MemorySaveInput): Promise<MemorySaveResult>
   setRoutineEnabled(id: string, enabled: boolean): Promise<RoutineActionResult>
   runRoutine(id: string): Promise<RoutineActionResult>
   openRoutineSession(id: string): Promise<OpenRoutineResult>
@@ -119,6 +123,7 @@ export function createAssistantService(deps: AssistantServiceDeps): AssistantSer
   let closed = false
   let openKey: string | null = null
   let messageKeys = new Set<string>()
+  let scopes: readonly string[] = []
 
   const dispatch = (event: AssistantEvent) => {
     const prev = state
@@ -324,11 +329,13 @@ export function createAssistantService(deps: AssistantServiceDeps): AssistantSer
     }
     if (status.kind === 'connected') {
       live = gateway
+      scopes = status.scopes
       attempt = 0
       void sync(gateway, connections++ === 0)
       return
     }
     live = null
+    scopes = []
     if (status.kind === 'paused' || status.kind === 'pairing-required') retryLater()
   }
 
@@ -460,6 +467,23 @@ export function createAssistantService(deps: AssistantServiceDeps): AssistantSer
         return {}
       }
     },
+    async loadMemory(agentId) {
+      const gateway = live
+      if (!gateway) return { error: 'Not connected to the Gateway' }
+      if (!agentId) return { error: 'Select an agent to view memory.' }
+      try {
+        return await loadAgentMemory(gateway, agentId, scopes)
+      } catch (error) {
+        return { error: errorMessage(error) }
+      }
+    },
+    async saveMemory(input) {
+      const gateway = live
+      if (!gateway) {
+        return { ok: false, code: 'error', reason: 'Not connected to the Gateway' }
+      }
+      return saveAgentMemory(gateway, input, scopes)
+    },
     async setRoutineEnabled(id, enabled) {
       const gateway = live
       if (!gateway) return { ok: false, error: 'Not connected to the Gateway' }
@@ -496,6 +520,7 @@ export function createAssistantService(deps: AssistantServiceDeps): AssistantSer
       const stale = bridge
       bridge = null
       live = null
+      scopes = []
       attempt = 0
       stale?.close().catch(() => undefined)
       state = initialState
@@ -510,6 +535,7 @@ export function createAssistantService(deps: AssistantServiceDeps): AssistantSer
       const gateway = bridge
       bridge = null
       live = null
+      scopes = []
       await gateway?.close()
     },
   }
