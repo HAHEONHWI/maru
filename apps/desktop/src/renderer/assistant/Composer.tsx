@@ -129,13 +129,7 @@ export function Composer({
       cancelIntent()
       return
     }
-    if (
-      event.key === 'ArrowUp' &&
-      !intent &&
-      text === '' &&
-      pending.length === 0 &&
-      onEditLast
-    ) {
+    if (event.key === 'ArrowUp' && !intent && text === '' && pending.length === 0 && onEditLast) {
       event.preventDefault()
       onEditLast()
       return
