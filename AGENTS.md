@@ -2,6 +2,18 @@
 
 These rules apply to every AI agent (Claude Code, Codex, OpenClaw subagents, …) working in this repository.
 
+## Privacy rule (read first)
+
+**Never commit personal data.** This repository will be public. Nothing below may appear in code, docs, tests, fixtures, commit messages, issues, or PR text:
+
+- Real names, email addresses, phone numbers, postal addresses, account IDs.
+- Tokens, keys, passwords, cookies, OAuth grants.
+- IP addresses and hostnames of the maintainer's or any user's machines and domains.
+- Chat or assistant exports, memory/profile files, migrated notes.
+- Screenshots of real apps or accounts, including reference screenshots.
+
+Private material lives in a private directory **outside the repo**. Never reference it by a real path in committed files; call it "a private directory outside the repo". Tests use synthetic fixtures only (e.g. `test-box`, `Test Person`, `example.com`). Describe references in words instead of committing them. If you find personal data already in the tree, remove it in a normal commit and tell the maintainer; do not rewrite git history.
+
 ## Before writing code
 
 1. Read [docs/PRODUCT.md](docs/PRODUCT.md) and any spec in `docs/specs/` for the area you touch.
@@ -14,7 +26,7 @@ These rules apply to every AI agent (Claude Code, Codex, OpenClaw subagents, …
 - Work on a branch and open a PR linked to an issue. Never push to `main`.
 - Before opening or updating a PR, follow [docs/agent-pr-hygiene.md](docs/agent-pr-hygiene.md) (labels on the PR, English title/body, real verification commands, docs markdownlint).
 - Keep OpenClaw as an upstream dependency. Do not copy or patch OpenClaw source; prefer plugins, config, or skills. See PRODUCT.md §7.
-- Code borrowed from `lkh0310kr/workspace` must be recorded in `docs/PROVENANCE.md` (source path, commit, what changed). Never copy its vendored third-party bundles.
+- Code borrowed from the `lkh0310kr/workspace` design reference (or any other project) must be recorded in `docs/PROVENANCE.md` (source path, commit, what changed). Never copy the reference repo's vendored third-party bundles.
 - Adding a dependency or copying third-party code requires updating `THIRD_PARTY_NOTICES.md` (run `npm run notices`) in the same PR.
 - Never commit secrets, tokens, personal data, or migrated note contents. Use `.env.example` for configuration shape.
 - Risky actions (sending mail, publishing, deleting, changing production) must go through the approval + audit path described in PRODUCT.md §4.

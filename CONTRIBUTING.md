@@ -11,6 +11,18 @@ Thanks for your interest! Maru is currently a personal project in early developm
 5. **Open a PR** using the template. The PR title must also follow Conventional Commits; it becomes the merge commit title. AI agents must also follow [docs/agent-pr-hygiene.md](docs/agent-pr-hygiene.md) (PR labels, English metadata, verification commands).
 6. **CI must pass.** `main` is protected; PRs land as merge commits so every branch commit stays in history (squash and rebase are disabled).
 
+## Privacy: never commit personal data
+
+Maru will be a public repository. Do not commit:
+
+- Real names, email addresses, phone numbers, postal addresses, account IDs.
+- Tokens, keys, passwords, cookies, OAuth grants.
+- IP addresses and hostnames of the maintainer's or any user's machines and domains.
+- Chat or assistant exports, memory/profile files, migrated notes.
+- Screenshots of real apps or accounts, including reference screenshots.
+
+Keep private material in a private directory outside the repo and never reference its real path. Use synthetic fixtures in tests and describe references in words. See [AGENTS.md](AGENTS.md#privacy-rule-read-first).
+
 ## Labels
 
 - `type:*` — bug, feature, task, docs, chore
@@ -19,7 +31,7 @@ Thanks for your interest! Maru is currently a personal project in early developm
 
 ## Code borrowed from other projects
 
-Record it in `docs/PROVENANCE.md` with source repo, path, commit, and license or permission.
+Record it in `docs/PROVENANCE.md` with source repo, path, commit, and license or permission. Apache-2.0 or other notice-bearing code also needs its notices in `THIRD_PARTY_NOTICES.md`.
 
 ## Releases
 
