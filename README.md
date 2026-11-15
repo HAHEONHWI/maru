@@ -2,7 +2,27 @@
 
 > 마루 — the central floor of a hanok that every room opens onto.
 
-Maru is a personal AI workspace: notes and knowledge, calendar, an AI assistant, and dev tools in one place, on **desktop (Electron), web, and iOS (SwiftUI)**. The home server is the source of truth; every client is a thin, offline-capable view of it. The assistant is powered by [OpenClaw](https://github.com/openclaw/openclaw), consumed as an upstream dependency rather than a fork.
+**Maru is an open-source, on-premises AI Workspace.** It brings what you do today in assistant bots like Grok Bot, coding-agent runs like Claude Code, and a terminal/editor/panes workspace into **one desktop app running against your own server**.
+
+- **Many agents at once, still clean.** Run several AI agents side by side and see every run live — with the simplicity of a hosted assistant bot and no setup.
+- **Open.** MIT licensed, self-hosted, no lock-in. Your data stays on your server.
+- **Developer-friendly.** CLI, SDK, plugins and skills; readable config files; everything scriptable.
+- **Strong agents out of the box.** The target is agent performance on par with [Hermes Agent](https://github.com/NousResearch/hermes-agent): install it and it works.
+- **Built on [OpenClaw](https://github.com/openclaw/openclaw)**, consumed as an upstream dependency, not a fork.
+
+| | Grok Bot | OpenMausBot | Hermes Agent | OpenClaw | **Maru** |
+| --- | --- | --- | --- | --- | --- |
+| In short | simple assistant bot | open-source Grok Bot alternative (chat app) | strong open agent | open agent runtime | **simple + open + on-prem + workspace** |
+| Source | closed | open (Apache-2.0) | open (MIT) | open (MIT) | open (MIT) |
+| Agents run on | hosted service | local Claude/Codex + a cloud computer per bot | your machine | your server | your server's OpenClaw Gateway, no cloud computers required |
+| Terminal / editor / panes | no | chat-first | out of scope | out of scope | built in, plus Claude Code runs |
+| Extend with | in-app features | connected apps | skills, tools | plugins, skills | skills, plugins, CLI, SDK, readable config |
+
+The closest open-source project is [OpenMausBot](https://github.com/milind-soni/OpenMausBot). Maru differs in three ways: it is **on-premises** (agents run on your own server through the OpenClaw Gateway), it is a **workspace** (terminal, editor, panes and Claude Code runs, not only chat), and it is **developer-first** (skills, plugins, CLI).
+
+Maru runs on **desktop (Electron), web, and iOS (SwiftUI)**. The home server is the source of truth; every client is a thin, offline-capable view of it.
+
+> 한국어: Maru는 오픈소스 온프레미스 AI 워크스페이스예요. 비서 봇·코딩 에이전트·터미널 작업 공간을 내 서버 위의 앱 하나로 모아요. 자세한 내용은 [제품 정의서](docs/PRODUCT.md)를 보세요.
 
 **Status:** pre-alpha, planning (M0). Not usable yet.
 
