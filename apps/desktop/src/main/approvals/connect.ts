@@ -19,13 +19,13 @@ function unavailableBridge(reason: string): ApprovalsBridge {
   }
 }
 
-function openBridge({ url, token }: GatewayConfig): {
+function openBridge({ url, token, cloudflareAccess }: GatewayConfig): {
   bridge: ApprovalsBridge
   close: () => Promise<void>
 } {
   let bridge: Bridge
   try {
-    bridge = createNodeBridge({ url, token })
+    bridge = createNodeBridge({ url, token, cloudflareAccess })
   } catch (error) {
     const reason = error instanceof Error ? error.message : String(error)
     return { bridge: unavailableBridge(reason), close: () => Promise.resolve() }

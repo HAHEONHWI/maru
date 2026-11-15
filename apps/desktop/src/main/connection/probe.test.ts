@@ -46,6 +46,14 @@ describe('probeGateway', () => {
     })
   })
 
+  it('reports Access rejected from the EDGE_ACCESS_REJECTED pause detail', async () => {
+    const error = named('BridgePausedError', { detailCode: 'EDGE_ACCESS_REJECTED' })
+    expect(await probeGateway(() => fakeBridge({ error }))).toEqual({
+      kind: 'access-rejected',
+      reason: 'Cloudflare Access rejected the request. Check the service token.',
+    })
+  })
+
   it('reports pairing', async () => {
     const error = named('PairingRequiredError', { requestId: 'req-1' })
     expect(await probeGateway(() => fakeBridge({ error }))).toEqual({

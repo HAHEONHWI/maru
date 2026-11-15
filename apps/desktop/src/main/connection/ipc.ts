@@ -1,4 +1,5 @@
 import { createNodeBridge } from '@chaeyn/maru-openclaw-bridge'
+import type { CloudflareAccessCredentials } from '@chaeyn/maru-openclaw-bridge'
 import type { BrowserWindow, IpcMain } from 'electron'
 import {
   CONNECTION_CHANNELS,
@@ -13,11 +14,17 @@ import { probeGateway, type ProbeBridge } from './probe'
 
 type IpcMainLike = Pick<IpcMain, 'handle' | 'removeHandler'>
 
+export type ProbeConfig = {
+  url: string
+  token: string | undefined
+  cloudflareAccess: CloudflareAccessCredentials | undefined
+}
+
 export type ConnectionIpcDeps = {
   ipc: IpcMainLike
   connection: ConnectionConfig
   getWindow: () => BrowserWindow | null
-  createProbeBridge?: (config: { url: string; token: string | undefined }) => ProbeBridge
+  createProbeBridge?: (config: ProbeConfig) => ProbeBridge
 }
 
 function parseTokenChange(raw: unknown): TokenChange | null {
@@ -32,9 +39,27 @@ function parseTokenChange(raw: unknown): TokenChange | null {
 
 export function parseDraft(raw: unknown): ConnectionDraft | null {
   if (typeof raw !== 'object' || raw === null) return null
-  const { url, token } = raw as { url?: unknown; token?: unknown }
+  const { url, token, cfAccessClientId, cfAccessClientSecret } = raw as {
+    url?: unknown
+    token?: unknown
+    cfAccessClientId?: unknown
+    cfAccessClientSecret?: unknown
+  }
   const change = parseTokenChange(token)
-  return typeof url === 'string' && change ? { url: url.trim(), token: change } : null
+  if (typeof url !== 'string' || !change) return null
+  const clientId =
+    cfAccessClientId === undefined ? { kind: 'keep' as const } : parseTokenChange(cfAccessClientId)
+  const clientSecret =
+    cfAccessClientSecret === undefined
+      ? { kind: 'keep' as const }
+      : parseTokenChange(cfAccessClientSecret)
+  if (!clientId || !clientSecret) return null
+  return {
+    url: url.trim(),
+    token: change,
+    cfAccessClientId: clientId,
+    cfAccessClientSecret: clientSecret,
+  }
 }
 
 const INVALID_DRAFT = 'The connection settings are incomplete.'
@@ -43,7 +68,8 @@ export function registerConnectionIpc({
   ipc,
   connection,
   getWindow,
-  createProbeBridge = ({ url, token }) => createNodeBridge({ url, token }),
+  createProbeBridge = ({ url, token, cloudflareAccess }) =>
+    createNodeBridge({ url, token, cloudflareAccess }),
 }: ConnectionIpcDeps): () => void {
   const fromWindow = (sender: unknown) => {
     const window = getWindow()

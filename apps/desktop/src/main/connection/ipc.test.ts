@@ -7,6 +7,8 @@ import type { ProbeBridge } from './probe'
 
 const TOKEN = 'synthetic-secret-token'
 const LOCAL_TOKEN = 'synthetic-local-token'
+const CF_ID = 'synthetic-cf-id.access'
+const CF_SECRET = 'synthetic-cf-secret'
 
 type Handler = (event: { sender: unknown }, ...args: unknown[]) => unknown
 
@@ -34,7 +36,11 @@ async function setup() {
     env: {},
     readOpenclawConfig: () => JSON.stringify({ gateway: { auth: { token: LOCAL_TOKEN } } }),
   })
-  const probed: { url: string; token: string | undefined }[] = []
+  const probed: {
+    url: string
+    token: string | undefined
+    cloudflareAccess: { clientId: string; clientSecret: string } | undefined
+  }[] = []
   const dispose = registerConnectionIpc({
     ipc,
     connection,
@@ -55,39 +61,64 @@ async function setup() {
   return { handlers, sent, invoke, probed, connection, dispose, fileText: () => text }
 }
 
+const keepAccess = {
+  cfAccessClientId: { kind: 'keep' as const },
+  cfAccessClientSecret: { kind: 'keep' as const },
+}
+
 describe('connection IPC', () => {
-  it('never sends a token to the renderer', async () => {
+  it('never sends a token or Access secret to the renderer', async () => {
     const h = await setup()
     const replies = [
       await h.invoke(CONNECTION_CHANNELS.get),
       await h.invoke(CONNECTION_CHANNELS.test, {
         url: 'wss://gateway.example.com',
         token: { kind: 'replace', value: TOKEN },
+        cfAccessClientId: { kind: 'replace', value: CF_ID },
+        cfAccessClientSecret: { kind: 'replace', value: CF_SECRET },
       }),
       await h.invoke(CONNECTION_CHANNELS.save, {
         url: 'wss://gateway.example.com',
         token: { kind: 'replace', value: TOKEN },
+        cfAccessClientId: { kind: 'replace', value: CF_ID },
+        cfAccessClientSecret: { kind: 'replace', value: CF_SECRET },
       }),
       await h.invoke(CONNECTION_CHANNELS.get),
     ]
     h.connection.setStatus({ kind: 'connected', serverVersion: '2026.11.3' })
 
-    expect(replies.at(-1)).toMatchObject({ hasToken: true, source: 'saved' })
+    expect(replies.at(-1)).toMatchObject({
+      hasToken: true,
+      hasCfAccessClientId: true,
+      hasCfAccessClientSecret: true,
+      source: 'saved',
+    })
     expect(h.sent.length).toBeGreaterThan(0)
     const crossed = JSON.stringify([replies, h.sent])
     expect(crossed).not.toContain(TOKEN)
     expect(crossed).not.toContain(LOCAL_TOKEN)
+    expect(crossed).not.toContain(CF_ID)
+    expect(crossed).not.toContain(CF_SECRET)
     expect(h.fileText()).not.toContain(TOKEN)
+    expect(h.fileText()).not.toContain(CF_SECRET)
   })
 
-  it('tests a draft with the typed token without saving it', async () => {
+  it('tests a draft with the typed token and Access pair without saving them', async () => {
     const h = await setup()
     const result = await h.invoke(CONNECTION_CHANNELS.test, {
       url: 'wss://gateway.example.com',
       token: { kind: 'replace', value: TOKEN },
+      cfAccessClientId: { kind: 'replace', value: CF_ID },
+      cfAccessClientSecret: { kind: 'replace', value: CF_SECRET },
     })
     expect(result).toEqual({ kind: 'ok', serverVersion: '2026.11.3' })
-    expect(h.probed).toEqual([{ url: 'wss://gateway.example.com', token: TOKEN }])
+    expect(h.probed).toEqual([
+      {
+        url: 'wss://gateway.example.com',
+        token: TOKEN,
+        cloudflareAccess: { clientId: CF_ID, clientSecret: CF_SECRET },
+      },
+    ])
     expect(h.fileText()).toBeNull()
   })
 
@@ -98,14 +129,19 @@ describe('connection IPC', () => {
       await h.invoke(CONNECTION_CHANNELS.save, {
         url: 'ws://x',
         token: { kind: 'replace', value: ' ' },
+        ...keepAccess,
       }),
     ).toMatchObject({ ok: false })
     expect(
-      await h.invoke(CONNECTION_CHANNELS.test, { url: 'http://x', token: { kind: 'keep' } }),
+      await h.invoke(CONNECTION_CHANNELS.test, {
+        url: 'http://x',
+        token: { kind: 'keep' },
+        ...keepAccess,
+      }),
     ).toMatchObject({ kind: 'invalid' })
     const stranger = await h.handlers.get(CONNECTION_CHANNELS.save)?.(
       { sender: {} },
-      { url: 'ws://127.0.0.1:1', token: { kind: 'keep' } },
+      { url: 'ws://127.0.0.1:1', token: { kind: 'keep' }, ...keepAccess },
     )
     expect(stranger).toEqual({ ok: false, error: 'Unknown sender.' })
     expect(h.fileText()).toBeNull()

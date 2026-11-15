@@ -5,24 +5,32 @@ export const DEFAULT_GATEWAY_URL = 'ws://127.0.0.1:18789'
 /** Where the active Gateway URL and token came from. */
 export type ConnectionSource = 'saved' | 'env' | 'local-openclaw' | 'default'
 
-/** Everything the renderer may know about the connection. The token itself never leaves main. */
+/** Everything the renderer may know about the connection. Secrets never leave main. */
 export type ConnectionView = {
   url: string
   hasToken: boolean
+  hasCfAccessClientId: boolean
+  hasCfAccessClientSecret: boolean
   source: ConnectionSource
   status: ConnectionState
-  /** False when the OS offers no secure storage, so a token cannot be saved. */
+  /** False when the OS offers no secure storage, so secrets cannot be saved. */
   canSaveToken: boolean
 }
 
-/** A write-only edit of the saved token. */
+/** A write-only edit of a stored secret. */
 export type TokenChange = { kind: 'keep' } | { kind: 'replace'; value: string } | { kind: 'clear' }
 
-export type ConnectionDraft = { url: string; token: TokenChange }
+export type ConnectionDraft = {
+  url: string
+  token: TokenChange
+  cfAccessClientId: TokenChange
+  cfAccessClientSecret: TokenChange
+}
 
 export type TestResult =
   | { kind: 'ok'; serverVersion: string }
   | { kind: 'auth-failed'; reason: string }
+  | { kind: 'access-rejected'; reason: string }
   | { kind: 'pairing-required'; requestId: string | null }
   | { kind: 'unreachable'; reason: string }
   | { kind: 'invalid'; reason: string }
