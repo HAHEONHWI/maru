@@ -1,7 +1,8 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useState, type CSSProperties } from 'react'
 import type { AssistantApi } from '../../shared/assistant'
 import type { MaruBridge } from '../../shared/bridge'
 import type { ConnectionApi } from '../../shared/connection'
+import type { MemoryApi } from '../../shared/memory'
 import { CommandPalette } from './CommandPalette'
 import {
   AGENT_SHORTCUT_COUNT,
@@ -12,14 +13,19 @@ import {
   type AssistantEnvironment,
 } from './context'
 import { Conversation } from './Conversation'
+import { RIGHT_RAIL_WIDTH, SIDEBAR_WIDTH } from './panelWidths'
 import { RightRail } from './RightRail'
+import { agentAppearanceStore } from './agentAppearance'
 import { appearanceStore } from './settings'
 import { SettingsModal } from './SettingsModal'
 import { Sidebar, type SettingsSection } from './Sidebar'
 import { createAssistantStore, selectAgents, type AssistantState } from './store'
+import { TitleBar } from './TitleBar'
 import { UiProvider } from './ui'
+import { usePanelWidth } from './usePanelWidth'
 import './tokens.css'
 import './panel.css'
+import './motion.css'
 
 type Overlay =
   { kind: 'none' } | { kind: 'palette' } | { kind: 'settings'; section: SettingsSection }
@@ -34,11 +40,21 @@ function Panel() {
   const { store, platform, versions, connection } = useAssistant()
   const state = useAssistantState()
   const [collapsed, setCollapsed] = useState(false)
+  const [resizing, setResizing] = useState(false)
   const [overlay, setOverlay] = useState<Overlay>({ kind: 'none' })
   const [root, setRoot] = useState<HTMLDivElement | null>(null)
+  const sidebar = usePanelWidth(SIDEBAR_WIDTH)
+  const rightRail = usePanelWidth(RIGHT_RAIL_WIDTH)
 
   useEffect(() => store.start(), [store])
   useEffect(() => appearanceStore.start(), [])
+  useEffect(() => {
+    let stop = () => {}
+    void agentAppearanceStore.start().then((unsubscribe) => {
+      stop = unsubscribe
+    })
+    return () => stop()
+  }, [])
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -69,24 +85,50 @@ function Panel() {
   const openSettings = (section: SettingsSection) => setOverlay({ kind: 'settings', section })
   const close = () => setOverlay({ kind: 'none' })
 
+  const panelStyle = {
+    '--sidebar-width': `${sidebar.width}px`,
+    '--right-rail-width': `${rightRail.width}px`,
+  } as CSSProperties
+
   return (
     <UiProvider container={root}>
       <div
         ref={setRoot}
         className="assistant"
+        data-platform={platform}
         data-sidebar={collapsed ? 'collapsed' : 'expanded'}
         data-rail={state.rail.open ? 'open' : 'closed'}
         data-has-view={state.view ? 'true' : 'false'}
+        data-resizing={resizing ? 'true' : undefined}
+        style={panelStyle}
       >
-        <Sidebar
+        <TitleBar
           collapsed={collapsed}
           onToggleCollapsed={() => setCollapsed((value) => !value)}
           onSearch={() => setOverlay({ kind: 'palette' })}
           onNewChat={newChat}
-          onOpenSettings={openSettings}
         />
-        <Conversation onOpenConnection={() => openSettings('connection')} />
-        {state.rail.open && <RightRail />}
+        <div className="assistant-body">
+          <Sidebar
+            collapsed={collapsed}
+            onOpenSettings={openSettings}
+            width={sidebar.width}
+            widthMin={sidebar.min}
+            widthMax={sidebar.max}
+            onWidthChange={sidebar.setWidth}
+            onWidthReset={sidebar.resetWidth}
+            onResizeDragChange={setResizing}
+          />
+          <Conversation onOpenConnection={() => openSettings('connection')} />
+          <RightRail
+            width={rightRail.width}
+            widthMin={rightRail.min}
+            widthMax={rightRail.max}
+            onWidthChange={rightRail.setWidth}
+            onWidthReset={rightRail.resetWidth}
+            onResizeDragChange={setResizing}
+          />
+        </div>
         {overlay.kind === 'palette' && (
           <CommandPalette onClose={close} onNewChat={newChat} onOpenSettings={openSettings} />
         )}
@@ -110,15 +152,24 @@ type AppProps = {
   versions: MaruBridge['versions'] | null
   hasApprovals: boolean
   connection: ConnectionApi | null
+  memory?: MemoryApi | null
 }
 
-export function AssistantApp({ api, platform, versions, hasApprovals, connection }: AppProps) {
+export function AssistantApp({
+  api,
+  platform,
+  versions,
+  hasApprovals,
+  connection,
+  memory = null,
+}: AppProps) {
   const [environment] = useState<AssistantEnvironment>(() => ({
     store: createAssistantStore(api),
     platform,
     versions,
     hasApprovals,
     connection,
+    memory,
   }))
   return (
     <AssistantContext.Provider value={environment}>

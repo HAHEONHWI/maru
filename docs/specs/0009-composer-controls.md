@@ -66,7 +66,7 @@ The bridge reports the granted scopes and the advertised methods on connect. `co
 - No `operator.write` (or `operator.admin`): every control is off, with the scopes this device has.
 - No `operator.admin`: Full access is off in the menu and in Settings, with the same kind of reason.
 
-Maru pairs with `operator.read`, `operator.write`, and `operator.approvals`, so Full access is unavailable by default.
+Maru also requests `operator.admin` (memory files and cron controls need it). The controls follow the scopes the Gateway actually granted, so a device approved with fewer scopes shows Full access as unavailable until the owner approves it again with `operator.admin`.
 
 ### Data flow
 
@@ -85,7 +85,3 @@ Maru pairs with `operator.read`, `operator.write`, and `operator.approvals`, so 
 
 - Unit: the patch and send-input validators, `controlAccess`, the service against a mocked Gateway (read, patch, create-then-send, a rejected full-access patch, a failed `models.list`), and the composer and Settings components.
 - Live: on a `maru-test-*` session, patch model, thinking level, and `guarded`, read them back from `sessions.list` and `sessions.describe`, confirm `full` fails with "missing scope: operator.admin", then clear all three.
-
-## Open questions
-
-1. Should Maru request `operator.admin` during pairing so Full access can work? It widens what a stolen device token could do, so this spec leaves it out.

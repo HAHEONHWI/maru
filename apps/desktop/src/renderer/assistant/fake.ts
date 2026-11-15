@@ -10,6 +10,7 @@ import type {
   Session,
   Subagent,
 } from '../../shared/assistant'
+import { buildCronFromDraft, DEFAULT_ROUTINE_TZ } from '../../shared/routine-schedule'
 import {
   NO_OVERRIDES,
   type ControlsView,
@@ -22,6 +23,7 @@ import {
 
 const SECOND = 1000
 const MINUTE = 60 * SECOND
+const HOUR = 60 * MINUTE
 
 function at(daysAgo: number, hour: number, minute: number): number {
   const date = new Date()
@@ -187,6 +189,29 @@ function msg(
     ...extra,
   }
 }
+
+/** Tiny synthetic SVG data URLs for fake-mode image previews (no real photos). */
+const FAKE_BOARD_IMAGE =
+  'data:image/svg+xml,' +
+  encodeURIComponent(
+    `<svg xmlns="http://www.w3.org/2000/svg" width="320" height="240" viewBox="0 0 320 240">
+      <rect width="320" height="240" fill="#2a3340"/>
+      <rect x="24" y="28" width="180" height="120" rx="10" fill="#4c8dff" opacity="0.85"/>
+      <rect x="140" y="90" width="140" height="100" rx="10" fill="#7aa2ff" opacity="0.7"/>
+      <text x="24" y="210" fill="#c8d2e0" font-family="system-ui,sans-serif" font-size="16">board-photo</text>
+    </svg>`,
+  )
+
+const FAKE_CROP_IMAGE =
+  'data:image/svg+xml,' +
+  encodeURIComponent(
+    `<svg xmlns="http://www.w3.org/2000/svg" width="320" height="240" viewBox="0 0 320 240">
+      <rect width="320" height="240" fill="#1d242e"/>
+      <rect x="40" y="36" width="200" height="140" rx="8" fill="#3a4554"/>
+      <rect x="200" y="36" width="8" height="140" fill="#e9a23b"/>
+      <text x="40" y="210" fill="#c8d2e0" font-family="system-ui,sans-serif" font-size="16">annotated-crop</text>
+    </svg>`,
+  )
 
 const PLAN = `Here's a plan for **tomorrow**:
 
@@ -392,6 +417,7 @@ function seedPriceCheck(start: number) {
 }
 
 function seedTranscripts(): Record<string, Message[]> {
+  const plan = msg('assistant', PLAN, at(1, 21, 13))
   return {
     'agent:chief:main': [
       msg(
@@ -399,8 +425,10 @@ function seedTranscripts(): Record<string, Message[]> {
         "Can you put together tomorrow's plan? Two deep-work blocks, and keep the afternoon light.",
         at(1, 21, 12),
       ),
-      msg('assistant', PLAN, at(1, 21, 13)),
-      msg('user', 'Yes, block it. Thanks!', at(1, 21, 15)),
+      plan,
+      msg('user', 'Yes, block it. Thanks!', at(1, 21, 15), {
+        replyTo: { id: plan.id, text: PLAN, sender: 'Chief of Staff' },
+      }),
       msg('assistant', 'Done. **16:00–18:00** is now marked as focus time.', at(1, 21, 15)),
       msg(
         'user',
@@ -411,6 +439,39 @@ function seedTranscripts(): Record<string, Message[]> {
       msg('system', '→ Handed off to Research', at(0, 8, 41)),
       msg('assistant', RENAME, at(0, 8, 42)),
       msg('user', 'Perfect, that worked.', at(0, 8, 50)),
+      msg('user', 'Does this board photo match the mock?', at(0, 12, 5), {
+        attachments: [
+          {
+            name: 'board-photo.png',
+            mimeType: 'image/svg+xml',
+            size: 420,
+            url: FAKE_BOARD_IMAGE,
+            alt: 'Synthetic board photo for layout preview',
+          },
+        ],
+      }),
+      msg(
+        'assistant',
+        'Close. The spacing on the right edge is tighter in the mock. I annotated a crop:',
+        at(0, 12, 6),
+        {
+          attachments: [
+            {
+              name: 'annotated-crop.png',
+              mimeType: 'image/svg+xml',
+              size: 380,
+              url: FAKE_CROP_IMAGE,
+              alt: 'Annotated crop highlighting the right edge',
+            },
+            {
+              name: 'notes.txt',
+              mimeType: 'text/plain',
+              size: 48,
+              ref: 'media://inbound/notes---fake.txt',
+            },
+          ],
+        },
+      ),
       msg(
         'assistant',
         'Reminder: the proposal draft is due **Wednesday**. I moved your 3 PM review to tomorrow so you have room, and Research expects to finish its summary tonight.',
@@ -447,46 +508,78 @@ function seedTranscripts(): Record<string, Message[]> {
   }
 }
 
-const routines: Routine[] = [
+let routines: Routine[] = [
   {
     id: 'r-morning',
     name: 'Morning briefing',
     agentId: 'briefing',
     enabled: true,
+    schedule: 'Weekdays at 7:30 AM (Asia/Seoul)',
+    cronExpr: '30 7 * * 1-5',
+    tz: 'Asia/Seoul',
     nextRunAt: at(-1, 7, 30),
     lastStatus: 'ok',
+    sessionKey: 'agent:briefing:cron:morning-today',
   },
   {
     id: 'r-evening',
     name: 'Evening wrap-up',
     agentId: 'briefing',
     enabled: true,
+    schedule: 'Every day at 9:00 PM (Asia/Seoul)',
+    cronExpr: '0 21 * * *',
+    tz: 'Asia/Seoul',
     nextRunAt: at(0, 21, 0),
     lastStatus: 'ok',
+    sessionKey: 'agent:briefing:cron:evening-1',
   },
   {
     id: 'r-weekly',
     name: 'Weekly review',
     agentId: 'chief',
     enabled: true,
+    schedule: 'Fridays at 6:00 PM (Asia/Seoul)',
+    cronExpr: '0 18 * * 5',
+    tz: 'Asia/Seoul',
     nextRunAt: at(-3, 18, 0),
     lastStatus: 'ok',
+    sessionKey: null,
   },
   {
     id: 'r-inbox',
     name: 'Inbox triage',
     agentId: 'chief',
     enabled: false,
+    schedule: 'Every day at 8:00 AM (Asia/Seoul)',
+    cronExpr: '0 8 * * *',
+    tz: 'Asia/Seoul',
     nextRunAt: null,
     lastStatus: 'skipped',
+    sessionKey: null,
+  },
+  {
+    id: 'r-flow-break',
+    name: 'Flow break alerts',
+    agentId: 'briefing',
+    enabled: true,
+    schedule: 'Weekdays at 10:45 AM, 1:45 PM, 6:45 PM (Asia/Seoul)',
+    cronExpr: '45 10,13,18 * * 1-5',
+    tz: 'Asia/Seoul',
+    nextRunAt: at(0, 10, 45),
+    lastStatus: 'ok',
+    sessionKey: null,
   },
   {
     id: 'r-trends',
     name: 'Trend digest',
     agentId: 'trends',
     enabled: true,
+    schedule: 'Every day at 9:00 AM (Asia/Seoul)',
+    cronExpr: '0 9 * * *',
+    tz: 'Asia/Seoul',
     nextRunAt: at(-1, 9, 0),
     lastStatus: 'error',
+    sessionKey: 'agent:trends:digest',
   },
 ]
 
@@ -541,6 +634,12 @@ export function createFakeAssistant(): AssistantApi {
       permissionMode: 'guarded',
     },
   })
+  // Reactions per session, then per message id: emoji to count.
+  const reactions: Record<string, Record<string, Record<string, number>>> = {}
+  const chiefPlan = transcripts['agent:chief:main']?.[1]
+  if (chiefPlan) reactions['agent:chief:main'] = { [chiefPlan.id]: { '👍': 1 } }
+  const summaries = (counts: Record<string, number> = {}) =>
+    Object.entries(counts).map(([emoji, count]) => ({ emoji, count }))
   let subagents = demo.subagents
   let runs: Run[] = [
     demo.run,
@@ -653,6 +752,18 @@ export function createFakeAssistant(): AssistantApi {
     emit({ type: 'index', index: index() })
   }
 
+  const abortRun = async (sessionKey: string) => {
+    for (const timer of timers.get(sessionKey) ?? []) window.clearTimeout(timer)
+    timers.delete(sessionKey)
+    const active = runs.find((run) => run.sessionKey === sessionKey && run.state === 'running')
+    if (active) setRun({ ...active, state: 'aborted', endedAt: Date.now(), progress: null })
+    append(sessionKey, msg('system', 'Stopped', Date.now()))
+    const subagent = subagents.find((candidate) => candidate.sessionKey === sessionKey)
+    if (subagent?.state === 'running') {
+      setSubagent({ ...subagent, state: 'aborted', activity: 'Stopped', endedAt: Date.now() })
+    }
+  }
+
   return {
     async snapshot() {
       return { index: index(), runs, subagents }
@@ -678,10 +789,17 @@ export function createFakeAssistant(): AssistantApi {
     async readSession(sessionKey) {
       return transcripts[sessionKey] ?? []
     },
-    async send({ sessionKey, text, files, newSession }) {
+    async send({ sessionKey, text, files, replyToId, replaceId, queueMode, newSession }) {
       if (newSession) overrides.set(sessionKey, newSession)
+      if (queueMode === 'interrupt') await abortRun(sessionKey)
       const runId = `fake-run-${Date.now()}`
       const agentId = sessionKey.split(':')[1] ?? 'chief'
+      const history = transcripts[sessionKey] ?? []
+      const replaced = replaceId ? history.findIndex((message) => message.id === replaceId) : -1
+      if (replaceId && replaced < 0) return { ok: false, error: 'message entry not found' }
+      if (replaced >= 0) transcripts[sessionKey] = history.slice(0, replaced)
+      const quoted = replyToId ? history.find((message) => message.id === replyToId) : undefined
+      const agentName = agents.find((agent) => agent.id === agentId)?.name ?? null
       append(
         sessionKey,
         msg('user', text, Date.now(), {
@@ -690,6 +808,15 @@ export function createFakeAssistant(): AssistantApi {
             mimeType: file.mimeType,
             size: file.data.byteLength,
           })),
+          ...(replyToId
+            ? {
+                replyTo: {
+                  id: replyToId,
+                  text: quoted?.text ?? '',
+                  sender: quoted?.role === 'assistant' ? agentName : 'You',
+                },
+              }
+            : {}),
         }),
       )
       const title = text.split(/\s+/).slice(0, 5).join(' ') || 'New chat'
@@ -728,15 +855,69 @@ export function createFakeAssistant(): AssistantApi {
       return { ok: true, runId }
     },
     async abort(sessionKey) {
-      for (const timer of timers.get(sessionKey) ?? []) window.clearTimeout(timer)
-      timers.delete(sessionKey)
-      const active = runs.find((run) => run.sessionKey === sessionKey && run.state === 'running')
-      if (active) setRun({ ...active, state: 'aborted', endedAt: Date.now(), progress: null })
-      append(sessionKey, msg('system', 'Stopped', Date.now()))
-      const subagent = subagents.find((candidate) => candidate.sessionKey === sessionKey)
-      if (subagent?.state === 'running') {
-        setSubagent({ ...subagent, state: 'aborted', activity: 'Stopped', endedAt: Date.now() })
-      }
+      await abortRun(sessionKey)
+    },
+    async react({ sessionKey, messageId, emoji, remove }) {
+      const session = (reactions[sessionKey] ??= {})
+      const previous = session[messageId] ?? {}
+      const count = (previous[emoji] ?? 0) + (remove ? -1 : 1)
+      const counts = Object.fromEntries(
+        Object.entries({ ...previous, [emoji]: count }).filter(([, value]) => value > 0),
+      )
+      session[messageId] = counts
+      return { ok: true, reactions: summaries(counts) }
+    },
+    async listReactions(sessionKey) {
+      return Object.fromEntries(
+        Object.entries(reactions[sessionKey] ?? {}).map(([id, counts]) => [id, summaries(counts)]),
+      )
+    },
+    async setRoutineEnabled(id, enabled) {
+      const current = routines.find((routine) => routine.id === id)
+      if (!current) return { ok: false, error: `Unknown routine ${id}` }
+      routines = routines.map((routine) =>
+        routine.id === id
+          ? {
+              ...routine,
+              enabled,
+              nextRunAt: enabled ? (routine.nextRunAt ?? Date.now() + HOUR) : null,
+            }
+          : routine,
+      )
+      emit({ type: 'index', index: index() })
+      return { ok: true }
+    },
+    async updateRoutineSchedule(id, schedule) {
+      const current = routines.find((routine) => routine.id === id)
+      if (!current) return { ok: false, error: `Unknown routine ${id}` }
+      const built = buildCronFromDraft({ ...schedule, tz: DEFAULT_ROUTINE_TZ })
+      if (!built.ok) return { ok: false, error: built.error }
+      routines = routines.map((routine) =>
+        routine.id === id
+          ? {
+              ...routine,
+              cronExpr: built.expr,
+              tz: built.tz,
+              schedule: built.schedule,
+              nextRunAt: routine.enabled ? Date.now() + HOUR : null,
+            }
+          : routine,
+      )
+      emit({ type: 'index', index: index() })
+      return { ok: true }
+    },
+    async runRoutine(id) {
+      const routine = routines.find((row) => row.id === id)
+      if (!routine) return { ok: false, error: `Unknown routine ${id}` }
+      routines = routines.map((row) => (row.id === id ? { ...row, lastStatus: 'ok' } : row))
+      emit({ type: 'index', index: index() })
+      return { ok: true }
+    },
+    async openRoutineSession(id) {
+      const routine = routines.find((row) => row.id === id)
+      if (!routine) return { ok: false, error: `Unknown routine ${id}` }
+      if (!routine.sessionKey) return { ok: false, error: 'No session yet for this routine' }
+      return { ok: true, sessionKey: routine.sessionKey }
     },
     async controls({ sessionKey }) {
       return controlsView(sessionKey)

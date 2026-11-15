@@ -1,0 +1,121 @@
+import { describe, expect, it } from 'vitest'
+import { isGatewayMessageId, type Message } from '../../shared/assistant'
+import {
+  excerpt,
+  markdownToPlain,
+  messageTargets,
+  promptFor,
+  quoteMarkdown,
+  truncateAt,
+} from './messages'
+
+const message = (id: string, role: Message['role'], text = id): Message => ({
+  id,
+  role,
+  text,
+  timestamp: 1,
+  attachments: [],
+  error: false,
+  tool: null,
+})
+
+describe('markdownToPlain', () => {
+  it('drops formatting and keeps the words, links, and code', () => {
+    const markdown = [
+      '## Plan',
+      '',
+      'Read **the brief** and _the notes_ at [the site](https://example.com).',
+      '> quoted line',
+      '* first',
+      '- second',
+      'Run `npm test` ~~now~~.',
+      '```ts',
+      'const a = **b**',
+      '```',
+      '| A | B |',
+      '| --- | --- |',
+      '| 1 | 2 |',
+    ].join('\n')
+    expect(markdownToPlain(markdown)).toBe(
+      [
+        'Plan',
+        '',
+        'Read the brief and the notes at the site.',
+        'quoted line',
+        '- first',
+        '- second',
+        'Run npm test now.',
+        'const a = **b**',
+        'A\tB',
+        '1\t2',
+      ].join('\n'),
+    )
+  })
+
+  it('leaves snake_case and arithmetic alone', () => {
+    expect(markdownToPlain('use file_name_here and 2 * 3 * 4')).toBe(
+      'use file_name_here and 2 * 3 * 4',
+    )
+  })
+})
+
+describe('excerpt', () => {
+  it('flattens to one line and cuts at a word', () => {
+    expect(excerpt('**Hello**\n\nworld')).toBe('Hello world')
+    expect(excerpt('alpha beta gamma delta', 15)).toBe('alpha beta…')
+  })
+})
+
+describe('quoteMarkdown', () => {
+  it('quotes every line and names the sender', () => {
+    expect(quoteMarkdown({ id: 'local-1', text: 'one\n\ntwo', sender: 'Chief' })).toBe(
+      '> Chief wrote:\n> one\n>\n> two\n\n',
+    )
+  })
+})
+
+describe('isGatewayMessageId', () => {
+  it('rejects optimistic and fallback ids', () => {
+    expect(isGatewayMessageId('a1b2c3')).toBe(true)
+    expect(isGatewayMessageId('local-4')).toBe(false)
+    expect(isGatewayMessageId('assistant:1700000000000')).toBe(false)
+    expect(isGatewayMessageId('a1:tool:0')).toBe(false)
+  })
+})
+
+describe('messageTargets', () => {
+  const messages = [
+    message('u1', 'user'),
+    message('a1', 'assistant'),
+    message('u2', 'user'),
+    message('t1', 'tool'),
+    message('a2', 'assistant'),
+    message('s1', 'system', 'Stopped'),
+  ]
+
+  it('picks the last user message and the reply after it', () => {
+    expect(messageTargets(messages, false)).toEqual({ editable: 'u2', regenerable: 'a2' })
+  })
+
+  it('offers nothing while a run works', () => {
+    expect(messageTargets(messages, true)).toEqual({ editable: null, regenerable: null })
+  })
+
+  it('offers no regenerate before the reply arrives, and nothing for unsent ids', () => {
+    expect(messageTargets(messages.slice(0, 3), false)).toEqual({
+      editable: 'u2',
+      regenerable: null,
+    })
+    expect(messageTargets([message('local-1', 'user')], false)).toEqual({
+      editable: null,
+      regenerable: null,
+    })
+  })
+
+  it('finds the question of a reply and truncates from a message', () => {
+    expect(promptFor(messages, 'a2')?.id).toBe('u2')
+    expect(promptFor(messages, 'a1')?.id).toBe('u1')
+    expect(truncateAt(messages, 'u2').map((m) => m.id)).toEqual(['u1', 'a1'])
+    expect(truncateAt(messages, 'missing')).toBe(messages)
+  })
+})

@@ -63,6 +63,12 @@ function api(scopes: string[]): AssistantApi {
     readSession: vi.fn(async () => []),
     send: vi.fn(async () => ({ ok: true as const, runId: 'r' })),
     abort: vi.fn(async () => undefined),
+    react: vi.fn(async () => ({ ok: true as const, reactions: [] })),
+    listReactions: vi.fn(async () => ({})),
+    setRoutineEnabled: vi.fn(async () => ({ ok: true as const })),
+    updateRoutineSchedule: vi.fn(async () => ({ ok: true as const })),
+    runRoutine: vi.fn(async () => ({ ok: true as const })),
+    openRoutineSession: vi.fn(async () => ({ ok: false as const, error: 'No session yet' })),
     controls: vi.fn(async () => VIEW),
     patchSession: vi.fn(async () => ({ ok: true as const, view: VIEW })),
     subscribe: vi.fn(() => () => undefined),
@@ -74,7 +80,14 @@ async function renderSettings(scopes = ['operator.read', 'operator.write']) {
   store.start()
   render(
     <AssistantContext.Provider
-      value={{ store, platform: 'linux', versions: null, hasApprovals: false, connection: null }}
+      value={{
+        store,
+        platform: 'linux',
+        versions: null,
+        hasApprovals: false,
+        connection: null,
+        memory: null,
+      }}
     >
       <UiProvider container={null}>
         <SettingsModal

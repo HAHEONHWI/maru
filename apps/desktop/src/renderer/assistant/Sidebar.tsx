@@ -1,9 +1,11 @@
 import * as Collapsible from '@radix-ui/react-collapsible'
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu'
-import { useMemo } from 'react'
+import { useMemo, useState } from 'react'
 import type { Agent, Session } from '../../shared/assistant'
-import { Avatar, CountBadge, StatusDot } from './Avatar'
+import { useResolvedAppearance } from './agentAppearance'
+import { AgentAvatar, CountBadge, StatusDot } from './Avatar'
 import { useAssistant, useAssistantState, useNow, usePortalContainer } from './context'
+import { EditAgentDialog } from './EditAgentDialog'
 import { formatAge, STATUS_LABELS } from './format'
 import { Icon } from './icons'
 import {
@@ -13,51 +15,94 @@ import {
   selectBriefingUnread,
   selectRecentSessions,
 } from './store'
-import { Hint, IconButton } from './ui'
+import { PanelResizeHandle } from './PanelResizeHandle'
+import { Hint } from './ui'
 
 const VISIBLE_RECENT = 8
 
-export type SettingsSection = 'general' | 'connection' | 'runs' | 'usage'
+export type SettingsSection = 'general' | 'connection' | 'briefings' | 'runs' | 'usage'
 
 type Props = {
   collapsed: boolean
-  onToggleCollapsed(): void
-  onSearch(): void
-  onNewChat(): void
   onOpenSettings(section: SettingsSection): void
+  width: number
+  widthMin: number
+  widthMax: number
+  onWidthChange(width: number): void
+  onWidthReset(): void
+  onResizeDragChange(dragging: boolean): void
 }
 
-function agentLabel(agent: Agent): string {
+function agentLabel(name: string, agent: Agent): string {
   const unread = agent.unread ? `, ${agent.unread} unread` : ''
-  return `${agent.name}, ${STATUS_LABELS[agent.status]}${unread}`
+  return `${name}, ${STATUS_LABELS[agent.status]}${unread}`
 }
 
 function AgentTile({
   agent,
   selected,
   onSelect,
+  onEdit,
 }: {
   agent: Agent
   selected: boolean
   onSelect(): void
+  onEdit(): void
 }) {
+  const appearance = useResolvedAppearance(agent.id, agent.name)
+  const container = usePortalContainer()
+  const [menuOpen, setMenuOpen] = useState(false)
+  const [anchor, setAnchor] = useState<{ x: number; y: number } | null>(null)
+
   return (
-    <Hint label={agent.name} side="right">
-      <button
-        type="button"
-        className="agent-tile"
-        aria-pressed={selected}
-        aria-label={agentLabel(agent)}
-        onClick={onSelect}
+    <>
+      <Hint label={appearance.displayName} side="right">
+        <button
+          type="button"
+          className="agent-tile"
+          aria-pressed={selected}
+          aria-label={agentLabel(appearance.displayName, agent)}
+          onClick={onSelect}
+          onContextMenu={(event) => {
+            event.preventDefault()
+            setAnchor({ x: event.clientX, y: event.clientY })
+            setMenuOpen(true)
+          }}
+        >
+          <span className="agent-tile-avatar">
+            <AgentAvatar id={agent.id} name={agent.name} size="lg" />
+            <StatusDot status={agent.status} />
+            <CountBadge count={agent.unread} label="unread" />
+          </span>
+          <span className="agent-tile-name">{appearance.displayName}</span>
+        </button>
+      </Hint>
+      <DropdownMenu.Root
+        open={menuOpen}
+        onOpenChange={(open) => {
+          setMenuOpen(open)
+          if (!open) setAnchor(null)
+        }}
       >
-        <span className="agent-tile-avatar">
-          <Avatar id={agent.id} name={agent.name} emoji={agent.emoji} size="lg" />
-          <StatusDot status={agent.status} />
-          <CountBadge count={agent.unread} label="unread" />
-        </span>
-        <span className="agent-tile-name">{agent.name}</span>
-      </button>
-    </Hint>
+        <DropdownMenu.Trigger asChild>
+          <span
+            aria-hidden="true"
+            className="agent-tile-menu-anchor"
+            style={anchor ? { left: anchor.x, top: anchor.y } : undefined}
+          />
+        </DropdownMenu.Trigger>
+        <DropdownMenu.Portal container={container}>
+          <DropdownMenu.Content className="menu" side="bottom" align="start" sideOffset={4}>
+            <DropdownMenu.Item className="menu-item" onSelect={onSelect}>
+              Open
+            </DropdownMenu.Item>
+            <DropdownMenu.Item className="menu-item" onSelect={onEdit}>
+              Edit agent
+            </DropdownMenu.Item>
+          </DropdownMenu.Content>
+        </DropdownMenu.Portal>
+      </DropdownMenu.Root>
+    </>
   )
 }
 
@@ -84,10 +129,9 @@ function SessionRow({
       data-unread={unread || undefined}
       onClick={onSelect}
     >
-      <Avatar
+      <AgentAvatar
         id={agent?.id ?? session.agentId}
         name={agent?.name ?? session.agentId}
-        emoji={agent?.emoji ?? null}
         size="sm"
       />
       <span className="session-row-text">
@@ -152,10 +196,13 @@ function UserChip({
 
 export function Sidebar({
   collapsed,
-  onToggleCollapsed,
-  onSearch,
-  onNewChat,
   onOpenSettings,
+  width,
+  widthMin,
+  widthMax,
+  onWidthChange,
+  onWidthReset,
+  onResizeDragChange,
 }: Props) {
   const { store } = useAssistant()
   const state = useAssistantState()
@@ -168,6 +215,7 @@ export function Sidebar({
   const agentsById = new Map(agents.map((agent) => [agent.id, agent]))
   const visible = recent.slice(0, VISIBLE_RECENT)
   const hidden = recent.slice(VISIBLE_RECENT)
+  const [editing, setEditing] = useState<Agent | null>(null)
 
   const row = (session: Session) => (
     <li key={session.key}>
@@ -184,18 +232,6 @@ export function Sidebar({
 
   return (
     <aside className="sidebar" aria-label="Agents and chats">
-      <div className="sidebar-top">
-        <IconButton
-          label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
-          icon="sidebar"
-          hintSide="right"
-          onClick={onToggleCollapsed}
-        />
-        <span className="sidebar-top-spacer" />
-        <IconButton label="Search" icon="search" onClick={onSearch} />
-        <IconButton label="New chat" icon="compose" onClick={onNewChat} />
-      </div>
-
       <nav className="sidebar-scroll" aria-label="Agents">
         <Hint label="Briefings" side="right">
           <button
@@ -220,6 +256,7 @@ export function Sidebar({
               agent={agent}
               selected={view?.kind === 'agent' && view.agentId === agent.id}
               onSelect={() => store.dispatch({ type: 'select-agent', agentId: agent.id })}
+              onEdit={() => setEditing(agent)}
             />
           ))}
         </div>
@@ -247,6 +284,22 @@ export function Sidebar({
       <div className="sidebar-bottom">
         <UserChip collapsed={collapsed} onOpenSettings={onOpenSettings} />
       </div>
+      {editing && (
+        <EditAgentDialog key={editing.id} agent={editing} onClose={() => setEditing(null)} />
+      )}
+      {!collapsed && (
+        <PanelResizeHandle
+          label="Resize sidebar"
+          edge="end"
+          value={width}
+          min={widthMin}
+          max={widthMax}
+          direction={1}
+          onChange={onWidthChange}
+          onReset={onWidthReset}
+          onDragChange={onResizeDragChange}
+        />
+      )}
     </aside>
   )
 }

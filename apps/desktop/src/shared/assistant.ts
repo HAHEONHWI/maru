@@ -55,9 +55,28 @@ export type Routine = {
   name: string
   agentId: string | null
   enabled: boolean
+  /** Human-readable schedule, e.g. "Weekdays at 8:15 AM". */
+  schedule: string
+  /** Raw cron expression when the Gateway schedule is `kind: "cron"`. */
+  cronExpr: string | null
+  /** Timezone from the cron schedule object, when present. */
+  tz: string | null
   nextRunAt: number | null
   lastStatus: 'ok' | 'error' | 'skipped' | null
+  /** Last or sticky session for this job, when the Gateway reported one. */
+  sessionKey: string | null
 }
+
+export type RoutineClockTime = { hour: number; minute: number }
+
+export type RoutineScheduleInput = {
+  days: number[]
+  times: RoutineClockTime[]
+}
+
+export type RoutineActionResult = { ok: true } | { ok: false; error: string }
+
+export type OpenRoutineResult = { ok: true; sessionKey: string } | { ok: false; error: string }
 
 export type AssistantIndex = {
   connection: ConnectionState
@@ -105,9 +124,21 @@ export type Subagent = {
   endedAt: number | null
 }
 
-export type AttachmentInfo = { name: string; mimeType: string; size: number }
+export type AttachmentInfo = {
+  name: string
+  mimeType: string
+  size: number
+  /** Browser-loadable preview when the protocol exposes one (`http(s)`, `data:`, `blob:`). */
+  url?: string
+  /** Non-loadable protocol ref such as `media://…`, kept for chips when no `url` exists. */
+  ref?: string
+  alt?: string
+}
 
 export type ToolCall = { tool: string; title: string; input: string | null; output: string | null }
+
+/** The message a user message replies to, as the Gateway stored it (`replyToId` and its preview). */
+export type ReplyRef = { id: string; text: string; sender: string | null }
 
 export type Message = {
   id: string
@@ -117,17 +148,46 @@ export type Message = {
   attachments: AttachmentInfo[]
   error: boolean
   tool: ToolCall | null
+  replyTo?: ReplyRef
+}
+
+const SYNTHETIC_ID = /^(?:local-\d+|(?:user|assistant|system|tool):\d+)$|:tool:/
+
+/**
+ * True when the id names a transcript entry on the Gateway, so it can be the target of
+ * `replyToId`, `sessions.rewind`, or a reaction. Optimistic and fallback ids cannot.
+ */
+export function isGatewayMessageId(id: string): boolean {
+  return !SYNTHETIC_ID.test(id)
 }
 
 export type OutgoingFile = { name: string; mimeType: string; data: Uint8Array }
+
+/** OpenClaw `chat.send` queueMode when a run is already active. */
+export type ChatQueueMode = 'steer' | 'followup' | 'collect' | 'interrupt'
 
 export type SendInput = {
   sessionKey: string
   text: string
   files: OutgoingFile[]
+  /** Gateway message id this message replies to. The Gateway shows the agent its text. */
+  replyToId?: string
+  /**
+   * Gateway id of a user message to replace. The session rewinds to just before it, then the
+   * new text is sent. With no files, the replaced message's attachments are sent again.
+   */
+  replaceId?: string
+  /** When set, forwarded to Gateway `chat.send` (e.g. interrupt for Send now). */
+  queueMode?: ChatQueueMode
   /** Set on the first send of a new chat: the Gateway creates it with these overrides. */
   newSession?: SessionSettings
 }
+
+export type ReactionSummary = { emoji: string; count: number }
+
+export type ReactInput = { sessionKey: string; messageId: string; emoji: string; remove: boolean }
+
+export type ReactResult = { ok: true; reactions: ReactionSummary[] } | { ok: false; error: string }
 
 export type SendResult = { ok: true; runId: string } | { ok: false; error: string }
 
@@ -148,6 +208,14 @@ export interface AssistantApi {
   /** Models, the chat's overrides, and the agent's defaults. A null session key reads a new chat. */
   controls(target: ControlsTarget): Promise<ControlsView>
   patchSession(sessionKey: string, patch: SettingsPatch): Promise<PatchResult>
+  /** Adds or removes the user's reaction on a message through `session.reactions.set`. */
+  react(input: ReactInput): Promise<ReactResult>
+  /** Reactions per message id, from `session.reactions.list`. Empty when the Gateway has none. */
+  listReactions(sessionKey: string): Promise<Record<string, ReactionSummary[]>>
+  setRoutineEnabled(id: string, enabled: boolean): Promise<RoutineActionResult>
+  updateRoutineSchedule(id: string, schedule: RoutineScheduleInput): Promise<RoutineActionResult>
+  runRoutine(id: string): Promise<RoutineActionResult>
+  openRoutineSession(id: string): Promise<OpenRoutineResult>
   subscribe(listener: (push: AssistantPush) => void): () => void
 }
 
@@ -159,5 +227,11 @@ export const ASSISTANT_CHANNELS = {
   abort: 'assistant:abort',
   controls: 'assistant:controls',
   patchSession: 'assistant:patch-session',
+  react: 'assistant:react',
+  listReactions: 'assistant:list-reactions',
+  setRoutineEnabled: 'assistant:set-routine-enabled',
+  updateRoutineSchedule: 'assistant:update-routine-schedule',
+  runRoutine: 'assistant:run-routine',
+  openRoutineSession: 'assistant:open-routine-session',
   push: 'assistant:push',
 } as const

@@ -1,4 +1,5 @@
 import {
+  useEffect,
   useImperativeHandle,
   useRef,
   useState,
@@ -8,11 +9,18 @@ import {
   type Ref,
 } from 'react'
 import { MAX_ATTACHMENT_BYTES } from '../../shared/assistant'
+import { fileToAttachment, revokePending, toPendingFile, type PendingFile } from './attachments'
+import { AttachmentList } from './Attachments'
 import { formatBytes } from './format'
 import { Icon } from './icons'
 import { IconButton } from './ui'
 
 export type ComposerHandle = { addFiles(files: File[]): void; focus(): void }
+
+/** A reply or an edit the composer is working on; `id` changes when a new one starts. */
+export type ComposerIntent =
+  | { kind: 'reply'; id: string; sender: string; excerpt: string }
+  | { kind: 'edit'; id: string; text: string }
 
 type Props = {
   ref?: Ref<ComposerHandle>
@@ -31,6 +39,10 @@ type Props = {
   notice?: string | null
   onSend(text: string, files: File[]): void
   onAbort(): void
+  intent?: ComposerIntent | null
+  onCancelIntent?(): void
+  /** Up arrow in an empty composer edits the user's last message, when there is one. */
+  onEditLast?(): void
 }
 
 const MAX_LABEL = formatBytes(MAX_ATTACHMENT_BYTES)
@@ -46,9 +58,12 @@ export function Composer({
   notice,
   onSend,
   onAbort,
+  intent = null,
+  onCancelIntent,
+  onEditLast,
 }: Props) {
   const [text, setText] = useState('')
-  const [files, setFiles] = useState<File[]>([])
+  const [pending, setPending] = useState<PendingFile[]>([])
   const [error, setError] = useState<string | null>(null)
   const input = useRef<HTMLTextAreaElement>(null)
   const picker = useRef<HTMLInputElement>(null)
@@ -62,7 +77,7 @@ export function Composer({
         ? `${tooLarge.map((file) => file.name).join(', ')} ${tooLarge.length > 1 ? 'are' : 'is'} over the ${MAX_LABEL} limit.`
         : null,
     )
-    if (accepted.length) setFiles((current) => [...current, ...accepted])
+    if (accepted.length) setPending((current) => [...current, ...accepted.map(toPendingFile)])
   }
 
   useImperativeHandle(ref, () => ({ addFiles, focus: () => input.current?.focus() }))
@@ -74,19 +89,62 @@ export function Composer({
     element.style.height = `${element.scrollHeight}px`
   }
 
-  const canSend = !disabled && (text.trim().length > 0 || files.length > 0)
+  // A new reply or edit (not every render) loads its text and moves focus to the input.
+  const intentKey = intent ? `${intent.kind}:${intent.id}` : null
+  const [seenIntent, setSeenIntent] = useState(intentKey)
+  if (intentKey !== seenIntent) {
+    setSeenIntent(intentKey)
+    if (intent?.kind === 'edit') setText(intent.text)
+  }
+  useEffect(() => {
+    const element = input.current
+    if (!intentKey || !element) return
+    element.focus()
+    element.style.height = 'auto'
+    element.style.height = `${element.scrollHeight}px`
+    element.setSelectionRange(element.value.length, element.value.length)
+  }, [intentKey])
+
+  const canSend = !disabled && (text.trim().length > 0 || pending.length > 0)
+
+  const clearPending = () => {
+    for (const item of pending) revokePending(item)
+    setPending([])
+  }
 
   const send = () => {
     if (!canSend) return
-    onSend(text.trim(), files)
+    onSend(
+      text.trim(),
+      pending.map((item) => item.file),
+    )
     setText('')
-    setFiles([])
+    clearPending()
     setError(null)
     window.requestAnimationFrame(resize)
   }
 
+  const cancelIntent = () => {
+    if (intent?.kind === 'edit') {
+      setText('')
+      window.requestAnimationFrame(resize)
+    }
+    onCancelIntent?.()
+  }
+
   const onKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
-    if (event.key !== 'Enter' || event.shiftKey || event.nativeEvent.isComposing) return
+    if (event.nativeEvent.isComposing) return
+    if (event.key === 'Escape' && intent) {
+      event.preventDefault()
+      cancelIntent()
+      return
+    }
+    if (event.key === 'ArrowUp' && !intent && text === '' && pending.length === 0 && onEditLast) {
+      event.preventDefault()
+      onEditLast()
+      return
+    }
+    if (event.key !== 'Enter' || event.shiftKey) return
     event.preventDefault()
     send()
   }
@@ -97,6 +155,8 @@ export function Composer({
     event.preventDefault()
     addFiles(pasted)
   }
+
+  const attachments = pending.map((item) => fileToAttachment(item.file, item.previewUrl))
 
   return (
     <form
@@ -112,24 +172,45 @@ export function Composer({
         </p>
       )}
       <div className="composer-bar">
-        {files.length > 0 && (
-          <ul className="composer-files" aria-label="Files to send">
-            {files.map((file, index) => (
-              <li key={`${file.name}-${index}`} className="attachment-chip" data-removable="true">
-                <Icon name={file.type.startsWith('image/') ? 'image' : 'file'} size={14} />
-                <span className="attachment-name">{file.name}</span>
-                <span className="attachment-size">{formatBytes(file.size)}</span>
-                <button
-                  type="button"
-                  className="chip-remove"
-                  aria-label={`Remove ${file.name}`}
-                  onClick={() => setFiles((current) => current.filter((_, i) => i !== index))}
-                >
-                  <Icon name="close" size={12} />
-                </button>
-              </li>
-            ))}
-          </ul>
+        {intent && (
+          <div className="composer-context" data-kind={intent.kind}>
+            <Icon name={intent.kind === 'reply' ? 'reply' : 'edit'} size={14} />
+            <span className="composer-context-text">
+              {intent.kind === 'reply' ? (
+                <>
+                  Replying to <strong>{intent.sender}</strong>
+                  <span className="composer-context-quote">{intent.excerpt}</span>
+                </>
+              ) : (
+                'Editing your message. Sending replaces it and the replies after it.'
+              )}
+            </span>
+            <IconButton
+              label={intent.kind === 'reply' ? 'Cancel reply (Esc)' : 'Cancel edit (Esc)'}
+              icon="close"
+              iconSize={12}
+              size="sm"
+              onClick={() => {
+                cancelIntent()
+                input.current?.focus()
+              }}
+            />
+          </div>
+        )}
+        {pending.length > 0 && (
+          <AttachmentList
+            attachments={attachments}
+            label="Files to send"
+            size="sm"
+            removable
+            onRemove={(index) =>
+              setPending((current) => {
+                const victim = current[index]
+                if (victim) revokePending(victim)
+                return current.filter((_, i) => i !== index)
+              })
+            }
+          />
         )}
         <textarea
           ref={input}
@@ -165,7 +246,7 @@ export function Composer({
           <span className="composer-row-spacer" />
           {trailing}
           {!compact && <IconButton label="Voice input (coming soon)" icon="mic" disabled />}
-          {running ? (
+          {running && (
             <IconButton
               className="send-button"
               data-variant="stop"
@@ -174,16 +255,17 @@ export function Composer({
               iconSize={16}
               onClick={onAbort}
             />
-          ) : (
-            <IconButton
-              type="submit"
-              className="send-button"
-              label="Send"
-              icon="arrowUp"
-              iconSize={16}
-              disabled={!canSend}
-            />
           )}
+          <IconButton
+            type="submit"
+            className="send-button"
+            label={
+              running ? 'Queue message' : intent?.kind === 'edit' ? 'Send edited message' : 'Send'
+            }
+            icon="arrowUp"
+            iconSize={16}
+            disabled={!canSend}
+          />
         </div>
       </div>
     </form>

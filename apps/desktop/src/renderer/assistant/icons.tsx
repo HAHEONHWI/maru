@@ -50,6 +50,31 @@ const ICONS = {
     </>
   ),
   check: <path d="m4.5 10.5 3.5 3.5 7.5-8" />,
+  reply: (
+    <>
+      <path d="M8 5 4 9l4 4" />
+      <path d="M4.5 9H11a5 5 0 0 1 5 5v1" />
+    </>
+  ),
+  edit: (
+    <>
+      <path d="M13.3 4.2a1.6 1.6 0 0 1 2.3 2.3L7.5 14.6 4.5 15.5l.9-3z" />
+      <path d="m12 5.5 2.5 2.5" />
+    </>
+  ),
+  retry: (
+    <>
+      <path d="M15.5 10a5.5 5.5 0 1 1-1.6-3.9" />
+      <path d="M15.5 3.5v3.2h-3.2" />
+    </>
+  ),
+  smile: (
+    <>
+      <circle cx="10" cy="10" r="6.5" />
+      <path d="M7.3 11.8a3.4 3.4 0 0 0 5.4 0" />
+      <path d="M7.8 8.2v.01M12.2 8.2v.01" />
+    </>
+  ),
   share: (
     <>
       <path d="M10 3.5v9M6.5 7 10 3.5 13.5 7" />
@@ -86,6 +111,24 @@ const ICONS = {
       <rect x="3.5" y="4.5" width="13" height="11" rx="2" />
       <circle cx="8" cy="8.5" r="1.3" />
       <path d="m4 14 4-3.5 3 2.5 2-1.5 3.5 2.5" />
+    </>
+  ),
+  download: (
+    <>
+      <path d="M10 3.5v9M6.5 9.5 10 13l3.5-3.5" />
+      <path d="M4.5 16.5h11" />
+    </>
+  ),
+  zoomIn: (
+    <>
+      <circle cx="9" cy="9" r="5" />
+      <path d="M9 6.5v5M6.5 9h5M13 13l3.5 3.5" />
+    </>
+  ),
+  zoomOut: (
+    <>
+      <circle cx="9" cy="9" r="5" />
+      <path d="M6.5 9h5M13 13l3.5 3.5" />
     </>
   ),
   clock: (
@@ -129,6 +172,17 @@ const ICONS = {
       <path d="M10 6.5v4M10 13.5v.01" />
     </>
   ),
+  grip: (
+    <>
+      <circle cx="7.5" cy="6.5" r="1" fill="currentColor" stroke="none" />
+      <circle cx="12.5" cy="6.5" r="1" fill="currentColor" stroke="none" />
+      <circle cx="7.5" cy="10" r="1" fill="currentColor" stroke="none" />
+      <circle cx="12.5" cy="10" r="1" fill="currentColor" stroke="none" />
+      <circle cx="7.5" cy="13.5" r="1" fill="currentColor" stroke="none" />
+      <circle cx="12.5" cy="13.5" r="1" fill="currentColor" stroke="none" />
+    </>
+  ),
+  chevronUp: <path d="m6 12 4-4 4 4" />,
 } satisfies Record<string, ReactNode>
 
 export type IconName = keyof typeof ICONS

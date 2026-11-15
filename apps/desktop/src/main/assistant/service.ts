@@ -6,12 +6,20 @@ import {
   type AssistantIndex,
   type AssistantPush,
   type Message,
+  type OpenRoutineResult,
   type OutgoingFile,
+  type ReactInput,
+  type ReactionSummary,
+  type ReactResult,
+  type RoutineActionResult,
+  type RoutineScheduleInput,
   type Run,
   type SendInput,
   type SendResult,
   type Subagent,
 } from '../../shared/assistant'
+import { buildCronFromDraft, DEFAULT_ROUTINE_TZ } from '../../shared/routine-schedule'
+import type { MemorySaveInput, MemorySaveResult, MemorySnapshot } from '../../shared/memory'
 import type {
   ControlsTarget,
   ControlsView,
@@ -20,12 +28,18 @@ import type {
 } from '../../shared/session-settings'
 import { backoffDelay } from '../connection/backoff'
 import { parseControlsView, setOverrides } from './controls'
+import { loadAgentMemory, saveAgentMemory } from './memory'
 import {
   agentIdFromKey,
+  formatGatewayError,
   parseAgentFrame,
   parseAgents,
   parseChatEvent,
   parseHistory,
+  parseReactionList,
+  parseReactionSet,
+  parseRewindAttachments,
+  parseRoutineRunSessionKey,
   parseRoutines,
   parseSessionChange,
   parseSessionMessage,
@@ -76,6 +90,14 @@ export type AssistantService = {
   abort(sessionKey: string): Promise<void>
   controls(target: ControlsTarget): Promise<ControlsView>
   patchSession(sessionKey: string, patch: SettingsPatch): Promise<PatchResult>
+  react(input: ReactInput): Promise<ReactResult>
+  listReactions(sessionKey: string): Promise<Record<string, ReactionSummary[]>>
+  loadMemory(agentId: string): Promise<MemorySnapshot | { error: string }>
+  saveMemory(input: MemorySaveInput): Promise<MemorySaveResult>
+  setRoutineEnabled(id: string, enabled: boolean): Promise<RoutineActionResult>
+  updateRoutineSchedule(id: string, schedule: RoutineScheduleInput): Promise<RoutineActionResult>
+  runRoutine(id: string): Promise<RoutineActionResult>
+  openRoutineSession(id: string): Promise<OpenRoutineResult>
   /** Drops the current connection and connects again with fresh settings. */
   reconnect(): void
   close(): Promise<void>
@@ -114,6 +136,7 @@ export function createAssistantService(deps: AssistantServiceDeps): AssistantSer
   let closed = false
   let openKey: string | null = null
   let messageKeys = new Set<string>()
+  let scopes: readonly string[] = []
 
   const dispatch = (event: AssistantEvent) => {
     const prev = state
@@ -176,6 +199,12 @@ export function createAssistantService(deps: AssistantServiceDeps): AssistantSer
     return parseControlsView(agents, agentId, models, described)
   }
 
+  const refreshRoutines = async (gateway: GatewayBridge) => {
+    const routines = parseRoutines(await gateway.request('cron.list', { includeDisabled: true }))
+    dispatch({ type: 'routines-loaded', routines })
+    return routines
+  }
+
   const loadIndex = async (gateway: GatewayBridge) => {
     const [agents, sessions, routines] = await Promise.all([
       gateway.request('agents.list', {}),
@@ -194,6 +223,31 @@ export function createAssistantService(deps: AssistantServiceDeps): AssistantSer
       routines: parseRoutines(routines),
       at: deps.clock.now(),
     })
+  }
+
+  const resolveRoutineSession = async (
+    gateway: GatewayBridge,
+    id: string,
+  ): Promise<OpenRoutineResult> => {
+    const routine = state.routines.find((row) => row.id === id)
+    if (!routine) return { ok: false, error: `Unknown routine ${id}` }
+    if (routine.sessionKey) return { ok: true, sessionKey: routine.sessionKey }
+
+    try {
+      const fromRuns = parseRoutineRunSessionKey(
+        await gateway.request('cron.runs', { id, scope: 'job', limit: 1 }),
+      )
+      if (fromRuns) return { ok: true, sessionKey: fromRuns }
+    } catch (error) {
+      return { ok: false, error: formatGatewayError(error, 'cron.runs') }
+    }
+
+    const marker = `:cron:${id}`
+    const matched = [...state.sessions.values()].find(
+      (session) => session.key.includes(marker) || session.key.endsWith(`:${id}`),
+    )
+    if (matched) return { ok: true, sessionKey: matched.key }
+    return { ok: false, error: 'No session yet for this routine' }
   }
 
   const loadSubagents = async (gateway: GatewayBridge, parentKey: string) => {
@@ -301,11 +355,13 @@ export function createAssistantService(deps: AssistantServiceDeps): AssistantSer
     }
     if (status.kind === 'connected') {
       live = gateway
+      scopes = status.scopes
       attempt = 0
       void sync(gateway, connections++ === 0)
       return
     }
     live = null
+    scopes = []
     if (status.kind === 'paused' || status.kind === 'pairing-required') retryLater()
   }
 
@@ -381,6 +437,18 @@ export function createAssistantService(deps: AssistantServiceDeps): AssistantSer
       }
       const gateway = live
       if (!gateway) return { ok: false, error: 'Not connected to the Gateway' }
+      let files = input.files
+      if (input.replaceId) {
+        try {
+          const rewound = await gateway.request('sessions.rewind', {
+            sessionKey: input.sessionKey,
+            entryId: input.replaceId,
+          })
+          if (files.length === 0) files = parseRewindAttachments(rewound)
+        } catch (error) {
+          return { ok: false, error: `Couldn’t rewind the chat: ${errorMessage(error)}` }
+        }
+      }
       try {
         if (input.newSession) {
           const agentId = agentIdFromKey(input.sessionKey)
@@ -394,7 +462,9 @@ export function createAssistantService(deps: AssistantServiceDeps): AssistantSer
           sessionKey: input.sessionKey,
           message: input.text,
           idempotencyKey: randomUUID(),
-          ...(input.files.length > 0 ? { attachments: input.files.map(toAttachment) } : {}),
+          ...(input.replyToId ? { replyToId: input.replyToId } : {}),
+          ...(input.queueMode ? { queueMode: input.queueMode } : {}),
+          ...(files.length > 0 ? { attachments: files.map(toAttachment) } : {}),
         })
         const runId = readRunId(ack)
         if (!runId) return { ok: false, error: 'The Gateway did not start a run' }
@@ -424,6 +494,97 @@ export function createAssistantService(deps: AssistantServiceDeps): AssistantSer
         return { ok: false, error: errorMessage(error) }
       }
     },
+    async react(input) {
+      const gateway = live
+      if (!gateway) return { ok: false, error: 'Not connected to the Gateway' }
+      try {
+        const result = await gateway.request('session.reactions.set', {
+          sessionKey: input.sessionKey,
+          messageId: input.messageId,
+          emoji: input.emoji,
+          ...(input.remove ? { remove: true } : {}),
+        })
+        return { ok: true, reactions: parseReactionSet(result) }
+      } catch (error) {
+        return { ok: false, error: errorMessage(error) }
+      }
+    },
+    async listReactions(sessionKey) {
+      const gateway = live
+      if (!gateway) return {}
+      try {
+        return parseReactionList(await gateway.request('session.reactions.list', { sessionKey }))
+      } catch (error) {
+        log(`reactions unavailable: ${errorMessage(error)}`)
+        return {}
+      }
+    },
+    async loadMemory(agentId) {
+      const gateway = live
+      if (!gateway) return { error: 'Not connected to the Gateway' }
+      if (!agentId) return { error: 'Select an agent to view memory.' }
+      try {
+        return await loadAgentMemory(gateway, agentId, scopes)
+      } catch (error) {
+        return { error: errorMessage(error) }
+      }
+    },
+    async saveMemory(input) {
+      const gateway = live
+      if (!gateway) {
+        return { ok: false, code: 'error', reason: 'Not connected to the Gateway' }
+      }
+      return saveAgentMemory(gateway, input, scopes)
+    },
+    async setRoutineEnabled(id, enabled) {
+      const gateway = live
+      if (!gateway) return { ok: false, error: 'Not connected to the Gateway' }
+      try {
+        await gateway.request('cron.update', { id, patch: { enabled } })
+        await refreshRoutines(gateway)
+        return { ok: true }
+      } catch (error) {
+        return { ok: false, error: formatGatewayError(error, 'cron.update') }
+      }
+    },
+    async updateRoutineSchedule(id, schedule) {
+      const gateway = live
+      if (!gateway) return { ok: false, error: 'Not connected to the Gateway' }
+      const built = buildCronFromDraft({
+        days: schedule.days,
+        times: schedule.times,
+        tz: DEFAULT_ROUTINE_TZ,
+      })
+      if (!built.ok) return { ok: false, error: built.error }
+      try {
+        await gateway.request('cron.update', {
+          id,
+          patch: { schedule: { kind: 'cron', expr: built.expr, tz: built.tz } },
+        })
+        await refreshRoutines(gateway)
+        return { ok: true }
+      } catch (error) {
+        return { ok: false, error: formatGatewayError(error, 'cron.update') }
+      }
+    },
+    async runRoutine(id) {
+      const gateway = live
+      if (!gateway) return { ok: false, error: 'Not connected to the Gateway' }
+      try {
+        await gateway.request('cron.run', { id, mode: 'force' })
+        await refreshRoutines(gateway).catch((error: unknown) => {
+          log(`routine refresh after run failed: ${errorMessage(error)}`)
+        })
+        return { ok: true }
+      } catch (error) {
+        return { ok: false, error: formatGatewayError(error, 'cron.run') }
+      }
+    },
+    async openRoutineSession(id) {
+      const gateway = live
+      if (!gateway) return { ok: false, error: 'Not connected to the Gateway' }
+      return resolveRoutineSession(gateway, id)
+    },
     reconnect() {
       if (closed) return
       cancelRetry?.()
@@ -431,6 +592,7 @@ export function createAssistantService(deps: AssistantServiceDeps): AssistantSer
       const stale = bridge
       bridge = null
       live = null
+      scopes = []
       attempt = 0
       stale?.close().catch(() => undefined)
       state = initialState
@@ -445,6 +607,7 @@ export function createAssistantService(deps: AssistantServiceDeps): AssistantSer
       const gateway = bridge
       bridge = null
       live = null
+      scopes = []
       await gateway?.close()
     },
   }

@@ -1,0 +1,363 @@
+import * as DropdownMenu from '@radix-ui/react-dropdown-menu'
+import { useContext, useState, type KeyboardEvent, type ReactElement } from 'react'
+import type { Message } from '../../shared/assistant'
+import { AttachmentList } from './Attachments'
+import { formatFullDate, MESSAGE_SHORTCUTS, ThreadContext } from './thread-context'
+import { usePortalContainer } from './context'
+import { Icon } from './icons'
+import { Markdown } from './Markdown'
+import { excerpt, markdownToPlain, reactionName, REACTIONS } from './messages'
+import type { ReactionView } from './reactions'
+import { formatTime, type Delivery } from './timeline'
+import { Hint, IconButton } from './ui'
+
+function ReplyQuote({ message }: { message: Message }) {
+  const thread = useContext(ThreadContext)
+  const reply = message.replyTo
+  if (!reply) return null
+  const loaded = thread.has(reply.id)
+  const sender = reply.sender ?? 'an earlier message'
+  const text = excerpt(reply.text) || 'Earlier message'
+  return (
+    <button
+      type="button"
+      className="reply-quote"
+      tabIndex={-1}
+      disabled={!loaded}
+      aria-label={
+        loaded
+          ? `Jump to quoted message from ${sender}: ${text}`
+          : `Replying to ${sender}: ${text}. Not in the loaded history.`
+      }
+      onClick={() => thread.jumpTo(reply.id)}
+    >
+      <Icon name="reply" size={12} />
+      {reply.sender && <span className="reply-quote-sender">{reply.sender}</span>}
+      <span className="reply-quote-text">{text}</span>
+    </button>
+  )
+}
+
+function ReactionBar({ message, views }: { message: Message; views: ReactionView[] }) {
+  const { actions } = useContext(ThreadContext)
+  if (!views.length || !actions) return null
+  const localOnly = views.find((view) => view.localOnly !== null)
+  return (
+    <div className="reactions">
+      <ul className="reaction-list" aria-label="Reactions">
+        {views.map((view) => {
+          const name = reactionName(view.emoji)
+          const state = view.mine ? 'You reacted. Press to remove.' : 'Press to add yours.'
+          const label = `${name}, ${String(view.count)}. ${state}`
+          return (
+            <li key={view.emoji}>
+              <Hint label={view.localOnly ?? `${name}${view.mine ? ' · You reacted' : ''}`}>
+                <button
+                  type="button"
+                  className="reaction-chip"
+                  aria-pressed={view.mine}
+                  aria-label={view.localOnly ? `${label} ${view.localOnly}` : label}
+                  data-local={view.localOnly !== null || undefined}
+                  onClick={() => actions.react(message, view.emoji)}
+                >
+                  <span className="reaction-emoji" aria-hidden="true">
+                    {view.emoji}
+                  </span>
+                  <span aria-hidden="true">{view.count}</span>
+                </button>
+              </Hint>
+            </li>
+          )
+        })}
+      </ul>
+      {localOnly && <span className="reaction-note">Only on this device</span>}
+    </div>
+  )
+}
+
+type ToolbarItem = {
+  key: string
+  render(props: { tabIndex: number; onFocus(): void }): ReactElement
+}
+
+/** A toolbar with one tab stop; arrow keys, Home, and End move between its buttons. */
+function Toolbar({ items }: { items: ToolbarItem[] }) {
+  const [current, setCurrent] = useState(0)
+  const index = Math.min(current, items.length - 1)
+  const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    const buttons = Array.from(
+      event.currentTarget.querySelectorAll<HTMLElement>('[data-toolbar-item]'),
+    )
+    const at = buttons.indexOf(event.target as HTMLElement)
+    if (at < 0) return
+    let next: number | null = null
+    if (event.key === 'ArrowRight') next = (at + 1) % buttons.length
+    else if (event.key === 'ArrowLeft') next = (at - 1 + buttons.length) % buttons.length
+    else if (event.key === 'Home') next = 0
+    else if (event.key === 'End') next = buttons.length - 1
+    else if (event.key === 'Escape') {
+      event.preventDefault()
+      event.currentTarget.closest<HTMLElement>('[data-message-id]')?.focus()
+      return
+    }
+    if (next === null) return
+    event.preventDefault()
+    event.stopPropagation()
+    setCurrent(next)
+    buttons[next]?.focus()
+  }
+  return (
+    <div
+      className="message-toolbar"
+      role="toolbar"
+      aria-label="Message actions"
+      aria-orientation="horizontal"
+      onKeyDown={onKeyDown}
+    >
+      {items.map((item, position) => (
+        <span key={item.key} className="toolbar-slot">
+          {item.render({
+            tabIndex: position === index ? 0 : -1,
+            onFocus: () => setCurrent(position),
+          })}
+        </span>
+      ))}
+    </div>
+  )
+}
+
+function useCopy(announce: (text: string) => void) {
+  const [copied, setCopied] = useState<string | null>(null)
+  const copy = (text: string, what: string) => {
+    void navigator.clipboard?.writeText(text).then(() => {
+      setCopied(what)
+      announce(`Copied ${what}`)
+      window.setTimeout(() => setCopied(null), 1200)
+    })
+  }
+  return { copied, copy }
+}
+
+export function Bubble({
+  message,
+  delivery,
+  active,
+  onActivate,
+}: {
+  message: Message
+  delivery: Delivery
+  /** The message that holds the thread's tab stop. */
+  active: boolean
+  onActivate(): void
+}) {
+  const thread = useContext(ThreadContext)
+  const { actions } = thread
+  const container = usePortalContainer()
+  const role = message.role === 'user' ? 'user' : 'assistant'
+  const { copied, copy } = useCopy(thread.announce)
+  const [reactOpen, setReactOpen] = useState(false)
+  const [moreOpen, setMoreOpen] = useState(false)
+  const delivered = delivery.state === 'delivered'
+  const editable = delivered && actions?.targets.editable === message.id
+  const regenerable = delivered && actions?.targets.regenerable === message.id
+  const sender = actions?.senderName(message) ?? (role === 'user' ? 'You' : 'Assistant')
+  const views = actions?.reactions[message.id] ?? []
+  const plain = role === 'user' ? message.text : markdownToPlain(message.text)
+
+  const copyMarkdown = () => copy(message.text, 'as Markdown')
+  const copyPlain = () => copy(plain, 'as plain text')
+
+  const onKeyDown = (event: KeyboardEvent<HTMLElement>) => {
+    if (event.target !== event.currentTarget || event.metaKey || event.ctrlKey || event.altKey) {
+      return
+    }
+    const key = event.key.toLowerCase()
+    let handled = true
+    if (event.key === 'Enter') {
+      event.currentTarget.querySelector<HTMLElement>('[data-toolbar-item][tabindex="0"]')?.focus()
+    } else if (key === 'c') {
+      if (event.shiftKey) copyPlain()
+      else copyMarkdown()
+    } else if (key === 'r' && actions && delivered) actions.reply(message)
+    else if (key === 'e' && actions && editable) actions.edit(message)
+    else if (key === 'g' && actions && regenerable) actions.regenerate(message)
+    else if (key === 'j' && message.replyTo) thread.jumpTo(message.replyTo.id)
+    else if ((event.key === '+' || event.key === '=') && actions && delivered) setReactOpen(true)
+    else handled = false
+    if (handled) event.preventDefault()
+  }
+
+  const items: ToolbarItem[] = []
+  const button = (
+    key: string,
+    label: string,
+    icon: Parameters<typeof Icon>[0]['name'],
+    onClick: () => void,
+  ) =>
+    items.push({
+      key,
+      render: (props) => (
+        <IconButton
+          label={label}
+          icon={icon}
+          iconSize={14}
+          size="sm"
+          hintSide="top"
+          data-toolbar-item=""
+          onClick={onClick}
+          {...props}
+        />
+      ),
+    })
+
+  if (delivered && actions) button('reply', 'Reply (R)', 'reply', () => actions.reply(message))
+  button('copy', copied ? 'Copied' : 'Copy (C)', copied ? 'check' : 'copy', copyMarkdown)
+  if (delivered && actions) {
+    items.push({
+      key: 'react',
+      render: (props) => (
+        <DropdownMenu.Root open={reactOpen} onOpenChange={setReactOpen}>
+          <Hint label="Add reaction (+)" side="top">
+            <DropdownMenu.Trigger asChild>
+              <button
+                type="button"
+                className="icon-button"
+                data-size="sm"
+                aria-label="Add reaction"
+                data-toolbar-item=""
+                {...props}
+              >
+                <Icon name="smile" size={14} />
+              </button>
+            </DropdownMenu.Trigger>
+          </Hint>
+          <DropdownMenu.Portal container={container}>
+            <DropdownMenu.Content
+              className="menu reaction-menu"
+              side="top"
+              align="start"
+              sideOffset={4}
+              aria-label="Reactions"
+            >
+              {REACTIONS.map((reaction) => {
+                const mine = views.some((view) => view.emoji === reaction.emoji && view.mine)
+                return (
+                  <DropdownMenu.Item
+                    key={reaction.emoji}
+                    className="reaction-option"
+                    aria-label={mine ? `Remove ${reaction.name}` : reaction.name}
+                    data-mine={mine || undefined}
+                    onSelect={() => actions.react(message, reaction.emoji)}
+                  >
+                    {reaction.emoji}
+                  </DropdownMenu.Item>
+                )
+              })}
+            </DropdownMenu.Content>
+          </DropdownMenu.Portal>
+        </DropdownMenu.Root>
+      ),
+    })
+  }
+  if (editable && actions)
+    button('edit', 'Edit and resend (E)', 'edit', () => actions.edit(message))
+  if (regenerable && actions) {
+    button('regenerate', 'Regenerate (G)', 'retry', () => actions.regenerate(message))
+  }
+  items.push({
+    key: 'more',
+    render: (props) => (
+      <DropdownMenu.Root open={moreOpen} onOpenChange={setMoreOpen}>
+        <Hint label="More" side="top">
+          <DropdownMenu.Trigger asChild>
+            <button
+              type="button"
+              className="icon-button"
+              data-size="sm"
+              aria-label="More actions"
+              data-toolbar-item=""
+              {...props}
+            >
+              <Icon name="more" size={14} />
+            </button>
+          </DropdownMenu.Trigger>
+        </Hint>
+        <DropdownMenu.Portal container={container}>
+          <DropdownMenu.Content className="menu" side="top" align="start" sideOffset={4}>
+            <DropdownMenu.Item className="menu-item" onSelect={copyMarkdown}>
+              <Icon name="copy" />
+              <span className="menu-item-title">Copy as Markdown</span>
+              <span className="menu-item-detail">C</span>
+            </DropdownMenu.Item>
+            <DropdownMenu.Item className="menu-item" onSelect={copyPlain}>
+              <Icon name="file" />
+              <span className="menu-item-title">Copy as plain text</span>
+              <span className="menu-item-detail">Shift+C</span>
+            </DropdownMenu.Item>
+            {message.replyTo && (
+              <DropdownMenu.Item
+                className="menu-item"
+                disabled={!thread.has(message.replyTo.id)}
+                onSelect={() => message.replyTo && thread.jumpTo(message.replyTo.id)}
+              >
+                <Icon name="reply" />
+                <span className="menu-item-title">Jump to quoted message</span>
+                <span className="menu-item-detail">J</span>
+              </DropdownMenu.Item>
+            )}
+          </DropdownMenu.Content>
+        </DropdownMenu.Portal>
+      </DropdownMenu.Root>
+    ),
+  })
+
+  const time = formatFullDate(message.timestamp)
+  return (
+    // Messages take part in the thread's roving focus (arrow keys) and own their shortcuts.
+    // eslint-disable-next-line jsx-a11y/no-noninteractive-element-interactions
+    <article
+      className="message"
+      data-role={role}
+      data-message-id={message.id}
+      data-delivery={delivery.state}
+      data-error={message.error || undefined}
+      // eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex
+      tabIndex={active ? 0 : -1}
+      aria-label={`${sender}, ${time}`}
+      aria-keyshortcuts={delivered ? MESSAGE_SHORTCUTS : undefined}
+      onFocus={(event) => {
+        if (event.target === event.currentTarget) onActivate()
+      }}
+      onKeyDown={onKeyDown}
+    >
+      <ReplyQuote message={message} />
+      <div className="bubble">
+        {role === 'user' ? (
+          <p className="plain-text">{message.text}</p>
+        ) : (
+          <Markdown text={message.text} />
+        )}
+        <AttachmentList attachments={message.attachments} label="Attachments" />
+      </div>
+      <ReactionBar message={message} views={views} />
+      <div className="message-actions">
+        {delivery.state === 'failed' ? (
+          <span className="message-note" role="status">
+            Not sent: {delivery.error}
+          </span>
+        ) : delivery.state === 'sending' ? (
+          <span className="message-note">Sending…</span>
+        ) : (
+          <>
+            <Toolbar items={items} />
+            <Hint label={time} side="top">
+              <time className="message-time" dateTime={new Date(message.timestamp).toISOString()}>
+                {formatTime(message.timestamp)}
+              </time>
+            </Hint>
+          </>
+        )}
+      </div>
+    </article>
+  )
+}

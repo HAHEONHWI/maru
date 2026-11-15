@@ -83,7 +83,14 @@ function setup({
   const store = createAssistantStore(api)
   render(
     <AssistantContext.Provider
-      value={{ store, platform: 'linux', versions: null, hasApprovals: false, connection: null }}
+      value={{
+        store,
+        platform: 'linux',
+        versions: null,
+        hasApprovals: false,
+        connection: null,
+        memory: null,
+      }}
     >
       <UiProvider container={null}>
         <Harness sessionKey={sessionKey} connection={connected(scopes)} />

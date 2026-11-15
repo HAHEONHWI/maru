@@ -2,7 +2,7 @@
 
 - 상태: draft
 - 마일스톤: M1 (Grok Bot 대체)
-- 이슈: #7
+- 이슈: #7, #71 (패널에서 루틴 켜기/끄기·즉시 실행), #73 (maru-brief 스킬), #89 (일정 편집)
 - 관련: [PRODUCT.md](../PRODUCT.md) §6, 스펙 [0001](0001-assistant-panel.md)·[0003](0003-approvals-and-safety.md)
 
 ## 목표
@@ -22,12 +22,14 @@
 
 | 포함 (M1) | 제외 |
 |---|---|
-| 정기 브리핑 (평일·주말·주간 변형) | 루틴 편집 UI (M1은 설정 파일 + 패널 목록·켜기/끄기) |
+| 정기 브리핑 (평일·주말·주간 변형) | 루틴 생성·일정·프롬프트 편집 UI (설정 파일 / Gateway 설정) |
 | 즉시 알림 (메일, 협업 툴 글) | 캘린더 쓰기 (M4, 제안만) |
 | 저녁 새 할 일 점검 | 할 일 저장소 자체 (M3 노트·지식) |
 | 중복 방지 저장소 | |
 | 분류 규칙 (설정 가능한 필터) | |
 | 일회성 루틴, 시작일 이전 건너뛰기 | |
+| Activity **Upcoming routines**: 목록·켜기/끄기·지금 실행·마지막 세션 열기 (#71), 일정 편집 (#89) | |
+| Settings → Briefings: 루틴별 요일·시각 편집 (#89) | |
 
 ## 설계
 
@@ -68,6 +70,24 @@
 - 항목당 최대 3줄이에요: 무엇, 마감·날짜, 원문 링크.
 - 인사말과 요약 반복은 넣지 않아요.
 
+### 패널: Upcoming routines (#71, #89)
+
+Activity 탭의 Upcoming routines는 Gateway cron을 그대로 보여 주고 조작해요. 루틴 생성·삭제·프롬프트 편집은 없어요. 일정(요일·시각)은 고칠 수 있어요.
+
+| 동작 | Gateway | UI |
+|---|---|---|
+| 목록 | `cron.list` (`includeDisabled: true`) | 이름, 사람 말 일정, 다음 실행(또는 Paused), 마지막 상태 |
+| 켜기/끄기 | `cron.update` `{ id, patch: { enabled } }` (`operator.admin`) | Radix Switch. 낙관적 반영, 실패 시 되돌리고 정확한 거부 사유 표시 |
+| 일정 편집 | `cron.update` `{ id, patch: { schedule: { kind: "cron", expr, tz: "Asia/Seoul" } } }` (`operator.admin`) | Edit → 요일 칩 + 시각 입력(알림형 루틴은 시각 여러 개). 검증 후 저장, 낙관적 반영, 실패 시 되돌림 |
+| 지금 실행 | `cron.run` `{ id, mode: "force" }` (`operator.admin`) | Run now → 확인 Dialog → 실행 |
+| 마지막 세션 | job `sessionKey`, 없으면 `cron.runs` | 행 이름 클릭 → 채팅에서 해당 세션 열기 |
+
+Settings → Briefings는 같은 일정 편집기를 루틴마다 인라인으로 보여 줘요. 대상은 Gateway에 있는 cron 전부예요 (`maru-brief-*`만이 아님).
+
+사람 말 일정 ↔ cron: 요일 집합 + `HH:MM` 목록으로 파싱·조립해요. 여러 시각은 같은 분(시 나열)이거나 같은 시(분 나열)이거나, 시×분 직사각형을 이룰 때만 한 표현식으로 저장해요. `*/30`처럼 칩으로 펼치면 너무 커지는 간격 cron은 파싱하지 않고, 저장하면 선택한 요일·시각으로 바뀌어요.
+
+프로토콜에 `cron.enable`이나 별도 `cron.patch` 메서드는 없어요. 켜기/끄기와 일정은 모두 `cron.update`의 `patch`예요. 메서드가 없거나 scope가 부족하면 일반 "request failed" 대신 `Gateway denied cron.update: missing scope operator.admin …`처럼 이유를 보여 줘요. 브리지는 이 때문에 `operator.admin`을 기본 요청 scope에 넣어요.
+
 ### OpenClaw 매핑
 
 | 요구 | OpenClaw 기능 |
@@ -81,6 +101,39 @@
 | 결과 전달 | `announce`로 브리핑 에이전트 세션에 보내요. 패널과 Discord에 같이 보여요. |
 | 실패 알림 | Automation 실패 알림과 repair 요청 정책 |
 | 공통 규칙 | 브리핑 에이전트 `AGENTS.md`의 standing order |
+| 패널·Settings에서 켜기/끄기·일정·즉시 실행 | `cron.update` / `cron.run` (`operator.admin`) |
+
+### maru-brief 스킬 (첫 구현)
+
+Grok Bot "Brief"를 대신하는 첫 조각은 레포의 [`skills/maru-brief/`](../../skills/maru-brief/SKILL.md)예요.
+데이터와 계정 정보는 들어 있지 않고, OpenClaw 에이전트가 이 스킬을 읽고 실행해요.
+
+| 파일 | 하는 일 |
+|---|---|
+| `SKILL.md` | 브리핑·알림 절차, 출력 형식, 안전 규칙 |
+| `scripts/collect.mjs` | `brief`/`alerts` 모드로 소스를 모아 JSON 출력. 소스마다 `{ name, ok, items \| error }` |
+| `scripts/gog.mjs` | Google Calendar·Gmail 읽기. `gog --readonly --gmail-no-send`로만 불러요 |
+| `scripts/caldav.mjs` | iCloud Calendar CalDAV 클라이언트 (의존성 없음, 반복 일정은 서버 `expand`) |
+| `scripts/seen.mjs` | 중복 방지 파일 `filter` / `mark` (`id=메모` 한 줄 형식) |
+| `brief.example.json` | 설정 예시 (가짜 계정) |
+
+- 설정은 레포 밖 `~/.config/maru/brief.json`, iCloud 자격 증명은 환경 변수 `ICLOUD_USER`·`ICLOUD_APP_PASSWORD` 또는 `~/.config/maru/icloud.env`예요.
+- flow 할 일은 스크립트가 아니라 에이전트가 flow MCP 도구로 읽어요. OAuth가 Gateway에 있기 때문이에요.
+- 한 소스가 실패해도 나머지는 계속 돌고, 실패한 소스는 "읽지 못한 소스"로 보고해요.
+- 알림 루틴은 판단한 항목을 모두 `seen.mjs mark`로 기록하고, 알릴 게 없으면 `NO_REPLY`로 끝나요. 브리핑도 보고한 메일·flow id를 기록해서 같은 항목이 알림으로 다시 오지 않아요.
+- 전달: 세션 키에 `:briefing`이 들어간 세션으로 보내요. Maru의 Briefings 받은편지함이 이 세션을 모으고 macOS 알림을 띄워요.
+- 테스트: `npm run test:skills` (`node:test`, 합성 데이터만).
+
+제안 cron 정의예요. Gateway에 만드는 건 사람이나 코디네이터가 해요.
+
+| 이름 | 일정 (Asia/Seoul) | 메시지 요지 |
+|---|---|---|
+| `maru-brief-weekday` | `15 8 * * 1-5` | maru-brief `brief`, `--days 1` |
+| `maru-brief-weekend` | `0 9 * * 0,6` | maru-brief `brief`, `--days 3` |
+| `maru-brief-friday-night` | `0 22 * * 5` | maru-brief `brief`, `--date <내일> --days 3` |
+| `maru-brief-alerts` | `*/30 7-22 * * *` | maru-brief `alerts`, 없으면 `NO_REPLY` |
+
+모두 `--session-key agent:<에이전트>:briefing`, `--tz Asia/Seoul`을 써요.
 
 ### 중복 방지 저장소
 
@@ -140,11 +193,13 @@ roster_check:
 ## 테스트 계획
 
 - 각 루틴을 `cron.run`으로 수동 실행하고 결과를 확인해요.
+- maru-brief 스크립트는 `npm run test:skills`로 ICS·CalDAV 파싱, 시간대 창, 중복 방지 파일을 검사해요.
 - 새 항목이 없는 상태에서 조용한 루틴이 메시지를 보내지 않는지 확인해요.
 - 같은 테스트 메일을 두 번 넣고 알림이 한 번만 오는지 확인해요.
 - 분류 규칙 파일을 바꾸고 결과가 바뀌는지 확인해요.
 - 일회성 루틴이 실행 뒤 꺼지는지 확인해요.
 - 3일 동안 기존 봇과 Maru를 병행하고, 비공개 동등성 체크리스트로 빠진 알림을 비교해요.
+- 패널 (#71, #89): mock Gateway로 `cron.update` / `cron.run` / `cron.runs` 호출, scope·unknown method 오류 문구, Switch·일정 낙관적 롤백, Run now 확인 Dialog, 요일·시각 → cron(`Asia/Seoul`) 조립·검증을 검사해요.
 
 ## 열린 질문
 
