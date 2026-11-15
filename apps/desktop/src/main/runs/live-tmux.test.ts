@@ -3,6 +3,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import type { ConnectionStatus, RunId } from '../../shared/runs'
 import { parseRunId } from '../../shared/runs'
 import { createAttachments, VIEWER_PREFIX, type RunSink } from './attachments'
+import { createLocalSource } from './source'
 import { createTmux } from './tmux'
 import type { TmuxTarget } from './tmux-target'
 
@@ -55,8 +56,8 @@ function recordingSink(id: number) {
 
 describe.skipIf(!enabled)('attachments against real tmux', () => {
   const target = (window: RunId): TmuxTarget => ({ session, window })
+  const source = createLocalSource({ kind: 'local', host: '', session, root: '/nonexistent' }, tmux)
   const attachments = createAttachments({
-    tmux,
     spawnPty: spawn,
     audit: async () => {},
     env: process.env,
@@ -101,13 +102,21 @@ describe.skipIf(!enabled)('attachments against real tmux', () => {
     )
     const sink = recordingSink(1)
 
-    await attachments.attach(sink, one, target(one), { cols: 70, rows: 20 })
+    await attachments.attach(sink, one, target(one), { cols: 70, rows: 20 }, source)
 
     await vi.waitFor(() => expect(sink.output).toContain('ready'))
+    attachments.input(one, 'ignored while watching\r')
+    expect(await attachments.setControl(one, 'control')).toBe('control')
+    await vi.waitFor(async () =>
+      expect(
+        await run('list-clients', '-t', `=${(await viewers())[0]}`, '-F', '#{client_readonly}'),
+      ).toBe('0'),
+    )
     attachments.input(one, 'hello 한글\r')
     await vi.waitFor(async () =>
       expect(await run('capture-pane', '-p', '-t', `=${session}:=${one}`)).toContain('hello'),
     )
+    expect(await run('capture-pane', '-p', '-t', `=${session}:=${one}`)).not.toContain('ignored')
     // The user's client keeps its status line, so its window is one row short.
     expect(await windowSize(one)).toBe('100x29')
 
@@ -118,12 +127,12 @@ describe.skipIf(!enabled)('attachments against real tmux', () => {
 
   it('redraws the whole screen for a second subscriber', async () => {
     const first = recordingSink(1)
-    await attachments.attach(first, one, target(one), { cols: 70, rows: 20 })
+    await attachments.attach(first, one, target(one), { cols: 70, rows: 20 }, source)
     await vi.waitFor(() => expect(first.output).toContain('ready'))
     await settled(first)
 
     const second = recordingSink(2)
-    await attachments.attach(second, one, target(one), { cols: 70, rows: 20 })
+    await attachments.attach(second, one, target(one), { cols: 70, rows: 20 }, source)
 
     await vi.waitFor(() => expect(second.output).toContain('ready'))
     expect(await viewers()).toHaveLength(1)
@@ -133,7 +142,7 @@ describe.skipIf(!enabled)('attachments against real tmux', () => {
 
   it('ends the viewer with the run window instead of moving to another run', async () => {
     const sink = recordingSink(3)
-    await attachments.attach(sink, one, target(one), { cols: 70, rows: 20 })
+    await attachments.attach(sink, one, target(one), { cols: 70, rows: 20 }, source)
 
     await run('kill-window', '-t', `=${session}:=${one}`)
 

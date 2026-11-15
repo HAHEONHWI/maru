@@ -1,7 +1,7 @@
 import type { IPty } from 'node-pty'
-import type { ConnectionStatus, RunId } from '../../shared/runs'
+import type { ConnectionStatus, RunControl, RunId } from '../../shared/runs'
 import type { RunsAudit } from './audit'
-import type { Tmux } from './tmux'
+import type { RunsSource } from './source'
 import { isWindowAlive, windowArg, type TmuxTarget } from './tmux-target'
 
 export type Pty = Pick<IPty, 'onData' | 'onExit' | 'write' | 'resize' | 'kill'>
@@ -24,7 +24,6 @@ export interface RunSink {
 }
 
 export interface AttachmentDeps {
-  readonly tmux: Tmux
   readonly spawnPty: SpawnPty
   readonly audit: RunsAudit
   readonly env: NodeJS.ProcessEnv
@@ -57,6 +56,8 @@ type Phase =
 interface Attachment {
   readonly runId: RunId
   readonly target: TmuxTarget
+  readonly source: RunsSource
+  control: RunControl
   size: TermSize
   phase: Phase
   readonly subscribers: Map<number, { readonly sink: RunSink; count: number }>
@@ -83,7 +84,8 @@ export function createAttachments(deps: AttachmentDeps) {
   const attachments = new Map<RunId, Attachment>()
   let viewerSeq = 0
 
-  const killViewer = (viewer: string) => deps.tmux(['kill-session', '-t', `=${viewer}`])
+  const killViewer = (att: Attachment, viewer: string) =>
+    att.source.tmux(['kill-session', '-t', `=${viewer}`])
 
   /**
    * A viewer session that holds only the run's window. A grouped session
@@ -99,22 +101,26 @@ export function createAttachments(deps: AttachmentDeps) {
     ]
     try {
       for (const args of steps) {
-        if (!(await deps.tmux(args)).ok) throw new Error(`tmux ${args[0]} failed`)
+        if (!(await att.source.tmux(args)).ok) throw new Error(`tmux ${args[0]} failed`)
       }
       // ignore-size: never resize a window the user also has attached.
-      const pty = deps.spawnPty(
-        'tmux',
-        ['attach-session', '-f', 'ignore-size', '-t', `=${viewer}`],
-        {
-          name: 'xterm-256color',
-          cols: att.size.cols,
-          rows: att.size.rows,
-          env: ptyEnv(deps.env),
-        },
-      )
+      const flags = att.control === 'watching' ? 'ignore-size,read-only' : 'ignore-size'
+      const [file, args] = att.source.ptyCommand([
+        'attach-session',
+        '-f',
+        flags,
+        '-t',
+        `=${viewer}`,
+      ])
+      const pty = deps.spawnPty(file, args, {
+        name: 'xterm-256color',
+        cols: att.size.cols,
+        rows: att.size.rows,
+        env: ptyEnv(deps.env),
+      })
       return { viewer, pty }
     } catch (error) {
-      void killViewer(viewer)
+      void killViewer(att, viewer)
       throw error
     }
   }
@@ -137,7 +143,7 @@ export function createAttachments(deps: AttachmentDeps) {
     const { viewer, pty } = await openViewer(att)
     if (phaseOf(att).kind === 'closed') {
       pty.kill()
-      void killViewer(viewer)
+      void killViewer(att, viewer)
       return
     }
     const phase = { kind: 'connected', retries, pty, viewer, since: Date.now() } as const
@@ -149,7 +155,7 @@ export function createAttachments(deps: AttachmentDeps) {
     })
     pty.onExit(() => {
       if (att.phase !== phase) return
-      void killViewer(viewer)
+      void killViewer(att, viewer)
       void lost(att, retries, Date.now() - phase.since)
     })
   }
@@ -158,13 +164,28 @@ export function createAttachments(deps: AttachmentDeps) {
     if (att.phase.kind === 'closed') return
     const streak = livedMs >= STABLE_MS ? 0 : retries
     att.phase = { kind: 'reconnecting', retries: streak, timer: null }
-    const alive = await isWindowAlive(deps.tmux, att.target)
+    const alive = await isWindowAlive(att.source.tmux, att.target)
     const phase = phaseOf(att)
     if (phase.kind !== 'reconnecting') return
     const delay = RECONNECT_BACKOFF_MS[streak]
     if (!alive || delay === undefined) return close(att, 'disconnected')
     broadcast(att, 'reconnecting')
     phase.timer = setTimeout(() => void reconnect(att, streak + 1), delay)
+  }
+
+  /** A tmux client's read-only flag is fixed at attach, so a control change re-attaches. */
+  async function reattach(att: Attachment): Promise<void> {
+    const phase = att.phase
+    if (phase.kind !== 'connected') return
+    att.phase = { kind: 'connecting', retries: 0 }
+    phase.pty.kill()
+    void killViewer(att, phase.viewer)
+    try {
+      await connect(att, 0)
+    } catch {
+      return lost(att, 0, 0)
+    }
+    if (phaseOf(att).kind === 'connected') broadcast(att, 'connected')
   }
 
   async function reconnect(att: Attachment, retries: number): Promise<void> {
@@ -185,17 +206,18 @@ export function createAttachments(deps: AttachmentDeps) {
     if (phase.kind === 'reconnecting' && phase.timer) clearTimeout(phase.timer)
     if (phase.kind === 'connected') {
       phase.pty.kill()
-      void killViewer(phase.viewer)
+      void killViewer(att, phase.viewer)
     }
     if (status) broadcast(att, status)
     if (att.flushTimer) clearTimeout(att.flushTimer)
     void deps.audit({ action: 'detach', runId: att.runId, detail: { inputBytes: att.inputBytes } })
   }
 
-  async function redraw(viewer: string): Promise<void> {
-    const clients = await deps.tmux(['list-clients', '-t', `=${viewer}`, '-F', '#{client_tty}'])
+  async function redraw(att: Attachment, viewer: string): Promise<void> {
+    const { tmux } = att.source
+    const clients = await tmux(['list-clients', '-t', `=${viewer}`, '-F', '#{client_tty}'])
     const tty = clients.ok ? clients.stdout.split('\n')[0] : undefined
-    if (tty) await deps.tmux(['refresh-client', '-t', tty])
+    if (tty) await tmux(['refresh-client', '-t', tty])
   }
 
   function subscribe(att: Attachment, sink: RunSink): void {
@@ -210,18 +232,27 @@ export function createAttachments(deps: AttachmentDeps) {
   }
 
   return {
-    async attach(sink: RunSink, runId: RunId, target: TmuxTarget, size: TermSize): Promise<void> {
+    /** Resolves to the shared attachment's control, which starts as watching. */
+    async attach(
+      sink: RunSink,
+      runId: RunId,
+      target: TmuxTarget,
+      size: TermSize,
+      source: RunsSource,
+    ): Promise<RunControl> {
       const existing = attachments.get(runId)
       if (existing) {
         subscribe(existing, sink)
         await existing.ready
-        if (existing.phase.kind === 'connected') void redraw(existing.phase.viewer)
+        if (existing.phase.kind === 'connected') void redraw(existing, existing.phase.viewer)
         if (existing.phase.kind === 'reconnecting') sink.status(runId, 'reconnecting')
-        return
+        return existing.control
       }
       const att: Attachment = {
         runId,
         target,
+        source,
+        control: 'watching',
         size,
         phase: { kind: 'connecting', retries: 0 },
         subscribers: new Map(),
@@ -238,6 +269,17 @@ export function createAttachments(deps: AttachmentDeps) {
         throw error
       })
       await att.ready
+      return att.control
+    },
+
+    async setControl(runId: RunId, control: RunControl): Promise<RunControl> {
+      const att = attachments.get(runId)
+      if (!att) return 'watching'
+      if (att.control === control) return control
+      att.control = control
+      void deps.audit({ action: 'control', runId, detail: { control } })
+      await reattach(att)
+      return att.control
     },
 
     detach(sinkId: number, runId: RunId): void {
@@ -256,7 +298,7 @@ export function createAttachments(deps: AttachmentDeps) {
 
     input(runId: RunId, data: string): void {
       const live = connected(runId)
-      if (!live) return
+      if (!live || live.att.control !== 'control') return
       live.phase.pty.write(data)
       live.att.inputBytes += Buffer.byteLength(data)
     },
@@ -271,47 +313,40 @@ export function createAttachments(deps: AttachmentDeps) {
     async scroll(runId: RunId, lines: number): Promise<void> {
       const live = connected(runId)
       if (!live) return
+      const { tmux } = live.att.source
       const pane = `=${live.phase.viewer}:`
       const count = String(Math.abs(lines))
       const up = lines < 0
       // Full-screen apps get arrow keys, like a terminal's alternate scroll
-      // mode. Everything else scrolls tmux's history, which tmux owns.
-      const alt = await deps.tmux(['display-message', '-p', '-t', pane, '#{alternate_on}'])
+      // mode. Arrow keys are input, so a watching client does not send them.
+      // Everything else scrolls tmux's history, which tmux owns.
+      const alt = await tmux(['display-message', '-p', '-t', pane, '#{alternate_on}'])
       if (alt.ok && alt.stdout.trim() === '1') {
-        await deps.tmux(['send-keys', '-t', pane, '-N', count, up ? 'Up' : 'Down'])
+        if (live.att.control === 'control') {
+          await tmux(['send-keys', '-t', pane, '-N', count, up ? 'Up' : 'Down'])
+        }
         return
       }
-      if (up) await deps.tmux(['copy-mode', '-e', '-t', pane])
-      await deps.tmux([
-        'send-keys',
-        '-t',
-        pane,
-        '-X',
-        '-N',
-        count,
-        up ? 'scroll-up' : 'scroll-down',
-      ])
+      if (up) await tmux(['copy-mode', '-e', '-t', pane])
+      await tmux(['send-keys', '-t', pane, '-X', '-N', count, up ? 'scroll-up' : 'scroll-down'])
     },
 
     /** Kills viewer sessions a crashed or killed Maru left behind. */
-    async reapStaleViewers(): Promise<void> {
+    async reapStaleViewers(tmux: RunsSource['tmux']): Promise<void> {
       const own = `${VIEWER_PREFIX}${deps.pid}-`
-      const result = await deps.tmux([
-        'list-sessions',
-        '-F',
-        '#{session_name}\t#{session_attached}',
-      ])
+      const result = await tmux(['list-sessions', '-F', '#{session_name}\t#{session_attached}'])
       if (!result.ok) return
       for (const line of result.stdout.split('\n')) {
         const [name = '', attached] = line.split('\t')
         if (name.startsWith(VIEWER_PREFIX) && !name.startsWith(own) && attached === '0') {
-          await killViewer(name)
+          await tmux(['kill-session', '-t', `=${name}`])
         }
       }
     },
 
-    dispose(): void {
-      for (const att of [...attachments.values()]) close(att)
+    /** Closes every attachment. `status` tells the viewers why, when they stay open. */
+    dispose(status?: ConnectionStatus): void {
+      for (const att of [...attachments.values()]) close(att, status)
     },
   }
 }

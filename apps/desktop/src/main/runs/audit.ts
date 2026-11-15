@@ -4,7 +4,7 @@ import type { RunId } from '../../shared/runs'
 
 /** Metadata only (spec 0003). Input content is never recorded, only its size. */
 export interface RunsAuditEntry {
-  readonly action: 'attach' | 'detach' | 'stop'
+  readonly action: 'attach' | 'detach' | 'control' | 'stop'
   readonly runId: RunId
   readonly detail: Readonly<Record<string, string | number | boolean>>
 }

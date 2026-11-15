@@ -44,8 +44,9 @@ describe('computeRunState', () => {
     expect(computeRunState({ ...base, ended: true, windowAlive: true })).toBe('failed')
   })
 
-  it('a result without ended_at is still running or interrupted', () => {
-    expect(computeRunState({ ...base, hasResult: true, windowAlive: true })).toBe('running')
-    expect(computeRunState({ ...base, hasResult: true })).toBe('interrupted')
+  it('a result without ended_at ends the run, even with its agent still open', () => {
+    expect(computeRunState({ ...base, hasResult: true, windowAlive: true })).toBe('succeeded')
+    expect(computeRunState({ ...base, hasResult: true })).toBe('succeeded')
+    expect(computeRunState({ ...base, hasResult: true, exitCode: 'nonzero' })).toBe('failed')
   })
 })

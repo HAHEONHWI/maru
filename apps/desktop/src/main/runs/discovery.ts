@@ -1,28 +1,14 @@
 import { access, lstat, open, readdir } from 'node:fs/promises'
-import { homedir } from 'node:os'
 import { join } from 'node:path'
-import { parseRunId, runName, type RunId, type RunSummary } from '../../shared/runs'
+import { parseRunId, runName, type RunEngine, type RunId, type RunSummary } from '../../shared/runs'
 import { computeRunState } from './state'
 import type { Tmux } from './tmux'
-import {
-  DEFAULT_RUNS_SESSION,
-  liveWindows,
-  parseTmuxTarget,
-  windowKey,
-  type TmuxTarget,
-} from './tmux-target'
+import { liveWindows, parseTmuxTarget, windowKey, type TmuxTarget } from './tmux-target'
 import { readLastLine } from './tty-log'
 
 export interface RunsConfig {
   readonly root: string
   readonly defaultSession: string
-}
-
-export function runsConfigFromEnv(env: NodeJS.ProcessEnv): RunsConfig {
-  return {
-    root: env['MARU_RUNS_ROOT'] || join(homedir(), '.maru', 'runs'),
-    defaultSession: env['MARU_RUNS_TMUX_SESSION'] || DEFAULT_RUNS_SESSION,
-  }
 }
 
 export interface RunRecord {
@@ -70,7 +56,8 @@ function parseTime(raw: string | null): number | null {
   return Number.isNaN(time) ? null : time
 }
 
-function idTime(id: RunId): number {
+function idTime(id: RunId): number | null {
+  if (!/^\d{8}-\d{4}-/.test(id)) return null
   const n = (from: number, to: number) => Number(id.slice(from, to))
   return new Date(n(0, 4), n(4, 6) - 1, n(6, 8), n(9, 11), n(11, 13)).getTime()
 }
@@ -83,39 +70,57 @@ function firstLine(text: string | null): string | null {
   return line ? line.slice(0, RESULT_LINE_MAX_CHARS) : null
 }
 
-async function readRun(
-  config: RunsConfig,
+export function parseEngine(meta: string | null): RunEngine | null {
+  const fields = new Map(
+    (meta ?? '').split(/\s+/).flatMap((field) => {
+      const at = field.indexOf('=')
+      return at > 0 ? [[field.slice(0, at), field.slice(at + 1)] as const] : []
+    }),
+  )
+  const engine = fields.get('engine')?.toLowerCase()
+  if (engine === 'cursor') return 'cursor'
+  if (engine?.startsWith('claude') || fields.has('auth_mode') || fields.has('claude_cmd')) {
+    return 'claude-code'
+  }
+  return null
+}
+
+/** What one run directory holds, however it was read. Missing files are null. */
+export interface RunFiles {
+  readonly startedAt: string | null
+  readonly endedAt: string | null
+  readonly exitCode: string | null
+  readonly tmuxTarget: string | null
+  readonly meta: string | null
+  readonly result: string | null
+  readonly resultModifiedAt: number | null
+  readonly done: boolean
+  readonly stopped: boolean
+  readonly reported: boolean
+  readonly ttyModifiedAt: number | null
+  readonly lastLine: string | null
+}
+
+/** Live windows are `windowKey` strings. */
+export function toRunRecord(
   id: RunId,
-  windows: Set<string>,
-): Promise<RunRecord | null> {
-  const dir = join(config.root, id)
-  const file = (name: string) => join(dir, name)
-  const startedRaw = await readHead(file('started_at'))
-  if (startedRaw === null) return null
-
-  const [endedRaw, exitRaw, targetRaw, result, stopped, reported, lastActivityAt, lastLine] =
-    await Promise.all([
-      readHead(file('ended_at')),
-      readHead(file('exit_code')),
-      readHead(file('tmux_target')),
-      readHead(file('result.md')),
-      exists(file('.stopped')),
-      exists(file('.reported')),
-      mtime(file('tty.log')),
-      readLastLine(file('tty.log')),
-    ])
-
-  const target = parseTmuxTarget(targetRaw, id, config.defaultSession)
+  dir: string,
+  files: RunFiles,
+  defaultSession: string,
+  windows: ReadonlySet<string>,
+): RunRecord | null {
+  if (files.startedAt === null) return null
+  const target = parseTmuxTarget(files.tmuxTarget, id, defaultSession)
   const live = target !== null && windows.has(windowKey(target.session, target.window))
-  const exitCode = exitRaw === null ? 'absent' : exitRaw.trim() === '0' ? 'zero' : 'nonzero'
+  const exit = files.exitCode?.trim()
   const state = computeRunState({
-    stopped,
-    ended: endedRaw !== null,
-    hasResult: result !== null,
-    exitCode,
+    stopped: files.stopped,
+    ended: files.endedAt !== null || files.done,
+    hasResult: files.result !== null,
+    exitCode: exit === undefined ? 'absent' : exit === '0' ? 'zero' : 'nonzero',
     windowAlive: live,
   })
-
+  const terminal = state !== 'running' && state !== 'interrupted'
   return {
     dir,
     target,
@@ -123,18 +128,68 @@ async function readRun(
       id,
       name: runName(id),
       state,
-      startedAt: parseTime(startedRaw) ?? idTime(id),
-      endedAt: parseTime(endedRaw),
-      lastActivityAt,
-      lastLine,
-      resultFirstLine: firstLine(result),
-      reported,
+      startedAt: parseTime(files.startedAt) ?? idTime(id) ?? files.ttyModifiedAt ?? 0,
+      endedAt: parseTime(files.endedAt) ?? (terminal ? files.resultModifiedAt : null),
+      lastActivityAt: files.ttyModifiedAt,
+      lastLine: files.lastLine,
+      resultFirstLine: firstLine(files.result),
+      reported: files.reported,
       live,
+      engine: parseEngine(files.meta),
     },
   }
 }
 
-export async function listRuns(config: RunsConfig, tmux: Tmux): Promise<RunSummary[]> {
+async function readRunFiles(dir: string): Promise<RunFiles> {
+  const file = (name: string) => join(dir, name)
+  const [startedAt, endedAt, exitCode, tmuxTarget, meta, result, resultModifiedAt] =
+    await Promise.all([
+      readHead(file('started_at')),
+      readHead(file('ended_at')),
+      readHead(file('exit_code')),
+      readHead(file('tmux_target')),
+      readHead(file('meta.txt')),
+      readHead(file('result.md')),
+      mtime(file('result.md')),
+    ])
+  const [done, stopped, reported, ttyModifiedAt, lastLine] = await Promise.all([
+    exists(file('.done')),
+    exists(file('.stopped')),
+    exists(file('.reported')),
+    mtime(file('tty.log')),
+    readLastLine(file('tty.log')),
+  ])
+  return {
+    startedAt,
+    endedAt,
+    exitCode,
+    tmuxTarget,
+    meta,
+    result,
+    resultModifiedAt,
+    done,
+    stopped,
+    reported,
+    ttyModifiedAt,
+    lastLine,
+  }
+}
+
+async function readRun(
+  config: RunsConfig,
+  id: RunId,
+  windows: ReadonlySet<string>,
+): Promise<RunRecord | null> {
+  const dir = join(config.root, id)
+  return toRunRecord(id, dir, await readRunFiles(dir), config.defaultSession, windows)
+}
+
+/** Newest first. */
+export function byStart(a: RunSummary, b: RunSummary): number {
+  return b.startedAt - a.startedAt || b.id.localeCompare(a.id)
+}
+
+export async function listRecords(config: RunsConfig, tmux: Tmux): Promise<RunRecord[]> {
   const [entries, windows] = await Promise.all([
     readdir(config.root, { withFileTypes: true }).catch(() => []),
     liveWindows(tmux),
@@ -145,8 +200,12 @@ export async function listRuns(config: RunsConfig, tmux: Tmux): Promise<RunSumma
   })
   const records = await Promise.all(ids.map((id) => readRun(config, id, windows)))
   return records
-    .flatMap((record) => (record ? [record.summary] : []))
-    .sort((a, b) => b.startedAt - a.startedAt || b.id.localeCompare(a.id))
+    .flatMap((record) => (record ? [record] : []))
+    .sort((a, b) => byStart(a.summary, b.summary))
+}
+
+export async function listRuns(config: RunsConfig, tmux: Tmux): Promise<RunSummary[]> {
+  return (await listRecords(config, tmux)).map((record) => record.summary)
 }
 
 export async function findRun(
