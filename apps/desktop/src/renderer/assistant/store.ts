@@ -3,6 +3,7 @@ import type {
   AssistantApi,
   AssistantIndex,
   AssistantPush,
+  ChatQueueMode,
   Message,
   OutgoingFile,
   Run,
@@ -525,13 +526,19 @@ export function selectTimeline(state: AssistantState, now: number): TimelineItem
   return timelineFor(state, session.key, unreadId, now)
 }
 
+export type SendOptions = {
+  sessionKey?: string
+  /** Forwarded to Gateway `chat.send` (Send now uses `interrupt`). */
+  queueMode?: ChatQueueMode
+}
+
 export type AssistantStore = {
   getState(): AssistantState
   subscribe(listener: () => void): () => void
   dispatch(event: LocalEvent): void
   start(): () => void
   /** Sends to `sessionKey`, or to the open conversation when it is omitted. */
-  send(text: string, files: File[], sessionKey?: string): Promise<void>
+  send(text: string, files?: File[], options?: SendOptions): Promise<void>
   /** Stops the run in `sessionKey`, or in the open conversation when it is omitted. */
   abort(sessionKey?: string): Promise<void>
 }
@@ -619,11 +626,13 @@ export function createAssistantStore(api: AssistantApi): AssistantStore {
       )
       return unsubscribe
     },
-    async send(text, files, target) {
+    async send(text, files = [], options = {}) {
       const view = state.view
       if (!view) return
       const sessionKey =
-        target ?? view.session?.key ?? (view.kind === 'agent' ? mintSessionKey(view.agentId) : null)
+        options.sessionKey ??
+        view.session?.key ??
+        (view.kind === 'agent' ? mintSessionKey(view.agentId) : null)
       if (!sessionKey) return
       const message: Message = {
         id: `local-${++localIds}`,
@@ -645,6 +654,7 @@ export function createAssistantStore(api: AssistantApi): AssistantStore {
           sessionKey,
           text,
           files: await Promise.all(files.map(toOutgoing)),
+          ...(options.queueMode ? { queueMode: options.queueMode } : {}),
         })
         delivery = result.ok ? { state: 'delivered' } : { state: 'failed', error: result.error }
       } catch (error) {

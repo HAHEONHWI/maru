@@ -608,6 +608,18 @@ export function createFakeAssistant(): AssistantApi {
     emit({ type: 'index', index: index() })
   }
 
+  const abortRun = async (sessionKey: string) => {
+    for (const timer of timers.get(sessionKey) ?? []) window.clearTimeout(timer)
+    timers.delete(sessionKey)
+    const active = runs.find((run) => run.sessionKey === sessionKey && run.state === 'running')
+    if (active) setRun({ ...active, state: 'aborted', endedAt: Date.now(), progress: null })
+    append(sessionKey, msg('system', 'Stopped', Date.now()))
+    const subagent = subagents.find((candidate) => candidate.sessionKey === sessionKey)
+    if (subagent?.state === 'running') {
+      setSubagent({ ...subagent, state: 'aborted', activity: 'Stopped', endedAt: Date.now() })
+    }
+  }
+
   return {
     async snapshot() {
       return { index: index(), runs, subagents }
@@ -633,7 +645,8 @@ export function createFakeAssistant(): AssistantApi {
     async readSession(sessionKey) {
       return transcripts[sessionKey] ?? []
     },
-    async send({ sessionKey, text, files }) {
+    async send({ sessionKey, text, files, queueMode }) {
+      if (queueMode === 'interrupt') await abortRun(sessionKey)
       const runId = `fake-run-${Date.now()}`
       const agentId = sessionKey.split(':')[1] ?? 'chief'
       append(
@@ -682,15 +695,7 @@ export function createFakeAssistant(): AssistantApi {
       return { ok: true, runId }
     },
     async abort(sessionKey) {
-      for (const timer of timers.get(sessionKey) ?? []) window.clearTimeout(timer)
-      timers.delete(sessionKey)
-      const active = runs.find((run) => run.sessionKey === sessionKey && run.state === 'running')
-      if (active) setRun({ ...active, state: 'aborted', endedAt: Date.now(), progress: null })
-      append(sessionKey, msg('system', 'Stopped', Date.now()))
-      const subagent = subagents.find((candidate) => candidate.sessionKey === sessionKey)
-      if (subagent?.state === 'running') {
-        setSubagent({ ...subagent, state: 'aborted', activity: 'Stopped', endedAt: Date.now() })
-      }
+      await abortRun(sessionKey)
     },
     subscribe(listener) {
       listeners.add(listener)

@@ -392,7 +392,7 @@ describe('createAssistantStore', () => {
 
   it('sends a follow-up and stops a run in the child session it names', async () => {
     const { api, store } = await started()
-    await store.send('Also check shipping', [], childKey)
+    await store.send('Also check shipping', [], { sessionKey: childKey })
     await store.abort(childKey)
 
     expect(api.send).toHaveBeenCalledWith({

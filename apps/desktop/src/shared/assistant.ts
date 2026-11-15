@@ -108,7 +108,16 @@ export type Message = {
 
 export type OutgoingFile = { name: string; mimeType: string; data: Uint8Array }
 
-export type SendInput = { sessionKey: string; text: string; files: OutgoingFile[] }
+/** OpenClaw `chat.send` queueMode when a run is already active. */
+export type ChatQueueMode = 'steer' | 'followup' | 'collect' | 'interrupt'
+
+export type SendInput = {
+  sessionKey: string
+  text: string
+  files: OutgoingFile[]
+  /** When set, forwarded to Gateway `chat.send` (e.g. interrupt for Send now). */
+  queueMode?: ChatQueueMode
+}
 
 export type SendResult = { ok: true; runId: string } | { ok: false; error: string }
 

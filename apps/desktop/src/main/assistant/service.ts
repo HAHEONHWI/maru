@@ -363,6 +363,7 @@ export function createAssistantService(deps: AssistantServiceDeps): AssistantSer
           sessionKey: input.sessionKey,
           message: input.text,
           idempotencyKey: randomUUID(),
+          ...(input.queueMode ? { queueMode: input.queueMode } : {}),
           ...(input.files.length > 0 ? { attachments: input.files.map(toAttachment) } : {}),
         })
         const runId = readRunId(ack)

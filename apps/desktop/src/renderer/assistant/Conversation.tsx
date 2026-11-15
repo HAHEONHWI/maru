@@ -1,5 +1,5 @@
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu'
-import { useMemo, useRef, useState, type DragEvent } from 'react'
+import { useEffect, useMemo, useRef, useState, type DragEvent } from 'react'
 import type { Agent, ConnectionState, Session } from '../../shared/assistant'
 import { Avatar } from './Avatar'
 import { Composer, type ComposerHandle } from './Composer'
@@ -8,6 +8,8 @@ import { ProblemDetail } from './ProblemDetail'
 import { useAssistant, useAssistantState, useNow, usePortalContainer } from './context'
 import { formatAge } from './format'
 import { Icon } from './icons'
+import { MessageQueue } from './MessageQueue'
+import { messageQueueStore } from './messageQueue'
 import {
   isSessionUnread,
   openSessionKey,
@@ -280,6 +282,18 @@ export function Conversation({ onOpenConnection }: { onOpenConnection(): void })
   const railOpen = state.rail.open
   const inbox = view?.kind === 'briefings' && view.session === null
   const showComposer = view !== null && !inbox
+  const wasRunning = useRef(running)
+  const suppressAutoDispatch = useRef(new Set<string>())
+
+  useEffect(() => {
+    const sessionKey = openKey
+    const finished = wasRunning.current && !running
+    wasRunning.current = running
+    if (!sessionKey || !finished) return
+    if (suppressAutoDispatch.current.has(sessionKey)) return
+    const next = messageQueueStore.takeNext(sessionKey)
+    if (next) void store.send(next.text, next.files, { sessionKey })
+  }, [openKey, running, store])
 
   const conversationId =
     view?.session?.kind === 'existing'
@@ -353,13 +367,34 @@ export function Conversation({ onOpenConnection }: { onOpenConnection(): void })
       {showComposer && (
         <div className="composer-dock">
           {runningSubagents > 0 && <SubagentChip count={runningSubagents} />}
+          {openKey && (
+            <MessageQueue
+              sessionKey={openKey}
+              onSendNow={(id) => {
+                const item = messageQueueStore.takeById(openKey, id)
+                if (!item) return
+                suppressAutoDispatch.current.add(openKey)
+                void store
+                  .send(item.text, item.files, { sessionKey: openKey, queueMode: 'interrupt' })
+                  .finally(() => {
+                    suppressAutoDispatch.current.delete(openKey)
+                  })
+              }}
+            />
+          )}
           <Composer
             key={conversationId}
             ref={composer}
             placeholder={`Message ${agent?.name ?? 'agent'}`}
             running={running}
             disabled={state.index.connection.kind !== 'connected'}
-            onSend={(text, files) => void store.send(text, files)}
+            onSend={(text, files) => {
+              if (running && openKey) {
+                messageQueueStore.enqueue(openKey, text, files)
+                return
+              }
+              void store.send(text, files)
+            }}
             onAbort={() => void store.abort()}
           />
         </div>

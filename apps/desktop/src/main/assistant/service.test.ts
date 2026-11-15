@@ -307,6 +307,28 @@ describe('assistant service', () => {
     ])
   })
 
+  it('forwards queueMode interrupt on chat.send for Send now', async () => {
+    const h = harness()
+    await h.connect()
+
+    const result = await h.service.send({
+      sessionKey: DESK,
+      text: 'steer this',
+      files: [],
+      queueMode: 'interrupt',
+    })
+
+    expect(result).toEqual({ ok: true, runId: 'run-1' })
+    expect(h.sent('chat.send').map((r) => r.params)).toEqual([
+      {
+        sessionKey: DESK,
+        message: 'steer this',
+        idempotencyKey: expect.any(String),
+        queueMode: 'interrupt',
+      },
+    ])
+  })
+
   it('sends text and attachments to chat.send and tracks the run', async () => {
     const h = harness()
     await h.connect()

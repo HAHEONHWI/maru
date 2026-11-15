@@ -1,0 +1,194 @@
+import {
+  useEffect,
+  useRef,
+  useState,
+  type DragEvent,
+  type KeyboardEvent,
+  type ReactNode,
+} from 'react'
+import { Icon } from './icons'
+import {
+  messageQueueStore,
+  type MessageQueueStore,
+  type QueuedMessage,
+  type SessionQueue,
+} from './messageQueue'
+import { IconButton } from './ui'
+
+type Props = {
+  sessionKey: string
+  store?: MessageQueueStore
+  onSendNow(id: string): void
+}
+
+function useSessionQueue(sessionKey: string, store: MessageQueueStore): SessionQueue {
+  const [queue, setQueue] = useState(() => store.get(sessionKey))
+  useEffect(() => {
+    setQueue(store.get(sessionKey))
+    return store.subscribe(() => setQueue(store.get(sessionKey)))
+  }, [sessionKey, store])
+  return queue
+}
+
+function QueueRow({
+  item,
+  index,
+  total,
+  onEdit,
+  onRemove,
+  onMove,
+  onReorder,
+  onSendNow,
+}: {
+  item: QueuedMessage
+  index: number
+  total: number
+  onEdit(text: string): void
+  onRemove(): void
+  onMove(delta: -1 | 1): void
+  onReorder(from: number, to: number): void
+  onSendNow(): void
+}) {
+  const [dragging, setDragging] = useState(false)
+  const dragFrom = useRef<number | null>(null)
+
+  const onKeyDown = (event: KeyboardEvent<HTMLLIElement>) => {
+    if (event.target !== event.currentTarget) return
+    if (event.key === 'ArrowUp' && !event.altKey) {
+      event.preventDefault()
+      onMove(-1)
+    } else if (event.key === 'ArrowDown' && !event.altKey) {
+      event.preventDefault()
+      onMove(1)
+    } else if (event.key === 'Delete' || event.key === 'Backspace') {
+      event.preventDefault()
+      onRemove()
+    }
+  }
+
+  const onDragStart = (event: DragEvent<HTMLButtonElement>) => {
+    dragFrom.current = index
+    setDragging(true)
+    event.dataTransfer.effectAllowed = 'move'
+    event.dataTransfer.setData('text/plain', item.id)
+  }
+
+  const onDragOver = (event: DragEvent<HTMLLIElement>) => {
+    event.preventDefault()
+    event.dataTransfer.dropEffect = 'move'
+  }
+
+  const onDrop = (event: DragEvent<HTMLLIElement>) => {
+    event.preventDefault()
+    const from = dragFrom.current
+    dragFrom.current = null
+    setDragging(false)
+    if (from === null || from === index) return
+    onReorder(from, index)
+  }
+
+  return (
+    <li
+      className="message-queue-item"
+      data-dragging={dragging || undefined}
+      draggable={false}
+      tabIndex={0}
+      aria-label={`Queued message ${index + 1} of ${total}`}
+      onKeyDown={onKeyDown}
+      onDragOver={onDragOver}
+      onDrop={onDrop}
+      onDragEnd={() => {
+        dragFrom.current = null
+        setDragging(false)
+      }}
+    >
+      <button
+        type="button"
+        className="message-queue-handle"
+        aria-label={`Reorder queued message ${index + 1}`}
+        draggable
+        onDragStart={onDragStart}
+      >
+        <Icon name="grip" size={14} />
+      </button>
+      <textarea
+        className="message-queue-text"
+        rows={1}
+        value={item.text}
+        aria-label={`Edit queued message ${index + 1}`}
+        onChange={(event) => {
+          onEdit(event.target.value)
+          const element = event.currentTarget
+          element.style.height = 'auto'
+          element.style.height = `${element.scrollHeight}px`
+        }}
+        onKeyDown={(event) => {
+          if (event.key === 'Enter' && !event.shiftKey) event.preventDefault()
+        }}
+      />
+      <div className="message-queue-actions">
+        <IconButton
+          label="Move up"
+          icon="chevronUp"
+          iconSize={14}
+          size="sm"
+          disabled={index === 0}
+          onClick={() => onMove(-1)}
+        />
+        <IconButton
+          label="Move down"
+          icon="chevronDown"
+          iconSize={14}
+          size="sm"
+          disabled={index >= total - 1}
+          onClick={() => onMove(1)}
+        />
+        <button type="button" className="message-queue-send-now" onClick={onSendNow}>
+          Send now
+        </button>
+        <IconButton
+          label="Remove from queue"
+          icon="close"
+          iconSize={12}
+          size="sm"
+          onClick={onRemove}
+        />
+      </div>
+    </li>
+  )
+}
+
+export function MessageQueue({
+  sessionKey,
+  store = messageQueueStore,
+  onSendNow,
+}: Props): ReactNode {
+  const queue = useSessionQueue(sessionKey, store)
+  if (queue.length === 0) return null
+
+  return (
+    <div className="message-queue" data-testid="message-queue">
+      <div className="message-queue-header">
+        <span className="message-queue-title">
+          {queue.length === 1 ? '1 queued' : `${queue.length} queued`}
+        </span>
+        <span className="message-queue-hint">Sends when the run finishes</span>
+      </div>
+      <ol className="message-queue-list" aria-label="Message queue">
+        {queue.map((item, index) => (
+          <QueueRow
+            key={item.id}
+            item={item}
+            index={index}
+            total={queue.length}
+            onEdit={(text) => store.updateText(sessionKey, item.id, text)}
+            onRemove={() => store.remove(sessionKey, item.id)}
+            onMove={(delta) => store.move(sessionKey, item.id, delta)}
+            onReorder={(from, to) => store.reorder(sessionKey, from, to)}
+            onSendNow={() => onSendNow(item.id)}
+          />
+        ))}
+      </ol>
+    </div>
+  )
+}

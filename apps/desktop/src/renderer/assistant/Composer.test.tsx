@@ -68,11 +68,16 @@ describe('Composer', () => {
     expect(onSend).toHaveBeenCalledExactlyOnceWith('', [atLimit])
   })
 
-  it('shows Stop instead of Send while a run is active, and Stop aborts', () => {
-    const { onAbort } = renderComposer({ running: true })
+  it('keeps Queue next to Stop while a run is active, and Stop aborts', () => {
+    const { onAbort, onSend, input } = renderComposer({ running: true })
+    expect(screen.getByRole('button', { name: 'Queue message' })).toBeTruthy()
     expect(screen.queryByRole('button', { name: 'Send' })).toBeNull()
 
     fireEvent.click(screen.getByRole('button', { name: 'Stop' }))
     expect(onAbort).toHaveBeenCalledOnce()
+
+    fireEvent.change(input, { target: { value: 'Follow up' } })
+    fireEvent.keyDown(input, { key: 'Enter' })
+    expect(onSend).toHaveBeenCalledExactlyOnceWith('Follow up', [])
   })
 })

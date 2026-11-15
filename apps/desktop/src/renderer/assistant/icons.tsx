@@ -129,6 +129,17 @@ const ICONS = {
       <path d="M10 6.5v4M10 13.5v.01" />
     </>
   ),
+  grip: (
+    <>
+      <circle cx="7.5" cy="6.5" r="1" fill="currentColor" stroke="none" />
+      <circle cx="12.5" cy="6.5" r="1" fill="currentColor" stroke="none" />
+      <circle cx="7.5" cy="10" r="1" fill="currentColor" stroke="none" />
+      <circle cx="12.5" cy="10" r="1" fill="currentColor" stroke="none" />
+      <circle cx="7.5" cy="13.5" r="1" fill="currentColor" stroke="none" />
+      <circle cx="12.5" cy="13.5" r="1" fill="currentColor" stroke="none" />
+    </>
+  ),
+  chevronUp: <path d="m6 12 4-4 4 4" />,
 } satisfies Record<string, ReactNode>
 
 export type IconName = keyof typeof ICONS
