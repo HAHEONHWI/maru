@@ -113,7 +113,7 @@ THE SOFTWARE.
 
 Copyright notices:
 
-- Copyright (c) 2017 [Node.js API collaborators](https://github.com/nodejs/node-addon-api#collaborators)
+- Copyright (c) 2017 [Node.js API collaborators](<https://github.com/nodejs/node-addon-api#collaborators>)
 
 <pre>
 The MIT License (MIT)
@@ -133,8 +133,8 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
 
 Copyright notices:
 
-- Copyright (c) 2012-2015, Christopher Jeffrey (https://github.com/chjj/)
-- Copyright (c) 2016, Daniel Imms (http://www.growingwiththeweb.com)
+- Copyright (c) 2012-2015, Christopher Jeffrey (<https://github.com/chjj/>)
+- Copyright (c) 2016, Daniel Imms (<http://www.growingwiththeweb.com>)
 - Copyright (c) 2018 - present Microsoft Corporation
 
 <pre>
