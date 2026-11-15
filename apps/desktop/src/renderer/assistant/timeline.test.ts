@@ -253,6 +253,65 @@ describe('buildTimeline work items', () => {
     expect(stepIds(wake)).toEqual(['read-1'])
   })
 
+  it('files subagents that share a label under the turn that spawned each of them', () => {
+    const spawn = 'Sub-agent pong-check'
+    const turn = (n: number, hour: number) => [
+      message(`u${n}`, 'user', at(15, hour, 0)),
+      toolMessage(`spawn-${n}`, at(15, hour, 0, 2), spawn),
+      message(`a${n}`, 'assistant', at(15, hour, 0, 9)),
+    ]
+    const linked = (key: string, startedAt: number) => ({
+      ...subagent(key, startedAt),
+      label: 'pong-check',
+      state: 'done' as const,
+      endedAt: startedAt + 3000,
+    })
+    const items = build([...turn(1, 9), ...turn(2, 10), ...turn(3, 11)], null, {
+      subagents: [
+        linked('agent:chief:subagent:1', at(15, 9, 0, 3)),
+        linked('agent:chief:subagent:2', at(15, 10, 0, 3)),
+        linked('agent:chief:subagent:3', at(15, 11, 0, 3)),
+      ],
+    })
+    expect(works(items).map((work) => work.subagents.map((s) => s.sessionKey))).toEqual([
+      ['agent:chief:subagent:1'],
+      ['agent:chief:subagent:2'],
+      ['agent:chief:subagent:3'],
+    ])
+  })
+
+  it('files a subagent under the spawn step whose result names its session', () => {
+    const spawned = (id: string, key: string): Message => ({
+      ...toolMessage(id, at(15, 9, 0, 2), 'Sub-agent pong-check'),
+      tool: {
+        tool: 'sessions_spawn',
+        title: 'Sub-agent pong-check',
+        input: null,
+        output: `{"childSessionKey":"${key}"}`,
+      },
+    })
+    const items = build(
+      [
+        message('u1', 'user', at(15, 9, 0)),
+        spawned('spawn-1', 'agent:chief:subagent:1'),
+        message('a1', 'assistant', at(15, 9, 0, 4)),
+        spawned('spawn-2', 'agent:chief:subagent:2'),
+        message('a2', 'assistant', at(15, 9, 0, 9)),
+      ],
+      null,
+      {
+        subagents: [
+          { ...subagent('agent:chief:subagent:2', at(15, 9, 0, 3)), label: 'pong-check' },
+          { ...subagent('agent:chief:subagent:1', at(15, 9, 0, 3)), label: 'pong-check' },
+        ],
+      },
+    )
+    expect(works(items).map((work) => work.subagents.map((s) => s.sessionKey))).toEqual([
+      ['agent:chief:subagent:1'],
+      ['agent:chief:subagent:2'],
+    ])
+  })
+
   it('files a subagent without a spawn step under earlier work in its turn, else at the turn end', () => {
     const items = build(
       [

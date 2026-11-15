@@ -211,20 +211,24 @@ function historyUnits(entries: TimelineEntry[], claimed: Set<string>): Unit[] {
 }
 
 /**
- * Matches a subagent to the step that spawned it, else to the latest work in its turn that
- * began before it.
+ * Matches a subagent to the spawn step whose result names its session, else to a spawn step
+ * with its label in the same turn (labels repeat across turns), else to the latest work in its
+ * turn that began before it.
  */
 function homeFor(subagent: Subagent, units: Unit[], turns: Turns): Unit | undefined {
   const title = `${SPAWN_TITLE}${subagent.label}`
   const turn = turns.at(subagent.startedAt)
+  const inTurn = units.filter((unit) => turns.holding(unit.at) === turn)
   return (
-    units.find((unit) => unit.work.steps.some((step) => step.title === title)) ??
-    units
-      .filter(
-        (unit) =>
-          turns.holding(unit.at) === turn &&
-          unit.work.startedAt - CLOCK_SKEW_MS <= subagent.startedAt,
-      )
+    units.find((unit) =>
+      unit.work.steps.some(
+        (step) =>
+          step.title.startsWith(SPAWN_TITLE) && !!step.output?.includes(subagent.sessionKey),
+      ),
+    ) ??
+    inTurn.find((unit) => unit.work.steps.some((step) => step.title === title)) ??
+    inTurn
+      .filter((unit) => unit.work.startedAt - CLOCK_SKEW_MS <= subagent.startedAt)
       .sort((a, b) => b.work.startedAt - a.work.startedAt)[0]
   )
 }
