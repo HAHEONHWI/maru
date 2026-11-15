@@ -151,6 +151,7 @@ describe('openGatewayBridge', () => {
       })
       expect(params.role).toBe('operator')
       expect([...params.scopes].sort()).toEqual([
+        'operator.admin',
         'operator.approvals',
         'operator.read',
         'operator.write',

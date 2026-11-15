@@ -1,9 +1,9 @@
 # 0004. 메모리와 프로필
 
-- 상태: draft
+- 상태: accepted (패널 M1)
 - 마일스톤: M1 (Grok Bot 대체)
-- 이슈: #7
-- 관련: [PRODUCT.md](../PRODUCT.md) §12.4, 스펙 [0001](0001-assistant-panel.md)·[0005](0005-background-runs.md)
+- 이슈: #7, #70
+- 관련: [PRODUCT.md](../PRODUCT.md) §12.4, 스펙 [0001](0001-assistant-panel.md)·[0005](0005-background-runs.md)·[0008](0008-gateway-connection-settings.md)
 
 ## 목표
 
@@ -51,9 +51,12 @@
 
 ### 패널
 
-- 패널에 "메모리" 탭을 둬요. 에이전트를 고르면 `USER.md`, `MEMORY.md`, 최근 일지를 보여 줘요.
-- 수정은 Gateway `agents.files.set`으로 해요. 저장 전 차이를 보여 줘요.
-- 삭제도 같은 경로로 하고, 감사 기록에 남겨요. (스펙 0003)
+- 오른쪽 레일(Activity / Library / Subagents / Runs 옆)에 **Memory** 탭을 둬요. 고른 에이전트의 `USER.md`(프로필 지시문), `MEMORY.md`(내구성 노트), 최근 `memory/YYYY-MM-DD.md` 일지를 보여 줘요.
+- 읽기는 Gateway `agents.files.list` + `agents.files.get`이에요 (`operator.read`). 쓰기는 `agents.files.set`이고 프로토콜상 `operator.admin`이 필요해요.
+- `USER.md`와 `MEMORY.md`는 Markdown editor-lite예요. Edit는 mono textarea, Preview는 기존 Markdown 렌더러예요. 저장 전에 확인 대화상자를 띄워요.
+- 충돌 감지: 불러올 때 받은 `hash`(없으면 `expectedMissing`)를 `agents.files.set`에 실어요. 서버 파일이 바뀌었으면 덮어쓰지 않고 다시 읽어 보여 줘요.
+- 연결에 `operator.admin`이 없으면 탭은 읽기 전용이고, `operator.read` / `operator.write`만 있을 때 왜 저장할 수 없는지 이유를 보여 줘요.
+- 일지 날짜 파일은 패널에서 읽기만 해요. 삭제도 같은 `agents.files.set` 경로로 하고, 감사 기록에 남겨요. (스펙 0003; 삭제 UI는 후속)
 
 ### Grok 내보내기 가져오기
 

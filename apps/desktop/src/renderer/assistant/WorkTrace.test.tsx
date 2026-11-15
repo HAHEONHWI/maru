@@ -35,6 +35,11 @@ const idleApi: AssistantApi = {
   readSession: async () => [],
   send: async () => ({ ok: false, error: 'offline' }),
   abort: async () => undefined,
+  react: async () => ({ ok: true as const, reactions: [] }),
+  listReactions: async () => ({}),
+  setRoutineEnabled: async () => ({ ok: false, error: 'offline' }),
+  runRoutine: async () => ({ ok: false, error: 'offline' }),
+  openRoutineSession: async () => ({ ok: false, error: 'offline' }),
   subscribe: () => () => undefined,
 }
 
@@ -45,6 +50,7 @@ function InPanel({ children }: { children: React.ReactNode }) {
     versions: null,
     hasApprovals: false,
     connection: null,
+    memory: null,
   }
   return <AssistantContext.Provider value={environment}>{children}</AssistantContext.Provider>
 }

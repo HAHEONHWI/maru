@@ -5,10 +5,14 @@ import type {
   ConnectionState,
   Message,
   OutgoingFile,
+  ReactInput,
+  ReactionSummary,
+  ReplyRef,
   Routine,
   RunStep,
   SendInput,
 } from '../../shared/assistant'
+import { formatSchedule } from './schedule'
 
 export type ChatEvent = Parameters<typeof reduceReply>[1]
 
@@ -209,11 +213,89 @@ export function parseRoutines(raw: unknown): Routine[] {
         name: str(job.displayName) ?? str(job.name) ?? id,
         agentId: str(job.agentId) ?? str(job.effectiveAgentId),
         enabled: job.enabled !== false,
+        schedule: formatSchedule(job.schedule),
         nextRunAt: num(job.nextRunAtMs) ?? num(state.nextRunAtMs),
         lastStatus: routineStatus(job.lastRunStatus ?? state.lastRunStatus),
+        sessionKey: str(job.sessionKey) ?? str(state.sessionKey),
       },
     ]
   })
+}
+
+/** Pulls the newest run's session key from a `cron.runs` payload. */
+export function parseRoutineRunSessionKey(raw: unknown): string | null {
+  const entries = [...rows(raw, 'entries'), ...rows(raw, 'runs'), ...rows(raw, 'jobs')]
+  for (const entry of entries) {
+    const key = str(entry.sessionKey)
+    if (key) return key
+  }
+  return str(isRecord(raw) ? raw.sessionKey : null)
+}
+
+const MISSING_SCOPE_IN_MESSAGE = /\bmissing scope:\s*([a-z0-9._-]+)/i
+
+/**
+ * Turns a Gateway rejection into a precise reason (missing method/scope), not a bare
+ * "request failed". `MISSING_SCOPE` lives in `details.code` (top-level is usually
+ * `FORBIDDEN`); older Gateways only put it in the message.
+ */
+export function formatGatewayError(error: unknown, method: string): string {
+  const failure = gatewayFailure(error)
+  if (failure) {
+    const missing = missingScope(failure)
+    if (missing) {
+      const needs =
+        missing.requiredScopes.length > 0 ? ` (requires ${missing.requiredScopes.join(', ')})` : ''
+      return `Gateway denied ${method}: missing scope ${missing.missingScope}${needs}`
+    }
+    if (
+      /unknown method|method not found|not (?:supported|available|implemented)/i.test(
+        failure.message,
+      ) ||
+      (failure.code === 'INVALID_REQUEST' && /method/i.test(failure.message))
+    ) {
+      return `Gateway does not support ${method}: ${failure.message}`
+    }
+    return `Gateway rejected ${method} (${failure.code}): ${failure.message}`
+  }
+  const message = error instanceof Error ? error.message : String(error)
+  if (/unknown method|method not found|not (?:supported|available|implemented)/i.test(message)) {
+    return `Gateway does not support ${method}: ${message}`
+  }
+  return message
+}
+
+function missingScope(failure: {
+  code: string
+  message: string
+  details?: unknown
+}): { missingScope: string; requiredScopes: string[] } | null {
+  const details = isRecord(failure.details) ? failure.details : null
+  if (details && (details.code === 'MISSING_SCOPE' || failure.code === 'MISSING_SCOPE')) {
+    const missing = str(details.missingScope)
+    const required = Array.isArray(details.requiredScopes)
+      ? details.requiredScopes.filter((scope): scope is string => typeof scope === 'string')
+      : []
+    if (missing) return { missingScope: missing, requiredScopes: required }
+  }
+  if (failure.code === 'FORBIDDEN' || failure.code === 'INVALID_REQUEST') {
+    const fromMessage = failure.message.match(MISSING_SCOPE_IN_MESSAGE)?.[1]
+    if (fromMessage) return { missingScope: fromMessage, requiredScopes: [fromMessage] }
+  }
+  return null
+}
+
+function gatewayFailure(
+  error: unknown,
+): { code: string; message: string; details?: unknown } | null {
+  if (!isRecord(error)) return null
+  const code =
+    (typeof error.gatewayCode === 'string' && error.gatewayCode) ||
+    (typeof error.code === 'string' && error.code) ||
+    null
+  const message = typeof error.message === 'string' ? error.message : null
+  if (!code || !message) return null
+  return { code, message, details: error.details }
 }
 
 export const TOOL_TEXT_LIMIT = 4096
@@ -412,6 +494,7 @@ function parseMessages(
     .filter((block) => TOOL_CALL_BLOCKS.has(String(block.type)))
     .map((block, index) => toolMessage(block, `${id}:tool:${String(index)}`, timestamp, results))
   if (text.trim() === '' && attachments.length === 0) return tools
+  const replyTo = readReplyRef(meta)
   return [
     {
       id,
@@ -421,9 +504,44 @@ function parseMessages(
       attachments,
       error: raw.stopReason === 'error',
       tool: null,
+      ...(replyTo ? { replyTo } : {}),
     },
     ...tools,
   ]
+}
+
+/** Reads `replyToId` and `replyToPreview` that the Gateway stores on a user message it got with `replyToId`. */
+function readReplyRef(meta: Raw): ReplyRef | null {
+  const id = str(meta.replyToId)
+  if (!id) return null
+  const preview = isRecord(meta.replyToPreview) ? meta.replyToPreview : {}
+  return { id, text: str(preview.text) ?? '', sender: str(preview.senderLabel) }
+}
+
+function readSummaries(value: unknown): ReactionSummary[] {
+  if (!Array.isArray(value)) return []
+  return value.flatMap((row) => {
+    if (!isRecord(row)) return []
+    const emoji = str(row.emoji)
+    const count = num(row.count)
+    return emoji && count && count > 0 ? [{ emoji, count }] : []
+  })
+}
+
+/** Reads a `session.reactions.set` result. */
+export function parseReactionSet(raw: unknown): ReactionSummary[] {
+  return isRecord(raw) ? readSummaries(raw.reactions) : []
+}
+
+/** Reads a `session.reactions.list` result: reactions per message id. */
+export function parseReactionList(raw: unknown): Record<string, ReactionSummary[]> {
+  const byMessage = isRecord(raw) && isRecord(raw.reactions) ? raw.reactions : {}
+  return Object.fromEntries(
+    Object.entries(byMessage).flatMap(([messageId, value]) => {
+      const summaries = readSummaries(value)
+      return summaries.length ? [[messageId, summaries]] : []
+    }),
+  )
 }
 
 export function parseMessage(raw: unknown): Message[] {
@@ -578,5 +696,47 @@ export function parseSendInput(raw: unknown): SendInput | null {
   const sessionKey = str(raw.sessionKey)
   const { text, files } = raw
   if (!sessionKey || typeof text !== 'string' || !Array.isArray(files)) return null
-  return files.every(isOutgoingFile) ? { sessionKey, text, files } : null
+  if (!files.every(isOutgoingFile)) return null
+  const replyToId = str(raw.replyToId)
+  const replaceId = str(raw.replaceId)
+  return {
+    sessionKey,
+    text,
+    files,
+    ...(replyToId ? { replyToId } : {}),
+    ...(replaceId ? { replaceId } : {}),
+  }
+}
+
+/** Gateway reactions are one emoji grapheme of at most 32 code units. */
+const MAX_EMOJI_LENGTH = 32
+
+export function parseReactInput(raw: unknown): ReactInput | null {
+  if (!isRecord(raw)) return null
+  const sessionKey = str(raw.sessionKey)
+  const messageId = str(raw.messageId)
+  const emoji = str(raw.emoji)
+  if (!sessionKey || !messageId || !emoji || emoji.length > MAX_EMOJI_LENGTH) return null
+  if (typeof raw.remove !== 'boolean') return null
+  return { sessionKey, messageId, emoji, remove: raw.remove }
+}
+
+/** Reads `editorAttachments` from a `sessions.rewind` result as files to send again. */
+export function parseRewindAttachments(raw: unknown): OutgoingFile[] {
+  const attachments =
+    isRecord(raw) && Array.isArray(raw.editorAttachments) ? raw.editorAttachments : []
+  return attachments.flatMap((attachment, index) => {
+    if (!isRecord(attachment)) return []
+    const mimeType = str(attachment.mimeType)
+    const data = str(attachment.data)
+    if (!mimeType || !data) return []
+    const extension = mimeType.split('/')[1]?.split(/[;+]/)[0] ?? 'bin'
+    return [
+      {
+        name: `attachment-${String(index + 1)}.${extension}`,
+        mimeType,
+        data: new Uint8Array(Buffer.from(data, 'base64')),
+      },
+    ]
+  })
 }

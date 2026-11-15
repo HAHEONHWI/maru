@@ -19,6 +19,8 @@ export const DEFAULT_OPERATOR_SCOPES = [
   "operator.read",
   "operator.write",
   "operator.approvals",
+  // agents.files.set and cron controls in @openclaw/gateway-protocol need admin.
+  "operator.admin",
 ] as const;
 
 type WebSocketConstructor = new (url: string) => WebSocket;

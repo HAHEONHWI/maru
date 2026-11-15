@@ -16,6 +16,7 @@ import type {
 
 const SECOND = 1000
 const MINUTE = 60 * SECOND
+const HOUR = 60 * MINUTE
 
 function at(daysAgo: number, hour: number, minute: number): number {
   const date = new Date()
@@ -386,6 +387,7 @@ function seedPriceCheck(start: number) {
 }
 
 function seedTranscripts(): Record<string, Message[]> {
+  const plan = msg('assistant', PLAN, at(1, 21, 13))
   return {
     'agent:chief:main': [
       msg(
@@ -393,8 +395,10 @@ function seedTranscripts(): Record<string, Message[]> {
         "Can you put together tomorrow's plan? Two deep-work blocks, and keep the afternoon light.",
         at(1, 21, 12),
       ),
-      msg('assistant', PLAN, at(1, 21, 13)),
-      msg('user', 'Yes, block it. Thanks!', at(1, 21, 15)),
+      plan,
+      msg('user', 'Yes, block it. Thanks!', at(1, 21, 15), {
+        replyTo: { id: plan.id, text: PLAN, sender: 'Chief of Staff' },
+      }),
       msg('assistant', 'Done. **16:00–18:00** is now marked as focus time.', at(1, 21, 15)),
       msg(
         'user',
@@ -441,46 +445,56 @@ function seedTranscripts(): Record<string, Message[]> {
   }
 }
 
-const routines: Routine[] = [
+let routines: Routine[] = [
   {
     id: 'r-morning',
     name: 'Morning briefing',
     agentId: 'briefing',
     enabled: true,
+    schedule: 'Weekdays at 7:30 AM',
     nextRunAt: at(-1, 7, 30),
     lastStatus: 'ok',
+    sessionKey: 'agent:briefing:cron:morning-today',
   },
   {
     id: 'r-evening',
     name: 'Evening wrap-up',
     agentId: 'briefing',
     enabled: true,
+    schedule: 'Every day at 9:00 PM',
     nextRunAt: at(0, 21, 0),
     lastStatus: 'ok',
+    sessionKey: 'agent:briefing:cron:evening-1',
   },
   {
     id: 'r-weekly',
     name: 'Weekly review',
     agentId: 'chief',
     enabled: true,
+    schedule: 'Fridays at 6:00 PM',
     nextRunAt: at(-3, 18, 0),
     lastStatus: 'ok',
+    sessionKey: null,
   },
   {
     id: 'r-inbox',
     name: 'Inbox triage',
     agentId: 'chief',
     enabled: false,
+    schedule: 'Every day at 8:00 AM',
     nextRunAt: null,
     lastStatus: 'skipped',
+    sessionKey: null,
   },
   {
     id: 'r-trends',
     name: 'Trend digest',
     agentId: 'trends',
     enabled: true,
+    schedule: 'Every day at 9:00 AM',
     nextRunAt: at(-1, 9, 0),
     lastStatus: 'error',
+    sessionKey: 'agent:trends:digest',
   },
 ]
 
@@ -501,6 +515,12 @@ export function createFakeAssistant(): AssistantApi {
     ...Object.fromEntries(demo.children.map((child) => [child.key, child.history])),
   }
   const timers = new Map<string, number[]>()
+  // Reactions per session, then per message id: emoji to count.
+  const reactions: Record<string, Record<string, Record<string, number>>> = {}
+  const chiefPlan = transcripts['agent:chief:main']?.[1]
+  if (chiefPlan) reactions['agent:chief:main'] = { [chiefPlan.id]: { '👍': 1 } }
+  const summaries = (counts: Record<string, number> = {}) =>
+    Object.entries(counts).map(([emoji, count]) => ({ emoji, count }))
   let subagents = demo.subagents
   let runs: Run[] = [
     demo.run,
@@ -645,10 +665,16 @@ export function createFakeAssistant(): AssistantApi {
     async readSession(sessionKey) {
       return transcripts[sessionKey] ?? []
     },
-    async send({ sessionKey, text, files, queueMode }) {
+    async send({ sessionKey, text, files, replyToId, replaceId, queueMode }) {
       if (queueMode === 'interrupt') await abortRun(sessionKey)
       const runId = `fake-run-${Date.now()}`
       const agentId = sessionKey.split(':')[1] ?? 'chief'
+      const history = transcripts[sessionKey] ?? []
+      const replaced = replaceId ? history.findIndex((message) => message.id === replaceId) : -1
+      if (replaceId && replaced < 0) return { ok: false, error: 'message entry not found' }
+      if (replaced >= 0) transcripts[sessionKey] = history.slice(0, replaced)
+      const quoted = replyToId ? history.find((message) => message.id === replyToId) : undefined
+      const agentName = agents.find((agent) => agent.id === agentId)?.name ?? null
       append(
         sessionKey,
         msg('user', text, Date.now(), {
@@ -657,6 +683,15 @@ export function createFakeAssistant(): AssistantApi {
             mimeType: file.mimeType,
             size: file.data.byteLength,
           })),
+          ...(replyToId
+            ? {
+                replyTo: {
+                  id: replyToId,
+                  text: quoted?.text ?? '',
+                  sender: quoted?.role === 'assistant' ? agentName : 'You',
+                },
+              }
+            : {}),
         }),
       )
       const title = text.split(/\s+/).slice(0, 5).join(' ') || 'New chat'
@@ -696,6 +731,49 @@ export function createFakeAssistant(): AssistantApi {
     },
     async abort(sessionKey) {
       await abortRun(sessionKey)
+    },
+    async react({ sessionKey, messageId, emoji, remove }) {
+      const session = (reactions[sessionKey] ??= {})
+      const previous = session[messageId] ?? {}
+      const count = (previous[emoji] ?? 0) + (remove ? -1 : 1)
+      const counts = Object.fromEntries(
+        Object.entries({ ...previous, [emoji]: count }).filter(([, value]) => value > 0),
+      )
+      session[messageId] = counts
+      return { ok: true, reactions: summaries(counts) }
+    },
+    async listReactions(sessionKey) {
+      return Object.fromEntries(
+        Object.entries(reactions[sessionKey] ?? {}).map(([id, counts]) => [id, summaries(counts)]),
+      )
+    },
+    async setRoutineEnabled(id, enabled) {
+      const current = routines.find((routine) => routine.id === id)
+      if (!current) return { ok: false, error: `Unknown routine ${id}` }
+      routines = routines.map((routine) =>
+        routine.id === id
+          ? {
+              ...routine,
+              enabled,
+              nextRunAt: enabled ? (routine.nextRunAt ?? Date.now() + HOUR) : null,
+            }
+          : routine,
+      )
+      emit({ type: 'index', index: index() })
+      return { ok: true }
+    },
+    async runRoutine(id) {
+      const routine = routines.find((row) => row.id === id)
+      if (!routine) return { ok: false, error: `Unknown routine ${id}` }
+      routines = routines.map((row) => (row.id === id ? { ...row, lastStatus: 'ok' } : row))
+      emit({ type: 'index', index: index() })
+      return { ok: true }
+    },
+    async openRoutineSession(id) {
+      const routine = routines.find((row) => row.id === id)
+      if (!routine) return { ok: false, error: `Unknown routine ${id}` }
+      if (!routine.sessionKey) return { ok: false, error: 'No session yet for this routine' }
+      return { ok: true, sessionKey: routine.sessionKey }
     },
     subscribe(listener) {
       listeners.add(listener)

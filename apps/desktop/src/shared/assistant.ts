@@ -42,9 +42,17 @@ export type Routine = {
   name: string
   agentId: string | null
   enabled: boolean
+  /** Human-readable schedule, e.g. "Weekdays at 8:15 AM". */
+  schedule: string
   nextRunAt: number | null
   lastStatus: 'ok' | 'error' | 'skipped' | null
+  /** Last or sticky session for this job, when the Gateway reported one. */
+  sessionKey: string | null
 }
+
+export type RoutineActionResult = { ok: true } | { ok: false; error: string }
+
+export type OpenRoutineResult = { ok: true; sessionKey: string } | { ok: false; error: string }
 
 export type AssistantIndex = {
   connection: ConnectionState
@@ -96,6 +104,9 @@ export type AttachmentInfo = { name: string; mimeType: string; size: number }
 
 export type ToolCall = { tool: string; title: string; input: string | null; output: string | null }
 
+/** The message a user message replies to, as the Gateway stored it (`replyToId` and its preview). */
+export type ReplyRef = { id: string; text: string; sender: string | null }
+
 export type Message = {
   id: string
   role: 'user' | 'assistant' | 'system' | 'tool'
@@ -104,6 +115,17 @@ export type Message = {
   attachments: AttachmentInfo[]
   error: boolean
   tool: ToolCall | null
+  replyTo?: ReplyRef
+}
+
+const SYNTHETIC_ID = /^(?:local-\d+|(?:user|assistant|system|tool):\d+)$|:tool:/
+
+/**
+ * True when the id names a transcript entry on the Gateway, so it can be the target of
+ * `replyToId`, `sessions.rewind`, or a reaction. Optimistic and fallback ids cannot.
+ */
+export function isGatewayMessageId(id: string): boolean {
+  return !SYNTHETIC_ID.test(id)
 }
 
 export type OutgoingFile = { name: string; mimeType: string; data: Uint8Array }
@@ -115,9 +137,22 @@ export type SendInput = {
   sessionKey: string
   text: string
   files: OutgoingFile[]
+  /** Gateway message id this message replies to. The Gateway shows the agent its text. */
+  replyToId?: string
+  /**
+   * Gateway id of a user message to replace. The session rewinds to just before it, then the
+   * new text is sent. With no files, the replaced message's attachments are sent again.
+   */
+  replaceId?: string
   /** When set, forwarded to Gateway `chat.send` (e.g. interrupt for Send now). */
   queueMode?: ChatQueueMode
 }
+
+export type ReactionSummary = { emoji: string; count: number }
+
+export type ReactInput = { sessionKey: string; messageId: string; emoji: string; remove: boolean }
+
+export type ReactResult = { ok: true; reactions: ReactionSummary[] } | { ok: false; error: string }
 
 export type SendResult = { ok: true; runId: string } | { ok: false; error: string }
 
@@ -135,6 +170,13 @@ export interface AssistantApi {
   readSession(sessionKey: string): Promise<Message[]>
   send(input: SendInput): Promise<SendResult>
   abort(sessionKey: string): Promise<void>
+  /** Adds or removes the user's reaction on a message through `session.reactions.set`. */
+  react(input: ReactInput): Promise<ReactResult>
+  /** Reactions per message id, from `session.reactions.list`. Empty when the Gateway has none. */
+  listReactions(sessionKey: string): Promise<Record<string, ReactionSummary[]>>
+  setRoutineEnabled(id: string, enabled: boolean): Promise<RoutineActionResult>
+  runRoutine(id: string): Promise<RoutineActionResult>
+  openRoutineSession(id: string): Promise<OpenRoutineResult>
   subscribe(listener: (push: AssistantPush) => void): () => void
 }
 
@@ -144,5 +186,10 @@ export const ASSISTANT_CHANNELS = {
   readSession: 'assistant:read-session',
   send: 'assistant:send',
   abort: 'assistant:abort',
+  react: 'assistant:react',
+  listReactions: 'assistant:list-reactions',
+  setRoutineEnabled: 'assistant:set-routine-enabled',
+  runRoutine: 'assistant:run-routine',
+  openRoutineSession: 'assistant:open-routine-session',
   push: 'assistant:push',
 } as const

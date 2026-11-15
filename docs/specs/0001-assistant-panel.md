@@ -36,7 +36,7 @@ Maru Desktop 안에서 OpenClaw Gateway의 비서와 대화하고, 여러 전문
 ### 연결
 
 - 패널은 Electron renderer에 있고, Gateway 연결은 main 프로세스가 `@openclaw/gateway-client`로 맺어요. renderer는 IPC로 이벤트만 받아요. 토큰은 main에만 있어요. (PRODUCT.md §4.4)
-- 사용하는 Gateway 메서드: `sessions.list`, `sessions.create`, `sessions.subscribe`, `sessions.messages.subscribe`, `chat.send`, `chat.history`, `chat.abort`, `cron.list`, `cron.runs`, 승인 이벤트(`exec.approval.requested`, `plugin.approval.requested`)와 응답.
+- 사용하는 Gateway 메서드: `sessions.list`, `sessions.create`, `sessions.subscribe`, `sessions.messages.subscribe`, `chat.send`, `chat.history`, `chat.abort`, `sessions.rewind`, `session.reactions.set`, `session.reactions.list`, `cron.list`, `cron.runs`, 승인 이벤트(`exec.approval.requested`, `plugin.approval.requested`)와 응답.
 - `chat.send`는 `queueMode`(`steer` · `followup` · `collect` · `interrupt`)를 받을 수 있어요. Maru의 보이는 큐는 클라이언트가 소유하고, "Send now"만 `interrupt`(또는 abort 후 일반 송신)로 Gateway에 넘겨요. `chat.inject`는 `operator.admin` 전용이라 패널에서는 쓰지 않아요.
 - 연결이 끊기면 지수 백오프로 다시 붙고, `chat.history`로 빠진 메시지를 채워요.
 
@@ -91,6 +91,24 @@ OpenClaw multi-agent(에이전트마다 workspace, `AGENTS.md`, 세션 저장소
 - 큐는 세션 키마다 `localStorage`에 남겨서 새로고침 후에도 복구해요. 첨부 파일은 메모리에만 두고, 저장·복구 대상은 텍스트예요.
 - 실행이 없을 때 Send는 지금처럼 바로 `chat.send`예요. Stop은 실행 중에만 보여요.
 - Gateway 쪽 `followup` 큐는 쓰지 않아요. 편집·재정렬·삭제를 Maru UI가 맡기 위해서예요.
+
+### 메시지 동작
+
+메시지마다 Grok Bot·ChatGPT 수준의 동작을 붙여요. 모양과 키보드 동작은 [DESIGN.md](../../DESIGN.md)의 Message toolbar·Message shortcuts·Reply quote·Reaction chips 행을 따라요.
+
+| 동작 | 대상 | 프로토콜 |
+|---|---|---|
+| 답장 | 전달된 모든 메시지 | `chat.send`의 `replyToId`. Gateway가 인용한 메시지 본문을 찾아 에이전트에게 함께 넘기고, 사용자 메시지의 `__openclaw.replyToId`·`replyToPreview`로 저장해요. Gateway id가 없는 메시지(전송 중, 대체 id)는 본문 앞에 Markdown 인용(`> …`)을 붙여 보내요. |
+| 복사 | 모든 메시지 | 로컬. Markdown 원문 또는 서식을 뺀 일반 텍스트. |
+| 수정 후 다시 보내기 | 사용자의 마지막 메시지 | `sessions.rewind({ entryId })`로 그 메시지 직전까지 되감은 뒤 `chat.send`. 새 첨부가 없으면 rewind 결과의 `editorAttachments`를 다시 보내요. |
+| 다시 생성 | 마지막 사용자 메시지 뒤의 에이전트 답 | 그 질문으로 되감고 같은 본문과 답장 대상으로 다시 보내요. 별도 regenerate 메서드는 없어요. |
+| 반응 | 전달된 모든 메시지 | `session.reactions.set` / `session.reactions.list`. Gateway는 연결에 인증된 사용자 프로필이 없으면 거절해요. 거절되거나 Gateway id가 없으면 이 기기에만(`localStorage`) 저장하고 "Only on this device"와 이유를 보여 줘요. |
+| 인용한 메시지로 이동 | 답장한 사용자 메시지 | 로컬. 불러온 기록에 없으면 비활성화해요. |
+| 시간 | 모든 메시지 | 마우스를 올리거나 포커스하면 시간, 툴팁에 전체 날짜. |
+
+- 되감기는 지우기가 아니에요. OpenClaw는 이전 갈래를 `sessions.branches.list`로 남겨 둬요. 그래서 승인 흐름(PRODUCT.md §4) 대상이 아니에요.
+- 실행 중이거나 Gateway에 연결되지 않았으면 수정·다시 생성은 숨겨요.
+- 반응 목록은 누가 눌렀는지(프로필) 알려 주지만 Maru는 자기 프로필 id를 모르므로, "내 반응" 표시는 이 기기에서 누른 것만 알아요.
 
 ### 첨부
 

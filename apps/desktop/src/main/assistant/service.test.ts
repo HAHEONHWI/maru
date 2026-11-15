@@ -67,7 +67,26 @@ const gateway: Record<string, (params: Record<string, unknown>) => unknown> = {
             { key: BRIEFING, agentId: 'brief', updatedAt: 1, unread: false },
           ],
         },
-  'cron.list': () => ({ jobs: [] }),
+  'cron.list': () => ({
+    jobs: [
+      {
+        id: 'job-1',
+        name: 'morning',
+        displayName: 'Morning briefing',
+        agentId: 'brief',
+        enabled: true,
+        schedule: { kind: 'cron', expr: '30 7 * * 1-5' },
+        nextRunAtMs: 2_000,
+        lastRunStatus: 'ok',
+        sessionKey: BRIEFING,
+      },
+    ],
+  }),
+  'cron.update': () => ({ ok: true }),
+  'cron.run': () => ({ ok: true }),
+  'cron.runs': () => ({
+    entries: [{ sessionKey: BRIEFING, jobId: 'job-1', ts: 1, action: 'finished' }],
+  }),
   'chat.history': (params) => ({ messages: histories[String(params.sessionKey)] ?? [] }),
   'chat.send': () => ({ runId: 'run-1', status: 'started' }),
 }
@@ -75,6 +94,7 @@ const gateway: Record<string, (params: Record<string, unknown>) => unknown> = {
 class FakeBridge implements GatewayBridge {
   readonly requests: Request[] = []
   closed = false
+  rejects = new Map<string, Error>()
   private readonly statusListeners = new Set<(status: BridgeStatus) => void>()
   private readonly eventListeners = new Set<(event: EventFrame) => void>()
 
@@ -95,6 +115,8 @@ class FakeBridge implements GatewayBridge {
   request<T>(method: string, params?: unknown): Promise<T> {
     const record = (params ?? {}) as Record<string, unknown>
     this.requests.push({ method, params: record })
+    const failure = this.rejects.get(method)
+    if (failure) return Promise.reject(failure)
     return Promise.resolve((gateway[method]?.(record) ?? {}) as T)
   }
 
@@ -365,6 +387,116 @@ describe('assistant service', () => {
     })
   })
 
+  it('sends a reply with its Gateway id', async () => {
+    const h = harness()
+    await h.connect()
+
+    await h.service.send({ sessionKey: DESK, text: 'and Friday?', files: [], replyToId: 'd2' })
+
+    expect(h.sent('chat.send').map((r) => r.params)).toEqual([
+      {
+        sessionKey: DESK,
+        message: 'and Friday?',
+        idempotencyKey: expect.any(String),
+        replyToId: 'd2',
+      },
+    ])
+  })
+
+  it('rewinds before resending a replaced message with its old attachments', async () => {
+    const h = harness()
+    gateway['sessions.rewind'] = () => ({
+      editorText: 'earlier question',
+      editorAttachments: [{ mimeType: 'text/plain', data: 'aGk=' }],
+    })
+    await h.connect()
+
+    const result = await h.service.send({
+      sessionKey: DESK,
+      text: 'earlier question, edited',
+      files: [],
+      replaceId: 'd1',
+    })
+
+    expect(result).toEqual({ ok: true, runId: 'run-1' })
+    const methods = h.bridge().requests.map((r) => r.method)
+    expect(methods.indexOf('sessions.rewind')).toBeLessThan(methods.indexOf('chat.send'))
+    expect(h.sent('sessions.rewind').map((r) => r.params)).toEqual([
+      { sessionKey: DESK, entryId: 'd1' },
+    ])
+    expect(h.sent('chat.send')[0]?.params).toMatchObject({
+      message: 'earlier question, edited',
+      attachments: [{ mimeType: 'text/plain', content: 'aGk=', sizeBytes: 2 }],
+    })
+    delete gateway['sessions.rewind']
+  })
+
+  it('does not send when the rewind fails', async () => {
+    const h = harness()
+    gateway['sessions.rewind'] = () => {
+      throw new Error('entry is not a user message: d2')
+    }
+    await h.connect()
+
+    const result = await h.service.send({ sessionKey: DESK, text: 'x', files: [], replaceId: 'd2' })
+
+    expect(result).toEqual({
+      ok: false,
+      error: 'Couldn’t rewind the chat: entry is not a user message: d2',
+    })
+    expect(h.sent('chat.send')).toEqual([])
+    delete gateway['sessions.rewind']
+  })
+
+  it('sets and lists reactions through the Gateway', async () => {
+    const h = harness()
+    gateway['session.reactions.set'] = () => ({
+      messageId: 'd2',
+      reactions: [{ emoji: '👍', count: 1, identities: [{ id: 'p1' }] }],
+    })
+    gateway['session.reactions.list'] = () => ({
+      sessionId: 'x',
+      reactions: { d2: [{ emoji: '👍', count: 1, identities: [{ id: 'p1' }] }] },
+    })
+    await h.connect()
+
+    const set = await h.service.react({
+      sessionKey: DESK,
+      messageId: 'd2',
+      emoji: '👍',
+      remove: false,
+    })
+    const removed = await h.service.react({
+      sessionKey: DESK,
+      messageId: 'd2',
+      emoji: '👍',
+      remove: true,
+    })
+
+    expect(set).toEqual({ ok: true, reactions: [{ emoji: '👍', count: 1 }] })
+    expect(removed.ok).toBe(true)
+    expect(h.sent('session.reactions.set').map((r) => r.params)).toEqual([
+      { sessionKey: DESK, messageId: 'd2', emoji: '👍' },
+      { sessionKey: DESK, messageId: 'd2', emoji: '👍', remove: true },
+    ])
+    expect(await h.service.listReactions(DESK)).toEqual({ d2: [{ emoji: '👍', count: 1 }] })
+    delete gateway['session.reactions.set']
+    delete gateway['session.reactions.list']
+  })
+
+  it('reports a refused reaction', async () => {
+    const h = harness()
+    gateway['session.reactions.set'] = () => {
+      throw new Error('identified reaction author required')
+    }
+    await h.connect()
+
+    expect(
+      await h.service.react({ sessionKey: DESK, messageId: 'd2', emoji: '👍', remove: false }),
+    ).toEqual({ ok: false, error: 'identified reaction author required' })
+    delete gateway['session.reactions.set']
+  })
+
   it('rejects an oversize attachment without calling the Gateway', async () => {
     const h = harness()
     await h.connect()
@@ -625,5 +757,94 @@ describe('assistant service', () => {
       problem: { code: 'gateway-auth-failed', detail: 'AUTH_TOKEN_MISMATCH: bad token' },
     })
     expect(h.timers).toHaveLength(2)
+  })
+
+  it('toggles, runs, and opens a routine through Gateway cron methods', async () => {
+    const h = harness()
+    await h.connect()
+
+    expect(h.of('index').at(-1)?.index.routines).toEqual([
+      {
+        id: 'job-1',
+        name: 'Morning briefing',
+        agentId: 'brief',
+        enabled: true,
+        schedule: 'Weekdays at 7:30 AM',
+        nextRunAt: 2_000,
+        lastStatus: 'ok',
+        sessionKey: BRIEFING,
+      },
+    ])
+
+    await expect(h.service.setRoutineEnabled('job-1', false)).resolves.toEqual({ ok: true })
+    expect(h.sent('cron.update')).toEqual([
+      { method: 'cron.update', params: { id: 'job-1', patch: { enabled: false } } },
+    ])
+    expect(h.sent('cron.list').length).toBeGreaterThan(1)
+
+    await expect(h.service.runRoutine('job-1')).resolves.toEqual({ ok: true })
+    expect(h.sent('cron.run')).toEqual([
+      { method: 'cron.run', params: { id: 'job-1', mode: 'force' } },
+    ])
+
+    await expect(h.service.openRoutineSession('job-1')).resolves.toEqual({
+      ok: true,
+      sessionKey: BRIEFING,
+    })
+    expect(h.sent('cron.runs')).toEqual([])
+  })
+
+  it('returns a precise reason when cron.update lacks operator.admin', async () => {
+    const h = harness()
+    await h.connect()
+    h.bridge().rejects.set(
+      'cron.update',
+      Object.assign(new Error('missing scope: operator.admin'), {
+        code: 'FORBIDDEN',
+        gatewayCode: 'FORBIDDEN',
+        details: {
+          code: 'MISSING_SCOPE',
+          missingScope: 'operator.admin',
+          requiredScopes: ['operator.admin'],
+        },
+      }),
+    )
+
+    await expect(h.service.setRoutineEnabled('job-1', false)).resolves.toEqual({
+      ok: false,
+      error: 'Gateway denied cron.update: missing scope operator.admin (requires operator.admin)',
+    })
+  })
+
+  it('opens a routine session from cron.runs when the job has no sticky key', async () => {
+    const h = harness()
+    await h.connect()
+    const original = gateway['cron.list']
+    gateway['cron.list'] = () => ({
+      jobs: [
+        {
+          id: 'job-1',
+          name: 'morning',
+          displayName: 'Morning briefing',
+          agentId: 'brief',
+          enabled: true,
+          schedule: { kind: 'cron', expr: '30 7 * * 1-5' },
+          nextRunAtMs: 2_000,
+          lastRunStatus: 'ok',
+        },
+      ],
+    })
+    try {
+      await h.service.setRoutineEnabled('job-1', true)
+      await expect(h.service.openRoutineSession('job-1')).resolves.toEqual({
+        ok: true,
+        sessionKey: BRIEFING,
+      })
+      expect(h.sent('cron.runs')).toEqual([
+        { method: 'cron.runs', params: { id: 'job-1', scope: 'job', limit: 1 } },
+      ])
+    } finally {
+      if (original) gateway['cron.list'] = original
+    }
   })
 })

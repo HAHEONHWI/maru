@@ -1,9 +1,15 @@
 import { describe, expect, it } from 'vitest'
 import {
+  formatGatewayError,
   parseAgentFrame,
   parseAgents,
   parseHistory,
   parseMessage,
+  parseReactInput,
+  parseReactionList,
+  parseReactionSet,
+  parseRewindAttachments,
+  parseRoutineRunSessionKey,
   parseRoutines,
   parseSendInput,
   parseSessionChange,
@@ -486,14 +492,17 @@ describe('parseRoutines', () => {
           displayName: 'Morning briefing',
           agentId: 'brief',
           enabled: true,
+          schedule: { kind: 'cron', expr: '30 7 * * 1-5', tz: 'Asia/Seoul' },
           nextRunAtMs: 100,
           lastRunStatus: 'ok',
+          sessionKey: 'agent:brief:cron:job-1',
         },
         {
           id: 'job-2',
           name: 'weekly',
           effectiveAgentId: 'chief',
           enabled: false,
+          schedule: { kind: 'every', everyMs: 3_600_000 },
           state: { nextRunAtMs: 200, lastRunStatus: 'weird' },
         },
       ],
@@ -504,18 +513,74 @@ describe('parseRoutines', () => {
         name: 'Morning briefing',
         agentId: 'brief',
         enabled: true,
+        schedule: 'Weekdays at 7:30 AM (Asia/Seoul)',
         nextRunAt: 100,
         lastStatus: 'ok',
+        sessionKey: 'agent:brief:cron:job-1',
       },
       {
         id: 'job-2',
         name: 'weekly',
         agentId: 'chief',
         enabled: false,
+        schedule: 'Every hour',
         nextRunAt: 200,
         lastStatus: null,
+        sessionKey: null,
       },
     ])
+  })
+})
+
+describe('parseRoutineRunSessionKey', () => {
+  it('prefers the newest run entry session key', () => {
+    expect(
+      parseRoutineRunSessionKey({
+        entries: [{ sessionKey: 'agent:brief:cron:job-1' }, { sessionKey: 'agent:brief:other' }],
+      }),
+    ).toBe('agent:brief:cron:job-1')
+    expect(parseRoutineRunSessionKey({ sessionKey: 'agent:brief:sticky' })).toBe(
+      'agent:brief:sticky',
+    )
+    expect(parseRoutineRunSessionKey({ entries: [{}] })).toBeNull()
+  })
+})
+
+describe('formatGatewayError', () => {
+  it('names a missing operator.admin scope from structured details', () => {
+    expect(
+      formatGatewayError(
+        {
+          code: 'FORBIDDEN',
+          gatewayCode: 'FORBIDDEN',
+          message: 'missing scope: operator.admin',
+          details: {
+            code: 'MISSING_SCOPE',
+            missingScope: 'operator.admin',
+            requiredScopes: ['operator.admin'],
+          },
+        },
+        'cron.update',
+      ),
+    ).toBe('Gateway denied cron.update: missing scope operator.admin (requires operator.admin)')
+  })
+
+  it('falls back to the legacy missing-scope message shape', () => {
+    expect(
+      formatGatewayError(
+        { code: 'FORBIDDEN', message: 'missing scope: operator.admin' },
+        'cron.run',
+      ),
+    ).toBe('Gateway denied cron.run: missing scope operator.admin (requires operator.admin)')
+  })
+
+  it('names an unknown cron method', () => {
+    expect(
+      formatGatewayError(
+        { code: 'INVALID_REQUEST', message: 'unknown method: cron.enable' },
+        'cron.enable',
+      ),
+    ).toBe('Gateway does not support cron.enable: unknown method: cron.enable')
   })
 })
 
@@ -636,6 +701,88 @@ describe('parseSendInput', () => {
       }),
     ).toBeNull()
     expect(parseSendInput({ sessionKey: '', text: 'hi', files: [] })).toBeNull()
+  })
+})
+
+describe('reply and reaction protocol', () => {
+  it('reads the reply a user message was sent with', () => {
+    const [message] = parseHistory({
+      messages: [
+        {
+          role: 'user',
+          content: 'Move it',
+          timestamp: 5,
+          __openclaw: {
+            id: 'u2',
+            replyToId: 'a1',
+            replyToPreview: { text: 'Here is the plan', senderLabel: 'Chief' },
+          },
+        },
+      ],
+    })
+    expect(message?.replyTo).toEqual({ id: 'a1', text: 'Here is the plan', sender: 'Chief' })
+  })
+
+  it('keeps a reply id without a preview and leaves plain messages without one', () => {
+    const [linked, plain] = parseHistory({
+      messages: [
+        { role: 'user', content: 'a', timestamp: 1, __openclaw: { id: 'u1', replyToId: 'x' } },
+        { role: 'user', content: 'b', timestamp: 2, __openclaw: { id: 'u2' } },
+      ],
+    })
+    expect(linked?.replyTo).toEqual({ id: 'x', text: '', sender: null })
+    expect(plain && 'replyTo' in plain).toBe(false)
+  })
+
+  it('passes reply and replace ids through send input', () => {
+    expect(
+      parseSendInput({
+        sessionKey: 'agent:chief:desk',
+        text: 'hi',
+        files: [],
+        replyToId: 'a1',
+        replaceId: 'u2',
+      }),
+    ).toEqual({
+      sessionKey: 'agent:chief:desk',
+      text: 'hi',
+      files: [],
+      replyToId: 'a1',
+      replaceId: 'u2',
+    })
+    expect(
+      parseSendInput({ sessionKey: 'agent:chief:desk', text: 'hi', files: [], replyToId: 5 }),
+    ).toEqual({ sessionKey: 'agent:chief:desk', text: 'hi', files: [] })
+  })
+
+  it('validates reaction input', () => {
+    const input = { sessionKey: 's', messageId: 'm', emoji: '👍', remove: false }
+    expect(parseReactInput(input)).toEqual(input)
+    expect(parseReactInput({ ...input, emoji: 'x'.repeat(33) })).toBeNull()
+    expect(parseReactInput({ ...input, remove: 'no' })).toBeNull()
+    expect(parseReactInput({ ...input, messageId: '' })).toBeNull()
+  })
+
+  it('reads reaction summaries from set and list results', () => {
+    const summary = { emoji: '👍', count: 2, identities: [{ id: 'p1' }, { id: 'p2' }] }
+    expect(
+      parseReactionSet({ messageId: 'm', reactions: [summary, { emoji: '', count: 1 }] }),
+    ).toEqual([{ emoji: '👍', count: 2 }])
+    expect(
+      parseReactionList({ sessionId: 'x', reactions: { m1: [summary], m2: [], m3: 'bad' } }),
+    ).toEqual({ m1: [{ emoji: '👍', count: 2 }] })
+    expect(parseReactionList(null)).toEqual({})
+  })
+
+  it('turns rewind editor attachments into files to send again', () => {
+    const files = parseRewindAttachments({
+      editorText: 'hi',
+      editorAttachments: [{ mimeType: 'image/png', data: 'aGk=' }, { mimeType: 'text/plain' }],
+    })
+    expect(files).toHaveLength(1)
+    expect(files[0]).toMatchObject({ name: 'attachment-1.png', mimeType: 'image/png' })
+    expect(Array.from(files[0]?.data ?? [])).toEqual([104, 105])
+    expect(parseRewindAttachments({})).toEqual([])
   })
 })
 

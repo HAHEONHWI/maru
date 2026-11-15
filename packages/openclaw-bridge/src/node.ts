@@ -22,6 +22,8 @@ export const DEFAULT_OPERATOR_SCOPES = [
   "operator.read",
   "operator.write",
   "operator.approvals",
+  // agents.files.set and cron controls in @openclaw/gateway-protocol need admin.
+  "operator.admin",
 ] as const;
 
 export const BRIDGE_VERSION = "0.1.0";

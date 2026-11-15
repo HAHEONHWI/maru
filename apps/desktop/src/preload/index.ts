@@ -1,8 +1,14 @@
 import { contextBridge, ipcRenderer, type IpcRendererEvent } from 'electron'
+import {
+  AGENT_APPEARANCE_CHANNELS,
+  type AgentAppearanceApi,
+  type AgentAppearanceMap,
+} from '../shared/agent-appearance'
 import { ASSISTANT_CHANNELS, type AssistantApi, type AssistantPush } from '../shared/assistant'
 import { APPROVALS_CHANNELS, type ApprovalsSnapshot } from '../shared/approvals'
 import type { MaruBridge } from '../shared/bridge'
 import { CONNECTION_CHANNELS, type ConnectionApi, type ConnectionView } from '../shared/connection'
+import { MEMORY_CHANNELS, type MemoryApi, type MemorySaveInput } from '../shared/memory'
 import { RUNS_CHANNEL, type RunId, type RunsApi } from '../shared/runs'
 
 function subscribe<T>(channel: string, id: RunId, callback: (value: T) => void): () => void {
@@ -36,6 +42,12 @@ const assistant: AssistantApi = {
   readSession: (sessionKey) => ipcRenderer.invoke(ASSISTANT_CHANNELS.readSession, sessionKey),
   send: (input) => ipcRenderer.invoke(ASSISTANT_CHANNELS.send, input),
   abort: (sessionKey) => ipcRenderer.invoke(ASSISTANT_CHANNELS.abort, sessionKey),
+  react: (input) => ipcRenderer.invoke(ASSISTANT_CHANNELS.react, input),
+  listReactions: (sessionKey) => ipcRenderer.invoke(ASSISTANT_CHANNELS.listReactions, sessionKey),
+  setRoutineEnabled: (id, enabled) =>
+    ipcRenderer.invoke(ASSISTANT_CHANNELS.setRoutineEnabled, id, enabled),
+  runRoutine: (id) => ipcRenderer.invoke(ASSISTANT_CHANNELS.runRoutine, id),
+  openRoutineSession: (id) => ipcRenderer.invoke(ASSISTANT_CHANNELS.openRoutineSession, id),
   subscribe: (listener) => {
     const handler = (_event: IpcRendererEvent, push: AssistantPush) => listener(push)
     ipcRenderer.on(ASSISTANT_CHANNELS.push, handler)
@@ -60,6 +72,23 @@ const connection: ConnectionApi = {
   },
 }
 
+const memory: MemoryApi = {
+  load: (agentId) => ipcRenderer.invoke(MEMORY_CHANNELS.load, agentId),
+  save: (input: MemorySaveInput) => ipcRenderer.invoke(MEMORY_CHANNELS.save, input),
+}
+
+const agentAppearance: AgentAppearanceApi = {
+  get: () => ipcRenderer.invoke(AGENT_APPEARANCE_CHANNELS.get),
+  set: (agentId, override) => ipcRenderer.invoke(AGENT_APPEARANCE_CHANNELS.set, agentId, override),
+  onChange: (listener) => {
+    const forward = (_event: IpcRendererEvent, map: AgentAppearanceMap) => listener(map)
+    ipcRenderer.on(AGENT_APPEARANCE_CHANNELS.changed, forward)
+    return () => {
+      ipcRenderer.removeListener(AGENT_APPEARANCE_CHANNELS.changed, forward)
+    }
+  },
+}
+
 const bridge: MaruBridge = {
   platform: process.platform,
   versions: {
@@ -70,6 +99,8 @@ const bridge: MaruBridge = {
   runs,
   assistant,
   connection,
+  memory,
+  agentAppearance,
   approvals: {
     snapshot: () => ipcRenderer.invoke(APPROVALS_CHANNELS.snapshot),
     onChange: (listener) => {
