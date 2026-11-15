@@ -1,4 +1,9 @@
 import { contextBridge, ipcRenderer, type IpcRendererEvent } from 'electron'
+import {
+  AGENT_APPEARANCE_CHANNELS,
+  type AgentAppearanceApi,
+  type AgentAppearanceMap,
+} from '../shared/agent-appearance'
 import { ASSISTANT_CHANNELS, type AssistantApi, type AssistantPush } from '../shared/assistant'
 import { APPROVALS_CHANNELS, type ApprovalsSnapshot } from '../shared/approvals'
 import type { MaruBridge } from '../shared/bridge'
@@ -64,6 +69,18 @@ const connection: ConnectionApi = {
   },
 }
 
+const agentAppearance: AgentAppearanceApi = {
+  get: () => ipcRenderer.invoke(AGENT_APPEARANCE_CHANNELS.get),
+  set: (agentId, override) => ipcRenderer.invoke(AGENT_APPEARANCE_CHANNELS.set, agentId, override),
+  onChange: (listener) => {
+    const forward = (_event: IpcRendererEvent, map: AgentAppearanceMap) => listener(map)
+    ipcRenderer.on(AGENT_APPEARANCE_CHANNELS.changed, forward)
+    return () => {
+      ipcRenderer.removeListener(AGENT_APPEARANCE_CHANNELS.changed, forward)
+    }
+  },
+}
+
 const bridge: MaruBridge = {
   platform: process.platform,
   versions: {
@@ -74,6 +91,7 @@ const bridge: MaruBridge = {
   runs,
   assistant,
   connection,
+  agentAppearance,
   approvals: {
     snapshot: () => ipcRenderer.invoke(APPROVALS_CHANNELS.snapshot),
     onChange: (listener) => {

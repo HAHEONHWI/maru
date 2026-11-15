@@ -2,11 +2,13 @@ import * as Dialog from '@radix-ui/react-dialog'
 import * as Switch from '@radix-ui/react-switch'
 import * as Tabs from '@radix-ui/react-tabs'
 import { useState } from 'react'
-import type { AttachmentInfo, Routine, Run, Session } from '../../shared/assistant'
+import type { Agent, AttachmentInfo, Routine, Run, Session } from '../../shared/assistant'
 import { ApprovalsBadge, ApprovalsSection } from '../approvals'
 import { RunsActivity, RunsPanel } from '../runs'
-import { Avatar } from './Avatar'
+import { useResolvedAppearance } from './agentAppearance'
+import { AgentAvatar } from './Avatar'
 import { useAssistant, useAssistantState, useNow, usePortalContainer } from './context'
+import { EditAgentDialog } from './EditAgentDialog'
 import {
   formatAge,
   formatAgo,
@@ -347,6 +349,32 @@ function Library({ state, now }: { state: AssistantState; now: number }) {
   )
 }
 
+function RailAgentHeader({ agent }: { agent: Agent }) {
+  const appearance = useResolvedAppearance(agent.id, agent.name)
+  const [editing, setEditing] = useState(false)
+  return (
+    <>
+      <AgentAvatar id={agent.id} name={agent.name} size="lg" />
+      <div className="rail-header-text">
+        <h2 className="rail-title">{appearance.displayName}</h2>
+        <p className="rail-subtitle" data-status={agent.status}>
+          <span className="status-dot" data-status={agent.status} />
+          {STATUS_LABELS[agent.status]}
+        </p>
+      </div>
+      <IconButton
+        label="Edit agent"
+        icon="settings"
+        iconSize={16}
+        onClick={() => setEditing(true)}
+      />
+      {editing && (
+        <EditAgentDialog key={agent.id} agent={agent} onClose={() => setEditing(false)} />
+      )}
+    </>
+  )
+}
+
 export function RightRail() {
   const { store, hasApprovals } = useAssistant()
   const state = useAssistantState()
@@ -361,21 +389,17 @@ export function RightRail() {
     <aside className="right-rail" aria-label="Agent activity">
       <header className="rail-header">
         {agent ? (
-          <Avatar id={agent.id} name={agent.name} emoji={agent.emoji} size="lg" />
+          <RailAgentHeader agent={agent} />
         ) : (
-          <span className="avatar" data-size="lg" data-glyph="icon">
-            <Icon name={briefings ? 'inbox' : 'bolt'} size={22} />
-          </span>
+          <>
+            <span className="avatar" data-size="lg" data-glyph="icon">
+              <Icon name={briefings ? 'inbox' : 'bolt'} size={22} />
+            </span>
+            <div className="rail-header-text">
+              <h2 className="rail-title">{briefings ? 'Briefings' : 'Activity'}</h2>
+            </div>
+          </>
         )}
-        <div className="rail-header-text">
-          <h2 className="rail-title">{agent?.name ?? (briefings ? 'Briefings' : 'Activity')}</h2>
-          {agent && (
-            <p className="rail-subtitle" data-status={agent.status}>
-              <span className="status-dot" data-status={agent.status} />
-              {STATUS_LABELS[agent.status]}
-            </p>
-          )}
-        </div>
         <IconButton
           label="Close activity"
           icon="close"
