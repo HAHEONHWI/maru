@@ -177,6 +177,27 @@ describe('loadConnectionConfig', () => {
     expect(JSON.stringify(views.mock.calls)).not.toContain(SAVED_TOKEN)
   })
 
+  it('keeps a token it cannot decrypt when saving a new URL', async () => {
+    const { config, file } = await setup()
+    await config.save({ url: REMOTE, token: { kind: 'replace', value: SAVED_TOKEN } })
+    const sealed = (JSON.parse(file.text ?? '{}') as { token: string }).token
+
+    const locked = (await setup({ file, secrets: fakeSecrets(false) })).config
+    expect(locked.current()).toMatchObject({ url: REMOTE, token: undefined })
+    expect(
+      await locked.save({ url: 'wss://other.example.com', token: { kind: 'keep' } }),
+    ).toMatchObject({
+      ok: true,
+    })
+    expect(JSON.parse(file.text ?? '{}')).toMatchObject({
+      url: 'wss://other.example.com',
+      token: sealed,
+    })
+
+    const unlocked = (await setup({ file })).config
+    expect(unlocked.current().token).toBe(SAVED_TOKEN)
+  })
+
   it('ignores a corrupt settings file', async () => {
     expect((await setup({ file: memoryFile('{ not json') })).config.current().source).toBe(
       'local-openclaw',

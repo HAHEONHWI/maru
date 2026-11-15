@@ -165,7 +165,11 @@ describe('assistant service', () => {
 
     expect(stale.closed).toBe(true)
     expect(h.bridges).toHaveLength(2)
-    expect(h.of('index').at(-1)?.index.connection).toEqual({ kind: 'connecting' })
+    expect(h.of('index').at(-1)?.index).toMatchObject({
+      connection: { kind: 'connecting' },
+      agents: [],
+      sessions: [],
+    })
     stale.status({ kind: 'paused', detailCode: 'AUTH_TOKEN_MISMATCH', reason: 'stale' })
     expect(h.of('index').at(-1)?.index.connection).toEqual({ kind: 'connecting' })
 

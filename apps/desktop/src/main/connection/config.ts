@@ -27,7 +27,8 @@ export type SettingsFile = {
   write(text: string): void
 }
 
-type Saved = { url: string; token: string | undefined }
+/** `sealed` keeps a stored token that could not be decrypted, so saving with "keep" does not erase it. */
+type Saved = { url: string; token: string | undefined; sealed?: string }
 
 export type ConnectionConfigDeps = {
   file: SettingsFile
@@ -116,14 +117,14 @@ async function loadSaved(deps: ConnectionConfigDeps, secure: boolean): Promise<S
   if (typeof stored.token !== 'string') return { url: stored.url, token: undefined }
   if (!secure) {
     deps.log?.('secure storage is unavailable, so the saved Gateway token cannot be read')
-    return { url: stored.url, token: undefined }
+    return { url: stored.url, token: undefined, sealed: stored.token }
   }
   try {
     const { result } = await deps.secrets.decryptStringAsync(Buffer.from(stored.token, 'base64'))
     return { url: stored.url, token: result }
   } catch {
     deps.log?.('the saved Gateway token could not be decrypted, so it is ignored')
-    return { url: stored.url, token: undefined }
+    return { url: stored.url, token: undefined, sealed: stored.token }
   }
 }
 
@@ -177,6 +178,7 @@ export async function loadConnectionConfig(deps: ConnectionConfigDeps): Promise<
       const next = draftConfig(draft)
       const urlError = gatewayUrlError(next.url)
       if (urlError) return { ok: false, error: urlError }
+      const sealed = draft.token.kind === 'keep' ? saved?.sealed : undefined
       if (next.token !== undefined && !secure) {
         return {
           ok: false,
@@ -189,7 +191,7 @@ export async function loadConnectionConfig(deps: ConnectionConfigDeps): Promise<
           url: next.url,
           token:
             next.token === undefined
-              ? null
+              ? (sealed ?? null)
               : (await deps.secrets.encryptStringAsync(next.token)).toString('base64'),
         }
         deps.file.write(`${JSON.stringify(stored, null, 2)}\n`)
@@ -199,9 +201,17 @@ export async function loadConnectionConfig(deps: ConnectionConfigDeps): Promise<
           error: `Could not save the connection: ${error instanceof Error ? error.message : String(error)}`,
         }
       }
-      saved = next
+      saved = sealed ? { ...next, sealed } : next
       status = INITIAL_STATUS
-      for (const listener of configListeners) listener()
+      for (const listener of configListeners) {
+        try {
+          listener()
+        } catch (error) {
+          deps.log?.(
+            `reconnect after save failed: ${error instanceof Error ? error.message : String(error)}`,
+          )
+        }
+      }
       emitView()
       return { ok: true, view: view() }
     },

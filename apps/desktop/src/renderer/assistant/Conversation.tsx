@@ -257,10 +257,20 @@ export function Conversation({ onOpenConnection }: { onOpenConnection(): void })
       : `new:${view?.kind === 'agent' ? view.agentId : ''}`
 
   let body
-  if (!view && state.index.connection.kind !== 'connected') {
+  if (
+    !view &&
+    state.index.connection.kind !== 'connected' &&
+    state.index.connection.kind !== 'connecting'
+  ) {
     body = <ConnectEmptyState onOpenConnection={onOpenConnection} />
   } else if (!view) {
-    body = <div className="center-note">No agents are configured on the Gateway.</div>
+    body = (
+      <div className="center-note">
+        {state.index.connection.kind === 'connected'
+          ? 'No agents are configured on the Gateway.'
+          : 'Connecting to the Gateway…'}
+      </div>
+    )
   } else if (inbox) {
     body = <BriefingInbox state={state} now={now} />
   } else if (!view.session || (transcript?.status === 'ready' && items.length === 0)) {

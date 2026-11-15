@@ -376,7 +376,10 @@ export function createAssistantService(deps: AssistantServiceDeps): AssistantSer
       live = null
       attempt = 0
       stale?.close().catch(() => undefined)
-      dispatch({ type: 'connection', connection: { kind: 'connecting' } })
+      state = initialState
+      openKey = null
+      messageKeys = new Set()
+      deps.emit({ type: 'index', index: toIndex(state) })
       connect()
     },
     async close() {

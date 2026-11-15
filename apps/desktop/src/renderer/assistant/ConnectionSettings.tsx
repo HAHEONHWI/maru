@@ -43,25 +43,31 @@ function Form({ api, view }: { api: ConnectionApi; view: ConnectionView }) {
   const draft: ConnectionDraft = { url, token }
   const disabled = busy !== null || urlError !== null || tokenIncomplete
 
-  const test = async () => {
-    setBusy('test')
-    setResult({ tone: 'pending', text: 'Testing…' })
-    setResult(testSummary(await api.test(draft)))
-    setBusy(null)
+  const run = async (kind: 'test' | 'save', action: () => Promise<Summary>) => {
+    setBusy(kind)
+    try {
+      setResult(await action())
+    } catch (error) {
+      setResult({ tone: 'error', text: error instanceof Error ? error.message : String(error) })
+    } finally {
+      setBusy(null)
+    }
   }
 
-  const save = async () => {
-    setBusy('save')
-    const saved = await api.save(draft)
-    setBusy(null)
-    if (!saved.ok) {
-      setResult({ tone: 'error', text: saved.error })
-      return
-    }
-    setUrl(saved.view.url)
-    setToken({ kind: 'keep' })
-    setResult({ tone: 'ok', text: 'Saved. Reconnecting with the new settings.' })
-  }
+  const test = () =>
+    run('test', async () => {
+      setResult({ tone: 'pending', text: 'Testing…' })
+      return testSummary(await api.test(draft))
+    })
+
+  const save = () =>
+    run('save', async () => {
+      const saved = await api.save(draft)
+      if (!saved.ok) return { tone: 'error', text: saved.error }
+      setUrl(saved.view.url)
+      setToken({ kind: 'keep' })
+      return { tone: 'ok', text: 'Saved. Reconnecting with the new settings.' }
+    })
 
   return (
     <>
