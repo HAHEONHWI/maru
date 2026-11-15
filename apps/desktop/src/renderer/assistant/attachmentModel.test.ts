@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { AttachmentInfo } from '../../shared/assistant'
-import { isImageMime, isPreviewable, previewImagesOf, toPreviewImage } from './attachments'
+import { isImageMime, isPreviewable, previewImagesOf, toPreviewImage } from './attachmentModel'
 
 const image: AttachmentInfo = {
   name: 'shot.png',

@@ -15,6 +15,7 @@
     "test": "npm run test --workspaces --if-present && npm run test:skills",
     "test:skills": "node --test skills/*/scripts/*.test.mjs",
     "build": "npm run build --workspaces --if-present",
+    "check:case-collisions": "node scripts/check-case-collisions.mjs",
     "notices": "node scripts/third-party-notices.mjs",
     "notices:check": "node scripts/third-party-notices.mjs --check",
     "dist:mac:dev": "npm run dist:mac:dev -w @chaeyn/maru-desktop"

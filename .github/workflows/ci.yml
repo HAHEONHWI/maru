@@ -41,6 +41,7 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run notices:check
+      - run: npm run check:case-collisions
       - run: npm run typecheck
       - run: npm run lint
       - run: npm test

@@ -1,6 +1,6 @@
 import * as Dialog from '@radix-ui/react-dialog'
 import { useEffect, useState } from 'react'
-import type { PreviewImage } from './attachments'
+import type { PreviewImage } from './attachmentModel'
 import { usePortalContainer } from './context'
 import { formatBytes } from './format'
 import { IconButton } from './ui'
