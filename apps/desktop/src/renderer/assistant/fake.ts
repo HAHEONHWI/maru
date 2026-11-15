@@ -387,6 +387,7 @@ function seedPriceCheck(start: number) {
 }
 
 function seedTranscripts(): Record<string, Message[]> {
+  const plan = msg('assistant', PLAN, at(1, 21, 13))
   return {
     'agent:chief:main': [
       msg(
@@ -394,8 +395,10 @@ function seedTranscripts(): Record<string, Message[]> {
         "Can you put together tomorrow's plan? Two deep-work blocks, and keep the afternoon light.",
         at(1, 21, 12),
       ),
-      msg('assistant', PLAN, at(1, 21, 13)),
-      msg('user', 'Yes, block it. Thanks!', at(1, 21, 15)),
+      plan,
+      msg('user', 'Yes, block it. Thanks!', at(1, 21, 15), {
+        replyTo: { id: plan.id, text: PLAN, sender: 'Chief of Staff' },
+      }),
       msg('assistant', 'Done. **16:00–18:00** is now marked as focus time.', at(1, 21, 15)),
       msg(
         'user',
@@ -512,6 +515,12 @@ export function createFakeAssistant(): AssistantApi {
     ...Object.fromEntries(demo.children.map((child) => [child.key, child.history])),
   }
   const timers = new Map<string, number[]>()
+  // Reactions per session, then per message id: emoji to count.
+  const reactions: Record<string, Record<string, Record<string, number>>> = {}
+  const chiefPlan = transcripts['agent:chief:main']?.[1]
+  if (chiefPlan) reactions['agent:chief:main'] = { [chiefPlan.id]: { '👍': 1 } }
+  const summaries = (counts: Record<string, number> = {}) =>
+    Object.entries(counts).map(([emoji, count]) => ({ emoji, count }))
   let subagents = demo.subagents
   let runs: Run[] = [
     demo.run,
@@ -644,9 +653,15 @@ export function createFakeAssistant(): AssistantApi {
     async readSession(sessionKey) {
       return transcripts[sessionKey] ?? []
     },
-    async send({ sessionKey, text, files }) {
+    async send({ sessionKey, text, files, replyToId, replaceId }) {
       const runId = `fake-run-${Date.now()}`
       const agentId = sessionKey.split(':')[1] ?? 'chief'
+      const history = transcripts[sessionKey] ?? []
+      const replaced = replaceId ? history.findIndex((message) => message.id === replaceId) : -1
+      if (replaceId && replaced < 0) return { ok: false, error: 'message entry not found' }
+      if (replaced >= 0) transcripts[sessionKey] = history.slice(0, replaced)
+      const quoted = replyToId ? history.find((message) => message.id === replyToId) : undefined
+      const agentName = agents.find((agent) => agent.id === agentId)?.name ?? null
       append(
         sessionKey,
         msg('user', text, Date.now(), {
@@ -655,6 +670,15 @@ export function createFakeAssistant(): AssistantApi {
             mimeType: file.mimeType,
             size: file.data.byteLength,
           })),
+          ...(replyToId
+            ? {
+                replyTo: {
+                  id: replyToId,
+                  text: quoted?.text ?? '',
+                  sender: quoted?.role === 'assistant' ? agentName : 'You',
+                },
+              }
+            : {}),
         }),
       )
       const title = text.split(/\s+/).slice(0, 5).join(' ') || 'New chat'
@@ -702,6 +726,21 @@ export function createFakeAssistant(): AssistantApi {
       if (subagent?.state === 'running') {
         setSubagent({ ...subagent, state: 'aborted', activity: 'Stopped', endedAt: Date.now() })
       }
+    },
+    async react({ sessionKey, messageId, emoji, remove }) {
+      const session = (reactions[sessionKey] ??= {})
+      const previous = session[messageId] ?? {}
+      const count = (previous[emoji] ?? 0) + (remove ? -1 : 1)
+      const counts = Object.fromEntries(
+        Object.entries({ ...previous, [emoji]: count }).filter(([, value]) => value > 0),
+      )
+      session[messageId] = counts
+      return { ok: true, reactions: summaries(counts) }
+    },
+    async listReactions(sessionKey) {
+      return Object.fromEntries(
+        Object.entries(reactions[sessionKey] ?? {}).map(([id, counts]) => [id, summaries(counts)]),
+      )
     },
     async setRoutineEnabled(id, enabled) {
       const current = routines.find((routine) => routine.id === id)

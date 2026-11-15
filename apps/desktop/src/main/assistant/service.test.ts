@@ -365,6 +365,116 @@ describe('assistant service', () => {
     })
   })
 
+  it('sends a reply with its Gateway id', async () => {
+    const h = harness()
+    await h.connect()
+
+    await h.service.send({ sessionKey: DESK, text: 'and Friday?', files: [], replyToId: 'd2' })
+
+    expect(h.sent('chat.send').map((r) => r.params)).toEqual([
+      {
+        sessionKey: DESK,
+        message: 'and Friday?',
+        idempotencyKey: expect.any(String),
+        replyToId: 'd2',
+      },
+    ])
+  })
+
+  it('rewinds before resending a replaced message with its old attachments', async () => {
+    const h = harness()
+    gateway['sessions.rewind'] = () => ({
+      editorText: 'earlier question',
+      editorAttachments: [{ mimeType: 'text/plain', data: 'aGk=' }],
+    })
+    await h.connect()
+
+    const result = await h.service.send({
+      sessionKey: DESK,
+      text: 'earlier question, edited',
+      files: [],
+      replaceId: 'd1',
+    })
+
+    expect(result).toEqual({ ok: true, runId: 'run-1' })
+    const methods = h.bridge().requests.map((r) => r.method)
+    expect(methods.indexOf('sessions.rewind')).toBeLessThan(methods.indexOf('chat.send'))
+    expect(h.sent('sessions.rewind').map((r) => r.params)).toEqual([
+      { sessionKey: DESK, entryId: 'd1' },
+    ])
+    expect(h.sent('chat.send')[0]?.params).toMatchObject({
+      message: 'earlier question, edited',
+      attachments: [{ mimeType: 'text/plain', content: 'aGk=', sizeBytes: 2 }],
+    })
+    delete gateway['sessions.rewind']
+  })
+
+  it('does not send when the rewind fails', async () => {
+    const h = harness()
+    gateway['sessions.rewind'] = () => {
+      throw new Error('entry is not a user message: d2')
+    }
+    await h.connect()
+
+    const result = await h.service.send({ sessionKey: DESK, text: 'x', files: [], replaceId: 'd2' })
+
+    expect(result).toEqual({
+      ok: false,
+      error: 'Couldn’t rewind the chat: entry is not a user message: d2',
+    })
+    expect(h.sent('chat.send')).toEqual([])
+    delete gateway['sessions.rewind']
+  })
+
+  it('sets and lists reactions through the Gateway', async () => {
+    const h = harness()
+    gateway['session.reactions.set'] = () => ({
+      messageId: 'd2',
+      reactions: [{ emoji: '👍', count: 1, identities: [{ id: 'p1' }] }],
+    })
+    gateway['session.reactions.list'] = () => ({
+      sessionId: 'x',
+      reactions: { d2: [{ emoji: '👍', count: 1, identities: [{ id: 'p1' }] }] },
+    })
+    await h.connect()
+
+    const set = await h.service.react({
+      sessionKey: DESK,
+      messageId: 'd2',
+      emoji: '👍',
+      remove: false,
+    })
+    const removed = await h.service.react({
+      sessionKey: DESK,
+      messageId: 'd2',
+      emoji: '👍',
+      remove: true,
+    })
+
+    expect(set).toEqual({ ok: true, reactions: [{ emoji: '👍', count: 1 }] })
+    expect(removed.ok).toBe(true)
+    expect(h.sent('session.reactions.set').map((r) => r.params)).toEqual([
+      { sessionKey: DESK, messageId: 'd2', emoji: '👍' },
+      { sessionKey: DESK, messageId: 'd2', emoji: '👍', remove: true },
+    ])
+    expect(await h.service.listReactions(DESK)).toEqual({ d2: [{ emoji: '👍', count: 1 }] })
+    delete gateway['session.reactions.set']
+    delete gateway['session.reactions.list']
+  })
+
+  it('reports a refused reaction', async () => {
+    const h = harness()
+    gateway['session.reactions.set'] = () => {
+      throw new Error('identified reaction author required')
+    }
+    await h.connect()
+
+    expect(
+      await h.service.react({ sessionKey: DESK, messageId: 'd2', emoji: '👍', remove: false }),
+    ).toEqual({ ok: false, error: 'identified reaction author required' })
+    delete gateway['session.reactions.set']
+  })
+
   it('rejects an oversize attachment without calling the Gateway', async () => {
     const h = harness()
     await h.connect()

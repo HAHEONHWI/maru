@@ -4,7 +4,7 @@ import { MEMORY_CHANNELS, type MemorySaveInput } from '../../shared/memory'
 import type { ConnectionConfig } from '../connection/config'
 import type { DeviceRegistry } from '../connection/device'
 import { openGatewayBridge } from '../connection/gateway'
-import { parseSendInput } from './parse'
+import { parseReactInput, parseSendInput } from './parse'
 import { createAssistantService, type AssistantService } from './service'
 import type { Notice } from './state'
 
@@ -107,6 +107,14 @@ export function startAssistant(
     typeof id === 'string'
       ? service.openRoutineSession(id)
       : { ok: false, error: 'Invalid routine id' },
+  )
+
+  ipcMain.handle(ASSISTANT_CHANNELS.react, (_event, raw: unknown) => {
+    const input = parseReactInput(raw)
+    return input ? service.react(input) : { ok: false, error: 'Invalid reaction' }
+  })
+  ipcMain.handle(ASSISTANT_CHANNELS.listReactions, (_event, sessionKey: unknown) =>
+    typeof sessionKey === 'string' && sessionKey !== '' ? service.listReactions(sessionKey) : {},
   )
 
   connection.onConfigChange(() => service.reconnect())
