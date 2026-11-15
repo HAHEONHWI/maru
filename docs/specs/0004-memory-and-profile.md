@@ -70,7 +70,8 @@
 9. 비공개 동등성 체크리스트로 빠진 항목을 확인해요.
 10. 레포 쪽에서는 `git status`가 깨끗한지, 개인 데이터 grep에 걸리는 게 없는지 확인해요.
 
-- OpenClaw Control UI의 **Import Memory**는 Codex, Claude Code, Hermes용이라 Grok 내보내기에는 쓰지 않아요. 변환 스크립트를 쓰면 레포 밖에 둬요.
+- OpenClaw Control UI의 **Import Memory**는 Codex, Claude Code, Hermes용이라 Grok 내보내기에는 쓰지 않아요.
+- 2~4단계와 루틴 제안, 비밀값 보고는 [`packages/memory-import`](../../packages/memory-import/README.md) CLI로 해요. 이 도구에는 데이터가 없고, 입력과 출력은 레포 밖 비공개 폴더에만 둬요. `~/.openclaw` 안에는 쓰지 않아요.
 
 ## 보안·승인
 
