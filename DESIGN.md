@@ -210,9 +210,9 @@ These do not change with the theme.
 
 | Token | Value |
 | --- | --- |
-| `--sidebar-width` | `272px` (default; user can drag 200–420 px, stored as `maru.sidebar-width`) |
+| `--sidebar-width` | `272px` |
 | `--sidebar-rail-width` | `64px` |
-| `--right-rail-width` | `320px` (default; user can drag 280–560 px, stored as `maru.right-rail-width`) |
+| `--right-rail-width` | `320px` |
 | `--column-width` | `720px` |
 | `--palette-width` | `600px` |
 | `--modal-width` | `760px` |
