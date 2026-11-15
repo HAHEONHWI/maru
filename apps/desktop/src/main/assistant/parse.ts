@@ -159,14 +159,63 @@ export function parseRoutines(raw: unknown): Routine[] {
   })
 }
 
+const OCTET_STREAM = 'application/octet-stream'
 const ATTACHMENT_BLOCKS = new Set(['image', 'file', 'document'])
+const MEDIA_NOTE = /^\[media attached(?: \d+\/\d+)?: (.*)\]$/
+const MEDIA_COUNT = /^\d+ files$/
+const INLINED_FILE = /<file name="[^"]*"[^>]*>[\s\S]*?<\/file>/g
 
 function readAttachment(block: Raw): AttachmentInfo {
   return {
     name: str(block.fileName) ?? str(block.name) ?? String(block.type),
-    mimeType: str(block.mimeType) ?? str(block.mediaType) ?? 'application/octet-stream',
+    mimeType: str(block.mimeType) ?? str(block.mediaType) ?? str(block.contentType) ?? OCTET_STREAM,
     size: num(block.sizeBytes) ?? 0,
   }
+}
+
+function basename(ref: string): string {
+  return ref.split('/').at(-1) || ref
+}
+
+function unquote(quoted: string): string {
+  try {
+    return JSON.parse(`"${quoted}"`) as string
+  } catch {
+    return quoted
+  }
+}
+
+function readStoredMedia(meta: Raw): Map<string, AttachmentInfo> {
+  const media = new Map<string, AttachmentInfo>()
+  for (const entry of Array.isArray(meta.media) ? meta.media.filter(isRecord) : []) {
+    const ref = str(entry.url) ?? str(entry.path)
+    if (ref)
+      media.set(ref, { ...readAttachment(entry), name: str(entry.fileName) ?? basename(ref) })
+  }
+  return media
+}
+
+// Transcripts store non-image files as media notes plus the extracted file body in the user text.
+function stripMediaNotes(text: string, media: Map<string, AttachmentInfo>): string {
+  const structured = new Set(media.keys())
+  const kept: string[] = []
+  for (const line of text.replace(INLINED_FILE, '').split('\n')) {
+    const note = MEDIA_NOTE.exec(line.trim())?.[1]
+    if (note === undefined) {
+      kept.push(line)
+      continue
+    }
+    const ref = note.split(/ \(| \| | "/)[0] ?? note
+    if (MEDIA_COUNT.test(note) || structured.has(ref)) continue
+    const quotedName = / "((?:[^"\\]|\\.)*)"$/.exec(note)?.[1]
+    const previous = media.get(ref)
+    media.set(ref, {
+      name: quotedName ? unquote(quotedName) : (previous?.name ?? basename(ref)),
+      mimeType: / \(([^)]+)\)/.exec(note)?.[1] ?? previous?.mimeType ?? OCTET_STREAM,
+      size: 0,
+    })
+  }
+  return kept.join('\n').trim()
 }
 
 export function parseMessage(raw: unknown, fallbackId: string | null = null): Message | null {
@@ -174,7 +223,7 @@ export function parseMessage(raw: unknown, fallbackId: string | null = null): Me
   const { role } = raw
   if (role !== 'user' && role !== 'assistant' && role !== 'system') return null
   const blocks = Array.isArray(raw.content) ? raw.content.filter(isRecord) : []
-  const text =
+  const content =
     typeof raw.content === 'string'
       ? raw.content
       : blocks
@@ -182,11 +231,14 @@ export function parseMessage(raw: unknown, fallbackId: string | null = null): Me
             block.type === 'text' && typeof block.text === 'string' ? [block.text] : [],
           )
           .join('')
-  const attachments = blocks
-    .filter((block) => ATTACHMENT_BLOCKS.has(String(block.type)))
-    .map(readAttachment)
-  if (text.trim() === '' && attachments.length === 0) return null
   const meta = isRecord(raw.__openclaw) ? raw.__openclaw : {}
+  const media = readStoredMedia(meta)
+  const text = role === 'user' ? stripMediaNotes(content, media) : content
+  const attachments = [
+    ...blocks.filter((block) => ATTACHMENT_BLOCKS.has(String(block.type))).map(readAttachment),
+    ...media.values(),
+  ]
+  if (text.trim() === '' && attachments.length === 0) return null
   const timestamp = num(raw.timestamp) ?? 0
   return {
     id: str(meta.id) ?? fallbackId ?? `${role}:${String(timestamp)}`,

@@ -3,6 +3,7 @@ import {
   parseAgentFrame,
   parseAgents,
   parseHistory,
+  parseMessage,
   parseRoutines,
   parseSendInput,
   parseSessionChange,
@@ -198,6 +199,63 @@ describe('parseHistory', () => {
       },
       { id: 'm6', role: 'assistant', text: 'it broke', timestamp: 6, attachments: [], error: true },
     ])
+  })
+})
+
+describe('parseMessage with stored files', () => {
+  it('turns Gateway media notes into attachments and hides the inlined file body', () => {
+    const stored = [
+      '[media attached: 2 files]',
+      '[media attached 1/2: media://inbound/notes---1a2b.txt (text/plain) "notes.txt"]',
+      '[media attached 2/2: media://inbound/plan---3c4d.pdf (application/pdf) "plan \\"v2\\".pdf"]',
+      'please summarize',
+      '[media attached: media://inbound/notes---1a2b.txt]',
+      '<file name="notes.txt" mime="text/plain">',
+      'secret body that the model reads',
+      '</file>',
+    ].join('\n')
+    expect(
+      parseMessage({ role: 'user', content: stored, timestamp: 1, __openclaw: { id: 'u1' } }),
+    ).toEqual({
+      id: 'u1',
+      role: 'user',
+      text: 'please summarize',
+      timestamp: 1,
+      attachments: [
+        { name: 'notes.txt', mimeType: 'text/plain', size: 0 },
+        { name: 'plan "v2".pdf', mimeType: 'application/pdf', size: 0 },
+      ],
+      error: false,
+    })
+  })
+
+  it('prefers the structured media list and does not count a file twice', () => {
+    const message = parseMessage({
+      role: 'user',
+      content: 'see file\n[media attached: media://inbound/a---1.txt (text/plain) "a.txt"]',
+      timestamp: 2,
+      __openclaw: {
+        id: 'u2',
+        media: [
+          {
+            url: 'media://inbound/a---1.txt',
+            contentType: 'text/plain',
+            kind: 'document',
+            fileName: 'a.txt',
+            sizeBytes: 21,
+          },
+        ],
+      },
+    })
+    expect(message).toMatchObject({
+      text: 'see file',
+      attachments: [{ name: 'a.txt', mimeType: 'text/plain', size: 21 }],
+    })
+  })
+
+  it('leaves assistant text that mentions a media note alone', () => {
+    const text = '[media attached: media://inbound/x.txt]'
+    expect(parseMessage({ role: 'assistant', content: text })?.text).toBe(text)
   })
 })
 
