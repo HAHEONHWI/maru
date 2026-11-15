@@ -12,7 +12,15 @@ function num(value: unknown): number | null {
   return typeof value === 'number' && Number.isFinite(value) ? value : null
 }
 
-const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'] as const
+const WEEKDAYS = [
+  'Sunday',
+  'Monday',
+  'Tuesday',
+  'Wednesday',
+  'Thursday',
+  'Friday',
+  'Saturday',
+] as const
 
 function parseDowToken(token: string): number | null {
   const lower = token.trim().toLowerCase()
@@ -52,14 +60,20 @@ function formatClock(hour: number, minute: number): string {
   return `${hour12}:${String(minute).padStart(2, '0')} ${suffix}`
 }
 
+function weekdayLabel(day: number): string | null {
+  const name = WEEKDAYS[day]
+  return name ? `${name}s` : null
+}
+
 function describeDow(days: number[]): string | null {
   const key = days.join(',')
   if (key === '1,2,3,4,5') return 'Weekdays'
   if (key === '0,6') return 'Weekends'
   if (days.length === 7) return 'Every day'
-  if (days.length === 1) return `${WEEKDAYS[days[0]!]!}s`
   if (days.length === 0) return null
-  return days.map((day) => `${WEEKDAYS[day]!}s`).join(', ')
+  const labels = days.map(weekdayLabel)
+  if (labels.some((label) => label === null)) return null
+  return labels.join(', ')
 }
 
 function formatCronExpr(expr: string, tz: string | null): string {

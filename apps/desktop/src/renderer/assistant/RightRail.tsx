@@ -1,7 +1,7 @@
 import * as Dialog from '@radix-ui/react-dialog'
 import * as Switch from '@radix-ui/react-switch'
 import * as Tabs from '@radix-ui/react-tabs'
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import type { AttachmentInfo, Routine, Run, Session } from '../../shared/assistant'
 import { ApprovalsBadge, ApprovalsSection } from '../approvals'
 import { RunsActivity, RunsPanel } from '../runs'
@@ -85,28 +85,22 @@ const LAST_STATUS_LABELS: Record<NonNullable<Routine['lastStatus']>, string> = {
 function RoutineRow({ routine, now }: { routine: Routine; now: number }) {
   const { store } = useAssistant()
   const container = usePortalContainer()
-  const [enabled, setEnabled] = useState(routine.enabled)
+  const [optimistic, setOptimistic] = useState<boolean | null>(null)
   const [pending, setPending] = useState(false)
   const [running, setRunning] = useState(false)
   const [confirmOpen, setConfirmOpen] = useState(false)
   const [error, setError] = useState<string | null>(null)
-
-  useEffect(() => {
-    setEnabled(routine.enabled)
-  }, [routine.enabled, routine.id])
+  const enabled = optimistic ?? routine.enabled
 
   const toggle = (next: boolean) => {
     if (pending) return
-    const previous = enabled
-    setEnabled(next)
+    setOptimistic(next)
     setPending(true)
     setError(null)
     void store.setRoutineEnabled(routine.id, next).then((result) => {
       setPending(false)
-      if (!result.ok) {
-        setEnabled(previous)
-        setError(result.error)
-      }
+      setOptimistic(null)
+      if (!result.ok) setError(result.error)
     })
   }
 
@@ -150,10 +144,7 @@ function RoutineRow({ routine, now }: { routine: Routine; now: number }) {
           </span>
         </button>
         <div className="routine-row-actions">
-          <Dialog.Root
-            open={confirmOpen}
-            onOpenChange={(open) => setConfirmOpen(open && !running)}
-          >
+          <Dialog.Root open={confirmOpen} onOpenChange={(open) => setConfirmOpen(open && !running)}>
             <Dialog.Trigger asChild>
               <button
                 type="button"

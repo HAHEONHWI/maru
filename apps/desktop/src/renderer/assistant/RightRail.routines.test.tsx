@@ -115,12 +115,10 @@ describe('Upcoming routines', () => {
   })
 
   it('toggles a routine optimistically and rolls back on error', async () => {
-    const setRoutineEnabled = vi
-      .fn()
-      .mockResolvedValueOnce({
-        ok: false as const,
-        error: 'Gateway denied cron.update: missing scope operator.admin (requires operator.admin)',
-      })
+    const setRoutineEnabled = vi.fn().mockResolvedValueOnce({
+      ok: false as const,
+      error: 'Gateway denied cron.update: missing scope operator.admin (requires operator.admin)',
+    })
     const api = stubApi({ setRoutineEnabled })
     await renderPanel(api)
 

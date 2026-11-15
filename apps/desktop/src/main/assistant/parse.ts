@@ -242,9 +242,7 @@ export function formatGatewayError(error: unknown, method: string): string {
     const missing = missingScope(failure)
     if (missing) {
       const needs =
-        missing.requiredScopes.length > 0
-          ? ` (requires ${missing.requiredScopes.join(', ')})`
-          : ''
+        missing.requiredScopes.length > 0 ? ` (requires ${missing.requiredScopes.join(', ')})` : ''
       return `Gateway denied ${method}: missing scope ${missing.missingScope}${needs}`
     }
     if (

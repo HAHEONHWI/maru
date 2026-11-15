@@ -84,7 +84,9 @@ const gateway: Record<string, (params: Record<string, unknown>) => unknown> = {
   }),
   'cron.update': () => ({ ok: true }),
   'cron.run': () => ({ ok: true }),
-  'cron.runs': () => ({ entries: [{ sessionKey: BRIEFING, jobId: 'job-1', ts: 1, action: 'finished' }] }),
+  'cron.runs': () => ({
+    entries: [{ sessionKey: BRIEFING, jobId: 'job-1', ts: 1, action: 'finished' }],
+  }),
   'chat.history': (params) => ({ messages: histories[String(params.sessionKey)] ?? [] }),
   'chat.send': () => ({ runId: 'run-1', status: 'started' }),
 }
@@ -678,8 +680,7 @@ describe('assistant service', () => {
 
     await expect(h.service.setRoutineEnabled('job-1', false)).resolves.toEqual({
       ok: false,
-      error:
-        'Gateway denied cron.update: missing scope operator.admin (requires operator.admin)',
+      error: 'Gateway denied cron.update: missing scope operator.admin (requires operator.admin)',
     })
   })
 
@@ -711,7 +712,7 @@ describe('assistant service', () => {
         { method: 'cron.runs', params: { id: 'job-1', scope: 'job', limit: 1 } },
       ])
     } finally {
-      gateway['cron.list'] = original!
+      if (original) gateway['cron.list'] = original
     }
   })
 })

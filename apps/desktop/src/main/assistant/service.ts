@@ -161,9 +161,7 @@ export function createAssistantService(deps: AssistantServiceDeps): AssistantSer
   }
 
   const refreshRoutines = async (gateway: GatewayBridge) => {
-    const routines = parseRoutines(
-      await gateway.request('cron.list', { includeDisabled: true }),
-    )
+    const routines = parseRoutines(await gateway.request('cron.list', { includeDisabled: true }))
     dispatch({ type: 'routines-loaded', routines })
     return routines
   }

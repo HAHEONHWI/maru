@@ -558,9 +558,7 @@ describe('formatGatewayError', () => {
         },
         'cron.update',
       ),
-    ).toBe(
-      'Gateway denied cron.update: missing scope operator.admin (requires operator.admin)',
-    )
+    ).toBe('Gateway denied cron.update: missing scope operator.admin (requires operator.admin)')
   })
 
   it('falls back to the legacy missing-scope message shape', () => {

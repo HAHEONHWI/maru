@@ -52,9 +52,7 @@ export type Routine = {
 
 export type RoutineActionResult = { ok: true } | { ok: false; error: string }
 
-export type OpenRoutineResult =
-  | { ok: true; sessionKey: string }
-  | { ok: false; error: string }
+export type OpenRoutineResult = { ok: true; sessionKey: string } | { ok: false; error: string }
 
 export type AssistantIndex = {
   connection: ConnectionState
