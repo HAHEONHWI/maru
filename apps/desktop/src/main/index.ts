@@ -5,6 +5,8 @@ import type { ConnectionState } from '../shared/assistant'
 import { gatewayUrlError, type TestResult } from '../shared/connection'
 import { describeProblem } from '../shared/problems'
 import { registerRuns } from './runs'
+import { registerAgentAppearanceIpc } from './agent-appearance/ipc'
+import { createAgentAppearanceStore } from './agent-appearance/store'
 import { startAssistant } from './assistant/ipc'
 import { startApprovals } from './approvals/connect'
 import { BUILD_COMMIT } from './build-info'
@@ -204,6 +206,12 @@ async function runApp(): Promise<void> {
     },
   })
   app.on('will-quit', stopConnectionIpc)
+  const stopAppearanceIpc = registerAgentAppearanceIpc({
+    ipc: ipcMain,
+    store: createAgentAppearanceStore(join(userData, 'agent-appearance.json')),
+    getWindow: () => mainWindow,
+  })
+  app.on('will-quit', stopAppearanceIpc)
   createMainWindow()
   const assistant = startAssistant(() => mainWindow, connection, devices)
   app.on('before-quit', () => void assistant.close())

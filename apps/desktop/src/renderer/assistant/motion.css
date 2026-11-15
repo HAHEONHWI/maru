@@ -13,6 +13,7 @@
 .right-rail {
   overflow: hidden;
   transition:
+    width var(--duration) var(--easing-standard),
     transform var(--duration-slow) var(--easing-emphasized),
     margin-inline-end var(--duration-slow) var(--easing-emphasized),
     opacity var(--duration) var(--easing-standard),
