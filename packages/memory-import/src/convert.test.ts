@@ -1,0 +1,101 @@
+import { describe, expect, it } from "vitest";
+import { convert, toDirective } from "./convert.js";
+import { parseExport, ExportFormatError } from "./export.js";
+import { render } from "./render.js";
+import { FAKE_PASSWORD, FAKE_TOKEN, syntheticExport } from "./fixture.test-util.js";
+
+function run() {
+  const exports = Object.entries(syntheticExport()).map(([file, raw]) => parseExport(file, raw));
+  const conversion = convert(exports);
+  return { conversion, files: render(conversion) };
+}
+
+describe("convert", () => {
+  it("writes USER.md directives in imperative form with observed and status lines", () => {
+    const user = run().files.get("USER.md") ?? "";
+    expect(user).toContain("- Address the user as 'Captain'.\n  <!-- observed: 2030-01-01 | status: active -->");
+    expect(user).toContain("- Use Etc/UTC as the user's time zone.\n  <!-- observed: unknown | status: active -->");
+    expect(user).toContain("- Communicate with the user in English.");
+    expect(user).not.toContain("hostname");
+  });
+
+  it("merges duplicate facts across bots and keeps the latest observation", () => {
+    const { conversion, files } = run();
+    const short = conversion.directives.filter((d) => /short replies/i.test(d.text));
+    expect(short).toHaveLength(1);
+    expect(short[0]?.observed).toBe("2030-02-01");
+    expect(files.get("USER.md")).toContain("<!-- from: Alpha, Beta -->");
+  });
+
+  it("routes non-profile facts to the owning agent's MEMORY.md with an as-of date", () => {
+    const { files } = run();
+    expect(files.get("agents/alpha/MEMORY.md")).toContain("- The user's laptop hostname is test-laptop.local. (2030-01-01)");
+    expect(files.get("agents/alpha/MEMORY.md")).toContain("staging server named test-box. (2030-01-02)");
+    expect(files.get("agents/beta/MEMORY.md")).toContain("staging server named test-box. (date unknown)");
+  });
+
+  it("sends journal entries to dated journal files of the named agent", () => {
+    const { files } = run();
+    expect(files.get("agents/alpha/memory/2030-01-03.md")).toContain("- imported: Ran the nightly sync, exit 0.");
+    expect(files.get("agents/alpha/memory/2030-01-05.md")).toContain("- imported: Shipped the demo build.");
+    expect(files.get("agents/alpha/MEMORY.md")).not.toContain("nightly sync");
+  });
+
+  it("drops secret-bearing entries and reports only file and field", () => {
+    const { conversion, files } = run();
+    const all = [...files.values()].join("\n");
+    expect(all).not.toContain(FAKE_TOKEN);
+    expect(all).not.toContain(FAKE_PASSWORD);
+    expect(all).not.toContain("deploy token");
+    const report = files.get("redactions.md") ?? "";
+    expect(report).toContain("| export-alpha-part1.json | bots[0].memories[2] | assigned-credential, openai-style-key |");
+    expect(report).toContain("| export-alpha-part1.json | bots[0].apps[0].mcp_url |");
+    expect(report).toContain("| export-alpha-part1.json | bots[0].routines[3].instruction | assigned-credential |");
+    expect(conversion.counts.droppedForSecrets).toBe(1);
+  });
+
+  it("proposes an OpenClaw automation per routine without creating anything", () => {
+    const report = run().files.get("skills-and-routines.md") ?? "";
+    expect(report).toContain(
+      "`openclaw cron add --name 'Morning brief' --agent alpha --cron '0 8 * * 1-5' --tz Asia/Seoul --session isolated --message 'Send the morning brief.'`",
+    );
+    expect(report).toMatch(/--name 'Old digest' .* --disabled`/);
+    expect(report).toContain("openclaw webhooks gmail");
+    expect(report).toContain("- Prompt summary: withheld, the instruction contains a secret");
+    expect(report).toContain("manual review: unknown trigger 'carrier-pigeon'");
+  });
+
+  it("deduplicates skills across bots and split files", () => {
+    const { conversion } = run();
+    expect(conversion.skills).toEqual([{ name: "summarize", description: "Summarize a thread.", agents: ["alpha", "beta"], copies: 3 }]);
+  });
+
+  it("counts inputs and outputs", () => {
+    expect(run().conversion.counts).toMatchObject({
+      files: 3,
+      bots: 2,
+      input: { memories: 4, userFacts: 7, routines: 5, skillEntries: 3 },
+      directives: 4,
+      facts: 3,
+      journal: 2,
+      routines: 5,
+      uniqueSkills: 1,
+    });
+  });
+});
+
+describe("toDirective", () => {
+  it("keeps the original wording when no rephrase rule matches", () => {
+    expect(toDirective("The user prefers PDFs over HWP files.")).toBe("Honor this preference: The user prefers PDFs over HWP files.");
+    expect(toDirective("The user's full name is Test Person")).toBe("Remember this about the user: The user's full name is Test Person.");
+  });
+});
+
+describe("parseExport", () => {
+  it("rejects files that are not Grok bot exports", () => {
+    expect(() => parseExport("x.json", { format: "other", version: 1 })).toThrow(ExportFormatError);
+    expect(() => parseExport("x.json", { format: "grok-bot-export", version: 1, bots: [{ name: "A", memories: [1] }] })).toThrow(
+      "bots[0].memories[0] must be a string",
+    );
+  });
+});
