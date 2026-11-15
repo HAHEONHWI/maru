@@ -1,5 +1,6 @@
 import { app, BrowserWindow, session, shell } from 'electron'
 import { join } from 'node:path'
+import { registerRuns } from './runs'
 import { mainWindowOptions } from './window'
 
 function createMainWindow(): void {
@@ -12,6 +13,10 @@ function createMainWindow(): void {
     return { action: 'deny' }
   })
   window.webContents.on('will-navigate', (event) => event.preventDefault())
+
+  const disposeRuns = registerRuns(window)
+  window.on('closed', disposeRuns)
+  app.once('before-quit', disposeRuns)
 
   const devServerUrl = process.env['ELECTRON_RENDERER_URL']
   if (!app.isPackaged && devServerUrl) {

@@ -1,3 +1,5 @@
+import type { RunsApi } from './runs'
+
 export interface MaruBridge {
   readonly platform: string
   readonly versions: {
@@ -5,4 +7,5 @@ export interface MaruBridge {
     readonly chrome: string
     readonly node: string
   }
+  readonly runs: RunsApi
 }
