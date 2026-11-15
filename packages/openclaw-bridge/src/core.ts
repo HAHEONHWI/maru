@@ -46,11 +46,20 @@ export type PairingRequest = {
   requestedScopes: readonly string[];
 };
 
+/** What the failed connect attempt reported before its socket closed. */
+export type ConnectFailure = {
+  message: string;
+  /** The error's `code`, such as `ENOTFOUND`, `ECONNREFUSED`, or `CERT_HAS_EXPIRED`. */
+  code: string | null;
+  /** The HTTP status when a proxy or Gateway rejected the WebSocket upgrade. */
+  httpStatus: number | null;
+};
+
 export type BridgeStatus =
   | { kind: "idle" }
   | { kind: "connecting" }
   | { kind: "connected"; scopes: readonly string[]; serverVersion: string }
-  | { kind: "reconnecting"; code: number; reason: string }
+  | { kind: "reconnecting"; code: number; reason: string; failure: ConnectFailure | null }
   | { kind: "pairing-required"; pairing: PairingRequest }
   | { kind: "paused"; detailCode: string | null; reason: string }
   | { kind: "stopped" };
@@ -58,7 +67,7 @@ export type BridgeStatus =
 export type StatusSignal =
   | { type: "start" }
   | { type: "hello"; scopes: readonly string[]; serverVersion: string }
-  | { type: "close"; code: number; reason: string }
+  | { type: "close"; code: number; reason: string; failure: ConnectFailure | null }
   | { type: "pairing-required"; pairing: PairingRequest }
   | { type: "paused"; detailCode: string | null; reason: string }
   | { type: "stop" };
@@ -74,7 +83,7 @@ export function reduceStatus(status: BridgeStatus, signal: StatusSignal): Bridge
       return status.kind === "connected" ||
         status.kind === "connecting" ||
         status.kind === "reconnecting"
-        ? { kind: "reconnecting", code: signal.code, reason: signal.reason }
+        ? { kind: "reconnecting", code: signal.code, reason: signal.reason, failure: signal.failure }
         : status;
     case "pairing-required":
       return { kind: "pairing-required", pairing: signal.pairing };
@@ -192,8 +201,22 @@ export type Bridge = {
   onEvent(listener: (event: EventFrame) => void): () => void;
 };
 
+const FAILURE_MESSAGE_LIMIT = 300;
+
+export function describeConnectFailure(error: unknown): ConnectFailure {
+  const fields = (error ?? {}) as { message?: unknown; code?: unknown; details?: unknown };
+  const details = (fields.details ?? {}) as { httpStatus?: unknown };
+  const message = typeof fields.message === "string" ? fields.message : String(error);
+  return {
+    message: message.length > FAILURE_MESSAGE_LIMIT ? `${message.slice(0, FAILURE_MESSAGE_LIMIT - 1)}…` : message,
+    code: typeof fields.code === "string" ? fields.code : null,
+    httpStatus: typeof details.httpStatus === "number" ? details.httpStatus : null,
+  };
+}
+
 export function createBridge(factory: TransportFactory): Bridge {
   let status: BridgeStatus = { kind: "idle" };
+  let lastFailure: ConnectFailure | null = null;
   const statusListeners = new Set<(status: BridgeStatus) => void>();
   const eventListeners = new Set<(event: EventFrame) => void>();
   const activeReplies = new Set<ReplyCollector>();
@@ -207,6 +230,7 @@ export function createBridge(factory: TransportFactory): Bridge {
 
   const transport = factory({
     hello: (hello) => {
+      lastFailure = null;
       dispatch({
         type: "hello",
         scopes: hello.auth.scopes,
@@ -217,9 +241,12 @@ export function createBridge(factory: TransportFactory): Bridge {
       for (const listener of eventListeners) listener(event);
     },
     close: (code, reason) => {
-      dispatch({ type: "close", code, reason });
+      const failure = lastFailure;
+      lastFailure = null;
+      dispatch({ type: "close", code, reason, failure });
     },
     connectError: (error) => {
+      lastFailure = describeConnectFailure(error);
       const pairing = readPairingConnectErrorDetails(
         (error as { details?: unknown }).details,
       );
