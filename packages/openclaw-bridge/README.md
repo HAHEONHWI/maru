@@ -1,13 +1,13 @@
 # @chaeyn/maru-openclaw-bridge
 
 Typed bridge from Maru clients to the OpenClaw Gateway. It wraps the published
-`@openclaw/gateway-client` package and exposes five operations:
+`@openclaw/gateway-client` package and exposes these operations:
 
 - connect, with the client's built-in reconnect backoff (1 s to 30 s)
 - device pairing and device-token auth
 - send a message to a session
 - stream the assistant reply
-- list pending approvals and resolve one
+- list pending approvals, watch approval events, and resolve one
 
 The bridge pins `@openclaw/gateway-client` and `@openclaw/gateway-protocol` to
 the exact version recorded in [`docs/openclaw-compat.md`](../../docs/openclaw-compat.md).
@@ -54,10 +54,24 @@ if (approvals[0]) {
   await bridge.resolveApproval({ id: approvals[0].id, kind: approvals[0].kind, decision: "deny" });
 }
 
+const stopWatching = bridge.onApproval((event) => {
+  if (event.type === "requested") console.log(event.approval.agentId, event.approval.title);
+  else console.log(event.id, event.decision);
+});
+
 await bridge.close();
 ```
 
 `reply.text()` resolves with the final text. It rejects with `ReplyFailedError` when the run errors or is aborted.
+
+### Approvals
+
+`listApprovals()` and `onApproval()` return the same `PendingApproval` shape for exec and plugin
+approvals: `title` (the exact command text for exec), `agentId`, `sessionKey`, `detail`, `target`
+(working directory for exec, tool or plugin for plugin), `severity`, `createdAtMs`, and `expiresAtMs`.
+The exec request `env` is never copied out. `onApproval()` emits `requested` with the approval and
+`resolved` with `id`, `kind`, and `decision`. The Gateway sends no event when an exec or plugin
+approval expires, so clients drop it at `expiresAtMs`.
 
 ### Status
 

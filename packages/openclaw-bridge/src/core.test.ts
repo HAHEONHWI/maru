@@ -5,6 +5,7 @@ import {
   PairingRequiredError,
   ReplyFailedError,
   createBridge,
+  type ApprovalEvent,
   type BridgeStatus,
   type GatewayTransport,
   type ReplyEvent,
@@ -288,11 +289,27 @@ describe("approvals", () => {
         { id: "p1", request: { title: "Send email to team", description: "…" }, createdAtMs: 10, expiresAtMs: 60 },
       ],
     });
-    expect(await t.bridge.listApprovals()).toEqual([
+    expect(
+      (await t.bridge.listApprovals()).map(({ id, kind, title, createdAtMs, expiresAtMs }) => ({
+        id,
+        kind,
+        title,
+        createdAtMs,
+        expiresAtMs,
+      })),
+    ).toEqual([
       { id: "e2", kind: "exec", title: "git push", createdAtMs: 5, expiresAtMs: 50 },
       { id: "p1", kind: "plugin", title: "Send email to team", createdAtMs: 10, expiresAtMs: 60 },
       { id: "e1", kind: "exec", title: "rm -rf build", createdAtMs: 20, expiresAtMs: 99 },
     ]);
+  });
+
+  it("lists who asked, the target, and the detail of each approval", async () => {
+    const t = mockTransport({
+      "exec.approval.list": [{ id: "e1", request: execRequest, createdAtMs: 1, expiresAtMs: 2 }],
+      "plugin.approval.list": [{ id: "p1", request: pluginRequest, createdAtMs: 3, expiresAtMs: 4 }],
+    });
+    expect(await t.bridge.listApprovals()).toEqual([execApproval, pluginApproval]);
   });
 
   it("returns an empty list when nothing is pending", async () => {
@@ -308,5 +325,144 @@ describe("approvals", () => {
     expect(t.calls).toEqual([
       { method: "approval.resolve", params: { id: "p1", kind: "plugin", decision: "deny" } },
     ]);
+  });
+});
+
+const execRequest = {
+  command: "npm test",
+  commandArgv: ["npm", "test"],
+  env: { TEST_SECRET: "synthetic-value" },
+  cwd: "/tmp/project",
+  host: "gateway",
+  warningText: "Runs outside the workspace allowlist",
+  systemRunPlan: {
+    commandText: "npm test",
+    cwd: "/tmp/plan",
+    agentId: "test-agent",
+    sessionKey: "agent:test-agent:main",
+  },
+};
+
+const execApproval = {
+  id: "e1",
+  kind: "exec",
+  title: "npm test",
+  agentId: "test-agent",
+  sessionKey: "agent:test-agent:main",
+  detail: "Runs outside the workspace allowlist",
+  target: "/tmp/project",
+  severity: null,
+  createdAtMs: 1,
+  expiresAtMs: 2,
+};
+
+const pluginRequest = {
+  pluginId: "test-plugin",
+  title: "Send a message",
+  description: "Posts to the test channel",
+  detail: "Hello from the test",
+  severity: "high",
+  toolName: "message_send",
+  agentId: "test-agent",
+  sessionKey: "agent:test-agent:main",
+};
+
+const pluginApproval = {
+  id: "p1",
+  kind: "plugin",
+  title: "Send a message",
+  agentId: "test-agent",
+  sessionKey: "agent:test-agent:main",
+  detail: "Posts to the test channel\n\nHello from the test",
+  target: "message_send",
+  severity: "high",
+  createdAtMs: 3,
+  expiresAtMs: 4,
+};
+
+const frame = (event: string, payload: unknown): EventFrame => ({ type: "event", event, payload });
+
+describe("onApproval", () => {
+  it("emits requested exec and plugin approvals without the request env", () => {
+    const t = mockTransport();
+    const events: ApprovalEvent[] = [];
+    t.bridge.onApproval((event) => events.push(event));
+    t.sink.event(
+      frame("exec.approval.requested", { id: "e1", request: execRequest, createdAtMs: 1, expiresAtMs: 2 }),
+    );
+    t.sink.event(
+      frame("plugin.approval.requested", {
+        approvalKind: "plugin",
+        id: "p1",
+        request: pluginRequest,
+        createdAtMs: 3,
+        expiresAtMs: 4,
+      }),
+    );
+    expect(events).toEqual([
+      { type: "requested", approval: execApproval },
+      { type: "requested", approval: pluginApproval },
+    ]);
+    expect(JSON.stringify(events)).not.toContain("synthetic-value");
+  });
+
+  it("falls back to the run plan for the session and working directory", () => {
+    const t = mockTransport();
+    const events: ApprovalEvent[] = [];
+    t.bridge.onApproval((event) => events.push(event));
+    t.sink.event(
+      frame("exec.approval.requested", {
+        id: "e2",
+        request: { systemRunPlan: execRequest.systemRunPlan },
+        createdAtMs: 1,
+        expiresAtMs: 2,
+      }),
+    );
+    expect(events).toEqual([
+      {
+        type: "requested",
+        approval: {
+          ...execApproval,
+          id: "e2",
+          detail: null,
+          target: "/tmp/plan",
+        },
+      },
+    ]);
+  });
+
+  it("emits resolved decisions with the approval kind", () => {
+    const t = mockTransport();
+    const events: ApprovalEvent[] = [];
+    t.bridge.onApproval((event) => events.push(event));
+    const resolved = { resolvedBy: "test-client", ts: 5, request: {} };
+    t.sink.event(frame("exec.approval.resolved", { id: "e1", decision: "allow-once", ...resolved }));
+    t.sink.event(frame("plugin.approval.resolved", { id: "p1", decision: "deny", ...resolved }));
+    expect(events).toEqual([
+      { type: "resolved", id: "e1", kind: "exec", decision: "allow-once" },
+      { type: "resolved", id: "p1", kind: "plugin", decision: "deny" },
+    ]);
+  });
+
+  it("ignores malformed payloads and unrelated events", () => {
+    const t = mockTransport();
+    const events: ApprovalEvent[] = [];
+    t.bridge.onApproval((event) => events.push(event));
+    t.sink.event(frame("exec.approval.requested", { request: execRequest }));
+    t.sink.event(frame("plugin.approval.requested", null));
+    t.sink.event(frame("exec.approval.resolved", { id: "e1", decision: "maybe" }));
+    t.sink.event(frame("plugin.approval.resolved", { decision: "deny" }));
+    t.sink.event(frame("chat", { id: "e1", decision: "deny" }));
+    t.sink.event(frame("constructor", { id: "e1", decision: "deny" }));
+    expect(events).toEqual([]);
+  });
+
+  it("stops delivering after unsubscribe", () => {
+    const t = mockTransport();
+    const events: ApprovalEvent[] = [];
+    const off = t.bridge.onApproval((event) => events.push(event));
+    off();
+    t.sink.event(frame("exec.approval.resolved", { id: "e1", decision: "deny" }));
+    expect(events).toEqual([]);
   });
 });
