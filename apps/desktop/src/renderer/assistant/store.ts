@@ -1,0 +1,528 @@
+import type {
+  Agent,
+  AssistantApi,
+  AssistantIndex,
+  AssistantPush,
+  Message,
+  OutgoingFile,
+  Run,
+  Session,
+} from '../../shared/assistant'
+import {
+  buildTimeline,
+  firstUnreadId,
+  type Delivery,
+  type TimelineEntry,
+  type TimelineItem,
+} from './timeline'
+
+/** Where the NEW divider goes, frozen when an unread session is opened. */
+export type UnreadMark =
+  | { kind: 'none' }
+  | { kind: 'pending'; lastReadAt: number | null }
+  | { kind: 'at'; messageId: string }
+
+/** A draft session has a minted key but does not exist on the Gateway until its first send succeeds. */
+export type OpenSession =
+  { kind: 'existing'; key: string; unread: UnreadMark } | { kind: 'draft'; key: string }
+
+/** A null session is a new, empty chat (agent) or the inbox list (briefings). */
+export type View =
+  | { kind: 'agent'; agentId: string; session: OpenSession | null }
+  | { kind: 'briefings'; session: OpenSession | null }
+
+export type Transcript =
+  | { status: 'loading' }
+  | { status: 'ready'; messages: Message[] }
+  | { status: 'failed'; error: string }
+
+export type AssistantState = {
+  index: AssistantIndex
+  runs: Record<string, Run>
+  /** sessionKey to the runId whose draft the conversation shows. */
+  streaming: Record<string, string>
+  transcripts: Record<string, Transcript>
+  outbox: Record<string, TimelineEntry[]>
+  /** Newest message timestamp the user saw, per session, recorded on leaving it. */
+  readAt: Record<string, number>
+  view: View | null
+}
+
+export type LocalEvent =
+  | { type: 'snapshot'; index: AssistantIndex; runs: Run[] }
+  | { type: 'snapshot-failed'; error: string }
+  | { type: 'select-agent'; agentId: string }
+  | { type: 'select-briefings' }
+  | { type: 'select-session'; sessionKey: string }
+  | { type: 'new-chat'; agentId: string }
+  | { type: 'transcript'; sessionKey: string; transcript: Transcript }
+  | { type: 'outbox-add'; sessionKey: string; message: Message }
+  | { type: 'outbox-settled'; sessionKey: string; messageId: string; delivery: Delivery }
+
+export type StoreEvent = AssistantPush | LocalEvent
+
+const MAX_FINISHED_RUNS = 50
+
+export const initialState: AssistantState = {
+  index: { connection: { kind: 'connecting' }, agents: [], sessions: [], routines: [] },
+  runs: {},
+  streaming: {},
+  transcripts: {},
+  outbox: {},
+  readAt: {},
+  view: null,
+}
+
+function byNewest(a: Session, b: Session): number {
+  return b.updatedAt - a.updatedAt
+}
+
+function omit<T>(record: Record<string, T>, key: string): Record<string, T> {
+  if (!(key in record)) return record
+  return Object.fromEntries(Object.entries(record).filter(([candidate]) => candidate !== key))
+}
+
+function upsertMessages(existing: Message[], incoming: Message[]): Message[] {
+  const byId = new Map(existing.map((message) => [message.id, message]))
+  for (const message of incoming) byId.set(message.id, message)
+  return [...byId.values()].sort((a, b) => a.timestamp - b.timestamp)
+}
+
+/** Drops optimistic user messages once the Gateway echoes the same text back. */
+function reconcileOutbox(
+  outbox: AssistantState['outbox'],
+  sessionKey: string,
+  incoming: Message[],
+): AssistantState['outbox'] {
+  const pending = outbox[sessionKey]
+  if (!pending?.length) return outbox
+  const remaining = [...pending]
+  for (const message of incoming) {
+    if (message.role !== 'user') continue
+    const match = remaining.findIndex(
+      (entry) => entry.delivery.state !== 'failed' && entry.message.text === message.text,
+    )
+    if (match >= 0) remaining.splice(match, 1)
+  }
+  if (remaining.length === pending.length) return outbox
+  return remaining.length ? { ...outbox, [sessionKey]: remaining } : omit(outbox, sessionKey)
+}
+
+function pruneRuns(runs: Record<string, Run>): Record<string, Run> {
+  const finished = Object.values(runs).filter((run) => run.state !== 'running')
+  if (finished.length <= MAX_FINISHED_RUNS) return runs
+  const stale = new Set(
+    finished
+      .sort((a, b) => (b.endedAt ?? b.startedAt) - (a.endedAt ?? a.startedAt))
+      .slice(MAX_FINISHED_RUNS)
+      .map((run) => run.runId),
+  )
+  return Object.fromEntries(Object.entries(runs).filter(([runId]) => !stale.has(runId)))
+}
+
+function applyRun(state: AssistantState, run: Run): AssistantState {
+  const runs = pruneRuns({ ...state.runs, [run.runId]: run })
+  let streaming = state.streaming
+  if (run.state === 'running') streaming = { ...streaming, [run.sessionKey]: run.runId }
+  else if (streaming[run.sessionKey] === run.runId) streaming = omit(streaming, run.sessionKey)
+  return { ...state, runs, streaming }
+}
+
+function resolveMark(mark: UnreadMark, transcript: Transcript | undefined): UnreadMark {
+  if (mark.kind !== 'pending' || transcript?.status !== 'ready') return mark
+  const messageId = firstUnreadId(transcript.messages, mark.lastReadAt)
+  return messageId ? { kind: 'at', messageId } : { kind: 'none' }
+}
+
+function openExisting(state: AssistantState, session: Session): OpenSession {
+  const mark: UnreadMark = session.unread
+    ? { kind: 'pending', lastReadAt: state.readAt[session.key] ?? null }
+    : { kind: 'none' }
+  return {
+    kind: 'existing',
+    key: session.key,
+    unread: resolveMark(mark, state.transcripts[session.key]),
+  }
+}
+
+function latestSession(state: AssistantState, agentId: string): Session | undefined {
+  return selectAgentSessions(state, agentId)[0]
+}
+
+function agentView(state: AssistantState, agentId: string): View {
+  const session = latestSession(state, agentId)
+  return { kind: 'agent', agentId, session: session ? openExisting(state, session) : null }
+}
+
+function defaultView(state: AssistantState): View | null {
+  const agent = state.index.agents.find((candidate) => candidate.isDefault) ?? state.index.agents[0]
+  return agent ? agentView(state, agent.id) : null
+}
+
+function agentIdFromKey(sessionKey: string): string | null {
+  return /^agent:([^:]+):/.exec(sessionKey)?.[1] ?? null
+}
+
+function sessionView(state: AssistantState, sessionKey: string): View | null {
+  const session = state.index.sessions.find((candidate) => candidate.key === sessionKey)
+  if (session) {
+    const open = openExisting(state, session)
+    return session.briefing
+      ? { kind: 'briefings', session: open }
+      : { kind: 'agent', agentId: session.agentId, session: open }
+  }
+  const agentId = agentIdFromKey(sessionKey)
+  if (!agentId) return state.view
+  return {
+    kind: 'agent',
+    agentId,
+    session: { kind: 'existing', key: sessionKey, unread: { kind: 'none' } },
+  }
+}
+
+function withView(state: AssistantState, view: View | null): AssistantState {
+  const leaving = state.view?.session
+  let { readAt, transcripts } = state
+  if (leaving && leaving.key !== view?.session?.key) {
+    const transcript = transcripts[leaving.key]
+    const newest = transcript?.status === 'ready' ? transcript.messages.at(-1) : undefined
+    if (newest) readAt = { ...readAt, [leaving.key]: newest.timestamp }
+  }
+  const entering = view?.session
+  if (entering && !transcripts[entering.key]) {
+    transcripts = {
+      ...transcripts,
+      [entering.key]:
+        entering.kind === 'draft' ? { status: 'ready', messages: [] } : { status: 'loading' },
+    }
+  }
+  return { ...state, view, readAt, transcripts }
+}
+
+function mapViewSession(
+  view: View | null,
+  map: (session: OpenSession) => OpenSession,
+): View | null {
+  if (!view?.session) return view
+  const session = map(view.session)
+  return session === view.session ? view : { ...view, session }
+}
+
+function indexWithConnection(state: AssistantState, error: string): AssistantIndex {
+  return { ...state.index, connection: { kind: 'unavailable', reason: error } }
+}
+
+export function applyPush(state: AssistantState, event: StoreEvent): AssistantState {
+  switch (event.type) {
+    case 'index': {
+      const next = { ...state, index: event.index }
+      return next.view ? next : withView(next, defaultView(next))
+    }
+    case 'snapshot': {
+      const indexed = applyPush(state, { type: 'index', index: event.index })
+      return event.runs.reduce(applyRun, indexed)
+    }
+    case 'snapshot-failed':
+      return { ...state, index: indexWithConnection(state, event.error) }
+    case 'run':
+      return applyRun(state, event.run)
+    case 'message': {
+      const transcript = state.transcripts[event.sessionKey]
+      const transcripts =
+        transcript?.status === 'ready'
+          ? {
+              ...state.transcripts,
+              [event.sessionKey]: {
+                status: 'ready' as const,
+                messages: upsertMessages(transcript.messages, [event.message]),
+              },
+            }
+          : state.transcripts
+      return {
+        ...state,
+        transcripts,
+        outbox: reconcileOutbox(state.outbox, event.sessionKey, [event.message]),
+        streaming:
+          event.message.role === 'assistant'
+            ? omit(state.streaming, event.sessionKey)
+            : state.streaming,
+      }
+    }
+    case 'backfill': {
+      const transcript = state.transcripts[event.sessionKey]
+      if (transcript?.status !== 'ready') return state
+      return {
+        ...state,
+        transcripts: {
+          ...state.transcripts,
+          [event.sessionKey]: {
+            status: 'ready',
+            messages: upsertMessages(transcript.messages, event.messages),
+          },
+        },
+        outbox: reconcileOutbox(state.outbox, event.sessionKey, event.messages),
+      }
+    }
+    case 'open-session':
+    case 'select-session':
+      return withView(state, sessionView(state, event.sessionKey))
+    case 'select-agent':
+      return withView(state, agentView(state, event.agentId))
+    case 'select-briefings':
+      return withView(state, { kind: 'briefings', session: null })
+    case 'new-chat':
+      return withView(state, { kind: 'agent', agentId: event.agentId, session: null })
+    case 'transcript': {
+      const previous = state.transcripts[event.sessionKey]
+      const transcript =
+        event.transcript.status === 'failed' && previous?.status === 'ready'
+          ? previous
+          : event.transcript
+      const transcripts = { ...state.transcripts, [event.sessionKey]: transcript }
+      const view = mapViewSession(state.view, (session) =>
+        session.kind === 'existing' && session.key === event.sessionKey
+          ? { ...session, unread: resolveMark(session.unread, transcript) }
+          : session,
+      )
+      const outbox =
+        transcript.status === 'ready'
+          ? reconcileOutbox(state.outbox, event.sessionKey, transcript.messages)
+          : state.outbox
+      return { ...state, transcripts, view, outbox }
+    }
+    case 'outbox-add': {
+      const entry: TimelineEntry = { message: event.message, delivery: { state: 'sending' } }
+      const outbox = {
+        ...state.outbox,
+        [event.sessionKey]: [...(state.outbox[event.sessionKey] ?? []), entry],
+      }
+      const view =
+        state.view?.kind === 'agent' && state.view.session === null
+          ? { ...state.view, session: { kind: 'draft' as const, key: event.sessionKey } }
+          : state.view
+      return withView({ ...state, outbox }, view)
+    }
+    case 'outbox-settled': {
+      const pending = state.outbox[event.sessionKey]
+      const outbox = pending
+        ? {
+            ...state.outbox,
+            [event.sessionKey]: pending.map((entry) =>
+              entry.message.id === event.messageId ? { ...entry, delivery: event.delivery } : entry,
+            ),
+          }
+        : state.outbox
+      const view =
+        event.delivery.state === 'delivered'
+          ? mapViewSession(state.view, (session) =>
+              session.kind === 'draft' && session.key === event.sessionKey
+                ? { kind: 'existing', key: session.key, unread: { kind: 'none' } }
+                : session,
+            )
+          : state.view
+      return { ...state, outbox, view }
+    }
+  }
+}
+
+export function openSessionKey(state: AssistantState): string | null {
+  return state.view?.session?.key ?? null
+}
+
+export function isSessionUnread(state: AssistantState, session: Session): boolean {
+  return session.unread && session.key !== openSessionKey(state)
+}
+
+export function selectAgents(state: AssistantState): Agent[] {
+  const agents = state.index.agents.map((agent) => ({
+    ...agent,
+    unread: state.index.sessions.filter(
+      (session) =>
+        session.agentId === agent.id && !session.briefing && isSessionUnread(state, session),
+    ).length,
+  }))
+  return agents.sort((a, b) => Number(b.isDefault) - Number(a.isDefault))
+}
+
+export function selectAgentSessions(state: AssistantState, agentId: string): Session[] {
+  return state.index.sessions
+    .filter((session) => session.agentId === agentId && !session.briefing)
+    .sort(byNewest)
+}
+
+export function selectRecentSessions(state: AssistantState): Session[] {
+  return state.index.sessions.filter((session) => !session.briefing).sort(byNewest)
+}
+
+export function selectBriefingSessions(state: AssistantState): Session[] {
+  return state.index.sessions.filter((session) => session.briefing).sort(byNewest)
+}
+
+export function selectBriefingUnread(state: AssistantState): number {
+  return selectBriefingSessions(state).filter((session) => isSessionUnread(state, session)).length
+}
+
+export function selectCurrentAgent(state: AssistantState): Agent | null {
+  const view = state.view
+  if (!view) return null
+  const key = view.session?.key
+  const agentId =
+    view.kind === 'agent'
+      ? view.agentId
+      : state.index.sessions.find((session) => session.key === key)?.agentId
+  return state.index.agents.find((agent) => agent.id === agentId) ?? null
+}
+
+export function selectActiveRun(state: AssistantState, sessionKey: string | null): Run | null {
+  if (!sessionKey) return null
+  const runId = state.streaming[sessionKey]
+  return runId ? (state.runs[runId] ?? null) : null
+}
+
+export function selectRuns(state: AssistantState, agentId: string | null): Run[] {
+  return Object.values(state.runs)
+    .filter((run) => agentId === null || run.agentId === agentId)
+    .sort(
+      (a, b) =>
+        Number(b.state === 'running') - Number(a.state === 'running') || b.startedAt - a.startedAt,
+    )
+}
+
+export function selectTranscript(state: AssistantState): Transcript | null {
+  const key = openSessionKey(state)
+  return key ? (state.transcripts[key] ?? null) : null
+}
+
+export function selectTimeline(state: AssistantState, now: number): TimelineItem[] {
+  const session = state.view?.session
+  if (!session) return []
+  const transcript = state.transcripts[session.key]
+  const delivered: TimelineEntry[] =
+    transcript?.status === 'ready'
+      ? transcript.messages.map((message) => ({ message, delivery: { state: 'delivered' } }))
+      : []
+  return buildTimeline({
+    entries: [...delivered, ...(state.outbox[session.key] ?? [])],
+    firstUnreadId:
+      session.kind === 'existing' && session.unread.kind === 'at' ? session.unread.messageId : null,
+    run: selectActiveRun(state, session.key),
+    now,
+  })
+}
+
+export type AssistantStore = {
+  getState(): AssistantState
+  subscribe(listener: () => void): () => void
+  dispatch(event: LocalEvent): void
+  start(): () => void
+  send(text: string, files: File[]): Promise<void>
+  abort(): Promise<void>
+}
+
+function mintSessionKey(agentId: string): string {
+  return `agent:${agentId}:maru-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`
+}
+
+/** Strips Electron's "Error invoking remote method 'x': Error:" wrapper from IPC rejections. */
+function errorText(error: unknown): string {
+  const message = error instanceof Error ? error.message : String(error)
+  return message.replace(/^Error invoking remote method '[^']*': (?:\w*Error: )?/, '')
+}
+
+async function toOutgoing(file: File): Promise<OutgoingFile> {
+  return {
+    name: file.name,
+    mimeType: file.type || 'application/octet-stream',
+    data: new Uint8Array(await file.arrayBuffer()),
+  }
+}
+
+/** Which session the main process should stream, or null to stop streaming. */
+function subscribedKey(state: AssistantState): string | null {
+  const session = state.view?.session
+  return session?.kind === 'existing' ? session.key : null
+}
+
+export function createAssistantStore(api: AssistantApi): AssistantStore {
+  let state = initialState
+  let localIds = 0
+  const listeners = new Set<() => void>()
+
+  function load(sessionKey: string | null): void {
+    api.openSession(sessionKey).then(
+      (messages) => {
+        if (sessionKey) {
+          dispatch({ type: 'transcript', sessionKey, transcript: { status: 'ready', messages } })
+        }
+      },
+      (error: unknown) => {
+        if (sessionKey) {
+          const transcript: Transcript = { status: 'failed', error: errorText(error) }
+          dispatch({ type: 'transcript', sessionKey, transcript })
+        }
+      },
+    )
+  }
+
+  function dispatch(event: StoreEvent): void {
+    const previous = state
+    state = applyPush(state, event)
+    if (state === previous) return
+    for (const listener of listeners) listener()
+    const nextKey = subscribedKey(state)
+    if (nextKey !== subscribedKey(previous)) load(nextKey)
+  }
+
+  return {
+    getState: () => state,
+    subscribe(listener) {
+      listeners.add(listener)
+      return () => listeners.delete(listener)
+    },
+    dispatch,
+    start() {
+      const unsubscribe = api.subscribe(dispatch)
+      api.snapshot().then(
+        ({ index, runs }) => dispatch({ type: 'snapshot', index, runs }),
+        (error: unknown) => dispatch({ type: 'snapshot-failed', error: errorText(error) }),
+      )
+      return unsubscribe
+    },
+    async send(text, files) {
+      const view = state.view
+      if (!view) return
+      const sessionKey =
+        view.session?.key ?? (view.kind === 'agent' ? mintSessionKey(view.agentId) : null)
+      if (!sessionKey) return
+      const message: Message = {
+        id: `local-${++localIds}`,
+        role: 'user',
+        text,
+        timestamp: Date.now(),
+        attachments: files.map((file) => ({
+          name: file.name,
+          mimeType: file.type,
+          size: file.size,
+        })),
+        error: false,
+      }
+      dispatch({ type: 'outbox-add', sessionKey, message })
+      let delivery: Delivery
+      try {
+        const result = await api.send({
+          sessionKey,
+          text,
+          files: await Promise.all(files.map(toOutgoing)),
+        })
+        delivery = result.ok ? { state: 'delivered' } : { state: 'failed', error: result.error }
+      } catch (error) {
+        delivery = { state: 'failed', error: errorText(error) }
+      }
+      dispatch({ type: 'outbox-settled', sessionKey, messageId: message.id, delivery })
+    },
+    async abort() {
+      const sessionKey = openSessionKey(state)
+      if (sessionKey) await api.abort(sessionKey)
+    },
+  }
+}
