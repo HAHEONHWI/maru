@@ -8,15 +8,12 @@ describe('mainWindowOptions', () => {
     expect(options.title).toBe('Maru')
   })
 
-  it('isolates and sandboxes the renderer', () => {
-    expect(options.webPreferences).toMatchObject({
+  it('isolates and sandboxes the renderer with no other web preferences', () => {
+    expect(options.webPreferences).toEqual({
+      preload: '/app/out/preload/index.js',
       contextIsolation: true,
       nodeIntegration: false,
       sandbox: true,
     })
-  })
-
-  it('loads the given preload script', () => {
-    expect(options.webPreferences?.preload).toBe('/app/out/preload/index.js')
   })
 })

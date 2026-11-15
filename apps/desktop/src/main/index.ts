@@ -1,4 +1,4 @@
-import { app, BrowserWindow, shell } from 'electron'
+import { app, BrowserWindow, session, shell } from 'electron'
 import { join } from 'node:path'
 import { mainWindowOptions } from './window'
 
@@ -11,6 +11,7 @@ function createMainWindow(): void {
     if (url.startsWith('https:')) void shell.openExternal(url)
     return { action: 'deny' }
   })
+  window.webContents.on('will-navigate', (event) => event.preventDefault())
 
   const devServerUrl = process.env['ELECTRON_RENDERER_URL']
   if (!app.isPackaged && devServerUrl) {
@@ -21,6 +22,9 @@ function createMainWindow(): void {
 }
 
 void app.whenReady().then(() => {
+  session.defaultSession.setPermissionRequestHandler((_webContents, _permission, callback) =>
+    callback(false),
+  )
   createMainWindow()
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) createMainWindow()
