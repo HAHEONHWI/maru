@@ -132,9 +132,8 @@ The smoke CLI sends `ping from maru-bridge smoke test` to a dedicated session an
 streamed reply. It refuses `agent:<id>:main` session keys.
 
 ```bash
-cd packages/openclaw-bridge
-npm install
-OPENCLAW_GATEWAY_TOKEN=... npm run smoke
+npm ci
+OPENCLAW_GATEWAY_TOKEN=... npm run smoke -w packages/openclaw-bridge
 ```
 
 | Variable | Default | Purpose |
@@ -156,12 +155,13 @@ OPENCLAW_GATEWAY_TOKEN=... npm run smoke
 
 ## Checks
 
-```bash
-npm run typecheck
-npm run lint
-npm test
-npm run build
-```
+The package is an npm workspace member. Install from the repository root, where the
+root lockfile owns dependency resolution. Pin new dependencies with `--save-exact`.
 
-The package has no lockfile on purpose. The npm workspace root owns dependency
-resolution once it exists. `.npmrc` sets `package-lock=false` and `save-exact=true`.
+```bash
+npm ci
+npm run typecheck -w packages/openclaw-bridge
+npm run lint -w packages/openclaw-bridge
+npm test -w packages/openclaw-bridge
+npm run build -w packages/openclaw-bridge
+```
