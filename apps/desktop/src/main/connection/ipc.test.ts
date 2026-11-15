@@ -51,6 +51,7 @@ async function setup({
     token: string | undefined
     cloudflareAccess: { clientId: string; clientSecret: string } | undefined
   }[] = []
+  const actions: string[] = []
   const dispose = registerConnectionIpc({
     ipc,
     connection,
@@ -65,11 +66,27 @@ async function setup({
       }
       return bridge
     },
+    diagnostics: {
+      copy: () => actions.push('copy'),
+      openLogs: async () => {
+        actions.push('open-logs')
+      },
+    },
   })
   const fromWindow = { sender: webContents }
   const invoke = (channel: string, ...args: unknown[]) =>
     Promise.resolve(handlers.get(channel)?.(fromWindow, ...args))
-  return { handlers, sent, invoke, probed, connection, devices, dispose, fileText: () => text }
+  return {
+    handlers,
+    sent,
+    invoke,
+    probed,
+    actions,
+    connection,
+    devices,
+    dispose,
+    fileText: () => text,
+  }
 }
 
 const keepAccess = {
@@ -202,6 +219,14 @@ describe('connection IPC', () => {
     )
     expect(stranger).toEqual({ ok: false, error: 'Unknown sender.' })
     expect(h.fileText()).toBeNull()
+  })
+
+  it('copies diagnostics and opens the log folder only for the app window', async () => {
+    const h = await setup()
+    await h.invoke(CONNECTION_CHANNELS.copyDiagnostics)
+    await h.invoke(CONNECTION_CHANNELS.openLogs)
+    await h.handlers.get(CONNECTION_CHANNELS.copyDiagnostics)?.({ sender: {} })
+    expect(h.actions).toEqual(['copy', 'open-logs'])
   })
 
   it('removes its handlers on dispose', async () => {

@@ -83,6 +83,7 @@ export type ConnectionConfigDeps = {
   env: Record<string, string | undefined>
   readOpenclawConfig: () => string | null
   deviceId: string
+  deviceUnsavedReason?: string | null
   log?: (message: string) => void
 }
 
@@ -283,6 +284,7 @@ export async function loadConnectionConfig(deps: ConnectionConfigDeps): Promise<
       status,
       canSaveToken: secure,
       deviceId: deps.deviceId,
+      deviceUnsavedReason: deps.deviceUnsavedReason ?? null,
     }
   }
 

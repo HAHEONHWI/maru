@@ -20,6 +20,7 @@ export type ConnectionIpcDeps = {
   devices: DeviceRegistry
   getWindow: () => BrowserWindow | null
   createProbeBridge?: (config: GatewayTarget) => ProbeBridge
+  diagnostics?: { copy(): void; openLogs(): Promise<void> }
 }
 
 function parseTokenChange(raw: unknown): TokenChange | null {
@@ -65,6 +66,7 @@ export function registerConnectionIpc({
   devices,
   getWindow,
   createProbeBridge = (config) => openGatewayBridge(config, devices),
+  diagnostics,
 }: ConnectionIpcDeps): () => void {
   const fromWindow = (sender: unknown) => {
     const window = getWindow()
@@ -92,12 +94,21 @@ export function registerConnectionIpc({
     return probeGateway(() => createProbeBridge(config), devices.deviceId)
   })
 
+  ipc.handle(CONNECTION_CHANNELS.copyDiagnostics, (event) => {
+    if (fromWindow(event.sender)) diagnostics?.copy()
+  })
+  ipc.handle(CONNECTION_CHANNELS.openLogs, async (event) => {
+    if (fromWindow(event.sender)) await diagnostics?.openLogs()
+  })
+
   return () => {
     offView()
     for (const channel of [
       CONNECTION_CHANNELS.get,
       CONNECTION_CHANNELS.save,
       CONNECTION_CHANNELS.test,
+      CONNECTION_CHANNELS.copyDiagnostics,
+      CONNECTION_CHANNELS.openLogs,
     ]) {
       ipc.removeHandler(channel)
     }

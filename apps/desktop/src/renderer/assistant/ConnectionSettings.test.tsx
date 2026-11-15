@@ -26,6 +26,7 @@ const view = (extra: Partial<ConnectionView> = {}): ConnectionView => ({
   },
   canSaveToken: true,
   deviceId: DEVICE_ID,
+  deviceUnsavedReason: null,
   ...extra,
 })
 
@@ -47,6 +48,8 @@ function connectionApi(initial = view()) {
       kind: 'failed',
       problem: { code: 'gateway-auth-failed', detail: 'AUTH_TOKEN_MISMATCH: token mismatch' },
     })),
+    copyDiagnostics: vi.fn(async () => undefined),
+    openLogs: vi.fn(async () => undefined),
     onChange: vi.fn(() => () => undefined),
   } satisfies ConnectionApi
   return api
@@ -226,6 +229,21 @@ describe('Connection settings', () => {
     expect(settings.getByText('This device')).toBeTruthy()
     expect(settings.getByText('a1b2c3d4')).toBeTruthy()
     expect(settings.getByText('openclaw devices approve req-1')).toBeTruthy()
+  })
+
+  it('copies diagnostics, opens the log folder, and says why the identity is not saved', async () => {
+    const api = connectionApi(
+      view({ deviceUnsavedReason: 'secure storage did not answer within 10 s' }),
+    )
+    await openConnectionFromEmptyState(api)
+    const settings = within(screen.getByRole('dialog'))
+    expect(settings.getByText('This run only')).toBeTruthy()
+    expect(settings.getByText(/secure storage did not answer within 10 s/)).toBeTruthy()
+    fireEvent.click(settings.getByRole('button', { name: 'Copy diagnostics' }))
+    expect(await settings.findByRole('button', { name: 'Copied' })).toBeTruthy()
+    fireEvent.click(settings.getByRole('button', { name: 'Open logs folder' }))
+    expect(api.copyDiagnostics).toHaveBeenCalledTimes(1)
+    expect(api.openLogs).toHaveBeenCalledTimes(1)
   })
 
   it('shows the pairing hint from Test connection', async () => {

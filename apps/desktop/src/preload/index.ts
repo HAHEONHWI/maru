@@ -49,6 +49,8 @@ const connection: ConnectionApi = {
   get: () => ipcRenderer.invoke(CONNECTION_CHANNELS.get),
   save: (draft) => ipcRenderer.invoke(CONNECTION_CHANNELS.save, draft),
   test: (draft) => ipcRenderer.invoke(CONNECTION_CHANNELS.test, draft),
+  copyDiagnostics: () => ipcRenderer.invoke(CONNECTION_CHANNELS.copyDiagnostics),
+  openLogs: () => ipcRenderer.invoke(CONNECTION_CHANNELS.openLogs),
   onChange: (listener) => {
     const forward = (_event: IpcRendererEvent, view: ConnectionView) => listener(view)
     ipcRenderer.on(CONNECTION_CHANNELS.changed, forward)

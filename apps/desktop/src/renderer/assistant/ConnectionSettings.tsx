@@ -269,8 +269,44 @@ function Form({ api, view }: { api: ConnectionApi; view: ConnectionView }) {
         <Row label="This device" description="Listed by openclaw devices list on the Gateway host.">
           <span className="device-code">{shortDeviceCode(view.deviceId)}</span>
         </Row>
+        {view.deviceUnsavedReason !== null && (
+          <Row
+            label="Device identity"
+            description={`Not saved, so the Gateway asks to approve Maru again after a restart. ${view.deviceUnsavedReason}.`}
+          >
+            <span className="settings-value">This run only</span>
+          </Row>
+        )}
       </Group>
+      <Diagnostics api={api} />
     </>
+  )
+}
+
+function Diagnostics({ api }: { api: ConnectionApi }) {
+  const [copied, setCopied] = useState(false)
+  return (
+    <Group title="Diagnostics">
+      <Row
+        label="Connection report"
+        description="Build, settings source, storage, device, status, and recent log lines. Secrets are left out."
+      >
+        <div className="form-actions">
+          <button
+            type="button"
+            className="text-button"
+            onClick={() => {
+              void api.copyDiagnostics().then(() => setCopied(true))
+            }}
+          >
+            {copied ? 'Copied' : 'Copy diagnostics'}
+          </button>
+          <button type="button" className="text-button" onClick={() => void api.openLogs()}>
+            Open logs folder
+          </button>
+        </div>
+      </Row>
+    </Group>
   )
 }
 

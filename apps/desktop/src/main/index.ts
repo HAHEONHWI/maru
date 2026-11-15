@@ -1,12 +1,63 @@
-import { app, BrowserWindow, ipcMain, safeStorage, session, shell } from 'electron'
+import { app, BrowserWindow, clipboard, ipcMain, safeStorage, session, shell } from 'electron'
+import { homedir } from 'node:os'
 import { join } from 'node:path'
+import type { ConnectionState } from '../shared/assistant'
+import { gatewayUrlError, type TestResult } from '../shared/connection'
+import { describeProblem } from '../shared/problems'
 import { registerRuns } from './runs'
 import { startAssistant } from './assistant/ipc'
 import { startApprovals } from './approvals/connect'
-import { loadConnectionConfig, readOpenclawConfig, settingsFile } from './connection/config'
-import { loadDeviceRegistry } from './connection/device'
+import { BUILD_COMMIT } from './build-info'
+import {
+  boundedSecrets,
+  loadConnectionConfig,
+  readOpenclawConfig,
+  settingsFile,
+  type ConnectionConfig,
+} from './connection/config'
+import { loadDeviceRegistry, type DeviceRegistry } from './connection/device'
+import { openGatewayBridge } from './connection/gateway'
 import { registerConnectionIpc } from './connection/ipc'
+import { probeGateway } from './connection/probe'
+import { diagnosticsReport } from './diagnostics'
+import { APP_NAME, migrateUserData, userDataDir, type Migration } from './identity'
+import { createMainLog } from './log'
 import { mainWindowOptions } from './window'
+
+// Before ready, so menus, notifications, the Keychain, and the data folder all say "Maru".
+app.setName(APP_NAME)
+const userData = userDataDir(app.getPath('appData'))
+app.setPath('userData', userData)
+
+const diagMode = process.argv.includes('--diag')
+
+type Gateway = { devices: DeviceRegistry; connection: ConnectionConfig }
+let gateway: Gateway | null = null
+
+const secretsInUse = () => {
+  const current = gateway?.connection.current()
+  return [
+    current?.token,
+    current?.cloudflareAccess?.clientId,
+    current?.cloudflareAccess?.clientSecret,
+  ]
+}
+
+const log = createMainLog({ dir: join(userData, 'logs'), secrets: secretsInUse })
+process.on('unhandledRejection', (error) => log.error('app', 'unhandled rejection', error))
+
+let migration: Migration = { from: null, copied: [] }
+try {
+  migration = migrateUserData(app.getPath('appData'), userData)
+  if (migration.from)
+    log.info('app', `copied ${migration.copied.join(', ')} from ${migration.from}`)
+} catch (error) {
+  log.error('app', 'copying data from the old folder failed', error)
+}
+log.info(
+  'app',
+  `start ${APP_NAME} ${app.getVersion()} build ${BUILD_COMMIT} on ${process.platform}-${process.arch}, Electron ${process.versions.electron}${diagMode ? ' (--diag)' : ''}`,
+)
 
 let mainWindow: BrowserWindow | null = null
 
@@ -37,29 +88,120 @@ function createMainWindow(): void {
   }
 }
 
-void app.whenReady().then(async () => {
-  session.defaultSession.setPermissionRequestHandler((_webContents, _permission, callback) =>
-    callback(false),
-  )
-  const userData = app.getPath('userData')
+async function loadGateway(): Promise<Gateway> {
+  const secrets = boundedSecrets(safeStorage)
   const devices = await loadDeviceRegistry({
     file: settingsFile(join(userData, 'gateway-device.json')),
-    secrets: safeStorage,
-    log: (message) => console.warn(`[device] ${message}`),
+    secrets,
+    log: (message) => log.warn('device', message),
   })
   const connection = await loadConnectionConfig({
     file: settingsFile(join(userData, 'gateway-connection.json')),
-    secrets: safeStorage,
+    secrets,
     env: process.env,
     readOpenclawConfig,
     deviceId: devices.deviceId,
-    log: (message) => console.warn(`[connection] ${message}`),
+    deviceUnsavedReason: devices.unsavedReason,
+    log: (message) => log.warn('connection', message),
+  })
+  gateway = { devices, connection }
+  const config = connection.current()
+  log.info(
+    'connection',
+    `gateway ${config.url} from ${config.source}; token ${config.token ? 'set' : 'not set'}; Cloudflare Access ${config.cloudflareAccess ? 'set' : 'not set'}; device ${devices.deviceId.slice(0, 8)} ${devices.persistent ? 'saved' : `not saved (${devices.unsavedReason ?? 'unknown'})`}`,
+  )
+  return gateway
+}
+
+function logStatus(previous: ConnectionState | null, next: ConnectionState): void {
+  if (previous && JSON.stringify(previous) === JSON.stringify(next)) return
+  switch (next.kind) {
+    case 'reconnecting':
+    case 'unavailable':
+      log.warn('connection', `${next.kind}: ${describeProblem(next.problem)}`)
+      return
+    case 'pairing-required':
+      log.info('connection', `pairing required, request ${next.requestId ?? 'unknown'}`)
+      return
+    case 'connected':
+      log.info('connection', `connected to Gateway ${next.serverVersion}`)
+      return
+    case 'connecting':
+      log.info('connection', 'connecting')
+  }
+}
+
+function report({ devices, connection }: Gateway, extra: { attempt?: TestResult } = {}): string {
+  const view = connection.view()
+  return diagnosticsReport({
+    app: {
+      version: app.getVersion(),
+      build: BUILD_COMMIT,
+      platform: process.platform,
+      arch: process.arch,
+      electron: process.versions.electron,
+    },
+    userData,
+    home: homedir(),
+    migration,
+    connection: {
+      url: view.url,
+      source: view.source,
+      hasToken: view.hasToken,
+      hasCfAccess: view.hasCfAccessClientId && view.hasCfAccessClientSecret,
+    },
+    secureStorage: { available: view.canSaveToken, reason: devices.unsavedReason },
+    device: {
+      id: devices.deviceId,
+      persistent: devices.persistent,
+      unsavedReason: devices.unsavedReason,
+    },
+    ...(extra.attempt ? { attempt: extra.attempt } : { status: view.status }),
+    logTail: log.tail(20),
+    secrets: secretsInUse(),
+  })
+}
+
+/** `Maru --diag`: one connect attempt with the real settings, a report on stdout, then exit. */
+async function runDiag(): Promise<void> {
+  app.dock?.hide()
+  const loaded = await loadGateway()
+  const config = loaded.connection.current()
+  const urlError = gatewayUrlError(config.url)
+  const attempt: TestResult = urlError
+    ? { kind: 'invalid', reason: urlError }
+    : await probeGateway(() => openGatewayBridge(config, loaded.devices), loaded.devices.deviceId)
+  log.info(
+    'diag',
+    `connect attempt: ${attempt.kind === 'failed' ? describeProblem(attempt.problem) : attempt.kind}`,
+  )
+  process.stdout.write(`${report(loaded, { attempt })}\n`)
+  app.exit(attempt.kind === 'ok' || attempt.kind === 'pairing-required' ? 0 : 1)
+}
+
+async function runApp(): Promise<void> {
+  session.defaultSession.setPermissionRequestHandler((_webContents, _permission, callback) =>
+    callback(false),
+  )
+  const loaded = await loadGateway()
+  const { connection, devices } = loaded
+  let lastStatus: ConnectionState | null = null
+  connection.onViewChange((view) => {
+    logStatus(lastStatus, view.status)
+    lastStatus = view.status
   })
   const stopConnectionIpc = registerConnectionIpc({
     ipc: ipcMain,
     connection,
     devices,
     getWindow: () => mainWindow,
+    diagnostics: {
+      copy: () => clipboard.writeText(report(loaded)),
+      openLogs: async () => {
+        const error = await shell.openPath(log.dir)
+        if (error) log.warn('app', `could not open the log folder: ${error}`)
+      },
+    },
   })
   app.on('will-quit', stopConnectionIpc)
   createMainWindow()
@@ -74,7 +216,20 @@ void app.whenReady().then(async () => {
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) createMainWindow()
   })
-})
+}
+
+void app
+  .whenReady()
+  .then(diagMode ? runDiag : runApp)
+  .catch((error: unknown) => {
+    log.error('app', 'startup failed', error)
+    if (diagMode) {
+      process.stdout.write(
+        `startup failed: ${error instanceof Error ? error.message : String(error)}\n`,
+      )
+      app.exit(2)
+    }
+  })
 
 app.on('window-all-closed', () => {
   if (process.platform !== 'darwin') app.quit()

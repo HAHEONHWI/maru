@@ -18,6 +18,8 @@ export type ConnectionView = {
   canSaveToken: boolean
   /** This install's device id, a hash of its public key. */
   deviceId: string
+  /** Why the device identity lives only in memory this run, or null when it is saved. */
+  deviceUnsavedReason: string | null
 }
 
 /** A write-only edit of a stored secret. */
@@ -42,6 +44,10 @@ export interface ConnectionApi {
   get(): Promise<ConnectionView>
   save(draft: ConnectionDraft): Promise<SaveResult>
   test(draft: ConnectionDraft): Promise<TestResult>
+  /** Puts a secret-free diagnostics report on the clipboard. */
+  copyDiagnostics(): Promise<void>
+  /** Opens the folder that holds main.log. */
+  openLogs(): Promise<void>
   onChange(listener: (view: ConnectionView) => void): () => void
 }
 
@@ -49,6 +55,8 @@ export const CONNECTION_CHANNELS = {
   get: 'connection:get',
   save: 'connection:save',
   test: 'connection:test',
+  copyDiagnostics: 'connection:copy-diagnostics',
+  openLogs: 'connection:open-logs',
   changed: 'connection:changed',
 } as const
 
