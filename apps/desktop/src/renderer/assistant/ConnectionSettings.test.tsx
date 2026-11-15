@@ -2,7 +2,7 @@
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { AssistantApi } from '../../shared/assistant'
-import type { ConnectionApi, ConnectionView } from '../../shared/connection'
+import type { ConnectionApi, ConnectionView, TestResult } from '../../shared/connection'
 import { AssistantApp } from './AssistantPanel'
 
 afterEach(cleanup)
@@ -10,6 +10,8 @@ afterEach(cleanup)
 const view = (extra: Partial<ConnectionView> = {}): ConnectionView => ({
   url: 'ws://127.0.0.1:18789',
   hasToken: false,
+  hasCfAccessClientId: false,
+  hasCfAccessClientSecret: false,
   source: 'default',
   status: { kind: 'unavailable', reason: 'AUTH_TOKEN_MISSING' },
   canSaveToken: true,
@@ -21,11 +23,17 @@ function connectionApi(initial = view()) {
   const api = {
     get: vi.fn(async () => current),
     save: vi.fn(async () => {
-      current = { ...current, hasToken: true, source: 'saved' as const }
+      current = {
+        ...current,
+        hasToken: true,
+        hasCfAccessClientId: true,
+        hasCfAccessClientSecret: true,
+        source: 'saved' as const,
+      }
       return { ok: true as const, view: current }
     }),
-    test: vi.fn(async () => ({
-      kind: 'auth-failed' as const,
+    test: vi.fn(async (): Promise<TestResult> => ({
+      kind: 'auth-failed',
       reason: 'The Gateway rejected this token.',
     })),
     onChange: vi.fn(() => () => undefined),
@@ -85,8 +93,34 @@ describe('Connection settings', () => {
     expect(api.save).toHaveBeenCalledWith({
       url: 'wss://gateway.example.com',
       token: { kind: 'replace', value: 'synthetic-token' },
+      cfAccessClientId: { kind: 'keep' },
+      cfAccessClientSecret: { kind: 'keep' },
     })
     expect(screen.queryByLabelText('New Gateway token')).toBeNull()
+  })
+
+  it('saves Cloudflare Access credentials from the optional section', async () => {
+    const api = connectionApi()
+    await openConnectionFromEmptyState(api)
+
+    expect(screen.getByRole('heading', { name: 'Cloudflare Access (optional)' })).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Set Client ID' }))
+    fireEvent.change(screen.getByLabelText('Cloudflare Access Client ID'), {
+      target: { value: 'client.access' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: 'Set Client Secret' }))
+    fireEvent.change(screen.getByLabelText('Cloudflare Access Client Secret'), {
+      target: { value: 'client-secret' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+
+    expect(await screen.findByText('Saved. Reconnecting with the new settings.')).toBeTruthy()
+    expect(api.save).toHaveBeenCalledWith({
+      url: 'ws://127.0.0.1:18789',
+      token: { kind: 'keep' },
+      cfAccessClientId: { kind: 'replace', value: 'client.access' },
+      cfAccessClientSecret: { kind: 'replace', value: 'client-secret' },
+    })
   })
 
   it('shows the test result and clears a saved token on save', async () => {
@@ -101,7 +135,27 @@ describe('Connection settings', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Clear' }))
     fireEvent.click(screen.getByRole('button', { name: 'Save' }))
     await screen.findByText('Saved. Reconnecting with the new settings.')
-    expect(api.save).toHaveBeenCalledWith({ url: 'ws://127.0.0.1:18789', token: { kind: 'clear' } })
+    expect(api.save).toHaveBeenCalledWith({
+      url: 'ws://127.0.0.1:18789',
+      token: { kind: 'clear' },
+      cfAccessClientId: { kind: 'keep' },
+      cfAccessClientSecret: { kind: 'keep' },
+    })
+  })
+
+  it('shows Access rejected from Test connection', async () => {
+    const api = connectionApi()
+    api.test.mockResolvedValue({
+      kind: 'access-rejected' as const,
+      reason: 'Cloudflare Access rejected the request. Check the service token.',
+    })
+    await openConnectionFromEmptyState(api)
+    fireEvent.click(screen.getByRole('button', { name: 'Test connection' }))
+    expect(
+      await screen.findByText(
+        'Access rejected. Cloudflare Access rejected the request. Check the service token.',
+      ),
+    ).toBeTruthy()
   })
 
   it('blocks saving a URL that is not a WebSocket URL', async () => {

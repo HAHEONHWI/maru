@@ -4,6 +4,7 @@ import type { EventFrame, HelloOk } from "@openclaw/gateway-protocol";
 import {
   BRIDGE_CLIENT_CAPS,
   BridgePausedError,
+  EDGE_ACCESS_REJECTED,
   PairingRequiredError,
   ReplyFailedError,
   createBridge,
@@ -144,6 +145,27 @@ describe("connect", () => {
     const error = await connecting.catch((e: unknown) => e);
     expect(error).toBeInstanceOf(BridgePausedError);
     expect(error).toMatchObject({ detailCode: "AUTH_TOKEN_MISSING" });
+  });
+
+  it("pauses when Cloudflare Access rejects the WebSocket upgrade", async () => {
+    const t = mockTransport();
+    const connecting = t.bridge.connect();
+    t.sink.connectError(
+      Object.assign(new Error("upgrade rejected"), {
+        details: {
+          reason: "websocket-upgrade-rejected",
+          httpStatus: 302,
+          location: "https://example.cloudflareaccess.com/cdn-cgi/access/login",
+        },
+      }),
+    );
+    const error = await connecting.catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(BridgePausedError);
+    expect(error).toMatchObject({ detailCode: EDGE_ACCESS_REJECTED });
+    expect(t.bridge.status).toMatchObject({
+      kind: "paused",
+      detailCode: EDGE_ACCESS_REJECTED,
+    });
   });
 
   it("rejects when aborted", async () => {

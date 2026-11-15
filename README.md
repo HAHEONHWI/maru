@@ -94,13 +94,16 @@ Apple Silicon only for the packaged app today.
 
 3. **Connect to your Gateway.** Open **Settings → Connection** from the account menu, the command palette (Ctrl+K or ⌘K, "Gateway connection"), or the **Open Connection settings** button that the main window shows while no Gateway is connected.
 
-   - **Gateway URL:** the WebSocket address, such as `ws://127.0.0.1:18789`.
+   - **Gateway URL:** the WebSocket address, such as `ws://127.0.0.1:18789` or `wss://gateway.example.com`.
    - **Token:** the `gateway.auth.token` value from `~/.openclaw/openclaw.json` on the Gateway host. Never commit it.
-   - Select **Test connection** to check the settings, then **Save**. The assistant and approvals reconnect right away. You do not need to restart the app.
+   - **Cloudflare Access (optional):** Client ID and Client Secret for a Gateway published behind Cloudflare Tunnel + Access. Maru sends `CF-Access-Client-Id` and `CF-Access-Client-Secret` on `wss://` non-loopback upgrades only.
+   - Select **Test connection** to check the settings, then **Save**. Test distinguishes Access rejected, Gateway auth failed, unreachable, and ok. The assistant and approvals reconnect right away. You do not need to restart the app.
 
-   Maru keeps the token encrypted with the OS keychain through Electron `safeStorage`, and the window never sees it. **Replace** and **Clear** change it. Saved settings win over the `MARU_GATEWAY_URL` and `OPENCLAW_GATEWAY_TOKEN` environment variables. With nothing saved, Maru uses the local OpenClaw token only for a loopback URL.
+   Maru keeps the token and Access pair encrypted with the OS keychain through Electron `safeStorage`, and the window never sees them. **Replace** and **Clear** change each field. Saved settings win over environment variables. With nothing saved, Maru uses the local OpenClaw token only for a loopback URL.
 
-   **Gateway on another machine.** The Gateway listens on loopback only. One option is an SSH tunnel, after which the URL above works unchanged:
+   **Remote Gateway (recommended).** Publish the Gateway as `wss://` behind Cloudflare Tunnel + Access (PRODUCT.md §5.1). In Connection, set the `wss://` URL, the Gateway token, and the Access service token pair.
+
+   **Alternative: SSH tunnel.** The Gateway listens on loopback only. You can still forward it and use a loopback URL:
 
    ```sh
    ssh -N -L 18789:127.0.0.1:18789 <home-server>
@@ -108,12 +111,14 @@ Apple Silicon only for the packaged app today.
 
    Use the server's token, not the one in your local `~/.openclaw/openclaw.json`.
 
-4. **Optional env fallback.** With nothing saved in Settings, you can still pass `MARU_GATEWAY_URL` and `OPENCLAW_GATEWAY_TOKEN` into a GUI launch (saved settings win when present):
+4. **Optional env fallback.** With nothing saved in Settings, you can still pass connection values into a GUI launch (saved settings win when present):
 
    ```sh
    open -n -a Maru \
-     --env MARU_GATEWAY_URL=ws://127.0.0.1:18789 \
-     --env OPENCLAW_GATEWAY_TOKEN=<token>
+     --env MARU_GATEWAY_URL=wss://gateway.example.com \
+     --env OPENCLAW_GATEWAY_TOKEN=<token> \
+     --env MARU_CF_ACCESS_CLIENT_ID=<access-client-id> \
+     --env MARU_CF_ACCESS_CLIENT_SECRET=<access-client-secret>
    ```
 
 ## See your agents' runs from the Mac

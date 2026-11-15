@@ -15,6 +15,7 @@ const AUTH_TEXT: Record<string, string> = {
   AUTH_TOKEN_MISSING: 'Authentication failed. The Gateway needs a token.',
   AUTH_TOKEN_MISMATCH: 'Authentication failed. The Gateway rejected the token.',
   AUTH_RATE_LIMITED: 'Authentication failed. Too many attempts, try again in a minute.',
+  EDGE_ACCESS_REJECTED: 'Cloudflare Access rejected the request. Check the service token.',
 }
 
 export function statusSummary(status: ConnectionState): Summary {
@@ -50,6 +51,8 @@ export function testSummary(result: TestResult): Summary {
       return { tone: 'ok', text: `Connection works. Gateway ${result.serverVersion}.` }
     case 'auth-failed':
       return { tone: 'error', text: `Authentication failed. ${result.reason}` }
+    case 'access-rejected':
+      return { tone: 'error', text: `Access rejected. ${result.reason}` }
     case 'pairing-required':
       return statusSummary({ kind: 'pairing-required', requestId: result.requestId })
     case 'unreachable':

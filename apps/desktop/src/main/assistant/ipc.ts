@@ -39,8 +39,8 @@ export function startAssistant(
 
   const service = createAssistantService({
     createBridge: () => {
-      const { url, token } = connection.current()
-      return createNodeBridge({ url, token })
+      const { url, token, cloudflareAccess } = connection.current()
+      return createNodeBridge({ url, token, cloudflareAccess })
     },
     clock: {
       now: Date.now,

@@ -32,16 +32,107 @@ function tokenDescription(view: ConnectionView, change: TokenChange): string {
   return `${SOURCE_LABEL[view.source]}. The token stays hidden.`
 }
 
+function secretDescription(opts: {
+  hasValue: boolean
+  change: TokenChange
+  empty: string
+  replacing: string
+  clearing: string
+  kept: string
+}): string {
+  if (opts.change.kind === 'clear') return opts.clearing
+  if (opts.change.kind === 'replace') return opts.replacing
+  if (!opts.hasValue) return opts.empty
+  return opts.kept
+}
+
+function WriteOnlySecret({
+  label,
+  description,
+  hasValue,
+  change,
+  onChange,
+  inputLabel,
+  setLabel,
+}: {
+  label: string
+  description: string
+  hasValue: boolean
+  change: TokenChange
+  onChange: (next: TokenChange) => void
+  inputLabel: string
+  setLabel: string
+}) {
+  return (
+    <Row label={label} description={description}>
+      {change.kind === 'replace' ? (
+        <div className="inline-controls">
+          <input
+            className="text-input"
+            type="password"
+            aria-label={inputLabel}
+            autoComplete="off"
+            spellCheck={false}
+            // eslint-disable-next-line jsx-a11y/no-autofocus -- the user just asked to type a secret
+            autoFocus
+            value={change.value}
+            onChange={(event) => onChange({ kind: 'replace', value: event.target.value })}
+          />
+          <button type="button" className="text-button" onClick={() => onChange({ kind: 'keep' })}>
+            Cancel
+          </button>
+        </div>
+      ) : (
+        <div className="inline-controls">
+          <span className="settings-value">
+            {change.kind === 'clear' ? 'Will be cleared' : hasValue ? '••••••••' : 'Not set'}
+          </span>
+          <button
+            type="button"
+            className="text-button"
+            onClick={() => onChange({ kind: 'replace', value: '' })}
+          >
+            {hasValue ? 'Replace' : setLabel}
+          </button>
+          {hasValue && change.kind !== 'clear' && (
+            <button
+              type="button"
+              className="text-button"
+              onClick={() => onChange({ kind: 'clear' })}
+            >
+              Clear
+            </button>
+          )}
+          {change.kind === 'clear' && (
+            <button
+              type="button"
+              className="text-button"
+              onClick={() => onChange({ kind: 'keep' })}
+            >
+              Undo
+            </button>
+          )}
+        </div>
+      )}
+    </Row>
+  )
+}
+
 function Form({ api, view }: { api: ConnectionApi; view: ConnectionView }) {
   const [url, setUrl] = useState(view.url)
   const [token, setToken] = useState<TokenChange>({ kind: 'keep' })
+  const [cfAccessClientId, setCfAccessClientId] = useState<TokenChange>({ kind: 'keep' })
+  const [cfAccessClientSecret, setCfAccessClientSecret] = useState<TokenChange>({ kind: 'keep' })
   const [busy, setBusy] = useState<'test' | 'save' | null>(null)
   const [result, setResult] = useState<Summary | null>(null)
 
   const urlError = gatewayUrlError(url.trim())
-  const tokenIncomplete = token.kind === 'replace' && token.value.trim() === ''
-  const draft: ConnectionDraft = { url, token }
-  const disabled = busy !== null || urlError !== null || tokenIncomplete
+  const incomplete =
+    (token.kind === 'replace' && token.value.trim() === '') ||
+    (cfAccessClientId.kind === 'replace' && cfAccessClientId.value.trim() === '') ||
+    (cfAccessClientSecret.kind === 'replace' && cfAccessClientSecret.value.trim() === '')
+  const draft: ConnectionDraft = { url, token, cfAccessClientId, cfAccessClientSecret }
+  const disabled = busy !== null || urlError !== null || incomplete
 
   const run = async (kind: 'test' | 'save', action: () => Promise<Summary>) => {
     setBusy(kind)
@@ -66,6 +157,8 @@ function Form({ api, view }: { api: ConnectionApi; view: ConnectionView }) {
       if (!saved.ok) return { tone: 'error', text: saved.error }
       setUrl(saved.view.url)
       setToken({ kind: 'keep' })
+      setCfAccessClientId({ kind: 'keep' })
+      setCfAccessClientSecret({ kind: 'keep' })
       return { tone: 'ok', text: 'Saved. Reconnecting with the new settings.' }
     })
 
@@ -84,65 +177,15 @@ function Form({ api, view }: { api: ConnectionApi; view: ConnectionView }) {
             onChange={(event) => setUrl(event.target.value)}
           />
         </Row>
-        <Row label="Token" description={tokenDescription(view, token)}>
-          {token.kind === 'replace' ? (
-            <div className="inline-controls">
-              <input
-                className="text-input"
-                type="password"
-                aria-label="New Gateway token"
-                autoComplete="off"
-                spellCheck={false}
-                // eslint-disable-next-line jsx-a11y/no-autofocus -- the user just asked to type a token
-                autoFocus
-                value={token.value}
-                onChange={(event) => setToken({ kind: 'replace', value: event.target.value })}
-              />
-              <button
-                type="button"
-                className="text-button"
-                onClick={() => setToken({ kind: 'keep' })}
-              >
-                Cancel
-              </button>
-            </div>
-          ) : (
-            <div className="inline-controls">
-              <span className="settings-value">
-                {token.kind === 'clear'
-                  ? 'Will be cleared'
-                  : view.hasToken
-                    ? '••••••••'
-                    : 'Not set'}
-              </span>
-              <button
-                type="button"
-                className="text-button"
-                onClick={() => setToken({ kind: 'replace', value: '' })}
-              >
-                {view.hasToken ? 'Replace' : 'Set token'}
-              </button>
-              {view.hasToken && token.kind !== 'clear' && (
-                <button
-                  type="button"
-                  className="text-button"
-                  onClick={() => setToken({ kind: 'clear' })}
-                >
-                  Clear
-                </button>
-              )}
-              {token.kind === 'clear' && (
-                <button
-                  type="button"
-                  className="text-button"
-                  onClick={() => setToken({ kind: 'keep' })}
-                >
-                  Undo
-                </button>
-              )}
-            </div>
-          )}
-        </Row>
+        <WriteOnlySecret
+          label="Token"
+          description={tokenDescription(view, token)}
+          hasValue={view.hasToken}
+          change={token}
+          onChange={setToken}
+          inputLabel="New Gateway token"
+          setLabel="Set token"
+        />
         {!view.canSaveToken && (
           <Row
             label="Secure storage"
@@ -151,6 +194,40 @@ function Form({ api, view }: { api: ConnectionApi; view: ConnectionView }) {
             <span className="settings-value">Unavailable</span>
           </Row>
         )}
+      </Group>
+      <Group title="Cloudflare Access (optional)">
+        <WriteOnlySecret
+          label="Client ID"
+          description={secretDescription({
+            hasValue: view.hasCfAccessClientId,
+            change: cfAccessClientId,
+            empty: 'Not set. Use for a Gateway behind Cloudflare Access.',
+            replacing: 'Paste the Access service token Client ID. It stays in the main process.',
+            clearing: 'The Client ID will be removed when you save.',
+            kept: 'Saved. The value stays hidden.',
+          })}
+          hasValue={view.hasCfAccessClientId}
+          change={cfAccessClientId}
+          onChange={setCfAccessClientId}
+          inputLabel="Cloudflare Access Client ID"
+          setLabel="Set Client ID"
+        />
+        <WriteOnlySecret
+          label="Client Secret"
+          description={secretDescription({
+            hasValue: view.hasCfAccessClientSecret,
+            change: cfAccessClientSecret,
+            empty: 'Not set.',
+            replacing: 'Paste the Access service token Client Secret. It is never shown again.',
+            clearing: 'The Client Secret will be removed when you save.',
+            kept: 'Saved. The secret stays hidden.',
+          })}
+          hasValue={view.hasCfAccessClientSecret}
+          change={cfAccessClientSecret}
+          onChange={setCfAccessClientSecret}
+          inputLabel="Cloudflare Access Client Secret"
+          setLabel="Set Client Secret"
+        />
       </Group>
       <div className="form-actions">
         <button

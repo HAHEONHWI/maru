@@ -1,4 +1,5 @@
 import type { Bridge } from '@chaeyn/maru-openclaw-bridge/core'
+import { EDGE_ACCESS_REJECTED } from '@chaeyn/maru-openclaw-bridge/core'
 import type { TestResult } from '../../shared/connection'
 
 export type ProbeBridge = Pick<Bridge, 'connect' | 'onStatus' | 'close'>
@@ -30,6 +31,12 @@ function classify(error: unknown): TestResult {
     }
   }
   const detailCode = typeof fields.detailCode === 'string' ? fields.detailCode : null
+  if (detailCode === EDGE_ACCESS_REJECTED || fields.name === 'AccessRejectedError') {
+    return {
+      kind: 'access-rejected',
+      reason: 'Cloudflare Access rejected the request. Check the service token.',
+    }
+  }
   const auth = authFailureReason(detailCode)
   if (auth) return { kind: 'auth-failed', reason: auth }
   return { kind: 'unreachable', reason: messageOf(error) }
