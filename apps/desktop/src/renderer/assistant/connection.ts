@@ -54,7 +54,11 @@ export function testSummary(result: TestResult): Summary {
     case 'access-rejected':
       return { tone: 'error', text: `Access rejected. ${result.reason}` }
     case 'pairing-required':
-      return statusSummary({ kind: 'pairing-required', requestId: result.requestId })
+      return statusSummary({
+        kind: 'pairing-required',
+        requestId: result.requestId,
+        deviceId: result.deviceId,
+      })
     case 'unreachable':
       return { tone: 'error', text: `Unreachable. ${result.reason}` }
     case 'invalid':

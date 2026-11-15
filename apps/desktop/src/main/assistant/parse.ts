@@ -542,7 +542,7 @@ export function readRunId(ack: unknown): string | null {
   return isRecord(ack) ? str(ack.runId) : null
 }
 
-export function toConnection(status: BridgeStatus): ConnectionState {
+export function toConnection(status: BridgeStatus, deviceId: string): ConnectionState {
   switch (status.kind) {
     case 'idle':
     case 'connecting':
@@ -552,7 +552,11 @@ export function toConnection(status: BridgeStatus): ConnectionState {
     case 'reconnecting':
       return { kind: 'reconnecting', retryInMs: null }
     case 'pairing-required':
-      return { kind: 'pairing-required', requestId: status.pairing.requestId }
+      return {
+        kind: 'pairing-required',
+        requestId: status.pairing.requestId,
+        deviceId: status.pairing.deviceId ?? deviceId,
+      }
     case 'paused':
       return { kind: 'unavailable', reason: status.detailCode ?? status.reason }
     case 'stopped':

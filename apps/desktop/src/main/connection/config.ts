@@ -55,6 +55,7 @@ export type ConnectionConfigDeps = {
   secrets: SecretBox
   env: Record<string, string | undefined>
   readOpenclawConfig: () => string | null
+  deviceId: string
   log?: (message: string) => void
 }
 
@@ -247,6 +248,7 @@ export async function loadConnectionConfig(deps: ConnectionConfigDeps): Promise<
       source: config.source,
       status,
       canSaveToken: secure,
+      deviceId: deps.deviceId,
     }
   }
 

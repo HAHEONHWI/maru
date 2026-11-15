@@ -49,6 +49,8 @@ export type Clock = {
 
 export type AssistantServiceDeps = {
   createBridge: () => GatewayBridge
+  /** Shown while pairing when the Gateway's answer names no device. */
+  deviceId: string
   clock: Clock
   notifier: { show(notice: Notice): void }
   isFocused: () => boolean
@@ -269,7 +271,7 @@ export function createAssistantService(deps: AssistantServiceDeps): AssistantSer
   }
 
   const onStatus = (gateway: GatewayBridge, status: BridgeStatus) => {
-    dispatch({ type: 'connection', connection: toConnection(status) })
+    dispatch({ type: 'connection', connection: toConnection(status, deps.deviceId) })
     if (status.kind === 'connected') {
       live = gateway
       attempt = 0

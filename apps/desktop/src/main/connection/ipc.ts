@@ -89,7 +89,7 @@ export function registerConnectionIpc({
     const config = connection.draftConfig(draft)
     const urlError = gatewayUrlError(config.url)
     if (urlError) return { kind: 'invalid', reason: urlError }
-    return probeGateway(() => createProbeBridge(config))
+    return probeGateway(() => createProbeBridge(config), devices.deviceId)
   })
 
   return () => {

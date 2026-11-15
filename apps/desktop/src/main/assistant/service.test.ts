@@ -11,6 +11,7 @@ const DESK = 'agent:chief:desk'
 const BRIEFING = 'agent:brief:cron:job-1'
 const CHILD = 'agent:chief:subagent:1'
 const CONNECTED: BridgeStatus = { kind: 'connected', scopes: [], serverVersion: '2026.11.3' }
+const DEVICE_ID = 'a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f90'
 
 const text = (role: string, body: string, id: string, timestamp = 1) => ({
   role,
@@ -125,6 +126,7 @@ function harness() {
       bridges.push(bridge)
       return bridge
     },
+    deviceId: DEVICE_ID,
     clock: {
       now: () => 1_000,
       setTimeout: (run, ms) => {
@@ -550,6 +552,7 @@ describe('assistant service', () => {
     expect(h.of('index').at(-1)?.index.connection).toEqual({
       kind: 'pairing-required',
       requestId: 'req-1',
+      deviceId: DEVICE_ID,
     })
     expect(h.timers).toEqual([])
   })

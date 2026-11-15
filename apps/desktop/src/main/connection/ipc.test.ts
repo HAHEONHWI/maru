@@ -10,10 +10,13 @@ const TOKEN = 'synthetic-secret-token'
 const LOCAL_TOKEN = 'synthetic-local-token'
 const CF_ID = 'synthetic-cf-id.access'
 const CF_SECRET = 'synthetic-cf-secret'
+const DEVICE_TOKEN = 'synthetic-device-token'
 
 type Handler = (event: { sender: unknown }, ...args: unknown[]) => unknown
 
-async function setup() {
+async function setup({
+  connect = () => Promise.resolve({ scopes: [], serverVersion: '2026.11.3' }),
+}: { connect?: ProbeBridge['connect'] } = {}) {
   const handlers = new Map<string, Handler>()
   const ipc = {
     handle: (channel: string, handler: Handler) => handlers.set(channel, handler),
@@ -41,6 +44,7 @@ async function setup() {
     secrets,
     env: {},
     readOpenclawConfig: () => JSON.stringify({ gateway: { auth: { token: LOCAL_TOKEN } } }),
+    deviceId: devices.deviceId,
   })
   const probed: {
     url: string
@@ -56,7 +60,7 @@ async function setup() {
       probed.push(config)
       const bridge: ProbeBridge = {
         onStatus: () => () => undefined,
-        connect: () => Promise.resolve({ scopes: [], serverVersion: '2026.11.3' }),
+        connect,
         close: () => Promise.resolve(),
       }
       return bridge
@@ -65,7 +69,7 @@ async function setup() {
   const fromWindow = { sender: webContents }
   const invoke = (channel: string, ...args: unknown[]) =>
     Promise.resolve(handlers.get(channel)?.(fromWindow, ...args))
-  return { handlers, sent, invoke, probed, connection, dispose, fileText: () => text }
+  return { handlers, sent, invoke, probed, connection, devices, dispose, fileText: () => text }
 }
 
 const keepAccess = {
@@ -74,6 +78,52 @@ const keepAccess = {
 }
 
 describe('connection IPC', () => {
+  it('shows this device id but never its private key or device tokens', async () => {
+    const h = await setup()
+    const store = h.devices.forGateway('wss://gateway.example.com')
+    await store.hostDeps.storeDeviceAuthToken?.({
+      deviceId: h.devices.deviceId,
+      role: 'operator',
+      token: DEVICE_TOKEN,
+      scopes: [],
+    })
+    const replies = [
+      await h.invoke(CONNECTION_CHANNELS.get),
+      await h.invoke(CONNECTION_CHANNELS.save, {
+        url: 'wss://gateway.example.com',
+        token: { kind: 'keep' },
+        ...keepAccess,
+      }),
+    ]
+
+    expect(replies[0]).toMatchObject({ deviceId: h.devices.deviceId })
+    const crossed = JSON.stringify([replies, h.sent])
+    expect(crossed).not.toContain('PRIVATE KEY')
+    expect(crossed).not.toContain(DEVICE_TOKEN)
+  })
+
+  it('reports this device when a test needs pairing', async () => {
+    const h = await setup({
+      connect: () =>
+        Promise.reject(
+          Object.assign(new Error('pairing required'), {
+            name: 'PairingRequiredError',
+            requestId: 'req-1',
+          }),
+        ),
+    })
+    const result = await h.invoke(CONNECTION_CHANNELS.test, {
+      url: 'wss://gateway.example.com',
+      token: { kind: 'keep' },
+      ...keepAccess,
+    })
+    expect(result).toEqual({
+      kind: 'pairing-required',
+      requestId: 'req-1',
+      deviceId: h.devices.deviceId,
+    })
+  })
+
   it('never sends a token or Access secret to the renderer', async () => {
     const h = await setup()
     const replies = [

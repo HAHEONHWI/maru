@@ -41,6 +41,7 @@ export function startAssistant(
 
   const service = createAssistantService({
     createBridge: () => openGatewayBridge(connection.current(), devices),
+    deviceId: devices.deviceId,
     clock: {
       now: Date.now,
       setTimeout: (callback, ms) => {

@@ -52,6 +52,7 @@ void app.whenReady().then(async () => {
     secrets: safeStorage,
     env: process.env,
     readOpenclawConfig,
+    deviceId: devices.deviceId,
     log: (message) => console.warn(`[connection] ${message}`),
   })
   const stopConnectionIpc = registerConnectionIpc({
