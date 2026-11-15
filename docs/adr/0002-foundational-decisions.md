@@ -12,7 +12,7 @@ Initial product decisions from [PRODUCT.md](../PRODUCT.md) v0.2.
 1. **Source of truth:** the Linux home server stores notes and data; clients keep an offline cache.
 2. **Engine:** OpenClaw (MIT) is consumed as an upstream dependency (Gateway + `@openclaw/gateway-client` / `@openclaw/gateway-protocol` pinned exactly, plus a Maru OpenClaw plugin). No fork.
 3. **Clients:** Electron desktop first (macOS arm64), then web, then native SwiftUI iOS for personal use.
-4. **Remote access:** Cloudflare Tunnel + Cloudflare Access for app traffic on `*.chaeyn.com` (per-device service tokens for native clients; Gateway keeps its own token auth); Tailscale for SSH/admin only.
+4. **Remote access:** Cloudflare Tunnel + Cloudflare Access for app traffic on the owner's own domain (per-device service tokens for native clients; Gateway keeps its own token auth); Tailscale for SSH/admin only.
 5. **Reference code:** code from `lkh0310kr/workspace` is copied selectively without git history and recorded in `docs/PROVENANCE.md`; its vendored proprietary bundles are never copied.
 6. **License:** MIT.
 
