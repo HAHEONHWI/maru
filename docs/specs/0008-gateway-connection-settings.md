@@ -59,7 +59,7 @@ When both Access credentials are set and the Gateway URL is `wss://` and not loo
 
 ### Device identity and pairing
 
-Maru connects as an operator UI client: client id `gateway-client`, mode `ui`, display name "Maru (desktop)", role `operator`, and only the scopes `operator.read`, `operator.write`, and `operator.approvals`. Every connect, loopback included, carries the device identity and signs the Gateway's `connect.challenge`. The `@openclaw/gateway-client` package builds and signs the payload. Maru generates the Ed25519 key pair and supplies the storage callbacks.
+Maru connects as an operator UI client: client id `gateway-client`, mode `ui`, display name "Maru (desktop)", role `operator`, and the scopes `operator.read`, `operator.write`, `operator.approvals`, and `operator.admin` (needed for `cron.update` / `cron.run` from the Activity rail). Every connect, loopback included, carries the device identity and signs the Gateway's `connect.challenge`. The `@openclaw/gateway-client` package builds and signs the payload. Maru generates the Ed25519 key pair and supplies the storage callbacks.
 
 - **Identity.** One key pair per install, generated on first launch. `userData/gateway-device.json` (mode 0600) holds the device id, the public key, and the private key sealed with `safeStorage`. The device id is the SHA-256 of the raw public key. Only the main process decrypts the private key. Without secure storage, Maru uses a key for the current run only and writes nothing, so a remote Gateway asks for approval again after a restart.
 - **Device tokens.** After approval the Gateway issues a device token in `hello-ok`. Maru seals it in the same file, keyed by the Gateway origin and role, so a token from one Gateway is never sent to another.

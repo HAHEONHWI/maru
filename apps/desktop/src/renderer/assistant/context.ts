@@ -8,6 +8,7 @@ import {
 } from 'react'
 import type { MaruBridge } from '../../shared/bridge'
 import type { ConnectionApi } from '../../shared/connection'
+import type { MemoryApi } from '../../shared/memory'
 import type { AssistantState, AssistantStore } from './store'
 
 export type AssistantEnvironment = {
@@ -16,6 +17,7 @@ export type AssistantEnvironment = {
   versions: MaruBridge['versions'] | null
   hasApprovals: boolean
   connection: ConnectionApi | null
+  memory: MemoryApi | null
 }
 
 export const AssistantContext = createContext<AssistantEnvironment | null>(null)

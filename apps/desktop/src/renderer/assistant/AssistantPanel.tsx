@@ -2,6 +2,7 @@ import { useEffect, useState, type CSSProperties } from 'react'
 import type { AssistantApi } from '../../shared/assistant'
 import type { MaruBridge } from '../../shared/bridge'
 import type { ConnectionApi } from '../../shared/connection'
+import type { MemoryApi } from '../../shared/memory'
 import { CommandPalette } from './CommandPalette'
 import {
   AGENT_SHORTCUT_COUNT,
@@ -14,6 +15,7 @@ import {
 import { Conversation } from './Conversation'
 import { RIGHT_RAIL_WIDTH, SIDEBAR_WIDTH } from './panelWidths'
 import { RightRail } from './RightRail'
+import { agentAppearanceStore } from './agentAppearance'
 import { appearanceStore } from './settings'
 import { SettingsModal } from './SettingsModal'
 import { Sidebar, type SettingsSection } from './Sidebar'
@@ -45,6 +47,13 @@ function Panel() {
 
   useEffect(() => store.start(), [store])
   useEffect(() => appearanceStore.start(), [])
+  useEffect(() => {
+    let stop = () => {}
+    void agentAppearanceStore.start().then((unsubscribe) => {
+      stop = unsubscribe
+    })
+    return () => stop()
+  }, [])
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -144,15 +153,24 @@ type AppProps = {
   versions: MaruBridge['versions'] | null
   hasApprovals: boolean
   connection: ConnectionApi | null
+  memory?: MemoryApi | null
 }
 
-export function AssistantApp({ api, platform, versions, hasApprovals, connection }: AppProps) {
+export function AssistantApp({
+  api,
+  platform,
+  versions,
+  hasApprovals,
+  connection,
+  memory = null,
+}: AppProps) {
   const [environment] = useState<AssistantEnvironment>(() => ({
     store: createAssistantStore(api),
     platform,
     versions,
     hasApprovals,
     connection,
+    memory,
   }))
   return (
     <AssistantContext.Provider value={environment}>

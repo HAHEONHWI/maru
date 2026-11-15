@@ -4,7 +4,9 @@ import type {
   AssistantIndex,
   AssistantPush,
   Message,
+  OpenRoutineResult,
   OutgoingFile,
+  RoutineActionResult,
   Run,
   Session,
   Subagent,
@@ -32,7 +34,7 @@ export type View =
   | { kind: 'agent'; agentId: string; session: OpenSession | null }
   | { kind: 'briefings'; session: OpenSession | null }
 
-export type RailTab = 'activity' | 'library' | 'subagents' | 'runs'
+export type RailTab = 'activity' | 'library' | 'subagents' | 'runs' | 'memory'
 
 /** The right rail. `child` is the subagent session open in the Subagents tab. */
 export type Rail = { open: boolean; tab: RailTab; child: string | null }
@@ -534,6 +536,9 @@ export type AssistantStore = {
   send(text: string, files: File[], sessionKey?: string): Promise<void>
   /** Stops the run in `sessionKey`, or in the open conversation when it is omitted. */
   abort(sessionKey?: string): Promise<void>
+  setRoutineEnabled(id: string, enabled: boolean): Promise<RoutineActionResult>
+  runRoutine(id: string): Promise<RoutineActionResult>
+  openRoutineSession(id: string): Promise<OpenRoutineResult>
 }
 
 function mintSessionKey(agentId: string): string {
@@ -656,5 +661,8 @@ export function createAssistantStore(api: AssistantApi): AssistantStore {
       const sessionKey = target ?? openSessionKey(state)
       if (sessionKey) await api.abort(sessionKey)
     },
+    setRoutineEnabled: (id, enabled) => api.setRoutineEnabled(id, enabled),
+    runRoutine: (id) => api.runRoutine(id),
+    openRoutineSession: (id) => api.openRoutineSession(id),
   }
 }
