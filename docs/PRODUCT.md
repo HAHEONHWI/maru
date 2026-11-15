@@ -72,6 +72,7 @@
 6. **상태를 섞지 않아요.** "로컬 캐시 저장", "서버 저장 완료", "외부 백업 완료"는 다른 상태로 표시해요. (참고 레포의 불변식 차용)
 7. **스펙 먼저, 문서 + AGENTS.md로 진행해요.** AI 에이전트가 코드를 함께 쓰므로 경계와 규칙을 문서로 먼저 고정해요.
 8. **작업은 홈 서버에서, 화면은 어디서나.** 상시 실행·원격 작업(터미널, Claude Code)은 홈 서버에 두고, Mac·웹·iPhone은 접속하는 화면이에요.
+9. **돌고 있는 일은 전부 Maru에서 실시간으로 보이고 조종할 수 있어요.** 비서가 시작한 일은 모두 Maru에 나타나요: 채팅 실행(Working-for 트레이스 + 도구 단계), OpenClaw 서브에이전트(행 → 오른쪽 레일, 후속 지시 입력창), Claude Code 백그라운드 실행(라이브 터미널). 사용자는 OpenClaw 앱을 쓰지 않고 Maru만 보므로, 중요한 일이 보이지 않는 곳에서 돌면 안 돼요. (결정 2026-11-15, 스펙 [0001](specs/0001-assistant-panel.md#실시간-작업-보기)·[0005](specs/0005-background-runs.md))
 
 ---
 
@@ -221,7 +222,7 @@ Grok Bot을 먼저 끊는 게 가장 큰 일상 효과라서, 첫 2주는 비서
 | 단계 | 목표 | 완료 기준 | 목표일 |
 |---|---|---|---|
 | **M0 기반** | 레포·연결 확인 | `chaeyn/maru` private 레포, PRODUCT.md·AGENTS.md·architecture 개요 / **§13 개발 프로세스 세팅 완료**(템플릿·라벨·CI·main 보호·LICENSE) / Electron 빈 앱이 macOS arm64에서 실행 / gateway-client로 홈 서버 Gateway에 페어링·채팅 1회 성공 | 2026-11-18 (가정) |
-| **M1 Grok Bot 대체** | Grok Bot 사용 중지 | Desktop 비서 패널(OpenClaw Gateway 연결: 채팅, 세션 기록) / **아침 브리핑 + 정기 루틴** 동작 / **Gmail·Calendar·Drive 2계정**을 비서가 OpenClaw 도구로 조회·초안 작성 / **승인 요청이 패널과 Discord 양쪽**에 오고 처리 결과가 감사 기록에 남음 / **메모리·프로필** 보기·수정 / 3일 연속 Grok Bot 없이 생활 | **2026-11-29** |
+| **M1 Grok Bot 대체** | Grok Bot 사용 중지 | Desktop 비서 패널(OpenClaw Gateway 연결: 채팅, 세션 기록) / **아침 브리핑 + 정기 루틴** 동작 / **Gmail·Calendar·Drive 2계정**을 비서가 OpenClaw 도구로 조회·초안 작성 / **승인 요청이 패널과 Discord 양쪽**에 오고 처리 결과가 감사 기록에 남음 / **메모리·프로필** 보기·수정 / **돌고 있는 일(채팅 실행·서브에이전트·백그라운드 실행)을 패널에서 실시간으로 보고 멈추거나 지시** (§4.9) / 3일 연속 Grok Bot 없이 생활 | **2026-11-29** |
 | **M2 Desktop 작업 공간** | 매일 여는 앱 | 타일 패인 + 레이아웃 복원 / 터미널 패인(로컬 + 홈 서버 원격)에서 Claude Code 실행·세션 유지 / 브라우저 패인 / 명령 팔레트 | — |
 | **M3 노트·지식 + 이전** | Notion·chaeyn-brain 완전 대체 | 홈 서버 저장 + Yjs 동기화 + 오프라인 캐시 / Markdown 편집·링크·검색·DB형 컬렉션 / MCP 엔드포인트로 기존 에이전트가 읽고 씀 / **Notion 2개 워크스페이스·chaeyn-brain 전체 이전** + 누락 검증 보고서 / Notion·chaeyn-brain 연결 해제 | — |
 | **M4 캘린더 UI** | Calendar 대체 | 일/주/월 뷰 / Google Calendar 2계정 양방향 동기화 / 비서 일정 제안 → 승인 → 반영 | — |
@@ -244,7 +245,7 @@ Grok Bot을 먼저 끊는 게 가장 큰 일상 효과라서, 첫 2주는 비서
 - 벤더링된 Claude Code 등 독점 바이너리 재배포
 - 참고 레포의 범위 밖 기능(월드 엔진, SRS, EPUB, CAD/3D 등)
 - 승인 없이 메일 발송·중요 일정 변경·외부 게시를 하는 자동화
-- 공개 공유 문서, Computer Use 등 후속 기능 → [`FUTURE.md`](FUTURE.md)
+- 공개 공유 문서, Computer Use, 로컬 에이전트 메모리 플러그인(Aside/Codex/Claude Code 선택 임포트) 등 후속 기능 → [`FUTURE.md`](FUTURE.md)
 
 ---
 

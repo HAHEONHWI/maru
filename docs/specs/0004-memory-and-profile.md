@@ -70,7 +70,16 @@
 9. 비공개 동등성 체크리스트로 빠진 항목을 확인해요.
 10. 레포 쪽에서는 `git status`가 깨끗한지, 개인 데이터 grep에 걸리는 게 없는지 확인해요.
 
-- OpenClaw Control UI의 **Import Memory**는 Codex, Claude Code, Hermes용이라 Grok 내보내기에는 쓰지 않아요. 변환 스크립트를 쓰면 레포 밖에 둬요.
+- OpenClaw Control UI의 **Import Memory**는 Codex, Claude Code, Hermes용이라 Grok 내보내기에는 쓰지 않아요.
+- 2~4단계와 루틴 제안, 비밀값 보고는 [`packages/memory-import`](../../packages/memory-import/README.md) CLI로 해요. 이 도구에는 데이터가 없고, 입력과 출력은 레포 밖 비공개 폴더에만 둬요. `~/.openclaw` 안에는 쓰지 않아요.
+
+### 로컬 에이전트 메모리 플러그인 (후속, optional)
+
+Aside · Codex · Claude Code 등 **맥에 남는 세션·메모리**는 M1 필수 범위가 아니에요. 코어 메모리 저장소를 합치지 않고, **optional 플러그인**으로 조회·선택 승격만 해요. 양방향 자동 동기화는 하지 않아요.
+
+- 기획 본문: [`FUTURE.md`](../FUTURE.md) **F4**
+- Grok 1회 임포트(위)와 경로·시점을 분리해요. Grok=서버 마이그레이션, F4=맥 로컬·지속 소스
+- 승격 시에도 이 스펙의 패널·`agents.files.set`·비밀값 grep·감사 규칙을 그대로 써요
 
 ## 보안·승인
 
@@ -89,3 +98,4 @@
 1. 공유 프로필을 심볼릭 링크로 둘지, OpenClaw의 공유 bootstrap 설정으로 둘지 확인해요.
 2. 에이전트 사이 메모리 검색(QMD 백엔드)을 M1에 켤지 정해요.
 3. 메모리 저장 위치를 M3에 Maru DB로 옮길지 정해요. (PRODUCT.md §12.4)
+4. 로컬 에이전트 메모리 플러그인(F4) 착수 시점과 어댑터 우선순위(Aside 먼저 등)를 정해요.

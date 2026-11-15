@@ -2,6 +2,7 @@ import {
   mergeChatStreamMessage,
   readPairingConnectErrorDetails,
 } from "@openclaw/gateway-client/browser";
+import { GATEWAY_CLIENT_CAPS } from "@openclaw/gateway-protocol/client-info";
 import type {
   ApprovalResolveParams,
   ApprovalResolveResult,
@@ -132,6 +133,9 @@ export type ReplyStream = AsyncIterable<ReplyEvent> & {
   text(): Promise<string>;
 };
 
+// The Gateway sends approval events only to clients that declare the approvals cap.
+export const BRIDGE_CLIENT_CAPS = ["chat-only-assistant-text", GATEWAY_CLIENT_CAPS.APPROVALS];
+
 export type ApprovalKind = "exec" | "plugin";
 export type ApprovalDecision = ApprovalResolveParams["decision"];
 
@@ -139,9 +143,18 @@ export type PendingApproval = {
   id: string;
   kind: ApprovalKind;
   title: string;
+  agentId: string | null;
+  sessionKey: string | null;
+  detail: string | null;
+  target: string | null;
+  severity: string | null;
   createdAtMs: number | null;
   expiresAtMs: number | null;
 };
+
+export type ApprovalEvent =
+  | { type: "requested"; approval: PendingApproval }
+  | { type: "resolved"; id: string; kind: ApprovalKind; decision: ApprovalDecision };
 
 export type SendMessageInput = {
   sessionKey: string;
@@ -157,6 +170,7 @@ export type Bridge = {
   connect(opts?: { signal?: AbortSignal }): Promise<ConnectedInfo>;
   sendMessage(input: SendMessageInput): Promise<ReplyStream>;
   listApprovals(): Promise<PendingApproval[]>;
+  onApproval(listener: (event: ApprovalEvent) => void): () => void;
   resolveApproval(input: {
     id: string;
     kind: ApprovalKind;
@@ -297,6 +311,17 @@ export function createBridge(factory: TransportFactory): Bridge {
     );
   };
 
+  const onApproval = (listener: (event: ApprovalEvent) => void) => {
+    const forward = (frame: EventFrame) => {
+      const event = parseApprovalEvent(frame);
+      if (event) listener(event);
+    };
+    eventListeners.add(forward);
+    return () => {
+      eventListeners.delete(forward);
+    };
+  };
+
   const resolveApproval: Bridge["resolveApproval"] = async ({ id, kind, decision }) => {
     const params: ApprovalResolveParams = { id, kind, decision };
     const result = await transport.request<ApprovalResolveResult>("approval.resolve", params);
@@ -317,6 +342,7 @@ export function createBridge(factory: TransportFactory): Bridge {
     connect,
     sendMessage,
     listApprovals,
+    onApproval,
     resolveApproval,
     close,
     request: (method, params, opts) => transport.request(method, params, opts),
@@ -528,18 +554,83 @@ function parseApprovalList(result: unknown, kind: ApprovalKind): PendingApproval
     : isRecord(result) && Array.isArray(result.approvals)
       ? result.approvals
       : [];
-  return rows.flatMap((row): PendingApproval[] => {
-    if (!isRecord(row) || typeof row.id !== "string") return [];
-    return [
-      {
-        id: row.id,
-        kind,
-        title: approvalTitle(row.request, kind),
-        createdAtMs: typeof row.createdAtMs === "number" ? row.createdAtMs : null,
-        expiresAtMs: typeof row.expiresAtMs === "number" ? row.expiresAtMs : null,
-      },
-    ];
-  });
+  return rows.flatMap((row) => parseApprovalRow(row, kind) ?? []);
+}
+
+type ApprovalContext = Pick<PendingApproval, "agentId" | "sessionKey" | "detail" | "target" | "severity">;
+
+const readApprovalContext: Record<ApprovalKind, (request: Record<string, unknown>) => ApprovalContext> = {
+  exec: (request) => {
+    const plan = isRecord(request.systemRunPlan) ? request.systemRunPlan : {};
+    return {
+      agentId: readString(request, "agentId") ?? readString(plan, "agentId"),
+      sessionKey: readString(request, "sessionKey") ?? readString(plan, "sessionKey"),
+      detail: readString(request, "warningText"),
+      target: readString(request, "cwd") ?? readString(plan, "cwd"),
+      severity: null,
+    };
+  },
+  plugin: (request) => {
+    const detail = [readString(request, "description"), readString(request, "detail")].filter(
+      (text) => text !== null,
+    );
+    return {
+      agentId: readString(request, "agentId"),
+      sessionKey: readString(request, "sessionKey"),
+      detail: detail.length > 0 ? detail.join("\n\n") : null,
+      target: readString(request, "toolName") ?? readString(request, "pluginId"),
+      severity: readString(request, "severity"),
+    };
+  },
+};
+
+function parseApprovalRow(row: unknown, kind: ApprovalKind): PendingApproval | null {
+  if (!isRecord(row) || typeof row.id !== "string") return null;
+  return {
+    id: row.id,
+    kind,
+    title: approvalTitle(row.request, kind),
+    ...readApprovalContext[kind](isRecord(row.request) ? row.request : {}),
+    createdAtMs: typeof row.createdAtMs === "number" ? row.createdAtMs : null,
+    expiresAtMs: typeof row.expiresAtMs === "number" ? row.expiresAtMs : null,
+  };
+}
+
+const APPROVAL_EVENTS: ReadonlyMap<string, { type: ApprovalEvent["type"]; kind: ApprovalKind }> =
+  new Map([
+    ["exec.approval.requested", { type: "requested", kind: "exec" }],
+    ["exec.approval.resolved", { type: "resolved", kind: "exec" }],
+    ["plugin.approval.requested", { type: "requested", kind: "plugin" }],
+    ["plugin.approval.resolved", { type: "resolved", kind: "plugin" }],
+  ]);
+
+const APPROVAL_DECISIONS: Record<ApprovalDecision, true> = {
+  "allow-once": true,
+  "allow-always": true,
+  deny: true,
+};
+
+function isApprovalDecision(value: unknown): value is ApprovalDecision {
+  return typeof value === "string" && Object.hasOwn(APPROVAL_DECISIONS, value);
+}
+
+function parseApprovalEvent(frame: EventFrame): ApprovalEvent | null {
+  const route = APPROVAL_EVENTS.get(frame.event);
+  if (!route) return null;
+  const { payload } = frame;
+  if (route.type === "requested") {
+    const approval = parseApprovalRow(payload, route.kind);
+    return approval && { type: "requested", approval };
+  }
+  if (!isRecord(payload) || typeof payload.id !== "string" || !isApprovalDecision(payload.decision)) {
+    return null;
+  }
+  return { type: "resolved", id: payload.id, kind: route.kind, decision: payload.decision };
+}
+
+function readString(record: Record<string, unknown>, key: string): string | null {
+  const value = record[key];
+  return typeof value === "string" && value !== "" ? value : null;
 }
 
 function approvalTitle(request: unknown, kind: ApprovalKind): string {

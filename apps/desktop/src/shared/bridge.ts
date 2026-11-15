@@ -1,4 +1,5 @@
 import type { AssistantApi } from './assistant'
+import type { ApprovalsApi } from './approvals'
 
 export interface MaruBridge {
   readonly platform: string
@@ -8,4 +9,5 @@ export interface MaruBridge {
     readonly node: string
   }
   readonly assistant: AssistantApi
+  readonly approvals: ApprovalsApi
 }
