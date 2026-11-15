@@ -1,5 +1,6 @@
 import { app, BrowserWindow, session, shell } from 'electron'
 import { join } from 'node:path'
+import { startApprovals } from './approvals/connect'
 import { mainWindowOptions } from './window'
 
 function createMainWindow(): void {
@@ -26,6 +27,8 @@ void app.whenReady().then(() => {
     callback(false),
   )
   createMainWindow()
+  const stopApprovals = startApprovals(() => BrowserWindow.getAllWindows()[0] ?? null)
+  app.on('will-quit', () => void stopApprovals())
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) createMainWindow()
   })

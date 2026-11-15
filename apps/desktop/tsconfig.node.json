@@ -4,13 +4,18 @@
     "composite": true,
     "tsBuildInfoFile": "./node_modules/.tmp/tsconfig.node.tsbuildinfo",
     "lib": ["ES2023"],
-    "types": ["node"]
+    "types": ["node"],
+    "paths": {
+      "@chaeyn/maru-openclaw-bridge": ["../../packages/openclaw-bridge/src/node.ts"]
+    }
   },
   "include": [
     "electron.vite.config.ts",
     "eslint.config.mjs",
     "src/main",
     "src/preload",
-    "src/shared"
+    "src/shared",
+    "../../packages/openclaw-bridge/src/node.ts",
+    "../../packages/openclaw-bridge/src/core.ts"
   ]
 }

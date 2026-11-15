@@ -1,0 +1,123 @@
+.approvals,
+.approvals-badge {
+  --approval-danger: light-dark(#b3261e, #f28b82);
+  --approval-line: color-mix(in srgb, currentColor 15%, transparent);
+}
+
+.approvals h2 {
+  margin: 0 0 12px;
+  font-size: 1em;
+}
+
+.approvals-status,
+.approvals-empty {
+  margin: 0 0 12px;
+  font-size: 0.85em;
+  opacity: 0.7;
+}
+
+.approvals-list {
+  display: grid;
+  gap: 12px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.approval-card {
+  display: grid;
+  gap: 8px;
+  padding: 12px;
+  border: 1px solid var(--approval-line);
+  border-radius: 8px;
+  font-size: 0.9em;
+}
+
+.approval-card[data-destructive] {
+  border-color: var(--approval-danger);
+  border-left-width: 4px;
+}
+
+.approval-header {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.approval-agent {
+  font-weight: 600;
+}
+
+.approval-session,
+.approval-countdown {
+  opacity: 0.7;
+}
+
+.approval-countdown {
+  flex-shrink: 0;
+  font-variant-numeric: tabular-nums;
+}
+
+.approval-action {
+  margin: 0;
+  padding: 8px;
+  border-radius: 4px;
+  background: color-mix(in srgb, currentColor 6%, transparent);
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.approval-detail,
+.approval-warning,
+.approval-error {
+  margin: 0;
+}
+
+.approval-meta {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 2px 8px;
+  margin: 0;
+}
+
+.approval-meta dt {
+  opacity: 0.7;
+}
+
+.approval-meta dd {
+  margin: 0;
+  word-break: break-word;
+}
+
+.approval-warning,
+.approval-error {
+  color: var(--approval-danger);
+}
+
+.approval-warning {
+  font-weight: 600;
+}
+
+.approval-buttons {
+  display: flex;
+  gap: 8px;
+}
+
+.approval-card[data-destructive] .approval-buttons button:first-child {
+  border-color: var(--approval-danger);
+  color: var(--approval-danger);
+}
+
+.approvals-badge {
+  display: inline-block;
+  min-width: 1.5em;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: var(--approval-danger);
+  color: light-dark(#fff, #1f1f1f);
+  font-size: 0.75em;
+  font-weight: 600;
+  line-height: 1.5;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
