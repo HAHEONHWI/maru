@@ -7,9 +7,12 @@
   "main": "./out/main/index.js",
   "scripts": {
     "postinstall": "node -e \"require(require.resolve('electron/install.js'))\"",
+    "predev": "npm run build -w @chaeyn/maru-openclaw-bridge",
     "dev": "electron-vite dev",
+    "prebuild": "npm run build -w @chaeyn/maru-openclaw-bridge",
     "build": "electron-vite build",
     "start": "electron-vite preview",
+    "pretypecheck": "npm run build -w @chaeyn/maru-openclaw-bridge",
     "typecheck": "tsc --noEmit -p tsconfig.node.json && tsc --noEmit -p tsconfig.web.json",
     "lint": "eslint . && prettier --check .",
     "format": "prettier --write .",
