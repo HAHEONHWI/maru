@@ -10,12 +10,15 @@
 - **Strong agents out of the box.** The target is agent performance on par with [Hermes Agent](https://github.com/NousResearch/hermes-agent): install it and it works.
 - **Built on [OpenClaw](https://github.com/openclaw/openclaw)**, consumed as an upstream dependency, not a fork.
 
-| | Grok Bot | Hermes Agent | OpenClaw | **Maru** |
-| --- | --- | --- | --- | --- |
-| In short | simple assistant bot | strong open agent | open agent runtime | **simple + open + on-prem + workspace** |
-| Source | closed | open (MIT) | open (MIT) | open (MIT) |
-| Runs on | hosted service | your machine | your server | your server |
-| Terminal / editor / panes | no | out of scope | out of scope | built in |
+| | Grok Bot | OpenMausBot | Hermes Agent | OpenClaw | **Maru** |
+| --- | --- | --- | --- | --- | --- |
+| In short | simple assistant bot | open-source Grok Bot alternative (chat app) | strong open agent | open agent runtime | **simple + open + on-prem + workspace** |
+| Source | closed | open (Apache-2.0) | open (MIT) | open (MIT) | open (MIT) |
+| Agents run on | hosted service | local Claude/Codex + a cloud computer per bot | your machine | your server | your server's OpenClaw Gateway, no cloud computers required |
+| Terminal / editor / panes | no | chat-first | out of scope | out of scope | built in, plus Claude Code runs |
+| Extend with | in-app features | connected apps | skills, tools | plugins, skills | skills, plugins, CLI, SDK, readable config |
+
+The closest open-source project is [OpenMausBot](https://github.com/milind-soni/OpenMausBot). Maru differs in three ways: it is **on-premises** (agents run on your own server through the OpenClaw Gateway), it is a **workspace** (terminal, editor, panes and Claude Code runs, not only chat), and it is **developer-first** (skills, plugins, CLI).
 
 Maru runs on **desktop (Electron), web, and iOS (SwiftUI)**. The home server is the source of truth; every client is a thin, offline-capable view of it.
 
