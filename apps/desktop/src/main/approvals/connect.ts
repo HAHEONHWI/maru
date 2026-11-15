@@ -6,6 +6,7 @@ import type { ConnectionConfig, GatewayTarget } from '../connection/config'
 import type { DeviceRegistry } from '../connection/device'
 import { openGatewayBridge } from '../connection/gateway'
 import { createFileAudit } from './audit'
+import { keepReopening } from './reopen'
 import { createApprovalsService, type ApprovalsBridge, type ApprovalsService } from './service'
 
 const NOTIFICATION_BODY_LIMIT = 120
@@ -72,7 +73,11 @@ export function startApprovals(
     notification.show()
   }
 
-  const open = (): { service: ApprovalsService; close: () => Promise<void> } => {
+  const open = (): {
+    bridge: ApprovalsBridge
+    service: ApprovalsService
+    close: () => Promise<void>
+  } => {
     const { bridge, close } = openBridge(connection.current(), devices)
     const service = createApprovalsService({
       bridge,
@@ -93,6 +98,7 @@ export function startApprovals(
     service.onChange(publish)
     publish()
     return {
+      bridge,
       service,
       close: async () => {
         service.dispose()
@@ -101,17 +107,20 @@ export function startApprovals(
     }
   }
 
-  let current = open()
-  const offConfig = connection.onConfigChange(() => {
-    const stale = current
-    current = open()
-    stale.close().catch((error: unknown) => console.error('approvals: close failed', error))
+  const links = keepReopening({
+    open,
+    setTimeout: (callback, ms) => {
+      const timer = setTimeout(callback, ms)
+      return () => clearTimeout(timer)
+    },
+    onCloseError: (error) => console.error('approvals: close failed', error),
   })
+  const offConfig = connection.onConfigChange(() => links.reopen())
 
-  ipcMain.handle(APPROVALS_CHANNELS.snapshot, () => current.service.snapshot())
+  ipcMain.handle(APPROVALS_CHANNELS.snapshot, () => links.current().service.snapshot())
   ipcMain.handle(APPROVALS_CHANNELS.resolve, (event, id: unknown, decision: unknown) =>
     event.sender === mainWindow()?.webContents
-      ? current.service.resolve(id, decision)
+      ? links.current().service.resolve(id, decision)
       : { ok: false, reason: 'failed', message: 'Unknown sender.' },
   )
 
@@ -119,6 +128,6 @@ export function startApprovals(
     offConfig()
     ipcMain.removeHandler(APPROVALS_CHANNELS.snapshot)
     ipcMain.removeHandler(APPROVALS_CHANNELS.resolve)
-    await current.close()
+    await links.close()
   }
 }
