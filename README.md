@@ -25,7 +25,7 @@ npm run dev -w @maru/desktop    # start the desktop app with hot reload
 
 On Linux, if Electron aborts with a `chrome-sandbox` error, make `node_modules/electron/dist/chrome-sandbox` owned by root with mode 4755.
 
-Packaged builds (unsigned):
+Packaged builds:
 
 ```sh
 npm run dist -w @maru/desktop         # current platform
@@ -33,20 +33,20 @@ npm run dist:mac -w @maru/desktop     # macOS arm64 dmg + zip
 npm run dist:linux -w @maru/desktop   # Linux x64 AppImage
 ```
 
-Artifacts write to `apps/desktop/release/`.
+Artifacts write to `apps/desktop/release/`. CI produces a Developer ID–signed and notarized macOS DMG when Apple signing secrets are configured; otherwise the workflow builds unsigned so forks stay green.
 
 ## Run Maru on your Mac
 
 Apple Silicon only for the packaged app today.
 
-1. **Install a build.** Download the macOS arm64 DMG (or ZIP) from the latest [desktop-build workflow](https://github.com/chaeyn/maru/actions/workflows/desktop-build.yml) artifact or from a GitHub Release. Or run from source:
+1. **Install a build.** Download the signed and notarized macOS arm64 DMG (or ZIP) from [Releases](https://github.com/chaeyn/maru/releases) or from a [desktop-build](https://github.com/chaeyn/maru/actions/workflows/desktop-build.yml) Actions artifact. Open the DMG and drag Maru into Applications. Or run from source:
 
    ```sh
    npm ci
    npm run dev -w @maru/desktop
    ```
 
-2. **First launch (unsigned).** Gatekeeper blocks the DMG app because it is not Developer ID–signed or notarized. Either right-click the app → Open → Open, or clear the quarantine flag:
+2. **Local unsigned builds only.** A DMG you package yourself without a Developer ID certificate is not notarized. Gatekeeper may block it on first launch: right-click the app → Open → Open, or clear the quarantine flag:
 
    ```sh
    xattr -dr com.apple.quarantine /Applications/Maru.app
