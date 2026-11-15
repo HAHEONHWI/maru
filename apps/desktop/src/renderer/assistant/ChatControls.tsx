@@ -17,6 +17,9 @@ import { Icon, type IconName } from './icons'
 import { Hint } from './ui'
 import type { ChatControlsModel, Loaded } from './useChatControls'
 
+/** Short menus show every item, so a disabled item's reason is never scrolled away. */
+const SCROLL_AFTER = 7
+
 type Item = { id: string; label: string; detail?: string; disabledReason?: string | null }
 
 export function ChoiceMenu({
@@ -73,7 +76,7 @@ export function ChoiceMenu({
       </DropdownMenu.Trigger>
       <DropdownMenu.Portal container={container}>
         <DropdownMenu.Content
-          className="menu menu-scroll"
+          className={items.length > SCROLL_AFTER ? 'menu menu-scroll' : 'menu'}
           side={side}
           align={align}
           sideOffset={6}

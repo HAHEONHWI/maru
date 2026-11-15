@@ -94,7 +94,7 @@ export function ChatDefaults() {
         <ChoiceMenu
           name="Default model"
           text={
-            view ? modelName(view, defaults.model) : defaults.model ? defaults.model : 'Default'
+            view && defaults.model ? modelName(view, defaults.model) : (defaults.model ?? 'Default')
           }
           availability={!access.model.ok ? access.model : view ? access.model : loading}
           items={[
