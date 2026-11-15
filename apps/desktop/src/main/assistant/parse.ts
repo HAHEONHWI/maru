@@ -9,6 +9,7 @@ import type {
   RunStep,
   SendInput,
 } from '../../shared/assistant'
+import { formatSchedule } from './schedule'
 
 export type ChatEvent = Parameters<typeof reduceReply>[1]
 
@@ -209,11 +210,91 @@ export function parseRoutines(raw: unknown): Routine[] {
         name: str(job.displayName) ?? str(job.name) ?? id,
         agentId: str(job.agentId) ?? str(job.effectiveAgentId),
         enabled: job.enabled !== false,
+        schedule: formatSchedule(job.schedule),
         nextRunAt: num(job.nextRunAtMs) ?? num(state.nextRunAtMs),
         lastStatus: routineStatus(job.lastRunStatus ?? state.lastRunStatus),
+        sessionKey: str(job.sessionKey) ?? str(state.sessionKey),
       },
     ]
   })
+}
+
+/** Pulls the newest run's session key from a `cron.runs` payload. */
+export function parseRoutineRunSessionKey(raw: unknown): string | null {
+  const entries = [...rows(raw, 'entries'), ...rows(raw, 'runs'), ...rows(raw, 'jobs')]
+  for (const entry of entries) {
+    const key = str(entry.sessionKey)
+    if (key) return key
+  }
+  return str(isRecord(raw) ? raw.sessionKey : null)
+}
+
+const MISSING_SCOPE_IN_MESSAGE = /\bmissing scope:\s*([a-z0-9._-]+)/i
+
+/**
+ * Turns a Gateway rejection into a precise reason (missing method/scope), not a bare
+ * "request failed". `MISSING_SCOPE` lives in `details.code` (top-level is usually
+ * `FORBIDDEN`); older Gateways only put it in the message.
+ */
+export function formatGatewayError(error: unknown, method: string): string {
+  const failure = gatewayFailure(error)
+  if (failure) {
+    const missing = missingScope(failure)
+    if (missing) {
+      const needs =
+        missing.requiredScopes.length > 0
+          ? ` (requires ${missing.requiredScopes.join(', ')})`
+          : ''
+      return `Gateway denied ${method}: missing scope ${missing.missingScope}${needs}`
+    }
+    if (
+      /unknown method|method not found|not (?:supported|available|implemented)/i.test(
+        failure.message,
+      ) ||
+      (failure.code === 'INVALID_REQUEST' && /method/i.test(failure.message))
+    ) {
+      return `Gateway does not support ${method}: ${failure.message}`
+    }
+    return `Gateway rejected ${method} (${failure.code}): ${failure.message}`
+  }
+  const message = error instanceof Error ? error.message : String(error)
+  if (/unknown method|method not found|not (?:supported|available|implemented)/i.test(message)) {
+    return `Gateway does not support ${method}: ${message}`
+  }
+  return message
+}
+
+function missingScope(failure: {
+  code: string
+  message: string
+  details?: unknown
+}): { missingScope: string; requiredScopes: string[] } | null {
+  const details = isRecord(failure.details) ? failure.details : null
+  if (details && (details.code === 'MISSING_SCOPE' || failure.code === 'MISSING_SCOPE')) {
+    const missing = str(details.missingScope)
+    const required = Array.isArray(details.requiredScopes)
+      ? details.requiredScopes.filter((scope): scope is string => typeof scope === 'string')
+      : []
+    if (missing) return { missingScope: missing, requiredScopes: required }
+  }
+  if (failure.code === 'FORBIDDEN' || failure.code === 'INVALID_REQUEST') {
+    const fromMessage = failure.message.match(MISSING_SCOPE_IN_MESSAGE)?.[1]
+    if (fromMessage) return { missingScope: fromMessage, requiredScopes: [fromMessage] }
+  }
+  return null
+}
+
+function gatewayFailure(
+  error: unknown,
+): { code: string; message: string; details?: unknown } | null {
+  if (!isRecord(error)) return null
+  const code =
+    (typeof error.gatewayCode === 'string' && error.gatewayCode) ||
+    (typeof error.code === 'string' && error.code) ||
+    null
+  const message = typeof error.message === 'string' ? error.message : null
+  if (!code || !message) return null
+  return { code, message, details: error.details }
 }
 
 export const TOOL_TEXT_LIMIT = 4096
