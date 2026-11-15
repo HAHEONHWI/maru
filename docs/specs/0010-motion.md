@@ -1,4 +1,4 @@
-# 0009. Purposeful motion
+# 0010. Purposeful motion
 
 - Status: accepted (with first implementation)
 - Milestone: M1

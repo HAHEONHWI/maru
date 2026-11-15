@@ -186,6 +186,7 @@ These do not change with the theme.
 | `--size-control` | `30px` |
 | `--size-chip` | `28px` |
 | `--size-topbar` | `52px` |
+| `--titlebar-traffic-inset` | `78px` |
 | `--size-avatar-xs` | `18px` |
 | `--size-avatar-sm` | `24px` |
 | `--size-avatar-md` | `32px` |
@@ -236,7 +237,7 @@ These do not change with the theme.
 
 #### Motion
 
-Durations and easings for the CSS-first motion system ([spec 0009](docs/specs/0009-motion.md)). `--easing` matches `--easing-standard` so existing rules keep working.
+Durations and easings for the CSS-first motion system ([spec 0010](docs/specs/0010-motion.md)). `--easing` matches `--easing-standard` so existing rules keep working.
 
 | Token | Value |
 | --- | --- |
@@ -273,8 +274,9 @@ Durations and easings for the CSS-first motion system ([spec 0009](docs/specs/00
 
 | Region | Size | Contents |
 | --- | --- | --- |
-| Sidebar | `--sidebar-width`, collapses to `--sidebar-rail-width` | Search and new chat buttons. Briefings entry with an unread badge. Agent grid with avatar, status dot, and unread badge. Recent chats, eight visible and the rest in a collapsible "Hidden" group. Account menu at the bottom. |
-| Conversation column | up to `--column-width` | Top bar with the chat switcher, Share, and the rail toggle. Connection banner. The thread. The composer dock with the subagent chip. When no agent is loaded and the connection failed, the thread area shows the connect empty state instead. |
+| Title bar | full width, `--size-topbar` high | Unified toolbar. On macOS the window uses `titleBarStyle: hiddenInset` so traffic lights sit in the bar (`--titlebar-traffic-inset` clears them). The bar is a drag region; controls are `no-drag`. Left: sidebar toggle, search (⌘K / Ctrl+K), new chat. Center: agent avatar + name and session title in a pill chat switcher. Right: Actions menu (Share placeholder) and the Activity rail toggle. Linux and Windows keep a normal frame and show the same toolbar inside the client area. |
+| Sidebar | `--sidebar-width`, collapses to `--sidebar-rail-width` | Briefings entry with an unread badge. Agent grid with avatar, status dot, and unread badge. Recent chats, eight visible and the rest in a collapsible "Hidden" group. Account menu at the bottom. No duplicate icon row (those controls live in the title bar). |
+| Conversation column | up to `--column-width` | Connection banner. The thread. The composer dock with the subagent chip. When no agent is loaded and the connection failed, the thread area shows the connect empty state instead. |
 | Composer | `--column-width` | Attach, a growing text box, voice (not yet available), and Send. Send turns into Stop while a run works. Files drop anywhere on the column. |
 | Right rail | `--right-rail-width` | Agent header and four tabs: **Activity** (runs, background runs, recent subagents, approvals, upcoming routines), **Library** (files shared in the chat, filtered by media or file), **Subagents** (the chat's subagents, or one subagent's conversation), and **Runs** (all background runs, or one run's terminal). Below 1100 px wide it floats over the conversation. |
 | Command palette | `--palette-width` | Opens with Ctrl+K or ⌘K. Search agents, chats, and settings. Arrow keys move, Enter opens, Esc closes. |
@@ -296,7 +298,8 @@ Durations and easings for the CSS-first motion system ([spec 0009](docs/specs/00
 | Count badge, unread dot, status dot | none | Count badges cap at 99+. Status dots: working, idle, needs you, error. |
 | Toggle | Switch | Routine on and off. Read-only until the Gateway API supports changing it. |
 | Settings row | RadioGroup | Label and description on the left, control on the right. Theme is a segmented radio group. Accent is a swatch radio group plus a hex field. |
-| Menu | DropdownMenu | The chat switcher and the account menu. Arrow keys move, type-ahead jumps, Esc closes. |
+| Title bar | none (toolbar) | Full-width chrome above sidebar, conversation, and rail. Drag region on macOS with `hiddenInset`; interactive children are `no-drag`. |
+| Menu | DropdownMenu | The title-bar chat switcher, the Actions menu (Share placeholder), and the account menu. Arrow keys move, type-ahead jumps, Esc closes. |
 | Dialog | Dialog | The command palette and Settings. Focus stays inside until closed. |
 | Tabs | Tabs | Rail tabs and Settings sections. Arrow keys move between tabs. |
 | Icon button | Tooltip | Every icon-only button has a label and shows it as a tooltip on hover or focus. |
