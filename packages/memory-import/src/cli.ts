@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 import { chmod, mkdir, readFile, readdir, rm, stat, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
-import { dirname, join, relative, resolve, isAbsolute } from "node:path";
+import { basename, dirname, join, relative, resolve, isAbsolute } from "node:path";
 import { realpathSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { convert, type Counts } from "./convert.js";
@@ -42,7 +42,7 @@ function real(path: string): string {
     } catch {
       const parent = dirname(p);
       if (parent === p) return path;
-      rest.push(p.slice(parent.length + 1));
+      rest.push(basename(p));
       p = parent;
     }
   }
@@ -74,6 +74,7 @@ async function prepareOut(out: string): Promise<void> {
   }
   await mkdir(out, { recursive: true, mode: 0o700 });
   await chmod(out, 0o700);
+  await writeFile(join(out, MARKER), "", { mode: 0o600 });
 }
 
 async function readExports(input: string): Promise<ExportFile[]> {
@@ -103,7 +104,6 @@ export async function run(argv: readonly string[]): Promise<Counts> {
     await mkdir(dirname(target), { recursive: true, mode: 0o700 });
     await writeFile(target, content, { mode: 0o600 });
   }
-  await writeFile(join(args.out, MARKER), "", { mode: 0o600 });
   return conversion.counts;
 }
 

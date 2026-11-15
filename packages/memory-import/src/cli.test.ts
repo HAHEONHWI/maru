@@ -1,4 +1,4 @@
-import { mkdtemp, mkdir, readFile, readdir, stat, writeFile } from "node:fs/promises";
+import { mkdtemp, mkdir, readFile, readdir, stat, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -34,7 +34,7 @@ describe("maru-memory-import CLI", () => {
   it("writes owner-only output and converges on rerun", async () => {
     const out = join(root, "import");
     const counts = await run([input, "--out", out]);
-    expect(counts.routines).toBe(5);
+    expect(counts.routines).toBe(6);
     expect((await stat(out)).mode & 0o777).toBe(0o700);
     expect((await stat(join(out, "USER.md"))).mode & 0o777).toBe(0o600);
     const first = await snapshot(out);
@@ -45,6 +45,8 @@ describe("maru-memory-import CLI", () => {
         "/agents/alpha/MEMORY.md",
         "/agents/alpha/memory/2030-01-03.md",
         "/agents/alpha/memory/2030-01-05.md",
+        "/agents/alpha/memory/2030-01-10.md",
+        "/agents/agent-4/MEMORY.md",
         "/agents/beta/MEMORY.md",
         "/redactions.md",
         "/skills-and-routines.md",
@@ -56,8 +58,11 @@ describe("maru-memory-import CLI", () => {
     expect(await snapshot(out)).toEqual(first);
   });
 
-  it("refuses to write inside ~/.openclaw", async () => {
+  it("refuses to write inside ~/.openclaw, also through a symlink", async () => {
     await expect(run([input, "--out", join(root, "home", ".openclaw", "workspace")])).rejects.toThrow(/refusing to write inside/);
+    await mkdir(join(root, "home", ".openclaw"), { recursive: true });
+    await symlink(join(root, "home", ".openclaw"), join(root, "innocent"));
+    await expect(run([input, "--out", join(root, "innocent", "import")])).rejects.toThrow(/refusing to write inside/);
   });
 
   it("refuses a non-empty folder it did not create", async () => {
