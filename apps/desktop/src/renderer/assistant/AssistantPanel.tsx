@@ -20,6 +20,7 @@ import { createAssistantStore, selectAgents, type AssistantState } from './store
 import { UiProvider } from './ui'
 import './tokens.css'
 import './panel.css'
+import './motion.css'
 
 type Overlay =
   { kind: 'none' } | { kind: 'palette' } | { kind: 'settings'; section: SettingsSection }
@@ -86,7 +87,7 @@ function Panel() {
           onOpenSettings={openSettings}
         />
         <Conversation onOpenConnection={() => openSettings('connection')} />
-        {state.rail.open && <RightRail />}
+        <RightRail />
         {overlay.kind === 'palette' && (
           <CommandPalette onClose={close} onNewChat={newChat} onOpenSettings={openSettings} />
         )}
