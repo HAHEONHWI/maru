@@ -281,7 +281,9 @@ describe('loadConnectionConfig', () => {
 
     expect(reconnect).toHaveBeenCalledTimes(2)
     expect(views).toHaveBeenLastCalledWith(
-      expect.objectContaining({ status: { kind: 'connected', serverVersion: '2026.11.3', scopes: [], methods: [] } }),
+      expect.objectContaining({
+        status: { kind: 'connected', serverVersion: '2026.11.3', scopes: [], methods: [] },
+      }),
     )
     expect(JSON.stringify(views.mock.calls)).not.toContain(SAVED_TOKEN)
   })
