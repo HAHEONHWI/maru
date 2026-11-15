@@ -6,7 +6,7 @@ import { AgentAvatar } from './Avatar'
 import { ModelControls, PermissionControl } from './ChatControls'
 import { Composer, type ComposerHandle, type ComposerIntent } from './Composer'
 import { useChatControls } from './useChatControls'
-import { PAIRING_TITLE, statusSummary } from './connection'
+import { PAIRING_TITLE, scopeUpgradeSummary, statusSummary } from './connection'
 import { ProblemDetail } from './ProblemDetail'
 import { useAssistant, useAssistantState, useNow } from './context'
 import { formatAge } from './format'
@@ -35,11 +35,25 @@ import { subagentCountLabel } from './work'
 function ConnectionBanner({
   connection,
   onOpenConnection,
+  onRequestScopeUpgrade,
 }: {
   connection: ConnectionState
   onOpenConnection(): void
+  onRequestScopeUpgrade(): void
 }) {
-  if (connection.kind === 'connected') return null
+  if (connection.kind === 'connected') {
+    const upgrade = scopeUpgradeSummary(connection)
+    if (!upgrade) return null
+    return (
+      <div className="connection-banner" role="status" data-kind="scope-upgrade">
+        <span className="connection-dot" aria-hidden="true" />
+        <span>{upgrade.text}</span>
+        <button type="button" className="link-button" onClick={onRequestScopeUpgrade}>
+          Retry approval
+        </button>
+      </div>
+    )
+  }
   const summary = statusSummary(connection)
   return (
     <div className="connection-banner" role="status" data-kind={connection.kind}>
@@ -354,7 +368,13 @@ export function Conversation({ onOpenConnection }: { onOpenConnection(): void })
 
   return (
     <main className="conversation" data-dragging={dragging || undefined} {...dropHandlers}>
-      <ConnectionBanner connection={state.index.connection} onOpenConnection={onOpenConnection} />
+      <ConnectionBanner
+        connection={state.index.connection}
+        onOpenConnection={onOpenConnection}
+        onRequestScopeUpgrade={() => {
+          void store.requestScopeUpgrade()
+        }}
+      />
       {body}
       {showComposer && (
         <div className="composer-dock">

@@ -22,6 +22,18 @@ export type DiagnosticsInput = {
   secrets: readonly (string | undefined)[]
 }
 
+function scopesLine(scopes: readonly string[] | undefined): string | null {
+  return scopes && scopes.length > 0 ? `scopes in use: ${scopes.join(' ')}` : null
+}
+
+function upgradeLine(upgrade: {
+  requestId: string | null
+  missingScopes: readonly string[]
+}): string {
+  const missing = upgrade.missingScopes.length > 0 ? upgrade.missingScopes.join(' ') : 'scopes'
+  return `pending scope upgrade: ${missing} (request ${upgrade.requestId ?? 'unknown'})`
+}
+
 function statusLine(status: ConnectionState): string {
   switch (status.kind) {
     case 'connected':
@@ -64,8 +76,22 @@ export function diagnosticsReport(input: DiagnosticsInput): string {
     `secure storage: ${secureStorage.available ? 'available' : `unavailable (${secureStorage.reason ?? 'no reason given'})`}`,
     `device: ${device.id.slice(0, 8)}, saved: ${device.persistent ? 'yes' : `no (${device.unsavedReason ?? 'no reason given'})`}`,
   ]
-  if (input.status) lines.push(`status: ${statusLine(input.status)}`)
-  if (input.attempt) lines.push(`connect attempt: ${attemptLine(input.attempt)}`)
+  if (input.status) {
+    lines.push(`status: ${statusLine(input.status)}`)
+    if (input.status.kind === 'connected') {
+      const scopes = scopesLine(input.status.scopes)
+      if (scopes) lines.push(scopes)
+      if (input.status.scopeUpgrade) lines.push(upgradeLine(input.status.scopeUpgrade))
+    }
+  }
+  if (input.attempt) {
+    lines.push(`connect attempt: ${attemptLine(input.attempt)}`)
+    if (input.attempt.kind === 'ok') {
+      const scopes = scopesLine(input.attempt.scopes)
+      if (scopes) lines.push(scopes)
+      if (input.attempt.scopeUpgrade) lines.push(upgradeLine(input.attempt.scopeUpgrade))
+    }
+  }
   if (input.logTail.length > 0) lines.push('', 'recent log:', ...input.logTail)
   const text = redact(lines.join('\n'), input.secrets)
   return input.home ? text.split(input.home).join('~') : text

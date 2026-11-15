@@ -919,6 +919,7 @@ export function createFakeAssistant(): AssistantApi {
       if (!routine.sessionKey) return { ok: false, error: 'No session yet for this routine' }
       return { ok: true, sessionKey: routine.sessionKey }
     },
+    async requestScopeUpgrade() {},
     async controls({ sessionKey }) {
       return controlsView(sessionKey)
     },
