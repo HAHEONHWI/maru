@@ -19,6 +19,7 @@ export const DEFAULT_OPERATOR_SCOPES = [
   "operator.read",
   "operator.write",
   "operator.approvals",
+  "operator.admin",
 ] as const;
 
 type WebSocketConstructor = new (url: string) => WebSocket;

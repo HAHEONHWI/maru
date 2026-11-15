@@ -41,6 +41,10 @@ const assistant: AssistantApi = {
   readSession: (sessionKey) => ipcRenderer.invoke(ASSISTANT_CHANNELS.readSession, sessionKey),
   send: (input) => ipcRenderer.invoke(ASSISTANT_CHANNELS.send, input),
   abort: (sessionKey) => ipcRenderer.invoke(ASSISTANT_CHANNELS.abort, sessionKey),
+  setRoutineEnabled: (id, enabled) =>
+    ipcRenderer.invoke(ASSISTANT_CHANNELS.setRoutineEnabled, id, enabled),
+  runRoutine: (id) => ipcRenderer.invoke(ASSISTANT_CHANNELS.runRoutine, id),
+  openRoutineSession: (id) => ipcRenderer.invoke(ASSISTANT_CHANNELS.openRoutineSession, id),
   subscribe: (listener) => {
     const handler = (_event: IpcRendererEvent, push: AssistantPush) => listener(push)
     ipcRenderer.on(ASSISTANT_CHANNELS.push, handler)
