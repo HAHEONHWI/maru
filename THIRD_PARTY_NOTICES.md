@@ -379,7 +379,7 @@ THE SOFTWARE.
 
 Copyright notices:
 
-- Copyright (c) Sindre Sorhus <sindresorhus@gmail.com> (https://sindresorhus.com)
+- Copyright (c) Sindre Sorhus <sindresorhus@gmail.com> (<https://sindresorhus.com>)
 
 <pre>
 MIT License

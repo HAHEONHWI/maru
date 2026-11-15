@@ -394,7 +394,7 @@ function renderBundledSection(packages) {
       lines.push("Copyright notices:");
       lines.push("");
       for (const c of [...g.copyrights].sort((a, b) => a.localeCompare(b))) {
-        lines.push(`- ${c}`);
+        lines.push(`- ${c.replace(/(?<![<\w])https?:\/\/[^\s)>]+/g, "<$&>")}`);
       }
       lines.push("");
     }
