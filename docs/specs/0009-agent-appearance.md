@@ -1,0 +1,75 @@
+# 0009. Agent appearance
+
+- Status: ready
+- Milestone: M1
+- Issue: #69
+- Related: [PRODUCT.md](../PRODUCT.md) §5, [DESIGN.md](../../DESIGN.md), spec [0001](0001-assistant-panel.md)
+
+## Goal
+
+Each agent shows a friendly avatar icon and color instead of an emoji on a dark circle. The user can pick the avatar, color, and display name locally. Defaults come from the agent id so a fresh install still looks varied.
+
+## User stories
+
+- I want agent tiles to look like soft character faces with a color, not emoji badges.
+- I want to rename an agent in the panel without changing the Gateway config.
+- I want the same look in the tile grid, recent list, title bar pill, chat header, right rail, and ⌘K.
+
+## Scope
+
+| In                                                               | Out                                                |
+| ---------------------------------------------------------------- | -------------------------------------------------- |
+| Original ~16 SVG avatar faces and ~10 color tokens               | Syncing appearance to the Gateway or other devices |
+| Local overrides in main-process `agent-appearance.json`          | Creating or deleting agents                        |
+| Edit agent dialog (avatar, color, display name)                  | Editing Gateway emoji or workspace files           |
+| Context menu / right-click on a tile; edit from the agent header | Custom image uploads                               |
+
+## Design
+
+### Data
+
+Per-agent override (optional fields):
+
+```ts
+type AgentAppearanceOverride = {
+  avatarId?: AvatarId;
+  colorSlot?: number; // 1..10
+  displayName?: string; // trimmed; empty clears the override
+};
+```
+
+File: `userData/agent-appearance.json` → `{ "agents": { "<agentId>": AgentAppearanceOverride } }`.
+
+Resolved appearance for display:
+
+- `avatarId` and `colorSlot` from the override, else a stable hash of the agent id.
+- `displayName` from the override when non-empty, else the Gateway agent name.
+
+The Gateway `emoji` field is no longer shown on agent avatars.
+
+### IPC
+
+Main owns the file. The renderer never writes it.
+
+| Channel                    | Direction | Payload                                |
+| -------------------------- | --------- | -------------------------------------- |
+| `agent-appearance:get`     | invoke    | → full map                             |
+| `agent-appearance:set`     | invoke    | agent id + override or `null` to clear |
+| `agent-appearance:changed` | push      | full map after each write              |
+
+### UI
+
+- **Avatar**: cream blob face with simple eyes; accessories differ per `avatarId`. Drawn as inline SVG. Sits on `--avatar-N`.
+- **Edit agent**: Radix Dialog opened from the tile context menu (right-click / long-press menu) or the right-rail agent header. Preview, name field, avatar grid, color swatches, Save / Reset.
+- Same resolved name and avatar everywhere the agent appears.
+
+### Security
+
+Overrides are non-secret display preferences. Validate avatar id, color slot range, and a short display-name length on the main process before writing.
+
+## Test plan
+
+- Parse and reject bad JSON / unknown avatar ids / out-of-range colors.
+- Defaults are stable for a given agent id.
+- Store round-trips and clears an override.
+- Avatar component renders the chosen icon and color; display name override wins over the Gateway name.
