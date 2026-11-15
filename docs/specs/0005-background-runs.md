@@ -106,6 +106,8 @@
 
 #### 터미널 엔진 (결정 2026-11-15)
 
+결정 기록: [ADR 0005](../adr/0005-terminal-engine-and-run-attach.md)
+
 - 구조는 Workspace 참고 레포(PRODUCT.md §8)를 따라요. renderer에는 xterm.js 호환 API의 터미널, main에는 node-pty가 있어요. 세션 유지는 tmux가 맡아요. 참고 레포는 분리된 pty 데몬으로 셸을 살려 두지만, Maru의 실행은 이미 tmux 안에 있어서 데몬이 필요 없어요.
 - 엔진은 Ghostty예요. `ghostty-web`(MIT, libghostty-vt를 WASM으로 빌드, xterm.js 호환 API)을 정확한 버전으로 고정해 써요. `@xterm/xterm`은 쓰지 않아요.
 - "Radix 위의 자체 컴포넌트" 원칙의 승인된 예외는 터미널 엔진 하나예요. 실행 목록, 툴바, 빠른 키, 확인 대화상자, 테마는 Radix와 디자인 토큰 위의 자체 코드예요.
