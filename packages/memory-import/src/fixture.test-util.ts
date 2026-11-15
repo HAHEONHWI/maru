@@ -27,6 +27,7 @@ export function syntheticExport(): Record<string, unknown> {
           memories: [
             "(2030-01-02) The project uses a staging server named test-box.",
             "(2030-01-03) [journal] Ran the nightly sync, exit 0.",
+            "(2030-01-10) [journal] Ran the nightly sync, exit 0.",
             `(2030-01-04) The deploy token is token=${FAKE_TOKEN}`,
           ],
           user_facts: [
@@ -40,7 +41,7 @@ export function syntheticExport(): Record<string, unknown> {
             routine({ name: "Morning brief", schedule_cron: "0 8 * * 1-5", timezone: "Asia/Seoul", instruction: "Send the morning brief. Include calendar." }),
             routine({ name: "Old digest", schedule_cron: "0 20 * * *", paused: true }),
             routine({ name: "Mail alert", trigger: "email" }),
-            routine({ name: "Hook", trigger: "webhook", instruction: `Use password: ${FAKE_PASSWORD} to log in.` }),
+            routine({ name: "Hook", trigger: "webhook", instruction: `Log in first. Use password: ${FAKE_PASSWORD} there.` }),
           ],
           apps: [{ name: "Mail", mcp_url: `https://mcp.example.test/mail?api_key=${FAKE_TOKEN}` }],
         },
@@ -63,10 +64,26 @@ export function syntheticExport(): Record<string, unknown> {
             "Time zone: Etc/UTC.",
             "Communicates in English.",
           ],
-          skills: [{ name: "summarize", description: "Summarize a thread.", instructions: "..." }],
-          routines: [routine({ name: "Ping", trigger: "carrier-pigeon" })],
+          skills: [
+            { name: "summarize", description: "Summarize a thread.", instructions: "..." },
+            { name: `key ${FAKE_TOKEN}`, description: "", instructions: "" },
+          ],
+          routines: [
+            routine({ name: "Ping", trigger: "carrier-pigeon" }),
+            routine({
+              name: `Leaky token=${FAKE_TOKEN}`,
+              schedule_cron: "0 9 * * *",
+              schedule_text: `at 9 with password=${FAKE_PASSWORD}`,
+              skills: [`secret=${FAKE_PASSWORD}`],
+            }),
+          ],
         },
       ],
+    },
+    "export-gamma.json": {
+      format: "grok-bot-export",
+      version: 1,
+      bots: [{ name: `Gamma password=${FAKE_PASSWORD}`, memories: ["Keeps a test fact."] }],
     },
   };
 }

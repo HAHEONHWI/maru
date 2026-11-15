@@ -1,22 +1,22 @@
 export type Text = { field: string; value: string };
 
-export type GrokSkill = { field: string; name: string; description: Text };
+export type GrokSkill = { field: string; name: Text; description: Text };
 
 export type GrokRoutine = {
   field: string;
-  name: string;
+  name: Text;
   instruction: Text;
-  trigger: string;
-  scheduleCron: string;
-  scheduleText: string;
-  timezone: string;
+  trigger: Text;
+  scheduleCron: Text;
+  scheduleText: Text;
+  timezone: Text;
   paused: boolean;
-  skills: string[];
+  skills: Text[];
 };
 
 export type GrokBot = {
   file: string;
-  name: string;
+  name: Text;
   memories: Text[];
   userFacts: Text[];
   skills: GrokSkill[];
@@ -48,6 +48,10 @@ function list<T>(o: Json, key: string, where: string, item: (v: unknown, at: str
   return v.map((x, i) => item(x, `${path}[${String(i)}]`));
 }
 
+function field(o: Json, key: string, where: string): Text {
+  return { field: `${where}.${key}`, value: str(o, key, where) };
+}
+
 function obj(v: unknown, at: string): Json {
   if (!isObject(v)) throw new ExportFormatError(`${at} must be an object`);
   return v;
@@ -66,8 +70,8 @@ export function parseExport(file: string, raw: unknown): ExportFile {
   if (root.version !== 1) throw new ExportFormatError(`${file}: unsupported version`);
   const bots = list(root, "bots", "", (b, at): GrokBot => {
     const bot = obj(b, at);
-    const name = str(bot, "name", at);
-    if (!name) throw new ExportFormatError(`${file}: ${at}.name is required`);
+    const name = field(bot, "name", at);
+    if (!name.value) throw new ExportFormatError(`${file}: ${at}.name is required`);
     return {
       file,
       name,
@@ -77,22 +81,22 @@ export function parseExport(file: string, raw: unknown): ExportFile {
         const skill = obj(s, sat);
         return {
           field: sat,
-          name: str(skill, "name", sat),
-          description: { field: `${sat}.description`, value: str(skill, "description", sat) },
+          name: field(skill, "name", sat),
+          description: field(skill, "description", sat),
         };
       }),
       routines: list(bot, "routines", at, (r, rat) => {
         const routine = obj(r, rat);
         return {
           field: rat,
-          name: str(routine, "name", rat),
-          instruction: { field: `${rat}.instruction`, value: str(routine, "instruction", rat) },
-          trigger: str(routine, "trigger", rat),
-          scheduleCron: str(routine, "schedule_cron", rat),
-          scheduleText: str(routine, "schedule_text", rat),
-          timezone: str(routine, "timezone", rat),
+          name: field(routine, "name", rat),
+          instruction: field(routine, "instruction", rat),
+          trigger: field(routine, "trigger", rat),
+          scheduleCron: field(routine, "schedule_cron", rat),
+          scheduleText: field(routine, "schedule_text", rat),
+          timezone: field(routine, "timezone", rat),
           paused: routine.paused === true,
-          skills: list(routine, "skills", rat, (v, vat) => text(v, vat).value),
+          skills: list(routine, "skills", rat, text),
         };
       }),
     };

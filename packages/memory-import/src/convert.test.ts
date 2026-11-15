@@ -38,6 +38,7 @@ describe("convert", () => {
     const { files } = run();
     expect(files.get("agents/alpha/memory/2030-01-03.md")).toContain("- imported: Ran the nightly sync, exit 0.");
     expect(files.get("agents/alpha/memory/2030-01-05.md")).toContain("- imported: Shipped the demo build.");
+    expect(files.get("agents/alpha/memory/2030-01-10.md")).toContain("- imported: Ran the nightly sync, exit 0.");
     expect(files.get("agents/alpha/MEMORY.md")).not.toContain("nightly sync");
   });
 
@@ -48,10 +49,20 @@ describe("convert", () => {
     expect(all).not.toContain(FAKE_PASSWORD);
     expect(all).not.toContain("deploy token");
     const report = files.get("redactions.md") ?? "";
-    expect(report).toContain("| export-alpha-part1.json | bots[0].memories[2] | assigned-credential, openai-style-key |");
+    expect(report).toContain("| export-alpha-part1.json | bots[0].memories[3] | assigned-credential, openai-style-key |");
     expect(report).toContain("| export-alpha-part1.json | bots[0].apps[0].mcp_url |");
     expect(report).toContain("| export-alpha-part1.json | bots[0].routines[3].instruction | assigned-credential |");
     expect(conversion.counts.droppedForSecrets).toBe(1);
+  });
+
+  it("withholds secrets found in names, schedules and skill lists", () => {
+    const { files } = run();
+    const all = [...files.keys(), ...files.values()].join("\n");
+    expect(all).not.toContain(FAKE_TOKEN);
+    expect(all).not.toContain(FAKE_PASSWORD);
+    expect(all).not.toMatch(/Gamma password|Leaky|key sk-/);
+    expect(files.get("agents/agent-4/MEMORY.md")).toContain("Keeps a test fact.");
+    expect(files.get("skills-and-routines.md")).toContain("## beta: <withheld: looks like a secret>");
   });
 
   it("proposes an OpenClaw automation per routine without creating anything", () => {
@@ -67,19 +78,19 @@ describe("convert", () => {
 
   it("deduplicates skills across bots and split files", () => {
     const { conversion } = run();
-    expect(conversion.skills).toEqual([{ name: "summarize", description: "Summarize a thread.", agents: ["alpha", "beta"], copies: 3 }]);
+    expect(conversion.skills).toContainEqual({ name: "summarize", description: "Summarize a thread.", agents: ["alpha", "beta"], copies: 3 });
   });
 
   it("counts inputs and outputs", () => {
     expect(run().conversion.counts).toMatchObject({
-      files: 3,
-      bots: 2,
-      input: { memories: 4, userFacts: 7, routines: 5, skillEntries: 3 },
+      files: 4,
+      bots: 3,
+      input: { memories: 6, userFacts: 7, routines: 6, skillEntries: 4 },
       directives: 4,
-      facts: 3,
-      journal: 2,
-      routines: 5,
-      uniqueSkills: 1,
+      facts: 4,
+      journal: 3,
+      routines: 6,
+      uniqueSkills: 2,
     });
   });
 });

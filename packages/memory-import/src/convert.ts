@@ -1,4 +1,4 @@
-import type { ExportFile, GrokBot, GrokRoutine, Text } from "./export.js";
+import type { ExportFile, GrokRoutine, Text } from "./export.js";
 import { findSecrets, stringLeaves, type SecretKind } from "./secrets.js";
 
 export type IsoDate = `${number}-${number}-${number}`;
@@ -153,17 +153,21 @@ function merge<T extends { text: string; observed: IsoDate | null; sources: Sour
   return { kept: [...byKey.values()], merged: entries.length - byKey.size };
 }
 
-const AUTOMATION: Record<string, (r: GrokRoutine) => Automation> = {
-  schedule: (r) =>
-    r.scheduleCron
-      ? { kind: "cron", cron: r.scheduleCron, tz: r.timezone, disabled: r.paused }
-      : { kind: "one-shot", when: r.scheduleText, disabled: r.paused },
+export const WITHHELD = "<withheld: looks like a secret>";
+
+type Reveal = (t: Text) => string;
+
+const AUTOMATION: Record<string, (r: GrokRoutine, show: Reveal) => Automation> = {
+  schedule: (r, show) =>
+    r.scheduleCron.value
+      ? { kind: "cron", cron: show(r.scheduleCron), tz: show(r.timezone), disabled: r.paused }
+      : { kind: "one-shot", when: show(r.scheduleText), disabled: r.paused },
   email: (r) => ({ kind: "gmail-hook", disabled: r.paused }),
   webhook: (r) => ({ kind: "webhook", disabled: r.paused }),
 };
 
-export function proposeAutomation(r: GrokRoutine): Automation {
-  return AUTOMATION[r.trigger]?.(r) ?? { kind: "manual", trigger: r.trigger, disabled: r.paused };
+function proposeAutomation(r: GrokRoutine, show: Reveal): Automation {
+  return AUTOMATION[r.trigger.value]?.(r, show) ?? { kind: "manual", trigger: show(r.trigger), disabled: r.paused };
 }
 
 export function summarizePrompt(instruction: string, max = 240): string {
@@ -172,8 +176,10 @@ export function summarizePrompt(instruction: string, max = 240): string {
   return sentence.length > max ? `${sentence.slice(0, max - 1).trimEnd()}…` : sentence;
 }
 
+const compare = (a: string, b: string) => a.localeCompare(b, "en");
+
 function byText<T extends { text: string }>(a: T, b: T): number {
-  return a.text.localeCompare(b.text);
+  return compare(a.text, b.text);
 }
 
 export function convert(exports: readonly ExportFile[]): Conversion {
@@ -186,11 +192,14 @@ export function convert(exports: readonly ExportFile[]): Conversion {
   }
   const tainted = new Set(redactions.map((r) => `${r.file}\u0000${r.field}`));
   const isTainted = (file: string, field: string) => tainted.has(`${file}\u0000${field}`);
+  const revealer = (file: string): Reveal => (t) => (isTainted(file, t.field) ? WITHHELD : t.value);
 
-  const bots: GrokBot[] = exports.flatMap((e) => e.bots);
+  const bots = exports
+    .flatMap((e) => e.bots)
+    .map((b, i) => ({ ...b, label: isTainted(b.file, b.name.field) ? `agent-${String(i + 1)}` : b.name.value, show: revealer(b.file) }));
   const entries: Entry[] = bots.flatMap((b) => [
-    ...b.userFacts.map((t) => classifyFact(b.name, t, b.file)),
-    ...b.memories.map((t) => classifyMemory(b.name, t, b.file)),
+    ...b.userFacts.map((t) => classifyFact(b.label, t, b.file)),
+    ...b.memories.map((t) => classifyMemory(b.label, t, b.file)),
   ]);
   const clean = entries.filter((e) => e.text && !isTainted(e.source.file, e.source.field));
 
@@ -206,18 +215,18 @@ export function convert(exports: readonly ExportFile[]): Conversion {
     clean
       .filter((e) => e.kind === "journal")
       .map((e) => ({ agent: e.agent, date: e.observed, text: e.text, observed: e.observed, sources: [e.source] })),
-    (j) => j.agent,
+    (j) => `${j.agent}\u0000${j.date ?? ""}`,
   );
 
   const routines: RoutinePlan[] = bots.flatMap((b) =>
     b.routines.map((r) => ({
-      agent: slug(b.name),
-      name: r.name,
-      source: { bot: b.name, file: b.file, field: r.field },
-      automation: proposeAutomation(r),
-      scheduleText: r.scheduleText,
+      agent: slug(b.label),
+      name: b.show(r.name),
+      source: { bot: b.label, file: b.file, field: r.field },
+      automation: proposeAutomation(r, b.show),
+      scheduleText: b.show(r.scheduleText),
       prompt: isTainted(b.file, r.instruction.field) ? null : summarizePrompt(r.instruction.value),
-      skills: r.skills,
+      skills: r.skills.map(b.show),
     })),
   );
 
@@ -226,23 +235,24 @@ export function convert(exports: readonly ExportFile[]): Conversion {
   for (const b of bots) {
     for (const s of b.skills) {
       skillEntries++;
-      const key = s.name.trim().toLowerCase();
-      const entry = skillMap.get(key) ?? { name: s.name.trim(), description: null, agents: [], copies: 0 };
+      const name = b.show(s.name).trim();
+      const key = name.toLowerCase();
+      const entry = skillMap.get(key) ?? { name, description: null, agents: [], copies: 0 };
       entry.copies++;
-      if (!entry.agents.includes(slug(b.name))) entry.agents.push(slug(b.name));
+      if (!entry.agents.includes(slug(b.label))) entry.agents.push(slug(b.label));
       if (entry.description === null && s.description.value && !isTainted(b.file, s.description.field)) {
         entry.description = summarizePrompt(s.description.value, 160);
       }
       skillMap.set(key, entry);
     }
   }
-  const skills = [...skillMap.values()].sort((a, b) => a.name.localeCompare(b.name));
+  const skills = [...skillMap.values()].sort((a, b) => compare(a.name, b.name));
 
   const sortedDirectives = directives.kept.map(({ text, observed, sources }) => ({ text, observed, sources })).sort(byText);
-  const sortedFacts = facts.kept.sort((a, b) => a.agent.localeCompare(b.agent) || byText(a, b));
+  const sortedFacts = facts.kept.sort((a, b) => compare(a.agent, b.agent) || byText(a, b));
   const sortedJournal = journal.kept
     .map(({ agent, date, text, sources }) => ({ agent, date, text, sources }))
-    .sort((a, b) => a.agent.localeCompare(b.agent) || (a.date ?? "").localeCompare(b.date ?? "") || byText(a, b));
+    .sort((a, b) => compare(a.agent, b.agent) || compare(a.date ?? "", b.date ?? "") || byText(a, b));
 
   return {
     directives: sortedDirectives,
@@ -253,7 +263,7 @@ export function convert(exports: readonly ExportFile[]): Conversion {
     redactions,
     counts: {
       files: exports.length,
-      bots: new Set(bots.map((b) => slug(b.name))).size,
+      bots: new Set(bots.map((b) => slug(b.label))).size,
       input: {
         memories: bots.reduce((n, b) => n + b.memories.length, 0),
         userFacts: bots.reduce((n, b) => n + b.userFacts.length, 0),
