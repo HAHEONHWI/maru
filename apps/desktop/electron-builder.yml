@@ -25,8 +25,14 @@ mac:
     - target: zip
       arch:
         - arm64
-  identity: null
-  notarize: false
+  hardenedRuntime: true
+  gatekeeperAssess: false
+  entitlements: build/entitlements.mac.plist
+  entitlementsInherit: build/entitlements.mac.plist
+  # electron-builder 26: boolean; credentials via APPLE_API_KEY (+ _ID/_ISSUER).
+  # APPLE_TEAM_ID is not used with App Store Connect API key auth — do not set it.
+  # CI overrides notarize=false when signing secrets are absent.
+  notarize: true
 
 linux:
   category: Office
