@@ -47,7 +47,6 @@ function RunRow({
         <span className="runs-row-head">
           <RunStateDot state={run.state} />
           <span className="runs-row-name">{run.name}</span>
-          <EngineBadge engine={run.engine} />
           {elapsed !== null && (
             <span className="runs-row-elapsed" aria-hidden="true">
               {formatDuration(elapsed)}
@@ -57,6 +56,7 @@ function RunRow({
         <span className="runs-row-meta">
           {STATE_LABEL[run.state]}
           {run.lastActivityAt !== null && ` · ${formatAgo(run.lastActivityAt, now)}`}
+          <EngineBadge engine={run.engine} />
         </span>
         {detail && <span className="runs-row-detail">{detail}</span>}
       </button>
