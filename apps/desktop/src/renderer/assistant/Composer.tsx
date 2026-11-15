@@ -141,6 +141,8 @@ export function Composer({
             value={text}
             placeholder={placeholder}
             aria-label={placeholder}
+            // The composer is where a chat starts, so it takes focus when the chat opens.
+            // eslint-disable-next-line jsx-a11y/no-autofocus
             autoFocus
             onChange={(event) => {
               setText(event.target.value)

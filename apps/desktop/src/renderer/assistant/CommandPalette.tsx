@@ -191,6 +191,9 @@ export function CommandPalette({ onClose, onNewChat, onOpenSettings }: Props) {
                     {section.label}
                   </div>
                   {section.items.map((item) => (
+                    // Keys go to the combobox input, which points at the active option with
+                    // aria-activedescendant; options take pointer input only.
+                    // eslint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/interactive-supports-focus
                     <div
                       key={item.id}
                       id={`palette-${item.id}`}
