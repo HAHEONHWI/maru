@@ -15,9 +15,11 @@ M0 needs an empty Electron app that runs on macOS arm64 and Linux, plus CI that 
 4. **TypeScript version:** pinned to 6.0.x, because typescript-eslint 8 supports TypeScript below 6.1 only.
 5. **Renderer security baseline:** `contextIsolation: true`, `nodeIntegration: false`, `sandbox: true`. The renderer reaches the main process only through a typed preload bridge (`window.maru`). The bridge exposes no secrets, tokens, or Node APIs.
 6. **Module format:** the desktop package stays CommonJS, because a sandboxed preload script cannot be an ES module.
+7. **Packaging:** electron-builder (exact version pinned) produces an unsigned macOS arm64 DMG/ZIP and a Linux x64 AppImage. `LICENSE` and `THIRD_PARTY_NOTICES.md` ship as `extraResources`. Builds run `packages/openclaw-bridge` first so the aliased workspace package is compiled before the Electron bundle. `ws` is a direct desktop dependency so the packaged main process can `require.resolve("ws/package.json")` at runtime (OpenClaw gateway-client loads it dynamically). Artifacts land in `apps/desktop/release/` (gitignored). No code signing or notarization secrets in CI.
 
 ## Consequences
 
 - The root scripts `typecheck`, `lint`, `test`, and `build` run in each workspace that defines them. New packages join CI when they add these scripts.
 - Upgrading TypeScript past 6.0 waits for typecheck support in typescript-eslint.
 - Each new capability for the renderer is a new, typed bridge method. Secrets stay in the main process.
+- Unsigned macOS builds need a Gatekeeper bypass on first launch (documented in the root README).
