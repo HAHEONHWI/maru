@@ -1,0 +1,41 @@
+appId: studio.innolive.maru
+productName: Maru
+executableName: Maru
+copyright: Copyright © Innolive Studio
+electronVersion: 45.3.2
+
+directories:
+  output: release
+
+files:
+  - out/**/*
+
+extraResources:
+  - from: ../../LICENSE
+    to: LICENSE
+  - from: ../../THIRD_PARTY_NOTICES.md
+    to: THIRD_PARTY_NOTICES.md
+
+mac:
+  category: public.app-category.productivity
+  target:
+    - target: dmg
+      arch:
+        - arm64
+    - target: zip
+      arch:
+        - arm64
+  identity: null
+  notarize: false
+
+linux:
+  category: Office
+  executableName: Maru
+  desktop:
+    entry:
+      Name: Maru
+      StartupWMClass: Maru
+  target:
+    - target: AppImage
+      arch:
+        - x64
