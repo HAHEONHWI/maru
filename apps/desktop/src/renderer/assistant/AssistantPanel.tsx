@@ -13,6 +13,7 @@ import {
 } from './context'
 import { Conversation } from './Conversation'
 import { RightRail } from './RightRail'
+import { agentAppearanceStore } from './agentAppearance'
 import { appearanceStore } from './settings'
 import { SettingsModal } from './SettingsModal'
 import { Sidebar, type SettingsSection } from './Sidebar'
@@ -39,6 +40,13 @@ function Panel() {
 
   useEffect(() => store.start(), [store])
   useEffect(() => appearanceStore.start(), [])
+  useEffect(() => {
+    let stop = () => {}
+    void agentAppearanceStore.start().then((unsubscribe) => {
+      stop = unsubscribe
+    })
+    return () => stop()
+  }, [])
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {

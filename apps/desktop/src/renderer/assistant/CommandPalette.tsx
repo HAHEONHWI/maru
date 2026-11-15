@@ -1,7 +1,8 @@
 import * as Dialog from '@radix-ui/react-dialog'
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
 import type { Agent, Session } from '../../shared/assistant'
-import { Avatar } from './Avatar'
+import { agentAppearanceStore, useResolvedAppearance } from './agentAppearance'
+import { AgentAvatar } from './Avatar'
 import {
   AGENT_SHORTCUT_COUNT,
   shortcutLabel,
@@ -53,10 +54,19 @@ function buildSections(state: AssistantState, rawQuery: string, platform: string
       preview: selectAgentSessions(state, agent.id)[0]?.preview ?? '',
       shortcut: index < AGENT_SHORTCUT_COUNT ? shortcutLabel(platform, String(index + 1)) : null,
     }))
-    .filter((item) => matches(query, item.agent.name, item.preview))
+    .filter((item) => {
+      const name = agentAppearanceStore.resolve(item.agent.id, item.agent.name).displayName
+      return matches(query, name, item.agent.name, item.preview)
+    })
   const sessionItems: PaletteItem[] = [...state.index.sessions]
     .sort((a, b) => b.updatedAt - a.updatedAt)
-    .filter((session) => matches(query, session.title, session.preview))
+    .filter((session) => {
+      const agent = byId.get(session.agentId)
+      const name = agent
+        ? agentAppearanceStore.resolve(agent.id, agent.name).displayName
+        : session.agentId
+      return matches(query, session.title, session.preview, name)
+    })
     .slice(0, query ? MAX_SESSIONS_MATCHED : MAX_SESSIONS_IDLE)
     .map((session) => ({
       kind: 'session' as const,
@@ -74,14 +84,21 @@ function buildSections(state: AssistantState, rawQuery: string, platform: string
   ].filter((section) => section.items.length > 0)
 }
 
+function AgentPaletteTitle({ agent }: { agent: Agent }) {
+  const appearance = useResolvedAppearance(agent.id, agent.name)
+  return <>{appearance.displayName}</>
+}
+
 function Row({ item }: { item: PaletteItem }) {
   switch (item.kind) {
     case 'agent':
       return (
         <>
-          <Avatar id={item.agent.id} name={item.agent.name} emoji={item.agent.emoji} size="md" />
+          <AgentAvatar id={item.agent.id} name={item.agent.name} size="md" />
           <span className="palette-row-text">
-            <span className="palette-row-title">{item.agent.name}</span>
+            <span className="palette-row-title">
+              <AgentPaletteTitle agent={item.agent} />
+            </span>
             {item.preview && <span className="palette-row-detail">{item.preview}</span>}
           </span>
           {item.shortcut && <kbd className="kbd">{item.shortcut}</kbd>}
@@ -90,17 +107,18 @@ function Row({ item }: { item: PaletteItem }) {
     case 'session':
       return (
         <>
-          <Avatar
+          <AgentAvatar
             id={item.session.agentId}
             name={item.agent?.name ?? item.session.agentId}
-            emoji={item.agent?.emoji ?? null}
             size="md"
           />
           <span className="palette-row-text">
             <span className="palette-row-title">{item.session.title}</span>
             <span className="palette-row-detail">{item.session.preview}</span>
           </span>
-          <span className="palette-row-hint">{item.agent?.name}</span>
+          <span className="palette-row-hint">
+            {item.agent ? <AgentPaletteTitle agent={item.agent} /> : null}
+          </span>
         </>
       )
     case 'action':

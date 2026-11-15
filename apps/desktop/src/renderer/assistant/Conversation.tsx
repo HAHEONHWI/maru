@@ -1,7 +1,8 @@
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu'
 import { useMemo, useRef, useState, type DragEvent } from 'react'
 import type { Agent, ConnectionState, Session } from '../../shared/assistant'
-import { Avatar } from './Avatar'
+import { useResolvedAppearance } from './agentAppearance'
+import { AgentAvatar } from './Avatar'
 import { Composer, type ComposerHandle } from './Composer'
 import { PAIRING_TITLE, statusSummary } from './connection'
 import { ProblemDetail } from './ProblemDetail'
@@ -115,11 +116,13 @@ function ContextSwitcher({
 }) {
   const { store } = useAssistant()
   const container = usePortalContainer()
+  const appearance = useResolvedAppearance(agent?.id ?? '', agent?.name ?? '')
   const view = state.view
   if (!view) return null
 
   const briefings = view.kind === 'briefings'
   const openKey = openSessionKey(state)
+  const agentName = agent ? appearance.displayName : 'Agent'
   const sessions: Session[] = briefings
     ? selectBriefingSessions(state)
     : selectAgentSessions(state, view.agentId)
@@ -135,16 +138,16 @@ function ContextSwitcher({
     <DropdownMenu.Root>
       <DropdownMenu.Trigger
         className="context-chip"
-        aria-label={`${briefings ? 'Briefings' : (agent?.name ?? 'Agent')} chats`}
+        aria-label={`${briefings ? 'Briefings' : agentName} chats`}
       >
         {briefings ? (
           <span className="context-chip-icon">
             <Icon name="inbox" size={14} />
           </span>
         ) : (
-          agent && <Avatar id={agent.id} name={agent.name} emoji={agent.emoji} size="xs" />
+          agent && <AgentAvatar id={agent.id} name={agent.name} size="xs" />
         )}
-        <span className="context-chip-name">{briefings ? 'Briefings' : agent?.name}</span>
+        <span className="context-chip-name">{briefings ? 'Briefings' : agentName}</span>
         <Icon name="chevronDown" size={14} />
       </DropdownMenu.Trigger>
       <DropdownMenu.Portal container={container}>
@@ -211,10 +214,9 @@ function BriefingInbox({ state, now }: { state: AssistantState; now: number }) {
                       store.dispatch({ type: 'select-session', sessionKey: session.key })
                     }
                   >
-                    <Avatar
+                    <AgentAvatar
                       id={session.agentId}
                       name={agent?.name ?? session.agentId}
-                      emoji={agent?.emoji ?? null}
                       size="md"
                     />
                     <span className="inbox-card-text">
@@ -237,10 +239,11 @@ function BriefingInbox({ state, now }: { state: AssistantState; now: number }) {
 }
 
 function NewChat({ agent }: { agent: Agent | null }) {
+  const appearance = useResolvedAppearance(agent?.id ?? '', agent?.name ?? '')
   return (
     <div className="new-chat">
-      {agent && <Avatar id={agent.id} name={agent.name} emoji={agent.emoji} size="xl" />}
-      <h1 className="page-title">{agent ? agent.name : 'New chat'}</h1>
+      {agent && <AgentAvatar id={agent.id} name={agent.name} size="xl" />}
+      <h1 className="page-title">{agent ? appearance.displayName : 'New chat'}</h1>
       <p className="page-subtitle">Start a new conversation. Drop files anywhere to attach them.</p>
     </div>
   )
