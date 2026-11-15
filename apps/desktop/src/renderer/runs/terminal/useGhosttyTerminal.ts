@@ -8,6 +8,7 @@ import type { TerminalSession, TerminalTransport } from './transport'
 
 const ANNOUNCE_DELAY_MS = 500
 const SCROLL_FLUSH_MS = 50
+const FIT_RETRY_MS = 60
 const MAC = /Mac/.test(navigator.userAgent)
 const NO_OUTPUT_NOTICE = '\x1b[2m(No terminal output was recorded.)\x1b[0m'
 const HIDE_CURSOR = '\x1b[?25l'
@@ -77,6 +78,7 @@ export function useGhosttyTerminal(
       // reach a run only after the user chose to type into it.
       if (previous instanceof HTMLElement && previous !== document.body) previous.focus()
       fit.fit()
+      cleanups.push(observeFit(container, fit))
       termRef.current = term
       cleanups.push(() => {
         termRef.current = null
@@ -105,7 +107,6 @@ export function useGhosttyTerminal(
       if (result.kind === 'log') {
         term.options.disableStdin = true
         term.write((result.text || NO_OUTPUT_NOTICE) + HIDE_CURSOR)
-        fit.observeResize()
         outputRef.current?.()
         setSession({ kind: 'log' })
         return
@@ -150,7 +151,7 @@ export function useGhosttyTerminal(
         clearTimeout(scrollTimer)
         for (const subscription of subscriptions) subscription.dispose()
       })
-      fit.observeResize()
+      transport.resize(term.cols, term.rows)
       setSession({ kind: 'live', status: 'connected' })
     })().catch((error: unknown) => setSession({ kind: 'error', reason: String(error) }))
 
@@ -195,4 +196,29 @@ export function useGhosttyTerminal(
 
   const background = appearance.theme.background ?? ''
   return { mount, session, announcement, screenReader, background, send, reconnect }
+}
+
+/**
+ * FitAddon.observeResize drops a resize that lands in the 50 ms after a fit,
+ * which left the grid taller than its box once the toolbar wrapped. Fitting
+ * again after that window catches the final layout.
+ */
+function observeFit(element: HTMLElement, fit: FitAddon): () => void {
+  let frame = 0
+  let retry: ReturnType<typeof setTimeout> | undefined
+  const run = () => {
+    frame = 0
+    fit.fit()
+    clearTimeout(retry)
+    retry = setTimeout(() => fit.fit(), FIT_RETRY_MS)
+  }
+  const observer = new ResizeObserver(() => {
+    frame ||= requestAnimationFrame(run)
+  })
+  observer.observe(element)
+  return () => {
+    observer.disconnect()
+    cancelAnimationFrame(frame)
+    clearTimeout(retry)
+  }
 }
