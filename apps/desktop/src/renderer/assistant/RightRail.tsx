@@ -164,16 +164,18 @@ function RoutineRow({ routine, now }: { routine: Routine; now: number }) {
           >
             Edit
           </button>
-          <ScheduleEditorDialog
-            routine={routine}
-            open={editOpen}
-            onOpenChange={setEditOpen}
-            onSaved={(label) => setScheduleLabel(label)}
-            onError={(message) => {
-              setScheduleLabel(null)
-              setError(message)
-            }}
-          />
+          {editOpen && (
+            <ScheduleEditorDialog
+              routine={routine}
+              open={editOpen}
+              onOpenChange={setEditOpen}
+              onSaved={(label) => setScheduleLabel(label)}
+              onError={(message) => {
+                setScheduleLabel(null)
+                setError(message)
+              }}
+            />
+          )}
           <Dialog.Root open={confirmOpen} onOpenChange={(open) => setConfirmOpen(open && !running)}>
             <Dialog.Trigger asChild>
               <button
