@@ -1,6 +1,6 @@
 /*
  * CSS-first motion for the assistant panel. Tokens live in tokens.css;
- * behavior is documented in DESIGN.md and docs/specs/0009-motion.md.
+ * behavior is documented in DESIGN.md and docs/specs/0010-motion.md.
  * Load after panel.css so these rules win where they overlap.
  */
 
