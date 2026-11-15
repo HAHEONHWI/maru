@@ -303,6 +303,15 @@ These do not change with the theme.
 - `prefers-reduced-motion: reduce` turns off animations and transitions, including spinners. Timer text still updates.
 - `eslint-plugin-jsx-a11y` recommended rules run on every renderer component.
 
+## App icon
+
+Placeholder brand mark for packaging (electron-builder `icon`):
+
+- Source: [`apps/desktop/build/icon.svg`](apps/desktop/build/icon.svg) — original, minimal dark rounded square with a light roof and floor ("maru") line.
+- Raster: [`apps/desktop/build/icon.png`](apps/desktop/build/icon.png) (1024×1024), generated from that geometry with a small Node script (zlib PNG; ImageMagick / rsvg-convert were not available).
+
+Replace both before a public release when a final mark exists.
+
 ## References
 
 These guided the look. Nothing was copied from them.

@@ -101,6 +101,9 @@ function General({ versions }: { versions: MaruBridge['versions'] | null }) {
         </Row>
       </Group>
       <Group title="About">
+        <Row label="Copyright" description="MIT licensed. Holder matches LICENSE.">
+          <span className="settings-value">Geunyoung Chae</span>
+        </Row>
         <Row label="Runtime" description="Versions bundled with this desktop build.">
           <span className="settings-value">
             {versions

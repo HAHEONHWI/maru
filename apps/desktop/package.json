@@ -1,9 +1,9 @@
 {
-  "name": "@maru/desktop",
-  "version": "0.0.0",
+  "name": "@chaeyn/maru-desktop",
+  "version": "0.1.0",
   "private": true,
   "description": "Maru desktop app",
-  "author": "Innolive Studio",
+  "author": "Geunyoung Chae",
   "license": "MIT",
   "main": "./out/main/index.js",
   "scripts": {
