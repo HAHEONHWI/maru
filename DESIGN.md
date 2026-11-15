@@ -236,11 +236,26 @@ These do not change with the theme.
 
 #### Motion
 
+Durations and easings for the CSS-first motion system ([spec 0009](docs/specs/0009-motion.md)). `--easing` matches `--easing-standard` so existing rules keep working.
+
 | Token | Value |
 | --- | --- |
 | `--duration-fast` | `120ms` |
-| `--duration` | `180ms` |
+| `--duration` | `200ms` |
+| `--duration-slow` | `280ms` |
+| `--easing-standard` | `cubic-bezier(0.2, 0, 0, 1)` |
+| `--easing-emphasized` | `cubic-bezier(0.05, 0.7, 0.1, 1)` |
 | `--easing` | `cubic-bezier(0.2, 0, 0, 1)` |
+
+| Surface | Motion |
+| --- | --- |
+| Sidebar collapse / expand | Width over `--duration-slow` with `--easing-emphasized` |
+| Right rail open / close | Slide (translate + margin) over `--duration-slow`; stays mounted so exit can run |
+| Menus, dialogs, ⌘K palette | Scale + fade on Radix `data-state` open/closed |
+| New messages | Fade + slight rise on enter (`--duration`) |
+| "Working for…" while running | Soft shimmer (disabled under reduced motion) |
+| Rail tab indicator | Slides with `--tab-index` / `--tab-count` |
+| Connection banner | Fade + slight drop on appear |
 
 #### Accent and focus
 
@@ -305,7 +320,7 @@ These do not change with the theme.
 - Text tokens (`--text`, `--text-muted`, `--text-faint`, `--danger`) reach 4.5:1 on `--bg`, `--bg-sidebar`, `--surface`, and `--surface-raised` in both themes. The design test checks this. Links and the NEW divider use `--accent-text`, which darkens the accent in light theme.
 - Conversations are `role="log"` with `aria-live="polite"`, so streamed replies are announced. Ticking timers and elapsed times are hidden from assistive tech so they do not announce every second. Their buttons carry stable labels instead.
 - Icon-only buttons have an accessible name. Status marks have a text label: Running, Done, Failed, or Stopped.
-- `prefers-reduced-motion: reduce` turns off animations and transitions, including spinners. Timer text still updates.
+- `prefers-reduced-motion: reduce` turns off non-essential animations and transitions (panel slides, overlays, message enter, shimmer, spinners, pulse). Timer text still updates. See [`motion.css`](apps/desktop/src/renderer/assistant/motion.css).
 - `eslint-plugin-jsx-a11y` recommended rules run on every renderer component.
 
 ## App icon

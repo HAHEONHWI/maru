@@ -1,0 +1,59 @@
+# 0009. Purposeful motion
+
+- Status: accepted (with first implementation)
+- Milestone: M1
+- Issue: #76
+- Related: [DESIGN.md](../../DESIGN.md) (Motion tokens, Accessibility), spec [0001](0001-assistant-panel.md)
+
+## Goal
+
+Give the desktop assistant panel a small, CSS-first motion system so panels, overlays, messages, and status cues feel present without adding an animation library.
+
+## User stories
+
+- I see the sidebar and right rail slide when they open or close.
+- Menus, dialogs, and the ⌘K palette scale and fade in and out.
+- New messages ease in; the live "Working for…" line shimmers while a run works.
+- The rail tab indicator slides to the active tab; the connection banner slides in.
+- When I prefer reduced motion, non-essential motion stops.
+
+## Scope
+
+| In | Out |
+| --- | --- |
+| Motion tokens in DESIGN.md and `tokens.css` (120 / 200 / 280 ms; standard and emphasized easing) | Animation libraries (Framer Motion, etc.) |
+| Shared CSS for slides, scale+fade, message enter, shimmer, tab indicator, banner | Per-component JS animation drivers |
+| Radix `data-state` open/closed enter and exit where Presence applies | Custom spring physics |
+| `prefers-reduced-motion: reduce` disables non-essential motion | User toggle beyond the OS preference |
+
+## Design
+
+### Tokens
+
+| Token | Value | Use |
+| --- | --- | --- |
+| `--duration-fast` | `120ms` | Fades, hover color, exit |
+| `--duration` | `200ms` | Standard enter, tab indicator |
+| `--duration-slow` | `280ms` | Panel slides, emphasized enter |
+| `--easing-standard` | `cubic-bezier(0.2, 0, 0, 1)` | Default transitions |
+| `--easing-emphasized` | `cubic-bezier(0.05, 0.7, 0.1, 1)` | Entrances and panel slides |
+| `--easing` | same as standard | Alias for existing rules |
+
+### Surfaces
+
+- **Sidebar / right rail.** Width or translate transitions on `data-sidebar` and `data-rail`. The right rail stays mounted so exit can run; closed is `aria-hidden` / `inert`.
+- **Menus, dialogs, palette.** Scale + fade on Radix `data-state="open"|"closed"`.
+- **Messages.** Short fade + translateY on enter.
+- **Working for…** Soft shimmer while `data-run="running"`.
+- **Tabs.** Sliding indicator driven by `--tab-index` / `--tab-count` on the rail tab list.
+- **Connection banner.** Slide + fade on appear.
+
+### Reduced motion
+
+`prefers-reduced-motion: reduce` sets animation and transition durations near zero and stops infinite loops (spinner, pulse, shimmer, breathe). Timer text still updates.
+
+## Test plan
+
+- DESIGN.md tokens match `tokens.css` (`design.test.ts`).
+- Motion CSS keeps a `prefers-reduced-motion: reduce` block that covers `.assistant` descendants.
+- Manual: dark and light screenshots of the fake panel with rail open.
