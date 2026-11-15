@@ -234,7 +234,7 @@ Workspace 레포는 **설계 참고 프로젝트**예요. Maru는 새 레포(`gi
 |---|---|
 | Electron 셸 + 타일 패인(flexlayout-react) | electron-vite 구조 참고 |
 | CodeMirror 6 에디터 + Markdown 라이브 프리뷰 | |
-| 터미널: Workspace 구조(node-pty, 세션 유지) + **ghostty-web** 화면 엔진 | **결정됨.** 홈 서버 원격 터미널 서비스의 기반으로도 사용 |
+| 터미널 구조: renderer 터미널 + main node-pty, 세션 유지 | 엔진은 xterm.js 대신 **Ghostty(`ghostty-web`, MIT, 버전 고정)**. UI 원칙(Radix 위 자체 컴포넌트)의 유일한 승인 예외. 그 밖의 터미널 UI는 자체 코드. 홈 서버 원격 터미널 서비스의 기반으로도 사용 (결정 2026-11-15, 스펙 [0005](specs/0005-background-runs.md#터미널-엔진-결정-2026-11-15)) |
 | 내장 브라우저 패인 (Electron `<webview>`) | |
 | PKMS: **Yjs CRDT 동기화 개념**, 웹 클라이언트, SwiftUI iOS 구조 | 저장소·서버는 **홈 서버에서 실행**. Supabase / Cloudflare Workers 의존부는 가져오지 않거나 홈 서버용으로 다시 작성 |
 | MCP 엔드포인트 | 기존 두 번째 뇌 MCP 대체 |
@@ -248,6 +248,8 @@ Workspace 레포는 **설계 참고 프로젝트**예요. Maru는 새 레포(`gi
 | git 기록 | 새 레포로 깨끗하게 시작 |
 
 라이선스: 작성자가 Maru의 사용에 라이선스 문제가 없다고 확인했어요(2026-11-15). 공개를 막는 항목이 아니에요. 그래도 복사한 코드는 출처를 [`PROVENANCE.md`](PROVENANCE.md)에 계속 기록해요.
+
+라이선스가 맞는 코드(MIT·Apache-2.0, 예: shadcn/ui, Vercel AI Elements)는 일을 줄여 줄 때 복사해도 돼요. `PROVENANCE.md`에 출처를 남기고 라이선스 고지를 유지해요. 라이브러리를 쌓지는 않아요. 기본은 Radix이고, 검증됐고 직접 만들기 어려운 부분에만 의존성을 더해요. (결정 2026-11-15)
 
 ---
 

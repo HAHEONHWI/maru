@@ -1,0 +1,238 @@
+/*
+ * Design tokens for the assistant panel. Every color, size, radius, and type
+ * value the panel uses lives here. Themes switch on <html data-theme>, and the
+ * accent comes from --accent, which settings.ts writes on <html>.
+ */
+
+:root {
+  --font-sans:
+    -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, 'Noto Sans', 'Liberation Sans',
+    sans-serif;
+  --font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, 'DejaVu Sans Mono', monospace;
+  --font-emoji: 'Apple Color Emoji', 'Segoe UI Emoji', 'Noto Color Emoji', sans-serif;
+
+  --text-2xs: 10px;
+  --text-xs: 11px;
+  --text-sm: 12px;
+  --text-md: 13px;
+  --text-base: 14px;
+  --text-lg: 16px;
+  --text-xl: 20px;
+  --text-2xl: 24px;
+  --leading-tight: 1.3;
+  --leading: 1.55;
+  --weight-regular: 400;
+  --weight-medium: 500;
+  --weight-semibold: 600;
+  --tracking-caps: 0.06em;
+
+  --space-0: 2px;
+  --space-1: 4px;
+  --space-1-5: 6px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --space-8: 32px;
+
+  --radius-xs: 4px;
+  --radius-sm: 6px;
+  --radius-md: 8px;
+  --radius-lg: 12px;
+  --radius-xl: 16px;
+  --radius-2xl: 22px;
+  --radius-full: 999px;
+
+  --hairline: 1px;
+  --size-control-sm: 24px;
+  --size-control: 30px;
+  --size-chip: 28px;
+  --size-topbar: 52px;
+  --size-avatar-xs: 18px;
+  --size-avatar-sm: 24px;
+  --size-avatar-md: 32px;
+  --size-avatar-lg: 48px;
+  --size-avatar-xl: 64px;
+  --size-avatar-rail: 40px;
+  --size-dot: 7px;
+  --size-status-dot: 12px;
+  --size-badge: 18px;
+  --size-spinner: 12px;
+  --size-subagent-dot: 10px;
+  --size-step-icon: 22px;
+  --size-switch-width: 30px;
+  --size-switch-height: 18px;
+  --size-switch-knob: 14px;
+  --size-swatch: 20px;
+  --hex-input-width: 84px;
+  --attachment-name-max: 220px;
+
+  --sidebar-width: 272px;
+  --sidebar-rail-width: 64px;
+  --right-rail-width: 320px;
+  --column-width: 720px;
+  --palette-width: 600px;
+  --modal-width: 760px;
+  --modal-height: 560px;
+  --modal-nav-width: 196px;
+  --menu-width: 260px;
+  --menu-max-height: 320px;
+  --composer-max-height: 220px;
+  --code-max-height: 240px;
+  --user-bubble-max: 78%;
+  --z-menu: 20;
+  --z-drop: 10;
+  --z-rail: 30;
+  --z-overlay: 50;
+  --z-tooltip: 60;
+
+  --duration-fast: 120ms;
+  --duration: 180ms;
+  --easing: cubic-bezier(0.2, 0, 0, 1);
+
+  --ink-dark: #111111;
+  --ink-light: #ffffff;
+  --accent: #4c8dff;
+  --on-accent: var(--ink-light);
+  --accent-line: color-mix(in srgb, var(--accent) 55%, transparent);
+  --focus-ring-width: 2px;
+  --focus-ring-offset: 1px;
+}
+
+:root,
+:root[data-theme='dark'] {
+  color-scheme: dark;
+
+  --bg: #111111;
+  --bg-sidebar: #161616;
+  --surface: #1a1a1a;
+  --surface-raised: #202020;
+  --surface-overlay: #1c1c1c;
+  --surface-sunken: #0c0c0c;
+  --hover: rgb(255 255 255 / 0.05);
+  --pressed: rgb(255 255 255 / 0.08);
+  --selected: rgb(255 255 255 / 0.07);
+  --border: rgb(255 255 255 / 0.07);
+  --border-strong: rgb(255 255 255 / 0.13);
+  --border-focus: rgb(255 255 255 / 0.26);
+  --scrim: rgb(0 0 0 / 0.55);
+
+  --text: #ececec;
+  --text-muted: #a8a8a8;
+  --text-faint: #8a8a8a;
+  --accent-text: var(--accent);
+
+  --bubble-assistant: #1d1d1d;
+  --bubble-user: #2b2b2b;
+  --bubble-error: color-mix(in srgb, var(--danger) 12%, var(--bubble-assistant));
+  --code-bg: #151515;
+  --code-inline-bg: rgb(255 255 255 / 0.07);
+
+  --status-working: #3fbf7f;
+  --status-idle: #6a6a6a;
+  --status-needs-user: #e9a23b;
+  --status-error: #ef6461;
+  --danger: #ef6461;
+  --warning: #e9a23b;
+  --badge-bg: #ececec;
+  --badge-text: #111111;
+
+  --tint-1: #24324a;
+  --tint-2: #352b48;
+  --tint-3: #23392f;
+  --tint-4: #43321f;
+  --tint-5: #43263a;
+  --tint-6: #213b3d;
+  --tint-7: #3c3a22;
+  --tint-8: #2e2e2e;
+  --tint-text: #ececec;
+
+  --dot-1: #6ea8fe;
+  --dot-2: #b18cff;
+  --dot-3: #4fd1a5;
+  --dot-4: #f2b84b;
+  --dot-5: #f47c9a;
+  --dot-6: #8fd16a;
+
+  --shadow-sm: 0 1px 2px rgb(0 0 0 / 0.4);
+  --shadow-md: 0 6px 20px rgb(0 0 0 / 0.35), 0 0 0 1px var(--border);
+  --shadow-lg: 0 24px 64px rgb(0 0 0 / 0.55), 0 0 0 1px var(--border-strong);
+
+  --syntax-keyword: #c792ea;
+  --syntax-string: #a5d6a7;
+  --syntax-number: #f5b97a;
+  --syntax-comment: #6f6f6f;
+  --syntax-title: #82aaff;
+  --syntax-attr: #ffcb6b;
+  --syntax-builtin: #89ddff;
+  --syntax-meta: #9b9b9b;
+}
+
+:root[data-theme='light'] {
+  color-scheme: light;
+
+  --bg: #ffffff;
+  --bg-sidebar: #f7f7f7;
+  --surface: #f9f9f9;
+  --surface-raised: #ffffff;
+  --surface-overlay: #ffffff;
+  --surface-sunken: #f1f1f1;
+  --hover: rgb(0 0 0 / 0.04);
+  --pressed: rgb(0 0 0 / 0.07);
+  --selected: rgb(0 0 0 / 0.06);
+  --border: rgb(0 0 0 / 0.08);
+  --border-strong: rgb(0 0 0 / 0.14);
+  --border-focus: rgb(0 0 0 / 0.28);
+  --scrim: rgb(0 0 0 / 0.28);
+
+  --text: #171717;
+  --text-muted: #5e5e5e;
+  --text-faint: #707070;
+  --accent-text: color-mix(in srgb, var(--accent) 72%, #000000);
+
+  --bubble-assistant: #f4f4f4;
+  --bubble-user: #e9e9e9;
+  --bubble-error: color-mix(in srgb, var(--danger) 10%, var(--bubble-assistant));
+  --code-bg: #f6f6f6;
+  --code-inline-bg: rgb(0 0 0 / 0.06);
+
+  --status-working: #1f9d61;
+  --status-idle: #b0b0b0;
+  --status-needs-user: #d08414;
+  --status-error: #d9433f;
+  --danger: #c4352f;
+  --warning: #d08414;
+  --badge-bg: #171717;
+  --badge-text: #ffffff;
+
+  --tint-1: #dce7fb;
+  --tint-2: #e8e0f7;
+  --tint-3: #d9efe3;
+  --tint-4: #f7e5d1;
+  --tint-5: #f6dcea;
+  --tint-6: #d5eeef;
+  --tint-7: #f1edcf;
+  --tint-8: #e8e8e8;
+  --tint-text: #171717;
+
+  --dot-1: #2f6fdb;
+  --dot-2: #7c4ddb;
+  --dot-3: #13916a;
+  --dot-4: #b7791f;
+  --dot-5: #d23f6a;
+  --dot-6: #3f8f1f;
+
+  --shadow-sm: 0 1px 2px rgb(0 0 0 / 0.06);
+  --shadow-md: 0 6px 20px rgb(0 0 0 / 0.08), 0 0 0 1px var(--border);
+  --shadow-lg: 0 24px 64px rgb(0 0 0 / 0.16), 0 0 0 1px var(--border);
+
+  --syntax-keyword: #8b3fc4;
+  --syntax-string: #237a3b;
+  --syntax-number: #b4570d;
+  --syntax-comment: #9a9a9a;
+  --syntax-title: #2457c5;
+  --syntax-attr: #956200;
+  --syntax-builtin: #0a7a8a;
+  --syntax-meta: #6b6b6b;
+}

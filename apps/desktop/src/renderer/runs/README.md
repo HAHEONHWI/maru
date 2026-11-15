@@ -1,0 +1,36 @@
+# Background runs in the renderer
+
+This folder holds the live run viewer from spec 0005. `index.ts` exports the pieces.
+
+- `RunsSection` lists the runs under the runs root and polls `window.maru.runs.list()` every 2 seconds while mounted.
+- `RunTerminal` shows one run. A live run gets a terminal you can type into, quick keys, and a Stop button. An ended run shows its `tty.log` tail read-only.
+- `useGhosttyTerminal`, `TerminalScreen`, and `TerminalTransport` are the terminal engine. They know nothing about runs, so the M2 terminal pane can pass its own transport.
+
+## Terminal engine
+
+The engine renders with `ghostty-web` 0.4.0 on a canvas. A transport returns one of three results from `attach`:
+
+- `live`: the engine sends keystrokes, resizes, and wheel scrolls to the transport.
+- `log`: the engine writes the text once and turns input off.
+- `error`: the engine shows the reason and offers **Reconnect**.
+
+Colors and fonts come from the design tokens (`--surface-sunken`, `--text`, `--accent`, `--font-mono`, `--text-md`). The engine reads them again when `<html>` changes `data-theme`, `class`, or `style`, and rebuilds the terminal, because `ghostty-web` ignores theme changes after `open()`.
+
+The engine works around these `ghostty-web` 0.4.0 problems:
+
+- Shift+Tab sends a plain tab, so the engine sends `CSI Z` itself.
+- Terminals that share one WASM instance can stall for more than 10 seconds on a resize after another terminal is disposed. Each terminal loads its own instance.
+- The app's permission handler denies `navigator.clipboard`, so Ctrl+Shift+C (Cmd+C on macOS) and Ctrl+Shift+V go through the `copy` and `readClipboard` bridge calls.
+
+Under tmux the scrollback belongs to tmux, not to the terminal. The mouse wheel puts the pane in tmux copy mode. Scroll back to the bottom or press `q` to leave it. In a full-screen app such as `htop`, the wheel sends arrow keys instead.
+
+## Accessibility gap
+
+The canvas renderer has no accessibility tree. A screen reader cannot read the terminal grid, only the hidden input that `ghostty-web` labels "Terminal input". The viewer narrows the gap this way:
+
+- The terminal container is a `role="group"` labelled "Terminal for run <name>".
+- **Screen reader mode** in the toolbar adds an `aria-live="polite"` region. Every 500 ms at most, it announces the lines that appeared on screen, up to 10 at a time. A line that is already on screen is not announced again. Spinners and clocks that redraw a line can make it chatty, so the mode is off by default.
+- Every button has a label, and the quick keys have names such as "Send Up arrow".
+- With `prefers-reduced-motion`, the cursor does not blink and scrolling is not animated.
+
+A full fix needs a text mirror of the grid that a screen reader can browse. `ghostty-web` 0.4.0 does not provide one.

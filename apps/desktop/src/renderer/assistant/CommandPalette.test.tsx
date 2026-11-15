@@ -1,0 +1,115 @@
+// @vitest-environment jsdom
+import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import type { Agent, AssistantApi, AssistantIndex, Session } from '../../shared/assistant'
+import { AssistantApp } from './AssistantPanel'
+
+afterEach(cleanup)
+
+const agent = (id: string, name: string, isDefault = false): Agent => ({
+  id,
+  name,
+  emoji: null,
+  isDefault,
+  status: 'idle',
+  unread: 0,
+})
+
+const session = (key: string, agentId: string, title: string, preview: string): Session => ({
+  key,
+  agentId,
+  title,
+  preview,
+  updatedAt: 1,
+  unread: false,
+  running: false,
+  briefing: false,
+})
+
+const index: AssistantIndex = {
+  connection: { kind: 'connected', serverVersion: 'test' },
+  agents: [
+    agent('chief', 'Chief of Staff', true),
+    agent('research', 'Research'),
+    agent('writing', 'Writing'),
+  ],
+  sessions: [
+    session('agent:chief:main', 'chief', 'Weekly plan', 'Plan for Monday'),
+    session('agent:research:battery', 'research', 'Battery recycling', 'Comparing methods'),
+    session('agent:writing:outline', 'writing', 'Proposal outline', 'Section 3 draft'),
+  ],
+  routines: [],
+}
+
+function stubApi(): AssistantApi {
+  return {
+    snapshot: vi.fn(async () => ({ index, runs: [], subagents: [] })),
+    openSession: vi.fn(async () => []),
+    readSession: vi.fn(async () => []),
+    send: vi.fn(async () => ({ ok: true as const, runId: 'run-1' })),
+    abort: vi.fn(async () => undefined),
+    subscribe: vi.fn(() => () => undefined),
+  }
+}
+
+async function renderPanel() {
+  render(<AssistantApp api={stubApi()} platform="linux" versions={null} hasApprovals={false} />)
+  await screen.findByRole('button', { name: 'Chief of Staff chats' })
+}
+
+const press = (key: string) => fireEvent.keyDown(window, { key, ctrlKey: true })
+const optionNames = () => screen.getAllByRole('option').map((option) => option.textContent)
+
+describe('CommandPalette', () => {
+  it('opens with Ctrl+K and filters agents and chats as you type', async () => {
+    await renderPanel()
+    press('k')
+    const input = screen.getByRole('combobox', { name: 'Search agents, chats, settings' })
+
+    fireEvent.change(input, { target: { value: 'recycl' } })
+    expect(optionNames()).toEqual([expect.stringContaining('Battery recycling')])
+
+    fireEvent.change(input, { target: { value: 'zzz' } })
+    expect(screen.queryAllByRole('option')).toHaveLength(0)
+  })
+
+  it('opens the highlighted result on Enter and closes', async () => {
+    await renderPanel()
+    press('k')
+    const input = screen.getByRole('combobox', { name: 'Search agents, chats, settings' })
+    fireEvent.change(input, { target: { value: 'writ' } })
+    fireEvent.keyDown(input, { key: 'Enter' })
+
+    expect(screen.queryByRole('dialog', { name: 'Command palette' })).toBeNull()
+    expect(screen.getByRole('button', { name: 'Writing chats' })).toBeTruthy()
+  })
+
+  it('moves the highlight with the arrow keys', async () => {
+    await renderPanel()
+    press('k')
+    const input = screen.getByRole('combobox', { name: 'Search agents, chats, settings' })
+    fireEvent.keyDown(input, { key: 'ArrowDown' })
+    fireEvent.keyDown(input, { key: 'Enter' })
+
+    expect(screen.getByRole('button', { name: 'Research chats' })).toBeTruthy()
+  })
+
+  it('jumps to agents with Ctrl+1 through Ctrl+9 and lists the shortcut', async () => {
+    await renderPanel()
+    press('3')
+    expect(screen.getByRole('button', { name: 'Writing chats' })).toBeTruthy()
+
+    press('1')
+    expect(screen.getByRole('button', { name: 'Chief of Staff chats' })).toBeTruthy()
+
+    press('k')
+    expect(optionNames()[1]).toContain('Ctrl+2')
+  })
+
+  it('closes on Escape', async () => {
+    await renderPanel()
+    press('k')
+    fireEvent.keyDown(screen.getByRole('combobox'), { key: 'Escape' })
+    expect(screen.queryByRole('dialog', { name: 'Command palette' })).toBeNull()
+  })
+})
