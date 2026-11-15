@@ -100,6 +100,23 @@ export function startAssistant(
       ? service.setRoutineEnabled(id, enabled)
       : { ok: false, error: 'Invalid routine toggle' },
   )
+  ipcMain.handle(ASSISTANT_CHANNELS.updateRoutineSchedule, (_event, id: unknown, raw: unknown) => {
+    if (typeof id !== 'string' || typeof raw !== 'object' || raw === null) {
+      return { ok: false, error: 'Invalid routine schedule' }
+    }
+    const value = raw as Record<string, unknown>
+    if (!Array.isArray(value.days) || !Array.isArray(value.times)) {
+      return { ok: false, error: 'Invalid routine schedule' }
+    }
+    const days = value.days.filter((day): day is number => typeof day === 'number')
+    const times = value.times.flatMap((time): { hour: number; minute: number }[] => {
+      if (typeof time !== 'object' || time === null) return []
+      const row = time as Record<string, unknown>
+      if (typeof row.hour !== 'number' || typeof row.minute !== 'number') return []
+      return [{ hour: row.hour, minute: row.minute }]
+    })
+    return service.updateRoutineSchedule(id, { days, times })
+  })
   ipcMain.handle(ASSISTANT_CHANNELS.runRoutine, (_event, id: unknown) =>
     typeof id === 'string' ? service.runRoutine(id) : { ok: false, error: 'Invalid routine id' },
   )

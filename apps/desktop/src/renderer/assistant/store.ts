@@ -9,6 +9,7 @@ import {
   type OutgoingFile,
   type ReplyRef,
   type RoutineActionResult,
+  type RoutineScheduleInput,
   type Run,
   type Session,
   type Subagent,
@@ -591,6 +592,7 @@ export type AssistantStore = {
   /** Stops the run in `sessionKey`, or in the open conversation when it is omitted. */
   abort(sessionKey?: string): Promise<void>
   setRoutineEnabled(id: string, enabled: boolean): Promise<RoutineActionResult>
+  updateRoutineSchedule(id: string, schedule: RoutineScheduleInput): Promise<RoutineActionResult>
   runRoutine(id: string): Promise<RoutineActionResult>
   openRoutineSession(id: string): Promise<OpenRoutineResult>
 }
@@ -826,6 +828,7 @@ export function createAssistantStore(
       if (sessionKey) await api.abort(sessionKey)
     },
     setRoutineEnabled: (id, enabled) => api.setRoutineEnabled(id, enabled),
+    updateRoutineSchedule: (id, schedule) => api.updateRoutineSchedule(id, schedule),
     runRoutine: (id) => api.runRoutine(id),
     openRoutineSession: (id) => api.openRoutineSession(id),
   }

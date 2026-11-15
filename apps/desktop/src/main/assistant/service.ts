@@ -12,11 +12,13 @@ import {
   type ReactionSummary,
   type ReactResult,
   type RoutineActionResult,
+  type RoutineScheduleInput,
   type Run,
   type SendInput,
   type SendResult,
   type Subagent,
 } from '../../shared/assistant'
+import { buildCronFromDraft, DEFAULT_ROUTINE_TZ } from '../../shared/routine-schedule'
 import type { MemorySaveInput, MemorySaveResult, MemorySnapshot } from '../../shared/memory'
 import { backoffDelay } from '../connection/backoff'
 import { loadAgentMemory, saveAgentMemory } from './memory'
@@ -83,6 +85,7 @@ export type AssistantService = {
   loadMemory(agentId: string): Promise<MemorySnapshot | { error: string }>
   saveMemory(input: MemorySaveInput): Promise<MemorySaveResult>
   setRoutineEnabled(id: string, enabled: boolean): Promise<RoutineActionResult>
+  updateRoutineSchedule(id: string, schedule: RoutineScheduleInput): Promise<RoutineActionResult>
   runRoutine(id: string): Promise<RoutineActionResult>
   openRoutineSession(id: string): Promise<OpenRoutineResult>
   /** Drops the current connection and connects again with fresh settings. */
@@ -489,6 +492,26 @@ export function createAssistantService(deps: AssistantServiceDeps): AssistantSer
       if (!gateway) return { ok: false, error: 'Not connected to the Gateway' }
       try {
         await gateway.request('cron.update', { id, patch: { enabled } })
+        await refreshRoutines(gateway)
+        return { ok: true }
+      } catch (error) {
+        return { ok: false, error: formatGatewayError(error, 'cron.update') }
+      }
+    },
+    async updateRoutineSchedule(id, schedule) {
+      const gateway = live
+      if (!gateway) return { ok: false, error: 'Not connected to the Gateway' }
+      const built = buildCronFromDraft({
+        days: schedule.days,
+        times: schedule.times,
+        tz: DEFAULT_ROUTINE_TZ,
+      })
+      if (!built.ok) return { ok: false, error: built.error }
+      try {
+        await gateway.request('cron.update', {
+          id,
+          patch: { schedule: { kind: 'cron', expr: built.expr, tz: built.tz } },
+        })
         await refreshRoutines(gateway)
         return { ok: true }
       } catch (error) {
