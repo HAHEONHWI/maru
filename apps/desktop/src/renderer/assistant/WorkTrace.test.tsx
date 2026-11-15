@@ -35,6 +35,8 @@ const idleApi: AssistantApi = {
   readSession: async () => [],
   send: async () => ({ ok: false, error: 'offline' }),
   abort: async () => undefined,
+  react: async () => ({ ok: true as const, reactions: [] }),
+  listReactions: async () => ({}),
   subscribe: () => () => undefined,
 }
 

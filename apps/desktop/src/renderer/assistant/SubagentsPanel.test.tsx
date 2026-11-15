@@ -83,6 +83,8 @@ function stubApi() {
     ),
     send: vi.fn(async () => ({ ok: true as const, runId: 'run-2' })),
     abort: vi.fn(async () => undefined),
+    react: vi.fn(async () => ({ ok: true as const, reactions: [] })),
+    listReactions: vi.fn(async () => ({})),
     subscribe: vi.fn(() => () => undefined),
   } satisfies AssistantApi
 }

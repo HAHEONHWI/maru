@@ -48,6 +48,8 @@ function stubApi(): AssistantApi {
     readSession: vi.fn(async () => []),
     send: vi.fn(async () => ({ ok: true as const, runId: 'run-1' })),
     abort: vi.fn(async () => undefined),
+    react: vi.fn(async () => ({ ok: true as const, reactions: [] })),
+    listReactions: vi.fn(async () => ({})),
     subscribe: vi.fn(() => () => undefined),
   }
 }
