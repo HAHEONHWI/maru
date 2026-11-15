@@ -88,6 +88,7 @@ describe('parseSessions', () => {
         running: false,
         attention: null,
         outcome: 'error',
+        endedAt: 10,
       },
       {
         ...plain,
@@ -142,6 +143,38 @@ describe('parseSessions', () => {
       title: 'long-task',
       outcome: 'aborted',
     })
+  })
+
+  it('derives the end of a finished child row that omits endedAt', () => {
+    const [timed, untimed, running] = parseSessions({
+      sessions: [
+        {
+          key: 'agent:test:subagent:1',
+          spawnedBy: 'agent:test:main',
+          status: 'done',
+          startedAt: 100,
+          runtimeMs: 40,
+          updatedAt: 900,
+        },
+        {
+          key: 'agent:test:subagent:2',
+          spawnedBy: 'agent:test:main',
+          status: 'failed',
+          startedAt: 100,
+          updatedAt: 300,
+        },
+        {
+          key: 'agent:test:subagent:3',
+          spawnedBy: 'agent:test:main',
+          status: 'running',
+          startedAt: 100,
+          updatedAt: 300,
+        },
+      ],
+    })
+    expect(timed?.endedAt).toBe(140)
+    expect(untimed?.endedAt).toBe(300)
+    expect(running?.endedAt).toBeNull()
   })
 })
 

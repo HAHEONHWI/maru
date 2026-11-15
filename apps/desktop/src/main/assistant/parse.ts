@@ -157,8 +157,17 @@ function readSessionFields(row: Raw): SessionFields {
   const model = str(row.model)
   if (model) fields.model = model
   if ('startedAt' in row) fields.startedAt = num(row.startedAt)
-  if ('endedAt' in row) fields.endedAt = num(row.endedAt)
+  const endedAt = num(row.endedAt) ?? (status && ROW_OUTCOMES[status] ? finishedAt(row) : null)
+  if ('endedAt' in row || endedAt !== null) fields.endedAt = endedAt
   return fields
+}
+
+/** Finished rows can omit endedAt; without it a done child would count up from its start forever. */
+function finishedAt(row: Raw): number | null {
+  const startedAt = num(row.startedAt)
+  const runtimeMs = num(row.runtimeMs)
+  if (startedAt !== null && runtimeMs !== null) return startedAt + runtimeMs
+  return num(row.updatedAt)
 }
 
 export function parseSessions(raw: unknown): SessionRecord[] {
