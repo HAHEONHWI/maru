@@ -3,6 +3,7 @@ import { ASSISTANT_CHANNELS, type AssistantPush } from '../../shared/assistant'
 import type { ConnectionConfig } from '../connection/config'
 import type { DeviceRegistry } from '../connection/device'
 import { openGatewayBridge } from '../connection/gateway'
+import { parseControlsTarget, parseSettingsPatch } from './controls'
 import { parseSendInput } from './parse'
 import { createAssistantService, type AssistantService } from './service'
 import type { Notice } from './state'
@@ -67,6 +68,18 @@ export function startAssistant(
   })
   ipcMain.handle(ASSISTANT_CHANNELS.abort, async (_event, sessionKey: unknown) => {
     if (typeof sessionKey === 'string') await service.abort(sessionKey)
+  })
+
+  ipcMain.handle(ASSISTANT_CHANNELS.controls, (_event, raw: unknown) => {
+    const target = parseControlsTarget(raw)
+    if (!target) throw new Error('Invalid controls request')
+    return service.controls(target)
+  })
+  ipcMain.handle(ASSISTANT_CHANNELS.patchSession, (_event, sessionKey: unknown, raw: unknown) => {
+    const patch = parseSettingsPatch(raw)
+    return typeof sessionKey === 'string' && sessionKey !== '' && patch
+      ? service.patchSession(sessionKey, patch)
+      : { ok: false, error: 'Invalid settings change' }
   })
 
   connection.onConfigChange(() => service.reconnect())

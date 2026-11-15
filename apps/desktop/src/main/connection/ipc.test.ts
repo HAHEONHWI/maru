@@ -159,7 +159,7 @@ describe('connection IPC', () => {
       }),
       await h.invoke(CONNECTION_CHANNELS.get),
     ]
-    h.connection.setStatus({ kind: 'connected', serverVersion: '2026.11.3' })
+    h.connection.setStatus({ kind: 'connected', serverVersion: '2026.11.3', scopes: [], methods: [] })
 
     expect(replies.at(-1)).toMatchObject({
       hasToken: true,

@@ -76,6 +76,8 @@ function disconnectedAssistant(
     readSession: vi.fn(async () => []),
     send: vi.fn(async () => ({ ok: true as const, runId: 'run-1' })),
     abort: vi.fn(async () => undefined),
+    controls: vi.fn(() => new Promise<never>(() => undefined)),
+    patchSession: vi.fn(async () => ({ ok: false as const, error: 'unused' })),
     subscribe: vi.fn(() => () => undefined),
   }
 }

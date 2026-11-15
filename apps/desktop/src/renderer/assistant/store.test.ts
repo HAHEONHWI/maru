@@ -94,7 +94,7 @@ const child = (key: string, state: Subagent['state'], startedAt: number): Subage
 })
 
 const index: AssistantIndex = {
-  connection: { kind: 'connected', serverVersion: '1' },
+  connection: { kind: 'connected', serverVersion: '1', scopes: [], methods: [] },
   agents: [agent('research'), agent('chief', true), agent('briefing')],
   sessions: [
     session('agent:chief:main', 'chief', { updatedAt: 30 }),
@@ -365,6 +365,8 @@ describe('createAssistantStore', () => {
       readSession: vi.fn(async (key: string) => (key === childKey ? [task] : [])),
       send: vi.fn(async () => ({ ok: true as const, runId: 'run-2' })),
       abort: vi.fn(async () => undefined),
+      controls: vi.fn(() => new Promise<never>(() => undefined)),
+      patchSession: vi.fn(async () => ({ ok: false as const, error: 'unused' })),
       subscribe: vi.fn(() => () => undefined),
     } satisfies AssistantApi
     return api

@@ -35,6 +35,8 @@ const idleApi: AssistantApi = {
   readSession: async () => [],
   send: async () => ({ ok: false, error: 'offline' }),
   abort: async () => undefined,
+  controls: () => new Promise<never>(() => undefined),
+  patchSession: async () => ({ ok: false as const, error: 'unused' }),
   subscribe: () => () => undefined,
 }
 

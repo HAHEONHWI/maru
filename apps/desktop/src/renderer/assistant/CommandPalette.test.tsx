@@ -27,7 +27,7 @@ const session = (key: string, agentId: string, title: string, preview: string): 
 })
 
 const index: AssistantIndex = {
-  connection: { kind: 'connected', serverVersion: 'test' },
+  connection: { kind: 'connected', serverVersion: 'test', scopes: [], methods: [] },
   agents: [
     agent('chief', 'Chief of Staff', true),
     agent('research', 'Research'),
@@ -48,6 +48,8 @@ function stubApi(): AssistantApi {
     readSession: vi.fn(async () => []),
     send: vi.fn(async () => ({ ok: true as const, runId: 'run-1' })),
     abort: vi.fn(async () => undefined),
+    controls: vi.fn(() => new Promise<never>(() => undefined)),
+    patchSession: vi.fn(async () => ({ ok: false as const, error: 'unused' })),
     subscribe: vi.fn(() => () => undefined),
   }
 }

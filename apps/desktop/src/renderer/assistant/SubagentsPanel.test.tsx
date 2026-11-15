@@ -11,7 +11,7 @@ const childKey = (letter: string) => `agent:chief:subagent:${letter}`
 const now = Date.now()
 
 const index: AssistantIndex = {
-  connection: { kind: 'connected', serverVersion: 'test' },
+  connection: { kind: 'connected', serverVersion: 'test', scopes: [], methods: [] },
   agents: [
     { id: 'chief', name: 'Chief', emoji: null, isDefault: true, status: 'working', unread: 0 },
   ],
@@ -83,6 +83,8 @@ function stubApi() {
     ),
     send: vi.fn(async () => ({ ok: true as const, runId: 'run-2' })),
     abort: vi.fn(async () => undefined),
+    controls: vi.fn(() => new Promise<never>(() => undefined)),
+    patchSession: vi.fn(async () => ({ ok: false as const, error: 'unused' })),
     subscribe: vi.fn(() => () => undefined),
   } satisfies AssistantApi
 }
