@@ -1,28 +1,12 @@
 import { useLayoutEffect, useRef, useState } from 'react'
-import type { AttachmentInfo, Message, Run } from '../../shared/assistant'
-import { formatBytes } from './format'
-import { Icon } from './icons'
+import type { Message, Run } from '../../shared/assistant'
+import { AttachmentList } from './Attachments'
 import { Markdown } from './Markdown'
 import { formatTime, type Delivery, type TimelineItem } from './timeline'
 import { IconButton } from './ui'
 import { WorkTrace } from './WorkTrace'
 
 const STICK_THRESHOLD_PX = 96
-
-function AttachmentChips({ attachments }: { attachments: AttachmentInfo[] }) {
-  if (!attachments.length) return null
-  return (
-    <ul className="attachment-list" aria-label="Attachments">
-      {attachments.map((attachment, index) => (
-        <li key={`${attachment.name}-${index}`} className="attachment-chip">
-          <Icon name={attachment.mimeType.startsWith('image/') ? 'image' : 'file'} size={14} />
-          <span className="attachment-name">{attachment.name}</span>
-          <span className="attachment-size">{formatBytes(attachment.size)}</span>
-        </li>
-      ))}
-    </ul>
-  )
-}
 
 function CopyButton({ text }: { text: string }) {
   const [copied, setCopied] = useState(false)
@@ -58,7 +42,7 @@ function Bubble({ message, delivery }: { message: Message; delivery: Delivery })
         ) : (
           <Markdown text={message.text} />
         )}
-        <AttachmentChips attachments={message.attachments} />
+        <AttachmentList attachments={message.attachments} label="Attachments" />
       </div>
       <div className="message-actions">
         {delivery.state === 'failed' ? (

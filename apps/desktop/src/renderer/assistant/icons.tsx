@@ -88,6 +88,24 @@ const ICONS = {
       <path d="m4 14 4-3.5 3 2.5 2-1.5 3.5 2.5" />
     </>
   ),
+  download: (
+    <>
+      <path d="M10 3.5v9M6.5 9.5 10 13l3.5-3.5" />
+      <path d="M4.5 16.5h11" />
+    </>
+  ),
+  zoomIn: (
+    <>
+      <circle cx="9" cy="9" r="5" />
+      <path d="M9 6.5v5M6.5 9h5M13 13l3.5 3.5" />
+    </>
+  ),
+  zoomOut: (
+    <>
+      <circle cx="9" cy="9" r="5" />
+      <path d="M6.5 9h5M13 13l3.5 3.5" />
+    </>
+  ),
   clock: (
     <>
       <circle cx="10" cy="10" r="6.5" />

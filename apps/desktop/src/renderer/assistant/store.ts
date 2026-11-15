@@ -634,6 +634,7 @@ export function createAssistantStore(api: AssistantApi): AssistantStore {
           name: file.name,
           mimeType: file.type,
           size: file.size,
+          ...(file.type.startsWith('image/') ? { url: URL.createObjectURL(file) } : {}),
         })),
         error: false,
         tool: null,

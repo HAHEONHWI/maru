@@ -7,8 +7,8 @@ import {
   type Ref,
 } from 'react'
 import { MAX_ATTACHMENT_BYTES } from '../../shared/assistant'
+import { ComposerFiles } from './ComposerFiles'
 import { formatBytes } from './format'
-import { Icon } from './icons'
 import { IconButton } from './ui'
 
 export type ComposerHandle = { addFiles(files: File[]): void; focus(): void }
@@ -103,23 +103,10 @@ export function Composer({
       )}
       <div className="composer-bar">
         {files.length > 0 && (
-          <ul className="composer-files" aria-label="Files to send">
-            {files.map((file, index) => (
-              <li key={`${file.name}-${index}`} className="attachment-chip" data-removable="true">
-                <Icon name={file.type.startsWith('image/') ? 'image' : 'file'} size={14} />
-                <span className="attachment-name">{file.name}</span>
-                <span className="attachment-size">{formatBytes(file.size)}</span>
-                <button
-                  type="button"
-                  className="chip-remove"
-                  aria-label={`Remove ${file.name}`}
-                  onClick={() => setFiles((current) => current.filter((_, i) => i !== index))}
-                >
-                  <Icon name="close" size={12} />
-                </button>
-              </li>
-            ))}
-          </ul>
+          <ComposerFiles
+            files={files}
+            onRemove={(index) => setFiles((current) => current.filter((_, i) => i !== index))}
+          />
         )}
         <div className="composer-row">
           <IconButton label="Attach files" icon="plus" onClick={() => picker.current?.click()} />
