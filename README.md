@@ -13,6 +13,18 @@ Maru is a personal AI workspace: notes and knowledge, calendar, an AI assistant,
 - [Architecture decision records](docs/adr/)
 - [Specs](docs/specs/) — written before code
 
+## Development
+
+Requires Node.js 24 or later.
+
+```sh
+npm ci
+npm run typecheck && npm run lint && npm test && npm run build
+npm run dev -w apps/desktop    # start the desktop app with hot reload
+```
+
+On Linux, if Electron aborts with a `chrome-sandbox` error, make `node_modules/electron/dist/chrome-sandbox` owned by root with mode 4755.
+
 ## Contributing
 
 See [CONTRIBUTING.md](CONTRIBUTING.md). Security issues: [SECURITY.md](SECURITY.md).
