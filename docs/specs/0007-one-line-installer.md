@@ -33,7 +33,7 @@ curl -fsSL https://maru.chaeyn.com/install.sh | sh
 | GitHub Release assets from `desktop-build` | Windows |
 | Optional `.sha256` verify when published on the release | `.deb` / `.tar` (not produced today) |
 | shellcheck in CI | Gateway / server one-liner (separate later work) |
-| README Install section + PRODUCT.md notes | Auto-update inside the app |
+| README Install section + PRODUCT.md notes | In-app auto-update (spec [0014](0014-desktop-auto-update.md), ADR [0011](../adr/0011-desktop-auto-update.md)) |
 
 ## Design
 

@@ -391,7 +391,7 @@ v0.1의 저장소, 로컬/서버 기준, 외부 접근 방식, 이전 범위, iO
 | 대상 | 빌드·서명 | 배포 |
 |---|---|---|
 | **Desktop (Electron) 개발·테스트** | `npm run dist:mac:dev`: `out/`을 비운 뒤 다시 컴파일(빌드 스탬프 포함) → Developer ID **서명만**, 공증 없음 (`-c.mac.notarize=false`). `curl \| sh`로 받은 설치본은 quarantine이 없어 Gatekeeper가 공증을 요구하지 않아요. 서명은 `safeStorage`·기기 페어링용 Keychain identity를 안정적으로 유지해요. 브라우저로 받은 비공증 DMG는 Gatekeeper가 막아요 | `apps/desktop/release/Maru-mac-arm64.dmg` + `.sha256` (로컬 또는 공유) |
-| **Desktop 태그 릴리스** | `npm run dist:mac` / GitHub Actions (`desktop-build`): 마찬가지로 먼저 깨끗이 컴파일한 뒤 macOS arm64 DMG·Linux x86_64 AppImage 빌드. Apple 시크릿이 있으면 **서명 + 공증** | GitHub Release에 버전 이름 자산 + 안정 이름(`Maru-mac-arm64.dmg`, `Maru-linux-x86_64.AppImage`)과 `.sha256`을 첨부. 한 줄 설치 스크립트는 랜딩(`maru.chaeyn.com/install.sh`)이 제공하고, 바이너리는 Release에서 받음 (스펙 [0007](specs/0007-one-line-installer.md)) |
+| **Desktop 태그 릴리스** | `npm run dist:mac` / GitHub Actions (`desktop-build`): 마찬가지로 먼저 깨끗이 컴파일한 뒤 macOS arm64 DMG·ZIP·Linux x86_64 AppImage 빌드. Apple 시크릿이 있으면 **서명 + 공증** | GitHub Release에 버전 이름 자산 + 안정 이름(`Maru-mac-arm64.dmg`, `Maru-linux-x86_64.AppImage`)과 `.sha256`을 첨부하고, in-app 업데이트용 `latest-mac.yml` / `latest-linux.yml`·blockmap도 같은 Release에 올린다 (스펙 [0007](specs/0007-one-line-installer.md), [0014](specs/0014-desktop-auto-update.md), ADR [0011](adr/0011-desktop-auto-update.md)). 한 줄 설치 스크립트는 랜딩(`maru.chaeyn.com/install.sh`)이 제공하고, 바이너리는 Release에서 받음 |
 | **iOS (M6, SwiftUI)** | **Xcode Cloud** (App Store Connect) | **TestFlight** 내부 배포 |
 
 Electron 데스크톱에는 Xcode Cloud를 쓰지 않아요. Xcode Cloud는 Xcode 프로젝트·App Store·TestFlight 경로용이고, Developer ID로 서명된 DMG 배포와는 맞지 않아요.
