@@ -92,6 +92,7 @@ async function renderSettings(
         hasApprovals: false,
         connection: null,
         memory: null,
+        workspaceLayout: null,
       }}
     >
       <UiProvider container={null}>

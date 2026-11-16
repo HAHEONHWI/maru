@@ -1,6 +1,13 @@
 import { useSyncExternalStore } from 'react'
 import { parseSessionKey, type SessionKey } from '../../shared/runs'
 import {
+  describeLayoutNotice,
+  type WorkspaceLayoutApi,
+  type WorkspaceLayoutDocument,
+  type WorkspaceLayoutLoadNotice,
+  type WorkspaceLayoutPatch,
+} from '../../shared/workspace-layout'
+import {
   closePane,
   createDefaultLayout,
   createPane,
@@ -19,8 +26,8 @@ import {
 
 /**
  * In-memory workspace layout for the main window.
- * Persist/restore (#116) and pop-out windows (#115) plug in here later:
- * main will own `workspace-layout.json` and renderers will push debounced patches.
+ * Main owns `workspace-layout.json`; this store hydrates once and pushes
+ * debounced patches over the typed preload bridge (ADR 0010).
  */
 
 export type WorkspaceState = {
@@ -29,11 +36,14 @@ export type WorkspaceState = {
   readonly maximizedPaneId: string | null
   /** Reserved for #115: pane ids currently shown in their own windows. */
   readonly poppedOutPaneIds: readonly string[]
+  readonly hydrated: boolean
+  readonly loadNotice: string | null
 }
 
 type Listener = () => void
 
 const listeners = new Set<Listener>()
+const SAVE_DEBOUNCE_MS = 300
 
 function defaultState(): WorkspaceState {
   const tree = createDefaultLayout()
@@ -42,10 +52,16 @@ function defaultState(): WorkspaceState {
     focusedPaneId: tree.id,
     maximizedPaneId: null,
     poppedOutPaneIds: [],
+    hydrated: false,
+    loadNotice: null,
   }
 }
 
 let state: WorkspaceState = defaultState()
+let persistApi: WorkspaceLayoutApi | null = null
+let saveTimer: ReturnType<typeof setTimeout> | null = null
+let saveChain: Promise<unknown> = Promise.resolve()
+let paneZooms: Record<string, number> = {}
 
 function emit(): void {
   for (const listener of listeners) listener()
@@ -54,6 +70,7 @@ function emit(): void {
 function setState(next: WorkspaceState): void {
   state = next
   emit()
+  scheduleSave()
 }
 
 function ensureFocus(tree: LayoutNode, preferred: string | null): string {
@@ -61,11 +78,34 @@ function ensureFocus(tree: LayoutNode, preferred: string | null): string {
   return listPanes(tree)[0]?.id ?? createDefaultLayout().id
 }
 
+function toPatch(current: WorkspaceState): WorkspaceLayoutPatch {
+  return {
+    tree: current.tree,
+    focusedPaneId: current.focusedPaneId,
+    maximizedPaneId: current.maximizedPaneId,
+    poppedOut: [],
+    paneZooms,
+  }
+}
+
+function scheduleSave(): void {
+  if (!persistApi || !state.hydrated) return
+  if (saveTimer) clearTimeout(saveTimer)
+  saveTimer = setTimeout(() => {
+    saveTimer = null
+    void flushWorkspaceLayout()
+  }, SAVE_DEBOUNCE_MS)
+}
+
 export function getWorkspaceState(): WorkspaceState {
   return state
 }
 
 export function resetWorkspaceState(): void {
+  if (saveTimer) clearTimeout(saveTimer)
+  saveTimer = null
+  persistApi = null
+  paneZooms = {}
   state = defaultState()
   emit()
 }
@@ -79,6 +119,49 @@ export function subscribeWorkspace(listener: Listener): () => void {
 
 export function useWorkspaceState(): WorkspaceState {
   return useSyncExternalStore(subscribeWorkspace, getWorkspaceState, getWorkspaceState)
+}
+
+export function hydrateWorkspace(document: WorkspaceLayoutDocument, notice: string | null): void {
+  const focusedPaneId = ensureFocus(document.tree, document.focusedPaneId)
+  paneZooms = { ...document.paneZooms }
+  state = {
+    tree: document.tree,
+    focusedPaneId,
+    maximizedPaneId:
+      document.maximizedPaneId && findPane(document.tree, document.maximizedPaneId)
+        ? document.maximizedPaneId
+        : null,
+    poppedOutPaneIds: document.poppedOut.map((entry) => entry.pane.id),
+    hydrated: true,
+    loadNotice: notice,
+  }
+  emit()
+}
+
+export function dismissWorkspaceLoadNotice(): void {
+  if (!state.loadNotice) return
+  state = { ...state, loadNotice: null }
+  emit()
+}
+
+export async function startWorkspacePersistence(api: WorkspaceLayoutApi): Promise<string | null> {
+  persistApi = api
+  const result = await api.get()
+  const notice = result.notice ? describeLayoutNotice(result.notice) : null
+  hydrateWorkspace(result.document, notice)
+  return notice
+}
+
+export async function flushWorkspaceLayout(): Promise<void> {
+  if (!persistApi || !state.hydrated) return
+  if (saveTimer) {
+    clearTimeout(saveTimer)
+    saveTimer = null
+  }
+  const patch = toPatch(state)
+  const api = persistApi
+  saveChain = saveChain.then(() => api.set(patch)).catch(() => undefined)
+  await saveChain
 }
 
 export function focusPane(paneId: string): void {
@@ -170,6 +253,8 @@ export function closeWorkspacePane(paneId: string): void {
     maximizedPaneId:
       state.maximizedPaneId && findPane(tree, state.maximizedPaneId) ? state.maximizedPaneId : null,
     poppedOutPaneIds: state.poppedOutPaneIds.filter((id) => id !== paneId),
+    hydrated: state.hydrated,
+    loadNotice: state.loadNotice,
   })
 }
 
@@ -208,6 +293,19 @@ export function focusedChatPane(tree: LayoutNode, focusedPaneId: string): PaneNo
   return listPanes(tree).find((pane) => pane.kind === 'chat') ?? null
 }
 
+/** Primary chat session key restored from the layout, if any. */
+export function restoredChatSessionKey(tree: LayoutNode = state.tree): string | null {
+  const chat = listPanes(tree).find((pane) => pane.kind === 'chat' && pane.ref)
+  return chat?.ref ?? null
+}
+
+/** Replace a missing chat session with the bot's newest (spec 0013). */
+export function replaceChatPaneRef(paneId: string, sessionKey: string | null): void {
+  if (!findPane(state.tree, paneId)) return
+  const tree = updatePane(state.tree, paneId, { ref: sessionKey })
+  setState({ ...state, tree })
+}
+
 /** #115 extension point: pop the pane out (no-op until implemented). */
 export function requestPopOut(paneId: string): void {
   void paneId
@@ -220,3 +318,5 @@ export function requestMovePane(paneId: string, direction: 'left' | 'right' | 'u
   void direction
   // Keyboard move lands in #120.
 }
+
+export type { WorkspaceLayoutLoadNotice }

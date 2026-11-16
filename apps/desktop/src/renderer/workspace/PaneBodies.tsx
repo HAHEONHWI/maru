@@ -407,6 +407,39 @@ function EmptyPaneBody({
   )
 }
 
+/** Pane slot kept after restore when the terminal/run is gone (#116; reattach is #117). */
+function UnavailableSessionPane({
+  pane,
+  focused,
+  maximized,
+  sessionRef,
+}: {
+  pane: PaneNode
+  focused: boolean
+  maximized: boolean
+  sessionRef: SessionRef
+}) {
+  const isTerm = sessionRef.kind === 'term'
+  const title = isTerm ? sessionRef.id : runName(sessionRef.id)
+  const message = isTerm
+    ? 'This terminal ended when Maru quit.'
+    : 'This run is no longer available.'
+  return (
+    <PaneShell
+      pane={pane}
+      focused={focused}
+      maximized={maximized}
+      title={title}
+      secondary={<LocationBadge label={locationLabel(undefined, sessionRef.location)} />}
+      onClose={() => closeWorkspacePane(pane.id)}
+    >
+      <div className="pane-empty pane-unavailable" role="status">
+        <p className="rail-empty">{message}</p>
+      </div>
+    </PaneShell>
+  )
+}
+
 /** One pane's chrome + content. Kept mounted by key={pane.id} in the workspace host. */
 export function PaneBody({
   pane,
@@ -434,7 +467,7 @@ export function PaneBody({
     const sessionRef = parseSessionKey(pane.ref)
     if (sessionRef) {
       return (
-        <SessionPaneBody
+        <RestoredSessionPane
           pane={pane}
           focused={focused}
           maximized={maximized}
@@ -451,6 +484,52 @@ export function PaneBody({
       focused={focused}
       maximized={maximized}
       title={pane.kind === 'browser' ? 'Browser' : 'New pane'}
+    />
+  )
+}
+
+/**
+ * Restores the pane slot. Live attach stays for sessions still listed;
+ * missing content shows an unavailable state (#117 will deepen reattach).
+ */
+function RestoredSessionPane({
+  pane,
+  focused,
+  maximized,
+  sessionKey,
+  sessionRef,
+}: {
+  pane: PaneNode
+  focused: boolean
+  maximized: boolean
+  sessionKey: SessionKey
+  sessionRef: SessionRef
+}) {
+  const { listing } = useRuns()
+  const isTerm = sessionRef.kind === 'term'
+  const present = isTerm
+    ? listing?.terminals.some((terminal) => terminal.key === sessionKey)
+    : listing?.runs.some((run) => run.key === sessionKey)
+
+  // Wait for the first listing so a slow refresh does not flash unavailable.
+  if (listing && !present) {
+    return (
+      <UnavailableSessionPane
+        pane={pane}
+        focused={focused}
+        maximized={maximized}
+        sessionRef={sessionRef}
+      />
+    )
+  }
+
+  return (
+    <SessionPaneBody
+      pane={pane}
+      focused={focused}
+      maximized={maximized}
+      sessionKey={sessionKey}
+      sessionRef={sessionRef}
     />
   )
 }

@@ -2,36 +2,32 @@
  * Pure split-tree operations for the M2 workspace (ADR 0010, spec 0013).
  * No layout library: row/column splits with fractional sizes, pane leaves.
  *
- * Extension points (later issues):
- * - `browser` / `new` pane kinds (#119)
- * - serialize/parse for layout restore (#116)
- * - pop-out bookkeeping lives outside this tree (#115)
+ * Layout persistence lives in main (`workspace-layout.json`); see shared/workspace-layout.
+ * Extension points: browser / new pane kinds (#119), pop-out (#115).
  */
 
-export type PaneKind = 'chat' | 'terminal' | 'run' | 'browser' | 'new'
+import {
+  createDefaultTree,
+  createDefaultWorkspaceLayout,
+  isLayoutNode,
+  isPane as sharedIsPane,
+  isSplit as sharedIsSplit,
+  parseWorkspaceLayoutDocument,
+  type LayoutNode,
+  type PaneKind,
+  type PaneNode,
+  type PaneRef,
+  type SplitNode,
+  type WorkspaceLayoutDocument,
+  type WorkspaceLayoutDocumentV1,
+} from '../../shared/workspace-layout'
 
-export type PaneRef = string | null
+export type { LayoutNode, PaneKind, PaneNode, PaneRef, SplitNode, WorkspaceLayoutDocumentV1 }
 
-export type PaneNode = {
-  readonly type: 'pane'
-  readonly id: string
-  readonly kind: PaneKind
-  /** Session key, terminal/run key, URL, or null for an empty chat / new picker. */
-  readonly ref: PaneRef
-}
+export type LayoutDocumentV1 = WorkspaceLayoutDocumentV1
 
-export type SplitNode = {
-  readonly type: 'split'
-  readonly id: string
-  readonly direction: 'row' | 'column'
-  readonly children: readonly LayoutNode[]
-  /** Fractions of the parent; always the same length as children and sum to 1. */
-  readonly sizes: readonly number[]
-}
-
-export type LayoutNode = PaneNode | SplitNode
-
-export type SplitSide = 'before' | 'after'
+export const isPane = sharedIsPane
+export const isSplit = sharedIsSplit
 
 const SIZE_EPSILON = 1e-9
 
@@ -58,14 +54,6 @@ export function createPane(
 /** Default layout: one empty chat pane (fresh install looks like M1). */
 export function createDefaultLayout(): PaneNode {
   return createPane('chat', null, newPaneId('chat'))
-}
-
-export function isPane(node: LayoutNode): node is PaneNode {
-  return node.type === 'pane'
-}
-
-export function isSplit(node: LayoutNode): node is SplitNode {
-  return node.type === 'split'
 }
 
 /** Every pane leaf, depth-first. */
@@ -159,7 +147,7 @@ export function splitPane(
   paneId: string,
   direction: 'row' | 'column',
   incoming: PaneNode,
-  side: SplitSide = 'after',
+  side: 'before' | 'after' = 'after',
 ): LayoutNode {
   const target = findPane(root, paneId)
   if (!target) return root
@@ -291,56 +279,22 @@ export function swapPanes(root: LayoutNode, aId: string, bId: string): LayoutNod
   return apply(root)
 }
 
-/** Versioned layout document shape for restore (#116). Not persisted in #114. */
-export type LayoutDocumentV1 = {
-  readonly version: 1
-  readonly tree: LayoutNode
-  readonly focusedPaneId: string | null
-  readonly maximizedPaneId: string | null
-}
-
 export function serializeLayout(
   tree: LayoutNode,
   focusedPaneId: string | null,
   maximizedPaneId: string | null,
-): LayoutDocumentV1 {
-  return { version: 1, tree, focusedPaneId, maximizedPaneId }
-}
-
-export function parseLayoutDocument(raw: unknown): LayoutDocumentV1 | null {
-  if (!raw || typeof raw !== 'object') return null
-  const doc = raw as Partial<LayoutDocumentV1>
-  if (doc.version !== 1 || !doc.tree || typeof doc.tree !== 'object') return null
-  if (!isLayoutNode(doc.tree)) return null
+): WorkspaceLayoutDocument {
   return {
-    version: 1,
-    tree: doc.tree,
-    focusedPaneId: typeof doc.focusedPaneId === 'string' ? doc.focusedPaneId : null,
-    maximizedPaneId: typeof doc.maximizedPaneId === 'string' ? doc.maximizedPaneId : null,
+    ...createDefaultWorkspaceLayout(tree),
+    focusedPaneId,
+    maximizedPaneId,
   }
 }
 
-function isLayoutNode(value: unknown): value is LayoutNode {
-  if (!value || typeof value !== 'object') return false
-  const node = value as Partial<LayoutNode>
-  if (node.type === 'pane') {
-    return (
-      typeof node.id === 'string' &&
-      typeof node.kind === 'string' &&
-      (node.ref === null || typeof node.ref === 'string')
-    )
-  }
-  if (node.type === 'split') {
-    return (
-      typeof node.id === 'string' &&
-      (node.direction === 'row' || node.direction === 'column') &&
-      Array.isArray(node.children) &&
-      Array.isArray(node.sizes) &&
-      node.children.length === node.sizes.length &&
-      node.children.length >= 2 &&
-      node.children.every(isLayoutNode) &&
-      Math.abs(sum(node.sizes) - 1) < 1e-6
-    )
-  }
-  return false
+export function parseLayoutDocument(raw: unknown): WorkspaceLayoutDocument | null {
+  const parsed = parseWorkspaceLayoutDocument(raw)
+  if ('error' in parsed) return null
+  return parsed
 }
+
+export { createDefaultTree, isLayoutNode, createDefaultWorkspaceLayout }
