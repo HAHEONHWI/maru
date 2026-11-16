@@ -7,6 +7,7 @@
 #   MARU_VERSION      release tag or "latest" (default: latest). Accepts v0.2.1 or 0.2.1
 #   MARU_INSTALL_DIR  override install directory
 #   MARU_REPO         GitHub repo (default: chaeyn/maru)
+#   GH_TOKEN / GITHUB_TOKEN  optional; used for private-repo API/asset downloads
 # Flags:
 #   --dry-run         print the plan; do not download or install
 
@@ -16,6 +17,7 @@ MARU_VERSION="${MARU_VERSION:-latest}"
 MARU_REPO="${MARU_REPO:-chaeyn/maru}"
 MARU_INSTALL_DIR="${MARU_INSTALL_DIR:-}"
 DRY_RUN=0
+LINUX_INSTALL_MODE=""
 
 usage() {
   cat <<'EOF'
@@ -25,6 +27,7 @@ Env:
   MARU_VERSION      release tag or "latest" (default: latest)
   MARU_INSTALL_DIR  install directory override
   MARU_REPO         GitHub repo (default: chaeyn/maru)
+  GH_TOKEN          optional GitHub token (or GITHUB_TOKEN) for private repos
 EOF
 }
 
@@ -103,6 +106,40 @@ need_cmd grep
 need_cmd tr
 need_cmd head
 
+# Optional auth for private repos / higher rate limits. Public installs need none.
+GITHUB_AUTH_TOKEN="${GH_TOKEN:-${GITHUB_TOKEN:-}}"
+
+curl_github_api() {
+  # GitHub REST JSON (release metadata).
+  if [ -n "${GITHUB_AUTH_TOKEN}" ]; then
+    curl -fsSL \
+      -H 'Accept: application/vnd.github+json' \
+      -H 'User-Agent: maru-install' \
+      -H "Authorization: Bearer ${GITHUB_AUTH_TOKEN}" \
+      "$@"
+  else
+    curl -fsSL \
+      -H 'Accept: application/vnd.github+json' \
+      -H 'User-Agent: maru-install' \
+      "$@"
+  fi
+}
+
+curl_github_download() {
+  # Release asset bytes. Private repos need the API asset URL + octet-stream.
+  if [ -n "${GITHUB_AUTH_TOKEN}" ]; then
+    curl -fsSL -L \
+      -H 'Accept: application/octet-stream' \
+      -H 'User-Agent: maru-install' \
+      -H "Authorization: Bearer ${GITHUB_AUTH_TOKEN}" \
+      "$@"
+  else
+    curl -fsSL -L \
+      -H 'User-Agent: maru-install' \
+      "$@"
+  fi
+}
+
 normalize_tag() {
   # latest stays latest; 0.2.1 -> v0.2.1; v0.2.1 stays.
   case "$1" in
@@ -132,10 +169,7 @@ cleanup_json() {
 trap cleanup_json EXIT INT TERM HUP
 
 HTTP_CODE="$(
-  curl -fsSL -o "${TMP_JSON}" -w '%{http_code}' \
-    -H 'Accept: application/vnd.github+json' \
-    -H 'User-Agent: maru-install' \
-    "${API_URL}" || true
+  curl_github_api -o "${TMP_JSON}" -w '%{http_code}' "${API_URL}" || true
 )"
 
 if [ "${HTTP_CODE}" != "200" ]; then
@@ -221,6 +255,40 @@ done <<EOF
 ${ASSET_URLS}
 EOF
 
+# Private repos: browser_download_url 404s; use the API asset URL instead.
+api_asset_url_for_name() {
+  want="$1"
+  found=""
+  # Split JSON objects on "{"; each asset blob carries url + name.
+  while IFS= read -r blob; do
+    name="$(printf '%s\n' "${blob}" | sed -n 's/.*"name"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' | head -n 1)"
+    [ "${name}" = "${want}" ] || continue
+    found="$(
+      printf '%s\n' "${blob}" \
+        | sed -n 's|.*"url"[[:space:]]*:[[:space:]]*"\(https://api\.github\.com/repos/[^"]*/releases/assets/[0-9][0-9]*\)".*|\1|p' \
+        | head -n 1
+    )"
+    [ -n "${found}" ] && break
+  done <<EOF
+$(tr '{' '\n' <"${TMP_JSON}")
+EOF
+  printf '%s\n' "${found}"
+}
+
+DOWNLOAD_URL="${ASSET_URL}"
+CHECKSUM_DOWNLOAD_URL="${CHECKSUM_URL}"
+if [ -n "${GITHUB_AUTH_TOKEN}" ]; then
+  api_main="$(api_asset_url_for_name "${ASSET_NAME}")"
+  [ -n "${api_main}" ] || die "could not resolve API asset URL for ${ASSET_NAME} (private download)"
+  DOWNLOAD_URL="${api_main}"
+  if [ -n "${CHECKSUM_URL}" ]; then
+    CHECKSUM_NAME="$(basename_of "${CHECKSUM_URL}")"
+    api_sum="$(api_asset_url_for_name "${CHECKSUM_NAME}")"
+    [ -n "${api_sum}" ] || die "could not resolve API asset URL for ${CHECKSUM_NAME} (private download)"
+    CHECKSUM_DOWNLOAD_URL="${api_sum}"
+  fi
+fi
+
 default_install_dir() {
   case "${KIND}" in
     dmg)
@@ -246,6 +314,26 @@ default_install_dir() {
 }
 
 DEST_DIR="$(default_install_dir)"
+# AppImage runtime needs libfuse.so.2. libfuse3 alone is not enough.
+linux_has_fuse2() {
+  if command -v ldconfig >/dev/null 2>&1; then
+    if ldconfig -p 2>/dev/null | grep -E 'libfuse\.so\.2($| )' >/dev/null 2>&1; then
+      return 0
+    fi
+  fi
+  for libdir in \
+    /lib /lib64 /usr/lib /usr/lib64 \
+    /lib/x86_64-linux-gnu /usr/lib/x86_64-linux-gnu \
+    /lib/aarch64-linux-gnu /usr/lib/aarch64-linux-gnu; do
+    if [ -e "${libdir}/libfuse.so.2" ]; then
+      return 0
+    fi
+  done
+  return 1
+}
+
+fuse_fix_hint="Install libfuse2 (e.g. sudo apt install libfuse2t64 || sudo apt install libfuse2) and re-run."
+
 info "release=${RELEASE_TAG} asset=${ASSET_NAME}"
 info "install-dir=${DEST_DIR}"
 if [ -n "${CHECKSUM_URL}" ]; then
@@ -254,9 +342,22 @@ else
   info "checksum: none on this release (skipping verify)"
 fi
 
+if [ "${KIND}" = "appimage" ]; then
+  if linux_has_fuse2; then
+    LINUX_INSTALL_MODE="appimage"
+  else
+    LINUX_INSTALL_MODE="extract"
+    info "libfuse.so.2 not found; will extract AppImage and install a launcher"
+  fi
+fi
+
 if [ "${DRY_RUN}" -eq 1 ]; then
   info "dry-run: would download ${ASSET_URL}"
-  info "dry-run: would install into ${DEST_DIR}"
+  if [ "${KIND}" = "appimage" ] && [ "${LINUX_INSTALL_MODE}" = "extract" ]; then
+    info "dry-run: would extract AppImage to ${DEST_DIR}/maru.AppDir and write launcher ${DEST_DIR}/maru"
+  else
+    info "dry-run: would install into ${DEST_DIR}"
+  fi
   info "done (dry-run)"
   exit 0
 fi
@@ -271,12 +372,12 @@ trap cleanup EXIT INT TERM HUP
 ARTIFACT_PATH="${WORK_DIR}/${ASSET_NAME}"
 
 info "downloading ${ASSET_URL}"
-curl -fsSL -H 'User-Agent: maru-install' "${ASSET_URL}" -o "${ARTIFACT_PATH}" \
+curl_github_download -o "${ARTIFACT_PATH}" "${DOWNLOAD_URL}" \
   || die "download failed: ${ASSET_URL}"
 
 if [ -n "${CHECKSUM_URL}" ]; then
   CHECKSUM_PATH="${WORK_DIR}/${ASSET_NAME}.sha256"
-  curl -fsSL -H 'User-Agent: maru-install' "${CHECKSUM_URL}" -o "${CHECKSUM_PATH}" \
+  curl_github_download -o "${CHECKSUM_PATH}" "${CHECKSUM_DOWNLOAD_URL}" \
     || die "checksum download failed: ${CHECKSUM_URL}"
   EXPECTED="$(awk '{print $1; exit}' "${CHECKSUM_PATH}")"
   [ -n "${EXPECTED}" ] || die "empty checksum file: ${CHECKSUM_URL}"
@@ -342,7 +443,22 @@ install_macos_dmg() {
   info "open with: open -a Maru"
 }
 
-install_linux_appimage() {
+write_maru_launcher() {
+  # Launcher lives next to maru.AppDir; resolves AppRun relative to the script path.
+  launcher_path="$1"
+  launcher_tmp="${launcher_path}.new.$$"
+  # shellcheck disable=SC2016
+  printf '%s\n' \
+    '#!/bin/sh' \
+    'set -eu' \
+    'APPDIR=$(CDPATH= cd -- "$(dirname -- "$0")/maru.AppDir" && pwd)' \
+    'exec "${APPDIR}/AppRun" "$@"' >"${launcher_tmp}" \
+    || die "failed to write launcher ${launcher_path}"
+  chmod +x "${launcher_tmp}" || die "failed to chmod launcher ${launcher_path}"
+  mv -f "${launcher_tmp}" "${launcher_path}" || die "failed to install launcher ${launcher_path}"
+}
+
+install_linux_appimage_direct() {
   DEST="${DEST_DIR}/maru"
   TMP_DEST="${DEST_DIR}/.maru.new.$$"
   if mkdir -p "${DEST_DIR}" 2>/dev/null \
@@ -358,15 +474,63 @@ install_linux_appimage() {
     sudo chmod +x "${TMP_DEST}" || die "failed to chmod AppImage"
     sudo mv -f "${TMP_DEST}" "${DEST}" || die "failed to install to ${DEST}"
   fi
+}
 
-  info "installed ${DEST}"
+install_linux_appimage_extracted() {
+  DEST="${DEST_DIR}/maru"
+  APPDIR="${DEST_DIR}/maru.AppDir"
+  EXTRACT_ROOT="${WORK_DIR}/extract"
+  mkdir -p "${EXTRACT_ROOT}"
+  chmod +x "${ARTIFACT_PATH}" || die "failed to chmod AppImage before extract"
+
+  info "extracting AppImage (no libfuse.so.2)"
+  (
+    cd "${EXTRACT_ROOT}" || exit 1
+    # AppImage writes ./squashfs-root relative to cwd.
+    "${ARTIFACT_PATH}" --appimage-extract >/dev/null
+  ) || die "AppImage extract failed. ${fuse_fix_hint}"
+
+  SQUASH="${EXTRACT_ROOT}/squashfs-root"
+  [ -d "${SQUASH}" ] || die "AppImage extract produced no squashfs-root. ${fuse_fix_hint}"
+  [ -e "${SQUASH}/AppRun" ] || die "AppImage extract missing AppRun. ${fuse_fix_hint}"
+
+  if mkdir -p "${DEST_DIR}" 2>/dev/null \
+    && rm -rf "${APPDIR}" \
+    && cp -a "${SQUASH}" "${APPDIR}"; then
+    write_maru_launcher "${DEST}"
+  else
+    confirm_sudo
+    sudo mkdir -p "${DEST_DIR}"
+    sudo rm -rf "${APPDIR}"
+    sudo cp -a "${SQUASH}" "${APPDIR}" || die "failed to copy extracted AppImage to ${APPDIR}"
+    LAUNCH_TMP="${WORK_DIR}/maru.launcher"
+    # shellcheck disable=SC2016
+    printf '%s\n' \
+      '#!/bin/sh' \
+      'set -eu' \
+      'APPDIR=$(CDPATH= cd -- "$(dirname -- "$0")/maru.AppDir" && pwd)' \
+      'exec "${APPDIR}/AppRun" "$@"' >"${LAUNCH_TMP}" \
+      || die "failed to write launcher"
+    chmod +x "${LAUNCH_TMP}"
+    sudo mv -f "${LAUNCH_TMP}" "${DEST}" || die "failed to install launcher to ${DEST}"
+  fi
+}
+
+install_linux_appimage() {
+  if [ "${LINUX_INSTALL_MODE}" = "extract" ]; then
+    install_linux_appimage_extracted
+  else
+    install_linux_appimage_direct
+  fi
+
+  info "installed ${DEST_DIR}/maru"
   case ":${PATH}:" in
     *":${DEST_DIR}:"*) ;;
     *)
       info "note: add ${DEST_DIR} to PATH to run maru from any shell"
       ;;
   esac
-  info "run with: ${DEST}"
+  info "run with: ${DEST_DIR}/maru"
 }
 
 case "${KIND}" in
