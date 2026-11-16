@@ -17,7 +17,7 @@ Spec 0005 needs a live, interactive view of Claude Code runs that live in tmux w
 
 ## Consequences
 
-- ghostty-web 0.4.0 has gaps we cover in our own code: Shift+Tab sends `\t` (we send `CSI Z`), there is no accessibility tree (we add an `aria-live` screen reader mode), and there is no search, WebGL, or serialize addon. Upgrades need the spike checks in spec 0005 re-run.
+- ghostty-web 0.4.0 has gaps we cover in our own code: Shift+Tab sends `\t` (we send `CSI Z`), there is no accessibility tree (we add an `aria-live` screen reader mode), and there is no search addon (we scan the buffer ourselves for Find). WebGL and serialize addons are still absent. Upgrades need the spike checks in spec 0005 re-run.
 - Each terminal loads its own WASM instance. A shared instance stalled resizes for over ten seconds after a terminal with wide cells was freed.
 - `node-pty` builds from source on Linux during `npm ci`, so CI needs a C++ toolchain. It is allowed in the root `allowScripts`.
 - tmux copy mode belongs to the pane, so scrolling back in Maru also scrolls a user's own attach of that pane.
