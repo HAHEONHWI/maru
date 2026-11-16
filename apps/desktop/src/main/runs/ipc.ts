@@ -147,7 +147,7 @@ export function registerRunsIpc({
   const { ipcMain } = deps
   const contents = window.webContents
   const attachments = createAttachments(deps)
-  const plain = createPlainTerminals({ spawnPty: deps.spawnPty, env: ptyEnv(deps.env) })
+  const plain = createPlainTerminals({ spawnPty: deps.spawnPty, env: () => ptyEnv(deps.env) })
   const stop = createStopper({ audit: deps.audit, graceMs: deps.stopGraceMs })
 
   function build(settings: WorkspacesSettings): Registry {
@@ -312,6 +312,7 @@ export function registerRunsIpc({
       const ref = parseSessionKey(key)
       return ref !== null && changed(ref.location)
     }, 'disconnected')
+    plain.closeWhere((terminal) => !next.sources.has(terminal.location))
     registry = Promise.resolve(next)
     return { ok: true, view: view(stored, next.sources.values()) }
   })
@@ -351,7 +352,9 @@ export function registerRunsIpc({
             : `tmux on ${source.location.label} could not open a terminal.`
         return { ok: false, reason }
       }
-      void deps.settings.remember(location, folder)
+      void deps.settings
+        .remember(location, folder)
+        .catch((error: unknown) => console.error('runs:', error))
       void deps.audit({
         action: 'open-terminal',
         key: terminal.key,
@@ -396,7 +399,9 @@ export function registerRunsIpc({
       const outcome = await launch(source, place, { engine, folder, prompt })
       if (!outcome.ok) return outcome
       const key = sessionKey({ kind: 'run', location, id: outcome.id })
-      void deps.settings.remember(location, folder)
+      void deps.settings
+        .remember(location, folder)
+        .catch((error: unknown) => console.error('runs:', error))
       void deps.audit({ action: 'launch', key, detail: { engine } })
       return { ok: true, key }
     } catch (error) {

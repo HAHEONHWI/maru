@@ -77,6 +77,10 @@ describe('parseWorkspacesSettings', () => {
     ['an empty host', { ...valid, remotes: [{ ...remote, host: '' }] }],
     ['a host listed twice', { ...valid, remotes: [remote, remote] }],
     ['a session with a colon', { ...valid, local: { ...valid.local, session: 'maru:1' } }],
+    [
+      'a session with a dot, which tmux renames',
+      { ...valid, local: { ...valid.local, session: 'maru.runs' } },
+    ],
     ['a relative root', { ...valid, remotes: [{ ...remote, root: 'dev/runs' }] }],
     ['a root with a newline', { ...valid, local: { ...valid.local, root: '/srv/runs\nrm' } }],
     ['no remotes list', { ...valid, remotes: undefined }],

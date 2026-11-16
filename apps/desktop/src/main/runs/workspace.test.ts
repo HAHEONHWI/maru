@@ -189,6 +189,13 @@ describe('terminal script', () => {
     ])
   })
 
+  it('checks the folder before tmux, so a plain shell never starts in a missing folder', async () => {
+    await rm(join(bin, 'tmux'))
+    const bare = createLocalExec({ PATH: bin, HOME: home })
+    const result = await bare('/bin/sh -s', openTerminalScript('term-x' as RunId, '~/nope'))
+    expect(result.ok && parseOpenTerminal(result.stdout)).toEqual({ ok: false, missing: 'folder' })
+  })
+
   it('says when tmux is missing, so Maru can fall back to a plain shell', async () => {
     await rm(join(bin, 'tmux'))
     const bare = createLocalExec({ PATH: bin, HOME: home })

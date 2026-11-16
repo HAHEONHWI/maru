@@ -21,7 +21,8 @@ export function createStopper({ audit, graceMs = STOP_GRACE_MS }: StopDeps) {
       return { ok: false, reason: 'This run is not running.' }
     }
     await source.markStopped(run)
-    const close = source.closeWindowAfterStop
+    // A run Maru launched owns its window on any machine; an ssh window may keep a shell.
+    const close = source.closeWindowAfterStop || run.ownsWindow
     const key = sessionKey({ kind: 'run', location: source.location.id, id: summary.id })
     void audit({ action: 'stop', key, detail: { graceMs: close ? graceMs : 0 } })
     // ended_at stays the wrapper's to write: it alone observes the process exit.

@@ -66,10 +66,15 @@ class FakePty implements Pty {
   }
 }
 
-function fakeRemote({ runs = [] as string[], problem = null as string | null } = {}): RunsSource {
+function fakeRemote({
+  runs = [] as string[],
+  problem = null as string | null,
+  ownsWindow = false,
+} = {}): RunsSource {
   const records = runs.map((id, i) => ({
     dir: `~/dev/maru-runs/${id}`,
     target: { session: 'maru', window: id },
+    ownsWindow,
     summary: {
       id,
       name: id,
@@ -86,9 +91,10 @@ function fakeRemote({ runs = [] as string[], problem = null as string | null } =
   }))
   const remoteTmux = createFakeTmux(runs.map((id) => `maru:${id}`))
   return {
+    calls: remoteTmux.state.calls,
     location: { id: 'ssh:test-box', kind: 'ssh', label: 'test-box' },
     tmux: remoteTmux.tmux,
-    exec: async () => ({ ok: true, stdout: '' }),
+    exec: async () => ({ ok: true, stdout: 'E no-tmux\n' }),
     list: async () => ({ records, problem }),
     find: async (id: string) => records.find((r) => r.summary.id === id) ?? null,
     readLog: async () => '',
@@ -106,6 +112,7 @@ function setup(
     windows = [`maru-test:${LIVE}`],
     sessions = [] as string[],
     remotes = [] as RunsSource[],
+    remotesFor = null as ((settings: WorkspacesSettings) => RunsSource[]) | null,
     shell = (() => '') as (script: string) => string,
   } = {},
 ) {
@@ -162,7 +169,7 @@ function setup(
         label: 'This Mac',
         home: '/home/test',
       }),
-      ...remotes,
+      ...(remotesFor ? remotesFor(settings) : remotes),
     ],
     spawnPty,
     audit: createRunsAudit(auditFile),
@@ -232,7 +239,7 @@ beforeEach(async () => {
 
 afterEach(async () => {
   vi.useRealTimers()
-  await rm(root, { recursive: true, force: true })
+  await rm(root, { recursive: true, force: true, maxRetries: 5 })
 })
 
 describe('runs IPC', () => {
@@ -373,6 +380,37 @@ describe('runs IPC', () => {
     expect(await t.invoke(RUNS_CHANNEL.closeTerminal, opened.terminal.key)).toEqual({ ok: true })
     expect(pty?.killed).toBe(true)
     expect(((await t.invoke(RUNS_CHANNEL.list)) as RunsListing).terminals).toEqual([])
+  })
+
+  it('ends plain shells of a host removed in Settings, and keeps the others', async () => {
+    const remote = fakeRemote()
+    const t = setup(root, auditFile, {
+      remotesFor: (settings) => (settings.remotes.length > 0 ? [remote] : []),
+      shell: () => 'E no-tmux\n',
+    })
+    await t.invoke(RUNS_CHANNEL.saveSettings, {
+      ...localSettings(root),
+      remotes: [{ host: 'test-box', session: 'maru', root: '~/dev/maru-runs' }],
+    })
+    await t.invoke(RUNS_CHANNEL.openTerminal, { location: 'ssh:test-box', folder: '~' })
+    await t.invoke(RUNS_CHANNEL.openTerminal, { location: 'local', folder: '~' })
+    const [remotePty, localPty] = t.ptys
+
+    await t.invoke(RUNS_CHANNEL.saveSettings, localSettings(root))
+
+    expect(remotePty?.killed).toBe(true)
+    expect(localPty?.killed).toBe(false)
+  })
+
+  it('stops a run Maru launched on an ssh host by closing its window after the grace', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] })
+    const remote = fakeRemote({ runs: ['20261115-1830-remote'], ownsWindow: true })
+    const t = setup(root, auditFile, { remotes: [remote] })
+    const result = t.invoke(RUNS_CHANNEL.stop, 'run/ssh:test-box/20261115-1830-remote')
+    await vi.advanceTimersByTimeAsync(5000)
+    expect(await result).toEqual({ ok: true })
+    const calls = (remote as unknown as { calls: string[][] }).calls
+    expect(calls.map((c) => c[0])).toEqual(expect.arrayContaining(['send-keys', 'kill-window']))
   })
 
   it('says why a terminal could not open', async () => {

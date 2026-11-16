@@ -175,7 +175,8 @@ export const TERMINAL_SESSION = 'maru-term'
 export const REMOTES_MAX = 8
 export const RECENT_FOLDERS_MAX = 8
 
-const SESSION = /^[A-Za-z0-9._-]{1,128}$/
+/** tmux turns `.` and `:` in a session name into `_`, so neither is allowed. */
+const SESSION = /^[A-Za-z0-9_-]{1,128}$/
 const PATH_MAX = 1024
 
 export function parseAbsolutePath(raw: unknown): string | null {
@@ -193,7 +194,7 @@ function parsePlace(raw: unknown, where: string): PlaceSettings | string {
   const { session, root } = raw as Record<string, unknown>
   const name = typeof session === 'string' ? session.trim() : ''
   if (!SESSION.test(name) || name.startsWith('-')) {
-    return `The tmux session for ${where} can use letters, digits, dot, dash, and underscore.`
+    return `The tmux session for ${where} can use letters, digits, dash, and underscore.`
   }
   const folder = parseAbsolutePath(root)
   if (!folder || folder === '~') {

@@ -36,8 +36,8 @@ PATH="$PATH:$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin"; export PATH
 `
 
 function findBin(variable: string, bins: readonly string[]): string {
-  const tries = bins.map((bin) => `$(command -v ${shellQuote(bin)} 2>/dev/null)`)
-  return `${variable}=${tries.map((t) => `"${t}"`).join('')}`
+  const tries = bins.map((bin) => `command -v ${shellQuote(bin)} 2>/dev/null`)
+  return `${variable}=$(${tries.join(' || ')})`
 }
 
 export function probeScript(): string {
@@ -259,8 +259,8 @@ export function newTerminalId(random = () => randomBytes(3).toString('hex')): Ru
 export function openTerminalScript(id: RunId, folder: string): string {
   const name = shellQuote(id)
   const session = shellQuote(TERMINAL_SESSION)
-  return `${PATH_PRELUDE}command -v tmux >/dev/null 2>&1 || { echo 'E no-tmux'; exit 0; }
-cd ${shellPath(folder)} 2>/dev/null || { echo 'E no-folder'; exit 0; }
+  return `${PATH_PRELUDE}cd ${shellPath(folder)} 2>/dev/null || { echo 'E no-folder'; exit 0; }
+command -v tmux >/dev/null 2>&1 || { echo 'E no-tmux'; exit 0; }
 dir=$(pwd)
 if tmux has-session -t =${session} 2>/dev/null; then
   tmux new-window -d -t =${session}: -n ${name} -c "$dir"

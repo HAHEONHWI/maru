@@ -20,7 +20,8 @@ interface PlainTerminal {
  */
 export function createPlainTerminals(deps: {
   readonly spawnPty: SpawnPty
-  readonly env: Record<string, string>
+  /** Read at each spawn, so a PATH resolved after startup applies. */
+  readonly env: () => Record<string, string>
 }) {
   const terminals = new Map<SessionKey, PlainTerminal>()
 
@@ -36,6 +37,15 @@ export function createPlainTerminals(deps: {
 
     list: (): TerminalSummary[] => [...terminals.values()].map((t) => t.summary),
 
+    /** Ends the shells of locations that are no longer configured. */
+    closeWhere(match: (summary: TerminalSummary) => boolean): void {
+      for (const terminal of [...terminals.values()]) {
+        if (!match(terminal.summary)) continue
+        terminal.pty.kill()
+        end(terminal.summary.key)
+      }
+    },
+
     open(source: RunsSource, folder: string, size: TermSize): TerminalSummary {
       const id = newTerminalId()
       const key = terminalKey(source, id)
@@ -44,7 +54,7 @@ export function createPlainTerminals(deps: {
         name: 'xterm-256color',
         cols: size.cols,
         rows: size.rows,
-        env: deps.env,
+        env: deps.env(),
         ...(cwd ? { cwd } : {}),
       })
       const shown = cwd ?? folder

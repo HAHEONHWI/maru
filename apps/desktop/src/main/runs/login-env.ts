@@ -16,7 +16,8 @@ export function withFallbackPath(path: string, home: string): string {
 /**
  * An app started from the Dock or Finder gets launchd's PATH, which leaves
  * out Homebrew. The user's login shell knows the PATH their terminal has, so
- * local tmux, ptys, and launched runs use that one.
+ * local tmux, ptys, and launched runs use that one. Interactive, like
+ * VS Code, because zsh users often set PATH in ~/.zshrc.
  */
 export function resolveLoginPath(env: NodeJS.ProcessEnv, timeoutMs = 4000): Promise<string> {
   const home = env['HOME'] ?? ''
@@ -25,7 +26,7 @@ export function resolveLoginPath(env: NodeJS.ProcessEnv, timeoutMs = 4000): Prom
   return new Promise((resolve) => {
     execFile(
       shell,
-      ['-l', '-c', `printf '${MARK}%s${MARK}' "$PATH"`],
+      ['-i', '-l', '-c', `printf '${MARK}%s${MARK}' "$PATH"`],
       { timeout: timeoutMs, encoding: 'utf8', env: { ...env, TERM: 'dumb' } },
       (error, stdout) => {
         const match = new RegExp(`${MARK}(.*)${MARK}`).exec(stdout)
