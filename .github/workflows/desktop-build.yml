@@ -114,9 +114,10 @@ jobs:
             apps/desktop/release/stable/Maru-mac-arm64.dmg.sha256
           if-no-files-found: error
       - name: Attach mac artifacts to release
-        if: github.event_name == 'release'
+        if: github.event_name == 'release' || (github.event_name == 'workflow_dispatch' && startsWith(github.ref, 'refs/tags/'))
         env:
           GH_TOKEN: ${{ github.token }}
+          TAG_NAME: ${{ github.event_name == 'release' && github.event.release.tag_name || github.ref_name }}
         run: |
           shopt -s nullglob
           files=(
@@ -125,7 +126,7 @@ jobs:
             apps/desktop/release/stable/Maru-mac-arm64.dmg
             apps/desktop/release/stable/Maru-mac-arm64.dmg.sha256
           )
-          gh release upload "${{ github.event.release.tag_name }}" "${files[@]}" --clobber
+          gh release upload "${TAG_NAME}" "${files[@]}" --clobber
 
   build-linux:
     name: linux AppImage
@@ -163,9 +164,10 @@ jobs:
             apps/desktop/release/stable/Maru-linux-x86_64.AppImage.sha256
           if-no-files-found: error
       - name: Attach Linux artifact to release
-        if: github.event_name == 'release'
+        if: github.event_name == 'release' || (github.event_name == 'workflow_dispatch' && startsWith(github.ref, 'refs/tags/'))
         env:
           GH_TOKEN: ${{ github.token }}
+          TAG_NAME: ${{ github.event_name == 'release' && github.event.release.tag_name || github.ref_name }}
         run: |
           shopt -s nullglob
           files=(
@@ -173,4 +175,4 @@ jobs:
             apps/desktop/release/stable/Maru-linux-x86_64.AppImage
             apps/desktop/release/stable/Maru-linux-x86_64.AppImage.sha256
           )
-          gh release upload "${{ github.event.release.tag_name }}" "${files[@]}" --clobber
+          gh release upload "${TAG_NAME}" "${files[@]}" --clobber
