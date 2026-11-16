@@ -9,6 +9,7 @@ import {
 import type { MaruBridge } from '../../shared/bridge'
 import type { ConnectionApi } from '../../shared/connection'
 import type { MemoryApi } from '../../shared/memory'
+import type { WorkspaceLayoutApi } from '../../shared/workspace-layout'
 import type { AssistantState, AssistantStore } from './store'
 
 export type AssistantEnvironment = {
@@ -18,6 +19,7 @@ export type AssistantEnvironment = {
   hasApprovals: boolean
   connection: ConnectionApi | null
   memory: MemoryApi | null
+  workspaceLayout: WorkspaceLayoutApi | null
 }
 
 export const AssistantContext = createContext<AssistantEnvironment | null>(null)

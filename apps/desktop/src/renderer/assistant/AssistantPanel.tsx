@@ -3,6 +3,7 @@ import type { AssistantApi } from '../../shared/assistant'
 import type { MaruBridge } from '../../shared/bridge'
 import type { ConnectionApi } from '../../shared/connection'
 import type { MemoryApi } from '../../shared/memory'
+import type { WorkspaceLayoutApi } from '../../shared/workspace-layout'
 import { CommandPalette } from './CommandPalette'
 import {
   AGENT_SHORTCUT_COUNT,
@@ -13,6 +14,7 @@ import {
   type AssistantEnvironment,
 } from './context'
 import { Workspace } from '../workspace/Workspace'
+import { flushWorkspaceLayout, startWorkspacePersistence } from '../workspace/workspaceStore'
 import { RIGHT_RAIL_WIDTH, SIDEBAR_WIDTH } from './panelWidths'
 import { RightRail } from './RightRail'
 import { agentAppearanceStore } from './agentAppearance'
@@ -40,7 +42,7 @@ function newChatTarget(state: AssistantState): string | null {
 }
 
 function Panel() {
-  const { store, platform, versions, connection } = useAssistant()
+  const { store, platform, versions, connection, workspaceLayout } = useAssistant()
   const state = useAssistantState()
   const [collapsed, setCollapsed] = useState(false)
   const [resizing, setResizing] = useState(false)
@@ -58,6 +60,22 @@ function Panel() {
     })
     return () => stop()
   }, [])
+  useEffect(() => {
+    if (!workspaceLayout) return
+    let cancelled = false
+    void startWorkspacePersistence(workspaceLayout).then(() => {
+      if (cancelled) return
+    })
+    const onHide = () => {
+      void flushWorkspaceLayout()
+    }
+    window.addEventListener('pagehide', onHide)
+    return () => {
+      cancelled = true
+      window.removeEventListener('pagehide', onHide)
+      void flushWorkspaceLayout()
+    }
+  }, [workspaceLayout])
   useEffect(() => {
     const onMeasure = () => {
       store.dispatch({ type: 'rail-open', open: true })
@@ -189,6 +207,7 @@ type AppProps = {
   hasApprovals: boolean
   connection: ConnectionApi | null
   memory?: MemoryApi | null
+  workspaceLayout?: WorkspaceLayoutApi | null
 }
 
 export function AssistantApp({
@@ -198,6 +217,7 @@ export function AssistantApp({
   hasApprovals,
   connection,
   memory = null,
+  workspaceLayout = null,
 }: AppProps) {
   const [environment] = useState<AssistantEnvironment>(() => ({
     store: createAssistantStore(api),
@@ -206,6 +226,7 @@ export function AssistantApp({
     hasApprovals,
     connection,
     memory,
+    workspaceLayout,
   }))
   return (
     <AssistantContext.Provider value={environment}>
