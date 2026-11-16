@@ -1,5 +1,5 @@
 import * as Dialog from '@radix-ui/react-dialog'
-import { useCallback, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useState, type ReactNode } from 'react'
 import {
   parseSessionKey,
   runName,
@@ -9,7 +9,7 @@ import {
 } from '../../shared/runs'
 import { useResolvedAppearance } from '../assistant/agentAppearance'
 import { Conversation } from '../assistant/Conversation'
-import { useAssistantState, useNow } from '../assistant/context'
+import { useAssistant, useAssistantState, useNow } from '../assistant/context'
 import { formatBytes, formatAge } from '../assistant/format'
 import { Icon } from '../assistant/icons'
 import { selectCurrentAgent, selectTranscript } from '../assistant/store'
@@ -19,8 +19,16 @@ import { EngineBadge, LocationBadge, RunStateDot } from '../runs/RunsSection'
 import { ConfirmAction, SessionTerminal, type SessionFindApi } from '../runs/SessionTerminal'
 import { refreshRuns, useRuns } from '../runs/useRuns'
 import { PaneHeader } from './PaneHeader'
-import { closeWorkspacePane, requestPopOut, toggleMaximize } from './workspaceStore'
+import { paneAccessibleName } from './paneLabel'
 import type { PaneNode } from './splitTree'
+import { paneShortcutLabels } from './workspaceKeys'
+import {
+  closeWorkspacePane,
+  consumeCloseRequest,
+  requestPopOut,
+  subscribeCloseRequest,
+  toggleMaximize,
+} from './workspaceStore'
 
 type LibraryFilter = 'all' | 'media' | 'files'
 
@@ -179,6 +187,7 @@ function PaneShell({
   focused,
   maximized,
   title,
+  accessibleName,
   secondary,
   leadingActions,
   onClose,
@@ -188,17 +197,28 @@ function PaneShell({
   focused: boolean
   maximized: boolean
   title: string
+  accessibleName: string
   secondary?: ReactNode
   leadingActions?: ReactNode
   onClose: () => void
   children: ReactNode
 }) {
+  const { platform } = useAssistant()
+  const shortcuts = paneShortcutLabels(platform)
+
+  useEffect(() => {
+    return subscribeCloseRequest(() => {
+      if (consumeCloseRequest(pane.id)) onClose()
+    })
+  }, [pane.id, onClose])
+
   return (
     <section
       className="workspace-pane"
+      tabIndex={-1}
       data-kind={pane.kind}
       data-focused={focused || undefined}
-      aria-label={title}
+      aria-label={accessibleName}
     >
       <PaneHeader
         kind={pane.kind}
@@ -207,6 +227,8 @@ function PaneShell({
         focused={focused}
         leadingActions={leadingActions}
         maximized={maximized}
+        maximizeShortcut={shortcuts.maximize}
+        closeShortcut={shortcuts.close}
         onPopOut={() => requestPopOut(pane.id)}
         onMaximize={() => toggleMaximize(pane.id)}
         onClose={onClose}
@@ -242,6 +264,7 @@ function ChatPaneBody({
       focused={focused}
       maximized={maximized}
       title={title}
+      accessibleName={paneAccessibleName('chat', title)}
       secondary={appearance.displayName}
       leadingActions={<ChatLibraryMenu />}
       onClose={() => closeWorkspacePane(pane.id)}
@@ -305,6 +328,7 @@ function SessionPaneBody({
       focused={focused}
       maximized={maximized}
       title={title}
+      accessibleName={paneAccessibleName(isTerm ? 'terminal' : 'run', title, location)}
       secondary={secondary}
       leadingActions={
         <IconButton
@@ -394,6 +418,7 @@ function EmptyPaneBody({
       focused={focused}
       maximized={maximized}
       title={title}
+      accessibleName={paneAccessibleName(pane.kind, title)}
       onClose={() => closeWorkspacePane(pane.id)}
     >
       <div className="pane-empty">

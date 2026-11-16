@@ -4,6 +4,7 @@ import {
   createDefaultLayout,
   createPane,
   evenSplit,
+  findNeighborPane,
   findPane,
   findPaneByRef,
   listPanes,
@@ -147,6 +148,34 @@ describe('swapPanes', () => {
     const swapped = swapPanes(tree, 'chat-1', 'run-1')
     expect(findPane(swapped, 'chat-1')).toMatchObject({ kind: 'run', ref: 'r1' })
     expect(findPane(swapped, 'run-1')).toMatchObject({ kind: 'chat', ref: null })
+  })
+})
+
+describe('findNeighborPane', () => {
+  it('finds left and right neighbors in a row', () => {
+    let tree: LayoutNode = createPane('chat', null, 'chat-1')
+    tree = splitPane(tree, 'chat-1', 'row', createPane('terminal', 't1', 'term-1'), 'after')
+    expect(findNeighborPane(tree, 'chat-1', 'right')?.id).toBe('term-1')
+    expect(findNeighborPane(tree, 'term-1', 'left')?.id).toBe('chat-1')
+    expect(findNeighborPane(tree, 'chat-1', 'left')).toBeNull()
+    expect(findNeighborPane(tree, 'chat-1', 'up')).toBeNull()
+  })
+
+  it('finds up and down neighbors in a column', () => {
+    let tree: LayoutNode = createPane('chat', null, 'chat-1')
+    tree = splitPane(tree, 'chat-1', 'column', createPane('run', 'r1', 'run-1'), 'after')
+    expect(findNeighborPane(tree, 'chat-1', 'down')?.id).toBe('run-1')
+    expect(findNeighborPane(tree, 'run-1', 'up')?.id).toBe('chat-1')
+  })
+
+  it('crosses nested splits to the nearest overlapping pane', () => {
+    let tree: LayoutNode = createPane('chat', null, 'chat-1')
+    tree = splitPane(tree, 'chat-1', 'row', createPane('terminal', 't1', 'term-1'), 'after')
+    tree = splitPane(tree, 'term-1', 'column', createPane('run', 'r1', 'run-1'), 'after')
+    // chat | (term / run) — chat's right neighbor is term (top of the column)
+    expect(findNeighborPane(tree, 'chat-1', 'right')?.id).toBe('term-1')
+    expect(findNeighborPane(tree, 'run-1', 'left')?.id).toBe('chat-1')
+    expect(findNeighborPane(tree, 'term-1', 'down')?.id).toBe('run-1')
   })
 })
 

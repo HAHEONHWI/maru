@@ -296,7 +296,7 @@ Durations and easings for the CSS-first motion system ([spec 0010](docs/specs/00
 
 ### M2 workspace
 
-[Spec 0013](docs/specs/0013-m2-workspace-shell.md). Mock shots are in [`docs/design/m2/`](docs/design/m2/). The Layout table above reflects the tiled workspace and rail tabs from #114. Still later: pop-out windows (#115), layout restore (#116), browser pane (#119), palette workspace actions (#121), keyboard pane moves (#120).
+[Spec 0013](docs/specs/0013-m2-workspace-shell.md). Mock shots are in [`docs/design/m2/`](docs/design/m2/). The Layout table above reflects the tiled workspace and rail tabs from #114. Keyboard split, focus, move, maximize, and close are in (#115). Still later: pop-out windows, layout restore (#116), browser pane (#119), palette workspace actions (#121).
 
 | Region | Change |
 | --- | --- |
@@ -306,6 +306,21 @@ Durations and easings for the CSS-first motion system ([spec 0010](docs/specs/00
 | Right rail | Lists only: **Activity** (runs, subagents, approvals, Upcoming), **Runs**, **Memory**. Terminals and runs open in panes. Library is in the chat pane header. |
 | Command palette | Later: Workspace actions (split, focus, move, maximize, pop out, dock back, close, reset layout) and Open actions next to bots, chats, and settings. |
 | Windows | Later: any pane can pop out into its own window and dock back; popped-out windows restore with their bounds. |
+
+#### Pane keyboard (M2)
+
+Shortcuts use ⌘ on macOS. On Linux and Windows, letter and Enter chords use Ctrl+Shift so Ctrl+D, Ctrl+W, and Ctrl+F still reach the shell. Arrow focus/move use Ctrl+Alt so focus and move stay distinct. The palette stays Ctrl+K / ⌘K. Pop out (⌘⇧O) lands with pop-out windows.
+
+| Action | macOS | Linux / Windows |
+| --- | --- | --- |
+| Split right / split down | ⌘D / ⌘⇧D | Ctrl+Shift+D / Ctrl+Alt+Shift+D |
+| Focus neighbor pane | ⌘⌥ + arrow | Ctrl+Alt + arrow |
+| Move focused pane (swap with neighbor) | ⌘⌥⇧ + arrow | Ctrl+Alt+Shift + arrow |
+| Maximize or restore focused pane | ⌘⇧↩ | Ctrl+Shift+Enter |
+| Close focused pane | ⌘W | Ctrl+Shift+W |
+| Focus sidebar / workspace / rail | F6 | F6 |
+
+The workspace is a `group` labelled "Workspace" and lists these chords in `aria-keyshortcuts`. Each pane is a `region` labelled with its kind, title, and (for terminals and runs) location. Focus changes are not live-announced; the region title is. Maximize and Close icon buttons show the shortcut in their tooltip. Shortcuts do not run while a dialog or the palette has focus.
 
 ## Components
 
@@ -362,8 +377,8 @@ Durations and easings for the CSS-first motion system ([spec 0010](docs/specs/00
 | Terminal pane | none | A workspace pane for the user's own shell, or the rail-era frame with status, Reconnect, Find, Screen reader mode, and quick keys. It opens in control. Status reads "Live", quick keys show, and there is no Take control. Closing the pane asks to confirm and ends the shell. The pane header shows the name, a location badge, and the folder in mono. |
 | Terminal find | none | Ctrl+F / ⌘F while the terminal has focus (or the Find toolbar button) opens a search strip above the screen without sending the key to the shell. It searches the ghostty buffer including local scrollback. Match count (`N of M` / `No matches`), previous, next, and close. Enter / Shift+Enter move; Esc closes and returns focus to the terminal. Works in watching and control, and for local and remote sessions. With Screen reader mode on, the polite live region announces the match count. |
 | Workspaces settings | RadioGroup | Settings → Workspaces. One settings card for this computer with tmux session, runs folder, and an "OpenClaw node" row: "Paired · agents can act on this Mac", "Paired · offline", "Paired · waiting for approval on the Gateway", "Not paired", or the reason it is unavailable, with a "How pairing works" link to the OpenClaw docs. One card per remote host (a fieldset named by the host) with ssh host, tmux session, runs folder, and "Remove <host>". Add host below, up to 8. A "Default location" segmented radio over this computer and every valid host. Save validates first and shows the reason in `--danger`. |
-| Pane (M2) | none (`role="region"`) | One leaf of the workspace split tree. Labelled by its title. The focused pane has a `--border-strong` outline and full-contrast header text; others use `--border` and muted text. Content stays mounted when the tree changes. |
-| Pane header (M2) | Tooltip, DropdownMenu | One line, `--size-control` tall, hairline below. Left: kind icon, title, then the location badge (terminal, run) or bot name (chat). Right: icon buttons that show only on pane hover or focus within: Find (terminal, run), Library (chat), then Pop out, Maximize, and Close. In a popped-out window Pop out reads Dock back, Maximize hides, and the header is the window's drag region. Dragging the header onto another pane's edge moves the pane. |
+| Pane (M2) | none (`role="region"`) | One leaf of the workspace split tree. Accessible name is "Kind: title" and, for terminals and runs, the location. The focused pane has a `--border-strong` outline and full-contrast header text; others use `--border` and muted text. Content stays mounted when the tree changes. Keyboard: see Pane keyboard (M2). |
+| Pane header (M2) | Tooltip, DropdownMenu | One line, `--size-control` tall, hairline below. Left: kind icon, title, then the location badge (terminal, run) or bot name (chat). Right: icon buttons that show only on pane hover or focus within: Find (terminal, run), Library (chat), then Pop out, Maximize, and Close. Maximize and Close tooltips include the keyboard shortcut. In a popped-out window Pop out reads Dock back, Maximize hides, and the header is the window's drag region. Dragging the header onto another pane's edge moves the pane. |
 | Pane split handle (M2) | none (`role="separator"`) | The panel resize handle between panes, in both orientations. Arrow keys move by 2% of the parent; double-click splits evenly. |
 | Watching pill (M2) | none (toggle button) | Floats centered near the bottom of a run pane on `--surface-overlay` with `--shadow-md`. Eye icon and muted "Watching", then a high-contrast "Take control" pill button (`aria-pressed`). In control it reads "You have control" and "Release". Replaces the run terminal toolbar toggle; attach and audit behavior are unchanged. |
 | Terminal find box (M2) | none | ⌘F in a terminal or run pane (Ctrl+Shift+F elsewhere). A small field at the pane's top right with "n / m", previous, next, and close. Matches are highlighted, the current one stronger. Enter / Shift+Enter step; Esc closes and returns focus to the terminal. |

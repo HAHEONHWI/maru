@@ -19,7 +19,9 @@ type Props = {
   /** Extra actions before the shared pop-out / maximize / close group (e.g. Find, Library). */
   leadingActions?: ReactNode
   maximized: boolean
-  /** #115: omit or no-op until pop-out windows land. */
+  maximizeShortcut?: string
+  closeShortcut?: string
+  /** Pop-out windows are a separate issue; button stays as a no-op until then. */
   onPopOut?: () => void
   onMaximize(): void
   onClose(): void
@@ -33,10 +35,16 @@ export function PaneHeader({
   focused,
   leadingActions,
   maximized,
+  maximizeShortcut,
+  closeShortcut,
   onPopOut,
   onMaximize,
   onClose,
 }: Props) {
+  const maximizeLabel = maximized ? 'Restore pane' : 'Maximize pane'
+  const maximizeHint = maximizeShortcut ? `${maximizeLabel} (${maximizeShortcut})` : maximizeLabel
+  const closeHint = closeShortcut ? `Close pane (${closeShortcut})` : 'Close pane'
+
   return (
     <header className="pane-header" data-focused={focused || undefined}>
       <span className="pane-header-main">
@@ -58,7 +66,7 @@ export function PaneHeader({
         ) : null}
         <IconButton
           className="pane-header-button"
-          label={maximized ? 'Restore pane' : 'Maximize pane'}
+          label={maximizeHint}
           icon={maximized ? 'restore' : 'maximize'}
           iconSize={14}
           size="sm"
@@ -66,7 +74,7 @@ export function PaneHeader({
         />
         <IconButton
           className="pane-header-button"
-          label="Close pane"
+          label={closeHint}
           icon="close"
           iconSize={14}
           size="sm"

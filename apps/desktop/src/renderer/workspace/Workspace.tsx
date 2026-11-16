@@ -4,6 +4,7 @@ import { openSessionKey } from '../assistant/store'
 import { PaneBody } from './PaneBodies'
 import { PaneSplitHandle } from './PaneSplitHandle'
 import { findPane, isPane, listPanes, type LayoutNode } from './splitTree'
+import { useWorkspaceKeyboard } from './useWorkspaceKeyboard'
 import {
   bindChatPane,
   evenWorkspaceSplit,
@@ -99,8 +100,8 @@ function SplitView({
 
 /**
  * Center-column workspace: split tree of chat / terminal / run panes.
- * Pop-out (#115), restore (#116), browser (#119), palette (#121), and keyboard
- * moves (#120) hook into workspaceStore without changing this shell.
+ * Keyboard split/focus/move/maximize/close land here (#115). Pop-out, restore,
+ * browser, and palette workspace actions are later issues.
  *
  * Pane bodies use stable `key={pane.id}` under each slot. A later pass can move
  * to a flat host + portals (ADR 0010) if remounts during tree edits become an issue.
@@ -111,6 +112,7 @@ export function Workspace({ onOpenConnection }: { onOpenConnection(): void }) {
   const [resizing, setResizing] = useState(false)
   const openKey = openSessionKey(assistant)
   const panes = useMemo(() => listPanes(workspace.tree), [workspace.tree])
+  const keyshortcuts = useWorkspaceKeyboard()
 
   useEffect(() => {
     bindChatPane(openKey)
@@ -127,6 +129,8 @@ export function Workspace({ onOpenConnection }: { onOpenConnection(): void }) {
       className="workspace"
       role="group"
       aria-label="Workspace"
+      aria-keyshortcuts={keyshortcuts}
+      tabIndex={-1}
       data-resizing={resizing || undefined}
       data-maximized={workspace.maximizedPaneId || undefined}
     >
