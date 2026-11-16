@@ -446,6 +446,7 @@ function UnavailableSessionPane({
 }) {
   const isTerm = sessionRef.kind === 'term'
   const title = isTerm ? sessionRef.id : runName(sessionRef.id)
+  const location = locationLabel(undefined, sessionRef.location)
   const message = isTerm
     ? 'This terminal ended when Maru quit.'
     : 'This run is no longer available.'
@@ -455,7 +456,8 @@ function UnavailableSessionPane({
       focused={focused}
       maximized={maximized}
       title={title}
-      secondary={<LocationBadge label={locationLabel(undefined, sessionRef.location)} />}
+      accessibleName={paneAccessibleName(isTerm ? 'terminal' : 'run', title, location)}
+      secondary={<LocationBadge label={location} />}
       onClose={() => closeWorkspacePane(pane.id)}
     >
       <div className="pane-empty pane-unavailable" role="status">
