@@ -108,10 +108,15 @@ function delimiterFor(text: string, random: () => string): string {
   }
 }
 
-/** Runs inside the tmux window: the agent, then the wrapper's end files. */
+/**
+ * Runs inside the tmux window: the agent, then the wrapper's end files.
+ * `--` stops claude / cursor-agent from treating a prompt that starts with
+ * `-` as a CLI option (confirmed on this box: both reject `-hello` without
+ * `--`, and accept it after `--`).
+ */
 const RUN_SH = `dir=$1
 cd "$2" || exit 1
-"$3" "$(cat "$dir/prompt.txt")"
+"$3" -- "$(cat "$dir/prompt.txt")"
 code=$?
 printf '%s\\n' "$code" > "$dir/exit_code"
 date -u +%Y-%m-%dT%H:%M:%SZ > "$dir/ended_at"
@@ -169,8 +174,19 @@ if tmux has-session -t =${session} 2>/dev/null; then
 else
   tmux new-session -d -s ${session} -n "$key" -c "$folder" "$cmd"
 fi || { echo 'E tmux'; exit 0; }
-tmux pipe-pane -t "=${plan.place.session}:=$key" "cat >> $(q "$dir/tty.log")"
+# Printed before pipe-pane / signal so a timed-out launcher can still clean up.
+echo "W $key"
+ready=0
+cleanup() {
+  if [ "$ready" -eq 0 ]; then
+    tmux wait-for -S "$chan" 2>/dev/null || true
+    tmux kill-window -t "=${plan.place.session}:=$key" 2>/dev/null || true
+  fi
+}
+trap 'cleanup' EXIT
+tmux pipe-pane -t "=${plan.place.session}:=$key" "cat >> $(q "$dir/tty.log")" || exit 1
 tmux wait-for -S "$chan"
+ready=1
 echo "K $key"
 `
 }
@@ -202,6 +218,27 @@ export function parseLaunch(stdout: string, label: string, engine: RunEngine): L
   return { ok: false, reason: `Could not start the run on ${label}.` }
 }
 
+/** Window opened for launch; present even when the launcher dies before `K`. */
+export function parseLaunchWindow(stdout: string): RunId | null {
+  for (const line of stdout.split('\n')) {
+    const [tag, value = ''] = line.split(' ')
+    if (tag === 'W' || tag === 'K') {
+      const id = parseRunId(value)
+      if (id) return id
+    }
+  }
+  return null
+}
+
+/**
+ * Unblock a stuck `wait-for` pane and drop its window. Safe to call when the
+ * window is already gone: both tmux calls are best-effort.
+ */
+export async function abandonLaunch(source: RunsSource, session: string, id: RunId): Promise<void> {
+  await source.tmux(['wait-for', '-S', `maru-start-${id}`])
+  await source.tmux(['kill-window', '-t', `=${session}:=${id}`])
+}
+
 export async function launch(
   source: RunsSource,
   place: PlaceSettings,
@@ -210,8 +247,17 @@ export async function launch(
 ): Promise<LaunchOutcome> {
   const plan = { place, key: runKey(input.prompt, now), ...input }
   const result = await source.exec('sh -s', launchScript(plan))
-  if (!result.ok) return { ok: false, reason: result.problem }
-  return parseLaunch(result.stdout, source.location.label, input.engine)
+  if (!result.ok) {
+    const id = parseLaunchWindow(result.stdout)
+    if (id) await abandonLaunch(source, place.session, id)
+    return { ok: false, reason: result.problem }
+  }
+  const outcome = parseLaunch(result.stdout, source.location.label, input.engine)
+  if (!outcome.ok) {
+    const id = parseLaunchWindow(result.stdout)
+    if (id) await abandonLaunch(source, place.session, id)
+  }
+  return outcome
 }
 
 const TERMINAL_PREFIX = 'term-'

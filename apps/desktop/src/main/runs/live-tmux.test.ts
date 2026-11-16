@@ -11,6 +11,7 @@ import { createLocalSource } from './source'
 import { createTmux } from './tmux'
 import type { TmuxTarget } from './tmux-target'
 import {
+  abandonLaunch,
   launch,
   listTerminals,
   newTerminalId,
@@ -180,7 +181,13 @@ describe.skipIf(!enabled)('launching and terminals against real tmux', () => {
     const agent = join(home, 'bin', 'claude')
     await writeFile(
       agent,
-      `#!/bin/sh\necho "agent says hello"\ndir=$(printf '%s' "$1" | sed -n 's/^Maru run folder: //p')\necho 'Said hello.' > "$dir/result.md"\n`,
+      `#!/bin/sh
+[ "$1" = -- ] || exit 9
+echo "agent says hello"
+dir=$(printf '%s' "$2" | sed -n 's/^Maru run folder: //p')
+printf '%s\\n' "$2" > "$dir/agent-arg.txt"
+echo 'Said hello.' > "$dir/result.md"
+`,
     )
     await chmod(agent, 0o755)
   })
@@ -217,6 +224,54 @@ describe.skipIf(!enabled)('launching and terminals against real tmux', () => {
     expect(records.map((r) => [r.summary.id, r.summary.state, r.summary.engine])).toEqual([
       [id, 'succeeded', 'claude-code'],
     ])
+  })
+
+  it('passes a leading-dash prompt through -- to the agent', async () => {
+    const env = { ...process.env, PATH: `${join(home, 'bin')}:${process.env['PATH'] ?? ''}` }
+    const local = createLocalSource(
+      { session: runsSession, root: join(home, 'runs') },
+      { tmux, exec: createLocalExec(env) },
+    )
+    const outcome = await launch(
+      local,
+      { session: runsSession, root: join(home, 'runs') },
+      { engine: 'claude-code', folder: join(home, 'work'), prompt: '- say hi only' },
+    )
+    expect(outcome.ok).toBe(true)
+    const id = outcome.ok ? outcome.id : ('' as RunId)
+    const dir = join(home, 'runs', id)
+    await vi.waitFor(
+      async () => expect(await readFile(join(dir, 'exit_code'), 'utf8')).toBe('0\n'),
+      {
+        timeout: 5000,
+      },
+    )
+    expect(await readFile(join(dir, 'agent-arg.txt'), 'utf8')).toMatch(/^- say hi only\n/)
+  })
+
+  it('abandonLaunch unblocks a stuck wait-for window and removes it', async () => {
+    const id = parseRunId('20261116-1200-stuck-it') as RunId
+    const chan = `maru-start-${id}`
+    // A seed window keeps the session after the stuck pane exits on signal.
+    if (!(await tmux(['has-session', '-t', `=${runsSession}`])).ok) {
+      await run('new-session', '-d', '-s', runsSession, '-n', 'seed', 'sleep', '600')
+    } else {
+      await run('new-window', '-d', '-t', `=${runsSession}:`, '-n', 'seed', 'sleep', '600')
+    }
+    await run('new-window', '-d', '-t', `=${runsSession}:`, '-n', id, 'tmux', 'wait-for', chan)
+    expect(await run('list-windows', '-t', `=${runsSession}`, '-F', '#{window_name}')).toContain(id)
+
+    const local = createLocalSource(
+      { session: runsSession, root: join(home, 'runs') },
+      { tmux, exec: createLocalExec(process.env) },
+    )
+    await abandonLaunch(local, runsSession, id)
+
+    const names = (
+      await run('list-windows', '-t', `=${runsSession}`, '-F', '#{window_name}')
+    ).split('\n')
+    expect(names).not.toContain(id)
+    expect(names).toContain('seed')
   })
 
   it('opens a terminal window that a control attachment can type into', async () => {
