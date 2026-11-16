@@ -6,6 +6,15 @@ import {
 } from '../shared/agent-appearance'
 import { ASSISTANT_CHANNELS, type AssistantApi, type AssistantPush } from '../shared/assistant'
 import { APPROVALS_CHANNELS, type ApprovalsSnapshot } from '../shared/approvals'
+import {
+  BROWSER_CHANNELS,
+  type BrowserApi,
+  type BrowserAppShortcut,
+  type BrowserDownloadEvent,
+  type BrowserGuestCrashEvent,
+  type BrowserHistoryEntry,
+  type BrowserOpenUrlEvent,
+} from '../shared/browser'
 import type { MaruBridge } from '../shared/bridge'
 import { CONNECTION_CHANNELS, type ConnectionApi, type ConnectionView } from '../shared/connection'
 import { MEMORY_CHANNELS, type MemoryApi, type MemorySaveInput } from '../shared/memory'
@@ -126,6 +135,30 @@ const workspaceLayout: WorkspaceLayoutApi = {
     ipcRenderer.invoke(WORKSPACE_LAYOUT_CHANNELS.set, patch),
 }
 
+function listen<T>(channel: string, listener: (value: T) => void): () => void {
+  const forward = (_event: IpcRendererEvent, value: T) => listener(value)
+  ipcRenderer.on(channel, forward)
+  return () => {
+    ipcRenderer.removeListener(channel, forward)
+  }
+}
+
+const browser: BrowserApi = {
+  historyList: () => ipcRenderer.invoke(BROWSER_CHANNELS.historyList),
+  historyRecord: (url, title) => ipcRenderer.invoke(BROWSER_CHANNELS.historyRecord, url, title),
+  historyClear: () => ipcRenderer.invoke(BROWSER_CHANNELS.historyClear),
+  onHistoryChange: (listener) =>
+    listen<BrowserHistoryEntry[]>(BROWSER_CHANNELS.historyChanged, listener),
+  openExternal: (url) => ipcRenderer.invoke(BROWSER_CHANNELS.openExternal, url),
+  showInFolder: (path) => ipcRenderer.invoke(BROWSER_CHANNELS.showInFolder, path),
+  defaultBrowserName: () => ipcRenderer.invoke(BROWSER_CHANNELS.defaultBrowserName),
+  onDownload: (listener) => listen<BrowserDownloadEvent>(BROWSER_CHANNELS.download, listener),
+  onOpenUrl: (listener) => listen<BrowserOpenUrlEvent>(BROWSER_CHANNELS.openUrl, listener),
+  onGuestCrashed: (listener) =>
+    listen<BrowserGuestCrashEvent>(BROWSER_CHANNELS.guestCrashed, listener),
+  onAppShortcut: (listener) => listen<BrowserAppShortcut>(BROWSER_CHANNELS.appShortcut, listener),
+}
+
 const bridge: MaruBridge = {
   platform: process.platform,
   versions: {
@@ -140,6 +173,7 @@ const bridge: MaruBridge = {
   agentAppearance,
   cleanup,
   workspaceLayout,
+  browser,
   approvals: {
     snapshot: () => ipcRenderer.invoke(APPROVALS_CHANNELS.snapshot),
     onChange: (listener) => {

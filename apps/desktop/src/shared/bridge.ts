@@ -1,4 +1,5 @@
 import type { AgentAppearanceApi } from './agent-appearance'
+import type { BrowserApi } from './browser'
 import type { CleanupApi } from './cleanup'
 import type { RunsApi } from './runs'
 import type { AssistantApi } from './assistant'
@@ -22,4 +23,5 @@ export interface MaruBridge {
   readonly agentAppearance: AgentAppearanceApi
   readonly cleanup: CleanupApi
   readonly workspaceLayout: WorkspaceLayoutApi
+  readonly browser: BrowserApi
 }

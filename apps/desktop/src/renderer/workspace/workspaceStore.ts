@@ -12,14 +12,17 @@ import {
   createDefaultLayout,
   createPane,
   evenSplit,
+  findNeighborPane,
   findPane,
   findPaneByRef,
   listPanes,
   nudgeSplit,
   resizeSplit,
   splitPane,
+  swapPanes,
   updatePane,
   type LayoutNode,
+  type PaneDirection,
   type PaneKind,
   type PaneNode,
 } from './splitTree'
@@ -28,13 +31,14 @@ import {
  * In-memory workspace layout for the main window.
  * Main owns `workspace-layout.json`; this store hydrates once and pushes
  * debounced patches over the typed preload bridge (ADR 0010).
+ * Keyboard split/focus/move/maximize/close live here too (#115 / #138).
  */
 
 export type WorkspaceState = {
   readonly tree: LayoutNode
   readonly focusedPaneId: string
   readonly maximizedPaneId: string | null
-  /** Reserved for #115: pane ids currently shown in their own windows. */
+  /** Reserved for pop-out windows: pane ids currently shown in their own windows. */
   readonly poppedOutPaneIds: readonly string[]
   readonly hydrated: boolean
   readonly loadNotice: string | null
@@ -95,6 +99,16 @@ function scheduleSave(): void {
     saveTimer = null
     void flushWorkspaceLayout()
   }, SAVE_DEBOUNCE_MS)
+}
+
+function neighborPreference(tree: LayoutNode, paneId: string): string | null {
+  return (
+    findNeighborPane(tree, paneId, 'right')?.id ??
+    findNeighborPane(tree, paneId, 'left')?.id ??
+    findNeighborPane(tree, paneId, 'down')?.id ??
+    findNeighborPane(tree, paneId, 'up')?.id ??
+    null
+  )
 }
 
 export function getWorkspaceState(): WorkspaceState {
@@ -166,8 +180,14 @@ export async function flushWorkspaceLayout(): Promise<void> {
 
 export function focusPane(paneId: string): void {
   if (!findPane(state.tree, paneId)) return
-  if (state.focusedPaneId === paneId) return
-  setState({ ...state, focusedPaneId: paneId })
+  if (state.focusedPaneId === paneId && state.maximizedPaneId === null) return
+  setState({
+    ...state,
+    focusedPaneId: paneId,
+    // When one pane fills the workspace, focus keys still reach others (spec 0013).
+    maximizedPaneId:
+      state.maximizedPaneId && findPane(state.tree, paneId) ? paneId : state.maximizedPaneId,
+  })
 }
 
 export function setMaximizedPane(paneId: string | null): void {
@@ -242,11 +262,10 @@ export function openSessionInPane(key: SessionKey): void {
 
 /** Close a pane. Terminals ask for confirm in the UI before calling this with endShell. */
 export function closeWorkspacePane(paneId: string): void {
+  const fallback =
+    state.focusedPaneId === paneId ? neighborPreference(state.tree, paneId) : state.focusedPaneId
   const tree = closePane(state.tree, paneId)
-  const focusedPaneId = ensureFocus(
-    tree,
-    state.focusedPaneId === paneId ? null : state.focusedPaneId,
-  )
+  const focusedPaneId = ensureFocus(tree, fallback)
   setState({
     tree,
     focusedPaneId,
@@ -306,17 +325,86 @@ export function replaceChatPaneRef(paneId: string, sessionKey: string | null): v
   setState({ ...state, tree })
 }
 
-/** #115 extension point: pop the pane out (no-op until implemented). */
-export function requestPopOut(paneId: string): void {
-  void paneId
-  // Pop-out windows land in #115.
+/** Split the focused pane; inserts a New pane picker on the given side. */
+export function splitFocusedPane(direction: 'row' | 'column'): string | null {
+  const focus = findPane(state.tree, state.focusedPaneId)
+  if (!focus) return null
+  const incoming = createPane('new', null)
+  const tree = splitPane(state.tree, focus.id, direction, incoming, 'after')
+  setState({
+    ...state,
+    tree,
+    focusedPaneId: incoming.id,
+    maximizedPaneId: null,
+  })
+  return incoming.id
 }
 
-/** #120 extension point: keyboard pane moves. */
-export function requestMovePane(paneId: string, direction: 'left' | 'right' | 'up' | 'down'): void {
+/** Move focus to the spatial neighbor, if any. */
+export function focusNeighborPane(direction: PaneDirection): string | null {
+  const neighbor = findNeighborPane(state.tree, state.focusedPaneId, direction)
+  if (!neighbor) return null
+  focusPane(neighbor.id)
+  return neighbor.id
+}
+
+/**
+ * Swap the focused pane with its neighbor (spec: keyboard move).
+ * Focus follows the moved content to the neighbor slot.
+ */
+export function moveFocusedPane(direction: PaneDirection): string | null {
+  const focusId = state.focusedPaneId
+  const neighbor = findNeighborPane(state.tree, focusId, direction)
+  if (!neighbor) return null
+  const tree = swapPanes(state.tree, focusId, neighbor.id)
+  const nextFocus = neighbor.id
+  setState({
+    ...state,
+    tree,
+    focusedPaneId: nextFocus,
+    maximizedPaneId:
+      state.maximizedPaneId === focusId
+        ? nextFocus
+        : state.maximizedPaneId === neighbor.id
+          ? focusId
+          : state.maximizedPaneId,
+  })
+  return nextFocus
+}
+
+/** Toggle maximize on the focused pane. */
+export function toggleMaximizeFocused(): void {
+  toggleMaximize(state.focusedPaneId)
+}
+
+/** Pop-out is a separate issue; kept as a no-op hook for the header button. */
+export function requestPopOut(paneId: string): void {
   void paneId
-  void direction
-  // Keyboard move lands in #120.
+}
+
+/**
+ * Keyboard close for terminal panes that need a confirm dialog.
+ * Pane bodies subscribe and call their normal onClose when the id matches.
+ */
+let closeRequestId: string | null = null
+const closeRequestListeners = new Set<Listener>()
+
+export function requestClosePane(paneId: string): void {
+  closeRequestId = paneId
+  for (const listener of closeRequestListeners) listener()
+}
+
+export function subscribeCloseRequest(listener: Listener): () => void {
+  closeRequestListeners.add(listener)
+  return () => {
+    closeRequestListeners.delete(listener)
+  }
+}
+
+export function consumeCloseRequest(paneId: string): boolean {
+  if (closeRequestId !== paneId) return false
+  closeRequestId = null
+  return true
 }
 
 export type { WorkspaceLayoutLoadNotice }

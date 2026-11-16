@@ -1,0 +1,62 @@
+import { describe, expect, it } from 'vitest'
+import { matchBrowserAppShortcut, type ShortcutInput } from './shortcuts'
+
+function key(partial: Partial<ShortcutInput> & Pick<ShortcutInput, 'key' | 'code'>): ShortcutInput {
+  return {
+    type: 'keyDown',
+    control: false,
+    shift: false,
+    alt: false,
+    meta: false,
+    ...partial,
+  }
+}
+
+describe('matchBrowserAppShortcut', () => {
+  it('matches macOS palette, address, zoom, and bot shortcuts', () => {
+    expect(matchBrowserAppShortcut(key({ key: 'k', code: 'KeyK', meta: true }), 'darwin')).toBe(
+      'palette',
+    )
+    expect(matchBrowserAppShortcut(key({ key: 'l', code: 'KeyL', meta: true }), 'darwin')).toBe(
+      'address',
+    )
+    expect(matchBrowserAppShortcut(key({ key: '=', code: 'Equal', meta: true }), 'darwin')).toBe(
+      'zoom-in',
+    )
+    expect(matchBrowserAppShortcut(key({ key: '3', code: 'Digit3', meta: true }), 'darwin')).toBe(
+      'bot-3',
+    )
+  })
+
+  it('matches macOS pane focus and move arrows', () => {
+    expect(
+      matchBrowserAppShortcut(
+        key({ key: 'ArrowRight', code: 'ArrowRight', meta: true, alt: true }),
+        'darwin',
+      ),
+    ).toBe('focus-right')
+    expect(
+      matchBrowserAppShortcut(
+        key({ key: 'ArrowLeft', code: 'ArrowLeft', meta: true, alt: true, shift: true }),
+        'darwin',
+      ),
+    ).toBe('move-left')
+  })
+
+  it('uses Ctrl on Linux for palette and Ctrl+Shift for pane keys', () => {
+    expect(matchBrowserAppShortcut(key({ key: 'k', code: 'KeyK', control: true }), 'linux')).toBe(
+      'palette',
+    )
+    expect(
+      matchBrowserAppShortcut(key({ key: 'l', code: 'KeyL', control: true, shift: true }), 'linux'),
+    ).toBe('address')
+    expect(matchBrowserAppShortcut(key({ key: 'k', code: 'KeyK', meta: true }), 'linux')).toBeNull()
+  })
+
+  it('ignores keyUp and unmodified keys', () => {
+    expect(
+      matchBrowserAppShortcut(key({ type: 'keyUp', key: 'k', code: 'KeyK', meta: true }), 'darwin'),
+    ).toBeNull()
+    expect(matchBrowserAppShortcut(key({ key: 'k', code: 'KeyK' }), 'darwin')).toBeNull()
+  })
+})

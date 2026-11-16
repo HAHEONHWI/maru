@@ -19,6 +19,7 @@ import { createWorkspacesStore } from './runs/settings'
 import { registerRuns } from './runs'
 import { registerAgentAppearanceIpc } from './agent-appearance/ipc'
 import { createAgentAppearanceStore } from './agent-appearance/store'
+import { registerBrowser } from './browser'
 import { startAssistant } from './assistant/ipc'
 import type { AssistantService } from './assistant/service'
 import { startApprovals } from './approvals/connect'
@@ -408,6 +409,11 @@ async function runApp(): Promise<void> {
     getWindow: () => mainWindow,
   })
   app.on('will-quit', stopLayoutIpc)
+  const stopBrowser = registerBrowser({
+    userData,
+    getWindow: () => mainWindow,
+  })
+  app.on('will-quit', stopBrowser)
   await createMainWindow()
   const assistant = startAssistant(() => mainWindow, connection, devices)
   assistantService = assistant

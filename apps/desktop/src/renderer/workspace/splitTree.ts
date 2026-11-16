@@ -3,7 +3,8 @@
  * No layout library: row/column splits with fractional sizes, pane leaves.
  *
  * Layout persistence lives in main (`workspace-layout.json`); see shared/workspace-layout.
- * Extension points: browser / new pane kinds (#119), pop-out (#115).
+ * Neighbor helpers support keyboard focus/move (#115 / #138).
+ * Extension points: browser / new pane kinds (#119), pop-out windows.
  */
 
 import {
@@ -263,7 +264,7 @@ export function nudgeSplit(
   return resizeSplit(root, splitId, sizes)
 }
 
-/** Swap two panes by id (keyboard move extension point for #120). */
+/** Swap two panes by id (keyboard move: content swaps, slot ids stay). */
 export function swapPanes(root: LayoutNode, aId: string, bId: string): LayoutNode {
   const a = findPane(root, aId)
   const b = findPane(root, bId)
@@ -277,6 +278,86 @@ export function swapPanes(root: LayoutNode, aId: string, bId: string): LayoutNod
     return { ...node, children: node.children.map(apply) }
   }
   return apply(root)
+}
+
+export type PaneDirection = 'left' | 'right' | 'up' | 'down'
+
+type PaneBox = {
+  readonly pane: PaneNode
+  readonly x: number
+  readonly y: number
+  readonly w: number
+  readonly h: number
+}
+
+/** Fractional [0,1] boxes for every leaf, used to find spatial neighbors. */
+export function listPaneBoxes(
+  node: LayoutNode,
+  box: { x: number; y: number; w: number; h: number } = { x: 0, y: 0, w: 1, h: 1 },
+): PaneBox[] {
+  if (isPane(node)) return [{ pane: node, ...box }]
+  const out: PaneBox[] = []
+  let offset = 0
+  for (let index = 0; index < node.children.length; index += 1) {
+    const child = node.children[index]
+    const size = node.sizes[index] ?? 0
+    if (!child) continue
+    if (node.direction === 'row') {
+      out.push(
+        ...listPaneBoxes(child, { x: box.x + offset * box.w, y: box.y, w: size * box.w, h: box.h }),
+      )
+    } else {
+      out.push(
+        ...listPaneBoxes(child, { x: box.x, y: box.y + offset * box.h, w: box.w, h: size * box.h }),
+      )
+    }
+    offset += size
+  }
+  return out
+}
+
+const EDGE = 1e-6
+
+/**
+ * Nearest pane in `direction` from `paneId`.
+ * Candidates must sit entirely on that side and overlap on the other axis.
+ * Closest gap wins; ties break toward the closest center on the cross axis.
+ */
+export function findNeighborPane(
+  root: LayoutNode,
+  paneId: string,
+  direction: PaneDirection,
+): PaneNode | null {
+  const boxes = listPaneBoxes(root)
+  const origin = boxes.find((entry) => entry.pane.id === paneId)
+  if (!origin) return null
+
+  const candidates: { pane: PaneNode; dist: number; cross: number }[] = []
+  for (const other of boxes) {
+    if (other.pane.id === paneId) continue
+    if (direction === 'left' || direction === 'right') {
+      const overlapY =
+        Math.min(origin.y + origin.h, other.y + other.h) - Math.max(origin.y, other.y)
+      if (overlapY <= EDGE) continue
+      const dist =
+        direction === 'left' ? origin.x - (other.x + other.w) : other.x - (origin.x + origin.w)
+      if (dist < -EDGE) continue
+      const cross = Math.abs(origin.y + origin.h / 2 - (other.y + other.h / 2))
+      candidates.push({ pane: other.pane, dist: Math.max(0, dist), cross })
+    } else {
+      const overlapX =
+        Math.min(origin.x + origin.w, other.x + other.w) - Math.max(origin.x, other.x)
+      if (overlapX <= EDGE) continue
+      const dist =
+        direction === 'up' ? origin.y - (other.y + other.h) : other.y - (origin.y + origin.h)
+      if (dist < -EDGE) continue
+      const cross = Math.abs(origin.x + origin.w / 2 - (other.x + other.w / 2))
+      candidates.push({ pane: other.pane, dist: Math.max(0, dist), cross })
+    }
+  }
+
+  candidates.sort((a, b) => a.dist - b.dist || a.cross - b.cross)
+  return candidates[0]?.pane ?? null
 }
 
 export function serializeLayout(

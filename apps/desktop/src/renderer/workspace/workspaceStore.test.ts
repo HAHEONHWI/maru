@@ -5,17 +5,23 @@ import {
   type WorkspaceLayoutApi,
   type WorkspaceLayoutDocument,
 } from '../../shared/workspace-layout'
-import { createPane, isPane, isSplit, listPanes, splitPane } from './splitTree'
+import { createPane, findPane, isPane, isSplit, listPanes, splitPane } from './splitTree'
 import {
   closeWorkspacePane,
   flushWorkspaceLayout,
+  focusNeighborPane,
+  focusPane,
   getWorkspaceState,
   hydrateWorkspace,
+  moveFocusedPane,
   openSessionInPane,
   resetWorkspaceState,
+  splitFocusedPane,
   startWorkspacePersistence,
   toggleMaximize,
+  toggleMaximizeFocused,
 } from './workspaceStore'
+import { paneAccessibleName } from './paneLabel'
 
 beforeEach(() => {
   resetWorkspaceState()
@@ -135,5 +141,73 @@ describe('workspaceStore', () => {
     expect(getWorkspaceState().maximizedPaneId).toBe(paneId)
     toggleMaximize(paneId)
     expect(getWorkspaceState().maximizedPaneId).toBeNull()
+  })
+})
+
+describe('workspaceStore keyboard actions', () => {
+  it('splits the focused pane right into a new picker and focuses it', () => {
+    const chatId = getWorkspaceState().focusedPaneId
+    const newId = splitFocusedPane('row')
+    expect(newId).toBeTruthy()
+    if (!newId) throw new Error('expected new pane id')
+    const state = getWorkspaceState()
+    expect(isSplit(state.tree)).toBe(true)
+    expect(state.focusedPaneId).toBe(newId)
+    expect(findPane(state.tree, newId)?.kind).toBe('new')
+    expect(findPane(state.tree, chatId)?.kind).toBe('chat')
+  })
+
+  it('splits down with a column split', () => {
+    splitFocusedPane('column')
+    const state = getWorkspaceState()
+    expect(isSplit(state.tree)).toBe(true)
+    if (!isSplit(state.tree)) throw new Error('expected split')
+    expect(state.tree.direction).toBe('column')
+  })
+
+  it('moves focus to a neighbor and follows content when moving a pane', () => {
+    const chatId = getWorkspaceState().focusedPaneId
+    const key = sessionKey({ kind: 'run', location: LOCAL_LOCATION, id: 'r1' as RunId })
+    openSessionInPane(key)
+    const runId = getWorkspaceState().focusedPaneId
+    expect(focusNeighborPane('left')).toBe(chatId)
+    expect(getWorkspaceState().focusedPaneId).toBe(chatId)
+
+    // Move chat right: content swaps; focus follows the moved content to the run slot.
+    expect(moveFocusedPane('right')).toBe(runId)
+    const after = getWorkspaceState()
+    expect(after.focusedPaneId).toBe(runId)
+    expect(findPane(after.tree, runId)).toMatchObject({ kind: 'chat' })
+    expect(findPane(after.tree, chatId)).toMatchObject({ kind: 'run', ref: key })
+  })
+
+  it('lands focus on a neighbor after closing the focused pane', () => {
+    const chatId = getWorkspaceState().focusedPaneId
+    const key = sessionKey({ kind: 'run', location: LOCAL_LOCATION, id: 'r1' as RunId })
+    openSessionInPane(key)
+    const runId = getWorkspaceState().focusedPaneId
+    closeWorkspacePane(runId)
+    expect(getWorkspaceState().focusedPaneId).toBe(chatId)
+  })
+
+  it('toggles maximize on the focused pane and keeps maximize when focusing another', () => {
+    const key = sessionKey({ kind: 'run', location: LOCAL_LOCATION, id: 'r1' as RunId })
+    openSessionInPane(key)
+    const runId = getWorkspaceState().focusedPaneId
+    toggleMaximizeFocused()
+    expect(getWorkspaceState().maximizedPaneId).toBe(runId)
+    const chatId = listPanes(getWorkspaceState().tree).find((pane) => pane.kind === 'chat')?.id
+    expect(chatId).toBeTruthy()
+    if (!chatId) throw new Error('expected chat pane')
+    focusPane(chatId)
+    expect(getWorkspaceState().focusedPaneId).toBe(chatId)
+    expect(getWorkspaceState().maximizedPaneId).toBe(chatId)
+  })
+})
+
+describe('paneAccessibleName', () => {
+  it('includes kind, title, and location for terminals', () => {
+    expect(paneAccessibleName('terminal', 'dev', 'test-box')).toBe('Terminal: dev, test-box')
+    expect(paneAccessibleName('chat', 'Notes')).toBe('Chat: Notes')
   })
 })

@@ -1,0 +1,90 @@
+import type { PaneKind } from './splitTree'
+
+/**
+ * Move DOM focus into the pane's main control (spec 0013):
+ * composer for chat, terminal screen for terminal/run, pane region otherwise.
+ */
+export function focusPaneContent(paneId: string, kind: PaneKind): void {
+  const slot = document.querySelector<HTMLElement>(`[data-pane-id="${CSS.escape(paneId)}"]`)
+  if (!slot) return
+
+  if (kind === 'chat') {
+    const composer = slot.querySelector<HTMLElement>('.composer-input')
+    if (composer) {
+      composer.focus()
+      return
+    }
+  }
+
+  if (kind === 'terminal' || kind === 'run') {
+    const textarea = slot.querySelector<HTMLElement>('.runs-terminal-screen textarea')
+    if (textarea) {
+      textarea.focus()
+      return
+    }
+    const screen = slot.querySelector<HTMLElement>('.runs-terminal-screen')
+    if (screen) {
+      screen.focus()
+      return
+    }
+  }
+
+  const region = slot.querySelector<HTMLElement>('.workspace-pane')
+  region?.focus()
+}
+
+export type WorkspaceRegion = 'sidebar' | 'workspace' | 'rail'
+
+const REGION_SELECTOR: Record<WorkspaceRegion, string> = {
+  sidebar: '.sidebar',
+  workspace: '.workspace',
+  rail: '.right-rail',
+}
+
+function firstFocusable(root: HTMLElement): HTMLElement | null {
+  const candidates = root.querySelectorAll<HTMLElement>(
+    'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])',
+  )
+  for (const node of candidates) {
+    if (node.closest('[aria-hidden="true"]')) continue
+    if (node.getAttribute('inert') !== null) continue
+    return node
+  }
+  return null
+}
+
+/** Regions available for F6, skipping a closed/inert rail. */
+export function listWorkspaceRegions(root: ParentNode = document): WorkspaceRegion[] {
+  const regions: WorkspaceRegion[] = ['sidebar', 'workspace']
+  const rail = root.querySelector<HTMLElement>(REGION_SELECTOR.rail)
+  if (rail && rail.getAttribute('aria-hidden') !== 'true' && rail.inert !== true) {
+    regions.push('rail')
+  }
+  return regions
+}
+
+export function focusWorkspaceRegion(region: WorkspaceRegion, root: ParentNode = document): void {
+  const el = root.querySelector<HTMLElement>(REGION_SELECTOR[region])
+  if (!el) return
+  const focusable = firstFocusable(el)
+  if (focusable) {
+    focusable.focus()
+    return
+  }
+  if (!el.hasAttribute('tabindex')) el.tabIndex = -1
+  el.focus()
+}
+
+export function cycleWorkspaceRegion(root: ParentNode = document): WorkspaceRegion | null {
+  const regions = listWorkspaceRegions(root)
+  if (regions.length === 0) return null
+  const active = document.activeElement
+  let index = -1
+  if (active instanceof Element) {
+    index = regions.findIndex((region) => active.closest(REGION_SELECTOR[region]))
+  }
+  const next = regions[(index + 1) % regions.length]
+  if (!next) return null
+  focusWorkspaceRegion(next, root)
+  return next
+}

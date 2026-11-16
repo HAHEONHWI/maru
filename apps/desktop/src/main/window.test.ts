@@ -8,12 +8,13 @@ describe('mainWindowOptions', () => {
     expect(mainWindowOptions(PRELOAD, 'linux').title).toBe('Maru')
   })
 
-  it('isolates and sandboxes the renderer with no other web preferences', () => {
+  it('isolates and sandboxes the renderer and enables webviewTag for browser panes', () => {
     expect(mainWindowOptions(PRELOAD, 'linux').webPreferences).toEqual({
       preload: PRELOAD,
       contextIsolation: true,
       nodeIntegration: false,
       sandbox: true,
+      webviewTag: true,
     })
   })
 
