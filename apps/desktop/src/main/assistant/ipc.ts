@@ -1,4 +1,5 @@
 import { ipcMain, Notification, type BrowserWindow } from 'electron'
+import { broadcastToWindows } from '../broadcast'
 import { ASSISTANT_CHANNELS, type AssistantPush } from '../../shared/assistant'
 import { MEMORY_CHANNELS, type MemorySaveInput } from '../../shared/memory'
 import type { ConnectionConfig } from '../connection/config'
@@ -35,7 +36,8 @@ export function startAssistant(
   }
   const push = (message: AssistantPush) => {
     if (message.type === 'index') connection.setStatus(message.index.connection)
-    liveWindow()?.webContents.send(ASSISTANT_CHANNELS.push, message)
+    const main = liveWindow()
+    broadcastToWindows(ASSISTANT_CHANNELS.push, [message], main ? main.webContents : null)
   }
   // Electron drops click handlers of notifications that were garbage collected.
   const shown = new Set<Notification>()

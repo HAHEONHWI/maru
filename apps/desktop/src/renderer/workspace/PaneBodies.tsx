@@ -22,17 +22,20 @@ import { BrowserPaneBody } from './BrowserPaneBody'
 import { NewPanePicker } from './NewPanePicker'
 import { PaneHeader } from './PaneHeader'
 import { paneAccessibleName } from './paneLabel'
+import { useClosePane, usePaneWindowMode } from './paneWindowContext'
 import type { PaneNode } from './splitTree'
 import { paneShortcutLabels } from './workspaceKeys'
 import { restoreSessionStatus } from './restoreSessionStatus'
 import {
-  closeWorkspacePane,
   consumeCloseRequest,
   replacePaneSession,
+  requestDockBack,
   requestPopOut,
   subscribeCloseRequest,
   toggleMaximize,
 } from './workspaceStore'
+
+export { PaneWindowProvider } from './paneWindowContext'
 
 type LibraryFilter = 'all' | 'media' | 'files'
 
@@ -209,6 +212,7 @@ function PaneShell({
 }) {
   const { platform } = useAssistant()
   const shortcuts = paneShortcutLabels(platform)
+  const { poppedOut, windowId } = usePaneWindowMode()
 
   useEffect(() => {
     return subscribeCloseRequest(() => {
@@ -222,6 +226,7 @@ function PaneShell({
       tabIndex={-1}
       data-kind={pane.kind}
       data-focused={focused || undefined}
+      data-popped-out={poppedOut || undefined}
       aria-label={accessibleName}
     >
       <PaneHeader
@@ -233,7 +238,10 @@ function PaneShell({
         maximized={maximized}
         maximizeShortcut={shortcuts.maximize}
         closeShortcut={shortcuts.close}
-        onPopOut={() => requestPopOut(pane.id)}
+        popOutShortcut={shortcuts.popOut}
+        poppedOut={poppedOut}
+        onPopOut={poppedOut ? undefined : () => requestPopOut(pane.id, title)}
+        onDockBack={poppedOut && windowId ? () => requestDockBack(windowId) : undefined}
         onMaximize={() => toggleMaximize(pane.id)}
         onClose={onClose}
       />
@@ -261,6 +269,7 @@ function ChatPaneBody({
       ? state.index.sessions.find((session) => session.key === state.view?.session?.key)?.title
       : null
   const title = sessionTitle || appearance.displayName || 'Chat'
+  const closePane = useClosePane(pane.id)
 
   return (
     <PaneShell
@@ -271,7 +280,7 @@ function ChatPaneBody({
       accessibleName={paneAccessibleName('chat', title)}
       secondary={appearance.displayName}
       leadingActions={<ChatLibraryMenu />}
-      onClose={() => closeWorkspacePane(pane.id)}
+      onClose={closePane}
     >
       <Conversation onOpenConnection={onOpenConnection} />
     </PaneShell>
@@ -295,6 +304,7 @@ function SessionPaneBody({
   const [findApi, setFindApi] = useState<SessionFindApi | null>(null)
   const [confirmClose, setConfirmClose] = useState(false)
   const onFindApi = useCallback((api: SessionFindApi | null) => setFindApi(api), [])
+  const closePane = useClosePane(pane.id)
 
   const isTerm = sessionRef.kind === 'term'
   const run = listing?.runs.find((candidate) => candidate.key === sessionKey)
@@ -314,7 +324,7 @@ function SessionPaneBody({
     const result = await window.maru.runs.closeTerminal(sessionKey)
     if (!result.ok) throw new Error(result.reason)
     refreshRuns()
-    closeWorkspacePane(pane.id)
+    closePane()
   }
 
   function onClose() {
@@ -323,7 +333,7 @@ function SessionPaneBody({
       return
     }
     // Run panes only detach; the background run keeps going.
-    closeWorkspacePane(pane.id)
+    closePane()
   }
 
   return (
@@ -414,6 +424,7 @@ function NewPaneBody({
   focused: boolean
   maximized: boolean
 }) {
+  const closePane = useClosePane(pane.id)
   return (
     <PaneShell
       pane={pane}
@@ -421,7 +432,7 @@ function NewPaneBody({
       maximized={maximized}
       title="New pane"
       accessibleName={paneAccessibleName('new', 'New pane')}
-      onClose={() => closeWorkspacePane(pane.id)}
+      onClose={closePane}
     >
       <NewPanePicker paneId={pane.id} />
     </PaneShell>
@@ -445,6 +456,7 @@ function ReconnectingSessionPane({
 }) {
   const isTerm = sessionRef.kind === 'term'
   const title = isTerm ? sessionRef.id : runName(sessionRef.id)
+  const closePane = useClosePane(pane.id)
   return (
     <PaneShell
       pane={pane}
@@ -453,7 +465,7 @@ function ReconnectingSessionPane({
       title={title}
       accessibleName={paneAccessibleName(isTerm ? 'terminal' : 'run', title, label)}
       secondary={<LocationBadge label={label} />}
-      onClose={() => closeWorkspacePane(pane.id)}
+      onClose={closePane}
     >
       <div className="pane-empty pane-reconnecting" role="status">
         <p className="rail-empty">Reconnecting to {label}</p>
@@ -483,6 +495,7 @@ function UnavailableSessionPane({
   const isTerm = sessionRef.kind === 'term'
   const title = isTerm ? sessionRef.id : runName(sessionRef.id)
   const location = locationLabel(listing?.locations, sessionRef.location)
+  const closePane = useClosePane(pane.id)
   const message = isTerm
     ? 'This terminal ended when Maru quit.'
     : 'This run is no longer available.'
@@ -510,7 +523,7 @@ function UnavailableSessionPane({
       title={title}
       accessibleName={paneAccessibleName(isTerm ? 'terminal' : 'run', title, location)}
       secondary={<LocationBadge label={location} />}
-      onClose={() => closeWorkspacePane(pane.id)}
+      onClose={closePane}
     >
       <div className="pane-empty pane-unavailable" role="status">
         <p className="rail-empty">{message}</p>

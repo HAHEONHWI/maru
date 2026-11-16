@@ -80,6 +80,39 @@ describe('workspace layout store', () => {
     })
   })
 
+  it('keeps main-owned popped-out windows across tree patches', async () => {
+    const file = join(dir, 'workspace-layout.json')
+    const store = createWorkspaceLayoutStore(file, (message) => logs.push(message))
+    const entry = {
+      id: 'popout-term-1',
+      pane: { type: 'pane' as const, id: 'term-1', kind: 'terminal' as const, ref: 'term/local/a' },
+      bounds: { x: 100, y: 80, width: 480, height: 320 },
+      displayId: 1,
+    }
+    await store.upsertPoppedOut(entry)
+    await store.applyPatch({
+      tree: createDefaultTree('chat-9'),
+      focusedPaneId: 'chat-9',
+      maximizedPaneId: null,
+      poppedOut: [],
+      paneZooms: {},
+    })
+    expect((await store.load()).document.poppedOut).toEqual([entry])
+    await store.updatePoppedOutBounds(
+      'popout-term-1',
+      { x: 120, y: 90, width: 500, height: 340 },
+      2,
+    )
+    expect((await store.load()).document.poppedOut[0]?.bounds).toEqual({
+      x: 120,
+      y: 90,
+      width: 500,
+      height: 340,
+    })
+    await store.removePoppedOut('popout-term-1')
+    expect((await store.load()).document.poppedOut).toEqual([])
+  })
+
   it('quarantines a corrupt file and falls back to the default', async () => {
     const file = join(dir, 'workspace-layout.json')
     await writeFile(file, '{ nope')

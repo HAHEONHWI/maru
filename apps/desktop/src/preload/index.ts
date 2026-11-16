@@ -22,6 +22,12 @@ import { CLEANUP_CHANNEL, type CleanupApi } from '../shared/cleanup'
 import { RUNS_CHANNEL, type RunsApi, type SessionKey } from '../shared/runs'
 import { UPDATER_CHANNELS, type UpdaterApi, type UpdaterSnapshot } from '../shared/updater'
 import {
+  PANE_WINDOW_CHANNELS,
+  type PaneWindowOpenInput,
+  type PaneWindowsApi,
+} from '../shared/pane-windows'
+import type { PaneNode } from '../shared/workspace-layout'
+import {
   WORKSPACE_LAYOUT_CHANNELS,
   type WorkspaceLayoutApi,
   type WorkspaceLayoutDocument,
@@ -136,6 +142,26 @@ const workspaceLayout: WorkspaceLayoutApi = {
     ipcRenderer.invoke(WORKSPACE_LAYOUT_CHANNELS.set, patch),
 }
 
+const paneWindows: PaneWindowsApi = {
+  open: (input: PaneWindowOpenInput) => ipcRenderer.invoke(PANE_WINDOW_CHANNELS.open, input),
+  dock: (id: string) => ipcRenderer.invoke(PANE_WINDOW_CHANNELS.dock, id),
+  closePane: (id: string) => ipcRenderer.invoke(PANE_WINDOW_CHANNELS.closePane, id),
+  onDockRequest: (listener) => {
+    const forward = (_event: IpcRendererEvent, pane: PaneNode) => listener(pane)
+    ipcRenderer.on(PANE_WINDOW_CHANNELS.dockRequest, forward)
+    return () => {
+      ipcRenderer.removeListener(PANE_WINDOW_CHANNELS.dockRequest, forward)
+    }
+  },
+  onClosedPane: (listener) => {
+    const forward = (_event: IpcRendererEvent, paneId: string) => listener(paneId)
+    ipcRenderer.on(PANE_WINDOW_CHANNELS.closedPane, forward)
+    return () => {
+      ipcRenderer.removeListener(PANE_WINDOW_CHANNELS.closedPane, forward)
+    }
+  },
+}
+
 function listen<T>(channel: string, listener: (value: T) => void): () => void {
   const forward = (_event: IpcRendererEvent, value: T) => listener(value)
   ipcRenderer.on(channel, forward)
@@ -183,6 +209,7 @@ const bridge: MaruBridge = {
   agentAppearance,
   cleanup,
   workspaceLayout,
+  paneWindows,
   browser,
   updater,
   approvals: {

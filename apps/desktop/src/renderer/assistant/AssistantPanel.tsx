@@ -14,7 +14,11 @@ import {
   type AssistantEnvironment,
 } from './context'
 import { Workspace } from '../workspace/Workspace'
-import { flushWorkspaceLayout, startWorkspacePersistence } from '../workspace/workspaceStore'
+import {
+  flushWorkspaceLayout,
+  startPaneWindows,
+  startWorkspacePersistence,
+} from '../workspace/workspaceStore'
 import { RIGHT_RAIL_WIDTH, SIDEBAR_WIDTH } from './panelWidths'
 import { RightRail } from './RightRail'
 import { agentAppearanceStore } from './agentAppearance'
@@ -64,8 +68,10 @@ function Panel() {
   useEffect(() => {
     if (!workspaceLayout) return
     let cancelled = false
+    let stopPaneWindows = () => {}
     void startWorkspacePersistence(workspaceLayout).then(() => {
       if (cancelled) return
+      if (window.maru?.paneWindows) stopPaneWindows = startPaneWindows(window.maru.paneWindows)
     })
     const onHide = () => {
       void flushWorkspaceLayout()
@@ -73,6 +79,7 @@ function Panel() {
     window.addEventListener('pagehide', onHide)
     return () => {
       cancelled = true
+      stopPaneWindows()
       window.removeEventListener('pagehide', onHide)
       void flushWorkspaceLayout()
     }
@@ -184,7 +191,7 @@ function Panel() {
           />
         </div>
         {overlay.kind === 'palette' && (
-          <CommandPalette onClose={close} onNewChat={newChat} onOpenSettings={openSettings} />
+          <CommandPalette onClose={close} onOpenSettings={openSettings} />
         )}
         {overlay.kind === 'settings' && (
           <Suspense fallback={null}>
