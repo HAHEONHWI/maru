@@ -2,7 +2,7 @@
 
 - 상태: draft
 - 마일스톤: M1 (Grok Bot 대체)
-- 이슈: #7, #54 (원격 실행), #102 (이 Mac과 원격을 함께)
+- 이슈: #7, #54 (원격 실행), #102 (이 Mac과 원격을 함께), #127 (대시로 시작하는 프롬프트), #128 (launch timeout 정리)
 - 관련: 스펙 [0001](0001-assistant-panel.md)·[0003](0003-approvals-and-safety.md)·[0004](0004-memory-and-profile.md)
 
 ## 목표
@@ -160,6 +160,8 @@
 - 실행 탭의 "New run"은 프롬프트, 엔진(Claude Code `claude`, Cursor CLI `cursor-agent`), 폴더, 위치를 받아요. 위치에 무엇이 깔려 있는지 먼저 물어보고(`command -v`), 없는 CLI는 고를 수 없게 하고 이유를 적어요. tmux가 없으면 시작할 수 없어요.
 - 시작하면 POSIX `sh` 스크립트 하나가 위 실행 디렉터리(`started_at`, `meta.txt`, `prompt.txt`, `tmux_target`, `run.sh`)를 만들고, 그 위치의 실행 세션에 창을 열어 에이전트를 띄워요. 이 컴퓨터와 ssh에 같은 스크립트를 써요. 키는 `<YYYYMMDD-HHMM>-<프롬프트 앞 단어>`이고, 이미 있으면 `-2`, `-3`을 붙여요.
 - 창은 `pipe-pane`이 붙을 때까지 tmux `wait-for` 채널에서 기다려서, `tty.log`에 첫 바이트부터 남아요. `run.sh`는 에이전트가 끝나면 `exit_code`와 `ended_at`을 써요.
+- 에이전트 CLI에는 프롬프트를 `--` 뒤에 넘겨요. `claude`와 `cursor-agent` 모두 앞이 `-`인 인자를 옵션으로 보므로, `--` 없이 넘기면 실행이 바로 실패해요.
+- 런처가 창을 연 뒤 15초 exec 제한이나 오류로 끊기면, 스크립트 trap과 Desktop의 `abandonLaunch`가 `wait-for` 채널을 깨우고 그 창을 지워요. SIGKILL에는 trap이 안 돌아가서, 런처는 창을 연 직후 `W <key>`를 찍고 실패 시 그 키로 정리해요.
 - 프롬프트 끝에는 실행 폴더와 "끝나면 `result.md`(15줄 이내)를 쓰고 `.done`을 만들라"는 안내를 붙여요.
 - 시작한 실행은 바로 목록에 나오고, 보기(watching)로 열려서 Take control로 조종할 수 있어요.
 

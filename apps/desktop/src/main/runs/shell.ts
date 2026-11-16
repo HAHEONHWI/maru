@@ -1,7 +1,8 @@
 import { spawn } from 'node:child_process'
 
 export type ShellResult =
-  { readonly ok: true; readonly stdout: string } | { readonly ok: false; readonly problem: string }
+  | { readonly ok: true; readonly stdout: string }
+  | { readonly ok: false; readonly problem: string; readonly stdout: string }
 
 /** Runs one shell command on a location; `stdin` is often the script itself. */
 export type ShellExec = (command: string, stdin?: string) => Promise<ShellResult>
@@ -29,7 +30,7 @@ export function createLocalExec(env: NodeJS.ProcessEnv, timeoutMs = 15_000): She
       child.stderr.resume()
       child.on('error', () => {
         clearTimeout(timer)
-        resolve({ ok: false, problem: 'Could not start a shell on this computer.' })
+        resolve({ ok: false, problem: 'Could not start a shell on this computer.', stdout })
       })
       child.on('close', (code) => {
         clearTimeout(timer)
@@ -40,6 +41,7 @@ export function createLocalExec(env: NodeJS.ProcessEnv, timeoutMs = 15_000): She
             problem: timedOut
               ? 'A command on this computer timed out.'
               : `A command on this computer failed (exit ${code}).`,
+            stdout,
           })
       })
       child.stdin.on('error', () => {})

@@ -82,7 +82,11 @@ export function createSshExec(target: SshTarget, timeoutMs = 15_000): ShellExec 
       child.stderr.setEncoding('utf8').on('data', (chunk: string) => (stderr += chunk))
       child.on('error', () => {
         clearTimeout(timer)
-        resolve({ ok: false, problem: 'Could not start ssh. Is OpenSSH installed?' })
+        resolve({
+          ok: false,
+          problem: 'Could not start ssh. Is OpenSSH installed?',
+          stdout,
+        })
       })
       child.on('close', (code) => {
         clearTimeout(timer)
@@ -91,6 +95,7 @@ export function createSshExec(target: SshTarget, timeoutMs = 15_000): ShellExec 
           resolve({
             ok: false,
             problem: describeSshFailure(target.host, timedOut ? null : code, stderr),
+            stdout,
           })
       })
       child.stdin.on('error', () => {})
