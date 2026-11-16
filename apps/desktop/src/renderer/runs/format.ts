@@ -1,4 +1,4 @@
-import type { RunEngine, RunState, RunSummary } from '../../shared/runs'
+import type { LocationId, LocationView, RunEngine, RunState, RunSummary } from '../../shared/runs'
 
 export const STATE_LABEL: Record<RunState, string> = {
   running: 'Running',
@@ -38,4 +38,15 @@ export function runElapsed(run: RunSummary, now: number): number | null {
 
 export function runDetail(run: RunSummary): string | null {
   return run.state === 'running' ? run.lastLine : (run.resultFirstLine ?? run.lastLine)
+}
+
+/** Falls back to the host while a listing that names the location has not arrived. */
+export function locationLabel(
+  locations: readonly LocationView[] | undefined,
+  id: LocationId,
+): string {
+  return (
+    locations?.find((location) => location.id === id)?.label ??
+    (id.startsWith('ssh:') ? id.slice('ssh:'.length) : 'This computer')
+  )
 }

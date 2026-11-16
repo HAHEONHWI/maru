@@ -6,6 +6,7 @@ import { NO_OVERRIDES, type ControlsView } from '../../shared/session-settings'
 import { AssistantContext } from './context'
 import { chatDefaultsStore } from './settings'
 import { SettingsModal } from './SettingsModal'
+import type { SettingsSection } from './Sidebar'
 import { createAssistantStore } from './store'
 import { UiProvider } from './ui'
 
@@ -76,7 +77,10 @@ function api(scopes: string[]): AssistantApi {
   }
 }
 
-async function renderSettings(scopes = ['operator.read', 'operator.write']) {
+async function renderSettings(
+  scopes = ['operator.read', 'operator.write'],
+  section: SettingsSection = 'general',
+) {
   const store = createAssistantStore(api(scopes))
   store.start()
   render(
@@ -92,7 +96,7 @@ async function renderSettings(scopes = ['operator.read', 'operator.write']) {
     >
       <UiProvider container={null}>
         <SettingsModal
-          section="general"
+          section={section}
           versions={null}
           connection={null}
           onSectionChange={vi.fn()}
@@ -168,5 +172,12 @@ describe('SettingsModal', () => {
     expect(chatDefaultsStore.get().permissionMode).toBeNull()
     fireEvent.click(screen.getByRole('button', { name: 'Allow full access' }))
     expect(chatDefaultsStore.get().permissionMode).toBe('full')
+  })
+
+  it('lists Workspaces among the sections and explains it needs the desktop app', async () => {
+    await renderSettings(undefined, 'workspaces')
+
+    expect(screen.getByRole('tab', { name: 'Workspaces', selected: true })).toBeTruthy()
+    expect(screen.getByText('Workspaces need the desktop app.')).toBeTruthy()
   })
 })

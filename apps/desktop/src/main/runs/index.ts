@@ -1,31 +1,60 @@
 import { app, clipboard, ipcMain, type BrowserWindow } from 'electron'
 import { spawn } from 'node-pty'
 import { mkdirSync } from 'node:fs'
+import { hostname } from 'node:os'
 import { join } from 'node:path'
 import { createRunsAudit } from './audit'
 import { registerRunsIpc } from './ipc'
-import { createRunsSettingsStore } from './settings'
+import { resolveLoginPath } from './login-env'
+import { nodeStatusFrom, nodeStatusProblem } from './node-status'
+import { createWorkspacesStore } from './settings'
+import { createLocalExec } from './shell'
 import { createLocalSource, createSshSource } from './source'
 import { createTmux } from './tmux'
 
-export function registerRuns(window: BrowserWindow): () => void {
+export interface RunsHost {
+  /** The Gateway's `node.list`, from the assistant connection. */
+  readonly listNodes: () => Promise<unknown>
+}
+
+export function registerRuns(window: BrowserWindow, host: RunsHost): () => void {
   const userData = app.getPath('userData')
   const socketDir = join(userData, 'ssh')
   mkdirSync(socketDir, { recursive: true, mode: 0o700 })
+  // tmux and the agent CLIs live on the login PATH, which a Dock launch lacks.
+  const env: NodeJS.ProcessEnv = { ...process.env }
+  const ready = resolveLoginPath(process.env).then((path) => (env['PATH'] = path))
+  const tmux = createTmux(env)
+  const exec = createLocalExec(env)
   return registerRunsIpc({
     window,
     deps: {
       ipcMain,
       clipboard,
-      settings: createRunsSettingsStore(join(userData, 'runs-settings.json'), process.env),
-      createSource: (settings) =>
-        settings.kind === 'ssh'
-          ? createSshSource(settings, socketDir)
-          : createLocalSource(settings, createTmux()),
+      settings: createWorkspacesStore(
+        {
+          settings: join(userData, 'workspaces.json'),
+          legacy: join(userData, 'runs-settings.json'),
+          recent: join(userData, 'workspaces-recent.json'),
+        },
+        process.env,
+      ),
+      createSources: (settings) => [
+        createLocalSource(settings.local, { tmux, exec, shell: process.env['SHELL'] }),
+        ...settings.remotes.map((remote) => createSshSource(remote, socketDir)),
+      ],
       spawnPty: spawn,
       audit: createRunsAudit(join(userData, 'audit', 'runs.jsonl')),
-      env: process.env,
+      env,
+      ready,
       pid: process.pid,
+      nodeStatus: async () => {
+        try {
+          return nodeStatusFrom(await host.listNodes(), hostname())
+        } catch (error) {
+          return nodeStatusProblem(error)
+        }
+      },
     },
   })
 }

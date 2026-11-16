@@ -1,7 +1,7 @@
 import { posix } from 'node:path'
 import { parseRunId, type RunId } from '../../shared/runs'
 import { byStart, toRunRecord, type RunFiles, type RunRecord } from './discovery'
-import { shellQuote } from './ssh'
+import { shellQuote } from './shell'
 import { windowKey } from './tmux-target'
 import { lastLine, screenLastLine } from './tty-log'
 
@@ -16,7 +16,7 @@ const RESULT_LINE_BYTES = 400
 const TAIL_BYTES = 2048
 const SCREEN_LINES = 15
 const TEXT_FILES = ['started_at', 'ended_at', 'exit_code', 'tmux_target', 'meta.txt']
-const MARKERS = ['.done', '.stopped', '.reported']
+const MARKERS = ['.done', '.stopped', '.reported', 'run.sh']
 
 /** `~/x` becomes `"$HOME"/'x'` so the remote shell expands only the home. */
 export function remotePath(path: string): string {
@@ -112,6 +112,7 @@ function toFiles(draft: Draft): RunFiles {
     done: draft.markers.has('.done'),
     stopped: draft.markers.has('.stopped'),
     reported: draft.markers.has('.reported'),
+    hasRunScript: draft.markers.has('run.sh'),
     ttyModifiedAt: time('tty.log'),
     lastLine:
       (draft.screen === null ? null : screenLastLine(decode(draft.screen))) ??

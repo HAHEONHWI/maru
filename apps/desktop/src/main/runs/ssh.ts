@@ -1,6 +1,7 @@
 import { spawn } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { join } from 'node:path'
+import { shellJoin, type ShellExec } from './shell'
 import type { Tmux } from './tmux'
 
 /** One ssh destination. Every process Maru starts for it shares one master connection. */
@@ -14,14 +15,6 @@ export interface SshTarget {
 const SOCKET_PATH_MAX = 80
 const CONNECT_TIMEOUT_S = 8
 const PERSIST_S = 120
-
-export function shellQuote(value: string): string {
-  return /^[A-Za-z0-9._/=:@%+-]+$/.test(value) ? value : `'${value.replaceAll("'", `'\\''`)}'`
-}
-
-export function shellJoin(args: readonly string[]): string {
-  return args.map(shellQuote).join(' ')
-}
 
 /** BatchMode: a missing key fails fast instead of waiting on a prompt nobody can see. */
 export function sshOptions(target: SshTarget): string[] {
@@ -42,9 +35,6 @@ export function sshOptions(target: SshTarget): string[] {
     ...multiplex,
   ].flatMap((option) => ['-o', option])
 }
-
-export type SshResult =
-  { readonly ok: true; readonly stdout: string } | { readonly ok: false; readonly problem: string }
 
 /** ssh exits 255 for its own failures; anything else came from the remote command. */
 export function describeSshFailure(host: string, code: number | null, stderr: string): string {
@@ -74,10 +64,8 @@ export function describeSshFailure(host: string, code: number | null, stderr: st
   return `ssh to ${host} failed.`
 }
 
-export type SshExec = (command: string, stdin?: string) => Promise<SshResult>
-
 /** Runs one remote shell command. The remote login shell parses `command`. */
-export function createSshExec(target: SshTarget, timeoutMs = 15_000): SshExec {
+export function createSshExec(target: SshTarget, timeoutMs = 15_000): ShellExec {
   return (command, stdin) =>
     new Promise((resolve) => {
       const child = spawn('ssh', [...sshOptions(target), target.host, command], {
@@ -110,7 +98,7 @@ export function createSshExec(target: SshTarget, timeoutMs = 15_000): SshExec {
     })
 }
 
-export function sshTmux(exec: SshExec): Tmux {
+export function sshTmux(exec: ShellExec): Tmux {
   return async (args) => {
     const result = await exec(shellJoin(['tmux', ...args]))
     return result.ok ? result : { ok: false }

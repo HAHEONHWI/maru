@@ -1,6 +1,7 @@
 import { execFile } from 'node:child_process'
 import { describe, expect, it } from 'vitest'
-import { describeSshFailure, shellJoin, sshOptions, sshPtyCommand } from './ssh'
+import { shellJoin } from './shell'
+import { describeSshFailure, sshOptions, sshPtyCommand } from './ssh'
 
 const echoed = (command: string) =>
   new Promise<string>((resolve, reject) =>

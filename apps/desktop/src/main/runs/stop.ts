@@ -1,4 +1,4 @@
-import type { RunId, StopResult } from '../../shared/runs'
+import { sessionKey, type StopResult } from '../../shared/runs'
 import type { RunsAudit } from './audit'
 import type { RunRecord } from './discovery'
 import type { RunsSource } from './source'
@@ -13,7 +13,7 @@ interface StopDeps {
 
 /** Spec 0005 stop. Concurrent stops of one run share one attempt. */
 export function createStopper({ audit, graceMs = STOP_GRACE_MS }: StopDeps) {
-  const inFlight = new Map<RunId, Promise<StopResult>>()
+  const inFlight = new Map<string, Promise<StopResult>>()
 
   async function stop(source: RunsSource, run: RunRecord): Promise<StopResult> {
     const { target, summary } = run
@@ -21,8 +21,10 @@ export function createStopper({ audit, graceMs = STOP_GRACE_MS }: StopDeps) {
       return { ok: false, reason: 'This run is not running.' }
     }
     await source.markStopped(run)
-    const close = source.closeWindowAfterStop
-    void audit({ action: 'stop', runId: summary.id, detail: { graceMs: close ? graceMs : 0 } })
+    // A run Maru launched owns its window on any machine; an ssh window may keep a shell.
+    const close = source.closeWindowAfterStop || run.ownsWindow
+    const key = sessionKey({ kind: 'run', location: source.location.id, id: summary.id })
+    void audit({ action: 'stop', key, detail: { graceMs: close ? graceMs : 0 } })
     // ended_at stays the wrapper's to write: it alone observes the process exit.
     await source.tmux(['send-keys', '-t', windowArg(target), 'C-c'])
     if (!close) return { ok: true }
@@ -34,7 +36,7 @@ export function createStopper({ audit, graceMs = STOP_GRACE_MS }: StopDeps) {
   }
 
   return (source: RunsSource, run: RunRecord): Promise<StopResult> => {
-    const id = run.summary.id
+    const id = sessionKey({ kind: 'run', location: source.location.id, id: run.summary.id })
     const pending = inFlight.get(id)
     if (pending) return pending
     const attempt = stop(source, run).finally(() => inFlight.delete(id))

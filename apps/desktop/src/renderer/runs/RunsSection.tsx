@@ -1,9 +1,16 @@
 import { useId } from 'react'
-import type { RunEngine, RunId, RunState, RunSummary } from '../../shared/runs'
+import type {
+  LocatedRun,
+  LocationListing,
+  RunEngine,
+  RunState,
+  SessionKey,
+} from '../../shared/runs'
 import {
   ENGINE_LABEL,
   formatAgo,
   formatDuration,
+  locationLabel,
   runDetail,
   runElapsed,
   STATE_LABEL,
@@ -17,22 +24,39 @@ export function RunStateDot({ state }: { state: RunState }) {
 export function EngineBadge({ engine }: { engine: RunEngine | null }) {
   if (!engine) return null
   return (
-    <span className="runs-engine" data-engine={engine}>
+    <span className="runs-badge" data-engine={engine}>
       {ENGINE_LABEL[engine]}
     </span>
   )
 }
 
+export function LocationBadge({ label }: { label: string }) {
+  return <span className="runs-badge runs-location">{label}</span>
+}
+
+/** Only locations that could not be read, so a healthy setup stays quiet. */
+export function LocationProblems({ locations }: { locations: readonly LocationListing[] }) {
+  return locations
+    .filter((location) => location.problem)
+    .map((location) => (
+      <p key={location.id} className="runs-problem" role="alert">
+        {location.label}: {location.problem}
+      </p>
+    ))
+}
+
 function RunRow({
   run,
+  location,
   now,
   selected,
   onOpen,
 }: {
-  run: RunSummary
+  run: LocatedRun
+  location: string
   now: number
   selected: boolean
-  onOpen?: (id: RunId) => void
+  onOpen?: (key: SessionKey) => void
 }) {
   const elapsed = runElapsed(run, now)
   const detail = runDetail(run)
@@ -42,7 +66,7 @@ function RunRow({
         type="button"
         className="runs-row"
         aria-current={selected ? 'true' : undefined}
-        onClick={() => onOpen?.(run.id)}
+        onClick={() => onOpen?.(run.key)}
       >
         <span className="runs-row-head">
           <RunStateDot state={run.state} />
@@ -56,7 +80,10 @@ function RunRow({
         <span className="runs-row-meta">
           {STATE_LABEL[run.state]}
           {run.lastActivityAt !== null && ` · ${formatAgo(run.lastActivityAt, now)}`}
-          <EngineBadge engine={run.engine} />
+          <span className="runs-badges">
+            <EngineBadge engine={run.engine} />
+            <LocationBadge label={location} />
+          </span>
         </span>
         {detail && <span className="runs-row-detail">{detail}</span>}
       </button>
@@ -65,34 +92,27 @@ function RunRow({
 }
 
 /** Running runs first, then the rest newest first, as the main process sorted them. */
-function byActivity(runs: readonly RunSummary[]): RunSummary[] {
+function byActivity(runs: readonly LocatedRun[]): LocatedRun[] {
   return [...runs].sort((a, b) => Number(b.state === 'running') - Number(a.state === 'running'))
 }
 
 export function RunsList({
   onOpen,
-  selectedId,
+  selectedKey,
   limit,
 }: {
-  onOpen?: (id: RunId) => void
-  selectedId?: RunId | null
+  onOpen?: (key: SessionKey) => void
+  selectedKey?: SessionKey | null
   limit?: number
 }) {
-  const { runs, source, problem, error } = useRuns()
+  const { listing, error } = useRuns()
   const now = useNow(1000)
+  const runs = listing?.runs ?? null
   const shown = runs && (limit === undefined ? runs : byActivity(runs).slice(0, limit))
+  const anyProblem = listing?.locations.some((location) => location.problem) ?? false
   return (
     <>
-      {source && (
-        <p className="runs-source">
-          {source.kind === 'ssh' ? `On ${source.label} over ssh` : 'On this computer'}
-        </p>
-      )}
-      {problem && (
-        <p className="runs-problem" role="alert">
-          {problem}
-        </p>
-      )}
+      {listing && <LocationProblems locations={listing.locations} />}
       {error && (
         <p className="runs-note" role="status">
           Could not read the runs. Retrying.
@@ -101,15 +121,16 @@ export function RunsList({
       {shown === null ? (
         <p className="runs-note">Loading runs…</p>
       ) : shown.length === 0 ? (
-        !problem && <p className="runs-note">No background runs yet.</p>
+        !anyProblem && <p className="runs-note">No background runs yet.</p>
       ) : (
         <ul className="runs-list">
           {shown.map((run) => (
             <RunRow
-              key={run.id}
+              key={run.key}
               run={run}
+              location={locationLabel(listing?.locations, run.location)}
               now={now}
-              selected={run.id === selectedId}
+              selected={run.key === selectedKey}
               onOpen={onOpen}
             />
           ))}
@@ -121,10 +142,10 @@ export function RunsList({
 
 export function RunsSection({
   onOpen,
-  selectedId,
+  selectedKey,
 }: {
-  onOpen?: (id: RunId) => void
-  selectedId?: RunId | null
+  onOpen?: (key: SessionKey) => void
+  selectedKey?: SessionKey | null
 }) {
   const headingId = useId()
   return (
@@ -132,7 +153,7 @@ export function RunsSection({
       <h2 id={headingId} className="runs-section-title">
         Background runs
       </h2>
-      <RunsList onOpen={onOpen} selectedId={selectedId} />
+      <RunsList onOpen={onOpen} selectedKey={selectedKey} />
     </section>
   )
 }

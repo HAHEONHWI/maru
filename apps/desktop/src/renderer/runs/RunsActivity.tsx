@@ -1,11 +1,11 @@
-import type { RunId } from '../../shared/runs'
+import type { SessionKey } from '../../shared/runs'
 import { RunsList } from './RunsSection'
-import { setOpenRun } from './useRuns'
+import { setOpenSession } from './useRuns'
 
 const ACTIVITY_RUNS = 6
 
 /** The Activity tab's background runs: running first. Opening one shows its terminal. */
-export function RunsActivity({ onOpenRun }: { onOpenRun: (id: RunId) => void }) {
+export function RunsActivity({ onOpenRun }: { onOpenRun: (key: SessionKey) => void }) {
   if (!window.maru?.runs) {
     return <p className="runs-note">Background runs need the desktop app.</p>
   }
@@ -13,9 +13,9 @@ export function RunsActivity({ onOpenRun }: { onOpenRun: (id: RunId) => void }) 
     <div className="runs-section runs-activity">
       <RunsList
         limit={ACTIVITY_RUNS}
-        onOpen={(id) => {
-          setOpenRun(id)
-          onOpenRun(id)
+        onOpen={(key) => {
+          setOpenSession(key)
+          onOpenRun(key)
         }}
       />
     </div>
