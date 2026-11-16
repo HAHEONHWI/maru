@@ -47,25 +47,23 @@ describe('wireGuest', () => {
     const sendToHost = vi.fn()
     const host = { isDestroyed: () => false }
     type OpenHandler = (details: { url: string }) => { action: string }
-    let openHandler: OpenHandler | null = null
+    const setWindowOpenHandler = vi.fn<(handler: OpenHandler) => void>()
     const guest = {
       id: 42,
       hostWebContents: host,
-      setWindowOpenHandler: (handler: OpenHandler) => {
-        openHandler = handler
-      },
+      setWindowOpenHandler,
       on: vi.fn(),
     }
     wireGuest(guest as never, { sendToHost }, 'linux')
-    expect(openHandler).not.toBeNull()
-    if (!openHandler) throw new Error('expected window open handler')
-    expect(openHandler({ url: 'https://example.com/' })).toEqual({ action: 'deny' })
+    const openHandler = setWindowOpenHandler.mock.calls[0]?.[0]
+    expect(openHandler).toBeTypeOf('function')
+    expect(openHandler?.({ url: 'https://example.com/' })).toEqual({ action: 'deny' })
     expect(sendToHost).toHaveBeenCalledWith(host, 'browser:open-url', {
       url: 'https://example.com/',
       guestWebContentsId: 42,
     })
     sendToHost.mockClear()
-    expect(openHandler({ url: 'javascript:alert(1)' })).toEqual({ action: 'deny' })
+    expect(openHandler?.({ url: 'javascript:alert(1)' })).toEqual({ action: 'deny' })
     expect(sendToHost).not.toHaveBeenCalled()
   })
 })
