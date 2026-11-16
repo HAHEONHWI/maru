@@ -2,6 +2,7 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import {
   cycleWorkspaceRegion,
+  focusPaneContent,
   focusWorkspaceRegion,
   listWorkspaceRegions,
 } from './focusPaneContent'
@@ -39,5 +40,33 @@ describe('workspace regions', () => {
     expect(document.activeElement?.id).toBe('rail')
     expect(cycleWorkspaceRegion()).toBe('sidebar')
     expect(document.activeElement?.id).toBe('side')
+  })
+})
+
+describe('focusPaneContent browser', () => {
+  it('focuses the address on an empty browser pane', () => {
+    document.body.innerHTML = `
+      <div data-pane-id="b1">
+        <section class="workspace-pane">
+          <div class="browser-view" tabindex="-1">
+            <input class="browser-view-address" aria-label="Address" value="" />
+          </div>
+        </section>
+      </div>
+    `
+    focusPaneContent('b1', 'browser')
+    expect(document.activeElement?.classList.contains('browser-view-address')).toBe(true)
+  })
+
+  it('focuses the first new-pane option', () => {
+    document.body.innerHTML = `
+      <div data-pane-id="n1">
+        <section class="workspace-pane">
+          <button type="button" class="pane-new-option" id="opt">Chat</button>
+        </section>
+      </div>
+    `
+    focusPaneContent('n1', 'new')
+    expect(document.activeElement?.id).toBe('opt')
   })
 })

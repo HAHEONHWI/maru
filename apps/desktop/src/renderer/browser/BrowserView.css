@@ -128,13 +128,16 @@
   background: var(--surface-sunken);
 }
 
+.browser-view-guest-slot,
 .browser-view-guest {
   display: flex;
   width: 100%;
   height: 100%;
   border: none;
+  min-height: 0;
 }
 
+.browser-view[data-passthrough='true'] .browser-view-guest-slot,
 .browser-view[data-passthrough='true'] .browser-view-guest {
   pointer-events: none;
 }

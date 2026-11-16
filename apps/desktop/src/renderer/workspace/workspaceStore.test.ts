@@ -8,6 +8,7 @@ import {
 import { createPane, findPane, isPane, isSplit, listPanes, splitPane } from './splitTree'
 import {
   closeWorkspacePane,
+  fillNewPaneAsBrowser,
   flushWorkspaceLayout,
   focusNeighborPane,
   focusPane,
@@ -15,6 +16,7 @@ import {
   hydrateWorkspace,
   moveFocusedPane,
   openSessionInPane,
+  openUrlInPane,
   replacePaneSession,
   resetWorkspaceState,
   splitFocusedPane,
@@ -224,5 +226,48 @@ describe('paneAccessibleName', () => {
   it('includes kind, title, and location for terminals', () => {
     expect(paneAccessibleName('terminal', 'dev', 'test-box')).toBe('Terminal: dev, test-box')
     expect(paneAccessibleName('chat', 'Notes')).toBe('Chat: Notes')
+  })
+})
+
+describe('openUrlInPane', () => {
+  it('splits a browser pane to the right of the focused pane', () => {
+    openUrlInPane('https://example.com/docs')
+    const state = getWorkspaceState()
+    expect(isSplit(state.tree)).toBe(true)
+    const browser = listPanes(state.tree).find((pane) => pane.kind === 'browser')
+    expect(browser?.ref).toBe('https://example.com/docs')
+    expect(state.focusedPaneId).toBe(browser?.id)
+  })
+
+  it('fills a new-pane picker instead of splitting again', () => {
+    const newId = splitFocusedPane('row')
+    expect(newId).toBeTruthy()
+    if (!newId) throw new Error('expected new pane')
+    openUrlInPane('example.com')
+    const pane = findPane(getWorkspaceState().tree, newId)
+    expect(pane).toMatchObject({ kind: 'browser', ref: 'https://example.com/' })
+    expect(listPanes(getWorkspaceState().tree)).toHaveLength(2)
+  })
+
+  it('opens window.open targets in a new pane beside the source', () => {
+    openUrlInPane('https://example.com/')
+    const source = listPanes(getWorkspaceState().tree).find((pane) => pane.kind === 'browser')
+    expect(source).toBeTruthy()
+    if (!source) throw new Error('expected browser')
+    openUrlInPane('https://example.com/popup', { fromPaneId: source.id })
+    const browsers = listPanes(getWorkspaceState().tree).filter((pane) => pane.kind === 'browser')
+    expect(browsers).toHaveLength(2)
+    expect(browsers.some((pane) => pane.ref === 'https://example.com/popup')).toBe(true)
+  })
+
+  it('turns Open URL on a new pane into an empty browser', () => {
+    const newId = splitFocusedPane('row')
+    expect(newId).toBeTruthy()
+    if (!newId) throw new Error('expected new pane')
+    fillNewPaneAsBrowser(newId)
+    expect(findPane(getWorkspaceState().tree, newId)).toMatchObject({
+      kind: 'browser',
+      ref: null,
+    })
   })
 })
