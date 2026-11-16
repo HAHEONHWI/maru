@@ -91,7 +91,7 @@ All names and content in the shots are synthetic.
 - Right: icon buttons that appear on pane hover or when focus is inside the pane, and stay hidden otherwise. Terminal and run: Find, Pop out, Maximize, Close. Chat: Library (files in this chat), Pop out, Maximize, Close. In a popped-out window, Pop out becomes Dock back and Maximize is hidden. Each icon has a tooltip and an accessible name.
 - The focused pane's header text is full contrast and its outline is `--border-strong`. Others use muted text and `--border`. The keyboard focus ring stays the accent ring.
 - Between panes, a separator reuses the panel resize handle: drag, arrow keys move by 2% of the parent, double-click splits evenly. Horizontal and vertical orientations.
-- Run pane: a floating pill centered near the bottom reads "Watching" with an eye icon and a high-contrast "Take control" button. In control it reads "You have control" with "Release". It replaces the M1 toolbar toggle; behavior and audit log stay as in spec 0005.
+- Run pane: a floating pill centered near the bottom reads "Watching" with an eye icon and a high-contrast "Take control" button. In control it reads "You have control" with "Release". In a narrow pane it keeps the eye and shortens the action (for example "Control") while the accessible name stays the full phrase. It replaces the M1 toolbar toggle; behavior and audit log stay as in spec 0005.
 - Find box (⌘F in a terminal or run pane): a small field at the top right of the pane with "n / m", previous, next, and close. Enter and Shift+Enter step, Esc closes and returns focus to the terminal. It searches the scrollback our own code reads, since ghostty-web has no search addon (ADR 0005, #122).
 
 ## Browser pane
