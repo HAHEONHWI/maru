@@ -1,7 +1,7 @@
 import { posix } from 'node:path'
 import { parseRunId, type RunId } from '../../shared/runs'
 import { byStart, toRunRecord, type RunFiles, type RunRecord } from './discovery'
-import { shellQuote } from './ssh'
+import { shellQuote } from './shell'
 import { windowKey } from './tmux-target'
 import { lastLine, screenLastLine } from './tty-log'
 
