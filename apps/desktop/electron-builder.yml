@@ -19,12 +19,22 @@ extraResources:
   - from: ../../THIRD_PARTY_NOTICES.md
     to: THIRD_PARTY_NOTICES.md
 
+# Writes app-update.yml into the package and emits latest-*.yml + blockmaps.
+# CI uploads those with gh release upload (--publish never); do not put tokens here.
+publish:
+  provider: github
+  owner: chaeyn
+  repo: maru
+  private: true
+  releaseType: release
+
 mac:
   category: public.app-category.productivity
   target:
     - target: dmg
       arch:
         - arm64
+    # zip is required for mac auto-update (Squirrel.Mac / latest-mac.yml).
     - target: zip
       arch:
         - arm64

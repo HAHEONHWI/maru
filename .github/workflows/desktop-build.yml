@@ -95,6 +95,9 @@ jobs:
           STABLE_DIR="apps/desktop/release/stable"
           mkdir -p "${STABLE_DIR}"
           DMG="$(ls apps/desktop/release/*.dmg | head -n 1)"
+          ZIP="$(ls apps/desktop/release/*.zip | head -n 1)"
+          test -f apps/desktop/release/latest-mac.yml
+          test -n "${ZIP}"
           cp "${DMG}" "${STABLE_DIR}/Maru-mac-arm64.dmg"
           (
             cd "${STABLE_DIR}"
@@ -103,6 +106,8 @@ jobs:
           echo "Stable mac artifact:"
           ls -la "${STABLE_DIR}/Maru-mac-arm64.dmg" "${STABLE_DIR}/Maru-mac-arm64.dmg.sha256"
           cat "${STABLE_DIR}/Maru-mac-arm64.dmg.sha256"
+          echo "Updater metadata:"
+          ls -la apps/desktop/release/latest-mac.yml apps/desktop/release/*.zip apps/desktop/release/*.blockmap
       - name: Upload mac artifacts
         uses: actions/upload-artifact@v5
         with:
@@ -110,6 +115,8 @@ jobs:
           path: |
             apps/desktop/release/*.dmg
             apps/desktop/release/*.zip
+            apps/desktop/release/*.blockmap
+            apps/desktop/release/latest-mac.yml
             apps/desktop/release/stable/Maru-mac-arm64.dmg
             apps/desktop/release/stable/Maru-mac-arm64.dmg.sha256
           if-no-files-found: error
@@ -123,6 +130,8 @@ jobs:
           files=(
             apps/desktop/release/*.dmg
             apps/desktop/release/*.zip
+            apps/desktop/release/*.blockmap
+            apps/desktop/release/latest-mac.yml
             apps/desktop/release/stable/Maru-mac-arm64.dmg
             apps/desktop/release/stable/Maru-mac-arm64.dmg.sha256
           )
@@ -146,6 +155,7 @@ jobs:
           STABLE_DIR="apps/desktop/release/stable"
           mkdir -p "${STABLE_DIR}"
           APPIMAGE="$(ls apps/desktop/release/*.AppImage | head -n 1)"
+          test -f apps/desktop/release/latest-linux.yml
           cp "${APPIMAGE}" "${STABLE_DIR}/Maru-linux-x86_64.AppImage"
           (
             cd "${STABLE_DIR}"
@@ -154,12 +164,16 @@ jobs:
           echo "Stable Linux artifact:"
           ls -la "${STABLE_DIR}/Maru-linux-x86_64.AppImage" "${STABLE_DIR}/Maru-linux-x86_64.AppImage.sha256"
           cat "${STABLE_DIR}/Maru-linux-x86_64.AppImage.sha256"
+          echo "Updater metadata:"
+          ls -la apps/desktop/release/latest-linux.yml apps/desktop/release/*.blockmap
       - name: Upload Linux artifact
         uses: actions/upload-artifact@v5
         with:
           name: maru-linux-x64
           path: |
             apps/desktop/release/*.AppImage
+            apps/desktop/release/*.blockmap
+            apps/desktop/release/latest-linux.yml
             apps/desktop/release/stable/Maru-linux-x86_64.AppImage
             apps/desktop/release/stable/Maru-linux-x86_64.AppImage.sha256
           if-no-files-found: error
@@ -172,6 +186,8 @@ jobs:
           shopt -s nullglob
           files=(
             apps/desktop/release/*.AppImage
+            apps/desktop/release/*.blockmap
+            apps/desktop/release/latest-linux.yml
             apps/desktop/release/stable/Maru-linux-x86_64.AppImage
             apps/desktop/release/stable/Maru-linux-x86_64.AppImage.sha256
           )

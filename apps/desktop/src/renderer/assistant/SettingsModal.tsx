@@ -15,6 +15,7 @@ import { ConnectionSettings } from './ConnectionSettings'
 import type { ConnectionApi } from '../../shared/connection'
 import { useAssistantState } from './context'
 import { ScheduleEditorInline } from './ScheduleEditor'
+import { UpdateSettings } from './UpdateSettings'
 import { Group, IconButton, Row } from './ui'
 
 const THEMES: { id: ThemePreference; label: string }[] = [
@@ -114,6 +115,7 @@ function General({ versions }: { versions: MaruBridge['versions'] | null }) {
         </Row>
       </Group>
       <ChatDefaults />
+      <UpdateSettings />
       <Group title="About">
         <Row label="Copyright" description="MIT licensed. Holder matches LICENSE.">
           <span className="settings-value">Geunyoung Chae (chaeyn)</span>
