@@ -1,4 +1,5 @@
 import type { BrowserWindow, IpcMain } from 'electron'
+import { broadcastToWindows } from '../broadcast'
 import {
   CONNECTION_CHANNELS,
   gatewayUrlError,
@@ -70,12 +71,22 @@ export function registerConnectionIpc({
 }: ConnectionIpcDeps): () => void {
   const fromWindow = (sender: unknown) => {
     const window = getWindow()
-    return window !== null && !window.isDestroyed() && sender === window.webContents
+    if (window !== null && !window.isDestroyed() && sender === window.webContents) return true
+    const contents = sender as { getType?: () => string }
+    try {
+      return contents.getType?.() === 'window'
+    } catch {
+      return false
+    }
   }
 
   const offView = connection.onViewChange((view) => {
-    const window = getWindow()
-    if (window && !window.isDestroyed()) window.webContents.send(CONNECTION_CHANNELS.changed, view)
+    const main = getWindow()
+    broadcastToWindows(
+      CONNECTION_CHANNELS.changed,
+      [view],
+      main && !main.isDestroyed() ? main.webContents : null,
+    )
   })
 
   ipc.handle(CONNECTION_CHANNELS.get, () => connection.view())

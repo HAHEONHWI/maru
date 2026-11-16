@@ -1,7 +1,48 @@
+import { useEffect, useState } from 'react'
+import { AssistantContext, type AssistantEnvironment } from '../assistant/context'
 import { AssistantApp } from '../assistant/AssistantPanel'
 import type { ResolvedEnvironment } from '../assistant/environment'
+import { createAssistantStore } from '../assistant/store'
+import { UiProvider } from '../assistant/ui'
+import { PopoutWindow } from '../workspace/PopoutWindow'
+import { readPaneWindowId } from '../workspace/paneWindowId'
+import '../assistant/tokens.css'
+import '../assistant/panel.css'
+import '../assistant/motion.css'
+
+function PopoutApp({ environment }: { environment: ResolvedEnvironment }) {
+  const windowId = readPaneWindowId()
+  const [root, setRoot] = useState<HTMLDivElement | null>(null)
+  const [assistantEnv] = useState<AssistantEnvironment>(() => ({
+    store: createAssistantStore(environment.api),
+    platform: environment.platform,
+    versions: environment.versions,
+    hasApprovals: environment.hasApprovals,
+    connection: environment.connection,
+    memory: environment.memory,
+    workspaceLayout: environment.workspaceLayout,
+  }))
+
+  useEffect(() => assistantEnv.store.start(), [assistantEnv.store])
+
+  if (!windowId) return null
+  return (
+    <AssistantContext.Provider value={assistantEnv}>
+      <UiProvider container={root}>
+        <div ref={setRoot} className="assistant" data-platform={environment.platform} data-popout>
+          <PopoutWindow windowId={windowId} onOpenConnection={() => undefined} />
+        </div>
+      </UiProvider>
+    </AssistantContext.Provider>
+  )
+}
 
 export function App({ environment }: { environment: ResolvedEnvironment }) {
+  const paneWindowId = readPaneWindowId()
+  if (paneWindowId) {
+    return <PopoutApp environment={environment} />
+  }
+
   const { api, platform, versions, hasApprovals, connection, memory, workspaceLayout } = environment
   return (
     <AssistantApp

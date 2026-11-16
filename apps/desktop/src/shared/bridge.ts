@@ -6,6 +6,7 @@ import type { AssistantApi } from './assistant'
 import type { ApprovalsApi } from './approvals'
 import type { ConnectionApi } from './connection'
 import type { MemoryApi } from './memory'
+import type { PaneWindowsApi } from './pane-windows'
 import type { WorkspaceLayoutApi } from './workspace-layout'
 
 export interface MaruBridge {
@@ -23,5 +24,6 @@ export interface MaruBridge {
   readonly agentAppearance: AgentAppearanceApi
   readonly cleanup: CleanupApi
   readonly workspaceLayout: WorkspaceLayoutApi
+  readonly paneWindows: PaneWindowsApi
   readonly browser: BrowserApi
 }

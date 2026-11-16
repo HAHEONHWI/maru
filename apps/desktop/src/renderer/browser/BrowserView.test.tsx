@@ -103,4 +103,22 @@ describe('BrowserView', () => {
     expect(screen.getByText('report.pdf')).toBeTruthy()
     expect(screen.getByText('50%')).toBeTruthy()
   })
+
+  it('shows Dock back and hides Maximize when popped out', () => {
+    const onDockBack = vi.fn()
+    renderView(
+      <BrowserView
+        paneId="pane-pop"
+        poppedOut
+        onDockBack={onDockBack}
+        onMaximize={vi.fn()}
+        onClose={vi.fn()}
+      />,
+    )
+    expect(screen.getByLabelText('Dock back')).toBeTruthy()
+    expect(screen.queryByLabelText('Maximize')).toBeNull()
+    expect(screen.queryByLabelText('Pop out')).toBeNull()
+    fireEvent.click(screen.getByLabelText('Dock back'))
+    expect(onDockBack).toHaveBeenCalledTimes(1)
+  })
 })

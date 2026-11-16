@@ -3,6 +3,8 @@ import { dirname } from 'node:path'
 import {
   createDefaultWorkspaceLayout,
   parseWorkspaceLayoutDocument,
+  type PoppedOutWindowV1,
+  type WindowBounds,
   type WorkspaceLayoutDocument,
   type WorkspaceLayoutLoadNotice,
   type WorkspaceLayoutPatch,
@@ -18,6 +20,13 @@ export interface WorkspaceLayoutStore {
   /** Replace the tree fields from a renderer patch; keep main-owned window bounds. */
   applyPatch(patch: WorkspaceLayoutPatch): Promise<WorkspaceLayoutDocument>
   setMainWindow(mainWindow: WorkspaceLayoutDocument['mainWindow']): Promise<WorkspaceLayoutDocument>
+  upsertPoppedOut(entry: PoppedOutWindowV1): Promise<WorkspaceLayoutDocument>
+  updatePoppedOutBounds(
+    id: string,
+    bounds: WindowBounds,
+    displayId: number | null,
+  ): Promise<WorkspaceLayoutDocument>
+  removePoppedOut(id: string): Promise<WorkspaceLayoutDocument>
   current(): WorkspaceLayoutDocument | null
 }
 
@@ -120,13 +129,19 @@ export function createWorkspaceLayoutStore(
     applyPatch(patch) {
       return enqueue(async () => {
         const { document } = await read()
+        // Main owns the popped-out window list (open/dock/bounds). Tree patches
+        // may refresh pane refs for the same ids but must not clear windows.
+        const poppedOut = document.poppedOut.map((entry) => {
+          const fromPatch = patch.poppedOut.find((item) => item.id === entry.id)
+          return fromPatch ? { ...entry, pane: fromPatch.pane } : entry
+        })
         return write({
           ...document,
           version: 1,
           tree: patch.tree,
           focusedPaneId: patch.focusedPaneId,
           maximizedPaneId: patch.maximizedPaneId,
-          poppedOut: patch.poppedOut,
+          poppedOut,
           paneZooms: patch.paneZooms,
         })
       })
@@ -145,6 +160,45 @@ export function createWorkspaceLayoutStore(
           return document
         }
         return write({ ...document, mainWindow })
+      })
+    },
+    upsertPoppedOut(entry) {
+      return enqueue(async () => {
+        const { document } = await read()
+        const rest = document.poppedOut.filter((item) => item.id !== entry.id)
+        return write({ ...document, poppedOut: [...rest, entry] })
+      })
+    },
+    updatePoppedOutBounds(id, bounds, displayId) {
+      return enqueue(async () => {
+        const { document } = await read()
+        let changed = false
+        const next = document.poppedOut.map((item) => {
+          if (item.id !== id) return item
+          if (
+            item.bounds.x === bounds.x &&
+            item.bounds.y === bounds.y &&
+            item.bounds.width === bounds.width &&
+            item.bounds.height === bounds.height &&
+            item.displayId === displayId
+          ) {
+            return item
+          }
+          changed = true
+          return { ...item, bounds, displayId }
+        })
+        if (!changed) return document
+        return write({ ...document, poppedOut: next })
+      })
+    },
+    removePoppedOut(id) {
+      return enqueue(async () => {
+        const { document } = await read()
+        if (!document.poppedOut.some((item) => item.id === id)) return document
+        return write({
+          ...document,
+          poppedOut: document.poppedOut.filter((item) => item.id !== id),
+        })
       })
     },
   }

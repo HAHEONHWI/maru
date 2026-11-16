@@ -1,4 +1,5 @@
 import type { BrowserWindow, IpcMain } from 'electron'
+import { broadcastToWindows } from '../broadcast'
 import {
   AGENT_APPEARANCE_CHANNELS,
   parseAgentAppearanceOverride,
@@ -17,7 +18,14 @@ export type AgentAppearanceIpcDeps = {
 
 function fromWindow(getWindow: () => BrowserWindow | null, sender: unknown): boolean {
   const window = getWindow()
-  return window !== null && !window.isDestroyed() && sender === window.webContents
+  if (window !== null && !window.isDestroyed() && sender === window.webContents) return true
+  // Popped-out pane windows share the preload (ADR 0010).
+  const contents = sender as { getType?: () => string }
+  try {
+    return contents.getType?.() === 'window'
+  } catch {
+    return false
+  }
 }
 
 export function registerAgentAppearanceIpc({
@@ -26,10 +34,12 @@ export function registerAgentAppearanceIpc({
   getWindow,
 }: AgentAppearanceIpcDeps): () => void {
   const push = (map: AgentAppearanceMap) => {
-    const window = getWindow()
-    if (window && !window.isDestroyed()) {
-      window.webContents.send(AGENT_APPEARANCE_CHANNELS.changed, map)
-    }
+    const main = getWindow()
+    broadcastToWindows(
+      AGENT_APPEARANCE_CHANNELS.changed,
+      [map],
+      main && !main.isDestroyed() ? main.webContents : null,
+    )
   }
 
   ipc.handle(AGENT_APPEARANCE_CHANNELS.get, async (event) => {

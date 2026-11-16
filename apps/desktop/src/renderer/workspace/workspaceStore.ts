@@ -1,10 +1,13 @@
 import { useSyncExternalStore } from 'react'
 import { clampBrowserZoom } from '../../shared/browser'
 import { normalizeAddress } from '../../shared/browser-address'
+import type { PaneWindowsApi } from '../../shared/pane-windows'
 import { parseSessionKey, type SessionKey } from '../../shared/runs'
 import { destroyGuest, transferGuests } from '../browser/guestRegistry'
 import {
   describeLayoutNotice,
+  type PoppedOutWindowV1,
+  type WindowBounds,
   type WorkspaceLayoutApi,
   type WorkspaceLayoutDocument,
   type WorkspaceLayoutLoadNotice,
@@ -41,7 +44,7 @@ export type WorkspaceState = {
   readonly tree: LayoutNode
   readonly focusedPaneId: string
   readonly maximizedPaneId: string | null
-  /** Reserved for pop-out windows: pane ids currently shown in their own windows. */
+  /** Pane ids currently shown in their own windows. */
   readonly poppedOutPaneIds: readonly string[]
   readonly hydrated: boolean
   readonly loadNotice: string | null
@@ -66,10 +69,13 @@ function defaultState(): WorkspaceState {
 
 let state: WorkspaceState = defaultState()
 let persistApi: WorkspaceLayoutApi | null = null
+let paneWindowsApi: PaneWindowsApi | null = null
 let saveTimer: ReturnType<typeof setTimeout> | null = null
 let saveChain: Promise<unknown> = Promise.resolve()
 /** Per-pane browser zoom as percent (50–300), matching workspace-layout.json. */
 let paneZooms: Record<string, number> = {}
+/** Local copy of popped-out entries for patches (main owns live bounds). */
+let poppedOutEntries: PoppedOutWindowV1[] = []
 
 function emit(): void {
   for (const listener of listeners) listener()
@@ -91,7 +97,7 @@ function toPatch(current: WorkspaceState): WorkspaceLayoutPatch {
     tree: current.tree,
     focusedPaneId: current.focusedPaneId,
     maximizedPaneId: current.maximizedPaneId,
-    poppedOut: [],
+    poppedOut: poppedOutEntries,
     paneZooms,
   }
 }
@@ -123,7 +129,9 @@ export function resetWorkspaceState(): void {
   if (saveTimer) clearTimeout(saveTimer)
   saveTimer = null
   persistApi = null
+  paneWindowsApi = null
   paneZooms = {}
+  poppedOutEntries = []
   state = defaultState()
   emit()
 }
@@ -155,6 +163,7 @@ export function useWorkspaceState(): WorkspaceState {
 export function hydrateWorkspace(document: WorkspaceLayoutDocument, notice: string | null): void {
   const focusedPaneId = ensureFocus(document.tree, document.focusedPaneId)
   paneZooms = { ...document.paneZooms }
+  poppedOutEntries = [...document.poppedOut]
   state = {
     tree: document.tree,
     focusedPaneId,
@@ -181,6 +190,22 @@ export async function startWorkspacePersistence(api: WorkspaceLayoutApi): Promis
   const notice = result.notice ? describeLayoutNotice(result.notice) : null
   hydrateWorkspace(result.document, notice)
   return notice
+}
+
+/** Wire pop-out window IPC (main window only). */
+export function startPaneWindows(api: PaneWindowsApi): () => void {
+  paneWindowsApi = api
+  const stopDock = api.onDockRequest((pane) => {
+    dockPaneIntoWorkspace(pane)
+  })
+  const stopClosed = api.onClosedPane((paneId) => {
+    markPaneClosedFromPopout(paneId)
+  })
+  return () => {
+    stopDock()
+    stopClosed()
+    if (paneWindowsApi === api) paneWindowsApi = null
+  }
 }
 
 export async function flushWorkspaceLayout(): Promise<void> {
@@ -360,8 +385,13 @@ export function openUrlInPane(raw: string, opts?: { fromPaneId?: string }): void
   })
 }
 
-/** Return to the default one-chat layout; destroys browser guests and clears zoom. */
+/** Return to the default one-chat layout; closes pop-outs, destroys guests, clears zoom. */
 export function resetLayout(): void {
+  const api = paneWindowsBridge()
+  for (const entry of [...poppedOutEntries]) {
+    void api?.closePane(entry.id)
+  }
+  poppedOutEntries = []
   for (const pane of listPanes(state.tree)) {
     if (pane.kind === 'browser') destroyGuest(pane.id)
   }
@@ -556,9 +586,145 @@ export function toggleMaximizeFocused(): void {
   toggleMaximize(state.focusedPaneId)
 }
 
-/** Pop-out is a separate issue; kept as a no-op hook for the header button. */
-export function requestPopOut(paneId: string): void {
-  void paneId
+function newPopoutWindowId(paneId: string): string {
+  return `popout-${paneId}`
+}
+
+/**
+ * Suggest bounds next to the main window at roughly the pane's on-screen size.
+ */
+export function suggestPopOutBounds(paneEl: HTMLElement | null): WindowBounds {
+  const fallback: WindowBounds = { x: 80, y: 80, width: 480, height: 360 }
+  if (!paneEl || typeof window === 'undefined') return fallback
+  const rect = paneEl.getBoundingClientRect()
+  const width = Math.max(240, Math.round(rect.width))
+  const height = Math.max(160, Math.round(rect.height))
+  // Screen coordinates relative to this window's top-left (Electron aligns them).
+  return {
+    x: Math.round(window.screenX + window.outerWidth + 12),
+    y: Math.round(window.screenY + Math.max(0, rect.top)),
+    width,
+    height,
+  }
+}
+
+/** Pop the pane into its own window (main creates the BrowserWindow). */
+export function requestPopOut(paneId: string, title = 'Pane'): void {
+  const pane = findPane(state.tree, paneId)
+  if (!pane || !paneWindowsApi) return
+  if (state.poppedOutPaneIds.includes(paneId)) return
+
+  const slot =
+    typeof document !== 'undefined'
+      ? document.querySelector(`[data-pane-id="${CSS.escape(paneId)}"]`)
+      : null
+  const bounds = suggestPopOutBounds(
+    slot && typeof HTMLElement !== 'undefined' && slot instanceof HTMLElement ? slot : null,
+  )
+  const windowId = newPopoutWindowId(paneId)
+  // Browser guests remount in the new window (shared partition keeps logins).
+  if (pane.kind === 'browser') destroyGuest(paneId)
+  const entry: PoppedOutWindowV1 = {
+    id: windowId,
+    pane,
+    bounds,
+    displayId: null,
+  }
+
+  const fallback =
+    state.focusedPaneId === paneId ? neighborPreference(state.tree, paneId) : state.focusedPaneId
+  const tree = closePane(state.tree, paneId)
+  const focusedPaneId = ensureFocus(tree, fallback)
+  poppedOutEntries = [...poppedOutEntries.filter((item) => item.pane.id !== paneId), entry]
+  setState({
+    tree,
+    focusedPaneId,
+    maximizedPaneId:
+      state.maximizedPaneId && findPane(tree, state.maximizedPaneId) ? state.maximizedPaneId : null,
+    poppedOutPaneIds: poppedOutEntries.map((item) => item.pane.id),
+    hydrated: state.hydrated,
+    loadNotice: state.loadNotice,
+  })
+
+  void paneWindowsApi.open({
+    id: windowId,
+    pane,
+    bounds,
+    displayId: null,
+    title,
+  })
+}
+
+/** Insert a docked pane to the right of the focused pane (spec 0013). */
+export function dockPaneIntoWorkspace(pane: PaneNode): void {
+  poppedOutEntries = poppedOutEntries.filter((item) => item.pane.id !== pane.id)
+  if (findPane(state.tree, pane.id)) {
+    setState({
+      ...state,
+      poppedOutPaneIds: poppedOutEntries.map((item) => item.pane.id),
+      focusedPaneId: pane.id,
+      maximizedPaneId: null,
+    })
+    return
+  }
+
+  const focus = findPane(state.tree, state.focusedPaneId)
+  const focusId = focus?.id ?? listPanes(state.tree)[0]?.id
+  if (!focusId) {
+    setState({
+      tree: pane,
+      focusedPaneId: pane.id,
+      maximizedPaneId: null,
+      poppedOutPaneIds: poppedOutEntries.map((item) => item.pane.id),
+      hydrated: state.hydrated,
+      loadNotice: state.loadNotice,
+    })
+    return
+  }
+
+  const tree = splitPane(state.tree, focusId, 'row', pane, 'after')
+  setState({
+    tree,
+    focusedPaneId: pane.id,
+    maximizedPaneId: null,
+    poppedOutPaneIds: poppedOutEntries.map((item) => item.pane.id),
+    hydrated: state.hydrated,
+    loadNotice: state.loadNotice,
+  })
+}
+
+/** Pane was closed from its pop-out window (not docked). */
+export function markPaneClosedFromPopout(paneId: string): void {
+  poppedOutEntries = poppedOutEntries.filter((item) => item.pane.id !== paneId)
+  setState({
+    ...state,
+    poppedOutPaneIds: poppedOutEntries.map((item) => item.pane.id),
+  })
+}
+
+function paneWindowsBridge(): PaneWindowsApi | null {
+  return (
+    paneWindowsApi ?? (typeof window !== 'undefined' ? (window.maru?.paneWindows ?? null) : null)
+  )
+}
+
+/** Ask main to dock the focused (or given) popped-out pane — used from a pop-out window. */
+export function requestDockBack(windowId: string): void {
+  void paneWindowsBridge()?.dock(windowId)
+}
+
+/** Dock every popped-out window back into the main tree (palette / main window). */
+export function requestDockAllPoppedOut(): void {
+  const api = paneWindowsBridge()
+  if (!api) return
+  for (const entry of [...poppedOutEntries]) {
+    void api.dock(entry.id)
+  }
+}
+
+/** Close the pane from a pop-out window without docking. */
+export function requestClosePopoutPane(windowId: string): void {
+  void paneWindowsBridge()?.closePane(windowId)
 }
 
 /**

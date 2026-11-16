@@ -3,11 +3,12 @@ import { type BrowserDownloadEvent, type BrowserHistoryEntry } from '../../share
 import { normalizeAddress } from '../../shared/browser-address'
 import { BrowserView, type BrowserDownloadRow } from '../browser/BrowserView'
 import { destroyGuest, guestWebContentsId } from '../browser/guestRegistry'
+import { useClosePane, useDockBack, usePaneWindowMode } from './paneWindowContext'
 import type { PaneNode } from './splitTree'
 import {
-  closeWorkspacePane,
   getPaneZoom,
   openUrlInPane,
+  requestPopOut,
   setPaneZoom,
   toggleMaximize,
   updateBrowserPaneUrl,
@@ -28,7 +29,7 @@ function resolvePaneUrl(ref: string | null): string {
 
 /**
  * Mounts BrowserView as the full pane (its own header). No PaneShell — avoids
- * double chrome. Pop-out is omitted for this PR.
+ * double chrome. Pop-out / dock-back use the same pane-window context as other panes.
  */
 export function BrowserPaneBody({
   pane,
@@ -41,6 +42,9 @@ export function BrowserPaneBody({
   maximized: boolean
   pointerPassthrough: boolean
 }) {
+  const { poppedOut } = usePaneWindowMode()
+  const closePane = useClosePane(pane.id)
+  const dockBack = useDockBack()
   const [history, setHistory] = useState<readonly BrowserHistoryEntry[]>([])
   const [asideLabel, setAsideLabel] = useState('Open in browser')
   const [downloads, setDownloads] = useState<readonly BrowserDownloadRow[]>([])
@@ -106,8 +110,8 @@ export function BrowserPaneBody({
 
   const onClose = useCallback(() => {
     destroyGuest(pane.id)
-    closeWorkspacePane(pane.id)
-  }, [pane.id])
+    closePane()
+  }, [closePane, pane.id])
 
   const onUrlChange = useCallback(
     (url: string) => {
@@ -147,6 +151,8 @@ export function BrowserPaneBody({
     setDownloads((rows) => rows.filter((row) => row.id !== id))
   }, [])
 
+  const pageTitle = resolvePaneUrl(pane.ref) || 'Browser'
+
   return (
     <section
       className="workspace-pane workspace-pane-browser"
@@ -154,6 +160,7 @@ export function BrowserPaneBody({
       data-kind="browser"
       data-focused={focused || undefined}
       data-maximized={maximized || undefined}
+      data-popped-out={poppedOut || undefined}
       aria-label="Browser"
     >
       <BrowserView
@@ -165,7 +172,10 @@ export function BrowserPaneBody({
         pointerPassthrough={pointerPassthrough}
         active={focused}
         downloads={downloads}
-        onMaximize={() => toggleMaximize(pane.id)}
+        poppedOut={poppedOut}
+        onPopOut={poppedOut ? undefined : () => requestPopOut(pane.id, pageTitle)}
+        onDockBack={dockBack}
+        onMaximize={poppedOut ? undefined : () => toggleMaximize(pane.id)}
         onClose={onClose}
         onOpenInAside={onOpenInAside}
         onNewWindow={onNewWindow}

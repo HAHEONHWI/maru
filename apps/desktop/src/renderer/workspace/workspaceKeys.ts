@@ -14,6 +14,7 @@ export type PaneKeyAction =
   | { readonly type: 'focus'; readonly direction: 'left' | 'right' | 'up' | 'down' }
   | { readonly type: 'move'; readonly direction: 'left' | 'right' | 'up' | 'down' }
   | { readonly type: 'maximize' }
+  | { readonly type: 'pop-out' }
   | { readonly type: 'close' }
   | { readonly type: 'cycle-region' }
 
@@ -77,6 +78,9 @@ export function matchPaneKey(event: KeyFields, platform: string): PaneKeyAction 
     if ((event.key === 'Enter' || event.code === 'Enter') && event.shiftKey) {
       return { type: 'maximize' }
     }
+    if (event.code === 'KeyO' && event.shiftKey) {
+      return { type: 'pop-out' }
+    }
     if (event.code === 'KeyW' && !event.shiftKey) {
       return { type: 'close' }
     }
@@ -100,6 +104,9 @@ export function matchPaneKey(event: KeyFields, platform: string): PaneKeyAction 
   if ((event.key === 'Enter' || event.code === 'Enter') && !event.altKey) {
     return { type: 'maximize' }
   }
+  if (event.code === 'KeyO' && !event.altKey) {
+    return { type: 'pop-out' }
+  }
   if (event.code === 'KeyW' && !event.altKey) {
     return { type: 'close' }
   }
@@ -113,6 +120,7 @@ export function paneShortcutLabels(platform: string): {
   focus: string
   move: string
   maximize: string
+  popOut: string
   close: string
   cycleRegion: string
 } {
@@ -123,6 +131,7 @@ export function paneShortcutLabels(platform: string): {
       focus: '⌘⌥←↑↓→',
       move: '⌘⌥⇧←↑↓→',
       maximize: '⌘⇧↩',
+      popOut: '⌘⇧O',
       close: '⌘W',
       cycleRegion: 'F6',
     }
@@ -133,6 +142,7 @@ export function paneShortcutLabels(platform: string): {
     focus: 'Ctrl+Alt+←↑↓→',
     move: 'Ctrl+Alt+Shift+←↑↓→',
     maximize: 'Ctrl+Shift+Enter',
+    popOut: 'Ctrl+Shift+O',
     close: 'Ctrl+Shift+W',
     cycleRegion: 'F6',
   }
@@ -142,12 +152,12 @@ export function paneShortcutLabels(platform: string): {
 export function paneAriaKeyshortcuts(platform: string): string {
   const labels = paneShortcutLabels(platform)
   if (isMac(platform)) {
-    return 'Meta+D Meta+Shift+D Meta+Alt+ArrowLeft Meta+Alt+Shift+ArrowLeft Meta+Shift+Enter Meta+W F6'
+    return 'Meta+D Meta+Shift+D Meta+Alt+ArrowLeft Meta+Alt+Shift+ArrowLeft Meta+Shift+Enter Meta+Shift+O Meta+W F6'
   }
-  return `${labels.splitRight} ${labels.splitDown} Control+Alt+ArrowLeft Control+Alt+Shift+ArrowLeft ${labels.maximize} ${labels.close} F6`
+  return `${labels.splitRight} ${labels.splitDown} Control+Alt+ArrowLeft Control+Alt+Shift+ArrowLeft ${labels.maximize} ${labels.popOut} ${labels.close} F6`
 }
 
-/** Map a guest-relayed shortcut to a pane action (pop-out stays out of scope). */
+/** Map a guest-relayed shortcut to a pane action. */
 export function paneActionFromBrowserShortcut(shortcut: BrowserAppShortcut): PaneKeyAction | null {
   switch (shortcut) {
     case 'split-right':
@@ -172,6 +182,8 @@ export function paneActionFromBrowserShortcut(shortcut: BrowserAppShortcut): Pan
       return { type: 'move', direction: 'down' }
     case 'maximize':
       return { type: 'maximize' }
+    case 'pop-out':
+      return { type: 'pop-out' }
     case 'close-pane':
       return { type: 'close' }
     default:
