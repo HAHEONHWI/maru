@@ -1,0 +1,191 @@
+import { useCallback, useEffect, useState } from 'react'
+import { type BrowserDownloadEvent, type BrowserHistoryEntry } from '../../shared/browser'
+import { normalizeAddress } from '../../shared/browser-address'
+import { BrowserView, type BrowserDownloadRow } from '../browser/BrowserView'
+import { destroyGuest, guestWebContentsId } from '../browser/guestRegistry'
+import { useClosePane, useDockBack, usePaneWindowMode } from './paneWindowContext'
+import type { PaneNode } from './splitTree'
+import {
+  getPaneZoom,
+  openUrlInPane,
+  requestPopOut,
+  setPaneZoom,
+  toggleMaximize,
+  updateBrowserPaneUrl,
+} from './workspaceStore'
+
+function resolvePaneUrl(ref: string | null): string {
+  if (!ref) return ''
+  const result = normalizeAddress(ref)
+  if (result.kind !== 'refuse') return result.url
+  try {
+    const url = new URL(ref)
+    if (url.protocol === 'http:' || url.protocol === 'https:') return ref
+  } catch {
+    // not a URL
+  }
+  return ''
+}
+
+/**
+ * Mounts BrowserView as the full pane (its own header). No PaneShell — avoids
+ * double chrome. Pop-out / dock-back use the same pane-window context as other panes.
+ */
+export function BrowserPaneBody({
+  pane,
+  focused,
+  maximized,
+  pointerPassthrough,
+}: {
+  pane: PaneNode
+  focused: boolean
+  maximized: boolean
+  pointerPassthrough: boolean
+}) {
+  const { poppedOut } = usePaneWindowMode()
+  const closePane = useClosePane(pane.id)
+  const dockBack = useDockBack()
+  const [history, setHistory] = useState<readonly BrowserHistoryEntry[]>([])
+  const [asideLabel, setAsideLabel] = useState('Open in browser')
+  const [downloads, setDownloads] = useState<readonly BrowserDownloadRow[]>([])
+  const [guestId, setGuestId] = useState<number | null>(null)
+  // Remount local zoom when the pane id changes (content swap).
+  const [zoom, setZoom] = useState(() => getPaneZoom(pane.id))
+  const [zoomPaneId, setZoomPaneId] = useState(pane.id)
+  if (pane.id !== zoomPaneId) {
+    setZoomPaneId(pane.id)
+    setZoom(getPaneZoom(pane.id))
+  }
+
+  useEffect(() => {
+    const api = window.maru?.browser
+    if (!api) return
+    let live = true
+    void api.historyList().then((entries) => {
+      if (live) setHistory(entries)
+    })
+    void api.defaultBrowserName().then((name) => {
+      if (live) setAsideLabel(`Open in ${name}`)
+    })
+    const stopHistory = api.onHistoryChange((entries) => {
+      if (live) setHistory(entries)
+    })
+    return () => {
+      live = false
+      stopHistory()
+    }
+  }, [])
+
+  useEffect(() => {
+    const api = window.maru?.browser
+    if (!api) return
+    return api.onDownload((event: BrowserDownloadEvent) => {
+      const id = guestId ?? guestWebContentsId(pane.id)
+      if (id == null || event.guestWebContentsId !== id) return
+      setDownloads((rows) => {
+        const next: BrowserDownloadRow = {
+          id: event.id,
+          fileName: event.fileName,
+          savePath: event.savePath,
+          receivedBytes: event.receivedBytes,
+          totalBytes: event.totalBytes,
+          state: event.state,
+        }
+        const without = rows.filter((row) => row.id !== event.id)
+        return [next, ...without]
+      })
+    })
+  }, [guestId, pane.id])
+
+  useEffect(() => {
+    const api = window.maru?.browser
+    if (!api) return
+    return api.onGuestCrashed((event) => {
+      const id = guestId ?? guestWebContentsId(pane.id)
+      if (id == null || event.guestWebContentsId !== id) return
+      const guest = document.querySelector(`[data-pane-id="${CSS.escape(pane.id)}"] webview`)
+      guest?.dispatchEvent(new Event('crashed'))
+    })
+  }, [guestId, pane.id])
+
+  const onClose = useCallback(() => {
+    destroyGuest(pane.id)
+    closePane()
+  }, [closePane, pane.id])
+
+  const onUrlChange = useCallback(
+    (url: string) => {
+      updateBrowserPaneUrl(pane.id, url)
+    },
+    [pane.id],
+  )
+
+  const onZoomChange = useCallback(
+    (next: number) => {
+      setZoom(next)
+      setPaneZoom(pane.id, next)
+    },
+    [pane.id],
+  )
+
+  const onNewWindow = useCallback(
+    (url: string) => {
+      openUrlInPane(url, { fromPaneId: pane.id })
+    },
+    [pane.id],
+  )
+
+  const onVisit = useCallback((url: string, title: string) => {
+    void window.maru?.browser?.historyRecord(url, title)
+  }, [])
+
+  const onOpenInAside = useCallback((url: string) => {
+    void window.maru?.browser?.openExternal(url)
+  }, [])
+
+  const onShowDownload = useCallback((path: string) => {
+    void window.maru?.browser?.showInFolder(path)
+  }, [])
+
+  const onDismissDownload = useCallback((id: string) => {
+    setDownloads((rows) => rows.filter((row) => row.id !== id))
+  }, [])
+
+  const pageTitle = resolvePaneUrl(pane.ref) || 'Browser'
+
+  return (
+    <section
+      className="workspace-pane workspace-pane-browser"
+      tabIndex={-1}
+      data-kind="browser"
+      data-focused={focused || undefined}
+      data-maximized={maximized || undefined}
+      data-popped-out={poppedOut || undefined}
+      aria-label="Browser"
+    >
+      <BrowserView
+        paneId={pane.id}
+        src={resolvePaneUrl(pane.ref)}
+        zoom={zoom}
+        history={history}
+        asideLabel={asideLabel}
+        pointerPassthrough={pointerPassthrough}
+        active={focused}
+        downloads={downloads}
+        poppedOut={poppedOut}
+        onPopOut={poppedOut ? undefined : () => requestPopOut(pane.id, pageTitle)}
+        onDockBack={dockBack}
+        onMaximize={poppedOut ? undefined : () => toggleMaximize(pane.id)}
+        onClose={onClose}
+        onOpenInAside={onOpenInAside}
+        onNewWindow={onNewWindow}
+        onVisit={onVisit}
+        onZoomChange={onZoomChange}
+        onDismissDownload={onDismissDownload}
+        onShowDownload={onShowDownload}
+        onUrlChange={onUrlChange}
+        onGuestReady={setGuestId}
+      />
+    </section>
+  )
+}

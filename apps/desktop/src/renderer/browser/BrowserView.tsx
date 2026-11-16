@@ -16,6 +16,7 @@ import { displayHost, normalizeAddress } from '../../shared/browser-address'
 import { rankSuggestions, type BrowserSuggestion } from '../../shared/browser-suggestions'
 import { Icon } from '../assistant/icons'
 import { Hint } from '../assistant/ui'
+import { attachGuest, detachGuest, type BrowserGuestElement } from './guestRegistry'
 import './BrowserView.css'
 
 export type BrowserDownloadRow = Pick<
@@ -24,6 +25,8 @@ export type BrowserDownloadRow = Pick<
 >
 
 export type BrowserViewProps = {
+  /** Stable pane id; the guest registry keys the `<webview>` by this. */
+  paneId: string
   /** Initial or externally driven URL. Empty shows a blank guest until the user navigates. */
   src?: string
   zoom?: number
@@ -32,9 +35,14 @@ export type BrowserViewProps = {
   asideLabel?: string
   /** When true, the guest ignores pointer events (pane/separator drag). */
   pointerPassthrough?: boolean
+  /** Pane focus: receives guest-relayed browser shortcuts (⌘L / zoom / …). */
+  active?: boolean
   downloads?: readonly BrowserDownloadRow[]
   className?: string
+  /** When true, chrome shows Dock back and hides Maximize (pop-out window). */
+  poppedOut?: boolean
   onPopOut?: () => void
+  onDockBack?: () => void
   onMaximize?: () => void
   onClose?: () => void
   onOpenInAside?: (url: string) => void
@@ -44,27 +52,15 @@ export type BrowserViewProps = {
   onDismissDownload?: (id: string) => void
   onShowDownload?: (path: string) => void
   onUrlChange?: (url: string) => void
+  /** Called when the guest is attached so the host can read webContentsId. */
+  onGuestReady?: (webContentsId: number | null) => void
 }
 
 type LoadState = 'idle' | 'loading' | 'failed' | 'crashed'
 
 type NavEntry = { url: string; title: string }
 
-type ElectronWebview = HTMLElement & {
-  src: string
-  getURL(): string
-  getTitle(): string
-  canGoBack(): boolean
-  canGoForward(): boolean
-  goBack(): void
-  goForward(): void
-  reload(): void
-  stop(): void
-  setZoomFactor(factor: number): void
-  loadURL(url: string): void
-  addEventListener(type: string, listener: (event: Event) => void): void
-  removeEventListener(type: string, listener: (event: Event) => void): void
-}
+type ElectronWebview = BrowserGuestElement
 
 function suggestionLabel(row: BrowserSuggestion): { title: string; detail: string } {
   if (row.kind === 'history') {
@@ -86,18 +82,22 @@ function downloadProgress(row: BrowserDownloadRow): string {
 }
 
 /**
- * Self-contained browser pane surface for #114 to mount.
- * Props/callbacks only — not wired into the workspace layout yet.
+ * Browser pane surface. The `<webview>` lives in the guest registry keyed by
+ * `paneId` so tree moves remount React without reloading the page.
  */
 export function BrowserView({
+  paneId,
   src = '',
   zoom = 1,
   history = [],
   asideLabel = 'Open in browser',
   pointerPassthrough = false,
+  active = false,
   downloads = [],
   className = '',
+  poppedOut = false,
   onPopOut,
+  onDockBack,
   onMaximize,
   onClose,
   onOpenInAside,
@@ -107,8 +107,10 @@ export function BrowserView({
   onDismissDownload,
   onShowDownload,
   onUrlChange,
+  onGuestReady,
 }: BrowserViewProps) {
   const webviewRef = useRef<ElectronWebview | null>(null)
+  const mountRef = useRef<HTMLDivElement | null>(null)
   const addressRef = useRef<HTMLInputElement | null>(null)
   const loadStateRef = useRef<LoadState>('idle')
   const editingRef = useRef(false)
@@ -142,6 +144,33 @@ export function BrowserView({
   loadStateRef.current = loadState
 
   const suggestions = editing ? rankSuggestions(draft, history) : []
+
+  useEffect(() => {
+    const mount = mountRef.current
+    if (!mount) return
+    const guest = attachGuest(paneId, mount)
+    webviewRef.current = guest
+    try {
+      onGuestReady?.(guest.getWebContentsId())
+    } catch {
+      onGuestReady?.(null)
+    }
+    // First attach for this pane: load the pane's URL if the guest is blank.
+    if (src) {
+      try {
+        const current = guest.getURL()
+        if (!current || current === 'about:blank') guest.loadURL(src)
+      } catch {
+        if (!guest.getAttribute('src')) guest.src = src
+      }
+    }
+    return () => {
+      detachGuest(paneId)
+      if (webviewRef.current === guest) webviewRef.current = null
+    }
+    // Intentional: attach once per paneId; src changes go through navigate below.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [paneId])
 
   useEffect(() => {
     const guest = webviewRef.current
@@ -247,7 +276,44 @@ export function BrowserView({
       guest.removeEventListener('page-title-updated', onNavigate)
       guest.removeEventListener('new-window', onGuestNewWindow)
     }
-  }, [onNewWindow, onUrlChange, onVisit])
+  }, [paneId, onNewWindow, onUrlChange, onVisit])
+
+  useEffect(() => {
+    if (!active) return
+    const api = window.maru?.browser
+    if (!api?.onAppShortcut) return
+    // Browser chrome only; pane/palette chords are handled by useWorkspaceKeyboard /
+    // AssistantPanel (#140).
+    return api.onAppShortcut((shortcut) => {
+      if (shortcut === 'address') {
+        beginEdit()
+        return
+      }
+      if (shortcut === 'reload') {
+        webviewRef.current?.reload()
+        return
+      }
+      if (shortcut === 'back') {
+        webviewRef.current?.goBack()
+        return
+      }
+      if (shortcut === 'forward') {
+        webviewRef.current?.goForward()
+        return
+      }
+      if (shortcut === 'zoom-in') {
+        changeZoom(zoomFactor + 0.1)
+        return
+      }
+      if (shortcut === 'zoom-out') {
+        changeZoom(zoomFactor - 0.1)
+        return
+      }
+      if (shortcut === 'zoom-reset') changeZoom(1)
+    })
+    // beginEdit / changeZoom close over latest state via refs below.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [active, zoomFactor])
 
   function navigateTo(raw: string): void {
     const result = normalizeAddress(raw)
@@ -511,7 +577,21 @@ export function BrowserView({
               <Icon name="share" size={16} />
             </button>
           </Hint>
-          {onPopOut && (
+          {poppedOut ? (
+            onDockBack ? (
+              <Hint label="Dock back">
+                <button
+                  type="button"
+                  className="icon-button"
+                  data-size="sm"
+                  aria-label="Dock back"
+                  onClick={onDockBack}
+                >
+                  <Icon name="panelRight" size={16} />
+                </button>
+              </Hint>
+            ) : null
+          ) : onPopOut ? (
             <Hint label="Pop out">
               <button
                 type="button"
@@ -523,8 +603,8 @@ export function BrowserView({
                 <Icon name="panelRight" size={16} />
               </button>
             </Hint>
-          )}
-          {onMaximize && (
+          ) : null}
+          {!poppedOut && onMaximize ? (
             <Hint label="Maximize">
               <button
                 type="button"
@@ -536,7 +616,7 @@ export function BrowserView({
                 <Icon name="sidebar" size={16} />
               </button>
             </Hint>
-          )}
+          ) : null}
           {onClose && (
             <Hint label="Close">
               <button
@@ -593,15 +673,8 @@ export function BrowserView({
       )}
 
       <div className="browser-view-body">
-        {/* Electron guest; partition forced in main will-attach-webview. */}
-        <webview
-          ref={(node) => {
-            webviewRef.current = node as ElectronWebview | null
-          }}
-          className="browser-view-guest"
-          partition="persist:maru-browser"
-          src={src || undefined}
-        />
+        {/* Guest is attached from the registry; partition forced in main. */}
+        <div ref={mountRef} className="browser-view-guest-slot" />
 
         {loadState === 'failed' && (
           <div className="browser-view-state">

@@ -1,5 +1,5 @@
 import * as Dialog from '@radix-ui/react-dialog'
-import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useState, type ReactNode } from 'react'
 import {
   parseSessionKey,
   runName,
@@ -18,45 +18,26 @@ import { locationLabel, STATE_LABEL } from '../runs/format'
 import { EngineBadge, LocationBadge, RunStateDot } from '../runs/RunsSection'
 import { ConfirmAction, SessionTerminal, type SessionFindApi } from '../runs/SessionTerminal'
 import { refreshRuns, useRuns } from '../runs/useRuns'
+import { BrowserPaneBody } from './BrowserPaneBody'
+import { NewPanePicker } from './NewPanePicker'
 import { PaneHeader } from './PaneHeader'
 import { paneAccessibleName } from './paneLabel'
+import { useClosePane, usePaneWindowMode } from './paneWindowContext'
 import type { PaneNode } from './splitTree'
 import { paneShortcutLabels } from './workspaceKeys'
 import { restoreSessionStatus } from './restoreSessionStatus'
 import {
-  closeWorkspacePane,
   consumeCloseRequest,
   replacePaneSession,
-  requestClosePopoutPane,
   requestDockBack,
   requestPopOut,
   subscribeCloseRequest,
   toggleMaximize,
 } from './workspaceStore'
 
+export { PaneWindowProvider } from './paneWindowContext'
+
 type LibraryFilter = 'all' | 'media' | 'files'
-
-type PaneWindowMode = {
-  readonly poppedOut: boolean
-  readonly windowId: string | null
-}
-
-const PaneWindowContext = createContext<PaneWindowMode>({ poppedOut: false, windowId: null })
-
-/** Wrap a single-pane pop-out window so chrome shows Dock back instead of Pop out. */
-export function PaneWindowProvider({
-  windowId,
-  children,
-}: {
-  windowId: string
-  children: ReactNode
-}) {
-  return (
-    <PaneWindowContext.Provider value={{ poppedOut: true, windowId }}>
-      {children}
-    </PaneWindowContext.Provider>
-  )
-}
 
 function isMedia(mimeType: string): boolean {
   return /^(image|video|audio)\//.test(mimeType)
@@ -231,7 +212,7 @@ function PaneShell({
 }) {
   const { platform } = useAssistant()
   const shortcuts = paneShortcutLabels(platform)
-  const { poppedOut, windowId } = useContext(PaneWindowContext)
+  const { poppedOut, windowId } = usePaneWindowMode()
 
   useEffect(() => {
     return subscribeCloseRequest(() => {
@@ -267,17 +248,6 @@ function PaneShell({
       <div className="workspace-pane-body">{children}</div>
     </section>
   )
-}
-
-function useClosePane(paneId: string): () => void {
-  const { poppedOut, windowId } = useContext(PaneWindowContext)
-  return () => {
-    if (poppedOut && windowId) {
-      requestClosePopoutPane(windowId)
-      return
-    }
-    closeWorkspacePane(paneId)
-  }
 }
 
 function ChatPaneBody({
@@ -445,16 +415,14 @@ function SessionPaneBody({
   )
 }
 
-function EmptyPaneBody({
+function NewPaneBody({
   pane,
   focused,
   maximized,
-  title,
 }: {
   pane: PaneNode
   focused: boolean
   maximized: boolean
-  title: string
 }) {
   const closePane = useClosePane(pane.id)
   return (
@@ -462,17 +430,11 @@ function EmptyPaneBody({
       pane={pane}
       focused={focused}
       maximized={maximized}
-      title={title}
-      accessibleName={paneAccessibleName(pane.kind, title)}
+      title="New pane"
+      accessibleName={paneAccessibleName('new', 'New pane')}
       onClose={closePane}
     >
-      <div className="pane-empty">
-        <p className="rail-empty">
-          {pane.kind === 'browser'
-            ? 'Browser panes arrive in a later change.'
-            : 'Pick Chat, New terminal, Open run, or Open URL.'}
-        </p>
-      </div>
+      <NewPanePicker paneId={pane.id} />
     </PaneShell>
   )
 }
@@ -658,11 +620,13 @@ export function PaneBody({
   pane,
   focused,
   maximized,
+  pointerPassthrough = false,
   onOpenConnection,
 }: {
   pane: PaneNode
   focused: boolean
   maximized: boolean
+  pointerPassthrough?: boolean
   onOpenConnection(): void
 }) {
   if (pane.kind === 'chat') {
@@ -672,6 +636,17 @@ export function PaneBody({
         focused={focused}
         maximized={maximized}
         onOpenConnection={onOpenConnection}
+      />
+    )
+  }
+
+  if (pane.kind === 'browser') {
+    return (
+      <BrowserPaneBody
+        pane={pane}
+        focused={focused}
+        maximized={maximized}
+        pointerPassthrough={pointerPassthrough}
       />
     )
   }
@@ -691,12 +666,5 @@ export function PaneBody({
     }
   }
 
-  return (
-    <EmptyPaneBody
-      pane={pane}
-      focused={focused}
-      maximized={maximized}
-      title={pane.kind === 'browser' ? 'Browser' : 'New pane'}
-    />
-  )
+  return <NewPaneBody pane={pane} focused={focused} maximized={maximized} />
 }

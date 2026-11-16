@@ -1,16 +1,20 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { useAssistant, useAssistantState } from '../assistant/context'
 import { openSessionKey, selectAgents } from '../assistant/store'
+import { guestWebContentsId } from '../browser/guestRegistry'
 import { PaneBody } from './PaneBodies'
 import { PaneSplitHandle } from './PaneSplitHandle'
 import { findPane, isPane, listPanes, type LayoutNode } from './splitTree'
+import { focusPaneContent } from './focusPaneContent'
 import { useWorkspaceKeyboard } from './useWorkspaceKeyboard'
 import {
   bindChatPane,
   dismissWorkspaceLoadNotice,
   evenWorkspaceSplit,
   focusPane,
+  getWorkspaceState,
   nudgeWorkspaceSplit,
+  openUrlInPane,
   replaceChatPaneRef,
   resizeWorkspaceSplit,
   restoredChatSessionKey,
@@ -22,12 +26,14 @@ function SplitView({
   node,
   focusedPaneId,
   maximizedPaneId,
+  pointerPassthrough,
   onOpenConnection,
   onDragChange,
 }: {
   node: LayoutNode
   focusedPaneId: string
   maximizedPaneId: string | null
+  pointerPassthrough: boolean
   onOpenConnection(): void
   onDragChange: (dragging: boolean) => void
 }): ReactNode {
@@ -45,6 +51,7 @@ function SplitView({
           pane={node}
           focused={node.id === focusedPaneId}
           maximized={maximizedPaneId === node.id}
+          pointerPassthrough={pointerPassthrough}
           onOpenConnection={onOpenConnection}
         />
       </div>
@@ -66,6 +73,7 @@ function SplitView({
           node={child}
           focusedPaneId={focusedPaneId}
           maximizedPaneId={maximizedPaneId}
+          pointerPassthrough={pointerPassthrough}
           onOpenConnection={onOpenConnection}
           onDragChange={onDragChange}
         />
@@ -101,14 +109,18 @@ function SplitView({
   )
 }
 
+function focusAfter(paneId: string | null): void {
+  if (!paneId) return
+  const pane = findPane(getWorkspaceState().tree, paneId)
+  if (!pane) return
+  requestAnimationFrame(() => focusPaneContent(pane.id, pane.kind))
+}
+
 /**
- * Center-column workspace: split tree of chat / terminal / run panes.
- * Restores layout from main (`workspace-layout.json`). Keyboard
- * split/focus/move/maximize/close/pop-out land here (#115 / #138 / #144).
- * Browser pane and palette workspace actions are later issues.
- *
- * Pane bodies use stable `key={pane.id}` under each slot. A later pass can move
- * to a flat host + portals (ADR 0010) if remounts during tree edits become an issue.
+ * Center-column workspace: chat / terminal / run / browser panes.
+ * Restores layout from main (`workspace-layout.json`). Pane keyboard,
+ * guest-relayed shortcuts, and pop-out land here (#115 / #138 / #140 / #144).
+ * Browser guests mount here (#119). Palette workspace actions are later.
  */
 export function Workspace({ onOpenConnection }: { onOpenConnection(): void }) {
   const workspace = useWorkspaceState()
@@ -152,6 +164,20 @@ export function Workspace({ onOpenConnection }: { onOpenConnection(): void }) {
     if (chatRestoreDone.current) bindChatPane(openKey)
   }, [workspace.hydrated, workspace.tree, assistant, panes, store, openKey])
 
+  // Guest window.open → new browser pane (spec 0013). Chat/terminal links are #120.
+  useEffect(() => {
+    const api = window.maru?.browser
+    if (!api?.onOpenUrl) return
+    return api.onOpenUrl((event) => {
+      const from = listPanes(getWorkspaceState().tree).find(
+        (pane) =>
+          pane.kind === 'browser' && guestWebContentsId(pane.id) === event.guestWebContentsId,
+      )
+      openUrlInPane(event.url, from ? { fromPaneId: from.id } : undefined)
+      focusAfter(getWorkspaceState().focusedPaneId)
+    })
+  }, [])
+
   const maximized = workspace.maximizedPaneId
     ? findPane(workspace.tree, workspace.maximizedPaneId)
     : null
@@ -184,6 +210,7 @@ export function Workspace({ onOpenConnection }: { onOpenConnection(): void }) {
         node={layoutNode}
         focusedPaneId={workspace.focusedPaneId}
         maximizedPaneId={workspace.maximizedPaneId}
+        pointerPassthrough={resizing}
         onOpenConnection={onOpenConnection}
         onDragChange={setResizing}
       />
