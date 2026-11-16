@@ -1,9 +1,19 @@
-import { app, BrowserWindow, clipboard, ipcMain, safeStorage, session, shell } from 'electron'
+import {
+  app,
+  BrowserWindow,
+  clipboard,
+  ipcMain,
+  safeStorage,
+  screen,
+  session,
+  shell,
+} from 'electron'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import type { ConnectionState } from '../shared/assistant'
 import { gatewayUrlError, type TestResult } from '../shared/connection'
 import { describeProblem } from '../shared/problems'
+import { describeLayoutNotice } from '../shared/workspace-layout'
 import { registerCleanupIpc, startCleanupScheduler, createCleanupSettingsStore } from './cleanup'
 import { createWorkspacesStore } from './runs/settings'
 import { registerRuns } from './runs'
@@ -28,7 +38,9 @@ import { probeGatewayWithScopeFallback } from './connection/probe'
 import { diagnosticsReport } from './diagnostics'
 import { APP_NAME, migrateUserData, userDataDir, type Migration } from './identity'
 import { createMainLog } from './log'
-import { mainWindowOptions } from './window'
+import { clampWindowBounds, mainWindowOptions } from './window'
+import { registerWorkspaceLayoutIpc } from './workspace-layout/ipc'
+import { createWorkspaceLayoutStore, type WorkspaceLayoutStore } from './workspace-layout/store'
 
 // Before ready, so menus, notifications, the Keychain, and the data folder all say "Maru".
 app.setName(APP_NAME)
@@ -69,15 +81,77 @@ log.info(
 
 let mainWindow: BrowserWindow | null = null
 let assistantService: AssistantService | null = null
+let layoutStore: WorkspaceLayoutStore | null = null
+let boundsTimer: ReturnType<typeof setTimeout> | null = null
 
-function createMainWindow(): void {
-  const window = new BrowserWindow(mainWindowOptions(join(__dirname, '../preload/index.js')))
+function workspaceLayoutStore(): WorkspaceLayoutStore {
+  layoutStore ??= createWorkspaceLayoutStore(join(userData, 'workspace-layout.json'), (message) =>
+    log.warn('workspace-layout', message),
+  )
+  return layoutStore
+}
+
+function captureMainWindowBounds(window: BrowserWindow): void {
+  const store = layoutStore
+  if (!store || window.isDestroyed()) return
+  const bounds = window.getBounds()
+  const display = screen.getDisplayMatching(bounds)
+  void store.setMainWindow({
+    bounds: {
+      x: bounds.x,
+      y: bounds.y,
+      width: bounds.width,
+      height: bounds.height,
+    },
+    isMaximized: window.isMaximized(),
+    displayId: display.id,
+  })
+}
+
+function scheduleBoundsSave(window: BrowserWindow): void {
+  if (boundsTimer) clearTimeout(boundsTimer)
+  boundsTimer = setTimeout(() => {
+    boundsTimer = null
+    captureMainWindowBounds(window)
+  }, 300)
+}
+
+async function createMainWindow(): Promise<void> {
+  const store = workspaceLayoutStore()
+  const loaded = await store.load()
+  if (loaded.notice) {
+    log.warn('workspace-layout', describeLayoutNotice(loaded.notice))
+  }
+  const displays = screen.getAllDisplays().map((display) => ({
+    id: display.id,
+    bounds: display.bounds,
+    workArea: display.workArea,
+  }))
+  const primaryId = screen.getPrimaryDisplay().id
+  const clamped = clampWindowBounds(
+    loaded.document.mainWindow?.bounds,
+    displays,
+    loaded.document.mainWindow?.displayId ?? primaryId,
+  )
+  const window = new BrowserWindow(
+    mainWindowOptions(join(__dirname, '../preload/index.js'), process.platform, clamped.bounds),
+  )
+  if (loaded.document.mainWindow?.isMaximized) window.maximize()
   mainWindow = window
   window.on('closed', () => {
     if (mainWindow === window) mainWindow = null
   })
 
   window.once('ready-to-show', () => window.show())
+  window.on('resize', () => scheduleBoundsSave(window))
+  window.on('move', () => scheduleBoundsSave(window))
+  window.on('close', () => {
+    if (boundsTimer) {
+      clearTimeout(boundsTimer)
+      boundsTimer = null
+    }
+    captureMainWindowBounds(window)
+  })
 
   window.webContents.setWindowOpenHandler(({ url }) => {
     if (url.startsWith('https:')) void shell.openExternal(url)
@@ -247,7 +321,7 @@ async function runMeasureMemory(): Promise<void> {
   session.defaultSession.setPermissionRequestHandler((_webContents, _permission, callback) =>
     callback(false),
   )
-  createMainWindow()
+  await createMainWindow()
   const window = mainWindow
   if (!window) {
     process.stdout.write('measure-memory: no window\n')
@@ -329,12 +403,18 @@ async function runApp(): Promise<void> {
     getWindow: () => mainWindow,
   })
   app.on('will-quit', stopAppearanceIpc)
+  const stopLayoutIpc = registerWorkspaceLayoutIpc({
+    ipc: ipcMain,
+    store: workspaceLayoutStore(),
+    getWindow: () => mainWindow,
+  })
+  app.on('will-quit', stopLayoutIpc)
   const stopBrowser = registerBrowser({
     userData,
     getWindow: () => mainWindow,
   })
   app.on('will-quit', stopBrowser)
-  createMainWindow()
+  await createMainWindow()
   const assistant = startAssistant(() => mainWindow, connection, devices)
   assistantService = assistant
   app.on('before-quit', () => void assistant.close())
@@ -345,7 +425,7 @@ async function runApp(): Promise<void> {
   )
   app.on('will-quit', () => void stopApprovals())
   app.on('activate', () => {
-    if (BrowserWindow.getAllWindows().length === 0) createMainWindow()
+    if (BrowserWindow.getAllWindows().length === 0) void createMainWindow()
   })
 }
 
