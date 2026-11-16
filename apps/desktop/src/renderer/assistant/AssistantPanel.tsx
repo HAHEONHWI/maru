@@ -90,25 +90,44 @@ function Panel() {
   }, [store])
 
   useEffect(() => {
+    const openBot = (slot: number) => {
+      const agent = selectAgents(store.getState())[slot - 1]
+      if (!agent) return
+      setOverlay({ kind: 'none' })
+      store.dispatch({ type: 'select-agent', agentId: agent.id })
+    }
+    const togglePalette = () => {
+      setOverlay((current) => (current.kind === 'palette' ? { kind: 'none' } : { kind: 'palette' }))
+    }
+
     const onKeyDown = (event: KeyboardEvent) => {
       if (!hasModifier(event, platform) || event.altKey || event.shiftKey) return
       if (event.key.toLowerCase() === 'k') {
         event.preventDefault()
-        setOverlay((current) =>
-          current.kind === 'palette' ? { kind: 'none' } : { kind: 'palette' },
-        )
+        togglePalette()
         return
       }
       const slot = Number(event.key)
       if (!Number.isInteger(slot) || slot < 1 || slot > AGENT_SHORTCUT_COUNT) return
-      const agent = selectAgents(store.getState())[slot - 1]
-      if (!agent) return
       event.preventDefault()
-      setOverlay({ kind: 'none' })
-      store.dispatch({ type: 'select-agent', agentId: agent.id })
+      openBot(slot)
     }
+
     window.addEventListener('keydown', onKeyDown)
-    return () => window.removeEventListener('keydown', onKeyDown)
+    // Relayed from a focused browser guest (spec 0013).
+    const stopBrowser = window.maru?.browser?.onAppShortcut((shortcut) => {
+      if (shortcut === 'palette') {
+        togglePalette()
+        return
+      }
+      const bot = /^bot-([1-8])$/.exec(shortcut)
+      if (bot) openBot(Number(bot[1]))
+    })
+
+    return () => {
+      window.removeEventListener('keydown', onKeyDown)
+      stopBrowser?.()
+    }
   }, [store, platform])
 
   const newChat = () => {
