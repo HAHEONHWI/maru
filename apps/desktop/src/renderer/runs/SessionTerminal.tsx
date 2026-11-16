@@ -287,6 +287,7 @@ export function SessionTerminal({
         screenReader={terminal.screenReader}
         announcement={terminal.announcement}
         background={terminal.background}
+        linkMenu={terminal.linkMenu}
         label={screenLabel}
       />
       {inControl && <QuickKeys onKey={terminal.send} />}

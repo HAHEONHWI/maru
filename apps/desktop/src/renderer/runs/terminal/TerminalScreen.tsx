@@ -1,8 +1,9 @@
+import { LinkMenu } from '../../links/LinkMenu'
 import type { GhosttyTerminal } from './useGhosttyTerminal'
 
 type TerminalScreenProps = Pick<
   GhosttyTerminal,
-  'mount' | 'screenReader' | 'announcement' | 'background'
+  'mount' | 'screenReader' | 'announcement' | 'background' | 'linkMenu'
 > & {
   readonly label: string
 }
@@ -12,6 +13,7 @@ export function TerminalScreen({
   screenReader,
   announcement,
   background,
+  linkMenu,
   label,
 }: TerminalScreenProps) {
   return (
@@ -21,6 +23,16 @@ export function TerminalScreen({
         <div className="runs-visually-hidden" aria-live="polite">
           {announcement}
         </div>
+      )}
+      {linkMenu && (
+        <LinkMenu
+          url={linkMenu.url}
+          open
+          anchor={linkMenu.anchor}
+          onOpenChange={(open) => {
+            if (!open) linkMenu.close()
+          }}
+        />
       )}
     </div>
   )
