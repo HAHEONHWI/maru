@@ -164,7 +164,7 @@ export function Workspace({ onOpenConnection }: { onOpenConnection(): void }) {
     if (chatRestoreDone.current) bindChatPane(openKey)
   }, [workspace.hydrated, workspace.tree, assistant, panes, store, openKey])
 
-  // Guest window.open → new browser pane (spec 0013). Chat/terminal links are #120.
+  // Guest window.open → new browser pane (spec 0013). Chat/terminal links use openUrlInPane too.
   useEffect(() => {
     const api = window.maru?.browser
     if (!api?.onOpenUrl) return

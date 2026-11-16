@@ -1,6 +1,7 @@
 import { FitAddon, Ghostty, Terminal } from 'ghostty-web'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { SCROLL_MAX_LINES } from '../../../shared/runs'
+import type { LinkMenuAnchor } from '../../links/LinkMenu'
 import { useTerminalAppearance, type TerminalAppearance } from './appearance'
 import {
   findMatches,
@@ -10,6 +11,7 @@ import {
   viewportYForLine,
   type FindMatch,
 } from './find'
+import { installTerminalHttpLinks, type TerminalLinkMenuRequest } from './httpLinkProvider'
 import { BACK_TAB, keyAction, wheelLines } from './keys'
 import { newLines } from './screen-reader'
 import type { TerminalSession, TerminalTransport } from './transport'
@@ -70,6 +72,12 @@ export interface TerminalFind {
   findPrevious(): void
 }
 
+export interface TerminalLinkMenu {
+  readonly url: string
+  readonly anchor: LinkMenuAnchor
+  close(): void
+}
+
 export interface GhosttyTerminal {
   readonly mount: (element: HTMLDivElement | null) => void
   readonly session: TerminalSession
@@ -77,6 +85,7 @@ export interface GhosttyTerminal {
   readonly screenReader: boolean
   readonly background: string
   readonly find: TerminalFind
+  readonly linkMenu: TerminalLinkMenu | null
   /** Sends input as if typed, then returns focus to the terminal. */
   send(data: string): void
   reconnect(): void
@@ -96,9 +105,11 @@ export function useGhosttyTerminal(
   const [findQuery, setFindQuery] = useState('')
   const [matches, setMatches] = useState<readonly FindMatch[]>([])
   const [activeIndex, setActiveIndex] = useState(-1)
+  const [linkMenuRequest, setLinkMenuRequest] = useState<TerminalLinkMenuRequest | null>(null)
   const appearance = useTerminalAppearance()
 
   const openFind = useCallback(() => setFindOpen(true), [])
+  const closeLinkMenu = useCallback(() => setLinkMenuRequest(null), [])
 
   useEffect(() => {
     if (!container) return
@@ -123,6 +134,11 @@ export function useGhosttyTerminal(
       if (previous instanceof HTMLElement && previous !== document.body) previous.focus()
       fit.fit()
       cleanups.push(observeFit(container, fit))
+      cleanups.push(
+        installTerminalHttpLinks(term, (request) => {
+          setLinkMenuRequest(request)
+        }),
+      )
       termRef.current = term
       cleanups.push(() => {
         termRef.current = null
@@ -305,7 +321,24 @@ export function useGhosttyTerminal(
     findNext,
     findPrevious,
   }
-  return { mount, session, announcement, screenReader, background, find, send, reconnect }
+  const linkMenu: TerminalLinkMenu | null = linkMenuRequest
+    ? {
+        url: linkMenuRequest.url,
+        anchor: { x: linkMenuRequest.x, y: linkMenuRequest.y },
+        close: closeLinkMenu,
+      }
+    : null
+  return {
+    mount,
+    session,
+    announcement,
+    screenReader,
+    background,
+    find,
+    linkMenu,
+    send,
+    reconnect,
+  }
 }
 
 /**
