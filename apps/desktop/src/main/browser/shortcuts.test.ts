@@ -50,7 +50,37 @@ describe('matchBrowserAppShortcut', () => {
     expect(
       matchBrowserAppShortcut(key({ key: 'l', code: 'KeyL', control: true, shift: true }), 'linux'),
     ).toBe('address')
+    expect(
+      matchBrowserAppShortcut(key({ key: 'd', code: 'KeyD', control: true, shift: true }), 'linux'),
+    ).toBe('split-right')
+    expect(
+      matchBrowserAppShortcut(
+        key({ key: 'd', code: 'KeyD', control: true, shift: true, alt: true }),
+        'linux',
+      ),
+    ).toBe('split-down')
     expect(matchBrowserAppShortcut(key({ key: 'k', code: 'KeyK', meta: true }), 'linux')).toBeNull()
+  })
+
+  it('matches Linux focus and move with Ctrl+Alt arrows', () => {
+    expect(
+      matchBrowserAppShortcut(
+        key({ key: 'ArrowRight', code: 'ArrowRight', control: true, alt: true }),
+        'linux',
+      ),
+    ).toBe('focus-right')
+    expect(
+      matchBrowserAppShortcut(
+        key({
+          key: 'ArrowLeft',
+          code: 'ArrowLeft',
+          control: true,
+          alt: true,
+          shift: true,
+        }),
+        'linux',
+      ),
+    ).toBe('move-left')
   })
 
   it('ignores keyUp and unmodified keys', () => {
