@@ -1,6 +1,8 @@
 import * as Dialog from '@radix-ui/react-dialog'
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
 import type { Agent, Session } from '../../shared/assistant'
+import { normalizeAddress } from '../../shared/browser-address'
+import { parseSessionKey, runName, type SessionKey } from '../../shared/runs'
 import { agentAppearanceStore, useResolvedAppearance } from './agentAppearance'
 import { AgentAvatar } from './Avatar'
 import {
@@ -11,86 +13,336 @@ import {
   usePortalContainer,
 } from './context'
 import { Icon, type IconName } from './icons'
+import {
+  focusPaneById,
+  listPaletteActions,
+  movePaneByDirection,
+  openUrlFromPalette,
+  recentPaletteActionIds,
+  rememberPaletteAction,
+  type PaletteAction,
+  type PaletteActionContext,
+  type PaletteNestedKind,
+} from './paletteActions'
 import { selectAgents, selectAgentSessions, type AssistantState } from './store'
 import type { SettingsSection } from './Sidebar'
+import { locationLabel } from '../runs/format'
+import { useRuns } from '../runs/useRuns'
+import { openSessionInPane, getWorkspaceState } from '../workspace/workspaceStore'
+import { listPanes, type PaneNode } from '../workspace/splitTree'
+import { paneAccessibleName } from '../workspace/paneLabel'
+import { paneShortcutLabels } from '../workspace/workspaceKeys'
 
 const MAX_SESSIONS_IDLE = 5
 const MAX_SESSIONS_MATCHED = 8
+const MAX_RECENT_ACTIONS = 5
 
 type PaletteItem =
   | { kind: 'agent'; id: string; agent: Agent; preview: string; shortcut: string | null }
   | { kind: 'session'; id: string; session: Session; agent: Agent | undefined }
-  | { kind: 'action'; id: string; title: string; icon: IconName; action: Action }
-
-type Action = { type: 'settings'; section: SettingsSection } | { type: 'new-chat' }
+  | {
+      kind: 'action'
+      id: string
+      title: string
+      icon: IconName
+      detail?: string
+      shortcut: string | null
+      disabled: boolean
+      action: PaletteAction
+    }
+  | {
+      kind: 'pane'
+      id: string
+      pane: PaneNode
+      title: string
+      detail: string
+      icon: IconName
+    }
+  | {
+      kind: 'run-session'
+      id: string
+      sessionKey: SessionKey
+      title: string
+      detail: string
+      icon: IconName
+    }
+  | {
+      kind: 'move'
+      id: string
+      title: string
+      direction: 'left' | 'right' | 'up' | 'down'
+      shortcut: string | null
+      icon: IconName
+    }
+  | {
+      kind: 'open-url'
+      id: string
+      title: string
+      url: string
+      icon: IconName
+    }
 
 type Section = { label: string; items: PaletteItem[] }
 
-const ACTIONS: { title: string; icon: IconName; action: Action }[] = [
-  { title: 'New chat', icon: 'compose', action: { type: 'new-chat' } },
-  { title: 'Settings', icon: 'settings', action: { type: 'settings', section: 'general' } },
-  {
-    title: 'Gateway connection',
-    icon: 'globe',
-    action: { type: 'settings', section: 'connection' },
-  },
-  {
-    title: 'Briefing schedules',
-    icon: 'clock',
-    action: { type: 'settings', section: 'briefings' },
-  },
-  {
-    title: 'Workspaces settings',
-    icon: 'terminal',
-    action: { type: 'settings', section: 'workspaces' },
-  },
-  { title: 'Usage', icon: 'usage', action: { type: 'settings', section: 'usage' } },
-]
+type Mode = { kind: 'root' } | { kind: 'nested'; nested: PaletteNestedKind; title: string }
 
 function matches(query: string, ...fields: string[]): boolean {
   return !query || fields.some((field) => field.toLowerCase().includes(query))
 }
 
-function buildSections(state: AssistantState, rawQuery: string, platform: string): Section[] {
-  const query = rawQuery.trim().toLowerCase()
+function paneTitle(pane: PaneNode, agents: readonly Agent[]): string {
+  if (pane.kind === 'chat') {
+    if (!pane.ref) return 'Chat'
+    const sessionAgent = agents.find((agent) => pane.ref?.includes(`:${agent.id}:`))
+    return sessionAgent
+      ? agentAppearanceStore.resolve(sessionAgent.id, sessionAgent.name).displayName
+      : 'Chat'
+  }
+  if (pane.kind === 'terminal')
+    return pane.ref ? (parseSessionKey(pane.ref)?.id ?? 'Terminal') : 'Terminal'
+  if (pane.kind === 'run') {
+    const id = pane.ref ? parseSessionKey(pane.ref)?.id : null
+    return id ? runName(id) : 'Run'
+  }
+  if (pane.kind === 'browser') return pane.ref ?? 'Browser'
+  return 'New pane'
+}
+
+function paneIcon(pane: PaneNode): IconName {
+  switch (pane.kind) {
+    case 'chat':
+      return 'chat'
+    case 'terminal':
+    case 'run':
+      return 'terminal'
+    case 'browser':
+      return 'globe'
+    default:
+      return 'plus'
+  }
+}
+
+function actionItem(
+  action: PaletteAction,
+  platform: string,
+  ctx: PaletteActionContext,
+): PaletteItem {
+  return {
+    kind: 'action',
+    id: `action:${action.id}`,
+    title: action.title,
+    icon: action.icon,
+    shortcut: action.shortcut?.(platform) ?? null,
+    disabled: action.disabled?.(ctx) ?? false,
+    action,
+  }
+}
+
+function buildRootSections(
+  state: AssistantState,
+  rawQuery: string,
+  platform: string,
+  ctx: PaletteActionContext,
+): Section[] {
+  const trimmed = rawQuery.trim()
+  const actionsOnly = trimmed.startsWith('>')
+  const query = (actionsOnly ? trimmed.slice(1) : trimmed).trim().toLowerCase()
+  const idle = !query && !actionsOnly
+
   const agents = selectAgents(state)
   const byId = new Map(agents.map((agent) => [agent.id, agent]))
-  const agentItems: PaletteItem[] = agents
-    .map((agent, index) => ({
-      kind: 'agent' as const,
-      id: `agent:${agent.id}`,
-      agent,
-      preview: selectAgentSessions(state, agent.id)[0]?.preview ?? '',
-      shortcut: index < AGENT_SHORTCUT_COUNT ? shortcutLabel(platform, String(index + 1)) : null,
-    }))
-    .filter((item) => {
-      const name = agentAppearanceStore.resolve(item.agent.id, item.agent.name).displayName
-      return matches(query, name, item.agent.name, item.preview)
-    })
-  const sessionItems: PaletteItem[] = [...state.index.sessions]
-    .sort((a, b) => b.updatedAt - a.updatedAt)
-    .filter((session) => {
-      const agent = byId.get(session.agentId)
-      const name = agent
-        ? agentAppearanceStore.resolve(agent.id, agent.name).displayName
-        : session.agentId
-      return matches(query, session.title, session.preview, name)
-    })
-    .slice(0, query ? MAX_SESSIONS_MATCHED : MAX_SESSIONS_IDLE)
-    .map((session) => ({
-      kind: 'session' as const,
-      id: `session:${session.key}`,
-      session,
-      agent: byId.get(session.agentId),
-    }))
-  const actionItems: PaletteItem[] = ACTIONS.filter((action) => matches(query, action.title)).map(
-    (action) => ({ kind: 'action' as const, id: `action:${action.title}`, ...action }),
-  )
+
+  const agentItems: PaletteItem[] = actionsOnly
+    ? []
+    : agents
+        .map((agent, index) => ({
+          kind: 'agent' as const,
+          id: `agent:${agent.id}`,
+          agent,
+          preview: selectAgentSessions(state, agent.id)[0]?.preview ?? '',
+          shortcut:
+            index < AGENT_SHORTCUT_COUNT ? shortcutLabel(platform, String(index + 1)) : null,
+        }))
+        .filter((item) => {
+          const name = agentAppearanceStore.resolve(item.agent.id, item.agent.name).displayName
+          return matches(query, name, item.agent.name, item.preview)
+        })
+
+  const sessionItems: PaletteItem[] =
+    actionsOnly || idle
+      ? []
+      : [...state.index.sessions]
+          .sort((a, b) => b.updatedAt - a.updatedAt)
+          .filter((session) => {
+            const agent = byId.get(session.agentId)
+            const name = agent
+              ? agentAppearanceStore.resolve(agent.id, agent.name).displayName
+              : session.agentId
+            return matches(query, session.title, session.preview, name)
+          })
+          .slice(0, query ? MAX_SESSIONS_MATCHED : MAX_SESSIONS_IDLE)
+          .map((session) => ({
+            kind: 'session' as const,
+            id: `session:${session.key}`,
+            session,
+            agent: byId.get(session.agentId),
+          }))
+
+  const allActions = listPaletteActions().filter((action) => {
+    if (action.disabled?.(ctx)) return false
+    return matches(query, action.title, ...(action.keywords ?? []))
+  })
+
+  let workspaceActions = allActions.filter((action) => action.group === 'workspace')
+  if (idle) {
+    const recent = recentPaletteActionIds()
+    const byIdAction = new Map(workspaceActions.map((action) => [action.id, action]))
+    const recentActions = recent
+      .map((id) => byIdAction.get(id))
+      .filter((action): action is PaletteAction => Boolean(action))
+      .slice(0, MAX_RECENT_ACTIONS)
+    workspaceActions =
+      recentActions.length > 0 ? recentActions : workspaceActions.slice(0, MAX_RECENT_ACTIONS)
+  }
+
+  const openActions = idle ? [] : allActions.filter((action) => action.group === 'open')
+  const settingsActions = idle ? [] : allActions.filter((action) => action.group === 'settings')
+
+  const urlItems: PaletteItem[] = []
+  // Root list only offers URL rows for address-like queries (scheme, host, or dotted name).
+  // Bare words stay chat/bot filters; Open URL in pane… handles search fallbacks.
+  if (!actionsOnly && query && !idle && /:\/\/|\.|localhost|127\.0\.0\.1|\[::1\]/i.test(trimmed)) {
+    const normalized = normalizeAddress(trimmed)
+    if (normalized.kind !== 'refuse') {
+      urlItems.push({
+        kind: 'open-url',
+        id: `open-url:${normalized.url}`,
+        title: `Open ${normalized.url} in browser pane`,
+        url: normalized.url,
+        icon: 'globe',
+      })
+    }
+  }
+
   return [
-    { label: 'Agents', items: agentItems },
+    { label: 'Bots', items: agentItems },
     { label: 'Chats', items: sessionItems },
-    { label: 'Settings', items: actionItems },
+    {
+      label: 'Workspace',
+      items: workspaceActions.map((action) => actionItem(action, platform, ctx)),
+    },
+    {
+      label: 'Open',
+      items: [...openActions.map((action) => actionItem(action, platform, ctx)), ...urlItems],
+    },
+    {
+      label: 'Settings',
+      items: settingsActions.map((action) => actionItem(action, platform, ctx)),
+    },
   ].filter((section) => section.items.length > 0)
+}
+
+function buildNestedSections(
+  nested: PaletteNestedKind,
+  rawQuery: string,
+  platform: string,
+  agents: readonly Agent[],
+  listing: ReturnType<typeof useRuns>['listing'],
+): Section[] {
+  const query = rawQuery.trim().toLowerCase()
+  const labels = paneShortcutLabels(platform)
+
+  if (nested === 'focus-pane') {
+    const panes = listPanes(getWorkspaceState().tree)
+    const items: PaletteItem[] = panes
+      .map((pane) => {
+        const title = paneTitle(pane, agents)
+        const detail = paneAccessibleName(pane.kind, title)
+        return {
+          kind: 'pane' as const,
+          id: `pane:${pane.id}`,
+          pane,
+          title,
+          detail,
+          icon: paneIcon(pane),
+        }
+      })
+      .filter((item) => matches(query, item.title, item.detail, item.pane.kind))
+    return [{ label: 'Panes', items }].filter((section) => section.items.length > 0)
+  }
+
+  if (nested === 'move-pane') {
+    const moves: PaletteItem[] = (
+      [
+        { direction: 'left' as const, title: 'Move left', shortcut: null },
+        { direction: 'right' as const, title: 'Move right', shortcut: null },
+        { direction: 'up' as const, title: 'Move up', shortcut: null },
+        { direction: 'down' as const, title: 'Move down', shortcut: null },
+      ] as const
+    )
+      .map((move) => ({
+        kind: 'move' as const,
+        id: `move:${move.direction}`,
+        title: move.title,
+        direction: move.direction,
+        shortcut: labels.move,
+        icon: 'grip' as const,
+      }))
+      .filter((item) => matches(query, item.title, 'move', 'pane'))
+    return [{ label: 'Move', items: moves }].filter((section) => section.items.length > 0)
+  }
+
+  if (nested === 'open-session') {
+    const terminals = listing?.terminals ?? []
+    const runs = listing?.runs ?? []
+    const locations = listing?.locations
+    const items: PaletteItem[] = [
+      ...terminals.map((terminal) => ({
+        kind: 'run-session' as const,
+        id: `term:${terminal.key}`,
+        sessionKey: terminal.key,
+        title: terminal.name,
+        detail: [locationLabel(locations, terminal.location), terminal.cwd]
+          .filter(Boolean)
+          .join(' · '),
+        icon: 'terminal' as const,
+      })),
+      ...runs.map((run) => ({
+        kind: 'run-session' as const,
+        id: `run:${run.key}`,
+        sessionKey: run.key,
+        title: run.name,
+        detail: [locationLabel(locations, run.location), run.state, run.lastLine]
+          .filter(Boolean)
+          .join(' · '),
+        icon: 'bolt' as const,
+      })),
+    ].filter((item) => matches(query, item.title, item.detail))
+    return [{ label: 'Terminals and runs', items }].filter((section) => section.items.length > 0)
+  }
+
+  if (nested === 'open-url') {
+    const trimmed = rawQuery.trim()
+    if (!trimmed) return []
+    const normalized = normalizeAddress(trimmed)
+    if (normalized.kind === 'refuse') return []
+    return [
+      {
+        label: 'Open URL',
+        items: [
+          {
+            kind: 'open-url',
+            id: `open-url:${normalized.url}`,
+            title: `Open ${normalized.url} in browser pane`,
+            url: normalized.url,
+            icon: 'globe',
+          },
+        ],
+      },
+    ]
+  }
+
+  return []
 }
 
 function AgentPaletteTitle({ agent }: { agent: Agent }) {
@@ -131,6 +383,10 @@ function Row({ item }: { item: PaletteItem }) {
         </>
       )
     case 'action':
+    case 'pane':
+    case 'run-session':
+    case 'move':
+    case 'open-url':
       return (
         <>
           <span className="palette-row-icon">
@@ -138,7 +394,11 @@ function Row({ item }: { item: PaletteItem }) {
           </span>
           <span className="palette-row-text">
             <span className="palette-row-title">{item.title}</span>
+            {'detail' in item && item.detail ? (
+              <span className="palette-row-detail">{item.detail}</span>
+            ) : null}
           </span>
+          {'shortcut' in item && item.shortcut ? <kbd className="kbd">{item.shortcut}</kbd> : null}
         </>
       )
   }
@@ -146,34 +406,96 @@ function Row({ item }: { item: PaletteItem }) {
 
 type Props = {
   onClose(): void
-  onNewChat(): void
   onOpenSettings(section: SettingsSection): void
 }
 
-export function CommandPalette({ onClose, onNewChat, onOpenSettings }: Props) {
+export function CommandPalette({ onClose, onOpenSettings }: Props) {
   const { store, platform } = useAssistant()
   const container = usePortalContainer()
   const state = useAssistantState()
+  const { listing } = useRuns()
   const [query, setQuery] = useState('')
   const [active, setActive] = useState(0)
+  const [mode, setMode] = useState<Mode>({ kind: 'root' })
   const list = useRef<HTMLDivElement>(null)
-  const sections = useMemo(() => buildSections(state, query, platform), [state, query, platform])
+
+  const ctx = useMemo<PaletteActionContext>(
+    () => ({
+      platform,
+      store,
+      openSettings: onOpenSettings,
+      openRailRuns: () => {
+        store.dispatch({ type: 'rail-open', open: true })
+        store.dispatch({ type: 'rail-tab', tab: 'runs' })
+      },
+      browserHistoryClear: window.maru?.browser?.historyClear
+        ? () => window.maru.browser.historyClear()
+        : null,
+    }),
+    [platform, store, onOpenSettings],
+  )
+
+  const agents = selectAgents(state)
+
+  const sections = useMemo(() => {
+    if (mode.kind === 'nested') {
+      return buildNestedSections(mode.nested, query, platform, agents, listing)
+    }
+    return buildRootSections(state, query, platform, ctx)
+  }, [mode, query, platform, agents, listing, state, ctx])
+
   const items = sections.flatMap((section) => section.items)
-  const activeItem = items[Math.min(active, items.length - 1)]
+  const activeItem = items[Math.min(active, Math.max(0, items.length - 1))]
 
   useEffect(() => {
     list.current?.querySelector('[aria-selected="true"]')?.scrollIntoView?.({ block: 'nearest' })
   }, [activeItem?.id])
 
+  const goNested = (nested: PaletteNestedKind, title: string) => {
+    setMode({ kind: 'nested', nested, title })
+    setQuery('')
+    setActive(0)
+  }
+
+  const goRoot = () => {
+    setMode({ kind: 'root' })
+    setQuery('')
+    setActive(0)
+  }
+
   const run = (item: PaletteItem) => {
+    if (item.kind === 'action' && item.disabled) return
+
+    if (item.kind === 'action' && item.action.nested) {
+      goNested(item.action.nested, item.action.title)
+      return
+    }
+
     onClose()
+
     switch (item.kind) {
       case 'agent':
-        return store.dispatch({ type: 'select-agent', agentId: item.agent.id })
+        store.dispatch({ type: 'select-agent', agentId: item.agent.id })
+        return
       case 'session':
-        return store.dispatch({ type: 'select-session', sessionKey: item.session.key })
+        store.dispatch({ type: 'select-session', sessionKey: item.session.key })
+        return
       case 'action':
-        return item.action.type === 'settings' ? onOpenSettings(item.action.section) : onNewChat()
+        rememberPaletteAction(item.action.id)
+        item.action.run?.(ctx)
+        return
+      case 'pane':
+        focusPaneById(item.pane.id)
+        return
+      case 'run-session':
+        openSessionInPane(item.sessionKey)
+        return
+      case 'move':
+        movePaneByDirection(item.direction)
+        return
+      case 'open-url':
+        openUrlFromPalette(item.url)
+        return
     }
   }
 
@@ -185,11 +507,27 @@ export function CommandPalette({ onClose, onNewChat, onOpenSettings }: Props) {
       setActive(
         (current) => (Math.min(current, items.length - 1) + step + items.length) % items.length,
       )
-    } else if (event.key === 'Enter' && !event.nativeEvent.isComposing) {
+      return
+    }
+    if (event.key === 'Backspace' && query === '' && mode.kind === 'nested') {
+      event.preventDefault()
+      goRoot()
+      return
+    }
+    if (event.key === 'Enter' && !event.nativeEvent.isComposing) {
       event.preventDefault()
       if (activeItem) run(activeItem)
     }
   }
+
+  const placeholder =
+    mode.kind === 'nested'
+      ? mode.nested === 'open-url'
+        ? 'Type a URL…'
+        : `Filter ${mode.title.replace(/…$/, '')}…`
+      : 'Search bots, chats, actions…'
+
+  const ariaLabel = mode.kind === 'nested' ? mode.title : 'Search bots, chats, actions'
 
   return (
     <Dialog.Root open onOpenChange={(open) => !open && onClose()}>
@@ -205,8 +543,8 @@ export function CommandPalette({ onClose, onNewChat, onOpenSettings }: Props) {
                 aria-expanded="true"
                 aria-controls="palette-list"
                 aria-activedescendant={activeItem ? `palette-${activeItem.id}` : undefined}
-                aria-label="Search agents, chats, settings"
-                placeholder="Search agents, chats, settings…"
+                aria-label={ariaLabel}
+                placeholder={placeholder}
                 value={query}
                 onChange={(event) => {
                   setQuery(event.target.value)
@@ -217,28 +555,37 @@ export function CommandPalette({ onClose, onNewChat, onOpenSettings }: Props) {
               <kbd className="kbd">Esc</kbd>
             </div>
             <div className="palette-list" id="palette-list" role="listbox" ref={list}>
-              {sections.length === 0 && <p className="palette-empty">No results for “{query}”.</p>}
+              {sections.length === 0 && (
+                <p className="palette-empty">
+                  {query ? `No results for “${query}”.` : 'Nothing to show.'}
+                </p>
+              )}
               {sections.map((section) => (
                 <div key={section.label} role="group" aria-label={section.label}>
                   <div className="palette-section" aria-hidden="true">
                     {section.label}
                   </div>
-                  {section.items.map((item) => (
-                    // Keys go to the combobox input, which points at the active option with
-                    // aria-activedescendant; options take pointer input only.
-                    // eslint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/interactive-supports-focus
-                    <div
-                      key={item.id}
-                      id={`palette-${item.id}`}
-                      role="option"
-                      aria-selected={item.id === activeItem?.id}
-                      className="palette-row"
-                      onPointerMove={() => setActive(items.indexOf(item))}
-                      onClick={() => run(item)}
-                    >
-                      <Row item={item} />
-                    </div>
-                  ))}
+                  {section.items.map((item) => {
+                    const disabled = item.kind === 'action' && item.disabled
+                    return (
+                      // Keys go to the combobox input, which points at the active option with
+                      // aria-activedescendant; options take pointer input only.
+                      // eslint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/interactive-supports-focus
+                      <div
+                        key={item.id}
+                        id={`palette-${item.id}`}
+                        role="option"
+                        aria-selected={item.id === activeItem?.id}
+                        aria-disabled={disabled || undefined}
+                        className="palette-row"
+                        data-disabled={disabled ? 'true' : undefined}
+                        onPointerMove={() => setActive(items.indexOf(item))}
+                        onClick={() => run(item)}
+                      >
+                        <Row item={item} />
+                      </div>
+                    )
+                  })}
                 </div>
               ))}
             </div>

@@ -1,0 +1,364 @@
+/**
+ * Small command-palette action registry (spec 0013 / #121).
+ * Later features register rows with `registerPaletteAction` instead of
+ * editing CommandPalette's switch statements.
+ */
+
+import type { IconName } from './icons'
+import type { SettingsSection } from './Sidebar'
+import { appearanceStore, type ThemePreference } from './settings'
+import { loadShowTestSessions, saveShowTestSessions } from './showTestSessions'
+import { requestLaunch } from '../runs/launchRequests'
+import { paneShortcutLabels } from '../workspace/workspaceKeys'
+import {
+  closeWorkspacePane,
+  focusNeighborPane,
+  focusPane,
+  getWorkspaceState,
+  moveFocusedPane,
+  openUrlInPane,
+  requestClosePane,
+  requestPopOut,
+  resetLayout,
+  splitFocusedPane,
+  toggleMaximizeFocused,
+} from '../workspace/workspaceStore'
+import { findPane } from '../workspace/splitTree'
+import { focusPaneContent } from '../workspace/focusPaneContent'
+import { selectAgents, type AssistantStore } from './store'
+
+export type PaletteActionGroup = 'workspace' | 'open' | 'settings'
+
+export type PaletteNestedKind = 'focus-pane' | 'move-pane' | 'open-session' | 'open-url'
+
+export type PaletteActionContext = {
+  readonly platform: string
+  readonly store: AssistantStore
+  readonly openSettings: (section: SettingsSection) => void
+  readonly openRailRuns: () => void
+  readonly browserHistoryClear: (() => Promise<unknown>) | null
+}
+
+export type PaletteAction = {
+  readonly id: string
+  readonly group: PaletteActionGroup
+  readonly title: string
+  readonly icon: IconName
+  /** Extra match strings (beyond title). */
+  readonly keywords?: readonly string[]
+  readonly shortcut?: (platform: string) => string | null
+  /** Selecting opens a second list in the same palette. */
+  readonly nested?: PaletteNestedKind
+  readonly disabled?: (ctx: PaletteActionContext) => boolean
+  readonly run?: (ctx: PaletteActionContext) => void
+}
+
+const RECENT_MAX = 5
+
+const registry: PaletteAction[] = []
+const recentIds: string[] = []
+let builtinsRegistered = false
+
+export function registerPaletteAction(action: PaletteAction): void {
+  const index = registry.findIndex((entry) => entry.id === action.id)
+  if (index >= 0) {
+    registry[index] = action
+    return
+  }
+  registry.push(action)
+}
+
+export function listPaletteActions(): readonly PaletteAction[] {
+  return registry
+}
+
+export function rememberPaletteAction(id: string): void {
+  const next = [id, ...recentIds.filter((candidate) => candidate !== id)].slice(0, RECENT_MAX)
+  recentIds.length = 0
+  recentIds.push(...next)
+}
+
+export function recentPaletteActionIds(): readonly string[] {
+  return recentIds
+}
+
+/** Test helper. */
+export function resetPaletteActions(): void {
+  registry.length = 0
+  recentIds.length = 0
+  builtinsRegistered = false
+  registerBuiltinPaletteActions()
+}
+
+function focusAfter(paneId: string | null): void {
+  if (!paneId) return
+  const pane = findPane(getWorkspaceState().tree, paneId)
+  if (!pane) return
+  const focus = () => {
+    if (typeof document === 'undefined') return
+    focusPaneContent(pane.id, pane.kind)
+  }
+  if (typeof requestAnimationFrame === 'function') {
+    requestAnimationFrame(focus)
+    return
+  }
+  focus()
+}
+
+function closeFocused(): void {
+  const state = getWorkspaceState()
+  const pane = findPane(state.tree, state.focusedPaneId)
+  if (!pane) return
+  if (pane.kind === 'terminal' && pane.ref) {
+    requestClosePane(pane.id)
+    return
+  }
+  closeWorkspacePane(pane.id)
+  focusAfter(getWorkspaceState().focusedPaneId)
+}
+
+function setTheme(theme: ThemePreference): void {
+  appearanceStore.set({ ...appearanceStore.get(), theme })
+}
+
+export function registerBuiltinPaletteActions(): void {
+  if (builtinsRegistered) return
+  builtinsRegistered = true
+
+  const labels = (platform: string) => paneShortcutLabels(platform)
+
+  registerPaletteAction({
+    id: 'workspace:split-right',
+    group: 'workspace',
+    title: 'Split right',
+    icon: 'panelRight',
+    keywords: ['split', 'pane'],
+    shortcut: (platform) => labels(platform).splitRight,
+    run: () => focusAfter(splitFocusedPane('row')),
+  })
+  registerPaletteAction({
+    id: 'workspace:split-down',
+    group: 'workspace',
+    title: 'Split down',
+    icon: 'chevronDown',
+    keywords: ['split', 'pane'],
+    shortcut: (platform) => labels(platform).splitDown,
+    run: () => focusAfter(splitFocusedPane('column')),
+  })
+  registerPaletteAction({
+    id: 'workspace:focus-pane',
+    group: 'workspace',
+    title: 'Focus pane…',
+    icon: 'eye',
+    keywords: ['focus', 'pane', 'jump'],
+    nested: 'focus-pane',
+  })
+  registerPaletteAction({
+    id: 'workspace:move-pane',
+    group: 'workspace',
+    title: 'Move pane…',
+    icon: 'grip',
+    keywords: ['move', 'swap', 'pane'],
+    nested: 'move-pane',
+  })
+  registerPaletteAction({
+    id: 'workspace:maximize',
+    group: 'workspace',
+    title: 'Maximize pane',
+    icon: 'maximize',
+    keywords: ['maximize', 'restore', 'pane'],
+    shortcut: (platform) => labels(platform).maximize,
+    run: () => {
+      toggleMaximizeFocused()
+      focusAfter(getWorkspaceState().focusedPaneId)
+    },
+  })
+  registerPaletteAction({
+    id: 'workspace:pop-out',
+    group: 'workspace',
+    title: 'Pop out pane',
+    icon: 'share',
+    keywords: ['pop', 'out', 'window'],
+    run: () => requestPopOut(getWorkspaceState().focusedPaneId),
+  })
+  registerPaletteAction({
+    id: 'workspace:dock-back',
+    group: 'workspace',
+    title: 'Dock back pane',
+    icon: 'inbox',
+    keywords: ['dock', 'pop', 'window'],
+    disabled: () => getWorkspaceState().poppedOutPaneIds.length === 0,
+    run: () => undefined,
+  })
+  registerPaletteAction({
+    id: 'workspace:close',
+    group: 'workspace',
+    title: 'Close pane',
+    icon: 'close',
+    keywords: ['close', 'pane'],
+    shortcut: (platform) => labels(platform).close,
+    run: () => closeFocused(),
+  })
+  registerPaletteAction({
+    id: 'workspace:reset-layout',
+    group: 'workspace',
+    title: 'Reset layout',
+    icon: 'retry',
+    keywords: ['reset', 'layout', 'default'],
+    run: () => {
+      resetLayout()
+      focusAfter(getWorkspaceState().focusedPaneId)
+    },
+  })
+
+  registerPaletteAction({
+    id: 'open:new-chat',
+    group: 'open',
+    title: 'New chat',
+    icon: 'compose',
+    keywords: ['compose', 'message'],
+    run: (ctx) => {
+      const state = ctx.store.getState()
+      const view = state.view
+      const agentId = view?.kind === 'agent' ? view.agentId : (selectAgents(state)[0]?.id ?? null)
+      if (agentId) ctx.store.dispatch({ type: 'new-chat', agentId })
+    },
+  })
+  registerPaletteAction({
+    id: 'open:new-terminal',
+    group: 'open',
+    title: 'New terminal',
+    icon: 'terminal',
+    keywords: ['shell', 'tmux'],
+    run: (ctx) => {
+      ctx.openRailRuns()
+      requestLaunch('terminal')
+    },
+  })
+  registerPaletteAction({
+    id: 'open:new-run',
+    group: 'open',
+    title: 'New run',
+    icon: 'bolt',
+    keywords: ['agent', 'claude', 'cursor'],
+    run: (ctx) => {
+      ctx.openRailRuns()
+      requestLaunch('run')
+    },
+  })
+  registerPaletteAction({
+    id: 'open:session',
+    group: 'open',
+    title: 'Open run in pane…',
+    icon: 'terminal',
+    keywords: ['terminal', 'run', 'open', 'focus'],
+    nested: 'open-session',
+  })
+  registerPaletteAction({
+    id: 'open:url',
+    group: 'open',
+    title: 'Open URL in pane…',
+    icon: 'globe',
+    keywords: ['browser', 'url', 'http', 'https', 'web'],
+    nested: 'open-url',
+  })
+
+  registerPaletteAction({
+    id: 'settings:general',
+    group: 'settings',
+    title: 'Settings',
+    icon: 'settings',
+    run: (ctx) => ctx.openSettings('general'),
+  })
+  registerPaletteAction({
+    id: 'settings:connection',
+    group: 'settings',
+    title: 'Gateway connection',
+    icon: 'globe',
+    run: (ctx) => ctx.openSettings('connection'),
+  })
+  registerPaletteAction({
+    id: 'settings:briefings',
+    group: 'settings',
+    title: 'Briefing schedules',
+    icon: 'clock',
+    run: (ctx) => ctx.openSettings('briefings'),
+  })
+  registerPaletteAction({
+    id: 'settings:workspaces',
+    group: 'settings',
+    title: 'Workspaces settings',
+    icon: 'terminal',
+    run: (ctx) => ctx.openSettings('workspaces'),
+  })
+  registerPaletteAction({
+    id: 'settings:usage',
+    group: 'settings',
+    title: 'Usage',
+    icon: 'usage',
+    run: (ctx) => ctx.openSettings('usage'),
+  })
+  registerPaletteAction({
+    id: 'settings:theme-system',
+    group: 'settings',
+    title: 'Theme: System',
+    icon: 'settings',
+    keywords: ['appearance', 'theme'],
+    run: () => setTheme('system'),
+  })
+  registerPaletteAction({
+    id: 'settings:theme-light',
+    group: 'settings',
+    title: 'Theme: Light',
+    icon: 'settings',
+    keywords: ['appearance', 'theme'],
+    run: () => setTheme('light'),
+  })
+  registerPaletteAction({
+    id: 'settings:theme-dark',
+    group: 'settings',
+    title: 'Theme: Dark',
+    icon: 'settings',
+    keywords: ['appearance', 'theme'],
+    run: () => setTheme('dark'),
+  })
+  registerPaletteAction({
+    id: 'settings:show-test-sessions',
+    group: 'settings',
+    title: 'Show test sessions',
+    icon: 'eye',
+    keywords: ['test', 'sessions', 'cron'],
+    run: () => saveShowTestSessions(!loadShowTestSessions()),
+  })
+  registerPaletteAction({
+    id: 'settings:clear-browsing-history',
+    group: 'settings',
+    title: 'Clear browsing history',
+    icon: 'close',
+    keywords: ['browser', 'history', 'clear'],
+    disabled: (ctx) => !ctx.browserHistoryClear,
+    run: (ctx) => {
+      void ctx.browserHistoryClear?.()
+    },
+  })
+}
+
+export function focusPaneById(paneId: string): void {
+  focusPane(paneId)
+  focusAfter(paneId)
+}
+
+export function movePaneByDirection(direction: 'left' | 'right' | 'up' | 'down'): void {
+  focusAfter(moveFocusedPane(direction))
+}
+
+export function focusNeighborByDirection(direction: 'left' | 'right' | 'up' | 'down'): void {
+  focusAfter(focusNeighborPane(direction))
+}
+
+export function openUrlFromPalette(raw: string): void {
+  openUrlInPane(raw)
+  focusAfter(getWorkspaceState().focusedPaneId)
+}
+
+registerBuiltinPaletteActions()

@@ -15,7 +15,9 @@ import {
   hydrateWorkspace,
   moveFocusedPane,
   openSessionInPane,
+  openUrlInPane,
   replacePaneSession,
+  resetLayout,
   resetWorkspaceState,
   splitFocusedPane,
   startWorkspacePersistence,
@@ -217,6 +219,24 @@ describe('workspaceStore keyboard actions', () => {
     focusPane(chatId)
     expect(getWorkspaceState().focusedPaneId).toBe(chatId)
     expect(getWorkspaceState().maximizedPaneId).toBe(chatId)
+  })
+
+  it('opens a URL in a browser pane split to the right', () => {
+    openUrlInPane('https://example.com/docs')
+    const state = getWorkspaceState()
+    const browser = listPanes(state.tree).find((pane) => pane.kind === 'browser')
+    expect(browser).toMatchObject({ kind: 'browser', ref: 'https://example.com/docs' })
+    expect(state.focusedPaneId).toBe(browser?.id)
+  })
+
+  it('resets the layout to one chat pane', () => {
+    openSessionInPane(sessionKey({ kind: 'run', location: LOCAL_LOCATION, id: 'r1' as RunId }))
+    toggleMaximizeFocused()
+    resetLayout()
+    const state = getWorkspaceState()
+    expect(listPanes(state.tree)).toHaveLength(1)
+    expect(listPanes(state.tree)[0]?.kind).toBe('chat')
+    expect(state.maximizedPaneId).toBeNull()
   })
 })
 

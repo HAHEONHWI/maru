@@ -13,6 +13,7 @@ import {
 } from '../../shared/runs'
 import { ENGINE_LABEL } from './format'
 import { openSessionInPane } from '../workspace/workspaceStore'
+import { subscribeLaunchRequest, type LaunchKind } from './launchRequests'
 import { refreshRuns } from './useRuns'
 
 const ENGINES = Object.keys(ENGINE_LABEL) as RunEngine[]
@@ -167,14 +168,25 @@ function LaunchDialog({
   label,
   title,
   wide,
+  launchKind,
   children,
 }: {
   label: string
   title: string
   wide?: boolean
+  /** When set, the palette can open this dialog via requestLaunch. */
+  launchKind?: LaunchKind
   children: (close: () => void) => ReactNode
 }) {
   const [open, setOpen] = useState(false)
+
+  useEffect(() => {
+    if (!launchKind) return
+    return subscribeLaunchRequest((kind) => {
+      if (kind === launchKind) setOpen(true)
+    })
+  }, [launchKind])
+
   return (
     <Dialog.Root open={open} onOpenChange={setOpen}>
       <Dialog.Trigger asChild>
@@ -382,7 +394,7 @@ function NewRunForm({ close }: { close: () => void }) {
 
 export function NewTerminalDialog() {
   return (
-    <LaunchDialog label="New terminal" title="New terminal">
+    <LaunchDialog label="New terminal" title="New terminal" launchKind="terminal">
       {(close) => <NewTerminalForm close={close} />}
     </LaunchDialog>
   )
@@ -390,7 +402,7 @@ export function NewTerminalDialog() {
 
 export function NewRunDialog() {
   return (
-    <LaunchDialog label="New run" title="New run" wide>
+    <LaunchDialog label="New run" title="New run" wide launchKind="run">
       {(close) => <NewRunForm close={close} />}
     </LaunchDialog>
   )

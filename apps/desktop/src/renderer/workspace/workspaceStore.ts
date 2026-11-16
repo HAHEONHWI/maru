@@ -1,5 +1,6 @@
 import { useSyncExternalStore } from 'react'
 import { parseSessionKey, type SessionKey } from '../../shared/runs'
+import { normalizeAddress } from '../../shared/browser-address'
 import {
   describeLayoutNotice,
   type WorkspaceLayoutApi,
@@ -219,6 +220,81 @@ export function nudgeWorkspaceSplit(splitId: string, index: number, delta: numbe
   const tree = nudgeSplit(state.tree, splitId, index, delta)
   if (tree === state.tree) return
   setState({ ...state, tree })
+}
+
+/**
+ * Open a URL in a browser pane (spec 0013 / #121).
+ * Guest mounting lands with #119; this still places a browser leaf so the palette
+ * and later PRs share one entry point.
+ */
+export function openUrlInPane(raw: string): void {
+  const normalized = normalizeAddress(raw)
+  if (normalized.kind === 'refuse') return
+  const url = normalized.url
+
+  const existing = findPaneByRef(state.tree, url, 'browser')
+  if (existing) {
+    setState({
+      ...state,
+      focusedPaneId: existing.id,
+      maximizedPaneId: state.maximizedPaneId === existing.id ? existing.id : state.maximizedPaneId,
+    })
+    return
+  }
+
+  const focused = findPane(state.tree, state.focusedPaneId)
+  const focusId = focused?.id ?? listPanes(state.tree)[0]?.id
+  if (!focusId) return
+
+  if (
+    focused &&
+    (focused.kind === 'new' ||
+      (focused.kind === 'browser' && (focused.ref === null || focused.ref === '')))
+  ) {
+    const tree = updatePane(state.tree, focusId, { kind: 'browser', ref: url })
+    setState({ ...state, tree, focusedPaneId: focusId, maximizedPaneId: null })
+    return
+  }
+
+  if (focused?.kind === 'browser') {
+    const tree = updatePane(state.tree, focusId, { ref: url })
+    setState({ ...state, tree, focusedPaneId: focusId, maximizedPaneId: null })
+    return
+  }
+
+  const browser = listPanes(state.tree).find((pane) => pane.kind === 'browser')
+  if (browser) {
+    const tree = updatePane(state.tree, browser.id, { ref: url })
+    setState({
+      ...state,
+      tree,
+      focusedPaneId: browser.id,
+      maximizedPaneId: null,
+    })
+    return
+  }
+
+  const incoming = createPane('browser', url)
+  const tree = splitPane(state.tree, focusId, 'row', incoming, 'after')
+  setState({
+    ...state,
+    tree,
+    focusedPaneId: incoming.id,
+    maximizedPaneId: null,
+  })
+}
+
+/** Return to the default one-chat layout and clear maximize / pop-out slots. */
+export function resetLayout(): void {
+  const tree = createDefaultLayout()
+  setState({
+    tree,
+    focusedPaneId: tree.id,
+    maximizedPaneId: null,
+    poppedOutPaneIds: [],
+    hydrated: state.hydrated,
+    loadNotice: state.loadNotice,
+  })
 }
 
 /**
