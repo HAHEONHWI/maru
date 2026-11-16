@@ -19,6 +19,8 @@ export function mainWindowOptions(
       contextIsolation: true,
       nodeIntegration: false,
       sandbox: true,
+      // Browser panes use <webview>; will-attach-webview hardening is in main/browser.
+      webviewTag: true,
     },
   }
   if (platform === 'darwin') {
