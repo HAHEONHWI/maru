@@ -1,0 +1,258 @@
+# 0013. M2 workspace shell
+
+- Status: draft
+- Milestone: M2 (Desktop workspace)
+- Issue: #112
+- Related: [PRODUCT.md](../PRODUCT.md) §6 and §9, [DESIGN.md](../../DESIGN.md), ADR [0010](../adr/0010-tiled-pane-layout.md), spec [0005](0005-background-runs.md), issues #114–#124
+
+## Decisions
+
+Answered by the owner on 2026-11-16:
+
+| # | Question | Decision |
+| --- | --- | --- |
+| a | What tiles? | Only the center column. The sidebar and right rail stay. The chat is a pane. |
+| b | What does a restart restore? | The last layout only. Named layouts (#118) are out of M2. |
+| c | Windows | One main window. Any pane can pop out into its own window, for example to put a terminal on another monitor, and dock back. |
+| d | Browser | An in-app browser pane for the human. Logins persist in an app session partition. Links from chat and terminals open in a browser pane by default, with "Open in Aside" (the system default browser) as an option. Agent control of the pane comes later. |
+| e | M2 exit | 5 days using only Maru for terminals and agent runs, with no separate terminal app. Target: end of December 2026. |
+| f | Rail tabs | Activity, Runs, Memory, as in the mock. Subagents becomes a section of Activity. Library moves to the chat pane's header menu. |
+
+## Goal
+
+Turn the Desktop window from a fixed sidebar, conversation, and rail into a workspace where the chat, terminals, runs, and web pages sit side by side in tiled panes, and any of them can move to its own window. It should be the app the owner opens every day for agent work.
+
+## Visual target
+
+The owner accepted a mock for M2. It keeps the quiet near-black look of the current assistant app: a bot avatar grid and recent chats on the left, a center column split into panes, and a collapsible rail on the right. Implementing PRs match these shots. Token values in the mock are not adopted; DESIGN.md tokens stay.
+
+| Shot | Shows |
+| --- | --- |
+| ![Default layout](../design/m2/default.png) | Chat pane on the left half; a run pane (watching, with the floating pill) over a browser pane on the right half; rail on Activity. The browser pane's header gains navigation and an editable address (see Browser pane). |
+| ![Command palette](../design/m2/palette.png) | ⌘K palette over the workspace, bots with one-line previews and ⌘1–⌘8 hints. |
+| ![Terminal find](../design/m2/find.png) | ⌘F find box in the run pane with match count, previous, next, and close; matches highlighted. |
+
+All names and content in the shots are synthetic.
+
+## User stories
+
+- I keep the chat with a bot open on the left while its run streams in a terminal pane on the right, and the dev server page sits under it.
+- I pop a terminal out to my second monitor, work there, and dock it back when I am done.
+- I split, focus, move, and close panes from the keyboard without touching the mouse.
+- I quit Maru and open it again; the same panes and windows come back with the same chats, terminals, runs, and pages, and I am still logged in.
+- I press ⌘K and either jump to a bot or run a workspace action such as "Split right" or "Open URL in pane".
+- I search a terminal's scrollback with ⌘F.
+- I click a link in a chat or a terminal and it opens in a browser pane; when I want my usual browser, I choose "Open in Aside".
+
+## Scope
+
+| In | Out (later or never) |
+| --- | --- |
+| Split tree of panes in the center column | Tiling the sidebar or the rail |
+| Chat, terminal, run, and browser panes | Editor and notes panes (M3) |
+| Pop a pane out to its own window and dock it back | Splits inside a popped-out window |
+| Restore the last layout, including popped-out windows | Named layouts (#118) |
+| Keyboard split, focus, move, maximize, close, pop out | Tabs inside a pane |
+| ⌘K palette with workspace actions | Agent control of the browser pane |
+| ⌘F find in terminal and run panes | Find in page, devtools, extensions, per-site permission prompts |
+| Browser pane with persisted logins, address suggestions, history, downloads, zoom | Sync with the system browser's cookies or bookmarks |
+
+## Layout model
+
+- The main window has four regions: title bar, sidebar, workspace, and right rail. Sidebar and rail behave as in M1 (resize, collapse, rail floating below 1100 px).
+- The workspace holds a split tree. An inner node splits its area into a row or a column of two or more children with fractional sizes. A leaf is one pane. ADR 0010 fixes the data shape.
+- Every pane shows one thing. There are no tab strips. To swap what a pane shows, open something into it from the sidebar, rail, palette, or address field.
+- The default layout is one chat pane, so a fresh install looks like M1.
+- A pane is at least 240 px wide and 120 px tall. When the window is too small for the tree, the focused pane fills the workspace and the others stay in the tree; focus keys and the palette still reach them.
+- Opening a chat from the sidebar fills the focused chat pane in the main window, or the most recently focused one. Opening a run or terminal focuses the pane that already shows it, in whichever window, or else splits the focused pane to the right. Opening a link fills the most recently focused browser pane, or else splits the focused pane to the right.
+
+## Pop-out windows
+
+- Any pane can pop out. It leaves the tree and opens in its own window at the pane's current size, next to the main window. Its slot in the tree closes as if the pane were closed.
+- A popped-out window holds exactly one pane. It has no sidebar, rail, or splits. Its title bar is the pane header with the traffic lights before it; the header is the drag region.
+- Dock back puts the pane into the main window, splitting the focused pane to the right. Closing the window with its close button or ⌘W also docks it back, so nothing is lost by closing a window. "Close pane" in the header menu closes the pane itself, with the same confirm as in the tree.
+- The content moves, not a copy, and reattaches in the new window. A terminal or run reattaches to its tmux window (the same path as restore); a run always arrives watching. A chat reloads its session. A browser page reloads its current URL and zoom in the same session partition, so logins hold; its back and forward history does not move.
+- Closing the main window saves the layout and closes its popped-out windows with it. On macOS the app keeps running as in M1, and reopening the main window restores them. Quitting Maru saves and closes all windows.
+- Popped-out windows are part of the app's window list and Window menu, titled by the pane title.
+
+## Pane kinds
+
+| Kind | Shows | Notes |
+| --- | --- | --- |
+| Chat | One bot session: thread, working trace, composer | Same component as the M1 conversation column. Several chat panes may be open. The title bar pill follows the focused chat pane in the main window. |
+| Terminal | The user's own shell (spec 0005 terminal pane) | Opens in control. Close asks to confirm and ends the shell. |
+| Run | A background run's live terminal | Opens watching. The floating pill switches to control and back. Closing the pane only detaches; the run keeps going. |
+| Browser | One web page | See Browser pane. |
+| New pane | A short picker | Shown in a fresh split: Chat, New terminal, Open run, Open URL. Esc closes the pane. |
+
+## Pane chrome
+
+- One-line header, `--size-control` tall, on `--bg`, separated by a hairline. Left: kind icon and title in muted text, then a secondary label: the location badge for terminals and runs ("train-eval · tmux" with `test-box`), the bot name for chat. A browser pane's header is described under Browser pane.
+- Right: icon buttons that appear on pane hover or when focus is inside the pane, and stay hidden otherwise. Terminal and run: Find, Pop out, Maximize, Close. Chat: Library (files in this chat), Pop out, Maximize, Close. In a popped-out window, Pop out becomes Dock back and Maximize is hidden. Each icon has a tooltip and an accessible name.
+- The focused pane's header text is full contrast and its outline is `--border-strong`. Others use muted text and `--border`. The keyboard focus ring stays the accent ring.
+- Between panes, a separator reuses the panel resize handle: drag, arrow keys move by 2% of the parent, double-click splits evenly. Horizontal and vertical orientations.
+- Run pane: a floating pill centered near the bottom reads "Watching" with an eye icon and a high-contrast "Take control" button. In control it reads "You have control" with "Release". It replaces the M1 toolbar toggle; behavior and audit log stay as in spec 0005.
+- Find box (⌘F in a terminal or run pane): a small field at the top right of the pane with "n / m", previous, next, and close. Enter and Shift+Enter step, Esc closes and returns focus to the terminal. It searches the scrollback our own code reads, since ghostty-web has no search addon (ADR 0005, #122).
+
+## Browser pane
+
+For the human in M2. Agents cannot read or drive it, and nothing in it is sent to the Gateway.
+
+### Page and session
+
+- The page is an Electron `<webview>` guest, so the ⌘K palette, menus, and dialogs draw over it; a native `WebContentsView` would sit above the DOM.
+- All browser panes, in every window, share one persistent partition, `persist:maru-browser`. Logins hold across panes, windows, and restarts. The partition is separate from the app's own session and from the system browser.
+- Main configures the partition at startup, before any guest loads: a standard Chrome user agent (some sign-in pages reject Electron's), the permission handlers, and the download handler. In `will-attach-webview` it forces this partition, strips any preload, and turns Node off.
+- Permissions: fullscreen, clipboard write, and persistent storage are allowed. Camera, microphone, location, notifications, and everything else are denied, with no prompt. Passkeys (WebAuthn) are checked during #119; if a common login needs them, #119 adds them for this partition only.
+- The guest is kept per pane, not per React mount: moving a pane in the tree, maximizing, or a re-render moves the same guest, so the page does not reload. Closing the pane destroys it.
+- If the guest's process dies, the pane shows "This page stopped." with Reload.
+
+### Header
+
+- The browser header is the same one-line header: Back, Forward, Reload (Stop while loading) on the left, then the address. The address shows the page's host in muted text and the full URL on focus. Right side, on hover or focus: Open in Aside, Pop out, Maximize, Close.
+- Long-press or right-click on Back or Forward lists that pane's history entries.
+- ⌘L or a click on the address makes it editable. Enter navigates; Esc restores the URL and returns focus to the page.
+- A thin progress line under the header shows loading. A load failure shows "Could not load this page." with the address and Retry in the page area.
+
+### Address input
+
+- Input normalization: `localhost`, `127.0.0.1`, `[::1]` with or without a port get `http://`; a bare domain gets `https://`; explicit `http:` and `https:` URLs load as typed; text with spaces or no dot is a search. Other schemes (`javascript:`, `data:`, `file:`, custom) are refused.
+- Search uses Google in M2. A setting for the engine can come later.
+- Suggestions open under the address while typing, up to 8: matching history first (host prefix ranks above URL prefix above title match, then visit count and recency), then "Go to <url>" guesses for a bare word with `.com`, `.net`, `.org`, `.io`, then "Search for <text>", then weaker history. Arrow keys move, Enter opens, Esc closes. An empty field lists recent pages.
+- History is shared by all browser panes: `http(s)` pages only, URL, title, last visit, visit count, at most 500 entries, oldest dropped first. Main keeps it in `browser-history.json` in the app's user data folder. "Clear browsing history" in the palette and in Settings → General empties it.
+
+### Links, new windows, downloads, zoom
+
+- A page's request for a new window (`target=_blank`, `window.open`) opens the URL in a new browser pane split to the right of that pane. The page never gets a real popup window, so sign-in flows that need `window.opener` may fail; "Open in Aside" is the way out.
+- Downloads save to the system Downloads folder. A download row under the pane header shows the file name, progress, and Show in Finder (Show in folder elsewhere) for the pane that started it, until dismissed.
+- Zoom: ⌘+, ⌘−, ⌘0 while the page has focus. 50% to 300% in 10% steps, kept with the pane and restored.
+
+### Keyboard while a page has focus
+
+- Main relays app shortcuts from the guest to the host window, so ⌘K, ⌘W, ⌘L, the pane keys, and ⌘1–⌘8 work while typing in a page. Other keys go to the page.
+- During pane drag and separator drag, every guest stops taking pointer input, so the drag does not get stuck over a page.
+
+## Focus and keyboard
+
+Shortcuts use ⌘ on macOS. On Linux and Windows they use Ctrl+Shift, so Ctrl+D, Ctrl+W, and Ctrl+F still reach the shell. The palette stays Ctrl+K as in M1.
+
+| Action | macOS |
+| --- | --- |
+| Command palette | ⌘K |
+| Open bot 1–8 (sidebar order) | ⌘1–⌘8 |
+| Find in terminal or run pane | ⌘F |
+| Split right / split down | ⌘D / ⌘⇧D |
+| Focus neighbor pane | ⌘⌥ + arrow |
+| Move focused pane | ⌘⌥⇧ + arrow (swaps with the neighbor) |
+| Maximize or restore focused pane | ⌘⇧↩ |
+| Pop out / dock back focused pane | ⌘⇧O |
+| Close focused pane (docks back in a popped-out window) | ⌘W |
+| Browser: address, reload, back, forward | ⌘L, ⌘R, ⌘[, ⌘] |
+| Browser: zoom in, out, reset | ⌘+, ⌘−, ⌘0 |
+| Focus sidebar / workspace / rail | F6 cycles regions |
+| Next window | ⌘\` (system) |
+
+- Each window has its own focused pane. The active window is the one the OS says is focused.
+- ⌘K opens the palette in the active window. Workspace actions act on that window's focused pane; split and move are disabled in a popped-out window. Opening a bot or chat always targets the main window and brings it forward.
+- Focus moves to the pane's main control: the composer for chat, the terminal for terminal and run, the page for a loaded browser pane, the address for an empty one.
+- Pointer drag of a pane header onto another pane's edge moves it there. Every drag move has the keyboard equivalent above.
+- Closing the last pane in the main window leaves one empty chat pane.
+- The workspace is a `group` labelled "Workspace". Each pane is a `region` labelled by its title. Focus changes are not announced; titles are.
+
+## Layout restore
+
+- Maru saves the tree, sizes, focused pane, maximized pane, popped-out windows with their bounds and display, and each pane's content reference after every change (debounced) and on quit. Storage and versioning are in ADR 0010.
+- Popped-out windows reopen at their saved bounds when that display is still connected. When it is not, the window opens on the main window's display, cascaded from its top left. A window that would be off screen is moved on screen.
+- What each pane restores:
+
+| Kind | Restores | When it cannot |
+| --- | --- | --- |
+| Chat | The session key, scrolled to the NEW divider as in M1 | The session is gone: the pane shows the bot's newest chat. |
+| Terminal | Reattach to the tmux window (#117) | No tmux at that location or the window ended: "This terminal ended when Maru quit." with New terminal. |
+| Run | Reattach, always watching | The run's window is gone: the run's finished view from its run directory. |
+| Browser | The last URL and zoom; logins from the partition. Not back and forward history. | The load error shows in the page area as usual. |
+
+- A location that cannot be reached at start keeps its panes with a "Reconnecting to <location>" line and retries; other panes load normally.
+- "Reset layout" in the palette returns to the default layout and closes every popped-out window. It closes panes, not shells or runs; terminals stay listed in the Runs tab.
+
+## Links from chat and terminals
+
+- A link in a chat message or terminal output opens in a browser pane by default (see Layout model for which pane). Only `http:` and `https:` links open; other schemes are ignored.
+- The link's context menu has "Open in browser pane", "Open in Aside", and "Copy link". "Open in Aside" names the system default browser (read from the OS, so it says "Open in Safari" on another machine) and opens through `shell.openExternal`. ⇧-click goes straight to the system browser.
+- Terminal links are detected in our own code over the visible buffer and open on ⌘-click (Ctrl+click elsewhere), so a plain click still selects text.
+
+## Command palette
+
+Same look as the mock: a centered field reading "Search bots, chats, actions…", grouped rows, and the shortcut on the right of each row.
+
+| Group | Rows |
+| --- | --- |
+| Bots | Each bot with avatar and its last message as a one-line preview, ⌘1–⌘8 |
+| Chats | Recent chats by title and bot |
+| Workspace | Split right, Split down, Focus pane…, Move pane…, Maximize pane, Pop out pane, Dock back pane, Close pane, Reset layout |
+| Open | New terminal, Open run in pane… (lists runs from every location), Open URL in pane… (a typed URL becomes "Open <url> in browser pane") |
+| Settings | Settings sections, theme, show test sessions, clear browsing history |
+
+- With an empty query: Bots, then the five most recent actions under Workspace. Typing filters every group. A leading `>` limits results to actions.
+- Actions that need a target ("Focus pane…", "Open run in pane…") show a second list in the same palette; Backspace on an empty field goes back. "Focus pane…" lists panes in every window.
+- Running an action closes the palette and returns focus to the affected pane.
+
+## Right rail
+
+- The rail stays a list surface for status and steering. It does not host panes or full-height terminals any more.
+- Tabs: **Activity** (Runs, Subagents, Approvals, and an optional Upcoming card for the next routine), **Runs** (New terminal, New run, terminals, background runs from every location), **Memory** (as M1).
+- Selecting a run or terminal in the rail opens it in a pane (see Layout model). Selecting a subagent opens its conversation in the rail, full height, as in M1.
+- The Upcoming card shown in the mock is optional. If it is dropped, upcoming routines stay in Settings → Briefings and the Activity list.
+
+## Ideas adopted from the Workspace reference
+
+`lkh0310kr/workspace` (design reference, read at `fdbc5a9`) was read for its layout and browser design. Maru reimplements these ideas and copies no code, so `docs/PROVENANCE.md` gets a note line, like the one for the run viewer, when the implementation lands.
+
+| Adopted | Not adopted |
+| --- | --- |
+| Main owns the saved layout; renderers send changes over IPC with a short debounce | flexlayout-react and its tab chips (ADR 0010) |
+| Separate ids for pane, content, and `webContentsId`; none is derived from another | One module-wide save timer (its own docs flag it as a known limit); Maru debounces per window and merges in main |
+| A `<webview>` guest kept in a registry per pane and moved between slots instead of recreated | Auto-allowing notifications and pointer lock without a prompt |
+| One `persist:` partition configured in main before first load, with a Chrome user agent | History in `localStorage`; Maru keeps it in main so every window shares one file |
+| Address normalization order (local dev, explicit URL, `https://` prefix, search fallback) and refused schemes | `file:` navigation from the address field |
+| History-ranked suggestions with TLD guesses, capped at 8, input capped at 2 KB | |
+| New-window requests become a new pane; downloads reported per guest; per-pane zoom 50–300% | |
+| Guests stop taking pointer input during drags; a guest crash shows a reload state | |
+| Main relays app shortcuts out of a focused guest | |
+
+## DESIGN.md changes
+
+This PR adds the M2 workspace to DESIGN.md Principles, Layout, and Components. Implementing PRs then update:
+
+- Layout: the conversation column row becomes the workspace; the right rail row loses the Library and Subagents tabs and the full-height terminal (#114).
+- Components: Terminal pane and Run terminal rows point to pane chrome and the watching pill (#114, #117).
+- Command palette row: groups and actions (#121).
+- tokens.css and the Layout token table, for any new value such as pane minimums, in the same commit.
+
+## Security and approvals
+
+- No new agent-facing capability. The browser pane is not exposed to the Gateway or to agents.
+- Popped-out windows load the same renderer with the same preload bridge, CSP, and deny-all permission handler as the main window. Main creates them; the renderer cannot open arbitrary windows (`setWindowOpenHandler` keeps denying).
+- Browser guests run in their own partition with no preload, Node off, and the permission rules above. The app renderer's `will-navigate` block and CSP stay as they are.
+- Links reach the system browser only for `http:` and `https:`.
+- Take control in a run pane keeps the spec 0005 audit entry.
+- The layout and history files store session keys, run ids, folder paths, URLs, page titles, and window bounds. They stay in the app's user data folder and are never sent anywhere. Cookies live in the partition's own storage.
+
+## Exit criterion
+
+M2 is done when the owner works 5 days using only Maru for terminals and agent runs, with no separate terminal app, by 2026-12-31 (#124). A short log in #124 records each day and any time they left Maru and why.
+
+## Test plan
+
+- Tree operations (split, close, move, resize, maximize, pop out, dock back) keep fractions summing to 1 and never produce an empty inner node.
+- Saved layout round-trips with popped-out windows; an unknown or newer version falls back to the default layout without losing the file.
+- Restore with a missing tmux window, a removed session, an unreachable location, and a disconnected display shows the fallback states above.
+- Pop out and dock back each pane kind: a run returns watching, a shell keeps its state, a page keeps its login and URL.
+- Browser: address normalization table, suggestion ranking and caps, history cap at 500, a login surviving restart and pop-out, a guest moved in the tree not reloading, crash then Reload, new-window request opening a pane, a download row, zoom limits.
+- Keyboard: every action in the table works with a screen reader on and without a pointer, in the main and a popped-out window, including while a page has focus.
+- Palette: empty query order, `>` filter, nested lists, Backspace back, actions disabled in a popped-out window.
+- Links: chat and terminal links open in a browser pane; "Open in <browser>" and ⇧-click open externally; `file:` and `javascript:` do nothing.
+
+## Open questions
+
+- Should a chat pane be able to pin a bot so the sidebar never replaces it? Not needed for exit; revisit after #124.
