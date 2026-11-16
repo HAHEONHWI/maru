@@ -5,6 +5,7 @@ export {
   moveFocusedPane,
   openSessionInPane,
   openUrlInPane,
+  resetLayout,
   resetWorkspaceState,
   splitFocusedPane,
   useWorkspaceState,

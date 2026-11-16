@@ -360,6 +360,23 @@ export function openUrlInPane(raw: string, opts?: { fromPaneId?: string }): void
   })
 }
 
+/** Return to the default one-chat layout; destroys browser guests and clears zoom. */
+export function resetLayout(): void {
+  for (const pane of listPanes(state.tree)) {
+    if (pane.kind === 'browser') destroyGuest(pane.id)
+  }
+  paneZooms = {}
+  const tree = createDefaultLayout()
+  setState({
+    tree,
+    focusedPaneId: tree.id,
+    maximizedPaneId: null,
+    poppedOutPaneIds: [],
+    hydrated: state.hydrated,
+    loadNotice: state.loadNotice,
+  })
+}
+
 /** Turn a new-pane picker into an empty browser (address focused). */
 export function fillNewPaneAsBrowser(paneId: string): void {
   const pane = findPane(state.tree, paneId)

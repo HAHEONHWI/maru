@@ -1,6 +1,6 @@
 import * as Collapsible from '@radix-ui/react-collapsible'
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu'
-import { useMemo, useState } from 'react'
+import { useMemo, useState, useSyncExternalStore } from 'react'
 import type { Agent, Session } from '../../shared/assistant'
 import { filterSessionList } from '../../shared/testSessions'
 import { useResolvedAppearance } from './agentAppearance'
@@ -17,7 +17,11 @@ import {
   selectRecentSessions,
 } from './store'
 import { PanelResizeHandle } from './PanelResizeHandle'
-import { loadShowTestSessions, saveShowTestSessions } from './showTestSessions'
+import {
+  loadShowTestSessions,
+  saveShowTestSessions,
+  subscribeShowTestSessions,
+} from './showTestSessions'
 import { Hint, IconButton } from './ui'
 
 const VISIBLE_RECENT = 8
@@ -254,7 +258,11 @@ export function Sidebar({
   const briefingUnread = selectBriefingUnread(state)
   const view = state.view
   const openKey = openSessionKey(state)
-  const [showTestSessions, setShowTestSessions] = useState(loadShowTestSessions)
+  const showTestSessions = useSyncExternalStore(
+    subscribeShowTestSessions,
+    loadShowTestSessions,
+    loadShowTestSessions,
+  )
   const recent = useMemo(
     () =>
       filterSessionList(allRecent, {
@@ -318,10 +326,7 @@ export function Sidebar({
               <h2 className="section-label">Recent</h2>
               <RecentOptionsMenu
                 showTestSessions={showTestSessions}
-                onShowTestSessionsChange={(value) => {
-                  setShowTestSessions(value)
-                  saveShowTestSessions(value)
-                }}
+                onShowTestSessionsChange={saveShowTestSessions}
               />
             </div>
             {visible.length > 0 && <ul className="session-list">{visible.map(row)}</ul>}

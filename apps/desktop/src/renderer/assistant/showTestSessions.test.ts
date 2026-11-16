@@ -3,11 +3,13 @@ import { afterEach, describe, expect, it } from 'vitest'
 import {
   SHOW_TEST_SESSIONS_KEY,
   loadShowTestSessions,
+  resetShowTestSessionsCache,
   saveShowTestSessions,
 } from './showTestSessions'
 
 afterEach(() => {
   window.localStorage.removeItem(SHOW_TEST_SESSIONS_KEY)
+  resetShowTestSessionsCache()
 })
 
 describe('show test sessions preference', () => {
@@ -27,9 +29,11 @@ describe('show test sessions preference', () => {
 
   it('treats the string true as on and ignores other values', () => {
     window.localStorage.setItem(SHOW_TEST_SESSIONS_KEY, 'true')
+    resetShowTestSessionsCache()
     expect(loadShowTestSessions()).toBe(true)
 
     window.localStorage.setItem(SHOW_TEST_SESSIONS_KEY, 'yes')
+    resetShowTestSessionsCache()
     expect(loadShowTestSessions()).toBe(false)
   })
 })
