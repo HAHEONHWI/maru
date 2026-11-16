@@ -45,8 +45,9 @@ import type { RunsAudit } from './audit'
 import { byStart } from './discovery'
 import { createPlainTerminals } from './plain-terminals'
 import type { StoredWorkspaces, WorkspacesStore } from './settings'
-import { RunsSourceError, type RunsSource } from './source'
+import { expandHome, RunsSourceError, type RunsSource } from './source'
 import { createStopper } from './stop'
+import { watchRunsRoot } from './watch'
 import {
   ENGINES,
   launch,
@@ -149,10 +150,16 @@ export function registerRunsIpc({
   const attachments = createAttachments(deps)
   const plain = createPlainTerminals({ spawnPty: deps.spawnPty, env: () => ptyEnv(deps.env) })
   const stop = createStopper({ audit: deps.audit, graceMs: deps.stopGraceMs })
+  let stopWatch: (() => void) | null = null
+  const notifyChanged = () => {
+    if (!contents.isDestroyed()) contents.send(RUNS_CHANNEL.changed)
+  }
 
   function build(settings: WorkspacesSettings): Registry {
     const sources = new Map(deps.createSources(settings).map((s) => [s.location.id, s] as const))
     for (const source of sources.values()) void attachments.reapStaleViewers(source.tmux)
+    stopWatch?.()
+    stopWatch = watchRunsRoot(expandHome(settings.local.root), notifyChanged)
     return { settings, sources }
   }
 
@@ -314,6 +321,7 @@ export function registerRunsIpc({
     }, 'disconnected')
     plain.closeWhere((terminal) => !next.sources.has(terminal.location))
     registry = Promise.resolve(next)
+    notifyChanged()
     return { ok: true, view: view(stored, next.sources.values()) }
   })
 
@@ -475,6 +483,8 @@ export function registerRunsIpc({
   return () => {
     if (disposed) return
     disposed = true
+    stopWatch?.()
+    stopWatch = null
     attachments.dispose()
     plain.dispose()
     for (const channel of handled) ipcMain.removeHandler(channel)

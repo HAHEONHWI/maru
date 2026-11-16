@@ -18,8 +18,9 @@ function terminalOptions(appearance: TerminalAppearance) {
     fontSize: appearance.fontSize,
     fontFamily: appearance.fontFamily,
     theme: appearance.theme,
-    // Under tmux the history lives in tmux; this only serves read-only logs.
-    scrollback: 10_000,
+    // Live history lives in tmux; this buffer only covers the open view and
+    // short read-only log tails streamed from disk.
+    scrollback: 2_000,
     cursorBlink: !appearance.reducedMotion,
     smoothScrollDuration: appearance.reducedMotion ? 0 : 100,
   }

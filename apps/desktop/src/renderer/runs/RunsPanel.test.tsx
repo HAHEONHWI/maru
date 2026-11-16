@@ -130,6 +130,7 @@ function runsApi(caps: Record<string, LocationCapabilities>) {
     readClipboard: vi.fn(async () => ''),
     onData: vi.fn(() => () => undefined),
     onStatus: vi.fn(() => () => undefined),
+    onChanged: vi.fn(() => () => undefined),
   } satisfies RunsApi
   return api
 }

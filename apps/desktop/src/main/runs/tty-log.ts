@@ -1,6 +1,7 @@
 import { open } from 'node:fs/promises'
 
-export const LOG_VIEW_MAX_BYTES = 256 * 1024
+/** Ended runs stream this much of tty.log from disk into the terminal. */
+export const LOG_VIEW_MAX_BYTES = 128 * 1024
 const LAST_LINE_SCAN_BYTES = 8 * 1024
 const LAST_LINE_MAX_CHARS = 200
 
