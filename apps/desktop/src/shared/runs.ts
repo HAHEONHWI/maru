@@ -254,6 +254,8 @@ export const RUNS_CHANNEL = {
   closeTerminal: 'runs:close-terminal',
   launch: 'runs:launch',
   nodeStatus: 'runs:node-status',
+  /** Local fs.watch (and rare backup polls) tell the renderer to refresh. */
+  changed: 'runs:changed',
 } as const
 
 export interface WorkspacesSettingsView {
@@ -338,4 +340,5 @@ export interface RunsApi {
   readClipboard(): Promise<string>
   onData(key: SessionKey, callback: (data: string) => void): () => void
   onStatus(key: SessionKey, callback: (status: ConnectionStatus) => void): () => void
+  onChanged(callback: () => void): () => void
 }

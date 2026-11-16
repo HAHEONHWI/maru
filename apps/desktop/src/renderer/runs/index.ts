@@ -1,5 +1,6 @@
 import './runs.css'
 
+export { CleanupSettings } from './CleanupSettings'
 export { RunsActivity } from './RunsActivity'
 export { RunsPanel } from './RunsPanel'
 export { RunsSection } from './RunsSection'

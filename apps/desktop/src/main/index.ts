@@ -4,6 +4,8 @@ import { join } from 'node:path'
 import type { ConnectionState } from '../shared/assistant'
 import { gatewayUrlError, type TestResult } from '../shared/connection'
 import { describeProblem } from '../shared/problems'
+import { registerCleanupIpc, startCleanupScheduler, createCleanupSettingsStore } from './cleanup'
+import { createWorkspacesStore } from './runs/settings'
 import { registerRuns } from './runs'
 import { registerAgentAppearanceIpc } from './agent-appearance/ipc'
 import { createAgentAppearanceStore } from './agent-appearance/store'
@@ -33,6 +35,8 @@ const userData = userDataDir(app.getPath('appData'))
 app.setPath('userData', userData)
 
 const diagMode = process.argv.includes('--diag')
+const measureMemoryMode = process.argv.includes('--measure-memory')
+const measureMemoryActive = process.argv.includes('--measure-memory-active')
 
 type Gateway = { devices: DeviceRegistry; connection: ConnectionConfig }
 let gateway: Gateway | null = null
@@ -80,14 +84,52 @@ function createMainWindow(): void {
   })
   window.webContents.on('will-navigate', (event) => event.preventDefault())
 
+  const workspaces = createWorkspacesStore(
+    {
+      settings: join(userData, 'workspaces.json'),
+      legacy: join(userData, 'runs-settings.json'),
+      recent: join(userData, 'workspaces-recent.json'),
+    },
+    process.env,
+  )
   const disposeRuns = registerRuns(window, {
+    settings: workspaces,
     listNodes: () =>
       assistantService
         ? assistantService.listNodes()
         : Promise.reject(new Error('Not connected to the Gateway')),
   })
-  window.on('closed', disposeRuns)
-  app.once('before-quit', disposeRuns)
+  const cleanupSettings = createCleanupSettingsStore(join(userData, 'cleanup-settings.json'))
+  const disposeCleanup = registerCleanupIpc({
+    window,
+    deps: {
+      ipcMain,
+      cleanupSettings,
+      workspaces,
+      userData,
+    },
+  })
+  const stopCleanupScheduler = startCleanupScheduler({
+    cleanupSettings,
+    workspaces,
+    onRan: (plan, result) => {
+      if (result?.ok) {
+        log.info(
+          'cleanup',
+          `auto-clean removed ${result.removed.length} item(s), ${result.bytes} bytes (scanned ${plan.items.length})`,
+        )
+      }
+    },
+  })
+  window.on('closed', () => {
+    disposeRuns()
+    disposeCleanup()
+  })
+  app.once('before-quit', () => {
+    disposeRuns()
+    disposeCleanup()
+    stopCleanupScheduler()
+  })
 
   const devServerUrl = process.env['ELECTRON_RENDERER_URL']
   if (!app.isPackaged && devServerUrl) {
@@ -176,6 +218,63 @@ function report({ devices, connection }: Gateway, extra: { attempt?: TestResult 
   })
 }
 
+type MemoryBucket = { count: number; workingSetKb: number }
+
+function summarizeAppMemory(): {
+  totalWorkingSetMb: number
+  byType: Record<string, MemoryBucket>
+} {
+  const byType: Record<string, MemoryBucket> = {}
+  let totalKb = 0
+  for (const metric of app.getAppMetrics()) {
+    const kb = metric.memory?.workingSetSize ?? 0
+    totalKb += kb
+    const bucket = byType[metric.type] ?? { count: 0, workingSetKb: 0 }
+    bucket.count += 1
+    bucket.workingSetKb += kb
+    byType[metric.type] = bucket
+  }
+  return { totalWorkingSetMb: Math.round((totalKb / 1024) * 10) / 10, byType }
+}
+
+/**
+ * `Maru --measure-memory`: load the window, wait for idle (or open the Runs
+ * tab when `--measure-memory-active`), print app.getAppMetrics() working sets, exit.
+ */
+async function runMeasureMemory(): Promise<void> {
+  app.dock?.hide()
+  session.defaultSession.setPermissionRequestHandler((_webContents, _permission, callback) =>
+    callback(false),
+  )
+  createMainWindow()
+  const window = mainWindow
+  if (!window) {
+    process.stdout.write('measure-memory: no window\n')
+    app.exit(2)
+    return
+  }
+  await new Promise<void>((resolve) => {
+    if (window.webContents.isLoading()) window.webContents.once('did-finish-load', () => resolve())
+    else resolve()
+  })
+  // Let Chromium settle helpers and the first paint.
+  await new Promise((resolve) => setTimeout(resolve, 2500))
+  if (measureMemoryActive) {
+    await window.webContents.executeJavaScript(
+      `window.dispatchEvent(new Event('maru:measure-memory-active'))`,
+    )
+    await new Promise((resolve) => setTimeout(resolve, 2500))
+  }
+  const sample = summarizeAppMemory()
+  process.stdout.write(
+    `${JSON.stringify({
+      mode: measureMemoryActive ? 'active' : 'idle',
+      ...sample,
+    })}\n`,
+  )
+  app.exit(0)
+}
+
 /** `Maru --diag`: one connect attempt with the real settings, a report on stdout, then exit. */
 async function runDiag(): Promise<void> {
   app.dock?.hide()
@@ -246,10 +345,10 @@ async function runApp(): Promise<void> {
 
 void app
   .whenReady()
-  .then(diagMode ? runDiag : runApp)
+  .then(diagMode ? runDiag : measureMemoryMode ? runMeasureMemory : runApp)
   .catch((error: unknown) => {
     log.error('app', 'startup failed', error)
-    if (diagMode) {
+    if (diagMode || measureMemoryMode) {
       process.stdout.write(
         `startup failed: ${error instanceof Error ? error.message : String(error)}\n`,
       )

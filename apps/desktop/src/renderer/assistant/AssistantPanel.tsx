@@ -1,4 +1,4 @@
-import { useEffect, useState, type CSSProperties } from 'react'
+import { lazy, Suspense, useEffect, useState, type CSSProperties } from 'react'
 import type { AssistantApi } from '../../shared/assistant'
 import type { MaruBridge } from '../../shared/bridge'
 import type { ConnectionApi } from '../../shared/connection'
@@ -17,7 +17,6 @@ import { RIGHT_RAIL_WIDTH, SIDEBAR_WIDTH } from './panelWidths'
 import { RightRail } from './RightRail'
 import { agentAppearanceStore } from './agentAppearance'
 import { appearanceStore } from './settings'
-import { SettingsModal } from './SettingsModal'
 import { Sidebar, type SettingsSection } from './Sidebar'
 import { createAssistantStore, selectAgents, type AssistantState } from './store'
 import { TitleBar } from './TitleBar'
@@ -26,6 +25,10 @@ import { usePanelWidth } from './usePanelWidth'
 import './tokens.css'
 import './panel.css'
 import './motion.css'
+
+const SettingsModal = lazy(() =>
+  import('./SettingsModal').then((mod) => ({ default: mod.SettingsModal })),
+)
 
 type Overlay =
   { kind: 'none' } | { kind: 'palette' } | { kind: 'settings'; section: SettingsSection }
@@ -55,6 +58,18 @@ function Panel() {
     })
     return () => stop()
   }, [])
+  useEffect(() => {
+    const onMeasure = () => {
+      store.dispatch({ type: 'rail-open', open: true })
+      store.dispatch({ type: 'rail-tab', tab: 'runs' })
+      // Force the heavy terminal WASM path so active samples include it.
+      void import('../runs/terminal/useGhosttyTerminal')
+      void import('./Markdown')
+      void import('./SettingsModal')
+    }
+    window.addEventListener('maru:measure-memory-active', onMeasure)
+    return () => window.removeEventListener('maru:measure-memory-active', onMeasure)
+  }, [store])
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -133,13 +148,15 @@ function Panel() {
           <CommandPalette onClose={close} onNewChat={newChat} onOpenSettings={openSettings} />
         )}
         {overlay.kind === 'settings' && (
-          <SettingsModal
-            section={overlay.section}
-            versions={versions}
-            connection={connection}
-            onSectionChange={openSettings}
-            onClose={close}
-          />
+          <Suspense fallback={null}>
+            <SettingsModal
+              section={overlay.section}
+              versions={versions}
+              connection={connection}
+              onSectionChange={openSettings}
+              onClose={close}
+            />
+          </Suspense>
         )}
       </div>
     </UiProvider>

@@ -7,7 +7,7 @@ import { createRunsAudit } from './audit'
 import { registerRunsIpc } from './ipc'
 import { resolveLoginPath } from './login-env'
 import { nodeStatusFrom, nodeStatusProblem } from './node-status'
-import { createWorkspacesStore } from './settings'
+import { createWorkspacesStore, type WorkspacesStore } from './settings'
 import { createLocalExec } from './shell'
 import { createLocalSource, createSshSource } from './source'
 import { createTmux } from './tmux'
@@ -15,6 +15,8 @@ import { createTmux } from './tmux'
 export interface RunsHost {
   /** The Gateway's `node.list`, from the assistant connection. */
   readonly listNodes: () => Promise<unknown>
+  /** Shared with Cleanup so both read the same workspaces file. */
+  readonly settings?: WorkspacesStore
 }
 
 export function registerRuns(window: BrowserWindow, host: RunsHost): () => void {
@@ -31,14 +33,16 @@ export function registerRuns(window: BrowserWindow, host: RunsHost): () => void 
     deps: {
       ipcMain,
       clipboard,
-      settings: createWorkspacesStore(
-        {
-          settings: join(userData, 'workspaces.json'),
-          legacy: join(userData, 'runs-settings.json'),
-          recent: join(userData, 'workspaces-recent.json'),
-        },
-        process.env,
-      ),
+      settings:
+        host.settings ??
+        createWorkspacesStore(
+          {
+            settings: join(userData, 'workspaces.json'),
+            legacy: join(userData, 'runs-settings.json'),
+            recent: join(userData, 'workspaces-recent.json'),
+          },
+          process.env,
+        ),
       createSources: (settings) => [
         createLocalSource(settings.local, { tmux, exec, shell: process.env['SHELL'] }),
         ...settings.remotes.map((remote) => createSshSource(remote, socketDir)),

@@ -42,6 +42,8 @@ export const RECONNECT_BACKOFF_MS = [250, 1000, 3000] as const
 /** A connection that lived this long resets the reconnect backoff. */
 const STABLE_MS = 3000
 const FLUSH_MS = 16
+/** Cap in-memory pty backlog so a stalled renderer cannot retain unbounded output. */
+const PENDING_MAX_CHARS = 256 * 1024
 
 type Phase =
   | { readonly kind: 'connecting'; readonly retries: number }
@@ -157,6 +159,9 @@ export function createAttachments(deps: AttachmentDeps) {
     pty.onData((data) => {
       if (att.phase !== phase) return
       att.pending += data
+      if (att.pending.length > PENDING_MAX_CHARS) {
+        att.pending = att.pending.slice(-PENDING_MAX_CHARS)
+      }
       att.flushTimer ??= setTimeout(() => flush(att), FLUSH_MS)
     })
     pty.onExit(() => {

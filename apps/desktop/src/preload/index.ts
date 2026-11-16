@@ -9,6 +9,7 @@ import { APPROVALS_CHANNELS, type ApprovalsSnapshot } from '../shared/approvals'
 import type { MaruBridge } from '../shared/bridge'
 import { CONNECTION_CHANNELS, type ConnectionApi, type ConnectionView } from '../shared/connection'
 import { MEMORY_CHANNELS, type MemoryApi, type MemorySaveInput } from '../shared/memory'
+import { CLEANUP_CHANNEL, type CleanupApi } from '../shared/cleanup'
 import { RUNS_CHANNEL, type RunsApi, type SessionKey } from '../shared/runs'
 
 function subscribe<T>(channel: string, key: SessionKey, callback: (value: T) => void): () => void {
@@ -39,6 +40,11 @@ const runs: RunsApi = {
   readClipboard: () => ipcRenderer.invoke(RUNS_CHANNEL.readClipboard),
   onData: (key, callback) => subscribe(RUNS_CHANNEL.data, key, callback),
   onStatus: (key, callback) => subscribe(RUNS_CHANNEL.status, key, callback),
+  onChanged: (callback) => {
+    const listener = () => callback()
+    ipcRenderer.on(RUNS_CHANNEL.changed, listener)
+    return () => ipcRenderer.removeListener(RUNS_CHANNEL.changed, listener)
+  },
 }
 
 const assistant: AssistantApi = {
@@ -100,6 +106,13 @@ const agentAppearance: AgentAppearanceApi = {
   },
 }
 
+const cleanup: CleanupApi = {
+  settings: () => ipcRenderer.invoke(CLEANUP_CHANNEL.settings),
+  saveSettings: (settings) => ipcRenderer.invoke(CLEANUP_CHANNEL.saveSettings, settings),
+  scan: () => ipcRenderer.invoke(CLEANUP_CHANNEL.scan),
+  apply: (confirmToken, ids) => ipcRenderer.invoke(CLEANUP_CHANNEL.apply, confirmToken, ids),
+}
+
 const bridge: MaruBridge = {
   platform: process.platform,
   versions: {
@@ -112,6 +125,7 @@ const bridge: MaruBridge = {
   connection,
   memory,
   agentAppearance,
+  cleanup,
   approvals: {
     snapshot: () => ipcRenderer.invoke(APPROVALS_CHANNELS.snapshot),
     onChange: (listener) => {
