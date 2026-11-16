@@ -9,7 +9,6 @@ import {
 } from 'react'
 import {
   clampBrowserZoom,
-  type BrowserAppShortcut,
   type BrowserDownloadEvent,
   type BrowserHistoryEntry,
 } from '../../shared/browser'
@@ -52,8 +51,6 @@ export type BrowserViewProps = {
   onUrlChange?: (url: string) => void
   /** Called when the guest is attached so the host can read webContentsId. */
   onGuestReady?: (webContentsId: number | null) => void
-  /** Workspace-level shortcuts the host handles (close, split, …). */
-  onWorkspaceShortcut?: (shortcut: BrowserAppShortcut) => void
 }
 
 type LoadState = 'idle' | 'loading' | 'failed' | 'crashed'
@@ -106,7 +103,6 @@ export function BrowserView({
   onShowDownload,
   onUrlChange,
   onGuestReady,
-  onWorkspaceShortcut,
 }: BrowserViewProps) {
   const webviewRef = useRef<ElectronWebview | null>(null)
   const mountRef = useRef<HTMLDivElement | null>(null)
@@ -281,48 +277,38 @@ export function BrowserView({
     if (!active) return
     const api = window.maru?.browser
     if (!api?.onAppShortcut) return
+    // Browser chrome only; pane/palette chords are handled by useWorkspaceKeyboard /
+    // AssistantPanel (#140).
     return api.onAppShortcut((shortcut) => {
-      if (
-        shortcut === 'address' ||
-        shortcut === 'reload' ||
-        shortcut === 'back' ||
-        shortcut === 'forward' ||
-        shortcut === 'zoom-in' ||
-        shortcut === 'zoom-out' ||
-        shortcut === 'zoom-reset'
-      ) {
-        if (shortcut === 'address') {
-          beginEdit()
-          return
-        }
-        if (shortcut === 'reload') {
-          webviewRef.current?.reload()
-          return
-        }
-        if (shortcut === 'back') {
-          webviewRef.current?.goBack()
-          return
-        }
-        if (shortcut === 'forward') {
-          webviewRef.current?.goForward()
-          return
-        }
-        if (shortcut === 'zoom-in') {
-          changeZoom(zoomFactor + 0.1)
-          return
-        }
-        if (shortcut === 'zoom-out') {
-          changeZoom(zoomFactor - 0.1)
-          return
-        }
-        changeZoom(1)
+      if (shortcut === 'address') {
+        beginEdit()
         return
       }
-      onWorkspaceShortcut?.(shortcut)
+      if (shortcut === 'reload') {
+        webviewRef.current?.reload()
+        return
+      }
+      if (shortcut === 'back') {
+        webviewRef.current?.goBack()
+        return
+      }
+      if (shortcut === 'forward') {
+        webviewRef.current?.goForward()
+        return
+      }
+      if (shortcut === 'zoom-in') {
+        changeZoom(zoomFactor + 0.1)
+        return
+      }
+      if (shortcut === 'zoom-out') {
+        changeZoom(zoomFactor - 0.1)
+        return
+      }
+      if (shortcut === 'zoom-reset') changeZoom(1)
     })
     // beginEdit / changeZoom close over latest state via refs below.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [active, zoomFactor, onWorkspaceShortcut])
+  }, [active, zoomFactor])
 
   function navigateTo(raw: string): void {
     const result = normalizeAddress(raw)

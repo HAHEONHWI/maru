@@ -1,9 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
-import {
-  type BrowserAppShortcut,
-  type BrowserDownloadEvent,
-  type BrowserHistoryEntry,
-} from '../../shared/browser'
+import { type BrowserDownloadEvent, type BrowserHistoryEntry } from '../../shared/browser'
 import { normalizeAddress } from '../../shared/browser-address'
 import { BrowserView, type BrowserDownloadRow } from '../browser/BrowserView'
 import { destroyGuest, guestWebContentsId } from '../browser/guestRegistry'
@@ -39,13 +35,11 @@ export function BrowserPaneBody({
   focused,
   maximized,
   pointerPassthrough,
-  onWorkspaceShortcut,
 }: {
   pane: PaneNode
   focused: boolean
   maximized: boolean
   pointerPassthrough: boolean
-  onWorkspaceShortcut?: (shortcut: BrowserAppShortcut) => void
 }) {
   const [history, setHistory] = useState<readonly BrowserHistoryEntry[]>([])
   const [asideLabel, setAsideLabel] = useState('Open in browser')
@@ -181,7 +175,6 @@ export function BrowserPaneBody({
         onShowDownload={onShowDownload}
         onUrlChange={onUrlChange}
         onGuestReady={setGuestId}
-        onWorkspaceShortcut={onWorkspaceShortcut}
       />
     </section>
   )

@@ -1,3 +1,5 @@
+import type { BrowserAppShortcut } from '../../shared/browser'
+
 /**
  * Pane keyboard chords from spec 0013 (Focus and keyboard).
  *
@@ -143,4 +145,36 @@ export function paneAriaKeyshortcuts(platform: string): string {
     return 'Meta+D Meta+Shift+D Meta+Alt+ArrowLeft Meta+Alt+Shift+ArrowLeft Meta+Shift+Enter Meta+W F6'
   }
   return `${labels.splitRight} ${labels.splitDown} Control+Alt+ArrowLeft Control+Alt+Shift+ArrowLeft ${labels.maximize} ${labels.close} F6`
+}
+
+/** Map a guest-relayed shortcut to a pane action (pop-out stays out of scope). */
+export function paneActionFromBrowserShortcut(shortcut: BrowserAppShortcut): PaneKeyAction | null {
+  switch (shortcut) {
+    case 'split-right':
+      return { type: 'split', direction: 'row' }
+    case 'split-down':
+      return { type: 'split', direction: 'column' }
+    case 'focus-left':
+      return { type: 'focus', direction: 'left' }
+    case 'focus-right':
+      return { type: 'focus', direction: 'right' }
+    case 'focus-up':
+      return { type: 'focus', direction: 'up' }
+    case 'focus-down':
+      return { type: 'focus', direction: 'down' }
+    case 'move-left':
+      return { type: 'move', direction: 'left' }
+    case 'move-right':
+      return { type: 'move', direction: 'right' }
+    case 'move-up':
+      return { type: 'move', direction: 'up' }
+    case 'move-down':
+      return { type: 'move', direction: 'down' }
+    case 'maximize':
+      return { type: 'maximize' }
+    case 'close-pane':
+      return { type: 'close' }
+    default:
+      return null
+  }
 }

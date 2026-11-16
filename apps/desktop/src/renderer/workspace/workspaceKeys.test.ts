@@ -1,6 +1,11 @@
 // @vitest-environment jsdom
 import { describe, expect, it } from 'vitest'
-import { isShortcutBlockedTarget, matchPaneKey, paneShortcutLabels } from './workspaceKeys'
+import {
+  isShortcutBlockedTarget,
+  matchPaneKey,
+  paneActionFromBrowserShortcut,
+  paneShortcutLabels,
+} from './workspaceKeys'
 
 function key(
   partial: Partial<KeyboardEvent> & Pick<KeyboardEvent, 'key' | 'code'>,
@@ -120,6 +125,24 @@ describe('paneShortcutLabels', () => {
   it('returns mac and linux labels', () => {
     expect(paneShortcutLabels('darwin').splitRight).toBe('⌘D')
     expect(paneShortcutLabels('linux').close).toBe('Ctrl+Shift+W')
+  })
+})
+
+describe('paneActionFromBrowserShortcut', () => {
+  it('maps guest-relayed pane chords', () => {
+    expect(paneActionFromBrowserShortcut('split-right')).toEqual({
+      type: 'split',
+      direction: 'row',
+    })
+    expect(paneActionFromBrowserShortcut('focus-down')).toEqual({
+      type: 'focus',
+      direction: 'down',
+    })
+    expect(paneActionFromBrowserShortcut('move-up')).toEqual({ type: 'move', direction: 'up' })
+    expect(paneActionFromBrowserShortcut('maximize')).toEqual({ type: 'maximize' })
+    expect(paneActionFromBrowserShortcut('close-pane')).toEqual({ type: 'close' })
+    expect(paneActionFromBrowserShortcut('pop-out')).toBeNull()
+    expect(paneActionFromBrowserShortcut('palette')).toBeNull()
   })
 })
 

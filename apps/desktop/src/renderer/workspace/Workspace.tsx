@@ -1,14 +1,6 @@
-import {
-  useCallback,
-  useEffect,
-  useMemo,
-  useState,
-  type CSSProperties,
-  type ReactNode,
-} from 'react'
-import type { BrowserAppShortcut } from '../../shared/browser'
-import { useAssistantState } from '../assistant/context'
-import { openSessionKey } from '../assistant/store'
+import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react'
+import { useAssistant, useAssistantState } from '../assistant/context'
+import { openSessionKey, selectAgents } from '../assistant/store'
 import { guestWebContentsId } from '../browser/guestRegistry'
 import { PaneBody } from './PaneBodies'
 import { PaneSplitHandle } from './PaneSplitHandle'
@@ -17,18 +9,15 @@ import { focusPaneContent } from './focusPaneContent'
 import { useWorkspaceKeyboard } from './useWorkspaceKeyboard'
 import {
   bindChatPane,
-  closeWorkspacePane,
+  dismissWorkspaceLoadNotice,
   evenWorkspaceSplit,
-  focusNeighborPane,
   focusPane,
   getWorkspaceState,
-  moveFocusedPane,
   nudgeWorkspaceSplit,
   openUrlInPane,
-  requestClosePane,
+  replaceChatPaneRef,
   resizeWorkspaceSplit,
-  splitFocusedPane,
-  toggleMaximizeFocused,
+  restoredChatSessionKey,
   useWorkspaceState,
 } from './workspaceStore'
 import './workspace.css'
@@ -40,7 +29,6 @@ function SplitView({
   pointerPassthrough,
   onOpenConnection,
   onDragChange,
-  onWorkspaceShortcut,
 }: {
   node: LayoutNode
   focusedPaneId: string
@@ -48,7 +36,6 @@ function SplitView({
   pointerPassthrough: boolean
   onOpenConnection(): void
   onDragChange: (dragging: boolean) => void
-  onWorkspaceShortcut?: (shortcut: BrowserAppShortcut) => void
 }): ReactNode {
   if (isPane(node)) {
     return (
@@ -66,7 +53,6 @@ function SplitView({
           maximized={maximizedPaneId === node.id}
           pointerPassthrough={pointerPassthrough}
           onOpenConnection={onOpenConnection}
-          onWorkspaceShortcut={node.id === focusedPaneId ? onWorkspaceShortcut : undefined}
         />
       </div>
     )
@@ -90,7 +76,6 @@ function SplitView({
           pointerPassthrough={pointerPassthrough}
           onOpenConnection={onOpenConnection}
           onDragChange={onDragChange}
-          onWorkspaceShortcut={onWorkspaceShortcut}
         />
       </div>,
     )
@@ -132,21 +117,52 @@ function focusAfter(paneId: string | null): void {
 }
 
 /**
- * Center-column workspace: split tree of chat / terminal / run / browser panes.
- * Keyboard split/focus/move/maximize/close and browser guest mounting (#119).
- * Pop-out and layout restore are later issues.
+ * Center-column workspace: chat / terminal / run / browser panes.
+ * Restores layout from main (`workspace-layout.json`). Pane keyboard and
+ * guest-relayed shortcuts land in useWorkspaceKeyboard (#115 / #138 / #140).
+ * Browser guests mount here (#119). Pop-out and palette actions are later.
  */
 export function Workspace({ onOpenConnection }: { onOpenConnection(): void }) {
   const workspace = useWorkspaceState()
   const assistant = useAssistantState()
+  const { store } = useAssistant()
   const [resizing, setResizing] = useState(false)
   const openKey = openSessionKey(assistant)
   const panes = useMemo(() => listPanes(workspace.tree), [workspace.tree])
+  const chatRestoreDone = useRef(false)
   const keyshortcuts = useWorkspaceKeyboard()
 
   useEffect(() => {
-    bindChatPane(openKey)
-  }, [openKey])
+    if (!workspace.hydrated) return
+
+    if (!chatRestoreDone.current && assistant.index.connection.kind !== 'connecting') {
+      chatRestoreDone.current = true
+      const restored = restoredChatSessionKey(workspace.tree)
+      if (restored) {
+        const known = assistant.index.sessions.some((session) => session.key === restored)
+        if (known) {
+          store.dispatch({ type: 'select-session', sessionKey: restored })
+          return
+        }
+        const agentId = /^agent:([^:]+):/.exec(restored)?.[1]
+        const agent =
+          selectAgents(assistant).find((candidate) => candidate.id === agentId) ??
+          selectAgents(assistant)[0]
+        const chatPane = panes.find((pane) => pane.kind === 'chat' && pane.ref === restored)
+        const newest = agent
+          ? assistant.index.sessions.find(
+              (session) => session.agentId === agent.id && !session.briefing,
+            )
+          : null
+        if (chatPane) replaceChatPaneRef(chatPane.id, newest?.key ?? null)
+        if (newest) store.dispatch({ type: 'select-session', sessionKey: newest.key })
+        else if (agent) store.dispatch({ type: 'select-agent', agentId: agent.id })
+        return
+      }
+    }
+
+    if (chatRestoreDone.current) bindChatPane(openKey)
+  }, [workspace.hydrated, workspace.tree, assistant, panes, store, openKey])
 
   // Guest window.open → new browser pane (spec 0013). Chat/terminal links are #120.
   useEffect(() => {
@@ -160,60 +176,6 @@ export function Workspace({ onOpenConnection }: { onOpenConnection(): void }) {
       openUrlInPane(event.url, from ? { fromPaneId: from.id } : undefined)
       focusAfter(getWorkspaceState().focusedPaneId)
     })
-  }, [])
-
-  const onWorkspaceShortcut = useCallback((shortcut: BrowserAppShortcut) => {
-    switch (shortcut) {
-      case 'close-pane': {
-        const current = getWorkspaceState()
-        const pane = findPane(current.tree, current.focusedPaneId)
-        if (!pane) return
-        if (pane.kind === 'terminal' && pane.ref) {
-          requestClosePane(pane.id)
-          return
-        }
-        closeWorkspacePane(pane.id)
-        focusAfter(getWorkspaceState().focusedPaneId)
-        return
-      }
-      case 'split-right':
-        focusAfter(splitFocusedPane('row'))
-        return
-      case 'split-down':
-        focusAfter(splitFocusedPane('column'))
-        return
-      case 'focus-left':
-        focusAfter(focusNeighborPane('left'))
-        return
-      case 'focus-right':
-        focusAfter(focusNeighborPane('right'))
-        return
-      case 'focus-up':
-        focusAfter(focusNeighborPane('up'))
-        return
-      case 'focus-down':
-        focusAfter(focusNeighborPane('down'))
-        return
-      case 'move-left':
-        focusAfter(moveFocusedPane('left'))
-        return
-      case 'move-right':
-        focusAfter(moveFocusedPane('right'))
-        return
-      case 'move-up':
-        focusAfter(moveFocusedPane('up'))
-        return
-      case 'move-down':
-        focusAfter(moveFocusedPane('down'))
-        return
-      case 'maximize':
-        toggleMaximizeFocused()
-        focusAfter(getWorkspaceState().focusedPaneId)
-        return
-      default:
-        // palette / bot-N / pop-out / find: later issues
-        break
-    }
   }, [])
 
   const maximized = workspace.maximizedPaneId
@@ -232,6 +194,18 @@ export function Workspace({ onOpenConnection }: { onOpenConnection(): void }) {
       data-resizing={resizing || undefined}
       data-maximized={workspace.maximizedPaneId || undefined}
     >
+      {workspace.loadNotice && (
+        <div className="workspace-layout-notice" role="status">
+          <span>{workspace.loadNotice}</span>
+          <button
+            type="button"
+            className="link-button"
+            onClick={() => dismissWorkspaceLoadNotice()}
+          >
+            Dismiss
+          </button>
+        </div>
+      )}
       <SplitView
         node={layoutNode}
         focusedPaneId={workspace.focusedPaneId}
@@ -239,7 +213,6 @@ export function Workspace({ onOpenConnection }: { onOpenConnection(): void }) {
         pointerPassthrough={resizing}
         onOpenConnection={onOpenConnection}
         onDragChange={setResizing}
-        onWorkspaceShortcut={onWorkspaceShortcut}
       />
     </div>
   )

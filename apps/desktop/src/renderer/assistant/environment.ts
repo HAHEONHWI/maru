@@ -3,6 +3,11 @@ import type { AssistantApi } from '../../shared/assistant'
 import type { MaruBridge } from '../../shared/bridge'
 import type { ConnectionApi } from '../../shared/connection'
 import type { MemoryApi } from '../../shared/memory'
+import {
+  createDefaultWorkspaceLayout,
+  type WorkspaceLayoutApi,
+  type WorkspaceLayoutDocument,
+} from '../../shared/workspace-layout'
 import { agentAppearanceStore, createFakeAgentAppearanceApi } from './agentAppearance'
 
 export type ResolvedEnvironment = {
@@ -15,6 +20,26 @@ export type ResolvedEnvironment = {
   connection: ConnectionApi | null
   memory: MemoryApi | null
   agentAppearance: AgentAppearanceApi
+  workspaceLayout: WorkspaceLayoutApi
+}
+
+function createFakeWorkspaceLayoutApi(): WorkspaceLayoutApi {
+  let document: WorkspaceLayoutDocument = createDefaultWorkspaceLayout()
+  return {
+    get: async () => ({ document, notice: null }),
+    set: async (patch) => {
+      document = {
+        ...document,
+        version: 1,
+        tree: patch.tree,
+        focusedPaneId: patch.focusedPaneId,
+        maximizedPaneId: patch.maximizedPaneId,
+        poppedOut: patch.poppedOut,
+        paneZooms: patch.paneZooms,
+      }
+      return document
+    },
+  }
 }
 
 /**
@@ -35,6 +60,7 @@ export async function resolveEnvironment(): Promise<ResolvedEnvironment> {
       connection: bridge.connection,
       memory: bridge.memory,
       agentAppearance: bridge.agentAppearance,
+      workspaceLayout: bridge.workspaceLayout,
     }
   }
   const [{ createFakeAssistant }, { createFakeMemory }] = await Promise.all([
@@ -51,5 +77,6 @@ export async function resolveEnvironment(): Promise<ResolvedEnvironment> {
     connection: null,
     memory: createFakeMemory(),
     agentAppearance,
+    workspaceLayout: createFakeWorkspaceLayoutApi(),
   }
 }

@@ -31,17 +31,20 @@ export function focusPaneContent(paneId: string, kind: PaneKind): void {
 
   if (kind === 'browser') {
     const address = slot.querySelector<HTMLInputElement>('.browser-view-address')
+    const view = slot.querySelector<HTMLElement>('.browser-view')
+    const webview = slot.querySelector<HTMLElement>('webview')
     const url = address?.value?.trim() ?? ''
-    // Empty pane: focus the address. Loaded page: focus the browser region (guest).
-    if (address && (!url || address.dataset.editing === 'true')) {
+    // Empty / editing address: focus the field. Loaded page: focus the guest.
+    if (address && (!url || address.dataset.editing === 'true' || !webview)) {
       address.focus()
       return
     }
-    const view = slot.querySelector<HTMLElement>('.browser-view')
-    if (view) {
-      view.focus()
+    if (webview) {
+      webview.focus()
       return
     }
+    view?.focus()
+    return
   }
 
   if (kind === 'new') {
