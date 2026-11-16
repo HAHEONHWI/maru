@@ -260,6 +260,23 @@ export function openSessionInPane(key: SessionKey): void {
   })
 }
 
+/**
+ * Put a terminal or run into an existing pane (for example New terminal after
+ * a restored shell ended). Focuses that pane.
+ */
+export function replacePaneSession(paneId: string, key: SessionKey): void {
+  const parsed = parseSessionKey(key)
+  if (!parsed || !findPane(state.tree, paneId)) return
+  const kind: PaneKind = parsed.kind === 'term' ? 'terminal' : 'run'
+  const tree = updatePane(state.tree, paneId, { kind, ref: key })
+  setState({
+    ...state,
+    tree,
+    focusedPaneId: paneId,
+    maximizedPaneId: state.maximizedPaneId === paneId ? paneId : state.maximizedPaneId,
+  })
+}
+
 /** Close a pane. Terminals ask for confirm in the UI before calling this with endShell. */
 export function closeWorkspacePane(paneId: string): void {
   const fallback =
