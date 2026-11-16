@@ -169,6 +169,23 @@
   padding: var(--space-4);
 }
 
+.pane-unavailable,
+.pane-reconnecting {
+  gap: var(--space-3);
+  text-align: center;
+}
+
+.pane-unavailable-actions {
+  display: flex;
+  justify-content: center;
+}
+
+.pane-restore-detail {
+  margin: 0;
+  color: var(--text-faint);
+  font-size: var(--text-sm);
+}
+
 .pane-split-handle {
   position: relative;
   z-index: 2;

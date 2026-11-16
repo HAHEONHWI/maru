@@ -8,6 +8,7 @@ import {
   getWorkspaceState,
   moveFocusedPane,
   openSessionInPane,
+  replacePaneSession,
   resetWorkspaceState,
   splitFocusedPane,
   toggleMaximize,
@@ -79,6 +80,20 @@ describe('workspaceStore', () => {
     expect(getWorkspaceState().maximizedPaneId).toBe(paneId)
     toggleMaximize(paneId)
     expect(getWorkspaceState().maximizedPaneId).toBeNull()
+  })
+
+  it('replaces a pane session in place for New terminal after restore', () => {
+    const oldKey = sessionKey({ kind: 'term', location: LOCAL_LOCATION, id: 'old' as RunId })
+    const freshKey = sessionKey({ kind: 'term', location: LOCAL_LOCATION, id: 'fresh' as RunId })
+    openSessionInPane(oldKey)
+    const paneId = listPanes(getWorkspaceState().tree).find((pane) => pane.ref === oldKey)?.id
+    expect(paneId).toBeTruthy()
+    if (!paneId) throw new Error('expected terminal pane')
+    replacePaneSession(paneId, freshKey)
+    const state = getWorkspaceState()
+    expect(findPane(state.tree, paneId)).toMatchObject({ kind: 'terminal', ref: freshKey })
+    expect(state.focusedPaneId).toBe(paneId)
+    expect(listPanes(state.tree).filter((pane) => pane.kind === 'terminal')).toHaveLength(1)
   })
 })
 

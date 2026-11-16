@@ -22,9 +22,11 @@ import { PaneHeader } from './PaneHeader'
 import { paneAccessibleName } from './paneLabel'
 import type { PaneNode } from './splitTree'
 import { paneShortcutLabels } from './workspaceKeys'
+import { restoreSessionStatus } from './restoreSessionStatus'
 import {
   closeWorkspacePane,
   consumeCloseRequest,
+  replacePaneSession,
   requestPopOut,
   subscribeCloseRequest,
   toggleMaximize,
@@ -432,6 +434,180 @@ function EmptyPaneBody({
   )
 }
 
+function ReconnectingSessionPane({
+  pane,
+  focused,
+  maximized,
+  sessionRef,
+  label,
+  problem,
+}: {
+  pane: PaneNode
+  focused: boolean
+  maximized: boolean
+  sessionRef: SessionRef
+  label: string
+  problem: string
+}) {
+  const isTerm = sessionRef.kind === 'term'
+  const title = isTerm ? sessionRef.id : runName(sessionRef.id)
+  return (
+    <PaneShell
+      pane={pane}
+      focused={focused}
+      maximized={maximized}
+      title={title}
+      accessibleName={paneAccessibleName(isTerm ? 'terminal' : 'run', title, label)}
+      secondary={<LocationBadge label={label} />}
+      onClose={() => closeWorkspacePane(pane.id)}
+    >
+      <div className="pane-empty pane-reconnecting" role="status">
+        <p className="rail-empty">Reconnecting to {label}</p>
+        <p className="pane-restore-detail">{problem}</p>
+      </div>
+    </PaneShell>
+  )
+}
+
+/** Pane slot kept after restore when the terminal/run is gone (spec 0013, #117). */
+function UnavailableSessionPane({
+  pane,
+  focused,
+  maximized,
+  sessionRef,
+  folder,
+}: {
+  pane: PaneNode
+  focused: boolean
+  maximized: boolean
+  sessionRef: SessionRef
+  folder: string
+}) {
+  const { listing } = useRuns()
+  const [busy, setBusy] = useState(false)
+  const [failure, setFailure] = useState<string | null>(null)
+  const isTerm = sessionRef.kind === 'term'
+  const title = isTerm ? sessionRef.id : runName(sessionRef.id)
+  const location = locationLabel(listing?.locations, sessionRef.location)
+  const message = isTerm
+    ? 'This terminal ended when Maru quit.'
+    : 'This run is no longer available.'
+
+  async function openNewTerminal() {
+    setBusy(true)
+    setFailure(null)
+    const result = await window.maru.runs
+      .openTerminal({ location: sessionRef.location, folder })
+      .catch(() => ({ ok: false as const, reason: 'Could not open the terminal.' }))
+    setBusy(false)
+    if (!result.ok) {
+      setFailure(result.reason)
+      return
+    }
+    refreshRuns()
+    replacePaneSession(pane.id, result.terminal.key)
+  }
+
+  return (
+    <PaneShell
+      pane={pane}
+      focused={focused}
+      maximized={maximized}
+      title={title}
+      accessibleName={paneAccessibleName(isTerm ? 'terminal' : 'run', title, location)}
+      secondary={<LocationBadge label={location} />}
+      onClose={() => closeWorkspacePane(pane.id)}
+    >
+      <div className="pane-empty pane-unavailable" role="status">
+        <p className="rail-empty">{message}</p>
+        {isTerm && (
+          <div className="pane-unavailable-actions">
+            <button
+              type="button"
+              className="runs-button runs-button-primary"
+              disabled={busy}
+              onClick={() => void openNewTerminal()}
+            >
+              {busy ? 'Opening…' : 'New terminal'}
+            </button>
+          </div>
+        )}
+        {failure && (
+          <p className="runs-terminal-failure" role="alert">
+            {failure}
+          </p>
+        )}
+      </div>
+    </PaneShell>
+  )
+}
+
+/**
+ * After layout restore (or any remount), reattach live sessions through the
+ * normal attach path; ended shells and unreachable locations get pane states.
+ */
+function RestoredSessionPane({
+  pane,
+  focused,
+  maximized,
+  sessionKey,
+  sessionRef,
+}: {
+  pane: PaneNode
+  focused: boolean
+  maximized: boolean
+  sessionKey: SessionKey
+  sessionRef: SessionRef
+}) {
+  const { listing } = useRuns()
+  const [folder, setFolder] = useState('~')
+  const status = restoreSessionStatus(listing, sessionKey, sessionRef)
+  const cwd =
+    sessionRef.kind === 'term'
+      ? (listing?.terminals.find((candidate) => candidate.key === sessionKey)?.cwd ?? null)
+      : null
+  if (cwd && cwd !== folder) {
+    setFolder(cwd)
+  }
+
+  if (status.kind === 'reconnecting') {
+    return (
+      <ReconnectingSessionPane
+        pane={pane}
+        focused={focused}
+        maximized={maximized}
+        sessionRef={sessionRef}
+        label={status.label}
+        problem={status.problem}
+      />
+    )
+  }
+
+  if (status.kind === 'ended' || status.kind === 'unavailable') {
+    return (
+      <UnavailableSessionPane
+        pane={pane}
+        focused={focused}
+        maximized={maximized}
+        sessionRef={sessionRef}
+        folder={folder}
+      />
+    )
+  }
+
+  // waiting: attach right away so local panes do not wait on a slow listing.
+  // ready: SessionTerminal reattaches (runs watching) and audits like open.
+  return (
+    <SessionPaneBody
+      pane={pane}
+      focused={focused}
+      maximized={maximized}
+      sessionKey={sessionKey}
+      sessionRef={sessionRef}
+    />
+  )
+}
+
 /** One pane's chrome + content. Kept mounted by key={pane.id} in the workspace host. */
 export function PaneBody({
   pane,
@@ -459,7 +635,7 @@ export function PaneBody({
     const sessionRef = parseSessionKey(pane.ref)
     if (sessionRef) {
       return (
-        <SessionPaneBody
+        <RestoredSessionPane
           pane={pane}
           focused={focused}
           maximized={maximized}
