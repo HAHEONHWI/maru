@@ -1,11 +1,13 @@
 # Background runs in the renderer
 
-This folder holds the live run viewer from spec 0005. `index.ts` exports the pieces.
+This folder holds the live run viewer from spec 0005 and the terminals that sit next to it. `index.ts` exports the pieces.
 
-- `RunsSection` and `RunsActivity` list the runs from the configured source (this computer or an ssh host) and poll `window.maru.runs.list()` every 3 seconds while mounted. `RunsActivity` is the Activity tab's card; opening a run there switches to the Runs tab through `setOpenRun`.
-- `RunTerminal` shows one run. A live run opens watching (read-only); **Take control** re-attaches it so you can type, use the quick keys, and stop. An ended run shows its `tty.log` tail read-only.
-- `RunsSettings` is the Settings → Runs section.
-- `useGhosttyTerminal`, `TerminalScreen`, and `TerminalTransport` are the terminal engine. They know nothing about runs, so the M2 terminal pane can pass its own transport.
+- Every run and terminal has a location: this computer or a configured ssh host. A `SessionKey` (`run/<location>/<id>` or `term/<location>/<id>`) names it everywhere.
+- `RunsSection` and `RunsActivity` list the runs from every location with a location badge, and poll `window.maru.runs.list()` every 3 seconds while mounted. A location that could not be read shows its own problem. `RunsActivity` is the Activity tab's card; opening a run there switches to the Runs tab through `setOpenSession`.
+- `RunsPanel` is the Runs tab: **New terminal** and **New run** (`LaunchDialogs`), the open terminals (`TerminalsSection`), then the runs.
+- `SessionTerminal` shows one session. `RunTerminal` wraps it for a run: a live run opens watching (read-only); **Take control** re-attaches it so you can type, use the quick keys, and stop. An ended run shows its `tty.log` tail read-only. `ShellTerminal` wraps it for a terminal, which opens in control and has **Close**.
+- `WorkspacesSettings` is the Settings → Workspaces section.
+- `useGhosttyTerminal`, `TerminalScreen`, and `TerminalTransport` are the terminal engine. They know nothing about runs; `sessionTransport` connects them to the bridge.
 
 ## Terminal engine
 
