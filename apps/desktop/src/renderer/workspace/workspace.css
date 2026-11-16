@@ -10,6 +10,31 @@
   background: var(--bg);
 }
 
+.workspace-popout {
+  height: 100%;
+  min-height: 100vh;
+}
+
+.assistant[data-popout] {
+  height: 100%;
+  min-height: 100vh;
+}
+
+.assistant[data-popout] .workspace-pane {
+  outline: none;
+}
+
+/* Pop-out: pane header is the drag region (spec 0013). */
+.assistant[data-platform='darwin'] .workspace-pane[data-popped-out] .pane-header {
+  padding-left: calc(var(--space-2) + 52px);
+  -webkit-app-region: drag;
+}
+
+.assistant[data-platform='darwin'] .workspace-pane[data-popped-out] .pane-header-button,
+.assistant[data-platform='darwin'] .workspace-pane[data-popped-out] .pane-header-actions {
+  -webkit-app-region: no-drag;
+}
+
 .workspace-layout-notice {
   display: flex;
   flex-shrink: 0;

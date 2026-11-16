@@ -6,21 +6,26 @@ import {
   type WorkspaceLayoutDocument,
 } from '../../shared/workspace-layout'
 import { createPane, findPane, isPane, isSplit, listPanes, splitPane } from './splitTree'
+import type { PaneWindowsApi } from '../../shared/pane-windows'
 import {
   closeWorkspacePane,
+  dockPaneIntoWorkspace,
   fillNewPaneAsBrowser,
   flushWorkspaceLayout,
   focusNeighborPane,
   focusPane,
   getWorkspaceState,
   hydrateWorkspace,
+  markPaneClosedFromPopout,
   moveFocusedPane,
   openSessionInPane,
   openUrlInPane,
   replacePaneSession,
+  requestPopOut,
   resetLayout,
   resetWorkspaceState,
   splitFocusedPane,
+  startPaneWindows,
   startWorkspacePersistence,
   toggleMaximize,
   toggleMaximizeFocused,
@@ -288,5 +293,134 @@ describe('openUrlInPane', () => {
       kind: 'browser',
       ref: null,
     })
+  })
+})
+
+describe('workspaceStore pop-out and dock', () => {
+  it('removes a pane from the tree and opens a pane window', () => {
+    const key = sessionKey({ kind: 'term', location: LOCAL_LOCATION, id: 't1' as RunId })
+    openSessionInPane(key)
+    const pane = listPanes(getWorkspaceState().tree).find((item) => item.ref === key)
+    expect(pane).toBeTruthy()
+    if (!pane) throw new Error('expected terminal pane')
+
+    const opened: unknown[] = []
+    const api: PaneWindowsApi = {
+      open: async (input) => {
+        opened.push(input)
+      },
+      dock: async () => undefined,
+      closePane: async () => undefined,
+      onDockRequest: () => () => undefined,
+      onClosedPane: () => () => undefined,
+    }
+    const stop = startPaneWindows(api)
+    requestPopOut(pane.id, 'dev')
+    stop()
+
+    const state = getWorkspaceState()
+    expect(listPanes(state.tree).some((item) => item.id === pane.id)).toBe(false)
+    expect(state.poppedOutPaneIds).toContain(pane.id)
+    expect(opened).toHaveLength(1)
+    expect(opened[0]).toMatchObject({
+      pane: { id: pane.id, kind: 'terminal', ref: key },
+      title: 'dev',
+    })
+  })
+
+  it('pops a browser pane out of the tree', () => {
+    openUrlInPane('https://example.com/')
+    const pane = listPanes(getWorkspaceState().tree).find((item) => item.kind === 'browser')
+    expect(pane).toBeTruthy()
+    if (!pane) throw new Error('expected browser pane')
+
+    const opened: unknown[] = []
+    const api: PaneWindowsApi = {
+      open: async (input) => {
+        opened.push(input)
+      },
+      dock: async () => undefined,
+      closePane: async () => undefined,
+      onDockRequest: () => () => undefined,
+      onClosedPane: () => () => undefined,
+    }
+    const stop = startPaneWindows(api)
+    requestPopOut(pane.id, 'https://example.com/')
+    stop()
+
+    const state = getWorkspaceState()
+    expect(listPanes(state.tree).some((item) => item.id === pane.id)).toBe(false)
+    expect(state.poppedOutPaneIds).toContain(pane.id)
+    expect(opened[0]).toMatchObject({
+      pane: { id: pane.id, kind: 'browser', ref: 'https://example.com/' },
+    })
+  })
+
+  it('docks a pane back by splitting the focused pane to the right', () => {
+    const chatId = getWorkspaceState().focusedPaneId
+    const pane = createPane('terminal', 'term/local/a', 'term-dock')
+    dockPaneIntoWorkspace(pane)
+    const state = getWorkspaceState()
+    expect(findPane(state.tree, pane.id)).toMatchObject({ kind: 'terminal', ref: 'term/local/a' })
+    expect(state.focusedPaneId).toBe(pane.id)
+    expect(findPane(state.tree, chatId)?.kind).toBe('chat')
+    expect(isSplit(state.tree)).toBe(true)
+  })
+
+  it('clears popped-out tracking when a pop-out closes the pane', () => {
+    hydrateWorkspace(
+      {
+        ...createDefaultWorkspaceLayout(createPane('chat', null, 'chat-1')),
+        poppedOut: [
+          {
+            id: 'popout-term-1',
+            pane: createPane('terminal', 'term/local/a', 'term-1'),
+            bounds: { x: 10, y: 10, width: 400, height: 300 },
+            displayId: 1,
+          },
+        ],
+      },
+      null,
+    )
+    expect(getWorkspaceState().poppedOutPaneIds).toEqual(['term-1'])
+    markPaneClosedFromPopout('term-1')
+    expect(getWorkspaceState().poppedOutPaneIds).toEqual([])
+  })
+
+  it('reset layout closes popped-out windows without docking', () => {
+    hydrateWorkspace(
+      {
+        ...createDefaultWorkspaceLayout(createPane('chat', null, 'chat-1')),
+        poppedOut: [
+          {
+            id: 'popout-term-1',
+            pane: createPane('terminal', 'term/local/a', 'term-1'),
+            bounds: { x: 10, y: 10, width: 400, height: 300 },
+            displayId: 1,
+          },
+        ],
+      },
+      null,
+    )
+    const closed: string[] = []
+    const docked: string[] = []
+    const api: PaneWindowsApi = {
+      open: async () => undefined,
+      dock: async (id) => {
+        docked.push(id)
+      },
+      closePane: async (id) => {
+        closed.push(id)
+      },
+      onDockRequest: () => () => undefined,
+      onClosedPane: () => () => undefined,
+    }
+    const stop = startPaneWindows(api)
+    resetLayout()
+    stop()
+    expect(closed).toEqual(['popout-term-1'])
+    expect(docked).toEqual([])
+    expect(getWorkspaceState().poppedOutPaneIds).toEqual([])
+    expect(listPanes(getWorkspaceState().tree)).toHaveLength(1)
   })
 })

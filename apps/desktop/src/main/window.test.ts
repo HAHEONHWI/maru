@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest'
-import { clampWindowBounds, mainWindowOptions } from './window'
+import {
+  clampPaneWindowBounds,
+  clampWindowBounds,
+  mainWindowOptions,
+  paneWindowOptions,
+} from './window'
 
 const PRELOAD = '/app/out/preload/index.js'
 
@@ -78,5 +83,50 @@ describe('clampWindowBounds', () => {
     expect(clamped.bounds.y).toBeGreaterThanOrEqual(25)
     expect(clamped.bounds.width).toBe(900)
     expect(clamped.bounds.height).toBe(700)
+  })
+})
+
+describe('paneWindowOptions', () => {
+  it('titles the window from the pane and allows smaller minimums', () => {
+    const options = paneWindowOptions(PRELOAD, 'dev · tmux', 'linux', {
+      x: 10,
+      y: 20,
+      width: 400,
+      height: 300,
+    })
+    expect(options.title).toBe('dev · tmux')
+    expect(options.minWidth).toBe(240)
+    expect(options.minHeight).toBe(160)
+    expect(options.webPreferences?.sandbox).toBe(true)
+  })
+
+  it('uses inset traffic lights on macOS for the pane header', () => {
+    const options = paneWindowOptions(PRELOAD, 'Chat', 'darwin')
+    expect(options.titleBarStyle).toBe('hiddenInset')
+    expect(options.trafficLightPosition).toEqual({ x: 12, y: 9 })
+  })
+})
+
+describe('clampPaneWindowBounds', () => {
+  const displays = [
+    {
+      id: 1,
+      bounds: { x: 0, y: 0, width: 1920, height: 1080 },
+      workArea: { x: 0, y: 25, width: 1920, height: 1055 },
+    },
+  ]
+
+  it('cascades from the main window when nothing was saved', () => {
+    const clamped = clampPaneWindowBounds(null, displays, 1, {
+      x: 40,
+      y: 60,
+      width: 1200,
+      height: 800,
+    })
+    expect(clamped.displayId).toBe(1)
+    expect(clamped.bounds.x).toBe(64)
+    expect(clamped.bounds.y).toBe(84)
+    expect(clamped.bounds.width).toBeGreaterThanOrEqual(240)
+    expect(clamped.bounds.height).toBeGreaterThanOrEqual(160)
   })
 })

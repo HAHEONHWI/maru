@@ -39,7 +39,10 @@ export type BrowserViewProps = {
   active?: boolean
   downloads?: readonly BrowserDownloadRow[]
   className?: string
+  /** When true, chrome shows Dock back and hides Maximize (pop-out window). */
+  poppedOut?: boolean
   onPopOut?: () => void
+  onDockBack?: () => void
   onMaximize?: () => void
   onClose?: () => void
   onOpenInAside?: (url: string) => void
@@ -92,7 +95,9 @@ export function BrowserView({
   active = false,
   downloads = [],
   className = '',
+  poppedOut = false,
   onPopOut,
+  onDockBack,
   onMaximize,
   onClose,
   onOpenInAside,
@@ -572,7 +577,21 @@ export function BrowserView({
               <Icon name="share" size={16} />
             </button>
           </Hint>
-          {onPopOut && (
+          {poppedOut ? (
+            onDockBack ? (
+              <Hint label="Dock back">
+                <button
+                  type="button"
+                  className="icon-button"
+                  data-size="sm"
+                  aria-label="Dock back"
+                  onClick={onDockBack}
+                >
+                  <Icon name="panelRight" size={16} />
+                </button>
+              </Hint>
+            ) : null
+          ) : onPopOut ? (
             <Hint label="Pop out">
               <button
                 type="button"
@@ -584,8 +603,8 @@ export function BrowserView({
                 <Icon name="panelRight" size={16} />
               </button>
             </Hint>
-          )}
-          {onMaximize && (
+          ) : null}
+          {!poppedOut && onMaximize ? (
             <Hint label="Maximize">
               <button
                 type="button"
@@ -597,7 +616,7 @@ export function BrowserView({
                 <Icon name="sidebar" size={16} />
               </button>
             </Hint>
-          )}
+          ) : null}
           {onClose && (
             <Hint label="Close">
               <button

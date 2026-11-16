@@ -38,6 +38,11 @@ import { probeGatewayWithScopeFallback } from './connection/probe'
 import { diagnosticsReport } from './diagnostics'
 import { APP_NAME, migrateUserData, userDataDir, type Migration } from './identity'
 import { createMainLog } from './log'
+import {
+  createPaneWindowManager,
+  registerPaneWindowsIpc,
+  type PaneWindowManager,
+} from './pane-windows'
 import { clampWindowBounds, mainWindowOptions } from './window'
 import { registerWorkspaceLayoutIpc } from './workspace-layout/ipc'
 import { createWorkspaceLayoutStore, type WorkspaceLayoutStore } from './workspace-layout/store'
@@ -82,6 +87,7 @@ log.info(
 let mainWindow: BrowserWindow | null = null
 let assistantService: AssistantService | null = null
 let layoutStore: WorkspaceLayoutStore | null = null
+let paneWindows: PaneWindowManager | null = null
 let boundsTimer: ReturnType<typeof setTimeout> | null = null
 
 function workspaceLayoutStore(): WorkspaceLayoutStore {
@@ -89,6 +95,16 @@ function workspaceLayoutStore(): WorkspaceLayoutStore {
     log.warn('workspace-layout', message),
   )
   return layoutStore
+}
+
+function paneWindowManager(): PaneWindowManager {
+  paneWindows ??= createPaneWindowManager({
+    preload: join(__dirname, '../preload/index.js'),
+    getMainWindow: () => mainWindow,
+    store: workspaceLayoutStore(),
+    log: (message) => log.info('pane-windows', message),
+  })
+  return paneWindows
 }
 
 function captureMainWindowBounds(window: BrowserWindow): void {
@@ -142,7 +158,11 @@ async function createMainWindow(): Promise<void> {
     if (mainWindow === window) mainWindow = null
   })
 
-  window.once('ready-to-show', () => window.show())
+  window.once('ready-to-show', () => {
+    window.show()
+    // Popped-out windows restore with the main window (spec 0013).
+    paneWindowManager().restoreAll(loaded.document.poppedOut)
+  })
   window.on('resize', () => scheduleBoundsSave(window))
   window.on('move', () => scheduleBoundsSave(window))
   window.on('close', () => {
@@ -151,6 +171,8 @@ async function createMainWindow(): Promise<void> {
       boundsTimer = null
     }
     captureMainWindowBounds(window)
+    // Closing the main window closes its popped-out windows with it.
+    paneWindowManager().closeAll()
   })
 
   window.webContents.setWindowOpenHandler(({ url }) => {
@@ -409,6 +431,15 @@ async function runApp(): Promise<void> {
     getWindow: () => mainWindow,
   })
   app.on('will-quit', stopLayoutIpc)
+  const stopPaneWindowsIpc = registerPaneWindowsIpc({
+    ipc: ipcMain,
+    manager: paneWindowManager(),
+    getMainWindow: () => mainWindow,
+  })
+  app.on('will-quit', () => {
+    stopPaneWindowsIpc()
+    paneWindowManager().closeAll()
+  })
   const stopBrowser = registerBrowser({
     userData,
     getWindow: () => mainWindow,

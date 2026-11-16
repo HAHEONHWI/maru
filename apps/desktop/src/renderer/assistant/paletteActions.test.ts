@@ -7,8 +7,15 @@ import {
   rememberPaletteAction,
   resetPaletteActions,
 } from './paletteActions'
-import { getWorkspaceState, resetWorkspaceState } from '../workspace/workspaceStore'
-import { isSplit } from '../workspace/splitTree'
+import type { PaneWindowsApi } from '../../shared/pane-windows'
+import { createDefaultWorkspaceLayout } from '../../shared/workspace-layout'
+import { createPane, isSplit } from '../workspace/splitTree'
+import {
+  getWorkspaceState,
+  hydrateWorkspace,
+  resetWorkspaceState,
+  startPaneWindows,
+} from '../workspace/workspaceStore'
 
 afterEach(() => {
   resetPaletteActions()
@@ -67,5 +74,52 @@ describe('paletteActions registry', () => {
         browserHistoryClear: null,
       }),
     ).toBe(true)
+  })
+
+  it('docks every popped-out pane from the palette action', () => {
+    hydrateWorkspace(
+      {
+        ...createDefaultWorkspaceLayout(createPane('chat', null, 'chat-1')),
+        poppedOut: [
+          {
+            id: 'popout-term-1',
+            pane: createPane('terminal', 'term/local/a', 'term-1'),
+            bounds: { x: 10, y: 10, width: 400, height: 300 },
+            displayId: 1,
+          },
+        ],
+      },
+      null,
+    )
+    const docked: string[] = []
+    const api: PaneWindowsApi = {
+      open: async () => undefined,
+      dock: async (id) => {
+        docked.push(id)
+      },
+      closePane: async () => undefined,
+      onDockRequest: () => () => undefined,
+      onClosedPane: () => () => undefined,
+    }
+    const stop = startPaneWindows(api)
+    const action = listPaletteActions().find((entry) => entry.id === 'workspace:dock-back')
+    expect(
+      action?.disabled?.({
+        platform: 'linux',
+        store: { getState: () => ({ view: null }), dispatch: vi.fn() } as never,
+        openSettings: vi.fn(),
+        openRailRuns: vi.fn(),
+        browserHistoryClear: null,
+      }),
+    ).toBe(false)
+    action?.run?.({
+      platform: 'linux',
+      store: { getState: () => ({ view: null }), dispatch: vi.fn() } as never,
+      openSettings: vi.fn(),
+      openRailRuns: vi.fn(),
+      browserHistoryClear: null,
+    })
+    stop()
+    expect(docked).toEqual(['popout-term-1'])
   })
 })

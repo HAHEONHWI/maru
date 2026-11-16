@@ -21,8 +21,11 @@ type Props = {
   maximized: boolean
   maximizeShortcut?: string
   closeShortcut?: string
-  /** Pop-out windows are a separate issue; button stays as a no-op until then. */
+  popOutShortcut?: string
+  /** When set, the window is a pop-out: show Dock back, hide Maximize. */
+  poppedOut?: boolean
   onPopOut?: () => void
+  onDockBack?: () => void
   onMaximize(): void
   onClose(): void
 }
@@ -37,16 +40,25 @@ export function PaneHeader({
   maximized,
   maximizeShortcut,
   closeShortcut,
+  popOutShortcut,
+  poppedOut = false,
   onPopOut,
+  onDockBack,
   onMaximize,
   onClose,
 }: Props) {
   const maximizeLabel = maximized ? 'Restore pane' : 'Maximize pane'
   const maximizeHint = maximizeShortcut ? `${maximizeLabel} (${maximizeShortcut})` : maximizeLabel
   const closeHint = closeShortcut ? `Close pane (${closeShortcut})` : 'Close pane'
+  const popOutHint = popOutShortcut ? `Pop out (${popOutShortcut})` : 'Pop out'
+  const dockHint = popOutShortcut ? `Dock back (${popOutShortcut})` : 'Dock back'
 
   return (
-    <header className="pane-header" data-focused={focused || undefined}>
+    <header
+      className="pane-header"
+      data-focused={focused || undefined}
+      data-popped-out={poppedOut || undefined}
+    >
       <span className="pane-header-main">
         <Icon name={KIND_ICON[kind]} size={14} />
         <span className="pane-header-title">{title}</span>
@@ -54,24 +66,37 @@ export function PaneHeader({
       </span>
       <span className="pane-header-actions">
         {leadingActions}
-        {onPopOut ? (
+        {poppedOut ? (
+          onDockBack ? (
+            <IconButton
+              className="pane-header-button"
+              label={dockHint}
+              icon="share"
+              iconSize={14}
+              size="sm"
+              onClick={onDockBack}
+            />
+          ) : null
+        ) : onPopOut ? (
           <IconButton
             className="pane-header-button"
-            label="Pop out"
+            label={popOutHint}
             icon="share"
             iconSize={14}
             size="sm"
             onClick={onPopOut}
           />
         ) : null}
-        <IconButton
-          className="pane-header-button"
-          label={maximizeHint}
-          icon={maximized ? 'restore' : 'maximize'}
-          iconSize={14}
-          size="sm"
-          onClick={onMaximize}
-        />
+        {!poppedOut ? (
+          <IconButton
+            className="pane-header-button"
+            label={maximizeHint}
+            icon={maximized ? 'restore' : 'maximize'}
+            iconSize={14}
+            size="sm"
+            onClick={onMaximize}
+          />
+        ) : null}
         <IconButton
           className="pane-header-button"
           label={closeHint}

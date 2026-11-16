@@ -18,6 +18,7 @@ import {
   moveFocusedPane,
   openUrlInPane,
   requestClosePane,
+  requestDockAllPoppedOut,
   requestPopOut,
   resetLayout,
   splitFocusedPane,
@@ -179,7 +180,19 @@ export function registerBuiltinPaletteActions(): void {
     title: 'Pop out pane',
     icon: 'share',
     keywords: ['pop', 'out', 'window'],
-    run: () => requestPopOut(getWorkspaceState().focusedPaneId),
+    shortcut: (platform) => labels(platform).popOut,
+    run: () => {
+      const state = getWorkspaceState()
+      const pane = findPane(state.tree, state.focusedPaneId)
+      if (!pane) return
+      const title =
+        pane.kind === 'chat'
+          ? 'Chat'
+          : pane.kind === 'browser'
+            ? (pane.ref ?? 'Browser')
+            : (pane.ref ?? pane.kind)
+      requestPopOut(pane.id, title)
+    },
   })
   registerPaletteAction({
     id: 'workspace:dock-back',
@@ -187,8 +200,9 @@ export function registerBuiltinPaletteActions(): void {
     title: 'Dock back pane',
     icon: 'inbox',
     keywords: ['dock', 'pop', 'window'],
+    shortcut: (platform) => labels(platform).popOut,
     disabled: () => getWorkspaceState().poppedOutPaneIds.length === 0,
-    run: () => undefined,
+    run: () => requestDockAllPoppedOut(),
   })
   registerPaletteAction({
     id: 'workspace:close',
