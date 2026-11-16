@@ -295,8 +295,7 @@ export interface LaunchInput {
 }
 
 export type LaunchResult =
-  | { readonly ok: true; readonly key: SessionKey }
-  | { readonly ok: false; readonly reason: string }
+  { readonly ok: true; readonly key: SessionKey } | { readonly ok: false; readonly reason: string }
 
 export const PROMPT_MAX_CHARS = 32 * 1024
 
