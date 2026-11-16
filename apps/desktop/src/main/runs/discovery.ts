@@ -15,6 +15,8 @@ export interface RunRecord {
   readonly summary: RunSummary
   readonly dir: string
   readonly target: TmuxTarget | null
+  /** Maru launched it with run.sh, so the window holds only the agent. */
+  readonly ownsWindow: boolean
 }
 
 const SMALL_FILE_BYTES = 4096
@@ -97,6 +99,7 @@ export interface RunFiles {
   readonly done: boolean
   readonly stopped: boolean
   readonly reported: boolean
+  readonly hasRunScript: boolean
   readonly ttyModifiedAt: number | null
   readonly lastLine: string | null
 }
@@ -124,6 +127,7 @@ export function toRunRecord(
   return {
     dir,
     target,
+    ownsWindow: files.hasRunScript,
     summary: {
       id,
       name: runName(id),
@@ -152,10 +156,11 @@ async function readRunFiles(dir: string): Promise<RunFiles> {
       readHead(file('result.md')),
       mtime(file('result.md')),
     ])
-  const [done, stopped, reported, ttyModifiedAt, lastLine] = await Promise.all([
+  const [done, stopped, reported, hasRunScript, ttyModifiedAt, lastLine] = await Promise.all([
     exists(file('.done')),
     exists(file('.stopped')),
     exists(file('.reported')),
+    exists(file('run.sh')),
     mtime(file('tty.log')),
     readLastLine(file('tty.log')),
   ])
@@ -170,6 +175,7 @@ async function readRunFiles(dir: string): Promise<RunFiles> {
     done,
     stopped,
     reported,
+    hasRunScript,
     ttyModifiedAt,
     lastLine,
   }

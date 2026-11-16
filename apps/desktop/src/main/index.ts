@@ -8,6 +8,7 @@ import { registerRuns } from './runs'
 import { registerAgentAppearanceIpc } from './agent-appearance/ipc'
 import { createAgentAppearanceStore } from './agent-appearance/store'
 import { startAssistant } from './assistant/ipc'
+import type { AssistantService } from './assistant/service'
 import { startApprovals } from './approvals/connect'
 import { BUILD_COMMIT } from './build-info'
 import {
@@ -62,6 +63,7 @@ log.info(
 )
 
 let mainWindow: BrowserWindow | null = null
+let assistantService: AssistantService | null = null
 
 function createMainWindow(): void {
   const window = new BrowserWindow(mainWindowOptions(join(__dirname, '../preload/index.js')))
@@ -78,7 +80,12 @@ function createMainWindow(): void {
   })
   window.webContents.on('will-navigate', (event) => event.preventDefault())
 
-  const disposeRuns = registerRuns(window)
+  const disposeRuns = registerRuns(window, {
+    listNodes: () =>
+      assistantService
+        ? assistantService.listNodes()
+        : Promise.reject(new Error('Not connected to the Gateway')),
+  })
   window.on('closed', disposeRuns)
   app.once('before-quit', disposeRuns)
 
@@ -224,6 +231,7 @@ async function runApp(): Promise<void> {
   app.on('will-quit', stopAppearanceIpc)
   createMainWindow()
   const assistant = startAssistant(() => mainWindow, connection, devices)
+  assistantService = assistant
   app.on('before-quit', () => void assistant.close())
   const stopApprovals = startApprovals(
     () => BrowserWindow.getAllWindows()[0] ?? null,

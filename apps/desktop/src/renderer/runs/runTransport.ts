@@ -1,4 +1,4 @@
-import { INPUT_MAX_BYTES, TERMINAL_SIZE, type RunId } from '../../shared/runs'
+import { INPUT_MAX_BYTES, TERMINAL_SIZE, type SessionKey } from '../../shared/runs'
 import type { TerminalTransport } from './terminal/transport'
 
 /** UTF-16 units per input message: three UTF-8 bytes per unit at most. */
@@ -19,18 +19,18 @@ export function chunkInput(data: string, size = INPUT_CHUNK_UNITS): string[] {
 
 const cells = (n: number) => Math.min(TERMINAL_SIZE.max, Math.max(TERMINAL_SIZE.min, n))
 
-export function runTransport(id: RunId): TerminalTransport {
+export function sessionTransport(key: SessionKey): TerminalTransport {
   const { runs } = window.maru
   return {
-    attach: (cols, rows) => runs.attach(id, cells(cols), cells(rows)),
-    detach: () => runs.detach(id),
+    attach: (cols, rows) => runs.attach(key, cells(cols), cells(rows)),
+    detach: () => runs.detach(key),
     input: (data) => {
-      for (const chunk of chunkInput(data)) runs.input(id, chunk)
+      for (const chunk of chunkInput(data)) runs.input(key, chunk)
     },
-    resize: (cols, rows) => runs.resize(id, cells(cols), cells(rows)),
-    scroll: (lines) => runs.scroll(id, lines),
-    onData: (callback) => runs.onData(id, callback),
-    onStatus: (callback) => runs.onStatus(id, callback),
+    resize: (cols, rows) => runs.resize(key, cells(cols), cells(rows)),
+    scroll: (lines) => runs.scroll(key, lines),
+    onData: (callback) => runs.onData(key, callback),
+    onStatus: (callback) => runs.onStatus(key, callback),
     copy: (text) => runs.copy(text),
     readClipboard: () => runs.readClipboard(),
   }

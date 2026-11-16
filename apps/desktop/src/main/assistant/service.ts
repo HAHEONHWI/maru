@@ -109,6 +109,8 @@ export type AssistantService = {
   react(input: ReactInput): Promise<ReactResult>
   listReactions(sessionKey: string): Promise<Record<string, ReactionSummary[]>>
   loadMemory(agentId: string): Promise<MemorySnapshot | { error: string }>
+  /** The Gateway's raw `node.list` answer. Rejects when not connected. */
+  listNodes(): Promise<unknown>
   saveMemory(input: MemorySaveInput): Promise<MemorySaveResult>
   setRoutineEnabled(id: string, enabled: boolean): Promise<RoutineActionResult>
   updateRoutineSchedule(id: string, schedule: RoutineScheduleInput): Promise<RoutineActionResult>
@@ -620,6 +622,10 @@ export function createAssistantService(deps: AssistantServiceDeps): AssistantSer
         log(`reactions unavailable: ${errorMessage(error)}`)
         return {}
       }
+    },
+    async listNodes() {
+      if (!live) throw new Error('Not connected to the Gateway')
+      return live.request('node.list', {})
     },
     async loadMemory(agentId) {
       const gateway = live

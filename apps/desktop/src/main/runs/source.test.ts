@@ -1,19 +1,25 @@
 import { describe, expect, it } from 'vitest'
-import type { RunsSettings } from '../../shared/runs'
+import type { RemoteSettings } from '../../shared/runs'
 import type { RunRecord } from './discovery'
-import { createSshSource, expandHome, RunsSourceError } from './source'
-import type { SshExec, SshResult } from './ssh'
+import type { ShellExec, ShellResult } from './shell'
+import {
+  createLocalSource,
+  createSshSource,
+  expandHome,
+  localLabel,
+  RunsSourceError,
+} from './source'
+import { createFakeTmux } from './test-support'
 
-const settings: RunsSettings = {
-  kind: 'ssh',
+const settings: RemoteSettings = {
   host: 'test-box',
   session: 'maru',
   root: '~/dev/maru-runs',
 }
 
-function fakeExec(reply: (command: string) => SshResult) {
+function fakeExec(reply: (command: string) => ShellResult) {
   const calls: { command: string; stdin: string | undefined }[] = []
-  const exec: SshExec = async (command, stdin) => {
+  const exec: ShellExec = async (command, stdin) => {
     calls.push({ command, stdin })
     return reply(command)
   }
@@ -44,7 +50,7 @@ describe('ssh source', () => {
     expect(calls).toHaveLength(1)
     expect(calls[0]?.command).toBe('sh -s')
     expect(calls[0]?.stdin).toContain(`cd "$HOME"/dev/maru-runs`)
-    expect(source.label).toBe('test-box')
+    expect(source.location).toEqual({ id: 'ssh:test-box', kind: 'ssh', label: 'test-box' })
   })
 
   it('surfaces ssh failures as the problem, and as an error when looking up one run', async () => {
@@ -88,6 +94,40 @@ describe('ssh source', () => {
     expect(calls[0]?.command).toContain(`"$HOME"/dev/maru-runs/remote-runs/tty.log`)
     expect(calls[1]?.command).toContain('set -C')
     expect(calls[1]?.command).toContain(`"$HOME"/dev/maru-runs/remote-runs/.stopped`)
+  })
+})
+
+describe('plain shells', () => {
+  it('starts a local login shell in the folder', () => {
+    const { tmux } = createFakeTmux()
+    const exec: ShellExec = async () => ({ ok: true, stdout: '' })
+    const source = createLocalSource(
+      { session: 'maru-runs', root: '~/.maru/runs' },
+      { tmux, exec, shell: '/bin/zsh', home: '/home/test' },
+    )
+    expect(source.plainShell('~/code')).toEqual({
+      file: '/bin/zsh',
+      args: ['-l'],
+      cwd: '/home/test/code',
+    })
+    expect(source.plainShell('~').cwd).toBe('/home/test')
+  })
+
+  it('starts a remote login shell over ssh -tt after changing folder', () => {
+    const { exec } = fakeExec(() => ({ ok: true, stdout: '' }))
+    const source = createSshSource(settings, '/tmp/ssh', exec)
+    const { file, args, cwd } = source.plainShell('~/my app')
+    expect([file, cwd]).toEqual(['ssh', undefined])
+    expect(args.slice(-3)).toEqual([
+      '-tt',
+      'test-box',
+      `cd "$HOME"/'my app' && exec "\${SHELL:-/bin/sh}" -l`,
+    ])
+  })
+
+  it('calls this machine This Mac on macOS', () => {
+    expect(localLabel('darwin')).toBe('This Mac')
+    expect(localLabel('linux')).toBe('This computer')
   })
 })
 
