@@ -1,6 +1,8 @@
 import { useSyncExternalStore } from 'react'
-import { parseSessionKey, type SessionKey } from '../../shared/runs'
+import { clampBrowserZoom } from '../../shared/browser'
 import { normalizeAddress } from '../../shared/browser-address'
+import { parseSessionKey, type SessionKey } from '../../shared/runs'
+import { destroyGuest, transferGuests } from '../browser/guestRegistry'
 import {
   describeLayoutNotice,
   type WorkspaceLayoutApi,
@@ -66,6 +68,7 @@ let state: WorkspaceState = defaultState()
 let persistApi: WorkspaceLayoutApi | null = null
 let saveTimer: ReturnType<typeof setTimeout> | null = null
 let saveChain: Promise<unknown> = Promise.resolve()
+/** Per-pane browser zoom as percent (50–300), matching workspace-layout.json. */
 let paneZooms: Record<string, number> = {}
 
 function emit(): void {
@@ -123,6 +126,19 @@ export function resetWorkspaceState(): void {
   paneZooms = {}
   state = defaultState()
   emit()
+}
+
+/** Zoom factor (0.5–3) for BrowserView; stored as percent for persistence. */
+export function getPaneZoom(paneId: string): number {
+  const percent = paneZooms[paneId]
+  return percent === undefined ? 1 : clampBrowserZoom(percent / 100)
+}
+
+export function setPaneZoom(paneId: string, factor: number): void {
+  const percent = Math.round(clampBrowserZoom(factor) * 100)
+  if (paneZooms[paneId] === percent) return
+  paneZooms = { ...paneZooms, [paneId]: percent }
+  scheduleSave()
 }
 
 export function subscribeWorkspace(listener: Listener): () => void {
@@ -223,81 +239,6 @@ export function nudgeWorkspaceSplit(splitId: string, index: number, delta: numbe
 }
 
 /**
- * Open a URL in a browser pane (spec 0013 / #121).
- * Guest mounting lands with #119; this still places a browser leaf so the palette
- * and later PRs share one entry point.
- */
-export function openUrlInPane(raw: string): void {
-  const normalized = normalizeAddress(raw)
-  if (normalized.kind === 'refuse') return
-  const url = normalized.url
-
-  const existing = findPaneByRef(state.tree, url, 'browser')
-  if (existing) {
-    setState({
-      ...state,
-      focusedPaneId: existing.id,
-      maximizedPaneId: state.maximizedPaneId === existing.id ? existing.id : state.maximizedPaneId,
-    })
-    return
-  }
-
-  const focused = findPane(state.tree, state.focusedPaneId)
-  const focusId = focused?.id ?? listPanes(state.tree)[0]?.id
-  if (!focusId) return
-
-  if (
-    focused &&
-    (focused.kind === 'new' ||
-      (focused.kind === 'browser' && (focused.ref === null || focused.ref === '')))
-  ) {
-    const tree = updatePane(state.tree, focusId, { kind: 'browser', ref: url })
-    setState({ ...state, tree, focusedPaneId: focusId, maximizedPaneId: null })
-    return
-  }
-
-  if (focused?.kind === 'browser') {
-    const tree = updatePane(state.tree, focusId, { ref: url })
-    setState({ ...state, tree, focusedPaneId: focusId, maximizedPaneId: null })
-    return
-  }
-
-  const browser = listPanes(state.tree).find((pane) => pane.kind === 'browser')
-  if (browser) {
-    const tree = updatePane(state.tree, browser.id, { ref: url })
-    setState({
-      ...state,
-      tree,
-      focusedPaneId: browser.id,
-      maximizedPaneId: null,
-    })
-    return
-  }
-
-  const incoming = createPane('browser', url)
-  const tree = splitPane(state.tree, focusId, 'row', incoming, 'after')
-  setState({
-    ...state,
-    tree,
-    focusedPaneId: incoming.id,
-    maximizedPaneId: null,
-  })
-}
-
-/** Return to the default one-chat layout and clear maximize / pop-out slots. */
-export function resetLayout(): void {
-  const tree = createDefaultLayout()
-  setState({
-    tree,
-    focusedPaneId: tree.id,
-    maximizedPaneId: null,
-    poppedOutPaneIds: [],
-    hydrated: state.hydrated,
-    loadNotice: state.loadNotice,
-  })
-}
-
-/**
  * Open a terminal or run in a pane.
  * Focuses an existing pane that already shows it; otherwise splits the focused pane to the right.
  */
@@ -336,6 +277,131 @@ export function openSessionInPane(key: SessionKey): void {
   })
 }
 
+function resolveOpenUrl(raw: string): string | null {
+  const result = normalizeAddress(raw)
+  if (result.kind === 'refuse') return null
+  return result.url
+}
+
+/**
+ * Open a URL in a browser pane (spec 0013).
+ * Focuses a pane that already shows it; fills a focused empty browser/`new` pane;
+ * otherwise uses the focused browser pane, or splits to the right.
+ * `fromPaneId` (guest window.open) always splits that pane to the right.
+ */
+export function openUrlInPane(raw: string, opts?: { fromPaneId?: string }): void {
+  const url = resolveOpenUrl(raw)
+  if (!url) return
+
+  const existing = findPaneByRef(state.tree, url, 'browser')
+  if (existing && !opts?.fromPaneId) {
+    setState({
+      ...state,
+      focusedPaneId: existing.id,
+      maximizedPaneId: state.maximizedPaneId === existing.id ? existing.id : state.maximizedPaneId,
+    })
+    return
+  }
+
+  if (opts?.fromPaneId && findPane(state.tree, opts.fromPaneId)) {
+    const incoming = createPane('browser', url)
+    const tree = splitPane(state.tree, opts.fromPaneId, 'row', incoming, 'after')
+    setState({
+      ...state,
+      tree,
+      focusedPaneId: incoming.id,
+      maximizedPaneId: null,
+    })
+    return
+  }
+
+  const focused = findPane(state.tree, state.focusedPaneId)
+  const focusId = focused?.id ?? listPanes(state.tree)[0]?.id
+  if (!focusId) return
+
+  if (
+    focused &&
+    (focused.kind === 'new' ||
+      (focused.kind === 'browser' && (focused.ref === null || focused.ref === '')))
+  ) {
+    const tree = updatePane(state.tree, focusId, { kind: 'browser', ref: url })
+    setState({ ...state, tree, focusedPaneId: focusId, maximizedPaneId: null })
+    return
+  }
+
+  if (focused?.kind === 'browser') {
+    const tree = updatePane(state.tree, focusId, { ref: url })
+    setState({ ...state, tree, focusedPaneId: focusId, maximizedPaneId: null })
+    return
+  }
+
+  const browser =
+    listPanes(state.tree).find(
+      (pane) => pane.kind === 'browser' && pane.id === state.focusedPaneId,
+    ) ?? listPanes(state.tree).find((pane) => pane.kind === 'browser')
+  if (browser) {
+    const tree = updatePane(state.tree, browser.id, { ref: url })
+    setState({
+      ...state,
+      tree,
+      focusedPaneId: browser.id,
+      maximizedPaneId: null,
+    })
+    return
+  }
+
+  const incoming = createPane('browser', url)
+  const tree = splitPane(state.tree, focusId, 'row', incoming, 'after')
+  setState({
+    ...state,
+    tree,
+    focusedPaneId: incoming.id,
+    maximizedPaneId: null,
+  })
+}
+
+/** Return to the default one-chat layout; destroys browser guests and clears zoom. */
+export function resetLayout(): void {
+  for (const pane of listPanes(state.tree)) {
+    if (pane.kind === 'browser') destroyGuest(pane.id)
+  }
+  paneZooms = {}
+  const tree = createDefaultLayout()
+  setState({
+    tree,
+    focusedPaneId: tree.id,
+    maximizedPaneId: null,
+    poppedOutPaneIds: [],
+    hydrated: state.hydrated,
+    loadNotice: state.loadNotice,
+  })
+}
+
+/** Turn a new-pane picker into an empty browser (address focused). */
+export function fillNewPaneAsBrowser(paneId: string): void {
+  const pane = findPane(state.tree, paneId)
+  if (!pane || pane.kind !== 'new') return
+  const tree = updatePane(state.tree, paneId, { kind: 'browser', ref: null })
+  setState({ ...state, tree, focusedPaneId: paneId, maximizedPaneId: null })
+}
+
+/** Turn a new-pane picker into an empty chat pane. */
+export function fillNewPaneAsChat(paneId: string): void {
+  const pane = findPane(state.tree, paneId)
+  if (!pane || pane.kind !== 'new') return
+  const tree = updatePane(state.tree, paneId, { kind: 'chat', ref: null })
+  setState({ ...state, tree, focusedPaneId: paneId, maximizedPaneId: null })
+}
+
+/** Keep the browser pane's `ref` in sync with the loaded URL. */
+export function updateBrowserPaneUrl(paneId: string, url: string): void {
+  const pane = findPane(state.tree, paneId)
+  if (!pane || pane.kind !== 'browser') return
+  if (pane.ref === url) return
+  const tree = updatePane(state.tree, paneId, { ref: url })
+  setState({ ...state, tree })
+}
+
 /**
  * Put a terminal or run into an existing pane (for example New terminal after
  * a restored shell ended). Focuses that pane.
@@ -355,6 +421,15 @@ export function replacePaneSession(paneId: string, key: SessionKey): void {
 
 /** Close a pane. Terminals ask for confirm in the UI before calling this with endShell. */
 export function closeWorkspacePane(paneId: string): void {
+  const pane = findPane(state.tree, paneId)
+  if (pane?.kind === 'browser') destroyGuest(paneId)
+  if (paneId in paneZooms) {
+    const restZooms: Record<string, number> = {}
+    for (const [id, value] of Object.entries(paneZooms)) {
+      if (id !== paneId) restZooms[id] = value
+    }
+    paneZooms = restZooms
+  }
   const fallback =
     state.focusedPaneId === paneId ? neighborPreference(state.tree, paneId) : state.focusedPaneId
   const tree = closePane(state.tree, paneId)
@@ -444,11 +519,22 @@ export function focusNeighborPane(direction: PaneDirection): string | null {
 /**
  * Swap the focused pane with its neighbor (spec: keyboard move).
  * Focus follows the moved content to the neighbor slot.
+ * Browser guests transfer with the content so the page does not reload.
  */
 export function moveFocusedPane(direction: PaneDirection): string | null {
   const focusId = state.focusedPaneId
   const neighbor = findNeighborPane(state.tree, focusId, direction)
   if (!neighbor) return null
+  transferGuests(focusId, neighbor.id)
+  const zoomA = paneZooms[focusId]
+  const zoomB = paneZooms[neighbor.id]
+  const nextZooms: Record<string, number> = {}
+  for (const [id, value] of Object.entries(paneZooms)) {
+    if (id !== focusId && id !== neighbor.id) nextZooms[id] = value
+  }
+  if (zoomB !== undefined) nextZooms[focusId] = zoomB
+  if (zoomA !== undefined) nextZooms[neighbor.id] = zoomA
+  paneZooms = nextZooms
   const tree = swapPanes(state.tree, focusId, neighbor.id)
   const nextFocus = neighbor.id
   setState({

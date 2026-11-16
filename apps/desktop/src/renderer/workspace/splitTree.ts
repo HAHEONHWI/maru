@@ -4,7 +4,7 @@
  *
  * Layout persistence lives in main (`workspace-layout.json`); see shared/workspace-layout.
  * Neighbor helpers support keyboard focus/move (#115 / #138).
- * Extension points: browser / new pane kinds (#119), pop-out windows.
+ * Browser / new pane kinds mount in the workspace (#119). Pop-out is later.
  */
 
 import {

@@ -174,7 +174,7 @@ function LaunchDialog({
   label: string
   title: string
   wide?: boolean
-  /** When set, the palette can open this dialog via requestLaunch. */
+  /** When set, the palette or new-pane picker can open this dialog via requestLaunch. */
   launchKind?: LaunchKind
   children: (close: () => void) => ReactNode
 }) {

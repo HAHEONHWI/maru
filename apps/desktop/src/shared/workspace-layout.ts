@@ -59,7 +59,7 @@ export type WorkspaceLayoutDocumentV1 = {
     readonly displayId: number | null
   } | null
   readonly poppedOut: readonly PoppedOutWindowV1[]
-  /** Per-pane zoom for browser panes (50–300). Empty until #119. */
+  /** Per-pane zoom for browser panes (50–300 percent). */
   readonly paneZooms: Readonly<Record<string, number>>
 }
 

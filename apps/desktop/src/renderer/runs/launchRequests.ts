@@ -1,6 +1,6 @@
 /**
- * Lets the palette (and later the new-pane picker) open New terminal / New run
- * without importing the dialog components (they live in the Runs tab).
+ * Lets the palette and new-pane picker open New terminal / New run without
+ * importing the dialog components (they live in the Runs tab).
  *
  * Requests may arrive before the Runs tab mounts; they stay pending until a
  * matching subscriber appears.
