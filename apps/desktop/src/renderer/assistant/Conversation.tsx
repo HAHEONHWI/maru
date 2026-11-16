@@ -241,7 +241,10 @@ function SubagentChip({ count }: { count: number }) {
     <button
       type="button"
       className="subagent-chip"
-      onClick={() => store.dispatch({ type: 'select-subagent', sessionKey: null })}
+      onClick={() => {
+        store.dispatch({ type: 'rail-open', open: true })
+        store.dispatch({ type: 'rail-tab', tab: 'activity' })
+      }}
     >
       <Icon name="subagents" size={14} />
       {subagentCountLabel(count)}

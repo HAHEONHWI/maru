@@ -1,6 +1,5 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
-import { useEffect } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
   LOCAL_LOCATION,
@@ -15,37 +14,8 @@ import {
   type RunsListing,
   type TerminalSummary,
 } from '../../shared/runs'
+import * as workspaceStore from '../workspace/workspaceStore'
 import { RunsPanel } from './RunsPanel'
-import type { TerminalTransport } from './terminal/transport'
-import { setOpenSession } from './useRuns'
-
-// The canvas engine needs WASM. Stand in for it with a terminal that attaches and stays live.
-vi.mock('./terminal/useGhosttyTerminal', () => ({
-  useGhosttyTerminal: (transport: TerminalTransport) => {
-    useEffect(() => {
-      void transport.attach(80, 24)
-    }, [transport])
-    return {
-      mount: () => undefined,
-      session: { kind: 'live', status: 'connected' },
-      announcement: '',
-      screenReader: false,
-      background: '',
-      find: {
-        open: false,
-        query: '',
-        status: '',
-        openFind: () => undefined,
-        closeFind: () => undefined,
-        setQuery: () => undefined,
-        findNext: () => undefined,
-        findPrevious: () => undefined,
-      },
-      send: () => undefined,
-      reconnect: () => undefined,
-    }
-  },
-}))
 
 // Radix radios inside a form measure themselves; jsdom has no ResizeObserver.
 vi.stubGlobal(
@@ -155,7 +125,7 @@ async function renderPanel(caps: Record<string, LocationCapabilities> = {}) {
 
 afterEach(() => {
   cleanup()
-  setOpenSession(null)
+  workspaceStore.resetWorkspaceState()
   Reflect.deleteProperty(window, 'maru')
 })
 
@@ -198,7 +168,8 @@ describe('RunsPanel', () => {
     )
   })
 
-  it('starts a run where the user chose and opens it watching', async () => {
+  it('starts a run where the user chose and opens it in a workspace pane', async () => {
+    const open = vi.spyOn(workspaceStore, 'openSessionInPane')
     const api = await renderPanel()
     fireEvent.click(screen.getByRole('button', { name: 'New run' }))
     const dialog = await screen.findByRole('dialog', { name: 'New run' })
@@ -219,11 +190,15 @@ describe('RunsPanel', () => {
       prompt: 'Fix the login test',
     })
     expect(screen.queryByRole('dialog')).toBeNull()
-    expect((await screen.findByRole('status', { name: '' })).textContent).toBe('Live · watching')
-    expect(screen.getByRole('button', { name: 'Take control' })).toBeTruthy()
+    expect(open).toHaveBeenCalledWith(
+      sessionKey({ kind: 'run', location: LOCAL_LOCATION, id: 'new-run' as RunId }),
+    )
+    // List stays; the terminal is in the workspace, not full height in the rail.
+    expect(screen.getByRole('button', { name: 'New terminal' })).toBeTruthy()
   })
 
-  it('warns that a terminal without tmux ends with the app, then opens it in control', async () => {
+  it('warns that a terminal without tmux ends with the app, then opens it in a pane', async () => {
+    const open = vi.spyOn(workspaceStore, 'openSessionInPane')
     const api = await renderPanel({
       [LOCAL_LOCATION]: capabilities(LOCAL_LOCATION, { tmux: false }),
     })
@@ -240,20 +215,15 @@ describe('RunsPanel', () => {
     })
 
     expect(api.openTerminal).toHaveBeenCalledWith({ location: LOCAL_LOCATION, folder: '~' })
-    expect(await screen.findByRole('region', { name: 'Terminal shell-2' })).toBeTruthy()
-    expect((await screen.findByRole('status', { name: '' })).textContent).toBe('Live')
-    expect(screen.queryByRole('button', { name: 'Take control' })).toBeNull()
+    expect(open).toHaveBeenCalledWith(shell('shell-2', true).key)
+    expect(screen.getByRole('button', { name: 'New terminal' })).toBeTruthy()
   })
 
-  it('closes a terminal after confirming and returns to the list', async () => {
-    const api = await renderPanel()
+  it('opens an existing terminal in a pane and keeps the list', async () => {
+    const open = vi.spyOn(workspaceStore, 'openSessionInPane')
+    await renderPanel()
     fireEvent.click(screen.getByRole('button', { name: /shell-1/ }))
-    fireEvent.click(await screen.findByRole('button', { name: 'Close' }))
-    await act(async () => {
-      fireEvent.click(screen.getByRole('button', { name: 'Close terminal' }))
-    })
-
-    expect(api.closeTerminal).toHaveBeenCalledWith(LISTING.terminals[0]?.key)
-    expect(await screen.findByRole('button', { name: 'New terminal' })).toBeTruthy()
+    expect(open).toHaveBeenCalledWith(LISTING.terminals[0]?.key)
+    expect(screen.getByRole('button', { name: 'New terminal' })).toBeTruthy()
   })
 })

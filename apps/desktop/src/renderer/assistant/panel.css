@@ -3455,7 +3455,7 @@
   border-color: var(--danger);
 }
 
-/* Narrow windows: the right rail floats over the conversation. */
+/* Narrow windows: the right rail floats over the workspace. */
 
 @media (max-width: 1100px) {
   .right-rail {

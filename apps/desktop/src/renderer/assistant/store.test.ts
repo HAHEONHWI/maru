@@ -316,17 +316,17 @@ describe('subagents in the rail', () => {
     subagent: { ...child(childKey, 'running', 10), parentSessionKey },
   })
 
-  it('opens a child on the Subagents tab and keeps the conversation it came from', () => {
+  it('opens a child in the rail under Activity and keeps the conversation it came from', () => {
     const state = reduce({ type: 'index', index }, withChild(), {
       type: 'select-subagent',
       sessionKey: childKey,
     })
-    expect(state.rail).toEqual({ open: true, tab: 'subagents', child: childKey })
+    expect(state.rail).toEqual({ open: true, tab: 'activity', child: childKey })
     expect(state.view?.session?.key).toBe('agent:chief:main')
     expect(state.transcripts[childKey]).toEqual({ status: 'loading' })
 
     const back = applyPush(state, { type: 'select-subagent', sessionKey: null })
-    expect(back.rail).toEqual({ open: true, tab: 'subagents', child: null })
+    expect(back.rail).toEqual({ open: true, tab: 'activity', child: null })
   })
 
   it('closes the child when another conversation opens', () => {

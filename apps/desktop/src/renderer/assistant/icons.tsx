@@ -183,6 +183,28 @@ const ICONS = {
     </>
   ),
   chevronUp: <path d="m6 12 4-4 4 4" />,
+  chat: (
+    <>
+      <path d="M5 4.5h10A1.5 1.5 0 0 1 16.5 6v7A1.5 1.5 0 0 1 15 14.5H9l-3.5 2.5V14.5H5A1.5 1.5 0 0 1 3.5 13V6A1.5 1.5 0 0 1 5 4.5z" />
+    </>
+  ),
+  maximize: (
+    <>
+      <rect x="4.5" y="4.5" width="11" height="11" rx="1.5" />
+    </>
+  ),
+  restore: (
+    <>
+      <rect x="6.5" y="6.5" width="9" height="9" rx="1" />
+      <path d="M4.5 13.5V5.5A1 1 0 0 1 5.5 4.5h8" />
+    </>
+  ),
+  eye: (
+    <>
+      <path d="M3.5 10s2.5-4.5 6.5-4.5 6.5 4.5 6.5 4.5-2.5 4.5-6.5 4.5S3.5 10 3.5 10z" />
+      <circle cx="10" cy="10" r="2" />
+    </>
+  ),
 } satisfies Record<string, ReactNode>
 
 export type IconName = keyof typeof ICONS

@@ -1,6 +1,7 @@
 import * as Dialog from '@radix-ui/react-dialog'
-import { useMemo, useState, type ReactNode } from 'react'
+import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import type { RunControl, SessionKey, SessionKind, StopResult } from '../../shared/runs'
+import { WatchingPill } from '../workspace/WatchingPill'
 import { sessionTransport } from './runTransport'
 import { FindBar } from './terminal/FindBar'
 import { BACK_TAB } from './terminal/keys'
@@ -144,6 +145,12 @@ export interface SessionControls {
  * One terminal-backed session: a run or a shell. The attach result decides
  * the control, so a run opens watching and a shell opens in control.
  */
+export type SessionFindApi = {
+  readonly open: boolean
+  openFind(): void
+  closeFind(): void
+}
+
 export function SessionTerminal({
   sessionKey,
   kind,
@@ -152,6 +159,8 @@ export function SessionTerminal({
   title,
   actions,
   watchingNote,
+  variant = 'rail',
+  onFindApi,
 }: {
   sessionKey: SessionKey
   kind: SessionKind
@@ -160,6 +169,10 @@ export function SessionTerminal({
   title: ReactNode
   actions: (controls: SessionControls) => ReactNode
   watchingNote?: string
+  /** `pane` hides the M1 toolbar (chrome lives in the pane header) and uses the watching pill. */
+  variant?: 'rail' | 'pane'
+  /** Lets a pane header drive Find without owning terminal state. */
+  onFindApi?: (api: SessionFindApi | null) => void
 }) {
   const [control, setControl] = useState<RunControl>('watching')
   const transport = useMemo(() => {
@@ -180,21 +193,69 @@ export function SessionTerminal({
   const inControl = interactive && control === 'control'
   const canReconnect =
     session.kind === 'error' || (session.kind === 'live' && session.status === 'disconnected')
+  const pane = variant === 'pane'
+
+  useEffect(() => {
+    if (!onFindApi) return
+    onFindApi({
+      open: terminal.find.open,
+      openFind: terminal.find.openFind,
+      closeFind: terminal.find.closeFind,
+    })
+    return () => onFindApi(null)
+  }, [onFindApi, terminal.find.open, terminal.find.openFind, terminal.find.closeFind])
 
   return (
-    <section className="runs-terminal" aria-label={label}>
-      <header className="runs-terminal-toolbar">
-        <span className="runs-terminal-title">{title}</span>
-        <span
-          className="runs-terminal-status"
-          role="status"
-          data-kind={session.kind}
-          data-control={interactive && kind === 'run' ? control : undefined}
-        >
-          {sessionLabel(session, kind, control)}
-        </span>
-        <span className="runs-terminal-actions">
-          {actions({ interactive, control, setControl })}
+    <section className="runs-terminal" data-variant={variant} aria-label={label}>
+      {!pane && (
+        <header className="runs-terminal-toolbar">
+          <span className="runs-terminal-title">{title}</span>
+          <span
+            className="runs-terminal-status"
+            role="status"
+            data-kind={session.kind}
+            data-control={interactive && kind === 'run' ? control : undefined}
+          >
+            {sessionLabel(session, kind, control)}
+          </span>
+          <span className="runs-terminal-actions">
+            {actions({ interactive, control, setControl })}
+            {canReconnect && (
+              <button type="button" className="runs-button" onClick={terminal.reconnect}>
+                Reconnect
+              </button>
+            )}
+            <button
+              type="button"
+              className="runs-button"
+              aria-pressed={terminal.find.open}
+              onClick={() =>
+                terminal.find.open ? terminal.find.closeFind() : terminal.find.openFind()
+              }
+            >
+              Find
+            </button>
+            <button
+              type="button"
+              className="runs-button"
+              aria-pressed={screenReader}
+              onClick={() => setScreenReader((on) => !on)}
+            >
+              Screen reader mode
+            </button>
+          </span>
+        </header>
+      )}
+      {pane && (
+        <div className="runs-terminal-pane-meta">
+          <span
+            className="runs-terminal-status"
+            role="status"
+            data-kind={session.kind}
+            data-control={interactive && kind === 'run' ? control : undefined}
+          >
+            {sessionLabel(session, kind, control)}
+          </span>
           {canReconnect && (
             <button type="button" className="runs-button" onClick={terminal.reconnect}>
               Reconnect
@@ -203,23 +264,14 @@ export function SessionTerminal({
           <button
             type="button"
             className="runs-button"
-            aria-pressed={terminal.find.open}
-            onClick={() =>
-              terminal.find.open ? terminal.find.closeFind() : terminal.find.openFind()
-            }
-          >
-            Find
-          </button>
-          <button
-            type="button"
-            className="runs-button"
             aria-pressed={screenReader}
             onClick={() => setScreenReader((on) => !on)}
           >
             Screen reader mode
           </button>
-        </span>
-      </header>
+          {actions({ interactive, control, setControl })}
+        </div>
+      )}
       {terminal.find.open && (
         <FindBar
           query={terminal.find.query}
@@ -238,7 +290,10 @@ export function SessionTerminal({
         label={screenLabel}
       />
       {inControl && <QuickKeys onKey={terminal.send} />}
-      {interactive && !inControl && watchingNote && (
+      {pane && kind === 'run' && interactive && (
+        <WatchingPill sessionKey={sessionKey} control={control} onChange={setControl} />
+      )}
+      {!pane && interactive && !inControl && watchingNote && (
         <p className="runs-note runs-watching-note">{watchingNote}</p>
       )}
     </section>
