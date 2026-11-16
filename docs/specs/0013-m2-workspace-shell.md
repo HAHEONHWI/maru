@@ -16,12 +16,8 @@ Answered by the owner on 2026-11-16:
 | c | Windows | One main window. Any pane can pop out into its own window, for example to put a terminal on another monitor, and dock back. |
 | d | Browser | An in-app browser pane for the human. Logins persist in an app session partition. Links from chat and terminals open in a browser pane by default, with "Open in Aside" (the system default browser) as an option. Agent control of the pane comes later. |
 | e | M2 exit | 5 days using only Maru for terminals and agent runs, with no separate terminal app. Target: end of December 2026. |
+| f | Rail tabs | Activity, Runs, Memory, as in the mock. Subagents becomes a section of Activity. Library moves to the chat pane's header menu. |
 
-### Decisions to confirm
-
-| # | Question | Default used here | Sections affected |
-| --- | --- | --- | --- |
-| f | Rail tabs (from the mock) | Activity, Runs, Memory. Subagents becomes a section of Activity. Library moves to the chat pane's header menu. | Right rail |
 
 ## Goal
 
