@@ -238,6 +238,26 @@ This PR adds the M2 workspace to DESIGN.md Principles, Layout, and Components. I
 - Take control in a run pane keeps the spec 0005 audit entry.
 - The layout and history files store session keys, run ids, folder paths, URLs, page titles, and window bounds. They stay in the app's user data folder and are never sent anywhere. Cookies live in the partition's own storage.
 
+## Lean multi-pane budget (#123)
+
+Reference layout for memory and idle CPU (issue #123): **1 chat + 6 terminal/run panes + 2 browser panes + 1 popped-out window**.
+
+| Mode | Budget |
+| --- | --- |
+| Default single-chat layout (no regression vs #106) | ≤ **580 MB** total working set (Linux xvfb, `app.getAppMetrics()`) |
+| Reference layout, idle after paint | ≤ **1200 MB** total working set |
+| Reference layout, idle CPU | ≤ **8%** summed `percentCPUUsage` across helpers once hidden panes are suspended |
+
+Lean rules the implementing PR must keep:
+
+- Panes stay mounted when maximized; concealed siblings suspend instead of remounting (ADR 0010).
+- Terminal pty output is gated: foreground writes through, background coalesces (~100 ms), suspended buffers with a 64 KB cap and resyncs if trimmed.
+- Ghostty scrollback in the renderer: 2000 / 500 / 120 lines for foreground / background / suspended. Live history stays in tmux.
+- Closing a pane destroys its browser guest and disposes its terminal WASM instance.
+- Runs listing keeps one `fs.watch` / poller; browser history keeps one renderer subscription for every browser pane.
+
+Measure with `electron … --measure-memory` (default idle) and `--measure-memory-panes` (before/after lean compare). Numbers go in the PR body.
+
 ## Exit criterion
 
 M2 is done when the owner works 5 days using only Maru for terminals and agent runs, with no separate terminal app, by 2026-12-31 (#124). A short log in #124 records each day and any time they left Maru and why.

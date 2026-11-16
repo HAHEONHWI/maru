@@ -24,6 +24,7 @@ import { PaneHeader } from './PaneHeader'
 import { paneAccessibleName } from './paneLabel'
 import { useClosePane, usePaneWindowMode } from './paneWindowContext'
 import type { PaneNode } from './splitTree'
+import { usePaneActivity } from './usePaneActivity'
 import { paneShortcutLabels } from './workspaceKeys'
 import { restoreSessionStatus } from './restoreSessionStatus'
 import {
@@ -193,6 +194,7 @@ function PaneShell({
   pane,
   focused,
   maximized,
+  concealed,
   title,
   accessibleName,
   secondary,
@@ -203,6 +205,7 @@ function PaneShell({
   pane: PaneNode
   focused: boolean
   maximized: boolean
+  concealed?: boolean
   title: string
   accessibleName: string
   secondary?: ReactNode
@@ -227,7 +230,9 @@ function PaneShell({
       data-kind={pane.kind}
       data-focused={focused || undefined}
       data-popped-out={poppedOut || undefined}
+      data-concealed={concealed || undefined}
       aria-label={accessibleName}
+      aria-hidden={concealed || undefined}
     >
       <PaneHeader
         kind={pane.kind}
@@ -254,11 +259,13 @@ function ChatPaneBody({
   pane,
   focused,
   maximized,
+  concealed,
   onOpenConnection,
 }: {
   pane: PaneNode
   focused: boolean
   maximized: boolean
+  concealed?: boolean
   onOpenConnection(): void
 }) {
   const state = useAssistantState()
@@ -276,6 +283,7 @@ function ChatPaneBody({
       pane={pane}
       focused={focused}
       maximized={maximized}
+      concealed={concealed}
       title={title}
       accessibleName={paneAccessibleName('chat', title)}
       secondary={appearance.displayName}
@@ -291,20 +299,28 @@ function SessionPaneBody({
   pane,
   focused,
   maximized,
+  concealed,
   sessionKey,
   sessionRef,
 }: {
   pane: PaneNode
   focused: boolean
   maximized: boolean
+  concealed?: boolean
   sessionKey: SessionKey
   sessionRef: SessionRef
 }) {
   const { listing } = useRuns()
   const [findApi, setFindApi] = useState<SessionFindApi | null>(null)
   const [confirmClose, setConfirmClose] = useState(false)
+  const [paneEl, setPaneEl] = useState<HTMLElement | null>(null)
   const onFindApi = useCallback((api: SessionFindApi | null) => setFindApi(api), [])
   const closePane = useClosePane(pane.id)
+  const activity = usePaneActivity({
+    focused,
+    concealed: Boolean(concealed),
+    element: paneEl,
+  })
 
   const isTerm = sessionRef.kind === 'term'
   const run = listing?.runs.find((candidate) => candidate.key === sessionKey)
@@ -337,81 +353,86 @@ function SessionPaneBody({
   }
 
   return (
-    <PaneShell
-      pane={pane}
-      focused={focused}
-      maximized={maximized}
-      title={title}
-      accessibleName={paneAccessibleName(isTerm ? 'terminal' : 'run', title, location)}
-      secondary={secondary}
-      leadingActions={
-        <IconButton
-          className="pane-header-button"
-          label="Find"
-          icon="search"
-          iconSize={14}
-          size="sm"
-          aria-pressed={findApi?.open || undefined}
-          onClick={() => {
-            if (!findApi) return
-            if (findApi.open) findApi.closeFind()
-            else findApi.openFind()
-          }}
-        />
-      }
-      onClose={onClose}
-    >
-      {isTerm ? (
-        <SessionTerminal
-          sessionKey={sessionKey}
-          kind="term"
-          variant="pane"
-          label={`Terminal ${name}`}
-          screenLabel={`Shell in terminal ${name}`}
-          title={null}
-          actions={() => null}
-          onFindApi={onFindApi}
-        />
-      ) : (
-        <SessionTerminal
-          sessionKey={sessionKey}
-          kind="run"
-          variant="pane"
-          label={`Run ${name}`}
-          screenLabel={`Terminal for run ${name}`}
-          watchingNote="Watching. Keys and paste do not reach the run until you take control."
-          title={
-            <>
-              {run && <RunStateDot state={run.state} />}
-              <span className="runs-terminal-name">{name}</span>
-              {run && <EngineBadge engine={run.engine} />}
-            </>
-          }
-          actions={({ interactive }) =>
-            interactive && run?.state === 'running' ? (
-              <ConfirmAction
-                label="Stop"
-                busyLabel="Stopping…"
-                title={`Stop ${name}?`}
-                description="Maru sends Ctrl-C to the run. If it is still running 5 seconds later, Maru closes its tmux window. The run is marked as stopped."
-                confirmLabel="Stop run"
-                failureReason="Could not stop the run."
-                run={() => window.maru.runs.stop(sessionKey)}
-              />
-            ) : null
-          }
-          onFindApi={onFindApi}
-        />
-      )}
-      {isTerm && (
-        <CloseTerminalDialog
-          open={confirmClose}
-          name={name}
-          onOpenChange={setConfirmClose}
-          onConfirm={endShellAndClose}
-        />
-      )}
-    </PaneShell>
+    <div ref={setPaneEl} className="workspace-pane-host" data-activity={activity}>
+      <PaneShell
+        pane={pane}
+        focused={focused}
+        maximized={maximized}
+        concealed={concealed}
+        title={title}
+        accessibleName={paneAccessibleName(isTerm ? 'terminal' : 'run', title, location)}
+        secondary={secondary}
+        leadingActions={
+          <IconButton
+            className="pane-header-button"
+            label="Find"
+            icon="search"
+            iconSize={14}
+            size="sm"
+            aria-pressed={findApi?.open || undefined}
+            onClick={() => {
+              if (!findApi) return
+              if (findApi.open) findApi.closeFind()
+              else findApi.openFind()
+            }}
+          />
+        }
+        onClose={onClose}
+      >
+        {isTerm ? (
+          <SessionTerminal
+            sessionKey={sessionKey}
+            kind="term"
+            variant="pane"
+            activity={activity}
+            label={`Terminal ${name}`}
+            screenLabel={`Shell in terminal ${name}`}
+            title={null}
+            actions={() => null}
+            onFindApi={onFindApi}
+          />
+        ) : (
+          <SessionTerminal
+            sessionKey={sessionKey}
+            kind="run"
+            variant="pane"
+            activity={activity}
+            label={`Run ${name}`}
+            screenLabel={`Terminal for run ${name}`}
+            watchingNote="Watching. Keys and paste do not reach the run until you take control."
+            title={
+              <>
+                {run && <RunStateDot state={run.state} />}
+                <span className="runs-terminal-name">{name}</span>
+                {run && <EngineBadge engine={run.engine} />}
+              </>
+            }
+            actions={({ interactive }) =>
+              interactive && run?.state === 'running' ? (
+                <ConfirmAction
+                  label="Stop"
+                  busyLabel="Stopping…"
+                  title={`Stop ${name}?`}
+                  description="Maru sends Ctrl-C to the run. If it is still running 5 seconds later, Maru closes its tmux window. The run is marked as stopped."
+                  confirmLabel="Stop run"
+                  failureReason="Could not stop the run."
+                  run={() => window.maru.runs.stop(sessionKey)}
+                />
+              ) : null
+            }
+            onFindApi={onFindApi}
+          />
+        )}
+        {isTerm && (
+          <CloseTerminalDialog
+            open={confirmClose}
+            name={name}
+            onOpenChange={setConfirmClose}
+            onConfirm={endShellAndClose}
+          />
+        )}
+      </PaneShell>
+    </div>
   )
 }
 
@@ -419,10 +440,12 @@ function NewPaneBody({
   pane,
   focused,
   maximized,
+  concealed,
 }: {
   pane: PaneNode
   focused: boolean
   maximized: boolean
+  concealed?: boolean
 }) {
   const closePane = useClosePane(pane.id)
   return (
@@ -430,6 +453,7 @@ function NewPaneBody({
       pane={pane}
       focused={focused}
       maximized={maximized}
+      concealed={concealed}
       title="New pane"
       accessibleName={paneAccessibleName('new', 'New pane')}
       onClose={closePane}
@@ -443,6 +467,7 @@ function ReconnectingSessionPane({
   pane,
   focused,
   maximized,
+  concealed,
   sessionRef,
   label,
   problem,
@@ -450,6 +475,7 @@ function ReconnectingSessionPane({
   pane: PaneNode
   focused: boolean
   maximized: boolean
+  concealed?: boolean
   sessionRef: SessionRef
   label: string
   problem: string
@@ -462,6 +488,7 @@ function ReconnectingSessionPane({
       pane={pane}
       focused={focused}
       maximized={maximized}
+      concealed={concealed}
       title={title}
       accessibleName={paneAccessibleName(isTerm ? 'terminal' : 'run', title, label)}
       secondary={<LocationBadge label={label} />}
@@ -480,12 +507,14 @@ function UnavailableSessionPane({
   pane,
   focused,
   maximized,
+  concealed,
   sessionRef,
   folder,
 }: {
   pane: PaneNode
   focused: boolean
   maximized: boolean
+  concealed?: boolean
   sessionRef: SessionRef
   folder: string
 }) {
@@ -520,6 +549,7 @@ function UnavailableSessionPane({
       pane={pane}
       focused={focused}
       maximized={maximized}
+      concealed={concealed}
       title={title}
       accessibleName={paneAccessibleName(isTerm ? 'terminal' : 'run', title, location)}
       secondary={<LocationBadge label={location} />}
@@ -557,12 +587,14 @@ function RestoredSessionPane({
   pane,
   focused,
   maximized,
+  concealed,
   sessionKey,
   sessionRef,
 }: {
   pane: PaneNode
   focused: boolean
   maximized: boolean
+  concealed?: boolean
   sessionKey: SessionKey
   sessionRef: SessionRef
 }) {
@@ -583,6 +615,7 @@ function RestoredSessionPane({
         pane={pane}
         focused={focused}
         maximized={maximized}
+        concealed={concealed}
         sessionRef={sessionRef}
         label={status.label}
         problem={status.problem}
@@ -596,6 +629,7 @@ function RestoredSessionPane({
         pane={pane}
         focused={focused}
         maximized={maximized}
+        concealed={concealed}
         sessionRef={sessionRef}
         folder={folder}
       />
@@ -609,6 +643,7 @@ function RestoredSessionPane({
       pane={pane}
       focused={focused}
       maximized={maximized}
+      concealed={concealed}
       sessionKey={sessionKey}
       sessionRef={sessionRef}
     />
@@ -620,12 +655,15 @@ export function PaneBody({
   pane,
   focused,
   maximized,
+  concealed = false,
   pointerPassthrough = false,
   onOpenConnection,
 }: {
   pane: PaneNode
   focused: boolean
   maximized: boolean
+  /** True when another pane is maximized over this one (#123). */
+  concealed?: boolean
   pointerPassthrough?: boolean
   onOpenConnection(): void
 }) {
@@ -635,6 +673,7 @@ export function PaneBody({
         pane={pane}
         focused={focused}
         maximized={maximized}
+        concealed={concealed}
         onOpenConnection={onOpenConnection}
       />
     )
@@ -646,6 +685,7 @@ export function PaneBody({
         pane={pane}
         focused={focused}
         maximized={maximized}
+        concealed={concealed}
         pointerPassthrough={pointerPassthrough}
       />
     )
@@ -659,6 +699,7 @@ export function PaneBody({
           pane={pane}
           focused={focused}
           maximized={maximized}
+          concealed={concealed}
           sessionKey={makeSessionKey(sessionRef)}
           sessionRef={sessionRef}
         />
@@ -666,5 +707,5 @@ export function PaneBody({
     }
   }
 
-  return <NewPaneBody pane={pane} focused={focused} maximized={maximized} />
+  return <NewPaneBody pane={pane} focused={focused} maximized={maximized} concealed={concealed} />
 }

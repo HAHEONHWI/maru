@@ -85,6 +85,31 @@
   min-height: var(--pane-min-height);
 }
 
+/*
+ * Maximize keeps every pane mounted (ADR 0010) and only conceals siblings so
+ * terminals can suspend instead of remounting (#123). The maximized slot
+ * fills the workspace; concealed slots stay in the React tree off-screen.
+ */
+.workspace[data-maximized] {
+  position: relative;
+}
+
+.workspace[data-maximized] .workspace-slot[data-maximized] {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  min-width: 0;
+  min-height: 0;
+  width: auto;
+  height: auto;
+}
+
+.workspace[data-maximized] .workspace-slot[data-concealed] {
+  visibility: hidden;
+  pointer-events: none;
+  content-visibility: hidden;
+}
+
 .workspace-pane {
   outline: var(--hairline) solid var(--border);
   outline-offset: -1px;

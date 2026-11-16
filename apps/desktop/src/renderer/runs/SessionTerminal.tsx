@@ -1,5 +1,6 @@
 import * as Dialog from '@radix-ui/react-dialog'
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
+import type { PaneActivity } from '../../shared/pane-activity'
 import type { RunControl, SessionKey, SessionKind, StopResult } from '../../shared/runs'
 import { WatchingPill } from '../workspace/WatchingPill'
 import { sessionTransport } from './runTransport'
@@ -160,6 +161,7 @@ export function SessionTerminal({
   actions,
   watchingNote,
   variant = 'rail',
+  activity = 'foreground',
   onFindApi,
 }: {
   sessionKey: SessionKey
@@ -171,6 +173,8 @@ export function SessionTerminal({
   watchingNote?: string
   /** `pane` hides the M1 toolbar (chrome lives in the pane header) and uses the watching pill. */
   variant?: 'rail' | 'pane'
+  /** Throttle or suspend rendering when the pane is background/hidden (#123). */
+  activity?: PaneActivity
   /** Lets a pane header drive Find without owning terminal state. */
   onFindApi?: (api: SessionFindApi | null) => void
 }) {
@@ -187,7 +191,7 @@ export function SessionTerminal({
     }
   }, [sessionKey])
   const [screenReader, setScreenReader] = useState(false)
-  const terminal = useGhosttyTerminal(transport, { screenReader })
+  const terminal = useGhosttyTerminal(transport, { screenReader, activity })
   const { session } = terminal
   const interactive = session.kind === 'live' && session.status !== 'disconnected'
   const inControl = interactive && control === 'control'

@@ -1,10 +1,12 @@
 import { useCallback, useEffect, useState } from 'react'
-import { type BrowserDownloadEvent, type BrowserHistoryEntry } from '../../shared/browser'
+import { type BrowserDownloadEvent } from '../../shared/browser'
 import { normalizeAddress } from '../../shared/browser-address'
+import { useBrowserChrome } from '../browser/browserChromeStore'
 import { BrowserView, type BrowserDownloadRow } from '../browser/BrowserView'
 import { destroyGuest, guestWebContentsId } from '../browser/guestRegistry'
 import { useClosePane, useDockBack, usePaneWindowMode } from './paneWindowContext'
 import type { PaneNode } from './splitTree'
+import { usePaneActivity } from './usePaneActivity'
 import {
   getPaneZoom,
   openUrlInPane,
@@ -35,18 +37,21 @@ export function BrowserPaneBody({
   pane,
   focused,
   maximized,
+  concealed = false,
   pointerPassthrough,
 }: {
   pane: PaneNode
   focused: boolean
   maximized: boolean
+  concealed?: boolean
   pointerPassthrough: boolean
 }) {
   const { poppedOut } = usePaneWindowMode()
   const closePane = useClosePane(pane.id)
   const dockBack = useDockBack()
-  const [history, setHistory] = useState<readonly BrowserHistoryEntry[]>([])
-  const [asideLabel, setAsideLabel] = useState('Open in browser')
+  const { history, asideLabel } = useBrowserChrome()
+  const [hostEl, setHostEl] = useState<HTMLElement | null>(null)
+  const activity = usePaneActivity({ focused, concealed, element: hostEl })
   const [downloads, setDownloads] = useState<readonly BrowserDownloadRow[]>([])
   const [guestId, setGuestId] = useState<number | null>(null)
   // Remount local zoom when the pane id changes (content swap).
@@ -56,25 +61,6 @@ export function BrowserPaneBody({
     setZoomPaneId(pane.id)
     setZoom(getPaneZoom(pane.id))
   }
-
-  useEffect(() => {
-    const api = window.maru?.browser
-    if (!api) return
-    let live = true
-    void api.historyList().then((entries) => {
-      if (live) setHistory(entries)
-    })
-    void api.defaultBrowserName().then((name) => {
-      if (live) setAsideLabel(`Open in ${name}`)
-    })
-    const stopHistory = api.onHistoryChange((entries) => {
-      if (live) setHistory(entries)
-    })
-    return () => {
-      live = false
-      stopHistory()
-    }
-  }, [])
 
   useEffect(() => {
     const api = window.maru?.browser
@@ -152,16 +138,21 @@ export function BrowserPaneBody({
   }, [])
 
   const pageTitle = resolvePaneUrl(pane.ref) || 'Browser'
+  const suspended = activity === 'suspended'
 
   return (
     <section
+      ref={setHostEl}
       className="workspace-pane workspace-pane-browser"
       tabIndex={-1}
       data-kind="browser"
       data-focused={focused || undefined}
       data-maximized={maximized || undefined}
       data-popped-out={poppedOut || undefined}
+      data-activity={activity}
+      data-concealed={concealed || undefined}
       aria-label="Browser"
+      aria-hidden={concealed || undefined}
     >
       <BrowserView
         paneId={pane.id}
@@ -169,8 +160,8 @@ export function BrowserPaneBody({
         zoom={zoom}
         history={history}
         asideLabel={asideLabel}
-        pointerPassthrough={pointerPassthrough}
-        active={focused}
+        pointerPassthrough={pointerPassthrough || suspended}
+        active={focused && !suspended}
         downloads={downloads}
         poppedOut={poppedOut}
         onPopOut={poppedOut ? undefined : () => requestPopOut(pane.id, pageTitle)}

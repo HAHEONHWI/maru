@@ -38,19 +38,23 @@ function SplitView({
   onDragChange: (dragging: boolean) => void
 }): ReactNode {
   if (isPane(node)) {
+    const maximized = maximizedPaneId === node.id
+    const concealed = Boolean(maximizedPaneId) && !maximized
     return (
       <div
         className="workspace-slot"
         data-pane-id={node.id}
         data-focused={node.id === focusedPaneId || undefined}
-        data-maximized={maximizedPaneId === node.id || undefined}
+        data-maximized={maximized || undefined}
+        data-concealed={concealed || undefined}
         onPointerDown={() => focusPane(node.id)}
       >
         <PaneBody
           key={node.id}
           pane={node}
           focused={node.id === focusedPaneId}
-          maximized={maximizedPaneId === node.id}
+          maximized={maximized}
+          concealed={concealed}
           pointerPassthrough={pointerPassthrough}
           onOpenConnection={onOpenConnection}
         />
@@ -133,6 +137,15 @@ export function Workspace({ onOpenConnection }: { onOpenConnection(): void }) {
   const keyshortcuts = useWorkspaceKeyboard()
 
   useEffect(() => {
+    const onMeasurePanes = (event: Event) => {
+      const lean = (event as CustomEvent<{ lean?: boolean }>).detail?.lean !== false
+      void import('../runs/terminal/measurePanes').then((mod) => mod.runMeasurePanesFixture(lean))
+    }
+    window.addEventListener('maru:measure-memory-panes', onMeasurePanes)
+    return () => window.removeEventListener('maru:measure-memory-panes', onMeasurePanes)
+  }, [])
+
+  useEffect(() => {
     if (!workspace.hydrated) return
 
     if (!chatRestoreDone.current && assistant.index.connection.kind !== 'connecting') {
@@ -178,11 +191,9 @@ export function Workspace({ onOpenConnection }: { onOpenConnection(): void }) {
     })
   }, [])
 
-  const maximized = workspace.maximizedPaneId
-    ? findPane(workspace.tree, workspace.maximizedPaneId)
-    : null
-  const layoutNode: LayoutNode =
-    maximized ?? (panes.length === 1 && panes[0] ? panes[0] : workspace.tree)
+  // Keep the full tree mounted when a pane is maximized so terminals and
+  // browser guests are only suspended, not remounted (ADR 0010 / #123).
+  const layoutNode: LayoutNode = panes.length === 1 && panes[0] ? panes[0] : workspace.tree
 
   return (
     <div
