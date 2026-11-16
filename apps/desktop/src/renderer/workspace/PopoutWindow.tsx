@@ -1,0 +1,102 @@
+import { useEffect, useState } from 'react'
+import type { PaneNode } from '../../shared/workspace-layout'
+import { useAssistant } from '../assistant/context'
+import { PaneBody, PaneWindowProvider } from './PaneBodies'
+import { focusPaneContent } from './focusPaneContent'
+import { matchPaneKey, paneAriaKeyshortcuts, isShortcutBlockedTarget } from './workspaceKeys'
+import { requestDockBack } from './workspaceStore'
+import './workspace.css'
+
+function BindPopoutChat({ pane }: { pane: PaneNode }) {
+  const { store } = useAssistant()
+  useEffect(() => {
+    if (pane.kind === 'chat' && pane.ref) {
+      store.dispatch({ type: 'select-session', sessionKey: pane.ref })
+    }
+  }, [pane, store])
+  return null
+}
+
+/**
+ * Single-pane window: no sidebar, rail, or splits (spec 0013).
+ * Content remounts and reattaches through the same path as layout restore.
+ */
+export function PopoutWindow({
+  windowId,
+  onOpenConnection,
+}: {
+  windowId: string
+  onOpenConnection(): void
+}) {
+  const [pane, setPane] = useState<PaneNode | null>(null)
+  const [error, setError] = useState<string | null>(null)
+
+  useEffect(() => {
+    let cancelled = false
+    void (async () => {
+      const api = window.maru?.workspaceLayout
+      if (!api) {
+        setError('Workspace layout is unavailable.')
+        return
+      }
+      const { document: layout } = await api.get()
+      if (cancelled) return
+      const entry = layout.poppedOut.find((item) => item.id === windowId)
+      if (!entry) {
+        setError('This pane window is no longer open.')
+        return
+      }
+      setPane(entry.pane)
+      window.document.title = entry.pane.ref ?? entry.pane.kind
+      requestAnimationFrame(() => focusPaneContent(entry.pane.id, entry.pane.kind))
+    })()
+    return () => {
+      cancelled = true
+    }
+  }, [windowId])
+
+  useEffect(() => {
+    const platform = window.maru?.platform ?? 'linux'
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (isShortcutBlockedTarget(event.target)) return
+      const action = matchPaneKey(event, platform)
+      if (!action) return
+      if (action.type === 'close' || action.type === 'pop-out') {
+        event.preventDefault()
+        event.stopPropagation()
+        // ⌘W and ⌘⇧O in a pop-out dock back (spec 0013).
+        requestDockBack(windowId)
+      }
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [windowId])
+
+  if (error) {
+    return (
+      <div className="workspace workspace-popout" role="alert">
+        <p className="rail-empty">{error}</p>
+      </div>
+    )
+  }
+
+  if (!pane) {
+    return <div className="workspace workspace-popout" aria-busy="true" />
+  }
+
+  return (
+    <PaneWindowProvider windowId={windowId}>
+      <BindPopoutChat pane={pane} />
+      <div
+        className="workspace workspace-popout"
+        role="group"
+        aria-label="Popped-out pane"
+        aria-keyshortcuts={paneAriaKeyshortcuts(window.maru?.platform ?? 'linux')}
+      >
+        <div className="workspace-slot" data-pane-id={pane.id} data-focused>
+          <PaneBody pane={pane} focused maximized={false} onOpenConnection={onOpenConnection} />
+        </div>
+      </div>
+    </PaneWindowProvider>
+  )
+}

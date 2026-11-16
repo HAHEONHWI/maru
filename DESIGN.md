@@ -296,20 +296,20 @@ Durations and easings for the CSS-first motion system ([spec 0010](docs/specs/00
 
 ### M2 workspace
 
-[Spec 0013](docs/specs/0013-m2-workspace-shell.md). Mock shots are in [`docs/design/m2/`](docs/design/m2/). The Layout table above reflects the tiled workspace and rail tabs from #114. Keyboard split, focus, move, maximize, and close are in (#115 / #138). Layout restore (#116) writes `workspace-layout.json` in main. Terminal and run panes reopen after a restart (#117): tmux reattach with scrollback, runs watching, ended shells with New terminal, unreachable locations reconnecting without blocking other panes. Still later: pop-out windows, browser pane (#119), palette workspace actions (#121).
+[Spec 0013](docs/specs/0013-m2-workspace-shell.md). Mock shots are in [`docs/design/m2/`](docs/design/m2/). The Layout table above reflects the tiled workspace and rail tabs from #114. Keyboard split, focus, move, maximize, and close are in (#115 / #138). Layout restore (#116) writes `workspace-layout.json` in main. Terminal and run panes reopen after a restart (#117): tmux reattach with scrollback, runs watching, ended shells with New terminal, unreachable locations reconnecting without blocking other panes. Pop-out windows (#144): any pane can leave the tree into its own main-owned `BrowserWindow` and dock back (close docks; header Close ends the pane). Still later: browser pane (#119), palette workspace actions (#121).
 
 | Region | Change |
 | --- | --- |
 | Title bar | Unchanged controls. The center pill follows the focused chat pane. |
 | Sidebar | Unchanged. Opening a chat fills the focused (or last focused) chat pane. ⌘1–⌘8 open the bots in sidebar order. |
-| Workspace | Fills the space between sidebar and rail. Holds a split tree of panes ([ADR 0010](docs/adr/0010-tiled-pane-layout.md)): chat, terminal, and run now; browser later. Links from chat and terminals will open in a browser pane. One thing per pane, no tab strips. Default is one chat pane. Panes are at least `--pane-min-width` × `--pane-min-height`; maximize or a too-small window fills with the focused pane. The chat pane keeps the `--column-width` cap inside its pane. After quit or crash, the last tree, sizes, focus, maximize, and main window bounds come back from `workspace-layout.json`. A corrupt or newer file falls back to the default layout with a one-line notice. |
+| Workspace | Fills the space between sidebar and rail. Holds a split tree of panes ([ADR 0010](docs/adr/0010-tiled-pane-layout.md)): chat, terminal, and run now; browser later. Links from chat and terminals will open in a browser pane. One thing per pane, no tab strips. Default is one chat pane. Panes are at least `--pane-min-width` × `--pane-min-height`; maximize or a too-small window fills with the focused pane. The chat pane keeps the `--column-width` cap inside its pane. After quit or crash, the last tree, sizes, focus, maximize, main window bounds, and popped-out windows come back from `workspace-layout.json`. A corrupt or newer file falls back to the default layout with a one-line notice. |
 | Right rail | Lists only: **Activity** (runs, subagents, approvals, Upcoming), **Runs**, **Memory**. Terminals and runs open in panes. Library is in the chat pane header. |
 | Command palette | Later: Workspace actions (split, focus, move, maximize, pop out, dock back, close, reset layout) and Open actions next to bots, chats, and settings. |
-| Windows | Later: any pane can pop out into its own window and dock back; popped-out windows restore with their bounds. Main window bounds already restore with the layout. |
+| Windows | Any pane can pop out into its own window and dock back. A popped-out window holds one pane; its header is the drag region (Dock back replaces Pop out; Maximize is hidden). Closing the window or ⌘W docks back. Terminals and runs remount and reattach (runs watching). Popped-out windows restore with their bounds. |
 
 #### Pane keyboard (M2)
 
-Shortcuts use ⌘ on macOS. On Linux and Windows, letter and Enter chords use Ctrl+Shift so Ctrl+D, Ctrl+W, and Ctrl+F still reach the shell. Arrow focus/move use Ctrl+Alt so focus and move stay distinct. The palette stays Ctrl+K / ⌘K. Pop out (⌘⇧O) lands with pop-out windows.
+Shortcuts use ⌘ on macOS. On Linux and Windows, letter and Enter chords use Ctrl+Shift so Ctrl+D, Ctrl+W, and Ctrl+F still reach the shell. Arrow focus/move use Ctrl+Alt so focus and move stay distinct. The palette stays Ctrl+K / ⌘K.
 
 | Action | macOS | Linux / Windows |
 | --- | --- | --- |
@@ -317,6 +317,7 @@ Shortcuts use ⌘ on macOS. On Linux and Windows, letter and Enter chords use Ct
 | Focus neighbor pane | ⌘⌥ + arrow | Ctrl+Alt + arrow |
 | Move focused pane (swap with neighbor) | ⌘⌥⇧ + arrow | Ctrl+Alt+Shift + arrow |
 | Maximize or restore focused pane | ⌘⇧↩ | Ctrl+Shift+Enter |
+| Pop out / dock back focused pane | ⌘⇧O | Ctrl+Shift+O |
 | Close focused pane | ⌘W | Ctrl+Shift+W |
 | Focus sidebar / workspace / rail | F6 | F6 |
 

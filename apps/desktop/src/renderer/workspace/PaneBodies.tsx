@@ -1,5 +1,5 @@
 import * as Dialog from '@radix-ui/react-dialog'
-import { useCallback, useEffect, useState, type ReactNode } from 'react'
+import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from 'react'
 import {
   parseSessionKey,
   runName,
@@ -27,12 +27,36 @@ import {
   closeWorkspacePane,
   consumeCloseRequest,
   replacePaneSession,
+  requestClosePopoutPane,
+  requestDockBack,
   requestPopOut,
   subscribeCloseRequest,
   toggleMaximize,
 } from './workspaceStore'
 
 type LibraryFilter = 'all' | 'media' | 'files'
+
+type PaneWindowMode = {
+  readonly poppedOut: boolean
+  readonly windowId: string | null
+}
+
+const PaneWindowContext = createContext<PaneWindowMode>({ poppedOut: false, windowId: null })
+
+/** Wrap a single-pane pop-out window so chrome shows Dock back instead of Pop out. */
+export function PaneWindowProvider({
+  windowId,
+  children,
+}: {
+  windowId: string
+  children: ReactNode
+}) {
+  return (
+    <PaneWindowContext.Provider value={{ poppedOut: true, windowId }}>
+      {children}
+    </PaneWindowContext.Provider>
+  )
+}
 
 function isMedia(mimeType: string): boolean {
   return /^(image|video|audio)\//.test(mimeType)
@@ -207,6 +231,7 @@ function PaneShell({
 }) {
   const { platform } = useAssistant()
   const shortcuts = paneShortcutLabels(platform)
+  const { poppedOut, windowId } = useContext(PaneWindowContext)
 
   useEffect(() => {
     return subscribeCloseRequest(() => {
@@ -220,6 +245,7 @@ function PaneShell({
       tabIndex={-1}
       data-kind={pane.kind}
       data-focused={focused || undefined}
+      data-popped-out={poppedOut || undefined}
       aria-label={accessibleName}
     >
       <PaneHeader
@@ -231,13 +257,27 @@ function PaneShell({
         maximized={maximized}
         maximizeShortcut={shortcuts.maximize}
         closeShortcut={shortcuts.close}
-        onPopOut={() => requestPopOut(pane.id)}
+        popOutShortcut={shortcuts.popOut}
+        poppedOut={poppedOut}
+        onPopOut={poppedOut ? undefined : () => requestPopOut(pane.id, title)}
+        onDockBack={poppedOut && windowId ? () => requestDockBack(windowId) : undefined}
         onMaximize={() => toggleMaximize(pane.id)}
         onClose={onClose}
       />
       <div className="workspace-pane-body">{children}</div>
     </section>
   )
+}
+
+function useClosePane(paneId: string): () => void {
+  const { poppedOut, windowId } = useContext(PaneWindowContext)
+  return () => {
+    if (poppedOut && windowId) {
+      requestClosePopoutPane(windowId)
+      return
+    }
+    closeWorkspacePane(paneId)
+  }
 }
 
 function ChatPaneBody({
@@ -259,6 +299,7 @@ function ChatPaneBody({
       ? state.index.sessions.find((session) => session.key === state.view?.session?.key)?.title
       : null
   const title = sessionTitle || appearance.displayName || 'Chat'
+  const closePane = useClosePane(pane.id)
 
   return (
     <PaneShell
@@ -269,7 +310,7 @@ function ChatPaneBody({
       accessibleName={paneAccessibleName('chat', title)}
       secondary={appearance.displayName}
       leadingActions={<ChatLibraryMenu />}
-      onClose={() => closeWorkspacePane(pane.id)}
+      onClose={closePane}
     >
       <Conversation onOpenConnection={onOpenConnection} />
     </PaneShell>
@@ -293,6 +334,7 @@ function SessionPaneBody({
   const [findApi, setFindApi] = useState<SessionFindApi | null>(null)
   const [confirmClose, setConfirmClose] = useState(false)
   const onFindApi = useCallback((api: SessionFindApi | null) => setFindApi(api), [])
+  const closePane = useClosePane(pane.id)
 
   const isTerm = sessionRef.kind === 'term'
   const run = listing?.runs.find((candidate) => candidate.key === sessionKey)
@@ -312,7 +354,7 @@ function SessionPaneBody({
     const result = await window.maru.runs.closeTerminal(sessionKey)
     if (!result.ok) throw new Error(result.reason)
     refreshRuns()
-    closeWorkspacePane(pane.id)
+    closePane()
   }
 
   function onClose() {
@@ -321,7 +363,7 @@ function SessionPaneBody({
       return
     }
     // Run panes only detach; the background run keeps going.
-    closeWorkspacePane(pane.id)
+    closePane()
   }
 
   return (
@@ -414,6 +456,7 @@ function EmptyPaneBody({
   maximized: boolean
   title: string
 }) {
+  const closePane = useClosePane(pane.id)
   return (
     <PaneShell
       pane={pane}
@@ -421,7 +464,7 @@ function EmptyPaneBody({
       maximized={maximized}
       title={title}
       accessibleName={paneAccessibleName(pane.kind, title)}
-      onClose={() => closeWorkspacePane(pane.id)}
+      onClose={closePane}
     >
       <div className="pane-empty">
         <p className="rail-empty">
@@ -451,6 +494,7 @@ function ReconnectingSessionPane({
 }) {
   const isTerm = sessionRef.kind === 'term'
   const title = isTerm ? sessionRef.id : runName(sessionRef.id)
+  const closePane = useClosePane(pane.id)
   return (
     <PaneShell
       pane={pane}
@@ -459,7 +503,7 @@ function ReconnectingSessionPane({
       title={title}
       accessibleName={paneAccessibleName(isTerm ? 'terminal' : 'run', title, label)}
       secondary={<LocationBadge label={label} />}
-      onClose={() => closeWorkspacePane(pane.id)}
+      onClose={closePane}
     >
       <div className="pane-empty pane-reconnecting" role="status">
         <p className="rail-empty">Reconnecting to {label}</p>
@@ -489,6 +533,7 @@ function UnavailableSessionPane({
   const isTerm = sessionRef.kind === 'term'
   const title = isTerm ? sessionRef.id : runName(sessionRef.id)
   const location = locationLabel(listing?.locations, sessionRef.location)
+  const closePane = useClosePane(pane.id)
   const message = isTerm
     ? 'This terminal ended when Maru quit.'
     : 'This run is no longer available.'
@@ -516,7 +561,7 @@ function UnavailableSessionPane({
       title={title}
       accessibleName={paneAccessibleName(isTerm ? 'terminal' : 'run', title, location)}
       secondary={<LocationBadge label={location} />}
-      onClose={() => closeWorkspacePane(pane.id)}
+      onClose={closePane}
     >
       <div className="pane-empty pane-unavailable" role="status">
         <p className="rail-empty">{message}</p>

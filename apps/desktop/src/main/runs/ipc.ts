@@ -1,4 +1,12 @@
-import type { BrowserWindow, Clipboard, IpcMain, IpcMainEvent, IpcMainInvokeEvent } from 'electron'
+import type {
+  BrowserWindow,
+  Clipboard,
+  IpcMain,
+  IpcMainEvent,
+  IpcMainInvokeEvent,
+  WebContents,
+} from 'electron'
+import { broadcastToWindows } from '../broadcast'
 import {
   INPUT_MAX_BYTES,
   LOCAL_LOCATION,
@@ -135,8 +143,9 @@ function parseScroll(raw: unknown): number | null {
 }
 
 /**
- * Only the window's own top-level frame may call the runs bridge, because
+ * Only a Maru window's top-level frame may call the runs bridge, because
  * typing into a run or a terminal is running commands as the user (spec 0005).
+ * Popped-out pane windows remount and reattach through the same path (ADR 0010).
  */
 export function registerRunsIpc({
   window,
@@ -152,7 +161,7 @@ export function registerRunsIpc({
   const stop = createStopper({ audit: deps.audit, graceMs: deps.stopGraceMs })
   let stopWatch: (() => void) | null = null
   const notifyChanged = () => {
-    if (!contents.isDestroyed()) contents.send(RUNS_CHANNEL.changed)
+    broadcastToWindows(RUNS_CHANNEL.changed, [], contents)
   }
 
   function build(settings: WorkspacesSettings): Registry {
@@ -167,18 +176,28 @@ export function registerRunsIpc({
     .then(() => deps.settings.load())
     .then((stored) => build(stored.settings))
 
-  const sink: RunSink = {
-    id: contents.id,
-    data: (key, data) => {
-      if (!contents.isDestroyed()) contents.send(RUNS_CHANNEL.data, key, data)
-    },
-    status: (key, status) => {
-      if (!contents.isDestroyed()) contents.send(RUNS_CHANNEL.status, key, status)
-    },
+  function sinkFor(sender: WebContents): RunSink {
+    return {
+      id: sender.id,
+      data: (key, data) => {
+        if (!sender.isDestroyed()) sender.send(RUNS_CHANNEL.data, key, data)
+      },
+      status: (key, status) => {
+        if (!sender.isDestroyed()) sender.send(RUNS_CHANNEL.status, key, status)
+      },
+    }
   }
 
-  const trusted = (event: IpcMainEvent | IpcMainInvokeEvent) =>
-    event.sender === contents && event.senderFrame === contents.mainFrame
+  /** Main window plus popped-out pane windows that share this preload. */
+  const trusted = (event: IpcMainEvent | IpcMainInvokeEvent) => {
+    if (event.senderFrame !== event.sender.mainFrame) return false
+    if (event.sender === contents) return true
+    try {
+      return event.sender.getType() === 'window'
+    } catch {
+      return false
+    }
+  }
 
   const handled: string[] = []
   const listeners: [string, (event: IpcMainEvent, ...args: unknown[]) => void][] = []
@@ -191,9 +210,32 @@ export function registerRunsIpc({
     handled.push(channel)
   }
 
+  /** Like handle, but the handler also receives the invoke event (for per-window sinks). */
+  function handleWithEvent(
+    channel: string,
+    fn: (event: IpcMainInvokeEvent, ...args: unknown[]) => unknown,
+  ): void {
+    ipcMain.handle(channel, (event, ...args: unknown[]) => {
+      if (!trusted(event)) throw new Error('Untrusted sender')
+      return fn(event, ...args)
+    })
+    handled.push(channel)
+  }
+
   function on(channel: string, fn: (...args: unknown[]) => void): void {
     const listener = (event: IpcMainEvent, ...args: unknown[]) => {
       if (trusted(event)) fn(...args)
+    }
+    ipcMain.on(channel, listener)
+    listeners.push([channel, listener])
+  }
+
+  function onWithEvent(
+    channel: string,
+    fn: (event: IpcMainEvent, ...args: unknown[]) => void,
+  ): void {
+    const listener = (event: IpcMainEvent, ...args: unknown[]) => {
+      if (trusted(event)) fn(event, ...args)
     }
     ipcMain.on(channel, listener)
     listeners.push([channel, listener])
@@ -257,6 +299,7 @@ export function registerRunsIpc({
   })
 
   async function attachTerminal(
+    sink: RunSink,
     key: SessionKey,
     ref: SessionRef,
     size: TermSize,
@@ -272,27 +315,31 @@ export function registerRunsIpc({
     }
   }
 
-  handle(RUNS_CHANNEL.attach, async (rawKey, rawCols, rawRows): Promise<AttachResult> => {
-    const { key, ref } = requireKey(rawKey)
-    const size = parseSize(rawCols, rawRows)
-    if (!size) throw new Error('Invalid terminal size')
-    try {
-      if (ref.kind === 'term') return await attachTerminal(key, ref, size)
-      const source = await sourceFor(ref.location)
-      const run = await source.find(ref.id)
-      if (!run) return { kind: 'error', reason: 'This run no longer exists.' }
-      if (run.target && run.summary.live) {
-        const control = await attachments.attach(sink, key, run.target, size, source)
-        return { kind: 'live', control }
+  handleWithEvent(
+    RUNS_CHANNEL.attach,
+    async (event, rawKey, rawCols, rawRows): Promise<AttachResult> => {
+      const sink = sinkFor(event.sender)
+      const { key, ref } = requireKey(rawKey)
+      const size = parseSize(rawCols, rawRows)
+      if (!size) throw new Error('Invalid terminal size')
+      try {
+        if (ref.kind === 'term') return await attachTerminal(sink, key, ref, size)
+        const source = await sourceFor(ref.location)
+        const run = await source.find(ref.id)
+        if (!run) return { kind: 'error', reason: 'This run no longer exists.' }
+        if (run.target && run.summary.live) {
+          const control = await attachments.attach(sink, key, run.target, size, source)
+          return { kind: 'live', control }
+        }
+        return { kind: 'log', text: await source.readLog(run) }
+      } catch (error) {
+        return {
+          kind: 'error',
+          reason: problemOf(error, 'Could not attach to the tmux window.'),
+        }
       }
-      return { kind: 'log', text: await source.readLog(run) }
-    } catch (error) {
-      return {
-        kind: 'error',
-        reason: problemOf(error, 'Could not attach to the tmux window.'),
-      }
-    }
-  })
+    },
+  )
 
   handle(RUNS_CHANNEL.control, async (rawKey, rawControl): Promise<RunControl> => {
     const { key } = requireKey(rawKey)
@@ -419,12 +466,13 @@ export function registerRunsIpc({
 
   handle(RUNS_CHANNEL.nodeStatus, () => deps.nodeStatus())
 
-  on(RUNS_CHANNEL.detach, (rawKey) => {
+  onWithEvent(RUNS_CHANNEL.detach, (event, rawKey) => {
     const ref = parseSessionKey(rawKey)
     if (!ref) return
     const key = sessionKey(ref)
-    if (plain.has(key)) plain.detach(sink.id, key)
-    else attachments.detach(sink.id, key)
+    const sinkId = event.sender.id
+    if (plain.has(key)) plain.detach(sinkId, key)
+    else attachments.detach(sinkId, key)
   })
 
   on(RUNS_CHANNEL.input, (rawKey, rawData) => {
@@ -473,8 +521,8 @@ export function registerRunsIpc({
   // A reload drops the page without unmounting it, so its subscriptions go too.
   const onNavigate = (details: { isMainFrame: boolean; isSameDocument: boolean }) => {
     if (details.isMainFrame && !details.isSameDocument) {
-      attachments.detachAll(sink.id)
-      plain.detachAll(sink.id)
+      attachments.detachAll(contents.id)
+      plain.detachAll(contents.id)
     }
   }
   contents.on('did-start-navigation', onNavigate)

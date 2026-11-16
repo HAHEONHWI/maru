@@ -15,6 +15,7 @@ import {
   getWorkspaceState,
   moveFocusedPane,
   requestClosePane,
+  requestPopOut,
   splitFocusedPane,
   toggleMaximizeFocused,
 } from './workspaceStore'
@@ -46,6 +47,14 @@ function runPaneAction(action: PaneKeyAction): void {
       focusAfterAction(getWorkspaceState().focusedPaneId)
       return
     }
+    case 'pop-out': {
+      const state = getWorkspaceState()
+      const pane = findPane(state.tree, state.focusedPaneId)
+      if (!pane) return
+      requestPopOut(pane.id, pane.ref ?? pane.kind)
+      focusAfterAction(getWorkspaceState().focusedPaneId)
+      return
+    }
     case 'close': {
       const state = getWorkspaceState()
       const pane = findPane(state.tree, state.focusedPaneId)
@@ -67,7 +76,6 @@ function runPaneAction(action: PaneKeyAction): void {
 /**
  * Window-level pane shortcuts (spec 0013). Skips dialogs and the palette.
  * Also handles pane chords relayed from a focused browser guest.
- * Pop-out (⌘⇧O) is a separate issue.
  */
 export function useWorkspaceKeyboard(): string {
   const { platform } = useAssistant()

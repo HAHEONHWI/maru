@@ -104,8 +104,8 @@ function SplitView({
 /**
  * Center-column workspace: split tree of chat / terminal / run panes.
  * Restores layout from main (`workspace-layout.json`). Keyboard
- * split/focus/move/maximize/close land here (#115 / #138). Pop-out, browser,
- * and palette workspace actions are later issues.
+ * split/focus/move/maximize/close/pop-out land here (#115 / #138 / #144).
+ * Browser pane and palette workspace actions are later issues.
  *
  * Pane bodies use stable `key={pane.id}` under each slot. A later pass can move
  * to a flat host + portals (ADR 0010) if remounts during tree edits become an issue.

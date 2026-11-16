@@ -20,7 +20,7 @@ function key(
 }
 
 describe('matchPaneKey on macOS', () => {
-  it('matches split, maximize, and close', () => {
+  it('matches split, maximize, pop-out, and close', () => {
     expect(matchPaneKey(key({ key: 'd', code: 'KeyD', metaKey: true }), 'darwin')).toEqual({
       type: 'split',
       direction: 'row',
@@ -31,6 +31,9 @@ describe('matchPaneKey on macOS', () => {
     expect(
       matchPaneKey(key({ key: 'Enter', code: 'Enter', metaKey: true, shiftKey: true }), 'darwin'),
     ).toEqual({ type: 'maximize' })
+    expect(
+      matchPaneKey(key({ key: 'o', code: 'KeyO', metaKey: true, shiftKey: true }), 'darwin'),
+    ).toEqual({ type: 'pop-out' })
     expect(matchPaneKey(key({ key: 'w', code: 'KeyW', metaKey: true }), 'darwin')).toEqual({
       type: 'close',
     })
@@ -64,7 +67,7 @@ describe('matchPaneKey on macOS', () => {
 })
 
 describe('matchPaneKey on Linux', () => {
-  it('uses Ctrl+Shift for split, maximize, and close', () => {
+  it('uses Ctrl+Shift for split, maximize, pop-out, and close', () => {
     expect(
       matchPaneKey(key({ key: 'd', code: 'KeyD', ctrlKey: true, shiftKey: true }), 'linux'),
     ).toEqual({ type: 'split', direction: 'row' })
@@ -77,6 +80,9 @@ describe('matchPaneKey on Linux', () => {
     expect(
       matchPaneKey(key({ key: 'Enter', code: 'Enter', ctrlKey: true, shiftKey: true }), 'linux'),
     ).toEqual({ type: 'maximize' })
+    expect(
+      matchPaneKey(key({ key: 'o', code: 'KeyO', ctrlKey: true, shiftKey: true }), 'linux'),
+    ).toEqual({ type: 'pop-out' })
     expect(
       matchPaneKey(key({ key: 'w', code: 'KeyW', ctrlKey: true, shiftKey: true }), 'linux'),
     ).toEqual({ type: 'close' })
@@ -124,7 +130,9 @@ describe('matchPaneKey F6', () => {
 describe('paneShortcutLabels', () => {
   it('returns mac and linux labels', () => {
     expect(paneShortcutLabels('darwin').splitRight).toBe('⌘D')
+    expect(paneShortcutLabels('darwin').popOut).toBe('⌘⇧O')
     expect(paneShortcutLabels('linux').close).toBe('Ctrl+Shift+W')
+    expect(paneShortcutLabels('linux').popOut).toBe('Ctrl+Shift+O')
   })
 })
 
@@ -140,8 +148,8 @@ describe('paneActionFromBrowserShortcut', () => {
     })
     expect(paneActionFromBrowserShortcut('move-up')).toEqual({ type: 'move', direction: 'up' })
     expect(paneActionFromBrowserShortcut('maximize')).toEqual({ type: 'maximize' })
+    expect(paneActionFromBrowserShortcut('pop-out')).toEqual({ type: 'pop-out' })
     expect(paneActionFromBrowserShortcut('close-pane')).toEqual({ type: 'close' })
-    expect(paneActionFromBrowserShortcut('pop-out')).toBeNull()
     expect(paneActionFromBrowserShortcut('palette')).toBeNull()
   })
 })
