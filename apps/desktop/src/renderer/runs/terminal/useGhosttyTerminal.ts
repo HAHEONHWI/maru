@@ -1,5 +1,6 @@
 import { FitAddon, Ghostty, Terminal } from 'ghostty-web'
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { TERMINAL_SCROLLBACK_LINES, type PaneActivity } from '../../../shared/pane-activity'
 import { SCROLL_MAX_LINES } from '../../../shared/runs'
 import type { LinkMenuAnchor } from '../../links/LinkMenu'
 import { useTerminalAppearance, type TerminalAppearance } from './appearance'
@@ -15,6 +16,7 @@ import { installTerminalHttpLinks, type TerminalLinkMenuRequest } from './httpLi
 import { BACK_TAB, keyAction, wheelLines } from './keys'
 import { newLines } from './screen-reader'
 import type { TerminalSession, TerminalTransport } from './transport'
+import { TerminalWriteGate } from './writeGate'
 
 const ANNOUNCE_DELAY_MS = 500
 const SCROLL_FLUSH_MS = 50
@@ -23,16 +25,17 @@ const MAC = /Mac/.test(navigator.userAgent)
 const NO_OUTPUT_NOTICE = '\x1b[2m(No terminal output was recorded.)\x1b[0m'
 const HIDE_CURSOR = '\x1b[?25l'
 
-function terminalOptions(appearance: TerminalAppearance) {
+function terminalOptions(appearance: TerminalAppearance, activity: PaneActivity) {
   return {
     fontSize: appearance.fontSize,
     fontFamily: appearance.fontFamily,
     theme: appearance.theme,
     // Live history lives in tmux; this buffer only covers the open view and
-    // short read-only log tails streamed from disk.
-    scrollback: 2_000,
-    cursorBlink: !appearance.reducedMotion,
-    smoothScrollDuration: appearance.reducedMotion ? 0 : 100,
+    // short read-only log tails streamed from disk. Hidden panes keep a short
+    // cap so many open panes stay lean (#123).
+    scrollback: TERMINAL_SCROLLBACK_LINES[activity],
+    cursorBlink: activity === 'foreground' && !appearance.reducedMotion,
+    smoothScrollDuration: appearance.reducedMotion || activity !== 'foreground' ? 0 : 100,
   }
 }
 
@@ -93,11 +96,13 @@ export interface GhosttyTerminal {
 
 export function useGhosttyTerminal(
   transport: TerminalTransport,
-  { screenReader }: { screenReader: boolean },
+  { screenReader, activity = 'foreground' }: { screenReader: boolean; activity?: PaneActivity },
 ): GhosttyTerminal {
   const [container, mount] = useState<HTMLDivElement | null>(null)
   const termRef = useRef<Terminal | null>(null)
+  const gateRef = useRef<TerminalWriteGate | null>(null)
   const outputRef = useRef<(() => void) | null>(null)
+  const activityRef = useRef(activity)
   const [session, setSession] = useState<TerminalSession>({ kind: 'connecting' })
   const [outputAnnouncement, setOutputAnnouncement] = useState('')
   const [generation, setGeneration] = useState(0)
@@ -112,6 +117,11 @@ export function useGhosttyTerminal(
   const closeLinkMenu = useCallback(() => setLinkMenuRequest(null), [])
 
   useEffect(() => {
+    activityRef.current = activity
+    gateRef.current?.setActivity(activity)
+  }, [activity])
+
+  useEffect(() => {
     if (!container) return
     let disposed = false
     let attached = false
@@ -124,7 +134,10 @@ export function useGhosttyTerminal(
       const ghostty = await Ghostty.load()
       if (disposed) return
       setSession({ kind: 'connecting' })
-      const term = new Terminal({ ...terminalOptions(appearance), ghostty })
+      const term = new Terminal({
+        ...terminalOptions(appearance, activityRef.current),
+        ghostty,
+      })
       const fit = new FitAddon()
       term.loadAddon(fit)
       const previous = document.activeElement
@@ -133,21 +146,31 @@ export function useGhosttyTerminal(
       // reach a run only after the user chose to type into it.
       if (previous instanceof HTMLElement && previous !== document.body) previous.focus()
       fit.fit()
-      cleanups.push(observeFit(container, fit))
+      cleanups.push(observeFit(container, fit, () => activityRef.current !== 'suspended'))
       cleanups.push(
         installTerminalHttpLinks(term, (request) => {
           setLinkMenuRequest(request)
         }),
       )
       termRef.current = term
+      const gate = new TerminalWriteGate({
+        write: (data) => {
+          term.write(data)
+          outputRef.current?.()
+        },
+        resync: () => setGeneration((n) => n + 1),
+      })
+      gate.setActivity(activityRef.current)
+      gateRef.current = gate
       cleanups.push(() => {
+        gate.dispose()
+        if (gateRef.current === gate) gateRef.current = null
         termRef.current = null
         term.dispose()
       })
       cleanups.push(
         transport.onData((data) => {
-          term.write(data)
-          outputRef.current?.()
+          gate.push(data)
         }),
         transport.onStatus((status) => setSession({ kind: 'live', status })),
       )
@@ -344,18 +367,27 @@ export function useGhosttyTerminal(
 /**
  * FitAddon.observeResize drops a resize that lands in the 50 ms after a fit,
  * which left the grid taller than its box once the toolbar wrapped. Fitting
- * again after that window catches the final layout.
+ * again after that window catches the final layout. Suspended panes skip fits
+ * so hidden terminals do not keep layout work alive (#123).
  */
-function observeFit(element: HTMLElement, fit: FitAddon): () => void {
+function observeFit(
+  element: HTMLElement,
+  fit: FitAddon,
+  shouldFit: () => boolean = () => true,
+): () => void {
   let frame = 0
   let retry: ReturnType<typeof setTimeout> | undefined
   const run = () => {
     frame = 0
+    if (!shouldFit()) return
     fit.fit()
     clearTimeout(retry)
-    retry = setTimeout(() => fit.fit(), FIT_RETRY_MS)
+    retry = setTimeout(() => {
+      if (shouldFit()) fit.fit()
+    }, FIT_RETRY_MS)
   }
   const observer = new ResizeObserver(() => {
+    if (!shouldFit()) return
     frame ||= requestAnimationFrame(run)
   })
   observer.observe(element)
