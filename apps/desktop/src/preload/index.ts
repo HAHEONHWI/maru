@@ -52,12 +52,12 @@ const assistant: AssistantApi = {
     ipcRenderer.invoke(ASSISTANT_CHANNELS.patchSession, sessionKey, patch),
   react: (input) => ipcRenderer.invoke(ASSISTANT_CHANNELS.react, input),
   listReactions: (sessionKey) => ipcRenderer.invoke(ASSISTANT_CHANNELS.listReactions, sessionKey),
-  setRoutineEnabled: (key, enabled) =>
+  setRoutineEnabled: (id, enabled) =>
     ipcRenderer.invoke(ASSISTANT_CHANNELS.setRoutineEnabled, id, enabled),
-  updateRoutineSchedule: (key, schedule) =>
+  updateRoutineSchedule: (id, schedule) =>
     ipcRenderer.invoke(ASSISTANT_CHANNELS.updateRoutineSchedule, id, schedule),
-  runRoutine: (key) => ipcRenderer.invoke(ASSISTANT_CHANNELS.runRoutine, id),
-  openRoutineSession: (key) => ipcRenderer.invoke(ASSISTANT_CHANNELS.openRoutineSession, id),
+  runRoutine: (id) => ipcRenderer.invoke(ASSISTANT_CHANNELS.runRoutine, id),
+  openRoutineSession: (id) => ipcRenderer.invoke(ASSISTANT_CHANNELS.openRoutineSession, id),
   requestScopeUpgrade: () => ipcRenderer.invoke(ASSISTANT_CHANNELS.requestScopeUpgrade),
   subscribe: (listener) => {
     const handler = (_event: IpcRendererEvent, push: AssistantPush) => listener(push)
@@ -121,7 +121,7 @@ const bridge: MaruBridge = {
         ipcRenderer.removeListener(APPROVALS_CHANNELS.changed, forward)
       }
     },
-    resolve: (key, decision) => ipcRenderer.invoke(APPROVALS_CHANNELS.resolve, id, decision),
+    resolve: (id, decision) => ipcRenderer.invoke(APPROVALS_CHANNELS.resolve, id, decision),
   },
 }
 
