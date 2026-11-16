@@ -18,6 +18,9 @@ import { locationLabel, STATE_LABEL } from '../runs/format'
 import { EngineBadge, LocationBadge, RunStateDot } from '../runs/RunsSection'
 import { ConfirmAction, SessionTerminal, type SessionFindApi } from '../runs/SessionTerminal'
 import { refreshRuns, useRuns } from '../runs/useRuns'
+import type { BrowserAppShortcut } from '../../shared/browser'
+import { BrowserPaneBody } from './BrowserPaneBody'
+import { NewPanePicker } from './NewPanePicker'
 import { PaneHeader } from './PaneHeader'
 import { paneAccessibleName } from './paneLabel'
 import type { PaneNode } from './splitTree'
@@ -401,33 +404,25 @@ function SessionPaneBody({
   )
 }
 
-function EmptyPaneBody({
+function NewPaneBody({
   pane,
   focused,
   maximized,
-  title,
 }: {
   pane: PaneNode
   focused: boolean
   maximized: boolean
-  title: string
 }) {
   return (
     <PaneShell
       pane={pane}
       focused={focused}
       maximized={maximized}
-      title={title}
-      accessibleName={paneAccessibleName(pane.kind, title)}
+      title="New pane"
+      accessibleName={paneAccessibleName('new', 'New pane')}
       onClose={() => closeWorkspacePane(pane.id)}
     >
-      <div className="pane-empty">
-        <p className="rail-empty">
-          {pane.kind === 'browser'
-            ? 'Browser panes arrive in a later change.'
-            : 'Pick Chat, New terminal, Open run, or Open URL.'}
-        </p>
-      </div>
+      <NewPanePicker paneId={pane.id} />
     </PaneShell>
   )
 }
@@ -437,12 +432,16 @@ export function PaneBody({
   pane,
   focused,
   maximized,
+  pointerPassthrough = false,
   onOpenConnection,
+  onWorkspaceShortcut,
 }: {
   pane: PaneNode
   focused: boolean
   maximized: boolean
+  pointerPassthrough?: boolean
   onOpenConnection(): void
+  onWorkspaceShortcut?: (shortcut: BrowserAppShortcut) => void
 }) {
   if (pane.kind === 'chat') {
     return (
@@ -451,6 +450,18 @@ export function PaneBody({
         focused={focused}
         maximized={maximized}
         onOpenConnection={onOpenConnection}
+      />
+    )
+  }
+
+  if (pane.kind === 'browser') {
+    return (
+      <BrowserPaneBody
+        pane={pane}
+        focused={focused}
+        maximized={maximized}
+        pointerPassthrough={pointerPassthrough}
+        onWorkspaceShortcut={onWorkspaceShortcut}
       />
     )
   }
@@ -470,12 +481,5 @@ export function PaneBody({
     }
   }
 
-  return (
-    <EmptyPaneBody
-      pane={pane}
-      focused={focused}
-      maximized={maximized}
-      title={pane.kind === 'browser' ? 'Browser' : 'New pane'}
-    />
-  )
+  return <NewPaneBody pane={pane} focused={focused} maximized={maximized} />
 }

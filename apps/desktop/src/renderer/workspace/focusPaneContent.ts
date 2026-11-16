@@ -29,6 +29,29 @@ export function focusPaneContent(paneId: string, kind: PaneKind): void {
     }
   }
 
+  if (kind === 'browser') {
+    const address = slot.querySelector<HTMLInputElement>('.browser-view-address')
+    const url = address?.value?.trim() ?? ''
+    // Empty pane: focus the address. Loaded page: focus the browser region (guest).
+    if (address && (!url || address.dataset.editing === 'true')) {
+      address.focus()
+      return
+    }
+    const view = slot.querySelector<HTMLElement>('.browser-view')
+    if (view) {
+      view.focus()
+      return
+    }
+  }
+
+  if (kind === 'new') {
+    const first = slot.querySelector<HTMLElement>('.pane-new-option')
+    if (first) {
+      first.focus()
+      return
+    }
+  }
+
   const region = slot.querySelector<HTMLElement>('.workspace-pane')
   region?.focus()
 }

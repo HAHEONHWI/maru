@@ -1,16 +1,34 @@
-import { useEffect, useMemo, useState, type CSSProperties, type ReactNode } from 'react'
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useState,
+  type CSSProperties,
+  type ReactNode,
+} from 'react'
+import type { BrowserAppShortcut } from '../../shared/browser'
 import { useAssistantState } from '../assistant/context'
 import { openSessionKey } from '../assistant/store'
+import { guestWebContentsId } from '../browser/guestRegistry'
 import { PaneBody } from './PaneBodies'
 import { PaneSplitHandle } from './PaneSplitHandle'
 import { findPane, isPane, listPanes, type LayoutNode } from './splitTree'
+import { focusPaneContent } from './focusPaneContent'
 import { useWorkspaceKeyboard } from './useWorkspaceKeyboard'
 import {
   bindChatPane,
+  closeWorkspacePane,
   evenWorkspaceSplit,
+  focusNeighborPane,
   focusPane,
+  getWorkspaceState,
+  moveFocusedPane,
   nudgeWorkspaceSplit,
+  openUrlInPane,
+  requestClosePane,
   resizeWorkspaceSplit,
+  splitFocusedPane,
+  toggleMaximizeFocused,
   useWorkspaceState,
 } from './workspaceStore'
 import './workspace.css'
@@ -19,14 +37,18 @@ function SplitView({
   node,
   focusedPaneId,
   maximizedPaneId,
+  pointerPassthrough,
   onOpenConnection,
   onDragChange,
+  onWorkspaceShortcut,
 }: {
   node: LayoutNode
   focusedPaneId: string
   maximizedPaneId: string | null
+  pointerPassthrough: boolean
   onOpenConnection(): void
   onDragChange: (dragging: boolean) => void
+  onWorkspaceShortcut?: (shortcut: BrowserAppShortcut) => void
 }): ReactNode {
   if (isPane(node)) {
     return (
@@ -42,7 +64,9 @@ function SplitView({
           pane={node}
           focused={node.id === focusedPaneId}
           maximized={maximizedPaneId === node.id}
+          pointerPassthrough={pointerPassthrough}
           onOpenConnection={onOpenConnection}
+          onWorkspaceShortcut={node.id === focusedPaneId ? onWorkspaceShortcut : undefined}
         />
       </div>
     )
@@ -63,8 +87,10 @@ function SplitView({
           node={child}
           focusedPaneId={focusedPaneId}
           maximizedPaneId={maximizedPaneId}
+          pointerPassthrough={pointerPassthrough}
           onOpenConnection={onOpenConnection}
           onDragChange={onDragChange}
+          onWorkspaceShortcut={onWorkspaceShortcut}
         />
       </div>,
     )
@@ -98,13 +124,17 @@ function SplitView({
   )
 }
 
+function focusAfter(paneId: string | null): void {
+  if (!paneId) return
+  const pane = findPane(getWorkspaceState().tree, paneId)
+  if (!pane) return
+  requestAnimationFrame(() => focusPaneContent(pane.id, pane.kind))
+}
+
 /**
- * Center-column workspace: split tree of chat / terminal / run panes.
- * Keyboard split/focus/move/maximize/close land here (#115). Pop-out, restore,
- * browser, and palette workspace actions are later issues.
- *
- * Pane bodies use stable `key={pane.id}` under each slot. A later pass can move
- * to a flat host + portals (ADR 0010) if remounts during tree edits become an issue.
+ * Center-column workspace: split tree of chat / terminal / run / browser panes.
+ * Keyboard split/focus/move/maximize/close and browser guest mounting (#119).
+ * Pop-out and layout restore are later issues.
  */
 export function Workspace({ onOpenConnection }: { onOpenConnection(): void }) {
   const workspace = useWorkspaceState()
@@ -117,6 +147,74 @@ export function Workspace({ onOpenConnection }: { onOpenConnection(): void }) {
   useEffect(() => {
     bindChatPane(openKey)
   }, [openKey])
+
+  // Guest window.open → new browser pane (spec 0013). Chat/terminal links are #120.
+  useEffect(() => {
+    const api = window.maru?.browser
+    if (!api?.onOpenUrl) return
+    return api.onOpenUrl((event) => {
+      const from = listPanes(getWorkspaceState().tree).find(
+        (pane) =>
+          pane.kind === 'browser' && guestWebContentsId(pane.id) === event.guestWebContentsId,
+      )
+      openUrlInPane(event.url, from ? { fromPaneId: from.id } : undefined)
+      focusAfter(getWorkspaceState().focusedPaneId)
+    })
+  }, [])
+
+  const onWorkspaceShortcut = useCallback((shortcut: BrowserAppShortcut) => {
+    switch (shortcut) {
+      case 'close-pane': {
+        const current = getWorkspaceState()
+        const pane = findPane(current.tree, current.focusedPaneId)
+        if (!pane) return
+        if (pane.kind === 'terminal' && pane.ref) {
+          requestClosePane(pane.id)
+          return
+        }
+        closeWorkspacePane(pane.id)
+        focusAfter(getWorkspaceState().focusedPaneId)
+        return
+      }
+      case 'split-right':
+        focusAfter(splitFocusedPane('row'))
+        return
+      case 'split-down':
+        focusAfter(splitFocusedPane('column'))
+        return
+      case 'focus-left':
+        focusAfter(focusNeighborPane('left'))
+        return
+      case 'focus-right':
+        focusAfter(focusNeighborPane('right'))
+        return
+      case 'focus-up':
+        focusAfter(focusNeighborPane('up'))
+        return
+      case 'focus-down':
+        focusAfter(focusNeighborPane('down'))
+        return
+      case 'move-left':
+        focusAfter(moveFocusedPane('left'))
+        return
+      case 'move-right':
+        focusAfter(moveFocusedPane('right'))
+        return
+      case 'move-up':
+        focusAfter(moveFocusedPane('up'))
+        return
+      case 'move-down':
+        focusAfter(moveFocusedPane('down'))
+        return
+      case 'maximize':
+        toggleMaximizeFocused()
+        focusAfter(getWorkspaceState().focusedPaneId)
+        return
+      default:
+        // palette / bot-N / pop-out / find: later issues
+        break
+    }
+  }, [])
 
   const maximized = workspace.maximizedPaneId
     ? findPane(workspace.tree, workspace.maximizedPaneId)
@@ -138,8 +236,10 @@ export function Workspace({ onOpenConnection }: { onOpenConnection(): void }) {
         node={layoutNode}
         focusedPaneId={workspace.focusedPaneId}
         maximizedPaneId={workspace.maximizedPaneId}
+        pointerPassthrough={resizing}
         onOpenConnection={onOpenConnection}
         onDragChange={setResizing}
+        onWorkspaceShortcut={onWorkspaceShortcut}
       />
     </div>
   )

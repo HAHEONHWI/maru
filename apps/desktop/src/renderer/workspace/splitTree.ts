@@ -3,7 +3,6 @@
  * No layout library: row/column splits with fractional sizes, pane leaves.
  *
  * Extension points (later issues):
- * - `browser` / `new` pane kinds (#119)
  * - serialize/parse for layout restore (#116)
  * - pop-out bookkeeping lives outside this tree
  */
