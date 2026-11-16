@@ -48,6 +48,16 @@ Maru is **not** “a coding-harness clone.” Coding CLIs stay excellent at repo
 - [Specs](docs/specs/) — written before code
 - [Skills](skills/) — OpenClaw agent skills shipped with Maru, e.g. [maru-brief](skills/maru-brief/SKILL.md) for briefings and alerts
 
+## Install
+
+```sh
+curl -fsSL https://maru.chaeyn.com/install.sh | sh
+```
+
+The landing page serves `scripts/install.sh`. The script detects OS/arch, downloads the matching GitHub Release asset from [chaeyn/maru](https://github.com/chaeyn/maru/releases), verifies a SHA-256 checksum when the release publishes one, and installs without sudo when the destination is writable.
+
+Supported release assets today: **macOS arm64** (DMG) and **Linux x86_64** (AppImage). Overrides: `MARU_VERSION`, `MARU_INSTALL_DIR`, and `--dry-run`. See [docs/specs/0007-one-line-installer.md](docs/specs/0007-one-line-installer.md).
+
 ## Development
 
 Requires Node.js 24 or later.
@@ -78,13 +88,7 @@ Artifacts write to `apps/desktop/release/`.
 
 Apple Silicon only for the packaged app today.
 
-1. **Install a build.** Prefer the public one-liner when published:
-
-   ```sh
-   curl -fsSL https://maru.chaeyn.com/install.sh | sh
-   ```
-
-   Or download the signed and notarized macOS arm64 DMG (or ZIP) from [chaeyn/maru-releases](https://github.com/chaeyn/maru-releases) / [Releases](https://github.com/chaeyn/maru/releases) or a [desktop-build](https://github.com/chaeyn/maru/actions/workflows/desktop-build.yml) Actions artifact. Open the DMG and drag Maru into Applications. Or run from source:
+1. **Install a build.** Prefer the [Install](#install) one-liner. Or download the signed and notarized macOS arm64 DMG (or ZIP) from [Releases](https://github.com/chaeyn/maru/releases) or a [desktop-build](https://github.com/chaeyn/maru/actions/workflows/desktop-build.yml) Actions artifact. Open the DMG and drag Maru into Applications. Or run from source:
 
    ```sh
    npm ci

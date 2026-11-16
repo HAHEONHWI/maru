@@ -1,6 +1,7 @@
 {
   "name": "maru",
   "private": true,
+  "author": "Geunyoung Chae (chaeyn)",
   "license": "MIT",
   "workspaces": [
     "apps/*",

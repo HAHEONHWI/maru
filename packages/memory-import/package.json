@@ -3,6 +3,7 @@
   "version": "0.2.1",
   "private": true,
   "description": "Convert a Grok Bot export into OpenClaw USER.md / MEMORY.md candidates, a routine plan and a redaction report.",
+  "author": "Geunyoung Chae (chaeyn)",
   "license": "MIT",
   "type": "module",
   "engines": {

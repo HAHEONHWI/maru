@@ -3,7 +3,7 @@
   "version": "0.2.1",
   "private": true,
   "description": "Maru desktop app",
-  "author": "Geunyoung Chae",
+  "author": "Geunyoung Chae (chaeyn)",
   "license": "MIT",
   "main": "./out/main/index.js",
   "scripts": {
