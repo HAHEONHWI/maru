@@ -31,6 +31,16 @@ vi.mock('./terminal/useGhosttyTerminal', () => ({
       announcement: '',
       screenReader: false,
       background: '',
+      find: {
+        open: false,
+        query: '',
+        status: '',
+        openFind: () => undefined,
+        closeFind: () => undefined,
+        setQuery: () => undefined,
+        findNext: () => undefined,
+        findPrevious: () => undefined,
+      },
       send: () => undefined,
       reconnect: () => undefined,
     }

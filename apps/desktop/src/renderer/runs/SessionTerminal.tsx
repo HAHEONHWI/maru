@@ -2,6 +2,7 @@ import * as Dialog from '@radix-ui/react-dialog'
 import { useMemo, useState, type ReactNode } from 'react'
 import type { RunControl, SessionKey, SessionKind, StopResult } from '../../shared/runs'
 import { sessionTransport } from './runTransport'
+import { FindBar } from './terminal/FindBar'
 import { BACK_TAB } from './terminal/keys'
 import { TerminalScreen } from './terminal/TerminalScreen'
 import type { TerminalSession } from './terminal/transport'
@@ -202,6 +203,16 @@ export function SessionTerminal({
           <button
             type="button"
             className="runs-button"
+            aria-pressed={terminal.find.open}
+            onClick={() =>
+              terminal.find.open ? terminal.find.closeFind() : terminal.find.openFind()
+            }
+          >
+            Find
+          </button>
+          <button
+            type="button"
+            className="runs-button"
             aria-pressed={screenReader}
             onClick={() => setScreenReader((on) => !on)}
           >
@@ -209,6 +220,16 @@ export function SessionTerminal({
           </button>
         </span>
       </header>
+      {terminal.find.open && (
+        <FindBar
+          query={terminal.find.query}
+          status={terminal.find.status}
+          onQueryChange={terminal.find.setQuery}
+          onNext={terminal.find.findNext}
+          onPrevious={terminal.find.findPrevious}
+          onClose={terminal.find.closeFind}
+        />
+      )}
       <TerminalScreen
         mount={terminal.mount}
         screenReader={terminal.screenReader}
