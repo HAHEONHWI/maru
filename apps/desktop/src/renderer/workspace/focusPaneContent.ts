@@ -29,6 +29,22 @@ export function focusPaneContent(paneId: string, kind: PaneKind): void {
     }
   }
 
+  if (kind === 'browser') {
+    const address = slot.querySelector<HTMLElement>('.browser-view-address')
+    const view = slot.querySelector<HTMLElement>('.browser-view')
+    const webview = slot.querySelector<HTMLElement>('webview')
+    if (webview) {
+      webview.focus()
+      return
+    }
+    if (address) {
+      address.focus()
+      return
+    }
+    view?.focus()
+    return
+  }
+
   const region = slot.querySelector<HTMLElement>('.workspace-pane')
   region?.focus()
 }

@@ -1,16 +1,24 @@
-import { beforeEach, describe, expect, it } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { LOCAL_LOCATION, sessionKey, sshLocation, type RunId } from '../../shared/runs'
-import { findPane, isPane, isSplit, listPanes } from './splitTree'
+import {
+  createDefaultWorkspaceLayout,
+  type WorkspaceLayoutApi,
+  type WorkspaceLayoutDocument,
+} from '../../shared/workspace-layout'
+import { createPane, findPane, isPane, isSplit, listPanes, splitPane } from './splitTree'
 import {
   closeWorkspacePane,
+  flushWorkspaceLayout,
   focusNeighborPane,
   focusPane,
   getWorkspaceState,
+  hydrateWorkspace,
   moveFocusedPane,
   openSessionInPane,
   replacePaneSession,
   resetWorkspaceState,
   splitFocusedPane,
+  startWorkspacePersistence,
   toggleMaximize,
   toggleMaximizeFocused,
 } from './workspaceStore'
@@ -18,6 +26,7 @@ import { paneAccessibleName } from './paneLabel'
 
 beforeEach(() => {
   resetWorkspaceState()
+  vi.useRealTimers()
 })
 
 describe('workspaceStore', () => {
@@ -25,6 +34,59 @@ describe('workspaceStore', () => {
     const state = getWorkspaceState()
     expect(listPanes(state.tree)).toHaveLength(1)
     expect(listPanes(state.tree)[0]).toMatchObject({ kind: 'chat' })
+  })
+
+  it('hydrates a saved tree and focuses the saved pane', () => {
+    const tree = splitPane(
+      createPane('chat', 'agent:main:s1', 'chat-1'),
+      'chat-1',
+      'row',
+      createPane('terminal', 'term/local/a', 'term-1'),
+      'after',
+    )
+    hydrateWorkspace(
+      {
+        ...createDefaultWorkspaceLayout(tree),
+        focusedPaneId: 'term-1',
+        maximizedPaneId: 'chat-1',
+      },
+      'Workspace layout was reset (not JSON).',
+    )
+    const state = getWorkspaceState()
+    expect(listPanes(state.tree)).toHaveLength(2)
+    expect(state.focusedPaneId).toBe('term-1')
+    expect(state.maximizedPaneId).toBe('chat-1')
+    expect(state.hydrated).toBe(true)
+    expect(state.loadNotice).toContain('reset')
+  })
+
+  it('debounces persistence patches after hydrate', async () => {
+    vi.useFakeTimers()
+    const saved: { current: WorkspaceLayoutDocument | null } = { current: null }
+    const api: WorkspaceLayoutApi = {
+      get: async () => ({
+        document: createDefaultWorkspaceLayout(createPane('chat', null, 'chat-1')),
+        notice: null,
+      }),
+      set: async (patch) => {
+        saved.current = {
+          ...createDefaultWorkspaceLayout(patch.tree),
+          focusedPaneId: patch.focusedPaneId,
+          maximizedPaneId: patch.maximizedPaneId,
+          poppedOut: patch.poppedOut,
+          paneZooms: patch.paneZooms,
+        }
+        return saved.current
+      },
+    }
+    await startWorkspacePersistence(api)
+    openSessionInPane(sessionKey({ kind: 'run', location: LOCAL_LOCATION, id: 'r1' as RunId }))
+    expect(saved.current).toBeNull()
+    await vi.advanceTimersByTimeAsync(300)
+    await flushWorkspaceLayout()
+    expect(
+      saved.current?.tree && listPanes(saved.current.tree).some((pane) => pane.kind === 'run'),
+    ).toBe(true)
   })
 
   it('splits to the right when opening a run and focuses the new pane', () => {

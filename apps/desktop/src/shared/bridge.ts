@@ -6,6 +6,7 @@ import type { AssistantApi } from './assistant'
 import type { ApprovalsApi } from './approvals'
 import type { ConnectionApi } from './connection'
 import type { MemoryApi } from './memory'
+import type { WorkspaceLayoutApi } from './workspace-layout'
 
 export interface MaruBridge {
   readonly platform: string
@@ -21,5 +22,6 @@ export interface MaruBridge {
   readonly memory: MemoryApi
   readonly agentAppearance: AgentAppearanceApi
   readonly cleanup: CleanupApi
+  readonly workspaceLayout: WorkspaceLayoutApi
   readonly browser: BrowserApi
 }

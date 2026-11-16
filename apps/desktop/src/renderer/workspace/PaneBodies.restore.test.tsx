@@ -85,6 +85,7 @@ function InPanel({ children }: { children: ReactNode }) {
         hasApprovals: false,
         connection: null,
         memory: null,
+        workspaceLayout: null,
       }}
     >
       <UiProvider container={null}>{children}</UiProvider>

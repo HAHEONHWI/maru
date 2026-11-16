@@ -12,8 +12,8 @@ export type ShortcutInput = {
 
 /**
  * Map a guest before-input-event to an app shortcut Maru should handle.
- * macOS uses ⌘; Linux/Windows use Ctrl for palette/bots and Ctrl+Shift for pane keys
- * (spec 0013).
+ * macOS uses ⌘. Linux/Windows use Ctrl for palette/bots and Ctrl+Shift for
+ * letter pane keys; Ctrl+Alt(+Shift) for focus/move arrows (spec 0013 / #115).
  */
 export function matchBrowserAppShortcut(
   input: ShortcutInput,
@@ -21,40 +21,43 @@ export function matchBrowserAppShortcut(
 ): BrowserAppShortcut | null {
   if (input.type !== 'keyDown') return null
   const mac = platform === 'darwin'
-  const mod = mac ? input.meta && !input.control : input.control && !input.meta
-  if (!mod) return null
-  if (input.alt && !isFocusMove(input)) return null
-
   const key = input.key.length === 1 ? input.key.toLowerCase() : input.key
   const code = input.code
 
   if (mac) {
-    if (!input.shift && !input.alt) {
-      const simple = simpleMac(key, code)
-      if (simple) return simple
+    if (!input.meta || input.control) return null
+    if (isFocusMove(input) && input.alt) {
+      return focusOrMove(input, input.shift)
     }
-    if (input.shift && !input.alt) {
+    if (input.alt) return null
+    if (input.shift) {
       if (key === 'd' || code === 'KeyD') return 'split-down'
       if (key === 'o' || code === 'KeyO') return 'pop-out'
       if (key === 'Enter') return 'maximize'
+      return null
     }
-    if (input.alt) {
-      return focusOrMove(input, input.shift)
-    }
-    return null
+    return simpleMac(key, code)
   }
 
-  // Linux / Windows: Ctrl+K / Ctrl+1–8; Ctrl+Shift for pane and browser chrome keys.
-  if (!input.shift && !input.alt) {
+  // Linux / Windows
+  if (!input.control || input.meta) return null
+
+  if (isFocusMove(input) && input.alt) {
+    return focusOrMove(input, input.shift)
+  }
+
+  if (input.alt && input.shift && (key === 'd' || code === 'KeyD')) {
+    return 'split-down'
+  }
+
+  if (input.alt) return null
+
+  if (!input.shift) {
     if (key === 'k' || code === 'KeyK') return 'palette'
-    const bot = botSlot(key, code)
-    if (bot) return bot
-    return null
+    return botSlot(key, code)
   }
-  if (input.shift && !input.alt) {
-    return simpleNonMacShift(key, code)
-  }
-  return null
+
+  return simpleNonMacShift(key, code)
 }
 
 function simpleMac(key: string, code: string): BrowserAppShortcut | null {
@@ -79,7 +82,6 @@ function simpleNonMacShift(key: string, code: string): BrowserAppShortcut | null
   if (key === '[' || code === 'BracketLeft') return 'back'
   if (key === ']' || code === 'BracketRight') return 'forward'
   if (key === 'f' || code === 'KeyF') return 'find'
-  // ⌘D and ⌘⇧D both become Ctrl+Shift+D; prefer split-right.
   if (key === 'd' || code === 'KeyD') return 'split-right'
   if (key === 'o' || code === 'KeyO') return 'pop-out'
   if (key === 'Enter') return 'maximize'

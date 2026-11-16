@@ -1,6 +1,12 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { RunControl, SessionKey } from '../../shared/runs'
 import { Icon } from '../assistant/icons'
+import { Hint } from '../assistant/ui'
+import {
+  watchingPillDensity,
+  watchingPillLabels,
+  type WatchingPillDensity,
+} from './watchingPillChrome'
 
 /** Floating watching / take-control control for a run pane (spec 0013). */
 export function WatchingPill({
@@ -12,8 +18,22 @@ export function WatchingPill({
   control: RunControl
   onChange: (control: RunControl) => void
 }) {
+  const rootRef = useRef<HTMLDivElement>(null)
+  const [density, setDensity] = useState<WatchingPillDensity>('full')
   const [pending, setPending] = useState(false)
   const watching = control === 'watching'
+  const labels = watchingPillLabels(control, density)
+
+  useEffect(() => {
+    const pane = rootRef.current?.parentElement
+    if (!pane) return
+
+    const update = () => setDensity(watchingPillDensity(pane.clientWidth))
+    update()
+    const observer = new ResizeObserver(update)
+    observer.observe(pane)
+    return () => observer.disconnect()
+  }, [])
 
   async function toggle() {
     if (pending) return
@@ -23,21 +43,32 @@ export function WatchingPill({
     setPending(false)
   }
 
+  const action = (
+    <button
+      type="button"
+      className="watching-pill-action"
+      aria-label={labels.actionName}
+      aria-pressed={!watching}
+      aria-disabled={pending || undefined}
+      onClick={() => void toggle()}
+    >
+      {labels.actionVisible}
+    </button>
+  )
+
   return (
-    <div className="watching-pill" role="status">
+    <div
+      ref={rootRef}
+      className="watching-pill"
+      data-density={density}
+      role="status"
+      aria-label={labels.stateName}
+    >
       <span className="watching-pill-state">
         <Icon name="eye" size={14} />
-        {watching ? 'Watching' : 'You have control'}
+        {labels.stateVisible}
       </span>
-      <button
-        type="button"
-        className="watching-pill-action"
-        aria-pressed={!watching}
-        aria-disabled={pending || undefined}
-        onClick={() => void toggle()}
-      >
-        {watching ? 'Take control' : 'Release'}
-      </button>
+      {density === 'compact' ? <Hint label={labels.actionName}>{action}</Hint> : action}
     </div>
   )
 }

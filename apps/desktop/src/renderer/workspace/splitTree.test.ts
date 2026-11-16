@@ -185,6 +185,8 @@ describe('serializeLayout', () => {
     tree = splitPane(tree, 'chat-1', 'column', createPane('terminal', 't1', 'term-1'), 'after')
     const doc = serializeLayout(tree, 'chat-1', null)
     expect(parseLayoutDocument(doc)).toEqual(doc)
+    expect(doc.poppedOut).toEqual([])
+    expect(doc.mainWindow).toBeNull()
   })
 
   it('rejects an unknown or invalid document', () => {

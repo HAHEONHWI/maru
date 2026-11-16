@@ -1,16 +1,19 @@
-import { useEffect, useMemo, useState, type CSSProperties, type ReactNode } from 'react'
-import { useAssistantState } from '../assistant/context'
-import { openSessionKey } from '../assistant/store'
+import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react'
+import { useAssistant, useAssistantState } from '../assistant/context'
+import { openSessionKey, selectAgents } from '../assistant/store'
 import { PaneBody } from './PaneBodies'
 import { PaneSplitHandle } from './PaneSplitHandle'
 import { findPane, isPane, listPanes, type LayoutNode } from './splitTree'
 import { useWorkspaceKeyboard } from './useWorkspaceKeyboard'
 import {
   bindChatPane,
+  dismissWorkspaceLoadNotice,
   evenWorkspaceSplit,
   focusPane,
   nudgeWorkspaceSplit,
+  replaceChatPaneRef,
   resizeWorkspaceSplit,
+  restoredChatSessionKey,
   useWorkspaceState,
 } from './workspaceStore'
 import './workspace.css'
@@ -100,8 +103,9 @@ function SplitView({
 
 /**
  * Center-column workspace: split tree of chat / terminal / run panes.
- * Keyboard split/focus/move/maximize/close land here (#115). Pop-out, restore,
- * browser, and palette workspace actions are later issues.
+ * Restores layout from main (`workspace-layout.json`). Keyboard
+ * split/focus/move/maximize/close land here (#115 / #138). Pop-out, browser,
+ * and palette workspace actions are later issues.
  *
  * Pane bodies use stable `key={pane.id}` under each slot. A later pass can move
  * to a flat host + portals (ADR 0010) if remounts during tree edits become an issue.
@@ -109,14 +113,44 @@ function SplitView({
 export function Workspace({ onOpenConnection }: { onOpenConnection(): void }) {
   const workspace = useWorkspaceState()
   const assistant = useAssistantState()
+  const { store } = useAssistant()
   const [resizing, setResizing] = useState(false)
   const openKey = openSessionKey(assistant)
   const panes = useMemo(() => listPanes(workspace.tree), [workspace.tree])
+  const chatRestoreDone = useRef(false)
   const keyshortcuts = useWorkspaceKeyboard()
 
   useEffect(() => {
-    bindChatPane(openKey)
-  }, [openKey])
+    if (!workspace.hydrated) return
+
+    if (!chatRestoreDone.current && assistant.index.connection.kind !== 'connecting') {
+      chatRestoreDone.current = true
+      const restored = restoredChatSessionKey(workspace.tree)
+      if (restored) {
+        const known = assistant.index.sessions.some((session) => session.key === restored)
+        if (known) {
+          store.dispatch({ type: 'select-session', sessionKey: restored })
+          return
+        }
+        const agentId = /^agent:([^:]+):/.exec(restored)?.[1]
+        const agent =
+          selectAgents(assistant).find((candidate) => candidate.id === agentId) ??
+          selectAgents(assistant)[0]
+        const chatPane = panes.find((pane) => pane.kind === 'chat' && pane.ref === restored)
+        const newest = agent
+          ? assistant.index.sessions.find(
+              (session) => session.agentId === agent.id && !session.briefing,
+            )
+          : null
+        if (chatPane) replaceChatPaneRef(chatPane.id, newest?.key ?? null)
+        if (newest) store.dispatch({ type: 'select-session', sessionKey: newest.key })
+        else if (agent) store.dispatch({ type: 'select-agent', agentId: agent.id })
+        return
+      }
+    }
+
+    if (chatRestoreDone.current) bindChatPane(openKey)
+  }, [workspace.hydrated, workspace.tree, assistant, panes, store, openKey])
 
   const maximized = workspace.maximizedPaneId
     ? findPane(workspace.tree, workspace.maximizedPaneId)
@@ -134,6 +168,18 @@ export function Workspace({ onOpenConnection }: { onOpenConnection(): void }) {
       data-resizing={resizing || undefined}
       data-maximized={workspace.maximizedPaneId || undefined}
     >
+      {workspace.loadNotice && (
+        <div className="workspace-layout-notice" role="status">
+          <span>{workspace.loadNotice}</span>
+          <button
+            type="button"
+            className="link-button"
+            onClick={() => dismissWorkspaceLoadNotice()}
+          >
+            Dismiss
+          </button>
+        </div>
+      )}
       <SplitView
         node={layoutNode}
         focusedPaneId={workspace.focusedPaneId}

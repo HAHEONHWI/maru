@@ -20,6 +20,13 @@ import { CONNECTION_CHANNELS, type ConnectionApi, type ConnectionView } from '..
 import { MEMORY_CHANNELS, type MemoryApi, type MemorySaveInput } from '../shared/memory'
 import { CLEANUP_CHANNEL, type CleanupApi } from '../shared/cleanup'
 import { RUNS_CHANNEL, type RunsApi, type SessionKey } from '../shared/runs'
+import {
+  WORKSPACE_LAYOUT_CHANNELS,
+  type WorkspaceLayoutApi,
+  type WorkspaceLayoutDocument,
+  type WorkspaceLayoutGetResult,
+  type WorkspaceLayoutPatch,
+} from '../shared/workspace-layout'
 
 function subscribe<T>(channel: string, key: SessionKey, callback: (value: T) => void): () => void {
   const listener = (_event: IpcRendererEvent, from: unknown, value: T) => {
@@ -122,6 +129,12 @@ const cleanup: CleanupApi = {
   apply: (confirmToken, ids) => ipcRenderer.invoke(CLEANUP_CHANNEL.apply, confirmToken, ids),
 }
 
+const workspaceLayout: WorkspaceLayoutApi = {
+  get: (): Promise<WorkspaceLayoutGetResult> => ipcRenderer.invoke(WORKSPACE_LAYOUT_CHANNELS.get),
+  set: (patch: WorkspaceLayoutPatch): Promise<WorkspaceLayoutDocument> =>
+    ipcRenderer.invoke(WORKSPACE_LAYOUT_CHANNELS.set, patch),
+}
+
 function listen<T>(channel: string, listener: (value: T) => void): () => void {
   const forward = (_event: IpcRendererEvent, value: T) => listener(value)
   ipcRenderer.on(channel, forward)
@@ -159,6 +172,7 @@ const bridge: MaruBridge = {
   memory,
   agentAppearance,
   cleanup,
+  workspaceLayout,
   browser,
   approvals: {
     snapshot: () => ipcRenderer.invoke(APPROVALS_CHANNELS.snapshot),
