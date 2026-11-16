@@ -1,0 +1,71 @@
+import { describe, expect, it, vi } from 'vitest'
+import { BROWSER_PARTITION } from '../../shared/browser'
+import { isBrowserPermissionAllowed } from './permissions'
+import { hardenWillAttach, uniqueDownloadPath, wireGuest } from './partition'
+
+describe('browser permissions', () => {
+  it('allows fullscreen, clipboard write, and persistent storage only', () => {
+    expect(isBrowserPermissionAllowed('fullscreen')).toBe(true)
+    expect(isBrowserPermissionAllowed('clipboard-sanitized-write')).toBe(true)
+    expect(isBrowserPermissionAllowed('persistent-storage')).toBe(true)
+    expect(isBrowserPermissionAllowed('media')).toBe(false)
+    expect(isBrowserPermissionAllowed('notifications')).toBe(false)
+    expect(isBrowserPermissionAllowed('geolocation')).toBe(false)
+    expect(isBrowserPermissionAllowed('pointerLock')).toBe(false)
+  })
+})
+
+describe('hardenWillAttach', () => {
+  it('forces the partition, strips preload, and turns Node off', () => {
+    const prefs = {
+      preload: '/tmp/evil.js',
+      preloadURL: 'file:///tmp/evil.js',
+      nodeIntegration: true,
+      sandbox: false,
+      contextIsolation: false,
+    }
+    const params: Record<string, unknown> = { partition: 'persist:other' }
+    hardenWillAttach({} as never, prefs as never, params)
+    expect(params['partition']).toBe(BROWSER_PARTITION)
+    expect(prefs.preload).toBeUndefined()
+    expect(prefs.preloadURL).toBeUndefined()
+    expect(prefs.nodeIntegration).toBe(false)
+    expect(prefs.sandbox).toBe(true)
+    expect(prefs.contextIsolation).toBe(true)
+  })
+})
+
+describe('uniqueDownloadPath', () => {
+  it('joins Downloads with a sanitized file name', () => {
+    expect(uniqueDownloadPath('/tmp/Downloads', 'report.pdf')).toBe('/tmp/Downloads/report.pdf')
+    expect(uniqueDownloadPath('/tmp/Downloads', 'a/../b')).toBe('/tmp/Downloads/a_.._b')
+  })
+})
+
+describe('wireGuest', () => {
+  it('denies window.open and relays http(s) URLs to the host', () => {
+    const sendToHost = vi.fn()
+    const host = { isDestroyed: () => false }
+    type OpenHandler = (details: { url: string }) => { action: string }
+    let openHandler: OpenHandler | null = null
+    const guest = {
+      id: 42,
+      hostWebContents: host,
+      setWindowOpenHandler: (handler: OpenHandler) => {
+        openHandler = handler
+      },
+      on: vi.fn(),
+    }
+    wireGuest(guest as never, { sendToHost }, 'linux')
+    expect(openHandler).not.toBeNull()
+    if (!openHandler) throw new Error('expected window open handler')
+    expect(openHandler({ url: 'https://example.com/' })).toEqual({ action: 'deny' })
+    expect(sendToHost).toHaveBeenCalledWith(host, 'browser:open-url', {
+      url: 'https://example.com/',
+      guestWebContentsId: 42,
+    })
+    sendToHost.mockClear()
+    expect(openHandler({ url: 'javascript:alert(1)' })).toEqual({ action: 'deny' })
+    expect(sendToHost).not.toHaveBeenCalled()
+  })
+})
