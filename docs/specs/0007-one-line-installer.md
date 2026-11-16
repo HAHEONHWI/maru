@@ -2,7 +2,7 @@
 
 - Status: accepted (GitHub-release download)
 - Milestone: P (public alpha) / infra
-- Issue: #47, #104
+- Issue: #47, #104, #126
 - Related: PRODUCT.md §12-8, §14; ADR 0003 (desktop packaging)
 
 ## Goal
@@ -43,6 +43,7 @@ curl -fsSL https://maru.chaeyn.com/install.sh | sh
   file from this repo’s `scripts/install.sh`).
 - Downloads: GitHub Releases API for `chaeyn/maru` (`MARU_REPO` override).
 - Version: `MARU_VERSION` (`latest` or a tag such as `v0.2.1` / `0.2.1`).
+- Optional `GH_TOKEN` / `GITHUB_TOKEN` for private-repo API and asset downloads.
 
 ### Assets the release workflow produces
 
@@ -66,7 +67,11 @@ asset exists on the same release.
   `/Applications` (or `MARU_INSTALL_DIR`, else `~/Applications` if
   `/Applications` is not writable), detach, print open hint.
 - Linux: copy AppImage to `~/.local/bin/maru` (or `MARU_INSTALL_DIR/maru`),
-  `chmod +x`.
+  `chmod +x`. AppImages need `libfuse.so.2`. When that library is missing,
+  the installer runs `--appimage-extract`, installs `maru.AppDir` next to the
+  binary, and writes a small `maru` launcher that execs `AppRun`. If extract
+  fails, it prints a one-line fix (`sudo apt install libfuse2t64` /
+  `libfuse2`). `--dry-run` reports extract vs direct install.
 
 No silent sudo. If the destination is not writable and stdin is a TTY, ask
 before using `sudo`; otherwise fail and suggest `MARU_INSTALL_DIR`.
