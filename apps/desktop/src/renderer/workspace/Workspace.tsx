@@ -120,7 +120,7 @@ function focusAfter(paneId: string | null): void {
  * Center-column workspace: chat / terminal / run / browser panes.
  * Restores layout from main (`workspace-layout.json`). Pane keyboard,
  * guest-relayed shortcuts, and pop-out land here (#115 / #138 / #140 / #144).
- * Browser guests mount here (#119). Palette workspace actions are later.
+ * Browser guests mount here (#119). Palette workspace actions: #121.
  */
 export function Workspace({ onOpenConnection }: { onOpenConnection(): void }) {
   const workspace = useWorkspaceState()

@@ -385,6 +385,28 @@ export function openUrlInPane(raw: string, opts?: { fromPaneId?: string }): void
   })
 }
 
+/** Return to the default one-chat layout; closes pop-outs, destroys guests, clears zoom. */
+export function resetLayout(): void {
+  const api = paneWindowsBridge()
+  for (const entry of [...poppedOutEntries]) {
+    void api?.closePane(entry.id)
+  }
+  poppedOutEntries = []
+  for (const pane of listPanes(state.tree)) {
+    if (pane.kind === 'browser') destroyGuest(pane.id)
+  }
+  paneZooms = {}
+  const tree = createDefaultLayout()
+  setState({
+    tree,
+    focusedPaneId: tree.id,
+    maximizedPaneId: null,
+    poppedOutPaneIds: [],
+    hydrated: state.hydrated,
+    loadNotice: state.loadNotice,
+  })
+}
+
 /** Turn a new-pane picker into an empty browser (address focused). */
 export function fillNewPaneAsBrowser(paneId: string): void {
   const pane = findPane(state.tree, paneId)
@@ -689,6 +711,15 @@ function paneWindowsBridge(): PaneWindowsApi | null {
 /** Ask main to dock the focused (or given) popped-out pane — used from a pop-out window. */
 export function requestDockBack(windowId: string): void {
   void paneWindowsBridge()?.dock(windowId)
+}
+
+/** Dock every popped-out window back into the main tree (palette / main window). */
+export function requestDockAllPoppedOut(): void {
+  const api = paneWindowsBridge()
+  if (!api) return
+  for (const entry of [...poppedOutEntries]) {
+    void api.dock(entry.id)
+  }
 }
 
 /** Close the pane from a pop-out window without docking. */

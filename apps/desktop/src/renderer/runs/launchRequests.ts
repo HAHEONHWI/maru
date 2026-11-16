@@ -1,6 +1,6 @@
 /**
- * Lets the new-pane picker open New terminal / New run without importing the
- * dialog components (they live in the Runs tab).
+ * Lets the palette and new-pane picker open New terminal / New run without
+ * importing the dialog components (they live in the Runs tab).
  *
  * Requests may arrive before the Runs tab mounts; they stay pending until a
  * matching subscriber appears.
@@ -32,4 +32,10 @@ export function requestLaunch(kind: LaunchKind): void {
     return
   }
   for (const listener of listeners) listener(kind)
+}
+
+/** Test helper. */
+export function resetLaunchRequests(): void {
+  listeners.clear()
+  pending.length = 0
 }

@@ -189,7 +189,7 @@ function Panel() {
           />
         </div>
         {overlay.kind === 'palette' && (
-          <CommandPalette onClose={close} onNewChat={newChat} onOpenSettings={openSettings} />
+          <CommandPalette onClose={close} onOpenSettings={openSettings} />
         )}
         {overlay.kind === 'settings' && (
           <Suspense fallback={null}>

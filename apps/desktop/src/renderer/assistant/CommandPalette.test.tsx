@@ -3,8 +3,15 @@ import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { Agent, AssistantApi, AssistantIndex, Session } from '../../shared/assistant'
 import { AssistantApp } from './AssistantPanel'
+import { resetPaletteActions } from './paletteActions'
+import { getWorkspaceState, resetWorkspaceState } from '../workspace/workspaceStore'
+import { isSplit, listPanes } from '../workspace/splitTree'
 
-afterEach(cleanup)
+afterEach(() => {
+  cleanup()
+  resetPaletteActions()
+  resetWorkspaceState()
+})
 
 const agent = (id: string, name: string, isDefault = false): Agent => ({
   id,
@@ -78,10 +85,10 @@ const press = (key: string) => fireEvent.keyDown(window, { key, ctrlKey: true })
 const optionNames = () => screen.getAllByRole('option').map((option) => option.textContent)
 
 describe('CommandPalette', () => {
-  it('opens with Ctrl+K and filters agents and chats as you type', async () => {
+  it('opens with Ctrl+K and filters bots and chats as you type', async () => {
     await renderPanel()
     press('k')
-    const input = screen.getByRole('combobox', { name: 'Search agents, chats, settings' })
+    const input = screen.getByRole('combobox', { name: 'Search bots, chats, actions' })
 
     fireEvent.change(input, { target: { value: 'recycl' } })
     expect(optionNames()).toEqual([expect.stringContaining('Battery recycling')])
@@ -93,7 +100,7 @@ describe('CommandPalette', () => {
   it('opens the highlighted result on Enter and closes', async () => {
     await renderPanel()
     press('k')
-    const input = screen.getByRole('combobox', { name: 'Search agents, chats, settings' })
+    const input = screen.getByRole('combobox', { name: 'Search bots, chats, actions' })
     fireEvent.change(input, { target: { value: 'writ' } })
     fireEvent.keyDown(input, { key: 'Enter' })
 
@@ -104,7 +111,7 @@ describe('CommandPalette', () => {
   it('moves the highlight with the arrow keys', async () => {
     await renderPanel()
     press('k')
-    const input = screen.getByRole('combobox', { name: 'Search agents, chats, settings' })
+    const input = screen.getByRole('combobox', { name: 'Search bots, chats, actions' })
     fireEvent.keyDown(input, { key: 'ArrowDown' })
     fireEvent.keyDown(input, { key: 'Enter' })
 
@@ -128,5 +135,55 @@ describe('CommandPalette', () => {
     press('k')
     fireEvent.keyDown(screen.getByRole('combobox'), { key: 'Escape' })
     expect(screen.queryByRole('dialog', { name: 'Command palette' })).toBeNull()
+  })
+
+  it('lists workspace actions and runs Split right', async () => {
+    await renderPanel()
+    press('k')
+    const input = screen.getByRole('combobox', { name: 'Search bots, chats, actions' })
+    fireEvent.change(input, { target: { value: 'split right' } })
+    expect(optionNames().some((name) => name?.includes('Split right'))).toBe(true)
+    fireEvent.keyDown(input, { key: 'Enter' })
+    expect(screen.queryByRole('dialog', { name: 'Command palette' })).toBeNull()
+    expect(isSplit(getWorkspaceState().tree)).toBe(true)
+  })
+
+  it('limits results to actions when the query starts with >', async () => {
+    await renderPanel()
+    press('k')
+    const input = screen.getByRole('combobox', { name: 'Search bots, chats, actions' })
+    fireEvent.change(input, { target: { value: '>reset' } })
+    const names = optionNames()
+    expect(names.some((name) => name?.includes('Reset layout'))).toBe(true)
+    expect(names.some((name) => name?.includes('Chief of Staff'))).toBe(false)
+  })
+
+  it('opens a nested focus-pane list and focuses a pane', async () => {
+    await renderPanel()
+    press('k')
+    const input = screen.getByRole('combobox', { name: 'Search bots, chats, actions' })
+    fireEvent.change(input, { target: { value: 'focus pane' } })
+    fireEvent.keyDown(input, { key: 'Enter' })
+    expect(screen.getByRole('combobox', { name: 'Focus pane…' })).toBeTruthy()
+    const nested = screen.getByRole('combobox', { name: 'Focus pane…' })
+    fireEvent.keyDown(nested, { key: 'Enter' })
+    expect(screen.queryByRole('dialog', { name: 'Command palette' })).toBeNull()
+    expect(listPanes(getWorkspaceState().tree).length).toBeGreaterThan(0)
+  })
+
+  it('opens a typed URL in a browser pane from the palette', async () => {
+    await renderPanel()
+    press('k')
+    const input = screen.getByRole('combobox', { name: 'Search bots, chats, actions' })
+    fireEvent.change(input, { target: { value: 'https://example.com' } })
+    expect(optionNames().some((name) => name?.includes('Open https://example.com'))).toBe(true)
+    const options = screen.getAllByRole('option')
+    const urlOption = options.find((option) =>
+      option.textContent?.includes('Open https://example.com'),
+    )
+    expect(urlOption).toBeTruthy()
+    if (!urlOption) throw new Error('expected URL option')
+    fireEvent.click(urlOption)
+    expect(listPanes(getWorkspaceState().tree).some((pane) => pane.kind === 'browser')).toBe(true)
   })
 })
