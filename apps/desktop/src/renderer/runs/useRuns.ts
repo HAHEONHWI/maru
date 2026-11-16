@@ -1,19 +1,17 @@
 import { useEffect, useState, useSyncExternalStore } from 'react'
-import type { RunId, RunsListing, RunSummary } from '../../shared/runs'
+import type { RunsListing, SessionKey } from '../../shared/runs'
 
 /** Polls only while a runs view is mounted, such as the Activity or Runs tab. */
 const POLL_MS = 3000
 
 export interface RunsSnapshot {
-  readonly runs: readonly RunSummary[] | null
-  readonly source: RunsListing['source'] | null
-  /** The source answered with a problem, such as an ssh auth failure. */
-  readonly problem: string | null
+  /** Null until the first answer. A location that could not be read carries its own problem. */
+  readonly listing: RunsListing | null
   /** The bridge call itself failed. */
   readonly error: boolean
 }
 
-let snapshot: RunsSnapshot = { runs: null, source: null, problem: null, error: false }
+let snapshot: RunsSnapshot = { listing: null, error: false }
 const listeners = new Set<() => void>()
 let poller: { kind: 'idle' } | { kind: 'polling' } | { kind: 'waiting'; timer: number } = {
   kind: 'idle',
@@ -22,8 +20,7 @@ let poller: { kind: 'idle' } | { kind: 'polling' } | { kind: 'waiting'; timer: n
 async function poll(): Promise<void> {
   poller = { kind: 'polling' }
   try {
-    const { runs, source, problem } = await window.maru.runs.list()
-    snapshot = { runs, source, problem, error: false }
+    snapshot = { listing: await window.maru.runs.list(), error: false }
   } catch {
     snapshot = { ...snapshot, error: true }
   }
@@ -34,7 +31,7 @@ async function poll(): Promise<void> {
       : { kind: 'idle' }
 }
 
-/** Polls right away, for example after the runs source changed. */
+/** Polls right away, for example after the settings changed or a terminal opened. */
 export function refreshRuns(): void {
   if (poller.kind !== 'waiting') return
   clearTimeout(poller.timer)
@@ -57,22 +54,22 @@ export function useRuns(): RunsSnapshot {
   return useSyncExternalStore(subscribe, () => snapshot)
 }
 
-let openRun: RunId | null = null
+let openSession: SessionKey | null = null
 const openListeners = new Set<() => void>()
 
-/** The run the Runs tab shows, shared so the Activity tab can open one. */
-export function setOpenRun(id: RunId | null): void {
-  openRun = id
+/** The run or terminal the Runs tab shows, shared so the Activity tab can open one. */
+export function setOpenSession(key: SessionKey | null): void {
+  openSession = key
   for (const listener of openListeners) listener()
 }
 
-export function useOpenRun(): RunId | null {
+export function useOpenSession(): SessionKey | null {
   return useSyncExternalStore(
     (listener) => {
       openListeners.add(listener)
       return () => openListeners.delete(listener)
     },
-    () => openRun,
+    () => openSession,
   )
 }
 
