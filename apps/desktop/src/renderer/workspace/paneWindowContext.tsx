@@ -1,9 +1,5 @@
 import { createContext, useContext, type ReactNode } from 'react'
-import {
-  closeWorkspacePane,
-  requestClosePopoutPane,
-  requestDockBack,
-} from './workspaceStore'
+import { closeWorkspacePane, requestClosePopoutPane, requestDockBack } from './workspaceStore'
 
 export type PaneWindowMode = {
   readonly poppedOut: boolean
