@@ -3,6 +3,7 @@
   "version": "0.2.1",
   "private": true,
   "description": "Typed bridge from Maru to the OpenClaw Gateway (connect, pairing, chat streaming, approvals).",
+  "author": "Geunyoung Chae (chaeyn)",
   "license": "MIT",
   "type": "module",
   "engines": {

@@ -113,7 +113,7 @@ function General({ versions }: { versions: MaruBridge['versions'] | null }) {
       <ChatDefaults />
       <Group title="About">
         <Row label="Copyright" description="MIT licensed. Holder matches LICENSE.">
-          <span className="settings-value">Geunyoung Chae</span>
+          <span className="settings-value">Geunyoung Chae (chaeyn)</span>
         </Row>
         <Row label="Runtime" description="Versions bundled with this desktop build.">
           <span className="settings-value">
