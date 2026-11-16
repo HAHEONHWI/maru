@@ -3,7 +3,9 @@ import * as RadioGroup from '@radix-ui/react-radio-group'
 import * as Tabs from '@radix-ui/react-tabs'
 import { useState, useSyncExternalStore } from 'react'
 import type { MaruBridge } from '../../shared/bridge'
-import { RunsSettings } from '../runs'
+import { CleanupSettings } from '../runs/CleanupSettings'
+import { RunsSettings } from '../runs/RunsSettings'
+import '../runs/runs.css'
 import { Icon } from './icons'
 import { ACCENTS, appearanceStore, isHexColor, type ThemePreference } from './settings'
 import type { SettingsSection } from './Sidebar'
@@ -24,12 +26,13 @@ const THEMES: { id: ThemePreference; label: string }[] = [
 const SECTIONS: {
   id: SettingsSection
   label: string
-  icon: 'settings' | 'globe' | 'clock' | 'terminal' | 'usage'
+  icon: 'settings' | 'globe' | 'clock' | 'terminal' | 'tool' | 'usage'
 }[] = [
   { id: 'general', label: 'General', icon: 'settings' },
   { id: 'connection', label: 'Connection', icon: 'globe' },
   { id: 'briefings', label: 'Briefings', icon: 'clock' },
   { id: 'runs', label: 'Runs', icon: 'terminal' },
+  { id: 'cleanup', label: 'Cleanup', icon: 'tool' },
   { id: 'usage', label: 'Usage', icon: 'usage' },
 ]
 
@@ -220,6 +223,7 @@ export function SettingsModal({ section, versions, connection, onSectionChange, 
                   {candidate.id === 'connection' && <ConnectionSettings api={connection} />}
                   {candidate.id === 'briefings' && <BriefingsSettings />}
                   {candidate.id === 'runs' && <RunsSettings />}
+                  {candidate.id === 'cleanup' && <CleanupSettings />}
                   {candidate.id === 'usage' && <Usage />}
                 </Tabs.Content>
               ))}

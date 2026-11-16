@@ -1,10 +1,11 @@
 import * as Dialog from '@radix-ui/react-dialog'
-import { useEffect, useState } from 'react'
+import { lazy, Suspense, useEffect, useState } from 'react'
 import type { MemoryApi, MemoryFile, MemorySnapshot } from '../../shared/memory'
 import { useAssistant, useAssistantState, usePortalContainer } from './context'
 import { Icon } from './icons'
-import { Markdown } from './Markdown'
 import { selectCurrentAgent } from './store'
+
+const Markdown = lazy(() => import('./Markdown').then((mod) => ({ default: mod.Markdown })))
 
 type Mode = 'edit' | 'preview'
 
@@ -105,7 +106,9 @@ function FileEditor({
         />
       ) : draft.content.trim() ? (
         <div className="memory-preview">
-          <Markdown text={draft.content} />
+          <Suspense fallback={<p className="plain-text">{draft.content}</p>}>
+            <Markdown text={draft.content} />
+          </Suspense>
         </div>
       ) : (
         <p className="rail-empty">
@@ -203,7 +206,9 @@ function JournalList({ journals }: { journals: readonly MemoryFile[] }) {
             {expanded && (
               <div className="memory-preview">
                 {journal.content.trim() ? (
-                  <Markdown text={journal.content} />
+                  <Suspense fallback={<p className="plain-text">{journal.content}</p>}>
+                    <Markdown text={journal.content} />
+                  </Suspense>
                 ) : (
                   <p className="rail-empty">Empty journal day.</p>
                 )}

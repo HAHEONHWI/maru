@@ -17,8 +17,9 @@ import {
 import { createAttachments, type RunSink, type SpawnPty, type TermSize } from './attachments'
 import type { RunsAudit } from './audit'
 import type { RunsSettingsStore } from './settings'
-import { RunsSourceError, type RunsSource } from './source'
+import { expandHome, RunsSourceError, type RunsSource } from './source'
 import { createStopper } from './stop'
+import { watchRunsRoot } from './watch'
 
 const COPY_MAX_CHARS = 1024 * 1024
 
@@ -90,13 +91,23 @@ export function registerRunsIpc({
   const contents = window.webContents
   const attachments = createAttachments(deps)
   const stop = createStopper({ audit: deps.audit, graceMs: deps.stopGraceMs })
-  const useSource = (source: RunsSource) => {
+  let stopWatch: (() => void) | null = null
+  const notifyChanged = () => {
+    if (!contents.isDestroyed()) contents.send(RUNS_CHANNEL.changed)
+  }
+  const useSource = (source: RunsSource, settings: RunsSettings) => {
     void attachments.reapStaleViewers(source.tmux)
+    stopWatch?.()
+    stopWatch = null
+    if (settings.kind === 'local') {
+      stopWatch = watchRunsRoot(expandHome(settings.root), notifyChanged)
+    }
     return source
   }
-  let current: Promise<RunsSource> = deps.settings
-    .load()
-    .then((view) => useSource(deps.createSource(view.settings)))
+  let current: Promise<RunsSource> = deps.settings.load().then((view) => {
+    const source = deps.createSource(view.settings)
+    return useSource(source, view.settings)
+  })
   const sink: RunSink = {
     id: contents.id,
     data: (runId, data) => {
@@ -181,7 +192,8 @@ export function registerRunsIpc({
     if (typeof settings === 'string') return { ok: false, reason: settings }
     const view = await deps.settings.save(settings)
     attachments.dispose('disconnected')
-    current = Promise.resolve(useSource(deps.createSource(settings)))
+    current = Promise.resolve(useSource(deps.createSource(settings), settings))
+    notifyChanged()
     return { ok: true, view }
   })
 
@@ -236,6 +248,8 @@ export function registerRunsIpc({
   return () => {
     if (disposed) return
     disposed = true
+    stopWatch?.()
+    stopWatch = null
     attachments.dispose()
     for (const channel of handled) ipcMain.removeHandler(channel)
     for (const [channel, listener] of listeners) ipcMain.removeListener(channel, listener)

@@ -1,10 +1,11 @@
 import * as Dialog from '@radix-ui/react-dialog'
 import * as Switch from '@radix-ui/react-switch'
 import * as Tabs from '@radix-ui/react-tabs'
-import { useState, type CSSProperties } from 'react'
+import { lazy, Suspense, useState, type CSSProperties } from 'react'
 import type { Agent, AttachmentInfo, Routine, Run, Session } from '../../shared/assistant'
 import { ApprovalsBadge, ApprovalsSection } from '../approvals'
-import { RunsActivity, RunsPanel } from '../runs'
+import { RunsActivity } from '../runs/RunsActivity'
+import '../runs/runs.css'
 import { useResolvedAppearance } from './agentAppearance'
 import { AgentAvatar } from './Avatar'
 import { useAssistant, useAssistantState, useNow, usePortalContainer } from './context'
@@ -27,12 +28,18 @@ import {
   type AssistantState,
   type RailTab,
 } from './store'
-import { MemoryPanel } from './MemoryPanel'
 import { ScheduleEditorDialog } from './ScheduleEditor'
 import { PanelResizeHandle } from './PanelResizeHandle'
 import { SubagentList } from './Subagents'
 import { SubagentsPanel } from './SubagentsPanel'
 import { IconButton } from './ui'
+
+const RunsPanel = lazy(() =>
+  import('../runs/RunsPanel').then((mod) => ({ default: mod.RunsPanel })),
+)
+const MemoryPanel = lazy(() =>
+  import('./MemoryPanel').then((mod) => ({ default: mod.MemoryPanel })),
+)
 
 const TABS: { id: RailTab; label: string }[] = [
   { id: 'activity', label: 'Activity' },
@@ -512,10 +519,14 @@ export function RightRail({
           <SubagentsPanel />
         </Tabs.Content>
         <Tabs.Content value="runs" className="rail-panel">
-          <RunsPanel />
+          <Suspense fallback={<p className="runs-note">Loading runs…</p>}>
+            <RunsPanel />
+          </Suspense>
         </Tabs.Content>
         <Tabs.Content value="memory" className="rail-scroll">
-          <MemoryPanel />
+          <Suspense fallback={<p className="runs-note">Loading memory…</p>}>
+            <MemoryPanel />
+          </Suspense>
         </Tabs.Content>
       </Tabs.Root>
     </aside>

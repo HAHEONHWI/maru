@@ -4,11 +4,14 @@ import { mkdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { createRunsAudit } from './audit'
 import { registerRunsIpc } from './ipc'
-import { createRunsSettingsStore } from './settings'
+import { createRunsSettingsStore, type RunsSettingsStore } from './settings'
 import { createLocalSource, createSshSource } from './source'
 import { createTmux } from './tmux'
 
-export function registerRuns(window: BrowserWindow): () => void {
+export function registerRuns(
+  window: BrowserWindow,
+  options: { readonly settings?: RunsSettingsStore } = {},
+): () => void {
   const userData = app.getPath('userData')
   const socketDir = join(userData, 'ssh')
   mkdirSync(socketDir, { recursive: true, mode: 0o700 })
@@ -17,7 +20,9 @@ export function registerRuns(window: BrowserWindow): () => void {
     deps: {
       ipcMain,
       clipboard,
-      settings: createRunsSettingsStore(join(userData, 'runs-settings.json'), process.env),
+      settings:
+        options.settings ??
+        createRunsSettingsStore(join(userData, 'runs-settings.json'), process.env),
       createSource: (settings) =>
         settings.kind === 'ssh'
           ? createSshSource(settings, socketDir)

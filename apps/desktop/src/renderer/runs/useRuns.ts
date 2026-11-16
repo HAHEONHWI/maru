@@ -1,8 +1,12 @@
 import { useEffect, useState, useSyncExternalStore } from 'react'
 import type { RunId, RunsListing, RunSummary } from '../../shared/runs'
 
-/** Polls only while a runs view is mounted, such as the Activity or Runs tab. */
-const POLL_MS = 3000
+/**
+ * Local roots refresh from fs.watch (runs:changed). Polling is a backup and
+ * the only path for ssh sources. Idle views keep a longer interval.
+ */
+const POLL_MS_LOCAL = 30_000
+const POLL_MS_SSH = 5_000
 
 export interface RunsSnapshot {
   readonly runs: readonly RunSummary[] | null
@@ -18,6 +22,11 @@ const listeners = new Set<() => void>()
 let poller: { kind: 'idle' } | { kind: 'polling' } | { kind: 'waiting'; timer: number } = {
   kind: 'idle',
 }
+let stopChanged: (() => void) | null = null
+
+function pollDelayMs(): number {
+  return snapshot.source?.kind === 'ssh' ? POLL_MS_SSH : POLL_MS_LOCAL
+}
 
 async function poll(): Promise<void> {
   poller = { kind: 'polling' }
@@ -30,25 +39,32 @@ async function poll(): Promise<void> {
   for (const listener of listeners) listener()
   poller =
     listeners.size > 0
-      ? { kind: 'waiting', timer: window.setTimeout(() => void poll(), POLL_MS) }
+      ? { kind: 'waiting', timer: window.setTimeout(() => void poll(), pollDelayMs()) }
       : { kind: 'idle' }
 }
 
 /** Polls right away, for example after the runs source changed. */
 export function refreshRuns(): void {
-  if (poller.kind !== 'waiting') return
-  clearTimeout(poller.timer)
+  if (poller.kind === 'waiting') clearTimeout(poller.timer)
+  if (poller.kind === 'polling') return
   void poll()
 }
 
 function subscribe(listener: () => void): () => void {
   listeners.add(listener)
+  if (listeners.size === 1) {
+    stopChanged = window.maru?.runs.onChanged(() => refreshRuns()) ?? null
+  }
   if (poller.kind === 'idle') void poll()
   return () => {
     listeners.delete(listener)
-    if (listeners.size === 0 && poller.kind === 'waiting') {
-      clearTimeout(poller.timer)
-      poller = { kind: 'idle' }
+    if (listeners.size === 0) {
+      stopChanged?.()
+      stopChanged = null
+      if (poller.kind === 'waiting') {
+        clearTimeout(poller.timer)
+        poller = { kind: 'idle' }
+      }
     }
   }
 }

@@ -126,6 +126,8 @@ export const RUNS_CHANNEL = {
   readClipboard: 'runs:read-clipboard',
   data: 'runs:data',
   status: 'runs:status',
+  /** Local fs.watch (and rare backup polls) tell the renderer to refresh. */
+  changed: 'runs:changed',
 } as const
 
 export interface RunsSettingsView {
@@ -155,4 +157,5 @@ export interface RunsApi {
   readClipboard(): Promise<string>
   onData(id: RunId, callback: (data: string) => void): () => void
   onStatus(id: RunId, callback: (status: ConnectionStatus) => void): () => void
+  onChanged(callback: () => void): () => void
 }

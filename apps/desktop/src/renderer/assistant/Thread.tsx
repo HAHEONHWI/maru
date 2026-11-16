@@ -1,10 +1,19 @@
-import { useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
+import {
+  lazy,
+  Suspense,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type KeyboardEvent,
+} from 'react'
 import type { Run } from '../../shared/assistant'
-import { Markdown } from './Markdown'
 import { Bubble } from './MessageBubble'
 import { ThreadContext, type MessageActions, type ThreadServices } from './thread-context'
 import type { TimelineItem } from './timeline'
 import { WorkTrace } from './WorkTrace'
+
+const Markdown = lazy(() => import('./Markdown').then((mod) => ({ default: mod.Markdown })))
 
 const STICK_THRESHOLD_PX = 96
 
@@ -17,7 +26,9 @@ function StreamingRun({ run }: { run: Run }) {
       </p>
       {run.draft && (
         <div className="bubble" data-streaming="true">
-          <Markdown text={run.draft} />
+          <Suspense fallback={<p className="plain-text">{run.draft}</p>}>
+            <Markdown text={run.draft} />
+          </Suspense>
         </div>
       )}
     </div>

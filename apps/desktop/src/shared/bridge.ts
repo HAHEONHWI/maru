@@ -1,4 +1,5 @@
 import type { AgentAppearanceApi } from './agent-appearance'
+import type { CleanupApi } from './cleanup'
 import type { RunsApi } from './runs'
 import type { AssistantApi } from './assistant'
 import type { ApprovalsApi } from './approvals'
@@ -18,4 +19,5 @@ export interface MaruBridge {
   readonly connection: ConnectionApi
   readonly memory: MemoryApi
   readonly agentAppearance: AgentAppearanceApi
+  readonly cleanup: CleanupApi
 }

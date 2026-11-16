@@ -1,15 +1,16 @@
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu'
-import { useContext, useState, type KeyboardEvent, type ReactElement } from 'react'
+import { lazy, Suspense, useContext, useState, type KeyboardEvent, type ReactElement } from 'react'
 import type { Message } from '../../shared/assistant'
 import { AttachmentList } from './Attachments'
 import { formatFullDate, MESSAGE_SHORTCUTS, ThreadContext } from './thread-context'
 import { usePortalContainer } from './context'
 import { Icon } from './icons'
-import { Markdown } from './Markdown'
 import { excerpt, markdownToPlain, reactionName, REACTIONS } from './messages'
 import type { ReactionView } from './reactions'
 import { formatTime, type Delivery } from './timeline'
 import { Hint, IconButton } from './ui'
+
+const Markdown = lazy(() => import('./Markdown').then((mod) => ({ default: mod.Markdown })))
 
 function ReplyQuote({ message }: { message: Message }) {
   const thread = useContext(ThreadContext)
@@ -335,7 +336,9 @@ export function Bubble({
         {role === 'user' ? (
           <p className="plain-text">{message.text}</p>
         ) : (
-          <Markdown text={message.text} />
+          <Suspense fallback={<p className="plain-text">{message.text}</p>}>
+            <Markdown text={message.text} />
+          </Suspense>
         )}
         <AttachmentList attachments={message.attachments} label="Attachments" />
       </div>
