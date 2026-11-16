@@ -55,7 +55,7 @@ describe('ssh source', () => {
 
   it('surfaces ssh failures as the problem, and as an error when looking up one run', async () => {
     const problem = 'test-box refused the ssh key.'
-    const { exec } = fakeExec(() => ({ ok: false, problem }))
+    const { exec } = fakeExec(() => ({ ok: false, problem, stdout: '' }))
     const source = createSshSource(settings, '/tmp/ssh', exec)
 
     expect(await source.list()).toEqual({ records: [], problem })

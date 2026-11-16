@@ -4,10 +4,14 @@ import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { LOCAL_LOCATION, parseRunId, type RunId } from '../../shared/runs'
 import { createLocalExec, type ShellExec } from './shell'
+import type { RunsSource } from './source'
 import {
+  abandonLaunch,
+  launch,
   launchScript,
   openTerminalScript,
   parseLaunch,
+  parseLaunchWindow,
   parseOpenTerminal,
   parseProbe,
   probeScript,
@@ -51,7 +55,8 @@ exit 0`,
   )
   await fakeBin(
     'claude',
-    `printf '%s' "$1" > "$HOME/claude-prompt.txt"; pwd > "$HOME/claude-cwd.txt"; exit 3`,
+    `[ "$1" = -- ] || exit 9
+printf '%s' "$2" > "$HOME/claude-prompt.txt"; pwd > "$HOME/claude-cwd.txt"; exit 3`,
   )
   exec = createLocalExec({ PATH: `${bin}:/usr/bin:/bin`, HOME: home })
 })
@@ -87,10 +92,12 @@ describe('probe', () => {
 describe('launch script', () => {
   it('writes the spec 0005 run directory and starts the agent in its own tmux window', async () => {
     const prompt = `Fix it. Keep 'quotes', "doubles", $HOME, \`ticks\` and \\ as typed.\nMARU_PROMPT_x`
-    expect(parseLaunch(await launchWith(prompt), 'This Mac', 'claude-code')).toEqual({
+    const stdout = await launchWith(prompt)
+    expect(parseLaunch(stdout, 'This Mac', 'claude-code')).toEqual({
       ok: true,
       id: key,
     })
+    expect(parseLaunchWindow(stdout)).toBe(key)
 
     const dir = join(home, 'runs', key)
     expect((await readdir(dir)).sort()).toEqual(
@@ -143,6 +150,37 @@ describe('launch script', () => {
     expect(await readFile(join(dir, 'ended_at'), 'utf8')).toMatch(/^\d{4}-\d\d-\d\dT/)
   })
 
+  it('passes a prompt that starts with - after -- so the CLI never sees it as an option', async () => {
+    await launchWith('-fix the flaky login')
+    const dir = join(home, 'runs', key)
+    const claude = join(bin, 'claude')
+    const ran = await exec(`sh '${dir}/run.sh' '${dir}' '${join(home, 'code', 'app')}' '${claude}'`)
+
+    expect(ran.ok).toBe(true)
+    expect(await readFile(join(home, 'claude-prompt.txt'), 'utf8')).toMatch(
+      /^-fix the flaky login\n/,
+    )
+  })
+
+  it('unblocks and kills the wait-for window when pipe-pane fails mid-launch', async () => {
+    await fakeBin(
+      'tmux',
+      `for a in "$@"; do printf '%s\\n' "$a"; done >> "$HOME/tmux.log"; printf -- '--\\n' >> "$HOME/tmux.log"
+[ "$1" = has-session ] && exit 1
+[ "$1" = pipe-pane ] && exit 1
+exit 0`,
+    )
+    const result = await exec(
+      'sh -s',
+      launchScript({ place, key, engine: 'claude-code', folder: '~/code/app', prompt: 'x' }),
+    )
+    expect(result.ok).toBe(false)
+    expect(parseLaunchWindow(result.stdout)).toBe(key)
+    const calls = await tmuxCalls()
+    expect(calls.some((call) => call[0] === 'wait-for' && call[1] === '-S')).toBe(true)
+    expect(calls.some((call) => call[0] === 'kill-window')).toBe(true)
+  })
+
   it('picks the next free name when the run folder exists', async () => {
     await launchWith('one')
     expect(parseLaunch(await launchWith('two'), 'This Mac', 'claude-code')).toEqual({
@@ -165,6 +203,73 @@ describe('launch script', () => {
       reason: 'That folder does not exist on test-box.',
     })
     await expect(readdir(join(home, 'runs'))).rejects.toThrow()
+  })
+})
+
+describe('launch cleanup after exec failure', () => {
+  it('abandons the half-started window when the launcher times out', async () => {
+    const tmuxCallsLog: string[][] = []
+    const stuck = parseRunId('20261116-0900-stuck-run') as RunId
+    const source = {
+      location: { id: LOCAL_LOCATION, kind: 'local' as const, label: 'This Mac' },
+      tmux: async (args: readonly string[]) => {
+        tmuxCallsLog.push([...args])
+        return { ok: true as const, stdout: '' }
+      },
+      exec: async () => ({
+        ok: false as const,
+        problem: 'A command on this computer timed out.',
+        stdout: `W ${stuck}\n`,
+      }),
+      list: async () => ({ records: [], problem: null }),
+      find: async () => null,
+      readLog: async () => '',
+      markStopped: async () => {},
+      ptyCommand: () => ['tmux', []] as [string, string[]],
+      plainShell: () => ({ file: '/bin/sh', args: ['-l'] }),
+      closeWindowAfterStop: true,
+    } satisfies RunsSource
+
+    const outcome = await launch(
+      source,
+      place,
+      { engine: 'claude-code', folder: '~/code/app', prompt: 'stuck run' },
+      new Date(2026, 10, 16, 9, 0),
+    )
+
+    expect(outcome).toEqual({
+      ok: false,
+      reason: 'A command on this computer timed out.',
+    })
+    expect(tmuxCallsLog).toEqual([
+      ['wait-for', '-S', `maru-start-${stuck}`],
+      ['kill-window', '-t', `=maru-runs:=${stuck}`],
+    ])
+  })
+
+  it('signals the channel and kills the window through abandonLaunch', async () => {
+    const tmuxCallsLog: string[][] = []
+    const source = {
+      location: { id: LOCAL_LOCATION, kind: 'local' as const, label: 'This Mac' },
+      tmux: async (args: readonly string[]) => {
+        tmuxCallsLog.push([...args])
+        return { ok: true as const, stdout: '' }
+      },
+      exec: async () => ({ ok: true as const, stdout: '' }),
+      list: async () => ({ records: [], problem: null }),
+      find: async () => null,
+      readLog: async () => '',
+      markStopped: async () => {},
+      ptyCommand: () => ['tmux', []] as [string, string[]],
+      plainShell: () => ({ file: '/bin/sh', args: ['-l'] }),
+      closeWindowAfterStop: true,
+    } satisfies RunsSource
+
+    await abandonLaunch(source, 'maru-runs', key)
+    expect(tmuxCallsLog).toEqual([
+      ['wait-for', '-S', `maru-start-${key}`],
+      ['kill-window', '-t', `=maru-runs:=${key}`],
+    ])
   })
 })
 

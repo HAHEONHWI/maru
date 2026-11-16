@@ -38,6 +38,10 @@ Record it in `docs/PROVENANCE.md` with source repo, path, commit, and license or
 release-please opens a release PR from Conventional Commits on `main`.
 Versions stay on the `0.x` line while pre-1.0: `feat` bumps minor, `fix` bumps patch.
 Merging the release PR tags `vX.Y.Z` and updates `CHANGELOG.md`.
+The same PR also bumps workspace `package.json` / `package-lock.json` versions
+(`apps/desktop`, `packages/openclaw-bridge`, `packages/memory-import`) via
+`extra-files` in `release-please-config.json`, so electron-builder asset names
+match the tag.
 Ship `1.0.0` only by explicit decision (commit footer `Release-As: 1.0.0`).
 
 ### Desktop Mac packaging

@@ -2,6 +2,14 @@ import { FitAddon, Ghostty, Terminal } from 'ghostty-web'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { SCROLL_MAX_LINES } from '../../../shared/runs'
 import { useTerminalAppearance, type TerminalAppearance } from './appearance'
+import {
+  findMatches,
+  findStatus,
+  stepMatch,
+  viewportRowForLine,
+  viewportYForLine,
+  type FindMatch,
+} from './find'
 import { BACK_TAB, keyAction, wheelLines } from './keys'
 import { newLines } from './screen-reader'
 import type { TerminalSession, TerminalTransport } from './transport'
@@ -34,12 +42,41 @@ function visibleLines(term: Terminal): string[] {
   )
 }
 
+/** Every line in the active buffer, oldest scrollback first. */
+function bufferLines(term: Terminal): string[] {
+  const buffer = term.buffer.active
+  return Array.from(
+    { length: buffer.length },
+    (_, y) => buffer.getLine(y)?.translateToString(true) ?? '',
+  )
+}
+
+function revealMatch(term: Terminal, match: FindMatch): void {
+  const scrollback = term.getScrollbackLength()
+  const viewportY = viewportYForLine(scrollback, match.line)
+  term.scrollToLine(viewportY)
+  const row = viewportRowForLine(scrollback, term.rows, match.line, viewportY)
+  term.select(match.column, row, match.length)
+}
+
+export interface TerminalFind {
+  readonly open: boolean
+  readonly query: string
+  readonly status: string
+  openFind(): void
+  closeFind(): void
+  setQuery(query: string): void
+  findNext(): void
+  findPrevious(): void
+}
+
 export interface GhosttyTerminal {
   readonly mount: (element: HTMLDivElement | null) => void
   readonly session: TerminalSession
   readonly announcement: string
   readonly screenReader: boolean
   readonly background: string
+  readonly find: TerminalFind
   /** Sends input as if typed, then returns focus to the terminal. */
   send(data: string): void
   reconnect(): void
@@ -53,9 +90,15 @@ export function useGhosttyTerminal(
   const termRef = useRef<Terminal | null>(null)
   const outputRef = useRef<(() => void) | null>(null)
   const [session, setSession] = useState<TerminalSession>({ kind: 'connecting' })
-  const [announcement, setAnnouncement] = useState('')
+  const [outputAnnouncement, setOutputAnnouncement] = useState('')
   const [generation, setGeneration] = useState(0)
+  const [findOpen, setFindOpen] = useState(false)
+  const [findQuery, setFindQuery] = useState('')
+  const [matches, setMatches] = useState<readonly FindMatch[]>([])
+  const [activeIndex, setActiveIndex] = useState(-1)
   const appearance = useTerminalAppearance()
+
+  const openFind = useCallback(() => setFindOpen(true), [])
 
   useEffect(() => {
     if (!container) return
@@ -108,6 +151,14 @@ export function useGhosttyTerminal(
       if (result.kind === 'log') {
         term.options.disableStdin = true
         term.write((result.text || NO_OUTPUT_NOTICE) + HIDE_CURSOR)
+        // Find still works on the written buffer; keep Ctrl/Cmd+F out of stdin.
+        term.attachCustomKeyEventHandler((event) => {
+          if (keyAction(event, MAC) === 'find') {
+            setFindOpen(true)
+            return true
+          }
+          return false
+        })
         outputRef.current?.()
         setSession({ kind: 'log' })
         return
@@ -126,6 +177,9 @@ export function useGhosttyTerminal(
       }
       term.attachCustomKeyEventHandler((event) => {
         switch (keyAction(event, MAC)) {
+          case 'find':
+            setFindOpen(true)
+            return true
           case 'back-tab':
             transport.input(BACK_TAB)
             return true
@@ -164,7 +218,10 @@ export function useGhosttyTerminal(
   }, [container, transport, appearance, generation])
 
   useEffect(() => {
-    if (!screenReader) return
+    if (!screenReader || findOpen) {
+      outputRef.current = null
+      return
+    }
     let previous: string[] = []
     let timer: ReturnType<typeof setTimeout> | undefined
     const announce = () => {
@@ -172,7 +229,7 @@ export function useGhosttyTerminal(
       const term = termRef.current
       if (!term) return
       const lines = visibleLines(term)
-      setAnnouncement(newLines(previous, lines).join('\n'))
+      setOutputAnnouncement(newLines(previous, lines).join('\n'))
       previous = lines
     }
     outputRef.current = () => {
@@ -182,9 +239,49 @@ export function useGhosttyTerminal(
     return () => {
       clearTimeout(timer)
       outputRef.current = null
-      setAnnouncement('')
+      setOutputAnnouncement('')
     }
-  }, [screenReader])
+  }, [screenReader, findOpen])
+
+  const applyMatches = useCallback((query: string, prefer: 'first' | 'next' | 'previous') => {
+    const term = termRef.current
+    const nextMatches = term ? findMatches(bufferLines(term), query) : []
+    setMatches(nextMatches)
+    setActiveIndex((current) => {
+      if (nextMatches.length === 0) {
+        term?.clearSelection()
+        return -1
+      }
+      const index =
+        prefer === 'first' ? 0 : stepMatch(nextMatches.length, current, prefer === 'next' ? 1 : -1)
+      const match = nextMatches[index]
+      if (term && match) revealMatch(term, match)
+      return index
+    })
+  }, [])
+
+  const setQuery = useCallback(
+    (query: string) => {
+      setFindQuery(query)
+      applyMatches(query, 'first')
+    },
+    [applyMatches],
+  )
+
+  const findNext = useCallback(() => applyMatches(findQuery, 'next'), [applyMatches, findQuery])
+  const findPrevious = useCallback(
+    () => applyMatches(findQuery, 'previous'),
+    [applyMatches, findQuery],
+  )
+
+  const closeFind = useCallback(() => {
+    setFindOpen(false)
+    setFindQuery('')
+    setMatches([])
+    setActiveIndex(-1)
+    termRef.current?.clearSelection()
+    termRef.current?.focus()
+  }, [])
 
   const send = useCallback(
     (data: string) => {
@@ -196,7 +293,19 @@ export function useGhosttyTerminal(
   const reconnect = useCallback(() => setGeneration((n) => n + 1), [])
 
   const background = appearance.theme.background ?? ''
-  return { mount, session, announcement, screenReader, background, send, reconnect }
+  const findResult = findStatus(matches.length, activeIndex, findQuery)
+  const announcement = screenReader && findOpen ? findResult.announcement : outputAnnouncement
+  const find: TerminalFind = {
+    open: findOpen,
+    query: findQuery,
+    status: findResult.label,
+    openFind,
+    closeFind,
+    setQuery,
+    findNext,
+    findPrevious,
+  }
+  return { mount, session, announcement, screenReader, background, find, send, reconnect }
 }
 
 /**

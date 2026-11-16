@@ -39,6 +39,14 @@ describe('keyAction', () => {
       keyAction(key({ code: 'KeyV', ctrlKey: true, shiftKey: true, altKey: true }), false),
     ).toBeNull()
   })
+
+  it('opens find on Ctrl+F everywhere and Cmd+F on a Mac, without taking Ctrl+Shift+F', () => {
+    expect(keyAction(key({ code: 'KeyF', ctrlKey: true }), false)).toBe('find')
+    expect(keyAction(key({ code: 'KeyF', ctrlKey: true }), true)).toBe('find')
+    expect(keyAction(key({ code: 'KeyF', metaKey: true }), true)).toBe('find')
+    expect(keyAction(key({ code: 'KeyF', metaKey: true }), false)).toBeNull()
+    expect(keyAction(key({ code: 'KeyF', ctrlKey: true, shiftKey: true }), false)).toBeNull()
+  })
 })
 
 describe('wheelLines', () => {
