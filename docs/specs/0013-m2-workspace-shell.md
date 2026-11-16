@@ -18,7 +18,6 @@ Answered by the owner on 2026-11-16:
 | e | M2 exit | 5 days using only Maru for terminals and agent runs, with no separate terminal app. Target: end of December 2026. |
 | f | Rail tabs | Activity, Runs, Memory, as in the mock. Subagents becomes a section of Activity. Library moves to the chat pane's header menu. |
 
-
 ## Goal
 
 Turn the Desktop window from a fixed sidebar, conversation, and rail into a workspace where the chat, terminals, runs, and web pages sit side by side in tiled panes, and any of them can move to its own window. It should be the app the owner opens every day for agent work.
