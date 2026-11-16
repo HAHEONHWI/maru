@@ -1,4 +1,4 @@
-export type KeyAction = 'back-tab' | 'copy' | 'paste'
+export type KeyAction = 'back-tab' | 'copy' | 'paste' | 'find'
 
 type KeyFields = Pick<
   KeyboardEvent,
@@ -13,6 +13,9 @@ export function keyAction(event: KeyFields, mac: boolean): KeyAction | null {
   const only = (ctrl: boolean, shift: boolean, meta: boolean) =>
     event.ctrlKey === ctrl && event.shiftKey === shift && event.metaKey === meta && !event.altKey
   if (event.key === 'Tab' && only(false, true, false)) return 'back-tab'
+  if (event.code === 'KeyF' && (only(true, false, false) || (mac && only(false, false, true)))) {
+    return 'find'
+  }
   if (event.code === 'KeyC' && (only(true, true, false) || (mac && only(false, false, true)))) {
     return 'copy'
   }
