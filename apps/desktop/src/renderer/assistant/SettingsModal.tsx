@@ -4,7 +4,7 @@ import * as Tabs from '@radix-ui/react-tabs'
 import { useState, useSyncExternalStore } from 'react'
 import type { MaruBridge } from '../../shared/bridge'
 import { CleanupSettings } from '../runs/CleanupSettings'
-import { RunsSettings } from '../runs/RunsSettings'
+import { WorkspacesSettings } from '../runs/WorkspacesSettings'
 import '../runs/runs.css'
 import { Icon } from './icons'
 import { ACCENTS, appearanceStore, isHexColor, type ThemePreference } from './settings'
@@ -31,7 +31,7 @@ const SECTIONS: {
   { id: 'general', label: 'General', icon: 'settings' },
   { id: 'connection', label: 'Connection', icon: 'globe' },
   { id: 'briefings', label: 'Briefings', icon: 'clock' },
-  { id: 'runs', label: 'Runs', icon: 'terminal' },
+  { id: 'workspaces', label: 'Workspaces', icon: 'terminal' },
   { id: 'cleanup', label: 'Cleanup', icon: 'tool' },
   { id: 'usage', label: 'Usage', icon: 'usage' },
 ]
@@ -222,7 +222,7 @@ export function SettingsModal({ section, versions, connection, onSectionChange, 
                   {candidate.id === 'general' && <General versions={versions} />}
                   {candidate.id === 'connection' && <ConnectionSettings api={connection} />}
                   {candidate.id === 'briefings' && <BriefingsSettings />}
-                  {candidate.id === 'runs' && <RunsSettings />}
+                  {candidate.id === 'workspaces' && <WorkspacesSettings />}
                   {candidate.id === 'cleanup' && <CleanupSettings />}
                   {candidate.id === 'usage' && <Usage />}
                 </Tabs.Content>

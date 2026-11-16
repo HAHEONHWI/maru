@@ -6,7 +6,7 @@ import {
   type CleanupPlan,
   type CleanupSettings,
 } from '../../shared/cleanup'
-import type { RunsSettingsStore } from '../runs/settings'
+import type { WorkspacesStore } from '../runs/settings'
 import { expandHome } from '../runs/source'
 import { createTmux } from '../runs/tmux'
 import { applyCleanup } from './apply'
@@ -16,7 +16,7 @@ import type { CleanupSettingsStore } from './settings'
 export interface CleanupIpcDeps {
   readonly ipcMain: Pick<IpcMain, 'handle' | 'removeHandler'>
   readonly cleanupSettings: CleanupSettingsStore
-  readonly runsSettings: RunsSettingsStore
+  readonly workspaces: WorkspacesStore
   readonly userData: string
 }
 
@@ -52,17 +52,18 @@ export function registerCleanupIpc({
   })
 
   handle(CLEANUP_CHANNEL.scan, async (): Promise<CleanupPlan> => {
-    const [cleanup, runs] = await Promise.all([
+    const [cleanup, workspaces] = await Promise.all([
       deps.cleanupSettings.load(),
-      deps.runsSettings.load(),
+      deps.workspaces.load(),
     ])
-    const runsRoot = expandHome(runs.settings.root)
+    const local = workspaces.settings.local
+    const runsRoot = expandHome(local.root)
     const tmux = createTmux()
     const plan = await scanCleanup({
       runsRoot,
       worktreeRoots: cleanup.worktreeRoots.map((root) => expandHome(root)),
       settings: cleanup,
-      tmuxSession: runs.settings.session,
+      tmuxSession: local.session,
       listTmuxWindows: async (session) => {
         const listed = await tmux(['list-windows', '-t', `=${session}`, '-F', '#{window_name}'])
         return listed.ok ? listed.stdout.split('\n').filter(Boolean) : []
@@ -78,10 +79,10 @@ export function registerCleanupIpc({
     if (!Array.isArray(rawIds) || !rawIds.every((id) => typeof id === 'string')) {
       return { ok: false, reason: 'Invalid selection.' }
     }
-    const runs = await deps.runsSettings.load()
+    const workspaces = await deps.workspaces.load()
     const tmux = createTmux()
     const result = await applyCleanup(lastPlan, rawToken, rawIds, {
-      tmuxSession: runs.settings.session,
+      tmuxSession: workspaces.settings.local.session,
       killTmuxWindow: async (session, windowName) => {
         const killed = await tmux(['kill-window', '-t', `=${session}:=${windowName}`])
         return killed.ok
@@ -103,7 +104,7 @@ export function registerCleanupIpc({
 /** Starts optional auto-clean on an interval. Never deletes refused items. */
 export function startCleanupScheduler(deps: {
   readonly cleanupSettings: CleanupSettingsStore
-  readonly runsSettings: RunsSettingsStore
+  readonly workspaces: WorkspacesStore
   readonly onRan?: (plan: CleanupPlan, result: CleanupApplyResult | null) => void
 }): () => void {
   let timer: ReturnType<typeof setTimeout> | null = null
@@ -116,18 +117,19 @@ export function startCleanupScheduler(deps: {
       timer = setTimeout(() => void tick(), 60 * 60 * 1000)
       return
     }
-    const runs = await deps.runsSettings.load()
+    const workspaces = await deps.workspaces.load()
+    const local = workspaces.settings.local
     const plan = await scanCleanup({
-      runsRoot: expandHome(runs.settings.root),
+      runsRoot: expandHome(local.root),
       worktreeRoots: settings.worktreeRoots.map((root) => expandHome(root)),
       settings,
-      tmuxSession: runs.settings.session,
+      tmuxSession: local.session,
     })
     let result: CleanupApplyResult | null = null
     if (plan.reclaimableBytes >= settings.autoMinBytes) {
       const ids = plan.items.filter((item) => item.refuse === null).map((item) => item.id)
       result = await applyCleanup(plan, plan.scannedAt, ids, {
-        tmuxSession: runs.settings.session,
+        tmuxSession: local.session,
       })
     }
     deps.onRan?.(plan, result)

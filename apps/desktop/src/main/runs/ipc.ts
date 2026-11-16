@@ -1,38 +1,96 @@
 import type { BrowserWindow, Clipboard, IpcMain, IpcMainEvent, IpcMainInvokeEvent } from 'electron'
 import {
   INPUT_MAX_BYTES,
-  parseRunId,
-  parseRunsSettings,
+  LOCAL_LOCATION,
+  PROMPT_MAX_CHARS,
   RUNS_CHANNEL,
   SCROLL_MAX_LINES,
+  TERMINAL_SESSION,
   TERMINAL_SIZE,
+  parseAbsolutePath,
+  parseLocationId,
+  parseSessionKey,
+  parseWorkspacesSettings,
+  sessionKey,
+  sshLocation,
   type AttachResult,
+  type LaunchResult,
+  type LocatedRun,
+  type LocationCapabilities,
+  type LocationId,
+  type LocationListing,
+  type NodeStatus,
+  type OpenTerminalResult,
+  type PlaceSettings,
   type RunControl,
-  type RunId,
+  type RunEngine,
+  type RunSummary,
   type RunsListing,
-  type RunsSettings,
   type SaveSettingsResult,
+  type SessionKey,
+  type SessionRef,
   type StopResult,
+  type TerminalSummary,
+  type WorkspacesSettings,
+  type WorkspacesSettingsView,
 } from '../../shared/runs'
-import { createAttachments, type RunSink, type SpawnPty, type TermSize } from './attachments'
+import {
+  createAttachments,
+  ptyEnv,
+  type RunSink,
+  type SpawnPty,
+  type TermSize,
+} from './attachments'
 import type { RunsAudit } from './audit'
-import type { RunsSettingsStore } from './settings'
+import { byStart } from './discovery'
+import { createPlainTerminals } from './plain-terminals'
+import type { StoredWorkspaces, WorkspacesStore } from './settings'
 import { expandHome, RunsSourceError, type RunsSource } from './source'
 import { createStopper } from './stop'
 import { watchRunsRoot } from './watch'
+import {
+  ENGINES,
+  launch,
+  listTerminals,
+  newTerminalId,
+  openTerminalScript,
+  parseOpenTerminal,
+  probe,
+  terminalKey,
+} from './workspace'
 
 const COPY_MAX_CHARS = 1024 * 1024
+const NEW_TERMINAL_SIZE: TermSize = { cols: 80, rows: 24 }
 
 export interface RunsIpcDeps {
   readonly ipcMain: Pick<IpcMain, 'handle' | 'on' | 'removeHandler' | 'removeListener'>
   readonly clipboard: Pick<Clipboard, 'writeText' | 'readText'>
-  readonly settings: RunsSettingsStore
-  readonly createSource: (settings: RunsSettings) => RunsSource
+  readonly settings: WorkspacesStore
+  /** One source per location, this computer first. */
+  readonly createSources: (settings: WorkspacesSettings) => RunsSource[]
   readonly spawnPty: SpawnPty
   readonly audit: RunsAudit
+  /** With the login PATH already in place. */
   readonly env: NodeJS.ProcessEnv
   readonly pid: number
+  readonly nodeStatus: () => Promise<NodeStatus>
+  /** Settles once `env` holds the login PATH; every call waits for it. */
+  readonly ready?: Promise<unknown>
   readonly stopGraceMs?: number
+}
+
+interface Registry {
+  readonly settings: WorkspacesSettings
+  readonly sources: ReadonlyMap<LocationId, RunsSource>
+}
+
+function placeOf(settings: WorkspacesSettings, location: LocationId): PlaceSettings | null {
+  if (location === LOCAL_LOCATION) return settings.local
+  return settings.remotes.find((remote) => sshLocation(remote.host) === location) ?? null
+}
+
+function parseEngine(raw: unknown): RunEngine | null {
+  return typeof raw === 'string' && Object.hasOwn(ENGINES, raw) ? (raw as RunEngine) : null
 }
 
 function parseCells(raw: unknown): number | null {
@@ -78,7 +136,7 @@ function parseScroll(raw: unknown): number | null {
 
 /**
  * Only the window's own top-level frame may call the runs bridge, because
- * typing into a run is running commands as the user (spec 0005).
+ * typing into a run or a terminal is running commands as the user (spec 0005).
  */
 export function registerRunsIpc({
   window,
@@ -90,31 +148,32 @@ export function registerRunsIpc({
   const { ipcMain } = deps
   const contents = window.webContents
   const attachments = createAttachments(deps)
+  const plain = createPlainTerminals({ spawnPty: deps.spawnPty, env: () => ptyEnv(deps.env) })
   const stop = createStopper({ audit: deps.audit, graceMs: deps.stopGraceMs })
   let stopWatch: (() => void) | null = null
   const notifyChanged = () => {
     if (!contents.isDestroyed()) contents.send(RUNS_CHANNEL.changed)
   }
-  const useSource = (source: RunsSource, settings: RunsSettings) => {
-    void attachments.reapStaleViewers(source.tmux)
+
+  function build(settings: WorkspacesSettings): Registry {
+    const sources = new Map(deps.createSources(settings).map((s) => [s.location.id, s] as const))
+    for (const source of sources.values()) void attachments.reapStaleViewers(source.tmux)
     stopWatch?.()
-    stopWatch = null
-    if (settings.kind === 'local') {
-      stopWatch = watchRunsRoot(expandHome(settings.root), notifyChanged)
-    }
-    return source
+    stopWatch = watchRunsRoot(expandHome(settings.local.root), notifyChanged)
+    return { settings, sources }
   }
-  let current: Promise<RunsSource> = deps.settings.load().then((view) => {
-    const source = deps.createSource(view.settings)
-    return useSource(source, view.settings)
-  })
+
+  let registry: Promise<Registry> = Promise.resolve(deps.ready)
+    .then(() => deps.settings.load())
+    .then((stored) => build(stored.settings))
+
   const sink: RunSink = {
     id: contents.id,
-    data: (runId, data) => {
-      if (!contents.isDestroyed()) contents.send(RUNS_CHANNEL.data, runId, data)
+    data: (key, data) => {
+      if (!contents.isDestroyed()) contents.send(RUNS_CHANNEL.data, key, data)
     },
-    status: (runId, status) => {
-      if (!contents.isDestroyed()) contents.send(RUNS_CHANNEL.status, runId, status)
+    status: (key, status) => {
+      if (!contents.isDestroyed()) contents.send(RUNS_CHANNEL.status, key, status)
     },
   }
 
@@ -140,91 +199,264 @@ export function registerRunsIpc({
     listeners.push([channel, listener])
   }
 
-  function requireRunId(raw: unknown): RunId {
-    const id = parseRunId(raw)
-    if (!id) throw new Error('Invalid run id')
-    return id
+  function requireKey(raw: unknown): { key: SessionKey; ref: SessionRef } {
+    const ref = parseSessionKey(raw)
+    if (!ref) throw new Error('Invalid session key')
+    return { key: sessionKey(ref), ref }
+  }
+
+  function requireLocation(raw: unknown): LocationId {
+    const location = parseLocationId(raw)
+    if (!location) throw new Error('Invalid location')
+    return location
+  }
+
+  async function sourceFor(location: LocationId): Promise<RunsSource> {
+    const source = (await registry).sources.get(location)
+    if (!source) throw new RunsSourceError('That location is no longer in Settings → Workspaces.')
+    return source
+  }
+
+  function view(stored: StoredWorkspaces, sources: Iterable<RunsSource>): WorkspacesSettingsView {
+    return {
+      settings: stored.settings,
+      locations: [...sources].map((source) => source.location),
+      recentFolders: stored.recentFolders,
+      fromEnv: stored.fromEnv,
+    }
+  }
+
+  async function listLocation(source: RunsSource) {
+    const located = (summary: RunSummary): LocatedRun => ({
+      ...summary,
+      location: source.location.id,
+      key: sessionKey({ kind: 'run', location: source.location.id, id: summary.id }),
+    })
+    try {
+      const [{ records, problem }, terminals] = await Promise.all([
+        source.list(),
+        listTerminals(source),
+      ])
+      const listing: LocationListing = { ...source.location, problem }
+      return { listing, runs: records.map((r) => located(r.summary)), terminals }
+    } catch (error) {
+      const problem = problemOf(error, 'Could not read the runs.')
+      return { listing: { ...source.location, problem }, runs: [], terminals: [] }
+    }
   }
 
   handle(RUNS_CHANNEL.list, async (): Promise<RunsListing> => {
-    const source = await current
-    const label = { kind: source.kind, label: source.label }
-    try {
-      const { records, problem } = await source.list()
-      return { source: label, runs: records.map((record) => record.summary), problem }
-    } catch (error) {
-      return { source: label, runs: [], problem: problemOf(error, 'Could not read the runs.') }
+    const { sources } = await registry
+    const parts = await Promise.all([...sources.values()].map(listLocation))
+    const terminals: TerminalSummary[] = [...parts.flatMap((p) => p.terminals), ...plain.list()]
+    return {
+      locations: parts.map((p) => p.listing),
+      runs: parts.flatMap((p) => p.runs).sort(byStart),
+      terminals: terminals.filter((t) => sources.has(t.location)),
     }
   })
 
-  handle(RUNS_CHANNEL.attach, async (rawId, rawCols, rawRows): Promise<AttachResult> => {
-    const id = requireRunId(rawId)
+  async function attachTerminal(
+    key: SessionKey,
+    ref: SessionRef,
+    size: TermSize,
+  ): Promise<AttachResult> {
+    if (plain.attach(sink, key)) return { kind: 'live', control: 'control' }
+    const source = await sourceFor(ref.location)
+    const target = { session: TERMINAL_SESSION, window: ref.id }
+    try {
+      const control = await attachments.attach(sink, key, target, size, source, 'control')
+      return { kind: 'live', control }
+    } catch {
+      return { kind: 'error', reason: 'This terminal has ended.' }
+    }
+  }
+
+  handle(RUNS_CHANNEL.attach, async (rawKey, rawCols, rawRows): Promise<AttachResult> => {
+    const { key, ref } = requireKey(rawKey)
     const size = parseSize(rawCols, rawRows)
     if (!size) throw new Error('Invalid terminal size')
-    const source = await current
     try {
-      const run = await source.find(id)
+      if (ref.kind === 'term') return await attachTerminal(key, ref, size)
+      const source = await sourceFor(ref.location)
+      const run = await source.find(ref.id)
       if (!run) return { kind: 'error', reason: 'This run no longer exists.' }
       if (run.target && run.summary.live) {
-        const control = await attachments.attach(sink, id, run.target, size, source)
+        const control = await attachments.attach(sink, key, run.target, size, source)
         return { kind: 'live', control }
       }
       return { kind: 'log', text: await source.readLog(run) }
     } catch (error) {
       return {
         kind: 'error',
-        reason: problemOf(error, 'Could not attach to the run’s tmux window.'),
+        reason: problemOf(error, 'Could not attach to the tmux window.'),
       }
     }
   })
 
-  handle(RUNS_CHANNEL.control, async (rawId, rawControl): Promise<RunControl> => {
-    const id = requireRunId(rawId)
+  handle(RUNS_CHANNEL.control, async (rawKey, rawControl): Promise<RunControl> => {
+    const { key } = requireKey(rawKey)
     const control = parseControl(rawControl)
     if (!control) throw new Error('Invalid control')
-    return attachments.setControl(id, control)
+    if (plain.has(key)) return 'control'
+    return attachments.setControl(key, control)
   })
 
-  handle(RUNS_CHANNEL.settings, () => deps.settings.load())
+  handle(RUNS_CHANNEL.settings, async (): Promise<WorkspacesSettingsView> => {
+    const stored = await deps.settings.load()
+    return view(stored, (await registry).sources.values())
+  })
 
   handle(RUNS_CHANNEL.saveSettings, async (raw): Promise<SaveSettingsResult> => {
-    const settings = parseRunsSettings(raw)
+    const settings = parseWorkspacesSettings(raw)
     if (typeof settings === 'string') return { ok: false, reason: settings }
-    const view = await deps.settings.save(settings)
-    attachments.dispose('disconnected')
-    current = Promise.resolve(useSource(deps.createSource(settings), settings))
+    const before = (await registry).settings
+    const stored = await deps.settings.save(settings)
+    const next = build(settings)
+    const changed = (location: LocationId) =>
+      JSON.stringify(placeOf(before, location)) !== JSON.stringify(placeOf(settings, location))
+    attachments.disposeWhere((key) => {
+      const ref = parseSessionKey(key)
+      return ref !== null && changed(ref.location)
+    }, 'disconnected')
+    plain.closeWhere((terminal) => !next.sources.has(terminal.location))
+    registry = Promise.resolve(next)
     notifyChanged()
-    return { ok: true, view }
+    return { ok: true, view: view(stored, next.sources.values()) }
   })
 
-  on(RUNS_CHANNEL.detach, (rawId) => {
-    const id = parseRunId(rawId)
-    if (id) attachments.detach(sink.id, id)
-  })
-
-  on(RUNS_CHANNEL.input, (rawId, rawData) => {
-    const id = parseRunId(rawId)
-    const data = parseInput(rawData)
-    if (id && data !== null) attachments.input(id, data)
-  })
-
-  on(RUNS_CHANNEL.resize, (rawId, rawCols, rawRows) => {
-    const id = parseRunId(rawId)
-    const size = parseSize(rawCols, rawRows)
-    if (id && size) attachments.resize(id, size)
-  })
-
-  on(RUNS_CHANNEL.scroll, (rawId, rawLines) => {
-    const id = parseRunId(rawId)
-    const lines = parseScroll(rawLines)
-    if (id && lines !== null) void attachments.scroll(id, lines)
-  })
-
-  handle(RUNS_CHANNEL.stop, async (rawId): Promise<StopResult> => {
-    const id = requireRunId(rawId)
-    const source = await current
+  handle(RUNS_CHANNEL.capabilities, async (rawLocation): Promise<LocationCapabilities> => {
+    const location = requireLocation(rawLocation)
     try {
-      const run = await source.find(id)
+      return await probe(await sourceFor(location))
+    } catch (error) {
+      const problem = problemOf(error, 'Could not check that location.')
+      return { location, tmux: false, engines: { 'claude-code': false, cursor: false }, problem }
+    }
+  })
+
+  handle(RUNS_CHANNEL.openTerminal, async (raw): Promise<OpenTerminalResult> => {
+    const input = (raw ?? {}) as Record<string, unknown>
+    const location = requireLocation(input.location)
+    const folder = parseAbsolutePath(input.folder)
+    if (!folder) return { ok: false, reason: 'Enter a folder that starts with / or ~.' }
+    try {
+      const source = await sourceFor(location)
+      const id = newTerminalId()
+      const result = await source.exec('sh -s', openTerminalScript(id, folder))
+      if (!result.ok) return { ok: false, reason: result.problem }
+      const opened = parseOpenTerminal(result.stdout)
+      let terminal: TerminalSummary
+      if (opened.ok) {
+        const name = opened.cwd.split('/').pop() || opened.cwd
+        const key = terminalKey(source, id)
+        terminal = { key, location, name, cwd: opened.cwd, persistent: true }
+      } else if (opened.missing === 'tmux') {
+        terminal = plain.open(source, folder, NEW_TERMINAL_SIZE)
+      } else {
+        const reason =
+          opened.missing === 'folder'
+            ? `That folder does not exist on ${source.location.label}.`
+            : `tmux on ${source.location.label} could not open a terminal.`
+        return { ok: false, reason }
+      }
+      void deps.settings
+        .remember(location, folder)
+        .catch((error: unknown) => console.error('runs:', error))
+      void deps.audit({
+        action: 'open-terminal',
+        key: terminal.key,
+        detail: { persistent: terminal.persistent },
+      })
+      return { ok: true, terminal }
+    } catch (error) {
+      return { ok: false, reason: problemOf(error, 'Could not open a terminal.') }
+    }
+  })
+
+  handle(RUNS_CHANNEL.closeTerminal, async (rawKey): Promise<StopResult> => {
+    const { key, ref } = requireKey(rawKey)
+    if (ref.kind !== 'term') throw new Error('Not a terminal')
+    void deps.audit({ action: 'close-terminal', key, detail: {} })
+    if (plain.close(key)) return { ok: true }
+    try {
+      const source = await sourceFor(ref.location)
+      attachments.disposeWhere((k) => k === key, 'disconnected')
+      const result = await source.tmux(['kill-window', '-t', `=${TERMINAL_SESSION}:=${ref.id}`])
+      return result.ok ? { ok: true } : { ok: false, reason: 'This terminal has already ended.' }
+    } catch (error) {
+      return { ok: false, reason: problemOf(error, 'Could not close the terminal.') }
+    }
+  })
+
+  handle(RUNS_CHANNEL.launch, async (raw): Promise<LaunchResult> => {
+    const input = (raw ?? {}) as Record<string, unknown>
+    const location = requireLocation(input.location)
+    const engine = parseEngine(input.engine)
+    if (!engine) throw new Error('Invalid engine')
+    const folder = parseAbsolutePath(input.folder)
+    if (!folder) return { ok: false, reason: 'Enter a folder that starts with / or ~.' }
+    const prompt = typeof input.prompt === 'string' ? input.prompt.trim() : ''
+    if (prompt === '') return { ok: false, reason: 'Write what the run should do.' }
+    if (prompt.length > PROMPT_MAX_CHARS) return { ok: false, reason: 'The prompt is too long.' }
+    try {
+      const { settings } = await registry
+      const source = await sourceFor(location)
+      const place = placeOf(settings, location)
+      if (!place) return { ok: false, reason: 'That location is no longer configured.' }
+      const outcome = await launch(source, place, { engine, folder, prompt })
+      if (!outcome.ok) return outcome
+      const key = sessionKey({ kind: 'run', location, id: outcome.id })
+      void deps.settings
+        .remember(location, folder)
+        .catch((error: unknown) => console.error('runs:', error))
+      void deps.audit({ action: 'launch', key, detail: { engine } })
+      return { ok: true, key }
+    } catch (error) {
+      return { ok: false, reason: problemOf(error, 'Could not start the run.') }
+    }
+  })
+
+  handle(RUNS_CHANNEL.nodeStatus, () => deps.nodeStatus())
+
+  on(RUNS_CHANNEL.detach, (rawKey) => {
+    const ref = parseSessionKey(rawKey)
+    if (!ref) return
+    const key = sessionKey(ref)
+    if (plain.has(key)) plain.detach(sink.id, key)
+    else attachments.detach(sink.id, key)
+  })
+
+  on(RUNS_CHANNEL.input, (rawKey, rawData) => {
+    const ref = parseSessionKey(rawKey)
+    const data = parseInput(rawData)
+    if (!ref || data === null) return
+    const key = sessionKey(ref)
+    if (plain.has(key)) plain.input(key, data)
+    else attachments.input(key, data)
+  })
+
+  on(RUNS_CHANNEL.resize, (rawKey, rawCols, rawRows) => {
+    const ref = parseSessionKey(rawKey)
+    const size = parseSize(rawCols, rawRows)
+    if (!ref || !size) return
+    const key = sessionKey(ref)
+    if (plain.has(key)) plain.resize(key, size)
+    else attachments.resize(key, size)
+  })
+
+  on(RUNS_CHANNEL.scroll, (rawKey, rawLines) => {
+    const ref = parseSessionKey(rawKey)
+    const lines = parseScroll(rawLines)
+    if (ref && lines !== null) void attachments.scroll(sessionKey(ref), lines)
+  })
+
+  handle(RUNS_CHANNEL.stop, async (rawKey): Promise<StopResult> => {
+    const { ref } = requireKey(rawKey)
+    if (ref.kind !== 'run') throw new Error('Not a run')
+    try {
+      const source = await sourceFor(ref.location)
+      const run = await source.find(ref.id)
       return run ? await stop(source, run) : { ok: false, reason: 'This run no longer exists.' }
     } catch (error) {
       return { ok: false, reason: problemOf(error, 'Could not stop the run.') }
@@ -240,7 +472,10 @@ export function registerRunsIpc({
 
   // A reload drops the page without unmounting it, so its subscriptions go too.
   const onNavigate = (details: { isMainFrame: boolean; isSameDocument: boolean }) => {
-    if (details.isMainFrame && !details.isSameDocument) attachments.detachAll(sink.id)
+    if (details.isMainFrame && !details.isSameDocument) {
+      attachments.detachAll(sink.id)
+      plain.detachAll(sink.id)
+    }
   }
   contents.on('did-start-navigation', onNavigate)
 
@@ -251,6 +486,7 @@ export function registerRunsIpc({
     stopWatch?.()
     stopWatch = null
     attachments.dispose()
+    plain.dispose()
     for (const channel of handled) ipcMain.removeHandler(channel)
     for (const [channel, listener] of listeners) ipcMain.removeListener(channel, listener)
     if (!contents.isDestroyed()) contents.removeListener('did-start-navigation', onNavigate)

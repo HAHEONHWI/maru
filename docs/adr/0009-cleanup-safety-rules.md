@@ -1,4 +1,4 @@
-# 0008. Cleanup safety rules
+# 0009. Cleanup safety rules
 
 - Status: accepted
 - Date: 2026-11-16

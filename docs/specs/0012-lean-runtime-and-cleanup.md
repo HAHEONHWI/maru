@@ -2,7 +2,7 @@
 
 - 상태: draft
 - 마일스톤: M1 이후 운영 품질
-- 관련: 스펙 [0005](0005-background-runs.md), ADR [0005](../adr/0005-terminal-engine-and-run-attach.md)·[0008](../adr/0008-cleanup-safety-rules.md)
+- 관련: 스펙 [0005](0005-background-runs.md), ADR [0005](../adr/0005-terminal-engine-and-run-attach.md)·[0009](../adr/0009-cleanup-safety-rules.md)
 
 ## 목표
 
@@ -19,7 +19,7 @@ Maru 데스크톱이 기본적으로 Hermes급으로 가벼워요. 유휴·활�
 
 - 후보: `.claude/worktrees/*`, 끝난 maru-run worktree, N일 지난 끝난 런 디렉터리, 그 안의 `node_modules`/빌드 캐시, 끝난 런의 죽은 tmux 창.
 - 기본은 dry-run 목록(크기 포함). 삭제는 UI 확인 또는 CLI `--apply`.
-- 안전 규칙은 ADR 0008. 테스트가 dirty/unpushed worktree와 running run 거절을 고정해요.
+- 안전 규칙은 ADR 0009. 테스트가 dirty/unpushed worktree와 running run 거절을 고정해요.
 - Settings → Cleanup 패널과 `npm run cleanup`이 같은 엔진을 써요. 선택적 예약 자동 정리는 나이·크기 임계값을 따져요.
 
 ## 라이브 가시성

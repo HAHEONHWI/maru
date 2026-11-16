@@ -5,11 +5,12 @@ import type { ConnectionState } from '../shared/assistant'
 import { gatewayUrlError, type TestResult } from '../shared/connection'
 import { describeProblem } from '../shared/problems'
 import { registerCleanupIpc, startCleanupScheduler, createCleanupSettingsStore } from './cleanup'
-import { createRunsSettingsStore } from './runs/settings'
+import { createWorkspacesStore } from './runs/settings'
 import { registerRuns } from './runs'
 import { registerAgentAppearanceIpc } from './agent-appearance/ipc'
 import { createAgentAppearanceStore } from './agent-appearance/store'
 import { startAssistant } from './assistant/ipc'
+import type { AssistantService } from './assistant/service'
 import { startApprovals } from './approvals/connect'
 import { BUILD_COMMIT } from './build-info'
 import {
@@ -66,6 +67,7 @@ log.info(
 )
 
 let mainWindow: BrowserWindow | null = null
+let assistantService: AssistantService | null = null
 
 function createMainWindow(): void {
   const window = new BrowserWindow(mainWindowOptions(join(__dirname, '../preload/index.js')))
@@ -82,21 +84,34 @@ function createMainWindow(): void {
   })
   window.webContents.on('will-navigate', (event) => event.preventDefault())
 
-  const runsSettings = createRunsSettingsStore(join(userData, 'runs-settings.json'), process.env)
-  const disposeRuns = registerRuns(window, { settings: runsSettings })
+  const workspaces = createWorkspacesStore(
+    {
+      settings: join(userData, 'workspaces.json'),
+      legacy: join(userData, 'runs-settings.json'),
+      recent: join(userData, 'workspaces-recent.json'),
+    },
+    process.env,
+  )
+  const disposeRuns = registerRuns(window, {
+    settings: workspaces,
+    listNodes: () =>
+      assistantService
+        ? assistantService.listNodes()
+        : Promise.reject(new Error('Not connected to the Gateway')),
+  })
   const cleanupSettings = createCleanupSettingsStore(join(userData, 'cleanup-settings.json'))
   const disposeCleanup = registerCleanupIpc({
     window,
     deps: {
       ipcMain,
       cleanupSettings,
-      runsSettings,
+      workspaces,
       userData,
     },
   })
   const stopCleanupScheduler = startCleanupScheduler({
     cleanupSettings,
-    runsSettings,
+    workspaces,
     onRan: (plan, result) => {
       if (result?.ok) {
         log.info(
@@ -315,6 +330,7 @@ async function runApp(): Promise<void> {
   app.on('will-quit', stopAppearanceIpc)
   createMainWindow()
   const assistant = startAssistant(() => mainWindow, connection, devices)
+  assistantService = assistant
   app.on('before-quit', () => void assistant.close())
   const stopApprovals = startApprovals(
     () => BrowserWindow.getAllWindows()[0] ?? null,

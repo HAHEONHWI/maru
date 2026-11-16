@@ -12,7 +12,7 @@ export interface ApplyDeps {
 
 /**
  * Deletes only items that are not refused and were selected. Re-checks the
- * refuse flag from the plan so a stale UI selection cannot bypass ADR 0008.
+ * refuse flag from the plan so a stale UI selection cannot bypass ADR 0009.
  */
 export async function applyCleanup(
   plan: CleanupPlan,

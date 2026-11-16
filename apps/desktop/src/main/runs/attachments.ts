@@ -1,5 +1,5 @@
 import type { IPty } from 'node-pty'
-import type { ConnectionStatus, RunControl, RunId } from '../../shared/runs'
+import type { ConnectionStatus, RunControl, SessionKey } from '../../shared/runs'
 import type { RunsAudit } from './audit'
 import type { RunsSource } from './source'
 import { isWindowAlive, windowArg, type TmuxTarget } from './tmux-target'
@@ -9,7 +9,13 @@ export type Pty = Pick<IPty, 'onData' | 'onExit' | 'write' | 'resize' | 'kill'>
 export type SpawnPty = (
   file: string,
   args: string[],
-  options: { name: string; cols: number; rows: number; env: Record<string, string> },
+  options: {
+    name: string
+    cols: number
+    rows: number
+    env: Record<string, string>
+    cwd?: string
+  },
 ) => Pty
 
 export interface TermSize {
@@ -19,8 +25,8 @@ export interface TermSize {
 
 export interface RunSink {
   readonly id: number
-  data(runId: RunId, data: string): void
-  status(runId: RunId, status: ConnectionStatus): void
+  data(key: SessionKey, data: string): void
+  status(key: SessionKey, status: ConnectionStatus): void
 }
 
 export interface AttachmentDeps {
@@ -56,7 +62,7 @@ type Phase =
   | { readonly kind: 'closed' }
 
 interface Attachment {
-  readonly runId: RunId
+  readonly key: SessionKey
   readonly target: TmuxTarget
   readonly source: RunsSource
   control: RunControl
@@ -72,7 +78,7 @@ interface Attachment {
 /** Phases change across awaits, which TypeScript's narrowing cannot see. */
 const phaseOf = (att: Attachment): Phase => att.phase
 
-function ptyEnv(env: NodeJS.ProcessEnv): Record<string, string> {
+export function ptyEnv(env: NodeJS.ProcessEnv): Record<string, string> {
   const result: Record<string, string> = {}
   for (const [key, value] of Object.entries(env)) {
     // With $TMUX set (Maru started inside tmux), `tmux attach` refuses to nest.
@@ -83,7 +89,7 @@ function ptyEnv(env: NodeJS.ProcessEnv): Record<string, string> {
 
 /** tmux keeps each run's session; an attachment only owns the viewing client. */
 export function createAttachments(deps: AttachmentDeps) {
-  const attachments = new Map<RunId, Attachment>()
+  const attachments = new Map<SessionKey, Attachment>()
   let viewerSeq = 0
 
   const killViewer = (att: Attachment, viewer: string) =>
@@ -132,12 +138,12 @@ export function createAttachments(deps: AttachmentDeps) {
     att.flushTimer = null
     const data = att.pending
     att.pending = ''
-    if (data) for (const { sink } of att.subscribers.values()) sink.data(att.runId, data)
+    if (data) for (const { sink } of att.subscribers.values()) sink.data(att.key, data)
   }
 
   function broadcast(att: Attachment, status: ConnectionStatus): void {
     flush(att)
-    for (const { sink } of att.subscribers.values()) sink.status(att.runId, status)
+    for (const { sink } of att.subscribers.values()) sink.status(att.key, status)
   }
 
   async function connect(att: Attachment, retries: number): Promise<void> {
@@ -207,7 +213,7 @@ export function createAttachments(deps: AttachmentDeps) {
     const phase = att.phase
     if (phase.kind === 'closed') return
     att.phase = { kind: 'closed' }
-    if (attachments.get(att.runId) === att) attachments.delete(att.runId)
+    if (attachments.get(att.key) === att) attachments.delete(att.key)
     if (phase.kind === 'reconnecting' && phase.timer) clearTimeout(phase.timer)
     if (phase.kind === 'connected') {
       phase.pty.kill()
@@ -215,7 +221,7 @@ export function createAttachments(deps: AttachmentDeps) {
     }
     if (status) broadcast(att, status)
     if (att.flushTimer) clearTimeout(att.flushTimer)
-    void deps.audit({ action: 'detach', runId: att.runId, detail: { inputBytes: att.inputBytes } })
+    void deps.audit({ action: 'detach', key: att.key, detail: { inputBytes: att.inputBytes } })
   }
 
   async function redraw(att: Attachment, viewer: string): Promise<void> {
@@ -231,33 +237,37 @@ export function createAttachments(deps: AttachmentDeps) {
     else att.subscribers.set(sink.id, { sink, count: 1 })
   }
 
-  function connected(runId: RunId) {
-    const att = attachments.get(runId)
+  function connected(key: SessionKey) {
+    const att = attachments.get(key)
     return att?.phase.kind === 'connected' ? { att, phase: att.phase } : null
   }
 
   return {
-    /** Resolves to the shared attachment's control, which starts as watching. */
+    /**
+     * Resolves to the shared attachment's control. Runs start watching; a
+     * terminal is the user's own shell and starts in control.
+     */
     async attach(
       sink: RunSink,
-      runId: RunId,
+      key: SessionKey,
       target: TmuxTarget,
       size: TermSize,
       source: RunsSource,
+      control: RunControl = 'watching',
     ): Promise<RunControl> {
-      const existing = attachments.get(runId)
+      const existing = attachments.get(key)
       if (existing) {
         subscribe(existing, sink)
         await existing.ready
         if (existing.phase.kind === 'connected') void redraw(existing, existing.phase.viewer)
-        if (existing.phase.kind === 'reconnecting') sink.status(runId, 'reconnecting')
+        if (existing.phase.kind === 'reconnecting') sink.status(key, 'reconnecting')
         return existing.control
       }
       const att: Attachment = {
-        runId,
+        key,
         target,
         source,
-        control: 'watching',
+        control,
         size,
         phase: { kind: 'connecting', retries: 0 },
         subscribers: new Map(),
@@ -266,9 +276,13 @@ export function createAttachments(deps: AttachmentDeps) {
         flushTimer: null,
         ready: Promise.resolve(),
       }
-      attachments.set(runId, att)
+      attachments.set(key, att)
       subscribe(att, sink)
-      void deps.audit({ action: 'attach', runId, detail: { cols: size.cols, rows: size.rows } })
+      void deps.audit({
+        action: 'attach',
+        key,
+        detail: { cols: size.cols, rows: size.rows, control },
+      })
       att.ready = connect(att, 0).catch((error: unknown) => {
         close(att)
         throw error
@@ -277,18 +291,18 @@ export function createAttachments(deps: AttachmentDeps) {
       return att.control
     },
 
-    async setControl(runId: RunId, control: RunControl): Promise<RunControl> {
-      const att = attachments.get(runId)
+    async setControl(key: SessionKey, control: RunControl): Promise<RunControl> {
+      const att = attachments.get(key)
       if (!att) return 'watching'
       if (att.control === control) return control
       att.control = control
-      void deps.audit({ action: 'control', runId, detail: { control } })
+      void deps.audit({ action: 'control', key, detail: { control } })
       await reattach(att)
       return att.control
     },
 
-    detach(sinkId: number, runId: RunId): void {
-      const att = attachments.get(runId)
+    detach(sinkId: number, key: SessionKey): void {
+      const att = attachments.get(key)
       const subscription = att?.subscribers.get(sinkId)
       if (!att || !subscription) return
       if (--subscription.count === 0) att.subscribers.delete(sinkId)
@@ -301,22 +315,22 @@ export function createAttachments(deps: AttachmentDeps) {
       }
     },
 
-    input(runId: RunId, data: string): void {
-      const live = connected(runId)
+    input(key: SessionKey, data: string): void {
+      const live = connected(key)
       if (!live || live.att.control !== 'control') return
       live.phase.pty.write(data)
       live.att.inputBytes += Buffer.byteLength(data)
     },
 
-    resize(runId: RunId, size: TermSize): void {
-      const att = attachments.get(runId)
+    resize(key: SessionKey, size: TermSize): void {
+      const att = attachments.get(key)
       if (!att) return
       att.size = size
       if (att.phase.kind === 'connected') att.phase.pty.resize(size.cols, size.rows)
     },
 
-    async scroll(runId: RunId, lines: number): Promise<void> {
-      const live = connected(runId)
+    async scroll(key: SessionKey, lines: number): Promise<void> {
+      const live = connected(key)
       if (!live) return
       const { tmux } = live.att.source
       const pane = `=${live.phase.viewer}:`
@@ -352,6 +366,11 @@ export function createAttachments(deps: AttachmentDeps) {
     /** Closes every attachment. `status` tells the viewers why, when they stay open. */
     dispose(status?: ConnectionStatus): void {
       for (const att of [...attachments.values()]) close(att, status)
+    },
+
+    /** Closes the attachments of one location, after its settings changed. */
+    disposeWhere(match: (key: SessionKey) => boolean, status?: ConnectionStatus): void {
+      for (const att of [...attachments.values()]) if (match(att.key)) close(att, status)
     },
   }
 }
