@@ -2,7 +2,7 @@ import * as Dialog from '@radix-ui/react-dialog'
 import * as Switch from '@radix-ui/react-switch'
 import * as Tabs from '@radix-ui/react-tabs'
 import { lazy, Suspense, useState, type CSSProperties } from 'react'
-import type { Agent, AttachmentInfo, Routine, Run, Session } from '../../shared/assistant'
+import type { Agent, Routine, Run, Session } from '../../shared/assistant'
 import { ApprovalsBadge, ApprovalsSection } from '../approvals'
 import { RunsActivity } from '../runs/RunsActivity'
 import '../runs/runs.css'
@@ -10,21 +10,12 @@ import { useResolvedAppearance } from './agentAppearance'
 import { AgentAvatar } from './Avatar'
 import { useAssistant, useAssistantState, useNow, usePortalContainer } from './context'
 import { EditAgentDialog } from './EditAgentDialog'
-import {
-  formatAge,
-  formatAgo,
-  formatBytes,
-  formatDuration,
-  formatNextRun,
-  RUN_STATE_LABELS,
-  STATUS_LABELS,
-} from './format'
+import { formatAgo, formatDuration, formatNextRun, RUN_STATE_LABELS, STATUS_LABELS } from './format'
 import { Icon } from './icons'
 import {
   selectCurrentAgent,
   selectRecentSubagents,
   selectRuns,
-  selectTranscript,
   type AssistantState,
   type RailTab,
 } from './store'
@@ -43,8 +34,6 @@ const MemoryPanel = lazy(() =>
 
 const TABS: { id: RailTab; label: string }[] = [
   { id: 'activity', label: 'Activity' },
-  { id: 'library', label: 'Library' },
-  { id: 'subagents', label: 'Subagents' },
   { id: 'runs', label: 'Runs' },
   { id: 'memory', label: 'Memory' },
 ]
@@ -53,20 +42,8 @@ function isRailTab(value: string): value is RailTab {
   return TABS.some((tab) => tab.id === value)
 }
 
-type LibraryFilter = 'all' | 'media' | 'files'
-
-const LIBRARY_FILTERS: { id: LibraryFilter; label: string }[] = [
-  { id: 'all', label: 'All' },
-  { id: 'media', label: 'Media' },
-  { id: 'files', label: 'Files' },
-]
-
 const RECENT_RUNS = 6
 const RECENT_SUBAGENTS = 6
-
-function isMedia(attachment: AttachmentInfo): boolean {
-  return /^(image|video|audio)\//.test(attachment.mimeType)
-}
 
 function RunRow({ run, session, now }: { run: Run; session: Session | undefined; now: number }) {
   const elapsed = (run.endedAt ?? now) - run.startedAt
@@ -334,58 +311,6 @@ function Activity({
   )
 }
 
-function Library({ state, now }: { state: AssistantState; now: number }) {
-  const [filter, setFilter] = useState<LibraryFilter>('all')
-  const transcript = selectTranscript(state)
-  const attachments = (transcript?.status === 'ready' ? transcript.messages : []).flatMap(
-    (message) =>
-      message.attachments.map((attachment, index) => ({
-        key: `${message.id}-${index}`,
-        attachment,
-        timestamp: message.timestamp,
-      })),
-  )
-  const shown = attachments.filter(
-    ({ attachment }) => filter === 'all' || (filter === 'media') === isMedia(attachment),
-  )
-  return (
-    <div className="rail-cards">
-      <div className="filter-chips" role="group" aria-label="Filter files">
-        {LIBRARY_FILTERS.map((option) => (
-          <button
-            key={option.id}
-            type="button"
-            className="filter-chip"
-            aria-pressed={filter === option.id}
-            onClick={() => setFilter(option.id)}
-          >
-            {option.label}
-          </button>
-        ))}
-      </div>
-      {shown.length === 0 ? (
-        <p className="rail-empty">Files shared in this chat show up here.</p>
-      ) : (
-        <ul className="library-list">
-          {shown.map(({ key, attachment, timestamp }) => (
-            <li key={key} className="library-row">
-              <span className="library-icon">
-                <Icon name={isMedia(attachment) ? 'image' : 'file'} size={16} />
-              </span>
-              <span className="library-row-text">
-                <span className="library-row-title">{attachment.name}</span>
-                <span className="library-row-detail">
-                  {formatBytes(attachment.size)} · {formatAge(timestamp, now)}
-                </span>
-              </span>
-            </li>
-          ))}
-        </ul>
-      )}
-    </div>
-  )
-}
-
 function RailAgentHeader({ agent }: { agent: Agent }) {
   const appearance = useResolvedAppearance(agent.id, agent.name)
   const [editing, setEditing] = useState(false)
@@ -439,10 +364,12 @@ export function RightRail({
   const briefings = state.view?.kind === 'briefings'
 
   const open = state.rail.open
+  const tab = isRailTab(state.rail.tab) ? state.rail.tab : 'activity'
   const tabIndex = Math.max(
     0,
-    TABS.findIndex((tab) => tab.id === state.rail.tab),
+    TABS.findIndex((candidate) => candidate.id === tab),
   )
+  const childOpen = state.rail.child != null
 
   return (
     <aside
@@ -482,53 +409,55 @@ export function RightRail({
           onClick={() => store.dispatch({ type: 'rail-open', open: false })}
         />
       </header>
-      <Tabs.Root
-        className="rail-tabs"
-        value={state.rail.tab}
-        onValueChange={(tab) => isRailTab(tab) && store.dispatch({ type: 'rail-tab', tab })}
-      >
-        <Tabs.List
-          className="tabs"
-          aria-label="Activity, library, subagents, runs, and memory"
-          style={
-            {
-              '--tab-count': TABS.length,
-              '--tab-index': tabIndex,
-            } as CSSProperties
+      {childOpen ? (
+        <div className="rail-panel">
+          <SubagentsPanel />
+        </div>
+      ) : (
+        <Tabs.Root
+          className="rail-tabs"
+          value={tab}
+          onValueChange={(next) =>
+            isRailTab(next) && store.dispatch({ type: 'rail-tab', tab: next })
           }
         >
-          {TABS.map((tab) => (
-            <Tabs.Trigger key={tab.id} value={tab.id} className="tab">
-              {tab.label}
-              {tab.id === 'activity' && hasApprovals && <ApprovalsBadge />}
-            </Tabs.Trigger>
-          ))}
-        </Tabs.List>
-        <Tabs.Content value="activity" className="rail-scroll">
-          <Activity
-            state={state}
-            agentId={agent?.id ?? null}
-            now={now}
-            onOpenRuns={() => store.dispatch({ type: 'rail-tab', tab: 'runs' })}
-          />
-        </Tabs.Content>
-        <Tabs.Content value="library" className="rail-scroll">
-          <Library state={state} now={now} />
-        </Tabs.Content>
-        <Tabs.Content value="subagents" className="rail-panel">
-          <SubagentsPanel />
-        </Tabs.Content>
-        <Tabs.Content value="runs" className="rail-panel">
-          <Suspense fallback={<p className="runs-note">Loading runs…</p>}>
-            <RunsPanel />
-          </Suspense>
-        </Tabs.Content>
-        <Tabs.Content value="memory" className="rail-scroll">
-          <Suspense fallback={<p className="runs-note">Loading memory…</p>}>
-            <MemoryPanel />
-          </Suspense>
-        </Tabs.Content>
-      </Tabs.Root>
+          <Tabs.List
+            className="tabs"
+            aria-label="Activity, runs, and memory"
+            style={
+              {
+                '--tab-count': TABS.length,
+                '--tab-index': tabIndex,
+              } as CSSProperties
+            }
+          >
+            {TABS.map((candidate) => (
+              <Tabs.Trigger key={candidate.id} value={candidate.id} className="tab">
+                {candidate.label}
+                {candidate.id === 'activity' && hasApprovals && <ApprovalsBadge />}
+              </Tabs.Trigger>
+            ))}
+          </Tabs.List>
+          <Tabs.Content value="activity" className="rail-scroll">
+            <Activity
+              state={state}
+              agentId={agent?.id ?? null}
+              now={now}
+              onOpenRuns={() => store.dispatch({ type: 'rail-tab', tab: 'runs' })}
+            />
+          </Tabs.Content>
+          <Tabs.Content value="runs" className="rail-panel">
+            <Suspense fallback={<p className="runs-note">Loading runs…</p>}>
+              <RunsPanel />
+            </Suspense>
+          </Tabs.Content>
+          <Tabs.Content value="memory" className="rail-scroll">
+            <Suspense fallback={<p className="runs-note">Loading memory…</p>}>
+              <MemoryPanel />
+            </Suspense>
+          </Tabs.Content>
+        </Tabs.Root>
+      )}
     </aside>
   )
 }

@@ -65,7 +65,7 @@ function ChildView({ subagent }: { subagent: Subagent }) {
   )
 }
 
-/** The Subagents tab: the open chat's subagents, or one of them with its conversation. */
+/** Subagent list or one subagent's conversation full-height in the rail. */
 export function SubagentsPanel() {
   const state = useAssistantState()
   const subagents = selectSubagents(state, openSessionKey(state))

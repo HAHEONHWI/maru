@@ -116,7 +116,6 @@ describe('subagents', () => {
     const { api, conversation } = await renderPanel()
     fireEvent.click(within(conversation).getByRole('button', { name: /Price check A/ }))
 
-    expect(screen.getByRole('tab', { name: 'Subagents', selected: true })).toBeTruthy()
     expect(screen.getByRole('heading', { name: 'Price check A' })).toBeTruthy()
     const child = await screen.findByRole('log', { name: 'Price check A conversation' })
     expect(within(child).getByText('Find the lowest price for part A.')).toBeTruthy()
@@ -142,12 +141,12 @@ describe('subagents', () => {
     )
   })
 
-  it('counts running subagents above the composer and lists them all from the chip', async () => {
+  it('counts running subagents above the composer and opens Activity from the chip', async () => {
     await renderPanel()
     fireEvent.click(screen.getByRole('button', { name: '2 subagents' }))
 
-    expect(screen.getByRole('tab', { name: 'Subagents', selected: true })).toBeTruthy()
-    const list = screen.getByRole('list', { name: 'Subagents in this chat' })
+    expect(screen.getByRole('tab', { name: 'Activity', selected: true })).toBeTruthy()
+    const list = screen.getByRole('list', { name: 'Recent subagents' })
     expect(
       within(list)
         .getAllByRole('button')

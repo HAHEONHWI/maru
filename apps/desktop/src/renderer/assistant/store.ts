@@ -57,9 +57,9 @@ export type View =
   | { kind: 'agent'; agentId: string; session: OpenSession | null }
   | { kind: 'briefings'; session: OpenSession | null }
 
-export type RailTab = 'activity' | 'library' | 'subagents' | 'runs' | 'memory'
+export type RailTab = 'activity' | 'runs' | 'memory'
 
-/** The right rail. `child` is the subagent session open in the Subagents tab. */
+/** The right rail. `child` is the subagent session open full-height in the rail. */
 export type Rail = { open: boolean; tab: RailTab; child: string | null }
 
 export type Transcript =
@@ -271,7 +271,8 @@ function withView(state: AssistantState, view: View | null): AssistantState {
 }
 
 function selectSubagent(state: AssistantState, sessionKey: string | null): AssistantState {
-  const rail: Rail = { open: true, tab: 'subagents', child: sessionKey }
+  // Subagents live under Activity in M2; the conversation still opens full-height in the rail.
+  const rail: Rail = { open: true, tab: 'activity', child: sessionKey }
   const parent = sessionKey ? state.subagents[sessionKey]?.parentSessionKey : undefined
   const viewed =
     parent && parent !== openSessionKey(state) ? withView(state, sessionView(state, parent)) : state

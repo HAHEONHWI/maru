@@ -1,10 +1,10 @@
 import type { SessionKey } from '../../shared/runs'
+import { openSessionInPane } from '../workspace/workspaceStore'
 import { RunsList } from './RunsSection'
-import { setOpenSession } from './useRuns'
 
 const ACTIVITY_RUNS = 6
 
-/** The Activity tab's background runs: running first. Opening one shows its terminal. */
+/** The Activity tab's background runs: running first. Opening one places it in a pane. */
 export function RunsActivity({ onOpenRun }: { onOpenRun: (key: SessionKey) => void }) {
   if (!window.maru?.runs) {
     return <p className="runs-note">Background runs need the desktop app.</p>
@@ -14,7 +14,7 @@ export function RunsActivity({ onOpenRun }: { onOpenRun: (key: SessionKey) => vo
       <RunsList
         limit={ACTIVITY_RUNS}
         onOpen={(key) => {
-          setOpenSession(key)
+          openSessionInPane(key)
           onOpenRun(key)
         }}
       />

@@ -1,0 +1,456 @@
+import * as Dialog from '@radix-ui/react-dialog'
+import { useCallback, useState, type ReactNode } from 'react'
+import {
+  parseSessionKey,
+  runName,
+  sessionKey as makeSessionKey,
+  type SessionKey,
+  type SessionRef,
+} from '../../shared/runs'
+import { useResolvedAppearance } from '../assistant/agentAppearance'
+import { Conversation } from '../assistant/Conversation'
+import { useAssistantState, useNow } from '../assistant/context'
+import { formatBytes, formatAge } from '../assistant/format'
+import { Icon } from '../assistant/icons'
+import { selectCurrentAgent, selectTranscript } from '../assistant/store'
+import { IconButton } from '../assistant/ui'
+import { locationLabel, STATE_LABEL } from '../runs/format'
+import { EngineBadge, LocationBadge, RunStateDot } from '../runs/RunsSection'
+import { ConfirmAction, SessionTerminal, type SessionFindApi } from '../runs/SessionTerminal'
+import { refreshRuns, useRuns } from '../runs/useRuns'
+import { PaneHeader } from './PaneHeader'
+import { closeWorkspacePane, requestPopOut, toggleMaximize } from './workspaceStore'
+import type { PaneNode } from './splitTree'
+
+type LibraryFilter = 'all' | 'media' | 'files'
+
+function isMedia(mimeType: string): boolean {
+  return /^(image|video|audio)\//.test(mimeType)
+}
+
+function ChatLibraryMenu() {
+  const state = useAssistantState()
+  const now = useNow(true, 60_000)
+  const [open, setOpen] = useState(false)
+  const [filter, setFilter] = useState<LibraryFilter>('all')
+  const transcript = selectTranscript(state)
+  const attachments = (transcript?.status === 'ready' ? transcript.messages : []).flatMap(
+    (message) =>
+      message.attachments.map((attachment, index) => ({
+        key: `${message.id}-${index}`,
+        attachment,
+        timestamp: message.timestamp,
+      })),
+  )
+  const shown = attachments.filter(
+    ({ attachment }) => filter === 'all' || (filter === 'media') === isMedia(attachment.mimeType),
+  )
+
+  return (
+    <Dialog.Root open={open} onOpenChange={setOpen}>
+      <Dialog.Trigger asChild>
+        <IconButton
+          className="pane-header-button"
+          label="Library"
+          icon="file"
+          iconSize={14}
+          size="sm"
+        />
+      </Dialog.Trigger>
+      <Dialog.Portal>
+        <Dialog.Overlay className="runs-dialog-overlay" />
+        <Dialog.Content className="pane-library-dialog" aria-describedby={undefined}>
+          <Dialog.Title className="pane-library-title">Library</Dialog.Title>
+          <div className="filter-chips" role="group" aria-label="Filter files">
+            {(
+              [
+                ['all', 'All'],
+                ['media', 'Media'],
+                ['files', 'Files'],
+              ] as const
+            ).map(([id, label]) => (
+              <button
+                key={id}
+                type="button"
+                className="filter-chip"
+                aria-pressed={filter === id}
+                onClick={() => setFilter(id)}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+          {shown.length === 0 ? (
+            <p className="rail-empty">Files shared in this chat show up here.</p>
+          ) : (
+            <ul className="library-list">
+              {shown.map(({ key, attachment, timestamp }) => (
+                <li key={key} className="library-row">
+                  <span className="library-icon">
+                    <Icon name={isMedia(attachment.mimeType) ? 'image' : 'file'} size={16} />
+                  </span>
+                  <span className="library-row-text">
+                    <span className="library-row-title">{attachment.name}</span>
+                    <span className="library-row-detail">
+                      {formatBytes(attachment.size)} · {formatAge(timestamp, now)}
+                    </span>
+                  </span>
+                </li>
+              ))}
+            </ul>
+          )}
+          <div className="pane-library-actions">
+            <Dialog.Close asChild>
+              <button type="button" className="runs-button">
+                Close
+              </button>
+            </Dialog.Close>
+          </div>
+        </Dialog.Content>
+      </Dialog.Portal>
+    </Dialog.Root>
+  )
+}
+
+function CloseTerminalDialog({
+  open,
+  name,
+  onOpenChange,
+  onConfirm,
+}: {
+  open: boolean
+  name: string
+  onOpenChange: (open: boolean) => void
+  onConfirm: () => Promise<void>
+}) {
+  const [busy, setBusy] = useState(false)
+  const [failure, setFailure] = useState<string | null>(null)
+
+  async function confirm() {
+    setBusy(true)
+    setFailure(null)
+    try {
+      await onConfirm()
+      onOpenChange(false)
+    } catch {
+      setFailure('Could not close the terminal.')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <Dialog.Root open={open} onOpenChange={(next) => onOpenChange(next && !busy)}>
+      <Dialog.Portal>
+        <Dialog.Overlay className="runs-dialog-overlay" />
+        <Dialog.Content className="runs-dialog">
+          <Dialog.Title className="runs-dialog-title">Close {name}?</Dialog.Title>
+          <Dialog.Description className="runs-dialog-description">
+            Maru ends the shell and anything still running in it.
+          </Dialog.Description>
+          {failure && (
+            <p className="runs-terminal-failure" role="alert">
+              {failure}
+            </p>
+          )}
+          <div className="runs-dialog-actions">
+            <Dialog.Close asChild>
+              <button type="button" className="runs-button" disabled={busy}>
+                Cancel
+              </button>
+            </Dialog.Close>
+            <button
+              type="button"
+              className="runs-button runs-button-danger"
+              disabled={busy}
+              onClick={() => void confirm()}
+            >
+              {busy ? 'Closing…' : 'Close terminal'}
+            </button>
+          </div>
+        </Dialog.Content>
+      </Dialog.Portal>
+    </Dialog.Root>
+  )
+}
+
+function PaneShell({
+  pane,
+  focused,
+  maximized,
+  title,
+  secondary,
+  leadingActions,
+  onClose,
+  children,
+}: {
+  pane: PaneNode
+  focused: boolean
+  maximized: boolean
+  title: string
+  secondary?: ReactNode
+  leadingActions?: ReactNode
+  onClose: () => void
+  children: ReactNode
+}) {
+  return (
+    <section
+      className="workspace-pane"
+      data-kind={pane.kind}
+      data-focused={focused || undefined}
+      aria-label={title}
+    >
+      <PaneHeader
+        kind={pane.kind}
+        title={title}
+        secondary={secondary}
+        focused={focused}
+        leadingActions={leadingActions}
+        maximized={maximized}
+        onPopOut={() => requestPopOut(pane.id)}
+        onMaximize={() => toggleMaximize(pane.id)}
+        onClose={onClose}
+      />
+      <div className="workspace-pane-body">{children}</div>
+    </section>
+  )
+}
+
+function ChatPaneBody({
+  pane,
+  focused,
+  maximized,
+  onOpenConnection,
+}: {
+  pane: PaneNode
+  focused: boolean
+  maximized: boolean
+  onOpenConnection(): void
+}) {
+  const state = useAssistantState()
+  const agent = selectCurrentAgent(state)
+  const appearance = useResolvedAppearance(agent?.id ?? '', agent?.name ?? '')
+  const sessionTitle =
+    state.view?.session?.kind === 'existing'
+      ? state.index.sessions.find((session) => session.key === state.view?.session?.key)?.title
+      : null
+  const title = sessionTitle || appearance.displayName || 'Chat'
+
+  return (
+    <PaneShell
+      pane={pane}
+      focused={focused}
+      maximized={maximized}
+      title={title}
+      secondary={appearance.displayName}
+      leadingActions={<ChatLibraryMenu />}
+      onClose={() => closeWorkspacePane(pane.id)}
+    >
+      <Conversation onOpenConnection={onOpenConnection} />
+    </PaneShell>
+  )
+}
+
+function SessionPaneBody({
+  pane,
+  focused,
+  maximized,
+  sessionKey,
+  sessionRef,
+}: {
+  pane: PaneNode
+  focused: boolean
+  maximized: boolean
+  sessionKey: SessionKey
+  sessionRef: SessionRef
+}) {
+  const { listing } = useRuns()
+  const [findApi, setFindApi] = useState<SessionFindApi | null>(null)
+  const [confirmClose, setConfirmClose] = useState(false)
+  const onFindApi = useCallback((api: SessionFindApi | null) => setFindApi(api), [])
+
+  const isTerm = sessionRef.kind === 'term'
+  const run = listing?.runs.find((candidate) => candidate.key === sessionKey)
+  const terminal = listing?.terminals.find((candidate) => candidate.key === sessionKey)
+  const name = isTerm ? (terminal?.name ?? sessionRef.id) : (run?.name ?? runName(sessionRef.id))
+  const location = locationLabel(listing?.locations, sessionRef.location)
+  const title = name
+  const secondary = (
+    <>
+      <LocationBadge label={location} />
+      {!isTerm && run && <span className="pane-header-state">{STATE_LABEL[run.state]}</span>}
+      {isTerm && terminal?.cwd ? <span className="pane-header-cwd">{terminal.cwd}</span> : null}
+    </>
+  )
+
+  async function endShellAndClose() {
+    const result = await window.maru.runs.closeTerminal(sessionKey)
+    if (!result.ok) throw new Error(result.reason)
+    refreshRuns()
+    closeWorkspacePane(pane.id)
+  }
+
+  function onClose() {
+    if (isTerm) {
+      setConfirmClose(true)
+      return
+    }
+    // Run panes only detach; the background run keeps going.
+    closeWorkspacePane(pane.id)
+  }
+
+  return (
+    <PaneShell
+      pane={pane}
+      focused={focused}
+      maximized={maximized}
+      title={title}
+      secondary={secondary}
+      leadingActions={
+        <IconButton
+          className="pane-header-button"
+          label="Find"
+          icon="search"
+          iconSize={14}
+          size="sm"
+          aria-pressed={findApi?.open || undefined}
+          onClick={() => {
+            if (!findApi) return
+            if (findApi.open) findApi.closeFind()
+            else findApi.openFind()
+          }}
+        />
+      }
+      onClose={onClose}
+    >
+      {isTerm ? (
+        <SessionTerminal
+          sessionKey={sessionKey}
+          kind="term"
+          variant="pane"
+          label={`Terminal ${name}`}
+          screenLabel={`Shell in terminal ${name}`}
+          title={null}
+          actions={() => null}
+          onFindApi={onFindApi}
+        />
+      ) : (
+        <SessionTerminal
+          sessionKey={sessionKey}
+          kind="run"
+          variant="pane"
+          label={`Run ${name}`}
+          screenLabel={`Terminal for run ${name}`}
+          watchingNote="Watching. Keys and paste do not reach the run until you take control."
+          title={
+            <>
+              {run && <RunStateDot state={run.state} />}
+              <span className="runs-terminal-name">{name}</span>
+              {run && <EngineBadge engine={run.engine} />}
+            </>
+          }
+          actions={({ interactive }) =>
+            interactive && run?.state === 'running' ? (
+              <ConfirmAction
+                label="Stop"
+                busyLabel="Stopping…"
+                title={`Stop ${name}?`}
+                description="Maru sends Ctrl-C to the run. If it is still running 5 seconds later, Maru closes its tmux window. The run is marked as stopped."
+                confirmLabel="Stop run"
+                failureReason="Could not stop the run."
+                run={() => window.maru.runs.stop(sessionKey)}
+              />
+            ) : null
+          }
+          onFindApi={onFindApi}
+        />
+      )}
+      {isTerm && (
+        <CloseTerminalDialog
+          open={confirmClose}
+          name={name}
+          onOpenChange={setConfirmClose}
+          onConfirm={endShellAndClose}
+        />
+      )}
+    </PaneShell>
+  )
+}
+
+function EmptyPaneBody({
+  pane,
+  focused,
+  maximized,
+  title,
+}: {
+  pane: PaneNode
+  focused: boolean
+  maximized: boolean
+  title: string
+}) {
+  return (
+    <PaneShell
+      pane={pane}
+      focused={focused}
+      maximized={maximized}
+      title={title}
+      onClose={() => closeWorkspacePane(pane.id)}
+    >
+      <div className="pane-empty">
+        <p className="rail-empty">
+          {pane.kind === 'browser'
+            ? 'Browser panes arrive in a later change.'
+            : 'Pick Chat, New terminal, Open run, or Open URL.'}
+        </p>
+      </div>
+    </PaneShell>
+  )
+}
+
+/** One pane's chrome + content. Kept mounted by key={pane.id} in the workspace host. */
+export function PaneBody({
+  pane,
+  focused,
+  maximized,
+  onOpenConnection,
+}: {
+  pane: PaneNode
+  focused: boolean
+  maximized: boolean
+  onOpenConnection(): void
+}) {
+  if (pane.kind === 'chat') {
+    return (
+      <ChatPaneBody
+        pane={pane}
+        focused={focused}
+        maximized={maximized}
+        onOpenConnection={onOpenConnection}
+      />
+    )
+  }
+
+  if ((pane.kind === 'terminal' || pane.kind === 'run') && pane.ref) {
+    const sessionRef = parseSessionKey(pane.ref)
+    if (sessionRef) {
+      return (
+        <SessionPaneBody
+          pane={pane}
+          focused={focused}
+          maximized={maximized}
+          sessionKey={makeSessionKey(sessionRef)}
+          sessionRef={sessionRef}
+        />
+      )
+    }
+  }
+
+  return (
+    <EmptyPaneBody
+      pane={pane}
+      focused={focused}
+      maximized={maximized}
+      title={pane.kind === 'browser' ? 'Browser' : 'New pane'}
+    />
+  )
+}

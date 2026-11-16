@@ -12,7 +12,7 @@ import {
   useAssistantState,
   type AssistantEnvironment,
 } from './context'
-import { Conversation } from './Conversation'
+import { Workspace } from '../workspace/Workspace'
 import { RIGHT_RAIL_WIDTH, SIDEBAR_WIDTH } from './panelWidths'
 import { RightRail } from './RightRail'
 import { agentAppearanceStore } from './agentAppearance'
@@ -134,7 +134,7 @@ function Panel() {
             onWidthReset={sidebar.resetWidth}
             onResizeDragChange={setResizing}
           />
-          <Conversation onOpenConnection={() => openSettings('connection')} />
+          <Workspace onOpenConnection={() => openSettings('connection')} />
           <RightRail
             width={rightRail.width}
             widthMin={rightRail.min}

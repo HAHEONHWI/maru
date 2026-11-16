@@ -12,7 +12,8 @@ import {
   type WorkspacesSettingsView,
 } from '../../shared/runs'
 import { ENGINE_LABEL } from './format'
-import { refreshRuns, setOpenSession } from './useRuns'
+import { openSessionInPane } from '../workspace/workspaceStore'
+import { refreshRuns } from './useRuns'
 
 const ENGINES = Object.keys(ENGINE_LABEL) as RunEngine[]
 const FOLDER_HINT = 'Enter a folder that starts with / or ~.'
@@ -256,7 +257,7 @@ function NewTerminalForm({ close }: { close: () => void }) {
     if (!result.ok) return setSubmit({ kind: 'failed', reason: result.reason })
     close()
     refreshRuns()
-    setOpenSession(result.terminal.key)
+    openSessionInPane(result.terminal.key)
   }
 
   return (
@@ -313,7 +314,7 @@ function NewRunForm({ close }: { close: () => void }) {
     if (!result.ok) return setSubmit({ kind: 'failed', reason: result.reason })
     close()
     refreshRuns()
-    setOpenSession(result.key)
+    openSessionInPane(result.key)
   }
 
   return (
