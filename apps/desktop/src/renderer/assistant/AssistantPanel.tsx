@@ -3,6 +3,7 @@ import type { AssistantApi } from '../../shared/assistant'
 import type { MaruBridge } from '../../shared/bridge'
 import type { ConnectionApi } from '../../shared/connection'
 import type { MemoryApi } from '../../shared/memory'
+import type { WorkspaceLayoutApi } from '../../shared/workspace-layout'
 import { CommandPalette } from './CommandPalette'
 import {
   AGENT_SHORTCUT_COUNT,
@@ -13,6 +14,7 @@ import {
   type AssistantEnvironment,
 } from './context'
 import { Workspace } from '../workspace/Workspace'
+import { flushWorkspaceLayout, startWorkspacePersistence } from '../workspace/workspaceStore'
 import { RIGHT_RAIL_WIDTH, SIDEBAR_WIDTH } from './panelWidths'
 import { RightRail } from './RightRail'
 import { agentAppearanceStore } from './agentAppearance'
@@ -40,7 +42,7 @@ function newChatTarget(state: AssistantState): string | null {
 }
 
 function Panel() {
-  const { store, platform, versions, connection } = useAssistant()
+  const { store, platform, versions, connection, workspaceLayout } = useAssistant()
   const state = useAssistantState()
   const [collapsed, setCollapsed] = useState(false)
   const [resizing, setResizing] = useState(false)
@@ -59,6 +61,22 @@ function Panel() {
     return () => stop()
   }, [])
   useEffect(() => {
+    if (!workspaceLayout) return
+    let cancelled = false
+    void startWorkspacePersistence(workspaceLayout).then(() => {
+      if (cancelled) return
+    })
+    const onHide = () => {
+      void flushWorkspaceLayout()
+    }
+    window.addEventListener('pagehide', onHide)
+    return () => {
+      cancelled = true
+      window.removeEventListener('pagehide', onHide)
+      void flushWorkspaceLayout()
+    }
+  }, [workspaceLayout])
+  useEffect(() => {
     const onMeasure = () => {
       store.dispatch({ type: 'rail-open', open: true })
       store.dispatch({ type: 'rail-tab', tab: 'runs' })
@@ -72,25 +90,44 @@ function Panel() {
   }, [store])
 
   useEffect(() => {
+    const openBot = (slot: number) => {
+      const agent = selectAgents(store.getState())[slot - 1]
+      if (!agent) return
+      setOverlay({ kind: 'none' })
+      store.dispatch({ type: 'select-agent', agentId: agent.id })
+    }
+    const togglePalette = () => {
+      setOverlay((current) => (current.kind === 'palette' ? { kind: 'none' } : { kind: 'palette' }))
+    }
+
     const onKeyDown = (event: KeyboardEvent) => {
       if (!hasModifier(event, platform) || event.altKey || event.shiftKey) return
       if (event.key.toLowerCase() === 'k') {
         event.preventDefault()
-        setOverlay((current) =>
-          current.kind === 'palette' ? { kind: 'none' } : { kind: 'palette' },
-        )
+        togglePalette()
         return
       }
       const slot = Number(event.key)
       if (!Number.isInteger(slot) || slot < 1 || slot > AGENT_SHORTCUT_COUNT) return
-      const agent = selectAgents(store.getState())[slot - 1]
-      if (!agent) return
       event.preventDefault()
-      setOverlay({ kind: 'none' })
-      store.dispatch({ type: 'select-agent', agentId: agent.id })
+      openBot(slot)
     }
+
     window.addEventListener('keydown', onKeyDown)
-    return () => window.removeEventListener('keydown', onKeyDown)
+    // Relayed from a focused browser guest (spec 0013).
+    const stopBrowser = window.maru?.browser?.onAppShortcut((shortcut) => {
+      if (shortcut === 'palette') {
+        togglePalette()
+        return
+      }
+      const bot = /^bot-([1-8])$/.exec(shortcut)
+      if (bot) openBot(Number(bot[1]))
+    })
+
+    return () => {
+      window.removeEventListener('keydown', onKeyDown)
+      stopBrowser?.()
+    }
   }, [store, platform])
 
   const newChat = () => {
@@ -170,6 +207,7 @@ type AppProps = {
   hasApprovals: boolean
   connection: ConnectionApi | null
   memory?: MemoryApi | null
+  workspaceLayout?: WorkspaceLayoutApi | null
 }
 
 export function AssistantApp({
@@ -179,6 +217,7 @@ export function AssistantApp({
   hasApprovals,
   connection,
   memory = null,
+  workspaceLayout = null,
 }: AppProps) {
   const [environment] = useState<AssistantEnvironment>(() => ({
     store: createAssistantStore(api),
@@ -187,6 +226,7 @@ export function AssistantApp({
     hasApprovals,
     connection,
     memory,
+    workspaceLayout,
   }))
   return (
     <AssistantContext.Provider value={environment}>

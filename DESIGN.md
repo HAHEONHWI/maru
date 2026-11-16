@@ -296,16 +296,16 @@ Durations and easings for the CSS-first motion system ([spec 0010](docs/specs/00
 
 ### M2 workspace
 
-[Spec 0013](docs/specs/0013-m2-workspace-shell.md). Mock shots are in [`docs/design/m2/`](docs/design/m2/). The Layout table above reflects the tiled workspace and rail tabs from #114. Keyboard split, focus, move, maximize, and close are in (#115). Still later: pop-out windows, layout restore (#116), browser pane (#119), palette workspace actions (#121).
+[Spec 0013](docs/specs/0013-m2-workspace-shell.md). Mock shots are in [`docs/design/m2/`](docs/design/m2/). The Layout table above reflects the tiled workspace and rail tabs from #114. Keyboard split, focus, move, maximize, and close are in (#115 / #138). Layout restore (#116) writes `workspace-layout.json` in main. Still later: pop-out windows, browser pane (#119), palette workspace actions (#121), terminal reattach (#117).
 
 | Region | Change |
 | --- | --- |
 | Title bar | Unchanged controls. The center pill follows the focused chat pane. |
 | Sidebar | Unchanged. Opening a chat fills the focused (or last focused) chat pane. ⌘1–⌘8 open the bots in sidebar order. |
-| Workspace | Fills the space between sidebar and rail. Holds a split tree of panes ([ADR 0010](docs/adr/0010-tiled-pane-layout.md)): chat, terminal, and run now; browser later. Links from chat and terminals will open in a browser pane. One thing per pane, no tab strips. Default is one chat pane. Panes are at least `--pane-min-width` × `--pane-min-height`; maximize or a too-small window fills with the focused pane. The chat pane keeps the `--column-width` cap inside its pane. |
+| Workspace | Fills the space between sidebar and rail. Holds a split tree of panes ([ADR 0010](docs/adr/0010-tiled-pane-layout.md)): chat, terminal, and run now; browser later. Links from chat and terminals will open in a browser pane. One thing per pane, no tab strips. Default is one chat pane. Panes are at least `--pane-min-width` × `--pane-min-height`; maximize or a too-small window fills with the focused pane. The chat pane keeps the `--column-width` cap inside its pane. After quit or crash, the last tree, sizes, focus, maximize, and main window bounds come back from `workspace-layout.json`. A corrupt or newer file falls back to the default layout with a one-line notice. |
 | Right rail | Lists only: **Activity** (runs, subagents, approvals, Upcoming), **Runs**, **Memory**. Terminals and runs open in panes. Library is in the chat pane header. |
 | Command palette | Later: Workspace actions (split, focus, move, maximize, pop out, dock back, close, reset layout) and Open actions next to bots, chats, and settings. |
-| Windows | Later: any pane can pop out into its own window and dock back; popped-out windows restore with their bounds. |
+| Windows | Later: any pane can pop out into its own window and dock back; popped-out windows restore with their bounds. Main window bounds already restore with the layout. |
 
 #### Pane keyboard (M2)
 

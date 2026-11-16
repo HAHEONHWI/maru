@@ -10,6 +10,26 @@
   background: var(--bg);
 }
 
+.workspace-layout-notice {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding: var(--space-2) var(--space-3);
+  border-bottom: var(--hairline) solid var(--border);
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+  background: var(--surface);
+}
+
+.pane-unavailable {
+  justify-content: center;
+  align-items: center;
+  text-align: center;
+  padding: var(--space-4);
+}
+
 .workspace-split {
   display: grid;
   flex: 1;
