@@ -6,7 +6,7 @@ import {
   classifyComputerTool,
   isComputerActive,
   resolveBotComputer,
-} from './botComputer'
+} from './botComputerModel'
 
 const agent: Agent = {
   id: 'test-bot',
