@@ -102,7 +102,7 @@ For the human in M2. Agents cannot read or drive it, and nothing in it is sent t
 
 - The page is an Electron `<webview>` guest, so the ⌘K palette, menus, and dialogs draw over it; a native `WebContentsView` would sit above the DOM.
 - All browser panes, in every window, share one persistent partition, `persist:maru-browser`. Logins hold across panes, windows, and restarts. The partition is separate from the app's own session and from the system browser.
-- Main configures the partition at startup, before any guest loads: a standard Chrome user agent (some sign-in pages reject Electron's), the permission handlers, and the download handler. In `will-attach-webview` it forces this partition, strips any preload, and turns Node off.
+- Main configures the partition at startup, before any guest loads: a Chrome-consistent identity for the pane (user agent, `Sec-CH-UA*` client-hint headers, and a trusted preload that aligns `navigator.userAgentData`, clears `navigator.webdriver`, and fills `window.chrome` for the same `process.versions.chrome` version), the permission handlers, and the download handler. In `will-attach-webview` it forces this partition, strips any renderer-supplied preload (then installs Maru's Chrome-compat preload), and turns Node off. The identity applies only to `persist:maru-browser`, not the app UI session.
 - Permissions: fullscreen, clipboard write, and persistent storage are allowed. Camera, microphone, location, notifications, and everything else are denied, with no prompt. Passkeys (WebAuthn) are checked during #119; if a common login needs them, #119 adds them for this partition only.
 - The guest is kept per pane, not per React mount: moving a pane in the tree, maximizing, or a re-render moves the same guest, so the page does not reload. Closing the pane destroys it.
 - If the guest's process dies, the pane shows "This page stopped." with Reload.
@@ -213,7 +213,7 @@ Same look as the mock: a centered field reading "Search bots, chats, actions…"
 | Main owns the saved layout; renderers send changes over IPC with a short debounce | flexlayout-react and its tab chips (ADR 0010) |
 | Separate ids for pane, content, and `webContentsId`; none is derived from another | One module-wide save timer (its own docs flag it as a known limit); Maru debounces per window and merges in main |
 | A `<webview>` guest kept in a registry per pane and moved between slots instead of recreated | Auto-allowing notifications and pointer lock without a prompt |
-| One `persist:` partition configured in main before first load, with a Chrome user agent | History in `localStorage`; Maru keeps it in main so every window shares one file |
+| One `persist:` partition configured in main before first load, with a Chrome-consistent UA, client hints, and JS fingerprint | History in `localStorage`; Maru keeps it in main so every window shares one file |
 | Address normalization order (local dev, explicit URL, `https://` prefix, search fallback) and refused schemes | `file:` navigation from the address field |
 | History-ranked suggestions with TLD guesses, capped at 8, input capped at 2 KB | |
 | New-window requests become a new pane; downloads reported per guest; per-pane zoom 50–300% | |
@@ -233,7 +233,7 @@ This PR adds the M2 workspace to DESIGN.md Principles, Layout, and Components. I
 
 - No new agent-facing capability. The browser pane is not exposed to the Gateway or to agents.
 - Popped-out windows load the same renderer with the same preload bridge, CSP, and deny-all permission handler as the main window. Main creates them; the renderer cannot open arbitrary windows (`setWindowOpenHandler` keeps denying).
-- Browser guests run in their own partition with no preload, Node off, and the permission rules above. The app renderer's `will-navigate` block and CSP stay as they are.
+- Browser guests run in their own partition with Maru's Chrome-compat preload only (no renderer-supplied preload), Node off, and the permission rules above. The app renderer's `will-navigate` block and CSP stay as they are.
 - Links reach the system browser only for `http:` and `https:`.
 - Take control in a run pane keeps the spec 0005 audit entry.
 - The layout and history files store session keys, run ids, folder paths, URLs, page titles, and window bounds. They stay in the app's user data folder and are never sent anywhere. Cookies live in the partition's own storage.
