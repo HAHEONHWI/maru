@@ -52,6 +52,7 @@ Ship `1.0.0` only by explicit decision (commit footer `Release-As: 1.0.0`).
 
 - **Dev / dogfood** (`npm run dist:mac:dev`, or the same script via `-w @chaeyn/maru-desktop`): always recompiles (deletes `apps/desktop/out/` first), Developer ID **sign only**, notarization off. Writes `apps/desktop/release/Maru-mac-arm64.dmg` and `Maru-mac-arm64.dmg.sha256`. Installs via `curl | sh` carry no quarantine flag, so Gatekeeper does not require notarization; signing keeps a stable Keychain identity for `safeStorage` and device pairing. Browser-downloaded non-notarized DMGs are blocked by Gatekeeper.
 - **Release / tagged** (`npm run dist:mac -w @chaeyn/maru-desktop` and CI `desktop-build`): always recompiles the same way, then **sign + notarize** when Apple secrets are present.
+- **CI Mac runners:** `desktop-dev-build` and `desktop-build` use a self-hosted Apple Silicon runner when one labeled `maru-mac` is online and idle; otherwise GitHub-hosted `macos-latest`. Setup, token, and security notes: [docs/self-hosted-mac-runner.md](docs/self-hosted-mac-runner.md).
 
 ## Code of Conduct
 

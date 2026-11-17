@@ -4,6 +4,9 @@ name: Desktop development build
 # versioned <next-minor>-dev.<run_number>, published only under desktop/dev/.
 # Never writes desktop/latest/. Concurrency cancels superseded runs so macOS
 # runner minutes stay at one build per newest commit.
+#
+# Do not add pull_request here. Self-hosted mac runners must never run
+# untrusted PR code; pick-mac-runner also refuses pull_request events.
 
 on:
   push:
@@ -15,6 +18,10 @@ on:
       - 'package-lock.json'
       - 'scripts/publish-desktop-r2.sh'
       - 'scripts/desktop-dev-version.mjs'
+      - 'scripts/ci-pick-mac-runner.sh'
+      - 'scripts/ci-mac-signing-prepare.sh'
+      - 'scripts/ci-mac-signing-cleanup.sh'
+      - '.github/actions/setup-npm/**'
       - '.github/workflows/desktop-dev-build.yml'
   workflow_dispatch:
 
@@ -43,17 +50,35 @@ jobs:
           echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
           echo "Development version: ${VERSION}"
 
-  build-mac:
-    name: mac arm64 (dev)
-    needs: version
-    runs-on: macos-latest
+  pick-mac-runner:
+    name: Pick mac runner
+    runs-on: ubuntu-latest
+    outputs:
+      runs_on: ${{ steps.pick.outputs.runs_on }}
+      runner_kind: ${{ steps.pick.outputs.runner_kind }}
     steps:
       - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
-        with:
-          node-version: 24
-          cache: npm
-      - run: npm ci
+      - name: Probe self-hosted mac runner
+        id: pick
+        env:
+          MAC_RUNNER_STATUS_TOKEN: ${{ secrets.MAC_RUNNER_STATUS_TOKEN }}
+        run: bash scripts/ci-pick-mac-runner.sh
+
+  build-mac:
+    name: mac arm64 (dev)
+    needs: [version, pick-mac-runner]
+    runs-on: ${{ fromJSON(needs.pick-mac-runner.outputs.runs_on) }}
+    # One mac desktop build at a time (protects the persistent self-hosted Mac).
+    concurrency:
+      group: maru-mac-runner
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v7
+      - name: Clean previous desktop build outputs
+        run: |
+          set -euo pipefail
+          rm -rf apps/desktop/out apps/desktop/release
+      - uses: ./.github/actions/setup-npm
       - name: Set development package version
         env:
           DEV_VERSION: ${{ needs.version.outputs.version }}
@@ -83,16 +108,12 @@ jobs:
             echo "signing=false" >> "$GITHUB_OUTPUT"
             echo "Apple signing secrets absent; building unsigned (CSC_IDENTITY_AUTO_DISCOVERY=false, notarize off)"
           fi
-      - name: Write App Store Connect API key
-        if: steps.creds.outputs.signing == 'true'
+      - name: Prepare temporary signing workspace
+        id: signing_prep
         env:
+          SIGNING: ${{ steps.creds.outputs.signing }}
           APPLE_API_KEY_P8: ${{ secrets.APPLE_API_KEY_P8 }}
-        run: |
-          umask 077
-          KEY_PATH="${RUNNER_TEMP}/AuthKey.p8"
-          printf '%s\n' "$APPLE_API_KEY_P8" > "$KEY_PATH"
-          echo "APPLE_API_KEY=${KEY_PATH}" >> "$GITHUB_ENV"
-          echo "APPLE_API_KEY_PATH=${KEY_PATH}" >> "$GITHUB_ENV"
+        run: bash scripts/ci-mac-signing-prepare.sh
       - name: Package macOS arm64 (development feed)
         env:
           CSC_LINK: ${{ secrets.CSC_LINK }}
@@ -129,13 +150,11 @@ jobs:
           echo "== xcrun stapler validate (app) =="
           xcrun stapler validate "$APP"
           echo "verification complete"
-      - name: Remove App Store Connect API key
+      - name: Remove signing material
         if: always()
-        run: |
-          if [ -n "${APPLE_API_KEY_PATH:-}" ]; then
-            rm -f "$APPLE_API_KEY_PATH"
-          fi
-          rm -f "${RUNNER_TEMP}/AuthKey.p8"
+        env:
+          KEYCHAIN_SNAPSHOT: ${{ steps.signing_prep.outputs.keychain_snapshot }}
+        run: bash scripts/ci-mac-signing-cleanup.sh
       - name: Stable-named mac artifacts and checksums
         run: |
           set -euo pipefail
@@ -198,11 +217,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
-        with:
-          node-version: 24
-          cache: npm
-      - run: npm ci
+      - uses: ./.github/actions/setup-npm
       - name: Set development package version
         env:
           DEV_VERSION: ${{ needs.version.outputs.version }}
