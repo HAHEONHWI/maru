@@ -1,6 +1,13 @@
 import { access, lstat, open, readdir } from 'node:fs/promises'
 import { join } from 'node:path'
-import { parseRunId, runName, type RunEngine, type RunId, type RunSummary } from '../../shared/runs'
+import {
+  parseGatewaySessionKey,
+  parseRunId,
+  runName,
+  type RunEngine,
+  type RunId,
+  type RunSummary,
+} from '../../shared/runs'
 import { computeRunState } from './state'
 import type { Tmux } from './tmux'
 import { liveWindows, parseTmuxTarget, windowArg, windowKey, type TmuxTarget } from './tmux-target'
@@ -72,19 +79,37 @@ function firstLine(text: string | null): string | null {
   return line ? line.slice(0, RESULT_LINE_MAX_CHARS) : null
 }
 
-export function parseEngine(meta: string | null): RunEngine | null {
-  const fields = new Map(
+function metaFields(meta: string | null): Map<string, string> {
+  return new Map(
     (meta ?? '').split(/\s+/).flatMap((field) => {
       const at = field.indexOf('=')
       return at > 0 ? [[field.slice(0, at), field.slice(at + 1)] as const] : []
     }),
   )
+}
+
+export function parseEngine(meta: string | null): RunEngine | null {
+  const fields = metaFields(meta)
   const engine = fields.get('engine')?.toLowerCase()
   if (engine === 'cursor') return 'cursor'
   if (engine?.startsWith('claude') || fields.has('auth_mode') || fields.has('claude_cmd')) {
     return 'claude-code'
   }
   return null
+}
+
+/** Owner session and per-run notify flag from `meta.txt` (issue #151). */
+export function parseNotifyMeta(meta: string | null): {
+  readonly ownerSession: string | null
+  readonly notifyComplete: boolean
+} {
+  const fields = metaFields(meta)
+  const ownerSession = parseGatewaySessionKey(fields.get('owner_session') ?? null)
+  const notify = fields.get('notify')
+  return {
+    ownerSession,
+    notifyComplete: notify !== '0',
+  }
 }
 
 /** What one run directory holds, however it was read. Missing files are null. */
@@ -140,6 +165,7 @@ export function toRunRecord(
       reported: files.reported,
       live,
       engine: parseEngine(files.meta),
+      ...parseNotifyMeta(files.meta),
     },
   }
 }

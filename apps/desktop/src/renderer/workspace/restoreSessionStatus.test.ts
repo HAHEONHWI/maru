@@ -67,6 +67,8 @@ describe('restoreSessionStatus', () => {
             reported: true,
             live: false,
             engine: 'claude-code',
+            ownerSession: null,
+            notifyComplete: true,
           },
         ],
       }),

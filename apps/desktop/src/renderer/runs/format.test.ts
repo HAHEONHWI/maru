@@ -14,6 +14,8 @@ const run = (overrides: Partial<RunSummary>): RunSummary => ({
   reported: false,
   live: true,
   engine: null,
+  ownerSession: null,
+  notifyComplete: true,
   ...overrides,
 })
 

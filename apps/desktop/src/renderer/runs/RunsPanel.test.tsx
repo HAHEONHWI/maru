@@ -43,6 +43,8 @@ const run = (id: string, location: LocationId): LocatedRun => ({
   reported: false,
   live: true,
   engine: 'claude-code',
+  ownerSession: null,
+  notifyComplete: true,
 })
 
 const shell = (id: string, persistent: boolean): TerminalSummary => ({
@@ -92,6 +94,8 @@ function runsApi(caps: Record<string, LocationCapabilities>) {
         local: PLACE_DEFAULTS.local,
         remotes: [{ host: 'home-server', ...PLACE_DEFAULTS.ssh }],
         defaultLocation: LOCAL_LOCATION,
+        notifyRunComplete: true,
+        defaultNotifyBotId: null,
       },
       locations: LISTING.locations,
       recentFolders: { [LOCAL_LOCATION]: ['~/dev/app'] },
@@ -188,6 +192,7 @@ describe('RunsPanel', () => {
       engine: 'claude-code',
       folder: '~/dev/app',
       prompt: 'Fix the login test',
+      notify: true,
     })
     expect(screen.queryByRole('dialog')).toBeNull()
     expect(open).toHaveBeenCalledWith(

@@ -15,7 +15,9 @@ import {
   SCROLL_MAX_LINES,
   TERMINAL_SESSION,
   TERMINAL_SIZE,
+  mainSessionForBot,
   parseAbsolutePath,
+  parseGatewaySessionKey,
   parseLocationId,
   parseSessionKey,
   parseWorkspacesSettings,
@@ -51,6 +53,11 @@ import {
 } from './attachments'
 import type { RunsAudit } from './audit'
 import { byStart } from './discovery'
+import {
+  createCompletionNotifier,
+  type NotifySendInput,
+  type NotifySendResult,
+} from './notify-complete'
 import { createPlainTerminals } from './plain-terminals'
 import type { StoredWorkspaces, WorkspacesStore } from './settings'
 import { expandHome, RunsSourceError, type RunsSource } from './source'
@@ -85,6 +92,8 @@ export interface RunsIpcDeps {
   /** Settles once `env` holds the login PATH; every call waits for it. */
   readonly ready?: Promise<unknown>
   readonly stopGraceMs?: number
+  /** When omitted, finished runs are not sent to a bot (tests can leave this out). */
+  readonly sendCompletion?: (input: NotifySendInput) => Promise<NotifySendResult>
 }
 
 interface Registry {
@@ -160,15 +169,40 @@ export function registerRunsIpc({
   const plain = createPlainTerminals({ spawnPty: deps.spawnPty, env: () => ptyEnv(deps.env) })
   const stop = createStopper({ audit: deps.audit, graceMs: deps.stopGraceMs })
   let stopWatch: (() => void) | null = null
+  let stopRemotePoll: (() => void) | null = null
+  const notifier = createCompletionNotifier({
+    send: (input) =>
+      deps.sendCompletion
+        ? deps.sendCompletion(input)
+        : Promise.resolve({ ok: false, error: 'Completion notify is not wired.' }),
+  })
   const notifyChanged = () => {
     broadcastToWindows(RUNS_CHANNEL.changed, [], contents)
+  }
+
+  function scanCompletions(sources: Iterable<RunsSource>, settings: WorkspacesSettings) {
+    if (!deps.sendCompletion) return
+    void notifier.scan(sources, settings)
   }
 
   function build(settings: WorkspacesSettings): Registry {
     const sources = new Map(deps.createSources(settings).map((s) => [s.location.id, s] as const))
     for (const source of sources.values()) void attachments.reapStaleViewers(source.tmux)
     stopWatch?.()
-    stopWatch = watchRunsRoot(expandHome(settings.local.root), notifyChanged)
+    stopWatch = watchRunsRoot(expandHome(settings.local.root), () => {
+      notifyChanged()
+      const local = sources.get(LOCAL_LOCATION)
+      if (local) scanCompletions([local], settings)
+    })
+    stopRemotePoll?.()
+    stopRemotePoll = deps.sendCompletion
+      ? notifier.startRemotePoll(async () => {
+          const current = await registry
+          return { sources: current.sources.values(), settings: current.settings }
+        })
+      : null
+    // Catch up after a restart: local and remote finished runs still missing `.reported`.
+    scanCompletions(sources.values(), settings)
     return { settings, sources }
   }
 
@@ -369,6 +403,7 @@ export function registerRunsIpc({
     plain.closeWhere((terminal) => !next.sources.has(terminal.location))
     registry = Promise.resolve(next)
     notifyChanged()
+    scanCompletions(next.sources.values(), settings)
     return { ok: true, view: view(stored, next.sources.values()) }
   })
 
@@ -446,12 +481,25 @@ export function registerRunsIpc({
     const prompt = typeof input.prompt === 'string' ? input.prompt.trim() : ''
     if (prompt === '') return { ok: false, reason: 'Write what the run should do.' }
     if (prompt.length > PROMPT_MAX_CHARS) return { ok: false, reason: 'The prompt is too long.' }
+    if (
+      input.ownerSession !== undefined &&
+      input.ownerSession !== null &&
+      !parseGatewaySessionKey(input.ownerSession)
+    ) {
+      return { ok: false, reason: 'That bot session key is not valid.' }
+    }
     try {
       const { settings } = await registry
       const source = await sourceFor(location)
       const place = placeOf(settings, location)
       if (!place) return { ok: false, reason: 'That location is no longer configured.' }
-      const outcome = await launch(source, place, { engine, folder, prompt })
+      const ownerSession =
+        input.ownerSession === null
+          ? null
+          : (parseGatewaySessionKey(input.ownerSession) ??
+            (settings.defaultNotifyBotId ? mainSessionForBot(settings.defaultNotifyBotId) : null))
+      const notify = typeof input.notify === 'boolean' ? input.notify : settings.notifyRunComplete
+      const outcome = await launch(source, place, { engine, folder, prompt, ownerSession, notify })
       if (!outcome.ok) return outcome
       const key = sessionKey({ kind: 'run', location, id: outcome.id })
       void deps.settings
@@ -533,6 +581,9 @@ export function registerRunsIpc({
     disposed = true
     stopWatch?.()
     stopWatch = null
+    stopRemotePoll?.()
+    stopRemotePoll = null
+    notifier.dispose()
     attachments.dispose()
     plain.dispose()
     for (const channel of handled) ipcMain.removeHandler(channel)

@@ -32,6 +32,7 @@ type Destination =
       recents: readonly string[]
       /** Null while the location is being asked. */
       capabilities: LocationCapabilities | null
+      notifyRunComplete: boolean
     }
 
 /** The chosen location, starting at the default from Settings, and what it can run. */
@@ -82,6 +83,7 @@ function useDestination(): [Destination, (location: LocationId) => void] {
       label: view.locations.find((candidate) => candidate.id === location)?.label ?? location,
       recents: view.recentFolders[location] ?? [],
       capabilities: capabilities?.location === location ? capabilities : null,
+      notifyRunComplete: view.settings.notifyRunComplete,
     },
     setChosen,
   ]
@@ -304,8 +306,9 @@ function NewRunForm({ close }: { close: () => void }) {
   const [prompt, setPrompt] = useState('')
   const [chosenEngine, setChosenEngine] = useState<RunEngine | null>(null)
   const [folder, setFolder] = useState('~')
+  const [notify, setNotify] = useState<boolean | null>(null)
   const [submit, setSubmit] = useState<Submit>({ kind: 'idle' })
-  const ids = { prompt: useId(), engine: useId(), missing: useId() }
+  const ids = { prompt: useId(), engine: useId(), missing: useId(), notify: useId() }
   if (destination.kind !== 'ready') return <DestinationPending destination={destination} />
   const { location, label, capabilities } = destination
   const installed = ENGINES.filter((engine) => capabilities?.engines[engine])
@@ -313,6 +316,7 @@ function NewRunForm({ close }: { close: () => void }) {
     chosenEngine && installed.includes(chosenEngine) ? chosenEngine : (installed[0] ?? null)
   const blocker = runBlocker(capabilities, label)
   const missing = blocker ? [] : ENGINES.filter((candidate) => !installed.includes(candidate))
+  const notifyChecked = notify ?? destination.notifyRunComplete
 
   async function start(event: FormEvent) {
     event.preventDefault()
@@ -321,7 +325,7 @@ function NewRunForm({ close }: { close: () => void }) {
     if (!path) return setSubmit({ kind: 'failed', reason: FOLDER_HINT })
     setSubmit({ kind: 'busy' })
     const result = await window.maru.runs
-      .launch({ location, engine, folder: path, prompt })
+      .launch({ location, engine, folder: path, prompt, notify: notifyChecked })
       .catch(() => ({ ok: false as const, reason: 'Could not start the run.' }))
     if (!result.ok) return setSubmit({ kind: 'failed', reason: result.reason })
     close()
@@ -378,6 +382,17 @@ function NewRunForm({ close }: { close: () => void }) {
         )}
       </div>
       <FolderField value={folder} recents={destination.recents} onChange={setFolder} />
+      <div className="runs-field">
+        <label className="runs-field-label" htmlFor={ids.notify}>
+          <input
+            id={ids.notify}
+            type="checkbox"
+            checked={notifyChecked}
+            onChange={(event) => setNotify(event.target.checked)}
+          />{' '}
+          Notify the default bot when this run finishes
+        </label>
+      </div>
       {blocker && (
         <p className="runs-note" role="status">
           {blocker}
