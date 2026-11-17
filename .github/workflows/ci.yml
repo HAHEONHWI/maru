@@ -35,6 +35,7 @@ jobs:
           globs: |
             **/*.md
             #**/node_modules
+            #CHANGELOG.md
       - uses: actions/setup-node@v7
         with:
           node-version: 24
