@@ -38,6 +38,8 @@ export interface RunsSource {
   /** Raw tty.log tail with ANSI codes, for a run whose window is gone. */
   readLog(run: RunRecord): Promise<string>
   markStopped(run: RunRecord): Promise<void>
+  /** Spec 0005 one-shot report marker; exclusive create so two senders cannot both claim. */
+  markReported(run: RunRecord): Promise<boolean>
   /** The pty command that runs `tmux <args>` as an interactive client. */
   ptyCommand(tmuxArgs: readonly string[]): [string, string[]]
   /** A login shell in `folder`, for a terminal where tmux is missing. */
@@ -85,6 +87,18 @@ export function createLocalSource(place: PlaceSettings, deps: LocalSourceDeps): 
         })
       } catch (error) {
         if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error
+      }
+    },
+    async markReported(run) {
+      try {
+        await writeFile(join(run.dir, '.reported'), `${new Date().toISOString()}\n`, {
+          flag: 'wx',
+          mode: 0o600,
+        })
+        return true
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code === 'EEXIST') return false
+        throw error
       }
     },
     ptyCommand: (args) => ['tmux', [...args]],
@@ -138,6 +152,14 @@ export function createSshSource(
         `(set -C; date -u +%Y-%m-%dT%H:%M:%SZ > ${marker}) 2>/dev/null; true`,
       )
       if (!result.ok) throw new RunsSourceError(result.problem)
+    },
+    async markReported(run) {
+      const marker = remotePath(posix.join(run.dir, '.reported'))
+      const result = await exec(
+        `if (set -C; date -u +%Y-%m-%dT%H:%M:%SZ > ${marker}) 2>/dev/null; then echo OK; else echo EXISTS; fi`,
+      )
+      if (!result.ok) throw new RunsSourceError(result.problem)
+      return result.stdout.trim() === 'OK'
     },
     ptyCommand: (args) => sshPtyCommand(target, ['tmux', ...args]),
     plainShell: (folder) => {

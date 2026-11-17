@@ -3,6 +3,7 @@ import { act, cleanup, fireEvent, render, screen, within } from '@testing-librar
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
   LOCAL_LOCATION,
+  NOTIFY_DEFAULTS,
   PLACE_DEFAULTS,
   sshLocation,
   type NodeStatus,
@@ -39,6 +40,7 @@ const EMPTY: Settings = {
   local: PLACE_DEFAULTS.local,
   remotes: [],
   defaultLocation: LOCAL_LOCATION,
+  ...NOTIFY_DEFAULTS,
 }
 
 async function renderSettings(
@@ -53,7 +55,32 @@ async function renderSettings(
     })),
     nodeStatus: vi.fn(async () => node),
   }
-  Object.assign(window, { maru: { runs } })
+  Object.assign(window, {
+    maru: {
+      runs,
+      assistant: {
+        snapshot: vi.fn(async () => ({
+          index: {
+            connection: { kind: 'connecting' },
+            agents: [
+              {
+                id: 'chief',
+                name: 'Chief',
+                emoji: null,
+                isDefault: true,
+                status: 'idle',
+                unread: 0,
+              },
+            ],
+            sessions: [],
+            routines: [],
+          },
+          runs: [],
+          subagents: [],
+        })),
+      },
+    },
+  })
   render(<WorkspacesSettings />)
   await screen.findByRole('heading', { name: 'This Mac' })
   return runs
@@ -86,6 +113,7 @@ describe('WorkspacesSettings', () => {
       local: PLACE_DEFAULTS.local,
       remotes: [{ host: 'home-server', ...PLACE_DEFAULTS.ssh }],
       defaultLocation: sshLocation('home-server'),
+      ...NOTIFY_DEFAULTS,
     })
     expect(screen.getByText(/^Saved\./)).toBeTruthy()
   })

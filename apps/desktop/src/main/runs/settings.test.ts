@@ -2,7 +2,7 @@ import { mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { LOCAL_LOCATION, type WorkspacesSettings } from '../../shared/runs'
+import { LOCAL_LOCATION, NOTIFY_DEFAULTS, type WorkspacesSettings } from '../../shared/runs'
 import { createWorkspacesStore, migrateSingleSource, settingsFromEnv } from './settings'
 
 let dir: string
@@ -27,6 +27,7 @@ const withHost: WorkspacesSettings = {
   local: { session: 'maru-runs', root: '~/.maru/runs' },
   remotes: [{ host: 'test-box', session: 'maru', root: '~/dev/maru-runs' }],
   defaultLocation: 'ssh:test-box' as WorkspacesSettings['defaultLocation'],
+  ...NOTIFY_DEFAULTS,
 }
 
 describe('settingsFromEnv', () => {
@@ -35,6 +36,7 @@ describe('settingsFromEnv', () => {
       local: { session: 'maru-runs', root: '~/.maru/runs' },
       remotes: [],
       defaultLocation: LOCAL_LOCATION,
+      ...NOTIFY_DEFAULTS,
     })
   })
 

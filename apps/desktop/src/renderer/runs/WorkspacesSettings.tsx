@@ -1,8 +1,11 @@
 import * as RadioGroup from '@radix-ui/react-radio-group'
+import * as Switch from '@radix-ui/react-switch'
 import { useEffect, useId, useState, type ReactNode } from 'react'
+import type { Agent } from '../../shared/assistant'
 import {
   isSshHost,
   LOCAL_LOCATION,
+  parseBotId,
   parseLocationId,
   parseWorkspacesSettings,
   PLACE_DEFAULTS,
@@ -189,8 +192,14 @@ function RemoteHost({
 export function WorkspacesSettings() {
   const [draft, setDraft] = useState<Settings | null>(null)
   const [localLabel, setLocalLabel] = useState('This computer')
+  const [bots, setBots] = useState<readonly Agent[]>([])
   const [status, setStatus] = useState<Status>({ kind: 'loading' })
-  const ids = { session: useId(), root: useId(), defaultLocation: useId() }
+  const ids = {
+    session: useId(),
+    root: useId(),
+    defaultLocation: useId(),
+    defaultBot: useId(),
+  }
 
   useEffect(() => {
     let live = true
@@ -202,6 +211,14 @@ export function WorkspacesSettings() {
       )
       setStatus({ kind: 'editing', fromEnv: view.fromEnv })
     })
+    void window.maru?.assistant?.snapshot().then(
+      (snap) => {
+        if (live) setBots(snap.index.agents)
+      },
+      () => {
+        if (live) setBots([])
+      },
+    )
     return () => {
       live = false
     }
@@ -334,6 +351,47 @@ export function WorkspacesSettings() {
                 </RadioGroup.Item>
               ))}
             </RadioGroup.Root>
+          </Row>
+          <Row
+            label="Notify bot when a run finishes"
+            description="Sends one event to the owning bot’s Gateway session. On by default."
+          >
+            <Switch.Root
+              className="switch"
+              checked={draft.notifyRunComplete}
+              onCheckedChange={(notifyRunComplete) => edit({ ...draft, notifyRunComplete })}
+              aria-label="Notify bot when a run finishes"
+            >
+              <Switch.Thumb className="switch-thumb" />
+            </Switch.Root>
+          </Row>
+          <Row
+            label="Default bot"
+            description="Owns hand-started runs. The bot’s main session receives the completion event."
+            htmlFor={ids.defaultBot}
+          >
+            <select
+              id={ids.defaultBot}
+              className="runs-settings-field"
+              value={draft.defaultNotifyBotId ?? ''}
+              disabled={!draft.notifyRunComplete}
+              onChange={(event) => {
+                const defaultNotifyBotId = parseBotId(event.target.value)
+                edit({ ...draft, defaultNotifyBotId })
+              }}
+            >
+              <option value="">No default bot</option>
+              {bots.map((bot) => (
+                <option key={bot.id} value={bot.id}>
+                  {bot.name}
+                  {bot.isDefault ? ' (default)' : ''}
+                </option>
+              ))}
+              {draft.defaultNotifyBotId &&
+                !bots.some((bot) => bot.id === draft.defaultNotifyBotId) && (
+                  <option value={draft.defaultNotifyBotId}>{draft.defaultNotifyBotId}</option>
+                )}
+            </select>
           </Row>
         </div>
         <div className="runs-settings-actions">

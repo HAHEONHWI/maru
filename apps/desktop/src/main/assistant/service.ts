@@ -111,6 +111,15 @@ export type AssistantService = {
   loadMemory(agentId: string): Promise<MemorySnapshot | { error: string }>
   /** The Gateway's raw `node.list` answer. Rejects when not connected. */
   listNodes(): Promise<unknown>
+  /**
+   * One chat.send for a finished background run. Uses the caller's
+   * idempotency key so Maru restarts do not deliver duplicates.
+   */
+  sendCompletionNotice(input: {
+    sessionKey: string
+    message: string
+    idempotencyKey: string
+  }): Promise<{ ok: true } | { ok: false; error: string }>
   saveMemory(input: MemorySaveInput): Promise<MemorySaveResult>
   setRoutineEnabled(id: string, enabled: boolean): Promise<RoutineActionResult>
   updateRoutineSchedule(id: string, schedule: RoutineScheduleInput): Promise<RoutineActionResult>
@@ -626,6 +635,29 @@ export function createAssistantService(deps: AssistantServiceDeps): AssistantSer
     async listNodes() {
       if (!live) throw new Error('Not connected to the Gateway')
       return live.request('node.list', {})
+    },
+    async sendCompletionNotice(input) {
+      const gateway = live
+      if (!gateway) return { ok: false, error: 'Not connected to the Gateway' }
+      try {
+        const ack = await gateway.request('chat.send', {
+          sessionKey: input.sessionKey,
+          message: input.message,
+          idempotencyKey: input.idempotencyKey,
+        })
+        const runId = readRunId(ack)
+        if (runId) {
+          dispatch({
+            type: 'run-started',
+            runId,
+            sessionKey: input.sessionKey,
+            at: deps.clock.now(),
+          })
+        }
+        return { ok: true }
+      } catch (error) {
+        return { ok: false, error: errorMessage(error) }
+      }
     },
     async loadMemory(agentId) {
       const gateway = live

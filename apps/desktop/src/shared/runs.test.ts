@@ -1,5 +1,14 @@
 import { describe, expect, it } from 'vitest'
-import { parseRunId, parseSessionKey, parseWorkspacesSettings, runName, sessionKey } from './runs'
+import {
+  NOTIFY_DEFAULTS,
+  parseBotId,
+  parseGatewaySessionKey,
+  parseRunId,
+  parseSessionKey,
+  parseWorkspacesSettings,
+  runName,
+  sessionKey,
+} from './runs'
 
 describe('parseRunId', () => {
   it.each([
@@ -61,6 +70,7 @@ describe('parseWorkspacesSettings', () => {
       ...valid,
       remotes: [{ host: 'me@test-box', session: 'maru', root: '~/dev/maru-runs' }],
       defaultLocation: 'ssh:me@test-box',
+      ...NOTIFY_DEFAULTS,
     })
   })
 
@@ -68,6 +78,23 @@ describe('parseWorkspacesSettings', () => {
     expect(parseWorkspacesSettings({ ...valid, defaultLocation: 'ssh:other' })).toMatchObject({
       defaultLocation: 'local',
     })
+  })
+
+  it('defaults notify on and accepts a default bot id', () => {
+    expect(parseWorkspacesSettings(valid)).toMatchObject(NOTIFY_DEFAULTS)
+    expect(
+      parseWorkspacesSettings({
+        ...valid,
+        notifyRunComplete: false,
+        defaultNotifyBotId: 'chief',
+      }),
+    ).toMatchObject({ notifyRunComplete: false, defaultNotifyBotId: 'chief' })
+  })
+
+  it('rejects a bad default bot id', () => {
+    expect(typeof parseWorkspacesSettings({ ...valid, defaultNotifyBotId: 'bad id' })).toBe(
+      'string',
+    )
   })
 
   const remote = valid.remotes[0]
@@ -86,6 +113,20 @@ describe('parseWorkspacesSettings', () => {
     ['no remotes list', { ...valid, remotes: undefined }],
   ])('rejects %s', (_name, raw) => {
     expect(typeof parseWorkspacesSettings(raw)).toBe('string')
+  })
+})
+
+describe('gateway session and bot ids', () => {
+  it('accepts agent session keys and bot ids', () => {
+    expect(parseGatewaySessionKey('agent:chief:main')).toBe('agent:chief:main')
+    expect(parseGatewaySessionKey('agent:brief:cron:morning')).toBe('agent:brief:cron:morning')
+    expect(parseBotId('chief')).toBe('chief')
+  })
+
+  it('rejects unsafe keys', () => {
+    expect(parseGatewaySessionKey('chief:main')).toBeNull()
+    expect(parseGatewaySessionKey('agent:chief: main')).toBeNull()
+    expect(parseBotId('chief main')).toBeNull()
   })
 })
 

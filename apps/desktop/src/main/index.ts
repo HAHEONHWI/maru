@@ -208,6 +208,10 @@ async function createMainWindow(): Promise<void> {
       assistantService
         ? assistantService.listNodes()
         : Promise.reject(new Error('Not connected to the Gateway')),
+    sendCompletion: (input) =>
+      assistantService
+        ? assistantService.sendCompletionNotice(input)
+        : Promise.resolve({ ok: false, error: 'Not connected to the Gateway' }),
   })
   const cleanupSettings = createCleanupSettingsStore(join(userData, 'cleanup-settings.json'))
   const disposeCleanup = registerCleanupIpc({

@@ -71,7 +71,15 @@ const place = { session: 'maru-runs', root: '~/runs' }
 async function launchWith(prompt: string, engine: 'claude-code' | 'cursor' = 'claude-code') {
   const result = await exec(
     'sh -s',
-    launchScript({ place, key, engine, folder: '~/code/app', prompt }),
+    launchScript({
+      place,
+      key,
+      engine,
+      folder: '~/code/app',
+      prompt,
+      ownerSession: null,
+      notify: true,
+    }),
   )
   if (!result.ok) throw new Error(result.problem)
   return result.stdout
@@ -90,6 +98,25 @@ describe('probe', () => {
 })
 
 describe('launch script', () => {
+  it('records the owning bot session and notify flag in meta.txt', async () => {
+    const stdout = await exec(
+      'sh -s',
+      launchScript({
+        place,
+        key,
+        engine: 'claude-code',
+        folder: '~/code/app',
+        prompt: 'Notify me',
+        ownerSession: 'agent:chief:main',
+        notify: false,
+      }),
+    )
+    expect(parseLaunch(stdout.stdout, 'This Mac', 'claude-code')).toMatchObject({ ok: true })
+    expect(await readFile(join(home, 'runs', key, 'meta.txt'), 'utf8')).toBe(
+      'engine=claude-code\nowner_session=agent:chief:main\nnotify=0\n',
+    )
+  })
+
   it('writes the spec 0005 run directory and starts the agent in its own tmux window', async () => {
     const prompt = `Fix it. Keep 'quotes', "doubles", $HOME, \`ticks\` and \\ as typed.\nMARU_PROMPT_x`
     const stdout = await launchWith(prompt)
@@ -106,7 +133,7 @@ describe('launch script', () => {
     expect(await readFile(join(dir, 'started_at'), 'utf8')).toMatch(
       /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ\n$/,
     )
-    expect(await readFile(join(dir, 'meta.txt'), 'utf8')).toBe('engine=claude-code\n')
+    expect(await readFile(join(dir, 'meta.txt'), 'utf8')).toBe('engine=claude-code\nnotify=1\n')
     expect(await readFile(join(dir, 'tmux_target'), 'utf8')).toBe(`maru-runs:${key}\n`)
     const written = await readFile(join(dir, 'prompt.txt'), 'utf8')
     expect(written.startsWith(`${prompt}\n`)).toBe(true)
@@ -172,7 +199,15 @@ exit 0`,
     )
     const result = await exec(
       'sh -s',
-      launchScript({ place, key, engine: 'claude-code', folder: '~/code/app', prompt: 'x' }),
+      launchScript({
+        place,
+        key,
+        engine: 'claude-code',
+        folder: '~/code/app',
+        prompt: 'x',
+        ownerSession: null,
+        notify: true,
+      }),
     )
     expect(result.ok).toBe(false)
     expect(parseLaunchWindow(result.stdout)).toBe(key)
@@ -196,7 +231,15 @@ exit 0`,
     })
     const missing = await exec(
       'sh -s',
-      launchScript({ place, key, engine: 'claude-code', folder: '~/nope', prompt: 'x' }),
+      launchScript({
+        place,
+        key,
+        engine: 'claude-code',
+        folder: '~/nope',
+        prompt: 'x',
+        ownerSession: null,
+        notify: true,
+      }),
     )
     expect(missing.ok && parseLaunch(missing.stdout, 'test-box', 'claude-code')).toEqual({
       ok: false,
@@ -225,6 +268,7 @@ describe('launch cleanup after exec failure', () => {
       find: async () => null,
       readLog: async () => '',
       markStopped: async () => {},
+      markReported: async () => true,
       ptyCommand: () => ['tmux', []] as [string, string[]],
       plainShell: () => ({ file: '/bin/sh', args: ['-l'] }),
       closeWindowAfterStop: true,
@@ -260,6 +304,7 @@ describe('launch cleanup after exec failure', () => {
       find: async () => null,
       readLog: async () => '',
       markStopped: async () => {},
+      markReported: async () => true,
       ptyCommand: () => ['tmux', []] as [string, string[]],
       plainShell: () => ({ file: '/bin/sh', args: ['-l'] }),
       closeWindowAfterStop: true,

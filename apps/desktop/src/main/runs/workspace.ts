@@ -128,6 +128,18 @@ export interface LaunchPlan {
   readonly engine: RunEngine
   readonly folder: string
   readonly prompt: string
+  /** Gateway session that owns this run, or null when none was chosen. */
+  readonly ownerSession: string | null
+  /** When false, Maru skips the completion event for this run. */
+  readonly notify: boolean
+}
+
+/** Spec 0005 `meta.txt` lines Maru controls (engine, owner, notify). */
+export function metaTxt(plan: Pick<LaunchPlan, 'engine' | 'ownerSession' | 'notify'>): string {
+  const lines = [`engine=${plan.engine}`]
+  if (plan.ownerSession) lines.push(`owner_session=${plan.ownerSession}`)
+  lines.push(`notify=${plan.notify ? '1' : '0'}`)
+  return `${lines.join('\n')}\n`
 }
 
 /**
@@ -162,7 +174,8 @@ cat > "$dir/prompt.txt" <<'${delimiter}'
 ${plan.prompt}
 ${delimiter}
 printf '\\n\\n---\\nMaru run folder: %s\\nWhen you finish, write a summary of at most 15 lines (what changed, how you verified it, open problems) to %s/result.md, then create %s/.done.\\n' "$dir" "$dir" "$dir" >> "$dir/prompt.txt"
-printf 'engine=${plan.engine}\\n' > "$dir/meta.txt"
+cat > "$dir/meta.txt" <<'MARU_META'
+${metaTxt(plan)}MARU_META
 printf '%s:%s\\n' ${session} "$key" > "$dir/tmux_target"
 cat > "$dir/run.sh" <<'MARU_RUN_SH'
 ${RUN_SH}MARU_RUN_SH
@@ -245,7 +258,15 @@ export async function launch(
   input: Omit<LaunchInput, 'location'>,
   now = new Date(),
 ): Promise<LaunchOutcome> {
-  const plan = { place, key: runKey(input.prompt, now), ...input }
+  const plan: LaunchPlan = {
+    place,
+    key: runKey(input.prompt, now),
+    engine: input.engine,
+    folder: input.folder,
+    prompt: input.prompt,
+    ownerSession: input.ownerSession ?? null,
+    notify: input.notify !== false,
+  }
   const result = await source.exec('sh -s', launchScript(plan))
   if (!result.ok) {
     const id = parseLaunchWindow(result.stdout)

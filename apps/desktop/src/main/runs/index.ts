@@ -7,6 +7,7 @@ import { createRunsAudit } from './audit'
 import { registerRunsIpc } from './ipc'
 import { resolveLoginPath } from './login-env'
 import { nodeStatusFrom, nodeStatusProblem } from './node-status'
+import type { NotifySendInput, NotifySendResult } from './notify-complete'
 import { createWorkspacesStore, type WorkspacesStore } from './settings'
 import { createLocalExec } from './shell'
 import { createLocalSource, createSshSource } from './source'
@@ -17,6 +18,8 @@ export interface RunsHost {
   readonly listNodes: () => Promise<unknown>
   /** Shared with Cleanup so both read the same workspaces file. */
   readonly settings?: WorkspacesStore
+  /** One chat.send to the bot that owns a finished run (issue #151). */
+  readonly sendCompletion?: (input: NotifySendInput) => Promise<NotifySendResult>
 }
 
 export function registerRuns(window: BrowserWindow, host: RunsHost): () => void {
@@ -59,6 +62,7 @@ export function registerRuns(window: BrowserWindow, host: RunsHost): () => void 
           return nodeStatusProblem(error)
         }
       },
+      sendCompletion: host.sendCompletion,
     },
   })
 }

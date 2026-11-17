@@ -24,6 +24,8 @@ const localSettings = (root: string): WorkspacesSettings => ({
   local: { session: 'maru-runs', root },
   remotes: [],
   defaultLocation: LOCAL_LOCATION,
+  notifyRunComplete: true,
+  defaultNotifyBotId: null,
 })
 
 type Listener = (event: unknown, ...args: unknown[]) => unknown
@@ -87,6 +89,8 @@ function fakeRemote({
       reported: false,
       live: true,
       engine: null,
+      ownerSession: null,
+      notifyComplete: true,
     },
   }))
   const remoteTmux = createFakeTmux(runs.map((id) => `maru:${id}`))
@@ -99,6 +103,7 @@ function fakeRemote({
     find: async (id: string) => records.find((r) => r.summary.id === id) ?? null,
     readLog: async () => '',
     markStopped: async () => {},
+    markReported: async () => true,
     ptyCommand: (args: readonly string[]) => ['ssh', ['-tt', 'test-box', ...args]],
     plainShell: () => ({ file: 'ssh', args: ['-tt', 'test-box'] }),
     closeWindowAfterStop: false,

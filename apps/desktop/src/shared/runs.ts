@@ -38,6 +38,10 @@ export interface RunSummary {
   readonly live: boolean
   /** From `meta.txt`, when the run recorded one. */
   readonly engine: RunEngine | null
+  /** Gateway session that should hear when this run ends, from `meta.txt`. */
+  readonly ownerSession: string | null
+  /** From `meta.txt` `notify=`; false skips the completion event for this run. */
+  readonly notifyComplete: boolean
 }
 
 export type LocationKind = 'local' | 'ssh'
@@ -163,6 +167,47 @@ export interface WorkspacesSettings {
   readonly remotes: readonly RemoteSettings[]
   /** Preselected in New terminal and New run. */
   readonly defaultLocation: LocationId
+  /**
+   * When true (the default), Maru sends one completion event through the
+   * Gateway to the run's owning bot session when the run ends.
+   */
+  readonly notifyRunComplete: boolean
+  /**
+   * Agent id whose main session (`agent:<id>:main`) owns hand-started runs.
+   * Null means Maru records no owner until the user picks a bot in Settings.
+   */
+  readonly defaultNotifyBotId: string | null
+}
+
+/** Defaults for run-complete notify; older `workspaces.json` files omit them. */
+export const NOTIFY_DEFAULTS = {
+  notifyRunComplete: true,
+  defaultNotifyBotId: null as string | null,
+} as const
+
+/** OpenClaw agent ids are short and filesystem-safe. */
+const BOT_ID = /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/
+
+export function parseBotId(raw: unknown): string | null {
+  const id = typeof raw === 'string' ? raw.trim() : ''
+  return BOT_ID.test(id) ? id : null
+}
+
+/**
+ * Gateway chat session key. OpenClaw uses `agent:<id>:<name>` and may add
+ * more colon segments (for example cron jobs).
+ */
+export function parseGatewaySessionKey(raw: unknown): string | null {
+  if (typeof raw !== 'string') return null
+  const key = raw.trim()
+  if (!key.startsWith('agent:') || key.length < 8 || key.length > 256) return null
+  if (/[\0\n\r\s]/.test(key)) return null
+  return key
+}
+
+/** Main session for a bot; used when a hand-started run has no explicit owner. */
+export function mainSessionForBot(botId: string): string {
+  return `agent:${botId}:main`
 }
 
 export const PLACE_DEFAULTS: Record<LocationKind, PlaceSettings> = {
@@ -225,7 +270,28 @@ export function parseWorkspacesSettings(raw: unknown): WorkspacesSettings | stri
   }
   const wanted = parseLocationId(value.defaultLocation)
   const known = wanted === LOCAL_LOCATION || remotes.some((r) => sshLocation(r.host) === wanted)
-  return { local, remotes, defaultLocation: known && wanted ? wanted : LOCAL_LOCATION }
+  if (
+    value.notifyRunComplete !== undefined &&
+    value.notifyRunComplete !== null &&
+    typeof value.notifyRunComplete !== 'boolean'
+  ) {
+    return 'Notify when a run finishes must be on or off.'
+  }
+  const notifyRunComplete =
+    typeof value.notifyRunComplete === 'boolean'
+      ? value.notifyRunComplete
+      : NOTIFY_DEFAULTS.notifyRunComplete
+  const rawBot = value.defaultNotifyBotId
+  if (rawBot !== undefined && rawBot !== null && rawBot !== '' && !parseBotId(rawBot)) {
+    return 'The default bot id can use letters, digits, dash, and underscore.'
+  }
+  return {
+    local,
+    remotes,
+    defaultLocation: known && wanted ? wanted : LOCAL_LOCATION,
+    notifyRunComplete,
+    defaultNotifyBotId: parseBotId(rawBot) ?? NOTIFY_DEFAULTS.defaultNotifyBotId,
+  }
 }
 
 export type StopResult = { readonly ok: true } | { readonly ok: false; readonly reason: string }
@@ -295,6 +361,13 @@ export interface LaunchInput {
   readonly engine: RunEngine
   readonly folder: string
   readonly prompt: string
+  /**
+   * Gateway session that owns this run. Omit to use Settings → default bot.
+   * Pass null to record no owner (no completion event).
+   */
+  readonly ownerSession?: string | null
+  /** When false, skip the completion event for this run. Defaults to Settings. */
+  readonly notify?: boolean
 }
 
 export type LaunchResult =

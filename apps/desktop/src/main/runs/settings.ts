@@ -2,6 +2,7 @@ import { mkdir, readFile, rename, writeFile } from 'node:fs/promises'
 import { dirname } from 'node:path'
 import {
   LOCAL_LOCATION,
+  NOTIFY_DEFAULTS,
   PLACE_DEFAULTS,
   RECENT_FOLDERS_MAX,
   parseAbsolutePath,
@@ -24,6 +25,7 @@ const LOCAL_ONLY: WorkspacesSettings = {
   local: PLACE_DEFAULTS.local,
   remotes: [],
   defaultLocation: LOCAL_LOCATION,
+  ...NOTIFY_DEFAULTS,
 }
 
 /**
