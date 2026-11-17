@@ -24,7 +24,7 @@ import { RIGHT_RAIL_WIDTH, SIDEBAR_WIDTH } from './panelWidths'
 import { NewBotDialog } from './NewBotDialog'
 import { RightRail } from './RightRail'
 import { agentAppearanceStore } from './agentAppearance'
-import { appearanceStore } from './settings'
+import { appearanceStore, resolveTheme, useAppearance } from './settings'
 import { Sidebar, type SettingsSection } from './Sidebar'
 import { createAssistantStore, selectAgents, type AssistantState } from './store'
 import { TitleBar } from './TitleBar'
@@ -60,6 +60,8 @@ function Panel() {
   const [root, setRoot] = useState<HTMLDivElement | null>(null)
   const sidebar = usePanelWidth(SIDEBAR_WIDTH)
   const rightRail = usePanelWidth(RIGHT_RAIL_WIDTH)
+  const appearance = useAppearance()
+  const resolvedTheme = resolveTheme(appearance.theme)
 
   const toggleSidebar = () => setCollapsed((value) => !value)
   const collapseSidebarToRail = () => setCollapsed(true)
@@ -193,6 +195,8 @@ function Panel() {
         ref={setRoot}
         className="assistant"
         data-platform={platform}
+        data-theme={resolvedTheme}
+        data-material={appearance.material}
         data-sidebar={collapsed ? 'collapsed' : 'expanded'}
         data-rail={state.rail.open ? 'open' : 'closed'}
         data-has-view={state.view ? 'true' : 'false'}

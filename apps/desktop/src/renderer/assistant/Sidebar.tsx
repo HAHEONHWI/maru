@@ -28,6 +28,7 @@ import {
   type RosterLayout,
 } from './rosterLayout'
 import { selectAgents, selectBriefingUnread } from './store'
+import { resolveTheme, sidebarSurfaceColor, useAppearance } from './settings'
 import { Hint, IconButton } from './ui'
 
 export type SettingsSection =
@@ -586,9 +587,19 @@ export function Sidebar({
   } | null>(null)
 
   const selectAgent = (agentId: string) => store.dispatch({ type: 'select-agent', agentId })
+  const appearance = useAppearance()
+  const resolvedTheme = resolveTheme(appearance.theme)
+  const sidebarBg = sidebarSurfaceColor(resolvedTheme, appearance.accent)
 
   return (
-    <aside className="sidebar" data-roster-layout={layout} aria-label="Bot roster">
+    <aside
+      className="sidebar"
+      data-roster-layout={layout}
+      data-theme={resolvedTheme}
+      data-material={appearance.material}
+      style={appearance.material === 'solid' ? { backgroundColor: sidebarBg } : undefined}
+      aria-label="Bot roster"
+    >
       <nav className="sidebar-scroll" aria-label="Bots">
         <Hint label="Briefings · Routines only" side="right">
           <button

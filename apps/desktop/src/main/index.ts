@@ -462,11 +462,13 @@ async function runApp(): Promise<void> {
     platform: process.platform,
     getMainWindow: () => mainWindow,
   })
-  ipcMain.handle(WINDOW_MATERIAL_CHANNEL, (event, material: unknown, theme: unknown) => {
-    const window = BrowserWindow.fromWebContents(event.sender)
-    if (!window || window.isDestroyed()) return
+  ipcMain.handle(WINDOW_MATERIAL_CHANNEL, (_event, material: unknown, theme: unknown) => {
     if (!isWindowMaterial(material) || !isResolvedTheme(theme)) return
-    applyWindowMaterial(window, material, theme, process.platform)
+    for (const window of BrowserWindow.getAllWindows()) {
+      if (!window.isDestroyed()) {
+        applyWindowMaterial(window, material, theme, process.platform)
+      }
+    }
   })
   await createMainWindow()
   const assistant = startAssistant(() => mainWindow, connection, devices)

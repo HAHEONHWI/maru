@@ -34,7 +34,7 @@ Each theme sets these on `:root[data-theme]`. Dark is the default.
 | Token               | Dark                      | Light               |
 | ------------------- | ------------------------- | ------------------- |
 | `--bg`              | `#111111`                 | `#ffffff`           |
-| `--bg-sidebar`      | `#1c212b`                 | `#f4f5f8`           |
+| `--bg-sidebar`      | `#161616`                 | `#f7f7f7`           |
 | `--surface`         | `#1a1a1a`                 | `#f9f9f9`           |
 | `--surface-raised`  | `#202020`                 | `#ffffff`           |
 | `--surface-overlay` | `#1c1c1c`                 | `#ffffff`           |

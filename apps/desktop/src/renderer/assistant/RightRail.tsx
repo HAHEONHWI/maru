@@ -24,6 +24,7 @@ import { ScheduleEditorDialog } from './ScheduleEditor'
 import { PanelResizeHandle } from './PanelResizeHandle'
 import { SubagentList } from './Subagents'
 import { SubagentsPanel } from './SubagentsPanel'
+import { resolveTheme, sidebarSurfaceColor, useAppearance } from './settings'
 import { IconButton } from './ui'
 
 const RunsPanel = lazy(() =>
@@ -329,10 +330,16 @@ export function RightRail({
     TABS.findIndex((candidate) => candidate.id === tab),
   )
   const childOpen = state.rail.child != null
+  const appearance = useAppearance()
+  const resolvedTheme = resolveTheme(appearance.theme)
+  const railBg = sidebarSurfaceColor(resolvedTheme, appearance.accent)
 
   return (
     <aside
       className="right-rail"
+      data-theme={resolvedTheme}
+      data-material={appearance.material}
+      style={appearance.material === 'solid' ? { backgroundColor: railBg } : undefined}
       aria-label="Agent activity"
       aria-hidden={!open}
       inert={!open ? true : undefined}

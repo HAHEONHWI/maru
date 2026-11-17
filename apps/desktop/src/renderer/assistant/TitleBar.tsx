@@ -8,6 +8,7 @@ import { STATUS_LABELS } from './format'
 import { getBotGroup, loadBotGroups, subscribeBotGroups } from './groups'
 import { Icon } from './icons'
 import { selectCurrentAgent, type AssistantState } from './store'
+import { resolveTheme, useAppearance } from './settings'
 import { IconButton } from './ui'
 
 function ContextChip({ state, agent }: { state: AssistantState; agent: Agent | null }) {
@@ -94,9 +95,16 @@ export function TitleBar({ collapsed, onToggleCollapsed, onSearch, onNewBot, onN
   const railOpen = state.rail.open
   const searchLabel = `Search (${shortcutLabel(platform, 'K')})`
   const handleNewBot = onNewBot ?? onNewChat ?? (() => undefined)
+  const appearance = useAppearance()
+  const resolvedTheme = resolveTheme(appearance.theme)
 
   return (
-    <header className="titlebar" aria-label="Toolbar">
+    <header
+      className="titlebar"
+      data-theme={resolvedTheme}
+      data-material={appearance.material}
+      aria-label="Toolbar"
+    >
       <div className="titlebar-section titlebar-start">
         <IconButton
           label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
