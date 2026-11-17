@@ -3,6 +3,7 @@ import type { AssistantApi } from '../../shared/assistant'
 import type { MaruBridge } from '../../shared/bridge'
 import type { ConnectionApi } from '../../shared/connection'
 import type { MemoryApi } from '../../shared/memory'
+import type { ModelAccountsApi } from '../../shared/model-accounts'
 import type { WorkspaceLayoutApi } from '../../shared/workspace-layout'
 import { CommandPalette } from './CommandPalette'
 import {
@@ -216,6 +217,7 @@ type AppProps = {
   hasApprovals: boolean
   connection: ConnectionApi | null
   memory?: MemoryApi | null
+  modelAccounts?: ModelAccountsApi | null
   workspaceLayout?: WorkspaceLayoutApi | null
 }
 
@@ -226,6 +228,7 @@ export function AssistantApp({
   hasApprovals,
   connection,
   memory = null,
+  modelAccounts = null,
   workspaceLayout = null,
 }: AppProps) {
   const [environment] = useState<AssistantEnvironment>(() => ({
@@ -235,6 +238,7 @@ export function AssistantApp({
     hasApprovals,
     connection,
     memory,
+    modelAccounts,
     workspaceLayout,
   }))
   return (

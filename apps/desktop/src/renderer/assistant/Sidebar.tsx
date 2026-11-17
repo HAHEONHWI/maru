@@ -27,7 +27,7 @@ import { Hint, IconButton } from './ui'
 const VISIBLE_RECENT = 8
 
 export type SettingsSection =
-  'general' | 'connection' | 'briefings' | 'workspaces' | 'cleanup' | 'usage'
+  'general' | 'connection' | 'models' | 'briefings' | 'workspaces' | 'cleanup' | 'usage'
 
 type Props = {
   collapsed: boolean

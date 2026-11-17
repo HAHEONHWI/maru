@@ -3,6 +3,7 @@ import type { AssistantApi } from '../../shared/assistant'
 import type { MaruBridge } from '../../shared/bridge'
 import type { ConnectionApi } from '../../shared/connection'
 import type { MemoryApi } from '../../shared/memory'
+import type { ModelAccountsApi } from '../../shared/model-accounts'
 import {
   createDefaultWorkspaceLayout,
   type WorkspaceLayoutApi,
@@ -19,6 +20,7 @@ export type ResolvedEnvironment = {
   /** Gateway connection settings live in the main process, so the browser preview has none. */
   connection: ConnectionApi | null
   memory: MemoryApi | null
+  modelAccounts: ModelAccountsApi | null
   agentAppearance: AgentAppearanceApi
   workspaceLayout: WorkspaceLayoutApi
 }
@@ -59,14 +61,13 @@ export async function resolveEnvironment(): Promise<ResolvedEnvironment> {
       hasApprovals,
       connection: bridge.connection,
       memory: bridge.memory,
+      modelAccounts: bridge.modelAccounts,
       agentAppearance: bridge.agentAppearance,
       workspaceLayout: bridge.workspaceLayout,
     }
   }
-  const [{ createFakeAssistant }, { createFakeMemory }] = await Promise.all([
-    import('./fake'),
-    import('./fakeMemory'),
-  ])
+  const [{ createFakeAssistant }, { createFakeMemory }, { createFakeModelAccounts }] =
+    await Promise.all([import('./fake'), import('./fakeMemory'), import('./fakeModelAccounts')])
   const agentAppearance = createFakeAgentAppearanceApi()
   agentAppearanceStore.use(agentAppearance)
   return {
@@ -76,6 +77,7 @@ export async function resolveEnvironment(): Promise<ResolvedEnvironment> {
     hasApprovals,
     connection: null,
     memory: createFakeMemory(),
+    modelAccounts: createFakeModelAccounts(),
     agentAppearance,
     workspaceLayout: createFakeWorkspaceLayoutApi(),
   }

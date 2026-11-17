@@ -24,6 +24,15 @@ import {
   type LocalFileThumbnailResult,
 } from '../shared/local-files'
 import { MEMORY_CHANNELS, type MemoryApi, type MemorySaveInput } from '../shared/memory'
+import {
+  MODEL_ACCOUNTS_CHANNELS,
+  type LoginNextInput,
+  type LoginStartInput,
+  type ModelAccountsApi,
+  type ProbeInput,
+  type RemoveAccountInput,
+  type SetApiKeyInput,
+} from '../shared/model-accounts'
 import { CLEANUP_CHANNEL, type CleanupApi } from '../shared/cleanup'
 import { RUNS_CHANNEL, type RunsApi, type SessionKey } from '../shared/runs'
 import { UPDATER_CHANNELS, type UpdaterApi, type UpdaterSnapshot } from '../shared/updater'
@@ -121,6 +130,19 @@ const connection: ConnectionApi = {
 const memory: MemoryApi = {
   load: (agentId) => ipcRenderer.invoke(MEMORY_CHANNELS.load, agentId),
   save: (input: MemorySaveInput) => ipcRenderer.invoke(MEMORY_CHANNELS.save, input),
+}
+
+const modelAccounts: ModelAccountsApi = {
+  list: (agentId) => ipcRenderer.invoke(MODEL_ACCOUNTS_CHANNELS.list, agentId ?? null),
+  setApiKey: (input: SetApiKeyInput) =>
+    ipcRenderer.invoke(MODEL_ACCOUNTS_CHANNELS.setApiKey, input),
+  probe: (input: ProbeInput) => ipcRenderer.invoke(MODEL_ACCOUNTS_CHANNELS.probe, input),
+  remove: (input: RemoveAccountInput) => ipcRenderer.invoke(MODEL_ACCOUNTS_CHANNELS.remove, input),
+  loginStart: (input: LoginStartInput) =>
+    ipcRenderer.invoke(MODEL_ACCOUNTS_CHANNELS.loginStart, input),
+  loginNext: (input: LoginNextInput) =>
+    ipcRenderer.invoke(MODEL_ACCOUNTS_CHANNELS.loginNext, input),
+  loginCancel: (sessionId) => ipcRenderer.invoke(MODEL_ACCOUNTS_CHANNELS.loginCancel, sessionId),
 }
 
 const agentAppearance: AgentAppearanceApi = {
@@ -232,6 +254,7 @@ const bridge: MaruBridge = {
   assistant,
   connection,
   memory,
+  modelAccounts,
   agentAppearance,
   cleanup,
   workspaceLayout,
