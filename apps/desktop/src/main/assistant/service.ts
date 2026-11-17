@@ -48,7 +48,7 @@ import type {
   MemoryType,
   MemoryTypeList,
   TurnLoadingAssessment,
-} from '../../shared/memory
+} from '../../shared/memory'
 import type {
   ControlsTarget,
   ControlsView,
