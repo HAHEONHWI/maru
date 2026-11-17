@@ -2,15 +2,16 @@ import * as Dialog from '@radix-ui/react-dialog'
 import * as Switch from '@radix-ui/react-switch'
 import * as Tabs from '@radix-ui/react-tabs'
 import { lazy, Suspense, useState, type CSSProperties } from 'react'
-import type { Agent, Routine, Run, Session } from '../../shared/assistant'
+import type { Agent, Routine } from '../../shared/assistant'
 import { ApprovalsBadge, ApprovalsSection } from '../approvals'
-import { RunsActivity } from '../runs/RunsActivity'
+import { useApprovals } from '../approvals/useApprovals'
 import '../runs/runs.css'
+import { ActivityRuns } from './ActivityRuns'
 import { useResolvedAppearance } from './agentAppearance'
 import { AgentAvatar } from './Avatar'
 import { useAssistant, useAssistantState, useNow, usePortalContainer } from './context'
 import { EditAgentDialog } from './EditAgentDialog'
-import { formatAgo, formatDuration, formatNextRun, RUN_STATE_LABELS, STATUS_LABELS } from './format'
+import { formatNextRun, STATUS_LABELS } from './format'
 import { Icon } from './icons'
 import {
   selectCurrentAgent,
@@ -42,29 +43,7 @@ function isRailTab(value: string): value is RailTab {
   return TABS.some((tab) => tab.id === value)
 }
 
-const RECENT_RUNS = 6
 const RECENT_SUBAGENTS = 6
-
-function RunRow({ run, session, now }: { run: Run; session: Session | undefined; now: number }) {
-  const elapsed = (run.endedAt ?? now) - run.startedAt
-  return (
-    <li className="run-row" data-state={run.state}>
-      <span className="run-state-dot" aria-hidden="true" />
-      <span className="run-row-text">
-        <span className="run-row-title">{session?.title ?? 'Background run'}</span>
-        <span className="run-row-detail">
-          {run.state === 'running'
-            ? (run.progress ?? 'Working…')
-            : (run.error ??
-              `${formatAgo(run.endedAt ?? run.startedAt, now)} · took ${formatDuration(elapsed)}`)}
-        </span>
-      </span>
-      <span className="run-row-elapsed">
-        {run.state === 'running' ? formatDuration(elapsed) : RUN_STATE_LABELS[run.state]}
-      </span>
-    </li>
-  )
-}
 
 const LAST_STATUS_LABELS: Record<NonNullable<Routine['lastStatus']>, string> = {
   ok: 'Last run ok',
@@ -219,38 +198,37 @@ function RoutineRow({ routine, now }: { routine: Routine; now: number }) {
   )
 }
 
+function ApprovalsCard() {
+  const snapshot = useApprovals()
+  const pending = snapshot?.pending ?? []
+  const link = snapshot?.link
+  const hasStatus = Boolean(link && link.state !== 'connected' && link.state !== 'connecting')
+  // Hide the card while connected with nothing waiting; keep it for offline/pairing status.
+  if (snapshot && pending.length === 0 && !hasStatus && link?.state === 'connected') return null
+  return (
+    <div className="rail-card rail-approvals">
+      <ApprovalsSection />
+    </div>
+  )
+}
+
 function Approvals() {
   const { hasApprovals } = useAssistant()
-  if (hasApprovals) {
-    return (
-      <div className="rail-card rail-approvals">
-        <ApprovalsSection />
-      </div>
-    )
-  }
-  return (
-    <section className="rail-card" aria-labelledby="rail-approvals">
-      <h3 className="rail-card-title" id="rail-approvals">
-        <Icon name="shield" size={14} />
-        Approvals
-      </h3>
-      <p className="rail-empty">Approvals need the desktop app.</p>
-    </section>
-  )
+  if (!hasApprovals) return null
+  return <ApprovalsCard />
 }
 
 function Activity({
   state,
   agentId,
   now,
-  onOpenRuns,
 }: {
   state: AssistantState
   agentId: string | null
   now: number
-  onOpenRuns: () => void
 }) {
-  const runs = selectRuns(state, agentId).slice(0, RECENT_RUNS)
+  const { store } = useAssistant()
+  const chatRuns = selectRuns(state, agentId)
   const subagents = selectRecentSubagents(state, agentId).slice(0, RECENT_SUBAGENTS)
   const sessions = new Map(state.index.sessions.map((session) => [session.key, session]))
   const routines = state.index.routines
@@ -258,55 +236,36 @@ function Activity({
     .sort((a, b) => (a.nextRunAt ?? Infinity) - (b.nextRunAt ?? Infinity))
   return (
     <div className="rail-cards">
-      <section className="rail-card" aria-labelledby="rail-runs">
-        <h3 className="rail-card-title" id="rail-runs">
-          <Icon name="bolt" size={14} />
-          Runs
-        </h3>
-        {runs.length === 0 ? (
-          <p className="rail-empty">No recent runs.</p>
-        ) : (
-          <ul className="rail-list">
-            {runs.map((run) => (
-              <RunRow key={run.runId} run={run} session={sessions.get(run.sessionKey)} now={now} />
-            ))}
-          </ul>
-        )}
-      </section>
-      <section className="rail-card" aria-labelledby="rail-background-runs">
-        <h3 className="rail-card-title" id="rail-background-runs">
-          <Icon name="terminal" size={14} />
-          Background runs
-        </h3>
-        <RunsActivity onOpenRun={onOpenRuns} />
-      </section>
-      <section className="rail-card" aria-labelledby="rail-subagents">
-        <h3 className="rail-card-title" id="rail-subagents">
-          <Icon name="subagents" size={14} />
-          Subagents
-        </h3>
-        {subagents.length === 0 ? (
-          <p className="rail-empty">No recent subagents.</p>
-        ) : (
+      <ActivityRuns
+        agents={state.index.agents}
+        chatRuns={chatRuns}
+        sessions={sessions}
+        now={now}
+        onOpenChat={(sessionKey) => store.dispatch({ type: 'select-session', sessionKey })}
+      />
+      {subagents.length > 0 && (
+        <section className="rail-card" aria-labelledby="rail-subagents">
+          <h3 className="rail-card-title" id="rail-subagents">
+            <Icon name="subagents" size={14} />
+            Subagents
+          </h3>
           <SubagentList subagents={subagents} now={now} label="Recent subagents" />
-        )}
-      </section>
+        </section>
+      )}
       <Approvals />
-      <section className="rail-card" aria-labelledby="rail-routines">
-        <h3 className="rail-card-title" id="rail-routines">
-          <Icon name="clock" size={14} />
-          Upcoming routines
-        </h3>
-        {routines.length === 0 ? (
-          <p className="rail-empty">No upcoming routines.</p>
-        ) : (
+      {routines.length > 0 && (
+        <section className="rail-card" aria-labelledby="rail-routines">
+          <h3 className="rail-card-title" id="rail-routines">
+            <Icon name="clock" size={14} />
+            Upcoming routines
+          </h3>
           <ul className="rail-list">
             {routines.map((routine) => (
               <RoutineRow key={routine.id} routine={routine} now={now} />
             ))}
           </ul>
-        )}
-      </section>
+        </section>
+      )}
     </div>
   )
 }
@@ -439,14 +398,9 @@ export function RightRail({
             ))}
           </Tabs.List>
           <Tabs.Content value="activity" className="rail-scroll">
-            <Activity
-              state={state}
-              agentId={agent?.id ?? null}
-              now={now}
-              onOpenRuns={() => store.dispatch({ type: 'rail-tab', tab: 'runs' })}
-            />
+            <Activity state={state} agentId={agent?.id ?? null} now={now} />
           </Tabs.Content>
-          <Tabs.Content value="runs" className="rail-panel">
+          <Tabs.Content value="runs" className="rail-scroll">
             <Suspense fallback={<p className="runs-note">Loading runs…</p>}>
               <RunsPanel />
             </Suspense>
