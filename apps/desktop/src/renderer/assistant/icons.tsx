@@ -258,6 +258,18 @@ const ICONS = {
       <circle cx="10" cy="10" r="2" />
     </>
   ),
+  computer: (
+    <>
+      <rect x="3" y="4" width="14" height="10" rx="2" />
+      <path d="M7.5 16.5h5M10 14v2.5" />
+    </>
+  ),
+  info: (
+    <>
+      <circle cx="10" cy="10" r="6.5" />
+      <path d="M10 9.5v4M10 6.8v.01" />
+    </>
+  ),
 } satisfies Record<string, ReactNode>
 
 export type IconName = keyof typeof ICONS
