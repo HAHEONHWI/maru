@@ -10,6 +10,7 @@
 import { spawn } from 'node:child_process'
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { drainControlPending, emptyControlFile, writeControlFile } from './control.mjs'
 import { applyUpdate, buildStartRecord, runCommand } from './job.mjs'
 import { resolveJobsDir, writeJob } from './record.mjs'
 
@@ -106,9 +107,48 @@ export async function runLaunch(options) {
   if (typeof flags.agent === 'string') startFlags.agent = flags.agent
 
   const started = writeJob(jobsDir, buildStartRecord(startFlags))
+  writeControlFile(jobsDir, emptyControlFile(id))
   const useTmux = flags['no-tmux'] !== true
   const tmuxSession = String(flags['tmux-session'] ?? 'maru-jobs')
   const runTmux = options.runTmux ?? defaultTmux
+
+  /**
+   * Apply Desktop steer/stop/release requests from the control inbox.
+   * @param {{ stopRequested?: boolean }} state
+   */
+  async function handleControl(state) {
+    await drainControlPending(jobsDir, id, async (req) => {
+      const action = req.action
+      if (action === 'steer') {
+        const text = typeof req.text === 'string' ? req.text : ''
+        if (!text.trim()) {
+          return { ...req, status: 'failed', error: 'empty steer text' }
+        }
+        if (useTmux) {
+          const sent = await runTmux(['send-keys', '-t', `${tmuxSession}:${id}`, '-l', text])
+          if (!sent.ok) return { ...req, status: 'failed', error: sent.stderr || 'send-keys failed' }
+          await runTmux(['send-keys', '-t', `${tmuxSession}:${id}`, 'Enter'])
+        } else {
+          writeFileSync(logPath, `\n[steer] ${text}\n`, { flag: 'a' })
+        }
+        writeJob(
+          jobsDir,
+          applyUpdate(started, { progress: `Steered: ${text.slice(0, 80)}` }),
+        )
+        return { ...req, status: 'done' }
+      }
+      if (action === 'stop') {
+        state.stopRequested = true
+        if (useTmux) await runTmux(['kill-window', '-t', `${tmuxSession}:${id}`])
+        return { ...req, status: 'done' }
+      }
+      if (action === 'release') {
+        // Take-control is Desktop/runs attach; release is acknowledged for local agents.
+        return { ...req, status: 'done' }
+      }
+      return { ...req, status: 'failed', error: `unknown action ${String(action)}` }
+    })
+  }
 
   if (useTmux) {
     const has = await runTmux(['has-session', '-t', tmuxSession])
@@ -157,7 +197,16 @@ export async function runLaunch(options) {
   }
 
   const waitMs = options.waitMs ?? ((ms) => new Promise((resolve) => setTimeout(resolve, ms)))
+  /** @type {{ stopRequested?: boolean }} */
+  const controlState = {}
   for (;;) {
+    await handleControl(controlState)
+    if (controlState.stopRequested) break
+    if (!useTmux) {
+      // Background non-tmux wait is best-effort via control stop only.
+      await waitMs(1000)
+      continue
+    }
     const listed = await runTmux(['list-windows', '-t', tmuxSession, '-F', '#W'])
     const names = (listed.stdout ?? '').split('\n').map((line) => line.trim())
     if (!names.includes(id)) break
@@ -168,8 +217,8 @@ export async function runLaunch(options) {
     command: 'finish',
     flags: {
       id,
-      status: 'done',
-      progress: 'tmux window closed',
+      status: controlState.stopRequested ? 'cancelled' : 'done',
+      progress: controlState.stopRequested ? 'stopped via worker control' : 'tmux window closed',
       'jobs-dir': jobsDir,
     },
   })

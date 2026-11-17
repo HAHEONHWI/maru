@@ -86,6 +86,29 @@ export function buildStartRecord(flags, now = nowIso()) {
   if (typeof flags['pr-url'] === 'string') links.prUrl = flags['pr-url']
   if (typeof flags['log-path'] === 'string') links.logPath = flags['log-path']
   if (Object.keys(links).length) record.links = links
+
+  // Workers presentation: declare controls for Desktop (spec 0021).
+  if (kind === 'local-agent' || kind === 'terminal') {
+    record.capabilities = ['steer', 'takeControl', 'release', 'stop']
+    if (links.url || links.prUrl) record.capabilities.push('open')
+    record.control = {
+      kind: 'file',
+      path: `work/jobs/${id}.control.json`,
+    }
+  } else if (kind === 'cloud-agent') {
+    record.capabilities = ['steer', 'stop']
+    if (links.url || links.prUrl) record.capabilities.push('open')
+  } else if (kind === 'subagent') {
+    record.capabilities = ['steer', 'stop']
+  } else if (flags.stoppable === true) {
+    record.capabilities = ['stop']
+  }
+  if (links.url || links.prUrl) {
+    const caps = Array.isArray(record.capabilities) ? record.capabilities : []
+    if (!caps.includes('open')) {
+      record.capabilities = [...caps, 'open']
+    }
+  }
   return record
 }
 

@@ -158,3 +158,44 @@ test('github adapter maps runs and PRs', async () => {
 test('parseArgs help', () => {
   assert.equal(parseArgs(['--help']).command, 'help')
 })
+
+test('local-agent start declares worker capabilities and control file', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'maru-jobs-caps-'))
+  const started = runCommand({
+    command: 'start',
+    flags: {
+      id: '20261117-ctrl',
+      title: 'Controlled agent',
+      kind: 'local-agent',
+      'jobs-dir': dir,
+      stoppable: true,
+    },
+  })
+  assert.equal(started.ok, true)
+  assert.ok(started.record.capabilities.includes('steer'))
+  assert.equal(started.record.control.kind, 'file')
+  assert.match(started.record.control.path, /\.control\.json$/)
+})
+
+test('control inbox drain marks steer done', async () => {
+  const { drainControlPending, emptyControlFile, writeControlFile } = await import('./control.mjs')
+  const dir = mkdtempSync(join(tmpdir(), 'maru-jobs-drain-'))
+  writeControlFile(dir, {
+    ...emptyControlFile('w1'),
+    pending: [
+      {
+        version: 1,
+        id: 'req-1',
+        workerId: 'w1',
+        action: 'steer',
+        text: 'focus tests',
+        createdAt: '2026-11-17T10:00:00.000Z',
+        status: 'pending',
+      },
+    ],
+  })
+  const result = await drainControlPending(dir, 'w1', async (req) => ({ ...req, status: 'done' }))
+  assert.equal(result.handled, 1)
+  assert.equal(result.file.pending.length, 0)
+  assert.equal(result.file.processed[0].status, 'done')
+})

@@ -132,7 +132,10 @@ export function writeJob(jobsDir, record) {
 export function listJobs(jobsDir) {
   mkdirSync(jobsDir, { recursive: true, mode: 0o700 })
   return readdirSync(jobsDir)
-    .filter((name) => /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}\.json$/.test(name))
+    .filter(
+      (name) =>
+        /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}\.json$/.test(name) && !name.endsWith('.control.json'),
+    )
     .flatMap((name) => {
       try {
         return [readJob(jobsDir, name.slice(0, -'.json'.length))]
