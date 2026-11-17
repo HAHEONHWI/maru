@@ -3,7 +3,7 @@
 - 상태: draft
 - 마일스톤: M1 (Grok Bot 대체)
 - 이슈: #7, #54 (원격 실행), #102 (이 Mac과 원격을 함께), #127 (대시로 시작하는 프롬프트), #128 (launch timeout 정리), #151 (완료 시 봇 알림)
-- 관련: 스펙 [0001](0001-assistant-panel.md)·[0003](0003-approvals-and-safety.md)·[0004](0004-memory-and-profile.md)
+- 관련: 스펙 [0001](0001-assistant-panel.md)·[0003](0003-approvals-and-safety.md)·[0004](0004-memory-and-profile.md)·[0021](0021-orchestrated-jobs.md) (장치 독립 잡 카드·병합)
 
 ## 목표
 
