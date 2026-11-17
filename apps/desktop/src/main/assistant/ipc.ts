@@ -1,7 +1,13 @@
 import { ipcMain, Notification, type BrowserWindow } from 'electron'
 import { broadcastToWindows } from '../broadcast'
 import { ASSISTANT_CHANNELS, type AssistantPush } from '../../shared/assistant'
-import { MEMORY_CHANNELS, type MemorySaveInput } from '../../shared/memory'
+import {
+  MEMORY_CHANNELS,
+  type MemoryDeleteInput,
+  type MemoryDeleteTypeInput,
+  type MemorySaveInput,
+  type MemoryType,
+} from '../../shared/memory'
 import { MODEL_ACCOUNTS_CHANNELS } from '../../shared/model-accounts'
 import type { ConnectionConfig } from '../connection/config'
 import type { DeviceRegistry } from '../connection/device'
@@ -18,6 +24,23 @@ import { parseReactInput, parseSendInput } from './parse'
 import { createAssistantService, type AssistantService } from './service'
 import type { Notice } from './state'
 
+const MEMORY_TYPES = new Set<MemoryType>([
+  'profile',
+  'facts',
+  'episodic',
+  'site',
+  'work',
+  'artifacts-code',
+  'artifacts-logs',
+  'artifacts-cache',
+  'history',
+  'shared',
+])
+
+function isMemoryType(value: unknown): value is MemoryType {
+  return typeof value === 'string' && MEMORY_TYPES.has(value as MemoryType)
+}
+
 function parseMemorySave(raw: unknown): MemorySaveInput | null {
   if (typeof raw !== 'object' || raw === null) return null
   const value = raw as Record<string, unknown>
@@ -31,6 +54,28 @@ function parseMemorySave(raw: unknown): MemorySaveInput | null {
     content: value.content,
     expectedHash: value.expectedHash,
   }
+}
+
+function parseMemoryDeleteItem(raw: unknown): MemoryDeleteInput | null {
+  if (typeof raw !== 'object' || raw === null) return null
+  const value = raw as Record<string, unknown>
+  if (typeof value.agentId !== 'string' || value.agentId === '') return null
+  if (typeof value.name !== 'string' || value.name === '') return null
+  if (value.expectedHash !== null && typeof value.expectedHash !== 'string') return null
+  return {
+    agentId: value.agentId,
+    name: value.name,
+    expectedHash: value.expectedHash,
+    mode: 'clear',
+  }
+}
+
+function parseMemoryDeleteType(raw: unknown): MemoryDeleteTypeInput | null {
+  if (typeof raw !== 'object' || raw === null) return null
+  const value = raw as Record<string, unknown>
+  if (typeof value.agentId !== 'string' || value.agentId === '') return null
+  if (!isMemoryType(value.type)) return null
+  return { agentId: value.agentId, type: value.type }
 }
 
 export function startAssistant(
@@ -106,6 +151,55 @@ export function startAssistant(
     return input
       ? service.saveMemory(input)
       : { ok: false, code: 'error', reason: 'Invalid memory save request' }
+  })
+  ipcMain.handle(MEMORY_CHANNELS.listByType, (_event, agentId: unknown, type: unknown) => {
+    if (typeof agentId !== 'string' || agentId === '') {
+      return { error: 'Select an agent to view memory.' }
+    }
+    if (!isMemoryType(type)) return { error: 'Unknown memory type.' }
+    return service.listMemoryByType(agentId, type)
+  })
+  ipcMain.handle(MEMORY_CHANNELS.read, (_event, agentId: unknown, name: unknown) => {
+    if (typeof agentId !== 'string' || agentId === '') {
+      return { error: 'Select an agent to view memory.' }
+    }
+    if (typeof name !== 'string' || name === '') return { error: 'Missing memory file name.' }
+    return service.readMemory(agentId, name)
+  })
+  ipcMain.handle(MEMORY_CHANNELS.deleteItem, (_event, raw: unknown) => {
+    const input = parseMemoryDeleteItem(raw)
+    return input
+      ? service.deleteMemoryItem(input)
+      : { ok: false, code: 'error', reason: 'Invalid memory delete request' }
+  })
+  ipcMain.handle(MEMORY_CHANNELS.deleteType, (_event, raw: unknown) => {
+    const input = parseMemoryDeleteType(raw)
+    return input
+      ? service.deleteMemoryType(input)
+      : { ok: false, code: 'error', reason: 'Invalid memory delete-type request' }
+  })
+  ipcMain.handle(MEMORY_CHANNELS.migrate, (_event, agentId: unknown) =>
+    typeof agentId === 'string' && agentId !== ''
+      ? service.migrateMemory(agentId)
+      : { error: 'Select an agent to migrate memory.' },
+  )
+  ipcMain.handle(MEMORY_CHANNELS.assessLoading, (_event, agentId: unknown, activeTask: unknown) => {
+    if (typeof agentId !== 'string' || agentId === '') {
+      return { error: 'Select an agent to assess memory loading.' }
+    }
+    let task: { briefName: string; decisionsName: string } | null = null
+    if (typeof activeTask === 'object' && activeTask !== null) {
+      const value = activeTask as Record<string, unknown>
+      if (
+        typeof value.briefName === 'string' &&
+        value.briefName !== '' &&
+        typeof value.decisionsName === 'string' &&
+        value.decisionsName !== ''
+      ) {
+        task = { briefName: value.briefName, decisionsName: value.decisionsName }
+      }
+    }
+    return service.assessMemoryLoading(agentId, task)
   })
   ipcMain.handle(MODEL_ACCOUNTS_CHANNELS.list, (_event, agentId: unknown) =>
     service.listModelAccounts(typeof agentId === 'string' && agentId !== '' ? agentId : null),

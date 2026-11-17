@@ -28,7 +28,20 @@ import type {
 } from '../../shared/groups'
 import { enableAgentToAgentOnGateway, fetchAgentToAgentPolicy } from './agent-to-agent'
 import { buildCronFromDraft, DEFAULT_ROUTINE_TZ } from '../../shared/routine-schedule'
-import type { MemorySaveInput, MemorySaveResult, MemorySnapshot } from '../../shared/memory'
+import type {
+  MemoryDeleteInput,
+  MemoryDeleteResult,
+  MemoryDeleteTypeInput,
+  MemoryDeleteTypeResult,
+  MemoryFile,
+  MemoryMigrateResult,
+  MemorySaveInput,
+  MemorySaveResult,
+  MemorySnapshot,
+  MemoryType,
+  MemoryTypeList,
+  TurnLoadingAssessment,
+} from '../../shared/memory'
 import type {
   ControlsTarget,
   ControlsView,
@@ -72,7 +85,17 @@ import type {
   SetApiKeyInput,
   SetApiKeyResult,
 } from '../../shared/model-accounts'
-import { loadAgentMemory, saveAgentMemory } from './memory'
+import {
+  assessAgentLoading,
+  deleteMemoryItem,
+  deleteMemoryType,
+  listMemoryByType,
+  loadAgentMemory,
+  migrateAgentMemory,
+  readMemoryFile,
+  saveAgentMemory,
+} from './memory'
+import { checkMemorySizeOnWrite, startMemoryCleanupScheduler } from './memory-cleanup-runner'
 import {
   agentIdFromKey,
   formatGatewayError,
@@ -148,6 +171,15 @@ export type AssistantService = {
   react(input: ReactInput): Promise<ReactResult>
   listReactions(sessionKey: string): Promise<Record<string, ReactionSummary[]>>
   loadMemory(agentId: string): Promise<MemorySnapshot | { error: string }>
+  listMemoryByType(agentId: string, type: MemoryType): Promise<MemoryTypeList | { error: string }>
+  readMemory(agentId: string, name: string): Promise<MemoryFile | { error: string }>
+  deleteMemoryItem(input: MemoryDeleteInput): Promise<MemoryDeleteResult>
+  deleteMemoryType(input: MemoryDeleteTypeInput): Promise<MemoryDeleteTypeResult>
+  migrateMemory(agentId: string): Promise<MemoryMigrateResult | { error: string }>
+  assessMemoryLoading(
+    agentId: string,
+    activeTask?: { briefName: string; decisionsName: string } | null,
+  ): Promise<TurnLoadingAssessment | { error: string }>
   listModelAccounts(agentId?: string | null): Promise<ModelAccountsView>
   setModelApiKey(input: SetApiKeyInput): Promise<SetApiKeyResult>
   probeModelAccount(input: ProbeInput): Promise<ProbeResult>
@@ -226,6 +258,30 @@ export function createAssistantService(deps: AssistantServiceDeps): AssistantSer
   let scopes: readonly string[] = []
   let mode: ConnectMode = 'full'
   let pendingUpgrade: ScopeUpgrade | null = null
+  let stopMemoryCleanup: (() => void) | null = null
+
+  const ensureMemoryCleanupScheduler = () => {
+    stopMemoryCleanup?.()
+    // Use the real timer so the assistant test clock is not polluted by the daily ~04:00 job.
+    stopMemoryCleanup = startMemoryCleanupScheduler({
+      gateway: () => live,
+      scopes: () => scopes,
+      agentIds: () => [...state.agents.keys()],
+      clock: {
+        now: () => Date.now(),
+        setTimeout: (callback, ms) => {
+          const timer = setTimeout(callback, ms)
+          return () => clearTimeout(timer)
+        },
+      },
+      onAsk: (agentId, reason) => {
+        log(`memory cleanup ask for ${agentId}: ${reason}`)
+      },
+      onReport: (agentId, line) => {
+        log(`memory cleanup ${agentId}: ${line}`)
+      },
+    })
+  }
 
   const dispatch = (event: AssistantEvent) => {
     const prev = state
@@ -583,6 +639,8 @@ export function createAssistantService(deps: AssistantServiceDeps): AssistantSer
   }
 
   const dropBridge = () => {
+    stopMemoryCleanup?.()
+    stopMemoryCleanup = null
     const stale = bridge
     bridge = null
     live = null
@@ -656,9 +714,12 @@ export function createAssistantService(deps: AssistantServiceDeps): AssistantSer
       } else {
         scheduleUpgradeRetry()
       }
+      ensureMemoryCleanupScheduler()
       void sync(gateway, connections++ === 0)
       return
     }
+    stopMemoryCleanup?.()
+    stopMemoryCleanup = null
     live = null
     scopes = []
     if (status.kind === 'paused' || status.kind === 'pairing-required') retryLater()
@@ -862,12 +923,61 @@ export function createAssistantService(deps: AssistantServiceDeps): AssistantSer
         return { error: errorMessage(error) }
       }
     },
+    async listMemoryByType(agentId, type) {
+      const gateway = live
+      if (!gateway) return { error: 'Not connected to the Gateway' }
+      if (!agentId) return { error: 'Select an agent to view memory.' }
+      try {
+        return await listMemoryByType(gateway, agentId, type)
+      } catch (error) {
+        return { error: errorMessage(error) }
+      }
+    },
+    async readMemory(agentId, name) {
+      const gateway = live
+      if (!gateway) return { error: 'Not connected to the Gateway' }
+      if (!agentId) return { error: 'Select an agent to view memory.' }
+      if (!name) return { error: 'Missing memory file name.' }
+      return readMemoryFile(gateway, agentId, name)
+    },
+    async deleteMemoryItem(input) {
+      const gateway = live
+      if (!gateway) {
+        return { ok: false, code: 'error', reason: 'Not connected to the Gateway' }
+      }
+      return deleteMemoryItem(gateway, input, scopes)
+    },
+    async deleteMemoryType(input) {
+      const gateway = live
+      if (!gateway) {
+        return { ok: false, code: 'error', reason: 'Not connected to the Gateway' }
+      }
+      return deleteMemoryType(gateway, input, scopes)
+    },
+    async migrateMemory(agentId) {
+      const gateway = live
+      if (!gateway) return { error: 'Not connected to the Gateway' }
+      if (!agentId) return { error: 'Select an agent to migrate memory.' }
+      return migrateAgentMemory(gateway, agentId, scopes)
+    },
+    async assessMemoryLoading(agentId, activeTask = null) {
+      const gateway = live
+      if (!gateway) return { error: 'Not connected to the Gateway' }
+      if (!agentId) return { error: 'Select an agent to assess memory loading.' }
+      return assessAgentLoading(gateway, agentId, activeTask)
+    },
     async saveMemory(input) {
       const gateway = live
       if (!gateway) {
         return { ok: false, code: 'error', reason: 'Not connected to the Gateway' }
       }
-      return saveAgentMemory(gateway, input, scopes)
+      const result = await saveAgentMemory(gateway, input, scopes)
+      if (result.ok) {
+        void checkMemorySizeOnWrite(gateway, input.agentId, {
+          onAsk: (reason) => log(`memory size check ${input.agentId}: ${reason}`),
+        }).catch((error) => log(`memory size check failed: ${errorMessage(error)}`))
+      }
+      return result
     },
     async listModelAccounts(agentId) {
       const methods =

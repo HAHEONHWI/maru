@@ -43,6 +43,23 @@ describe('SystemEvent', () => {
     expect(screen.getByText(/Output: ok/)).toBeTruthy()
   })
 
+  it('shows speaks-up action buttons', () => {
+    renderEvent({
+      kind: 'memory-speak-up',
+      label: 'Memory loading is near the budget',
+      rawText: 'Per-turn loading is at 85% of budget.',
+      speakUpCase: 'budget',
+      actions: [
+        { id: 'open-memory', label: 'Open Memory' },
+        { id: 'dismiss', label: 'Dismiss' },
+      ],
+    })
+    fireEvent.click(screen.getByRole('button', { name: /Memory loading is near the budget/ }))
+    expect(screen.getByRole('button', { name: 'Open Memory' })).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Dismiss' }))
+    expect(screen.queryByText('Memory loading is near the budget')).toBeNull()
+  })
+
   it('shows the sending bot name for inter-session events, never You', () => {
     renderEvent(
       {

@@ -21,6 +21,7 @@ import { ChatDefaults } from './ChatDefaults'
 import { ConnectionSettings } from './ConnectionSettings'
 import type { ConnectionApi } from '../../shared/connection'
 import { useAssistantState } from './context'
+import { MemorySettings } from './MemorySettings'
 import { ModelAccountsSettings } from './ModelAccountsSettings'
 import { ScheduleEditorInline } from './ScheduleEditor'
 import { UpdateSettings } from './UpdateSettings'
@@ -40,11 +41,12 @@ const MATERIALS: { id: WindowMaterial; label: string }[] = [
 const SECTIONS: {
   id: SettingsSection
   label: string
-  icon: 'settings' | 'globe' | 'bolt' | 'clock' | 'terminal' | 'tool' | 'usage'
+  icon: 'settings' | 'globe' | 'bolt' | 'file' | 'clock' | 'terminal' | 'tool' | 'usage'
 }[] = [
   { id: 'general', label: 'General', icon: 'settings' },
   { id: 'connection', label: 'Connection', icon: 'globe' },
   { id: 'models', label: 'Models & accounts', icon: 'bolt' },
+  { id: 'memory', label: 'Memory', icon: 'file' },
   { id: 'briefings', label: 'Briefings', icon: 'clock' },
   { id: 'workspaces', label: 'Workspaces', icon: 'terminal' },
   { id: 'cleanup', label: 'Cleanup', icon: 'tool' },
@@ -307,6 +309,7 @@ export function SettingsModal({ section, versions, connection, onSectionChange, 
                   {candidate.id === 'general' && <General versions={versions} />}
                   {candidate.id === 'connection' && <ConnectionSettings api={connection} />}
                   {candidate.id === 'models' && <ModelAccountsSettings />}
+                  {candidate.id === 'memory' && <MemorySettings />}
                   {candidate.id === 'briefings' && <BriefingsSettings />}
                   {candidate.id === 'workspaces' && <WorkspacesSettings />}
                   {candidate.id === 'cleanup' && <CleanupSettings />}
