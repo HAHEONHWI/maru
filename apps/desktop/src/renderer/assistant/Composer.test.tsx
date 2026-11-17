@@ -145,6 +145,51 @@ describe('Composer', () => {
     expect(screen.queryByRole('list', { name: 'Files to send' })).toBeNull()
   })
 
+  it('shows a thumbnail for screenshot files even when the mime type is empty', () => {
+    const create = vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:screenshot')
+    renderComposer()
+    const shot = new File([new Uint8Array([1, 2, 3, 4])], 'Screenshot desk.png', { type: '' })
+    Object.defineProperty(shot, 'size', { value: 1_300_000 })
+    fireEvent.change(screen.getByTestId('composer-file-input'), {
+      target: { files: [shot] },
+    })
+    const list = screen.getByRole('list', { name: 'Files to send' })
+    expect(within(list).getByRole('img', { name: 'Screenshot desk.png' })).toBeTruthy()
+    expect(within(list).queryByRole('button', { name: 'Open Screenshot desk.png' })).toBeTruthy()
+    expect(create).toHaveBeenCalledOnce()
+    create.mockRestore()
+  })
+
+  it('revokes the object URL when a pending image is removed', () => {
+    const create = vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:pending-photo')
+    const revoke = vi.spyOn(URL, 'revokeObjectURL')
+    renderComposer()
+    const photo = new File([new Uint8Array([1, 2, 3, 4])], 'photo.png', { type: 'image/png' })
+    fireEvent.change(screen.getByTestId('composer-file-input'), {
+      target: { files: [photo] },
+    })
+    fireEvent.click(screen.getByRole('button', { name: 'Remove photo.png' }))
+    expect(revoke).toHaveBeenCalledWith('blob:pending-photo')
+    create.mockRestore()
+    revoke.mockRestore()
+  })
+
+  it('revokes the object URL when a pending image is sent', () => {
+    const create = vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:sent-photo')
+    const revoke = vi.spyOn(URL, 'revokeObjectURL')
+    const { onSend } = renderComposer()
+    const photo = new File([new Uint8Array([1, 2, 3, 4])], 'photo.png', { type: 'image/png' })
+    fireEvent.change(screen.getByTestId('composer-file-input'), {
+      target: { files: [photo] },
+    })
+    fireEvent.click(screen.getByRole('button', { name: 'Send' }))
+    expect(onSend).toHaveBeenCalledExactlyOnceWith('', [photo])
+    expect(revoke).toHaveBeenCalledWith('blob:sent-photo')
+    expect(screen.queryByRole('list', { name: 'Files to send' })).toBeNull()
+    create.mockRestore()
+    revoke.mockRestore()
+  })
+
   it('keeps Queue next to Stop while a run is active, and Stop aborts', () => {
     const { onAbort, onSend, input } = renderComposer({ running: true })
     expect(screen.getByRole('button', { name: 'Queue message' })).toBeTruthy()

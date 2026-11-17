@@ -558,6 +558,35 @@ describe('parseMessage with stored files', () => {
     ])
   })
 
+  it('maps a user turn with image content into the fixture shape AttachmentList renders', () => {
+    const [message] = parseMessage({
+      role: 'user',
+      content: [
+        { type: 'text', text: 'what is in this shot' },
+        {
+          type: 'image',
+          mimeType: 'image/png',
+          fileName: 'shot.png',
+          sizeBytes: 12,
+          content: 'iVBORw0KGgo=',
+          alt: 'Desk screenshot',
+        },
+      ],
+      timestamp: 1,
+      __openclaw: { id: 'u-shot' },
+    })
+    // Keep in sync with transcriptImageFromContent in Attachments.test.tsx.
+    expect(message?.attachments).toEqual([
+      {
+        name: 'shot.png',
+        mimeType: 'image/png',
+        size: 12,
+        url: 'data:image/png;base64,iVBORw0KGgo=',
+        alt: 'Desk screenshot',
+      },
+    ])
+  })
+
   it('leaves assistant text that mentions a media note alone', () => {
     const text = '[media attached: media://inbound/x.txt]'
     expect(parseMessage({ role: 'assistant', content: text })[0]?.text).toBe(text)

@@ -21,6 +21,11 @@ export type LocalFilesApi = {
   open(path: string): Promise<LocalFileOpenResult>
   reveal(path: string): Promise<boolean>
   thumbnail(path: string, maxEdge?: number): Promise<LocalFileThumbnailResult>
+  /**
+   * Absolute path for a File from the file picker or drop (Electron 32+ removed
+   * `File.path`; preload uses `webUtils.getPathForFile`).
+   */
+  pathForFile(file: File): string | null
 }
 
 const PATH_MAX = 4096

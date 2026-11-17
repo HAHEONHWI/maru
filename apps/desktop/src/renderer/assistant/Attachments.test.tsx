@@ -5,6 +5,22 @@ import type { AttachmentInfo } from '../../shared/assistant'
 import { AttachmentList } from './Attachments'
 import { UiProvider } from './ui'
 
+/** Shapes `parseMessage` produces for Gateway image content / `__openclaw.media` rows. */
+const transcriptImageFromContent: AttachmentInfo = {
+  name: 'shot.png',
+  mimeType: 'image/png',
+  size: 12,
+  url: 'data:image/png;base64,iVBORw0KGgo=',
+  alt: 'Desk screenshot',
+}
+
+const transcriptImageFromMedia: AttachmentInfo = {
+  name: 'shot.jpg',
+  mimeType: 'image/jpeg',
+  size: 99,
+  url: 'https://example.com/shot.jpg',
+}
+
 afterEach(() => {
   cleanup()
   Reflect.deleteProperty(window, 'maru')
@@ -78,7 +94,7 @@ describe('AttachmentList', () => {
     const reveal = vi.fn(async () => true)
     Object.defineProperty(window, 'maru', {
       configurable: true,
-      value: { localFiles: { open, reveal, thumbnail: vi.fn() } },
+      value: { localFiles: { open, reveal, thumbnail: vi.fn(), pathForFile: () => null } },
     })
 
     renderList([zip])
@@ -87,6 +103,18 @@ describe('AttachmentList', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Reveal bundle.zip in folder' }))
     expect(reveal).toHaveBeenCalledWith('/tmp/bundle.zip')
+  })
+
+  it('renders inline thumbnails from real-shaped Gateway user transcript rows', () => {
+    renderList([transcriptImageFromContent])
+    expect(screen.getByRole('img', { name: 'Desk screenshot' })).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Open shot.png' }))
+    expect(screen.getByRole('dialog')).toBeTruthy()
+  })
+
+  it('renders http media from __openclaw.media transcript fixtures inline', () => {
+    renderList([transcriptImageFromMedia])
+    expect(screen.getByRole('img', { name: 'shot.jpg' })).toBeTruthy()
   })
 
   it('moves between images with arrow keys in the lightbox', () => {
