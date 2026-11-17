@@ -84,11 +84,41 @@ Self-hosted runners are a persistent trust boundary.
   (not the login keychain), and delete key / keychain material in an `always()`
   step while restoring the previous keychain search list.
 - Do not put long-lived Developer ID certs into the login keychain for CI; let
-  `CSC_LINK` / electron-builder import into the temp keychain for the job.
+  `CSC_LINK` / electron-builder import into the temp keychain for the job. A
+  developer machine used as the runner often still has the same identity in
+  login — that is expected; CI must not rely on removing login from the
+  keychain search list.
 - Cache: `actions/cache` works on self-hosted runners for this repo; keep it.
   Treat the cache as non-secret build acceleration only.
 - Concurrency group `maru-mac-runner` allows only one mac desktop build at a
   time so two workflows do not share the machine’s workspace.
+
+## Signing by certificate hash (ambiguous Developer ID)
+
+On a self-hosted Mac, electron-builder imports `CSC_LINK` into a temp keychain
+and prepends that keychain to the user search list. The login keychain often
+already has the same `Developer ID Application: …` common name. electron-builder
+26 resolves the identity’s SHA-1 (`identityHash` in the log) but
+`MacPackager.doSign` then calls `@electron/osx-sign` with `identity.name`, so
+`codesign` receives `--sign "Developer ID Application: …"` and fails with
+`ambiguous (matches … in <temp>.keychain and … in login.keychain-db)`.
+
+Maru’s fix (still safe on GitHub-hosted `macos-latest`):
+
+1. `scripts/ci-mac-signing-prepare.sh` materializes `CSC_LINK`, runs
+   `scripts/ci-mac-signing-cert-hash.sh` (openssl PKCS#12 → leaf SHA-1), exports
+   `CSC_NAME=<40-char hex>`, and prints
+   `mac signing identity hash (CSC_NAME dry-run): …` (hash only, no secrets).
+2. `apps/desktop/electron-builder.yml` sets `mac.sign` to
+   `scripts/sign-mac-with-hash.cjs`, which calls electron-builder’s mac sign
+   helper with that SHA-1 (preferring `CSC_NAME`) so `@electron/osx-sign` runs
+   `codesign --sign <hash> --keychain <temp>`.
+3. Cleanup still restores the pre-job keychain search list; the job never
+   removes the login keychain from the search list to work around ambiguity.
+
+`@electron/osx-sign` already prefers `identity.hash` when present; the custom
+hook exists because electron-builder 26 overwrites the prepared hash with the
+common name before invoking it.
 
 ## Remove the runner
 
