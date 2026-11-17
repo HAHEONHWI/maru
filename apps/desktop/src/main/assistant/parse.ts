@@ -16,6 +16,7 @@ import type {
   ScopeUpgradePending,
   SendInput,
 } from '../../shared/assistant'
+import { isInternalPreviewText, sanitizeSessionPreviewText } from '../../shared/sessionPreview'
 import { formatSchedule } from './schedule'
 
 export type ChatEvent = Parameters<typeof reduceReply>[1]
@@ -161,8 +162,11 @@ function readSessionFields(row: Raw): SessionFields {
   const parentKey = str(row.spawnedBy) ?? str(row.parentSessionKey)
   if (parentKey) fields.parentKey = parentKey
   const title = str(row.label) ?? str(row.displayName) ?? str(row.derivedTitle)
-  if (title) fields.title = title
-  if (typeof row.lastMessagePreview === 'string') fields.preview = row.lastMessagePreview
+  // Never put scheduler / automation prompts in the session title.
+  if (title && !isInternalPreviewText(title)) fields.title = title
+  if (typeof row.lastMessagePreview === 'string') {
+    fields.preview = sanitizeSessionPreviewText(row.lastMessagePreview)
+  }
   const updatedAt = num(row.updatedAt)
   if (updatedAt !== null) fields.updatedAt = updatedAt
   if (typeof row.unread === 'boolean') fields.unread = row.unread

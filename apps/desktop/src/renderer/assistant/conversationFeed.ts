@@ -26,6 +26,7 @@ function itemTimestamp(item: ConversationItem): number | null {
     case 'bubble':
     case 'system-line':
     case 'system-event':
+    case 'no-reply':
       return item.message.timestamp
     case 'work':
       return item.work.startedAt

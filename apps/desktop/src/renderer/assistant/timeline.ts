@@ -36,7 +36,21 @@ export type TimelineItem =
       speakerAgentId?: string
     }
   | { kind: 'system-line'; key: string; message: Message }
-  | { kind: 'system-event'; key: string; message: Message; event: SystemEvent }
+  | {
+      kind: 'system-event'
+      key: string
+      message: Message
+      event: SystemEvent
+      /**
+       * When an internal wake produced tools but no visible reply, the work
+       * trace folds into this row ("… · handled silently") instead of a bare
+       * "Worked for" block.
+       */
+      work?: Work
+      handledSilently?: boolean
+    }
+  /** User-started turn that ended with NO_REPLY / empty assistant text. */
+  | { kind: 'no-reply'; key: string; message: Message }
   | { kind: 'work'; key: string; work: Work }
   | { kind: 'streaming-run'; key: string; run: Run }
 
@@ -323,6 +337,41 @@ function isEmpty({ work }: Unit): boolean {
   return work.state !== 'running' && !work.steps.length && !work.subagents.length
 }
 
+function isVisibleAssistant(entry: TimelineEntry | undefined): boolean {
+  if (!entry || entry.message.role !== 'assistant') return false
+  if (isHiddenBubble(entry)) return false
+  return true
+}
+
+/** One range per user turn: opener index → exclusive end (next user or end). */
+function turnRanges(entries: TimelineEntry[]): { from: number; to: number }[] {
+  const starts = entries.flatMap((entry, index) => (entry.message.role === 'user' ? [index] : []))
+  return starts.map((from, index) => ({
+    from,
+    to: starts[index + 1] ?? entries.length,
+  }))
+}
+
+function turnHasVisibleReply(entries: TimelineEntry[], from: number, to: number): boolean {
+  for (let index = from + 1; index < to; index += 1) {
+    if (isVisibleAssistant(entries[index])) return true
+  }
+  return false
+}
+
+function turnEndedSilently(entries: TimelineEntry[], from: number, to: number): boolean {
+  for (let index = to - 1; index > from; index -= 1) {
+    const entry = entries[index]
+    if (!entry) continue
+    if (entry.message.role === 'tool') continue
+    if (entry.message.role === 'assistant') {
+      return isSilentAssistantText(entry.message.text) && entry.message.attachments.length === 0
+    }
+    break
+  }
+  return false
+}
+
 /** Places New-chat topic marks before the first item at or after each stamp. */
 export function applyTopicDividers(
   items: TimelineItem[],
@@ -391,15 +440,58 @@ export function buildTimeline(input: {
     .map(settle)
     .filter((unit) => !isEmpty(unit))
     .sort((a, b) => a.at - b.at || a.work.startedAt - b.work.startedAt)
+
+  /** Work folded into an internal system-event row (no bare "Worked for"). */
+  const collapsedWork = new Map<string, Work>()
+  const collapsedUnitKeys = new Set<string>()
+  /** User turns that need a "No reply" note after their work. */
+  const noReplyAfter = new Map<number, Message>()
+
+  for (const { from, to } of turnRanges(entries)) {
+    const opener = entries[from]
+    if (!opener || opener.message.role !== 'user') continue
+    const systemEvent = readSystemEvent(opener.message)
+    const visibleReply = turnHasVisibleReply(entries, from, to)
+    const turnUnits = units.filter((unit) => unit.at > from && unit.at <= to)
+    if (systemEvent && !visibleReply) {
+      if (turnUnits.length > 0) {
+        const merged = mergeTurnWork(turnUnits.map((unit) => unit.work))
+        collapsedWork.set(opener.message.id, merged)
+        for (const unit of turnUnits) collapsedUnitKeys.add(unit.key)
+      } else {
+        // Still mark silent handling when the wake produced only NO_REPLY.
+        if (turnEndedSilently(entries, from, to)) {
+          collapsedWork.set(opener.message.id, {
+            state: 'done',
+            startedAt: opener.message.timestamp,
+            endedAt: entries[to - 1]?.message.timestamp ?? opener.message.timestamp,
+            steps: [],
+            subagents: [],
+          })
+        }
+      }
+      continue
+    }
+    if (!systemEvent && !visibleReply && turnEndedSilently(entries, from, to)) {
+      const anchor = entries[to - 1]?.message ?? opener.message
+      noReplyAfter.set(to, anchor)
+    }
+  }
+
   let previous: Message | undefined
 
   const pushUnits = (index: number) => {
     for (const unit of units) {
       if (unit.at !== index) continue
+      if (collapsedUnitKeys.has(unit.key)) continue
       if (input.firstUnreadId && unit.claims.has(input.firstUnreadId)) {
         items.push({ kind: 'new-divider', key: `new-${input.firstUnreadId}` })
       }
       items.push({ kind: 'work', key: unit.key, work: unit.work })
+    }
+    const noReply = noReplyAfter.get(index)
+    if (noReply) {
+      items.push({ kind: 'no-reply', key: `no-reply-${noReply.id}`, message: noReply })
     }
   }
 
@@ -442,7 +534,19 @@ export function buildTimeline(input: {
         speakerAgentId: systemEvent.sourceAgentId,
       })
     } else if (systemEvent) {
-      items.push({ kind: 'system-event', key: message.id, message, event: systemEvent })
+      const folded = collapsedWork.get(message.id)
+      const handledSilently = folded !== undefined
+      const event = handledSilently
+        ? { ...systemEvent, label: `${systemEvent.label} · handled silently` }
+        : systemEvent
+      items.push({
+        kind: 'system-event',
+        key: message.id,
+        message,
+        event,
+        ...(folded && folded.steps.length + folded.subagents.length > 0 ? { work: folded } : {}),
+        ...(handledSilently ? { handledSilently: true } : {}),
+      })
     } else if (message.role === 'system') {
       items.push({ kind: 'system-line', key: message.id, message })
     } else if (input.group && message.role === 'assistant') {
@@ -479,4 +583,20 @@ export function buildTimeline(input: {
     items.push({ kind: 'streaming-run', key: `run-${input.draft.runId}`, run: input.draft })
   }
   return applyTopicDividers(items, input.topicAt ?? [])
+}
+
+function mergeTurnWork(works: Work[]): Work {
+  const first = works[0]
+  const last = works.at(-1) ?? first
+  if (!first || !last) {
+    return { state: 'done', startedAt: 0, endedAt: 0, steps: [], subagents: [] }
+  }
+  const running = works.some((work) => work.state === 'running')
+  return {
+    state: running ? 'running' : 'done',
+    startedAt: Math.min(...works.map((work) => work.startedAt)),
+    endedAt: running ? null : Math.max(...works.map((work) => work.endedAt ?? work.startedAt)),
+    steps: works.flatMap((work) => work.steps),
+    subagents: works.flatMap((work) => work.subagents),
+  }
 }
