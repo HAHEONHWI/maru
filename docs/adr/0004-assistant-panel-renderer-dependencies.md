@@ -15,7 +15,7 @@ The M1 assistant panel (spec 0001) renders agent replies as Markdown with syntax
 4. **Markdown:** `react-markdown` with `remark-gfm` for tables, task lists, and strikethrough. Raw HTML stays escaped: the panel never adds `rehype-raw`, and links render as plain anchors that the main process opens externally.
 5. **Code highlighting:** `rehype-highlight`, which runs `highlight.js` through `lowlight` on the syntax tree. The panel ships its own token colors in its design tokens instead of a `highlight.js` theme stylesheet.
 6. **Content renderers stay, reversibly.** The Markdown and highlighting libraries are content renderers, not UI components, so the Radix-only rule does not cover them. They sit behind one component, `Markdown.tsx`, so replacing them changes one file.
-7. **Tests and lint:** `jsdom`, `@testing-library/react`, and `@testing-library/dom` as dev dependencies. Component test files opt in with a `// @vitest-environment jsdom` docblock, so other tests keep the default Node environment. `eslint-plugin-jsx-a11y` runs its recommended rules on renderer components.
+7. **Tests and lint:** `jsdom`, `@testing-library/react`, and `@testing-library/dom` as dev dependencies. Component test files opt in with a `// @vitest-environment jsdom` docblock, so other tests keep the default Node environment. Oxlint `jsx-a11y` runs its recommended rules on renderer components (ADR 0012).
 
 ## Consequences
 
