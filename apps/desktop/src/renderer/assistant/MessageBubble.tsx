@@ -113,6 +113,7 @@ function Toolbar({ items }: { items: ToolbarItem[] }) {
       role="toolbar"
       aria-label="Message actions"
       aria-orientation="horizontal"
+      tabIndex={-1}
       onKeyDown={onKeyDown}
     >
       {items.map((item, position) => (
