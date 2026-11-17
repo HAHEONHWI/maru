@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest'
-import { buildAppMenuTemplate, closeTabAccelerator, newTabAccelerator } from './app-menu'
+import {
+  buildAppMenuTemplate,
+  closeTabAccelerator,
+  newTabAccelerator,
+  settingsAccelerator,
+} from './app-menu'
 
 describe('app menu accelerators', () => {
   it('uses CmdOrCtrl+T for New Tab on every platform', () => {
@@ -13,6 +18,10 @@ describe('app menu accelerators', () => {
     expect(closeTabAccelerator('linux')).toBe('Ctrl+Shift+W')
     expect(closeTabAccelerator('win32')).toBe('Ctrl+Shift+W')
   })
+
+  it('uses CmdOrCtrl+, for Settings', () => {
+    expect(settingsAccelerator()).toBe('CmdOrCtrl+,')
+  })
 })
 
 describe('buildAppMenuTemplate', () => {
@@ -25,7 +34,7 @@ describe('buildAppMenuTemplate', () => {
     expect(file).toBeDefined()
     const submenu = Array.isArray(file?.submenu) ? file.submenu : []
     const labels = submenu.map((item) => ('label' in item ? item.label : null))
-    expect(labels).toEqual(['New Tab', 'Close Tab'])
+    expect(labels).toEqual(['New Tab', 'Close Tab', null, 'Settings…'])
     const newTab = submenu.find((item) => 'label' in item && item.label === 'New Tab')
     const closeTab = submenu.find((item) => 'label' in item && item.label === 'Close Tab')
     expect(newTab && 'accelerator' in newTab ? newTab.accelerator : null).toBe('CmdOrCtrl+T')
@@ -38,6 +47,9 @@ describe('buildAppMenuTemplate', () => {
       getMainWindow: () => null,
     })
     expect(template[0]?.label).toBe('Maru')
+    const appMenu = Array.isArray(template[0]?.submenu) ? template[0].submenu : []
+    const settings = appMenu.find((item) => 'label' in item && item.label === 'Settings…')
+    expect(settings && 'accelerator' in settings ? settings.accelerator : null).toBe('CmdOrCtrl+,')
     expect(template.some((item) => item.label === 'File')).toBe(true)
   })
 })
