@@ -33,7 +33,7 @@ import { Hint, IconButton } from './ui'
 import { useJobSubtitles } from './useJobSubtitles'
 
 export type SettingsSection =
-  'general' | 'connection' | 'models' | 'memory' | 'briefings' | 'workspaces' | 'cleanup' | 'usage'
+  'general' | 'connection' | 'account' | 'memory' | 'briefings' | 'workspaces' | 'cleanup' | 'usage'
 
 type Props = {
   collapsed: boolean

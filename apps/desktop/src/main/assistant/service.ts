@@ -29,6 +29,8 @@ import type {
   EnableAgentToAgentResult,
 } from '../../shared/groups'
 import { enableAgentToAgentOnGateway, fetchAgentToAgentPolicy } from './agent-to-agent'
+import { fetchAccountCapabilities } from './account-capabilities'
+import type { AccountCapabilities } from '../../shared/account-capabilities'
 import { buildCronFromDraft, DEFAULT_ROUTINE_TZ } from '../../shared/routine-schedule'
 import type {
   WorkersControlResult,
@@ -228,6 +230,7 @@ export type AssistantService = {
   ): Promise<{ ok: true } | { ok: false; error: string }>
   agentToAgentPolicy(): Promise<AgentToAgentPolicyResult>
   enableAgentToAgent(): Promise<EnableAgentToAgentResult>
+  accountCapabilities(): Promise<AccountCapabilities>
   /** Retries a full-scope connect while running on approved scopes. */
   requestScopeUpgrade(): void
   /** Drops the current connection and connects again with fresh settings. */
@@ -1313,6 +1316,10 @@ export function createAssistantService(deps: AssistantServiceDeps): AssistantSer
       const methods =
         state.connection.kind === 'connected' ? state.connection.methods : ([] as string[])
       return enableAgentToAgentOnGateway(live, scopes, methods)
+    },
+    async accountCapabilities() {
+      const defaultAgent = [...state.agents.values()].find((profile) => profile.isDefault)
+      return fetchAccountCapabilities(live, defaultAgent?.id ?? null)
     },
     requestScopeUpgrade,
     reconnect() {

@@ -1,4 +1,4 @@
-/** Settings → Models & accounts (spec 0019 / #194). Secrets never leave main after submit. */
+/** Settings → Account → Model accounts (spec 0019 / #194). Secrets never leave main after submit. */
 
 export const MODEL_ACCOUNTS_WRITE_SCOPE = 'operator.admin'
 

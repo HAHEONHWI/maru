@@ -20,6 +20,7 @@ import {
   type Session,
   type Subagent,
 } from '../../shared/assistant'
+import type { AccountCapabilities } from '../../shared/account-capabilities'
 import { agentAppearanceStore } from './agentAppearance'
 import { withGroupPreamble } from './groupPreamble'
 import { getBotGroup } from './groups'
@@ -823,6 +824,7 @@ export type AssistantStore = {
   setSessionLabel: AssistantApi['setSessionLabel']
   agentToAgentPolicy: AssistantApi['agentToAgentPolicy']
   enableAgentToAgent: AssistantApi['enableAgentToAgent']
+  accountCapabilities(): Promise<AccountCapabilities>
   /** Retries a full-scope connect while running on approved scopes. */
   requestScopeUpgrade(): Promise<void>
 }
@@ -1157,6 +1159,11 @@ export function createAssistantStore(
     setSessionLabel: (sessionKey, label) => api.setSessionLabel(sessionKey, label),
     agentToAgentPolicy: () => api.agentToAgentPolicy(),
     enableAgentToAgent: () => api.enableAgentToAgent(),
+    accountCapabilities: () => {
+      if (api.accountCapabilities) return api.accountCapabilities()
+      const missing = { ok: false, error: 'Shared tools and skills need the desktop app.' } as const
+      return Promise.resolve({ tools: missing, skills: missing })
+    },
     requestScopeUpgrade: () => api.requestScopeUpgrade(),
   }
   return store

@@ -10,6 +10,7 @@ import type {
   Session,
   Subagent,
 } from '../../shared/assistant'
+import type { AccountCapabilities } from '../../shared/account-capabilities'
 import { buildCronFromDraft, DEFAULT_ROUTINE_TZ } from '../../shared/routine-schedule'
 import {
   NO_OVERRIDES,
@@ -682,6 +683,35 @@ const MODELS: ModelOption[] = [
   thinkingDefault: 'medium',
 }))
 
+const FAKE_ACCOUNT_CAPABILITIES: AccountCapabilities = {
+  tools: {
+    ok: true,
+    items: [
+      {
+        id: 'fs',
+        label: 'Files',
+        tools: [
+          { id: 'read', label: 'Read', description: 'Read a file in the workspace.' },
+          { id: 'write', label: 'Write', description: 'Create or replace a file.' },
+        ],
+      },
+      {
+        id: 'web',
+        label: 'Web',
+        tools: [{ id: 'web_search', label: 'Web search', description: 'Search the web.' }],
+      },
+    ],
+  },
+  skills: {
+    ok: true,
+    items: [
+      { name: 'summarize', description: 'Summarize a long document.', state: 'ready' },
+      { name: 'weather', description: 'Look up a forecast.', state: 'unavailable' },
+      { name: 'notes', description: null, state: 'disabled' },
+    ],
+  },
+}
+
 export function createFakeAssistant(): AssistantApi {
   const listeners = new Set<(push: AssistantPush) => void>()
   const sessions = [
@@ -1083,6 +1113,9 @@ export function createFakeAssistant(): AssistantApi {
     },
     async enableAgentToAgent() {
       return { ok: true }
+    },
+    async accountCapabilities() {
+      return FAKE_ACCOUNT_CAPABILITIES
     },
     async requestScopeUpgrade() {},
     async controls({ sessionKey }) {
