@@ -1,4 +1,5 @@
 import type { AttachmentInfo } from '../../shared/assistant'
+import { isHttpUrl } from '../../shared/browser'
 import { parseLocalFilePath, THUMB_MAX_EDGE } from '../../shared/local-files'
 import type { IconName } from './icons'
 
@@ -8,6 +9,10 @@ export type PreviewImage = {
   size: number
   mimeType: string
   alt: string
+  /** Absolute path when the desktop can open or reveal the file. */
+  localPath?: string | null
+  /** Remote http(s) URL when the image can open in the system browser. */
+  openUrl?: string | null
 }
 
 export type FileKind =
@@ -161,12 +166,16 @@ export function isPreviewable(attachment: AttachmentInfo): boolean {
 export function toPreviewImage(attachment: AttachmentInfo): PreviewImage | null {
   if (!isImageMime(attachment.mimeType) && fileKindOf(attachment) !== 'image') return null
   if (!attachment.url) return null
+  const localPath = localPathOf(attachment)
+  const openUrl = attachment.url && isHttpUrl(attachment.url) && !localPath ? attachment.url : null
   return {
     src: attachment.url,
     name: attachment.name,
     size: attachment.size,
     mimeType: attachment.mimeType,
     alt: attachment.alt?.trim() || attachment.name,
+    localPath,
+    openUrl,
   }
 }
 

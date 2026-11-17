@@ -1,3 +1,4 @@
+import * as DropdownMenu from '@radix-ui/react-dropdown-menu'
 import { useEffect, useState, type Dispatch, type SetStateAction } from 'react'
 import type { AttachmentInfo } from '../../shared/assistant'
 import { isHttpUrl } from '../../shared/browser'
@@ -12,10 +13,18 @@ import {
   toPreviewImage,
   type PreviewImage,
 } from './attachmentModel'
+import { usePortalContainer } from './context'
 import { formatBytes } from './format'
 import { Icon } from './icons'
+import {
+  copyImageToClipboard,
+  imageOpenTarget,
+  openImageTarget,
+  revealLocalImage,
+  saveImageAs,
+} from './imageActions'
 import { ImageLightbox } from './ImageLightbox'
-import { Hint } from './ui'
+import { Hint, IconButton } from './ui'
 
 async function openAttachment(attachment: AttachmentInfo): Promise<void> {
   const localPath = localPathOf(attachment)
@@ -103,6 +112,85 @@ function AttachmentChip({ attachment, removable = false, onRemove }: ChipProps) 
   )
 }
 
+function ImageActionMenu({
+  image,
+  attachment,
+  open,
+  onOpenChange,
+  anchor,
+}: {
+  image: PreviewImage
+  attachment: AttachmentInfo
+  open: boolean
+  onOpenChange(open: boolean): void
+  anchor: { x: number; y: number } | null
+}) {
+  const container = usePortalContainer()
+  const openTarget = imageOpenTarget(attachment)
+  const canReveal = Boolean(localPathOf(attachment))
+  const [copied, setCopied] = useState(false)
+
+  return (
+    <DropdownMenu.Root
+      open={open}
+      onOpenChange={(next) => {
+        onOpenChange(next)
+        if (!next) setCopied(false)
+      }}
+    >
+      <DropdownMenu.Trigger asChild>
+        <span
+          aria-hidden="true"
+          className="attachment-thumb-menu-anchor"
+          style={anchor ? { left: anchor.x, top: anchor.y } : undefined}
+        />
+      </DropdownMenu.Trigger>
+      <DropdownMenu.Portal container={container}>
+        <DropdownMenu.Content className="menu" side="bottom" align="start" sideOffset={4}>
+          <DropdownMenu.Item
+            className="menu-item"
+            onSelect={() => {
+              void copyImageToClipboard(image).then(() => {
+                setCopied(true)
+                window.setTimeout(() => setCopied(false), 1200)
+              })
+            }}
+          >
+            <Icon name={copied ? 'check' : 'copy'} />
+            <span className="menu-item-title">{copied ? 'Copied' : 'Copy image'}</span>
+          </DropdownMenu.Item>
+          <DropdownMenu.Item className="menu-item" onSelect={() => saveImageAs(image)}>
+            <Icon name="download" />
+            <span className="menu-item-title">Save as…</span>
+          </DropdownMenu.Item>
+          {openTarget && (
+            <DropdownMenu.Item
+              className="menu-item"
+              onSelect={() => {
+                void openImageTarget(openTarget)
+              }}
+            >
+              <Icon name={openTarget.kind === 'http' ? 'globe' : 'file'} />
+              <span className="menu-item-title">Open in default app</span>
+            </DropdownMenu.Item>
+          )}
+          {canReveal && (
+            <DropdownMenu.Item
+              className="menu-item"
+              onSelect={() => {
+                void revealLocalImage(localPathOf(attachment))
+              }}
+            >
+              <Icon name="folder" />
+              <span className="menu-item-title">Reveal file</span>
+            </DropdownMenu.Item>
+          )}
+        </DropdownMenu.Content>
+      </DropdownMenu.Portal>
+    </DropdownMenu.Root>
+  )
+}
+
 type ThumbProps = {
   attachment: AttachmentInfo
   attachmentIndex: number
@@ -111,6 +199,8 @@ type ThumbProps = {
   onRemove?: () => void
   onOpen(): void
   setResolved: Dispatch<SetStateAction<Record<number, string>>>
+  /** Hover toolbar and context menu for message images. */
+  actions?: boolean
 }
 
 function ImageThumb({
@@ -121,6 +211,7 @@ function ImageThumb({
   onRemove,
   onOpen,
   setResolved,
+  actions = false,
 }: ThumbProps) {
   const preview = toPreviewImage(attachment)
   const localPath = localPathOf(attachment)
@@ -130,6 +221,10 @@ function ImageThumb({
   const [displaySrc, setDisplaySrc] = useState<string | null>(() => sourceKey)
   const [localFailed, setLocalFailed] = useState(false)
   const [activeKey, setActiveKey] = useState(resolveKey)
+  const [menuOpen, setMenuOpen] = useState(false)
+  const [anchor, setAnchor] = useState<{ x: number; y: number } | null>(null)
+  const [copied, setCopied] = useState(false)
+
   if (activeKey !== resolveKey) {
     setActiveKey(resolveKey)
     setBrokenSrc(null)
@@ -185,14 +280,40 @@ function ImageThumb({
     return <AttachmentChip attachment={attachment} removable={removable} onRemove={onRemove} />
   }
 
+  const image: PreviewImage = {
+    src: displaySrc ?? preview?.src ?? '',
+    name: attachment.name,
+    size: attachment.size,
+    mimeType: attachment.mimeType,
+    alt: preview?.alt ?? attachment.name,
+    localPath,
+    openUrl: preview?.openUrl ?? null,
+  }
+  const openTarget = imageOpenTarget(attachment)
+  const canReveal = Boolean(localPath)
+
+  const openMenuAt = (x: number, y: number) => {
+    setAnchor({ x, y })
+    setMenuOpen(true)
+  }
+
   return (
-    <li className="attachment-thumb" data-size={size}>
+    <li className="attachment-thumb" data-size={size} data-actions={actions || undefined}>
       <button
         type="button"
         className="attachment-thumb-button"
         onClick={onOpen}
+        onContextMenu={
+          actions
+            ? (event) => {
+                event.preventDefault()
+                openMenuAt(event.clientX, event.clientY)
+              }
+            : undefined
+        }
         aria-label={`Open ${attachment.name}`}
         aria-busy={!displaySrc || undefined}
+        aria-haspopup={actions ? 'menu' : undefined}
         disabled={!displaySrc}
       >
         {displaySrc ? (
@@ -206,6 +327,66 @@ function ImageThumb({
           />
         ) : null}
       </button>
+      {actions && displaySrc && (
+        <div className="attachment-thumb-actions">
+          <IconButton
+            label={copied ? 'Copied' : 'Copy image'}
+            icon={copied ? 'check' : 'copy'}
+            iconSize={12}
+            size="sm"
+            className="icon-button attachment-thumb-action"
+            onClick={() => {
+              void copyImageToClipboard(image).then(() => {
+                setCopied(true)
+                window.setTimeout(() => setCopied(false), 1200)
+              })
+            }}
+          />
+          <IconButton
+            label="Save as…"
+            icon="download"
+            iconSize={12}
+            size="sm"
+            className="icon-button attachment-thumb-action"
+            onClick={() => saveImageAs(image)}
+          />
+          {openTarget && (
+            <IconButton
+              label="Open in default app"
+              icon={openTarget.kind === 'http' ? 'globe' : 'file'}
+              iconSize={12}
+              size="sm"
+              className="icon-button attachment-thumb-action"
+              onClick={() => {
+                void openImageTarget(openTarget)
+              }}
+            />
+          )}
+          {canReveal && (
+            <IconButton
+              label="Reveal file"
+              icon="folder"
+              iconSize={12}
+              size="sm"
+              className="icon-button attachment-thumb-action"
+              onClick={() => {
+                void revealLocalImage(localPath)
+              }}
+            />
+          )}
+          <IconButton
+            label="More actions"
+            icon="more"
+            iconSize={12}
+            size="sm"
+            className="icon-button attachment-thumb-action"
+            onClick={(event) => {
+              const rect = (event.currentTarget as HTMLElement).getBoundingClientRect()
+              openMenuAt(rect.left, rect.bottom)
+            }}
+          />
+        </div>
+      )}
       <div className="attachment-thumb-meta">
         <span className="attachment-name">{attachment.name}</span>
         {attachment.size > 0 && (
@@ -222,6 +403,18 @@ function ImageThumb({
           <Icon name="close" size={12} />
         </button>
       )}
+      {actions && (
+        <ImageActionMenu
+          image={image}
+          attachment={attachment}
+          open={menuOpen}
+          onOpenChange={(next) => {
+            setMenuOpen(next)
+            if (!next) setAnchor(null)
+          }}
+          anchor={anchor}
+        />
+      )}
     </li>
   )
 }
@@ -232,6 +425,11 @@ type ListProps = {
   size?: 'sm' | 'md'
   removable?: boolean
   onRemove?(index: number): void
+  /**
+   * `above-bubble` places a thumbnail grid above the text bubble and enables
+   * hover / context-menu image actions. `inline` keeps chips and thumbs with the text.
+   */
+  placement?: 'inline' | 'above-bubble'
 }
 
 export function AttachmentList({
@@ -240,6 +438,7 @@ export function AttachmentList({
   size = 'md',
   removable = false,
   onRemove,
+  placement = 'inline',
 }: ListProps) {
   const [lightbox, setLightbox] = useState<{ open: boolean; index: number }>({
     open: false,
@@ -260,6 +459,8 @@ export function AttachmentList({
         size: attachment.size,
         mimeType: attachment.mimeType,
         alt: attachment.alt?.trim() || attachment.name,
+        localPath: localPathOf(attachment),
+        openUrl: base?.openUrl ?? null,
       },
     ]
   })
@@ -277,9 +478,16 @@ export function AttachmentList({
     setLightbox({ open: true, index: imageIndex })
   }
 
+  const listClass =
+    size === 'sm'
+      ? 'composer-files'
+      : placement === 'above-bubble'
+        ? 'message-images'
+        : 'attachment-list'
+
   return (
     <>
-      <ul className={size === 'sm' ? 'composer-files' : 'attachment-list'} aria-label={label}>
+      <ul className={listClass} aria-label={label}>
         {attachments.map((attachment, index) =>
           isPreviewable(attachment) ? (
             <ImageThumb
@@ -291,6 +499,7 @@ export function AttachmentList({
               onRemove={onRemove ? () => onRemove(index) : undefined}
               onOpen={() => openAt(index)}
               setResolved={setResolved}
+              actions={placement === 'above-bubble'}
             />
           ) : (
             <AttachmentChip
