@@ -6,6 +6,7 @@ import {
   type RunStep,
   type Subagent,
 } from '../../shared/assistant'
+import { readSystemEvent, type SystemEvent } from './sysEvents'
 
 export type Delivery =
   { state: 'delivered' } | { state: 'sending' } | { state: 'failed'; error: string }
@@ -26,6 +27,7 @@ export type TimelineItem =
   | { kind: 'new-divider'; key: string }
   | { kind: 'bubble'; key: string; message: Message; delivery: Delivery }
   | { kind: 'system-line'; key: string; message: Message }
+  | { kind: 'system-event'; key: string; message: Message; event: SystemEvent }
   | { kind: 'work'; key: string; work: Work }
   | { kind: 'streaming-run'; key: string; run: Run }
 
@@ -114,10 +116,15 @@ function isReply(entry: TimelineEntry | undefined): boolean {
   return !!entry && entry.message.role !== 'user' && entry.message.role !== 'tool'
 }
 
-/** Bubbles the chat thread should not show (tools, silent acks, display:false). */
+/**
+ * Rows the chat thread should not show as bubbles: tools, silent acks.
+ * Host-generated `display: false` user rows become system events instead of
+ * disappearing, so callers check `readSystemEvent` before hiding.
+ */
 function isHiddenBubble(entry: TimelineEntry): boolean {
   const { message } = entry
   if (message.role === 'tool') return true
+  if (readSystemEvent(message)) return false
   if (message.display === false) return true
   if (
     message.role === 'assistant' &&
@@ -360,11 +367,14 @@ export function buildTimeline(input: {
         label: formatStamp(message.timestamp, input.now),
       })
     }
-    items.push(
-      message.role === 'system'
-        ? { kind: 'system-line', key: message.id, message }
-        : { kind: 'bubble', key: message.id, message, delivery },
-    )
+    const systemEvent = readSystemEvent(message)
+    if (systemEvent) {
+      items.push({ kind: 'system-event', key: message.id, message, event: systemEvent })
+    } else if (message.role === 'system') {
+      items.push({ kind: 'system-line', key: message.id, message })
+    } else {
+      items.push({ kind: 'bubble', key: message.id, message, delivery })
+    }
     previous = message
   }
 
