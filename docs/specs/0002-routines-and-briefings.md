@@ -2,7 +2,7 @@
 
 - 상태: draft
 - 마일스톤: M1 (Grok Bot 대체)
-- 이슈: #7, #71 (패널에서 루틴 켜기/끄기·즉시 실행), #73 (maru-brief 스킬), #89 (일정 편집), #157 (승인 후 메일 보내기·읽기/보내기 분할)
+- 이슈: #7, #71 (패널에서 루틴 켜기/끄기·즉시 실행), #73 (maru-brief 스킬), #89 (일정 편집), #157 (승인 후 메일 보내기·읽기/보내기 분할), #166 (Briefings 피드)
 - 관련: [PRODUCT.md](../PRODUCT.md) §6, 스펙 [0001](0001-assistant-panel.md)·[0003](0003-approvals-and-safety.md)
 
 ## 목표
@@ -30,6 +30,7 @@
 | 일회성 루틴, 시작일 이전 건너뛰기 | |
 | Activity **Upcoming routines**: 목록·켜기/끄기·지금 실행·마지막 세션 열기 (#71), 일정 편집 (#89) | |
 | Settings → Briefings: 루틴별 요일·시각 편집 (#89) | |
+| Briefings 받은편지함·세션: 브리핑 피드 (스케줄러 프롬프트 숨김, 카드·조용한 줄) (#166) | |
 
 ## 설계
 
@@ -69,6 +70,17 @@
 
 - 항목당 최대 3줄이에요: 무엇, 마감·날짜, 원문 링크.
 - 인사말과 요약 반복은 넣지 않아요.
+
+### 패널: Briefings 피드 (#166)
+
+Briefings는 봇 채팅이 아니라 **브리핑 피드**로 읽혀야 해요. 일반 에이전트 채팅의 말풍선·Worked for 타임라인은 그대로 두고, `:briefing` / `:cron:` 세션만 아래 규칙을 적용해요.
+
+| 항목 | 동작 |
+|---|---|
+| 스케줄러·하트비트 user 턴 | 메시지로 보이지 않아요. 먼저 transcript의 `provenance`(`kind: internal_system`, `sourceTool`이 `cron` / `cron_execution` / `heartbeat` 등)와 `display: false`로 가려요. 메타가 없으면 `[cron:…]` 선행 태그나 `[OpenClaw heartbeat poll]` 같은 알려진 wake 마커로만 폴백해요. 영어 본문만 보고 가리지 않아요. |
+| 한 번의 실행 | 카드 하나: 시각, 루틴 이름(태그·`jobId`→routines·세션 제목 순), 봇 출력(Markdown). |
+| 조용한 실행 | 출력이 비었거나 `NO_REPLY` / `HEARTBEAT_OK`이면 카드 대신 중앙의 흐린 한 줄: 시각 · 루틴 · "Nothing new". |
+| 후속 질문 | 카드의 "Ask about this briefing"으로 출력을 인용해 답하거나, 세션 composer에 직접 적어요. 사람 follow-up은 기존 말풍선으로 남아요. |
 
 ### 패널: Upcoming routines (#71, #89)
 
@@ -212,6 +224,7 @@ roster_check:
 - 일회성 루틴이 실행 뒤 꺼지는지 확인해요.
 - 3일 동안 기존 봇과 Maru를 병행하고, 비공개 동등성 체크리스트로 빠진 알림을 비교해요.
 - 패널 (#71, #89): mock Gateway로 `cron.update` / `cron.run` / `cron.runs` 호출, scope·unknown method 오류 문구, Switch·일정 낙관적 롤백, Run now 확인 Dialog, 요일·시각 → cron(`Asia/Seoul`) 조립·검증을 검사해요.
+- Briefings 피드 (#166): transcript 매핑이 `provenance`·`display`를 보존하는지, 스케줄러 턴 검출(메타 우선·`[cron:…]` 폴백), 카드·"Nothing new"·사람 follow-up 말풍선 분리를 단위 테스트로 검사해요.
 
 ## 열린 질문
 
