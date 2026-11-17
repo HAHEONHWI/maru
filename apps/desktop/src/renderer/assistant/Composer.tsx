@@ -131,6 +131,7 @@ export function Composer({
       window.requestAnimationFrame(resize)
     }
     onCancelIntent?.()
+    input.current?.focus()
   }
 
   const onKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
@@ -186,12 +187,21 @@ export function Composer({
       )}
       <div className="composer-bar">
         {intent && (
-          <div className="composer-context" data-kind={intent.kind}>
-            <Icon name={intent.kind === 'reply' ? 'reply' : 'edit'} size={14} />
+          <div
+            className="composer-context"
+            data-kind={intent.kind}
+            role="status"
+            aria-label={
+              intent.kind === 'reply'
+                ? `Replying to ${intent.sender}`
+                : 'Editing your message. Sending replaces it and the replies after it.'
+            }
+          >
+            <Icon name={intent.kind === 'reply' ? 'reply' : 'edit'} size={12} />
             <span className="composer-context-text">
               {intent.kind === 'reply' ? (
                 <>
-                  Replying to <strong>{intent.sender}</strong>
+                  <strong className="composer-context-sender">{intent.sender}</strong>
                   <span className="composer-context-quote">{intent.excerpt}</span>
                 </>
               ) : (
@@ -203,10 +213,7 @@ export function Composer({
               icon="close"
               iconSize={12}
               size="sm"
-              onClick={() => {
-                cancelIntent()
-                input.current?.focus()
-              }}
+              onClick={cancelIntent}
             />
           </div>
         )}
