@@ -6,7 +6,8 @@
     "lib": ["ES2023"],
     "types": ["node"],
     "paths": {
-      "@chaeyn/maru-openclaw-bridge": ["../../packages/openclaw-bridge/src/node.ts"]
+      "@chaeyn/maru-openclaw-bridge": ["../../packages/openclaw-bridge/src/node.ts"],
+      "@chaeyn/maru-jobs": ["../../packages/maru-jobs/src/index.ts"]
     }
   },
   "include": [
@@ -20,6 +21,7 @@
     "src/shellLayout.css.test.ts",
     "../../packages/openclaw-bridge/src/node.ts",
     "../../packages/openclaw-bridge/src/core.ts",
-    "../../packages/openclaw-bridge/src/cloudflare-access.ts"
+    "../../packages/openclaw-bridge/src/cloudflare-access.ts",
+    "../../packages/maru-jobs/src/**/*.ts"
   ]
 }

@@ -2,6 +2,7 @@ import { resolve } from 'node:path'
 import { defineConfig } from 'vitest/config'
 
 const bridgeSrc = resolve(__dirname, '../../packages/openclaw-bridge/src')
+const jobsSrc = resolve(__dirname, '../../packages/maru-jobs/src')
 
 export default defineConfig({
   resolve: {
@@ -17,6 +18,10 @@ export default defineConfig({
       {
         find: '@chaeyn/maru-openclaw-bridge',
         replacement: resolve(bridgeSrc, 'node.ts'),
+      },
+      {
+        find: '@chaeyn/maru-jobs',
+        replacement: resolve(jobsSrc, 'index.ts'),
       },
     ],
   },

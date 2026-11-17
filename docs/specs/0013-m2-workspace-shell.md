@@ -3,7 +3,7 @@
 - Status: draft
 - Milestone: M2 (Desktop workspace)
 - Issue: #112
-- Related: [PRODUCT.md](../PRODUCT.md) §6 and §9, [DESIGN.md](../../DESIGN.md), ADR [0010](../adr/0010-tiled-pane-layout.md), spec [0005](0005-background-runs.md), issues #114–#124
+- Related: [PRODUCT.md](../PRODUCT.md) §6 and §9, [DESIGN.md](../../DESIGN.md), ADR [0010](../adr/0010-tiled-pane-layout.md), specs [0005](0005-background-runs.md)·[0021](0021-orchestrated-jobs.md) (Workers rail replaces Activity/Runs split), issues #114–#124
 
 ## Decisions
 
