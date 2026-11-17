@@ -108,6 +108,24 @@ describe('run lifecycle', () => {
     expect(recentRuns(done)[0]).toMatchObject({ state: 'done', draft: 'Hi there' })
   })
 
+  it('clears a NO_REPLY draft so the silent token never shows as streaming text', () => {
+    const streamed = fold(initialState, [
+      chat(1, { state: 'delta', deltaText: 'Working…', message: assistantText('Working…') }),
+      chat(2, {
+        state: 'delta',
+        deltaText: 'NO_REPLY',
+        replace: true,
+        message: assistantText('NO_REPLY'),
+      }),
+    ])
+    expect(recentRuns(streamed)[0]).toMatchObject({ state: 'running', draft: '' })
+
+    const done = fold(streamed, [
+      chat(3, { state: 'final', message: assistantText('NO_REPLY') }, 20),
+    ])
+    expect(recentRuns(done)[0]).toMatchObject({ state: 'done', draft: '', error: null })
+  })
+
   it('finishes a run seen only through agent events when its lifecycle ends', () => {
     const state = fold(loaded([session(DESK)]), [
       agent(null, 5),

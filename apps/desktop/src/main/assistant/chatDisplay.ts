@@ -1,0 +1,426 @@
+/**
+ * Client-side chat display projection for Gateway message-tool deliveries.
+ *
+ * OpenClaw records a "sent to this conversation" reply as an assistant transcript
+ * row with provider "openclaw" / model "delivery-mirror", and/or leaves the text in
+ * a routeless message(action=send) tool call that ends the turn with NO_REPLY.
+ * Maru maps history and live events without the Gateway's Control UI projection, so
+ * this module promotes those deliveries into normal assistant replies, dedupes
+ * identical text in the same turn, and hides silent control tokens.
+ */
+
+import { isSilentAssistantText } from '../../shared/assistant'
+
+export { isSilentAssistantText }
+
+type Raw = Record<string, unknown>
+
+function isRecord(value: unknown): value is Raw {
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
+}
+
+function str(value: unknown): string | null {
+  return typeof value === 'string' && value !== '' ? value : null
+}
+
+const DELIVERY_MIRROR_MODEL = 'delivery-mirror'
+const OPENCLAW_PROVIDER = 'openclaw'
+
+const ROUTE_FIELDS = [
+  'target',
+  'targets',
+  'to',
+  'recipient',
+  'recipients',
+  'chatId',
+  'chat_id',
+  'channelId',
+  'channel_id',
+  'conversationId',
+  'conversation_id',
+  'threadId',
+  'thread_id',
+  'roomId',
+  'room_id',
+  'groupId',
+  'group_id',
+] as const
+
+const TEXT_FIELDS = ['message', 'text', 'content', 'body', 'caption'] as const
+
+export function isDeliveryMirrorAssistant(message: Raw): boolean {
+  if (message.role !== 'assistant') return false
+  if (message.provider === OPENCLAW_PROVIDER && message.model === DELIVERY_MIRROR_MODEL) {
+    return true
+  }
+  return isRecord(message.openclawDeliveryMirror)
+}
+
+export function isMessageToolMirrorAssistant(message: Raw): boolean {
+  return message.role === 'assistant' && message.openclawMessageToolMirror !== undefined
+}
+
+function assistantText(message: Raw): string {
+  if (typeof message.content === 'string') return message.content
+  if (typeof message.text === 'string') return message.text
+  if (!Array.isArray(message.content)) return ''
+  return message.content
+    .filter(isRecord)
+    .flatMap((block) =>
+      block.type === 'text' && typeof block.text === 'string' ? [block.text] : [],
+    )
+    .join('')
+}
+
+function normalizeToolType(value: unknown): string | null {
+  const raw = str(value)?.toLowerCase()
+  return raw ? raw.replace(/_/g, '') : null
+}
+
+function toolBlockName(block: Raw): string | null {
+  const direct = str(block.name) ?? str(block.toolName) ?? str(block.tool_name) ?? str(block.tool)
+  if (direct) return direct.replace(/^mcp__.+?__/, '')
+  const fn = isRecord(block.function) ? block.function : null
+  return fn ? (str(fn.name)?.replace(/^mcp__.+?__/, '') ?? null) : null
+}
+
+function toolBlockCallId(block: Raw): string | null {
+  return str(block.id) ?? str(block.toolCallId) ?? str(block.tool_call_id) ?? str(block.callId)
+}
+
+function readJsonRecord(value: unknown): Raw | null {
+  if (isRecord(value)) return value
+  if (typeof value !== 'string') return null
+  try {
+    const parsed: unknown = JSON.parse(value)
+    return isRecord(parsed) ? parsed : null
+  } catch {
+    return null
+  }
+}
+
+function toolBlockArgs(block: Raw): Raw {
+  for (const key of ['arguments', 'input', 'args', 'params'] as const) {
+    const args = readJsonRecord(block[key])
+    if (args) return args
+  }
+  const fn = isRecord(block.function) ? block.function : null
+  return fn ? (readJsonRecord(fn.arguments) ?? {}) : {}
+}
+
+function hasNonEmpty(value: unknown): boolean {
+  if (typeof value === 'string') return value.trim().length > 0
+  if (Array.isArray(value)) return value.some(hasNonEmpty)
+  if (!value || typeof value !== 'object') return value != null
+  return Object.values(value as Raw).some(hasNonEmpty)
+}
+
+function hasExplicitRoute(args: Raw): boolean {
+  return ROUTE_FIELDS.some((field) => hasNonEmpty(args[field]))
+}
+
+function isDryRun(args: Raw): boolean {
+  if (args.dryRun === true || args.dry_run === true) return true
+  const status = str(args.deliveryStatus) ?? str(args.delivery_status) ?? str(args.status)
+  return status?.toLowerCase() === 'dry_run'
+}
+
+export function readMessageToolSendText(args: unknown): string | null {
+  const record = readJsonRecord(args) ?? (isRecord(args) ? args : null)
+  if (!record) return null
+  if (str(record.action)?.toLowerCase() !== 'send') return null
+  if (isDryRun(record) || hasExplicitRoute(record)) return null
+  for (const field of TEXT_FIELDS) {
+    const value = record[field]
+    if (typeof value === 'string' && value.trim()) return value
+  }
+  return null
+}
+
+type PendingSend = {
+  toolCallId: string | null
+  text: string
+  anchor: Raw
+  succeeded: boolean
+}
+
+function extractPendingSends(message: Raw): PendingSend[] {
+  if (message.role !== 'assistant' || !Array.isArray(message.content)) return []
+  const pending: PendingSend[] = []
+  for (const block of message.content) {
+    if (!isRecord(block)) continue
+    const type = normalizeToolType(block.type)
+    if (type !== 'toolcall' && type !== 'tooluse') continue
+    if (toolBlockName(block)?.toLowerCase() !== 'message') continue
+    const text = readMessageToolSendText(toolBlockArgs(block))
+    if (!text) continue
+    pending.push({
+      toolCallId: toolBlockCallId(block),
+      text,
+      anchor: message,
+      succeeded: false,
+    })
+  }
+  return pending
+}
+
+function resultCallId(message: Raw): string | null {
+  return (
+    str(message.toolCallId) ??
+    str(message.tool_call_id) ??
+    str(message.callId) ??
+    str(message.call_id) ??
+    str(message.id)
+  )
+}
+
+function resultToolName(message: Raw): string | null {
+  const name =
+    str(message.toolName) ?? str(message.tool_name) ?? str(message.name) ?? str(message.tool)
+  return name ? name.replace(/^mcp__.+?__/, '').toLowerCase() : null
+}
+
+function readOk(value: unknown): boolean | undefined {
+  if (typeof value === 'boolean') return value
+  const record = readJsonRecord(value)
+  if (record && typeof record.ok === 'boolean') return record.ok
+  if (Array.isArray(value)) {
+    for (const block of value) {
+      const nested = readOk(block)
+      if (nested !== undefined) return nested
+      if (isRecord(block)) {
+        if (typeof block.text === 'string') {
+          const fromText = readOk(block.text)
+          if (fromText !== undefined) return fromText
+        }
+        if (typeof block.content === 'string') {
+          const fromContent = readOk(block.content)
+          if (fromContent !== undefined) return fromContent
+        }
+      }
+    }
+  }
+  return undefined
+}
+
+function isSuccessfulMessageToolResult(message: Raw, pending: PendingSend): boolean {
+  const role = typeof message.role === 'string' ? message.role.toLowerCase().replace(/_/g, '') : ''
+  const toolName = resultToolName(message)
+  if (role !== 'toolresult' && role !== 'tool' && role !== 'function' && toolName !== 'message') {
+    return false
+  }
+  if (toolName && toolName !== 'message') return false
+  if (message.isError === true || message.is_error === true) return false
+  const ok =
+    readOk(message.result) ??
+    readOk(message.output) ??
+    readOk(message.content) ??
+    readOk(message.text)
+  if (ok === false) return false
+  if (pending.toolCallId) return resultCallId(message) === pending.toolCallId
+  return true
+}
+
+function hasToolCalls(message: Raw): boolean {
+  return (
+    Array.isArray(message.content) &&
+    message.content.some((block) => {
+      if (!isRecord(block)) return false
+      const type = normalizeToolType(block.type)
+      return type === 'toolcall' || type === 'tooluse'
+    })
+  )
+}
+
+function buildMirror(pending: PendingSend, completion: Raw): Raw {
+  const meta = isRecord(completion.__openclaw)
+    ? completion.__openclaw
+    : isRecord(pending.anchor.__openclaw)
+      ? pending.anchor.__openclaw
+      : null
+  const timestamp = completion.timestamp ?? pending.anchor.timestamp
+  return {
+    role: 'assistant',
+    content: [{ type: 'text', text: pending.text }],
+    ...(typeof timestamp === 'number' ? { timestamp } : {}),
+    openclawMessageToolMirror: {
+      toolName: 'message',
+      ...(pending.toolCallId ? { toolCallId: pending.toolCallId } : {}),
+    },
+    ...(meta ? { __openclaw: { ...meta } } : {}),
+  }
+}
+
+function isSilentOnlyAssistant(message: Raw): boolean {
+  if (message.role !== 'assistant') return false
+  if (isDeliveryMirrorAssistant(message) || isMessageToolMirrorAssistant(message)) return false
+  if (hasToolCalls(message)) return false
+  return isSilentAssistantText(assistantText(message))
+}
+
+/**
+ * Promotes message-tool deliveries and delivery-mirror rows into visible assistant
+ * messages, drops silent control acks, and dedupes identical assistant text per turn.
+ */
+export function projectChatHistory(messages: unknown[]): unknown[] {
+  const rows = messages.filter(isRecord)
+  if (rows.length === 0) return messages
+
+  const next: Raw[] = []
+  let pending: PendingSend[] = []
+  let seenTexts = new Set<string>()
+
+  const resetTurn = () => {
+    pending = []
+    seenTexts = new Set()
+  }
+
+  const takeText = (text: string): boolean => {
+    const key = text.trim()
+    if (!key) return false
+    if (seenTexts.has(key)) return true
+    seenTexts.add(key)
+    return false
+  }
+
+  const pushMirror = (item: PendingSend, completion: Raw) => {
+    if (takeText(item.text)) return
+    next.push(buildMirror(item, completion))
+  }
+
+  const flushSucceeded = () => {
+    for (const item of pending) {
+      if (item.succeeded) pushMirror(item, item.anchor)
+    }
+    pending = []
+  }
+
+  for (const record of rows) {
+    if (record.role === 'user') {
+      resetTurn()
+      next.push(record)
+      continue
+    }
+
+    const sends = extractPendingSends(record)
+    if (sends.length > 0) pending.push(...sends)
+
+    for (const item of pending) {
+      if (!item.succeeded && isSuccessfulMessageToolResult(record, item)) {
+        item.succeeded = true
+        item.anchor = record
+      }
+    }
+
+    if (isDeliveryMirrorAssistant(record)) {
+      const text = assistantText(record)
+      if (isSilentAssistantText(text)) continue
+      const matched = pending.filter((item) => item.succeeded && item.text.trim() === text.trim())
+      if (matched.length > 0) {
+        for (const item of matched) pushMirror(item, record)
+        pending = pending.filter((item) => !matched.includes(item))
+        continue
+      }
+      if (takeText(text)) continue
+      next.push(record)
+      continue
+    }
+
+    if (isMessageToolMirrorAssistant(record)) {
+      const text = assistantText(record)
+      if (isSilentAssistantText(text) || takeText(text)) continue
+      next.push(record)
+      continue
+    }
+
+    if (isSilentOnlyAssistant(record)) {
+      const before = next.length
+      flushSucceeded()
+      // Drop NO_REPLY when this turn already has a visible assistant reply (mirror
+      // or ordinary text). Keep a lone silent row for briefing quiet detection.
+      if (next.length === before && seenTexts.size === 0) next.push(record)
+      continue
+    }
+
+    if (record.role === 'assistant') {
+      const text = assistantText(record)
+      if (text.trim() && !hasToolCalls(record) && takeText(text)) continue
+    }
+
+    next.push(record)
+  }
+
+  flushSucceeded()
+  return next
+}
+
+/** Reads a source-reply payload from a live message-tool result frame. */
+export function readSourceReplyFromToolData(data: Raw): string | null {
+  const details = isRecord(data.details) ? data.details : null
+  if (details) {
+    const sourceReply = details.sourceReply
+    if (
+      typeof sourceReply === 'string' &&
+      sourceReply.trim() &&
+      !isSilentAssistantText(sourceReply)
+    ) {
+      return sourceReply
+    }
+    if (isRecord(sourceReply)) {
+      for (const field of TEXT_FIELDS) {
+        const value = sourceReply[field]
+        if (typeof value === 'string' && value.trim() && !isSilentAssistantText(value)) {
+          return value
+        }
+      }
+    }
+    if (details.sourceReplySink != null || details.sourceReplyRoute != null) {
+      for (const field of TEXT_FIELDS) {
+        const value = details[field]
+        if (typeof value === 'string' && value.trim() && !isSilentAssistantText(value)) {
+          return value
+        }
+      }
+    }
+  }
+  const fromArgs = readMessageToolSendText(data.args ?? data.arguments ?? data.input)
+  if (fromArgs && !isSilentAssistantText(fromArgs)) return fromArgs
+  return null
+}
+
+/**
+ * When a live chat final carries a delivery-mirror or message-tool mirror, return it
+ * for persistence into the transcript (chat events alone only update the streaming draft).
+ */
+export function promoteChatFinalMessage(message: unknown): Raw | null {
+  if (!isRecord(message) || message.role !== 'assistant') return null
+  const text = assistantText(message)
+  if (isSilentAssistantText(text)) return null
+  if (
+    isDeliveryMirrorAssistant(message) ||
+    isMessageToolMirrorAssistant(message) ||
+    (message.provider === OPENCLAW_PROVIDER && message.model === DELIVERY_MIRROR_MODEL)
+  ) {
+    return message
+  }
+  return null
+}
+
+/** Builds a synthetic assistant row for a live message-tool source reply. */
+export function sourceReplyAssistantMessage(input: {
+  text: string
+  toolCallId?: string | null
+  timestamp?: number
+  messageId?: string | null
+}): Raw {
+  return {
+    role: 'assistant',
+    content: [{ type: 'text', text: input.text }],
+    timestamp: input.timestamp ?? Date.now(),
+    openclawMessageToolMirror: {
+      toolName: 'message',
+      ...(input.toolCallId ? { toolCallId: input.toolCallId } : {}),
+    },
+    ...(input.messageId ? { __openclaw: { id: input.messageId } } : {}),
+  }
+}
