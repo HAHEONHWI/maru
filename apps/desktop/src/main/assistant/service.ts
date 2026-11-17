@@ -86,6 +86,7 @@ import {
   readMemoryFile,
   saveAgentMemory,
 } from './memory'
+import { checkMemorySizeOnWrite, startMemoryCleanupScheduler } from './memory-cleanup-runner'
 import {
   agentIdFromKey,
   formatGatewayError,
@@ -240,6 +241,30 @@ export function createAssistantService(deps: AssistantServiceDeps): AssistantSer
   let scopes: readonly string[] = []
   let mode: ConnectMode = 'full'
   let pendingUpgrade: ScopeUpgrade | null = null
+  let stopMemoryCleanup: (() => void) | null = null
+
+  const ensureMemoryCleanupScheduler = () => {
+    stopMemoryCleanup?.()
+    // Use the real timer so the assistant test clock is not polluted by the daily ~04:00 job.
+    stopMemoryCleanup = startMemoryCleanupScheduler({
+      gateway: () => live,
+      scopes: () => scopes,
+      agentIds: () => [...state.agents.keys()],
+      clock: {
+        now: () => Date.now(),
+        setTimeout: (callback, ms) => {
+          const timer = setTimeout(callback, ms)
+          return () => clearTimeout(timer)
+        },
+      },
+      onAsk: (agentId, reason) => {
+        log(`memory cleanup ask for ${agentId}: ${reason}`)
+      },
+      onReport: (agentId, line) => {
+        log(`memory cleanup ${agentId}: ${line}`)
+      },
+    })
+  }
 
   const dispatch = (event: AssistantEvent) => {
     const prev = state
@@ -551,6 +576,8 @@ export function createAssistantService(deps: AssistantServiceDeps): AssistantSer
   }
 
   const dropBridge = () => {
+    stopMemoryCleanup?.()
+    stopMemoryCleanup = null
     const stale = bridge
     bridge = null
     live = null
@@ -624,9 +651,12 @@ export function createAssistantService(deps: AssistantServiceDeps): AssistantSer
       } else {
         scheduleUpgradeRetry()
       }
+      ensureMemoryCleanupScheduler()
       void sync(gateway, connections++ === 0)
       return
     }
+    stopMemoryCleanup?.()
+    stopMemoryCleanup = null
     live = null
     scopes = []
     if (status.kind === 'paused' || status.kind === 'pairing-required') retryLater()
@@ -878,7 +908,13 @@ export function createAssistantService(deps: AssistantServiceDeps): AssistantSer
       if (!gateway) {
         return { ok: false, code: 'error', reason: 'Not connected to the Gateway' }
       }
-      return saveAgentMemory(gateway, input, scopes)
+      const result = await saveAgentMemory(gateway, input, scopes)
+      if (result.ok) {
+        void checkMemorySizeOnWrite(gateway, input.agentId, {
+          onAsk: (reason) => log(`memory size check ${input.agentId}: ${reason}`),
+        }).catch((error) => log(`memory size check failed: ${errorMessage(error)}`))
+      }
+      return result
     },
     async listModelAccounts(agentId) {
       const methods =

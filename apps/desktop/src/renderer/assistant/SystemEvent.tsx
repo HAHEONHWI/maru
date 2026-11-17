@@ -1,16 +1,26 @@
 import * as Collapsible from '@radix-ui/react-collapsible'
+import { useState } from 'react'
 import { useAssistantState } from './context'
 import { AgentAvatar } from './Avatar'
 import { useResolvedAppearance } from './agentAppearance'
 import { Icon } from './icons'
-import type { SystemEvent as SystemEventModel } from './sysEvents'
+import type { SystemEvent as SystemEventModel, SystemEventAction } from './sysEvents'
 import { systemEventIcon } from './sysEvents'
+
+export type SystemEventActionHandler = (action: SystemEventAction, event: SystemEventModel) => void
 
 /**
  * Compact, collapsible host notice: icon (or sending-bot avatar) + one line.
+ * Speaks-up rows can offer action buttons (spec 0020).
  * Never rendered as a user bubble.
  */
-export function SystemEvent({ event }: { event: SystemEventModel }) {
+export function SystemEvent({
+  event,
+  onAction,
+}: {
+  event: SystemEventModel
+  onAction?: SystemEventActionHandler
+}) {
   const agents = useAssistantState().index.agents
   const sourceAgentId = event.sourceAgentId
   const sourceAgent = sourceAgentId ? agents.find((agent) => agent.id === sourceAgentId) : undefined
@@ -25,6 +35,16 @@ export function SystemEvent({ event }: { event: SystemEventModel }) {
       : event.kind === 'handoff' && sourceAgentId
         ? `→ handed to ${appearance.displayName || sourceAgentId}`
         : event.label
+  const [dismissed, setDismissed] = useState(false)
+  if (dismissed) return null
+
+  const handleAction = (action: SystemEventAction) => {
+    if (action.id === 'dismiss') {
+      setDismissed(true)
+      return
+    }
+    onAction?.(action, event)
+  }
 
   return (
     <Collapsible.Root className="system-event">
@@ -39,6 +59,21 @@ export function SystemEvent({ event }: { event: SystemEventModel }) {
       </Collapsible.Trigger>
       <Collapsible.Content className="system-event-detail">
         <pre className="system-event-raw">{event.rawText}</pre>
+        {event.actions && event.actions.length > 0 && (
+          <div className="system-event-actions inline-controls">
+            {event.actions.map((action) => (
+              <button
+                key={action.id}
+                type="button"
+                className="text-button"
+                data-variant={action.id === 'dismiss' ? undefined : 'primary'}
+                onClick={() => handleAction(action)}
+              >
+                {action.label}
+              </button>
+            ))}
+          </div>
+        )}
       </Collapsible.Content>
     </Collapsible.Root>
   )

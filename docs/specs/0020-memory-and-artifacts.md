@@ -1,6 +1,6 @@
 # 0020. Per-bot memory and artifacts folders
 
-- Status: draft (phases 2–3 on stacked PRs)
+- Status: draft (phases 2–4 on stacked PRs; Closes #212 on part 4)
 - Milestone: M2 (Desktop workspace)
 - Issue: #212
 - Related: [PRODUCT.md](../PRODUCT.md) §4 / §12.4, [DESIGN.md](../../DESIGN.md), specs [0003](0003-approvals-and-safety.md)·[0004](0004-memory-and-profile.md)·[0005](0005-background-runs.md)·[0018](0018-agent-first-conversations.md), OpenClaw docs (memory, agent workspace, memory search, dreaming, compaction)

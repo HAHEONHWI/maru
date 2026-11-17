@@ -1125,6 +1125,10 @@
   margin-top: var(--space-1);
 }
 
+.system-event-actions {
+  margin-top: var(--space-2);
+}
+
 .system-event-raw {
   margin: 0;
   padding: var(--space-2) var(--space-3);
