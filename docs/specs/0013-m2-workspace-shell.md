@@ -129,28 +129,29 @@ For the human in M2. Agents cannot read or drive it, and nothing in it is sent t
 
 ### Keyboard while a page has focus
 
-- Main relays app shortcuts from the guest to the host window, so ⌘K, ⌘W, ⌘L, the pane keys, and ⌘1–⌘8 work while typing in a page. Other keys go to the page.
+- Main relays app shortcuts from the guest to the host window, so ⌘K, ⌘T, ⌘W, ⌘L, the pane keys, and ⌘1–⌘8 work while typing in a page. File → New Tab / Close Tab also register those accelerators on the application menu so a focused guest cannot swallow them. Other keys go to the page.
 - During pane drag and separator drag, every guest stops taking pointer input, so the drag does not get stuck over a page.
 
 ## Focus and keyboard
 
-Shortcuts use ⌘ on macOS. On Linux and Windows they use Ctrl+Shift, so Ctrl+D, Ctrl+W, and Ctrl+F still reach the shell. The palette stays Ctrl+K as in M1.
+Shortcuts use ⌘ on macOS. On Linux and Windows most letter chords use Ctrl+Shift, so Ctrl+D, Ctrl+W, and Ctrl+F still reach the shell. New tab is Ctrl+T (browser-like). The palette stays Ctrl+K as in M1.
 
-| Action | macOS |
-| --- | --- |
-| Command palette | ⌘K |
-| Open bot 1–8 (sidebar order) | ⌘1–⌘8 |
-| Find in terminal or run pane | ⌘F |
-| Split right / split down | ⌘D / ⌘⇧D |
-| Focus neighbor pane | ⌘⌥ + arrow |
-| Move focused pane | ⌘⌥⇧ + arrow (swaps with the neighbor) |
-| Maximize or restore focused pane | ⌘⇧↩ |
-| Pop out / dock back focused pane | ⌘⇧O |
-| Close focused pane (docks back in a popped-out window) | ⌘W |
-| Browser: address, reload, back, forward | ⌘L, ⌘R, ⌘[, ⌘] |
-| Browser: zoom in, out, reset | ⌘+, ⌘−, ⌘0 |
-| Focus sidebar / workspace / rail | F6 cycles regions |
-| Next window | ⌘\` (system) |
+| Action | macOS | Linux / Windows |
+| --- | --- | --- |
+| Command palette | ⌘K | Ctrl+K |
+| Open bot 1–8 (sidebar order) | ⌘1–⌘8 | Ctrl+1–Ctrl+8 |
+| Find in terminal or run pane | ⌘F | Ctrl+Shift+F |
+| New tab (New pane picker) | ⌘T | Ctrl+T |
+| Split right / split down | ⌘D / ⌘⇧D | Ctrl+Shift+D / Ctrl+Alt+Shift+D |
+| Focus neighbor pane | ⌘⌥ + arrow | Ctrl+Alt + arrow |
+| Move focused pane | ⌘⌥⇧ + arrow (swaps with the neighbor) | Ctrl+Alt+Shift + arrow |
+| Maximize or restore focused pane | ⌘⇧↩ | Ctrl+Shift+Enter |
+| Pop out / dock back focused pane | ⌘⇧O | Ctrl+Shift+O |
+| Close focused pane (docks back in a popped-out window) | ⌘W | Ctrl+Shift+W |
+| Browser: address, reload, back, forward | ⌘L, ⌘R, ⌘[, ⌘] | Ctrl+Shift+L / R / [ / ] |
+| Browser: zoom in, out, reset | ⌘+, ⌘−, ⌘0 | Ctrl+Shift+= / − / 0 |
+| Focus sidebar / workspace / rail | F6 cycles regions | F6 |
+| Next window | ⌘\` (system) | system |
 
 - Each window has its own focused pane. The active window is the one the OS says is focused.
 - ⌘K opens the palette in the active window. Workspace actions act on that window's focused pane; split and move are disabled in a popped-out window. Opening a bot or chat always targets the main window and brings it forward.
@@ -189,7 +190,7 @@ Same look as the mock: a centered field reading "Search bots, chats, actions…"
 | --- | --- |
 | Bots | Each bot with avatar and its last message as a one-line preview, ⌘1–⌘8 |
 | Chats | Recent chats by title and bot |
-| Workspace | Split right, Split down, Focus pane…, Move pane…, Maximize pane, Pop out pane, Dock back pane, Close pane, Reset layout |
+| Workspace | New tab, Split right, Split down, Focus pane…, Move pane…, Maximize pane, Pop out pane, Dock back pane, Close pane, Reset layout |
 | Open | New terminal, Open run in pane… (lists runs from every location), Open URL in pane… (a typed URL becomes "Open <url> in browser pane") |
 | Settings | Settings sections, theme, show test sessions, clear browsing history |
 
