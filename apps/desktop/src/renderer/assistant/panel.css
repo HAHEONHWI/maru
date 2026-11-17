@@ -206,7 +206,8 @@
   font-weight: var(--weight-regular);
 }
 
-.agent-tile-menu-anchor {
+.agent-tile-menu-anchor,
+.link-menu-anchor {
   position: fixed;
   width: 1px;
   height: 1px;

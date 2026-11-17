@@ -60,8 +60,14 @@ const userData = userDataDir(app.getPath('appData'))
 app.setPath('userData', userData)
 
 const diagMode = process.argv.includes('--diag')
-const measureMemoryMode = process.argv.includes('--measure-memory')
+const measureMemoryPanes = process.argv.includes('--measure-memory-panes')
+const measureMemoryMode = process.argv.includes('--measure-memory') || measureMemoryPanes
 const measureMemoryActive = process.argv.includes('--measure-memory-active')
+const measureMemoryPanesLean = process.argv.includes('--measure-memory-panes-lean')
+  ? true
+  : process.argv.includes('--measure-memory-panes-unlean')
+    ? false
+    : undefined
 
 type Gateway = { devices: DeviceRegistry; connection: ConnectionConfig }
 let gateway: Gateway | null = null
@@ -322,61 +328,19 @@ function report({ devices, connection }: Gateway, extra: { attempt?: TestResult 
   })
 }
 
-type MemoryBucket = { count: number; workingSetKb: number }
-
-function summarizeAppMemory(): {
-  totalWorkingSetMb: number
-  byType: Record<string, MemoryBucket>
-} {
-  const byType: Record<string, MemoryBucket> = {}
-  let totalKb = 0
-  for (const metric of app.getAppMetrics()) {
-    const kb = metric.memory?.workingSetSize ?? 0
-    totalKb += kb
-    const bucket = byType[metric.type] ?? { count: 0, workingSetKb: 0 }
-    bucket.count += 1
-    bucket.workingSetKb += kb
-    byType[metric.type] = bucket
-  }
-  return { totalWorkingSetMb: Math.round((totalKb / 1024) * 10) / 10, byType }
-}
-
-/**
- * `Maru --measure-memory`: load the window, wait for idle (or open the Runs
- * tab when `--measure-memory-active`), print app.getAppMetrics() working sets, exit.
- */
 async function runMeasureMemory(): Promise<void> {
-  app.dock?.hide()
-  session.defaultSession.setPermissionRequestHandler((_webContents, _permission, callback) =>
-    callback(false),
-  )
-  await createMainWindow()
-  const window = mainWindow
-  if (!window) {
-    process.stdout.write('measure-memory: no window\n')
-    app.exit(2)
-    return
-  }
-  await new Promise<void>((resolve) => {
-    if (window.webContents.isLoading()) window.webContents.once('did-finish-load', () => resolve())
-    else resolve()
+  const { runMeasureMemory: run } = await import('./measure-memory')
+  await run({
+    ipc: ipcMain,
+    active: measureMemoryActive,
+    panes: measureMemoryPanes,
+    panesLean: measureMemoryPanesLean,
+    userData,
+    createMainWindow,
+    getMainWindow: () => mainWindow,
+    layoutStore: workspaceLayoutStore,
+    paneWindows: paneWindowManager,
   })
-  // Let Chromium settle helpers and the first paint.
-  await new Promise((resolve) => setTimeout(resolve, 2500))
-  if (measureMemoryActive) {
-    await window.webContents.executeJavaScript(
-      `window.dispatchEvent(new Event('maru:measure-memory-active'))`,
-    )
-    await new Promise((resolve) => setTimeout(resolve, 2500))
-  }
-  const sample = summarizeAppMemory()
-  process.stdout.write(
-    `${JSON.stringify({
-      mode: measureMemoryActive ? 'active' : 'idle',
-      ...sample,
-    })}\n`,
-  )
-  app.exit(0)
 }
 
 /** `Maru --diag`: one connect attempt with the real settings, a report on stdout, then exit. */

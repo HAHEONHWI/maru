@@ -2,18 +2,13 @@ import { memo } from 'react'
 import ReactMarkdown, { type Components } from 'react-markdown'
 import rehypeHighlight from 'rehype-highlight'
 import remarkGfm from 'remark-gfm'
+import { MarkdownLink } from '../links/MarkdownLink'
 
 const remarkPlugins = [remarkGfm]
 const rehypePlugins = [rehypeHighlight]
 
-// Links open through the main process: it denies in-window navigation and opens https URLs
-// externally when the renderer asks for a new window.
 const components: Components = {
-  a: ({ href, children }) => (
-    <a href={href} target="_blank" rel="noreferrer noopener">
-      {children}
-    </a>
-  ),
+  a: ({ href, children }) => <MarkdownLink href={href}>{children}</MarkdownLink>,
   img: ({ alt }) => <span className="md-image-alt">{alt ? `[${alt}]` : '[image]'}</span>,
 }
 
