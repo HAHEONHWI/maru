@@ -17,6 +17,7 @@
     "src/shared",
     "src/design.test.ts",
     "src/motion.test.ts",
+    "src/shellLayout.css.test.ts",
     "../../packages/openclaw-bridge/src/node.ts",
     "../../packages/openclaw-bridge/src/core.ts",
     "../../packages/openclaw-bridge/src/cloudflare-access.ts"

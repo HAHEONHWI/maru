@@ -1,0 +1,58 @@
+import { readFileSync } from 'node:fs'
+import { describe, expect, it } from 'vitest'
+
+const read = (path: string) => readFileSync(new URL(path, import.meta.url), 'utf8')
+const panelCss = read('./renderer/assistant/panel.css')
+const workspaceCss = read('./renderer/workspace/workspace.css')
+
+/**
+ * Strip comments and collapse whitespace so selector/declaration checks stay
+ * stable across formatting. Not a full CSS parser.
+ */
+function squash(css: string): string {
+  return css.replace(/\/\*[\s\S]*?\*\//g, ' ').replace(/\s+/g, ' ')
+}
+
+function blockBody(css: string, selector: string): string {
+  const squashed = squash(css)
+  // Match an exact selector list (not a multi-selector that merely ends with it).
+  const pattern = new RegExp(
+    `(?:^|[}])\\s*(${selector.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')})\\s*\\{`,
+  )
+  const match = pattern.exec(squashed)
+  if (!match || match.index === undefined || match[1] === undefined) {
+    throw new Error(`missing selector ${selector}`)
+  }
+  const from = match.index + match[0].length
+  const end = squashed.indexOf('}', from)
+  if (end < 0) throw new Error(`unclosed block for ${selector}`)
+  return squashed.slice(from, end)
+}
+
+function hasDecl(body: string, property: string, value: string): boolean {
+  return body.includes(`${property}: ${value}`)
+}
+
+describe('shell layout CSS contracts', () => {
+  it('keeps the chat column scrollable inside a tiled pane', () => {
+    const conversation = blockBody(panelCss, '.conversation')
+    expect(hasDecl(conversation, 'min-height', '0')).toBe(true)
+    expect(hasDecl(conversation, 'overflow', 'hidden')).toBe(true)
+
+    const paneBody = blockBody(workspaceCss, '.workspace-pane-body')
+    expect(hasDecl(paneBody, 'overflow', 'hidden')).toBe(true)
+
+    const paneConversation = blockBody(workspaceCss, '.workspace-pane-body .conversation')
+    expect(hasDecl(paneConversation, 'min-height', '0')).toBe(true)
+  })
+
+  it('marks macOS title bar control descendants as no-drag so the sidebar toggle receives clicks', () => {
+    const squashed = squash(panelCss)
+    expect(squashed).toContain(
+      ".assistant[data-platform='darwin'] .titlebar button, .assistant[data-platform='darwin'] .titlebar button *, .assistant[data-platform='darwin'] .titlebar .context-chip, .assistant[data-platform='darwin'] .titlebar .context-chip * { -webkit-app-region: no-drag; }",
+    )
+    expect(squashed).toContain(
+      ".assistant[data-platform='darwin'] .titlebar button .icon, .assistant[data-platform='darwin'] .titlebar .context-chip .icon { pointer-events: none; }",
+    )
+  })
+})

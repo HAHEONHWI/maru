@@ -209,10 +209,12 @@
 
 .workspace-pane-body {
   position: relative;
+  overflow: hidden;
 }
 
 .workspace-pane-body .conversation {
   flex: 1;
+  min-height: 0;
   max-width: none;
 }
 
