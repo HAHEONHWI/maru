@@ -1,10 +1,12 @@
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu'
 import { lazy, Suspense, useContext, useState, type KeyboardEvent, type ReactElement } from 'react'
 import type { Message } from '../../shared/assistant'
+import { useResolvedAppearance } from './agentAppearance'
 import { isPreviewable } from './attachmentModel'
 import { AttachmentList } from './Attachments'
+import { AgentAvatar } from './Avatar'
 import { formatFullDate, MESSAGE_SHORTCUTS, ThreadContext } from './thread-context'
-import { usePortalContainer } from './context'
+import { useAssistantState, usePortalContainer } from './context'
 import { Icon } from './icons'
 import { excerpt, markdownToPlain, reactionName, REACTIONS } from './messages'
 import type { ReactionView } from './reactions'
@@ -146,15 +148,19 @@ export function Bubble({
   delivery,
   active,
   onActivate,
+  speakerAgentId: speakerFromItem,
 }: {
   message: Message
   delivery: Delivery
   /** The message that holds the thread's tab stop. */
   active: boolean
   onActivate(): void
+  /** Group chats: attributed speaker from the timeline item. */
+  speakerAgentId?: string
 }) {
   const thread = useContext(ThreadContext)
   const { actions } = thread
+  const agents = useAssistantState().index.agents
   const container = usePortalContainer()
   const role = message.role === 'user' ? 'user' : 'assistant'
   const { copied, copy } = useCopy(thread.announce)
@@ -163,7 +169,18 @@ export function Bubble({
   const delivered = delivery.state === 'delivered'
   const editable = delivered && actions?.targets.editable === message.id
   const regenerable = delivered && actions?.targets.regenerable === message.id
-  const sender = actions?.senderName(message) ?? (role === 'user' ? 'You' : 'Assistant')
+  const speakerAgentId = speakerFromItem ?? actions?.speakerAgentId?.(message) ?? null
+  const speakerAgent = speakerAgentId
+    ? agents.find((agent) => agent.id === speakerAgentId)
+    : undefined
+  const speakerAppearance = useResolvedAppearance(
+    speakerAgentId ?? '',
+    speakerAgent?.name ?? speakerAgentId ?? '',
+  )
+  const sender =
+    speakerAgentId && role === 'assistant'
+      ? speakerAppearance.displayName || speakerAgentId
+      : (actions?.senderName(message) ?? (role === 'user' ? 'You' : 'Assistant'))
   const views = actions?.reactions[message.id] ?? []
   const plain = role === 'user' ? message.text : markdownToPlain(message.text)
 
@@ -338,6 +355,12 @@ export function Bubble({
       }}
       onKeyDown={onKeyDown}
     >
+      {speakerAgentId && role === 'assistant' && (
+        <div className="message-speaker">
+          <AgentAvatar id={speakerAgentId} name={speakerAgent?.name ?? speakerAgentId} size="xs" />
+          <span className="message-speaker-name">{sender}</span>
+        </div>
+      )}
       <ReplyQuote message={message} />
       {images.length > 0 && (
         <AttachmentList attachments={images} label="Images" placement="above-bubble" />

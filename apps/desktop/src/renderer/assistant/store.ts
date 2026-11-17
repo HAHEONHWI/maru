@@ -18,6 +18,9 @@ import {
   type Session,
   type Subagent,
 } from '../../shared/assistant'
+import { agentAppearanceStore } from './agentAppearance'
+import { withGroupPreamble } from './groupPreamble'
+import { getBotGroup } from './groups'
 import type {
   ControlsTarget,
   ControlsView,
@@ -70,10 +73,12 @@ export type OpenSession =
 /**
  * A null agent session is a new empty chat. Briefings is the same bot main
  * conversation with a routines-only filter (spec 0018 phase 2).
+ * Groups open a dedicated Gateway session owned by the coordinator (phase 3).
  */
 export type View =
   | { kind: 'agent'; agentId: string; session: OpenSession | null }
   | { kind: 'briefings'; agentId: string; session: OpenSession }
+  | { kind: 'group'; groupId: string; coordinatorId: string; session: OpenSession }
 
 export type RailTab = 'activity' | 'runs' | 'memory'
 
@@ -125,6 +130,7 @@ export type LocalEvent =
   | { type: 'snapshot-failed'; error: string }
   | { type: 'select-agent'; agentId: string }
   | { type: 'select-briefings' }
+  | { type: 'select-group'; groupId: string; coordinatorId: string; sessionKey: string }
   | { type: 'select-session'; sessionKey: string }
   | { type: 'new-chat'; agentId: string }
   | { type: 'rail-open'; open: boolean }
@@ -265,6 +271,23 @@ function briefingsView(state: AssistantState, agentId: string): View {
   return { kind: 'briefings', agentId, session: openMainSession(state, agentId) }
 }
 
+function groupView(
+  state: AssistantState,
+  groupId: string,
+  coordinatorId: string,
+  sessionKey: string,
+): View {
+  const session = state.index.sessions.find((candidate) => candidate.key === sessionKey)
+  return {
+    kind: 'group',
+    groupId,
+    coordinatorId,
+    session: session
+      ? openExisting(state, session)
+      : { kind: 'existing', key: sessionKey, unread: { kind: 'none' } },
+  }
+}
+
 function sessionView(state: AssistantState, sessionKey: string): View | null {
   const session = state.index.sessions.find((candidate) => candidate.key === sessionKey)
   if (session?.briefing) {
@@ -372,7 +395,12 @@ export function applyPush(state: AssistantState, event: StoreEvent): AssistantSt
     case 'index': {
       const next = withRoutineDiffs(state, event.index)
       const { view } = next
-      const agentId = view?.kind === 'agent' || view?.kind === 'briefings' ? view.agentId : null
+      const agentId =
+        view?.kind === 'agent' || view?.kind === 'briefings'
+          ? view.agentId
+          : view?.kind === 'group'
+            ? view.coordinatorId
+            : null
       const stale =
         view !== null &&
         (event.index.agents.length === 0 ||
@@ -435,14 +463,20 @@ export function applyPush(state: AssistantState, event: StoreEvent): AssistantSt
       const agentId =
         state.view?.kind === 'agent' || state.view?.kind === 'briefings'
           ? state.view.agentId
-          : (state.index.agents.find((agent) => agent.isDefault)?.id ??
-            state.index.agents[0]?.id ??
-            null)
+          : state.view?.kind === 'group'
+            ? state.view.coordinatorId
+            : (state.index.agents.find((agent) => agent.isDefault)?.id ??
+              state.index.agents[0]?.id ??
+              null)
       if (!agentId) return state
       return withView(state, briefingsView(state, agentId))
     }
+    case 'select-group':
+      return withView(state, groupView(state, event.groupId, event.coordinatorId, event.sessionKey))
     case 'new-chat': {
-      const next = withView(state, agentView(state, event.agentId))
+      // When already in a group, keep the group view and only stamp a topic divider.
+      const next =
+        state.view?.kind === 'group' ? state : withView(state, agentView(state, event.agentId))
       const key = openSessionKey(next)
       if (!key) return next
       const stamp = Date.now()
@@ -591,7 +625,14 @@ export function selectBriefingUnread(state: AssistantState): number {
 export function selectCurrentAgent(state: AssistantState): Agent | null {
   const view = state.view
   if (!view) return null
-  return state.index.agents.find((agent) => agent.id === view.agentId) ?? null
+  const agentId =
+    view.kind === 'group'
+      ? view.coordinatorId
+      : view.kind === 'agent' || view.kind === 'briefings'
+        ? view.agentId
+        : null
+  if (!agentId) return null
+  return state.index.agents.find((agent) => agent.id === agentId) ?? null
 }
 
 export function selectActiveRun(state: AssistantState, sessionKey: string | null): Run | null {
@@ -657,6 +698,7 @@ function timelineFor(
   sessionKey: string,
   unreadId: string | null,
   now: number,
+  group?: { coordinatorId: string } | null,
 ): TimelineItem[] {
   const transcript = state.transcripts[sessionKey]
   const delivered: TimelineEntry[] =
@@ -671,6 +713,7 @@ function timelineFor(
     subagents: selectSubagents(state, sessionKey),
     now,
     topicAt: state.topicDividers[sessionKey] ?? [],
+    group: group ?? null,
   })
 }
 
@@ -721,6 +764,11 @@ export function selectTimeline(state: AssistantState, now: number): Conversation
   if (!view || !session) return []
   const unreadId =
     session.kind === 'existing' && session.unread.kind === 'at' ? session.unread.messageId : null
+  if (view.kind === 'group') {
+    return timelineFor(state, session.key, unreadId, now, {
+      coordinatorId: view.coordinatorId,
+    })
+  }
   return mergedFeedForAgent(
     state,
     view.agentId,
@@ -760,6 +808,11 @@ export type AssistantStore = {
   runRoutine(id: string): Promise<RoutineActionResult>
   openRoutineSession(id: string): Promise<OpenRoutineResult>
   deleteAgent(agentId: string): Promise<DeleteAgentResult>
+  createGroupSession: AssistantApi['createGroupSession']
+  deleteGroupSession: AssistantApi['deleteGroupSession']
+  setSessionLabel: AssistantApi['setSessionLabel']
+  agentToAgentPolicy: AssistantApi['agentToAgentPolicy']
+  enableAgentToAgent: AssistantApi['enableAgentToAgent']
   /** Retries a full-scope connect while running on approved scopes. */
   requestScopeUpgrade(): Promise<void>
 }
@@ -889,13 +942,20 @@ export function createAssistantStore(
     const child = state.rail.child
     if (child && child !== previous.rail.child) loadChild(child)
     const agentId =
-      state.view?.kind === 'agent' || state.view?.kind === 'briefings' ? state.view.agentId : null
+      state.view?.kind === 'agent' || state.view?.kind === 'briefings'
+        ? state.view.agentId
+        : state.view?.kind === 'group'
+          ? state.view.coordinatorId
+          : null
     const prevAgentId =
       previous.view?.kind === 'agent' || previous.view?.kind === 'briefings'
         ? previous.view.agentId
-        : null
+        : previous.view?.kind === 'group'
+          ? previous.view.coordinatorId
+          : null
     if (
       agentId &&
+      state.view?.kind !== 'group' &&
       (agentId !== prevAgentId || event.type === 'index' || event.type === 'snapshot')
     ) {
       ensureRoutineTranscripts(agentId)
@@ -950,6 +1010,17 @@ export function createAssistantStore(
       // look up gets the quote inline instead.
       const linked = replyTo && isGatewayMessageId(replyTo.id) ? replyTo.id : undefined
       const outgoing = replyTo && !linked ? `${quoteMarkdown(replyTo)}${text}` : text
+      // Optimistic UI shows the user's words; the Gateway gets the group preamble.
+      let gatewayText = outgoing
+      if (view.kind === 'group' && !target) {
+        const group = getBotGroup(view.groupId)
+        if (group) {
+          gatewayText = withGroupPreamble(group, state.index.agents, outgoing, (id, fallback) => {
+            const agent = state.index.agents.find((candidate) => candidate.id === id)
+            return agentAppearanceStore.resolve(id, agent?.name ?? fallback).displayName
+          })
+        }
+      }
       const message: Message = {
         id: `local-${++localIds}`,
         role: 'user',
@@ -974,7 +1045,7 @@ export function createAssistantStore(
       try {
         const result = await api.send({
           sessionKey,
-          text: outgoing,
+          text: gatewayText,
           files: await Promise.all(files.map(toOutgoing)),
           ...(linked ? { replyToId: linked } : {}),
           ...(replaceId ? { replaceId } : {}),
@@ -1067,6 +1138,11 @@ export function createAssistantStore(
       return result
     },
     deleteAgent: (agentId) => api.deleteAgent(agentId),
+    createGroupSession: (input) => api.createGroupSession(input),
+    deleteGroupSession: (sessionKey) => api.deleteGroupSession(sessionKey),
+    setSessionLabel: (sessionKey, label) => api.setSessionLabel(sessionKey, label),
+    agentToAgentPolicy: () => api.agentToAgentPolicy(),
+    enableAgentToAgent: () => api.enableAgentToAgent(),
     requestScopeUpgrade: () => api.requestScopeUpgrade(),
   }
   return store

@@ -2,8 +2,26 @@
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Message, Run } from '../../shared/assistant'
+import { AssistantContext, type AssistantEnvironment } from './context'
+import type { AssistantState, AssistantStore } from './store'
 import { Thread, type ThreadItem } from './Thread'
 import { UiProvider } from './ui'
+
+function stubEnvironment(): AssistantEnvironment {
+  const state = {
+    index: {
+      agents: [],
+      sessions: [],
+      connection: { kind: 'connected' },
+      routines: [],
+    },
+  } as unknown as AssistantState
+  const store = {
+    getState: () => state,
+    subscribe: () => () => undefined,
+  } as unknown as AssistantStore
+  return { store } as AssistantEnvironment
+}
 
 type ScrollBox = HTMLElement & {
   _scrollTop: number
@@ -62,21 +80,20 @@ function scrollerBox(): ScrollBox {
 }
 
 function renderThread(items: ThreadItem[]) {
-  const view = render(
-    <UiProvider container={null}>
-      <Thread items={items} label="Conversation" />
-    </UiProvider>,
+  const environment = stubEnvironment()
+  const tree = (next: ThreadItem[]) => (
+    <AssistantContext.Provider value={environment}>
+      <UiProvider container={null}>
+        <Thread items={next} label="Conversation" />
+      </UiProvider>
+    </AssistantContext.Provider>
   )
+  const view = render(tree(items))
   const box = scrollerBox()
   return {
     ...view,
     box,
-    rerenderItems: (next: ThreadItem[]) =>
-      view.rerender(
-        <UiProvider container={null}>
-          <Thread items={next} label="Conversation" />
-        </UiProvider>,
-      ),
+    rerenderItems: (next: ThreadItem[]) => view.rerender(tree(next)),
   }
 }
 

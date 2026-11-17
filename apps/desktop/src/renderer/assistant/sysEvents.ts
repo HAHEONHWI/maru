@@ -1,4 +1,6 @@
 import type { Message, MessageProvenance } from '../../shared/assistant'
+import { isGroupSessionKey, parseGroupSessionKey } from '../../shared/groups'
+import { targetFromSessionsSendInput } from './groupPreamble'
 
 /** Provenance `sourceTool` values that mark a scheduler or heartbeat wake. */
 const SCHEDULER_SOURCE_TOOLS = new Set([
@@ -42,6 +44,7 @@ export type SystemEventKind =
   | 'settings'
   | 'handoff'
   | 'inter-session'
+  | 'group-message'
   | 'subagent'
   | 'session-resume'
   | 'internal'
@@ -111,11 +114,16 @@ function fromProvenance(message: Message): SystemEvent | null {
     if (SUBAGENT_COMPLETION_TOOLS.has(tool) || provenance.sourceRole === 'subagent') {
       return event('subagent', 'Subagent finished', message, { sourceSessionKey, sourceAgentId })
     }
-    if (tool === 'sessions_send') {
-      const name = sourceAgentId ?? 'another bot'
-      return event('handoff', `→ handed to ${name}`, message, { sourceSessionKey, sourceAgentId })
+    if (sourceSessionKey && isGroupSessionKey(sourceSessionKey)) {
+      const slug = parseGroupSessionKey(sourceSessionKey)?.slug ?? 'group'
+      return event('group-message', `from group ${slug}`, message, {
+        sourceSessionKey,
+        sourceAgentId,
+      })
     }
-    const name = sourceAgentId ?? 'another session'
+    // Inbound sessions_send (and other inter-session prompts) show as Message from <bot>.
+    // Outbound "→ handed to" comes from the sessions_send tool row on the sender side.
+    const name = sourceAgentId ?? 'another bot'
     return event('inter-session', `Message from ${name}`, message, {
       sourceSessionKey,
       sourceAgentId,
@@ -151,11 +159,14 @@ function fromTextMarkers(message: Message): SystemEvent | null {
     if (SUBAGENT_COMPLETION_TOOLS.has(tool)) {
       return event('subagent', 'Subagent finished', message, { sourceSessionKey, sourceAgentId })
     }
-    if (tool === 'sessions_send') {
-      const name = sourceAgentId ?? 'another bot'
-      return event('handoff', `→ handed to ${name}`, message, { sourceSessionKey, sourceAgentId })
+    if (sourceSessionKey && isGroupSessionKey(sourceSessionKey)) {
+      const slug = parseGroupSessionKey(sourceSessionKey)?.slug ?? 'group'
+      return event('group-message', `from group ${slug}`, message, {
+        sourceSessionKey,
+        sourceAgentId,
+      })
     }
-    const name = sourceAgentId ?? 'another session'
+    const name = sourceAgentId ?? 'another bot'
     return event('inter-session', `Message from ${name}`, message, {
       sourceSessionKey,
       sourceAgentId,
@@ -189,12 +200,24 @@ function fromTextMarkers(message: Message): SystemEvent | null {
   return null
 }
 
+function fromSessionsSendTool(message: Message): SystemEvent | null {
+  if (message.role !== 'tool') return null
+  const tool = message.tool?.tool?.trim().toLowerCase() ?? ''
+  if (tool !== 'sessions_send') return null
+  const target = targetFromSessionsSendInput(message.tool?.input) ?? 'another bot'
+  return event('handoff', `→ handed to ${target}`, message, { sourceAgentId: target })
+}
+
 /**
- * Classifies a host-generated user-role transcript entry as a compact system event.
+ * Classifies a host-generated transcript entry as a compact system event.
  * Provenance and `display: false` win; stable text markers are a fallback only.
+ * Outbound `sessions_send` tool rows become "→ handed to <bot>".
  * Real user messages (including `external_user`) return null.
  */
 export function readSystemEvent(message: Message): SystemEvent | null {
+  const handoff = fromSessionsSendTool(message)
+  if (handoff) return handoff
+
   if (message.role !== 'user') return null
   if (message.provenance?.kind === 'external_user') return null
 
@@ -221,6 +244,7 @@ export function systemEventIcon(
       return 'alert'
     case 'handoff':
     case 'inter-session':
+    case 'group-message':
       return 'chat'
     case 'subagent':
       return 'subagents'

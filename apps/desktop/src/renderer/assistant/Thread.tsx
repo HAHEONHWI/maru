@@ -86,6 +86,7 @@ function Item({
           delivery={item.delivery}
           active={active}
           onActivate={() => onActivate(item.message.id)}
+          speakerAgentId={'speakerAgentId' in item ? item.speakerAgentId : undefined}
         />
       )
     case 'work':

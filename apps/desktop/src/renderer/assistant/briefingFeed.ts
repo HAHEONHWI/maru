@@ -35,7 +35,13 @@ export type BriefingFeedItem =
   | { kind: 'new-divider'; key: string }
   | { kind: 'briefing-card'; key: string; run: BriefingRun }
   | { kind: 'quiet-line'; key: string; run: BriefingRun }
-  | { kind: 'bubble'; key: string; message: Message; delivery: Delivery }
+  | {
+      kind: 'bubble'
+      key: string
+      message: Message
+      delivery: Delivery
+      speakerAgentId?: string
+    }
   | { kind: 'system-line'; key: string; message: Message }
   | Extract<TimelineItem, { kind: 'system-event' }>
   | { kind: 'work'; key: string; work: Work }
