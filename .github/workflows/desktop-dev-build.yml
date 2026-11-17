@@ -6,7 +6,7 @@ name: Desktop development build
 # runner minutes stay at one build per newest commit.
 #
 # Do not add pull_request here. Self-hosted mac runners must never run
-# untrusted PR code; pick-mac-runner also refuses pull_request events.
+# untrusted PR code (the repo is private; CI uses the maru-ci label).
 
 on:
   push:
@@ -18,7 +18,6 @@ on:
       - 'package-lock.json'
       - 'scripts/publish-desktop-r2.sh'
       - 'scripts/desktop-dev-version.mjs'
-      - 'scripts/ci-pick-mac-runner.sh'
       - 'scripts/ci-mac-signing-prepare.sh'
       - 'scripts/ci-mac-signing-cert-hash.sh'
       - 'scripts/ci-mac-signing-cleanup.sh'
@@ -38,7 +37,7 @@ concurrency:
 jobs:
   version:
     name: Compute development version
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, macOS, maru-ci]
     outputs:
       version: ${{ steps.version.outputs.version }}
     steps:
@@ -53,24 +52,12 @@ jobs:
           echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
           echo "Development version: ${VERSION}"
 
-  pick-mac-runner:
-    name: Pick mac runner
-    runs-on: ubuntu-latest
-    outputs:
-      runs_on: ${{ steps.pick.outputs.runs_on }}
-      runner_kind: ${{ steps.pick.outputs.runner_kind }}
-    steps:
-      - uses: actions/checkout@v7
-      - name: Probe self-hosted mac runner
-        id: pick
-        env:
-          MAC_RUNNER_STATUS_TOKEN: ${{ secrets.MAC_RUNNER_STATUS_TOKEN }}
-        run: bash scripts/ci-pick-mac-runner.sh
-
   build-mac:
     name: mac arm64 (dev)
-    needs: [version, pick-mac-runner]
-    runs-on: ${{ fromJSON(needs.pick-mac-runner.outputs.runs_on) }}
+    needs: [version]
+    # Always the self-hosted Mac: no paid GitHub macOS fallback for dev builds.
+    # If the Mac is asleep the job waits in the queue.
+    runs-on: [self-hosted, macOS, ARM64, maru-mac]
     # One mac desktop build at a time (protects the persistent self-hosted Mac).
     concurrency:
       group: maru-mac-runner
@@ -216,9 +203,12 @@ jobs:
           fi
           bash scripts/publish-desktop-r2.sh "${TAG_NAME}" mac dev
 
+  # Linux dev builds only on manual dispatch: they need a Linux host and the
+  # Development channel is used on macOS. Tagged releases still build Linux.
   build-linux:
     name: linux AppImage (dev)
     needs: version
+    if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
