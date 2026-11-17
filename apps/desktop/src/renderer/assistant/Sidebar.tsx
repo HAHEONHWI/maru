@@ -29,6 +29,7 @@ import {
 } from './rosterLayout'
 import { selectAgents, selectBriefingUnread } from './store'
 import { Hint, IconButton } from './ui'
+import { useJobSubtitles } from './useJobSubtitles'
 
 export type SettingsSection =
   'general' | 'connection' | 'models' | 'memory' | 'briefings' | 'workspaces' | 'cleanup' | 'usage'
@@ -74,8 +75,9 @@ function botLabel(name: string, agent: Agent): string {
   return `${name}${title}, ${STATUS_LABELS[agent.status]}${action}${unread}`
 }
 
-function railTooltip(name: string, agent: Agent): string {
+function railTooltip(name: string, agent: Agent, subtitle: string | null = null): string {
   if (agent.activity) return `${name} · ${agent.activity}`
+  if (subtitle) return `${name} · ${subtitle}`
   return `${name} · ${STATUS_LABELS[agent.status]}`
 }
 
@@ -299,6 +301,7 @@ function PinnedTile({
   selected,
   layout,
   connection,
+  subtitle,
   onSelect,
   onEdit,
   onDelete,
@@ -307,18 +310,18 @@ function PinnedTile({
   selected: boolean
   layout: RosterLayout
   connection: ConnectionState
+  subtitle: string | null
   onSelect(): void
   onEdit(): void
   onDelete(): void
 }) {
   const appearance = useResolvedAppearance(agent.id, agent.name)
+  const line = subtitle ?? agent.title
   const hover =
     layout === 'rail'
-      ? railTooltip(appearance.displayName, agent)
+      ? railTooltip(appearance.displayName, agent, subtitle)
       : (agent.activity ??
-        (agent.title
-          ? `${STATUS_LABELS[agent.status]} · ${agent.title}`
-          : STATUS_LABELS[agent.status]))
+        (line ? `${STATUS_LABELS[agent.status]} · ${line}` : STATUS_LABELS[agent.status]))
   const rail = layout === 'rail'
 
   return (
@@ -345,8 +348,8 @@ function PinnedTile({
             <CountBadge count={agent.unread} label="unread" />
           </span>
           {!rail && <span className="agent-tile-name">{appearance.displayName}</span>}
-          {!rail && showTileSubtitle(layout) && agent.title && (
-            <span className="agent-tile-title">{agent.title}</span>
+          {!rail && showTileSubtitle(layout) && line && (
+            <span className="agent-tile-title">{line}</span>
           )}
         </button>
       </Hint>
@@ -361,6 +364,7 @@ function UnpinnedRow({
   preview,
   hidden = false,
   connection,
+  subtitle,
   onSelect,
   onEdit,
   onDelete,
@@ -371,20 +375,21 @@ function UnpinnedRow({
   preview: string
   hidden?: boolean
   connection: ConnectionState
+  subtitle: string | null
   onSelect(): void
   onEdit(): void
   onDelete(): void
 }) {
   const appearance = useResolvedAppearance(agent.id, agent.name)
   const rail = layout === 'rail'
+  const line = subtitle ?? truncatePreview(preview, layout)
   const hover = rail
-    ? railTooltip(appearance.displayName, agent)
+    ? railTooltip(appearance.displayName, agent, subtitle)
     : (agent.activity ??
-      (preview ||
+      (line ||
         (agent.title
           ? `${STATUS_LABELS[agent.status]} · ${agent.title}`
           : STATUS_LABELS[agent.status])))
-  const line = truncatePreview(preview, layout)
 
   return (
     <BotMenu
@@ -427,6 +432,7 @@ function HiddenRow({
   layout,
   preview,
   connection,
+  subtitle,
   onSelect,
   onEdit,
   onDelete,
@@ -436,15 +442,16 @@ function HiddenRow({
   layout: RosterLayout
   preview: string
   connection: ConnectionState
+  subtitle: string | null
   onSelect(): void
   onEdit(): void
   onDelete(): void
 }) {
   const appearance = useResolvedAppearance(agent.id, agent.name)
-  const line = truncatePreview(preview, layout)
+  const line = subtitle ?? truncatePreview(preview, layout)
   const hover =
     agent.activity ??
-    (preview ||
+    (line ||
       (agent.title
         ? `${STATUS_LABELS[agent.status]} · ${agent.title}`
         : STATUS_LABELS[agent.status]))
@@ -547,6 +554,8 @@ export function Sidebar({
   const { store } = useAssistant()
   const state = useAssistantState()
   const agents = useMemo(() => selectAgents(state), [state])
+  const agentIds = useMemo(() => agents.map((agent) => agent.id), [agents])
+  const jobSubtitles = useJobSubtitles(agentIds)
   const sessions = state.index.sessions
   const briefingUnread = selectBriefingUnread(state)
   const view = state.view
@@ -625,6 +634,7 @@ export function Sidebar({
                 selected={view?.kind === 'agent' && view.agentId === agent.id}
                 layout={layout}
                 connection={connection}
+                subtitle={jobSubtitles.get(agent.id) ?? null}
                 onSelect={() => selectAgent(agent.id)}
                 onEdit={() => setEditing(agent)}
                 onDelete={() => setDeleting(agent)}
@@ -647,6 +657,7 @@ export function Sidebar({
                   layout={layout}
                   preview={mainPreview(sessions, agent.id)}
                   connection={connection}
+                  subtitle={jobSubtitles.get(agent.id) ?? null}
                   onSelect={() => selectAgent(agent.id)}
                   onEdit={() => setEditing(agent)}
                   onDelete={() => setDeleting(agent)}
@@ -677,6 +688,7 @@ export function Sidebar({
                       layout={layout}
                       preview={mainPreview(sessions, agent.id)}
                       connection={connection}
+                      subtitle={jobSubtitles.get(agent.id) ?? null}
                       onSelect={() => selectAgent(agent.id)}
                       onEdit={() => setEditing(agent)}
                       onDelete={() => setDeleting(agent)}
@@ -703,6 +715,7 @@ export function Sidebar({
                     preview={mainPreview(sessions, agent.id)}
                     hidden
                     connection={connection}
+                    subtitle={jobSubtitles.get(agent.id) ?? null}
                     onSelect={() => selectAgent(agent.id)}
                     onEdit={() => setEditing(agent)}
                     onDelete={() => setDeleting(agent)}

@@ -5,7 +5,10 @@
     "tsBuildInfoFile": "./node_modules/.tmp/tsconfig.web.tsbuildinfo",
     "lib": ["ES2023", "DOM", "DOM.Iterable"],
     "jsx": "react-jsx",
-    "types": ["vite/client"]
+    "types": ["vite/client"],
+    "paths": {
+      "@chaeyn/maru-jobs": ["../../packages/maru-jobs/src/index.ts"]
+    }
   },
-  "include": ["src/renderer", "src/shared"]
+  "include": ["src/renderer", "src/shared", "../../packages/maru-jobs/src/**/*.ts"]
 }

@@ -8,6 +8,7 @@ import {
 } from 'react'
 import type { MaruBridge } from '../../shared/bridge'
 import type { ConnectionApi } from '../../shared/connection'
+import type { JobsApi } from '../../shared/jobs'
 import type { MemoryApi } from '../../shared/memory'
 import type { ModelAccountsApi } from '../../shared/model-accounts'
 import type { WorkspaceLayoutApi } from '../../shared/workspace-layout'
@@ -20,6 +21,8 @@ export type AssistantEnvironment = {
   hasApprovals: boolean
   connection: ConnectionApi | null
   memory: MemoryApi | null
+  jobs: JobsApi | null
+  workers: JobsApi | null
   modelAccounts: ModelAccountsApi | null
   workspaceLayout: WorkspaceLayoutApi | null
 }

@@ -29,6 +29,13 @@ import type {
 import { enableAgentToAgentOnGateway, fetchAgentToAgentPolicy } from './agent-to-agent'
 import { buildCronFromDraft, DEFAULT_ROUTINE_TZ } from '../../shared/routine-schedule'
 import type {
+  WorkersControlResult,
+  WorkersListInput,
+  WorkersSnapshot,
+  WorkersSteerInput,
+  WorkersStopInput,
+} from '../../shared/jobs'
+import type {
   MemoryDeleteInput,
   MemoryDeleteResult,
   MemoryDeleteTypeInput,
@@ -85,6 +92,7 @@ import type {
   SetApiKeyInput,
   SetApiKeyResult,
 } from '../../shared/model-accounts'
+import { enqueueWorkerControl, findWorker, loadAgentWorkers } from './jobs'
 import {
   assessAgentLoading,
   deleteMemoryItem,
@@ -171,6 +179,11 @@ export type AssistantService = {
   react(input: ReactInput): Promise<ReactResult>
   listReactions(sessionKey: string): Promise<Record<string, ReactionSummary[]>>
   loadMemory(agentId: string): Promise<MemorySnapshot | { error: string }>
+  loadWorkers(input: WorkersListInput): Promise<WorkersSnapshot>
+  loadJobs(input: WorkersListInput): Promise<WorkersSnapshot>
+  steerWorker(input: WorkersSteerInput): Promise<WorkersControlResult>
+  stopWorker(input: WorkersStopInput): Promise<WorkersControlResult>
+  releaseWorker(input: WorkersStopInput): Promise<WorkersControlResult>
   listMemoryByType(agentId: string, type: MemoryType): Promise<MemoryTypeList | { error: string }>
   readMemory(agentId: string, name: string): Promise<MemoryFile | { error: string }>
   deleteMemoryItem(input: MemoryDeleteInput): Promise<MemoryDeleteResult>
@@ -309,8 +322,6 @@ export function createAssistantService(deps: AssistantServiceDeps): AssistantSer
     refreshSessionPreview(sessionKey, messages)
     return messages
   }
-
-  /** Prefer transcript-derived snippets over Gateway lastMessagePreview (cron prompts). */
   const refreshSessionPreview = (sessionKey: string, messages: Message[]) => {
     const record = findSession(state, sessionKey)
     if (!record) return
@@ -541,10 +552,7 @@ export function createAssistantService(deps: AssistantServiceDeps): AssistantSer
       }
     }
   }
-
-  /** Live message-tool source replies never appear as ordinary assistant chat finals. */
   const pendingMessageSends = new Map<string, { text: string; toolCallId: string | null }>()
-  /** Same-turn assistant texts already pushed live (message-tool + delivery-mirror). */
   const liveTurnAssistantTexts = new Map<string, Set<string>>()
 
   const emitLiveMessage = (sessionKey: string, message: Message): boolean => {
@@ -922,6 +930,112 @@ export function createAssistantService(deps: AssistantServiceDeps): AssistantSer
       } catch (error) {
         return { error: errorMessage(error) }
       }
+    },
+    async loadWorkers(input) {
+      const gateway = live
+      if (!gateway) {
+        return {
+          agentId: input.agentId,
+          sessionKey: input.sessionKey ?? null,
+          workers: [],
+          jobs: [],
+          gaps: [],
+          fetchedAt: deps.clock.now(),
+          error: 'Not connected to the Gateway',
+        }
+      }
+      const nativeSubagents = subagents(state)
+        .filter((row) => agentIdFromKey(row.parentSessionKey) === input.agentId)
+        .map((row) => ({
+          sessionKey: row.sessionKey,
+          label: row.label,
+          status:
+            row.state === 'running'
+              ? ('running' as const)
+              : row.state === 'error' || row.state === 'aborted'
+                ? ('failed' as const)
+                : ('done' as const),
+          startedAt: new Date(row.startedAt).toISOString(),
+          ...(row.endedAt ? { updatedAt: new Date(row.endedAt).toISOString() } : {}),
+          ...(row.activity ? { activity: row.activity } : {}),
+          parentSessionKey: row.parentSessionKey,
+          agentId: input.agentId,
+        }))
+      const sessionKeys = Array.from(
+        new Set([
+          input.sessionKey ?? `agent:${input.agentId}:main`,
+          ...nativeSubagents.map((row) => row.sessionKey),
+        ]),
+      )
+      try {
+        return await loadAgentWorkers(
+          gateway,
+          input,
+          { subagents: nativeSubagents, sessionKeys },
+          deps.clock.now(),
+        )
+      } catch (error) {
+        return {
+          agentId: input.agentId,
+          sessionKey: input.sessionKey ?? null,
+          workers: [],
+          jobs: [],
+          gaps: [],
+          fetchedAt: deps.clock.now(),
+          error: errorMessage(error),
+        }
+      }
+    },
+    loadJobs(input) {
+      return this.loadWorkers(input)
+    },
+    async steerWorker(input) {
+      const gateway = live
+      if (!gateway) return { ok: false as const, error: 'Not connected to the Gateway' }
+      const worker = await findWorker(gateway, input.agentId, input.workerId)
+      if (!worker) return { ok: false as const, error: 'Worker not found.' }
+      const result = await enqueueWorkerControl(gateway, {
+        agentId: input.agentId,
+        worker,
+        action: 'steer',
+        text: input.text,
+      })
+      return result.ok ? { ok: true as const } : { ok: false as const, error: result.error }
+    },
+    async stopWorker(input) {
+      const gateway = live
+      if (!gateway) return { ok: false as const, error: 'Not connected to the Gateway' }
+      const worker = await findWorker(gateway, input.agentId, input.workerId)
+      if (!worker) return { ok: false as const, error: 'Worker not found.' }
+      if (worker.source === 'process' && worker.nativeRef?.startsWith('process:')) {
+        try {
+          await gateway.request('sessions.processes.stop', {
+            processId: worker.nativeRef.slice('process:'.length),
+            key: worker.parentSessionKey,
+          })
+          return { ok: true as const }
+        } catch (error) {
+          return { ok: false as const, error: errorMessage(error) }
+        }
+      }
+      const result = await enqueueWorkerControl(gateway, {
+        agentId: input.agentId,
+        worker,
+        action: 'stop',
+      })
+      return result.ok ? { ok: true as const } : { ok: false as const, error: result.error }
+    },
+    async releaseWorker(input) {
+      const gateway = live
+      if (!gateway) return { ok: false as const, error: 'Not connected to the Gateway' }
+      const worker = await findWorker(gateway, input.agentId, input.workerId)
+      if (!worker) return { ok: false as const, error: 'Worker not found.' }
+      const result = await enqueueWorkerControl(gateway, {
+        agentId: input.agentId,
+        worker,
+        action: 'release',
+      })
+      return result.ok ? { ok: true as const } : { ok: false as const, error: result.error }
     },
     async listMemoryByType(agentId, type) {
       const gateway = live

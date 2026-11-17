@@ -10,6 +10,9 @@ import { PAIRING_TITLE, scopeUpgradeSummary, statusSummary } from './connection'
 import { ProblemDetail } from './ProblemDetail'
 import { useAssistant, useAssistantState, useNow } from './context'
 import { Icon } from './icons'
+import { jobFinishedEvents } from './jobEvents'
+import { WorkerPane } from './WorkerPane'
+import { WorkerRows } from './WorkerRows'
 import { MessageQueue } from './MessageQueue'
 import { messageQueueStore } from './messageQueueModel'
 import type { MessageActions } from './thread-context'
@@ -26,6 +29,7 @@ import {
 } from './store'
 import { Thread } from './Thread'
 import { PairingHint } from './Pairing'
+import { useJobs } from './useJobs'
 import { subagentCountLabel } from './work'
 
 function ConnectionBanner({
@@ -187,7 +191,7 @@ function SubagentChip({ count }: { count: number }) {
       className="subagent-chip"
       onClick={() => {
         store.dispatch({ type: 'rail-open', open: true })
-        store.dispatch({ type: 'rail-tab', tab: 'activity' })
+        store.dispatch({ type: 'rail-tab', tab: 'workers' })
       }}
     >
       <Icon name="subagents" size={14} />
@@ -202,6 +206,7 @@ export function Conversation({ onOpenConnection }: { onOpenConnection(): void })
   const now = useNow(true, 60_000)
   const composer = useRef<ComposerHandle>(null)
   const [dragging, setDragging] = useState(false)
+  const [selectedWorkerId, setSelectedWorkerId] = useState<string | null>(null)
   const view = state.view
   const agent = selectCurrentAgent(state)
   const agentName = useResolvedAppearance(agent?.id ?? '', agent?.name ?? '').displayName
@@ -219,6 +224,10 @@ export function Conversation({ onOpenConnection }: { onOpenConnection(): void })
   const sessionReactions = openKey ? state.reactions[openKey] : undefined
   const wasRunning = useRef(running)
   const suppressAutoDispatch = useRef(new Set<string>())
+  const jobsSnapshot = useJobs(agent?.id ?? null, openKey)
+  const workers = jobsSnapshot?.workers ?? jobsSnapshot?.jobs ?? []
+  const jobNow = useNow(true, workers.some((job) => job.status === 'running') ? 1000 : 30_000)
+  const selectedWorker = workers.find((worker) => worker.id === selectedWorkerId) ?? null
   const targets = useMemo(
     () => messageTargets(messages ?? [], running || !connected),
     [messages, running, connected],
@@ -233,6 +242,13 @@ export function Conversation({ onOpenConnection }: { onOpenConnection(): void })
     const next = messageQueueStore.takeNext(sessionKey)
     if (next) void store.send(next.text, next.files, sessionKey)
   }, [openKey, running, store])
+
+  useEffect(() => {
+    if (!agent || !jobsSnapshot) return
+    const events = jobFinishedEvents(agent.id, jobsSnapshot.workers ?? jobsSnapshot.jobs)
+    if (events.length === 0) return
+    store.dispatch({ type: 'local-events', events })
+  }, [agent, jobsSnapshot, store])
 
   const actions = useMemo<MessageActions | null>(() => {
     if (!openKey) return null
@@ -342,61 +358,84 @@ export function Conversation({ onOpenConnection }: { onOpenConnection(): void })
     : {}
 
   return (
-    <main className="conversation" data-dragging={dragging || undefined} {...dropHandlers}>
-      <ConnectionBanner
-        connection={state.index.connection}
-        onOpenConnection={onOpenConnection}
-        onRequestScopeUpgrade={() => {
-          void store.requestScopeUpgrade()
-        }}
-      />
-      {body}
-      {showComposer && (
-        <div className="composer-dock">
-          {runningSubagents > 0 && <SubagentChip count={runningSubagents} />}
-          {openKey && (
-            <MessageQueue
-              sessionKey={openKey}
-              onSendNow={(id) => {
-                const item = messageQueueStore.takeById(openKey, id)
-                if (!item) return
-                suppressAutoDispatch.current.add(openKey)
-                void store
-                  .send(item.text, item.files, openKey, { queueMode: 'interrupt' })
-                  .finally(() => {
-                    suppressAutoDispatch.current.delete(openKey)
-                  })
-              }}
-            />
-          )}
-          <ChatComposer
-            key={conversationId}
-            ref={composer}
-            agent={agent}
-            sessionKey={view.session?.kind === 'existing' ? view.session.key : null}
-            connection={state.index.connection}
-            running={running}
-            disabled={!connected}
-            onSend={(text, files, newSession) => {
-              if (running && openKey) {
-                messageQueueStore.enqueue(openKey, text, files)
-                return
-              }
-              void store.send(text, files, undefined, { ...sendOptions(compose), newSession })
-            }}
-            onAbort={() => void store.abort()}
-            intent={composerIntent(compose)}
-            onCancelIntent={() => store.dispatch({ type: 'compose', intent: null })}
-            onEditLast={targets.editable ? editLast : undefined}
+    <main
+      className="conversation"
+      data-dragging={dragging || undefined}
+      data-worker-pane={selectedWorker ? 'open' : undefined}
+      {...dropHandlers}
+    >
+      <div className="conversation-main">
+        <ConnectionBanner
+          connection={state.index.connection}
+          onOpenConnection={onOpenConnection}
+          onRequestScopeUpgrade={() => {
+            void store.requestScopeUpgrade()
+          }}
+        />
+        {body}
+        {agent && workers.length > 0 && (
+          <WorkerRows
+            workers={workers}
+            now={jobNow}
+            selectedId={selectedWorkerId}
+            onSelect={setSelectedWorkerId}
           />
-        </div>
-      )}
-      {dragging && (
-        <div className="drop-overlay" aria-hidden="true">
-          <Icon name="paperclip" size={22} />
-          Drop files to attach
-        </div>
-      )}
+        )}
+        {showComposer && (
+          <div className="composer-dock">
+            {runningSubagents > 0 && <SubagentChip count={runningSubagents} />}
+            {openKey && (
+              <MessageQueue
+                sessionKey={openKey}
+                onSendNow={(id) => {
+                  const item = messageQueueStore.takeById(openKey, id)
+                  if (!item) return
+                  suppressAutoDispatch.current.add(openKey)
+                  void store
+                    .send(item.text, item.files, openKey, { queueMode: 'interrupt' })
+                    .finally(() => {
+                      suppressAutoDispatch.current.delete(openKey)
+                    })
+                }}
+              />
+            )}
+            <ChatComposer
+              key={conversationId}
+              ref={composer}
+              agent={agent}
+              sessionKey={view.session?.kind === 'existing' ? view.session.key : null}
+              connection={state.index.connection}
+              running={running}
+              disabled={!connected}
+              onSend={(text, files, newSession) => {
+                if (running && openKey) {
+                  messageQueueStore.enqueue(openKey, text, files)
+                  return
+                }
+                void store.send(text, files, undefined, { ...sendOptions(compose), newSession })
+              }}
+              onAbort={() => void store.abort()}
+              intent={composerIntent(compose)}
+              onCancelIntent={() => store.dispatch({ type: 'compose', intent: null })}
+              onEditLast={targets.editable ? editLast : undefined}
+            />
+          </div>
+        )}
+        {dragging && (
+          <div className="drop-overlay" aria-hidden="true">
+            <Icon name="paperclip" size={22} />
+            Drop files to attach
+          </div>
+        )}
+      </div>
+      {agent && selectedWorker ? (
+        <WorkerPane
+          worker={selectedWorker}
+          agentId={agent.id}
+          now={jobNow}
+          onClose={() => setSelectedWorkerId(null)}
+        />
+      ) : null}
     </main>
   )
 }

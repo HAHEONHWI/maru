@@ -80,7 +80,14 @@ export type View =
   | { kind: 'briefings'; agentId: string; session: OpenSession }
   | { kind: 'group'; groupId: string; coordinatorId: string; session: OpenSession }
 
-export type RailTab = 'activity' | 'runs' | 'memory'
+export type RailTab = 'workers' | 'jobs' | 'memory' | 'activity' | 'runs'
+
+/** Spec 0021 replaces Activity/Runs/Jobs with Workers; keep old ids as aliases when restoring state. */
+export function normalizeRailTab(tab: string): RailTab {
+  if (tab === 'activity' || tab === 'runs' || tab === 'jobs' || tab === 'workers') return 'workers'
+  if (tab === 'memory') return 'memory'
+  return 'workers'
+}
 
 /** The right rail. `child` is the subagent session open full-height in the rail. */
 export type Rail = { open: boolean; tab: RailTab; child: string | null }
@@ -163,7 +170,7 @@ export const initialState: AssistantState = {
   outbox: {},
   readAt: {},
   view: null,
-  rail: { open: true, tab: 'activity', child: null },
+  rail: { open: true, tab: 'workers', child: null },
   reactions: {},
   compose: null,
   topicDividers: {},
@@ -363,7 +370,7 @@ function withView(state: AssistantState, view: View | null): AssistantState {
 
 function selectSubagent(state: AssistantState, sessionKey: string | null): AssistantState {
   // Subagents live under Activity in M2; the conversation still opens full-height in the rail.
-  const rail: Rail = { open: true, tab: 'activity', child: sessionKey }
+  const rail: Rail = { open: true, tab: 'workers', child: sessionKey }
   const parent = sessionKey ? state.subagents[sessionKey]?.parentSessionKey : undefined
   const viewed =
     parent && parent !== openSessionKey(state) ? withView(state, sessionView(state, parent)) : state
@@ -495,7 +502,7 @@ export function applyPush(state: AssistantState, event: StoreEvent): AssistantSt
     case 'rail-open':
       return { ...state, rail: { ...state.rail, open: event.open } }
     case 'rail-tab':
-      return { ...state, rail: { ...state.rail, open: true, tab: event.tab } }
+      return { ...state, rail: { ...state.rail, open: true, tab: normalizeRailTab(event.tab) } }
     case 'select-subagent':
       return selectSubagent(state, event.sessionKey)
     case 'transcript': {

@@ -135,6 +135,8 @@ async function renderSidebar(
         hasApprovals: false,
         connection: null,
         memory: null,
+        jobs: null,
+        workers: null,
         workspaceLayout: null,
         modelAccounts: null,
       }}

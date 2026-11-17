@@ -20,6 +20,8 @@ function PopoutApp({ environment }: { environment: ResolvedEnvironment }) {
     hasApprovals: environment.hasApprovals,
     connection: environment.connection,
     memory: environment.memory,
+    jobs: environment.jobs,
+    workers: environment.workers ?? environment.jobs,
     modelAccounts: environment.modelAccounts,
     workspaceLayout: environment.workspaceLayout,
   }))
@@ -51,6 +53,8 @@ export function App({ environment }: { environment: ResolvedEnvironment }) {
     hasApprovals,
     connection,
     memory,
+    jobs,
+    workers,
     modelAccounts,
     workspaceLayout,
   } = environment
@@ -62,6 +66,8 @@ export function App({ environment }: { environment: ResolvedEnvironment }) {
       hasApprovals={hasApprovals}
       connection={connection}
       memory={memory}
+      jobs={jobs}
+      workers={workers ?? jobs}
       modelAccounts={modelAccounts}
       workspaceLayout={workspaceLayout}
     />
