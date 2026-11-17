@@ -1,3 +1,4 @@
+import { realpathSync } from 'node:fs'
 import type { IpcMain } from 'electron'
 import { mkdtemp, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -35,8 +36,8 @@ describe('registerLocalFilesIpc', () => {
     const file = join(dir, 'a.txt')
     await writeFile(file, 'x')
 
-    const openPath = vi.fn(async () => '')
-    const showItemInFolder = vi.fn()
+    const openPath = vi.fn(async (_path: string) => '')
+    const showItemInFolder = vi.fn((_path: string) => {})
     const { ipc, handlers } = fakeIpc()
     const stop = registerLocalFilesIpc({
       ipc,
@@ -52,7 +53,8 @@ describe('registerLocalFilesIpc', () => {
     expect(reveal).toBeTruthy()
 
     await expect(open?.(event, file)).resolves.toEqual({ ok: true })
-    expect(openPath).toHaveBeenCalledWith(file)
+    // macOS tmpdir is a symlink; accept either spelling of the same file.
+    expect(realpathSync(String(openPath.mock.calls[0]?.[0]))).toBe(realpathSync(file))
 
     await expect(open?.(event, 'relative.txt')).resolves.toEqual({
       ok: false,
@@ -60,7 +62,7 @@ describe('registerLocalFilesIpc', () => {
     })
 
     await expect(reveal?.(event, file)).resolves.toBe(true)
-    expect(showItemInFolder).toHaveBeenCalledWith(file)
+    expect(realpathSync(String(showItemInFolder.mock.calls[0]?.[0]))).toBe(realpathSync(file))
 
     await expect(reveal?.(event, 'nope')).resolves.toBe(false)
     stop()

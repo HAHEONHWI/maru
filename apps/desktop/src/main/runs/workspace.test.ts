@@ -1,3 +1,4 @@
+import { existsSync } from 'node:fs'
 import { chmod, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -346,12 +347,18 @@ describe('terminal script', () => {
     expect(result.ok && parseOpenTerminal(result.stdout)).toEqual({ ok: false, missing: 'folder' })
   })
 
-  it('says when tmux is missing, so Maru can fall back to a plain shell', async () => {
-    await rm(join(bin, 'tmux'))
-    const bare = createLocalExec({ PATH: bin, HOME: home })
-    const result = await bare('/bin/sh -s', openTerminalScript('term-x' as RunId, '~'))
-    expect(result.ok && parseOpenTerminal(result.stdout)).toEqual({ ok: false, missing: 'tmux' })
-  })
+  // The script's PATH prelude also searches Homebrew / /usr/local, so a host-installed
+  // tmux (e.g. on a macOS CI runner) makes "missing" impossible to simulate here.
+  const hostTmux = ['/opt/homebrew/bin/tmux', '/usr/local/bin/tmux'].some((p) => existsSync(p))
+  it.skipIf(hostTmux)(
+    'says when tmux is missing, so Maru can fall back to a plain shell',
+    async () => {
+      await rm(join(bin, 'tmux'))
+      const bare = createLocalExec({ PATH: bin, HOME: home })
+      const result = await bare('/bin/sh -s', openTerminalScript('term-x' as RunId, '~'))
+      expect(result.ok && parseOpenTerminal(result.stdout)).toEqual({ ok: false, missing: 'tmux' })
+    },
+  )
 })
 
 describe('run keys', () => {
