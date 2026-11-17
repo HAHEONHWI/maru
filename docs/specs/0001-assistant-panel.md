@@ -118,11 +118,12 @@ OpenClaw multi-agent(에이전트마다 workspace, `AGENTS.md`, 세션 저장소
 
 - 드래그 앤 드롭 또는 붙여넣기로 첨부해요. 파일은 main 프로세스가 Gateway로 올려요.
 - 크기 제한은 Gateway와 맞춰 20MB예요. Cloudflare 요청 본문 100MB 제한(PRODUCT.md §5.1)보다 작게 둬요.
-- 이미지 첨부는 전송 전 입력창과 보낸·받은 메시지에 썸네일로 보여 줘요. 이름과 크기를 함께 적고, 이미지가 깨지면 타입 아이콘·이름 폴백으로 바꿔요. `loading="lazy"`로 불러오고, 긴 변을 144px로 줄여 메모리에 큰 비트맵을 남기지 않아요. 입력창 미리보기는 `URL.createObjectURL`로 만든 `blob:` URL을 쓰고, 제거·전송 때 revoke해요. MIME이 비어 있어도 확장자로 이미지인지 판단해요.
+- 이미지 첨부는 전송 전 입력창과 보낸·받은 메시지에 썸네일로 보여 줘요. 보낸·받은 메시지에서는 텍스트 말풍선 **위**에 같은 정렬로 작은 그리드(최대 네 칸)를 두고, 말풍선에는 텍스트와 이미지가 아닌 파일 칩만 남겨요. 이미지만 있는 메시지는 빈 말풍선을 그리지 않아요. 이름과 크기를 함께 적고, 이미지가 깨지면 타입 아이콘·이름 폴백으로 바꿔요. `loading="lazy"`로 불러오고, 긴 변을 144px로 줄여 메모리에 큰 비트맵을 남기지 않아요. 입력창 미리보기는 `URL.createObjectURL`로 만든 `blob:` URL을 쓰고, 제거·전송 때 revoke해요. MIME이 비어 있어도 확장자로 이미지인지 판단해요.
 - 렌더러 CSP: `img-src`는 `'self' data: blob: https:`(원격 transcript 미리보기용; `http:`는 허용하지 않음), `connect-src`는 `'self' data: blob:`만 허용해요. object URL 썸네일에 `blob:`이 필요하고, 렌더러가 임의 호스트로 데이터를 보내지 못하게 `connect-src`에 `http(s):`를 넣지 않아요.
-- Gateway가 노출하는 미리보기 소스를 붙어요: content 블록의 base64/`data:` URL, `http(s)` URL, 그리고 `__openclaw.media`·미디어 노트의 경로. `media://`처럼 브라우저가 직접 열 수 없는 참조는 메타데이터(이름·크기·MIME)만 칩으로 남기고, 로드 가능한 URL이 있거나 이 기기의 절대 경로(`file://` 또는 `/…`)를 알 때만 썸네일을 그려요. 로컬 경로 읽기·열기·폴더 공개는 main/preload IPC(`local-files:*`)와 `webUtils.getPathForFile`만 쓰고, 렌더러가 임의 경로를 읽지 않아요.
+- Gateway가 노출하는 미리보기 소스를 붙어요: content 블록의 base64/`data:` URL, `http(s)` URL, 그리고 `__openclaw.media`·미디어 노트의 경로. `media://`처럼 브라우저가 직접 열 수 없는 참조는 메타데이터(이름·크기·MIME)만 칩으로 남기고, 로드 가능한 URL이 있거나 이 기기의 절대 경로(`file://` 또는 `/…`)를 알 때만 썸네일을 그려요. 로컬 경로 읽기·열기·폴더 공개는 main/preload IPC(`local-files:*`)와 `webUtils.getPathForFile`만 쓰고, 렌더러가 임의 경로를 읽지 않아요. 히스토리를 다시 불러와도, 비서 답의 이미지도 같은 규칙으로 그려요.
 - 이미지가 아닌 파일은 타입 아이콘(pdf·text/markdown·code·archive·audio·video·spreadsheet·document·generic)과 이름·크기가 있는 카드로 보여 줘요. 로컬 경로가 있으면 클릭으로 기본 앱에서 열고, 메뉴에서 폴더 공개를 할 수 있어요. `http(s)` 첨부는 시스템 브라우저로 열어요.
-- 썸네일을 누르면 Radix Dialog 라이트박스가 열려요. Esc로 닫고, 같은 메시지(또는 입력창)의 이미지끼리는 ←/→로 옮겨요. 맞춤(fit)·확대(zoom), 다운로드, 복사, alt 텍스트를 제공해요.
+- 메시지 썸네일에는 호버·포커스 때와 우클릭 메뉴로 Copy image(클립보드에 이미지), Save as…, Open in default app(로컬 경로 또는 `http(s)`), Reveal file(로컬 경로)을 제공해요.
+- 썸네일을 누르면 Radix Dialog 라이트박스가 열려요. Esc로 닫고, 같은 메시지(또는 입력창)의 이미지끼리는 ←/→로 옮겨요. 맞춤(fit)·확대(zoom), Save as…, Copy image, Open in default app, Reveal file, alt 텍스트를 제공해요.
 
 ### 에이전트 상태
 
