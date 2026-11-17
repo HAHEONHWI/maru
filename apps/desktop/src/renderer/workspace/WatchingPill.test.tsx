@@ -59,7 +59,11 @@ function renderPill(paneWidth: number, control: 'watching' | 'control' = 'watchi
   const view = render(
     <Wrapper>
       <div data-testid="pane">
-        <WatchingPill sessionKey={key} control={control} onChange={onChange} />
+        <WatchingPill
+          control={control}
+          request={(next) => window.maru.runs.setControl(key, next)}
+          onChange={onChange}
+        />
       </div>
     </Wrapper>,
   )

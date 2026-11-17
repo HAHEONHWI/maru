@@ -296,7 +296,11 @@ export function SessionTerminal({
       />
       {inControl && <QuickKeys onKey={terminal.send} />}
       {pane && kind === 'run' && interactive && (
-        <WatchingPill sessionKey={sessionKey} control={control} onChange={setControl} />
+        <WatchingPill
+          control={control}
+          request={(next) => window.maru.runs.setControl(sessionKey, next)}
+          onChange={setControl}
+        />
       )}
       {!pane && interactive && !inControl && watchingNote && (
         <p className="runs-note runs-watching-note">{watchingNote}</p>

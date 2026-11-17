@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import type { RunControl, SessionKey } from '../../shared/runs'
+import type { RunControl } from '../../shared/runs'
 import { Icon } from '../assistant/icons'
 import { Hint } from '../assistant/ui'
 import {
@@ -8,14 +8,18 @@ import {
   type WatchingPillDensity,
 } from './watchingPillChrome'
 
-/** Floating watching / take-control control for a run pane (spec 0013). */
+/**
+ * Floating watching / take-control control (spec 0013). Run panes and the
+ * bot computer takeover (spec 0018) share it; `request` asks the owner to
+ * switch and resolves to the control state that actually took effect.
+ */
 export function WatchingPill({
-  sessionKey,
   control,
+  request,
   onChange,
 }: {
-  sessionKey: SessionKey
   control: RunControl
+  request: (next: RunControl) => Promise<RunControl>
   onChange: (control: RunControl) => void
 }) {
   const rootRef = useRef<HTMLDivElement>(null)
@@ -39,7 +43,7 @@ export function WatchingPill({
     if (pending) return
     setPending(true)
     const next = watching ? 'control' : 'watching'
-    onChange(await window.maru.runs.setControl(sessionKey, next).catch(() => control))
+    onChange(await request(next).catch(() => control))
     setPending(false)
   }
 
