@@ -492,6 +492,19 @@ function seedTranscripts(): Record<string, Message[]> {
       ),
     ],
     'agent:briefing:cron:morning-today': [
+      {
+        ...msg(
+          'user',
+          '[cron:r-morning Morning briefing] This is an unattended scheduled run. Deliver the morning brief.',
+          at(0, 7, 29),
+        ),
+        provenance: {
+          kind: 'internal_system',
+          sourceTool: 'cron',
+          sourcePromptPrefix: '[cron:r-morning Morning briefing]',
+          jobId: 'r-morning',
+        },
+      },
       msg(
         'assistant',
         `**Good morning.** Here is today:
@@ -504,6 +517,18 @@ function seedTranscripts(): Record<string, Message[]> {
 **Weather:** light rain after 3 PM, so bring an umbrella.`,
         at(0, 7, 30),
       ),
+      {
+        ...msg('user', '[cron:r-evening Evening wrap-up] Check for new mail.', at(0, 21, 0), {
+          id: 'fake-eve-u',
+        }),
+        provenance: {
+          kind: 'internal_system',
+          sourceTool: 'cron',
+          sourcePromptPrefix: '[cron:r-evening Evening wrap-up]',
+          jobId: 'r-evening',
+        },
+      },
+      msg('assistant', 'NO_REPLY', at(0, 21, 1), { id: 'fake-eve-a' }),
     ],
   }
 }

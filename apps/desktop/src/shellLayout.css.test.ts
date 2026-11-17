@@ -55,4 +55,36 @@ describe('shell layout CSS contracts', () => {
       ".assistant[data-platform='darwin'] .titlebar button .icon, .assistant[data-platform='darwin'] .titlebar .context-chip .icon { pointer-events: none; }",
     )
   })
+
+  it('shows a subtle pane focus ring only when the workspace has two or more panes', () => {
+    const squashed = squash(workspaceCss)
+
+    // Ungated accent outline on every focused pane would paint a blue line under
+    // the title bar in the default single-chat layout.
+    expect(squashed).not.toMatch(
+      /\.workspace-pane\[data-focused\]:focus-within\s*\{\s*outline:\s*var\(--focus-ring-width\)\s+solid\s+var\(--accent-line\)/,
+    )
+
+    const multiPaneFocus = blockBody(
+      workspaceCss,
+      ".workspace[data-pane-count]:not([data-pane-count='1']) .workspace-pane[data-focused]:focus-within",
+    )
+    expect(hasDecl(multiPaneFocus, 'outline', 'var(--hairline) solid var(--border-focus)')).toBe(
+      true,
+    )
+    expect(hasDecl(multiPaneFocus, 'outline-offset', 'calc(-1 * var(--hairline))')).toBe(true)
+
+    // Popped-out single-pane windows never take a pane focus ring.
+    expect(squashed).toContain('.workspace-popout .workspace-pane[data-focused]:focus-within')
+    const popoutPane = blockBody(
+      workspaceCss,
+      [
+        '.assistant[data-popout] .workspace-pane',
+        '.assistant[data-popout] .workspace-pane[data-focused]:focus-within',
+        '.workspace-popout .workspace-pane',
+        '.workspace-popout .workspace-pane[data-focused]:focus-within',
+      ].join(', '),
+    )
+    expect(hasDecl(popoutPane, 'outline', 'none')).toBe(true)
+  })
 })

@@ -8,10 +8,14 @@ import {
   type KeyboardEvent,
 } from 'react'
 import type { Run } from '../../shared/assistant'
+import { BriefingCard, BriefingQuietLine } from './BriefingCard'
+import type { BriefingFeedItem } from './briefingFeed'
 import { Bubble } from './MessageBubble'
 import { ThreadContext, type MessageActions, type ThreadServices } from './thread-context'
 import type { TimelineItem } from './timeline'
 import { WorkTrace } from './WorkTrace'
+
+export type ThreadItem = TimelineItem | BriefingFeedItem
 
 const Markdown = lazy(() => import('./Markdown').then((mod) => ({ default: mod.Markdown })))
 
@@ -40,7 +44,7 @@ function Item({
   active,
   onActivate,
 }: {
-  item: TimelineItem
+  item: ThreadItem
   active: boolean
   onActivate(id: string): void
 }) {
@@ -68,16 +72,30 @@ function Item({
       return <WorkTrace work={item.work} />
     case 'streaming-run':
       return <StreamingRun run={item.run} />
+    case 'briefing-card':
+      return <BriefingCard run={item.run} />
+    case 'quiet-line':
+      return <BriefingQuietLine run={item.run} />
   }
 }
 
 /** Changes whenever the bottom of the thread grows, so the view can follow it. */
-function tailSignature(items: TimelineItem[]): string {
+function tailSignature(items: ThreadItem[]): string {
   const last = items.at(-1)
   const work = items.findLast((item) => item.kind === 'work')
   const draft = last?.kind === 'streaming-run' ? last.run.draft.length : 0
   const steps = work?.kind === 'work' ? work.work.steps.length + work.work.subagents.length : 0
-  return `${last?.key}:${draft}:${steps}`
+  const card =
+    last?.kind === 'briefing-card' || last?.kind === 'quiet-line'
+      ? (last.run.output?.text.length ?? 0)
+      : 0
+  return `${last?.key}:${draft}:${steps}:${card}`
+}
+
+function focusableId(item: ThreadItem): string | null {
+  if (item.kind === 'bubble') return item.message.id
+  if (item.kind === 'briefing-card') return item.run.id
+  return null
 }
 
 const FLASH_MS = 1600
@@ -92,7 +110,7 @@ export function Thread({
   label,
   actions = null,
 }: {
-  items: TimelineItem[]
+  items: ThreadItem[]
   label: string
   actions?: MessageActions | null
 }) {
@@ -102,7 +120,11 @@ export function Thread({
   const [activeId, setActiveId] = useState<string | null>(null)
   const [announcement, setAnnouncement] = useState('')
   const ids = useMemo(
-    () => items.flatMap((item) => (item.kind === 'bubble' ? [item.message.id] : [])),
+    () =>
+      items.flatMap((item) => {
+        const id = focusableId(item)
+        return id ? [id] : []
+      }),
     [items],
   )
   // The last message holds the tab stop until another one takes focus.
@@ -188,7 +210,7 @@ export function Thread({
             <Item
               key={item.key}
               item={item}
-              active={item.kind === 'bubble' && item.message.id === tabStop}
+              active={focusableId(item) === tabStop}
               onActivate={setActiveId}
             />
           ))}

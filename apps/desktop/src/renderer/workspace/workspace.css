@@ -20,7 +20,10 @@
   min-height: 100vh;
 }
 
-.assistant[data-popout] .workspace-pane {
+.assistant[data-popout] .workspace-pane,
+.assistant[data-popout] .workspace-pane[data-focused]:focus-within,
+.workspace-popout .workspace-pane,
+.workspace-popout .workspace-pane[data-focused]:focus-within {
   outline: none;
 }
 
@@ -120,9 +123,15 @@
   outline-color: var(--border-strong);
 }
 
-.workspace-pane[data-focused]:focus-within {
-  outline: var(--focus-ring-width) solid var(--accent-line);
-  outline-offset: calc(-1 * var(--focus-ring-width));
+/*
+ * Pane focus ring: only when 2+ panes share the workspace (spec 0013 / m2 mock).
+ * Single-pane default and popped-out windows leave focus meaningful only inside
+ * controls (:focus-visible), so they get no pane outline upgrade.
+ * Thin + low-contrast — not the bright accent used for keyboard focus-visible.
+ */
+.workspace[data-pane-count]:not([data-pane-count='1']) .workspace-pane[data-focused]:focus-within {
+  outline: var(--hairline) solid var(--border-focus);
+  outline-offset: calc(-1 * var(--hairline));
 }
 
 .pane-header {

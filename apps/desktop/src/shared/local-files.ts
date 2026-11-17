@@ -1,0 +1,53 @@
+/** Safe local-file helpers for chat attachments (open / reveal / thumbnail). */
+
+export const LOCAL_FILE_CHANNELS = {
+  open: 'local-files:open',
+  reveal: 'local-files:reveal',
+  thumbnail: 'local-files:thumbnail',
+} as const
+
+/** Longest edge for chat thumbnails (covers 72px @2x). */
+export const THUMB_MAX_EDGE = 144
+
+/** Refuse to decode bigger files for a thumbnail. */
+export const THUMB_MAX_BYTES = 40 * 1024 * 1024
+
+export type LocalFileOpenResult = { ok: true } | { ok: false; error: string }
+
+export type LocalFileThumbnailResult =
+  { ok: true; url: string; width: number; height: number } | { ok: false; error: string }
+
+export type LocalFilesApi = {
+  open(path: string): Promise<LocalFileOpenResult>
+  reveal(path: string): Promise<boolean>
+  thumbnail(path: string, maxEdge?: number): Promise<LocalFileThumbnailResult>
+}
+
+const PATH_MAX = 4096
+
+/**
+ * Accepts an absolute filesystem path or a `file://` URL. Rejects relative
+ * paths, null bytes, and oversized strings. Does not touch the disk.
+ */
+export function parseLocalFilePath(raw: unknown): string | null {
+  if (typeof raw !== 'string') return null
+  if (raw.length === 0 || raw.length > PATH_MAX) return null
+  if (raw.includes('\0')) return null
+
+  let path = raw
+  if (/^file:/i.test(raw)) {
+    try {
+      const url = new URL(raw)
+      if (url.protocol !== 'file:') return null
+      path = decodeURIComponent(url.pathname)
+      // Windows file URLs look like /C:/Users/...
+      if (/^\/[A-Za-z]:\//.test(path)) path = path.slice(1)
+    } catch {
+      return null
+    }
+  }
+
+  if (path.startsWith('/')) return path
+  if (/^[A-Za-z]:[\\/]/.test(path)) return path.replace(/\//g, '\\')
+  return null
+}
