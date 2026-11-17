@@ -8,7 +8,13 @@ import { CleanupSettings } from '../runs/CleanupSettings'
 import { WorkspacesSettings } from '../runs/WorkspacesSettings'
 import '../runs/runs.css'
 import { Icon } from './icons'
-import { ACCENTS, appearanceStore, isHexColor, type ThemePreference } from './settings'
+import {
+  ACCENTS,
+  appearanceStore,
+  isHexColor,
+  type ThemePreference,
+  type WindowMaterial,
+} from './settings'
 import type { SettingsSection } from './Sidebar'
 import { usePortalContainer } from './context'
 import { ChatDefaults } from './ChatDefaults'
@@ -24,6 +30,11 @@ const THEMES: { id: ThemePreference; label: string }[] = [
   { id: 'system', label: 'System' },
   { id: 'light', label: 'Light' },
   { id: 'dark', label: 'Dark' },
+]
+
+const MATERIALS: { id: WindowMaterial; label: string }[] = [
+  { id: 'solid', label: 'Solid' },
+  { id: 'transparent', label: 'Transparent' },
 ]
 
 const SECTIONS: {
@@ -46,6 +57,10 @@ function isSection(value: string): value is SettingsSection {
 
 function isTheme(value: string): value is ThemePreference {
   return THEMES.some((theme) => theme.id === value)
+}
+
+function isMaterial(value: string): value is WindowMaterial {
+  return MATERIALS.some((material) => material.id === value)
 }
 
 function AccentPicker() {
@@ -166,7 +181,30 @@ function General({ versions }: { versions: MaruBridge['versions'] | null }) {
             ))}
           </RadioGroup.Root>
         </Row>
-        <Row label="Accent" description="Used for focus rings, selection, and the send button.">
+        <Row
+          label="Transparency"
+          description="Solid is opaque. Transparent frosts the sidebar, title bar, and activity rail on macOS."
+        >
+          <RadioGroup.Root
+            className="segmented"
+            aria-label="Transparency"
+            orientation="horizontal"
+            value={appearance.material}
+            onValueChange={(material) => {
+              if (isMaterial(material)) appearanceStore.set({ ...appearance, material })
+            }}
+          >
+            {MATERIALS.map((material) => (
+              <RadioGroup.Item key={material.id} value={material.id} className="segment">
+                {material.label}
+              </RadioGroup.Item>
+            ))}
+          </RadioGroup.Root>
+        </Row>
+        <Row
+          label="Accent"
+          description="Focus rings, selection, the send button, and the open chat."
+        >
           <AccentPicker />
         </Row>
       </Group>

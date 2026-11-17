@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { AssistantApi } from '../../shared/assistant'
 import { NO_OVERRIDES, type ControlsView } from '../../shared/session-settings'
 import { AssistantContext } from './context'
-import { chatDefaultsStore } from './settings'
+import { appearanceStore, chatDefaultsStore } from './settings'
 import { SettingsModal } from './SettingsModal'
 import type { SettingsSection } from './Sidebar'
 import { createAssistantStore } from './store'
@@ -13,6 +13,7 @@ import { UiProvider } from './ui'
 afterEach(() => {
   cleanup()
   chatDefaultsStore.set(NO_OVERRIDES)
+  delete (window as { maru?: unknown }).maru
 })
 
 const VIEW: ControlsView = {
@@ -155,6 +156,31 @@ describe('SettingsModal', () => {
     fireEvent.change(hex, { target: { value: '#FF8800' } })
     expect(root.style.getPropertyValue('--accent')).toBe('#ff8800')
     expect(savedAppearance()).toMatchObject({ accent: '#ff8800' })
+  })
+
+  it('remembers Solid or Transparent and asks the window to match', async () => {
+    const setWindowMaterial = vi.fn()
+    Object.assign(window, { maru: { platform: 'darwin', setWindowMaterial } })
+    await renderSettings()
+
+    fireEvent.click(screen.getByRole('radio', { name: 'Transparent' }))
+    expect(root.dataset['material']).toBe('transparent')
+    expect(savedAppearance()).toMatchObject({ material: 'transparent' })
+    expect(setWindowMaterial).toHaveBeenCalledWith('transparent', root.dataset['theme'])
+
+    fireEvent.click(screen.getByRole('radio', { name: 'Solid' }))
+    expect(root.dataset['material']).toBe('solid')
+    expect(setWindowMaterial).toHaveBeenCalledWith('solid', root.dataset['theme'])
+  })
+
+  it('keeps a saved accent that is not one of the eight swatches', async () => {
+    appearanceStore.set({ theme: 'dark', accent: '#112233', material: 'solid' })
+    await renderSettings()
+
+    expect(screen.getByRole('radio', { name: 'White' })).toBeTruthy()
+    expect(screen.getByRole('radio', { name: 'Pink' })).toBeTruthy()
+    expect(screen.getByRole('radio', { name: 'Blue' }).getAttribute('aria-checked')).toBe('false')
+    expect(root.style.getPropertyValue('--accent')).toBe('#112233')
   })
 
   it('saves a default permission for new chats and blocks full access without the admin scope', async () => {
