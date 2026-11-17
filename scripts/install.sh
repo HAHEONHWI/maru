@@ -6,6 +6,7 @@
 #
 # Env:
 #   MARU_VERSION         release tag or "latest" (default: latest). Accepts v0.2.1 or 0.2.1
+#   MARU_CHANNEL         stable (default) or dev — used when MARU_VERSION=latest
 #   MARU_INSTALL_DIR     override install directory
 #   MARU_RELEASES_BASE   release root (default: https://releases.maru.chaeyn.com/desktop)
 # Flags:
@@ -14,6 +15,7 @@
 set -eu
 
 MARU_VERSION="${MARU_VERSION:-latest}"
+MARU_CHANNEL="${MARU_CHANNEL:-stable}"
 MARU_INSTALL_DIR="${MARU_INSTALL_DIR:-}"
 MARU_RELEASES_BASE="${MARU_RELEASES_BASE:-https://releases.maru.chaeyn.com/desktop}"
 DRY_RUN=0
@@ -25,6 +27,7 @@ Usage: install.sh [--dry-run]
 
 Env:
   MARU_VERSION         release tag or "latest" (default: latest)
+  MARU_CHANNEL         stable (default) or dev — selects desktop/latest or desktop/dev when MARU_VERSION=latest
   MARU_INSTALL_DIR     install directory override
   MARU_RELEASES_BASE   release root (default: https://releases.maru.chaeyn.com/desktop)
 EOF
@@ -89,7 +92,7 @@ need_cmd mktemp
 need_cmd awk
 need_cmd tr
 
-normalize_channel() {
+normalize_version_path() {
   # latest stays latest; 0.2.1 -> v0.2.1; v0.2.1 stays.
   case "$1" in
     latest) printf '%s\n' "latest" ;;
@@ -98,12 +101,39 @@ normalize_channel() {
   esac
 }
 
-CHANNEL="$(normalize_channel "${MARU_VERSION}")"
+resolve_release_path() {
+  # Explicit MARU_VERSION pins desktop/<tag>/. Otherwise MARU_CHANNEL picks
+  # desktop/latest (stable) or desktop/dev (development builds from main).
+  case "${MARU_VERSION}" in
+    latest)
+      case "${MARU_CHANNEL}" in
+        stable | latest) printf '%s\n' "latest" ;;
+        dev | development) printf '%s\n' "dev" ;;
+        *) printf '%s\n' "" ;;
+      esac
+      ;;
+    *)
+      normalize_version_path "${MARU_VERSION}"
+      ;;
+  esac
+}
+
+case "${MARU_VERSION}" in
+  latest)
+    case "${MARU_CHANNEL}" in
+      stable | latest | dev | development) ;;
+      *) die "unknown MARU_CHANNEL: ${MARU_CHANNEL} (use stable or dev)" ;;
+    esac
+    ;;
+esac
+
+CHANNEL="$(resolve_release_path)"
+[ -n "${CHANNEL}" ] || die "unknown MARU_CHANNEL: ${MARU_CHANNEL} (use stable or dev)"
 BASE="${MARU_RELEASES_BASE%/}/${CHANNEL}"
 ASSET_URL="${BASE}/${ASSET_NAME}"
 CHECKSUM_URL="${ASSET_URL}.sha256"
 
-info "platform=${PLATFORM} version=${MARU_VERSION} channel=${CHANNEL}"
+info "platform=${PLATFORM} version=${MARU_VERSION} maru-channel=${MARU_CHANNEL} path=${CHANNEL}"
 info "releases-base=${MARU_RELEASES_BASE}"
 if [ "${DRY_RUN}" -eq 1 ]; then
   info "dry-run: no download or install"
