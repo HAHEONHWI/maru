@@ -20,6 +20,7 @@ import { CONNECTION_CHANNELS, type ConnectionApi, type ConnectionView } from '..
 import { MEMORY_CHANNELS, type MemoryApi, type MemorySaveInput } from '../shared/memory'
 import { CLEANUP_CHANNEL, type CleanupApi } from '../shared/cleanup'
 import { RUNS_CHANNEL, type RunsApi, type SessionKey } from '../shared/runs'
+import { UPDATER_CHANNELS, type UpdaterApi, type UpdaterSnapshot } from '../shared/updater'
 import {
   PANE_WINDOW_CHANNELS,
   type PaneWindowOpenInput,
@@ -185,6 +186,15 @@ const browser: BrowserApi = {
   onAppShortcut: (listener) => listen<BrowserAppShortcut>(BROWSER_CHANNELS.appShortcut, listener),
 }
 
+const updater: UpdaterApi = {
+  get: () => ipcRenderer.invoke(UPDATER_CHANNELS.get),
+  settings: () => ipcRenderer.invoke(UPDATER_CHANNELS.settings),
+  saveSettings: (settings) => ipcRenderer.invoke(UPDATER_CHANNELS.saveSettings, settings),
+  check: () => ipcRenderer.invoke(UPDATER_CHANNELS.check),
+  restartToUpdate: () => ipcRenderer.invoke(UPDATER_CHANNELS.restart),
+  onChange: (listener) => listen<UpdaterSnapshot>(UPDATER_CHANNELS.changed, listener),
+}
+
 const bridge: MaruBridge = {
   platform: process.platform,
   versions: {
@@ -201,6 +211,7 @@ const bridge: MaruBridge = {
   workspaceLayout,
   paneWindows,
   browser,
+  updater,
   approvals: {
     snapshot: () => ipcRenderer.invoke(APPROVALS_CHANNELS.snapshot),
     onChange: (listener) => {

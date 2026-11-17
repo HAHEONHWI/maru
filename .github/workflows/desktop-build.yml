@@ -66,8 +66,10 @@ jobs:
         if: steps.creds.outputs.signing == 'true'
         run: |
           set -euo pipefail
+          shopt -s nullglob
           APP="$(find apps/desktop/release -name 'Maru.app' -type d | head -n 1)"
-          DMG="$(ls apps/desktop/release/*.dmg | head -n 1)"
+          dmgs=(apps/desktop/release/*.dmg)
+          DMG="${dmgs[0]:-}"
           if [ -z "$APP" ] || [ -z "$DMG" ]; then
             echo "Expected Maru.app and .dmg under apps/desktop/release/" >&2
             ls -laR apps/desktop/release || true
@@ -92,9 +94,16 @@ jobs:
       - name: Stable-named mac artifacts and checksums
         run: |
           set -euo pipefail
+          shopt -s nullglob
           STABLE_DIR="apps/desktop/release/stable"
           mkdir -p "${STABLE_DIR}"
-          DMG="$(ls apps/desktop/release/*.dmg | head -n 1)"
+          dmgs=(apps/desktop/release/*.dmg)
+          zips=(apps/desktop/release/*.zip)
+          DMG="${dmgs[0]:-}"
+          ZIP="${zips[0]:-}"
+          test -f apps/desktop/release/latest-mac.yml
+          test -n "${DMG}"
+          test -n "${ZIP}"
           cp "${DMG}" "${STABLE_DIR}/Maru-mac-arm64.dmg"
           (
             cd "${STABLE_DIR}"
@@ -103,6 +112,8 @@ jobs:
           echo "Stable mac artifact:"
           ls -la "${STABLE_DIR}/Maru-mac-arm64.dmg" "${STABLE_DIR}/Maru-mac-arm64.dmg.sha256"
           cat "${STABLE_DIR}/Maru-mac-arm64.dmg.sha256"
+          echo "Updater metadata:"
+          ls -la apps/desktop/release/latest-mac.yml apps/desktop/release/*.zip apps/desktop/release/*.blockmap
       - name: Upload mac artifacts
         uses: actions/upload-artifact@v5
         with:
@@ -110,6 +121,8 @@ jobs:
           path: |
             apps/desktop/release/*.dmg
             apps/desktop/release/*.zip
+            apps/desktop/release/*.blockmap
+            apps/desktop/release/latest-mac.yml
             apps/desktop/release/stable/Maru-mac-arm64.dmg
             apps/desktop/release/stable/Maru-mac-arm64.dmg.sha256
           if-no-files-found: error
@@ -123,10 +136,26 @@ jobs:
           files=(
             apps/desktop/release/*.dmg
             apps/desktop/release/*.zip
+            apps/desktop/release/*.blockmap
+            apps/desktop/release/latest-mac.yml
             apps/desktop/release/stable/Maru-mac-arm64.dmg
             apps/desktop/release/stable/Maru-mac-arm64.dmg.sha256
           )
           gh release upload "${TAG_NAME}" "${files[@]}" --clobber
+      - name: Publish mac artifacts to R2
+        if: github.event_name == 'release' || (github.event_name == 'workflow_dispatch' && startsWith(github.ref, 'refs/tags/'))
+        env:
+          R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
+          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          TAG_NAME: ${{ github.event_name == 'release' && github.event.release.tag_name || github.ref_name }}
+        run: |
+          set -euo pipefail
+          if [ -z "${R2_ACCOUNT_ID}" ] || [ -z "${R2_ACCESS_KEY_ID}" ] || [ -z "${R2_SECRET_ACCESS_KEY}" ]; then
+            echo "R2 secrets absent; skipping public releases upload" >&2
+            exit 1
+          fi
+          bash scripts/publish-desktop-r2.sh "${TAG_NAME}" mac
 
   build-linux:
     name: linux AppImage
@@ -143,9 +172,13 @@ jobs:
       - name: Stable-named Linux artifacts and checksums
         run: |
           set -euo pipefail
+          shopt -s nullglob
           STABLE_DIR="apps/desktop/release/stable"
           mkdir -p "${STABLE_DIR}"
-          APPIMAGE="$(ls apps/desktop/release/*.AppImage | head -n 1)"
+          images=(apps/desktop/release/*.AppImage)
+          APPIMAGE="${images[0]:-}"
+          test -f apps/desktop/release/latest-linux.yml
+          test -n "${APPIMAGE}"
           cp "${APPIMAGE}" "${STABLE_DIR}/Maru-linux-x86_64.AppImage"
           (
             cd "${STABLE_DIR}"
@@ -154,12 +187,16 @@ jobs:
           echo "Stable Linux artifact:"
           ls -la "${STABLE_DIR}/Maru-linux-x86_64.AppImage" "${STABLE_DIR}/Maru-linux-x86_64.AppImage.sha256"
           cat "${STABLE_DIR}/Maru-linux-x86_64.AppImage.sha256"
+          echo "Updater metadata:"
+          ls -la apps/desktop/release/latest-linux.yml apps/desktop/release/*.blockmap
       - name: Upload Linux artifact
         uses: actions/upload-artifact@v5
         with:
           name: maru-linux-x64
           path: |
             apps/desktop/release/*.AppImage
+            apps/desktop/release/*.blockmap
+            apps/desktop/release/latest-linux.yml
             apps/desktop/release/stable/Maru-linux-x86_64.AppImage
             apps/desktop/release/stable/Maru-linux-x86_64.AppImage.sha256
           if-no-files-found: error
@@ -172,7 +209,23 @@ jobs:
           shopt -s nullglob
           files=(
             apps/desktop/release/*.AppImage
+            apps/desktop/release/*.blockmap
+            apps/desktop/release/latest-linux.yml
             apps/desktop/release/stable/Maru-linux-x86_64.AppImage
             apps/desktop/release/stable/Maru-linux-x86_64.AppImage.sha256
           )
           gh release upload "${TAG_NAME}" "${files[@]}" --clobber
+      - name: Publish Linux artifacts to R2
+        if: github.event_name == 'release' || (github.event_name == 'workflow_dispatch' && startsWith(github.ref, 'refs/tags/'))
+        env:
+          R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
+          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          TAG_NAME: ${{ github.event_name == 'release' && github.event.release.tag_name || github.ref_name }}
+        run: |
+          set -euo pipefail
+          if [ -z "${R2_ACCOUNT_ID}" ] || [ -z "${R2_ACCESS_KEY_ID}" ] || [ -z "${R2_SECRET_ACCESS_KEY}" ]; then
+            echo "R2 secrets absent; skipping public releases upload" >&2
+            exit 1
+          fi
+          bash scripts/publish-desktop-r2.sh "${TAG_NAME}" linux

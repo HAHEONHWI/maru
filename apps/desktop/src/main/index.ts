@@ -46,6 +46,13 @@ import {
 import { clampWindowBounds, mainWindowOptions } from './window'
 import { registerWorkspaceLayoutIpc } from './workspace-layout/ipc'
 import { createWorkspaceLayoutStore, type WorkspaceLayoutStore } from './workspace-layout/store'
+import {
+  createUpdaterService,
+  createUpdaterSettingsStore,
+  loadElectronAutoUpdater,
+  readUpdateEligibility,
+  registerUpdaterIpc,
+} from './updater'
 
 // Before ready, so menus, notifications, the Keychain, and the data folder all say "Maru".
 app.setName(APP_NAME)
@@ -409,6 +416,35 @@ async function runApp(): Promise<void> {
     getWindow: () => mainWindow,
   })
   app.on('will-quit', stopBrowser)
+  const updaterSettings = createUpdaterSettingsStore(join(userData, 'updater-settings.json'))
+  const updaterEligibility = readUpdateEligibility(app, process.platform, process.env)
+  const updater = createUpdaterService({
+    eligibility: updaterEligibility,
+    currentVersion: app.getVersion(),
+    settings: updaterSettings,
+    createAutoUpdater: loadElectronAutoUpdater,
+    log: (message, error) => log.warn('updater', message, error),
+  })
+  const stopUpdaterIpc = registerUpdaterIpc({
+    ipc: ipcMain,
+    updater,
+    getWindow: () => mainWindow,
+  })
+  const stopUpdater = updater.start()
+  app.on('will-quit', () => {
+    stopUpdater()
+    stopUpdaterIpc()
+  })
+  {
+    const snap = updater.snapshot()
+    const detail =
+      snap.status.kind === 'disabled'
+        ? `disabled (${snap.status.reason})`
+        : snap.allowed
+          ? 'enabled'
+          : 'disabled'
+    log.info('updater', detail)
+  }
   await createMainWindow()
   const assistant = startAssistant(() => mainWindow, connection, devices)
   assistantService = assistant

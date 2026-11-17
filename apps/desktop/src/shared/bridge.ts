@@ -7,6 +7,7 @@ import type { ApprovalsApi } from './approvals'
 import type { ConnectionApi } from './connection'
 import type { MemoryApi } from './memory'
 import type { PaneWindowsApi } from './pane-windows'
+import type { UpdaterApi } from './updater'
 import type { WorkspaceLayoutApi } from './workspace-layout'
 
 export interface MaruBridge {
@@ -26,4 +27,5 @@ export interface MaruBridge {
   readonly workspaceLayout: WorkspaceLayoutApi
   readonly paneWindows: PaneWindowsApi
   readonly browser: BrowserApi
+  readonly updater: UpdaterApi
 }

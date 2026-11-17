@@ -1,0 +1,234 @@
+import type {
+  UpdateEligibility,
+  UpdateStatus,
+  UpdaterSettings,
+  UpdaterSnapshot,
+} from '../../shared/updater'
+import {
+  disableReason,
+  UPDATER_CHECK_INTERVAL_MS,
+  UPDATER_DEFAULTS,
+  updatesAllowed,
+} from '../../shared/updater'
+import type { UpdaterSettingsStore } from './settings'
+
+/** Narrow surface over electron-updater so tests do not load Electron. */
+export type AutoUpdaterLike = {
+  autoDownload: boolean
+  autoInstallOnAppQuit: boolean
+  checkForUpdates(): Promise<unknown>
+  quitAndInstall(isSilent?: boolean, isForceRunAfter?: boolean): void
+  on(event: string, listener: (...args: unknown[]) => void): void
+  removeAllListeners(event?: string): void
+}
+
+export type UpdaterService = {
+  snapshot(): UpdaterSnapshot
+  settings(): Promise<UpdaterSettings>
+  saveSettings(settings: UpdaterSettings): Promise<UpdaterSettings>
+  check(): Promise<UpdaterSnapshot>
+  restartToUpdate(): void
+  start(): () => void
+  onChange(listener: (snapshot: UpdaterSnapshot) => void): () => void
+}
+
+export type UpdaterServiceDeps = {
+  eligibility: UpdateEligibility
+  currentVersion: string
+  settings: UpdaterSettingsStore
+  createAutoUpdater: () => AutoUpdaterLike
+  setIntervalFn?: typeof setInterval
+  clearIntervalFn?: typeof clearInterval
+  log?: (message: string, error?: unknown) => void
+}
+
+type UpdateInfoLike = { version?: string }
+type ProgressLike = { percent?: number }
+
+export function createUpdaterService(deps: UpdaterServiceDeps): UpdaterService {
+  const setIntervalFn = deps.setIntervalFn ?? setInterval
+  const clearIntervalFn = deps.clearIntervalFn ?? clearInterval
+  const log = deps.log ?? (() => {})
+
+  let settingsCache: UpdaterSettings = { ...UPDATER_DEFAULTS }
+  let status: UpdateStatus = initialStatus(deps.eligibility)
+  const listeners = new Set<(snapshot: UpdaterSnapshot) => void>()
+  let updater: AutoUpdaterLike | null = null
+  let timer: ReturnType<typeof setInterval> | null = null
+  let checking = false
+
+  const allowed = updatesAllowed(deps.eligibility)
+
+  function snapshot(): UpdaterSnapshot {
+    return {
+      status,
+      settings: settingsCache,
+      currentVersion: deps.currentVersion,
+      allowed,
+    }
+  }
+
+  function publish(next: UpdateStatus): void {
+    status = next
+    const view = snapshot()
+    for (const listener of listeners) listener(view)
+  }
+
+  function attachUpdater(): AutoUpdaterLike | null {
+    if (!allowed) return null
+    if (updater) return updater
+    try {
+      updater = deps.createAutoUpdater()
+      updater.autoDownload = true
+      updater.autoInstallOnAppQuit = true
+      updater.on('checking-for-update', () => {
+        checking = true
+        publish({ kind: 'checking' })
+      })
+      updater.on('update-available', (info) => {
+        const version = versionOf(info)
+        publish({ kind: 'available', version })
+      })
+      updater.on('update-not-available', () => {
+        checking = false
+        publish({ kind: 'not-available' })
+      })
+      updater.on('download-progress', (progress) => {
+        const percent = percentOf(progress)
+        publish({ kind: 'downloading', percent })
+      })
+      updater.on('update-downloaded', (info) => {
+        checking = false
+        publish({ kind: 'ready', version: versionOf(info) })
+      })
+      updater.on('error', (error) => {
+        checking = false
+        const message = error instanceof Error ? error.message : String(error)
+        log('updater error', error)
+        publish({ kind: 'error', message: friendlyError(message) })
+      })
+      return updater
+    } catch (error) {
+      log('could not create autoUpdater', error)
+      publish({
+        kind: 'error',
+        message: 'Could not start the update service.',
+      })
+      return null
+    }
+  }
+
+  async function check(): Promise<UpdaterSnapshot> {
+    if (!allowed) return snapshot()
+    if (status.kind === 'ready') return snapshot()
+    const instance = attachUpdater()
+    if (!instance) return snapshot()
+    if (checking) return snapshot()
+    try {
+      checking = true
+      publish({ kind: 'checking' })
+      await instance.checkForUpdates()
+    } catch (error) {
+      checking = false
+      const message = error instanceof Error ? error.message : String(error)
+      log('checkForUpdates failed', error)
+      publish({ kind: 'error', message: friendlyError(message) })
+    }
+    return snapshot()
+  }
+
+  function start(): () => void {
+    let cancelled = false
+    void deps.settings.load().then((loaded) => {
+      if (cancelled) return
+      settingsCache = loaded
+      for (const listener of listeners) listener(snapshot())
+      if (!allowed || !loaded.autoCheck) return
+      void check()
+      timer = setIntervalFn(() => {
+        if (settingsCache.autoCheck) void check()
+      }, UPDATER_CHECK_INTERVAL_MS)
+    })
+    return () => {
+      cancelled = true
+      if (timer) {
+        clearIntervalFn(timer)
+        timer = null
+      }
+      updater?.removeAllListeners()
+      updater = null
+    }
+  }
+
+  return {
+    snapshot,
+    async settings() {
+      settingsCache = await deps.settings.load()
+      return settingsCache
+    },
+    async saveSettings(next) {
+      settingsCache = await deps.settings.save(next)
+      for (const listener of listeners) listener(snapshot())
+      if (allowed && settingsCache.autoCheck && status.kind === 'idle') void check()
+      return settingsCache
+    },
+    check,
+    restartToUpdate() {
+      if (status.kind !== 'ready') {
+        throw new Error('No update is ready to install.')
+      }
+      const instance = attachUpdater()
+      if (!instance) throw new Error('Updates are not available in this build.')
+      instance.quitAndInstall(false, true)
+    },
+    start,
+    onChange(listener) {
+      listeners.add(listener)
+      return () => {
+        listeners.delete(listener)
+      }
+    },
+  }
+}
+
+function initialStatus(eligibility: UpdateEligibility): UpdateStatus {
+  const reason = disableReason(eligibility)
+  if (reason) return { kind: 'disabled', reason }
+  return { kind: 'idle' }
+}
+
+function versionOf(info: unknown): string {
+  if (typeof info === 'object' && info !== null && 'version' in info) {
+    const version = (info as UpdateInfoLike).version
+    if (typeof version === 'string' && version.length > 0) return version
+  }
+  return 'unknown'
+}
+
+function percentOf(progress: unknown): number {
+  if (typeof progress === 'object' && progress !== null && 'percent' in progress) {
+    const percent = (progress as ProgressLike).percent
+    if (typeof percent === 'number' && Number.isFinite(percent)) {
+      return Math.max(0, Math.min(100, percent))
+    }
+  }
+  return 0
+}
+
+function friendlyError(message: string): string {
+  const lower = message.toLowerCase()
+  if (lower.includes('404') || lower.includes('not found')) {
+    return 'No update feed found on releases.maru.chaeyn.com yet.'
+  }
+  if (lower.includes('enotfound') || lower.includes('network') || lower.includes('econnrefused')) {
+    return 'Could not reach the public release host to check for updates.'
+  }
+  return message
+}
+
+export function loadElectronAutoUpdater(): AutoUpdaterLike {
+  // electron-updater is CommonJS; keep require so the packaged main process resolves it.
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  const mod = require('electron-updater') as { autoUpdater: AutoUpdaterLike }
+  return mod.autoUpdater
+}

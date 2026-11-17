@@ -19,12 +19,20 @@ extraResources:
   - from: ../../THIRD_PARTY_NOTICES.md
     to: THIRD_PARTY_NOTICES.md
 
+# Writes app-update.yml into the package and emits latest-*.yml + blockmaps.
+# Public feed is Cloudflare R2 (repo stays private). CI uploads with aws s3;
+# do not put credentials here. --publish never on dist scripts.
+publish:
+  provider: generic
+  url: https://releases.maru.chaeyn.com/desktop/latest
+
 mac:
   category: public.app-category.productivity
   target:
     - target: dmg
       arch:
         - arm64
+    # zip is required for mac auto-update (Squirrel.Mac / latest-mac.yml).
     - target: zip
       arch:
         - arm64

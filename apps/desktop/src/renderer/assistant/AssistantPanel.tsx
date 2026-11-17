@@ -26,6 +26,7 @@ import { appearanceStore } from './settings'
 import { Sidebar, type SettingsSection } from './Sidebar'
 import { createAssistantStore, selectAgents, type AssistantState } from './store'
 import { TitleBar } from './TitleBar'
+import { UpdateNotice } from './UpdateNotice'
 import { UiProvider } from './ui'
 import { usePanelWidth } from './usePanelWidth'
 import './tokens.css'
@@ -167,6 +168,7 @@ function Panel() {
           onSearch={() => setOverlay({ kind: 'palette' })}
           onNewChat={newChat}
         />
+        <UpdateNotice />
         <div className="assistant-body">
           <Sidebar
             collapsed={collapsed}
