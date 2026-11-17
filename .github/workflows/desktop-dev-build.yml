@@ -20,7 +20,10 @@ on:
       - 'scripts/desktop-dev-version.mjs'
       - 'scripts/ci-pick-mac-runner.sh'
       - 'scripts/ci-mac-signing-prepare.sh'
+      - 'scripts/ci-mac-signing-cert-hash.sh'
       - 'scripts/ci-mac-signing-cleanup.sh'
+      - 'apps/desktop/scripts/sign-mac-with-hash.cjs'
+      - 'apps/desktop/electron-builder.yml'
       - '.github/actions/setup-npm/**'
       - '.github/workflows/desktop-dev-build.yml'
   workflow_dispatch:
@@ -113,6 +116,8 @@ jobs:
         env:
           SIGNING: ${{ steps.creds.outputs.signing }}
           APPLE_API_KEY_P8: ${{ secrets.APPLE_API_KEY_P8 }}
+          CSC_LINK: ${{ secrets.CSC_LINK }}
+          CSC_KEY_PASSWORD: ${{ secrets.CSC_KEY_PASSWORD }}
         run: bash scripts/ci-mac-signing-prepare.sh
       - name: Package macOS arm64 (development feed)
         env:
