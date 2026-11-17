@@ -23,6 +23,10 @@ describe('looksDestructive', () => {
     'chmod -R 777 /',
     'psql -c "DROP TABLE users"',
     'kill -9 1234',
+    'gog gmail send --to alex@example.com --subject Hi --body Hello',
+    'gog -a me@example.com send --to alex@example.com --subject Hi',
+    'node skills/maru-mail-send/scripts/send.mjs --draft-json {"account":"me@example.com"}',
+    'node /tmp/maru-mail-send/scripts/send.mjs --draft-json {}',
   ])('flags %s', (action) => {
     expect(check(action)).toBe(true)
   })
@@ -38,6 +42,8 @@ describe('looksDestructive', () => {
     'git add src/app.ts',
     'curl https://example.com/data.json | jq .',
     'echo pseudo',
+    'node skills/maru-brief/scripts/collect.mjs brief',
+    'gog --readonly --gmail-no-send gmail search is:unread',
   ])('does not flag %s', (action) => {
     expect(check(action)).toBe(false)
   })

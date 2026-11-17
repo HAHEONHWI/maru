@@ -18,6 +18,10 @@ const DESTRUCTIVE_PATTERNS: readonly RegExp[] = [
   /\b(?:shutdown|reboot|halt|poweroff)\b/,
   /\b(?:curl|wget)\b[^|]*\|\s*(?:sudo\s+)?(?:ba|z|da)?sh\b/,
   /\bsudo\b/,
+  // Require whitespace before `send` so `--gmail-no-send` (briefing) is not flagged.
+  /\bgog\b[\s\S]*\s(?:gmail\s+)?send(?:\s|$)/,
+  /\bmaru-mail-send\b/,
+  /\bsend\.mjs\b[\s\S]*--draft-json\b/,
 ]
 
 const HIGH_SEVERITIES: ReadonlySet<string> = new Set(['critical', 'high'])
