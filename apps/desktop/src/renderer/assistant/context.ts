@@ -22,6 +22,7 @@ export type AssistantEnvironment = {
   connection: ConnectionApi | null
   memory: MemoryApi | null
   jobs: JobsApi | null
+  workers: JobsApi | null
   modelAccounts: ModelAccountsApi | null
   workspaceLayout: WorkspaceLayoutApi | null
 }

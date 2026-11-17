@@ -17,7 +17,7 @@ vi.mock('../assistant/context', () => ({
   }),
   useAssistantState: () => ({
     view: null,
-    rail: { open: true, tab: 'jobs' },
+    rail: { open: true, tab: 'workers' },
     index: {
       connection: { kind: 'connected' },
       agents: [],

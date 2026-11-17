@@ -166,7 +166,7 @@ describe('subagents', () => {
     await renderPanel()
     fireEvent.click(screen.getByRole('button', { name: '2 subagents' }))
 
-    expect(screen.getByRole('tab', { name: 'Jobs', selected: true })).toBeTruthy()
+    expect(screen.getByRole('tab', { name: 'Workers', selected: true })).toBeTruthy()
     const list = screen.getByRole('list', { name: 'Recent subagents' })
     expect(
       within(list)

@@ -22,6 +22,7 @@ export type ResolvedEnvironment = {
   connection: ConnectionApi | null
   memory: MemoryApi | null
   jobs: JobsApi | null
+  workers: JobsApi | null
   modelAccounts: ModelAccountsApi | null
   agentAppearance: AgentAppearanceApi
   workspaceLayout: WorkspaceLayoutApi
@@ -63,7 +64,8 @@ export async function resolveEnvironment(): Promise<ResolvedEnvironment> {
       hasApprovals,
       connection: bridge.connection,
       memory: bridge.memory,
-      jobs: bridge.jobs,
+      jobs: bridge.workers ?? bridge.jobs,
+      workers: bridge.workers ?? bridge.jobs,
       modelAccounts: bridge.modelAccounts,
       agentAppearance: bridge.agentAppearance,
       workspaceLayout: bridge.workspaceLayout,
@@ -82,6 +84,7 @@ export async function resolveEnvironment(): Promise<ResolvedEnvironment> {
   ])
   const agentAppearance = createFakeAgentAppearanceApi()
   agentAppearanceStore.use(agentAppearance)
+  const fakeWorkers = createFakeJobs()
   return {
     api: createFakeAssistant(),
     platform: bridge?.platform ?? (navigator.userAgent.includes('Mac') ? 'darwin' : 'linux'),
@@ -89,7 +92,8 @@ export async function resolveEnvironment(): Promise<ResolvedEnvironment> {
     hasApprovals,
     connection: null,
     memory: createFakeMemory(),
-    jobs: createFakeJobs(),
+    jobs: fakeWorkers,
+    workers: fakeWorkers,
     modelAccounts: createFakeModelAccounts(),
     agentAppearance,
     workspaceLayout: createFakeWorkspaceLayoutApi(),

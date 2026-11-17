@@ -4684,3 +4684,95 @@ html[data-accent-ink='dark'] .send-button:not([data-variant='stop']):not(:disabl
 .jobs-panel .runs-toolbar {
   margin-bottom: var(--space-3);
 }
+
+/* Workers — inline rows + Aside-like pane (spec 0021) */
+.conversation[data-worker-pane='open'] {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(280px, 38%);
+}
+.conversation-main {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+.worker-rows {
+  margin: 0 var(--space-4) var(--space-2);
+  padding: 0;
+}
+.worker-row-trigger {
+  width: 100%;
+  text-align: left;
+}
+.worker-row-trigger[data-selected='true'] {
+  background: var(--selected);
+}
+.worker-row-progress {
+  margin-left: auto;
+  color: var(--text-muted);
+  font-size: var(--font-size-sm);
+}
+.worker-pane {
+  display: flex;
+  flex-direction: column;
+  border-left: 1px solid var(--border);
+  background: var(--surface);
+  min-height: 0;
+}
+.worker-pane-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding: var(--space-4);
+  border-bottom: 1px solid var(--border);
+}
+.worker-pane-kicker {
+  margin: 0;
+  color: var(--text-faint);
+  font-size: var(--font-size-sm);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+.worker-pane-title {
+  margin: var(--space-1) 0 0;
+  font-size: var(--font-size-lg);
+  font-weight: 600;
+}
+.worker-pane-meta,
+.worker-pane-progress,
+.worker-pane-log,
+.worker-pane-notice,
+.worker-pane-error {
+  margin: var(--space-2) 0 0;
+  color: var(--text-muted);
+  font-size: var(--font-size-sm);
+}
+.worker-pane-error {
+  color: var(--danger);
+}
+.worker-pane-body {
+  flex: 1;
+  overflow: auto;
+  padding: var(--space-4);
+}
+.worker-pane-controls {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  padding: var(--space-4);
+  border-top: 1px solid var(--border);
+}
+.worker-pane-steer {
+  display: flex;
+  gap: var(--space-2);
+}
+.worker-pane-steer input {
+  flex: 1;
+  min-width: 0;
+}
+.worker-pane-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}

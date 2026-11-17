@@ -23,10 +23,10 @@ export function jobFinishedEvents(
     seenTerminal.add(key)
     const label =
       job.status === 'done'
-        ? `Job finished · ${job.title}`
+        ? `Worker finished · ${job.title}`
         : job.status === 'cancelled'
-          ? `Job cancelled · ${job.title}`
-          : `Job failed · ${job.title}`
+          ? `Worker cancelled · ${job.title}`
+          : `Worker failed · ${job.title}`
     events.push({
       id: `job-event:${key}`,
       agentId,

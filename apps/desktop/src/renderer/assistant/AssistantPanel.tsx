@@ -235,6 +235,7 @@ type AppProps = {
   connection: ConnectionApi | null
   memory?: MemoryApi | null
   jobs?: JobsApi | null
+  workers?: JobsApi | null
   modelAccounts?: ModelAccountsApi | null
   workspaceLayout?: WorkspaceLayoutApi | null
 }
@@ -247,6 +248,7 @@ export function AssistantApp({
   connection,
   memory = null,
   jobs = null,
+  workers = null,
   modelAccounts = null,
   workspaceLayout = null,
 }: AppProps) {
@@ -257,7 +259,8 @@ export function AssistantApp({
     hasApprovals,
     connection,
     memory,
-    jobs,
+    jobs: workers ?? jobs,
+    workers: workers ?? jobs,
     modelAccounts,
     workspaceLayout,
   }))

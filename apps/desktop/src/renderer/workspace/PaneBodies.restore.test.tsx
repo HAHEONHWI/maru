@@ -95,6 +95,7 @@ function InPanel({ children }: { children: ReactNode }) {
         connection: null,
         memory: null,
         jobs: null,
+        workers: null,
         modelAccounts: null,
         workspaceLayout: null,
       }}

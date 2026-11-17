@@ -33,12 +33,18 @@ const MemoryPanel = lazy(() =>
 )
 
 const TABS: { id: RailTab; label: string }[] = [
-  { id: 'jobs', label: 'Jobs' },
+  { id: 'workers', label: 'Workers' },
   { id: 'memory', label: 'Memory' },
 ]
 
 function isRailTab(value: string): value is RailTab {
-  return value === 'jobs' || value === 'memory' || value === 'activity' || value === 'runs'
+  return (
+    value === 'workers' ||
+    value === 'jobs' ||
+    value === 'memory' ||
+    value === 'activity' ||
+    value === 'runs'
+  )
 }
 
 const RECENT_SUBAGENTS = 6
@@ -216,7 +222,7 @@ function Approvals() {
   return <ApprovalsCard />
 }
 
-function JobsRail({
+function WorkersRail({
   state,
   agentId,
   now,
@@ -264,7 +270,7 @@ function RailAgentHeader({ agent }: { agent: Agent }) {
   const [editing, setEditing] = useState(false)
   const sessionKey = null
   const snapshot = useJobs(agent.id, sessionKey)
-  const jobLine = snapshot ? rosterJobSubtitle(snapshot.jobs) : null
+  const jobLine = snapshot ? rosterJobSubtitle(snapshot.workers ?? snapshot.jobs) : null
   return (
     <>
       <AgentAvatar id={agent.id} name={agent.name} size="lg" />
@@ -315,7 +321,7 @@ export function RightRail({
   const briefings = state.view?.kind === 'briefings'
 
   const open = state.rail.open
-  const tab = normalizeRailTab(isRailTab(state.rail.tab) ? state.rail.tab : 'jobs')
+  const tab = normalizeRailTab(isRailTab(state.rail.tab) ? state.rail.tab : 'workers')
   const tabIndex = Math.max(
     0,
     TABS.findIndex((candidate) => candidate.id === tab),
@@ -325,12 +331,12 @@ export function RightRail({
   return (
     <aside
       className="right-rail"
-      aria-label="Agent jobs"
+      aria-label="Agent workers"
       aria-hidden={!open}
       inert={!open ? true : undefined}
     >
       <PanelResizeHandle
-        label="Resize jobs panel"
+        label="Resize workers panel"
         edge="start"
         value={width}
         min={widthMin}
@@ -349,12 +355,12 @@ export function RightRail({
               <Icon name={briefings ? 'inbox' : 'bolt'} size={22} />
             </span>
             <div className="rail-header-text">
-              <h2 className="rail-title">{briefings ? 'Briefings' : 'Jobs'}</h2>
+              <h2 className="rail-title">{briefings ? 'Briefings' : 'Workers'}</h2>
             </div>
           </>
         )}
         <IconButton
-          label="Close jobs"
+          label="Close workers"
           icon="close"
           iconSize={16}
           onClick={() => store.dispatch({ type: 'rail-open', open: false })}
@@ -374,7 +380,7 @@ export function RightRail({
         >
           <Tabs.List
             className="tabs"
-            aria-label="Jobs and memory"
+            aria-label="Workers and memory"
             style={
               {
                 '--tab-count': TABS.length,
@@ -385,12 +391,12 @@ export function RightRail({
             {TABS.map((candidate) => (
               <Tabs.Trigger key={candidate.id} value={candidate.id} className="tab">
                 {candidate.label}
-                {candidate.id === 'jobs' && hasApprovals && <ApprovalsBadge />}
+                {candidate.id === 'workers' && hasApprovals && <ApprovalsBadge />}
               </Tabs.Trigger>
             ))}
           </Tabs.List>
-          <Tabs.Content value="jobs" className="rail-scroll">
-            <JobsRail state={state} agentId={agent?.id ?? null} now={now} />
+          <Tabs.Content value="workers" className="rail-scroll">
+            <WorkersRail state={state} agentId={agent?.id ?? null} now={now} />
           </Tabs.Content>
           <Tabs.Content value="memory" className="rail-scroll">
             <Suspense fallback={<p className="runs-note">Loading memory…</p>}>

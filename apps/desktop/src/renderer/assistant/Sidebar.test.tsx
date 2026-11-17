@@ -99,6 +99,7 @@ async function renderSidebar(width = 272) {
         connection: null,
         memory: null,
         jobs: null,
+        workers: null,
         workspaceLayout: null,
         modelAccounts: null,
       }}

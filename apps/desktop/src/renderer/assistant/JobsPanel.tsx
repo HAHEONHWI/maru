@@ -82,7 +82,7 @@ function JobRow({
   )
 }
 
-/** Jobs rail: orchestrated jobs plus New terminal / New run and location runs. */
+/** Workers rail: orchestrated workers plus New terminal / New run and location runs. */
 export function JobsPanel({
   state,
   agentId,
@@ -99,13 +99,13 @@ export function JobsPanel({
   const [filter, setFilter] = useState<StatusFilter>('all')
 
   const jobs = useMemo(() => {
-    const rows = snapshot?.jobs ?? []
+    const rows = snapshot?.workers ?? snapshot?.jobs ?? []
     if (filter === 'all') return rows
     return rows.filter((job) => job.status === filter || (filter === 'stale' && job.stale))
   }, [snapshot, filter])
 
   if (!window.maru?.runs && !api) {
-    return <p className="runs-note">Jobs need the desktop app.</p>
+    return <p className="runs-note">Workers need the desktop app.</p>
   }
 
   return (
@@ -122,9 +122,9 @@ export function JobsPanel({
       <section className="rail-card" aria-labelledby="rail-jobs">
         <h3 className="rail-card-title" id="rail-jobs">
           <Icon name="bolt" size={14} />
-          Jobs{agent ? ` · ${agent.name}` : ''}
+          Workers{agent ? ` · ${agent.name}` : ''}
         </h3>
-        <div className="job-filters" role="toolbar" aria-label="Filter jobs by status">
+        <div className="job-filters" role="toolbar" aria-label="Filter workers by status">
           {STATUS_FILTERS.map((value) => (
             <button
               key={value}
@@ -142,7 +142,7 @@ export function JobsPanel({
           <p className="runs-note">Gateway gaps: {snapshot.gaps.join(', ')}</p>
         )}
         {jobs.length === 0 ? (
-          <p className="runs-note">No jobs for this bot.</p>
+          <p className="runs-note">No workers for this bot.</p>
         ) : (
           <ul className="rail-list">
             {jobs.map((job) => (
@@ -152,7 +152,7 @@ export function JobsPanel({
                 now={now}
                 onDismiss={(jobId) => {
                   if (!agentId) return
-                  void api?.dismiss({ agentId, jobId })
+                  void api?.dismiss({ agentId, workerId: jobId })
                 }}
               />
             ))}

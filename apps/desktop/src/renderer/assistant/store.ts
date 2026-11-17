@@ -80,13 +80,13 @@ export type View =
   | { kind: 'briefings'; agentId: string; session: OpenSession }
   | { kind: 'group'; groupId: string; coordinatorId: string; session: OpenSession }
 
-export type RailTab = 'jobs' | 'memory' | 'activity' | 'runs'
+export type RailTab = 'workers' | 'jobs' | 'memory' | 'activity' | 'runs'
 
-/** Spec 0021 replaces Activity/Runs with Jobs; keep old ids as aliases when restoring state. */
+/** Spec 0021 replaces Activity/Runs/Jobs with Workers; keep old ids as aliases when restoring state. */
 export function normalizeRailTab(tab: string): RailTab {
-  if (tab === 'activity' || tab === 'runs' || tab === 'jobs') return 'jobs'
+  if (tab === 'activity' || tab === 'runs' || tab === 'jobs' || tab === 'workers') return 'workers'
   if (tab === 'memory') return 'memory'
-  return 'jobs'
+  return 'workers'
 }
 
 /** The right rail. `child` is the subagent session open full-height in the rail. */
@@ -170,7 +170,7 @@ export const initialState: AssistantState = {
   outbox: {},
   readAt: {},
   view: null,
-  rail: { open: true, tab: 'jobs', child: null },
+  rail: { open: true, tab: 'workers', child: null },
   reactions: {},
   compose: null,
   topicDividers: {},
@@ -370,7 +370,7 @@ function withView(state: AssistantState, view: View | null): AssistantState {
 
 function selectSubagent(state: AssistantState, sessionKey: string | null): AssistantState {
   // Subagents live under Activity in M2; the conversation still opens full-height in the rail.
-  const rail: Rail = { open: true, tab: 'jobs', child: sessionKey }
+  const rail: Rail = { open: true, tab: 'workers', child: sessionKey }
   const parent = sessionKey ? state.subagents[sessionKey]?.parentSessionKey : undefined
   const viewed =
     parent && parent !== openSessionKey(state) ? withView(state, sessionView(state, parent)) : state

@@ -93,6 +93,7 @@ function renderWith(api: ModelAccountsApi) {
         connection: null,
         memory: null,
         jobs: null,
+        workers: null,
         modelAccounts: api,
         workspaceLayout: null,
       }}

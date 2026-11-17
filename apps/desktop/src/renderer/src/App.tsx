@@ -21,6 +21,7 @@ function PopoutApp({ environment }: { environment: ResolvedEnvironment }) {
     connection: environment.connection,
     memory: environment.memory,
     jobs: environment.jobs,
+    workers: environment.workers ?? environment.jobs,
     modelAccounts: environment.modelAccounts,
     workspaceLayout: environment.workspaceLayout,
   }))
@@ -53,6 +54,7 @@ export function App({ environment }: { environment: ResolvedEnvironment }) {
     connection,
     memory,
     jobs,
+    workers,
     modelAccounts,
     workspaceLayout,
   } = environment
@@ -65,6 +67,7 @@ export function App({ environment }: { environment: ResolvedEnvironment }) {
       connection={connection}
       memory={memory}
       jobs={jobs}
+      workers={workers ?? jobs}
       modelAccounts={modelAccounts}
       workspaceLayout={workspaceLayout}
     />

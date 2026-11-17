@@ -15,6 +15,7 @@ const running: JobView = {
   progress: 'tests',
   source: 'record',
   stale: false,
+  capabilities: [],
 }
 
 const done: JobView = {
@@ -34,11 +35,11 @@ describe('jobEvents', () => {
       Date.parse('2026-11-17T10:03:00.000Z'),
     )
     expect(first).toHaveLength(1)
-    expect(first[0]?.event.label).toContain('Job finished')
+    expect(first[0]?.event.label).toContain('Worker finished')
     expect(jobFinishedEvents('chief', [running, done])).toHaveLength(0)
   })
 
-  it('picks roster subtitle from the top live job', () => {
+  it('picks roster subtitle from the top live worker', () => {
     expect(rosterJobSubtitle([running, done])).toBe('Build · tests')
   })
 })
