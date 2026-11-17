@@ -1,0 +1,139 @@
+import { describe, expect, it } from "vitest";
+import {
+  applyStaleStatus,
+  jobRecordPath,
+  mergeJobSources,
+  parseJobRecord,
+  parseJobRecordJson,
+  pickRosterJob,
+  serializeJobRecord,
+  type JobRecord,
+} from "./index.js";
+
+const base: JobRecord = {
+  version: 1,
+  id: "20261117-demo",
+  title: "Demo local agent",
+  kind: "local-agent",
+  where: { kind: "gateway", label: "gateway host" },
+  status: "running",
+  startedAt: "2026-11-17T10:00:00.000Z",
+  updatedAt: "2026-11-17T10:05:00.000Z",
+  progress: "Installing deps",
+  parentSessionKey: "agent:chief:main",
+  agentId: "chief",
+  stoppable: true,
+};
+
+describe("parseJobRecord", () => {
+  it("accepts a full valid record", () => {
+    const result = parseJobRecord(base);
+    expect(result.ok).toBe(true);
+    if (result.ok) expect(result.record.id).toBe("20261117-demo");
+  });
+
+  it("rejects secrets in progress", () => {
+    const result = parseJobRecord({
+      ...base,
+      progress: "token=ghp_abcdefghijklmnopqrstuvwxyz012345",
+    });
+    expect(result.ok).toBe(false);
+  });
+
+  it("rejects non-http links", () => {
+    const result = parseJobRecord({
+      ...base,
+      links: { url: "javascript:alert(1)" },
+    });
+    expect(result.ok).toBe(false);
+  });
+
+  it("round-trips JSON", () => {
+    const text = serializeJobRecord(base);
+    const parsed = parseJobRecordJson(text);
+    expect(parsed).toEqual({ ok: true, record: base });
+    expect(jobRecordPath(base.id)).toBe("work/jobs/20261117-demo.json");
+  });
+});
+
+describe("mergeJobSources", () => {
+  it("keeps skill records and drops matching native duplicates", () => {
+    const merged = mergeJobSources({
+      records: [
+        {
+          ...base,
+          id: "proc-wrap",
+          kind: "exec",
+          nativeRef: "process:p1",
+        },
+      ],
+      processes: [
+        {
+          processId: "p1",
+          name: "npm test",
+          status: "running",
+          startedAt: "2026-11-17T10:00:00.000Z",
+          sessionKey: "agent:chief:main",
+          canStop: true,
+        },
+        {
+          processId: "p2",
+          name: "sleep 10",
+          status: "running",
+          startedAt: "2026-11-17T10:01:00.000Z",
+          sessionKey: "agent:chief:main",
+        },
+      ],
+      subagents: [
+        {
+          sessionKey: "agent:chief:subagent:1",
+          label: "Research",
+          status: "running",
+          startedAt: "2026-11-17T10:02:00.000Z",
+          parentSessionKey: "agent:chief:main",
+          agentId: "chief",
+        },
+      ],
+      cronRuns: [
+        {
+          runId: "r1",
+          jobId: "morning",
+          name: "Morning brief",
+          status: "ok",
+          startedAt: "2026-11-17T09:00:00.000Z",
+          agentId: "chief",
+        },
+      ],
+      nowMs: Date.parse("2026-11-17T10:06:00.000Z"),
+    });
+
+    expect(merged.map((job) => [job.id, job.source])).toEqual([
+      ["proc-wrap", "record"],
+      ["subagent:agent:chief:subagent:1", "subagent"],
+      ["process:p2", "process"],
+      ["cron:morning:r1", "cron"],
+    ]);
+  });
+
+  it("marks stale records past the TTL", () => {
+    const { record, stale } = applyStaleStatus(
+      base,
+      Date.parse("2026-11-17T10:30:00.000Z"),
+      10 * 60 * 1000,
+    );
+    expect(stale).toBe(true);
+    expect(record.status).toBe("stale");
+  });
+
+  it("picks the most important active job for the roster", () => {
+    const jobs = mergeJobSources({
+      records: [
+        { ...base, id: "a", status: "queued", updatedAt: "2026-11-17T10:04:00.000Z" },
+        { ...base, id: "b", status: "blocked", updatedAt: "2026-11-17T10:03:00.000Z" },
+        { ...base, id: "c", status: "done", updatedAt: "2026-11-17T10:05:00.000Z" },
+      ],
+      nowMs: Date.parse("2026-11-17T10:06:00.000Z"),
+    });
+    expect(pickRosterJob(jobs)?.id).toBe("b");
+  });
+});
