@@ -21,6 +21,15 @@ const transcriptImageFromMedia: AttachmentInfo = {
   url: 'https://example.com/shot.jpg',
 }
 
+const transcriptLocalImage: AttachmentInfo = {
+  name: 'desk.png',
+  mimeType: 'image/png',
+  size: 40,
+  url: 'data:image/png;base64,iVBORw0KGgo=',
+  localPath: '/tmp/desk.png',
+  alt: 'Local desk photo',
+}
+
 afterEach(() => {
   cleanup()
   Reflect.deleteProperty(window, 'maru')
@@ -41,8 +50,11 @@ const zip: AttachmentInfo = {
   localPath: '/tmp/bundle.zip',
 }
 
-function renderList(attachments: AttachmentInfo[]) {
-  render(<AttachmentList attachments={attachments} label="Attachments" />, {
+function renderList(
+  attachments: AttachmentInfo[],
+  placement: 'inline' | 'above-bubble' = 'inline',
+) {
+  render(<AttachmentList attachments={attachments} label="Attachments" placement={placement} />, {
     wrapper: ({ children }) => <UiProvider container={null}>{children}</UiProvider>,
   })
 }
@@ -56,12 +68,12 @@ describe('AttachmentList', () => {
     expect(screen.getByText('4 KB')).toBeTruthy()
   })
 
-  it('opens a lightbox with download and copy actions', () => {
+  it('opens a lightbox with Save as, copy, and close actions', () => {
     renderList([png])
     fireEvent.click(screen.getByRole('button', { name: 'Open board.png' }))
     const dialog = screen.getByRole('dialog')
     expect(within(dialog).getByText('board.png · 2 KB · Board photo')).toBeTruthy()
-    expect(within(dialog).getByRole('button', { name: 'Download image' })).toBeTruthy()
+    expect(within(dialog).getByRole('button', { name: 'Save as…' })).toBeTruthy()
     expect(within(dialog).getByRole('button', { name: 'Copy image' })).toBeTruthy()
     expect(within(dialog).getByRole('button', { name: 'Zoom image' })).toBeTruthy()
     fireEvent.click(within(dialog).getByRole('button', { name: 'Close' }))
@@ -135,5 +147,55 @@ describe('AttachmentList', () => {
     expect(screen.getByText('second.png · 512 B · Second')).toBeTruthy()
     fireEvent.keyDown(window, { key: 'ArrowLeft' })
     expect(screen.getByText('1 / 2')).toBeTruthy()
+  })
+
+  it('places message images in an above-bubble grid with hover actions', () => {
+    renderList([png, transcriptImageFromMedia], 'above-bubble')
+    const grid = screen.getByRole('list', { name: 'Attachments' })
+    expect(grid.className).toContain('message-images')
+    expect(within(grid).getAllByRole('img')).toHaveLength(2)
+    expect(screen.getAllByRole('button', { name: 'Copy image' }).length).toBeGreaterThan(0)
+    expect(screen.getAllByRole('button', { name: 'Save as…' }).length).toBeGreaterThan(0)
+    expect(screen.getByRole('button', { name: 'Open in default app' })).toBeTruthy()
+  })
+
+  it('offers Reveal file and Open in default app for local transcript images', () => {
+    const open = vi.fn(async () => ({ ok: true as const }))
+    const reveal = vi.fn(async () => true)
+    Object.defineProperty(window, 'maru', {
+      configurable: true,
+      value: { localFiles: { open, reveal, thumbnail: vi.fn(), pathForFile: () => null } },
+    })
+
+    renderList([transcriptLocalImage], 'above-bubble')
+    fireEvent.click(screen.getByRole('button', { name: 'Open in default app' }))
+    expect(open).toHaveBeenCalledWith('/tmp/desk.png')
+    fireEvent.click(screen.getByRole('button', { name: 'Reveal file' }))
+    expect(reveal).toHaveBeenCalledWith('/tmp/desk.png')
+  })
+
+  it('opens the image action menu from the context menu', async () => {
+    renderList([png], 'above-bubble')
+    fireEvent.contextMenu(screen.getByRole('button', { name: 'Open board.png' }))
+    const menu = await screen.findByRole('menu')
+    expect(within(menu).getByText('Copy image')).toBeTruthy()
+    expect(within(menu).getByText('Save as…')).toBeTruthy()
+  })
+
+  it('exposes Open and Reveal in the lightbox for local files', () => {
+    const open = vi.fn(async () => ({ ok: true as const }))
+    const reveal = vi.fn(async () => true)
+    Object.defineProperty(window, 'maru', {
+      configurable: true,
+      value: { localFiles: { open, reveal, thumbnail: vi.fn(), pathForFile: () => null } },
+    })
+
+    renderList([transcriptLocalImage], 'above-bubble')
+    fireEvent.click(screen.getByRole('button', { name: 'Open desk.png' }))
+    const dialog = screen.getByRole('dialog')
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Open in default app' }))
+    expect(open).toHaveBeenCalledWith('/tmp/desk.png')
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Reveal file' }))
+    expect(reveal).toHaveBeenCalledWith('/tmp/desk.png')
   })
 })

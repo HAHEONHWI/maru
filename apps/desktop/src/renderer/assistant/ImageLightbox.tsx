@@ -3,6 +3,13 @@ import { useEffect, useState } from 'react'
 import type { PreviewImage } from './attachmentModel'
 import { usePortalContainer } from './context'
 import { formatBytes } from './format'
+import {
+  copyImageToClipboard,
+  openImageTarget,
+  revealLocalImage,
+  saveImageAs,
+  type ImageOpenTarget,
+} from './imageActions'
 import { IconButton } from './ui'
 
 type Props = {
@@ -13,30 +20,10 @@ type Props = {
   onIndexChange(index: number): void
 }
 
-async function copyImage(image: PreviewImage): Promise<'image' | 'text'> {
-  try {
-    const response = await fetch(image.src)
-    const blob = await response.blob()
-    const type = blob.type || image.mimeType
-    if (typeof ClipboardItem !== 'undefined' && navigator.clipboard?.write) {
-      await navigator.clipboard.write([new ClipboardItem({ [type]: blob })])
-      return 'image'
-    }
-  } catch {
-    // Fall through to copying the name or URL as text.
-  }
-  await navigator.clipboard?.writeText(image.src.startsWith('data:') ? image.name : image.src)
-  return 'text'
-}
-
-function downloadImage(image: PreviewImage): void {
-  const anchor = document.createElement('a')
-  anchor.href = image.src
-  anchor.download = image.name || 'image'
-  anchor.rel = 'noreferrer'
-  document.body.append(anchor)
-  anchor.click()
-  anchor.remove()
+function openTargetOf(image: PreviewImage): ImageOpenTarget {
+  if (image.localPath) return { kind: 'local', path: image.localPath }
+  if (image.openUrl) return { kind: 'http', url: image.openUrl }
+  return null
 }
 
 function LightboxBody({
@@ -53,6 +40,8 @@ function LightboxBody({
   const [zoomed, setZoomed] = useState(false)
   const [broken, setBroken] = useState(false)
   const [copied, setCopied] = useState(false)
+  const openTarget = openTargetOf(image)
+  const canReveal = Boolean(image.localPath)
 
   const caption = [
     image.name,
@@ -89,17 +78,35 @@ function LightboxBody({
             icon={zoomed ? 'zoomOut' : 'zoomIn'}
             onClick={() => setZoomed((value) => !value)}
           />
-          <IconButton label="Download image" icon="download" onClick={() => downloadImage(image)} />
+          <IconButton label="Save as…" icon="download" onClick={() => saveImageAs(image)} />
           <IconButton
             label={copied ? 'Copied' : 'Copy image'}
             icon={copied ? 'check' : 'copy'}
             onClick={() => {
-              void copyImage(image).then(() => {
+              void copyImageToClipboard(image).then(() => {
                 setCopied(true)
                 window.setTimeout(() => setCopied(false), 1200)
               })
             }}
           />
+          {openTarget && (
+            <IconButton
+              label="Open in default app"
+              icon={openTarget.kind === 'http' ? 'globe' : 'file'}
+              onClick={() => {
+                void openImageTarget(openTarget)
+              }}
+            />
+          )}
+          {canReveal && (
+            <IconButton
+              label="Reveal file"
+              icon="folder"
+              onClick={() => {
+                void revealLocalImage(image.localPath)
+              }}
+            />
+          )}
           <Dialog.Close asChild>
             <IconButton label="Close" icon="close" />
           </Dialog.Close>
