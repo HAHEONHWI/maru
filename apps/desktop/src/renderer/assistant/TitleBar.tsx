@@ -83,15 +83,17 @@ type Props = {
   collapsed: boolean
   onToggleCollapsed(): void
   onSearch(): void
-  onNewChat(): void
+  onNewBot?(): void
+  onNewChat?(): void
 }
 
-export function TitleBar({ collapsed, onToggleCollapsed, onSearch, onNewChat }: Props) {
+export function TitleBar({ collapsed, onToggleCollapsed, onSearch, onNewBot, onNewChat }: Props) {
   const { store, platform } = useAssistant()
   const state = useAssistantState()
   const agent = useMemo(() => selectCurrentAgent(state), [state])
   const railOpen = state.rail.open
   const searchLabel = `Search (${shortcutLabel(platform, 'K')})`
+  const handleNewBot = onNewBot ?? onNewChat ?? (() => undefined)
 
   return (
     <header className="titlebar" aria-label="Toolbar">
@@ -102,7 +104,7 @@ export function TitleBar({ collapsed, onToggleCollapsed, onSearch, onNewChat }: 
           onClick={onToggleCollapsed}
         />
         <IconButton label={searchLabel} icon="search" onClick={onSearch} />
-        <IconButton label="New chat" icon="compose" onClick={onNewChat} />
+        <IconButton label="New bot" icon="plus" onClick={handleNewBot} />
       </div>
       <div className="titlebar-section titlebar-center">
         <ContextChip state={state} agent={agent} />

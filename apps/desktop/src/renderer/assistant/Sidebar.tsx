@@ -36,7 +36,8 @@ export type SettingsSection =
 type Props = {
   collapsed: boolean
   onToggleCollapsed(): void
-  onNewChat(): void
+  onNewBot?(): void
+  onNewChat?(): void
   onOpenSettings(section: SettingsSection): void
   width: number
   widthMin: number
@@ -534,6 +535,7 @@ function UserChip({
 export function Sidebar({
   collapsed,
   onToggleCollapsed,
+  onNewBot,
   onNewChat,
   onOpenSettings,
   width,
@@ -544,6 +546,7 @@ export function Sidebar({
   onCollapseToRail,
   onResizeDragChange,
 }: Props) {
+  const handleNewBot = onNewBot ?? onNewChat ?? (() => undefined)
   const { store } = useAssistant()
   const state = useAssistantState()
   const agents = useMemo(() => selectAgents(state), [state])
@@ -792,7 +795,7 @@ export function Sidebar({
               hintSide="right"
               onClick={onToggleCollapsed}
             />
-            <IconButton label="New chat" icon="plus" hintSide="right" onClick={onNewChat} />
+            <IconButton label="New bot" icon="plus" hintSide="right" onClick={handleNewBot} />
             <IconButton
               label="New group"
               icon="compose"

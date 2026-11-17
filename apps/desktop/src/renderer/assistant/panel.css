@@ -3854,6 +3854,28 @@
   flex: 1;
 }
 
+.new-bot-fields {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  margin-bottom: var(--space-4);
+}
+
+.new-bot-instructions {
+  height: auto;
+  min-height: 72px;
+  padding: var(--space-2) var(--space-3);
+  resize: vertical;
+}
+
+.menu-shortcut {
+  margin-left: auto;
+  padding-left: var(--space-3);
+  color: var(--text-faint);
+  font-family: var(--font-sans);
+  font-size: var(--text-xs);
+}
+
 .settings-group + .settings-group {
   margin-top: var(--space-6);
 }

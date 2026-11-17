@@ -261,6 +261,22 @@ export function startAssistant(
       ? service.openRoutineSession(id)
       : { ok: false, error: 'Invalid routine id' },
   )
+  ipcMain.handle(ASSISTANT_CHANNELS.createAgent, (_event, raw: unknown) => {
+    if (typeof raw !== 'object' || raw === null) {
+      return { ok: false, error: 'Invalid bot request' }
+    }
+    const value = raw as Record<string, unknown>
+    if (typeof value.name !== 'string') {
+      return { ok: false, error: 'Invalid bot request' }
+    }
+    return service.createAgent({
+      name: value.name,
+      title: typeof value.title === 'string' ? value.title : null,
+      model: typeof value.model === 'string' ? value.model : null,
+      instructions: typeof value.instructions === 'string' ? value.instructions : null,
+      emoji: typeof value.emoji === 'string' ? value.emoji : null,
+    })
+  })
   ipcMain.handle(ASSISTANT_CHANNELS.deleteAgent, (_event, agentId: unknown) =>
     typeof agentId === 'string' && agentId !== ''
       ? service.deleteAgent(agentId)

@@ -262,7 +262,7 @@ describe('Sidebar roster', () => {
     expect(screen.queryByText('Briefings')).toBeNull()
     expect(screen.queryByText('Found three sources on the topic.')).toBeNull()
     expect(screen.getByRole('button', { name: 'Expand sidebar' })).toBeTruthy()
-    expect(screen.getByRole('button', { name: 'New chat' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'New bot' })).toBeTruthy()
     expect(screen.getByRole('button', { name: 'New group' })).toBeTruthy()
     expect(screen.getByRole('separator')).toBeTruthy()
 

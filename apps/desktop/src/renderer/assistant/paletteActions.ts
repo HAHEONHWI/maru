@@ -241,9 +241,10 @@ export function registerBuiltinPaletteActions(): void {
   registerPaletteAction({
     id: 'open:new-chat',
     group: 'open',
-    title: 'New chat',
+    title: 'New topic',
     icon: 'compose',
-    keywords: ['compose', 'message'],
+    keywords: ['compose', 'message', 'topic', 'new chat'],
+    shortcut: (platform) => (platform === 'darwin' ? '⌘⇧N' : 'Ctrl+Shift+N'),
     run: (ctx) => {
       const state = ctx.store.getState()
       const view = state.view

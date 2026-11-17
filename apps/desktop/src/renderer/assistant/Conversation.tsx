@@ -197,7 +197,7 @@ function SubagentChip({ count }: { count: number }) {
 }
 
 export function Conversation({ onOpenConnection }: { onOpenConnection(): void }) {
-  const { store } = useAssistant()
+  const { store, platform } = useAssistant()
   const state = useAssistantState()
   const now = useNow(true, 60_000)
   const composer = useRef<ComposerHandle>(null)
@@ -388,6 +388,12 @@ export function Conversation({ onOpenConnection }: { onOpenConnection(): void })
             intent={composerIntent(compose)}
             onCancelIntent={() => store.dispatch({ type: 'compose', intent: null })}
             onEditLast={targets.editable ? editLast : undefined}
+            onNewTopic={
+              !routinesOnly && agent
+                ? () => store.dispatch({ type: 'new-chat', agentId: agent.id })
+                : undefined
+            }
+            newTopicShortcut={platform === 'darwin' ? '⌘⇧N' : 'Ctrl+Shift+N'}
           />
         </div>
       )}

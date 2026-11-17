@@ -259,4 +259,28 @@ describe('Composer', () => {
     expect(onCancelIntent).toHaveBeenCalledOnce()
     expect(document.activeElement).toBe(input)
   })
+
+  it('exposes New topic in the composer + menu and via Cmd+Shift+N', async () => {
+    const onNewTopic = vi.fn()
+    render(
+      <Composer
+        placeholder="Message Research"
+        running={false}
+        disabled={false}
+        onSend={vi.fn()}
+        onAbort={vi.fn()}
+        onNewTopic={onNewTopic}
+        newTopicShortcut="⌘⇧N"
+      />,
+      { wrapper: ({ children }) => <UiProvider container={document.body}>{children}</UiProvider> },
+    )
+    const input = screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Message Research' })
+    fireEvent.keyDown(input, { key: 'N', metaKey: true, shiftKey: true })
+    expect(onNewTopic).toHaveBeenCalledTimes(1)
+
+    const trigger = screen.getByRole('button', { name: 'Attach or new topic' })
+    fireEvent.pointerDown(trigger, { button: 0, ctrlKey: false })
+    fireEvent.click(await screen.findByRole('menuitem', { name: /New topic/ }))
+    expect(onNewTopic).toHaveBeenCalledTimes(2)
+  })
 })

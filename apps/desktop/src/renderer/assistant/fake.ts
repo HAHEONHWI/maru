@@ -783,8 +783,10 @@ export function createFakeAssistant(): AssistantApi {
     connection: {
       kind: 'connected',
       serverVersion: 'fake',
-      scopes: ['operator.read', 'operator.write', 'operator.approvals'],
+      scopes: ['operator.read', 'operator.write', 'operator.approvals', 'operator.admin'],
       methods: [
+        'agents.create',
+        'agents.delete',
         'chat.send',
         'models.list',
         'sessions.patch',
@@ -1007,6 +1009,32 @@ export function createFakeAssistant(): AssistantApi {
       if (!routine) return { ok: false, error: `Unknown routine ${id}` }
       if (!routine.sessionKey) return { ok: false, error: 'No session yet for this routine' }
       return { ok: true, sessionKey: routine.sessionKey }
+    },
+    async createAgent(input) {
+      const name = input.name.trim()
+      if (!name) return { ok: false, error: 'Enter a name for the bot.' }
+      const slug =
+        name
+          .toLowerCase()
+          .replace(/[^a-z0-9]+/g, '-')
+          .replace(/^-+|-+$/g, '') || 'bot'
+      let agentId = slug
+      let suffix = 2
+      while (agents.some((agent) => agent.id === agentId)) {
+        agentId = `${slug}-${String(suffix++)}`
+      }
+      agents.push({
+        id: agentId,
+        name,
+        emoji: input.emoji?.trim() || null,
+        title: input.title?.trim() || null,
+        isDefault: false,
+        status: 'idle',
+        unread: 0,
+        activity: null,
+      })
+      emit({ type: 'index', index: index() })
+      return { ok: true, agentId }
     },
     async deleteAgent(agentId) {
       const target = agents.find((agent) => agent.id === agentId)
