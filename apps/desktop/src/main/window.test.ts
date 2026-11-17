@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
+  applyWindowMaterial,
   clampPaneWindowBounds,
   clampWindowBounds,
   mainWindowOptions,
@@ -104,6 +105,41 @@ describe('paneWindowOptions', () => {
     const options = paneWindowOptions(PRELOAD, 'Chat', 'darwin')
     expect(options.titleBarStyle).toBe('hiddenInset')
     expect(options.trafficLightPosition).toEqual({ x: 12, y: 9 })
+  })
+})
+
+describe('applyWindowMaterial', () => {
+  function fakeWindow() {
+    const calls: string[] = []
+    return {
+      calls,
+      setVibrancy: (type: 'under-window' | null) => calls.push(`vibrancy:${String(type)}`),
+      setBackgroundColor: (color: string) => calls.push(`bg:${color}`),
+    }
+  }
+
+  it('frosts a macOS window and clears its background', () => {
+    const window = fakeWindow()
+    applyWindowMaterial(window, 'transparent', 'dark', 'darwin')
+    expect(window.calls).toEqual(['bg:#00000000', 'vibrancy:under-window'])
+  })
+
+  it('restores an opaque background that matches the theme', () => {
+    const dark = fakeWindow()
+    applyWindowMaterial(dark, 'solid', 'dark', 'darwin')
+    expect(dark.calls).toEqual(['vibrancy:null', 'bg:#111111'])
+
+    const light = fakeWindow()
+    applyWindowMaterial(light, 'solid', 'light', 'darwin')
+    expect(light.calls).toEqual(['vibrancy:null', 'bg:#ffffff'])
+  })
+
+  it('leaves Linux and Windows windows alone', () => {
+    for (const platform of ['linux', 'win32'] as const) {
+      const window = fakeWindow()
+      applyWindowMaterial(window, 'transparent', 'dark', platform)
+      expect(window.calls).toEqual([])
+    }
   })
 })
 

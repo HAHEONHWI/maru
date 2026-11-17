@@ -12,6 +12,7 @@ import type { ModelAccountsApi } from './model-accounts'
 import type { PaneWindowsApi } from './pane-windows'
 import type { UpdaterApi } from './updater'
 import type { WorkspaceLayoutApi } from './workspace-layout'
+import type { ResolvedTheme, WindowMaterial } from './window-material'
 
 export interface MaruBridge {
   readonly platform: string
@@ -34,4 +35,5 @@ export interface MaruBridge {
   readonly appMenu: AppMenuApi
   readonly localFiles: LocalFilesApi
   readonly updater: UpdaterApi
+  setWindowMaterial(material: WindowMaterial, theme: ResolvedTheme): Promise<void>
 }

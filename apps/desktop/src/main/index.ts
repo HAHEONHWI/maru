@@ -13,6 +13,11 @@ import { join } from 'node:path'
 import type { ConnectionState } from '../shared/assistant'
 import { gatewayUrlError, type TestResult } from '../shared/connection'
 import { describeProblem } from '../shared/problems'
+import {
+  WINDOW_MATERIAL_CHANNEL,
+  isResolvedTheme,
+  isWindowMaterial,
+} from '../shared/window-material'
 import { describeLayoutNotice } from '../shared/workspace-layout'
 import { registerCleanupIpc, startCleanupScheduler, createCleanupSettingsStore } from './cleanup'
 import { createWorkspacesStore } from './runs/settings'
@@ -45,7 +50,7 @@ import {
   type PaneWindowManager,
 } from './pane-windows'
 import { installAppMenu } from './app-menu'
-import { clampWindowBounds, mainWindowOptions } from './window'
+import { applyWindowMaterial, clampWindowBounds, mainWindowOptions } from './window'
 import { registerWorkspaceLayoutIpc } from './workspace-layout/ipc'
 import { createWorkspaceLayoutStore, type WorkspaceLayoutStore } from './workspace-layout/store'
 import {
@@ -456,6 +461,12 @@ async function runApp(): Promise<void> {
   installAppMenu({
     platform: process.platform,
     getMainWindow: () => mainWindow,
+  })
+  ipcMain.handle(WINDOW_MATERIAL_CHANNEL, (event, material: unknown, theme: unknown) => {
+    const window = BrowserWindow.fromWebContents(event.sender)
+    if (!window || window.isDestroyed()) return
+    if (!isWindowMaterial(material) || !isResolvedTheme(theme)) return
+    applyWindowMaterial(window, material, theme, process.platform)
   })
   await createMainWindow()
   const assistant = startAssistant(() => mainWindow, connection, devices)

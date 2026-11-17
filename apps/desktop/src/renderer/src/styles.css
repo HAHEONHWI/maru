@@ -7,7 +7,7 @@ body,
 
 body {
   overflow: hidden;
-  background: var(--bg);
+  background: var(--chrome-bg, var(--bg));
   color: var(--text);
   font-family: var(--font-sans);
   -webkit-font-smoothing: antialiased;

@@ -1,4 +1,5 @@
 import type { BrowserWindowConstructorOptions, Rectangle } from 'electron'
+import type { ResolvedTheme, WindowMaterial } from '../shared/window-material'
 import type { WindowBounds } from '../shared/workspace-layout'
 
 /** Vertically centers the 12px traffic lights in `--size-topbar` (52px). */
@@ -175,4 +176,26 @@ export function paneWindowOptions(
     options.trafficLightPosition = PANE_TRAFFIC_LIGHT_POSITION
   }
   return options
+}
+
+type MaterialWindow = {
+  setVibrancy: (type: 'under-window' | null) => void
+  setBackgroundColor: (color: string) => void
+}
+
+/** macOS vibrancy for Transparent. Other platforms stay opaque. */
+export function applyWindowMaterial(
+  window: MaterialWindow,
+  material: WindowMaterial,
+  theme: ResolvedTheme,
+  platform: NodeJS.Platform,
+): void {
+  if (platform !== 'darwin') return
+  if (material === 'transparent') {
+    window.setBackgroundColor('#00000000')
+    window.setVibrancy('under-window')
+    return
+  }
+  window.setVibrancy(null)
+  window.setBackgroundColor(theme === 'light' ? '#ffffff' : '#111111')
 }

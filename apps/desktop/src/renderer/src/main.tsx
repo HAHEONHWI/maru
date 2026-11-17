@@ -1,8 +1,11 @@
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import { resolveEnvironment } from '../assistant/environment'
+import { appearanceStore } from '../assistant/settings'
 import { App } from './App'
 import './styles.css'
+
+appearanceStore.start()
 
 const root = document.getElementById('root')
 if (!root) throw new Error('missing #root element')

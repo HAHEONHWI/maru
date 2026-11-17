@@ -6,7 +6,7 @@
 
 import type { IconName } from './icons'
 import type { SettingsSection } from './Sidebar'
-import { appearanceStore, type ThemePreference } from './settings'
+import { appearanceStore, type ThemePreference, type WindowMaterial } from './settings'
 import { loadShowTestSessions, saveShowTestSessions } from './showTestSessions'
 import { requestLaunch } from '../runs/launchRequests'
 import { paneShortcutLabels } from '../workspace/workspaceKeys'
@@ -120,6 +120,10 @@ function closeFocused(): void {
 
 function setTheme(theme: ThemePreference): void {
   appearanceStore.set({ ...appearanceStore.get(), theme })
+}
+
+function setMaterial(material: WindowMaterial): void {
+  appearanceStore.set({ ...appearanceStore.get(), material })
 }
 
 export function registerBuiltinPaletteActions(): void {
@@ -352,6 +356,22 @@ export function registerBuiltinPaletteActions(): void {
     icon: 'settings',
     keywords: ['appearance', 'theme'],
     run: () => setTheme('dark'),
+  })
+  registerPaletteAction({
+    id: 'settings:material-solid',
+    group: 'settings',
+    title: 'Transparency: Solid',
+    icon: 'settings',
+    keywords: ['appearance', 'transparency', 'opaque'],
+    run: () => setMaterial('solid'),
+  })
+  registerPaletteAction({
+    id: 'settings:material-transparent',
+    group: 'settings',
+    title: 'Transparency: Transparent',
+    icon: 'settings',
+    keywords: ['appearance', 'transparency', 'glass'],
+    run: () => setMaterial('transparent'),
   })
   registerPaletteAction({
     id: 'settings:show-test-sessions',
