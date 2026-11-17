@@ -1,6 +1,6 @@
 import * as Dialog from '@radix-ui/react-dialog'
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
-import type { Agent, Session } from '../../shared/assistant'
+import { isHistoricalMaruChat, type Agent, type Session } from '../../shared/assistant'
 import { normalizeAddress } from '../../shared/browser-address'
 import { parseSessionKey, runName, type SessionKey } from '../../shared/runs'
 import { agentAppearanceStore, useResolvedAppearance } from './agentAppearance'
@@ -174,6 +174,8 @@ function buildRootSections(
       : [...state.index.sessions]
           .sort((a, b) => b.updatedAt - a.updatedAt)
           .filter((session) => {
+            if (isHistoricalMaruChat(session.key)) return false
+            if (!session.briefing && !session.key.endsWith(':main')) return false
             const agent = byId.get(session.agentId)
             const name = agent
               ? agentAppearanceStore.resolve(agent.id, agent.name).displayName

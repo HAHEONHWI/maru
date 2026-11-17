@@ -355,12 +355,39 @@ function applyAgent(state: AssistantState, frame: AgentFrame, at: number): Assis
   return next === existing ? base : withRun(base, next)
 }
 
-const STATUS_PRIORITY: readonly AgentStatus[] = ['needs-user', 'error', 'working', 'idle']
+const STATUS_PRIORITY: readonly AgentStatus[] = [
+  'waiting',
+  'blocked',
+  'working',
+  'thinking',
+  'done',
+  'idle',
+]
 
-function sessionStatus(record: SessionRecord): AgentStatus {
-  if (record.attention) return record.attention
-  if (record.outcome === 'error' && record.unread) return 'error'
-  return record.running ? 'working' : 'idle'
+function sessionStatus(record: SessionRecord, busy: boolean): AgentStatus {
+  if (record.attention === 'needs-user') return 'waiting'
+  if (record.attention === 'error') return 'blocked'
+  if (record.outcome === 'error' && record.unread) return 'blocked'
+  if (record.running) return busy ? 'working' : 'thinking'
+  if (record.outcome === 'done') return 'done'
+  return 'idle'
+}
+
+function agentBusy(state: AssistantState, agentId: string): boolean {
+  for (const { run } of state.runs.values()) {
+    if (run.agentId !== agentId || run.state !== 'running') continue
+    if (run.progress || run.steps.some((step) => step.status === 'running')) return true
+  }
+  return false
+}
+
+function agentActivity(state: AssistantState, agentId: string): string | null {
+  let latest: Run | null = null
+  for (const { run } of state.runs.values()) {
+    if (run.agentId !== agentId || run.state !== 'running') continue
+    if (!latest || run.startedAt >= latest.startedAt) latest = run
+  }
+  return latest?.progress ?? null
 }
 
 function sessionTitle(record: SessionRecord): string {
@@ -384,11 +411,13 @@ export function toIndex(state: AssistantState): AssistantIndex {
   const records = [...state.sessions.values()]
   const agents = [...state.agents.values()].map((profile): Agent => {
     const own = records.filter((record) => record.agentId === profile.id)
-    const statuses = new Set(own.map(sessionStatus))
+    const busy = agentBusy(state, profile.id)
+    const statuses = new Set(own.map((record) => sessionStatus(record, busy)))
     return {
       ...profile,
       status: STATUS_PRIORITY.find((status) => statuses.has(status)) ?? 'idle',
       unread: own.filter((record) => record.unread).length,
+      activity: agentActivity(state, profile.id),
     }
   })
   return {

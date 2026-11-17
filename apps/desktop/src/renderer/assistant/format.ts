@@ -2,10 +2,12 @@ import type { AgentStatus, RunState } from '../../shared/assistant'
 import { calendarDaysAgo, formatStamp } from './timeline'
 
 export const STATUS_LABELS: Record<AgentStatus, string> = {
-  working: 'Working',
   idle: 'Idle',
-  'needs-user': 'Needs you',
-  error: 'Error',
+  thinking: 'Thinking',
+  working: 'Working',
+  waiting: 'Waiting',
+  blocked: 'Blocked',
+  done: 'Done',
 }
 
 export const RUN_STATE_LABELS: Record<RunState, string> = {

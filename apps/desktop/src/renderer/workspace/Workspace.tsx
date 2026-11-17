@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { useAssistant, useAssistantState } from '../assistant/context'
+import { mainSessionKey } from '../../shared/assistant'
 import { openSessionKey, selectAgents } from '../assistant/store'
 import { guestWebContentsId } from '../browser/guestRegistry'
 import { PaneBody } from './PaneBodies'
@@ -162,14 +163,11 @@ export function Workspace({ onOpenConnection }: { onOpenConnection(): void }) {
           selectAgents(assistant).find((candidate) => candidate.id === agentId) ??
           selectAgents(assistant)[0]
         const chatPane = panes.find((pane) => pane.kind === 'chat' && pane.ref === restored)
-        const newest = agent
-          ? assistant.index.sessions.find(
-              (session) => session.agentId === agent.id && !session.briefing,
-            )
-          : null
-        if (chatPane) replaceChatPaneRef(chatPane.id, newest?.key ?? null)
-        if (newest) store.dispatch({ type: 'select-session', sessionKey: newest.key })
-        else if (agent) store.dispatch({ type: 'select-agent', agentId: agent.id })
+        if (agent) {
+          const main = mainSessionKey(agent.id)
+          if (chatPane) replaceChatPaneRef(chatPane.id, main)
+          store.dispatch({ type: 'select-agent', agentId: agent.id })
+        }
         return
       }
     }

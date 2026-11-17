@@ -1,10 +1,13 @@
 import {
   isGatewayMessageId,
+  isHistoricalMaruChat,
+  mainSessionKey,
   type Agent,
   type AssistantApi,
   type AssistantIndex,
   type AssistantPush,
   type ChatQueueMode,
+  type DeleteAgentResult,
   type Message,
   type OpenRoutineResult,
   type OutgoingFile,
@@ -90,6 +93,11 @@ export type AssistantState = {
   /** Reactions per session. */
   reactions: Record<string, SessionReactions>
   compose: ComposeIntent | null
+  /**
+   * Topic dividers from New chat (spec 0018): timestamps per session key.
+   * Local only; not a Gateway session.
+   */
+  topicDividers: Record<string, number[]>
 }
 
 export type LocalEvent =
@@ -129,6 +137,7 @@ export const initialState: AssistantState = {
   rail: { open: true, tab: 'activity', child: null },
   reactions: {},
   compose: null,
+  topicDividers: {},
 }
 
 function byNewest(a: Session, b: Session): number {
@@ -207,13 +216,15 @@ function openExisting(state: AssistantState, session: Session): OpenSession {
   }
 }
 
-function latestSession(state: AssistantState, agentId: string): Session | undefined {
-  return selectAgentSessions(state, agentId)[0]
+function openMainSession(state: AssistantState, agentId: string): OpenSession {
+  const key = mainSessionKey(agentId)
+  const session = state.index.sessions.find((candidate) => candidate.key === key)
+  if (session) return openExisting(state, session)
+  return { kind: 'existing', key, unread: { kind: 'none' } }
 }
 
 function agentView(state: AssistantState, agentId: string): View {
-  const session = latestSession(state, agentId)
-  return { kind: 'agent', agentId, session: session ? openExisting(state, session) : null }
+  return { kind: 'agent', agentId, session: openMainSession(state, agentId) }
 }
 
 function defaultView(state: AssistantState): View | null {
@@ -366,8 +377,18 @@ export function applyPush(state: AssistantState, event: StoreEvent): AssistantSt
       return withView(state, agentView(state, event.agentId))
     case 'select-briefings':
       return withView(state, { kind: 'briefings', session: null })
-    case 'new-chat':
-      return withView(state, { kind: 'agent', agentId: event.agentId, session: null })
+    case 'new-chat': {
+      const next = withView(state, agentView(state, event.agentId))
+      const key = openSessionKey(next)
+      if (!key) return next
+      const stamp = Date.now()
+      const prior = next.topicDividers[key] ?? []
+      if (prior.at(-1) === stamp) return next
+      return {
+        ...next,
+        topicDividers: { ...next.topicDividers, [key]: [...prior, stamp] },
+      }
+    }
     case 'rail-open':
       return { ...state, rail: { ...state.rail, open: event.open } }
     case 'rail-tab':
@@ -459,7 +480,10 @@ export function selectAgents(state: AssistantState): Agent[] {
     ...agent,
     unread: state.index.sessions.filter(
       (session) =>
-        session.agentId === agent.id && !session.briefing && isSessionUnread(state, session),
+        session.agentId === agent.id &&
+        !session.briefing &&
+        !isHistoricalMaruChat(session.key) &&
+        isSessionUnread(state, session),
     ).length,
   }))
   return agents.sort((a, b) => Number(b.isDefault) - Number(a.isDefault))
@@ -467,12 +491,18 @@ export function selectAgents(state: AssistantState): Agent[] {
 
 export function selectAgentSessions(state: AssistantState, agentId: string): Session[] {
   return state.index.sessions
-    .filter((session) => session.agentId === agentId && !session.briefing)
+    .filter(
+      (session) =>
+        session.agentId === agentId && !session.briefing && !isHistoricalMaruChat(session.key),
+    )
     .sort(byNewest)
 }
 
+/** Remaining non-briefing sessions for diagnostics / palette; historical Maru chats stay out. */
 export function selectRecentSessions(state: AssistantState): Session[] {
-  return state.index.sessions.filter((session) => !session.briefing).sort(byNewest)
+  return state.index.sessions
+    .filter((session) => !session.briefing && !isHistoricalMaruChat(session.key))
+    .sort(byNewest)
 }
 
 export function selectBriefingSessions(state: AssistantState): Session[] {
@@ -570,6 +600,7 @@ function timelineFor(
     draft: selectActiveRun(state, sessionKey),
     subagents: selectSubagents(state, sessionKey),
     now,
+    topicAt: state.topicDividers[sessionKey] ?? [],
   })
 }
 
@@ -633,6 +664,7 @@ export type AssistantStore = {
   updateRoutineSchedule(id: string, schedule: RoutineScheduleInput): Promise<RoutineActionResult>
   runRoutine(id: string): Promise<RoutineActionResult>
   openRoutineSession(id: string): Promise<OpenRoutineResult>
+  deleteAgent(agentId: string): Promise<DeleteAgentResult>
   /** Retries a full-scope connect while running on approved scopes. */
   requestScopeUpgrade(): Promise<void>
 }
@@ -659,7 +691,7 @@ function browserStorage(): Storage | null {
 }
 
 function mintSessionKey(agentId: string): string {
-  return `agent:${agentId}:maru-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`
+  return mainSessionKey(agentId)
 }
 
 /** Strips Electron's "Error invoking remote method 'x': Error:" wrapper from IPC rejections. */
@@ -772,10 +804,11 @@ export function createAssistantStore(
     async send(text, files, target, options = {}) {
       const view = state.view
       if (!view) return
-      const startsChat = !target && !view.session
       const sessionKey =
         target ?? view.session?.key ?? (view.kind === 'agent' ? mintSessionKey(view.agentId) : null)
       if (!sessionKey) return
+      const known = state.index.sessions.some((session) => session.key === sessionKey)
+      const startsChat = !target && !known && view.kind === 'agent'
       const { replyTo, replaceId } = options
       // The Gateway hands the agent the quoted text for a linked reply. A message it cannot
       // look up gets the quote inline instead.
@@ -880,6 +913,7 @@ export function createAssistantStore(
     updateRoutineSchedule: (id, schedule) => api.updateRoutineSchedule(id, schedule),
     runRoutine: (id) => api.runRoutine(id),
     openRoutineSession: (id) => api.openRoutineSession(id),
+    deleteAgent: (agentId) => api.deleteAgent(agentId),
     requestScopeUpgrade: () => api.requestScopeUpgrade(),
   }
   return store

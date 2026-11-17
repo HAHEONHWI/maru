@@ -20,7 +20,10 @@ function key(
 }
 
 describe('matchPaneKey on macOS', () => {
-  it('matches split, maximize, pop-out, and close', () => {
+  it('matches new-tab, split, maximize, pop-out, and close', () => {
+    expect(matchPaneKey(key({ key: 't', code: 'KeyT', metaKey: true }), 'darwin')).toEqual({
+      type: 'new-tab',
+    })
     expect(matchPaneKey(key({ key: 'd', code: 'KeyD', metaKey: true }), 'darwin')).toEqual({
       type: 'split',
       direction: 'row',
@@ -67,7 +70,10 @@ describe('matchPaneKey on macOS', () => {
 })
 
 describe('matchPaneKey on Linux', () => {
-  it('uses Ctrl+Shift for split, maximize, pop-out, and close', () => {
+  it('uses Ctrl+T for new tab and Ctrl+Shift for split, maximize, pop-out, and close', () => {
+    expect(matchPaneKey(key({ key: 't', code: 'KeyT', ctrlKey: true }), 'linux')).toEqual({
+      type: 'new-tab',
+    })
     expect(
       matchPaneKey(key({ key: 'd', code: 'KeyD', ctrlKey: true, shiftKey: true }), 'linux'),
     ).toEqual({ type: 'split', direction: 'row' })
@@ -129,8 +135,10 @@ describe('matchPaneKey F6', () => {
 
 describe('paneShortcutLabels', () => {
   it('returns mac and linux labels', () => {
+    expect(paneShortcutLabels('darwin').newTab).toBe('⌘T')
     expect(paneShortcutLabels('darwin').splitRight).toBe('⌘D')
     expect(paneShortcutLabels('darwin').popOut).toBe('⌘⇧O')
+    expect(paneShortcutLabels('linux').newTab).toBe('Ctrl+T')
     expect(paneShortcutLabels('linux').close).toBe('Ctrl+Shift+W')
     expect(paneShortcutLabels('linux').popOut).toBe('Ctrl+Shift+O')
   })
@@ -138,6 +146,7 @@ describe('paneShortcutLabels', () => {
 
 describe('paneActionFromBrowserShortcut', () => {
   it('maps guest-relayed pane chords', () => {
+    expect(paneActionFromBrowserShortcut('new-tab')).toEqual({ type: 'new-tab' })
     expect(paneActionFromBrowserShortcut('split-right')).toEqual({
       type: 'split',
       direction: 'row',

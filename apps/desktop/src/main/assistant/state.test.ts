@@ -31,8 +31,8 @@ const loaded = (sessions: SessionRecord[]): AssistantState =>
   reduce(initialState, {
     type: 'index-loaded',
     agents: [
-      { id: 'chief', name: 'Chief', emoji: null, isDefault: true },
-      { id: 'brief', name: 'Briefer', emoji: null, isDefault: false },
+      { id: 'chief', name: 'Chief', emoji: null, title: null, isDefault: true },
+      { id: 'brief', name: 'Briefer', emoji: null, title: null, isDefault: false },
     ],
     sessions,
     routines: [],
@@ -321,14 +321,25 @@ describe('index', () => {
       session(BRIEFING, { attention: 'needs-user' }),
     ])
     expect(toIndex(state).agents).toEqual([
-      { id: 'chief', name: 'Chief', emoji: null, isDefault: true, status: 'working', unread: 2 },
+      {
+        id: 'chief',
+        name: 'Chief',
+        emoji: null,
+        title: null,
+        isDefault: true,
+        status: 'thinking',
+        unread: 2,
+        activity: null,
+      },
       {
         id: 'brief',
         name: 'Briefer',
         emoji: null,
+        title: null,
         isDefault: false,
-        status: 'needs-user',
+        status: 'waiting',
         unread: 0,
+        activity: null,
       },
     ])
 
@@ -336,9 +347,9 @@ describe('index', () => {
     expect(toIndex(read).agents[0]?.unread).toBe(1)
   })
 
-  it('reports an error for an unread failed session and idles once it is read', () => {
+  it('reports blocked for an unread failed session and idles once it is read', () => {
     const state = loaded([session(DESK, { outcome: 'error', unread: true })])
-    expect(toIndex(state).agents[0]?.status).toBe('error')
+    expect(toIndex(state).agents[0]?.status).toBe('blocked')
     const read = reduce(state, { type: 'session-read', sessionKey: DESK })
     expect(toIndex(read).agents[0]?.status).toBe('idle')
   })
