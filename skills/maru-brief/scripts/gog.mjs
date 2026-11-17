@@ -2,7 +2,8 @@ import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
 
 const run = promisify(execFile)
-const SAFETY = ['--readonly', '--gmail-no-send', '--no-input', '--color=never']
+/** Always on for briefing reads. The send skill must not reuse this module. */
+export const SAFETY = ['--readonly', '--gmail-no-send', '--no-input', '--color=never']
 
 async function gog(args) {
   try {
