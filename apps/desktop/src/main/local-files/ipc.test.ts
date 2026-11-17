@@ -53,7 +53,8 @@ describe('registerLocalFilesIpc', () => {
     expect(reveal).toBeTruthy()
 
     await expect(open?.(event, file)).resolves.toEqual({ ok: true })
-    expect(openPath).toHaveBeenCalledWith(realpathSync(file))
+    // macOS tmpdir is a symlink; accept either spelling of the same file.
+    expect(realpathSync(String(openPath.mock.calls[0]?.[0]))).toBe(realpathSync(file))
 
     await expect(open?.(event, 'relative.txt')).resolves.toEqual({
       ok: false,
@@ -61,7 +62,7 @@ describe('registerLocalFilesIpc', () => {
     })
 
     await expect(reveal?.(event, file)).resolves.toBe(true)
-    expect(showItemInFolder).toHaveBeenCalledWith(realpathSync(file))
+    expect(realpathSync(String(showItemInFolder.mock.calls[0]?.[0]))).toBe(realpathSync(file))
 
     await expect(reveal?.(event, 'nope')).resolves.toBe(false)
     stop()
