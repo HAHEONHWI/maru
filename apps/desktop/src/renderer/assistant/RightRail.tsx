@@ -56,7 +56,7 @@ const LAST_STATUS_LABELS: Record<NonNullable<Routine['lastStatus']>, string> = {
   skipped: 'Last run skipped',
 }
 
-function RoutineRow({ routine, now }: { routine: Routine; now: number }) {
+export function RoutineRow({ routine, now }: { routine: Routine; now: number }) {
   const { store } = useAssistant()
   const container = usePortalContainer()
   const [optimistic, setOptimistic] = useState<boolean | null>(null)

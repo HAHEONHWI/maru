@@ -1,0 +1,143 @@
+// @vitest-environment jsdom
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import type { Agent, Routine } from '../../shared/assistant'
+import type { MemoryTypeList } from '../../shared/memory'
+import type { MemoryType } from '../../shared/memory-layout'
+import { BotInfo } from './BotInfo'
+import { loadPinnedAgents, resetPinnedAgentsCache } from './pinnedAgents'
+import { UiProvider } from './ui'
+
+const dispatch = vi.fn()
+
+function list(type: MemoryType, names: string[]): MemoryTypeList {
+  return {
+    agentId: 'test-bot',
+    type,
+    gap: null,
+    totalBytes: 0,
+    items: names.map((name) => ({
+      name,
+      type,
+      size: 1,
+      updatedAtMs: 1,
+      missing: false,
+      hash: 'h',
+    })),
+  }
+}
+
+const memory = {
+  listByType: vi.fn(async (_agentId: string, type: MemoryType) =>
+    type === 'work'
+      ? list(type, ['work/launch/brief.md', 'work/launch/decisions.md'])
+      : list(type, []),
+  ),
+}
+
+function routine(id: string, agentId: string, name: string): Routine {
+  return {
+    id,
+    name,
+    agentId,
+    enabled: true,
+    schedule: 'Weekdays at 8:15 AM',
+    cronExpr: null,
+    tz: null,
+    nextRunAt: null,
+    lastStatus: null,
+    sessionKey: null,
+  }
+}
+
+vi.mock('./context', async () => {
+  const actual = await vi.importActual<typeof import('./context')>('./context')
+  return {
+    ...actual,
+    useAssistant: () => ({ store: { dispatch }, memory }),
+    useAssistantState: () => ({
+      index: {
+        routines: [
+          routine('r1', 'test-bot', 'Morning digest'),
+          routine('r2', 'other-bot', 'Other routine'),
+        ],
+      },
+    }),
+    useNow: () => 0,
+    usePortalContainer: () => document.body,
+  }
+})
+
+vi.mock('./agentAppearance', () => ({
+  useResolvedAppearance: () => ({ displayName: 'Test Bot' }),
+}))
+
+const agent: Agent = {
+  id: 'test-bot',
+  name: 'Test Bot',
+  emoji: null,
+  title: 'Research helper',
+  isDefault: false,
+  status: 'idle',
+  unread: 0,
+  activity: null,
+}
+
+function renderInfo() {
+  const onClose = vi.fn()
+  const onOpenSettings = vi.fn()
+  render(
+    <UiProvider container={document.body}>
+      <BotInfo agent={agent} onClose={onClose} onOpenSettings={onOpenSettings} />
+    </UiProvider>,
+  )
+  return { onClose, onOpenSettings }
+}
+
+afterEach(() => {
+  cleanup()
+  dispatch.mockReset()
+  localStorage.clear()
+  resetPinnedAgentsCache()
+})
+
+describe('BotInfo', () => {
+  it('shows identity and only this bot’s routines', () => {
+    renderInfo()
+    expect(screen.getByText('Test Bot')).toBeTruthy()
+    expect(screen.getByText('Research helper')).toBeTruthy()
+    const routines = screen.getByRole('region', { name: 'Routines' })
+    expect(within(routines).getByText('Morning digest')).toBeTruthy()
+    expect(within(routines).queryByText('Other routine')).toBeNull()
+  })
+
+  it('lists the bot’s work files by folder', async () => {
+    renderInfo()
+    const files = screen.getByRole('region', { name: 'Work files' })
+    expect(await within(files).findByText('work/launch/brief.md')).toBeTruthy()
+    expect(within(files).getByText('work/launch/decisions.md')).toBeTruthy()
+    expect(within(files).getAllByText('Empty')).toHaveLength(2)
+  })
+
+  it('pins the bot from the switch', () => {
+    renderInfo()
+    fireEvent.click(screen.getByRole('switch', { name: 'Pinned in the roster' }))
+    expect(loadPinnedAgents()).toContain('test-bot')
+  })
+
+  it('opens this bot’s memory in the rail', () => {
+    const { onClose } = renderInfo()
+    fireEvent.click(screen.getByRole('button', { name: 'Open memory' }))
+    expect(dispatch).toHaveBeenCalledWith({ type: 'select-agent', agentId: 'test-bot' })
+    expect(dispatch).toHaveBeenCalledWith({ type: 'rail-tab', tab: 'memory' })
+    expect(onClose).toHaveBeenCalled()
+  })
+
+  it('sends shared skills and tools to account settings', () => {
+    const { onOpenSettings } = renderInfo()
+    const shared = screen.getByRole('region', { name: 'Skills and tools' })
+    expect(within(shared).getByText('Shared across all bots on this account.')).toBeTruthy()
+    fireEvent.click(within(shared).getByRole('button', { name: 'Open account settings' }))
+    expect(onOpenSettings).toHaveBeenCalledWith('account')
+  })
+})

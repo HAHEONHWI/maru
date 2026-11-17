@@ -11,6 +11,7 @@ import { useResolvedAppearance } from './agentAppearance'
 import { AgentAvatar, CountBadge, StatusDot } from './Avatar'
 import { useAssistant, useAssistantState, usePortalContainer } from './context'
 import { DeleteAgentDialog } from './DeleteAgentDialog'
+import { BotComputerMark } from './BotComputer'
 import { EditAgentDialog } from './EditAgentDialog'
 import { STATUS_LABELS } from './format'
 import { loadBotGroups, subscribeBotGroups } from './groups'
@@ -41,6 +42,7 @@ type Props = {
   onNewBot?(): void
   onNewChat?(): void
   onOpenSettings(section: SettingsSection): void
+  onOpenBotInfo?(agentId: string): void
   width: number
   widthMin: number
   widthMax: number
@@ -204,6 +206,7 @@ function BotMenu({
   connection,
   onSelect,
   onEdit,
+  onInfo,
   onDelete,
   children,
 }: {
@@ -213,6 +216,7 @@ function BotMenu({
   connection: ConnectionState
   onSelect(): void
   onEdit(): void
+  onInfo(): void
   onDelete(): void
   children: ReactElement
 }) {
@@ -278,6 +282,9 @@ function BotMenu({
             >
               {hidden ? 'Show in roster' : 'Hide bot'}
             </DropdownMenu.Item>
+            <DropdownMenu.Item className="menu-item" onSelect={onInfo}>
+              Bot info
+            </DropdownMenu.Item>
             <DropdownMenu.Item className="menu-item" onSelect={onEdit}>
               Edit agent
             </DropdownMenu.Item>
@@ -306,6 +313,7 @@ function PinnedTile({
   subtitle,
   onSelect,
   onEdit,
+  onInfo,
   onDelete,
 }: {
   agent: Agent
@@ -315,6 +323,7 @@ function PinnedTile({
   subtitle: string | null
   onSelect(): void
   onEdit(): void
+  onInfo(): void
   onDelete(): void
 }) {
   const appearance = useResolvedAppearance(agent.id, agent.name)
@@ -334,6 +343,7 @@ function PinnedTile({
       connection={connection}
       onSelect={onSelect}
       onEdit={onEdit}
+      onInfo={onInfo}
       onDelete={onDelete}
     >
       <Hint label={hover} side="right">
@@ -347,6 +357,7 @@ function PinnedTile({
           <span className={rail ? 'bot-rail-avatar' : 'agent-tile-avatar'}>
             <AgentAvatar id={agent.id} name={agent.name} size={rail ? 'md' : 'lg'} />
             <StatusDot status={agent.status} />
+            <BotComputerMark agent={agent} />
             <CountBadge count={agent.unread} label="unread" />
           </span>
           {!rail && <span className="agent-tile-name">{appearance.displayName}</span>}
@@ -369,6 +380,7 @@ function UnpinnedRow({
   subtitle,
   onSelect,
   onEdit,
+  onInfo,
   onDelete,
 }: {
   agent: Agent
@@ -380,6 +392,7 @@ function UnpinnedRow({
   subtitle: string | null
   onSelect(): void
   onEdit(): void
+  onInfo(): void
   onDelete(): void
 }) {
   const appearance = useResolvedAppearance(agent.id, agent.name)
@@ -401,6 +414,7 @@ function UnpinnedRow({
       connection={connection}
       onSelect={onSelect}
       onEdit={onEdit}
+      onInfo={onInfo}
       onDelete={onDelete}
     >
       <Hint label={hover} side="right">
@@ -414,6 +428,7 @@ function UnpinnedRow({
           <span className={rail ? 'bot-rail-avatar' : 'bot-row-avatar'}>
             <AgentAvatar id={agent.id} name={agent.name} size={rail ? 'md' : 'sm'} />
             <StatusDot status={agent.status} />
+            <BotComputerMark agent={agent} />
             <CountBadge count={agent.unread} label="unread" />
           </span>
           {!rail && (
@@ -437,6 +452,7 @@ function HiddenRow({
   subtitle,
   onSelect,
   onEdit,
+  onInfo,
   onDelete,
 }: {
   agent: Agent
@@ -447,6 +463,7 @@ function HiddenRow({
   subtitle: string | null
   onSelect(): void
   onEdit(): void
+  onInfo(): void
   onDelete(): void
 }) {
   const appearance = useResolvedAppearance(agent.id, agent.name)
@@ -466,6 +483,7 @@ function HiddenRow({
       connection={connection}
       onSelect={onSelect}
       onEdit={onEdit}
+      onInfo={onInfo}
       onDelete={onDelete}
     >
       <Hint label={hover} side="right">
@@ -479,6 +497,7 @@ function HiddenRow({
           <span className="bot-row-avatar">
             <AgentAvatar id={agent.id} name={agent.name} size="sm" />
             <StatusDot status={agent.status} />
+            <BotComputerMark agent={agent} />
             <CountBadge count={agent.unread} label="unread" />
           </span>
           <span className="bot-row-text">
@@ -546,6 +565,7 @@ export function Sidebar({
   onNewBot,
   onNewChat,
   onOpenSettings,
+  onOpenBotInfo,
   width,
   widthMin,
   widthMax,
@@ -651,6 +671,7 @@ export function Sidebar({
                 subtitle={jobSubtitles.get(agent.id) ?? null}
                 onSelect={() => selectAgent(agent.id)}
                 onEdit={() => setEditing(agent)}
+                onInfo={() => onOpenBotInfo?.(agent.id)}
                 onDelete={() => setDeleting(agent)}
               />
             ))}
@@ -674,6 +695,7 @@ export function Sidebar({
                   subtitle={jobSubtitles.get(agent.id) ?? null}
                   onSelect={() => selectAgent(agent.id)}
                   onEdit={() => setEditing(agent)}
+                  onInfo={() => onOpenBotInfo?.(agent.id)}
                   onDelete={() => setDeleting(agent)}
                 />
               </li>
@@ -705,6 +727,7 @@ export function Sidebar({
                       subtitle={jobSubtitles.get(agent.id) ?? null}
                       onSelect={() => selectAgent(agent.id)}
                       onEdit={() => setEditing(agent)}
+                      onInfo={() => onOpenBotInfo?.(agent.id)}
                       onDelete={() => setDeleting(agent)}
                     />
                   </li>
@@ -732,6 +755,7 @@ export function Sidebar({
                     subtitle={jobSubtitles.get(agent.id) ?? null}
                     onSelect={() => selectAgent(agent.id)}
                     onEdit={() => setEditing(agent)}
+                    onInfo={() => onOpenBotInfo?.(agent.id)}
                     onDelete={() => setDeleting(agent)}
                   />
                 </li>
