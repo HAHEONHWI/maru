@@ -2121,7 +2121,8 @@
 }
 
 .composer-input {
-  flex: 1;
+  /* flex: none so Composer.tsx resize() height wins inside column .composer-bar */
+  flex: none;
   min-width: 0;
   max-height: var(--composer-max-height);
   padding: var(--space-1) var(--space-1);
