@@ -46,4 +46,4 @@ export function registerBrowser(deps: RegisterBrowserDeps): () => void {
 export { createBrowserHistoryStore } from './history'
 export { configureBrowserPartition, hardenWillAttach } from './partition'
 export { matchBrowserAppShortcut } from './shortcuts'
-export { chromeUserAgent } from './user-agent'
+export { chromeClientHintHeaders, chromeCompatProfile, chromeUserAgent } from './user-agent'

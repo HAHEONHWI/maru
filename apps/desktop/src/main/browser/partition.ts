@@ -1,3 +1,4 @@
+import { writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import type { DownloadItem, Event, Session, WebContents, WebPreferences } from 'electron'
 import {
@@ -9,32 +10,64 @@ import {
 } from '../../shared/browser'
 import { isBrowserPermissionAllowed } from './permissions'
 import { matchBrowserAppShortcut } from './shortcuts'
-import { chromeUserAgent } from './user-agent'
+import {
+  applyChromeClientHintHeaders,
+  chromeCompatPreloadSource,
+  chromeUserAgent,
+} from './user-agent'
 
 export type BrowserPartitionDeps = {
   session: Pick<typeof import('electron').session, 'fromPartition'>
   app: {
-    getPath(name: 'downloads'): string
+    getPath(name: 'downloads' | 'userData'): string
   }
   platform?: NodeJS.Platform
+  arch?: NodeJS.Architecture
   chromeVersion: string
+  /** Absolute path for the generated Chrome-compat preload. Defaults under userData. */
+  chromeCompatPreloadPath?: string
   sendToHost: (host: WebContents, channel: string, payload: unknown) => void
 }
 
 export type BrowserPartitionController = {
   session: Session
+  chromeCompatPreloadPath: string
   onWebContentsCreated: (event: Event, contents: WebContents) => void
   dispose: () => void
 }
 
 /**
- * Configure `persist:maru-browser` before any guest loads: Chrome UA,
- * permissions, downloads, will-attach-webview hardening, crash + shortcut relay.
+ * Configure `persist:maru-browser` before any guest loads: Chrome UA + matching
+ * Sec-CH-UA headers, a trusted Chrome-compat preload (userAgentData / webdriver /
+ * window.chrome), permissions, downloads, will-attach-webview hardening, crash +
+ * shortcut relay.
  */
 export function configureBrowserPartition(deps: BrowserPartitionDeps): BrowserPartitionController {
   const platform = deps.platform ?? process.platform
+  const arch = deps.arch ?? process.arch
   const partition = deps.session.fromPartition(BROWSER_PARTITION)
-  partition.setUserAgent(chromeUserAgent(deps.chromeVersion, platform))
+  const userAgent = chromeUserAgent(deps.chromeVersion, platform)
+  partition.setUserAgent(userAgent)
+
+  const chromeCompatPreloadPath =
+    deps.chromeCompatPreloadPath ??
+    join(deps.app.getPath('userData'), 'maru-browser-chrome-compat-preload.js')
+  writeFileSync(
+    chromeCompatPreloadPath,
+    chromeCompatPreloadSource(deps.chromeVersion, platform, arch),
+    'utf8',
+  )
+
+  partition.webRequest.onBeforeSendHeaders((details, callback) => {
+    callback({
+      requestHeaders: applyChromeClientHintHeaders(
+        details.requestHeaders,
+        deps.chromeVersion,
+        platform,
+        arch,
+      ),
+    })
+  })
 
   partition.setPermissionRequestHandler((_contents, permission, callback) => {
     callback(isBrowserPermissionAllowed(permission))
@@ -82,7 +115,9 @@ export function configureBrowserPartition(deps: BrowserPartitionDeps): BrowserPa
   const attached = new WeakSet<WebContents>()
 
   const onWebContentsCreated = (_event: Event, contents: WebContents): void => {
-    contents.on('will-attach-webview', hardenWillAttach)
+    contents.on('will-attach-webview', (event, webPreferences, params) => {
+      hardenWillAttach(event, webPreferences, params, chromeCompatPreloadPath)
+    })
 
     if (contents.getType() !== 'webview') return
     if (attached.has(contents)) return
@@ -92,9 +127,11 @@ export function configureBrowserPartition(deps: BrowserPartitionDeps): BrowserPa
 
   return {
     session: partition,
+    chromeCompatPreloadPath,
     onWebContentsCreated,
     dispose: () => {
       partition.removeListener('will-download', onWillDownload)
+      partition.webRequest.onBeforeSendHeaders(null)
     },
   }
 }
@@ -103,10 +140,17 @@ export function hardenWillAttach(
   _event: Event,
   webPreferences: WebPreferences,
   params: Record<string, unknown>,
+  chromeCompatPreloadPath?: string,
 ): void {
   params['partition'] = BROWSER_PARTITION
-  delete webPreferences.preload
+  // Strip any renderer-supplied preload, then install Maru's trusted Chrome-compat
+  // script when configured. Node stays off; contextIsolation stays on.
   delete (webPreferences as { preloadURL?: string }).preloadURL
+  if (chromeCompatPreloadPath) {
+    webPreferences.preload = chromeCompatPreloadPath
+  } else {
+    delete webPreferences.preload
+  }
   webPreferences.nodeIntegration = false
   webPreferences.sandbox = true
   webPreferences.contextIsolation = true
