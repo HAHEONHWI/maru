@@ -195,6 +195,19 @@ export function isGatewayMessageId(id: string): boolean {
   return !SYNTHETIC_ID.test(id)
 }
 
+/** OpenClaw silent / skip tokens that must not appear as chat bubbles. */
+const SILENT_OUTPUT_TOKENS = new Set(['NO_REPLY', 'HEARTBEAT_OK', 'ANNOUNCE_SKIP', 'REPLY_SKIP'])
+
+const SILENT_PHRASES = new Set(['visible reply sent.'])
+
+/** True for empty text and Gateway control acks such as NO_REPLY. */
+export function isSilentAssistantText(text: string): boolean {
+  const trimmed = text.trim()
+  if (!trimmed) return true
+  if (SILENT_OUTPUT_TOKENS.has(trimmed.toUpperCase())) return true
+  return SILENT_PHRASES.has(trimmed.toLowerCase())
+}
+
 export type OutgoingFile = { name: string; mimeType: string; data: Uint8Array }
 
 /** OpenClaw `chat.send` queueMode when a run is already active. */

@@ -130,6 +130,21 @@ describe('buildTimeline', () => {
       'bubble b',
     ])
   })
+
+  it('hides silent assistant acks and display:false rows from the chat thread', () => {
+    const silent: Message = {
+      ...message('silent', 'assistant', at(15, 10, 1)),
+      text: 'NO_REPLY',
+    }
+    const hiddenUser: Message = {
+      ...message('cron-u', 'user', at(15, 10, 0)),
+      text: '[cron:job-1] wake',
+      display: false,
+    }
+    const visible: Message = message('a1', 'assistant', at(15, 10, 2))
+    const items = build([hiddenUser, silent, visible])
+    expect(items.map(describeItem)).toEqual(['stamp Today 10:02 AM', 'bubble a1'])
+  })
 })
 
 describe('buildTimeline work items', () => {
