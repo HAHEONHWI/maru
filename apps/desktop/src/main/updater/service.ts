@@ -1,4 +1,5 @@
 import type {
+  UpdateChannel,
   UpdateEligibility,
   UpdateStatus,
   UpdaterSettings,
@@ -6,8 +7,10 @@ import type {
 } from '../../shared/updater'
 import {
   disableReason,
+  feedUrlForChannel,
   UPDATER_CHECK_INTERVAL_MS,
   UPDATER_DEFAULTS,
+  updaterFlagsForChannel,
   updatesAllowed,
 } from '../../shared/updater'
 import type { UpdaterSettingsStore } from './settings'
@@ -16,6 +19,9 @@ import type { UpdaterSettingsStore } from './settings'
 export type AutoUpdaterLike = {
   autoDownload: boolean
   autoInstallOnAppQuit: boolean
+  allowPrerelease: boolean
+  allowDowngrade: boolean
+  setFeedURL(options: string | { provider: 'generic'; url: string }): void
   checkForUpdates(): Promise<unknown>
   quitAndInstall(isSilent?: boolean, isForceRunAfter?: boolean): void
   on(event: string, listener: (...args: unknown[]) => void): void
@@ -74,13 +80,24 @@ export function createUpdaterService(deps: UpdaterServiceDeps): UpdaterService {
     for (const listener of listeners) listener(view)
   }
 
+  function applyChannel(instance: AutoUpdaterLike, channel: UpdateChannel): void {
+    const flags = updaterFlagsForChannel(channel)
+    instance.setFeedURL({ provider: 'generic', url: feedUrlForChannel(channel) })
+    instance.allowPrerelease = flags.allowPrerelease
+    instance.allowDowngrade = flags.allowDowngrade
+  }
+
   function attachUpdater(): AutoUpdaterLike | null {
     if (!allowed) return null
-    if (updater) return updater
+    if (updater) {
+      applyChannel(updater, settingsCache.channel)
+      return updater
+    }
     try {
       updater = deps.createAutoUpdater()
       updater.autoDownload = true
       updater.autoInstallOnAppQuit = true
+      applyChannel(updater, settingsCache.channel)
       updater.on('checking-for-update', () => {
         checking = true
         publish({ kind: 'checking' })
@@ -118,9 +135,15 @@ export function createUpdaterService(deps: UpdaterServiceDeps): UpdaterService {
     }
   }
 
+  async function refreshSettings(): Promise<UpdaterSettings> {
+    settingsCache = await deps.settings.load()
+    return settingsCache
+  }
+
   async function check(): Promise<UpdaterSnapshot> {
     if (!allowed) return snapshot()
     if (status.kind === 'ready') return snapshot()
+    await refreshSettings()
     const instance = attachUpdater()
     if (!instance) return snapshot()
     if (checking) return snapshot()
@@ -167,9 +190,19 @@ export function createUpdaterService(deps: UpdaterServiceDeps): UpdaterService {
       return settingsCache
     },
     async saveSettings(next) {
+      const previousChannel = settingsCache.channel
       settingsCache = await deps.settings.save(next)
+      if (updater) applyChannel(updater, settingsCache.channel)
       for (const listener of listeners) listener(snapshot())
-      if (allowed && settingsCache.autoCheck && status.kind === 'idle') void check()
+      const channelChanged = previousChannel !== settingsCache.channel
+      if (allowed && (channelChanged || (settingsCache.autoCheck && status.kind === 'idle'))) {
+        // Channel switch should re-check the new feed (no forced downgrade).
+        if (channelChanged && status.kind !== 'disabled' && status.kind !== 'ready') {
+          checking = false
+          status = { kind: 'idle' }
+        }
+        if (settingsCache.autoCheck || channelChanged) void check()
+      }
       return settingsCache
     },
     check,

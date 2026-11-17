@@ -24,13 +24,27 @@ export type UpdateStatus =
   | { readonly kind: 'ready'; readonly version: string }
   | { readonly kind: 'error'; readonly message: string }
 
+/** Stable = desktop/latest; Development = desktop/dev (main builds). */
+export type UpdateChannel = 'stable' | 'development'
+
 export type UpdaterSettings = {
   /** When true, Maru checks the public R2 release feed on launch and every few hours. */
   readonly autoCheck: boolean
+  /** Which public feed to follow. Stable is the default; Development is opt-in. */
+  readonly channel: UpdateChannel
 }
 
 export const UPDATER_DEFAULTS: UpdaterSettings = {
   autoCheck: true,
+  channel: 'stable',
+}
+
+/** Public release host root (no trailing slash). */
+export const UPDATE_FEED_BASE = 'https://releases.maru.chaeyn.com/desktop'
+
+export const UPDATE_FEED_URLS: Record<UpdateChannel, string> = {
+  stable: `${UPDATE_FEED_BASE}/latest`,
+  development: `${UPDATE_FEED_BASE}/dev`,
 }
 
 /** How often automatic checks run after the first launch check. */
@@ -92,11 +106,44 @@ export function hasActiveAgentWork(probe: ActiveWorkProbe): boolean {
   return probe.assistantRunsRunning || probe.workspaceRunsRunning
 }
 
+export function isUpdateChannel(value: unknown): value is UpdateChannel {
+  return value === 'stable' || value === 'development'
+}
+
+/** Generic feed URL for the selected channel. */
+export function feedUrlForChannel(channel: UpdateChannel): string {
+  return UPDATE_FEED_URLS[channel]
+}
+
+/**
+ * electron-updater flags for a channel switch.
+ * allowDowngrade stays false so Development → Stable waits for the next
+ * stable release (e.g. 0.5.0 > 0.5.0-dev.N) instead of installing an older
+ * stable. Development sets allowPrerelease so -dev.N builds are accepted.
+ */
+export function updaterFlagsForChannel(channel: UpdateChannel): {
+  readonly allowPrerelease: boolean
+  readonly allowDowngrade: boolean
+} {
+  return {
+    allowPrerelease: channel === 'development',
+    allowDowngrade: false,
+  }
+}
+
+/** True for CI development versions such as `0.5.0-dev.42`. */
+export function isDevelopmentBuild(version: string): boolean {
+  return /-dev\.\d+/.test(version)
+}
+
 export function parseUpdaterSettings(raw: unknown): UpdaterSettings | string {
   if (typeof raw !== 'object' || raw === null) return 'Updater settings are missing.'
-  const { autoCheck } = raw as { autoCheck?: unknown }
+  const { autoCheck, channel } = raw as { autoCheck?: unknown; channel?: unknown }
   if (typeof autoCheck !== 'boolean') return 'Automatic update checks must be on or off.'
-  return { autoCheck }
+  // Older settings files omit channel; treat as Stable.
+  if (channel === undefined) return { autoCheck, channel: 'stable' }
+  if (!isUpdateChannel(channel)) return 'Update channel must be Stable or Development.'
+  return { autoCheck, channel }
 }
 
 export function describeDisabledReason(reason: UpdaterDisableReason): string {

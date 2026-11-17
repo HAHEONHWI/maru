@@ -1,8 +1,9 @@
 import * as Dialog from '@radix-ui/react-dialog'
 import * as RadioGroup from '@radix-ui/react-radio-group'
 import * as Tabs from '@radix-ui/react-tabs'
-import { useState, useSyncExternalStore } from 'react'
+import { useEffect, useState, useSyncExternalStore } from 'react'
 import type { MaruBridge } from '../../shared/bridge'
+import { isDevelopmentBuild } from '../../shared/updater'
 import { CleanupSettings } from '../runs/CleanupSettings'
 import { WorkspacesSettings } from '../runs/WorkspacesSettings'
 import '../runs/runs.css'
@@ -88,6 +89,59 @@ function AccentPicker() {
   )
 }
 
+function AboutBuildLabel({ versions }: { versions: MaruBridge['versions'] | null }) {
+  const [appVersion, setAppVersion] = useState<string | null>(null)
+
+  useEffect(() => {
+    const api = window.maru?.updater
+    if (!api) return
+    let live = true
+    void api.get().then((snapshot) => {
+      if (live) setAppVersion(snapshot.currentVersion)
+    })
+    const stop = api.onChange((snapshot) => {
+      if (live) setAppVersion(snapshot.currentVersion)
+    })
+    return () => {
+      live = false
+      stop()
+    }
+  }, [])
+
+  const developmentBuild = appVersion !== null && isDevelopmentBuild(appVersion)
+
+  return (
+    <Group title="About">
+      <Row
+        label="Version"
+        description={
+          developmentBuild
+            ? 'Development build from the main branch feed, not a tagged release.'
+            : 'Installed desktop app version.'
+        }
+      >
+        <span className="settings-value">
+          {appVersion
+            ? developmentBuild
+              ? `${appVersion} · Development build`
+              : appVersion
+            : 'Browser preview'}
+        </span>
+      </Row>
+      <Row label="Copyright" description="MIT licensed. Holder matches LICENSE.">
+        <span className="settings-value">Geunyoung Chae (chaeyn)</span>
+      </Row>
+      <Row label="Runtime" description="Versions bundled with this desktop build.">
+        <span className="settings-value">
+          {versions
+            ? `Electron ${versions.electron} · Chrome ${versions.chrome}`
+            : 'Browser preview'}
+        </span>
+      </Row>
+    </Group>
+  )
+}
+
 function General({ versions }: { versions: MaruBridge['versions'] | null }) {
   const appearance = useSyncExternalStore(appearanceStore.subscribe, appearanceStore.get)
   return (
@@ -116,18 +170,7 @@ function General({ versions }: { versions: MaruBridge['versions'] | null }) {
       </Group>
       <ChatDefaults />
       <UpdateSettings />
-      <Group title="About">
-        <Row label="Copyright" description="MIT licensed. Holder matches LICENSE.">
-          <span className="settings-value">Geunyoung Chae (chaeyn)</span>
-        </Row>
-        <Row label="Runtime" description="Versions bundled with this desktop build.">
-          <span className="settings-value">
-            {versions
-              ? `Electron ${versions.electron} · Chrome ${versions.chrome}`
-              : 'Browser preview'}
-          </span>
-        </Row>
-      </Group>
+      <AboutBuildLabel versions={versions} />
     </>
   )
 }
