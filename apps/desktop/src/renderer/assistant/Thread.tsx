@@ -1,6 +1,7 @@
 import {
   lazy,
   Suspense,
+  useEffect,
   useLayoutEffect,
   useMemo,
   useRef,
@@ -10,17 +11,27 @@ import {
 import type { Run } from '../../shared/assistant'
 import { BriefingCard, BriefingQuietLine } from './BriefingCard'
 import type { BriefingFeedItem } from './briefingFeed'
+import { Icon } from './icons'
 import { Bubble } from './MessageBubble'
 import { SystemEvent } from './SystemEvent'
 import { ThreadContext, type MessageActions, type ThreadServices } from './thread-context'
 import type { TimelineItem } from './timeline'
+import {
+  isNearBottom,
+  reduceStick,
+  touchScrollsAway,
+  trailingUserMessageId,
+  wheelScrollsAway,
+  type StickEvent,
+  type StickState,
+} from './stickToBottom'
 import { WorkTrace } from './WorkTrace'
 
 export type ThreadItem = TimelineItem | BriefingFeedItem
 
 const Markdown = lazy(() => import('./Markdown').then((mod) => ({ default: mod.Markdown })))
 
-const STICK_THRESHOLD_PX = 96
+const initialStick: StickState = { following: true, hasNew: false }
 
 function StreamingRun({ run }: { run: Run }) {
   return (
@@ -113,6 +124,15 @@ function messageElements(root: HTMLElement): HTMLElement[] {
   return Array.from(root.querySelectorAll<HTMLElement>('[data-message-id]'))
 }
 
+function scrollToBottom(element: HTMLElement, ignoreProgrammatic: { current: boolean }) {
+  ignoreProgrammatic.current = true
+  element.scrollTop = element.scrollHeight
+  // Release after the scroll event from this write has had a chance to run.
+  requestAnimationFrame(() => {
+    ignoreProgrammatic.current = false
+  })
+}
+
 /** Mount one Thread per session (keyed by session) once its transcript is ready. */
 export function Thread({
   items,
@@ -124,8 +144,22 @@ export function Thread({
   actions?: MessageActions | null
 }) {
   const scroller = useRef<HTMLDivElement>(null)
-  const stickToBottom = useRef(true)
+  const stickRef = useRef<StickState>(initialStick)
+  const ignoreProgrammatic = useRef(false)
+  const touchStartY = useRef<number | null>(null)
+  const lastUserId = useRef<string | null>(null)
+  const seenTail = useRef(false)
+  const [stick, setStick] = useState(initialStick)
+  const applyStick = (event: StickEvent) => {
+    const next = reduceStick(stickRef.current, event)
+    if (next.following === stickRef.current.following && next.hasNew === stickRef.current.hasNew) {
+      return
+    }
+    stickRef.current = next
+    setStick(next)
+  }
   const tail = tailSignature(items)
+  const userMessageId = trailingUserMessageId(items)
   const [activeId, setActiveId] = useState<string | null>(null)
   const [announcement, setAnnouncement] = useState('')
   const ids = useMemo(
@@ -153,6 +187,7 @@ export function Thread({
           setAnnouncement('The quoted message is not in the loaded history.')
           return
         }
+        applyStick({ type: 'user-scroll-away' })
         const reduce = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
         element.scrollIntoView?.({ block: 'center', behavior: reduce ? 'auto' : 'smooth' })
         setActiveId(id)
@@ -177,6 +212,9 @@ export function Thread({
     else return
     event.preventDefault()
     if (!next) return
+    if (event.key === 'ArrowUp' || event.key === 'Home') {
+      applyStick({ type: 'user-scroll-away' })
+    }
     setActiveId(next.dataset.messageId ?? null)
     next.focus()
     next.scrollIntoView?.({ block: 'nearest' })
@@ -186,21 +224,104 @@ export function Thread({
     const element = scroller.current
     if (!element) return
     const divider = element.querySelector<HTMLElement>('[data-divider="new"]')
-    if (divider) element.scrollTop = Math.max(0, divider.offsetTop - element.clientHeight / 3)
-    else element.scrollTop = element.scrollHeight
-    stickToBottom.current = !divider
+    if (divider) {
+      ignoreProgrammatic.current = true
+      element.scrollTop = Math.max(0, divider.offsetTop - element.clientHeight / 3)
+      requestAnimationFrame(() => {
+        ignoreProgrammatic.current = false
+      })
+      applyStick({ type: 'opened', pinToNewDivider: true })
+    } else {
+      scrollToBottom(element, ignoreProgrammatic)
+      applyStick({ type: 'opened', pinToNewDivider: false })
+    }
+    lastUserId.current = trailingUserMessageId(items)
+    // Mount once per Thread instance (session key remounts the component).
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
   useLayoutEffect(() => {
+    if (userMessageId && userMessageId !== lastUserId.current) {
+      lastUserId.current = userMessageId
+      applyStick({ type: 'user-sent' })
+      const element = scroller.current
+      if (element) scrollToBottom(element, ignoreProgrammatic)
+      return
+    }
+    lastUserId.current = userMessageId
+  }, [userMessageId])
+
+  useLayoutEffect(() => {
     const element = scroller.current
-    if (element && stickToBottom.current) element.scrollTop = element.scrollHeight
+    if (!element) return
+    if (!seenTail.current) {
+      seenTail.current = true
+      return
+    }
+    if (stickRef.current.following) {
+      scrollToBottom(element, ignoreProgrammatic)
+    } else {
+      applyStick({ type: 'content-grew' })
+    }
   }, [tail])
+
+  useEffect(() => {
+    const element = scroller.current
+    if (!element) return
+
+    const pauseAway = () => applyStick({ type: 'user-scroll-away' })
+
+    const onWheel = (event: WheelEvent) => {
+      if (wheelScrollsAway(event.deltaY)) pauseAway()
+    }
+    const onTouchStart = (event: TouchEvent) => {
+      touchStartY.current = event.touches[0]?.clientY ?? null
+    }
+    const onTouchMove = (event: TouchEvent) => {
+      const start = touchStartY.current
+      const current = event.touches[0]?.clientY
+      if (start == null || current == null) return
+      if (touchScrollsAway(current - start)) pauseAway()
+    }
+    const onTouchEnd = () => {
+      touchStartY.current = null
+    }
+    const onKey = (event: globalThis.KeyboardEvent) => {
+      if (!element.contains(event.target as Node)) return
+      if (event.key === 'PageUp' || event.key === 'Home') pauseAway()
+    }
+
+    element.addEventListener('wheel', onWheel, { passive: true })
+    element.addEventListener('touchstart', onTouchStart, { passive: true })
+    element.addEventListener('touchmove', onTouchMove, { passive: true })
+    element.addEventListener('touchend', onTouchEnd)
+    element.addEventListener('keydown', onKey)
+    return () => {
+      element.removeEventListener('wheel', onWheel)
+      element.removeEventListener('touchstart', onTouchStart)
+      element.removeEventListener('touchmove', onTouchMove)
+      element.removeEventListener('touchend', onTouchEnd)
+      element.removeEventListener('keydown', onKey)
+    }
+  }, [])
 
   const onScroll = () => {
     const element = scroller.current
-    if (!element) return
-    stickToBottom.current =
-      element.scrollHeight - element.scrollTop - element.clientHeight < STICK_THRESHOLD_PX
+    if (!element || ignoreProgrammatic.current) return
+    applyStick({
+      type: 'near-bottom-changed',
+      near: isNearBottom({
+        scrollTop: element.scrollTop,
+        scrollHeight: element.scrollHeight,
+        clientHeight: element.clientHeight,
+      }),
+    })
+  }
+
+  const jumpToLatest = () => {
+    applyStick({ type: 'jump-to-latest' })
+    const element = scroller.current
+    if (element) scrollToBottom(element, ignoreProgrammatic)
   }
 
   return (
@@ -224,6 +345,19 @@ export function Thread({
             />
           ))}
         </div>
+        {!stick.following && (
+          <button
+            type="button"
+            className="jump-to-latest"
+            data-has-new={stick.hasNew || undefined}
+            onClick={jumpToLatest}
+          >
+            <Icon name="chevronDown" size={14} />
+            Jump to latest
+            {stick.hasNew && <span className="jump-to-latest-dot" aria-hidden="true" />}
+            {stick.hasNew && <span className="sr-only">New messages</span>}
+          </button>
+        )}
         <p className="sr-only" role="status">
           {announcement}
         </p>
