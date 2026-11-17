@@ -36,12 +36,7 @@ const EXEC_COMPLETED_RE = /^Exec completed\b/i
 const CLI_RESUME_PREFIX = 'OpenClaw resumed this CLI session after prompt content changed.'
 
 export type SystemEventKind =
-  | 'background-task'
-  | 'routine'
-  | 'inter-session'
-  | 'subagent'
-  | 'session-resume'
-  | 'internal'
+  'background-task' | 'routine' | 'inter-session' | 'subagent' | 'session-resume' | 'internal'
 
 export type SystemEvent = {
   kind: SystemEventKind
@@ -197,7 +192,9 @@ export function readSystemEvent(message: Message): SystemEvent | null {
   return fromTextMarkers(message)
 }
 
-export function systemEventIcon(kind: SystemEventKind): 'bolt' | 'clock' | 'chat' | 'subagents' | 'retry' | 'alert' {
+export function systemEventIcon(
+  kind: SystemEventKind,
+): 'bolt' | 'clock' | 'chat' | 'subagents' | 'retry' | 'alert' {
   switch (kind) {
     case 'background-task':
       return 'bolt'

@@ -13,10 +13,11 @@ import { systemEventIcon } from './sysEvents'
 export function SystemEvent({ event }: { event: SystemEventModel }) {
   const agents = useAssistantState().index.agents
   const sourceAgentId = event.sourceAgentId
-  const sourceAgent = sourceAgentId
-    ? agents.find((agent) => agent.id === sourceAgentId)
-    : undefined
-  const appearance = useResolvedAppearance(sourceAgentId ?? '', sourceAgent?.name ?? sourceAgentId ?? '')
+  const sourceAgent = sourceAgentId ? agents.find((agent) => agent.id === sourceAgentId) : undefined
+  const appearance = useResolvedAppearance(
+    sourceAgentId ?? '',
+    sourceAgent?.name ?? sourceAgentId ?? '',
+  )
   const showAvatar = event.kind === 'inter-session' && !!sourceAgentId
   const label =
     event.kind === 'inter-session' && sourceAgentId
