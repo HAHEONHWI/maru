@@ -34,5 +34,13 @@ export default defineConfig({
   preload: {},
   renderer: {
     plugins: [react()],
+    resolve: {
+      alias: [
+        {
+          find: /^@chaeyn\/maru-jobs$/,
+          replacement: resolve(__dirname, '../../packages/maru-jobs/src/index.ts'),
+        },
+      ],
+    },
   },
 })

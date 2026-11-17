@@ -6,17 +6,17 @@ import type { Agent, Routine } from '../../shared/assistant'
 import { ApprovalsBadge, ApprovalsSection } from '../approvals'
 import { useApprovals } from '../approvals/useApprovals'
 import '../runs/runs.css'
-import { ActivityRuns } from './ActivityRuns'
 import { useResolvedAppearance } from './agentAppearance'
 import { AgentAvatar } from './Avatar'
 import { useAssistant, useAssistantState, useNow, usePortalContainer } from './context'
 import { EditAgentDialog } from './EditAgentDialog'
 import { formatNextRun, STATUS_LABELS } from './format'
 import { Icon } from './icons'
+import { JobsPanel } from './JobsPanel'
 import {
+  normalizeRailTab,
   selectCurrentAgent,
   selectRecentSubagents,
-  selectRuns,
   type AssistantState,
   type RailTab,
 } from './store'
@@ -25,22 +25,20 @@ import { PanelResizeHandle } from './PanelResizeHandle'
 import { SubagentList } from './Subagents'
 import { SubagentsPanel } from './SubagentsPanel'
 import { IconButton } from './ui'
+import { rosterJobSubtitle } from './jobRoster'
+import { useJobs } from './useJobs'
 
-const RunsPanel = lazy(() =>
-  import('../runs/RunsPanel').then((mod) => ({ default: mod.RunsPanel })),
-)
 const MemoryPanel = lazy(() =>
   import('./MemoryPanel').then((mod) => ({ default: mod.MemoryPanel })),
 )
 
 const TABS: { id: RailTab; label: string }[] = [
-  { id: 'activity', label: 'Activity' },
-  { id: 'runs', label: 'Runs' },
+  { id: 'jobs', label: 'Jobs' },
   { id: 'memory', label: 'Memory' },
 ]
 
 function isRailTab(value: string): value is RailTab {
-  return TABS.some((tab) => tab.id === value)
+  return value === 'jobs' || value === 'memory' || value === 'activity' || value === 'runs'
 }
 
 const RECENT_SUBAGENTS = 6
@@ -218,7 +216,7 @@ function Approvals() {
   return <ApprovalsCard />
 }
 
-function Activity({
+function JobsRail({
   state,
   agentId,
   now,
@@ -227,22 +225,13 @@ function Activity({
   agentId: string | null
   now: number
 }) {
-  const { store } = useAssistant()
-  const chatRuns = selectRuns(state, agentId)
   const subagents = selectRecentSubagents(state, agentId).slice(0, RECENT_SUBAGENTS)
-  const sessions = new Map(state.index.sessions.map((session) => [session.key, session]))
   const routines = state.index.routines
     .filter((routine) => agentId === null || routine.agentId === agentId)
     .sort((a, b) => (a.nextRunAt ?? Infinity) - (b.nextRunAt ?? Infinity))
   return (
     <div className="rail-cards">
-      <ActivityRuns
-        agents={state.index.agents}
-        chatRuns={chatRuns}
-        sessions={sessions}
-        now={now}
-        onOpenChat={(sessionKey) => store.dispatch({ type: 'select-session', sessionKey })}
-      />
+      <JobsPanel state={state} agentId={agentId} now={now} />
       {subagents.length > 0 && (
         <section className="rail-card" aria-labelledby="rail-subagents">
           <h3 className="rail-card-title" id="rail-subagents">
@@ -273,6 +262,9 @@ function Activity({
 function RailAgentHeader({ agent }: { agent: Agent }) {
   const appearance = useResolvedAppearance(agent.id, agent.name)
   const [editing, setEditing] = useState(false)
+  const sessionKey = null
+  const snapshot = useJobs(agent.id, sessionKey)
+  const jobLine = snapshot ? rosterJobSubtitle(snapshot.jobs) : null
   return (
     <>
       <AgentAvatar id={agent.id} name={agent.name} size="lg" />
@@ -280,7 +272,7 @@ function RailAgentHeader({ agent }: { agent: Agent }) {
         <h2 className="rail-title">{appearance.displayName}</h2>
         <p className="rail-subtitle" data-status={agent.status}>
           <span className="status-dot" data-status={agent.status} />
-          {STATUS_LABELS[agent.status]}
+          {jobLine ?? STATUS_LABELS[agent.status]}
         </p>
       </div>
       <IconButton
@@ -323,7 +315,7 @@ export function RightRail({
   const briefings = state.view?.kind === 'briefings'
 
   const open = state.rail.open
-  const tab = isRailTab(state.rail.tab) ? state.rail.tab : 'activity'
+  const tab = normalizeRailTab(isRailTab(state.rail.tab) ? state.rail.tab : 'jobs')
   const tabIndex = Math.max(
     0,
     TABS.findIndex((candidate) => candidate.id === tab),
@@ -333,12 +325,12 @@ export function RightRail({
   return (
     <aside
       className="right-rail"
-      aria-label="Agent activity"
+      aria-label="Agent jobs"
       aria-hidden={!open}
       inert={!open ? true : undefined}
     >
       <PanelResizeHandle
-        label="Resize activity panel"
+        label="Resize jobs panel"
         edge="start"
         value={width}
         min={widthMin}
@@ -357,12 +349,12 @@ export function RightRail({
               <Icon name={briefings ? 'inbox' : 'bolt'} size={22} />
             </span>
             <div className="rail-header-text">
-              <h2 className="rail-title">{briefings ? 'Briefings' : 'Activity'}</h2>
+              <h2 className="rail-title">{briefings ? 'Briefings' : 'Jobs'}</h2>
             </div>
           </>
         )}
         <IconButton
-          label="Close activity"
+          label="Close jobs"
           icon="close"
           iconSize={16}
           onClick={() => store.dispatch({ type: 'rail-open', open: false })}
@@ -377,12 +369,12 @@ export function RightRail({
           className="rail-tabs"
           value={tab}
           onValueChange={(next) =>
-            isRailTab(next) && store.dispatch({ type: 'rail-tab', tab: next })
+            isRailTab(next) && store.dispatch({ type: 'rail-tab', tab: normalizeRailTab(next) })
           }
         >
           <Tabs.List
             className="tabs"
-            aria-label="Activity, runs, and memory"
+            aria-label="Jobs and memory"
             style={
               {
                 '--tab-count': TABS.length,
@@ -393,17 +385,12 @@ export function RightRail({
             {TABS.map((candidate) => (
               <Tabs.Trigger key={candidate.id} value={candidate.id} className="tab">
                 {candidate.label}
-                {candidate.id === 'activity' && hasApprovals && <ApprovalsBadge />}
+                {candidate.id === 'jobs' && hasApprovals && <ApprovalsBadge />}
               </Tabs.Trigger>
             ))}
           </Tabs.List>
-          <Tabs.Content value="activity" className="rail-scroll">
-            <Activity state={state} agentId={agent?.id ?? null} now={now} />
-          </Tabs.Content>
-          <Tabs.Content value="runs" className="rail-scroll">
-            <Suspense fallback={<p className="runs-note">Loading runs…</p>}>
-              <RunsPanel />
-            </Suspense>
+          <Tabs.Content value="jobs" className="rail-scroll">
+            <JobsRail state={state} agentId={agent?.id ?? null} now={now} />
           </Tabs.Content>
           <Tabs.Content value="memory" className="rail-scroll">
             <Suspense fallback={<p className="runs-note">Loading memory…</p>}>

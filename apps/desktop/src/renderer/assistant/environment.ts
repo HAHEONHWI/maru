@@ -2,6 +2,7 @@ import type { AgentAppearanceApi } from '../../shared/agent-appearance'
 import type { AssistantApi } from '../../shared/assistant'
 import type { MaruBridge } from '../../shared/bridge'
 import type { ConnectionApi } from '../../shared/connection'
+import type { JobsApi } from '../../shared/jobs'
 import type { MemoryApi } from '../../shared/memory'
 import type { ModelAccountsApi } from '../../shared/model-accounts'
 import {
@@ -20,6 +21,7 @@ export type ResolvedEnvironment = {
   /** Gateway connection settings live in the main process, so the browser preview has none. */
   connection: ConnectionApi | null
   memory: MemoryApi | null
+  jobs: JobsApi | null
   modelAccounts: ModelAccountsApi | null
   agentAppearance: AgentAppearanceApi
   workspaceLayout: WorkspaceLayoutApi
@@ -61,13 +63,23 @@ export async function resolveEnvironment(): Promise<ResolvedEnvironment> {
       hasApprovals,
       connection: bridge.connection,
       memory: bridge.memory,
+      jobs: bridge.jobs,
       modelAccounts: bridge.modelAccounts,
       agentAppearance: bridge.agentAppearance,
       workspaceLayout: bridge.workspaceLayout,
     }
   }
-  const [{ createFakeAssistant }, { createFakeMemory }, { createFakeModelAccounts }] =
-    await Promise.all([import('./fake'), import('./fakeMemory'), import('./fakeModelAccounts')])
+  const [
+    { createFakeAssistant },
+    { createFakeMemory },
+    { createFakeJobs },
+    { createFakeModelAccounts },
+  ] = await Promise.all([
+    import('./fake'),
+    import('./fakeMemory'),
+    import('./fakeJobs'),
+    import('./fakeModelAccounts'),
+  ])
   const agentAppearance = createFakeAgentAppearanceApi()
   agentAppearanceStore.use(agentAppearance)
   return {
@@ -77,6 +89,7 @@ export async function resolveEnvironment(): Promise<ResolvedEnvironment> {
     hasApprovals,
     connection: null,
     memory: createFakeMemory(),
+    jobs: createFakeJobs(),
     modelAccounts: createFakeModelAccounts(),
     agentAppearance,
     workspaceLayout: createFakeWorkspaceLayoutApi(),

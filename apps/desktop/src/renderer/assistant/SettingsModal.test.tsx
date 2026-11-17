@@ -107,6 +107,7 @@ async function renderSettings(
         hasApprovals: false,
         connection: null,
         memory: null,
+        jobs: null,
         modelAccounts: null,
         workspaceLayout: null,
       }}

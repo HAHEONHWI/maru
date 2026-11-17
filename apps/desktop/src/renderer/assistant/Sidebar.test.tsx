@@ -98,6 +98,7 @@ async function renderSidebar(width = 272) {
         hasApprovals: false,
         connection: null,
         memory: null,
+        jobs: null,
         workspaceLayout: null,
         modelAccounts: null,
       }}

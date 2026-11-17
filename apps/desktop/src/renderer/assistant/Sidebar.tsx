@@ -16,6 +16,7 @@ import { loadPinnedAgents, pinAgent, subscribePinnedAgents, unpinAgent } from '.
 import { PanelResizeHandle } from './PanelResizeHandle'
 import { selectAgents, selectBriefingUnread } from './store'
 import { Hint } from './ui'
+import { useJobSubtitles } from './useJobSubtitles'
 
 export type SettingsSection =
   'general' | 'connection' | 'models' | 'briefings' | 'workspaces' | 'cleanup' | 'usage'
@@ -257,6 +258,7 @@ function PinnedTile({
   agent,
   selected,
   connection,
+  subtitle,
   onSelect,
   onEdit,
   onDelete,
@@ -264,14 +266,16 @@ function PinnedTile({
   agent: Agent
   selected: boolean
   connection: ConnectionState
+  subtitle: string | null
   onSelect(): void
   onEdit(): void
   onDelete(): void
 }) {
   const appearance = useResolvedAppearance(agent.id, agent.name)
+  const line = subtitle ?? agent.title
   const hover =
     agent.activity ??
-    (agent.title ? `${STATUS_LABELS[agent.status]} · ${agent.title}` : STATUS_LABELS[agent.status])
+    (line ? `${STATUS_LABELS[agent.status]} · ${line}` : STATUS_LABELS[agent.status])
 
   return (
     <BotMenu
@@ -296,7 +300,7 @@ function PinnedTile({
             <CountBadge count={agent.unread} label="unread" />
           </span>
           <span className="agent-tile-name">{appearance.displayName}</span>
-          {agent.title && <span className="agent-tile-title">{agent.title}</span>}
+          {line && <span className="agent-tile-title">{line}</span>}
         </button>
       </Hint>
     </BotMenu>
@@ -308,6 +312,7 @@ function UnpinnedRow({
   selected,
   connection,
   collapsed,
+  subtitle,
   onSelect,
   onEdit,
   onDelete,
@@ -316,14 +321,16 @@ function UnpinnedRow({
   selected: boolean
   connection: ConnectionState
   collapsed: boolean
+  subtitle: string | null
   onSelect(): void
   onEdit(): void
   onDelete(): void
 }) {
   const appearance = useResolvedAppearance(agent.id, agent.name)
+  const line = subtitle ?? agent.title
   const hover =
     agent.activity ??
-    (agent.title ? `${STATUS_LABELS[agent.status]} · ${agent.title}` : STATUS_LABELS[agent.status])
+    (line ? `${STATUS_LABELS[agent.status]} · ${line}` : STATUS_LABELS[agent.status])
 
   return (
     <BotMenu
@@ -350,7 +357,7 @@ function UnpinnedRow({
           {!collapsed && (
             <span className="bot-row-text">
               <span className="bot-row-name">{appearance.displayName}</span>
-              {agent.title && <span className="bot-row-title">{agent.title}</span>}
+              {line && <span className="bot-row-title">{line}</span>}
             </span>
           )}
         </button>
@@ -420,6 +427,8 @@ export function Sidebar({
   const { store } = useAssistant()
   const state = useAssistantState()
   const agents = useMemo(() => selectAgents(state), [state])
+  const agentIds = useMemo(() => agents.map((agent) => agent.id), [agents])
+  const jobSubtitles = useJobSubtitles(agentIds)
   const briefingUnread = selectBriefingUnread(state)
   const view = state.view
   const connection = state.index.connection
@@ -483,6 +492,7 @@ export function Sidebar({
                 agent={agent}
                 selected={view?.kind === 'agent' && view.agentId === agent.id}
                 connection={connection}
+                subtitle={jobSubtitles.get(agent.id) ?? null}
                 onSelect={() => store.dispatch({ type: 'select-agent', agentId: agent.id })}
                 onEdit={() => setEditing(agent)}
                 onDelete={() => setDeleting(agent)}
@@ -500,6 +510,7 @@ export function Sidebar({
                   selected={view?.kind === 'agent' && view.agentId === agent.id}
                   connection={connection}
                   collapsed={collapsed}
+                  subtitle={jobSubtitles.get(agent.id) ?? null}
                   onSelect={() => store.dispatch({ type: 'select-agent', agentId: agent.id })}
                   onEdit={() => setEditing(agent)}
                   onDelete={() => setDeleting(agent)}

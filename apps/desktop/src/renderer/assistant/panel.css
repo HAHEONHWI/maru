@@ -4586,3 +4586,101 @@ html[data-accent-ink='dark'] .send-button:not([data-variant='stop']):not(:disabl
 .form-actions ~ .settings-group {
   margin-top: var(--space-6);
 }
+
+/* Orchestrated jobs (spec 0021) */
+.job-cards {
+  padding: var(--space-3) var(--space-4) 0;
+}
+
+.job-card-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.job-card {
+  padding: var(--space-3);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+}
+
+.job-card-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+
+.job-card-title {
+  color: var(--text);
+  font-size: var(--text-md);
+  font-weight: 500;
+}
+
+.job-card-elapsed {
+  color: var(--text-faint);
+  font-size: var(--text-xs);
+  font-variant-numeric: tabular-nums;
+}
+
+.job-card-meta {
+  margin: var(--space-1) 0 0;
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+}
+
+.job-card-progress {
+  color: var(--text-faint);
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+}
+
+.job-card-actions,
+.job-row-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin-top: var(--space-2);
+}
+
+.job-card-log {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  color: var(--text-faint);
+  font-size: var(--text-xs);
+}
+
+.job-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+  margin: 0 0 var(--space-3);
+}
+
+.job-filter {
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-muted);
+  font-size: var(--text-xs);
+  padding: 2px 8px;
+  cursor: pointer;
+}
+
+.job-filter[aria-pressed='true'] {
+  background: var(--selected);
+  color: var(--text);
+  border-color: var(--border-strong);
+}
+
+.jobs-panel .runs-toolbar {
+  margin-bottom: var(--space-3);
+}

@@ -10,6 +10,8 @@ import { PAIRING_TITLE, scopeUpgradeSummary, statusSummary } from './connection'
 import { ProblemDetail } from './ProblemDetail'
 import { useAssistant, useAssistantState, useNow } from './context'
 import { Icon } from './icons'
+import { JobCards } from './JobCards'
+import { jobFinishedEvents } from './jobEvents'
 import { MessageQueue } from './MessageQueue'
 import { messageQueueStore } from './messageQueueModel'
 import type { MessageActions } from './thread-context'
@@ -26,6 +28,7 @@ import {
 } from './store'
 import { Thread } from './Thread'
 import { PairingHint } from './Pairing'
+import { useJobs } from './useJobs'
 import { subagentCountLabel } from './work'
 
 function ConnectionBanner({
@@ -187,7 +190,7 @@ function SubagentChip({ count }: { count: number }) {
       className="subagent-chip"
       onClick={() => {
         store.dispatch({ type: 'rail-open', open: true })
-        store.dispatch({ type: 'rail-tab', tab: 'activity' })
+        store.dispatch({ type: 'rail-tab', tab: 'jobs' })
       }}
     >
       <Icon name="subagents" size={14} />
@@ -219,6 +222,11 @@ export function Conversation({ onOpenConnection }: { onOpenConnection(): void })
   const sessionReactions = openKey ? state.reactions[openKey] : undefined
   const wasRunning = useRef(running)
   const suppressAutoDispatch = useRef(new Set<string>())
+  const jobsSnapshot = useJobs(agent?.id ?? null, openKey)
+  const jobNow = useNow(
+    true,
+    jobsSnapshot?.jobs.some((job) => job.status === 'running') ? 1000 : 30_000,
+  )
   const targets = useMemo(
     () => messageTargets(messages ?? [], running || !connected),
     [messages, running, connected],
@@ -233,6 +241,13 @@ export function Conversation({ onOpenConnection }: { onOpenConnection(): void })
     const next = messageQueueStore.takeNext(sessionKey)
     if (next) void store.send(next.text, next.files, sessionKey)
   }, [openKey, running, store])
+
+  useEffect(() => {
+    if (!agent || !jobsSnapshot) return
+    const events = jobFinishedEvents(agent.id, jobsSnapshot.jobs)
+    if (events.length === 0) return
+    store.dispatch({ type: 'local-events', events })
+  }, [agent, jobsSnapshot, store])
 
   const actions = useMemo<MessageActions | null>(() => {
     if (!openKey) return null
@@ -351,6 +366,9 @@ export function Conversation({ onOpenConnection }: { onOpenConnection(): void })
         }}
       />
       {body}
+      {agent && jobsSnapshot && jobsSnapshot.jobs.length > 0 && (
+        <JobCards jobs={jobsSnapshot.jobs} agentId={agent.id} now={jobNow} />
+      )}
       {showComposer && (
         <div className="composer-dock">
           {runningSubagents > 0 && <SubagentChip count={runningSubagents} />}
