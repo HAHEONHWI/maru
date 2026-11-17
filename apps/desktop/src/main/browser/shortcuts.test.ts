@@ -13,9 +13,12 @@ function key(partial: Partial<ShortcutInput> & Pick<ShortcutInput, 'key' | 'code
 }
 
 describe('matchBrowserAppShortcut', () => {
-  it('matches macOS palette, address, zoom, and bot shortcuts', () => {
+  it('matches macOS palette, new-tab, address, zoom, and bot shortcuts', () => {
     expect(matchBrowserAppShortcut(key({ key: 'k', code: 'KeyK', meta: true }), 'darwin')).toBe(
       'palette',
+    )
+    expect(matchBrowserAppShortcut(key({ key: 't', code: 'KeyT', meta: true }), 'darwin')).toBe(
+      'new-tab',
     )
     expect(matchBrowserAppShortcut(key({ key: 'l', code: 'KeyL', meta: true }), 'darwin')).toBe(
       'address',
@@ -43,9 +46,12 @@ describe('matchBrowserAppShortcut', () => {
     ).toBe('move-left')
   })
 
-  it('uses Ctrl on Linux for palette and Ctrl+Shift for pane keys', () => {
+  it('uses Ctrl on Linux for palette and new-tab, Ctrl+Shift for other pane keys', () => {
     expect(matchBrowserAppShortcut(key({ key: 'k', code: 'KeyK', control: true }), 'linux')).toBe(
       'palette',
+    )
+    expect(matchBrowserAppShortcut(key({ key: 't', code: 'KeyT', control: true }), 'linux')).toBe(
+      'new-tab',
     )
     expect(
       matchBrowserAppShortcut(key({ key: 'l', code: 'KeyL', control: true, shift: true }), 'linux'),

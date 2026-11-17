@@ -296,7 +296,7 @@ Durations and easings for the CSS-first motion system ([spec 0010](docs/specs/00
 
 ### M2 workspace
 
-[Spec 0013](docs/specs/0013-m2-workspace-shell.md). Mock shots are in [`docs/design/m2/`](docs/design/m2/). The Layout table above reflects the tiled workspace and rail tabs from #114. Keyboard split, focus, move, maximize, and close are in (#115 / #138); guest shortcut relay in (#140). Layout restore (#116) writes `workspace-layout.json` in main. Terminal and run panes reopen after a restart (#117): tmux reattach with scrollback, runs watching, ended shells with New terminal, unreachable locations reconnecting without blocking other panes. Browser panes mount in the workspace (#119) and restore their last URL and zoom with the layout. Palette workspace actions are in (#121 / #145). Pop-out windows (#144 / #146): any pane can leave the tree into its own main-owned `BrowserWindow` and dock back (close docks; header Close ends the pane). Links from chat and terminals open in a browser pane (#120).
+[Spec 0013](docs/specs/0013-m2-workspace-shell.md). Mock shots are in [`docs/design/m2/`](docs/design/m2/). The Layout table above reflects the tiled workspace and rail tabs from #114. Keyboard split, focus, move, maximize, and close are in (#115 / #138); guest shortcut relay in (#140); New Tab / Close Tab on the application menu in (#191). Layout restore (#116) writes `workspace-layout.json` in main. Terminal and run panes reopen after a restart (#117): tmux reattach with scrollback, runs watching, ended shells with New terminal, unreachable locations reconnecting without blocking other panes. Browser panes mount in the workspace (#119) and restore their last URL and zoom with the layout. Palette workspace actions are in (#121 / #145). Pop-out windows (#144 / #146): any pane can leave the tree into its own main-owned `BrowserWindow` and dock back (close docks; header Close ends the pane). Links from chat and terminals open in a browser pane (#120).
 
 | Region | Change |
 | --- | --- |
@@ -304,15 +304,16 @@ Durations and easings for the CSS-first motion system ([spec 0010](docs/specs/00
 | Sidebar | Unchanged. Opening a chat fills the focused (or last focused) chat pane. ⌘1–⌘8 open the bots in sidebar order. |
 | Workspace | Fills the space between sidebar and rail. Holds a split tree of panes ([ADR 0010](docs/adr/0010-tiled-pane-layout.md)): chat, terminal, run, and browser. Links from chat and terminals open in a browser pane (#120); ⇧-click and "Open in Aside" use the system browser. One thing per pane, no tab strips. Default is one chat pane. Panes are at least `--pane-min-width` × `--pane-min-height`; maximize or a too-small window fills with the focused pane. The chat pane keeps the `--column-width` cap inside its pane. After quit or crash, the last tree, sizes, focus, maximize, browser URL/zoom, main window bounds, and popped-out windows come back from `workspace-layout.json`; terminal and run panes reattach or show ended/reconnecting states. A corrupt or newer file falls back to the default layout with a one-line notice. |
 | Right rail | Lists only: **Activity** (runs, subagents, approvals, Upcoming), **Runs**, **Memory**. Terminals and runs open in panes. Library is in the chat pane header. |
-| Command palette | Workspace (split, focus, move, maximize, pop out, dock back, close, reset layout), Open (new chat/terminal/run, open run or URL in pane), and Settings (sections, theme, show test sessions, clear browsing history) next to bots and chats. Actions register through a small palette action registry. |
+| Command palette | Workspace (new tab, split, focus, move, maximize, pop out, dock back, close, reset layout), Open (new chat/terminal/run, open run or URL in pane), and Settings (sections, theme, show test sessions, clear browsing history) next to bots and chats. Actions register through a small palette action registry. |
 | Windows | Any pane can pop out into its own window and dock back. A popped-out window holds one pane; its header is the drag region (Dock back replaces Pop out; Maximize is hidden). Closing the window or ⌘W docks back. Terminals and runs remount and reattach (runs watching); a browser pane reloads its URL and zoom in the shared partition. Popped-out windows restore with their bounds. Main window bounds restore with the layout. |
 
 #### Pane keyboard (M2)
 
-Shortcuts use ⌘ on macOS. On Linux and Windows, letter and Enter chords use Ctrl+Shift so Ctrl+D, Ctrl+W, and Ctrl+F still reach the shell. Arrow focus/move use Ctrl+Alt so focus and move stay distinct. The palette stays Ctrl+K / ⌘K.
+Shortcuts use ⌘ on macOS. On Linux and Windows, most letter and Enter chords use Ctrl+Shift so Ctrl+D, Ctrl+W, and Ctrl+F still reach the shell. New tab is Ctrl+T (like a browser). Arrow focus/move use Ctrl+Alt so focus and move stay distinct. The palette stays Ctrl+K / ⌘K. File → New Tab and File → Close Tab register the same chords as application-menu accelerators so a focused browser guest cannot swallow them (#191).
 
 | Action                                 | macOS       | Linux / Windows                 |
 | -------------------------------------- | ----------- | ------------------------------- |
+| New tab (pane picker)                  | ⌘T          | Ctrl+T                          |
 | Split right / split down               | ⌘D / ⌘⇧D    | Ctrl+Shift+D / Ctrl+Alt+Shift+D |
 | Focus neighbor pane                    | ⌘⌥ + arrow  | Ctrl+Alt + arrow                |
 | Move focused pane (swap with neighbor) | ⌘⌥⇧ + arrow | Ctrl+Alt+Shift + arrow          |
@@ -321,7 +322,7 @@ Shortcuts use ⌘ on macOS. On Linux and Windows, letter and Enter chords use Ct
 | Close focused pane                     | ⌘W          | Ctrl+Shift+W                    |
 | Focus sidebar / workspace / rail       | F6          | F6                              |
 
-The workspace is a `group` labelled "Workspace" and lists these chords in `aria-keyshortcuts`. Each pane is a `region` labelled with its kind, title, and (for terminals and runs) location. Focus changes are not live-announced; the region title is. Maximize and Close icon buttons show the shortcut in their tooltip. Shortcuts do not run while a dialog or the palette has focus.
+The workspace is a `group` labelled "Workspace" and lists these chords in `aria-keyshortcuts`. Each pane is a `region` labelled with its kind, title, and (for terminals and runs) location. Focus changes are not live-announced; the region title is. Maximize and Close icon buttons show the shortcut in their tooltip. Shortcuts do not run while a dialog or the palette has focus. New tab opens a New pane picker (Chat, New terminal, Open run, Open URL) focused on the first option; arrow keys move between options.
 
 ## Components
 
