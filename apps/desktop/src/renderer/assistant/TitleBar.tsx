@@ -1,18 +1,34 @@
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu'
-import { useMemo } from 'react'
+import { useMemo, useSyncExternalStore } from 'react'
 import type { Agent } from '../../shared/assistant'
 import { useResolvedAppearance } from './agentAppearance'
 import { AgentAvatar } from './Avatar'
 import { shortcutLabel, useAssistant, useAssistantState, usePortalContainer } from './context'
 import { STATUS_LABELS } from './format'
+import { getBotGroup, loadBotGroups, subscribeBotGroups } from './groups'
 import { Icon } from './icons'
 import { selectCurrentAgent, type AssistantState } from './store'
 import { IconButton } from './ui'
 
 function ContextChip({ state, agent }: { state: AssistantState; agent: Agent | null }) {
   const appearance = useResolvedAppearance(agent?.id ?? '', agent?.name ?? '')
+  useSyncExternalStore(subscribeBotGroups, loadBotGroups, loadBotGroups)
   const view = state.view
   if (!view) return null
+
+  if (view.kind === 'group') {
+    const group = getBotGroup(view.groupId)
+    const name = group?.name ?? 'Group'
+    return (
+      <div className="context-chip" data-static="true" aria-label={`${name}, group`}>
+        <span className="context-chip-name">{name}</span>
+        <span className="context-chip-sep" aria-hidden="true">
+          ·
+        </span>
+        <span className="context-chip-session">Group</span>
+      </div>
+    )
+  }
 
   const briefings = view.kind === 'briefings'
   const agentName = agent ? appearance.displayName : 'Agent'

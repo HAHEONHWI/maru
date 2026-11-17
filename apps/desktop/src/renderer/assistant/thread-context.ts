@@ -6,6 +6,8 @@ import type { SessionReactions } from './reactions'
 /** What a conversation lets its messages do. Threads without it (subagents) only copy. */
 export type MessageActions = {
   senderName(message: Message): string
+  /** Group chats: bot id that should appear on an attributed assistant bubble. */
+  speakerAgentId?(message: Message): string | null
   reply(message: Message): void
   edit(message: Message): void
   regenerate(message: Message): void

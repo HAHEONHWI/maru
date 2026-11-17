@@ -1,3 +1,10 @@
+import type {
+  AgentToAgentPolicyResult,
+  CreateGroupSessionInput,
+  CreateGroupSessionResult,
+  DeleteGroupSessionResult,
+  EnableAgentToAgentResult,
+} from './groups'
 import type { ConnectionProblem } from './problems'
 import type {
   ControlsTarget,
@@ -290,6 +297,25 @@ export interface AssistantApi {
    * Refuses the default bot; the UI also blocks delete without confirmation.
    */
   deleteAgent(agentId: string): Promise<DeleteAgentResult>
+  /**
+   * Creates a Gateway session for a bot group (`sessions.create` with label).
+   * Member lists stay in Maru local metadata (spec 0018 phase 3).
+   */
+  createGroupSession(input: CreateGroupSessionInput): Promise<CreateGroupSessionResult>
+  /** Deletes a group session via `sessions.delete` after local confirm. */
+  deleteGroupSession(sessionKey: string): Promise<DeleteGroupSessionResult>
+  /** Renames a session label (`sessions.patch`) — used when renaming a group. */
+  setSessionLabel(
+    sessionKey: string,
+    label: string,
+  ): Promise<{ ok: true } | { ok: false; error: string }>
+  /** Reads `tools.agentToAgent` from Gateway `config.get` (defaults enabled). */
+  agentToAgentPolicy(): Promise<AgentToAgentPolicyResult>
+  /**
+   * Enables cross-agent messaging with `config.patch` after an explicit UI confirm.
+   * Never called without that dialog.
+   */
+  enableAgentToAgent(): Promise<EnableAgentToAgentResult>
   /** Retries a full-scope connect while running on approved scopes (scope upgrade). */
   requestScopeUpgrade(): Promise<void>
   subscribe(listener: (push: AssistantPush) => void): () => void
@@ -310,6 +336,11 @@ export const ASSISTANT_CHANNELS = {
   runRoutine: 'assistant:run-routine',
   openRoutineSession: 'assistant:open-routine-session',
   deleteAgent: 'assistant:delete-agent',
+  createGroupSession: 'assistant:create-group-session',
+  deleteGroupSession: 'assistant:delete-group-session',
+  setSessionLabel: 'assistant:set-session-label',
+  agentToAgentPolicy: 'assistant:agent-to-agent-policy',
+  enableAgentToAgent: 'assistant:enable-agent-to-agent',
   requestScopeUpgrade: 'assistant:request-scope-upgrade',
   push: 'assistant:push',
 } as const

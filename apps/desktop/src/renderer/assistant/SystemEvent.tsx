@@ -1,7 +1,9 @@
 import * as Collapsible from '@radix-ui/react-collapsible'
+import { useSyncExternalStore } from 'react'
 import { useAssistantState } from './context'
 import { AgentAvatar } from './Avatar'
 import { useResolvedAppearance } from './agentAppearance'
+import { getBotGroupBySessionKey, loadBotGroups, subscribeBotGroups } from './groups'
 import { Icon } from './icons'
 import type { SystemEvent as SystemEventModel } from './sysEvents'
 import { systemEventIcon } from './sysEvents'
@@ -12,19 +14,30 @@ import { systemEventIcon } from './sysEvents'
  */
 export function SystemEvent({ event }: { event: SystemEventModel }) {
   const agents = useAssistantState().index.agents
+  useSyncExternalStore(subscribeBotGroups, loadBotGroups, loadBotGroups)
   const sourceAgentId = event.sourceAgentId
   const sourceAgent = sourceAgentId ? agents.find((agent) => agent.id === sourceAgentId) : undefined
   const appearance = useResolvedAppearance(
     sourceAgentId ?? '',
     sourceAgent?.name ?? sourceAgentId ?? '',
   )
-  const showAvatar = (event.kind === 'inter-session' || event.kind === 'handoff') && !!sourceAgentId
+  const group =
+    event.sourceSessionKey && event.kind === 'group-message'
+      ? getBotGroupBySessionKey(event.sourceSessionKey)
+      : undefined
+  const showAvatar =
+    (event.kind === 'inter-session' ||
+      event.kind === 'handoff' ||
+      event.kind === 'group-message') &&
+    !!sourceAgentId
   const label =
-    event.kind === 'inter-session' && sourceAgentId
-      ? `Message from ${appearance.displayName || sourceAgentId}`
-      : event.kind === 'handoff' && sourceAgentId
-        ? `→ handed to ${appearance.displayName || sourceAgentId}`
-        : event.label
+    event.kind === 'group-message'
+      ? `from group ${group?.name ?? event.label.replace(/^from group /, '')}`
+      : event.kind === 'inter-session' && sourceAgentId
+        ? `Message from ${appearance.displayName || sourceAgentId}`
+        : event.kind === 'handoff' && sourceAgentId
+          ? `→ handed to ${appearance.displayName || sourceAgentId}`
+          : event.label
 
   return (
     <Collapsible.Root className="system-event">

@@ -784,7 +784,15 @@ export function createFakeAssistant(): AssistantApi {
       kind: 'connected',
       serverVersion: 'fake',
       scopes: ['operator.read', 'operator.write', 'operator.approvals'],
-      methods: ['chat.send', 'models.list', 'sessions.patch', 'sessions.create'],
+      methods: [
+        'chat.send',
+        'models.list',
+        'sessions.patch',
+        'sessions.create',
+        'sessions.delete',
+        'config.get',
+        'config.patch',
+      ],
     },
     agents,
     sessions: [...sessions],
@@ -1007,6 +1015,45 @@ export function createFakeAssistant(): AssistantApi {
       const indexOf = agents.indexOf(target)
       agents.splice(indexOf, 1)
       emit({ type: 'index', index: index() })
+      return { ok: true }
+    },
+    async createGroupSession(input) {
+      if (!sessions.some((session) => session.key === input.sessionKey)) {
+        sessions.push({
+          key: input.sessionKey,
+          agentId: input.agentId,
+          title: input.label,
+          preview: '',
+          updatedAt: Date.now(),
+          unread: false,
+          running: false,
+          briefing: false,
+        })
+      }
+      if (!transcripts[input.sessionKey]) transcripts[input.sessionKey] = []
+      emit({ type: 'index', index: index() })
+      return { ok: true, sessionKey: input.sessionKey }
+    },
+    async deleteGroupSession(sessionKey) {
+      const indexOf = sessions.findIndex((session) => session.key === sessionKey)
+      if (indexOf >= 0) sessions.splice(indexOf, 1)
+      transcripts[sessionKey] = []
+      emit({ type: 'index', index: index() })
+      return { ok: true }
+    },
+    async setSessionLabel(sessionKey, label) {
+      const session = sessions.find((row) => row.key === sessionKey)
+      if (session) session.title = label
+      emit({ type: 'index', index: index() })
+      return { ok: true }
+    },
+    async agentToAgentPolicy() {
+      return {
+        ok: true,
+        policy: { enabled: true, allow: null, canPatch: true },
+      }
+    },
+    async enableAgentToAgent() {
       return { ok: true }
     },
     async requestScopeUpgrade() {},

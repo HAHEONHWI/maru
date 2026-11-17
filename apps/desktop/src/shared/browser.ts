@@ -34,6 +34,7 @@ export type BrowserDownloadEvent = {
 /** App shortcuts main relays out of a focused guest (spec 0013). */
 export type BrowserAppShortcut =
   | 'palette'
+  | 'settings'
   | 'new-tab'
   | 'close-pane'
   | 'address'

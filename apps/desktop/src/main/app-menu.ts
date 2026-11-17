@@ -20,6 +20,11 @@ export function closeTabAccelerator(platform: NodeJS.Platform): string {
   return platform === 'darwin' ? 'Cmd+W' : 'Ctrl+Shift+W'
 }
 
+/** Settings. ⌘, on macOS, Ctrl+, elsewhere. */
+export function settingsAccelerator(): string {
+  return 'CmdOrCtrl+,'
+}
+
 function asBrowserWindow(window: unknown): BrowserWindow | null {
   if (!window || typeof window !== 'object') return null
   if (!('webContents' in window)) return null
@@ -31,7 +36,7 @@ function sendMenuAction(
   browserWindow: unknown,
   getMainWindow: () => BrowserWindow | null,
 ): void {
-  if (action === 'new-tab') {
+  if (action === 'new-tab' || action === 'settings') {
     const main = getMainWindow()
     if (!main || main.isDestroyed()) return
     if (!main.isFocused()) main.focus()
@@ -48,6 +53,12 @@ function sendMenuAction(
 /** Pure template for tests; `installAppMenu` builds and sets it. */
 export function buildAppMenuTemplate(deps: AppMenuDeps): MenuItemConstructorOptions[] {
   const { platform, getMainWindow } = deps
+  const settingsItem: MenuItemConstructorOptions = {
+    label: 'Settings…',
+    accelerator: settingsAccelerator(),
+    click: (_item, browserWindow) =>
+      sendMenuAction('settings', browserWindow ?? undefined, getMainWindow),
+  }
   const fileSubmenu: MenuItemConstructorOptions[] = [
     {
       label: 'New Tab',
@@ -62,6 +73,7 @@ export function buildAppMenuTemplate(deps: AppMenuDeps): MenuItemConstructorOpti
         sendMenuAction('close-tab', browserWindow ?? undefined, getMainWindow),
     },
   ]
+  if (platform !== 'darwin') fileSubmenu.push({ type: 'separator' }, settingsItem)
 
   const template: MenuItemConstructorOptions[] = []
 
@@ -70,6 +82,8 @@ export function buildAppMenuTemplate(deps: AppMenuDeps): MenuItemConstructorOpti
       label: APP_NAME,
       submenu: [
         { role: 'about' },
+        { type: 'separator' },
+        settingsItem,
         { type: 'separator' },
         { role: 'services' },
         { type: 'separator' },

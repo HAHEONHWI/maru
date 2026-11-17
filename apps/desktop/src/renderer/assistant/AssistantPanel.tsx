@@ -109,8 +109,15 @@ function Panel() {
       setOverlay((current) => (current.kind === 'palette' ? { kind: 'none' } : { kind: 'palette' }))
     }
 
+    const openSettingsShortcut = () => setOverlay({ kind: 'settings', section: 'general' })
+
     const onKeyDown = (event: KeyboardEvent) => {
       if (!hasModifier(event, platform) || event.altKey || event.shiftKey) return
+      if (event.key === ',' || event.code === 'Comma') {
+        event.preventDefault()
+        openSettingsShortcut()
+        return
+      }
       if (event.key.toLowerCase() === 'k') {
         event.preventDefault()
         togglePalette()
@@ -129,13 +136,22 @@ function Panel() {
         togglePalette()
         return
       }
+      if (shortcut === 'settings') {
+        openSettingsShortcut()
+        return
+      }
       const bot = /^bot-([1-8])$/.exec(shortcut)
       if (bot) openBot(Number(bot[1]))
+    })
+
+    const stopMenu = window.maru?.appMenu?.onAction((action) => {
+      if (action === 'settings') openSettingsShortcut()
     })
 
     return () => {
       window.removeEventListener('keydown', onKeyDown)
       stopBrowser?.()
+      stopMenu?.()
     }
   }, [store, platform])
 
