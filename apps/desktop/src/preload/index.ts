@@ -123,6 +123,7 @@ const assistant: AssistantApi = {
     ipcRenderer.invoke(ASSISTANT_CHANNELS.updateRoutineSchedule, id, schedule),
   runRoutine: (id) => ipcRenderer.invoke(ASSISTANT_CHANNELS.runRoutine, id),
   openRoutineSession: (id) => ipcRenderer.invoke(ASSISTANT_CHANNELS.openRoutineSession, id),
+  createAgent: (input) => ipcRenderer.invoke(ASSISTANT_CHANNELS.createAgent, input),
   deleteAgent: (agentId) => ipcRenderer.invoke(ASSISTANT_CHANNELS.deleteAgent, agentId),
   createGroupSession: (input) => ipcRenderer.invoke(ASSISTANT_CHANNELS.createGroupSession, input),
   deleteGroupSession: (sessionKey) =>

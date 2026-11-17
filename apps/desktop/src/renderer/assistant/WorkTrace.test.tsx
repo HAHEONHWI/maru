@@ -125,8 +125,43 @@ describe('WorkTrace', () => {
     expect(screen.getByText('Worked for 21s')).toBeTruthy()
   })
 
-  it('shows steps while running and keeps each step’s input and output folded', () => {
-    render(<WorkTrace work={work()} />)
+  it('shows only the single current step in place while running and reveals finished steps when expanded', () => {
+    const secondStep: RunStep = {
+      id: 'call-2',
+      tool: 'read',
+      title: 'Read plan.md',
+      status: 'running',
+      startedAt: START + 1000,
+      endedAt: null,
+      input: '{"path":"plan.md"}',
+      output: null,
+    }
+    const { rerender } = render(<WorkTrace work={work({ steps: [step, secondStep] })} />)
+    expect(screen.getByText('Read plan.md')).toBeTruthy()
+    expect(screen.queryByText('Exec ls notes')).toBeNull()
+
+    const thirdStep: RunStep = {
+      id: 'call-3',
+      tool: 'web_search',
+      title: 'Web search benchmarks',
+      status: 'running',
+      startedAt: START + 2000,
+      endedAt: null,
+      input: null,
+      output: null,
+    }
+    rerender(
+      <WorkTrace
+        work={work({
+          steps: [step, { ...secondStep, status: 'done', endedAt: START + 2000 }, thirdStep],
+        })}
+      />,
+    )
+    expect(screen.getByText('Web search benchmarks')).toBeTruthy()
+    expect(screen.queryByText('Read plan.md')).toBeNull()
+    expect(screen.queryByText('Exec ls notes')).toBeNull()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Working' }))
     const row = screen.getByRole('button', { name: /Exec ls notes/ })
     expect(row.getAttribute('aria-expanded')).toBe('false')
     expect(screen.queryByText('plan.md')).toBeNull()

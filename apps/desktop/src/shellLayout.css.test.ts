@@ -87,4 +87,19 @@ describe('shell layout CSS contracts', () => {
     )
     expect(hasDecl(popoutPane, 'outline', 'none')).toBe(true)
   })
+
+  it('collapses the redundant chat pane header title and border in single-pane mode', () => {
+    const singleChatHeader = blockBody(
+      workspaceCss,
+      ".workspace[data-pane-count='1'] .workspace-pane[data-kind='chat']:not([data-popped-out]) > .pane-header",
+    )
+    expect(hasDecl(singleChatHeader, 'border-bottom', '0')).toBe(true)
+    expect(hasDecl(singleChatHeader, 'background', 'transparent')).toBe(true)
+
+    const singleChatMain = blockBody(
+      workspaceCss,
+      ".workspace[data-pane-count='1'] .workspace-pane[data-kind='chat']:not([data-popped-out]) > .pane-header .pane-header-main",
+    )
+    expect(hasDecl(singleChatMain, 'display', 'none')).toBe(true)
+  })
 })

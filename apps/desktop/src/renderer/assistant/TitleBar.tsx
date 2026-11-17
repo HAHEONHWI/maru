@@ -8,6 +8,7 @@ import { STATUS_LABELS } from './format'
 import { getBotGroup, loadBotGroups, subscribeBotGroups } from './groups'
 import { Icon } from './icons'
 import { selectCurrentAgent, type AssistantState } from './store'
+import { resolveTheme, useAppearance } from './settings'
 import { IconButton } from './ui'
 
 function ContextChip({ state, agent }: { state: AssistantState; agent: Agent | null }) {
@@ -83,18 +84,27 @@ type Props = {
   collapsed: boolean
   onToggleCollapsed(): void
   onSearch(): void
-  onNewChat(): void
+  onNewBot?(): void
+  onNewChat?(): void
 }
 
-export function TitleBar({ collapsed, onToggleCollapsed, onSearch, onNewChat }: Props) {
+export function TitleBar({ collapsed, onToggleCollapsed, onSearch, onNewBot, onNewChat }: Props) {
   const { store, platform } = useAssistant()
   const state = useAssistantState()
   const agent = useMemo(() => selectCurrentAgent(state), [state])
   const railOpen = state.rail.open
   const searchLabel = `Search (${shortcutLabel(platform, 'K')})`
+  const handleNewBot = onNewBot ?? onNewChat ?? (() => undefined)
+  const appearance = useAppearance()
+  const resolvedTheme = resolveTheme(appearance.theme)
 
   return (
-    <header className="titlebar" aria-label="Toolbar">
+    <header
+      className="titlebar"
+      data-theme={resolvedTheme}
+      data-material={appearance.material}
+      aria-label="Toolbar"
+    >
       <div className="titlebar-section titlebar-start">
         <IconButton
           label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
@@ -102,7 +112,7 @@ export function TitleBar({ collapsed, onToggleCollapsed, onSearch, onNewChat }: 
           onClick={onToggleCollapsed}
         />
         <IconButton label={searchLabel} icon="search" onClick={onSearch} />
-        <IconButton label="New chat" icon="compose" onClick={onNewChat} />
+        <IconButton label="New bot" icon="plus" onClick={handleNewBot} />
       </div>
       <div className="titlebar-section titlebar-center">
         <ContextChip state={state} agent={agent} />

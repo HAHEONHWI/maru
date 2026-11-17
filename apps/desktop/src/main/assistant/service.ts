@@ -5,6 +5,8 @@ import {
   MAX_ATTACHMENT_BYTES,
   type AssistantIndex,
   type AssistantPush,
+  type CreateAgentInput,
+  type CreateAgentResult,
   type DeleteAgentResult,
   type Message,
   type OpenRoutineResult,
@@ -216,6 +218,7 @@ export type AssistantService = {
   updateRoutineSchedule(id: string, schedule: RoutineScheduleInput): Promise<RoutineActionResult>
   runRoutine(id: string): Promise<RoutineActionResult>
   openRoutineSession(id: string): Promise<OpenRoutineResult>
+  createAgent(input: CreateAgentInput): Promise<CreateAgentResult>
   deleteAgent(agentId: string): Promise<DeleteAgentResult>
   createGroupSession(input: CreateGroupSessionInput): Promise<CreateGroupSessionResult>
   deleteGroupSession(sessionKey: string): Promise<DeleteGroupSessionResult>
@@ -272,6 +275,7 @@ export function createAssistantService(deps: AssistantServiceDeps): AssistantSer
   let mode: ConnectMode = 'full'
   let pendingUpgrade: ScopeUpgrade | null = null
   let stopMemoryCleanup: (() => void) | null = null
+  const localTitles = new Map<string, string>()
 
   const ensureMemoryCleanupScheduler = () => {
     stopMemoryCleanup?.()
@@ -396,7 +400,10 @@ export function createAssistantService(deps: AssistantServiceDeps): AssistantSer
     ])
     dispatch({
       type: 'index-loaded',
-      agents: parseAgents(agents),
+      agents: parseAgents(agents).map((agent) => {
+        const fallbackTitle = localTitles.get(agent.id)
+        return !agent.title && fallbackTitle ? { ...agent, title: fallbackTitle } : agent
+      }),
       sessions: parseSessions(sessions),
       routines: parseRoutines(routines),
       at: deps.clock.now(),
@@ -1171,6 +1178,64 @@ export function createAssistantService(deps: AssistantServiceDeps): AssistantSer
       if (!gateway) return { ok: false, error: 'Not connected to the Gateway' }
       return resolveRoutineSession(gateway, id)
     },
+    async createAgent(input) {
+      const gateway = live
+      if (!gateway) return { ok: false, error: 'Not connected to the Gateway' }
+      const name = input.name.trim()
+      if (!name) return { ok: false, error: 'Enter a name for the bot.' }
+      const methods =
+        state.connection.kind === 'connected' ? state.connection.methods : ([] as string[])
+      if (methods.length > 0 && !methods.includes('agents.create')) {
+        return { ok: false, error: 'This Gateway does not advertise agents.create.' }
+      }
+      if (!scopes.includes('operator.admin')) {
+        return { ok: false, error: 'Creating a bot needs operator.admin on the Gateway.' }
+      }
+      const model = input.model?.trim() || null
+      const title = input.title?.trim() || null
+      const instructions = input.instructions?.trim() || null
+      const emoji = input.emoji?.trim() || null
+      try {
+        const created = await gateway.request('agents.create', {
+          name,
+          ...(model ? { model } : {}),
+          ...(emoji ? { emoji } : {}),
+        })
+        const agentId =
+          isRecord(created) && typeof created.agentId === 'string' && created.agentId.trim() !== ''
+            ? created.agentId.trim()
+            : null
+        if (!agentId) return { ok: false, error: 'The Gateway did not return a bot id.' }
+        if (title) {
+          localTitles.set(agentId, title)
+          await gateway
+            .request('agents.files.set', {
+              agentId,
+              name: 'IDENTITY.md',
+              content: `# ${name}\n\n- **Name:** ${name}\n- **Theme:** ${title}\n`,
+            })
+            .catch((error: unknown) => {
+              log(`agents.files.set IDENTITY.md failed: ${errorMessage(error)}`)
+            })
+        }
+        if (instructions) {
+          await gateway
+            .request('agents.files.set', {
+              agentId,
+              name: 'AGENTS.md',
+              content: `${instructions}\n`,
+            })
+            .catch((error: unknown) => {
+              log(`agents.files.set AGENTS.md failed: ${errorMessage(error)}`)
+            })
+        }
+        log(`created agent ${agentId}`)
+        await loadIndex(gateway)
+        return { ok: true, agentId }
+      } catch (error) {
+        return { ok: false, error: formatGatewayError(error, 'agents.create') }
+      }
+    },
     async deleteAgent(agentId) {
       const gateway = live
       if (!gateway) return { ok: false, error: 'Not connected to the Gateway' }
@@ -1183,6 +1248,7 @@ export function createAssistantService(deps: AssistantServiceDeps): AssistantSer
       }
       try {
         await gateway.request('agents.delete', { agentId })
+        localTitles.delete(agentId)
         log(`deleted agent ${agentId}`)
         await loadIndex(gateway)
         return { ok: true }

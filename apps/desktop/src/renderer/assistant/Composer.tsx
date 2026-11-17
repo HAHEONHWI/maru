@@ -1,3 +1,4 @@
+import * as DropdownMenu from '@radix-ui/react-dropdown-menu'
 import {
   useEffect,
   useImperativeHandle,
@@ -12,6 +13,7 @@ import { MAX_ATTACHMENT_BYTES } from '../../shared/assistant'
 import { fileToAttachment, revokePending, toPendingFile, type PendingFile } from './attachmentModel'
 import { AttachmentList } from './Attachments'
 import { applyComposerTextEdit, continueComposerList } from './composerListContinue'
+import { usePortalContainer } from './context'
 import { formatBytes } from './format'
 import { Icon } from './icons'
 import { IconButton } from './ui'
@@ -44,6 +46,10 @@ type Props = {
   onCancelIntent?(): void
   /** Up arrow in an empty composer edits the user's last message, when there is one. */
   onEditLast?(): void
+  /** Starts a new topic (inserts a topic divider in the current conversation). */
+  onNewTopic?(): void
+  /** Shortcut hint shown next to New topic in the composer + menu. */
+  newTopicShortcut?: string
 }
 
 const MAX_LABEL = formatBytes(MAX_ATTACHMENT_BYTES)
@@ -62,7 +68,10 @@ export function Composer({
   intent = null,
   onCancelIntent,
   onEditLast,
+  onNewTopic,
+  newTopicShortcut,
 }: Props) {
+  const container = usePortalContainer()
   const [text, setText] = useState('')
   const [pending, setPending] = useState<PendingFile[]>([])
   const [error, setError] = useState<string | null>(null)
@@ -136,6 +145,18 @@ export function Composer({
 
   const onKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
     if (event.nativeEvent.isComposing) return
+    if (
+      onNewTopic &&
+      (event.metaKey || event.ctrlKey) &&
+      !event.altKey &&
+      event.shiftKey &&
+      event.key.toLowerCase() === 'n'
+    ) {
+      event.preventDefault()
+      event.stopPropagation()
+      onNewTopic()
+      return
+    }
     if (event.key === 'Escape' && intent) {
       event.preventDefault()
       cancelIntent()
@@ -250,7 +271,28 @@ export function Composer({
           onPaste={onPaste}
         />
         <div className="composer-row">
-          <IconButton label="Attach files" icon="plus" onClick={() => picker.current?.click()} />
+          {onNewTopic ? (
+            <DropdownMenu.Root>
+              <DropdownMenu.Trigger className="icon-button" aria-label="Attach or new topic">
+                <Icon name="plus" />
+              </DropdownMenu.Trigger>
+              <DropdownMenu.Portal container={container}>
+                <DropdownMenu.Content className="menu" side="top" align="start" sideOffset={6}>
+                  <DropdownMenu.Item className="menu-item" onSelect={() => picker.current?.click()}>
+                    <Icon name="paperclip" />
+                    Attach files
+                  </DropdownMenu.Item>
+                  <DropdownMenu.Item className="menu-item" onSelect={onNewTopic}>
+                    <Icon name="compose" />
+                    <span>New topic</span>
+                    {newTopicShortcut && <kbd className="menu-shortcut">{newTopicShortcut}</kbd>}
+                  </DropdownMenu.Item>
+                </DropdownMenu.Content>
+              </DropdownMenu.Portal>
+            </DropdownMenu.Root>
+          ) : (
+            <IconButton label="Attach files" icon="plus" onClick={() => picker.current?.click()} />
+          )}
           <input
             ref={picker}
             type="file"

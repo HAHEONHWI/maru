@@ -122,7 +122,7 @@
   color-scheme: dark;
 
   --bg: #111111;
-  --bg-sidebar: #1c212b;
+  --bg-sidebar: #161616;
   --surface: #1a1a1a;
   --surface-raised: #202020;
   --surface-overlay: #1c1c1c;
@@ -193,7 +193,7 @@
   color-scheme: light;
 
   --bg: #ffffff;
-  --bg-sidebar: #f4f5f8;
+  --bg-sidebar: #f7f7f7;
   --surface: #f9f9f9;
   --surface-raised: #ffffff;
   --surface-overlay: #ffffff;
@@ -264,12 +264,12 @@
 :root[data-material='transparent'],
 :root[data-theme='dark'][data-material='transparent'] {
   --chrome-bg: transparent;
-  --chrome-bar: color-mix(in srgb, #111111 58%, transparent);
-  --chrome-sidebar: color-mix(in srgb, #1c212b 72%, transparent);
+  --chrome-bar: color-mix(in srgb, var(--bg) 58%, transparent);
+  --chrome-sidebar: color-mix(in srgb, var(--bg-sidebar) 72%, transparent);
 }
 
 :root[data-theme='light'][data-material='transparent'] {
   --chrome-bg: transparent;
-  --chrome-bar: color-mix(in srgb, #ffffff 62%, transparent);
-  --chrome-sidebar: color-mix(in srgb, #f4f5f8 74%, transparent);
+  --chrome-bar: color-mix(in srgb, var(--bg) 62%, transparent);
+  --chrome-sidebar: color-mix(in srgb, var(--bg-sidebar) 74%, transparent);
 }

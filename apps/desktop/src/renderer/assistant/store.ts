@@ -7,6 +7,8 @@ import {
   type AssistantIndex,
   type AssistantPush,
   type ChatQueueMode,
+  type CreateAgentInput,
+  type CreateAgentResult,
   type DeleteAgentResult,
   type Message,
   type OpenRoutineResult,
@@ -814,6 +816,7 @@ export type AssistantStore = {
   updateRoutineSchedule(id: string, schedule: RoutineScheduleInput): Promise<RoutineActionResult>
   runRoutine(id: string): Promise<RoutineActionResult>
   openRoutineSession(id: string): Promise<OpenRoutineResult>
+  createAgent(input: CreateAgentInput): Promise<CreateAgentResult>
   deleteAgent(agentId: string): Promise<DeleteAgentResult>
   createGroupSession: AssistantApi['createGroupSession']
   deleteGroupSession: AssistantApi['deleteGroupSession']
@@ -1144,6 +1147,10 @@ export function createAssistantStore(
       dispatch({ type: 'select-session', sessionKey: result.sessionKey })
       return result
     },
+    createAgent: (input) =>
+      api.createAgent
+        ? api.createAgent(input)
+        : Promise.resolve({ ok: false, error: 'Creating bots is unavailable.' }),
     deleteAgent: (agentId) => api.deleteAgent(agentId),
     createGroupSession: (input) => api.createGroupSession(input),
     deleteGroupSession: (sessionKey) => api.deleteGroupSession(sessionKey),

@@ -28,6 +28,7 @@ import {
   type RosterLayout,
 } from './rosterLayout'
 import { selectAgents, selectBriefingUnread } from './store'
+import { resolveTheme, sidebarSurfaceColor, useAppearance } from './settings'
 import { Hint, IconButton } from './ui'
 import { useJobSubtitles } from './useJobSubtitles'
 
@@ -37,7 +38,8 @@ export type SettingsSection =
 type Props = {
   collapsed: boolean
   onToggleCollapsed(): void
-  onNewChat(): void
+  onNewBot?(): void
+  onNewChat?(): void
   onOpenSettings(section: SettingsSection): void
   width: number
   widthMin: number
@@ -541,6 +543,7 @@ function UserChip({
 export function Sidebar({
   collapsed,
   onToggleCollapsed,
+  onNewBot,
   onNewChat,
   onOpenSettings,
   width,
@@ -551,6 +554,7 @@ export function Sidebar({
   onCollapseToRail,
   onResizeDragChange,
 }: Props) {
+  const handleNewBot = onNewBot ?? onNewChat ?? (() => undefined)
   const { store } = useAssistant()
   const state = useAssistantState()
   const agents = useMemo(() => selectAgents(state), [state])
@@ -592,9 +596,19 @@ export function Sidebar({
   } | null>(null)
 
   const selectAgent = (agentId: string) => store.dispatch({ type: 'select-agent', agentId })
+  const appearance = useAppearance()
+  const resolvedTheme = resolveTheme(appearance.theme)
+  const sidebarBg = sidebarSurfaceColor(resolvedTheme, appearance.accent)
 
   return (
-    <aside className="sidebar" data-roster-layout={layout} aria-label="Bot roster">
+    <aside
+      className="sidebar"
+      data-roster-layout={layout}
+      data-theme={resolvedTheme}
+      data-material={appearance.material}
+      style={appearance.material === 'solid' ? { backgroundColor: sidebarBg } : undefined}
+      aria-label="Bot roster"
+    >
       <nav className="sidebar-scroll" aria-label="Bots">
         <Hint label="Briefings · Routines only" side="right">
           <button
@@ -805,7 +819,7 @@ export function Sidebar({
               hintSide="right"
               onClick={onToggleCollapsed}
             />
-            <IconButton label="New chat" icon="plus" hintSide="right" onClick={onNewChat} />
+            <IconButton label="New bot" icon="plus" hintSide="right" onClick={handleNewBot} />
             <IconButton
               label="New group"
               icon="compose"

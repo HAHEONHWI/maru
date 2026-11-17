@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Agent, AssistantApi, AssistantIndex } from '../../shared/assistant'
 import { AssistantContext } from './context'
@@ -11,6 +11,7 @@ import {
   savePinnedAgents,
 } from './pinnedAgents'
 import { pinnedColumns, rosterLayout } from './rosterLayout'
+import { appearanceStore } from './settings'
 import { Sidebar } from './Sidebar'
 import { createAssistantStore } from './store'
 import { UiProvider } from './ui'
@@ -264,7 +265,7 @@ describe('Sidebar roster', () => {
     expect(screen.queryByText('Briefings')).toBeNull()
     expect(screen.queryByText('Found three sources on the topic.')).toBeNull()
     expect(screen.getByRole('button', { name: 'Expand sidebar' })).toBeTruthy()
-    expect(screen.getByRole('button', { name: 'New chat' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'New bot' })).toBeTruthy()
     expect(screen.getByRole('button', { name: 'New group' })).toBeTruthy()
     expect(screen.getByRole('separator')).toBeTruthy()
 
@@ -305,5 +306,28 @@ describe('Sidebar roster', () => {
     fireEvent.click(toggle)
     expect(toggle.getAttribute('aria-expanded')).toBe('true')
     expect(screen.getByRole('button', { name: /Writing/ })).toBeTruthy()
+  })
+
+  it('updates the sidebar theme attribute and surface colors live when appearance changes', async () => {
+    appearanceStore.set({ theme: 'dark', accent: '#4c8dff', material: 'solid' })
+    await renderSidebar({ width: 272 })
+    const sidebar = screen.getByRole('complementary', { name: 'Bot roster' })
+    expect(sidebar.getAttribute('data-theme')).toBe('dark')
+    const darkBg = window.getComputedStyle(sidebar).backgroundColor
+    expect(darkBg).toBe('rgb(26, 32, 41)')
+
+    act(() => {
+      appearanceStore.set({ theme: 'light', accent: '#4c8dff', material: 'solid' })
+    })
+    expect(sidebar.getAttribute('data-theme')).toBe('light')
+    const lightBg = window.getComputedStyle(sidebar).backgroundColor
+    expect(lightBg).toBe('rgb(237, 241, 247)')
+    expect(document.documentElement.style.getPropertyValue('--bg-sidebar')).toBe('#edf1f7')
+
+    act(() => {
+      appearanceStore.set({ theme: 'light', accent: '#f4f4f5', material: 'solid' })
+    })
+    expect(window.getComputedStyle(sidebar).backgroundColor).toBe('rgb(247, 247, 247)')
+    expect(document.documentElement.style.getPropertyValue('--bg-sidebar')).toBe('#f7f7f7')
   })
 })

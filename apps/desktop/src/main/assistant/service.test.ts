@@ -1247,4 +1247,71 @@ describe('assistant service', () => {
       if (original) gateway['cron.list'] = original
     }
   })
+
+  it('creates a bot via agents.create and writes IDENTITY.md and AGENTS.md when operator.admin is granted', async () => {
+    const h = harness()
+    h.service.start()
+    h.bridge().status({
+      kind: 'connected',
+      scopes: ['operator.read', 'operator.write', 'operator.admin'],
+      methods: ['agents.create', 'agents.files.set'],
+      serverVersion: '2026.11.3',
+    })
+    await flush()
+
+    gateway['agents.create'] = (params) => ({
+      ok: true,
+      agentId: 'analyst',
+      name: params.name,
+      workspace: '/tmp/analyst',
+    })
+    gateway['agents.files.set'] = (params) => ({
+      ok: true,
+      agentId: params.agentId,
+      workspace: '/tmp/analyst',
+      file: { name: params.name, path: `/tmp/analyst/${String(params.name)}`, missing: false },
+    })
+    try {
+      const created = await h.service.createAgent({
+        name: 'Analyst',
+        title: 'Market research',
+        model: 'acme/model-a',
+        instructions: 'Always cite sources.',
+      })
+      expect(created).toEqual({ ok: true, agentId: 'analyst' })
+      expect(h.sent('agents.create')).toEqual([
+        { method: 'agents.create', params: { name: 'Analyst', model: 'acme/model-a' } },
+      ])
+      expect(h.sent('agents.files.set')).toEqual([
+        {
+          method: 'agents.files.set',
+          params: {
+            agentId: 'analyst',
+            name: 'IDENTITY.md',
+            content: '# Analyst\n\n- **Name:** Analyst\n- **Theme:** Market research\n',
+          },
+        },
+        {
+          method: 'agents.files.set',
+          params: {
+            agentId: 'analyst',
+            name: 'AGENTS.md',
+            content: 'Always cite sources.\n',
+          },
+        },
+      ])
+    } finally {
+      delete gateway['agents.create']
+      delete gateway['agents.files.set']
+    }
+  })
+
+  it('reports clearly when creating a bot lacks operator.admin or agents.create', async () => {
+    const h = harness()
+    await h.connect()
+    await expect(h.service.createAgent({ name: 'Analyst' })).resolves.toEqual({
+      ok: false,
+      error: 'Creating a bot needs operator.admin on the Gateway.',
+    })
+  })
 })

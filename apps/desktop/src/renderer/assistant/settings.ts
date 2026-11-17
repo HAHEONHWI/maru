@@ -1,3 +1,4 @@
+import { useSyncExternalStore } from 'react'
 import { isPermissionMode, NO_OVERRIDES, type SessionSettings } from '../../shared/session-settings'
 import { isWindowMaterial, type WindowMaterial } from '../../shared/window-material'
 
@@ -67,6 +68,24 @@ function prefersDark(): boolean {
   return window.matchMedia?.(DARK_QUERY).matches ?? true
 }
 
+export function resolveTheme(theme: ThemePreference): 'dark' | 'light' {
+  return theme === 'system' ? (prefersDark() ? 'dark' : 'light') : theme
+}
+
+export function sidebarSurfaceColor(theme: 'dark' | 'light', accent: string): string {
+  const base: [number, number, number] = theme === 'dark' ? [0x16, 0x16, 0x16] : [0xf7, 0xf7, 0xf7]
+  if (!isHexColor(accent) || accent.toLowerCase() === '#f4f4f5') {
+    return theme === 'dark' ? '#161616' : '#f7f7f7'
+  }
+  const weight = theme === 'dark' ? 0.08 : 0.06
+  const mix = (baseChannel: number, offset: number) => {
+    const accentChannel = parseInt(accent.slice(offset, offset + 2), 16)
+    const value = Math.round(baseChannel * (1 - weight) + accentChannel * weight)
+    return value.toString(16).padStart(2, '0')
+  }
+  return `#${mix(base[0], 1)}${mix(base[1], 3)}${mix(base[2], 5)}`
+}
+
 function contrastOn(hex: string): string {
   const channel = (offset: number) => {
     const value = parseInt(hex.slice(offset, offset + 2), 16) / 255
@@ -78,14 +97,32 @@ function contrastOn(hex: string): string {
 
 function apply(appearance: Appearance): void {
   const root = document.documentElement
-  const theme =
-    appearance.theme === 'system' ? (prefersDark() ? 'dark' : 'light') : appearance.theme
+  const theme = resolveTheme(appearance.theme)
   const ink = contrastOn(appearance.accent)
+  const bg = theme === 'dark' ? '#111111' : '#ffffff'
+  const bgSidebar = sidebarSurfaceColor(theme, appearance.accent)
+  const transparent = appearance.material === 'transparent'
+  const chromeBg = transparent ? 'transparent' : bg
+  const chromeBar = transparent
+    ? theme === 'dark'
+      ? 'color-mix(in srgb, var(--bg) 58%, transparent)'
+      : 'color-mix(in srgb, var(--bg) 62%, transparent)'
+    : bg
+  const chromeSidebar = transparent
+    ? theme === 'dark'
+      ? 'color-mix(in srgb, var(--bg-sidebar) 72%, transparent)'
+      : 'color-mix(in srgb, var(--bg-sidebar) 74%, transparent)'
+    : bgSidebar
   root.dataset['theme'] = theme
   root.dataset['material'] = appearance.material
   root.dataset['accentInk'] = ink === 'var(--ink-dark)' ? 'dark' : 'light'
   root.style.setProperty('--accent', appearance.accent)
   root.style.setProperty('--on-accent', ink)
+  root.style.setProperty('--bg', bg)
+  root.style.setProperty('--bg-sidebar', bgSidebar)
+  root.style.setProperty('--chrome-bg', chromeBg)
+  root.style.setProperty('--chrome-bar', chromeBar)
+  root.style.setProperty('--chrome-sidebar', chromeSidebar)
   void window.maru?.setWindowMaterial(appearance.material, theme)
 }
 
@@ -112,15 +149,32 @@ export const appearanceStore = {
     apply(appearanceStore.get())
     stopThemeWatch?.()
     const query = window.matchMedia?.(DARK_QUERY)
-    const onChange = () => apply(appearanceStore.get())
+    const onChange = () => {
+      apply(appearanceStore.get())
+      for (const listener of listeners) listener()
+    }
+    const onStorage = (event: StorageEvent) => {
+      if (event.key !== STORAGE_KEY) return
+      current = loadAppearance()
+      apply(current)
+      for (const listener of listeners) listener()
+    }
     query?.addEventListener('change', onChange)
-    const stop = () => query?.removeEventListener('change', onChange)
+    window.addEventListener('storage', onStorage)
+    const stop = () => {
+      query?.removeEventListener('change', onChange)
+      window.removeEventListener('storage', onStorage)
+    }
     stopThemeWatch = stop
     return () => {
       stop()
       if (stopThemeWatch === stop) stopThemeWatch = null
     }
   },
+}
+
+export function useAppearance(): Appearance {
+  return useSyncExternalStore(appearanceStore.subscribe, appearanceStore.get, appearanceStore.get)
 }
 
 const CHAT_DEFAULTS_KEY = 'maru.chatDefaults'

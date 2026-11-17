@@ -35,6 +35,49 @@ export function visibleSteps(work: Work): RunStep[] {
   return work.steps.filter((step) => step.tool !== SPAWN_TOOL)
 }
 
+export type LiveStepSummary = {
+  icon: IconName
+  label: string
+  detail: string | null
+  subagentSessionKey: string | null
+}
+
+/**
+ * Single live line shown while a turn or its subagent is running:
+ * prefers the active tool step, then an active subagent, then the latest step.
+ */
+export function currentLiveStep(work: Work): LiveStepSummary | null {
+  const steps = visibleSteps(work)
+  const runningStep = [...steps].reverse().find((step) => step.status === 'running')
+  if (runningStep) {
+    return {
+      icon: stepIcon(runningStep.tool),
+      label: runningStep.title,
+      detail: null,
+      subagentSessionKey: null,
+    }
+  }
+  const runningSubagent = work.subagents.find((subagent) => subagent.state === 'running')
+  if (runningSubagent) {
+    return {
+      icon: 'subagents',
+      label: runningSubagent.label,
+      detail: runningSubagent.activity,
+      subagentSessionKey: runningSubagent.sessionKey,
+    }
+  }
+  const latestStep = steps.at(-1)
+  if (work.state === 'running' && latestStep) {
+    return {
+      icon: stepIcon(latestStep.tool),
+      label: latestStep.title,
+      detail: null,
+      subagentSessionKey: null,
+    }
+  }
+  return null
+}
+
 const HEADERS: Record<RunState, (duration: string) => string> = {
   running: (duration) => `Working for ${duration}`,
   done: (duration) => `Worked for ${duration}`,

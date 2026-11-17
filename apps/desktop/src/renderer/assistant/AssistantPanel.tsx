@@ -22,9 +22,10 @@ import {
   startWorkspacePersistence,
 } from '../workspace/workspaceStore'
 import { RIGHT_RAIL_WIDTH, SIDEBAR_WIDTH } from './panelWidths'
+import { NewBotDialog } from './NewBotDialog'
 import { RightRail } from './RightRail'
 import { agentAppearanceStore } from './agentAppearance'
-import { appearanceStore } from './settings'
+import { appearanceStore, resolveTheme, useAppearance } from './settings'
 import { Sidebar, type SettingsSection } from './Sidebar'
 import { createAssistantStore, selectAgents, type AssistantState } from './store'
 import { TitleBar } from './TitleBar'
@@ -40,7 +41,10 @@ const SettingsModal = lazy(() =>
 )
 
 type Overlay =
-  { kind: 'none' } | { kind: 'palette' } | { kind: 'settings'; section: SettingsSection }
+  | { kind: 'none' }
+  | { kind: 'palette' }
+  | { kind: 'new-bot' }
+  | { kind: 'settings'; section: SettingsSection }
 
 function newChatTarget(state: AssistantState): string | null {
   const view = state.view
@@ -57,6 +61,8 @@ function Panel() {
   const [root, setRoot] = useState<HTMLDivElement | null>(null)
   const sidebar = usePanelWidth(SIDEBAR_WIDTH)
   const rightRail = usePanelWidth(RIGHT_RAIL_WIDTH)
+  const appearance = useAppearance()
+  const resolvedTheme = resolveTheme(appearance.theme)
 
   const toggleSidebar = () => setCollapsed((value) => !value)
   const collapseSidebarToRail = () => setCollapsed(true)
@@ -124,7 +130,15 @@ function Panel() {
     const openSettingsShortcut = () => setOverlay({ kind: 'settings', section: 'general' })
 
     const onKeyDown = (event: KeyboardEvent) => {
-      if (!hasModifier(event, platform) || event.altKey || event.shiftKey) return
+      if (!hasModifier(event, platform) || event.altKey) return
+      if (event.shiftKey) {
+        if (event.key.toLowerCase() === 'n') {
+          event.preventDefault()
+          const agentId = newChatTarget(store.getState())
+          if (agentId) store.dispatch({ type: 'new-chat', agentId })
+        }
+        return
+      }
       if (event.key === ',' || event.code === 'Comma') {
         event.preventDefault()
         openSettingsShortcut()
@@ -167,10 +181,7 @@ function Panel() {
     }
   }, [store, platform])
 
-  const newChat = () => {
-    const agentId = newChatTarget(store.getState())
-    if (agentId) store.dispatch({ type: 'new-chat', agentId })
-  }
+  const openNewBot = () => setOverlay({ kind: 'new-bot' })
   const openSettings = (section: SettingsSection) => setOverlay({ kind: 'settings', section })
   const close = () => setOverlay({ kind: 'none' })
 
@@ -185,6 +196,8 @@ function Panel() {
         ref={setRoot}
         className="assistant"
         data-platform={platform}
+        data-theme={resolvedTheme}
+        data-material={appearance.material}
         data-sidebar={collapsed ? 'collapsed' : 'expanded'}
         data-rail={state.rail.open ? 'open' : 'closed'}
         data-has-view={state.view ? 'true' : 'false'}
@@ -195,14 +208,14 @@ function Panel() {
           collapsed={collapsed}
           onToggleCollapsed={toggleSidebar}
           onSearch={() => setOverlay({ kind: 'palette' })}
-          onNewChat={newChat}
+          onNewBot={openNewBot}
         />
         <UpdateNotice />
         <div className="assistant-body">
           <Sidebar
             collapsed={collapsed}
             onToggleCollapsed={toggleSidebar}
-            onNewChat={newChat}
+            onNewBot={openNewBot}
             onOpenSettings={openSettings}
             width={sidebar.width}
             widthMin={sidebar.min}
@@ -225,6 +238,7 @@ function Panel() {
         {overlay.kind === 'palette' && (
           <CommandPalette onClose={close} onOpenSettings={openSettings} />
         )}
+        {overlay.kind === 'new-bot' && <NewBotDialog onClose={close} />}
         {overlay.kind === 'settings' && (
           <Suspense fallback={null}>
             <SettingsModal

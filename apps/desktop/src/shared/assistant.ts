@@ -273,6 +273,16 @@ export type AssistantPush =
   | { type: 'backfill'; sessionKey: string; messages: Message[] }
   | { type: 'open-session'; sessionKey: string }
 
+export type CreateAgentInput = {
+  name: string
+  title?: string | null
+  model?: string | null
+  instructions?: string | null
+  emoji?: string | null
+}
+
+export type CreateAgentResult = { ok: true; agentId: string } | { ok: false; error: string }
+
 export type DeleteAgentResult = { ok: true } | { ok: false; error: string }
 
 export interface AssistantApi {
@@ -292,6 +302,11 @@ export interface AssistantApi {
   updateRoutineSchedule(id: string, schedule: RoutineScheduleInput): Promise<RoutineActionResult>
   runRoutine(id: string): Promise<RoutineActionResult>
   openRoutineSession(id: string): Promise<OpenRoutineResult>
+  /**
+   * Creates a Gateway agent via `agents.create` (`operator.admin`) and writes
+   * optional `IDENTITY.md` / `AGENTS.md` files.
+   */
+  createAgent?(input: CreateAgentInput): Promise<CreateAgentResult>
   /**
    * Removes a Gateway agent via `agents.delete` (`operator.admin`).
    * Refuses the default bot; the UI also blocks delete without confirmation.
@@ -335,6 +350,7 @@ export const ASSISTANT_CHANNELS = {
   updateRoutineSchedule: 'assistant:update-routine-schedule',
   runRoutine: 'assistant:run-routine',
   openRoutineSession: 'assistant:open-routine-session',
+  createAgent: 'assistant:create-agent',
   deleteAgent: 'assistant:delete-agent',
   createGroupSession: 'assistant:create-group-session',
   deleteGroupSession: 'assistant:delete-group-session',

@@ -314,16 +314,23 @@ describe('applyPush', () => {
     expect(state.index.sessions.some((row) => row.key === 'agent:research:scan')).toBe(true)
   })
 
-  it('inserts a topic divider in the main conversation on New chat', () => {
+  it('renders a topic divider only after a message follows and collapses consecutive stamps', () => {
     const key = 'agent:chief:main'
-    const state = reduce(
+    const stamped = reduce(
       { type: 'index', index },
       transcript(key, [message('m1', 'user', 'hello', 10)]),
       { type: 'new-chat', agentId: 'chief' },
+      { type: 'new-chat', agentId: 'chief' },
     )
-    expect(state.view).toMatchObject({ session: { key } })
-    expect(state.topicDividers[key]?.length).toBe(1)
-    expect(kinds(state)).toContain('topic-divider')
+    expect(stamped.view).toMatchObject({ session: { key } })
+    expect(kinds(stamped)).not.toContain('topic-divider')
+
+    const followed = applyPush(stamped, {
+      type: 'message',
+      sessionKey: key,
+      message: message('m2', 'user', 'next topic', Date.now() + 1000),
+    })
+    expect(kinds(followed).filter((kind) => kind === 'topic-divider')).toHaveLength(1)
   })
 
   it('opens a group on agent:<coordinator>:group-<slug>', () => {

@@ -51,11 +51,27 @@ describe('TitleBar sidebar toggle', () => {
           collapsed
           onToggleCollapsed={onToggleCollapsed}
           onSearch={() => {}}
-          onNewChat={() => {}}
+          onNewBot={() => {}}
         />
       </UiProvider>,
     )
     fireEvent.click(screen.getByRole('button', { name: 'Expand sidebar' }))
     expect(onToggleCollapsed).toHaveBeenCalledTimes(1)
+  })
+
+  it('calls onNewBot when the New bot plus control is activated', () => {
+    const onNewBot = vi.fn()
+    render(
+      <UiProvider container={document.body}>
+        <TitleBar
+          collapsed={false}
+          onToggleCollapsed={() => {}}
+          onSearch={() => {}}
+          onNewBot={onNewBot}
+        />
+      </UiProvider>,
+    )
+    fireEvent.click(screen.getByRole('button', { name: 'New bot' }))
+    expect(onNewBot).toHaveBeenCalledTimes(1)
   })
 })
