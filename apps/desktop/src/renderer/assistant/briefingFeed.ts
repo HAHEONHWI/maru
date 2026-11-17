@@ -50,6 +50,7 @@ export type BriefingFeedItem =
     }
   | { kind: 'system-line'; key: string; message: Message }
   | Extract<TimelineItem, { kind: 'system-event' }>
+  | Extract<TimelineItem, { kind: 'no-reply' }>
   | { kind: 'work'; key: string; work: Work }
   | { kind: 'streaming-run'; key: string; run: Run }
 
@@ -155,7 +156,12 @@ export function buildBriefingFeed(input: {
       }
       if (item.kind === 'streaming-run' || item.kind === 'topic-divider') continue
       items.push(item)
-      if (item.kind === 'bubble' || item.kind === 'system-line' || item.kind === 'system-event') {
+      if (
+        item.kind === 'bubble' ||
+        item.kind === 'system-line' ||
+        item.kind === 'system-event' ||
+        item.kind === 'no-reply'
+      ) {
         previousStampAt = item.message.timestamp
       }
     }
