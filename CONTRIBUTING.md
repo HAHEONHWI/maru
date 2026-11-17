@@ -35,7 +35,10 @@ Record it in `docs/PROVENANCE.md` with source repo, path, commit, and license or
 
 ## Releases
 
-release-please opens a release PR from Conventional Commits on `main`.
+Releases are cut on demand, usually when a milestone is done or a fix needs to ship.
+To start one, run the `release-please` workflow from the Actions tab (Run workflow) or
+`gh workflow run release-please.yml`. It opens or refreshes the release PR from the
+Conventional Commits on `main`; ordinary merges to `main` do not open release PRs.
 Versions stay on the `0.x` line while pre-1.0: `feat` bumps minor, `fix` bumps patch.
 Merging the release PR tags `vX.Y.Z` and updates `CHANGELOG.md`.
 The same PR also bumps workspace `package.json` / `package-lock.json` versions
