@@ -20,12 +20,27 @@ function memorySettings(
 }
 
 function fakeUpdater(): AutoUpdaterLike & {
+  feedUrl: string | null
   emit(event: string, ...args: unknown[]): void
 } {
   const listeners = new Map<string, Set<(...args: unknown[]) => void>>()
-  return {
+  const auto: AutoUpdaterLike & {
+    feedUrl: string | null
+    emit(event: string, ...args: unknown[]): void
+  } = {
     autoDownload: false,
     autoInstallOnAppQuit: false,
+    allowPrerelease: false,
+    allowDowngrade: false,
+    feedUrl: null,
+    setFeedURL(options) {
+      auto.feedUrl =
+        typeof options === 'string'
+          ? options
+          : typeof options === 'object' && options && 'url' in options
+            ? String(options.url)
+            : null
+    },
     async checkForUpdates() {
       return null
     },
@@ -43,6 +58,7 @@ function fakeUpdater(): AutoUpdaterLike & {
       for (const listener of listeners.get(event) ?? []) listener(...args)
     },
   }
+  return auto
 }
 
 const signedMac: UpdateEligibility = {
@@ -69,6 +85,12 @@ describe('createUpdaterService', () => {
 
   it('checks, downloads, and marks ready', async () => {
     const auto = fakeUpdater()
+    auto.checkForUpdates = async () => {
+      auto.emit('update-available', { version: '0.4.0' })
+      auto.emit('download-progress', { percent: 40 })
+      auto.emit('update-downloaded', { version: '0.4.0' })
+      return null
+    }
     const service = createUpdaterService({
       eligibility: signedMac,
       currentVersion: '0.3.0',
@@ -78,11 +100,7 @@ describe('createUpdaterService', () => {
     const seen: string[] = []
     service.onChange((snap) => seen.push(snap.status.kind))
 
-    const checkPromise = service.check()
-    auto.emit('update-available', { version: '0.4.0' })
-    auto.emit('download-progress', { percent: 40 })
-    auto.emit('update-downloaded', { version: '0.4.0' })
-    await checkPromise
+    await service.check()
 
     expect(service.snapshot().status).toEqual({ kind: 'ready', version: '0.4.0' })
     expect(seen).toContain('checking')
@@ -118,7 +136,7 @@ describe('createUpdaterService', () => {
     const service = createUpdaterService({
       eligibility: signedMac,
       currentVersion: '0.3.0',
-      settings: memorySettings({ autoCheck: false }),
+      settings: memorySettings({ autoCheck: false, channel: 'stable' }),
       createAutoUpdater: () => auto,
       setIntervalFn: () => 1 as unknown as ReturnType<typeof setInterval>,
       clearIntervalFn: () => {},
@@ -128,5 +146,57 @@ describe('createUpdaterService', () => {
     await Promise.resolve()
     expect(checkForUpdates).not.toHaveBeenCalled()
     stop()
+  })
+
+  it('points the Stable channel at desktop/latest without downgrade', async () => {
+    const auto = fakeUpdater()
+    const service = createUpdaterService({
+      eligibility: signedMac,
+      currentVersion: '0.5.0-dev.12',
+      settings: memorySettings(),
+      createAutoUpdater: () => auto,
+    })
+    await service.check()
+    expect(auto.feedUrl).toBe('https://releases.maru.chaeyn.com/desktop/latest')
+    expect(auto.allowPrerelease).toBe(false)
+    expect(auto.allowDowngrade).toBe(false)
+  })
+
+  it('points Development at desktop/dev and allows prerelease builds', async () => {
+    const auto = fakeUpdater()
+    const service = createUpdaterService({
+      eligibility: signedMac,
+      currentVersion: '0.4.0',
+      settings: memorySettings({ autoCheck: true, channel: 'development' }),
+      createAutoUpdater: () => auto,
+    })
+    await service.check()
+    expect(auto.feedUrl).toBe('https://releases.maru.chaeyn.com/desktop/dev')
+    expect(auto.allowPrerelease).toBe(true)
+    expect(auto.allowDowngrade).toBe(false)
+  })
+
+  it('re-checks when the channel changes without enabling downgrade', async () => {
+    const auto = fakeUpdater()
+    auto.checkForUpdates = async () => {
+      auto.emit('update-not-available')
+      return null
+    }
+    const checkForUpdates = vi.spyOn(auto, 'checkForUpdates')
+    const service = createUpdaterService({
+      eligibility: signedMac,
+      currentVersion: '0.5.0-dev.12',
+      settings: memorySettings({ autoCheck: false, channel: 'development' }),
+      createAutoUpdater: () => auto,
+    })
+    await service.check()
+    checkForUpdates.mockClear()
+    await service.saveSettings({ autoCheck: false, channel: 'stable' })
+    // saveSettings kicks off check() without awaiting; flush the microtask queue.
+    await Promise.resolve()
+    await Promise.resolve()
+    expect(auto.feedUrl).toBe('https://releases.maru.chaeyn.com/desktop/latest')
+    expect(auto.allowDowngrade).toBe(false)
+    expect(checkForUpdates).toHaveBeenCalled()
   })
 })

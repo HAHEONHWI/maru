@@ -1,11 +1,20 @@
+import * as RadioGroup from '@radix-ui/react-radio-group'
 import * as Switch from '@radix-ui/react-switch'
 import { useCallback, useEffect, useState } from 'react'
 import {
   describeUpdateStatus,
+  isDevelopmentBuild,
+  isUpdateChannel,
+  type UpdateChannel,
   type UpdaterSettings,
   type UpdaterSnapshot,
 } from '../../shared/updater'
 import { Group, Row } from './ui'
+
+const CHANNELS: { id: UpdateChannel; label: string }[] = [
+  { id: 'stable', label: 'Stable' },
+  { id: 'development', label: 'Development' },
+]
 
 export function UpdateSettings() {
   const [snapshot, setSnapshot] = useState<UpdaterSnapshot | null>(null)
@@ -72,9 +81,44 @@ export function UpdateSettings() {
 
   const disabled = snapshot.status.kind === 'disabled'
   const statusText = describeUpdateStatus(snapshot.status)
+  const developmentBuild = isDevelopmentBuild(snapshot.currentVersion)
+  const channelDescription =
+    snapshot.settings.channel === 'development'
+      ? 'Follows signed builds from main on the public development feed.'
+      : 'Follows tagged releases. Switching back from Development waits for the next stable release.'
 
   return (
     <Group title="Updates">
+      {developmentBuild ? (
+        <Row
+          label="Build"
+          description="This install came from the development feed (main), not a tagged release."
+        >
+          <span className="settings-value">Development build</span>
+        </Row>
+      ) : null}
+      <Row label="Channel" description={channelDescription}>
+        <RadioGroup.Root
+          className="segmented"
+          aria-label="Update channel"
+          orientation="horizontal"
+          value={snapshot.settings.channel}
+          onValueChange={(value) => {
+            if (isUpdateChannel(value)) void save({ channel: value })
+          }}
+        >
+          {CHANNELS.map((channel) => (
+            <RadioGroup.Item
+              key={channel.id}
+              value={channel.id}
+              className="segment"
+              disabled={disabled}
+            >
+              {channel.label}
+            </RadioGroup.Item>
+          ))}
+        </RadioGroup.Root>
+      </Row>
       <Row
         label="Check automatically"
         description="Look for a newer build on the public release host on launch and every few hours."

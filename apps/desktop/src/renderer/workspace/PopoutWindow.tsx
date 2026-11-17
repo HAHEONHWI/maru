@@ -92,6 +92,7 @@ export function PopoutWindow({
         role="group"
         aria-label="Popped-out pane"
         aria-keyshortcuts={paneAriaKeyshortcuts(window.maru?.platform ?? 'linux')}
+        data-pane-count={1}
       >
         <div className="workspace-slot" data-pane-id={pane.id} data-focused>
           <PaneBody pane={pane} focused maximized={false} onOpenConnection={onOpenConnection} />

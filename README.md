@@ -54,9 +54,9 @@ Maru is **not** “a coding-harness clone.” Coding CLIs stay excellent at repo
 curl -fsSL https://maru.chaeyn.com/install.sh | sh
 ```
 
-The landing page serves `scripts/install.sh`. The script detects OS/arch, downloads the matching asset from the public release host [`releases.maru.chaeyn.com`](https://releases.maru.chaeyn.com) (`desktop/latest/` by default; `MARU_VERSION` selects `desktop/<tag>/`), verifies the SHA-256 checksum, and installs without sudo when the destination is writable. The GitHub repo can stay private; no GitHub token is required for install.
+The landing page serves `scripts/install.sh`. The script detects OS/arch, downloads the matching asset from the public release host [`releases.maru.chaeyn.com`](https://releases.maru.chaeyn.com) (`desktop/latest/` by default; `MARU_CHANNEL=dev` selects `desktop/dev/`; `MARU_VERSION` selects `desktop/<tag>/`), verifies the SHA-256 checksum, and installs without sudo when the destination is writable. The GitHub repo can stay private; no GitHub token is required for install.
 
-Supported release assets today: **macOS arm64** (DMG) and **Linux x86_64** (AppImage). Overrides: `MARU_VERSION`, `MARU_INSTALL_DIR`, and `--dry-run`. See [docs/specs/0007-one-line-installer.md](docs/specs/0007-one-line-installer.md).
+Supported release assets today: **macOS arm64** (DMG) and **Linux x86_64** (AppImage). Overrides: `MARU_VERSION`, `MARU_CHANNEL`, `MARU_INSTALL_DIR`, and `--dry-run`. See [docs/specs/0007-one-line-installer.md](docs/specs/0007-one-line-installer.md).
 
 ## Development
 
