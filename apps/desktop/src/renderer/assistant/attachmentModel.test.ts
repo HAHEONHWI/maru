@@ -1,12 +1,16 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import type { AttachmentInfo } from '../../shared/assistant'
 import {
   fileKindIcon,
   fileKindOf,
+  isImageFile,
   isImageMime,
   isPreviewable,
   localPathOf,
+  mimeTypeOfFile,
   previewImagesOf,
+  revokePending,
+  toPendingFile,
   toPreviewImage,
 } from './attachmentModel'
 
@@ -41,7 +45,23 @@ const pdf: AttachmentInfo = {
 describe('attachment preview helpers', () => {
   it('detects image mime types', () => {
     expect(isImageMime('image/png')).toBe(true)
+    expect(isImageMime('IMAGE/JPEG')).toBe(true)
     expect(isImageMime('application/pdf')).toBe(false)
+  })
+
+  it('treats empty-type screenshot files as images and builds object URLs', () => {
+    const create = vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:shot')
+    const revoke = vi.spyOn(URL, 'revokeObjectURL')
+    const shot = new File([new Uint8Array([1, 2, 3])], 'Screenshot 1.3 MB.png', { type: '' })
+    expect(isImageFile(shot)).toBe(true)
+    expect(mimeTypeOfFile(shot)).toBe('image/png')
+    const pending = toPendingFile(shot)
+    expect(pending.previewUrl).toBe('blob:shot')
+    expect(create).toHaveBeenCalledOnce()
+    revokePending(pending)
+    expect(revoke).toHaveBeenCalledWith('blob:shot')
+    create.mockRestore()
+    revoke.mockRestore()
   })
 
   it('maps mime types and extensions to file kinds and icons', () => {
