@@ -363,9 +363,10 @@
   display: flex;
   flex: 1;
   flex-direction: column;
-  gap: var(--space-2, 8px);
+  gap: var(--space-3, 12px);
   min-height: 0;
-  padding: var(--space-3, 12px) var(--space-2, 8px);
+  /* Padding comes from `.rail-scroll` so the Runs tab matches Activity and Memory. */
+  padding: 0;
 }
 
 .runs-back {
@@ -407,6 +408,35 @@
 
 .runs-activity {
   overflow: visible;
+}
+
+.activity-filter {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1, 4px);
+  margin-bottom: var(--space-1, 4px);
+}
+
+.runs-badge-background {
+  border-color: var(--border-strong, color-mix(in srgb, currentColor 18%, transparent));
+  color: var(--text-muted, GrayText);
+}
+
+.activity-run-row .run-state-dot {
+  flex-shrink: 0;
+  width: var(--size-dot, 7px);
+  height: var(--size-dot, 7px);
+  border-radius: var(--radius-full, 999px);
+  background: var(--status-idle, #6a6a6a);
+}
+
+.activity-run-row[data-state='running'] .run-state-dot {
+  background: var(--status-working, #3fbf7f);
+}
+
+.activity-run-row[data-state='error'] .run-state-dot,
+.activity-run-row[data-state='aborted'] .run-state-dot {
+  background: var(--status-error, #ef6461);
 }
 
 .runs-settings-field {
