@@ -5,7 +5,10 @@ import { MAX_ATTACHMENT_BYTES } from '../../shared/assistant'
 import { Composer } from './Composer'
 import { UiProvider } from './ui'
 
-afterEach(cleanup)
+afterEach(() => {
+  cleanup()
+  vi.restoreAllMocks()
+})
 
 function renderComposer({ running = false } = {}) {
   const onSend = vi.fn()
@@ -24,6 +27,11 @@ function renderComposer({ running = false } = {}) {
   return { onSend, onAbort, input }
 }
 
+function setComposerValue(input: HTMLTextAreaElement, value: string, cursor = value.length) {
+  fireEvent.change(input, { target: { value } })
+  input.setSelectionRange(cursor, cursor)
+}
+
 function fileOfSize(name: string, size: number): File {
   const file = new File(['x'], name, { type: 'application/pdf' })
   Object.defineProperty(file, 'size', { value: size })
@@ -31,16 +39,72 @@ function fileOfSize(name: string, size: number): File {
 }
 
 describe('Composer', () => {
-  it('sends on Enter, keeps Shift+Enter for a new line, and clears the draft', () => {
+  it('sends on Enter, keeps Shift+Enter for a new line on plain text, and clears the draft', () => {
     const { onSend, input } = renderComposer()
     fireEvent.change(input, { target: { value: 'Summarize this' } })
 
     fireEvent.keyDown(input, { key: 'Enter', shiftKey: true })
     expect(onSend).not.toHaveBeenCalled()
+    expect(input.value).toBe('Summarize this')
 
     fireEvent.keyDown(input, { key: 'Enter' })
     expect(onSend).toHaveBeenCalledExactlyOnceWith('Summarize this', [])
     expect(input.value).toBe('')
+  })
+
+  it('continues numbered and bulleted lists on Shift+Enter without sending', () => {
+    const { onSend, input } = renderComposer()
+    setComposerValue(input, '1. text')
+    fireEvent.keyDown(input, { key: 'Enter', shiftKey: true })
+    expect(onSend).not.toHaveBeenCalled()
+    expect(input.value).toBe('1. text\n2. ')
+
+    setComposerValue(input, '- item')
+    fireEvent.keyDown(input, { key: 'Enter', shiftKey: true })
+    expect(input.value).toBe('- item\n- ')
+  })
+
+  it('exits a list on Shift+Enter when the item is empty', () => {
+    const { onSend, input } = renderComposer()
+    setComposerValue(input, '1. foo\n2. ')
+    fireEvent.keyDown(input, { key: 'Enter', shiftKey: true })
+    expect(onSend).not.toHaveBeenCalled()
+    expect(input.value).toBe('1. foo\n')
+  })
+
+  it('ignores Shift+Enter list handling while IME is composing', () => {
+    const { input } = renderComposer()
+    setComposerValue(input, '1. 한글')
+    fireEvent.keyDown(input, { key: 'Enter', shiftKey: true, isComposing: true })
+    expect(input.value).toBe('1. 한글')
+  })
+
+  it('applies list continue through insertText so undo stays one step', () => {
+    const exec = vi.fn((command: string, _ui?: boolean, value?: string) => {
+      if (command !== 'insertText') return false
+      const el = document.activeElement as HTMLTextAreaElement
+      const start = el.selectionStart
+      const end = el.selectionEnd
+      const text = typeof value === 'string' ? value : ''
+      el.value = el.value.slice(0, start) + text + el.value.slice(end)
+      el.setSelectionRange(start + text.length, start + text.length)
+      el.dispatchEvent(
+        new InputEvent('input', { bubbles: true, data: text, inputType: 'insertText' }),
+      )
+      return true
+    })
+    Object.defineProperty(document, 'execCommand', {
+      configurable: true,
+      writable: true,
+      value: exec,
+    })
+
+    const { input } = renderComposer()
+    setComposerValue(input, '1. text')
+    fireEvent.keyDown(input, { key: 'Enter', shiftKey: true })
+
+    expect(exec).toHaveBeenCalledWith('insertText', false, '\n2. ')
+    expect(input.value).toBe('1. text\n2. ')
   })
 
   it('does not send an empty message', () => {

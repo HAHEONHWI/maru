@@ -11,6 +11,7 @@ import {
 import { MAX_ATTACHMENT_BYTES } from '../../shared/assistant'
 import { fileToAttachment, revokePending, toPendingFile, type PendingFile } from './attachmentModel'
 import { AttachmentList } from './Attachments'
+import { applyComposerTextEdit, continueComposerList } from './composerListContinue'
 import { formatBytes } from './format'
 import { Icon } from './icons'
 import { IconButton } from './ui'
@@ -144,7 +145,17 @@ export function Composer({
       onEditLast()
       return
     }
-    if (event.key !== 'Enter' || event.shiftKey) return
+    if (event.key === 'Enter' && event.shiftKey) {
+      const element = event.currentTarget
+      const edit = continueComposerList(element.value, element.selectionStart, element.selectionEnd)
+      if (!edit) return
+      event.preventDefault()
+      applyComposerTextEdit(element, edit)
+      setText(element.value)
+      resize()
+      return
+    }
+    if (event.key !== 'Enter') return
     event.preventDefault()
     send()
   }
