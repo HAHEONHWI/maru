@@ -8,23 +8,9 @@ name: Desktop development build
 # Do not add pull_request here. Self-hosted mac runners must never run
 # untrusted PR code (the repo is private; CI uses the maru-ci label).
 
+# Manual only: during development PRs merge without a Mac build. Run it
+# (gh workflow run desktop-dev-build.yml) when an update is wanted.
 on:
-  push:
-    branches: [main]
-    paths:
-      - 'apps/desktop/**'
-      - 'packages/**'
-      - 'package.json'
-      - 'package-lock.json'
-      - 'scripts/publish-desktop-r2.sh'
-      - 'scripts/desktop-dev-version.mjs'
-      - 'scripts/ci-mac-signing-prepare.sh'
-      - 'scripts/ci-mac-signing-cert-hash.sh'
-      - 'scripts/ci-mac-signing-cleanup.sh'
-      - 'apps/desktop/scripts/sign-mac-with-hash.cjs'
-      - 'apps/desktop/electron-builder.yml'
-      - '.github/actions/setup-npm/**'
-      - '.github/workflows/desktop-dev-build.yml'
   workflow_dispatch:
 
 permissions:
