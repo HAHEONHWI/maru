@@ -129,6 +129,11 @@ export function startAssistant(
       ? service.openRoutineSession(id)
       : { ok: false, error: 'Invalid routine id' },
   )
+  ipcMain.handle(ASSISTANT_CHANNELS.deleteAgent, (_event, agentId: unknown) =>
+    typeof agentId === 'string' && agentId !== ''
+      ? service.deleteAgent(agentId)
+      : { ok: false, error: 'Invalid agent id' },
+  )
 
   ipcMain.handle(ASSISTANT_CHANNELS.react, (_event, raw: unknown) => {
     const input = parseReactInput(raw)

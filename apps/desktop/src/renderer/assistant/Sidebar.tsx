@@ -1,30 +1,17 @@
-import * as Collapsible from '@radix-ui/react-collapsible'
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu'
-import { useMemo, useState, useSyncExternalStore } from 'react'
-import type { Agent, Session } from '../../shared/assistant'
-import { filterSessionList } from '../../shared/testSessions'
+import { useMemo, useState, useSyncExternalStore, type ReactElement } from 'react'
+import type { Agent, ConnectionState } from '../../shared/assistant'
 import { useResolvedAppearance } from './agentAppearance'
 import { AgentAvatar, CountBadge, StatusDot } from './Avatar'
-import { useAssistant, useAssistantState, useNow, usePortalContainer } from './context'
+import { useAssistant, useAssistantState, usePortalContainer } from './context'
+import { DeleteAgentDialog } from './DeleteAgentDialog'
 import { EditAgentDialog } from './EditAgentDialog'
-import { formatAge, STATUS_LABELS } from './format'
+import { STATUS_LABELS } from './format'
 import { Icon } from './icons'
-import {
-  isSessionUnread,
-  openSessionKey,
-  selectAgents,
-  selectBriefingUnread,
-  selectRecentSessions,
-} from './store'
+import { loadPinnedAgents, pinAgent, subscribePinnedAgents, unpinAgent } from './pinnedAgents'
 import { PanelResizeHandle } from './PanelResizeHandle'
-import {
-  loadShowTestSessions,
-  saveShowTestSessions,
-  subscribeShowTestSessions,
-} from './showTestSessions'
-import { Hint, IconButton } from './ui'
-
-const VISIBLE_RECENT = 8
+import { selectAgents, selectBriefingUnread } from './store'
+import { Hint } from './ui'
 
 export type SettingsSection =
   'general' | 'connection' | 'briefings' | 'workspaces' | 'cleanup' | 'usage'
@@ -40,50 +27,74 @@ type Props = {
   onResizeDragChange(dragging: boolean): void
 }
 
-function agentLabel(name: string, agent: Agent): string {
-  const unread = agent.unread ? `, ${agent.unread} unread` : ''
-  return `${name}, ${STATUS_LABELS[agent.status]}${unread}`
+/** Pinned grid columns follow the live sidebar width (spec 0018). */
+export function pinnedColumns(width: number): number {
+  if (width < 230) return 2
+  if (width < 340) return 3
+  return 4
 }
 
-function AgentTile({
+function canDeleteAgent(agent: Agent, connection: ConnectionState): boolean {
+  if (agent.isDefault) return false
+  if (connection.kind !== 'connected') return false
+  return (
+    connection.methods.includes('agents.delete') && connection.scopes.includes('operator.admin')
+  )
+}
+
+function deleteDisabledReason(agent: Agent, connection: ConnectionState): string | null {
+  if (agent.isDefault) return 'The default bot cannot be deleted.'
+  if (connection.kind !== 'connected') return 'Connect to the Gateway to delete a bot.'
+  if (!connection.methods.includes('agents.delete')) {
+    return 'This Gateway does not advertise agents.delete.'
+  }
+  if (!connection.scopes.includes('operator.admin')) {
+    return 'Deleting a bot needs operator.admin.'
+  }
+  return null
+}
+
+function botLabel(name: string, agent: Agent): string {
+  const unread = agent.unread ? `, ${agent.unread} unread` : ''
+  const action = agent.activity ? `, ${agent.activity}` : ''
+  const title = agent.title ? `, ${agent.title}` : ''
+  return `${name}${title}, ${STATUS_LABELS[agent.status]}${action}${unread}`
+}
+
+function BotMenu({
   agent,
-  selected,
+  pinned,
+  connection,
   onSelect,
   onEdit,
+  onDelete,
+  children,
 }: {
   agent: Agent
-  selected: boolean
+  pinned: boolean
+  connection: ConnectionState
   onSelect(): void
   onEdit(): void
+  onDelete(): void
+  children: ReactElement
 }) {
-  const appearance = useResolvedAppearance(agent.id, agent.name)
   const container = usePortalContainer()
   const [menuOpen, setMenuOpen] = useState(false)
   const [anchor, setAnchor] = useState<{ x: number; y: number } | null>(null)
+  const deleteReason = deleteDisabledReason(agent, connection)
+  const deleteOk = canDeleteAgent(agent, connection)
 
   return (
     <>
-      <Hint label={appearance.displayName} side="right">
-        <button
-          type="button"
-          className="agent-tile"
-          aria-pressed={selected}
-          aria-label={agentLabel(appearance.displayName, agent)}
-          onClick={onSelect}
-          onContextMenu={(event) => {
-            event.preventDefault()
-            setAnchor({ x: event.clientX, y: event.clientY })
-            setMenuOpen(true)
-          }}
-        >
-          <span className="agent-tile-avatar">
-            <AgentAvatar id={agent.id} name={agent.name} size="lg" />
-            <StatusDot status={agent.status} />
-            <CountBadge count={agent.unread} label="unread" />
-          </span>
-          <span className="agent-tile-name">{appearance.displayName}</span>
-        </button>
-      </Hint>
+      <span
+        onContextMenu={(event) => {
+          event.preventDefault()
+          setAnchor({ x: event.clientX, y: event.clientY })
+          setMenuOpen(true)
+        }}
+      >
+        {children}
+      </span>
       <DropdownMenu.Root
         open={menuOpen}
         onOpenChange={(open) => {
@@ -103,8 +114,24 @@ function AgentTile({
             <DropdownMenu.Item className="menu-item" onSelect={onSelect}>
               Open
             </DropdownMenu.Item>
+            <DropdownMenu.Item
+              className="menu-item"
+              onSelect={() => (pinned ? unpinAgent(agent.id) : pinAgent(agent.id))}
+            >
+              {pinned ? 'Unpin' : 'Pin'}
+            </DropdownMenu.Item>
             <DropdownMenu.Item className="menu-item" onSelect={onEdit}>
               Edit agent
+            </DropdownMenu.Item>
+            <DropdownMenu.Separator className="menu-separator" />
+            <DropdownMenu.Item
+              className="menu-item"
+              data-tone="danger"
+              disabled={!deleteOk}
+              title={deleteReason ?? undefined}
+              onSelect={onDelete}
+            >
+              Delete bot
             </DropdownMenu.Item>
           </DropdownMenu.Content>
         </DropdownMenu.Portal>
@@ -113,43 +140,109 @@ function AgentTile({
   )
 }
 
-function SessionRow({
-  session,
+function PinnedTile({
   agent,
-  current,
-  unread,
-  now,
+  selected,
+  connection,
   onSelect,
+  onEdit,
+  onDelete,
 }: {
-  session: Session
-  agent: Agent | undefined
-  current: boolean
-  unread: boolean
-  now: number
+  agent: Agent
+  selected: boolean
+  connection: ConnectionState
   onSelect(): void
+  onEdit(): void
+  onDelete(): void
 }) {
+  const appearance = useResolvedAppearance(agent.id, agent.name)
+  const hover =
+    agent.activity ??
+    (agent.title ? `${STATUS_LABELS[agent.status]} · ${agent.title}` : STATUS_LABELS[agent.status])
+
   return (
-    <button
-      type="button"
-      className="session-row"
-      aria-current={current ? 'page' : undefined}
-      data-unread={unread || undefined}
-      onClick={onSelect}
+    <BotMenu
+      agent={agent}
+      pinned
+      connection={connection}
+      onSelect={onSelect}
+      onEdit={onEdit}
+      onDelete={onDelete}
     >
-      <AgentAvatar
-        id={agent?.id ?? session.agentId}
-        name={agent?.name ?? session.agentId}
-        size="sm"
-      />
-      <span className="session-row-text">
-        <span className="session-row-head">
-          <span className="session-row-title">{session.title}</span>
-          <span className="session-row-age">{formatAge(session.updatedAt, now)}</span>
-        </span>
-        <span className="session-row-preview">{session.preview}</span>
-      </span>
-      {unread && <span className="unread-dot" aria-label="Unread" />}
-    </button>
+      <Hint label={hover} side="right">
+        <button
+          type="button"
+          className="agent-tile"
+          aria-pressed={selected}
+          aria-label={botLabel(appearance.displayName, agent)}
+          onClick={onSelect}
+        >
+          <span className="agent-tile-avatar">
+            <AgentAvatar id={agent.id} name={agent.name} size="lg" />
+            <StatusDot status={agent.status} />
+            <CountBadge count={agent.unread} label="unread" />
+          </span>
+          <span className="agent-tile-name">{appearance.displayName}</span>
+          {agent.title && <span className="agent-tile-title">{agent.title}</span>}
+        </button>
+      </Hint>
+    </BotMenu>
+  )
+}
+
+function UnpinnedRow({
+  agent,
+  selected,
+  connection,
+  collapsed,
+  onSelect,
+  onEdit,
+  onDelete,
+}: {
+  agent: Agent
+  selected: boolean
+  connection: ConnectionState
+  collapsed: boolean
+  onSelect(): void
+  onEdit(): void
+  onDelete(): void
+}) {
+  const appearance = useResolvedAppearance(agent.id, agent.name)
+  const hover =
+    agent.activity ??
+    (agent.title ? `${STATUS_LABELS[agent.status]} · ${agent.title}` : STATUS_LABELS[agent.status])
+
+  return (
+    <BotMenu
+      agent={agent}
+      pinned={false}
+      connection={connection}
+      onSelect={onSelect}
+      onEdit={onEdit}
+      onDelete={onDelete}
+    >
+      <Hint label={hover} side="right">
+        <button
+          type="button"
+          className="bot-row"
+          aria-pressed={selected}
+          aria-label={botLabel(appearance.displayName, agent)}
+          onClick={onSelect}
+        >
+          <span className="bot-row-avatar">
+            <AgentAvatar id={agent.id} name={agent.name} size={collapsed ? 'md' : 'sm'} />
+            <StatusDot status={agent.status} />
+            <CountBadge count={agent.unread} label="unread" />
+          </span>
+          {!collapsed && (
+            <span className="bot-row-text">
+              <span className="bot-row-name">{appearance.displayName}</span>
+              {agent.title && <span className="bot-row-title">{agent.title}</span>}
+            </span>
+          )}
+        </button>
+      </Hint>
+    </BotMenu>
   )
 }
 
@@ -201,45 +294,6 @@ function UserChip({
   )
 }
 
-function RecentOptionsMenu({
-  showTestSessions,
-  onShowTestSessionsChange,
-}: {
-  showTestSessions: boolean
-  onShowTestSessionsChange(value: boolean): void
-}) {
-  const container = usePortalContainer()
-  return (
-    <DropdownMenu.Root>
-      <DropdownMenu.Trigger asChild>
-        <IconButton
-          label="Session list options"
-          icon="more"
-          size="sm"
-          iconSize={14}
-          className="icon-button section-menu-trigger"
-        />
-      </DropdownMenu.Trigger>
-      <DropdownMenu.Portal container={container}>
-        <DropdownMenu.Content className="menu" side="bottom" align="end" sideOffset={4}>
-          <DropdownMenu.CheckboxItem
-            className="menu-item menu-item-checkbox"
-            checked={showTestSessions}
-            onCheckedChange={(checked) => onShowTestSessionsChange(checked === true)}
-          >
-            <span className="menu-item-indicator" aria-hidden="true">
-              <DropdownMenu.ItemIndicator>
-                <Icon name="check" size={14} />
-              </DropdownMenu.ItemIndicator>
-            </span>
-            <span className="menu-item-title">Show test sessions</span>
-          </DropdownMenu.CheckboxItem>
-        </DropdownMenu.Content>
-      </DropdownMenu.Portal>
-    </DropdownMenu.Root>
-  )
-}
-
 export function Sidebar({
   collapsed,
   onOpenSettings,
@@ -252,46 +306,31 @@ export function Sidebar({
 }: Props) {
   const { store } = useAssistant()
   const state = useAssistantState()
-  const now = useNow(true, 60_000)
   const agents = useMemo(() => selectAgents(state), [state])
-  const allRecent = useMemo(() => selectRecentSessions(state), [state])
   const briefingUnread = selectBriefingUnread(state)
   const view = state.view
-  const openKey = openSessionKey(state)
-  const showTestSessions = useSyncExternalStore(
-    subscribeShowTestSessions,
-    loadShowTestSessions,
-    loadShowTestSessions,
+  const connection = state.index.connection
+  const pinnedIds = useSyncExternalStore(subscribePinnedAgents, loadPinnedAgents, loadPinnedAgents)
+  const pinnedSet = useMemo(() => new Set(pinnedIds), [pinnedIds])
+  const pinned = useMemo(() => {
+    const byId = new Map(agents.map((agent) => [agent.id, agent]))
+    const ordered = pinnedIds.flatMap((id) => {
+      const agent = byId.get(id)
+      return agent ? [agent] : []
+    })
+    return ordered
+  }, [agents, pinnedIds])
+  const unpinned = useMemo(
+    () => agents.filter((agent) => !pinnedSet.has(agent.id)),
+    [agents, pinnedSet],
   )
-  const recent = useMemo(
-    () =>
-      filterSessionList(allRecent, {
-        showTestSessions,
-        openSessionKey: openKey,
-      }),
-    [allRecent, showTestSessions, openKey],
-  )
-  const agentsById = new Map(agents.map((agent) => [agent.id, agent]))
-  const visible = recent.slice(0, VISIBLE_RECENT)
-  const hidden = recent.slice(VISIBLE_RECENT)
+  const columns = pinnedColumns(width)
   const [editing, setEditing] = useState<Agent | null>(null)
-
-  const row = (session: Session) => (
-    <li key={session.key}>
-      <SessionRow
-        session={session}
-        agent={agentsById.get(session.agentId)}
-        current={session.key === openKey}
-        unread={isSessionUnread(state, session)}
-        now={now}
-        onSelect={() => store.dispatch({ type: 'select-session', sessionKey: session.key })}
-      />
-    </li>
-  )
+  const [deleting, setDeleting] = useState<Agent | null>(null)
 
   return (
-    <aside className="sidebar" aria-label="Agents and chats">
-      <nav className="sidebar-scroll" aria-label="Agents">
+    <aside className="sidebar" aria-label="Bot roster">
+      <nav className="sidebar-scroll" aria-label="Bots">
         <Hint label="Briefings" side="right">
           <button
             type="button"
@@ -308,41 +347,43 @@ export function Sidebar({
           </button>
         </Hint>
 
-        <div className="agent-grid">
-          {agents.map((agent) => (
-            <AgentTile
-              key={agent.id}
-              agent={agent}
-              selected={view?.kind === 'agent' && view.agentId === agent.id}
-              onSelect={() => store.dispatch({ type: 'select-agent', agentId: agent.id })}
-              onEdit={() => setEditing(agent)}
-            />
-          ))}
-        </div>
-
-        {!collapsed && allRecent.length > 0 && (
-          <section className="session-section" aria-label="Recent chats">
-            <div className="section-heading">
-              <h2 className="section-label">Recent</h2>
-              <RecentOptionsMenu
-                showTestSessions={showTestSessions}
-                onShowTestSessionsChange={saveShowTestSessions}
+        {pinned.length > 0 && (
+          <div
+            className="agent-grid"
+            role="group"
+            style={{ gridTemplateColumns: `repeat(${String(columns)}, minmax(0, 1fr))` }}
+            aria-label="Pinned bots"
+          >
+            {pinned.map((agent) => (
+              <PinnedTile
+                key={agent.id}
+                agent={agent}
+                selected={view?.kind === 'agent' && view.agentId === agent.id}
+                connection={connection}
+                onSelect={() => store.dispatch({ type: 'select-agent', agentId: agent.id })}
+                onEdit={() => setEditing(agent)}
+                onDelete={() => setDeleting(agent)}
               />
-            </div>
-            {visible.length > 0 && <ul className="session-list">{visible.map(row)}</ul>}
-            {hidden.length > 0 && (
-              <Collapsible.Root>
-                <Collapsible.Trigger className="hidden-toggle">
-                  <Icon name="chevronRight" size={14} />
-                  Hidden
-                  <span className="hidden-count">{hidden.length}</span>
-                </Collapsible.Trigger>
-                <Collapsible.Content>
-                  <ul className="session-list">{hidden.map(row)}</ul>
-                </Collapsible.Content>
-              </Collapsible.Root>
-            )}
-          </section>
+            ))}
+          </div>
+        )}
+
+        {unpinned.length > 0 && (
+          <ul className="bot-list" aria-label="Bots">
+            {unpinned.map((agent) => (
+              <li key={agent.id}>
+                <UnpinnedRow
+                  agent={agent}
+                  selected={view?.kind === 'agent' && view.agentId === agent.id}
+                  connection={connection}
+                  collapsed={collapsed}
+                  onSelect={() => store.dispatch({ type: 'select-agent', agentId: agent.id })}
+                  onEdit={() => setEditing(agent)}
+                  onDelete={() => setDeleting(agent)}
+                />
+              </li>
+            ))}
+          </ul>
         )}
       </nav>
 
@@ -351,6 +392,9 @@ export function Sidebar({
       </div>
       {editing && (
         <EditAgentDialog key={editing.id} agent={editing} onClose={() => setEditing(null)} />
+      )}
+      {deleting && (
+        <DeleteAgentDialog key={deleting.id} agent={deleting} onClose={() => setDeleting(null)} />
       )}
       {!collapsed && (
         <PanelResizeHandle

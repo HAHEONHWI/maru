@@ -26,9 +26,11 @@ const agent = (id: string, isDefault = false): Agent => ({
   id,
   name: id,
   emoji: null,
+  title: null,
   isDefault,
   status: 'idle',
   unread: 0,
+  activity: null,
 })
 
 const session = (key: string, agentId: string, extra: Partial<Session> = {}): Session => ({
@@ -290,22 +292,26 @@ describe('applyPush', () => {
     expect(bubbles[0]).toMatchObject({ key: 'm-1', delivery: { state: 'delivered' } })
   })
 
-  it('turns a new chat into a real session once its first message is delivered', () => {
-    const key = 'agent:research:maru-1'
-    const draft = reduce(
-      { type: 'index', index },
-      { type: 'new-chat', agentId: 'research' },
-      { type: 'outbox-add', sessionKey: key, message: message('local-1', 'user', 'scan', 1) },
-    )
-    expect(draft.view).toMatchObject({ session: { kind: 'draft', key } })
-
-    const started = applyPush(draft, {
-      type: 'outbox-settled',
-      sessionKey: key,
-      messageId: 'local-1',
-      delivery: { state: 'delivered' },
+  it('opens each bot on agent:<id>:main and hides historical Maru chats from the roster', () => {
+    const state = reduce({ type: 'index', index }, { type: 'select-agent', agentId: 'research' })
+    expect(state.view).toMatchObject({
+      kind: 'agent',
+      agentId: 'research',
+      session: { key: 'agent:research:main' },
     })
-    expect(started.view).toMatchObject({ session: { kind: 'existing', key } })
+    expect(state.index.sessions.some((row) => row.key === 'agent:research:scan')).toBe(true)
+  })
+
+  it('inserts a topic divider in the main conversation on New chat', () => {
+    const key = 'agent:chief:main'
+    const state = reduce(
+      { type: 'index', index },
+      transcript(key, [message('m1', 'user', 'hello', 10)]),
+      { type: 'new-chat', agentId: 'chief' },
+    )
+    expect(state.view).toMatchObject({ session: { key } })
+    expect(state.topicDividers[key]?.length).toBe(1)
+    expect(kinds(state)).toContain('topic-divider')
   })
 })
 
@@ -372,6 +378,7 @@ describe('createAssistantStore', () => {
       setRoutineEnabled: vi.fn(async () => ({ ok: true as const })),
       updateRoutineSchedule: vi.fn(async () => ({ ok: true as const })),
       runRoutine: vi.fn(async () => ({ ok: true as const })),
+      deleteAgent: vi.fn(async () => ({ ok: false as const, error: 'unavailable' })),
       openRoutineSession: vi.fn(async () => ({ ok: false as const, error: 'No session yet' })),
       requestScopeUpgrade: vi.fn(async () => undefined),
       subscribe: vi.fn(() => () => undefined),

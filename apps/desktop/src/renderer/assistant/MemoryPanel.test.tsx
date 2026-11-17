@@ -12,7 +12,18 @@ const now = Date.now()
 
 const index: AssistantIndex = {
   connection: { kind: 'connected', serverVersion: 'test', scopes: [], methods: [] },
-  agents: [{ id: 'chief', name: 'Chief', emoji: null, isDefault: true, status: 'idle', unread: 0 }],
+  agents: [
+    {
+      id: 'chief',
+      name: 'Chief',
+      emoji: null,
+      title: null,
+      isDefault: true,
+      status: 'idle',
+      unread: 0,
+      activity: null,
+    },
+  ],
   sessions: [
     {
       key: 'agent:chief:main',
@@ -40,6 +51,7 @@ function stubAssistant(): AssistantApi {
     setRoutineEnabled: vi.fn(async () => ({ ok: true as const })),
     updateRoutineSchedule: vi.fn(async () => ({ ok: true as const })),
     runRoutine: vi.fn(async () => ({ ok: true as const })),
+    deleteAgent: vi.fn(async () => ({ ok: false as const, error: 'unavailable' })),
     openRoutineSession: vi.fn(async () => ({ ok: false as const, error: 'No session yet' })),
     requestScopeUpgrade: vi.fn(async () => undefined),
     controls: vi.fn(() => new Promise<never>(() => undefined)),

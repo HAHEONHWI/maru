@@ -178,7 +178,7 @@ export function buildBriefingFeed(input: {
         pushStamp(at, item.key)
         continue
       }
-      if (item.kind === 'streaming-run') continue
+      if (item.kind === 'streaming-run' || item.kind === 'topic-divider') continue
       items.push(item)
       if (item.kind === 'bubble' || item.kind === 'system-line') {
         previousStampAt = item.message.timestamp

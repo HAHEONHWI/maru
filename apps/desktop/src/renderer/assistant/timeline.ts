@@ -24,6 +24,7 @@ export type Work = {
 export type TimelineItem =
   | { kind: 'day-stamp'; key: string; label: string }
   | { kind: 'new-divider'; key: string }
+  | { kind: 'topic-divider'; key: string }
   | { kind: 'bubble'; key: string; message: Message; delivery: Delivery }
   | { kind: 'system-line'; key: string; message: Message }
   | { kind: 'work'; key: string; work: Work }
@@ -307,6 +308,37 @@ function isEmpty({ work }: Unit): boolean {
   return work.state !== 'running' && !work.steps.length && !work.subagents.length
 }
 
+/** Places New-chat topic marks before the first item at or after each stamp. */
+export function applyTopicDividers(
+  items: TimelineItem[],
+  topicAt: readonly number[],
+): TimelineItem[] {
+  if (!topicAt.length) return items
+  const stamps = [...topicAt].sort((a, b) => a - b)
+  const result: TimelineItem[] = []
+  let index = 0
+  const flushBefore = (timestamp: number) => {
+    while (index < stamps.length && (stamps[index] ?? 0) <= timestamp) {
+      const at = stamps[index++]
+      result.push({ kind: 'topic-divider', key: `topic-${String(at)}` })
+    }
+  }
+  for (const item of items) {
+    const timestamp =
+      item.kind === 'bubble' || item.kind === 'system-line'
+        ? item.message.timestamp
+        : item.kind === 'work'
+          ? item.work.startedAt
+          : item.kind === 'streaming-run'
+            ? item.run.startedAt
+            : null
+    if (timestamp !== null) flushBefore(timestamp)
+    result.push(item)
+  }
+  flushBefore(Number.POSITIVE_INFINITY)
+  return result
+}
+
 /**
  * Lays out a transcript with one work item per run. Live steps and saved tool messages share
  * the tool call id, so a run claims its saved tool messages and nothing shows twice. Saved
@@ -321,6 +353,8 @@ export function buildTimeline(input: {
   draft: Run | null
   subagents: Subagent[]
   now: number
+  /** Local New-chat topic marks (epoch ms) for this session. */
+  topicAt?: readonly number[]
 }): TimelineItem[] {
   const { entries } = input
   const items: TimelineItem[] = []
@@ -376,5 +410,5 @@ export function buildTimeline(input: {
   if (input.draft) {
     items.push({ kind: 'streaming-run', key: `run-${input.draft.runId}`, run: input.draft })
   }
-  return items
+  return applyTopicDividers(items, input.topicAt ?? [])
 }

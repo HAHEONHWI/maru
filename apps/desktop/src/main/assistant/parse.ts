@@ -20,7 +20,14 @@ import { formatSchedule } from './schedule'
 
 export type ChatEvent = Parameters<typeof reduceReply>[1]
 
-export type AgentProfile = { id: string; name: string; emoji: string | null; isDefault: boolean }
+export type AgentProfile = {
+  id: string
+  name: string
+  emoji: string | null
+  /** Short role line; Gateway `identity.theme` when present. */
+  title: string | null
+  isDefault: boolean
+}
 
 export type RunOutcome = 'done' | 'error' | 'aborted'
 
@@ -126,6 +133,7 @@ export function parseAgents(raw: unknown): AgentProfile[] {
         id,
         name: str(identity.name) ?? str(row.name) ?? id,
         emoji: str(identity.emoji),
+        title: str(identity.theme),
         isDefault: id === defaultId,
       },
     ]

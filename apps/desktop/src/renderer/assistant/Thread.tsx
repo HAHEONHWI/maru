@@ -57,6 +57,12 @@ function Item({
           <span>New</span>
         </div>
       )
+    case 'topic-divider':
+      return (
+        <div className="topic-divider" role="separator" aria-label="New topic" data-divider="topic">
+          <span>New topic</span>
+        </div>
+      )
     case 'system-line':
       return <p className="system-line">{item.message.text}</p>
     case 'bubble':
