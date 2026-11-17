@@ -108,6 +108,8 @@ describe('NewBotDialog', () => {
           memory: null,
           workspaceLayout: null,
           modelAccounts: null,
+          jobs: null,
+          workers: null,
         }}
       >
         <UiProvider container={document.body}>
@@ -165,6 +167,8 @@ describe('NewBotDialog', () => {
           memory: null,
           workspaceLayout: null,
           modelAccounts: null,
+          jobs: null,
+          workers: null,
         }}
       >
         <UiProvider container={document.body}>
