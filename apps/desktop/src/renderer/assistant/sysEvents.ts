@@ -36,7 +36,15 @@ const EXEC_COMPLETED_RE = /^Exec completed\b/i
 const CLI_RESUME_PREFIX = 'OpenClaw resumed this CLI session after prompt content changed.'
 
 export type SystemEventKind =
-  'background-task' | 'routine' | 'inter-session' | 'subagent' | 'session-resume' | 'internal'
+  | 'background-task'
+  | 'routine'
+  | 'routine-lifecycle'
+  | 'settings'
+  | 'handoff'
+  | 'inter-session'
+  | 'subagent'
+  | 'session-resume'
+  | 'internal'
 
 export type SystemEvent = {
   kind: SystemEventKind
@@ -103,6 +111,10 @@ function fromProvenance(message: Message): SystemEvent | null {
     if (SUBAGENT_COMPLETION_TOOLS.has(tool) || provenance.sourceRole === 'subagent') {
       return event('subagent', 'Subagent finished', message, { sourceSessionKey, sourceAgentId })
     }
+    if (tool === 'sessions_send') {
+      const name = sourceAgentId ?? 'another bot'
+      return event('handoff', `→ handed to ${name}`, message, { sourceSessionKey, sourceAgentId })
+    }
     const name = sourceAgentId ?? 'another session'
     return event('inter-session', `Message from ${name}`, message, {
       sourceSessionKey,
@@ -138,6 +150,10 @@ function fromTextMarkers(message: Message): SystemEvent | null {
     const tool = toolMatch?.[1]?.toLowerCase() ?? ''
     if (SUBAGENT_COMPLETION_TOOLS.has(tool)) {
       return event('subagent', 'Subagent finished', message, { sourceSessionKey, sourceAgentId })
+    }
+    if (tool === 'sessions_send') {
+      const name = sourceAgentId ?? 'another bot'
+      return event('handoff', `→ handed to ${name}`, message, { sourceSessionKey, sourceAgentId })
     }
     const name = sourceAgentId ?? 'another session'
     return event('inter-session', `Message from ${name}`, message, {
@@ -199,7 +215,11 @@ export function systemEventIcon(
     case 'background-task':
       return 'bolt'
     case 'routine':
+    case 'routine-lifecycle':
       return 'clock'
+    case 'settings':
+      return 'alert'
+    case 'handoff':
     case 'inter-session':
       return 'chat'
     case 'subagent':

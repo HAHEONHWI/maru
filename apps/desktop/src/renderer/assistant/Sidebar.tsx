@@ -331,12 +331,16 @@ export function Sidebar({
   return (
     <aside className="sidebar" aria-label="Bot roster">
       <nav className="sidebar-scroll" aria-label="Bots">
-        <Hint label="Briefings" side="right">
+        <Hint label="Briefings · Routines only" side="right">
           <button
             type="button"
             className="briefings-entry"
             aria-current={view?.kind === 'briefings' ? 'page' : undefined}
-            aria-label={briefingUnread ? `Briefings, ${briefingUnread} unread` : 'Briefings'}
+            aria-label={
+              briefingUnread
+                ? `Briefings, routines only, ${briefingUnread} unread`
+                : 'Briefings, routines only'
+            }
             onClick={() => store.dispatch({ type: 'select-briefings' })}
           >
             <span className="briefings-icon">

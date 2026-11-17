@@ -34,7 +34,7 @@ export function BriefingCard({ run }: { run: BriefingRun }) {
           <span className="briefing-card-actions">
             <IconButton
               icon="reply"
-              label="Ask about this briefing"
+              label="Ask about this"
               size="sm"
               iconSize={14}
               onClick={() => actions.reply(output)}

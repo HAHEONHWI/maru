@@ -233,7 +233,7 @@ describe('applyPush', () => {
     expect(counts(reading)).toEqual({ chief: 1, research: 1, briefing: 0 })
   })
 
-  it('lists only briefing sessions in the briefings inbox, newest first', () => {
+  it('lists briefing sessions for unread counts; Briefings opens routines-only on the bot main', () => {
     const state = reduce({ type: 'index', index })
     expect(selectBriefingSessions(state).map((s) => s.key)).toEqual([
       'agent:briefing:cron:evening',
@@ -241,12 +241,23 @@ describe('applyPush', () => {
     ])
     expect(selectBriefingUnread(state)).toBe(1)
 
-    const reading = applyPush(state, {
+    const filtered = applyPush(state, { type: 'select-briefings' })
+    expect(filtered.view).toMatchObject({
+      kind: 'briefings',
+      agentId: 'chief',
+      session: { key: 'agent:chief:main' },
+    })
+
+    const fromCron = applyPush(state, {
       type: 'open-session',
       sessionKey: 'agent:briefing:cron:morning',
     })
-    expect(reading.view).toMatchObject({ kind: 'briefings' })
-    expect(selectBriefingUnread(reading)).toBe(0)
+    expect(fromCron.view).toMatchObject({
+      kind: 'agent',
+      agentId: 'briefing',
+      session: { key: 'agent:briefing:main' },
+    })
+    expect(selectBriefingUnread(fromCron)).toBe(0)
   })
 
   it('places the NEW divider above the replies that arrived since the user last spoke', () => {

@@ -108,10 +108,10 @@ describe('readSystemEvent', () => {
     })
   })
 
-  it('classifies inter-session messages with the sending bot id', () => {
+  it('classifies sessions_send handoffs as → handed to <bot>', () => {
     expect(readSystemEvent(FIXTURES.interSession)).toMatchObject({
-      kind: 'inter-session',
-      label: 'Message from research',
+      kind: 'handoff',
+      label: '→ handed to research',
       sourceAgentId: 'research',
       sourceSessionKey: 'agent:research:main',
     })
@@ -153,8 +153,8 @@ describe('readSystemEvent', () => {
       '[Inter-session message] sourceSession=agent:trends:main sourceTool=sessions_send isUser=false\nBody from another bot.',
     )
     expect(readSystemEvent(markerOnly)).toMatchObject({
-      kind: 'inter-session',
-      label: 'Message from trends',
+      kind: 'handoff',
+      label: '→ handed to trends',
       sourceAgentId: 'trends',
     })
   })
@@ -186,7 +186,7 @@ describe('buildTimeline system events', () => {
     expect(kinds).toEqual([
       'bubble:human-u1',
       'event:Background task finished',
-      'event:Message from research',
+      'event:→ handed to research',
       'event:Subagent finished',
       'event:Session resumed',
       'bubble:human-u2',
