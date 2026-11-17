@@ -202,6 +202,7 @@ export function Workspace({ onOpenConnection }: { onOpenConnection(): void }) {
       aria-label="Workspace"
       aria-keyshortcuts={keyshortcuts}
       tabIndex={-1}
+      data-pane-count={panes.length}
       data-resizing={resizing || undefined}
       data-maximized={workspace.maximizedPaneId || undefined}
     >
