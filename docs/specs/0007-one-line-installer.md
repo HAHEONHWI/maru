@@ -42,10 +42,13 @@ curl -fsSL https://maru.chaeyn.com/install.sh | sh
 
 - One-liner URL: `https://maru.chaeyn.com/install.sh` (landing page serves the
   file from this repo’s `scripts/install.sh`).
-- Downloads: `https://releases.maru.chaeyn.com/desktop/<channel>/`
-  (`MARU_RELEASES_BASE` override; default channel `latest`).
+- Downloads: `https://releases.maru.chaeyn.com/desktop/<path>/`
+  (`MARU_RELEASES_BASE` override).
 - Version: `MARU_VERSION` (`latest` or a tag such as `v0.2.1` / `0.2.1` →
   `desktop/v0.2.1/`).
+- Channel: when `MARU_VERSION=latest`, `MARU_CHANNEL=stable` (default) selects
+  `desktop/latest/`; `MARU_CHANNEL=dev` selects `desktop/dev/` (development
+  builds from main; see spec [0014](0014-desktop-auto-update.md)).
 - No `GH_TOKEN` / GitHub API.
 
 ### Assets the release workflow produces

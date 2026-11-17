@@ -2,11 +2,14 @@ import { describe, expect, it } from 'vitest'
 import {
   describeUpdateStatus,
   disableReason,
+  feedUrlForChannel,
   hasActiveAgentWork,
+  isDevelopmentBuild,
   parseUpdaterSettings,
   restartWithActiveWorkMessage,
   updateReadyNotice,
   UPDATER_DEFAULTS,
+  updaterFlagsForChannel,
   updatesAllowed,
   type UpdateEligibility,
   type UpdateStatus,
@@ -81,8 +84,43 @@ describe('parseUpdaterSettings', () => {
     expect(parseUpdaterSettings(UPDATER_DEFAULTS)).toEqual(UPDATER_DEFAULTS)
   })
 
+  it('defaults a missing channel to Stable for older settings files', () => {
+    expect(parseUpdaterSettings({ autoCheck: true })).toEqual({
+      autoCheck: true,
+      channel: 'stable',
+    })
+  })
+
   it('rejects a missing autoCheck flag', () => {
     expect(parseUpdaterSettings({})).toMatch(/Automatic update/)
+  })
+
+  it('rejects an unknown channel', () => {
+    expect(parseUpdaterSettings({ autoCheck: true, channel: 'beta' })).toMatch(/channel/)
+  })
+})
+
+describe('update channel policy', () => {
+  it('maps Stable to desktop/latest and Development to desktop/dev', () => {
+    expect(feedUrlForChannel('stable')).toBe('https://releases.maru.chaeyn.com/desktop/latest')
+    expect(feedUrlForChannel('development')).toBe('https://releases.maru.chaeyn.com/desktop/dev')
+  })
+
+  it('never enables downgrade; Development allows prerelease', () => {
+    expect(updaterFlagsForChannel('stable')).toEqual({
+      allowPrerelease: false,
+      allowDowngrade: false,
+    })
+    expect(updaterFlagsForChannel('development')).toEqual({
+      allowPrerelease: true,
+      allowDowngrade: false,
+    })
+  })
+
+  it('detects CI development build versions', () => {
+    expect(isDevelopmentBuild('0.5.0-dev.42')).toBe(true)
+    expect(isDevelopmentBuild('0.5.0')).toBe(false)
+    expect(isDevelopmentBuild('0.5.0-beta.1')).toBe(false)
   })
 })
 
