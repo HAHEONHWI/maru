@@ -200,8 +200,8 @@ Same look as the mock: a centered field reading "Search bots, chats, actions…"
 ## Right rail
 
 - The rail stays a list surface for status and steering. It does not host panes or full-height terminals any more.
-- Tabs: **Activity** (Runs, Subagents, Approvals, and an optional Upcoming card for the next routine), **Runs** (New terminal, New run, terminals, background runs from every location), **Memory** (as M1).
-- Selecting a run or terminal in the rail opens it in a pane (see Layout model). Selecting a subagent opens its conversation in the rail, full height, as in M1.
+- Tabs: **Activity** (one activity list of chat runs and background runs — background/detached rows carry a Background badge and an All/Background filter; then Subagents, Approvals, and Upcoming routines; empty sections stay hidden), **Runs** (New terminal, New run, terminals, and runs from every location; padding matches the other rail tabs), **Memory** (as M1).
+- Selecting a background run or terminal in the rail opens it in a pane (see Layout model). Selecting a chat run opens that chat. Selecting a subagent opens its conversation in the rail, full height, as in M1.
 - The Upcoming card shown in the mock is optional. If it is dropped, upcoming routines stay in Settings → Briefings and the Activity list.
 
 ## Ideas adopted from the Workspace reference

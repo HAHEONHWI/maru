@@ -11,7 +11,7 @@ function openInPane(key: SessionKey): void {
 /** Runs tab list surface. Opening a terminal or run places it in a workspace pane. */
 export function RunsPanel() {
   if (!window.maru?.runs) {
-    return <p className="runs-note">Background runs need the desktop app.</p>
+    return <p className="runs-note">Runs need the desktop app.</p>
   }
   return (
     <div className="runs-panel">
