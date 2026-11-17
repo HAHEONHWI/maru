@@ -1,4 +1,4 @@
-/** Desktop IPC surface for orchestrated jobs (spec 0021). */
+/** Desktop IPC surface for Workers (spec 0021). Package path stays @chaeyn/maru-jobs. */
 
 export type {
   JobKind,
@@ -8,24 +8,50 @@ export type {
   JobStatus,
   JobView,
   JobWhere,
+  WorkerCapability,
+  WorkerControlChannel,
+  WorkerKind,
+  WorkerLinks,
+  WorkerRecord,
+  WorkerSource,
+  WorkerStatus,
+  WorkerView,
+  WorkerWhere,
 } from '@chaeyn/maru-jobs'
 
-export type JobsListInput = {
+export type WorkersListInput = {
   readonly agentId: string
-  /** When set, only jobs for this parent session (plus native children). */
   readonly sessionKey?: string
 }
 
-export type JobsGap =
-  'workspace-list' | 'workspace-get' | 'files-allowlist' | 'processes' | 'cron-runs'
+export type JobsListInput = WorkersListInput
 
-export type JobsSnapshot = {
+export type WorkersGap =
+  | 'workspace-list'
+  | 'workspace-get'
+  | 'files-allowlist'
+  | 'processes'
+  | 'cron-runs'
+  | 'control-write'
+  | 'sessions-send'
+
+export type JobsGap = WorkersGap
+
+export type WorkersSnapshot = {
   readonly agentId: string
   readonly sessionKey: string | null
-  readonly jobs: readonly import('@chaeyn/maru-jobs').JobView[]
-  readonly gaps: readonly JobsGap[]
+  readonly workers: readonly import('@chaeyn/maru-jobs').WorkerView[]
+  readonly jobs: readonly import('@chaeyn/maru-jobs').WorkerView[]
+  readonly gaps: readonly WorkersGap[]
   readonly fetchedAt: number
   readonly error?: string
+}
+
+export type JobsSnapshot = WorkersSnapshot
+
+export type WorkersDismissInput = {
+  readonly agentId: string
+  readonly workerId: string
 }
 
 export type JobsDismissInput = {
@@ -33,16 +59,58 @@ export type JobsDismissInput = {
   readonly jobId: string
 }
 
-export interface JobsApi {
-  list(input: JobsListInput): Promise<JobsSnapshot>
-  watch(input: JobsListInput, callback: (snapshot: JobsSnapshot) => void): () => void
-  dismiss(input: JobsDismissInput): Promise<{ ok: true } | { ok: false; error: string }>
+export type WorkersSteerInput = {
+  readonly agentId: string
+  readonly workerId: string
+  readonly text: string
 }
 
+export type WorkersStopInput = {
+  readonly agentId: string
+  readonly workerId: string
+}
+
+export type WorkersTakeControlInput = {
+  readonly agentId: string
+  readonly workerId: string
+}
+
+export type WorkersReleaseInput = {
+  readonly agentId: string
+  readonly workerId: string
+}
+
+export type WorkersControlResult =
+  { readonly ok: true } | { readonly ok: false; readonly error: string }
+
+export interface WorkersApi {
+  list(input: WorkersListInput): Promise<WorkersSnapshot>
+  watch(input: WorkersListInput, callback: (snapshot: WorkersSnapshot) => void): () => void
+  dismiss(input: WorkersDismissInput | JobsDismissInput): Promise<WorkersControlResult>
+  steer(input: WorkersSteerInput): Promise<WorkersControlResult>
+  stop(input: WorkersStopInput): Promise<WorkersControlResult>
+  takeControl(input: WorkersTakeControlInput): Promise<WorkersControlResult>
+  release(input: WorkersReleaseInput): Promise<WorkersControlResult>
+}
+
+export type JobsApi = WorkersApi
+
+export const WORKERS_CHANNELS = {
+  list: 'workers:list',
+  watch: 'workers:watch-start',
+  watchPush: 'workers:watch-push',
+  watchStop: 'workers:watch-stop',
+  dismiss: 'workers:dismiss',
+  steer: 'workers:steer',
+  stop: 'workers:stop',
+  takeControl: 'workers:take-control',
+  release: 'workers:release',
+} as const
+
 export const JOBS_CHANNELS = {
-  list: 'jobs:list',
-  watch: 'jobs:watch-start',
-  watchPush: 'jobs:watch-push',
-  watchStop: 'jobs:watch-stop',
-  dismiss: 'jobs:dismiss',
+  list: WORKERS_CHANNELS.list,
+  watch: WORKERS_CHANNELS.watch,
+  watchPush: WORKERS_CHANNELS.watchPush,
+  watchStop: WORKERS_CHANNELS.watchStop,
+  dismiss: WORKERS_CHANNELS.dismiss,
 } as const

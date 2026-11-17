@@ -1,22 +1,28 @@
 import {
-  JOB_KINDS,
-  JOB_RECORD_VERSION,
-  JOB_STATUSES,
-  type JobKind,
-  type JobLinks,
-  type JobRecord,
-  type JobStatus,
-  type JobWhere,
+  WORKER_CAPABILITIES,
+  WORKER_KINDS,
+  WORKER_RECORD_VERSION,
+  WORKER_STATUSES,
+  type WorkerCapability,
+  type WorkerControlChannel,
+  type WorkerKind,
+  type WorkerLinks,
+  type WorkerRecord,
+  type WorkerStatus,
+  type WorkerWhere,
 } from "./schema.js";
 
-export type JobValidationError = {
+export type WorkerValidationError = {
   readonly path: string;
   readonly message: string;
 };
 
-export type JobParseResult =
-  | { readonly ok: true; readonly record: JobRecord }
-  | { readonly ok: false; readonly errors: readonly JobValidationError[] };
+export type WorkerParseResult =
+  | { readonly ok: true; readonly record: WorkerRecord }
+  | { readonly ok: false; readonly errors: readonly WorkerValidationError[] };
+
+export type JobValidationError = WorkerValidationError;
+export type JobParseResult = WorkerParseResult;
 
 const ID_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/;
 const ISO_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/;
@@ -29,27 +35,27 @@ function asString(value: unknown): string | null {
   return typeof value === "string" ? value : null;
 }
 
-function push(errors: JobValidationError[], path: string, message: string): void {
+function push(errors: WorkerValidationError[], path: string, message: string): void {
   errors.push({ path, message });
 }
 
-function parseKind(value: unknown, errors: JobValidationError[]): JobKind | null {
-  if (typeof value !== "string" || !(JOB_KINDS as readonly string[]).includes(value)) {
-    push(errors, "kind", `must be one of ${JOB_KINDS.join(", ")}`);
+function parseKind(value: unknown, errors: WorkerValidationError[]): WorkerKind | null {
+  if (typeof value !== "string" || !(WORKER_KINDS as readonly string[]).includes(value)) {
+    push(errors, "kind", `must be one of ${WORKER_KINDS.join(", ")}`);
     return null;
   }
-  return value as JobKind;
+  return value as WorkerKind;
 }
 
-function parseStatus(value: unknown, errors: JobValidationError[]): JobStatus | null {
-  if (typeof value !== "string" || !(JOB_STATUSES as readonly string[]).includes(value)) {
-    push(errors, "status", `must be one of ${JOB_STATUSES.join(", ")}`);
+function parseStatus(value: unknown, errors: WorkerValidationError[]): WorkerStatus | null {
+  if (typeof value !== "string" || !(WORKER_STATUSES as readonly string[]).includes(value)) {
+    push(errors, "status", `must be one of ${WORKER_STATUSES.join(", ")}`);
     return null;
   }
-  return value as JobStatus;
+  return value as WorkerStatus;
 }
 
-function parseWhere(value: unknown, errors: JobValidationError[]): JobWhere | null {
+function parseWhere(value: unknown, errors: WorkerValidationError[]): WorkerWhere | null {
   if (!isRecord(value)) {
     push(errors, "where", "must be an object");
     return null;
@@ -67,7 +73,7 @@ function parseWhere(value: unknown, errors: JobValidationError[]): JobWhere | nu
   return { kind, label };
 }
 
-function parseLinks(value: unknown, errors: JobValidationError[]): JobLinks | undefined {
+function parseLinks(value: unknown, errors: WorkerValidationError[]): WorkerLinks | undefined {
   if (value === undefined) return undefined;
   if (!isRecord(value)) {
     push(errors, "links", "must be an object");
@@ -93,8 +99,6 @@ function parseLinks(value: unknown, errors: JobValidationError[]): JobLinks | un
   }
   return Object.keys(links).length > 0 ? links : undefined;
 }
-
-/** Reject values that look like secrets so writers cannot sneak them into records. */
 export function looksLikeSecret(text: string): boolean {
   if (/Bearer\s+[A-Za-z0-9._-]+/i.test(text)) return true;
   if (/ghp_[A-Za-z0-9]{20,}/.test(text)) return true;
@@ -105,20 +109,20 @@ export function looksLikeSecret(text: string): boolean {
   return false;
 }
 
-function rejectSecrets(path: string, text: string | undefined, errors: JobValidationError[]): void {
+function rejectSecrets(path: string, text: string | undefined, errors: WorkerValidationError[]): void {
   if (text && looksLikeSecret(text)) {
     push(errors, path, "must not contain secrets or credentials");
   }
 }
 
-export function parseJobRecord(raw: unknown): JobParseResult {
-  const errors: JobValidationError[] = [];
+export function parseWorkerRecord(raw: unknown): WorkerParseResult {
+  const errors: WorkerValidationError[] = [];
   if (!isRecord(raw)) {
-    return { ok: false, errors: [{ path: "", message: "job record must be a JSON object" }] };
+    return { ok: false, errors: [{ path: "", message: "worker record must be a JSON object" }] };
   }
 
-  if (raw.version !== JOB_RECORD_VERSION) {
-    push(errors, "version", `must be ${String(JOB_RECORD_VERSION)}`);
+  if (raw.version !== WORKER_RECORD_VERSION) {
+    push(errors, "version", `must be ${String(WORKER_RECORD_VERSION)}`);
   }
 
   const id = asString(raw.id)?.trim() ?? "";
@@ -184,12 +188,15 @@ export function parseJobRecord(raw: unknown): JobParseResult {
     } else nativeRef = value;
   }
 
+  const capabilities = parseCapabilities(raw.capabilities, errors);
+  const control = parseControl(raw.control, errors);
+
   if (errors.length > 0 || !kind || !status || !where) {
     return { ok: false, errors };
   }
 
-  const record: JobRecord = {
-    version: JOB_RECORD_VERSION,
+  const record: WorkerRecord = {
+    version: WORKER_RECORD_VERSION,
     id,
     title,
     kind,
@@ -203,20 +210,90 @@ export function parseJobRecord(raw: unknown): JobParseResult {
     ...(agentId !== undefined ? { agentId } : {}),
     ...(stoppable !== undefined ? { stoppable } : {}),
     ...(nativeRef !== undefined ? { nativeRef } : {}),
+    ...(capabilities !== undefined ? { capabilities } : {}),
+    ...(control !== undefined ? { control } : {}),
   };
   return { ok: true, record };
 }
 
-export function parseJobRecordJson(text: string): JobParseResult {
+function parseCapabilities(
+  value: unknown,
+  errors: WorkerValidationError[],
+): readonly WorkerCapability[] | undefined {
+  if (value === undefined) return undefined;
+  if (!Array.isArray(value)) {
+    push(errors, "capabilities", "must be an array");
+    return undefined;
+  }
+  const allowed = new Set<string>(WORKER_CAPABILITIES);
+  const out: WorkerCapability[] = [];
+  for (const [index, entry] of value.entries()) {
+    if (typeof entry !== "string" || !allowed.has(entry)) {
+      push(errors, `capabilities[${String(index)}]`, `must be one of ${WORKER_CAPABILITIES.join(", ")}`);
+      continue;
+    }
+    out.push(entry as WorkerCapability);
+  }
+  return out;
+}
+
+function parseControl(
+  value: unknown,
+  errors: WorkerValidationError[],
+): WorkerControlChannel | undefined {
+  if (value === undefined) return undefined;
+  if (!isRecord(value)) {
+    push(errors, "control", "must be an object");
+    return undefined;
+  }
+  const kind = asString(value.kind);
+  if (kind === "file") {
+    const path = asString(value.path)?.trim() ?? "";
+    if (!path || path.length > 400 || path.includes("..")) {
+      push(errors, "control.path", "must be a relative workspace path");
+      return undefined;
+    }
+    return { kind: "file", path };
+  }
+  if (kind === "session") {
+    const sessionKey = asString(value.sessionKey)?.trim() ?? "";
+    if (!sessionKey || sessionKey.length > 300) {
+      push(errors, "control.sessionKey", "must be a non-empty session key");
+      return undefined;
+    }
+    return { kind: "session", sessionKey };
+  }
+  if (kind === "provider") {
+    const provider = asString(value.provider);
+    const remoteId = asString(value.remoteId)?.trim() ?? "";
+    if (provider !== "cursor-cloud" && provider !== "github") {
+      push(errors, "control.provider", "must be cursor-cloud or github");
+      return undefined;
+    }
+    if (!remoteId || remoteId.length > 200) {
+      push(errors, "control.remoteId", "must be a non-empty provider id");
+      return undefined;
+    }
+    return { kind: "provider", provider, remoteId };
+  }
+  push(errors, "control.kind", "must be file, session, or provider");
+  return undefined;
+}
+
+export function parseWorkerRecordJson(text: string): WorkerParseResult {
   let raw: unknown;
   try {
     raw = JSON.parse(text) as unknown;
   } catch {
     return { ok: false, errors: [{ path: "", message: "invalid JSON" }] };
   }
-  return parseJobRecord(raw);
+  return parseWorkerRecord(raw);
 }
 
-export function serializeJobRecord(record: JobRecord): string {
+export function serializeWorkerRecord(record: WorkerRecord): string {
   return `${JSON.stringify(record, null, 2)}\n`;
 }
+
+export const parseJobRecord = parseWorkerRecord;
+export const parseJobRecordJson = parseWorkerRecordJson;
+export const serializeJobRecord = serializeWorkerRecord;

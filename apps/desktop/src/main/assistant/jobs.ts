@@ -1,24 +1,35 @@
 import {
-  JOBS_DIR,
-  isJobRecordFileName,
-  mergeJobSources,
-  parseJobRecordJson,
-  type JobRecord,
-  type JobView,
-  type NativeCronRunJob,
-  type NativeProcessJob,
-  type NativeSubagentJob,
+  WORKERS_DIR,
+  emptyControlFile,
+  enqueueControlRequest,
+  isWorkerRecordFileName,
+  mergeWorkerSources,
+  newControlRequestId,
+  parseControlFile,
+  parseWorkerRecordJson,
+  serializeControlFile,
+  workerControlPath,
+  type NativeCronRunWorker,
+  type NativeProcessWorker,
+  type NativeSubagentWorker,
+  type WorkerControlAction,
+  type WorkerRecord,
+  type WorkerView,
 } from '@chaeyn/maru-jobs'
-import type { JobsGap, JobsListInput, JobsSnapshot } from '../../shared/jobs'
+import type { WorkersGap, WorkersListInput, WorkersSnapshot } from '../../shared/jobs'
 
-export type JobsGateway = {
+export type WorkersGateway = {
   request(method: string, params?: unknown): Promise<unknown>
 }
 
-export type JobsNativeHints = {
-  readonly subagents?: readonly NativeSubagentJob[]
+export type JobsGateway = WorkersGateway
+
+export type WorkersNativeHints = {
+  readonly subagents?: readonly NativeSubagentWorker[]
   readonly sessionKeys?: readonly string[]
 }
+
+export type JobsNativeHints = WorkersNativeHints
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
@@ -40,15 +51,15 @@ function isAllowlistError(error: unknown): boolean {
   return /allowlist|not allowed|forbidden|invalid name|outside/i.test(errorMessage(error))
 }
 
-async function listWorkspaceJobFiles(
-  gateway: JobsGateway,
+async function listWorkspaceWorkerFiles(
+  gateway: WorkersGateway,
   agentId: string,
-  gaps: JobsGap[],
+  gaps: WorkersGap[],
 ): Promise<string[]> {
   try {
     const listed = await gateway.request('agents.workspace.list', {
       agentId,
-      path: JOBS_DIR,
+      path: WORKERS_DIR,
       limit: 200,
     })
     if (!isRecord(listed) || !Array.isArray(listed.entries)) return []
@@ -56,7 +67,7 @@ async function listWorkspaceJobFiles(
       if (!isRecord(entry)) return []
       const name = asString(entry.name)
       const kind = asString(entry.kind)
-      if (!name || kind === 'directory' || !isJobRecordFileName(name)) return []
+      if (!name || kind === 'directory' || !isWorkerRecordFileName(name)) return []
       return [name]
     })
   } catch (error) {
@@ -66,19 +77,19 @@ async function listWorkspaceJobFiles(
   }
 }
 
-async function readWorkspaceJob(
-  gateway: JobsGateway,
+async function readWorkspaceWorker(
+  gateway: WorkersGateway,
   agentId: string,
   name: string,
-  gaps: JobsGap[],
-): Promise<JobRecord | null> {
-  const path = `${JOBS_DIR}/${name}`
+  gaps: WorkersGap[],
+): Promise<WorkerRecord | null> {
+  const path = `${WORKERS_DIR}/${name}`
   try {
     const result = await gateway.request('agents.workspace.get', { agentId, path })
     const file = isRecord(result) && isRecord(result.file) ? result.file : null
     const content = file ? asString(file.content) : null
     if (!content) return null
-    const parsed = parseJobRecordJson(content)
+    const parsed = parseWorkerRecordJson(content)
     return parsed.ok ? parsed.record : null
   } catch (error) {
     if (isAllowlistError(error) || isMissingMethod(error)) {
@@ -89,19 +100,25 @@ async function readWorkspaceJob(
 }
 
 async function readFilesFallback(
-  gateway: JobsGateway,
+  gateway: WorkersGateway,
   agentId: string,
-  gaps: JobsGap[],
-): Promise<JobRecord[]> {
+  gaps: WorkersGap[],
+): Promise<WorkerRecord[]> {
   try {
     const listed = await gateway.request('agents.files.list', { agentId })
     if (!isRecord(listed) || !Array.isArray(listed.files)) return []
     const names = listed.files.flatMap((entry) => {
       const name = isRecord(entry) ? asString(entry.name) : null
-      if (!name?.startsWith(`${JOBS_DIR}/`) || !name.endsWith('.json')) return []
+      if (
+        !name?.startsWith(`${WORKERS_DIR}/`) ||
+        !name.endsWith('.json') ||
+        name.endsWith('.control.json')
+      ) {
+        return []
+      }
       return [name]
     })
-    const records: JobRecord[] = []
+    const records: WorkerRecord[] = []
     for (const name of names) {
       try {
         const result = await gateway.request('agents.files.get', { agentId, name })
@@ -109,7 +126,7 @@ async function readFilesFallback(
           isRecord(result) && isRecord(result.file) ? result.file : isRecord(result) ? result : null
         const content = file ? asString(file.content) : null
         if (!content) continue
-        const parsed = parseJobRecordJson(content)
+        const parsed = parseWorkerRecordJson(content)
         if (parsed.ok) records.push(parsed.record)
       } catch (error) {
         if (isAllowlistError(error) && !gaps.includes('files-allowlist')) {
@@ -124,7 +141,11 @@ async function readFilesFallback(
   }
 }
 
-function parseProcessList(raw: unknown, sessionKey: string, agentId: string): NativeProcessJob[] {
+function parseProcessList(
+  raw: unknown,
+  sessionKey: string,
+  agentId: string,
+): NativeProcessWorker[] {
   if (!isRecord(raw) || !Array.isArray(raw.processes)) return []
   return raw.processes.flatMap((entry) => {
     if (!isRecord(entry)) return []
@@ -159,12 +180,12 @@ function parseProcessList(raw: unknown, sessionKey: string, agentId: string): Na
 }
 
 async function loadProcesses(
-  gateway: JobsGateway,
+  gateway: WorkersGateway,
   agentId: string,
   sessionKeys: readonly string[],
-  gaps: JobsGap[],
-): Promise<NativeProcessJob[]> {
-  const out: NativeProcessJob[] = []
+  gaps: WorkersGap[],
+): Promise<NativeProcessWorker[]> {
+  const out: NativeProcessWorker[] = []
   for (const key of sessionKeys) {
     try {
       const raw = await gateway.request('sessions.processes.list', { key, agentId })
@@ -179,7 +200,7 @@ async function loadProcesses(
   return out
 }
 
-function parseCronRuns(raw: unknown, agentId: string): NativeCronRunJob[] {
+function parseCronRuns(raw: unknown, agentId: string): NativeCronRunWorker[] {
   const rows = isRecord(raw)
     ? Array.isArray(raw.runs)
       ? raw.runs
@@ -226,10 +247,10 @@ function parseCronRuns(raw: unknown, agentId: string): NativeCronRunJob[] {
 }
 
 async function loadCronRuns(
-  gateway: JobsGateway,
+  gateway: WorkersGateway,
   agentId: string,
-  gaps: JobsGap[],
-): Promise<NativeCronRunJob[]> {
+  gaps: WorkersGap[],
+): Promise<NativeCronRunWorker[]> {
   try {
     const raw = await gateway.request('cron.runs', { agentId, scope: 'all', limit: 20 })
     return parseCronRuns(raw, agentId)
@@ -242,31 +263,41 @@ async function loadCronRuns(
 
 const dismissed = new Map<string, Set<string>>()
 
-export function dismissJobLocally(agentId: string, jobId: string): void {
+export function dismissWorkerLocally(agentId: string, workerId: string): void {
   const set = dismissed.get(agentId) ?? new Set<string>()
-  set.add(jobId)
+  set.add(workerId)
   dismissed.set(agentId, set)
 }
 
-export function clearDismissedJobs(): void {
+export function dismissJobLocally(agentId: string, jobId: string): void {
+  dismissWorkerLocally(agentId, jobId)
+}
+
+export function clearDismissedWorkers(): void {
   dismissed.clear()
 }
 
-export async function loadAgentJobs(
-  gateway: JobsGateway,
-  input: JobsListInput,
-  hints: JobsNativeHints = {},
+export function clearDismissedJobs(): void {
+  clearDismissedWorkers()
+}
+
+export async function loadAgentWorkers(
+  gateway: WorkersGateway,
+  input: WorkersListInput,
+  hints: WorkersNativeHints = {},
   nowMs: number = Date.now(),
-): Promise<JobsSnapshot> {
-  const gaps: JobsGap[] = []
+): Promise<WorkersSnapshot> {
+  const gaps: WorkersGap[] = []
   const sessionKey = input.sessionKey ?? `agent:${input.agentId}:main`
   const sessionKeys = Array.from(
     new Set([sessionKey, ...(hints.sessionKeys ?? [])].filter((key) => key.length > 0)),
   )
 
-  const fileNames = await listWorkspaceJobFiles(gateway, input.agentId, gaps)
+  const fileNames = await listWorkspaceWorkerFiles(gateway, input.agentId, gaps)
   const fromWorkspace = (
-    await Promise.all(fileNames.map((name) => readWorkspaceJob(gateway, input.agentId, name, gaps)))
+    await Promise.all(
+      fileNames.map((name) => readWorkspaceWorker(gateway, input.agentId, name, gaps)),
+    )
   ).flatMap((record) => (record ? [record] : []))
 
   const fromFiles =
@@ -282,7 +313,7 @@ export async function loadAgentJobs(
     (sub) => !sub.agentId || sub.agentId === input.agentId,
   )
 
-  let jobs: JobView[] = mergeJobSources({
+  let workers: WorkerView[] = mergeWorkerSources({
     records,
     processes,
     subagents,
@@ -292,23 +323,175 @@ export async function loadAgentJobs(
 
   const hidden = dismissed.get(input.agentId)
   if (hidden && hidden.size > 0) {
-    jobs = jobs.filter((job) => !hidden.has(job.id))
+    workers = workers.filter((worker) => !hidden.has(worker.id))
   }
 
   if (input.sessionKey) {
-    jobs = jobs.filter(
-      (job) =>
-        !job.parentSessionKey ||
-        job.parentSessionKey === input.sessionKey ||
-        job.agentId === input.agentId,
+    workers = workers.filter(
+      (worker) =>
+        !worker.parentSessionKey ||
+        worker.parentSessionKey === input.sessionKey ||
+        worker.agentId === input.agentId,
     )
   }
 
   return {
     agentId: input.agentId,
     sessionKey: input.sessionKey ?? null,
-    jobs,
+    workers,
+    jobs: workers,
     gaps: Array.from(new Set(gaps)),
     fetchedAt: nowMs,
   }
+}
+
+export const loadAgentJobs = loadAgentWorkers
+
+async function writeWorkspaceText(
+  gateway: WorkersGateway,
+  agentId: string,
+  path: string,
+  content: string,
+): Promise<{ ok: true } | { ok: false; error: string; gap?: WorkersGap }> {
+  try {
+    await gateway.request('agents.files.set', { agentId, name: path, content })
+    return { ok: true }
+  } catch (error) {
+    if (isAllowlistError(error) || isMissingMethod(error)) {
+      return {
+        ok: false,
+        error:
+          'Gateway cannot write worker control files yet (agents.files.set allowlist / workspace write gap).',
+        gap: 'control-write',
+      }
+    }
+    return { ok: false, error: errorMessage(error), gap: 'control-write' }
+  }
+}
+
+async function readControlInbox(
+  gateway: WorkersGateway,
+  agentId: string,
+  workerId: string,
+): Promise<ReturnType<typeof emptyControlFile>> {
+  const path = workerControlPath(workerId)
+  try {
+    const result = await gateway.request('agents.workspace.get', { agentId, path })
+    const file = isRecord(result) && isRecord(result.file) ? result.file : null
+    const content = file ? asString(file.content) : null
+    if (!content) return emptyControlFile(workerId)
+    const parsed = parseControlFile(JSON.parse(content) as unknown)
+    return parsed ?? emptyControlFile(workerId)
+  } catch {
+    try {
+      const result = await gateway.request('agents.files.get', { agentId, name: path })
+      const file =
+        isRecord(result) && isRecord(result.file) ? result.file : isRecord(result) ? result : null
+      const content = file ? asString(file.content) : null
+      if (!content) return emptyControlFile(workerId)
+      const parsed = parseControlFile(JSON.parse(content) as unknown)
+      return parsed ?? emptyControlFile(workerId)
+    } catch {
+      return emptyControlFile(workerId)
+    }
+  }
+}
+
+export async function enqueueWorkerControl(
+  gateway: WorkersGateway,
+  input: {
+    readonly agentId: string
+    readonly worker: WorkerView
+    readonly action: WorkerControlAction
+    readonly text?: string
+  },
+): Promise<{ ok: true } | { ok: false; error: string; gap?: WorkersGap }> {
+  const { worker } = input
+  if (!worker.capabilities.includes(input.action === 'release' ? 'release' : input.action)) {
+    return { ok: false, error: `This worker does not support ${input.action}.` }
+  }
+
+  const control = worker.control
+  if (!control) {
+    return { ok: false, error: 'No control channel for this worker.' }
+  }
+
+  if (control.kind === 'session') {
+    try {
+      const message =
+        input.action === 'steer'
+          ? (input.text ?? '').trim()
+          : input.action === 'stop'
+            ? '/stop'
+            : '/release'
+      if (input.action === 'steer' && message === '') {
+        return { ok: false, error: 'Steer needs a message.' }
+      }
+      await gateway.request('sessions_send', {
+        key: control.sessionKey,
+        message,
+        agentId: input.agentId,
+      })
+      return { ok: true }
+    } catch (error) {
+      if (isMissingMethod(error)) {
+        try {
+          await gateway.request('chat.send', {
+            sessionKey: control.sessionKey,
+            message:
+              input.action === 'steer'
+                ? (input.text ?? '').trim()
+                : input.action === 'stop'
+                  ? '/stop'
+                  : '/release',
+          })
+          return { ok: true }
+        } catch (inner) {
+          return { ok: false, error: errorMessage(inner), gap: 'sessions-send' }
+        }
+      }
+      return { ok: false, error: errorMessage(error), gap: 'sessions-send' }
+    }
+  }
+
+  if (control.kind === 'file') {
+    if (input.action === 'steer' && !(input.text ?? '').trim()) {
+      return { ok: false, error: 'Steer needs a message.' }
+    }
+    const inbox = await readControlInbox(gateway, input.agentId, worker.id)
+    const next = enqueueControlRequest(inbox, {
+      version: 1,
+      id: newControlRequestId(),
+      workerId: worker.id,
+      action: input.action,
+      ...(input.text ? { text: input.text.trim() } : {}),
+      createdAt: new Date().toISOString(),
+      status: 'pending',
+    })
+    return writeWorkspaceText(
+      gateway,
+      input.agentId,
+      control.path || workerControlPath(worker.id),
+      serializeControlFile(next),
+    )
+  }
+
+  if (control.kind === 'provider') {
+    return {
+      ok: false,
+      error: `Provider control for ${control.provider} is handled by the maru-jobs adapter (remote id ${control.remoteId}).`,
+    }
+  }
+
+  return { ok: false, error: 'Unknown control channel.' }
+}
+
+export async function findWorker(
+  gateway: WorkersGateway,
+  agentId: string,
+  workerId: string,
+  hints: WorkersNativeHints = {},
+): Promise<WorkerView | null> {
+  const snapshot = await loadAgentWorkers(gateway, { agentId }, hints)
+  return snapshot.workers.find((worker) => worker.id === workerId) ?? null
 }

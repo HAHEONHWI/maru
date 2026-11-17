@@ -12,7 +12,7 @@ Change this file and `tokens.css` in the same commit.
 - **One accent.** The accent marks focus, selection, the send button, and progress. Everything else is neutral gray. Status colors only mean status.
 - **Own components on Radix Primitives.** Radix supplies behavior: focus management, keyboard support, and ARIA. Maru's own CSS supplies every pixel. No component library styles ship.
 - **Process is muted, content is clear.** Traces, timestamps, and meta lines use muted text. Replies and the user's words use full contrast.
-- **Everything running is visible and steerable.** Chat runs, subagents, background runs, and orchestrated jobs (local agents, cloud agents, CI/PR waits) show where they are and how to stop or steer them ([PRODUCT.md](docs/PRODUCT.md) §4.9, [spec 0021](docs/specs/0021-orchestrated-jobs.md)).
+- **Everything running is visible and steerable.** Chat runs, subagents, background runs, and **Workers** (local agents, cloud agents, CI/PR waits) show inline in the conversation and open a Worker pane with kind-aware controls ([PRODUCT.md](docs/PRODUCT.md) §4.9, [spec 0021](docs/specs/0021-orchestrated-jobs.md)).
 
 ## Building components
 

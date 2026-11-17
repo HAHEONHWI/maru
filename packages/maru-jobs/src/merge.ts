@@ -1,12 +1,13 @@
+import { defaultControlChannel, resolveWorkerCapabilities } from "./control.js";
 import {
-  DEFAULT_JOB_STALE_TTL_MS,
-  TERMINAL_JOB_STATUSES,
-  type JobRecord,
-  type JobStatus,
-  type JobView,
-  type NativeCronRunJob,
-  type NativeProcessJob,
-  type NativeSubagentJob,
+  DEFAULT_WORKER_STALE_TTL_MS,
+  TERMINAL_WORKER_STATUSES,
+  type NativeCronRunWorker,
+  type NativeProcessWorker,
+  type NativeSubagentWorker,
+  type WorkerRecord,
+  type WorkerStatus,
+  type WorkerView,
 } from "./schema.js";
 
 function toIso(value: string | undefined, fallback: string): string {
@@ -15,7 +16,7 @@ function toIso(value: string | undefined, fallback: string): string {
   return Number.isFinite(ms) ? new Date(ms).toISOString() : fallback;
 }
 
-function mapProcessStatus(status: NativeProcessJob["status"]): JobStatus {
+function mapProcessStatus(status: NativeProcessWorker["status"]): WorkerStatus {
   switch (status) {
     case "running":
       return "running";
@@ -28,7 +29,7 @@ function mapProcessStatus(status: NativeProcessJob["status"]): JobStatus {
   }
 }
 
-function mapSubagentStatus(status: NativeSubagentJob["status"]): JobStatus {
+function mapSubagentStatus(status: NativeSubagentWorker["status"]): WorkerStatus {
   switch (status) {
     case "running":
       return "running";
@@ -41,7 +42,7 @@ function mapSubagentStatus(status: NativeSubagentJob["status"]): JobStatus {
   }
 }
 
-function mapCronStatus(status: NativeCronRunJob["status"]): JobStatus {
+function mapCronStatus(status: NativeCronRunWorker["status"]): WorkerStatus {
   switch (status) {
     case "queued":
       return "queued";
@@ -59,11 +60,11 @@ function mapCronStatus(status: NativeCronRunJob["status"]): JobStatus {
 }
 
 export function applyStaleStatus(
-  record: JobRecord,
+  record: WorkerRecord,
   nowMs: number,
-  staleTtlMs: number = DEFAULT_JOB_STALE_TTL_MS,
-): { record: JobRecord; stale: boolean } {
-  if (TERMINAL_JOB_STATUSES.has(record.status) || record.status === "stale") {
+  staleTtlMs: number = DEFAULT_WORKER_STALE_TTL_MS,
+): { record: WorkerRecord; stale: boolean } {
+  if (TERMINAL_WORKER_STATUSES.has(record.status) || record.status === "stale") {
     return { record, stale: record.status === "stale" };
   }
   const updatedMs = Date.parse(record.updatedAt);
@@ -81,7 +82,18 @@ export function applyStaleStatus(
   };
 }
 
-export function jobFromProcess(native: NativeProcessJob): JobRecord {
+function toView(record: WorkerRecord, source: WorkerView["source"], stale: boolean): WorkerView {
+  const control = record.control ?? defaultControlChannel(record);
+  const next: WorkerRecord = control && !record.control ? { ...record, control } : record;
+  return {
+    ...next,
+    source,
+    stale,
+    capabilities: resolveWorkerCapabilities(next),
+  };
+}
+
+export function workerFromProcess(native: NativeProcessWorker): WorkerRecord {
   const startedAt = toIso(native.startedAt, new Date().toISOString());
   return {
     version: 1,
@@ -103,7 +115,9 @@ export function jobFromProcess(native: NativeProcessJob): JobRecord {
   };
 }
 
-export function jobFromSubagent(native: NativeSubagentJob): JobRecord {
+export const jobFromProcess = workerFromProcess;
+
+export function workerFromSubagent(native: NativeSubagentWorker): WorkerRecord {
   const startedAt = toIso(native.startedAt, new Date().toISOString());
   return {
     version: 1,
@@ -118,11 +132,14 @@ export function jobFromSubagent(native: NativeSubagentJob): JobRecord {
     parentSessionKey: native.parentSessionKey,
     ...(native.agentId ? { agentId: native.agentId } : {}),
     stoppable: native.status === "running",
-    nativeRef: `subagent:${native.sessionKey}`,
+    nativeRef: `session:${native.sessionKey}`,
+    control: { kind: "session", sessionKey: native.sessionKey },
   };
 }
 
-export function jobFromCronRun(native: NativeCronRunJob): JobRecord {
+export const jobFromSubagent = workerFromSubagent;
+
+export function workerFromCronRun(native: NativeCronRunWorker): WorkerRecord {
   const startedAt = toIso(native.startedAt, new Date().toISOString());
   return {
     version: 1,
@@ -140,64 +157,78 @@ export function jobFromCronRun(native: NativeCronRunJob): JobRecord {
   };
 }
 
-function nativeKey(record: JobRecord): string | null {
+export const jobFromCronRun = workerFromCronRun;
+
+function nativeKey(record: WorkerRecord): string | null {
   return record.nativeRef ?? null;
 }
 
 /**
- * Merge skill-written records with native Gateway sources.
+ * Merge skill-written worker records with native Gateway sources.
  * A written record that carries `nativeRef` (or matching id) suppresses the native duplicate.
  */
-export function mergeJobSources(input: {
-  readonly records: readonly JobRecord[];
-  readonly processes?: readonly NativeProcessJob[];
-  readonly subagents?: readonly NativeSubagentJob[];
-  readonly cronRuns?: readonly NativeCronRunJob[];
+export function mergeWorkerSources(input: {
+  readonly records: readonly WorkerRecord[];
+  readonly processes?: readonly NativeProcessWorker[];
+  readonly subagents?: readonly NativeSubagentWorker[];
+  readonly cronRuns?: readonly NativeCronRunWorker[];
   readonly nowMs?: number;
   readonly staleTtlMs?: number;
-}): JobView[] {
+}): WorkerView[] {
   const nowMs = input.nowMs ?? Date.now();
-  const staleTtlMs = input.staleTtlMs ?? DEFAULT_JOB_STALE_TTL_MS;
+  const staleTtlMs = input.staleTtlMs ?? DEFAULT_WORKER_STALE_TTL_MS;
   const claimed = new Set<string>();
-  const views: JobView[] = [];
+  const views: WorkerView[] = [];
 
   for (const raw of input.records) {
     const { record, stale } = applyStaleStatus(raw, nowMs, staleTtlMs);
     const key = nativeKey(record);
     if (key) claimed.add(key);
     claimed.add(record.id);
-    views.push({ ...record, source: "record", stale });
+    // Also claim legacy process:/subagent: ids for records that use session: nativeRef.
+    if (record.kind === "subagent" && record.control?.kind === "session") {
+      claimed.add(`subagent:${record.control.sessionKey}`);
+    }
+    views.push(toView(record, "record", stale));
   }
 
   for (const native of input.processes ?? []) {
-    const record = jobFromProcess(native);
+    const record = workerFromProcess(native);
     const key = nativeKey(record);
     if ((key && claimed.has(key)) || claimed.has(record.id)) continue;
     const applied = applyStaleStatus(record, nowMs, staleTtlMs);
-    views.push({ ...applied.record, source: "process", stale: applied.stale });
+    views.push(toView(applied.record, "process", applied.stale));
   }
 
   for (const native of input.subagents ?? []) {
-    const record = jobFromSubagent(native);
+    const record = workerFromSubagent(native);
     const key = nativeKey(record);
-    if ((key && claimed.has(key)) || claimed.has(record.id)) continue;
+    if (
+      (key && claimed.has(key)) ||
+      claimed.has(record.id) ||
+      claimed.has(`subagent:${native.sessionKey}`)
+    ) {
+      continue;
+    }
     const applied = applyStaleStatus(record, nowMs, staleTtlMs);
-    views.push({ ...applied.record, source: "subagent", stale: applied.stale });
+    views.push(toView(applied.record, "subagent", applied.stale));
   }
 
   for (const native of input.cronRuns ?? []) {
-    const record = jobFromCronRun(native);
+    const record = workerFromCronRun(native);
     const key = nativeKey(record);
     if ((key && claimed.has(key)) || claimed.has(record.id)) continue;
     const applied = applyStaleStatus(record, nowMs, staleTtlMs);
-    views.push({ ...applied.record, source: "cron", stale: applied.stale });
+    views.push(toView(applied.record, "cron", applied.stale));
   }
 
   return views.sort((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt));
 }
 
-export function pickRosterJob(jobs: readonly JobView[]): JobView | null {
-  const priority: Record<JobStatus, number> = {
+export const mergeJobSources = mergeWorkerSources;
+
+export function pickRosterWorker(workers: readonly WorkerView[]): WorkerView | null {
+  const priority: Record<WorkerStatus, number> = {
     blocked: 0,
     waiting: 1,
     running: 2,
@@ -207,11 +238,15 @@ export function pickRosterJob(jobs: readonly JobView[]): JobView | null {
     cancelled: 6,
     done: 7,
   };
-  const active = jobs.filter((job) => !TERMINAL_JOB_STATUSES.has(job.status));
+  const active = workers.filter((worker) => !TERMINAL_WORKER_STATUSES.has(worker.status));
   if (active.length === 0) return null;
-  return [...active].sort((a, b) => {
-    const byStatus = priority[a.status] - priority[b.status];
-    if (byStatus !== 0) return byStatus;
-    return Date.parse(b.updatedAt) - Date.parse(a.updatedAt);
-  })[0] ?? null;
+  return (
+    [...active].sort((a, b) => {
+      const byStatus = priority[a.status] - priority[b.status];
+      if (byStatus !== 0) return byStatus;
+      return Date.parse(b.updatedAt) - Date.parse(a.updatedAt);
+    })[0] ?? null
+  );
 }
+
+export const pickRosterJob = pickRosterWorker;

@@ -26,11 +26,16 @@ import {
   type LocalFileThumbnailResult,
 } from '../shared/local-files'
 import {
-  JOBS_CHANNELS,
-  type JobsApi,
+  WORKERS_CHANNELS,
   type JobsDismissInput,
-  type JobsListInput,
-  type JobsSnapshot,
+  type WorkersApi,
+  type WorkersDismissInput,
+  type WorkersListInput,
+  type WorkersReleaseInput,
+  type WorkersSnapshot,
+  type WorkersSteerInput,
+  type WorkersStopInput,
+  type WorkersTakeControlInput,
 } from '../shared/jobs'
 import { MEMORY_CHANNELS, type MemoryApi, type MemorySaveInput } from '../shared/memory'
 import {
@@ -149,19 +154,26 @@ const memory: MemoryApi = {
   save: (input: MemorySaveInput) => ipcRenderer.invoke(MEMORY_CHANNELS.save, input),
 }
 
-const jobs: JobsApi = {
-  list: (input: JobsListInput) => ipcRenderer.invoke(JOBS_CHANNELS.list, input),
-  watch: (input: JobsListInput, callback: (snapshot: JobsSnapshot) => void) => {
-    const forward = (_event: IpcRendererEvent, snapshot: JobsSnapshot) => callback(snapshot)
-    ipcRenderer.on(JOBS_CHANNELS.watchPush, forward)
-    void ipcRenderer.invoke(JOBS_CHANNELS.watch, input)
+const workers: WorkersApi = {
+  list: (input: WorkersListInput) => ipcRenderer.invoke(WORKERS_CHANNELS.list, input),
+  watch: (input: WorkersListInput, callback: (snapshot: WorkersSnapshot) => void) => {
+    const forward = (_event: IpcRendererEvent, snapshot: WorkersSnapshot) => callback(snapshot)
+    ipcRenderer.on(WORKERS_CHANNELS.watchPush, forward)
+    void ipcRenderer.invoke(WORKERS_CHANNELS.watch, input)
     return () => {
-      ipcRenderer.removeListener(JOBS_CHANNELS.watchPush, forward)
-      ipcRenderer.send(JOBS_CHANNELS.watchStop)
+      ipcRenderer.removeListener(WORKERS_CHANNELS.watchPush, forward)
+      ipcRenderer.send(WORKERS_CHANNELS.watchStop)
     }
   },
-  dismiss: (input: JobsDismissInput) => ipcRenderer.invoke(JOBS_CHANNELS.dismiss, input),
+  dismiss: (input: WorkersDismissInput | JobsDismissInput) =>
+    ipcRenderer.invoke(WORKERS_CHANNELS.dismiss, input),
+  steer: (input: WorkersSteerInput) => ipcRenderer.invoke(WORKERS_CHANNELS.steer, input),
+  stop: (input: WorkersStopInput) => ipcRenderer.invoke(WORKERS_CHANNELS.stop, input),
+  takeControl: (input: WorkersTakeControlInput) =>
+    ipcRenderer.invoke(WORKERS_CHANNELS.takeControl, input),
+  release: (input: WorkersReleaseInput) => ipcRenderer.invoke(WORKERS_CHANNELS.release, input),
 }
+const jobs = workers
 
 const modelAccounts: ModelAccountsApi = {
   list: (agentId) => ipcRenderer.invoke(MODEL_ACCOUNTS_CHANNELS.list, agentId ?? null),
@@ -298,6 +310,7 @@ const bridge: MaruBridge = {
   assistant,
   connection,
   memory,
+  workers,
   jobs,
   modelAccounts,
   agentAppearance,

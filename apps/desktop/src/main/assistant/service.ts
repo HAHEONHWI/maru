@@ -28,7 +28,13 @@ import type {
 } from '../../shared/groups'
 import { enableAgentToAgentOnGateway, fetchAgentToAgentPolicy } from './agent-to-agent'
 import { buildCronFromDraft, DEFAULT_ROUTINE_TZ } from '../../shared/routine-schedule'
-import type { JobsListInput, JobsSnapshot } from '../../shared/jobs'
+import type {
+  WorkersControlResult,
+  WorkersListInput,
+  WorkersSnapshot,
+  WorkersSteerInput,
+  WorkersStopInput,
+} from '../../shared/jobs'
 import type { MemorySaveInput, MemorySaveResult, MemorySnapshot } from '../../shared/memory'
 import type {
   ControlsTarget,
@@ -73,7 +79,7 @@ import type {
   SetApiKeyInput,
   SetApiKeyResult,
 } from '../../shared/model-accounts'
-import { loadAgentJobs } from './jobs'
+import { enqueueWorkerControl, findWorker, loadAgentWorkers } from './jobs'
 import { loadAgentMemory, saveAgentMemory } from './memory'
 import {
   agentIdFromKey,
@@ -150,7 +156,11 @@ export type AssistantService = {
   react(input: ReactInput): Promise<ReactResult>
   listReactions(sessionKey: string): Promise<Record<string, ReactionSummary[]>>
   loadMemory(agentId: string): Promise<MemorySnapshot | { error: string }>
-  loadJobs(input: JobsListInput): Promise<JobsSnapshot>
+  loadWorkers(input: WorkersListInput): Promise<WorkersSnapshot>
+  loadJobs(input: WorkersListInput): Promise<WorkersSnapshot>
+  steerWorker(input: WorkersSteerInput): Promise<WorkersControlResult>
+  stopWorker(input: WorkersStopInput): Promise<WorkersControlResult>
+  releaseWorker(input: WorkersStopInput): Promise<WorkersControlResult>
   listModelAccounts(agentId?: string | null): Promise<ModelAccountsView>
   setModelApiKey(input: SetApiKeyInput): Promise<SetApiKeyResult>
   probeModelAccount(input: ProbeInput): Promise<ProbeResult>
@@ -256,8 +266,6 @@ export function createAssistantService(deps: AssistantServiceDeps): AssistantSer
     refreshSessionPreview(sessionKey, messages)
     return messages
   }
-
-  /** Prefer transcript-derived snippets over Gateway lastMessagePreview (cron prompts). */
   const refreshSessionPreview = (sessionKey: string, messages: Message[]) => {
     const record = findSession(state, sessionKey)
     if (!record) return
@@ -488,10 +496,7 @@ export function createAssistantService(deps: AssistantServiceDeps): AssistantSer
       }
     }
   }
-
-  /** Live message-tool source replies never appear as ordinary assistant chat finals. */
   const pendingMessageSends = new Map<string, { text: string; toolCallId: string | null }>()
-  /** Same-turn assistant texts already pushed live (message-tool + delivery-mirror). */
   const liveTurnAssistantTexts = new Map<string, Set<string>>()
 
   const emitLiveMessage = (sessionKey: string, message: Message): boolean => {
@@ -865,12 +870,13 @@ export function createAssistantService(deps: AssistantServiceDeps): AssistantSer
         return { error: errorMessage(error) }
       }
     },
-    async loadJobs(input) {
+    async loadWorkers(input) {
       const gateway = live
       if (!gateway) {
         return {
           agentId: input.agentId,
           sessionKey: input.sessionKey ?? null,
+          workers: [],
           jobs: [],
           gaps: [],
           fetchedAt: deps.clock.now(),
@@ -901,7 +907,7 @@ export function createAssistantService(deps: AssistantServiceDeps): AssistantSer
         ]),
       )
       try {
-        return await loadAgentJobs(
+        return await loadAgentWorkers(
           gateway,
           input,
           { subagents: nativeSubagents, sessionKeys },
@@ -911,12 +917,64 @@ export function createAssistantService(deps: AssistantServiceDeps): AssistantSer
         return {
           agentId: input.agentId,
           sessionKey: input.sessionKey ?? null,
+          workers: [],
           jobs: [],
           gaps: [],
           fetchedAt: deps.clock.now(),
           error: errorMessage(error),
         }
       }
+    },
+    loadJobs(input) {
+      return this.loadWorkers(input)
+    },
+    async steerWorker(input) {
+      const gateway = live
+      if (!gateway) return { ok: false as const, error: 'Not connected to the Gateway' }
+      const worker = await findWorker(gateway, input.agentId, input.workerId)
+      if (!worker) return { ok: false as const, error: 'Worker not found.' }
+      const result = await enqueueWorkerControl(gateway, {
+        agentId: input.agentId,
+        worker,
+        action: 'steer',
+        text: input.text,
+      })
+      return result.ok ? { ok: true as const } : { ok: false as const, error: result.error }
+    },
+    async stopWorker(input) {
+      const gateway = live
+      if (!gateway) return { ok: false as const, error: 'Not connected to the Gateway' }
+      const worker = await findWorker(gateway, input.agentId, input.workerId)
+      if (!worker) return { ok: false as const, error: 'Worker not found.' }
+      if (worker.source === 'process' && worker.nativeRef?.startsWith('process:')) {
+        try {
+          await gateway.request('sessions.processes.stop', {
+            processId: worker.nativeRef.slice('process:'.length),
+            key: worker.parentSessionKey,
+          })
+          return { ok: true as const }
+        } catch (error) {
+          return { ok: false as const, error: errorMessage(error) }
+        }
+      }
+      const result = await enqueueWorkerControl(gateway, {
+        agentId: input.agentId,
+        worker,
+        action: 'stop',
+      })
+      return result.ok ? { ok: true as const } : { ok: false as const, error: result.error }
+    },
+    async releaseWorker(input) {
+      const gateway = live
+      if (!gateway) return { ok: false as const, error: 'Not connected to the Gateway' }
+      const worker = await findWorker(gateway, input.agentId, input.workerId)
+      if (!worker) return { ok: false as const, error: 'Worker not found.' }
+      const result = await enqueueWorkerControl(gateway, {
+        agentId: input.agentId,
+        worker,
+        action: 'release',
+      })
+      return result.ok ? { ok: true as const } : { ok: false as const, error: result.error }
     },
     async saveMemory(input) {
       const gateway = live

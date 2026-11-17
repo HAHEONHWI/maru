@@ -91,12 +91,16 @@ describe('loadAgentJobs', () => {
       Date.parse('2026-11-17T10:05:00.000Z'),
     )
 
-    expect(snap.jobs.map((job) => [job.id, job.source])).toEqual([
+    expect(snap.workers.map((worker) => [worker.id, worker.source])).toEqual([
       ['cloud-1', 'record'],
       ['subagent:agent:chief:subagent:1', 'subagent'],
       ['process:p1', 'process'],
       ['cron:brief:r1', 'cron'],
     ])
+    expect(snap.jobs).toEqual(snap.workers)
+    expect(snap.workers.find((w) => w.id.startsWith('subagent:'))?.capabilities).toEqual(
+      expect.arrayContaining(['steer', 'stop']),
+    )
     expect(snap.gaps).toEqual([])
   })
 

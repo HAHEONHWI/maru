@@ -7,7 +7,7 @@ import type { AssistantApi } from './assistant'
 import type { ApprovalsApi } from './approvals'
 import type { ConnectionApi } from './connection'
 import type { LocalFilesApi } from './local-files'
-import type { JobsApi } from './jobs'
+import type { JobsApi, WorkersApi } from './jobs'
 import type { MemoryApi } from './memory'
 import type { ModelAccountsApi } from './model-accounts'
 import type { PaneWindowsApi } from './pane-windows'
@@ -27,6 +27,7 @@ export interface MaruBridge {
   readonly approvals: ApprovalsApi
   readonly connection: ConnectionApi
   readonly memory: MemoryApi
+  readonly workers: WorkersApi
   readonly jobs: JobsApi
   readonly modelAccounts: ModelAccountsApi
   readonly agentAppearance: AgentAppearanceApi
