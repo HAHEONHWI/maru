@@ -10,16 +10,20 @@
   "engines": {
     "node": ">=24"
   },
+  "packageManager": "npm@11.19.1",
   "scripts": {
     "typecheck": "npm run typecheck --workspaces --if-present",
     "lint": "npm run lint --workspaces --if-present",
     "test": "node scripts/ci-test.mjs",
+    "test:changed": "node scripts/test-changed.mjs",
     "test:skills": "node --test skills/*/scripts/*.test.mjs",
     "test:ci:changed": "MARU_TEST_MODE=changed node scripts/ci-test.mjs",
     "test:ci:shard": "MARU_TEST_MODE=shard MARU_TEST_BLOB=1 node scripts/ci-test.mjs",
     "test:ci:merge-timings": "node scripts/ci-test-merge-timings.mjs",
     "build": "npm run build --workspaces --if-present",
+    "check": "node scripts/check.mjs",
     "check:case-collisions": "node scripts/check-case-collisions.mjs",
+    "markdownlint": "markdownlint-cli2 --config .markdownlint.jsonc \"**/*.md\" \"#**/node_modules\" \"#CHANGELOG.md\"",
     "notices": "node scripts/third-party-notices.mjs",
     "notices:check": "node scripts/third-party-notices.mjs --check",
     "cleanup": "node scripts/maru-cleanup.mjs",
@@ -31,6 +35,7 @@
   },
   "devDependencies": {
     "bun": "^1.4.4",
+    "markdownlint-cli2": "^0.24.1",
     "oxlint": "^1.94.0",
     "oxlint-tsgolint": "^7.0.2007",
     "vite": "^8.3.8",
