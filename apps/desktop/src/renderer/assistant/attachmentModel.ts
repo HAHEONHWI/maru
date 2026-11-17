@@ -35,7 +35,38 @@ const PDF_EXT = /\.pdf$/i
 const IMAGE_EXT = /\.(?:png|jpe?g|gif|webp|heic|heif|svg|bmp|avif)$/i
 
 export function isImageMime(mimeType: string): boolean {
-  return mimeType.startsWith('image/')
+  return mimeType.toLowerCase().startsWith('image/')
+}
+
+const IMAGE_MIME_BY_EXT: Record<string, string> = {
+  png: 'image/png',
+  jpg: 'image/jpeg',
+  jpeg: 'image/jpeg',
+  gif: 'image/gif',
+  webp: 'image/webp',
+  heic: 'image/heic',
+  heif: 'image/heif',
+  svg: 'image/svg+xml',
+  bmp: 'image/bmp',
+  avif: 'image/avif',
+}
+
+/** True when the file name uses a known image extension. */
+export function isImageFileName(name: string): boolean {
+  return IMAGE_EXT.test(name)
+}
+
+/** True when mime or extension says this File is an image (paste often omits type). */
+export function isImageFile(file: Pick<File, 'name' | 'type'>): boolean {
+  return isImageMime(file.type) || isImageFileName(file.name)
+}
+
+/** Prefer the File's type; for empty types, infer a mime from a known image extension. */
+export function mimeTypeOfFile(file: Pick<File, 'name' | 'type'>): string {
+  if (file.type) return file.type
+  const ext = /\.([a-z0-9]+)$/i.exec(file.name)?.[1]?.toLowerCase()
+  if (ext && IMAGE_MIME_BY_EXT[ext]) return IMAGE_MIME_BY_EXT[ext]
+  return 'application/octet-stream'
 }
 
 export function fileKindOf(attachment: Pick<AttachmentInfo, 'name' | 'mimeType'>): FileKind {
@@ -153,7 +184,7 @@ export function fileToAttachment(
 ): AttachmentInfo {
   return {
     name: file.name,
-    mimeType: file.type || 'application/octet-stream',
+    mimeType: mimeTypeOfFile(file),
     size: file.size,
     ...(previewUrl ? { url: previewUrl } : {}),
     ...(localPath ? { localPath } : {}),
@@ -163,6 +194,9 @@ export function fileToAttachment(
 export type PendingFile = { file: File; previewUrl: string | null; localPath: string | null }
 
 function electronFilePath(file: File): string | null {
+  const api =
+    typeof window !== 'undefined' ? window.maru?.localFiles?.pathForFile?.(file) : undefined
+  if (api) return parseLocalFilePath(api)
   const path = (file as File & { path?: string }).path
   return typeof path === 'string' && path.length > 0 ? parseLocalFilePath(path) : null
 }
@@ -171,7 +205,7 @@ export function toPendingFile(file: File): PendingFile {
   const localPath = electronFilePath(file)
   return {
     file,
-    previewUrl: isImageMime(file.type) ? URL.createObjectURL(file) : null,
+    previewUrl: isImageFile(file) ? URL.createObjectURL(file) : null,
     localPath,
   }
 }

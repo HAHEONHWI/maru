@@ -34,13 +34,18 @@ if [ -f "${SNAPSHOT}" ]; then
   # Bash 3.2 on macOS has no mapfile.
   RESTORE_ARGS=()
   while IFS= read -r line || [ -n "${line}" ]; do
-    path="${line#\"}"
+    # `security list-keychains` prints indented, quoted paths: trim first, then unquote.
+    path="$(printf '%s' "${line}" | sed -E 's/^[[:space:]]+//; s/[[:space:]]+$//')"
+    path="${path#\"}"
     path="${path%\"}"
-    path="$(printf '%s' "${path}" | sed -E 's/^[[:space:]]+//; s/[[:space:]]+$//')"
-    if [ -n "${path}" ]; then
-      RESTORE_ARGS+=("${path}")
-    fi
+    # Only restore real absolute keychain files (never a mangled or temp path).
+    case "${path}" in
+      /*) [ -f "${path}" ] && RESTORE_ARGS+=("${path}") ;;
+    esac
   done < "${SNAPSHOT}"
+  if [ "${#RESTORE_ARGS[@]}" -eq 0 ] && [ -f "${HOME}/Library/Keychains/login.keychain-db" ]; then
+    RESTORE_ARGS=("${HOME}/Library/Keychains/login.keychain-db")
+  fi
   if [ "${#RESTORE_ARGS[@]}" -gt 0 ]; then
     security list-keychains -d user -s "${RESTORE_ARGS[@]}" >/dev/null 2>&1 || true
   fi

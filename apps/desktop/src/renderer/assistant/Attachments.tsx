@@ -122,18 +122,26 @@ function ImageThumb({
   onOpen,
   setResolved,
 }: ThumbProps) {
-  const [brokenSrc, setBrokenSrc] = useState<string | null>(null)
-  const [displaySrc, setDisplaySrc] = useState<string | null>(
-    () => toPreviewImage(attachment)?.src ?? null,
-  )
   const preview = toPreviewImage(attachment)
   const localPath = localPathOf(attachment)
-  const broken = Boolean(displaySrc && brokenSrc === displaySrc) || (!displaySrc && !localPath)
+  const sourceKey = preview?.src ?? null
+  const resolveKey = `${sourceKey ?? ''}|${localPath ?? ''}`
+  const [brokenSrc, setBrokenSrc] = useState<string | null>(null)
+  const [displaySrc, setDisplaySrc] = useState<string | null>(() => sourceKey)
+  const [localFailed, setLocalFailed] = useState(false)
+  const [activeKey, setActiveKey] = useState(resolveKey)
+  if (activeKey !== resolveKey) {
+    setActiveKey(resolveKey)
+    setBrokenSrc(null)
+    setDisplaySrc(sourceKey)
+    setLocalFailed(false)
+  }
+  const loadFailed = Boolean(displaySrc && brokenSrc === displaySrc)
+  const unresolved = !displaySrc && !localPath
 
   useEffect(() => {
     let cancelled = false
     let created: string | null = null
-    const sourceKey = preview?.src ?? null
 
     const run = async () => {
       let source = sourceKey
@@ -142,12 +150,16 @@ function ImageThumb({
         if (cancelled) return
         if (!result.ok) {
           setDisplaySrc(null)
+          setLocalFailed(true)
           return
         }
         source = result.url
       }
       if (!source) {
-        if (!cancelled) setDisplaySrc(null)
+        if (!cancelled) {
+          setDisplaySrc(null)
+          if (localPath) setLocalFailed(true)
+        }
         return
       }
       const scaled = await downscaleImageUrl(source, THUMB_MAX_EDGE)
@@ -167,9 +179,9 @@ function ImageThumb({
       cancelled = true
       if (created) URL.revokeObjectURL(created)
     }
-  }, [preview?.src, localPath, attachmentIndex, setResolved])
+  }, [sourceKey, localPath, attachmentIndex, setResolved])
 
-  if (!displaySrc || broken) {
+  if (loadFailed || unresolved || localFailed) {
     return <AttachmentChip attachment={attachment} removable={removable} onRemove={onRemove} />
   }
 
@@ -180,15 +192,19 @@ function ImageThumb({
         className="attachment-thumb-button"
         onClick={onOpen}
         aria-label={`Open ${attachment.name}`}
+        aria-busy={!displaySrc || undefined}
+        disabled={!displaySrc}
       >
-        <img
-          className="attachment-thumb-image"
-          src={displaySrc}
-          alt={preview?.alt ?? attachment.name}
-          loading="lazy"
-          decoding="async"
-          onError={() => setBrokenSrc(displaySrc)}
-        />
+        {displaySrc ? (
+          <img
+            className="attachment-thumb-image"
+            src={displaySrc}
+            alt={preview?.alt ?? attachment.name}
+            loading="lazy"
+            decoding="async"
+            onError={() => setBrokenSrc(displaySrc)}
+          />
+        ) : null}
       </button>
       <div className="attachment-thumb-meta">
         <span className="attachment-name">{attachment.name}</span>

@@ -22,6 +22,7 @@ import type {
   SessionSettings,
   SettingsPatch,
 } from '../../shared/session-settings'
+import { isImageFile, mimeTypeOfFile } from './attachmentModel'
 import { promptFor, quoteMarkdown, truncateAt } from './messages'
 import {
   createLocalReactionStore,
@@ -670,7 +671,7 @@ function errorText(error: unknown): string {
 async function toOutgoing(file: File): Promise<OutgoingFile> {
   return {
     name: file.name,
-    mimeType: file.type || 'application/octet-stream',
+    mimeType: mimeTypeOfFile(file),
     data: new Uint8Array(await file.arrayBuffer()),
   }
 }
@@ -789,9 +790,9 @@ export function createAssistantStore(
           options.attachments ??
           files.map((file) => ({
             name: file.name,
-            mimeType: file.type,
+            mimeType: mimeTypeOfFile(file),
             size: file.size,
-            ...(file.type.startsWith('image/') ? { url: URL.createObjectURL(file) } : {}),
+            ...(isImageFile(file) ? { url: URL.createObjectURL(file) } : {}),
           })),
         error: false,
         tool: null,

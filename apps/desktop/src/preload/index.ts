@@ -1,4 +1,4 @@
-import { contextBridge, ipcRenderer, type IpcRendererEvent } from 'electron'
+import { contextBridge, ipcRenderer, webUtils, type IpcRendererEvent } from 'electron'
 import {
   AGENT_APPEARANCE_CHANNELS,
   type AgentAppearanceApi,
@@ -202,6 +202,14 @@ const localFiles: LocalFilesApi = {
       path,
       maxEdge,
     ) as Promise<LocalFileThumbnailResult>,
+  pathForFile: (file) => {
+    try {
+      const path = webUtils.getPathForFile(file)
+      return typeof path === 'string' && path.length > 0 ? path : null
+    } catch {
+      return null
+    }
+  },
 }
 
 const updater: UpdaterApi = {
