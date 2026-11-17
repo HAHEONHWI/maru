@@ -1,5 +1,6 @@
 import type { BridgeStatus, reduceReply } from '@chaeyn/maru-openclaw-bridge/core'
 import { problemFromStatus } from '../connection/problem'
+import { isSilentAssistantText, projectChatHistory } from './chatDisplay'
 import { parseSessionSettings } from './controls'
 import type {
   AttachmentInfo,
@@ -614,9 +615,11 @@ export function parseMessage(raw: unknown): Message[] {
 }
 
 export function parseHistory(raw: unknown): Message[] {
-  const messages = rows(raw, 'messages')
-  const results = collectToolResults(messages)
-  return messages.flatMap((message) => parseMessages(message, null, results))
+  const projected = projectChatHistory(rows(raw, 'messages')).filter(isRecord)
+  const results = collectToolResults(projected)
+  // Silent control tokens stay in the Message[] so briefing quiet detection can
+  // see them; the chat timeline hides them (see timeline.ts).
+  return projected.flatMap((message) => parseMessages(message, null, results))
 }
 
 export function parseSessionMessage(
@@ -625,11 +628,19 @@ export function parseSessionMessage(
   if (!isRecord(payload)) return null
   const sessionKey = str(payload.sessionKey)
   const raw = payload.message
-  const messages = parseMessages(
-    raw,
-    str(payload.messageId),
-    collectToolResults(isRecord(raw) ? [raw] : []),
-  )
+  // A single live row cannot pair message-tool call+result; projectChatHistory still
+  // keeps delivery-mirror assistants and drops silent-only rows when a mirror exists.
+  const projected = projectChatHistory(isRecord(raw) ? [raw] : []).filter(isRecord)
+  const messages = projected
+    .flatMap((message) =>
+      parseMessages(message, str(payload.messageId), collectToolResults([message])),
+    )
+    .filter(
+      (message) =>
+        message.role !== 'assistant' ||
+        !isSilentAssistantText(message.text) ||
+        message.attachments.length > 0,
+    )
   return sessionKey && messages.length > 0 ? { sessionKey, messages } : null
 }
 

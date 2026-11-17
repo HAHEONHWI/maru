@@ -766,6 +766,70 @@ describe('assistant service', () => {
     ])
   })
 
+  it('emits a message-tool source reply once and ignores a duplicate delivery-mirror', async () => {
+    const h = harness()
+    await h.connect()
+    await h.service.openSession(DESK)
+    h.pushes.length = 0
+
+    h.bridge().frame('session.message', {
+      sessionKey: DESK,
+      message: text('user', 'status?', 'u-live'),
+    })
+    h.bridge().frame('session.tool', {
+      runId: 'run-msg',
+      sessionKey: DESK,
+      stream: 'tool',
+      data: {
+        phase: 'start',
+        name: 'message',
+        toolCallId: 'call-live-1',
+        args: { action: 'send', message: 'Live delivered reply' },
+      },
+    })
+    h.bridge().frame('session.tool', {
+      runId: 'run-msg',
+      sessionKey: DESK,
+      stream: 'tool',
+      data: {
+        phase: 'result',
+        name: 'message',
+        toolCallId: 'call-live-1',
+        details: {
+          ok: true,
+          sourceReply: 'Live delivered reply',
+          sourceReplySink: 'internal-ui',
+        },
+      },
+    })
+    h.bridge().frame('session.message', {
+      sessionKey: DESK,
+      message: {
+        role: 'assistant',
+        provider: 'openclaw',
+        model: 'delivery-mirror',
+        content: [{ type: 'text', text: 'Live delivered reply' }],
+        openclawDeliveryMirror: {},
+        timestamp: 2,
+        __openclaw: { id: 'mirror-live' },
+      },
+    })
+    h.bridge().frame('chat', {
+      runId: 'run-msg',
+      sessionKey: DESK,
+      seq: 1,
+      state: 'final',
+      message: text('assistant', 'NO_REPLY', 'silent-final'),
+    })
+
+    const assistantTexts = h
+      .of('message')
+      .filter((push) => push.message.role === 'assistant')
+      .map((push) => push.message.text)
+    expect(assistantTexts).toEqual(['Live delivered reply'])
+    expect(h.of('message').some((push) => push.message.text === 'NO_REPLY')).toBe(false)
+  })
+
   it('backfills the open session and briefing sessions after a reconnect', async () => {
     const h = harness()
     await h.connect()
