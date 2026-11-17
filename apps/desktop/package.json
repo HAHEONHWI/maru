@@ -19,8 +19,8 @@
     "dist:mac": "npm run compile:package && electron-builder --config electron-builder.yml --mac --arm64 --publish never",
     "dist:mac:dev": "npm run compile:package && electron-builder --config electron-builder.yml --mac --arm64 --publish never -c.mac.notarize=false && node ./scripts/write-stable-mac-dmg.mjs",
     "dist:linux": "npm run compile:package && electron-builder --config electron-builder.yml --linux AppImage --x64 --publish never",
-    "typecheck": "tsc --noEmit -p tsconfig.node.json && tsc --noEmit -p tsconfig.web.json",
-    "lint": "eslint . && prettier --check .",
+    "typecheck": "bun check -p tsconfig.node.json && bun check -p tsconfig.web.json",
+    "lint": "oxlint --config .oxlintrc.json . && prettier --check .",
     "format": "prettier --write .",
     "pretest": "npm run build -w @chaeyn/maru-openclaw-bridge",
     "test": "vitest run"
@@ -44,7 +44,6 @@
     "ws": "8.22.0"
   },
   "devDependencies": {
-    "@eslint/js": "^9.39.5",
     "@testing-library/dom": "^10.4.2",
     "@testing-library/react": "^16.3.3",
     "@types/node": "^26.6.6",
@@ -54,16 +53,9 @@
     "electron": "^45.3.2",
     "electron-builder": "26.18.1",
     "electron-vite": "^6.0.0",
-    "eslint": "^9.39.5",
-    "eslint-config-prettier": "^10.1.8",
-    "eslint-plugin-jsx-a11y": "^6.10.2",
-    "eslint-plugin-react-hooks": "^7.1.1",
-    "eslint-plugin-react-refresh": "^0.5.7",
-    "globals": "^17.14.0",
     "jsdom": "^30.1.3",
     "prettier": "^3.10.1",
     "typescript": "~6.0.3",
-    "typescript-eslint": "^8.72.2",
     "vite": "^8.3.8",
     "vitest": "^5.1.0"
   }

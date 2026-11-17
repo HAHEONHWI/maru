@@ -22,17 +22,15 @@
     "dist"
   ],
   "scripts": {
-    "typecheck": "tsc -p tsconfig.json",
-    "lint": "eslint .",
+    "typecheck": "bun check -p tsconfig.json",
+    "lint": "oxlint --config .oxlintrc.json .",
     "test": "vitest run",
     "build": "tsc -p tsconfig.build.json"
   },
   "devDependencies": {
-    "@eslint/js": "10.0.1",
     "@types/node": "26.6.6",
-    "eslint": "10.15.0",
     "typescript": "6.0.3",
-    "typescript-eslint": "8.72.2",
     "vitest": "5.1.0"
   }
 }
+

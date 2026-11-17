@@ -13,8 +13,11 @@
   "scripts": {
     "typecheck": "npm run typecheck --workspaces --if-present",
     "lint": "npm run lint --workspaces --if-present",
-    "test": "npm run test --workspaces --if-present && npm run test:skills",
+    "test": "node scripts/ci-test.mjs",
     "test:skills": "node --test skills/*/scripts/*.test.mjs",
+    "test:ci:changed": "MARU_TEST_MODE=changed node scripts/ci-test.mjs",
+    "test:ci:shard": "MARU_TEST_MODE=shard MARU_TEST_BLOB=1 node scripts/ci-test.mjs",
+    "test:ci:merge-timings": "node scripts/ci-test-merge-timings.mjs",
     "build": "npm run build --workspaces --if-present",
     "check:case-collisions": "node scripts/check-case-collisions.mjs",
     "notices": "node scripts/third-party-notices.mjs",
@@ -26,9 +29,12 @@
     "fsevents@2.3.3": true,
     "node-pty@1.1.0": true
   },
-  "overrides": {
-    "@typescript-eslint/typescript-estree": {
-      "minimatch": "11.0.1"
-    }
+  "devDependencies": {
+    "bun": "^1.4.4",
+    "oxlint": "^1.94.0",
+    "oxlint-tsgolint": "^7.0.2007",
+    "vite": "^8.3.8",
+    "vitest": "^5.1.0",
+    "vitest-shard-balancer": "^0.1.0"
   }
 }

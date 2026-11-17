@@ -1,0 +1,34 @@
+name: setup-npm
+description: Node 24, npm cache, and node_modules restore (skip npm ci on hit)
+inputs:
+  node-version:
+    description: Node.js version
+    required: false
+    default: "24"
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-node@v7
+      with:
+        node-version: ${{ inputs.node-version }}
+        cache: npm
+    - name: Restore node_modules
+      id: nm
+      uses: actions/cache@v4
+      with:
+        path: |
+          node_modules
+          apps/*/node_modules
+          packages/*/node_modules
+        key: nm-${{ runner.os }}-node${{ inputs.node-version }}-${{ hashFiles('package-lock.json') }}
+    - name: npm ci
+      if: steps.nm.outputs.cache-hit != 'true'
+      shell: bash
+      run: npm ci
+    - name: Verify cached bins
+      if: steps.nm.outputs.cache-hit == 'true'
+      shell: bash
+      run: |
+        test -x node_modules/.bin/bun
+        test -x node_modules/.bin/vitest
+        test -x node_modules/.bin/oxlint
