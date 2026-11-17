@@ -57,6 +57,17 @@ function Panel() {
   const sidebar = usePanelWidth(SIDEBAR_WIDTH)
   const rightRail = usePanelWidth(RIGHT_RAIL_WIDTH)
 
+  const toggleSidebar = () => setCollapsed((value) => !value)
+  const collapseSidebarToRail = () => setCollapsed(true)
+  const setSidebarWidth = (next: number) => {
+    setCollapsed(false)
+    sidebar.setWidth(next)
+  }
+  const resetSidebarWidth = () => {
+    setCollapsed(false)
+    sidebar.resetWidth()
+  }
+
   useEffect(() => store.start(), [store])
   useEffect(() => appearanceStore.start(), [])
   useEffect(() => {
@@ -181,7 +192,7 @@ function Panel() {
       >
         <TitleBar
           collapsed={collapsed}
-          onToggleCollapsed={() => setCollapsed((value) => !value)}
+          onToggleCollapsed={toggleSidebar}
           onSearch={() => setOverlay({ kind: 'palette' })}
           onNewChat={newChat}
         />
@@ -189,12 +200,15 @@ function Panel() {
         <div className="assistant-body">
           <Sidebar
             collapsed={collapsed}
+            onToggleCollapsed={toggleSidebar}
+            onNewChat={newChat}
             onOpenSettings={openSettings}
             width={sidebar.width}
             widthMin={sidebar.min}
             widthMax={sidebar.max}
-            onWidthChange={sidebar.setWidth}
-            onWidthReset={sidebar.resetWidth}
+            onWidthChange={setSidebarWidth}
+            onWidthReset={resetSidebarWidth}
+            onCollapseToRail={collapseSidebarToRail}
             onResizeDragChange={setResizing}
           />
           <Workspace onOpenConnection={() => openSettings('connection')} />

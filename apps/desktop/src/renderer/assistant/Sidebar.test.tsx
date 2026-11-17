@@ -3,13 +3,15 @@ import { cleanup, fireEvent, render, screen, within } from '@testing-library/rea
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Agent, AssistantApi, AssistantIndex } from '../../shared/assistant'
 import { AssistantContext } from './context'
+import { loadHiddenAgents, resetHiddenAgentsCache } from './hiddenAgents'
 import {
   loadPinnedAgents,
   pinAgent,
   resetPinnedAgentsCache,
   savePinnedAgents,
 } from './pinnedAgents'
-import { pinnedColumns, Sidebar } from './Sidebar'
+import { pinnedColumns, rosterLayout } from './rosterLayout'
+import { Sidebar } from './Sidebar'
 import { createAssistantStore } from './store'
 import { UiProvider } from './ui'
 
@@ -42,10 +44,30 @@ const index: AssistantIndex = {
       key: 'agent:chief:main',
       agentId: 'chief',
       title: 'Main',
-      preview: '',
+      preview: 'Draft the weekly note.',
       updatedAt: 1,
       unread: false,
       running: true,
+      briefing: false,
+    },
+    {
+      key: 'agent:research:main',
+      agentId: 'research',
+      title: 'Main',
+      preview: 'Found three sources on the topic.',
+      updatedAt: 2,
+      unread: false,
+      running: false,
+      briefing: false,
+    },
+    {
+      key: 'agent:writing:main',
+      agentId: 'writing',
+      title: 'Main',
+      preview: 'Outline ready for review.',
+      updatedAt: 3,
+      unread: false,
+      running: false,
       briefing: false,
     },
   ],
@@ -84,7 +106,22 @@ function stubApi(): AssistantApi {
   } satisfies AssistantApi
 }
 
-async function renderSidebar(width = 272) {
+async function renderSidebar(
+  options: {
+    width?: number
+    collapsed?: boolean
+    onToggleCollapsed?: () => void
+    onCollapseToRail?: () => void
+    onWidthChange?: (width: number) => void
+  } = {},
+) {
+  const {
+    width = 272,
+    collapsed = false,
+    onToggleCollapsed = () => {},
+    onCollapseToRail = () => {},
+    onWidthChange = () => {},
+  } = options
   const api = stubApi()
   const store = createAssistantStore(api)
   store.start()
@@ -104,13 +141,16 @@ async function renderSidebar(width = 272) {
     >
       <UiProvider container={document.body}>
         <Sidebar
-          collapsed={false}
+          collapsed={collapsed}
+          onToggleCollapsed={onToggleCollapsed}
+          onNewChat={() => {}}
           onOpenSettings={() => {}}
           width={width}
           widthMin={200}
           widthMax={420}
-          onWidthChange={() => {}}
+          onWidthChange={onWidthChange}
           onWidthReset={() => {}}
+          onCollapseToRail={onCollapseToRail}
           onResizeDragChange={() => {}}
         />
       </UiProvider>
@@ -119,11 +159,15 @@ async function renderSidebar(width = 272) {
   return { api, store }
 }
 
-describe('pinnedColumns', () => {
-  it('grows with the sidebar width', () => {
-    expect(pinnedColumns(220)).toBe(2)
-    expect(pinnedColumns(280)).toBe(3)
-    expect(pinnedColumns(360)).toBe(4)
+describe('rosterLayout helpers', () => {
+  it('maps width and collapse into layout steps and columns', () => {
+    expect(rosterLayout(272, false)).toBe('wide')
+    expect(rosterLayout(240, false)).toBe('medium')
+    expect(rosterLayout(272, true)).toBe('rail')
+    expect(pinnedColumns(272, false)).toBe(3)
+    expect(pinnedColumns(240, false)).toBe(2)
+    expect(pinnedColumns(220, false)).toBe(1)
+    expect(pinnedColumns(272, true)).toBe(1)
   })
 })
 
@@ -131,12 +175,14 @@ describe('Sidebar roster', () => {
   beforeEach(() => {
     window.localStorage.clear()
     resetPinnedAgentsCache()
+    resetHiddenAgentsCache()
   })
 
   afterEach(() => {
     cleanup()
     window.localStorage.clear()
     resetPinnedAgentsCache()
+    resetHiddenAgentsCache()
   })
 
   it('lists bots without a Recent section and opens the main conversation', async () => {
@@ -177,5 +223,85 @@ describe('Sidebar roster', () => {
     fireEvent.click(await screen.findByRole('menuitem', { name: 'Delete bot' }))
     expect(await screen.findByRole('heading', { name: 'Delete Writing?' })).toBeTruthy()
     expect(screen.getByText(/Gateway agent/)).toBeTruthy()
+  })
+
+  it('wide layout shows last-message previews and tile subtitles', async () => {
+    pinAgent('chief')
+    await renderSidebar({ width: 272 })
+    const sidebar = screen.getByRole('complementary', { name: 'Bot roster' })
+    expect(sidebar.getAttribute('data-roster-layout')).toBe('wide')
+    expect(screen.queryByText('Draft the weekly note.')).toBeNull()
+    expect(screen.getByText('Found three sources on the topic.')).toBeTruthy()
+    expect(screen.getByText('chief title')).toBeTruthy()
+  })
+
+  it('medium layout drops tile subtitles and keeps a shorter preview', async () => {
+    pinAgent('chief')
+    await renderSidebar({ width: 240 })
+    const sidebar = screen.getByRole('complementary', { name: 'Bot roster' })
+    expect(sidebar.getAttribute('data-roster-layout')).toBe('medium')
+    expect(screen.queryByText('chief title')).toBeNull()
+    expect(screen.getByText('Found three sources on the topic.')).toBeTruthy()
+    const pinned = screen.getByRole('group', { name: 'Pinned bots' })
+    expect(pinned.getAttribute('style')).toContain('repeat(2,')
+  })
+
+  it('medium layout uses one pinned column when narrow', async () => {
+    pinAgent('chief')
+    pinAgent('research')
+    await renderSidebar({ width: 220 })
+    const pinned = screen.getByRole('group', { name: 'Pinned bots' })
+    expect(pinned.getAttribute('style')).toContain('repeat(1,')
+  })
+
+  it('rail layout shows avatars only with name+action tooltips and bottom controls', async () => {
+    pinAgent('chief')
+    await renderSidebar({ collapsed: true, width: 272 })
+    const sidebar = screen.getByRole('complementary', { name: 'Bot roster' })
+    expect(sidebar.getAttribute('data-roster-layout')).toBe('rail')
+    expect(screen.queryByText('Briefings')).toBeNull()
+    expect(screen.queryByText('Found three sources on the topic.')).toBeNull()
+    expect(screen.getByRole('button', { name: 'Expand sidebar' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'New chat' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'New group' })).toBeTruthy()
+    expect(screen.getByRole('separator')).toBeTruthy()
+
+    const chief = screen.getByRole('button', { name: /Chief/ })
+    expect(chief.className).toContain('bot-rail-item')
+    expect(chief.getAttribute('aria-label')).toMatch(/Reading notes/)
+    vi.useFakeTimers()
+    fireEvent.pointerMove(chief)
+    fireEvent.focus(chief)
+    await vi.advanceTimersByTimeAsync(600)
+    expect(screen.getByRole('tooltip', { name: /Chief · Reading notes/ })).toBeTruthy()
+    vi.useRealTimers()
+  })
+
+  it('resize handle below the medium min snaps to the rail', async () => {
+    const onCollapseToRail = vi.fn()
+    await renderSidebar({ width: 200, onCollapseToRail })
+    const handle = screen.getByRole('separator', { name: 'Resize sidebar' })
+    fireEvent.keyDown(handle, { key: 'ArrowLeft' })
+    expect(onCollapseToRail).toHaveBeenCalledTimes(1)
+  })
+
+  it('rail expand control calls the sidebar toggle', async () => {
+    const onToggleCollapsed = vi.fn()
+    await renderSidebar({ collapsed: true, onToggleCollapsed })
+    fireEvent.click(screen.getByRole('button', { name: 'Expand sidebar' }))
+    expect(onToggleCollapsed).toHaveBeenCalledTimes(1)
+  })
+
+  it('hides bots under a collapsible Hidden bots row', async () => {
+    await renderSidebar({ width: 272 })
+    fireEvent.contextMenu(screen.getByRole('button', { name: /Writing/ }))
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Hide bot' }))
+    expect(loadHiddenAgents()).toEqual(['writing'])
+    const toggle = screen.getByRole('button', { name: /Hidden bots 1/ })
+    expect(toggle.getAttribute('aria-expanded')).toBe('false')
+    expect(screen.queryByRole('button', { name: /Writing/ })).toBeNull()
+    fireEvent.click(toggle)
+    expect(toggle.getAttribute('aria-expanded')).toBe('true')
+    expect(screen.getByRole('button', { name: /Writing/ })).toBeTruthy()
   })
 })
