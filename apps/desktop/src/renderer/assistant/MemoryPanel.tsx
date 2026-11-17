@@ -3,6 +3,7 @@ import { lazy, Suspense, useEffect, useState } from 'react'
 import type { MemoryApi, MemoryFile, MemorySnapshot } from '../../shared/memory'
 import { useAssistant, useAssistantState, usePortalContainer } from './context'
 import { Icon } from './icons'
+import { speakUpForBudget } from './memorySpeakUp'
 import { selectCurrentAgent } from './store'
 
 const Markdown = lazy(() => import('./Markdown').then((mod) => ({ default: mod.Markdown })))
@@ -230,7 +231,15 @@ function applyFile(snapshot: MemorySnapshot, file: MemoryFile): MemorySnapshot {
   }
 }
 
-function MemoryPanelBody({ agentId, api }: { agentId: string; api: MemoryApi }) {
+function MemoryPanelBody({
+  agentId,
+  api,
+  onBudgetWarning,
+}: {
+  agentId: string
+  api: MemoryApi
+  onBudgetWarning?: (assessment: NonNullable<MemorySnapshot['loading']>) => void
+}) {
   const [snapshot, setSnapshot] = useState<MemorySnapshot | null>(null)
   const [error, setError] = useState<string | null>(null)
 
@@ -245,11 +254,12 @@ function MemoryPanelBody({ agentId, api }: { agentId: string; api: MemoryApi }) 
       }
       setSnapshot(result)
       setError(null)
+      if (result.loading) onBudgetWarning?.(result.loading)
     })
     return () => {
       cancelled = true
     }
-  }, [agentId, api])
+  }, [agentId, api, onBudgetWarning])
 
   if (error) {
     return (
@@ -302,7 +312,7 @@ function MemoryPanelBody({ agentId, api }: { agentId: string; api: MemoryApi }) 
 }
 
 export function MemoryPanel() {
-  const { memory: api } = useAssistant()
+  const { memory: api, store } = useAssistant()
   const state = useAssistantState()
   const agent = selectCurrentAgent(state)
 
@@ -312,5 +322,15 @@ export function MemoryPanel() {
   if (!api) {
     return <p className="rail-empty">Memory needs the desktop app.</p>
   }
-  return <MemoryPanelBody key={agent.id} agentId={agent.id} api={api} />
+  return (
+    <MemoryPanelBody
+      key={agent.id}
+      agentId={agent.id}
+      api={api}
+      onBudgetWarning={(assessment) => {
+        const event = speakUpForBudget(agent.id, assessment)
+        if (event) store.dispatch({ type: 'local-events', events: [event] })
+      }}
+    />
+  )
 }
