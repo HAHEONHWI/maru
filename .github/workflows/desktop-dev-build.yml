@@ -146,6 +146,12 @@ jobs:
           zips=(apps/desktop/release/*.zip)
           DMG="${dmgs[0]:-}"
           ZIP="${zips[0]:-}"
+          # Prerelease versions (0.5.0-dev.N) make electron-builder write dev-mac.yml.
+          # Keep it for dev-version clients and mirror it as latest-mac.yml for
+          # stable-version clients that switch to the Development channel.
+          if [ -f apps/desktop/release/dev-mac.yml ] && [ ! -f apps/desktop/release/latest-mac.yml ]; then
+            cp apps/desktop/release/dev-mac.yml apps/desktop/release/latest-mac.yml
+          fi
           test -f apps/desktop/release/latest-mac.yml
           test -n "${DMG}"
           test -n "${ZIP}"
@@ -168,6 +174,7 @@ jobs:
             apps/desktop/release/*.zip
             apps/desktop/release/*.blockmap
             apps/desktop/release/latest-mac.yml
+            apps/desktop/release/dev-mac.yml
             apps/desktop/release/stable/Maru-mac-arm64.dmg
             apps/desktop/release/stable/Maru-mac-arm64.dmg.sha256
           if-no-files-found: error
@@ -222,6 +229,12 @@ jobs:
           mkdir -p "${STABLE_DIR}"
           images=(apps/desktop/release/*.AppImage)
           APPIMAGE="${images[0]:-}"
+          # Prerelease versions (0.5.0-dev.N) make electron-builder write dev-linux.yml.
+          # Keep it for dev-version clients and mirror it as latest-linux.yml for
+          # stable-version clients that switch to the Development channel.
+          if [ -f apps/desktop/release/dev-linux.yml ] && [ ! -f apps/desktop/release/latest-linux.yml ]; then
+            cp apps/desktop/release/dev-linux.yml apps/desktop/release/latest-linux.yml
+          fi
           test -f apps/desktop/release/latest-linux.yml
           test -n "${APPIMAGE}"
           cp "${APPIMAGE}" "${STABLE_DIR}/Maru-linux-x86_64.AppImage"
@@ -242,6 +255,7 @@ jobs:
             apps/desktop/release/*.AppImage
             apps/desktop/release/*.blockmap
             apps/desktop/release/latest-linux.yml
+            apps/desktop/release/dev-linux.yml
             apps/desktop/release/stable/Maru-linux-x86_64.AppImage
             apps/desktop/release/stable/Maru-linux-x86_64.AppImage.sha256
           if-no-files-found: error
