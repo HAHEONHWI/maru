@@ -306,12 +306,12 @@ export function registerBuiltinPaletteActions(): void {
     run: (ctx) => ctx.openSettings('connection'),
   })
   registerPaletteAction({
-    id: 'settings:models',
+    id: 'settings:account',
     group: 'settings',
-    title: 'Models & accounts',
+    title: 'Account settings',
     icon: 'bolt',
-    keywords: ['provider', 'api key', 'oauth', 'subscription'],
-    run: (ctx) => ctx.openSettings('models'),
+    keywords: ['models', 'provider', 'api key', 'oauth', 'subscription', 'tools', 'skills'],
+    run: (ctx) => ctx.openSettings('account'),
   })
   registerPaletteAction({
     id: 'settings:memory',

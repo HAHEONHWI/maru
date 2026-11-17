@@ -1,0 +1,228 @@
+import { useSyncExternalStore } from 'react'
+import type { WorkerView } from '@chaeyn/maru-jobs'
+import type { Agent, Message, Run, RunStep } from '../../shared/assistant'
+import { liveJobCards } from './jobEvents'
+
+/**
+ * Bot computer (spec 0018 §Bot computer): status → preview → takeover over
+ * OpenClaw computer / browser / exec tools and the bot's live Workers.
+ */
+
+export type ToolComputerKind = 'browser' | 'desktop' | 'terminal'
+
+export type BotComputer =
+  | { readonly source: 'worker'; readonly live: boolean; readonly worker: WorkerView }
+  | {
+      readonly source: 'tool'
+      readonly live: boolean
+      readonly kind: ToolComputerKind
+      readonly what: string
+      readonly where: string
+      readonly startedAt: number
+      readonly url: string | null
+      readonly imageUrl: string | null
+      readonly output: string | null
+    }
+
+export type BotComputerLevel = 'preview' | 'takeover'
+
+export type BotComputerView = {
+  readonly agentId: string
+  readonly level: BotComputerLevel
+  readonly workerId: string | null
+}
+
+const TOOL_KINDS: readonly [RegExp, ToolComputerKind][] = [
+  [/^(?:computer|desktop|screen|screenshot|nodes?|canvas)(?:[_.:].*)?$/i, 'desktop'],
+  [/^(?:browser|web_browse|open_tab|navigate|playwright)(?:[_.:].*)?$/i, 'browser'],
+  [/^(?:exec|bash|process|terminal|shell)(?:[_.:].*)?$/i, 'terminal'],
+]
+
+const WHERE: Record<ToolComputerKind, string> = {
+  browser: 'Browser',
+  desktop: 'Node screen',
+  terminal: 'Gateway host',
+}
+
+const ACTIVITY_KINDS: readonly [RegExp, ToolComputerKind][] = [
+  [/\b(?:brows\w*|web ?page|website)\b/i, 'browser'],
+  [/\b(?:computer|screen|desktop)\b/i, 'desktop'],
+]
+
+const BUSY: ReadonlySet<Agent['status']> = new Set(['working', 'waiting', 'blocked'])
+const URL_IN_TEXT = /https?:\/\/[^\s"'<>)\]]+/i
+
+export function classifyComputerTool(tool: string): ToolComputerKind | null {
+  const name = tool.replace(/^mcp__.+?__/, '').trim()
+  return TOOL_KINDS.find(([pattern]) => pattern.test(name))?.[1] ?? null
+}
+
+function activityKind(agent: Agent): ToolComputerKind | null {
+  if (!agent.activity || !BUSY.has(agent.status)) return null
+  return ACTIVITY_KINDS.find(([pattern]) => pattern.test(agent.activity ?? ''))?.[1] ?? null
+}
+
+function firstUrl(...texts: (string | null)[]): string | null {
+  for (const text of texts) {
+    const match = text ? URL_IN_TEXT.exec(text) : null
+    if (match) return match[0]
+  }
+  return null
+}
+
+function latestImage(messages: readonly Message[] | null): string | null {
+  for (const message of [...(messages ?? [])].reverse()) {
+    if (message.role === 'user') continue
+    const image = message.attachments.find(
+      (attachment) => attachment.url && attachment.mimeType.startsWith('image/'),
+    )
+    if (image?.url) return image.url
+  }
+  return null
+}
+
+function latestComputerStep(
+  runs: readonly Run[],
+  agentId: string,
+): { run: Run; step: RunStep; kind: ToolComputerKind } | null {
+  const ordered = runs
+    .filter((run) => run.agentId === agentId)
+    .sort(
+      (a, b) =>
+        Number(b.state === 'running') - Number(a.state === 'running') || b.startedAt - a.startedAt,
+    )
+  for (const run of ordered) {
+    for (const step of [...run.steps].reverse()) {
+      const kind = classifyComputerTool(step.tool)
+      if (kind) return { run, step, kind }
+    }
+  }
+  return null
+}
+
+/** Status level: true while a computer tool runs, the bot says it is browsing, or a Worker is live. */
+export function isComputerActive(
+  agent: Agent,
+  runs: readonly Run[],
+  workers: readonly WorkerView[],
+): boolean {
+  if (liveJobCards(workers).some((worker) => !worker.stale)) return true
+  if (activityKind(agent)) return true
+  return runs.some(
+    (run) =>
+      run.agentId === agent.id &&
+      run.state === 'running' &&
+      run.steps.some((step) => classifyComputerTool(step.tool) !== null),
+  )
+}
+
+/**
+ * What the preview shows. Order: the Worker the user picked, a running
+ * computer tool step, a live Worker, the bot's stated activity, then the
+ * last computer step (not live).
+ */
+export function resolveBotComputer(input: {
+  readonly agent: Agent
+  readonly runs: readonly Run[]
+  readonly messages: readonly Message[] | null
+  readonly workers: readonly WorkerView[]
+  readonly workerId: string | null
+}): BotComputer | null {
+  const { agent, runs, messages, workers, workerId } = input
+  const picked = workerId ? workers.find((worker) => worker.id === workerId) : undefined
+  if (picked) return { source: 'worker', live: liveJobCards([picked]).length > 0, worker: picked }
+
+  const step = latestComputerStep(runs, agent.id)
+  const running = step?.run.state === 'running'
+  const live = liveJobCards(workers).find((worker) => !worker.stale)
+  if (!running && live) return { source: 'worker', live: true, worker: live }
+
+  const imageUrl = latestImage(messages)
+  if (step && running) return toolComputer(step, true, imageUrl)
+
+  const kind = activityKind(agent)
+  if (kind && agent.activity) {
+    return {
+      source: 'tool',
+      live: true,
+      kind,
+      what: agent.activity,
+      where: WHERE[kind],
+      startedAt: step?.step.startedAt ?? Date.now(),
+      url: firstUrl(agent.activity),
+      imageUrl,
+      output: null,
+    }
+  }
+  return step ? toolComputer(step, false, imageUrl) : null
+}
+
+function toolComputer(
+  { run, step, kind }: { run: Run; step: RunStep; kind: ToolComputerKind },
+  live: boolean,
+  imageUrl: string | null,
+): BotComputer {
+  const url = firstUrl(step.input, step.title, step.output)
+  return {
+    source: 'tool',
+    live,
+    kind,
+    what: step.title,
+    where: kind === 'browser' && url ? new URL(url).host : WHERE[kind],
+    startedAt: step.startedAt || run.startedAt,
+    url,
+    imageUrl,
+    output: step.output ?? step.input,
+  }
+}
+
+type StoreState = {
+  readonly view: BotComputerView | null
+  readonly workers: Readonly<Record<string, readonly WorkerView[]>>
+}
+
+let state: StoreState = { view: null, workers: {} }
+const listeners = new Set<() => void>()
+
+function set(next: StoreState): void {
+  state = next
+  for (const listener of listeners) listener()
+}
+
+export const botComputerStore = {
+  get: (): StoreState => state,
+  subscribe(listener: () => void): () => void {
+    listeners.add(listener)
+    return () => listeners.delete(listener)
+  },
+  /** The conversation owns the single Workers watch; it shares the list here for the status icon. */
+  reportWorkers(agentId: string, workers: readonly WorkerView[]): void {
+    if (state.workers[agentId] === workers) return
+    set({ ...state, workers: { ...state.workers, [agentId]: workers } })
+  },
+  open(agentId: string, level: BotComputerLevel, workerId: string | null = null): void {
+    set({ ...state, view: { agentId, level, workerId } })
+  },
+  togglePreview(agentId: string): void {
+    const open = state.view?.agentId === agentId
+    set({ ...state, view: open ? null : { agentId, level: 'preview', workerId: null } })
+  },
+  exitTakeover(): void {
+    if (state.view?.level !== 'takeover') return
+    set({ ...state, view: { ...state.view, level: 'preview' } })
+  },
+  close(): void {
+    if (state.view) set({ ...state, view: null })
+  },
+  reset(): void {
+    set({ view: null, workers: {} })
+  },
+}
+
+export function useBotComputerStore(): StoreState {
+  return useSyncExternalStore(
+    botComputerStore.subscribe,
+    botComputerStore.get,
+    botComputerStore.get,
+  )
+}

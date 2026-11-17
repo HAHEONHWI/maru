@@ -506,7 +506,7 @@ export function ModelAccountsSettings() {
 
   if (!api) {
     return (
-      <Group title="Accounts">
+      <Group title="Model accounts">
         <p className="settings-empty">Model accounts need the desktop app bridge.</p>
       </Group>
     )
@@ -514,7 +514,7 @@ export function ModelAccountsSettings() {
 
   if (!view) {
     return (
-      <Group title="Accounts">
+      <Group title="Model accounts">
         <p className="settings-empty">Loading accounts from the Gateway…</p>
       </Group>
     )
@@ -548,7 +548,7 @@ export function ModelAccountsSettings() {
 
   return (
     <>
-      <Group title="Accounts">
+      <Group title="Model accounts">
         <p className="settings-lede">
           Provider credentials live on the Gateway. Maru lists status here and never keeps API keys
           after you save.

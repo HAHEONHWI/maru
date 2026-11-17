@@ -11,7 +11,8 @@ import { ProblemDetail } from './ProblemDetail'
 import { useAssistant, useAssistantState, useNow } from './context'
 import { Icon } from './icons'
 import { jobFinishedEvents } from './jobEvents'
-import { WorkerPane } from './WorkerPane'
+import { BotComputerPreview, BotComputerTakeover } from './BotComputer'
+import { botComputerStore, resolveBotComputer, useBotComputerStore } from './botComputer'
 import { WorkerRows } from './WorkerRows'
 import { MessageQueue } from './MessageQueue'
 import { messageQueueStore } from './messageQueueModel'
@@ -206,7 +207,6 @@ export function Conversation({ onOpenConnection }: { onOpenConnection(): void })
   const now = useNow(true, 60_000)
   const composer = useRef<ComposerHandle>(null)
   const [dragging, setDragging] = useState(false)
-  const [selectedWorkerId, setSelectedWorkerId] = useState<string | null>(null)
   const view = state.view
   const agent = selectCurrentAgent(state)
   const agentName = useResolvedAppearance(agent?.id ?? '', agent?.name ?? '').displayName
@@ -225,9 +225,25 @@ export function Conversation({ onOpenConnection }: { onOpenConnection(): void })
   const wasRunning = useRef(running)
   const suppressAutoDispatch = useRef(new Set<string>())
   const jobsSnapshot = useJobs(agent?.id ?? null, openKey)
-  const workers = jobsSnapshot?.workers ?? jobsSnapshot?.jobs ?? []
+  const workers = useMemo(() => jobsSnapshot?.workers ?? jobsSnapshot?.jobs ?? [], [jobsSnapshot])
   const jobNow = useNow(true, workers.some((job) => job.status === 'running') ? 1000 : 30_000)
-  const selectedWorker = workers.find((worker) => worker.id === selectedWorkerId) ?? null
+  const computerStore = useBotComputerStore()
+  const computerView = agent && computerStore.view?.agentId === agent.id ? computerStore.view : null
+  const selectedWorkerId = computerView?.workerId ?? null
+  const computer = useMemo(
+    () =>
+      agent && computerView
+        ? resolveBotComputer({
+            agent,
+            runs: Object.values(state.runs),
+            messages,
+            workers,
+            workerId: computerView.workerId,
+          })
+        : null,
+    [agent, computerView, state.runs, messages, workers],
+  )
+  const computerNow = useNow(computer?.live ?? false, 1000)
   const targets = useMemo(
     () => messageTargets(messages ?? [], running || !connected),
     [messages, running, connected],
@@ -242,6 +258,10 @@ export function Conversation({ onOpenConnection }: { onOpenConnection(): void })
     const next = messageQueueStore.takeNext(sessionKey)
     if (next) void store.send(next.text, next.files, sessionKey)
   }, [openKey, running, store])
+
+  useEffect(() => {
+    if (agent && jobsSnapshot) botComputerStore.reportWorkers(agent.id, workers)
+  }, [agent, jobsSnapshot, workers])
 
   useEffect(() => {
     if (!agent || !jobsSnapshot) return
@@ -361,7 +381,7 @@ export function Conversation({ onOpenConnection }: { onOpenConnection(): void })
     <main
       className="conversation"
       data-dragging={dragging || undefined}
-      data-worker-pane={selectedWorker ? 'open' : undefined}
+      data-worker-pane={computer ? 'open' : undefined}
       {...dropHandlers}
     >
       <div className="conversation-main">
@@ -378,7 +398,7 @@ export function Conversation({ onOpenConnection }: { onOpenConnection(): void })
             workers={workers}
             now={jobNow}
             selectedId={selectedWorkerId}
-            onSelect={setSelectedWorkerId}
+            onSelect={(workerId) => agent && botComputerStore.open(agent.id, 'preview', workerId)}
           />
         )}
         {showComposer && (
@@ -434,13 +454,11 @@ export function Conversation({ onOpenConnection }: { onOpenConnection(): void })
           </div>
         )}
       </div>
-      {agent && selectedWorker ? (
-        <WorkerPane
-          worker={selectedWorker}
-          agentId={agent.id}
-          now={jobNow}
-          onClose={() => setSelectedWorkerId(null)}
-        />
+      {agent && computer ? (
+        <BotComputerPreview computer={computer} agentId={agent.id} now={computerNow} />
+      ) : null}
+      {agent && computer && computerView?.level === 'takeover' ? (
+        <BotComputerTakeover computer={computer} agentId={agent.id} now={computerNow} />
       ) : null}
     </main>
   )

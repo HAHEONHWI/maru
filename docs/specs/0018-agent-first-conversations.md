@@ -1,8 +1,8 @@
 # 0018. Agent-first conversations, bot-to-bot messages, and groups
 
-- Status: draft (phases 1–3 implemented; phase 4 open)
+- Status: implemented (phases 1–4)
 - Milestone: M2 (Desktop workspace)
-- Issue: #192 (phase 3: #208)
+- Issue: #192 (phase 3: #208, phase 4: #238)
 - Related: [PRODUCT.md](../PRODUCT.md) §4–§6, [POSITIONING.md](../POSITIONING.md), [DESIGN.md](../../DESIGN.md), [FUTURE.md](../FUTURE.md) F2, specs [0001](0001-assistant-panel.md)·[0002](0002-routines-and-briefings.md)·[0004](0004-memory-and-profile.md)·[0006](0006-maru-bots-and-skills.md)·[0010-agent-appearance](0010-agent-appearance.md)·[0011](0011-hide-test-sessions.md)·[0013](0013-m2-workspace-shell.md)
 
 ## Decisions
@@ -139,6 +139,18 @@ Events are readable, actionable where useful (open routine, open other bot, open
 
 Implementation rides OpenClaw `computer` / `browser` / node tools (PRODUCT.md §7). A dedicated always-on agent VM remains [FUTURE.md](../FUTURE.md) F2.
 
+#### Phase 4 design (resolved)
+
+| Piece | Decision |
+| --- | --- |
+| Sources | Running chat-run steps whose tool is a computer / node / screen tool (desktop), a browser tool (browser), or `exec` / process (terminal on the Gateway host); live Workers from [0021](0021-orchestrated-jobs.md); and the bot's stated activity ("Browsing …") as a fallback. MCP prefixes are stripped before matching. |
+| Frame | The latest image a bot or tool posted in the transcript (never a user upload), else the step's text output. Maru never synthesizes a screen. |
+| Status | Title chip icon and a small roster avatar mark while a computer step runs, a non-stale Worker is live, or the activity names browsing / screen work. |
+| Preview | The conversation's second column. Worker rows and the status icon open the same column; a Worker source renders the existing Worker pane, a tool source a matching "Computer" pane. One Workers watch per window stays owned by the conversation and is shared with the status icon. |
+| Takeover | Full-window overlay; Esc returns to preview. Workers use their existing take control / release / steer path behind the shared Watching pill. Browser tool frames hand over to a maximized workspace browser pane. Gateway-host tools are watch-only. No new action path bypasses approvals. |
+| Bot info | Dialog from the roster context menu and the title bar: identity, pin, memory link (rail Memory tab, [0020](0020-memory-and-artifacts.md)), routine rows (enable / run now / edit), work files via `agents.files` (`work/`, `artifacts/code/`, `artifacts/logs/`), link to Settings → Account. |
+| Account | Settings → **Account** replaces "Models & accounts": shared tools (`tools.catalog`), shared skills (`skills.status`), then model accounts ([0019](0019-model-accounts.md)). Each list fails independently. |
+
 ### Account-wide vs per-bot; bot info; work files
 
 | Layer | Scope |
@@ -187,7 +199,7 @@ Implementation phases (later):
 1. Should Maru offer a one-time cleanup of orphaned historical chat sessions on the Gateway, or only hide them?
 2. ~~Exact Gateway RPC for agent deletion and required scopes.~~ Resolved in phase 1: Gateway `agents.delete` with `operator.admin` (`AgentsDeleteParams.agentId`, optional `deleteFiles`).
 3. ~~Where the group thread is stored.~~ Resolved in phase 3: dedicated Gateway session `agent:<coordinator>:group-<slug>` plus Maru-local `maru.bot-groups` for members/name (label synced via `sessions.create` / `sessions.patch`).
-4. How much of FUTURE F2 (dedicated VM) is required before phase 4 preview/takeover is useful on computer tools alone.
+4. ~~How much of FUTURE F2 (dedicated VM) is required before phase 4 preview/takeover is useful on computer tools alone.~~ Resolved in phase 4: none for status and preview. Takeover control is real for Workers and the local browser pane; Gateway-host tools stay watch-only until F2.
 
 ## Sources
 

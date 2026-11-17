@@ -1,8 +1,8 @@
 import { useState } from 'react'
 import type { WorkerView } from '@chaeyn/maru-jobs'
 import { formatDuration } from './format'
-import { Icon } from './icons'
 import { useAssistant } from './context'
+import { IconButton } from './ui'
 
 function hasCap(worker: WorkerView, cap: WorkerView['capabilities'][number]): boolean {
   return worker.capabilities.includes(cap)
@@ -14,11 +14,13 @@ export function WorkerPane({
   agentId,
   now,
   onClose,
+  onExpand,
 }: {
   worker: WorkerView
   agentId: string
   now: number
   onClose(): void
+  onExpand?(): void
 }) {
   const { workers, jobs } = useAssistant()
   const api = workers ?? jobs
@@ -49,14 +51,12 @@ export function WorkerPane({
             {worker.where.label} · {worker.kind} · {worker.status} · {elapsed}
           </p>
         </div>
-        <button
-          type="button"
-          className="icon-button"
-          aria-label="Close worker pane"
-          onClick={onClose}
-        >
-          <Icon name="close" size={16} />
-        </button>
+        <div className="worker-pane-header-actions">
+          {onExpand ? (
+            <IconButton label="Full screen" icon="maximize" iconSize={16} onClick={onExpand} />
+          ) : null}
+          <IconButton label="Close worker pane" icon="close" iconSize={16} onClick={onClose} />
+        </div>
       </header>
 
       <section className="worker-pane-body">

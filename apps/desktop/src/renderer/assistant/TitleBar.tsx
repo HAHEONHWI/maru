@@ -3,6 +3,7 @@ import { useMemo, useSyncExternalStore } from 'react'
 import type { Agent } from '../../shared/assistant'
 import { useResolvedAppearance } from './agentAppearance'
 import { AgentAvatar } from './Avatar'
+import { BotComputerStatus } from './BotComputer'
 import { shortcutLabel, useAssistant, useAssistantState, usePortalContainer } from './context'
 import { STATUS_LABELS } from './format'
 import { getBotGroup, loadBotGroups, subscribeBotGroups } from './groups'
@@ -86,9 +87,17 @@ type Props = {
   onSearch(): void
   onNewBot?(): void
   onNewChat?(): void
+  onOpenBotInfo?(agentId: string): void
 }
 
-export function TitleBar({ collapsed, onToggleCollapsed, onSearch, onNewBot, onNewChat }: Props) {
+export function TitleBar({
+  collapsed,
+  onToggleCollapsed,
+  onSearch,
+  onNewBot,
+  onNewChat,
+  onOpenBotInfo,
+}: Props) {
   const { store, platform } = useAssistant()
   const state = useAssistantState()
   const agent = useMemo(() => selectCurrentAgent(state), [state])
@@ -116,8 +125,12 @@ export function TitleBar({ collapsed, onToggleCollapsed, onSearch, onNewBot, onN
       </div>
       <div className="titlebar-section titlebar-center">
         <ContextChip state={state} agent={agent} />
+        {agent && state.view?.kind === 'agent' && <BotComputerStatus agent={agent} />}
       </div>
       <div className="titlebar-section titlebar-end">
+        {agent && onOpenBotInfo && state.view?.kind === 'agent' && (
+          <IconButton label="Bot info" icon="info" onClick={() => onOpenBotInfo(agent.id)} />
+        )}
         <ActionsMenu />
         <IconButton
           label={railOpen ? 'Hide activity' : 'Show activity'}

@@ -1,3 +1,4 @@
+import type { AccountCapabilities } from './account-capabilities'
 import type {
   AgentToAgentPolicyResult,
   CreateGroupSessionInput,
@@ -331,6 +332,8 @@ export interface AssistantApi {
    * Never called without that dialog.
    */
   enableAgentToAgent(): Promise<EnableAgentToAgentResult>
+  /** Tools (`tools.catalog`) and skills (`skills.status`) shared by every bot. Never rejects. */
+  accountCapabilities?(): Promise<AccountCapabilities>
   /** Retries a full-scope connect while running on approved scopes (scope upgrade). */
   requestScopeUpgrade(): Promise<void>
   subscribe(listener: (push: AssistantPush) => void): () => void
@@ -357,6 +360,7 @@ export const ASSISTANT_CHANNELS = {
   setSessionLabel: 'assistant:set-session-label',
   agentToAgentPolicy: 'assistant:agent-to-agent-policy',
   enableAgentToAgent: 'assistant:enable-agent-to-agent',
+  accountCapabilities: 'assistant:account-capabilities',
   requestScopeUpgrade: 'assistant:request-scope-upgrade',
   push: 'assistant:push',
 } as const

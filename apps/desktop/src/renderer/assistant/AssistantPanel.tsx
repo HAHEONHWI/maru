@@ -6,6 +6,7 @@ import type { JobsApi } from '../../shared/jobs'
 import type { MemoryApi } from '../../shared/memory'
 import type { ModelAccountsApi } from '../../shared/model-accounts'
 import type { WorkspaceLayoutApi } from '../../shared/workspace-layout'
+import { BotInfo } from './BotInfo'
 import { CommandPalette } from './CommandPalette'
 import {
   AGENT_SHORTCUT_COUNT,
@@ -44,6 +45,7 @@ type Overlay =
   | { kind: 'none' }
   | { kind: 'palette' }
   | { kind: 'new-bot' }
+  | { kind: 'bot-info'; agentId: string }
   | { kind: 'settings'; section: SettingsSection }
 
 function newChatTarget(state: AssistantState): string | null {
@@ -183,6 +185,11 @@ function Panel() {
 
   const openNewBot = () => setOverlay({ kind: 'new-bot' })
   const openSettings = (section: SettingsSection) => setOverlay({ kind: 'settings', section })
+  const openBotInfo = (agentId: string) => setOverlay({ kind: 'bot-info', agentId })
+  const botInfoAgent =
+    overlay.kind === 'bot-info'
+      ? selectAgents(state).find((agent) => agent.id === overlay.agentId)
+      : undefined
   const close = () => setOverlay({ kind: 'none' })
 
   const panelStyle = {
@@ -209,6 +216,7 @@ function Panel() {
           onToggleCollapsed={toggleSidebar}
           onSearch={() => setOverlay({ kind: 'palette' })}
           onNewBot={openNewBot}
+          onOpenBotInfo={openBotInfo}
         />
         <UpdateNotice />
         <div className="assistant-body">
@@ -217,6 +225,7 @@ function Panel() {
             onToggleCollapsed={toggleSidebar}
             onNewBot={openNewBot}
             onOpenSettings={openSettings}
+            onOpenBotInfo={openBotInfo}
             width={sidebar.width}
             widthMin={sidebar.min}
             widthMax={sidebar.max}
@@ -239,6 +248,9 @@ function Panel() {
           <CommandPalette onClose={close} onOpenSettings={openSettings} />
         )}
         {overlay.kind === 'new-bot' && <NewBotDialog onClose={close} />}
+        {botInfoAgent && (
+          <BotInfo agent={botInfoAgent} onClose={close} onOpenSettings={openSettings} />
+        )}
         {overlay.kind === 'settings' && (
           <Suspense fallback={null}>
             <SettingsModal

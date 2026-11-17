@@ -15,7 +15,7 @@ Maru only works with whatever model backend the Gateway already has. Users want 
 
 ## User stories
 
-- In Settings → Models & accounts I see every configured provider/account, its health, and which agents use it.
+- In Settings → Account → Model accounts I see every configured provider/account, its health, and which agents use it.
 - I add an account by picking a provider, then signing in through the Gateway's subscription flow or pasting an API key (and a base URL for a compatible endpoint). I can test before I keep it.
 - Secrets go to the Gateway credential store through Gateway RPCs. After submit they never sit in Maru logs, localStorage, or renderer state. The UI masks them.
 - The composer model picker already reads `models.list`; registered accounts make those models available. I can remove or rotate an account.
@@ -24,7 +24,7 @@ Maru only works with whatever model backend the Gateway already has. Users want 
 
 | In                                                                                                                          | Out                                                                                   |
 | --------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------- |
-| Settings → Models & accounts list from `models.authStatus` (+ agent usage from `agents.list`)                               | Personal per-person accounts (`users.listModelAccounts` / `users.selectModelAccount`) |
+| Settings → Account → Model accounts list from `models.authStatus` (+ agent usage from `agents.list`)                               | Personal per-person accounts (`users.listModelAccounts` / `users.selectModelAccount`) |
 | Add API key via `models.authSetApiKey`; optional `config.patch` for `models.providers.<id>.baseUrl` on compatible endpoints | Editing the full `models.providers` catalog as a schema form                          |
 | Subscription / device-code / CLI login via `models.authLogin` + `wizard.next` / `wizard.cancel`                             | Approving Gateway device pairing from inside Maru                                     |
 | Test via `models.probe`; remove via `models.authLogout`; refresh after mutations via `models.authRefresh`                   | Storing provider secrets in Electron `safeStorage` or renderer state                  |
@@ -60,7 +60,7 @@ API keys use `models.authSetApiKey` so the Gateway writes auth profiles into its
 
 ### UI
 
-Settings section **Models & accounts** (DESIGN.md). Account rows show provider, profile id (masked label), health tone, agents that select that provider's models, Test, Remove, and Sign in again when the Gateway offers login options. Add account is a stacked form: provider, method (API key vs Gateway login option), optional base URL, write-only key field, Test, Save.
+Settings → **Account** → Model accounts (DESIGN.md; renamed in spec 0018 phase 4). Account rows show provider, profile id (masked label), health tone, agents that select that provider's models, Test, Remove, and Sign in again when the Gateway offers login options. Add account is a stacked form: provider, method (API key vs Gateway login option), optional base URL, write-only key field, Test, Save.
 
 ### IPC
 
