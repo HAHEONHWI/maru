@@ -105,6 +105,13 @@ const assistant: AssistantApi = {
   runRoutine: (id) => ipcRenderer.invoke(ASSISTANT_CHANNELS.runRoutine, id),
   openRoutineSession: (id) => ipcRenderer.invoke(ASSISTANT_CHANNELS.openRoutineSession, id),
   deleteAgent: (agentId) => ipcRenderer.invoke(ASSISTANT_CHANNELS.deleteAgent, agentId),
+  createGroupSession: (input) => ipcRenderer.invoke(ASSISTANT_CHANNELS.createGroupSession, input),
+  deleteGroupSession: (sessionKey) =>
+    ipcRenderer.invoke(ASSISTANT_CHANNELS.deleteGroupSession, sessionKey),
+  setSessionLabel: (sessionKey, label) =>
+    ipcRenderer.invoke(ASSISTANT_CHANNELS.setSessionLabel, sessionKey, label),
+  agentToAgentPolicy: () => ipcRenderer.invoke(ASSISTANT_CHANNELS.agentToAgentPolicy),
+  enableAgentToAgent: () => ipcRenderer.invoke(ASSISTANT_CHANNELS.enableAgentToAgent),
   requestScopeUpgrade: () => ipcRenderer.invoke(ASSISTANT_CHANNELS.requestScopeUpgrade),
   subscribe: (listener) => {
     const handler = (_event: IpcRendererEvent, push: AssistantPush) => listener(push)

@@ -207,6 +207,7 @@ export function Conversation({ onOpenConnection }: { onOpenConnection(): void })
   const agentName = useResolvedAppearance(agent?.id ?? '', agent?.name ?? '').displayName
   const transcript = selectTranscript(state)
   const routinesOnly = view?.kind === 'briefings'
+  const isGroup = view?.kind === 'group'
   const items = useMemo(() => selectTimeline(state, now), [state, now])
   const openKey = openSessionKey(state)
   const running = selectActiveRun(state, openKey) !== null
@@ -242,6 +243,7 @@ export function Conversation({ onOpenConnection }: { onOpenConnection(): void })
     }
     return {
       senderName,
+      speakerAgentId: () => null,
       targets,
       reactions: sessionReactions ?? {},
       reply(message) {
@@ -263,7 +265,7 @@ export function Conversation({ onOpenConnection }: { onOpenConnection(): void })
   const conversationId =
     view?.session?.kind === 'existing'
       ? view.session.key
-      : `new:${view?.kind === 'agent' ? view.agentId : ''}`
+      : `new:${view?.kind === 'agent' ? view.agentId : view?.kind === 'group' ? view.groupId : ''}`
 
   let body
   if (
@@ -291,6 +293,15 @@ export function Conversation({ onOpenConnection }: { onOpenConnection(): void })
           <p className="page-subtitle">
             Scheduled runs for this bot appear here as cards. Ordinary chat stays in the full
             conversation.
+          </p>
+        </div>
+      ) : isGroup ? (
+        <div className="new-chat">
+          <Icon name="chat" size={28} />
+          <h2 className="page-title">Group chat</h2>
+          <p className="page-subtitle">
+            Messages go to the coordinator with a member roster preamble. Replies show which bot
+            spoke.
           </p>
         </div>
       ) : (

@@ -1,8 +1,8 @@
 # 0018. Agent-first conversations, bot-to-bot messages, and groups
 
-- Status: draft
+- Status: draft (phases 1–3 implemented; phase 4 open)
 - Milestone: M2 (Desktop workspace)
-- Issue: #192
+- Issue: #192 (phase 3: #208)
 - Related: [PRODUCT.md](../PRODUCT.md) §4–§6, [POSITIONING.md](../POSITIONING.md), [DESIGN.md](../../DESIGN.md), [FUTURE.md](../FUTURE.md) F2, specs [0001](0001-assistant-panel.md)·[0002](0002-routines-and-briefings.md)·[0004](0004-memory-and-profile.md)·[0006](0006-maru-bots-and-skills.md)·[0010-agent-appearance](0010-agent-appearance.md)·[0011](0011-hide-test-sessions.md)·[0013](0013-m2-workspace-shell.md)
 
 ## Decisions
@@ -113,6 +113,19 @@ Events are readable, actionable where useful (open routine, open other bot, open
 - **Group chat:** at most **6** bots in one room. The Chief of Staff (default coordinator agent) splits work across members. Each reply shows the sending bot's avatar and name.
 - Each bot keeps its own `agent:<id>:main` conversation and per-bot memory ([0004](0004-memory-and-profile.md)). The group thread is shared context for the job; it does not merge memories.
 
+#### Phase 3 design (resolved)
+
+| Piece | Decision |
+| --- | --- |
+| Group session | Dedicated Gateway session `agent:<coordinator>:group-<slug>`, owned by the default bot (coordinator). Created with `sessions.create` + `label` / `displayName` = group name. |
+| Maru metadata | Members and name also stored in renderer `localStorage` key `maru.bot-groups`. Other OpenClaw clients can open the session and read the label/transcript; **member lists stay Maru-local** unless/until the Gateway exposes structured group membership. |
+| Create UI | Sidebar → Groups → New group: name + checkboxes (2–6 bots). Coordinator is always included and locked. |
+| User post | Composer shows the user's text; `chat.send` prepends a `[Maru group: …]` preamble listing member ids, display names, titles, and `[coordinator]` / `[member]` so the coordinator can `sessions_send`. |
+| Attribution | In the group thread, coordinator assistant replies and inbound inter-session member bodies render as attributed bubbles (avatar + name). In a member's own `main` conversation, inbound traffic from a group session key shows as a system event `from group <name>`. |
+| Direct bot-to-bot | Inbound `sessions_send` → system event `Message from <bot>`; outbound `sessions_send` tool row → `→ handed to <bot>`. |
+| Agent-to-agent policy | Before creating a group, Maru reads `tools.agentToAgent` via `config.get`. If disabled, show an alertdialog naming `tools.agentToAgent.enabled`. Optional Enable uses `config.patch` only after explicit confirm (`operator.admin`). |
+| Caps | UI enforces 2–6 members inclusive of the coordinator. |
+
 ### Bot computer (three levels)
 
 | Level | UI | Intent |
@@ -163,14 +176,14 @@ Implementation phases (later):
 
 - Phase 1: opening any bot binds `agent:<id>:main`; New chat only inserts a divider; older Maru chat keys stay hidden; pin grid reflows with sidebar width; delete confirms and removes the Gateway agent (mock); appearance and pin state clear.
 - Phase 2: mock cron completion renders a card on `main`; routines-only filter hides non-routine rows; system event fixtures render and stay free of secrets.
-- Phase 3: group capped at 6; coordinator split; reply attribution; per-bot memory unchanged.
+- Phase 3: group capped at 6; coordinator split; reply attribution; per-bot memory unchanged; inter-session fixtures for inbound/outbound `sessions_send` and group keys.
 - Phase 4: status → preview → takeover transitions; bot info shows account skills vs per-bot memory/routines/files; long-run fixture writes brief/decisions/results into the workspace.
 
 ## Open questions
 
 1. Should Maru offer a one-time cleanup of orphaned historical chat sessions on the Gateway, or only hide them?
 2. ~~Exact Gateway RPC for agent deletion and required scopes.~~ Resolved in phase 1: Gateway `agents.delete` with `operator.admin` (`AgentsDeleteParams.agentId`, optional `deleteFiles`).
-3. Where the group thread is stored (dedicated session key vs synthetic Maru view over per-bot mains).
+3. ~~Where the group thread is stored.~~ Resolved in phase 3: dedicated Gateway session `agent:<coordinator>:group-<slug>` plus Maru-local `maru.bot-groups` for members/name (label synced via `sessions.create` / `sessions.patch`).
 4. How much of FUTURE F2 (dedicated VM) is required before phase 4 preview/takeover is useful on computer tools alone.
 
 ## Sources

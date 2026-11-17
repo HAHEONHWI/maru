@@ -61,7 +61,11 @@ const subagent = (key: string, startedAt: number): Subagent => ({
 const build = (
   messages: Message[],
   unread: string | null = null,
-  extra: { runs?: Run[]; subagents?: Subagent[] } = {},
+  extra: {
+    runs?: Run[]
+    subagents?: Subagent[]
+    group?: { coordinatorId: string } | null
+  } = {},
 ) =>
   buildTimeline({
     entries: messages.map((m) => ({ message: m, delivery: { state: 'delivered' } })),
@@ -70,16 +74,21 @@ const build = (
     draft: null,
     subagents: extra.subagents ?? [],
     now,
+    group: extra.group ?? null,
   })
 
 const describeItem = (item: TimelineItem) =>
   item.kind === 'day-stamp'
     ? `stamp ${item.label}`
-    : item.kind === 'bubble' || item.kind === 'system-line'
-      ? `${item.kind} ${item.message.id}`
-      : item.kind === 'system-event'
-        ? `system-event ${item.event.label}`
-        : item.kind
+    : item.kind === 'bubble'
+      ? item.speakerAgentId
+        ? `bubble ${item.message.id} speaker:${item.speakerAgentId}`
+        : `bubble ${item.message.id}`
+      : item.kind === 'system-line'
+        ? `${item.kind} ${item.message.id}`
+        : item.kind === 'system-event'
+          ? `system-event ${item.event.label}`
+          : item.kind
 
 const works = (items: TimelineItem[]): Work[] =>
   items.flatMap((item) => (item.kind === 'work' ? [item.work] : []))
@@ -169,6 +178,51 @@ describe('buildTimeline', () => {
       'bubble u1',
       'system-event Background task finished',
     ])
+  })
+
+  it('attributes group inter-session replies to the sending bot', () => {
+    const human: Message = {
+      ...message('u1', 'user', at(15, 10, 0)),
+      text: 'Split the brief.',
+    }
+    const member: Message = {
+      ...message('from-research', 'user', at(15, 10, 1)),
+      text: [
+        '[Inter-session message] sourceSession=agent:research:main sourceTool=sessions_send',
+        'Draft ready.',
+      ].join('\n'),
+      provenance: {
+        kind: 'inter_session',
+        sourceSessionKey: 'agent:research:main',
+        sourceTool: 'sessions_send',
+      },
+    }
+    const coordinator: Message = message('chief-reply', 'assistant', at(15, 10, 2))
+    const items = build([human, member, coordinator], null, {
+      group: { coordinatorId: 'chief' },
+    })
+    expect(items.map(describeItem)).toEqual([
+      'stamp Today 10:00 AM',
+      'bubble u1',
+      'bubble from-research speaker:research',
+      'bubble chief-reply speaker:chief',
+    ])
+    const attributed = items.find((item) => item.kind === 'bubble' && item.key === 'from-research')
+    expect(attributed?.kind === 'bubble' && attributed.message.text).toBe('Draft ready.')
+  })
+
+  it('emits → handed to system events for outbound sessions_send tools', () => {
+    const send: Message = {
+      ...message('send-1', 'tool', at(15, 10, 1)),
+      tool: {
+        tool: 'sessions_send',
+        title: 'sessions_send',
+        input: '{"agentId":"research","message":"Please draft."}',
+        output: 'ok',
+      },
+    }
+    const items = build([message('u1', 'user', at(15, 10, 0)), send])
+    expect(items.map(describeItem)).toContain('system-event → handed to research')
   })
 })
 
