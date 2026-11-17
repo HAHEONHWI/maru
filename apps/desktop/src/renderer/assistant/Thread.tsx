@@ -78,7 +78,13 @@ function Item({
     case 'system-line':
       return <p className="system-line">{item.message.text}</p>
     case 'system-event':
-      return <SystemEvent event={item.event} />
+      return <SystemEvent event={item.event} work={item.work} />
+    case 'no-reply':
+      return (
+        <p className="no-reply-line" data-message-id={item.message.id}>
+          No reply
+        </p>
+      )
     case 'bubble':
       return (
         <Bubble

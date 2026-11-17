@@ -495,6 +495,7 @@ export function briefingNotice(
   focused: boolean,
 ): Notice | null {
   if (focused || message.role !== 'assistant' || !isBriefingSession(sessionKey)) return null
+  if (isSilentAssistantText(message.text) && message.attachments.length === 0) return null
   const agentId = state.sessions.get(sessionKey)?.agentId ?? agentIdFromKey(sessionKey)
   const firstLine = message.text.trim().split('\n')[0] ?? ''
   const body =

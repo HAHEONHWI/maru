@@ -81,6 +81,7 @@
 |---|---|
 | 스케줄러·하트비트 user 턴 | 메시지로 보이지 않아요. 먼저 transcript의 `provenance`(`kind: internal_system`, `sourceTool`이 `cron` / `cron_execution` / `heartbeat` 등)와 `display: false`로 가려요. 메타가 없으면 `[cron:…]` 선행 태그나 `[OpenClaw heartbeat poll]` 같은 알려진 wake 마커로만 폴백해요. 영어 본문만 보고 가리지 않아요. |
 | 한 번의 실행 | 카드 하나: 시각, 루틴 이름(태그·`jobId`→routines·세션 제목 순), 봇 출력(Markdown). M2에서는 이 카드가 해당 봇의 main 대화에도 나타나요. |
+| 세션·팔레트 preview | Gateway `lastMessagePreview`가 스케줄러 프롬프트를 담아도 Maru는 보이지 않는 결과(메시지 툴·delivery-mirror 포함)만 한두 줄로 보여 줘요. provenance 우선, `[cron:…]` 폴백. 조용한 실행은 "Nothing new". |
 | 조용한 실행 | 출력이 비었거나 `NO_REPLY` / `HEARTBEAT_OK`이면 카드 대신 중앙의 흐린 한 줄: 시각 · 루틴 · "Nothing new". |
 | 후속 질문 | 카드의 "Ask about this briefing"으로 출력을 인용해 답하거나, 봇 main 대화 composer에 직접 적어요. 사람 follow-up은 기존 말풍선으로 남아요. |
 | routines only 필터 (M2) | 루틴 카드·조용한 줄·관련 시스템 이벤트만 보여 주고 일반 채팅 턴은 숨겨요. |
