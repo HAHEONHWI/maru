@@ -17,9 +17,11 @@ const agent = (id: string, name: string, isDefault = false): Agent => ({
   id,
   name,
   emoji: null,
+  title: null,
   isDefault,
   status: 'idle',
   unread: 0,
+  activity: null,
 })
 
 const session = (key: string, agentId: string, title: string, preview: string): Session => ({
@@ -42,8 +44,8 @@ const index: AssistantIndex = {
   ],
   sessions: [
     session('agent:chief:main', 'chief', 'Weekly plan', 'Plan for Monday'),
-    session('agent:research:battery', 'research', 'Battery recycling', 'Comparing methods'),
-    session('agent:writing:outline', 'writing', 'Proposal outline', 'Section 3 draft'),
+    session('agent:research:main', 'research', 'Battery recycling', 'Comparing methods'),
+    session('agent:writing:main', 'writing', 'Proposal outline', 'Section 3 draft'),
   ],
   routines: [],
 }
@@ -62,6 +64,7 @@ function stubApi(): AssistantApi {
     setRoutineEnabled: vi.fn(async () => ({ ok: true as const })),
     updateRoutineSchedule: vi.fn(async () => ({ ok: true as const })),
     runRoutine: vi.fn(async () => ({ ok: true as const })),
+    deleteAgent: vi.fn(async () => ({ ok: false as const, error: 'unavailable' })),
     openRoutineSession: vi.fn(async () => ({ ok: false as const, error: 'No session yet' })),
     requestScopeUpgrade: vi.fn(async () => undefined),
     subscribe: vi.fn(() => () => undefined),
@@ -78,7 +81,7 @@ async function renderPanel() {
       connection={null}
     />,
   )
-  await screen.findByRole('button', { name: 'Chief of Staff chats' })
+  await screen.findByLabelText('Chief of Staff')
 }
 
 const press = (key: string) => fireEvent.keyDown(window, { key, ctrlKey: true })
@@ -105,7 +108,7 @@ describe('CommandPalette', () => {
     fireEvent.keyDown(input, { key: 'Enter' })
 
     expect(screen.queryByRole('dialog', { name: 'Command palette' })).toBeNull()
-    expect(screen.getByRole('button', { name: 'Writing chats' })).toBeTruthy()
+    expect(screen.getByLabelText('Writing')).toBeTruthy()
   })
 
   it('moves the highlight with the arrow keys', async () => {
@@ -115,16 +118,16 @@ describe('CommandPalette', () => {
     fireEvent.keyDown(input, { key: 'ArrowDown' })
     fireEvent.keyDown(input, { key: 'Enter' })
 
-    expect(screen.getByRole('button', { name: 'Research chats' })).toBeTruthy()
+    expect(screen.getByLabelText('Research')).toBeTruthy()
   })
 
   it('jumps to agents with Ctrl+1 through Ctrl+9 and lists the shortcut', async () => {
     await renderPanel()
     press('3')
-    expect(screen.getByRole('button', { name: 'Writing chats' })).toBeTruthy()
+    expect(screen.getByLabelText('Writing')).toBeTruthy()
 
     press('1')
-    expect(screen.getByRole('button', { name: 'Chief of Staff chats' })).toBeTruthy()
+    expect(screen.getByLabelText('Chief of Staff')).toBeTruthy()
 
     press('k')
     expect(optionNames()[1]).toContain('Ctrl+2')

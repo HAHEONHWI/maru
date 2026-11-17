@@ -37,16 +37,72 @@ const agents: Agent[] = [
     id: 'chief',
     name: 'Chief of Staff',
     emoji: '🧭',
+    title: 'Coordinator',
     isDefault: true,
     status: 'working',
     unread: 0,
+    activity: null,
   },
-  { id: 'research', name: 'Research', emoji: '🔎', isDefault: false, status: 'working', unread: 0 },
-  { id: 'writing', name: 'Writing', emoji: '✍️', isDefault: false, status: 'idle', unread: 0 },
-  { id: 'study', name: 'Study', emoji: '📚', isDefault: false, status: 'needs-user', unread: 0 },
-  { id: 'projects', name: 'Projects', emoji: '🗂️', isDefault: false, status: 'idle', unread: 0 },
-  { id: 'trends', name: 'Trends', emoji: '📈', isDefault: false, status: 'error', unread: 0 },
-  { id: 'briefing', name: 'Briefing', emoji: '📰', isDefault: false, status: 'idle', unread: 0 },
+  {
+    id: 'research',
+    name: 'Research',
+    emoji: '🔎',
+    title: null,
+    isDefault: false,
+    status: 'working',
+    unread: 0,
+    activity: null,
+  },
+  {
+    id: 'writing',
+    name: 'Writing',
+    emoji: '✍️',
+    title: null,
+    isDefault: false,
+    status: 'idle',
+    unread: 0,
+    activity: null,
+  },
+  {
+    id: 'study',
+    name: 'Study',
+    emoji: '📚',
+    title: null,
+    isDefault: false,
+    status: 'waiting',
+    unread: 0,
+    activity: null,
+  },
+  {
+    id: 'projects',
+    name: 'Projects',
+    emoji: '🗂️',
+    title: null,
+    isDefault: false,
+    status: 'idle',
+    unread: 0,
+    activity: null,
+  },
+  {
+    id: 'trends',
+    name: 'Trends',
+    emoji: '📈',
+    title: null,
+    isDefault: false,
+    status: 'blocked',
+    unread: 0,
+    activity: null,
+  },
+  {
+    id: 'briefing',
+    name: 'Briefing',
+    emoji: '📰',
+    title: null,
+    isDefault: false,
+    status: 'idle',
+    unread: 0,
+    activity: null,
+  },
 ]
 
 type SessionSeed = [
@@ -943,6 +999,15 @@ export function createFakeAssistant(): AssistantApi {
       if (!routine) return { ok: false, error: `Unknown routine ${id}` }
       if (!routine.sessionKey) return { ok: false, error: 'No session yet for this routine' }
       return { ok: true, sessionKey: routine.sessionKey }
+    },
+    async deleteAgent(agentId) {
+      const target = agents.find((agent) => agent.id === agentId)
+      if (!target) return { ok: false, error: 'Unknown bot.' }
+      if (target.isDefault) return { ok: false, error: 'The default bot cannot be deleted.' }
+      const indexOf = agents.indexOf(target)
+      agents.splice(indexOf, 1)
+      emit({ type: 'index', index: index() })
+      return { ok: true }
     },
     async requestScopeUpgrade() {},
     async controls({ sessionKey }) {

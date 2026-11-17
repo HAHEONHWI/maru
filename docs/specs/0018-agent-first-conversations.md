@@ -169,7 +169,7 @@ Implementation phases (later):
 ## Open questions
 
 1. Should Maru offer a one-time cleanup of orphaned historical chat sessions on the Gateway, or only hide them?
-2. Exact Gateway RPC for agent deletion and required scopes.
+2. ~~Exact Gateway RPC for agent deletion and required scopes.~~ Resolved in phase 1: Gateway `agents.delete` with `operator.admin` (`AgentsDeleteParams.agentId`, optional `deleteFiles`).
 3. Where the group thread is stored (dedicated session key vs synthetic Maru view over per-bot mains).
 4. How much of FUTURE F2 (dedicated VM) is required before phase 4 preview/takeover is useful on computer tools alone.
 

@@ -103,6 +103,7 @@ const assistant: AssistantApi = {
     ipcRenderer.invoke(ASSISTANT_CHANNELS.updateRoutineSchedule, id, schedule),
   runRoutine: (id) => ipcRenderer.invoke(ASSISTANT_CHANNELS.runRoutine, id),
   openRoutineSession: (id) => ipcRenderer.invoke(ASSISTANT_CHANNELS.openRoutineSession, id),
+  deleteAgent: (agentId) => ipcRenderer.invoke(ASSISTANT_CHANNELS.deleteAgent, agentId),
   requestScopeUpgrade: () => ipcRenderer.invoke(ASSISTANT_CHANNELS.requestScopeUpgrade),
   subscribe: (listener) => {
     const handler = (_event: IpcRendererEvent, push: AssistantPush) => listener(push)

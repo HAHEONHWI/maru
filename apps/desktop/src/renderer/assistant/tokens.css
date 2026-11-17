@@ -141,10 +141,12 @@
   --code-bg: #151515;
   --code-inline-bg: rgb(255 255 255 / 0.07);
 
-  --status-working: #3fbf7f;
   --status-idle: #6a6a6a;
-  --status-needs-user: #e9a23b;
-  --status-error: #ef6461;
+  --status-thinking: #6a9bcf;
+  --status-working: #3fbf7f;
+  --status-waiting: #e9a23b;
+  --status-blocked: #ef6461;
+  --status-done: #3fbf7f;
   --danger: #ef6461;
   --warning: #e9a23b;
   --badge-bg: #ececec;
@@ -210,10 +212,12 @@
   --code-bg: #f6f6f6;
   --code-inline-bg: rgb(0 0 0 / 0.06);
 
-  --status-working: #1f9d61;
   --status-idle: #b0b0b0;
-  --status-needs-user: #d08414;
-  --status-error: #d9433f;
+  --status-thinking: #3d7ab5;
+  --status-working: #1f9d61;
+  --status-waiting: #d08414;
+  --status-blocked: #d9433f;
+  --status-done: #1f9d61;
   --danger: #c4352f;
   --warning: #d08414;
   --badge-bg: #171717;

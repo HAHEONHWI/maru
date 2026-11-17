@@ -5,6 +5,7 @@ import {
   MAX_ATTACHMENT_BYTES,
   type AssistantIndex,
   type AssistantPush,
+  type DeleteAgentResult,
   type Message,
   type OpenRoutineResult,
   type OutgoingFile,
@@ -161,6 +162,7 @@ export type AssistantService = {
   updateRoutineSchedule(id: string, schedule: RoutineScheduleInput): Promise<RoutineActionResult>
   runRoutine(id: string): Promise<RoutineActionResult>
   openRoutineSession(id: string): Promise<OpenRoutineResult>
+  deleteAgent(agentId: string): Promise<DeleteAgentResult>
   /** Retries a full-scope connect while running on approved scopes. */
   requestScopeUpgrade(): void
   /** Drops the current connection and connects again with fresh settings. */
@@ -881,6 +883,25 @@ export function createAssistantService(deps: AssistantServiceDeps): AssistantSer
       const gateway = live
       if (!gateway) return { ok: false, error: 'Not connected to the Gateway' }
       return resolveRoutineSession(gateway, id)
+    },
+    async deleteAgent(agentId) {
+      const gateway = live
+      if (!gateway) return { ok: false, error: 'Not connected to the Gateway' }
+      if (!agentId.trim()) return { ok: false, error: 'Pick a bot to delete.' }
+      const profile = state.agents.get(agentId)
+      if (!profile) return { ok: false, error: 'Unknown bot.' }
+      if (profile.isDefault) return { ok: false, error: 'The default bot cannot be deleted.' }
+      if (!scopes.includes('operator.admin')) {
+        return { ok: false, error: 'Deleting a bot needs operator.admin on the Gateway.' }
+      }
+      try {
+        await gateway.request('agents.delete', { agentId })
+        log(`deleted agent ${agentId}`)
+        await loadIndex(gateway)
+        return { ok: true }
+      } catch (error) {
+        return { ok: false, error: formatGatewayError(error, 'agents.delete') }
+      }
     },
     requestScopeUpgrade,
     reconnect() {

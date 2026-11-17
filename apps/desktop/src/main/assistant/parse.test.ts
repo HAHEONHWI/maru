@@ -29,8 +29,19 @@ describe('parseAgents', () => {
       ],
     })
     expect(agents).toEqual([
-      { id: 'chief', name: 'Chief', emoji: '🧭', isDefault: true },
-      { id: 'study', name: 'Study', emoji: null, isDefault: false },
+      { id: 'chief', name: 'Chief', emoji: '🧭', title: null, isDefault: true },
+      { id: 'study', name: 'Study', emoji: null, title: null, isDefault: false },
+    ])
+  })
+
+  it('reads the short role line from identity.theme', () => {
+    expect(
+      parseAgents({
+        defaultId: 'chief',
+        agents: [{ id: 'chief', identity: { name: 'Chief', theme: 'Chief of Staff' } }],
+      }),
+    ).toEqual([
+      { id: 'chief', name: 'Chief', emoji: null, title: 'Chief of Staff', isDefault: true },
     ])
   })
 })
