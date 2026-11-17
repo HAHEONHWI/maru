@@ -107,6 +107,8 @@ async function renderMemorySettings() {
         hasApprovals: false,
         connection: null,
         memory: createFakeMemory(),
+        jobs: null,
+        workers: null,
         modelAccounts: null,
         workspaceLayout: null,
       }}
