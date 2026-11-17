@@ -28,6 +28,7 @@ import type {
 } from '../../shared/groups'
 import { enableAgentToAgentOnGateway, fetchAgentToAgentPolicy } from './agent-to-agent'
 import { buildCronFromDraft, DEFAULT_ROUTINE_TZ } from '../../shared/routine-schedule'
+import type { JobsListInput, JobsSnapshot } from '../../shared/jobs'
 import type { MemorySaveInput, MemorySaveResult, MemorySnapshot } from '../../shared/memory'
 import type {
   ControlsTarget,
@@ -72,6 +73,7 @@ import type {
   SetApiKeyInput,
   SetApiKeyResult,
 } from '../../shared/model-accounts'
+import { loadAgentJobs } from './jobs'
 import { loadAgentMemory, saveAgentMemory } from './memory'
 import {
   agentIdFromKey,
@@ -148,6 +150,7 @@ export type AssistantService = {
   react(input: ReactInput): Promise<ReactResult>
   listReactions(sessionKey: string): Promise<Record<string, ReactionSummary[]>>
   loadMemory(agentId: string): Promise<MemorySnapshot | { error: string }>
+  loadJobs(input: JobsListInput): Promise<JobsSnapshot>
   listModelAccounts(agentId?: string | null): Promise<ModelAccountsView>
   setModelApiKey(input: SetApiKeyInput): Promise<SetApiKeyResult>
   probeModelAccount(input: ProbeInput): Promise<ProbeResult>
@@ -860,6 +863,59 @@ export function createAssistantService(deps: AssistantServiceDeps): AssistantSer
         return await loadAgentMemory(gateway, agentId, scopes)
       } catch (error) {
         return { error: errorMessage(error) }
+      }
+    },
+    async loadJobs(input) {
+      const gateway = live
+      if (!gateway) {
+        return {
+          agentId: input.agentId,
+          sessionKey: input.sessionKey ?? null,
+          jobs: [],
+          gaps: [],
+          fetchedAt: deps.clock.now(),
+          error: 'Not connected to the Gateway',
+        }
+      }
+      const nativeSubagents = subagents(state)
+        .filter((row) => agentIdFromKey(row.parentSessionKey) === input.agentId)
+        .map((row) => ({
+          sessionKey: row.sessionKey,
+          label: row.label,
+          status:
+            row.state === 'running'
+              ? ('running' as const)
+              : row.state === 'error' || row.state === 'aborted'
+                ? ('failed' as const)
+                : ('done' as const),
+          startedAt: new Date(row.startedAt).toISOString(),
+          ...(row.endedAt ? { updatedAt: new Date(row.endedAt).toISOString() } : {}),
+          ...(row.activity ? { activity: row.activity } : {}),
+          parentSessionKey: row.parentSessionKey,
+          agentId: input.agentId,
+        }))
+      const sessionKeys = Array.from(
+        new Set([
+          input.sessionKey ?? `agent:${input.agentId}:main`,
+          ...nativeSubagents.map((row) => row.sessionKey),
+        ]),
+      )
+      try {
+        return await loadAgentJobs(
+          gateway,
+          input,
+          { subagents: nativeSubagents, sessionKeys },
+          deps.clock.now(),
+        )
+      } catch (error) {
+        return {
+          agentId: input.agentId,
+          sessionKey: input.sessionKey ?? null,
+          jobs: [],
+          gaps: [],
+          fetchedAt: deps.clock.now(),
+          error: errorMessage(error),
+        }
       }
     },
     async saveMemory(input) {

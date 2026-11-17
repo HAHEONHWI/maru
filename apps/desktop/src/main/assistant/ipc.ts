@@ -1,7 +1,9 @@
 import { ipcMain, Notification, type BrowserWindow } from 'electron'
 import { broadcastToWindows } from '../broadcast'
 import { ASSISTANT_CHANNELS, type AssistantPush } from '../../shared/assistant'
+import { JOBS_CHANNELS, type JobsListInput } from '../../shared/jobs'
 import { MEMORY_CHANNELS, type MemorySaveInput } from '../../shared/memory'
+import { dismissJobLocally } from './jobs'
 import { MODEL_ACCOUNTS_CHANNELS } from '../../shared/model-accounts'
 import type { ConnectionConfig } from '../connection/config'
 import type { DeviceRegistry } from '../connection/device'
@@ -106,6 +108,76 @@ export function startAssistant(
     return input
       ? service.saveMemory(input)
       : { ok: false, code: 'error', reason: 'Invalid memory save request' }
+  })
+
+  function parseJobsList(raw: unknown): JobsListInput | null {
+    if (typeof raw !== 'object' || raw === null) return null
+    const value = raw as Record<string, unknown>
+    if (typeof value.agentId !== 'string' || value.agentId === '') return null
+    if (value.sessionKey !== undefined && typeof value.sessionKey !== 'string') return null
+    return {
+      agentId: value.agentId,
+      ...(typeof value.sessionKey === 'string' && value.sessionKey !== ''
+        ? { sessionKey: value.sessionKey }
+        : {}),
+    }
+  }
+
+  const jobWatches = new Map<number, { stop: () => void }>()
+
+  ipcMain.handle(JOBS_CHANNELS.list, (_event, raw: unknown) => {
+    const input = parseJobsList(raw)
+    return input
+      ? service.loadJobs(input)
+      : {
+          agentId: '',
+          sessionKey: null,
+          jobs: [],
+          gaps: [],
+          fetchedAt: Date.now(),
+          error: 'Select an agent to view jobs.',
+        }
+  })
+
+  ipcMain.handle(JOBS_CHANNELS.watch, (event, raw: unknown) => {
+    const input = parseJobsList(raw)
+    if (!input) return { ok: false as const, error: 'Invalid jobs watch request' }
+    const webContents = event.sender
+    jobWatches.get(webContents.id)?.stop()
+    const push = () => {
+      void service.loadJobs(input).then((snapshot) => {
+        if (webContents.isDestroyed()) return
+        webContents.send(JOBS_CHANNELS.watchPush, snapshot)
+      })
+    }
+    push()
+    const timer = setInterval(push, 3000)
+    const stop = () => {
+      clearInterval(timer)
+      jobWatches.delete(webContents.id)
+    }
+    jobWatches.set(webContents.id, { stop })
+    webContents.once('destroyed', stop)
+    return { ok: true as const }
+  })
+
+  ipcMain.on(JOBS_CHANNELS.watchStop, (event) => {
+    const entry = jobWatches.get(event.sender.id)
+    entry?.stop()
+  })
+
+  ipcMain.handle(JOBS_CHANNELS.dismiss, (_event, raw: unknown) => {
+    if (typeof raw !== 'object' || raw === null)
+      return { ok: false as const, error: 'Invalid dismiss' }
+    const value = raw as Record<string, unknown>
+    if (typeof value.agentId !== 'string' || value.agentId === '') {
+      return { ok: false as const, error: 'Invalid dismiss' }
+    }
+    if (typeof value.jobId !== 'string' || value.jobId === '') {
+      return { ok: false as const, error: 'Invalid dismiss' }
+    }
+    dismissJobLocally(value.agentId, value.jobId)
+    return { ok: true as const }
   })
   ipcMain.handle(MODEL_ACCOUNTS_CHANNELS.list, (_event, agentId: unknown) =>
     service.listModelAccounts(typeof agentId === 'string' && agentId !== '' ? agentId : null),

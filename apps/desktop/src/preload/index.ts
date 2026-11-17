@@ -25,6 +25,13 @@ import {
   type LocalFilesApi,
   type LocalFileThumbnailResult,
 } from '../shared/local-files'
+import {
+  JOBS_CHANNELS,
+  type JobsApi,
+  type JobsDismissInput,
+  type JobsListInput,
+  type JobsSnapshot,
+} from '../shared/jobs'
 import { MEMORY_CHANNELS, type MemoryApi, type MemorySaveInput } from '../shared/memory'
 import {
   MODEL_ACCOUNTS_CHANNELS,
@@ -140,6 +147,20 @@ const connection: ConnectionApi = {
 const memory: MemoryApi = {
   load: (agentId) => ipcRenderer.invoke(MEMORY_CHANNELS.load, agentId),
   save: (input: MemorySaveInput) => ipcRenderer.invoke(MEMORY_CHANNELS.save, input),
+}
+
+const jobs: JobsApi = {
+  list: (input: JobsListInput) => ipcRenderer.invoke(JOBS_CHANNELS.list, input),
+  watch: (input: JobsListInput, callback: (snapshot: JobsSnapshot) => void) => {
+    const forward = (_event: IpcRendererEvent, snapshot: JobsSnapshot) => callback(snapshot)
+    ipcRenderer.on(JOBS_CHANNELS.watchPush, forward)
+    void ipcRenderer.invoke(JOBS_CHANNELS.watch, input)
+    return () => {
+      ipcRenderer.removeListener(JOBS_CHANNELS.watchPush, forward)
+      ipcRenderer.send(JOBS_CHANNELS.watchStop)
+    }
+  },
+  dismiss: (input: JobsDismissInput) => ipcRenderer.invoke(JOBS_CHANNELS.dismiss, input),
 }
 
 const modelAccounts: ModelAccountsApi = {
@@ -277,6 +298,7 @@ const bridge: MaruBridge = {
   assistant,
   connection,
   memory,
+  jobs,
   modelAccounts,
   agentAppearance,
   cleanup,
