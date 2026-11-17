@@ -5,6 +5,7 @@ describe('parseAppMenuAction', () => {
   it('accepts new-tab and close-tab', () => {
     expect(parseAppMenuAction('new-tab')).toBe('new-tab')
     expect(parseAppMenuAction('close-tab')).toBe('close-tab')
+    expect(parseAppMenuAction('settings')).toBe('settings')
   })
 
   it('rejects other values', () => {

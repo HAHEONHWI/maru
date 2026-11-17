@@ -4,9 +4,7 @@ import type { Routine, RoutineScheduleInput } from '../../shared/assistant'
 import {
   buildCronFromDraft,
   draftFromRoutine,
-  parseTimeInput,
   routineAllowsMultipleTimes,
-  timeInputValue,
   WEEKDAY_CHIPS,
   type ClockTime,
   type RoutineScheduleDraft,
@@ -20,6 +18,106 @@ function toggleDay(days: number[], day: number): number[] {
     : [...days, day].sort((a, b) => a - b)
 }
 
+function pad2(value: number): string {
+  return String(value).padStart(2, '0')
+}
+
+function parsePart(raw: string, max: number): number | null {
+  if (!/^\d{1,2}$/.test(raw)) return null
+  const value = Number(raw)
+  return value <= max ? value : null
+}
+
+function TimePart({
+  value,
+  max,
+  label,
+  disabled,
+  onChange,
+}: {
+  value: number
+  max: number
+  label: string
+  disabled?: boolean
+  onChange(value: number): void
+}) {
+  const [draft, setDraft] = useState<string | null>(null)
+  const shown = draft ?? pad2(value)
+  return (
+    <input
+      className="time-field-part"
+      role="spinbutton"
+      aria-label={label}
+      aria-valuemin={0}
+      aria-valuemax={max}
+      aria-valuenow={value}
+      inputMode="numeric"
+      disabled={disabled}
+      value={shown}
+      onFocus={(event) => {
+        setDraft(pad2(value))
+        event.currentTarget.select()
+      }}
+      onBlur={() => {
+        if (draft !== null) {
+          const parsed = parsePart(draft, max)
+          if (parsed !== null) onChange(parsed)
+        }
+        setDraft(null)
+      }}
+      onChange={(event) => {
+        const raw = event.target.value.replace(/\D/g, '').slice(0, 2)
+        setDraft(raw)
+        const parsed = parsePart(raw, max)
+        if (parsed !== null) onChange(parsed)
+      }}
+      onKeyDown={(event) => {
+        if (event.key !== 'ArrowUp' && event.key !== 'ArrowDown') return
+        event.preventDefault()
+        const delta = event.key === 'ArrowUp' ? 1 : -1
+        const next = (value + delta + max + 1) % (max + 1)
+        setDraft(pad2(next))
+        onChange(next)
+      }}
+    />
+  )
+}
+
+function TimeField({
+  time,
+  label,
+  disabled,
+  onChange,
+}: {
+  time: ClockTime
+  label: string
+  disabled?: boolean
+  onChange(time: ClockTime): void
+}) {
+  return (
+    <div className="time-field" role="group" aria-label={label}>
+      <Icon name="clock" size={14} />
+      <TimePart
+        value={time.hour}
+        max={23}
+        label={`${label} hour`}
+        disabled={disabled}
+        onChange={(hour) => onChange({ ...time, hour })}
+      />
+      <span className="time-field-colon" aria-hidden="true">
+        :
+      </span>
+      <TimePart
+        value={time.minute}
+        max={59}
+        label={`${label} minute`}
+        disabled={disabled}
+        onChange={(minute) => onChange({ ...time, minute })}
+      />
+    </div>
+  )
+}
+
 function EditorFields({
   draft,
   allowMultiple,
@@ -31,11 +129,8 @@ function EditorFields({
   disabled?: boolean
   onChange(draft: RoutineScheduleDraft): void
 }) {
-  const setTime = (index: number, value: string) => {
-    const parsed = parseTimeInput(value)
-    if (!parsed) return
-    const times = draft.times.map((time, i) => (i === index ? parsed : time))
-    onChange({ ...draft, times })
+  const setTime = (index: number, next: ClockTime) => {
+    onChange({ ...draft, times: draft.times.map((time, i) => (i === index ? next : time)) })
   }
   const addTime = () => {
     const last = draft.times[draft.times.length - 1]
@@ -70,14 +165,12 @@ function EditorFields({
       </div>
       <ul className="schedule-times">
         {draft.times.map((time, index) => (
-          <li key={`${index}-${timeInputValue(time)}`} className="schedule-time-row">
-            <input
-              type="time"
-              className="schedule-time-input"
-              aria-label={draft.times.length > 1 ? `Time ${index + 1}` : 'Time'}
-              value={timeInputValue(time)}
+          <li key={index} className="schedule-time-row">
+            <TimeField
+              time={time}
+              label={draft.times.length > 1 ? `Time ${index + 1}` : 'Time'}
               disabled={disabled}
-              onChange={(event) => setTime(index, event.target.value)}
+              onChange={(next) => setTime(index, next)}
             />
             {allowMultiple && draft.times.length > 1 && (
               <button

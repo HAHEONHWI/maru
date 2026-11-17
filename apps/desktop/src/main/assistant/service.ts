@@ -19,6 +19,14 @@ import {
   type SendResult,
   type Subagent,
 } from '../../shared/assistant'
+import type {
+  AgentToAgentPolicyResult,
+  CreateGroupSessionInput,
+  CreateGroupSessionResult,
+  DeleteGroupSessionResult,
+  EnableAgentToAgentResult,
+} from '../../shared/groups'
+import { enableAgentToAgentOnGateway, fetchAgentToAgentPolicy } from './agent-to-agent'
 import { buildCronFromDraft, DEFAULT_ROUTINE_TZ } from '../../shared/routine-schedule'
 import type {
   MemoryDeleteInput,
@@ -195,6 +203,14 @@ export type AssistantService = {
   runRoutine(id: string): Promise<RoutineActionResult>
   openRoutineSession(id: string): Promise<OpenRoutineResult>
   deleteAgent(agentId: string): Promise<DeleteAgentResult>
+  createGroupSession(input: CreateGroupSessionInput): Promise<CreateGroupSessionResult>
+  deleteGroupSession(sessionKey: string): Promise<DeleteGroupSessionResult>
+  setSessionLabel(
+    sessionKey: string,
+    label: string,
+  ): Promise<{ ok: true } | { ok: false; error: string }>
+  agentToAgentPolicy(): Promise<AgentToAgentPolicyResult>
+  enableAgentToAgent(): Promise<EnableAgentToAgentResult>
   /** Retries a full-scope connect while running on approved scopes. */
   requestScopeUpgrade(): void
   /** Drops the current connection and connects again with fresh settings. */
@@ -1012,6 +1028,64 @@ export function createAssistantService(deps: AssistantServiceDeps): AssistantSer
       } catch (error) {
         return { ok: false, error: formatGatewayError(error, 'agents.delete') }
       }
+    },
+    async createGroupSession(input) {
+      const gateway = live
+      if (!gateway) return { ok: false, error: 'Not connected to the Gateway' }
+      const methods =
+        state.connection.kind === 'connected' ? state.connection.methods : ([] as string[])
+      if (!methods.includes('sessions.create')) {
+        return { ok: false, error: 'This Gateway does not advertise sessions.create.' }
+      }
+      try {
+        await gateway.request('sessions.create', {
+          key: input.sessionKey,
+          agentId: input.agentId,
+          label: input.label,
+          displayName: input.label,
+        })
+        await loadIndex(gateway)
+        return { ok: true, sessionKey: input.sessionKey }
+      } catch (error) {
+        return { ok: false, error: formatGatewayError(error, 'sessions.create') }
+      }
+    },
+    async deleteGroupSession(sessionKey) {
+      const gateway = live
+      if (!gateway) return { ok: false, error: 'Not connected to the Gateway' }
+      const methods =
+        state.connection.kind === 'connected' ? state.connection.methods : ([] as string[])
+      if (!methods.includes('sessions.delete')) {
+        return { ok: false, error: 'This Gateway does not advertise sessions.delete.' }
+      }
+      try {
+        await gateway.request('sessions.delete', { key: sessionKey })
+        await loadIndex(gateway)
+        return { ok: true }
+      } catch (error) {
+        return { ok: false, error: formatGatewayError(error, 'sessions.delete') }
+      }
+    },
+    async setSessionLabel(sessionKey, label) {
+      const gateway = live
+      if (!gateway) return { ok: false, error: 'Not connected to the Gateway' }
+      try {
+        await gateway.request('sessions.patch', { key: sessionKey, label })
+        await loadIndex(gateway)
+        return { ok: true }
+      } catch (error) {
+        return { ok: false, error: formatGatewayError(error, 'sessions.patch') }
+      }
+    },
+    async agentToAgentPolicy() {
+      const methods =
+        state.connection.kind === 'connected' ? state.connection.methods : ([] as string[])
+      return fetchAgentToAgentPolicy(live, scopes, methods)
+    },
+    async enableAgentToAgent() {
+      const methods =
+        state.connection.kind === 'connected' ? state.connection.methods : ([] as string[])
+      return enableAgentToAgentOnGateway(live, scopes, methods)
     },
     requestScopeUpgrade,
     reconnect() {

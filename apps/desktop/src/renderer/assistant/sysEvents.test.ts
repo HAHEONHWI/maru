@@ -108,12 +108,56 @@ describe('readSystemEvent', () => {
     })
   })
 
-  it('classifies sessions_send handoffs as → handed to <bot>', () => {
+  it('classifies inbound sessions_send as Message from <bot>', () => {
     expect(readSystemEvent(FIXTURES.interSession)).toMatchObject({
+      kind: 'inter-session',
+      label: 'Message from research',
+      sourceAgentId: 'research',
+      sourceSessionKey: 'agent:research:main',
+    })
+  })
+
+  it('classifies inbound group sessions_send as from group <slug>', () => {
+    const fromGroup = {
+      ...FIXTURES.interSession,
+      id: 'group-in',
+      text: [
+        '[Inter-session message] sourceSession=agent:chief:group-desk sourceTool=sessions_send',
+        'Please draft the brief.',
+      ].join('\n'),
+      provenance: {
+        kind: 'inter_session',
+        sourceSessionKey: 'agent:chief:group-desk',
+        sourceTool: 'sessions_send',
+      },
+    }
+    expect(readSystemEvent(fromGroup)).toMatchObject({
+      kind: 'group-message',
+      label: 'from group desk',
+      sourceAgentId: 'chief',
+      sourceSessionKey: 'agent:chief:group-desk',
+    })
+  })
+
+  it('classifies outbound sessions_send tool rows as → handed to <bot>', () => {
+    const tool = {
+      id: 'tool-send-1',
+      role: 'tool' as const,
+      text: '',
+      timestamp: 1,
+      attachments: [],
+      error: false,
+      tool: {
+        tool: 'sessions_send',
+        title: 'sessions_send',
+        input: '{"agentId":"research","message":"Please check the queue."}',
+        output: 'ok',
+      },
+    }
+    expect(readSystemEvent(tool)).toMatchObject({
       kind: 'handoff',
       label: '→ handed to research',
       sourceAgentId: 'research',
-      sourceSessionKey: 'agent:research:main',
     })
   })
 
@@ -153,8 +197,8 @@ describe('readSystemEvent', () => {
       '[Inter-session message] sourceSession=agent:trends:main sourceTool=sessions_send isUser=false\nBody from another bot.',
     )
     expect(readSystemEvent(markerOnly)).toMatchObject({
-      kind: 'handoff',
-      label: '→ handed to trends',
+      kind: 'inter-session',
+      label: 'Message from trends',
       sourceAgentId: 'trends',
     })
   })
@@ -186,7 +230,7 @@ describe('buildTimeline system events', () => {
     expect(kinds).toEqual([
       'bubble:human-u1',
       'event:Background task finished',
-      'event:→ handed to research',
+      'event:Message from research',
       'event:Subagent finished',
       'event:Session resumed',
       'bubble:human-u2',

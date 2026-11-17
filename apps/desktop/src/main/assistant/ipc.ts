@@ -266,6 +266,40 @@ export function startAssistant(
       ? service.deleteAgent(agentId)
       : { ok: false, error: 'Invalid agent id' },
   )
+  ipcMain.handle(ASSISTANT_CHANNELS.createGroupSession, (_event, raw: unknown) => {
+    if (typeof raw !== 'object' || raw === null)
+      return { ok: false, error: 'Invalid group session' }
+    const value = raw as Record<string, unknown>
+    if (
+      typeof value.sessionKey !== 'string' ||
+      typeof value.agentId !== 'string' ||
+      typeof value.label !== 'string'
+    ) {
+      return { ok: false, error: 'Invalid group session' }
+    }
+    return service.createGroupSession({
+      sessionKey: value.sessionKey,
+      agentId: value.agentId,
+      label: value.label,
+    })
+  })
+  ipcMain.handle(ASSISTANT_CHANNELS.deleteGroupSession, (_event, sessionKey: unknown) =>
+    typeof sessionKey === 'string' && sessionKey !== ''
+      ? service.deleteGroupSession(sessionKey)
+      : { ok: false, error: 'Invalid session key' },
+  )
+  ipcMain.handle(
+    ASSISTANT_CHANNELS.setSessionLabel,
+    (_event, sessionKey: unknown, label: unknown) =>
+      typeof sessionKey === 'string' &&
+      sessionKey !== '' &&
+      typeof label === 'string' &&
+      label.trim() !== ''
+        ? service.setSessionLabel(sessionKey, label.trim())
+        : { ok: false, error: 'Invalid session label' },
+  )
+  ipcMain.handle(ASSISTANT_CHANNELS.agentToAgentPolicy, () => service.agentToAgentPolicy())
+  ipcMain.handle(ASSISTANT_CHANNELS.enableAgentToAgent, () => service.enableAgentToAgent())
 
   ipcMain.handle(ASSISTANT_CHANNELS.react, (_event, raw: unknown) => {
     const input = parseReactInput(raw)
