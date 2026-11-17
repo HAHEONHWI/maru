@@ -1,4 +1,5 @@
 import { useEffect } from 'react'
+import type { AppMenuAction } from '../../shared/app-menu'
 import { useAssistant } from '../assistant/context'
 import { findPane } from './splitTree'
 import { focusPaneContent, cycleWorkspaceRegion } from './focusPaneContent'
@@ -28,10 +29,25 @@ function focusAfterAction(paneId: string | null): void {
   requestAnimationFrame(() => focusPaneContent(pane.id, pane.kind))
 }
 
+/** Ignore a duplicate menu+keydown (or menu+guest-relay) pair in the same tick. */
+let lastActionKey = ''
+let lastActionAt = 0
+
 function runPaneAction(action: PaneKeyAction): void {
+  const key = JSON.stringify(action)
+  const now = Date.now()
+  if (key === lastActionKey && now - lastActionAt < 50) return
+  lastActionKey = key
+  lastActionAt = now
+
   switch (action.type) {
     case 'split': {
       focusAfterAction(splitFocusedPane(action.direction))
+      return
+    }
+    case 'new-tab': {
+      // Same as split right: a New pane picker, focused for keyboard pick (#191).
+      focusAfterAction(splitFocusedPane('row'))
       return
     }
     case 'focus': {
@@ -73,9 +89,16 @@ function runPaneAction(action: PaneKeyAction): void {
   }
 }
 
+function actionFromAppMenu(action: AppMenuAction): PaneKeyAction | null {
+  if (action === 'new-tab') return { type: 'new-tab' }
+  if (action === 'close-tab') return { type: 'close' }
+  return null
+}
+
 /**
  * Window-level pane shortcuts (spec 0013). Skips dialogs and the palette.
- * Also handles pane chords relayed from a focused browser guest.
+ * Also handles pane chords relayed from a focused browser guest, and File menu
+ * accelerators (New Tab / Close Tab) so webviews cannot swallow them (#191).
  */
 export function useWorkspaceKeyboard(): string {
   const { platform } = useAssistant()
@@ -95,10 +118,15 @@ export function useWorkspaceKeyboard(): string {
       const action = paneActionFromBrowserShortcut(shortcut)
       if (action) runPaneAction(action)
     })
+    const stopMenu = window.maru?.appMenu?.onAction((menuAction) => {
+      const action = actionFromAppMenu(menuAction)
+      if (action) runPaneAction(action)
+    })
 
     return () => {
       window.removeEventListener('keydown', onKeyDown)
       stopBrowser?.()
+      stopMenu?.()
     }
   }, [platform])
 

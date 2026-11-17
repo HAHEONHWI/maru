@@ -6,6 +6,7 @@ import {
 } from '../shared/agent-appearance'
 import { ASSISTANT_CHANNELS, type AssistantApi, type AssistantPush } from '../shared/assistant'
 import { APPROVALS_CHANNELS, type ApprovalsSnapshot } from '../shared/approvals'
+import { APP_MENU_CHANNELS, parseAppMenuAction, type AppMenuApi } from '../shared/app-menu'
 import {
   BROWSER_CHANNELS,
   type BrowserApi,
@@ -192,6 +193,19 @@ const browser: BrowserApi = {
   onAppShortcut: (listener) => listen<BrowserAppShortcut>(BROWSER_CHANNELS.appShortcut, listener),
 }
 
+const appMenu: AppMenuApi = {
+  onAction: (listener) => {
+    const forward = (_event: IpcRendererEvent, raw: unknown) => {
+      const action = parseAppMenuAction(raw)
+      if (action) listener(action)
+    }
+    ipcRenderer.on(APP_MENU_CHANNELS.action, forward)
+    return () => {
+      ipcRenderer.removeListener(APP_MENU_CHANNELS.action, forward)
+    }
+  },
+}
+
 const localFiles: LocalFilesApi = {
   open: (path) =>
     ipcRenderer.invoke(LOCAL_FILE_CHANNELS.open, path) as Promise<LocalFileOpenResult>,
@@ -237,6 +251,7 @@ const bridge: MaruBridge = {
   workspaceLayout,
   paneWindows,
   browser,
+  appMenu,
   localFiles,
   updater,
   approvals: {

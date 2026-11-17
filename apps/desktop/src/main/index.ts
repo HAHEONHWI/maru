@@ -44,6 +44,7 @@ import {
   registerPaneWindowsIpc,
   type PaneWindowManager,
 } from './pane-windows'
+import { installAppMenu } from './app-menu'
 import { clampWindowBounds, mainWindowOptions } from './window'
 import { registerWorkspaceLayoutIpc } from './workspace-layout/ipc'
 import { createWorkspaceLayoutStore, type WorkspaceLayoutStore } from './workspace-layout/store'
@@ -452,6 +453,10 @@ async function runApp(): Promise<void> {
           : 'disabled'
     log.info('updater', detail)
   }
+  installAppMenu({
+    platform: process.platform,
+    getMainWindow: () => mainWindow,
+  })
   await createMainWindow()
   const assistant = startAssistant(() => mainWindow, connection, devices)
   assistantService = assistant

@@ -1,0 +1,114 @@
+import { BrowserWindow, Menu, type MenuItemConstructorOptions } from 'electron'
+import { APP_MENU_CHANNELS, type AppMenuAction } from '../shared/app-menu'
+import { APP_NAME } from './identity'
+
+export type AppMenuDeps = {
+  readonly platform: NodeJS.Platform
+  readonly getMainWindow: () => BrowserWindow | null
+}
+
+/**
+ * Accelerators shown in the File menu and registered with the OS so they
+ * still fire while a browser guest (webview) has focus (#191).
+ */
+export function newTabAccelerator(_platform: NodeJS.Platform): string {
+  return 'CmdOrCtrl+T'
+}
+
+export function closeTabAccelerator(platform: NodeJS.Platform): string {
+  // Match pane chords: ⌘W on macOS; Ctrl+Shift+W elsewhere so Ctrl+W stays in the shell.
+  return platform === 'darwin' ? 'Cmd+W' : 'Ctrl+Shift+W'
+}
+
+function asBrowserWindow(window: unknown): BrowserWindow | null {
+  if (!window || typeof window !== 'object') return null
+  if (!('webContents' in window)) return null
+  return window as BrowserWindow
+}
+
+function sendMenuAction(
+  action: AppMenuAction,
+  browserWindow: unknown,
+  getMainWindow: () => BrowserWindow | null,
+): void {
+  if (action === 'new-tab') {
+    const main = getMainWindow()
+    if (!main || main.isDestroyed()) return
+    if (!main.isFocused()) main.focus()
+    main.webContents.send(APP_MENU_CHANNELS.action, action)
+    return
+  }
+
+  const target =
+    asBrowserWindow(browserWindow) ?? BrowserWindow.getFocusedWindow() ?? getMainWindow()
+  if (!target || target.isDestroyed()) return
+  target.webContents.send(APP_MENU_CHANNELS.action, action)
+}
+
+/** Pure template for tests; `installAppMenu` builds and sets it. */
+export function buildAppMenuTemplate(deps: AppMenuDeps): MenuItemConstructorOptions[] {
+  const { platform, getMainWindow } = deps
+  const fileSubmenu: MenuItemConstructorOptions[] = [
+    {
+      label: 'New Tab',
+      accelerator: newTabAccelerator(platform),
+      click: (_item, browserWindow) =>
+        sendMenuAction('new-tab', browserWindow ?? undefined, getMainWindow),
+    },
+    {
+      label: 'Close Tab',
+      accelerator: closeTabAccelerator(platform),
+      click: (_item, browserWindow) =>
+        sendMenuAction('close-tab', browserWindow ?? undefined, getMainWindow),
+    },
+  ]
+
+  const template: MenuItemConstructorOptions[] = []
+
+  if (platform === 'darwin') {
+    template.push({
+      label: APP_NAME,
+      submenu: [
+        { role: 'about' },
+        { type: 'separator' },
+        { role: 'services' },
+        { type: 'separator' },
+        { role: 'hide' },
+        { role: 'hideOthers' },
+        { role: 'unhide' },
+        { type: 'separator' },
+        { role: 'quit' },
+      ],
+    })
+  }
+
+  template.push({ label: 'File', submenu: fileSubmenu })
+
+  template.push({
+    label: 'Edit',
+    submenu: [
+      { role: 'undo' },
+      { role: 'redo' },
+      { type: 'separator' },
+      { role: 'cut' },
+      { role: 'copy' },
+      { role: 'paste' },
+      { role: 'selectAll' },
+    ],
+  })
+
+  template.push({
+    label: 'Window',
+    submenu:
+      platform === 'darwin'
+        ? [{ role: 'minimize' }, { role: 'zoom' }, { type: 'separator' }, { role: 'front' }]
+        : [{ role: 'minimize' }, { role: 'close' }],
+  })
+
+  return template
+}
+
+/** Install the application menu once after `app.whenReady`. */
+export function installAppMenu(deps: AppMenuDeps): void {
+  Menu.setApplicationMenu(Menu.buildFromTemplate(buildAppMenuTemplate(deps)))
+}

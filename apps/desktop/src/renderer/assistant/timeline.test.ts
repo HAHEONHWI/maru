@@ -77,7 +77,9 @@ const describeItem = (item: TimelineItem) =>
     ? `stamp ${item.label}`
     : item.kind === 'bubble' || item.kind === 'system-line'
       ? `${item.kind} ${item.message.id}`
-      : item.kind
+      : item.kind === 'system-event'
+        ? `system-event ${item.event.label}`
+        : item.kind
 
 const works = (items: TimelineItem[]): Work[] =>
   items.flatMap((item) => (item.kind === 'work' ? [item.work] : []))
@@ -131,19 +133,42 @@ describe('buildTimeline', () => {
     ])
   })
 
-  it('hides silent assistant acks and display:false rows from the chat thread', () => {
+  it('hides silent assistant acks and shows host display:false rows as system events', () => {
     const silent: Message = {
       ...message('silent', 'assistant', at(15, 10, 1)),
       text: 'NO_REPLY',
     }
-    const hiddenUser: Message = {
+    const cronWake: Message = {
       ...message('cron-u', 'user', at(15, 10, 0)),
       text: '[cron:job-1] wake',
       display: false,
+      provenance: { kind: 'internal_system', sourceTool: 'cron', jobId: 'job-1' },
     }
     const visible: Message = message('a1', 'assistant', at(15, 10, 2))
-    const items = build([hiddenUser, silent, visible])
-    expect(items.map(describeItem)).toEqual(['stamp Today 10:02 AM', 'bubble a1'])
+    const items = build([cronWake, silent, visible])
+    expect(items.map(describeItem)).toEqual([
+      'stamp Today 10:00 AM',
+      'system-event Routine ran',
+      'bubble a1',
+    ])
+  })
+
+  it('keeps real user messages as bubbles next to system events', () => {
+    const human: Message = {
+      ...message('u1', 'user', at(15, 10, 0)),
+      text: 'please check the queue',
+    }
+    const exec: Message = {
+      ...message('exec-u', 'user', at(15, 10, 1)),
+      text: 'An async command you ran earlier has completed. The result is shown above.',
+      provenance: { kind: 'internal_system', sourceTool: 'exec' },
+    }
+    const items = build([human, exec])
+    expect(items.map(describeItem)).toEqual([
+      'stamp Today 10:00 AM',
+      'bubble u1',
+      'system-event Background task finished',
+    ])
   })
 })
 
