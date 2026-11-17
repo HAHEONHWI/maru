@@ -7,12 +7,13 @@
 
 ## Goal
 
-Let the user drag the inner edge of the left sidebar and the right Activity panel to set their widths, keep those widths across sessions, and keep collapse/open state independent of the remembered width.
+Let the user drag the inner edge of the left sidebar and the right Activity panel to set their widths, keep those widths across sessions, and keep collapse/open state independent of the remembered width. The bot roster steps through wide / medium / rail layouts from the **sidebar width** (not the window width); dragging below the medium minimum snaps to the avatar rail (#225).
 
 ## User stories
 
 - I drag the right edge of the sidebar (or the left edge of the Activity panel) and the panel grows or shrinks without the layout stuttering.
 - I move the focused separator with the arrow keys, and double-click resets that panel to its default width.
+- I drag the sidebar below 200 px (or press ArrowLeft at the minimum) and it snaps to the avatar rail; the toggle switches between that rail and the last expanded width.
 - I collapse the sidebar or close the Activity panel; when I open them again they return at the width I last chose.
 
 ## Scope
@@ -30,9 +31,18 @@ Let the user drag the inner edge of the left sidebar and the right Activity pane
 | Panel | CSS token (default) | Min | Max | Storage key |
 | --- | --- | --- | --- | --- |
 | Sidebar (expanded) | `--sidebar-width` (`272px`) | `200px` | `420px` | `maru.sidebar-width` |
+| Sidebar (rail) | `--sidebar-rail-width` (`64px`) | fixed | fixed | (collapse flag; expanded width stays in `maru.sidebar-width`) |
 | Activity panel | `--right-rail-width` (`320px`) | `280px` | `560px` | `maru.right-rail-width` |
 
-Collapsed sidebar still uses `--sidebar-rail-width`. Closing the Activity panel removes it from the layout; the stored width is unchanged.
+Collapsed sidebar uses `--sidebar-rail-width`. Dragging or arrowing the sidebar separator below the expanded minimum (`200px`) snaps to the rail instead of clamping. Closing the Activity panel removes it from the layout; the stored width is unchanged.
+
+### Roster layout steps (sidebar width)
+
+| Layout | Sidebar width | Pinned grid | List / rail |
+| --- | --- | --- | --- |
+| Wide | ≥ `260px` expanded | 3 columns; tile shows name + title | Rows: avatar, name, last-message preview; collapsible Hidden bots |
+| Medium | `200–259px` expanded | 2 columns, then 1 below `230px`; tile name only | Rows: avatar, name, shorter preview; Hidden bots |
+| Rail | collapsed | Single avatar column | Divider under pinned; tooltips for name + action; bottom: toggle, New chat, New group, account |
 
 ### Separator
 
@@ -49,6 +59,8 @@ Visual language matches [DESIGN.md](../../DESIGN.md): a thin hit target on the e
 - Clamp rejects values below min and above max; invalid storage falls back to the default.
 - Saving a width writes the storage key; loading reads it back.
 - Keyboard arrows change `aria-valuenow`; double-click / reset returns the default.
+- Arrowing or dragging the sidebar below the medium minimum calls collapse (rail) instead of storing a sub-min width.
+- Roster layout steps (wide / medium / rail) follow the sidebar width prop; rail shows tooltips and bottom controls.
 
 ## Open questions
 

@@ -1,6 +1,11 @@
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu'
 import { useMemo, useState, useSyncExternalStore, type ReactElement } from 'react'
-import type { Agent, ConnectionState } from '../../shared/assistant'
+import {
+  mainSessionKey,
+  type Agent,
+  type ConnectionState,
+  type Session,
+} from '../../shared/assistant'
 import type { BotGroup } from '../../shared/groups'
 import { useResolvedAppearance } from './agentAppearance'
 import { AgentAvatar, CountBadge, StatusDot } from './Avatar'
@@ -9,34 +14,38 @@ import { DeleteAgentDialog } from './DeleteAgentDialog'
 import { EditAgentDialog } from './EditAgentDialog'
 import { STATUS_LABELS } from './format'
 import { loadBotGroups, subscribeBotGroups } from './groups'
+import { hideAgent, loadHiddenAgents, subscribeHiddenAgents, unhideAgent } from './hiddenAgents'
 import { Icon } from './icons'
 import { ManageGroupDialog } from './ManageGroupDialog'
 import { NewGroupDialog } from './NewGroupDialog'
 import { loadPinnedAgents, pinAgent, subscribePinnedAgents, unpinAgent } from './pinnedAgents'
 import { PanelResizeHandle } from './PanelResizeHandle'
+import {
+  pinnedColumns,
+  rosterLayout,
+  showTileSubtitle,
+  truncatePreview,
+  type RosterLayout,
+} from './rosterLayout'
 import { selectAgents, selectBriefingUnread } from './store'
-import { Hint } from './ui'
+import { Hint, IconButton } from './ui'
 import { useJobSubtitles } from './useJobSubtitles'
 
 export type SettingsSection =
-  'general' | 'connection' | 'models' | 'briefings' | 'workspaces' | 'cleanup' | 'usage'
+  'general' | 'connection' | 'models' | 'memory' | 'briefings' | 'workspaces' | 'cleanup' | 'usage'
 
 type Props = {
   collapsed: boolean
+  onToggleCollapsed(): void
+  onNewChat(): void
   onOpenSettings(section: SettingsSection): void
   width: number
   widthMin: number
   widthMax: number
   onWidthChange(width: number): void
   onWidthReset(): void
+  onCollapseToRail(): void
   onResizeDragChange(dragging: boolean): void
-}
-
-/** Pinned grid columns follow the live sidebar width (spec 0018). */
-export function pinnedColumns(width: number): number {
-  if (width < 230) return 2
-  if (width < 340) return 3
-  return 4
 }
 
 function canDeleteAgent(agent: Agent, connection: ConnectionState): boolean {
@@ -64,6 +73,16 @@ function botLabel(name: string, agent: Agent): string {
   const action = agent.activity ? `, ${agent.activity}` : ''
   const title = agent.title ? `, ${agent.title}` : ''
   return `${name}${title}, ${STATUS_LABELS[agent.status]}${action}${unread}`
+}
+
+function railTooltip(name: string, agent: Agent, subtitle: string | null = null): string {
+  if (agent.activity) return `${name} · ${agent.activity}`
+  if (subtitle) return `${name} · ${subtitle}`
+  return `${name} · ${STATUS_LABELS[agent.status]}`
+}
+
+function mainPreview(sessions: readonly Session[], agentId: string): string {
+  return sessions.find((session) => session.key === mainSessionKey(agentId))?.preview ?? ''
 }
 
 function StackedAvatars({
@@ -95,7 +114,7 @@ function GroupRow({
   group,
   agents,
   selected,
-  collapsed,
+  layout,
   onSelect,
   onEdit,
   onDelete,
@@ -103,7 +122,7 @@ function GroupRow({
   group: BotGroup
   agents: readonly Agent[]
   selected: boolean
-  collapsed: boolean
+  layout: RosterLayout
   onSelect(): void
   onEdit(): void
   onDelete(): void
@@ -114,6 +133,7 @@ function GroupRow({
   const memberNames = group.memberIds
     .map((id) => agents.find((agent) => agent.id === id)?.name ?? id)
     .join(', ')
+  const compact = layout === 'rail'
 
   return (
     <>
@@ -133,7 +153,7 @@ function GroupRow({
             onClick={onSelect}
           >
             <StackedAvatars memberIds={group.memberIds} agents={agents} />
-            {!collapsed && (
+            {!compact && (
               <span className="group-row-meta">
                 <span className="group-row-name">{group.name}</span>
                 <span className="group-row-count">{String(group.memberIds.length)} bots</span>
@@ -178,6 +198,7 @@ function GroupRow({
 function BotMenu({
   agent,
   pinned,
+  hidden,
   connection,
   onSelect,
   onEdit,
@@ -186,6 +207,7 @@ function BotMenu({
 }: {
   agent: Agent
   pinned: boolean
+  hidden: boolean
   connection: ConnectionState
   onSelect(): void
   onEdit(): void
@@ -230,9 +252,29 @@ function BotMenu({
             </DropdownMenu.Item>
             <DropdownMenu.Item
               className="menu-item"
-              onSelect={() => (pinned ? unpinAgent(agent.id) : pinAgent(agent.id))}
+              onSelect={() => {
+                if (pinned) {
+                  unpinAgent(agent.id)
+                  return
+                }
+                unhideAgent(agent.id)
+                pinAgent(agent.id)
+              }}
             >
               {pinned ? 'Unpin' : 'Pin'}
+            </DropdownMenu.Item>
+            <DropdownMenu.Item
+              className="menu-item"
+              onSelect={() => {
+                if (hidden) {
+                  unhideAgent(agent.id)
+                  return
+                }
+                unpinAgent(agent.id)
+                hideAgent(agent.id)
+              }}
+            >
+              {hidden ? 'Show in roster' : 'Hide bot'}
             </DropdownMenu.Item>
             <DropdownMenu.Item className="menu-item" onSelect={onEdit}>
               Edit agent
@@ -257,6 +299,7 @@ function BotMenu({
 function PinnedTile({
   agent,
   selected,
+  layout,
   connection,
   subtitle,
   onSelect,
@@ -265,6 +308,7 @@ function PinnedTile({
 }: {
   agent: Agent
   selected: boolean
+  layout: RosterLayout
   connection: ConnectionState
   subtitle: string | null
   onSelect(): void
@@ -274,13 +318,17 @@ function PinnedTile({
   const appearance = useResolvedAppearance(agent.id, agent.name)
   const line = subtitle ?? agent.title
   const hover =
-    agent.activity ??
-    (line ? `${STATUS_LABELS[agent.status]} · ${line}` : STATUS_LABELS[agent.status])
+    layout === 'rail'
+      ? railTooltip(appearance.displayName, agent, subtitle)
+      : (agent.activity ??
+        (line ? `${STATUS_LABELS[agent.status]} · ${line}` : STATUS_LABELS[agent.status]))
+  const rail = layout === 'rail'
 
   return (
     <BotMenu
       agent={agent}
       pinned
+      hidden={false}
       connection={connection}
       onSelect={onSelect}
       onEdit={onEdit}
@@ -289,18 +337,20 @@ function PinnedTile({
       <Hint label={hover} side="right">
         <button
           type="button"
-          className="agent-tile"
+          className={rail ? 'bot-rail-item' : 'agent-tile'}
           aria-pressed={selected}
           aria-label={botLabel(appearance.displayName, agent)}
           onClick={onSelect}
         >
-          <span className="agent-tile-avatar">
-            <AgentAvatar id={agent.id} name={agent.name} size="lg" />
+          <span className={rail ? 'bot-rail-avatar' : 'agent-tile-avatar'}>
+            <AgentAvatar id={agent.id} name={agent.name} size={rail ? 'md' : 'lg'} />
             <StatusDot status={agent.status} />
             <CountBadge count={agent.unread} label="unread" />
           </span>
-          <span className="agent-tile-name">{appearance.displayName}</span>
-          {line && <span className="agent-tile-title">{line}</span>}
+          {!rail && <span className="agent-tile-name">{appearance.displayName}</span>}
+          {!rail && showTileSubtitle(layout) && line && (
+            <span className="agent-tile-title">{line}</span>
+          )}
         </button>
       </Hint>
     </BotMenu>
@@ -310,8 +360,10 @@ function PinnedTile({
 function UnpinnedRow({
   agent,
   selected,
+  layout,
+  preview,
+  hidden = false,
   connection,
-  collapsed,
   subtitle,
   onSelect,
   onEdit,
@@ -319,23 +371,96 @@ function UnpinnedRow({
 }: {
   agent: Agent
   selected: boolean
+  layout: RosterLayout
+  preview: string
+  hidden?: boolean
   connection: ConnectionState
-  collapsed: boolean
   subtitle: string | null
   onSelect(): void
   onEdit(): void
   onDelete(): void
 }) {
   const appearance = useResolvedAppearance(agent.id, agent.name)
-  const line = subtitle ?? agent.title
-  const hover =
-    agent.activity ??
-    (line ? `${STATUS_LABELS[agent.status]} · ${line}` : STATUS_LABELS[agent.status])
+  const rail = layout === 'rail'
+  const line = subtitle ?? truncatePreview(preview, layout)
+  const hover = rail
+    ? railTooltip(appearance.displayName, agent, subtitle)
+    : (agent.activity ??
+      (line ||
+        (agent.title
+          ? `${STATUS_LABELS[agent.status]} · ${agent.title}`
+          : STATUS_LABELS[agent.status])))
 
   return (
     <BotMenu
       agent={agent}
       pinned={false}
+      hidden={hidden}
+      connection={connection}
+      onSelect={onSelect}
+      onEdit={onEdit}
+      onDelete={onDelete}
+    >
+      <Hint label={hover} side="right">
+        <button
+          type="button"
+          className={rail ? 'bot-rail-item' : 'bot-row'}
+          aria-pressed={selected}
+          aria-label={botLabel(appearance.displayName, agent)}
+          onClick={onSelect}
+        >
+          <span className={rail ? 'bot-rail-avatar' : 'bot-row-avatar'}>
+            <AgentAvatar id={agent.id} name={agent.name} size={rail ? 'md' : 'sm'} />
+            <StatusDot status={agent.status} />
+            <CountBadge count={agent.unread} label="unread" />
+          </span>
+          {!rail && (
+            <span className="bot-row-text">
+              <span className="bot-row-name">{appearance.displayName}</span>
+              {line && <span className="bot-row-preview">{line}</span>}
+            </span>
+          )}
+        </button>
+      </Hint>
+    </BotMenu>
+  )
+}
+
+function HiddenRow({
+  agent,
+  selected,
+  layout,
+  preview,
+  connection,
+  subtitle,
+  onSelect,
+  onEdit,
+  onDelete,
+}: {
+  agent: Agent
+  selected: boolean
+  layout: RosterLayout
+  preview: string
+  connection: ConnectionState
+  subtitle: string | null
+  onSelect(): void
+  onEdit(): void
+  onDelete(): void
+}) {
+  const appearance = useResolvedAppearance(agent.id, agent.name)
+  const line = subtitle ?? truncatePreview(preview, layout)
+  const hover =
+    agent.activity ??
+    (line ||
+      (agent.title
+        ? `${STATUS_LABELS[agent.status]} · ${agent.title}`
+        : STATUS_LABELS[agent.status]))
+
+  return (
+    <BotMenu
+      agent={agent}
+      pinned={false}
+      hidden
       connection={connection}
       onSelect={onSelect}
       onEdit={onEdit}
@@ -350,16 +475,14 @@ function UnpinnedRow({
           onClick={onSelect}
         >
           <span className="bot-row-avatar">
-            <AgentAvatar id={agent.id} name={agent.name} size={collapsed ? 'md' : 'sm'} />
+            <AgentAvatar id={agent.id} name={agent.name} size="sm" />
             <StatusDot status={agent.status} />
             <CountBadge count={agent.unread} label="unread" />
           </span>
-          {!collapsed && (
-            <span className="bot-row-text">
-              <span className="bot-row-name">{appearance.displayName}</span>
-              {line && <span className="bot-row-title">{line}</span>}
-            </span>
-          )}
+          <span className="bot-row-text">
+            <span className="bot-row-name">{appearance.displayName}</span>
+            {line && <span className="bot-row-preview">{line}</span>}
+          </span>
         </button>
       </Hint>
     </BotMenu>
@@ -367,20 +490,21 @@ function UnpinnedRow({
 }
 
 function UserChip({
-  collapsed,
+  layout,
   onOpenSettings,
 }: {
-  collapsed: boolean
+  layout: RosterLayout
   onOpenSettings(section: SettingsSection): void
 }) {
   const container = usePortalContainer()
+  const compact = layout === 'rail'
   return (
     <DropdownMenu.Root>
       <DropdownMenu.Trigger className="user-chip" aria-label="Account menu">
         <span className="avatar" data-size="sm" data-glyph="initial" data-variant="user">
           Y
         </span>
-        {!collapsed && (
+        {!compact && (
           <>
             <span className="user-chip-name">You</span>
             <Icon name="more" />
@@ -390,7 +514,7 @@ function UserChip({
       <DropdownMenu.Portal container={container}>
         <DropdownMenu.Content
           className="menu"
-          data-width={collapsed ? 'content' : 'trigger'}
+          data-width={compact ? 'content' : 'trigger'}
           side="top"
           align="start"
           sideOffset={6}
@@ -416,12 +540,15 @@ function UserChip({
 
 export function Sidebar({
   collapsed,
+  onToggleCollapsed,
+  onNewChat,
   onOpenSettings,
   width,
   widthMin,
   widthMax,
   onWidthChange,
   onWidthReset,
+  onCollapseToRail,
   onResizeDragChange,
 }: Props) {
   const { store } = useAssistant()
@@ -429,35 +556,45 @@ export function Sidebar({
   const agents = useMemo(() => selectAgents(state), [state])
   const agentIds = useMemo(() => agents.map((agent) => agent.id), [agents])
   const jobSubtitles = useJobSubtitles(agentIds)
+  const sessions = state.index.sessions
   const briefingUnread = selectBriefingUnread(state)
   const view = state.view
   const connection = state.index.connection
+  const layout = rosterLayout(width, collapsed)
   const pinnedIds = useSyncExternalStore(subscribePinnedAgents, loadPinnedAgents, loadPinnedAgents)
+  const hiddenIds = useSyncExternalStore(subscribeHiddenAgents, loadHiddenAgents, loadHiddenAgents)
   const groups = useSyncExternalStore(subscribeBotGroups, loadBotGroups, loadBotGroups)
   const pinnedSet = useMemo(() => new Set(pinnedIds), [pinnedIds])
+  const hiddenSet = useMemo(() => new Set(hiddenIds), [hiddenIds])
   const pinned = useMemo(() => {
     const byId = new Map(agents.map((agent) => [agent.id, agent]))
-    const ordered = pinnedIds.flatMap((id) => {
+    return pinnedIds.flatMap((id) => {
       const agent = byId.get(id)
       return agent ? [agent] : []
     })
-    return ordered
   }, [agents, pinnedIds])
   const unpinned = useMemo(
-    () => agents.filter((agent) => !pinnedSet.has(agent.id)),
-    [agents, pinnedSet],
+    () => agents.filter((agent) => !pinnedSet.has(agent.id) && !hiddenSet.has(agent.id)),
+    [agents, pinnedSet, hiddenSet],
   )
-  const columns = pinnedColumns(width)
+  const hidden = useMemo(
+    () => agents.filter((agent) => hiddenSet.has(agent.id) && !pinnedSet.has(agent.id)),
+    [agents, hiddenSet, pinnedSet],
+  )
+  const columns = pinnedColumns(width, collapsed)
   const [editing, setEditing] = useState<Agent | null>(null)
   const [deleting, setDeleting] = useState<Agent | null>(null)
   const [creatingGroup, setCreatingGroup] = useState(false)
+  const [hiddenOpen, setHiddenOpen] = useState(false)
   const [managingGroup, setManagingGroup] = useState<{
     group: BotGroup
     mode: 'edit' | 'delete'
   } | null>(null)
 
+  const selectAgent = (agentId: string) => store.dispatch({ type: 'select-agent', agentId })
+
   return (
-    <aside className="sidebar" aria-label="Bot roster">
+    <aside className="sidebar" data-roster-layout={layout} aria-label="Bot roster">
       <nav className="sidebar-scroll" aria-label="Bots">
         <Hint label="Briefings · Routines only" side="right">
           <button
@@ -474,16 +611,20 @@ export function Sidebar({
             <span className="briefings-icon">
               <Icon name="inbox" size={18} />
             </span>
-            <span className="briefings-label">Briefings</span>
+            {layout !== 'rail' && <span className="briefings-label">Briefings</span>}
             <CountBadge count={briefingUnread} label="unread briefings" />
           </button>
         </Hint>
 
         {pinned.length > 0 && (
           <div
-            className="agent-grid"
+            className={layout === 'rail' ? 'bot-rail-stack' : 'agent-grid'}
             role="group"
-            style={{ gridTemplateColumns: `repeat(${String(columns)}, minmax(0, 1fr))` }}
+            style={
+              layout === 'rail'
+                ? undefined
+                : { gridTemplateColumns: `repeat(${String(columns)}, minmax(0, 1fr))` }
+            }
             aria-label="Pinned bots"
           >
             {pinned.map((agent) => (
@@ -491,9 +632,10 @@ export function Sidebar({
                 key={agent.id}
                 agent={agent}
                 selected={view?.kind === 'agent' && view.agentId === agent.id}
+                layout={layout}
                 connection={connection}
                 subtitle={jobSubtitles.get(agent.id) ?? null}
-                onSelect={() => store.dispatch({ type: 'select-agent', agentId: agent.id })}
+                onSelect={() => selectAgent(agent.id)}
                 onEdit={() => setEditing(agent)}
                 onDelete={() => setDeleting(agent)}
               />
@@ -501,17 +643,22 @@ export function Sidebar({
           </div>
         )}
 
+        {layout === 'rail' && pinned.length > 0 && unpinned.length > 0 && (
+          <div className="bot-rail-divider" role="separator" />
+        )}
+
         {unpinned.length > 0 && (
-          <ul className="bot-list" aria-label="Bots">
+          <ul className={layout === 'rail' ? 'bot-rail-stack' : 'bot-list'} aria-label="Bots">
             {unpinned.map((agent) => (
               <li key={agent.id}>
                 <UnpinnedRow
                   agent={agent}
                   selected={view?.kind === 'agent' && view.agentId === agent.id}
+                  layout={layout}
+                  preview={mainPreview(sessions, agent.id)}
                   connection={connection}
-                  collapsed={collapsed}
                   subtitle={jobSubtitles.get(agent.id) ?? null}
-                  onSelect={() => store.dispatch({ type: 'select-agent', agentId: agent.id })}
+                  onSelect={() => selectAgent(agent.id)}
                   onEdit={() => setEditing(agent)}
                   onDelete={() => setDeleting(agent)}
                 />
@@ -520,51 +667,157 @@ export function Sidebar({
           </ul>
         )}
 
-        <div className="groups-section" role="group" aria-label="Groups">
-          <div className="groups-header">
-            {!collapsed && <span className="groups-heading">Groups</span>}
-            <Hint label="New group" side="right">
-              <button
-                type="button"
-                className="groups-new"
-                aria-label="New group"
-                disabled={agents.length < 2 || connection.kind !== 'connected'}
-                onClick={() => setCreatingGroup(true)}
-              >
-                <Icon name="compose" size={14} />
-                {!collapsed && <span>New group</span>}
-              </button>
-            </Hint>
+        {layout !== 'rail' && hidden.length > 0 && (
+          <div className="hidden-bots" role="group" aria-label="Hidden bots">
+            <button
+              type="button"
+              className="hidden-bots-toggle"
+              aria-expanded={hiddenOpen}
+              onClick={() => setHiddenOpen((open) => !open)}
+            >
+              <Icon name={hiddenOpen ? 'chevronDown' : 'chevronRight'} size={14} />
+              <span>Hidden bots {String(hidden.length)}</span>
+            </button>
+            {hiddenOpen && (
+              <ul className="bot-list" aria-label="Hidden bots list">
+                {hidden.map((agent) => (
+                  <li key={agent.id}>
+                    <HiddenRow
+                      agent={agent}
+                      selected={view?.kind === 'agent' && view.agentId === agent.id}
+                      layout={layout}
+                      preview={mainPreview(sessions, agent.id)}
+                      connection={connection}
+                      subtitle={jobSubtitles.get(agent.id) ?? null}
+                      onSelect={() => selectAgent(agent.id)}
+                      onEdit={() => setEditing(agent)}
+                      onDelete={() => setDeleting(agent)}
+                    />
+                  </li>
+                ))}
+              </ul>
+            )}
           </div>
-          {groups.length > 0 && (
-            <ul className="group-list" aria-label="Bot groups">
-              {groups.map((group) => (
-                <li key={group.id}>
-                  <GroupRow
-                    group={group}
-                    agents={agents}
-                    selected={view?.kind === 'group' && view.groupId === group.id}
-                    collapsed={collapsed}
-                    onSelect={() =>
-                      store.dispatch({
-                        type: 'select-group',
-                        groupId: group.id,
-                        coordinatorId: group.coordinatorId,
-                        sessionKey: group.sessionKey,
-                      })
-                    }
-                    onEdit={() => setManagingGroup({ group, mode: 'edit' })}
-                    onDelete={() => setManagingGroup({ group, mode: 'delete' })}
+        )}
+
+        {layout === 'rail' && hidden.length > 0 && (
+          <>
+            {(pinned.length > 0 || unpinned.length > 0) && (
+              <div className="bot-rail-divider" role="separator" />
+            )}
+            <ul className="bot-rail-stack" aria-label="Hidden bots">
+              {hidden.map((agent) => (
+                <li key={agent.id}>
+                  <UnpinnedRow
+                    agent={agent}
+                    selected={view?.kind === 'agent' && view.agentId === agent.id}
+                    layout={layout}
+                    preview={mainPreview(sessions, agent.id)}
+                    hidden
+                    connection={connection}
+                    subtitle={jobSubtitles.get(agent.id) ?? null}
+                    onSelect={() => selectAgent(agent.id)}
+                    onEdit={() => setEditing(agent)}
+                    onDelete={() => setDeleting(agent)}
                   />
                 </li>
               ))}
             </ul>
-          )}
-        </div>
+          </>
+        )}
+
+        {layout !== 'rail' && (
+          <div className="groups-section" role="group" aria-label="Groups">
+            <div className="groups-header">
+              <span className="groups-heading">Groups</span>
+              <Hint label="New group" side="right">
+                <button
+                  type="button"
+                  className="groups-new"
+                  aria-label="New group"
+                  disabled={agents.length < 2 || connection.kind !== 'connected'}
+                  onClick={() => setCreatingGroup(true)}
+                >
+                  <Icon name="compose" size={14} />
+                  <span>New group</span>
+                </button>
+              </Hint>
+            </div>
+            {groups.length > 0 && (
+              <ul className="group-list" aria-label="Bot groups">
+                {groups.map((group) => (
+                  <li key={group.id}>
+                    <GroupRow
+                      group={group}
+                      agents={agents}
+                      selected={view?.kind === 'group' && view.groupId === group.id}
+                      layout={layout}
+                      onSelect={() =>
+                        store.dispatch({
+                          type: 'select-group',
+                          groupId: group.id,
+                          coordinatorId: group.coordinatorId,
+                          sessionKey: group.sessionKey,
+                        })
+                      }
+                      onEdit={() => setManagingGroup({ group, mode: 'edit' })}
+                      onDelete={() => setManagingGroup({ group, mode: 'delete' })}
+                    />
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+        )}
+
+        {layout === 'rail' && groups.length > 0 && (
+          <ul className="bot-rail-stack" aria-label="Bot groups">
+            {groups.map((group) => (
+              <li key={group.id}>
+                <GroupRow
+                  group={group}
+                  agents={agents}
+                  selected={view?.kind === 'group' && view.groupId === group.id}
+                  layout={layout}
+                  onSelect={() =>
+                    store.dispatch({
+                      type: 'select-group',
+                      groupId: group.id,
+                      coordinatorId: group.coordinatorId,
+                      sessionKey: group.sessionKey,
+                    })
+                  }
+                  onEdit={() => setManagingGroup({ group, mode: 'edit' })}
+                  onDelete={() => setManagingGroup({ group, mode: 'delete' })}
+                />
+              </li>
+            ))}
+          </ul>
+        )}
       </nav>
 
       <div className="sidebar-bottom">
-        <UserChip collapsed={collapsed} onOpenSettings={onOpenSettings} />
+        {layout === 'rail' ? (
+          <div className="sidebar-rail-actions">
+            <IconButton
+              label="Expand sidebar"
+              icon="sidebar"
+              hintSide="right"
+              onClick={onToggleCollapsed}
+            />
+            <IconButton label="New chat" icon="plus" hintSide="right" onClick={onNewChat} />
+            <IconButton
+              label="New group"
+              icon="compose"
+              hintSide="right"
+              disabled={agents.length < 2 || connection.kind !== 'connected'}
+              onClick={() => setCreatingGroup(true)}
+            />
+            <UserChip layout={layout} onOpenSettings={onOpenSettings} />
+          </div>
+        ) : (
+          <UserChip layout={layout} onOpenSettings={onOpenSettings} />
+        )}
       </div>
       {editing && (
         <EditAgentDialog key={editing.id} agent={editing} onClose={() => setEditing(null)} />
@@ -597,7 +850,7 @@ export function Sidebar({
           }}
         />
       )}
-      {!collapsed && (
+      {layout !== 'rail' && (
         <PanelResizeHandle
           label="Resize sidebar"
           edge="end"
@@ -608,6 +861,7 @@ export function Sidebar({
           onChange={onWidthChange}
           onReset={onWidthReset}
           onDragChange={onResizeDragChange}
+          onCollapse={onCollapseToRail}
         />
       )}
     </aside>

@@ -12,6 +12,11 @@ type Props = {
   onChange(width: number): void
   onReset(): void
   onDragChange?(dragging: boolean): void
+  /**
+   * When set, dragging or arrowing below `min` calls this instead of clamping
+   * (sidebar snaps to the avatar rail).
+   */
+  onCollapse?(): void
 }
 
 export function PanelResizeHandle({
@@ -24,12 +29,14 @@ export function PanelResizeHandle({
   onChange,
   onReset,
   onDragChange,
+  onCollapse,
 }: Props) {
   const valueRef = useRef(value)
   const originRef = useRef({ pointerX: 0, width: 0 })
   const frameRef = useRef(0)
   const pendingRef = useRef<number | null>(null)
   const draggingRef = useRef(false)
+  const collapsePendingRef = useRef(false)
 
   useEffect(() => {
     valueRef.current = value
@@ -44,13 +51,27 @@ export function PanelResizeHandle({
 
   const flush = () => {
     frameRef.current = 0
+    if (collapsePendingRef.current) {
+      collapsePendingRef.current = false
+      pendingRef.current = null
+      onCollapse?.()
+      return
+    }
     const next = pendingRef.current
     pendingRef.current = null
     if (next != null) onChange(next)
   }
 
   const schedule = (next: number) => {
+    collapsePendingRef.current = false
     pendingRef.current = next
+    if (!frameRef.current) frameRef.current = requestAnimationFrame(flush)
+  }
+
+  const scheduleCollapse = () => {
+    if (!onCollapse) return
+    collapsePendingRef.current = true
+    pendingRef.current = null
     if (!frameRef.current) frameRef.current = requestAnimationFrame(flush)
   }
 
@@ -93,7 +114,12 @@ export function PanelResizeHandle({
       onPointerMove={(event) => {
         if (!draggingRef.current) return
         const delta = (event.clientX - originRef.current.pointerX) * direction
-        schedule(clampWidth(originRef.current.width + delta, min, max))
+        const raw = originRef.current.width + delta
+        if (onCollapse && raw < min) {
+          scheduleCollapse()
+          return
+        }
+        schedule(clampWidth(raw, min, max))
       }}
       onPointerUp={endDrag}
       onPointerCancel={endDrag}
@@ -105,7 +131,12 @@ export function PanelResizeHandle({
         if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
           event.preventDefault()
           const step = event.key === 'ArrowRight' ? WIDTH_STEP : -WIDTH_STEP
-          onChange(clampWidth(value + step * direction, min, max))
+          const raw = value + step * direction
+          if (onCollapse && raw < min) {
+            onCollapse()
+            return
+          }
+          onChange(clampWidth(raw, min, max))
         }
       }}
     />

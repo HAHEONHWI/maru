@@ -43,6 +43,16 @@ export type SystemEventKind =
   | 'subagent'
   | 'session-resume'
   | 'internal'
+  | 'memory-speak-up'
+
+/** Action chip on a speaks-up / system event row (spec 0020). */
+export type SystemEventAction = {
+  readonly id: string
+  readonly label: string
+}
+
+export type MemorySpeakUpCase =
+  'contradiction' | 'unsaved' | 'budget' | 'cleanup-approval' | 'site-path'
 
 export type SystemEvent = {
   kind: SystemEventKind
@@ -51,6 +61,8 @@ export type SystemEvent = {
   rawText: string
   sourceAgentId?: string
   sourceSessionKey?: string
+  actions?: readonly SystemEventAction[]
+  speakUpCase?: MemorySpeakUpCase
 }
 
 /**
@@ -215,7 +227,7 @@ export function readSystemEvent(message: Message): SystemEvent | null {
 
 export function systemEventIcon(
   kind: SystemEventKind,
-): 'bolt' | 'clock' | 'chat' | 'subagents' | 'retry' | 'alert' {
+): 'bolt' | 'clock' | 'chat' | 'subagents' | 'retry' | 'alert' | 'file' {
   switch (kind) {
     case 'background-task':
       return 'bolt'
@@ -232,7 +244,24 @@ export function systemEventIcon(
       return 'subagents'
     case 'session-resume':
       return 'retry'
+    case 'memory-speak-up':
+      return 'file'
     case 'internal':
       return 'alert'
+  }
+}
+
+export function memorySpeakUpEvent(
+  speakUpCase: MemorySpeakUpCase,
+  label: string,
+  rawText: string,
+  actions: readonly SystemEventAction[],
+): SystemEvent {
+  return {
+    kind: 'memory-speak-up',
+    label,
+    rawText,
+    speakUpCase,
+    actions,
   }
 }

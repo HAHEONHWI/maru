@@ -113,4 +113,28 @@ describe('PanelResizeHandle', () => {
     })
     expect(onChange).toHaveBeenCalledWith(SIDEBAR_WIDTH.min)
   })
+
+  it('snaps below min to onCollapse instead of clamping', () => {
+    const onChange = vi.fn()
+    const onCollapse = vi.fn()
+    render(
+      <PanelResizeHandle
+        label="Resize sidebar"
+        edge="end"
+        value={SIDEBAR_WIDTH.min}
+        min={SIDEBAR_WIDTH.min}
+        max={SIDEBAR_WIDTH.max}
+        direction={1}
+        onChange={onChange}
+        onReset={vi.fn()}
+        onCollapse={onCollapse}
+      />,
+    )
+
+    fireEvent.keyDown(screen.getByRole('separator', { name: 'Resize sidebar' }), {
+      key: 'ArrowLeft',
+    })
+    expect(onCollapse).toHaveBeenCalledTimes(1)
+    expect(onChange).not.toHaveBeenCalled()
+  })
 })

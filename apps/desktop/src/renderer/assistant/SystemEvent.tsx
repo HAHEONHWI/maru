@@ -1,21 +1,32 @@
 import * as Collapsible from '@radix-ui/react-collapsible'
-import { useSyncExternalStore } from 'react'
+import { useState, useSyncExternalStore } from 'react'
 import { useAssistantState } from './context'
 import { AgentAvatar } from './Avatar'
 import { useResolvedAppearance } from './agentAppearance'
 import { getBotGroupBySessionKey, loadBotGroups, subscribeBotGroups } from './groups'
 import { Icon } from './icons'
-import type { SystemEvent as SystemEventModel } from './sysEvents'
+import type { SystemEvent as SystemEventModel, SystemEventAction } from './sysEvents'
 import { systemEventIcon } from './sysEvents'
 import type { Work } from './timeline'
 import { WorkTrace } from './WorkTrace'
 
+export type SystemEventActionHandler = (action: SystemEventAction, event: SystemEventModel) => void
+
 /**
  * Compact, collapsible host notice: icon (or sending-bot avatar) + one line.
+ * Speaks-up rows can offer action buttons (spec 0020 memory).
  * Never rendered as a user bubble. Silent internal turns may fold their work
  * trace into the expanded detail ("… · handled silently").
  */
-export function SystemEvent({ event, work }: { event: SystemEventModel; work?: Work }) {
+export function SystemEvent({
+  event,
+  work,
+  onAction,
+}: {
+  event: SystemEventModel
+  work?: Work
+  onAction?: SystemEventActionHandler
+}) {
   const agents = useAssistantState().index.agents
   useSyncExternalStore(subscribeBotGroups, loadBotGroups, loadBotGroups)
   const sourceAgentId = event.sourceAgentId
@@ -41,6 +52,16 @@ export function SystemEvent({ event, work }: { event: SystemEventModel; work?: W
         : event.kind === 'handoff' && sourceAgentId
           ? `→ handed to ${appearance.displayName || sourceAgentId}`
           : event.label
+  const [dismissed, setDismissed] = useState(false)
+  if (dismissed) return null
+
+  const handleAction = (action: SystemEventAction) => {
+    if (action.id === 'dismiss') {
+      setDismissed(true)
+      return
+    }
+    onAction?.(action, event)
+  }
 
   return (
     <Collapsible.Root className="system-event">
@@ -58,6 +79,21 @@ export function SystemEvent({ event, work }: { event: SystemEventModel; work?: W
         {work && (
           <div className="system-event-work">
             <WorkTrace work={work} />
+          </div>
+        )}
+        {event.actions && event.actions.length > 0 && (
+          <div className="system-event-actions inline-controls">
+            {event.actions.map((action) => (
+              <button
+                key={action.id}
+                type="button"
+                className="text-button"
+                data-variant={action.id === 'dismiss' ? undefined : 'primary'}
+                onClick={() => handleAction(action)}
+              >
+                {action.label}
+              </button>
+            ))}
           </div>
         )}
       </Collapsible.Content>

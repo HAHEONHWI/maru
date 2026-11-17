@@ -3,6 +3,7 @@ import { useState } from 'react'
 import type { Agent } from '../../shared/assistant'
 import { agentAppearanceStore, useResolvedAppearance } from './agentAppearance'
 import { useAssistant, usePortalContainer } from './context'
+import { clearHiddenAgent } from './hiddenAgents'
 import { clearPinnedAgent } from './pinnedAgents'
 
 type Props = {
@@ -29,6 +30,7 @@ export function DeleteAgentDialog({ agent, onClose }: Props) {
       return
     }
     clearPinnedAgent(agent.id)
+    clearHiddenAgent(agent.id)
     await agentAppearanceStore.set(agent.id, null)
     onClose()
   }
