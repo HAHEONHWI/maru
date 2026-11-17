@@ -1771,6 +1771,35 @@
   padding: var(--space-1) 0 var(--space-1);
 }
 
+.work-live-step {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: var(--size-control-sm);
+  padding: var(--space-0) var(--space-1);
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+}
+
+.work-live-step > .icon:first-child {
+  display: grid;
+  place-items: center;
+  width: var(--size-step-icon);
+  color: var(--text-faint);
+}
+
+.work-live-detail {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text-faint);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.work-live-step > .status-mark {
+  margin-left: auto;
+}
+
 .step-list,
 .subagent-list {
   display: flex;
