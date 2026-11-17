@@ -16,7 +16,7 @@ describe('browser permissions', () => {
 })
 
 describe('hardenWillAttach', () => {
-  it('forces the partition, strips preload, and turns Node off', () => {
+  it('forces the partition, strips a foreign preload, and turns Node off', () => {
     const prefs = {
       preload: '/tmp/evil.js',
       preloadURL: 'file:///tmp/evil.js',
@@ -28,6 +28,23 @@ describe('hardenWillAttach', () => {
     hardenWillAttach({} as never, prefs as never, params)
     expect(params['partition']).toBe(BROWSER_PARTITION)
     expect(prefs.preload).toBeUndefined()
+    expect(prefs.preloadURL).toBeUndefined()
+    expect(prefs.nodeIntegration).toBe(false)
+    expect(prefs.sandbox).toBe(true)
+    expect(prefs.contextIsolation).toBe(true)
+  })
+
+  it('installs Maru Chrome-compat preload after stripping a foreign one', () => {
+    const prefs = {
+      preload: '/tmp/evil.js',
+      preloadURL: 'file:///tmp/evil.js',
+      nodeIntegration: true,
+      sandbox: false,
+      contextIsolation: false,
+    }
+    const params: Record<string, unknown> = { partition: 'persist:other' }
+    hardenWillAttach({} as never, prefs as never, params, '/tmp/maru-chrome-compat.js')
+    expect(prefs.preload).toBe('/tmp/maru-chrome-compat.js')
     expect(prefs.preloadURL).toBeUndefined()
     expect(prefs.nodeIntegration).toBe(false)
     expect(prefs.sandbox).toBe(true)
