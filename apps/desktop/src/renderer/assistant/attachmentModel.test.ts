@@ -98,8 +98,26 @@ describe('attachment preview helpers', () => {
       size: 12,
       mimeType: 'image/png',
       alt: 'A shot',
+      localPath: null,
+      openUrl: null,
     })
     expect(toPreviewImage(localImage)).toBeNull()
+    expect(
+      toPreviewImage({
+        name: 'remote.jpg',
+        mimeType: 'image/jpeg',
+        size: 9,
+        url: 'https://example.com/remote.jpg',
+      }),
+    ).toEqual({
+      src: 'https://example.com/remote.jpg',
+      name: 'remote.jpg',
+      size: 9,
+      mimeType: 'image/jpeg',
+      alt: 'remote.jpg',
+      localPath: null,
+      openUrl: 'https://example.com/remote.jpg',
+    })
     expect(previewImagesOf([pdf, mediaOnly, image, localImage])).toEqual([
       {
         src: image.url,
@@ -107,6 +125,8 @@ describe('attachment preview helpers', () => {
         size: 12,
         mimeType: 'image/png',
         alt: 'A shot',
+        localPath: null,
+        openUrl: null,
       },
     ])
   })

@@ -1,6 +1,7 @@
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu'
 import { lazy, Suspense, useContext, useState, type KeyboardEvent, type ReactElement } from 'react'
 import type { Message } from '../../shared/assistant'
+import { isPreviewable } from './attachmentModel'
 import { AttachmentList } from './Attachments'
 import { formatFullDate, MESSAGE_SHORTCUTS, ThreadContext } from './thread-context'
 import { usePortalContainer } from './context'
@@ -314,6 +315,11 @@ export function Bubble({
   })
 
   const time = formatFullDate(message.timestamp)
+  const images = message.attachments.filter(isPreviewable)
+  const files = message.attachments.filter((attachment) => !isPreviewable(attachment))
+  const hasText = message.text.trim().length > 0
+  const showBubble = hasText || files.length > 0
+
   return (
     // Messages take part in the thread's roving focus (arrow keys) and own their shortcuts.
     // eslint-disable-next-line jsx-a11y/no-noninteractive-element-interactions
@@ -333,16 +339,22 @@ export function Bubble({
       onKeyDown={onKeyDown}
     >
       <ReplyQuote message={message} />
-      <div className="bubble">
-        {role === 'user' ? (
-          <p className="plain-text">{message.text}</p>
-        ) : (
-          <Suspense fallback={<p className="plain-text">{message.text}</p>}>
-            <Markdown text={message.text} />
-          </Suspense>
-        )}
-        <AttachmentList attachments={message.attachments} label="Attachments" />
-      </div>
+      {images.length > 0 && (
+        <AttachmentList attachments={images} label="Images" placement="above-bubble" />
+      )}
+      {showBubble && (
+        <div className="bubble">
+          {hasText &&
+            (role === 'user' ? (
+              <p className="plain-text">{message.text}</p>
+            ) : (
+              <Suspense fallback={<p className="plain-text">{message.text}</p>}>
+                <Markdown text={message.text} />
+              </Suspense>
+            ))}
+          {files.length > 0 && <AttachmentList attachments={files} label="Attachments" />}
+        </div>
+      )}
       <ReactionBar message={message} views={views} />
       <div className="message-actions">
         {delivery.state === 'failed' ? (
