@@ -1,5 +1,10 @@
 import { defineConfig } from "vitest/config";
 
 export default defineConfig({
-  test: { include: ["src/**/*.test.ts"], environment: "node" },
+  test: {
+    name: "memory-import",
+    include: ["src/**/*.test.ts"],
+    environment: "node",
+  },
 });
+

@@ -156,7 +156,9 @@ export function Composer({
     addFiles(pasted)
   }
 
-  const attachments = pending.map((item) => fileToAttachment(item.file, item.previewUrl))
+  const attachments = pending.map((item) =>
+    fileToAttachment(item.file, item.previewUrl, item.localPath),
+  )
 
   return (
     <form

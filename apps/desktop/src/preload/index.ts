@@ -17,6 +17,12 @@ import {
 } from '../shared/browser'
 import type { MaruBridge } from '../shared/bridge'
 import { CONNECTION_CHANNELS, type ConnectionApi, type ConnectionView } from '../shared/connection'
+import {
+  LOCAL_FILE_CHANNELS,
+  type LocalFileOpenResult,
+  type LocalFilesApi,
+  type LocalFileThumbnailResult,
+} from '../shared/local-files'
 import { MEMORY_CHANNELS, type MemoryApi, type MemorySaveInput } from '../shared/memory'
 import { CLEANUP_CHANNEL, type CleanupApi } from '../shared/cleanup'
 import { RUNS_CHANNEL, type RunsApi, type SessionKey } from '../shared/runs'
@@ -186,6 +192,18 @@ const browser: BrowserApi = {
   onAppShortcut: (listener) => listen<BrowserAppShortcut>(BROWSER_CHANNELS.appShortcut, listener),
 }
 
+const localFiles: LocalFilesApi = {
+  open: (path) =>
+    ipcRenderer.invoke(LOCAL_FILE_CHANNELS.open, path) as Promise<LocalFileOpenResult>,
+  reveal: (path) => ipcRenderer.invoke(LOCAL_FILE_CHANNELS.reveal, path) as Promise<boolean>,
+  thumbnail: (path, maxEdge) =>
+    ipcRenderer.invoke(
+      LOCAL_FILE_CHANNELS.thumbnail,
+      path,
+      maxEdge,
+    ) as Promise<LocalFileThumbnailResult>,
+}
+
 const updater: UpdaterApi = {
   get: () => ipcRenderer.invoke(UPDATER_CHANNELS.get),
   settings: () => ipcRenderer.invoke(UPDATER_CHANNELS.settings),
@@ -211,6 +229,7 @@ const bridge: MaruBridge = {
   workspaceLayout,
   paneWindows,
   browser,
+  localFiles,
   updater,
   approvals: {
     snapshot: () => ipcRenderer.invoke(APPROVALS_CHANNELS.snapshot),

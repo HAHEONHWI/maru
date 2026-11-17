@@ -280,6 +280,48 @@ describe('parseHistory', () => {
     ])
   })
 
+  it('keeps cron provenance and display:false on scheduler user turns', () => {
+    const messages = parseHistory({
+      messages: [
+        {
+          role: 'user',
+          content: '[cron:job-1 Morning briefing] Check the calendar.',
+          timestamp: 1,
+          display: false,
+          provenance: {
+            kind: 'internal_system',
+            sourceTool: 'cron',
+            sourcePromptPrefix: '[cron:job-1 Morning briefing]',
+            jobId: 'job-1',
+            runId: 'run-1',
+            sourceSessionKey: 'agent:brief:cron:job-1:run:run-1',
+          },
+          __openclaw: { id: 'cron-u1' },
+        },
+        {
+          role: 'assistant',
+          content: 'NO_REPLY',
+          timestamp: 2,
+          __openclaw: { id: 'cron-a1' },
+        },
+      ],
+    })
+    expect(messages[0]).toMatchObject({
+      id: 'cron-u1',
+      role: 'user',
+      display: false,
+      provenance: {
+        kind: 'internal_system',
+        sourceTool: 'cron',
+        sourcePromptPrefix: '[cron:job-1 Morning briefing]',
+        jobId: 'job-1',
+        runId: 'run-1',
+        sourceSessionKey: 'agent:brief:cron:job-1:run:run-1',
+      },
+    })
+    expect(messages[1]).toMatchObject({ id: 'cron-a1', text: 'NO_REPLY' })
+  })
+
   it('turns each tool call into a tool message paired with its separate result', () => {
     const messages = parseHistory({
       messages: [

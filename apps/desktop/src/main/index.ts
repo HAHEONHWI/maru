@@ -20,6 +20,7 @@ import { registerRuns } from './runs'
 import { registerAgentAppearanceIpc } from './agent-appearance/ipc'
 import { createAgentAppearanceStore } from './agent-appearance/store'
 import { registerBrowser } from './browser'
+import { registerLocalFiles } from './local-files'
 import { startAssistant } from './assistant/ipc'
 import type { AssistantService } from './assistant/service'
 import { startApprovals } from './approvals/connect'
@@ -420,6 +421,8 @@ async function runApp(): Promise<void> {
     getWindow: () => mainWindow,
   })
   app.on('will-quit', stopBrowser)
+  const stopLocalFiles = registerLocalFiles({ getWindow: () => mainWindow })
+  app.on('will-quit', stopLocalFiles)
   const updaterSettings = createUpdaterSettingsStore(join(userData, 'updater-settings.json'))
   const updaterEligibility = readUpdateEligibility(app, process.platform, process.env)
   const updater = createUpdaterService({

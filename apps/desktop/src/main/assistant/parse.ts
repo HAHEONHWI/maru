@@ -5,6 +5,7 @@ import type {
   AttachmentInfo,
   ConnectionState,
   Message,
+  MessageProvenance,
   OutgoingFile,
   ReactInput,
   ReactionSummary,
@@ -535,6 +536,8 @@ function parseMessages(
     .map((block, index) => toolMessage(block, `${id}:tool:${String(index)}`, timestamp, results))
   if (text.trim() === '' && attachments.length === 0) return tools
   const replyTo = readReplyRef(meta)
+  const provenance = readProvenance(raw.provenance)
+  const display = raw.display === false ? false : undefined
   return [
     {
       id,
@@ -545,6 +548,8 @@ function parseMessages(
       error: raw.stopReason === 'error',
       tool: null,
       ...(replyTo ? { replyTo } : {}),
+      ...(provenance ? { provenance } : {}),
+      ...(display === false ? { display } : {}),
     },
     ...tools,
   ]
@@ -556,6 +561,26 @@ function readReplyRef(meta: Raw): ReplyRef | null {
   if (!id) return null
   const preview = isRecord(meta.replyToPreview) ? meta.replyToPreview : {}
   return { id, text: str(preview.text) ?? '', sender: str(preview.senderLabel) }
+}
+
+/** Reads OpenClaw `provenance` on a transcript message (cron / heartbeat / handoff). */
+function readProvenance(value: unknown): MessageProvenance | undefined {
+  if (!isRecord(value)) return undefined
+  const kind = str(value.kind)
+  if (!kind) return undefined
+  const provenance: MessageProvenance = { kind }
+  for (const key of [
+    'sourceTool',
+    'sourcePromptPrefix',
+    'jobId',
+    'runId',
+    'sourceSessionKey',
+    'sourceChannel',
+  ] as const) {
+    const next = str(value[key])
+    if (next) provenance[key] = next
+  }
+  return provenance
 }
 
 function readSummaries(value: unknown): ReactionSummary[] {

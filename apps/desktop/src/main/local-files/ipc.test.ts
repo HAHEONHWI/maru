@@ -1,0 +1,68 @@
+import type { IpcMain } from 'electron'
+import { mkdtemp, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { LOCAL_FILE_CHANNELS } from '../../shared/local-files'
+import { registerLocalFilesIpc } from './ipc'
+
+type Handler = (event: { sender: { getType(): string } }, ...args: unknown[]) => unknown
+
+function fakeIpc() {
+  const handlers = new Map<string, Handler>()
+  const ipc = {
+    handle: (channel: string, handler: Handler) => {
+      handlers.set(channel, handler)
+    },
+    removeHandler: (channel: string) => {
+      handlers.delete(channel)
+    },
+  } as unknown as Pick<IpcMain, 'handle' | 'removeHandler'>
+  return { handlers, ipc }
+}
+
+const dirs: string[] = []
+
+afterEach(async () => {
+  const { rm } = await import('node:fs/promises')
+  await Promise.all(dirs.splice(0).map((dir) => rm(dir, { recursive: true, force: true })))
+})
+
+describe('registerLocalFilesIpc', () => {
+  it('opens and reveals only absolute existing files from an app window', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'maru-local-ipc-'))
+    dirs.push(dir)
+    const file = join(dir, 'a.txt')
+    await writeFile(file, 'x')
+
+    const openPath = vi.fn(async () => '')
+    const showItemInFolder = vi.fn()
+    const { ipc, handlers } = fakeIpc()
+    const stop = registerLocalFilesIpc({
+      ipc,
+      getWindow: () => null,
+      openPath,
+      showItemInFolder,
+    })
+
+    const event = { sender: { getType: () => 'window' } }
+    const open = handlers.get(LOCAL_FILE_CHANNELS.open)
+    const reveal = handlers.get(LOCAL_FILE_CHANNELS.reveal)
+    expect(open).toBeTruthy()
+    expect(reveal).toBeTruthy()
+
+    await expect(open?.(event, file)).resolves.toEqual({ ok: true })
+    expect(openPath).toHaveBeenCalledWith(file)
+
+    await expect(open?.(event, 'relative.txt')).resolves.toEqual({
+      ok: false,
+      error: 'Path must be an absolute local file path.',
+    })
+
+    await expect(reveal?.(event, file)).resolves.toBe(true)
+    expect(showItemInFolder).toHaveBeenCalledWith(file)
+
+    await expect(reveal?.(event, 'nope')).resolves.toBe(false)
+    stop()
+  })
+})
