@@ -134,3 +134,25 @@ On the Mac:
 In GitHub: **Settings → Actions → Runners**, remove the runner if it still
 appears. Rotate or delete `MAC_RUNNER_STATUS_TOKEN` if it is no longer needed.
 After removal, preflight falls back to `macos-latest` automatically.
+
+## CI and development builds run only on the Mac
+
+GitHub-hosted minutes are limited, so everything except tagged releases runs on
+self-hosted Mac runners:
+
+| Workflow | Runner | Fallback |
+| --- | --- | --- |
+| `ci.yml` (`check`), `pr-title.yml` | `[self-hosted, macOS, maru-ci]` | none: jobs wait in the queue while the Mac is asleep |
+| `desktop-dev-build.yml` (mac, manual only: `gh workflow run desktop-dev-build.yml`) | `[self-hosted, macOS, ARM64, maru-mac]` | none |
+| `desktop-dev-build.yml` (Linux) | GitHub-hosted, `workflow_dispatch` only | n/a |
+| `desktop-build.yml` (tags) | self-hosted when online (preflight), else `macos-latest` | GitHub-hosted |
+
+Register two runner instances on the Mac (e.g. `~/actions-runner` with labels
+`maru-mac,maru-ci` and `~/actions-runner-2` with `maru-ci`) so a CI run and a dev
+build can run at the same time. Install `shellcheck` and `actionlint` with
+Homebrew; `npm run check` uses them. Custom labels are declared in
+`.github/actionlint.yaml`.
+
+This is safe only while the repository is private (no fork pull requests). If it
+becomes public, move `pull_request` workflows back to GitHub-hosted runners or
+require approval for outside contributors first.
