@@ -5,6 +5,7 @@ import {
   MAX_ATTACHMENT_BYTES,
   type AssistantIndex,
   type AssistantPush,
+  type DeleteAgentResult,
   type Message,
   type OpenRoutineResult,
   type OutgoingFile,
@@ -41,6 +42,27 @@ import {
   sourceReplyAssistantMessage,
 } from './chatDisplay'
 import { parseControlsView, setOverrides } from './controls'
+import {
+  cancelLogin,
+  continueLogin,
+  listModelAccounts,
+  probeAccount,
+  removeAccount,
+  setApiKey,
+  startLogin,
+} from './model-accounts'
+import type {
+  LoginNextInput,
+  LoginStartInput,
+  LoginStartResult,
+  ModelAccountsView,
+  ProbeInput,
+  ProbeResult,
+  RemoveAccountInput,
+  RemoveAccountResult,
+  SetApiKeyInput,
+  SetApiKeyResult,
+} from '../../shared/model-accounts'
 import { loadAgentMemory, saveAgentMemory } from './memory'
 import {
   agentIdFromKey,
@@ -117,6 +139,13 @@ export type AssistantService = {
   react(input: ReactInput): Promise<ReactResult>
   listReactions(sessionKey: string): Promise<Record<string, ReactionSummary[]>>
   loadMemory(agentId: string): Promise<MemorySnapshot | { error: string }>
+  listModelAccounts(agentId?: string | null): Promise<ModelAccountsView>
+  setModelApiKey(input: SetApiKeyInput): Promise<SetApiKeyResult>
+  probeModelAccount(input: ProbeInput): Promise<ProbeResult>
+  removeModelAccount(input: RemoveAccountInput): Promise<RemoveAccountResult>
+  startModelLogin(input: LoginStartInput): Promise<LoginStartResult>
+  continueModelLogin(input: LoginNextInput): Promise<LoginStartResult>
+  cancelModelLogin(sessionId: string): Promise<void>
   /** The Gateway's raw `node.list` answer. Rejects when not connected. */
   listNodes(): Promise<unknown>
   /**
@@ -133,6 +162,7 @@ export type AssistantService = {
   updateRoutineSchedule(id: string, schedule: RoutineScheduleInput): Promise<RoutineActionResult>
   runRoutine(id: string): Promise<RoutineActionResult>
   openRoutineSession(id: string): Promise<OpenRoutineResult>
+  deleteAgent(agentId: string): Promise<DeleteAgentResult>
   /** Retries a full-scope connect while running on approved scopes. */
   requestScopeUpgrade(): void
   /** Drops the current connection and connects again with fresh settings. */
@@ -776,6 +806,35 @@ export function createAssistantService(deps: AssistantServiceDeps): AssistantSer
       }
       return saveAgentMemory(gateway, input, scopes)
     },
+    async listModelAccounts(agentId) {
+      const methods =
+        state.connection.kind === 'connected' ? state.connection.methods : ([] as string[])
+      return listModelAccounts(live, scopes, methods, agentId)
+    },
+    async setModelApiKey(input) {
+      if (!live) return { ok: false, error: 'Not connected to the Gateway' }
+      return setApiKey(live, input)
+    },
+    async probeModelAccount(input) {
+      if (!live) return { ok: false, error: 'Not connected to the Gateway' }
+      return probeAccount(live, input)
+    },
+    async removeModelAccount(input) {
+      if (!live) return { ok: false, error: 'Not connected to the Gateway' }
+      return removeAccount(live, input)
+    },
+    async startModelLogin(input) {
+      if (!live) return { ok: false, error: 'Not connected to the Gateway' }
+      return startLogin(live, input)
+    },
+    async continueModelLogin(input) {
+      if (!live) return { ok: false, error: 'Not connected to the Gateway' }
+      return continueLogin(live, input)
+    },
+    async cancelModelLogin(sessionId) {
+      if (!live || sessionId === '') return
+      await cancelLogin(live, sessionId)
+    },
     async setRoutineEnabled(id, enabled) {
       const gateway = live
       if (!gateway) return { ok: false, error: 'Not connected to the Gateway' }
@@ -824,6 +883,25 @@ export function createAssistantService(deps: AssistantServiceDeps): AssistantSer
       const gateway = live
       if (!gateway) return { ok: false, error: 'Not connected to the Gateway' }
       return resolveRoutineSession(gateway, id)
+    },
+    async deleteAgent(agentId) {
+      const gateway = live
+      if (!gateway) return { ok: false, error: 'Not connected to the Gateway' }
+      if (!agentId.trim()) return { ok: false, error: 'Pick a bot to delete.' }
+      const profile = state.agents.get(agentId)
+      if (!profile) return { ok: false, error: 'Unknown bot.' }
+      if (profile.isDefault) return { ok: false, error: 'The default bot cannot be deleted.' }
+      if (!scopes.includes('operator.admin')) {
+        return { ok: false, error: 'Deleting a bot needs operator.admin on the Gateway.' }
+      }
+      try {
+        await gateway.request('agents.delete', { agentId })
+        log(`deleted agent ${agentId}`)
+        await loadIndex(gateway)
+        return { ok: true }
+      } catch (error) {
+        return { ok: false, error: formatGatewayError(error, 'agents.delete') }
+      }
     },
     requestScopeUpgrade,
     reconnect() {

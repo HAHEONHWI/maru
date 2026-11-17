@@ -42,6 +42,7 @@ const idleApi: AssistantApi = {
   setRoutineEnabled: async () => ({ ok: false, error: 'offline' }),
   updateRoutineSchedule: async () => ({ ok: false, error: 'offline' }),
   runRoutine: async () => ({ ok: false, error: 'offline' }),
+  deleteAgent: async () => ({ ok: false as const, error: 'unavailable' }),
   openRoutineSession: async () => ({ ok: false, error: 'offline' }),
   requestScopeUpgrade: async () => undefined,
   subscribe: () => () => undefined,
@@ -55,6 +56,7 @@ function InPanel({ children }: { children: React.ReactNode }) {
     hasApprovals: false,
     connection: null,
     memory: null,
+    modelAccounts: null,
     workspaceLayout: null,
   }
   return <AssistantContext.Provider value={environment}>{children}</AssistantContext.Provider>

@@ -6,6 +6,7 @@ import {
   type RunStep,
   type Subagent,
 } from '../../shared/assistant'
+import { readSystemEvent, type SystemEvent } from './sysEvents'
 
 export type Delivery =
   { state: 'delivered' } | { state: 'sending' } | { state: 'failed'; error: string }
@@ -24,8 +25,10 @@ export type Work = {
 export type TimelineItem =
   | { kind: 'day-stamp'; key: string; label: string }
   | { kind: 'new-divider'; key: string }
+  | { kind: 'topic-divider'; key: string }
   | { kind: 'bubble'; key: string; message: Message; delivery: Delivery }
   | { kind: 'system-line'; key: string; message: Message }
+  | { kind: 'system-event'; key: string; message: Message; event: SystemEvent }
   | { kind: 'work'; key: string; work: Work }
   | { kind: 'streaming-run'; key: string; run: Run }
 
@@ -114,10 +117,15 @@ function isReply(entry: TimelineEntry | undefined): boolean {
   return !!entry && entry.message.role !== 'user' && entry.message.role !== 'tool'
 }
 
-/** Bubbles the chat thread should not show (tools, silent acks, display:false). */
+/**
+ * Rows the chat thread should not show as bubbles: tools, silent acks.
+ * Host-generated `display: false` user rows become system events instead of
+ * disappearing, so callers check `readSystemEvent` before hiding.
+ */
 function isHiddenBubble(entry: TimelineEntry): boolean {
   const { message } = entry
   if (message.role === 'tool') return true
+  if (readSystemEvent(message)) return false
   if (message.display === false) return true
   if (
     message.role === 'assistant' &&
@@ -307,6 +315,37 @@ function isEmpty({ work }: Unit): boolean {
   return work.state !== 'running' && !work.steps.length && !work.subagents.length
 }
 
+/** Places New-chat topic marks before the first item at or after each stamp. */
+export function applyTopicDividers(
+  items: TimelineItem[],
+  topicAt: readonly number[],
+): TimelineItem[] {
+  if (!topicAt.length) return items
+  const stamps = [...topicAt].sort((a, b) => a - b)
+  const result: TimelineItem[] = []
+  let index = 0
+  const flushBefore = (timestamp: number) => {
+    while (index < stamps.length && (stamps[index] ?? 0) <= timestamp) {
+      const at = stamps[index++]
+      result.push({ kind: 'topic-divider', key: `topic-${String(at)}` })
+    }
+  }
+  for (const item of items) {
+    const timestamp =
+      item.kind === 'bubble' || item.kind === 'system-line'
+        ? item.message.timestamp
+        : item.kind === 'work'
+          ? item.work.startedAt
+          : item.kind === 'streaming-run'
+            ? item.run.startedAt
+            : null
+    if (timestamp !== null) flushBefore(timestamp)
+    result.push(item)
+  }
+  flushBefore(Number.POSITIVE_INFINITY)
+  return result
+}
+
 /**
  * Lays out a transcript with one work item per run. Live steps and saved tool messages share
  * the tool call id, so a run claims its saved tool messages and nothing shows twice. Saved
@@ -321,6 +360,8 @@ export function buildTimeline(input: {
   draft: Run | null
   subagents: Subagent[]
   now: number
+  /** Local New-chat topic marks (epoch ms) for this session. */
+  topicAt?: readonly number[]
 }): TimelineItem[] {
   const { entries } = input
   const items: TimelineItem[] = []
@@ -360,11 +401,14 @@ export function buildTimeline(input: {
         label: formatStamp(message.timestamp, input.now),
       })
     }
-    items.push(
-      message.role === 'system'
-        ? { kind: 'system-line', key: message.id, message }
-        : { kind: 'bubble', key: message.id, message, delivery },
-    )
+    const systemEvent = readSystemEvent(message)
+    if (systemEvent) {
+      items.push({ kind: 'system-event', key: message.id, message, event: systemEvent })
+    } else if (message.role === 'system') {
+      items.push({ kind: 'system-line', key: message.id, message })
+    } else {
+      items.push({ kind: 'bubble', key: message.id, message, delivery })
+    }
     previous = message
   }
 
@@ -376,5 +420,5 @@ export function buildTimeline(input: {
   if (input.draft) {
     items.push({ kind: 'streaming-run', key: `run-${input.draft.runId}`, run: input.draft })
   }
-  return items
+  return applyTopicDividers(items, input.topicAt ?? [])
 }

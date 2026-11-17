@@ -121,7 +121,7 @@ export function RunsList({
       {shown === null ? (
         <p className="runs-note">Loading runs…</p>
       ) : shown.length === 0 ? (
-        !anyProblem && <p className="runs-note">No background runs yet.</p>
+        !anyProblem && <p className="runs-note">No runs yet.</p>
       ) : (
         <ul className="runs-list">
           {shown.map((run) => (
@@ -151,7 +151,7 @@ export function RunsSection({
   return (
     <section className="runs-section" aria-labelledby={headingId}>
       <h2 id={headingId} className="runs-section-title">
-        Background runs
+        Runs
       </h2>
       <RunsList onOpen={onOpen} selectedKey={selectedKey} />
     </section>

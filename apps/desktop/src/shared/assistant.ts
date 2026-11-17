@@ -39,15 +39,30 @@ export type ConnectionState =
   | { kind: 'pairing-required'; requestId: string | null; deviceId: string }
   | { kind: 'unavailable'; problem: ConnectionProblem }
 
-export type AgentStatus = 'working' | 'idle' | 'needs-user' | 'error'
+/** Presence on a bot avatar (spec 0018). Mapped from session / run / approval signals. */
+export type AgentStatus = 'idle' | 'thinking' | 'working' | 'waiting' | 'blocked' | 'done'
 
 export type Agent = {
   id: string
   name: string
   emoji: string | null
+  /** Short role line from Gateway identity.theme (or null). */
+  title: string | null
   isDefault: boolean
   status: AgentStatus
   unread: number
+  /** Current action for hover / accessible name when the bot is busy. */
+  activity: string | null
+}
+
+/** Canonical one-conversation-per-bot session key (spec 0018). */
+export function mainSessionKey(agentId: string): string {
+  return `agent:${agentId}:main`
+}
+
+/** Older Maru-minted chat keys (`agent:<id>:maru-…`); hidden from the roster UI. */
+export function isHistoricalMaruChat(sessionKey: string): boolean {
+  return /^agent:[^:]+:maru-/.test(sessionKey)
 }
 
 export type Session = {
@@ -155,7 +170,8 @@ export type ReplyRef = { id: string; text: string; sender: string | null }
 
 /**
  * OpenClaw input provenance on a transcript user message. Scheduler and heartbeat
- * turns use `kind: "internal_system"` with a cron/heartbeat `sourceTool`.
+ * turns use `kind: "internal_system"` with a cron/heartbeat `sourceTool`. Routed
+ * inter-session prompts use `kind: "inter_session"` (optionally with `sourceRole`).
  */
 export type MessageProvenance = {
   kind: string
@@ -165,6 +181,9 @@ export type MessageProvenance = {
   runId?: string
   sourceSessionKey?: string
   sourceChannel?: string
+  originSessionId?: string
+  /** Present when the sender is a child subagent coordinating with its parent. */
+  sourceRole?: 'subagent'
 }
 
 export type Message = {
@@ -179,8 +198,9 @@ export type Message = {
   /** Gateway input provenance when the transcript entry carries it. */
   provenance?: MessageProvenance
   /**
-   * Gateway `display: false` hides host-generated execution inputs from chat UIs.
-   * Omitted means visible.
+   * Gateway `display: false` marks host-generated execution inputs. Maru shows
+   * those as compact system events instead of user bubbles. Omitted means a
+   * normal visible message.
    */
   display?: boolean
 }
@@ -246,6 +266,8 @@ export type AssistantPush =
   | { type: 'backfill'; sessionKey: string; messages: Message[] }
   | { type: 'open-session'; sessionKey: string }
 
+export type DeleteAgentResult = { ok: true } | { ok: false; error: string }
+
 export interface AssistantApi {
   snapshot(): Promise<{ index: AssistantIndex; runs: Run[]; subagents: Subagent[] }>
   openSession(sessionKey: string | null): Promise<Message[]>
@@ -263,6 +285,11 @@ export interface AssistantApi {
   updateRoutineSchedule(id: string, schedule: RoutineScheduleInput): Promise<RoutineActionResult>
   runRoutine(id: string): Promise<RoutineActionResult>
   openRoutineSession(id: string): Promise<OpenRoutineResult>
+  /**
+   * Removes a Gateway agent via `agents.delete` (`operator.admin`).
+   * Refuses the default bot; the UI also blocks delete without confirmation.
+   */
+  deleteAgent(agentId: string): Promise<DeleteAgentResult>
   /** Retries a full-scope connect while running on approved scopes (scope upgrade). */
   requestScopeUpgrade(): Promise<void>
   subscribe(listener: (push: AssistantPush) => void): () => void
@@ -282,6 +309,7 @@ export const ASSISTANT_CHANNELS = {
   updateRoutineSchedule: 'assistant:update-routine-schedule',
   runRoutine: 'assistant:run-routine',
   openRoutineSession: 'assistant:open-routine-session',
+  deleteAgent: 'assistant:delete-agent',
   requestScopeUpgrade: 'assistant:request-scope-upgrade',
   push: 'assistant:push',
 } as const

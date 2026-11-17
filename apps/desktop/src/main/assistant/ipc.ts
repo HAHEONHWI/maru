@@ -2,10 +2,18 @@ import { ipcMain, Notification, type BrowserWindow } from 'electron'
 import { broadcastToWindows } from '../broadcast'
 import { ASSISTANT_CHANNELS, type AssistantPush } from '../../shared/assistant'
 import { MEMORY_CHANNELS, type MemorySaveInput } from '../../shared/memory'
+import { MODEL_ACCOUNTS_CHANNELS } from '../../shared/model-accounts'
 import type { ConnectionConfig } from '../connection/config'
 import type { DeviceRegistry } from '../connection/device'
 import { loadApprovedOperatorScopes, openGatewayBridge } from '../connection/gateway'
 import { parseControlsTarget, parseSettingsPatch } from './controls'
+import {
+  parseLoginNextInput,
+  parseLoginStartInput,
+  parseProbeInput,
+  parseRemoveInput,
+  parseSetApiKeyInput,
+} from './model-accounts'
 import { parseReactInput, parseSendInput } from './parse'
 import { createAssistantService, type AssistantService } from './service'
 import type { Notice } from './state'
@@ -99,6 +107,36 @@ export function startAssistant(
       ? service.saveMemory(input)
       : { ok: false, code: 'error', reason: 'Invalid memory save request' }
   })
+  ipcMain.handle(MODEL_ACCOUNTS_CHANNELS.list, (_event, agentId: unknown) =>
+    service.listModelAccounts(typeof agentId === 'string' && agentId !== '' ? agentId : null),
+  )
+  ipcMain.handle(MODEL_ACCOUNTS_CHANNELS.setApiKey, (_event, raw: unknown) => {
+    const input = parseSetApiKeyInput(raw)
+    return input ? service.setModelApiKey(input) : { ok: false, error: 'Invalid API key request' }
+  })
+  ipcMain.handle(MODEL_ACCOUNTS_CHANNELS.probe, (_event, raw: unknown) => {
+    const input = parseProbeInput(raw)
+    return input ? service.probeModelAccount(input) : { ok: false, error: 'Invalid probe request' }
+  })
+  ipcMain.handle(MODEL_ACCOUNTS_CHANNELS.remove, (_event, raw: unknown) => {
+    const input = parseRemoveInput(raw)
+    return input
+      ? service.removeModelAccount(input)
+      : { ok: false, error: 'Invalid remove request' }
+  })
+  ipcMain.handle(MODEL_ACCOUNTS_CHANNELS.loginStart, (_event, raw: unknown) => {
+    const input = parseLoginStartInput(raw)
+    return input ? service.startModelLogin(input) : { ok: false, error: 'Invalid sign-in request' }
+  })
+  ipcMain.handle(MODEL_ACCOUNTS_CHANNELS.loginNext, (_event, raw: unknown) => {
+    const input = parseLoginNextInput(raw)
+    return input ? service.continueModelLogin(input) : { ok: false, error: 'Invalid sign-in step' }
+  })
+  ipcMain.handle(MODEL_ACCOUNTS_CHANNELS.loginCancel, async (_event, sessionId: unknown) => {
+    if (typeof sessionId === 'string' && sessionId !== '') {
+      await service.cancelModelLogin(sessionId)
+    }
+  })
   ipcMain.handle(ASSISTANT_CHANNELS.setRoutineEnabled, (_event, id: unknown, enabled: unknown) =>
     typeof id === 'string' && typeof enabled === 'boolean'
       ? service.setRoutineEnabled(id, enabled)
@@ -128,6 +166,11 @@ export function startAssistant(
     typeof id === 'string'
       ? service.openRoutineSession(id)
       : { ok: false, error: 'Invalid routine id' },
+  )
+  ipcMain.handle(ASSISTANT_CHANNELS.deleteAgent, (_event, agentId: unknown) =>
+    typeof agentId === 'string' && agentId !== ''
+      ? service.deleteAgent(agentId)
+      : { ok: false, error: 'Invalid agent id' },
   )
 
   ipcMain.handle(ASSISTANT_CHANNELS.react, (_event, raw: unknown) => {

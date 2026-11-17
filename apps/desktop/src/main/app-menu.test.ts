@@ -1,0 +1,43 @@
+import { describe, expect, it } from 'vitest'
+import { buildAppMenuTemplate, closeTabAccelerator, newTabAccelerator } from './app-menu'
+
+describe('app menu accelerators', () => {
+  it('uses CmdOrCtrl+T for New Tab on every platform', () => {
+    expect(newTabAccelerator('darwin')).toBe('CmdOrCtrl+T')
+    expect(newTabAccelerator('linux')).toBe('CmdOrCtrl+T')
+    expect(newTabAccelerator('win32')).toBe('CmdOrCtrl+T')
+  })
+
+  it('lists Close Tab as Cmd+W on macOS and Ctrl+Shift+W elsewhere', () => {
+    expect(closeTabAccelerator('darwin')).toBe('Cmd+W')
+    expect(closeTabAccelerator('linux')).toBe('Ctrl+Shift+W')
+    expect(closeTabAccelerator('win32')).toBe('Ctrl+Shift+W')
+  })
+})
+
+describe('buildAppMenuTemplate', () => {
+  it('puts New Tab and Close Tab in the File menu with accelerators', () => {
+    const template = buildAppMenuTemplate({
+      platform: 'linux',
+      getMainWindow: () => null,
+    })
+    const file = template.find((item) => item.label === 'File')
+    expect(file).toBeDefined()
+    const submenu = Array.isArray(file?.submenu) ? file.submenu : []
+    const labels = submenu.map((item) => ('label' in item ? item.label : null))
+    expect(labels).toEqual(['New Tab', 'Close Tab'])
+    const newTab = submenu.find((item) => 'label' in item && item.label === 'New Tab')
+    const closeTab = submenu.find((item) => 'label' in item && item.label === 'Close Tab')
+    expect(newTab && 'accelerator' in newTab ? newTab.accelerator : null).toBe('CmdOrCtrl+T')
+    expect(closeTab && 'accelerator' in closeTab ? closeTab.accelerator : null).toBe('Ctrl+Shift+W')
+  })
+
+  it('includes the macOS app menu before File', () => {
+    const template = buildAppMenuTemplate({
+      platform: 'darwin',
+      getMainWindow: () => null,
+    })
+    expect(template[0]?.label).toBe('Maru')
+    expect(template.some((item) => item.label === 'File')).toBe(true)
+  })
+})

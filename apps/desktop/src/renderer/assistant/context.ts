@@ -9,6 +9,7 @@ import {
 import type { MaruBridge } from '../../shared/bridge'
 import type { ConnectionApi } from '../../shared/connection'
 import type { MemoryApi } from '../../shared/memory'
+import type { ModelAccountsApi } from '../../shared/model-accounts'
 import type { WorkspaceLayoutApi } from '../../shared/workspace-layout'
 import type { AssistantState, AssistantStore } from './store'
 
@@ -19,6 +20,7 @@ export type AssistantEnvironment = {
   hasApprovals: boolean
   connection: ConnectionApi | null
   memory: MemoryApi | null
+  modelAccounts: ModelAccountsApi | null
   workspaceLayout: WorkspaceLayoutApi | null
 }
 

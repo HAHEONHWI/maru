@@ -29,8 +29,19 @@ describe('parseAgents', () => {
       ],
     })
     expect(agents).toEqual([
-      { id: 'chief', name: 'Chief', emoji: '🧭', isDefault: true },
-      { id: 'study', name: 'Study', emoji: null, isDefault: false },
+      { id: 'chief', name: 'Chief', emoji: '🧭', title: null, isDefault: true },
+      { id: 'study', name: 'Study', emoji: null, title: null, isDefault: false },
+    ])
+  })
+
+  it('reads the short role line from identity.theme', () => {
+    expect(
+      parseAgents({
+        defaultId: 'chief',
+        agents: [{ id: 'chief', identity: { name: 'Chief', theme: 'Chief of Staff' } }],
+      }),
+    ).toEqual([
+      { id: 'chief', name: 'Chief', emoji: null, title: 'Chief of Staff', isDefault: true },
     ])
   })
 })
@@ -320,6 +331,39 @@ describe('parseHistory', () => {
       },
     })
     expect(messages[1]).toMatchObject({ id: 'cron-a1', text: 'NO_REPLY' })
+  })
+
+  it('keeps inter_session provenance including sourceRole=subagent', () => {
+    const messages = parseHistory({
+      messages: [
+        {
+          role: 'user',
+          content: 'child finished',
+          timestamp: 1,
+          display: false,
+          provenance: {
+            kind: 'inter_session',
+            sourceTool: 'subagent_announce',
+            sourceSessionKey: 'agent:chief:subagent:worker-1',
+            sourceRole: 'subagent',
+            originSessionId: 'sess-child-1',
+          },
+          __openclaw: { id: 'sub-u1' },
+        },
+      ],
+    })
+    expect(messages[0]).toMatchObject({
+      id: 'sub-u1',
+      role: 'user',
+      display: false,
+      provenance: {
+        kind: 'inter_session',
+        sourceTool: 'subagent_announce',
+        sourceSessionKey: 'agent:chief:subagent:worker-1',
+        sourceRole: 'subagent',
+        originSessionId: 'sess-child-1',
+      },
+    })
   })
 
   it('turns each tool call into a tool message paired with its separate result', () => {

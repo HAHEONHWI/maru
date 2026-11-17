@@ -6,6 +6,7 @@ import {
 } from '../shared/agent-appearance'
 import { ASSISTANT_CHANNELS, type AssistantApi, type AssistantPush } from '../shared/assistant'
 import { APPROVALS_CHANNELS, type ApprovalsSnapshot } from '../shared/approvals'
+import { APP_MENU_CHANNELS, parseAppMenuAction, type AppMenuApi } from '../shared/app-menu'
 import {
   BROWSER_CHANNELS,
   type BrowserApi,
@@ -24,6 +25,15 @@ import {
   type LocalFileThumbnailResult,
 } from '../shared/local-files'
 import { MEMORY_CHANNELS, type MemoryApi, type MemorySaveInput } from '../shared/memory'
+import {
+  MODEL_ACCOUNTS_CHANNELS,
+  type LoginNextInput,
+  type LoginStartInput,
+  type ModelAccountsApi,
+  type ProbeInput,
+  type RemoveAccountInput,
+  type SetApiKeyInput,
+} from '../shared/model-accounts'
 import { CLEANUP_CHANNEL, type CleanupApi } from '../shared/cleanup'
 import { RUNS_CHANNEL, type RunsApi, type SessionKey } from '../shared/runs'
 import { UPDATER_CHANNELS, type UpdaterApi, type UpdaterSnapshot } from '../shared/updater'
@@ -93,6 +103,7 @@ const assistant: AssistantApi = {
     ipcRenderer.invoke(ASSISTANT_CHANNELS.updateRoutineSchedule, id, schedule),
   runRoutine: (id) => ipcRenderer.invoke(ASSISTANT_CHANNELS.runRoutine, id),
   openRoutineSession: (id) => ipcRenderer.invoke(ASSISTANT_CHANNELS.openRoutineSession, id),
+  deleteAgent: (agentId) => ipcRenderer.invoke(ASSISTANT_CHANNELS.deleteAgent, agentId),
   requestScopeUpgrade: () => ipcRenderer.invoke(ASSISTANT_CHANNELS.requestScopeUpgrade),
   subscribe: (listener) => {
     const handler = (_event: IpcRendererEvent, push: AssistantPush) => listener(push)
@@ -121,6 +132,19 @@ const connection: ConnectionApi = {
 const memory: MemoryApi = {
   load: (agentId) => ipcRenderer.invoke(MEMORY_CHANNELS.load, agentId),
   save: (input: MemorySaveInput) => ipcRenderer.invoke(MEMORY_CHANNELS.save, input),
+}
+
+const modelAccounts: ModelAccountsApi = {
+  list: (agentId) => ipcRenderer.invoke(MODEL_ACCOUNTS_CHANNELS.list, agentId ?? null),
+  setApiKey: (input: SetApiKeyInput) =>
+    ipcRenderer.invoke(MODEL_ACCOUNTS_CHANNELS.setApiKey, input),
+  probe: (input: ProbeInput) => ipcRenderer.invoke(MODEL_ACCOUNTS_CHANNELS.probe, input),
+  remove: (input: RemoveAccountInput) => ipcRenderer.invoke(MODEL_ACCOUNTS_CHANNELS.remove, input),
+  loginStart: (input: LoginStartInput) =>
+    ipcRenderer.invoke(MODEL_ACCOUNTS_CHANNELS.loginStart, input),
+  loginNext: (input: LoginNextInput) =>
+    ipcRenderer.invoke(MODEL_ACCOUNTS_CHANNELS.loginNext, input),
+  loginCancel: (sessionId) => ipcRenderer.invoke(MODEL_ACCOUNTS_CHANNELS.loginCancel, sessionId),
 }
 
 const agentAppearance: AgentAppearanceApi = {
@@ -192,6 +216,19 @@ const browser: BrowserApi = {
   onAppShortcut: (listener) => listen<BrowserAppShortcut>(BROWSER_CHANNELS.appShortcut, listener),
 }
 
+const appMenu: AppMenuApi = {
+  onAction: (listener) => {
+    const forward = (_event: IpcRendererEvent, raw: unknown) => {
+      const action = parseAppMenuAction(raw)
+      if (action) listener(action)
+    }
+    ipcRenderer.on(APP_MENU_CHANNELS.action, forward)
+    return () => {
+      ipcRenderer.removeListener(APP_MENU_CHANNELS.action, forward)
+    }
+  },
+}
+
 const localFiles: LocalFilesApi = {
   open: (path) =>
     ipcRenderer.invoke(LOCAL_FILE_CHANNELS.open, path) as Promise<LocalFileOpenResult>,
@@ -232,11 +269,13 @@ const bridge: MaruBridge = {
   assistant,
   connection,
   memory,
+  modelAccounts,
   agentAppearance,
   cleanup,
   workspaceLayout,
   paneWindows,
   browser,
+  appMenu,
   localFiles,
   updater,
   approvals: {

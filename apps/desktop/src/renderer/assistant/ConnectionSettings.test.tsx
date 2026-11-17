@@ -83,6 +83,7 @@ function disconnectedAssistant(
     setRoutineEnabled: vi.fn(async () => ({ ok: true as const })),
     updateRoutineSchedule: vi.fn(async () => ({ ok: true as const })),
     runRoutine: vi.fn(async () => ({ ok: true as const })),
+    deleteAgent: vi.fn(async () => ({ ok: false as const, error: 'unavailable' })),
     openRoutineSession: vi.fn(async () => ({ ok: false as const, error: 'No session yet' })),
     requestScopeUpgrade: vi.fn(async () => undefined),
     subscribe: vi.fn(() => () => undefined),
