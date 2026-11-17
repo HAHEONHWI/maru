@@ -9,7 +9,7 @@ import {
   type MemorySaveInput,
   type MemoryType,
 } from '../../shared/memory'
-import { dismissWorkerLocally } from './jobs
+import { dismissWorkerLocally } from './jobs'
 import { MODEL_ACCOUNTS_CHANNELS } from '../../shared/model-accounts'
 import type { ConnectionConfig } from '../connection/config'
 import type { DeviceRegistry } from '../connection/device'
