@@ -125,6 +125,7 @@ describe('MemoryPanel', () => {
       access: { canWrite: false, reason },
     }
     const memory: MemoryApi = {
+      ...createFakeMemory(),
       load: vi.fn(async () => snapshot),
       save: vi.fn(async () => ({ ok: false as const, code: 'forbidden' as const, reason })),
     }
@@ -142,6 +143,7 @@ describe('MemoryPanel', () => {
     const loaded = await createFakeMemory().load('chief')
     if ('error' in loaded) throw new Error(loaded.error)
     const memory: MemoryApi = {
+      ...createFakeMemory(),
       load: vi.fn(async () => loaded),
       save: vi.fn(async () => ({
         ok: false as const,

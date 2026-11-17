@@ -1,6 +1,6 @@
 # 0020. Per-bot memory and artifacts folders
 
-- Status: draft
+- Status: draft (phase 2 layout/bridge in progress on stacked PRs)
 - Milestone: M2 (Desktop workspace)
 - Issue: #212
 - Related: [PRODUCT.md](../PRODUCT.md) §4 / §12.4, [DESIGN.md](../../DESIGN.md), specs [0003](0003-approvals-and-safety.md)·[0004](0004-memory-and-profile.md)·[0005](0005-background-runs.md)·[0018](0018-agent-first-conversations.md), OpenClaw docs (memory, agent workspace, memory search, dreaming, compaction)
@@ -174,7 +174,7 @@ Events stay free of secrets and personal payloads (same privacy rule as AGENTS.m
 | Phase | Ships | Base |
 | --- | --- | --- |
 | 1 (this PR) | Spec 0020 + 0004 update + Gateway gaps | `main` |
-| 2 | Folder mapping helpers, non-destructive migration, per-turn budget + warnings, bridge/IPC list·read·write·delete-by-type via `agents.files.*` | phase 1 |
+| 2 | Folder mapping helpers (`shared/memory-layout.ts`), non-destructive migration, per-turn budget + warnings, bridge/IPC list·read·write·delete-by-type via `agents.files.*` (clear = overwrite empty; true unlink still a gap) | phase 1 |
 | 3 | Settings → Memory page (tabs, delete, export, retention, History/undo) + DESIGN.md | phase 2 |
 | 4 | Background cleanup scheduler + speaks-up events with action buttons | phase 3 |
 
