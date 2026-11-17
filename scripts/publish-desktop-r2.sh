@@ -56,6 +56,7 @@ case "${PLATFORM}" in
     upload "${STABLE_DIR}/Maru-mac-arm64.dmg"
     upload "${STABLE_DIR}/Maru-mac-arm64.dmg.sha256"
     upload "${RELEASE_DIR}/latest-mac.yml"
+    if [ -f "${RELEASE_DIR}/dev-mac.yml" ]; then upload "${RELEASE_DIR}/dev-mac.yml"; fi
     for f in "${RELEASE_DIR}"/*.zip "${RELEASE_DIR}"/*.blockmap; do
       upload "${f}"
     done
@@ -67,6 +68,7 @@ case "${PLATFORM}" in
     upload "${STABLE_DIR}/Maru-linux-x86_64.AppImage"
     upload "${STABLE_DIR}/Maru-linux-x86_64.AppImage.sha256"
     upload "${RELEASE_DIR}/latest-linux.yml"
+    if [ -f "${RELEASE_DIR}/dev-linux.yml" ]; then upload "${RELEASE_DIR}/dev-linux.yml"; fi
     # Versioned AppImage name (and blockmap) so latest-linux.yml paths resolve.
     for f in "${RELEASE_DIR}"/*.AppImage "${RELEASE_DIR}"/*.blockmap; do
       upload "${f}"
