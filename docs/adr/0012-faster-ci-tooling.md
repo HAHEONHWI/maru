@@ -12,7 +12,8 @@ CI already runs lint, typecheck, test, and build in parallel (~1m33s wall). The 
 
 1. **Typecheck:** `bun check` via the `bun` npm package (Bun 1.4.4+). It reads the same `tsconfig*.json` files and reports the same `TSxxxx` diagnostics as `tsc --noEmit` for the cases we verified. `typescript` stays for emit (`tsc -p tsconfig.build.json`, electron-vite).
 2. **Lint:** Oxlint (with `oxlint-tsgolint` for type-aware rules in packages that used `strictTypeChecked`). Categories `correctness`, `suspicious`, and `perf` are errors. Prettier stays for desktop formatting (`prettier --check`). ESLint packages and configs are removed; unsupported ESLint rules are listed below.
-3. **Tests:** Root Vitest workspace with `vitest-shard-balancer` (`DurationSequencer` + `TimingsReporter`). Timings live in `.vitest-timings.json` and are refreshed on pushes to `main` / release tags via blob reports + `--merge-reports`. Pull requests run `vitest --changed` against the merge base; main and tags run the full suite in timed shards.
+3. **Tests:** Root Vitest workspace with `vitest-shard-balancer` (`DurationSequencer` + `TimingsReporter`). Timings live in `.vitest-timings.json` (committed seed + Actions cache refresh on `main` / `v*` pushes via blob reports + `--merge-reports`). **Both PRs and pushes use three duration-balanced shards** with no serial `test-plan` job — shards restore timings from cache (or the committed seed) in parallel. Pull requests add `vitest --changed` against the merge base (a config-wide PR can still select nearly the whole suite — then sharding still caps wall time). Pushes to `main` / tags run the full suite in those shards and refresh timings via `test-merge`.
+4. **CI install cost:** `.github/actions/setup-npm` restores `node_modules` from Actions cache keyed on `package-lock.json` (Bun’s npm package lives there — no separate Bun install). Lint caches shellcheck + actionlint binaries under `~/.local/bin`.
 
 ## bun check vs `tsc` gaps
 
@@ -60,3 +61,4 @@ Migrated from prior ESLint flat configs with `@oxlint/migrate --type-aware --wit
 - Root `devDependencies` include `bun`, `oxlint`, `oxlint-tsgolint`, `vitest`, `vitest-shard-balancer`, `vite`.
 - ADR 0003’s “ESLint 9 + typescript-eslint” quality-tools line is superseded for lint; TypeScript 6.0.x remains for emit and editor emit paths.
 - CI keeps parallel `lint` / `typecheck` / `test` / `build` jobs and the aggregate `check` job from #155.
+- First CI run after a lockfile change pays a cold `node_modules` cache; later PRs reuse it. Typical app-only PRs stay well under the pre-change ~93s wall; lockfile-wide PRs rely on sharding + cache rather than `--changed` alone.
