@@ -17,6 +17,7 @@ import {
   type BrowserOpenUrlEvent,
 } from '../shared/browser'
 import type { MaruBridge } from '../shared/bridge'
+import { WINDOW_MATERIAL_CHANNEL } from '../shared/window-material'
 import { CONNECTION_CHANNELS, type ConnectionApi, type ConnectionView } from '../shared/connection'
 import {
   LOCAL_FILE_CHANNELS,
@@ -278,6 +279,8 @@ const bridge: MaruBridge = {
   appMenu,
   localFiles,
   updater,
+  setWindowMaterial: (material, theme) =>
+    ipcRenderer.invoke(WINDOW_MATERIAL_CHANNEL, material, theme),
   approvals: {
     snapshot: () => ipcRenderer.invoke(APPROVALS_CHANNELS.snapshot),
     onChange: (listener) => {

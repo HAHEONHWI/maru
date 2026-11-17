@@ -1,19 +1,31 @@
 import { isPermissionMode, NO_OVERRIDES, type SessionSettings } from '../../shared/session-settings'
+import { isWindowMaterial, type WindowMaterial } from '../../shared/window-material'
+
+export type { WindowMaterial }
 
 export type ThemePreference = 'system' | 'light' | 'dark'
 
-export type Appearance = { theme: ThemePreference; accent: string }
+export type Appearance = { theme: ThemePreference; accent: string; material: WindowMaterial }
 
+/** Aside-style profile swatches, in that order. Blue stays the default. */
 export const ACCENTS = [
-  { name: 'Blue', value: '#4c8dff' },
-  { name: 'Neutral', value: '#a1a1a1' },
-  { name: 'Violet', value: '#9b7bff' },
+  { name: 'White', value: '#f4f4f5' },
+  { name: 'Red', value: '#ff5d5d' },
+  { name: 'Orange', value: '#ff9f43' },
+  { name: 'Yellow', value: '#f5c14a' },
   { name: 'Green', value: '#3fbf7f' },
-  { name: 'Amber', value: '#e9a23b' },
-  { name: 'Rose', value: '#f06292' },
+  { name: 'Blue', value: '#4c8dff' },
+  { name: 'Purple', value: '#9b7bff' },
+  { name: 'Pink', value: '#f06292' },
 ] as const
 
-const DEFAULT_APPEARANCE: Appearance = { theme: 'system', accent: ACCENTS[0].value }
+const DEFAULT_ACCENT = '#4c8dff'
+
+const DEFAULT_APPEARANCE: Appearance = {
+  theme: 'system',
+  accent: DEFAULT_ACCENT,
+  material: 'solid',
+}
 
 const STORAGE_KEY = 'maru.appearance'
 const HEX = /^#[0-9a-f]{6}$/i
@@ -27,10 +39,11 @@ function parseAppearance(raw: string | null): Appearance {
   if (!raw) return DEFAULT_APPEARANCE
   const value: unknown = JSON.parse(raw)
   if (typeof value !== 'object' || value === null) return DEFAULT_APPEARANCE
-  const { theme, accent } = value as Record<string, unknown>
+  const { theme, accent, material } = value as Record<string, unknown>
   return {
     theme: theme === 'light' || theme === 'dark' || theme === 'system' ? theme : 'system',
     accent: typeof accent === 'string' && isHexColor(accent) ? accent : DEFAULT_APPEARANCE.accent,
+    material: isWindowMaterial(material) ? material : 'solid',
   }
 }
 
@@ -67,12 +80,17 @@ function apply(appearance: Appearance): void {
   const root = document.documentElement
   const theme =
     appearance.theme === 'system' ? (prefersDark() ? 'dark' : 'light') : appearance.theme
+  const ink = contrastOn(appearance.accent)
   root.dataset['theme'] = theme
+  root.dataset['material'] = appearance.material
+  root.dataset['accentInk'] = ink === 'var(--ink-dark)' ? 'dark' : 'light'
   root.style.setProperty('--accent', appearance.accent)
-  root.style.setProperty('--on-accent', contrastOn(appearance.accent))
+  root.style.setProperty('--on-accent', ink)
+  void window.maru?.setWindowMaterial(appearance.material, theme)
 }
 
 let current: Appearance | null = null
+let stopThemeWatch: (() => void) | null = null
 const listeners = new Set<() => void>()
 
 export const appearanceStore = {
@@ -92,10 +110,16 @@ export const appearanceStore = {
   },
   start(): () => void {
     apply(appearanceStore.get())
+    stopThemeWatch?.()
     const query = window.matchMedia?.(DARK_QUERY)
     const onChange = () => apply(appearanceStore.get())
     query?.addEventListener('change', onChange)
-    return () => query?.removeEventListener('change', onChange)
+    const stop = () => query?.removeEventListener('change', onChange)
+    stopThemeWatch = stop
+    return () => {
+      stop()
+      if (stopThemeWatch === stop) stopThemeWatch = null
+    }
   },
 }
 
