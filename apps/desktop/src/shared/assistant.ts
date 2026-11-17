@@ -170,7 +170,8 @@ export type ReplyRef = { id: string; text: string; sender: string | null }
 
 /**
  * OpenClaw input provenance on a transcript user message. Scheduler and heartbeat
- * turns use `kind: "internal_system"` with a cron/heartbeat `sourceTool`.
+ * turns use `kind: "internal_system"` with a cron/heartbeat `sourceTool`. Routed
+ * inter-session prompts use `kind: "inter_session"` (optionally with `sourceRole`).
  */
 export type MessageProvenance = {
   kind: string
@@ -180,6 +181,9 @@ export type MessageProvenance = {
   runId?: string
   sourceSessionKey?: string
   sourceChannel?: string
+  originSessionId?: string
+  /** Present when the sender is a child subagent coordinating with its parent. */
+  sourceRole?: 'subagent'
 }
 
 export type Message = {
@@ -194,8 +198,9 @@ export type Message = {
   /** Gateway input provenance when the transcript entry carries it. */
   provenance?: MessageProvenance
   /**
-   * Gateway `display: false` hides host-generated execution inputs from chat UIs.
-   * Omitted means visible.
+   * Gateway `display: false` marks host-generated execution inputs. Maru shows
+   * those as compact system events instead of user bubbles. Omitted means a
+   * normal visible message.
    */
   display?: boolean
 }

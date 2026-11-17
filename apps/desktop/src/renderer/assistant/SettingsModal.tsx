@@ -15,6 +15,7 @@ import { ChatDefaults } from './ChatDefaults'
 import { ConnectionSettings } from './ConnectionSettings'
 import type { ConnectionApi } from '../../shared/connection'
 import { useAssistantState } from './context'
+import { ModelAccountsSettings } from './ModelAccountsSettings'
 import { ScheduleEditorInline } from './ScheduleEditor'
 import { UpdateSettings } from './UpdateSettings'
 import { Group, IconButton, Row } from './ui'
@@ -28,10 +29,11 @@ const THEMES: { id: ThemePreference; label: string }[] = [
 const SECTIONS: {
   id: SettingsSection
   label: string
-  icon: 'settings' | 'globe' | 'clock' | 'terminal' | 'tool' | 'usage'
+  icon: 'settings' | 'globe' | 'bolt' | 'clock' | 'terminal' | 'tool' | 'usage'
 }[] = [
   { id: 'general', label: 'General', icon: 'settings' },
   { id: 'connection', label: 'Connection', icon: 'globe' },
+  { id: 'models', label: 'Models & accounts', icon: 'bolt' },
   { id: 'briefings', label: 'Briefings', icon: 'clock' },
   { id: 'workspaces', label: 'Workspaces', icon: 'terminal' },
   { id: 'cleanup', label: 'Cleanup', icon: 'tool' },
@@ -266,6 +268,7 @@ export function SettingsModal({ section, versions, connection, onSectionChange, 
                   </header>
                   {candidate.id === 'general' && <General versions={versions} />}
                   {candidate.id === 'connection' && <ConnectionSettings api={connection} />}
+                  {candidate.id === 'models' && <ModelAccountsSettings />}
                   {candidate.id === 'briefings' && <BriefingsSettings />}
                   {candidate.id === 'workspaces' && <WorkspacesSettings />}
                   {candidate.id === 'cleanup' && <CleanupSettings />}

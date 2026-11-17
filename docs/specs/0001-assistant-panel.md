@@ -65,6 +65,7 @@ OpenClaw multi-agent(에이전트마다 workspace, `AGENTS.md`, 세션 저장소
 - 오른쪽(접기 가능): Activity·Library·Subagents 탭(M2 레일은 스펙 0013). Activity에는 실행 중·최근 실행과 서브에이전트, 대기 중 승인, 다음 루틴 실행 시각이 있고, Library에는 대화에 오간 파일이, Subagents에는 열린 대화의 서브에이전트가 있어요.
 - 스트리밍 중에는 도구 진행 상황(progress draft)을 한 줄로 보여 주고, 최종 답이 오면 바꿔요.
 - Gateway `message` 도구로 “이 대화에 보낸” 답(transcript의 `provider: openclaw` / `model: delivery-mirror`, 또는 routeless `message(action=send)` + source-reply)은 일반 비서 말풍선으로 보여 줘요. 같은 턴의 동일 텍스트는 한 번만 그리고, `NO_REPLY` · `HEARTBEAT_OK` · `Visible reply sent.` 같은 제어 토큰은 숨겨요. (이슈 #173)
+- OpenClaw가 사용자 역할로 넣는 내부 통지(비동기 명령 완료, 루틴·하트비트 wake, inter-session 메시지, 서브에이전트 완료, CLI resume 전문)는 사용자 말풍선이 아니라 접을 수 있는 시스템 이벤트 한 줄로 보여 줘요. `provenance`·`display: false`를 먼저 보고, 없으면 안정적인 텍스트 마커만 폴백해요. 다른 봇·세션에서 온 메시지는 보낸 봇 이름·아바타를 보여 줘요. (이슈 #190)
 
 ### 작업 과정과 서브에이전트
 

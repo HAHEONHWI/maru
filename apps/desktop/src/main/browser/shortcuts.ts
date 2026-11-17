@@ -54,6 +54,8 @@ export function matchBrowserAppShortcut(
 
   if (!input.shift) {
     if (key === 'k' || code === 'KeyK') return 'palette'
+    // Ctrl+T opens a new tab (#191); other letter pane keys stay on Ctrl+Shift.
+    if (key === 't' || code === 'KeyT') return 'new-tab'
     return botSlot(key, code)
   }
 
@@ -62,6 +64,7 @@ export function matchBrowserAppShortcut(
 
 function simpleMac(key: string, code: string): BrowserAppShortcut | null {
   if (key === 'k' || code === 'KeyK') return 'palette'
+  if (key === 't' || code === 'KeyT') return 'new-tab'
   if (key === 'w' || code === 'KeyW') return 'close-pane'
   if (key === 'l' || code === 'KeyL') return 'address'
   if (key === 'r' || code === 'KeyR') return 'reload'

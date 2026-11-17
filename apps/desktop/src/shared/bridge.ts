@@ -1,4 +1,5 @@
 import type { AgentAppearanceApi } from './agent-appearance'
+import type { AppMenuApi } from './app-menu'
 import type { BrowserApi } from './browser'
 import type { CleanupApi } from './cleanup'
 import type { RunsApi } from './runs'
@@ -7,6 +8,7 @@ import type { ApprovalsApi } from './approvals'
 import type { ConnectionApi } from './connection'
 import type { LocalFilesApi } from './local-files'
 import type { MemoryApi } from './memory'
+import type { ModelAccountsApi } from './model-accounts'
 import type { PaneWindowsApi } from './pane-windows'
 import type { UpdaterApi } from './updater'
 import type { WorkspaceLayoutApi } from './workspace-layout'
@@ -23,11 +25,13 @@ export interface MaruBridge {
   readonly approvals: ApprovalsApi
   readonly connection: ConnectionApi
   readonly memory: MemoryApi
+  readonly modelAccounts: ModelAccountsApi
   readonly agentAppearance: AgentAppearanceApi
   readonly cleanup: CleanupApi
   readonly workspaceLayout: WorkspaceLayoutApi
   readonly paneWindows: PaneWindowsApi
   readonly browser: BrowserApi
+  readonly appMenu: AppMenuApi
   readonly localFiles: LocalFilesApi
   readonly updater: UpdaterApi
 }

@@ -14,7 +14,7 @@ import { selectAgents, selectBriefingUnread } from './store'
 import { Hint } from './ui'
 
 export type SettingsSection =
-  'general' | 'connection' | 'briefings' | 'workspaces' | 'cleanup' | 'usage'
+  'general' | 'connection' | 'models' | 'briefings' | 'workspaces' | 'cleanup' | 'usage'
 
 type Props = {
   collapsed: boolean

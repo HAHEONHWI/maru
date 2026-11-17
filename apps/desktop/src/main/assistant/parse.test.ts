@@ -333,6 +333,39 @@ describe('parseHistory', () => {
     expect(messages[1]).toMatchObject({ id: 'cron-a1', text: 'NO_REPLY' })
   })
 
+  it('keeps inter_session provenance including sourceRole=subagent', () => {
+    const messages = parseHistory({
+      messages: [
+        {
+          role: 'user',
+          content: 'child finished',
+          timestamp: 1,
+          display: false,
+          provenance: {
+            kind: 'inter_session',
+            sourceTool: 'subagent_announce',
+            sourceSessionKey: 'agent:chief:subagent:worker-1',
+            sourceRole: 'subagent',
+            originSessionId: 'sess-child-1',
+          },
+          __openclaw: { id: 'sub-u1' },
+        },
+      ],
+    })
+    expect(messages[0]).toMatchObject({
+      id: 'sub-u1',
+      role: 'user',
+      display: false,
+      provenance: {
+        kind: 'inter_session',
+        sourceTool: 'subagent_announce',
+        sourceSessionKey: 'agent:chief:subagent:worker-1',
+        sourceRole: 'subagent',
+        originSessionId: 'sess-child-1',
+      },
+    })
+  })
+
   it('turns each tool call into a tool message paired with its separate result', () => {
     const messages = parseHistory({
       messages: [

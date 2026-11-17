@@ -11,6 +11,7 @@ import type { Run } from '../../shared/assistant'
 import { BriefingCard, BriefingQuietLine } from './BriefingCard'
 import type { BriefingFeedItem } from './briefingFeed'
 import { Bubble } from './MessageBubble'
+import { SystemEvent } from './SystemEvent'
 import { ThreadContext, type MessageActions, type ThreadServices } from './thread-context'
 import type { TimelineItem } from './timeline'
 import { WorkTrace } from './WorkTrace'
@@ -65,6 +66,8 @@ function Item({
       )
     case 'system-line':
       return <p className="system-line">{item.message.text}</p>
+    case 'system-event':
+      return <SystemEvent event={item.event} />
     case 'bubble':
       return (
         <Bubble
