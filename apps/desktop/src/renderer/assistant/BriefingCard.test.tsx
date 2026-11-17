@@ -57,7 +57,7 @@ describe('BriefingCard', () => {
 
     expect(screen.getByText('Morning briefing')).toBeTruthy()
     expect(screen.getByText('Two meetings today.')).toBeTruthy()
-    fireEvent.click(screen.getByRole('button', { name: 'Ask about this briefing' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Ask about this' }))
     expect(reply).toHaveBeenCalledWith(output)
   })
 })

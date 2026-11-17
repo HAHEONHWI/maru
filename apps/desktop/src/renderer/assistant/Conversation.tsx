@@ -9,23 +9,18 @@ import { useChatControls } from './useChatControls'
 import { PAIRING_TITLE, scopeUpgradeSummary, statusSummary } from './connection'
 import { ProblemDetail } from './ProblemDetail'
 import { useAssistant, useAssistantState, useNow } from './context'
-import { formatAge } from './format'
 import { Icon } from './icons'
 import { MessageQueue } from './MessageQueue'
 import { messageQueueStore } from './messageQueueModel'
 import type { MessageActions } from './thread-context'
 import { excerpt, messageTargets, replyRef } from './messages'
 import {
-  isSessionUnread,
   openSessionKey,
   selectActiveRun,
-  selectBriefingSessions,
   selectCurrentAgent,
   selectRunningSubagentCount,
-  selectBriefingFeed,
   selectTimeline,
   selectTranscript,
-  type AssistantState,
   type ComposeIntent,
   type SendOptions,
 } from './store'
@@ -114,58 +109,6 @@ function ConnectEmptyState({
       >
         Open Connection settings
       </button>
-    </div>
-  )
-}
-
-function BriefingInbox({ state, now }: { state: AssistantState; now: number }) {
-  const { store } = useAssistant()
-  const sessions = selectBriefingSessions(state)
-  const agents = new Map(state.index.agents.map((agent) => [agent.id, agent]))
-  return (
-    <div className="page-scroll">
-      <div className="inbox">
-        <header className="inbox-header">
-          <h1 className="page-title">Briefings</h1>
-          <p className="page-subtitle">Scheduled briefings and alerts from your agents.</p>
-        </header>
-        {sessions.length === 0 ? (
-          <p className="empty-note">No briefings yet.</p>
-        ) : (
-          <ul className="inbox-list">
-            {sessions.map((session) => {
-              const agent = agents.get(session.agentId)
-              const unread = isSessionUnread(state, session)
-              return (
-                <li key={session.key}>
-                  <button
-                    type="button"
-                    className="inbox-card"
-                    data-unread={unread || undefined}
-                    onClick={() =>
-                      store.dispatch({ type: 'select-session', sessionKey: session.key })
-                    }
-                  >
-                    <AgentAvatar
-                      id={session.agentId}
-                      name={agent?.name ?? session.agentId}
-                      size="md"
-                    />
-                    <span className="inbox-card-text">
-                      <span className="inbox-card-head">
-                        <span className="inbox-card-title">{session.title}</span>
-                        {unread && <span className="unread-dot" aria-label="Unread" />}
-                        <span className="inbox-card-age">{formatAge(session.updatedAt, now)}</span>
-                      </span>
-                      <span className="inbox-card-preview">{session.preview}</span>
-                    </span>
-                  </button>
-                </li>
-              )
-            })}
-          </ul>
-        )}
-      </div>
     </div>
   )
 }
@@ -263,16 +206,12 @@ export function Conversation({ onOpenConnection }: { onOpenConnection(): void })
   const agent = selectCurrentAgent(state)
   const agentName = useResolvedAppearance(agent?.id ?? '', agent?.name ?? '').displayName
   const transcript = selectTranscript(state)
-  const briefingSession = view?.kind === 'briefings' && view.session !== null
-  const items = useMemo(
-    () => (briefingSession ? selectBriefingFeed(state, now) : selectTimeline(state, now)),
-    [state, now, briefingSession],
-  )
+  const routinesOnly = view?.kind === 'briefings'
+  const items = useMemo(() => selectTimeline(state, now), [state, now])
   const openKey = openSessionKey(state)
   const running = selectActiveRun(state, openKey) !== null
   const runningSubagents = selectRunningSubagentCount(state, openKey)
-  const inbox = view?.kind === 'briefings' && view.session === null
-  const showComposer = view !== null && !inbox
+  const showComposer = view !== null
   const connected = state.index.connection.kind === 'connected'
   const compose = state.compose?.sessionKey === openKey ? state.compose : null
   const messages = transcript?.status === 'ready' ? transcript.messages : null
@@ -343,16 +282,26 @@ export function Conversation({ onOpenConnection }: { onOpenConnection(): void })
           : 'Connecting to the Gateway…'}
       </div>
     )
-  } else if (inbox) {
-    body = <BriefingInbox state={state} now={now} />
   } else if (!view.session || (transcript?.status === 'ready' && items.length === 0)) {
-    body = <NewChat agent={agent} />
+    body =
+      routinesOnly && transcript?.status === 'ready' ? (
+        <div className="new-chat">
+          <Icon name="inbox" size={28} />
+          <h2 className="page-title">No routine results yet</h2>
+          <p className="page-subtitle">
+            Scheduled runs for this bot appear here as cards. Ordinary chat stays in the full
+            conversation.
+          </p>
+        </div>
+      ) : (
+        <NewChat agent={agent} />
+      )
   } else if (transcript?.status === 'ready') {
     body = (
       <Thread
-        key={view.session.key}
+        key={`${view.session.key}:${routinesOnly ? 'routines' : 'all'}`}
         items={items}
-        label={briefingSession ? 'Briefings' : 'Conversation'}
+        label={routinesOnly ? 'Routines only' : 'Conversation'}
         actions={actions}
       />
     )
@@ -409,47 +358,26 @@ export function Conversation({ onOpenConnection }: { onOpenConnection(): void })
               }}
             />
           )}
-          {briefingSession ? (
-            <Composer
-              key={conversationId}
-              ref={composer}
-              placeholder="Ask a follow-up about this briefing"
-              running={running}
-              disabled={!connected}
-              onSend={(text, files) => {
-                if (running && openKey) {
-                  messageQueueStore.enqueue(openKey, text, files)
-                  return
-                }
-                void store.send(text, files, undefined, sendOptions(compose))
-              }}
-              onAbort={() => void store.abort()}
-              intent={composerIntent(compose)}
-              onCancelIntent={() => store.dispatch({ type: 'compose', intent: null })}
-              onEditLast={targets.editable ? editLast : undefined}
-            />
-          ) : (
-            <ChatComposer
-              key={conversationId}
-              ref={composer}
-              agent={agent}
-              sessionKey={view.session?.kind === 'existing' ? view.session.key : null}
-              connection={state.index.connection}
-              running={running}
-              disabled={!connected}
-              onSend={(text, files, newSession) => {
-                if (running && openKey) {
-                  messageQueueStore.enqueue(openKey, text, files)
-                  return
-                }
-                void store.send(text, files, undefined, { ...sendOptions(compose), newSession })
-              }}
-              onAbort={() => void store.abort()}
-              intent={composerIntent(compose)}
-              onCancelIntent={() => store.dispatch({ type: 'compose', intent: null })}
-              onEditLast={targets.editable ? editLast : undefined}
-            />
-          )}
+          <ChatComposer
+            key={conversationId}
+            ref={composer}
+            agent={agent}
+            sessionKey={view.session?.kind === 'existing' ? view.session.key : null}
+            connection={state.index.connection}
+            running={running}
+            disabled={!connected}
+            onSend={(text, files, newSession) => {
+              if (running && openKey) {
+                messageQueueStore.enqueue(openKey, text, files)
+                return
+              }
+              void store.send(text, files, undefined, { ...sendOptions(compose), newSession })
+            }}
+            onAbort={() => void store.abort()}
+            intent={composerIntent(compose)}
+            onCancelIntent={() => store.dispatch({ type: 'compose', intent: null })}
+            onEditLast={targets.editable ? editLast : undefined}
+          />
         </div>
       )}
       {dragging && (

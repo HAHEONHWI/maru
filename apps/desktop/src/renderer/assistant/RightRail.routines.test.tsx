@@ -156,7 +156,7 @@ describe('Upcoming routines', () => {
     await waitFor(() => expect(runRoutine).toHaveBeenCalledWith('r-morning'))
   })
 
-  it('opens the routine session from the row', async () => {
+  it('opens the bot main conversation for a routine row (spec 0018)', async () => {
     const openRoutineSession = vi.fn(async () => ({ ok: true as const, sessionKey: CRON }))
     const openSession = vi.fn(async () => [] as Message[])
     await renderPanel(stubApi({ openRoutineSession, openSession }))
@@ -168,7 +168,7 @@ describe('Upcoming routines', () => {
     expect(open).toBeTruthy()
     fireEvent.click(open as HTMLElement)
     await waitFor(() => expect(openRoutineSession).toHaveBeenCalledWith('r-morning'))
-    await waitFor(() => expect(openSession).toHaveBeenCalledWith(CRON))
+    await waitFor(() => expect(openSession).toHaveBeenCalledWith(MAIN))
   })
 
   it('edits the schedule and rolls back the label when the Gateway denies the update', async () => {

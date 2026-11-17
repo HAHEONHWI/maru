@@ -25,6 +25,7 @@ import type {
   SessionSettings,
   SettingsPatch,
 } from '../../shared/session-settings'
+import { PERMISSION_COPY } from '../../shared/session-settings'
 import { isImageFile, mimeTypeOfFile } from './attachmentModel'
 import { promptFor, quoteMarkdown, truncateAt } from './messages'
 import {
@@ -38,7 +39,16 @@ import {
   type ReactionView,
   type SessionReactions,
 } from './reactions'
-import { buildBriefingFeed, type BriefingFeedItem } from './briefingFeed'
+import {
+  agentRoutineSessions,
+  diffRoutineEvents,
+  filterRoutinesOnly,
+  mergeConversationFeed,
+  routineRunsFromSession,
+  settingsChangeEvent,
+  type ConversationItem,
+  type LocalSystemEvent,
+} from './conversationFeed'
 import {
   buildTimeline,
   firstUnreadId,
@@ -57,10 +67,13 @@ export type UnreadMark =
 export type OpenSession =
   { kind: 'existing'; key: string; unread: UnreadMark } | { kind: 'draft'; key: string }
 
-/** A null session is a new, empty chat (agent) or the inbox list (briefings). */
+/**
+ * A null agent session is a new empty chat. Briefings is the same bot main
+ * conversation with a routines-only filter (spec 0018 phase 2).
+ */
 export type View =
   | { kind: 'agent'; agentId: string; session: OpenSession | null }
-  | { kind: 'briefings'; session: OpenSession | null }
+  | { kind: 'briefings'; agentId: string; session: OpenSession }
 
 export type RailTab = 'activity' | 'runs' | 'memory'
 
@@ -98,6 +111,13 @@ export type AssistantState = {
    * Local only; not a Gateway session.
    */
   topicDividers: Record<string, number[]>
+  /**
+   * Maru-side system events (routine lifecycle, settings changes) merged into
+   * each bot's main conversation. Not written to the Gateway transcript.
+   */
+  localEvents: LocalSystemEvent[]
+  /** Bumps when appending local events so ids stay unique in-session. */
+  localEventSeq: number
 }
 
 export type LocalEvent =
@@ -120,10 +140,13 @@ export type LocalEvent =
   | { type: 'compose'; intent: ComposeIntent | null }
   /** Drops a message and everything after it, mirroring `sessions.rewind`. */
   | { type: 'truncate'; sessionKey: string; messageId: string }
+  /** Appends Maru-side system events into the conversation merge. */
+  | { type: 'local-events'; events: LocalSystemEvent[] }
 
 export type StoreEvent = AssistantPush | LocalEvent
 
 const MAX_FINISHED_RUNS = 50
+const MAX_LOCAL_EVENTS = 200
 
 export const initialState: AssistantState = {
   index: { connection: { kind: 'connecting' }, agents: [], sessions: [], routines: [] },
@@ -138,6 +161,8 @@ export const initialState: AssistantState = {
   reactions: {},
   compose: null,
   topicDividers: {},
+  localEvents: [],
+  localEventSeq: 0,
 }
 
 function byNewest(a: Session, b: Session): number {
@@ -236,13 +261,18 @@ function agentIdFromKey(sessionKey: string): string | null {
   return /^agent:([^:]+):/.exec(sessionKey)?.[1] ?? null
 }
 
+function briefingsView(state: AssistantState, agentId: string): View {
+  return { kind: 'briefings', agentId, session: openMainSession(state, agentId) }
+}
+
 function sessionView(state: AssistantState, sessionKey: string): View | null {
   const session = state.index.sessions.find((candidate) => candidate.key === sessionKey)
+  if (session?.briefing) {
+    // Cron / briefing keys open the bot's main conversation (merged cards), not a separate inbox.
+    return agentView(state, session.agentId)
+  }
   if (session) {
-    const open = openExisting(state, session)
-    return session.briefing
-      ? { kind: 'briefings', session: open }
-      : { kind: 'agent', agentId: session.agentId, session: open }
+    return { kind: 'agent', agentId: session.agentId, session: openExisting(state, session) }
   }
   const agentId = agentIdFromKey(sessionKey)
   if (!agentId) return state.view
@@ -251,6 +281,31 @@ function sessionView(state: AssistantState, sessionKey: string): View | null {
     agentId,
     session: { kind: 'existing', key: sessionKey, unread: { kind: 'none' } },
   }
+}
+
+function appendLocalEvents(
+  state: AssistantState,
+  events: readonly LocalSystemEvent[],
+): AssistantState {
+  if (events.length === 0) return state
+  const localEvents = [...state.localEvents, ...events].slice(-MAX_LOCAL_EVENTS)
+  return { ...state, localEvents }
+}
+
+function withRoutineDiffs(state: AssistantState, nextIndex: AssistantIndex): AssistantState {
+  // Skip the first cron.list snapshot so reconnect does not spam "Routine created".
+  if (state.index.routines.length === 0) {
+    return { ...state, index: nextIndex }
+  }
+  const at = Date.now()
+  const seq = state.localEventSeq + 1
+  const events = diffRoutineEvents(
+    state.index.routines,
+    nextIndex.routines,
+    at,
+    `idx-${String(seq)}`,
+  )
+  return appendLocalEvents({ ...state, index: nextIndex, localEventSeq: seq }, events)
 }
 
 function withLoading(
@@ -315,12 +370,13 @@ function indexWithConnection(state: AssistantState, error: string): AssistantInd
 export function applyPush(state: AssistantState, event: StoreEvent): AssistantState {
   switch (event.type) {
     case 'index': {
-      const next = { ...state, index: event.index }
+      const next = withRoutineDiffs(state, event.index)
       const { view } = next
+      const agentId = view?.kind === 'agent' || view?.kind === 'briefings' ? view.agentId : null
       const stale =
         view !== null &&
         (event.index.agents.length === 0 ||
-          (view.kind === 'agent' && !event.index.agents.some((agent) => agent.id === view.agentId)))
+          (agentId !== null && !event.index.agents.some((agent) => agent.id === agentId)))
       return view && !stale ? next : withView(next, defaultView(next))
     }
     case 'snapshot': {
@@ -375,8 +431,16 @@ export function applyPush(state: AssistantState, event: StoreEvent): AssistantSt
       return withView(state, sessionView(state, event.sessionKey))
     case 'select-agent':
       return withView(state, agentView(state, event.agentId))
-    case 'select-briefings':
-      return withView(state, { kind: 'briefings', session: null })
+    case 'select-briefings': {
+      const agentId =
+        state.view?.kind === 'agent' || state.view?.kind === 'briefings'
+          ? state.view.agentId
+          : (state.index.agents.find((agent) => agent.isDefault)?.id ??
+            state.index.agents[0]?.id ??
+            null)
+      if (!agentId) return state
+      return withView(state, briefingsView(state, agentId))
+    }
     case 'new-chat': {
       const next = withView(state, agentView(state, event.agentId))
       const key = openSessionKey(next)
@@ -389,6 +453,11 @@ export function applyPush(state: AssistantState, event: StoreEvent): AssistantSt
         topicDividers: { ...next.topicDividers, [key]: [...prior, stamp] },
       }
     }
+    case 'local-events':
+      return appendLocalEvents(
+        { ...state, localEventSeq: state.localEventSeq + event.events.length },
+        event.events,
+      )
     case 'rail-open':
       return { ...state, rail: { ...state.rail, open: event.open } }
     case 'rail-tab':
@@ -510,18 +579,19 @@ export function selectBriefingSessions(state: AssistantState): Session[] {
 }
 
 export function selectBriefingUnread(state: AssistantState): number {
-  return selectBriefingSessions(state).filter((session) => isSessionUnread(state, session)).length
+  // Viewing a bot's main (or its routines-only filter) counts its routine cards as seen.
+  const viewingAgent =
+    state.view?.kind === 'agent' || state.view?.kind === 'briefings' ? state.view.agentId : null
+  return selectBriefingSessions(state).filter((session) => {
+    if (viewingAgent && session.agentId === viewingAgent) return false
+    return isSessionUnread(state, session)
+  }).length
 }
 
 export function selectCurrentAgent(state: AssistantState): Agent | null {
   const view = state.view
   if (!view) return null
-  const key = view.session?.key
-  const agentId =
-    view.kind === 'agent'
-      ? view.agentId
-      : state.index.sessions.find((session) => session.key === key)?.agentId
-  return state.index.agents.find((agent) => agent.id === agentId) ?? null
+  return state.index.agents.find((agent) => agent.id === view.agentId) ?? null
 }
 
 export function selectActiveRun(state: AssistantState, sessionKey: string | null): Run | null {
@@ -604,6 +674,38 @@ function timelineFor(
   })
 }
 
+function collectRoutineRuns(state: AssistantState, agentId: string, now: number) {
+  const sessions = agentRoutineSessions(state.index.sessions, state.index.routines, agentId)
+  return sessions.flatMap((session) => {
+    const transcript = state.transcripts[session.key]
+    if (transcript?.status !== 'ready') return []
+    return routineRunsFromSession({
+      messages: transcript.messages,
+      routines: state.index.routines,
+      sessionTitle: session.title,
+      now,
+    })
+  })
+}
+
+function mergedFeedForAgent(
+  state: AssistantState,
+  agentId: string,
+  sessionKey: string,
+  unreadId: string | null,
+  now: number,
+  routinesOnly: boolean,
+): ConversationItem[] {
+  const mainItems = timelineFor(state, sessionKey, unreadId, now)
+  const merged = mergeConversationFeed({
+    mainItems,
+    routineRuns: collectRoutineRuns(state, agentId, now),
+    localEvents: state.localEvents.filter((event) => event.agentId === agentId),
+    now,
+  })
+  return routinesOnly ? filterRoutinesOnly(merged) : merged
+}
+
 export function selectSessionTimeline(
   state: AssistantState,
   sessionKey: string,
@@ -612,37 +714,30 @@ export function selectSessionTimeline(
   return timelineFor(state, sessionKey, null, now)
 }
 
-export function selectTimeline(state: AssistantState, now: number): TimelineItem[] {
-  const session = state.view?.session
-  if (!session) return []
+/** Bot main conversation with routine cards and local system events merged in. */
+export function selectTimeline(state: AssistantState, now: number): ConversationItem[] {
+  const view = state.view
+  const session = view?.session
+  if (!view || !session) return []
   const unreadId =
     session.kind === 'existing' && session.unread.kind === 'at' ? session.unread.messageId : null
-  return timelineFor(state, session.key, unreadId, now)
+  return mergedFeedForAgent(
+    state,
+    view.agentId,
+    session.key,
+    unreadId,
+    now,
+    view.kind === 'briefings',
+  )
 }
 
-/** Briefing sessions render as a feed of run cards instead of a chat transcript. */
-export function selectBriefingFeed(state: AssistantState, now: number): BriefingFeedItem[] {
-  const session = state.view?.session
-  if (!session || state.view?.kind !== 'briefings') return []
-  const sessionKey = session.key
-  const transcript = state.transcripts[sessionKey]
-  const delivered: TimelineEntry[] =
-    transcript?.status === 'ready'
-      ? transcript.messages.map((message) => ({ message, delivery: { state: 'delivered' } }))
-      : []
-  const unreadId =
-    session.kind === 'existing' && session.unread.kind === 'at' ? session.unread.messageId : null
-  const record = state.index.sessions.find((row) => row.key === sessionKey)
-  return buildBriefingFeed({
-    entries: [...delivered, ...(state.outbox[sessionKey] ?? [])],
-    firstUnreadId: unreadId,
-    runs: selectSessionRuns(state, sessionKey),
-    draft: selectActiveRun(state, sessionKey),
-    subagents: selectSubagents(state, sessionKey),
-    now,
-    routines: state.index.routines,
-    sessionTitle: record?.title ?? null,
-  })
+/**
+ * @deprecated Prefer `selectTimeline` — Briefings is a routines-only filter on the same merge.
+ * Kept for callers that still import the old name.
+ */
+export function selectBriefingFeed(state: AssistantState, now: number): ConversationItem[] {
+  if (state.view?.kind !== 'briefings') return []
+  return selectTimeline(state, now)
 }
 
 export type AssistantStore = {
@@ -773,6 +868,17 @@ export function createAssistantStore(
     )
   }
 
+  function ensureRoutineTranscripts(agentId: string): void {
+    for (const session of agentRoutineSessions(
+      state.index.sessions,
+      state.index.routines,
+      agentId,
+    )) {
+      if (state.transcripts[session.key]) continue
+      loadChild(session.key)
+    }
+  }
+
   function dispatch(event: StoreEvent): void {
     const previous = state
     state = applyPush(state, event)
@@ -782,6 +888,18 @@ export function createAssistantStore(
     if (nextKey !== subscribedKey(previous)) load(nextKey)
     const child = state.rail.child
     if (child && child !== previous.rail.child) loadChild(child)
+    const agentId =
+      state.view?.kind === 'agent' || state.view?.kind === 'briefings' ? state.view.agentId : null
+    const prevAgentId =
+      previous.view?.kind === 'agent' || previous.view?.kind === 'briefings'
+        ? previous.view.agentId
+        : null
+    if (
+      agentId &&
+      (agentId !== prevAgentId || event.type === 'index' || event.type === 'snapshot')
+    ) {
+      ensureRoutineTranscripts(agentId)
+    }
   }
 
   const store: AssistantStore = {
@@ -800,15 +918,33 @@ export function createAssistantStore(
       return unsubscribe
     },
     controls: (target) => api.controls(target),
-    patchSession: (sessionKey, patch) => api.patchSession(sessionKey, patch),
+    async patchSession(sessionKey, patch) {
+      const result = await api.patchSession(sessionKey, patch)
+      if (result.ok) {
+        const agentId = agentIdFromKey(sessionKey)
+        if (agentId) {
+          const notice = settingsPatchNotice(agentId, patch)
+          if (notice) {
+            const id = `settings-${String(state.localEventSeq + 1)}`
+            dispatch({
+              type: 'local-events',
+              events: [settingsChangeEvent(notice, Date.now(), id)],
+            })
+          }
+        }
+      }
+      return result
+    },
     async send(text, files, target, options = {}) {
       const view = state.view
       if (!view) return
       const sessionKey =
-        target ?? view.session?.key ?? (view.kind === 'agent' ? mintSessionKey(view.agentId) : null)
+        target ??
+        view.session?.key ??
+        (view.kind === 'agent' || view.kind === 'briefings' ? mintSessionKey(view.agentId) : null)
       if (!sessionKey) return
       const known = state.index.sessions.some((session) => session.key === sessionKey)
-      const startsChat = !target && !known && view.kind === 'agent'
+      const startsChat = !target && !known && (view.kind === 'agent' || view.kind === 'briefings')
       const { replyTo, replaceId } = options
       // The Gateway hands the agent the quoted text for a linked reply. A message it cannot
       // look up gets the quote inline instead.
@@ -909,12 +1045,60 @@ export function createAssistantStore(
       const sessionKey = target ?? openSessionKey(state)
       if (sessionKey) await api.abort(sessionKey)
     },
-    setRoutineEnabled: (id, enabled) => api.setRoutineEnabled(id, enabled),
-    updateRoutineSchedule: (id, schedule) => api.updateRoutineSchedule(id, schedule),
+    async setRoutineEnabled(id, enabled) {
+      const result = await api.setRoutineEnabled(id, enabled)
+      return result
+    },
+    async updateRoutineSchedule(id, schedule) {
+      const result = await api.updateRoutineSchedule(id, schedule)
+      return result
+    },
     runRoutine: (id) => api.runRoutine(id),
-    openRoutineSession: (id) => api.openRoutineSession(id),
+    async openRoutineSession(id) {
+      const result = await api.openRoutineSession(id)
+      if (!result.ok) return result
+      const routine = state.index.routines.find((row) => row.id === id)
+      const agentId = routine?.agentId ?? agentIdFromKey(result.sessionKey)
+      if (agentId) {
+        dispatch({ type: 'select-agent', agentId })
+        return { ok: true, sessionKey: mainSessionKey(agentId) }
+      }
+      dispatch({ type: 'select-session', sessionKey: result.sessionKey })
+      return result
+    },
     deleteAgent: (agentId) => api.deleteAgent(agentId),
     requestScopeUpgrade: () => api.requestScopeUpgrade(),
   }
   return store
+}
+
+function settingsPatchNotice(
+  agentId: string,
+  patch: SettingsPatch,
+): { agentId: string; label: string; rawText: string } | null {
+  const parts: string[] = []
+  if (patch.model !== undefined) {
+    parts.push(patch.model ? `Model set to ${patch.model}` : 'Model reset to agent default')
+  }
+  if (patch.thinkingLevel !== undefined) {
+    parts.push(
+      patch.thinkingLevel
+        ? `Reasoning set to ${patch.thinkingLevel}`
+        : 'Reasoning reset to agent default',
+    )
+  }
+  if (patch.permissionMode !== undefined) {
+    const mode = patch.permissionMode
+    parts.push(
+      mode
+        ? `Permission set to ${PERMISSION_COPY[mode].label}`
+        : 'Permission reset to agent default',
+    )
+  }
+  if (parts.length === 0) return null
+  return {
+    agentId,
+    label: `Settings changed · ${parts[0] ?? 'Updated'}`,
+    rawText: parts.join('. '),
+  }
 }

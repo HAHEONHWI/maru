@@ -140,7 +140,7 @@ Implementation rides OpenClaw `computer` / `browser` / node tools (PRODUCT.md §
 | Phase | Ships |
 | --- | --- |
 | 1 | Roster sidebar + one conversation per bot + bot delete (+ DESIGN.md chrome for roster) |
-| 2 | Routine cards in the bot conversation + system events + Briefings as routines-only filter |
+| 2 | Routine cards in the bot conversation + system events + Briefings as routines-only filter (#203) |
 | 3 | Bot-to-bot messages + groups (≤6) + Chief of Staff split |
 | 4 | Bot computer levels + settings / bot-info split (account tools vs per-bot memory·routines·files) |
 

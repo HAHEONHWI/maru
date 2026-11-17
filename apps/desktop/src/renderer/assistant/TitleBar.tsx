@@ -17,7 +17,7 @@ function ContextChip({ state, agent }: { state: AssistantState; agent: Agent | n
   const briefings = view.kind === 'briefings'
   const agentName = agent ? appearance.displayName : 'Agent'
   const subtitle = briefings
-    ? null
+    ? 'Routines only'
     : agent?.activity
       ? agent.activity
       : agent
@@ -28,16 +28,10 @@ function ContextChip({ state, agent }: { state: AssistantState; agent: Agent | n
     <div
       className="context-chip"
       data-static="true"
-      aria-label={briefings ? 'Briefings' : agentName}
+      aria-label={briefings ? `${agentName}, Routines only` : agentName}
     >
-      {briefings ? (
-        <span className="context-chip-icon">
-          <Icon name="inbox" size={14} />
-        </span>
-      ) : (
-        agent && <AgentAvatar id={agent.id} name={agent.name} size="xs" />
-      )}
-      <span className="context-chip-name">{briefings ? 'Briefings' : agentName}</span>
+      {agent && <AgentAvatar id={agent.id} name={agent.name} size="xs" />}
+      <span className="context-chip-name">{agentName}</span>
       {subtitle && (
         <>
           <span className="context-chip-sep" aria-hidden="true">

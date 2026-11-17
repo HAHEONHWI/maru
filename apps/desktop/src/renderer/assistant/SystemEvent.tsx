@@ -18,11 +18,13 @@ export function SystemEvent({ event }: { event: SystemEventModel }) {
     sourceAgentId ?? '',
     sourceAgent?.name ?? sourceAgentId ?? '',
   )
-  const showAvatar = event.kind === 'inter-session' && !!sourceAgentId
+  const showAvatar = (event.kind === 'inter-session' || event.kind === 'handoff') && !!sourceAgentId
   const label =
     event.kind === 'inter-session' && sourceAgentId
       ? `Message from ${appearance.displayName || sourceAgentId}`
-      : event.label
+      : event.kind === 'handoff' && sourceAgentId
+        ? `→ handed to ${appearance.displayName || sourceAgentId}`
+        : event.label
 
   return (
     <Collapsible.Root className="system-event">
