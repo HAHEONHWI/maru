@@ -218,18 +218,10 @@ function percentOf(progress: unknown): number {
 function friendlyError(message: string): string {
   const lower = message.toLowerCase()
   if (lower.includes('404') || lower.includes('not found')) {
-    return 'No update feed found on GitHub Releases yet.'
+    return 'No update feed found on releases.maru.chaeyn.com yet.'
   }
-  if (
-    lower.includes('401') ||
-    lower.includes('403') ||
-    lower.includes('bad credentials') ||
-    lower.includes('requires authentication')
-  ) {
-    return 'GitHub Releases are private. Set GH_TOKEN in the environment, or make the repository public. See ADR 0011.'
-  }
-  if (lower.includes('enotfound') || lower.includes('network')) {
-    return 'Could not reach GitHub to check for updates.'
+  if (lower.includes('enotfound') || lower.includes('network') || lower.includes('econnrefused')) {
+    return 'Could not reach the public release host to check for updates.'
   }
   return message
 }

@@ -25,7 +25,7 @@ export type UpdateStatus =
   | { readonly kind: 'error'; readonly message: string }
 
 export type UpdaterSettings = {
-  /** When true, Maru checks GitHub Releases on launch and every few hours. */
+  /** When true, Maru checks the public R2 release feed on launch and every few hours. */
   readonly autoCheck: boolean
 }
 

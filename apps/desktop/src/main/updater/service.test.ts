@@ -94,10 +94,10 @@ describe('createUpdaterService', () => {
     expect(auto.quitAndInstall).toHaveBeenCalled()
   })
 
-  it('maps private-repo auth errors to an actionable message', async () => {
+  it('maps a missing feed to an actionable message', async () => {
     const auto = fakeUpdater()
     auto.checkForUpdates = async () => {
-      throw new Error('HttpError: 401 Unauthorized')
+      throw new Error('HttpError: 404 Not Found')
     }
     const service = createUpdaterService({
       eligibility: signedMac,
@@ -108,7 +108,7 @@ describe('createUpdaterService', () => {
     await service.check()
     expect(service.snapshot().status).toMatchObject({
       kind: 'error',
-      message: expect.stringMatching(/GH_TOKEN|public/),
+      message: expect.stringMatching(/releases\.maru\.chaeyn\.com/),
     })
   })
 

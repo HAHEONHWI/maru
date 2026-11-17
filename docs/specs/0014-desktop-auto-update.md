@@ -1,4 +1,4 @@
-# 0014. Desktop auto-update from GitHub Releases
+# 0014. Desktop auto-update from public R2 releases
 
 - Status: accepted
 - Milestone: M2
@@ -7,28 +7,29 @@
 
 ## Goal
 
-The installed Maru desktop app (macOS arm64 and Linux x64 AppImage) checks
-GitHub Releases for `chaeyn/maru`, downloads a newer build in the background,
-and restarts into it after the user agrees. Dev and unsigned builds stay quiet.
+The installed Maru desktop app (macOS arm64 and Linux x64 AppImage) checks the
+public release host `https://releases.maru.chaeyn.com/desktop/latest`, downloads
+a newer build in the background, and restarts into it after the user agrees.
+The GitHub repo can stay private. Dev and unsigned builds stay quiet.
 
 ## User stories
 
 - On launch (and periodically when automatic checks are on), I learn when a
-  newer release is ready without hunting the Release page.
+  newer release is ready without hunting Release pages or holding a token.
 - The download does not interrupt my work; I restart when I choose.
 - If an agent run is still active, Maru warns before restarting for an update.
 - In Settings → General I can check now and turn automatic checks off.
-- `install.sh` and the stable DMG/AppImage names keep working.
+- `install.sh` and the stable DMG/AppImage names keep working from the same host.
 
 ## Scope
 
 | In | Out |
 |---|---|
-| `electron-updater` + GitHub provider (ADR 0011) | Windows |
+| `electron-updater` + generic provider on R2 (ADR 0011) | Windows |
 | mac arm64 zip (+ keep DMG) and Linux x64 AppImage | Unsigned / unpackaged update checks |
-| `latest-mac.yml` / `latest-linux.yml` + blockmaps on the Release | Shipping a GitHub token in the repo or binary |
+| `latest-mac.yml` / `latest-linux.yml` + blockmaps on R2 (`desktop/<tag>/` and `desktop/latest/`) | Shipping a GitHub or R2 token in the repo or binary |
 | Settings → General controls + quiet "Restart to update" notice | Forcing install while a run is active without warning |
-| Unit tests for update policy | End-to-end update against a live private Release in CI |
+| Unit tests for update policy | End-to-end update against a live R2 object in CI |
 
 ## Design
 
@@ -40,12 +41,21 @@ Linux process started as an AppImage (`APPIMAGE`). Otherwise status is
 
 ### Feed and assets
 
-`electron-builder.yml` declares the GitHub publish provider (`private: true`).
-Packaging writes `app-update.yml` into the app. `desktop-build` uploads, in
-addition to existing install assets:
+`electron-builder.yml` declares:
 
-- mac: `*.zip`, `latest-mac.yml`, `*.blockmap` (plus existing DMG / stable names)
-- linux: `latest-linux.yml`, `*.blockmap` (plus existing AppImage / stable names)
+```yaml
+publish:
+  provider: generic
+  url: https://releases.maru.chaeyn.com/desktop/latest
+```
+
+Packaging writes `app-update.yml` into the app. `desktop-build` uploads to R2
+(and still attaches the same files to the GitHub Release):
+
+- mac: zip, DMG, stable `Maru-mac-arm64.dmg` + `.sha256`, `latest-mac.yml`, blockmaps
+- linux: AppImage, stable `Maru-linux-x86_64.AppImage` + `.sha256`, `latest-linux.yml`, blockmaps
+
+Objects land under `desktop/<tag>/` and overwrite `desktop/latest/`.
 
 ### Main process
 
@@ -67,13 +77,14 @@ addition to existing install assets:
 
 ### Private repository
 
-Documented in ADR 0011: need `GH_TOKEN` / `GITHUB_TOKEN` in the app process
-environment, or a public releases source. No token in the repository.
+The source repo stays private. Public install and update traffic use R2 only.
+No `GH_TOKEN` is required on user machines for desktop updates or `install.sh`.
 
 ## Test plan
 
 - Unit-test eligibility, settings parse, active-run warning, and notice copy.
 - `npm run typecheck`, `lint`, `test`, `build` in the desktop workspace.
-- actionlint on the workflow if available.
-- Human: signed mac / AppImage install sees a check; unsigned / `npm run dev`
-  stays disabled (not required in cloud CI).
+- actionlint on the workflow; shellcheck on `scripts/*.sh`;
+  `sh scripts/install.sh --dry-run`.
+- Human: signed mac / AppImage install sees a check against R2; unsigned /
+  `npm run dev` stays disabled (not required in cloud CI).

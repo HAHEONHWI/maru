@@ -77,7 +77,7 @@ export function UpdateSettings() {
     <Group title="Updates">
       <Row
         label="Check automatically"
-        description="Look for a newer GitHub Release on launch and every few hours."
+        description="Look for a newer build on the public release host on launch and every few hours."
       >
         <Switch.Root
           className="switch"
@@ -94,7 +94,7 @@ export function UpdateSettings() {
         description={
           disabled
             ? statusText
-            : `Installed version ${snapshot.currentVersion}. Uses the GitHub Releases feed.`
+            : `Installed version ${snapshot.currentVersion}. Uses releases.maru.chaeyn.com.`
         }
       >
         <div className="update-settings-actions">
