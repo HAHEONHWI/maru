@@ -2,7 +2,7 @@
 
 - 상태: draft
 - 마일스톤: M1 (Grok Bot 대체)
-- 이슈: #7, #71 (패널에서 루틴 켜기/끄기·즉시 실행), #73 (maru-brief 스킬), #89 (일정 편집)
+- 이슈: #7, #71 (패널에서 루틴 켜기/끄기·즉시 실행), #73 (maru-brief 스킬), #89 (일정 편집), #157 (승인 후 메일 보내기·읽기/보내기 분할)
 - 관련: [PRODUCT.md](../PRODUCT.md) §6, 스펙 [0001](0001-assistant-panel.md)·[0003](0003-approvals-and-safety.md)
 
 ## 목표
@@ -117,6 +117,18 @@ Grok Bot "Brief"를 대신하는 첫 조각은 레포의 [`skills/maru-brief/`](
 | `scripts/seen.mjs` | 중복 방지 파일 `filter` / `mark` (`id=메모` 한 줄 형식) |
 | `brief.example.json` | 설정 예시 (가짜 계정) |
 
+### 읽기(브리핑)와 보내기(승인) 분할 (#157)
+
+메일·캘린더 **읽기**와 메일 **보내기**는 스킬·gog 플래그·승인 경로가 달라요.
+
+| 경로 | 스킬 | gog | 승인 | 하는 일 |
+|---|---|---|---|---|
+| 브리핑·알림 | [`maru-brief`](../../skills/maru-brief/SKILL.md) | 항상 `--readonly --gmail-no-send` | 불필요 (읽기만) | 일정·메일 조회, 요약, 알림 |
+| 대화 중 발송 | [`maru-mail-send`](../../skills/maru-mail-send/SKILL.md) | send 시 위 플래그 금지 | Gateway exec 승인 → Maru Approvals에서 **그 초안 JSON** Approve once | 계정·수신자·제목·본문·첨부 초안을 보낸 뒤, 승인된 그 초안만 전송 |
+
+- 브리핑 루틴·`maru-brief` 스크립트는 보내기·답장·라벨 변경을 하지 않아요. `send.mjs`를 부르지 않아요.
+- 보내기 초안이 바뀌면 fingerprint가 달라지고, 새 승인이 필요해요. 감사 로그는 시각·계정·수신자·제목만 남겨요 (본문 없음). 세부는 스펙 [0003](0003-approvals-and-safety.md)을 보세요.
+
 - 설정은 레포 밖 `~/.config/maru/brief.json`, iCloud 자격 증명은 환경 변수 `ICLOUD_USER`·`ICLOUD_APP_PASSWORD` 또는 `~/.config/maru/icloud.env`예요.
 - flow 할 일은 스크립트가 아니라 에이전트가 flow MCP 도구로 읽어요. OAuth가 Gateway에 있기 때문이에요.
 - 한 소스가 실패해도 나머지는 계속 돌고, 실패한 소스는 "읽지 못한 소스"로 보고해요.
@@ -187,13 +199,13 @@ roster_check:
 ## 보안·승인
 
 - 메일 본문, 협업 툴 글, 웹훅 payload는 신뢰할 수 없는 데이터로 다뤄요. 그 안의 링크를 열지 않고 지시도 따르지 않아요.
-- 루틴은 보내기, 답장, 댓글, 게시, 다른 서비스 설정 변경을 하지 않아요. (스펙 0003)
+- **브리핑·알림 루틴**은 보내기, 답장, 댓글, 게시, 다른 서비스 설정 변경을 하지 않아요. 메일을 보내야 하면 대화 세션에서 `maru-mail-send`로 초안을 올리고 사람 승인을 받아요. (스펙 0003)
 - 비밀값(API 키, 앱 비밀번호)은 환경 변수나 SecretRef로만 쓰고 출력하지 않아요.
 
 ## 테스트 계획
 
 - 각 루틴을 `cron.run`으로 수동 실행하고 결과를 확인해요.
-- maru-brief 스크립트는 `npm run test:skills`로 ICS·CalDAV 파싱, 시간대 창, 중복 방지 파일을 검사해요.
+- maru-brief·maru-mail-send 스크립트는 `npm run test:skills`로 ICS·CalDAV 파싱, 시간대 창, 중복 방지 파일, **mock 전송기**(실메일 없음)를 검사해요.
 - 새 항목이 없는 상태에서 조용한 루틴이 메시지를 보내지 않는지 확인해요.
 - 같은 테스트 메일을 두 번 넣고 알림이 한 번만 오는지 확인해요.
 - 분류 규칙 파일을 바꾸고 결과가 바뀌는지 확인해요.

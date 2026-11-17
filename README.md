@@ -46,7 +46,7 @@ Maru is **not** “a coding-harness clone.” Coding CLIs stay excellent at repo
 - [Future features](docs/FUTURE.md) — ideas outside the current milestones
 - [Architecture decision records](docs/adr/)
 - [Specs](docs/specs/) — written before code
-- [Skills](skills/) — OpenClaw agent skills shipped with Maru, e.g. [maru-brief](skills/maru-brief/SKILL.md) for briefings and alerts
+- [Skills](skills/) — OpenClaw agent skills shipped with Maru, e.g. [maru-brief](skills/maru-brief/SKILL.md) for briefings and alerts, [maru-mail-send](skills/maru-mail-send/SKILL.md) for approval-gated Gmail send
 
 ## Install
 
