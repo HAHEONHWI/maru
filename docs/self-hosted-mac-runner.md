@@ -142,7 +142,7 @@ self-hosted Mac runners:
 
 | Workflow | Runner | Fallback |
 | --- | --- | --- |
-| `ci.yml` (`check`), `pr-title.yml` | `[self-hosted, macOS, maru-ci]` | none: jobs wait in the queue while the Mac is asleep |
+| `ci.yml` (`check`), `pr-title.yml` | `[self-hosted, macOS, maru-ci]` | skipped: a small `mac-online` probe skips `check` while no `maru-ci` runner is online (development policy) |
 | `desktop-dev-build.yml` (mac, manual only: `gh workflow run desktop-dev-build.yml`) | `[self-hosted, macOS, ARM64, maru-mac]` | none |
 | `desktop-dev-build.yml` (Linux) | GitHub-hosted, `workflow_dispatch` only | n/a |
 | `desktop-build.yml` (tags) | self-hosted when online (preflight), else `macos-latest` | GitHub-hosted |
