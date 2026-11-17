@@ -36,8 +36,8 @@ describe('registerLocalFilesIpc', () => {
     const file = join(dir, 'a.txt')
     await writeFile(file, 'x')
 
-    const openPath = vi.fn(async () => '')
-    const showItemInFolder = vi.fn()
+    const openPath = vi.fn(async (_path: string) => '')
+    const showItemInFolder = vi.fn((_path: string) => {})
     const { ipc, handlers } = fakeIpc()
     const stop = registerLocalFilesIpc({
       ipc,
