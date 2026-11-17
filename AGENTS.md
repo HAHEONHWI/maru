@@ -24,7 +24,7 @@ Private material lives in a private directory **outside the repo**. Never refere
 
 - One logical change per commit, [Conventional Commits](https://www.conventionalcommits.org/) format (`feat(scope): …`).
 - Work on a branch and open a PR linked to an issue. Never push to `main`.
-- Before opening or updating a PR, follow [docs/agent-pr-hygiene.md](docs/agent-pr-hygiene.md) (labels on the PR, English title/body, real verification commands, docs markdownlint).
+- Before opening or updating a PR, follow [docs/agent-pr-hygiene.md](docs/agent-pr-hygiene.md) (labels on the PR, English title/body, real verification). Run `npm run check` (same steps as CI, fail-fast) and report the exact command and result in the PR.
 - Keep OpenClaw as an upstream dependency. Do not copy or patch OpenClaw source; prefer plugins, config, or skills. See PRODUCT.md §7.
 - Code borrowed from the `lkh0310kr/workspace` design reference (or any other project) must be recorded in `docs/PROVENANCE.md` (source path, commit, what changed). Never copy the reference repo's vendored third-party bundles.
 - Adding a dependency or copying third-party code requires updating `THIRD_PARTY_NOTICES.md` (run `npm run notices`) in the same PR.
@@ -34,7 +34,8 @@ Private material lives in a private directory **outside the repo**. Never refere
 
 ## Before you say "done"
 
-- Run the checks that exist for the area (typecheck, lint, test, build) and report the exact commands and results.
+- Run `npm run check` and report the exact command and result. That script is the local / Cursor stand-in for CI (shellcheck, actionlint, markdownlint, notices, case-collisions, lint, typecheck, changed tests + skills, build). Tools not installed locally are skipped with a message, not treated as failures.
+- On Cursor Cloud Agent VMs, run `bash scripts/cloud-agent-setup.sh` first (Node 24, `npm ci` when the lockfile changed, pinned shellcheck/actionlint). Prefer Node from `.nvmrc` (`24`) and the `packageManager` field in `package.json`.
 - Never claim a check passed if you did not run it. Say what was skipped and why.
 - Update docs and CHANGELOG-relevant PR descriptions when behavior changes.
 - If you opened a PR, re-read [docs/agent-pr-hygiene.md](docs/agent-pr-hygiene.md) and confirm labels, `Closes #…`, and the verification block match a recent similar PR.

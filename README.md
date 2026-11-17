@@ -60,11 +60,12 @@ Supported release assets today: **macOS arm64** (DMG) and **Linux x86_64** (AppI
 
 ## Development
 
-Requires Node.js 24 or later.
+Requires Node.js 24 or later (see `.nvmrc` and `packageManager` in `package.json`).
 
 ```sh
 npm ci
-npm run typecheck && npm run lint && npm test && npm run build
+npm run check                          # same checks as CI (fail-fast)
+npm test                               # full test suite (check uses test:changed)
 npm run dev -w @chaeyn/maru-desktop    # start the desktop app with hot reload
 ```
 

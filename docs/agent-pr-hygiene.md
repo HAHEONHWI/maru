@@ -28,23 +28,24 @@ Docs-only planning work is usually `type:docs` + `area:docs` + `priority:p2`.
 
 - Run every check that applies. **Never claim a check passed if you did not run it.**
 - If a check does not apply, leave it unchecked and write **`(n/a, reason)`** on the same line.
-- For **docs-only** PRs, mirror PR #9:
+- **Default for code and mixed PRs:** run and report `npm run check` (same steps as CI, fail-fast; see `docs/specs/0017-local-ci-parity.md`). Put the exact command and result after the checkbox.
+- For **docs-only** PRs when a full `check` is unnecessary, mirror PR #9:
 
 ```markdown
 ## How it was verified
 
+- [x] check / markdownlint: `npm run markdownlint` (or `npx markdownlint-cli2 --config .markdownlint.jsonc "<paths you changed>"`) → Summary: 0 issues
 - [ ] typecheck (n/a, docs only)
-- [x] lint: `npx markdownlint-cli2 --config .markdownlint.jsonc "<paths you changed>"` → Summary: 0 issues
 - [ ] tests (n/a)
 - [x] build / manual check: …what you actually read or grepped…
 ```
 
 - Put the **exact command and result** after the checkbox (as #9 did). “looks fine” is not enough.
-- Code PRs: run and report `npm run typecheck`, `npm run lint`, `npm test`, and build/manual as in #18 / #21-style PRs.
+- Prefer `npm run check` over listing typecheck / lint / test / build separately. If you cannot run `check`, say what ran and what was skipped (shellcheck/actionlint may skip with a message when missing).
 
 ## Docs-only extras
 
-- `markdownlint-cli2` with `.markdownlint.jsonc` on every changed `*.md`.
+- Prefer `npm run markdownlint` (uses `.markdownlint.jsonc`) on the tree, or `markdownlint-cli2` on every changed `*.md`.
 - No secrets, tokens, personal paths, school identifiers, or private export contents (same as Grok import rules in spec 0004).
 - Behavior/architecture text → update `docs/specs/` and/or `docs/FUTURE.md` / ADR; tick the checklist item with paths.
 - `docs/PROVENANCE.md` only if code was borrowed; otherwise checklist **(n/a)**.
@@ -60,7 +61,7 @@ Docs-only planning work is usually `type:docs` + `area:docs` + `priority:p2`.
 2. Branch name + conventional PR title.
 3. English body from template.
 4. `gh pr create` / `gh pr edit` **and** `gh pr edit N --add-label "type:…,area:…,priority:…"`.
-5. Run lint/typecheck/tests as applicable; paste commands/results.
+5. Run `npm run check` (after `bash scripts/cloud-agent-setup.sh` on Cursor VMs); paste command/result. Note any skipped tools.
 6. Compare once to a recent similar PR (`gh pr view 9` for docs, `gh pr view 18` for desktop fix).
 7. CI green (`check`, `pr-title`) before asking a human to merge.
 

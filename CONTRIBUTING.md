@@ -9,7 +9,8 @@ Thanks for your interest! Maru is currently a personal project in early developm
 3. **Branch.** `type/short-description`, e.g. `feat/assistant-panel`.
 4. **Commit** using [Conventional Commits](https://www.conventionalcommits.org/): `feat(assistant): stream replies`, `fix(sync): …`, `docs: …`, `chore: …`.
 5. **Open a PR** using the template. The PR title must also follow Conventional Commits; it becomes the merge commit title. AI agents must also follow [docs/agent-pr-hygiene.md](docs/agent-pr-hygiene.md) (PR labels, English metadata, verification commands).
-6. **CI must pass.** `main` is protected; PRs land as merge commits so every branch commit stays in history (squash and rebase are disabled).
+6. **Run the same checks as CI locally** before asking for review: `npm run check` (Node 24 / npm from `.nvmrc` and `packageManager`). Use `npm run test:changed` alone when you only need affected tests; `npm test` still runs the full suite. Cursor Cloud Agents should run `bash scripts/cloud-agent-setup.sh` first.
+7. **CI must pass.** `main` is protected; PRs land as merge commits so every branch commit stays in history (squash and rebase are disabled).
 
 ## Privacy: never commit personal data
 
