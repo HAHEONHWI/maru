@@ -15,6 +15,7 @@ import {
   selectAgents,
   selectBriefingSessions,
   selectBriefingUnread,
+  selectCurrentAgent,
   selectRunningSubagentCount,
   selectSubagents,
   selectTimeline,
@@ -324,6 +325,26 @@ describe('applyPush', () => {
     expect(state.topicDividers[key]?.length).toBe(1)
     expect(kinds(state)).toContain('topic-divider')
   })
+
+  it('opens a group on agent:<coordinator>:group-<slug>', () => {
+    const key = 'agent:chief:group-desk'
+    const state = reduce(
+      { type: 'index', index },
+      {
+        type: 'select-group',
+        groupId: 'desk',
+        coordinatorId: 'chief',
+        sessionKey: key,
+      },
+    )
+    expect(state.view).toMatchObject({
+      kind: 'group',
+      groupId: 'desk',
+      coordinatorId: 'chief',
+      session: { key },
+    })
+    expect(selectCurrentAgent(state)?.id).toBe('chief')
+  })
 })
 
 describe('subagents in the rail', () => {
@@ -390,6 +411,17 @@ describe('createAssistantStore', () => {
       updateRoutineSchedule: vi.fn(async () => ({ ok: true as const })),
       runRoutine: vi.fn(async () => ({ ok: true as const })),
       deleteAgent: vi.fn(async () => ({ ok: false as const, error: 'unavailable' })),
+      createGroupSession: vi.fn(async (input) => ({
+        ok: true as const,
+        sessionKey: input.sessionKey,
+      })),
+      deleteGroupSession: vi.fn(async () => ({ ok: true as const })),
+      setSessionLabel: vi.fn(async () => ({ ok: true as const })),
+      agentToAgentPolicy: vi.fn(async () => ({
+        ok: true as const,
+        policy: { enabled: true, allow: null, canPatch: true },
+      })),
+      enableAgentToAgent: vi.fn(async () => ({ ok: true as const })),
       openRoutineSession: vi.fn(async () => ({ ok: false as const, error: 'No session yet' })),
       requestScopeUpgrade: vi.fn(async () => undefined),
       subscribe: vi.fn(() => () => undefined),

@@ -6,6 +6,7 @@ import {
   type RunStep,
   type Subagent,
 } from '../../shared/assistant'
+import { stripInterSessionHeader } from './groupPreamble'
 import { readSystemEvent, type SystemEvent } from './sysEvents'
 
 export type Delivery =
@@ -26,7 +27,14 @@ export type TimelineItem =
   | { kind: 'day-stamp'; key: string; label: string }
   | { kind: 'new-divider'; key: string }
   | { kind: 'topic-divider'; key: string }
-  | { kind: 'bubble'; key: string; message: Message; delivery: Delivery }
+  | {
+      kind: 'bubble'
+      key: string
+      message: Message
+      delivery: Delivery
+      /** When set (group chats), the bubble shows this bot's avatar and name. */
+      speakerAgentId?: string
+    }
   | { kind: 'system-line'; key: string; message: Message }
   | { kind: 'system-event'; key: string; message: Message; event: SystemEvent }
   | { kind: 'work'; key: string; work: Work }
@@ -362,6 +370,11 @@ export function buildTimeline(input: {
   now: number
   /** Local New-chat topic marks (epoch ms) for this session. */
   topicAt?: readonly number[]
+  /**
+   * Group thread mode: inter-session member replies become attributed bubbles
+   * (sending bot avatar/name) instead of collapsed system events.
+   */
+  group?: { coordinatorId: string } | null
 }): TimelineItem[] {
   const { entries } = input
   const items: TimelineItem[] = []
@@ -390,7 +403,7 @@ export function buildTimeline(input: {
     }
   }
 
-  const pushMessage = ({ message, delivery }: TimelineEntry) => {
+  const pushStamp = (message: Message) => {
     if (message.id === input.firstUnreadId) {
       items.push({ kind: 'new-divider', key: `new-${message.id}` })
     }
@@ -401,11 +414,45 @@ export function buildTimeline(input: {
         label: formatStamp(message.timestamp, input.now),
       })
     }
+  }
+
+  const pushMessage = ({ message, delivery }: TimelineEntry) => {
+    pushStamp(message)
     const systemEvent = readSystemEvent(message)
-    if (systemEvent) {
+    if (
+      systemEvent &&
+      input.group &&
+      (systemEvent.kind === 'inter-session' || systemEvent.kind === 'group-message') &&
+      systemEvent.sourceAgentId
+    ) {
+      // Group thread: show the member's body as an attributed assistant bubble.
+      const body = stripInterSessionHeader(message.text)
+      const attributed: Message = {
+        ...message,
+        role: 'assistant',
+        text: body,
+        display: undefined,
+        provenance: undefined,
+      }
+      items.push({
+        kind: 'bubble',
+        key: message.id,
+        message: attributed,
+        delivery,
+        speakerAgentId: systemEvent.sourceAgentId,
+      })
+    } else if (systemEvent) {
       items.push({ kind: 'system-event', key: message.id, message, event: systemEvent })
     } else if (message.role === 'system') {
       items.push({ kind: 'system-line', key: message.id, message })
+    } else if (input.group && message.role === 'assistant') {
+      items.push({
+        kind: 'bubble',
+        key: message.id,
+        message,
+        delivery,
+        speakerAgentId: input.group.coordinatorId,
+      })
     } else {
       items.push({ kind: 'bubble', key: message.id, message, delivery })
     }
@@ -414,6 +461,17 @@ export function buildTimeline(input: {
 
   entries.forEach((entry, index) => {
     pushUnits(index)
+    const toolEvent = entry.message.role === 'tool' ? readSystemEvent(entry.message) : null
+    if (toolEvent) {
+      pushStamp(entry.message)
+      items.push({
+        kind: 'system-event',
+        key: `handoff-${entry.message.id}`,
+        message: entry.message,
+        event: toolEvent,
+      })
+      previous = entry.message
+    }
     if (!isHiddenBubble(entry)) pushMessage(entry)
   })
   pushUnits(entries.length)
