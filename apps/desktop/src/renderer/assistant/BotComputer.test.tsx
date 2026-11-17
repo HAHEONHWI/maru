@@ -4,7 +4,7 @@ import type { WorkerView } from '@chaeyn/maru-jobs'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Agent, Run } from '../../shared/assistant'
 import { BotComputerStatus, BotComputerTakeover } from './BotComputer'
-import { botComputerStore, type BotComputer } from './botComputer'
+import { botComputerStore, type BotComputer } from './botComputerModel'
 import { UiProvider } from './ui'
 
 const workersApi = {

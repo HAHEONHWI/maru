@@ -9,13 +9,13 @@ import {
   isComputerActive,
   useBotComputerStore,
   type BotComputer,
-} from './botComputer'
+} from './botComputerModel'
 import { useAssistant, useAssistantState } from './context'
 import { formatDuration } from './format'
 import { Icon } from './icons'
 import { IconButton } from './ui'
 import { WorkerPane } from './WorkerPane'
-import './botComputer.css'
+import './bot-computer.css'
 
 const KIND_LABEL = { browser: 'Browser', desktop: 'Desktop', terminal: 'Terminal' } as const
 

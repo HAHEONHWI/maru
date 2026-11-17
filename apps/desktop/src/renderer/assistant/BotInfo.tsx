@@ -12,7 +12,7 @@ import { loadPinnedAgents, pinAgent, subscribePinnedAgents, unpinAgent } from '.
 import { RoutineRow } from './RightRail'
 import type { SettingsSection } from './Sidebar'
 import { IconButton } from './ui'
-import './botComputer.css'
+import './bot-computer.css'
 
 /** Per-bot folders shown as work files (spec 0020 layout). */
 const WORK_TYPES: readonly { type: MemoryType; label: string }[] = [
