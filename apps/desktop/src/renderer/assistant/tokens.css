@@ -81,11 +81,12 @@
   --pane-min-width: 240px;
   --pane-min-height: 120px;
   --palette-width: 600px;
-  --modal-width: 760px;
+  --modal-width: 960px;
   --dialog-width: 420px;
   --card-min-width: 180px;
-  --modal-height: 560px;
-  --modal-nav-width: 196px;
+  --modal-height: 720px;
+  --modal-nav-width: 232px;
+  --settings-control-width: 320px;
   --menu-width: 260px;
   --menu-max-height: 320px;
   --composer-max-height: 220px;

@@ -17,6 +17,9 @@ describe('matchBrowserAppShortcut', () => {
     expect(matchBrowserAppShortcut(key({ key: 'k', code: 'KeyK', meta: true }), 'darwin')).toBe(
       'palette',
     )
+    expect(matchBrowserAppShortcut(key({ key: ',', code: 'Comma', meta: true }), 'darwin')).toBe(
+      'settings',
+    )
     expect(matchBrowserAppShortcut(key({ key: 't', code: 'KeyT', meta: true }), 'darwin')).toBe(
       'new-tab',
     )
@@ -49,6 +52,9 @@ describe('matchBrowserAppShortcut', () => {
   it('uses Ctrl on Linux for palette and new-tab, Ctrl+Shift for other pane keys', () => {
     expect(matchBrowserAppShortcut(key({ key: 'k', code: 'KeyK', control: true }), 'linux')).toBe(
       'palette',
+    )
+    expect(matchBrowserAppShortcut(key({ key: ',', code: 'Comma', control: true }), 'linux')).toBe(
+      'settings',
     )
     expect(matchBrowserAppShortcut(key({ key: 't', code: 'KeyT', control: true }), 'linux')).toBe(
       'new-tab',
