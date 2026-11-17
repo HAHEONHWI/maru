@@ -64,6 +64,7 @@ const build = (
   extra: {
     runs?: Run[]
     subagents?: Subagent[]
+    topicAt?: readonly number[]
     group?: { coordinatorId: string } | null
   } = {},
 ) =>
@@ -74,6 +75,7 @@ const build = (
     draft: null,
     subagents: extra.subagents ?? [],
     now,
+    topicAt: extra.topicAt,
     group: extra.group ?? null,
   })
 
@@ -538,5 +540,32 @@ describe('firstUnreadId', () => {
 
   it('shows no divider when everything is new', () => {
     expect(firstUnreadId(messages.slice(1, 2), null)).toBeNull()
+  })
+})
+
+describe('applyTopicDividers', () => {
+  it('omits trailing empty topic dividers when no message follows', () => {
+    const items = build([message('u1', 'user', at(15, 10, 0))], null, {
+      topicAt: [at(15, 10, 5), at(15, 10, 10)],
+    })
+    expect(items.some((item) => item.kind === 'topic-divider')).toBe(false)
+  })
+
+  it('collapses consecutive empty topic stamps into one divider once a message follows', () => {
+    const items = build(
+      [message('u1', 'user', at(15, 10, 0)), message('u2', 'user', at(15, 10, 20))],
+      null,
+      {
+        topicAt: [at(15, 10, 5), at(15, 10, 10), at(15, 10, 15), at(15, 10, 25)],
+      },
+    )
+    const dividers = items.filter((item) => item.kind === 'topic-divider')
+    expect(dividers).toHaveLength(1)
+    expect(items.map((item) => item.kind)).toEqual([
+      'day-stamp',
+      'bubble',
+      'topic-divider',
+      'bubble',
+    ])
   })
 })

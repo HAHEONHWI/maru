@@ -372,7 +372,27 @@ function turnEndedSilently(entries: TimelineEntry[], from: number, to: number): 
   return false
 }
 
-/** Places New-chat topic marks before the first item at or after each stamp. */
+function itemTimestamp(item: TimelineItem): number | null {
+  switch (item.kind) {
+    case 'bubble':
+    case 'system-line':
+    case 'system-event':
+    case 'no-reply':
+      return item.message.timestamp
+    case 'work':
+      return item.work.startedAt
+    case 'streaming-run':
+      return item.run.startedAt
+    default:
+      return null
+  }
+}
+
+/**
+ * Places New-topic marks before the first item at or after each stamp.
+ * Consecutive stamps with no message between them collapse into one divider,
+ * and trailing stamps with no following message are never rendered.
+ */
 export function applyTopicDividers(
   items: TimelineItem[],
   topicAt: readonly number[],
@@ -382,24 +402,19 @@ export function applyTopicDividers(
   const result: TimelineItem[] = []
   let index = 0
   const flushBefore = (timestamp: number) => {
+    let lastAt: number | undefined
     while (index < stamps.length && (stamps[index] ?? 0) <= timestamp) {
-      const at = stamps[index++]
-      result.push({ kind: 'topic-divider', key: `topic-${String(at)}` })
+      lastAt = stamps[index++]
+    }
+    if (lastAt !== undefined) {
+      result.push({ kind: 'topic-divider', key: `topic-${String(lastAt)}` })
     }
   }
   for (const item of items) {
-    const timestamp =
-      item.kind === 'bubble' || item.kind === 'system-line'
-        ? item.message.timestamp
-        : item.kind === 'work'
-          ? item.work.startedAt
-          : item.kind === 'streaming-run'
-            ? item.run.startedAt
-            : null
+    const timestamp = itemTimestamp(item)
     if (timestamp !== null) flushBefore(timestamp)
     result.push(item)
   }
-  flushBefore(Number.POSITIVE_INFINITY)
   return result
 }
 
