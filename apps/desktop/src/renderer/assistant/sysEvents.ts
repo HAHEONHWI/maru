@@ -1,6 +1,9 @@
 import type { Message, MessageProvenance } from '../../shared/assistant'
 import { isGroupSessionKey, parseGroupSessionKey } from '../../shared/groups'
+import { hasInternalWakeTextMarker, isSchedulerProvenance } from '../../shared/sessionPreview'
 import { targetFromSessionsSendInput } from './groupPreamble'
+
+export { isSchedulerProvenance }
 
 /** Provenance `sourceTool` values that mark a scheduler or heartbeat wake. */
 const SCHEDULER_SOURCE_TOOLS = new Set([
@@ -23,14 +26,6 @@ const SUBAGENT_COMPLETION_TOOLS = new Set([
 
 /** Leading `[cron:<id> <name>]` tag OpenClaw puts on scheduled prompts. */
 const CRON_TAG_RE = /^\[cron:([^\s\]]+)(?:\s+([^\]]+))?\]/
-
-/** Known transcript markers for internal wakes when provenance is missing. */
-const WAKE_MARKERS = [
-  '[OpenClaw heartbeat poll]',
-  '[OpenClaw cron wake]',
-  '[OpenClaw exec completion]',
-  '[OpenClaw session event]',
-] as const
 
 const INTER_SESSION_PREFIX = '[Inter-session message]'
 const ASYNC_COMMAND_PREFIX = 'An async command you ran earlier has completed'
@@ -66,20 +61,7 @@ export function isSchedulerUserTurn(message: Message): boolean {
   if (message.role !== 'user') return false
   if (message.display === false) return true
   if (isSchedulerProvenance(message.provenance)) return true
-  return hasSchedulerTextMarker(message.text)
-}
-
-export function isSchedulerProvenance(provenance: MessageProvenance | undefined): boolean {
-  if (!provenance || provenance.kind !== 'internal_system') return false
-  const tool = provenance.sourceTool?.trim().toLowerCase()
-  return !!tool && SCHEDULER_SOURCE_TOOLS.has(tool)
-}
-
-function hasSchedulerTextMarker(text: string): boolean {
-  const trimmed = text.trim()
-  if (!trimmed) return false
-  if (CRON_TAG_RE.test(trimmed)) return true
-  return WAKE_MARKERS.some((marker) => trimmed === marker || trimmed.startsWith(`${marker}\n`))
+  return hasInternalWakeTextMarker(message.text)
 }
 
 function agentIdFromSessionKey(sessionKey: string | undefined): string | undefined {
