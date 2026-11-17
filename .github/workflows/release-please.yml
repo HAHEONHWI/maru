@@ -1,8 +1,11 @@
 name: release-please
 
 on:
+  # Pushes to main only create the tag + GitHub Release when a release PR was merged.
   push:
     branches: [main]
+  # The release PR is opened or refreshed on demand: Actions -> release-please -> Run workflow.
+  workflow_dispatch:
 
 permissions:
   contents: write
@@ -18,6 +21,7 @@ jobs:
         with:
           config-file: release-please-config.json
           manifest-file: .release-please-manifest.json
+          skip-github-pull-request: ${{ github.event_name != 'workflow_dispatch' }}
       # GITHUB_TOKEN release:published does not start other workflows; dispatch instead.
       - name: Dispatch desktop-build for the new tag
         if: ${{ steps.release.outputs.release_created == 'true' }}
