@@ -165,13 +165,14 @@ describe('buildBriefingFeed', () => {
         routineName: 'Morning briefing',
         quiet: false,
         output: { id: 'cron-a', text: '**Good morning.** Two meetings today.' },
+        preview: 'Good morning. Two meetings today.',
       },
     })
 
     const quiet = items.find((item) => item.kind === 'quiet-line')
     expect(quiet).toMatchObject({
       kind: 'quiet-line',
-      run: { quiet: true, output: null },
+      run: { quiet: true, output: null, preview: 'Nothing new' },
     })
 
     const bubbles = items.filter((item) => item.kind === 'bubble')
