@@ -88,6 +88,7 @@ async function renderSidebar(width = 272) {
         connection: null,
         memory: null,
         workspaceLayout: null,
+        modelAccounts: null,
       }}
     >
       <UiProvider container={document.body}>

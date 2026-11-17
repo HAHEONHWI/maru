@@ -26,9 +26,11 @@ const agents: Agent[] = [
     id: 'research',
     name: 'Research',
     emoji: null,
+    title: null,
     isDefault: true,
     status: 'working',
     unread: 0,
+    activity: null,
   },
 ]
 

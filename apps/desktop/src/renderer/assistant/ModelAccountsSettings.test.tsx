@@ -40,6 +40,7 @@ function assistantApi(): AssistantApi {
     updateRoutineSchedule: vi.fn(async () => ({ ok: true as const })),
     runRoutine: vi.fn(async () => ({ ok: true as const })),
     openRoutineSession: vi.fn(async () => ({ ok: false as const, error: 'No session yet' })),
+    deleteAgent: vi.fn(async () => ({ ok: false as const, error: 'unavailable' })),
     requestScopeUpgrade: vi.fn(async () => undefined),
     controls: vi.fn(async () => ({
       models: [],

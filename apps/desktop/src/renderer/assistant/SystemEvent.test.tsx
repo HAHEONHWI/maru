@@ -58,8 +58,10 @@ describe('SystemEvent', () => {
           name: 'Research',
           isDefault: false,
           emoji: null,
+          title: null,
           status: 'idle',
           unread: 0,
+          activity: null,
         },
       ],
     )
