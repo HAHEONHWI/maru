@@ -49,6 +49,7 @@ import {
   readSourceReplyFromToolData,
   sourceReplyAssistantMessage,
 } from './chatDisplay'
+import { sessionPreviewFromMessages } from '../../shared/sessionPreview'
 import { parseControlsView, setOverrides } from './controls'
 import {
   cancelLogin,
@@ -245,8 +246,30 @@ export function createAssistantService(deps: AssistantServiceDeps): AssistantSer
     for (const subagent of changedSubagents(prev, state)) deps.emit({ type: 'subagent', subagent })
   }
 
-  const history = async (gateway: GatewayBridge, sessionKey: string) =>
-    parseHistory(await gateway.request('chat.history', { sessionKey, limit: HISTORY_LIMIT }))
+  const history = async (gateway: GatewayBridge, sessionKey: string) => {
+    const messages = parseHistory(
+      await gateway.request('chat.history', { sessionKey, limit: HISTORY_LIMIT }),
+    )
+    refreshSessionPreview(sessionKey, messages)
+    return messages
+  }
+
+  /** Prefer transcript-derived snippets over Gateway lastMessagePreview (cron prompts). */
+  const refreshSessionPreview = (sessionKey: string, messages: Message[]) => {
+    const record = findSession(state, sessionKey)
+    if (!record) return
+    const preview = sessionPreviewFromMessages(messages)
+    if (preview === record.preview) return
+    dispatch({
+      type: 'session-changed',
+      change: {
+        kind: 'updated',
+        key: sessionKey,
+        agentId: record.agentId,
+        fields: { preview },
+      },
+    })
+  }
 
   const subscribeMessages = async (gateway: GatewayBridge, key: string) => {
     if (messageKeys.has(key)) return
@@ -410,6 +433,30 @@ export function createAssistantService(deps: AssistantServiceDeps): AssistantSer
           if (!emitLiveMessage(sessionKey, message)) continue
           const notice = briefingNotice(state, sessionKey, message, deps.isFocused())
           if (notice) deps.notifier.show(notice)
+        }
+        // Live rows alone cannot rebuild a full turn preview; refresh from history when quiet
+        // or after a visible assistant reply so snippets never stick on a cron prompt.
+        const visibleAssistant = parsed.messages.some(
+          (message) =>
+            message.role === 'assistant' &&
+            (!isSilentAssistantText(message.text) || message.attachments.length > 0),
+        )
+        if (visibleAssistant || isBriefingSession(sessionKey)) {
+          const record = findSession(state, sessionKey)
+          if (record && visibleAssistant) {
+            const fromLive = sessionPreviewFromMessages(parsed.messages)
+            if (fromLive && fromLive !== record.preview) {
+              dispatch({
+                type: 'session-changed',
+                change: {
+                  kind: 'updated',
+                  key: sessionKey,
+                  agentId: record.agentId,
+                  fields: { preview: fromLive },
+                },
+              })
+            }
+          }
         }
         return
       }

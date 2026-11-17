@@ -5,6 +5,7 @@ import {
   type Run,
   type Subagent,
 } from '../../shared/assistant'
+import { briefingRunPreview } from '../../shared/sessionPreview'
 import { isSchedulerProvenance, isSchedulerUserTurn } from './sysEvents'
 import {
   buildTimeline,
@@ -15,7 +16,7 @@ import {
   type Work,
 } from './timeline'
 
-export { isSchedulerProvenance, isSchedulerUserTurn }
+export { isSchedulerProvenance, isSchedulerUserTurn, briefingRunPreview }
 
 /** Leading `[cron:<id> <name>]` tag OpenClaw puts on scheduled prompts. */
 const CRON_TAG_RE = /^\[cron:([^\s\]]+)(?:\s+([^\]]+))?\]/
@@ -28,6 +29,11 @@ export type BriefingRun = {
   /** The assistant message to show; null when the run was quiet. */
   output: Message | null
   quiet: boolean
+  /**
+   * One- or two-line plain preview of the visible result (or "Nothing new").
+   * Never the scheduler prompt. Used by list/palette snippets and tests.
+   */
+  preview: string
 }
 
 export type BriefingFeedItem =
@@ -44,6 +50,7 @@ export type BriefingFeedItem =
     }
   | { kind: 'system-line'; key: string; message: Message }
   | Extract<TimelineItem, { kind: 'system-event' }>
+  | Extract<TimelineItem, { kind: 'no-reply' }>
   | { kind: 'work'; key: string; work: Work }
   | { kind: 'streaming-run'; key: string; run: Run }
 
@@ -149,7 +156,12 @@ export function buildBriefingFeed(input: {
       }
       if (item.kind === 'streaming-run' || item.kind === 'topic-divider') continue
       items.push(item)
-      if (item.kind === 'bubble' || item.kind === 'system-line' || item.kind === 'system-event') {
+      if (
+        item.kind === 'bubble' ||
+        item.kind === 'system-line' ||
+        item.kind === 'system-event' ||
+        item.kind === 'no-reply'
+      ) {
         previousStampAt = item.message.timestamp
       }
     }
@@ -251,6 +263,7 @@ function briefingRunFromTurn(
     routineName: routineNameForWake(wake, routines, sessionTitle),
     output,
     quiet,
+    preview: briefingRunPreview(output, quiet),
   }
 }
 

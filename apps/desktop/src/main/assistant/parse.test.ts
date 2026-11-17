@@ -47,6 +47,28 @@ describe('parseAgents', () => {
 })
 
 describe('parseSessions', () => {
+  it('sanitizes cron lastMessagePreview into Nothing new and drops cron titles', () => {
+    expect(
+      parseSessions({
+        sessions: [
+          {
+            key: 'agent:brief:cron:job-1',
+            agentId: 'brief',
+            label: '[cron:job-1 Morning] wake prompt…',
+            lastMessagePreview: '[cron:job-1 maru-brief-new-tasks] maru-brief 스킬을 먼저 읽고 …',
+            updatedAt: 1,
+          },
+        ],
+      }),
+    ).toEqual([
+      expect.objectContaining({
+        key: 'agent:brief:cron:job-1',
+        title: null,
+        preview: 'Nothing new',
+      }),
+    ])
+  })
+
   it('reads title, preview, run state, unread, and attention from sessions.list rows', () => {
     const sessions = parseSessions({
       sessions: [

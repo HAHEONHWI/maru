@@ -88,7 +88,9 @@ const describeItem = (item: TimelineItem) =>
         ? `${item.kind} ${item.message.id}`
         : item.kind === 'system-event'
           ? `system-event ${item.event.label}`
-          : item.kind
+          : item.kind === 'no-reply'
+            ? 'no-reply'
+            : item.kind
 
 const works = (items: TimelineItem[]): Work[] =>
   items.flatMap((item) => (item.kind === 'work' ? [item.work] : []))
@@ -453,6 +455,64 @@ describe('buildTimeline work items', () => {
       'new-divider',
       'work',
       'bubble a1',
+    ])
+  })
+})
+
+describe('silent internal and user turns', () => {
+  it('folds empty Worked for into the system event when an internal wake ends silently', () => {
+    const wake: Message = {
+      ...message('exec-u', 'user', at(15, 10, 0)),
+      text: 'An async command you ran earlier has completed. The result is shown above.',
+      provenance: { kind: 'internal_system', sourceTool: 'exec' },
+    }
+    const silent: Message = {
+      ...message('a-silent', 'assistant', at(15, 10, 0, 19)),
+      text: 'NO_REPLY',
+    }
+    const items = build([wake, toolMessage('t1', at(15, 10, 0, 5)), silent])
+    expect(items.map(describeItem)).toEqual([
+      'stamp Today 10:00 AM',
+      'system-event Background task finished · handled silently',
+    ])
+    expect(items.some((item) => item.kind === 'work')).toBe(false)
+    const event = items.find((item) => item.kind === 'system-event')
+    expect(event?.kind === 'system-event' && event.handledSilently).toBe(true)
+    expect(event?.kind === 'system-event' && event.work?.steps.map((s) => s.id)).toEqual(['t1'])
+  })
+
+  it('keeps Worked for under a message-tool style visible reply after an internal wake', () => {
+    const wake: Message = {
+      ...message('exec-u', 'user', at(15, 10, 0)),
+      text: '[OpenClaw exec completion]\nDone.',
+      provenance: { kind: 'internal_system', sourceTool: 'exec' },
+      display: false,
+    }
+    const reply = message('a1', 'assistant', at(15, 10, 0, 12))
+    const items = build([wake, toolMessage('t1', at(15, 10, 0, 4)), reply])
+    expect(items.map(describeItem)).toEqual([
+      'stamp Today 10:00 AM',
+      'system-event Background task finished',
+      'work',
+      'bubble a1',
+    ])
+  })
+
+  it('shows No reply when a user-started turn ends only with NO_REPLY', () => {
+    const silent: Message = {
+      ...message('a-silent', 'assistant', at(15, 10, 0, 8)),
+      text: 'NO_REPLY',
+    }
+    const items = build([
+      message('u1', 'user', at(15, 10, 0)),
+      toolMessage('t1', at(15, 10, 0, 3)),
+      silent,
+    ])
+    expect(items.map(describeItem)).toEqual([
+      'stamp Today 10:00 AM',
+      'bubble u1',
+      'work',
+      'no-reply',
     ])
   })
 })

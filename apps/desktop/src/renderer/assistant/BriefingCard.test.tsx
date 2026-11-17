@@ -25,6 +25,7 @@ const run: BriefingRun = {
   routineName: 'Morning briefing',
   output,
   quiet: false,
+  preview: 'Good morning. Two meetings today.',
 }
 
 describe('BriefingCard', () => {
@@ -72,6 +73,7 @@ describe('BriefingQuietLine', () => {
           routineName: 'Alerts',
           output: null,
           quiet: true,
+          preview: 'Nothing new',
         }}
       />,
     )

@@ -73,8 +73,9 @@ describe('routineRunsFromSession', () => {
       routineName: 'Morning briefing',
       quiet: false,
       output: { id: 'cron-a' },
+      preview: 'Good morning. Two meetings today.',
     })
-    expect(runs[1]).toMatchObject({ quiet: true, output: null })
+    expect(runs[1]).toMatchObject({ quiet: true, output: null, preview: 'Nothing new' })
   })
 })
 
@@ -182,6 +183,7 @@ describe('mergeConversationFeed', () => {
           routineName: 'Alerts',
           output: message('a-r', 'assistant', 'Nothing urgent.', at(8, 10)),
           quiet: false,
+          preview: 'Nothing urgent.',
         },
       ],
       localEvents: [],
