@@ -7,19 +7,24 @@ import { getBotGroupBySessionKey, loadBotGroups, subscribeBotGroups } from './gr
 import { Icon } from './icons'
 import type { SystemEvent as SystemEventModel, SystemEventAction } from './sysEvents'
 import { systemEventIcon } from './sysEvents'
+import type { Work } from './timeline'
+import { WorkTrace } from './WorkTrace'
 
 export type SystemEventActionHandler = (action: SystemEventAction, event: SystemEventModel) => void
 
 /**
  * Compact, collapsible host notice: icon (or sending-bot avatar) + one line.
  * Speaks-up rows can offer action buttons (spec 0020 memory).
- * Never rendered as a user bubble.
+ * Never rendered as a user bubble. Silent internal turns may fold their work
+ * trace into the expanded detail ("… · handled silently").
  */
 export function SystemEvent({
   event,
+  work,
   onAction,
 }: {
   event: SystemEventModel
+  work?: Work
   onAction?: SystemEventActionHandler
 }) {
   const agents = useAssistantState().index.agents
@@ -71,6 +76,11 @@ export function SystemEvent({
       </Collapsible.Trigger>
       <Collapsible.Content className="system-event-detail">
         <pre className="system-event-raw">{event.rawText}</pre>
+        {work && (
+          <div className="system-event-work">
+            <WorkTrace work={work} />
+          </div>
+        )}
         {event.actions && event.actions.length > 0 && (
           <div className="system-event-actions inline-controls">
             {event.actions.map((action) => (

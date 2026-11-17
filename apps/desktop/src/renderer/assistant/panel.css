@@ -1388,6 +1388,23 @@
   max-height: 12rem;
 }
 
+.system-event-work {
+  margin-top: var(--space-2);
+  width: 100%;
+}
+
+.system-event-work .work {
+  margin: 0;
+}
+
+.no-reply-line {
+  align-self: center;
+  margin: var(--space-1) 0;
+  color: var(--text-faint);
+  font-size: var(--text-sm);
+  text-align: center;
+}
+
 .message {
   display: flex;
   flex-direction: column;
