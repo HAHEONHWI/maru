@@ -31,6 +31,7 @@ function renderPicker(paneId: string) {
     hasApprovals: false,
     connection: null,
     memory: null,
+    modelAccounts: null,
     workspaceLayout: null,
   }
   return render(

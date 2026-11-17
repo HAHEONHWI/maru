@@ -8,6 +8,7 @@ import type { ApprovalsApi } from './approvals'
 import type { ConnectionApi } from './connection'
 import type { LocalFilesApi } from './local-files'
 import type { MemoryApi } from './memory'
+import type { ModelAccountsApi } from './model-accounts'
 import type { PaneWindowsApi } from './pane-windows'
 import type { UpdaterApi } from './updater'
 import type { WorkspaceLayoutApi } from './workspace-layout'
@@ -24,6 +25,7 @@ export interface MaruBridge {
   readonly approvals: ApprovalsApi
   readonly connection: ConnectionApi
   readonly memory: MemoryApi
+  readonly modelAccounts: ModelAccountsApi
   readonly agentAppearance: AgentAppearanceApi
   readonly cleanup: CleanupApi
   readonly workspaceLayout: WorkspaceLayoutApi

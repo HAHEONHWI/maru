@@ -301,6 +301,14 @@ export function registerBuiltinPaletteActions(): void {
     run: (ctx) => ctx.openSettings('connection'),
   })
   registerPaletteAction({
+    id: 'settings:models',
+    group: 'settings',
+    title: 'Models & accounts',
+    icon: 'bolt',
+    keywords: ['provider', 'api key', 'oauth', 'subscription'],
+    run: (ctx) => ctx.openSettings('models'),
+  })
+  registerPaletteAction({
     id: 'settings:briefings',
     group: 'settings',
     title: 'Briefing schedules',

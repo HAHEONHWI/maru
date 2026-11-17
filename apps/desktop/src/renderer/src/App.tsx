@@ -20,6 +20,7 @@ function PopoutApp({ environment }: { environment: ResolvedEnvironment }) {
     hasApprovals: environment.hasApprovals,
     connection: environment.connection,
     memory: environment.memory,
+    modelAccounts: environment.modelAccounts,
     workspaceLayout: environment.workspaceLayout,
   }))
 
@@ -43,7 +44,16 @@ export function App({ environment }: { environment: ResolvedEnvironment }) {
     return <PopoutApp environment={environment} />
   }
 
-  const { api, platform, versions, hasApprovals, connection, memory, workspaceLayout } = environment
+  const {
+    api,
+    platform,
+    versions,
+    hasApprovals,
+    connection,
+    memory,
+    modelAccounts,
+    workspaceLayout,
+  } = environment
   return (
     <AssistantApp
       api={api}
@@ -52,6 +62,7 @@ export function App({ environment }: { environment: ResolvedEnvironment }) {
       hasApprovals={hasApprovals}
       connection={connection}
       memory={memory}
+      modelAccounts={modelAccounts}
       workspaceLayout={workspaceLayout}
     />
   )
