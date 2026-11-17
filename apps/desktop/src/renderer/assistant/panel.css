@@ -59,8 +59,16 @@
 }
 
 .assistant[data-platform='darwin'] .titlebar button,
-.assistant[data-platform='darwin'] .titlebar .context-chip {
+.assistant[data-platform='darwin'] .titlebar button *,
+.assistant[data-platform='darwin'] .titlebar .context-chip,
+.assistant[data-platform='darwin'] .titlebar .context-chip * {
   -webkit-app-region: no-drag;
+}
+
+/* Icons fill the hit target; keep events on the control so macOS drag regions do not steal clicks. */
+.assistant[data-platform='darwin'] .titlebar button .icon,
+.assistant[data-platform='darwin'] .titlebar .context-chip .icon {
+  pointer-events: none;
 }
 
 /* Resets use :where() so any component class outranks them. */
@@ -758,6 +766,9 @@
   flex: 1;
   flex-direction: column;
   min-width: 0;
+  /* Pane column nesting (#135) needs a bounded height so .thread-scroll can overflow. */
+  min-height: 0;
+  overflow: hidden;
   background: var(--bg);
 }
 

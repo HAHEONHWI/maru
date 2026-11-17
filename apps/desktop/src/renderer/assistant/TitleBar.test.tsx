@@ -1,0 +1,61 @@
+// @vitest-environment jsdom
+import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { TitleBar } from './TitleBar'
+import { UiProvider } from './ui'
+
+const dispatch = vi.fn()
+
+vi.mock('./context', async () => {
+  const actual = await vi.importActual<typeof import('./context')>('./context')
+  return {
+    ...actual,
+    useAssistant: () => ({
+      store: { dispatch, getState: () => ({}) },
+      platform: 'darwin',
+    }),
+    useAssistantState: () => ({
+      view: null,
+      rail: { open: true, tab: 'activity' },
+      index: { agents: [], sessions: [], connection: { kind: 'connected' } },
+    }),
+    useNow: () => 0,
+    usePortalContainer: () => document.body,
+    shortcutLabel: () => '⌘K',
+  }
+})
+
+vi.mock('./store', () => ({
+  selectCurrentAgent: () => null,
+  selectAgentSessions: () => [],
+  selectBriefingSessions: () => [],
+  isSessionUnread: () => false,
+  openSessionKey: () => null,
+}))
+
+vi.mock('./agentAppearance', () => ({
+  useResolvedAppearance: () => ({ displayName: 'Bot' }),
+}))
+
+describe('TitleBar sidebar toggle', () => {
+  afterEach(() => {
+    cleanup()
+    dispatch.mockReset()
+  })
+
+  it('calls onToggleCollapsed when the sidebar control is activated', () => {
+    const onToggleCollapsed = vi.fn()
+    render(
+      <UiProvider container={document.body}>
+        <TitleBar
+          collapsed
+          onToggleCollapsed={onToggleCollapsed}
+          onSearch={() => {}}
+          onNewChat={() => {}}
+        />
+      </UiProvider>,
+    )
+    fireEvent.click(screen.getByRole('button', { name: 'Expand sidebar' }))
+    expect(onToggleCollapsed).toHaveBeenCalledTimes(1)
+  })
+})
