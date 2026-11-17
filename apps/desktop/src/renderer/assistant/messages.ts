@@ -1,4 +1,5 @@
 import { isGatewayMessageId, type Message, type ReplyRef } from '../../shared/assistant'
+import { isSchedulerUserTurn } from './briefingFeed'
 
 /** Quick reactions offered on every message. */
 export const REACTIONS = [
@@ -93,7 +94,9 @@ export type MessageTargets = { editable: string | null; regenerable: string | nu
 
 export function messageTargets(messages: Message[], running: boolean): MessageTargets {
   if (running) return { editable: null, regenerable: null }
-  const lastUser = messages.findLastIndex((message) => message.role === 'user')
+  const lastUser = messages.findLastIndex(
+    (message) => message.role === 'user' && !isSchedulerUserTurn(message),
+  )
   const user = messages[lastUser]
   if (!user || !isGatewayMessageId(user.id)) return { editable: null, regenerable: null }
   const reply = messages
@@ -106,7 +109,9 @@ export function messageTargets(messages: Message[], running: boolean): MessageTa
 export function promptFor(messages: Message[], replyId: string): Message | null {
   const index = messages.findIndex((message) => message.id === replyId)
   return (
-    messages.slice(0, Math.max(index, 0)).findLast((message) => message.role === 'user') ?? null
+    messages
+      .slice(0, Math.max(index, 0))
+      .findLast((message) => message.role === 'user' && !isSchedulerUserTurn(message)) ?? null
   )
 }
 

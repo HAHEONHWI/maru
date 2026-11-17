@@ -22,6 +22,7 @@ import {
   selectBriefingSessions,
   selectCurrentAgent,
   selectRunningSubagentCount,
+  selectBriefingFeed,
   selectTimeline,
   selectTranscript,
   type AssistantState,
@@ -262,7 +263,11 @@ export function Conversation({ onOpenConnection }: { onOpenConnection(): void })
   const agent = selectCurrentAgent(state)
   const agentName = useResolvedAppearance(agent?.id ?? '', agent?.name ?? '').displayName
   const transcript = selectTranscript(state)
-  const items = useMemo(() => selectTimeline(state, now), [state, now])
+  const briefingSession = view?.kind === 'briefings' && view.session !== null
+  const items = useMemo(
+    () => (briefingSession ? selectBriefingFeed(state, now) : selectTimeline(state, now)),
+    [state, now, briefingSession],
+  )
   const openKey = openSessionKey(state)
   const running = selectActiveRun(state, openKey) !== null
   const runningSubagents = selectRunningSubagentCount(state, openKey)
@@ -343,7 +348,14 @@ export function Conversation({ onOpenConnection }: { onOpenConnection(): void })
   } else if (!view.session || (transcript?.status === 'ready' && items.length === 0)) {
     body = <NewChat agent={agent} />
   } else if (transcript?.status === 'ready') {
-    body = <Thread key={view.session.key} items={items} label="Conversation" actions={actions} />
+    body = (
+      <Thread
+        key={view.session.key}
+        items={items}
+        label={briefingSession ? 'Briefings' : 'Conversation'}
+        actions={actions}
+      />
+    )
   } else if (transcript?.status === 'failed') {
     body = <div className="center-note">Couldn’t load this chat. {transcript.error}</div>
   } else {
@@ -397,26 +409,47 @@ export function Conversation({ onOpenConnection }: { onOpenConnection(): void })
               }}
             />
           )}
-          <ChatComposer
-            key={conversationId}
-            ref={composer}
-            agent={agent}
-            sessionKey={view.session?.kind === 'existing' ? view.session.key : null}
-            connection={state.index.connection}
-            running={running}
-            disabled={!connected}
-            onSend={(text, files, newSession) => {
-              if (running && openKey) {
-                messageQueueStore.enqueue(openKey, text, files)
-                return
-              }
-              void store.send(text, files, undefined, { ...sendOptions(compose), newSession })
-            }}
-            onAbort={() => void store.abort()}
-            intent={composerIntent(compose)}
-            onCancelIntent={() => store.dispatch({ type: 'compose', intent: null })}
-            onEditLast={targets.editable ? editLast : undefined}
-          />
+          {briefingSession ? (
+            <Composer
+              key={conversationId}
+              ref={composer}
+              placeholder="Ask a follow-up about this briefing"
+              running={running}
+              disabled={!connected}
+              onSend={(text, files) => {
+                if (running && openKey) {
+                  messageQueueStore.enqueue(openKey, text, files)
+                  return
+                }
+                void store.send(text, files, undefined, sendOptions(compose))
+              }}
+              onAbort={() => void store.abort()}
+              intent={composerIntent(compose)}
+              onCancelIntent={() => store.dispatch({ type: 'compose', intent: null })}
+              onEditLast={targets.editable ? editLast : undefined}
+            />
+          ) : (
+            <ChatComposer
+              key={conversationId}
+              ref={composer}
+              agent={agent}
+              sessionKey={view.session?.kind === 'existing' ? view.session.key : null}
+              connection={state.index.connection}
+              running={running}
+              disabled={!connected}
+              onSend={(text, files, newSession) => {
+                if (running && openKey) {
+                  messageQueueStore.enqueue(openKey, text, files)
+                  return
+                }
+                void store.send(text, files, undefined, { ...sendOptions(compose), newSession })
+              }}
+              onAbort={() => void store.abort()}
+              intent={composerIntent(compose)}
+              onCancelIntent={() => store.dispatch({ type: 'compose', intent: null })}
+              onEditLast={targets.editable ? editLast : undefined}
+            />
+          )}
         </div>
       )}
       {dragging && (

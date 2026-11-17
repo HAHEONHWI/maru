@@ -34,6 +34,7 @@ import {
   type ReactionView,
   type SessionReactions,
 } from './reactions'
+import { buildBriefingFeed, type BriefingFeedItem } from './briefingFeed'
 import {
   buildTimeline,
   firstUnreadId,
@@ -585,6 +586,31 @@ export function selectTimeline(state: AssistantState, now: number): TimelineItem
   const unreadId =
     session.kind === 'existing' && session.unread.kind === 'at' ? session.unread.messageId : null
   return timelineFor(state, session.key, unreadId, now)
+}
+
+/** Briefing sessions render as a feed of run cards instead of a chat transcript. */
+export function selectBriefingFeed(state: AssistantState, now: number): BriefingFeedItem[] {
+  const session = state.view?.session
+  if (!session || state.view?.kind !== 'briefings') return []
+  const sessionKey = session.key
+  const transcript = state.transcripts[sessionKey]
+  const delivered: TimelineEntry[] =
+    transcript?.status === 'ready'
+      ? transcript.messages.map((message) => ({ message, delivery: { state: 'delivered' } }))
+      : []
+  const unreadId =
+    session.kind === 'existing' && session.unread.kind === 'at' ? session.unread.messageId : null
+  const record = state.index.sessions.find((row) => row.key === sessionKey)
+  return buildBriefingFeed({
+    entries: [...delivered, ...(state.outbox[sessionKey] ?? [])],
+    firstUnreadId: unreadId,
+    runs: selectSessionRuns(state, sessionKey),
+    draft: selectActiveRun(state, sessionKey),
+    subagents: selectSubagents(state, sessionKey),
+    now,
+    routines: state.index.routines,
+    sessionTitle: record?.title ?? null,
+  })
 }
 
 export type AssistantStore = {

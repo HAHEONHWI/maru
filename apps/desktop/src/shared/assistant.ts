@@ -153,6 +153,20 @@ export type ToolCall = { tool: string; title: string; input: string | null; outp
 /** The message a user message replies to, as the Gateway stored it (`replyToId` and its preview). */
 export type ReplyRef = { id: string; text: string; sender: string | null }
 
+/**
+ * OpenClaw input provenance on a transcript user message. Scheduler and heartbeat
+ * turns use `kind: "internal_system"` with a cron/heartbeat `sourceTool`.
+ */
+export type MessageProvenance = {
+  kind: string
+  sourceTool?: string
+  sourcePromptPrefix?: string
+  jobId?: string
+  runId?: string
+  sourceSessionKey?: string
+  sourceChannel?: string
+}
+
 export type Message = {
   id: string
   role: 'user' | 'assistant' | 'system' | 'tool'
@@ -162,6 +176,13 @@ export type Message = {
   error: boolean
   tool: ToolCall | null
   replyTo?: ReplyRef
+  /** Gateway input provenance when the transcript entry carries it. */
+  provenance?: MessageProvenance
+  /**
+   * Gateway `display: false` hides host-generated execution inputs from chat UIs.
+   * Omitted means visible.
+   */
+  display?: boolean
 }
 
 const SYNTHETIC_ID = /^(?:local-\d+|(?:user|assistant|system|tool):\d+)$|:tool:/
