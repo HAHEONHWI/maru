@@ -1,9 +1,38 @@
-import { useState } from 'react'
+import { useEffect, useState, type Dispatch, type SetStateAction } from 'react'
 import type { AttachmentInfo } from '../../shared/assistant'
-import { isImageMime, isPreviewable, previewImagesOf, toPreviewImage } from './attachmentModel'
+import { isHttpUrl } from '../../shared/browser'
+import { THUMB_MAX_EDGE } from '../../shared/local-files'
+import {
+  downscaleImageUrl,
+  fileKindIcon,
+  fileKindOf,
+  isPreviewable,
+  localPathOf,
+  previewImagesOf,
+  toPreviewImage,
+  type PreviewImage,
+} from './attachmentModel'
 import { formatBytes } from './format'
 import { Icon } from './icons'
 import { ImageLightbox } from './ImageLightbox'
+import { Hint } from './ui'
+
+async function openAttachment(attachment: AttachmentInfo): Promise<void> {
+  const localPath = localPathOf(attachment)
+  if (localPath && window.maru?.localFiles) {
+    await window.maru.localFiles.open(localPath)
+    return
+  }
+  if (attachment.url && isHttpUrl(attachment.url) && window.maru?.browser) {
+    await window.maru.browser.openExternal(attachment.url)
+  }
+}
+
+async function revealAttachment(attachment: AttachmentInfo): Promise<void> {
+  const localPath = localPathOf(attachment)
+  if (!localPath || !window.maru?.localFiles) return
+  await window.maru.localFiles.reveal(localPath)
+}
 
 type ChipProps = {
   attachment: AttachmentInfo
@@ -12,12 +41,53 @@ type ChipProps = {
 }
 
 function AttachmentChip({ attachment, removable = false, onRemove }: ChipProps) {
-  return (
-    <li className="attachment-chip" data-removable={removable || undefined}>
-      <Icon name={isImageMime(attachment.mimeType) ? 'image' : 'file'} size={14} />
+  const kind = fileKindOf(attachment)
+  const localPath = localPathOf(attachment)
+  const http = attachment.url && isHttpUrl(attachment.url) ? attachment.url : null
+  const canOpen = Boolean(localPath || http)
+  const canReveal = Boolean(localPath)
+
+  const body = (
+    <>
+      <Icon name={fileKindIcon(kind)} size={14} />
       <span className="attachment-name">{attachment.name}</span>
       {attachment.size > 0 && (
         <span className="attachment-size">{formatBytes(attachment.size)}</span>
+      )}
+    </>
+  )
+
+  return (
+    <li className="attachment-chip" data-removable={removable || undefined} data-kind={kind}>
+      {canOpen ? (
+        <button
+          type="button"
+          className="attachment-chip-open"
+          onClick={() => {
+            void openAttachment(attachment)
+          }}
+          aria-label={`Open ${attachment.name}`}
+        >
+          {body}
+        </button>
+      ) : (
+        <span className="attachment-chip-static" title="File is not available on this device">
+          {body}
+        </span>
+      )}
+      {canReveal && (
+        <Hint label="Reveal in folder">
+          <button
+            type="button"
+            className="attachment-chip-more"
+            aria-label={`Reveal ${attachment.name} in folder`}
+            onClick={() => {
+              void revealAttachment(attachment)
+            }}
+          >
+            <Icon name="folder" size={12} />
+          </button>
+        </Hint>
       )}
       {removable && onRemove && (
         <button
@@ -35,18 +105,71 @@ function AttachmentChip({ attachment, removable = false, onRemove }: ChipProps) 
 
 type ThumbProps = {
   attachment: AttachmentInfo
+  attachmentIndex: number
   size: 'sm' | 'md'
   removable?: boolean
   onRemove?: () => void
   onOpen(): void
+  setResolved: Dispatch<SetStateAction<Record<number, string>>>
 }
 
-function ImageThumb({ attachment, size, removable = false, onRemove, onOpen }: ThumbProps) {
+function ImageThumb({
+  attachment,
+  attachmentIndex,
+  size,
+  removable = false,
+  onRemove,
+  onOpen,
+  setResolved,
+}: ThumbProps) {
   const [brokenSrc, setBrokenSrc] = useState<string | null>(null)
+  const [displaySrc, setDisplaySrc] = useState<string | null>(
+    () => toPreviewImage(attachment)?.src ?? null,
+  )
   const preview = toPreviewImage(attachment)
-  const broken = !preview || brokenSrc === preview.src
+  const localPath = localPathOf(attachment)
+  const broken = Boolean(displaySrc && brokenSrc === displaySrc) || (!displaySrc && !localPath)
 
-  if (!preview || broken) {
+  useEffect(() => {
+    let cancelled = false
+    let created: string | null = null
+    const sourceKey = preview?.src ?? null
+
+    const run = async () => {
+      let source = sourceKey
+      if (!source && localPath && window.maru?.localFiles) {
+        const result = await window.maru.localFiles.thumbnail(localPath, THUMB_MAX_EDGE)
+        if (cancelled) return
+        if (!result.ok) {
+          setDisplaySrc(null)
+          return
+        }
+        source = result.url
+      }
+      if (!source) {
+        if (!cancelled) setDisplaySrc(null)
+        return
+      }
+      const scaled = await downscaleImageUrl(source, THUMB_MAX_EDGE)
+      if (cancelled) {
+        if (scaled !== source && scaled.startsWith('blob:')) URL.revokeObjectURL(scaled)
+        return
+      }
+      if (scaled !== source && scaled.startsWith('blob:')) created = scaled
+      setDisplaySrc(scaled)
+      setResolved((current) =>
+        current[attachmentIndex] === scaled ? current : { ...current, [attachmentIndex]: scaled },
+      )
+    }
+
+    void run()
+    return () => {
+      cancelled = true
+      if (created) URL.revokeObjectURL(created)
+    }
+  }, [preview?.src, localPath, attachmentIndex, setResolved])
+
+  if (!displaySrc || broken) {
     return <AttachmentChip attachment={attachment} removable={removable} onRemove={onRemove} />
   }
 
@@ -60,11 +183,11 @@ function ImageThumb({ attachment, size, removable = false, onRemove, onOpen }: T
       >
         <img
           className="attachment-thumb-image"
-          src={preview.src}
-          alt={preview.alt}
+          src={displaySrc}
+          alt={preview?.alt ?? attachment.name}
           loading="lazy"
           decoding="async"
-          onError={() => setBrokenSrc(preview.src)}
+          onError={() => setBrokenSrc(displaySrc)}
         />
       </button>
       <div className="attachment-thumb-meta">
@@ -106,9 +229,28 @@ export function AttachmentList({
     open: false,
     index: 0,
   })
+  const [resolved, setResolved] = useState<Record<number, string>>({})
+
   if (!attachments.length) return null
 
-  const images = previewImagesOf(attachments)
+  const images: PreviewImage[] = attachments.flatMap((attachment, index) => {
+    const base = toPreviewImage(attachment)
+    const src = resolved[index] ?? base?.src
+    if (!src || !isPreviewable(attachment)) return []
+    return [
+      {
+        src,
+        name: attachment.name,
+        size: attachment.size,
+        mimeType: attachment.mimeType,
+        alt: attachment.alt?.trim() || attachment.name,
+      },
+    ]
+  })
+
+  // Keep gallery order stable even before local thumbs resolve.
+  const gallery = images.length > 0 ? images : previewImagesOf(attachments)
+
   const openAt = (attachmentIndex: number) => {
     let imageIndex = -1
     for (let i = 0; i <= attachmentIndex; i += 1) {
@@ -127,10 +269,12 @@ export function AttachmentList({
             <ImageThumb
               key={`${attachment.name}-${index}`}
               attachment={attachment}
+              attachmentIndex={index}
               size={size}
               removable={removable}
               onRemove={onRemove ? () => onRemove(index) : undefined}
               onOpen={() => openAt(index)}
+              setResolved={setResolved}
             />
           ) : (
             <AttachmentChip
@@ -143,7 +287,7 @@ export function AttachmentList({
         )}
       </ul>
       <ImageLightbox
-        images={images}
+        images={gallery}
         index={lightbox.index}
         open={lightbox.open}
         onOpenChange={(open) => setLightbox((current) => ({ ...current, open }))}

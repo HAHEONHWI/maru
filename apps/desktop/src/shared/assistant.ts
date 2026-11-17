@@ -143,6 +143,8 @@ export type AttachmentInfo = {
   url?: string
   /** Non-loadable protocol ref such as `media://…`, kept for chips when no `url` exists. */
   ref?: string
+  /** Absolute path on this machine when the desktop knows one (composer pick, `file://`). */
+  localPath?: string
   alt?: string
 }
 
