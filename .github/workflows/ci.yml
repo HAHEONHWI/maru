@@ -14,6 +14,27 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # During development: if no Mac CI runner is online, skip CI instead of
+  # queueing (a skipped required check does not block merging). Tiny Ubuntu job.
+  mac-online:
+    name: mac-online
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    outputs:
+      online: ${{ steps.probe.outputs.online }}
+    steps:
+      - id: probe
+        env:
+          GH_TOKEN: ${{ secrets.MAC_RUNNER_STATUS_TOKEN }}
+          REPO: ${{ github.repository }}
+        run: |
+          online=false
+          if [ -n "${GH_TOKEN}" ]; then
+            n=$(gh api "repos/${REPO}/actions/runners" --jq '[.runners[] | select(.status=="online") | select([.labels[].name] | index("maru-ci"))] | length' 2>/dev/null || echo 0)
+            [ "${n:-0}" -gt 0 ] && online=true
+          fi
+          echo "online=${online}" >> "$GITHUB_OUTPUT"
+          echo "Mac CI runner online: ${online}"
   # All CI runs on the self-hosted Mac runners (label maru-ci). The repo is
   # private, so there are no fork PRs; self-hosted minutes are free. If the Mac
   # is asleep, jobs wait in the queue instead of falling back to paid
@@ -21,6 +42,8 @@ jobs:
   # Keep the historical required-check name "check" for branch protection.
   check:
     name: check
+    needs: mac-online
+    if: needs.mac-online.outputs.online == 'true'
     runs-on: [self-hosted, macOS, maru-ci]
     timeout-minutes: 40
     steps:
