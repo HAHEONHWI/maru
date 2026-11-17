@@ -281,9 +281,7 @@ export type CreateAgentInput = {
   emoji?: string | null
 }
 
-export type CreateAgentResult =
-  | { ok: true; agentId: string }
-  | { ok: false; error: string }
+export type CreateAgentResult = { ok: true; agentId: string } | { ok: false; error: string }
 
 export type DeleteAgentResult = { ok: true } | { ok: false; error: string }
 

@@ -73,8 +73,7 @@ export function resolveTheme(theme: ThemePreference): 'dark' | 'light' {
 }
 
 export function sidebarSurfaceColor(theme: 'dark' | 'light', accent: string): string {
-  const base: [number, number, number] =
-    theme === 'dark' ? [0x16, 0x16, 0x16] : [0xf7, 0xf7, 0xf7]
+  const base: [number, number, number] = theme === 'dark' ? [0x16, 0x16, 0x16] : [0xf7, 0xf7, 0xf7]
   if (!isHexColor(accent) || accent.toLowerCase() === '#f4f4f5') {
     return theme === 'dark' ? '#161616' : '#f7f7f7'
   }

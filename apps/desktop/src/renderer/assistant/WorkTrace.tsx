@@ -1,11 +1,41 @@
 import * as Collapsible from '@radix-ui/react-collapsible'
 import { memo, useState } from 'react'
 import type { RunStep } from '../../shared/assistant'
-import { useNow } from './context'
+import { useAssistant, useNow } from './context'
 import { Icon } from './icons'
 import { StatusMark, SubagentList } from './Subagents'
 import type { Work } from './timeline'
-import { currentLiveStep, stepIcon, subagentGroupLabel, visibleSteps, workLabel } from './work'
+import {
+  currentLiveStep,
+  stepIcon,
+  subagentGroupLabel,
+  visibleSteps,
+  workLabel,
+  type LiveStepSummary,
+} from './work'
+
+function LiveSubagentButton({
+  liveStep,
+  sessionKey,
+}: {
+  liveStep: LiveStepSummary
+  sessionKey: string
+}) {
+  const { store } = useAssistant()
+  return (
+    <button
+      type="button"
+      className="work-live-step"
+      data-testid="work-live-step"
+      onClick={() => store.dispatch({ type: 'select-subagent', sessionKey })}
+    >
+      <Icon name={liveStep.icon} size={14} />
+      <span className="step-title">{liveStep.label}</span>
+      {liveStep.detail && <span className="work-live-detail">{liveStep.detail}</span>}
+      <StatusMark status="running" />
+    </button>
+  )
+}
 
 function CodeBlock({ label, text }: { label: string; text: string }) {
   return (
@@ -74,14 +104,19 @@ export function WorkTrace({ work }: { work: Work }) {
           <span aria-hidden="true">{label}</span>
           {hasBody && <Icon name="chevronRight" size={14} />}
         </Collapsible.Trigger>
-        {live && !expanded && liveStep && (
-          <div className="work-live-step" data-testid="work-live-step">
-            <Icon name={liveStep.icon} size={14} />
-            <span className="step-title">{liveStep.label}</span>
-            {liveStep.detail && <span className="work-live-detail">{liveStep.detail}</span>}
-            <StatusMark status="running" />
-          </div>
-        )}
+        {live &&
+          !expanded &&
+          liveStep &&
+          (liveStep.subagentSessionKey ? (
+            <LiveSubagentButton liveStep={liveStep} sessionKey={liveStep.subagentSessionKey} />
+          ) : (
+            <div className="work-live-step" data-testid="work-live-step">
+              <Icon name={liveStep.icon} size={14} />
+              <span className="step-title">{liveStep.label}</span>
+              {liveStep.detail && <span className="work-live-detail">{liveStep.detail}</span>}
+              <StatusMark status="running" />
+            </div>
+          ))}
         <Collapsible.Content className="work-body">
           {steps.length > 0 && (
             <ul className="step-list" aria-label="Steps">

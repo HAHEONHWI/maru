@@ -278,10 +278,7 @@ export function Composer({
               </DropdownMenu.Trigger>
               <DropdownMenu.Portal container={container}>
                 <DropdownMenu.Content className="menu" side="top" align="start" sideOffset={6}>
-                  <DropdownMenu.Item
-                    className="menu-item"
-                    onSelect={() => picker.current?.click()}
-                  >
+                  <DropdownMenu.Item className="menu-item" onSelect={() => picker.current?.click()}>
                     <Icon name="paperclip" />
                     Attach files
                   </DropdownMenu.Item>

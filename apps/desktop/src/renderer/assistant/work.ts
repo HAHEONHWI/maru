@@ -39,6 +39,7 @@ export type LiveStepSummary = {
   icon: IconName
   label: string
   detail: string | null
+  subagentSessionKey: string | null
 }
 
 /**
@@ -53,16 +54,16 @@ export function currentLiveStep(work: Work): LiveStepSummary | null {
       icon: stepIcon(runningStep.tool),
       label: runningStep.title,
       detail: null,
+      subagentSessionKey: null,
     }
   }
-  const runningSubagent = [...work.subagents]
-    .reverse()
-    .find((subagent) => subagent.state === 'running')
+  const runningSubagent = work.subagents.find((subagent) => subagent.state === 'running')
   if (runningSubagent) {
     return {
       icon: 'subagents',
       label: runningSubagent.label,
       detail: runningSubagent.activity,
+      subagentSessionKey: runningSubagent.sessionKey,
     }
   }
   const latestStep = steps.at(-1)
@@ -71,6 +72,7 @@ export function currentLiveStep(work: Work): LiveStepSummary | null {
       icon: stepIcon(latestStep.tool),
       label: latestStep.title,
       detail: null,
+      subagentSessionKey: null,
     }
   }
   return null

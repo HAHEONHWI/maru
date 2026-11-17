@@ -54,7 +54,7 @@ function stubApi(overrides: Partial<AssistantApi> = {}): AssistantApi {
         model: 'anthropic/claude-sonnet-5-5',
         thinkingLevel: null,
         thinkingLevels: [],
-        permissionMode: 'guarded',
+        permissionMode: 'guarded' as const,
       },
     })),
     patchSession: vi.fn(async () => ({ ok: false as const, error: 'unused' })),
@@ -138,10 +138,7 @@ describe('NewBotDialog', () => {
       model: 'anthropic/claude-sonnet-5-5',
       instructions: 'Cite primary filings.',
     })
-    expect(setAppearance).toHaveBeenCalledWith(
-      'analyst',
-      expect.objectContaining({ colorSlot: 3 }),
-    )
+    expect(setAppearance).toHaveBeenCalledWith('analyst', expect.objectContaining({ colorSlot: 3 }))
     expect(store.getState().view).toMatchObject({ kind: 'agent', agentId: 'analyst' })
   })
 
