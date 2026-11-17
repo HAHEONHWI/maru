@@ -313,6 +313,14 @@ export function registerBuiltinPaletteActions(): void {
     run: (ctx) => ctx.openSettings('models'),
   })
   registerPaletteAction({
+    id: 'settings:memory',
+    group: 'settings',
+    title: 'Memory',
+    icon: 'file',
+    keywords: ['profile', 'facts', 'episodic', 'artifacts', 'history'],
+    run: (ctx) => ctx.openSettings('memory'),
+  })
+  registerPaletteAction({
     id: 'settings:briefings',
     group: 'settings',
     title: 'Briefing schedules',

@@ -37,7 +37,14 @@ import {
   type WorkersStopInput,
   type WorkersTakeControlInput,
 } from '../shared/jobs'
-import { MEMORY_CHANNELS, type MemoryApi, type MemorySaveInput } from '../shared/memory'
+import {
+  MEMORY_CHANNELS,
+  type MemoryApi,
+  type MemoryDeleteInput,
+  type MemoryDeleteTypeInput,
+  type MemorySaveInput,
+  type MemoryType,
+} from '../shared/memory'
 import {
   MODEL_ACCOUNTS_CHANNELS,
   type LoginNextInput,
@@ -152,6 +159,15 @@ const connection: ConnectionApi = {
 const memory: MemoryApi = {
   load: (agentId) => ipcRenderer.invoke(MEMORY_CHANNELS.load, agentId),
   save: (input: MemorySaveInput) => ipcRenderer.invoke(MEMORY_CHANNELS.save, input),
+  listByType: (agentId, type: MemoryType) =>
+    ipcRenderer.invoke(MEMORY_CHANNELS.listByType, agentId, type),
+  read: (agentId, name) => ipcRenderer.invoke(MEMORY_CHANNELS.read, agentId, name),
+  deleteItem: (input: MemoryDeleteInput) => ipcRenderer.invoke(MEMORY_CHANNELS.deleteItem, input),
+  deleteType: (input: MemoryDeleteTypeInput) =>
+    ipcRenderer.invoke(MEMORY_CHANNELS.deleteType, input),
+  migrate: (agentId) => ipcRenderer.invoke(MEMORY_CHANNELS.migrate, agentId),
+  assessLoading: (agentId, activeTask) =>
+    ipcRenderer.invoke(MEMORY_CHANNELS.assessLoading, agentId, activeTask ?? null),
 }
 
 const workers: WorkersApi = {

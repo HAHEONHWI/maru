@@ -12,7 +12,7 @@ Owner decisions recorded for #192 (2026-11-17). Patterns come from public design
 | # | Topic | Decision |
 | --- | --- | --- |
 | a | Conversation model | One conversation per bot: Gateway session key `agent:<id>:main`. Older Maru chat sessions are hidden entirely. There is no "previous chats" list. **New chat** inserts a topic divider in the same conversation; it does not create a new Gateway session. |
-| b | Sidebar | A **bot roster**. Pinned bots sit in a grid sized to the sidebar width; unpinned bots are a list below. Pin / unpin. Each row shows name, avatar, and title. One avatar carries status (idle, thinking, working, waiting, blocked, done); hover shows the current action. |
+| b | Sidebar | A **bot roster**. Pinned bots sit in a grid sized to the sidebar width; unpinned bots are a list below. Pin / unpin / hide. Layout steps (wide / medium / rail) follow sidebar width (#225). Rows show name, avatar, and a last-message preview (title on wide pinned tiles). One avatar carries status (idle, thinking, working, waiting, blocked, done); rail hover shows name + current action. |
 | c | Bot delete | Users can delete a bot from Maru. That removes the Gateway agent, with a confirmation dialog. |
 | d | Routines in chat | Routine results appear as cards inside that bot's conversation. Maru merges them into the transcript only; Gateway cron config is unchanged. The Briefings view becomes a **routines only** filter on the same conversation model. |
 | e | System events | The transcript can show system events: routine created / changed, settings changed, bot-to-bot messages, background-task notices. |
@@ -66,19 +66,22 @@ Treat the bot, not the chat thread, as the primary object in the Desktop panel. 
 ### Bot roster sidebar
 
 ```text
-┌─ sidebar ─────────────────┐
+┌─ sidebar (wide) ──────────┐
 │ Briefings (routines only) │
-│ ┌──┐ ┌──┐ ┌──┐            │  pinned grid (columns follow width)
+│ ┌──┐ ┌──┐ ┌──┐            │  pinned grid (3 cols when wide)
 │ │  │ │  │ │  │            │
 │ └──┘ └──┘ └──┘            │
-│ · Bot name · title        │  unpinned list
-│ · Bot name · title        │
+│ · Bot name · preview      │  unpinned list (last main message)
+│ · Bot name · preview      │
+│ ▸ Hidden bots N           │  collapsible
 │ Account …                 │
 └───────────────────────────┘
 ```
 
-- Pinned bots: avatar grid; column count follows `--sidebar-width` (see DESIGN.md). Unpinned: list with avatar, name, title.
-- Pin / unpin from the bot context menu (same place as Edit agent in [0010](0010-agent-appearance.md)).
+- Pinned bots: avatar grid; column count follows the live sidebar width (wide ≥260 px → 3; medium 200–259 px → 2 then 1; rail → avatar column). See DESIGN.md and [0009-sidebar-and-rail-resize](0009-sidebar-and-rail-resize.md).
+- Unpinned: list with avatar, name, and a one-line preview of `agent:<id>:main` (shorter in medium). Wide pinned tiles still show the role title under the name; medium tiles drop the title.
+- Pin / unpin / Hide bot from the bot context menu (same place as Edit agent in [0010](0010-agent-appearance.md)). Hidden ids live in `maru.hidden-agents`.
+- Rail: pinned avatars, divider, unpinned avatars; tooltips show name + current action; bottom stacks sidebar toggle, New chat, New group, and the account avatar. Briefings is icon-only. Dragging below the medium minimum snaps to the rail; the toggle restores the last expanded width.
 - Status on the avatar (not a second badge system): `idle` · `thinking` · `working` · `waiting` · `blocked` · `done`. Map Gateway / run signals onto this set in implementation; keep PRODUCT.md §4.9 steerability.
 - Hover (and accessible name) shows the current action string when one exists.
 - Name and title use resolved appearance ([0010](0010-agent-appearance.md)); title is the bot's short role line (Gateway description or local override — exact field in phase 1).
