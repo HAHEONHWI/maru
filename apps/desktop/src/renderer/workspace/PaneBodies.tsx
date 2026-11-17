@@ -271,11 +271,14 @@ function ChatPaneBody({
   const state = useAssistantState()
   const agent = selectCurrentAgent(state)
   const appearance = useResolvedAppearance(agent?.id ?? '', agent?.name ?? '')
-  const sessionTitle =
+  const rawSessionTitle =
     state.view?.session?.kind === 'existing'
       ? state.index.sessions.find((session) => session.key === state.view?.session?.key)?.title
       : null
-  const title = sessionTitle || appearance.displayName || 'Chat'
+  const sessionTitle =
+    rawSessionTitle && rawSessionTitle.toLowerCase() !== 'main' ? rawSessionTitle : null
+  const title = appearance.displayName || sessionTitle || 'Chat'
+  const secondary = sessionTitle && sessionTitle !== title ? sessionTitle : undefined
   const closePane = useClosePane(pane.id)
 
   return (
@@ -286,7 +289,7 @@ function ChatPaneBody({
       concealed={concealed}
       title={title}
       accessibleName={paneAccessibleName('chat', title)}
-      secondary={appearance.displayName}
+      secondary={secondary}
       leadingActions={<ChatLibraryMenu />}
       onClose={closePane}
     >

@@ -1181,6 +1181,11 @@
   background: var(--surface-raised);
 }
 
+.context-chip[data-static='true'] {
+  background: transparent;
+  box-shadow: none;
+}
+
 .context-chip > .icon {
   color: var(--text-muted);
 }
@@ -1373,7 +1378,7 @@
   content: '';
   flex: 1;
   height: var(--hairline);
-  background: var(--border-strong);
+  background: var(--border);
 }
 
 .system-line {
@@ -1397,22 +1402,22 @@
 .system-event-toggle {
   display: inline-flex;
   align-items: center;
-  gap: var(--space-2);
+  gap: var(--space-1-5);
   max-width: 100%;
-  padding: var(--space-1) var(--space-2);
+  padding: var(--space-0) var(--space-2);
   border: 0;
   border-radius: var(--radius-md);
   background: transparent;
-  color: var(--text-muted);
+  color: var(--text-faint);
   font: inherit;
-  font-size: var(--text-sm);
+  font-size: var(--text-xs);
   line-height: var(--leading-tight);
   cursor: pointer;
 }
 
 .system-event-toggle:hover {
   background: var(--hover);
-  color: var(--text);
+  color: var(--text-muted);
 }
 
 .system-event-toggle:focus-visible {
@@ -1503,10 +1508,10 @@
 }
 
 .message[data-role='assistant'] .bubble {
-  padding: var(--space-3) var(--space-4);
+  padding: var(--space-1) 0;
   border-radius: var(--radius-xl);
-  background: var(--bubble-assistant);
-  box-shadow: inset 0 0 0 var(--hairline) var(--border);
+  background: transparent;
+  box-shadow: none;
 }
 
 .message[data-role='user'] .bubble {
@@ -1517,6 +1522,7 @@
 }
 
 .message[data-error] .bubble {
+  padding: var(--space-3) var(--space-4);
   background: var(--bubble-error);
 }
 
@@ -1738,16 +1744,16 @@
   align-items: center;
   align-self: flex-start;
   gap: var(--space-1);
-  padding: var(--space-1) var(--space-1-5) var(--space-1) 0;
+  padding: var(--space-0) var(--space-1-5) var(--space-0) 0;
   border-radius: var(--radius-sm);
-  color: var(--text-muted);
-  font-size: var(--text-md);
-  font-weight: var(--weight-medium);
+  color: var(--text-faint);
+  font-size: var(--text-sm);
+  font-weight: var(--weight-regular);
   font-variant-numeric: tabular-nums;
 }
 
 .work-toggle:hover:not(:disabled) {
-  color: var(--text);
+  color: var(--text-muted);
 }
 
 .work[data-run='error'] .work-toggle {
