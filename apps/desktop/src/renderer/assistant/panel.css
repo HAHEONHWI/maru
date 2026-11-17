@@ -1039,7 +1039,7 @@
   display: contents;
 }
 
-/* Reply quote above a user message, and the chip in the composer */
+/* Compact reply quote above a user message (matches the composer reply strip) */
 
 .reply-quote {
   display: flex;
@@ -1047,9 +1047,8 @@
   gap: var(--space-1-5);
   max-width: var(--user-bubble-max);
   margin-bottom: var(--space-1);
-  padding: var(--space-1) var(--space-2);
-  border-left: var(--focus-ring-width) solid var(--border-strong);
-  border-radius: var(--radius-xs);
+  padding: var(--space-0) 0 var(--space-0) var(--space-2);
+  border-left: var(--hairline) solid var(--border-strong);
   color: var(--text-muted);
   font-size: var(--text-sm);
   line-height: var(--leading-tight);
@@ -1059,7 +1058,6 @@
 
 .reply-quote:hover:not(:disabled) {
   border-left-color: var(--accent-line);
-  background: var(--hover);
   color: var(--text);
 }
 
@@ -1068,17 +1066,20 @@
 }
 
 .reply-quote > .icon {
+  flex-shrink: 0;
   color: var(--text-faint);
 }
 
 .reply-quote-sender {
   flex-shrink: 0;
+  color: var(--text);
   font-weight: var(--weight-medium);
 }
 
 .reply-quote-text {
   min-width: 0;
   overflow: hidden;
+  color: var(--text-faint);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -2001,31 +2002,36 @@
   padding: var(--space-1) var(--space-1) 0;
 }
 
+/* Reply/edit strip inside the composer: accent bar, no nested card */
+
 .composer-context {
   display: flex;
   align-items: center;
-  gap: var(--space-2);
-  padding: var(--space-1) var(--space-1) var(--space-1) var(--space-2);
-  border-left: var(--focus-ring-width) solid var(--accent-line);
-  border-radius: var(--radius-sm);
-  background: var(--surface-sunken);
+  gap: var(--space-1-5);
+  /* Right padding stays 0 so × lines up with the composer-bar edge / row controls */
+  padding: var(--space-0) 0 var(--space-0) var(--space-2);
+  border-left: var(--hairline) solid var(--accent-line);
   color: var(--text-muted);
   font-size: var(--text-sm);
+  line-height: var(--leading-tight);
 }
 
 .composer-context > .icon {
+  flex-shrink: 0;
   color: var(--accent-text);
 }
 
 .composer-context-text {
   display: flex;
   flex: 1;
-  gap: var(--space-1);
+  align-items: center;
+  gap: var(--space-1-5);
   min-width: 0;
   white-space: nowrap;
 }
 
-.composer-context-text strong {
+.composer-context-sender {
+  flex-shrink: 0;
   color: var(--text);
   font-weight: var(--weight-medium);
 }
@@ -2033,9 +2039,9 @@
 .composer-context-quote {
   min-width: 0;
   overflow: hidden;
-  margin-left: var(--space-1);
   color: var(--text-faint);
   text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .composer-context[data-kind='edit'] .composer-context-text {

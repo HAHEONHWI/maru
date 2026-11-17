@@ -157,4 +157,61 @@ describe('Composer', () => {
     fireEvent.keyDown(input, { key: 'Enter' })
     expect(onSend).toHaveBeenCalledExactlyOnceWith('Follow up', [])
   })
+
+  it('shows a compact reply strip, clears it with Esc, and keeps focus in the textarea', () => {
+    const onCancelIntent = vi.fn()
+    const onSend = vi.fn()
+    const onAbort = vi.fn()
+    render(
+      <Composer
+        placeholder="Message Research"
+        running={false}
+        disabled={false}
+        onSend={onSend}
+        onAbort={onAbort}
+        intent={{
+          kind: 'reply',
+          id: 'm2',
+          sender: 'Chief',
+          excerpt: 'Here is the plan for the week.',
+        }}
+        onCancelIntent={onCancelIntent}
+      />,
+      { wrapper: ({ children }) => <UiProvider container={null}>{children}</UiProvider> },
+    )
+    const input = screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Message Research' })
+    const strip = screen.getByRole('status', { name: 'Replying to Chief' })
+    expect(within(strip).getByText('Chief')).toBeTruthy()
+    expect(within(strip).getByText('Here is the plan for the week.')).toBeTruthy()
+    expect(document.activeElement).toBe(input)
+
+    fireEvent.keyDown(input, { key: 'Escape' })
+    expect(onCancelIntent).toHaveBeenCalledOnce()
+    expect(document.activeElement).toBe(input)
+  })
+
+  it('clears the reply strip with × and keeps focus in the textarea', () => {
+    const onCancelIntent = vi.fn()
+    render(
+      <Composer
+        placeholder="Message Research"
+        running={false}
+        disabled={false}
+        onSend={vi.fn()}
+        onAbort={vi.fn()}
+        intent={{
+          kind: 'reply',
+          id: 'm2',
+          sender: 'Chief',
+          excerpt: 'Here is the plan for the week.',
+        }}
+        onCancelIntent={onCancelIntent}
+      />,
+      { wrapper: ({ children }) => <UiProvider container={null}>{children}</UiProvider> },
+    )
+    const input = screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Message Research' })
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel reply (Esc)' }))
+    expect(onCancelIntent).toHaveBeenCalledOnce()
+    expect(document.activeElement).toBe(input)
+  })
 })

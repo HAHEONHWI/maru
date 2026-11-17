@@ -117,7 +117,7 @@ describe('message actions', () => {
     const reply = within(messageEl(log, 'm2')).getByRole('button', { name: 'Reply (R)' })
     fireEvent.click(reply)
 
-    expect(screen.getByText('Replying to')).toBeTruthy()
+    expect(screen.getByRole('status', { name: 'Replying to Chief' })).toBeTruthy()
     expect(document.activeElement).toBe(composer)
     fireEvent.change(composer, { target: { value: 'Move Friday too' } })
     fireEvent.keyDown(composer, { key: 'Enter' })
@@ -130,16 +130,42 @@ describe('message actions', () => {
         replyToId: 'm2',
       }),
     )
-    expect(screen.queryByText('Replying to')).toBeNull()
+    expect(screen.queryByRole('status', { name: 'Replying to Chief' })).toBeNull()
   })
 
-  it('cancels a reply with Escape', async () => {
+  it('cancels a reply with Escape and keeps focus in the textarea', async () => {
     const { log, composer } = await renderPanel()
     fireEvent.keyDown(messageEl(log, 'm2'), { key: 'r' })
-    expect(screen.getByText('Replying to')).toBeTruthy()
+    expect(screen.getByRole('status', { name: 'Replying to Chief' })).toBeTruthy()
 
     fireEvent.keyDown(composer, { key: 'Escape' })
-    expect(screen.queryByText('Replying to')).toBeNull()
+    expect(screen.queryByRole('status', { name: 'Replying to Chief' })).toBeNull()
+    expect(document.activeElement).toBe(composer)
+  })
+
+  it('cancels a reply with × and keeps focus in the textarea', async () => {
+    const { log, composer } = await renderPanel()
+    fireEvent.click(within(messageEl(log, 'm2')).getByRole('button', { name: 'Reply (R)' }))
+    expect(document.activeElement).toBe(composer)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel reply (Esc)' }))
+    expect(screen.queryByRole('status', { name: 'Replying to Chief' })).toBeNull()
+    expect(document.activeElement).toBe(composer)
+  })
+
+  it('shows a compact quote above a sent reply message', async () => {
+    const { log } = await renderPanel()
+    const quote = within(messageEl(log, 'm3')).getByRole('button', {
+      name: 'Jump to quoted message from Chief: Here is the plan for the week.',
+    })
+    expect(quote.className).toContain('reply-quote')
+    expect(within(quote).getByText('Chief')).toBeTruthy()
+    expect(within(quote).getByText('Here is the plan for the week.')).toBeTruthy()
+    const bubble = messageEl(log, 'm3').querySelector('.bubble')
+    expect(bubble).toBeTruthy()
+    expect(
+      quote.compareDocumentPosition(bubble as Node) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy()
   })
 
   it('copies Markdown with C and plain text with Shift+C', async () => {
