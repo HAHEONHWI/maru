@@ -1,3 +1,4 @@
+import { realpathSync } from 'node:fs'
 import { mkdir, mkdtemp, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -17,7 +18,8 @@ describe('resolveLocalFile', () => {
     dirs.push(dir)
     const file = join(dir, 'note.txt')
     await writeFile(file, 'hi')
-    expect(resolveLocalFile(file)).toEqual({ path: file, size: 2 })
+    // macOS tmpdir is a symlink (/var -> /private/var); the resolver returns the real path.
+    expect(resolveLocalFile(file)).toEqual({ path: realpathSync(file), size: 2 })
   })
 
   it('rejects missing paths, directories, and relative paths', async () => {

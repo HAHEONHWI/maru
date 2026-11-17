@@ -1,3 +1,4 @@
+import { realpathSync } from 'node:fs'
 import type { IpcMain } from 'electron'
 import { mkdtemp, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -52,7 +53,7 @@ describe('registerLocalFilesIpc', () => {
     expect(reveal).toBeTruthy()
 
     await expect(open?.(event, file)).resolves.toEqual({ ok: true })
-    expect(openPath).toHaveBeenCalledWith(file)
+    expect(openPath).toHaveBeenCalledWith(realpathSync(file))
 
     await expect(open?.(event, 'relative.txt')).resolves.toEqual({
       ok: false,
@@ -60,7 +61,7 @@ describe('registerLocalFilesIpc', () => {
     })
 
     await expect(reveal?.(event, file)).resolves.toBe(true)
-    expect(showItemInFolder).toHaveBeenCalledWith(file)
+    expect(showItemInFolder).toHaveBeenCalledWith(realpathSync(file))
 
     await expect(reveal?.(event, 'nope')).resolves.toBe(false)
     stop()
