@@ -1,4 +1,11 @@
-import type { Message, Run, RunState, RunStep, Subagent } from '../../shared/assistant'
+import {
+  isSilentAssistantText,
+  type Message,
+  type Run,
+  type RunState,
+  type RunStep,
+  type Subagent,
+} from '../../shared/assistant'
 
 export type Delivery =
   { state: 'delivered' } | { state: 'sending' } | { state: 'failed'; error: string }
@@ -105,6 +112,21 @@ function isTool(entry: TimelineEntry | undefined): boolean {
 
 function isReply(entry: TimelineEntry | undefined): boolean {
   return !!entry && entry.message.role !== 'user' && entry.message.role !== 'tool'
+}
+
+/** Bubbles the chat thread should not show (tools, silent acks, display:false). */
+function isHiddenBubble(entry: TimelineEntry): boolean {
+  const { message } = entry
+  if (message.role === 'tool') return true
+  if (message.display === false) return true
+  if (
+    message.role === 'assistant' &&
+    isSilentAssistantText(message.text) &&
+    message.attachments.length === 0
+  ) {
+    return true
+  }
+  return false
 }
 
 /**
@@ -348,7 +370,7 @@ export function buildTimeline(input: {
 
   entries.forEach((entry, index) => {
     pushUnits(index)
-    if (!isTool(entry)) pushMessage(entry)
+    if (!isHiddenBubble(entry)) pushMessage(entry)
   })
   pushUnits(entries.length)
   if (input.draft) {

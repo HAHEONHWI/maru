@@ -1,4 +1,11 @@
-import type { Message, MessageProvenance, Routine, Run, Subagent } from '../../shared/assistant'
+import {
+  isSilentAssistantText,
+  type Message,
+  type MessageProvenance,
+  type Routine,
+  type Run,
+  type Subagent,
+} from '../../shared/assistant'
 import {
   buildTimeline,
   formatStamp,
@@ -7,9 +14,6 @@ import {
   type TimelineItem,
   type Work,
 } from './timeline'
-
-/** OpenClaw silent-reply and heartbeat-ack tokens that mean "nothing to show". */
-const SILENT_OUTPUT_TOKENS = new Set(['NO_REPLY', 'HEARTBEAT_OK'])
 
 /** Provenance `sourceTool` values that mark a scheduler or heartbeat wake. */
 const SCHEDULER_SOURCE_TOOLS = new Set([
@@ -51,9 +55,7 @@ export type BriefingFeedItem =
   | { kind: 'streaming-run'; key: string; run: Run }
 
 export function isSilentBriefingOutput(text: string): boolean {
-  const trimmed = text.trim()
-  if (!trimmed) return true
-  return SILENT_OUTPUT_TOKENS.has(trimmed.toUpperCase())
+  return isSilentAssistantText(text)
 }
 
 /**

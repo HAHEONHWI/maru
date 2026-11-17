@@ -33,6 +33,13 @@ import {
   scopeUpgradeFrom,
   type ScopeUpgrade,
 } from '../connection/scope-fallback'
+import {
+  isSilentAssistantText,
+  promoteChatFinalMessage,
+  readMessageToolSendText,
+  readSourceReplyFromToolData,
+  sourceReplyAssistantMessage,
+} from './chatDisplay'
 import { parseControlsView, setOverrides } from './controls'
 import { loadAgentMemory, saveAgentMemory } from './memory'
 import {
@@ -42,6 +49,7 @@ import {
   parseAgents,
   parseChatEvent,
   parseHistory,
+  parseMessage,
   parseReactionList,
   parseReactionSet,
   parseRewindAttachments,
@@ -353,7 +361,7 @@ export function createAssistantService(deps: AssistantServiceDeps): AssistantSer
         if (!parsed) return
         const { sessionKey } = parsed
         for (const message of parsed.messages) {
-          deps.emit({ type: 'message', sessionKey, message })
+          if (!emitLiveMessage(sessionKey, message)) continue
           const notice = briefingNotice(state, sessionKey, message, deps.isFocused())
           if (notice) deps.notifier.show(notice)
         }
@@ -361,16 +369,108 @@ export function createAssistantService(deps: AssistantServiceDeps): AssistantSer
       }
       case 'chat': {
         const event = parseChatEvent(frame.payload)
-        if (event) dispatch({ type: 'chat', event, at: deps.clock.now() })
+        if (!event) return
+        dispatch({ type: 'chat', event, at: deps.clock.now() })
+        // Chat events only update the streaming draft; delivery-mirror / message-tool
+        // finals must also land in the transcript as ordinary assistant messages.
+        if (event.state === 'final') {
+          const promoted = promoteChatFinalMessage(event.message)
+          if (promoted) {
+            for (const message of parseMessage(promoted)) {
+              emitLiveMessage(event.sessionKey, message)
+            }
+          }
+        }
         return
       }
       case 'agent':
       case 'session.tool': {
         const agentFrame = parseAgentFrame(frame.payload)
         if (agentFrame) dispatch({ type: 'agent', frame: agentFrame, at: deps.clock.now() })
+        trackMessageToolDelivery(frame)
         return
       }
     }
+  }
+
+  /** Live message-tool source replies never appear as ordinary assistant chat finals. */
+  const pendingMessageSends = new Map<string, { text: string; toolCallId: string | null }>()
+  /** Same-turn assistant texts already pushed live (message-tool + delivery-mirror). */
+  const liveTurnAssistantTexts = new Map<string, Set<string>>()
+
+  const emitLiveMessage = (sessionKey: string, message: Message): boolean => {
+    if (message.role === 'user') {
+      liveTurnAssistantTexts.set(sessionKey, new Set())
+      deps.emit({ type: 'message', sessionKey, message })
+      return true
+    }
+    if (message.role === 'assistant') {
+      const text = message.text.trim()
+      if (text && !isSilentAssistantText(text)) {
+        let seen = liveTurnAssistantTexts.get(sessionKey)
+        if (!seen) {
+          seen = new Set()
+          liveTurnAssistantTexts.set(sessionKey, seen)
+        }
+        if (seen.has(text)) return false
+        seen.add(text)
+      }
+    }
+    deps.emit({ type: 'message', sessionKey, message })
+    return true
+  }
+
+  const trackMessageToolDelivery = (frame: EventFrame) => {
+    if (!isRecord(frame.payload)) return
+    const sessionKey = str(frame.payload.sessionKey)
+    const runId = str(frame.payload.runId)
+    const data = isRecord(frame.payload.data) ? frame.payload.data : {}
+    if (!sessionKey) return
+
+    const toolName = str(data.name)
+      ?.replace(/^mcp__.+?__/, '')
+      .toLowerCase()
+    const toolCallId = str(data.toolCallId)
+    const argsText = readMessageToolSendText(data.args ?? data.arguments ?? data.input)
+    if (
+      (frame.event === 'session.tool' || frame.payload.stream === 'tool') &&
+      toolName === 'message' &&
+      argsText &&
+      runId
+    ) {
+      pendingMessageSends.set(`${runId}:${toolCallId ?? 'message'}`, {
+        text: argsText,
+        toolCallId,
+      })
+    }
+
+    if (data.phase !== 'result' && data.phase !== 'end') return
+    if (toolName && toolName !== 'message') return
+
+    const key = runId ? `${runId}:${toolCallId ?? 'message'}` : null
+    const pending = key ? pendingMessageSends.get(key) : undefined
+    if (key) pendingMessageSends.delete(key)
+
+    const text =
+      readSourceReplyFromToolData(data) ?? (data.isError === true ? null : (pending?.text ?? null))
+    if (!text) return
+    for (const message of parseMessage(
+      sourceReplyAssistantMessage({
+        text,
+        toolCallId: toolCallId ?? pending?.toolCallId,
+        timestamp: deps.clock.now(),
+      }),
+    )) {
+      emitLiveMessage(sessionKey, message)
+    }
+  }
+
+  function isRecord(value: unknown): value is Record<string, unknown> {
+    return typeof value === 'object' && value !== null && !Array.isArray(value)
+  }
+
+  function str(value: unknown): string | null {
+    return typeof value === 'string' && value !== '' ? value : null
   }
 
   const readApprovedScopes = () => deps.approvedScopes?.() ?? null

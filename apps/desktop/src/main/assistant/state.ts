@@ -13,6 +13,7 @@ import {
   type StepStatus,
   type Subagent,
 } from '../../shared/assistant'
+import { isSilentAssistantText } from './chatDisplay'
 import {
   agentIdFromKey,
   sessionRecord,
@@ -300,9 +301,20 @@ function advanceRun(record: RunRecord, emit: ReplyEvent, at: number): RunRecord 
       return updateRun(record, {}, emit.phase.replaceAll('_', ' '))
     case 'text':
       // The Gateway clears the stream with an empty replace right before the final message.
-      return emit.text === '' ? record : updateRun(record, { draft: emit.text }, null)
+      // Silent control tokens (NO_REPLY, …) are not draft text the user should see.
+      if (emit.text === '') return record
+      if (isSilentAssistantText(emit.text)) return updateRun(record, { draft: '' }, null)
+      return updateRun(record, { draft: emit.text }, null)
     case 'final':
-      return endRun(record, { outcome: 'done', error: null, reply: emit.text || null }, at)
+      return endRun(
+        record,
+        {
+          outcome: 'done',
+          error: null,
+          reply: emit.text && !isSilentAssistantText(emit.text) ? emit.text : null,
+        },
+        at,
+      )
     case 'error':
       return endRun(record, { outcome: 'error', error: emit.message, reply: null }, at)
     case 'aborted':
