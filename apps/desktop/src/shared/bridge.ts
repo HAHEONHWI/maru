@@ -5,6 +5,7 @@ import type { RunsApi } from './runs'
 import type { AssistantApi } from './assistant'
 import type { ApprovalsApi } from './approvals'
 import type { ConnectionApi } from './connection'
+import type { LocalFilesApi } from './local-files'
 import type { MemoryApi } from './memory'
 import type { PaneWindowsApi } from './pane-windows'
 import type { UpdaterApi } from './updater'
@@ -27,5 +28,6 @@ export interface MaruBridge {
   readonly workspaceLayout: WorkspaceLayoutApi
   readonly paneWindows: PaneWindowsApi
   readonly browser: BrowserApi
+  readonly localFiles: LocalFilesApi
   readonly updater: UpdaterApi
 }
