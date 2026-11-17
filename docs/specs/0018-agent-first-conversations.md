@@ -1,0 +1,183 @@
+# 0018. Agent-first conversations, bot-to-bot messages, and groups
+
+- Status: draft
+- Milestone: M2 (Desktop workspace)
+- Issue: #192
+- Related: [PRODUCT.md](../PRODUCT.md) §4–§6, [POSITIONING.md](../POSITIONING.md), [DESIGN.md](../../DESIGN.md), [FUTURE.md](../FUTURE.md) F2, specs [0001](0001-assistant-panel.md)·[0002](0002-routines-and-briefings.md)·[0004](0004-memory-and-profile.md)·[0006](0006-maru-bots-and-skills.md)·[0010-agent-appearance](0010-agent-appearance.md)·[0011](0011-hide-test-sessions.md)·[0013](0013-m2-workspace-shell.md)
+
+## Decisions
+
+Owner decisions recorded for #192 (2026-11-17). Patterns come from public design notes on persistent agent UIs (bot roster, presence, bot computer, routines in the transcript) and from workspace-vs-chat practice (brief / decisions / results as files). Maru stays generic and open source; product names in Sources are references only.
+
+| # | Topic | Decision |
+| --- | --- | --- |
+| a | Conversation model | One conversation per bot: Gateway session key `agent:<id>:main`. Older Maru chat sessions are hidden entirely. There is no "previous chats" list. **New chat** inserts a topic divider in the same conversation; it does not create a new Gateway session. |
+| b | Sidebar | A **bot roster**. Pinned bots sit in a grid sized to the sidebar width; unpinned bots are a list below. Pin / unpin. Each row shows name, avatar, and title. One avatar carries status (idle, thinking, working, waiting, blocked, done); hover shows the current action. |
+| c | Bot delete | Users can delete a bot from Maru. That removes the Gateway agent, with a confirmation dialog. |
+| d | Routines in chat | Routine results appear as cards inside that bot's conversation. Maru merges them into the transcript only; Gateway cron config is unchanged. The Briefings view becomes a **routines only** filter on the same conversation model. |
+| e | System events | The transcript can show system events: routine created / changed, settings changed, bot-to-bot messages, background-task notices. |
+| f | Bot-to-bot and groups | Bots may message each other (reverses spec 0001's "specialists do not message each other" rule). Group chats hold up to **6** bots. The Chief of Staff splits the work. Replies show the sending bot. Each bot keeps its own conversation and memory. |
+| g | Bot computer | Three levels: status icon, pinned preview panel, full-screen takeover. Related later work for a dedicated agent VM stays in [FUTURE.md](../FUTURE.md) F2; this spec covers the Maru UI levels that sit on OpenClaw computer / browser tools. |
+| h | Account vs per-bot | Tools and skills are **account-wide**. Memory, routines, and work files are **per bot** (shown in a **bot info** panel). Long work leaves brief / decisions / results as files in the bot workspace. |
+| i | Ship order | Four implementation PR phases (below). This PR is docs only. |
+
+## Goal
+
+Treat the bot, not the chat thread, as the primary object in the Desktop panel. One persistent conversation per bot, a roster sidebar, routines and system events in the transcript, optional bot-to-bot and small groups, and a quiet path into each bot's computer.
+
+## User stories
+
+- I open Maru and pick a bot from the roster; I am always in that bot's one conversation, not choosing among many past chats.
+- I press New chat when the topic changes; a divider appears and I keep talking in the same session.
+- I pin the bots I use every day into a grid; the rest stay in a short list.
+- I see at a glance whether a bot is idle, thinking, working, waiting, blocked, or done, and hover for the current action.
+- I delete a bot I no longer need, confirm once, and the Gateway agent is gone.
+- A morning briefing lands as a card in that bot's conversation; I can also open a routines-only filter when I only want those results.
+- When a bot creates a routine, changes a setting, messages another bot, or finishes background work, I see a system event in the transcript.
+- I ask the Chief of Staff to coordinate a small group (up to six bots); replies show who spoke; each bot still has its own memory.
+- I glance at a bot computer status icon, pin a preview while I stay in chat, or take over full screen when the bot needs me.
+- I open bot info and see that skills are shared across my account while this bot's memory, routines, and work files stay with it.
+- After a long research job I find `brief`, `decisions`, and `results` files in the bot workspace instead of hunting through prose.
+
+## Scope
+
+| In | Out |
+| --- | --- |
+| Spec + updates to 0001 / 0002 / 0011 | Runtime code in this PR |
+| One `agent:<id>:main` conversation; hide older Maru chats | Migrating or deleting old Gateway sessions automatically (open question) |
+| Roster sidebar (pin grid + unpinned list), status on avatar | Redesigning avatar art (stays [0010](0010-agent-appearance.md)) |
+| Bot delete with confirmation → Gateway agent removal | Soft-delete / archive of bots |
+| Routine result cards merged in Maru; Briefings → routines-only filter | Changing Gateway cron schema or announce targets |
+| System event rows in the transcript | A separate activity-only product surface for those events |
+| Bot-to-bot messages; groups of ≤6; Chief of Staff routing | Team shared bots for multiple humans ([0006](0006-maru-bots-and-skills.md) out of scope) |
+| Bot computer UI levels (status / preview / takeover) | Shipping FUTURE F2 dedicated VM as part of phase 4 |
+| Account-wide tools/skills; per-bot memory, routines, work files; bot info panel | Moving OpenClaw skill storage off the account |
+| DESIGN.md updates in the implementation PRs that change chrome | Token / contrast changes in this docs PR |
+
+## Design
+
+### One conversation per bot
+
+- Canonical session key: `agent:<id>:main` (same family as Settings → Workspaces **Default bot** in [0005](0005-background-runs.md)).
+- Opening a bot always focuses that session. The sidebar has no Recent / previous-chats list.
+- Older Maru-created chat keys for that agent (for example historical `agent:<id>:maru-…` chats) stay out of the UI entirely. Spec [0011](0011-hide-test-sessions.md) still filters test and cron keys on any residual session lists (palette, diagnostics); the primary chat surface no longer lists them.
+- **New chat** (title bar and palette) appends a topic divider in the open conversation. It does not call `sessions.create` for a new main chat. Subagent sessions and isolated cron runs stay as today under 0001 / 0002 / 0005.
+
+### Bot roster sidebar
+
+```text
+┌─ sidebar ─────────────────┐
+│ Briefings (routines only) │
+│ ┌──┐ ┌──┐ ┌──┐            │  pinned grid (columns follow width)
+│ │  │ │  │ │  │            │
+│ └──┘ └──┘ └──┘            │
+│ · Bot name · title        │  unpinned list
+│ · Bot name · title        │
+│ Account …                 │
+└───────────────────────────┘
+```
+
+- Pinned bots: avatar grid; column count follows `--sidebar-width` (see DESIGN.md). Unpinned: list with avatar, name, title.
+- Pin / unpin from the bot context menu (same place as Edit agent in [0010](0010-agent-appearance.md)).
+- Status on the avatar (not a second badge system): `idle` · `thinking` · `working` · `waiting` · `blocked` · `done`. Map Gateway / run signals onto this set in implementation; keep PRODUCT.md §4.9 steerability.
+- Hover (and accessible name) shows the current action string when one exists.
+- Name and title use resolved appearance ([0010](0010-agent-appearance.md)); title is the bot's short role line (Gateway description or local override — exact field in phase 1).
+
+### Delete bot
+
+- Bot menu → Delete → confirmation Dialog naming the bot and that the Gateway agent will be removed.
+- On confirm: Gateway agent removal (`operator.admin` or the protocol equivalent). Local appearance overrides and pin state for that id are cleared.
+- Audit per [0003](0003-approvals-and-safety.md). Failure shows the Gateway reason; the bot stays.
+
+### Routines as cards; Briefings filter
+
+- When a routine for bot `id` finishes, Maru shows a result card in `agent:<id>:main` (time, routine name, Markdown body, or a quiet "Nothing new" line). Gateway cron jobs, schedules, and session keys for execution stay as in [0002](0002-routines-and-briefings.md); only the **presentation merge** is Maru-side.
+- Briefings is no longer a separate multi-session inbox metaphor. It is a **routines only** filter: same conversation model, routine cards (and quiet lines) without ordinary chat noise. Upcoming routines controls in the rail stay ([0002](0002-routines-and-briefings.md) #71 / #89).
+
+### System events
+
+Transcript rows (not assistant bubbles) for at least:
+
+| Event | When |
+| --- | --- |
+| Routine created / changed | User or bot defines or edits a routine |
+| Settings changed | Relevant bot or account setting change that should be visible in context |
+| Bot-to-bot message | A bot messages another (summary + open) |
+| Background task notice | Background run started / finished / failed for this bot ([0005](0005-background-runs.md)) |
+
+Events are readable, actionable where useful (open routine, open other bot, open run), and never embed secrets or personal payloads.
+
+### Bot-to-bot messages and groups
+
+- Specialists **may** message each other and wait when the work needs it. Spec 0001's earlier "do not message other agents" rule is reversed for this product direction; fire-and-forget delegation to a specialist session remains valid when no reply is required.
+- **Group chat:** at most **6** bots in one room. The Chief of Staff (default coordinator agent) splits work across members. Each reply shows the sending bot's avatar and name.
+- Each bot keeps its own `agent:<id>:main` conversation and per-bot memory ([0004](0004-memory-and-profile.md)). The group thread is shared context for the job; it does not merge memories.
+
+### Bot computer (three levels)
+
+| Level | UI | Intent |
+| --- | --- | --- |
+| Status | Icon (for example in the chat header / title chip) while the computer is active | Reassure without pulling attention |
+| Preview | Pinned side panel; watch without leaving the conversation | Glance |
+| Takeover | Full-screen remote view; user controls, then hands back | Help when blocked |
+
+Implementation rides OpenClaw `computer` / `browser` / node tools (PRODUCT.md §7). A dedicated always-on agent VM remains [FUTURE.md](../FUTURE.md) F2.
+
+### Account-wide vs per-bot; bot info; work files
+
+| Layer | Scope |
+| --- | --- |
+| Tools and skills | Account-wide (shared capability) |
+| Memory | Per bot (`MEMORY.md`, journals) |
+| Routines | Per bot |
+| Work files | Per bot workspace |
+
+- **Bot info** panel: identity, title, pin state, memory entry points, routines summary, workspace files, link to shared skills/tools.
+- Long work should leave durable files in the bot workspace (suggested names, not mandatory filenames): brief, decisions, results (and sources when useful). Chat remains the instruction surface; files are what you reopen next week. Aligns with POSITIONING.md (artifact over chat-only) without copying any third-party file layout.
+
+### Implementation phases (separate PRs)
+
+| Phase | Ships |
+| --- | --- |
+| 1 | Roster sidebar + one conversation per bot + bot delete (+ DESIGN.md chrome for roster) |
+| 2 | Routine cards in the bot conversation + system events + Briefings as routines-only filter |
+| 3 | Bot-to-bot messages + groups (≤6) + Chief of Staff split |
+| 4 | Bot computer levels + settings / bot-info split (account tools vs per-bot memory·routines·files) |
+
+## Security and approvals
+
+- Delete bot and any Gateway agent mutation need confirmation and audit ([0003](0003-approvals-and-safety.md)).
+- Bot-to-bot and group traffic must not leak account secrets into transcripts or system events.
+- Computer takeover follows the same approval gates as other exec / browser actions (PRODUCT.md §4, FUTURE F2 when a dedicated VM exists).
+- Work files stay in the bot workspace; sharing a Maru Bot package still strips memory and secrets ([0006](0006-maru-bots-and-skills.md)).
+
+## Test plan
+
+Docs PR (#192):
+
+- `npm run check` on the branch (includes markdownlint).
+- Grep that 0001 no longer forbids bot-to-bot messaging; 0002 points at in-conversation routine cards; 0011 notes the roster / no-Recent world.
+- No personal data, private paths, or migrated note contents in the new text.
+
+Implementation phases (later):
+
+- Phase 1: opening any bot binds `agent:<id>:main`; New chat only inserts a divider; older Maru chat keys stay hidden; pin grid reflows with sidebar width; delete confirms and removes the Gateway agent (mock); appearance and pin state clear.
+- Phase 2: mock cron completion renders a card on `main`; routines-only filter hides non-routine rows; system event fixtures render and stay free of secrets.
+- Phase 3: group capped at 6; coordinator split; reply attribution; per-bot memory unchanged.
+- Phase 4: status → preview → takeover transitions; bot info shows account skills vs per-bot memory/routines/files; long-run fixture writes brief/decisions/results into the workspace.
+
+## Open questions
+
+1. Should Maru offer a one-time cleanup of orphaned historical chat sessions on the Gateway, or only hide them?
+2. Exact Gateway RPC for agent deletion and required scopes.
+3. Where the group thread is stored (dedicated session key vs synthetic Maru view over per-bot mains).
+4. How much of FUTURE F2 (dedicated VM) is required before phase 4 preview/takeover is useful on computer tools alone.
+
+## Sources
+
+Public references for the product direction (not dependencies, not copied UI):
+
+- [Designing Grok Bot for a world of persistent agents](https://x.ai/news/designing-grok-bot) — roster, presence, computer levels, routines and system events in the transcript, account tools vs per-bot context, group size ~6.
+- [Grok Bot FAQ](https://docs.x.ai/grok-bot/faq)
+- [Channels put agents in one room](https://openbot.run/news/channels-put-agents-in-one-room)
+- [AI agent workspace vs chat history](https://openbot.run/guides/ai-workspace-vs-chat) — brief / decisions / results as workspace files beside chat.

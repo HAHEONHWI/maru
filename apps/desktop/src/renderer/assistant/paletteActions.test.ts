@@ -25,11 +25,28 @@ afterEach(() => {
 describe('paletteActions registry', () => {
   it('registers builtin workspace, open, and settings actions', () => {
     const ids = listPaletteActions().map((action) => action.id)
+    expect(ids).toContain('workspace:new-tab')
     expect(ids).toContain('workspace:split-right')
     expect(ids).toContain('workspace:reset-layout')
     expect(ids).toContain('open:new-terminal')
     expect(ids).toContain('open:url')
     expect(ids).toContain('settings:clear-browsing-history')
+  })
+
+  it('lists New tab with the platform shortcut and opens a picker pane', () => {
+    const action = listPaletteActions().find((entry) => entry.id === 'workspace:new-tab')
+    expect(action?.shortcut?.('darwin')).toBe('⌘T')
+    expect(action?.shortcut?.('linux')).toBe('Ctrl+T')
+    action?.run?.({
+      platform: 'linux',
+      store: { getState: () => ({ view: null }), dispatch: vi.fn() } as never,
+      openSettings: vi.fn(),
+      openRailRuns: vi.fn(),
+      browserHistoryClear: null,
+    })
+    const tree = getWorkspaceState().tree
+    expect(isSplit(tree)).toBe(true)
+    if (isSplit(tree)) expect(tree.direction).toBe('row')
   })
 
   it('lets later features add an action by id', () => {

@@ -129,6 +129,15 @@ export function registerBuiltinPaletteActions(): void {
   const labels = (platform: string) => paneShortcutLabels(platform)
 
   registerPaletteAction({
+    id: 'workspace:new-tab',
+    group: 'workspace',
+    title: 'New tab',
+    icon: 'plus',
+    keywords: ['tab', 'pane', 'picker', 'new'],
+    shortcut: (platform) => labels(platform).newTab,
+    run: () => focusAfter(splitFocusedPane('row')),
+  })
+  registerPaletteAction({
     id: 'workspace:split-right',
     group: 'workspace',
     title: 'Split right',

@@ -1,4 +1,5 @@
 import type { AgentAppearanceApi } from './agent-appearance'
+import type { AppMenuApi } from './app-menu'
 import type { BrowserApi } from './browser'
 import type { CleanupApi } from './cleanup'
 import type { RunsApi } from './runs'
@@ -30,6 +31,7 @@ export interface MaruBridge {
   readonly workspaceLayout: WorkspaceLayoutApi
   readonly paneWindows: PaneWindowsApi
   readonly browser: BrowserApi
+  readonly appMenu: AppMenuApi
   readonly localFiles: LocalFilesApi
   readonly updater: UpdaterApi
 }

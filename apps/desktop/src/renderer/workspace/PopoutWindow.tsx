@@ -57,6 +57,7 @@ export function PopoutWindow({
 
   useEffect(() => {
     const platform = window.maru?.platform ?? 'linux'
+    const dock = () => requestDockBack(windowId)
     const onKeyDown = (event: KeyboardEvent) => {
       if (isShortcutBlockedTarget(event.target)) return
       const action = matchPaneKey(event, platform)
@@ -65,11 +66,22 @@ export function PopoutWindow({
         event.preventDefault()
         event.stopPropagation()
         // ⌘W and ⌘⇧O in a pop-out dock back (spec 0013).
-        requestDockBack(windowId)
+        dock()
       }
+      // New tab targets the main workspace via the app menu; ignore here.
     }
     window.addEventListener('keydown', onKeyDown)
-    return () => window.removeEventListener('keydown', onKeyDown)
+    const stopMenu = window.maru?.appMenu?.onAction((action) => {
+      if (action === 'close-tab') dock()
+    })
+    const stopBrowser = window.maru?.browser?.onAppShortcut((shortcut) => {
+      if (shortcut === 'close-pane' || shortcut === 'pop-out') dock()
+    })
+    return () => {
+      window.removeEventListener('keydown', onKeyDown)
+      stopMenu?.()
+      stopBrowser?.()
+    }
   }, [windowId])
 
   if (error) {
