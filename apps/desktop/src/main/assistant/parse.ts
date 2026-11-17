@@ -577,10 +577,12 @@ function readProvenance(value: unknown): MessageProvenance | undefined {
     'runId',
     'sourceSessionKey',
     'sourceChannel',
+    'originSessionId',
   ] as const) {
     const next = str(value[key])
     if (next) provenance[key] = next
   }
+  if (value.sourceRole === 'subagent') provenance.sourceRole = 'subagent'
   return provenance
 }
 

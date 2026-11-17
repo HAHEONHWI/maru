@@ -1,11 +1,11 @@
 import {
   isSilentAssistantText,
   type Message,
-  type MessageProvenance,
   type Routine,
   type Run,
   type Subagent,
 } from '../../shared/assistant'
+import { isSchedulerProvenance, isSchedulerUserTurn } from './sysEvents'
 import {
   buildTimeline,
   formatStamp,
@@ -15,24 +15,10 @@ import {
   type Work,
 } from './timeline'
 
-/** Provenance `sourceTool` values that mark a scheduler or heartbeat wake. */
-const SCHEDULER_SOURCE_TOOLS = new Set([
-  'cron',
-  'cron_execution',
-  'heartbeat',
-  'cron_failure_repair',
-])
+export { isSchedulerProvenance, isSchedulerUserTurn }
 
 /** Leading `[cron:<id> <name>]` tag OpenClaw puts on scheduled prompts. */
 const CRON_TAG_RE = /^\[cron:([^\s\]]+)(?:\s+([^\]]+))?\]/
-
-/** Known transcript markers for internal wakes when provenance is missing. */
-const WAKE_MARKERS = [
-  '[OpenClaw heartbeat poll]',
-  '[OpenClaw cron wake]',
-  '[OpenClaw exec completion]',
-  '[OpenClaw session event]',
-] as const
 
 export type BriefingRun = {
   /** Stable id for the card (assistant output id, or the wake prompt id when quiet). */
@@ -51,35 +37,12 @@ export type BriefingFeedItem =
   | { kind: 'quiet-line'; key: string; run: BriefingRun }
   | { kind: 'bubble'; key: string; message: Message; delivery: Delivery }
   | { kind: 'system-line'; key: string; message: Message }
+  | Extract<TimelineItem, { kind: 'system-event' }>
   | { kind: 'work'; key: string; work: Work }
   | { kind: 'streaming-run'; key: string; run: Run }
 
 export function isSilentBriefingOutput(text: string): boolean {
   return isSilentAssistantText(text)
-}
-
-/**
- * True when a user turn came from the scheduler or heartbeat.
- * Prefer transcript provenance; fall back to known wake markers such as `[cron:…]`.
- */
-export function isSchedulerUserTurn(message: Message): boolean {
-  if (message.role !== 'user') return false
-  if (message.display === false) return true
-  if (isSchedulerProvenance(message.provenance)) return true
-  return hasSchedulerTextMarker(message.text)
-}
-
-export function isSchedulerProvenance(provenance: MessageProvenance | undefined): boolean {
-  if (!provenance || provenance.kind !== 'internal_system') return false
-  const tool = provenance.sourceTool?.trim().toLowerCase()
-  return !!tool && SCHEDULER_SOURCE_TOOLS.has(tool)
-}
-
-function hasSchedulerTextMarker(text: string): boolean {
-  const trimmed = text.trim()
-  if (!trimmed) return false
-  if (CRON_TAG_RE.test(trimmed)) return true
-  return WAKE_MARKERS.some((marker) => trimmed === marker || trimmed.startsWith(`${marker}\n`))
 }
 
 /** Job id and display name from a `[cron:id name]` prefix or provenance. */
@@ -180,7 +143,7 @@ export function buildBriefingFeed(input: {
       }
       if (item.kind === 'streaming-run') continue
       items.push(item)
-      if (item.kind === 'bubble' || item.kind === 'system-line') {
+      if (item.kind === 'bubble' || item.kind === 'system-line' || item.kind === 'system-event') {
         previousStampAt = item.message.timestamp
       }
     }
