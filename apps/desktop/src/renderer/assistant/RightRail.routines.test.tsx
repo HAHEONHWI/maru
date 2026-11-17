@@ -191,8 +191,12 @@ describe('Upcoming routines', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Edit schedule for Morning briefing' }))
     expect(screen.getByRole('heading', { name: /Edit schedule · Morning briefing/ })).toBeTruthy()
-    const time = screen.getByLabelText('Time') as HTMLInputElement
-    fireEvent.change(time, { target: { value: '08:15' } })
+    fireEvent.change(screen.getByRole('spinbutton', { name: 'Time hour' }), {
+      target: { value: '08' },
+    })
+    fireEvent.change(screen.getByRole('spinbutton', { name: 'Time minute' }), {
+      target: { value: '15' },
+    })
     fireEvent.click(screen.getByRole('button', { name: 'Save' }))
     await waitFor(() =>
       expect(updateRoutineSchedule).toHaveBeenCalledWith('r-morning', {
