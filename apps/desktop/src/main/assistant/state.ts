@@ -424,7 +424,7 @@ function agentActivity(state: AssistantState, agentId: string): string | null {
   return latest?.progress ?? null
 }
 
-function sessionTitle(record: SessionRecord): string {
+export function sessionTitle(record: SessionRecord): string {
   return record.title ?? (record.key.split(':').slice(2).join(':') || record.key)
 }
 
