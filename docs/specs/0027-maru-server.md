@@ -1,4 +1,4 @@
-# 0026. Maru Server
+# 0027. Maru Server
 
 - Status: draft (owner decision 2026-11-18; design for review)
 - Milestone: cross-cutting (replaces the engine under M1 and M2 features)

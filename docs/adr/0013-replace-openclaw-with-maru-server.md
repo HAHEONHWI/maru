@@ -1,9 +1,9 @@
 # 0013. Replace OpenClaw with Maru Server
 
-- Status: accepted (owner decision 2026-11-18; implementation follows spec 0026 in phases)
+- Status: accepted (owner decision 2026-11-18; implementation follows spec 0027 in phases)
 - Date: 2026-11-18
 - Issue: #323
-- Related: spec [0026](../specs/0026-maru-server.md), [PRODUCT.md](../PRODUCT.md) §4·§5·§7·§10·§12
+- Related: spec [0027](../specs/0027-maru-server.md), [PRODUCT.md](../PRODUCT.md) §4·§5·§7·§10·§12
 - Supersedes: decision 2 of [ADR 0002](0002-foundational-decisions.md) (engine = OpenClaw as an upstream dependency)
 - Amends: [ADR 0004](0004-skills-first-and-maru-bots.md) (a Maru Bot is no longer an OpenClaw template), [ADR 0006](0006-gateway-token-storage.md) (the Gateway token goes away; sealed device identity stays), [ADR 0008](0008-workspace-locations.md) decision 7 (node status)
 
@@ -20,11 +20,11 @@ The owner decided on 2026-11-18 to remove OpenClaw entirely and run Maru on its 
 
 ## Decision
 
-1. **Maru Server replaces the OpenClaw Gateway.** It is one daemon plus a `maru` CLI, in this repository, in TypeScript on the Node version the repo already requires. Spec 0026 is the design.
+1. **Maru Server replaces the OpenClaw Gateway.** It is one daemon plus a `maru` CLI, in this repository, in TypeScript on the Node version the repo already requires. Spec 0027 is the design.
 2. **Maru Server does not contain a model harness.** A bot's turn is run by an agent CLI the user already has (Claude Code first, then Codex and Cursor) through a small runtime adapter. Subscriptions stay in each CLI's own login. API keys are passed to the same CLIs from a sealed store.
 3. **The server owns everything between the client and the runtime:** bots, the one conversation per bot, Workers, routines, approvals and the five permission modes, unread state, media, devices. Each has one owner and one representation, so the client stops reconstructing state.
 4. **No OpenClaw code is copied or forked.** The protocol, storage, and names are Maru's own. Import reads OpenClaw's data once, read-only.
-5. **Migration is phased and every phase ships a working app** (spec 0026 §5). Until the last phase, existing bots keep running on the Gateway and the existing rule "do not patch OpenClaw" stays in force. The last phase deletes `packages/openclaw-bridge` and every OpenClaw code path.
+5. **Migration is phased and every phase ships a working app** (spec 0027 §5). Until the last phase, existing bots keep running on the Gateway and the existing rule "do not patch OpenClaw" stays in force. The last phase deletes `packages/openclaw-bridge` and every OpenClaw code path.
 
 ## Alternatives considered
 
@@ -47,11 +47,11 @@ Good:
 
 Costs and risks:
 
-- Maru now owns a server: its security, its data durability, and its upgrades. Spec 0026 §6 lists the risks.
-- Features OpenClaw had and Maru drops are gone until someone asks for them again: chat channels such as Discord, nodes, plugins, templates, dreaming. Each is listed with a reason in spec 0026 §1.
+- Maru now owns a server: its security, its data durability, and its upgrades. Spec 0027 §6 lists the risks.
+- Features OpenClaw had and Maru drops are gone until someone asks for them again: chat channels such as Discord, nodes, plugins, templates, dreaming. Each is listed with a reason in spec 0027 §1.
 - Bots depend on vendor CLIs whose flags and output formats change. The runtime adapter is the one place that absorbs this, and each adapter has a contract test against the installed CLI.
 - Bot and skill packages are no longer installable into OpenClaw as they are. Skills stay standard Agent Skills (`SKILL.md`), which keeps them portable.
-- The M1 date in PRODUCT.md §9 is not moved by this ADR. The owner decides whether migration runs before or beside the remaining M2 work (spec 0026, question 10).
+- The M1 date in PRODUCT.md §9 is not moved by this ADR. The owner decides whether migration runs before or beside the remaining M2 work (spec 0027, question 10).
 
 ## Follow-up
 
