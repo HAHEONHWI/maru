@@ -28,3 +28,4 @@ export function registerLocalFiles(deps: RegisterLocalFilesDeps): () => void {
 export { createGatewayMediaCache } from './gateway-media'
 export { registerLocalFilesIpc } from './ipc'
 export { resolveLocalFile, resolveLocalPath } from './paths'
+export { readLocalImageBytes } from './image-bytes'

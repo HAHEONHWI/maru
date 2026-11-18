@@ -2,7 +2,9 @@ import {
   app,
   BrowserWindow,
   clipboard,
+  ClipboardItem,
   ipcMain,
+  nativeImage,
   net,
   safeStorage,
   screen,
@@ -28,7 +30,7 @@ import { createSetupPrefsStore, registerSetupIpc } from './setup'
 import { registerAgentAppearanceIpc } from './agent-appearance/ipc'
 import { createAgentAppearanceStore } from './agent-appearance/store'
 import { registerBrowser } from './browser'
-import { createGatewayMediaCache, registerLocalFiles } from './local-files'
+import { createGatewayMediaCache, readLocalImageBytes, registerLocalFiles } from './local-files'
 import { startAssistant } from './assistant/ipc'
 import type { AssistantService } from './assistant/service'
 import { startApprovals } from './approvals/connect'
@@ -483,6 +485,12 @@ async function runApp(): Promise<void> {
     ipc: ipcMain,
     clipboard,
     getWindow: () => mainWindow,
+    decodeImage: (bytes) => nativeImage.createFromBuffer(bytes),
+    writePng: (png) =>
+      clipboard.write([
+        new ClipboardItem({ 'image/png': new Blob([new Uint8Array(png)], { type: 'image/png' }) }),
+      ]),
+    readImageFile: (raw) => readLocalImageBytes(raw, (ref) => gatewayMedia.resolve(ref)),
   })
   app.on('will-quit', stopClipboardIpc)
   const updaterSettings = createUpdaterSettingsStore(join(userData, 'updater-settings.json'))
