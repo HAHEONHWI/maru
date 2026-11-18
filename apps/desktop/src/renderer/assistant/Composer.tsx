@@ -12,6 +12,7 @@ import {
 import { MAX_ATTACHMENT_BYTES } from '../../shared/assistant'
 import { fileToAttachment, revokePending, toPendingFile, type PendingFile } from './attachmentModel'
 import { AttachmentList } from './Attachments'
+import { composerDrafts } from './composerDrafts'
 import { applyComposerTextEdit, continueComposerList } from './composerListContinue'
 import { usePortalContainer } from './context'
 import { formatBytes } from './format'
@@ -54,6 +55,11 @@ type Props = {
   onNewTopic?(): void
   /** Shortcut hint shown next to New topic in the composer + menu. */
   newTopicShortcut?: string
+  /**
+   * The conversation this composer writes to. Unsent text is kept per key in
+   * the draft store, so a remount, pane close, or bot switch never loses it.
+   */
+  draftKey?: string | null
 }
 
 const MAX_LABEL = formatBytes(MAX_ATTACHMENT_BYTES)
@@ -76,9 +82,22 @@ export function Composer({
   onEditLast,
   onNewTopic,
   newTopicShortcut,
+  draftKey = null,
 }: Props) {
   const container = usePortalContainer()
-  const [text, setText] = useState('')
+  const storedDraft = () => (draftKey ? composerDrafts.get(draftKey) : '')
+  const [text, setLocalText] = useState(storedDraft)
+  const [seenDraftKey, setSeenDraftKey] = useState(draftKey)
+  if (draftKey !== seenDraftKey) {
+    setSeenDraftKey(draftKey)
+    setLocalText(storedDraft())
+  }
+  // Editing a sent message borrows the input; the draft underneath stays stored.
+  const editing = intent?.kind === 'edit'
+  const setText = (next: string) => {
+    setLocalText(next)
+    if (draftKey && !editing) composerDrafts.set(draftKey, next)
+  }
   const [pending, setPending] = useState<PendingFile[]>([])
   const [error, setError] = useState<string | null>(null)
   const input = useRef<HTMLTextAreaElement>(null)
@@ -113,6 +132,11 @@ export function Composer({
     element.style.height = `${element.scrollHeight}px`
   }
 
+  // A restored draft (mount or a new conversation) sizes the input to its text.
+  useEffect(() => {
+    resize()
+  }, [draftKey]) // eslint-disable-line react-hooks/exhaustive-deps -- resize reads the ref only
+
   // A new reply or edit (not every render) loads its text and moves focus to the input.
   const intentKey = intent ? `${intent.kind}:${intent.id}` : null
   const [seenIntent, setSeenIntent] = useState(intentKey)
@@ -142,7 +166,8 @@ export function Composer({
       text.trim(),
       pending.map((item) => item.file),
     )
-    setText('')
+    if (editing) setLocalText(storedDraft())
+    else setText('')
     clearPending()
     setError(null)
     window.requestAnimationFrame(resize)
@@ -150,7 +175,7 @@ export function Composer({
 
   const cancelIntent = () => {
     if (intent?.kind === 'edit') {
-      setText('')
+      setLocalText(storedDraft())
       window.requestAnimationFrame(resize)
     }
     onCancelIntent?.()

@@ -3,7 +3,8 @@ import { act, cleanup, fireEvent, render, screen, within } from '@testing-librar
 import { createRef } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { MAX_ATTACHMENT_BYTES } from '../../shared/assistant'
-import { Composer, type ComposerHandle } from './Composer'
+import { Composer, type ComposerHandle, type ComposerIntent } from './Composer'
+import { composerDrafts } from './composerDrafts'
 import { UiProvider } from './ui'
 
 afterEach(() => {
@@ -314,5 +315,64 @@ describe('Composer', () => {
     fireEvent.pointerDown(trigger, { button: 0, ctrlKey: false })
     fireEvent.click(await screen.findByRole('menuitem', { name: /New topic/ }))
     expect(onNewTopic).toHaveBeenCalledTimes(2)
+  })
+})
+
+describe('Composer drafts', () => {
+  afterEach(() => {
+    composerDrafts.reset()
+    localStorage.clear()
+  })
+
+  function renderKeyed(draftKey: string, intent: ComposerIntent | null = null) {
+    const onSend = vi.fn()
+    const props = {
+      placeholder: 'Message Research',
+      running: false,
+      disabled: false,
+      onSend,
+      onAbort: () => undefined,
+    }
+    const view = render(<Composer {...props} draftKey={draftKey} intent={intent} />, {
+      wrapper: ({ children }) => <UiProvider container={null}>{children}</UiProvider>,
+    })
+    const input = () =>
+      screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Message Research' })
+    const rerender = (key: string, nextIntent: ComposerIntent | null = null) =>
+      view.rerender(<Composer {...props} draftKey={key} intent={nextIntent} />)
+    return { input, rerender, onSend, unmount: view.unmount }
+  }
+
+  it('keeps unsent text per conversation across a remount and a bot switch', () => {
+    const first = renderKeyed('chat:agent:research:main')
+    fireEvent.change(first.input(), { target: { value: 'for research' } })
+    first.rerender('chat:agent:writer:main')
+    expect(first.input().value).toBe('')
+    fireEvent.change(first.input(), { target: { value: 'for writer' } })
+    first.rerender('chat:agent:research:main')
+    expect(first.input().value).toBe('for research')
+    first.unmount()
+
+    const again = renderKeyed('chat:agent:writer:main')
+    expect(again.input().value).toBe('for writer')
+  })
+
+  it('clears the stored draft on send', () => {
+    const view = renderKeyed('chat:a')
+    fireEvent.change(view.input(), { target: { value: 'hello' } })
+    fireEvent.keyDown(view.input(), { key: 'Enter' })
+    expect(view.onSend).toHaveBeenCalledWith('hello', [])
+    expect(composerDrafts.get('chat:a')).toBe('')
+  })
+
+  it('editing a sent message does not overwrite the draft, and cancel brings it back', () => {
+    const view = renderKeyed('chat:a')
+    fireEvent.change(view.input(), { target: { value: 'my draft' } })
+    view.rerender('chat:a', { kind: 'edit', id: 'm1', text: 'old message' })
+    expect(view.input().value).toBe('old message')
+    fireEvent.change(view.input(), { target: { value: 'old message, fixed' } })
+    expect(composerDrafts.get('chat:a')).toBe('my draft')
+    fireEvent.keyDown(view.input(), { key: 'Escape' })
+    expect(view.input().value).toBe('my draft')
   })
 })
