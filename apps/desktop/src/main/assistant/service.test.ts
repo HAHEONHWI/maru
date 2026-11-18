@@ -848,6 +848,108 @@ describe('assistant service', () => {
     expect(h.of('message').some((push) => push.message.text === 'NO_REPLY')).toBe(false)
   })
 
+  it('shows a final message-tool reply once while a claude-cli turn streams', async () => {
+    const h = harness()
+    await h.connect()
+    await h.service.openSession(DESK)
+    h.pushes.length = 0
+    const reply = '**Build is green.**\n\n- tests pass\n- deploy queued'
+    const tool = (data: Record<string, unknown>) =>
+      h.bridge().frame('session.tool', {
+        runId: 'run-7',
+        sessionKey: DESK,
+        stream: 'tool',
+        data: { name: 'mcp__openclaw__message', toolCallId: 'toolu_final', ...data },
+      })
+    const chat = (seq: number, frame: Record<string, unknown>) =>
+      h.bridge().frame('chat', { runId: 'run-7', sessionKey: DESK, seq, ...frame })
+
+    h.bridge().frame('session.message', {
+      sessionKey: DESK,
+      message: text('user', 'Is the build green?', 'u7'),
+    })
+    tool({ phase: 'start', args: { action: 'send', message: reply, final: true } })
+    h.bridge().frame('session.message', {
+      sessionKey: DESK,
+      messageId: 'toolu_final-mirror',
+      message: {
+        role: 'assistant',
+        provider: 'openclaw',
+        model: 'delivery-mirror',
+        content: [
+          { type: 'text', text: '**Build is green.**\r\n\r\n- tests pass  \n- deploy queued\n' },
+        ],
+        idempotencyKey: 'run-7:message-tool:Zm9vYmFyYmF6:toolu_final',
+        openclawDeliveryMirror: {
+          kind: 'message-tool-source-reply',
+          final: true,
+          toolCallId: 'toolu_final',
+          sourceTurnId: 'turn-7',
+        },
+        timestamp: 2,
+        __openclaw: { id: 'toolu_final-mirror' },
+      },
+    })
+    tool({
+      phase: 'result',
+      details: { ok: true, sourceReply: reply, sourceReplySink: 'internal-ui' },
+    })
+    chat(1, { state: 'delta', deltaText: 'Sent', message: text('assistant', 'Sent', 'x') })
+    chat(2, { state: 'delta', deltaText: ' the status above.' })
+    chat(3, { state: 'final', message: text('assistant', 'Sent the status above.', 'f') })
+    h.bridge().frame('session.message', {
+      sessionKey: DESK,
+      message: text('assistant', 'Sent the status above.', 'toolu_final-tail', 3),
+    })
+
+    const bubbles = h
+      .of('message')
+      .filter((push) => push.message.role === 'assistant')
+      .map((push) => push.message.id)
+    expect(bubbles).toEqual(['toolu_final-mirror'])
+    expect(h.of('run').map((push) => push.run.draft)).not.toContain('Sent')
+  })
+
+  it('keeps a different final text that follows a progress send', async () => {
+    const h = harness()
+    await h.connect()
+    await h.service.openSession(DESK)
+    h.pushes.length = 0
+    const tool = (data: Record<string, unknown>) =>
+      h.bridge().frame('session.tool', {
+        runId: 'run-8',
+        sessionKey: DESK,
+        stream: 'tool',
+        data: { name: 'mcp__openclaw__message', toolCallId: 'toolu_progress', ...data },
+      })
+
+    h.bridge().frame('session.message', {
+      sessionKey: DESK,
+      message: text('user', 'Is the build green?', 'u8'),
+    })
+    tool({ phase: 'start', args: { action: 'send', message: 'Checking CI…', final: false } })
+    tool({ phase: 'result', details: { ok: true, sourceReply: 'Checking CI…' } })
+    h.bridge().frame('chat', {
+      runId: 'run-8',
+      sessionKey: DESK,
+      seq: 1,
+      state: 'delta',
+      deltaText: 'Build is green.',
+      message: text('assistant', 'Build is green.', 'x'),
+    })
+    h.bridge().frame('session.message', {
+      sessionKey: DESK,
+      message: text('assistant', 'Build is green.', 'a8', 3),
+    })
+
+    const texts = h
+      .of('message')
+      .filter((push) => push.message.role === 'assistant')
+      .map((push) => push.message.text)
+    expect(texts).toEqual(['Checking CI…', 'Build is green.'])
+    expect(h.of('run').map((push) => push.run.draft)).toContain('Build is green.')
+  })
+
   it('backfills the open session and briefing sessions after a reconnect', async () => {
     const h = harness()
     await h.connect()

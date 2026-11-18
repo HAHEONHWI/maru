@@ -1,6 +1,6 @@
 import type { BridgeStatus, reduceReply } from '@chaeyn/maru-openclaw-bridge/core'
 import { problemFromStatus } from '../connection/problem'
-import { isSilentAssistantText, projectChatHistory } from './chatDisplay'
+import { isSilentAssistantText, projectChatHistory, readReplyDelivery } from './chatDisplay'
 import { parseSessionSettings } from './controls'
 import type {
   AttachmentInfo,
@@ -560,6 +560,7 @@ function parseMessages(
   const replyTo = readReplyRef(meta)
   const provenance = readProvenance(raw.provenance)
   const display = raw.display === false ? false : undefined
+  const delivery = readReplyDelivery(raw)
   return [
     {
       id,
@@ -572,6 +573,7 @@ function parseMessages(
       ...(replyTo ? { replyTo } : {}),
       ...(provenance ? { provenance } : {}),
       ...(display === false ? { display } : {}),
+      ...(delivery ? { delivery } : {}),
     },
     ...tools,
   ]

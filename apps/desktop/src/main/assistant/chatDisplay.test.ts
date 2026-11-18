@@ -3,6 +3,7 @@ import {
   isSilentAssistantText,
   projectChatHistory,
   promoteChatFinalMessage,
+  readReplyDelivery,
   readSourceReplyFromToolData,
 } from './chatDisplay'
 import { parseHistory } from './parse'
@@ -236,5 +237,121 @@ describe('live helpers', () => {
         content: [{ type: 'text', text: 'Ordinary final' }],
       }),
     ).toBeNull()
+  })
+})
+
+const REPLY = '**Build is green.**\n\n- tests pass\n- deploy queued'
+/** The delivery-mirror copy of REPLY after Gateway whitespace normalisation. */
+const MIRRORED = '**Build is green.**\r\n\r\n- tests pass  \n- deploy queued\n\n'
+
+/**
+ * A claude-cli turn in message_tool_only mode as the Gateway stores it: the message
+ * tool call, the delivery-mirror row persisted before the tool result, the tool
+ * result, then a trailing text row that restates the delivered reply.
+ */
+function claudeCliTurn(opts: { final: boolean; reply: string; tail: string }) {
+  const callId = opts.final ? 'toolu_final' : 'toolu_progress'
+  return [
+    {
+      role: 'assistant',
+      provider: 'claude-cli',
+      content: [
+        {
+          type: 'toolUse',
+          id: callId,
+          name: 'mcp__openclaw__message',
+          input: { action: 'send', message: opts.reply, final: opts.final },
+        },
+      ],
+      timestamp: 2_100,
+      __openclaw: { id: `${callId}-call` },
+    },
+    {
+      role: 'assistant',
+      provider: 'openclaw',
+      model: 'delivery-mirror',
+      content: [{ type: 'text', text: opts.final ? MIRRORED : opts.reply }],
+      idempotencyKey: `run-7:message-tool:Zm9vYmFyYmF6:${callId}`,
+      openclawDeliveryMirror: {
+        kind: 'message-tool-source-reply',
+        final: opts.final,
+        toolCallId: callId,
+        sourceTurnId: 'turn-7',
+      },
+      timestamp: 2_200,
+      __openclaw: { id: `${callId}-mirror` },
+    },
+    {
+      role: 'toolResult',
+      toolName: 'mcp__openclaw__message',
+      toolCallId: callId,
+      content: [{ type: 'text', text: 'Sent visible reply to the current conversation.' }],
+      timestamp: 2_300,
+    },
+    {
+      role: 'assistant',
+      provider: 'claude-cli',
+      content: [{ type: 'text', text: opts.tail }],
+      timestamp: 2_400,
+      __openclaw: { id: `${callId}-tail` },
+    },
+  ]
+}
+
+const question = {
+  role: 'user',
+  content: [{ type: 'text', text: 'Is the build green?' }],
+  timestamp: 2_000,
+  __openclaw: { id: 'u7' },
+}
+
+describe('reloaded history of a delivered message-tool reply', () => {
+  const bubbles = (rows: unknown[]) =>
+    parseHistory({ messages: rows })
+      .filter((message) => message.role === 'assistant' && !isSilentAssistantText(message.text))
+      .map((message) => ({ id: message.id, text: message.text }))
+
+  it('shows a final send once though the mirror text differs and the agent restates it', () => {
+    const rows = [question, ...claudeCliTurn({ final: true, reply: REPLY, tail: REPLY })]
+    expect(bubbles(rows)).toEqual([{ id: 'toolu_final-mirror', text: MIRRORED }])
+  })
+
+  it('drops the trailing summary the Gateway never delivered after a final send', () => {
+    const tail = 'I sent the build status above: green, deploy queued.'
+    const rows = [question, ...claudeCliTurn({ final: true, reply: REPLY, tail })]
+    expect(bubbles(rows).map((bubble) => bubble.id)).toEqual(['toolu_final-mirror'])
+  })
+
+  it('keeps a different final text after a progress send', () => {
+    const rows = [
+      question,
+      ...claudeCliTurn({ final: false, reply: 'Checking CI…', tail: 'Build is green.' }),
+    ]
+    expect(bubbles(rows).map((bubble) => bubble.text)).toEqual(['Checking CI…', 'Build is green.'])
+  })
+})
+
+describe('readReplyDelivery', () => {
+  const mirror = (idempotencyKey: string) => ({
+    role: 'assistant',
+    provider: 'openclaw',
+    model: 'delivery-mirror',
+    content: [{ type: 'text', text: 'Build is green.' }],
+    idempotencyKey,
+  })
+
+  it('reads the tool call id from the message-tool idempotency key', () => {
+    expect(readReplyDelivery(mirror('run:7:message-tool:Zm9v:toolu_01'))).toEqual({
+      toolCallId: 'toolu_01',
+      final: true,
+    })
+  })
+
+  it('ignores a counter operation id that repeats across runs', () => {
+    expect(readReplyDelivery(mirror('run-7:message-tool:Zm9v:3'))?.toolCallId).toBeNull()
+  })
+
+  it('reads nothing from an ordinary assistant row', () => {
+    expect(readReplyDelivery({ role: 'assistant', content: 'hi' })).toBeNull()
   })
 })

@@ -211,9 +211,18 @@ function omit<T>(record: Record<string, T>, key: string): Record<string, T> {
   return Object.fromEntries(Object.entries(record).filter(([candidate]) => candidate !== key))
 }
 
+/** Upserts by id; a delivered reply also replaces its live copy, which had a fallback id. */
 function upsertMessages(existing: Message[], incoming: Message[]): Message[] {
   const byId = new Map(existing.map((message) => [message.id, message]))
-  for (const message of incoming) byId.set(message.id, message)
+  for (const message of incoming) {
+    const callId = message.delivery?.toolCallId
+    if (callId) {
+      for (const [id, prior] of byId) {
+        if (prior.delivery?.toolCallId === callId) byId.delete(id)
+      }
+    }
+    byId.set(message.id, message)
+  }
   return [...byId.values()].sort((a, b) => a.timestamp - b.timestamp)
 }
 
