@@ -156,11 +156,6 @@ export function isBetaBuild(version: string): boolean {
   return /-beta\.\d+/.test(version)
 }
 
-/** @deprecated Prefer isNightlyBuild. Kept for older call sites. */
-export function isDevelopmentBuild(version: string): boolean {
-  return isNightlyBuild(version)
-}
-
 export function parseUpdaterSettings(raw: unknown): UpdaterSettings | string {
   if (typeof raw !== 'object' || raw === null) return 'Updater settings are missing.'
   const { autoCheck, channel } = raw as { autoCheck?: unknown; channel?: unknown }
