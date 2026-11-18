@@ -50,8 +50,8 @@ Linux process started as an AppImage (`APPIMAGE`). Otherwise status is
 | Channel | Default | Feed URL | Who publishes | Version shape |
 |---|---|---|---|---|
 | Stable | yes | `…/desktop/latest` | `desktop-build` on a release tag | `X.Y.Z` (release-please) |
-| Beta | opt-in | `…/desktop/beta` | `desktop-beta-build` (manual dispatch) | `<next-minor>-beta.<n>` |
-| Nightly | opt-in | `…/desktop/nightly` | `desktop-dev-build` (manual dispatch) | `<next-minor>-nightly.<n>` |
+| Beta | opt-in | `…/desktop/beta` | `desktop-beta-build` (manual dispatch) | `<base>-beta.<n>` |
+| Nightly | opt-in | `…/desktop/nightly` | `desktop-dev-build` (manual dispatch) | `<base>-nightly.<n>` |
 
 `electron-builder.yml` declares the Stable URL for packaged releases:
 
@@ -62,24 +62,41 @@ publish:
 ```
 
 Nightly CI overrides `-c.publish.url` to `…/desktop/nightly` and stamps the
-app version as `<next-minor>-nightly.<n>` (for example `0.7.0-nightly.29`
-when the package is `0.6.0`). Beta does the same with `-beta.<n>` and
+app version as `<base>-nightly.<n>` (for example `0.7.1-nightly.1` when the
+package is `0.6.0` and `0.7.0-beta.1` is out). Beta does the same with `-beta.<n>` and
 `…/desktop/beta`. Nightly also mirrors the feed objects to `desktop/dev/` so
 older Development-channel clients keep updating.
 
+#### Prerelease base
+
+`scripts/desktop-channel-version.mjs` picks `<base>` before the build:
+
+1. Start from the next minor of `apps/desktop/package.json` (`0.6.0` → `0.7.0`).
+2. Read the feeds of the more stable channels (Nightly reads Beta and Stable
+   `desktop/latest/`; Beta reads Stable). For every base published there, take
+   its next patch (`0.7.0-beta.1` → `0.7.1`, Stable `0.6.0` → `0.6.1`).
+3. `<base>` is the highest of these.
+
+So once a base has a Beta or Stable out, Nightly moves to the next patch: after
+`0.7.0-beta.1` the next Nightly is `0.7.1-nightly.1`, while Beta continues as
+`0.7.0-beta.2` until Stable `0.7.0` ships, then moves to `0.7.1-beta.1`. When
+release-please bumps the package to `0.7.0`, the floor becomes `0.8.0` and
+both channels follow it. Because each step only raises the base, a Nightly is
+always newer than every Beta and Stable already shipped.
+
 #### Prerelease build number
 
-`<n>` counts builds of one base version on one channel.
-`scripts/desktop-channel-version.mjs` reads the channel feed's
-`latest-mac.yml` and `latest-linux.yml` before the build:
+`<n>` counts builds of one base version on one channel. The script reads the
+channel feed's `latest-mac.yml` and `latest-linux.yml`:
 
 - A published version with the same base and channel gives `n + 1` (the higher
   of the two files), so `n` never goes down within a base and installed apps
   keep updating.
 - A different base, or a clean HTTP 404 on both files, gives `1`. The first
-  `0.8.0` Nightly is `0.8.0-nightly.1`.
-- Any other response (network error, 5xx, a feed without `version:`, or a feed
-  base newer than the one being built) fails the job instead of guessing.
+  `0.7.1` Nightly is `0.7.1-nightly.1`.
+- Any other response on any feed it reads, the channel's own or a more stable
+  one (network error, 5xx, a feed without `version:`, or a channel feed base
+  newer than the one being built) fails the job instead of guessing.
 
 The workflow `run_number` only appears in the job log.
 
@@ -114,10 +131,15 @@ Tagged release (`desktop-build`):
 - mac: zip, DMG, stable `Maru-mac-arm64.dmg` + `.sha256`, `latest-mac.yml`, blockmaps
 - linux: AppImage, stable `Maru-linux-x86_64.AppImage` + `.sha256`, `latest-linux.yml`, blockmaps
 - Objects under `desktop/<tag>/` and overwrite `desktop/latest/`
+- Stable and Beta keep the Linux job: it runs on a GitHub-hosted runner, not
+  the self-hosted Mac, and only on rare tag or manual runs
 
 Nightly (`desktop-dev-build`, workflow file name kept for history):
 
-- Same artifact shapes, version `<next-minor>-nightly.<n>`
+- mac artifact shapes as above, version `<base>-nightly.<n>`
+- Linux AppImage skipped by default (only macOS is needed for now); dispatch
+  with `linux=true` to build it. The Linux Nightly feed then keeps its last,
+  older version
 - Objects under `desktop/<version>/`, overwrite `desktop/nightly/`, and mirror
   to `desktop/dev/` for compat
 - Never writes `desktop/latest/`
@@ -126,7 +148,7 @@ Nightly (`desktop-dev-build`, workflow file name kept for history):
 
 Beta (`desktop-beta-build`):
 
-- Same artifact shapes, version `<next-minor>-beta.<n>`
+- Same artifact shapes (mac and Linux), version `<base>-beta.<n>`
 - Objects under `desktop/<version>/` and overwrite `desktop/beta/` only
 - Never writes `desktop/latest/` or `desktop/nightly/`
 - Manual `workflow_dispatch` only (main or a release branch ref)
