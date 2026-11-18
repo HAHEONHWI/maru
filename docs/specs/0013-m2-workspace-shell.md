@@ -64,6 +64,7 @@ All names and content in the shots are synthetic.
 - Every pane shows one thing. There are no tab strips. To swap what a pane shows, open something into it from the sidebar, rail, palette, or address field.
 - The default layout is one chat pane, so a fresh install looks like M1.
 - A pane is at least 240 px wide and 120 px tall. When the window is too small for the tree, the focused pane fills the workspace and the others stay in the tree; focus keys and the palette still reach them.
+- Closing a pane removes only that leaf. A split collapses only when it is left with one child, and the remaining panes keep their ids, contents, and order. Splitting, closing, or moving a pane never remounts the other panes: each pane body renders into its own host element that the tree slot adopts, so a chat keeps its open Workers pane, Worker dock, and unsent text, and a terminal keeps its screen (#325).
 - Opening a chat from the sidebar fills the focused chat pane in the main window, or the most recently focused one. Opening a run or terminal focuses the pane that already shows it, in whichever window, or else splits the focused pane to the right. Opening a link fills the most recently focused browser pane, or else splits the focused pane to the right.
 
 ## Pop-out windows
@@ -256,6 +257,7 @@ Reference layout for memory and idle CPU (issue #123): **1 chat + 6 terminal/run
 Lean rules the implementing PR must keep:
 
 - Panes stay mounted when maximized; concealed siblings suspend instead of remounting (ADR 0010).
+- Panes also stay mounted when the tree reshapes around them (a sibling closes, a split collapses or forms, a pane moves). Pane bodies render as one flat keyed list through portals into per-pane host elements, and only the host moves between tree slots (#325).
 - Terminal pty output is gated: foreground writes through, background coalesces (~100 ms), suspended buffers with a 64 KB cap and resyncs if trimmed.
 - Ghostty scrollback in the renderer: 2000 / 500 / 120 lines for foreground / background / suspended. Live history stays in tmux.
 - Closing a pane destroys its browser guest and disposes its terminal WASM instance.
