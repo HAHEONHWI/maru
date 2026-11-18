@@ -167,7 +167,8 @@ export function turnSignals(prev: AssistantState, next: AssistantState): Session
       } else if (!record.running && before?.running) {
         const outcome = record.outcome ?? 'done'
         // Without chat frames for this session the row preview is the only text of the reply.
-        const reply = outcome === 'done' && !hasRun(next, sessionKey) ? record.preview || null : null
+        const reply =
+          outcome === 'done' && !hasRun(next, sessionKey) ? record.preview || null : null
         signals.push({ sessionKey, signal: { type: 'turn-ended', outcome, reply } })
       }
       // A row that already asked when it first loaded is not news.
