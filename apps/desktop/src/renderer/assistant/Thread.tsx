@@ -33,7 +33,7 @@ export type ThreadItem = TimelineItem | BriefingFeedItem | WorkerGroupItem
 
 const Markdown = lazy(() => import('./Markdown').then((mod) => ({ default: mod.Markdown })))
 
-const initialStick: StickState = { following: true, hasNew: false }
+const initialStick: StickState = { following: true, hasNew: false, unseen: [] }
 
 function StreamingRun({ run }: { run: Run }) {
   return (
@@ -113,6 +113,7 @@ function Item({
 /** Changes whenever the bottom of the thread grows, so the view can follow it. */
 function tailSignature(items: ThreadItem[]): string {
   const last = items.at(-1)
+  const incoming = items.findLast((item) => incomingId(item) !== null)
   const work = items.findLast((item) => item.kind === 'work')
   const draft = last?.kind === 'streaming-run' ? last.run.draft.length : 0
   const steps = work?.kind === 'work' ? work.work.steps.length + work.work.subagents.length : 0
@@ -120,13 +121,30 @@ function tailSignature(items: ThreadItem[]): string {
     last?.kind === 'briefing-card' || last?.kind === 'quiet-line'
       ? (last.run.output?.text.length ?? 0)
       : 0
-  return `${last?.key}:${draft}:${steps}:${card}`
+  return `${last?.key}:${draft}:${steps}:${card}:${incoming?.key}`
 }
 
 function focusableId(item: ThreadItem): string | null {
   if (item.kind === 'bubble') return item.message.id
   if (item.kind === 'briefing-card') return item.run.id
   return null
+}
+
+/** Messages the new-messages pill counts: every focusable item except the user's own bubbles. */
+function incomingId(item: ThreadItem): string | null {
+  if (item.kind === 'bubble' && item.message.role === 'user') return null
+  return focusableId(item)
+}
+
+function incomingIds(items: ThreadItem[]): string[] {
+  return items.flatMap((item) => {
+    const id = incomingId(item)
+    return id ? [id] : []
+  })
+}
+
+function newMessagesLabel(count: number): string {
+  return count === 1 ? 'New message' : `${count} new messages`
 }
 
 const FLASH_MS = 1600
@@ -163,10 +181,16 @@ export function Thread({
   const touchStartY = useRef<number | null>(null)
   const lastUserId = useRef<string | null>(null)
   const seenTail = useRef(false)
+  const seenIds = useRef(new Set<string>())
   const [stick, setStick] = useState(initialStick)
   const applyStick = (event: StickEvent) => {
     const next = reduceStick(stickRef.current, event)
-    if (next.following === stickRef.current.following && next.hasNew === stickRef.current.hasNew) {
+    const prev = stickRef.current
+    if (
+      next.following === prev.following &&
+      next.hasNew === prev.hasNew &&
+      next.unseen === prev.unseen
+    ) {
       return
     }
     stickRef.current = next
@@ -250,6 +274,7 @@ export function Thread({
       applyStick({ type: 'opened', pinToNewDivider: false })
     }
     lastUserId.current = trailingUserMessageId(items)
+    seenIds.current = new Set(incomingIds(items))
     // Mount once per Thread instance (session key remounts the component).
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
@@ -272,11 +297,15 @@ export function Thread({
       seenTail.current = true
       return
     }
+    const newIds = incomingIds(items).filter((id) => !seenIds.current.has(id))
+    for (const id of newIds) seenIds.current.add(id)
     if (stickRef.current.following) {
       scrollToBottom(element, ignoreProgrammatic)
     } else {
-      applyStick({ type: 'content-grew' })
+      applyStick({ type: 'content-grew', newIds })
     }
+    // `items` is read for the ids that came with this tail change, not as a trigger.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [tail])
 
   useEffect(() => {
@@ -342,6 +371,22 @@ export function Thread({
     if (element) scrollToBottom(element, ignoreProgrammatic)
   }
 
+  const jumpToUnseen = () => {
+    const first = stickRef.current.unseen[0]
+    const element = first
+      ? scroller.current?.querySelector<HTMLElement>(`[data-message-id="${CSS.escape(first)}"]`)
+      : null
+    if (!first || !element) {
+      jumpToLatest()
+      return
+    }
+    applyStick({ type: 'jump-to-unseen' })
+    const reduce = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
+    element.scrollIntoView?.({ block: 'start', behavior: reduce ? 'auto' : 'smooth' })
+    setActiveId(first)
+    element.focus({ preventScroll: true })
+  }
+
   return (
     <ThreadContext.Provider value={services}>
       <div className="thread-scroll" ref={scroller} onScroll={onScroll}>
@@ -363,7 +408,13 @@ export function Thread({
             />
           ))}
         </div>
-        {!stick.following && (
+        {stick.unseen.length > 0 && (
+          <button type="button" className="jump-to-latest" onClick={jumpToUnseen}>
+            <Icon name="chevronDown" size={14} />
+            {newMessagesLabel(stick.unseen.length)}
+          </button>
+        )}
+        {stick.unseen.length === 0 && !stick.following && (
           <button
             type="button"
             className="jump-to-latest"

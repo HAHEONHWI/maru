@@ -192,6 +192,129 @@ describe('Thread stick-to-bottom', () => {
   })
 })
 
+describe('Thread new-messages pill', () => {
+  const NEW_COUNT = /^(New message|\d+ new messages)$/
+
+  function pausedReading() {
+    const start = [bubble('u1', 'user', 'Hello'), bubble('a0', 'assistant', 'Earlier reply')]
+    const view = renderThread(start)
+    fireEvent.wheel(view.box, { deltaY: -40 })
+    view.box._scrollTop = 100
+    return { ...view, start }
+  }
+
+  function messageElement(id: string): HTMLElement {
+    const element = document.querySelector(`[data-message-id="${id}"]`)
+    if (!(element instanceof HTMLElement)) throw new Error(`missing message ${id}`)
+    return element
+  }
+
+  it('counts messages that arrive while the user reads above, without moving the view', () => {
+    const { box, rerenderItems, start } = pausedReading()
+    act(() => {
+      rerenderItems([...start, bubble('a1', 'assistant', 'One')])
+    })
+    expect(screen.getByRole('button', { name: 'New message' })).toBeTruthy()
+
+    act(() => {
+      rerenderItems([...start, bubble('a1', 'assistant', 'One'), bubble('a2', 'assistant', 'Two')])
+    })
+    expect(screen.getByRole('button', { name: '2 new messages' })).toBeTruthy()
+    expect(screen.queryByRole('button', { name: /Jump to latest/i })).toBeNull()
+    expect(box.scrollTop).toBe(100)
+  })
+
+  it('does not count a streaming draft growing or a message re-rendering', () => {
+    const { rerenderItems, start } = pausedReading()
+    act(() => {
+      rerenderItems([...start, streaming('Hi')])
+    })
+    act(() => {
+      rerenderItems([...start, streaming('Hi there, still writing')])
+    })
+    act(() => {
+      rerenderItems([
+        bubble('u1', 'user', 'Hello'),
+        bubble('a0', 'assistant', 'Earlier reply, edited'),
+        streaming('Hi there, still writing more'),
+      ])
+    })
+    expect(screen.queryByRole('button', { name: NEW_COUNT })).toBeNull()
+    expect(screen.getByRole('button', { name: /Jump to latest/i })).toBeTruthy()
+  })
+
+  it('scrolls the first new message into view and hides the pill on click', () => {
+    const { box, rerenderItems, start } = pausedReading()
+    act(() => {
+      rerenderItems([...start, bubble('a1', 'assistant', 'One'), bubble('a2', 'assistant', 'Two')])
+    })
+    const scrollIntoView = vi.mocked(Element.prototype.scrollIntoView)
+    scrollIntoView.mockClear()
+
+    fireEvent.click(screen.getByRole('button', { name: '2 new messages' }))
+
+    const first = messageElement('a1')
+    expect(scrollIntoView.mock.contexts).toEqual([first])
+    expect(scrollIntoView).toHaveBeenCalledWith(expect.objectContaining({ block: 'start' }))
+    expect(document.activeElement).toBe(first)
+    expect(box.scrollTop).toBe(100)
+    expect(screen.queryByRole('button', { name: NEW_COUNT })).toBeNull()
+    expect(screen.getByRole('button', { name: /Jump to latest/i })).toBeTruthy()
+  })
+
+  it('jumps without smooth scrolling when the user prefers reduced motion', () => {
+    vi.stubGlobal('matchMedia', (query: string) => ({ matches: query.includes('reduce') }))
+    const { rerenderItems, start } = pausedReading()
+    act(() => {
+      rerenderItems([...start, bubble('a1', 'assistant', 'One')])
+    })
+    fireEvent.click(screen.getByRole('button', { name: 'New message' }))
+    expect(Element.prototype.scrollIntoView).toHaveBeenLastCalledWith({
+      block: 'start',
+      behavior: 'auto',
+    })
+  })
+
+  it('clears the count when the user scrolls back to the bottom', () => {
+    const { box, rerenderItems, start } = pausedReading()
+    act(() => {
+      rerenderItems([...start, bubble('a1', 'assistant', 'One')])
+    })
+    expect(screen.getByRole('button', { name: 'New message' })).toBeTruthy()
+
+    box._scrollTop = box.scrollHeight - box.clientHeight
+    fireEvent.scroll(box)
+    expect(screen.queryByRole('button', { name: NEW_COUNT })).toBeNull()
+    expect(screen.queryByRole('button', { name: /Jump to latest/i })).toBeNull()
+  })
+
+  it('clears the count and follows again when the user sends', () => {
+    const { box, rerenderItems, start } = pausedReading()
+    act(() => {
+      rerenderItems([...start, bubble('a1', 'assistant', 'One')])
+    })
+    act(() => {
+      rerenderItems([
+        ...start,
+        bubble('a1', 'assistant', 'One'),
+        bubble('u2', 'user', 'Thanks'),
+        streaming(''),
+      ])
+    })
+    expect(screen.queryByRole('button', { name: NEW_COUNT })).toBeNull()
+    expect(box.scrollTop).toBe(box.scrollHeight)
+  })
+
+  it('never shows a count while following the bottom', () => {
+    const { box, rerenderItems } = renderThread([bubble('u1', 'user', 'Hello')])
+    act(() => {
+      rerenderItems([bubble('u1', 'user', 'Hello'), bubble('a1', 'assistant', 'Hi')])
+    })
+    expect(screen.queryByRole('button', { name: NEW_COUNT })).toBeNull()
+    expect(box.scrollTop).toBe(box.scrollHeight)
+  })
+})
+
 describe('Thread following report', () => {
   function renderReporting(items: ThreadItem[]) {
     const reports: boolean[] = []

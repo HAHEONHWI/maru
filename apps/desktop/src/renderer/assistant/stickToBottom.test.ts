@@ -10,9 +10,10 @@ import {
   type StickState,
 } from './stickToBottom'
 
-const following: StickState = { following: true, hasNew: false }
-const paused: StickState = { following: false, hasNew: false }
-const pausedWithNew: StickState = { following: false, hasNew: true }
+const following: StickState = { following: true, hasNew: false, unseen: [] }
+const paused: StickState = { following: false, hasNew: false, unseen: [] }
+const pausedWithNew: StickState = { following: false, hasNew: true, unseen: [] }
+const pausedWithUnseen: StickState = { following: false, hasNew: true, unseen: ['a1', 'a2'] }
 
 describe('stickToBottom metrics', () => {
   it('measures distance from the bottom and the near-bottom threshold', () => {
@@ -50,8 +51,35 @@ describe('reduceStick', () => {
   })
 
   it('marks new content only while paused; following ignores growth for the badge', () => {
-    expect(reduceStick(following, { type: 'content-grew' })).toEqual(following)
-    expect(reduceStick(paused, { type: 'content-grew' })).toEqual(pausedWithNew)
+    expect(reduceStick(following, { type: 'content-grew', newIds: ['a1'] })).toEqual(following)
+    expect(reduceStick(paused, { type: 'content-grew', newIds: [] })).toEqual(pausedWithNew)
+  })
+
+  it('collects messages that arrive while paused, in order and once each', () => {
+    const one = reduceStick(paused, { type: 'content-grew', newIds: ['a1'] })
+    const two = reduceStick(one, { type: 'content-grew', newIds: ['a1', 'a2'] })
+    expect(two).toEqual(pausedWithUnseen)
+    expect(reduceStick(two, { type: 'content-grew', newIds: [] })).toEqual(pausedWithUnseen)
+  })
+
+  it('clears the unseen messages but stays paused when the user jumps to the first one', () => {
+    expect(reduceStick(pausedWithUnseen, { type: 'jump-to-unseen' })).toEqual(paused)
+  })
+
+  it('clears the unseen messages on reaching the bottom, Jump to latest, send, or reopen', () => {
+    expect(reduceStick(pausedWithUnseen, { type: 'near-bottom-changed', near: true })).toEqual(
+      following,
+    )
+    expect(reduceStick(pausedWithUnseen, { type: 'jump-to-latest' })).toEqual(following)
+    expect(reduceStick(pausedWithUnseen, { type: 'user-sent' })).toEqual(following)
+    expect(reduceStick(pausedWithUnseen, { type: 'opened', pinToNewDivider: true })).toEqual(paused)
+  })
+
+  it('keeps the unseen messages while the user keeps reading above', () => {
+    expect(reduceStick(pausedWithUnseen, { type: 'user-scroll-away' })).toEqual(pausedWithUnseen)
+    expect(reduceStick(pausedWithUnseen, { type: 'near-bottom-changed', near: false })).toEqual(
+      pausedWithUnseen,
+    )
   })
 
   it('resumes on Jump to latest and on a new user send', () => {
