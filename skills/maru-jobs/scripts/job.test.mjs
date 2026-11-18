@@ -5,7 +5,15 @@ import { join } from 'node:path'
 import { test } from 'node:test'
 import { createCursorClient, mapRunStatus, syncCursorCloud } from '../adapters/cursor-cloud.mjs'
 import { mapGhRunStatus, parseGhPr, parseGhRun, summarizeChecks, syncGithub } from '../adapters/github.mjs'
-import { buildLaunchCommand, parseLaunchArgs, readableText, runLaunch } from './launch.mjs'
+import {
+  buildLaunchCommand,
+  finishRun,
+  parseLaunchArgs,
+  readableText,
+  registerRun,
+  resolveRunsRoot,
+  runLaunch,
+} from './launch.mjs'
 import { applyUpdate, buildStartRecord, parseArgs, runCommand } from './job.mjs'
 import { readControlFile, writeControlFile } from './control.mjs'
 import { looksLikeSecret, nowIso, parseJobRecord } from './record.mjs'
@@ -90,6 +98,8 @@ test('launch builds engine argv and updates record with mocked tmux', async () =
     'do the thing',
     '--jobs-dir',
     dir,
+    '--runs-root',
+    join(dir, 'runs'),
   ])
   assert.deepEqual(buildLaunchCommand(flags), {
     bin: 'claude',
@@ -113,6 +123,26 @@ test('launch builds engine argv and updates record with mocked tmux', async () =
   assert.deepEqual(result.record.attach, { kind: 'tmux', target: 'maru-jobs:launch-1' })
   assert.deepEqual(result.record.capabilities, ['takeControl'])
   assert.ok(calls.some((args) => args[0] === 'new-window'))
+  // Registered as a spec 0005 run, so Maru can open it in a terminal pane.
+  const run = join(dir, 'runs', 'launch-1')
+  assert.equal(readFileSync(join(run, 'tmux_target'), 'utf8'), 'maru-jobs:launch-1\n')
+  assert.equal(readFileSync(join(run, 'meta.txt'), 'utf8'), 'engine=claude-code notify=0 worker=1\n')
+  assert.ok(calls.some((args) => args[0] === 'pipe-pane' && args.at(-1)?.includes(join(run, 'tty.log'))))
+})
+
+test('runs root follows the flag, then MARU_RUNS_ROOT, and none turns it off', () => {
+  assert.equal(resolveRunsRoot({ 'runs-root': 'none' }, {}), null)
+  assert.equal(resolveRunsRoot({}, { MARU_RUNS_ROOT: '/srv/runs' }), '/srv/runs')
+  assert.ok(resolveRunsRoot({}, {})?.endsWith(join('.maru', 'runs')))
+})
+
+test('a finished run records its outcome', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'maru-jobs-run-'))
+  const run = registerRun({ runsRoot: dir, id: 'r1', target: 'maru-jobs:r1', engine: 'cursor' })
+  finishRun(run, { status: 'done', output: 'step one\nall green\n' })
+  assert.equal(readFileSync(join(run, 'result.md'), 'utf8'), 'all green\n')
+  assert.equal(readFileSync(join(run, 'exit_code'), 'utf8'), '0\n')
+  assert.throws(() => registerRun({ runsRoot: dir, id: 'r1', target: 'maru-jobs:r1', engine: 'cursor' }))
 })
 
 test('cursor cloud adapter mirrors the latest run and applies follow-ups and stop', async () => {

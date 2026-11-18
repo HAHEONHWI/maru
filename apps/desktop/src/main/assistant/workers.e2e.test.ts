@@ -18,6 +18,8 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import type { WorkersApi, WorkersSnapshot } from '../../shared/jobs'
 import { createWorkersApi } from '../../preload/workersApi'
 import { ipcPair } from './fakeIpc'
+import { listRecords } from '../runs/discovery'
+import { createTmux } from '../runs/tmux'
 import { createAssistantService, type GatewayBridge } from './service'
 import { registerWorkersIpc } from './workersIpc'
 
@@ -231,11 +233,16 @@ describe('Workers end to end with a fake local worker', () => {
       const tmux = (...args: string[]) => spawnSync('tmux', args, { env }).status
       const find = workerIn(id)
       try {
-        const launcher = spawn(process.execPath, [...launchFlags(id), '--tmux-session', session], {
-          cwd: workspace,
-          env,
-          stdio: 'ignore',
-        })
+        const runsRoot = join(root, 'runs')
+        const launcher = spawn(
+          process.execPath,
+          [...launchFlags(id), '--tmux-session', session, '--runs-root', runsRoot],
+          {
+            cwd: workspace,
+            env,
+            stdio: 'ignore',
+          },
+        )
         expect(await new Promise((done) => launcher.once('exit', done))).toBe(0)
         await until(list, (snap) => /ready: Say hello/.test(find(snap)?.output ?? ''), 'output')
 
@@ -246,6 +253,12 @@ describe('Workers end to end with a fake local worker', () => {
           where: { kind: 'gateway', label: 'gateway host' },
         })
         expect(tmux('has-session', '-t', `${session}:${id}`)).toBe(0)
+        // Desktop's run discovery finds the Worker live, so Take control opens it in a pane.
+        const runs = await listRecords({ root: runsRoot, defaultSession: session }, createTmux(env))
+        expect(runs.find((run) => run.summary.id === id)).toMatchObject({
+          target: { session, window: id },
+          summary: { state: 'running', live: true, notifyComplete: false },
+        })
 
         await expect(
           api.steer({ agentId: AGENT_ID, workerId: id, text: 'follow-up two' }),
@@ -255,6 +268,11 @@ describe('Workers end to end with a fake local worker', () => {
         await expect(api.stop({ agentId: AGENT_ID, workerId: id })).resolves.toEqual({ ok: true })
         await until(list, (snap) => find(snap)?.status === 'cancelled', 'cancelled')
         expect(tmux('has-session', '-t', `${session}:${id}`)).not.toBe(0)
+        const ended = await listRecords(
+          { root: runsRoot, defaultSession: session },
+          createTmux(env),
+        )
+        expect(ended.find((run) => run.summary.id === id)?.summary.state).toBe('stopped')
       } finally {
         tmux('kill-server')
       }

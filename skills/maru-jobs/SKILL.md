@@ -45,13 +45,14 @@ node $SKILL/scripts/launch.mjs \
   [--bin /path/to/any-agent-cli] \
   [--agent <agentId>] [--session agent:<id>:main] \
   [--tmux-session maru-jobs] \
+  [--runs-root ~/.maru/runs|none] \
   [--no-tmux] \
   [--wait]
 ```
 
 - The CLI starts the supervisor in the background and returns once the agent runs. `--wait` runs the supervisor in the foreground until the agent exits.
 - The record carries `instruction` (the prompt), `engine`, and a redacted `output` tail (escape codes stripped, credential-looking lines replaced with `[redacted]`), refreshed about once a second. Maru shows them as the Worker's conversation.
-- With tmux: window `maru-jobs:<id>` (output piped to `work/jobs/<id>.log`) and `attach: { kind: "tmux", target }`, so Take control in Maru hands back `tmux attach -t <target>`.
+- With tmux: window `maru-jobs:<id>` and `attach: { kind: "tmux", target }`. The launcher also registers the window as a spec 0005 run under `--runs-root` (default `MARU_RUNS_ROOT`, else `~/.maru/runs`; `none` turns it off) with `notify=0`, and pipes the output to that run's `tty.log` (`work/jobs/<id>.log` links to it). Maru lists the run at that location, so Take control opens it in a terminal pane. Point `--runs-root` at the root set for this machine in Settings → Workspaces (remote hosts default to `~/dev/maru-runs`).
 - With `--no-tmux`: the agent is the supervisor's child; follow-ups are written to its stdin, one line each.
 - Control actions: `steer` → `tmux send-keys` (or stdin), `stop` → kill the window or the child and `finish` as `cancelled`, `release` → ack. The agent exiting finishes the record as `done` (or `failed` on a non-zero exit without tmux).
 - Engines: `claude` → `claude`, `cursor` → `cursor-agent`. `--bin` runs any other CLI; `--engine` then only names it. The prompt is passed after `--`.
