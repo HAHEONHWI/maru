@@ -8,10 +8,9 @@ import type { ModelAccountsApi } from '../../shared/model-accounts'
 import type { WorkspaceLayoutApi } from '../../shared/workspace-layout'
 import { BotInfo } from './BotInfo'
 import { CommandPalette } from './CommandPalette'
+import { matchGlobalAppShortcut } from '../appShortcuts'
 import {
-  AGENT_SHORTCUT_COUNT,
   AssistantContext,
-  hasModifier,
   useAssistant,
   useAssistantState,
   type AssistantEnvironment,
@@ -137,29 +136,24 @@ function Panel() {
     const openSettingsShortcut = () => setOverlay({ kind: 'settings', section: 'general' })
 
     const onKeyDown = (event: KeyboardEvent) => {
-      if (!hasModifier(event, platform) || event.altKey) return
-      if (event.shiftKey) {
-        if (event.key.toLowerCase() === 'n') {
-          event.preventDefault()
+      const shortcut = matchGlobalAppShortcut(event, platform)
+      if (!shortcut) return
+      event.preventDefault()
+      switch (shortcut.type) {
+        case 'new-topic': {
           const agentId = newTopicTarget(store.getState())
           if (agentId) store.dispatch({ type: 'new-topic', agentId })
+          return
         }
-        return
+        case 'settings':
+          openSettingsShortcut()
+          return
+        case 'palette':
+          togglePalette()
+          return
+        case 'bot':
+          openBot(shortcut.slot)
       }
-      if (event.key === ',' || event.code === 'Comma') {
-        event.preventDefault()
-        openSettingsShortcut()
-        return
-      }
-      if (event.key.toLowerCase() === 'k') {
-        event.preventDefault()
-        togglePalette()
-        return
-      }
-      const slot = Number(event.key)
-      if (!Number.isInteger(slot) || slot < 1 || slot > AGENT_SHORTCUT_COUNT) return
-      event.preventDefault()
-      openBot(slot)
     }
 
     window.addEventListener('keydown', onKeyDown)
