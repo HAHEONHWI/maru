@@ -252,6 +252,13 @@ describe('SettingsModal', () => {
     expect(screen.getByText('Workspaces need the desktop app.')).toBeTruthy()
   })
 
+  it('lists Setup check among the sections', async () => {
+    await renderSettings(undefined, 'setup')
+
+    expect(screen.getByRole('tab', { name: 'Setup check', selected: true })).toBeTruthy()
+    expect(await screen.findByText('Setup check needs the desktop app.')).toBeTruthy()
+  })
+
   it('shows tools, skills, and model accounts as shared across all bots', async () => {
     await renderSettings(undefined, 'account')
 

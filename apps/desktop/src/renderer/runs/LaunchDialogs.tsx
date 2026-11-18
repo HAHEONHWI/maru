@@ -11,6 +11,7 @@ import {
   type RunEngine,
   type WorkspacesSettingsView,
 } from '../../shared/runs'
+import { requestOpenSettings } from '../assistant/settingsNav'
 import { ENGINE_LABEL } from './format'
 import { openSessionInPane } from '../workspace/workspaceStore'
 import { subscribeLaunchRequest, type LaunchKind } from './launchRequests'
@@ -166,6 +167,21 @@ function FolderField({
   )
 }
 
+function SetupCheckLink({ onOpen }: { onOpen?: () => void }) {
+  return (
+    <button
+      type="button"
+      className="runs-inline-link"
+      onClick={() => {
+        onOpen?.()
+        requestOpenSettings('setup')
+      }}
+    >
+      Open Setup check
+    </button>
+  )
+}
+
 function LaunchDialog({
   label,
   title,
@@ -279,11 +295,14 @@ function NewTerminalForm({ close }: { close: () => void }) {
       <LocationPicker locations={destination.locations} value={location} onChange={setLocation} />
       <FolderField value={folder} recents={destination.recents} onChange={setFolder} />
       <p className="runs-note" role="status">
-        {capabilities?.problem
-          ? `${label}: ${capabilities.problem}`
-          : capabilities && !capabilities.tmux
-            ? `tmux is not installed on ${label}. This terminal ends when Maru quits.`
-            : null}
+        {capabilities?.problem ? (
+          `${label}: ${capabilities.problem}`
+        ) : capabilities && !capabilities.tmux ? (
+          <>
+            tmux is not installed on {label}. This terminal ends when Maru quits.{' '}
+            <SetupCheckLink onOpen={close} />
+          </>
+        ) : null}
       </p>
       <DialogActions submitLabel="Open" disabled={false} submit={submit} />
     </form>
@@ -299,6 +318,12 @@ function runBlocker(capabilities: LocationCapabilities | null, label: string): s
     return `Neither Claude Code nor Cursor is installed on ${label}.`
   }
   return null
+}
+
+function needsSetupLink(capabilities: LocationCapabilities | null): boolean {
+  if (!capabilities || capabilities.problem) return false
+  if (!capabilities.tmux) return true
+  return !ENGINES.some((engine) => capabilities.engines[engine])
 }
 
 function NewRunForm({ close }: { close: () => void }) {
@@ -396,6 +421,12 @@ function NewRunForm({ close }: { close: () => void }) {
       {blocker && (
         <p className="runs-note" role="status">
           {blocker}
+          {needsSetupLink(capabilities) ? (
+            <>
+              {' '}
+              <SetupCheckLink onOpen={close} />
+            </>
+          ) : null}
         </p>
       )}
       <DialogActions

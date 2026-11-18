@@ -206,7 +206,8 @@ echo "K $key"
 
 const LAUNCH_PROBLEMS: Record<string, (label: string, engine: RunEngine) => string> = {
   'no-engine': (label, engine) => `${ENGINES[engine].label} is not installed on ${label}.`,
-  'no-tmux': (label) => `tmux is not installed on ${label}. Runs need tmux.`,
+  'no-tmux': (label) =>
+    `tmux is not installed on ${label}. Runs need tmux. Open Settings → Setup check to install it.`,
   'no-folder': (label) => `That folder does not exist on ${label}.`,
   'no-root': (label) => `Maru could not create the runs folder on ${label}.`,
   exists: () => 'A run with that name already exists. Try again in a minute.',

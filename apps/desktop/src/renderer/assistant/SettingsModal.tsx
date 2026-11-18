@@ -8,6 +8,7 @@ import { CleanupSettings } from '../runs/CleanupSettings'
 import { WorkspacesSettings } from '../runs/WorkspacesSettings'
 import '../runs/runs.css'
 import { Icon } from './icons'
+import { SetupCheckSettings } from './SetupCheckSettings'
 import {
   ACCENTS,
   appearanceStore,
@@ -41,7 +42,7 @@ const MATERIALS: { id: WindowMaterial; label: string }[] = [
 const SECTIONS: {
   id: SettingsSection
   label: string
-  icon: 'settings' | 'globe' | 'bolt' | 'file' | 'clock' | 'terminal' | 'tool' | 'usage'
+  icon: 'settings' | 'globe' | 'bolt' | 'file' | 'clock' | 'terminal' | 'shield' | 'tool' | 'usage'
 }[] = [
   { id: 'general', label: 'General', icon: 'settings' },
   { id: 'connection', label: 'Connection', icon: 'globe' },
@@ -49,6 +50,7 @@ const SECTIONS: {
   { id: 'memory', label: 'Memory', icon: 'file' },
   { id: 'briefings', label: 'Briefings', icon: 'clock' },
   { id: 'workspaces', label: 'Workspaces', icon: 'terminal' },
+  { id: 'setup', label: 'Setup check', icon: 'shield' },
   { id: 'cleanup', label: 'Cleanup', icon: 'tool' },
   { id: 'usage', label: 'Usage', icon: 'usage' },
 ]
@@ -312,6 +314,7 @@ export function SettingsModal({ section, versions, connection, onSectionChange, 
                   {candidate.id === 'memory' && <MemorySettings />}
                   {candidate.id === 'briefings' && <BriefingsSettings />}
                   {candidate.id === 'workspaces' && <WorkspacesSettings />}
+                  {candidate.id === 'setup' && <SetupCheckSettings />}
                   {candidate.id === 'cleanup' && <CleanupSettings />}
                   {candidate.id === 'usage' && <Usage />}
                 </Tabs.Content>

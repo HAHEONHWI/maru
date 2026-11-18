@@ -28,6 +28,7 @@ import { RightRail } from './RightRail'
 import { agentAppearanceStore } from './agentAppearance'
 import { appearanceStore, resolveTheme, useAppearance } from './settings'
 import { Sidebar, type SettingsSection } from './Sidebar'
+import { bindSettingsNav } from './settingsNav'
 import { createAssistantStore, selectAgents, type AssistantState } from './store'
 import { TitleBar } from './TitleBar'
 import { UpdateNotice } from './UpdateNotice'
@@ -185,6 +186,19 @@ function Panel() {
 
   const openNewBot = () => setOverlay({ kind: 'new-bot' })
   const openSettings = (section: SettingsSection) => setOverlay({ kind: 'settings', section })
+
+  useEffect(() => bindSettingsNav(openSettings), [])
+
+  useEffect(() => {
+    let live = true
+    void window.maru?.setup?.snapshot().then((snapshot) => {
+      if (live && snapshot.openOnLaunch) openSettings('setup')
+    })
+    return () => {
+      live = false
+    }
+  }, [])
+
   const openBotInfo = (agentId: string) => setOverlay({ kind: 'bot-info', agentId })
   const botInfoAgent =
     overlay.kind === 'bot-info'

@@ -11,6 +11,7 @@ import type { JobsApi, WorkersApi } from './jobs'
 import type { MemoryApi } from './memory'
 import type { ModelAccountsApi } from './model-accounts'
 import type { PaneWindowsApi } from './pane-windows'
+import type { SetupApi } from './setup'
 import type { UpdaterApi } from './updater'
 import type { WorkspaceLayoutApi } from './workspace-layout'
 import type { ResolvedTheme, WindowMaterial } from './window-material'
@@ -32,6 +33,7 @@ export interface MaruBridge {
   readonly modelAccounts: ModelAccountsApi
   readonly agentAppearance: AgentAppearanceApi
   readonly cleanup: CleanupApi
+  readonly setup: SetupApi
   readonly workspaceLayout: WorkspaceLayoutApi
   readonly paneWindows: PaneWindowsApi
   readonly browser: BrowserApi

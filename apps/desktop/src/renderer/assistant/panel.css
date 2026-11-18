@@ -4974,3 +4974,96 @@ html[data-accent-ink='dark'] .send-button:not([data-variant='stop']):not(:disabl
   flex-wrap: wrap;
   gap: var(--space-2);
 }
+
+.setup-check {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+.setup-tool-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  padding: 0 var(--space-4) var(--space-4);
+}
+
+.setup-tool-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding-top: var(--space-3);
+  border-top: var(--hairline) solid var(--border);
+}
+
+.setup-tool-list > .setup-tool-row:first-child {
+  border-top: 0;
+  padding-top: 0;
+}
+
+.setup-tool-text {
+  flex: 1 1 16rem;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.setup-tool-title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.setup-tool-badge {
+  font-size: var(--text-2xs);
+  letter-spacing: var(--tracking-caps, 0.06em);
+  text-transform: uppercase;
+  color: var(--text-muted);
+}
+
+.setup-tool-badge[data-level='required'] {
+  color: var(--warning);
+}
+
+.setup-tool-badge[data-state='ok'] {
+  color: var(--status-done);
+}
+
+.setup-tool-badge[data-state='missing'] {
+  color: var(--danger);
+}
+
+.setup-tool-command {
+  margin: 0;
+  padding: var(--space-2) var(--space-3);
+  overflow-x: auto;
+  border-radius: var(--radius-md);
+  background: var(--code-bg);
+  color: var(--text);
+  font-family: var(--font-mono);
+  font-size: var(--text-sm);
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.setup-tool-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  justify-content: flex-end;
+}
+
+.setup-check-footer {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.setup-tool-problem {
+  margin: 0;
+  padding: var(--space-4);
+}
