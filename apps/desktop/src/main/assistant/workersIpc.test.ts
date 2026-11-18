@@ -8,7 +8,6 @@ const snapshotFor = (agentId: string): WorkersSnapshot => ({
   agentId,
   sessionKey: null,
   workers: [],
-  jobs: [],
   gaps: [],
   fetchedAt: 0,
 })

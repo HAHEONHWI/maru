@@ -1,9 +1,4 @@
-import type {
-  JobsDismissInput,
-  WorkersApi,
-  WorkersDismissInput,
-  WorkersSnapshot,
-} from '../../shared/jobs'
+import type { WorkersApi, WorkersSnapshot } from '../../shared/jobs'
 
 const sampleWorker = {
   version: 1 as const,
@@ -35,11 +30,6 @@ const sample: WorkersSnapshot = {
   fetchedAt: Date.now(),
   gaps: [],
   workers: [sampleWorker],
-  jobs: [sampleWorker],
-}
-
-function workerIdOf(input: WorkersDismissInput | JobsDismissInput): string {
-  return 'workerId' in input ? input.workerId : input.jobId
 }
 
 export function createFakeJobs(): WorkersApi {
@@ -64,9 +54,8 @@ export function createFakeJobs(): WorkersApi {
       }
     },
     dismiss: async (input) => {
-      const id = workerIdOf(input)
-      const workers = snapshot.workers.filter((worker) => worker.id !== id)
-      snapshot = { ...snapshot, workers, jobs: workers, fetchedAt: Date.now() }
+      const workers = snapshot.workers.filter((worker) => worker.id !== input.workerId)
+      snapshot = { ...snapshot, workers, fetchedAt: Date.now() }
       pushAll()
       return { ok: true }
     },
@@ -82,7 +71,7 @@ export function createFakeJobs(): WorkersApi {
             }
           : worker,
       )
-      snapshot = { ...snapshot, workers, jobs: workers, fetchedAt: Date.now() }
+      snapshot = { ...snapshot, workers, fetchedAt: Date.now() }
       pushAll()
       return { ok: true }
     },
@@ -97,7 +86,7 @@ export function createFakeJobs(): WorkersApi {
             }
           : worker,
       )
-      snapshot = { ...snapshot, workers, jobs: workers, fetchedAt: Date.now() }
+      snapshot = { ...snapshot, workers, fetchedAt: Date.now() }
       pushAll()
       return { ok: true }
     },

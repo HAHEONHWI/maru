@@ -267,7 +267,7 @@ function RailAgentHeader({ agent }: { agent: Agent }) {
   const [editing, setEditing] = useState(false)
   const sessionKey = null
   const snapshot = useJobs(agent.id, sessionKey)
-  const jobLine = snapshot ? rosterJobSubtitle(snapshot.workers ?? snapshot.jobs) : null
+  const jobLine = snapshot ? rosterJobSubtitle(snapshot.workers) : null
   return (
     <>
       <AgentAvatar id={agent.id} name={agent.name} size="lg" />

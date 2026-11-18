@@ -28,12 +28,11 @@ function parseWorkersList(raw: unknown): WorkersListInput | null {
   }
 }
 
-/** `jobId` is the pre-rename spelling some callers still send. */
 function parseWorkerTarget(raw: unknown): { agentId: string; workerId: string } | null {
   if (typeof raw !== 'object' || raw === null) return null
   const value = raw as Record<string, unknown>
   if (typeof value.agentId !== 'string' || value.agentId === '') return null
-  const workerId = typeof value.workerId === 'string' ? value.workerId : value.jobId
+  const workerId = value.workerId
   if (typeof workerId !== 'string' || workerId === '') return null
   return { agentId: value.agentId, workerId }
 }
@@ -54,7 +53,6 @@ export function registerWorkersIpc(ipc: Pick<IpcMain, 'handle' | 'on'>, service:
           agentId: '',
           sessionKey: null,
           workers: [],
-          jobs: [],
           gaps: [],
           fetchedAt: Date.now(),
           error: 'Select an agent to view workers.',

@@ -2,7 +2,7 @@ import { lazy, Suspense, useEffect, useState, type CSSProperties } from 'react'
 import type { AssistantApi } from '../../shared/assistant'
 import type { MaruBridge } from '../../shared/bridge'
 import type { ConnectionApi } from '../../shared/connection'
-import type { JobsApi } from '../../shared/jobs'
+import type { WorkersApi } from '../../shared/jobs'
 import type { MemoryApi } from '../../shared/memory'
 import type { ModelAccountsApi } from '../../shared/model-accounts'
 import type { WorkspaceLayoutApi } from '../../shared/workspace-layout'
@@ -290,8 +290,7 @@ type AppProps = {
   hasApprovals: boolean
   connection: ConnectionApi | null
   memory?: MemoryApi | null
-  jobs?: JobsApi | null
-  workers?: JobsApi | null
+  workers?: WorkersApi | null
   modelAccounts?: ModelAccountsApi | null
   workspaceLayout?: WorkspaceLayoutApi | null
 }
@@ -303,7 +302,6 @@ export function AssistantApp({
   hasApprovals,
   connection,
   memory = null,
-  jobs = null,
   workers = null,
   modelAccounts = null,
   workspaceLayout = null,
@@ -315,8 +313,7 @@ export function AssistantApp({
     hasApprovals,
     connection,
     memory,
-    jobs: workers ?? jobs,
-    workers: workers ?? jobs,
+    workers,
     modelAccounts,
     workspaceLayout,
   }))

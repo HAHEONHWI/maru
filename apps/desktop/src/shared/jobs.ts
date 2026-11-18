@@ -25,8 +25,6 @@ export type WorkersListInput = {
   readonly sessionKey?: string
 }
 
-export type JobsListInput = WorkersListInput
-
 export type WorkersGap =
   | 'workspace-list'
   | 'workspace-get'
@@ -36,19 +34,14 @@ export type WorkersGap =
   | 'control-write'
   | 'sessions-send'
 
-export type JobsGap = WorkersGap
-
 export type WorkersSnapshot = {
   readonly agentId: string
   readonly sessionKey: string | null
   readonly workers: readonly import('@chaeyn/maru-jobs').WorkerView[]
-  readonly jobs: readonly import('@chaeyn/maru-jobs').WorkerView[]
   readonly gaps: readonly WorkersGap[]
   readonly fetchedAt: number
   readonly error?: string
 }
-
-export type JobsSnapshot = WorkersSnapshot
 
 /** One watch's snapshot, tagged so it reaches only the subscriber that started that watch. */
 export type WorkersWatchPush = { readonly watchId: string; readonly snapshot: WorkersSnapshot }
@@ -56,11 +49,6 @@ export type WorkersWatchPush = { readonly watchId: string; readonly snapshot: Wo
 export type WorkersDismissInput = {
   readonly agentId: string
   readonly workerId: string
-}
-
-export type JobsDismissInput = {
-  readonly agentId: string
-  readonly jobId: string
 }
 
 export type WorkersSteerInput = {
@@ -99,7 +87,7 @@ export type WorkersTakeControlResult =
 export interface WorkersApi {
   list(input: WorkersListInput): Promise<WorkersSnapshot>
   watch(input: WorkersListInput, callback: (snapshot: WorkersSnapshot) => void): () => void
-  dismiss(input: WorkersDismissInput | JobsDismissInput): Promise<WorkersControlResult>
+  dismiss(input: WorkersDismissInput): Promise<WorkersControlResult>
   steer(input: WorkersSteerInput): Promise<WorkersControlResult>
   stop(input: WorkersStopInput): Promise<WorkersControlResult>
   takeControl(input: WorkersTakeControlInput): Promise<WorkersTakeControlResult>
@@ -107,8 +95,6 @@ export interface WorkersApi {
   /** Re-runs a CI or PR Worker through its provider adapter. */
   rerun(input: WorkersStopInput): Promise<WorkersControlResult>
 }
-
-export type JobsApi = WorkersApi
 
 export const WORKERS_CHANNELS = {
   list: 'workers:list',

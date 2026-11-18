@@ -163,7 +163,6 @@ const memory: MemoryApi = {
 }
 
 const workers = createWorkersApi(ipcRenderer)
-const jobs = workers
 
 const modelAccounts: ModelAccountsApi = {
   list: (agentId) => ipcRenderer.invoke(MODEL_ACCOUNTS_CHANNELS.list, agentId ?? null),
@@ -308,7 +307,6 @@ const bridge: MaruBridge = {
   connection,
   memory,
   workers,
-  jobs,
   modelAccounts,
   agentAppearance,
   cleanup,

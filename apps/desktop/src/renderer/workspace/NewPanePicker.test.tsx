@@ -56,7 +56,6 @@ function renderPicker(paneId: string) {
     hasApprovals: false,
     connection: null,
     memory: null,
-    jobs: null,
     workers: null,
     modelAccounts: null,
     workspaceLayout: null,

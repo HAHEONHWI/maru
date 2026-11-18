@@ -182,7 +182,6 @@ function fakeWorkers(byAgent: Record<string, WorkerView[]>) {
       agentId: input.agentId,
       sessionKey: input.sessionKey ?? null,
       workers,
-      jobs: workers,
       gaps: [],
       fetchedAt: now,
     }
