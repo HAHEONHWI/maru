@@ -222,26 +222,55 @@ describe('SettingsModal', () => {
     expect(root.style.getPropertyValue('--accent')).toBe('#112233')
   })
 
+  const openPermissions = async (name = /^Default permissions:/) => {
+    fireEvent.keyDown(screen.getByRole('button', { name }), { key: 'Enter' })
+    await act(async () => undefined)
+  }
+
+  it('shows the default permission as one compact menu with the composer’s items', async () => {
+    await renderSettings()
+
+    expect(screen.queryByRole('radiogroup', { name: 'Permissions' })).toBeNull()
+    expect(
+      screen.getByRole('button', { name: 'Default permissions: Default permissions' }),
+    ).toBeTruthy()
+    await openPermissions()
+    const items = screen.getAllByRole('menuitemradio')
+    expect(items.map((item) => item.querySelector('.menu-item-title')?.textContent)).toEqual([
+      'Default',
+      'Read only',
+      'Ask first',
+      'Auto review',
+      'Full access',
+    ])
+    expect(items[0]?.getAttribute('aria-checked')).toBe('true')
+    expect(items[1]?.textContent).toContain('Cannot change files or run commands.')
+  })
+
   it('saves a default permission for new chats and blocks full access without the admin scope', async () => {
     await renderSettings()
-    const cards = screen.getByRole('radiogroup', { name: 'Permissions' })
 
-    fireEvent.click(within(cards).getByRole('radio', { name: /Ask first/ }))
-    expect(chatDefaultsStore.get().permissionMode).toBe('guarded')
-
-    const full = within(cards).getByRole('radio', { name: /Full access/ })
-    expect(full).toHaveProperty('disabled', true)
+    await openPermissions()
+    const full = screen.getByRole('menuitemradio', { name: /^Full access/ })
+    expect(full.getAttribute('aria-disabled')).toBe('true')
     expect(full.textContent).toContain('needs the operator.admin scope')
+
+    fireEvent.click(screen.getByRole('menuitemradio', { name: /^Ask first/ }))
+    await act(async () => undefined)
+    expect(chatDefaultsStore.get().permissionMode).toBe('guarded')
+    expect(screen.getByRole('button', { name: 'Default permissions: Ask first' })).toBeTruthy()
   })
 
   it('asks before making full access the default', async () => {
     await renderSettings(['operator.admin'])
-    const cards = screen.getByRole('radiogroup', { name: 'Permissions' })
 
-    fireEvent.click(within(cards).getByRole('radio', { name: /Full access/ }))
+    await openPermissions()
+    fireEvent.click(screen.getByRole('menuitemradio', { name: /^Full access/ }))
     expect(chatDefaultsStore.get().permissionMode).toBeNull()
     fireEvent.click(screen.getByRole('button', { name: 'Allow full access' }))
     expect(chatDefaultsStore.get().permissionMode).toBe('full')
+    const pill = screen.getByRole('button', { name: 'Default permissions: Full access' })
+    expect(pill.dataset['tone']).toBe('warning')
   })
 
   it('lists Workspaces among the sections and explains it needs the desktop app', async () => {

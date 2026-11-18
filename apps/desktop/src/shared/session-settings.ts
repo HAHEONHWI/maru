@@ -102,6 +102,33 @@ export function modelName(view: ControlsView, ref: string | null): string {
 
 export type Availability = { ok: true } | { ok: false; reason: string }
 
+export type MenuChoice = {
+  id: string
+  label: string
+  detail?: string
+  disabledReason?: string | null
+}
+
+/** The permission menu's items, shared by the composer and Settings → New chats. */
+export function permissionItems(
+  agentDefault: PermissionMode | null,
+  fullAccess: Availability,
+): MenuChoice[] {
+  return [
+    {
+      id: DEFAULT_CHOICE,
+      label: agentDefault ? `Default (${PERMISSION_COPY[agentDefault].label})` : 'Default',
+      detail: 'Follows the agent’s setting on the Gateway.',
+    },
+    ...PERMISSION_MODES.map((mode) => ({
+      id: mode,
+      label: PERMISSION_COPY[mode].label,
+      detail: PERMISSION_COPY[mode].description,
+      disabledReason: mode === 'full' && !fullAccess.ok ? fullAccess.reason : null,
+    })),
+  ]
+}
+
 export type ControlAccess = {
   model: Availability
   thinking: Availability
