@@ -1014,22 +1014,25 @@ describe('assistant service', () => {
     expect(h.sent('sessions.messages.unsubscribe')).toEqual([])
   })
 
-  it('notifies about a routine reply unless its bot chat is open in the focused window', async () => {
+  it('sends routine replies to the Briefings tab, never the bot main chat', async () => {
     const h = harness()
     await h.connect()
-    const routine = (body: string, id: string) =>
-      h.bridge().frame('session.message', {
-        sessionKey: BRIEFING,
-        message: text('assistant', body, id),
-      })
+    const routine = (sessionKey: string, body: string, id: string) =>
+      h.bridge().frame('session.message', { sessionKey, message: text('assistant', body, id) })
+    const briefingUnread = () =>
+      h.service
+        .snapshot()
+        .index.sessions.filter((row) => row.briefing)
+        .reduce((sum, row) => sum + row.unreadCount, 0)
 
-    routine('**Three things** today\nmore detail', 'b1')
+    h.bridge().frame('sessions.changed', { sessionKey: BRIEFING, agentId: 'brief', unread: true })
+    routine(BRIEFING, '**Three things** today\nmore detail', 'b1')
     h.advance(NOTICE_SETTLE_MS)
     expect(h.notices).toEqual([
       {
         title: 'Briefer',
         body: 'Three things today',
-        sessionKey: 'agent:brief:main',
+        sessionKey: 'agent:brief:briefing',
         silent: false,
       },
     ])
@@ -1037,9 +1040,37 @@ describe('assistant service', () => {
     await h.service.openSession('agent:brief:main')
     h.window.focused = true
     h.advance(NOTICE_GRACE_MS)
-    routine('Evening summary', 'b2')
+    routine(BRIEFING, 'Evening summary', 'b2')
     h.advance(NOTICE_SETTLE_MS)
-    expect(h.notices).toHaveLength(1)
+    expect(h.notices.map((notice) => notice.sessionKey)).toEqual([
+      'agent:brief:briefing',
+      'agent:brief:briefing',
+    ])
+    expect(briefingUnread()).toBe(2)
+    expect(h.service.snapshot().index.agents.find((a) => a.id === 'brief')?.unread).toBe(0)
+
+    expect(h.sent('sessions.patch')).toEqual([])
+
+    await h.service.openSession('agent:brief:briefing')
+    expect(briefingUnread()).toBe(0)
+    expect(h.sent('sessions.patch').map((r) => r.params)).toEqual([
+      { key: BRIEFING, unread: false },
+    ])
+    h.advance(NOTICE_GRACE_MS)
+    routine('agent:brief:briefing', 'Night summary', 'b3')
+    h.advance(NOTICE_SETTLE_MS)
+    expect(h.notices).toHaveLength(2)
+  })
+
+  it('stays silent when a briefing answers NO_REPLY', async () => {
+    const h = harness()
+    await h.connect()
+    h.bridge().frame('session.message', {
+      sessionKey: 'agent:brief:briefing',
+      message: text('assistant', 'NO_REPLY', 'q1'),
+    })
+    h.advance(NOTICE_SETTLE_MS)
+    expect(h.notices).toEqual([])
   })
 
   it('notifies once about a bot reply that finishes in the background, mirror and all', async () => {

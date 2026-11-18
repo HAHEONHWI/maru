@@ -1,4 +1,5 @@
 import type { NotificationSettings } from '../../shared/notifications'
+import { isSilentAssistantText } from '../../shared/assistant'
 import { agentIdFromKey, type RunOutcome } from './parse'
 import { chatKey, findSession, sessionTitle, type AssistantState } from './state'
 
@@ -229,7 +230,8 @@ export function describeNotice(
         return { ...base, kind: 'needs-input', body: `Worker needs your input: ${label}` }
     }
   }
-  const line = turn.body === null ? '' : plainFirstLine(turn.body)
+  const line =
+    turn.body === null || isSilentAssistantText(turn.body) ? '' : plainFirstLine(turn.body)
   if (turn.kind === 'needs-input')
     return { ...base, kind: 'needs-input', body: line || QUIET_BODY['needs-input'] }
   return line ? { ...base, kind: 'reply', body: line } : null

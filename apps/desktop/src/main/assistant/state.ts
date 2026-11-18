@@ -2,7 +2,7 @@ import { reduceReply, type ReplyEvent } from '@chaeyn/maru-openclaw-bridge/core'
 import {
   isBriefingSession,
   isHistoricalMaruChat,
-  mainSessionKey,
+  briefingSessionKey,
   type Agent,
   type AgentStatus,
   type AssistantIndex,
@@ -475,14 +475,14 @@ export function unreadTotal(index: AssistantIndex): number {
 
 /**
  * The conversation that shows a session's replies: a Worker's parent chat, a routine
- * session's bot main chat (its cards merge there), or the session itself.
+ * session's bot Briefings tab, or the session itself.
  */
 export function chatKey(state: AssistantState, sessionKey: string): string {
   const child = state.children.get(sessionKey)
   if (child) return child.parentKey
   if (!isBriefingSession(sessionKey)) return sessionKey
   const agentId = state.sessions.get(sessionKey)?.agentId ?? agentIdFromKey(sessionKey)
-  return agentId ? mainSessionKey(agentId) : sessionKey
+  return agentId ? briefingSessionKey(agentId) : sessionKey
 }
 
 export function recentRuns(state: AssistantState): Run[] {
