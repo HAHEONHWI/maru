@@ -24,10 +24,7 @@ const agent = (id: string): Agent => ({
   activity: null,
 })
 
-function makeIndex(
-  agentIds: readonly string[],
-  connected = true,
-): AssistantIndex {
+function makeIndex(agentIds: readonly string[], connected = true): AssistantIndex {
   return {
     connection: connected
       ? {

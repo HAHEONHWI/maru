@@ -19,7 +19,10 @@ function fakeStore(overrides: Partial<GroupStore> = {}): GroupStore {
   return {
     getState: vi.fn(() => ({ view: null }) as unknown as ReturnType<GroupStore['getState']>),
     dispatch: vi.fn(),
-    createGroupSession: vi.fn(async (input) => ({ ok: true as const, sessionKey: input.sessionKey })),
+    createGroupSession: vi.fn(async (input) => ({
+      ok: true as const,
+      sessionKey: input.sessionKey,
+    })),
     setSessionLabel: vi.fn(async () => ({ ok: true as const })),
     deleteGroupSession: vi.fn(async () => ({ ok: true as const })),
     ...overrides,
