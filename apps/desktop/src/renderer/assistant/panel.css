@@ -2693,6 +2693,11 @@ html:lang(ko)
   color: var(--bg);
 }
 
+.send-button[data-state='stopping'] {
+  opacity: 0.5;
+  cursor: progress;
+}
+
 .drop-overlay {
   position: absolute;
   inset: var(--space-3);

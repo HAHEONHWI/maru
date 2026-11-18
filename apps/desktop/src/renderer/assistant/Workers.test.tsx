@@ -3,7 +3,12 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import type { WorkerView } from '@chaeyn/maru-jobs'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { AssistantApi, AssistantIndex, Message, Run, Subagent } from '../../shared/assistant'
-import type { WorkersApi, WorkersListInput, WorkersSnapshot } from '../../shared/jobs'
+import type {
+  WorkersApi,
+  WorkersControlResult,
+  WorkersListInput,
+  WorkersSnapshot,
+} from '../../shared/jobs'
 import { AssistantApp } from './AssistantPanel'
 import { botComputerStore } from './botComputerModel'
 import { useEffect } from 'react'
@@ -217,7 +222,7 @@ function fakeWorkers(byAgent: Record<string, WorkerView[]>) {
     }),
     dismiss: vi.fn(async () => ok),
     steer: vi.fn(async () => ok),
-    stop: vi.fn(async () => ok),
+    stop: vi.fn(async (): Promise<WorkersControlResult> => ok),
     takeControl: vi.fn(async () => ({
       ok: true as const,
       attach: { kind: 'tmux' as const, target: 'maru-jobs:fix' },
@@ -496,9 +501,65 @@ describe('Workers pane', () => {
     expect(opened.querySelectorAll('header')).toHaveLength(1)
     expect(within(opened).getAllByRole('button', { name: 'Close Workers' })).toHaveLength(1)
     expect(within(opened).getAllByRole('button', { name: 'Worker actions' })).toHaveLength(1)
+    const header = opened.querySelector('header')
+    if (!header) throw new Error('no Worker pane header')
     expect(
-      within(opened).queryByRole('button', { name: /Full screen|Stop|Take control/ }),
+      within(header).queryByRole('button', { name: /Full screen|Stop|Take control/ }),
     ).toBeNull()
+  })
+
+  it('turns the follow-up composer Stop into Stopping and back to Send when the Worker ends', async () => {
+    const { workers } = await renderApp()
+    const opened = await openWorker(/Fix login test/)
+    const stop = within(opened).getByRole('button', { name: 'Stop' })
+    expect(stop.dataset.variant).toBe('stop')
+    expect(within(opened).getByRole('button', { name: 'Send' })).toBeTruthy()
+    expect(within(opened).queryByRole('button', { name: 'Queue message' })).toBeNull()
+
+    fireEvent.click(stop)
+    await waitFor(() =>
+      expect(workers.api.stop).toHaveBeenCalledExactlyOnceWith({
+        agentId: 'chief',
+        workerId: 'fix',
+      }),
+    )
+    const stopping = within(opened).getByRole('button', { name: 'Stopping…' })
+    expect(stopping).toHaveProperty('disabled', true)
+    expect(stopping.dataset.state).toBe('stopping')
+    fireEvent.click(stopping)
+    expect(workers.api.stop).toHaveBeenCalledTimes(1)
+
+    workers.update('chief', [{ ...fixWorker, status: 'cancelled' }, researchWorker, heartbeat])
+    expect(within(opened).queryByRole('button', { name: /^Stop/ })).toBeNull()
+    expect(within(opened).getByRole('button', { name: 'Send' })).toBeTruthy()
+  })
+
+  it('offers Stop again when the stop control fails', async () => {
+    const { workers } = await renderApp()
+    workers.api.stop.mockResolvedValueOnce({ ok: false, error: 'Stop failed: no control inbox' })
+    const opened = await openWorker(/Fix login test/)
+    fireEvent.click(within(opened).getByRole('button', { name: 'Stop' }))
+    await waitFor(() =>
+      expect(within(opened).getByRole('status').textContent).toBe('Stop failed: no control inbox'),
+    )
+    expect(within(opened).getByRole('button', { name: 'Stop' })).toHaveProperty('disabled', false)
+  })
+
+  it('shows no Stop in the composer for a Worker without the stop capability', async () => {
+    await renderApp([{ ...fixWorker, capabilities: ['steer'] }, researchWorker])
+    const opened = await openWorker(/Fix login test/)
+    expect(within(opened).getByRole('textbox', { name: 'Send follow-up to worker' })).toBeTruthy()
+    expect(within(opened).queryByRole('button', { name: /^Stop/ })).toBeNull()
+    expect(within(opened).getByRole('button', { name: 'Send' })).toBeTruthy()
+  })
+
+  it('goes back to Send when the Worker finishes on its own', async () => {
+    const { workers } = await renderApp()
+    const opened = await openWorker(/Fix login test/)
+    expect(within(opened).getByRole('button', { name: 'Stop' })).toBeTruthy()
+    workers.update('chief', [{ ...fixWorker, status: 'done' }, researchWorker, heartbeat])
+    expect(within(opened).queryByRole('button', { name: /^Stop/ })).toBeNull()
+    expect(within(opened).getByRole('button', { name: 'Send' })).toBeTruthy()
   })
 
   it('sends a follow-up to the worker and clears the composer', async () => {
