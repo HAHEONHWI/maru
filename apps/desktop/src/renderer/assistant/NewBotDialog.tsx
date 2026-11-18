@@ -4,6 +4,7 @@ import {
   AVATAR_COLOR_COUNT,
   AVATAR_IDS,
   AVATAR_LABELS,
+  avatarColor,
   DISPLAY_NAME_MAX,
   type AvatarId,
 } from '../../shared/agent-appearance'
@@ -177,7 +178,7 @@ export function NewBotDialog({ onClose }: Props) {
                         aria-checked={colorSlot === slot}
                         aria-label={`Color ${String(slot)}`}
                         data-selected={colorSlot === slot || undefined}
-                        style={{ background: `var(--avatar-${String(slot)})` }}
+                        style={{ background: avatarColor(slot).body }}
                         onClick={() => setColorSlot(slot)}
                       />
                     )

@@ -1,31 +1,67 @@
-/* Workers: the chat's Worker group and the Workers pane (spec 0021, DESIGN.md "Worker row") */
+/* Workers: the chat's Worker dock and the Workers pane (spec 0021, DESIGN.md "Worker row") */
 
-.worker-group {
+.worker-dock {
   display: flex;
   flex-direction: column;
-  gap: var(--space-1);
-  margin: var(--space-2) 0 var(--space-1);
+  max-width: var(--column-width);
+  margin: 0 auto var(--space-2);
+  padding: var(--space-1);
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+  box-shadow: inset 0 0 0 var(--hairline) var(--border-strong);
 }
 
-.worker-group-title {
+.worker-dock[data-state='finished'] {
+  flex-direction: row;
+  align-items: center;
+  width: fit-content;
+  margin-left: max(0px, calc((100% - var(--column-width)) / 2));
+  padding: 0 var(--space-1) 0 0;
+  border-radius: var(--radius-full);
+}
+
+.worker-dock-toggle,
+.worker-dock-summary {
   display: flex;
   align-items: center;
   gap: var(--space-2);
-  margin: 0;
+  height: var(--size-chip);
   padding: 0 var(--space-1-5);
+  border-radius: var(--radius-sm);
   color: var(--text-muted);
   font-size: var(--text-sm);
+  font-weight: var(--weight-medium);
 }
 
-.worker-group-title > .icon {
-  width: var(--size-step-icon);
+.worker-dock-summary {
+  border-radius: var(--radius-full);
+}
+
+.worker-dock-toggle:hover,
+.worker-dock-summary:hover {
+  background: var(--hover);
+  color: var(--text);
+}
+
+.worker-dock-toggle > .icon:first-child,
+.worker-dock-summary > .icon {
   color: var(--text-faint);
 }
 
-.worker-group .worker-list {
-  margin-left: var(--space-2);
-  padding-left: var(--space-3);
-  border-left: var(--hairline) solid var(--border-strong);
+.worker-dock-title {
+  color: var(--text);
+}
+
+.worker-dock-count {
+  flex: 1;
+  color: var(--text-faint);
+  font-variant-numeric: tabular-nums;
+  text-align: left;
+}
+
+.worker-dock .worker-list {
+  max-height: calc(var(--size-control) * 6);
+  overflow: auto;
 }
 
 .worker-list {

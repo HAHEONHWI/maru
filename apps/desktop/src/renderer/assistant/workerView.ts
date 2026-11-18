@@ -4,17 +4,11 @@ import {
   type WorkerTurn,
   type WorkerView,
 } from '@chaeyn/maru-jobs'
+import type { RunStep } from '../../shared/assistant'
 import type { RunsListing } from '../../shared/runs'
 import { isRoutineWorker } from './jobEvents'
 import type { ThreadItem } from './Thread'
-
-/** The chat's Worker group: one compact row per Worker the bot started in that turn. */
-export type WorkerGroupItem = {
-  readonly kind: 'worker-group'
-  readonly key: string
-  readonly agentId: string
-  readonly workers: readonly WorkerView[]
-}
+import type { Work } from './timeline'
 
 /** Run times come from the main process clock, message times from the Gateway's. */
 const CLOCK_SKEW_MS = 5_000
@@ -90,15 +84,55 @@ export function chatWorkers(workers: readonly WorkerView[]): WorkerView[] {
     .sort((a, b) => Date.parse(a.startedAt) - Date.parse(b.startedAt))
 }
 
-function plural(count: number): string {
-  return `${count} Worker${count === 1 ? '' : 's'}`
+/** Finished Workers stay in the chat's Worker dock this long after their last update. */
+export const RECENT_WORKER_MS = 30 * 60 * 1000
+
+/**
+ * The chat's one Worker list above the composer. While any Worker runs it
+ * lists the running ones, then recent finishes the owner has not seen. With
+ * none running, unseen recent finishes fold into a one-line summary;
+ * otherwise the dock is hidden.
+ */
+export type WorkerDock =
+  | { readonly kind: 'hidden' }
+  | {
+      readonly kind: 'live'
+      readonly running: readonly WorkerView[]
+      readonly finished: readonly WorkerView[]
+    }
+  | { readonly kind: 'finished'; readonly finished: readonly WorkerView[] }
+
+/**
+ * What the owner has seen of a finished Worker: its id and how it ended.
+ * Not a time, because a stale Worker's `updatedAt` is rewritten to now on
+ * every poll and a settled one keeps its old `updatedAt`.
+ */
+export function workerEndKey(worker: WorkerView): string {
+  return `${worker.id}:${worker.stale ? 'stale' : worker.status}`
 }
 
-export function workerGroupLabel(workers: readonly WorkerView[]): string {
-  const live = workers.filter(isLiveWorker).length
-  if (live === 0) return `Ran ${plural(workers.length)}`
-  if (live === workers.length) return `Running ${plural(workers.length)}`
-  return `Running ${live} of ${plural(workers.length)}`
+export function workerDock(
+  workers: readonly WorkerView[],
+  now: number,
+  seen: ReadonlySet<string>,
+): WorkerDock {
+  const shown = chatWorkers(workers)
+  const running = shown.filter(isLiveWorker).reverse()
+  const finished = shown
+    .filter(
+      (worker) =>
+        !isLiveWorker(worker) &&
+        !seen.has(workerEndKey(worker)) &&
+        now - Date.parse(worker.updatedAt) <= RECENT_WORKER_MS,
+    )
+    .sort((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt))
+  if (running.length > 0) return { kind: 'live', running, finished }
+  if (finished.length > 0) return { kind: 'finished', finished }
+  return { kind: 'hidden' }
+}
+
+export function workerCountLabel(count: number): string {
+  return `${count} Worker${count === 1 ? '' : 's'}`
 }
 
 /** What runs the Worker, with the model when known: "Claude Code · Opus 5.5", "Cursor Cloud", "exec". */
@@ -190,41 +224,69 @@ export function workerSessionKey(worker: WorkerView): string | null {
   return worker.control?.kind === 'session' ? worker.control.sessionKey : null
 }
 
-const LEADS_TURN = new Set<ThreadItem['kind']>(['day-stamp', 'new-divider', 'topic-divider'])
+/** The step a Worker leaves in the "Worked for" trace of the turn that started it. */
+function workerStartStep(worker: WorkerView): RunStep {
+  const at = Date.parse(worker.startedAt)
+  return {
+    id: `worker-start:${worker.id}`,
+    tool: 'worker',
+    title: `Started Worker: ${worker.title}`,
+    status: 'done',
+    startedAt: at,
+    endedAt: at,
+    input: null,
+    output: null,
+  }
+}
+
+function itemWork(item: ThreadItem): Work | null {
+  if (item.kind === 'work') return item.work
+  if (item.kind === 'system-event') return item.work ?? null
+  return null
+}
+
+function withSteps(item: ThreadItem, added: readonly RunStep[]): ThreadItem {
+  const merge = (steps: readonly RunStep[]) =>
+    [...steps, ...added].sort((a, b) => a.startedAt - b.startedAt)
+  if (item.kind === 'work') {
+    return { ...item, work: { ...item.work, steps: merge(item.work.steps) } }
+  }
+  if (item.kind === 'system-event' && item.work) {
+    return { ...item, work: { ...item.work, steps: merge(item.work.steps) } }
+  }
+  return item
+}
 
 /**
- * Puts each Worker under the bot's reply in the turn that started it: after
- * the last item of that turn, before the next user message and the stamps
- * that lead into it.
+ * Adds a "Started Worker: <title>" step to the work trace that was running
+ * when each Worker started (the latest one, give or take clock skew). A
+ * Worker another chat started, a Gateway subagent Worker (it already shows
+ * as its spawn step or subagent row), and a Worker no trace covers get no
+ * step; the Worker dock lists them all.
  */
-export function placeWorkerGroups(
+export function placeWorkerStarts(
   items: readonly ThreadItem[],
   workers: readonly WorkerView[],
-  agentId: string,
+  sessionKey: string | null,
 ): ThreadItem[] {
-  const userAt = items.flatMap((item, index) =>
-    item.kind === 'bubble' && item.message.role === 'user'
-      ? [{ index, timestamp: item.message.timestamp }]
-      : [],
-  )
-  const turnEnd = (startedAt: number): number => {
-    const turn = userAt.findLastIndex(({ timestamp }) => timestamp <= startedAt + CLOCK_SKEW_MS)
-    const next = userAt[turn + 1]
-    if (!next) return items.length
-    let end = next.index
-    while (end > 0 && LEADS_TURN.has(items[end - 1]?.kind ?? 'bubble')) end -= 1
-    return end
-  }
-  const groups = new Map<number, WorkerView[]>()
+  const added = new Map<number, RunStep[]>()
   for (const worker of chatWorkers(workers)) {
-    const at = turnEnd(Date.parse(worker.startedAt))
-    groups.set(at, [...(groups.get(at) ?? []), worker])
+    if (worker.kind === 'subagent') continue
+    if (worker.parentSessionKey && worker.parentSessionKey !== sessionKey) continue
+    const startedAt = Date.parse(worker.startedAt)
+    const at = items.findLastIndex((item) => {
+      const work = itemWork(item)
+      return (
+        work !== null &&
+        work.startedAt <= startedAt + CLOCK_SKEW_MS &&
+        (work.endedAt ?? Infinity) + CLOCK_SKEW_MS >= startedAt
+      )
+    })
+    if (at < 0) continue
+    added.set(at, [...(added.get(at) ?? []), workerStartStep(worker)])
   }
-  const group = (at: number): ThreadItem[] => {
-    const shown = groups.get(at)
-    return shown
-      ? [{ kind: 'worker-group', key: `workers-${shown[0]?.id}`, agentId, workers: shown }]
-      : []
-  }
-  return [...items.flatMap((item, index) => [...group(index), item]), ...group(items.length)]
+  return items.map((item, index) => {
+    const steps = added.get(index)
+    return steps ? withSteps(item, steps) : item
+  })
 }

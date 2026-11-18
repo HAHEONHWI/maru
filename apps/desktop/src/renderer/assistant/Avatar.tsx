@@ -14,14 +14,8 @@ export function Avatar({
   size: AvatarSize
 }) {
   return (
-    <span
-      className="avatar"
-      data-size={size}
-      data-glyph="icon"
-      style={{ background: `var(--avatar-${appearance.colorSlot})` }}
-      aria-hidden="true"
-    >
-      <AgentAvatarIcon id={appearance.avatarId} />
+    <span className="avatar" data-size={size} data-glyph="icon" aria-hidden="true">
+      <AgentAvatarIcon id={appearance.avatarId} colorSlot={appearance.colorSlot} />
     </span>
   )
 }

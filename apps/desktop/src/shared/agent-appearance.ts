@@ -1,46 +1,94 @@
 /** Local display overrides for agents. Gateway config stays untouched. */
 
 export const AVATAR_IDS = [
-  'plain',
-  'spects',
-  'sprout',
-  'beanie',
-  'bow',
-  'antenna',
+  'ball',
+  'cloud',
+  'square',
+  'star',
+  'cluster',
+  'bean',
   'flower',
-  'spark',
-  'phones',
-  'lens',
-  'cone',
-  'leaf',
-  'blush',
-  'ribbon',
-  'crown',
-  'moon',
+  'teardrop',
+  'capsule',
+  'pick',
+  'gem',
+  'splat',
 ] as const
 
 export type AvatarId = (typeof AVATAR_IDS)[number]
 
 export const AVATAR_LABELS: Record<AvatarId, string> = {
-  plain: 'Plain',
-  spects: 'Spects',
-  sprout: 'Sprout',
-  beanie: 'Beanie',
-  bow: 'Bow',
-  antenna: 'Antenna',
+  ball: 'Ball',
+  cloud: 'Cloud',
+  square: 'Square',
+  star: 'Star',
+  cluster: 'Cluster',
+  bean: 'Bean',
   flower: 'Flower',
-  spark: 'Spark',
-  phones: 'Phones',
-  lens: 'Lens',
-  cone: 'Cone',
-  leaf: 'Leaf',
-  blush: 'Blush',
-  ribbon: 'Ribbon',
-  crown: 'Crown',
-  moon: 'Moon',
+  teardrop: 'Teardrop',
+  capsule: 'Capsule',
+  pick: 'Pick',
+  gem: 'Gem',
+  splat: 'Splat',
 }
 
-export const AVATAR_COLOR_COUNT = 10
+/** Avatar ids saved before the v2 set, mapped to the closest new shape. */
+const LEGACY_AVATAR_IDS: Readonly<Record<string, AvatarId>> = {
+  plain: 'ball',
+  spects: 'square',
+  sprout: 'cluster',
+  beanie: 'cloud',
+  bow: 'capsule',
+  antenna: 'splat',
+  spark: 'star',
+  phones: 'cloud',
+  lens: 'ball',
+  cone: 'pick',
+  leaf: 'teardrop',
+  blush: 'bean',
+  ribbon: 'capsule',
+  crown: 'gem',
+  moon: 'bean',
+}
+
+export type AvatarColor = { body: string; eye: string }
+
+const BLUE: AvatarColor = { body: '#3B82F6', eye: '#1E3A8A' }
+
+const AVATAR_BODIES = [
+  BLUE.body,
+  '#8B5CF6',
+  '#059669',
+  '#CC6A08',
+  '#DB2777',
+  '#0D9488',
+  '#A16207',
+  '#64748B',
+  '#5A940C',
+  '#EF4444',
+] as const
+
+/** Eyes are the body colour mixed with 55% black; blue keeps the artwork's navy. */
+export function avatarEyeColor(body: string): string {
+  if (body === BLUE.body) return BLUE.eye
+  const channel = (offset: number) =>
+    Math.round(Number.parseInt(body.slice(offset, offset + 2), 16) * 0.45)
+      .toString(16)
+      .padStart(2, '0')
+  return `#${channel(1)}${channel(3)}${channel(5)}`.toUpperCase()
+}
+
+export const AVATAR_COLORS: readonly AvatarColor[] = AVATAR_BODIES.map((body) => ({
+  body,
+  eye: avatarEyeColor(body),
+}))
+
+export const AVATAR_COLOR_COUNT = AVATAR_COLORS.length
+
+/** Colours for a 1-based slot. */
+export function avatarColor(slot: number): AvatarColor {
+  return AVATAR_COLORS[slot - 1] ?? BLUE
+}
 export const DISPLAY_NAME_MAX = 48
 
 export type AgentAppearanceOverride = {
@@ -82,6 +130,12 @@ export function isAvatarId(value: unknown): value is AvatarId {
   return typeof value === 'string' && AVATAR_SET.has(value)
 }
 
+/** Accepts current ids and ids saved before the v2 avatar set. */
+export function parseAvatarId(value: unknown): AvatarId | undefined {
+  if (isAvatarId(value)) return value
+  return typeof value === 'string' ? LEGACY_AVATAR_IDS[value] : undefined
+}
+
 export function isColorSlot(value: unknown): value is number {
   return (
     typeof value === 'number' &&
@@ -92,7 +146,7 @@ export function isColorSlot(value: unknown): value is number {
 }
 
 export function defaultAvatarId(agentId: string): AvatarId {
-  return AVATAR_IDS[appearanceSlot(agentId, AVATAR_IDS.length) - 1] ?? 'plain'
+  return AVATAR_IDS[appearanceSlot(agentId, AVATAR_IDS.length) - 1] ?? 'ball'
 }
 
 export function defaultColorSlot(agentId: string): number {
@@ -106,10 +160,7 @@ export function resolveAgentAppearance(
 ): ResolvedAgentAppearance {
   const displayName = override?.displayName?.trim()
   return {
-    avatarId:
-      override?.avatarId && isAvatarId(override.avatarId)
-        ? override.avatarId
-        : defaultAvatarId(agentId),
+    avatarId: parseAvatarId(override?.avatarId) ?? defaultAvatarId(agentId),
     colorSlot:
       override?.colorSlot !== undefined && isColorSlot(override.colorSlot)
         ? override.colorSlot
@@ -123,8 +174,9 @@ export function parseAgentAppearanceOverride(raw: unknown): AgentAppearanceOverr
   const { avatarId, colorSlot, displayName } = raw as Record<string, unknown>
   const next: AgentAppearanceOverride = {}
   if (avatarId !== undefined) {
-    if (!isAvatarId(avatarId)) return 'unknown avatar'
-    next.avatarId = avatarId
+    const parsed = parseAvatarId(avatarId)
+    if (!parsed) return 'unknown avatar'
+    next.avatarId = parsed
   }
   if (colorSlot !== undefined) {
     if (!isColorSlot(colorSlot)) return 'color out of range'

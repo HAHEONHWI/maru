@@ -59,7 +59,7 @@ Main owns the file. The renderer never writes it.
 
 ### UI
 
-- **Avatar**: cream blob face with simple eyes; accessories differ per `avatarId`. Drawn as inline SVG. Sits on `--avatar-N`.
+- **Avatar**: one of twelve flat shapes with two oval eyes (`bot-avatars/avatar-NN.svg`, traced from owner-approved Grok artwork). The palette slot fills the body; the eyes are that colour mixed with 55% black. No background tile or ring. Ids from the first avatar set (`plain`, `spects`, …) are parsed into the closest new shape, so saved overrides keep working.
 - **Edit agent**: Radix Dialog opened from the tile context menu (right-click / long-press menu) or the right-rail agent header. Preview, name field, avatar grid, color swatches, Save / Reset.
 - Same resolved name and avatar everywhere the agent appears.
 

@@ -4,6 +4,7 @@ import {
   AVATAR_COLOR_COUNT,
   AVATAR_IDS,
   AVATAR_LABELS,
+  avatarColor,
   DISPLAY_NAME_MAX,
   defaultAvatarId,
   defaultColorSlot,
@@ -112,7 +113,7 @@ export function EditAgentDialog({ agent, onClose }: Props) {
                       aria-checked={colorSlot === slot}
                       aria-label={`Color ${slot}`}
                       data-selected={colorSlot === slot || undefined}
-                      style={{ background: `var(--avatar-${slot})` }}
+                      style={{ background: avatarColor(slot).body }}
                       onClick={() => setColorSlot(slot)}
                     />
                   )

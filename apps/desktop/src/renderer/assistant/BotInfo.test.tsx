@@ -69,7 +69,7 @@ vi.mock('./context', async () => {
 })
 
 vi.mock('./agentAppearance', () => ({
-  useResolvedAppearance: () => ({ displayName: 'Test Bot' }),
+  useResolvedAppearance: () => ({ avatarId: 'ball', colorSlot: 1, displayName: 'Test Bot' }),
 }))
 
 const agent: Agent = {
