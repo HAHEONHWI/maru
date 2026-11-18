@@ -1,9 +1,9 @@
 import { app, clipboard, ipcMain, type BrowserWindow } from 'electron'
-import { spawn } from 'node-pty'
 import { mkdirSync } from 'node:fs'
 import { hostname } from 'node:os'
 import { join } from 'node:path'
 import { createRunsAudit } from './audit'
+import type { SpawnPty } from './attachments'
 import { registerCandidatesIpc, spawnSsh } from './candidates-ipc'
 import { registerRunsIpc } from './ipc'
 import { resolveLoginPath } from './login-env'
@@ -23,6 +23,16 @@ export interface RunsHost {
   readonly settings?: WorkspacesStore
   /** One chat.send to the bot that owns a finished run (issue #151). */
   readonly sendCompletion?: (input: NotifySendInput) => Promise<NotifySendResult>
+}
+
+/**
+ * node-pty is a native module. Loading it at the first terminal keeps it off the path to the first
+ * window, and a build without the native binding still starts.
+ */
+const spawnPty: SpawnPty = (file, args, options) => {
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  const pty = require('node-pty') as typeof import('node-pty')
+  return pty.spawn(file, args, options)
 }
 
 export function registerRuns(window: BrowserWindow, host: RunsHost): () => void {
@@ -64,7 +74,7 @@ export function registerRuns(window: BrowserWindow, host: RunsHost): () => void 
         createLocalSource(settings.local, { tmux, exec, shell: process.env['SHELL'] }),
         ...settings.remotes.map((remote) => createSshSource(remote, socketDir)),
       ],
-      spawnPty: spawn,
+      spawnPty,
       audit: createRunsAudit(join(userData, 'audit', 'runs.jsonl')),
       env,
       ready,

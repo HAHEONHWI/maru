@@ -72,7 +72,8 @@ import {
 
 // Before ready, so menus, notifications, the Keychain, and the data folder all say "Maru".
 app.setName(APP_NAME)
-const userData = userDataDir(app.getPath('appData'))
+// MARU_USER_DATA_DIR keeps a benchmark or test run away from the real settings and Gateway.
+const userData = process.env['MARU_USER_DATA_DIR'] || userDataDir(app.getPath('appData'))
 app.setPath('userData', userData)
 
 const diagMode = process.argv.includes('--diag')
@@ -189,6 +190,8 @@ async function createMainWindow(): Promise<void> {
 
   window.once('ready-to-show', () => {
     window.show()
+    // Startup timing for `npm run bench:desktop` and for reports from the packaged app.
+    log.info('app', `window shown ${Math.round(process.uptime() * 1000)} ms after launch`)
     // Popped-out windows restore with the main window (spec 0013).
     paneWindowManager().restoreAll(loaded.document.poppedOut)
   })

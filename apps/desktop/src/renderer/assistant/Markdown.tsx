@@ -5,7 +5,12 @@ import remarkGfm from 'remark-gfm'
 import { MarkdownLink } from '../links/MarkdownLink'
 
 const remarkPlugins = [remarkGfm]
-const rehypePlugins = [rehypeHighlight]
+/**
+ * react-markdown builds a new processor for every render, and attaching `rehypeHighlight` to one
+ * registers all of its languages again. One highlighter is built here and shared by every message.
+ */
+const highlight = rehypeHighlight()
+const rehypePlugins = [() => highlight]
 
 const components: Components = {
   a: ({ href, children }) => <MarkdownLink href={href}>{children}</MarkdownLink>,

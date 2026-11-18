@@ -39,6 +39,16 @@ export function useAssistantState(): AssistantState {
   return useSyncExternalStore(store.subscribe, store.getState)
 }
 
+/**
+ * Subscribes to one part of the assistant state. The component re-renders only when the selected
+ * value changes, so `select` must return a value that is stable while its inputs are (a field of
+ * the state, not a freshly built object).
+ */
+export function useAssistantSelector<T>(select: (state: AssistantState) => T): T {
+  const { store } = useAssistant()
+  return useSyncExternalStore(store.subscribe, () => select(store.getState()))
+}
+
 export function useNow(live: boolean, intervalMs = 1000): number {
   const [now, setNow] = useState(() => Date.now())
   useEffect(() => {
