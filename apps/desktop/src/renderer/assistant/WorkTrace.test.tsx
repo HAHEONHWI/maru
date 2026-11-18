@@ -171,6 +171,34 @@ describe('WorkTrace', () => {
     expect(screen.getByText('plan.md')).toBeTruthy()
   })
 
+  it("lists the bot's background exec and its process polls as its own steps", () => {
+    const background: RunStep = {
+      ...step,
+      id: 'call-bg',
+      title: 'Exec sleep 25; tail -n 5 install.log',
+      input: 'sleep 25; tail -n 5 install.log',
+      output: 'Command still running (session p1). Use process to poll.',
+    }
+    const poll: RunStep = {
+      ...step,
+      id: 'call-poll',
+      tool: 'process',
+      title: 'Process poll p1',
+      input: '{"action":"poll","sessionId":"p1"}',
+      output: 'install done',
+      startedAt: START + 30_000,
+      endedAt: START + 31_000,
+    }
+    render(
+      <WorkTrace
+        work={work({ state: 'done', endedAt: START + 73_000, steps: [background, poll] })}
+      />,
+    )
+    fireEvent.click(screen.getByRole('button', { name: 'Worked for 1m 13s' }))
+    expect(screen.getByRole('button', { name: /Exec sleep 25/ })).toBeTruthy()
+    expect(screen.getByRole('button', { name: /Process poll p1/ })).toBeTruthy()
+  })
+
   it('folds a finished trace until it is opened', () => {
     render(<WorkTrace work={work({ state: 'done', endedAt: START + 9000 })} />)
     expect(screen.queryByRole('button', { name: /Exec ls notes/ })).toBeNull()

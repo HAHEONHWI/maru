@@ -19,41 +19,64 @@ function gateway(handlers: Record<string, (params: unknown) => unknown>): JobsGa
 }
 
 describe('loadAgentJobs', () => {
-  it('merges workspace job records with process and cron natives', async () => {
+  it("lists delegated work as Workers and never the bot's own exec processes", async () => {
     clearDismissedJobs()
-    const record = {
-      version: 1,
-      id: 'cloud-1',
-      title: 'Cloud agent',
-      kind: 'cloud-agent',
-      where: { kind: 'cloud', label: 'cursor-cloud' },
-      status: 'running',
-      startedAt: '2026-11-17T10:00:00.000Z',
-      updatedAt: '2026-11-17T10:04:00.000Z',
-      agentId: 'chief',
-      parentSessionKey: 'agent:chief:main',
+    const records: Record<string, unknown> = {
+      'work/jobs/cloud-1.json': {
+        version: 1,
+        id: 'cloud-1',
+        title: 'Cloud agent',
+        kind: 'cloud-agent',
+        where: { kind: 'cloud', label: 'cursor-cloud' },
+        status: 'running',
+        startedAt: '2026-11-17T10:00:00.000Z',
+        updatedAt: '2026-11-17T10:04:00.000Z',
+        agentId: 'chief',
+        parentSessionKey: 'agent:chief:main',
+      },
+      'work/jobs/local-1.json': {
+        version: 1,
+        id: 'local-1',
+        title: 'Fix the flaky test',
+        kind: 'local-agent',
+        engine: 'claude',
+        where: { kind: 'gateway', label: 'gateway host' },
+        status: 'running',
+        startedAt: '2026-11-17T10:00:30.000Z',
+        updatedAt: '2026-11-17T10:03:00.000Z',
+        agentId: 'chief',
+        parentSessionKey: 'agent:chief:main',
+        attach: { kind: 'tmux', target: 'maru-jobs:local-1' },
+      },
     }
     const snap = await loadAgentJobs(
       gateway({
         'agents.workspace.list': () => ({
           agentId: 'chief',
           path: 'work/jobs',
-          entries: [{ path: 'work/jobs/cloud-1.json', name: 'cloud-1.json', kind: 'file' }],
-          totalEntries: 1,
+          entries: Object.keys(records).map((path) => ({
+            path,
+            name: path.slice('work/jobs/'.length),
+            kind: 'file',
+          })),
+          totalEntries: 2,
           offset: 0,
         }),
-        'agents.workspace.get': () => ({
-          agentId: 'chief',
-          file: {
-            path: 'work/jobs/cloud-1.json',
-            name: 'cloud-1.json',
-            size: 10,
-            updatedAtMs: 1,
-            mimeType: 'application/json',
-            encoding: 'utf8',
-            content: `${JSON.stringify(record)}\n`,
-          },
-        }),
+        'agents.workspace.get': (params) => {
+          const path = (params as { path: string }).path
+          return {
+            agentId: 'chief',
+            file: {
+              path,
+              name: path.slice('work/jobs/'.length),
+              size: 10,
+              updatedAtMs: 1,
+              mimeType: 'application/json',
+              encoding: 'utf8',
+              content: `${JSON.stringify(records[path])}\n`,
+            },
+          }
+        },
         'sessions.processes.list': () => ({
           sessionId: 's1',
           truncated: false,
@@ -61,7 +84,7 @@ describe('loadAgentJobs', () => {
             {
               processId: 'p1',
               instanceId: 'i1',
-              name: 'npm test',
+              name: 'sleep 25; tail -n 5 install.log',
               status: 'running',
               startedAt: '2026-11-17T10:01:00.000Z',
               tail: 'ok',
@@ -116,8 +139,8 @@ describe('loadAgentJobs', () => {
 
     expect(snap.workers.map((worker) => [worker.id, worker.source])).toEqual([
       ['cloud-1', 'record'],
+      ['local-1', 'record'],
       ['subagent:agent:chief:subagent:1', 'subagent'],
-      ['process:p1', 'process'],
       ['cron:brief:r1', 'cron'],
     ])
     expect(snap.jobs).toEqual(snap.workers)
@@ -135,11 +158,6 @@ describe('loadAgentJobs', () => {
           throw new Error('unknown method agents.workspace.list')
         },
         'agents.files.list': () => ({ agentId: 'chief', workspace: '/ws', files: [] }),
-        'sessions.processes.list': () => ({
-          sessionId: 's1',
-          truncated: false,
-          processes: [],
-        }),
         'cron.runs': () => ({ runs: [] }),
       }),
       { agentId: 'chief' },
@@ -152,7 +170,7 @@ describe('loadAgentJobs', () => {
 
   it('hides dismissed jobs', async () => {
     clearDismissedJobs()
-    dismissJobLocally('chief', 'process:p1')
+    dismissJobLocally('chief', 'subagent:agent:chief:subagent:1')
     const snap = await loadAgentJobs(
       gateway({
         'agents.workspace.list': () => ({
@@ -162,26 +180,21 @@ describe('loadAgentJobs', () => {
           totalEntries: 0,
           offset: 0,
         }),
-        'sessions.processes.list': () => ({
-          sessionId: 's1',
-          truncated: false,
-          processes: [
-            {
-              processId: 'p1',
-              instanceId: 'i1',
-              name: 'npm test',
-              status: 'running',
-              startedAt: '2026-11-17T10:01:00.000Z',
-              tail: '',
-              truncated: false,
-              canStop: true,
-            },
-          ],
-        }),
         'cron.runs': () => ({ runs: [] }),
       }),
       { agentId: 'chief' },
-      {},
+      {
+        subagents: [
+          {
+            sessionKey: 'agent:chief:subagent:1',
+            label: 'Research',
+            status: 'running',
+            startedAt: '2026-11-17T10:02:00.000Z',
+            parentSessionKey: 'agent:chief:main',
+            agentId: 'chief',
+          },
+        ],
+      },
       Date.parse('2026-11-17T10:05:00.000Z'),
     )
     expect(snap.jobs).toEqual([])

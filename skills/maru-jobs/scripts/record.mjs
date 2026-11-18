@@ -7,7 +7,6 @@ import { join } from 'node:path'
 
 export const JOB_RECORD_VERSION = 1
 export const JOB_KINDS = [
-  'exec',
   'terminal',
   'subagent',
   'local-agent',

@@ -3,7 +3,6 @@ import {
   DEFAULT_WORKER_STALE_TTL_MS,
   TERMINAL_WORKER_STATUSES,
   type NativeCronRunWorker,
-  type NativeProcessWorker,
   type NativeSubagentWorker,
   type WorkerRecord,
   type WorkerStatus,
@@ -14,19 +13,6 @@ function toIso(value: string | undefined, fallback: string): string {
   if (!value) return fallback;
   const ms = Date.parse(value);
   return Number.isFinite(ms) ? new Date(ms).toISOString() : fallback;
-}
-
-function mapProcessStatus(status: NativeProcessWorker["status"]): WorkerStatus {
-  switch (status) {
-    case "running":
-      return "running";
-    case "exited":
-      return "done";
-    case "failed":
-      return "failed";
-    default:
-      return "waiting";
-  }
 }
 
 function mapSubagentStatus(status: NativeSubagentWorker["status"]): WorkerStatus {
@@ -93,30 +79,6 @@ function toView(record: WorkerRecord, source: WorkerView["source"], stale: boole
   };
 }
 
-export function workerFromProcess(native: NativeProcessWorker): WorkerRecord {
-  const startedAt = toIso(native.startedAt, new Date().toISOString());
-  return {
-    version: 1,
-    id: `process:${native.processId}`,
-    title: native.name || native.processId,
-    kind: "exec",
-    where: {
-      kind: "gateway",
-      label: native.whereLabel ?? "gateway host",
-    },
-    status: mapProcessStatus(native.status),
-    startedAt,
-    updatedAt: toIso(native.updatedAt, startedAt),
-    ...(native.tail ? { progress: native.tail.slice(0, 500) } : {}),
-    parentSessionKey: native.sessionKey,
-    ...(native.agentId ? { agentId: native.agentId } : {}),
-    stoppable: native.canStop === true,
-    nativeRef: `process:${native.processId}`,
-  };
-}
-
-export const jobFromProcess = workerFromProcess;
-
 export function workerFromSubagent(native: NativeSubagentWorker): WorkerRecord {
   const startedAt = toIso(native.startedAt, new Date().toISOString());
   return {
@@ -166,10 +128,10 @@ function nativeKey(record: WorkerRecord): string | null {
 /**
  * Merge skill-written worker records with native Gateway sources.
  * A written record that carries `nativeRef` (or matching id) suppresses the native duplicate.
+ * The bot's own exec / process sessions are never Workers; they belong to its turn (spec 0021).
  */
 export function mergeWorkerSources(input: {
   readonly records: readonly WorkerRecord[];
-  readonly processes?: readonly NativeProcessWorker[];
   readonly subagents?: readonly NativeSubagentWorker[];
   readonly cronRuns?: readonly NativeCronRunWorker[];
   readonly nowMs?: number;
@@ -190,14 +152,6 @@ export function mergeWorkerSources(input: {
       claimed.add(`subagent:${record.control.sessionKey}`);
     }
     views.push(toView(record, "record", stale));
-  }
-
-  for (const native of input.processes ?? []) {
-    const record = workerFromProcess(native);
-    const key = nativeKey(record);
-    if ((key && claimed.has(key)) || claimed.has(record.id)) continue;
-    const applied = applyStaleStatus(record, nowMs, staleTtlMs);
-    views.push(toView(applied.record, "process", applied.stale));
   }
 
   for (const native of input.subagents ?? []) {

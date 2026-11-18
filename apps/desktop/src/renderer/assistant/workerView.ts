@@ -25,7 +25,6 @@ const STATUS_LABELS: Record<WorkerStatus, string> = {
 }
 
 const KIND_LABELS: Record<WorkerView['kind'], string> = {
-  exec: 'exec',
   terminal: 'Terminal',
   subagent: 'Subagent',
   'local-agent': 'Local agent',
