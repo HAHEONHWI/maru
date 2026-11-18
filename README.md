@@ -56,7 +56,9 @@ curl -fsSL https://maru.chaeyn.com/install.sh | sh
 
 The landing page serves `scripts/install.sh`. The script detects OS/arch, downloads the matching asset from the public release host [`releases.maru.chaeyn.com`](https://releases.maru.chaeyn.com) (`desktop/latest/` by default; `MARU_CHANNEL=dev` selects `desktop/dev/`; `MARU_VERSION` selects `desktop/<tag>/`), verifies the SHA-256 checksum, and installs without sudo when the destination is writable. The GitHub repo can stay private; no GitHub token is required for install.
 
-Supported release assets today: **macOS arm64** (DMG) and **Linux x86_64** (AppImage). Overrides: `MARU_VERSION`, `MARU_CHANNEL`, `MARU_INSTALL_DIR`, and `--dry-run`. See [docs/specs/0007-one-line-installer.md](docs/specs/0007-one-line-installer.md).
+Supported release assets today: **macOS arm64** (DMG) and **Linux x86_64** (AppImage). Overrides: `MARU_VERSION`, `MARU_CHANNEL`, `MARU_INSTALL_DIR`, `--dry-run`, and `--no-deps` (skip host tools such as `tmux` / `libfuse2`). After the app install, the script installs missing required host tools when it can; on macOS it uses Homebrew when present and otherwise prints the Homebrew install one-liner. See [docs/specs/0007-one-line-installer.md](docs/specs/0007-one-line-installer.md) and [docs/specs/0022-required-tools-setup.md](docs/specs/0022-required-tools-setup.md).
+
+In the app, **Settings → Setup check** lists required and optional tools for this computer and each runs location, with Install or Copy command for anything missing.
 
 ## Development
 
@@ -170,7 +172,7 @@ Maru lists terminals and agent runs from two kinds of location side by side: **T
 
 2. **Add the host.** Open **Settings → Workspaces** (or the command palette, "Workspaces settings"). This Mac is always there, with the tmux session `maru-runs` and the runs folder `~/.maru/runs`. Select **Add host** and enter the alias. A remote host defaults to the tmux session `maru` and the runs folder `~/dev/maru-runs`, where `~/` is that host's home. Pick the **Default location** for new terminals and runs, then **Save**. `MARU_RUNS_HOST`, `MARU_RUNS_TMUX_SESSION`, and `MARU_RUNS_ROOT` set a default remote host until you save. Settings from an older Maru carry over.
 
-3. **Open a terminal.** In the Runs tab, select **New terminal**, pick a location and a folder (recent folders are one click away), and select **Open**. The terminal is a window of a `maru-term` tmux session on that machine, so it survives quitting Maru. Install tmux on the Mac with `brew install tmux`. Without tmux, Maru opens a plain shell and says it ends when Maru quits.
+3. **Open a terminal.** In the Runs tab, select **New terminal**, pick a location and a folder (recent folders are one click away), and select **Open**. The terminal is a window of a `maru-term` tmux session on that machine, so it survives quitting Maru. Install tmux from **Settings → Setup check** (or `brew install tmux` on a Mac with Homebrew). Without tmux, Maru opens a plain shell, says it ends when Maru quits, and links to Setup check.
 
 4. **Start a run.** Select **New run**, write the prompt, and pick the engine (Claude Code `claude` or Cursor CLI `cursor-agent`), the folder, and the location. Maru checks what that machine has installed and disables a missing CLI. The run gets its own folder and tmux window and appears in the list right away. By default Maru tells the **Default bot** (Settings → Workspaces) when the run finishes; uncheck the box on New run, or turn the setting off globally, to skip that.
 

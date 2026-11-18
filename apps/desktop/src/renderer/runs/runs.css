@@ -52,6 +52,27 @@
   color: var(--text-muted, GrayText);
 }
 
+.runs-inline-link {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--accent-text, inherit);
+  font: inherit;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.runs-inline-link:focus-visible {
+  outline: var(--focus-ring-width, 2px) solid var(--accent, Highlight);
+  outline-offset: var(--focus-ring-offset, 2px);
+}
+
+.runs-error {
+  margin: 0;
+  color: var(--danger, crimson);
+}
+
 .runs-list {
   display: flex;
   flex-direction: column;

@@ -179,6 +179,9 @@ export function parseDiscovery(output: string, config: RemoteRunsConfig): Discov
     return record ? [record] : []
   })
   records.sort((x, y) => byStart(x.summary, y.summary))
-  const problem = error === 'no-tmux' ? 'tmux is not installed on the runs host.' : null
+  const problem =
+    error === 'no-tmux'
+      ? 'tmux is not installed on the runs host. Open Settings → Setup check to install it.'
+      : null
   return { records, problem }
 }

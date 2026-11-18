@@ -22,6 +22,7 @@ import { describeLayoutNotice } from '../shared/workspace-layout'
 import { registerCleanupIpc, startCleanupScheduler, createCleanupSettingsStore } from './cleanup'
 import { createWorkspacesStore } from './runs/settings'
 import { registerRuns } from './runs'
+import { createSetupPrefsStore, registerSetupIpc } from './setup'
 import { registerAgentAppearanceIpc } from './agent-appearance/ipc'
 import { createAgentAppearanceStore } from './agent-appearance/store'
 import { registerBrowser } from './browser'
@@ -230,6 +231,17 @@ async function createMainWindow(): Promise<void> {
       userData,
     },
   })
+  const setupPrefs = createSetupPrefsStore(join(userData, 'setup-check.json'))
+  const disposeSetup = registerSetupIpc({
+    window,
+    deps: {
+      ipcMain,
+      clipboard,
+      workspaces,
+      prefs: setupPrefs,
+      userData,
+    },
+  })
   const stopCleanupScheduler = startCleanupScheduler({
     cleanupSettings,
     workspaces,
@@ -245,10 +257,12 @@ async function createMainWindow(): Promise<void> {
   window.on('closed', () => {
     disposeRuns()
     disposeCleanup()
+    disposeSetup()
   })
   app.once('before-quit', () => {
     disposeRuns()
     disposeCleanup()
+    disposeSetup()
     stopCleanupScheduler()
   })
 

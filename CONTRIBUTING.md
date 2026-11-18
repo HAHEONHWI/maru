@@ -2,6 +2,10 @@
 
 Thanks for your interest! Maru is currently a personal project in early development, but it is run like an open-source project from day one.
 
+## Host tools for Runs and terminals
+
+Background runs and lasting terminals need **tmux** on each runs location. The Linux AppImage also needs **libfuse2** (`libfuse.so.2`) unless the installer extracted the image. The one-line installer installs missing required tools after the app unless you pass `--no-deps`; the desktop app repeats the check under **Settings → Setup check**. Catalog and recipes: [docs/specs/0022-required-tools-setup.md](docs/specs/0022-required-tools-setup.md) and `apps/desktop/src/shared/required-tools.ts`.
+
 ## Workflow
 
 1. **Open or pick an issue.** Use the bug / feature / task templates. Every PR links to an issue.

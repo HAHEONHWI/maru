@@ -56,6 +56,7 @@ import {
 } from '../shared/model-accounts'
 import { CLEANUP_CHANNEL, type CleanupApi } from '../shared/cleanup'
 import { RUNS_CHANNEL, type RunsApi, type SessionKey } from '../shared/runs'
+import { SETUP_CHANNELS, type SetupApi, type SetupInstallInput } from '../shared/setup'
 import { UPDATER_CHANNELS, type UpdaterApi, type UpdaterSnapshot } from '../shared/updater'
 import {
   PANE_WINDOW_CHANNELS,
@@ -225,6 +226,13 @@ const cleanup: CleanupApi = {
   apply: (confirmToken, ids) => ipcRenderer.invoke(CLEANUP_CHANNEL.apply, confirmToken, ids),
 }
 
+const setup: SetupApi = {
+  snapshot: () => ipcRenderer.invoke(SETUP_CHANNELS.snapshot),
+  install: (input: SetupInstallInput) => ipcRenderer.invoke(SETUP_CHANNELS.install, input),
+  dismiss: () => ipcRenderer.invoke(SETUP_CHANNELS.dismiss),
+  copy: (text) => ipcRenderer.invoke(SETUP_CHANNELS.copy, text),
+}
+
 const workspaceLayout: WorkspaceLayoutApi = {
   get: (): Promise<WorkspaceLayoutGetResult> => ipcRenderer.invoke(WORKSPACE_LAYOUT_CHANNELS.get),
   set: (patch: WorkspaceLayoutPatch): Promise<WorkspaceLayoutDocument> =>
@@ -333,6 +341,7 @@ const bridge: MaruBridge = {
   modelAccounts,
   agentAppearance,
   cleanup,
+  setup,
   workspaceLayout,
   paneWindows,
   browser,

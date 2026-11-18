@@ -152,7 +152,9 @@ describe('discovery over one shell script', () => {
 
     await writeRun(join(home, 'dev', 'maru-runs'), 'alpha', { started_at: '2026-11-15T09:00:00Z' })
     const noTmux = parseDiscovery(await runScript(discoveryScript(config), null), config)
-    expect(noTmux.problem).toBe('tmux is not installed on the runs host.')
+    expect(noTmux.problem).toBe(
+      'tmux is not installed on the runs host. Open Settings → Setup check to install it.',
+    )
     expect(noTmux.records.map((r) => [r.summary.id, r.summary.live])).toEqual([['alpha', false]])
   })
 })

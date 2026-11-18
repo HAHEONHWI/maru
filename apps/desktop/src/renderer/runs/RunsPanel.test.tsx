@@ -212,9 +212,10 @@ describe('RunsPanel', () => {
 
     expect(
       await within(dialog).findByText(
-        'tmux is not installed on This Mac. This terminal ends when Maru quits.',
+        /tmux is not installed on This Mac\. This terminal ends when Maru quits\./,
       ),
     ).toBeTruthy()
+    expect(within(dialog).getByRole('button', { name: 'Open Setup check' })).toBeTruthy()
     await act(async () => {
       fireEvent.click(within(dialog).getByRole('button', { name: 'Open' }))
     })

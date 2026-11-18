@@ -336,6 +336,14 @@ export function registerBuiltinPaletteActions(): void {
     run: (ctx) => ctx.openSettings('workspaces'),
   })
   registerPaletteAction({
+    id: 'settings:setup',
+    group: 'settings',
+    title: 'Setup check',
+    icon: 'shield',
+    keywords: ['tmux', 'tools', 'deps', 'libfuse', 'install'],
+    run: (ctx) => ctx.openSettings('setup'),
+  })
+  registerPaletteAction({
     id: 'settings:usage',
     group: 'settings',
     title: 'Usage',
