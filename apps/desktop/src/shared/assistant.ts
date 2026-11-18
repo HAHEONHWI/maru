@@ -153,8 +153,13 @@ export type Run = {
   progress: string | null
   draft: string
   error: string | null
+  /** For a failed run, the `provider/model` it was on when it failed, when the Gateway said. */
+  failedModel?: string | null
   steps: RunStep[]
 }
+
+/** A turn the model could not answer: the provider's error and the model that gave it. */
+export type RunFailure = { error: string; model: string | null }
 
 export type Subagent = {
   sessionKey: string
@@ -222,6 +227,8 @@ export type Message = {
   display?: boolean
   /** Set on a reply the bot delivered with the message tool. */
   delivery?: ReplyDelivery
+  /** Set on an assistant entry the model failed to produce (`stopReason: "error"`, no text). */
+  failure?: RunFailure
 }
 
 /**

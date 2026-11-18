@@ -13,6 +13,7 @@ import type {
   ReactionSummary,
   ReplyRef,
   Routine,
+  RunFailure,
   RunStep,
   ScopeUpgradePending,
   SendInput,
@@ -560,7 +561,13 @@ function parseMessages(
   const tools = blocks
     .filter((block) => TOOL_CALL_BLOCKS.has(String(block.type)))
     .map((block, index) => toolMessage(block, `${id}:tool:${String(index)}`, timestamp, results))
-  if (text.trim() === '' && attachments.length === 0) return tools
+  if (text.trim() === '' && attachments.length === 0) {
+    // A failed model call saves an empty assistant entry; keep it so the chat can say so.
+    const failure = role === 'assistant' ? readFailure(raw) : null
+    if (!failure) return tools
+    const failed: Message = { id, role, text: '', timestamp, attachments, error: true, tool: null }
+    return [{ ...failed, failure }, ...tools]
+  }
   const replyTo = readReplyRef(meta)
   const provenance = readProvenance(raw.provenance)
   const display = raw.display === false ? false : undefined
@@ -581,6 +588,23 @@ function parseMessages(
     },
     ...tools,
   ]
+}
+
+/** The provider error on an assistant entry or `final` message with `stopReason: "error"`. */
+export function readFailure(raw: unknown): RunFailure | null {
+  if (!isRecord(raw) || raw.stopReason !== 'error') return null
+  return {
+    error: str(raw.errorMessage) ?? 'The model returned an error without details.',
+    model: readModelRef(raw),
+  }
+}
+
+/** `provider/model` from a message's `provider` and `model` fields. */
+function readModelRef(raw: Raw): string | null {
+  const model = str(raw.model)
+  if (!model) return null
+  const provider = str(raw.provider)
+  return provider && !model.startsWith(`${provider}/`) ? `${provider}/${model}` : model
 }
 
 /** Reads `replyToId` and `replyToPreview` that the Gateway stores on a user message it got with `replyToId`. */
@@ -723,6 +747,20 @@ function toolSignal(data: Raw): AgentSignal | null {
 function lifecycleSignal(data: Raw): AgentSignal | null {
   if (data.phase === 'model') {
     const model = str(data.model)
+    return model ? { kind: 'model', model } : null
+  }
+  // The model in use changes along the fallback chain; the last one tried is the one that failed.
+  if (data.phase === 'fallback') {
+    const model = readModelRef({ provider: data.activeProvider, model: data.activeModel })
+    return model ? { kind: 'model', model } : null
+  }
+  if (data.phase === 'fallback_step') {
+    const model =
+      data.fallbackStepFinalOutcome === 'next_fallback'
+        ? str(data.fallbackStepToModel)
+        : data.fallbackStepFinalOutcome === 'chain_exhausted'
+          ? str(data.fallbackStepFromModel)
+          : null
     return model ? { kind: 'model', model } : null
   }
   if (data.phase !== 'finishing' && data.phase !== 'end' && data.phase !== 'error') return null

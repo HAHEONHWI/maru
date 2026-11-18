@@ -127,6 +127,15 @@ export function promptFor(messages: Message[], replyId: string): Message | null 
   )
 }
 
+/**
+ * The prompt that opened the newest turn, which a failed turn's Retry sends again. Null when
+ * a scheduler opened it, since that prompt is not the user's to resend.
+ */
+export function lastPrompt(messages: Message[]): Message | null {
+  const opener = messages.findLast((message) => message.role === 'user')
+  return opener && !isSchedulerUserTurn(opener) ? opener : null
+}
+
 /** Removes `messageId` and everything after it, as `sessions.rewind` does on the Gateway. */
 export function truncateAt(messages: Message[], messageId: string): Message[] {
   const index = messages.findIndex((message) => message.id === messageId)

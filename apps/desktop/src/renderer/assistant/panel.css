@@ -1355,6 +1355,43 @@ html:lang(ko)
   text-align: center;
 }
 
+/* A turn the model failed to answer. Same error fill as an error bubble, on the reply side. */
+.run-error {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+  max-width: var(--user-bubble-max);
+  padding: var(--space-3) var(--space-4);
+  border-radius: var(--radius-xl);
+  background: var(--bubble-error);
+  color: var(--text-body);
+}
+
+.run-error > .icon {
+  flex-shrink: 0;
+  margin-top: var(--space-0);
+  color: var(--danger);
+}
+
+.run-error-text {
+  flex: 1;
+  min-width: 0;
+}
+
+.run-error-title {
+  font-weight: var(--weight-semibold);
+}
+
+.run-error-detail {
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+  overflow-wrap: anywhere;
+}
+
+.run-error > .text-button {
+  flex-shrink: 0;
+}
+
 .message {
   display: flex;
   flex-direction: column;
