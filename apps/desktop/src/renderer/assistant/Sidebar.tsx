@@ -36,7 +36,7 @@ import {
   truncatePreview,
   type RosterLayout,
 } from './rosterLayout'
-import { selectAgentPending, selectAgents, selectBriefingUnread } from './store'
+import { selectAgentPending, selectAgents } from './store'
 import { resolveTheme, sidebarSurfaceColor, useAppearance } from './settings'
 import { Hint, IconButton } from './ui'
 import { useJobSubtitles } from './useJobSubtitles'
@@ -614,7 +614,6 @@ export function Sidebar({
   const agentIds = useMemo(() => agents.map((agent) => agent.id), [agents])
   const jobSubtitles = useJobSubtitles(agentIds)
   const sessions = state.index.sessions
-  const briefingUnread = selectBriefingUnread(state)
   const view = state.view
   const connection = state.index.connection
   const layout = rosterLayout(width, collapsed)
@@ -668,26 +667,6 @@ export function Sidebar({
       aria-label="Bot roster"
     >
       <nav className="sidebar-scroll" aria-label="Bots">
-        <Hint label="Briefings · Routines only" side="right">
-          <button
-            type="button"
-            className="briefings-entry"
-            aria-current={view?.kind === 'briefings' ? 'page' : undefined}
-            aria-label={
-              briefingUnread
-                ? `Briefings, routines only, ${briefingUnread} unread`
-                : 'Briefings, routines only'
-            }
-            onClick={() => store.dispatch({ type: 'select-briefings' })}
-          >
-            <span className="briefings-icon">
-              <Icon name="inbox" size={18} />
-            </span>
-            {layout !== 'rail' && <span className="briefings-label">Briefings</span>}
-            <CountBadge count={briefingUnread} label="unread briefings" />
-          </button>
-        </Hint>
-
         {pinned.length > 0 && (
           <div
             className={layout === 'rail' ? 'bot-rail-stack' : 'agent-grid'}

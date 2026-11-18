@@ -1,58 +1,22 @@
-import {
-  isSilentAssistantText,
-  type Message,
-  type Routine,
-  type Run,
-  type Subagent,
-} from '../../shared/assistant'
-import { briefingRunPreview } from '../../shared/sessionPreview'
+import { isSilentAssistantText, type Message, type Routine } from '../../shared/assistant'
 import { isSchedulerProvenance, isSchedulerUserTurn } from './sysEvents'
-import {
-  buildTimeline,
-  formatStamp,
-  type Delivery,
-  type TimelineEntry,
-  type TimelineItem,
-  type Work,
-} from './timeline'
+import type { TimelineEntry } from './timeline'
 
-export { isSchedulerProvenance, isSchedulerUserTurn, briefingRunPreview }
+export { isSchedulerProvenance, isSchedulerUserTurn }
 
 /** Leading `[cron:<id> <name>]` tag OpenClaw puts on scheduled prompts. */
 const CRON_TAG_RE = /^\[cron:([^\s\]]+)(?:\s+([^\]]+))?\]/
 
+/** One routine run that produced output, shown as a card in the bot's main conversation. */
 export type BriefingRun = {
-  /** Stable id for the card (assistant output id, or the wake prompt id when quiet). */
+  /** The id of the assistant message shown. */
   id: string
   at: number
   routineName: string
-  /** The assistant message to show; null when the run was quiet. */
-  output: Message | null
-  quiet: boolean
-  /**
-   * One- or two-line plain preview of the visible result (or "Nothing new").
-   * Never the scheduler prompt. Used by list/palette snippets and tests.
-   */
-  preview: string
+  output: Message
 }
 
-export type BriefingFeedItem =
-  | { kind: 'day-stamp'; key: string; label: string }
-  | { kind: 'new-divider'; key: string }
-  | { kind: 'briefing-card'; key: string; run: BriefingRun }
-  | { kind: 'quiet-line'; key: string; run: BriefingRun }
-  | {
-      kind: 'bubble'
-      key: string
-      message: Message
-      delivery: Delivery
-      speakerAgentId?: string
-    }
-  | { kind: 'system-line'; key: string; message: Message }
-  | Extract<TimelineItem, { kind: 'system-event' }>
-  | Extract<TimelineItem, { kind: 'no-reply' }>
-  | { kind: 'work'; key: string; work: Work }
-  | { kind: 'streaming-run'; key: string; run: Run }
+export type BriefingFeedItem = { kind: 'briefing-card'; key: string; run: BriefingRun }
 
 export function isSilentBriefingOutput(text: string): boolean {
   return isSilentAssistantText(text)
@@ -90,100 +54,25 @@ export function routineNameForWake(
 }
 
 /**
- * Lays out a briefing session as a feed of run cards (and quiet lines), not a bot chat.
- * Human follow-ups keep normal bubbles and work traces. Scheduler prompts stay hidden.
+ * Routine runs in a briefing or cron transcript that produced something to show, oldest first.
+ * Scheduler prompts, quiet runs (NO_REPLY, empty), and human turns are left out.
  */
-export function buildBriefingFeed(input: {
-  entries: TimelineEntry[]
-  firstUnreadId: string | null
-  runs: Run[]
-  draft: Run | null
-  subagents: Subagent[]
-  now: number
+export function routineRuns(input: {
+  entries: readonly TimelineEntry[]
   routines: readonly Routine[]
   sessionTitle: string | null
-}): BriefingFeedItem[] {
-  const segments = segmentEntries(input.entries)
-  const items: BriefingFeedItem[] = []
-  let previousStampAt: number | undefined
-
-  const pushStamp = (at: number, key: string) => {
-    if (
-      previousStampAt !== undefined &&
-      Math.abs(at - previousStampAt) < 30 * 60 * 1000 &&
-      sameDay(previousStampAt, at)
-    ) {
-      return
-    }
-    items.push({ kind: 'day-stamp', key: `stamp-${key}`, label: formatStamp(at, input.now) })
-    previousStampAt = at
-  }
-
-  for (const segment of segments) {
-    if (segment.kind === 'scheduler') {
-      const run = briefingRunFromTurn(segment.entries, input.routines, input.sessionTitle)
-      if (!run) continue
-      if (
-        run.id === input.firstUnreadId ||
-        segment.entries.some((entry) => entry.message.id === input.firstUnreadId)
-      ) {
-        items.push({ kind: 'new-divider', key: `new-${run.id}` })
-      }
-      pushStamp(run.at, run.id)
-      items.push(
-        run.quiet
-          ? { kind: 'quiet-line', key: `quiet-${run.id}`, run }
-          : { kind: 'briefing-card', key: `card-${run.id}`, run },
-      )
-      continue
-    }
-
-    const humanTimeline = buildTimeline({
-      entries: segment.entries,
-      firstUnreadId: unreadInEntries(input.firstUnreadId, segment.entries),
-      runs: input.runs.filter((run) => runTouchesEntries(run, segment.entries)),
-      draft: null,
-      subagents: input.subagents.filter((sub) =>
-        runTouchesEntries({ startedAt: sub.startedAt, steps: [] }, segment.entries),
-      ),
-      now: input.now,
-    })
-    for (const item of humanTimeline) {
-      if (item.kind === 'day-stamp') {
-        const at = stampTime(item, segment.entries) ?? previousStampAt ?? input.now
-        pushStamp(at, item.key)
-        continue
-      }
-      // Briefings show routine results; a failed model call stays in the chat itself.
-      if (
-        item.kind === 'streaming-run' ||
-        item.kind === 'topic-divider' ||
-        item.kind === 'run-error'
-      ) {
-        continue
-      }
-      items.push(item)
-      if (
-        item.kind === 'bubble' ||
-        item.kind === 'system-line' ||
-        item.kind === 'system-event' ||
-        item.kind === 'no-reply'
-      ) {
-        previousStampAt = item.message.timestamp
-      }
-    }
-  }
-
-  if (input.draft) {
-    items.push({ kind: 'streaming-run', key: `run-${input.draft.runId}`, run: input.draft })
-  }
-  return items
+}): BriefingRun[] {
+  return segmentEntries(input.entries).flatMap((segment) => {
+    if (segment.kind !== 'scheduler') return []
+    const run = briefingRunFromTurn(segment.entries, input.routines, input.sessionTitle)
+    return run ? [run] : []
+  })
 }
 
 type Segment =
   { kind: 'scheduler'; entries: TimelineEntry[] } | { kind: 'human'; entries: TimelineEntry[] }
 
-function segmentEntries(entries: TimelineEntry[]): Segment[] {
+function segmentEntries(entries: readonly TimelineEntry[]): Segment[] {
   const segments: Segment[] = []
   let index = 0
   while (index < entries.length) {
@@ -225,7 +114,7 @@ function segmentEntries(entries: TimelineEntry[]): Segment[] {
   return segments
 }
 
-function turnEnd(entries: TimelineEntry[], start: number): number {
+function turnEnd(entries: readonly TimelineEntry[], start: number): number {
   let end = start + 1
   while (end < entries.length) {
     const next = entries[end]
@@ -241,70 +130,27 @@ function briefingRunFromTurn(
   sessionTitle: string | null,
 ): BriefingRun | null {
   const prompt = entries.find((entry) => entry.message.role === 'user')?.message
-  const replies = entries
+  const output = entries
     .map((entry) => entry.message)
-    .filter((message) => message.role === 'assistant')
-  // A wake with no assistant reply yet is still running; the streaming row covers it.
-  if (replies.length === 0) return null
-  const visible = replies.filter(
-    (message) => !isSilentBriefingOutput(message.text) || message.attachments.length > 0,
-  )
-  const output = visible.at(-1) ?? null
-  const quiet = output === null
-  const anchor = output ?? replies.at(-1)
-  if (!anchor) return null
-  const wake =
-    prompt ??
-    ({
-      id: anchor.id,
-      role: 'user',
-      text: '',
-      timestamp: anchor.timestamp,
-      attachments: [],
-      error: false,
-      tool: null,
-    } satisfies Message)
+    .findLast(
+      (message) =>
+        message.role === 'assistant' &&
+        (!isSilentBriefingOutput(message.text) || message.attachments.length > 0),
+    )
+  if (!output) return null
+  const wake: Message = prompt ?? {
+    id: output.id,
+    role: 'user',
+    text: '',
+    timestamp: output.timestamp,
+    attachments: [],
+    error: false,
+    tool: null,
+  }
   return {
-    id: anchor.id,
-    at: anchor.timestamp,
+    id: output.id,
+    at: output.timestamp,
     routineName: routineNameForWake(wake, routines, sessionTitle),
     output,
-    quiet,
-    preview: briefingRunPreview(output, quiet),
   }
-}
-
-function unreadInEntries(firstUnreadId: string | null, entries: TimelineEntry[]): string | null {
-  if (!firstUnreadId) return null
-  return entries.some((entry) => entry.message.id === firstUnreadId) ? firstUnreadId : null
-}
-
-function runTouchesEntries(
-  run: { startedAt: number; steps: { id: string }[] },
-  entries: TimelineEntry[],
-): boolean {
-  if (entries.length === 0) return false
-  const ids = new Set(entries.map((entry) => entry.message.id))
-  if (run.steps.some((step) => ids.has(step.id))) return true
-  const first = entries[0]?.message.timestamp ?? 0
-  const last = entries.at(-1)?.message.timestamp ?? first
-  return run.startedAt >= first - 5_000 && run.startedAt <= last + 120_000
-}
-
-function stampTime(
-  item: Extract<TimelineItem, { kind: 'day-stamp' }>,
-  entries: TimelineEntry[],
-): number | null {
-  const id = item.key.replace(/^stamp-/, '')
-  return entries.find((entry) => entry.message.id === id)?.message.timestamp ?? null
-}
-
-function sameDay(a: number, b: number): boolean {
-  const left = new Date(a)
-  const right = new Date(b)
-  return (
-    left.getFullYear() === right.getFullYear() &&
-    left.getMonth() === right.getMonth() &&
-    left.getDate() === right.getDate()
-  )
 }

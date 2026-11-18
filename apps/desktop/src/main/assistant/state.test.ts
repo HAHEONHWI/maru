@@ -458,18 +458,24 @@ describe('unread replies and read mark', () => {
   const replied: AssistantEvent = { type: 'unread-reply', sessionKey: DESK }
   const desk = (state: AssistantState) => toIndex(state).sessions.find((row) => row.key === DESK)
 
-  it('counts each unread reply and sums the counts per bot, leaving routines out', () => {
+  it('counts each unread reply and sums the counts per bot, routines by visible replies only', () => {
+    const routine = 'agent:chief:cron:job-2'
     const state = fold(
       loaded([
         session(DESK, { unread: true }),
         session('agent:chief:notes', { unread: true }),
-        session('agent:chief:cron:job-2', { unread: true }),
+        session(routine, { unread: true }),
       ]),
       [replied, replied, replied],
     )
     expect(desk(state)).toMatchObject({ unread: true, unreadCount: 3 })
+    // A quiet run leaves the Gateway flag set but no reply Maru counted.
     expect(toIndex(state).agents.find((row) => row.id === 'chief')?.unread).toBe(4)
-    expect(unreadTotal(toIndex(state))).toBe(5)
+    expect(unreadTotal(toIndex(state))).toBe(4)
+
+    const card = reduce(state, { type: 'unread-reply', sessionKey: routine })
+    expect(toIndex(card).agents.find((row) => row.id === 'chief')?.unread).toBe(5)
+    expect(unreadTotal(toIndex(card))).toBe(5)
   })
 
   it('shows no count until the Gateway flags the session unread', () => {

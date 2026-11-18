@@ -122,7 +122,7 @@ describe('shell layout CSS contracts', () => {
     expect(hasDecl(singleChatMain, 'display', 'none')).toBe(true)
   })
 
-  it('pads the sidebar scroller so the Briefings focus ring is not clipped in either layout', () => {
+  it("pads the sidebar scroller so the first bot's focus ring is not clipped in either layout", () => {
     const clearance = 'var(--focus-ring-clearance)'
     expect(blockBody(panelCss, '.sidebar-scroll')).toContain(`padding: ${clearance} `)
     expect(blockBody(panelCss, ".assistant[data-sidebar='collapsed'] .sidebar-scroll")).toContain(

@@ -1,7 +1,7 @@
 import { isBriefingSession, type Message, type Routine, type Session } from '../../shared/assistant'
-import { buildBriefingFeed, type BriefingFeedItem, type BriefingRun } from './briefingFeed'
+import { routineRuns, type BriefingFeedItem, type BriefingRun } from './briefingFeed'
 import type { SystemEvent } from './sysEvents'
-import { formatStamp, type Delivery, type TimelineEntry, type TimelineItem } from './timeline'
+import { formatStamp, type TimelineItem } from './timeline'
 
 /** Local Maru-side system event merged into a bot's conversation (spec 0018 phase 2). */
 export type LocalSystemEvent = {
@@ -27,7 +27,6 @@ function itemTimestamp(item: ConversationItem): number | null {
     case 'run-error':
       return item.at
     case 'briefing-card':
-    case 'quiet-line':
       return item.run.at
     case 'day-stamp':
     case 'new-divider':
@@ -36,42 +35,20 @@ function itemTimestamp(item: ConversationItem): number | null {
   }
 }
 
-/** Entries for one briefing/cron session ready for `buildBriefingFeed`. */
-export function entriesFromTranscript(
-  messages: readonly Message[],
-  outbox: readonly TimelineEntry[] = [],
-): TimelineEntry[] {
-  const delivered: TimelineEntry[] = messages.map((message) => ({
-    message,
-    delivery: { state: 'delivered' } satisfies Delivery,
-  }))
-  return [...delivered, ...outbox]
-}
-
 /**
- * Pulls routine result cards (and quiet lines) from a `:cron:` / `:briefing` transcript.
- * Scheduler prompts stay hidden; human follow-ups in those sessions are ignored here
- * because follow-ups belong in the bot's main conversation after M2.
+ * Routine result cards from a `:cron:` / `:briefing` transcript. Quiet runs and scheduler
+ * prompts are dropped. Human follow-ups belong in the bot's main conversation.
  */
 export function routineRunsFromSession(input: {
   messages: readonly Message[]
   routines: readonly Routine[]
   sessionTitle: string | null
-  now: number
 }): BriefingRun[] {
-  const feed = buildBriefingFeed({
-    entries: entriesFromTranscript(input.messages),
-    firstUnreadId: null,
-    runs: [],
-    draft: null,
-    subagents: [],
-    now: input.now,
+  return routineRuns({
+    entries: input.messages.map((message) => ({ message, delivery: { state: 'delivered' } })),
     routines: input.routines,
     sessionTitle: input.sessionTitle,
   })
-  return feed.flatMap((item) =>
-    item.kind === 'briefing-card' || item.kind === 'quiet-line' ? [item.run] : [],
-  )
 }
 
 /**
@@ -85,9 +62,7 @@ export function agentRoutineSessions(sessions: readonly Session[], agentId: stri
 }
 
 function runItem(run: BriefingRun): BriefingFeedItem {
-  return run.quiet
-    ? { kind: 'quiet-line', key: `quiet-${run.id}`, run }
-    : { kind: 'briefing-card', key: `card-${run.id}`, run }
+  return { kind: 'briefing-card', key: `card-${run.id}`, run }
 }
 
 function localEventItem(local: LocalSystemEvent): TimelineItem {
@@ -167,38 +142,6 @@ export function mergeConversationFeed(input: {
   }
   flushExtrasThrough(Number.POSITIVE_INFINITY)
   return items
-}
-
-/** Routines-only filter: cards, quiet lines, and routine-related system events. */
-export function filterRoutinesOnly(items: readonly ConversationItem[]): ConversationItem[] {
-  const kept = items.filter((item) => {
-    if (item.kind === 'briefing-card' || item.kind === 'quiet-line') return true
-    if (item.kind === 'system-event') {
-      return (
-        item.event.kind === 'routine' ||
-        item.event.kind === 'routine-lifecycle' ||
-        item.event.kind === 'handoff'
-      )
-    }
-    if (item.kind === 'day-stamp' || item.kind === 'new-divider') return true
-    return false
-  })
-  // Drop day stamps that no longer sit above kept content.
-  const result: ConversationItem[] = []
-  for (let index = 0; index < kept.length; index += 1) {
-    const item = kept[index]
-    if (!item) continue
-    if (item.kind === 'day-stamp') {
-      const next = kept[index + 1]
-      if (!next || next.kind === 'day-stamp' || next.kind === 'new-divider') continue
-    }
-    if (item.kind === 'new-divider') {
-      const next = kept[index + 1]
-      if (!next || next.kind === 'day-stamp' || next.kind === 'new-divider') continue
-    }
-    result.push(item)
-  }
-  return result
 }
 
 function sameDay(a: number, b: number): boolean {

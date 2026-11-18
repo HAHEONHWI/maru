@@ -13,7 +13,7 @@ import {
 } from 'react'
 import { flushSync } from 'react-dom'
 import type { Run, RunFailure } from '../../shared/assistant'
-import { BriefingCard, BriefingQuietLine } from './BriefingCard'
+import { BriefingCard } from './BriefingCard'
 import type { BriefingFeedItem } from './briefingFeed'
 import { Icon } from './icons'
 import { Bubble } from './MessageBubble'
@@ -132,8 +132,6 @@ const Item = memo(function Item({
       return <RunErrorRow failure={item.failure} retry={item.retry} />
     case 'briefing-card':
       return <BriefingCard run={item.run} />
-    case 'quiet-line':
-      return <BriefingQuietLine run={item.run} />
   }
 })
 
@@ -144,10 +142,7 @@ function tailSignature(items: ThreadItem[]): string {
   const work = items.findLast((item) => item.kind === 'work')
   const draft = last?.kind === 'streaming-run' ? last.run.draft.length : 0
   const steps = work?.kind === 'work' ? work.work.steps.length + work.work.subagents.length : 0
-  const card =
-    last?.kind === 'briefing-card' || last?.kind === 'quiet-line'
-      ? (last.run.output?.text.length ?? 0)
-      : 0
+  const card = last?.kind === 'briefing-card' ? last.run.output.text.length : 0
   return `${last?.key}:${draft}:${steps}:${card}:${incoming?.key}`
 }
 

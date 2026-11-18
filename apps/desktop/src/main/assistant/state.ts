@@ -2,7 +2,7 @@ import { reduceReply, type ReplyEvent } from '@chaeyn/maru-openclaw-bridge/core'
 import {
   isBriefingSession,
   isHistoricalMaruChat,
-  briefingSessionKey,
+  mainSessionKey,
   type Agent,
   type AgentStatus,
   type AssistantIndex,
@@ -448,8 +448,13 @@ export function sessionTitle(record: SessionRecord): string {
   return record.title ?? (record.key.split(':').slice(2).join(':') || record.key)
 }
 
+/**
+ * A routine session counts only the visible replies Maru saw land, so a quiet run that the
+ * Gateway still flags unread adds nothing.
+ */
 function unreadCount(record: SessionRecord): number {
-  return record.unread ? Math.max(1, record.unreadReplies) : 0
+  if (!record.unread) return 0
+  return isBriefingSession(record.key) ? record.unreadReplies : Math.max(1, record.unreadReplies)
 }
 
 function toSession(record: SessionRecord): Session {
@@ -476,9 +481,7 @@ export function toIndex(state: AssistantState): AssistantIndex {
     return {
       ...profile,
       status: STATUS_PRIORITY.find((status) => statuses.has(status)) ?? 'idle',
-      unread: own
-        .filter((record) => !isBriefingSession(record.key))
-        .reduce((sum, record) => sum + unreadCount(record), 0),
+      unread: own.reduce((sum, record) => sum + unreadCount(record), 0),
       activity: agentActivity(state, profile.id),
     }
   })
@@ -499,14 +502,14 @@ export function unreadTotal(index: AssistantIndex): number {
 
 /**
  * The conversation that shows a session's replies: a Worker's parent chat, a routine
- * session's bot Briefings tab, or the session itself.
+ * session's bot main chat, or the session itself.
  */
 export function chatKey(state: AssistantState, sessionKey: string): string {
   const child = state.children.get(sessionKey)
   if (child) return child.parentKey
   if (!isBriefingSession(sessionKey)) return sessionKey
   const agentId = state.sessions.get(sessionKey)?.agentId ?? agentIdFromKey(sessionKey)
-  return agentId ? briefingSessionKey(agentId) : sessionKey
+  return agentId ? mainSessionKey(agentId) : sessionKey
 }
 
 export function recentRuns(state: AssistantState): Run[] {

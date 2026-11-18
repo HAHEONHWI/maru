@@ -1,10 +1,10 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it } from 'vitest'
 import type { Message } from '../../shared/assistant'
-import { BriefingCard, BriefingQuietLine } from './BriefingCard'
+import { BriefingCard } from './BriefingCard'
 import type { BriefingRun } from './briefingFeed'
-import { ThreadContext, type MessageActions } from './thread-context'
+import { formatTime } from './timeline'
 import { UiProvider } from './ui'
 
 afterEach(() => cleanup())
@@ -24,60 +24,27 @@ const run: BriefingRun = {
   at: output.timestamp,
   routineName: 'Morning briefing',
   output,
-  quiet: false,
-  preview: 'Good morning. Two meetings today.',
 }
 
 describe('BriefingCard', () => {
-  it('shows time, routine name, body, and offers Ask about this', () => {
-    const reply = vi.fn()
-    const actions = {
-      senderName: () => 'Bot',
-      reply,
-      edit: () => undefined,
-      regenerate: () => undefined,
-      react: () => undefined,
-      targets: { editable: null, regenerable: null },
-      reactions: {},
-    } satisfies MessageActions
-
+  it('shows time, routine name, and body, collapses, and has no Ask about this', async () => {
     render(
       <UiProvider container={document.body}>
-        <ThreadContext.Provider
-          value={{
-            actions,
-            has: () => true,
-            jumpTo: () => undefined,
-            announce: () => undefined,
-          }}
-        >
-          <BriefingCard run={run} />
-        </ThreadContext.Provider>
+        <BriefingCard run={run} />
       </UiProvider>,
     )
 
     expect(screen.getByText('Morning briefing')).toBeTruthy()
-    expect(screen.getByText('Two meetings today.')).toBeTruthy()
-    fireEvent.click(screen.getByRole('button', { name: 'Ask about this' }))
-    expect(reply).toHaveBeenCalledWith(output)
-  })
-})
+    expect(screen.getByText(formatTime(run.at))).toBeTruthy()
+    expect(await screen.findByText('Two meetings today.')).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'Ask about this' })).toBeNull()
 
-describe('BriefingQuietLine', () => {
-  it('renders the nothing-new line', () => {
-    render(
-      <BriefingQuietLine
-        run={{
-          id: 'q1',
-          at: output.timestamp,
-          routineName: 'Alerts',
-          output: null,
-          quiet: true,
-          preview: 'Nothing new',
-        }}
-      />,
-    )
-    expect(screen.getByText('Nothing new')).toBeTruthy()
-    expect(screen.getByText('Alerts')).toBeTruthy()
+    const toggle = screen.getByRole('button', { name: 'Collapse Morning briefing' })
+    expect(toggle.getAttribute('aria-expanded')).toBe('true')
+    fireEvent.click(toggle)
+    expect(screen.queryByText('Two meetings today.')).toBeNull()
+    expect(
+      screen.getByRole('button', { name: 'Expand Morning briefing' }).getAttribute('aria-expanded'),
+    ).toBe('false')
   })
 })

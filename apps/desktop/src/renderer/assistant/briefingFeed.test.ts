@@ -1,16 +1,15 @@
 import { describe, expect, it } from 'vitest'
 import type { Message, Routine } from '../../shared/assistant'
 import {
-  buildBriefingFeed,
   isSchedulerUserTurn,
   isSilentBriefingOutput,
   readCronTag,
   routineNameForWake,
+  routineRuns,
 } from './briefingFeed'
 import type { TimelineEntry } from './timeline'
 
 const at = (hour: number, minute: number) => new Date(2026, 10, 17, hour, minute).getTime()
-const now = at(12, 0)
 
 const message = (
   id: string,
@@ -120,9 +119,9 @@ describe('routineNameForWake', () => {
   })
 })
 
-describe('buildBriefingFeed', () => {
-  it('hides the scheduler prompt, shows a card for content, and quiets NO_REPLY', () => {
-    const items = buildBriefingFeed({
+describe('routineRuns', () => {
+  it('hides the scheduler prompt, keeps runs with content, and drops NO_REPLY and human turns', () => {
+    const runs = routineRuns({
       entries: [
         entry(
           message('cron-u', 'user', '[cron:job-1 Morning briefing] unattended run…', at(8, 15), {
@@ -144,62 +143,29 @@ describe('buildBriefingFeed', () => {
         entry(message('follow-u', 'user', 'What is the second meeting?', at(9, 5))),
         entry(message('follow-a', 'assistant', 'The 15:00 proposal review.', at(9, 6))),
       ],
-      firstUnreadId: null,
-      runs: [],
-      draft: null,
-      subagents: [],
-      now,
       routines,
       sessionTitle: 'Morning briefing',
     })
 
-    const kinds = items.map((item) => item.kind)
-    expect(kinds).toContain('briefing-card')
-    expect(kinds).toContain('quiet-line')
-    expect(kinds).toContain('bubble')
-
-    const card = items.find((item) => item.kind === 'briefing-card')
-    expect(card).toMatchObject({
-      kind: 'briefing-card',
-      run: {
+    expect(runs).toEqual([
+      {
+        id: 'cron-a',
+        at: at(8, 16),
         routineName: 'Morning briefing',
-        quiet: false,
-        output: { id: 'cron-a', text: '**Good morning.** Two meetings today.' },
-        preview: 'Good morning. Two meetings today.',
+        output: expect.objectContaining({ text: '**Good morning.** Two meetings today.' }),
       },
-    })
-
-    const quiet = items.find((item) => item.kind === 'quiet-line')
-    expect(quiet).toMatchObject({
-      kind: 'quiet-line',
-      run: { quiet: true, output: null, preview: 'Nothing new' },
-    })
-
-    const bubbles = items.filter((item) => item.kind === 'bubble')
-    expect(bubbles.map((item) => (item.kind === 'bubble' ? item.message.id : ''))).toEqual([
-      'follow-u',
-      'follow-a',
     ])
-    expect(items.some((item) => item.kind === 'bubble' && item.message.id === 'cron-u')).toBe(false)
   })
 
-  it('does not turn a normal chat transcript into briefing cards', () => {
-    const items = buildBriefingFeed({
+  it('does not turn a normal chat transcript into routine runs', () => {
+    const runs = routineRuns({
       entries: [
         entry(message('u1', 'user', 'Hello', at(10, 0))),
         entry(message('a1', 'assistant', 'Hi there', at(10, 1))),
       ],
-      firstUnreadId: null,
-      runs: [],
-      draft: null,
-      subagents: [],
-      now,
       routines: [],
       sessionTitle: null,
     })
-    expect(items.every((item) => item.kind !== 'briefing-card' && item.kind !== 'quiet-line')).toBe(
-      true,
-    )
-    expect(items.filter((item) => item.kind === 'bubble')).toHaveLength(2)
+    expect(runs).toEqual([])
   })
 })

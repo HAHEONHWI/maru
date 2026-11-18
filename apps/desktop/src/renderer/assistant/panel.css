@@ -499,38 +499,6 @@ html:lang(ko)
   overflow-y: auto;
 }
 
-.briefings-entry {
-  position: relative;
-  display: flex;
-  align-items: center;
-  gap: var(--space-3);
-  width: 100%;
-  padding: var(--space-1-5) var(--space-2);
-  border-radius: var(--radius-lg);
-  font-weight: var(--weight-medium);
-  transition: background var(--duration-fast) var(--easing);
-}
-
-.briefings-entry:hover {
-  background: var(--hover);
-}
-
-.briefings-entry[aria-current='page'] {
-  background: var(--selected);
-}
-
-.briefings-icon {
-  display: grid;
-  place-items: center;
-  flex-shrink: 0;
-  width: var(--size-avatar-md);
-  height: var(--size-avatar-md);
-}
-
-.briefings-label {
-  flex: 1;
-}
-
 /* Flex wrap + centred packing: full rows still fill the track width; a short
    last row (including a lone pinned bot) sits in the middle. DOM order keeps
    Tab / arrow order left-to-right, top-to-bottom. */
@@ -1022,19 +990,6 @@ html:lang(ko)
   align-items: center;
   gap: var(--space-2);
   padding: var(--focus-ring-clearance) var(--space-2) var(--space-4);
-}
-
-.assistant[data-sidebar='collapsed'] .briefings-entry {
-  justify-content: center;
-  width: auto;
-  padding: var(--space-1);
-}
-
-.assistant[data-sidebar='collapsed'] .briefings-entry .count-badge {
-  position: absolute;
-  top: 0;
-  right: 0;
-  box-shadow: 0 0 0 2px var(--bg-sidebar);
 }
 
 .assistant[data-sidebar='collapsed'] .group-row {
@@ -2808,7 +2763,7 @@ html:lang(ko)
   pointer-events: none;
 }
 
-/* Empty states and the briefings inbox */
+/* Empty states */
 
 .center-note {
   display: grid;
@@ -2849,7 +2804,7 @@ html:lang(ko)
   padding: var(--space-6);
 }
 
-/* Briefing feed cards (open briefing session) */
+/* Routine result cards in a bot's main conversation */
 
 .briefing-card {
   display: flex;
@@ -2882,6 +2837,21 @@ html:lang(ko)
   min-width: 0;
 }
 
+.briefing-card-toggle {
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  width: var(--space-5);
+  height: var(--space-5);
+  border-radius: var(--radius-sm);
+  color: var(--text-weak);
+  transition: background var(--duration-fast) var(--easing);
+}
+
+.briefing-card-toggle:hover {
+  background: var(--hover);
+}
+
 .briefing-card-time {
   flex-shrink: 0;
   color: var(--text-weak);
@@ -2898,39 +2868,10 @@ html:lang(ko)
   white-space: nowrap;
 }
 
-.briefing-card-actions {
-  display: flex;
-  flex-shrink: 0;
-  margin-left: auto;
-  opacity: 0;
-  transition: opacity var(--duration-fast) var(--easing);
-}
-
-.briefing-card:hover .briefing-card-actions,
-.briefing-card:focus-within .briefing-card-actions {
-  opacity: 1;
-}
-
 .briefing-card-body {
   color: var(--text);
   font-size: var(--text-base);
   line-height: var(--leading-normal);
-}
-
-.briefing-quiet {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: center;
-  gap: var(--space-1);
-  margin: var(--space-1) 0;
-  color: var(--text-weak);
-  font-size: var(--text-xs);
-  text-align: center;
-}
-
-.briefing-quiet-sep {
-  opacity: 0.7;
 }
 
 /* Right rail */

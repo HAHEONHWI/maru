@@ -318,7 +318,6 @@ export function RightRail({
     Object.values(state.runs).some((run) => run.state === 'running') ||
     Object.values(state.subagents).some((subagent) => subagent.state === 'running')
   const now = useNow(true, live ? 1000 : 30_000)
-  const briefings = state.view?.kind === 'briefings'
 
   const open = state.rail.open
   const tab = normalizeRailTab(isRailTab(state.rail.tab) ? state.rail.tab : 'workers')
@@ -358,10 +357,10 @@ export function RightRail({
         ) : (
           <>
             <span className="avatar" data-size="lg" data-glyph="icon">
-              <Icon name={briefings ? 'inbox' : 'bolt'} size={22} />
+              <Icon name="bolt" size={22} />
             </span>
             <div className="rail-header-text">
-              <h2 className="rail-title">{briefings ? 'Briefings' : 'Workers'}</h2>
+              <h2 className="rail-title">Workers</h2>
             </div>
           </>
         )}

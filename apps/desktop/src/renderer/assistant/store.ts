@@ -6,7 +6,6 @@ import type {
 import {
   isGatewayMessageId,
   isHistoricalMaruChat,
-  briefingSessionKey,
   mainSessionKey,
   type Agent,
   type AssistantApi,
@@ -55,7 +54,6 @@ import {
 import {
   agentRoutineSessions,
   diffRoutineEvents,
-  filterRoutinesOnly,
   mergeConversationFeed,
   routineRunsFromSession,
   settingsChangeEvent,
@@ -99,13 +97,12 @@ export type OpenSession =
   { kind: 'existing'; key: string; unread: UnreadMark } | { kind: 'draft'; key: string }
 
 /**
- * A null agent session is a new empty chat. Briefings is the same bot main
- * conversation with a routines-only filter (spec 0018 phase 2).
- * Groups open a dedicated Gateway session owned by the coordinator (phase 3).
+ * A null agent session is a new empty chat. The bot's main conversation also shows its
+ * routine result cards (spec 0018). Groups open a dedicated Gateway session owned by the
+ * coordinator (phase 3).
  */
 export type View =
   | { kind: 'agent'; agentId: string; session: OpenSession | null }
-  | { kind: 'briefings'; agentId: string; session: OpenSession }
   | { kind: 'group'; groupId: string; coordinatorId: string; session: OpenSession }
 
 export type RailTab = 'workers' | 'jobs' | 'memory' | 'activity' | 'runs'
@@ -170,7 +167,6 @@ export type LocalEvent =
   | { type: 'snapshot'; index: AssistantIndex; runs: Run[]; subagents: Subagent[] }
   | { type: 'snapshot-failed'; error: string }
   | { type: 'select-agent'; agentId: string }
-  | { type: 'select-briefings' }
   | { type: 'select-group'; groupId: string; coordinatorId: string; sessionKey: string }
   | { type: 'select-session'; sessionKey: string }
   | { type: 'new-topic'; agentId: string }
@@ -333,14 +329,6 @@ function agentIdFromKey(sessionKey: string): string | null {
   return /^agent:([^:]+):/.exec(sessionKey)?.[1] ?? null
 }
 
-function briefingsView(state: AssistantState, agentId: string): View {
-  return {
-    kind: 'briefings',
-    agentId,
-    session: openKnownSession(state, briefingSessionKey(agentId)),
-  }
-}
-
 function groupView(
   state: AssistantState,
   groupId: string,
@@ -360,7 +348,7 @@ function groupView(
 
 function sessionView(state: AssistantState, sessionKey: string): View | null {
   const session = state.index.sessions.find((candidate) => candidate.key === sessionKey)
-  if (session?.briefing) return briefingsView(state, session.agentId)
+  if (session?.briefing) return agentView(state, session.agentId)
   if (session) {
     return { kind: 'agent', agentId: session.agentId, session: openExisting(state, session) }
   }
@@ -458,7 +446,7 @@ export function selectIndex(state: AssistantState): AssistantIndex {
 
 function viewAgentId(view: View | null): string | null {
   if (!view) return null
-  if (view.kind === 'agent' || view.kind === 'briefings') return view.agentId
+  if (view.kind === 'agent') return view.agentId
   if (view.kind === 'group') return view.coordinatorId
   return null
 }
@@ -551,18 +539,6 @@ export function applyPush(state: AssistantState, event: StoreEvent): AssistantSt
       return withView(state, sessionView(state, event.sessionKey))
     case 'select-agent':
       return withView(state, agentView(state, event.agentId))
-    case 'select-briefings': {
-      const agentId =
-        state.view?.kind === 'agent' || state.view?.kind === 'briefings'
-          ? state.view.agentId
-          : state.view?.kind === 'group'
-            ? state.view.coordinatorId
-            : (state.index.agents.find((agent) => agent.isDefault)?.id ??
-              state.index.agents[0]?.id ??
-              null)
-      if (!agentId) return state
-      return withView(state, briefingsView(state, agentId))
-    }
     case 'select-group':
       return withView(state, groupView(state, event.groupId, event.coordinatorId, event.sessionKey))
     case 'new-topic': {
@@ -691,13 +667,21 @@ export function openSessionKey(state: AssistantState): string | null {
   return state.view?.session?.key ?? null
 }
 
-/** Unread replies a badge counts for a session: none for the chat already open. */
+/** The bot whose main conversation is open: its routine cards are on screen. */
+function openMainAgent(state: AssistantState): string | null {
+  const view = state.view
+  return view?.kind === 'agent' && view.session?.key === mainSessionKey(view.agentId)
+    ? view.agentId
+    : null
+}
+
+/** Unread replies a badge counts for a session: none for what the open chat already shows. */
 function unreadShown(state: AssistantState, sessions: readonly Session[]): number {
   const open = openSessionKey(state)
-  return sessions.reduce(
-    (sum, session) => sum + (session.key === open ? 0 : session.unreadCount),
-    0,
-  )
+  const mainAgent = openMainAgent(state)
+  const shown = (session: Session) =>
+    session.key === open || (session.briefing && session.agentId === mainAgent)
+  return sessions.reduce((sum, session) => sum + (shown(session) ? 0 : session.unreadCount), 0)
 }
 
 export function selectAgents(state: AssistantState): Agent[] {
@@ -707,8 +691,7 @@ export function selectAgents(state: AssistantState): Agent[] {
     unread: unreadShown(
       state,
       index.sessions.filter(
-        (session) =>
-          session.agentId === agent.id && !session.briefing && !isHistoricalMaruChat(session.key),
+        (session) => session.agentId === agent.id && !isHistoricalMaruChat(session.key),
       ),
     ),
   }))
@@ -736,30 +719,11 @@ export function selectAgentSessions(state: AssistantState, agentId: string): Ses
     .sort(byNewest)
 }
 
-export function selectBriefingSessions(state: AssistantState): Session[] {
-  return selectIndex(state)
-    .sessions.filter((session) => session.briefing)
-    .sort(byNewest)
-}
-
-export function selectBriefingUnread(state: AssistantState): number {
-  // An open Briefings tab shows every routine session of its bot.
-  const viewingAgent = state.view?.kind === 'briefings' ? state.view.agentId : null
-  return unreadShown(
-    state,
-    selectBriefingSessions(state).filter((session) => session.agentId !== viewingAgent),
-  )
-}
-
 export function selectCurrentAgent(state: AssistantState): Agent | null {
   const view = state.view
   if (!view) return null
   const agentId =
-    view.kind === 'group'
-      ? view.coordinatorId
-      : view.kind === 'agent' || view.kind === 'briefings'
-        ? view.agentId
-        : null
+    view.kind === 'group' ? view.coordinatorId : view.kind === 'agent' ? view.agentId : null
   if (!agentId) return null
   return selectIndex(state).agents.find((agent) => agent.id === agentId) ?? null
 }
@@ -837,7 +801,7 @@ function timelineFor(
   })
 }
 
-function collectRoutineRuns(state: AssistantState, agentId: string, now: number) {
+function collectRoutineRuns(state: AssistantState, agentId: string) {
   const sessions = agentRoutineSessions(state.index.sessions, agentId)
   return sessions.flatMap((session) => {
     const transcript = state.transcripts[session.key]
@@ -846,20 +810,8 @@ function collectRoutineRuns(state: AssistantState, agentId: string, now: number)
       messages: transcript.messages,
       routines: state.index.routines,
       sessionTitle: session.title,
-      now,
     })
   })
-}
-
-function briefingsFeed(state: AssistantState, agentId: string, now: number): ConversationItem[] {
-  return filterRoutinesOnly(
-    mergeConversationFeed({
-      mainItems: [],
-      routineRuns: collectRoutineRuns(state, agentId, now),
-      localEvents: state.localEvents.filter((event) => event.agentId === agentId),
-      now,
-    }),
-  )
 }
 
 export function selectSessionTimeline(
@@ -870,7 +822,7 @@ export function selectSessionTimeline(
   return timelineFor(state, sessionKey, null, now)
 }
 
-/** A bot conversation with its local system events, or its Briefings tab of routine cards. */
+/** A bot conversation with its local system events and, on its main chat, its routine cards. */
 export function selectTimeline(state: AssistantState, now: number): ConversationItem[] {
   const view = state.view
   const session = view?.session
@@ -882,10 +834,9 @@ export function selectTimeline(state: AssistantState, now: number): Conversation
       coordinatorId: view.coordinatorId,
     })
   }
-  if (view.kind === 'briefings') return briefingsFeed(state, view.agentId, now)
   return mergeConversationFeed({
     mainItems: timelineFor(state, session.key, unreadId, now),
-    routineRuns: [],
+    routineRuns: openMainAgent(state) ? collectRoutineRuns(state, view.agentId) : [],
     localEvents: state.localEvents.filter((event) => event.agentId === view.agentId),
     now,
   })
@@ -1047,13 +998,12 @@ export function createAssistantStore(
     if (nextKey !== subscribedKey(previous)) load(nextKey)
     const child = state.rail.child
     if (child && child !== previous.rail.child) loadChild(child)
-    const briefings = state.view?.kind === 'briefings' ? state.view.agentId : null
-    const prevBriefings = previous.view?.kind === 'briefings' ? previous.view.agentId : null
+    const mainAgent = openMainAgent(state)
     if (
-      briefings &&
-      (briefings !== prevBriefings || event.type === 'index' || event.type === 'snapshot')
+      mainAgent &&
+      (mainAgent !== openMainAgent(previous) || event.type === 'index' || event.type === 'snapshot')
     ) {
-      ensureRoutineTranscripts(briefings)
+      ensureRoutineTranscripts(mainAgent)
     }
   }
 
@@ -1098,12 +1048,10 @@ export function createAssistantStore(
       const view = state.view
       if (!view) return
       const sessionKey =
-        target ??
-        view.session?.key ??
-        (view.kind === 'agent' || view.kind === 'briefings' ? mainSessionKey(view.agentId) : null)
+        target ?? view.session?.key ?? (view.kind === 'agent' ? mainSessionKey(view.agentId) : null)
       if (!sessionKey) return
       const known = state.index.sessions.some((session) => session.key === sessionKey)
-      const startsChat = !target && !known && (view.kind === 'agent' || view.kind === 'briefings')
+      const startsChat = !target && !known && view.kind === 'agent'
       const { replyTo, replaceId } = options
       // The Gateway hands the agent the quoted text for a linked reply. A message it cannot
       // look up gets the quote inline instead.

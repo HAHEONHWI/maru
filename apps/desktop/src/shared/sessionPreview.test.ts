@@ -2,7 +2,6 @@ import { describe, expect, it } from 'vitest'
 import type { Message } from './assistant'
 import {
   NOTHING_NEW_PREVIEW,
-  briefingRunPreview,
   sanitizeSessionPreviewText,
   sessionPreviewFromMessages,
   stripMarkdownForPreview,
@@ -95,15 +94,6 @@ describe('sessionPreviewFromMessages', () => {
 
   it('does not treat a real user turn as Nothing new when there is no reply yet', () => {
     expect(sessionPreviewFromMessages([message('u', 'user', 'hello', at(1))])).toBe('')
-  })
-})
-
-describe('briefingRunPreview', () => {
-  it('strips markdown for card list snippets and quiets empty runs', () => {
-    expect(briefingRunPreview(message('a', 'assistant', '**Hi** there', at(1)), false)).toBe(
-      'Hi there',
-    )
-    expect(briefingRunPreview(null, true)).toBe(NOTHING_NEW_PREVIEW)
   })
 })
 

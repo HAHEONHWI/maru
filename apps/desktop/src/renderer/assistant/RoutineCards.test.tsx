@@ -1,17 +1,11 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import type {
-  AssistantApi,
-  AssistantIndex,
-  Message,
-  Routine,
-  Session,
-} from '../../shared/assistant'
+import type { AssistantApi, AssistantIndex, Message, Session } from '../../shared/assistant'
 import { AssistantApp } from './AssistantPanel'
 
 const MAIN = 'agent:jarvis:main'
-const BRIEFING = 'agent:jarvis:briefing'
+const ROUTINE = 'agent:jarvis:cron:evening'
 const now = Date.now()
 
 const session = (key: string, extra: Partial<Session> = {}): Session => ({
@@ -42,7 +36,7 @@ const index: AssistantIndex = {
       activity: null,
     },
   ],
-  sessions: [session(MAIN), session(BRIEFING, { briefing: true, unread: true, unreadCount: 1 })],
+  sessions: [session(MAIN), session(ROUTINE, { briefing: true, unread: true, unreadCount: 1 })],
   routines: [],
 }
 
@@ -70,8 +64,8 @@ const cron = (id: string, job: string, minutesAgo: number): Message =>
   })
 
 const transcripts: Record<string, Message[]> = {
-  [MAIN]: [message('m1', 'user', 'Plan my week', 30)],
-  [BRIEFING]: [
+  [MAIN]: [message('m1', 'user', 'Plan my week', 30), message('m2', 'user', 'Thanks', 5)],
+  [ROUTINE]: [
     cron('b1', 'maru-brief-evening', 20),
     message('b2', 'assistant', 'Evening briefing: two new mails', 19),
     cron('b3', 'maru-brief-alerts', 10),
@@ -92,7 +86,7 @@ function stubApi(
   return {
     snapshot: vi.fn(async () => ({ index: snapshot, runs: [], subagents: [] })),
     openSession: vi.fn(async (key: string) => history[key] ?? []),
-    readSession: vi.fn(async () => []),
+    readSession: vi.fn(async (key: string) => history[key] ?? []),
     send: vi.fn(async () => ({ ok: true as const, runId: 'run-2' })),
     abort: vi.fn(async () => undefined),
     react: vi.fn(async () => ({ ok: true as const, reactions: [] })),
@@ -120,73 +114,65 @@ function stubApi(
   } satisfies AssistantApi
 }
 
-describe('Briefings tab', () => {
-  it('keeps briefing output out of the bot conversation and shows it only in Briefings', async () => {
-    render(
-      <AssistantApp
-        api={stubApi()}
-        platform="linux"
-        versions={null}
-        hasApprovals={false}
-        connection={null}
-      />,
-    )
+function renderApp(api = stubApi()) {
+  render(
+    <AssistantApp
+      api={api}
+      platform="linux"
+      versions={null}
+      hasApprovals={false}
+      connection={null}
+    />,
+  )
+}
+
+describe('Routine cards in the bot conversation', () => {
+  it('shows a routine run as a card in the main chat in time order, and a quiet run not at all', async () => {
+    renderApp()
     const chat = await screen.findByRole('log', { name: 'Conversation' })
-    await within(chat).findByText('Plan my week')
-    expect(within(chat).queryByText(/Evening briefing/)).toBeNull()
+    await within(chat).findByText(/Evening briefing/)
+
+    const order = [...chat.querySelectorAll('[data-message-id]')].map((node) =>
+      node.getAttribute('data-message-id'),
+    )
+    expect(order).toEqual(['m1', 'b2', 'm2'])
+    expect(within(chat).getByRole('article', { name: /maru-brief-evening/ })).toBeTruthy()
+
+    expect(within(chat).queryByText('NO_REPLY')).toBeNull()
     expect(within(chat).queryByText('Nothing new')).toBeNull()
+    expect(within(chat).queryByText(/maru-brief-alerts/)).toBeNull()
 
-    fireEvent.click(screen.getByRole('button', { name: 'Briefings, routines only, 1 unread' }))
-    const feed = await screen.findByRole('log', { name: 'Routines only' })
-    await within(feed).findByText(/Evening briefing/)
-    expect(within(feed).queryByText('Plan my week')).toBeNull()
-    expect(within(feed).queryByText('NO_REPLY')).toBeNull()
-    expect(screen.queryByRole('textbox', { name: 'Message Chief of Staff' })).toBeNull()
-    expect(screen.getByRole('button', { name: 'Briefings, routines only' })).toBeTruthy()
-
-    fireEvent.click(within(feed).getByRole('button', { name: 'Ask about this' }))
-    const back = await screen.findByRole('log', { name: 'Conversation' })
-    await within(back).findByText('Plan my week')
-    expect(screen.getByRole('status', { name: 'Replying to Chief of Staff' })).toBeTruthy()
+    expect(within(chat).queryByRole('button', { name: 'Ask about this' })).toBeNull()
     expect(screen.getByRole('textbox', { name: 'Message Chief of Staff' })).toBeTruthy()
   })
 
-  it('never shows main-session replies in Briefings, even when a routine points at main', async () => {
-    const routineFromMain: Routine = {
-      id: 'install-check',
-      name: 'Install check',
-      agentId: 'jarvis',
-      enabled: true,
-      schedule: 'Daily at 3:00 PM',
-      cronExpr: '0 15 * * *',
-      tz: null,
-      nextRunAt: null,
-      lastStatus: 'ok',
-      sessionKey: MAIN,
-    }
-    // A message-tool send leaves an assistant row with no user turn before it.
-    const mainHistory: Message[] = [
-      message('r1', 'assistant', 'Install report: the plugin is installed', 15),
-      message('m1', 'user', 'Plan my week', 10),
-    ]
-    render(
-      <AssistantApp
-        api={stubApi(
-          { ...index, routines: [routineFromMain] },
-          { ...transcripts, [MAIN]: mainHistory },
-        )}
-        platform="linux"
-        versions={null}
-        hasApprovals={false}
-        connection={null}
-      />,
-    )
-    const chat = await screen.findByRole('log', { name: 'Conversation' })
-    await within(chat).findByText('Install report: the plugin is installed')
+  it('has no Briefings tab', async () => {
+    renderApp()
+    await screen.findByRole('log', { name: 'Conversation' })
+    expect(screen.queryByRole('button', { name: /Briefings/ })).toBeNull()
+    expect(screen.queryByRole('log', { name: 'Routines only' })).toBeNull()
+  })
 
-    fireEvent.click(screen.getByRole('button', { name: 'Briefings, routines only, 1 unread' }))
-    const feed = await screen.findByRole('log', { name: 'Routines only' })
-    await within(feed).findByText(/Evening briefing/)
-    expect(within(feed).queryByText(/Install report/)).toBeNull()
+  it('counts an unread routine card on its bot, and not while that bot main chat is open', async () => {
+    const twoBots: AssistantIndex = {
+      ...index,
+      agents: index.agents.flatMap((jarvis) => [
+        { ...jarvis, isDefault: false },
+        { ...jarvis, id: 'other', name: 'Other', isDefault: true },
+      ]),
+      sessions: [
+        session('agent:other:main', { agentId: 'other' }),
+        session(MAIN),
+        session(ROUTINE, { briefing: true, unread: true, unreadCount: 1 }),
+      ],
+    }
+    renderApp(stubApi(twoBots))
+    const badge = await screen.findByLabelText('1 unread')
+    const row = badge.closest('button')
+    if (!row) throw new Error('unread badge sits outside a bot row')
+    fireEvent.click(row)
+    const chat = await screen.findByRole('log', { name: 'Conversation' })
+    await within(chat).findByText(/Evening briefing/)
+    expect(screen.queryByLabelText('1 unread')).toBeNull()
   })
 })
