@@ -5,7 +5,8 @@
     "declaration": true,
     "sourceMap": true,
     "rootDir": "src",
-    "outDir": "dist"
+    "outDir": "dist",
+    "allowImportingTsExtensions": false
   },
   "include": ["src"],
   "exclude": ["src/**/*.test.ts", "src/**/*.test-util.ts"]

@@ -209,6 +209,29 @@ interface Provider {
 ```
 
 - The three HTTP formats cover `anthropic` (`messages`), `openai` (`responses`), and `google`, `xai`, `openrouter`, and `openai-compatible` (`chat-completions`). Phase 0 confirms each provider against its own documentation.
+- **Wire findings (phase 0, task 0.6).** These were checked against each provider's documentation on 2026-11-19. They were not yet checked against live accounts: the script in `packages/server/proofs/wire/` does that when `MARU_WIRE_PROOF=1` and a key are set. The synthetic fixtures beside it record each shape and say whether it is documented, reported by the community, or assumed.
+  - **One reducer per wire is enough.** A streamed text-then-tool-call turn reduces to the same `Turn` on all three wires. Stop reasons, usage, and errors differ only in field names.
+  - **Tool call ids.** The ids differ per wire. On `messages`, the id is `tool_use.id` and the result goes back as a `tool_result` block. On `responses`, there are two ids: argument deltas carry the item id `fc_…`, and the result must use `call_id` (`call_…`).
+  - **How tool arguments arrive.** On `messages`, they arrive as `input_json_delta` pieces; the first piece may be empty, and an empty total means `{}`. On `chat-completions`, they arrive in pieces keyed by `index`. xAI documents that it sends the whole call in one chunk. Gemini's chunk shape is not documented, so the reducer also accepts a call with no `index`.
+  - **Detecting a tool turn.** xAI documents no `tool_calls` finish reason, so a finished turn that has tool calls counts as a tool turn.
+  - **What the next request must send back.** On `responses` with `store: false`, the next request sends back every output item, including reasoning items from `include: ["reasoning.encrypted_content"]`. Gemini 3 and later reject the next turn unless the tool call's thought signature is echoed. The compat field for it is not documented, so the adapter keeps every unknown field on a tool call and sends it back.
+  - **Stream framing.** On OpenRouter, SSE comment lines (`: OPENROUTER PROCESSING`) are keep-alives. Its final usage chunk repeats `finish_reason`. An error after the 200 arrives as a chunk with a top-level `error` and `finish_reason: "error"`, and nothing follows it. `messages` and `responses` send the same kind of mid-stream error as an `error` event, and `responses` also sends `response.failed`.
+  - **`classify` cannot use the HTTP status alone.**
+    - A 429 means a rate limit or a spent quota. Anthropic marks a spent quota with `error.details.error_code: "enforced_spend_limit_reached"` and no `retry-after`. OpenAI marks it with `type: "insufficient_quota"` or codes such as `credit_balance_exhausted` and `*_spend_limit_exceeded`. Gemini uses `RESOURCE_EXHAUSTED` with 402 for credits and 429 for rate.
+    - Anthropic also returns a self-set spend limit as 400.
+    - Gemini returns a bad key as 400 `INVALID_ARGUMENT` with reason `API_KEY_INVALID`, and a leaked key as 403.
+    - OpenRouter puts a stable category in `error.metadata.error_type`, and `classify` should read it first.
+  - **Context too long.**
+    - On Anthropic, an input that is too long is a 400 whose message starts `prompt is too long`. Output that runs into the window ends as a 200 with `stop_reason: "model_context_window_exceeded"`.
+    - OpenAI's `context_length_exceeded` code is documented only for its Agents API.
+    - Gemini and xAI document no code for it, so `classify` matches the message there.
+  - **Refusal.** A refusal is a stop and not an HTTP error. On `messages` it is `stop_reason: "refusal"`. On `responses` it is a `refusal` content part (`response.refusal.delta`). On `chat-completions` it is `delta.refusal` or `finish_reason: "content_filter"`. OpenRouter moderation is a 403 with `content_policy_violation`.
+  - **Retry delay.** Retry-After is seconds on Anthropic, OpenAI, and OpenRouter. A Gemini 429 can carry `RetryInfo.retryDelay` (`"58s"`) instead, inside an error body that the compat endpoint has been reported to wrap in an array.
+  - **Request details.**
+    - Anthropic's current `anthropic-version` is `2026-10-21`, which rejects `temperature`, `top_p`, and `top_k`.
+    - Some current Claude models reject `tool_choice` `any` and `tool`.
+    - OpenRouter needs `tools` on every request and ignores `stream_options.include_usage`.
+  - **Not documented anywhere.** The error body shapes for xAI, Gemini's chat-completions chunk shape for tool calls, the HTTP status for an unknown model on OpenAI, and the 413 body shape are all undocumented. The opt-in run records them.
 - **`agent`** is how every subscription is reached (decided, §8 Q1): the vendor's own agent CLI, signed in by the user, used as a model. Maru talks to it over the **Agent Client Protocol (ACP)**, so one client serves Claude Code and Codex (through their ACP adapters) and the CLIs that speak ACP themselves.
   - Maru starts a fresh agent session for each turn and sends its own context. The CLI's built-in tools are turned off and Maru's tools are offered to it as an MCP server, so every tool call still runs through §2.6, is stored as a `step` when it finishes, and can be continued by the next chain entry. The CLI's own session files are never the transcript.
   - One `stream` call on this wire can cover several steps, because the CLI calls Maru's tools itself before it answers. The loop's step limit, stop, and watchdog apply to it through `session/cancel`.

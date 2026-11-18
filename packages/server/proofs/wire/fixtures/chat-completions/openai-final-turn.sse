@@ -1,0 +1,10 @@
+data: {"id":"chatcmpl-synthetic0001","object":"chat.completion.chunk","created":1700000000,"model":"gpt-test-model","choices":[{"index":0,"delta":{"role":"assistant","content":""},"finish_reason":null}]}
+
+data: {"id":"chatcmpl-synthetic0001","object":"chat.completion.chunk","created":1700000000,"model":"gpt-test-model","choices":[{"index":0,"delta":{"content":"Testville is clear and 21\u00b0C."},"finish_reason":null}]}
+
+data: {"id":"chatcmpl-synthetic0001","object":"chat.completion.chunk","created":1700000000,"model":"gpt-test-model","choices":[{"index":0,"delta":{},"finish_reason":"stop"}]}
+
+data: {"id":"chatcmpl-synthetic0001","object":"chat.completion.chunk","created":1700000000,"model":"gpt-test-model","choices":[],"usage":{"prompt_tokens":120,"completion_tokens":18,"total_tokens":138}}
+
+data: [DONE]
+
