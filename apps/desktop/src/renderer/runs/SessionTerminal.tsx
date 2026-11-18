@@ -3,6 +3,7 @@ import { useEffect, useMemo, useState, useSyncExternalStore, type ReactNode } fr
 import type { PaneActivity } from '../../shared/pane-activity'
 import type { RunControl, SessionKey, SessionKind, StopResult } from '../../shared/runs'
 import { WatchingPill } from '../workspace/WatchingPill'
+import { onRunControlRequest, takePendingRunControl } from './controlRequests'
 import { sessionTransport } from './runTransport'
 import { FindBar } from './terminal/FindBar'
 import { BACK_TAB } from './terminal/keys'
@@ -211,10 +212,29 @@ export function SessionTerminal({
       attach: async (cols: number, rows: number) => {
         const result = await bridge.attach(cols, rows)
         setControl(result.kind === 'live' ? result.control : 'watching')
+        // Take control from a Worker opens this pane and asks for the keyboard at once.
+        const wanted = takePendingRunControl(sessionKey)
+        if (result.kind === 'live' && wanted && wanted !== result.control) {
+          void window.maru.runs
+            .setControl(sessionKey, wanted)
+            .then(setControl)
+            .catch(() => undefined)
+        }
         return result
       },
     }
   }, [sessionKey])
+
+  useEffect(
+    () =>
+      onRunControlRequest(sessionKey, (next) => {
+        void window.maru.runs
+          .setControl(sessionKey, next)
+          .then(setControl)
+          .catch(() => undefined)
+      }),
+    [sessionKey],
+  )
   const [screenReader, setScreenReader] = useState(false)
   const terminal = useGhosttyTerminal(transport, { screenReader, activity })
   const { session } = terminal

@@ -23,6 +23,7 @@ function setup(loadWorkers: (input: { agentId: string }) => Promise<WorkersSnaps
     steerWorker: async () => failed,
     stopWorker: async () => failed,
     releaseWorker: async () => failed,
+    rerunWorker: async () => failed,
     takeControlWorker: async () => failed,
   })
   return createWorkersApi(ipc.ipcRenderer)

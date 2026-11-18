@@ -2,7 +2,7 @@
 
 - Status: draft
 - Milestone: M2 (Desktop workspace)
-- Issue: #232
+- Issue: #232, #252 (control gaps)
 - Related: [PRODUCT.md](../PRODUCT.md) §4.9, [DESIGN.md](../../DESIGN.md), specs [0005](0005-background-runs.md)·[0013](0013-m2-workspace-shell.md)·[0018](0018-agent-first-conversations.md)·[0020 memory/artifacts on #214](https://github.com/chaeyn/maru/pull/214), OpenClaw docs (exec / process, subagents, agents.files, automations)
 
 ## Decisions
@@ -15,7 +15,7 @@ Owner request for #232 (2026-11-17), updated the same day: call them **Workers**
 | b | Writers | Bundled skill + dependency-free CLI (`skills/maru-jobs`, `maru-job start\|update\|finish\|list`) plus optional launcher / cloud / CI adapters. Present as Workers in docs/UI; CLI package name stays `maru-jobs`. |
 | c | Native merge | Gateway process/exec sessions, subagents, and cron runs are merged from their own RPCs and never duplicated when a written record claims them via `nativeRef`. |
 | d | UI | Inline Worker rows in the conversation (like tool/command steps). Click opens a **Worker pane** (split or full) with live output and kind-aware controls. Roster subtitle shows active Worker count + most important one. One **Workers** rail list replaces Activity / Runs. Finished Workers collapse into system events; stale TTL → `stale` + dismiss. |
-| e | Control | Records declare `capabilities` + a `control` channel: file inbox for local agents (launcher polls), `sessions_send` for Gateway subagents, provider follow-up APIs for cloud agents. Unsupported controls are hidden. |
+| e | Control | Records declare `capabilities` + a `control` channel: file inbox for local agents (launcher polls), `sessions.send` / `sessions.abort` for Gateway subagents, and the same file inbox drained by the Cursor Cloud / GitHub adapters for provider Workers. Unsupported controls are hidden. |
 | f | Retention | Terminal Workers prune after N days (default 14) with the memory cleanup scheduler once workspace GC exists; until then Desktop may skip expired terminal records in the list. |
 | g | Ship order | Three stacked PRs (below). |
 
@@ -77,8 +77,8 @@ Path: `work/jobs/<job-id>.json` under the bot workspace (alongside `work/<task>/
 | `kind` | `exec` · `terminal` · `subagent` · `local-agent` · `cloud-agent` · `ci` · `pr` · `cron` · `other` |
 | `status` | `queued` · `running` · `waiting` · `blocked` · `done` · `failed` · `cancelled` · `stale` |
 | `where.kind` | `gateway` · `node` · `cloud` · `unknown` |
-| `capabilities` | Optional; defaults from kind. Values: `steer` · `stop` · `takeControl` · `release` · `open` |
-| `control` | Optional channel: `file` (inbox path), `session` (`sessionKey` for `sessions_send`), or `provider` (`cursor-cloud` / `github` + `remoteId`) |
+| `capabilities` | Optional; defaults from kind. Values: `steer` · `stop` · `takeControl` · `release` · `open` · `rerun` (CI / PR) |
+| `control` | Optional channel: `file` (inbox path), `session` (`sessionKey` for `sessions.send` / `sessions.abort`), or `provider` (`cursor-cloud` / `github` + `remoteId`; requests go to the `work/jobs/<id>.control.json` inbox the adapter drains) |
 | `instruction` | Optional. The task the Worker was given, up to 8000 characters. Shown as the first user turn of the Worker's conversation. |
 | `engine` | Optional short name of what runs the Worker (`claude`, `cursor`, `codex`, …). The UI maps known names to "Claude Code", "Cursor", and so on. |
 | `output` | Optional redacted tail of the Worker's terminal output (newest last, up to 8000 characters). Writers strip escape codes and redact credential-looking lines; a value that still looks like a credential is dropped at parse time while the record stays. |
@@ -92,13 +92,21 @@ Package: `@chaeyn/maru-jobs` (schema, parse/serialize, stale TTL, merge, roster 
 
 | Kind | Delivery | Who consumes |
 | --- | --- | --- |
-| `file` | Desktop enqueues into `work/jobs/<id>.control.json` (`pending[]`) | Launcher wrapper / local agent polls and acks |
-| `session` | Desktop calls Gateway `sessions_send` (fallback `chat.send`) | Gateway subagent session |
-| `provider` | Optional adapter follow-up / cancel APIs | Cursor Cloud / GitHub adapters (part 2) |
+| `file` | Desktop appends to `work/jobs/<id>.control.json` (`pending[]`) through `sessions.files.get` + `sessions.files.set` (see below) | Launcher wrapper / local agent polls and acks |
+| `session` | Steer: `sessions.send` (fallback `chat.send`). Stop: `sessions.abort { key, clearQueued: true }`, which also cancels the subagent's own children (fallback `chat.abort { sessionKey }`) | Gateway subagent session |
+| `provider` | Same inbox file as `file` | `adapters/cursor-cloud.mjs` (follow-up / steer run, cancel run) and `adapters/github.mjs` (re-run, cancel) on each `sync` / `watch` pass |
 
-Actions: `steer` (text), `stop`, `release`. Take control does not go through the inbox: `workers:take-control` returns the record's `attach` target and `where`, so the person can attach to the live terminal. A control shows only when Desktop can reach the Worker for it: steer and stop need a control channel (stop also works for a native Gateway process), Take control and Release need `attach`. Unreachable controls are hidden, never shown broken.
+Actions: `steer` (text), `stop`, `release`, `rerun`. A control shows only when Desktop can reach the Worker for it: steer, stop, and rerun need a control channel (stop also works for a native Gateway process), Take control and Release need `attach`. Unreachable controls are hidden, never shown broken.
 
-The inbox has two writers, Desktop (appends to `pending`, keeps the last 50) and the launcher (moves handled requests to `processed`). The launcher merges its result onto a fresh read of the file, so a request Desktop appends while the launcher handles another stays pending.
+**Writing the inbox through the Gateway.** `agents.files.set` refuses `work/jobs/*` (`unsupported file`; checked against OpenClaw 2026.11.3). `sessions.files.set` writes any *existing* file inside a session's workspace with a SHA-256 compare-and-swap (`expectedHash` from `sessions.files.get`), and a bot session's file root is the bot workspace. So:
+
+1. The writer (launcher, adapter) creates the inbox file before the record, on the Gateway host.
+2. Desktop reads it with `sessions.files.get { sessionKey, agentId, path }` and writes it with `sessions.files.set { …, content, expectedHash }`, first through the session that started the Worker (`parentSessionKey`), then the bot's main session. A `session_file_conflict` (the launcher rewrote it) reads again, up to three tries.
+3. A Gateway without those methods falls back to `agents.workspace.get` + `agents.files.set`. When nothing can write it, the error names the inbox path.
+
+The session must be materialized (the bot has chatted). The inbox has two writers, Desktop (appends to `pending`, keeps the last 50) and the launcher or adapter (moves handled requests to `processed`). The launcher merges its result onto a fresh read of the file, so a request Desktop appends while the launcher handles another stays pending.
+
+**Take control.** `workers:take-control` returns the record's `attach` target and `where`. With tmux, the launcher also registers its window as a spec [0005](0005-background-runs.md) run under the runs root (`--runs-root`, `MARU_RUNS_ROOT`, else `~/.maru/runs`; `notify=0`, since the Worker record reports the finish). Desktop finds the run with the Worker's id at any Workspaces location (this computer or an ssh host), opens it as a run pane, and asks the pane for the keyboard as soon as it attaches. Release puts the pane back to watching and sends `release` to the inbox. A Worker with no Maru run (its host is not a location) shows the `tmux attach` command instead.
 
 ### Read path (Desktop)
 
@@ -117,7 +125,7 @@ The inbox has two writers, Desktop (appends to `pending`, keeps the last 50) and
 
 Agents and launchers write JSON files into the workspace with the CLI. Preferred host path is the agent's own workspace `work/jobs/`. Remote Maru clients do not need the write; they only read through the Gateway.
 
-`agents.files.set` may refuse `work/jobs/*` today (allowlist). Until upstream accepts those names (or adds workspace write), writers use on-host filesystem tools / the skill CLI on the Gateway machine. Documented as a gap. Control inboxes share that gap for remote writers.
+`agents.files.set` refuses `work/jobs/*`, and `sessions.files.set` only rewrites existing files, so records and inboxes are created on the Gateway host (skill CLI, launcher, adapters). Remote clients append to existing inboxes through `sessions.files.set` (see Control channel).
 
 ### UI (phase 3)
 
@@ -144,29 +152,42 @@ Agents and launchers write JSON files into the workspace with the CLI. Preferred
 
 ## Gateway gaps
 
-Implement what is possible; degrade in the UI. List for every stacked PR.
+Implement what is possible; degrade in the UI. Checked against OpenClaw 2026.11.3 with a throwaway Gateway (#252).
 
-1. **`agents.files.*` allowlist.** List/get/set cover bootstrap memory files. Arbitrary `work/jobs/<id>.json` (and `.control.json`) names are often rejected. **Needed for device-independent writes and control inboxes through RPC.** Upstream: expand allowlist or add workspace write (`agents.workspace.set` / delete). Workaround: skill writes on the Gateway host filesystem; Desktop reads via `agents.workspace.list|get` when available.
-2. **No `agents.workspace.set` / delete.** Protocol (2026.11.3) has `agents.workspace.list` and `agents.workspace.get` only (`operator.read`). Clients cannot create or prune worker / control files through workspace RPCs. **Needed for remote writers, steer inboxes, and retention GC.**
-3. **No `agents.files.delete`.** Retention cannot unlink terminal worker JSON via RPC; overwrite-empty is a poor substitute for many files. Aligns with memory/artifacts gap list on #214.
-4. **Process list is per session.** `sessions.processes.list` needs a session key. Maru must enumerate main + known child sessions; there is no global "all processes for agent" operator RPC. Background durable processes outside those sessions may be invisible until a record exists.
-5. **Remote `host=node` exec has no process session.** OpenClaw docs: node `system.run` is synchronous and does not create a `process` session even when `process` is enabled. Node-side long work needs a written worker record (skill / wrapper) to appear live.
-6. **Cron run history shape varies.** `cron.runs` filters and payloads differ by Gateway vintage; Maru treats parse failures as an empty native cron set and still shows written records.
-7. **No push watch for workspace files.** Clients poll `workers:watch` (few seconds). Upstream file-change events would cut latency.
-8. **Stop / steer coverage is uneven.** Cloud Workers (`control.kind = provider`) get no steer or stop yet: Desktop answers that the adapter handles them, and no adapter drains a control inbox or calls a provider follow-up or cancel API (Cursor Cloud Agents follow-up, GitHub run cancel). Until one does, records from the adapters declare no control channel and the UI hides those controls. Process stop uses `sessions.processes.stop` when `canStop`. Subagents use `sessions_send`. Local tmux agents use the control inbox + runs take-control. Cloud / CI / PR kinds need adapter APIs; until then those controls stay hidden.
-9. **`sessions_send` naming varies.** Some Gateway builds expose chat send under different method names; Desktop tries `sessions_send` then `chat.send` and records a `sessions-send` gap on failure.
+1. **`agents.files.*` allowlist.** `agents.files.set` answers `unsupported file "work/jobs/…"`; list/get/set cover bootstrap files only. Workaround in use: `sessions.files.get|set` on existing files. Still missing: creating a file remotely.
+2. **No create / delete for workspace files.** `agents.workspace.*` is read-only; `sessions.files.set` rewrites existing files only and refuses new paths (`session_file_not_found`); there is no delete. A remote client cannot start a Worker record, create an inbox, or prune terminal records (retention GC). Upstream ask: `expectedMissing: true` on `sessions.files.set` (as `agents.files.set` already has) plus a delete, or `agents.workspace.set|delete`.
+3. **`sessions.files.*` needs a materialized session.** On a bot that never chatted there is no session file root, and Desktop falls back (and fails) as above. Creating a session only to write a file would be a side effect Maru avoids.
+4. **Process list is per session.** `sessions.processes.list` needs a session key. Maru must enumerate main + known child sessions; there is no global "all processes for agent" operator RPC.
+5. **Remote `host=node` exec has no process session.** Node `system.run` is synchronous and does not create a `process` session. Node-side long work needs a written Worker record (skill / wrapper) to appear live.
+6. **No terminal attach through the Gateway.** Take control attaches over Maru's own Workspaces locations (this computer, ssh hosts). A Worker on an OpenClaw node that is not also an ssh location only shows the `tmux attach` command; OpenClaw has no operator RPC that streams a node's tty (`worker.desktop.observe` covers cloud-worker desktops, not tmux).
+7. **Cron run history shape varies.** Maru treats `cron.runs` parse failures as an empty native cron set and still shows written records.
+8. **No push watch for workspace files.** Clients poll `workers:watch` (few seconds). Upstream file-change events would cut latency.
+9. **Provider control needs a running adapter.** Cursor Cloud / GitHub requests wait in the inbox until `cursor-cloud.mjs` / `github.mjs` `sync` or `watch` runs on the Gateway host with the user's credentials (`CURSOR_API_KEY`, `gh`). Maru holds no provider credentials.
+10. **`sessions_send` is a tool, not an RPC.** Earlier drafts called it from Desktop. Desktop now steers with `sessions.send` / `chat.send` and stops with `sessions.abort` / `chat.abort`.
+
+### Upstream issue draft (not posted)
+
+> **Title:** Let operator clients create and delete agent workspace files under a scoped path
+>
+> **Problem.** Clients that coordinate background work keep small JSON files in the agent workspace (for example `work/jobs/<id>.json` and a request inbox next to it). Today a client can read them (`agents.workspace.list|get`) and rewrite an existing one (`sessions.files.set` with `expectedHash`), but cannot create or delete one: `agents.files.set` rejects names outside the bootstrap set (`unsupported file`), `sessions.files.set` returns `session_file_not_found` for a new path, and there is no delete. `sessions.files.*` also needs a materialized session.
+>
+> **Ask.** One of: (a) `expectedMissing: true` on `sessions.files.set` plus `sessions.files.delete`, under the same containment and hash rules; or (b) `agents.workspace.set|delete` (`operator.write`) with an optional configurable allowlist of writable workspace prefixes (for example `work/`), the 2 MiB / UTF-8 limits of `agents.files.set`, and the same `expectedHash` / `expectedMissing` preconditions. A workspace file-change event would let clients stop polling.
+>
+> **Why.** Device-independent control: any paired client could start, steer, and clean up background work without shell access to the Gateway host.
 
 ## Test plan
 
 Part 1:
 
 - Package tests: parse reject secrets / bad links; merge suppresses native duplicates; stale TTL; roster priority; control defaults + inbox enqueue.
-- Desktop tests: mocked Gateway workspace + process + cron merge through IPC list; control write gap when files.set is refused.
+- Desktop tests: mocked Gateway workspace + process + cron merge through IPC list; inbox append through `sessions.files` with a compare-and-swap retry; fallback and error when nothing can write it; subagent steer / stop through `sessions.send` / `sessions.abort` (and the `chat.abort` fallback).
 - `npm run check`.
 
 Later parts: skill CLI start/update/finish/list + control poll; launcher exit mapping; UI inline rows / Worker pane / dismiss stale / finished system event.
 
-End to end (`apps/desktop/src/main/assistant/workers.e2e.test.ts`): the renderer Workers API → main IPC → the control inbox written through a directory-backed Gateway workspace → the real `launch.mjs` supervisor → a dummy agent CLI that echoes each line it reads. It checks the instruction and output reach the snapshot the UI reads, a follow-up reaches the agent and shows in its output, Stop ends it as `cancelled`, and, when tmux is installed, Take control returns an attachable `session:window`.
+Real Gateway (`apps/desktop/src/main/assistant/workers.gateway.test.ts`, opt-in with `MARU_OPENCLAW_IT=1` and `openclaw` on PATH): a throwaway Gateway (isolated state dir, loopback, free port, test token) confirms `agents.files.set` refuses `work/jobs`, lists a Worker through `agents.workspace.*`, delivers steer and stop through `sessions.files` around a real launcher drain, and stops a session Worker with `sessions.abort`.
+
+End to end (`apps/desktop/src/main/assistant/workers.e2e.test.ts`): the renderer Workers API → main IPC → the control inbox written through a directory-backed Gateway workspace → the real `launch.mjs` supervisor → a dummy agent CLI that echoes each line it reads. It checks the instruction and output reach the snapshot the UI reads, a follow-up reaches the agent and shows in its output, Stop ends it as `cancelled`, and, when tmux is installed, Take control returns an attachable `session:window` that Desktop's run discovery lists as a live run (and as stopped after Stop). Its directory-backed Gateway behaves like OpenClaw 2026.11: `agents.files.set` refuses `work/jobs`, and `sessions.files.set` rewrites existing files with a hash check.
 
 ## Open questions
 

@@ -1,7 +1,9 @@
 import type { BridgeStatus } from '@chaeyn/maru-openclaw-bridge/core'
 import { spawn, spawnSync } from 'node:child_process'
+import { createHash } from 'node:crypto'
 import {
   chmodSync,
+  existsSync,
   mkdirSync,
   mkdtempSync,
   readdirSync,
@@ -11,11 +13,13 @@ import {
   writeFileSync,
 } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { dirname, join, relative, resolve } from 'node:path'
+import { join, relative, resolve } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import type { WorkersApi, WorkersSnapshot } from '../../shared/jobs'
 import { createWorkersApi } from '../../preload/workersApi'
 import { ipcPair } from './fakeIpc'
+import { listRecords } from '../runs/discovery'
+import { createTmux } from '../runs/tmux'
 import { createAssistantService, type GatewayBridge } from './service'
 import { registerWorkersIpc } from './workersIpc'
 
@@ -79,12 +83,19 @@ class WorkspaceGateway implements GatewayBridge {
     if (method === 'agents.workspace.get') {
       return { file: { content: readFileSync(this.inside(input.path), 'utf8') } } as T
     }
-    if (method === 'agents.files.set') {
-      const target = this.inside(input.name)
-      mkdirSync(dirname(target), { recursive: true })
+    // Like OpenClaw 2026.11: bootstrap files only, never work/jobs.
+    if (method === 'agents.files.set') throw new Error(`unsupported file "${String(input.name)}"`)
+    // Existing files in the session's workspace, with a hash compare-and-swap.
+    if (method === 'sessions.files.get' || method === 'sessions.files.set') {
+      const target = this.inside(input.path)
+      if (!existsSync(target)) throw new Error('session file not found')
+      const current = readFileSync(target, 'utf8')
+      const hash = createHash('sha256').update(current).digest('hex')
+      if (method === 'sessions.files.get') return { file: { content: current, hash } } as T
+      if (input.expectedHash !== hash) throw new Error('session file changed since it was read')
       writeFileSync(`${target}.gateway.tmp`, String(input.content))
       renameSync(`${target}.gateway.tmp`, target)
-      return { ok: true } as T
+      return { file: { path: input.path } } as T
     }
     return {} as T
   }
@@ -222,11 +233,16 @@ describe('Workers end to end with a fake local worker', () => {
       const tmux = (...args: string[]) => spawnSync('tmux', args, { env }).status
       const find = workerIn(id)
       try {
-        const launcher = spawn(process.execPath, [...launchFlags(id), '--tmux-session', session], {
-          cwd: workspace,
-          env,
-          stdio: 'ignore',
-        })
+        const runsRoot = join(root, 'runs')
+        const launcher = spawn(
+          process.execPath,
+          [...launchFlags(id), '--tmux-session', session, '--runs-root', runsRoot],
+          {
+            cwd: workspace,
+            env,
+            stdio: 'ignore',
+          },
+        )
         expect(await new Promise((done) => launcher.once('exit', done))).toBe(0)
         await until(list, (snap) => /ready: Say hello/.test(find(snap)?.output ?? ''), 'output')
 
@@ -237,6 +253,12 @@ describe('Workers end to end with a fake local worker', () => {
           where: { kind: 'gateway', label: 'gateway host' },
         })
         expect(tmux('has-session', '-t', `${session}:${id}`)).toBe(0)
+        // Desktop's run discovery finds the Worker live, so Take control opens it in a pane.
+        const runs = await listRecords({ root: runsRoot, defaultSession: session }, createTmux(env))
+        expect(runs.find((run) => run.summary.id === id)).toMatchObject({
+          target: { session, window: id },
+          summary: { state: 'running', live: true, notifyComplete: false },
+        })
 
         await expect(
           api.steer({ agentId: AGENT_ID, workerId: id, text: 'follow-up two' }),
@@ -246,6 +268,11 @@ describe('Workers end to end with a fake local worker', () => {
         await expect(api.stop({ agentId: AGENT_ID, workerId: id })).resolves.toEqual({ ok: true })
         await until(list, (snap) => find(snap)?.status === 'cancelled', 'cancelled')
         expect(tmux('has-session', '-t', `${session}:${id}`)).not.toBe(0)
+        const ended = await listRecords(
+          { root: runsRoot, defaultSession: session },
+          createTmux(env),
+        )
+        expect(ended.find((run) => run.summary.id === id)?.summary.state).toBe('stopped')
       } finally {
         tmux('kill-server')
       }

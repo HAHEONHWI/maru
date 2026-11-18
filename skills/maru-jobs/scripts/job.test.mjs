@@ -3,11 +3,20 @@ import { mkdtempSync, readFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
-import { mapCloudStatus, parseCloudOutput, syncCursorCloud } from '../adapters/cursor-cloud.mjs'
-import { mapGhRunStatus, parseGhPr, parseGhRun, syncGithub } from '../adapters/github.mjs'
-import { buildLaunchCommand, parseLaunchArgs, readableText, runLaunch } from './launch.mjs'
+import { createCursorClient, mapRunStatus, syncCursorCloud } from '../adapters/cursor-cloud.mjs'
+import { mapGhRunStatus, parseGhPr, parseGhRun, summarizeChecks, syncGithub } from '../adapters/github.mjs'
+import {
+  buildLaunchCommand,
+  finishRun,
+  parseLaunchArgs,
+  readableText,
+  registerRun,
+  resolveRunsRoot,
+  runLaunch,
+} from './launch.mjs'
 import { applyUpdate, buildStartRecord, parseArgs, runCommand } from './job.mjs'
-import { looksLikeSecret, parseJobRecord } from './record.mjs'
+import { readControlFile, writeControlFile } from './control.mjs'
+import { looksLikeSecret, nowIso, parseJobRecord } from './record.mjs'
 
 test('looksLikeSecret catches common tokens', () => {
   assert.equal(looksLikeSecret('token=ghp_abcdefghijklmnopqrstuvwxyz012345'), true)
@@ -89,6 +98,8 @@ test('launch builds engine argv and updates record with mocked tmux', async () =
     'do the thing',
     '--jobs-dir',
     dir,
+    '--runs-root',
+    join(dir, 'runs'),
   ])
   assert.deepEqual(buildLaunchCommand(flags), {
     bin: 'claude',
@@ -112,40 +123,154 @@ test('launch builds engine argv and updates record with mocked tmux', async () =
   assert.deepEqual(result.record.attach, { kind: 'tmux', target: 'maru-jobs:launch-1' })
   assert.deepEqual(result.record.capabilities, ['takeControl'])
   assert.ok(calls.some((args) => args[0] === 'new-window'))
+  // Registered as a spec 0005 run, so Maru can open it in a terminal pane.
+  const run = join(dir, 'runs', 'launch-1')
+  assert.equal(readFileSync(join(run, 'tmux_target'), 'utf8'), 'maru-jobs:launch-1\n')
+  assert.equal(readFileSync(join(run, 'meta.txt'), 'utf8'), 'engine=claude-code notify=0 worker=1\n')
+  assert.ok(calls.some((args) => args[0] === 'pipe-pane' && args.at(-1)?.includes(join(run, 'tty.log'))))
 })
 
-test('cursor cloud adapter maps status and writes finish', async () => {
-  assert.equal(mapCloudStatus('Status: completed'), 'done')
-  assert.equal(parseCloudOutput('https://cursor.com/agents/bc-test\nrunning').url, 'https://cursor.com/agents/bc-test')
+test('runs root follows the flag, then MARU_RUNS_ROOT, and none turns it off', () => {
+  assert.equal(resolveRunsRoot({ 'runs-root': 'none' }, {}), null)
+  assert.equal(resolveRunsRoot({}, { MARU_RUNS_ROOT: '/srv/runs' }), '/srv/runs')
+  assert.ok(resolveRunsRoot({}, {})?.endsWith(join('.maru', 'runs')))
+})
+
+test('a finished run records its outcome', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'maru-jobs-run-'))
+  const run = registerRun({ runsRoot: dir, id: 'r1', target: 'maru-jobs:r1', engine: 'cursor' })
+  finishRun(run, { status: 'done', output: 'step one\nall green\n' })
+  assert.equal(readFileSync(join(run, 'result.md'), 'utf8'), 'all green\n')
+  assert.equal(readFileSync(join(run, 'exit_code'), 'utf8'), '0\n')
+  assert.throws(() => registerRun({ runsRoot: dir, id: 'r1', target: 'maru-jobs:r1', engine: 'cursor' }))
+})
+
+test('cursor cloud adapter mirrors the latest run and applies follow-ups and stop', async () => {
+  assert.equal(mapRunStatus('FINISHED'), 'done')
+  assert.equal(mapRunStatus('WAITING_FOR_BACKGROUND_WORK'), 'running')
+  assert.equal(mapRunStatus('EXPIRED'), 'failed')
 
   const dir = mkdtempSync(join(tmpdir(), 'maru-jobs-cloud-'))
-  const result = await syncCursorCloud({
-    flags: { id: 'cloud-1', 'agent-id': 'bc-test', 'jobs-dir': dir, title: 'Cloud demo' },
-    runCli: async () => ({
-      ok: true,
-      stdout: 'status: completed\nhttps://cursor.com/agents/bc-test\n',
-      stderr: '',
-    }),
+  /** @type {[string, string, unknown][]} */
+  const calls = []
+  let runStatus = 'RUNNING'
+  const client = {
+    async request(method, path, body) {
+      calls.push([method, path, body])
+      if (method === 'GET' && path === '/v1/agents/bc-test') {
+        return { id: 'bc-test', url: 'https://cursor.com/agents/bc-test', latestRunId: 'run-1' }
+      }
+      if (method === 'GET' && path === '/v1/agents/bc-test/runs/run-1') {
+        return {
+          id: 'run-1',
+          status: runStatus,
+          result: 'all tests pass',
+          git: { branches: [{ prUrl: 'https://github.com/example/repo/pull/3' }] },
+        }
+      }
+      if (method === 'POST' && path.endsWith('/cancel')) {
+        runStatus = 'CANCELLED'
+        return { id: 'run-1' }
+      }
+      return { ok: true }
+    },
+  }
+  const flags = { id: 'cloud-1', 'agent-id': 'bc-test', 'jobs-dir': dir, title: 'Cloud demo' }
+  const first = await syncCursorCloud({ flags, client })
+  assert.equal(first.record.status, 'running')
+  assert.equal(first.record.output, 'all tests pass')
+  assert.equal(first.record.links.prUrl, 'https://github.com/example/repo/pull/3')
+  assert.deepEqual(first.record.control, { kind: 'provider', provider: 'cursor-cloud', remoteId: 'bc-test' })
+  // The inbox exists so Desktop can write it through the Gateway.
+  assert.deepEqual(readControlFile(dir, 'cloud-1').pending, [])
+
+  const inbox = readControlFile(dir, 'cloud-1')
+  writeControlFile(dir, {
+    ...inbox,
+    pending: [
+      { version: 1, id: 'r1', workerId: 'cloud-1', action: 'steer', text: 'also fix lint', createdAt: nowIso(), status: 'pending' },
+      { version: 1, id: 'r2', workerId: 'cloud-1', action: 'stop', createdAt: nowIso(), status: 'pending' },
+    ],
   })
-  assert.equal(result.record.status, 'done')
-  assert.equal(result.record.links.url, 'https://cursor.com/agents/bc-test')
+  const second = await syncCursorCloud({ flags, client })
+  assert.equal(second.handled, 2)
+  assert.equal(second.record.status, 'cancelled')
+  assert.deepEqual(
+    calls.filter(([method]) => method === 'POST'),
+    [
+      ['POST', '/v1/agents/bc-test/runs', { prompt: { text: 'also fix lint' }, delivery: 'steer' }],
+      ['POST', '/v1/agents/bc-test/runs/run-1/cancel', undefined],
+    ],
+  )
+  const after = readControlFile(dir, 'cloud-1')
+  assert.equal(after.pending.length, 0)
+  assert.deepEqual(after.processed.map((req) => req.status), ['done', 'done'])
 })
 
-test('github adapter maps runs and PRs', async () => {
+test('cursor cloud client sends the key as a bearer token and hides it from errors', async () => {
+  /** @type {Record<string, string>} */
+  let headers = {}
+  const client = createCursorClient({
+    apiKey: 'test-key-not-real',
+    baseUrl: 'https://api.example.com',
+    fetchImpl: async (_url, init) => {
+      headers = /** @type {Record<string, string>} */ (init?.headers)
+      return new Response('{"error":"nope"}', { status: 404 })
+    },
+  })
+  await assert.rejects(client.request('GET', '/v1/agents/x'), (error) => {
+    assert.ok(!String(error).includes('test-key-not-real'))
+    return true
+  })
+  assert.equal(headers.authorization, 'Bearer test-key-not-real')
+})
+
+test('github adapter maps runs and PRs and applies rerun and stop', async () => {
   assert.equal(mapGhRunStatus('completed', 'success'), 'done')
   assert.equal(parseGhRun({ status: 'in_progress', conclusion: '', url: 'https://example.com/run' }).status, 'running')
   assert.equal(parseGhPr({ state: 'OPEN', url: 'https://github.com/example/repo/pull/2' }).status, 'waiting')
+  assert.equal(
+    summarizeChecks([
+      { status: 'COMPLETED', conclusion: 'SUCCESS' },
+      { status: 'COMPLETED', conclusion: 'FAILURE' },
+      { status: 'IN_PROGRESS' },
+    ]),
+    '1 passed, 1 failed, 1 pending',
+  )
 
   const dir = mkdtempSync(join(tmpdir(), 'maru-jobs-gh-'))
+  /** @type {string[][]} */
+  const ghCalls = []
   const runResult = await syncGithub({
     flags: { id: 'ci-1', repo: 'example/repo', 'run-id': '99', 'jobs-dir': dir },
-    runGh: async () => ({
-      ok: true,
-      stdout: JSON.stringify({ status: 'completed', conclusion: 'failure', url: 'https://example.com/run/99' }),
-      stderr: '',
-    }),
+    runGh: async (args) => {
+      ghCalls.push(args)
+      return {
+        ok: true,
+        stdout: JSON.stringify({ status: 'completed', conclusion: 'failure', url: 'https://example.com/run/99' }),
+        stderr: '',
+      }
+    },
   })
   assert.equal(runResult.record.status, 'failed')
+  assert.deepEqual(runResult.record.control, { kind: 'provider', provider: 'github', remoteId: 'example/repo#run/99' })
+  assert.deepEqual(runResult.record.capabilities, ['rerun', 'stop', 'open'])
+
+  writeControlFile(dir, {
+    ...readControlFile(dir, 'ci-1'),
+    pending: [{ version: 1, id: 'r1', workerId: 'ci-1', action: 'rerun', createdAt: nowIso(), status: 'pending' }],
+  })
+  ghCalls.length = 0
+  const rerun = await syncGithub({
+    flags: { id: 'ci-1', repo: 'example/repo', 'run-id': '99', 'jobs-dir': dir },
+    runGh: async (args) => {
+      ghCalls.push(args)
+      return { ok: true, stdout: JSON.stringify({ status: 'queued', conclusion: '' }), stderr: '' }
+    },
+  })
+  assert.equal(rerun.handled, 1)
+  assert.equal(rerun.record.status, 'queued')
+  assert.ok(ghCalls.some((args) => args.join(' ') === 'run rerun 99 --repo example/repo'))
 
   const prResult = await syncGithub({
     flags: { id: 'pr-1', repo: 'example/repo', pr: '2', 'jobs-dir': dir },
@@ -157,6 +282,42 @@ test('github adapter maps runs and PRs', async () => {
   })
   assert.equal(prResult.record.status, 'done')
   assert.equal(prResult.record.links.prUrl, 'https://github.com/example/repo/pull/2')
+})
+
+test('github adapter re-runs the failed runs on a PR head branch', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'maru-jobs-ghpr-'))
+  const flags = { id: 'pr-2', repo: 'example/repo', pr: '7', 'jobs-dir': dir }
+  /** @type {string[][]} */
+  const ghCalls = []
+  const runGh = async (/** @type {string[]} */ args) => {
+    ghCalls.push(args)
+    if (args[0] === 'pr') {
+      return {
+        ok: true,
+        stdout: JSON.stringify({ state: 'OPEN', headRefName: 'feat/x', url: 'https://github.com/example/repo/pull/7' }),
+        stderr: '',
+      }
+    }
+    if (args[0] === 'run' && args[1] === 'list') {
+      return {
+        ok: true,
+        stdout: JSON.stringify([
+          { databaseId: 1, status: 'completed', conclusion: 'failure' },
+          { databaseId: 2, status: 'completed', conclusion: 'success' },
+        ]),
+        stderr: '',
+      }
+    }
+    return { ok: true, stdout: '', stderr: '' }
+  }
+  await syncGithub({ flags, runGh })
+  writeControlFile(dir, {
+    ...readControlFile(dir, 'pr-2'),
+    pending: [{ version: 1, id: 'r1', workerId: 'pr-2', action: 'rerun', createdAt: nowIso(), status: 'pending' }],
+  })
+  await syncGithub({ flags, runGh })
+  assert.ok(ghCalls.some((args) => args.join(' ') === 'run rerun 1 --repo example/repo --failed'))
+  assert.ok(!ghCalls.some((args) => args.join(' ').startsWith('run rerun 2')))
 })
 
 test('parseArgs help', () => {

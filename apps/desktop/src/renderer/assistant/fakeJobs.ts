@@ -110,5 +110,6 @@ export function createFakeJobs(): WorkersApi {
       return { ok: true, attach: worker.attach, where: worker.where }
     },
     release: async () => ({ ok: true }),
+    rerun: async () => ({ ok: true }),
   }
 }

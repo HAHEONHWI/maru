@@ -1,5 +1,6 @@
 import {
   WORKERS_DIR,
+  controlInboxPath,
   emptyControlFile,
   enqueueControlRequest,
   isWorkerInScope,
@@ -10,12 +11,13 @@ import {
   parseWorkerRecordJson,
   serializeControlFile,
   sessionKeyAgentId,
-  workerControlPath,
   workerOwnerAgentId,
   type NativeCronRunWorker,
   type NativeProcessWorker,
   type NativeSubagentWorker,
   type WorkerControlAction,
+  type WorkerControlFile,
+  type WorkerControlRequest,
   type WorkerRecord,
   type WorkerView,
 } from '@chaeyn/maru-jobs'
@@ -352,54 +354,174 @@ export async function loadAgentWorkers(
 
 export const loadAgentJobs = loadAgentWorkers
 
-async function writeWorkspaceText(
-  gateway: WorkersGateway,
-  agentId: string,
-  path: string,
-  content: string,
-): Promise<{ ok: true } | { ok: false; error: string; gap?: WorkersGap }> {
+type ControlResult = { ok: true } | { ok: false; error: string; gap?: WorkersGap }
+
+/** Desktop and the writer both rewrite the inbox; a lost compare-and-swap reads again. */
+const CONTROL_WRITE_ATTEMPTS = 3
+
+function errorDetailType(error: unknown): string | null {
+  const details = isRecord(error) ? error.details : undefined
+  return isRecord(details) ? asString(details.type) : null
+}
+
+function isFileConflict(error: unknown): boolean {
+  return (
+    errorDetailType(error) === 'session_file_conflict' ||
+    /changed since it was read/i.test(errorMessage(error))
+  )
+}
+
+function isFileMissing(error: unknown): boolean {
+  return (
+    errorDetailType(error) === 'session_file_not_found' ||
+    /session file not found/i.test(errorMessage(error))
+  )
+}
+
+/**
+ * Sessions whose file root is the bot workspace. The session that started the
+ * Worker exists by definition; the bot's main session is the usual fallback.
+ */
+function controlSessionKeys(agentId: string, worker: WorkerView): string[] {
+  const keys = [worker.parentSessionKey, `agent:${agentId}:main`].filter(
+    (key): key is string => typeof key === 'string' && sessionKeyAgentId(key) === agentId,
+  )
+  return Array.from(new Set(keys))
+}
+
+function parseInboxContent(content: string | null, workerId: string): WorkerControlFile {
+  if (!content) return emptyControlFile(workerId)
   try {
-    await gateway.request('agents.files.set', { agentId, name: path, content })
-    return { ok: true }
-  } catch (error) {
-    if (isAllowlistError(error) || isMissingMethod(error)) {
-      return {
-        ok: false,
-        error:
-          'Gateway cannot write worker control files yet (agents.files.set allowlist / workspace write gap).',
-        gap: 'control-write',
-      }
-    }
-    return { ok: false, error: errorMessage(error), gap: 'control-write' }
+    return parseControlFile(JSON.parse(content) as unknown) ?? emptyControlFile(workerId)
+  } catch {
+    return emptyControlFile(workerId)
   }
 }
 
-async function readControlInbox(
+function withRequest(inbox: WorkerControlFile, request: WorkerControlRequest): WorkerControlFile {
+  const queued = enqueueControlRequest(inbox, request)
+  // The worker never rewrites requests it has not seen, so dropping the oldest keeps the inbox small.
+  return { ...queued, pending: queued.pending.slice(-MAX_PENDING_CONTROL) }
+}
+
+/**
+ * `sessions.files.set` writes an existing file inside a session's workspace
+ * with a hash compare-and-swap. The writer creates the inbox when it starts, so
+ * any Maru client can append to it through the Gateway. Null means this
+ * Gateway offers no session path to the file, so the caller tries another.
+ */
+async function appendViaSessionFiles(
+  gateway: WorkersGateway,
+  agentId: string,
+  worker: WorkerView,
+  path: string,
+  request: WorkerControlRequest,
+): Promise<ControlResult | null> {
+  let failure: unknown = null
+  for (const sessionKey of controlSessionKeys(agentId, worker)) {
+    for (let attempt = 0; attempt < CONTROL_WRITE_ATTEMPTS; attempt += 1) {
+      let hash: string | null
+      let inbox: WorkerControlFile
+      try {
+        const result = await gateway.request('sessions.files.get', { sessionKey, agentId, path })
+        const file = isRecord(result) && isRecord(result.file) ? result.file : null
+        hash = file ? asString(file.hash) : null
+        inbox = parseInboxContent(file ? asString(file.content) : null, worker.id)
+      } catch (error) {
+        if (isMissingMethod(error)) return null
+        if (!isFileMissing(error)) failure = error
+        break
+      }
+      if (!hash) break
+      try {
+        await gateway.request('sessions.files.set', {
+          sessionKey,
+          agentId,
+          path,
+          content: serializeControlFile(withRequest(inbox, request)),
+          expectedHash: hash,
+        })
+        return { ok: true }
+      } catch (error) {
+        if (isFileConflict(error)) continue
+        if (isMissingMethod(error)) return null
+        failure = error
+        break
+      }
+    }
+  }
+  return failure ? { ok: false, error: errorMessage(failure), gap: 'control-write' } : null
+}
+
+/** Older Gateways: read through the workspace RPCs, write through `agents.files.set`. */
+async function appendViaAgentFiles(
   gateway: WorkersGateway,
   agentId: string,
   workerId: string,
-): Promise<ReturnType<typeof emptyControlFile>> {
-  const path = workerControlPath(workerId)
+  path: string,
+  request: WorkerControlRequest,
+): Promise<ControlResult> {
+  let content: string | null = null
   try {
     const result = await gateway.request('agents.workspace.get', { agentId, path })
-    const file = isRecord(result) && isRecord(result.file) ? result.file : null
-    const content = file ? asString(file.content) : null
-    if (!content) return emptyControlFile(workerId)
-    const parsed = parseControlFile(JSON.parse(content) as unknown)
-    return parsed ?? emptyControlFile(workerId)
+    content = isRecord(result) && isRecord(result.file) ? asString(result.file.content) : null
   } catch {
-    try {
-      const result = await gateway.request('agents.files.get', { agentId, name: path })
-      const file =
-        isRecord(result) && isRecord(result.file) ? result.file : isRecord(result) ? result : null
-      const content = file ? asString(file.content) : null
-      if (!content) return emptyControlFile(workerId)
-      const parsed = parseControlFile(JSON.parse(content) as unknown)
-      return parsed ?? emptyControlFile(workerId)
-    } catch {
-      return emptyControlFile(workerId)
+    content = null
+  }
+  try {
+    await gateway.request('agents.files.set', {
+      agentId,
+      name: path,
+      content: serializeControlFile(withRequest(parseInboxContent(content, workerId), request)),
+    })
+    return { ok: true }
+  } catch {
+    return {
+      ok: false,
+      error:
+        'The Gateway cannot reach this Worker’s control inbox. Its writer must create ' +
+        `${path} on the Gateway host, and the bot needs a chat session.`,
+      gap: 'control-write',
     }
   }
+}
+
+/** A Gateway subagent hears follow-ups as chat and stops through session abort. */
+async function controlSession(
+  gateway: WorkersGateway,
+  agentId: string,
+  sessionKey: string,
+  action: WorkerControlAction,
+  text: string,
+): Promise<ControlResult> {
+  const idempotencyKey = newControlRequestId()
+  const attempts: [string, Record<string, unknown>][] =
+    action === 'steer'
+      ? [
+          ['sessions.send', { key: sessionKey, agentId, message: text, idempotencyKey }],
+          ['chat.send', { sessionKey, agentId, message: text, idempotencyKey }],
+        ]
+      : action === 'stop'
+        ? [
+            // Session-wide abort also cancels the subagent's own children.
+            ['sessions.abort', { key: sessionKey, agentId, clearQueued: true }],
+            ['chat.abort', { sessionKey, agentId }],
+          ]
+        : []
+  if (attempts.length === 0) {
+    return { ok: false, error: `A Gateway session Worker does not support ${action}.` }
+  }
+  let failure: unknown = null
+  for (const [method, params] of attempts) {
+    try {
+      await gateway.request(method, params)
+      return { ok: true }
+    } catch (error) {
+      failure = error
+      if (!isMissingMethod(error)) break
+    }
+  }
+  return { ok: false, error: errorMessage(failure), gap: 'sessions-send' }
 }
 
 export async function enqueueWorkerControl(
@@ -410,85 +532,33 @@ export async function enqueueWorkerControl(
     readonly action: WorkerControlAction
     readonly text?: string
   },
-): Promise<{ ok: true } | { ok: false; error: string; gap?: WorkersGap }> {
-  const { worker } = input
-  if (!worker.capabilities.includes(input.action === 'release' ? 'release' : input.action)) {
-    return { ok: false, error: `This worker does not support ${input.action}.` }
+): Promise<ControlResult> {
+  const { worker, action } = input
+  if (!worker.capabilities.includes(action)) {
+    return { ok: false, error: `This worker does not support ${action}.` }
   }
-
   const control = worker.control
-  if (!control) {
-    return { ok: false, error: 'No control channel for this worker.' }
-  }
+  if (!control) return { ok: false, error: 'No control channel for this worker.' }
+  const text = (input.text ?? '').trim()
+  if (action === 'steer' && text === '') return { ok: false, error: 'Steer needs a message.' }
 
   if (control.kind === 'session') {
-    try {
-      const message =
-        input.action === 'steer'
-          ? (input.text ?? '').trim()
-          : input.action === 'stop'
-            ? '/stop'
-            : '/release'
-      if (input.action === 'steer' && message === '') {
-        return { ok: false, error: 'Steer needs a message.' }
-      }
-      await gateway.request('sessions_send', {
-        key: control.sessionKey,
-        message,
-        agentId: input.agentId,
-      })
-      return { ok: true }
-    } catch (error) {
-      if (isMissingMethod(error)) {
-        try {
-          await gateway.request('chat.send', {
-            sessionKey: control.sessionKey,
-            message:
-              input.action === 'steer'
-                ? (input.text ?? '').trim()
-                : input.action === 'stop'
-                  ? '/stop'
-                  : '/release',
-          })
-          return { ok: true }
-        } catch (inner) {
-          return { ok: false, error: errorMessage(inner), gap: 'sessions-send' }
-        }
-      }
-      return { ok: false, error: errorMessage(error), gap: 'sessions-send' }
-    }
+    return controlSession(gateway, input.agentId, control.sessionKey, action, text)
   }
 
-  if (control.kind === 'file') {
-    if (input.action === 'steer' && !(input.text ?? '').trim()) {
-      return { ok: false, error: 'Steer needs a message.' }
-    }
-    const inbox = await readControlInbox(gateway, input.agentId, worker.id)
-    const queued = enqueueControlRequest(inbox, {
-      version: 1,
-      id: newControlRequestId(),
-      workerId: worker.id,
-      action: input.action,
-      ...(input.text ? { text: input.text.trim() } : {}),
-      createdAt: new Date().toISOString(),
-      status: 'pending',
-    })
-    // The worker never rewrites requests it has not seen, so dropping the oldest keeps the inbox small.
-    const next = { ...queued, pending: queued.pending.slice(-MAX_PENDING_CONTROL) }
-    return writeWorkspaceText(
-      gateway,
-      input.agentId,
-      control.path || workerControlPath(worker.id),
-      serializeControlFile(next),
-    )
+  const path = controlInboxPath(worker.id, control)
+  if (!path) return { ok: false, error: 'Unknown control channel.' }
+  const request: WorkerControlRequest = {
+    version: 1,
+    id: newControlRequestId(),
+    workerId: worker.id,
+    action,
+    ...(text ? { text } : {}),
+    createdAt: new Date().toISOString(),
+    status: 'pending',
   }
-
-  if (control.kind === 'provider') {
-    return {
-      ok: false,
-      error: `Provider control for ${control.provider} is handled by the maru-jobs adapter (remote id ${control.remoteId}).`,
-    }
-  }
-
-  return { ok: false, error: 'Unknown control channel.' }
+  return (
+    (await appendViaSessionFiles(gateway, input.agentId, worker, path, request)) ??
+    appendViaAgentFiles(gateway, input.agentId, worker.id, path, request)
+  )
 }

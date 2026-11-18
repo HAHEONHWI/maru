@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest'
-import { clearDismissedJobs, dismissJobLocally, loadAgentJobs, type JobsGateway } from './jobs'
+import type { WorkerView } from '@chaeyn/maru-jobs'
+import {
+  clearDismissedJobs,
+  dismissJobLocally,
+  enqueueWorkerControl,
+  loadAgentJobs,
+  type JobsGateway,
+} from './jobs'
 
 function gateway(handlers: Record<string, (params: unknown) => unknown>): JobsGateway {
   return {
@@ -178,5 +185,159 @@ describe('loadAgentJobs', () => {
       Date.parse('2026-11-17T10:05:00.000Z'),
     )
     expect(snap.jobs).toEqual([])
+  })
+})
+
+describe('enqueueWorkerControl', () => {
+  const base: WorkerView = {
+    version: 1,
+    id: 'w1',
+    title: 'Worker',
+    kind: 'local-agent',
+    where: { kind: 'gateway', label: 'gateway host' },
+    status: 'running',
+    startedAt: '2026-11-17T10:00:00.000Z',
+    updatedAt: '2026-11-17T10:04:00.000Z',
+    parentSessionKey: 'agent:chief:group-ops',
+    source: 'record',
+    stale: false,
+    capabilities: ['steer', 'stop', 'release'],
+    control: { kind: 'file', path: 'work/jobs/w1.control.json' },
+  }
+
+  function inboxGateway(initial: string) {
+    let content = initial
+    const calls: { method: string; params: Record<string, unknown> }[] = []
+    let conflicts = 1
+    const hash = () => `h${content.length}`.padEnd(64, '0')
+    const api = gateway({
+      'sessions.files.get': (params) => {
+        calls.push({ method: 'sessions.files.get', params: params as Record<string, unknown> })
+        return { file: { content, hash: hash() } }
+      },
+      'sessions.files.set': (params) => {
+        const input = params as Record<string, unknown>
+        calls.push({ method: 'sessions.files.set', params: input })
+        // The launcher wrote between Desktop's read and write once.
+        if (conflicts-- > 0) {
+          content = `${content} `
+          throw Object.assign(new Error('session file changed since it was read'), {
+            details: { type: 'session_file_conflict' },
+          })
+        }
+        if (input.expectedHash !== hash()) throw new Error('bad hash')
+        content = String(input.content)
+        return { file: {} }
+      },
+    })
+    return { api, calls, read: () => content }
+  }
+
+  it('appends to the inbox through sessions.files with a compare-and-swap retry', async () => {
+    const inbox = inboxGateway('{"version":1,"workerId":"w1","pending":[],"processed":[]}')
+    const result = await enqueueWorkerControl(inbox.api, {
+      agentId: 'chief',
+      worker: base,
+      action: 'steer',
+      text: ' focus on tests ',
+    })
+    expect(result).toEqual({ ok: true })
+    const written = JSON.parse(inbox.read()) as { pending: { action: string; text: string }[] }
+    expect(written.pending).toEqual([
+      expect.objectContaining({ action: 'steer', text: 'focus on tests' }),
+    ])
+    expect(inbox.calls.filter((c) => c.method === 'sessions.files.set')).toHaveLength(2)
+    // The session that started the Worker is tried first.
+    expect(inbox.calls[0]?.params).toMatchObject({
+      sessionKey: 'agent:chief:group-ops',
+      agentId: 'chief',
+      path: 'work/jobs/w1.control.json',
+    })
+  })
+
+  it('names the missing inbox when no Gateway path can write it', async () => {
+    const result = await enqueueWorkerControl(
+      gateway({
+        'sessions.files.get': () => {
+          throw new Error('session file not found')
+        },
+        'agents.workspace.get': () => {
+          throw new Error('not found')
+        },
+        'agents.files.set': () => {
+          throw new Error('unsupported file "work/jobs/w1.control.json"')
+        },
+      }),
+      { agentId: 'chief', worker: base, action: 'stop' },
+    )
+    expect(result).toMatchObject({ ok: false, gap: 'control-write' })
+    expect(result.ok ? '' : result.error).toContain('work/jobs/w1.control.json')
+  })
+
+  it('routes provider controls through the same inbox file', async () => {
+    const inbox = inboxGateway('{"version":1,"workerId":"w1","pending":[],"processed":[]}')
+    const result = await enqueueWorkerControl(inbox.api, {
+      agentId: 'chief',
+      worker: {
+        ...base,
+        kind: 'ci',
+        capabilities: ['rerun', 'stop'],
+        control: { kind: 'provider', provider: 'github', remoteId: '42' },
+      },
+      action: 'rerun',
+    })
+    expect(result).toEqual({ ok: true })
+    expect(JSON.parse(inbox.read()).pending[0].action).toBe('rerun')
+  })
+
+  it('steers a subagent with sessions.send and stops it with sessions.abort', async () => {
+    const calls: [string, unknown][] = []
+    const api = gateway({
+      'sessions.send': (params) => calls.push(['sessions.send', params]),
+      'sessions.abort': (params) => calls.push(['sessions.abort', params]),
+    })
+    const subagent: WorkerView = {
+      ...base,
+      kind: 'subagent',
+      capabilities: ['steer', 'stop'],
+      control: { kind: 'session', sessionKey: 'agent:chief:subagent:abc' },
+    }
+    await enqueueWorkerControl(api, {
+      agentId: 'chief',
+      worker: subagent,
+      action: 'steer',
+      text: 'hi',
+    })
+    await enqueueWorkerControl(api, { agentId: 'chief', worker: subagent, action: 'stop' })
+    expect(calls).toEqual([
+      [
+        'sessions.send',
+        expect.objectContaining({
+          key: 'agent:chief:subagent:abc',
+          message: 'hi',
+          agentId: 'chief',
+        }),
+      ],
+      ['sessions.abort', { key: 'agent:chief:subagent:abc', agentId: 'chief', clearQueued: true }],
+    ])
+  })
+
+  it('falls back to chat.abort on a Gateway without sessions.abort', async () => {
+    const calls: string[] = []
+    const result = await enqueueWorkerControl(
+      gateway({ 'chat.abort': () => calls.push('chat.abort') }),
+      {
+        agentId: 'chief',
+        worker: {
+          ...base,
+          kind: 'subagent',
+          capabilities: ['stop'],
+          control: { kind: 'session', sessionKey: 'agent:chief:subagent:abc' },
+        },
+        action: 'stop',
+      },
+    )
+    expect(result).toEqual({ ok: true })
+    expect(calls).toEqual(['chat.abort'])
   })
 })

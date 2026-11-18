@@ -45,37 +45,44 @@ node $SKILL/scripts/launch.mjs \
   [--bin /path/to/any-agent-cli] \
   [--agent <agentId>] [--session agent:<id>:main] \
   [--tmux-session maru-jobs] \
+  [--runs-root ~/.maru/runs|none] \
   [--no-tmux] \
   [--wait]
 ```
 
 - The CLI starts the supervisor in the background and returns once the agent runs. `--wait` runs the supervisor in the foreground until the agent exits.
 - The record carries `instruction` (the prompt), `engine`, and a redacted `output` tail (escape codes stripped, credential-looking lines replaced with `[redacted]`), refreshed about once a second. Maru shows them as the Worker's conversation.
-- With tmux: window `maru-jobs:<id>` (output piped to `work/jobs/<id>.log`) and `attach: { kind: "tmux", target }`, so Take control in Maru hands back `tmux attach -t <target>`.
+- With tmux: window `maru-jobs:<id>` and `attach: { kind: "tmux", target }`. The launcher also registers the window as a spec 0005 run under `--runs-root` (default `MARU_RUNS_ROOT`, else `~/.maru/runs`; `none` turns it off) with `notify=0`, and pipes the output to that run's `tty.log` (`work/jobs/<id>.log` links to it). Maru lists the run at that location, so Take control opens it in a terminal pane. Point `--runs-root` at the root set for this machine in Settings → Workspaces (remote hosts default to `~/dev/maru-runs`).
 - With `--no-tmux`: the agent is the supervisor's child; follow-ups are written to its stdin, one line each.
 - Control actions: `steer` → `tmux send-keys` (or stdin), `stop` → kill the window or the child and `finish` as `cancelled`, `release` → ack. The agent exiting finishes the record as `done` (or `failed` on a non-zero exit without tmux).
 - Engines: `claude` → `claude`, `cursor` → `cursor-agent`. `--bin` runs any other CLI; `--engine` then only names it. The prompt is passed after `--`.
 
 ## Optional adapters
 
-Documented helpers only; skip when credentials are missing. Sync updates Worker records (`cloud-agent` / `ci` / `pr` kinds). Provider follow-up / cancel APIs are used when Desktop steers via `control.kind=provider`.
+Optional helpers; skip them when the credential is missing. Each `sync` pass first applies Desktop's control requests from `work/jobs/<id>.control.json`, then mirrors the provider into the Worker record. `watch` repeats `sync` every `--every` seconds (default 30, at least 5) until the Worker is done, failed, or cancelled. Run `watch` (or `sync` from a cron) on the Gateway host, in the bot workspace, so Maru's follow-ups reach the provider.
+
+The record declares `control: { kind: "provider", … }`, and the adapter creates the inbox file first: the Gateway lets Maru clients rewrite existing workspace files only (`sessions.files.set`).
 
 ### Cursor Cloud Agents
 
 ```bash
-node $SKILL/adapters/cursor-cloud.mjs sync --id <job-id> --agent-id <cloud-agent-id>
+CURSOR_API_KEY=… node $SKILL/adapters/cursor-cloud.mjs watch --id <job-id> --agent-id <cloud-agent-id> [--title "…"]
 ```
 
-Uses `cursor-agent` / Cursor cloud CLI when present (`CURSOR_CLOUD_AGENT` override). Polls status and updates the Worker record (`cloud-agent` kind, links when the tool prints a URL). Exits 0 when the agent is terminal.
+- Uses the Cloud Agents API (`https://api.cursor.com/v1/agents/…`) with the user's own API key from `CURSOR_API_KEY` (Bearer). The key is never written to the record or printed. `CURSOR_API_BASE` overrides the host for tests.
+- Status comes from the agent's latest run (`CREATING` → queued, `RUNNING` / `WAITING_FOR_BACKGROUND_WORK` → running, `FINISHED` → done, `CANCELLED` → cancelled, `ERROR` / `EXPIRED` → failed). The run's `result` becomes the Worker's `output`; the agent URL and the run's PR URL become links.
+- Controls: `steer` → `POST /v1/agents/<id>/runs` (`delivery: "steer"` while a run is live, otherwise a follow-up run); `stop` → cancel the live run.
 
 ### GitHub Actions / PR
 
 ```bash
-node $SKILL/adapters/github.mjs sync --id <job-id> --repo owner/name --run-id <id>
-node $SKILL/adapters/github.mjs sync --id <job-id> --repo owner/name --pr <number>
+node $SKILL/adapters/github.mjs watch --id <job-id> --repo owner/name --run-id <id>
+node $SKILL/adapters/github.mjs watch --id <job-id> --repo owner/name --pr <number>
 ```
 
-Uses `gh` with the user's existing auth. Updates status and `prUrl` / `url`. Never prints tokens.
+- Uses `gh` with the user's existing auth. Never prints tokens.
+- An Actions run is a `ci` Worker: status from `gh run view`; `rerun` → `gh run rerun` (`--failed` when it failed); `stop` → `gh run cancel`.
+- A PR is a `pr` Worker: waiting while open (progress shows the check summary), done when merged, cancelled when closed; `rerun` re-runs the failed runs on the PR's head branch.
 
 ## When to use
 

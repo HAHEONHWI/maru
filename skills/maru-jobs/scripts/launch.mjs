@@ -11,7 +11,18 @@
  */
 
 import { spawn } from 'node:child_process'
-import { appendFileSync, closeSync, mkdirSync, openSync, readSync, statSync, writeFileSync } from 'node:fs'
+import {
+  appendFileSync,
+  closeSync,
+  existsSync,
+  mkdirSync,
+  openSync,
+  readSync,
+  statSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs'
+import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { drainControlPending, emptyControlFile, writeControlFile } from './control.mjs'
@@ -55,6 +66,58 @@ export function parseLaunchArgs(argv) {
     flags[key] = value
   }
   return flags
+}
+
+/** Maru's own run engine names (spec 0005 `meta.txt`). */
+const RUN_ENGINES = { claude: 'claude-code', cursor: 'cursor' }
+
+/**
+ * Where Maru Desktop looks for runs on this machine (Settings → Workspaces).
+ * `none` turns registration off.
+ *
+ * @param {Record<string, string | boolean>} flags
+ * @param {NodeJS.ProcessEnv} [env]
+ */
+export function resolveRunsRoot(flags, env = process.env) {
+  const raw = String(flags['runs-root'] ?? env.MARU_RUNS_ROOT ?? '~/.maru/runs').trim()
+  if (raw === '' || raw === 'none') return null
+  return raw === '~' || raw.startsWith('~/') ? join(homedir(), raw.slice(1)) : raw
+}
+
+/**
+ * Registers the tmux window as a spec 0005 run, so Maru lists it at this
+ * location and Take control opens it in a terminal pane (watching first,
+ * then read-write). The window carries the run's tty.log; `notify=0` because
+ * the Worker record already reports the finish.
+ *
+ * @param {{ runsRoot: string, id: string, target: string, engine: string, session?: string }} input
+ */
+export function registerRun(input) {
+  const dir = join(input.runsRoot, input.id)
+  if (existsSync(join(dir, 'started_at'))) throw new Error(`run ${input.id} already exists in ${input.runsRoot}`)
+  mkdirSync(dir, { recursive: true, mode: 0o700 })
+  const meta = [`engine=${RUN_ENGINES[input.engine] ?? input.engine.replace(/\s+/g, '-')}`, 'notify=0', 'worker=1']
+  if (input.session && /^agent:[^\s]+$/.test(input.session)) meta.push(`owner_session=${input.session}`)
+  writeFileSync(join(dir, 'meta.txt'), `${meta.join(' ')}\n`, { mode: 0o600 })
+  writeFileSync(join(dir, 'tmux_target'), `${input.target}\n`, { mode: 0o600 })
+  writeFileSync(join(dir, 'tty.log'), '', { mode: 0o600 })
+  writeFileSync(join(dir, 'started_at'), `${nowIso()}\n`, { mode: 0o600 })
+  return dir
+}
+
+/**
+ * @param {string} dir
+ * @param {{ status: string, output: string }} result
+ */
+export function finishRun(dir, result) {
+  if (result.status === 'cancelled') {
+    writeFileSync(join(dir, '.stopped'), `${nowIso()}\n`, { mode: 0o600 })
+  } else if (result.status === 'done') {
+    const lines = result.output.split('\n').filter((line) => line.trim() !== '')
+    writeFileSync(join(dir, 'result.md'), `${lines.at(-1) ?? 'Worker finished.'}\n`, { mode: 0o600 })
+  }
+  writeFileSync(join(dir, 'exit_code'), result.status === 'done' ? '0\n' : '1\n', { mode: 0o600 })
+  writeFileSync(join(dir, 'ended_at'), `${nowIso()}\n`, { mode: 0o600 })
 }
 
 /**
@@ -145,15 +208,35 @@ export async function runLaunch(options) {
 
   const jobsDir = resolveJobsDir(typeof flags['jobs-dir'] === 'string' ? flags['jobs-dir'] : undefined)
   const cwd = String(flags.cwd ?? process.cwd())
-  const logPath = join(jobsDir, `${id}.log`)
+  const jobLog = join(jobsDir, `${id}.log`)
   mkdirSync(jobsDir, { recursive: true, mode: 0o700 })
-  writeFileSync(logPath, '', { encoding: 'utf8', mode: 0o600 })
 
   const { bin, args, engine } = buildLaunchCommand(flags)
   const useTmux = flags['no-tmux'] !== true
   const supervised = flags.wait === true
   const tmuxSession = String(flags['tmux-session'] ?? 'maru-jobs')
   const target = `${tmuxSession}:${id}`
+  const runsRoot = useTmux ? resolveRunsRoot(flags) : null
+  const runDir = runsRoot
+    ? registerRun({
+        runsRoot,
+        id,
+        target,
+        engine,
+        ...(typeof flags.session === 'string' ? { session: flags.session } : {}),
+      })
+    : null
+  // A registered run owns the terminal log; the Worker's log path points at it.
+  const logPath = runDir ? join(runDir, 'tty.log') : jobLog
+  if (runDir) {
+    try {
+      symlinkSync(logPath, jobLog)
+    } catch {
+      // An old log from a reused id stays; the supervisor reads logPath directly.
+    }
+  } else {
+    writeFileSync(logPath, '', { encoding: 'utf8', mode: 0o600 })
+  }
   const runTmux = options.runTmux ?? defaultTmux
   const waitMs = options.waitMs ?? sleep
 
@@ -165,7 +248,7 @@ export async function runLaunch(options) {
     'where-kind': String(flags['where-kind'] ?? 'gateway'),
     'where-label': String(flags['where-label'] ?? 'gateway host'),
     progress: `Starting ${engine}`,
-    'log-path': logPath,
+    'log-path': jobLog,
     stoppable: true,
   }
   if (typeof flags.session === 'string') startFlags.session = flags.session
@@ -320,6 +403,7 @@ export async function runLaunch(options) {
       : code === 0
         ? ['done', 'exited']
         : ['failed', `exited with code ${String(code)}`]
+  if (runDir) finishRun(runDir, { status, output: lastOutput })
   return runCommand({
     command: 'finish',
     flags: { id, status, progress, 'jobs-dir': jobsDir },
