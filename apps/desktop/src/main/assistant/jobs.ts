@@ -52,11 +52,25 @@ function isAllowlistError(error: unknown): boolean {
   return /allowlist|not allowed|forbidden|invalid name|outside/i.test(errorMessage(error))
 }
 
+/** A Worker record file as `agents.workspace.list` names it. */
+type ListedRecord = {
+  name: string
+  /** Size and modified time, when the Gateway reports both. Null means "always read it". */
+  stamp: string | null
+}
+
+function fileStamp(entry: Record<string, unknown>): string | null {
+  const { size, updatedAtMs } = entry
+  return typeof size === 'number' && typeof updatedAtMs === 'number'
+    ? `${String(size)}:${String(updatedAtMs)}`
+    : null
+}
+
 async function listWorkspaceWorkerFiles(
   gateway: WorkersGateway,
   agentId: string,
   gaps: WorkersGap[],
-): Promise<string[]> {
+): Promise<ListedRecord[]> {
   try {
     const listed = await gateway.request('agents.workspace.list', {
       agentId,
@@ -69,7 +83,7 @@ async function listWorkspaceWorkerFiles(
       const name = asString(entry.name)
       const kind = asString(entry.kind)
       if (!name || kind === 'directory' || !isWorkerRecordFileName(name)) return []
-      return [name]
+      return [{ name, stamp: fileStamp(entry) }]
     })
   } catch (error) {
     if (isMissingMethod(error) || isAllowlistError(error)) gaps.push('workspace-list')
@@ -78,26 +92,84 @@ async function listWorkspaceWorkerFiles(
   }
 }
 
+type ReadRecord = {
+  record: WorkerRecord | null
+  /** The stamp of the content that was read. Null when the read failed or carried none. */
+  stamp: string | null
+}
+
 async function readWorkspaceWorker(
   gateway: WorkersGateway,
   agentId: string,
   name: string,
   gaps: WorkersGap[],
-): Promise<WorkerRecord | null> {
+): Promise<ReadRecord> {
   const path = `${WORKERS_DIR}/${name}`
   try {
     const result = await gateway.request('agents.workspace.get', { agentId, path })
     const file = isRecord(result) && isRecord(result.file) ? result.file : null
+    const stamp = file ? fileStamp(file) : null
     const content = file ? asString(file.content) : null
-    if (!content) return null
+    if (!content) return { record: null, stamp }
     const parsed = parseWorkerRecordJson(content)
-    return parsed.ok ? parsed.record : null
+    return { record: parsed.ok ? parsed.record : null, stamp }
   } catch (error) {
     if (isAllowlistError(error) || isMissingMethod(error)) {
       if (!gaps.includes('workspace-get')) gaps.push('workspace-get')
     }
-    return null
+    return { record: null, stamp: null }
   }
+}
+
+type CachedRecord = { stamp: string; record: WorkerRecord | null }
+
+/**
+ * Parsed Worker records per Gateway connection and bot, keyed by file name.
+ *
+ * The Workers lists poll every few seconds for every bot in the sidebar, and each poll used to
+ * read every record file again. A record whose size and modified time match the last read is
+ * reused, so an idle bot costs one `agents.workspace.list` per poll instead of one read per file.
+ * A new connection starts with an empty cache.
+ */
+const recordCaches = new WeakMap<WorkersGateway, Map<string, Map<string, CachedRecord>>>()
+
+function recordCache(gateway: WorkersGateway, agentId: string): Map<string, CachedRecord> {
+  let agents = recordCaches.get(gateway)
+  if (!agents) {
+    agents = new Map()
+    recordCaches.set(gateway, agents)
+  }
+  let records = agents.get(agentId)
+  if (!records) {
+    records = new Map()
+    agents.set(agentId, records)
+  }
+  return records
+}
+
+async function readWorkspaceWorkers(
+  gateway: WorkersGateway,
+  agentId: string,
+  gaps: WorkersGap[],
+): Promise<WorkerRecord[]> {
+  const cache = recordCache(gateway, agentId)
+  const files = await listWorkspaceWorkerFiles(gateway, agentId, gaps)
+  const records = await Promise.all(
+    files.map(async ({ name, stamp }) => {
+      const cached = cache.get(name)
+      if (cached && stamp !== null && cached.stamp === stamp) return cached.record
+      const read = await readWorkspaceWorker(gateway, agentId, name, gaps)
+      // Keep only content whose own stamp is known, so the next list compares like with like.
+      if (read.stamp !== null) cache.set(name, { stamp: read.stamp, record: read.record })
+      else cache.delete(name)
+      return read.record
+    }),
+  )
+  const listed = new Set(files.map((file) => file.name))
+  for (const name of cache.keys()) {
+    if (!listed.has(name)) cache.delete(name)
+  }
+  return records.flatMap((record) => (record ? [record] : []))
 }
 
 async function readFilesFallback(
@@ -225,12 +297,7 @@ export async function loadAgentWorkers(
 ): Promise<WorkersSnapshot> {
   const gaps: WorkersGap[] = []
 
-  const fileNames = await listWorkspaceWorkerFiles(gateway, input.agentId, gaps)
-  const fromWorkspace = (
-    await Promise.all(
-      fileNames.map((name) => readWorkspaceWorker(gateway, input.agentId, name, gaps)),
-    )
-  ).flatMap((record) => (record ? [record] : []))
+  const fromWorkspace = await readWorkspaceWorkers(gateway, input.agentId, gaps)
 
   const fromFiles =
     fromWorkspace.length > 0 ? [] : await readFilesFallback(gateway, input.agentId, gaps)
