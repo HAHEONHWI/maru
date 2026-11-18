@@ -1,7 +1,7 @@
 import type { BrowserWindow, IpcMain, WebContents } from 'electron'
 import {
   BROWSER_CHANNELS,
-  isHttpUrl,
+  isExternalUrl,
   parseHistoryRecord,
   type BrowserHistoryEntry,
 } from '../../shared/browser'
@@ -64,7 +64,7 @@ export function registerBrowserIpc({
 
   ipc.handle(BROWSER_CHANNELS.openExternal, async (event, urlRaw: unknown) => {
     if (!fromAppWindow(getWindow, event.sender)) return false
-    if (typeof urlRaw !== 'string' || !isHttpUrl(urlRaw)) return false
+    if (typeof urlRaw !== 'string' || !isExternalUrl(urlRaw)) return false
     try {
       await openExternal(urlRaw)
       return true
