@@ -43,6 +43,7 @@ import { loadApprovedOperatorScopes, openGatewayBridge } from './connection/gate
 import { registerConnectionIpc } from './connection/ipc'
 import { probeGatewayWithScopeFallback } from './connection/probe'
 import { diagnosticsReport } from './diagnostics'
+import { createDockBadge } from './dock-badge'
 import { APP_NAME, migrateUserData, userDataDir, type Migration } from './identity'
 import { createMainLog } from './log'
 import { registerNotificationsIpc } from './notifications/ipc'
@@ -498,6 +499,7 @@ async function runApp(): Promise<void> {
     }
   })
   await createMainWindow()
+  const dockBadge = createDockBadge((count) => app.setBadgeCount(count))
   const assistant = startAssistant(() => mainWindow, connection, devices)
   assistantService = assistant
   app.on('before-quit', () => void assistant.close())
@@ -505,6 +507,7 @@ async function runApp(): Promise<void> {
     () => BrowserWindow.getAllWindows()[0] ?? null,
     connection,
     devices,
+    dockBadge,
   )
   app.on('will-quit', () => void stopApprovals())
   app.on('activate', () => {

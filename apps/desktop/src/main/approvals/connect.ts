@@ -6,6 +6,7 @@ import type { ConnectionConfig, GatewayTarget } from '../connection/config'
 import type { DeviceRegistry } from '../connection/device'
 import { loadApprovedOperatorScopes, openGatewayBridge } from '../connection/gateway'
 import { canFallBackToApprovedScopes } from '../connection/scope-fallback'
+import type { DockBadge } from '../dock-badge'
 import { INVALID_CONFIG } from '../connection/problem'
 import { createFileAudit } from './audit'
 import { keepReopening } from './reopen'
@@ -54,6 +55,7 @@ export function startApprovals(
   mainWindow: () => BrowserWindow | null,
   connection: ConnectionConfig,
   devices: DeviceRegistry,
+  dockBadge: DockBadge,
 ): () => Promise<void> {
   const writeAudit = createFileAudit(join(app.getPath('userData'), 'approvals-audit.jsonl'))
   // Electron drops click handlers of notifications that get garbage collected.
@@ -115,7 +117,7 @@ export function startApprovals(
     const publish = () => {
       const snapshot = service.snapshot()
       mainWindow()?.webContents.send(APPROVALS_CHANNELS.changed, snapshot)
-      app.setBadgeCount(snapshot.pending.length)
+      dockBadge.set('approvals', snapshot.pending.length)
     }
     service.onChange(publish)
     publish()
