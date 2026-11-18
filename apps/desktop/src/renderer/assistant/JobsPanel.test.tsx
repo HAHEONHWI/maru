@@ -53,7 +53,7 @@ function renderPanel(workers: JobView[], gaps: JobsGap[] = []) {
   } as Partial<JobsApi> as JobsApi
   const state = {
     view: { kind: 'agent', agentId: 'chief' },
-    index: { agents: [{ id: 'chief', name: 'Chief' }] },
+    index: { agents: [{ id: 'chief', name: 'Chief' }], sessions: [], routines: [] },
   } as unknown as AssistantState
   const store = { subscribe: () => () => undefined, getState: () => state }
   const environment = { jobs, store } as unknown as AssistantEnvironment
