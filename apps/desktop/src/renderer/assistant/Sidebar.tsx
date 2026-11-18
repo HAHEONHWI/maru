@@ -25,6 +25,7 @@ import {
   pinnedColumns,
   rosterLayout,
   showTileSubtitle,
+  SIDEBAR_RAIL_WIDTH,
   truncatePreview,
   type RosterLayout,
 } from './rosterLayout'
@@ -900,20 +901,18 @@ export function Sidebar({
           }}
         />
       )}
-      {layout !== 'rail' && (
-        <PanelResizeHandle
-          label="Resize sidebar"
-          edge="end"
-          value={width}
-          min={widthMin}
-          max={widthMax}
-          direction={1}
-          onChange={onWidthChange}
-          onReset={onWidthReset}
-          onDragChange={onResizeDragChange}
-          onCollapse={onCollapseToRail}
-        />
-      )}
+      <PanelResizeHandle
+        label="Resize sidebar"
+        edge="end"
+        value={layout === 'rail' ? SIDEBAR_RAIL_WIDTH : width}
+        min={widthMin}
+        max={widthMax}
+        direction={1}
+        onChange={onWidthChange}
+        onReset={onWidthReset}
+        onDragChange={onResizeDragChange}
+        onCollapse={onCollapseToRail}
+      />
     </aside>
   )
 }
