@@ -2,7 +2,7 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import type { WorkerView } from '@chaeyn/maru-jobs'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import type { AssistantApi, AssistantIndex, Message, Subagent } from '../../shared/assistant'
+import type { AssistantApi, AssistantIndex, Message, Run, Subagent } from '../../shared/assistant'
 import type { WorkersApi, WorkersListInput, WorkersSnapshot } from '../../shared/jobs'
 import { AssistantApp } from './AssistantPanel'
 import { botComputerStore } from './botComputerModel'
@@ -143,7 +143,7 @@ const draftWorker = worker('draft', {
 
 function stubApi() {
   return {
-    snapshot: vi.fn(async () => ({ index, runs: [], subagents: [research] })),
+    snapshot: vi.fn(async () => ({ index, runs: [] as Run[], subagents: [research] })),
     openSession: vi.fn(async (key: string | null) =>
       key === WRITER
         ? [message('w1', 'user', 'Outline the essay.', 70_000)]
@@ -262,6 +262,14 @@ const outsideRoster = (text: string) =>
 /** The chat's one Worker list, pinned above the composer. */
 const dock = () => screen.getByRole('region', { name: 'Workers in this chat' })
 
+function switchTo(name: RegExp) {
+  const button = screen
+    .getAllByRole('button', { name })
+    .find((candidate) => candidate.closest('.sidebar'))
+  if (!button) throw new Error(`no sidebar button ${String(name)}`)
+  fireEvent.click(button)
+}
+
 async function openWorker(title: RegExp) {
   fireEvent.click(within(dock()).getByRole('button', { name: title }))
   return pane()
@@ -306,6 +314,71 @@ describe('Workers in the chat', () => {
     expect(within(dock()).queryByRole('list', { name: 'Workers' })).toBeNull()
     fireEvent.click(toggle)
     expect(within(dock()).getByRole('list', { name: 'Workers' })).toBeTruthy()
+  })
+
+  it("names the Worker it started in that turn's Worked for steps", async () => {
+    const workers = fakeWorkers({ chief: [fixWorker] })
+    const api = stubApi()
+    api.snapshot.mockImplementation(async () => ({
+      index,
+      subagents: [],
+      runs: [
+        {
+          runId: 'run-1',
+          sessionKey: CHIEF,
+          agentId: 'chief',
+          state: 'done' as const,
+          startedAt: now - 59_000,
+          endedAt: now - 52_000,
+          progress: null,
+          draft: '',
+          error: null,
+          steps: [
+            {
+              id: 'launch',
+              tool: 'exec',
+              title: 'maru-job start fix',
+              status: 'done' as const,
+              startedAt: now - 58_000,
+              endedAt: now - 57_000,
+              input: null,
+              output: null,
+            },
+          ],
+        },
+      ],
+    }))
+    render(
+      <AssistantApp
+        api={api}
+        platform="linux"
+        versions={null}
+        hasApprovals={false}
+        connection={null}
+        workers={workers.api}
+      />,
+    )
+    const conversation = await screen.findByRole('log', { name: 'Conversation' })
+    fireEvent.click(await within(conversation).findByRole('button', { name: /^Worked for/ }))
+    const steps = within(conversation).getByRole('list', { name: 'Steps' })
+    expect(
+      within(steps)
+        .getAllByRole('listitem')
+        .map((step) => step.textContent),
+    ).toEqual(['maru-job start fix', 'Started Worker: Fix login test'])
+    expect(conversation.querySelectorAll('.worker-row')).toHaveLength(0)
+  })
+
+  it('keeps a dismissed summary away after switching bots and back', async () => {
+    const { workers } = await renderApp()
+    workers.update('chief', [{ ...fixWorker, status: 'done' }, researchWorker])
+    fireEvent.click(within(dock()).getByRole('button', { name: 'Dismiss' }))
+
+    switchTo(/Writer/)
+    await screen.findByText('Outline the essay.')
+    switchTo(/Chief/)
+    await screen.findByText('On it with two Workers.')
+    expect(screen.queryByRole('region', { name: 'Workers in this chat' })).toBeNull()
   })
 
   it('drops the subagent chip only while the dock lists that running subagent', async () => {
@@ -635,14 +708,6 @@ describe('A terminal Worker in the Workers pane', () => {
 })
 
 describe('Workers belong to their bot', () => {
-  const switchTo = (name: RegExp) => {
-    const button = screen
-      .getAllByRole('button', { name })
-      .find((candidate) => candidate.closest('.sidebar'))
-    if (!button) throw new Error(`no sidebar button ${String(name)}`)
-    fireEvent.click(button)
-  }
-
   it("closes the open Worker pane on a bot switch and shows only the new bot's Workers", async () => {
     const { workers } = await renderApp()
     expect(screen.getByRole('button', { name: 'Computer in use · Show preview' })).toBeTruthy()

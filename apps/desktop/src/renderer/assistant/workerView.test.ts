@@ -11,6 +11,7 @@ import {
   settleWorker,
   workerActivityLine,
   workerDock,
+  workerEndKey,
   workerEngineLabel,
   workerSections,
 } from './workerView'
@@ -49,6 +50,7 @@ describe('workerDock', () => {
   const now = Date.parse('2026-11-17T12:00:00.000Z')
   const at = (minutesAgo: number) => new Date(now - minutesAgo * 60_000).toISOString()
   const ids = (list: readonly WorkerView[]) => list.map((w) => w.id)
+  const none = new Set<string>()
 
   it('lists running Workers newest first, then unseen recent finishes, routines left out', () => {
     const dock = workerDock(
@@ -60,44 +62,50 @@ describe('workerDock', () => {
         worker('routine', { kind: 'cron', startedAt: at(1) }),
       ],
       now,
-      0,
+      new Set(['done:done']),
     )
     expect(dock.kind).toBe('live')
     if (dock.kind !== 'live') return
     expect(ids(dock.running)).toEqual(['newer', 'older'])
-    expect(ids(dock.finished)).toEqual(['failed', 'done'])
+    expect(ids(dock.finished)).toEqual(['failed'])
   })
 
-  it('folds to a finished summary once nothing runs, until the owner has seen it', () => {
+  it('folds to a finished summary once nothing runs, until each finish is seen', () => {
     const finished = [
       worker('a', { status: 'done', updatedAt: at(3) }),
       worker('b', { status: 'cancelled', updatedAt: at(1) }),
     ]
-    const dock = workerDock(finished, now, 0)
-    expect(dock.kind).toBe('finished')
-    if (dock.kind === 'finished') expect(ids(dock.finished)).toEqual(['b', 'a'])
-
-    expect(workerDock(finished, now, now - 2 * 60_000)).toMatchObject({
+    expect(workerDock(finished, now, none)).toMatchObject({
       kind: 'finished',
-      finished: [{ id: 'b' }],
+      finished: [{ id: 'b' }, { id: 'a' }],
     })
-    expect(workerDock(finished, now, now)).toEqual({ kind: 'hidden' })
+    expect(workerDock(finished, now, new Set(['b:cancelled']))).toMatchObject({
+      kind: 'finished',
+      finished: [{ id: 'a' }],
+    })
+    expect(workerDock(finished, now, new Set(finished.map(workerEndKey)))).toEqual({
+      kind: 'hidden',
+    })
   })
 
-  it('is hidden when no Worker ran recently, and keeps seen finishes out of the live list', () => {
+  it('stays dismissed for a stale Worker whose updatedAt moves to now on every poll', () => {
+    const stale = (polledAt: number) =>
+      worker('lost', { status: 'stale', stale: true, updatedAt: new Date(polledAt).toISOString() })
+    const seen = new Set([workerEndKey(stale(now))])
+    expect(workerDock([stale(now + 3_000)], now + 3_000, seen)).toEqual({ kind: 'hidden' })
+  })
+
+  it('shows a Worker again when it ends a new way, and hides old finishes', () => {
+    const seen = new Set([workerEndKey(worker('fix', { status: 'running' }))])
+    expect(workerDock([worker('fix', { status: 'done', updatedAt: at(1) })], now, seen).kind).toBe(
+      'finished',
+    )
     const old = worker('old', {
       status: 'done',
       updatedAt: new Date(now - RECENT_WORKER_MS - 1).toISOString(),
     })
-    expect(workerDock([old], now, 0)).toEqual({ kind: 'hidden' })
-    expect(workerDock([], now, 0)).toEqual({ kind: 'hidden' })
-
-    const seen = worker('seen', { status: 'done', updatedAt: at(4) })
-    expect(workerDock([seen, worker('live')], now, now - 60_000)).toMatchObject({
-      kind: 'live',
-      running: [{ id: 'live' }],
-      finished: [],
-    })
+    expect(workerDock([old], now, none)).toEqual({ kind: 'hidden' })
+    expect(workerDock([], now, none)).toEqual({ kind: 'hidden' })
   })
 })
 
@@ -205,7 +213,9 @@ describe('placeWorkerStarts', () => {
     bubble('reply-1', 'assistant', '2026-11-17T10:00:30.000Z'),
     { kind: 'day-stamp', key: 'stamp', label: 'Today 11:00 AM' },
     bubble('ask-2', 'user', '2026-11-17T11:00:00.000Z'),
-    bubble('reply-2', 'assistant', '2026-11-17T11:00:30.000Z'),
+    work('work-2', '2026-11-17T11:00:01.000Z', ['plan']),
+    work('work-3', '2026-11-17T11:00:40.000Z', ['ship']),
+    bubble('reply-2', 'assistant', '2026-11-17T11:01:30.000Z'),
   ]
   const steps = (placed: ThreadItem[]) =>
     placed.flatMap((item) =>
@@ -213,23 +223,84 @@ describe('placeWorkerStarts', () => {
         ? [`${item.key}: ${item.work.steps.map((s) => s.title).join(', ')}`]
         : [],
     )
+  const place = (...workers: WorkerView[]) => steps(placeWorkerStarts(items, workers, 'chat'))
 
-  it('adds a Started Worker step to the trace of the turn that started it, in time order', () => {
-    const placed = placeWorkerStarts(items, [
-      worker('first', { title: 'Fix login test', startedAt: '2026-11-17T10:00:01.500Z' }),
-    ])
+  it('adds a Started Worker step to the trace running when it started, in time order', () => {
+    const placed = placeWorkerStarts(
+      items,
+      [worker('first', { title: 'Fix login test', startedAt: '2026-11-17T10:00:01.500Z' })],
+      'chat',
+    )
     expect(placed.map((item) => item.key)).toEqual(items.map((item) => item.key))
-    expect(steps(placed)).toEqual(['work-1: launch, Started Worker: Fix login test, check'])
+    expect(steps(placed)).toEqual([
+      'work-1: launch, Started Worker: Fix login test, check',
+      'work-2: plan',
+      'work-3: ship',
+    ])
   })
 
-  it('adds no rows and leaves turns without a trace, routines, and subagents alone', () => {
-    const placed = placeWorkerStarts(items, [
-      worker('later', { startedAt: '2026-11-17T11:00:10.000Z' }),
-      worker('routine', { kind: 'cron', startedAt: '2026-11-17T10:00:05.000Z' }),
-      worker('sub', { kind: 'subagent', startedAt: '2026-11-17T10:00:05.000Z' }),
-    ])
-    expect(placed).toHaveLength(items.length)
-    expect(steps(placed)).toEqual(['work-1: launch, check'])
+  it('picks the trace covering the start among several in a turn, allowing clock skew', () => {
+    expect(place(worker('late', { startedAt: '2026-11-17T11:00:42.000Z' }))).toContain(
+      'work-3: ship, Started Worker: late',
+    )
+    expect(place(worker('early', { startedAt: '2026-11-17T10:59:58.000Z' }))).toContain(
+      'work-2: Started Worker: early, plan',
+    )
+  })
+
+  it('leaves alone Workers no trace covers, other chats, routines, and subagents', () => {
+    expect(
+      place(
+        worker('after', { startedAt: '2026-11-17T10:30:00.000Z' }),
+        worker('elsewhere', { parentSessionKey: 'other', startedAt: '2026-11-17T10:00:05.000Z' }),
+        worker('routine', { kind: 'cron', startedAt: '2026-11-17T10:00:05.000Z' }),
+        worker('sub', { kind: 'subagent', startedAt: '2026-11-17T10:00:05.000Z' }),
+      ),
+    ).toEqual(['work-1: launch, check', 'work-2: plan', 'work-3: ship'])
+  })
+
+  it('adds the step to a running trace and to a silent system-event trace', () => {
+    const trace = (at: string, state: Work['state']): Work => ({
+      state,
+      startedAt: Date.parse(at),
+      endedAt: state === 'running' ? null : Date.parse(at) + 60_000,
+      steps: [],
+      subagents: [],
+    })
+    const traces: ThreadItem[] = [
+      { kind: 'work', key: 'live', work: trace('2026-11-17T12:00:00.000Z', 'running') },
+      {
+        kind: 'system-event',
+        key: 'wake',
+        message: {
+          id: 'wake',
+          role: 'user',
+          text: '[cron:daily]',
+          timestamp: Date.parse('2026-11-17T13:00:00.000Z'),
+          attachments: [],
+          error: false,
+          tool: null,
+        },
+        event: { kind: 'routine', label: 'Routine ran', rawText: '' },
+        work: trace('2026-11-17T13:00:00.000Z', 'done'),
+        handledSilently: true,
+      },
+    ]
+    const placed = placeWorkerStarts(
+      traces,
+      [
+        worker('a', { startedAt: '2026-11-17T12:30:00.000Z' }),
+        worker('b', { startedAt: '2026-11-17T13:00:30.000Z' }),
+      ],
+      null,
+    )
+    expect(
+      placed.map((item) =>
+        item.kind === 'work' || item.kind === 'system-event'
+          ? item.work?.steps.map((step) => step.title)
+          : null,
+      ),
+    ).toEqual([['Started Worker: a'], ['Started Worker: b']])
   })
 })
 

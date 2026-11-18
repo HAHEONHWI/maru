@@ -89,9 +89,9 @@ export const RECENT_WORKER_MS = 30 * 60 * 1000
 
 /**
  * The chat's one Worker list above the composer. While any Worker runs it
- * lists the running ones, then the ones that finished since the owner last
- * saw the dock. With none running, unseen recent finishes fold into a
- * one-line summary; otherwise the dock is hidden.
+ * lists the running ones, then recent finishes the owner has not seen. With
+ * none running, unseen recent finishes fold into a one-line summary;
+ * otherwise the dock is hidden.
  */
 export type WorkerDock =
   | { readonly kind: 'hidden' }
@@ -102,18 +102,29 @@ export type WorkerDock =
     }
   | { readonly kind: 'finished'; readonly finished: readonly WorkerView[] }
 
+/**
+ * What the owner has seen of a finished Worker: its id and how it ended.
+ * Not a time, because a stale Worker's `updatedAt` is rewritten to now on
+ * every poll and a settled one keeps its old `updatedAt`.
+ */
+export function workerEndKey(worker: WorkerView): string {
+  return `${worker.id}:${worker.stale ? 'stale' : worker.status}`
+}
+
 export function workerDock(
   workers: readonly WorkerView[],
   now: number,
-  seenAt: number,
+  seen: ReadonlySet<string>,
 ): WorkerDock {
   const shown = chatWorkers(workers)
   const running = shown.filter(isLiveWorker).reverse()
   const finished = shown
-    .filter((worker) => {
-      const updatedAt = Date.parse(worker.updatedAt)
-      return !isLiveWorker(worker) && updatedAt > seenAt && now - updatedAt <= RECENT_WORKER_MS
-    })
+    .filter(
+      (worker) =>
+        !isLiveWorker(worker) &&
+        !seen.has(workerEndKey(worker)) &&
+        now - Date.parse(worker.updatedAt) <= RECENT_WORKER_MS,
+    )
     .sort((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt))
   if (running.length > 0) return { kind: 'live', running, finished }
   if (finished.length > 0) return { kind: 'finished', finished }
@@ -247,32 +258,29 @@ function withSteps(item: ThreadItem, added: readonly RunStep[]): ThreadItem {
 }
 
 /**
- * Adds a "Started Worker: <title>" step to the work trace of the turn that
- * started each Worker: the last trace in that turn that began by the
- * Worker's start. A Gateway subagent Worker already shows in that trace as
- * its spawn step or subagent row, and a Worker whose turn has no trace gets
- * no mention; the Worker dock lists them all.
+ * Adds a "Started Worker: <title>" step to the work trace that was running
+ * when each Worker started (the latest one, give or take clock skew). A
+ * Worker another chat started, a Gateway subagent Worker (it already shows
+ * as its spawn step or subagent row), and a Worker no trace covers get no
+ * step; the Worker dock lists them all.
  */
 export function placeWorkerStarts(
   items: readonly ThreadItem[],
   workers: readonly WorkerView[],
+  sessionKey: string | null,
 ): ThreadItem[] {
-  const userAt = items.flatMap((item, index) =>
-    item.kind === 'bubble' && item.message.role === 'user'
-      ? [{ index, timestamp: item.message.timestamp }]
-      : [],
-  )
   const added = new Map<number, RunStep[]>()
   for (const worker of chatWorkers(workers)) {
     if (worker.kind === 'subagent') continue
+    if (worker.parentSessionKey && worker.parentSessionKey !== sessionKey) continue
     const startedAt = Date.parse(worker.startedAt)
-    const turn = userAt.findLastIndex(({ timestamp }) => timestamp <= startedAt + CLOCK_SKEW_MS)
-    const from = userAt[turn]?.index ?? 0
-    const to = userAt[turn + 1]?.index ?? items.length
-    let at = -1
-    items.slice(from, to).forEach((item, offset) => {
-      const start = itemWork(item)?.startedAt ?? null
-      if (start !== null && start <= startedAt + CLOCK_SKEW_MS) at = from + offset
+    const at = items.findLastIndex((item) => {
+      const work = itemWork(item)
+      return (
+        work !== null &&
+        work.startedAt <= startedAt + CLOCK_SKEW_MS &&
+        (work.endedAt ?? Infinity) + CLOCK_SKEW_MS >= startedAt
+      )
     })
     if (at < 0) continue
     added.set(at, [...(added.get(at) ?? []), workerStartStep(worker)])
