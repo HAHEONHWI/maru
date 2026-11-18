@@ -1,5 +1,5 @@
 import { useEffect, useState, useSyncExternalStore } from 'react'
-import type { RunsListing, SessionKey } from '../../shared/runs'
+import type { RunsListing } from '../../shared/runs'
 
 /**
  * Local roots refresh from fs.watch (runs:changed). Polling is a backup and
@@ -69,25 +69,6 @@ function subscribe(listener: () => void): () => void {
 
 export function useRuns(): RunsSnapshot {
   return useSyncExternalStore(subscribe, () => snapshot)
-}
-
-let openSession: SessionKey | null = null
-const openListeners = new Set<() => void>()
-
-/** The run or terminal the Runs tab shows, shared so the Activity tab can open one. */
-export function setOpenSession(key: SessionKey | null): void {
-  openSession = key
-  for (const listener of openListeners) listener()
-}
-
-export function useOpenSession(): SessionKey | null {
-  return useSyncExternalStore(
-    (listener) => {
-      openListeners.add(listener)
-      return () => openListeners.delete(listener)
-    },
-    () => openSession,
-  )
 }
 
 export function useNow(intervalMs: number): number {

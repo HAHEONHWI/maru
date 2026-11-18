@@ -146,7 +146,7 @@ async function renderSidebar(
         <Sidebar
           collapsed={collapsed}
           onToggleCollapsed={onToggleCollapsed}
-          onNewChat={() => {}}
+          onNewBot={() => {}}
           onOpenSettings={() => {}}
           width={width}
           widthMin={200}

@@ -1,8 +1,7 @@
 #!/usr/bin/env bash
 # Probe GitHub Actions runners and choose macOS runs-on for desktop CI.
-# Writes GITHUB_OUTPUT keys:
-#   runs_on     — JSON for fromJSON (array of self-hosted labels, or "macos-latest")
-#   runner_kind — "self-hosted" or "hosted"
+# Writes GITHUB_OUTPUT key runs_on: JSON for fromJSON (array of self-hosted
+# labels, or "macos-latest").
 #
 # Never fails the job because of a probe problem: missing secret, API error,
 # offline/busy runner, or pull_request all fall back to macos-latest.
@@ -13,18 +12,13 @@ SELF_HOSTED_JSON='["self-hosted","macOS","ARM64","maru-mac"]'
 LABEL="maru-mac"
 
 write_outputs() {
-  local runs_on="$1"
-  local kind="$2"
-  {
-    echo "runs_on=${runs_on}"
-    echo "runner_kind=${kind}"
-  } >> "${GITHUB_OUTPUT}"
+  echo "runs_on=$1" >> "${GITHUB_OUTPUT}"
 }
 
 use_hosted() {
   local reason="$1"
   echo "pick-mac-runner: ${reason}; using macos-latest" >&2
-  write_outputs "${HOSTED_JSON}" "hosted"
+  write_outputs "${HOSTED_JSON}"
   exit 0
 }
 
@@ -90,7 +84,7 @@ PY
 
 if [ "${PICK}" = "self-hosted" ]; then
   echo "pick-mac-runner: found online idle runner with label ${LABEL}" >&2
-  write_outputs "${SELF_HOSTED_JSON}" "self-hosted"
+  write_outputs "${SELF_HOSTED_JSON}"
   exit 0
 fi
 

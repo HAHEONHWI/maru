@@ -49,7 +49,6 @@ type Props = {
   collapsed: boolean
   onToggleCollapsed(): void
   onNewBot?(): void
-  onNewChat?(): void
   onOpenSettings(section: SettingsSection): void
   onOpenBotInfo?(agentId: string): void
   width: number
@@ -578,7 +577,6 @@ export function Sidebar({
   collapsed,
   onToggleCollapsed,
   onNewBot,
-  onNewChat,
   onOpenSettings,
   onOpenBotInfo,
   width,
@@ -589,7 +587,7 @@ export function Sidebar({
   onCollapseToRail,
   onResizeDragChange,
 }: Props) {
-  const handleNewBot = onNewBot ?? onNewChat ?? (() => undefined)
+  const handleNewBot = onNewBot ?? (() => undefined)
   const { store } = useAssistant()
   const state = useAssistantState()
   const agents = useMemo(() => selectAgents(state), [state])

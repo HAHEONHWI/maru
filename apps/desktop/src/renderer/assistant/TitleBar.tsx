@@ -86,7 +86,6 @@ type Props = {
   onToggleCollapsed(): void
   onSearch(): void
   onNewBot?(): void
-  onNewChat?(): void
   onOpenBotInfo?(agentId: string): void
 }
 
@@ -95,7 +94,6 @@ export function TitleBar({
   onToggleCollapsed,
   onSearch,
   onNewBot,
-  onNewChat,
   onOpenBotInfo,
 }: Props) {
   const { store, platform } = useAssistant()
@@ -103,7 +101,7 @@ export function TitleBar({
   const agent = useMemo(() => selectCurrentAgent(state), [state])
   const railOpen = state.rail.open
   const searchLabel = `Search (${shortcutLabel(platform, 'K')})`
-  const handleNewBot = onNewBot ?? onNewChat ?? (() => undefined)
+  const handleNewBot = onNewBot ?? (() => undefined)
   const appearance = useAppearance()
   const resolvedTheme = resolveTheme(appearance.theme)
 

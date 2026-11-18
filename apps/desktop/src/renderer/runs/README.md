@@ -1,12 +1,11 @@
 # Background runs in the renderer
 
-This folder holds the live run viewer from spec 0005 and the terminals that sit next to it. `index.ts` exports the pieces.
+This folder holds the live run viewer from spec 0005 and the terminals that sit next to it.
 
 - Every run and terminal has a location: this computer or a configured ssh host. A `SessionKey` (`run/<location>/<id>` or `term/<location>/<id>`) names it everywhere.
 - `RunsSection` lists the runs from every location with a location badge, and `useRuns` polls `window.maru.runs.list()` while mounted. A location that could not be read shows its own problem.
-- The Activity tab's unified list lives in `../assistant/ActivityRuns.tsx`: chat runs and background runs share one card. Background rows show a **Background** badge and an All / Background filter; opening a background run places it in a workspace pane. Empty Activity sections stay hidden.
-- `RunsPanel` is the Runs tab: **New terminal** and **New run** (`LaunchDialogs`), the open terminals (`TerminalsSection`), then the runs. It uses the same `.rail-scroll` padding as Activity and Memory.
-- `SessionTerminal` shows one session. `RunTerminal` wraps it for a run: a live run opens watching (read-only); **Take control** re-attaches it so you can type, use the quick keys, and stop. An ended run shows its `tty.log` tail read-only. `ShellTerminal` wraps it for a terminal, which opens in control and has **Close**.
+- The Workers rail (`../assistant/JobsPanel.tsx`) shows the open terminals (`TerminalsSection`) and the runs (`RunsSection`). Opening one places it in a workspace pane.
+- `SessionTerminal` shows one session in a workspace pane. A live run opens watching (read-only); **Take control** re-attaches it so you can type and stop. An ended run shows its `tty.log` tail read-only. A terminal opens in control.
 - `WorkspacesSettings` is the Settings → Workspaces section (locations, default bot, notify-on-finish).
 - When a run finishes, Desktop main sends one Gateway completion event to the owning bot session (spec 0005 / issue #151). The renderer only shows the `.reported` flag; it does not send the event.
 - `useGhosttyTerminal`, `TerminalScreen`, and `TerminalTransport` are the terminal engine. They know nothing about runs; `sessionTransport` connects them to the bridge.
