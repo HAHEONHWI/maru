@@ -7,6 +7,9 @@ import './styles.css'
 
 appearanceStore.start()
 
+const localeLang = (navigator.language || 'en').split('-')[0]?.toLowerCase()
+document.documentElement.lang = localeLang || 'en'
+
 const root = document.getElementById('root')
 if (!root) throw new Error('missing #root element')
 

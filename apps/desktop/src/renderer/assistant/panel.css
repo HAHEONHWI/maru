@@ -13,6 +13,38 @@
   line-height: var(--leading);
 }
 
+/* 16–20px titles use title tracking; Hangul adds the locale nudge. */
+:where(
+  .page-title,
+  .confirm-dialog-title,
+  .rail-title,
+  .modal-title,
+  .edit-agent-title,
+  .schedule-editor-dialog-title,
+  .routine-run-dialog-title,
+  .memory-dialog-title,
+  .worker-pane-title,
+  .markdown h1
+) {
+  letter-spacing: var(--tracking-title);
+}
+
+html:lang(ko)
+  :where(
+    .page-title,
+    .confirm-dialog-title,
+    .rail-title,
+    .modal-title,
+    .edit-agent-title,
+    .schedule-editor-dialog-title,
+    .routine-run-dialog-title,
+    .memory-dialog-title,
+    .worker-pane-title,
+    .markdown h1
+  ) {
+  letter-spacing: calc(var(--tracking-title) + var(--tracking-hangul-extra));
+}
+
 .assistant-body {
   display: flex;
   flex: 1;
@@ -594,7 +626,7 @@
   color: var(--text-faint);
   font-size: var(--text-xs);
   font-weight: var(--weight-medium);
-  letter-spacing: 0.02em;
+  letter-spacing: var(--tracking-caps);
   text-transform: uppercase;
 }
 
@@ -4492,7 +4524,7 @@
   margin-left: var(--space-1);
   color: var(--text-faint);
   font-weight: var(--weight-regular);
-  letter-spacing: 0;
+  letter-spacing: var(--tracking-tight-xs);
   text-transform: none;
 }
 
@@ -4924,7 +4956,7 @@ html[data-accent-ink='dark'] .send-button:not([data-variant='stop']):not(:disabl
   color: var(--text-faint);
   font-size: var(--font-size-sm);
   text-transform: uppercase;
-  letter-spacing: 0.04em;
+  letter-spacing: var(--tracking-caps);
 }
 .worker-pane-title {
   margin: var(--space-1) 0 0;
@@ -4999,7 +5031,7 @@ html[data-accent-ink='dark'] .send-button:not([data-variant='stop']):not(:disabl
 
 .setup-tool-badge {
   font-size: var(--text-2xs);
-  letter-spacing: var(--tracking-caps, 0.06em);
+  letter-spacing: var(--tracking-caps);
   text-transform: uppercase;
   color: var(--text-muted);
 }

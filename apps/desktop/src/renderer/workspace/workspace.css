@@ -518,6 +518,11 @@
   margin: 0;
   font-size: var(--text-lg);
   font-weight: var(--weight-semibold);
+  letter-spacing: var(--tracking-title);
+}
+
+html:lang(ko) .pane-library-title {
+  letter-spacing: calc(var(--tracking-title) + var(--tracking-hangul-extra));
 }
 
 .pane-library-actions {
