@@ -5,11 +5,12 @@ import {
   isPermissionMode,
   modelName,
   PERMISSION_COPY,
+  permissionItems,
   thinkingLabel,
   thinkingLevelsFor,
   type ControlsView,
 } from '../../shared/session-settings'
-import { ChoiceMenu, FullAccessDialog, permissionItems } from './ChatControls'
+import { ChoiceMenu, FullAccessDialog } from './ChatControls'
 import { useAssistant, useAssistantState } from './context'
 import { chatDefaultsStore } from './settings'
 import { Group, Row } from './ui'
