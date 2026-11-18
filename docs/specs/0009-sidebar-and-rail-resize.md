@@ -14,6 +14,7 @@ Let the user drag the inner edge of the left sidebar and the right Activity pane
 - I drag the right edge of the sidebar (or the left edge of the Activity panel) and the panel grows or shrinks without the layout stuttering.
 - I move the focused separator with the arrow keys, and double-click resets that panel to its default width.
 - I drag the sidebar below 200 px (or press ArrowLeft at the minimum) and it snaps to the avatar rail; the toggle switches between that rail and the last expanded width.
+- I drag the rail's trailing edge to the right and the sidebar reopens under the pointer once it passes 200 px; a shorter drag leaves it on the rail.
 - I collapse the sidebar or close the Activity panel; when I open them again they return at the width I last chose.
 
 ## Scope
@@ -34,7 +35,7 @@ Let the user drag the inner edge of the left sidebar and the right Activity pane
 | Sidebar (rail) | `--sidebar-rail-width` (`64px`) | fixed | fixed | (collapse flag; expanded width stays in `maru.sidebar-width`) |
 | Activity panel | `--right-rail-width` (`320px`) | `280px` | `560px` | `maru.right-rail-width` |
 
-Collapsed sidebar uses `--sidebar-rail-width`. Dragging or arrowing the sidebar separator below the expanded minimum (`200px`) snaps to the rail instead of clamping. Closing the Activity panel removes it from the layout; the stored width is unchanged.
+Collapsed sidebar uses `--sidebar-rail-width`. Dragging or arrowing the sidebar separator below the expanded minimum (`200px`) snaps to the rail instead of clamping. The separator stays mounted on the rail's trailing edge and measures drags from the rail width, so dragging right past `200px` reopens the sidebar at the pointer and a shorter drag leaves it collapsed. ArrowRight on the rail opens it at `200px`. Closing the Activity panel removes it from the layout; the stored width is unchanged.
 
 ### Roster layout steps (sidebar width)
 

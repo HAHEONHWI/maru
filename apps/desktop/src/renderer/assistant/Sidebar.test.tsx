@@ -267,7 +267,7 @@ describe('Sidebar roster', () => {
     expect(screen.getByRole('button', { name: 'Expand sidebar' })).toBeTruthy()
     expect(screen.getByRole('button', { name: 'New bot' })).toBeTruthy()
     expect(screen.getByRole('button', { name: 'New group' })).toBeTruthy()
-    expect(screen.getByRole('separator')).toBeTruthy()
+    expect(screen.getByRole('separator', { name: '' })).toBeTruthy()
 
     const chief = screen.getByRole('button', { name: /Chief/ })
     expect(chief.className).toContain('bot-rail-item')
