@@ -875,6 +875,47 @@ describe('assistant service', () => {
     expect(h.of('message').some((push) => push.message.text === 'NO_REPLY')).toBe(false)
   })
 
+  it('shows the images a live message-tool send attaches', async () => {
+    const h = harness()
+    await h.connect()
+    await h.service.openSession(DESK)
+    h.pushes.length = 0
+    const avatar = '/home/test/.openclaw/workspace/test-box/media/outbound/avatar-01.png'
+    const tool = (data: Record<string, unknown>) =>
+      h.bridge().frame('session.tool', {
+        runId: 'run-media',
+        sessionKey: DESK,
+        stream: 'tool',
+        data: { name: 'mcp__openclaw__message', toolCallId: 'toolu_media', ...data },
+      })
+
+    h.bridge().frame('session.message', {
+      sessionKey: DESK,
+      message: text('user', 'icons?', 'u-media'),
+    })
+    tool({
+      phase: 'start',
+      args: {
+        action: 'send',
+        message: 'Here are the icons.',
+        attachments: [{ media: avatar, type: 'image' }],
+        final: false,
+      },
+    })
+    tool({ phase: 'result', result: 'Sent visible reply to the current source conversation.' })
+
+    const replies = h.of('message').filter((push) => push.message.role === 'assistant')
+    expect(replies.map((push) => push.message.text)).toEqual(['Here are the icons.'])
+    expect(replies[0]?.message.attachments).toEqual([
+      {
+        name: 'avatar-01.png',
+        mimeType: 'image/png',
+        size: 0,
+        ref: `/__openclaw__/assistant-media?${new URLSearchParams({ source: avatar, sessionKey: DESK }).toString()}`,
+      },
+    ])
+  })
+
   it('shows a final message-tool reply once while a claude-cli turn streams', async () => {
     const h = harness()
     await h.connect()

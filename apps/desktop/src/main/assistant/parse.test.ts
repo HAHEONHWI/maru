@@ -1004,3 +1004,133 @@ describe('toConnection', () => {
     })
   })
 })
+
+describe('assistant media', () => {
+  const SESSION = 'agent:test-box:main'
+  const OUTBOUND = '/home/test/.openclaw/workspace/test-box/media/outbound/avatars'
+  const viaGateway = (source: string) =>
+    `/__openclaw__/assistant-media?${new URLSearchParams({ source, sessionKey: SESSION }).toString()}`
+
+  it('turns MEDIA: lines on a CLI final row into attachments and hides them', () => {
+    const final = {
+      role: 'assistant',
+      api: 'cli',
+      provider: 'claude-cli',
+      content: [
+        {
+          type: 'text',
+          text: [
+            'Here are the icons.',
+            '',
+            `MEDIA:${OUTBOUND}/avatar-01.png`,
+            `MEDIA:${OUTBOUND}/avatar-02.png`,
+            '   MEDIA:"notes/report, final.pdf"',
+          ].join('\n'),
+        },
+      ],
+      timestamp: 2,
+      __openclaw: { id: 'final-1', seq: 2694 },
+    }
+    const [message] = parseHistory({ sessionKey: SESSION, messages: [final] })
+
+    expect(message?.text).toBe('Here are the icons.')
+    expect(message?.attachments).toEqual([
+      {
+        name: 'avatar-01.png',
+        mimeType: 'image/png',
+        size: 0,
+        ref: viaGateway(`${OUTBOUND}/avatar-01.png`),
+      },
+      {
+        name: 'avatar-02.png',
+        mimeType: 'image/png',
+        size: 0,
+        ref: viaGateway(`${OUTBOUND}/avatar-02.png`),
+      },
+      {
+        name: 'report, final.pdf',
+        mimeType: 'application/pdf',
+        size: 0,
+        ref: viaGateway('notes/report, final.pdf'),
+      },
+    ])
+  })
+
+  it('shows a reply that is only MEDIA: lines as attachments with no text', () => {
+    const [message] = parseHistory({
+      sessionKey: SESSION,
+      messages: [
+        {
+          role: 'assistant',
+          content: [{ type: 'text', text: `MEDIA:${OUTBOUND}/avatar-01.png\n` }],
+          timestamp: 1,
+        },
+      ],
+    })
+    expect(message?.text).toBe('')
+    expect(message?.attachments.map((attachment) => attachment.name)).toEqual(['avatar-01.png'])
+  })
+
+  it('leaves MEDIA: text that is quoted, inline, or inside code alone', () => {
+    const text = [
+      'Use it like this: MEDIA:/tmp/a.png',
+      '`MEDIA:/tmp/b.png`',
+      '```',
+      'MEDIA:/tmp/c.png',
+      '```',
+      '    MEDIA:/tmp/d.png',
+    ].join('\n')
+    const [message] = parseHistory({
+      sessionKey: SESSION,
+      messages: [{ role: 'assistant', content: [{ type: 'text', text }], timestamp: 1 }],
+    })
+    expect(message?.text).toBe(text)
+    expect(message?.attachments).toEqual([])
+  })
+
+  it('keeps MEDIA: lines in user text as text', () => {
+    const [message] = parseHistory({
+      sessionKey: SESSION,
+      messages: [{ role: 'user', content: 'MEDIA:/tmp/a.png', timestamp: 1 }],
+    })
+    expect(message?.text).toBe('MEDIA:/tmp/a.png')
+    expect(message?.attachments).toEqual([])
+  })
+
+  it('names delivery-mirror images after their alt text', () => {
+    const mirror = {
+      role: 'assistant',
+      api: 'openclaw-transcript',
+      provider: 'openclaw',
+      model: 'delivery-mirror',
+      content: [
+        { type: 'text', text: 'Here are the icons.' },
+        {
+          type: 'image',
+          artifactId: 'artifact_managed_image_0001',
+          url: '/api/chat/media/outgoing/agent%3Atest-box%3Amain/0001/full',
+          openUrl: '/api/chat/media/outgoing/agent%3Atest-box%3Amain/0001/full',
+          alt: 'avatar-01.png',
+          mimeType: 'image/png',
+          width: 1024,
+          height: 1024,
+          sizeBytes: 8605,
+        },
+      ],
+      timestamp: 3,
+      idempotencyKey: 'run-1:message-tool:Zm9v:mcp-0001',
+      __openclaw: { id: 'mirror-1', seq: 2702 },
+    }
+    const [message] = parseHistory({ sessionKey: SESSION, messages: [mirror] })
+    expect(message?.text).toBe('Here are the icons.')
+    expect(message?.attachments).toEqual([
+      {
+        name: 'avatar-01.png',
+        mimeType: 'image/png',
+        size: 8605,
+        ref: '/api/chat/media/outgoing/agent%3Atest-box%3Amain/0001/full',
+        alt: 'avatar-01.png',
+      },
+    ])
+  })
+})

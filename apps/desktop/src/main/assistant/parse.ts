@@ -1,5 +1,6 @@
 import type { BridgeStatus, reduceReply } from '@chaeyn/maru-openclaw-bridge/core'
 import { problemFromStatus } from '../connection/problem'
+import { takeMediaDirectives } from './agentMedia'
 import { isSilentAssistantText, projectChatHistory, readReplyDelivery } from './chatDisplay'
 import { parseSessionSettings } from './controls'
 import type {
@@ -406,9 +407,9 @@ function dataUrlFromContent(mimeType: string, content: unknown): string | null {
 function readAttachment(block: Raw): AttachmentInfo {
   const mimeType =
     str(block.mimeType) ?? str(block.mediaType) ?? str(block.contentType) ?? OCTET_STREAM
-  const name = str(block.fileName) ?? str(block.name) ?? String(block.type)
-  const size = num(block.sizeBytes) ?? num(block.size) ?? 0
   const alt = str(block.alt) ?? str(block.altText) ?? undefined
+  const name = str(block.fileName) ?? str(block.name) ?? alt ?? String(block.type)
+  const size = num(block.sizeBytes) ?? num(block.size) ?? 0
   const refCandidate =
     str(block.url) ?? str(block.path) ?? str(block.source) ?? str(block.uri) ?? null
   const fromContent = dataUrlFromContent(mimeType, block.content ?? block.data)
@@ -531,6 +532,7 @@ function parseMessages(
   raw: unknown,
   fallbackId: string | null,
   results: ReadonlyMap<string, ToolResult>,
+  sessionKey: string | null,
 ): Message[] {
   if (!isRecord(raw)) return []
   const { role } = raw
@@ -546,10 +548,12 @@ function parseMessages(
           .join('')
   const meta = isRecord(raw.__openclaw) ? raw.__openclaw : {}
   const media = readStoredMedia(meta)
-  const text = role === 'user' ? stripMediaNotes(content, media) : content
+  const directives = role === 'assistant' ? takeMediaDirectives(content, sessionKey) : null
+  const text = role === 'user' ? stripMediaNotes(content, media) : (directives?.text ?? content)
   const attachments = [
     ...blocks.filter((block) => ATTACHMENT_BLOCKS.has(String(block.type))).map(readAttachment),
     ...media.values(),
+    ...(directives?.attachments ?? []),
   ]
   const timestamp = num(raw.timestamp) ?? 0
   const id = str(meta.id) ?? fallbackId ?? `${role}:${String(timestamp)}`
@@ -635,8 +639,8 @@ export function parseReactionList(raw: unknown): Record<string, ReactionSummary[
   )
 }
 
-export function parseMessage(raw: unknown): Message[] {
-  return parseMessages(raw, null, collectToolResults(isRecord(raw) ? [raw] : []))
+export function parseMessage(raw: unknown, sessionKey: string | null = null): Message[] {
+  return parseMessages(raw, null, collectToolResults(isRecord(raw) ? [raw] : []), sessionKey)
 }
 
 export function parseHistory(raw: unknown): Message[] {
@@ -644,7 +648,8 @@ export function parseHistory(raw: unknown): Message[] {
   const results = collectToolResults(projected)
   // Silent control tokens stay in the Message[] so briefing quiet detection can
   // see them; the chat timeline hides them (see timeline.ts).
-  return projected.flatMap((message) => parseMessages(message, null, results))
+  const sessionKey = isRecord(raw) ? str(raw.sessionKey) : null
+  return projected.flatMap((message) => parseMessages(message, null, results, sessionKey))
 }
 
 export function parseSessionMessage(
@@ -658,7 +663,7 @@ export function parseSessionMessage(
   const projected = projectChatHistory(isRecord(raw) ? [raw] : []).filter(isRecord)
   const messages = projected
     .flatMap((message) =>
-      parseMessages(message, str(payload.messageId), collectToolResults([message])),
+      parseMessages(message, str(payload.messageId), collectToolResults([message]), sessionKey),
     )
     .filter(
       (message) =>

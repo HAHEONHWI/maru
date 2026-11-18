@@ -2,9 +2,10 @@ import { mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { assistantMediaUrl, createGatewayMediaCache } from './gateway-media'
+import { createGatewayMediaCache, gatewayMediaUrl } from './gateway-media'
 
 const REF = 'media://inbound/Screenshot 2026-11-18 at 7.33.20 PM---ab12.png'
+const OUTGOING = '/api/chat/media/outgoing/agent%3Atest-box%3Amain/0001/full'
 const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 1, 2, 3, 4])
 
 const dirs: string[] = []
@@ -22,16 +23,20 @@ function image(bytes: Uint8Array = PNG, type = 'image/png') {
   return new Response(bytes, { status: 200, headers: { 'content-type': type } })
 }
 
-describe('assistantMediaUrl', () => {
-  it('turns the Gateway WebSocket URL into its HTTP assistant-media route', () => {
-    expect(assistantMediaUrl('wss://gw.example.com/', REF)).toBe(
+describe('gatewayMediaUrl', () => {
+  it('turns the Gateway WebSocket URL into the HTTP route for a media ref', () => {
+    expect(gatewayMediaUrl('wss://gw.example.com/', REF)).toBe(
       'https://gw.example.com/__openclaw__/assistant-media?source=media%3A%2F%2Finbound%2FScreenshot+2026-11-18+at+7.33.20+PM---ab12.png',
     )
-    expect(assistantMediaUrl('ws://127.0.0.1:18789', 'media://inbound/a.png')).toBe(
+    expect(gatewayMediaUrl('ws://127.0.0.1:18789', 'media://inbound/a.png')).toBe(
       'http://127.0.0.1:18789/__openclaw__/assistant-media?source=media%3A%2F%2Finbound%2Fa.png',
     )
-    expect(assistantMediaUrl('not a url', REF)).toBeNull()
-    expect(assistantMediaUrl('file:///tmp/gw', REF)).toBeNull()
+    expect(gatewayMediaUrl('wss://gw.example.com', OUTGOING)).toBe(
+      `https://gw.example.com${OUTGOING}`,
+    )
+    expect(gatewayMediaUrl('wss://gw.example.com', '/tmp/a.png')).toBeNull()
+    expect(gatewayMediaUrl('not a url', REF)).toBeNull()
+    expect(gatewayMediaUrl('file:///tmp/gw', REF)).toBeNull()
   })
 })
 
@@ -56,7 +61,7 @@ describe('createGatewayMediaCache', () => {
     expect(first.path.endsWith('.png')).toBe(true)
     expect(new Uint8Array(await readFile(first.path))).toEqual(PNG)
     expect(fetch).toHaveBeenCalledWith(
-      assistantMediaUrl('wss://gw.example.com', REF),
+      gatewayMediaUrl('wss://gw.example.com', REF),
       expect.objectContaining({
         headers: { 'CF-Access-Client-Id': 'id', Authorization: 'Bearer test-token' },
         redirect: 'error',
@@ -79,7 +84,7 @@ describe('createGatewayMediaCache', () => {
     expect(fetch).toHaveBeenCalledTimes(1)
   })
 
-  it('refuses non-media refs, missing connections, errors, non-images, and oversize files', async () => {
+  it('refuses non-media refs, missing connections, errors, and oversize files', async () => {
     const dir = await cacheDir()
     const offline = createGatewayMediaCache({ cacheDir: dir, target: () => null, fetch: vi.fn() })
     await expect(offline.resolve('/etc/passwd')).resolves.toEqual({
@@ -104,15 +109,27 @@ describe('createGatewayMediaCache', () => {
       ok: false,
       error: 'The Gateway answered 401.',
     })
-    await expect(answer(image(PNG, 'text/html'))).resolves.toEqual({
-      ok: false,
-      error: 'The Gateway did not send an image.',
-    })
     await expect(answer(image(new Uint8Array(64)), 32)).resolves.toEqual({
       ok: false,
-      error: 'Image is too large to preview.',
+      error: 'The file is too large.',
     })
     expect(await readdir(dir).catch(() => [])).toEqual([])
+  })
+
+  it('caches any file type and names it so the system opens it with the right app', async () => {
+    const cache = createGatewayMediaCache({
+      cacheDir: await cacheDir(),
+      target: () => ({ url: 'wss://gw.example.com', bearer: 't' }),
+      fetch: async (url) =>
+        url.includes('outgoing') ? image(PNG, 'image/png') : image(PNG, 'application/pdf'),
+    })
+    const pdf = await cache.resolve(
+      '/__openclaw__/assistant-media?source=notes%2Freport.pdf&sessionKey=agent%3Atest-box%3Amain',
+    )
+    const outgoing = await cache.resolve(OUTGOING)
+    expect(pdf.ok && pdf.path.endsWith('.pdf')).toBe(true)
+    expect(outgoing.ok && outgoing.path.endsWith('.png')).toBe(true)
+    await expect(cache.resolve(OUTGOING)).resolves.toEqual(outgoing)
   })
 
   it('prunes the oldest cached files past the cache limit', async () => {

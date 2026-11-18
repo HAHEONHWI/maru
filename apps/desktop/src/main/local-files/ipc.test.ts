@@ -1,6 +1,6 @@
 import { realpathSync } from 'node:fs'
 import type { IpcMain } from 'electron'
-import { mkdtemp, writeFile } from 'node:fs/promises'
+import { mkdtemp, readFile, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -97,6 +97,61 @@ describe('registerLocalFilesIpc', () => {
       error: 'The Gateway answered 404.',
     })
     expect(gatewayMedia).toHaveBeenCalledTimes(2)
+    stop()
+  })
+
+  it('saves a copy of Gateway media where the user picks', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'maru-local-ipc-'))
+    dirs.push(dir)
+    const cached = join(dir, 'abc.pdf')
+    await writeFile(cached, 'pdf')
+    const target = join(dir, 'report.pdf')
+    const chooseSavePath = vi.fn(async (_name: string) => target as string | null)
+    const { ipc, handlers } = fakeIpc()
+    const stop = registerLocalFilesIpc({
+      ipc,
+      getWindow: () => null,
+      openPath: vi.fn(),
+      showItemInFolder: vi.fn(),
+      chooseSavePath,
+      gatewayMedia: async () => ({ ok: true as const, path: cached }),
+    })
+    const event = { sender: { getType: () => 'window' } }
+    const save = handlers.get(LOCAL_FILE_CHANNELS.save)
+    const ref = '/__openclaw__/assistant-media?source=notes%2Freport.pdf'
+
+    await expect(save?.(event, ref, 'report.pdf')).resolves.toEqual({ ok: true })
+    expect(chooseSavePath).toHaveBeenCalledWith('report.pdf')
+    expect(await readFile(target, 'utf8')).toBe('pdf')
+
+    chooseSavePath.mockResolvedValueOnce(null)
+    await expect(save?.(event, ref, 'report.pdf')).resolves.toEqual({ ok: true })
+    stop()
+  })
+
+  it('fetches bot-sent media through the Gateway instead of reading this disk', async () => {
+    const gatewayMedia = vi.fn(async (_ref: string) => ({
+      ok: false as const,
+      error: 'The Gateway answered 404.',
+    }))
+    const openPath = vi.fn(async (_path: string) => '')
+    const { ipc, handlers } = fakeIpc()
+    const stop = registerLocalFilesIpc({
+      ipc,
+      getWindow: () => null,
+      openPath,
+      showItemInFolder: vi.fn(),
+      gatewayMedia,
+    })
+    const event = { sender: { getType: () => 'window' } }
+    const open = handlers.get(LOCAL_FILE_CHANNELS.open)
+    const outgoing = '/api/chat/media/outgoing/agent%3Atest-box%3Amain/0001/full'
+    const directive = '/__openclaw__/assistant-media?source=%2Fhome%2Ftest%2Fa.png'
+
+    await open?.(event, outgoing)
+    await open?.(event, directive)
+    expect(gatewayMedia.mock.calls.map(([ref]) => ref)).toEqual([outgoing, directive])
+    expect(openPath).not.toHaveBeenCalled()
     stop()
   })
 })
