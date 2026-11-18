@@ -12,6 +12,7 @@ import {
   type WorkspacesSettingsView,
 } from '../../shared/runs'
 import { requestOpenSettings } from '../assistant/settingsNav'
+import { Hint } from '../assistant/ui'
 import { ENGINE_LABEL } from './format'
 import { openSessionInPane } from '../workspace/workspaceStore'
 import { subscribeRunLaunch } from './launchRequests'
@@ -122,9 +123,11 @@ function LocationPicker({
         }}
       >
         {locations.map((location) => (
-          <RadioGroup.Item key={location.id} value={location.id} className="segment">
-            {location.label}
-          </RadioGroup.Item>
+          <Hint key={location.id} label={location.label}>
+            <RadioGroup.Item value={location.id} className="segment">
+              {location.label}
+            </RadioGroup.Item>
+          </Hint>
         ))}
       </RadioGroup.Root>
     </div>

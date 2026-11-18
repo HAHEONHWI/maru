@@ -265,3 +265,132 @@ export function routineAllowsMultipleTimes(name: string, cronExpr: string | null
   const draft = parseCronToDraft(cronExpr)
   return (draft?.times.length ?? 0) > 1
 }
+
+/** Gateway `schedule.kind` of a cron job, as far as Maru edits it. */
+export type RoutineScheduleKind = 'cron' | 'every' | 'at' | 'other'
+
+const MINUTE_MS = 60_000
+const HOUR_MS = 60 * MINUTE_MS
+
+export type IntervalUnit = 'minutes' | 'hours'
+
+export const INTERVAL_UNIT_MS: Record<IntervalUnit, number> = {
+  minutes: MINUTE_MS,
+  hours: HOUR_MS,
+}
+
+/** Which editor a routine gets in Settings → Briefings and the schedule dialog. */
+export type RoutineEditor =
+  | { kind: 'weekly' }
+  | { kind: 'interval'; amount: number; unit: IntervalUnit }
+  | { kind: 'once'; atMs: number | null }
+  | { kind: 'readonly'; reason: string }
+
+export type RoutineEditorInput = {
+  name: string
+  cronExpr: string | null
+  scheduleKind?: RoutineScheduleKind
+  everyMs?: number | null
+  atMs?: number | null
+  system?: boolean
+}
+
+export function intervalFromMs(everyMs: number): { amount: number; unit: IntervalUnit } | null {
+  if (!Number.isInteger(everyMs) || everyMs <= 0 || everyMs % MINUTE_MS !== 0) return null
+  if (everyMs % HOUR_MS === 0) return { amount: everyMs / HOUR_MS, unit: 'hours' }
+  return { amount: everyMs / MINUTE_MS, unit: 'minutes' }
+}
+
+/**
+ * Picks the editor that matches how the Gateway schedules the job. Weekday chips only
+ * fit a day-and-time cron; intervals and one-shot jobs get their own field, and system
+ * jobs or triggers Maru cannot express stay read-only so a save never rewrites them.
+ */
+export function routineEditorFor(routine: RoutineEditorInput): RoutineEditor {
+  if (routine.system) {
+    return {
+      kind: 'readonly',
+      reason: 'System job managed by OpenClaw. Change it in the Gateway config.',
+    }
+  }
+  const kind = routine.scheduleKind ?? (routine.cronExpr ? 'cron' : 'other')
+  if (kind === 'cron') {
+    if (routine.cronExpr && parseCronToDraft(routine.cronExpr)) return { kind: 'weekly' }
+    return {
+      kind: 'readonly',
+      reason: routine.cronExpr
+        ? `Custom cron expression (${routine.cronExpr}). Edit it on the Gateway.`
+        : 'This cron job has no expression Maru can read.',
+    }
+  }
+  if (kind === 'every') {
+    const interval = intervalFromMs(routine.everyMs ?? 0)
+    if (interval) return { kind: 'interval', ...interval }
+    return {
+      kind: 'readonly',
+      reason: 'This interval is shorter than a minute or uneven. Edit it on the Gateway.',
+    }
+  }
+  if (kind === 'at') return { kind: 'once', atMs: routine.atMs ?? null }
+  return {
+    kind: 'readonly',
+    reason: 'This routine runs on a trigger, not a clock. Edit it on the Gateway.',
+  }
+}
+
+export function describeEvery(everyMs: number): string {
+  if (everyMs % HOUR_MS === 0) {
+    const hours = everyMs / HOUR_MS
+    return hours === 1 ? 'Every hour' : `Every ${hours} hours`
+  }
+  if (everyMs % MINUTE_MS === 0) {
+    const minutes = everyMs / MINUTE_MS
+    return minutes === 1 ? 'Every minute' : `Every ${minutes} minutes`
+  }
+  if (everyMs % 1000 === 0) {
+    const seconds = everyMs / 1000
+    return seconds === 1 ? 'Every second' : `Every ${seconds} seconds`
+  }
+  return `Every ${everyMs} ms`
+}
+
+export function describeOnce(atMs: number): string {
+  return `Once at ${new Intl.DateTimeFormat('en-US', {
+    dateStyle: 'medium',
+    timeStyle: 'short',
+  }).format(atMs)}`
+}
+
+/** Longest interval the editor offers: one week. */
+const INTERVAL_MAX_MS = 7 * 24 * HOUR_MS
+
+export type BuildScheduleResult<T> =
+  { ok: true; value: T; schedule: string } | { ok: false; error: string }
+
+export function buildInterval(amount: number, unit: IntervalUnit): BuildScheduleResult<number> {
+  if (!Number.isInteger(amount) || amount < 1) {
+    return { ok: false, error: 'Enter a whole number of minutes or hours, 1 or more.' }
+  }
+  const everyMs = amount * INTERVAL_UNIT_MS[unit]
+  if (everyMs > INTERVAL_MAX_MS) return { ok: false, error: 'Pick an interval of a week or less.' }
+  return { ok: true, value: everyMs, schedule: describeEvery(everyMs) }
+}
+
+export function buildOnce(atMs: number | null, now: number): BuildScheduleResult<number> {
+  if (atMs === null || !Number.isFinite(atMs)) return { ok: false, error: 'Pick a date and time.' }
+  if (atMs <= now) return { ok: false, error: 'Pick a time in the future.' }
+  return { ok: true, value: atMs, schedule: describeOnce(atMs) }
+}
+
+/** `YYYY-MM-DDTHH:mm` in local time, the value format of `<input type="datetime-local">`. */
+export function localDateTimeValue(ms: number): string {
+  const date = new Date(ms)
+  const pad = (value: number) => String(value).padStart(2, '0')
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`
+}
+
+export function parseLocalDateTime(value: string): number | null {
+  if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(value)) return null
+  const ms = new Date(value).getTime()
+  return Number.isFinite(ms) ? ms : null
+}

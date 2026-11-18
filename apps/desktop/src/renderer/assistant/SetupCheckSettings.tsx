@@ -147,7 +147,7 @@ function LocationCard({
 }) {
   return (
     <section aria-label={location.label}>
-      <h4 className="settings-group-title">{location.label}</h4>
+      <h4 className="settings-group-title setup-location-title">{location.label}</h4>
       <div className="settings-card">
         {location.probe.problem ? (
           <p className="runs-error setup-tool-problem" role="alert">

@@ -98,7 +98,7 @@ Activity 탭의 Upcoming routines는 Gateway cron을 그대로 보여 주고 조
 |---|---|---|
 | 목록 | `cron.list` (`includeDisabled: true`) | 이름, 사람 말 일정, 다음 실행(또는 Paused), 마지막 상태 |
 | 켜기/끄기 | `cron.update` `{ id, patch: { enabled } }` (`operator.admin`) | Radix Switch. 낙관적 반영, 실패 시 되돌리고 정확한 거부 사유 표시 |
-| 일정 편집 | `cron.update` `{ id, patch: { schedule: { kind: "cron", expr, tz: "Asia/Seoul" } } }` (`operator.admin`) | Edit → 요일 칩 + 시각 입력(알림형 루틴은 시각 여러 개). 검증 후 저장, 낙관적 반영, 실패 시 되돌림 |
+| 일정 편집 | `cron.update` `{ id, patch: { schedule } }` (`operator.admin`). 일정 종류를 그대로 지켜요: `{ kind: "cron", expr, tz: "Asia/Seoul" }`, `{ kind: "every", everyMs }`, `{ kind: "at", at }` | 편집기는 일정 종류를 따라가요. 요일·시각 cron → 요일 칩 + 시각 입력(알림형 루틴은 시각 여러 개), `every` → 간격(분/시간), `at` → 날짜·시각(미래만). 하트비트 같은 시스템 작업, Maru가 표현할 수 없는 cron, 이벤트 트리거는 읽기 전용(이유만 보이고 저장·Edit 없음). 검증 후 저장, 낙관적 반영, 실패 시 되돌림 |
 | 지금 실행 | `cron.run` `{ id, mode: "force" }` (`operator.admin`) | Run now → 확인 Dialog → 실행 |
 | 마지막 세션 | job `sessionKey`, 없으면 `cron.runs` | 행 이름 클릭 → M1은 해당 cron/briefing 세션, M2(스펙 0018)는 담당 봇의 Briefings 탭으로 이동 |
 

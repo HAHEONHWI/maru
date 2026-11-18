@@ -240,7 +240,7 @@ html:lang(ko)
   border-radius: var(--radius-full);
   color: var(--text);
   font-weight: var(--weight-semibold);
-  line-height: 1;
+  line-height: var(--leading-tight);
   user-select: none;
   overflow: hidden;
 }
@@ -348,7 +348,7 @@ html:lang(ko)
   font-size: var(--text-xs);
   font-weight: var(--weight-semibold);
   font-variant-numeric: tabular-nums;
-  line-height: 1;
+  line-height: var(--leading-tight);
 }
 
 .kbd {
@@ -372,6 +372,13 @@ html:lang(ko)
   border-radius: var(--radius-lg);
   background: var(--surface-dropdown);
   box-shadow: var(--shadow-md);
+}
+
+/* A menu opened inside a modal (Settings, dialogs) is portaled after its scrim.
+   Radix copies this z-index onto the popper wrapper, so the menu sits above the
+   scrim instead of behind it. */
+.scrim ~ [data-radix-popper-content-wrapper] > .menu {
+  z-index: calc(var(--z-overlay) + 1);
 }
 
 .menu[data-width='trigger'] {
@@ -3550,6 +3557,39 @@ html:lang(ko)
   overflow-y: auto;
 }
 
+/* Small windows and 200% zoom: the section list becomes a scrolling strip above the page. */
+@media (max-width: 760px) {
+  .modal-tabs {
+    flex-direction: column;
+  }
+
+  .modal-nav {
+    width: auto;
+    padding: var(--space-2) var(--space-3);
+    border-right: 0;
+    border-bottom: var(--hairline) solid var(--border);
+  }
+
+  .modal-nav-title {
+    padding: var(--space-1) var(--space-2) 0;
+  }
+
+  .modal-nav-list {
+    flex-direction: row;
+    padding: var(--focus-ring-clearance);
+    overflow-x: auto;
+  }
+
+  .modal-nav-item {
+    width: auto;
+    flex-shrink: 0;
+  }
+
+  .modal-body {
+    padding: var(--space-2) var(--space-4) var(--space-4);
+  }
+}
+
 .modal-header {
   display: flex;
   align-items: center;
@@ -3890,6 +3930,29 @@ html:lang(ko)
   background: var(--hover);
 }
 
+.schedule-interval {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.schedule-field-label {
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+}
+
+.text-input.schedule-interval-amount {
+  width: var(--hex-input-width);
+  text-align: right;
+}
+
+.text-input.schedule-once-input {
+  width: auto;
+  max-width: 100%;
+  font-family: var(--font-sans);
+}
+
 .schedule-tz {
   margin: 0;
   color: var(--text-weak);
@@ -3942,6 +4005,8 @@ html:lang(ko)
 }
 
 .settings-card {
+  /* Rows lay out against the card's own width, so a narrow window or 200% zoom stacks them. */
+  container-type: inline-size;
   border-radius: var(--radius-card);
   background: var(--surface);
   box-shadow:
@@ -3976,11 +4041,6 @@ html:lang(ko)
   gap: var(--space-4);
 }
 
-.memory-settings-tabs {
-  flex-wrap: wrap;
-  margin-bottom: var(--space-3);
-}
-
 .memory-settings-panel {
   display: flex;
   flex-direction: column;
@@ -3994,6 +4054,11 @@ html:lang(ko)
   display: flex;
   flex-direction: column;
   gap: var(--space-2);
+}
+
+.memory-settings-item-text {
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .memory-settings-item {
@@ -4068,6 +4133,7 @@ html:lang(ko)
   flex: 0 1 var(--settings-control-width);
   justify-content: flex-end;
   width: var(--settings-control-width);
+  min-width: 0;
   max-width: 100%;
   margin-left: auto;
 }
@@ -4075,11 +4141,73 @@ html:lang(ko)
 .settings-row-control > .segmented {
   display: flex;
   width: 100%;
+  min-width: 0;
 }
 
+/* Segments share the column; a long label truncates and its tooltip has the full name. */
 .settings-row-control > .segmented > .segment {
-  flex: 1;
+  flex: 1 1 0;
+  min-width: 0;
+  overflow: hidden;
   text-align: center;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.settings-row-control > .control-chip {
+  max-width: 100%;
+}
+
+/* Buttons that belong to one row (Refresh / Export / Delete all) wrap as a group. */
+.settings-row-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+/* Status and notes inside a card line up with the row text. */
+.settings-card-note {
+  margin: 0;
+  padding: 0 var(--space-4) var(--space-3);
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+  overflow-wrap: anywhere;
+}
+
+.settings-row-label,
+.settings-row-description {
+  overflow-wrap: anywhere;
+}
+
+/* Narrow cards: the control drops under its label and takes the full width. */
+@container (max-width: 520px) {
+  .settings-row {
+    flex-wrap: wrap;
+    align-items: stretch;
+    gap: var(--space-2);
+  }
+
+  .settings-row-text {
+    flex-basis: 100%;
+  }
+
+  .settings-row-control {
+    flex: 1 1 100%;
+    justify-content: flex-start;
+    width: auto;
+    margin-left: 0;
+  }
+
+  .settings-row-actions {
+    justify-content: flex-start;
+  }
+
+  /* The quiet select pill keeps its hover padding but lines its text up with the label. */
+  .settings-row-control > .control-chip {
+    margin-left: calc(-1 * var(--space-2));
+  }
 }
 
 .segmented {
@@ -4648,7 +4776,7 @@ html[data-accent-ink='dark'] .send-button:not([data-variant='stop']):not(:disabl
   display: flex;
   flex-direction: column;
   gap: var(--space-3);
-  padding: 0 var(--space-4) var(--space-4);
+  padding: var(--space-4);
 }
 
 .setup-tool-row {
@@ -4656,7 +4784,7 @@ html[data-accent-ink='dark'] .send-button:not([data-variant='stop']):not(:disabl
   flex-wrap: wrap;
   align-items: flex-start;
   justify-content: space-between;
-  gap: var(--space-3);
+  gap: var(--space-2) var(--space-3);
   padding-top: var(--space-3);
   border-top: var(--hairline) solid var(--border);
 }
@@ -4674,16 +4802,32 @@ html[data-accent-ink='dark'] .send-button:not([data-variant='stop']):not(:disabl
   gap: var(--space-2);
 }
 
+/* Same height as the action buttons, so name, badges, and Copy command share one line. */
 .setup-tool-title {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: var(--space-2);
+  gap: var(--space-1-5);
+  min-height: var(--size-control-sm);
+}
+
+.setup-tool-title > .settings-row-label {
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .setup-tool-badge {
-  font-size: var(--text-2xs);
+  display: inline-flex;
+  align-items: center;
+  height: var(--size-badge);
+  padding: 0 var(--space-1-5);
+  border-radius: var(--radius-full);
+  background: color-mix(in srgb, currentColor 12%, transparent);
   color: var(--text-muted);
+  font-size: var(--text-2xs);
+  font-weight: var(--weight-medium);
+  line-height: var(--leading-tight);
+  white-space: nowrap;
 }
 
 .setup-tool-badge[data-level='required'] {
@@ -4714,8 +4858,14 @@ html[data-accent-ink='dark'] .send-button:not([data-variant='stop']):not(:disabl
 .setup-tool-actions {
   display: flex;
   flex-wrap: wrap;
+  align-items: center;
   gap: var(--space-2);
   justify-content: flex-end;
+  min-height: var(--size-control-sm);
+}
+
+.setup-tool-actions > .runs-button {
+  white-space: nowrap;
 }
 
 .setup-check-footer {
@@ -4727,6 +4877,11 @@ html[data-accent-ink='dark'] .send-button:not([data-variant='stop']):not(:disabl
 .setup-tool-problem {
   margin: 0;
   padding: var(--space-4);
+  overflow-wrap: anywhere;
+}
+
+.setup-location-title {
+  overflow-wrap: anywhere;
 }
 
 /* Optimistic mutation pending + calm toasts (spec 0023) */

@@ -1,5 +1,13 @@
 /** Turns a Gateway cron job `schedule` object into a short English phrase. */
 
+import type { RoutineScheduleInput } from '../../shared/assistant'
+import {
+  buildCronFromDraft,
+  DEFAULT_ROUTINE_TZ,
+  describeEvery,
+  describeOnce,
+} from '../../shared/routine-schedule'
+
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
@@ -93,29 +101,10 @@ function formatCronExpr(expr: string, tz: string | null): string {
   return tz ? `${base} (${tz})` : base
 }
 
-function formatEvery(everyMs: number): string {
-  if (everyMs % 3_600_000 === 0) {
-    const hours = everyMs / 3_600_000
-    return hours === 1 ? 'Every hour' : `Every ${hours} hours`
-  }
-  if (everyMs % 60_000 === 0) {
-    const minutes = everyMs / 60_000
-    return minutes === 1 ? 'Every minute' : `Every ${minutes} minutes`
-  }
-  if (everyMs % 1000 === 0) {
-    const seconds = everyMs / 1000
-    return seconds === 1 ? 'Every second' : `Every ${seconds} seconds`
-  }
-  return `Every ${everyMs} ms`
-}
-
 function formatAt(at: string): string {
   const ms = Date.parse(at)
   if (!Number.isFinite(ms)) return `Once at ${at}`
-  return `Once at ${new Intl.DateTimeFormat('en-US', {
-    dateStyle: 'medium',
-    timeStyle: 'short',
-  }).format(ms)}`
+  return describeOnce(ms)
 }
 
 export function formatSchedule(raw: unknown): string {
@@ -127,7 +116,7 @@ export function formatSchedule(raw: unknown): string {
   }
   if (kind === 'every') {
     const everyMs = num(raw.everyMs)
-    return everyMs !== null && everyMs > 0 ? formatEvery(everyMs) : 'Repeating schedule'
+    return everyMs !== null && everyMs > 0 ? describeEvery(everyMs) : 'Repeating schedule'
   }
   if (kind === 'at') {
     const at = str(raw.at)
@@ -146,4 +135,47 @@ export function formatSchedule(raw: unknown): string {
     return command ? `Streaming ${command}` : 'Streaming trigger'
   }
   return kind ? `${kind} schedule` : 'Custom schedule'
+}
+
+/** Validates a renderer schedule: a weekly cron (days + times), an interval, or a one-shot time. */
+export function parseRoutineScheduleInput(raw: unknown): RoutineScheduleInput | null {
+  if (typeof raw !== 'object' || raw === null) return null
+  const value = raw as Record<string, unknown>
+  const finite = (input: unknown): input is number =>
+    typeof input === 'number' && Number.isFinite(input)
+  if (value.kind === 'every') {
+    return finite(value.everyMs) && value.everyMs > 0
+      ? { kind: 'every', everyMs: value.everyMs }
+      : null
+  }
+  if (value.kind === 'at') return finite(value.atMs) ? { kind: 'at', atMs: value.atMs } : null
+  if (value.kind !== undefined && value.kind !== 'cron') return null
+  if (!Array.isArray(value.days) || !Array.isArray(value.times)) return null
+  const days = value.days.filter((day): day is number => typeof day === 'number')
+  const times = value.times.flatMap((time): { hour: number; minute: number }[] => {
+    if (typeof time !== 'object' || time === null) return []
+    const row = time as Record<string, unknown>
+    if (typeof row.hour !== 'number' || typeof row.minute !== 'number') return []
+    return [{ hour: row.hour, minute: row.minute }]
+  })
+  return { days, times }
+}
+
+export type RoutineSchedulePatch =
+  { ok: true; schedule: Record<string, unknown> } | { ok: false; error: string }
+
+/** The `cron.update` schedule object for an edited routine (`every` / `at` / weekly `cron`). */
+export function routineSchedulePatch(input: RoutineScheduleInput): RoutineSchedulePatch {
+  if (input.kind === 'every') {
+    if (!Number.isInteger(input.everyMs) || input.everyMs < 60_000) {
+      return { ok: false, error: 'Pick an interval of at least one minute.' }
+    }
+    return { ok: true, schedule: { kind: 'every', everyMs: input.everyMs } }
+  }
+  if (input.kind === 'at') {
+    return { ok: true, schedule: { kind: 'at', at: new Date(input.atMs).toISOString() } }
+  }
+  const built = buildCronFromDraft({ days: input.days, times: input.times, tz: DEFAULT_ROUTINE_TZ })
+  if (!built.ok) return { ok: false, error: built.error }
+  return { ok: true, schedule: { kind: 'cron', expr: built.expr, tz: built.tz } }
 }

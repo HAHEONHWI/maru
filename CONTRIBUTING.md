@@ -60,8 +60,8 @@ produces Stable `X.Y.Z` tags. Opt-in feeds use SemVer prerelease labels:
 | Channel | Version | Feed | Workflow |
 |---|---|---|---|
 | Stable | `X.Y.Z` | `desktop/latest` | `desktop-build` on a release tag |
-| Beta | `<next-minor>-beta.N` | `desktop/beta` | `desktop-beta-build` (manual dispatch) |
-| Nightly | `<next-minor>-nightly.N` | `desktop/nightly` (+ `desktop/dev` mirror) | `desktop-dev-build` (manual dispatch) |
+| Beta | `<base>-beta.N` (base: next minor, or next patch once Stable shipped it) | `desktop/beta` | `desktop-beta-build` (manual dispatch) |
+| Nightly | `<base>-nightly.N` (base: next minor, or next patch once Beta or Stable shipped it; macOS only unless `linux=true`) | `desktop/nightly` (+ `desktop/dev` mirror) | `desktop-dev-build` (manual dispatch) |
 
 At the same base version, SemVer orders `X.Y.Z-beta.N` < `X.Y.Z-nightly.M` <
 `X.Y.Z`. The in-app updater keeps `allowDowngrade=false`, so Beta/Nightly never

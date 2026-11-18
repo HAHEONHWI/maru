@@ -281,7 +281,7 @@ async function openWorker(title: RegExp) {
 }
 
 describe('Workers in the chat', () => {
-  it("lists the bot's Workers once above the composer, running first, routines left out", async () => {
+  it("lists the bot's running Workers above the composer, finishes folded, routines left out", async () => {
     const { conversation, workers } = await renderApp()
     expect(within(dock()).getByRole('button', { name: /Workers\s*1 running/ })).toBeTruthy()
     const rows = within(within(dock()).getByRole('list', { name: 'Workers' })).getAllByRole(
@@ -289,8 +289,8 @@ describe('Workers in the chat', () => {
     )
     expect(rows.map((row) => row.textContent)).toEqual([
       expect.stringMatching(/^Fix login testall 12 tests passClaude Code · \d+s$/),
-      expect.stringMatching(/^ResearchDoneSubagent · Opus 5.5 · \d+s$/),
     ])
+    expect(within(dock()).getByRole('button', { name: '1 Worker finished' })).toBeTruthy()
     expect(screen.queryByText('heartbeat-chief')).toBeNull()
     expect(conversation.querySelectorAll('.worker-row')).toHaveLength(0)
     expect(screen.queryByText(/Running \d|Ran \d/)).toBeNull()
@@ -301,6 +301,36 @@ describe('Workers in the chat', () => {
 
     fireEvent.click(within(dock()).getByRole('button', { name: 'Dismiss' }))
     expect(screen.queryByRole('region', { name: 'Workers in this chat' })).toBeNull()
+  })
+
+  it('keeps a finished Worker out of the running rows so the header counts them', async () => {
+    const closed = {
+      ...fixWorker,
+      id: 'closed-pane',
+      title: 'Closing a pane keeps Worker pane + draft',
+      status: 'done' as const,
+      progress: 'tmux window closed',
+    }
+    const second = { ...fixWorker, id: 'second', title: 'Second fix' }
+    const { workers } = await renderApp([fixWorker, second, closed])
+    expect(within(dock()).getByRole('button', { name: /Workers\s*2 running/ })).toBeTruthy()
+    const rows = within(within(dock()).getByRole('list', { name: 'Workers' })).getAllByRole(
+      'button',
+    )
+    expect(rows).toHaveLength(2)
+    expect(rows.some((row) => row.textContent?.includes('Closing a pane'))).toBe(false)
+    expect(within(dock()).getByRole('button', { name: '1 Worker finished' })).toBeTruthy()
+
+    fireEvent.click(within(dock()).getByRole('button', { name: 'Dismiss' }))
+    expect(within(dock()).queryByRole('button', { name: /finished/ })).toBeNull()
+    expect(within(dock()).getByRole('button', { name: /Workers\s*2 running/ })).toBeTruthy()
+
+    workers.update('chief', [fixWorker, { ...second, progress: 'tmux window closed' }, closed])
+    expect(within(dock()).getByRole('button', { name: /Workers\s*1 running/ })).toBeTruthy()
+    expect(
+      within(within(dock()).getByRole('list', { name: 'Workers' })).getAllByRole('button'),
+    ).toHaveLength(1)
+    expect(within(dock()).getByRole('button', { name: '1 Worker finished' })).toBeTruthy()
   })
 
   it('opens the Workers pane from the finished summary and does not show it again', async () => {
@@ -488,7 +518,9 @@ describe('Workers pane', () => {
 
   it("reads a subagent Worker's conversation from its session", async () => {
     const { api } = await renderApp()
-    const opened = await openWorker(/^Research/)
+    fireEvent.click(within(dock()).getByRole('button', { name: '1 Worker finished' }))
+    fireEvent.click(within(pane()).getByRole('button', { name: /^Research/ }))
+    const opened = pane()
     const log = await within(opened).findByRole('log', { name: 'Research conversation' })
     expect(within(log).getByText('Find three sources.')).toBeTruthy()
     expect(within(log).getByText('Here are three sources.')).toBeTruthy()

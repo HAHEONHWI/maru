@@ -2,7 +2,6 @@ import { useCallback, useEffect, useState } from 'react'
 import {
   parseWorkspacesSettings,
   type RemoteSettings,
-  type SshProblem,
   type WorkspaceCandidate,
 } from '../../shared/runs'
 import { refreshRuns } from './useRuns'
@@ -27,26 +26,7 @@ function writeDismissed(hosts: readonly string[]) {
   }
 }
 
-/** How to fix each ssh failure, in the user's own terminal. Maru never asks for secrets. */
-export function sshFixHint(problem: SshProblem, host: string): string {
-  switch (problem) {
-    case 'no-key':
-      return 'Load a key into your ssh agent (ssh-add) or set IdentityFile for this host in ~/.ssh/config. Maru never asks for or stores a password.'
-    case 'host-key-unknown':
-      return `Run ssh ${host} once in a terminal and accept its host key, then test again.`
-    case 'host-key-changed':
-      return 'Make sure the machine is the one you expect, then update ~/.ssh/known_hosts.'
-    case 'unknown-host':
-      return 'Use a name this computer can resolve, or a Host alias from ~/.ssh/config.'
-    case 'unreachable':
-    case 'timeout':
-      return 'Check that the machine is on, sshd runs there, and this computer can reach it (VPN, firewall).'
-    case 'no-ssh':
-      return 'Install the OpenSSH client on this computer.'
-    case 'other':
-      return `Try ssh ${host} in a terminal to see what it needs.`
-  }
-}
+export { sshFixHint } from '../../shared/runs'
 
 /** Appends one ssh location to the saved settings, as Settings → Workspaces would. */
 export async function addSshLocation(remote: RemoteSettings): Promise<string | null> {
