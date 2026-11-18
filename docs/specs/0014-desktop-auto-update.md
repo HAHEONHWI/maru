@@ -115,7 +115,7 @@ Beta (`desktop-beta-build`):
 - Never writes `desktop/latest/` or `desktop/nightly/`
 - Manual `workflow_dispatch` only (main or a release branch ref)
 
-`scripts/publish-desktop-r2.sh <tag> <mac|linux> [latest|nightly|beta|dev]`
+`scripts/publish-desktop-r2.sh <tag> <mac|linux> [latest|nightly|beta]`
 selects the feed prefix (`latest` default). `nightly` also mirrors to `dev`.
 
 ### Main process

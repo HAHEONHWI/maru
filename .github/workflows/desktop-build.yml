@@ -20,7 +20,6 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       runs_on: ${{ steps.pick.outputs.runs_on }}
-      runner_kind: ${{ steps.pick.outputs.runner_kind }}
     steps:
       - uses: actions/checkout@v7
       - name: Probe self-hosted mac runner

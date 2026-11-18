@@ -16,7 +16,7 @@ import { Icon } from '../assistant/icons'
 import { selectCurrentAgent, selectTranscript } from '../assistant/store'
 import { IconButton } from '../assistant/ui'
 import { locationLabel, STATE_LABEL } from '../runs/format'
-import { EngineBadge, LocationBadge, RunStateDot } from '../runs/RunsSection'
+import { LocationBadge } from '../runs/RunsSection'
 import { TerminalPlaceDialog } from '../runs/LaunchDialogs'
 import { openNewTerminal } from '../runs/newTerminal'
 import { ConfirmAction, SessionTerminal, type SessionPaneApi } from '../runs/SessionTerminal'
@@ -457,29 +457,18 @@ function SessionPaneBody({
           <SessionTerminal
             sessionKey={sessionKey}
             kind="term"
-            variant="pane"
             activity={activity}
             label={`Terminal ${name}`}
             screenLabel={`Shell in terminal ${name}`}
-            title={null}
             onPaneApi={onPaneApi}
           />
         ) : (
           <SessionTerminal
             sessionKey={sessionKey}
             kind="run"
-            variant="pane"
             activity={activity}
             label={`Run ${name}`}
             screenLabel={`Terminal for run ${name}`}
-            watchingNote="Watching. Keys and paste do not reach the run until you take control."
-            title={
-              <>
-                {run && <RunStateDot state={run.state} />}
-                <span className="runs-terminal-name">{name}</span>
-                {run && <EngineBadge engine={run.engine} />}
-              </>
-            }
             onPaneApi={onPaneApi}
           />
         )}

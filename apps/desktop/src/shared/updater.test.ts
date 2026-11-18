@@ -5,7 +5,6 @@ import {
   feedUrlForChannel,
   hasActiveAgentWork,
   isBetaBuild,
-  isDevelopmentBuild,
   isNightlyBuild,
   normalizeUpdateChannel,
   parseUpdaterSettings,
@@ -161,7 +160,6 @@ describe('update channel policy', () => {
     expect(isNightlyBuild('0.7.0')).toBe(false)
     expect(isBetaBuild('0.7.0-beta.3')).toBe(true)
     expect(isBetaBuild('0.7.0-nightly.1')).toBe(false)
-    expect(isDevelopmentBuild('0.7.0-nightly.2')).toBe(true)
   })
 })
 

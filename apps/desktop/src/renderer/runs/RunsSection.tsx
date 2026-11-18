@@ -35,7 +35,7 @@ export function LocationBadge({ label }: { label: string }) {
 }
 
 /** Only locations that could not be read, so a healthy setup stays quiet. */
-export function LocationProblems({ locations }: { locations: readonly LocationListing[] }) {
+function LocationProblems({ locations }: { locations: readonly LocationListing[] }) {
   return locations
     .filter((location) => location.problem)
     .map((location) => (
@@ -49,25 +49,18 @@ function RunRow({
   run,
   location,
   now,
-  selected,
   onOpen,
 }: {
   run: LocatedRun
   location: string
   now: number
-  selected: boolean
   onOpen?: (key: SessionKey) => void
 }) {
   const elapsed = runElapsed(run, now)
   const detail = runDetail(run)
   return (
     <li>
-      <button
-        type="button"
-        className="runs-row"
-        aria-current={selected ? 'true' : undefined}
-        onClick={() => onOpen?.(run.key)}
-      >
+      <button type="button" className="runs-row" onClick={() => onOpen?.(run.key)}>
         <span className="runs-row-head">
           <RunStateDot state={run.state} />
           <span className="runs-row-name">{run.name}</span>
@@ -91,24 +84,10 @@ function RunRow({
   )
 }
 
-/** Running runs first, then the rest newest first, as the main process sorted them. */
-function byActivity(runs: readonly LocatedRun[]): LocatedRun[] {
-  return [...runs].sort((a, b) => Number(b.state === 'running') - Number(a.state === 'running'))
-}
-
-export function RunsList({
-  onOpen,
-  selectedKey,
-  limit,
-}: {
-  onOpen?: (key: SessionKey) => void
-  selectedKey?: SessionKey | null
-  limit?: number
-}) {
+function RunsList({ onOpen }: { onOpen?: (key: SessionKey) => void }) {
   const { listing, error } = useRuns()
   const now = useNow(1000)
   const runs = listing?.runs ?? null
-  const shown = runs && (limit === undefined ? runs : byActivity(runs).slice(0, limit))
   const anyProblem = listing?.locations.some((location) => location.problem) ?? false
   return (
     <>
@@ -118,19 +97,18 @@ export function RunsList({
           Could not read the runs. Retrying.
         </p>
       )}
-      {shown === null ? (
+      {runs === null ? (
         <p className="runs-note">Loading runs…</p>
-      ) : shown.length === 0 ? (
+      ) : runs.length === 0 ? (
         !anyProblem && <p className="runs-note">No runs yet.</p>
       ) : (
         <ul className="runs-list">
-          {shown.map((run) => (
+          {runs.map((run) => (
             <RunRow
               key={run.key}
               run={run}
               location={locationLabel(listing?.locations, run.location)}
               now={now}
-              selected={run.key === selectedKey}
               onOpen={onOpen}
             />
           ))}
@@ -140,20 +118,14 @@ export function RunsList({
   )
 }
 
-export function RunsSection({
-  onOpen,
-  selectedKey,
-}: {
-  onOpen?: (key: SessionKey) => void
-  selectedKey?: SessionKey | null
-}) {
+export function RunsSection({ onOpen }: { onOpen?: (key: SessionKey) => void }) {
   const headingId = useId()
   return (
     <section className="runs-section" aria-labelledby={headingId}>
       <h2 id={headingId} className="runs-section-title">
         Runs
       </h2>
-      <RunsList onOpen={onOpen} selectedKey={selectedKey} />
+      <RunsList onOpen={onOpen} />
     </section>
   )
 }

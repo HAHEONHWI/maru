@@ -27,10 +27,6 @@ vi.mock('./context', async () => {
 
 vi.mock('./store', () => ({
   selectCurrentAgent: () => null,
-  selectAgentSessions: () => [],
-  selectBriefingSessions: () => [],
-  isSessionUnread: () => false,
-  openSessionKey: () => null,
 }))
 
 vi.mock('./agentAppearance', () => ({

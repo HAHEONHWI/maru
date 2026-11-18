@@ -1,13 +1,7 @@
 import { isBriefingSession, type Message, type Routine, type Session } from '../../shared/assistant'
 import { buildBriefingFeed, type BriefingFeedItem, type BriefingRun } from './briefingFeed'
 import type { SystemEvent } from './sysEvents'
-import {
-  buildTimeline,
-  formatStamp,
-  type Delivery,
-  type TimelineEntry,
-  type TimelineItem,
-} from './timeline'
+import { formatStamp, type Delivery, type TimelineEntry, type TimelineItem } from './timeline'
 
 /** Local Maru-side system event merged into a bot's conversation (spec 0018 phase 2). */
 export type LocalSystemEvent = {
@@ -18,8 +12,6 @@ export type LocalSystemEvent = {
 }
 
 export type ConversationItem = TimelineItem | BriefingFeedItem
-
-type Stampable = { at: number; key: string }
 
 function itemTimestamp(item: ConversationItem): number | null {
   switch (item.kind) {
@@ -220,18 +212,6 @@ export function filterRoutinesOnly(items: readonly ConversationItem[]): Conversa
   return result
 }
 
-export function buildMainTimeline(input: {
-  entries: TimelineEntry[]
-  firstUnreadId: string | null
-  runs: Parameters<typeof buildTimeline>[0]['runs']
-  draft: Parameters<typeof buildTimeline>[0]['draft']
-  subagents: Parameters<typeof buildTimeline>[0]['subagents']
-  now: number
-  topicAt?: readonly number[]
-}): TimelineItem[] {
-  return buildTimeline(input)
-}
-
 function sameDay(a: number, b: number): boolean {
   const left = new Date(a)
   const right = new Date(b)
@@ -316,12 +296,4 @@ export function settingsChangeEvent(
     at,
     event: { kind: 'settings', label: notice.label, rawText: notice.rawText },
   }
-}
-
-/** @internal test helper */
-export function stampableKeys(items: readonly ConversationItem[]): Stampable[] {
-  return items.flatMap((item) => {
-    const at = itemTimestamp(item)
-    return at === null ? [] : [{ at, key: item.key }]
-  })
 }
