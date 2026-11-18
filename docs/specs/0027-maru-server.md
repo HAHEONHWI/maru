@@ -1,9 +1,9 @@
 # 0027. Maru Server
 
-- Status: draft (owner decisions 2026-11-18; design for review)
+- Status: draft (owner decisions 2026-11-18, two rounds; design for review)
 - Milestone: cross-cutting (replaces the engine under M1 and M2 features)
 - Issue: #323
-- Related: ADR [0013](../adr/0013-replace-openclaw-with-maru-server.md), [PRODUCT.md](../PRODUCT.md) §4·§5·§7·§10·§12, [POSITIONING.md](../POSITIONING.md), specs [0026](0026-model-fallback-and-failed-turns.md) (fallback chains and failed turns; §2.2 moves them to the server)·[0002](0002-routines-and-briefings.md)·[0003](0003-approvals-and-safety.md)·[0005](0005-background-runs.md)·[0009](0009-composer-controls.md)·[0013](0013-m2-workspace-shell.md)·[0018](0018-agent-first-conversations.md)·[0019](0019-model-accounts.md)·[0020](0020-memory-and-artifacts.md)·[0021](0021-orchestrated-jobs.md)·[0024](0024-notifications-and-unread.md)·[0025](0025-recommended-ssh-workspaces.md)
+- Related: ADR [0013](../adr/0013-replace-openclaw-with-maru-server.md), [PRODUCT.md](../PRODUCT.md) §4·§5·§7·§10·§12, [POSITIONING.md](../POSITIONING.md), specs [0026](0026-model-fallback-and-failed-turns.md) (fallback chains and failed turns; §2.2 moves them to the server)·[0002](0002-routines-and-briefings.md)·[0003](0003-approvals-and-safety.md)·[0005](0005-background-runs.md)·[0009](0009-composer-controls.md)·[0013](0013-m2-workspace-shell.md)·[0018](0018-agent-first-conversations.md)·[0019](0019-model-accounts.md)·[0020](0020-memory-and-artifacts.md)·[0021](0021-orchestrated-jobs.md)·[0023](0023-optimistic-mutations.md)·[0024](0024-notifications-and-unread.md)·[0025](0025-recommended-ssh-workspaces.md); task list for phases 0 and 1: [0027 plan](0027-maru-server-plan.md)
 
 ## Goal
 
@@ -12,9 +12,9 @@ Maru runs on its own server, **Maru Server**, with a `maru` CLI. OpenClaw is rem
 Design rules for everything below:
 
 1. **One owner per fact.** A reply, a Worker, a routine, an unread count, or a group exists once, on the server. Clients render; they do not reconstruct.
-2. **Maru owns the bot's loop; agent CLIs are Worker engines.** A bot's turn runs in Maru's own agent loop against model providers, by subscription or API key, with an ordered fallback. Claude Code, Codex, Cursor, and other agent CLIs run as Workers on any registered device.
+2. **Maru owns the bot's loop; agent CLIs are Worker engines.** A bot's turn runs in Maru's own agent loop against model providers, with an ordered fallback. An API key calls the provider directly; a subscription is reached through the vendor's own agent CLI, used as a model (§2.2). The same agent CLIs (Claude Code, Codex, Cursor, and others) run as Workers on any registered device.
 3. **A turn never ends silently.** Every turn ends with a visible reply or a visible error that can be retried (§2.2, spec 0026).
-4. **Every setting is a typed server method.** Settings in the app and the `maru` CLI, used by a person or by the orchestrator bot, call the same methods. No setting exists only in a file.
+4. **Every setting is a typed server method.** Settings in the app and the `maru` CLI, used by a person or by the orchestrator bot, call the same methods. No setting exists only in a file. Per-device preferences (layout, notification sound and mute, pinned and hidden bots, drafts) are not settings and stay on the device.
 5. **Small and boring.** One process per device, one SQLite file, plain files for what people edit, tmux for long-running work. Every dependency is justified in §2.11, and §7 records what larger systems cost.
 6. **Nothing is lost.** Import reads the OpenClaw data read-only and keeps the original lines.
 
@@ -64,7 +64,7 @@ A KEEP means the user-visible feature stays. It does not mean the mechanism is c
 
 | # | OpenClaw capability | Used in | User-visible feature | Verdict and reason |
 | --- | --- | --- | --- | --- |
-| 25 | Agents CRUD (`agents.list` / `create` / `delete`) | `D/main/assistant/service.ts` | Roster, New bot, Delete bot | **KEEP.** |
+| 25 | Agents CRUD (`agents.list` / `create` / `delete`) | `D/main/assistant/service.ts` | Roster, New bot, Delete bot | **KEEP.** The bot's appearance (avatar, colour, role title; spec 0010), kept per device today, moves to the bot row so every device shows the same bot. |
 | 26 | Bootstrap files written on create (`IDENTITY.md`, `AGENTS.md` through `agents.files.set`) | `D/main/assistant/service.ts` | A new bot's name and instructions | **KEEP** as a `bots` row plus one instructions file (§3). |
 | 27 | Workspace file access (`agents.files.*` allowlist, read-only `agents.workspace.*`, `sessions.files.*` compare-and-swap) | `D/main/assistant/memory.ts`, `jobs.ts` | Memory editor, bot info work files | **KEEP** as plain list / read / write / delete inside the bot folder. Closes spec 0020 gaps 1–3. |
 | 28 | Memory files (`USER.md`, `MEMORY.md`, dated journals) and the desktop cleanup timer | `D/main/assistant/memory.ts`, `memory-cleanup-runner.ts`, `D/shared/memory*.ts` | Settings → Memory (spec 0020) | **KEEP.** Layout becomes spec 0020's target layout; cleanup becomes a server job that runs with the app closed. |
@@ -80,12 +80,12 @@ A KEEP means the user-visible feature stays. It does not mean the mechanism is c
 | # | OpenClaw capability | Used in | User-visible feature | Verdict and reason |
 | --- | --- | --- | --- | --- |
 | 35 | Subagents (`sessions_spawn` children, `spawnedBy` rows, `sessions.send` / `sessions.abort`) | `D/main/assistant/state.ts`, `jobs.ts`, `packages/maru-jobs/src/merge.ts` | Workers of kind subagent | **KEEP** as Workers the server starts itself. |
-| 36 | Worker records as workspace files with a control inbox, merged with native sources | `D/main/assistant/jobs.ts`, `packages/maru-jobs`, `skills/maru-jobs/scripts/job.mjs` | Worker dock, pane, steer / stop (spec 0021) | **KEEP** the feature. **DROP** file records, the inbox, polling, and the merge: Workers are rows with events. Closes spec 0021 gaps 1–3, 6, 8. |
+| 36 | Worker records as workspace files with a control inbox, merged with native sources | `D/main/assistant/jobs.ts`, `packages/maru-jobs`, `skills/maru-jobs/scripts/job.mjs` | Worker dock, pane, steer / stop / re-run / take control (spec 0021) | **KEEP** the feature. **DROP** file records, the inbox, polling, and the merge: Workers are rows with events. Closes spec 0021 gaps 1–3, 6, 8. |
 | 37 | Launcher and its supervisor (tmux `maru-jobs`, `systemd-run`, reconcile from heartbeat or cron) | `skills/maru-jobs/scripts/launch.mjs`, `transcript.mjs` | Local agent Workers | **KEEP**, inside the server. The server is the supervisor, so the detached unit and `reconcile` go away. |
 | 38 | Cloud and CI adapters | `skills/maru-jobs/adapters/` | Cursor Cloud and GitHub Workers | **KEEP**, rewired to `maru worker` commands. |
 | 39 | Run finished → message to the owner bot (`chat.send` with an idempotency key) | `D/main/runs/notify-complete.ts` | The bot hears that its run ended | **KEEP** as a server event that starts a turn. |
 | 40 | Runs, terminals, tmux attach, ssh locations | `D/main/runs/*` (Electron main; not OpenClaw) | Workspace shell (specs 0005, 0013) | **KEEP.** The server host becomes a location with terminal attach over the server. Closes spec 0021 gap 4. |
-| 41 | `node.list` for the node status row and ssh suggestions | `D/main/runs/node-status.ts`, `candidates.ts` | Devices list, suggested hosts | **KEEP** as the device list with status, capacity, and installed agent CLIs (§2.9). |
+| 41 | `node.list` for the node status row and ssh suggestions | `D/main/runs/node-status.ts`, `candidates.ts` | Devices list, suggested hosts | **KEEP** as the device list with status, capacity, and installed agent CLIs (§2.9). Spec 0025's suggestions read this list (§2.7). |
 | 42 | Nodes (agents acting on another machine through the OpenClaw node app) | none in Maru code | A bot runs work on another machine | **KEEP** as registered devices: Workers and terminals run on any of them (§2.9, §2.12). |
 | 43 | Computer and browser tools, bot computer pane sources | `D/renderer/assistant/BotComputer.tsx` | Bot computer (spec 0018 phase 4) | **LATER.** The pane keeps working for Workers; tool sources return when Maru's loop gets those tools. |
 
@@ -116,8 +116,8 @@ A KEEP means the user-visible feature stays. It does not mean the mechanism is c
 | # | OpenClaw capability | Used in | User-visible feature | Verdict and reason |
 | --- | --- | --- | --- | --- |
 | 56 | Model catalog (`models.list`) | `D/main/assistant/controls.ts` | Model and effort pickers | **KEEP**, listed live per account and cached (§2.2). |
-| 57 | Subscription login through the Gateway (`models.authLogin`, `wizard.next`, `wizard.cancel`) | `D/main/assistant/model-accounts.ts` | Sign in to a subscription | **KEEP** sign-in, **DROP** the wizard: a typed sign-in flow per provider, started from Settings or by the bot (§2.2). |
-| 58 | API keys and compatible base URLs (`models.authSetApiKey`, `models.authLogout`, `config.patch`) | `D/main/assistant/model-accounts.ts` | Add, rotate, remove a key | **KEEP**, in a sealed store (§2.2). |
+| 57 | Subscription login through the Gateway (`models.authLogin`, `wizard.next`, `wizard.cancel`) | `D/main/assistant/model-accounts.ts` | Sign in to a subscription | **KEEP** sign-in, **DROP** the wizard: sign-in is the agent CLI's own login, opened in a terminal pane from Settings or by the bot (§2.2). |
+| 58 | API keys and compatible base URLs (`models.authSetApiKey`, `models.authLogout`, `config.patch`) | `D/main/assistant/model-accounts.ts` | Add, rotate, remove a key | **KEEP**, in a sealed store (§2.2, §8 Q4). |
 | 59 | Status, test, refresh (`models.authStatus`, `models.probe`, `models.authRefresh`) | `D/main/assistant/model-accounts.ts` | Account health, Test | **KEEP** as list and test. Refresh is not needed. |
 | 60 | Provider list (`anthropic`, `openai`, `google`, `xai`, `openrouter`, `openai-compatible`) | `D/shared/model-accounts.ts` | Providers in Add account | **KEEP** as provider adapters in Maru's loop (§2.2). |
 | 61 | Generic config RPC (`config.get`, `config.patch`) | `D/main/assistant/agent-to-agent.ts`, `model-accounts.ts` | none directly | **DROP.** Settings are typed methods (§2.4). The per-bot fallback chain that spec 0026 saves through `config.patch` becomes `bot.update`. |
@@ -158,10 +158,12 @@ What the migration removes from the desktop app, measured on `main` (2026-11-18)
  │ devices  │ unread/notice │ + providers │ placement │ scheduler│ + settings  │
  │                SQLite (maru.db)   ·   files (bots/, media/, runs/)          │
  └───────┬─────────────────────┬──────────────────────────┬──────────────────┘
-         │ HTTPS               │ tmux                     │ the device dials in, or ssh
+         │ HTTPS               │ tmux, stdio              │ the device dials in, or ssh
          ▼                     ▼                          ▼
    model providers       Workers, terminals        other devices (maru serve --join):
-   (subscription, key)   (claude, codex, …)        Workers, terminals, capacity, cache
+   (API key)             (claude, codex, …)        Workers, terminals, capacity, cache
+                         agent CLI as a model
+                         (subscription, over ACP)
 ```
 
 ### 2.1 Process model
@@ -169,7 +171,7 @@ What the migration removes from the desktop app, measured on `main` (2026-11-18)
 - **One daemon per device:** `maru serve`. On the **primary** device it owns the database and the files. On any other work device the same binary runs as `maru serve --join`: it keeps only a cache, dials the primary, and runs Workers and terminals when asked (§2.9). Each is a user-level service (systemd user unit or launchd agent) written by `maru service install`, never root.
 - **One CLI:** `maru`. The same binary. Every subcommand except `serve` is a client of the local daemon over a Unix socket in the data directory (mode 0600). File permissions are the authentication on the same machine.
 - **Two listeners:** the Unix socket (CLI, bot tools) and `127.0.0.1:<port>` (clients and joined devices; HTTP and WebSocket upgrade on one port). The server never binds a public address by itself (§2.10).
-- **Children:** the commands a bot's tools run, tmux for Workers and terminals, and one vendor CLI process per turn only for an account that is reached through that CLI (§2.2). No worker pool, no queue service.
+- **Children:** the commands a bot's tools run, tmux for Workers and terminals, the watch command of a cloud or CI Worker adapter while that Worker is live (§2.3), and one agent CLI process per subscription account, started on first use and stopped after ten idle minutes (§2.2). No worker pool, no queue service.
 - **Restart safety:** a user message and every tool call are stored before they run. A turn that was running when the server stopped ends as `interrupted`, with Retry. A tool call with no stored result is recorded as failed and is never run again by the server on its own. Workers live in tmux, so they survive; the daemon reattaches by tmux target on start.
 
 `maru` commands (a person and a bot use the same ones; each is one protocol method from §2.4):
@@ -177,13 +179,14 @@ What the migration removes from the desktop app, measured on `main` (2026-11-18)
 | Command | Does |
 | --- | --- |
 | `maru serve [--join <primary>]`, `maru status`, `maru doctor`, `maru service install` | Run and check the daemon |
-| `maru bot ls / add / set / rm`, `maru bot message <bot> <text>` | Bots and their settings (fallback chain, effort, permission mode, device); bot-to-bot message |
+| `maru bot ls / add / set / rm`, `maru bot message <bot> <text>` | Bots and their settings (name, appearance, fallback chain, effort, permission mode, device); bot-to-bot message |
 | `maru send [--file <path>] [--progress \| --quiet] <text>`, `maru react <message> <emoji>` | A bot posts a message, a file, or a reaction in its current conversation |
-| `maru worker start [--device <d>] [--engine <e>] / update / finish / inbox / ls / steer / stop` | Workers |
+| `maru worker start [--device <d>] [--engine <e>] / update / finish / inbox / ls / steer / stop / rerun` | Workers |
 | `maru routine ls / add / edit / rm / run` | Routines |
 | `maru device ls / add / pair / pin / revoke` | Devices, capacity, and pins |
 | `maru agent ls / connect / disconnect` | Agent CLIs on each device |
 | `maru account ls / add / rm / test`, `maru model ls / refresh` | Model accounts and the model list |
+| `maru settings get / set` | Account defaults: permission mode and effort for bots that set none, default device and folder for new terminals and Workers |
 | `maru import openclaw [--from <dir>] [--dry-run]`, `maru backup <file>` | Import and backup |
 
 ### 2.2 How bots run
@@ -198,7 +201,7 @@ What the migration removes from the desktop app, measured on `main` (2026-11-18)
 
 ```ts
 interface Provider {
-  wire: 'messages' | 'responses' | 'chat-completions' | 'cli'
+  wire: 'messages' | 'responses' | 'chat-completions' | 'agent'
   models(account: Account): Promise<ModelInfo[]>       // ids, effort levels, context size
   stream(request: ModelRequest, account: Account): AsyncIterable<ModelEvent>  // text delta, tool call, usage, done
   classify(error: unknown): FailureClass                // drives retry and fallback
@@ -206,20 +209,25 @@ interface Provider {
 ```
 
 - The three HTTP formats cover `anthropic` (`messages`), `openai` (`responses`), and `google`, `xai`, `openrouter`, and `openai-compatible` (`chat-completions`). Phase 0 confirms each provider against its own documentation.
-- **`cli`** is for a subscription whose vendor offers sign-in only through its own CLI. The CLI is used as a model: its built-in tools are turned off and Maru's tools are offered to it over MCP, so the transcript, the permissions, and the fallback stay Maru's. Phase 0 proves this with Claude Code before phase 1 depends on it.
+- **`agent`** is how every subscription is reached (decided, §8 Q1): the vendor's own agent CLI, signed in by the user, used as a model. Maru talks to it over the **Agent Client Protocol (ACP)**, so one client serves Claude Code and Codex (through their ACP adapters) and the CLIs that speak ACP themselves.
+  - Maru starts a fresh agent session for each turn and sends its own context. The CLI's built-in tools are turned off and Maru's tools are offered to it as an MCP server, so every tool call still runs through §2.6, is stored as a `step` when it finishes, and can be continued by the next chain entry. The CLI's own session files are never the transcript.
+  - One `stream` call on this wire can cover several steps, because the CLI calls Maru's tools itself before it answers. The loop's step limit, stop, and watchdog apply to it through `session/cancel`.
+  - ACP has no standard way to turn an agent's own tools off; that is one option per engine description. Phase 0 proves it with Claude Code and with Codex before phase 1 depends on it. A CLI that cannot do it over ACP is driven through its own non-interactive mode behind the same interface.
+  - What ACP does not change: the agent CLI is not the bot's runtime. An agent that keeps its own tools, context, and session would put the conversation back inside one vendor's files, which is what design rule 2 and ADR 0013 rule out. That shape is a Worker (§2.3).
 
 **Accounts.** An account is a provider, a kind, and a label. A bot may use several.
 
 | Kind | Where the secret lives | What Maru Server does |
 | --- | --- | --- |
-| Subscription, direct sign-in | `secrets.enc` on the primary | Runs the provider's published sign-in flow (the app opens the browser; the bot can start the flow but never sees the token), refreshes the token, and calls the provider itself. Only for providers that publish such a flow for other programs (§8 Q1). |
-| Subscription, through the vendor CLI | That CLI's own credential store on the primary | Reads status through the `cli` adapter. "Sign in" opens a terminal pane running the CLI's login command. The server never sees the credential. |
-| API key (BYOK), with an optional base URL | `secrets.enc`: AES-256-GCM, with the key from, in order, a systemd credential, the macOS Keychain, or a passphrase given to `maru unlock` | Decrypts in memory for the request, never returns it over the protocol, never logs it. The key is typed into the app or the terminal by the user, never passed through a model. |
+| Subscription, through the vendor's agent CLI | That CLI's own credential store on the primary | Reads the sign-in status the CLI reports. "Sign in" opens a terminal pane running the CLI's login command; the bot can open that pane but never sees a credential. The server never holds a subscription token. |
+| API key (BYOK), with an optional base URL | `secrets.enc`: AES-256-GCM. The sealing key comes from, in order, a systemd credential on Linux, the Keychain on macOS, or a passphrase given to `maru unlock` (decided, §8 Q4) | Decrypts in memory for the request, never returns it over the protocol, never logs it. The key is typed into the app or the terminal by the user, never passed through a model. |
 | No key source available | — | The server refuses to store secrets and says why. No plain-text fallback (same rule as ADR 0006). CLI sign-ins still work. |
 
-**Model list.** `model.list` returns, per account, the models that account can use now. The server asks the provider (or the CLI) for the list, stores it with the time it was fetched, and refreshes it when an account changes, on `model.refresh`, and once a day. When the provider cannot be reached the stored list is served with its age. A provider with no list endpoint uses the list shipped with its adapter, marked as built in. Settings and the composer model picker read this one list.
+Maru runs no vendor sign-in flow of its own in this migration. Signing in to a provider directly, with the token held by Maru, is LATER and only for a provider that publishes such a flow for other programs (§7, §8 Q1).
 
-**Fallback chain.** Spec 0026 defines what the user sees: the per-bot chain editor, the failed-turn row, and Retry. This section moves the mechanism into the server and tightens it. Each bot has an ordered chain of `{ account, model }` entries: one primary and up to 8 fallbacks. The composer picker puts its choice at the head of the chain for that conversation; the rest of the chain still stands behind it (§8 Q5).
+**Model list.** `model.list` returns, per account, the models that account can use now. The server asks the provider (or the agent CLI) for the list, stores it with the time it was fetched, and refreshes it when an account changes, on `model.refresh`, and once a day. `model.list` always answers at once from the stored list and never waits for a provider. Each account's entry carries a state: `fresh`, `refreshing`, `stale` (with its age and the reason), or `failed` (with the provider's error). A failed or empty list is never returned as a plain empty list, so the picker can show the reason and a Retry that calls `model.refresh`. A `model` event follows every change, so no client polls. A provider with no list endpoint uses the list shipped with its adapter, marked as built in. Settings and the composer model picker read this one list.
+
+**Fallback chain.** Spec 0026 defines what the user sees: the per-bot chain editor, the failed-turn row, and Retry. This section moves the mechanism into the server and tightens it. Each bot has an ordered chain of `{ account, model }` entries: one primary and up to 8 fallbacks. The composer picker puts its choice at the head of the chain for that conversation; the rest of the chain still stands behind it, and a switch away from the hand-picked model is always shown (decided, §8 Q5).
 
 | Failure | Examples | What the loop does |
 | --- | --- | --- |
@@ -229,7 +237,7 @@ interface Provider {
 | Request rejected | content refusal, invalid request | No fallback. The turn ends as `error`. |
 
 - A fallback continues the same turn from the last finished step, because the transcript is the server's and not the model's. Text from the failed attempt is discarded. The next turn starts again from the head of the chain.
-- **No silent stop.** `conversation.send` stores the message and returns a turn id before any model call. Every turn ends in exactly one of `done`, `error`, `stopped`, `interrupted`, and each end writes a row the client draws. While the loop retries or switches, the `turn` event says so ("Retrying 2/3", "Switching to …"). A switch leaves an `event` row that names the model that answered and why. When the chain is exhausted the `error` row lists every attempt (model, account label, reason), offers **Retry** and **Change model**, and a `notice` is sent. A routine run uses the same path and writes an error card.
+- **No silent stop.** `conversation.send` stores the message and returns a turn id before any model call. Every turn ends in exactly one of `done`, `error`, `stopped`, `interrupted`, and each end writes a row the client draws. While the loop retries or switches, the `turn` event says so ("Retrying 2/3", "Switching to …"). A switch leaves an `event` row that names the model that answered and why. When the chain is exhausted the `error` row lists every attempt (model, account label, the provider's error), offers **Retry** and **Change model**, and a `notice` is sent. Retry is offered on the newest turn only and is `conversation.retry`: it runs the same stored prompt again, without a new user message. A routine run uses the same path and writes an error card.
 - A bot with one entry is allowed; Settings warns that it cannot answer when that model fails (spec 0026).
 
 **One session, bounded context.** A bot has one conversation and no "New topic". When the context comes within about 15% of the model's window, the loop summarizes the oldest part into a stored rolling summary and keeps the recent messages word for word. Every message stays in the database and in the UI, and the bot can look further back with `history`. The summary is model-neutral, so a fallback model continues with the same context.
@@ -244,14 +252,19 @@ interface Provider {
 
 - **One conversation per bot.** Kinds: `main` (one per bot), `briefing` (one per bot; routine cards only), `group` (owned by the coordinator bot), `worker` (one per Worker that has its own transcript).
 - **Messages are rows** with a per-conversation sequence number. Kinds: `user`, `assistant`, `step` (one tool call with status and a short result), `event` (typed system event: routine created, bot-to-bot message, Worker started, model switched, turn failed or interrupted), `card` (a routine result).
-- **A turn** is one run of the loop. It has a start, steps, zero or more assistant messages, the list of model attempts, and an end. The server knows turn boundaries exactly, so unread counts and notifications need no settle window.
+- **A turn** is one run of the loop. It has a trigger (a user message, a Worker that ended, a bot-to-bot message, a routine, a retry), a start, steps, its messages, the list of model attempts, and an end. A turn started by an event has no user row and still writes its reply. The server knows turn boundaries exactly, so unread counts and notifications need no settle window.
+- **One reply per turn.** A turn stores at most one final `assistant` message: the text of the last model step. Text a model writes before a tool call is kept on that `step` as narration and drawn in the trace, not as a bubble. This holds for an `agent` account too, so a CLI's running commentary never becomes a second reply. A message a bot posts with `maru send` is its own row, marked `progress` or `file`. Every row has one id from the moment it is created, and streaming, the live event, and a later read all use that id, so no client matches replies by their text.
+- **Unread** is stored per conversation: a read-through `seq` and a count of the `assistant` and `card` rows after it. Steps, events, progress rows, and the user's own messages do not count. The client calls `conversation.markRead` with the `seq` it has shown; the app does so only while the chat is open, focused, and at the bottom (spec 0024). The NEW divider, the sidebar badge, and the Dock badge (unread replies plus pending approvals) read these two values, and a `read` event keeps every device equal. A bot's `main` and `briefing` conversations are counted apart.
 - **Reactions** are rows: message, who (the user or a bot), emoji. The user reacts from the app; a bot reacts with `maru react`. A reaction the user adds to a bot's message is given to that bot as one line at its next turn. A reaction never starts a turn.
 - **Edit and resend** marks the messages after the edited one as replaced (kept, not shown) and runs the turn again.
-- **Workers are first-class rows**, not files and not sessions. A Worker has an owner bot, the conversation that started it, a kind, an engine, a status, a device and folder, why it was placed there (§2.12), an optional tmux target, an optional transcript conversation, and capabilities. Kinds and statuses stay as in spec 0021, minus `subagent` and `cron`: a delegated agent is `local-agent` wherever it runs, and routine runs are shown from the routines table.
-  - **Engines** are the agent CLIs: `claude`, `codex`, and `cursor` first, started in tmux by the launcher Maru already has. An engine adapter is a description, not a harness: how to detect the CLI and its version, how to read its sign-in status, the launch command, and how the permission mode maps to its flags. Controls a CLI cannot honour are hidden, as today. Other CLIs that speak the Agent Client Protocol (for example Grok Build and opencode) join through one generic adapter in phase 5.
-  - The daemon on the Worker's device creates the run folder (spec 0005 format), opens the tmux window, starts the CLI, and watches it. Steer writes to the agent's input; stop and take control are the existing tmux paths.
-  - External writers (cloud and CI adapters) call `maru worker start / update / finish`. Steer and stop requests for them are delivered when the adapter asks (`maru worker inbox`), so adapters keep no file protocol.
-  - A status change is an event to clients and, when the Worker ends, a turn for the owner bot.
+- **Workers are first-class rows**, not files and not sessions. A Worker is only work a bot handed to another agent or system; a command the bot's own `shell` tool runs is a step of its turn (spec 0021). A Worker has an owner bot, the conversation that started it, a kind, an engine, the prompt it was given, a status, an activity line (its latest step, worded as an action), a device and folder, why it was placed there (§2.12), an optional tmux target, an optional transcript conversation, and capabilities (`steer`, `stop`, `rerun`, `terminal`, `transcript`). A Worker is listed only under its owner bot. Kinds and statuses stay as in spec 0021, minus `subagent` and `cron`: a delegated agent is `local-agent` wherever it runs, and routine runs are shown from the routines table.
+  - **Engines** are the agent CLIs: `claude`, `codex`, and `cursor` first, started in tmux by the launcher Maru already has. An engine adapter is a description, not a harness: how to detect the CLI and its version, how to read its sign-in status, the launch command, how the permission mode maps to its flags, and, where the CLI allows it, how to follow its transcript and tell that its turn ended. The engine is chosen by name, not by the binary's file name, so a wrapper script works. Controls a CLI cannot honour are hidden, as today. Other CLIs that speak the Agent Client Protocol (for example Grok Build and opencode) join through one generic adapter in phase 5.
+  - The daemon on the Worker's device creates the run folder (spec 0005 format), opens the tmux window, starts the CLI, and watches it. The daemon is the only writer of a Worker's status: a tmux window that is gone or an agent that exited ends the Worker as `done` (`failed` on a non-zero exit), an agent turn that ended marks it `done`, and a follow-up opens it again as `running`. No client settles a status by itself.
+  - A Worker transcript uses the same `user` / `assistant` / `step` rows as a chat, redacted (§4), so the Worker pane draws it with the chat's components. An engine with no readable transcript has the terminal view only.
+  - **Controls.** Steer writes to the agent's input at once; it is not queued behind the agent's turn. `worker.stop` records the request on the row, so every client shows "Stopping…" until the Worker ends, and a stop that fails comes back as an error on the row. Take control is `terminal.open` on the Worker in control mode, and release hands the keyboard back. `worker.rerun` starts the same prompt again where the engine or adapter supports it. A control the Worker lacks is not in its capabilities and is hidden.
+  - External writers (cloud and CI adapters) call `maru worker start / update / finish`. Steer, stop, and re-run requests for them are delivered when the adapter asks (`maru worker inbox`), so adapters keep no file protocol. The daemon runs the adapter's watch command while such a Worker is live, so its status moves with every app closed. An adapter's own API key is sealed with the other keys and passed in its environment.
+  - A status change is a `worker` event to clients and never a message in the chat. The turn that started a Worker gets one "Started Worker" step that carries the Worker's id. When the Worker ends, fails, or needs input, a `notice` is sent, and an ended Worker starts a turn for the owner bot.
+  - A finished Worker stays unseen until a client calls `worker.dismiss` or the user sends the next message in that conversation. Seen is stored on the row, so the dock's "N Workers finished" line agrees on every device. `worker.list` can leave out finished Workers older than a given age; their rows stay.
 
 ### 2.4 Client protocol
 
@@ -264,34 +277,37 @@ One WebSocket per client, JSON text frames, plus plain HTTP for bytes. Joined de
 ```
 
 - **Resume instead of backfill.** Every event has a server-wide `seq`. A client connects with the last `seq` it applied and receives everything after it, or a `reset` when that is too old. The client keeps no de-duplication logic.
+- **No per-conversation subscription.** A connection receives the events of every conversation, so an open chat stays live whatever another pane or window shows. `conversation.read` returns a page together with the `seq` it is current to, and the client applies later events on top, so a reply that lands while history loads is neither lost nor drawn twice.
 - **Streaming.** `message.delta` events carry text for a message id that a later `message` event completes. A delta is never stored; a reconnecting client gets the text so far in the `turn` snapshot.
-- **Safe to send twice.** A method that changes something takes a client-made key; the server applies it once.
+- **Safe to send twice.** A method that changes something takes a client-made key; the server applies it once. A create method takes the new row's id from the client, so the app can draw the row at once and a Retry cannot create a second one (spec 0023).
 - **Version.** One integer, checked at connect. No capability negotiation.
 - **Settings parity.** Every setting is one method in this table. The Settings screens and the `maru` commands in §2.1 are two callers of the same method, and a test fails when a settings method has no `maru` command. `config.json` holds only what the daemon needs before it can open the database (port, data directory).
 
 | Area | Methods | Events |
 | --- | --- | --- |
 | Connect | `hello` (protocol version, device signature, last `seq`) | `reset` |
-| Bots | `bot.list / create / update / delete` (name, fallback chain, effort, permission mode, allowlist, device), `bot.files.list / read / write / delete` | `bot` |
+| Bots | `bot.list / create / update / delete` (name, appearance, fallback chain, effort, permission mode, allowlist, device), `bot.files.list / read / write / delete` | `bot` |
 | Conversations | `conversation.read` (page by `seq`), `conversation.send`, `conversation.stop`, `conversation.retry`, `conversation.edit`, `conversation.settings` (model, effort, permission), `conversation.markRead`, `message.react`, `group.create / update / delete` | `message`, `message.delta`, `turn`, `read`, `reaction` |
-| Workers | `worker.list / start / steer / stop / dismiss` | `worker` |
+| Workers | `worker.list / start / steer / stop / rerun / dismiss` | `worker` |
 | Routines | `routine.list / create / update / delete / run` | `routine`, `routine.run` |
 | Approvals | `approval.list / resolve` | `approval` |
 | Models | `account.list / add / remove / test`, `model.list / refresh`, `skill.list`, `mcp.list / add / remove` | `account`, `model` |
 | Devices | `device.list / add / rename / revoke`, `agent.list / connect / disconnect`, `pin.list / set / clear` | `device`, `agent` |
-| Terminals | `run.list / start / stop`, `terminal.open` (returns a ticket) | `run` |
+| Terminals | `run.list / start / stop`, `terminal.open` (a run or a Worker, to watch or to control; returns a ticket) | `run` |
+| Defaults | `settings.get / update` (permission mode and effort for bots that set none, default device and folder) | `settings` |
 | Notices | — | `notice` (reply finished, turn failed, Worker finished or failed, needs input, approval needed) |
 
 HTTP routes: `GET /healthz`; `POST /pair` (one-time code + public key); `PUT /media` and `GET /media/<id>`; `GET /terminal/<ticket>` (WebSocket, binary frames, one per attached terminal so terminal bytes never share the control connection).
 
-Notifications stay a client decision (focus, mute, sound; spec 0024). The server sends one `notice` per finished turn; the client decides whether to show it.
+Notifications stay a client decision (focus, per-bot mute, sound, preview; spec 0024). The server sends one `notice` per finished turn; the client decides whether to show it. A `notice` carries what a notification needs without another read: the bot, the conversation, the `seq` to open at, a title (the bot's name; the owner bot's for a Worker), and the first plain line of the text. A quiet routine run sends none.
 
 ### 2.5 Routines and briefings
 
 - A routine is a row: bot, name, prompt, schedule, enabled, last and next run.
-- **Schedules are structured**, matching what the UI edits: `weekly { days, times, tz }`, `every { minutes }`, `once { at }`. No cron parser.
+- **Schedules are structured**, matching what the UI edits: `weekly { days, times, tz }`, `every { minutes }`, `once { at }`. No cron parser. An edit keeps the schedule's kind.
 - **Scheduler:** one timer in the primary's daemon, set to the next due time. On start it runs a routine once if its time passed while the server was down and it is less than an hour late; otherwise it records `skipped`.
-- **A run** is a turn in the bot's `briefing` conversation that starts from the bot's instructions and memory, not from the main conversation's history. Its final text becomes one `card`. A run with nothing to say ends with `maru send --quiet` and produces a quiet line; there are no magic reply tokens. A failed run writes an error card (§2.2).
+- **A run** is a turn in the bot's `briefing` conversation that starts from the bot's instructions and memory, not from the main conversation's history. Its final text becomes one `card`. A run with nothing to say ends with `maru send --quiet` and produces a quiet line; there are no magic reply tokens. A quiet run sends no `notice` and adds no unread. A failed run writes an error card (§2.2).
+- **Cards live only in the `briefing` conversation**, whatever chat the routine was made from, and never appear in `main`. The `briefing` conversation takes no user message: `conversation.send` to it is refused, and "Ask about this" quotes the card in the main chat.
 - **Create, edit, delete** from the UI and from the bot (`maru routine …`). Each change writes an `event` into the bot's main conversation.
 - Server housekeeping (memory cleanup, Worker retention, media garbage collection, model list refresh) is one internal daily job, not routines.
 
@@ -305,7 +321,7 @@ decide(mode, request /* tool, paths, command */, bot) → 'allow' | 'deny' | 'as
 
 | Mode (label) | Reads | Writes | Commands |
 | --- | --- | --- | --- |
-| Default | The bot's configured mode, one of the four below | | |
+| Default | The bot's mode, one of the four below; a bot that sets none uses the account default from `settings` | | |
 | `read-only` (Read only) | allow | deny | deny |
 | `guarded` (Ask first) | allow | allow inside the bot folder and the run's working folder | allow if on the bot's allowlist, else `ask` |
 | `workspace` (Auto review) | allow | as `guarded` | a short review call to the bot's model decides; what it does not clear becomes `ask` |
@@ -315,19 +331,20 @@ decide(mode, request /* tool, paths, command */, bot) → 'allow' | 'deny' | 'as
 - An **always-ask list** (mail send, publish, delete outside the bot folder) wins over every mode except Full access. This is where spec 0003's risk table lives.
 - **Settings changed by a bot.** Only the orchestrator bot (the default bot) may call the settings commands. Adding or revoking a device, adding or removing an account, connecting an agent, raising any bot's permission mode, and changing another bot always create an approval, in every mode including Full access, because they change who can act. Choosing a model, editing a fallback chain, and setting a pin are allowed and leave an `event` row.
 - **`ask` creates an approval:** bot, conversation, tool, a readable summary, the exact command or arguments, expiry. It goes to every connected client. `approval.resolve` takes `allow-once` or `deny`. The decision, who made it, and expiry go to the audit table (metadata only). An approval nobody answers expires as `deny`, so a routine never waits forever.
-- Full access needs the same confirmation as today. There are no scopes; any paired device may choose it.
+- Full access needs the same confirmation as today wherever it is chosen (the composer, the Settings default, `maru`): the method takes an explicit confirmation field and refuses without it. There are no scopes; any paired device may choose it.
 - The loop has no sandbox. `shell` commands are limited by the mode, the allowlist, and approvals, not by the operating system (§6).
 
 ### 2.7 Workspace, terminal, tmux, ssh
 
 - The run and terminal code in `D/main/runs/` (tmux targets, run folders, discovery script, ssh options, attach) moves into a shared package, `packages/runner`, with no Electron imports. The desktop main process and the daemon both use it.
-- **Locations are devices.** A location is a registered device plus a folder (§2.9). The desktop app still opens "this computer" from its own process, so a terminal works with no server.
-- **Terminal attach through the server:** `terminal.open` returns a short-lived ticket; the client opens `/terminal/<ticket>`; the daemon on that device runs the same read-only or control tmux attach the desktop runs today, in a pty, and the primary relays the bytes. Web and iOS get remote terminals with no new design.
+- **Locations are devices.** A location is a registered device plus a folder (§2.9). The desktop app still opens "this computer" from its own process, so a terminal works with no server. The primary and each joined device are locations as soon as they are registered, with no ssh set-up, and their runs folder is `runs/` in the data directory. Spec 0025's card stays for adding an ssh device: its candidates come from the device list and the user's ssh config, and its ssh test and failure classes move into `packages/runner`.
+- **Terminal attach through the server:** `terminal.open` returns a short-lived ticket; the client opens `/terminal/<ticket>`; the daemon on that device runs the same read-only or control tmux attach the desktop runs today, in a pty, and the primary relays the bytes. When the shell or the tmux window ends, the socket closes with the exit status, so a pane can close at once or offer a restart. Web and iOS get remote terminals with no new design.
 - ssh stays the system `ssh` client with `BatchMode`, a control socket, and no stored keys or passwords (ADR 0007). The server never accepts a host key for the user.
 
 ### 2.8 Media
 
-- A file is stored once by content hash under `media/` with a row (name, type, size, conversation). Messages reference media ids.
+- A file of any type is stored once by content hash under `media/` with a row (name, type, size, conversation). Messages reference media ids, and each reference carries the name, type, and size, so a client draws an image thumbnail or a file chip (open, save) before it fetches anything. An id never changes, so clients cache by id; this is the only media reference shape.
+- An image the user sends is given to the model as image input when the model accepts images, and otherwise as a file the bot can read.
 - Upload: `PUT /media` (streamed, 100 MB limit to fit the tunnel limit in PRODUCT.md §5.1), then `conversation.send` with the ids. Download: `GET /media/<id>` with the device signature header or a short-lived signed query for image tags.
 - A bot sends a file with `maru send --file <path>`; the server copies it in. Unreferenced media is removed by the daily job after a grace period.
 
@@ -344,13 +361,13 @@ A device is a machine the user registered. It can show Maru (a client), run work
 
 - **Register.** Settings → Devices → Add, `maru device add`, or the orchestrator bot (with an approval, §2.6). A joined device or a client is paired with a one-time code that expires in ten minutes: it sends the code and its Ed25519 public key to `/pair`, and the server stores the key and a name. An ssh device is added by its host alias and probed with the existing discovery script.
 - **Connect.** The server sends a nonce; the device signs it. The server stores no shared secret, so a leaked database cannot be replayed as a login. The desktop app keeps its sealed identity from ADR 0006.
-- **The primary holds the settings and the data.** It should be the machine that is always on (§8 Q2). Moving it is `maru backup`, a restore on the new machine, and pairing again; automatic hand-over is LATER.
+- **The primary holds the settings and the data.** It is the machine that is always on, a home server where there is one (decided, §8 Q2); a laptop joins as a device. Moving it is `maru backup`, a restore on the new machine, and pairing again; automatic hand-over is LATER.
 - **Every other device caches.** A joined daemon and each client app keep a read-only copy of the settings (bots, accounts without secrets, model lists, devices, agents, pins) and of recent conversation events, filled through `seq` resume.
   - **Offline:** cached settings and history stay readable, local terminals work, and Workers already running on the device keep running. Their events are stored locally.
   - **Not offline:** a new bot turn or a settings change needs the primary and is refused with a clear "primary unreachable" state. There are no offline edits, so there is nothing to merge.
   - **On reconnect:** the device resumes from its last `seq` and sends the stored Worker events, each with an id so it is applied once.
 - **Capacity.** A joined device reports cores, load, total and free memory, and running Workers every 30 seconds. An ssh device is probed when a job is placed, and the answer is kept for a minute.
-- **Agents.** Each device reports the agent CLIs it has: name, version, whether it is signed in. `agent.connect` enables one as a Worker engine on that device. Signing in is the CLI's own login, run in a terminal pane on that device.
+- **Agents.** Each device reports the agent CLIs it has: name, version, whether it is signed in. `agent.connect` enables one as a Worker engine on that device. Signing in is the CLI's own login, run in a terminal pane on that device. On the primary the same sign-in also backs the subscription account of that vendor (§2.2).
 - **Device to device.** Devices never need a route to each other. The primary relays: a Worker on one device is steered by a bot whose turn runs on the primary, and its result can start a Worker on another device.
 - **Secrets stay on the primary.** A Worker on another device that needs an API key receives it in its process environment for that job, over the signed connection. It is never written to that device's disk or cache.
 - **Revoke:** `maru device revoke <id>` or from any paired device. A revoked device is disconnected at once. All paired devices are the owner; read state, approvals, and settings are shared.
@@ -369,12 +386,13 @@ The server listens on loopback only. PRODUCT.md §5.1 stays as decided, with the
 | --- | --- | --- |
 | Node.js 24 | Already required by the repo; one language for server, CLI, desktop, shared types | A second language would split the protocol types and the runner code |
 | SQLite through `node:sqlite` | One file, transactions, ordered event log, full-text search for `history`; built into Node | Postgres is a second service to run; JSONL files cannot answer "what changed since `seq`" cheaply. If `node:sqlite` is not stable enough on the pinned Node, `better-sqlite3` is the fallback (decide in phase 0) |
-| Built-in `fetch` for model providers | Three wire formats, each a few hundred lines with streaming | A multi-provider SDK hides the error details that retry and fallback need, and §7 shows a general provider layer growing to tens of thousands of lines |
+| Built-in `fetch` for model providers | Three HTTP wire formats, each a few hundred lines with streaming | A multi-provider SDK hides the error details that retry and fallback need, and §7 shows a general provider layer growing to tens of thousands of lines |
 | `ws` | Node has no built-in WebSocket server | Small, widely used; a framework would bring routing Maru does not need |
-| `@modelcontextprotocol/sdk` | Calling MCP servers (flow, Figma) and offering Maru's tools to a `cli` account | The protocol is not worth writing again |
+| `@modelcontextprotocol/sdk` | Calling MCP servers (flow, Figma) and offering Maru's tools to an `agent` account | The protocol is not worth writing again |
+| The ACP TypeScript SDK | Driving an agent CLI as a model (§2.2) and, in phase 5, as a generic Worker engine | One client for every agent CLI instead of one flag set and one output parser per vendor |
 | `node-pty` | Terminal attach needs a pty | Already a desktop dependency |
 | tmux, ssh (system tools) | Long-running work that survives the server; remote hosts | Already required (spec 0022) |
-| Agent CLIs (`claude`, `codex`, `cursor-agent`, …) | Worker engines, and the model for a `cli` account | Installed and signed in by the user; never bundled; a bot with API-key or direct sign-in accounts needs none |
+| Agent CLIs (`claude`, `codex`, `cursor-agent`, …), with the ACP adapter for a CLI that needs one | Worker engines, and the model for an `agent` account | Installed and signed in by the user; never bundled; a bot with only API-key accounts needs none. Adapter versions are pinned and checked by `maru doctor` |
 
 Not used: a web framework, an ORM, a job queue, a cron library, a message broker, a plugin system, containers.
 
@@ -413,7 +431,8 @@ UI detail goes into DESIGN.md and the feature specs in the phase that builds eac
 - **Removed:** the "New topic" action (composer `+` menu, shortcut, palette) and topic dividers (spec 0018). Dividers saved on a device are not imported. The Gateway connection form, scopes, and the "missing scope" states. Discord, everywhere.
 - **Conversation:** one continuous thread per bot. Imported older chats appear in time order above today's messages. The failed-turn row and Retry stay as spec 0026 defines them; the row now lists each attempt, and a model switch shows as a small event line.
 - **Composer:** the model picker reads `model.list` (grouped by account, with the list's age when it is stale). Reactions stay.
-- **Settings → Models:** accounts (subscription or API key, add, test, remove) and each bot's fallback chain (spec 0026's editor, reading and saving through `bot.update`).
+- **Settings → Account:** model accounts (an API key: add, test, remove; a subscription: the agent CLI's sign-in state with Sign in) and Model fallbacks (spec 0026's editor, reading and saving through `bot.update`).
+- **Settings → General:** the default permission mode and effort read and save through `settings`, so they hold on every device and for the `maru` CLI. Edit agent saves the bot's appearance through `bot.update`.
 - **Settings → Devices:** the registered devices with kind, online state, capacity, agent CLIs and their sign-in state; add, rename, revoke; pins.
 - **Workers:** a device chip with the placement reason; a device and engine choice when the user starts a Worker.
 - **Offline on a non-primary device:** a banner, read-only settings, cached history.
@@ -426,7 +445,7 @@ UI detail goes into DESIGN.md and the feature specs in the phase that builds eac
 <data dir>/                  # default ~/.maru, override MARU_HOME
   config.json                # only what the daemon needs before the database opens (port)
   maru.db                    # SQLite, WAL mode; on a joined device, the cache
-  secrets.enc                # sealed API keys and sign-in tokens (primary only; absent when no key source exists)
+  secrets.enc                # sealed API keys (primary only; absent when no key source exists)
   server.sock                # CLI and bot tools
   profile.md                 # shared user profile (was USER.md)
   skills/<name>/SKILL.md     # account-wide skills
@@ -447,20 +466,21 @@ People and bots edit the Markdown files directly; the server reads them at the s
 
 | Table | Key columns |
 | --- | --- |
-| `bots` | id, name, orchestrator flag, fallback chain (JSON), effort, permission mode, allowlist, device pin, created, archived |
+| `bots` | id, name, appearance (JSON: avatar, colour, role title), orchestrator flag, fallback chain (JSON), effort, permission mode, allowlist, device pin, created, archived |
 | `conversations` | id, bot, kind (`main` / `briefing` / `group` / `worker`), title, model override, effort, permission mode, context summary, summarized-through `seq`, read-through `seq`, unread count |
 | `group_members` | conversation, bot, role |
 | `messages` | conversation, `seq`, kind, author bot, text, data (JSON), turn, replaced-by, created, `raw` (original imported line, else null) |
 | `reactions` | message, actor (user or bot), emoji, created |
-| `turns` | id, conversation, status, started, ended, attempts (JSON: account, model, outcome), error |
+| `turns` | id, conversation, trigger, status, started, ended, attempts (JSON: account, model, outcome), error |
 | `media` | id (hash), name, type, size, conversation, created |
-| `accounts` | id, provider, kind (direct sign-in / CLI sign-in / API key), label, base URL, status, skip-until |
+| `accounts` | id, provider, kind (agent CLI sign-in / API key), label, base URL, status, skip-until, model list state and error |
 | `models` | account, model id, name, effort levels, context size, fetched at |
+| `settings` | key, value (the account defaults of §2.4) |
 | `devices` | id, name, kind (primary / joined / ssh / client), public key or ssh alias, paired, last seen, revoked, capacity (cores, memory, free memory, load, Workers, measured at) |
 | `agents` | device, engine, version, signed in, connected, checked at |
 | `pins` | scope (workspace / bot), reference, device |
 | `mcp_servers` | id, name, transport, command or URL |
-| `workers` | id, bot, started-by conversation, kind, engine, status, title, progress, device, folder, placement reason, tmux target, transcript conversation, capabilities, links, started, updated |
+| `workers` | id, bot, started-by conversation and turn, kind, engine, prompt, status, title, progress, activity, stop requested, seen, device, folder, placement reason, tmux target, transcript conversation, capabilities, links, started, updated |
 | `routines`, `routine_runs` | id, bot, name, prompt, schedule (JSON), enabled, next run; run status, card message, started, ended |
 | `approvals` | id, bot, conversation, tool, summary, detail, status, expires, decided by, decided at |
 | `events` | `seq`, type, ref (the outbound log that resume reads; trimmed after 30 days) |
@@ -484,20 +504,21 @@ Backup is `maru backup <file>`: a consistent SQLite copy plus the data directory
 | Briefing and cron run sessions | `card` messages in the `briefing` conversation | |
 | Group sessions | `group` conversations | Member lists come from the desktop app's local group store, sent once at switch-over |
 | Subagent sessions | Finished Workers with a transcript conversation | |
-| Cron jobs | `routines` | Expressions the structured schedule can hold are converted; the rest are imported disabled with the original expression in the report |
-| Session media | `media/` | Referenced files only |
+| Cron jobs | `routines` | Expressions the structured schedule can hold are converted; the rest are imported disabled with the original expression in the report. System jobs (the heartbeat) are not imported |
+| Session media | `media/` | Referenced files only, from each shape the Gateway uses (inbound ids, outgoing routes, paths on the Gateway host) |
+| Bot appearance (desktop-local) | `bots` appearance | Sent once by the desktop app at switch-over, like group members |
 | Reactions | `reactions` rows | |
 | Model credentials | **Not imported** | Secrets are never copied. The report lists the accounts to sign in to again |
 | Unread flags | Read-through set to the end | |
 
 The report (`import/openclaw-<date>/report.md`) counts bots, messages, cards, routines, files, and media on both sides and lists every skipped or unconverted item. Phase 4's exit check is that report with zero unexplained differences. The exact OpenClaw paths and transcript fields are confirmed against the installed version in phase 4; this spec fixes the mapping, not the reader.
 
-Desktop-local state (appearance, pins, hidden bots, layout, notification settings) is keyed by bot id and keeps working because ids do not change.
+Desktop-local preferences (pins, hidden bots, layout, notification settings, drafts) are keyed by bot id and keeps working because ids do not change.
 
 ## 4. Security
 
 - Loopback and a Unix socket only; remote access goes through a tunnel the user runs (§2.10).
-- Secrets: API keys and direct sign-in tokens are sealed on the primary or refused; CLI sign-ins stay with the CLIs. Nothing secret is returned by the protocol, written to logs, put in a prompt, typed through a model, or cached on another device.
+- Secrets: API keys are sealed on the primary or refused; subscription sign-ins stay with the agent CLIs, and the server holds no subscription token. Nothing secret is returned by the protocol, written to logs, put in a prompt, typed through a model, or cached on another device.
 - Every stored tool result and Worker output line passes the redaction Maru already uses for Worker records.
 - Risky actions go through approvals and the audit table (PRODUCT.md §4.3). Full access is an explicit, confirmed choice. Settings that change who can act are approved by the user even in Full access (§2.6).
 - Bots call the server with a per-turn token that is valid only for that bot and conversation. Only the orchestrator bot's token reaches the settings commands.
@@ -508,10 +529,12 @@ Desktop-local state (appearance, pins, hidden bots, layout, notification setting
 
 Every phase ends with an app that works for daily use. Until phase 4, existing bots stay on the Gateway. The desktop app connects to both, and the roster shows bots from both; a bot belongs to exactly one. This is the only place two backends coexist, and phase 4 deletes one of them.
 
+Order (decided, §8 Q3): phases 0 and 1 start now, beside M2 bug fixes. Nothing new is built on the Gateway. Devices (phase 5) come after switch-over. The task list for phases 0 and 1 is the [0027 plan](0027-maru-server-plan.md).
+
 | Phase | Scope | Exit criteria | Code deleted |
 | --- | --- | --- | --- |
-| **0. Skeleton and proofs** | `packages/protocol`, `packages/server` with `maru serve`, `status`, `doctor`, `device pair`; SQLite schema; `hello`, resume by `seq`, `bot.list`; desktop setting to add a Maru Server connection (off by default). Two short proofs: one streamed tool-calling turn on each wire format, and Claude Code as a `cli` account with Maru's tools over MCP | A paired desktop shows "connected" to a Maru Server on another machine through the tunnel; resume after a dropped connection loses no events (test); the storage choice in §2.11 and the sign-in route per provider (§8 Q1) confirmed | None |
-| **1. Chat for one bot on Maru's loop** | Ships in this order: (a) the loop, its tools, permissions and approvals, API-key accounts on the `messages` and `responses` formats, the fallback chain with the failed-turn row and Retry; (b) subscription sign-in (ChatGPT direct, Claude through its CLI), the live model list in Settings and the composer; (c) compaction, `history`, skills, media, unread and `notice`, reactions, edit and resend, memory files | A new bot on Maru Server is used for three days for real work. With its first account disabled mid-turn, the reply comes from the second model with a visible line; with every account disabled, the turn shows the error row and Retry works after one is restored. A second device shows the same unread state. The §7 targets hold | Nothing yet for Gateway bots. Bots on Maru Server never touch `chatDisplay.ts` or the notice settle window |
+| **0. Skeleton and proofs** | `packages/protocol`, `packages/server` with `maru serve`, `status`, `doctor`, `device pair`, `service install`; SQLite schema; the sealed store; `hello`, resume by `seq`, `bot.list`; desktop setting to add a Maru Server connection (off by default). Two short proofs: one streamed tool-calling turn on each HTTP wire format, and Claude Code and Codex as `agent` accounts over ACP, with their own tools off and Maru's tools over MCP | A paired desktop shows "connected" to a Maru Server on another machine through the tunnel; resume after a dropped connection loses no events (test); the storage choice in §2.11 confirmed; the ACP proof passes for both CLIs or names the fallback for the one that fails, and each vendor's current terms page is recorded (§8 Q1) | None |
+| **1. Chat for one bot on Maru's loop** | Ships in this order: (a) the loop, its tools, permissions and approvals, API-key accounts on the `messages` and `responses` formats, the fallback chain with the failed-turn row and Retry; (b) subscription accounts (Claude and ChatGPT through Claude Code and Codex over ACP), the live model list in Settings and the composer; (c) compaction, `history`, skills, media, unread and `notice`, reactions, edit and resend, memory files | A new bot on Maru Server is used for three days for real work. With its first account disabled mid-turn, the reply comes from the second model with a visible line; with every account disabled, the turn shows the error row and Retry works after one is restored. A second device shows the same unread state. The §7 targets hold | Nothing yet for Gateway bots. Bots on Maru Server never touch `chatDisplay.ts` or the notice settle window |
 | **2. Workers and agent engines** | `packages/runner` extracted from `D/main/runs/`; server host and ssh devices as locations, `/terminal`; `workers` table, `maru worker`, engines `claude`, `codex`, `cursor`; pins and a device choice by the user or the bot; cloud and CI adapters rewired; bot-to-bot and groups; the `chat-completions` format (`google`, `xai`, `openrouter`, compatible) | A bot starts a Codex Worker on an ssh device the user pinned; a second client watches it, steers it, takes control in a terminal pane, and stops it; a group of three bots works; no file polling | `skills/maru-jobs/scripts/job.mjs`, `launch.mjs`, `reconcile`; file-record and inbox code in `packages/maru-jobs` (`control.ts`, `merge.ts`) |
 | **3. Routines and briefings** | `routines` tables, scheduler, cards, `maru routine`, create / edit / delete in the UI; MCP servers; `maru-brief` running on a Maru Server bot; memory cleanup and retention as the daily job | A week of morning briefings and 30-minute alerts from Maru Server with the app closed; a missed run after a restart is handled as specified; quiet runs show a quiet line; a run whose models all fail shows an error card | `memory-cleanup-runner.ts` (desktop timer) |
 | **4. Import and switch-over** | `maru import openclaw` with dry run and report; `packages/memory-import` retargeted; move every bot; remove the Gateway connection, "New topic", and topic dividers; rewrite README setup; update the specs listed in ADR 0013 | Import report has zero unexplained differences; three days with the Gateway stopped; `grep -ri openclaw` over `apps/`, `packages/`, `skills/`, `scripts/` finds only the importer | `packages/openclaw-bridge`; `D/main/connection/scope-fallback.ts`; Gateway token handling in `config.ts`; `D/main/approvals/connect.ts`, `reopen.ts`; `D/main/assistant/chatDisplay.ts`, `parse.ts`, `jobs.ts`, `agent-to-agent.ts`, `schedule.ts`, `model-chains.ts`, Gateway paths in `service.ts`, `state.ts`, `memory.ts`, `model-accounts.ts`; `D/main/runs/node-status.ts`; `D/renderer/assistant/sysEvents.ts` marker parsing, `groupPreamble.ts`; `docs/openclaw-compat.md`; the `@openclaw/*` Dependabot group |
@@ -525,8 +548,8 @@ Rollback in any phase: stop using the Maru Server bots. The Gateway and its data
 
 | Risk | Mitigation |
 | --- | --- |
-| Maru now owns an agent loop: tools, context, retries | The loop stays small by rule: six tools, three wire formats, one summary pass, no plugin hooks. A phase review that finds `packages/server` above 20,000 lines without tests stops and cuts. §7 shows where the large systems grew |
-| A vendor does not allow its subscription in another program's loop, or changes its sign-in | Direct sign-in only where the vendor publishes it; otherwise the `cli` route through the vendor's own CLI; API keys always work. The owner confirms the terms (§8 Q1) |
+| Maru now owns an agent loop: tools, context, retries | The loop stays small by rule: six tools, three HTTP wire formats and one ACP client, one summary pass, no plugin hooks. A phase review that finds `packages/server` above 20,000 lines without tests stops and cuts. §7 shows where the large systems grew |
+| A vendor limits, bills apart from the plan, or blocks the use of its subscription by another program; or its CLI or ACP adapter changes | Maru holds no subscription token and uses only the vendor's own CLI and sign-in. A subscription entry is one link of a chain, and Settings advises a second account behind it. API keys always work. The owner accepts this per vendor for personal use (§8 Q1) |
 | Agent CLIs change flags or output | They are Worker engines only, behind a description per engine; a contract test runs in `maru doctor`, and the supported version range is recorded |
 | The loop has no operating-system sandbox | Permission modes, the allowlist, always-ask, and approvals are checked before every call; a sandbox for `shell` is LATER |
 | A provider's error is classified wrongly, so a turn retries too long or falls back too early | One `classify` per wire format with a table test from recorded errors; the watchdog bounds every wait; the attempt list makes a wrong decision visible |
@@ -536,7 +559,7 @@ Rollback in any phase: stop using the Maru Server bots. The Gateway and its data
 | Two backends during migration become permanent | Phase 4's exit criteria include the deletion list; no feature may be built for both backends after phase 1 |
 | Import loses or garbles history | Read-only source, `raw` kept per message, dry run, counted report, repeatable import |
 | Scope creep toward a general agent platform | The DROP and LATER rows in §1, §7's "avoid" list, and the list below are the contract; adding one needs a spec change |
-| The schedule (PRODUCT.md §9) slips | Phase 1 ships in three steps that each work; the owner decides the order against M2 (§8 Q3) |
+| The schedule (PRODUCT.md §9) slips | Phase 1 ships in three steps that each work; it runs beside M2 bug fixes, with nothing new built on the Gateway (decided, §8 Q3) |
 
 ### Out of scope
 
@@ -574,12 +597,12 @@ What Maru Server borrows (ideas, not code):
 
 - **Own the loop, reload each step from the database** (opencode). It is what makes fallback, restart, and retry the same code path. Three of the four own their loop; the one that does not carries a dozen vendor adapters with a pinned version file, a block list, and a six-hourly test.
 - **Three wire formats, not a provider framework** (Grok Build's model table). opencode's general provider layer is 38k lines.
-- **A vendor CLI can be a model** (opencode's draft for Claude): its tools off, the host's tools over MCP. This is the `cli` account kind, and why phase 0 proves it first.
+- **A vendor CLI can be a model** (opencode's draft for Claude; CopilotKit's OpenBot ships it for Claude plans, below): its tools off, the host's tools over MCP, the stored thread sent again each time. This is the `agent` account kind, and why phase 0 proves it first.
 - **The fallback ladder** (OpenClaw): retry, then the next entry, skip times taken from the provider. **Fall back safely** (OpenBot): never run a tool call again. Unlike OpenBot, Maru shows every switch; unlike OpenClaw, each attempt is stored with the turn.
 - **Typed "nothing ran" outcomes and a stored inbox** (OpenBot, opencode), so a send is acknowledged before any model call.
 - **Rolling summary with the full transcript kept, plus a tool to read back** (opencode, OpenBot's hand-over packet).
 - **Unattended runs deny what would ask** (opencode), as approval expiry for routines.
-- **ACP as the common way to drive agent CLIs** (Grok Build, opencode, OpenBot), for the generic Worker engine in phase 5.
+- **ACP as the common way to drive agent CLIs** (Grok Build, opencode, OpenBot), for the `agent` account kind in phase 1 and the generic Worker engine in phase 5. OpenBot's notes list per-agent differences on the wire, so each engine keeps a description and a contract test.
 
 What Maru Server avoids:
 
@@ -588,22 +611,49 @@ What Maru Server avoids:
 - A cloud account, relay, and WebRTC to link one person's devices. A code, a public key, and the user's own tunnel are enough.
 - Storing a reply more than once, or re-saving prompts and tool lists every turn.
 - Unsealed credentials in a database or a plain file.
+- Holding a subscription token, or calling a vendor's CLI backend as another program.
 
 Targets for Maru Server, checked at the phase 1 exit on the same kind of run: `maru` CLI start under 100 ms; daemon ready under 1 second; idle memory under 150 MB; under 100 ms from `conversation.send` to the model request in a warm daemon; under 5 KB stored for a short text turn.
 
-Sources (paths inside each clone). opencode: `specs/v2/session.md`, `specs/v2/claude-agent-provider.md`, `packages/core/src/session/runner/`, `packages/core/src/permission.ts`, `packages/ai/src/schema/errors.ts`. Grok Build: `crates/codegen/xai-grok-pager/docs/user-guide/` (11, 14, 15, 17, 22), `crates/codegen/xai-grok-sampler/src/retry.rs`. OpenClaw: `docs/concepts/model-failover.md`, `docs/concepts/agent-loop.md`, `docs/concepts/session.md`, `docs/reference/release-performance-sweep.md`, `src/gateway/methods/core-descriptors.ts`. OpenBot: `docs/architecture/providers.md`, `docs/architecture/structure.md`, `src/backend/agent-client.ts`. "OpenBot" is ambiguous; this is the one Maru's specs 0018 and 0020 already cite. `CopilotKit/OpenBot` (MIT) is a team workspace whose server ships as images, with no model fallback and no device pairing, so it was only skimmed.
+Sources (paths inside each clone). opencode: `specs/v2/session.md`, `specs/v2/claude-agent-provider.md`, `packages/core/src/session/runner/`, `packages/core/src/permission.ts`, `packages/ai/src/schema/errors.ts`. Grok Build: `crates/codegen/xai-grok-pager/docs/user-guide/` (11, 14, 15, 17, 22), `crates/codegen/xai-grok-sampler/src/retry.rs`. OpenClaw: `docs/concepts/model-failover.md`, `docs/concepts/agent-loop.md`, `docs/concepts/session.md`, `docs/reference/release-performance-sweep.md`, `src/gateway/methods/core-descriptors.ts`. OpenBot: `docs/architecture/providers.md`, `docs/architecture/structure.md`, `src/backend/agent-client.ts`. "OpenBot" is ambiguous; the table's column is the one Maru's specs 0018 and 0020 already cite.
 
-## 8. Questions for the owner
+**How `CopilotKit/OpenBot` reaches subscriptions** (MIT, read at 5ec28bc for §8 Q1; a team workspace whose server ships as images, with no model fallback and no device pairing):
 
-Decided on 2026-11-18 and written into the sections above: Maru's own loop is the bot runtime and agent CLIs are Worker engines; subscription and API-key accounts with fallback; every provider in §1 item 60; Discord dropped; "New topic" dropped and old chats merged in time order; reactions kept; edit and resend kept; the data directory is `~/.maru`.
+- **No ACP.** The term does not occur in the source. Its agents are reached over AG-UI.
+- **Claude plan: the vendor CLI.** `desktop/src-tauri/src/plan.rs` runs Anthropic's own `claude setup-token` in a pty (the CLI bundled in the Claude Agent SDK package), shows the consent URL, passes the code back, and keeps the token the CLI prints. `agent-claude-sdk/src/main.py` hands it to the Claude Agent SDK as `CLAUDE_CODE_OAUTH_TOKEN`. A bot on a Claude plan stays on that engine (`shared/harnesses.ts`). Its model-only mode turns Claude Code's own tools and settings off and offers only the caller's tools (`agent-claude-sdk/src/adapter.py`), and sends the stored thread again in a fresh query each time (`agent-claude-sdk/src/replay.py`).
+- **ChatGPT plan: an OAuth token, no CLI.** `plan.rs` runs LangChain's `login_chatgpt` (browser sign-in with a loopback callback) and keeps its token file. Model calls go to the Codex backend through LangChain's client (`agent-langgraph-ts/src/plan-model.ts`), and the model list is read from that backend while presenting a Codex client version (`agent-langgraph-agui/src/chatgpt_models.py`).
+- **Others.** Google OAuth for the Gemini API (project quota, not a consumer plan) and xAI device sign-in, both with tokens it stores (`desktop/PROVIDER_OAUTH.md`, `desktop/src-tauri/src/provider_oauth.rs`).
+- **Upkeep.** A daily "model lock" check (`shared/model-lock.ts`), because a vendor can refuse a new model to an older client.
+
+What this changes in Maru: the Claude route confirms the `agent` account kind as a shipped design. Maru drives it over ACP, so the same client reaches ChatGPT through Codex, and Maru neither holds a plan token nor presents itself as Codex to a vendor backend.
+
+## 8. Owner decisions
+
+**Decided 2026-11-18, first round**, and written into the sections above: Maru's own loop is the bot runtime and agent CLIs are Worker engines; subscription and API-key accounts with fallback; every provider in §1 item 60; Discord dropped; "New topic" dropped and old chats merged in time order; reactions kept; edit and resend kept; the data directory is `~/.maru`.
+
+**Decided 2026-11-18, second round** (the five questions this section asked):
+
+| # | Question | Decision | Written into |
+| --- | --- | --- | --- |
+| 1 | How does Maru's loop reach a subscription? | Through the vendor's own agent CLI, signed in by the user and used as a model, over ACP. Maru runs no vendor sign-in flow and holds no subscription token. The reasoning is below. One part stays open (1a) | §2.2, §2.11, §5, §7 |
+| 2 | Which machine is the primary? | The always-on home server. Routines and bots run with every other device asleep; a laptop joins as a device | §2.9 |
+| 3 | Order against M2, and devices before or after switch-over? | Phases 0 and 1 start now beside M2 bug fixes; nothing new on the Gateway; devices (phase 5) after switch-over (phase 4) | §5, plan |
+| 4 | Where does the sealing key for `secrets.enc` come from? | A systemd credential on Linux, the Keychain on macOS, `maru unlock` as the fallback; never a plain-text file | §2.2 |
+| 5 | Does the chain stand behind a hand-picked model? | Yes, and the switch is always shown | §2.2 |
+
+**Q1: "Doesn't ACP cover this?"** It covers how Maru talks to the CLI, and that part is now ACP. It does not replace Maru's loop, and it does not settle what a vendor allows.
+
+- **What ACP is.** A protocol between a client and a whole agent: the client opens a session, sends a prompt, and receives the agent's messages, tool calls, and permission requests. Sign-in stays the agent's own. Models, context, and tools are the agent's business.
+- **Used as the bot runtime: no.** A bot that is an ACP agent keeps its conversation in that CLI's session. A fallback to another vendor then starts without the context or runs tool calls again, permission modes differ per CLI, and the "one reply per turn" and "never silent" rules depend on each CLI's behaviour. This is the alternative ADR 0013 rejected, and ACP does not change it.
+- **Used as the transport for the subscription route: yes.** The earlier draft drove Claude through its CLI's own flags and signed in to ChatGPT directly. Both become one `agent` wire over ACP: the CLI's tools off, Maru's tools over MCP, Maru's context sent each turn. This removes the per-vendor flag sets and output parsers and the direct sign-in flow, so Maru stores no subscription token, and the client is reused for the generic Worker engine in phase 5.
+- **Evidence.** `CopilotKit/OpenBot` uses no ACP; it reaches a Claude plan by driving Anthropic's CLI as a model and a ChatGPT plan with an OAuth token against the Codex backend (§7, with files). The other OpenBot uses ACP for about ten CLIs but as their runtime, and carries a pinned version file and per-agent wire differences. Maru takes the first design's shape and the second's protocol.
+- **Costs accepted.** Claude Code and Codex need an ACP adapter package each (pinned, checked by `maru doctor`). Turning an agent's own tools off is not in ACP, so it is one option per engine. A subscription turn carries the CLI's own fixed prompt and one long-lived CLI process, so the §7 speed and size targets are checked on API-key accounts.
+
+**Open:**
 
 | # | Question | Recommended answer |
 | --- | --- | --- |
-| 1 | Which subscriptions may Maru's loop sign in to directly, and is driving the vendor's CLI acceptable for the others, for your own personal use? | Direct sign-in only where the vendor publishes a flow for other programs (check ChatGPT in phase 0). Claude through its own CLI. The public README says users are responsible for their own plans, and API keys are the documented alternative. |
-| 2 | Which machine is the primary? | The always-on home server. Routines and bots then run with every other device asleep; the Mac joins as a device. |
-| 3 | Order: migration against M2, and devices (phase 5) before or after switch-over (phase 4)? | Start phases 0–1 now beside M2 bug fixes, and build nothing new on the Gateway. Keep devices after switch-over: ssh devices already work from phase 2, and the two-backend period ends sooner. |
-| 4 | Where does the sealing key for `secrets.enc` come from on the home server? | A systemd credential on Linux and the Keychain on macOS, with `maru unlock` as the fallback; never a plain-text file. |
-| 5 | When you pick a model in the composer, should the rest of the bot's chain still stand behind it? | Yes, with the switch always shown. OpenClaw treats a hand-picked model as strict (no fallback); that brings back the silent bot this spec removes. |
+| 1a | For your own accounts, do you accept using a Claude or ChatGPT subscription from Maru's bot loop through the vendor's CLI? ACP settles how Maru talks to the CLI, not what the vendor allows: vendors' rules for subscription use by other programs changed more than once in 2026, and a vendor may bill such use apart from the plan or block it. | Yes, for personal use, with a second entry (an API key or another vendor's subscription) behind every subscription entry in a chain. Phase 0 records each vendor's current authentication and terms pages before the route ships, and the public README keeps saying that users are responsible for their own plans. If the answer is no for a vendor, that vendor is used by API key only and nothing else in this spec changes. |
 
 ## Test plan
 
@@ -613,9 +663,10 @@ Per phase, later:
 
 - **Protocol:** unit tests for validators; an integration test that drops the connection mid-turn and resumes by `seq` with no missing or duplicate message; the settings-parity test (§2.4).
 - **Loop and fallback:** a fake provider that fails on command. A table test covers every failure class at every point (before the first byte, mid-text, between tool steps) and asserts the end state, the visible row, and that no tool call ran twice.
-- **Provider adapters:** recorded synthetic streams per wire format for unit tests; a contract test against the real provider, opt-in by environment variable, as the Gateway tests are today.
+- **Provider adapters:** recorded synthetic streams per wire format for unit tests; a contract test against the real provider, opt-in by environment variable, as the Gateway tests are today. For the `agent` wire: a fake ACP agent for unit tests, and a contract test against the installed CLI in `maru doctor`.
 - **Permissions:** a table test of `decide` for every mode, the always-ask list, and the settings commands a bot may not call without approval; an approval that expires.
 - **Scheduler:** fake clock; missed-run and timezone cases.
-- **Workers and placement:** the existing end-to-end test (`workers.e2e.test.ts`) moved onto the server with a dummy agent CLI; a table test of the decision order in §2.12; a joined device that goes offline and reconnects.
+- **Conversations:** one reply per turn for every wire (narration before a tool call never becomes a second message); a reply that lands during `conversation.read` appears once; unread counts and the `notice` payload on two connected clients.
+- **Workers and placement:** the existing end-to-end test (`workers.e2e.test.ts`) moved onto the server with a dummy agent CLI; the status rules of §2.3 (window gone, agent exit, turn ended, stop requested); a table test of the decision order in §2.12; a joined device that goes offline and reconnects.
 - **Import:** a synthetic OpenClaw state directory fixture; the report's counts; a second run adds nothing.
 - **Size and speed:** the §7 targets as a scripted run with a fake model.

@@ -23,7 +23,7 @@ The owner also set what the replacement must do: work with agent CLIs (Claude Co
 ## Decision
 
 1. **Maru Server replaces the OpenClaw Gateway.** It is one daemon plus a `maru` CLI, in this repository, in TypeScript on the Node version the repo already requires. Spec 0027 is the design.
-2. **Maru Server runs its own agent loop for bots.** The loop calls model providers through small adapters (three HTTP wire formats, plus a vendor CLI used as a model where a subscription allows nothing else). Accounts are subscriptions or API keys, and each bot has an ordered fallback chain, so a failed model ends in another model's reply or a visible error with Retry (spec 0026 for what the user sees, spec 0027 §2.2 for the mechanism).
+2. **Maru Server runs its own agent loop for bots.** The loop calls model providers through small adapters (three HTTP wire formats for API keys, plus the vendor's own agent CLI used as a model, over the Agent Client Protocol, for a subscription). Accounts are subscriptions or API keys, and each bot has an ordered fallback chain, so a failed model ends in another model's reply or a visible error with Retry (spec 0026 for what the user sees, spec 0027 §2.2 for the mechanism).
 3. **Agent CLIs are Worker engines, not the bot runtime.** Claude Code, Codex, Cursor, and other agent CLIs run as Workers in tmux on any registered device. Maru does not follow one vendor's CLI.
 4. **The server owns everything between the client and the model:** bots, the one conversation per bot (one session; no "New topic"), Workers, routines, approvals and the five permission modes, unread state, reactions, media. Each has one owner and one representation, so the client stops reconstructing state.
 5. **One primary device holds the settings and the data.** The user registers the devices they can reach. Other devices run the same daemon in a joined role or are reached over ssh; they cache the settings read-only and sync on reconnect. A Worker is placed by pin, then by the bot's choice, then by free capacity (spec 0027 §2.9, §2.12).
@@ -57,11 +57,11 @@ Costs and risks:
 
 - Maru now owns a server: its security, its data durability, and its upgrades. Spec 0027 §6 lists the risks.
 - Maru now owns an agent loop: tools, context limits, retries, provider differences. This is the largest new cost. Spec 0027 keeps it small by rule (six tools, three wire formats, a size limit checked per phase) and §7 records what the large systems cost.
-- Subscription sign-in depends on each vendor's terms. Where a vendor publishes no sign-in for other programs, its subscription is reached through its own CLI; API keys always work.
+- Subscription use depends on each vendor's terms. A subscription is reached only through the vendor's own agent CLI and its sign-in; Maru holds no subscription token. API keys always work (spec 0027 §8, question 1a).
 - Features OpenClaw had and Maru drops are gone: chat channels (Discord is dropped entirely, with no notifier), plugins, templates, dreaming, "New topic". Each is listed with a reason in spec 0027 §1.
 - Workers depend on vendor CLIs whose flags and output formats change. One description per engine absorbs this, with a contract test against the installed CLI.
 - Bot and skill packages are no longer installable into OpenClaw as they are. Skills stay standard Agent Skills (`SKILL.md`), which keeps them portable.
-- The M1 date in PRODUCT.md §9 is not moved by this ADR. The owner decides whether migration runs before or beside the remaining M2 work (spec 0027 §8, question 3).
+- The M1 date in PRODUCT.md §9 is not moved by this ADR. Migration phases 0 and 1 run beside the remaining M2 bug fixes, and nothing new is built on the Gateway (decided, spec 0027 §8, question 3).
 
 ## Follow-up
 
