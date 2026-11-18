@@ -26,6 +26,8 @@ import { formatGatewayError } from './parse'
 
 type Gateway = Pick<Bridge, 'request'>
 
+const AUTH_STATUS_TIMEOUT_MS = 90_000
+
 type Raw = Record<string, unknown>
 
 function isRecord(value: unknown): value is Raw {
@@ -376,10 +378,12 @@ export async function listModelAccounts(
   }
   try {
     const [status, agents] = await Promise.all([
-      gateway.request('models.authStatus', {
-        refresh: true,
-        ...(agentId ? { agentId } : {}),
-      }),
+      gateway.request(
+        'models.authStatus',
+        { refresh: true, ...(agentId ? { agentId } : {}) },
+        // A refresh checks every provider's credentials, which can outlast the default timeout.
+        { timeoutMs: AUTH_STATUS_TIMEOUT_MS },
+      ),
       gateway.request('agents.list', {}).catch(() => null),
     ])
     const usage = agentsByProvider(agents)

@@ -30,10 +30,15 @@ import type {
   EnableAgentToAgentResult,
 } from '../../shared/groups'
 import { enableAgentToAgentOnGateway, fetchAgentToAgentPolicy } from './agent-to-agent'
+import type {
+  ModelChainsView,
+  SaveModelChainInput,
+  SaveModelChainResult,
+} from '../../shared/model-chains'
+import { listModelChains, saveModelChain } from './model-chains'
 import { readMessageToolMedia } from './agentMedia'
 import { fetchAccountCapabilities } from './account-capabilities'
 import type { AccountCapabilities } from '../../shared/account-capabilities'
-import { buildCronFromDraft, DEFAULT_ROUTINE_TZ } from '../../shared/routine-schedule'
 import type {
   WorkerView,
   WorkersControlResult,
@@ -81,7 +86,7 @@ import {
   sourceReplyAssistantMessage,
 } from './chatDisplay'
 import { sessionPreviewFromMessages } from '../../shared/sessionPreview'
-import { parseControlsView, setOverrides } from './controls'
+import { parseControlsView, setOverrides, type ModelsAnswer } from './controls'
 import {
   cancelLogin,
   continueLogin,
@@ -115,6 +120,7 @@ import {
   saveAgentMemory,
 } from './memory'
 import { checkMemorySizeOnWrite, startMemoryCleanupScheduler } from './memory-cleanup-runner'
+import { routineSchedulePatch } from './schedule'
 import type { NotificationSettings } from '../../shared/notifications'
 import {
   describeNotice,
@@ -256,6 +262,8 @@ export type AssistantService = {
   agentToAgentPolicy(): Promise<AgentToAgentPolicyResult>
   enableAgentToAgent(): Promise<EnableAgentToAgentResult>
   accountCapabilities(): Promise<AccountCapabilities>
+  modelChains(): Promise<ModelChainsView>
+  saveModelChain(input: SaveModelChainInput): Promise<SaveModelChainResult>
   /** Retries a full-scope connect while running on approved scopes. */
   requestScopeUpgrade(): void
   /** Drops the current connection and connects again with fresh settings. */
@@ -266,6 +274,8 @@ export type AssistantService = {
 const SESSION_LIMIT = 200
 const HISTORY_LIMIT = 200
 const SUBAGENT_LIMIT = 50
+/** A catalog refresh can probe every provider, which outlasts the default 30 s request timeout. */
+const MODELS_LIST_TIMEOUT_MS = 90_000
 
 function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error)
@@ -475,14 +485,24 @@ export function createAssistantService(deps: AssistantServiceDeps): AssistantSer
     )
   }
 
-  const readControls = async (gateway: GatewayBridge, { agentId, sessionKey }: ControlsTarget) => {
+  const readControls = async (
+    gateway: GatewayBridge,
+    { agentId, sessionKey, refresh }: ControlsTarget,
+  ) => {
     const [agents, models, described] = await Promise.all([
       gateway.request('agents.list', {}),
-      // An empty list leaves the model picker with only the default; the other controls still work.
-      gateway.request('models.list', { agentId }).catch((error: unknown) => {
-        log(`models.list failed: ${errorMessage(error)}`)
-        return null
-      }),
+      // A failed list keeps the other controls working; the picker shows the error with Retry.
+      gateway
+        .request('models.list', refresh ? { agentId, refresh: true } : { agentId }, {
+          timeoutMs: MODELS_LIST_TIMEOUT_MS,
+        })
+        .then(
+          (raw): ModelsAnswer => ({ ok: true, raw }),
+          (error: unknown): ModelsAnswer => {
+            log(`models.list failed: ${errorMessage(error)}`)
+            return { ok: false, error: formatGatewayError(error, 'models.list') }
+          },
+        ),
       sessionKey ? gateway.request('sessions.describe', { key: sessionKey }) : null,
     ])
     return parseControlsView(agents, agentId, models, described)
@@ -1260,17 +1280,10 @@ export function createAssistantService(deps: AssistantServiceDeps): AssistantSer
     async updateRoutineSchedule(id, schedule) {
       const gateway = live
       if (!gateway) return { ok: false, error: 'Not connected to the Gateway' }
-      const built = buildCronFromDraft({
-        days: schedule.days,
-        times: schedule.times,
-        tz: DEFAULT_ROUTINE_TZ,
-      })
-      if (!built.ok) return { ok: false, error: built.error }
+      const patch = routineSchedulePatch(schedule)
+      if (!patch.ok) return { ok: false, error: patch.error }
       try {
-        await gateway.request('cron.update', {
-          id,
-          patch: { schedule: { kind: 'cron', expr: built.expr, tz: built.tz } },
-        })
+        await gateway.request('cron.update', { id, patch: { schedule: patch.schedule } })
         await refreshRoutines(gateway)
         return { ok: true }
       } catch (error) {
@@ -1430,6 +1443,19 @@ export function createAssistantService(deps: AssistantServiceDeps): AssistantSer
       const methods =
         state.connection.kind === 'connected' ? state.connection.methods : ([] as string[])
       return enableAgentToAgentOnGateway(live, scopes, methods)
+    },
+    async modelChains() {
+      const methods =
+        state.connection.kind === 'connected' ? state.connection.methods : ([] as string[])
+      return listModelChains(live, scopes, methods)
+    },
+    async saveModelChain(input) {
+      const methods =
+        state.connection.kind === 'connected' ? state.connection.methods : ([] as string[])
+      const result = await saveModelChain(live, scopes, methods, input)
+      // The bot list carries each bot's model, so reload it after a save.
+      if (result.ok && live) await loadIndex(live).catch(() => undefined)
+      return result
     },
     async accountCapabilities() {
       const defaultAgent = [...state.agents.values()].find((profile) => profile.isDefault)

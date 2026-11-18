@@ -120,18 +120,26 @@ async function renderMemorySettings() {
   await act(async () => undefined)
 }
 
+/** The type picker is the app's select menu (Radix dropdown), not a row of chips. */
+async function pickType(label: string) {
+  fireEvent.keyDown(screen.getByRole('button', { name: /^Memory type:/ }), { key: 'Enter' })
+  await act(async () => undefined)
+  fireEvent.click(screen.getByRole('menuitemradio', { name: label }))
+  await act(async () => undefined)
+}
+
 describe('MemorySettings', () => {
   it('lists profile files for the selected bot', async () => {
     await renderMemorySettings()
-    expect(screen.getByRole('tab', { name: 'Profile' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Memory type: Profile' })).toBeTruthy()
     expect(await screen.findByText('USER.md')).toBeTruthy()
-    fireEvent.click(screen.getByRole('tab', { name: 'Facts' }))
+    await pickType('Facts')
     expect(await screen.findByText('MEMORY.md')).toBeTruthy()
   })
 
   it('requires typed confirmation before delete all', async () => {
     await renderMemorySettings()
-    fireEvent.click(screen.getByRole('tab', { name: 'Facts' }))
+    await pickType('Facts')
     const deleteAll = await screen.findByRole('button', { name: 'Delete all' })
     fireEvent.click(deleteAll)
     const dialog = await screen.findByRole('dialog')
@@ -148,8 +156,14 @@ describe('MemorySettings', () => {
 
   it('changes episodic retention locally', async () => {
     await renderMemorySettings()
-    fireEvent.click(screen.getByRole('tab', { name: 'Episodic' }))
+    await pickType('Episodic')
     fireEvent.click(await screen.findByRole('radio', { name: '30 days' }))
     expect(screen.getByRole('radio', { name: '30 days' }).getAttribute('aria-checked')).toBe('true')
+  })
+
+  it('picks the bot with the app select menu, not a native select', async () => {
+    await renderMemorySettings()
+    expect(document.querySelector('select')).toBeNull()
+    expect(screen.getByRole('button', { name: /^Bot: / })).toBeTruthy()
   })
 })

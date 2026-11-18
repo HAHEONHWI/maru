@@ -2,6 +2,7 @@ import {
   isSilentAssistantText,
   type Message,
   type Run,
+  type RunFailure,
   type RunState,
   type RunStep,
   type Subagent,
@@ -55,6 +56,11 @@ export type TimelineItem =
   | { kind: 'no-reply'; key: string; message: Message }
   | { kind: 'work'; key: string; work: Work }
   | { kind: 'streaming-run'; key: string; run: Run }
+  /**
+   * A turn the model failed to answer: the provider's error and the model that gave it.
+   * `retry` is set on the newest turn only, where resending cannot cut later messages.
+   */
+  | { kind: 'run-error'; key: string; at: number; failure: RunFailure; retry: boolean }
 
 const STAMP_GAP_MS = 30 * 60 * 1000
 
@@ -367,6 +373,7 @@ function turnEndedSilently(entries: TimelineEntry[], from: number, to: number): 
     if (!entry) continue
     if (entry.message.role === 'tool') continue
     if (entry.message.role === 'assistant') {
+      if (entry.message.failure) return false
       return isSilentAssistantText(entry.message.text) && entry.message.attachments.length === 0
     }
     break
@@ -385,6 +392,8 @@ function itemTimestamp(item: TimelineItem): number | null {
       return item.work.startedAt
     case 'streaming-run':
       return item.run.startedAt
+    case 'run-error':
+      return item.at
     default:
       return null
   }
@@ -458,6 +467,28 @@ export function buildTimeline(input: {
     .filter((unit) => !isEmpty(unit))
     .sort((a, b) => a.at - b.at || a.work.startedAt - b.work.startedAt)
 
+  const newestOpener = entries.findLast((entry) => entry.message.role === 'user')
+  // Only the user's own newest prompt can be sent again; host wakes and routines cannot.
+  const lastTurnStart =
+    newestOpener && !readSystemEvent(newestOpener.message)
+      ? entries.findLastIndex((entry) => entry.message.role === 'user')
+      : entries.length
+  /** Runs that failed live, placed where their work would sit, unless the transcript says so. */
+  const failedRuns = new Map<number, Run[]>()
+  for (const run of input.runs) {
+    if (run.state !== 'error' || !run.error) continue
+    const { from, to } = turns.range(turns.at(run.startedAt))
+    const saved = entries
+      .slice(from, to)
+      .some(
+        (entry) =>
+          entry.message.failure && entry.message.timestamp >= run.startedAt - CLOCK_SKEW_MS,
+      )
+    if (saved) continue
+    const at = runUnit(run, entries, turns).at
+    failedRuns.set(at, [...(failedRuns.get(at) ?? []), run])
+  }
+
   /** Work folded into an internal system-event row (no bare "Worked for"). */
   const collapsedWork = new Map<string, Work>()
   const collapsedUnitKeys = new Set<string>()
@@ -506,7 +537,17 @@ export function buildTimeline(input: {
       }
       items.push({ kind: 'work', key: unit.key, work: unit.work })
     }
-    const noReply = noReplyAfter.get(index)
+    const failed = failedRuns.get(index) ?? []
+    for (const run of failed) {
+      items.push({
+        kind: 'run-error',
+        key: `run-error-${run.runId}`,
+        at: run.endedAt ?? run.startedAt,
+        failure: { error: run.error ?? 'Run failed', model: run.failedModel ?? null },
+        retry: index > lastTurnStart,
+      })
+    }
+    const noReply = failed.length ? undefined : noReplyAfter.get(index)
     if (noReply) {
       items.push({ kind: 'no-reply', key: `no-reply-${noReply.id}`, message: noReply })
     }
@@ -593,7 +634,18 @@ export function buildTimeline(input: {
       })
       previous = entry.message
     }
-    if (!isHiddenBubble(entry)) pushMessage(entry)
+    const { failure } = entry.message
+    if (failure && entry.message.text.trim() === '') {
+      pushStamp(entry.message)
+      items.push({
+        kind: 'run-error',
+        key: `run-error-${entry.message.id}`,
+        at: entry.message.timestamp,
+        failure,
+        retry: index > lastTurnStart,
+      })
+      previous = entry.message
+    } else if (!isHiddenBubble(entry)) pushMessage(entry)
   })
   pushUnits(entries.length)
   if (input.draft) {

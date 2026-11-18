@@ -9,6 +9,7 @@ import {
   type ConnectionState,
   type Routine,
   type Run,
+  type RunFailure,
   type RunStep,
   type Session,
   type StepStatus,
@@ -17,6 +18,7 @@ import {
 import { isSilentAssistantText } from './chatDisplay'
 import {
   agentIdFromKey,
+  readFailure,
   sessionRecord,
   type AgentFrame,
   type AgentProfile,
@@ -288,7 +290,7 @@ function updateRun(
   return { ...record, phase, run: { ...next, progress } }
 }
 
-function endRun(record: RunRecord, end: RunEnd, at: number): RunRecord {
+function endRun(record: RunRecord, end: RunEnd, at: number, model?: string | null): RunRecord {
   const status: StepStatus = end.outcome === 'done' ? 'done' : 'error'
   const steps = record.run.steps.map((step) =>
     step.status === 'running' ? { ...step, status, endedAt: at } : step,
@@ -298,6 +300,7 @@ function endRun(record: RunRecord, end: RunEnd, at: number): RunRecord {
     {
       state: end.outcome,
       error: end.error,
+      ...(end.outcome === 'error' ? { failedModel: model ?? record.model } : {}),
       draft: end.reply ?? record.run.draft,
       endedAt: at,
       steps,
@@ -360,7 +363,28 @@ function applyChat(state: AssistantState, event: ChatEvent, at: number): Assista
   if (record.run.state !== 'running') return base
   const { state: reply, emit } = reduceReply(record.reply, event)
   if (!emit) return existing ? base : withRun(base, record)
+  const failure = emit.type === 'final' ? failedFinal(event, emit.text) : null
+  if (failure) {
+    const end = { outcome: 'error' as const, error: failure.error, reply: null }
+    return withRun(base, endRun({ ...record, reply }, end, at, failure.model))
+  }
   return withRun(base, advanceRun({ ...record, reply }, emit, at))
+}
+
+/**
+ * A `final` whose model call failed (`stopReason: "error"`) and left no visible text. The
+ * Gateway reports it as a finished turn, which would otherwise end the run in silence.
+ */
+function failedFinal(event: ChatEvent, text: string): RunFailure | null {
+  if (event.state !== 'final' || (text.trim() !== '' && !isSilentAssistantText(text))) return null
+  const message = isRecord(event.message) ? event.message : {}
+  const stopReason = event.stopReason ?? message.stopReason
+  if (stopReason !== 'error') return null
+  return readFailure({ ...message, stopReason }) ?? null
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
 
 function applySignal(record: RunRecord, signal: AgentSignal, at: number): RunRecord {

@@ -5,6 +5,7 @@ import {
   replyQuote,
   markdownToPlain,
   messageTargets,
+  lastPrompt,
   promptFor,
   quoteMarkdown,
   truncateAt,
@@ -138,5 +139,14 @@ describe('messageTargets', () => {
     expect(promptFor(messages, 'a1')?.id).toBe('u1')
     expect(truncateAt(messages, 'u2').map((m) => m.id)).toEqual(['u1', 'a1'])
     expect(truncateAt(messages, 'missing')).toBe(messages)
+  })
+
+  it('resends the newest prompt after a failed turn, but never a scheduler prompt', () => {
+    expect(lastPrompt(messages)?.id).toBe('u2')
+    const cron: Message = {
+      ...message('c1', 'user'),
+      display: false,
+    }
+    expect(lastPrompt([...messages, cron])).toBeNull()
   })
 })

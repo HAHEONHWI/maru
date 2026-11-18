@@ -109,8 +109,18 @@
 
 .runs-row-meta {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: var(--space-2, 8px);
+  gap: 0 var(--space-1-5, 6px);
+  min-width: 0;
+}
+
+/* Each meta part wraps as a whole ("local-agent" never splits); a long one truncates. */
+.runs-row-meta > span {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .runs-row-elapsed,
@@ -398,6 +408,13 @@ textarea.runs-settings-field {
   resize: vertical;
 }
 
+/* In a settings row every field fills the control column, so the rows line up. */
+.settings-row-control > .runs-settings-field {
+  width: 100%;
+  min-height: var(--size-control, 30px);
+  text-overflow: ellipsis;
+}
+
 .runs-settings-field:focus-visible {
   outline: var(--focus-ring-width, 2px) solid var(--accent-line, var(--accent, Highlight));
   outline-offset: var(--focus-ring-offset, 1px);
@@ -509,6 +526,16 @@ textarea.runs-settings-field {
 
 .runs-segmented {
   flex-wrap: wrap;
+  max-width: 100%;
+}
+
+/* A long host name truncates inside its segment instead of breaking across lines. */
+.runs-segmented .segment {
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .runs-segmented .segment[data-disabled] {
@@ -562,7 +589,15 @@ textarea.runs-settings-field {
 .runs-host-actions {
   display: flex;
   justify-content: flex-end;
-  padding: var(--space-2, 8px) var(--space-3, 12px);
+  min-width: 0;
+  padding: var(--space-2, 8px) var(--space-4, 16px) var(--space-3, 12px);
+}
+
+.runs-host-actions > .runs-button {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .runs-link {

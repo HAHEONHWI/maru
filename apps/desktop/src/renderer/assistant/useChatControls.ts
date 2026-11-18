@@ -16,6 +16,22 @@ export type Loaded =
   | { status: 'failed'; error: string }
   | { status: 'ready'; view: ControlsView; saving: boolean }
 
+/** A line under a menu's choices, such as why its list is empty, with an optional Retry. */
+export type MenuStatus = { tone: 'error' | 'notice'; text: string; onRetry?: () => void }
+
+/** What the model menu says about its list: an error with Retry, a partial-list notice, or nothing. */
+export function modelListStatus(loaded: Loaded, onRetry: () => void): MenuStatus | null {
+  if (loaded.status === 'failed') {
+    return { tone: 'error', text: `Couldn’t load models. ${loaded.error}`, onRetry }
+  }
+  if (loaded.status !== 'ready') return null
+  if (loaded.view.modelsError) {
+    return { tone: 'error', text: `Couldn’t load models. ${loaded.view.modelsError}`, onRetry }
+  }
+  if (loaded.view.modelsNotice) return { tone: 'notice', text: loaded.view.modelsNotice, onRetry }
+  return null
+}
+
 export type ChatControlsModel = {
   loaded: Loaded
   access: ControlAccess
@@ -23,6 +39,10 @@ export type ChatControlsModel = {
   settings: SessionSettings
   error: string | null
   select(patch: SettingsPatch): void
+  /** Reads the controls again; `refresh` asks the Gateway to rebuild its model catalog. */
+  reload(refresh?: boolean): void
+  /** Reads the controls again in the background and keeps the current list until it answers. */
+  revalidate(): void
 }
 
 function errorText(error: unknown): string {
@@ -47,17 +67,42 @@ export function useChatControls(
   const access = controlAccess(connection)
   const connected = connection.kind === 'connected'
 
+  // Bumped by Retry; `refresh` rides along so only an explicit retry rebuilds the catalog.
+  const [attempt, setAttempt] = useState({ count: 0, refresh: false })
+
   useEffect(() => {
     if (!agentId || !connected) return
     let live = true
-    store.controls({ agentId, sessionKey }).then(
+    const target = attempt.refresh
+      ? { agentId, sessionKey, refresh: true }
+      : { agentId, sessionKey }
+    store.controls(target).then(
       (view) => live && setLoaded({ status: 'ready', view, saving: false }),
       (failure: unknown) => live && setLoaded({ status: 'failed', error: errorText(failure) }),
     )
     return () => {
       live = false
     }
-  }, [store, agentId, sessionKey, connected])
+  }, [store, agentId, sessionKey, connected, attempt])
+
+  const reload = (refresh = false) => {
+    setError(null)
+    setLoaded({ status: 'loading' })
+    setAttempt((previous) => ({ count: previous.count + 1, refresh }))
+  }
+
+  const revalidate = () => {
+    if (!agentId || !connected || loaded.status !== 'ready' || loaded.saving) return
+    store.controls({ agentId, sessionKey }).then(
+      (view) =>
+        setLoaded((current) =>
+          current.status === 'ready' && !current.saving
+            ? { status: 'ready', view, saving: false }
+            : current,
+        ),
+      () => undefined,
+    )
+  }
 
   let settings: SessionSettings = { model: null, thinkingLevel: null, permissionMode: null }
   if (loaded.status === 'ready') {
@@ -91,5 +136,5 @@ export function useChatControls(
     )
   }
 
-  return { loaded, access, settings, error, select }
+  return { loaded, access, settings, error, select, reload, revalidate }
 }

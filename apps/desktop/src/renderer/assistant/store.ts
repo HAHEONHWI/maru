@@ -1,3 +1,8 @@
+import type {
+  ModelChainsView,
+  SaveModelChainInput,
+  SaveModelChainResult,
+} from '../../shared/model-chains'
 import {
   isGatewayMessageId,
   isHistoricalMaruChat,
@@ -35,7 +40,7 @@ import type {
 } from '../../shared/session-settings'
 import { PERMISSION_COPY } from '../../shared/session-settings'
 import { isImageFile, mimeTypeOfFile } from './attachmentModel'
-import { promptFor, quoteMarkdown, truncateAt } from './messages'
+import { lastPrompt, promptFor, quoteMarkdown, truncateAt } from './messages'
 import {
   createLocalReactionStore,
   LOCAL_ONLY_REASON,
@@ -895,6 +900,8 @@ export type AssistantStore = {
   send(text: string, files: File[], sessionKey?: string, options?: SendOptions): Promise<void>
   /** Asks again for the reply `messageId`: rewinds to its question and sends it again. */
   regenerate(messageId: string): Promise<void>
+  /** Resends the open chat's newest prompt after its turn failed, replacing the failed turn. */
+  retryLastTurn(): Promise<void>
   /** Adds the user's `emoji` reaction to a message in the open conversation, or removes it. */
   react(messageId: string, emoji: string): Promise<void>
   controls(target: ControlsTarget): Promise<ControlsView>
@@ -917,6 +924,8 @@ export type AssistantStore = {
   agentToAgentPolicy: AssistantApi['agentToAgentPolicy']
   enableAgentToAgent: AssistantApi['enableAgentToAgent']
   accountCapabilities(): Promise<AccountCapabilities>
+  modelChains(): Promise<ModelChainsView>
+  saveModelChain(input: SaveModelChainInput): Promise<SaveModelChainResult>
   /** Retries a full-scope connect while running on approved scopes. */
   requestScopeUpgrade(): Promise<void>
 }
@@ -1162,6 +1171,19 @@ export function createAssistantStore(
         ...(prompt.replyTo ? { replyTo: prompt.replyTo } : {}),
       })
     },
+    async retryLastTurn() {
+      const sessionKey = openSessionKey(state)
+      const transcript = sessionKey ? state.transcripts[sessionKey] : undefined
+      if (!sessionKey || transcript?.status !== 'ready') return
+      const prompt = lastPrompt(transcript.messages)
+      if (!prompt) return
+      // Rewinding to the prompt drops the failed turn, so the retry does not repeat the question.
+      await store.send(prompt.text, [], sessionKey, {
+        ...(isGatewayMessageId(prompt.id) ? { replaceId: prompt.id } : {}),
+        attachments: prompt.attachments,
+        ...(prompt.replyTo ? { replyTo: prompt.replyTo } : {}),
+      })
+    },
     async react(messageId, emoji) {
       const sessionKey = openSessionKey(state)
       if (!sessionKey) return
@@ -1355,6 +1377,14 @@ export function createAssistantStore(
       const missing = { ok: false, error: 'Shared tools and skills need the desktop app.' } as const
       return Promise.resolve({ tools: missing, skills: missing })
     },
+    modelChains: () =>
+      api.modelChains
+        ? api.modelChains()
+        : Promise.resolve({ ok: false, error: 'Model fallbacks need the desktop app.' } as const),
+    saveModelChain: (input) =>
+      api.saveModelChain
+        ? api.saveModelChain(input)
+        : Promise.resolve({ ok: false, error: 'Model fallbacks need the desktop app.' } as const),
     requestScopeUpgrade: () => api.requestScopeUpgrade(),
   }
   return store

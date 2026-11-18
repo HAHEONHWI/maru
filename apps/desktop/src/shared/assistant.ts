@@ -1,4 +1,5 @@
 import type { AccountCapabilities } from './account-capabilities'
+import type { ModelChainsView, SaveModelChainInput, SaveModelChainResult } from './model-chains'
 import type {
   AgentToAgentPolicyResult,
   CreateGroupSessionInput,
@@ -7,6 +8,7 @@ import type {
   EnableAgentToAgentResult,
 } from './groups'
 import type { ConnectionProblem } from './problems'
+import type { RoutineScheduleKind } from './routine-schedule'
 import type {
   ControlsTarget,
   ControlsView,
@@ -104,6 +106,14 @@ export type Routine = {
   cronExpr: string | null
   /** Timezone from the cron schedule object, when present. */
   tz: string | null
+  /** Gateway schedule kind. Missing means `cron` when `cronExpr` is set, else `other`. */
+  scheduleKind?: RoutineScheduleKind
+  /** Interval in milliseconds when the schedule is `kind: "every"`. */
+  everyMs?: number | null
+  /** Run time (epoch ms) when the schedule is a one-shot `kind: "at"`. */
+  atMs?: number | null
+  /** Heartbeat and other OpenClaw-managed jobs: shown, never edited from Maru. */
+  system?: boolean
   nextRunAt: number | null
   lastStatus: 'ok' | 'error' | 'skipped' | null
   /** Last or sticky session for this job, when the Gateway reported one. */
@@ -112,10 +122,11 @@ export type Routine = {
 
 export type RoutineClockTime = { hour: number; minute: number }
 
-export type RoutineScheduleInput = {
-  days: number[]
-  times: RoutineClockTime[]
-}
+/** A weekly cron (days + clock times), a repeating interval, or a one-shot time. */
+export type RoutineScheduleInput =
+  | { kind?: 'cron'; days: number[]; times: RoutineClockTime[] }
+  | { kind: 'every'; everyMs: number }
+  | { kind: 'at'; atMs: number }
 
 export type RoutineActionResult = { ok: true } | { ok: false; error: string }
 
@@ -153,8 +164,13 @@ export type Run = {
   progress: string | null
   draft: string
   error: string | null
+  /** For a failed run, the `provider/model` it was on when it failed, when the Gateway said. */
+  failedModel?: string | null
   steps: RunStep[]
 }
+
+/** A turn the model could not answer: the provider's error and the model that gave it. */
+export type RunFailure = { error: string; model: string | null }
 
 export type Subagent = {
   sessionKey: string
@@ -222,6 +238,8 @@ export type Message = {
   display?: boolean
   /** Set on a reply the bot delivered with the message tool. */
   delivery?: ReplyDelivery
+  /** Set on an assistant entry the model failed to produce (`stopReason: "error"`, no text). */
+  failure?: RunFailure
 }
 
 /**
@@ -357,6 +375,10 @@ export interface AssistantApi {
   enableAgentToAgent(): Promise<EnableAgentToAgentResult>
   /** Tools (`tools.catalog`) and skills (`skills.status`) shared by every bot. Never rejects. */
   accountCapabilities?(): Promise<AccountCapabilities>
+  /** Each bot's primary model and ordered fallbacks, from `agents.list`. Never rejects. */
+  modelChains?(): Promise<ModelChainsView>
+  /** Saves one bot's chain with `config.patch` (`operator.admin`), only when the user saves. */
+  saveModelChain?(input: SaveModelChainInput): Promise<SaveModelChainResult>
   /** Retries a full-scope connect while running on approved scopes (scope upgrade). */
   requestScopeUpgrade(): Promise<void>
   subscribe(listener: (push: AssistantPush) => void): () => void
@@ -385,6 +407,8 @@ export const ASSISTANT_CHANNELS = {
   agentToAgentPolicy: 'assistant:agent-to-agent-policy',
   enableAgentToAgent: 'assistant:enable-agent-to-agent',
   accountCapabilities: 'assistant:account-capabilities',
+  modelChains: 'assistant:model-chains',
+  saveModelChain: 'assistant:save-model-chain',
   requestScopeUpgrade: 'assistant:request-scope-upgrade',
   push: 'assistant:push',
 } as const
