@@ -20,11 +20,16 @@ import {
   setEpisodicRetention,
 } from './memoryPrefs'
 import { runOptimisticMutation } from './optimisticMutation'
+import { ChoiceMenu } from './ChatControls'
 import { Group, Row } from './ui'
 
 const Markdown = lazy(() => import('./Markdown').then((mod) => ({ default: mod.Markdown })))
 
 const TYPE_TABS = MEMORY_TYPE_TABS.filter((tab) => tab.id !== 'history')
+
+function itemCount(count: number): string {
+  return count === 1 ? '1 item' : `${count} items`
+}
 
 function downloadText(filename: string, content: string): void {
   const blob = new Blob([content], { type: 'text/markdown;charset=utf-8' })
@@ -417,16 +422,13 @@ function TypePanel({
   return (
     <div className="memory-settings-panel">
       <div className="settings-card">
-        <div className="model-account-card-head">
-          <div>
-            <div className="settings-row-label">{tabMeta?.label ?? type}</div>
-            <div className="settings-row-description">
-              {listed
-                ? `${listed.items.length} item(s) · ${formatBytes(listed.totalBytes)}`
-                : 'Loading…'}
-            </div>
-          </div>
-          <div className="inline-controls">
+        <Row
+          label={tabMeta?.label ?? type}
+          description={
+            listed ? `${itemCount(listed.items.length)} · ${formatBytes(listed.totalBytes)}` : 'Loading…'
+          }
+        >
+          <div className="settings-row-actions">
             <button type="button" className="text-button" onClick={() => void reload()}>
               Refresh
             </button>
@@ -450,16 +452,16 @@ function TypePanel({
               </button>
             )}
           </div>
-        </div>
-        {!canWrite && writeReason && <p className="settings-row-description">{writeReason}</p>}
+        </Row>
+        {!canWrite && writeReason && <p className="settings-card-note">{writeReason}</p>}
         {listed?.gap && (
-          <p className="settings-row-description">
+          <p className="settings-card-note">
             Gateway gap: {listed.gap}. Maru can manage allowlisted OpenClaw files today; this type
             needs a workspace file RPC (spec 0020).
           </p>
         )}
-        {error && <p className="settings-row-description">{error}</p>}
-        {status && <p className="settings-row-description">{status}</p>}
+        {error && <p className="settings-card-note">{error}</p>}
+        {status && <p className="settings-card-note">{status}</p>}
       </div>
 
       {type === 'episodic' && (
@@ -499,14 +501,14 @@ function TypePanel({
       <ul className="memory-settings-list">
         {(listed?.items ?? []).map((item) => (
           <li key={item.name} className="memory-settings-item">
-            <div>
+            <div className="memory-settings-item-text">
               <div className="settings-row-label">{item.name}</div>
               <div className="settings-row-description">
                 {formatBytes(item.size)} · {formatUpdatedAt(item.updatedAtMs)}
                 {item.missing ? ' · missing' : ''}
               </div>
             </div>
-            <div className="inline-controls">
+            <div className="settings-row-actions">
               <button
                 type="button"
                 className="text-button"
@@ -635,7 +637,7 @@ function HistoryPanel({
       <ul className="memory-settings-list">
         {entries.map((entry) => (
           <li key={entry.id} className="memory-settings-item">
-            <div>
+            <div className="memory-settings-item-text">
               <div className="settings-row-label">
                 {entry.action} · {entry.name}
               </div>
@@ -689,7 +691,7 @@ export function MemorySettings() {
   }, [memory, selectedAgentId])
 
   const agentOptions = useMemo(
-    () => agents.map((agent) => ({ id: agent.id, name: agent.name })),
+    () => agents.map((agent) => ({ id: agent.id, label: agent.name })),
     [agents],
   )
 
@@ -731,46 +733,55 @@ export function MemorySettings() {
     <section className="memory-settings" aria-label="Memory">
       <Group title="Bot">
         <Row label="Bot" description="Memory and artifacts are per bot workspace.">
-          <select
-            className="url-input"
-            aria-label="Bot"
+          <ChoiceMenu
+            name="Bot"
+            text={agentOptions.find((agent) => agent.id === selectedAgentId)?.label ?? 'Pick a bot'}
+            availability={{ ok: true }}
+            items={agentOptions}
             value={selectedAgentId}
-            onChange={(event) => setAgentId(event.target.value)}
-          >
-            {agentOptions.map((agent) => (
-              <option key={agent.id} value={agent.id}>
-                {agent.name}
-              </option>
-            ))}
-          </select>
+            align="end"
+            side="bottom"
+            onSelect={setAgentId}
+          />
         </Row>
-        <div className="inline-controls">
+        <Row label="Type" description="Which memory or artifact files to show.">
+          <ChoiceMenu
+            name="Memory type"
+            text={MEMORY_TYPE_TABS.find((candidate) => candidate.id === tab)?.label ?? tab}
+            availability={{ ok: true }}
+            items={MEMORY_TYPE_TABS.map((candidate) => ({
+              id: candidate.id,
+              label: candidate.label,
+            }))}
+            value={tab}
+            align="end"
+            side="bottom"
+            onSelect={(id) => {
+              const next = MEMORY_TYPE_TABS.find((candidate) => candidate.id === id)
+              if (next) setTab(next.id)
+            }}
+          />
+        </Row>
+        <Row
+          label="Legacy files"
+          description="Copies legacy OpenClaw files into the new layout. The originals stay."
+        >
           <button
             type="button"
             className="text-button"
             disabled={!canWrite}
             onClick={() => void migrate()}
           >
-            Run non-destructive migration
+            Run migration
           </button>
-        </div>
-        {migrateStatus && <p className="settings-row-description">{migrateStatus}</p>}
+        </Row>
+        {migrateStatus && (
+          <p className="settings-card-note" role="status">
+            {migrateStatus}
+          </p>
+        )}
       </Group>
 
-      <div className="filter-chips memory-settings-tabs" role="tablist" aria-label="Memory types">
-        {MEMORY_TYPE_TABS.map((candidate) => (
-          <button
-            key={candidate.id}
-            type="button"
-            role="tab"
-            className="filter-chip"
-            aria-selected={tab === candidate.id}
-            onClick={() => setTab(candidate.id)}
-          >
-            {candidate.label}
-          </button>
-        ))}
-      </div>
       {tab === 'history' ? (
         <HistoryPanel
           key={selectedAgentId}
