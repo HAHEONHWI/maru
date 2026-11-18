@@ -1,0 +1,54 @@
+import { afterEach, describe, expect, it } from "vitest";
+import { removeTempHomes, tempHome } from "../daemon/temp-home.test-util.js";
+import { COMMANDS, parseArgs, run } from "./run.js";
+
+afterEach(() => {
+  removeTempHomes();
+});
+
+describe("maru commands", () => {
+  it("keeps every command except serve a client of the socket", () => {
+    expect(COMMANDS.serve).toBe("daemon");
+    for (const [name, kind] of Object.entries(COMMANDS)) {
+      if (name === "serve") expect(kind).toBe("daemon");
+      else expect(kind).toBe("client");
+    }
+  });
+
+  it("parses serve flags and rejects a bad port", () => {
+    expect(parseArgs(["serve", "--port", "8787", "--host=127.0.0.1"])).toEqual({
+      command: "serve",
+      port: 8787,
+      host: "127.0.0.1",
+    });
+    expect(parseArgs(["serve", "--port=1"])).toEqual({ command: "serve", port: 1 });
+    expect(() => parseArgs(["serve", "--port", "0"])).toThrow(/1 to 65535/);
+    expect(() => parseArgs(["serve", "--host", "0.0.0.0", "--nope"])).toThrow(/unknown option/);
+    expect(() => parseArgs(["bot", "ls"])).toThrow(/unknown command/);
+    expect(parseArgs(["--help"])).toEqual({ command: "help" });
+  });
+
+  it("prints usage for help and unknown commands", async () => {
+    const { home, dataDir } = tempHome();
+    const env = { MARU_HOME: dataDir };
+    const help = await run(["--help"], { env, home });
+    expect(help.exitCode).toBe(0);
+    expect(help.stdout).toContain("usage: maru");
+
+    const unknown = await run(["bot", "ls"], { env, home });
+    expect(unknown.exitCode).toBe(2);
+    expect(unknown.stderr).toMatch(/unknown command/);
+
+    const refused = await run(["serve", "--host", "192.0.2.10"], { env, home, signal: AbortSignal.abort() });
+    expect(refused.exitCode).toBe(1);
+    expect(refused.stderr).toMatch(/loopback/);
+
+    const join = await run(["serve", "--join", "primary.example"], {
+      env,
+      home,
+      signal: AbortSignal.abort(),
+    });
+    expect(join.exitCode).toBe(1);
+    expect(join.stderr).toMatch(/not available yet/);
+  });
+});

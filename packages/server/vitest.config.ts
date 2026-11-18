@@ -5,5 +5,8 @@ export default defineConfig({
     name: "maru-server",
     include: ["src/**/*.test.ts"],
     environment: "node",
+    globalSetup: ["./src/test/global-setup.ts"],
+    hookTimeout: 60_000,
+    testTimeout: 30_000,
   },
 });
