@@ -26,6 +26,7 @@ beforeEach(() => {
       },
       clipboard: {
         writeText: vi.fn(async () => undefined),
+        readText: vi.fn(async () => ''),
       },
     },
   })
