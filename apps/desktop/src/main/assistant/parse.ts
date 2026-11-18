@@ -46,9 +46,16 @@ export type SessionRecord = {
   model: string | null
   startedAt: number | null
   endedAt: number | null
+  /** Replies that finished since the user last read the session. Maru's own count. */
+  unreadReplies: number
+  /** Timestamp of the newest message the user has read, or null before the first read. */
+  readThrough: number | null
 }
 
-export type SessionFields = Partial<Omit<SessionRecord, 'key' | 'agentId'>>
+/** What a Gateway row can say about a session. The reading fields belong to Maru. */
+export type SessionFields = Partial<
+  Omit<SessionRecord, 'key' | 'agentId' | 'unreadReplies' | 'readThrough'>
+>
 
 export type SessionChange =
   | { kind: 'removed'; key: string }
@@ -119,6 +126,8 @@ export function sessionRecord(
     model: null,
     startedAt: null,
     endedAt: null,
+    unreadReplies: 0,
+    readThrough: null,
     ...fields,
   }
 }

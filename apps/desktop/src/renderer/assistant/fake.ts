@@ -225,7 +225,18 @@ function toSession(
   briefing: boolean,
 ): Session {
   const agentId = key.split(':')[1] ?? 'chief'
-  return { key, agentId, title, preview, updatedAt, unread, running: false, briefing }
+  return {
+    key,
+    agentId,
+    title,
+    preview,
+    updatedAt,
+    unread,
+    unreadCount: unread ? 1 : 0,
+    readThrough: null,
+    running: false,
+    briefing,
+  }
 }
 
 let ids = 0
@@ -893,7 +904,7 @@ export function createFakeAssistant(): AssistantApi {
       if (!sessionKey) return []
       const session = sessions.find((candidate) => candidate.key === sessionKey)
       if (session?.unread) {
-        sessions.splice(sessions.indexOf(session), 1, { ...session, unread: false })
+        sessions.splice(sessions.indexOf(session), 1, { ...session, unread: false, unreadCount: 0 })
         window.setTimeout(() => emit({ type: 'index', index: index() }), 0)
       }
       if (session && !transcripts[sessionKey]) {
@@ -1084,6 +1095,8 @@ export function createFakeAssistant(): AssistantApi {
           preview: '',
           updatedAt: Date.now(),
           unread: false,
+          unreadCount: 0,
+          readThrough: null,
           running: false,
           briefing: false,
         })

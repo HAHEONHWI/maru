@@ -42,6 +42,8 @@ const session = (key: string, agentId: string, extra: Partial<Session> = {}): Se
   preview: '',
   updatedAt: 1,
   unread: false,
+  unreadCount: extra.unread ? 1 : 0,
+  readThrough: null,
   running: false,
   briefing: false,
   ...extra,

@@ -80,6 +80,10 @@ export type Session = {
   preview: string
   updatedAt: number
   unread: boolean
+  /** Replies the user has not read: at least 1 while `unread`, 0 otherwise. */
+  unreadCount: number
+  /** Timestamp of the newest message the user has read. The NEW divider sits after it. */
+  readThrough: number | null
   running: boolean
   briefing: boolean
 }

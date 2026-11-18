@@ -102,6 +102,8 @@ describe('parseSessions', () => {
       model: null,
       startedAt: null,
       endedAt: null,
+      unreadReplies: 0,
+      readThrough: null,
     }
     expect(sessions).toEqual([
       {

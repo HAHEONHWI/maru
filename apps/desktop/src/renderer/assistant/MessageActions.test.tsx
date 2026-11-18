@@ -29,6 +29,8 @@ const index: AssistantIndex = {
       preview: '',
       updatedAt: now,
       unread: false,
+      unreadCount: 0,
+      readThrough: null,
       running: false,
       briefing: false,
     },

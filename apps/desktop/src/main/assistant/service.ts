@@ -390,7 +390,7 @@ export function createAssistantService(deps: AssistantServiceDeps): AssistantSer
 
   const markRead = async (key: string) => {
     if (!live || !findSession(state, key)?.unread) return
-    dispatch({ type: 'session-read', sessionKey: key })
+    dispatch({ type: 'session-read', sessionKey: key, through: null })
     try {
       await live.request('sessions.patch', { key, unread: false })
     } catch (error) {
