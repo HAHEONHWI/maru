@@ -2,6 +2,8 @@
 # Setup for Cursor Cloud Agent VMs: Node 24 + npm ci + tools for `npm run check`.
 # Idempotent: skips npm ci when node_modules already matches package-lock.json,
 # and skips tool downloads when the pinned binaries are already present.
+# `--tools-only` installs just the pinned shellcheck/actionlint into
+# ~/.local/bin (used by the Linux CI runner, which has its own Node).
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -117,6 +119,12 @@ npm_ci_if_needed() {
   npm ci
   printf '%s\n' "$want" >"${LOCK_STAMP}"
 }
+
+if [[ "${1:-}" == "--tools-only" ]]; then
+  ensure_ci_tools
+  log "cloud-agent-setup --tools-only done (${LOCAL_BIN})."
+  exit 0
+fi
 
 ensure_node24
 ensure_ci_tools

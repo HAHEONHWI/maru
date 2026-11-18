@@ -1,71 +1,52 @@
 name: CI
 
+# Full CI runs on pushes to main (and release tags) and on manual dispatch only.
+# Agents and contributors run the same steps locally with `npm run check`
+# before opening a PR (AGENTS.md), so PR pushes do not queue CI.
 on:
-  pull_request:
   push:
     branches: [main]
     tags: ["v*"]
+  workflow_dispatch:
 
 permissions:
   contents: read
 
+# One run per ref; a newer push cancels the superseded run.
 concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
-  # During development: if no Mac CI runner is online, skip CI instead of
-  # queueing (a skipped required check does not block merging). Tiny Ubuntu job.
-  mac-online:
-    name: mac-online
-    runs-on: ubuntu-latest
-    timeout-minutes: 2
-    outputs:
-      online: ${{ steps.probe.outputs.online }}
-    steps:
-      - id: probe
-        env:
-          GH_TOKEN: ${{ secrets.MAC_RUNNER_STATUS_TOKEN }}
-          REPO: ${{ github.repository }}
-        run: |
-          online=false
-          if [ -n "${GH_TOKEN}" ]; then
-            n=$(gh api "repos/${REPO}/actions/runners" --jq '[.runners[] | select(.status=="online") | select([.labels[].name] | index("maru-ci"))] | length' 2>/dev/null || echo 0)
-            [ "${n:-0}" -gt 0 ] && online=true
-          fi
-          echo "online=${online}" >> "$GITHUB_OUTPUT"
-          echo "Mac CI runner online: ${online}"
-  # All CI runs on the self-hosted Mac runners (label maru-ci). The repo is
-  # private, so there are no fork PRs; self-hosted minutes are free. If the Mac
-  # is asleep, jobs wait in the queue instead of falling back to paid
-  # GitHub-hosted minutes.
-  # Keep the historical required-check name "check" for branch protection.
+  # Runs on the self-hosted Linux runner (label maru-ci-linux). The runner's
+  # g++ is too old to build node-pty, so setup-npm installs with
+  # --ignore-scripts; the only test that needs node-pty (live-tmux, opt-in via
+  # MARU_TMUX_IT=1) does not load it unless enabled. Mac-only work (desktop
+  # builds) stays on the Mac runners in the desktop-*.yml workflows.
+  # Keep the historical check name "check".
   check:
     name: check
-    needs: mac-online
-    if: needs.mac-online.outputs.online == 'true'
-    runs-on: [self-hosted, macOS, maru-ci]
+    runs-on: [self-hosted, Linux, X64, maru-ci-linux]
     timeout-minutes: 40
     steps:
-      # PRs need full history for vitest --changed vs the merge base.
       - uses: actions/checkout@v7
-        with:
-          fetch-depth: ${{ github.event_name == 'pull_request' && '0' || '1' }}
       - uses: ./.github/actions/setup-npm
+        with:
+          ignore-scripts: "true"
+      - name: shellcheck and actionlint (pinned, cached in ~/.local/bin)
+        run: |
+          bash scripts/cloud-agent-setup.sh --tools-only
+          echo "${HOME}/.local/bin" >> "$GITHUB_PATH"
       - name: Required project files
         run: |
           for f in LICENSE README.md AGENTS.md CONTRIBUTING.md SECURITY.md docs/PRODUCT.md docs/PROVENANCE.md THIRD_PARTY_NOTICES.md; do
             test -f "$f" || { echo "missing $f"; exit 1; }
           done
-      - name: npm run check (PR, changed tests)
-        if: github.event_name == 'pull_request'
+      # check's test:changed step compares against this commit (nothing
+      # changed, so no duplicate Vitest run); the full suite runs after it.
+      - name: npm run check + full test suite
         env:
-          MARU_TEST_CHANGED: ${{ github.event.pull_request.base.sha }}
-          MARU_TEST_BASE: ${{ github.event.pull_request.base.sha }}
-        run: npm run check
-      - name: npm run check + full test suite (main, tags)
-        if: github.event_name != 'pull_request'
-        env:
+          MARU_TEST_CHANGED: ${{ github.sha }}
           MARU_TEST_MODE: full
         run: |
           npm run check

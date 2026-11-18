@@ -5,6 +5,10 @@ Maru’s desktop mac jobs (`desktop-build`, `desktop-beta-build`,
 runner. There is no GitHub-hosted macOS fallback. If the Mac is offline or busy,
 the job waits in the queue.
 
+The CI `check` job no longer runs on the Mac; it runs on a self-hosted Linux
+runner on pushes to `main` only. See
+[self-hosted-linux-runner.md](self-hosted-linux-runner.md).
+
 ## Labels
 
 Register the runner with at least:
@@ -53,19 +57,12 @@ of each mac job.
 
 ## `MAC_RUNNER_STATUS_TOKEN`
 
-The `mac-online` job in `ci.yml` lists runners so it can skip `check` while no
-`maru-ci` runner is online. The default `GITHUB_TOKEN` cannot list runners.
-Create a **fine-grained personal access token** (or a machine account token)
-with:
-
-- Resource: this repository only
-- Permission: **Administration → Read** (required for
-  `/actions/runners`)
-
-Add it as a repository Actions secret named `MAC_RUNNER_STATUS_TOKEN`.
-
-If the secret is missing or the API call fails, `mac-online` reports offline and
-CI skips `check`.
+No workflow uses this secret any more: the `mac-online` probe that skipped
+`check` while no Mac was online was removed when `check` moved to the Linux
+runner, and the desktop builds are manual and simply wait for the Mac. The
+secret can be deleted (Settings → Secrets and variables → Actions). If a future
+Mac-only job wants the same skip-when-offline probe, it needs a fine-grained
+token for this repository with **Administration → Read**.
 
 ## Security
 
@@ -129,8 +126,7 @@ On the Mac:
 
 In GitHub: **Settings → Actions → Runners**, remove the runner if it still
 appears. Desktop builds then wait in the queue until a runner with `maru-mac`
-is registered again. Rotate or delete `MAC_RUNNER_STATUS_TOKEN` if CI no longer
-needs the `mac-online` probe.
+is registered again.
 
 ## Every mac job runs only on the Mac
 
@@ -139,18 +135,17 @@ runners:
 
 | Workflow | Runner | Fallback |
 | --- | --- | --- |
-| `ci.yml` (`check`), `pr-title.yml` | `[self-hosted, macOS, maru-ci]` | skipped: a small `mac-online` probe skips `check` while no `maru-ci` runner is online (development policy) |
+| `ci.yml` (`check`, `main` pushes and manual only) | Linux: `[self-hosted, Linux, X64, maru-ci-linux]` ([Linux runner](self-hosted-linux-runner.md)) | waits in the queue |
+| Version jobs of `desktop-dev-build.yml` / `desktop-beta-build.yml` | `[self-hosted, macOS, maru-ci]` | none |
 | `desktop-dev-build.yml` (mac, manual only: `gh workflow run desktop-dev-build.yml`) | `[self-hosted, macOS, ARM64, maru-mac]` | none |
 | `desktop-beta-build.yml` (mac, manual only) | `[self-hosted, macOS, ARM64, maru-mac]` | none |
 | `desktop-build.yml` (mac, release published or manual) | `[self-hosted, macOS, ARM64, maru-mac]` | none |
 | Linux AppImage jobs of the desktop builds | GitHub-hosted `ubuntu-latest` | n/a |
 
 Register two runner instances on the Mac (e.g. `~/actions-runner` with labels
-`maru-mac,maru-ci` and `~/actions-runner-2` with `maru-ci`) so a CI run and a dev
-build can run at the same time. Install `shellcheck` and `actionlint` with
-Homebrew; `npm run check` uses them. Custom labels are declared in
-`.github/actionlint.yaml`.
+`maru-mac,maru-ci` and `~/actions-runner-2` with `maru-ci`) so a dev build's
+version job and the build itself can run at the same time. Custom labels are
+declared in `.github/actionlint.yaml`.
 
-This is safe only while the repository is private (no fork pull requests). If it
-becomes public, move `pull_request` workflows back to GitHub-hosted runners or
-require approval for outside contributors first.
+No `pull_request` workflow runs on a self-hosted runner. Keep it that way,
+especially if the repository becomes public.

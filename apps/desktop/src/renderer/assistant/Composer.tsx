@@ -32,6 +32,10 @@ type Props = {
   /** Narrow composers (the rail) leave out the voice button. */
   compact?: boolean
   running: boolean
+  /** A stop was sent and the run has not ended yet: Stop shows as disabled "Stopping…". */
+  stopping?: boolean
+  /** Send's name while running; the chat queues messages, a Worker takes them right away. */
+  runningSendLabel?: string
   /** Blocks sending (for example while the Gateway is offline); typing and attaching still work. */
   disabled: boolean
   /** Bottom-row controls after Attach, such as the permission menu. */
@@ -59,6 +63,8 @@ export function Composer({
   placeholder,
   compact = false,
   running,
+  stopping = false,
+  runningSendLabel = 'Queue message',
   disabled,
   leading,
   trailing,
@@ -322,9 +328,11 @@ export function Composer({
             <IconButton
               className="send-button"
               data-variant="stop"
-              label="Stop"
+              data-state={stopping ? 'stopping' : undefined}
+              label={stopping ? 'Stopping…' : 'Stop'}
               icon="stop"
               iconSize={16}
+              disabled={stopping}
               onClick={onAbort}
             />
           )}
@@ -332,7 +340,7 @@ export function Composer({
             type="submit"
             className="send-button"
             label={
-              running ? 'Queue message' : intent?.kind === 'edit' ? 'Send edited message' : 'Send'
+              running ? runningSendLabel : intent?.kind === 'edit' ? 'Send edited message' : 'Send'
             }
             icon="arrowUp"
             iconSize={16}

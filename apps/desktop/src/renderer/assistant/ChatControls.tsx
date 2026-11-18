@@ -6,11 +6,10 @@ import {
   isPermissionMode,
   modelName,
   PERMISSION_COPY,
-  PERMISSION_MODES,
+  permissionItems,
   thinkingLabel,
   thinkingLevelsFor,
   type Availability,
-  type PermissionMode,
 } from '../../shared/session-settings'
 import { usePortalContainer } from './context'
 import { Icon, type IconName } from './icons'
@@ -156,22 +155,6 @@ export function FullAccessDialog({
       </Dialog.Portal>
     </Dialog.Root>
   )
-}
-
-function permissionItems(agentDefault: PermissionMode | null, fullAccess: Availability): Item[] {
-  return [
-    {
-      id: DEFAULT_CHOICE,
-      label: agentDefault ? `Default (${PERMISSION_COPY[agentDefault].label})` : 'Default',
-      detail: 'Follows the agent’s setting on the Gateway.',
-    },
-    ...PERMISSION_MODES.map((mode) => ({
-      id: mode,
-      label: PERMISSION_COPY[mode].label,
-      detail: PERMISSION_COPY[mode].description,
-      disabledReason: mode === 'full' && !fullAccess.ok ? fullAccess.reason : null,
-    })),
-  ]
 }
 
 const LOADING: Availability = { ok: false, reason: 'Loading chat settings…' }

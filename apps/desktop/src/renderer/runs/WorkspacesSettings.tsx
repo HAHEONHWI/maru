@@ -17,6 +17,7 @@ import {
   type WorkspacesSettings as Settings,
 } from '../../shared/runs'
 import { refreshRuns } from './useRuns'
+import { WorkspaceRecommendations } from './WorkspaceRecommendations'
 
 const PAIRING_DOCS = 'https://docs.openclaw.ai/nodes/pairing-and-status'
 
@@ -269,6 +270,19 @@ export function WorkspacesSettings() {
     refreshRuns()
   }
 
+  /** One-click add saves the form with the new host, so the list and the file agree. */
+  async function addRecommended(remote: RemoteSettings): Promise<string | null> {
+    if (!draft) return 'Settings are still loading.'
+    const parsed = parseWorkspacesSettings({ ...draft, remotes: [...draft.remotes, remote] })
+    if (typeof parsed === 'string') return parsed
+    const result = await window.maru.runs.saveSettings(parsed)
+    if (!result.ok) return result.reason
+    setDraft(result.view.settings)
+    setStatus({ kind: 'saved' })
+    refreshRuns()
+    return null
+  }
+
   return (
     <form
       onSubmit={(event) => {
@@ -276,6 +290,7 @@ export function WorkspacesSettings() {
         void save(draft)
       }}
     >
+      <WorkspaceRecommendations add={addRecommended} />
       <section className="settings-group">
         <h4 className="settings-group-title">{localLabel}</h4>
         <div className="settings-card">
@@ -308,7 +323,9 @@ export function WorkspacesSettings() {
         <h4 className="settings-group-title">Remote hosts</h4>
         {draft.remotes.length === 0 && (
           <div className="settings-card">
-            <p className="settings-empty">No remote hosts. Add one to see its runs over ssh.</p>
+            <p className="settings-empty">
+              No remote hosts. Add one to open its terminals, runs, and Worker terminals over ssh.
+            </p>
           </div>
         )}
         {draft.remotes.map((remote, index) => (

@@ -1,4 +1,3 @@
-import * as DropdownMenu from '@radix-ui/react-dropdown-menu'
 import { useEffect, useState, type Dispatch, type SetStateAction } from 'react'
 import type { AttachmentInfo } from '../../shared/assistant'
 import { isHttpUrl } from '../../shared/browser'
@@ -14,18 +13,13 @@ import {
   toPreviewImage,
   type PreviewImage,
 } from './attachmentModel'
-import { usePortalContainer } from './context'
 import { formatBytes } from './format'
 import { Icon } from './icons'
-import {
-  copyImageToClipboard,
-  imageOpenTarget,
-  openImageTarget,
-  revealLocalImage,
-  saveImageAs,
-} from './imageActions'
+import { ImageActionMenu } from './ImageActionMenu'
+import { imageOpenTarget, openImageTarget, revealLocalImage, saveImageAs } from './imageActions'
 import { ImageLightbox } from './ImageLightbox'
 import { Hint, IconButton } from './ui'
+import { useImageCopy } from './useImageCopy'
 
 async function openAttachment(attachment: AttachmentInfo): Promise<void> {
   const localPath = localPathOf(attachment)
@@ -128,85 +122,6 @@ function AttachmentChip({ attachment, removable = false, onRemove }: ChipProps) 
   )
 }
 
-function ImageActionMenu({
-  image,
-  attachment,
-  open,
-  onOpenChange,
-  anchor,
-}: {
-  image: PreviewImage
-  attachment: AttachmentInfo
-  open: boolean
-  onOpenChange(open: boolean): void
-  anchor: { x: number; y: number } | null
-}) {
-  const container = usePortalContainer()
-  const openTarget = imageOpenTarget(attachment)
-  const canReveal = Boolean(localPathOf(attachment))
-  const [copied, setCopied] = useState(false)
-
-  return (
-    <DropdownMenu.Root
-      open={open}
-      onOpenChange={(next) => {
-        onOpenChange(next)
-        if (!next) setCopied(false)
-      }}
-    >
-      <DropdownMenu.Trigger asChild>
-        <span
-          aria-hidden="true"
-          className="attachment-thumb-menu-anchor"
-          style={anchor ? { left: anchor.x, top: anchor.y } : undefined}
-        />
-      </DropdownMenu.Trigger>
-      <DropdownMenu.Portal container={container}>
-        <DropdownMenu.Content className="menu" side="bottom" align="start" sideOffset={4}>
-          <DropdownMenu.Item
-            className="menu-item"
-            onSelect={() => {
-              void copyImageToClipboard(image).then(() => {
-                setCopied(true)
-                window.setTimeout(() => setCopied(false), 1200)
-              })
-            }}
-          >
-            <Icon name={copied ? 'check' : 'copy'} />
-            <span className="menu-item-title">{copied ? 'Copied' : 'Copy image'}</span>
-          </DropdownMenu.Item>
-          <DropdownMenu.Item className="menu-item" onSelect={() => saveImageAs(image)}>
-            <Icon name="download" />
-            <span className="menu-item-title">Save as…</span>
-          </DropdownMenu.Item>
-          {openTarget && (
-            <DropdownMenu.Item
-              className="menu-item"
-              onSelect={() => {
-                void openImageTarget(openTarget)
-              }}
-            >
-              <Icon name={openTarget.kind === 'http' ? 'globe' : 'file'} />
-              <span className="menu-item-title">Open in default app</span>
-            </DropdownMenu.Item>
-          )}
-          {canReveal && (
-            <DropdownMenu.Item
-              className="menu-item"
-              onSelect={() => {
-                void revealLocalImage(localPathOf(attachment))
-              }}
-            >
-              <Icon name="folder" />
-              <span className="menu-item-title">Reveal file</span>
-            </DropdownMenu.Item>
-          )}
-        </DropdownMenu.Content>
-      </DropdownMenu.Portal>
-    </DropdownMenu.Root>
-  )
-}
-
 type ThumbProps = {
   attachment: AttachmentInfo
   attachmentIndex: number
@@ -239,7 +154,7 @@ function ImageThumb({
   const [activeKey, setActiveKey] = useState(resolveKey)
   const [menuOpen, setMenuOpen] = useState(false)
   const [anchor, setAnchor] = useState<{ x: number; y: number } | null>(null)
-  const [copied, setCopied] = useState(false)
+  const { copied, copy } = useImageCopy()
 
   if (activeKey !== resolveKey) {
     setActiveKey(resolveKey)
@@ -296,8 +211,9 @@ function ImageThumb({
     return <AttachmentChip attachment={attachment} removable={removable} onRemove={onRemove} />
   }
 
+  // Actions use the original source; the shown thumbnail is downscaled to 144px.
   const image: PreviewImage = {
-    src: displaySrc ?? preview?.src ?? '',
+    src: preview?.src || displaySrc || '',
     name: attachment.name,
     size: attachment.size,
     mimeType: attachment.mimeType,
@@ -351,12 +267,7 @@ function ImageThumb({
             iconSize={12}
             size="sm"
             className="icon-button attachment-thumb-action"
-            onClick={() => {
-              void copyImageToClipboard(image).then(() => {
-                setCopied(true)
-                window.setTimeout(() => setCopied(false), 1200)
-              })
-            }}
+            onClick={() => copy(image)}
           />
           <IconButton
             label="Save as…"
@@ -422,7 +333,6 @@ function ImageThumb({
       {actions && (
         <ImageActionMenu
           image={image}
-          attachment={attachment}
           open={menuOpen}
           onOpenChange={(next) => {
             setMenuOpen(next)
