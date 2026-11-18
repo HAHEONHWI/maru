@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState, useSyncExternalStore } from 'react'
 import type { WorkersSnapshot } from '../../shared/jobs'
 import { useAssistant } from './context'
 import { isRoutineWorker } from './jobEvents'
+import { usePageVisible } from './pageVisible'
 
 const MAX_CACHED = 50
 
@@ -55,9 +56,11 @@ export function useJobs(agentId: string | null, sessionKey: string | null): Work
   const [snapshot, setSnapshot] = useState<WorkersSnapshot | null>(() =>
     agentId ? (lastSnapshots.get(cacheKey(agentId, sessionKey)) ?? null) : null,
   )
+  // A hidden window keeps its last list and stops asking the Gateway for a new one.
+  const visible = usePageVisible()
 
   useEffect(() => {
-    if (!api || !agentId) return
+    if (!api || !agentId || !visible) return
     const input = {
       agentId,
       ...(sessionKey ? { sessionKey } : {}),
@@ -71,7 +74,7 @@ export function useJobs(agentId: string | null, sessionKey: string | null): Work
       current = false
       stop()
     }
-  }, [api, agentId, sessionKey])
+  }, [api, agentId, sessionKey, visible])
 
   return useMemo(() => {
     if (!api || !agentId) return null
