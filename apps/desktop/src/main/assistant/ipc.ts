@@ -1,5 +1,7 @@
-import { ipcMain, Notification, type BrowserWindow } from 'electron'
+import { app, ipcMain, Notification, type BrowserWindow } from 'electron'
 import { broadcastToWindows } from '../broadcast'
+import type { DockBadge } from '../dock-badge'
+import type { NotificationSettingsStore } from '../notifications/settings'
 import { ASSISTANT_CHANNELS, type AssistantPush } from '../../shared/assistant'
 import {
   MEMORY_CHANNELS,
@@ -21,8 +23,9 @@ import {
   parseSetApiKeyInput,
 } from './model-accounts'
 import { parseReactInput, parseSendInput } from './parse'
+import type { ShownNotice } from './notices'
 import { createAssistantService, type AssistantService } from './service'
-import type { Notice } from './state'
+import { unreadTotal } from './state'
 import { registerWorkersIpc } from './workersIpc'
 
 const MEMORY_TYPES = new Set<MemoryType>([
@@ -83,21 +86,35 @@ export function startAssistant(
   getWindow: () => BrowserWindow | null,
   connection: ConnectionConfig,
   devices: DeviceRegistry,
+  {
+    notificationSettings,
+    dockBadge,
+  }: {
+    notificationSettings: NotificationSettingsStore
+    dockBadge: DockBadge
+  },
 ): AssistantService {
   const liveWindow = () => {
     const window = getWindow()
     return window && !window.isDestroyed() ? window : null
   }
   const push = (message: AssistantPush) => {
-    if (message.type === 'index') connection.setStatus(message.index.connection)
+    if (message.type === 'index') {
+      connection.setStatus(message.index.connection)
+      dockBadge.set('unread', unreadTotal(message.index))
+    }
     const main = liveWindow()
     broadcastToWindows(ASSISTANT_CHANNELS.push, [message], main ? main.webContents : null)
   }
   // Electron drops click handlers of notifications that were garbage collected.
   const shown = new Set<Notification>()
-  const show = (notice: Notice) => {
+  const show = (notice: ShownNotice) => {
     if (!Notification.isSupported()) return
-    const notification = new Notification({ title: notice.title, body: notice.body })
+    const notification = new Notification({
+      title: notice.title,
+      body: notice.body,
+      silent: notice.silent,
+    })
     shown.add(notification)
     notification.on('close', () => shown.delete(notification))
     notification.on('click', () => {
@@ -124,6 +141,7 @@ export function startAssistant(
       },
     },
     notifier: { show },
+    noticeSettings: () => notificationSettings.current(),
     isFocused: () => liveWindow()?.isFocused() ?? false,
     emit: push,
   })
@@ -135,6 +153,14 @@ export function startAssistant(
   ipcMain.handle(ASSISTANT_CHANNELS.readSession, (_event, sessionKey: unknown) =>
     typeof sessionKey === 'string' && sessionKey !== '' ? service.readSession(sessionKey) : [],
   )
+  ipcMain.handle(ASSISTANT_CHANNELS.reading, (_event, sessionKey: unknown, atBottom: unknown) => {
+    if (typeof sessionKey === 'string' && typeof atBottom === 'boolean') {
+      service.reading(sessionKey, atBottom)
+    }
+  })
+  app.on('browser-window-focus', (_event, window) => {
+    if (window === liveWindow()) service.windowFocused()
+  })
   ipcMain.handle(ASSISTANT_CHANNELS.send, (_event, raw: unknown) => {
     const input = parseSendInput(raw)
     return input ? service.send(input) : { ok: false, error: 'Invalid message' }

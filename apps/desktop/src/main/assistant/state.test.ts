@@ -1,5 +1,4 @@
 import { describe, expect, it } from 'vitest'
-import type { Message } from '../../shared/assistant'
 import {
   parseSessions,
   sessionRecord,
@@ -10,7 +9,6 @@ import {
   type StepUpdate,
 } from './parse'
 import {
-  briefingNotice,
   changedSubagents,
   initialState,
   recentRuns,
@@ -636,38 +634,5 @@ describe('subagents', () => {
     expect(toIndex(state).sessions.map((s) => s.key)).toEqual([DESK])
     expect(toIndex(state).agents[0]).toMatchObject({ status: 'idle', unread: 0 })
     expect(subagents(state).map((s) => s.sessionKey)).toEqual([CHILD])
-  })
-})
-
-describe('briefingNotice', () => {
-  const state = loaded([session(BRIEFING)])
-  const message = (overrides: Partial<Message> = {}): Message => ({
-    id: 'b1',
-    role: 'assistant',
-    text: 'Three things today\nfirst, ...',
-    timestamp: 1,
-    attachments: [],
-    error: false,
-    tool: null,
-    ...overrides,
-  })
-
-  it('announces a new briefing reply by agent name with its first line', () => {
-    expect(briefingNotice(state, BRIEFING, message(), false)).toEqual({
-      title: 'Briefer',
-      body: 'Three things today',
-      sessionKey: BRIEFING,
-    })
-  })
-
-  it('stays quiet when focused, for user messages, and outside briefing sessions', () => {
-    expect(briefingNotice(state, BRIEFING, message(), true)).toBeNull()
-    expect(briefingNotice(state, BRIEFING, message({ role: 'user' }), false)).toBeNull()
-    expect(briefingNotice(state, DESK, message(), false)).toBeNull()
-  })
-
-  it('shortens a long first line', () => {
-    const notice = briefingNotice(state, BRIEFING, message({ text: 'x'.repeat(300) }), false)
-    expect(notice?.body.length).toBe(120)
   })
 })

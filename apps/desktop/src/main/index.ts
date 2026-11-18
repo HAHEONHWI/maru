@@ -500,7 +500,10 @@ async function runApp(): Promise<void> {
   })
   await createMainWindow()
   const dockBadge = createDockBadge((count) => app.setBadgeCount(count))
-  const assistant = startAssistant(() => mainWindow, connection, devices)
+  const assistant = startAssistant(() => mainWindow, connection, devices, {
+    notificationSettings,
+    dockBadge,
+  })
   assistantService = assistant
   app.on('before-quit', () => void assistant.close())
   const stopApprovals = startApprovals(

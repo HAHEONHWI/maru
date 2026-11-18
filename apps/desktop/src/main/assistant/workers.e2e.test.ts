@@ -16,6 +16,7 @@ import { tmpdir } from 'node:os'
 import { join, relative, resolve } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import type { WorkersApi, WorkersSnapshot } from '../../shared/jobs'
+import { NOTIFICATION_DEFAULTS } from '../../shared/notifications'
 import { createWorkersApi } from '../../preload/workersApi'
 import { ipcPair } from './fakeIpc'
 import { listRecords } from '../runs/discovery'
@@ -147,6 +148,7 @@ describe('Workers end to end with a fake local worker', () => {
         },
       },
       notifier: { show: () => undefined },
+      noticeSettings: () => NOTIFICATION_DEFAULTS,
       isFocused: () => false,
       emit: () => undefined,
       log: () => undefined,

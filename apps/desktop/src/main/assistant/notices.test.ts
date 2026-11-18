@@ -242,11 +242,12 @@ describe('turnSignals', () => {
     ])
   })
 
-  it('ends a turn first seen at its end', () => {
+  it('starts and ends a turn first seen at its end', () => {
     const [signals] = signalsOf(loaded([session(DESK)]), [
       chat(1, { state: 'final', message: assistantText('Done already') }),
     ])
     expect(signals).toEqual([
+      { sessionKey: DESK, signal: { type: 'turn-started' } },
       { sessionKey: DESK, signal: { type: 'turn-ended', outcome: 'done', reply: 'Done already' } },
     ])
   })

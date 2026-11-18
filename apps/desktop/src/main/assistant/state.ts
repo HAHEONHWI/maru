@@ -7,7 +7,6 @@ import {
   type AgentStatus,
   type AssistantIndex,
   type ConnectionState,
-  type Message,
   type Routine,
   type Run,
   type RunStep,
@@ -64,8 +63,6 @@ export type AssistantEvent =
   | { type: 'chat'; event: ChatEvent; at: number }
   | { type: 'agent'; frame: AgentFrame; at: number }
 
-export type Notice = { title: string; body: string; sessionKey: string }
-
 export const initialState: AssistantState = {
   connection: { kind: 'connecting' },
   agents: new Map(),
@@ -77,7 +74,6 @@ export const initialState: AssistantState = {
 
 const FINISHED_RUNS_KEPT = 30
 const SUBAGENTS_PER_PARENT = 50
-const NOTICE_BODY_CHARS = 120
 
 export function reduce(state: AssistantState, event: AssistantEvent): AssistantState {
   switch (event.type) {
@@ -547,25 +543,4 @@ export function changedSubagents(prev: AssistantState, next: AssistantState): Su
     const before = subagentOf(prev, key)
     return after && !(before && sameFields(before, after)) ? [after] : []
   })
-}
-
-export function briefingNotice(
-  state: AssistantState,
-  sessionKey: string,
-  message: Message,
-  focused: boolean,
-): Notice | null {
-  if (focused || message.role !== 'assistant' || !isBriefingSession(sessionKey)) return null
-  if (isSilentAssistantText(message.text) && message.attachments.length === 0) return null
-  const agentId = state.sessions.get(sessionKey)?.agentId ?? agentIdFromKey(sessionKey)
-  const firstLine = message.text.trim().split('\n')[0] ?? ''
-  const body =
-    firstLine.length > NOTICE_BODY_CHARS
-      ? `${firstLine.slice(0, NOTICE_BODY_CHARS - 1)}…`
-      : firstLine || message.attachments.map((attachment) => attachment.name).join(', ')
-  return {
-    title: (agentId ? state.agents.get(agentId)?.name : undefined) ?? agentId ?? 'Maru',
-    body,
-    sessionKey,
-  }
 }

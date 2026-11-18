@@ -146,15 +146,15 @@ export function turnSignals(prev: AssistantState, next: AssistantState): Session
     for (const [runId, { run }] of next.runs) {
       const before = prev.runs.get(runId)?.run
       if (before?.state === run.state) continue
-      const signal: TurnSignal =
-        run.state === 'running'
-          ? { type: 'turn-started' }
-          : {
-              type: 'turn-ended',
-              outcome: run.state,
-              reply: run.state === 'done' && run.draft ? run.draft : null,
-            }
-      signals.push({ sessionKey: run.sessionKey, signal })
+      const { sessionKey } = run
+      // A run first seen at its end is still a new turn.
+      if (!before || run.state === 'running') {
+        signals.push({ sessionKey, signal: { type: 'turn-started' } })
+      }
+      if (run.state !== 'running') {
+        const reply = run.state === 'done' && run.draft ? run.draft : null
+        signals.push({ sessionKey, signal: { type: 'turn-ended', outcome: run.state, reply } })
+      }
     }
   }
   if (prev.sessions !== next.sessions || prev.children !== next.children) {

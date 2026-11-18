@@ -111,6 +111,18 @@ import {
   saveAgentMemory,
 } from './memory'
 import { checkMemorySizeOnWrite, startMemoryCleanupScheduler } from './memory-cleanup-runner'
+import type { NotificationSettings } from '../../shared/notifications'
+import {
+  describeNotice,
+  gateNotice,
+  IDLE,
+  reduceTurn,
+  turnSignals,
+  type ShownNotice,
+  type TurnNotice,
+  type TurnPhase,
+  type TurnSignal,
+} from './notices'
 import {
   agentIdFromKey,
   formatGatewayError,
@@ -131,8 +143,8 @@ import {
   toConnection,
 } from './parse'
 import {
-  briefingNotice,
   changedSubagents,
+  chatKey,
   findSession,
   initialState,
   recentRuns,
@@ -140,7 +152,6 @@ import {
   subagents,
   toIndex,
   type AssistantEvent,
-  type Notice,
 } from './state'
 
 export type GatewayBridge = Pick<Bridge, 'onStatus' | 'onEvent' | 'connect' | 'request' | 'close'>
@@ -167,7 +178,8 @@ export type AssistantServiceDeps = {
   /** Shown while pairing when the Gateway's answer names no device. */
   deviceId: string
   clock: Clock
-  notifier: { show(notice: Notice): void }
+  notifier: { show(notice: ShownNotice): void }
+  noticeSettings: () => NotificationSettings
   isFocused: () => boolean
   emit: (push: AssistantPush) => void
   random?: () => number
@@ -179,6 +191,10 @@ export type AssistantService = {
   snapshot(): { index: AssistantIndex; runs: Run[]; subagents: Subagent[] }
   openSession(sessionKey: string | null): Promise<Message[]>
   readSession(sessionKey: string): Promise<Message[]>
+  /** The renderer's report of whether the open chat's thread sits at the bottom. */
+  reading(sessionKey: string, atBottom: boolean): void
+  /** The main window gained focus, so the open chat may now be read. */
+  windowFocused(): void
   send(input: SendInput): Promise<SendResult>
   abort(sessionKey: string): Promise<void>
   controls(target: ControlsTarget): Promise<ControlsView>
@@ -300,7 +316,11 @@ export function createAssistantService(deps: AssistantServiceDeps): AssistantSer
   let cancelUpgrade: (() => void) | null = null
   let closed = false
   let openKey: string | null = null
+  /** The open chat's thread is at the bottom, as the renderer last reported. */
+  let following = false
   let messageKeys = new Set<string>()
+  const turns = new Map<string, TurnPhase>()
+  const newestAt = new Map<string, number>()
   let scopes: readonly string[] = []
   let mode: ConnectMode = 'full'
   let pendingUpgrade: ScopeUpgrade | null = null
@@ -347,12 +367,52 @@ export function createAssistantService(deps: AssistantServiceDeps): AssistantSer
       }
     }
     for (const subagent of changedSubagents(prev, state)) deps.emit({ type: 'subagent', subagent })
+    for (const { sessionKey, signal } of turnSignals(prev, state)) feedTurn(sessionKey, signal)
+  }
+
+  /** The user sees a session's new replies: its chat is open at the bottom of a focused window. */
+  const beingRead = (sessionKey: string) =>
+    following && openKey !== null && chatKey(state, sessionKey) === openKey && deps.isFocused()
+
+  const announce = (sessionKey: string, turn: TurnNotice) => {
+    if (closed) return
+    const notice = describeNotice(state, sessionKey, turn)
+    if (!notice) return
+    if (notice.kind === 'reply' && !beingRead(sessionKey)) {
+      dispatch({ type: 'unread-reply', sessionKey })
+    }
+    const shown = gateNotice(notice, {
+      settings: deps.noticeSettings(),
+      focused: deps.isFocused(),
+      openKey,
+    })
+    if (shown) deps.notifier.show(shown)
+  }
+
+  function feedTurn(sessionKey: string, signal: TurnSignal) {
+    const before = turns.get(sessionKey) ?? IDLE
+    const at = deps.clock.now()
+    const { phase, notices } = reduceTurn(before, signal, at)
+    if (phase.kind === 'idle') turns.delete(sessionKey)
+    else turns.set(sessionKey, phase)
+    if (phase.kind === 'settling' && (before.kind !== 'settling' || before.until !== phase.until)) {
+      deps.clock.setTimeout(() => feedTurn(sessionKey, { type: 'tick' }), phase.until - at)
+    }
+    for (const notice of notices) announce(sessionKey, notice)
+  }
+
+  const noteNewest = (sessionKey: string, messages: readonly Message[]) => {
+    if (messages.length === 0) return
+    const timestamps = messages.map((message) => message.timestamp)
+    const newest = Math.max(newestAt.get(sessionKey) ?? 0, ...timestamps)
+    newestAt.set(sessionKey, newest)
   }
 
   const history = async (gateway: GatewayBridge, sessionKey: string) => {
     const messages = parseHistory(
       await gateway.request('chat.history', { sessionKey, limit: HISTORY_LIMIT }),
     )
+    noteNewest(sessionKey, messages)
     refreshSessionPreview(sessionKey, messages)
     return messages
   }
@@ -388,14 +448,27 @@ export function createAssistantService(deps: AssistantServiceDeps): AssistantSer
     await live.request('sessions.messages.unsubscribe', { key })
   }
 
-  const markRead = async (key: string) => {
-    if (!live || !findSession(state, key)?.unread) return
-    dispatch({ type: 'session-read', sessionKey: key, through: null })
-    try {
-      await live.request('sessions.patch', { key, unread: false })
-    } catch (error) {
-      log(`mark read failed: ${errorMessage(error)}`)
+  /** Marks a chat read through its newest message, with the routine sessions shown in it. */
+  const markRead = async (chat: string) => {
+    const gateway = live
+    if (!gateway) return
+    const shown = [...state.sessions.values()].filter(
+      (record) => record.key === chat || chatKey(state, record.key) === chat,
+    )
+    for (const { key } of shown) {
+      dispatch({ type: 'session-read', sessionKey: key, through: newestAt.get(key) ?? null })
     }
+    await Promise.all(
+      shown
+        .filter((record) => record.unread)
+        .map(async ({ key }) => {
+          try {
+            await gateway.request('sessions.patch', { key, unread: false })
+          } catch (error) {
+            log(`mark read failed: ${errorMessage(error)}`)
+          }
+        }),
+    )
   }
 
   const readControls = async (gateway: GatewayBridge, { agentId, sessionKey }: ControlsTarget) => {
@@ -526,18 +599,14 @@ export function createAssistantService(deps: AssistantServiceDeps): AssistantSer
             log(`subscribe failed: ${errorMessage(error)}`)
           })
         }
-        if (change.key === openKey && deps.isFocused()) void markRead(change.key)
+        if (openKey && beingRead(change.key)) void markRead(openKey)
         return
       }
       case 'session.message': {
         const parsed = parseSessionMessage(frame.payload)
         if (!parsed) return
         const { sessionKey } = parsed
-        for (const message of parsed.messages) {
-          if (!emitLiveMessage(sessionKey, message)) continue
-          const notice = briefingNotice(state, sessionKey, message, deps.isFocused())
-          if (notice) deps.notifier.show(notice)
-        }
+        for (const message of parsed.messages) emitLiveMessage(sessionKey, message)
         // Live rows alone cannot rebuild a full turn preview; refresh from history when quiet
         // or after a visible assistant reply so snippets never stick on a cron prompt.
         const visibleAssistant = parsed.messages.some(
@@ -592,13 +661,10 @@ export function createAssistantService(deps: AssistantServiceDeps): AssistantSer
   const pendingMessageSends = new Map<string, { text: string; toolCallId: string | null }>()
   const liveTurnAssistantTexts = new Map<string, Set<string>>()
 
-  const emitLiveMessage = (sessionKey: string, message: Message): boolean => {
+  const emitLiveMessage = (sessionKey: string, message: Message) => {
     if (message.role === 'user') {
       liveTurnAssistantTexts.set(sessionKey, new Set())
-      deps.emit({ type: 'message', sessionKey, message })
-      return true
-    }
-    if (message.role === 'assistant') {
+    } else if (message.role === 'assistant') {
       const text = message.text.trim()
       if (text && !isSilentAssistantText(text)) {
         let seen = liveTurnAssistantTexts.get(sessionKey)
@@ -606,12 +672,25 @@ export function createAssistantService(deps: AssistantServiceDeps): AssistantSer
           seen = new Set()
           liveTurnAssistantTexts.set(sessionKey, seen)
         }
-        if (seen.has(text)) return false
+        if (seen.has(text)) return
         seen.add(text)
       }
     }
     deps.emit({ type: 'message', sessionKey, message })
-    return true
+    trackLiveMessage(sessionKey, message)
+  }
+
+  const trackLiveMessage = (sessionKey: string, message: Message) => {
+    noteNewest(sessionKey, [message])
+    if (message.role === 'user') {
+      feedTurn(sessionKey, { type: 'turn-started' })
+    } else if (message.role === 'assistant' && !state.children.has(sessionKey)) {
+      // A Worker's notice is about its run ending, so its replies never shape one.
+      const text =
+        message.text.trim() || message.attachments.map((attachment) => attachment.name).join(', ')
+      if (!isSilentAssistantText(text)) feedTurn(sessionKey, { type: 'reply', text })
+    }
+    if (openKey && beingRead(sessionKey)) void markRead(openKey)
   }
 
   const trackMessageToolDelivery = (frame: EventFrame) => {
@@ -815,6 +894,7 @@ export function createAssistantService(deps: AssistantServiceDeps): AssistantSer
     async openSession(sessionKey) {
       const previous = openKey
       openKey = sessionKey
+      if (previous !== sessionKey) following = false
       if (previous && previous !== sessionKey && !isBriefingSession(previous)) {
         unsubscribeMessages(previous).catch((error: unknown) => {
           log(`unsubscribe failed: ${errorMessage(error)}`)
@@ -824,11 +904,21 @@ export function createAssistantService(deps: AssistantServiceDeps): AssistantSer
       if (!sessionKey || !gateway) return []
       await subscribeMessages(gateway, sessionKey)
       const [messages] = await Promise.all([
-        history(gateway, sessionKey),
-        markRead(sessionKey),
+        history(gateway, sessionKey).then(async (loaded) => {
+          await markRead(sessionKey)
+          return loaded
+        }),
         loadSubagents(gateway, sessionKey),
       ])
       return messages
+    },
+    reading(sessionKey, atBottom) {
+      if (sessionKey !== openKey) return
+      following = atBottom
+      if (beingRead(sessionKey)) void markRead(sessionKey)
+    },
+    windowFocused() {
+      if (openKey && beingRead(openKey)) void markRead(openKey)
     },
     async readSession(sessionKey) {
       const gateway = live
@@ -1335,6 +1425,9 @@ export function createAssistantService(deps: AssistantServiceDeps): AssistantSer
       attempt = 0
       state = initialState
       openKey = null
+      following = false
+      turns.clear()
+      newestAt.clear()
       messageKeys = new Set()
       deps.emit({ type: 'index', index: toIndex(state) })
       connect()
