@@ -1,7 +1,8 @@
 name: Desktop Beta build
 
 # Opt-in Beta channel: signed (when secrets present) builds from the chosen
-# ref (main or a release branch), versioned <next-minor>-beta.<run_number>,
+# ref (main or a release branch), versioned <next-minor>-beta.<n> (n counts
+# builds of that base on the Beta feed; see scripts/desktop-channel-version.mjs),
 # published only under desktop/beta/. Never writes desktop/latest/ or
 # desktop/nightly/. Manual dispatch only.
 #
@@ -32,9 +33,9 @@ jobs:
       - id: version
         run: |
           set -euo pipefail
-          VERSION="$(node scripts/desktop-channel-version.mjs beta "${{ github.run_number }}")"
+          VERSION="$(node scripts/desktop-channel-version.mjs beta)"
           echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
-          echo "Beta version: ${VERSION}"
+          echo "Beta version: ${VERSION} (run ${{ github.run_number }})"
 
   build-mac:
     name: mac arm64 (beta)
