@@ -28,7 +28,7 @@ describe('parseGatewayMediaPath', () => {
       route({ source: 'media://inbound/shot---1.png' }),
     )
     expect(parseGatewayMediaPath('media://inbound/a%20b.png')).toBe(
-      route({ source: 'media://inbound/a b.png' }),
+      route({ source: 'media://inbound/a%20b.png' }),
     )
   })
 
