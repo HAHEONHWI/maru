@@ -326,7 +326,7 @@ export function RightRail({
   const childOpen = state.rail.child != null
   const appearance = useAppearance()
   const resolvedTheme = resolveTheme(appearance.theme)
-  const railBg = sidebarSurfaceColor(resolvedTheme, appearance.accent)
+  const railBg = sidebarSurfaceColor(resolvedTheme)
 
   return (
     <aside

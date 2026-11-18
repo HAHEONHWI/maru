@@ -2,9 +2,9 @@
 
 Every file or snippet adapted from another project is listed here.
 
-| Maru path    | Source repo | Source path | Source commit | License / permission | Changes |
-| ------------ | ----------- | ----------- | ------------- | -------------------- | ------- |
-| _(none yet)_ |             |             |               |                      |         |
+| Maru path                                    | Source repo                                                      | Source path                                                                                                   | Source commit     | License / permission | Changes                                                                                                                                                                                                             |
+| -------------------------------------------- | ---------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------- | ----------------- | -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `apps/desktop/src/renderer/assistant/fonts/` | [`geist` npm package](https://www.npmjs.com/package/geist) 1.9.2 | `dist/fonts/geist-sans/Geist-Variable.woff2`, `dist/fonts/geist-mono/GeistMono-Variable.woff2`, `LICENSE.txt` | npm tarball 1.9.2 | SIL OFL 1.1          | Unmodified font files. `LICENSE.txt` saved as `OFL.txt`; `NOTICE` records version and sha256. Vendored instead of an npm dependency because the package declares `next` as a peer and only exports Next.js loaders. |
 
 Notes:
 

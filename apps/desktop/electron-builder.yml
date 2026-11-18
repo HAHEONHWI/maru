@@ -18,6 +18,10 @@ extraResources:
     to: LICENSE
   - from: ../../THIRD_PARTY_NOTICES.md
     to: THIRD_PARTY_NOTICES.md
+  - from: src/renderer/assistant/fonts/OFL.txt
+    to: fonts/OFL.txt
+  - from: src/renderer/assistant/fonts/NOTICE
+    to: fonts/NOTICE
 
 # Writes app-update.yml into the package and emits latest-*.yml + blockmaps.
 # Public feed is Cloudflare R2 (repo stays private). CI uploads with aws s3;

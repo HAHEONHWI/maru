@@ -383,21 +383,19 @@ describe('Sidebar roster', () => {
     await renderSidebar({ width: 272 })
     const sidebar = screen.getByRole('complementary', { name: 'Bot roster' })
     expect(sidebar.getAttribute('data-theme')).toBe('dark')
-    const darkBg = window.getComputedStyle(sidebar).backgroundColor
-    expect(darkBg).toBe('rgb(26, 32, 41)')
+    expect(window.getComputedStyle(sidebar).backgroundColor).toBe('rgb(36, 39, 43)')
 
     act(() => {
       appearanceStore.set({ theme: 'light', accent: '#4c8dff', material: 'solid' })
     })
     expect(sidebar.getAttribute('data-theme')).toBe('light')
-    const lightBg = window.getComputedStyle(sidebar).backgroundColor
-    expect(lightBg).toBe('rgb(237, 241, 247)')
-    expect(document.documentElement.style.getPropertyValue('--bg-sidebar')).toBe('#edf1f7')
+    expect(window.getComputedStyle(sidebar).backgroundColor).toBe('rgb(240, 241, 243)')
+    expect(document.documentElement.style.getPropertyValue('--bg-sidebar')).toBe('#f0f1f3')
 
     act(() => {
       appearanceStore.set({ theme: 'light', accent: '#f4f4f5', material: 'solid' })
     })
-    expect(window.getComputedStyle(sidebar).backgroundColor).toBe('rgb(247, 247, 247)')
-    expect(document.documentElement.style.getPropertyValue('--bg-sidebar')).toBe('#f7f7f7')
+    // The accent never tints the sidebar.
+    expect(window.getComputedStyle(sidebar).backgroundColor).toBe('rgb(240, 241, 243)')
   })
 })
