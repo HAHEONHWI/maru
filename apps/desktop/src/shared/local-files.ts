@@ -4,6 +4,7 @@ export const LOCAL_FILE_CHANNELS = {
   open: 'local-files:open',
   reveal: 'local-files:reveal',
   thumbnail: 'local-files:thumbnail',
+  save: 'local-files:save',
 } as const
 
 /** Longest edge for chat thumbnails (covers 72px @2x). */
@@ -24,6 +25,8 @@ export type LocalFilesApi = {
   open(path: string): Promise<LocalFileOpenResult>
   reveal(path: string): Promise<boolean>
   thumbnail(path: string, maxEdge?: number): Promise<LocalFileThumbnailResult>
+  /** Copies the file to a place the user picks; cancelling is not an error. */
+  save(path: string, name: string): Promise<LocalFileOpenResult>
   /**
    * Absolute path for a File from the file picker or drop (Electron 32+ removed
    * `File.path`; preload uses `webUtils.getPathForFile`).

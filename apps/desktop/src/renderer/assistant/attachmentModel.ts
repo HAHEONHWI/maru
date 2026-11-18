@@ -158,10 +158,17 @@ export function fileKindIcon(kind: FileKind): IconName {
 export function localPathOf(attachment: AttachmentInfo): string | null {
   if (attachment.localPath) return parseLocalFilePath(attachment.localPath)
   if (attachment.ref) {
-    return parseGatewayMediaPath(attachment.ref) ? attachment.ref : parseLocalFilePath(attachment.ref)
+    return parseGatewayMediaPath(attachment.ref)
+      ? attachment.ref
+      : parseLocalFilePath(attachment.ref)
   }
   if (attachment.url) return parseLocalFilePath(attachment.url)
   return null
+}
+
+/** True when the path is Gateway media that main downloads rather than a file on this machine. */
+export function isGatewayMedia(path: string | null | undefined): path is string {
+  return parseGatewayMediaPath(path) !== null
 }
 
 export function isPreviewable(attachment: AttachmentInfo): boolean {
