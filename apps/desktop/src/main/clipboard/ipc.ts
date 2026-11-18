@@ -5,7 +5,7 @@ type IpcMainLike = Pick<IpcMain, 'handle' | 'removeHandler'>
 
 export type ClipboardIpcDeps = {
   readonly ipc: IpcMainLike
-  readonly clipboard: Pick<Clipboard, 'writeText'>
+  readonly clipboard: Pick<Clipboard, 'writeText' | 'readText'>
   readonly getWindow: () => BrowserWindow | null
 }
 
@@ -29,7 +29,13 @@ export function registerClipboardIpc({ ipc, clipboard, getWindow }: ClipboardIpc
     clipboard.writeText(raw)
   })
 
+  ipc.handle(CLIPBOARD_CHANNELS.readText, (event) => {
+    if (!fromAppWindow(getWindow, event.sender)) throw new Error('Unknown sender.')
+    return clipboard.readText()
+  })
+
   return () => {
     ipc.removeHandler(CLIPBOARD_CHANNELS.writeText)
+    ipc.removeHandler(CLIPBOARD_CHANNELS.readText)
   }
 }

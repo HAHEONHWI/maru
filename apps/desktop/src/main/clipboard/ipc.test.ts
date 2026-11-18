@@ -11,7 +11,13 @@ function setup() {
     handle: (channel: string, handler: Handler) => handlers.set(channel, handler),
     removeHandler: (channel: string) => handlers.delete(channel),
   } as unknown as Pick<IpcMain, 'handle' | 'removeHandler'>
-  const clipboard = { writeText: vi.fn() }
+  const clipboard = {
+    writeText: vi.fn(),
+    readText: vi.fn(() => 'from-main'),
+  } as unknown as Pick<import('electron').Clipboard, 'writeText' | 'readText'> & {
+    writeText: ReturnType<typeof vi.fn>
+    readText: ReturnType<typeof vi.fn>
+  }
   const webContents = { id: 1 }
   const window = {
     isDestroyed: () => false,
@@ -33,11 +39,13 @@ function setup() {
 }
 
 describe('clipboard ipc', () => {
-  it('writes text through main clipboard', async () => {
+  it('writes and reads text through main clipboard', async () => {
     const t = setup()
     try {
       await t.invoke(CLIPBOARD_CHANNELS.writeText, t.webContents, 'hello')
       expect(t.clipboard.writeText).toHaveBeenCalledWith('hello')
+      await expect(t.invoke(CLIPBOARD_CHANNELS.readText, t.webContents)).resolves.toBe('from-main')
+      expect(t.clipboard.readText).toHaveBeenCalled()
     } finally {
       t.stop()
     }
@@ -52,7 +60,11 @@ describe('clipboard ipc', () => {
       await expect(t.invoke(CLIPBOARD_CHANNELS.writeText, t.webContents, 12)).rejects.toThrow(
         'Invalid copy',
       )
+      await expect(t.invoke(CLIPBOARD_CHANNELS.readText, { id: 99 })).rejects.toThrow(
+        'Unknown sender',
+      )
       expect(t.clipboard.writeText).not.toHaveBeenCalled()
+      expect(t.clipboard.readText).not.toHaveBeenCalled()
     } finally {
       t.stop()
     }

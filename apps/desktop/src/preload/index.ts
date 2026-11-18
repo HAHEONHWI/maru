@@ -313,6 +313,7 @@ const notifications: NotificationsApi = {
 
 const clipboardApi: ClipboardApi = {
   writeText: (text) => ipcRenderer.invoke(CLIPBOARD_CHANNELS.writeText, text),
+  readText: () => ipcRenderer.invoke(CLIPBOARD_CHANNELS.readText),
 }
 
 const bridge: MaruBridge = {
