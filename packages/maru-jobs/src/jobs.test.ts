@@ -82,6 +82,24 @@ describe("parseJobRecord", () => {
     expect(parseJobRecord({ ...base, kind: "exec" }).ok).toBe(false);
   });
 
+  it("keeps a parsed transcript and drops a turn that looks like a credential", () => {
+    const result = parseJobRecord({
+      ...base,
+      transcript: [
+        { kind: "user", text: "Fix the flaky login test." },
+        { kind: "tool", tool: "Bash", title: "npm test", status: "done" },
+        { kind: "assistant", text: "token=ghp_abcdefghijklmnopqrstuvwxyz012345" },
+        { kind: "assistant", text: "All 12 tests pass." },
+      ],
+    });
+    expect(result.ok && result.record.transcript).toEqual([
+      { kind: "user", text: "Fix the flaky login test." },
+      { kind: "tool", tool: "Bash", title: "npm test", status: "done" },
+      { kind: "assistant", text: "All 12 tests pass." },
+    ]);
+    expect(parseJobRecord({ ...base, transcript: [{ kind: "system", text: "x" }] }).ok).toBe(false);
+  });
+
   it("round-trips JSON", () => {
     const text = serializeJobRecord(base);
     const parsed = parseJobRecordJson(text);
