@@ -7,9 +7,10 @@ import { SubagentDot } from './Subagents'
 import {
   isLiveWorker,
   workerEngineLabel,
+  workerActivityLine,
   workerGroupLabel,
-  workerResultLine,
   workerSessionKey,
+  workerStatusLabel,
 } from './workerView'
 import './workers.css'
 
@@ -37,21 +38,25 @@ function WorkerRow({
 }) {
   const engine = workerEngineLabel(worker, useWorkerModel(worker))
   const when = formatAgo(Date.parse(worker.updatedAt), now)
+  const live = isLiveWorker(worker)
+  const line = workerActivityLine(worker) ?? (live ? null : workerStatusLabel(worker))
   return (
     <li>
       <button
         type="button"
         className="worker-row"
-        data-live={isLiveWorker(worker) || undefined}
+        data-live={live || undefined}
+        data-status={worker.status}
         aria-current={selected || undefined}
         onClick={onSelect}
       >
         <WorkerDot worker={worker} />
         <span className="worker-row-text">
           <span className="worker-row-title">{worker.title}</span>
-          <span className="worker-row-result">{workerResultLine(worker)}</span>
+          {line ? <span className="worker-row-result">{line}</span> : null}
         </span>
         <span className="worker-row-meta">
+          {worker.status === 'failed' ? <span className="worker-row-failed">Failed · </span> : null}
           {engine} · {when}
         </span>
       </button>

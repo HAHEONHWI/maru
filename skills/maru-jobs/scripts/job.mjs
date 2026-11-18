@@ -1,12 +1,13 @@
 #!/usr/bin/env node
 /**
- * maru-job CLI: start | update | finish | list
+ * maru-job CLI: start | update | finish | list | reconcile
  *
  * Usage:
  *   node job.mjs start --id <id> --title "…" --kind local-agent …
  *   node job.mjs update --id <id> [--status …] [--progress …]
  *   node job.mjs finish --id <id> --status done|failed|cancelled
  *   node job.mjs list [--status running] [--json]
+ *   node job.mjs reconcile   finish tmux Workers whose window or agent is gone
  */
 
 import {
@@ -18,6 +19,7 @@ import {
   resolveJobsDir,
   writeJob,
 } from './record.mjs'
+import { reconcileWorkers } from './reconcile.mjs'
 
 /**
  * @param {string[]} argv
@@ -150,7 +152,7 @@ export function runCommand(input) {
   if (input.command === 'help') {
     return {
       ok: true,
-      help: 'maru-job start|update|finish|list — see skills/maru-jobs/SKILL.md',
+      help: 'maru-job start|update|finish|list|reconcile — see skills/maru-jobs/SKILL.md',
     }
   }
   const flags = input.flags ?? {}
@@ -182,6 +184,10 @@ export function runCommand(input) {
       rows = rows.filter((row) => row.status === flags.status)
     }
     return { ok: true, jobs: rows }
+  }
+
+  if (input.command === 'reconcile') {
+    return { ok: true, changed: reconcileWorkers({ jobsDir: dir }) }
   }
 
   throw new Error(`unknown command: ${input.command}`)
