@@ -1,7 +1,8 @@
+import { copyFile } from 'node:fs/promises'
 import type { BrowserWindow, IpcMain, WebContents } from 'electron'
 import {
   LOCAL_FILE_CHANNELS,
-  parseInboundMediaId,
+  parseGatewayMediaPath,
   type LocalFileOpenResult,
   type LocalFileThumbnailResult,
 } from '../../shared/local-files'
@@ -15,7 +16,9 @@ export type LocalFilesIpcDeps = {
   getWindow: () => BrowserWindow | null
   openPath: (path: string) => Promise<string>
   showItemInFolder: (path: string) => void
-  /** Fetches a Gateway `media://inbound/<id>` ref into a local cache file. */
+  /** Asks where to save a file named `name`; null when the user cancels. */
+  chooseSavePath?: (name: string) => Promise<string | null>
+  /** Fetches a Gateway media ref into a local cache file. */
   gatewayMedia?: (ref: string) => Promise<GatewayMediaResult>
 }
 
@@ -30,13 +33,14 @@ export function registerLocalFilesIpc({
   getWindow,
   openPath,
   showItemInFolder,
+  chooseSavePath,
   gatewayMedia,
 }: LocalFilesIpcDeps): () => void {
   // Gateway media becomes a cached local file; every other value passes through to the path checks.
   const materialize = async (
     raw: unknown,
   ): Promise<GatewayMediaResult | { ok: true; path: unknown }> => {
-    if (!parseInboundMediaId(raw)) return { ok: true, path: raw }
+    if (!parseGatewayMediaPath(raw)) return { ok: true, path: raw }
     if (!gatewayMedia) return { ok: false, error: 'Not connected to a Gateway.' }
     return gatewayMedia(raw as string)
   }
@@ -87,7 +91,30 @@ export function registerLocalFilesIpc({
     },
   )
 
+  ipc.handle(
+    LOCAL_FILE_CHANNELS.save,
+    async (event, pathRaw: unknown, nameRaw: unknown): Promise<LocalFileOpenResult> => {
+      if (!fromAppWindow(getWindow, event.sender) || !chooseSavePath) {
+        return { ok: false, error: 'Not allowed.' }
+      }
+      const file = await materialize(pathRaw)
+      if (!file.ok) return file
+      const resolved = resolveLocalFile(file.path)
+      if (typeof resolved === 'string') return { ok: false, error: resolved }
+      const name = typeof nameRaw === 'string' && nameRaw.trim() ? nameRaw.trim() : 'file'
+      const target = await chooseSavePath(name.replace(/[/\\\0]/g, '_'))
+      if (!target) return { ok: true }
+      try {
+        await copyFile(resolved.path, target)
+        return { ok: true }
+      } catch (error) {
+        return { ok: false, error: error instanceof Error ? error.message : String(error) }
+      }
+    },
+  )
+
   return () => {
+    ipc.removeHandler(LOCAL_FILE_CHANNELS.save)
     ipc.removeHandler(LOCAL_FILE_CHANNELS.open)
     ipc.removeHandler(LOCAL_FILE_CHANNELS.reveal)
     ipc.removeHandler(LOCAL_FILE_CHANNELS.thumbnail)

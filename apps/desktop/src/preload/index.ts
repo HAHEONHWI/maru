@@ -277,6 +277,8 @@ const localFiles: LocalFilesApi = {
   open: (path) =>
     ipcRenderer.invoke(LOCAL_FILE_CHANNELS.open, path) as Promise<LocalFileOpenResult>,
   reveal: (path) => ipcRenderer.invoke(LOCAL_FILE_CHANNELS.reveal, path) as Promise<boolean>,
+  save: (path, name) =>
+    ipcRenderer.invoke(LOCAL_FILE_CHANNELS.save, path, name) as Promise<LocalFileOpenResult>,
   thumbnail: (path, maxEdge) =>
     ipcRenderer.invoke(
       LOCAL_FILE_CHANNELS.thumbnail,

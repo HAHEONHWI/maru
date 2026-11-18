@@ -5,6 +5,7 @@ import {
   MAX_ATTACHMENT_BYTES,
   type AssistantIndex,
   type AssistantPush,
+  type AttachmentInfo,
   type CreateAgentInput,
   type CreateAgentResult,
   type DeleteAgentResult,
@@ -29,6 +30,7 @@ import type {
   EnableAgentToAgentResult,
 } from '../../shared/groups'
 import { enableAgentToAgentOnGateway, fetchAgentToAgentPolicy } from './agent-to-agent'
+import { readMessageToolMedia } from './agentMedia'
 import { fetchAccountCapabilities } from './account-capabilities'
 import type { AccountCapabilities } from '../../shared/account-capabilities'
 import { buildCronFromDraft, DEFAULT_ROUTINE_TZ } from '../../shared/routine-schedule'
@@ -650,7 +652,7 @@ export function createAssistantService(deps: AssistantServiceDeps): AssistantSer
         if (event.state === 'final') {
           const promoted = promoteChatFinalMessage(event.message)
           if (promoted) {
-            for (const message of parseMessage(promoted)) {
+            for (const message of parseMessage(promoted, event.sessionKey)) {
               emitLiveMessage(event.sessionKey, message)
             }
           }
@@ -668,7 +670,7 @@ export function createAssistantService(deps: AssistantServiceDeps): AssistantSer
   }
   const pendingMessageSends = new Map<
     string,
-    { text: string; toolCallId: string | null; final: boolean }
+    { text: string; toolCallId: string | null; final: boolean; media: AttachmentInfo[] }
   >()
   const liveTurns = new Map<string, ReplyTurn>()
   const finalDeliveryRuns = new Set<string>()
@@ -724,6 +726,7 @@ export function createAssistantService(deps: AssistantServiceDeps): AssistantSer
         text: argsText,
         toolCallId,
         final: isFinalMessageToolSend(args),
+        media: readMessageToolMedia(args, sessionKey),
       })
     }
 
@@ -747,7 +750,8 @@ export function createAssistantService(deps: AssistantServiceDeps): AssistantSer
         timestamp: deps.clock.now(),
       }),
     )) {
-      emitLiveMessage(sessionKey, message)
+      const media = message.role === 'assistant' ? (pending?.media ?? []) : []
+      emitLiveMessage(sessionKey, { ...message, attachments: [...message.attachments, ...media] })
     }
   }
 

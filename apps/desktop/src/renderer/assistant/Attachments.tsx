@@ -7,6 +7,7 @@ import {
   downscaleImageUrl,
   fileKindIcon,
   fileKindOf,
+  isGatewayMedia,
   isPreviewable,
   localPathOf,
   previewImagesOf,
@@ -54,7 +55,8 @@ function AttachmentChip({ attachment, removable = false, onRemove }: ChipProps) 
   const localPath = localPathOf(attachment)
   const http = attachment.url && isHttpUrl(attachment.url) ? attachment.url : null
   const canOpen = Boolean(localPath || http)
-  const canReveal = Boolean(localPath)
+  const fromGateway = isGatewayMedia(localPath)
+  const canReveal = Boolean(localPath) && !fromGateway
 
   const body = (
     <>
@@ -95,6 +97,20 @@ function AttachmentChip({ attachment, removable = false, onRemove }: ChipProps) 
             }}
           >
             <Icon name="folder" size={12} />
+          </button>
+        </Hint>
+      )}
+      {fromGateway && (
+        <Hint label="Save as…">
+          <button
+            type="button"
+            className="attachment-chip-more"
+            aria-label={`Save ${attachment.name}`}
+            onClick={() => {
+              void window.maru?.localFiles?.save(localPath, attachment.name)
+            }}
+          >
+            <Icon name="download" size={12} />
           </button>
         </Hint>
       )}
