@@ -65,9 +65,9 @@ describe('shell layout CSS contracts', () => {
     expect(hasDecl(messageFocus, 'outline', 'none')).toBe(true)
 
     const messageFocusVisible = blockBody(panelCss, '.message:focus-visible')
-    expect(hasDecl(messageFocusVisible, 'outline', 'var(--hairline) solid var(--border-focus)')).toBe(
-      true,
-    )
+    expect(
+      hasDecl(messageFocusVisible, 'outline', 'var(--hairline) solid var(--border-focus)'),
+    ).toBe(true)
     expect(squashed).not.toMatch(
       /\.message:focus-visible\s*\{\s*outline:\s*var\(--focus-ring-width\)\s+solid\s+var\(--accent-line\)/,
     )
