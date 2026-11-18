@@ -1,29 +1,44 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
-import { pairRequest, parse, parseJson, parseRequestFrame, PROTOCOL_VERSION, type ErrorCode } from "@chaeyn/maru-protocol";
+import { object, pairRequest, parse, parseJson, parseRequestFrame, PROTOCOL_VERSION, string, type ErrorCode } from "@chaeyn/maru-protocol";
 import { pairDevice, parsePublicKey } from "../devices/devices.js";
 import { dispatch, type Services } from "../protocol/dispatch.js";
 import { MethodError } from "../protocol/errors.js";
+import { DaemonError } from "./errors.js";
 import type { DaemonStatus } from "./status.js";
 
 /** A pairing request or a CLI call is a small JSON object. */
 const MAX_BODY_BYTES = 1_000_000;
 
+/** A passphrase is one short JSON object. A larger body is refused before it is parsed. */
+const MAX_UNLOCK_BYTES = 4096;
+
+const unlockBody = object({
+  passphrase: string({ min: 8, max: 256 }),
+});
+
 /** Which listener a handler serves. Each route belongs to one of them. */
 export type Listener = "tcp" | "unix";
 
+/** A passphrase the Unix socket accepted. The loopback port has no unlock route. */
+export type UnlockOutcome =
+  | { readonly ok: true }
+  | { readonly ok: false; readonly code: string; readonly message: string };
+
 /**
  * The loopback port serves `GET /healthz` and `POST /pair`. The Unix socket
- * serves `GET /healthz`, `GET /status`, and `POST /rpc`, which answers one
- * protocol request frame for the `maru` CLI; file permissions are its
- * authentication.
+ * serves `GET /healthz`, `GET /status`, `POST /rpc`, and `POST /unlock`.
+ * `POST /rpc` answers one protocol request frame for the `maru` CLI. File
+ * permissions are its authentication. `POST /unlock` is the fallback passphrase
+ * and is never accepted on the loopback port.
  */
 export function handleHttp(
   snapshot: () => DaemonStatus,
   services: Services,
   listener: Listener,
+  unlock?: (passphrase: string) => Promise<UnlockOutcome>,
 ): (req: IncomingMessage, res: ServerResponse) => void {
   return (req, res) => {
-    respond(req, res, snapshot, services, listener).catch((error: unknown) => {
+    respond(req, res, snapshot, services, listener, unlock).catch((error: unknown) => {
       const message = error instanceof Error ? error.message : "internal error";
       sendError(res, 500, "internal", message);
     });
@@ -36,6 +51,7 @@ async function respond(
   snapshot: () => DaemonStatus,
   services: Services,
   listener: Listener,
+  unlock: ((passphrase: string) => Promise<UnlockOutcome>) | undefined,
 ): Promise<void> {
   const route = `${req.method ?? ""} ${pathnameOf(req.url) ?? ""}`;
   if (route === "GET /healthz") {
@@ -54,7 +70,17 @@ async function respond(
     await pair(req, res, services);
     return;
   }
-  const routes = listener === "unix" ? "GET /healthz, GET /status, POST /rpc" : "GET /healthz, POST /pair";
+  if (route === "POST /unlock") {
+    if (listener !== "unix" || unlock === undefined) {
+      sendError(res, 404, "not_found", "unlock is only accepted on the Unix socket");
+      return;
+    }
+    await postUnlock(req, res, unlock);
+    return;
+  }
+  const routes = listener === "unix"
+    ? "GET /healthz, GET /status, POST /rpc, POST /unlock"
+    : "GET /healthz, POST /pair";
   sendError(res, 404, "not_found", `only ${routes}`);
 }
 
@@ -93,6 +119,72 @@ async function pair(req: IncomingMessage, res: ServerResponse, services: Service
     if (!(error instanceof MethodError)) throw error;
     sendError(res, error.code === "conflict" ? 409 : 400, error.code, error.message);
   }
+}
+
+async function postUnlock(
+  req: IncomingMessage,
+  res: ServerResponse,
+  unlock: (passphrase: string) => Promise<UnlockOutcome>,
+): Promise<void> {
+  let passphrase: string;
+  try {
+    passphrase = await readPassphrase(req);
+  } catch (error) {
+    const message = error instanceof DaemonError ? error.message : "the unlock body must be JSON";
+    sendJson(res, 400, { ok: false, error: { code: "invalid_params", message } });
+    return;
+  }
+  let outcome: UnlockOutcome;
+  try {
+    outcome = await unlock(passphrase);
+  } catch (error) {
+    const message = error instanceof DaemonError && !error.message.includes(passphrase) ? error.message : "unlock failed";
+    sendJson(res, 500, { ok: false, error: { code: "internal", message } });
+    return;
+  }
+  if (outcome.ok) {
+    sendJson(res, 200, { ok: true, source: "unlock" });
+    return;
+  }
+  const message = outcome.message.includes(passphrase) ? "unlock failed" : outcome.message;
+  sendJson(res, unlockStatus(outcome.code), { ok: false, error: { code: outcome.code, message } });
+}
+
+async function readPassphrase(req: IncomingMessage): Promise<string> {
+  const chunks: Buffer[] = [];
+  let total = 0;
+  for await (const chunk of req) {
+    const buffer = bodyChunk(chunk);
+    total += buffer.length;
+    if (total > MAX_UNLOCK_BYTES) {
+      req.destroy();
+      throw new DaemonError("invalid-params", "the unlock body is too large");
+    }
+    chunks.push(buffer);
+  }
+  let value: unknown;
+  try {
+    value = JSON.parse(Buffer.concat(chunks).toString("utf8")) as unknown;
+  } catch (error) {
+    throw new DaemonError("invalid-params", "the unlock body must be JSON", { cause: error });
+  }
+  const parsed = parse(unlockBody, value);
+  if (!parsed.ok) {
+    throw new DaemonError("invalid-params", "a passphrase must be 8 to 256 characters");
+  }
+  return parsed.value.passphrase;
+}
+
+function bodyChunk(chunk: unknown): Buffer {
+  if (typeof chunk === "string") return Buffer.from(chunk);
+  if (chunk instanceof Uint8Array) return Buffer.from(chunk.subarray(0));
+  throw new DaemonError("invalid-params", "the unlock body must be JSON");
+}
+
+function unlockStatus(code: string): number {
+  if (code === "wrong-key") return 401;
+  if (code === "refused" || code === "no-key") return 409;
+  return 400;
 }
 
 /** The parsed body, or undefined after answering a bad one. */

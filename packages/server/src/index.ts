@@ -10,6 +10,16 @@ export {
   type StoredEvent,
 } from "./db/database.js";
 export { startDaemon, type RunningDaemon, type ServeOptions } from "./daemon/serve.js";
+export {
+  openSecretStore,
+  secretsFile,
+  CREDENTIAL_NAME,
+  SECRETS_FILENAME,
+  type OpenSecretStoreOptions,
+  type SealingSource,
+  type SecretStore,
+} from "./secrets/store.js";
+export { installService, LAUNCHD_LABEL, SYSTEMD_UNIT, type InstallResult, type InstallServiceOptions } from "./service/install.js";
 export { assertLoopbackHost, resolveDataDir, DEFAULT_HOST, DEFAULT_PORT } from "./daemon/paths.js";
 export type { DaemonStatus } from "./daemon/status.js";
 export {

@@ -1,0 +1,349 @@
+import { createHash } from "node:crypto";
+import { mkdir, readFile, readdir, stat, writeFile } from "node:fs/promises";
+import { join, resolve, sep } from "node:path";
+import { afterEach, describe, expect, it } from "vitest";
+import { permissionBits } from "../daemon/paths.js";
+import { startDaemon, type RunningDaemon } from "../daemon/serve.js";
+import { freePort, removeTempHomes, tempHome } from "../daemon/temp-home.test-util.js";
+import { run } from "../cli/run.js";
+import type { CommandResult, CommandRunner } from "../secrets/command.js";
+import { CREDENTIAL_NAME } from "../secrets/names.js";
+import { installService, LAUNCHD_LABEL, SYSTEMD_UNIT, type InstallServiceOptions } from "./install.js";
+
+const EXEC = "/usr/bin/node";
+const SCRIPT = "/opt/maru/cli.js";
+const CANARY = "sk-test-canary-7f3a9c2e1b84d0aa91";
+
+/**
+ * systemd-creds and systemctl are fakes. A temp CREDENTIALS_DIRECTORY stands
+ * in for the directory systemd fills from LoadCredentialEncrypted. This host
+ * must not install a unit, and the test must not compile the package.
+ */
+interface Call {
+  readonly command: string;
+  readonly args: readonly string[];
+  readonly input: Buffer | undefined;
+}
+
+const running: RunningDaemon[] = [];
+
+afterEach(async () => {
+  for (const daemon of running.splice(0)) {
+    await daemon.close();
+  }
+  removeTempHomes();
+});
+
+describe("maru service install", () => {
+  it("writes a user unit, encrypts the sealing key, and starts the daemon with that credential", async () => {
+    const { home, dataDir } = tempHome();
+    const calls: Call[] = [];
+    const installed = await installService(options(home, dataDir, recordingRunner(calls)));
+    const unit = await readFile(installed.unitPath, "utf8");
+    const unitDir = join(home, ".config", "systemd", "user");
+
+    expect(installed.unitPath).toBe(join(unitDir, SYSTEMD_UNIT));
+    expect(installed.unitPath.includes(`${sep}systemd${sep}user${sep}`)).toBe(true);
+    expect(installed.unitPath.startsWith(`${sep}etc${sep}`)).toBe(false);
+    expect(unit).toContain("WantedBy=default.target");
+    expect(unit).not.toContain("multi-user.target");
+    expect(unit.split("\n").some((line) => line.startsWith("User="))).toBe(false);
+    expect(unit.split("\n").some((line) => line.startsWith("LoadCredential=") || line.startsWith("SetCredential="))).toBe(false);
+    expect(unit).toContain(`ExecStart=${EXEC} ${SCRIPT} serve`);
+    expect(environmentValue(unit)).toBe(dataDir);
+    expect(permissionBits((await stat(installed.unitPath)).mode)).toBe(0o644);
+    expect(permissionBits((await stat(unitDir)).mode)).toBe(0o700);
+
+    const credential = loadCredential(unit);
+    expect(credential.name).toBe(CREDENTIAL_NAME);
+    expect(credential.path).toBe(join(unitDir, `${CREDENTIAL_NAME}.cred`));
+    const encrypted = await readFile(credential.path);
+    expect(permissionBits((await stat(credential.path)).mode)).toBe(0o600);
+    const key = sealingKey(calls);
+    expect(encrypted.equals(key)).toBe(false);
+    expect(encrypted.includes(key)).toBe(false);
+    expect(await readdir(unitDir)).not.toContain(CREDENTIAL_NAME);
+
+    expect(calls.filter((call) => call.command === "systemd-creds").map((call) => call.args)).toEqual([
+      ["--user", "encrypt", `--name=${CREDENTIAL_NAME}`, "-", credential.path],
+    ]);
+    expect(calls.filter((call) => call.command === "systemctl").map((call) => call.args)).toEqual([
+      ["--user", "daemon-reload"],
+      ["--user", "enable", "--now", SYSTEMD_UNIT],
+    ]);
+    expect(renderedArgs(calls)).not.toContain(key.toString("hex"));
+    expect(renderedArgs(calls)).not.toContain(key.toString("base64"));
+    expect(installed.summary).toContain(`user service: ${installed.unitPath}`);
+    expect(installed.summary).toContain(`sealing key: encrypted credential ${CREDENTIAL_NAME}`);
+    expect(installed.summary).toContain("systemctl --user enable --now maru.service");
+
+    const decrypted = join(home, "credentials");
+    await mkdir(decrypted, { recursive: true });
+    await writeFile(join(decrypted, credential.name), key, { mode: 0o600 });
+    await mkdir(dataDir, { recursive: true });
+    const port = await freePort();
+    await writeFile(join(dataDir, "config.json"), `${JSON.stringify({ port }, null, 2)}\n`, { mode: 0o600 });
+
+    const lines: string[] = [];
+    const daemon = await startDaemon({
+      dataDir,
+      home,
+      env: { CREDENTIALS_DIRECTORY: decrypted },
+      stderr: (line) => {
+        lines.push(line);
+      },
+    });
+    running.push(daemon);
+    expect(daemon.port).toBe(port);
+    expect(daemon.dataDir).toBe(resolve(dataDir));
+    expect(daemon.secrets.source()).toBe("systemd");
+    expect(daemon.secrets.locked()).toBe(false);
+    await daemon.secrets.put("account", CANARY);
+    expect(await daemon.secrets.get("account")).toBe(CANARY);
+    expect(lines.join("")).toContain('"source":"systemd"');
+    expect(lines.join("")).toContain('"state":"ready"');
+
+    const before = await readFile(credential.path);
+    await installService(options(home, dataDir, recordingRunner(calls)));
+    expect(calls.filter((call) => call.command === "systemd-creds")).toHaveLength(1);
+    expect(await readFile(credential.path)).toEqual(before);
+    expect(await daemon.secrets.get("account")).toBe(CANARY);
+    await daemon.close();
+    running.pop();
+
+    const log = await readFile(join(dataDir, "logs", "daemon.log"));
+    assertSecretFree(
+      Buffer.concat([await treeBytes(dataDir), await readFile(installed.unitPath), encrypted, log]),
+      lines,
+      key,
+      CANARY,
+    );
+  });
+
+  it("keeps a credential that is already there", async () => {
+    const { home, dataDir } = tempHome();
+    const calls: Call[] = [];
+    const cred = join(home, ".config", "systemd", "user", `${CREDENTIAL_NAME}.cred`);
+    await mkdir(join(home, ".config", "systemd", "user"), { recursive: true });
+    const sentinel = Buffer.from("already-encrypted-credential");
+    await writeFile(cred, sentinel, { mode: 0o600 });
+    await installService(options(home, dataDir, recordingRunner(calls)));
+    expect(calls.some((call) => call.command === "systemd-creds")).toBe(false);
+    expect(await readFile(cred)).toEqual(sentinel);
+    expect(calls.filter((call) => call.command === "systemctl").every((call) => call.args[0] === "--user")).toBe(true);
+  });
+
+  it("refuses an empty credential, a failed encrypt, root, and a system path", async () => {
+    const { home, dataDir } = tempHome();
+    const calls: Call[] = [];
+    const unitDir = join(home, ".config", "systemd", "user");
+    const cred = join(unitDir, `${CREDENTIAL_NAME}.cred`);
+    await mkdir(unitDir, { recursive: true });
+    await writeFile(cred, Buffer.alloc(0));
+    await expect(installService(options(home, dataDir, recordingRunner(calls)))).rejects.toThrow(/will not replace/);
+    expect(calls).toHaveLength(0);
+    expect((await stat(cred)).size).toBe(0);
+    await expect(stat(join(unitDir, SYSTEMD_UNIT))).rejects.toThrow();
+
+    const failed = tempHome();
+    const failedCalls: Call[] = [];
+    await expect(installService(options(failed.home, failed.dataDir, recordingRunner(failedCalls, 1)))).rejects.toThrow(
+      /plain-text/,
+    );
+    expect(failedCalls.map((call) => call.command)).toEqual(["systemd-creds"]);
+    const failedDir = join(failed.home, ".config", "systemd", "user");
+    expect(await readdir(failedDir)).not.toContain(SYSTEMD_UNIT);
+    expect(await readdir(failedDir)).not.toContain(`${CREDENTIAL_NAME}.cred`);
+
+    const rootCalls: Call[] = [];
+    await expect(installService(options(home, dataDir, recordingRunner(rootCalls), { uid: 0 }))).rejects.toThrow(/root/);
+    expect(rootCalls).toHaveLength(0);
+
+    const refused: Call[] = [];
+    await expect(
+      installService(options(home, dataDir, recordingRunner(refused), { env: { XDG_CONFIG_HOME: "/etc" } })),
+    ).rejects.toThrow(/user service directory/);
+    expect(refused).toHaveLength(0);
+
+    const agents = tempHome();
+    const agentCalls: Call[] = [];
+    await expect(
+      installService(options(join(agents.home, "LaunchDaemons"), agents.dataDir, recordingRunner(agentCalls), { platform: "darwin", uid: 501 })),
+    ).rejects.toThrow(/user service directory/);
+    expect(agentCalls).toHaveLength(0);
+
+    const other: Call[] = [];
+    await expect(installService(options(home, dataDir, recordingRunner(other), { platform: "win32" }))).rejects.toThrow(
+      /plain-text/,
+    );
+    expect(other).toHaveLength(0);
+  });
+
+  it("honors XDG_CONFIG_HOME and quotes a data directory that has a space", async () => {
+    const { home } = tempHome();
+    const xdg = join(home, "xdg-config");
+    const dataDir = join(home, "my data");
+    const calls: Call[] = [];
+    const installed = await installService(options(home, dataDir, recordingRunner(calls), { env: { XDG_CONFIG_HOME: xdg } }));
+    expect(installed.unitPath).toBe(join(xdg, "systemd", "user", SYSTEMD_UNIT));
+    const unit = await readFile(installed.unitPath, "utf8");
+    expect(unit).toContain(`Environment="MARU_HOME=${dataDir}"`);
+    expect(loadCredential(unit).path.startsWith(xdg)).toBe(true);
+  });
+
+  it("writes a LaunchAgent and does not put a key in the plist", async () => {
+    const { home } = tempHome();
+    const calls: Call[] = [];
+    const marked = join(home, "a&b<c");
+    const installed = await installService(
+      options(home, marked, recordingRunner(calls), { platform: "darwin", uid: 501 }),
+    );
+    const plistPath = join(home, "Library", "LaunchAgents", `${LAUNCHD_LABEL}.plist`);
+    expect(installed.unitPath).toBe(plistPath);
+    expect(plistPath.includes(`${sep}LaunchAgents${sep}`)).toBe(true);
+    expect(plistPath.includes(`${sep}LaunchDaemons${sep}`)).toBe(false);
+    const plist = await readFile(plistPath, "utf8");
+    expect(plist).toContain(`<string>${LAUNCHD_LABEL}</string>`);
+    expect(plist).toContain("<string>serve</string>");
+    expect(plist).toContain("<key>RunAtLoad</key>\n<true/>");
+    expect(plist).toContain("<key>KeepAlive</key>\n<true/>");
+    expect(plist).toContain("<string>Background</string>");
+    expect(plist).toContain(`<string>${EXEC}</string>`);
+    expect(plist).toContain(`<string>${SCRIPT}</string>`);
+    const escaped = marked.replaceAll("&", "&amp;").replaceAll("<", "&lt;");
+    expect(plist).toContain(`<string>${escaped}</string>`);
+    expect(plist).not.toContain("a&b<c");
+    expect(plist).not.toContain("LoadCredential");
+    expect(plist).not.toContain(CREDENTIAL_NAME);
+    expect(calls.map((call) => [call.command, ...call.args])).toEqual([
+      ["launchctl", "bootstrap", "gui/501", plistPath],
+      ["launchctl", "enable", `gui/501/${LAUNCHD_LABEL}`],
+    ]);
+    expect(calls.some((call) => call.command === "systemd-creds" || call.command === "systemctl")).toBe(false);
+    expect(installed.summary).toContain(`sealing key: Keychain item ${CREDENTIAL_NAME}`);
+    expect(installed.summary).toContain(`enable: launchctl bootstrap gui/501 ${plistPath}`);
+  });
+
+  it("installs from the CLI through the injected runner", async () => {
+    const { home, dataDir } = tempHome();
+    const calls: Call[] = [];
+    const result = await run(["service", "install"], {
+      env: { MARU_HOME: dataDir },
+      home,
+      platform: "linux",
+      uid: 1000,
+      runCommand: recordingRunner(calls),
+      program: { execPath: EXEC, scriptPath: SCRIPT },
+    });
+    expect(result.exitCode).toBe(0);
+    expect(result.stdout).toContain("user service:");
+    expect(result.stdout).toContain(`encrypted credential ${CREDENTIAL_NAME}`);
+    expect(result.stdout).toContain("systemctl --user enable --now maru.service");
+    expect(result.stderr).toBe("");
+    expect(calls.some((call) => call.command === "systemd-creds")).toBe(true);
+    expect(calls.filter((call) => call.command === "systemctl").every((call) => call.args[0] === "--user")).toBe(true);
+
+    const missing: Call[] = [];
+    const refused = await run(["service", "install"], {
+      env: { MARU_HOME: dataDir },
+      home,
+      platform: "linux",
+      uid: 1000,
+      runCommand: recordingRunner(missing),
+      program: { execPath: EXEC, scriptPath: "" },
+    });
+    expect(refused.exitCode).toBe(1);
+    expect(refused.stderr).toMatch(/program path/);
+    expect(missing).toHaveLength(0);
+  });
+});
+
+function options(
+  home: string,
+  dataDir: string,
+  run: CommandRunner,
+  extra: { readonly platform?: NodeJS.Platform; readonly uid?: number; readonly env?: NodeJS.ProcessEnv } = {},
+): InstallServiceOptions {
+  return {
+    platform: extra.platform ?? "linux",
+    home,
+    dataDir,
+    execPath: EXEC,
+    scriptPath: SCRIPT,
+    uid: extra.uid ?? 1000,
+    run,
+    ...(extra.env === undefined ? {} : { env: extra.env }),
+  };
+}
+
+function recordingRunner(calls: Call[], credsStatus = 0): CommandRunner {
+  return async (command, args, input) => {
+    const copied = input === undefined ? undefined : Buffer.from(input);
+    calls.push({ command, args: [...args], input: copied });
+    if (command === "systemd-creds") {
+      if (credsStatus !== 0) return failed(credsStatus);
+      const dest = args.at(-1);
+      if (dest === undefined || dest === "-") throw new Error("systemd-creds dest missing");
+      const digest = createHash("sha256").update(copied ?? Buffer.alloc(0)).digest();
+      await writeFile(dest, Buffer.concat([Buffer.from("enc1"), digest]), { mode: 0o600 });
+    }
+    return { status: 0, stdout: Buffer.alloc(0), stderr: Buffer.alloc(0) };
+  };
+}
+
+function failed(status: number): CommandResult {
+  return { status, stdout: Buffer.alloc(0), stderr: Buffer.from("systemd-creds missing") };
+}
+
+function sealingKey(calls: readonly Call[]): Buffer {
+  const input = calls.find((call) => call.command === "systemd-creds")?.input;
+  if (input === undefined || input.length !== 32) throw new Error("systemd-creds did not receive a 32-byte key");
+  return input;
+}
+
+function renderedArgs(calls: readonly Call[]): string {
+  return JSON.stringify(calls.map((call) => ({ command: call.command, args: call.args })));
+}
+
+function environmentValue(unit: string): string {
+  const line = unit.split("\n").find((item) => item.startsWith("Environment="));
+  if (line === undefined) throw new Error("unit has no Environment");
+  const value = unquote(line.slice("Environment=".length));
+  const prefix = "MARU_HOME=";
+  if (!value.startsWith(prefix)) throw new Error("unit Environment is missing MARU_HOME");
+  return value.slice(prefix.length);
+}
+
+function loadCredential(unit: string): { readonly name: string; readonly path: string } {
+  const line = unit.split("\n").find((item) => item.startsWith("LoadCredentialEncrypted="));
+  if (line === undefined) throw new Error("unit has no LoadCredentialEncrypted");
+  const value = unquote(line.slice("LoadCredentialEncrypted=".length));
+  const splitAt = value.indexOf(":");
+  if (splitAt <= 0) throw new Error("unit credential is missing a name");
+  return { name: value.slice(0, splitAt), path: value.slice(splitAt + 1) };
+}
+
+function unquote(value: string): string {
+  if (!value.startsWith("\"") || !value.endsWith("\"")) return value;
+  return value.slice(1, -1).replace(/\\(["\\])/g, "$1");
+}
+
+function assertSecretFree(blob: Buffer, lines: readonly string[], key: Buffer, canary: string): void {
+  const text = `${lines.join("\n")}\n${blob.toString("latin1")}`;
+  expect(text).not.toContain(canary);
+  expect(text).not.toContain(key.toString("hex"));
+  expect(text).not.toContain(key.toString("base64"));
+  expect(blob.includes(key)).toBe(false);
+  expect(blob.includes(Buffer.from(canary, "utf8"))).toBe(false);
+}
+
+async function treeBytes(dir: string): Promise<Buffer> {
+  const chunks: Buffer[] = [];
+  const entries = await readdir(dir, { withFileTypes: true });
+  for (const entry of entries) {
+    const path = join(dir, entry.name);
+    if (entry.isDirectory()) chunks.push(await treeBytes(path));
+    else if (entry.isFile()) chunks.push(await readFile(path));
+  }
+  return Buffer.concat(chunks);
+}

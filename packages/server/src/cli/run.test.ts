@@ -7,10 +7,12 @@ afterEach(() => {
 });
 
 describe("maru commands", () => {
-  it("keeps every command except serve a client of the socket", () => {
+  it("keeps socket clients off the database, and service install local", () => {
     expect(COMMANDS.serve).toBe("daemon");
+    expect(COMMANDS.service).toBe("local");
     for (const [name, kind] of Object.entries(COMMANDS)) {
       if (name === "serve") expect(kind).toBe("daemon");
+      else if (name === "service") expect(kind).toBe("local");
       else expect(kind).toBe("client");
     }
   });
@@ -26,6 +28,11 @@ describe("maru commands", () => {
     expect(() => parseArgs(["serve", "--host", "0.0.0.0", "--nope"])).toThrow(/unknown option/);
     expect(() => parseArgs(["bot", "ls"])).toThrow(/unknown command/);
     expect(parseArgs(["--help"])).toEqual({ command: "help" });
+    expect(parseArgs(["unlock"])).toEqual({ command: "unlock" });
+    expect(parseArgs(["service", "install"])).toEqual({ command: "service-install" });
+    expect(() => parseArgs(["unlock", "secret"])).toThrow(/not from an argument/);
+    expect(() => parseArgs(["service"])).toThrow(/maru service install/);
+    expect(() => parseArgs(["service", "install", "--now"])).toThrow(/no arguments/);
   });
 
   it("prints usage for help and unknown commands", async () => {
@@ -34,6 +41,8 @@ describe("maru commands", () => {
     const help = await run(["--help"], { env, home });
     expect(help.exitCode).toBe(0);
     expect(help.stdout).toContain("usage: maru");
+    expect(help.stdout).toContain("unlock");
+    expect(help.stdout).toContain("service install");
 
     const unknown = await run(["bot", "ls"], { env, home });
     expect(unknown.exitCode).toBe(2);
