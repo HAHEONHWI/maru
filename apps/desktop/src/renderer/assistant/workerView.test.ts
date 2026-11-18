@@ -70,6 +70,24 @@ describe('workerDock', () => {
     expect(ids(dock.finished)).toEqual(['failed'])
   })
 
+  it('groups by status: running rows are only live Workers, finishes go to the summary', () => {
+    const dock = workerDock(
+      [
+        worker('a', { startedAt: at(9) }),
+        worker('b', { status: 'blocked', startedAt: at(8) }),
+        worker('c', { status: 'done', progress: 'tmux window closed', updatedAt: at(1) }),
+        worker('d', { status: 'stale', stale: true, updatedAt: at(1) }),
+        worker('e', { status: 'running', stale: true, updatedAt: at(1) }),
+      ],
+      now,
+      none,
+    )
+    if (dock.kind !== 'live') throw new Error(`expected live, got ${dock.kind}`)
+    expect(ids(dock.running)).toEqual(['b', 'a'])
+    expect(dock.running.every(isLiveWorker)).toBe(true)
+    expect(ids(dock.finished).sort()).toEqual(['c', 'd', 'e'])
+  })
+
   it('folds to a finished summary once nothing runs, until each finish is seen', () => {
     const finished = [
       worker('a', { status: 'done', updatedAt: at(3) }),
@@ -173,6 +191,12 @@ describe('settleWorker', () => {
     const settled = settleWorker(attached, listing(run('fix', false)))
     expect(settled.status).toBe('done')
     expect(isLiveWorker(settled)).toBe(false)
+  })
+
+  it('finishes a running Worker whose progress says its tmux window closed', () => {
+    const closed = worker('fix', { progress: 'tmux window closed' })
+    expect(settleWorker(closed, null).status).toBe('done')
+    expect(settleWorker({ ...closed, status: 'failed' }, null).status).toBe('failed')
   })
 
   it('trusts the record while the run is live, unknown, or the Worker has no terminal', () => {

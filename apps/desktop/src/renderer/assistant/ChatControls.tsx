@@ -10,6 +10,7 @@ import {
   thinkingLabel,
   thinkingLevelsFor,
   type Availability,
+  type PermissionMode,
 } from '../../shared/session-settings'
 import { usePortalContainer } from './context'
 import { Icon, type IconName } from './icons'
@@ -190,6 +191,67 @@ function gateFor(loaded: Loaded) {
   }
 }
 
+/**
+ * The permission picker. The composer and Settings → New chats both use it, so
+ * full access always asks for confirmation before `onChange` sees it.
+ */
+export function PermissionMenu({
+  name,
+  value,
+  agentDefault,
+  availability,
+  fullAccess,
+  subject,
+  align,
+  side,
+  onChange,
+}: {
+  name: string
+  value: PermissionMode | null
+  agentDefault: PermissionMode | null
+  availability: Availability
+  fullAccess: Availability
+  /** Who gets full access in the confirmation, such as an agent's name or "new chats". */
+  subject: string
+  align: 'start' | 'end'
+  side?: 'top' | 'bottom'
+  onChange(permissionMode: PermissionMode | null): void
+}) {
+  const [confirming, setConfirming] = useState(false)
+  const effective = value ?? agentDefault
+  let text = 'Default permissions'
+  if (value) text = PERMISSION_COPY[value].label
+  else if (agentDefault) text = `Default (${PERMISSION_COPY[agentDefault].label})`
+  return (
+    <>
+      <ChoiceMenu
+        name={name}
+        icon="shield"
+        text={text}
+        tone={effective === 'full' ? 'warning' : undefined}
+        availability={availability}
+        items={permissionItems(agentDefault, fullAccess)}
+        value={value ?? DEFAULT_CHOICE}
+        align={align}
+        side={side}
+        onSelect={(id) => {
+          if (id === 'full') setConfirming(true)
+          else onChange(isPermissionMode(id) ? id : null)
+        }}
+      />
+      <FullAccessDialog
+        open={confirming}
+        subject={subject}
+        onCancel={() => setConfirming(false)}
+        onConfirm={() => {
+          setConfirming(false)
+          onChange('full')
+        }}
+      />
+    </>
+  )
+}
+
 /** Left of the composer's bottom row. Full access asks for confirmation first. */
 export function PermissionControl({
   model,
@@ -199,38 +261,17 @@ export function PermissionControl({
   agentName: string
 }) {
   const { loaded, access, settings, select } = model
-  const [confirming, setConfirming] = useState(false)
-  const agentDefault = loaded.status === 'ready' ? loaded.view.defaults.permissionMode : null
-  const permission = settings.permissionMode ?? agentDefault
-  let text = 'Default permissions'
-  if (settings.permissionMode) text = PERMISSION_COPY[settings.permissionMode].label
-  else if (agentDefault) text = `Default (${PERMISSION_COPY[agentDefault].label})`
   return (
-    <>
-      <ChoiceMenu
-        name="Permissions"
-        icon="shield"
-        text={text}
-        tone={permission === 'full' ? 'warning' : undefined}
-        availability={gateFor(loaded)(access.permission)}
-        items={permissionItems(agentDefault, access.fullAccess)}
-        value={settings.permissionMode ?? DEFAULT_CHOICE}
-        align="start"
-        onSelect={(id) => {
-          if (id === 'full') setConfirming(true)
-          else select({ permissionMode: isPermissionMode(id) ? id : null })
-        }}
-      />
-      <FullAccessDialog
-        open={confirming}
-        subject={agentName}
-        onCancel={() => setConfirming(false)}
-        onConfirm={() => {
-          setConfirming(false)
-          select({ permissionMode: 'full' })
-        }}
-      />
-    </>
+    <PermissionMenu
+      name="Permissions"
+      value={settings.permissionMode}
+      agentDefault={loaded.status === 'ready' ? loaded.view.defaults.permissionMode : null}
+      availability={gateFor(loaded)(access.permission)}
+      fullAccess={access.fullAccess}
+      subject={agentName}
+      align="start"
+      onChange={(permissionMode) => select({ permissionMode })}
+    />
   )
 }
 

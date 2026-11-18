@@ -110,10 +110,39 @@ export function WorkerList({
   )
 }
 
+/** "N Workers finished": opens the bot's Workers pane, or dismisses. Either marks them seen. */
+function FinishedSummary({
+  agentId,
+  count,
+  onSeen,
+}: {
+  agentId: string
+  count: number
+  onSeen(): void
+}) {
+  return (
+    <>
+      <button
+        type="button"
+        className="worker-dock-summary"
+        onClick={() => {
+          onSeen()
+          botComputerStore.open(agentId, 'preview', { kind: 'workers' })
+        }}
+      >
+        <Icon name="subagents" size={14} />
+        {workerCountLabel(count)} finished
+      </button>
+      <IconButton label="Dismiss" icon="close" iconSize={12} size="sm" onClick={onSeen} />
+    </>
+  )
+}
+
 /**
- * The chat's one Worker list, pinned above the composer: running Workers,
- * then the ones that finished since the owner last saw it. With none running
- * it folds to "N Workers finished", which opens the Workers pane or dismisses.
+ * The chat's one Worker list, pinned above the composer. Its rows are the
+ * running Workers only, matching the "N running" header; finishes the owner
+ * has not seen fold into one "N Workers finished" line under them, or stand
+ * alone once nothing runs.
  */
 export function WorkerDock({
   agentId,
@@ -129,18 +158,7 @@ export function WorkerDock({
   if (dock.kind === 'finished') {
     return (
       <section className="worker-dock" data-state="finished" aria-label="Workers in this chat">
-        <button
-          type="button"
-          className="worker-dock-summary"
-          onClick={() => {
-            onSeen()
-            botComputerStore.open(agentId, 'preview', { kind: 'workers' })
-          }}
-        >
-          <Icon name="subagents" size={14} />
-          {workerCountLabel(dock.finished.length)} finished
-        </button>
-        <IconButton label="Dismiss" icon="close" iconSize={12} size="sm" onClick={onSeen} />
+        <FinishedSummary agentId={agentId} count={dock.finished.length} onSeen={onSeen} />
       </section>
     )
   }
@@ -154,13 +172,13 @@ export function WorkerDock({
           <Icon name={open ? 'chevronDown' : 'chevronRight'} size={12} />
         </Collapsible.Trigger>
         <Collapsible.Content>
-          <WorkerList
-            agentId={agentId}
-            workers={[...dock.running, ...dock.finished]}
-            label="Workers"
-            time="elapsed"
-          />
+          <WorkerList agentId={agentId} workers={dock.running} label="Workers" time="elapsed" />
         </Collapsible.Content>
+        {dock.finished.length > 0 && (
+          <div className="worker-dock-finished">
+            <FinishedSummary agentId={agentId} count={dock.finished.length} onSeen={onSeen} />
+          </div>
+        )}
       </section>
     </Collapsible.Root>
   )

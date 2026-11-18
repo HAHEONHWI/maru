@@ -374,6 +374,13 @@ html:lang(ko)
   box-shadow: var(--shadow-md);
 }
 
+/* A menu opened inside a modal (Settings, dialogs) is portaled after its scrim.
+   Radix copies this z-index onto the popper wrapper, so the menu sits above the
+   scrim instead of behind it. */
+.scrim ~ [data-radix-popper-content-wrapper] > .menu {
+  z-index: calc(var(--z-overlay) + 1);
+}
+
 .menu[data-width='trigger'] {
   width: var(--radix-dropdown-menu-trigger-width);
 }
