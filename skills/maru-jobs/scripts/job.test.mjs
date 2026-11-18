@@ -13,11 +13,13 @@ import {
   registerRun,
   resolveRunsRoot,
   runLaunch,
+  supervisorCommand,
 } from './launch.mjs'
+import { parsePanes, reconcileWorkers, workerOutcome } from './reconcile.mjs'
 import { applyUpdate, buildStartRecord, parseArgs, runCommand } from './job.mjs'
 import { readControlFile, writeControlFile } from './control.mjs'
 import { looksLikeSecret, nowIso, parseJobRecord, readJob } from './record.mjs'
-import { claudeTranscript } from './transcript.mjs'
+import { claudeSessionPath, claudeTranscript, claudeTurnEnded } from './transcript.mjs'
 
 test('looksLikeSecret catches common tokens', () => {
   assert.equal(looksLikeSecret('token=ghp_abcdefghijklmnopqrstuvwxyz012345'), true)
@@ -486,4 +488,138 @@ test('a supervised Claude Code Worker carries its session transcript', async () 
     { kind: 'user', text: 'Fix the flaky login test.' },
     { kind: 'assistant', text: 'Done, all 12 pass.' },
   ])
+})
+
+test('a --bin wrapper for Claude Code still gets a session id the Worker can follow', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'maru-jobs-wrapper-'))
+  const flags = parseLaunchArgs([
+    '--id', 'wrapped-1', '--title', 'Wrapped', '--engine', 'claude', '--bin', '/opt/bin/claude-sub',
+    '--prompt', 'go', '--jobs-dir', dir, '--runs-root', 'none',
+  ])
+  /** @type {string[]} */
+  let window = []
+  const result = await runLaunch({
+    flags,
+    runTmux: async (args) => {
+      if (args[0] === 'new-window') window = args
+      return { ok: args[0] !== 'has-session', stdout: '', stderr: '' }
+    },
+  })
+  const session = window[window.indexOf('--session-id') + 1]
+  assert.ok(window.includes('/opt/bin/claude-sub'))
+  assert.match(session ?? '', /^[0-9a-f-]{36}$/)
+  assert.equal(result.record.claudeSessionId, session)
+})
+
+test('other engines behind --bin get no Claude session id', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'maru-jobs-other-'))
+  const flags = parseLaunchArgs([
+    '--id', 'other-1', '--title', 'Other', '--engine', 'cursor', '--bin', '/opt/bin/agent',
+    '--prompt', 'go', '--jobs-dir', dir, '--runs-root', 'none',
+  ])
+  /** @type {string[]} */
+  let window = []
+  const result = await runLaunch({
+    flags,
+    runTmux: async (args) => {
+      if (args[0] === 'new-window') window = args
+      return { ok: args[0] !== 'has-session', stdout: '', stderr: '' }
+    },
+  })
+  assert.equal(window.includes('--session-id'), false)
+  assert.equal(result.record.claudeSessionId, undefined)
+})
+
+test('a Claude session is found under the default config dir when a wrapper set another one', () => {
+  const home = mkdtempSync(join(tmpdir(), 'maru-jobs-home-'))
+  const folder = join(home, '.claude', 'projects', '-elsewhere')
+  mkdirSync(folder, { recursive: true })
+  writeFileSync(join(folder, 'abc.jsonl'), '')
+  const before = process.env.HOME
+  process.env.HOME = home
+  try {
+    const path = claudeSessionPath('/work/repo', 'abc', { CLAUDE_CONFIG_DIR: join(home, 'missing') })
+    assert.equal(path, join(folder, 'abc.jsonl'))
+  } finally {
+    process.env.HOME = before
+  }
+})
+
+test('a Claude turn ends on an end_turn reply and reopens on a follow-up', () => {
+  const prompt = { type: 'user', message: { role: 'user', content: 'Fix it.' } }
+  const tool = { type: 'assistant', message: { role: 'assistant', stop_reason: 'tool_use', content: [{ type: 'tool_use', id: 't', name: 'Bash', input: {} }] } }
+  const result = { type: 'user', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 't', content: 'ok' }] } }
+  const reply = { type: 'assistant', message: { role: 'assistant', stop_reason: 'end_turn', content: [{ type: 'text', text: 'Fixed.' }] } }
+  const reminder = { type: 'user', message: { role: 'user', content: '<system-reminder>x</system-reminder>' } }
+  const followUp = { type: 'user', message: { role: 'user', content: 'Now add a test.' } }
+  assert.equal(claudeTurnEnded(claudeLines(prompt, tool, result)), false)
+  assert.equal(claudeTurnEnded(claudeLines(prompt, tool, result, reply)), true)
+  assert.equal(claudeTurnEnded(claudeLines(prompt, reply, reminder, { type: 'system', subtype: 'turn_duration' })), true)
+  assert.equal(claudeTurnEnded(claudeLines(prompt, reply, followUp)), false)
+})
+
+test('a tmux Worker finishes when its window closes, its agent exits, or its Claude turn ends', () => {
+  const panes = parsePanes('maru-jobs:alive\t0\t\nmaru-jobs:ok\t1\t0\nmaru-jobs:crash\t1\t2\n')
+  const ended = claudeLines({ type: 'assistant', message: { role: 'assistant', stop_reason: 'end_turn', content: 'Done.' } })
+  assert.deepEqual(workerOutcome({ target: 'maru-jobs:gone', panes, sessionJsonl: '' }), { status: 'done', progress: 'tmux window closed' })
+  assert.deepEqual(workerOutcome({ target: 'maru-jobs:ok', panes, sessionJsonl: '' }), { status: 'done', progress: 'exited' })
+  assert.deepEqual(workerOutcome({ target: 'maru-jobs:crash', panes, sessionJsonl: '' }), { status: 'failed', progress: 'exited with code 2' })
+  assert.equal(workerOutcome({ target: 'maru-jobs:alive', panes, sessionJsonl: '' }), null)
+  assert.deepEqual(workerOutcome({ target: 'maru-jobs:alive', panes, sessionJsonl: ended }), { status: 'done', progress: 'Finished' })
+  // tmux could not be asked: only the transcript can finish the Worker.
+  assert.equal(workerOutcome({ target: 'maru-jobs:gone', panes: null, sessionJsonl: '' }), null)
+})
+
+test('reconcile settles Workers whose supervisor died and leaves live ones running', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'maru-jobs-reconcile-'))
+  const start = (id, extra = {}) => {
+    const record = buildStartRecord({ id, title: id, kind: 'local-agent' })
+    writeFileSync(join(dir, `${id}.json`), JSON.stringify({ ...record, attach: { kind: 'tmux', target: `maru-jobs:${id}` }, ...extra }))
+  }
+  start('closed')
+  start('alive')
+  start('claude', { claudeSessionId: 's1' })
+  start('finished-before', { status: 'done' })
+  const empty = mkdtempSync(join(tmpdir(), 'maru-jobs-reconcile-empty-'))
+  assert.deepEqual(runCommand({ command: 'reconcile', flags: { 'jobs-dir': empty } }), { ok: true, changed: [] })
+
+  const sessions = {
+    s1: claudeLines(
+      { type: 'user', message: { role: 'user', content: 'Fix it.' } },
+      { type: 'assistant', message: { role: 'assistant', stop_reason: 'end_turn', content: [{ type: 'text', text: 'Fixed.' }] } },
+    ),
+  }
+  const result = reconcileWorkers({
+    jobsDir: dir,
+    listPanes: () => parsePanes('maru-jobs:alive\t0\t\nmaru-jobs:claude\t0\t\n'),
+    readSession: (id) => sessions[id] ?? '',
+  })
+  assert.deepEqual(
+    result.map((row) => [row.id, row.status]).sort(),
+    [['claude', 'done'], ['closed', 'done']],
+  )
+  assert.equal(readJob(dir, 'alive').status, 'running')
+  assert.equal(readJob(dir, 'closed').progress, 'tmux window closed')
+  assert.deepEqual(readJob(dir, 'claude').transcript, [
+    { kind: 'user', text: 'Fix it.' },
+    { kind: 'assistant', text: 'Fixed.' },
+  ])
+  assert.equal(readJob(dir, 'claude').status, 'done')
+})
+
+test('the supervisor runs as its own systemd unit when a user manager exists', () => {
+  const env = { PATH: '/usr/bin', MARU_JOBS_DIR: '/jobs', SECRET_THING: 'x' }
+  const viaSystemd = supervisorCommand({ argv: ['--id', 'w 1'], id: 'w 1', systemd: true, env, stamp: 7 })
+  assert.equal(viaSystemd.command, 'systemd-run')
+  assert.equal(viaSystemd.detached, false)
+  assert.deepEqual(viaSystemd.args.slice(0, 7), ['--user', '--collect', '--quiet', '--same-dir', '-p', 'KillMode=none', '--unit=maru-launch-w-1-7'])
+  assert.ok(viaSystemd.args.includes('--setenv=PATH'))
+  assert.ok(viaSystemd.args.includes('--setenv=MARU_JOBS_DIR'))
+  assert.equal(viaSystemd.args.some((arg) => arg.includes('SECRET_THING')), false)
+  assert.deepEqual(viaSystemd.args.slice(-3), ['--id', 'w 1', '--wait'])
+
+  const detached = supervisorCommand({ argv: ['--id', 'w1'], id: 'w1', systemd: false, env })
+  assert.equal(detached.command, process.execPath)
+  assert.equal(detached.detached, true)
+  assert.deepEqual(detached.args.slice(-3), ['--id', 'w1', '--wait'])
 })
