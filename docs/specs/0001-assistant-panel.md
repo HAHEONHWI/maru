@@ -65,6 +65,7 @@ OpenClaw multi-agent(에이전트마다 workspace, `AGENTS.md`, 세션 저장소
 - 오른쪽(접기 가능): Activity·Library·Subagents 탭(M2 레일은 스펙 0013). Activity에는 실행 중·최근 실행과 서브에이전트, 대기 중 승인, 다음 루틴 실행 시각이 있고, Library에는 대화에 오간 파일이, Subagents에는 열린 대화의 서브에이전트가 있어요.
 - 스트리밍 중에는 도구 진행 상황(progress draft)을 한 줄로 보여 주고, 최종 답이 오면 바꿔요.
 - Gateway `message` 도구로 “이 대화에 보낸” 답(transcript의 `provider: openclaw` / `model: delivery-mirror`, 또는 routeless `message(action=send)` + source-reply)은 일반 비서 말풍선으로 보여 줘요. 전달된 답 하나는 라이브(도구 결과·delivery-mirror·chat final)에서도, 다시 불러온 기록에서도 말풍선 하나예요. 같은 전달은 tool call id(없으면 공백·마크다운 기호를 무시한 텍스트)로 묶어요. `final: true` 전송 뒤 같은 턴의 일반 텍스트와 스트리밍 초안은 Gateway가 전달하지 않으므로 숨기고, `final: false` 진행 전송 뒤의 다른 최종 답은 그대로 보여 줘요. `NO_REPLY` · `HEARTBEAT_OK` · `Visible reply sent.` 같은 제어 토큰은 숨겨요. (이슈 #173)
+- claude-cli 같은 CLI 에이전트의 기록에는 Gateway가 CLI 세션 파일에서 가져온 행(`api: "anthropic-messages"`, transcript 위치 없음)과 run마다 Gateway가 직접 쓴 최종 행(`api: "cli"`, 그 run의 텍스트 블록을 모두 이은 텍스트)이 함께 있어요. 답 말풍선은 run의 최종 행 하나만 보여 주고, 가져온 행은 도구 호출만 “Worked for” 단계로 써요. 도구 호출 사이의 중간 설명은 말풍선이 되지 않아요. 최종 행이 없는 run은 가져온 마지막 텍스트를 답으로 보여 줘요. 라이브로는 Gateway가 자기 행만 보내므로 라이브와 다시 불러온 기록이 같은 답을 보여 줘요. 사용자 행 없이 시스템 이벤트로 시작된 run의 답도 그대로 보여 주고, `NO_REPLY`는 숨겨요.
 - OpenClaw가 사용자 역할로 넣는 내부 통지(비동기 명령 완료, 루틴·하트비트 wake, inter-session 메시지, 서브에이전트 완료, CLI resume 전문)는 사용자 말풍선이 아니라 접을 수 있는 시스템 이벤트 한 줄로 보여 줘요. `provenance`·`display: false`를 먼저 보고, 없으면 안정적인 텍스트 마커만 폴백해요. 다른 봇·세션에서 온 메시지는 보낸 봇 이름·아바타를 보여 줘요. (이슈 #190)
 
 ### 작업 과정과 서브에이전트

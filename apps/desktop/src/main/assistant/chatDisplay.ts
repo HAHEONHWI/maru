@@ -6,7 +6,9 @@
  * a routeless message(action=send) tool call that ends the turn with NO_REPLY.
  * Maru maps history and live events without the Gateway's Control UI projection, so
  * this module promotes those deliveries into normal assistant replies, shows each
- * delivery once per turn (see ReplyTurn), and hides silent control tokens.
+ * delivery once per turn (see ReplyTurn), and hides silent control tokens. For CLI
+ * agents it shows each run's Gateway final row and keeps only the tool calls of the
+ * rows the Gateway imports from the CLI session (see importedTextToHide).
  */
 
 import { isSilentAssistantText, type ReplyDelivery } from '../../shared/assistant'
@@ -347,6 +349,56 @@ function isSilentOnlyAssistant(message: Raw): boolean {
 }
 
 /**
+ * OpenClaw's rule: a row merged in from a CLI session file carries import ids but no
+ * transcript position. A Gateway row the import only enriched keeps its position.
+ */
+function isImportedRow(message: Raw): boolean {
+  const meta = isRecord(message.__openclaw) ? message.__openclaw : {}
+  if (isRecord(meta.transcriptPosition)) return false
+  return Boolean(str(meta.importedFrom) ?? str(meta.cliSessionId) ?? str(meta.externalId))
+}
+
+/** The Gateway's final row of a CLI run; its text joins every text block of the run. */
+function isCliRunFinal(message: Raw): boolean {
+  return message.role === 'assistant' && message.api === 'cli' && !isImportedRow(message)
+}
+
+/**
+ * Imported assistant rows whose text the chat must not show: all of a run's imported
+ * text when the run's final row follows, else all but the run's last imported text.
+ * An imported row that ends its turn closes the run, so the next run's rows and final
+ * row never cover it.
+ */
+function importedTextToHide(rows: Raw[]): Set<Raw> {
+  const hidden = new Set<Raw>()
+  let texts: Raw[] = []
+  let ended = false
+  const close = (covered: boolean) => {
+    for (const row of covered ? texts : texts.slice(0, -1)) hidden.add(row)
+    texts = []
+    ended = false
+  }
+  for (const row of rows) {
+    if (isCliRunFinal(row)) close(true)
+    else if (row.role === 'user' && !isImportedRow(row)) close(false)
+    else if (row.role === 'assistant' && isImportedRow(row)) {
+      if (ended) close(false)
+      if (assistantText(row).trim()) texts.push(row)
+      ended = row.stopReason === 'end_turn' || row.stopReason === 'stop'
+    }
+  }
+  close(false)
+  return hidden
+}
+
+/** Keeps a row's tool calls for the Worked for steps, or null when it holds only text. */
+function withoutText(message: Raw): Raw | null {
+  if (!Array.isArray(message.content)) return null
+  const content = message.content.filter((block) => !isRecord(block) || block.type !== 'text')
+  return content.length > 0 ? { ...message, content } : null
+}
+
+/**
  * Promotes message-tool deliveries and delivery-mirror rows into visible assistant
  * messages, drops silent control acks, and shows each delivered reply once per turn.
  */
@@ -354,6 +406,7 @@ export function projectChatHistory(messages: unknown[]): unknown[] {
   const rows = messages.filter(isRecord)
   if (rows.length === 0) return messages
 
+  const hiddenText = importedTextToHide(rows)
   const next: Raw[] = []
   let pending: PendingSend[] = []
   let turn = new ReplyTurn()
@@ -370,8 +423,10 @@ export function projectChatHistory(messages: unknown[]): unknown[] {
     pending = []
   }
 
-  for (const record of rows) {
-    if (record.role === 'user') {
+  for (const row of rows) {
+    const record = hiddenText.has(row) ? withoutText(row) : row
+    if (!record) continue
+    if (record.role === 'user' && !isImportedRow(record)) {
       pending = []
       turn = new ReplyTurn()
       next.push(record)
