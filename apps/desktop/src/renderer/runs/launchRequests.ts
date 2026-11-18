@@ -1,24 +1,24 @@
 /**
- * Lets the palette and new-pane picker open New terminal / New run without
- * importing the dialog components (they live in the Runs tab).
+ * Lets the palette and the New pane picker open New run without importing the
+ * dialog. The workspace mounts the one subscriber, so opening it never needs
+ * the right rail.
  *
- * Requests may arrive before the Runs tab mounts; they stay pending until a
- * matching subscriber appears.
+ * Requests may arrive before that subscriber mounts; they stay pending until it does.
  */
 
-export type LaunchKind = 'terminal' | 'run'
+export type RunLaunchRequest = { readonly intoPaneId?: string }
 
-type Listener = (kind: LaunchKind) => void
+type Listener = (request: RunLaunchRequest) => void
 
 const listeners = new Set<Listener>()
-const pending: LaunchKind[] = []
+const pending: RunLaunchRequest[] = []
 
-export function subscribeLaunchRequest(listener: Listener): () => void {
+export function subscribeRunLaunch(listener: Listener): () => void {
   listeners.add(listener)
   if (pending.length > 0) {
     const queued = pending.splice(0, pending.length)
     queueMicrotask(() => {
-      for (const kind of queued) listener(kind)
+      for (const request of queued) listener(request)
     })
   }
   return () => {
@@ -26,12 +26,12 @@ export function subscribeLaunchRequest(listener: Listener): () => void {
   }
 }
 
-export function requestLaunch(kind: LaunchKind): void {
+export function requestNewRun(request: RunLaunchRequest = {}): void {
   if (listeners.size === 0) {
-    pending.push(kind)
+    pending.push(request)
     return
   }
-  for (const listener of listeners) listener(kind)
+  for (const listener of listeners) listener(request)
 }
 
 /** Test helper. */

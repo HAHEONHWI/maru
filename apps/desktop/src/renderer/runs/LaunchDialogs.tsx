@@ -14,7 +14,8 @@ import {
 import { requestOpenSettings } from '../assistant/settingsNav'
 import { ENGINE_LABEL } from './format'
 import { openSessionInPane } from '../workspace/workspaceStore'
-import { subscribeLaunchRequest, type LaunchKind } from './launchRequests'
+import { subscribeRunLaunch } from './launchRequests'
+import { lastTerminalPlace, openNewTerminal, type TerminalPlace } from './newTerminal'
 import { refreshRuns } from './useRuns'
 
 const ENGINES = Object.keys(ENGINE_LABEL) as RunEngine[]
@@ -36,10 +37,10 @@ type Destination =
       notifyRunComplete: boolean
     }
 
-/** The chosen location, starting at the default from Settings, and what it can run. */
-function useDestination(): [Destination, (location: LocationId) => void] {
+/** The chosen location, starting at `initial` or the default from Settings, and what it can run. */
+function useDestination(initial?: LocationId): [Destination, (location: LocationId) => void] {
   const [view, setView] = useState<WorkspacesSettingsView | 'failed' | null>(null)
-  const [chosen, setChosen] = useState<LocationId | null>(null)
+  const [chosen, setChosen] = useState<LocationId | null>(initial ?? null)
   const [capabilities, setCapabilities] = useState<LocationCapabilities | null>(null)
 
   useEffect(() => {
@@ -53,7 +54,12 @@ function useDestination(): [Destination, (location: LocationId) => void] {
     }
   }, [])
 
-  const location = view && view !== 'failed' ? (chosen ?? view.settings.defaultLocation) : null
+  const known =
+    view && view !== 'failed' && chosen
+      ? view.locations.some((candidate) => candidate.id === chosen)
+      : false
+  const location =
+    view && view !== 'failed' ? (known && chosen ? chosen : view.settings.defaultLocation) : null
 
   useEffect(() => {
     if (!location) return
@@ -186,32 +192,31 @@ function LaunchDialog({
   label,
   title,
   wide,
-  launchKind,
+  open: controlledOpen,
+  onOpenChange,
   children,
 }: {
-  label: string
+  /** Trigger button text; omit for a dialog opened by its owner. */
+  label?: string
   title: string
   wide?: boolean
-  /** When set, the palette or new-pane picker can open this dialog via requestLaunch. */
-  launchKind?: LaunchKind
+  open?: boolean
+  onOpenChange?: (open: boolean) => void
   children: (close: () => void) => ReactNode
 }) {
-  const [open, setOpen] = useState(false)
-
-  useEffect(() => {
-    if (!launchKind) return
-    return subscribeLaunchRequest((kind) => {
-      if (kind === launchKind) setOpen(true)
-    })
-  }, [launchKind])
+  const [localOpen, setLocalOpen] = useState(false)
+  const open = controlledOpen ?? localOpen
+  const setOpen = onOpenChange ?? setLocalOpen
 
   return (
     <Dialog.Root open={open} onOpenChange={setOpen}>
-      <Dialog.Trigger asChild>
-        <button type="button" className="runs-button">
-          {label}
-        </button>
-      </Dialog.Trigger>
+      {label ? (
+        <Dialog.Trigger asChild>
+          <button type="button" className="runs-button">
+            {label}
+          </button>
+        </Dialog.Trigger>
+      ) : null}
       <Dialog.Portal>
         <Dialog.Overlay className="runs-dialog-overlay" />
         <Dialog.Content
@@ -269,9 +274,17 @@ function DestinationPending({ destination }: { destination: Destination }) {
   )
 }
 
-function NewTerminalForm({ close }: { close: () => void }) {
-  const [destination, setLocation] = useDestination()
-  const [folder, setFolder] = useState('~')
+function TerminalPlaceForm({
+  initial,
+  close,
+  onSubmit,
+}: {
+  initial: TerminalPlace
+  close: () => void
+  onSubmit: (place: TerminalPlace) => Promise<{ ok: true } | { ok: false; reason: string }>
+}) {
+  const [destination, setLocation] = useDestination(initial.location)
+  const [folder, setFolder] = useState(initial.folder)
   const [submit, setSubmit] = useState<Submit>({ kind: 'idle' })
   if (destination.kind !== 'ready') return <DestinationPending destination={destination} />
   const { location, label, capabilities } = destination
@@ -281,13 +294,9 @@ function NewTerminalForm({ close }: { close: () => void }) {
     const path = parseAbsolutePath(folder)
     if (!path) return setSubmit({ kind: 'failed', reason: FOLDER_HINT })
     setSubmit({ kind: 'busy' })
-    const result = await window.maru.runs
-      .openTerminal({ location, folder: path })
-      .catch(() => ({ ok: false as const, reason: 'Could not open the terminal.' }))
+    const result = await onSubmit({ location, folder: path })
     if (!result.ok) return setSubmit({ kind: 'failed', reason: result.reason })
     close()
-    refreshRuns()
-    openSessionInPane(result.terminal.key)
   }
 
   return (
@@ -326,7 +335,7 @@ function needsSetupLink(capabilities: LocationCapabilities | null): boolean {
   return !ENGINES.some((engine) => capabilities.engines[engine])
 }
 
-function NewRunForm({ close }: { close: () => void }) {
+function NewRunForm({ close, intoPaneId }: { close: () => void; intoPaneId?: string }) {
   const [destination, setLocation] = useDestination()
   const [prompt, setPrompt] = useState('')
   const [chosenEngine, setChosenEngine] = useState<RunEngine | null>(null)
@@ -355,7 +364,7 @@ function NewRunForm({ close }: { close: () => void }) {
     if (!result.ok) return setSubmit({ kind: 'failed', reason: result.reason })
     close()
     refreshRuns()
-    openSessionInPane(result.key)
+    openSessionInPane(result.key, { intoPaneId })
   }
 
   return (
@@ -438,18 +447,76 @@ function NewRunForm({ close }: { close: () => void }) {
   )
 }
 
-export function NewTerminalDialog() {
+/** Opens a shell right away at the last used place; no dialog (#246). */
+export function NewTerminalButton() {
+  const [failure, setFailure] = useState<string | null>(null)
   return (
-    <LaunchDialog label="New terminal" title="New terminal" launchKind="terminal">
-      {(close) => <NewTerminalForm close={close} />}
+    <>
+      <button
+        type="button"
+        className="runs-button"
+        onClick={() => {
+          setFailure(null)
+          void openNewTerminal().then((result) => {
+            if (!result.ok) setFailure(result.reason)
+          })
+        }}
+      >
+        New terminal
+      </button>
+      {failure && (
+        <span className="runs-terminal-failure" role="alert">
+          {failure}
+        </span>
+      )}
+    </>
+  )
+}
+
+/** Location and folder for a terminal, opened from the terminal pane's menu. */
+export function TerminalPlaceDialog({
+  open,
+  onOpenChange,
+  onSubmit,
+}: {
+  open: boolean
+  onOpenChange: (open: boolean) => void
+  onSubmit: (place: TerminalPlace) => Promise<{ ok: true } | { ok: false; reason: string }>
+}) {
+  return (
+    <LaunchDialog title="Terminal location" open={open} onOpenChange={onOpenChange}>
+      {(close) => (
+        <TerminalPlaceForm initial={lastTerminalPlace()} close={close} onSubmit={onSubmit} />
+      )}
     </LaunchDialog>
   )
 }
 
 export function NewRunDialog() {
   return (
-    <LaunchDialog label="New run" title="New run" wide launchKind="run">
+    <LaunchDialog label="New run" title="New run" wide>
       {(close) => <NewRunForm close={close} />}
+    </LaunchDialog>
+  )
+}
+
+/**
+ * The New run dialog for the palette and the New pane picker. Mounted by the
+ * workspace so a run can start without opening the right rail.
+ */
+export function RunLaunchHost() {
+  const [request, setRequest] = useState<{ intoPaneId?: string } | null>(null)
+  useEffect(() => subscribeRunLaunch((next) => setRequest(next)), [])
+  return (
+    <LaunchDialog
+      title="New run"
+      wide
+      open={request !== null}
+      onOpenChange={(open) => {
+        if (!open) setRequest(null)
+      }}
+    >
+      {(close) => <NewRunForm close={close} intoPaneId={request?.intoPaneId} />}
     </LaunchDialog>
   )
 }

@@ -3,7 +3,7 @@ import * as Switch from '@radix-ui/react-switch'
 import type { JobStatus, JobView } from '@chaeyn/maru-jobs'
 import type { SessionKey } from '../../shared/runs'
 import { openSessionInPane } from '../workspace/workspaceStore'
-import { NewRunDialog, NewTerminalDialog } from '../runs/LaunchDialogs'
+import { NewRunDialog, NewTerminalButton } from '../runs/LaunchDialogs'
 import { RunsSection } from '../runs/RunsSection'
 import { TerminalsSection } from '../runs/TerminalsSection'
 import { useAssistant } from './context'
@@ -123,7 +123,7 @@ export function JobsPanel({
       <div className="runs-toolbar">
         {window.maru?.runs && (
           <>
-            <NewTerminalDialog />
+            <NewTerminalButton />
             <NewRunDialog />
           </>
         )}

@@ -8,7 +8,8 @@ import type { IconName } from './icons'
 import type { SettingsSection } from './Sidebar'
 import { appearanceStore, type ThemePreference, type WindowMaterial } from './settings'
 import { loadShowTestSessions, saveShowTestSessions } from './showTestSessions'
-import { requestLaunch } from '../runs/launchRequests'
+import { requestNewRun } from '../runs/launchRequests'
+import { openNewTerminal } from '../runs/newTerminal'
 import { paneShortcutLabels } from '../workspace/workspaceKeys'
 import {
   closeWorkspacePane,
@@ -36,7 +37,6 @@ export type PaletteActionContext = {
   readonly platform: string
   readonly store: AssistantStore
   readonly openSettings: (section: SettingsSection) => void
-  readonly openRailRuns: () => void
   readonly browserHistoryClear: (() => Promise<unknown>) | null
 }
 
@@ -258,9 +258,8 @@ export function registerBuiltinPaletteActions(): void {
     title: 'New terminal',
     icon: 'terminal',
     keywords: ['shell', 'tmux'],
-    run: (ctx) => {
-      ctx.openRailRuns()
-      requestLaunch('terminal')
+    run: () => {
+      void openNewTerminal()
     },
   })
   registerPaletteAction({
@@ -269,9 +268,8 @@ export function registerBuiltinPaletteActions(): void {
     title: 'New run',
     icon: 'bolt',
     keywords: ['agent', 'claude', 'cursor'],
-    run: (ctx) => {
-      ctx.openRailRuns()
-      requestLaunch('run')
+    run: () => {
+      requestNewRun()
     },
   })
   registerPaletteAction({

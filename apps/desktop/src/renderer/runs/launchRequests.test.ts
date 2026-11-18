@@ -1,23 +1,23 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { requestLaunch, resetLaunchRequests, subscribeLaunchRequest } from './launchRequests'
+import { requestNewRun, resetLaunchRequests, subscribeRunLaunch } from './launchRequests'
 
 afterEach(() => {
   resetLaunchRequests()
 })
 
 describe('launchRequests', () => {
-  it('delivers to a live subscriber', () => {
+  it('delivers to a live subscriber with the requesting pane', () => {
     const listener = vi.fn()
-    subscribeLaunchRequest(listener)
-    requestLaunch('terminal')
-    expect(listener).toHaveBeenCalledWith('terminal')
+    subscribeRunLaunch(listener)
+    requestNewRun({ intoPaneId: 'pane-2' })
+    expect(listener).toHaveBeenCalledWith({ intoPaneId: 'pane-2' })
   })
 
   it('queues until a subscriber appears', async () => {
-    requestLaunch('run')
+    requestNewRun()
     const listener = vi.fn()
-    subscribeLaunchRequest(listener)
+    subscribeRunLaunch(listener)
     await Promise.resolve()
-    expect(listener).toHaveBeenCalledWith('run')
+    expect(listener).toHaveBeenCalledWith({})
   })
 })

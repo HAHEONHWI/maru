@@ -1,6 +1,6 @@
 import type { SessionKey } from '../../shared/runs'
 import { openSessionInPane } from '../workspace/workspaceStore'
-import { NewRunDialog, NewTerminalDialog } from './LaunchDialogs'
+import { NewRunDialog, NewTerminalButton } from './LaunchDialogs'
 import { RunsSection } from './RunsSection'
 import { TerminalsSection } from './TerminalsSection'
 
@@ -16,7 +16,7 @@ export function RunsPanel() {
   return (
     <div className="runs-panel">
       <div className="runs-toolbar">
-        <NewTerminalDialog />
+        <NewTerminalButton />
         <NewRunDialog />
       </div>
       <TerminalsSection onOpen={openInPane} />

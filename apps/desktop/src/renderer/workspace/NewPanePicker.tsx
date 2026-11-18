@@ -1,7 +1,7 @@
-import type { KeyboardEvent } from 'react'
-import { useAssistant } from '../assistant/context'
+import { useEffect, useRef, useState, type KeyboardEvent } from 'react'
 import { Icon, type IconName } from '../assistant/icons'
-import { requestLaunch } from '../runs/launchRequests'
+import { requestNewRun } from '../runs/launchRequests'
+import { openNewTerminal } from '../runs/newTerminal'
 import { closeWorkspacePane, fillNewPaneAsBrowser, fillNewPaneAsChat } from './workspaceStore'
 
 const OPTIONS: ReadonlyArray<{
@@ -40,12 +40,32 @@ function focusSiblingOption(current: HTMLButtonElement, key: string): void {
   }
 }
 
+/** Pointer targets that belong to the picker's flow even though they sit outside its pane. */
+function insidePickerFlow(target: EventTarget | null, pane: Element | null): boolean {
+  if (!(target instanceof Element)) return true
+  if (pane?.contains(target)) return true
+  return Boolean(target.closest('[role="dialog"], [data-radix-popper-content-wrapper]'))
+}
+
 /**
- * Fresh-split picker (spec 0013). Esc closes the pane via the workspace keyboard.
+ * The New pane picker (spec 0013, #246). It stands in for the new pane: a
+ * choice replaces it in place, and Esc or a click outside removes it. It never
+ * opens or closes the sidebar or the right rail.
  * Arrow keys move between options after ⌘T / Ctrl+T focuses the first one (#191).
  */
 export function NewPanePicker({ paneId }: { paneId: string }) {
-  const { store } = useAssistant()
+  const root = useRef<HTMLDivElement>(null)
+  const [busy, setBusy] = useState(false)
+  const [failure, setFailure] = useState<string | null>(null)
+
+  useEffect(() => {
+    const onPointerDown = (event: PointerEvent) => {
+      const pane = root.current?.closest('[data-pane-id]') ?? root.current
+      if (!insidePickerFlow(event.target, pane)) closeWorkspacePane(paneId)
+    }
+    document.addEventListener('pointerdown', onPointerDown, true)
+    return () => document.removeEventListener('pointerdown', onPointerDown, true)
+  }, [paneId])
 
   function choose(id: (typeof OPTIONS)[number]['id']): void {
     if (id === 'chat') {
@@ -56,10 +76,24 @@ export function NewPanePicker({ paneId }: { paneId: string }) {
       fillNewPaneAsBrowser(paneId)
       return
     }
-    // Keep this pane focused as `new` so openSessionInPane fills it.
-    store.dispatch({ type: 'rail-open', open: true })
-    store.dispatch({ type: 'rail-tab', tab: 'runs' })
-    requestLaunch(id === 'terminal' ? 'terminal' : 'run')
+    if (id === 'run') {
+      requestNewRun({ intoPaneId: paneId })
+      return
+    }
+    setBusy(true)
+    setFailure(null)
+    void openNewTerminal({ intoPaneId: paneId }).then((result) => {
+      if (result.ok) return
+      setBusy(false)
+      setFailure(result.reason)
+    })
+  }
+
+  function onPickerKeyDown(event: KeyboardEvent<HTMLDivElement>): void {
+    if (event.key !== 'Escape') return
+    event.preventDefault()
+    event.stopPropagation()
+    closeWorkspacePane(paneId)
   }
 
   function onOptionKeyDown(event: KeyboardEvent<HTMLButtonElement>): void {
@@ -77,13 +111,19 @@ export function NewPanePicker({ paneId }: { paneId: string }) {
   }
 
   return (
-    <div className="pane-empty pane-new-picker">
+    <div
+      ref={root}
+      className="pane-empty pane-new-picker"
+      onKeyDown={onPickerKeyDown}
+      aria-busy={busy || undefined}
+    >
       <ul className="pane-new-list" aria-label="New pane">
         {OPTIONS.map((option) => (
           <li key={option.id}>
             <button
               type="button"
               className="pane-new-option"
+              disabled={busy}
               onClick={() => choose(option.id)}
               onKeyDown={onOptionKeyDown}
             >
@@ -98,6 +138,11 @@ export function NewPanePicker({ paneId }: { paneId: string }) {
           </li>
         ))}
       </ul>
+      {failure && (
+        <p className="runs-terminal-failure" role="alert">
+          {failure}
+        </p>
+      )}
       <button type="button" className="pane-new-dismiss" onClick={() => closeWorkspacePane(paneId)}>
         Close
       </button>

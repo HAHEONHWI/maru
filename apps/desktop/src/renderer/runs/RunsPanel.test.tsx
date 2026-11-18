@@ -197,32 +197,40 @@ describe('RunsPanel', () => {
     expect(screen.queryByRole('dialog')).toBeNull()
     expect(open).toHaveBeenCalledWith(
       sessionKey({ kind: 'run', location: LOCAL_LOCATION, id: 'new-run' as RunId }),
+      { intoPaneId: undefined },
     )
     // List stays; the terminal is in the workspace, not full height in the rail.
     expect(screen.getByRole('button', { name: 'New terminal' })).toBeTruthy()
   })
 
-  it('warns that a terminal without tmux ends with the app, then opens it in a pane', async () => {
+  it('opens New terminal right away at the last used place, without a dialog', async () => {
+    window.localStorage.setItem(
+      'maru.last-terminal',
+      JSON.stringify({ location: LOCAL_LOCATION, folder: '~/dev/app' }),
+    )
     const open = vi.spyOn(workspaceStore, 'openSessionInPane')
-    const api = await renderPanel({
-      [LOCAL_LOCATION]: capabilities(LOCAL_LOCATION, { tmux: false }),
-    })
-    fireEvent.click(screen.getByRole('button', { name: 'New terminal' }))
-    const dialog = await screen.findByRole('dialog', { name: 'New terminal' })
-
-    expect(
-      await within(dialog).findByText(
-        /tmux is not installed on This Mac\. This terminal ends when Maru quits\./,
-      ),
-    ).toBeTruthy()
-    expect(within(dialog).getByRole('button', { name: 'Open Setup check' })).toBeTruthy()
+    const api = await renderPanel()
     await act(async () => {
-      fireEvent.click(within(dialog).getByRole('button', { name: 'Open' }))
+      fireEvent.click(screen.getByRole('button', { name: 'New terminal' }))
     })
 
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(api.openTerminal).toHaveBeenCalledWith({ location: LOCAL_LOCATION, folder: '~/dev/app' })
+    expect(open).toHaveBeenCalledWith(shell('shell-2', true).key, { intoPaneId: undefined })
+    window.localStorage.removeItem('maru.last-terminal')
+  })
+
+  it('opens New terminal at this machine home when nothing was used yet', async () => {
+    window.localStorage.removeItem('maru.last-terminal')
+    const api = await renderPanel()
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'New terminal' }))
+    })
     expect(api.openTerminal).toHaveBeenCalledWith({ location: LOCAL_LOCATION, folder: '~' })
-    expect(open).toHaveBeenCalledWith(shell('shell-2', true).key)
-    expect(screen.getByRole('button', { name: 'New terminal' })).toBeTruthy()
+    expect(JSON.parse(window.localStorage.getItem('maru.last-terminal') ?? 'null')).toEqual({
+      location: LOCAL_LOCATION,
+      folder: '~',
+    })
   })
 
   it('opens an existing terminal in a pane and keeps the list', async () => {
