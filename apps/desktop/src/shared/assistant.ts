@@ -1,4 +1,5 @@
 import type { AccountCapabilities } from './account-capabilities'
+import type { ModelChainsView, SaveModelChainInput, SaveModelChainResult } from './model-chains'
 import type {
   AgentToAgentPolicyResult,
   CreateGroupSessionInput,
@@ -364,6 +365,10 @@ export interface AssistantApi {
   enableAgentToAgent(): Promise<EnableAgentToAgentResult>
   /** Tools (`tools.catalog`) and skills (`skills.status`) shared by every bot. Never rejects. */
   accountCapabilities?(): Promise<AccountCapabilities>
+  /** Each bot's primary model and ordered fallbacks, from `agents.list`. Never rejects. */
+  modelChains?(): Promise<ModelChainsView>
+  /** Saves one bot's chain with `config.patch` (`operator.admin`), only when the user saves. */
+  saveModelChain?(input: SaveModelChainInput): Promise<SaveModelChainResult>
   /** Retries a full-scope connect while running on approved scopes (scope upgrade). */
   requestScopeUpgrade(): Promise<void>
   subscribe(listener: (push: AssistantPush) => void): () => void
@@ -392,6 +397,8 @@ export const ASSISTANT_CHANNELS = {
   agentToAgentPolicy: 'assistant:agent-to-agent-policy',
   enableAgentToAgent: 'assistant:enable-agent-to-agent',
   accountCapabilities: 'assistant:account-capabilities',
+  modelChains: 'assistant:model-chains',
+  saveModelChain: 'assistant:save-model-chain',
   requestScopeUpgrade: 'assistant:request-scope-upgrade',
   push: 'assistant:push',
 } as const

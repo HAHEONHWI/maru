@@ -30,6 +30,12 @@ import type {
   EnableAgentToAgentResult,
 } from '../../shared/groups'
 import { enableAgentToAgentOnGateway, fetchAgentToAgentPolicy } from './agent-to-agent'
+import type {
+  ModelChainsView,
+  SaveModelChainInput,
+  SaveModelChainResult,
+} from '../../shared/model-chains'
+import { listModelChains, saveModelChain } from './model-chains'
 import { readMessageToolMedia } from './agentMedia'
 import { fetchAccountCapabilities } from './account-capabilities'
 import type { AccountCapabilities } from '../../shared/account-capabilities'
@@ -256,6 +262,8 @@ export type AssistantService = {
   agentToAgentPolicy(): Promise<AgentToAgentPolicyResult>
   enableAgentToAgent(): Promise<EnableAgentToAgentResult>
   accountCapabilities(): Promise<AccountCapabilities>
+  modelChains(): Promise<ModelChainsView>
+  saveModelChain(input: SaveModelChainInput): Promise<SaveModelChainResult>
   /** Retries a full-scope connect while running on approved scopes. */
   requestScopeUpgrade(): void
   /** Drops the current connection and connects again with fresh settings. */
@@ -1442,6 +1450,19 @@ export function createAssistantService(deps: AssistantServiceDeps): AssistantSer
       const methods =
         state.connection.kind === 'connected' ? state.connection.methods : ([] as string[])
       return enableAgentToAgentOnGateway(live, scopes, methods)
+    },
+    async modelChains() {
+      const methods =
+        state.connection.kind === 'connected' ? state.connection.methods : ([] as string[])
+      return listModelChains(live, scopes, methods)
+    },
+    async saveModelChain(input) {
+      const methods =
+        state.connection.kind === 'connected' ? state.connection.methods : ([] as string[])
+      const result = await saveModelChain(live, scopes, methods, input)
+      // The bot list carries each bot's model, so reload it after a save.
+      if (result.ok && live) await loadIndex(live).catch(() => undefined)
+      return result
     },
     async accountCapabilities() {
       const defaultAgent = [...state.agents.values()].find((profile) => profile.isDefault)

@@ -1,3 +1,8 @@
+import type {
+  ModelChainsView,
+  SaveModelChainInput,
+  SaveModelChainResult,
+} from '../../shared/model-chains'
 import {
   isGatewayMessageId,
   isHistoricalMaruChat,
@@ -919,6 +924,8 @@ export type AssistantStore = {
   agentToAgentPolicy: AssistantApi['agentToAgentPolicy']
   enableAgentToAgent: AssistantApi['enableAgentToAgent']
   accountCapabilities(): Promise<AccountCapabilities>
+  modelChains(): Promise<ModelChainsView>
+  saveModelChain(input: SaveModelChainInput): Promise<SaveModelChainResult>
   /** Retries a full-scope connect while running on approved scopes. */
   requestScopeUpgrade(): Promise<void>
 }
@@ -1370,6 +1377,14 @@ export function createAssistantStore(
       const missing = { ok: false, error: 'Shared tools and skills need the desktop app.' } as const
       return Promise.resolve({ tools: missing, skills: missing })
     },
+    modelChains: () =>
+      api.modelChains
+        ? api.modelChains()
+        : Promise.resolve({ ok: false, error: 'Model fallbacks need the desktop app.' } as const),
+    saveModelChain: (input) =>
+      api.saveModelChain
+        ? api.saveModelChain(input)
+        : Promise.resolve({ ok: false, error: 'Model fallbacks need the desktop app.' } as const),
     requestScopeUpgrade: () => api.requestScopeUpgrade(),
   }
   return store

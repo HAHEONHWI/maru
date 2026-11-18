@@ -1,3 +1,4 @@
+import { parseSaveModelChainInput } from '../../shared/model-chains'
 import { app, ipcMain, Notification, type BrowserWindow } from 'electron'
 import { broadcastToWindows } from '../broadcast'
 import type { DockBadge } from '../dock-badge'
@@ -347,6 +348,11 @@ export function startAssistant(
   ipcMain.handle(ASSISTANT_CHANNELS.agentToAgentPolicy, () => service.agentToAgentPolicy())
   ipcMain.handle(ASSISTANT_CHANNELS.enableAgentToAgent, () => service.enableAgentToAgent())
   ipcMain.handle(ASSISTANT_CHANNELS.accountCapabilities, () => service.accountCapabilities())
+  ipcMain.handle(ASSISTANT_CHANNELS.modelChains, () => service.modelChains())
+  ipcMain.handle(ASSISTANT_CHANNELS.saveModelChain, (_event, raw: unknown) => {
+    const parsed = parseSaveModelChainInput(raw)
+    return parsed.ok ? service.saveModelChain(parsed.input) : parsed
+  })
 
   ipcMain.handle(ASSISTANT_CHANNELS.react, (_event, raw: unknown) => {
     const input = parseReactInput(raw)

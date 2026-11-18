@@ -737,6 +737,8 @@ export function createFakeAssistant(): AssistantApi {
   }
   const timers = new Map<string, number[]>()
   const overrides = new Map<string, SessionSettings>()
+  // Fallbacks per bot, kept for the session like the Gateway's config.
+  const chains = new Map<string, { primary: string; fallbacks: string[] }>()
   const controlsView = (sessionKey: string | null): ControlsView => ({
     models: [
       ...MODELS,
@@ -1129,6 +1131,22 @@ export function createFakeAssistant(): AssistantApi {
     },
     async accountCapabilities() {
       return FAKE_ACCOUNT_CAPABILITIES
+    },
+    async modelChains() {
+      return {
+        ok: true as const,
+        chains: agents.map((agent) => ({
+          agentId: agent.id,
+          name: agent.name,
+          primary: chains.get(agent.id)?.primary ?? MODELS[0]?.ref ?? null,
+          fallbacks: chains.get(agent.id)?.fallbacks ?? [],
+        })),
+        readOnlyReason: null,
+      }
+    },
+    async saveModelChain(input) {
+      chains.set(input.agentId, { primary: input.primary, fallbacks: input.fallbacks })
+      return { ok: true as const }
     },
     async requestScopeUpgrade() {},
     async controls({ sessionKey }) {
