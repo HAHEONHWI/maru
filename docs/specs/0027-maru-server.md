@@ -385,7 +385,7 @@ The server listens on loopback only. PRODUCT.md §5.1 stays as decided, with the
 | Dependency | Why | Why not something else |
 | --- | --- | --- |
 | Node.js 24 | Already required by the repo; one language for server, CLI, desktop, shared types | A second language would split the protocol types and the runner code |
-| SQLite through `node:sqlite` | One file, transactions, ordered event log, full-text search for `history`; built into Node | Postgres is a second service to run; JSONL files cannot answer "what changed since `seq`" cheaply. If `node:sqlite` is not stable enough on the pinned Node, `better-sqlite3` is the fallback (decide in phase 0) |
+| SQLite through `node:sqlite` (`DatabaseSync`) | Confirmed in phase 0 on the pinned Node 24. One file, WAL, transactions, the ordered `events` log, and FTS5 for `history`. Built into Node, so the server has no native addon | `better-sqlite3` is not used. It would add a compile step, and `node:sqlite` already does WAL, transactions, and full-text search on this Node. Postgres is a second service to run. A JSONL log cannot answer "what changed since `seq`" cheaply |
 | Built-in `fetch` for model providers | Three HTTP wire formats, each a few hundred lines with streaming | A multi-provider SDK hides the error details that retry and fallback need, and §7 shows a general provider layer growing to tens of thousands of lines |
 | `ws` | Node has no built-in WebSocket server | Small, widely used; a framework would bring routing Maru does not need |
 | `@modelcontextprotocol/sdk` | Calling MCP servers (flow, Figma) and offering Maru's tools to an `agent` account | The protocol is not worth writing again |
@@ -393,6 +393,12 @@ The server listens on loopback only. PRODUCT.md §5.1 stays as decided, with the
 | `node-pty` | Terminal attach needs a pty | Already a desktop dependency |
 | tmux, ssh (system tools) | Long-running work that survives the server; remote hosts | Already required (spec 0022) |
 | Agent CLIs (`claude`, `codex`, `cursor-agent`, …), with the ACP adapter for a CLI that needs one | Worker engines, and the model for an `agent` account | Installed and signed in by the user; never bundled; a bot with only API-key accounts needs none. Adapter versions are pinned and checked by `maru doctor` |
+
+**Storage decision (phase 0).** The library is Node's `node:sqlite`. On the pinned Node 24 (`.nvmrc`) it loads with no flag. That build includes FTS5. `PRAGMA journal_mode = WAL` persists across connections, a transaction rolls back, and two connections can append to `events` while another reads `seq > N` in order. The module is a release candidate (Node stability 1.2 since 24.15), not yet marked stable. The server uses `DatabaseSync` only: open, `exec`, prepared statements, and SQL transactions. That covers phases 0 and 1. A breaking change in the module would reopen this decision. It is not a reason to add `better-sqlite3` now.
+
+`events.seq` is `INTEGER PRIMARY KEY AUTOINCREMENT` and is the only server-wide sequence. A message row has its own per-conversation `seq`. A client resumes with the last `events.seq` it applied; `0` means it has applied none. Deleting a row does not reuse its `seq`, so the 30-day trim cannot make a later event look like one the client already applied. A `seq` taken inside a transaction that rolls back is not published. `events` stores `type`, `ref`, and `created_at` (the trim reads `created_at`). It does not store a second copy of the payload, and it does not store `message.delta`.
+
+The phase 0 migration creates the §3.2 tables phases 0 and 1 write: `bots`, `conversations`, `messages` (FTS5 index `messages_fts` on message text, for `history`), `reactions`, `turns`, `media`, `accounts`, `models`, `settings`, `devices`, `approvals`, `events`, and `audit`. `schema_migrations` records applied versions. `group_members`, `agents`, `pins`, `mcp_servers`, `workers`, `routines`, and `routine_runs` are created by the phase that first writes them. `accounts` has no column for a secret; API keys stay in `secrets.enc`.
 
 Not used: a web framework, an ORM, a job queue, a cron library, a message broker, a plugin system, containers.
 
@@ -469,7 +475,7 @@ People and bots edit the Markdown files directly; the server reads them at the s
 | `bots` | id, name, appearance (JSON: avatar, colour, role title), orchestrator flag, fallback chain (JSON), effort, permission mode, allowlist, device pin, created, archived |
 | `conversations` | id, bot, kind (`main` / `briefing` / `group` / `worker`), title, model override, effort, permission mode, context summary, summarized-through `seq`, read-through `seq`, unread count |
 | `group_members` | conversation, bot, role |
-| `messages` | conversation, `seq`, kind, author bot, text, data (JSON), turn, replaced-by, created, `raw` (original imported line, else null) |
+| `messages` | conversation, per-conversation `seq`, kind, author bot, text, data (JSON), turn, replaced-by, created, `raw` (original imported line, else null) |
 | `reactions` | message, actor (user or bot), emoji, created |
 | `turns` | id, conversation, trigger, status, started, ended, attempts (JSON: account, model, outcome), error |
 | `media` | id (hash), name, type, size, conversation, created |
@@ -483,8 +489,10 @@ People and bots edit the Markdown files directly; the server reads them at the s
 | `workers` | id, bot, started-by conversation and turn, kind, engine, prompt, status, title, progress, activity, stop requested, seen, device, folder, placement reason, tmux target, transcript conversation, capabilities, links, started, updated |
 | `routines`, `routine_runs` | id, bot, name, prompt, schedule (JSON), enabled, next run; run status, card message, started, ended |
 | `approvals` | id, bot, conversation, tool, summary, detail, status, expires, decided by, decided at |
-| `events` | `seq`, type, ref (the outbound log that resume reads; trimmed after 30 days) |
+| `events` | server-wide `seq`, type, ref, created (the outbound log that resume reads; trimmed after 30 days) |
 | `audit` | time, actor (device or bot), action, target (metadata only) |
+
+Phase 0 creates the tables phases 0 and 1 write, plus `messages_fts` and `schema_migrations`. Later §3.2 tables are created by the phase that first writes them (§2.11).
 
 Backup is `maru backup <file>`: a consistent SQLite copy plus the data directory without `secrets.enc`, `server.sock`, and `logs/`.
 
