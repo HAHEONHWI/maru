@@ -49,10 +49,12 @@ function createFakeWorkspaceLayoutApi(): WorkspaceLayoutApi {
 /**
  * Uses the preload bridge when it exists. Falls back to synthetic data when the
  * bridge is missing (plain browser) or the URL asks for it with ?fake=1.
+ * `&fakeLong=600` adds a 600-message chat for the benchmark (scripts/bench-desktop.mjs).
  */
 export async function resolveEnvironment(): Promise<ResolvedEnvironment> {
   const bridge = (window as { maru?: MaruBridge }).maru
-  const wantsFake = new URLSearchParams(window.location.search).get('fake') === '1'
+  const query = new URLSearchParams(window.location.search)
+  const wantsFake = query.get('fake') === '1'
   const hasApprovals = bridge?.approvals !== undefined
   if (bridge?.assistant && !wantsFake) {
     agentAppearanceStore.use(bridge.agentAppearance)
@@ -83,7 +85,7 @@ export async function resolveEnvironment(): Promise<ResolvedEnvironment> {
   const agentAppearance = createFakeAgentAppearanceApi()
   agentAppearanceStore.use(agentAppearance)
   return {
-    api: createFakeAssistant(),
+    api: createFakeAssistant({ longThread: Number(query.get('fakeLong')) || 0 }),
     platform: bridge?.platform ?? (navigator.userAgent.includes('Mac') ? 'darwin' : 'linux'),
     versions: bridge?.versions ?? null,
     hasApprovals,
