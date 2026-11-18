@@ -1,5 +1,6 @@
 import {
   lazy,
+  memo,
   Suspense,
   useEffect,
   useLayoutEffect,
@@ -25,6 +26,7 @@ import {
   type StickEvent,
   type StickState,
 } from './stickToBottom'
+import { reuseItems, reuseList } from './stableItems'
 import { WorkTrace } from './WorkTrace'
 
 export type ThreadItem = TimelineItem | BriefingFeedItem
@@ -51,7 +53,8 @@ function StreamingRun({ run }: { run: Run }) {
   )
 }
 
-function Item({
+/** Memoised so a row renders again only when its own item or its tab stop changes. */
+const Item = memo(function Item({
   item,
   active,
   onActivate,
@@ -91,7 +94,7 @@ function Item({
           message={item.message}
           delivery={item.delivery}
           active={active}
-          onActivate={() => onActivate(item.message.id)}
+          onActivate={onActivate}
           speakerAgentId={'speakerAgentId' in item ? item.speakerAgentId : undefined}
         />
       )
@@ -104,7 +107,7 @@ function Item({
     case 'quiet-line':
       return <BriefingQuietLine run={item.run} />
   }
-}
+})
 
 /** Changes whenever the bottom of the thread grows, so the view can follow it. */
 function tailSignature(items: ThreadItem[]): string {
@@ -172,7 +175,7 @@ function focusMessage(
 
 /** Mount one Thread per session (keyed by session) once its transcript is ready. */
 export function Thread({
-  items,
+  items: latestItems,
   label,
   actions = null,
   onFollowingChange,
@@ -183,6 +186,13 @@ export function Thread({
   /** Called with whether the view follows the bottom, on mount and whenever that changes. */
   onFollowingChange?(following: boolean): void
 }) {
+  // The timeline is rebuilt on every store change; rows that did not change keep their identity.
+  const itemsRef = useRef<ThreadItem[]>([])
+  const idsRef = useRef<string[]>([])
+  const items = useMemo(() => {
+    itemsRef.current = reuseItems(itemsRef.current, latestItems)
+    return itemsRef.current
+  }, [latestItems])
   const scroller = useRef<HTMLDivElement>(null)
   const stickRef = useRef<StickState>(initialStick)
   const ignoreProgrammatic = useRef(false)
@@ -208,14 +218,15 @@ export function Thread({
   const userMessageId = trailingUserMessageId(items)
   const [activeId, setActiveId] = useState<string | null>(null)
   const [announcement, setAnnouncement] = useState('')
-  const ids = useMemo(
-    () =>
-      items.flatMap((item) => {
-        const id = focusableId(item)
-        return id ? [id] : []
-      }),
-    [items],
-  )
+  const ids = useMemo(() => {
+    const next = items.flatMap((item) => {
+      const id = focusableId(item)
+      return id ? [id] : []
+    })
+    // Same ids as before keep the same array, so the thread services below stay stable.
+    idsRef.current = reuseList(idsRef.current, next)
+    return idsRef.current
+  }, [items])
   // The last message holds the tab stop until another one takes focus.
   const tabStop = activeId && ids.includes(activeId) ? activeId : (ids.at(-1) ?? null)
 
@@ -283,6 +294,8 @@ export function Thread({
     }
     lastUserId.current = trailingUserMessageId(items)
     seenIds.current = new Set(incomingIds(items))
+    // Read by `npm run bench:desktop` (scripts/bench-desktop.mjs).
+    performance.mark('maru:thread-ready')
     // Mount once per Thread instance (session key remounts the component).
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
