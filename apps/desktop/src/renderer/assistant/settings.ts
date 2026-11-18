@@ -29,6 +29,8 @@ const DEFAULT_APPEARANCE: Appearance = {
 }
 
 const STORAGE_KEY = 'maru.appearance'
+/** Keys of removed settings. Deleted the first time settings load. */
+const RETIRED_KEYS = ['maru.show-test-sessions']
 const HEX = /^#[0-9a-f]{6}$/i
 const DARK_QUERY = '(prefers-color-scheme: dark)'
 
@@ -50,6 +52,7 @@ function parseAppearance(raw: string | null): Appearance {
 
 function loadAppearance(): Appearance {
   try {
+    for (const key of RETIRED_KEYS) window.localStorage.removeItem(key)
     return parseAppearance(window.localStorage.getItem(STORAGE_KEY))
   } catch {
     return DEFAULT_APPEARANCE

@@ -1,6 +1,6 @@
 # 0011. Hide test sessions in the session list
 
-- Status: accepted (with first implementation); narrowed by [0018](0018-agent-first-conversations.md) for M2
+- Status: retired. Narrowed by [0018](0018-agent-first-conversations.md) for M2, then removed: the filter left with the Recent list, and the **Show test sessions** palette action and its `maru.show-test-sessions` key were removed later. The app deletes that key the first time settings load.
 - Milestone: M1 (Grok Bot 대체); M2 roster in #192
 - Issue: #91, #192
 - Related: [DESIGN.md](../../DESIGN.md), spec [0001](0001-assistant-panel.md), [0002](0002-routines-and-briefings.md), [0018](0018-agent-first-conversations.md)
