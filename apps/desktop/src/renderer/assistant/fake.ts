@@ -11,7 +11,12 @@ import type {
   Subagent,
 } from '../../shared/assistant'
 import type { AccountCapabilities } from '../../shared/account-capabilities'
-import { buildCronFromDraft, DEFAULT_ROUTINE_TZ } from '../../shared/routine-schedule'
+import {
+  buildCronFromDraft,
+  DEFAULT_ROUTINE_TZ,
+  describeEvery,
+  describeOnce,
+} from '../../shared/routine-schedule'
 import {
   NO_OVERRIDES,
   type ControlsView,
@@ -98,6 +103,27 @@ const agents: Agent[] = [
     id: 'briefing',
     name: 'Briefing',
     emoji: '📰',
+    title: null,
+    isDefault: false,
+    status: 'idle',
+    unread: 0,
+    activity: null,
+  },
+  // Long names keep overflow and truncation visible in fake mode.
+  {
+    id: 'literature',
+    name: 'Literature review and long-form synthesis assistant',
+    emoji: '📖',
+    title: 'Reads papers and writes long summaries',
+    isDefault: false,
+    status: 'idle',
+    unread: 0,
+    activity: null,
+  },
+  {
+    id: 'ko-planner',
+    name: '주간 일정 정리와 회의록 요약을 맡는 비서',
+    emoji: '🗓️',
     title: null,
     isDefault: false,
     status: 'idle',
@@ -674,6 +700,49 @@ let routines: Routine[] = [
     lastStatus: 'error',
     sessionKey: 'agent:trends:digest',
   },
+  {
+    id: 'r-heartbeat',
+    name: 'Heartbeat',
+    agentId: 'chief',
+    enabled: true,
+    schedule: 'Every 30 minutes',
+    cronExpr: null,
+    tz: null,
+    scheduleKind: 'every',
+    everyMs: 30 * MINUTE,
+    system: true,
+    nextRunAt: Date.now() + 30 * 60_000,
+    lastStatus: 'ok',
+    sessionKey: null,
+  },
+  {
+    id: 'r-poll',
+    name: 'Check the build queue',
+    agentId: 'projects',
+    enabled: true,
+    schedule: 'Every 2 hours',
+    cronExpr: null,
+    tz: null,
+    scheduleKind: 'every',
+    everyMs: 2 * HOUR,
+    nextRunAt: Date.now() + 2 * HOUR,
+    lastStatus: null,
+    sessionKey: null,
+  },
+  {
+    id: 'r-once',
+    name: '회의 30분 전 알림 — 분기 계획 리뷰',
+    agentId: 'ko-planner',
+    enabled: true,
+    schedule: describeOnce(at(-2, 14, 30)),
+    cronExpr: null,
+    tz: null,
+    scheduleKind: 'at',
+    atMs: at(-2, 14, 30),
+    nextRunAt: at(-2, 14, 30),
+    lastStatus: null,
+    sessionKey: null,
+  },
 ]
 
 const REPLY = `Got it. This is **fake mode**, so no Gateway is connected and nothing was sent anywhere.
@@ -1024,16 +1093,26 @@ export function createFakeAssistant(): AssistantApi {
     async updateRoutineSchedule(id, schedule) {
       const current = routines.find((routine) => routine.id === id)
       if (!current) return { ok: false, error: `Unknown routine ${id}` }
-      const built = buildCronFromDraft({ ...schedule, tz: DEFAULT_ROUTINE_TZ })
-      if (!built.ok) return { ok: false, error: built.error }
+      let patch: Partial<Routine>
+      if (schedule.kind === 'every') {
+        patch = { everyMs: schedule.everyMs, schedule: describeEvery(schedule.everyMs) }
+      } else if (schedule.kind === 'at') {
+        patch = {
+          atMs: schedule.atMs,
+          schedule: describeOnce(schedule.atMs),
+          nextRunAt: schedule.atMs,
+        }
+      } else {
+        const built = buildCronFromDraft({ ...schedule, tz: DEFAULT_ROUTINE_TZ })
+        if (!built.ok) return { ok: false, error: built.error }
+        patch = { cronExpr: built.expr, tz: built.tz, schedule: built.schedule }
+      }
       routines = routines.map((routine) =>
         routine.id === id
           ? {
               ...routine,
-              cronExpr: built.expr,
-              tz: built.tz,
-              schedule: built.schedule,
               nextRunAt: routine.enabled ? Date.now() + HOUR : null,
+              ...patch,
             }
           : routine,
       )

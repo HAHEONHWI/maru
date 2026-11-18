@@ -1,7 +1,7 @@
 import { spawn } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { join } from 'node:path'
-import type { SshProblem } from '../../shared/runs'
+import { sshFixHint, type SshProblem } from '../../shared/runs'
 import { shellJoin, type ShellExec } from './shell'
 import type { Tmux } from './tmux'
 
@@ -79,9 +79,34 @@ export function describeSshFailure(host: string, code: number | null, stderr: st
       return `Could not reach ${host}.`
     case 'no-ssh':
       return 'Could not start ssh. Is OpenSSH installed?'
-    case 'other':
-      return `ssh to ${host} failed.`
+    case 'other': {
+      const detail = sshErrorLine(stderr)
+      return detail ? `ssh to ${host} failed: ${detail}` : `ssh to ${host} failed (exit ${code}).`
+    }
   }
+}
+
+/** ssh's own last error line, without the `ssh:` prefix, so an unknown failure still says why. */
+export function sshErrorLine(stderr: string): string | null {
+  const lines = stderr
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter((line) => line !== '' && !/^warning:/i.test(line))
+  const last = lines.at(-1)?.replace(/^ssh:\s*/i, '')
+  if (!last) return null
+  const sentence = /[.!?]$/.test(last) ? last : `${last}.`
+  return sentence.length > 200 ? `${sentence.slice(0, 199)}…` : sentence
+}
+
+/** The reason plus what to try next, for places that show one line (Setup check, runs). */
+export function describeSshFailureWithFix(
+  host: string,
+  code: number | null,
+  stderr: string,
+): string {
+  const reason = describeSshFailure(host, code, stderr)
+  const problem = sshProblemOf(code, stderr)
+  return problem === 'remote' ? reason : `${reason} ${sshFixHint(problem, host)}`
 }
 
 /** Runs one remote shell command. The remote login shell parses `command`. */
@@ -104,7 +129,7 @@ export function createSshExec(target: SshTarget, timeoutMs = 15_000): ShellExec 
         clearTimeout(timer)
         resolve({
           ok: false,
-          problem: 'Could not start ssh. Is OpenSSH installed?',
+          problem: `Could not start ssh. Is OpenSSH installed? ${sshFixHint('no-ssh', target.host)}`,
           stdout,
         })
       })
@@ -114,7 +139,7 @@ export function createSshExec(target: SshTarget, timeoutMs = 15_000): ShellExec 
         else
           resolve({
             ok: false,
-            problem: describeSshFailure(target.host, timedOut ? null : code, stderr),
+            problem: describeSshFailureWithFix(target.host, timedOut ? null : code, stderr),
             stdout,
           })
       })

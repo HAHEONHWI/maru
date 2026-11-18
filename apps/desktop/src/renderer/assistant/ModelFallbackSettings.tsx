@@ -244,8 +244,7 @@ export function ModelFallbackSettings() {
     body = (
       <>
         {view.readOnlyReason && (
-          <p className="status-line model-chain-note">
-            <span className="status-line-dot" aria-hidden="true" />
+          <p className="settings-card-note model-chain-note" role="status">
             {view.readOnlyReason}
           </p>
         )}
@@ -262,15 +261,17 @@ export function ModelFallbackSettings() {
             />
           ) : (
             <Row key={chain.agentId} label={chain.name} description={chainSummary(chain)}>
-              <button
-                type="button"
-                className="text-button"
-                aria-label={`Edit fallbacks for ${chain.name}`}
-                disabled={Boolean(view.readOnlyReason) || editing !== null}
-                onClick={() => setEditing(chain.agentId)}
-              >
-                Edit
-              </button>
+              <div className="settings-row-actions">
+                <button
+                  type="button"
+                  className="text-button"
+                  aria-label={`Edit fallbacks for ${chain.name}`}
+                  disabled={Boolean(view.readOnlyReason) || editing !== null}
+                  onClick={() => setEditing(chain.agentId)}
+                >
+                  Edit
+                </button>
+              </div>
             </Row>
           ),
         )}

@@ -8,6 +8,7 @@ import type {
   EnableAgentToAgentResult,
 } from './groups'
 import type { ConnectionProblem } from './problems'
+import type { RoutineScheduleKind } from './routine-schedule'
 import type {
   ControlsTarget,
   ControlsView,
@@ -105,6 +106,14 @@ export type Routine = {
   cronExpr: string | null
   /** Timezone from the cron schedule object, when present. */
   tz: string | null
+  /** Gateway schedule kind. Missing means `cron` when `cronExpr` is set, else `other`. */
+  scheduleKind?: RoutineScheduleKind
+  /** Interval in milliseconds when the schedule is `kind: "every"`. */
+  everyMs?: number | null
+  /** Run time (epoch ms) when the schedule is a one-shot `kind: "at"`. */
+  atMs?: number | null
+  /** Heartbeat and other OpenClaw-managed jobs: shown, never edited from Maru. */
+  system?: boolean
   nextRunAt: number | null
   lastStatus: 'ok' | 'error' | 'skipped' | null
   /** Last or sticky session for this job, when the Gateway reported one. */
@@ -113,10 +122,11 @@ export type Routine = {
 
 export type RoutineClockTime = { hour: number; minute: number }
 
-export type RoutineScheduleInput = {
-  days: number[]
-  times: RoutineClockTime[]
-}
+/** A weekly cron (days + clock times), a repeating interval, or a one-shot time. */
+export type RoutineScheduleInput =
+  | { kind?: 'cron'; days: number[]; times: RoutineClockTime[] }
+  | { kind: 'every'; everyMs: number }
+  | { kind: 'at'; atMs: number }
 
 export type RoutineActionResult = { ok: true } | { ok: false; error: string }
 

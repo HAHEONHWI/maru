@@ -9,6 +9,7 @@ import {
   type WizardState,
   type WizardStepView,
 } from '../../shared/model-accounts'
+import { ChoiceMenu } from './ChatControls'
 import { useAssistant, useAssistantState } from './context'
 import { runOptimisticMutation } from './optimisticMutation'
 import { Group, Row } from './ui'
@@ -391,39 +392,37 @@ function AddAccountForm({
   return (
     <Group title="Add account">
       <Row label="Provider" description="Subscription or API provider on the Gateway.">
-        <select
-          className="text-input"
-          aria-label="Provider"
+        <ChoiceMenu
+          name="Provider"
+          text={view.catalog.find((row) => row.id === provider)?.label ?? provider}
+          availability={{ ok: true }}
+          items={view.catalog.map((row) => ({ id: row.id, label: row.label }))}
           value={provider}
-          onChange={(event) => {
-            setProvider(event.target.value)
+          align="end"
+          side="bottom"
+          onSelect={(id) => {
+            setProvider(id)
             setMethod('api-key')
           }}
-        >
-          {view.catalog.map((row) => (
-            <option key={row.id} value={row.id}>
-              {row.label}
-            </option>
-          ))}
-        </select>
+        />
       </Row>
       <Row
         label="Method"
         description="Paste an API key, or use a Gateway sign-in flow when offered."
       >
-        <select
-          className="text-input"
-          aria-label="Sign-in method"
+        <ChoiceMenu
+          name="Sign-in method"
+          text={loginOptions.find((option) => option.id === method)?.label ?? 'API key'}
+          availability={{ ok: true }}
+          items={[
+            { id: 'api-key', label: 'API key' },
+            ...loginOptions.map((option) => ({ id: option.id, label: option.label })),
+          ]}
           value={method}
-          onChange={(event) => setMethod(event.target.value)}
-        >
-          <option value="api-key">API key</option>
-          {loginOptions.map((option) => (
-            <option key={option.id} value={option.id}>
-              {option.label}
-            </option>
-          ))}
-        </select>
+          align="end"
+          side="bottom"
+          onSelect={setMethod}
+        />
       </Row>
       {method === 'api-key' ? (
         <>

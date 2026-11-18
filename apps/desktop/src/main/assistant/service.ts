@@ -39,7 +39,6 @@ import { listModelChains, saveModelChain } from './model-chains'
 import { readMessageToolMedia } from './agentMedia'
 import { fetchAccountCapabilities } from './account-capabilities'
 import type { AccountCapabilities } from '../../shared/account-capabilities'
-import { buildCronFromDraft, DEFAULT_ROUTINE_TZ } from '../../shared/routine-schedule'
 import type {
   WorkerView,
   WorkersControlResult,
@@ -121,6 +120,7 @@ import {
   saveAgentMemory,
 } from './memory'
 import { checkMemorySizeOnWrite, startMemoryCleanupScheduler } from './memory-cleanup-runner'
+import { routineSchedulePatch } from './schedule'
 import type { NotificationSettings } from '../../shared/notifications'
 import {
   describeNotice,
@@ -1280,17 +1280,10 @@ export function createAssistantService(deps: AssistantServiceDeps): AssistantSer
     async updateRoutineSchedule(id, schedule) {
       const gateway = live
       if (!gateway) return { ok: false, error: 'Not connected to the Gateway' }
-      const built = buildCronFromDraft({
-        days: schedule.days,
-        times: schedule.times,
-        tz: DEFAULT_ROUTINE_TZ,
-      })
-      if (!built.ok) return { ok: false, error: built.error }
+      const patch = routineSchedulePatch(schedule)
+      if (!patch.ok) return { ok: false, error: patch.error }
       try {
-        await gateway.request('cron.update', {
-          id,
-          patch: { schedule: { kind: 'cron', expr: built.expr, tz: built.tz } },
-        })
+        await gateway.request('cron.update', { id, patch: { schedule: patch.schedule } })
         await refreshRoutines(gateway)
         return { ok: true }
       } catch (error) {
