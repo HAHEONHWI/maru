@@ -488,15 +488,6 @@
   min-height: 0;
 }
 
-.runs-terminal-pane-meta {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  padding: var(--space-1) var(--space-2);
-  color: var(--text-muted);
-  font-size: var(--text-xs);
-}
-
 .pane-library-dialog {
   position: fixed;
   top: 50%;

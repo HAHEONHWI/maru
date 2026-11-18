@@ -1,5 +1,5 @@
 import * as Dialog from '@radix-ui/react-dialog'
-import { useEffect, useMemo, useState, type ReactNode } from 'react'
+import { useEffect, useMemo, useState, useSyncExternalStore, type ReactNode } from 'react'
 import type { PaneActivity } from '../../shared/pane-activity'
 import type { RunControl, SessionKey, SessionKind, StopResult } from '../../shared/runs'
 import { WatchingPill } from '../workspace/WatchingPill'
@@ -37,6 +37,23 @@ function sessionLabel(session: TerminalSession, kind: SessionKind, control: RunC
     case 'error':
       return session.reason
   }
+}
+
+const COARSE_POINTER = '(pointer: coarse)'
+
+function subscribeCoarsePointer(onChange: () => void): () => void {
+  const query = window.matchMedia?.(COARSE_POINTER)
+  query?.addEventListener('change', onChange)
+  return () => query?.removeEventListener('change', onChange)
+}
+
+/** Touch screens get the quick key bar; a desktop with a keyboard does not (#246). */
+function useCoarsePointer(): boolean {
+  return useSyncExternalStore(
+    subscribeCoarsePointer,
+    () => window.matchMedia?.(COARSE_POINTER).matches ?? false,
+    () => false,
+  )
 }
 
 function QuickKeys({ onKey }: { onKey: (data: string) => void }) {
@@ -146,10 +163,17 @@ export interface SessionControls {
  * One terminal-backed session: a run or a shell. The attach result decides
  * the control, so a run opens watching and a shell opens in control.
  */
-export type SessionFindApi = {
-  readonly open: boolean
+/** What a pane header needs to drive the terminal: one header row, no toolbar inside (#246). */
+export type SessionPaneApi = {
+  readonly findOpen: boolean
   openFind(): void
   closeFind(): void
+  readonly screenReader: boolean
+  setScreenReader(on: boolean): void
+  readonly status: string
+  readonly canReconnect: boolean
+  reconnect(): void
+  readonly interactive: boolean
 }
 
 export function SessionTerminal({
@@ -162,21 +186,22 @@ export function SessionTerminal({
   watchingNote,
   variant = 'rail',
   activity = 'foreground',
-  onFindApi,
+  onPaneApi,
 }: {
   sessionKey: SessionKey
   kind: SessionKind
   label: string
   screenLabel: string
   title: ReactNode
-  actions: (controls: SessionControls) => ReactNode
+  /** Toolbar actions for the rail variant; a pane puts its actions in the pane header. */
+  actions?: (controls: SessionControls) => ReactNode
   watchingNote?: string
   /** `pane` hides the M1 toolbar (chrome lives in the pane header) and uses the watching pill. */
   variant?: 'rail' | 'pane'
   /** Throttle or suspend rendering when the pane is background/hidden (#123). */
   activity?: PaneActivity
-  /** Lets a pane header drive Find without owning terminal state. */
-  onFindApi?: (api: SessionFindApi | null) => void
+  /** Lets a pane header drive Find, screen reader mode, and Reconnect without owning terminal state. */
+  onPaneApi?: (api: SessionPaneApi | null) => void
 }) {
   const [control, setControl] = useState<RunControl>('watching')
   const transport = useMemo(() => {
@@ -198,16 +223,38 @@ export function SessionTerminal({
   const canReconnect =
     session.kind === 'error' || (session.kind === 'live' && session.status === 'disconnected')
   const pane = variant === 'pane'
+  const touch = useCoarsePointer()
+  const status = sessionLabel(session, kind, control)
 
   useEffect(() => {
-    if (!onFindApi) return
-    onFindApi({
-      open: terminal.find.open,
+    if (!onPaneApi) return
+    onPaneApi({
+      findOpen: terminal.find.open,
       openFind: terminal.find.openFind,
       closeFind: terminal.find.closeFind,
+      screenReader,
+      setScreenReader,
+      status,
+      canReconnect,
+      reconnect: terminal.reconnect,
+      interactive,
     })
-    return () => onFindApi(null)
-  }, [onFindApi, terminal.find.open, terminal.find.openFind, terminal.find.closeFind])
+  }, [
+    onPaneApi,
+    terminal.find.open,
+    terminal.find.openFind,
+    terminal.find.closeFind,
+    screenReader,
+    status,
+    canReconnect,
+    terminal.reconnect,
+    interactive,
+  ])
+
+  useEffect(() => {
+    if (!onPaneApi) return
+    return () => onPaneApi(null)
+  }, [onPaneApi])
 
   return (
     <section className="runs-terminal" data-variant={variant} aria-label={label}>
@@ -220,10 +267,10 @@ export function SessionTerminal({
             data-kind={session.kind}
             data-control={interactive && kind === 'run' ? control : undefined}
           >
-            {sessionLabel(session, kind, control)}
+            {status}
           </span>
           <span className="runs-terminal-actions">
-            {actions({ interactive, control, setControl })}
+            {actions?.({ interactive, control, setControl })}
             {canReconnect && (
               <button type="button" className="runs-button" onClick={terminal.reconnect}>
                 Reconnect
@@ -250,32 +297,6 @@ export function SessionTerminal({
           </span>
         </header>
       )}
-      {pane && (
-        <div className="runs-terminal-pane-meta">
-          <span
-            className="runs-terminal-status"
-            role="status"
-            data-kind={session.kind}
-            data-control={interactive && kind === 'run' ? control : undefined}
-          >
-            {sessionLabel(session, kind, control)}
-          </span>
-          {canReconnect && (
-            <button type="button" className="runs-button" onClick={terminal.reconnect}>
-              Reconnect
-            </button>
-          )}
-          <button
-            type="button"
-            className="runs-button"
-            aria-pressed={screenReader}
-            onClick={() => setScreenReader((on) => !on)}
-          >
-            Screen reader mode
-          </button>
-          {actions({ interactive, control, setControl })}
-        </div>
-      )}
       {terminal.find.open && (
         <FindBar
           query={terminal.find.query}
@@ -294,7 +315,7 @@ export function SessionTerminal({
         linkMenu={terminal.linkMenu}
         label={screenLabel}
       />
-      {inControl && <QuickKeys onKey={terminal.send} />}
+      {inControl && touch && <QuickKeys onKey={terminal.send} />}
       {pane && kind === 'run' && interactive && (
         <WatchingPill
           control={control}
