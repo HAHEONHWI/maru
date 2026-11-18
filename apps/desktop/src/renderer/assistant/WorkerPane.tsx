@@ -2,6 +2,8 @@ import * as DropdownMenu from '@radix-ui/react-dropdown-menu'
 import { useEffect, useMemo, useState } from 'react'
 import type { WorkerView } from '@chaeyn/maru-jobs'
 import type { WorkersControlResult } from '../../shared/jobs'
+import { requestRunControl } from '../runs/controlRequests'
+import { openSessionInPane } from '../workspace/workspaceStore'
 import { botComputerStore } from './botComputerModel'
 import { Composer } from './Composer'
 import { useAssistant, useAssistantState, useNow, usePortalContainer } from './context'
@@ -11,6 +13,7 @@ import { selectSessionTimeline } from './store'
 import { Thread } from './Thread'
 import { IconButton } from './ui'
 import { WorkerDot, WorkerList } from './WorkerRows'
+import { findWorkerRun } from './workerRun'
 import {
   isLiveWorker,
   workerElapsedMs,
@@ -70,6 +73,37 @@ function WorkerMenu({
     const result = await action()
     if (!result.ok) onNotice({ tone: 'error', text: result.error })
   }
+  /**
+   * Opens the Worker's terminal in a pane and asks for the keyboard. Without a
+   * Maru run for it (a host that is not a Workspaces location), the attach
+   * command is the way in.
+   */
+  const takeControl = async () => {
+    if (!api) return
+    onNotice(null)
+    const result = await api.takeControl(target)
+    if (!result.ok) {
+      onNotice({ tone: 'error', text: result.error })
+      return
+    }
+    const key = await findWorkerRun(worker.id)
+    if (key) {
+      requestRunControl(key, 'control')
+      openSessionInPane(key)
+      return
+    }
+    onNotice({
+      tone: 'info',
+      text: `Attach on ${result.where.label}: tmux attach -t ${result.attach.target}`,
+    })
+  }
+  /** Hands the keyboard back: the pane goes back to watching and the Worker hears release. */
+  const release = async () => {
+    if (!api) return
+    const key = await findWorkerRun(worker.id)
+    if (key) requestRunControl(key, 'watching')
+    await run(() => api.release(target))
+  }
   return (
     <DropdownMenu.Root>
       <DropdownMenu.Trigger className="icon-button" data-size="sm" aria-label="Worker actions">
@@ -78,32 +112,24 @@ function WorkerMenu({
       <DropdownMenu.Portal container={container}>
         <DropdownMenu.Content className="menu" side="bottom" align="end" sideOffset={6}>
           {api && can('takeControl') ? (
-            <DropdownMenu.Item
-              className="menu-item"
-              onSelect={() =>
-                void api.takeControl(target).then((result) =>
-                  onNotice(
-                    result.ok
-                      ? {
-                          tone: 'info',
-                          text: `Attach on ${result.where.label}: tmux attach -t ${result.attach.target}`,
-                        }
-                      : { tone: 'error', text: result.error },
-                  ),
-                )
-              }
-            >
+            <DropdownMenu.Item className="menu-item" onSelect={() => void takeControl()}>
               <Icon name="terminal" />
               Take control
             </DropdownMenu.Item>
           ) : null}
           {api && can('release') ? (
-            <DropdownMenu.Item
-              className="menu-item"
-              onSelect={() => void run(() => api.release(target))}
-            >
+            <DropdownMenu.Item className="menu-item" onSelect={() => void release()}>
               <Icon name="restore" />
               Release
+            </DropdownMenu.Item>
+          ) : null}
+          {api && can('rerun') ? (
+            <DropdownMenu.Item
+              className="menu-item"
+              onSelect={() => void run(() => api.rerun(target))}
+            >
+              <Icon name="retry" />
+              Re-run
             </DropdownMenu.Item>
           ) : null}
           {can('open') && url ? (

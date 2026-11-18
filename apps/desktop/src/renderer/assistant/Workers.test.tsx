@@ -6,6 +6,15 @@ import type { AssistantApi, AssistantIndex, Message, Subagent } from '../../shar
 import type { WorkersApi, WorkersListInput, WorkersSnapshot } from '../../shared/jobs'
 import { AssistantApp } from './AssistantPanel'
 import { botComputerStore } from './botComputerModel'
+import type { RunControl, SessionKey } from '../../shared/runs'
+import { onRunControlRequest, takePendingRunControl } from '../runs/controlRequests'
+import { openSessionInPane } from '../workspace/workspaceStore'
+
+// A real terminal pane needs the whole Maru bridge; these tests only check which pane opens.
+vi.mock('../workspace/workspaceStore', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../workspace/workspaceStore')>()),
+  openSessionInPane: vi.fn(),
+}))
 
 afterEach(() => {
   cleanup()
@@ -346,6 +355,58 @@ describe('Workers pane', () => {
     await waitFor(() =>
       expect(workers.api.stop).toHaveBeenCalledWith({ agentId: 'chief', workerId: 'fix' }),
     )
+  })
+})
+
+describe('Take control opens the Worker terminal', () => {
+  afterEach(() => {
+    Reflect.deleteProperty(window, 'maru')
+    vi.mocked(openSessionInPane).mockClear()
+  })
+
+  it('opens the registered run in a pane with control, and Release hands it back', async () => {
+    const key = 'run/local/fix' as SessionKey
+    const setControl = vi.fn(async (_key: SessionKey, control: RunControl) => control)
+    const { workers, conversation } = await renderApp()
+    const opened = await openWorker(conversation, /Fix login test/)
+    const menu = async () => {
+      fireEvent.keyDown(within(opened).getByRole('button', { name: 'Worker actions' }), {
+        key: 'Enter',
+      })
+      await act(async () => undefined)
+    }
+
+    // Only the runs list is needed; the app reads the rest of the bridge at start.
+    Object.assign(window, {
+      maru: {
+        runs: {
+          list: vi.fn(async () => ({
+            locations: [],
+            terminals: [],
+            runs: [
+              { id: 'other', key: 'run/local/other', live: true },
+              { id: 'fix', key, live: true },
+            ],
+          })),
+          setControl,
+        },
+      },
+    })
+    await menu()
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Take control' }))
+    await waitFor(() => expect(openSessionInPane).toHaveBeenCalledWith(key))
+    expect(workers.api.takeControl).toHaveBeenCalledWith({ agentId: 'chief', workerId: 'fix' })
+    // The pane takes the keyboard as soon as it attaches.
+    expect(takePendingRunControl(key)).toBe('control')
+
+    const stopListening = onRunControlRequest(key, (control) => void setControl(key, control))
+    await menu()
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Release' }))
+    await waitFor(() =>
+      expect(workers.api.release).toHaveBeenCalledWith({ agentId: 'chief', workerId: 'fix' }),
+    )
+    expect(setControl).toHaveBeenCalledWith(key, 'watching')
+    stopListening()
   })
 })
 
