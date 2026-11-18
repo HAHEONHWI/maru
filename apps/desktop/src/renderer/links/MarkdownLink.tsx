@@ -24,7 +24,7 @@ export function MarkdownLink({ href, children }: { href?: string; children?: Rea
         onClick={(event) => {
           event.preventDefault()
           event.stopPropagation()
-          openLinkFromGesture(url, event.nativeEvent, 'chat')
+          openLinkFromGesture(url, event.nativeEvent)
         }}
         onContextMenu={(event) => {
           event.preventDefault()
