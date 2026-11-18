@@ -1056,6 +1056,21 @@ describe('assistant media', () => {
     ])
   })
 
+  it('shows a reply that is only MEDIA: lines as attachments with no text', () => {
+    const [message] = parseHistory({
+      sessionKey: SESSION,
+      messages: [
+        {
+          role: 'assistant',
+          content: [{ type: 'text', text: `MEDIA:${OUTBOUND}/avatar-01.png\n` }],
+          timestamp: 1,
+        },
+      ],
+    })
+    expect(message?.text).toBe('')
+    expect(message?.attachments.map((attachment) => attachment.name)).toEqual(['avatar-01.png'])
+  })
+
   it('leaves MEDIA: text that is quoted, inline, or inside code alone', () => {
     const text = [
       'Use it like this: MEDIA:/tmp/a.png',
