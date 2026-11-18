@@ -85,7 +85,15 @@ const HEADERS: Record<RunState, (duration: string) => string> = {
   aborted: (duration) => `Stopped after ${duration}`,
 }
 
+const UNTIMED_HEADERS: Record<RunState, string> = {
+  running: 'Working',
+  done: 'Worked',
+  error: 'Failed',
+  aborted: 'Stopped',
+}
+
 export function workLabel(work: Work, now: number): string {
+  if (work.untimed) return UNTIMED_HEADERS[work.state]
   return HEADERS[work.state](formatDuration((work.endedAt ?? now) - work.startedAt))
 }
 

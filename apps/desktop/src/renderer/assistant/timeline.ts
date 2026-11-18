@@ -19,6 +19,8 @@ export type Work = {
   state: RunState
   startedAt: number
   endedAt: number | null
+  /** A Worker's recorded steps carry no times, so the header names no duration. */
+  untimed?: true
   steps: RunStep[]
   subagents: Subagent[]
 }

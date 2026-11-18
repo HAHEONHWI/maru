@@ -198,6 +198,14 @@
   overflow-wrap: anywhere;
 }
 
+.worker-pane-hint {
+  margin: 0;
+  padding: var(--space-1) var(--space-3);
+  color: var(--text-faint);
+  font-size: var(--text-xs);
+  overflow-wrap: anywhere;
+}
+
 .worker-pane-message[data-tone='error'] {
   color: var(--danger);
 }
@@ -229,8 +237,4 @@
 
 .worker-pane-scroll[data-view='terminal'] > .runs-terminal {
   flex: 1;
-}
-
-.worker-transcript > .worker-steps {
-  margin: 0;
 }

@@ -37,16 +37,3 @@ function subscribe(listener: () => void): () => void {
 export function useWorkerViewMode(): WorkerViewMode {
   return useSyncExternalStore(subscribe, () => mode)
 }
-
-/**
- * The view a terminal Worker shows: the person's choice when it has that
- * view, else the other one, else the conversation built from its record.
- */
-export function pickWorkerView(
-  preferred: WorkerViewMode,
-  available: Readonly<Record<WorkerViewMode, boolean>>,
-): WorkerViewMode {
-  if (available[preferred]) return preferred
-  const other = preferred === 'terminal' ? 'conversation' : 'terminal'
-  return available[other] ? other : 'conversation'
-}
