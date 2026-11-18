@@ -119,6 +119,7 @@
   --accent-line: color-mix(in srgb, var(--accent) 55%, transparent);
   --focus-ring-width: 2px;
   --focus-ring-offset: 1px;
+  --focus-ring-clearance: calc(var(--focus-ring-width) + var(--focus-ring-offset));
   --chrome-bg: var(--bg);
   --chrome-bar: var(--bg);
   --chrome-sidebar: var(--bg-sidebar);

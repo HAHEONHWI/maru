@@ -77,7 +77,7 @@
 
 **M2 (스펙 0018):** Gateway cron 설정·실행 세션 키는 바꾸지 않아요. 루틴 결과 **카드**는 사이드바 **Briefings** 탭에만 나타나요. 봇 대화 `agent:<id>:main`에는 카드도, 조용한 줄도, 루틴 출력도 들어가지 않아요. 루틴 생성·변경 같은 시스템 이벤트는 대화에 남아요.
 
-- 루틴 세션은 `isBriefingSession`이 고르는 모든 키예요(`agent:<id>:briefing`, `agent:<id>:cron:…`). Maru는 한 봇의 루틴 세션을 `agent:<id>:briefing` 키 하나의 채팅으로 읽어요.
+- 루틴 세션은 `isBriefingSession`이 고르는 모든 키예요(`agent:<id>:briefing`, `agent:<id>:cron:…`). Maru는 한 봇의 루틴 세션을 `agent:<id>:briefing` 키 하나의 채팅으로 읽어요. cron job의 `sessionKey`가 job을 만든 대화(`agent:<id>:main`)를 가리켜도 그 대화는 루틴 세션이 아니에요. Briefings는 그 transcript를 읽지 않아요.
 - 미읽음: 루틴 세션의 미읽음은 Briefings 배지에만 세요. 봇 아바타 배지에는 들어가지 않아요. Briefings 탭을 열면 그 봇의 루틴 세션이 모두 읽음이 돼요. 봇 대화를 연다고 읽음이 되지는 않아요.
 - 알림: 루틴 답장 알림은 그 봇의 Briefings 탭을 열어요. `NO_REPLY` / `HEARTBEAT_OK`로 끝난 실행은 알림도 미읽음도 만들지 않아요.
 

@@ -72,26 +72,13 @@ export function routineRunsFromSession(input: {
   )
 }
 
-/** Briefing / cron sessions (and sticky routine session keys) that belong to one bot. */
-export function agentRoutineSessions(
-  sessions: readonly Session[],
-  routines: readonly Routine[],
-  agentId: string,
-): Session[] {
-  const byKey = new Map(sessions.map((session) => [session.key, session]))
-  const keys = new Set<string>()
-  for (const session of sessions) {
-    if (session.agentId === agentId && session.briefing) keys.add(session.key)
-  }
-  for (const routine of routines) {
-    if (routine.agentId !== agentId || !routine.sessionKey) continue
-    if (isBriefingSession(routine.sessionKey) || byKey.has(routine.sessionKey)) {
-      keys.add(routine.sessionKey)
-    }
-  }
-  return [...keys]
-    .map((key) => byKey.get(key))
-    .filter((session): session is Session => !!session)
+/**
+ * Briefing / cron sessions of one bot. A job's `sessionKey` can name the chat the job was
+ * created from (`agent:<id>:main`), so only `isBriefingSession` keys count as routine runs.
+ */
+export function agentRoutineSessions(sessions: readonly Session[], agentId: string): Session[] {
+  return sessions
+    .filter((session) => session.agentId === agentId && isBriefingSession(session.key))
     .sort((a, b) => a.updatedAt - b.updatedAt)
 }
 
