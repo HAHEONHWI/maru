@@ -8,8 +8,9 @@ export type ThemePreference = 'system' | 'light' | 'dark'
 
 export type Appearance = { theme: ThemePreference; accent: string; material: WindowMaterial }
 
-/** Aside-style profile swatches, in that order. Blue stays the default. */
+/** Accent swatches, in that order. Sky is the default when the user has not picked one. */
 export const ACCENTS = [
+  { name: 'Sky', value: '#38bdf8' },
   { name: 'White', value: '#f4f4f5' },
   { name: 'Red', value: '#ff5d5d' },
   { name: 'Orange', value: '#ff9f43' },
@@ -20,7 +21,7 @@ export const ACCENTS = [
   { name: 'Pink', value: '#f06292' },
 ] as const
 
-const DEFAULT_ACCENT = '#4c8dff'
+const DEFAULT_ACCENT = '#38bdf8'
 
 const DEFAULT_APPEARANCE: Appearance = {
   theme: 'system',
@@ -75,18 +76,15 @@ export function resolveTheme(theme: ThemePreference): 'dark' | 'light' {
   return theme === 'system' ? (prefersDark() ? 'dark' : 'light') : theme
 }
 
-export function sidebarSurfaceColor(theme: 'dark' | 'light', accent: string): string {
-  const base: [number, number, number] = theme === 'dark' ? [0x16, 0x16, 0x16] : [0xf7, 0xf7, 0xf7]
-  if (!isHexColor(accent) || accent.toLowerCase() === '#f4f4f5') {
-    return theme === 'dark' ? '#161616' : '#f7f7f7'
-  }
-  const weight = theme === 'dark' ? 0.08 : 0.06
-  const mix = (baseChannel: number, offset: number) => {
-    const accentChannel = parseInt(accent.slice(offset, offset + 2), 16)
-    const value = Math.round(baseChannel * (1 - weight) + accentChannel * weight)
-    return value.toString(16).padStart(2, '0')
-  }
-  return `#${mix(base[0], 1)}${mix(base[1], 3)}${mix(base[2], 5)}`
+/** Page and sidebar colors per theme. Keep in step with tokens.css and DESIGN.md. */
+export const THEME_SURFACES = {
+  dark: { bg: '#171717', sidebar: '#24272b' },
+  light: { bg: '#ffffff', sidebar: '#f0f1f3' },
+} as const
+
+/** The sidebar is one solid neutral per theme; the accent does not tint it. */
+export function sidebarSurfaceColor(theme: 'dark' | 'light'): string {
+  return THEME_SURFACES[theme].sidebar
 }
 
 function contrastOn(hex: string): string {
@@ -102,8 +100,8 @@ function apply(appearance: Appearance): void {
   const root = document.documentElement
   const theme = resolveTheme(appearance.theme)
   const ink = contrastOn(appearance.accent)
-  const bg = theme === 'dark' ? '#111111' : '#ffffff'
-  const bgSidebar = sidebarSurfaceColor(theme, appearance.accent)
+  const bg = THEME_SURFACES[theme].bg
+  const bgSidebar = sidebarSurfaceColor(theme)
   const transparent = appearance.material === 'transparent'
   const chromeBg = transparent ? 'transparent' : bg
   const chromeBar = transparent

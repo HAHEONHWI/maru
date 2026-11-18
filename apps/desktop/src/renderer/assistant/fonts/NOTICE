@@ -1,0 +1,10 @@
+Geist and Geist Mono variable fonts (Geist-Variable.woff2, GeistMono-Variable.woff2)
+come unmodified from the official `geist` npm package, version 1.9.2
+(https://www.npmjs.com/package/geist, dist/fonts/geist-sans and dist/fonts/geist-mono).
+
+Copyright (c) 2023 Vercel, in collaboration with basement.studio.
+Licensed under the SIL Open Font License, Version 1.1. See OFL.txt in this folder.
+
+sha256
+3626eba547294501c8a4d662c7d9ea3b49734409a4c5a1ccf12fa86429b1687e  Geist-Variable.woff2
+5d93ee62680bbec1abc5405c2658311f9396f6f9a821ef8551ec463887e600d4  GeistMono-Variable.woff2

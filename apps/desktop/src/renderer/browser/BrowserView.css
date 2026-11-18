@@ -161,7 +161,7 @@
 }
 
 .browser-view-state-url {
-  color: var(--text-faint);
+  color: var(--text-weak);
   font-family: var(--font-mono);
   font-size: var(--text-xs);
   word-break: break-all;

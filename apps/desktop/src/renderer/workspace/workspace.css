@@ -385,7 +385,7 @@
 
 .pane-restore-detail {
   margin: 0;
-  color: var(--text-faint);
+  color: var(--text-weak);
   font-size: var(--text-sm);
 }
 

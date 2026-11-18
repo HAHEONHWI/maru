@@ -55,21 +55,83 @@ function designTokens(): Record<keyof typeof SELECTORS, Tokens> {
   return tokens
 }
 
-function luminance(hex: string): number {
-  const channel = (offset: number) => {
-    const value = parseInt(hex.slice(offset, offset + 2), 16) / 255
-    return value <= 0.03928 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4
-  }
-  return 0.2126 * channel(1) + 0.7152 * channel(3) + 0.0722 * channel(5)
+type Rgba = [number, number, number, number]
+
+/** Resolves `var()` chains against the theme block, then the shared block. */
+function resolve(value: string, theme: Tokens, shared: Tokens, depth = 0): string {
+  const ref = /^var\((--[\w-]+)\)$/.exec(value)
+  if (!ref?.[1] || depth > 8) return value
+  return resolve(theme[ref[1]] ?? shared[ref[1]] ?? '', theme, shared, depth + 1)
 }
 
-function contrast(a: string, b: string): number {
+/** `#rrggbb`, `rgb(r g b / a)`, and `color-mix(in srgb, X N%, Y)`. */
+function parseColor(value: string, theme: Tokens, shared: Tokens): Rgba {
+  const color = resolve(value.trim(), theme, shared)
+  if (color === 'transparent') return [0, 0, 0, 0]
+  const hex = /^#([0-9a-f]{6})$/i.exec(color)
+  if (hex?.[1]) {
+    const n = parseInt(hex[1], 16)
+    return [(n >> 16) & 255, (n >> 8) & 255, n & 255, 1]
+  }
+  const rgb = /^rgb\((\d+) (\d+) (\d+)(?: \/ ([\d.]+))?\)$/.exec(color)
+  if (rgb) return [Number(rgb[1]), Number(rgb[2]), Number(rgb[3]), Number(rgb[4] ?? 1)]
+  const mix = /^color-mix\(in srgb, (.+) (\d+)%, (.+)\)$/.exec(color)
+  if (mix?.[1] && mix[2] && mix[3]) {
+    const weight = Number(mix[2]) / 100
+    const a = parseColor(mix[1], theme, shared)
+    const b = parseColor(mix[3], theme, shared)
+    const alpha = a[3] * weight + b[3] * (1 - weight)
+    const channel = (i: number) =>
+      alpha === 0 ? 0 : ((a[i] ?? 0) * a[3] * weight + (b[i] ?? 0) * b[3] * (1 - weight)) / alpha
+    return [channel(0), channel(1), channel(2), alpha]
+  }
+  throw new Error(`cannot parse color "${value}"`)
+}
+
+/** Paints `top` over an opaque `bottom`. */
+function over(top: Rgba, bottom: Rgba): Rgba {
+  const [r, g, b, a] = top
+  return [r * a + bottom[0] * (1 - a), g * a + bottom[1] * (1 - a), b * a + bottom[2] * (1 - a), 1]
+}
+
+function luminance([r, g, b]: Rgba): number {
+  const channel = (value: number) => {
+    const c = value / 255
+    return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4
+  }
+  return 0.2126 * channel(r) + 0.7152 * channel(g) + 0.0722 * channel(b)
+}
+
+function contrast(a: Rgba, b: Rgba): number {
   const [light, dark] = [luminance(a), luminance(b)].sort((x, y) => y - x)
   return ((light ?? 0) + 0.05) / ((dark ?? 0) + 0.05)
 }
 
-const TEXT = ['--text', '--text-muted', '--text-faint', '--danger']
-const BACKGROUNDS = ['--bg', '--bg-sidebar', '--surface', '--surface-raised']
+/** Text that must reach WCAG AA. `--text-weak` and `--text-tertiary` are for non-essential text. */
+const TEXT = [
+  '--text',
+  '--text-body',
+  '--text-inactive',
+  '--text-muted',
+  '--accent-text',
+  '--danger',
+]
+/** Surfaces text sits on. Alpha surfaces are painted over `--bg` first. */
+const BACKGROUNDS = [
+  '--bg',
+  '--bg-sidebar',
+  '--surface-1',
+  '--surface-2',
+  '--surface-3',
+  '--surface-overlay',
+  '--surface-dropdown',
+]
+/** The focused input bar only carries neutral text. */
+const INPUT_TEXT = ['--text', '--text-body', '--text-inactive', '--text-muted']
+const PAIRS = [
+  ...TEXT.flatMap((text) => BACKGROUNDS.map((background) => [text, background] as const)),
+  ...INPUT_TEXT.map((text) => [text, '--surface-input-focus'] as const),
+]
 
 describe('DESIGN.md', () => {
   const css = cssTokens()
@@ -82,15 +144,21 @@ describe('DESIGN.md', () => {
     },
   )
 
+  it('defines the same token names in the dark and light themes', () => {
+    expect(Object.keys(css.light).sort()).toEqual(Object.keys(css.dark).sort())
+  })
+
   it.each(['dark', 'light'] as const)(
     'keeps %s text colors at 4.5:1 on panel surfaces',
     (theme) => {
-      const failures = TEXT.flatMap((text) =>
-        BACKGROUNDS.flatMap((background) => {
-          const ratio = contrast(css[theme][text] ?? '', css[theme][background] ?? '')
-          return ratio >= 4.5 ? [] : [`${text} on ${background}: ${ratio.toFixed(2)}`]
-        }),
-      )
+      const tokens = css[theme]
+      const color = (name: string) => parseColor(`var(${name})`, tokens, css.shared)
+      const page = color('--bg')
+      const failures = PAIRS.flatMap(([text, background]) => {
+        const surface = over(color(background), page)
+        const ratio = contrast(over(color(text), surface), surface)
+        return ratio >= 4.5 ? [] : [`${text} on ${background}: ${ratio.toFixed(2)}`]
+      })
       expect(failures).toEqual([])
     },
   )

@@ -62,7 +62,7 @@
 .bot-computer-empty,
 .bot-computer-note {
   margin: 0;
-  color: var(--text-faint);
+  color: var(--text-weak);
   font-size: var(--text-sm);
 }
 
@@ -102,7 +102,7 @@
 }
 
 .bot-computer-takeover-meta {
-  color: var(--text-faint);
+  color: var(--text-weak);
   font-size: var(--text-sm);
   white-space: nowrap;
 }

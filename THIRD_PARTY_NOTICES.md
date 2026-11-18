@@ -1343,11 +1343,14 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 <!-- END GENERATED BUNDLED DEPENDENCIES -->
 
 <!-- BEGIN COPIED OR ADAPTED SOURCE -->
+
 ## Copied or adapted source code
 
 Source files copied or adapted into this repository (distinct from npm packages above). For Apache-2.0 upstreams, include the upstream NOTICE text when one exists.
 
-| Maru path | Upstream project | Upstream path | Commit | License | Copyright |
-| --- | --- | --- | --- | --- | --- |
-| (none yet) | | | | | |
+| Maru path                                                                                    | Upstream project                                                         | Upstream path                                                                                  | Commit                 | License | Copyright                                                        |
+| -------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------- | ---------------------- | ------- | ---------------------------------------------------------------- |
+| `apps/desktop/src/renderer/assistant/fonts/Geist-Variable.woff2`, `GeistMono-Variable.woff2` | Geist ([`geist` npm package](https://www.npmjs.com/package/geist) 1.9.2) | `dist/fonts/geist-sans/Geist-Variable.woff2`, `dist/fonts/geist-mono/GeistMono-Variable.woff2` | npm 1.9.2 (unmodified) | OFL-1.1 | Copyright (c) 2023 Vercel, in collaboration with basement.studio |
+
+The Geist font files are licensed under the SIL Open Font License, Version 1.1. The full license text is in `apps/desktop/src/renderer/assistant/fonts/OFL.txt`, and packaged builds carry it as `resources/fonts/OFL.txt` next to this file.
 <!-- END COPIED OR ADAPTED SOURCE -->
