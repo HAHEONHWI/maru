@@ -786,7 +786,7 @@ function timelineFor(
 }
 
 function collectRoutineRuns(state: AssistantState, agentId: string, now: number) {
-  const sessions = agentRoutineSessions(state.index.sessions, state.index.routines, agentId)
+  const sessions = agentRoutineSessions(state.index.sessions, agentId)
   return sessions.flatMap((session) => {
     const transcript = state.transcripts[session.key]
     if (transcript?.status !== 'ready') return []
@@ -975,11 +975,7 @@ export function createAssistantStore(
   }
 
   function ensureRoutineTranscripts(agentId: string): void {
-    for (const session of agentRoutineSessions(
-      state.index.sessions,
-      state.index.routines,
-      agentId,
-    )) {
+    for (const session of agentRoutineSessions(state.index.sessions, agentId)) {
       if (state.transcripts[session.key]) continue
       loadChild(session.key)
     }

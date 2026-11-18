@@ -196,7 +196,7 @@ describe('mergeConversationFeed', () => {
 })
 
 describe('agentRoutineSessions', () => {
-  it('includes briefing sessions and sticky routine session keys for the bot', () => {
+  it('includes only the briefing and cron sessions of the bot', () => {
     const sessions: Session[] = [
       {
         key: 'agent:brief:main',
@@ -235,7 +235,7 @@ describe('agentRoutineSessions', () => {
         briefing: true,
       },
     ]
-    expect(agentRoutineSessions(sessions, routines, 'brief').map((s) => s.key)).toEqual([
+    expect(agentRoutineSessions(sessions, 'brief').map((s) => s.key)).toEqual([
       'agent:brief:cron:job-1',
     ])
   })
