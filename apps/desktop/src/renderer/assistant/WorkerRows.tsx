@@ -46,6 +46,7 @@ function WorkerRow({
         type="button"
         className="worker-row"
         data-live={live || undefined}
+        data-status={worker.status}
         aria-current={selected || undefined}
         onClick={onSelect}
       >
@@ -55,6 +56,7 @@ function WorkerRow({
           {line ? <span className="worker-row-result">{line}</span> : null}
         </span>
         <span className="worker-row-meta">
+          {worker.status === 'failed' ? <span className="worker-row-failed">Failed · </span> : null}
           {engine} · {when}
         </span>
       </button>

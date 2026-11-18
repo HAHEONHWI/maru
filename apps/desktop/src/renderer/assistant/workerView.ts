@@ -57,6 +57,32 @@ export function workerStatusLabel(worker: WorkerView): string {
   return STATUS_LABELS[worker.stale ? 'stale' : worker.status]
 }
 
+/** Finished Workers leave the Workers list this long after their last update; their records stay. */
+export const FINISHED_WORKER_TTL_MS = 3 * 24 * 60 * 60 * 1000
+
+export type WorkerSections = {
+  readonly running: readonly WorkerView[]
+  readonly finished: readonly WorkerView[]
+}
+
+/**
+ * The Workers list in two sections, newest first: live Workers (running or
+ * needing input), then finished, failed, stopped, and stale ones updated in
+ * the last three days.
+ */
+export function workerSections(workers: readonly WorkerView[], now: number): WorkerSections {
+  const newest = (a: WorkerView, b: WorkerView) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt)
+  return {
+    running: workers.filter(isLiveWorker).sort(newest),
+    finished: workers
+      .filter(
+        (worker) =>
+          !isLiveWorker(worker) && now - Date.parse(worker.updatedAt) <= FINISHED_WORKER_TTL_MS,
+      )
+      .sort(newest),
+  }
+}
+
 /** Workers the chat shows: everything the bot started, finished ones too, minus routine runs. */
 export function chatWorkers(workers: readonly WorkerView[]): WorkerView[] {
   return workers

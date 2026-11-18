@@ -238,3 +238,20 @@
 .worker-pane-scroll[data-view='terminal'] > .runs-terminal {
   flex: 1;
 }
+
+.worker-section + .worker-section {
+  margin-top: var(--space-4);
+}
+
+.worker-section-title {
+  margin: 0 0 var(--space-1);
+  padding: 0 var(--space-2);
+  color: var(--text-faint);
+  font-size: var(--text-xs);
+  font-weight: 600;
+}
+
+.worker-row-failed {
+  color: var(--danger);
+  font-weight: 600;
+}

@@ -10,6 +10,7 @@ import {
   workerActivityLine,
   workerEngineLabel,
   workerGroupLabel,
+  workerSections,
 } from './workerView'
 
 const worker = (id: string, fields: Partial<WorkerView> = {}): WorkerView => ({
@@ -154,5 +155,39 @@ describe('placeWorkerGroups', () => {
         item.kind === 'worker-group' ? item.workers.map((w) => w.id).join('+') : item.key,
       ),
     ).toEqual(['ask-1', 'reply-1', 'first', 'stamp', 'ask-2', 'reply-2', 'second'])
+  })
+})
+
+describe('workerSections', () => {
+  const now = Date.parse('2026-11-20T12:00:00.000Z')
+  const at = (hoursAgo: number) => new Date(now - hoursAgo * 3_600_000).toISOString()
+
+  it('puts live Workers on top and finished ones below, newest first', () => {
+    const sections = workerSections(
+      [
+        worker('old-run', { updatedAt: at(5) }),
+        worker('done', { status: 'done', updatedAt: at(2) }),
+        worker('needs-input', { status: 'waiting', updatedAt: at(1) }),
+        worker('failed', { status: 'failed', updatedAt: at(1) }),
+        worker('stopped', { status: 'cancelled', updatedAt: at(3) }),
+        worker('stale', { stale: true, updatedAt: at(4) }),
+      ],
+      now,
+    )
+    expect(sections.running.map((w) => w.id)).toEqual(['needs-input', 'old-run'])
+    expect(sections.finished.map((w) => w.id)).toEqual(['failed', 'done', 'stopped', 'stale'])
+  })
+
+  it('drops finished Workers last updated more than three days ago, never live ones', () => {
+    const sections = workerSections(
+      [
+        worker('just-in', { status: 'done', updatedAt: at(72) }),
+        worker('too-old', { status: 'failed', updatedAt: at(72.1) }),
+        worker('long-runner', { updatedAt: at(24 * 10) }),
+      ],
+      now,
+    )
+    expect(sections.finished.map((w) => w.id)).toEqual(['just-in'])
+    expect(sections.running.map((w) => w.id)).toEqual(['long-runner'])
   })
 })

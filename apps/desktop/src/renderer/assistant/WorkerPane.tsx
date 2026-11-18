@@ -24,7 +24,9 @@ import {
   workerElapsedMs,
   workerEngineLabel,
   workerSessionKey,
+  workerSections,
   workerStatusLabel,
+  type WorkerSections,
 } from './workerView'
 import './workers.css'
 
@@ -397,6 +399,39 @@ function WorkerDetailView({
   )
 }
 
+const SECTION_TITLES: Record<keyof WorkerSections, string> = {
+  running: 'Running',
+  finished: 'Finished',
+}
+
+/** Running Workers on top, then the last three days of finished ones; an empty section is hidden. */
+function WorkerSectionList({
+  agentId,
+  workers,
+}: {
+  agentId: string
+  workers: readonly WorkerView[]
+}) {
+  const now = useNow(true, 60_000)
+  const sections = workerSections(workers, now)
+  const shown = (['running', 'finished'] as const).filter((key) => sections[key].length > 0)
+  if (shown.length === 0) {
+    return <p className="worker-pane-empty">Workers this bot starts show up here.</p>
+  }
+  return shown.map((key) => (
+    <section key={key} className="worker-section" aria-labelledby={`worker-section-${key}`}>
+      <h3 id={`worker-section-${key}`} className="worker-section-title">
+        {SECTION_TITLES[key]}
+      </h3>
+      <WorkerList
+        agentId={agentId}
+        workers={sections[key]}
+        label={`${SECTION_TITLES[key]} Workers`}
+      />
+    </section>
+  ))
+}
+
 /**
  * The bot's Workers in the conversation's second column: the list, or one
  * Worker's own conversation with a follow-up composer. One header row.
@@ -422,11 +457,7 @@ export function WorkerPane({
             <CloseButton />
           </header>
           <div className="worker-pane-scroll">
-            {workers.length > 0 ? (
-              <WorkerList agentId={agentId} workers={workers} label="Workers for this bot" />
-            ) : (
-              <p className="worker-pane-empty">Workers this bot starts show up here.</p>
-            )}
+            <WorkerSectionList agentId={agentId} workers={workers} />
           </div>
         </>
       )}

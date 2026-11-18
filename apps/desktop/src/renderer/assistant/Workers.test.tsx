@@ -350,12 +350,14 @@ describe('Workers pane', () => {
 
     fireEvent.click(within(opened).getByRole('button', { name: 'Back to Workers' }))
     expect(within(pane()).getByRole('heading', { name: 'Workers' })).toBeTruthy()
-    const list = within(pane()).getByRole('list', { name: 'Workers for this bot' })
-    expect(
-      within(list)
+    expect(within(pane()).getByRole('heading', { name: 'Running' })).toBeTruthy()
+    expect(within(pane()).getByRole('heading', { name: 'Finished' })).toBeTruthy()
+    const titles = (name: string) =>
+      within(within(pane()).getByRole('list', { name }))
         .getAllByRole('button')
-        .map((row) => row.textContent?.split('·')[0]),
-    ).toEqual([expect.stringMatching(/^Research/), expect.stringMatching(/^Fix login test/)])
+        .map((row) => row.textContent?.split('·')[0])
+    expect(titles('Running Workers')).toEqual([expect.stringMatching(/^Fix login test/)])
+    expect(titles('Finished Workers')).toEqual([expect.stringMatching(/^Research/)])
   })
 
   it("reads a subagent Worker's conversation from its session", async () => {
