@@ -63,6 +63,11 @@ export type Agent = {
   unread: number
   /** Current action for hover / accessible name when the bot is busy. */
   activity: string | null
+  /**
+   * Set for a bot on a paired Maru Server; absent for a Gateway bot. A bot belongs to exactly one
+   * backend until phase 4 of spec 0027 removes the Gateway.
+   */
+  backend?: 'maru-server'
 }
 
 /** Canonical one-conversation-per-bot session key (spec 0018). */

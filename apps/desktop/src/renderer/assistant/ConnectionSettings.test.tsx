@@ -1,8 +1,13 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { AssistantApi, ConnectionState } from '../../shared/assistant'
-import type { ConnectionApi, ConnectionView, TestResult } from '../../shared/connection'
+import type {
+  ConnectionApi,
+  ConnectionView,
+  MaruServerView,
+  TestResult,
+} from '../../shared/connection'
 import { AssistantApp } from './AssistantPanel'
 
 afterEach(cleanup)
@@ -51,8 +56,39 @@ function connectionApi(initial = view()) {
     copyDiagnostics: vi.fn(async () => undefined),
     openLogs: vi.fn(async () => undefined),
     onChange: vi.fn(() => () => undefined),
+    maruServer: maruServerApi(),
   } satisfies ConnectionApi
   return api
+}
+
+function maruServerApi() {
+  let current: MaruServerView = { url: null, status: { kind: 'off' } }
+  let listener: ((view: MaruServerView) => void) | null = null
+  const set = (next: MaruServerView) => {
+    current = next
+    listener?.(next)
+  }
+  return {
+    get: vi.fn(async () => current),
+    pair: vi.fn(async ({ url, code }: { url: string; code: string }) => {
+      if (code !== 'GOOD01') {
+        return { ok: false as const, error: 'The pairing code is unknown, used, or expired.' }
+      }
+      set({ url, status: { kind: 'connecting' } })
+      return { ok: true as const, view: current }
+    }),
+    remove: vi.fn(async () => {
+      set({ url: null, status: { kind: 'off' } })
+      return current
+    }),
+    onChange: vi.fn((next: (view: MaruServerView) => void) => {
+      listener = next
+      return () => {
+        listener = null
+      }
+    }),
+    set,
+  }
 }
 
 function disconnectedAssistant(
@@ -290,5 +326,51 @@ describe('Connection settings', () => {
     const url = await openConnectionFromEmptyState(connectionApi())
     fireEvent.change(url, { target: { value: 'http://gateway.example.com' } })
     expect((screen.getByRole('button', { name: 'Save' }) as HTMLButtonElement).disabled).toBe(true)
+  })
+
+  it('pairs a Maru Server, shows its live status, and removes it', async () => {
+    const api = connectionApi()
+    await openConnectionFromEmptyState(api)
+    const settings = within(screen.getByRole('dialog'))
+    const address = await settings.findByRole('textbox', { name: 'Maru Server address' })
+    expect(settings.getByText(/^Off\. Pair a Maru Server/)).toBeTruthy()
+    const pair = settings.getByRole('button', { name: 'Pair' }) as HTMLButtonElement
+    expect(pair.disabled).toBe(true)
+
+    fireEvent.change(address, { target: { value: 'https://maru.example.com' } })
+    fireEvent.change(settings.getByRole('textbox', { name: 'Pairing code' }), {
+      target: { value: 'USED01' },
+    })
+    expect(pair.disabled).toBe(true)
+    fireEvent.change(address, { target: { value: 'wss://maru.example.com' } })
+    fireEvent.click(pair)
+    expect(await settings.findByText('The pairing code is unknown, used, or expired.')).toBeTruthy()
+
+    fireEvent.change(settings.getByRole('textbox', { name: 'Pairing code' }), {
+      target: { value: 'GOOD01' },
+    })
+    fireEvent.click(settings.getByRole('button', { name: 'Pair' }))
+    expect(await settings.findByText('wss://maru.example.com')).toBeTruthy()
+    expect(api.maruServer.pair).toHaveBeenLastCalledWith({
+      url: 'wss://maru.example.com',
+      code: 'GOOD01',
+    })
+
+    act(() => api.maruServer.set({ url: 'wss://maru.example.com', status: { kind: 'connected' } }))
+    expect(settings.getByText('Connected')).toBeTruthy()
+    act(() =>
+      api.maruServer.set({
+        url: 'wss://maru.example.com',
+        status: {
+          kind: 'refused',
+          code: 'revoked',
+          reason: 'This device was revoked on the server. Pair it again to reconnect.',
+        },
+      }),
+    )
+    expect(settings.getByText(/was revoked on the server/)).toBeTruthy()
+
+    fireEvent.click(settings.getByRole('button', { name: 'Remove' }))
+    expect(await settings.findByRole('textbox', { name: 'Maru Server address' })).toBeTruthy()
   })
 })

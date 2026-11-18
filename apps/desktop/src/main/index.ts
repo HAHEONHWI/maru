@@ -6,6 +6,7 @@ import {
   ipcMain,
   nativeImage,
   net,
+  powerMonitor,
   safeStorage,
   screen,
   session,
@@ -43,8 +44,13 @@ import {
   type ConnectionConfig,
 } from './connection/config'
 import { loadDeviceRegistry, type DeviceRegistry } from './connection/device'
-import { loadApprovedOperatorScopes, openGatewayBridge } from './connection/gateway'
+import {
+  CLIENT_DISPLAY_NAME,
+  loadApprovedOperatorScopes,
+  openGatewayBridge,
+} from './connection/gateway'
 import { registerConnectionIpc } from './connection/ipc'
+import { createMaruServerService } from './server/service'
 import { probeGatewayWithScopeFallback } from './connection/probe'
 import { diagnosticsReport } from './diagnostics'
 import { createDockBadge } from './dock-badge'
@@ -413,10 +419,21 @@ async function runApp(): Promise<void> {
     logStatus(lastStatus, view.status)
     lastStatus = view.status
   })
+  const maruServer = createMaruServerService({
+    file: settingsFile(join(userData, 'maru-server.json')),
+    identity: devices,
+    headers: (url) => resolveCloudflareAccessHeaders(url, connection.current().cloudflareAccess),
+    fetch: (url, init) => net.fetch(url, init),
+    deviceName: CLIENT_DISPLAY_NAME,
+    log: (message) => log.info('maru-server', message),
+  })
+  powerMonitor.on('resume', () => maruServer.wake())
+  app.on('will-quit', () => maruServer.stop())
   const stopConnectionIpc = registerConnectionIpc({
     ipc: ipcMain,
     connection,
     devices,
+    maruServer,
     getWindow: () => mainWindow,
     diagnostics: {
       copy: () => clipboard.writeText(report(loaded)),
@@ -543,6 +560,8 @@ async function runApp(): Promise<void> {
   const assistant = startAssistant(() => mainWindow, connection, devices, {
     notificationSettings,
     dockBadge,
+    serverRoster: maruServer,
+    warn: (message) => log.warn('maru-server', message),
   })
   assistantService = assistant
   app.on('before-quit', () => void assistant.close())

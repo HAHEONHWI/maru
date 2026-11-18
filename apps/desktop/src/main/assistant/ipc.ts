@@ -3,7 +3,7 @@ import { app, ipcMain, Notification, type BrowserWindow } from 'electron'
 import { broadcastToWindows } from '../broadcast'
 import type { DockBadge } from '../dock-badge'
 import type { NotificationSettingsStore } from '../notifications/settings'
-import { ASSISTANT_CHANNELS, type AssistantPush } from '../../shared/assistant'
+import { ASSISTANT_CHANNELS, type AssistantIndex, type AssistantPush } from '../../shared/assistant'
 import {
   MEMORY_CHANNELS,
   type MemoryDeleteInput,
@@ -15,6 +15,8 @@ import { MODEL_ACCOUNTS_CHANNELS } from '../../shared/model-accounts'
 import type { ConnectionConfig } from '../connection/config'
 import type { DeviceRegistry } from '../connection/device'
 import { loadApprovedOperatorScopes, openGatewayBridge } from '../connection/gateway'
+import { mergeRoster } from '../server/roster'
+import type { MaruServerService } from '../server/service'
 import { parseControlsTarget, parseSettingsPatch } from './controls'
 import {
   parseLoginNextInput,
@@ -91,23 +93,49 @@ export function startAssistant(
   {
     notificationSettings,
     dockBadge,
+    serverRoster,
+    warn,
   }: {
     notificationSettings: NotificationSettingsStore
     dockBadge: DockBadge
+    /** Bots of a paired Maru Server, listed after the Gateway bots. */
+    serverRoster: Pick<MaruServerService, 'roster' | 'onRoster'>
+    warn: (message: string) => void
   },
 ): AssistantService {
   const liveWindow = () => {
     const window = getWindow()
     return window && !window.isDestroyed() ? window : null
   }
-  const push = (message: AssistantPush) => {
-    if (message.type === 'index') {
-      connection.setStatus(message.index.connection)
-      dockBadge.set('unread', unreadTotal(message.index))
-    }
+  const broadcast = (message: AssistantPush) => {
     const main = liveWindow()
     broadcastToWindows(ASSISTANT_CHANNELS.push, [message], main ? main.webContents : null)
   }
+  let gatewayIndex: AssistantIndex | null = null
+  let shadowed = ''
+  const withServerBots = (index: AssistantIndex): AssistantIndex => {
+    const merged = mergeRoster(index, serverRoster.roster())
+    const names = merged.shadowed.join(', ')
+    if (names !== shadowed && names !== '') {
+      warn(`Maru Server bots hidden behind a Gateway bot with the same id: ${names}`)
+    }
+    shadowed = names
+    return merged.index
+  }
+  const push = (message: AssistantPush) => {
+    if (message.type === 'index') {
+      gatewayIndex = message.index
+      connection.setStatus(message.index.connection)
+      dockBadge.set('unread', unreadTotal(message.index))
+      broadcast({ type: 'index', index: withServerBots(message.index) })
+      return
+    }
+    broadcast(message)
+  }
+  const offServerRoster = serverRoster.onRoster(() => {
+    if (gatewayIndex) broadcast({ type: 'index', index: withServerBots(gatewayIndex) })
+  })
+  app.on('will-quit', offServerRoster)
   // Electron drops click handlers of notifications that were garbage collected.
   const shown = new Set<Notification>()
   const show = (notice: ShownNotice) => {
@@ -148,7 +176,10 @@ export function startAssistant(
     emit: push,
   })
 
-  ipcMain.handle(ASSISTANT_CHANNELS.snapshot, () => service.snapshot())
+  ipcMain.handle(ASSISTANT_CHANNELS.snapshot, async () => {
+    const snapshot = await service.snapshot()
+    return { ...snapshot, index: withServerBots(snapshot.index) }
+  })
   ipcMain.handle(ASSISTANT_CHANNELS.openSession, (_event, sessionKey: unknown) =>
     service.openSession(typeof sessionKey === 'string' && sessionKey !== '' ? sessionKey : null),
   )

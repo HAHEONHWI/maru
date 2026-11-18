@@ -18,7 +18,13 @@ import {
 } from '../shared/browser'
 import type { MaruBridge } from '../shared/bridge'
 import { WINDOW_MATERIAL_CHANNEL } from '../shared/window-material'
-import { CONNECTION_CHANNELS, type ConnectionApi, type ConnectionView } from '../shared/connection'
+import {
+  CONNECTION_CHANNELS,
+  MARU_SERVER_CHANNELS,
+  type ConnectionApi,
+  type ConnectionView,
+  type MaruServerView,
+} from '../shared/connection'
 import {
   LOCAL_FILE_CHANNELS,
   type LocalFileOpenResult,
@@ -157,6 +163,18 @@ const connection: ConnectionApi = {
     return () => {
       ipcRenderer.removeListener(CONNECTION_CHANNELS.changed, forward)
     }
+  },
+  maruServer: {
+    get: () => ipcRenderer.invoke(MARU_SERVER_CHANNELS.get),
+    pair: (input) => ipcRenderer.invoke(MARU_SERVER_CHANNELS.pair, input),
+    remove: () => ipcRenderer.invoke(MARU_SERVER_CHANNELS.remove),
+    onChange: (listener) => {
+      const forward = (_event: IpcRendererEvent, view: MaruServerView) => listener(view)
+      ipcRenderer.on(MARU_SERVER_CHANNELS.changed, forward)
+      return () => {
+        ipcRenderer.removeListener(MARU_SERVER_CHANNELS.changed, forward)
+      }
+    },
   },
 }
 
