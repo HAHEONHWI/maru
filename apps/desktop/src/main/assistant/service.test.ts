@@ -1051,6 +1051,67 @@ describe('assistant service', () => {
     expect(resubscribed.sort()).toEqual([BRIEFING, DESK].sort())
   })
 
+  it('keeps an open chat live while a Worker pane and another window open other sessions', async () => {
+    const h = harness()
+    await h.connect()
+    await h.service.openSession(DESK)
+
+    await h.service.readSession(CHILD)
+    await h.service.openSession(BRIEFING)
+    await flush()
+    h.bridge().frame('chat', {
+      runId: 'run-live',
+      sessionKey: DESK,
+      seq: 1,
+      state: 'final',
+      message: text('assistant', 'Reply while the Worker pane is open.', 'd9', 9),
+    })
+    h.bridge().frame('session.message', {
+      sessionKey: DESK,
+      message: text('assistant', 'Reply while the Worker pane is open.', 'd9', 9),
+    })
+
+    const subscribed = new Set<unknown>()
+    for (const { method, params } of h.bridge().requests) {
+      if (method === 'sessions.messages.subscribe') subscribed.add(params.key)
+      if (method === 'sessions.messages.unsubscribe') subscribed.delete(params.key)
+    }
+    expect(subscribed.has(DESK), 'the Gateway still sends the open chat').toBe(true)
+    expect(
+      h
+        .of('message')
+        .filter((push) => push.sessionKey === DESK)
+        .map((push) => push.message.text),
+    ).toEqual(['Reply while the Worker pane is open.'])
+  })
+
+  it('backfills a chat opened earlier when the connection drops and returns', async () => {
+    const h = harness()
+    await h.connect()
+    await h.service.openSession(DESK)
+    await h.service.openSession(BRIEFING)
+
+    h.bridge().status({ kind: 'reconnecting', code: 1006, reason: 'socket closed', failure: null })
+    const missed = text('assistant', 'Sent during the gap.', 'd3', 3)
+    const before = histories[DESK] ?? []
+    histories[DESK] = [...before, missed]
+    try {
+      h.bridge().status(CONNECTED)
+      await flush()
+    } finally {
+      histories[DESK] = before
+    }
+
+    const desk = h.of('backfill').filter((push) => push.sessionKey === DESK)
+    expect(desk.at(-1)?.messages.map((message: Message) => message.id)).toContain('d3')
+    expect(
+      h
+        .bridge()
+        .requests.filter((r) => r.method === 'sessions.messages.subscribe')
+        .map((r) => r.params.key),
+    ).toContain(DESK)
+  })
+
   it('marks an unread session read when it is opened', async () => {
     const h = harness()
     await h.connect()
