@@ -12,6 +12,7 @@ Change this file and `tokens.css` in the same commit.
 - **One accent.** The accent marks focus, the send button, and progress, plus links and the NEW divider through `--accent-text`. Selection is neutral (`--selected`). Everything else is neutral white or black at alpha. Status colors only mean status. The default accent is `#38bdf8`; a colour the user picked in Settings always wins.
 - **Own components on Radix Primitives.** Radix supplies behavior: focus management, keyboard support, and ARIA. Maru's own CSS supplies every pixel. No component library styles ship.
 - **Process is muted, content is clear.** Traces, timestamps, and meta lines use muted text. Replies and the user's words use full contrast.
+- **Labels are sentence case; no `text-transform: uppercase`.** Keep caps only for keyboard key names, shortcut glyphs, acronyms (CI, PR, SSH, API, URL), and code.
 - **Everything running is visible and steerable.** Chat runs, subagents, background runs, and **Workers** (local agents, cloud agents, CI/PR waits) show inline in the conversation and open a Worker pane with kind-aware controls ([PRODUCT.md](docs/PRODUCT.md) §4.9, [spec 0021](docs/specs/0021-orchestrated-jobs.md)).
 
 ## Building components
@@ -201,7 +202,6 @@ These do not change with the theme.
 | `--tracking-body`         | `-0.01em`                                                                                                       |
 | `--tracking-title`        | `-0.02em`                                                                                                       |
 | `--tracking-display`      | `-0.025em`                                                                                                      |
-| `--tracking-caps`         | `0.06em`                                                                                                        |
 | `--tracking-hangul-extra` | `-0.005em`                                                                                                      |
 
 The UI face is Geist and code is Geist Mono, both variable fonts with every weight from 100 to 900, bundled from the official `geist` npm package under the SIL Open Font License (`apps/desktop/src/renderer/assistant/fonts/`, see `THIRD_PARTY_NOTICES.md`). The system sans (SF, Segoe UI, Noto/Liberation) is the fallback, and glyphs Geist lacks, such as Hangul, fall through to it. Letter-spacing is size-aware and tokenized. Korean falls back to Apple SD Gothic Neo / Malgun Gothic / Noto Sans KR, which reads loose at default spacing. Korean web type commonly tightens body text by about `-0.01em` to `-0.03em`. Apple's SF tracking tables are size-dependent: near `0` around 12px, then more negative toward display sizes.
@@ -210,10 +210,9 @@ The UI face is Geist and code is Geist Mono, both variable fonts with every weig
 - body (`-0.01em`): 12–14px body, chat bubbles, composer, lists
 - title (`-0.02em`): 16–20px titles
 - display (`-0.025em`): ≥24px display
-- caps (`0.06em`): uppercase labels
 - hangul-extra (`-0.005em`): extra tighten under `:lang(ko)` on body and title steps
 
-`body` uses `--tracking-body`. Titles set `--tracking-title` or `--tracking-display`. Uppercase labels use `--tracking-caps`. Monospace (terminal, code) stays `0`. When `<html lang>` is `ko` (from the system locale), body and title tracking add `--tracking-hangul-extra`.
+`body` uses `--tracking-body`. Titles set `--tracking-title` or `--tracking-display`. Monospace (terminal, code) stays `0`. When `<html lang>` is `ko` (from the system locale), body and title tracking add `--tracking-hangul-extra`.
 
 #### Spacing
 
