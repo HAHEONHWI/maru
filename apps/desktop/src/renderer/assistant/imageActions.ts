@@ -1,6 +1,6 @@
 import type { AttachmentInfo } from '../../shared/assistant'
 import { isHttpUrl } from '../../shared/browser'
-import { localPathOf, type PreviewImage } from './attachmentModel'
+import { isGatewayMedia, localPathOf, type PreviewImage } from './attachmentModel'
 
 /** Copy the image bitmap when the clipboard API allows it; otherwise copy a name or URL. */
 export async function copyImageToClipboard(image: PreviewImage): Promise<'image' | 'text'> {
@@ -19,8 +19,12 @@ export async function copyImageToClipboard(image: PreviewImage): Promise<'image'
   return 'text'
 }
 
-/** Trigger a browser download / Save as… for the image. */
+/** Save as… for the image: the full Gateway file when it has one, else the shown bytes. */
 export function saveImageAs(image: PreviewImage): void {
+  if (isGatewayMedia(image.localPath) && window.maru?.localFiles?.save) {
+    void window.maru.localFiles.save(image.localPath, image.name)
+    return
+  }
   const anchor = document.createElement('a')
   anchor.href = image.src
   anchor.download = image.name || 'image'

@@ -1,4 +1,4 @@
-import { ipcMain, shell, type BrowserWindow } from 'electron'
+import { dialog, ipcMain, shell, type BrowserWindow } from 'electron'
 import type { GatewayMediaResult } from './gateway-media'
 import { registerLocalFilesIpc } from './ipc'
 
@@ -13,6 +13,14 @@ export function registerLocalFiles(deps: RegisterLocalFilesDeps): () => void {
     getWindow: deps.getWindow,
     openPath: (path) => shell.openPath(path),
     showItemInFolder: (path) => shell.showItemInFolder(path),
+    chooseSavePath: async (name) => {
+      const window = deps.getWindow()
+      const options = { defaultPath: name }
+      const result = window
+        ? await dialog.showSaveDialog(window, options)
+        : await dialog.showSaveDialog(options)
+      return result.canceled ? null : (result.filePath ?? null)
+    },
     ...(deps.gatewayMedia ? { gatewayMedia: deps.gatewayMedia } : {}),
   })
 }

@@ -136,6 +136,59 @@ describe('AttachmentList', () => {
     expect(screen.queryByRole('img')).toBeNull()
   })
 
+  it('offers Open and Save for a file the bot sent through the Gateway', () => {
+    const open = vi.fn(async () => ({ ok: true as const }))
+    const save = vi.fn(async () => ({ ok: true as const }))
+    Object.defineProperty(window, 'maru', {
+      configurable: true,
+      value: {
+        localFiles: { open, save, reveal: vi.fn(), thumbnail: vi.fn(), pathForFile: () => null },
+      },
+    })
+    const report = {
+      name: 'report.pdf',
+      mimeType: 'application/pdf',
+      size: 0,
+      ref: '/__openclaw__/assistant-media?source=notes%2Freport.pdf&sessionKey=agent%3Atest-box%3Amain',
+    }
+
+    renderList([report])
+    fireEvent.click(screen.getByRole('button', { name: 'Open report.pdf' }))
+    expect(open).toHaveBeenCalledWith(report.ref)
+    fireEvent.click(screen.getByRole('button', { name: 'Save report.pdf' }))
+    expect(save).toHaveBeenCalledWith(report.ref, 'report.pdf')
+    expect(screen.queryByRole('button', { name: 'Reveal report.pdf in folder' })).toBeNull()
+  })
+
+  it('saves an image the bot sent at full size from the Gateway', async () => {
+    const save = vi.fn(async () => ({ ok: true as const }))
+    const thumbnail = vi.fn(async () => ({
+      ok: true as const,
+      url: 'data:image/png;base64,iVBORw0KGgo=',
+      width: 144,
+      height: 144,
+    }))
+    Object.defineProperty(window, 'maru', {
+      configurable: true,
+      value: {
+        localFiles: { open: vi.fn(), save, reveal: vi.fn(), thumbnail, pathForFile: () => null },
+      },
+    })
+    const avatar = {
+      name: 'avatar-01.png',
+      mimeType: 'image/png',
+      size: 8605,
+      ref: '/api/chat/media/outgoing/agent%3Atest-box%3Amain/0001/full',
+      alt: 'avatar-01.png',
+    }
+
+    renderList([avatar], 'above-bubble')
+    expect(await screen.findByRole('img', { name: 'avatar-01.png' })).toBeTruthy()
+    const [saveButton] = screen.getAllByRole('button', { name: 'Save as…' })
+    if (saveButton) fireEvent.click(saveButton)
+    expect(save).toHaveBeenCalledWith(avatar.ref, 'avatar-01.png')
+  })
+
   it('opens local files through main and offers reveal in folder', async () => {
     const open = vi.fn(async () => ({ ok: true as const }))
     const reveal = vi.fn(async () => true)

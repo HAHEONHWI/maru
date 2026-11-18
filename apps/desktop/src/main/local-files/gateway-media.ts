@@ -1,15 +1,13 @@
 import { createHash, randomUUID } from 'node:crypto'
 import { mkdir, readdir, rename, rm, stat, utimes, writeFile } from 'node:fs/promises'
-import { join } from 'node:path'
-import { parseInboundMediaId, THUMB_MAX_BYTES } from '../../shared/local-files'
-
-/** Gateway HTTP route that serves `media://inbound/<id>` files to authenticated operators. */
-export const ASSISTANT_MEDIA_PATH = '/__openclaw__/assistant-media'
+import { extname, join } from 'node:path'
+import { parseGatewayMediaPath, THUMB_MAX_BYTES } from '../../shared/local-files'
 
 /** Cached Gateway media past this total is pruned, oldest first. */
 export const GATEWAY_MEDIA_CACHE_BYTES = 256 * 1024 * 1024
 
 const FETCH_TIMEOUT_MS = 30_000
+const TOO_LARGE = 'The file is too large.'
 
 export type GatewayMediaTarget = {
   /** The Gateway WebSocket URL the app is connected to. */
@@ -30,8 +28,10 @@ export type GatewayMediaDeps = {
 
 export type GatewayMediaResult = { ok: true; path: string } | { ok: false; error: string }
 
-/** The assistant-media URL for an inbound ref on the Gateway at `gatewayUrl`. */
-export function assistantMediaUrl(gatewayUrl: string, ref: string): string | null {
+/** The HTTP URL that serves a Gateway media ref on the Gateway at `gatewayUrl`. */
+export function gatewayMediaUrl(gatewayUrl: string, ref: string): string | null {
+  const path = parseGatewayMediaPath(ref)
+  if (!path) return null
   let url: URL
   try {
     url = new URL(gatewayUrl)
@@ -41,16 +41,28 @@ export function assistantMediaUrl(gatewayUrl: string, ref: string): string | nul
   const protocol = { 'wss:': 'https:', 'ws:': 'http:', 'https:': 'https:', 'http:': 'http:' }[
     url.protocol
   ]
-  if (!protocol) return null
-  const out = new URL(`${protocol}//${url.host}${ASSISTANT_MEDIA_PATH}`)
-  out.searchParams.set('source', ref)
-  return out.toString()
+  return protocol ? `${protocol}//${url.host}${path}` : null
 }
 
-function cacheName(origin: string, id: string): string {
-  const hash = createHash('sha256').update(`${origin}\n${id}`).digest('hex').slice(0, 40)
-  const ext = /\.[a-z0-9]{1,8}$/i.exec(id)?.[0]?.toLowerCase() ?? ''
-  return `${hash}${ext}`
+function cacheKey(url: string): string {
+  return createHash('sha256').update(url).digest('hex').slice(0, 40)
+}
+
+/** The extension the system needs to pick an app: the source file's, else the served type's. */
+function extensionOf(url: string, contentType: string): string {
+  const source = new URL(url).searchParams.get('source') ?? ''
+  const fromName = extname(source.split(/[\\/]/).at(-1) ?? '').toLowerCase()
+  if (/^\.[a-z0-9]{1,8}$/.test(fromName)) return fromName
+  const subtype = /^[a-z]+\/([a-z0-9]{1,8})(?:[;+\s]|$)/i.exec(contentType)?.[1]?.toLowerCase()
+  return subtype ? `.${subtype}` : ''
+}
+
+async function findCached(dir: string, key: string): Promise<string | null> {
+  const names = await readdir(dir).catch(() => [] as string[])
+  const name = names.find(
+    (entry) => (entry === key || entry.startsWith(`${key}.`)) && !entry.endsWith('.part'),
+  )
+  return name ? join(dir, name) : null
 }
 
 async function readCapped(response: Response, maxBytes: number): Promise<Uint8Array | null> {
@@ -97,15 +109,15 @@ async function prune(dir: string, keep: string, limit: number): Promise<void> {
 }
 
 /**
- * Downloads Gateway inbound media into a size-capped cache so the existing local
- * thumbnail / open handlers can read it. Only images are accepted.
+ * Downloads Gateway media into a size-capped cache so the existing local
+ * thumbnail / open handlers can read it.
  */
 export function createGatewayMediaCache(deps: GatewayMediaDeps) {
   const maxBytes = deps.maxBytes ?? THUMB_MAX_BYTES
   const cacheBytes = deps.cacheBytes ?? GATEWAY_MEDIA_CACHE_BYTES
   const inflight = new Map<string, Promise<GatewayMediaResult>>()
 
-  const download = async (url: string, file: string, target: GatewayMediaTarget) => {
+  const download = async (url: string, key: string, target: GatewayMediaTarget) => {
     const response = await deps.fetch(url, {
       headers: {
         ...target.headers,
@@ -118,17 +130,16 @@ export function createGatewayMediaCache(deps: GatewayMediaDeps) {
       await response.body?.cancel()
       return { ok: false as const, error: `The Gateway answered ${String(response.status)}.` }
     }
-    const type = response.headers.get('content-type') ?? ''
-    if (!type.toLowerCase().startsWith('image/')) {
-      await response.body?.cancel()
-      return { ok: false as const, error: 'The Gateway did not send an image.' }
-    }
     if (Number(response.headers.get('content-length') ?? 0) > maxBytes) {
       await response.body?.cancel()
-      return { ok: false as const, error: 'Image is too large to preview.' }
+      return { ok: false as const, error: TOO_LARGE }
     }
     const bytes = await readCapped(response, maxBytes)
-    if (!bytes) return { ok: false as const, error: 'Image is too large to preview.' }
+    if (!bytes) return { ok: false as const, error: TOO_LARGE }
+    const file = join(
+      deps.cacheDir,
+      `${key}${extensionOf(url, response.headers.get('content-type') ?? '')}`,
+    )
     await mkdir(deps.cacheDir, { recursive: true })
     const partial = `${file}.${randomUUID()}.part`
     await writeFile(partial, bytes)
@@ -139,27 +150,26 @@ export function createGatewayMediaCache(deps: GatewayMediaDeps) {
 
   return {
     async resolve(ref: string): Promise<GatewayMediaResult> {
-      const id = parseInboundMediaId(ref)
-      if (!id) return { ok: false, error: 'Not a Gateway media reference.' }
+      if (!parseGatewayMediaPath(ref)) return { ok: false, error: 'Not a Gateway media reference.' }
       const target = deps.target()
-      const url = target ? assistantMediaUrl(target.url, ref) : null
+      const url = target ? gatewayMediaUrl(target.url, ref) : null
       if (!target || !url) return { ok: false, error: 'Not connected to a Gateway.' }
-      const file = join(deps.cacheDir, cacheName(new URL(url).origin, id))
-      const cached = await stat(file).catch(() => null)
-      if (cached?.isFile()) {
+      const key = cacheKey(url)
+      const file = await findCached(deps.cacheDir, key)
+      if (file) {
         const now = new Date()
         await utimes(file, now, now).catch(() => undefined)
         return { ok: true, path: file }
       }
-      const pending = inflight.get(file)
+      const pending = inflight.get(key)
       if (pending) return pending
-      const run = download(url, file, target)
+      const run = download(url, key, target)
         .catch((error: unknown) => ({
           ok: false as const,
           error: error instanceof Error ? error.message : String(error),
         }))
-        .finally(() => inflight.delete(file))
-      inflight.set(file, run)
+        .finally(() => inflight.delete(key))
+      inflight.set(key, run)
       return run
     },
   }
