@@ -151,10 +151,26 @@ These do not change with the theme.
 | `--text-2xl`        | `24px`                                                                                                 |
 | `--leading-tight`   | `1.3`                                                                                                  |
 | `--leading`         | `1.55`                                                                                                 |
-| `--weight-regular`  | `400`                                                                                                  |
-| `--weight-medium`   | `500`                                                                                                  |
-| `--weight-semibold` | `600`                                                                                                  |
-| `--tracking-caps`   | `0.06em`                                                                                               |
+| `--weight-regular`        | `400`                                                                                                  |
+| `--weight-medium`         | `500`                                                                                                  |
+| `--weight-semibold`       | `600`                                                                                                  |
+| `--tracking-tight-xs`     | `0`                                                                                                    |
+| `--tracking-body`         | `-0.01em`                                                                                              |
+| `--tracking-title`        | `-0.02em`                                                                                              |
+| `--tracking-display`      | `-0.025em`                                                                                             |
+| `--tracking-caps`         | `0.06em`                                                                                               |
+| `--tracking-hangul-extra` | `-0.005em`                                                                                             |
+
+Letter-spacing is size-aware and tokenized. The UI stack is the system sans (SF, Segoe UI, Noto/Liberation); Korean falls back to Apple SD Gothic Neo / Malgun Gothic / Noto Sans KR, which reads loose at default spacing. Korean web type commonly tightens body text by about `-0.01em` to `-0.03em`. Apple's SF tracking tables are size-dependent: near `0` around 12px, then more negative toward display sizes.
+
+- tight-xs (`0`): ≤11px labels and metadata (keep legible)
+- body (`-0.01em`): 12–14px body, chat bubbles, composer, lists
+- title (`-0.02em`): 16–20px titles
+- display (`-0.025em`): ≥24px display
+- caps (`0.06em`): uppercase labels
+- hangul-extra (`-0.005em`): extra tighten under `:lang(ko)` on body and title steps
+
+`body` uses `--tracking-body`. Titles set `--tracking-title` or `--tracking-display`. Uppercase labels use `--tracking-caps`. Monospace (terminal, code) stays `0`. When `<html lang>` is `ko` (from the system locale), body and title tracking add `--tracking-hangul-extra`.
 
 #### Spacing
 
