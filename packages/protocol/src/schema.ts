@@ -1,0 +1,185 @@
+export type Issue = {
+  readonly path: string;
+  readonly message: string;
+};
+
+export type Parsed<T> =
+  | { readonly ok: true; readonly value: T }
+  | { readonly ok: false; readonly issues: readonly Issue[] };
+
+/**
+ * A validator that also carries the TypeScript type it accepts, so every
+ * protocol type is written once and checked the same way on both ends.
+ */
+export type Schema<T> = {
+  readonly check: (value: unknown, path: string, issues: Issue[]) => boolean;
+  readonly type?: T;
+};
+
+export type Infer<S> = S extends Schema<infer T> ? T : never;
+
+type Shape = { readonly [key: string]: Schema<unknown> };
+
+type Simplify<T> = { [K in keyof T]: T[K] } & {};
+
+type ObjectType<R extends Shape, O extends Shape> = Simplify<
+  { readonly [K in keyof R]: Infer<R[K]> } & { readonly [K in keyof O]?: Infer<O[K]> }
+>;
+
+export type ObjectSchema<R extends Shape, O extends Shape> = Schema<ObjectType<R, O>> & {
+  readonly required: R;
+  readonly optional: O;
+};
+
+export function parse<T>(schema: Schema<T>, value: unknown): Parsed<T> {
+  const issues: Issue[] = [];
+  return schema.check(value, "", issues)
+    ? { ok: true, value: value as T }
+    : { ok: false, issues };
+}
+
+export function at(path: string, key: string | number): string {
+  if (typeof key === "number") return `${path}[${String(key)}]`;
+  return path === "" ? key : `${path}.${key}`;
+}
+
+function fail(issues: Issue[], path: string, message: string): false {
+  issues.push({ path, message });
+  return false;
+}
+
+export function isPlainObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+export function string(
+  options: {
+    readonly min?: number;
+    readonly max?: number;
+    readonly pattern?: RegExp;
+    readonly message?: string;
+  } = {},
+): Schema<string> {
+  const min = options.min ?? 0;
+  const max = options.max ?? 100_000;
+  return {
+    check: (value, path, issues) => {
+      if (typeof value !== "string") return fail(issues, path, "must be a string");
+      if (value.length < min || value.length > max) {
+        return fail(issues, path, `must be ${String(min)} to ${String(max)} characters`);
+      }
+      if (options.pattern && !options.pattern.test(value)) {
+        return fail(issues, path, options.message ?? `must match ${String(options.pattern)}`);
+      }
+      return true;
+    },
+  };
+}
+
+export function integer(options: { readonly min?: number; readonly max?: number } = {}): Schema<number> {
+  const min = options.min ?? Number.MIN_SAFE_INTEGER;
+  const max = options.max ?? Number.MAX_SAFE_INTEGER;
+  return {
+    check: (value, path, issues) => {
+      if (typeof value !== "number" || !Number.isSafeInteger(value)) {
+        return fail(issues, path, "must be an integer");
+      }
+      if (value < min || value > max) {
+        return fail(issues, path, `must be between ${String(min)} and ${String(max)}`);
+      }
+      return true;
+    },
+  };
+}
+
+export const boolean: Schema<boolean> = {
+  check: (value, path, issues) =>
+    typeof value === "boolean" || fail(issues, path, "must be true or false"),
+};
+
+export function oneOf<const L extends string>(values: readonly L[]): Schema<L> {
+  const allowed = new Set<string>(values);
+  return {
+    check: (value, path, issues) =>
+      (typeof value === "string" && allowed.has(value)) ||
+      fail(issues, path, `must be one of ${values.join(", ")}`),
+  };
+}
+
+export function nullable<T>(schema: Schema<T>): Schema<T | null> {
+  return {
+    check: (value, path, issues) => value === null || schema.check(value, path, issues),
+  };
+}
+
+export function array<T>(
+  item: Schema<T>,
+  options: { readonly min?: number; readonly max?: number } = {},
+): Schema<readonly T[]> {
+  const min = options.min ?? 0;
+  const max = options.max ?? 10_000;
+  return {
+    check: (value, path, issues) => {
+      if (!Array.isArray(value)) return fail(issues, path, "must be an array");
+      if (value.length < min || value.length > max) {
+        return fail(issues, path, `must have ${String(min)} to ${String(max)} items`);
+      }
+      let ok = true;
+      value.forEach((entry, index) => {
+        if (!item.check(entry, at(path, index), issues)) ok = false;
+      });
+      return ok;
+    },
+  };
+}
+
+/** A closed object: a field that is not in either shape is an error. */
+// oxlint-disable-next-line typescript/no-generated-empty-object-type -- no optional fields is the intended type
+export function object<R extends Shape>(required: R): ObjectSchema<R, Record<never, never>>;
+export function object<R extends Shape, O extends Shape>(required: R, optional: O): ObjectSchema<R, O>;
+export function object(required: Shape, optional: Shape = {}): ObjectSchema<Shape, Shape> {
+  return {
+    required,
+    optional,
+    check: (value, path, issues) => {
+      if (!isPlainObject(value)) return fail(issues, path, "must be an object");
+      let ok = true;
+      for (const [key, schema] of Object.entries(required)) {
+        if (!Object.hasOwn(value, key)) ok = fail(issues, at(path, key), "is required");
+        else if (!schema.check(value[key], at(path, key), issues)) ok = false;
+      }
+      for (const [key, entry] of Object.entries(value)) {
+        if (Object.hasOwn(required, key)) continue;
+        const schema = Object.hasOwn(optional, key) ? optional[key] : undefined;
+        if (!schema) ok = fail(issues, at(path, key), "unknown field");
+        else if (!schema.check(entry, at(path, key), issues)) ok = false;
+      }
+      return ok;
+    },
+  };
+}
+
+type Variants = { readonly [tag: string]: ObjectSchema<Shape, Shape> };
+
+type TaggedType<K extends string, V extends Variants> = {
+  [N in keyof V & string]: Simplify<{ readonly [P in K]: N } & Infer<V[N]>>;
+}[keyof V & string];
+
+/** A union told apart by one string field, such as `kind`. */
+export function tagged<const K extends string, V extends Variants>(
+  key: K,
+  variants: V,
+): Schema<TaggedType<K, V>> & { readonly variants: V } {
+  const tags = Object.keys(variants);
+  return {
+    variants,
+    check: (value, path, issues) => {
+      if (!isPlainObject(value)) return fail(issues, path, "must be an object");
+      const tag = value[key];
+      const variant = typeof tag === "string" && Object.hasOwn(variants, tag) ? variants[tag] : undefined;
+      if (!variant) return fail(issues, at(path, key), `must be one of ${tags.join(", ")}`);
+      const rest = Object.fromEntries(Object.entries(value).filter(([field]) => field !== key));
+      return variant.check(rest, path, issues);
+    },
+  };
+}

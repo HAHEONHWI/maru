@@ -1,0 +1,33 @@
+{
+  "name": "@chaeyn/maru-protocol",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Maru Server client protocol: frames, error codes, and the types and validators of every method and event.",
+  "author": "Geunyoung Chae (chaeyn)",
+  "license": "MIT",
+  "type": "module",
+  "engines": {
+    "node": ">=24"
+  },
+  "sideEffects": false,
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "typecheck": "bun check -p tsconfig.json",
+    "lint": "oxlint --config .oxlintrc.json .",
+    "test": "vitest run",
+    "build": "tsc -p tsconfig.build.json && node scripts/check-builds.mjs"
+  },
+  "devDependencies": {
+    "typescript": "6.0.3",
+    "vite": "8.3.8",
+    "vitest": "5.1.0"
+  }
+}
