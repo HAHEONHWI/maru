@@ -206,9 +206,13 @@ function toolComputer(
 type StoreState = {
   readonly view: BotComputerView | null
   readonly workers: Readonly<Record<string, readonly WorkerView[]>>
+  /** Per bot, the finished Workers (`workerEndKey`) the owner has seen in the chat's Worker dock. */
+  readonly seenWorkerEnds: Readonly<Record<string, ReadonlySet<string>>>
 }
 
-let state: StoreState = { view: null, workers: {} }
+const EMPTY: StoreState = { view: null, workers: {}, seenWorkerEnds: {} }
+
+let state: StoreState = EMPTY
 const listeners = new Set<() => void>()
 
 function set(next: StoreState): void {
@@ -230,6 +234,12 @@ export const botComputerStore = {
   open(agentId: string, level: BotComputerLevel, focus: BotComputerFocus = COMPUTER): void {
     set({ ...state, view: { agentId, level, focus } })
   },
+  markWorkersSeen(agentId: string, keys: readonly string[]): void {
+    const seen = state.seenWorkerEnds[agentId] ?? new Set<string>()
+    if (keys.every((key) => seen.has(key))) return
+    const next = new Set([...seen, ...keys])
+    set({ ...state, seenWorkerEnds: { ...state.seenWorkerEnds, [agentId]: next } })
+  },
   togglePreview(agentId: string): void {
     const open = state.view?.agentId === agentId
     set({ ...state, view: open ? null : { agentId, level: 'preview', focus: COMPUTER } })
@@ -245,12 +255,13 @@ export const botComputerStore = {
   leave(agentId: string): void {
     if (state.view?.agentId !== agentId && !(agentId in state.workers)) return
     set({
+      ...state,
       view: state.view?.agentId === agentId ? null : state.view,
       workers: Object.fromEntries(Object.entries(state.workers).filter(([id]) => id !== agentId)),
     })
   },
   reset(): void {
-    set({ view: null, workers: {} })
+    set(EMPTY)
   },
 }
 

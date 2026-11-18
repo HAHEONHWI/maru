@@ -1,16 +1,21 @@
+import * as Collapsible from '@radix-ui/react-collapsible'
 import type { WorkerView } from '@chaeyn/maru-jobs'
+import { useState } from 'react'
 import { botComputerStore, focusedWorkerId, useBotComputerStore } from './botComputerModel'
 import { useAssistantState, useNow } from './context'
-import { formatAgo } from './format'
+import { formatAgo, formatDuration } from './format'
 import { Icon } from './icons'
 import { SubagentDot } from './Subagents'
+import { IconButton } from './ui'
 import {
   isLiveWorker,
+  workerCountLabel,
   workerEngineLabel,
   workerActivityLine,
-  workerGroupLabel,
+  workerElapsedMs,
   workerSessionKey,
   workerStatusLabel,
+  type WorkerDock as WorkerDockState,
 } from './workerView'
 import './workers.css'
 
@@ -25,19 +30,27 @@ export function WorkerDot({ worker }: { worker: WorkerView }) {
   return <SubagentDot sessionKey={workerSessionKey(worker) ?? worker.id} />
 }
 
+/** Rows in the Workers pane say when a Worker last updated; rows in the dock say how long it ran. */
+type RowTime = 'ago' | 'elapsed'
+
 function WorkerRow({
   worker,
   now,
+  time,
   selected,
   onSelect,
 }: {
   worker: WorkerView
   now: number
+  time: RowTime
   selected: boolean
   onSelect(): void
 }) {
   const engine = workerEngineLabel(worker, useWorkerModel(worker))
-  const when = formatAgo(Date.parse(worker.updatedAt), now)
+  const when =
+    time === 'elapsed'
+      ? formatDuration(workerElapsedMs(worker, now))
+      : formatAgo(Date.parse(worker.updatedAt), now)
   const live = isLiveWorker(worker)
   const line = workerActivityLine(worker) ?? (live ? null : workerStatusLabel(worker))
   return (
@@ -69,12 +82,14 @@ export function WorkerList({
   agentId,
   workers,
   label,
+  time = 'ago',
 }: {
   agentId: string
   workers: readonly WorkerView[]
   label: string
+  time?: RowTime
 }) {
-  const now = useNow(true, 30_000)
+  const now = useNow(true, time === 'elapsed' ? 1000 : 30_000)
   const { view } = useBotComputerStore()
   const selectedId = view?.agentId === agentId ? focusedWorkerId(view) : null
   return (
@@ -84,6 +99,7 @@ export function WorkerList({
           key={worker.id}
           worker={worker}
           now={now}
+          time={time}
           selected={worker.id === selectedId}
           onSelect={() =>
             botComputerStore.open(agentId, 'preview', { kind: 'worker', workerId: worker.id })
@@ -94,21 +110,58 @@ export function WorkerList({
   )
 }
 
-/** "Running 2 Workers" / "Ran 3 Workers" under the bot's reply in the turn that started them. */
-export function WorkerGroup({
+/**
+ * The chat's one Worker list, pinned above the composer: running Workers,
+ * then the ones that finished since the owner last saw it. With none running
+ * it folds to "N Workers finished", which opens the Workers pane or dismisses.
+ */
+export function WorkerDock({
   agentId,
-  workers,
+  dock,
+  onSeen,
 }: {
   agentId: string
-  workers: readonly WorkerView[]
+  dock: WorkerDockState
+  onSeen(): void
 }) {
+  const [open, setOpen] = useState(true)
+  if (dock.kind === 'hidden') return null
+  if (dock.kind === 'finished') {
+    return (
+      <section className="worker-dock" data-state="finished" aria-label="Workers in this chat">
+        <button
+          type="button"
+          className="worker-dock-summary"
+          onClick={() => {
+            onSeen()
+            botComputerStore.open(agentId, 'preview', { kind: 'workers' })
+          }}
+        >
+          <Icon name="subagents" size={14} />
+          {workerCountLabel(dock.finished.length)} finished
+        </button>
+        <IconButton label="Dismiss" icon="close" iconSize={12} size="sm" onClick={onSeen} />
+      </section>
+    )
+  }
   return (
-    <section className="worker-group">
-      <p className="worker-group-title">
-        <Icon name="subagents" size={14} />
-        {workerGroupLabel(workers)}
-      </p>
-      <WorkerList agentId={agentId} workers={workers} label="Workers" />
-    </section>
+    <Collapsible.Root asChild open={open} onOpenChange={setOpen}>
+      <section className="worker-dock" data-state="live" aria-label="Workers in this chat">
+        <Collapsible.Trigger className="worker-dock-toggle">
+          <Icon name="subagents" size={14} />
+          <span className="worker-dock-title">Workers</span>
+          <span className="worker-dock-count">{dock.running.length} running</span>
+          <Icon name={open ? 'chevronDown' : 'chevronRight'} size={12} />
+        </Collapsible.Trigger>
+        <Collapsible.Content>
+          <WorkerList
+            agentId={agentId}
+            workers={[...dock.running, ...dock.finished]}
+            label="Workers"
+            time="elapsed"
+          />
+        </Collapsible.Content>
+      </section>
+    </Collapsible.Root>
   )
 }
