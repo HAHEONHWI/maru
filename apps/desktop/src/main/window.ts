@@ -197,5 +197,5 @@ export function applyWindowMaterial(
     return
   }
   window.setVibrancy(null)
-  window.setBackgroundColor(theme === 'light' ? '#ffffff' : '#111111')
+  window.setBackgroundColor(theme === 'light' ? '#ffffff' : '#171717')
 }

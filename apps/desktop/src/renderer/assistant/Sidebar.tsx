@@ -640,7 +640,7 @@ export function Sidebar({
   const selectAgent = (agentId: string) => store.dispatch({ type: 'select-agent', agentId })
   const appearance = useAppearance()
   const resolvedTheme = resolveTheme(appearance.theme)
-  const sidebarBg = sidebarSurfaceColor(resolvedTheme, appearance.accent)
+  const sidebarBg = sidebarSurfaceColor(resolvedTheme)
 
   return (
     <aside

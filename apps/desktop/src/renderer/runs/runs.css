@@ -128,7 +128,7 @@
   font-size: var(--text-sm, 12px);
   text-overflow: ellipsis;
   white-space: nowrap;
-  color: var(--text-faint, GrayText);
+  color: var(--text-weak, GrayText);
 }
 
 .runs-state-dot {
