@@ -51,9 +51,9 @@ Each `SessionRecord` gains two main-owned fields that Gateway updates never over
 
 `Session.unreadCount` = `unread ? max(1, unreadReplies) : 0`. The Gateway `unread` flag stays authoritative for read state across devices. When it turns false (read elsewhere), `unreadReplies` resets. `Session.readThrough` reaches the renderer with the index.
 
-A session is **being read** when it is the open session, the window is focused, and the renderer reports that its thread is at the bottom (`following` in spec 0020). Replies that land while it is being read do not count. Becoming read (open, refocus, or scrolling back to the bottom) calls `markRead`, which patches the Gateway, resets `unreadReplies`, and sets `readThrough`.
+A session is **being read** when it is the open session, the window is focused, and the renderer reports that its thread is at the bottom (`following` in spec 0020). Replies that land while it is being read do not count. Becoming read (open, refocus, or scrolling back to the bottom) calls `markRead`, which patches the Gateway, resets `unreadReplies`, and sets `readThrough`. A bot's main chat also marks the routine sessions whose cards it shows, since the renderer never opens those directly.
 
-The renderer reports the bottom state with `assistant.reading(sessionKey, atBottom)`. The NEW divider uses `session.readThrough` captured when the session opens, instead of the renderer-only `readAt`, which is removed. The sidebar badge sums `unreadCount` per bot. The Dock badge sums `unreadCount` over all sessions plus pending approvals.
+The renderer reports the bottom state with `assistant.reading(sessionKey, atBottom)`. The NEW divider uses `session.readThrough` captured when the session opens, instead of the renderer-only `readAt`, which is removed. The sidebar badge sums `unreadCount` per bot. The Dock badge sums `unreadCount` over all sessions except hidden historical Maru chats (`agent:<id>:maru-…`), plus pending approvals.
 
 ### Turn coalescing
 
@@ -64,7 +64,7 @@ Notices are produced by a pure per-session reducer (`notices.ts`). Signals:
 - **turn-ended**: the run ends (final, error), or the session stops `running`.
 - **attention**: a session's attention becomes `needs-user`.
 
-A turn end or a reply outside a turn opens a short settle window (`NOTICE_SETTLE_MS`, 800 ms). More signals in the window refine the body. When it closes, one notice is emitted and the session enters a grace period (`NOTICE_GRACE_MS`, 10 s) that drops duplicates such as a delivery mirror arriving after the final. A new turn ends the grace period. Child (subagent) sessions emit a Worker notice under their parent bot: "Worker finished: <label>" or "Worker failed: <label>".
+A turn end or a reply outside a turn opens a short settle window (`NOTICE_SETTLE_MS`, 800 ms). More signals in the window refine the body. When it closes, one notice is emitted and the session enters a grace period (`NOTICE_GRACE_MS`, 10 s) that drops duplicates such as a delivery mirror arriving after the final. A new turn (including a run first seen at its end) ends the grace period. After a turn that ended with nothing to show, a reply in the grace period still notifies. Child (subagent) sessions emit a Worker notice under their parent bot: "Worker finished: <label>" or "Worker failed: <label>".
 
 ### Gating
 
