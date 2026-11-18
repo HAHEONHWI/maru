@@ -1,4 +1,5 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
+import * as Switch from '@radix-ui/react-switch'
 import type { JobStatus, JobView } from '@chaeyn/maru-jobs'
 import type { SessionKey } from '../../shared/runs'
 import { openSessionInPane } from '../workspace/workspaceStore'
@@ -8,6 +9,7 @@ import { TerminalsSection } from '../runs/TerminalsSection'
 import { useAssistant } from './context'
 import { formatDuration } from './format'
 import { Icon } from './icons'
+import { isRoutineWorker } from './jobEvents'
 import { useJobs } from './useJobs'
 import { selectCurrentAgent, type AssistantState } from './store'
 
@@ -97,12 +99,20 @@ export function JobsPanel({
   const sessionKey = state.view?.session?.kind === 'existing' ? state.view.session.key : null
   const snapshot = useJobs(agentId, sessionKey)
   const [filter, setFilter] = useState<StatusFilter>('all')
+  const [showRoutines, setShowRoutines] = useState(false)
 
+  const allRows = snapshot?.workers ?? snapshot?.jobs
+  const hasRoutines = useMemo(() => (allRows ?? []).some(isRoutineWorker), [allRows])
   const jobs = useMemo(() => {
-    const rows = snapshot?.workers ?? snapshot?.jobs ?? []
+    const rows = (allRows ?? []).filter((job) => showRoutines || !isRoutineWorker(job))
     if (filter === 'all') return rows
     return rows.filter((job) => job.status === filter || (filter === 'stale' && job.stale))
-  }, [snapshot, filter])
+  }, [allRows, filter, showRoutines])
+
+  const gaps = snapshot?.gaps.join(', ')
+  useEffect(() => {
+    if (gaps) console.debug(`[workers] Gateway gaps: ${gaps}`)
+  }, [gaps])
 
   if (!window.maru?.runs && !api) {
     return <p className="runs-note">Workers need the desktop app.</p>
@@ -137,10 +147,20 @@ export function JobsPanel({
             </button>
           ))}
         </div>
-        {snapshot?.error && <p className="runs-note">{snapshot.error}</p>}
-        {snapshot?.gaps && snapshot.gaps.length > 0 && (
-          <p className="runs-note">Gateway gaps: {snapshot.gaps.join(', ')}</p>
+        {hasRoutines && (
+          <div className="job-routines-toggle">
+            <label htmlFor="jobs-show-routines">Show routine runs</label>
+            <Switch.Root
+              id="jobs-show-routines"
+              className="switch"
+              checked={showRoutines}
+              onCheckedChange={setShowRoutines}
+            >
+              <Switch.Thumb className="switch-thumb" />
+            </Switch.Root>
+          </div>
         )}
+        {snapshot?.error && <p className="runs-note">{snapshot.error}</p>}
         {jobs.length === 0 ? (
           <p className="runs-note">No workers for this bot.</p>
         ) : (
