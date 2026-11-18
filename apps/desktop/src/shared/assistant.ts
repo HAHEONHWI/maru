@@ -215,7 +215,16 @@ export type Message = {
    * normal visible message.
    */
   display?: boolean
+  /** Set on a reply the bot delivered with the message tool. */
+  delivery?: ReplyDelivery
 }
+
+/**
+ * One message-tool delivery. The Gateway can show it as a live tool result, a
+ * delivery-mirror row, and a reloaded transcript row; `toolCallId` ties those copies
+ * together. `final: false` is a progress send, so the turn's own final text still shows.
+ */
+export type ReplyDelivery = { toolCallId: string | null; final: boolean }
 
 const SYNTHETIC_ID = /^(?:local-\d+|(?:user|assistant|system|tool):\d+)$|:tool:/
 

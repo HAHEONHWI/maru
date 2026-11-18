@@ -70,10 +70,12 @@ import {
   type ScopeUpgrade,
 } from '../connection/scope-fallback'
 import {
+  isFinalMessageToolSend,
   isSilentAssistantText,
   promoteChatFinalMessage,
   readMessageToolSendText,
   readSourceReplyFromToolData,
+  ReplyTurn,
   sourceReplyAssistantMessage,
 } from './chatDisplay'
 import { sessionPreviewFromMessages } from '../../shared/sessionPreview'
@@ -636,6 +638,12 @@ export function createAssistantService(deps: AssistantServiceDeps): AssistantSer
       case 'chat': {
         const event = parseChatEvent(frame.payload)
         if (!event) return
+        // After a final message-tool send the Gateway delivers nothing more from the
+        // run, so its streamed text would only draft a second copy of the reply.
+        if (finalDeliveryRuns.has(event.runId)) {
+          if (event.state === 'delta') return
+          finalDeliveryRuns.delete(event.runId)
+        }
         dispatch({ type: 'chat', event, at: deps.clock.now() })
         // Chat events only update the streaming draft; delivery-mirror / message-tool
         // finals must also land in the transcript as ordinary assistant messages.
@@ -658,23 +666,23 @@ export function createAssistantService(deps: AssistantServiceDeps): AssistantSer
       }
     }
   }
-  const pendingMessageSends = new Map<string, { text: string; toolCallId: string | null }>()
-  const liveTurnAssistantTexts = new Map<string, Set<string>>()
+  const pendingMessageSends = new Map<
+    string,
+    { text: string; toolCallId: string | null; final: boolean }
+  >()
+  const liveTurns = new Map<string, ReplyTurn>()
+  const finalDeliveryRuns = new Set<string>()
 
   const emitLiveMessage = (sessionKey: string, message: Message) => {
     if (message.role === 'user') {
-      liveTurnAssistantTexts.set(sessionKey, new Set())
-    } else if (message.role === 'assistant') {
-      const text = message.text.trim()
-      if (text && !isSilentAssistantText(text)) {
-        let seen = liveTurnAssistantTexts.get(sessionKey)
-        if (!seen) {
-          seen = new Set()
-          liveTurnAssistantTexts.set(sessionKey, seen)
-        }
-        if (seen.has(text)) return
-        seen.add(text)
+      liveTurns.set(sessionKey, new ReplyTurn())
+    } else if (message.role === 'assistant' && !isSilentAssistantText(message.text)) {
+      let turn = liveTurns.get(sessionKey)
+      if (!turn) {
+        turn = new ReplyTurn()
+        liveTurns.set(sessionKey, turn)
       }
+      if (!turn.admit(message.text, message.delivery ?? null)) return
     }
     deps.emit({ type: 'message', sessionKey, message })
     trackLiveMessage(sessionKey, message)
@@ -704,7 +712,8 @@ export function createAssistantService(deps: AssistantServiceDeps): AssistantSer
       ?.replace(/^mcp__.+?__/, '')
       .toLowerCase()
     const toolCallId = str(data.toolCallId)
-    const argsText = readMessageToolSendText(data.args ?? data.arguments ?? data.input)
+    const args = data.args ?? data.arguments ?? data.input
+    const argsText = readMessageToolSendText(args)
     if (
       (frame.event === 'session.tool' || frame.payload.stream === 'tool') &&
       toolName === 'message' &&
@@ -714,6 +723,7 @@ export function createAssistantService(deps: AssistantServiceDeps): AssistantSer
       pendingMessageSends.set(`${runId}:${toolCallId ?? 'message'}`, {
         text: argsText,
         toolCallId,
+        final: isFinalMessageToolSend(args),
       })
     }
 
@@ -727,10 +737,13 @@ export function createAssistantService(deps: AssistantServiceDeps): AssistantSer
     const text =
       readSourceReplyFromToolData(data) ?? (data.isError === true ? null : (pending?.text ?? null))
     if (!text) return
+    const final = pending?.final ?? true
+    if (final && runId) finalDeliveryRuns.add(runId)
     for (const message of parseMessage(
       sourceReplyAssistantMessage({
         text,
         toolCallId: toolCallId ?? pending?.toolCallId,
+        final,
         timestamp: deps.clock.now(),
       }),
     )) {

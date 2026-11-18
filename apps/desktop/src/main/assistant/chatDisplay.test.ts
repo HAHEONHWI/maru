@@ -3,6 +3,7 @@ import {
   isSilentAssistantText,
   projectChatHistory,
   promoteChatFinalMessage,
+  readReplyDelivery,
   readSourceReplyFromToolData,
 } from './chatDisplay'
 import { parseHistory } from './parse'
@@ -327,5 +328,30 @@ describe('reloaded history of a delivered message-tool reply', () => {
       ...claudeCliTurn({ final: false, reply: 'Checking CI…', tail: 'Build is green.' }),
     ]
     expect(bubbles(rows).map((bubble) => bubble.text)).toEqual(['Checking CI…', 'Build is green.'])
+  })
+})
+
+describe('readReplyDelivery', () => {
+  const mirror = (idempotencyKey: string) => ({
+    role: 'assistant',
+    provider: 'openclaw',
+    model: 'delivery-mirror',
+    content: [{ type: 'text', text: 'Build is green.' }],
+    idempotencyKey,
+  })
+
+  it('reads the tool call id from the message-tool idempotency key', () => {
+    expect(readReplyDelivery(mirror('run:7:message-tool:Zm9v:toolu_01'))).toEqual({
+      toolCallId: 'toolu_01',
+      final: true,
+    })
+  })
+
+  it('ignores a counter operation id that repeats across runs', () => {
+    expect(readReplyDelivery(mirror('run-7:message-tool:Zm9v:3'))?.toolCallId).toBeNull()
+  })
+
+  it('reads nothing from an ordinary assistant row', () => {
+    expect(readReplyDelivery({ role: 'assistant', content: 'hi' })).toBeNull()
   })
 })

@@ -5,11 +5,11 @@
  * row with provider "openclaw" / model "delivery-mirror", and/or leaves the text in
  * a routeless message(action=send) tool call that ends the turn with NO_REPLY.
  * Maru maps history and live events without the Gateway's Control UI projection, so
- * this module promotes those deliveries into normal assistant replies, dedupes
- * identical text in the same turn, and hides silent control tokens.
+ * this module promotes those deliveries into normal assistant replies, shows each
+ * delivery once per turn (see ReplyTurn), and hides silent control tokens.
  */
 
-import { isSilentAssistantText } from '../../shared/assistant'
+import { isSilentAssistantText, type ReplyDelivery } from '../../shared/assistant'
 
 export { isSilentAssistantText }
 
@@ -58,6 +58,85 @@ export function isDeliveryMirrorAssistant(message: Raw): boolean {
 
 export function isMessageToolMirrorAssistant(message: Raw): boolean {
   return message.role === 'assistant' && message.openclawMessageToolMirror !== undefined
+}
+
+/** OpenClaw's normalisation of a tool call id inside a message-tool idempotency key. */
+function callIdKey(toolCallId: string): string {
+  return toolCallId.replace(/[^A-Za-z0-9._:-]+/gu, '_')
+}
+
+/**
+ * Reads the tool call id from `<runId>:message-tool:<fingerprint>:<operationId>`.
+ * OpenClaw falls back to a per-process counter when the call had no id, and a
+ * counter repeats across runs, so a numeric operation id is not an identity.
+ */
+function idempotencyCallId(value: unknown): string | null {
+  const key = str(value)
+  const marker = ':message-tool:'
+  const at = key?.indexOf(marker) ?? -1
+  if (!key || at < 0) return null
+  const rest = key.slice(at + marker.length)
+  const operation = rest.slice(rest.indexOf(':') + 1)
+  return rest.includes(':') && operation && !/^\d+$/.test(operation) ? operation : null
+}
+
+/** Reads which message-tool delivery a mirror row shows, or null for any other row. */
+export function readReplyDelivery(message: Raw): ReplyDelivery | null {
+  if (!isDeliveryMirrorAssistant(message) && !isMessageToolMirrorAssistant(message)) return null
+  const marker = isRecord(message.openclawDeliveryMirror)
+    ? message.openclawDeliveryMirror
+    : isRecord(message.openclawMessageToolMirror)
+      ? message.openclawMessageToolMirror
+      : {}
+  const callId = str(marker.toolCallId)
+  return {
+    toolCallId: callId ? callIdKey(callId) : idempotencyCallId(message.idempotencyKey),
+    final: marker.final !== false,
+  }
+}
+
+/** Compares copies of one reply that differ only in whitespace or markdown markers. */
+function replyTextKey(text: string): string {
+  return text
+    .replace(/[*_`~#>]/g, '')
+    .replace(/^\s*[-+]\s+/gm, '')
+    .replace(/\s+/g, ' ')
+    .trim()
+}
+
+/**
+ * The replies one user turn already showed. A delivered reply can reach Maru as a
+ * live tool result, a delivery-mirror row, a promoted chat final, and again on
+ * reload, so each copy is matched by tool call id, then by normalised text. After a
+ * final send the Gateway delivers nothing else from the run, so later plain text
+ * (often the agent restating the reply) stays hidden; a progress send does not.
+ */
+export class ReplyTurn {
+  private readonly calls = new Set<string>()
+  private readonly texts = new Set<string>()
+  private finalDelivered = false
+
+  get shown(): boolean {
+    return this.texts.size > 0 || this.calls.size > 0
+  }
+
+  /** Records the reply and returns false when it repeats one this turn already showed. */
+  admit(text: string, delivery: ReplyDelivery | null): boolean {
+    const key = replyTextKey(text)
+    if (!delivery) {
+      if (!key) return true
+      if (this.finalDelivered || this.texts.has(key)) return false
+      this.texts.add(key)
+      return true
+    }
+    const seen =
+      (delivery.toolCallId !== null && this.calls.has(delivery.toolCallId)) ||
+      (key !== '' && this.texts.has(key))
+    if (delivery.toolCallId) this.calls.add(delivery.toolCallId)
+    if (key) this.texts.add(key)
+    if (delivery.final) this.finalDelivered = true
+    return !seen
+  }
 }
 
 function assistantText(message: Raw): string {
@@ -137,9 +216,15 @@ export function readMessageToolSendText(args: unknown): string | null {
   return null
 }
 
+/** A send is final unless it says `final: false` (a progress update; OpenClaw #200470). */
+export function isFinalMessageToolSend(args: unknown): boolean {
+  return readJsonRecord(args)?.final !== false
+}
+
 type PendingSend = {
   toolCallId: string | null
   text: string
+  final: boolean
   anchor: Raw
   succeeded: boolean
 }
@@ -152,11 +237,13 @@ function extractPendingSends(message: Raw): PendingSend[] {
     const type = normalizeToolType(block.type)
     if (type !== 'toolcall' && type !== 'tooluse') continue
     if (toolBlockName(block)?.toLowerCase() !== 'message') continue
-    const text = readMessageToolSendText(toolBlockArgs(block))
+    const args = toolBlockArgs(block)
+    const text = readMessageToolSendText(args)
     if (!text) continue
     pending.push({
       toolCallId: toolBlockCallId(block),
       text,
+      final: isFinalMessageToolSend(args),
       anchor: message,
       succeeded: false,
     })
@@ -246,6 +333,7 @@ function buildMirror(pending: PendingSend, completion: Raw): Raw {
     openclawMessageToolMirror: {
       toolName: 'message',
       ...(pending.toolCallId ? { toolCallId: pending.toolCallId } : {}),
+      ...(pending.final ? {} : { final: false }),
     },
     ...(meta ? { __openclaw: { ...meta } } : {}),
   }
@@ -260,7 +348,7 @@ function isSilentOnlyAssistant(message: Raw): boolean {
 
 /**
  * Promotes message-tool deliveries and delivery-mirror rows into visible assistant
- * messages, drops silent control acks, and dedupes identical assistant text per turn.
+ * messages, drops silent control acks, and shows each delivered reply once per turn.
  */
 export function projectChatHistory(messages: unknown[]): unknown[] {
   const rows = messages.filter(isRecord)
@@ -268,24 +356,11 @@ export function projectChatHistory(messages: unknown[]): unknown[] {
 
   const next: Raw[] = []
   let pending: PendingSend[] = []
-  let seenTexts = new Set<string>()
-
-  const resetTurn = () => {
-    pending = []
-    seenTexts = new Set()
-  }
-
-  const takeText = (text: string): boolean => {
-    const key = text.trim()
-    if (!key) return false
-    if (seenTexts.has(key)) return true
-    seenTexts.add(key)
-    return false
-  }
+  let turn = new ReplyTurn()
 
   const pushMirror = (item: PendingSend, completion: Raw) => {
-    if (takeText(item.text)) return
-    next.push(buildMirror(item, completion))
+    const mirror = buildMirror(item, completion)
+    if (turn.admit(item.text, readReplyDelivery(mirror))) next.push(mirror)
   }
 
   const flushSucceeded = () => {
@@ -297,7 +372,8 @@ export function projectChatHistory(messages: unknown[]): unknown[] {
 
   for (const record of rows) {
     if (record.role === 'user') {
-      resetTurn()
+      pending = []
+      turn = new ReplyTurn()
       next.push(record)
       continue
     }
@@ -312,24 +388,17 @@ export function projectChatHistory(messages: unknown[]): unknown[] {
       }
     }
 
-    if (isDeliveryMirrorAssistant(record)) {
+    const delivery = readReplyDelivery(record)
+    if (delivery) {
       const text = assistantText(record)
       if (isSilentAssistantText(text)) continue
-      const matched = pending.filter((item) => item.succeeded && item.text.trim() === text.trim())
-      if (matched.length > 0) {
-        for (const item of matched) pushMirror(item, record)
-        pending = pending.filter((item) => !matched.includes(item))
-        continue
-      }
-      if (takeText(text)) continue
-      next.push(record)
-      continue
-    }
-
-    if (isMessageToolMirrorAssistant(record)) {
-      const text = assistantText(record)
-      if (isSilentAssistantText(text) || takeText(text)) continue
-      next.push(record)
+      // The Gateway persists the mirror before the tool result, so it settles the send.
+      pending = pending.filter((item) =>
+        delivery.toolCallId && item.toolCallId
+          ? callIdKey(item.toolCallId) !== delivery.toolCallId
+          : replyTextKey(item.text) !== replyTextKey(text),
+      )
+      if (turn.admit(text, delivery)) next.push(record)
       continue
     }
 
@@ -338,13 +407,12 @@ export function projectChatHistory(messages: unknown[]): unknown[] {
       flushSucceeded()
       // Drop NO_REPLY when this turn already has a visible assistant reply (mirror
       // or ordinary text). Keep a lone silent row for briefing quiet detection.
-      if (next.length === before && seenTexts.size === 0) next.push(record)
+      if (next.length === before && !turn.shown) next.push(record)
       continue
     }
 
-    if (record.role === 'assistant') {
-      const text = assistantText(record)
-      if (text.trim() && !hasToolCalls(record) && takeText(text)) continue
+    if (record.role === 'assistant' && !hasToolCalls(record)) {
+      if (!turn.admit(assistantText(record), null)) continue
     }
 
     next.push(record)
@@ -410,6 +478,7 @@ export function promoteChatFinalMessage(message: unknown): Raw | null {
 export function sourceReplyAssistantMessage(input: {
   text: string
   toolCallId?: string | null
+  final?: boolean
   timestamp?: number
   messageId?: string | null
 }): Raw {
@@ -420,6 +489,7 @@ export function sourceReplyAssistantMessage(input: {
     openclawMessageToolMirror: {
       toolName: 'message',
       ...(input.toolCallId ? { toolCallId: input.toolCallId } : {}),
+      ...(input.final === false ? { final: false } : {}),
     },
     ...(input.messageId ? { __openclaw: { id: input.messageId } } : {}),
   }

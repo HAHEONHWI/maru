@@ -876,7 +876,9 @@ describe('assistant service', () => {
         role: 'assistant',
         provider: 'openclaw',
         model: 'delivery-mirror',
-        content: [{ type: 'text', text: '**Build is green.**\r\n\r\n- tests pass  \n- deploy queued\n' }],
+        content: [
+          { type: 'text', text: '**Build is green.**\r\n\r\n- tests pass  \n- deploy queued\n' },
+        ],
         idempotencyKey: 'run-7:message-tool:Zm9vYmFyYmF6:toolu_final',
         openclawDeliveryMirror: {
           kind: 'message-tool-source-reply',

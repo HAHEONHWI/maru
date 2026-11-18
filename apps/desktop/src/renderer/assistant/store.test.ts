@@ -175,7 +175,7 @@ describe('applyPush', () => {
 
   it('merges a live delivered reply with its reloaded transcript row', () => {
     const key = 'agent:chief:main'
-    const delivery = { key: 'call:toolu_final', final: true }
+    const delivery = { toolCallId: 'toolu_final', final: true }
     const live = { ...message('assistant:1000', 'assistant', 'Build is green.', 1000), delivery }
     const mirror = {
       ...message('toolu_final-mirror', 'assistant', 'Build is green.\n', 1100),
