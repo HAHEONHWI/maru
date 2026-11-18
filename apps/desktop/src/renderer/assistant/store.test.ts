@@ -173,6 +173,26 @@ describe('applyPush', () => {
     expect(kinds(settled)).toEqual(['day-stamp', 'bubble', 'bubble'])
   })
 
+  it('merges a live delivered reply with its reloaded transcript row', () => {
+    const key = 'agent:chief:main'
+    const delivery = { key: 'call:toolu_final', final: true }
+    const live = { ...message('assistant:1000', 'assistant', 'Build is green.', 1000), delivery }
+    const mirror = {
+      ...message('toolu_final-mirror', 'assistant', 'Build is green.\n', 1100),
+      delivery,
+    }
+    const state = reduce(
+      { type: 'index', index },
+      transcript(key, [message('u1', 'user', 'Is the build green?', 500)]),
+      { type: 'message', sessionKey: key, message: live },
+      { type: 'backfill', sessionKey: key, messages: [mirror] },
+    )
+    const bubbles = selectTimeline(state, 0).flatMap((item) =>
+      item.kind === 'bubble' && item.message.role === 'assistant' ? [item.message.id] : [],
+    )
+    expect(bubbles).toEqual(['toolu_final-mirror'])
+  })
+
   it('keeps a finished run’s steps between the question and the reply', () => {
     const key = 'agent:chief:main'
     const state = reduce(
