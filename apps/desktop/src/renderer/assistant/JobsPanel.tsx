@@ -95,7 +95,7 @@ export function JobsPanel({
   agentId: string | null
   now: number
 }) {
-  const { jobs: api } = useAssistant()
+  const { workers: api } = useAssistant()
   const agent = selectCurrentAgent(state)
   const sessionKey = state.view?.session?.kind === 'existing' ? state.view.session.key : null
   const snapshot = useJobs(agentId, sessionKey)
@@ -103,7 +103,7 @@ export function JobsPanel({
   const [showRoutines, setShowRoutines] = useState(false)
   const [dismissed, setDismissed] = useState<string[]>([])
 
-  const allRows = snapshot?.workers ?? snapshot?.jobs
+  const allRows = snapshot?.workers
   const hasRoutines = useMemo(() => (allRows ?? []).some(isRoutineWorker), [allRows])
   const jobs = useMemo(() => {
     const hidden = new Set(dismissed)

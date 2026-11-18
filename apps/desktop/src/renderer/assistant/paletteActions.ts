@@ -238,7 +238,7 @@ export function registerBuiltinPaletteActions(): void {
   })
 
   registerPaletteAction({
-    id: 'open:new-chat',
+    id: 'open:new-topic',
     group: 'open',
     title: 'New topic',
     icon: 'compose',
@@ -248,7 +248,7 @@ export function registerBuiltinPaletteActions(): void {
       const state = ctx.store.getState()
       const view = state.view
       const agentId = view?.kind === 'agent' ? view.agentId : (selectAgents(state)[0]?.id ?? null)
-      if (agentId) ctx.store.dispatch({ type: 'new-chat', agentId })
+      if (agentId) ctx.store.dispatch({ type: 'new-topic', agentId })
     },
   })
   registerPaletteAction({

@@ -134,7 +134,6 @@ async function renderSettings(
         hasApprovals: false,
         connection: null,
         memory: null,
-        jobs: null,
         workers: null,
         modelAccounts: createFakeModelAccounts(),
         workspaceLayout: null,

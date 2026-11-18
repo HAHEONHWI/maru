@@ -1,7 +1,6 @@
 import type { IpcRenderer, IpcRendererEvent } from 'electron'
 import {
   WORKERS_CHANNELS,
-  type JobsDismissInput,
   type WorkersApi,
   type WorkersDismissInput,
   type WorkersListInput,
@@ -33,8 +32,7 @@ export function createWorkersApi(
         ipcRenderer.send(WORKERS_CHANNELS.watchStop, watchId)
       }
     },
-    dismiss: (input: WorkersDismissInput | JobsDismissInput) =>
-      ipcRenderer.invoke(WORKERS_CHANNELS.dismiss, input),
+    dismiss: (input: WorkersDismissInput) => ipcRenderer.invoke(WORKERS_CHANNELS.dismiss, input),
     steer: (input: WorkersSteerInput) => ipcRenderer.invoke(WORKERS_CHANNELS.steer, input),
     stop: (input: WorkersStopInput) => ipcRenderer.invoke(WORKERS_CHANNELS.stop, input),
     takeControl: (input: WorkersTakeControlInput) =>

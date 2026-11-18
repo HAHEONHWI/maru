@@ -1,14 +1,14 @@
 import { describe, expect, it } from 'vitest'
 import type { WorkerView } from '@chaeyn/maru-jobs'
 import {
-  clearDismissedJobs,
-  dismissJobLocally,
+  clearDismissedWorkers,
+  dismissWorkerLocally,
   enqueueWorkerControl,
-  loadAgentJobs,
-  type JobsGateway,
+  loadAgentWorkers,
+  type WorkersGateway,
 } from './jobs'
 
-function gateway(handlers: Record<string, (params: unknown) => unknown>): JobsGateway {
+function gateway(handlers: Record<string, (params: unknown) => unknown>): WorkersGateway {
   return {
     request: async (method, params) => {
       const handler = handlers[method]
@@ -18,9 +18,9 @@ function gateway(handlers: Record<string, (params: unknown) => unknown>): JobsGa
   }
 }
 
-describe('loadAgentJobs', () => {
+describe('loadAgentWorkers', () => {
   it("lists delegated work as Workers and never the bot's own exec processes", async () => {
-    clearDismissedJobs()
+    clearDismissedWorkers()
     const records: Record<string, unknown> = {
       'work/jobs/cloud-1.json': {
         version: 1,
@@ -49,7 +49,7 @@ describe('loadAgentJobs', () => {
         attach: { kind: 'tmux', target: 'maru-jobs:local-1' },
       },
     }
-    const snap = await loadAgentJobs(
+    const snap = await loadAgentWorkers(
       gateway({
         'agents.workspace.list': () => ({
           agentId: 'chief',
@@ -143,7 +143,7 @@ describe('loadAgentJobs', () => {
       ['subagent:agent:chief:subagent:1', 'subagent'],
       ['cron:brief:r1', 'cron'],
     ])
-    expect(snap.jobs).toEqual(snap.workers)
+
     expect(snap.workers.find((w) => w.id.startsWith('subagent:'))?.capabilities).toEqual(
       expect.arrayContaining(['steer', 'stop']),
     )
@@ -151,8 +151,8 @@ describe('loadAgentJobs', () => {
   })
 
   it('records workspace gaps and still returns native jobs', async () => {
-    clearDismissedJobs()
-    const snap = await loadAgentJobs(
+    clearDismissedWorkers()
+    const snap = await loadAgentWorkers(
       gateway({
         'agents.workspace.list': () => {
           throw new Error('unknown method agents.workspace.list')
@@ -164,14 +164,14 @@ describe('loadAgentJobs', () => {
       {},
       Date.parse('2026-11-17T10:05:00.000Z'),
     )
-    expect(snap.jobs).toEqual([])
+    expect(snap.workers).toEqual([])
     expect(snap.gaps).toContain('workspace-list')
   })
 
   it('hides dismissed jobs', async () => {
-    clearDismissedJobs()
-    dismissJobLocally('chief', 'subagent:agent:chief:subagent:1')
-    const snap = await loadAgentJobs(
+    clearDismissedWorkers()
+    dismissWorkerLocally('chief', 'subagent:agent:chief:subagent:1')
+    const snap = await loadAgentWorkers(
       gateway({
         'agents.workspace.list': () => ({
           agentId: 'chief',
@@ -197,7 +197,7 @@ describe('loadAgentJobs', () => {
       },
       Date.parse('2026-11-17T10:05:00.000Z'),
     )
-    expect(snap.jobs).toEqual([])
+    expect(snap.workers).toEqual([])
   })
 })
 

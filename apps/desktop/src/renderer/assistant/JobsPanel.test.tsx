@@ -2,7 +2,7 @@
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { JobView } from '@chaeyn/maru-jobs'
-import type { JobsApi, JobsGap, JobsSnapshot } from '../../shared/jobs'
+import type { WorkersApi, WorkersGap, WorkersSnapshot } from '../../shared/jobs'
 import { AssistantContext, type AssistantEnvironment } from './context'
 import { JobsPanel } from './JobsPanel'
 import type { AssistantState } from './store'
@@ -36,12 +36,11 @@ const heartbeat: JobView = {
   source: 'cron',
 }
 
-function renderPanel(workers: JobView[], gaps: JobsGap[] = []) {
-  const snapshot: JobsSnapshot = {
+function renderPanel(workers: JobView[], gaps: WorkersGap[] = []) {
+  const snapshot: WorkersSnapshot = {
     agentId: 'chief',
     sessionKey: null,
     workers,
-    jobs: workers,
     gaps,
     fetchedAt: 0,
   }
@@ -50,13 +49,13 @@ function renderPanel(workers: JobView[], gaps: JobsGap[] = []) {
       callback(snapshot)
       return () => undefined
     },
-  } as Partial<JobsApi> as JobsApi
+  } as Partial<WorkersApi> as WorkersApi
   const state = {
     view: { kind: 'agent', agentId: 'chief' },
     index: { agents: [{ id: 'chief', name: 'Chief' }], sessions: [], routines: [] },
   } as unknown as AssistantState
   const store = { subscribe: () => () => undefined, getState: () => state }
-  const environment = { jobs, store } as unknown as AssistantEnvironment
+  const environment = { workers: jobs, store } as unknown as AssistantEnvironment
   return render(
     <AssistantContext.Provider value={environment}>
       <JobsPanel state={state} agentId="chief" now={Date.parse('2026-11-17T10:02:00.000Z')} />

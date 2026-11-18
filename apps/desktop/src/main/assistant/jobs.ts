@@ -26,13 +26,9 @@ export type WorkersGateway = {
   request(method: string, params?: unknown): Promise<unknown>
 }
 
-export type JobsGateway = WorkersGateway
-
 export type WorkersNativeHints = {
   readonly subagents?: readonly NativeSubagentWorker[]
 }
-
-export type JobsNativeHints = WorkersNativeHints
 
 const MAX_PENDING_CONTROL = 50
 
@@ -217,16 +213,8 @@ export function dismissWorkerLocally(agentId: string, workerId: string): void {
   dismissed.set(agentId, set)
 }
 
-export function dismissJobLocally(agentId: string, jobId: string): void {
-  dismissWorkerLocally(agentId, jobId)
-}
-
 export function clearDismissedWorkers(): void {
   dismissed.clear()
-}
-
-export function clearDismissedJobs(): void {
-  clearDismissedWorkers()
 }
 
 export async function loadAgentWorkers(
@@ -277,13 +265,10 @@ export async function loadAgentWorkers(
     agentId: input.agentId,
     sessionKey: input.sessionKey ?? null,
     workers,
-    jobs: workers,
     gaps: Array.from(new Set(gaps)),
     fetchedAt: nowMs,
   }
 }
-
-export const loadAgentJobs = loadAgentWorkers
 
 type ControlResult = { ok: true } | { ok: false; error: string; gap?: WorkersGap }
 

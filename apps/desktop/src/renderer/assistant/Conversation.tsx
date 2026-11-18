@@ -92,7 +92,7 @@ function ConnectEmptyState({
       ? statusSummary(connection)
       : null
   return (
-    <div className="new-chat">
+    <div className="conversation-empty">
       <Icon name="globe" size={28} />
       {pairing ? (
         <>
@@ -151,10 +151,10 @@ function ChatComposer({ agent, sessionKey, connection, onSend, ...props }: ChatC
   )
 }
 
-function NewChat({ agent }: { agent: Agent | null }) {
+function EmptyConversation({ agent }: { agent: Agent | null }) {
   const appearance = useResolvedAppearance(agent?.id ?? '', agent?.name ?? '')
   return (
-    <div className="new-chat">
+    <div className="conversation-empty">
       {agent && <AgentAvatar id={agent.id} name={agent.name} size="xl" />}
       <h1 className="page-title">{agent ? appearance.displayName : 'New chat'}</h1>
       <p className="page-subtitle">Start a new conversation. Drop files anywhere to attach them.</p>
@@ -342,7 +342,7 @@ export function Conversation({ onOpenConnection }: { onOpenConnection(): void })
   } else if (!view.session || (transcript?.status === 'ready' && items.length === 0)) {
     body =
       routinesOnly && transcript?.status === 'ready' ? (
-        <div className="new-chat">
+        <div className="conversation-empty">
           <Icon name="inbox" size={28} />
           <h2 className="page-title">No routine results yet</h2>
           <p className="page-subtitle">
@@ -351,7 +351,7 @@ export function Conversation({ onOpenConnection }: { onOpenConnection(): void })
           </p>
         </div>
       ) : isGroup ? (
-        <div className="new-chat">
+        <div className="conversation-empty">
           <Icon name="chat" size={28} />
           <h2 className="page-title">Group chat</h2>
           <p className="page-subtitle">
@@ -360,7 +360,7 @@ export function Conversation({ onOpenConnection }: { onOpenConnection(): void })
           </p>
         </div>
       ) : (
-        <NewChat agent={agent} />
+        <EmptyConversation agent={agent} />
       )
   } else if (transcript?.status === 'ready') {
     body = (
@@ -451,7 +451,7 @@ export function Conversation({ onOpenConnection }: { onOpenConnection(): void })
               onEditLast={targets.editable ? editLast : undefined}
               onNewTopic={
                 !routinesOnly && agent
-                  ? () => store.dispatch({ type: 'new-chat', agentId: agent.id })
+                  ? () => store.dispatch({ type: 'new-topic', agentId: agent.id })
                   : undefined
               }
               newTopicShortcut={platform === 'darwin' ? '⌘⇧N' : 'Ctrl+Shift+N'}

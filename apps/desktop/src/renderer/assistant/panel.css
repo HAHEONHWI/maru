@@ -2733,7 +2733,7 @@ html:lang(ko)
   color: var(--text-muted);
 }
 
-.new-chat {
+.conversation-empty {
   display: flex;
   flex: 1;
   flex-direction: column;
@@ -2744,7 +2744,7 @@ html:lang(ko)
   text-align: center;
 }
 
-.new-chat .avatar {
+.conversation-empty .avatar {
   margin-bottom: var(--space-2);
 }
 
@@ -4493,7 +4493,7 @@ html[data-accent-ink='dark'] .send-button:not([data-variant='stop']):not(:disabl
   border-top: var(--hairline) solid var(--border);
 }
 
-.new-chat .pairing-hint {
+.conversation-empty .pairing-hint {
   align-items: center;
 }
 
@@ -4511,7 +4511,7 @@ html[data-accent-ink='dark'] .send-button:not([data-variant='stop']):not(:disabl
   margin: var(--space-2) 0 0 calc(var(--space-1) + var(--size-dot) + var(--space-2));
 }
 
-.new-chat .problem-detail {
+.conversation-empty .problem-detail {
   align-items: center;
   max-width: 36rem;
   text-align: center;
@@ -4544,7 +4544,7 @@ html[data-accent-ink='dark'] .send-button:not([data-variant='stop']):not(:disabl
   user-select: all;
 }
 
-.new-chat .text-button {
+.conversation-empty .text-button {
   margin-top: var(--space-3);
 }
 
