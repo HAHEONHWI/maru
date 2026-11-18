@@ -19,7 +19,7 @@ function gateway(handlers: Record<string, (params: unknown) => unknown>): JobsGa
 }
 
 describe('loadAgentJobs', () => {
-  it('lists delegated work as Workers and never the bot\'s own exec processes', async () => {
+  it("lists delegated work as Workers and never the bot's own exec processes", async () => {
     clearDismissedJobs()
     const records: Record<string, unknown> = {
       'work/jobs/cloud-1.json': {

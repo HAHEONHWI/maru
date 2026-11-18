@@ -190,7 +190,9 @@ describe('WorkTrace', () => {
       endedAt: START + 31_000,
     }
     render(
-      <WorkTrace work={work({ state: 'done', endedAt: START + 73_000, steps: [background, poll] })} />,
+      <WorkTrace
+        work={work({ state: 'done', endedAt: START + 73_000, steps: [background, poll] })}
+      />,
     )
     fireEvent.click(screen.getByRole('button', { name: 'Worked for 1m 13s' }))
     expect(screen.getByRole('button', { name: /Exec sleep 25/ })).toBeTruthy()
