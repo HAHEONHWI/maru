@@ -1,0 +1,365 @@
+[
+  {
+    "role": "assistant",
+    "content": [
+      {
+        "type": "toolcall",
+        "id": "toolu_01DzRKFpr42MQDHdNREM4ttE",
+        "name": "mcp__openclaw__exec",
+        "arguments": {
+          "command": "echo step"
+        }
+      }
+    ],
+    "api": "anthropic-messages",
+    "provider": "claude-cli",
+    "model": "claude-opus-5-5",
+    "stopReason": "tool_use",
+    "timestamp": 1794998967242,
+    "__openclaw": {
+      "id": "f7ed8711-9a9d-4736-aa78-3623c5346591",
+      "importedFrom": "claude-cli",
+      "cliSessionId": "9a677ff1-f6af-4481-aee9-b3002e1c9886",
+      "externalId": "f7ed8711-9a9d-4736-aa78-3623c5346591"
+    }
+  },
+  {
+    "role": "assistant",
+    "content": [
+      {
+        "type": "toolcall",
+        "id": "toolu_01P1zKxx9X7Xc8badwL66FXY",
+        "name": "mcp__openclaw__exec",
+        "arguments": {
+          "command": "echo step"
+        }
+      }
+    ],
+    "api": "anthropic-messages",
+    "provider": "claude-cli",
+    "model": "claude-opus-5-5",
+    "stopReason": "tool_use",
+    "timestamp": 1794998968149,
+    "__openclaw": {
+      "id": "d4425ca2-d544-4d25-8491-2406b8b4b7b3",
+      "importedFrom": "claude-cli",
+      "cliSessionId": "9a677ff1-f6af-4481-aee9-b3002e1c9886",
+      "externalId": "d4425ca2-d544-4d25-8491-2406b8b4b7b3"
+    }
+  },
+  {
+    "role": "user",
+    "content": [
+      {
+        "type": "tool_result",
+        "tool_use_id": "toolu_01DzRKFpr42MQDHdNREM4ttE",
+        "name": "mcp__openclaw__exec",
+        "content": [
+          {
+            "type": "text",
+            "text": "ok"
+          }
+        ]
+      }
+    ],
+    "timestamp": 1794998968597,
+    "__openclaw": {
+      "id": "2ba35e64-53d9-4f01-b113-2a35a31eb188",
+      "importedFrom": "claude-cli",
+      "cliSessionId": "9a677ff1-f6af-4481-aee9-b3002e1c9886",
+      "externalId": "2ba35e64-53d9-4f01-b113-2a35a31eb188"
+    }
+  },
+  {
+    "role": "user",
+    "content": [
+      {
+        "type": "tool_result",
+        "tool_use_id": "toolu_01P1zKxx9X7Xc8badwL66FXY",
+        "name": "mcp__openclaw__exec",
+        "content": [
+          {
+            "type": "text",
+            "text": "ok"
+          }
+        ]
+      }
+    ],
+    "timestamp": 1794998968897,
+    "__openclaw": {
+      "id": "bc0bd0da-1f93-4c1d-94d8-2c28d89884fa",
+      "importedFrom": "claude-cli",
+      "cliSessionId": "9a677ff1-f6af-4481-aee9-b3002e1c9886",
+      "externalId": "bc0bd0da-1f93-4c1d-94d8-2c28d89884fa"
+    }
+  },
+  {
+    "role": "user",
+    "content": "Question that starts turn A.",
+    "timestamp": 1794998972598,
+    "idempotencyKey": "8d9b2d3e-a47c-4b6b-84cf-78035e6fb39e:user",
+    "__openclaw": {
+      "id": "6d773035-01a7-4531-b597-28b8dff3ff9d",
+      "idempotencyKey": "8d9b2d3e-a47c-4b6b-84cf-78035e6fb39e:user",
+      "transcriptPosition": {
+        "source": "test-source",
+        "rawSeq": 3972
+      },
+      "seq": 2683,
+      "importedFrom": "claude-cli",
+      "externalId": "b3d4495d-dd3c-45b3-9423-82ec7346134c",
+      "cliSessionId": "9a677ff1-f6af-4481-aee9-b3002e1c9886"
+    }
+  },
+  {
+    "role": "assistant",
+    "content": [
+      {
+        "type": "toolcall",
+        "id": "toolu_01NEnvWySSzNVbZA3C97Jjsi",
+        "name": "mcp__openclaw__exec",
+        "arguments": {
+          "command": "echo step"
+        }
+      },
+      {
+        "type": "tool_result",
+        "tool_use_id": "toolu_01NEnvWySSzNVbZA3C97Jjsi",
+        "name": "mcp__openclaw__exec",
+        "content": [
+          {
+            "type": "text",
+            "text": "ok"
+          }
+        ]
+      }
+    ],
+    "api": "anthropic-messages",
+    "provider": "claude-cli",
+    "model": "claude-opus-5-5",
+    "stopReason": "tool_use",
+    "timestamp": 1794998995658,
+    "__openclaw": {
+      "id": "ce925610-25e5-46ea-be72-e2e5ed14e981",
+      "importedFrom": "claude-cli",
+      "cliSessionId": "9a677ff1-f6af-4481-aee9-b3002e1c9886",
+      "externalId": "ce925610-25e5-46ea-be72-e2e5ed14e981"
+    }
+  },
+  {
+    "role": "assistant",
+    "content": [
+      {
+        "type": "text",
+        "text": "Interim note between tool calls."
+      }
+    ],
+    "api": "anthropic-messages",
+    "provider": "claude-cli",
+    "model": "claude-opus-5-5",
+    "stopReason": "tool_use",
+    "timestamp": 1794999017491,
+    "__openclaw": {
+      "id": "1a126c84-e759-4c6c-b8ae-b42a445e7d74",
+      "importedFrom": "claude-cli",
+      "cliSessionId": "9a677ff1-f6af-4481-aee9-b3002e1c9886",
+      "externalId": "1a126c84-e759-4c6c-b8ae-b42a445e7d74"
+    }
+  },
+  {
+    "role": "assistant",
+    "content": [
+      {
+        "type": "toolcall",
+        "id": "toolu_01KUEzTXuL4aWKtjqLZZio69",
+        "name": "mcp__openclaw__exec",
+        "arguments": {
+          "command": "echo step"
+        }
+      },
+      {
+        "type": "tool_result",
+        "tool_use_id": "toolu_01KUEzTXuL4aWKtjqLZZio69",
+        "name": "mcp__openclaw__exec",
+        "content": [
+          {
+            "type": "text",
+            "text": "ok"
+          }
+        ]
+      }
+    ],
+    "api": "anthropic-messages",
+    "provider": "claude-cli",
+    "model": "claude-opus-5-5",
+    "stopReason": "tool_use",
+    "timestamp": 1794999022330,
+    "__openclaw": {
+      "id": "424ff275-5c37-4776-b4b1-e122dd1f0fef",
+      "importedFrom": "claude-cli",
+      "cliSessionId": "9a677ff1-f6af-4481-aee9-b3002e1c9886",
+      "externalId": "424ff275-5c37-4776-b4b1-e122dd1f0fef"
+    }
+  },
+  {
+    "role": "assistant",
+    "content": [
+      {
+        "type": "text",
+        "text": "Final answer of turn A."
+      }
+    ],
+    "api": "anthropic-messages",
+    "provider": "claude-cli",
+    "model": "claude-opus-5-5",
+    "stopReason": "end_turn",
+    "timestamp": 1794999032473,
+    "__openclaw": {
+      "id": "51ff29f6-c676-48e2-be1a-987e83d16e42",
+      "importedFrom": "claude-cli",
+      "cliSessionId": "9a677ff1-f6af-4481-aee9-b3002e1c9886",
+      "externalId": "51ff29f6-c676-48e2-be1a-987e83d16e42"
+    }
+  },
+  {
+    "role": "assistant",
+    "content": [
+      {
+        "type": "text",
+        "text": "Interim note between tool calls.\n\nFinal answer of turn A."
+      }
+    ],
+    "api": "cli",
+    "provider": "claude-cli",
+    "model": "claude-opus-5-5",
+    "stopReason": "stop",
+    "timestamp": 1794999032839,
+    "idempotencyKey": "cli-assistant:b72f3623-e4b7-438e-96c5-d9546fcbe54c",
+    "__openclaw": {
+      "runId": "b72f3623-e4b7-438e-96c5-d9546fcbe54c",
+      "id": "78eb07d7-6cf2-43ff-a60a-3488404711ee",
+      "idempotencyKey": "cli-assistant:b72f3623-e4b7-438e-96c5-d9546fcbe54c",
+      "transcriptPosition": {
+        "source": "test-source",
+        "rawSeq": 3973
+      },
+      "seq": 2684
+    }
+  },
+  {
+    "role": "assistant",
+    "content": [
+      {
+        "type": "toolcall",
+        "id": "toolu_01NrUfnRVRkoEUCqm5RMoip6",
+        "name": "mcp__openclaw__exec",
+        "arguments": {
+          "command": "echo step"
+        }
+      },
+      {
+        "type": "tool_result",
+        "tool_use_id": "toolu_01NrUfnRVRkoEUCqm5RMoip6",
+        "name": "mcp__openclaw__exec",
+        "content": [
+          {
+            "type": "text",
+            "text": "ok"
+          }
+        ]
+      }
+    ],
+    "api": "anthropic-messages",
+    "provider": "claude-cli",
+    "model": "claude-opus-5-5",
+    "stopReason": "tool_use",
+    "timestamp": 1794999161593,
+    "__openclaw": {
+      "id": "e0336078-4810-46df-a826-6983fd8168a1",
+      "importedFrom": "claude-cli",
+      "cliSessionId": "9a677ff1-f6af-4481-aee9-b3002e1c9886",
+      "externalId": "e0336078-4810-46df-a826-6983fd8168a1"
+    }
+  },
+  {
+    "role": "assistant",
+    "content": [
+      {
+        "type": "toolcall",
+        "id": "toolu_01BSTNtJGkXzBhjKyCDoS2nB",
+        "name": "mcp__openclaw__exec",
+        "arguments": {
+          "command": "echo step"
+        }
+      },
+      {
+        "type": "tool_result",
+        "tool_use_id": "toolu_01BSTNtJGkXzBhjKyCDoS2nB",
+        "name": "mcp__openclaw__exec",
+        "content": [
+          {
+            "type": "text",
+            "text": "ok"
+          }
+        ]
+      }
+    ],
+    "api": "anthropic-messages",
+    "provider": "claude-cli",
+    "model": "claude-opus-5-5",
+    "stopReason": "tool_use",
+    "timestamp": 1794999197354,
+    "__openclaw": {
+      "id": "c5f8d3d3-97bd-4a81-abe7-a98a81d81a4b",
+      "importedFrom": "claude-cli",
+      "cliSessionId": "9a677ff1-f6af-4481-aee9-b3002e1c9886",
+      "externalId": "c5f8d3d3-97bd-4a81-abe7-a98a81d81a4b"
+    }
+  },
+  {
+    "role": "assistant",
+    "content": [
+      {
+        "type": "text",
+        "text": "Reply to the system event."
+      }
+    ],
+    "api": "cli",
+    "provider": "claude-cli",
+    "model": "claude-opus-5-5",
+    "stopReason": "stop",
+    "timestamp": 1794999207078,
+    "idempotencyKey": "cli-assistant:ee42b653-17b4-42c4-86d9-2ee068d9c2dc",
+    "__openclaw": {
+      "runId": "ee42b653-17b4-42c4-86d9-2ee068d9c2dc",
+      "id": "329c8b10-026d-49cd-a551-a74b8c18bfac",
+      "idempotencyKey": "cli-assistant:ee42b653-17b4-42c4-86d9-2ee068d9c2dc",
+      "transcriptPosition": {
+        "source": "test-source",
+        "rawSeq": 3975
+      },
+      "seq": 2686,
+      "importedFrom": "claude-cli",
+      "externalId": "c0fcac60-f6bf-487e-b8bb-b90ace6f0413",
+      "cliSessionId": "9a677ff1-f6af-4481-aee9-b3002e1c9886"
+    }
+  },
+  {
+    "role": "user",
+    "content": "Follow-up question.",
+    "timestamp": 1794999378224,
+    "idempotencyKey": "f95bb391-6438-4c47-8d50-b4ad34bc9b49:user",
+    "__openclaw": {
+      "id": "afbf4d89-1c05-44c8-8a31-7e2de2191e79",
+      "idempotencyKey": "f95bb391-6438-4c47-8d50-b4ad34bc9b49:user",
+      "transcriptPosition": {
+        "source": "test-source",
+        "rawSeq": 3980
+      },
+      "seq": 2691,
+      "importedFrom": "claude-cli",
+      "externalId": "324af7ac-626d-4435-826e-657453836632",
+      "cliSessionId": "9a677ff1-f6af-4481-aee9-b3002e1c9886"
+    }
+  }
+]

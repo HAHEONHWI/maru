@@ -6,6 +6,7 @@ import {
   readReplyDelivery,
   readSourceReplyFromToolData,
 } from './chatDisplay'
+import claudeCliHistory from './fixtures/claude-cli-history.json'
 import { parseHistory } from './parse'
 
 /** Real-shaped Gateway transcript rows for a routeless message(action=send) turn. */
@@ -353,5 +354,51 @@ describe('readReplyDelivery', () => {
 
   it('reads nothing from an ordinary assistant row', () => {
     expect(readReplyDelivery({ role: 'assistant', content: 'hi' })).toBeNull()
+  })
+})
+
+/**
+ * A claude-cli agent's history, trimmed from a real `sessions.history` dump: rows the
+ * Gateway imports from the CLI session (api "anthropic-messages", no transcript
+ * position) next to the Gateway's own final row per run (api "cli"), whose text joins
+ * every text block of the run. Turn A narrates between tool calls; the next run was
+ * started by a system event, so no user row opens it.
+ */
+describe('claude-cli history with imported rows', () => {
+  const rows = claudeCliHistory as Record<string, unknown>[]
+  const replies = (history: unknown[]) =>
+    parseHistory({ messages: history })
+      .filter((message) => message.role === 'assistant')
+      .map((message) => message.text)
+
+  it('shows the Gateway final row once and no imported text', () => {
+    expect(replies(rows)).toEqual([
+      'Interim note between tool calls.\n\nFinal answer of turn A.',
+      'Reply to the system event.',
+    ])
+  })
+
+  it('keeps every imported tool call for the Worked for steps', () => {
+    const tools = parseHistory({ messages: rows }).filter((message) => message.role === 'tool')
+    expect(tools).toHaveLength(6)
+    expect(tools.every((tool) => tool.tool?.output === 'ok')).toBe(true)
+  })
+
+  it('falls back to the last imported text when the Gateway final row is missing', () => {
+    const withoutFinal = rows.filter(
+      (row) => (row.__openclaw as { seq?: number } | undefined)?.seq !== 2684,
+    )
+    expect(replies(withoutFinal)).toEqual(['Final answer of turn A.', 'Reply to the system event.'])
+  })
+
+  it('keeps a silent system-event run hidden', () => {
+    const silent = rows.map((row) =>
+      JSON.stringify(row.content).includes('Reply to the system event.')
+        ? { ...row, content: [{ type: 'text', text: 'NO_REPLY' }] }
+        : row,
+    )
+    expect(replies(silent).filter((text) => !isSilentAssistantText(text))).toEqual([
+      'Interim note between tool calls.\n\nFinal answer of turn A.',
+    ])
   })
 })
