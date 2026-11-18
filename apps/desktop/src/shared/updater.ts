@@ -24,13 +24,16 @@ export type UpdateStatus =
   | { readonly kind: 'ready'; readonly version: string }
   | { readonly kind: 'error'; readonly message: string }
 
-/** Stable = desktop/latest; Development = desktop/dev (main builds). */
-export type UpdateChannel = 'stable' | 'development'
+/**
+ * Stable = desktop/latest; Beta = desktop/beta; Nightly = desktop/nightly.
+ * Older settings may still say `development` (mapped to Nightly on load).
+ */
+export type UpdateChannel = 'stable' | 'beta' | 'nightly'
 
 export type UpdaterSettings = {
   /** When true, Maru checks the public R2 release feed on launch and every few hours. */
   readonly autoCheck: boolean
-  /** Which public feed to follow. Stable is the default; Development is opt-in. */
+  /** Which public feed to follow. Stable is the default; Beta and Nightly are opt-in. */
   readonly channel: UpdateChannel
 }
 
@@ -44,7 +47,8 @@ export const UPDATE_FEED_BASE = 'https://releases.maru.chaeyn.com/desktop'
 
 export const UPDATE_FEED_URLS: Record<UpdateChannel, string> = {
   stable: `${UPDATE_FEED_BASE}/latest`,
-  development: `${UPDATE_FEED_BASE}/dev`,
+  beta: `${UPDATE_FEED_BASE}/beta`,
+  nightly: `${UPDATE_FEED_BASE}/nightly`,
 }
 
 /** How often automatic checks run after the first launch check. */
@@ -107,7 +111,17 @@ export function hasActiveAgentWork(probe: ActiveWorkProbe): boolean {
 }
 
 export function isUpdateChannel(value: unknown): value is UpdateChannel {
-  return value === 'stable' || value === 'development'
+  return value === 'stable' || value === 'beta' || value === 'nightly'
+}
+
+/**
+ * Map persisted channel ids onto the current UpdateChannel set.
+ * `development` / `dev` were the pre-#247 Nightly id.
+ */
+export function normalizeUpdateChannel(value: unknown): UpdateChannel | null {
+  if (isUpdateChannel(value)) return value
+  if (value === 'development' || value === 'dev') return 'nightly'
+  return null
 }
 
 /** Generic feed URL for the selected channel. */
@@ -117,23 +131,34 @@ export function feedUrlForChannel(channel: UpdateChannel): string {
 
 /**
  * electron-updater flags for a channel switch.
- * allowDowngrade stays false so Development → Stable waits for the next
- * stable release (e.g. 0.5.0 > 0.5.0-dev.N) instead of installing an older
- * stable. Development sets allowPrerelease so -dev.N builds are accepted.
+ * allowDowngrade stays false so Beta/Nightly → Stable waits for the next
+ * tagged release (e.g. 0.7.0 > 0.7.0-beta.N) instead of installing an older
+ * stable. Beta and Nightly set allowPrerelease so their -beta.N / -nightly.N
+ * (and legacy -dev.N) builds are accepted.
  */
 export function updaterFlagsForChannel(channel: UpdateChannel): {
   readonly allowPrerelease: boolean
   readonly allowDowngrade: boolean
 } {
   return {
-    allowPrerelease: channel === 'development',
+    allowPrerelease: channel === 'beta' || channel === 'nightly',
     allowDowngrade: false,
   }
 }
 
-/** True for CI development versions such as `0.5.0-dev.42`. */
+/** True for CI Nightly versions such as `0.7.0-nightly.31` (and legacy `-dev.N`). */
+export function isNightlyBuild(version: string): boolean {
+  return /-nightly\.\d+/.test(version) || /-dev\.\d+/.test(version)
+}
+
+/** True for CI Beta versions such as `0.7.0-beta.3`. */
+export function isBetaBuild(version: string): boolean {
+  return /-beta\.\d+/.test(version)
+}
+
+/** @deprecated Prefer isNightlyBuild. Kept for older call sites. */
 export function isDevelopmentBuild(version: string): boolean {
-  return /-dev\.\d+/.test(version)
+  return isNightlyBuild(version)
 }
 
 export function parseUpdaterSettings(raw: unknown): UpdaterSettings | string {
@@ -142,8 +167,9 @@ export function parseUpdaterSettings(raw: unknown): UpdaterSettings | string {
   if (typeof autoCheck !== 'boolean') return 'Automatic update checks must be on or off.'
   // Older settings files omit channel; treat as Stable.
   if (channel === undefined) return { autoCheck, channel: 'stable' }
-  if (!isUpdateChannel(channel)) return 'Update channel must be Stable or Development.'
-  return { autoCheck, channel }
+  const normalized = normalizeUpdateChannel(channel)
+  if (!normalized) return 'Update channel must be Stable, Beta, or Nightly.'
+  return { autoCheck, channel: normalized }
 }
 
 export function describeDisabledReason(reason: UpdaterDisableReason): string {

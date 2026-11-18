@@ -3,7 +3,7 @@ import * as RadioGroup from '@radix-ui/react-radio-group'
 import * as Tabs from '@radix-ui/react-tabs'
 import { useEffect, useState, useSyncExternalStore } from 'react'
 import type { MaruBridge } from '../../shared/bridge'
-import { isDevelopmentBuild } from '../../shared/updater'
+import { isBetaBuild, isNightlyBuild } from '../../shared/updater'
 import { CleanupSettings } from '../runs/CleanupSettings'
 import { WorkspacesSettings } from '../runs/WorkspacesSettings'
 import '../runs/runs.css'
@@ -129,25 +129,25 @@ function AboutBuildLabel({ versions }: { versions: MaruBridge['versions'] | null
     }
   }, [])
 
-  const developmentBuild = appVersion !== null && isDevelopmentBuild(appVersion)
+  const nightlyBuild = appVersion !== null && isNightlyBuild(appVersion)
+  const betaBuild = appVersion !== null && isBetaBuild(appVersion)
+  const versionDescription = nightlyBuild
+    ? 'Nightly build from the main branch feed, not a tagged release.'
+    : betaBuild
+      ? 'Beta build from the Beta feed, not a tagged release.'
+      : 'Installed desktop app version.'
+  const versionLabel = appVersion
+    ? nightlyBuild
+      ? `${appVersion} · Nightly build`
+      : betaBuild
+        ? `${appVersion} · Beta build`
+        : appVersion
+    : 'Browser preview'
 
   return (
     <Group title="About">
-      <Row
-        label="Version"
-        description={
-          developmentBuild
-            ? 'Development build from the main branch feed, not a tagged release.'
-            : 'Installed desktop app version.'
-        }
-      >
-        <span className="settings-value">
-          {appVersion
-            ? developmentBuild
-              ? `${appVersion} · Development build`
-              : appVersion
-            : 'Browser preview'}
-        </span>
+      <Row label="Version" description={versionDescription}>
+        <span className="settings-value">{versionLabel}</span>
       </Row>
       <Row label="Copyright" description="MIT licensed. Holder matches LICENSE.">
         <span className="settings-value">Geunyoung Chae (chaeyn)</span>
