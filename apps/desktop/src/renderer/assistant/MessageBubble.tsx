@@ -352,6 +352,8 @@ export function Bubble({
       data-message-id={message.id}
       data-delivery={delivery.state}
       data-error={message.error || undefined}
+      // Roving tab stop only — never a visual "active" outline by itself.
+      data-active={active || undefined}
       // eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex
       tabIndex={active ? 0 : -1}
       aria-label={`${sender}, ${time}`}
