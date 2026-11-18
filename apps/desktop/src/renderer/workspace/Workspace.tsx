@@ -1,4 +1,13 @@
-import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react'
+import {
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type CSSProperties,
+  type ReactNode,
+} from 'react'
+import { createPortal } from 'react-dom'
 import { useAssistant, useAssistantState } from '../assistant/context'
 import { mainSessionKey } from '../../shared/assistant'
 import { openSessionKey, selectAgents } from '../assistant/store'
@@ -6,7 +15,7 @@ import { guestWebContentsId } from '../browser/guestRegistry'
 import { RunLaunchHost } from '../runs/LaunchDialogs'
 import { PaneBody } from './PaneBodies'
 import { PaneSplitHandle } from './PaneSplitHandle'
-import { findPane, isPane, listPanes, type LayoutNode } from './splitTree'
+import { findPane, isPane, listPanes, type LayoutNode, type PaneNode } from './splitTree'
 import { focusPaneContent } from './focusPaneContent'
 import { useWorkspaceKeyboard } from './useWorkspaceKeyboard'
 import {
@@ -24,43 +33,100 @@ import {
 } from './workspaceStore'
 import './workspace.css'
 
-function SplitView({
-  node,
+/**
+ * One detached element per pane id. Pane bodies render into it through a
+ * portal, and the slot in the split tree only adopts it. Closing, splitting,
+ * or moving a sibling reshapes the tree (a split collapses, a pane changes
+ * depth), but the body's React parent never changes, so it keeps its state:
+ * the chat draft, an open Worker pane, the Worker dock, terminals (#325).
+ */
+type PaneHosts = {
+  get(paneId: string): HTMLElement
+  prune(liveIds: ReadonlySet<string>): void
+}
+
+function createPaneHosts(): PaneHosts {
+  const hosts = new Map<string, HTMLElement>()
+  return {
+    get(paneId) {
+      let host = hosts.get(paneId)
+      if (!host) {
+        host = document.createElement('div')
+        host.className = 'workspace-slot-host'
+        // Portal content does not bubble React events through the slot, so focus on press here.
+        host.addEventListener('pointerdown', () => focusPane(paneId))
+        hosts.set(paneId, host)
+      }
+      return host
+    },
+    prune(liveIds) {
+      for (const [paneId, host] of hosts) {
+        if (liveIds.has(paneId)) continue
+        host.remove()
+        hosts.delete(paneId)
+      }
+    },
+  }
+}
+
+function PaneSlot({
+  pane,
+  hosts,
   focusedPaneId,
   maximizedPaneId,
-  pointerPassthrough,
-  onOpenConnection,
+}: {
+  pane: PaneNode
+  hosts: PaneHosts
+  focusedPaneId: string
+  maximizedPaneId: string | null
+}): ReactNode {
+  const slot = useRef<HTMLDivElement>(null)
+  const maximized = maximizedPaneId === pane.id
+  const concealed = Boolean(maximizedPaneId) && !maximized
+
+  useLayoutEffect(() => {
+    const element = slot.current
+    if (!element) return
+    const host = hosts.get(pane.id)
+    if (host.parentElement !== element) element.appendChild(host)
+    return () => {
+      if (host.parentElement === element) element.removeChild(host)
+    }
+  }, [hosts, pane.id])
+
+  return (
+    <div
+      ref={slot}
+      className="workspace-slot"
+      data-pane-id={pane.id}
+      data-focused={pane.id === focusedPaneId || undefined}
+      data-maximized={maximized || undefined}
+      data-concealed={concealed || undefined}
+    />
+  )
+}
+
+function SplitView({
+  node,
+  hosts,
+  focusedPaneId,
+  maximizedPaneId,
   onDragChange,
 }: {
   node: LayoutNode
+  hosts: PaneHosts
   focusedPaneId: string
   maximizedPaneId: string | null
-  pointerPassthrough: boolean
-  onOpenConnection(): void
   onDragChange: (dragging: boolean) => void
 }): ReactNode {
   if (isPane(node)) {
-    const maximized = maximizedPaneId === node.id
-    const concealed = Boolean(maximizedPaneId) && !maximized
     return (
-      <div
-        className="workspace-slot"
-        data-pane-id={node.id}
-        data-focused={node.id === focusedPaneId || undefined}
-        data-maximized={maximized || undefined}
-        data-concealed={concealed || undefined}
-        onPointerDown={() => focusPane(node.id)}
-      >
-        <PaneBody
-          key={node.id}
-          pane={node}
-          focused={node.id === focusedPaneId}
-          maximized={maximized}
-          concealed={concealed}
-          pointerPassthrough={pointerPassthrough}
-          onOpenConnection={onOpenConnection}
-        />
-      </div>
+      <PaneSlot
+        pane={node}
+        hosts={hosts}
+        focusedPaneId={focusedPaneId}
+        maximizedPaneId={maximizedPaneId}
+      />
     )
   }
 
@@ -77,10 +143,9 @@ function SplitView({
       <div key={child.id} className="workspace-split-child">
         <SplitView
           node={child}
+          hosts={hosts}
           focusedPaneId={focusedPaneId}
           maximizedPaneId={maximizedPaneId}
-          pointerPassthrough={pointerPassthrough}
-          onOpenConnection={onOpenConnection}
           onDragChange={onDragChange}
         />
       </div>,
@@ -137,6 +202,11 @@ export function Workspace({ onOpenConnection }: { onOpenConnection(): void }) {
   const panes = useMemo(() => listPanes(workspace.tree), [workspace.tree])
   const chatRestoreDone = useRef(false)
   const keyshortcuts = useWorkspaceKeyboard()
+  const [hosts] = useState(createPaneHosts)
+
+  useEffect(() => {
+    hosts.prune(new Set(panes.map((pane) => pane.id)))
+  }, [hosts, panes])
 
   useEffect(() => {
     const onMeasurePanes = (event: Event) => {
@@ -219,12 +289,26 @@ export function Workspace({ onOpenConnection }: { onOpenConnection(): void }) {
       )}
       <SplitView
         node={layoutNode}
+        hosts={hosts}
         focusedPaneId={workspace.focusedPaneId}
         maximizedPaneId={workspace.maximizedPaneId}
-        pointerPassthrough={resizing}
-        onOpenConnection={onOpenConnection}
         onDragChange={setResizing}
       />
+      {panes.map((pane) => {
+        const maximized = workspace.maximizedPaneId === pane.id
+        return createPortal(
+          <PaneBody
+            pane={pane}
+            focused={pane.id === workspace.focusedPaneId}
+            maximized={maximized}
+            concealed={Boolean(workspace.maximizedPaneId) && !maximized}
+            pointerPassthrough={resizing}
+            onOpenConnection={onOpenConnection}
+          />,
+          hosts.get(pane.id),
+          pane.id,
+        )
+      })}
       {window.maru?.runs ? <RunLaunchHost /> : null}
     </div>
   )
