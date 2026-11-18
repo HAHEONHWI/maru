@@ -56,6 +56,25 @@ describe('shell layout CSS contracts', () => {
     )
   })
 
+  it('keeps message focus rings keyboard-only and subtle, never a full-block accent box', () => {
+    const squashed = squash(panelCss)
+
+    // Global accent :focus-visible must not be the only rule for .message — that
+    // paints a bright blue rectangle around the whole bot reply while it streams.
+    const messageFocus = blockBody(panelCss, '.message:focus')
+    expect(hasDecl(messageFocus, 'outline', 'none')).toBe(true)
+
+    const messageFocusVisible = blockBody(panelCss, '.message:focus-visible')
+    expect(hasDecl(messageFocusVisible, 'outline', 'var(--hairline) solid var(--border-focus)')).toBe(
+      true,
+    )
+    expect(squashed).not.toMatch(
+      /\.message:focus-visible\s*\{\s*outline:\s*var\(--focus-ring-width\)\s+solid\s+var\(--accent-line\)/,
+    )
+    // data-active is the roving tab stop only; no outline rule may key off it alone.
+    expect(squashed).not.toMatch(/\.message\[data-active\]\s*\{[^}]*outline:/)
+  })
+
   it('shows a subtle pane focus ring only when the workspace has two or more panes', () => {
     const squashed = squash(workspaceCss)
 
