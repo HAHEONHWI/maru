@@ -403,7 +403,7 @@ export function WorkspacesSettings() {
             role="status"
             data-ok={status.kind === 'invalid' ? 'false' : undefined}
           >
-            {status.kind === 'saved' && 'Saved. Open terminals reconnect from the Runs tab.'}
+            {status.kind === 'saved' && 'Saved. Open terminals reconnect from the Workers tab.'}
             {status.kind === 'invalid' && status.reason}
             {status.kind === 'editing' &&
               status.fromEnv.length > 0 &&
