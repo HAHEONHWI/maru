@@ -226,6 +226,27 @@ describe('applyPush', () => {
     expect(kinds(state)).not.toContain('streaming-run')
   })
 
+  it('sums unread replies per bot, leaving out routines and the open chat', () => {
+    const counted: AssistantIndex = {
+      ...index,
+      sessions: [
+        session('agent:research:main', 'research', { unread: true, unreadCount: 3 }),
+        session('agent:research:notes', 'research', { unread: true, unreadCount: 2 }),
+        session('agent:research:cron:daily', 'research', { briefing: true, unreadCount: 4 }),
+        session('agent:research:maru-old', 'research', { unread: true, unreadCount: 7 }),
+      ],
+    }
+    const counts = (state: AssistantState) =>
+      Object.fromEntries(selectAgents(state).map((a) => [a.id, a.unread]))
+    const state = reduce({ type: 'index', index: counted })
+    expect(counts(state)).toMatchObject({ research: 5 })
+    expect(selectBriefingUnread(state)).toBe(4)
+
+    const opened = applyPush(state, { type: 'select-agent', agentId: 'research' })
+    expect(counts(opened)).toMatchObject({ research: 2 })
+    expect(selectBriefingUnread(opened)).toBe(0)
+  })
+
   it('counts unread sessions per agent, ignoring briefings and the open session', () => {
     const counts = (state: AssistantState) =>
       Object.fromEntries(selectAgents(state).map((a) => [a.id, a.unread]))
@@ -283,6 +304,34 @@ describe('applyPush', () => {
       message: message('a3', 'assistant', 'One more thing', 400),
     })
     expect(kinds(later).filter((kind) => kind === 'new-divider')).toHaveLength(1)
+  })
+
+  it('places the NEW divider after the read mark the main process kept, frozen while open', () => {
+    const key = 'agent:chief:old'
+    const marked: AssistantIndex = {
+      ...index,
+      sessions: index.sessions.map((row) =>
+        row.key === key ? { ...row, unread: true, unreadCount: 1, readThrough: 250 } : row,
+      ),
+    }
+    const state = reduce(
+      { type: 'index', index: marked },
+      { type: 'select-session', sessionKey: key },
+      transcript(key, [
+        message('u1', 'user', 'draft the memo', 100),
+        message('a1', 'assistant', 'On it', 200),
+        message('a2', 'assistant', 'Done', 300),
+      ]),
+    )
+    expect(kinds(state)).toEqual(['day-stamp', 'bubble', 'bubble', 'new-divider', 'bubble'])
+
+    const read: AssistantIndex = {
+      ...marked,
+      sessions: marked.sessions.map((row) =>
+        row.key === key ? { ...row, unread: false, unreadCount: 0, readThrough: 300 } : row,
+      ),
+    }
+    expect(kinds(applyPush(state, { type: 'index', index: read }))).toContain('new-divider')
   })
 
   it('shows a sent message immediately and once after the Gateway echoes it', () => {

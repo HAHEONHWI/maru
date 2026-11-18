@@ -149,10 +149,13 @@ export function Thread({
   items,
   label,
   actions = null,
+  onFollowingChange,
 }: {
   items: ThreadItem[]
   label: string
   actions?: MessageActions | null
+  /** Called with whether the view follows the bottom, on mount and whenever that changes. */
+  onFollowingChange?(following: boolean): void
 }) {
   const scroller = useRef<HTMLDivElement>(null)
   const stickRef = useRef<StickState>(initialStick)
@@ -275,6 +278,10 @@ export function Thread({
       applyStick({ type: 'content-grew' })
     }
   }, [tail])
+
+  useEffect(() => {
+    onFollowingChange?.(stick.following)
+  }, [onFollowingChange, stick.following])
 
   useEffect(() => {
     const element = scroller.current

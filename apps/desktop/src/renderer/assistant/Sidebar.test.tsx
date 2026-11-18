@@ -81,9 +81,9 @@ const index: AssistantIndex = {
   routines: [],
 }
 
-function stubApi(): AssistantApi {
+function stubApi(current: AssistantIndex = index): AssistantApi {
   return {
-    snapshot: vi.fn(async () => ({ index, runs: [], subagents: [] })),
+    snapshot: vi.fn(async () => ({ index: current, runs: [], subagents: [] })),
     openSession: vi.fn(async () => []),
     readSession: vi.fn(async () => []),
     send: vi.fn(async () => ({ ok: true as const, runId: 'r' })),
@@ -120,6 +120,7 @@ async function renderSidebar(
     onToggleCollapsed?: () => void
     onCollapseToRail?: () => void
     onWidthChange?: (width: number) => void
+    index?: AssistantIndex
   } = {},
 ) {
   const {
@@ -129,7 +130,7 @@ async function renderSidebar(
     onCollapseToRail = () => {},
     onWidthChange = () => {},
   } = options
-  const api = stubApi()
+  const api = stubApi(options.index)
   const store = createAssistantStore(api)
   store.start()
   await vi.waitFor(() => expect(store.getState().view?.session?.key).toBe('agent:chief:main'))
@@ -191,6 +192,33 @@ describe('Sidebar roster', () => {
     window.localStorage.clear()
     resetPinnedAgentsCache()
     resetHiddenAgentsCache()
+  })
+
+  it('badges each bot with the unread replies across its chats', async () => {
+    const counted: AssistantIndex = {
+      ...index,
+      sessions: [
+        ...index.sessions.map((row) =>
+          row.agentId === 'research' ? { ...row, unread: true, unreadCount: 3 } : row,
+        ),
+        {
+          key: 'agent:research:notes',
+          agentId: 'research',
+          title: 'Notes',
+          preview: '',
+          updatedAt: 4,
+          unread: true,
+          unreadCount: 2,
+          readThrough: null,
+          running: false,
+          briefing: false,
+        },
+      ],
+    }
+    await renderSidebar({ index: counted })
+    const research = screen.getByRole('button', { name: /Research/ })
+    expect(research.getAttribute('aria-label')).toMatch(/, 5 unread$/)
+    expect(within(research).getByText('5')).toBeTruthy()
   })
 
   it('lists bots without a Recent section and opens the main conversation', async () => {

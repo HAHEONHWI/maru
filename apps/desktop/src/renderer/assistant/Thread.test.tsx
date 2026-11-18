@@ -191,3 +191,45 @@ describe('Thread stick-to-bottom', () => {
     expect(screen.queryByRole('button', { name: /Jump to latest/i })).toBeNull()
   })
 })
+
+describe('Thread following report', () => {
+  function renderReporting(items: ThreadItem[]) {
+    const reports: boolean[] = []
+    render(
+      <AssistantContext.Provider value={stubEnvironment()}>
+        <UiProvider container={null}>
+          <Thread
+            items={items}
+            label="Conversation"
+            onFollowingChange={(following) => reports.push(following)}
+          />
+        </UiProvider>
+      </AssistantContext.Provider>,
+    )
+    return { reports, box: scrollerBox() }
+  }
+
+  it('reports following at the bottom, paused on scroll away, and following again back at the bottom', () => {
+    const { reports, box } = renderReporting([
+      bubble('u1', 'user', 'Hello'),
+      bubble('a1', 'assistant', 'Hi'),
+    ])
+    expect(reports.at(-1)).toBe(true)
+
+    fireEvent.wheel(box, { deltaY: -40 })
+    expect(reports.at(-1)).toBe(false)
+
+    box._scrollTop = box.scrollHeight - box.clientHeight
+    fireEvent.scroll(box)
+    expect(reports.at(-1)).toBe(true)
+  })
+
+  it('reports not following when the chat opens at the NEW divider', () => {
+    const { reports } = renderReporting([
+      bubble('u1', 'user', 'Hello'),
+      { kind: 'new-divider', key: 'new' },
+      bubble('a1', 'assistant', 'Hi'),
+    ])
+    expect(reports.at(-1)).toBe(false)
+  })
+})
