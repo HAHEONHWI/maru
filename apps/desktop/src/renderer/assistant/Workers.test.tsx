@@ -203,6 +203,7 @@ function fakeWorkers(byAgent: Record<string, WorkerView[]>) {
       where: { kind: 'gateway' as const, label: 'gateway host' },
     })),
     release: vi.fn(async () => ok),
+    rerun: vi.fn(async () => ok),
   } satisfies WorkersApi
   const update = (agentId: string, workers: WorkerView[]) => {
     byAgent[agentId] = workers

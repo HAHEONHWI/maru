@@ -104,6 +104,8 @@ export interface WorkersApi {
   stop(input: WorkersStopInput): Promise<WorkersControlResult>
   takeControl(input: WorkersTakeControlInput): Promise<WorkersTakeControlResult>
   release(input: WorkersReleaseInput): Promise<WorkersControlResult>
+  /** Re-runs a CI or PR Worker through its provider adapter. */
+  rerun(input: WorkersStopInput): Promise<WorkersControlResult>
 }
 
 export type JobsApi = WorkersApi
@@ -118,6 +120,7 @@ export const WORKERS_CHANNELS = {
   stop: 'workers:stop',
   takeControl: 'workers:take-control',
   release: 'workers:release',
+  rerun: 'workers:rerun',
 } as const
 
 export const JOBS_CHANNELS = {

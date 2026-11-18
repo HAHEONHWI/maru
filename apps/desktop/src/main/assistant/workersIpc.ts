@@ -5,7 +5,12 @@ import type { AssistantService } from './service'
 
 type WorkersService = Pick<
   AssistantService,
-  'loadWorkers' | 'steerWorker' | 'stopWorker' | 'releaseWorker' | 'takeControlWorker'
+  | 'loadWorkers'
+  | 'steerWorker'
+  | 'stopWorker'
+  | 'releaseWorker'
+  | 'rerunWorker'
+  | 'takeControlWorker'
 >
 
 const WATCH_INTERVAL_MS = 3000
@@ -117,5 +122,10 @@ export function registerWorkersIpc(ipc: Pick<IpcMain, 'handle' | 'on'>, service:
   ipc.handle(WORKERS_CHANNELS.release, (_event, raw: unknown) => {
     const target = parseWorkerTarget(raw)
     return target ? service.releaseWorker(target) : { ok: false as const, error: 'Invalid release' }
+  })
+
+  ipc.handle(WORKERS_CHANNELS.rerun, (_event, raw: unknown) => {
+    const target = parseWorkerTarget(raw)
+    return target ? service.rerunWorker(target) : { ok: false as const, error: 'Invalid rerun' }
   })
 }

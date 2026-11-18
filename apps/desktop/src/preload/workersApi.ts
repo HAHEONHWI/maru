@@ -40,5 +40,6 @@ export function createWorkersApi(
     takeControl: (input: WorkersTakeControlInput) =>
       ipcRenderer.invoke(WORKERS_CHANNELS.takeControl, input),
     release: (input: WorkersReleaseInput) => ipcRenderer.invoke(WORKERS_CHANNELS.release, input),
+    rerun: (input: WorkersStopInput) => ipcRenderer.invoke(WORKERS_CHANNELS.rerun, input),
   }
 }

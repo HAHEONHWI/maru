@@ -191,6 +191,7 @@ export type AssistantService = {
   steerWorker(input: WorkersSteerInput): Promise<WorkersControlResult>
   stopWorker(input: WorkersStopInput): Promise<WorkersControlResult>
   releaseWorker(input: WorkersStopInput): Promise<WorkersControlResult>
+  rerunWorker(input: WorkersStopInput): Promise<WorkersControlResult>
   takeControlWorker(input: WorkersTakeControlInput): Promise<WorkersTakeControlResult>
   listMemoryByType(agentId: string, type: MemoryType): Promise<MemoryTypeList | { error: string }>
   readMemory(agentId: string, name: string): Promise<MemoryFile | { error: string }>
@@ -280,6 +281,19 @@ export function createAssistantService(deps: AssistantServiceDeps): AssistantSer
   let state = initialState
   let bridge: GatewayBridge | null = null
   let live: GatewayBridge | null = null
+
+  async function controlListedWorker(
+    service: Pick<AssistantService, 'loadWorkers'>,
+    input: WorkersStopInput,
+    action: 'release' | 'rerun',
+  ): Promise<WorkersControlResult> {
+    const gateway = live
+    if (!gateway) return { ok: false, error: 'Not connected to the Gateway' }
+    const worker = await findListedWorker(service, input)
+    if (!worker) return { ok: false, error: 'Worker not found.' }
+    const result = await enqueueWorkerControl(gateway, { agentId: input.agentId, worker, action })
+    return result.ok ? { ok: true } : { ok: false, error: result.error }
+  }
   let connections = 0
   let attempt = 0
   let cancelRetry: (() => void) | null = null
@@ -1048,17 +1062,11 @@ export function createAssistantService(deps: AssistantServiceDeps): AssistantSer
       })
       return result.ok ? { ok: true as const } : { ok: false as const, error: result.error }
     },
-    async releaseWorker(input) {
-      const gateway = live
-      if (!gateway) return { ok: false as const, error: 'Not connected to the Gateway' }
-      const worker = await findListedWorker(this, input)
-      if (!worker) return { ok: false as const, error: 'Worker not found.' }
-      const result = await enqueueWorkerControl(gateway, {
-        agentId: input.agentId,
-        worker,
-        action: 'release',
-      })
-      return result.ok ? { ok: true as const } : { ok: false as const, error: result.error }
+    releaseWorker(input) {
+      return controlListedWorker(this, input, 'release')
+    },
+    rerunWorker(input) {
+      return controlListedWorker(this, input, 'rerun')
     },
     async takeControlWorker(input) {
       if (!live) return { ok: false as const, error: 'Not connected to the Gateway' }
