@@ -2,7 +2,9 @@ import type { Bridge, BridgeStatus } from '@chaeyn/maru-openclaw-bridge/core'
 import { describe, expect, it } from 'vitest'
 import { MAX_ATTACHMENT_BYTES, type AssistantPush, type Message } from '../../shared/assistant'
 import { NOTIFICATION_DEFAULTS, type NotificationSettings } from '../../shared/notifications'
+import claudeCliHistory from './fixtures/claude-cli-history.json'
 import { NOTICE_GRACE_MS, NOTICE_SETTLE_MS, type ShownNotice } from './notices'
+import { parseHistory } from './parse'
 import { createAssistantService, type GatewayBridge } from './service'
 
 type EventFrame = Parameters<Parameters<Bridge['onEvent']>[0]>[0]
@@ -781,6 +783,31 @@ describe('assistant service', () => {
     expect(h.of('message').map((push) => [push.sessionKey, push.message.id])).toEqual([
       [DESK, 'u1'],
       [DESK, 'a1'],
+    ])
+  })
+
+  it('shows the same claude-cli replies live as on reload, a system-event run included', async () => {
+    const h = harness()
+    await h.connect()
+    await h.service.openSession(DESK)
+    h.pushes.length = 0
+
+    // The Gateway sends only its own rows live; it merges the imported CLI rows into
+    // history when it is read, so they never arrive as session.message.
+    const rows = claudeCliHistory as { role: string; __openclaw?: Record<string, unknown> }[]
+    for (const row of rows) {
+      const meta = row.__openclaw ?? {}
+      if (!meta.transcriptPosition) continue
+      h.bridge().frame('session.message', { sessionKey: DESK, message: row, messageId: meta.id })
+    }
+
+    const replies = (messages: Message[]) =>
+      messages.filter((message) => message.role === 'assistant').map((message) => message.text)
+    const live = replies(h.of('message').map((push) => push.message))
+    expect(live).toEqual(replies(parseHistory({ messages: rows })))
+    expect(live).toEqual([
+      'Interim note between tool calls.\n\nFinal answer of turn A.',
+      'Reply to the system event.',
     ])
   })
 
