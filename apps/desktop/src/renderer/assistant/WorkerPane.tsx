@@ -412,6 +412,7 @@ function WorkerDetailView({
         <div className="worker-pane-composer">
           <Composer
             key={worker.id}
+            draftKey={`worker:${agentId}:${worker.id}`}
             placeholder="Send follow-up to worker"
             compact
             running={stopButton !== 'hidden'}

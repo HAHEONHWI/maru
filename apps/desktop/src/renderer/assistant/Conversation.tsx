@@ -479,6 +479,7 @@ export function Conversation({ onOpenConnection }: { onOpenConnection(): void })
             <ChatComposer
               key={conversationId}
               ref={composer}
+              draftKey={`chat:${conversationId}`}
               agent={agent}
               sessionKey={view.session?.kind === 'existing' ? view.session.key : null}
               connection={state.index.connection}
