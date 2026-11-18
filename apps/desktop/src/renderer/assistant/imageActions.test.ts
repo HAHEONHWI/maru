@@ -31,15 +31,13 @@ describe('imageActions', () => {
     ).toEqual({ kind: 'http', url: 'https://example.com/shot.jpg' })
   })
 
-  it('has no open target for media:// refs', () => {
-    expect(
-      imageOpenTarget({
-        name: 'hidden.png',
-        mimeType: 'image/png',
-        size: 0,
-        ref: 'media://inbound/hidden---1.png',
-      }),
-    ).toBeNull()
+  it('opens Gateway inbound media through main and has no target for other media refs', () => {
+    const sent = { name: 'hidden.png', mimeType: 'image/png', size: 0 }
+    expect(imageOpenTarget({ ...sent, ref: 'media://inbound/hidden---1.png' })).toEqual({
+      kind: 'local',
+      path: 'media://inbound/hidden---1.png',
+    })
+    expect(imageOpenTarget({ ...sent, ref: 'media://outbound/hidden---1.png' })).toBeNull()
   })
 
   it('triggers Save as… through a temporary download anchor', () => {

@@ -67,4 +67,36 @@ describe('registerLocalFilesIpc', () => {
     await expect(reveal?.(event, 'nope')).resolves.toBe(false)
     stop()
   })
+
+  it('opens Gateway inbound media from the cache file main downloaded', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'maru-local-ipc-'))
+    dirs.push(dir)
+    const cached = join(dir, 'abc.png')
+    await writeFile(cached, 'png')
+    const openPath = vi.fn(async (_path: string) => '')
+    const gatewayMedia = vi.fn(async (ref: string) =>
+      ref.endsWith('ok.png')
+        ? { ok: true as const, path: cached }
+        : { ok: false as const, error: 'The Gateway answered 404.' },
+    )
+    const { ipc, handlers } = fakeIpc()
+    const stop = registerLocalFilesIpc({
+      ipc,
+      getWindow: () => null,
+      openPath,
+      showItemInFolder: vi.fn(),
+      gatewayMedia,
+    })
+    const event = { sender: { getType: () => 'window' } }
+    const open = handlers.get(LOCAL_FILE_CHANNELS.open)
+
+    await expect(open?.(event, 'media://inbound/ok.png')).resolves.toEqual({ ok: true })
+    expect(realpathSync(String(openPath.mock.calls[0]?.[0]))).toBe(realpathSync(cached))
+    await expect(open?.(event, 'media://inbound/gone.png')).resolves.toEqual({
+      ok: false,
+      error: 'The Gateway answered 404.',
+    })
+    expect(gatewayMedia).toHaveBeenCalledTimes(2)
+    stop()
+  })
 })

@@ -26,6 +26,18 @@ export function excerpt(text: string, max = EXCERPT_LENGTH): string {
   return `${(space > max * 0.6 ? cut.slice(0, space) : cut).trimEnd()}…`
 }
 
+const LIST_MARKER = /^\s*(?:[-*+]|\d+[.)])\s+(?:\[[ xX]\]\s+)?/
+
+/** The replied-to message as one plain line, uncut: the composer reply bar truncates by width. */
+export function replyQuote(text: string): string {
+  return markdownToPlain(text)
+    .split('\n')
+    .map((line) => line.replace(LIST_MARKER, ''))
+    .join(' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+}
+
 /**
  * Turns Markdown into readable plain text: code keeps its content, links keep their text,
  * and emphasis, headings, quotes, and table rules lose their markers.

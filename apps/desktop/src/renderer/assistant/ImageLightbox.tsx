@@ -1,5 +1,6 @@
 import * as Dialog from '@radix-ui/react-dialog'
 import { useEffect, useState } from 'react'
+import { PREVIEW_MAX_EDGE } from '../../shared/local-files'
 import type { PreviewImage } from './attachmentModel'
 import { usePortalContainer } from './context'
 import { formatBytes } from './format'
@@ -26,8 +27,25 @@ function openTargetOf(image: PreviewImage): ImageOpenTarget {
   return null
 }
 
+// Thumbnails of files main reads are 144px; ask main for a sharper rendition.
+function useLargeRendition(image: PreviewImage): PreviewImage {
+  const [src, setSrc] = useState<string | null>(null)
+  const { localPath } = image
+  useEffect(() => {
+    if (!localPath || !window.maru?.localFiles) return
+    let cancelled = false
+    void window.maru.localFiles.thumbnail(localPath, PREVIEW_MAX_EDGE).then((result) => {
+      if (!cancelled && result.ok) setSrc(result.url)
+    })
+    return () => {
+      cancelled = true
+    }
+  }, [localPath])
+  return src ? { ...image, src } : image
+}
+
 function LightboxBody({
-  image,
+  image: given,
   index,
   total,
   onIndexChange,
@@ -37,6 +55,7 @@ function LightboxBody({
   total: number
   onIndexChange(index: number): void
 }) {
+  const image = useLargeRendition(given)
   const [zoomed, setZoomed] = useState(false)
   const [broken, setBroken] = useState(false)
   const [copied, setCopied] = useState(false)

@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { isGatewayMessageId, type Message } from '../../shared/assistant'
 import {
   excerpt,
+  replyQuote,
   markdownToPlain,
   messageTargets,
   promptFor,
@@ -63,6 +64,26 @@ describe('excerpt', () => {
   it('flattens to one line and cuts at a word', () => {
     expect(excerpt('**Hello**\n\nworld')).toBe('Hello world')
     expect(excerpt('alpha beta gamma delta', 15)).toBe('alpha beta…')
+  })
+})
+
+describe('replyQuote', () => {
+  it('drops list markers and Markdown and folds the reply into one line', () => {
+    expect(replyQuote('- Installed **the plugin**\n- Restarted  the\tgateway')).toBe(
+      'Installed the plugin Restarted the gateway',
+    )
+    expect(replyQuote('1. one\n2) two\n* [x] done\n  + nested')).toBe('one two done nested')
+    expect(replyQuote('## Report\n\n> quoted\n\n```\nnpm ci\n```')).toBe('Report quoted npm ci')
+  })
+
+  it('keeps the whole text so CSS truncates it by width', () => {
+    const long = 'word '.repeat(80).trim()
+    expect(replyQuote(long)).toBe(long)
+  })
+
+  it('leaves a leading number or dash that is not a list marker', () => {
+    expect(replyQuote('2024 was busy')).toBe('2024 was busy')
+    expect(replyQuote('-5 degrees')).toBe('-5 degrees')
   })
 })
 
