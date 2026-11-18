@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import {
+  AVATAR_COLORS,
+  AVATAR_IDS,
+  avatarColor,
   defaultAvatarId,
   defaultColorSlot,
   parseAgentAppearanceMap,
@@ -17,11 +20,11 @@ describe('agent appearance', () => {
   it('resolves overrides over Gateway defaults', () => {
     expect(
       resolveAgentAppearance('main', 'Chief of Staff', {
-        avatarId: 'spects',
+        avatarId: 'square',
         colorSlot: 4,
         displayName: 'Chief',
       }),
-    ).toEqual({ avatarId: 'spects', colorSlot: 4, displayName: 'Chief' })
+    ).toEqual({ avatarId: 'square', colorSlot: 4, displayName: 'Chief' })
     expect(resolveAgentAppearance('main', 'Chief of Staff', undefined).displayName).toBe(
       'Chief of Staff',
     )
@@ -33,11 +36,37 @@ describe('agent appearance', () => {
   it('parses a valid map and rejects bad values', () => {
     expect(
       parseAgentAppearanceMap({
-        agents: { main: { avatarId: 'spects', colorSlot: 2, displayName: 'Chief' } },
+        agents: { main: { avatarId: 'square', colorSlot: 2, displayName: 'Chief' } },
       }),
-    ).toEqual({ main: { avatarId: 'spects', colorSlot: 2, displayName: 'Chief' } })
+    ).toEqual({ main: { avatarId: 'square', colorSlot: 2, displayName: 'Chief' } })
     expect(parseAgentAppearanceOverride({ avatarId: 'nope' })).toBe('unknown avatar')
     expect(parseAgentAppearanceOverride({ colorSlot: 99 })).toBe('color out of range')
     expect(parseAgentAppearanceMap({ agents: [] })).toBe('agents must be an object')
+  })
+
+  it('maps avatar ids saved before the v2 set to a current shape', () => {
+    expect(parseAgentAppearanceOverride({ avatarId: 'spects' })).toEqual({ avatarId: 'square' })
+    expect(parseAgentAppearanceOverride({ avatarId: 'flower' })).toEqual({ avatarId: 'flower' })
+    const legacyIds = ['plain', 'sprout', 'beanie', 'bow', 'antenna', 'spark', 'phones', 'lens']
+    for (const legacy of [...legacyIds, 'cone', 'leaf', 'blush', 'ribbon', 'crown', 'moon']) {
+      const parsed = parseAgentAppearanceOverride({ avatarId: legacy })
+      expect(AVATAR_IDS).toContain(typeof parsed === 'object' ? parsed.avatarId : parsed)
+    }
+    expect(parseAgentAppearanceMap({ agents: { main: { avatarId: 'moon' } } })).toEqual({
+      main: { avatarId: 'bean' },
+    })
+  })
+
+  it('offers twelve shapes and ten colours with darker eyes', () => {
+    expect(AVATAR_IDS).toHaveLength(12)
+    expect(AVATAR_COLORS).toHaveLength(10)
+    expect(avatarColor(1)).toEqual({ body: '#3B82F6', eye: '#1E3A8A' })
+    expect(avatarColor(2)).toEqual({ body: '#8B5CF6', eye: '#3F296F' })
+    expect(avatarColor(99)).toEqual(avatarColor(1))
+    for (const { body, eye } of AVATAR_COLORS) {
+      const brightness = (hex: string) =>
+        [1, 3, 5].reduce((sum, at) => sum + Number.parseInt(hex.slice(at, at + 2), 16), 0)
+      expect(brightness(eye)).toBeLessThan(brightness(body) * 0.55)
+    }
   })
 })

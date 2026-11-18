@@ -22,12 +22,12 @@ describe('agent appearance store', () => {
     const store = createAgentAppearanceStore(file)
     expect(await store.load()).toEqual({})
 
-    await store.set('main', { avatarId: 'spects', colorSlot: 3, displayName: 'Chief' })
+    await store.set('main', { avatarId: 'square', colorSlot: 3, displayName: 'Chief' })
     expect(await store.load()).toEqual({
-      main: { avatarId: 'spects', colorSlot: 3, displayName: 'Chief' },
+      main: { avatarId: 'square', colorSlot: 3, displayName: 'Chief' },
     })
     expect(JSON.parse(await readFile(file, 'utf8'))).toEqual({
-      agents: { main: { avatarId: 'spects', colorSlot: 3, displayName: 'Chief' } },
+      agents: { main: { avatarId: 'square', colorSlot: 3, displayName: 'Chief' } },
     })
     expect((await stat(file)).mode & 0o777).toBe(0o600)
 
