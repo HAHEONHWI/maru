@@ -1,7 +1,7 @@
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu'
 import * as RadioGroup from '@radix-ui/react-radio-group'
-import { lazy, Suspense, useEffect, useMemo, useState } from 'react'
-import type { WorkerTurn, WorkerView } from '@chaeyn/maru-jobs'
+import { useEffect, useId, useMemo, useState } from 'react'
+import type { WorkerView } from '@chaeyn/maru-jobs'
 import type { WorkersControlResult } from '../../shared/jobs'
 import type { SessionKey } from '../../shared/runs'
 import { requestRunControl } from '../runs/controlRequests'
@@ -13,28 +13,22 @@ import { useAssistant, useAssistantState, useNow, usePortalContainer } from './c
 import { formatDuration } from './format'
 import { Icon } from './icons'
 import { selectSessionTimeline } from './store'
-import { StatusMark } from './Subagents'
 import { Thread } from './Thread'
 import { IconButton } from './ui'
-import { stepIcon } from './work'
 import { WorkerDot, WorkerList } from './WorkerRows'
 import { workerRunKey } from './workerRun'
-import {
-  pickWorkerView,
-  setWorkerViewMode,
-  useWorkerViewMode,
-  type WorkerViewMode,
-} from './workerViewMode'
+import { workerTimeline } from './workerTimeline'
+import { setWorkerViewMode, useWorkerViewMode, type WorkerViewMode } from './workerViewMode'
 import {
   isLiveWorker,
   workerElapsedMs,
   workerEngineLabel,
   workerSessionKey,
+  workerSections,
   workerStatusLabel,
+  type WorkerSections,
 } from './workerView'
 import './workers.css'
-
-const Markdown = lazy(() => import('./Markdown').then((mod) => ({ default: mod.Markdown })))
 
 const WORKED: Record<WorkerView['status'], string> = {
   queued: 'Working for',
@@ -220,61 +214,10 @@ function RecordTranscript({ worker, now }: { worker: WorkerView; now: number }) 
   )
 }
 
-function TurnRow({ turn, live }: { turn: WorkerTurn; live: boolean }) {
-  if (turn.kind === 'tool') {
-    return (
-      <ul className="step-list worker-steps">
-        <li className="step" data-status={turn.status ?? (live ? 'running' : 'done')}>
-          <div className="step-row">
-            <Icon name={stepIcon(turn.tool.toLowerCase())} size={14} />
-            <span className="step-title">{turn.title}</span>
-            <StatusMark status={turn.status ?? (live ? 'running' : 'done')} />
-          </div>
-        </li>
-      </ul>
-    )
-  }
-  return (
-    <div className="message" data-role={turn.kind}>
-      <div className="bubble">
-        {turn.kind === 'user' ? (
-          <p className="plain-text">{turn.text}</p>
-        ) : (
-          <Suspense fallback={<p className="plain-text">{turn.text}</p>}>
-            <Markdown text={turn.text} />
-          </Suspense>
-        )}
-      </div>
-    </div>
-  )
-}
-
-/** A terminal Worker's conversation as its agent recorded it: prompts, replies, tool calls. */
-function TurnTranscript({
-  worker,
-  turns,
-  now,
-}: {
-  worker: WorkerView
-  turns: readonly WorkerTurn[]
-  now: number
-}) {
-  const live = isLiveWorker(worker)
-  return (
-    <div
-      className="thread worker-transcript"
-      role="log"
-      aria-label={`${worker.title} conversation`}
-    >
-      {turns[0]?.kind === 'user' ? null : (
-        <TurnRow turn={{ kind: 'user', text: worker.instruction ?? worker.title }} live={live} />
-      )}
-      {turns.map((turn, index) => (
-        <TurnRow key={index} turn={turn} live={live} />
-      ))}
-      <p className="worker-transcript-worked">{workedLine(worker, now)}</p>
-    </div>
-  )
+/** A terminal Worker's recorded conversation, laid out as the bot's own turn. */
+function TurnTranscript({ worker }: { worker: WorkerView }) {
+  const items = useMemo(() => workerTimeline(worker), [worker])
+  return <Thread items={items} label={`${worker.title} conversation`} />
 }
 
 const VIEW_LABELS: Record<WorkerViewMode, string> = {
@@ -282,13 +225,15 @@ const VIEW_LABELS: Record<WorkerViewMode, string> = {
   terminal: 'Terminal',
 }
 
-/** Conversation or Terminal for a Worker that runs in tmux; a view it lacks is disabled. */
+/** Conversation or Terminal for a Worker that runs in tmux; Terminal needs a Maru run for it. */
 function ViewToggle({
   view,
-  available,
+  terminal,
+  hintId,
 }: {
   view: WorkerViewMode
-  available: Readonly<Record<WorkerViewMode, boolean>>
+  terminal: boolean
+  hintId: string | undefined
 }) {
   return (
     <RadioGroup.Root
@@ -300,12 +245,32 @@ function ViewToggle({
         if (value === 'conversation' || value === 'terminal') setWorkerViewMode(value)
       }}
     >
-      {(['conversation', 'terminal'] as const).map((mode) => (
-        <RadioGroup.Item key={mode} value={mode} className="segment" disabled={!available[mode]}>
-          {VIEW_LABELS[mode]}
-        </RadioGroup.Item>
-      ))}
+      {(['conversation', 'terminal'] as const).map((mode) => {
+        const disabled = mode === 'terminal' && !terminal
+        return (
+          <RadioGroup.Item
+            key={mode}
+            value={mode}
+            className="segment"
+            disabled={disabled}
+            aria-describedby={disabled ? hintId : undefined}
+          >
+            {VIEW_LABELS[mode]}
+          </RadioGroup.Item>
+        )
+      })}
     </RadioGroup.Root>
+  )
+}
+
+/** Why Terminal is off: Maru reaches a Worker's tmux only through a Workspaces location. */
+function TerminalHint({ worker, id }: { worker: WorkerView; id: string }) {
+  if (!worker.attach) return null
+  return (
+    <p className="worker-pane-hint" id={id}>
+      Add {worker.where.label} as a location in Settings → Workspaces to watch this terminal, or run{' '}
+      <code>tmux attach -t {worker.attach.target}</code> there.
+    </p>
   )
 }
 
@@ -366,11 +331,9 @@ function WorkerDetailView({
   const [notice, setNotice] = useState<Notice | null>(null)
   const preferred = useWorkerViewMode()
   const sessionKey = workerSessionKey(worker)
-  const available = {
-    conversation: !worker.attach || Boolean(worker.transcript?.length),
-    terminal: runKey !== null,
-  }
-  const view = worker.attach ? pickWorkerView(preferred, available) : 'conversation'
+  const hintId = useId()
+  const terminal = runKey !== null
+  const view = worker.attach && terminal ? preferred : 'conversation'
   return (
     <>
       <header className="worker-pane-bar">
@@ -383,7 +346,9 @@ function WorkerDetailView({
         />
         <WorkerDot worker={worker} />
         <h2 className="worker-pane-name">{worker.title}</h2>
-        {worker.attach ? <ViewToggle view={view} available={available} /> : null}
+        {worker.attach ? (
+          <ViewToggle view={view} terminal={terminal} hintId={terminal ? undefined : hintId} />
+        ) : null}
         <span className="worker-pane-state">
           {workerStatusLabel(worker)} · {workerEngineLabel(worker)}
         </span>
@@ -401,11 +366,12 @@ function WorkerDetailView({
         ) : sessionKey ? (
           <SessionTranscript worker={worker} sessionKey={sessionKey} now={now} />
         ) : worker.transcript?.length ? (
-          <TurnTranscript worker={worker} turns={worker.transcript} now={now} />
+          <TurnTranscript worker={worker} />
         ) : (
           <RecordTranscript worker={worker} now={now} />
         )}
       </div>
+      {worker.attach && !terminal ? <TerminalHint worker={worker} id={hintId} /> : null}
       {notice ? (
         <p className="worker-pane-message" data-tone={notice.tone} role="status">
           {notice.text}
@@ -433,6 +399,39 @@ function WorkerDetailView({
   )
 }
 
+const SECTION_TITLES: Record<keyof WorkerSections, string> = {
+  running: 'Running',
+  finished: 'Finished',
+}
+
+/** Running Workers on top, then the last three days of finished ones; an empty section is hidden. */
+function WorkerSectionList({
+  agentId,
+  workers,
+}: {
+  agentId: string
+  workers: readonly WorkerView[]
+}) {
+  const now = useNow(true, 60_000)
+  const sections = workerSections(workers, now)
+  const shown = (['running', 'finished'] as const).filter((key) => sections[key].length > 0)
+  if (shown.length === 0) {
+    return <p className="worker-pane-empty">Workers this bot starts show up here.</p>
+  }
+  return shown.map((key) => (
+    <section key={key} className="worker-section" aria-labelledby={`worker-section-${key}`}>
+      <h3 id={`worker-section-${key}`} className="worker-section-title">
+        {SECTION_TITLES[key]}
+      </h3>
+      <WorkerList
+        agentId={agentId}
+        workers={sections[key]}
+        label={`${SECTION_TITLES[key]} Workers`}
+      />
+    </section>
+  ))
+}
+
 /**
  * The bot's Workers in the conversation's second column: the list, or one
  * Worker's own conversation with a follow-up composer. One header row.
@@ -458,11 +457,7 @@ export function WorkerPane({
             <CloseButton />
           </header>
           <div className="worker-pane-scroll">
-            {workers.length > 0 ? (
-              <WorkerList agentId={agentId} workers={workers} label="Workers for this bot" />
-            ) : (
-              <p className="worker-pane-empty">Workers this bot starts show up here.</p>
-            )}
+            <WorkerSectionList agentId={agentId} workers={workers} />
           </div>
         </>
       )}

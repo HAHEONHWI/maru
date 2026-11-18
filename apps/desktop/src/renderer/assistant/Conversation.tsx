@@ -23,7 +23,6 @@ import { PAIRING_TITLE, scopeUpgradeSummary, statusSummary } from './connection'
 import { ProblemDetail } from './ProblemDetail'
 import { useAssistant, useAssistantState, useNow } from './context'
 import { Icon } from './icons'
-import { jobFinishedEvents } from './jobEvents'
 import { BotComputerPreview, BotComputerTakeover } from './BotComputer'
 import {
   botComputerSlot,
@@ -33,7 +32,8 @@ import {
   useBotComputerStore,
 } from './botComputerModel'
 import { WorkerPane } from './WorkerPane'
-import { chatWorkers, placeWorkerGroups } from './workerView'
+import { chatWorkers, placeWorkerGroups, settleWorker } from './workerView'
+import { useRuns } from '../runs/useRuns'
 import { MessageQueue } from './MessageQueue'
 import { messageQueueStore } from './messageQueueModel'
 import type { MessageActions } from './thread-context'
@@ -245,7 +245,11 @@ export function Conversation({ onOpenConnection }: { onOpenConnection(): void })
   const suppressAutoDispatch = useRef(new Set<string>())
   const agentId = agent?.id ?? null
   const jobsSnapshot = useJobs(agentId, openKey)
-  const workers = useMemo(() => jobsSnapshot?.workers ?? [], [jobsSnapshot])
+  const { listing: runsListing } = useRuns()
+  const workers = useMemo(
+    () => (jobsSnapshot?.workers ?? []).map((worker) => settleWorker(worker, runsListing)),
+    [jobsSnapshot, runsListing],
+  )
   const items = useMemo(() => {
     const timeline = selectTimeline(state, now)
     return agentId ? placeWorkerGroups(timeline, workers, agentId) : timeline
@@ -287,20 +291,13 @@ export function Conversation({ onOpenConnection }: { onOpenConnection(): void })
   }, [openKey, running, store])
 
   useEffect(() => {
-    if (jobsSnapshot) botComputerStore.reportWorkers(jobsSnapshot.agentId, jobsSnapshot.workers)
-  }, [jobsSnapshot])
+    if (jobsSnapshot) botComputerStore.reportWorkers(jobsSnapshot.agentId, workers)
+  }, [jobsSnapshot, workers])
 
   useEffect(() => {
     if (!agentId) return
     return () => botComputerStore.leave(agentId)
   }, [agentId])
-
-  useEffect(() => {
-    if (!jobsSnapshot) return
-    const events = jobFinishedEvents(jobsSnapshot.agentId, jobsSnapshot.workers)
-    if (events.length === 0) return
-    store.dispatch({ type: 'local-events', events })
-  }, [jobsSnapshot, store])
 
   const actions = useMemo<MessageActions | null>(() => {
     if (!openKey) return null

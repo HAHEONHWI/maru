@@ -9,6 +9,7 @@ import { botComputerStore } from './botComputerModel'
 import { useEffect } from 'react'
 import type { LocatedRun, LocationId, RunControl, SessionKey } from '../../shared/runs'
 import { onRunControlRequest } from '../runs/controlRequests'
+import { refreshRuns } from '../runs/useRuns'
 import { setWorkerViewMode } from './workerViewMode'
 
 const terminalControl = vi.fn<(key: SessionKey, control: RunControl) => void>()
@@ -234,11 +235,8 @@ function fakeWorkers(byAgent: Record<string, WorkerView[]>) {
   return { api, watches, update, snapshot }
 }
 
-async function renderApp() {
-  const workers = fakeWorkers({
-    chief: [fixWorker, researchWorker, heartbeat],
-    writer: [draftWorker],
-  })
+async function renderApp(chief: WorkerView[] = [fixWorker, researchWorker, heartbeat]) {
+  const workers = fakeWorkers({ chief, writer: [draftWorker] })
   const api = stubApi()
   render(
     <AssistantApp
@@ -282,6 +280,61 @@ describe('Workers in the chat', () => {
     workers.update('chief', [{ ...fixWorker, status: 'done' }, researchWorker, heartbeat])
     expect(within(conversation).getByText('Ran 2 Workers')).toBeTruthy()
   })
+
+  it('shows Workers finishing together only in their own group, with no rows of their own', async () => {
+    const eight = Array.from({ length: 8 }, (_, index) =>
+      worker(`batch-${index}`, { title: `Batch ${index}`, agentId: 'chief' }),
+    )
+    const { conversation, workers } = await renderApp(eight)
+    expect(within(conversation).getByText('Running 8 Workers')).toBeTruthy()
+
+    workers.update(
+      'chief',
+      eight.map((each) => ({ ...each, status: 'done' as const })),
+    )
+    await act(async () => undefined)
+    expect(
+      within(conversation).getAllByText(/Workers?$/, { selector: '.worker-group-title' }),
+    ).toHaveLength(1)
+    expect(within(conversation).getByText('Ran 8 Workers')).toBeTruthy()
+    expect(within(conversation).queryByText(/Worker (finished|failed|cancelled)/)).toBeNull()
+    expect(conversation.querySelectorAll('.system-event')).toHaveLength(0)
+  })
+
+  it('adds nothing to the current turn when a Worker from an earlier turn is reconciled', async () => {
+    const earlier = worker('old', { title: 'Old sweep', agentId: 'chief', startedAt: iso(590_000) })
+    const workers = fakeWorkers({ chief: [earlier] })
+    const api = stubApi()
+    api.openSession.mockImplementation(async () => [
+      message('c0', 'user', 'Sweep the old branches.', 600_000),
+      message('c0r', 'assistant', 'Sweeping.', 595_000),
+      message('c1', 'user', 'Now fix the login test.', 60_000),
+      message('c2', 'assistant', 'On it.', 58_000),
+    ])
+    render(
+      <AssistantApp
+        api={api}
+        platform="linux"
+        versions={null}
+        hasApprovals={false}
+        connection={null}
+        workers={workers.api}
+      />,
+    )
+    const conversation = await screen.findByRole('log', { name: 'Conversation' })
+    const reply = await within(conversation).findByText('On it.')
+    workers.update('chief', [{ ...earlier, status: 'done' }])
+    await act(async () => undefined)
+
+    const group = within(conversation).getByText('Ran 1 Worker')
+    const currentAsk = within(conversation).getByText('Now fix the login test.')
+    expect(
+      group.compareDocumentPosition(currentAsk) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy()
+    expect(conversation.querySelectorAll('.worker-group')).toHaveLength(1)
+    expect(conversation.querySelectorAll('.system-event')).toHaveLength(0)
+    expect(reply.closest('.thread')?.textContent).not.toMatch(/Worker (finished|failed)/)
+  })
 })
 
 describe('Workers pane', () => {
@@ -297,12 +350,14 @@ describe('Workers pane', () => {
 
     fireEvent.click(within(opened).getByRole('button', { name: 'Back to Workers' }))
     expect(within(pane()).getByRole('heading', { name: 'Workers' })).toBeTruthy()
-    const list = within(pane()).getByRole('list', { name: 'Workers for this bot' })
-    expect(
-      within(list)
+    expect(within(pane()).getByRole('heading', { name: 'Running' })).toBeTruthy()
+    expect(within(pane()).getByRole('heading', { name: 'Finished' })).toBeTruthy()
+    const titles = (name: string) =>
+      within(within(pane()).getByRole('list', { name }))
         .getAllByRole('button')
-        .map((row) => row.textContent?.split('·')[0]),
-    ).toEqual([expect.stringMatching(/^Research/), expect.stringMatching(/^Fix login test/)])
+        .map((row) => row.textContent?.split('·')[0])
+    expect(titles('Running Workers')).toEqual([expect.stringMatching(/^Fix login test/)])
+    expect(titles('Finished Workers')).toEqual([expect.stringMatching(/^Research/)])
   })
 
   it("reads a subagent Worker's conversation from its session", async () => {
@@ -399,12 +454,13 @@ describe('A terminal Worker in the Workers pane', () => {
   })
   const liveRuns = [located('other'), located('fix')]
 
-  afterEach(() => {
+  afterEach(async () => {
+    await withRuns([])
     Reflect.deleteProperty(window, 'maru')
   })
 
   /** Call after the app starts: only the runs bridge is needed, and the app reads the rest at start. */
-  function withRuns(runs: readonly LocatedRun[]) {
+  async function withRuns(runs: readonly LocatedRun[]) {
     Object.assign(window, {
       maru: {
         runs: {
@@ -417,6 +473,10 @@ describe('A terminal Worker in the Workers pane', () => {
         },
       },
     })
+    await act(async () => {
+      refreshRuns()
+      await Promise.resolve()
+    })
   }
 
   const menu = async (opened: HTMLElement) => {
@@ -426,22 +486,27 @@ describe('A terminal Worker in the Workers pane', () => {
     await act(async () => undefined)
   }
 
-  it('shows the live terminal when the agent left no conversation, and Take control and Release switch it', async () => {
+  const terminalTab = (opened: HTMLElement) =>
+    waitFor(() => {
+      const radio = within(opened).getByRole('radio', { name: 'Terminal' })
+      expect(radio).toHaveProperty('disabled', false)
+      return radio
+    })
+
+  it('opens on the record view, and Take control and Release switch to the live terminal', async () => {
     const { workers, conversation } = await renderApp()
-    withRuns(liveRuns)
+    await withRuns(liveRuns)
     const opened = await openWorker(conversation, /Fix login test/)
 
-    const terminal = await within(opened).findByRole('region', {
-      name: 'Terminal for Fix login test',
-    })
-    expect(terminal.dataset.session).toBe(key)
-    expect(
-      within(opened).getByRole('radio', { name: 'Terminal' }).getAttribute('aria-checked'),
-    ).toBe('true')
     expect(within(opened).getByRole('radio', { name: 'Conversation' })).toHaveProperty(
       'disabled',
-      true,
+      false,
     )
+    const log = within(opened).getByRole('log', { name: 'Fix login test conversation' })
+    expect(within(log).getByText(/all 12 tests pass/)).toBeTruthy()
+    fireEvent.click(await terminalTab(opened))
+    const terminal = within(opened).getByRole('region', { name: 'Terminal for Fix login test' })
+    expect(terminal.dataset.session).toBe(key)
     expect(within(opened).getByText('Running · Claude Code')).toBeTruthy()
     expect(within(opened).getByRole('textbox', { name: 'Send follow-up to worker' })).toBeTruthy()
 
@@ -458,24 +523,20 @@ describe('A terminal Worker in the Workers pane', () => {
     expect(terminalControl).toHaveBeenLastCalledWith(key, 'watching')
   })
 
-  it("opens on the agent's own conversation and remembers a switch to Terminal", async () => {
+  it("shows the agent's own conversation as the bot's turn and remembers a switch to Terminal", async () => {
     const { workers, conversation } = await renderApp()
-    withRuns(liveRuns)
+    await withRuns(liveRuns)
     workers.update('chief', [fixTranscript, researchWorker, heartbeat])
     const opened = await openWorker(conversation, /Fix login test/)
 
     const log = within(opened).getByRole('log', { name: 'Fix login test conversation' })
     expect(within(log).getByText('Fix the flaky login test.')).toBeTruthy()
-    expect(within(log).getByText('Bash Run tests')).toBeTruthy()
     expect(await within(log).findByText('Found the race; all 12 tests pass now.')).toBeTruthy()
-    expect(within(log).getByText(/^Working for /)).toBeTruthy()
+    expect(within(log).queryByText('Thinking…')).toBeNull()
+    fireEvent.click(within(log).getByRole('button', { name: 'Worked' }))
+    expect(within(log).getByText('Bash Run tests')).toBeTruthy()
 
-    const terminalTab = await waitFor(() => {
-      const radio = within(opened).getByRole('radio', { name: 'Terminal' })
-      expect(radio).toHaveProperty('disabled', false)
-      return radio
-    })
-    fireEvent.click(terminalTab)
+    fireEvent.click(await terminalTab(opened))
     expect(within(opened).getByRole('region', { name: 'Terminal for Fix login test' })).toBeTruthy()
     expect(localStorage.getItem('maru.worker.view.v1')).toBe('terminal')
 
@@ -484,13 +545,41 @@ describe('A terminal Worker in the Workers pane', () => {
     expect(within(pane()).getByRole('region', { name: 'Terminal for Fix login test' })).toBeTruthy()
   })
 
-  it('keeps the recorded conversation when no Workspaces location has the run', async () => {
+  it('shows Thinking… while the live Worker is still at work', async () => {
+    const { workers, conversation } = await renderApp()
+    await withRuns(liveRuns)
+    workers.update('chief', [
+      { ...fixWorker, transcript: [{ kind: 'tool', tool: 'Bash', title: 'Bash npm test' }] },
+    ])
+    const opened = await openWorker(conversation, /Fix login test/)
+    const log = within(opened).getByRole('log', { name: 'Fix login test conversation' })
+    expect(within(log).getByText('Thinking…')).toBeTruthy()
+    expect(within(log).getByTestId('work-live-step').textContent).toContain('Bash npm test')
+  })
+
+  it('explains how to watch the terminal when no Workspaces location has the run', async () => {
+    setWorkerViewMode('terminal')
     const { conversation } = await renderApp()
-    withRuns([located('other')])
+    await withRuns([located('other')])
     const opened = await openWorker(conversation, /Fix login test/)
     const log = await within(opened).findByRole('log', { name: 'Fix login test conversation' })
     expect(within(log).getByText(/all 12 tests pass/)).toBeTruthy()
-    expect(within(opened).getByRole('radio', { name: 'Terminal' })).toHaveProperty('disabled', true)
+
+    const tab = within(opened).getByRole('radio', { name: 'Terminal' })
+    expect(tab).toHaveProperty('disabled', true)
+    const hint = document.getElementById(tab.getAttribute('aria-describedby') ?? '')
+    expect(hint?.textContent).toBe(
+      'Add gateway host as a location in Settings → Workspaces to watch this terminal, or run tmux attach -t maru-jobs:fix there.',
+    )
+    expect(opened.contains(hint)).toBe(true)
+  })
+
+  it('treats a Worker as finished once its run has no tmux window, whatever its record says', async () => {
+    const { conversation } = await renderApp()
+    await withRuns([{ ...located('fix'), live: false, state: 'stopped' }])
+    await waitFor(() => expect(within(conversation).getByText('Ran 2 Workers')).toBeTruthy())
+    const opened = await openWorker(conversation, /Fix login test/)
+    expect(within(opened).getByText('Done · Claude Code')).toBeTruthy()
   })
 })
 
