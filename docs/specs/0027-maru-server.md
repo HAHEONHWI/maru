@@ -209,7 +209,7 @@ interface Provider {
 ```
 
 - The three HTTP formats cover `anthropic` (`messages`), `openai` (`responses`), and `google`, `xai`, `openrouter`, and `openai-compatible` (`chat-completions`). Phase 0 confirms each provider against its own documentation.
-- **Wire findings (phase 0, task 0.6).** These were checked against each provider's documentation on 2026-11-19. They were not yet checked against live accounts: the script in `packages/server/proofs/wire/` does that when `MARU_WIRE_PROOF=1` and a key are set. The synthetic fixtures beside it record each shape and say whether it is documented, reported by the community, or assumed.
+- **Wire findings (phase 0, task 0.6).** These were checked against each provider's documentation on 2026-11-19. They were not yet checked against live accounts: the script in `apps/server/proofs/wire/` does that when `MARU_WIRE_PROOF=1` and a key are set. The synthetic fixtures beside it record each shape and say whether it is documented, reported by the community, or assumed.
   - **One reducer per wire is enough.** A streamed text-then-tool-call turn reduces to the same `Turn` on all three wires. Stop reasons, usage, and errors differ only in field names.
   - **Tool call ids.** The ids differ per wire. On `messages`, the id is `tool_use.id` and the result goes back as a `tool_result` block. On `responses`, there are two ids: argument deltas carry the item id `fc_…`, and the result must use `call_id` (`call_…`).
   - **How tool arguments arrive.** On `messages`, they arrive as `input_json_delta` pieces; the first piece may be empty, and an empty total means `{}`. On `chat-completions`, they arrive in pieces keyed by `index`. xAI documents that it sends the whole call in one chunk. Gemini's chunk shape is not documented, so the reducer also accepts a call with no `index`.
@@ -444,7 +444,7 @@ The phase 0 migration creates the §3.2 tables phases 0 and 1 write: `bots`, `co
 
 Not used: a web framework, an ORM, a job queue, a cron library, a message broker, a plugin system, containers.
 
-Code layout: `packages/protocol` (types and validators shared by server and clients), `packages/runner`, `packages/server` (the daemon, the loop, the provider adapters, and the CLI), and `packages/maru-jobs` reduced to the Worker types.
+Code layout: `packages/protocol` (types and validators shared by server and clients), `packages/runner`, `apps/server` (the daemon, the loop, the provider adapters, and the CLI; a deployable app installed as a service, so it sits under `apps/` beside `apps/desktop`, while `packages/` holds libraries), and `packages/maru-jobs` reduced to the Worker types.
 
 ### 2.12 Work placement
 
@@ -585,7 +585,7 @@ Order (decided, §8 Q3): phases 0 and 1 start now, beside M2 bug fixes. Nothing 
 
 | Phase | Scope | Exit criteria | Code deleted |
 | --- | --- | --- | --- |
-| **0. Skeleton and proofs** | `packages/protocol`, `packages/server` with `maru serve`, `status`, `doctor`, `device pair`, `service install`; SQLite schema; the sealed store; `hello`, resume by `seq`, `bot.list`; desktop setting to add a Maru Server connection (off by default). Two short proofs: one streamed tool-calling turn on each HTTP wire format, and Claude Code and Codex as `agent` accounts over ACP, with their own tools off and Maru's tools over MCP | A paired desktop shows "connected" to a Maru Server on another machine through the tunnel; resume after a dropped connection loses no events (test); the storage choice in §2.11 confirmed; the ACP proof passes for both CLIs or names the fallback for the one that fails, and each vendor's current terms page is recorded (§8 Q1) | None |
+| **0. Skeleton and proofs** | `packages/protocol`, `apps/server` with `maru serve`, `status`, `doctor`, `device pair`, `service install`; SQLite schema; the sealed store; `hello`, resume by `seq`, `bot.list`; desktop setting to add a Maru Server connection (off by default). Two short proofs: one streamed tool-calling turn on each HTTP wire format, and Claude Code and Codex as `agent` accounts over ACP, with their own tools off and Maru's tools over MCP | A paired desktop shows "connected" to a Maru Server on another machine through the tunnel; resume after a dropped connection loses no events (test); the storage choice in §2.11 confirmed; the ACP proof passes for both CLIs or names the fallback for the one that fails, and each vendor's current terms page is recorded (§8 Q1) | None |
 | **1. Chat for one bot on Maru's loop** | Ships in this order: (a) the loop, its tools, permissions and approvals, API-key accounts on the `messages` and `responses` formats, the fallback chain with the failed-turn row and Retry; (b) subscription accounts (Claude and ChatGPT through Claude Code and Codex over ACP), the live model list in Settings and the composer; (c) compaction, `history`, skills, media, unread and `notice`, reactions, edit and resend, memory files | A new bot on Maru Server is used for three days for real work. With its first account disabled mid-turn, the reply comes from the second model with a visible line; with every account disabled, the turn shows the error row and Retry works after one is restored. A second device shows the same unread state. The §7 targets hold | Nothing yet for Gateway bots. Bots on Maru Server never touch `chatDisplay.ts` or the notice settle window |
 | **2. Workers and agent engines** | `packages/runner` extracted from `D/main/runs/`; server host and ssh devices as locations, `/terminal`; `workers` table, `maru worker`, engines `claude`, `codex`, `cursor`; pins and a device choice by the user or the bot; cloud and CI adapters rewired; bot-to-bot and groups; the `chat-completions` format (`google`, `xai`, `openrouter`, compatible) | A bot starts a Codex Worker on an ssh device the user pinned; a second client watches it, steers it, takes control in a terminal pane, and stops it; a group of three bots works; no file polling | `skills/maru-jobs/scripts/job.mjs`, `launch.mjs`, `reconcile`; file-record and inbox code in `packages/maru-jobs` (`control.ts`, `merge.ts`) |
 | **3. Routines and briefings** | `routines` tables, scheduler, cards, `maru routine`, create / edit / delete in the UI; MCP servers; `maru-brief` running on a Maru Server bot; memory cleanup and retention as the daily job | A week of morning briefings and 30-minute alerts from Maru Server with the app closed; a missed run after a restart is handled as specified; quiet runs show a quiet line; a run whose models all fail shows an error card | `memory-cleanup-runner.ts` (desktop timer) |
@@ -600,7 +600,7 @@ Rollback in any phase: stop using the Maru Server bots. The Gateway and its data
 
 | Risk | Mitigation |
 | --- | --- |
-| Maru now owns an agent loop: tools, context, retries | The loop stays small by rule: six tools, three HTTP wire formats and one ACP client, one summary pass, no plugin hooks. A phase review that finds `packages/server` above 20,000 lines without tests stops and cuts. §7 shows where the large systems grew |
+| Maru now owns an agent loop: tools, context, retries | The loop stays small by rule: six tools, three HTTP wire formats and one ACP client, one summary pass, no plugin hooks. A phase review that finds `apps/server` above 20,000 lines without tests stops and cuts. §7 shows where the large systems grew |
 | A vendor limits, bills apart from the plan, or blocks the use of its subscription by another program; or its CLI or ACP adapter changes | Maru holds no subscription token and uses only the vendor's own CLI and sign-in. A subscription entry is one link of a chain, and Settings advises a second account behind it. API keys always work. The owner accepts this per vendor for personal use (§8 Q1) |
 | Agent CLIs change flags or output | They are Worker engines only, behind a description per engine; a contract test runs in `maru doctor`, and the supported version range is recorded |
 | The loop has no operating-system sandbox | Permission modes, the allowlist, always-ask, and approvals are checked before every call; a sandbox for `shell` is LATER |
@@ -687,7 +687,7 @@ What this changes in Maru: the Claude route confirms the `agent` account kind as
 
 | # | Question | Decision | Written into |
 | --- | --- | --- | --- |
-| 1 | How does Maru's loop reach a subscription? | Through the vendor's own agent CLI, signed in by the user and used as a model, over ACP. Maru runs no vendor sign-in flow and holds no subscription token. The reasoning is below. One part stays open (1a) | §2.2, §2.11, §5, §7 |
+| 1 | How does Maru's loop reach a subscription? | Through the vendor's own agent CLI, signed in by the user and used as a model, over ACP. Maru runs no vendor sign-in flow and holds no subscription token. The reasoning is below. Part 1a was decided in the third round | §2.2, §2.11, §5, §7 |
 | 2 | Which machine is the primary? | The always-on home server. Routines and bots run with every other device asleep; a laptop joins as a device | §2.9 |
 | 3 | Order against M2, and devices before or after switch-over? | Phases 0 and 1 start now beside M2 bug fixes; nothing new on the Gateway; devices (phase 5) after switch-over (phase 4) | §5, plan |
 | 4 | Where does the sealing key for `secrets.enc` come from? | A systemd credential on Linux, the Keychain on macOS, `maru unlock` as the fallback; never a plain-text file | §2.2 |
@@ -701,11 +701,13 @@ What this changes in Maru: the Claude route confirms the `agent` account kind as
 - **Evidence.** `CopilotKit/OpenBot` uses no ACP; it reaches a Claude plan by driving Anthropic's CLI as a model and a ChatGPT plan with an OAuth token against the Codex backend (§7, with files). The other OpenBot uses ACP for about ten CLIs but as their runtime, and carries a pinned version file and per-agent wire differences. Maru takes the first design's shape and the second's protocol.
 - **Costs accepted.** Claude Code and Codex need an ACP adapter package each (pinned, checked by `maru doctor`). Turning an agent's own tools off is not in ACP, so it is one option per engine. A subscription turn carries the CLI's own fixed prompt and one long-lived CLI process, so the §7 speed and size targets are checked on API-key accounts.
 
-**Open:**
+**Decided 2026-11-19, third round:**
 
-| # | Question | Recommended answer |
-| --- | --- | --- |
-| 1a | For your own accounts, do you accept using a Claude or ChatGPT subscription from Maru's bot loop through the vendor's CLI? ACP settles how Maru talks to the CLI, not what the vendor allows: vendors' rules for subscription use by other programs changed more than once in 2026, and a vendor may bill such use apart from the plan or block it. | Yes, for personal use, with a second entry (an API key or another vendor's subscription) behind every subscription entry in a chain. Phase 0 records each vendor's current authentication and terms pages before the route ships, and the public README keeps saying that users are responsible for their own plans. If the answer is no for a vendor, that vendor is used by API key only and nothing else in this spec changes. |
+| # | Question | Decision | Written into |
+| --- | --- | --- | --- |
+| 1a | For your own accounts, do you accept using a Claude or ChatGPT subscription from Maru's bot loop through the vendor's CLI? ACP settles how Maru talks to the CLI, not what the vendor allows: vendors' rules for subscription use by other programs changed more than once in 2026, and a vendor may bill such use apart from the plan or block it. | Yes, for personal use, with an API-key entry or another vendor's entry behind every subscription entry in a chain. Phase 0 records each vendor's current authentication and terms pages before the route ships (plan task 0.7), and the public README keeps saying that users are responsible for their own plans. If a vendor later forbids it, that vendor is used by API key only and nothing else in this spec changes. Plan tasks 0.7 and 1.9 are unblocked. | §2.2, plan |
+
+No question is open.
 
 ## Test plan
 

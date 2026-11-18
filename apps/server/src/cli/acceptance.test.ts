@@ -9,11 +9,11 @@ import { freePort } from "../daemon/temp-home.test-util.js";
 import { SOCKET_MODE, permissionBits } from "../daemon/paths.js";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "../../../..");
-const bin = join(root, "packages/server/dist/cli/bin.js");
+const bin = join(root, "apps/server/dist/cli/bin.js");
 
 beforeAll(() => {
   const tsc = join(root, "node_modules/typescript/lib/tsc.js");
-  execFileSync(process.execPath, [tsc, "-p", "packages/server/tsconfig.build.json"], {
+  execFileSync(process.execPath, [tsc, "-p", "apps/server/tsconfig.build.json"], {
     cwd: root,
     stdio: "inherit",
   });
