@@ -28,6 +28,7 @@ import {
   workerStatusLabel,
   type WorkerSections,
 } from './workerView'
+import { WorkspaceRecommendations } from '../runs/WorkspaceRecommendations'
 import './workers.css'
 
 const WORKED: Record<WorkerView['status'], string> = {
@@ -267,10 +268,13 @@ function ViewToggle({
 function TerminalHint({ worker, id }: { worker: WorkerView; id: string }) {
   if (!worker.attach) return null
   return (
-    <p className="worker-pane-hint" id={id}>
-      Add {worker.where.label} as a location in Settings → Workspaces to watch this terminal, or run{' '}
-      <code>tmux attach -t {worker.attach.target}</code> there.
-    </p>
+    <div className="worker-pane-hint-group">
+      <p className="worker-pane-hint" id={id}>
+        Add {worker.where.label} as a location in Settings → Workspaces to watch this terminal, or
+        run <code>tmux attach -t {worker.attach.target}</code> there.
+      </p>
+      <WorkspaceRecommendations title={null} />
+    </div>
   )
 }
 
