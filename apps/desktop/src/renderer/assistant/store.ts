@@ -133,6 +133,12 @@ export type AssistantState = {
   /** Child sessions by their session key. */
   subagents: Record<string, Subagent>
   transcripts: Record<string, Transcript>
+  /**
+   * Chats with a `chat.history` read in flight, and the live rows that arrived
+   * since the first of those reads started. The history response may predate
+   * them, so they are merged on top of it instead of being overwritten.
+   */
+  historyReads: Record<string, { pending: number; live: Message[] }>
   outbox: Record<string, TimelineEntry[]>
   view: View | null
   rail: Rail
@@ -168,6 +174,8 @@ export type LocalEvent =
   /** Opens a subagent in the rail, or goes back to the list with null. */
   | { type: 'select-subagent'; sessionKey: string | null }
   | { type: 'transcript'; sessionKey: string; transcript: Transcript }
+  | { type: 'history-requested'; sessionKey: string }
+  | { type: 'history'; sessionKey: string; transcript: Transcript }
   | { type: 'outbox-add'; sessionKey: string; message: Message }
   | { type: 'outbox-settled'; sessionKey: string; messageId: string; delivery: Delivery }
   | { type: 'reactions-loaded'; sessionKey: string; reactions: SessionReactions }
@@ -192,6 +200,7 @@ export const initialState: AssistantState = {
   streaming: {},
   subagents: {},
   transcripts: {},
+  historyReads: {},
   outbox: {},
   view: null,
   rail: { open: true, tab: 'workers', child: null },
@@ -225,6 +234,18 @@ function upsertMessages(existing: Message[], incoming: Message[]): Message[] {
     byId.set(message.id, message)
   }
   return [...byId.values()].sort((a, b) => a.timestamp - b.timestamp)
+}
+
+function withLiveRows(state: AssistantState, sessionKey: string, rows: Message[]): AssistantState {
+  const reads = state.historyReads[sessionKey]
+  if (!reads) return state
+  return {
+    ...state,
+    historyReads: {
+      ...state.historyReads,
+      [sessionKey]: { ...reads, live: [...reads.live, ...rows] },
+    },
+  }
 }
 
 /** Drops optimistic user messages once the Gateway echoes the same text back. */
@@ -495,7 +516,7 @@ export function applyPush(state: AssistantState, event: StoreEvent): AssistantSt
             }
           : state.transcripts
       return {
-        ...state,
+        ...withLiveRows(state, event.sessionKey, [event.message]),
         transcripts,
         outbox: reconcileOutbox(state.outbox, event.sessionKey, [event.message]),
         streaming:
@@ -506,9 +527,10 @@ export function applyPush(state: AssistantState, event: StoreEvent): AssistantSt
     }
     case 'backfill': {
       const transcript = state.transcripts[event.sessionKey]
-      if (transcript?.status !== 'ready') return state
+      if (transcript?.status !== 'ready')
+        return withLiveRows(state, event.sessionKey, event.messages)
       return {
-        ...state,
+        ...withLiveRows(state, event.sessionKey, event.messages),
         transcripts: {
           ...state.transcripts,
           [event.sessionKey]: {
@@ -563,6 +585,31 @@ export function applyPush(state: AssistantState, event: StoreEvent): AssistantSt
       return { ...state, rail: { ...state.rail, open: true, tab: normalizeRailTab(event.tab) } }
     case 'select-subagent':
       return selectSubagent(state, event.sessionKey)
+    case 'history-requested': {
+      const reads = state.historyReads[event.sessionKey] ?? { pending: 0, live: [] }
+      return {
+        ...state,
+        historyReads: {
+          ...state.historyReads,
+          [event.sessionKey]: { ...reads, pending: reads.pending + 1 },
+        },
+      }
+    }
+    case 'history': {
+      const reads = state.historyReads[event.sessionKey]
+      const historyReads =
+        reads && reads.pending > 1
+          ? { ...state.historyReads, [event.sessionKey]: { ...reads, pending: reads.pending - 1 } }
+          : omit(state.historyReads, event.sessionKey)
+      const transcript: Transcript =
+        event.transcript.status === 'ready' && reads
+          ? { status: 'ready', messages: upsertMessages(event.transcript.messages, reads.live) }
+          : event.transcript
+      return applyPush(
+        { ...state, historyReads },
+        { type: 'transcript', sessionKey: event.sessionKey, transcript },
+      )
+    }
     case 'transcript': {
       const previous = state.transcripts[event.sessionKey]
       const transcript =
@@ -946,17 +993,18 @@ export function createAssistantStore(
   }
 
   function load(sessionKey: string | null): void {
+    if (sessionKey) dispatch({ type: 'history-requested', sessionKey })
     api.openSession(sessionKey).then(
       (messages) => {
         if (sessionKey) {
-          dispatch({ type: 'transcript', sessionKey, transcript: { status: 'ready', messages } })
+          dispatch({ type: 'history', sessionKey, transcript: { status: 'ready', messages } })
           loadReactions(sessionKey)
         }
       },
       (error: unknown) => {
         if (sessionKey) {
           const transcript: Transcript = { status: 'failed', error: errorText(error) }
-          dispatch({ type: 'transcript', sessionKey, transcript })
+          dispatch({ type: 'history', sessionKey, transcript })
         }
       },
     )

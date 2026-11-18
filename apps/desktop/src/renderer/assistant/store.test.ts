@@ -603,6 +603,94 @@ describe('createAssistantStore', () => {
     expect(api.openSession.mock.calls.map(([key]) => key)).toEqual([mainKey])
   })
 
+  function withHeldHistory() {
+    let push: (event: AssistantPush) => void = () => undefined
+    const pending = new Map<string | null, Array<(messages: Message[]) => void>>()
+    const api = {
+      ...stubApi(),
+      subscribe: vi.fn((listener: (event: AssistantPush) => void) => {
+        push = listener
+        return () => undefined
+      }),
+      openSession: vi.fn(
+        (key: string | null) =>
+          new Promise<Message[]>((resolve) => {
+            pending.set(key, [...(pending.get(key) ?? []), resolve])
+          }),
+      ),
+    } satisfies AssistantApi
+    const store = createAssistantStore(api)
+    return {
+      store,
+      texts: () => {
+        const transcript = store.getState().transcripts[mainKey]
+        return transcript?.status === 'ready' ? transcript.messages.map((row) => row.text) : []
+      },
+      liveReply: (id: string, text: string, at: number) =>
+        push({ type: 'message', sessionKey: mainKey, message: message(id, 'assistant', text, at) }),
+      inFlight: () => pending.get(mainKey)?.length ?? 0,
+      answerHistory: async (messages: Message[]) => {
+        pending.get(mainKey)?.shift()?.(messages)
+        await new Promise((resolve) => setTimeout(resolve, 0))
+      },
+      reopen: () => {
+        store.dispatch({ type: 'select-session', sessionKey: 'agent:research:scan' })
+        store.dispatch({ type: 'select-session', sessionKey: mainKey })
+      },
+    }
+  }
+
+  it('keeps a live reply that lands while the first history read is in flight', async () => {
+    const chat = withHeldHistory()
+    chat.store.start()
+    await vi.waitFor(() => expect(chat.inFlight()).toBe(1))
+
+    chat.liveReply('live-final', 'Live reply during load.', 30)
+    await chat.answerHistory([
+      message('h1', 'user', 'Earlier question', 10),
+      message('h2', 'assistant', 'Earlier answer', 20),
+    ])
+
+    expect(chat.texts()).toEqual(['Earlier question', 'Earlier answer', 'Live reply during load.'])
+    const bubbles = selectTimeline(chat.store.getState(), 40).flatMap((item) =>
+      item.kind === 'bubble' ? [item.message.text] : [],
+    )
+    expect(bubbles).toContain('Live reply during load.')
+  })
+
+  it('keeps a live reply that lands while a reopened chat refreshes its history', async () => {
+    const chat = withHeldHistory()
+    chat.store.start()
+    await vi.waitFor(() => expect(chat.inFlight()).toBe(1))
+    await chat.answerHistory([message('h1', 'user', 'Earlier question', 10)])
+    expect(chat.texts()).toEqual(['Earlier question'])
+
+    chat.reopen()
+    expect(chat.inFlight()).toBe(1)
+    chat.liveReply('live-final', 'Live reply during refresh.', 30)
+    await chat.answerHistory([message('h1', 'user', 'Earlier question', 10)])
+
+    expect(chat.texts()).toEqual(['Earlier question', 'Live reply during refresh.'])
+  })
+
+  it('keeps the live copy of a row over an older history read and drops rows history no longer has', async () => {
+    const chat = withHeldHistory()
+    chat.store.start()
+    await vi.waitFor(() => expect(chat.inFlight()).toBe(1))
+    await chat.answerHistory([message('old', 'user', 'Before the reset', 10)])
+    expect(chat.texts()).toEqual(['Before the reset'])
+
+    chat.reopen()
+    chat.reopen()
+    expect(chat.inFlight()).toBe(2)
+    chat.liveReply('r1', 'Live copy', 30)
+    await chat.answerHistory([])
+    expect(chat.texts()).toEqual(['Live copy'])
+    await chat.answerHistory([message('r1', 'assistant', 'Stale copy', 30)])
+
+    expect(chat.texts()).toEqual(['Live copy'])
+  })
+
   it('sends a follow-up and stops a run in the child session it names', async () => {
     const { api, store } = await started()
     await store.send('Also check shipping', [], childKey)
