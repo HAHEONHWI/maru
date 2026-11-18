@@ -6,7 +6,8 @@ import { MAX_GROUP_MEMBERS, MIN_GROUP_MEMBERS } from '../../shared/groups'
 import { useResolvedAppearance } from './agentAppearance'
 import { AgentAvatar } from './Avatar'
 import { useAssistant, usePortalContainer } from './context'
-import { deleteBotGroup, updateBotGroup } from './groups'
+import { deleteBotGroup, loadBotGroups, saveBotGroups, updateBotGroup } from './groups'
+import { runOptimisticMutation } from './optimisticMutation'
 
 type Mode = 'edit' | 'delete'
 
@@ -82,43 +83,55 @@ export function ManageGroupDialog({ group, agents, mode, onClose, onChanged, onD
     })
   }
 
-  const save = async () => {
+  const save = () => {
     if (!canSave) return
     setBusy(true)
     setError(null)
+    const previous = { ...group }
     const updated = updateBotGroup(group.id, { name: name.trim(), memberIds: selected })
     if (!updated) {
       setBusy(false)
       setError(`Keep ${String(MIN_GROUP_MEMBERS)}–${String(MAX_GROUP_MEMBERS)} members.`)
       return
     }
-    if (updated.name !== group.name) {
-      const labeled = await store.setSessionLabel(group.sessionKey, updated.name)
-      if (!labeled.ok) {
-        setBusy(false)
-        setError(labeled.error)
-        return
-      }
-    }
-    setBusy(false)
     onChanged()
     onClose()
+    if (updated.name === previous.name) return
+    void runOptimisticMutation({
+      failureLabel: `Couldn't rename ${previous.name}`,
+      apply() {
+        return previous
+      },
+      rollback(snapshot) {
+        updateBotGroup(snapshot.id, { name: snapshot.name, memberIds: snapshot.memberIds })
+        onChanged()
+      },
+      commit: () => store.setSessionLabel(group.sessionKey, updated.name),
+    })
   }
 
-  const confirmDelete = async () => {
+  const confirmDelete = () => {
     if (busy) return
     setBusy(true)
     setError(null)
-    const removed = await store.deleteGroupSession(group.sessionKey)
-    if (!removed.ok) {
-      setBusy(false)
-      setError(removed.error)
-      return
-    }
+    const snapshot = { ...group }
     deleteBotGroup(group.id)
-    setBusy(false)
     onDeleted()
     onClose()
+    void runOptimisticMutation({
+      failureLabel: `Couldn't delete ${snapshot.name}`,
+      apply() {
+        return snapshot
+      },
+      rollback(previous) {
+        const existing = loadBotGroups()
+        if (!existing.some((row) => row.id === previous.id)) {
+          saveBotGroups([...existing, previous])
+        }
+        onChanged()
+      },
+      commit: () => store.deleteGroupSession(snapshot.sessionKey),
+    })
   }
 
   if (mode === 'delete') {
@@ -139,7 +152,7 @@ export function ManageGroupDialog({ group, agents, mode, onClose, onChanged, onD
               )}
               <div className="memory-dialog-actions">
                 <Dialog.Close asChild>
-                  <button type="button" className="text-button" disabled={busy}>
+                  <button type="button" className="text-button">
                     Cancel
                   </button>
                 </Dialog.Close>
@@ -147,10 +160,9 @@ export function ManageGroupDialog({ group, agents, mode, onClose, onChanged, onD
                   type="button"
                   className="text-button"
                   data-variant="danger"
-                  disabled={busy}
-                  onClick={() => void confirmDelete()}
+                  onClick={confirmDelete}
                 >
-                  {busy ? 'Deleting…' : 'Delete group'}
+                  Delete group
                 </button>
               </div>
             </Dialog.Content>
@@ -217,13 +229,8 @@ export function ManageGroupDialog({ group, agents, mode, onClose, onChanged, onD
                   Cancel
                 </button>
               </Dialog.Close>
-              <button
-                type="button"
-                className="text-button"
-                disabled={!canSave}
-                onClick={() => void save()}
-              >
-                {busy ? 'Saving…' : 'Save'}
+              <button type="button" className="text-button" disabled={!canSave} onClick={save}>
+                Save
               </button>
             </div>
           </Dialog.Content>

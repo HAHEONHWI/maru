@@ -28,7 +28,7 @@ import {
   truncatePreview,
   type RosterLayout,
 } from './rosterLayout'
-import { selectAgents, selectBriefingUnread } from './store'
+import { selectAgentPending, selectAgents, selectBriefingUnread } from './store'
 import { resolveTheme, sidebarSurfaceColor, useAppearance } from './settings'
 import { Hint, IconButton } from './ui'
 import { useJobSubtitles } from './useJobSubtitles'
@@ -334,6 +334,8 @@ function PinnedTile({
   onInfo(): void
   onDelete(): void
 }) {
+  const state = useAssistantState()
+  const pending = selectAgentPending(state, agent.id)
   const appearance = useResolvedAppearance(agent.id, agent.name)
   const line = subtitle ?? agent.title
   const hover =
@@ -360,6 +362,7 @@ function PinnedTile({
           className={rail ? 'bot-rail-item' : 'agent-tile'}
           aria-pressed={selected}
           aria-label={botLabel(appearance.displayName, agent)}
+          data-pending={pending || undefined}
           onClick={onSelect}
         >
           <span className={rail ? 'bot-rail-avatar' : 'agent-tile-avatar'}>
@@ -403,6 +406,8 @@ function UnpinnedRow({
   onInfo(): void
   onDelete(): void
 }) {
+  const state = useAssistantState()
+  const pending = selectAgentPending(state, agent.id)
   const appearance = useResolvedAppearance(agent.id, agent.name)
   const rail = layout === 'rail'
   const line = subtitle ?? truncatePreview(preview, layout)
@@ -431,6 +436,7 @@ function UnpinnedRow({
           className={rail ? 'bot-rail-item' : 'bot-row'}
           aria-pressed={selected}
           aria-label={botLabel(appearance.displayName, agent)}
+          data-pending={pending || undefined}
           onClick={onSelect}
         >
           <span className={rail ? 'bot-rail-avatar' : 'bot-row-avatar'}>

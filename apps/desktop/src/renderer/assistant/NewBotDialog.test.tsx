@@ -134,17 +134,28 @@ describe('NewBotDialog', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Create bot' }))
 
     await vi.waitFor(() => expect(onClose).toHaveBeenCalledTimes(1))
-    expect(api.createAgent).toHaveBeenCalledWith({
-      name: 'Analyst',
-      title: 'Market research',
-      model: 'anthropic/claude-sonnet-5-5',
-      instructions: 'Cite primary filings.',
-    })
-    expect(setAppearance).toHaveBeenCalledWith('analyst', expect.objectContaining({ colorSlot: 3 }))
-    expect(store.getState().view).toMatchObject({ kind: 'agent', agentId: 'analyst' })
+    await vi.waitFor(() =>
+      expect(api.createAgent).toHaveBeenCalledWith({
+        name: 'Analyst',
+        title: 'Market research',
+        model: 'anthropic/claude-sonnet-5-5',
+        instructions: 'Cite primary filings.',
+      }),
+    )
+    await vi.waitFor(() =>
+      expect(setAppearance).toHaveBeenCalledWith(
+        'analyst',
+        expect.objectContaining({ colorSlot: 3 }),
+      ),
+    )
+    await vi.waitFor(() =>
+      expect(store.getState().view).toMatchObject({ kind: 'agent', agentId: 'analyst' }),
+    )
   })
 
-  it('surfaces an inline error when the Gateway rejects bot creation', async () => {
+  it('closes immediately and toasts when the Gateway rejects bot creation', async () => {
+    const { listToasts, resetToasts } = await import('./toasts')
+    resetToasts()
     const api = stubApi({
       createAgent: vi.fn(async () => ({
         ok: false as const,
@@ -180,10 +191,9 @@ describe('NewBotDialog', () => {
     fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Analyst' } })
     fireEvent.click(screen.getByRole('button', { name: 'Create bot' }))
 
-    expect(await screen.findByRole('alert')).toHaveProperty(
-      'textContent',
-      'This Gateway does not advertise agents.create.',
+    await vi.waitFor(() => expect(onClose).toHaveBeenCalledTimes(1))
+    await vi.waitFor(() =>
+      expect(listToasts()[0]?.message).toContain('This Gateway does not advertise agents.create.'),
     )
-    expect(onClose).not.toHaveBeenCalled()
   })
 })

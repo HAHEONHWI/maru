@@ -1,0 +1,71 @@
+# 0023. Optimistic Gateway mutations
+
+- Status: accepted
+- Milestone: M2 Desktop 작업 공간
+- Issue: #249
+- Related: [0018](0018-agent-first-conversations.md), [0019](0019-model-accounts.md), [0020](0020-memory-and-artifacts.md), [0021](0021-orchestrated-jobs.md)
+
+## Goal
+
+Slow Gateway writes (bot delete, group session CRUD, routine toggles, memory clear, model account remove, worker dismiss/stop) update the desktop UI immediately. The Gateway call runs in the background. On failure Maru rolls back and shows a calm toast that names the action and offers Retry. Confirmation dialogs for destructive actions still appear; they close as soon as the user confirms.
+
+## User stories
+
+- I delete a bot and it leaves the roster at once; the confirm dialog does not sit on a spinner.
+- If delete fails, the bot returns and a toast says what failed with Retry.
+- I toggle a routine and the switch flips before `cron.update` returns; a denied scope rolls it back.
+- I create a bot and see a dimmed placeholder row until the Gateway returns a real id.
+- Pin/unpin and Edit agent stay instant (local storage); they do not wait on the Gateway.
+
+## Scope
+
+| In | Out |
+|---|---|
+| Shared `runOptimisticMutation` helper (apply → commit → rollback + toast) | Workspace pane layout / split chrome |
+| Calm in-app toast host with Retry (no new UI dependency) | OS `Notification` for these failures |
+| Bot delete/create (placeholder), group create/rename/delete | Gateway protocol changes |
+| Routine enable/disable/run now (and schedule via same helper) | Redesigning Worker pane chrome |
+| Memory item clear, model account remove (and add list refresh) | Silent Homebrew / auto-sudo |
+| Worker dismiss (Jobs list / job cards) | Worker pane chrome / stop control layout (still uses existing busy path) |
+| Pending dim (`data-pending`) + reconcile with next `index` push | |
+
+## Design
+
+### Shared helper
+
+`apps/desktop/src/renderer/assistant/optimisticMutation.ts`:
+
+1. `apply()` — patch local state / UI; return a snapshot for rollback.
+2. Mark pending id when the row remains visible (dimmed).
+3. `commit()` — Gateway / IPC call.
+4. On success — clear pending; next `agents.list` / `sessions.changed` / jobs watch overwrites truth (dedupe if server already matches).
+5. On failure — `rollback(snapshot)`, clear pending, toast `{ failureLabel, retry }`.
+
+### Toast
+
+Lightweight host under the assistant chrome (`toasts.ts` + `ToastHost.tsx`). Live region, auto-dismiss, Retry button. No new Radix package.
+
+### Store overlays
+
+Assistant store keeps a small `pending` map and optional index overlays (removed agents, placeholder agents, routine enabled flips). On every `index` / `snapshot` push, Maru reapplies still-open overlays so a slow RPC cannot fight a newer list. When the server already reflects the optimistic outcome, the overlay drops (dedupe).
+
+### Create bot
+
+Unknown id up front: insert `pending:<localId>` agent (dimmed), close the dialog, then swap to the real `agentId` (and write appearance) on success. Failure removes the placeholder and toasts.
+
+### Local-instant (documented)
+
+- Pin/unpin (`maru.pinned-agents`) and Edit agent appearance are local and already immediate; they stay outside Gateway optimism.
+- Worker dismiss is local hide on the Gateway watch side; UI still removes the row immediately and rolls back on error.
+- Worker pane **Stop** keeps its existing busy control (this change avoids Worker pane layout edits).
+
+## Security & approvals
+
+Destructive confirms remain. Optimism never skips Gateway scope checks; a missing `operator.admin` surfaces as rollback + toast.
+
+## Test plan
+
+- Unit: helper success, failure rollback, retry callback.
+- Store: optimistic delete + index reconcile race (agent still present / already gone).
+- UI: DeleteAgentDialog closes before RPC settles; routine toggle rollback; create-bot placeholder.
+- `npm run check`.

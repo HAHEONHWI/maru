@@ -3,6 +3,7 @@ import type {
   Agent,
   AssistantApi,
   AssistantIndex,
+  AssistantPush,
   Message,
   Run,
   Session,
@@ -468,5 +469,65 @@ describe('createAssistantStore', () => {
     })
     expect(api.abort).toHaveBeenCalledWith(childKey)
     expect(store.getState().view?.session?.key).toBe(mainKey)
+  })
+
+  it('removes a bot optimistically and keeps it gone across a stale index push', async () => {
+    let resolveDelete: (value: { ok: true } | { ok: false; error: string }) => void = () =>
+      undefined
+    let push: (event: AssistantPush) => void = () => undefined
+    const api = {
+      ...stubApi(),
+      subscribe: vi.fn((listener: (event: AssistantPush) => void) => {
+        push = listener
+        return () => undefined
+      }),
+      deleteAgent: vi.fn(
+        () =>
+          new Promise<{ ok: true } | { ok: false; error: string }>((resolve) => {
+            resolveDelete = resolve
+          }),
+      ),
+    } satisfies AssistantApi
+    const store = createAssistantStore(api)
+    store.start()
+    await vi.waitFor(() => expect(store.getState().view?.session?.key).toBe(mainKey))
+    store.dispatch({ type: 'select-agent', agentId: 'research' })
+
+    const pending = store.deleteAgent('research')
+    await vi.waitFor(() =>
+      expect(selectAgents(store.getState()).map((row) => row.id)).not.toContain('research'),
+    )
+    expect(store.getState().view).toMatchObject({ kind: 'agent', agentId: 'chief' })
+
+    push({ type: 'index', index })
+    expect(selectAgents(store.getState()).map((row) => row.id)).not.toContain('research')
+
+    resolveDelete({ ok: true })
+    await expect(pending).resolves.toEqual({ ok: true })
+
+    const withoutResearch: AssistantIndex = {
+      ...index,
+      agents: index.agents.filter((row) => row.id !== 'research'),
+      sessions: index.sessions.filter((row) => row.agentId !== 'research'),
+    }
+    push({ type: 'index', index: withoutResearch })
+    expect(store.getState().optimistic.removedAgentIds).not.toContain('research')
+  })
+
+  it('rolls a failed bot delete back onto the roster', async () => {
+    const { resetToasts, listToasts } = await import('./toasts')
+    resetToasts()
+    const api = stubApi()
+    api.deleteAgent = vi.fn(async () => ({ ok: false as const, error: 'agents.delete denied' }))
+    const store = createAssistantStore(api)
+    store.start()
+    await vi.waitFor(() => expect(store.getState().view?.session?.key).toBe(mainKey))
+
+    await expect(store.deleteAgent('research')).resolves.toEqual({
+      ok: false,
+      error: 'agents.delete denied',
+    })
+    expect(selectAgents(store.getState()).map((row) => row.id)).toContain('research')
+    expect(listToasts()[0]?.message).toContain('agents.delete denied')
   })
 })

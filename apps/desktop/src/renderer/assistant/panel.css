@@ -5067,3 +5067,49 @@ html[data-accent-ink='dark'] .send-button:not([data-variant='stop']):not(:disabl
   margin: 0;
   padding: var(--space-4);
 }
+
+/* Optimistic mutation pending + calm toasts (spec 0023) */
+[data-pending='true'],
+.agent-tile[data-pending],
+.bot-row[data-pending],
+.bot-rail-item[data-pending],
+.routine-row[data-pending] {
+  opacity: 0.55;
+}
+
+.toast-host {
+  position: absolute;
+  right: var(--space-4);
+  bottom: var(--space-4);
+  z-index: 40;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  max-width: min(360px, calc(100% - var(--space-8)));
+  pointer-events: none;
+}
+
+.toast {
+  pointer-events: auto;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-3) var(--space-4);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-md);
+  background: var(--surface-overlay);
+  color: var(--text);
+}
+
+.toast-message {
+  margin: 0;
+  font-size: var(--text-sm);
+  color: var(--text);
+}
+
+.toast-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  justify-content: flex-end;
+}
