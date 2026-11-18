@@ -315,6 +315,54 @@ describe('parseHistory', () => {
     ])
   })
 
+  it('keeps an empty assistant entry the model failed to produce, with its error and model', () => {
+    const messages = parseHistory({
+      messages: [
+        { role: 'user', content: 'hello', timestamp: 1, __openclaw: { id: 'm1' } },
+        {
+          role: 'assistant',
+          content: [],
+          stopReason: 'error',
+          errorMessage: '529 overloaded_error: Overloaded',
+          provider: 'anthropic',
+          model: 'claude-test',
+          timestamp: 2,
+          __openclaw: { id: 'm2' },
+        },
+        {
+          role: 'assistant',
+          content: [],
+          stopReason: 'error',
+          timestamp: 3,
+          __openclaw: { id: 'm3' },
+        },
+        { role: 'assistant', content: [], stopReason: 'stop', timestamp: 4 },
+      ],
+    })
+    expect(messages.slice(1)).toEqual([
+      {
+        id: 'm2',
+        role: 'assistant',
+        text: '',
+        timestamp: 2,
+        attachments: [],
+        error: true,
+        tool: null,
+        failure: { error: '529 overloaded_error: Overloaded', model: 'anthropic/claude-test' },
+      },
+      {
+        id: 'm3',
+        role: 'assistant',
+        text: '',
+        timestamp: 3,
+        attachments: [],
+        error: true,
+        tool: null,
+        failure: { error: 'The model returned an error without details.', model: null },
+      },
+    ])
+  })
+
   it('keeps cron provenance and display:false on scheduler user turns', () => {
     const messages = parseHistory({
       messages: [
@@ -905,6 +953,44 @@ describe('parseAgentFrame', () => {
     expect(
       frame('lifecycle', { phase: 'end', stopReason: 'error', error: 'rate limited' }),
     ).toEqual({ kind: 'end', end: { outcome: 'error', error: 'rate limited', reply: null } })
+  })
+
+  it('follows the model along the fallback chain', () => {
+    expect(
+      frame('lifecycle', {
+        phase: 'fallback',
+        selectedProvider: 'anthropic',
+        selectedModel: 'claude-test',
+        activeProvider: 'openai',
+        activeModel: 'gpt-test',
+        reasonSummary: 'overloaded',
+        attemptSummaries: [],
+        attempts: [],
+      }),
+    ).toEqual({ kind: 'model', model: 'openai/gpt-test' })
+    const step = { phase: 'fallback_step', fallbackStepType: 'fallback_step' }
+    expect(
+      frame('lifecycle', {
+        ...step,
+        fallbackStepFromModel: 'anthropic/claude-test',
+        fallbackStepToModel: 'openai/gpt-test',
+        fallbackStepFinalOutcome: 'next_fallback',
+      }),
+    ).toEqual({ kind: 'model', model: 'openai/gpt-test' })
+    expect(
+      frame('lifecycle', {
+        ...step,
+        fallbackStepFromModel: 'openai/gpt-test',
+        fallbackStepFinalOutcome: 'chain_exhausted',
+      }),
+    ).toEqual({ kind: 'model', model: 'openai/gpt-test' })
+    expect(
+      frame('lifecycle', {
+        ...step,
+        fallbackStepFromModel: 'openai/gpt-test',
+        fallbackStepFinalOutcome: 'succeeded',
+      }),
+    ).toBeNull()
   })
 
   it('reports the model and carries no signal for other lifecycle phases', () => {

@@ -75,6 +75,16 @@ Maru also requests `operator.admin` (memory files and cron controls need it). Th
 - A new chat keeps its choices in the renderer. Its first send passes `newSession`, and the main process calls `sessions.create { key, agentId, ...overrides }` before `chat.send`.
 - Settings → General shows each new-chat default as the composer's menu (same items and details), one row each, and stores them in `localStorage` (`maru.chatDefaults`). A new chat drops any default the connection or model list cannot apply.
 
+### When the model list does not load
+
+Gateway 2026.11.3 answers `models.list` (`operator.read`) with `models` plus catalog facts: `pendingProviders`, `refreshFailed`, and `providerOutcomes`. Before, Maru dropped any `models.list` failure and Settings → General stayed on "Loading models…" forever when the read failed. Now:
+
+- `assistant.controls` returns `modelsError` (the formatted Gateway error, such as a missing scope or a timeout) instead of a silent empty list. An answer without a `models` array is an error too.
+- `modelsNotice` says when a list that loaded may be incomplete: providers still loading, a failed catalog refresh, providers whose credentials were rejected, or no models at all.
+- The model menu in the composer and in Settings → General opens even when the list failed, and shows the error or notice under its choices with **Retry**. Retry passes `refresh: true`, so the Gateway rebuilds its catalog instead of answering from cache. `models.list` gets a 90 s timeout because a refresh can probe every provider.
+- Opening the composer's model menu reads the list again in the background, so a model account added in Settings shows without switching chats.
+- Settings → Account → Model accounts reloads when the connection changes and shows a failed read with **Retry** instead of staying on "Loading…".
+
 ## Security and approvals
 
 - Full access requires a confirmation that says the agent can change any file and run any command without asking, that pending approvals are canceled, and that switching back does not undo its work.
@@ -83,5 +93,5 @@ Maru also requests `operator.admin` (memory files and cron controls need it). Th
 
 ## Test plan
 
-- Unit: the patch and send-input validators, `controlAccess`, the service against a mocked Gateway (read, patch, create-then-send, a rejected full-access patch, a failed `models.list`), and the composer and Settings components.
+- Unit: the patch and send-input validators, `controlAccess`, the service against a mocked Gateway (read, patch, create-then-send, a rejected full-access patch, a failed `models.list` and its error text, a Retry that sends `refresh: true`), the `models.list` parser (2026.11 shape, missing `models`, catalog notices), and the composer and Settings components.
 - Live: on a `maru-test-*` session, patch model, thinking level, and `guarded`, read them back from `sessions.list` and `sessions.describe`, confirm `full` fails with "missing scope: operator.admin", then clear all three.

@@ -11,6 +11,8 @@ export type MessageActions = {
   reply(message: Message): void
   edit(message: Message): void
   regenerate(message: Message): void
+  /** Sends the newest turn's prompt again after the model failed to answer it. */
+  retryFailed?(): void
   react(message: Message, emoji: string): void
   targets: MessageTargets
   reactions: SessionReactions

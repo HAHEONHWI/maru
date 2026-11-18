@@ -154,7 +154,14 @@ export function buildBriefingFeed(input: {
         pushStamp(at, item.key)
         continue
       }
-      if (item.kind === 'streaming-run' || item.kind === 'topic-divider') continue
+      // Briefings show routine results; a failed model call stays in the chat itself.
+      if (
+        item.kind === 'streaming-run' ||
+        item.kind === 'topic-divider' ||
+        item.kind === 'run-error'
+      ) {
+        continue
+      }
       items.push(item)
       if (
         item.kind === 'bubble' ||

@@ -6,6 +6,7 @@ import type {
 } from '../../shared/account-capabilities'
 import { useAssistant, useAssistantState } from './context'
 import { ModelAccountsSettings } from './ModelAccountsSettings'
+import { ModelFallbackSettings } from './ModelFallbackSettings'
 import { Group, Row } from './ui'
 
 const SKILL_STATE_LABEL: Record<AccountSkillState, string | null> = {
@@ -80,6 +81,7 @@ export function AccountSettings() {
         }
       </ListGroup>
       <ModelAccountsSettings />
+      <ModelFallbackSettings />
     </>
   )
 }
