@@ -432,7 +432,7 @@ export function buildTimeline(input: {
   draft: Run | null
   subagents: Subagent[]
   now: number
-  /** Local New-chat topic marks (epoch ms) for this session. */
+  /** Local New topic marks (epoch ms) for this session. */
   topicAt?: readonly number[]
   /**
    * Group thread mode: inter-session member replies become attributed bubbles

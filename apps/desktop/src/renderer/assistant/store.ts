@@ -163,7 +163,7 @@ export type LocalEvent =
   | { type: 'select-briefings' }
   | { type: 'select-group'; groupId: string; coordinatorId: string; sessionKey: string }
   | { type: 'select-session'; sessionKey: string }
-  | { type: 'new-chat'; agentId: string }
+  | { type: 'new-topic'; agentId: string }
   | { type: 'rail-open'; open: boolean }
   | { type: 'rail-tab'; tab: RailTab }
   /** Opens a subagent in the rail, or goes back to the list with null. */
@@ -537,7 +537,7 @@ export function applyPush(state: AssistantState, event: StoreEvent): AssistantSt
     }
     case 'select-group':
       return withView(state, groupView(state, event.groupId, event.coordinatorId, event.sessionKey))
-    case 'new-chat': {
+    case 'new-topic': {
       // When already in a group, keep the group view and only stamp a topic divider.
       const next =
         state.view?.kind === 'group' ? state : withView(state, agentView(state, event.agentId))

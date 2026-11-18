@@ -50,7 +50,7 @@ type Overlay =
   | { kind: 'bot-info'; agentId: string }
   | { kind: 'settings'; section: SettingsSection }
 
-function newChatTarget(state: AssistantState): string | null {
+function newTopicTarget(state: AssistantState): string | null {
   const view = state.view
   if (view?.kind === 'agent') return view.agentId
   return selectAgents(state)[0]?.id ?? null
@@ -138,8 +138,8 @@ function Panel() {
       if (event.shiftKey) {
         if (event.key.toLowerCase() === 'n') {
           event.preventDefault()
-          const agentId = newChatTarget(store.getState())
-          if (agentId) store.dispatch({ type: 'new-chat', agentId })
+          const agentId = newTopicTarget(store.getState())
+          if (agentId) store.dispatch({ type: 'new-topic', agentId })
         }
         return
       }

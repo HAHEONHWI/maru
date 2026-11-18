@@ -320,8 +320,8 @@ describe('applyPush', () => {
     const stamped = reduce(
       { type: 'index', index },
       transcript(key, [message('m1', 'user', 'hello', 10)]),
-      { type: 'new-chat', agentId: 'chief' },
-      { type: 'new-chat', agentId: 'chief' },
+      { type: 'new-topic', agentId: 'chief' },
+      { type: 'new-topic', agentId: 'chief' },
     )
     expect(stamped.view).toMatchObject({ session: { key } })
     expect(kinds(stamped)).not.toContain('topic-divider')
