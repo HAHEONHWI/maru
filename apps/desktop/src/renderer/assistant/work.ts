@@ -18,6 +18,7 @@ const TOOL_ICONS: Record<string, IconName> = {
   memory_search: 'search',
   memory_get: 'search',
   sessions_spawn: 'subagents',
+  worker: 'subagents',
   sessions_yield: 'clock',
 }
 

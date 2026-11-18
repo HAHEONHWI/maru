@@ -259,49 +259,74 @@ const pane = () => screen.getByRole('complementary', { name: 'Workers' })
 const outsideRoster = (text: string) =>
   screen.queryAllByText(text).filter((element) => !element.closest('.sidebar'))
 
-async function openWorker(conversation: HTMLElement, title: RegExp) {
-  fireEvent.click(within(conversation).getByRole('button', { name: title }))
+/** The chat's one Worker list, pinned above the composer. */
+const dock = () => screen.getByRole('region', { name: 'Workers in this chat' })
+
+async function openWorker(title: RegExp) {
+  fireEvent.click(within(dock()).getByRole('button', { name: title }))
   return pane()
 }
 
 describe('Workers in the chat', () => {
-  it("groups the bot's Workers under its reply, finished ones too, routines left out", async () => {
+  it("lists the bot's Workers once above the composer, running first, routines left out", async () => {
     const { conversation, workers } = await renderApp()
-    expect(within(conversation).getByText('Running 1 of 2 Workers')).toBeTruthy()
-    const rows = within(within(conversation).getByRole('list', { name: 'Workers' })).getAllByRole(
+    expect(within(dock()).getByRole('button', { name: /Workers\s*1 running/ })).toBeTruthy()
+    const rows = within(within(dock()).getByRole('list', { name: 'Workers' })).getAllByRole(
       'button',
     )
     expect(rows.map((row) => row.textContent)).toEqual([
-      'Fix login testall 12 tests passClaude Code · just now',
-      'ResearchDoneSubagent · Opus 5.5 · just now',
+      expect.stringMatching(/^Fix login testall 12 tests passClaude Code · \d+s$/),
+      expect.stringMatching(/^ResearchDoneSubagent · Opus 5.5 · \d+s$/),
     ])
-    expect(within(conversation).queryByText('heartbeat-chief')).toBeNull()
+    expect(screen.queryByText('heartbeat-chief')).toBeNull()
+    expect(conversation.querySelectorAll('.worker-row')).toHaveLength(0)
+    expect(screen.queryByText(/Running \d|Ran \d/)).toBeNull()
 
     workers.update('chief', [{ ...fixWorker, status: 'done' }, researchWorker, heartbeat])
-    expect(within(conversation).getByText('Ran 2 Workers')).toBeTruthy()
+    expect(within(dock()).getByRole('button', { name: '2 Workers finished' })).toBeTruthy()
+    expect(within(dock()).queryByRole('list')).toBeNull()
+
+    fireEvent.click(within(dock()).getByRole('button', { name: 'Dismiss' }))
+    expect(screen.queryByRole('region', { name: 'Workers in this chat' })).toBeNull()
   })
 
-  it('shows Workers finishing together only in their own group, with no rows of their own', async () => {
+  it('opens the Workers pane from the finished summary and does not show it again', async () => {
+    const { workers } = await renderApp()
+    workers.update('chief', [{ ...fixWorker, status: 'done' }, researchWorker])
+    fireEvent.click(within(dock()).getByRole('button', { name: '2 Workers finished' }))
+
+    expect(within(pane()).getByRole('heading', { name: 'Finished' })).toBeTruthy()
+    expect(screen.queryByRole('region', { name: 'Workers in this chat' })).toBeNull()
+  })
+
+  it('collapses the live list to its header', async () => {
+    await renderApp()
+    const toggle = within(dock()).getByRole('button', { name: /Workers\s*1 running/ })
+    fireEvent.click(toggle)
+    expect(within(dock()).queryByRole('list', { name: 'Workers' })).toBeNull()
+    fireEvent.click(toggle)
+    expect(within(dock()).getByRole('list', { name: 'Workers' })).toBeTruthy()
+  })
+
+  it('shows Workers finishing together as one summary, with no rows in the thread', async () => {
     const eight = Array.from({ length: 8 }, (_, index) =>
       worker(`batch-${index}`, { title: `Batch ${index}`, agentId: 'chief' }),
     )
     const { conversation, workers } = await renderApp(eight)
-    expect(within(conversation).getByText('Running 8 Workers')).toBeTruthy()
+    expect(within(dock()).getByRole('button', { name: /Workers\s*8 running/ })).toBeTruthy()
 
     workers.update(
       'chief',
       eight.map((each) => ({ ...each, status: 'done' as const })),
     )
     await act(async () => undefined)
-    expect(
-      within(conversation).getAllByText(/Workers?$/, { selector: '.worker-group-title' }),
-    ).toHaveLength(1)
-    expect(within(conversation).getByText('Ran 8 Workers')).toBeTruthy()
-    expect(within(conversation).queryByText(/Worker (finished|failed|cancelled)/)).toBeNull()
+    expect(screen.getAllByRole('region', { name: 'Workers in this chat' })).toHaveLength(1)
+    expect(within(dock()).getByRole('button', { name: '8 Workers finished' })).toBeTruthy()
+    expect(within(conversation).queryByText(/Batch|Worker (finished|failed)/)).toBeNull()
     expect(conversation.querySelectorAll('.system-event')).toHaveLength(0)
   })
 
-  it('adds nothing to the current turn when a Worker from an earlier turn is reconciled', async () => {
+  it('adds nothing to the thread when a Worker from an earlier turn is reconciled', async () => {
     const earlier = worker('old', { title: 'Old sweep', agentId: 'chief', startedAt: iso(590_000) })
     const workers = fakeWorkers({ chief: [earlier] })
     const api = stubApi()
@@ -322,25 +347,20 @@ describe('Workers in the chat', () => {
       />,
     )
     const conversation = await screen.findByRole('log', { name: 'Conversation' })
-    const reply = await within(conversation).findByText('On it.')
+    await within(conversation).findByText('On it.')
     workers.update('chief', [{ ...earlier, status: 'done' }])
     await act(async () => undefined)
 
-    const group = within(conversation).getByText('Ran 1 Worker')
-    const currentAsk = within(conversation).getByText('Now fix the login test.')
-    expect(
-      group.compareDocumentPosition(currentAsk) & Node.DOCUMENT_POSITION_FOLLOWING,
-    ).toBeTruthy()
-    expect(conversation.querySelectorAll('.worker-group')).toHaveLength(1)
+    expect(within(dock()).getByRole('button', { name: '1 Worker finished' })).toBeTruthy()
+    expect(within(conversation).queryByText(/Old sweep|Worker/)).toBeNull()
     expect(conversation.querySelectorAll('.system-event')).toHaveLength(0)
-    expect(reply.closest('.thread')?.textContent).not.toMatch(/Worker (finished|failed)/)
   })
 })
 
 describe('Workers pane', () => {
   it("opens a Worker's own conversation and goes back to the bot's Workers", async () => {
-    const { conversation } = await renderApp()
-    const opened = await openWorker(conversation, /Fix login test/)
+    await renderApp()
+    const opened = await openWorker(/Fix login test/)
 
     expect(within(opened).getByRole('heading', { name: 'Fix login test' })).toBeTruthy()
     const log = within(opened).getByRole('log', { name: 'Fix login test conversation' })
@@ -361,8 +381,8 @@ describe('Workers pane', () => {
   })
 
   it("reads a subagent Worker's conversation from its session", async () => {
-    const { api, conversation } = await renderApp()
-    const opened = await openWorker(conversation, /^Research/)
+    const { api } = await renderApp()
+    const opened = await openWorker(/^Research/)
     const log = await within(opened).findByRole('log', { name: 'Research conversation' })
     expect(within(log).getByText('Find three sources.')).toBeTruthy()
     expect(within(log).getByText('Here are three sources.')).toBeTruthy()
@@ -370,8 +390,8 @@ describe('Workers pane', () => {
   })
 
   it('has one header row with one menu, no stacked chrome', async () => {
-    const { conversation } = await renderApp()
-    const opened = await openWorker(conversation, /Fix login test/)
+    await renderApp()
+    const opened = await openWorker(/Fix login test/)
     expect(opened.querySelectorAll('header')).toHaveLength(1)
     expect(within(opened).getAllByRole('button', { name: 'Close Workers' })).toHaveLength(1)
     expect(within(opened).getAllByRole('button', { name: 'Worker actions' })).toHaveLength(1)
@@ -381,8 +401,8 @@ describe('Workers pane', () => {
   })
 
   it('sends a follow-up to the worker and clears the composer', async () => {
-    const { workers, conversation } = await renderApp()
-    const opened = await openWorker(conversation, /Fix login test/)
+    const { workers } = await renderApp()
+    const opened = await openWorker(/Fix login test/)
     const input = within(opened).getByRole('textbox', { name: 'Send follow-up to worker' })
     fireEvent.change(input, { target: { value: 'Also run the e2e suite.' } })
     fireEvent.keyDown(input, { key: 'Enter' })
@@ -398,8 +418,8 @@ describe('Workers pane', () => {
   })
 
   it('takes control and stops from the header menu', async () => {
-    const { workers, conversation } = await renderApp()
-    const opened = await openWorker(conversation, /Fix login test/)
+    const { workers } = await renderApp()
+    const opened = await openWorker(/Fix login test/)
     const menu = async () => {
       fireEvent.keyDown(within(opened).getByRole('button', { name: 'Worker actions' }), {
         key: 'Enter',
@@ -494,9 +514,9 @@ describe('A terminal Worker in the Workers pane', () => {
     })
 
   it('opens on the record view, and Take control and Release switch to the live terminal', async () => {
-    const { workers, conversation } = await renderApp()
+    const { workers } = await renderApp()
     await withRuns(liveRuns)
-    const opened = await openWorker(conversation, /Fix login test/)
+    const opened = await openWorker(/Fix login test/)
 
     expect(within(opened).getByRole('radio', { name: 'Conversation' })).toHaveProperty(
       'disabled',
@@ -524,10 +544,10 @@ describe('A terminal Worker in the Workers pane', () => {
   })
 
   it("shows the agent's own conversation as the bot's turn and remembers a switch to Terminal", async () => {
-    const { workers, conversation } = await renderApp()
+    const { workers } = await renderApp()
     await withRuns(liveRuns)
     workers.update('chief', [fixTranscript, researchWorker, heartbeat])
-    const opened = await openWorker(conversation, /Fix login test/)
+    const opened = await openWorker(/Fix login test/)
 
     const log = within(opened).getByRole('log', { name: 'Fix login test conversation' })
     expect(within(log).getByText('Fix the flaky login test.')).toBeTruthy()
@@ -546,12 +566,12 @@ describe('A terminal Worker in the Workers pane', () => {
   })
 
   it('shows Thinking… while the live Worker is still at work', async () => {
-    const { workers, conversation } = await renderApp()
+    const { workers } = await renderApp()
     await withRuns(liveRuns)
     workers.update('chief', [
       { ...fixWorker, transcript: [{ kind: 'tool', tool: 'Bash', title: 'Bash npm test' }] },
     ])
-    const opened = await openWorker(conversation, /Fix login test/)
+    const opened = await openWorker(/Fix login test/)
     const log = within(opened).getByRole('log', { name: 'Fix login test conversation' })
     expect(within(log).getByText('Thinking…')).toBeTruthy()
     expect(within(log).getByTestId('work-live-step').textContent).toContain('Bash npm test')
@@ -559,9 +579,9 @@ describe('A terminal Worker in the Workers pane', () => {
 
   it('explains how to watch the terminal when no Workspaces location has the run', async () => {
     setWorkerViewMode('terminal')
-    const { conversation } = await renderApp()
+    await renderApp()
     await withRuns([located('other')])
-    const opened = await openWorker(conversation, /Fix login test/)
+    const opened = await openWorker(/Fix login test/)
     const log = await within(opened).findByRole('log', { name: 'Fix login test conversation' })
     expect(within(log).getByText(/all 12 tests pass/)).toBeTruthy()
 
@@ -575,11 +595,14 @@ describe('A terminal Worker in the Workers pane', () => {
   })
 
   it('treats a Worker as finished once its run has no tmux window, whatever its record says', async () => {
-    const { conversation } = await renderApp()
+    await renderApp()
     await withRuns([{ ...located('fix'), live: false, state: 'stopped' }])
-    await waitFor(() => expect(within(conversation).getByText('Ran 2 Workers')).toBeTruthy())
-    const opened = await openWorker(conversation, /Fix login test/)
-    expect(within(opened).getByText('Done · Claude Code')).toBeTruthy()
+    await waitFor(() =>
+      expect(within(dock()).getByRole('button', { name: '2 Workers finished' })).toBeTruthy(),
+    )
+    fireEvent.click(within(dock()).getByRole('button', { name: '2 Workers finished' }))
+    fireEvent.click(within(pane()).getByRole('button', { name: /Fix login test/ }))
+    expect(within(pane()).getByText('Done · Claude Code')).toBeTruthy()
   })
 })
 
@@ -593,9 +616,9 @@ describe('Workers belong to their bot', () => {
   }
 
   it("closes the open Worker pane on a bot switch and shows only the new bot's Workers", async () => {
-    const { workers, conversation } = await renderApp()
+    const { workers } = await renderApp()
     expect(screen.getByRole('button', { name: 'Computer in use · Show preview' })).toBeTruthy()
-    await openWorker(conversation, /Fix login test/)
+    await openWorker(/Fix login test/)
     expect(screen.getByRole('button', { name: 'Hide computer' })).toBeTruthy()
 
     switchTo(/Writer/)
@@ -605,10 +628,8 @@ describe('Workers belong to their bot', () => {
     expect(screen.queryByRole('complementary', { name: 'Workers' })).toBeNull()
     expect(screen.queryByRole('button', { name: 'Worker actions' })).toBeNull()
     expect(screen.queryByRole('button', { name: /computer/i })).toBeNull()
-    expect(within(writerLog).getByText('Ran 1 Worker')).toBeTruthy()
-    const writerRows = within(writerLog).getByRole('list', { name: 'Workers' })
-    expect(within(writerRows).getByRole('button', { name: /Draft outline/ })).toBeTruthy()
-    expect(within(writerLog).queryByText('Fix login test')).toBeNull()
+    expect(within(dock()).getByRole('button', { name: '1 Worker finished' })).toBeTruthy()
+    expect(outsideRoster('Fix login test')).toEqual([])
 
     const chiefWatches = workers.watches.filter((watch) => watch.input.agentId === 'chief')
     expect(chiefWatches.length).toBeGreaterThan(0)

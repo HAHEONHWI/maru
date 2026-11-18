@@ -32,7 +32,8 @@ import {
   useBotComputerStore,
 } from './botComputerModel'
 import { WorkerPane } from './WorkerPane'
-import { chatWorkers, placeWorkerGroups, settleWorker } from './workerView'
+import { WorkerDock } from './WorkerRows'
+import { chatWorkers, placeWorkerStarts, settleWorker, workerDock } from './workerView'
 import { useRuns } from '../runs/useRuns'
 import { MessageQueue } from './MessageQueue'
 import { messageQueueStore } from './messageQueueModel'
@@ -252,8 +253,16 @@ export function Conversation({ onOpenConnection }: { onOpenConnection(): void })
   )
   const items = useMemo(() => {
     const timeline = selectTimeline(state, now)
-    return agentId ? placeWorkerGroups(timeline, workers, agentId) : timeline
-  }, [state, now, workers, agentId])
+    return placeWorkerStarts(timeline, workers)
+  }, [state, now, workers])
+  const [dockSeenAt, setDockSeenAt] = useState<Record<string, number>>({})
+  const markDockSeen = useCallback(() => {
+    if (openKey) setDockSeenAt((seen) => ({ ...seen, [openKey]: Date.now() }))
+  }, [openKey])
+  const dock = useMemo(
+    () => workerDock(workers, now, openKey ? (dockSeenAt[openKey] ?? 0) : 0),
+    [workers, now, openKey, dockSeenAt],
+  )
   const computerStore = useBotComputerStore()
   const computerView = agent && computerStore.view?.agentId === agent.id ? computerStore.view : null
   const computer = useMemo(
@@ -436,7 +445,10 @@ export function Conversation({ onOpenConnection }: { onOpenConnection(): void })
         {body}
         {showComposer && (
           <div className="composer-dock">
-            {runningSubagents > 0 && <SubagentChip count={runningSubagents} />}
+            {agent && <WorkerDock agentId={agent.id} dock={dock} onSeen={markDockSeen} />}
+            {dock.kind === 'hidden' && runningSubagents > 0 && (
+              <SubagentChip count={runningSubagents} />
+            )}
             {openKey && (
               <MessageQueue
                 sessionKey={openKey}
@@ -461,6 +473,7 @@ export function Conversation({ onOpenConnection }: { onOpenConnection(): void })
               running={running}
               disabled={!connected}
               onSend={(text, files, newSession) => {
+                markDockSeen()
                 if (running && openKey) {
                   messageQueueStore.enqueue(openKey, text, files)
                   return

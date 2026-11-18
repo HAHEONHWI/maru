@@ -26,10 +26,8 @@ import {
   type StickState,
 } from './stickToBottom'
 import { WorkTrace } from './WorkTrace'
-import { WorkerGroup } from './WorkerRows'
-import type { WorkerGroupItem } from './workerView'
 
-export type ThreadItem = TimelineItem | BriefingFeedItem | WorkerGroupItem
+export type ThreadItem = TimelineItem | BriefingFeedItem
 
 const Markdown = lazy(() => import('./Markdown').then((mod) => ({ default: mod.Markdown })))
 
@@ -105,8 +103,6 @@ function Item({
       return <BriefingCard run={item.run} />
     case 'quiet-line':
       return <BriefingQuietLine run={item.run} />
-    case 'worker-group':
-      return <WorkerGroup agentId={item.agentId} workers={item.workers} />
   }
 }
 
