@@ -9,6 +9,9 @@ export const LOCAL_FILE_CHANNELS = {
 /** Longest edge for chat thumbnails (covers 72px @2x). */
 export const THUMB_MAX_EDGE = 144
 
+/** Longest edge for the lightbox rendition of a file with no browser-loadable original. */
+export const PREVIEW_MAX_EDGE = 2048
+
 /** Refuse to decode bigger files for a thumbnail. */
 export const THUMB_MAX_BYTES = 40 * 1024 * 1024
 
@@ -55,4 +58,24 @@ export function parseLocalFilePath(raw: unknown): string | null {
   if (path.startsWith('/')) return path
   if (/^[A-Za-z]:[\\/]/.test(path)) return path.replace(/\//g, '\\')
   return null
+}
+
+const INBOUND_MEDIA = /^media:\/\/inbound\/([^?#]+)$/i
+
+/**
+ * Reads the file id from a Gateway `media://inbound/<id>` ref. The Gateway stores
+ * sent attachments under `<state dir>/media/inbound/<id>`; ids never nest.
+ */
+export function parseInboundMediaId(raw: unknown): string | null {
+  if (typeof raw !== 'string' || raw.length > PATH_MAX) return null
+  const encoded = INBOUND_MEDIA.exec(raw.trim())?.[1]
+  if (!encoded) return null
+  let id: string
+  try {
+    id = decodeURIComponent(encoded)
+  } catch {
+    return null
+  }
+  if (id === '.' || id === '..' || /[/\\\0]/.test(id)) return null
+  return id
 }

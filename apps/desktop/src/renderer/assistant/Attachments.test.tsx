@@ -30,6 +30,14 @@ const transcriptLocalImage: AttachmentInfo = {
   alt: 'Local desk photo',
 }
 
+/** What `parseMessage` makes of a `__openclaw.media` fact for an image sent from Maru. */
+const sentGatewayImage: AttachmentInfo = {
+  name: 'Screenshot 2026-11-18 at 7.33.20 PM.png',
+  mimeType: 'image/png',
+  size: 1_500_000,
+  ref: 'media://inbound/Screenshot-2026-11-18---ab12.png',
+}
+
 afterEach(() => {
   cleanup()
   Reflect.deleteProperty(window, 'maru')
@@ -87,18 +95,45 @@ describe('AttachmentList', () => {
     expect(screen.getByText('board.png')).toBeTruthy()
   })
 
-  it('keeps media:// images as chips without a thumbnail', () => {
-    renderList([
-      {
-        name: 'remote.png',
-        mimeType: 'image/png',
-        size: 10,
-        ref: 'media://inbound/remote---1.png',
-      },
-    ])
+  it('shows a sent Gateway image as a thumbnail read through main', async () => {
+    const thumbnail = vi.fn(async () => ({
+      ok: true as const,
+      url: 'data:image/png;base64,iVBORw0KGgo=',
+      width: 144,
+      height: 90,
+    }))
+    Object.defineProperty(window, 'maru', {
+      configurable: true,
+      value: { localFiles: { open: vi.fn(), reveal: vi.fn(), thumbnail, pathForFile: () => null } },
+    })
+
+    renderList([sentGatewayImage], 'above-bubble')
+    expect(
+      await screen.findByRole('img', { name: 'Screenshot 2026-11-18 at 7.33.20 PM.png' }),
+    ).toBeTruthy()
+    expect(thumbnail).toHaveBeenCalledWith(sentGatewayImage.ref, 144)
+
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Open Screenshot 2026-11-18 at 7.33.20 PM.png' }),
+    )
+    expect(within(screen.getByRole('dialog')).getByRole('img')).toBeTruthy()
+    expect(thumbnail).toHaveBeenCalledWith(sentGatewayImage.ref, 2048)
+  })
+
+  it('keeps a sent Gateway image as a chip when main cannot read it', async () => {
+    const thumbnail = vi.fn(async () => ({ ok: false as const, error: 'File not found.' }))
+    Object.defineProperty(window, 'maru', {
+      configurable: true,
+      value: { localFiles: { open: vi.fn(), reveal: vi.fn(), thumbnail, pathForFile: () => null } },
+    })
+
+    renderList([sentGatewayImage], 'above-bubble')
+    expect(
+      await screen.findByText('Screenshot 2026-11-18 at 7.33.20 PM.png', {
+        selector: '.attachment-chip .attachment-name',
+      }),
+    ).toBeTruthy()
     expect(screen.queryByRole('img')).toBeNull()
-    expect(screen.getByText('remote.png')).toBeTruthy()
-    expect(screen.queryByRole('button', { name: 'Open remote.png' })).toBeNull()
   })
 
   it('opens local files through main and offers reveal in folder', async () => {
@@ -106,7 +141,14 @@ describe('AttachmentList', () => {
     const reveal = vi.fn(async () => true)
     Object.defineProperty(window, 'maru', {
       configurable: true,
-      value: { localFiles: { open, reveal, thumbnail: vi.fn(), pathForFile: () => null } },
+      value: {
+        localFiles: {
+          open,
+          reveal,
+          thumbnail: vi.fn(async () => ({ ok: false as const, error: 'n/a' })),
+          pathForFile: () => null,
+        },
+      },
     })
 
     renderList([zip])
@@ -164,7 +206,14 @@ describe('AttachmentList', () => {
     const reveal = vi.fn(async () => true)
     Object.defineProperty(window, 'maru', {
       configurable: true,
-      value: { localFiles: { open, reveal, thumbnail: vi.fn(), pathForFile: () => null } },
+      value: {
+        localFiles: {
+          open,
+          reveal,
+          thumbnail: vi.fn(async () => ({ ok: false as const, error: 'n/a' })),
+          pathForFile: () => null,
+        },
+      },
     })
 
     renderList([transcriptLocalImage], 'above-bubble')
@@ -187,7 +236,14 @@ describe('AttachmentList', () => {
     const reveal = vi.fn(async () => true)
     Object.defineProperty(window, 'maru', {
       configurable: true,
-      value: { localFiles: { open, reveal, thumbnail: vi.fn(), pathForFile: () => null } },
+      value: {
+        localFiles: {
+          open,
+          reveal,
+          thumbnail: vi.fn(async () => ({ ok: false as const, error: 'n/a' })),
+          pathForFile: () => null,
+        },
+      },
     })
 
     renderList([transcriptLocalImage], 'above-bubble')

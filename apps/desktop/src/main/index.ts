@@ -3,11 +3,13 @@ import {
   BrowserWindow,
   clipboard,
   ipcMain,
+  net,
   safeStorage,
   screen,
   session,
   shell,
 } from 'electron'
+import { resolveCloudflareAccessHeaders } from '@chaeyn/maru-openclaw-bridge/core'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import type { ConnectionState } from '../shared/assistant'
@@ -26,7 +28,7 @@ import { createSetupPrefsStore, registerSetupIpc } from './setup'
 import { registerAgentAppearanceIpc } from './agent-appearance/ipc'
 import { createAgentAppearanceStore } from './agent-appearance/store'
 import { registerBrowser } from './browser'
-import { registerLocalFiles } from './local-files'
+import { createGatewayMediaCache, registerLocalFiles } from './local-files'
 import { startAssistant } from './assistant/ipc'
 import type { AssistantService } from './assistant/service'
 import { startApprovals } from './approvals/connect'
@@ -444,7 +446,26 @@ async function runApp(): Promise<void> {
     getWindow: () => mainWindow,
   })
   app.on('will-quit', stopBrowser)
-  const stopLocalFiles = registerLocalFiles({ getWindow: () => mainWindow })
+  const gatewayMedia = createGatewayMediaCache({
+    cacheDir: join(userData, 'gateway-media-cache'),
+    target: () => {
+      const config = connection.current()
+      const device = devices
+        .forGateway(config.url)
+        .hostDeps.loadDeviceAuthToken?.({ deviceId: devices.deviceId, role: 'operator' }) as
+        { token: string } | null | undefined
+      return {
+        url: config.url,
+        bearer: config.token ?? device?.token,
+        headers: resolveCloudflareAccessHeaders(config.url, config.cloudflareAccess),
+      }
+    },
+    fetch: (url, init) => net.fetch(url, init),
+  })
+  const stopLocalFiles = registerLocalFiles({
+    getWindow: () => mainWindow,
+    gatewayMedia: (ref) => gatewayMedia.resolve(ref),
+  })
   app.on('will-quit', stopLocalFiles)
   const notificationSettings = createNotificationSettingsStore(
     join(userData, 'notifications.json'),

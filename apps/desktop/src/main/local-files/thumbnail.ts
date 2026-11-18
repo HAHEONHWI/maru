@@ -1,5 +1,6 @@
 import { nativeImage } from 'electron'
 import {
+  PREVIEW_MAX_EDGE,
   THUMB_MAX_BYTES,
   THUMB_MAX_EDGE,
   type LocalFileThumbnailResult,
@@ -15,7 +16,7 @@ export function createLocalThumbnail(
 
   const maxEdge =
     typeof maxEdgeRaw === 'number' && Number.isFinite(maxEdgeRaw) && maxEdgeRaw > 0
-      ? Math.min(Math.floor(maxEdgeRaw), 512)
+      ? Math.min(Math.floor(maxEdgeRaw), PREVIEW_MAX_EDGE)
       : THUMB_MAX_EDGE
 
   if (resolved.size > THUMB_MAX_BYTES) {

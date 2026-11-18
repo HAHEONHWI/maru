@@ -82,12 +82,13 @@ describe('attachment preview helpers', () => {
     expect(fileKindOf({ name: 'blob.bin', mimeType: 'application/octet-stream' })).toBe('generic')
   })
 
-  it('treats absolute paths as local files and media:// as remote-only', () => {
+  it('treats absolute paths and Gateway inbound media as files the desktop can load', () => {
     expect(localPathOf(localImage)).toBe('/tmp/desk.png')
-    expect(localPathOf(mediaOnly)).toBeNull()
+    expect(localPathOf(mediaOnly)).toBe('media://inbound/hidden---1.png')
+    expect(localPathOf({ ...mediaOnly, ref: 'media://outbound/x.png' })).toBeNull()
     expect(isPreviewable(image)).toBe(true)
     expect(isPreviewable(localImage)).toBe(true)
-    expect(isPreviewable(mediaOnly)).toBe(false)
+    expect(isPreviewable(mediaOnly)).toBe(true)
     expect(isPreviewable(pdf)).toBe(false)
   })
 

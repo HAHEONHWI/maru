@@ -450,7 +450,7 @@ export function AttachmentList({
 
   const images: PreviewImage[] = attachments.flatMap((attachment, index) => {
     const base = toPreviewImage(attachment)
-    const src = resolved[index] ?? base?.src
+    const src = base?.src ?? resolved[index]
     if (!src || !isPreviewable(attachment)) return []
     return [
       {
