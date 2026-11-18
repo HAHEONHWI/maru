@@ -81,8 +81,27 @@ function emit(): void {
   for (const listener of listeners) listener()
 }
 
+/**
+ * A New pane picker lives only while it has focus: focusing anything else
+ * (click away, sidebar pick, keyboard focus move) removes it, so a picker can
+ * never linger as an empty column.
+ */
+function dropAbandonedPicker(previous: WorkspaceState, next: WorkspaceState): WorkspaceState {
+  if (previous.focusedPaneId === next.focusedPaneId) return next
+  const picker = findPane(next.tree, previous.focusedPaneId)
+  if (!picker || picker.kind !== 'new') return next
+  const tree = closePane(next.tree, picker.id)
+  return {
+    ...next,
+    tree,
+    focusedPaneId: ensureFocus(tree, next.focusedPaneId),
+    maximizedPaneId:
+      next.maximizedPaneId && findPane(tree, next.maximizedPaneId) ? next.maximizedPaneId : null,
+  }
+}
+
 function setState(next: WorkspaceState): void {
-  state = next
+  state = dropAbandonedPicker(state, next)
   emit()
   scheduleSave()
 }
@@ -265,9 +284,11 @@ export function nudgeWorkspaceSplit(splitId: string, index: number, delta: numbe
 
 /**
  * Open a terminal or run in a pane.
- * Focuses an existing pane that already shows it; otherwise splits the focused pane to the right.
+ * Focuses an existing pane that already shows it. `intoPaneId` names the New
+ * pane picker that asked for it, which the session replaces. Otherwise fills a
+ * focused picker or splits the focused pane to the right.
  */
-export function openSessionInPane(key: SessionKey): void {
+export function openSessionInPane(key: SessionKey, opts?: { intoPaneId?: string }): void {
   const parsed = parseSessionKey(key)
   if (!parsed) return
   const kind: PaneKind = parsed.kind === 'term' ? 'terminal' : 'run'
@@ -281,11 +302,17 @@ export function openSessionInPane(key: SessionKey): void {
     return
   }
 
+  const picker = opts?.intoPaneId ? findPane(state.tree, opts.intoPaneId) : null
+  if (picker?.kind === 'new') {
+    const tree = updatePane(state.tree, picker.id, { kind, ref: key })
+    setState({ ...state, tree, focusedPaneId: picker.id, maximizedPaneId: null })
+    return
+  }
+
   const focused = findPane(state.tree, state.focusedPaneId)
   const focusId = focused?.id ?? listPanes(state.tree)[0]?.id
   if (!focusId) return
 
-  // Empty "new" pane or empty chat can be filled instead of splitting.
   if (focused && (focused.kind === 'new' || (focused.kind === kind && focused.ref === null))) {
     const tree = updatePane(state.tree, focusId, { kind, ref: key })
     setState({ ...state, tree, focusedPaneId: focusId, maximizedPaneId: null })
@@ -494,12 +521,8 @@ export function bindChatPane(sessionKey: string | null): void {
     setState({ ...state, tree, focusedPaneId: chat.id })
     return
   }
-  if (target.ref === sessionKey) {
-    if (state.focusedPaneId !== target.id) {
-      setState({ ...state, focusedPaneId: target.id })
-    }
-    return
-  }
+  // Already bound: leave focus alone so a picker or terminal keeps it.
+  if (target.ref === sessionKey) return
   const tree = updatePane(state.tree, target.id, { ref: sessionKey })
   setState({ ...state, tree, focusedPaneId: target.id })
 }
@@ -523,8 +546,16 @@ export function replaceChatPaneRef(paneId: string, sessionKey: string | null): v
   setState({ ...state, tree })
 }
 
-/** Split the focused pane; inserts a New pane picker on the given side. */
+/**
+ * Split the focused pane; inserts a New pane picker on the given side.
+ * An open picker is reused, so repeated ⌘T never stacks empty pickers.
+ */
 export function splitFocusedPane(direction: 'row' | 'column'): string | null {
+  const openPicker = listPanes(state.tree).find((pane) => pane.kind === 'new')
+  if (openPicker) {
+    focusPane(openPicker.id)
+    return openPicker.id
+  }
   const focus = findPane(state.tree, state.focusedPaneId)
   if (!focus) return null
   const incoming = createPane('new', null)

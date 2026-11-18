@@ -8,6 +8,7 @@ import {
 import { createPane, findPane, isPane, isSplit, listPanes, splitPane } from './splitTree'
 import type { PaneWindowsApi } from '../../shared/pane-windows'
 import {
+  bindChatPane,
   closeWorkspacePane,
   dockPaneIntoWorkspace,
   fillNewPaneAsBrowser,
@@ -243,6 +244,106 @@ describe('workspaceStore keyboard actions', () => {
     expect(listPanes(state.tree)).toHaveLength(1)
     expect(listPanes(state.tree)[0]?.kind).toBe('chat')
     expect(state.maximizedPaneId).toBeNull()
+  })
+})
+
+describe('New pane picker (#246)', () => {
+  const term = sessionKey({ kind: 'term', location: LOCAL_LOCATION, id: 't1' as RunId })
+
+  function chatOnlyWithSession(): string {
+    const chatId = getWorkspaceState().focusedPaneId
+    bindChatPane('agent:main:main')
+    return chatId
+  }
+
+  it('opens the picker as the right half next to a lone chat', () => {
+    chatOnlyWithSession()
+    splitFocusedPane('row')
+    const { tree } = getWorkspaceState()
+    if (!isSplit(tree)) throw new Error('expected split')
+    expect(tree.sizes).toEqual([0.5, 0.5])
+    expect(tree.children[1]).toMatchObject({ kind: 'new' })
+  })
+
+  it('replaces the picker with the chosen terminal, leaving two half columns', () => {
+    const chatId = chatOnlyWithSession()
+    const pickerId = splitFocusedPane('row')
+    if (!pickerId) throw new Error('expected picker')
+    openSessionInPane(term, { intoPaneId: pickerId })
+    const { tree, focusedPaneId } = getWorkspaceState()
+    if (!isSplit(tree)) throw new Error('expected split')
+    expect(tree.children.map((pane) => pane.id)).toEqual([chatId, pickerId])
+    expect(tree.sizes).toEqual([0.5, 0.5])
+    expect(findPane(tree, pickerId)).toMatchObject({ kind: 'terminal', ref: term })
+    expect(focusedPaneId).toBe(pickerId)
+  })
+
+  it('keeps the picker focused when the chat binding re-runs with the same session', () => {
+    chatOnlyWithSession()
+    const pickerId = splitFocusedPane('row')
+    bindChatPane('agent:main:main')
+    expect(getWorkspaceState().focusedPaneId).toBe(pickerId)
+    openSessionInPane(term)
+    expect(listPanes(getWorkspaceState().tree)).toHaveLength(2)
+    expect(listPanes(getWorkspaceState().tree).some((pane) => pane.kind === 'new')).toBe(false)
+  })
+
+  it('fills the requesting picker even after focus moved away and back', () => {
+    const chatId = chatOnlyWithSession()
+    const pickerId = splitFocusedPane('row')
+    if (!pickerId) throw new Error('expected picker')
+    focusPane(chatId)
+    expect(findPane(getWorkspaceState().tree, pickerId)).toBeNull()
+    openSessionInPane(term, { intoPaneId: pickerId })
+    const panes = listPanes(getWorkspaceState().tree)
+    expect(panes.map((pane) => pane.kind)).toEqual(['chat', 'terminal'])
+  })
+
+  it('removes the picker when focus moves to another pane', () => {
+    const chatId = chatOnlyWithSession()
+    splitFocusedPane('row')
+    focusPane(chatId)
+    const state = getWorkspaceState()
+    expect(listPanes(state.tree)).toHaveLength(1)
+    expect(state.focusedPaneId).toBe(chatId)
+  })
+
+  it('removes the picker when the sidebar opens another conversation', () => {
+    const chatId = chatOnlyWithSession()
+    splitFocusedPane('row')
+    bindChatPane('agent:main:other')
+    const state = getWorkspaceState()
+    expect(listPanes(state.tree).map((pane) => pane.kind)).toEqual(['chat'])
+    expect(state.focusedPaneId).toBe(chatId)
+  })
+
+  it('reuses an open picker on repeated new tab', () => {
+    chatOnlyWithSession()
+    const first = splitFocusedPane('row')
+    const second = splitFocusedPane('row')
+    expect(second).toBe(first)
+    expect(listPanes(getWorkspaceState().tree)).toHaveLength(2)
+  })
+
+  it('splits into thirds when two panes are already open', () => {
+    chatOnlyWithSession()
+    const pickerId = splitFocusedPane('row')
+    openSessionInPane(term, { intoPaneId: pickerId ?? undefined })
+    splitFocusedPane('row')
+    const { tree } = getWorkspaceState()
+    if (!isSplit(tree)) throw new Error('expected split')
+    expect(tree.children).toHaveLength(3)
+    for (const size of tree.sizes) expect(size).toBeCloseTo(1 / 3)
+  })
+
+  it('closing the picker returns to the chat alone', () => {
+    const chatId = chatOnlyWithSession()
+    const pickerId = splitFocusedPane('row')
+    if (!pickerId) throw new Error('expected picker')
+    closeWorkspacePane(pickerId)
+    const state = getWorkspaceState()
+    expect(isPane(state.tree) && state.tree.id).toBe(chatId)
+    expect(state.focusedPaneId).toBe(chatId)
   })
 })
 
