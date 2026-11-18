@@ -1,25 +1,24 @@
 #!/usr/bin/env bash
 # Upload desktop release artifacts to Cloudflare R2 (public releases host).
 # Secrets via env only: R2_ACCOUNT_ID, R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY.
-# Usage: publish-desktop-r2.sh <tag> <mac|linux> [latest|nightly|beta|dev]
+# Usage: publish-desktop-r2.sh <tag> <mac|linux> [latest|nightly|beta]
 #   latest (default): desktop/<tag>/ + desktop/latest/  (tagged releases)
 #   nightly:          desktop/<tag>/ + desktop/nightly/ (+ desktop/dev/ compat)
 #   beta:             desktop/<tag>/ + desktop/beta/
-#   dev:              desktop/<tag>/ + desktop/dev/     (legacy alias; prefer nightly)
-# Nightly/beta/dev never write desktop/latest/.
+# Nightly/beta never write desktop/latest/.
 set -euo pipefail
 
 TAG="${1:-}"
 PLATFORM="${2:-}"
 CHANNEL="${3:-latest}"
 if [ -z "${TAG}" ] || { [ "${PLATFORM}" != "mac" ] && [ "${PLATFORM}" != "linux" ]; }; then
-  printf 'usage: %s <tag> <mac|linux> [latest|nightly|beta|dev]\n' "$0" >&2
+  printf 'usage: %s <tag> <mac|linux> [latest|nightly|beta]\n' "$0" >&2
   exit 2
 fi
 case "${CHANNEL}" in
-  latest | nightly | beta | dev) ;;
+  latest | nightly | beta) ;;
   *)
-    printf 'channel must be latest, nightly, beta, or dev (got %s)\n' "${CHANNEL}" >&2
+    printf 'channel must be latest, nightly, or beta (got %s)\n' "${CHANNEL}" >&2
     exit 2
     ;;
 esac
