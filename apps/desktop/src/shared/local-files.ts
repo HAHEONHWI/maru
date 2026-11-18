@@ -56,3 +56,23 @@ export function parseLocalFilePath(raw: unknown): string | null {
   if (/^[A-Za-z]:[\\/]/.test(path)) return path.replace(/\//g, '\\')
   return null
 }
+
+const INBOUND_MEDIA = /^media:\/\/inbound\/([^?#]+)$/i
+
+/**
+ * Reads the file id from a Gateway `media://inbound/<id>` ref. The Gateway stores
+ * sent attachments under `<state dir>/media/inbound/<id>`; ids never nest.
+ */
+export function parseInboundMediaId(raw: unknown): string | null {
+  if (typeof raw !== 'string' || raw.length > PATH_MAX) return null
+  const encoded = INBOUND_MEDIA.exec(raw.trim())?.[1]
+  if (!encoded) return null
+  let id: string
+  try {
+    id = decodeURIComponent(encoded)
+  } catch {
+    return null
+  }
+  if (id === '.' || id === '..' || /[/\\\0]/.test(id)) return null
+  return id
+}

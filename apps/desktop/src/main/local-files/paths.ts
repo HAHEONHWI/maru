@@ -1,6 +1,18 @@
 import { realpathSync, statSync } from 'node:fs'
-import { isAbsolute, normalize, resolve } from 'node:path'
-import { parseLocalFilePath } from '../../shared/local-files'
+import { homedir } from 'node:os'
+import { isAbsolute, join, normalize, resolve } from 'node:path'
+import { parseInboundMediaId, parseLocalFilePath } from '../../shared/local-files'
+
+/** Where a Gateway on this machine stores `media://inbound/<id>` files. */
+export function defaultInboundMediaDir(): string {
+  const stateDir = process.env.OPENCLAW_STATE_DIR?.trim() || join(homedir(), '.openclaw')
+  return join(stateDir, 'media', 'inbound')
+}
+
+function parseFileRef(raw: unknown, inboundDir: string): string | null {
+  const mediaId = parseInboundMediaId(raw)
+  return mediaId ? join(inboundDir, mediaId) : parseLocalFilePath(raw)
+}
 
 export type ResolvedLocalFile = {
   path: string
@@ -11,8 +23,11 @@ export type ResolvedLocalFile = {
  * Resolves a renderer-supplied path to an existing regular file.
  * Symlinks are followed; the final path must stay absolute.
  */
-export function resolveLocalFile(raw: unknown): ResolvedLocalFile | string {
-  const parsed = parseLocalFilePath(raw)
+export function resolveLocalFile(
+  raw: unknown,
+  inboundDir: string = defaultInboundMediaDir(),
+): ResolvedLocalFile | string {
+  const parsed = parseFileRef(raw, inboundDir)
   if (!parsed) return 'Path must be an absolute local file path.'
 
   const normalized = normalize(parsed)
@@ -42,8 +57,11 @@ export function resolveLocalFile(raw: unknown): ResolvedLocalFile | string {
  * Resolves a path for reveal-in-folder. The target may be missing; parent
  * reveal still helps when the user deleted the file after attaching it.
  */
-export function resolveLocalPath(raw: unknown): string | { error: string } {
-  const parsed = parseLocalFilePath(raw)
+export function resolveLocalPath(
+  raw: unknown,
+  inboundDir: string = defaultInboundMediaDir(),
+): string | { error: string } {
+  const parsed = parseFileRef(raw, inboundDir)
   if (!parsed) return { error: 'Path must be an absolute local file path.' }
   const normalized = resolve(normalize(parsed))
   if (!isAbsolute(normalized)) return { error: 'Path must be absolute.' }

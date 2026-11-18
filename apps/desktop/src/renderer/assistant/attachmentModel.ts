@@ -1,6 +1,6 @@
 import type { AttachmentInfo } from '../../shared/assistant'
 import { isHttpUrl } from '../../shared/browser'
-import { parseLocalFilePath, THUMB_MAX_EDGE } from '../../shared/local-files'
+import { parseInboundMediaId, parseLocalFilePath, THUMB_MAX_EDGE } from '../../shared/local-files'
 import type { IconName } from './icons'
 
 export type PreviewImage = {
@@ -150,10 +150,15 @@ export function fileKindIcon(kind: FileKind): IconName {
   }
 }
 
-/** Absolute path when the attachment names a local file the desktop can open. */
+/**
+ * A file the desktop main process can read: an absolute path, a `file://` URL, or a
+ * Gateway `media://inbound/<id>` ref that main maps into the Gateway's media folder.
+ */
 export function localPathOf(attachment: AttachmentInfo): string | null {
   if (attachment.localPath) return parseLocalFilePath(attachment.localPath)
-  if (attachment.ref) return parseLocalFilePath(attachment.ref)
+  if (attachment.ref) {
+    return parseInboundMediaId(attachment.ref) ? attachment.ref : parseLocalFilePath(attachment.ref)
+  }
   if (attachment.url) return parseLocalFilePath(attachment.url)
   return null
 }
