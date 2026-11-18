@@ -575,6 +575,34 @@ describe('createAssistantStore', () => {
     expect(store.getState().view?.session?.key).toBe(mainKey)
   })
 
+  it('shows a bot reply in the open chat while the Worker pane shows a Worker conversation', async () => {
+    let push: (event: AssistantPush) => void = () => undefined
+    const api = {
+      ...stubApi(),
+      subscribe: vi.fn((listener: (event: AssistantPush) => void) => {
+        push = listener
+        return () => undefined
+      }),
+    } satisfies AssistantApi
+    const store = createAssistantStore(api)
+    store.start()
+    await vi.waitFor(() => expect(store.getState().transcripts[mainKey]?.status).toBe('ready'))
+
+    store.loadTranscript(childKey)
+    await vi.waitFor(() => expect(store.getState().transcripts[childKey]?.status).toBe('ready'))
+    push({
+      type: 'message',
+      sessionKey: mainKey,
+      message: message('r1', 'assistant', 'Done while you watched the Worker.', 20),
+    })
+
+    const texts = selectTimeline(store.getState(), 30).flatMap((item) =>
+      item.kind === 'bubble' ? [item.message.text] : [],
+    )
+    expect(texts).toContain('Done while you watched the Worker.')
+    expect(api.openSession.mock.calls.map(([key]) => key)).toEqual([mainKey])
+  })
+
   it('sends a follow-up and stops a run in the child session it names', async () => {
     const { api, store } = await started()
     await store.send('Also check shipping', [], childKey)

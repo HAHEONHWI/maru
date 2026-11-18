@@ -322,6 +322,11 @@ export function createAssistantService(deps: AssistantServiceDeps): AssistantSer
   let openKey: string | null = null
   /** The open chat's thread is at the bottom, as the renderer last reported. */
   let following = false
+  /**
+   * Chats kept live for the life of the app: every chat any window opened. Each pane window has
+   * its own renderer store, so opening one chat must never silence another that is still shown.
+   */
+  const liveChats = new Set<string>()
   let messageKeys = new Set<string>()
   const turns = new Map<string, TurnPhase>()
   const newestAt = new Map<string, number>()
@@ -447,11 +452,6 @@ export function createAssistantService(deps: AssistantServiceDeps): AssistantSer
     }
   }
 
-  const unsubscribeMessages = async (key: string) => {
-    if (!live || !messageKeys.delete(key)) return
-    await live.request('sessions.messages.unsubscribe', { key })
-  }
-
   /** Marks a chat read through its newest message, with the routine sessions shown in it. */
   const markRead = async (chat: string) => {
     const gateway = live
@@ -566,7 +566,7 @@ export function createAssistantService(deps: AssistantServiceDeps): AssistantSer
       await loadIndex(gateway)
       const sessions = [...state.sessions.values()]
       const briefings = sessions.map((record) => record.key).filter(isBriefingSession)
-      const keys = [...new Set([...(openKey ? [openKey] : []), ...briefings])]
+      const keys = [...new Set([...liveChats, ...briefings])]
       const active = sessions.filter((record) => record.running).map((record) => record.key)
       const watched = [...state.children.values()].filter((record) => record.running)
       const parents = [
@@ -577,14 +577,23 @@ export function createAssistantService(deps: AssistantServiceDeps): AssistantSer
         ]),
       ]
       await Promise.all([
-        ...keys.map((key) => subscribeMessages(gateway, key)),
+        ...keys.map((key) =>
+          subscribeMessages(gateway, key).catch((error: unknown) => {
+            log(`subscribe failed: ${errorMessage(error)}`)
+          }),
+        ),
         ...parents.map((key) => loadSubagents(gateway, key)),
       ])
-      const backfill = first ? keys.filter((key) => key === openKey) : keys
+      // Replies sent while no subscription was live reach the renderer only through history.
+      const backfill = first ? [...liveChats] : keys
       await Promise.all(
-        backfill.map(async (key) =>
-          deps.emit({ type: 'backfill', sessionKey: key, messages: await history(gateway, key) }),
-        ),
+        backfill.map(async (key) => {
+          try {
+            deps.emit({ type: 'backfill', sessionKey: key, messages: await history(gateway, key) })
+          } catch (error) {
+            log(`backfill failed: ${errorMessage(error)}`)
+          }
+        }),
       )
     } catch (error) {
       log(`sync failed: ${errorMessage(error)}`)
@@ -912,11 +921,7 @@ export function createAssistantService(deps: AssistantServiceDeps): AssistantSer
       const previous = openKey
       openKey = sessionKey
       if (previous !== sessionKey) following = false
-      if (previous && previous !== sessionKey && !isBriefingSession(previous)) {
-        unsubscribeMessages(previous).catch((error: unknown) => {
-          log(`unsubscribe failed: ${errorMessage(error)}`)
-        })
-      }
+      if (sessionKey) liveChats.add(sessionKey)
       const gateway = live
       if (!sessionKey || !gateway) return []
       await subscribeMessages(gateway, sessionKey)
@@ -1445,6 +1450,7 @@ export function createAssistantService(deps: AssistantServiceDeps): AssistantSer
       following = false
       turns.clear()
       newestAt.clear()
+      liveChats.clear()
       messageKeys = new Set()
       deps.emit({ type: 'index', index: toIndex(state) })
       connect()
