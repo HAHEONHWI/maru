@@ -148,7 +148,7 @@ export function useGhosttyTerminal(
       fit.fit()
       cleanups.push(observeFit(container, fit, () => activityRef.current !== 'suspended'))
       cleanups.push(
-        installTerminalHttpLinks(term, (request) => {
+        installTerminalHttpLinks(term, MAC, (request) => {
           setLinkMenuRequest(request)
         }),
       )

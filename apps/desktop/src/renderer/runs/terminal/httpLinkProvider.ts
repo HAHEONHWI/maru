@@ -1,6 +1,6 @@
-import type { ILink, ILinkProvider, Terminal } from 'ghostty-web'
+import type { IBufferRange, ILink, ILinkProvider, Terminal } from 'ghostty-web'
 import { detectHttpUrlsInLine } from '../../links/httpLink'
-import { openLinkFromGesture } from '../../links/openLink'
+import { openLinkInAside } from '../../links/openLink'
 
 type LinkDetectorLike = {
   providers: ILinkProvider[]
@@ -13,6 +13,7 @@ type TerminalHost = {
   element?: HTMLElement
   canvas?: HTMLCanvasElement
   renderer?: { charWidth: number; charHeight: number }
+  processMouseMove?(event: MouseEvent): void
   rows: number
   cols: number
   viewportY: number
@@ -23,48 +24,97 @@ function asHost(term: Terminal): TerminalHost {
   return term as unknown as TerminalHost
 }
 
-function lineToText(term: Terminal, y: number): string {
+/** Rows a URL may wrap over before we stop joining; bounds the scan on huge outputs. */
+const MAX_WRAPPED_ROWS = 64
+
+/** One cell per UTF-16 unit, so a text index maps straight back to a column. */
+function rowText(term: Terminal, y: number): string | undefined {
   const line = term.buffer.active.getLine(y)
-  if (!line) return ''
-  const chars: string[] = []
+  if (!line) return undefined
+  let text = ''
   for (let x = 0; x < line.length; x++) {
-    const cell = line.getCell(x)
-    if (!cell) {
-      chars.push(' ')
-      continue
-    }
-    const code = cell.getCodepoint()
-    chars.push(code === 0 || code < 32 ? ' ' : String.fromCodePoint(code))
+    const code = line.getCell(x)?.getCodepoint() ?? 0
+    text += code < 32 || code > 0xffff ? ' ' : String.fromCharCode(code)
   }
-  return chars.join('')
+  return text
 }
 
 /**
- * Detect http(s) URLs on a buffer row (spec 0013: our own detection).
- * Activation: ⌘/Ctrl-click → browser pane, ⇧-click → Aside.
+ * Whether row `y` continues row `y - 1`. The engine reports soft wraps only for
+ * on-screen rows (ghostty-web 0.4.0 says `isWrapped: false` for scrollback), so
+ * there a full previous row stands in for the wrap flag.
+ */
+function continuesPrevious(term: Terminal, y: number): boolean {
+  if (y <= 0) return false
+  const line = term.buffer.active.getLine(y)
+  if (!line) return false
+  if (line.isWrapped) return true
+  const onScreen = y >= term.buffer.active.length - asHost(term).rows
+  if (onScreen) return false
+  const previous = rowText(term, y - 1)
+  return previous !== undefined && previous !== '' && !previous.endsWith(' ')
+}
+
+export type TerminalUrl = {
+  readonly url: string
+  readonly range: IBufferRange
+}
+
+/**
+ * http(s) URLs that touch row `y`, detected over the whole soft-wrapped line so a
+ * URL split across rows comes back whole, with a range spanning those rows.
+ */
+export function terminalUrlsAt(term: Terminal, y: number): TerminalUrl[] {
+  const own = rowText(term, y)
+  if (own === undefined) return []
+  let first = y
+  while (y - first < MAX_WRAPPED_ROWS && continuesPrevious(term, first)) first--
+  let last = y
+  while (last - y < MAX_WRAPPED_ROWS && continuesPrevious(term, last + 1)) last++
+
+  const rows: string[] = []
+  for (let row = first; row <= last; row++) rows.push(rowText(term, row) ?? '')
+  const width = own.length
+  const at = (index: number) => ({ x: index % width, y: first + Math.floor(index / width) })
+
+  return detectHttpUrlsInLine(rows.join(''))
+    .map((found) => ({ url: found.url, range: { start: at(found.start), end: at(found.end) } }))
+    .filter(({ range }) => range.start.y <= y && range.end.y >= y)
+}
+
+/** ⌘ on macOS, Ctrl elsewhere: the modifier that turns terminal text into links. */
+export function linkModifierHeld(
+  event: Pick<MouseEvent, 'metaKey' | 'ctrlKey'>,
+  mac: boolean,
+): boolean {
+  return mac ? event.metaKey : event.ctrlKey
+}
+
+function activateExternal(url: string, mac: boolean): ILink['activate'] {
+  return (event) => {
+    if (linkModifierHeld(event, mac)) openLinkInAside(url)
+  }
+}
+
+/**
+ * Links exist only while the modifier is held, so hover underlines and the
+ * pointer cursor appear with ⌘ and a plain click stays a text selection.
  */
 export class HttpUrlLinkProvider implements ILinkProvider {
-  constructor(private readonly terminal: Terminal) {}
+  constructor(
+    private readonly terminal: Terminal,
+    private readonly mac: boolean,
+    private readonly modifierHeld: () => boolean,
+  ) {}
 
   provideLinks(y: number, callback: (links: ILink[] | undefined) => void): void {
-    const text = lineToText(this.terminal, y)
-    const found = detectHttpUrlsInLine(text)
-    if (found.length === 0) {
-      callback(undefined)
-      return
-    }
-    callback(
-      found.map((item) => ({
-        text: item.url,
-        range: {
-          start: { x: item.start, y },
-          end: { x: item.end, y },
-        },
-        activate: (event: MouseEvent) => {
-          openLinkFromGesture(item.url, event, 'terminal')
-        },
-      })),
-    )
+    if (!this.modifierHeld()) return callback(undefined)
+    const links = terminalUrlsAt(this.terminal, y).map(({ url, range }) => ({
+      text: url,
+      range,
+      activate: activateExternal(url, this.mac),
+    }))
+    callback(links.length > 0 ? links : undefined)
   }
 }
 
@@ -95,6 +145,13 @@ function bufferColFromClientX(term: TerminalHost, clientX: number): number | nul
   return col
 }
 
+function inRange({ start, end }: IBufferRange, x: number, y: number): boolean {
+  if (y < start.y || y > end.y) return false
+  if (y === start.y && x < start.x) return false
+  if (y === end.y && x > end.x) return false
+  return true
+}
+
 export type TerminalLinkMenuRequest = {
   readonly url: string
   readonly x: number
@@ -102,42 +159,69 @@ export type TerminalLinkMenuRequest = {
 }
 
 /**
- * Replace ghostty's stock link providers with http(s)-only detection and
- * wire a context-menu callback. Returns a dispose function.
+ * Replace ghostty's stock link providers, which open links with window.open,
+ * with ours: wrapped http(s) URLs opened in the default browser on ⌘-click
+ * (Ctrl-click off macOS). ghostty-web 0.4.0 does not expose OSC 8 targets, so
+ * there is no OSC 8 provider. Also wires the link context menu. Returns a
+ * dispose function.
  */
 export function installTerminalHttpLinks(
   term: Terminal,
+  mac: boolean,
   onMenu: (request: TerminalLinkMenuRequest) => void,
 ): () => void {
   const host = asHost(term)
   const detector = host.linkDetector
+  let held = false
+  let lastMove: MouseEvent | null = null
+  const setHeld = (next: boolean) => {
+    if (next === held) return
+    held = next
+    detector?.invalidateCache()
+    if (lastMove) host.processMouseMove?.(lastMove)
+  }
+  const modifierHeld = () => held
+
   if (detector) {
-    // Spec 0013: detect in our own code. Drop OSC8 / UrlRegex stock providers
-    // so ⌘-click never falls through to window.open → system browser.
     detector.providers.length = 0
     detector.invalidateCache()
   }
-  term.registerLinkProvider(new HttpUrlLinkProvider(term))
+  term.registerLinkProvider(new HttpUrlLinkProvider(term, mac, modifierHeld))
 
   const element = host.element
-  if (!element) {
-    return () => undefined
-  }
+  if (!element) return () => undefined
 
+  const onModifierEvent = (event: KeyboardEvent | MouseEvent) => setHeld(linkModifierHeld(event, mac))
+  const onMove = (event: MouseEvent) => {
+    lastMove = event
+    onModifierEvent(event)
+  }
+  const onLeave = () => {
+    lastMove = null
+  }
+  const onBlur = () => setHeld(false)
   const onContextMenu = (event: MouseEvent) => {
     const col = bufferColFromClientX(host, event.clientX)
     const row = bufferRowFromClientY(host, event.clientY)
     if (col == null || row == null) return
-    const hit = detectHttpUrlsInLine(lineToText(term, row)).find(
-      (item) => col >= item.start && col <= item.end,
-    )
+    const hit = terminalUrlsAt(term, row).find(({ range }) => inRange(range, col, row))
     if (!hit) return
     event.preventDefault()
     onMenu({ url: hit.url, x: event.clientX, y: event.clientY })
   }
 
+  element.addEventListener('mousemove', onMove, { capture: true })
+  element.addEventListener('mouseleave', onLeave)
   element.addEventListener('contextmenu', onContextMenu)
+  window.addEventListener('keydown', onModifierEvent, { capture: true })
+  window.addEventListener('keyup', onModifierEvent, { capture: true })
+  window.addEventListener('blur', onBlur)
   return () => {
+    element.removeEventListener('mousemove', onMove, { capture: true })
+    element.removeEventListener('mouseleave', onLeave)
     element.removeEventListener('contextmenu', onContextMenu)
+    window.removeEventListener('keydown', onModifierEvent, { capture: true })
+    window.removeEventListener('keyup', onModifierEvent, { capture: true })
+    window.removeEventListener('blur', onBlur)
   }
 }
