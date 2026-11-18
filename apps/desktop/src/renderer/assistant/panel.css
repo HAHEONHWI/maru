@@ -151,6 +151,21 @@ html:lang(ko)
   outline-offset: var(--focus-ring-offset);
 }
 
+/*
+ * Message articles are large roving-tabindex targets. The global accent
+ * :focus-visible ring would paint a bright blue box around the whole block
+ * (and flicker while a reply streams if focus lands on the tab-stop message).
+ * Mouse / programmatic focus stays ring-free; keyboard gets a quiet hairline.
+ */
+.message:focus {
+  outline: none;
+}
+
+.message:focus-visible {
+  outline: var(--hairline) solid var(--border-focus);
+  outline-offset: var(--focus-ring-offset);
+}
+
 .icon {
   flex-shrink: 0;
 }

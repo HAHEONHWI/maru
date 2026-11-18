@@ -131,6 +131,36 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
+describe('Thread streaming focus', () => {
+  it('does not move document.activeElement or set an active outline while the draft grows', () => {
+    const start = [bubble('u1', 'user', 'Hello'), streaming('Hi')]
+    const { rerenderItems } = renderThread(start)
+    const before = document.activeElement
+
+    act(() => {
+      rerenderItems([bubble('u1', 'user', 'Hello'), streaming('Hi there')])
+    })
+    act(() => {
+      rerenderItems([bubble('u1', 'user', 'Hello'), streaming('Hi there, still writing')])
+    })
+    expect(document.activeElement).toBe(before)
+    expect(document.querySelector('.message:focus')).toBeNull()
+    expect(document.querySelector('.message[data-active]:focus-visible')).toBeNull()
+
+    act(() => {
+      rerenderItems([bubble('u1', 'user', 'Hello'), bubble('a1', 'assistant', 'Hi there, done')])
+    })
+    expect(document.activeElement).toBe(before)
+    expect(document.querySelector('.message:focus')).toBeNull()
+    // The new reply becomes the roving tab stop, but that alone must not paint a ring.
+    const reply = document.querySelector('[data-message-id="a1"]')
+    expect(reply).toBeTruthy()
+    expect(reply).toHaveProperty('tabIndex', 0)
+    expect(reply?.hasAttribute('data-active')).toBe(true)
+    expect(reply?.matches(':focus')).toBe(false)
+  })
+})
+
 describe('Thread stick-to-bottom', () => {
   it('follows streaming growth while at the bottom, then pauses on wheel-away', () => {
     const { box, rerenderItems } = renderThread([bubble('u1', 'user', 'Hello'), streaming('Hi')])

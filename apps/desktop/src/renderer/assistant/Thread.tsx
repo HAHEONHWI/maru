@@ -158,6 +158,18 @@ function scrollToBottom(element: HTMLElement, ignoreProgrammatic: { current: boo
   })
 }
 
+/** Move DOM focus onto a message. Streaming / stick-to-bottom must never call this. */
+function focusMessage(
+  element: HTMLElement,
+  options: { preventScroll?: boolean; keyboard: boolean },
+): void {
+  element.focus({
+    preventScroll: options.preventScroll ?? false,
+    // Mouse / script jumps stay ring-free; arrow-key moves keep a visible ring.
+    focusVisible: options.keyboard,
+  })
+}
+
 /** Mount one Thread per session (keyed by session) once its transcript is ready. */
 export function Thread({
   items,
@@ -225,7 +237,7 @@ export function Thread({
         const reduce = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
         element.scrollIntoView?.({ block: 'center', behavior: reduce ? 'auto' : 'smooth' })
         setActiveId(id)
-        element.focus({ preventScroll: true })
+        focusMessage(element, { preventScroll: true, keyboard: false })
         element.dataset.flash = 'true'
         window.setTimeout(() => delete element.dataset.flash, FLASH_MS)
       },
@@ -250,7 +262,7 @@ export function Thread({
       applyStick({ type: 'user-scroll-away' })
     }
     setActiveId(next.dataset.messageId ?? null)
-    next.focus()
+    focusMessage(next, { keyboard: true })
     next.scrollIntoView?.({ block: 'nearest' })
   }
 
@@ -380,7 +392,8 @@ export function Thread({
     const reduce = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
     element.scrollIntoView?.({ block: 'start', behavior: reduce ? 'auto' : 'smooth' })
     setActiveId(first)
-    element.focus({ preventScroll: true })
+    // Pill click is a pointer jump — update the tab stop without a focus ring.
+    focusMessage(element, { preventScroll: true, keyboard: false })
   }
 
   return (
