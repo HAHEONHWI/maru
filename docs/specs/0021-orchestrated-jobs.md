@@ -2,7 +2,7 @@
 
 - Status: draft
 - Milestone: M2 (Desktop workspace)
-- Issue: #232, #252 (control gaps)
+- Issue: #232, #252 (control gaps), #258 (Workers are delegated agents only)
 - Related: [PRODUCT.md](../PRODUCT.md) §4.9, [DESIGN.md](../../DESIGN.md), specs [0005](0005-background-runs.md)·[0013](0013-m2-workspace-shell.md)·[0018](0018-agent-first-conversations.md)·[0020 memory/artifacts on #214](https://github.com/chaeyn/maru/pull/214), OpenClaw docs (exec / process, subagents, agents.files, automations)
 
 ## Decisions
@@ -13,7 +13,7 @@ Owner request for #232 (2026-11-17), updated the same day: call them **Workers**
 | --- | --- | --- |
 | a | Truth | One worker record format per bot, stored in that bot's Gateway workspace at `work/jobs/<id>.json` (stable on-disk path). Every Maru client reads the same set. |
 | b | Writers | Bundled skill + dependency-free CLI (`skills/maru-jobs`, `maru-job start\|update\|finish\|list`) plus optional launcher / cloud / CI adapters. Present as Workers in docs/UI; CLI package name stays `maru-jobs`. |
-| c | Native merge | Gateway process/exec sessions, subagents, and cron runs are merged from their own RPCs and never duplicated when a written record claims them via `nativeRef`. |
+| c | Native merge | Gateway subagents and cron runs are merged from their own RPCs and never duplicated when a written record claims them via `nativeRef`. Gateway exec / process sessions are not merged (see What is a Worker). |
 | d | UI | Inline Worker rows in the conversation (like tool/command steps). Click opens a **Worker pane** (split or full) with live output and kind-aware controls. Roster subtitle shows active Worker count + most important one. One **Workers** rail list replaces Activity / Runs. Finished Workers collapse into system events; stale TTL → `stale` + dismiss. |
 | e | Control | Records declare `capabilities` + a `control` channel: file inbox for local agents (launcher polls), `sessions.send` / `sessions.abort` for Gateway subagents, and the same file inbox drained by the Cursor Cloud / GitHub adapters for provider Workers. Unsupported controls are hidden. |
 | f | Retention | Terminal Workers prune after N days (default 14) with the memory cleanup scheduler once workspace GC exists; until then Desktop may skip expired terminal records in the list. |
@@ -21,7 +21,20 @@ Owner request for #232 (2026-11-17), updated the same day: call them **Workers**
 
 ## Goal
 
-On any device, opening Maru shows every Worker a bot is orchestrating, live: background exec, subagents, local coding agents, cloud agents, CI runs, and PRs it is waiting on — and lets the owner steer, take control, or stop when the kind supports it.
+On any device, opening Maru shows every Worker a bot is orchestrating, live: subagents, local coding agents, cloud agents, CI runs, and PRs it is waiting on — and lets the owner steer, take control, or stop when the kind supports it.
+
+### What is a Worker
+
+A Worker is work the bot hands to another agent or system and then tracks. Nothing else is a Worker.
+
+| Worker | Not a Worker |
+| --- | --- |
+| A local agent CLI started through the `maru-jobs` launcher (Claude Code, Cursor, Antigravity, any `--bin`): a `local-agent` or `terminal` record | The bot's own `exec` tool calls, foreground or background |
+| A cloud agent (Cursor Cloud and similar): a `cloud-agent` record | The bot's `process` tool calls (poll, log, kill) on its background exec |
+| An OpenClaw subagent (`sessions_spawn` child) | Gateway `sessions.processes.*` sessions |
+| A CI run or PR the bot tracks with a record (`ci`, `pr`) | |
+
+The bot's own tool work shows in its turn, in the "Worked for" disclosure above its reply, one step per tool call like every other tool. Desktop never reads `sessions.processes.list` for Workers, and the record schema has no `exec` kind, so a record of that kind fails validation.
 
 ## User stories
 
@@ -74,7 +87,7 @@ Path: `work/jobs/<job-id>.json` under the bot workspace (alongside `work/<task>/
 | Field | Rules |
 | --- | --- |
 | `id` | `[A-Za-z0-9][A-Za-z0-9._-]{0,127}` |
-| `kind` | `exec` · `terminal` · `subagent` · `local-agent` · `cloud-agent` · `ci` · `pr` · `cron` · `other` |
+| `kind` | `terminal` · `subagent` · `local-agent` · `cloud-agent` · `ci` · `pr` · `cron` · `other` |
 | `status` | `queued` · `running` · `waiting` · `blocked` · `done` · `failed` · `cancelled` · `stale` |
 | `where.kind` | `gateway` · `node` · `cloud` · `unknown` |
 | `capabilities` | Optional; defaults from kind. Values: `steer` · `stop` · `takeControl` · `release` · `open` · `rerun` (CI / PR) |
@@ -113,7 +126,6 @@ The session must be materialized (the bot has chatted). The inbox has two writer
 1. Prefer Gateway `agents.workspace.list` `{ agentId, path: "work/jobs" }` then `agents.workspace.get` for each `*.json` entry (skip `*.control.json`).
 2. Also try `agents.files.list` / `agents.files.get` for names under `work/jobs/` (bootstrap allowlist may reject these; see gaps).
 3. Load native sources in parallel:
-   - `sessions.processes.list` for the bot's main (and open child) session keys → kind `exec`
    - Subagent sessions already tracked by the assistant service → kind `subagent` with `control.kind=session`
    - `cron.runs` (recent) for that agent → kind `cron`
 4. `mergeWorkerSources` keeps written records first; matching `nativeRef` / id suppresses native duplicates; resolve `capabilities` + default `control`.
@@ -157,13 +169,11 @@ Implement what is possible; degrade in the UI. Checked against OpenClaw 2026.11.
 1. **`agents.files.*` allowlist.** `agents.files.set` answers `unsupported file "work/jobs/…"`; list/get/set cover bootstrap files only. Workaround in use: `sessions.files.get|set` on existing files. Still missing: creating a file remotely.
 2. **No create / delete for workspace files.** `agents.workspace.*` is read-only; `sessions.files.set` rewrites existing files only and refuses new paths (`session_file_not_found`); there is no delete. A remote client cannot start a Worker record, create an inbox, or prune terminal records (retention GC). Upstream ask: `expectedMissing: true` on `sessions.files.set` (as `agents.files.set` already has) plus a delete, or `agents.workspace.set|delete`.
 3. **`sessions.files.*` needs a materialized session.** On a bot that never chatted there is no session file root, and Desktop falls back (and fails) as above. Creating a session only to write a file would be a side effect Maru avoids.
-4. **Process list is per session.** `sessions.processes.list` needs a session key. Maru must enumerate main + known child sessions; there is no global "all processes for agent" operator RPC.
-5. **Remote `host=node` exec has no process session.** Node `system.run` is synchronous and does not create a `process` session. Node-side long work needs a written Worker record (skill / wrapper) to appear live.
-6. **No terminal attach through the Gateway.** Take control attaches over Maru's own Workspaces locations (this computer, ssh hosts). A Worker on an OpenClaw node that is not also an ssh location only shows the `tmux attach` command; OpenClaw has no operator RPC that streams a node's tty (`worker.desktop.observe` covers cloud-worker desktops, not tmux).
-7. **Cron run history shape varies.** Maru treats `cron.runs` parse failures as an empty native cron set and still shows written records.
-8. **No push watch for workspace files.** Clients poll `workers:watch` (few seconds). Upstream file-change events would cut latency.
-9. **Provider control needs a running adapter.** Cursor Cloud / GitHub requests wait in the inbox until `cursor-cloud.mjs` / `github.mjs` `sync` or `watch` runs on the Gateway host with the user's credentials (`CURSOR_API_KEY`, `gh`). Maru holds no provider credentials.
-10. **`sessions_send` is a tool, not an RPC.** Earlier drafts called it from Desktop. Desktop now steers with `sessions.send` / `chat.send` and stops with `sessions.abort` / `chat.abort`.
+4. **No terminal attach through the Gateway.** Take control attaches over Maru's own Workspaces locations (this computer, ssh hosts). A Worker on an OpenClaw node that is not also an ssh location only shows the `tmux attach` command; OpenClaw has no operator RPC that streams a node's tty (`worker.desktop.observe` covers cloud-worker desktops, not tmux).
+5. **Cron run history shape varies.** Maru treats `cron.runs` parse failures as an empty native cron set and still shows written records.
+6. **No push watch for workspace files.** Clients poll `workers:watch` (few seconds). Upstream file-change events would cut latency.
+7. **Provider control needs a running adapter.** Cursor Cloud / GitHub requests wait in the inbox until `cursor-cloud.mjs` / `github.mjs` `sync` or `watch` runs on the Gateway host with the user's credentials (`CURSOR_API_KEY`, `gh`). Maru holds no provider credentials.
+8. **`sessions_send` is a tool, not an RPC.** Earlier drafts called it from Desktop. Desktop now steers with `sessions.send` / `chat.send` and stops with `sessions.abort` / `chat.abort`.
 
 ### Upstream issue draft (not posted)
 
@@ -180,7 +190,7 @@ Implement what is possible; degrade in the UI. Checked against OpenClaw 2026.11.
 Part 1:
 
 - Package tests: parse reject secrets / bad links; merge suppresses native duplicates; stale TTL; roster priority; control defaults + inbox enqueue.
-- Desktop tests: mocked Gateway workspace + process + cron merge through IPC list; inbox append through `sessions.files` with a compare-and-swap retry; fallback and error when nothing can write it; subagent steer / stop through `sessions.send` / `sessions.abort` (and the `chat.abort` fallback).
+- Desktop tests: mocked Gateway workspace + subagent + cron merge through IPC list, with a running Gateway exec process that never becomes a Worker and shows as a step in the turn's "Worked for" trace; inbox append through `sessions.files` with a compare-and-swap retry; fallback and error when nothing can write it; subagent steer / stop through `sessions.send` / `sessions.abort` (and the `chat.abort` fallback).
 - `npm run check`.
 
 Later parts: skill CLI start/update/finish/list + control poll; launcher exit mapping; UI inline rows / Worker pane / dismiss stale / finished system event.

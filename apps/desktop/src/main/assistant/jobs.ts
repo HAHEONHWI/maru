@@ -13,7 +13,6 @@ import {
   sessionKeyAgentId,
   workerOwnerAgentId,
   type NativeCronRunWorker,
-  type NativeProcessWorker,
   type NativeSubagentWorker,
   type WorkerControlAction,
   type WorkerControlFile,
@@ -31,7 +30,6 @@ export type JobsGateway = WorkersGateway
 
 export type WorkersNativeHints = {
   readonly subagents?: readonly NativeSubagentWorker[]
-  readonly sessionKeys?: readonly string[]
 }
 
 export type JobsNativeHints = WorkersNativeHints
@@ -148,65 +146,6 @@ async function readFilesFallback(
   }
 }
 
-function parseProcessList(
-  raw: unknown,
-  sessionKey: string,
-  agentId: string,
-): NativeProcessWorker[] {
-  if (!isRecord(raw) || !Array.isArray(raw.processes)) return []
-  return raw.processes.flatMap((entry) => {
-    if (!isRecord(entry)) return []
-    const processId = asString(entry.processId)
-    if (!processId) return []
-    const statusRaw = asString(entry.status) ?? 'unknown'
-    const status =
-      statusRaw === 'running' || statusRaw === 'exited' || statusRaw === 'failed'
-        ? statusRaw
-        : 'unknown'
-    const startedAt =
-      asString(entry.startedAt) ??
-      (typeof entry.startedAtMs === 'number'
-        ? new Date(entry.startedAtMs).toISOString()
-        : new Date().toISOString())
-    const updatedAt = asString(entry.updatedAt)
-    const tail = asString(entry.tail)
-    return [
-      {
-        processId,
-        name: asString(entry.name) ?? processId,
-        status,
-        startedAt,
-        ...(updatedAt ? { updatedAt } : {}),
-        ...(tail ? { tail } : {}),
-        canStop: entry.canStop === true,
-        sessionKey,
-        agentId: sessionKeyAgentId(sessionKey) ?? agentId,
-      },
-    ]
-  })
-}
-
-async function loadProcesses(
-  gateway: WorkersGateway,
-  agentId: string,
-  sessionKeys: readonly string[],
-  gaps: WorkersGap[],
-): Promise<NativeProcessWorker[]> {
-  const out: NativeProcessWorker[] = []
-  for (const key of sessionKeys) {
-    try {
-      const raw = await gateway.request('sessions.processes.list', { key, agentId })
-      out.push(...parseProcessList(raw, key, agentId))
-    } catch (error) {
-      if (isMissingMethod(error)) {
-        if (!gaps.includes('processes')) gaps.push('processes')
-        break
-      }
-    }
-  }
-  return out
-}
-
 /** A run's owner comes from the run itself; `cron.runs` may answer for every agent. */
 function parseCronRuns(raw: unknown): NativeCronRunWorker[] {
   const rows = isRecord(raw)
@@ -297,10 +236,6 @@ export async function loadAgentWorkers(
   nowMs: number = Date.now(),
 ): Promise<WorkersSnapshot> {
   const gaps: WorkersGap[] = []
-  const sessionKey = input.sessionKey ?? `agent:${input.agentId}:main`
-  const sessionKeys = Array.from(
-    new Set([sessionKey, ...(hints.sessionKeys ?? [])].filter((key) => key.length > 0)),
-  )
 
   const fileNames = await listWorkspaceWorkerFiles(gateway, input.agentId, gaps)
   const fromWorkspace = (
@@ -316,10 +251,7 @@ export async function loadAgentWorkers(
     workerOwnerAgentId(record) ? record : { ...record, agentId: input.agentId },
   )
 
-  const [processes, cronRuns] = await Promise.all([
-    loadProcesses(gateway, input.agentId, sessionKeys, gaps),
-    loadCronRuns(gateway, input.agentId, gaps),
-  ])
+  const cronRuns = await loadCronRuns(gateway, input.agentId, gaps)
 
   const subagents = (hints.subagents ?? []).filter(
     (sub) => !sub.agentId || sub.agentId === input.agentId,
@@ -327,7 +259,6 @@ export async function loadAgentWorkers(
 
   let workers: WorkerView[] = mergeWorkerSources({
     records,
-    processes,
     subagents,
     cronRuns,
     nowMs,
