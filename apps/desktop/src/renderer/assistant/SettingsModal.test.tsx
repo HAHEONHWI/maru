@@ -273,6 +273,21 @@ describe('SettingsModal', () => {
     expect(pill.dataset['tone']).toBe('warning')
   })
 
+  it('keeps the previous default when full access is canceled', async () => {
+    await renderSettings(['operator.admin'])
+
+    await openPermissions()
+    fireEvent.click(screen.getByRole('menuitemradio', { name: /^Ask first/ }))
+    await act(async () => undefined)
+    await openPermissions()
+    fireEvent.click(screen.getByRole('menuitemradio', { name: /^Full access/ }))
+    const dialog = screen.getByRole('alertdialog', { name: /full access for new chats/ })
+    expect(dialog.textContent).toContain('run any command on the Gateway host')
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }))
+    expect(chatDefaultsStore.get().permissionMode).toBe('guarded')
+    expect(screen.getByRole('button', { name: 'Default permissions: Ask first' })).toBeTruthy()
+  })
+
   it('lists Workspaces among the sections and explains it needs the desktop app', async () => {
     await renderSettings(undefined, 'workspaces')
 
