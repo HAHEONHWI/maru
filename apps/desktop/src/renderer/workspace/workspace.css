@@ -215,6 +215,15 @@
   pointer-events: none;
 }
 
+/* The floating actions stay over the chat column, never over an open Worker column (#246). */
+.workspace[data-pane-count='1']
+  .workspace-pane[data-kind='chat']:not([data-popped-out]):has(
+    .conversation[data-worker-pane='open']
+  )
+  > .pane-header {
+  right: calc(var(--worker-pane-width) + var(--space-2));
+}
+
 .workspace[data-pane-count='1']
   .workspace-pane[data-kind='chat']:not([data-popped-out])
   > .pane-header
@@ -486,15 +495,6 @@
   position: relative;
   flex: 1;
   min-height: 0;
-}
-
-.runs-terminal-pane-meta {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  padding: var(--space-1) var(--space-2);
-  color: var(--text-muted);
-  font-size: var(--text-xs);
 }
 
 .pane-library-dialog {

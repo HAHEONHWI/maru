@@ -1,0 +1,60 @@
+import {
+  LOCAL_LOCATION,
+  parseAbsolutePath,
+  parseLocationId,
+  type LocationId,
+  type SessionKey,
+} from '../../shared/runs'
+import { openSessionInPane } from '../workspace/workspaceStore'
+import { refreshRuns } from './useRuns'
+
+/** Where a new terminal opens: the last place one was opened, else this machine's home. */
+export type TerminalPlace = { readonly location: LocationId; readonly folder: string }
+
+export const LAST_TERMINAL_KEY = 'maru.last-terminal'
+
+const HOME: TerminalPlace = { location: LOCAL_LOCATION, folder: '~' }
+
+export function lastTerminalPlace(): TerminalPlace {
+  try {
+    const raw = window.localStorage.getItem(LAST_TERMINAL_KEY)
+    if (!raw) return HOME
+    const parsed = JSON.parse(raw) as { location?: unknown; folder?: unknown }
+    const location = parseLocationId(parsed.location)
+    const folder = parseAbsolutePath(parsed.folder)
+    return location && folder ? { location, folder } : HOME
+  } catch {
+    return HOME
+  }
+}
+
+export function rememberTerminalPlace(place: TerminalPlace): void {
+  try {
+    window.localStorage.setItem(LAST_TERMINAL_KEY, JSON.stringify(place))
+  } catch {
+    // Storage can be unavailable; the next terminal then opens at home.
+  }
+}
+
+export type NewTerminalResult =
+  { readonly ok: true; readonly key: SessionKey } | { readonly ok: false; readonly reason: string }
+
+/**
+ * Open a shell right away at `place` (default: the last used place) and show it
+ * in a pane. `intoPaneId` is the New pane picker the terminal replaces.
+ */
+export async function openNewTerminal(
+  opts: { place?: TerminalPlace; intoPaneId?: string } = {},
+): Promise<NewTerminalResult> {
+  const place = opts.place ?? lastTerminalPlace()
+  const folder = parseAbsolutePath(place.folder)
+  if (!folder) return { ok: false, reason: 'Enter a folder that starts with / or ~.' }
+  const result = await window.maru.runs
+    .openTerminal({ location: place.location, folder })
+    .catch(() => ({ ok: false as const, reason: 'Could not open the terminal.' }))
+  if (!result.ok) return result
+  rememberTerminalPlace({ location: place.location, folder })
+  refreshRuns()
+  openSessionInPane(result.terminal.key, { intoPaneId: opts.intoPaneId })
+  return { ok: true, key: result.terminal.key }
+}

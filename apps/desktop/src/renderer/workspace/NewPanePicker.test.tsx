@@ -1,6 +1,8 @@
 /** @vitest-environment jsdom */
-import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { LOCAL_LOCATION, sessionKey, type RunId, type RunsApi } from '../../shared/runs'
+import { resetLaunchRequests, subscribeRunLaunch } from '../runs/launchRequests'
 import { createDefaultWorkspaceLayout } from '../../shared/workspace-layout'
 import { AssistantContext, type AssistantEnvironment } from '../assistant/context'
 import type { AssistantStore } from '../assistant/store'
@@ -16,7 +18,30 @@ import {
 afterEach(() => {
   cleanup()
   resetWorkspaceState()
+  resetLaunchRequests()
+  window.localStorage.clear()
 })
+
+const TERM = sessionKey({ kind: 'term', location: LOCAL_LOCATION, id: 'shell-9' as RunId })
+
+function stubRuns(): RunsApi['openTerminal'] {
+  const openTerminal = vi.fn(async () => ({
+    ok: true as const,
+    terminal: { key: TERM, location: LOCAL_LOCATION, name: 'shell-9', cwd: '~', persistent: true },
+  })) as unknown as RunsApi['openTerminal']
+  Object.defineProperty(window, 'maru', {
+    configurable: true,
+    value: { runs: { openTerminal, list: vi.fn(async () => null) } },
+  })
+  return openTerminal
+}
+
+function chatAndPicker(): string {
+  hydrateWorkspace(createDefaultWorkspaceLayout(createPane('chat', null, 'chat-1')), null)
+  const newId = splitFocusedPane('row')
+  if (!newId) throw new Error('expected picker')
+  return newId
+}
 
 function renderPicker(paneId: string) {
   const store = {
@@ -36,13 +61,14 @@ function renderPicker(paneId: string) {
     modelAccounts: null,
     workspaceLayout: null,
   }
-  return render(
+  const view = render(
     <AssistantContext.Provider value={environment}>
       <div data-pane-id={paneId}>
         <NewPanePicker paneId={paneId} />
       </div>
     </AssistantContext.Provider>,
   )
+  return { ...view, dispatch: store.dispatch }
 }
 
 describe('NewPanePicker', () => {
@@ -81,5 +107,58 @@ describe('NewPanePicker', () => {
     const pane = findPane(getWorkspaceState().tree, newId)
     expect(pane?.kind).toBe('chat')
     expect(listPanes(getWorkspaceState().tree).some((entry) => entry.kind === 'new')).toBe(false)
+  })
+
+  it('opens a terminal right away in place of the picker without touching the rail', async () => {
+    const openTerminal = stubRuns()
+    const pickerId = chatAndPicker()
+    const { dispatch } = renderPicker(pickerId)
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: /New terminal/ }))
+    })
+    expect(openTerminal).toHaveBeenCalledWith({ location: LOCAL_LOCATION, folder: '~' })
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(dispatch).not.toHaveBeenCalled()
+    const panes = listPanes(getWorkspaceState().tree)
+    expect(panes.map((pane) => pane.kind)).toEqual(['chat', 'terminal'])
+    expect(findPane(getWorkspaceState().tree, pickerId)?.ref).toBe(TERM)
+  })
+
+  it('reuses the last terminal location and folder', async () => {
+    window.localStorage.setItem(
+      'maru.last-terminal',
+      JSON.stringify({ location: 'ssh:test-box', folder: '/srv/app' }),
+    )
+    const openTerminal = stubRuns()
+    renderPicker(chatAndPicker())
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: /New terminal/ }))
+    })
+    expect(openTerminal).toHaveBeenCalledWith({ location: 'ssh:test-box', folder: '/srv/app' })
+  })
+
+  it('asks for New run for this picker without opening the rail', () => {
+    const pickerId = chatAndPicker()
+    const requests: unknown[] = []
+    subscribeRunLaunch((request) => requests.push(request))
+    const { dispatch } = renderPicker(pickerId)
+    fireEvent.click(screen.getByRole('button', { name: /Open run/ }))
+    expect(requests).toEqual([{ intoPaneId: pickerId }])
+    expect(dispatch).not.toHaveBeenCalled()
+  })
+
+  it('closes the picker pane on Escape', () => {
+    renderPicker(chatAndPicker())
+    fireEvent.keyDown(screen.getByRole('button', { name: /Chat/ }), { key: 'Escape' })
+    expect(listPanes(getWorkspaceState().tree).map((pane) => pane.kind)).toEqual(['chat'])
+  })
+
+  it('closes the picker on a click outside its pane but not inside it', () => {
+    const pickerId = chatAndPicker()
+    renderPicker(pickerId)
+    fireEvent.pointerDown(screen.getByRole('list', { name: 'New pane' }))
+    expect(findPane(getWorkspaceState().tree, pickerId)?.kind).toBe('new')
+    fireEvent.pointerDown(document.body)
+    expect(findPane(getWorkspaceState().tree, pickerId)).toBeNull()
   })
 })

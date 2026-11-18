@@ -64,6 +64,8 @@ export function writeControlFile(jobsDir, file) {
 
 /**
  * Drain pending requests. `handler` returns updated request (acked/done/failed).
+ * Desktop may append while the handler runs, so the result is merged onto a
+ * fresh read and requests that arrived meanwhile stay pending.
  *
  * @param {string} jobsDir
  * @param {string} id
@@ -72,19 +74,20 @@ export function writeControlFile(jobsDir, file) {
 export async function drainControlPending(jobsDir, id, handler) {
   const file = readControlFile(jobsDir, id)
   if (!file.pending.length) return { handled: 0, file }
-  /** @type {object[]} */
-  const remaining = []
-  /** @type {object[]} */
-  const processed = [...file.processed]
-  let handled = 0
+  /** @type {Map<unknown, Record<string, unknown>>} */
+  const results = new Map()
   for (const req of file.pending) {
     if (!req || typeof req !== 'object') continue
-    const result = await handler(req)
-    handled += 1
-    if (result && result.status === 'pending') remaining.push(result)
-    else processed.push(result ?? { ...req, status: 'done' })
+    results.set(req.id, (await handler(req)) ?? { ...req, status: 'done' })
   }
-  const next = { ...file, pending: remaining, processed: processed.slice(-50) }
+  const fresh = readControlFile(jobsDir, id)
+  const pending = fresh.pending.flatMap((req) => {
+    const result = results.get(req?.id)
+    if (!result) return [req]
+    return result.status === 'pending' ? [result] : []
+  })
+  const finished = [...results.values()].filter((result) => result.status !== 'pending')
+  const next = { ...fresh, pending, processed: [...fresh.processed, ...finished].slice(-50) }
   writeControlFile(jobsDir, next)
-  return { handled, file: next }
+  return { handled: results.size, file: next }
 }

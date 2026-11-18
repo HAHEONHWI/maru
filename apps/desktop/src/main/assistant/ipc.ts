@@ -1,7 +1,6 @@
 import { ipcMain, Notification, type BrowserWindow } from 'electron'
 import { broadcastToWindows } from '../broadcast'
 import { ASSISTANT_CHANNELS, type AssistantPush } from '../../shared/assistant'
-import { WORKERS_CHANNELS, type WorkersListInput } from '../../shared/jobs'
 import {
   MEMORY_CHANNELS,
   type MemoryDeleteInput,
@@ -9,7 +8,6 @@ import {
   type MemorySaveInput,
   type MemoryType,
 } from '../../shared/memory'
-import { dismissWorkerLocally } from './jobs'
 import { MODEL_ACCOUNTS_CHANNELS } from '../../shared/model-accounts'
 import type { ConnectionConfig } from '../connection/config'
 import type { DeviceRegistry } from '../connection/device'
@@ -25,6 +23,7 @@ import {
 import { parseReactInput, parseSendInput } from './parse'
 import { createAssistantService, type AssistantService } from './service'
 import type { Notice } from './state'
+import { registerWorkersIpc } from './workersIpc'
 
 const MEMORY_TYPES = new Set<MemoryType>([
   'profile',
@@ -155,146 +154,7 @@ export function startAssistant(
       : { ok: false, code: 'error', reason: 'Invalid memory save request' }
   })
 
-  function parseWorkersList(raw: unknown): WorkersListInput | null {
-    if (typeof raw !== 'object' || raw === null) return null
-    const value = raw as Record<string, unknown>
-    if (typeof value.agentId !== 'string' || value.agentId === '') return null
-    if (value.sessionKey !== undefined && typeof value.sessionKey !== 'string') return null
-    return {
-      agentId: value.agentId,
-      ...(typeof value.sessionKey === 'string' && value.sessionKey !== ''
-        ? { sessionKey: value.sessionKey }
-        : {}),
-    }
-  }
-
-  const workerWatches = new Map<number, { stop: () => void }>()
-
-  ipcMain.handle(WORKERS_CHANNELS.list, (_event, raw: unknown) => {
-    const input = parseWorkersList(raw)
-    return input
-      ? service.loadWorkers(input)
-      : {
-          agentId: '',
-          sessionKey: null,
-          workers: [],
-          jobs: [],
-          gaps: [],
-          fetchedAt: Date.now(),
-          error: 'Select an agent to view workers.',
-        }
-  })
-
-  ipcMain.handle(WORKERS_CHANNELS.watch, (event, raw: unknown) => {
-    const input = parseWorkersList(raw)
-    if (!input) return { ok: false as const, error: 'Invalid workers watch request' }
-    const webContents = event.sender
-    workerWatches.get(webContents.id)?.stop()
-    const push = () => {
-      void service.loadWorkers(input).then((snapshot) => {
-        if (webContents.isDestroyed()) return
-        webContents.send(WORKERS_CHANNELS.watchPush, snapshot)
-      })
-    }
-    push()
-    const timer = setInterval(push, 3000)
-    const stop = () => {
-      clearInterval(timer)
-      workerWatches.delete(webContents.id)
-    }
-    workerWatches.set(webContents.id, { stop })
-    webContents.once('destroyed', stop)
-    return { ok: true as const }
-  })
-
-  ipcMain.on(WORKERS_CHANNELS.watchStop, (event) => {
-    const entry = workerWatches.get(event.sender.id)
-    entry?.stop()
-  })
-
-  ipcMain.handle(WORKERS_CHANNELS.dismiss, (_event, raw: unknown) => {
-    if (typeof raw !== 'object' || raw === null)
-      return { ok: false as const, error: 'Invalid dismiss' }
-    const value = raw as Record<string, unknown>
-    if (typeof value.agentId !== 'string' || value.agentId === '') {
-      return { ok: false as const, error: 'Invalid dismiss' }
-    }
-    const workerId =
-      typeof value.workerId === 'string' && value.workerId !== ''
-        ? value.workerId
-        : typeof value.jobId === 'string' && value.jobId !== ''
-          ? value.jobId
-          : ''
-    if (!workerId) return { ok: false as const, error: 'Invalid dismiss' }
-    dismissWorkerLocally(value.agentId, workerId)
-    return { ok: true as const }
-  })
-
-  ipcMain.handle(WORKERS_CHANNELS.steer, (_event, raw: unknown) => {
-    if (typeof raw !== 'object' || raw === null)
-      return { ok: false as const, error: 'Invalid steer' }
-    const value = raw as Record<string, unknown>
-    if (typeof value.agentId !== 'string' || value.agentId === '') {
-      return { ok: false as const, error: 'Invalid steer' }
-    }
-    if (typeof value.workerId !== 'string' || value.workerId === '') {
-      return { ok: false as const, error: 'Invalid steer' }
-    }
-    if (typeof value.text !== 'string') return { ok: false as const, error: 'Invalid steer' }
-    return service.steerWorker({
-      agentId: value.agentId,
-      workerId: value.workerId,
-      text: value.text,
-    })
-  })
-
-  ipcMain.handle(WORKERS_CHANNELS.stop, (_event, raw: unknown) => {
-    if (typeof raw !== 'object' || raw === null)
-      return { ok: false as const, error: 'Invalid stop' }
-    const value = raw as Record<string, unknown>
-    if (typeof value.agentId !== 'string' || value.agentId === '') {
-      return { ok: false as const, error: 'Invalid stop' }
-    }
-    if (typeof value.workerId !== 'string' || value.workerId === '') {
-      return { ok: false as const, error: 'Invalid stop' }
-    }
-    return service.stopWorker({ agentId: value.agentId, workerId: value.workerId })
-  })
-
-  ipcMain.handle(WORKERS_CHANNELS.takeControl, (_event, raw: unknown) => {
-    if (typeof raw !== 'object' || raw === null) {
-      return { ok: false as const, error: 'Invalid take control' }
-    }
-    const value = raw as Record<string, unknown>
-    if (typeof value.agentId !== 'string' || value.agentId === '') {
-      return { ok: false as const, error: 'Invalid take control' }
-    }
-    if (typeof value.workerId !== 'string' || value.workerId === '') {
-      return { ok: false as const, error: 'Invalid take control' }
-    }
-    return service.loadWorkers({ agentId: value.agentId }).then((snapshot) => {
-      const worker = snapshot.workers.find((row) => row.id === value.workerId)
-      if (!worker) return { ok: false as const, error: 'Worker not found.' }
-      if (!worker.capabilities.includes('takeControl')) {
-        return { ok: false as const, error: 'This worker does not support take control.' }
-      }
-      return { ok: true as const }
-    })
-  })
-
-  ipcMain.handle(WORKERS_CHANNELS.release, (_event, raw: unknown) => {
-    if (typeof raw !== 'object' || raw === null) {
-      return { ok: false as const, error: 'Invalid release' }
-    }
-    const value = raw as Record<string, unknown>
-    if (typeof value.agentId !== 'string' || value.agentId === '') {
-      return { ok: false as const, error: 'Invalid release' }
-    }
-    if (typeof value.workerId !== 'string' || value.workerId === '') {
-      return { ok: false as const, error: 'Invalid release' }
-    }
-    return service.releaseWorker({ agentId: value.agentId, workerId: value.workerId })
-  })
+  registerWorkersIpc(ipcMain, service)
 
   ipcMain.handle(MEMORY_CHANNELS.listByType, (_event, agentId: unknown, type: unknown) => {
     if (typeof agentId !== 'string' || agentId === '') {

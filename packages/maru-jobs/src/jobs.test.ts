@@ -48,6 +48,36 @@ describe("parseJobRecord", () => {
     expect(result.ok).toBe(false);
   });
 
+  it("keeps what the worker reports about itself", () => {
+    const result = parseJobRecord({
+      ...base,
+      instruction: "Fix the flaky login test",
+      engine: "claude",
+      output: "ready\necho: focus on tests",
+      attach: { kind: "tmux", target: "maru-jobs:20261117-demo" },
+    });
+    expect(result).toMatchObject({
+      ok: true,
+      record: {
+        instruction: "Fix the flaky login test",
+        engine: "claude",
+        output: "ready\necho: focus on tests",
+        attach: { kind: "tmux", target: "maru-jobs:20261117-demo" },
+      },
+    });
+  });
+
+  it("drops output that looks like a credential but keeps the worker", () => {
+    const result = parseJobRecord({ ...base, output: "export API_KEY=abc123" });
+    expect(result.ok).toBe(true);
+    if (result.ok) expect(result.record.output).toBeUndefined();
+  });
+
+  it("rejects an attach target that is not a tmux session:window", () => {
+    const result = parseJobRecord({ ...base, attach: { kind: "tmux", target: "a; rm -rf /" } });
+    expect(result.ok).toBe(false);
+  });
+
   it("round-trips JSON", () => {
     const text = serializeJobRecord(base);
     const parsed = parseJobRecordJson(text);

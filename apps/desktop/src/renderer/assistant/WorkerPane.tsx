@@ -1,158 +1,301 @@
-import { useState } from 'react'
+import * as DropdownMenu from '@radix-ui/react-dropdown-menu'
+import { useEffect, useMemo, useState } from 'react'
 import type { WorkerView } from '@chaeyn/maru-jobs'
+import type { WorkersControlResult } from '../../shared/jobs'
+import { botComputerStore } from './botComputerModel'
+import { Composer } from './Composer'
+import { useAssistant, useAssistantState, useNow, usePortalContainer } from './context'
 import { formatDuration } from './format'
-import { useAssistant } from './context'
+import { Icon } from './icons'
+import { selectSessionTimeline } from './store'
+import { Thread } from './Thread'
 import { IconButton } from './ui'
+import { WorkerDot, WorkerList } from './WorkerRows'
+import {
+  isLiveWorker,
+  workerElapsedMs,
+  workerEngineLabel,
+  workerSessionKey,
+  workerStatusLabel,
+} from './workerView'
+import './workers.css'
 
-function hasCap(worker: WorkerView, cap: WorkerView['capabilities'][number]): boolean {
-  return worker.capabilities.includes(cap)
+const WORKED: Record<WorkerView['status'], string> = {
+  queued: 'Working for',
+  running: 'Working for',
+  waiting: 'Working for',
+  blocked: 'Working for',
+  stale: 'Worked for',
+  done: 'Worked for',
+  failed: 'Failed after',
+  cancelled: 'Stopped after',
 }
 
-/** Aside-like second column: live Worker detail + kind-aware controls. */
-export function WorkerPane({
+function workedLine(worker: WorkerView, now: number): string {
+  const verb = worker.stale ? 'Worked for' : WORKED[worker.status]
+  return `${verb} ${formatDuration(workerElapsedMs(worker, now))}`
+}
+
+function CloseButton() {
+  return (
+    <IconButton
+      label="Close Workers"
+      icon="close"
+      iconSize={16}
+      size="sm"
+      onClick={() => botComputerStore.close()}
+    />
+  )
+}
+
+type Notice = { tone: 'info' | 'error'; text: string }
+
+/** Every control lives in this one menu, so the pane keeps a single header row. */
+function WorkerMenu({
   worker,
   agentId,
-  now,
-  onClose,
-  onExpand,
+  onNotice,
 }: {
   worker: WorkerView
   agentId: string
-  now: number
-  onClose(): void
-  onExpand?(): void
+  onNotice(notice: Notice | null): void
 }) {
-  const { workers, jobs } = useAssistant()
-  const api = workers ?? jobs
-  const [steerText, setSteerText] = useState('')
-  const [busy, setBusy] = useState(false)
-  const [error, setError] = useState<string | null>(null)
-  const [notice, setNotice] = useState<string | null>(null)
-  const elapsed = formatDuration(Math.max(0, now - Date.parse(worker.startedAt)))
-  const openUrl = worker.links?.url ?? worker.links?.prUrl
-
-  const run = async (action: () => Promise<{ ok: true } | { ok: false; error: string }>) => {
-    if (!api || busy) return
-    setBusy(true)
-    setError(null)
-    setNotice(null)
+  const { workers: api } = useAssistant()
+  const container = usePortalContainer()
+  const can = (cap: WorkerView['capabilities'][number]) => worker.capabilities.includes(cap)
+  const target = { agentId, workerId: worker.id }
+  const url = worker.links?.url ?? worker.links?.prUrl
+  const run = async (action: () => Promise<WorkersControlResult>) => {
+    onNotice(null)
     const result = await action()
-    setBusy(false)
-    if (!result.ok) setError(result.error)
+    if (!result.ok) onNotice({ tone: 'error', text: result.error })
   }
-
   return (
-    <aside className="worker-pane" aria-label={`Worker ${worker.title}`}>
-      <header className="worker-pane-header">
-        <div>
-          <p className="worker-pane-kicker">Worker</p>
-          <h2 className="worker-pane-title">{worker.title}</h2>
-          <p className="worker-pane-meta">
-            {worker.where.label} · {worker.kind} · {worker.status} · {elapsed}
-          </p>
-        </div>
-        <div className="worker-pane-header-actions">
-          {onExpand ? (
-            <IconButton label="Full screen" icon="maximize" iconSize={16} onClick={onExpand} />
+    <DropdownMenu.Root>
+      <DropdownMenu.Trigger className="icon-button" data-size="sm" aria-label="Worker actions">
+        <Icon name="more" size={16} />
+      </DropdownMenu.Trigger>
+      <DropdownMenu.Portal container={container}>
+        <DropdownMenu.Content className="menu" side="bottom" align="end" sideOffset={6}>
+          {api && can('takeControl') ? (
+            <DropdownMenu.Item
+              className="menu-item"
+              onSelect={() =>
+                void api.takeControl(target).then((result) =>
+                  onNotice(
+                    result.ok
+                      ? {
+                          tone: 'info',
+                          text: `Attach on ${result.where.label}: tmux attach -t ${result.attach.target}`,
+                        }
+                      : { tone: 'error', text: result.error },
+                  ),
+                )
+              }
+            >
+              <Icon name="terminal" />
+              Take control
+            </DropdownMenu.Item>
           ) : null}
-          <IconButton label="Close worker pane" icon="close" iconSize={16} onClick={onClose} />
+          {api && can('release') ? (
+            <DropdownMenu.Item
+              className="menu-item"
+              onSelect={() => void run(() => api.release(target))}
+            >
+              <Icon name="restore" />
+              Release
+            </DropdownMenu.Item>
+          ) : null}
+          {can('open') && url ? (
+            <DropdownMenu.Item className="menu-item" asChild>
+              <a href={url} target="_blank" rel="noreferrer">
+                <Icon name="globe" />
+                Open link
+              </a>
+            </DropdownMenu.Item>
+          ) : null}
+          <DropdownMenu.Item
+            className="menu-item"
+            onSelect={() =>
+              botComputerStore.open(agentId, 'takeover', { kind: 'worker', workerId: worker.id })
+            }
+          >
+            <Icon name="maximize" />
+            Full screen
+          </DropdownMenu.Item>
+          {api && can('stop') && isLiveWorker(worker) ? (
+            <DropdownMenu.Item
+              className="menu-item"
+              data-variant="danger"
+              onSelect={() => void run(() => api.stop(target))}
+            >
+              <Icon name="stop" />
+              Stop
+            </DropdownMenu.Item>
+          ) : null}
+        </DropdownMenu.Content>
+      </DropdownMenu.Portal>
+    </DropdownMenu.Root>
+  )
+}
+
+/** What a Worker without its own session reported: its instruction, how long it ran, its output. */
+function RecordTranscript({ worker, now }: { worker: WorkerView; now: number }) {
+  const links = [worker.links?.prUrl, worker.links?.url].filter((link): link is string =>
+    Boolean(link),
+  )
+  return (
+    <div
+      className="thread worker-transcript"
+      role="log"
+      aria-label={`${worker.title} conversation`}
+    >
+      <div className="message" data-role="user">
+        <div className="bubble">
+          <p className="plain-text">{worker.instruction ?? worker.title}</p>
         </div>
+      </div>
+      <p className="worker-transcript-worked">{workedLine(worker, now)}</p>
+      {worker.output ? (
+        <pre className="worker-transcript-output">{worker.output}</pre>
+      ) : (
+        <p className="worker-transcript-note">
+          {worker.progress ?? (isLiveWorker(worker) ? 'Working…' : workerStatusLabel(worker))}
+        </p>
+      )}
+      {links.length > 0 ? (
+        <ul className="worker-transcript-links">
+          {links.map((link) => (
+            <li key={link}>
+              <a href={link} target="_blank" rel="noreferrer">
+                {link}
+              </a>
+            </li>
+          ))}
+        </ul>
+      ) : null}
+      <p className="worker-transcript-meta">
+        {worker.where.label} · {workerEngineLabel(worker)}
+      </p>
+    </div>
+  )
+}
+
+/** A Gateway subagent Worker's own conversation, read like any chat and refreshed as it updates. */
+function SessionTranscript({
+  worker,
+  sessionKey,
+  now,
+}: {
+  worker: WorkerView
+  sessionKey: string
+  now: number
+}) {
+  const { store } = useAssistant()
+  const state = useAssistantState()
+  useEffect(() => store.loadTranscript(sessionKey), [store, sessionKey, worker.updatedAt])
+  const transcript = state.transcripts[sessionKey]
+  const items = useMemo(
+    () => selectSessionTimeline(state, sessionKey, now),
+    [state, sessionKey, now],
+  )
+  if (transcript?.status === 'ready' && items.length > 0) {
+    return <Thread key={sessionKey} items={items} label={`${worker.title} conversation`} />
+  }
+  if (transcript?.status === 'ready' || transcript?.status === 'failed') {
+    return <RecordTranscript worker={worker} now={now} />
+  }
+  return <p className="worker-pane-empty">Loading…</p>
+}
+
+function WorkerDetail({ worker, agentId }: { worker: WorkerView; agentId: string }) {
+  const { workers: api } = useAssistant()
+  const now = useNow(isLiveWorker(worker), 1000)
+  const [notice, setNotice] = useState<Notice | null>(null)
+  const sessionKey = workerSessionKey(worker)
+  return (
+    <>
+      <header className="worker-pane-bar">
+        <IconButton
+          label="Back to Workers"
+          icon="chevronLeft"
+          iconSize={16}
+          size="sm"
+          onClick={() => botComputerStore.open(agentId, 'preview', { kind: 'workers' })}
+        />
+        <WorkerDot worker={worker} />
+        <h2 className="worker-pane-name">{worker.title}</h2>
+        <span className="worker-pane-state">{workerStatusLabel(worker)}</span>
+        <WorkerMenu worker={worker} agentId={agentId} onNotice={setNotice} />
+        <CloseButton />
       </header>
-
-      <section className="worker-pane-body">
-        <p className="worker-pane-progress">{worker.progress ?? 'No progress yet.'}</p>
-        {worker.links?.logPath ? (
-          <p className="worker-pane-log">Log: {worker.links.logPath}</p>
-        ) : null}
-        {notice ? <p className="worker-pane-notice">{notice}</p> : null}
-        {error ? <p className="worker-pane-error">{error}</p> : null}
-      </section>
-
-      <footer className="worker-pane-controls">
-        {hasCap(worker, 'steer') ? (
-          <form
-            className="worker-pane-steer"
-            onSubmit={(event) => {
-              event.preventDefault()
-              const text = steerText.trim()
-              if (!text || !api) return
-              void run(async () => {
-                const result = await api.steer({ agentId, workerId: worker.id, text })
-                if (result.ok) setSteerText('')
-                return result
+      <div className="worker-pane-scroll">
+        {sessionKey ? (
+          <SessionTranscript worker={worker} sessionKey={sessionKey} now={now} />
+        ) : (
+          <RecordTranscript worker={worker} now={now} />
+        )}
+      </div>
+      {notice ? (
+        <p className="worker-pane-message" data-tone={notice.tone} role="status">
+          {notice.text}
+        </p>
+      ) : null}
+      {api && worker.capabilities.includes('steer') ? (
+        <div className="worker-pane-composer">
+          <Composer
+            key={worker.id}
+            placeholder="Send follow-up to worker"
+            compact
+            running={false}
+            disabled={false}
+            onSend={(text) => {
+              setNotice(null)
+              void api.steer({ agentId, workerId: worker.id, text }).then((result) => {
+                if (!result.ok) setNotice({ tone: 'error', text: result.error })
               })
             }}
-          >
-            <input
-              value={steerText}
-              onChange={(event) => setSteerText(event.target.value)}
-              placeholder="Message / steer…"
-              aria-label="Steer worker"
-              disabled={busy}
-            />
-            <button type="submit" className="link-button" disabled={busy || !steerText.trim()}>
-              Send
-            </button>
-          </form>
-        ) : null}
-
-        <div className="worker-pane-actions">
-          {hasCap(worker, 'takeControl') ? (
-            <button
-              type="button"
-              className="link-button"
-              disabled={busy}
-              onClick={() =>
-                void run(async () => {
-                  if (!api) return { ok: false as const, error: 'Workers API unavailable.' }
-                  const result = await api.takeControl({ agentId, workerId: worker.id })
-                  if (result.ok) {
-                    setNotice('Take control ready — open the matching run terminal to attach.')
-                  }
-                  return result
-                })
-              }
-            >
-              Take control
-            </button>
-          ) : null}
-          {hasCap(worker, 'release') ? (
-            <button
-              type="button"
-              className="link-button"
-              disabled={busy}
-              onClick={() =>
-                void run(async () => {
-                  if (!api) return { ok: false as const, error: 'Workers API unavailable.' }
-                  return api.release({ agentId, workerId: worker.id })
-                })
-              }
-            >
-              Release
-            </button>
-          ) : null}
-          {hasCap(worker, 'stop') ? (
-            <button
-              type="button"
-              className="link-button"
-              disabled={busy}
-              onClick={() =>
-                void run(async () => {
-                  if (!api) return { ok: false as const, error: 'Workers API unavailable.' }
-                  return api.stop({ agentId, workerId: worker.id })
-                })
-              }
-            >
-              Stop
-            </button>
-          ) : null}
-          {hasCap(worker, 'open') && openUrl ? (
-            <a className="link-button" href={openUrl} target="_blank" rel="noreferrer">
-              Open
-            </a>
-          ) : null}
+            onAbort={() => undefined}
+          />
         </div>
-      </footer>
+      ) : null}
+    </>
+  )
+}
+
+/**
+ * The bot's Workers in the conversation's second column: the list, or one
+ * Worker's own conversation with a follow-up composer. One header row.
+ */
+export function WorkerPane({
+  agentId,
+  workers,
+  workerId,
+}: {
+  agentId: string
+  workers: readonly WorkerView[]
+  workerId: string | null
+}) {
+  const worker = workers.find((candidate) => candidate.id === workerId)
+  return (
+    <aside className="worker-pane" aria-label="Workers">
+      {worker ? (
+        <WorkerDetail key={worker.id} worker={worker} agentId={agentId} />
+      ) : (
+        <>
+          <header className="worker-pane-bar">
+            <h2 className="worker-pane-tab">Workers</h2>
+            <CloseButton />
+          </header>
+          <div className="worker-pane-scroll">
+            {workers.length > 0 ? (
+              <WorkerList agentId={agentId} workers={workers} label="Workers for this bot" />
+            ) : (
+              <p className="worker-pane-empty">Workers this bot starts show up here.</p>
+            )}
+          </div>
+        </>
+      )}
     </aside>
   )
 }

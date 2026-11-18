@@ -3,6 +3,11 @@ import type { LocalSystemEvent } from './conversationFeed'
 
 const seenTerminal = new Set<string>()
 
+/** Cron and heartbeat runs. They already show as routine cards, so Worker surfaces hide them. */
+export function isRoutineWorker(job: JobView): boolean {
+  return job.kind === 'cron'
+}
+
 export function resetJobEventMemory(): void {
   seenTerminal.clear()
 }
@@ -17,7 +22,7 @@ export function jobFinishedEvents(
 ): LocalSystemEvent[] {
   const events: LocalSystemEvent[] = []
   for (const job of jobs) {
-    if (!TERMINAL_JOB_STATUSES.has(job.status)) continue
+    if (!TERMINAL_JOB_STATUSES.has(job.status) || isRoutineWorker(job)) continue
     const key = `${agentId}:${job.id}:${job.status}`
     if (seenTerminal.has(key)) continue
     seenTerminal.add(key)
@@ -42,5 +47,5 @@ export function jobFinishedEvents(
 }
 
 export function liveJobCards(jobs: readonly JobView[]): JobView[] {
-  return jobs.filter((job) => !TERMINAL_JOB_STATUSES.has(job.status))
+  return jobs.filter((job) => !TERMINAL_JOB_STATUSES.has(job.status) && !isRoutineWorker(job))
 }

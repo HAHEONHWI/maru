@@ -33,11 +33,14 @@ import { fetchAccountCapabilities } from './account-capabilities'
 import type { AccountCapabilities } from '../../shared/account-capabilities'
 import { buildCronFromDraft, DEFAULT_ROUTINE_TZ } from '../../shared/routine-schedule'
 import type {
+  WorkerView,
   WorkersControlResult,
   WorkersListInput,
   WorkersSnapshot,
   WorkersSteerInput,
   WorkersStopInput,
+  WorkersTakeControlInput,
+  WorkersTakeControlResult,
 } from '../../shared/jobs'
 import type {
   MemoryDeleteInput,
@@ -96,7 +99,7 @@ import type {
   SetApiKeyInput,
   SetApiKeyResult,
 } from '../../shared/model-accounts'
-import { enqueueWorkerControl, findWorker, loadAgentWorkers } from './jobs'
+import { enqueueWorkerControl, loadAgentWorkers } from './jobs'
 import {
   assessAgentLoading,
   deleteMemoryItem,
@@ -188,6 +191,7 @@ export type AssistantService = {
   steerWorker(input: WorkersSteerInput): Promise<WorkersControlResult>
   stopWorker(input: WorkersStopInput): Promise<WorkersControlResult>
   releaseWorker(input: WorkersStopInput): Promise<WorkersControlResult>
+  takeControlWorker(input: WorkersTakeControlInput): Promise<WorkersTakeControlResult>
   listMemoryByType(agentId: string, type: MemoryType): Promise<MemoryTypeList | { error: string }>
   readMemory(agentId: string, name: string): Promise<MemoryFile | { error: string }>
   deleteMemoryItem(input: MemoryDeleteInput): Promise<MemoryDeleteResult>
@@ -260,6 +264,15 @@ function toAttachment(file: OutgoingFile) {
 }
 
 type ConnectMode = 'full' | 'approved'
+
+/** The same merge the Workers list shows, so native subagent Workers resolve for control too. */
+async function findListedWorker(
+  service: Pick<AssistantService, 'loadWorkers'>,
+  input: { agentId: string; workerId: string },
+): Promise<WorkerView | null> {
+  const snapshot = await service.loadWorkers({ agentId: input.agentId })
+  return snapshot.workers.find((worker) => worker.id === input.workerId) ?? null
+}
 
 export function createAssistantService(deps: AssistantServiceDeps): AssistantService {
   const random = deps.random ?? Math.random
@@ -1002,7 +1015,7 @@ export function createAssistantService(deps: AssistantServiceDeps): AssistantSer
     async steerWorker(input) {
       const gateway = live
       if (!gateway) return { ok: false as const, error: 'Not connected to the Gateway' }
-      const worker = await findWorker(gateway, input.agentId, input.workerId)
+      const worker = await findListedWorker(this, input)
       if (!worker) return { ok: false as const, error: 'Worker not found.' }
       const result = await enqueueWorkerControl(gateway, {
         agentId: input.agentId,
@@ -1015,7 +1028,7 @@ export function createAssistantService(deps: AssistantServiceDeps): AssistantSer
     async stopWorker(input) {
       const gateway = live
       if (!gateway) return { ok: false as const, error: 'Not connected to the Gateway' }
-      const worker = await findWorker(gateway, input.agentId, input.workerId)
+      const worker = await findListedWorker(this, input)
       if (!worker) return { ok: false as const, error: 'Worker not found.' }
       if (worker.source === 'process' && worker.nativeRef?.startsWith('process:')) {
         try {
@@ -1038,7 +1051,7 @@ export function createAssistantService(deps: AssistantServiceDeps): AssistantSer
     async releaseWorker(input) {
       const gateway = live
       if (!gateway) return { ok: false as const, error: 'Not connected to the Gateway' }
-      const worker = await findWorker(gateway, input.agentId, input.workerId)
+      const worker = await findListedWorker(this, input)
       if (!worker) return { ok: false as const, error: 'Worker not found.' }
       const result = await enqueueWorkerControl(gateway, {
         agentId: input.agentId,
@@ -1046,6 +1059,15 @@ export function createAssistantService(deps: AssistantServiceDeps): AssistantSer
         action: 'release',
       })
       return result.ok ? { ok: true as const } : { ok: false as const, error: result.error }
+    },
+    async takeControlWorker(input) {
+      if (!live) return { ok: false as const, error: 'Not connected to the Gateway' }
+      const worker = await findListedWorker(this, input)
+      if (!worker) return { ok: false as const, error: 'Worker not found.' }
+      if (!worker.capabilities.includes('takeControl') || !worker.attach) {
+        return { ok: false as const, error: 'This worker has no terminal to take control of.' }
+      }
+      return { ok: true as const, attach: worker.attach, where: worker.where }
     },
     async listMemoryByType(agentId, type) {
       const gateway = live

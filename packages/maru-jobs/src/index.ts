@@ -8,6 +8,8 @@ export {
   JOB_SOURCES,
   JOB_STATUSES,
   JOBS_DIR,
+  MAX_WORKER_INSTRUCTION_CHARS,
+  MAX_WORKER_OUTPUT_CHARS,
   TERMINAL_JOB_STATUSES,
   TERMINAL_WORKER_STATUSES,
   WORKER_CAPABILITIES,
@@ -36,6 +38,7 @@ export {
   type NativeProcessWorker,
   type NativeSubagentJob,
   type NativeSubagentWorker,
+  type WorkerAttach,
   type WorkerCapability,
   type WorkerControlChannel,
   type WorkerKind,
@@ -90,3 +93,10 @@ export {
   type WorkerControlFile,
   type WorkerControlRequest,
 } from "./control.js";
+
+export {
+  isWorkerInScope,
+  sessionKeyAgentId,
+  workerOwnerAgentId,
+  type WorkerScope,
+} from "./scope.js";

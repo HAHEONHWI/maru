@@ -12,8 +12,15 @@ import { useAssistant, useAssistantState, useNow } from './context'
 import { Icon } from './icons'
 import { jobFinishedEvents } from './jobEvents'
 import { BotComputerPreview, BotComputerTakeover } from './BotComputer'
-import { botComputerStore, resolveBotComputer, useBotComputerStore } from './botComputerModel'
-import { WorkerRows } from './WorkerRows'
+import {
+  botComputerSlot,
+  botComputerStore,
+  focusedWorkerId,
+  resolveBotComputer,
+  useBotComputerStore,
+} from './botComputerModel'
+import { WorkerPane } from './WorkerPane'
+import { chatWorkers, placeWorkerGroups } from './workerView'
 import { MessageQueue } from './MessageQueue'
 import { messageQueueStore } from './messageQueueModel'
 import type { MessageActions } from './thread-context'
@@ -213,7 +220,6 @@ export function Conversation({ onOpenConnection }: { onOpenConnection(): void })
   const transcript = selectTranscript(state)
   const routinesOnly = view?.kind === 'briefings'
   const isGroup = view?.kind === 'group'
-  const items = useMemo(() => selectTimeline(state, now), [state, now])
   const openKey = openSessionKey(state)
   const running = selectActiveRun(state, openKey) !== null
   const runningSubagents = selectRunningSubagentCount(state, openKey)
@@ -224,12 +230,15 @@ export function Conversation({ onOpenConnection }: { onOpenConnection(): void })
   const sessionReactions = openKey ? state.reactions[openKey] : undefined
   const wasRunning = useRef(running)
   const suppressAutoDispatch = useRef(new Set<string>())
-  const jobsSnapshot = useJobs(agent?.id ?? null, openKey)
-  const workers = useMemo(() => jobsSnapshot?.workers ?? jobsSnapshot?.jobs ?? [], [jobsSnapshot])
-  const jobNow = useNow(true, workers.some((job) => job.status === 'running') ? 1000 : 30_000)
+  const agentId = agent?.id ?? null
+  const jobsSnapshot = useJobs(agentId, openKey)
+  const workers = useMemo(() => jobsSnapshot?.workers ?? [], [jobsSnapshot])
+  const items = useMemo(() => {
+    const timeline = selectTimeline(state, now)
+    return agentId ? placeWorkerGroups(timeline, workers, agentId) : timeline
+  }, [state, now, workers, agentId])
   const computerStore = useBotComputerStore()
   const computerView = agent && computerStore.view?.agentId === agent.id ? computerStore.view : null
-  const selectedWorkerId = computerView?.workerId ?? null
   const computer = useMemo(
     () =>
       agent && computerView
@@ -238,12 +247,17 @@ export function Conversation({ onOpenConnection }: { onOpenConnection(): void })
             runs: Object.values(state.runs),
             messages,
             workers,
-            workerId: computerView.workerId,
+            workerId: focusedWorkerId(computerView),
           })
         : null,
     [agent, computerView, state.runs, messages, workers],
   )
   const computerNow = useNow(computer?.live ?? false, 1000)
+  const paneWorkers = useMemo(
+    () => (routinesOnly ? [...workers] : chatWorkers(workers)).reverse(),
+    [routinesOnly, workers],
+  )
+  const slot = botComputerSlot(computerView?.focus ?? null, computer)
   const targets = useMemo(
     () => messageTargets(messages ?? [], running || !connected),
     [messages, running, connected],
@@ -260,15 +274,20 @@ export function Conversation({ onOpenConnection }: { onOpenConnection(): void })
   }, [openKey, running, store])
 
   useEffect(() => {
-    if (agent && jobsSnapshot) botComputerStore.reportWorkers(agent.id, workers)
-  }, [agent, jobsSnapshot, workers])
+    if (jobsSnapshot) botComputerStore.reportWorkers(jobsSnapshot.agentId, jobsSnapshot.workers)
+  }, [jobsSnapshot])
 
   useEffect(() => {
-    if (!agent || !jobsSnapshot) return
-    const events = jobFinishedEvents(agent.id, jobsSnapshot.workers ?? jobsSnapshot.jobs)
+    if (!agentId) return
+    return () => botComputerStore.leave(agentId)
+  }, [agentId])
+
+  useEffect(() => {
+    if (!jobsSnapshot) return
+    const events = jobFinishedEvents(jobsSnapshot.agentId, jobsSnapshot.workers)
     if (events.length === 0) return
     store.dispatch({ type: 'local-events', events })
-  }, [agent, jobsSnapshot, store])
+  }, [jobsSnapshot, store])
 
   const actions = useMemo<MessageActions | null>(() => {
     if (!openKey) return null
@@ -381,7 +400,7 @@ export function Conversation({ onOpenConnection }: { onOpenConnection(): void })
     <main
       className="conversation"
       data-dragging={dragging || undefined}
-      data-worker-pane={computer ? 'open' : undefined}
+      data-worker-pane={slot ? 'open' : undefined}
       {...dropHandlers}
     >
       <div className="conversation-main">
@@ -393,14 +412,6 @@ export function Conversation({ onOpenConnection }: { onOpenConnection(): void })
           }}
         />
         {body}
-        {agent && workers.length > 0 && (
-          <WorkerRows
-            workers={workers}
-            now={jobNow}
-            selectedId={selectedWorkerId}
-            onSelect={(workerId) => agent && botComputerStore.open(agent.id, 'preview', workerId)}
-          />
-        )}
         {showComposer && (
           <div className="composer-dock">
             {runningSubagents > 0 && <SubagentChip count={runningSubagents} />}
@@ -454,7 +465,10 @@ export function Conversation({ onOpenConnection }: { onOpenConnection(): void })
           </div>
         )}
       </div>
-      {agent && computer ? (
+      {agent && slot?.kind === 'workers' ? (
+        <WorkerPane agentId={agent.id} workers={paneWorkers} workerId={slot.workerId} />
+      ) : null}
+      {agent && slot?.kind === 'computer' && computer ? (
         <BotComputerPreview computer={computer} agentId={agent.id} now={computerNow} />
       ) : null}
       {agent && computer && computerView?.level === 'takeover' ? (

@@ -67,18 +67,42 @@ export function defaultWorkerCapabilities(
   return [...caps];
 }
 
-export function resolveWorkerCapabilities(record: WorkerRecord): readonly WorkerCapability[] {
-  if (record.capabilities && record.capabilities.length > 0) {
-    const caps = new Set(record.capabilities);
-    if (record.stoppable === false) caps.delete("stop");
-    if (record.stoppable === true) caps.add("stop");
-    if (record.links?.url || record.links?.prUrl) caps.add("open");
-    return [...caps];
+/**
+ * A control shows only when Desktop has a path to the worker for it: steer and
+ * stop need a control channel (or, for stop, a native Gateway process), take
+ * control and release need a terminal to attach to. Unreachable controls are
+ * hidden, never shown broken.
+ */
+function canReach(record: WorkerRecord, cap: WorkerCapability): boolean {
+  const channel = record.control ?? defaultControlChannel(record);
+  switch (cap) {
+    case "steer":
+      return channel !== undefined;
+    case "stop":
+      return channel !== undefined || record.nativeRef?.startsWith("process:") === true;
+    case "takeControl":
+    case "release":
+      return record.attach !== undefined;
+    case "open":
+      return true;
   }
-  return defaultWorkerCapabilities(record.kind, {
-    ...(record.stoppable !== undefined ? { stoppable: record.stoppable } : {}),
-    ...(record.links !== undefined ? { links: record.links } : {}),
-  });
+}
+
+export function resolveWorkerCapabilities(record: WorkerRecord): readonly WorkerCapability[] {
+  let caps: Iterable<WorkerCapability>;
+  if (record.capabilities && record.capabilities.length > 0) {
+    const declared = new Set(record.capabilities);
+    if (record.stoppable === false) declared.delete("stop");
+    if (record.stoppable === true) declared.add("stop");
+    if (record.links?.url || record.links?.prUrl) declared.add("open");
+    caps = declared;
+  } else {
+    caps = defaultWorkerCapabilities(record.kind, {
+      ...(record.stoppable !== undefined ? { stoppable: record.stoppable } : {}),
+      ...(record.links !== undefined ? { links: record.links } : {}),
+    });
+  }
+  return [...caps].filter((cap) => canReach(record, cap));
 }
 
 export function defaultControlChannel(record: WorkerRecord): WorkerControlChannel | undefined {

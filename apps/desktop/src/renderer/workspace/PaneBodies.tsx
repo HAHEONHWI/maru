@@ -1,4 +1,5 @@
 import * as Dialog from '@radix-ui/react-dialog'
+import * as DropdownMenu from '@radix-ui/react-dropdown-menu'
 import { useCallback, useEffect, useState, type ReactNode } from 'react'
 import {
   parseSessionKey,
@@ -16,7 +17,9 @@ import { selectCurrentAgent, selectTranscript } from '../assistant/store'
 import { IconButton } from '../assistant/ui'
 import { locationLabel, STATE_LABEL } from '../runs/format'
 import { EngineBadge, LocationBadge, RunStateDot } from '../runs/RunsSection'
-import { ConfirmAction, SessionTerminal, type SessionFindApi } from '../runs/SessionTerminal'
+import { TerminalPlaceDialog } from '../runs/LaunchDialogs'
+import { openNewTerminal } from '../runs/newTerminal'
+import { ConfirmAction, SessionTerminal, type SessionPaneApi } from '../runs/SessionTerminal'
 import { refreshRuns, useRuns } from '../runs/useRuns'
 import { BrowserPaneBody } from './BrowserPaneBody'
 import { NewPanePicker } from './NewPanePicker'
@@ -298,6 +301,46 @@ function ChatPaneBody({
   )
 }
 
+/** The pane's overflow menu: settings that do not earn a header button. */
+function SessionPaneMenu({
+  api,
+  onChangePlace,
+}: {
+  api: SessionPaneApi | null
+  onChangePlace?: () => void
+}) {
+  return (
+    <DropdownMenu.Root>
+      <DropdownMenu.Trigger asChild>
+        <IconButton
+          className="pane-header-button"
+          label="More terminal options"
+          icon="more"
+          iconSize={14}
+          size="sm"
+        />
+      </DropdownMenu.Trigger>
+      <DropdownMenu.Portal>
+        <DropdownMenu.Content className="menu" side="bottom" align="end" sideOffset={6}>
+          {onChangePlace ? (
+            <DropdownMenu.Item className="menu-item" onSelect={onChangePlace}>
+              Change location or folder…
+            </DropdownMenu.Item>
+          ) : null}
+          <DropdownMenu.CheckboxItem
+            className="menu-item"
+            checked={api?.screenReader ?? false}
+            disabled={!api}
+            onCheckedChange={(on) => api?.setScreenReader(on)}
+          >
+            Screen reader mode
+          </DropdownMenu.CheckboxItem>
+        </DropdownMenu.Content>
+      </DropdownMenu.Portal>
+    </DropdownMenu.Root>
+  )
+}
+
 function SessionPaneBody({
   pane,
   focused,
@@ -314,10 +357,11 @@ function SessionPaneBody({
   sessionRef: SessionRef
 }) {
   const { listing } = useRuns()
-  const [findApi, setFindApi] = useState<SessionFindApi | null>(null)
+  const [paneApi, setPaneApi] = useState<SessionPaneApi | null>(null)
+  const [placeOpen, setPlaceOpen] = useState(false)
   const [confirmClose, setConfirmClose] = useState(false)
   const [paneEl, setPaneEl] = useState<HTMLElement | null>(null)
-  const onFindApi = useCallback((api: SessionFindApi | null) => setFindApi(api), [])
+  const onPaneApi = useCallback((api: SessionPaneApi | null) => setPaneApi(api), [])
   const closePane = useClosePane(pane.id)
   const activity = usePaneActivity({
     focused,
@@ -334,6 +378,11 @@ function SessionPaneBody({
   const secondary = (
     <>
       <LocationBadge label={location} />
+      {paneApi ? (
+        <span className="pane-header-state" role="status">
+          {paneApi.status}
+        </span>
+      ) : null}
       {!isTerm && run && <span className="pane-header-state">{STATE_LABEL[run.state]}</span>}
       {isTerm && terminal?.cwd ? <span className="pane-header-cwd">{terminal.cwd}</span> : null}
     </>
@@ -366,19 +415,41 @@ function SessionPaneBody({
         accessibleName={paneAccessibleName(isTerm ? 'terminal' : 'run', title, location)}
         secondary={secondary}
         leadingActions={
-          <IconButton
-            className="pane-header-button"
-            label="Find"
-            icon="search"
-            iconSize={14}
-            size="sm"
-            aria-pressed={findApi?.open || undefined}
-            onClick={() => {
-              if (!findApi) return
-              if (findApi.open) findApi.closeFind()
-              else findApi.openFind()
-            }}
-          />
+          <>
+            {paneApi?.canReconnect ? (
+              <button type="button" className="runs-button" onClick={paneApi.reconnect}>
+                Reconnect
+              </button>
+            ) : null}
+            {!isTerm && paneApi?.interactive && run?.state === 'running' ? (
+              <ConfirmAction
+                label="Stop"
+                busyLabel="Stopping…"
+                title={`Stop ${name}?`}
+                description="Maru sends Ctrl-C to the run. If it is still running 5 seconds later, Maru closes its tmux window. The run is marked as stopped."
+                confirmLabel="Stop run"
+                failureReason="Could not stop the run."
+                run={() => window.maru.runs.stop(sessionKey)}
+              />
+            ) : null}
+            <IconButton
+              className="pane-header-button"
+              label="Find"
+              icon="search"
+              iconSize={14}
+              size="sm"
+              aria-pressed={paneApi?.findOpen || undefined}
+              onClick={() => {
+                if (!paneApi) return
+                if (paneApi.findOpen) paneApi.closeFind()
+                else paneApi.openFind()
+              }}
+            />
+            <SessionPaneMenu
+              api={paneApi}
+              onChangePlace={isTerm ? () => setPlaceOpen(true) : undefined}
+            />
+          </>
         }
         onClose={onClose}
       >
@@ -391,8 +462,7 @@ function SessionPaneBody({
             label={`Terminal ${name}`}
             screenLabel={`Shell in terminal ${name}`}
             title={null}
-            actions={() => null}
-            onFindApi={onFindApi}
+            onPaneApi={onPaneApi}
           />
         ) : (
           <SessionTerminal
@@ -410,20 +480,19 @@ function SessionPaneBody({
                 {run && <EngineBadge engine={run.engine} />}
               </>
             }
-            actions={({ interactive }) =>
-              interactive && run?.state === 'running' ? (
-                <ConfirmAction
-                  label="Stop"
-                  busyLabel="Stopping…"
-                  title={`Stop ${name}?`}
-                  description="Maru sends Ctrl-C to the run. If it is still running 5 seconds later, Maru closes its tmux window. The run is marked as stopped."
-                  confirmLabel="Stop run"
-                  failureReason="Could not stop the run."
-                  run={() => window.maru.runs.stop(sessionKey)}
-                />
-              ) : null
-            }
-            onFindApi={onFindApi}
+            onPaneApi={onPaneApi}
+          />
+        )}
+        {isTerm && (
+          <TerminalPlaceDialog
+            open={placeOpen}
+            onOpenChange={setPlaceOpen}
+            onSubmit={async (place) => {
+              const result = await openNewTerminal({ place })
+              if (!result.ok) return result
+              replacePaneSession(pane.id, result.key)
+              return { ok: true }
+            }}
           />
         )}
         {isTerm && (

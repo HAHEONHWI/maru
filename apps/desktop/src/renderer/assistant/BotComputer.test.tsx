@@ -94,7 +94,7 @@ describe('BotComputerTakeover', () => {
   const workerComputer: BotComputer = { source: 'worker', live: true, worker }
 
   it('returns to the preview on Esc', () => {
-    botComputerStore.open('test-bot', 'takeover', 'w1')
+    botComputerStore.open('test-bot', 'takeover', { kind: 'worker', workerId: 'w1' })
     wrap(<BotComputerTakeover computer={workerComputer} agentId="test-bot" now={0} />)
     expect(screen.getByRole('dialog', { name: 'Computer: Refactor parser' })).toBeTruthy()
     fireEvent.keyDown(window, { key: 'Escape' })

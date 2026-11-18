@@ -13,6 +13,9 @@ export const DEFAULT_WORKER_RETENTION_DAYS = 14;
 
 export const DEFAULT_JOB_RETENTION_DAYS = DEFAULT_WORKER_RETENTION_DAYS;
 
+export const MAX_WORKER_INSTRUCTION_CHARS = 8000;
+export const MAX_WORKER_OUTPUT_CHARS = 8000;
+
 export const WORKER_KINDS = [
   "exec",
   "terminal",
@@ -103,6 +106,9 @@ export type WorkerControlChannel =
       readonly remoteId: string;
     };
 
+/** A live terminal a person can attach to for Take control. */
+export type WorkerAttach = { readonly kind: "tmux"; readonly target: string };
+
 /**
  * Canonical worker record written under `work/jobs/<id>.json`.
  * No secrets, tokens, or personal payloads.
@@ -117,6 +123,13 @@ export type WorkerRecord = {
   readonly startedAt: string;
   readonly updatedAt: string;
   readonly progress?: string;
+  /** The task the worker was given, shown as its first user turn. */
+  readonly instruction?: string;
+  /** What runs the worker, such as `claude` or `cursor`. */
+  readonly engine?: string;
+  /** Redacted tail of the worker's terminal output, newest last. */
+  readonly output?: string;
+  readonly attach?: WorkerAttach;
   readonly links?: WorkerLinks;
   readonly parentSessionKey?: string;
   readonly agentId?: string;

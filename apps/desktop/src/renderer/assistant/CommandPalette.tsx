@@ -426,10 +426,6 @@ export function CommandPalette({ onClose, onOpenSettings }: Props) {
       platform,
       store,
       openSettings: onOpenSettings,
-      openRailRuns: () => {
-        store.dispatch({ type: 'rail-open', open: true })
-        store.dispatch({ type: 'rail-tab', tab: 'runs' })
-      },
       browserHistoryClear: window.maru?.browser?.historyClear
         ? () => window.maru.browser.historyClear()
         : null,

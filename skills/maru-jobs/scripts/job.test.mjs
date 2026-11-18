@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import { test } from 'node:test'
 import { mapCloudStatus, parseCloudOutput, syncCursorCloud } from '../adapters/cursor-cloud.mjs'
 import { mapGhRunStatus, parseGhPr, parseGhRun, syncGithub } from '../adapters/github.mjs'
-import { buildLaunchCommand, parseLaunchArgs, runLaunch } from './launch.mjs'
+import { buildLaunchCommand, parseLaunchArgs, readableText, runLaunch } from './launch.mjs'
 import { applyUpdate, buildStartRecord, parseArgs, runCommand } from './job.mjs'
 import { looksLikeSecret, parseJobRecord } from './record.mjs'
 
@@ -107,6 +107,10 @@ test('launch builds engine argv and updates record with mocked tmux', async () =
   })
   assert.equal(result.ok, true)
   assert.equal(result.record.status, 'running')
+  assert.equal(result.record.instruction, 'do the thing')
+  assert.equal(result.record.engine, 'claude')
+  assert.deepEqual(result.record.attach, { kind: 'tmux', target: 'maru-jobs:launch-1' })
+  assert.deepEqual(result.record.capabilities, ['takeControl'])
   assert.ok(calls.some((args) => args[0] === 'new-window'))
 })
 
@@ -198,4 +202,43 @@ test('control inbox drain marks steer done', async () => {
   assert.equal(result.handled, 1)
   assert.equal(result.file.pending.length, 0)
   assert.equal(result.file.processed[0].status, 'done')
+})
+
+test('control inbox drain keeps requests that arrive while it handles one', async () => {
+  const { drainControlPending, emptyControlFile, readControlFile, writeControlFile } = await import(
+    './control.mjs'
+  )
+  const dir = mkdtempSync(join(tmpdir(), 'maru-jobs-race-'))
+  const request = (id, text) => ({
+    version: 1,
+    id,
+    workerId: 'w1',
+    action: 'steer',
+    text,
+    createdAt: '2026-11-17T10:00:00.000Z',
+    status: 'pending',
+  })
+  writeControlFile(dir, { ...emptyControlFile('w1'), pending: [request('req-1', 'first')] })
+  await drainControlPending(dir, 'w1', async (req) => {
+    const inbox = readControlFile(dir, 'w1')
+    writeControlFile(dir, { ...inbox, pending: [...inbox.pending, request('req-2', 'second')] })
+    return { ...req, status: 'done' }
+  })
+  const after = readControlFile(dir, 'w1')
+  assert.deepEqual(
+    after.pending.map((req) => req.id),
+    ['req-2'],
+  )
+  assert.deepEqual(
+    after.processed.map((req) => req.id),
+    ['req-1'],
+  )
+})
+
+test('worker output reads like the terminal and hides credentials', () => {
+  assert.equal(
+    readableText('\x1b[32mready\x1b[0m\r\nloading 10%\rloading 100%\nexport API_KEY=abc123\n'),
+    'ready\nloading 100%\n[redacted]',
+  )
+  assert.equal(readableText('x'.repeat(10), 4), 'xxxx')
 })

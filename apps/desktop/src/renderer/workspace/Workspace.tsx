@@ -3,6 +3,7 @@ import { useAssistant, useAssistantState } from '../assistant/context'
 import { mainSessionKey } from '../../shared/assistant'
 import { openSessionKey, selectAgents } from '../assistant/store'
 import { guestWebContentsId } from '../browser/guestRegistry'
+import { RunLaunchHost } from '../runs/LaunchDialogs'
 import { PaneBody } from './PaneBodies'
 import { PaneSplitHandle } from './PaneSplitHandle'
 import { findPane, isPane, listPanes, type LayoutNode } from './splitTree'
@@ -224,6 +225,7 @@ export function Workspace({ onOpenConnection }: { onOpenConnection(): void }) {
         onOpenConnection={onOpenConnection}
         onDragChange={setResizing}
       />
+      {window.maru?.runs ? <RunLaunchHost /> : null}
     </div>
   )
 }

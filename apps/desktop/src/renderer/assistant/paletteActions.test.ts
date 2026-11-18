@@ -41,7 +41,6 @@ describe('paletteActions registry', () => {
       platform: 'linux',
       store: { getState: () => ({ view: null }), dispatch: vi.fn() } as never,
       openSettings: vi.fn(),
-      openRailRuns: vi.fn(),
       browserHistoryClear: null,
     })
     const tree = getWorkspaceState().tree
@@ -74,7 +73,6 @@ describe('paletteActions registry', () => {
       platform: 'linux',
       store: { getState: () => ({ view: null }), dispatch: vi.fn() } as never,
       openSettings: vi.fn(),
-      openRailRuns: vi.fn(),
       browserHistoryClear: null,
     })
     expect(isSplit(getWorkspaceState().tree)).toBe(true)
@@ -87,7 +85,6 @@ describe('paletteActions registry', () => {
         platform: 'linux',
         store: { getState: () => ({ view: null }), dispatch: vi.fn() } as never,
         openSettings: vi.fn(),
-        openRailRuns: vi.fn(),
         browserHistoryClear: null,
       }),
     ).toBe(true)
@@ -125,7 +122,6 @@ describe('paletteActions registry', () => {
         platform: 'linux',
         store: { getState: () => ({ view: null }), dispatch: vi.fn() } as never,
         openSettings: vi.fn(),
-        openRailRuns: vi.fn(),
         browserHistoryClear: null,
       }),
     ).toBe(false)
@@ -133,7 +129,6 @@ describe('paletteActions registry', () => {
       platform: 'linux',
       store: { getState: () => ({ view: null }), dispatch: vi.fn() } as never,
       openSettings: vi.fn(),
-      openRailRuns: vi.fn(),
       browserHistoryClear: null,
     })
     stop()

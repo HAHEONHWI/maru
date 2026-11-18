@@ -57,6 +57,10 @@ Path: `work/jobs/<job-id>.json` under the bot workspace (alongside `work/<task>/
   "startedAt": "2026-11-17T10:00:00.000Z",
   "updatedAt": "2026-11-17T10:05:00.000Z",
   "progress": "Installing deps",
+  "instruction": "Fix the flaky login test and open a PR.",
+  "engine": "claude",
+  "output": "ready\nall 12 tests pass",
+  "attach": { "kind": "tmux", "target": "maru-jobs:20261117-demo" },
   "links": { "url": "https://example.com/job/1", "prUrl": "https://github.com/example/repo/pull/1" },
   "parentSessionKey": "agent:chief:main",
   "agentId": "chief",
@@ -75,6 +79,11 @@ Path: `work/jobs/<job-id>.json` under the bot workspace (alongside `work/<task>/
 | `where.kind` | `gateway` · `node` · `cloud` · `unknown` |
 | `capabilities` | Optional; defaults from kind. Values: `steer` · `stop` · `takeControl` · `release` · `open` |
 | `control` | Optional channel: `file` (inbox path), `session` (`sessionKey` for `sessions_send`), or `provider` (`cursor-cloud` / `github` + `remoteId`) |
+| `instruction` | Optional. The task the Worker was given, up to 8000 characters. Shown as the first user turn of the Worker's conversation. |
+| `engine` | Optional short name of what runs the Worker (`claude`, `cursor`, `codex`, …). The UI maps known names to "Claude Code", "Cursor", and so on. |
+| `output` | Optional redacted tail of the Worker's terminal output (newest last, up to 8000 characters). Writers strip escape codes and redact credential-looking lines; a value that still looks like a credential is dropped at parse time while the record stays. |
+| `attach` | Optional `{ "kind": "tmux", "target": "session:window" }`. Take control and Release show only when it is set. |
+| `agentId` | Owner bot. When missing, the owner is the agent of `parentSessionKey`, then of a `session` control channel; a workspace record with neither belongs to the bot whose workspace holds it. |
 | Secrets | Forbidden in title, progress, links, or any other field (validator rejects common token shapes) |
 
 Package: `@chaeyn/maru-jobs` (schema, parse/serialize, stale TTL, merge, roster pick, control inbox). The skill CLI stays dependency-free and mirrors the same JSON shape.
@@ -87,7 +96,9 @@ Package: `@chaeyn/maru-jobs` (schema, parse/serialize, stale TTL, merge, roster 
 | `session` | Desktop calls Gateway `sessions_send` (fallback `chat.send`) | Gateway subagent session |
 | `provider` | Optional adapter follow-up / cancel APIs | Cursor Cloud / GitHub adapters (part 2) |
 
-Actions: `steer` (text), `stop`, `release`. Take control does not go through the inbox — Desktop reuses the existing run/terminal takeover (spec 0005) when `takeControl` is in capabilities.
+Actions: `steer` (text), `stop`, `release`. Take control does not go through the inbox: `workers:take-control` returns the record's `attach` target and `where`, so the person can attach to the live terminal. A control shows only when Desktop can reach the Worker for it: steer and stop need a control channel (stop also works for a native Gateway process), Take control and Release need `attach`. Unreachable controls are hidden, never shown broken.
+
+The inbox has two writers, Desktop (appends to `pending`, keeps the last 50) and the launcher (moves handled requests to `processed`). The launcher merges its result onto a fresh read of the file, so a request Desktop appends while the launcher handles another stays pending.
 
 ### Read path (Desktop)
 
@@ -98,8 +109,9 @@ Actions: `steer` (text), `stop`, `release`. Take control does not go through the
    - Subagent sessions already tracked by the assistant service → kind `subagent` with `control.kind=session`
    - `cron.runs` (recent) for that agent → kind `cron`
 4. `mergeWorkerSources` keeps written records first; matching `nativeRef` / id suppresses native duplicates; resolve `capabilities` + default `control`.
+4a. **Ownership.** Every list passes one predicate, `isWorkerInScope` in `@chaeyn/maru-jobs`: a Worker shows only under the bot that owns it (see `agentId` above), a group thread (`agent:<id>:group-<slug>`) shows only the Workers it started, and the bot's own chats leave group Workers out. A cron run's owner comes from the run (`agentId` or its `sessionKey`), never from the request, because `cron.runs` may answer for every agent; a run with neither is dropped. Briefings narrows the bot's Workers to its routine runs in the renderer.
 5. Apply stale TTL (default 15 minutes without update on non-terminal status).
-6. IPC: `workers:list` / `workers:watch` (poll while subscribed) plus `workers:steer|stop|take-control|release|dismiss`.
+6. IPC: `workers:list` / `workers:watch` (poll while subscribed) plus `workers:steer|stop|take-control|release|dismiss`. Each watch carries a renderer-chosen `watchId`; pushes are `{ watchId, snapshot }` and reach only that subscriber, so one window can follow several bots, and `workers:watch-stop` ends only that watch. A snapshot answers one `(agentId, sessionKey)`; the renderer ignores a snapshot for any other pair, so a bot switch never shows the previous bot's Workers.
 
 ### Write path (skill)
 
@@ -109,8 +121,8 @@ Agents and launchers write JSON files into the workspace with the CLI. Preferred
 
 ### UI (phase 3)
 
-- **Inline Worker rows** in the conversation where the bot started them (same visual family as tool/command steps): `Worker · <kind/engine> · <title> · <status> <elapsed>`.
-- **Worker pane** (Aside-like second column next to chat, or full screen): live output/transcript, where it runs, links, and controls — Message/steer, Take control, Release, Stop, Open. Hide controls the kind cannot support.
+- **Worker group** under the bot's reply in the turn that started the Workers: "Running N Workers" / "Ran N Workers", then one compact row per Worker (dot, title, latest output or status line, engine and model, relative time). Finished Workers stay; routine runs never appear.
+- **Workers pane** (the conversation's second column, one header row): the bot's Workers list, or one Worker's own conversation. A session Worker reads its child session; any other Worker shows `instruction`, "Worked for", `output`, and links. The composer "Send follow-up to worker" steers; Take control, Release, Open link, Full screen, and Stop sit in one header menu. Switching bots closes the pane. DESIGN.md "Worker group" and "Workers pane" hold the details.
 - Roster subtitle / hover: active Worker count + `pickRosterWorker` (blocked → waiting → running → queued → stale).
 - Right rail: one **Workers** tab replaces **Activity** and **Runs**. Filters by status. New terminal / New run actions stay in this list's header.
 - Terminal Workers emit a local system event once, then drop from the live inline strip.
@@ -141,7 +153,7 @@ Implement what is possible; degrade in the UI. List for every stacked PR.
 5. **Remote `host=node` exec has no process session.** OpenClaw docs: node `system.run` is synchronous and does not create a `process` session even when `process` is enabled. Node-side long work needs a written worker record (skill / wrapper) to appear live.
 6. **Cron run history shape varies.** `cron.runs` filters and payloads differ by Gateway vintage; Maru treats parse failures as an empty native cron set and still shows written records.
 7. **No push watch for workspace files.** Clients poll `workers:watch` (few seconds). Upstream file-change events would cut latency.
-8. **Stop / steer coverage is uneven.** Process stop uses `sessions.processes.stop` when `canStop`. Subagents use `sessions_send`. Local tmux agents use the control inbox + runs take-control. Cloud / CI / PR kinds need adapter APIs; until then those controls stay hidden.
+8. **Stop / steer coverage is uneven.** Cloud Workers (`control.kind = provider`) get no steer or stop yet: Desktop answers that the adapter handles them, and no adapter drains a control inbox or calls a provider follow-up or cancel API (Cursor Cloud Agents follow-up, GitHub run cancel). Until one does, records from the adapters declare no control channel and the UI hides those controls. Process stop uses `sessions.processes.stop` when `canStop`. Subagents use `sessions_send`. Local tmux agents use the control inbox + runs take-control. Cloud / CI / PR kinds need adapter APIs; until then those controls stay hidden.
 9. **`sessions_send` naming varies.** Some Gateway builds expose chat send under different method names; Desktop tries `sessions_send` then `chat.send` and records a `sessions-send` gap on failure.
 
 ## Test plan
@@ -153,6 +165,8 @@ Part 1:
 - `npm run check`.
 
 Later parts: skill CLI start/update/finish/list + control poll; launcher exit mapping; UI inline rows / Worker pane / dismiss stale / finished system event.
+
+End to end (`apps/desktop/src/main/assistant/workers.e2e.test.ts`): the renderer Workers API → main IPC → the control inbox written through a directory-backed Gateway workspace → the real `launch.mjs` supervisor → a dummy agent CLI that echoes each line it reads. It checks the instruction and output reach the snapshot the UI reads, a follow-up reaches the agent and shows in its output, Stop ends it as `cancelled`, and, when tmux is installed, Take control returns an attachable `session:window`.
 
 ## Open questions
 
