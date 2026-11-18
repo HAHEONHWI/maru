@@ -1,20 +1,30 @@
+import { stat } from "node:fs/promises";
 import { homedir } from "node:os";
+import { join } from "node:path";
 import { fetchStatus, formatStatus } from "./client.js";
 import { DEVICE_USAGE, parseDeviceArgs, runDevice, type DeviceArgs } from "./device.js";
 import { doctorExitCode, formatDoctor, runDoctor } from "./doctor.js";
-import { DaemonError, UsageError } from "../daemon/errors.js";
+import { DaemonError, errorCode, UsageError } from "../daemon/errors.js";
 import { dataPaths, resolveDataDir } from "../daemon/paths.js";
 import { startDaemon } from "../daemon/serve.js";
+import { passphraseFromText, promptPassphrase, readStdin } from "../secrets/passphrase.js";
+import { SECRETS_FILENAME } from "../secrets/names.js";
+import { postUnlock } from "../secrets/socket.js";
+import { installService } from "../service/install.js";
+import type { CommandRunner } from "../secrets/command.js";
 
 /**
- * Commands this binary ships. `serve` is the daemon. Every other command is a
- * client of its Unix socket and does not open the database.
+ * Commands this binary ships. `serve` is the daemon. `service` writes the user
+ * service before the daemon exists. Every other command is a client of the
+ * Unix socket and does not open the database.
  */
 export const COMMANDS = {
   serve: "daemon",
   status: "client",
   doctor: "client",
   device: "client",
+  unlock: "client",
+  service: "local",
 } as const;
 
 export const USAGE = `usage: maru <command>
@@ -23,10 +33,13 @@ commands:
   serve [--port <n>] [--host <addr>]   start the daemon
   status                               print daemon status
   doctor                               check the local daemon
+  unlock                               give the fallback passphrase
+  service install                      install the user service
 ${DEVICE_USAGE}
 The data directory is ~/.maru, or MARU_HOME when that is set.
 The daemon listens on loopback only: 127.0.0.1, or ::1.
 maru serve --join is not available yet.
+A sealing key comes from a systemd credential, the Keychain, or maru unlock.
 `;
 
 export interface CliResult {
@@ -40,6 +53,13 @@ export interface RunOptions {
   readonly home?: string;
   readonly signal?: AbortSignal;
   readonly stderr?: (line: string) => void;
+  /** One passphrase line for `maru unlock` in tests. A terminal prompts instead. */
+  readonly stdinText?: string;
+  readonly platform?: NodeJS.Platform;
+  readonly uid?: number;
+  /** `maru service install` runs this instead of systemd or launchctl. */
+  readonly runCommand?: CommandRunner;
+  readonly program?: { readonly execPath: string; readonly scriptPath: string };
 }
 
 type ServeArgs = {
@@ -54,7 +74,9 @@ type Parsed =
   | ServeArgs
   | { readonly command: "status" }
   | { readonly command: "doctor" }
-  | { readonly command: "device"; readonly device: DeviceArgs };
+  | { readonly command: "device"; readonly device: DeviceArgs }
+  | { readonly command: "unlock" }
+  | { readonly command: "service-install" };
 
 export function parseArgs(argv: readonly string[]): Parsed {
   const command = argv[0];
@@ -64,11 +86,24 @@ export function parseArgs(argv: readonly string[]): Parsed {
   }
   if (!isCommand(command)) throw new UsageError(`unknown command ${command}`);
   if (command === "device") return { command, device: parseDeviceArgs(argv.slice(1)) };
+  if (command === "service") return parseService(argv.slice(1));
+  if (command === "unlock") {
+    if (argv.length > 1) {
+      throw new UsageError("unlock reads a passphrase from the terminal, not from an argument");
+    }
+    return { command: "unlock" };
+  }
   if (COMMANDS[command] === "client") {
     if (argv.length > 1) throw new UsageError(`${command} takes no arguments`);
     if (command === "status" || command === "doctor") return { command };
   }
   return parseServe(argv.slice(1));
+}
+
+function parseService(argv: readonly string[]): { readonly command: "service-install" } {
+  if (argv[0] !== "install") throw new UsageError("usage: maru service install");
+  if (argv.length > 1) throw new UsageError("service install takes no arguments");
+  return { command: "service-install" };
 }
 
 function isCommand(command: string): command is keyof typeof COMMANDS {
@@ -87,6 +122,8 @@ export async function run(argv: readonly string[], options: RunOptions = {}): Pr
     if (parsed.command === "device") {
       return { exitCode: 0, stdout: await runDevice(parsed.device, dataPaths(dataDir).socketPath), stderr: "" };
     }
+    if (parsed.command === "unlock") return await unlockCommand(dataDir, options);
+    if (parsed.command === "service-install") return await serviceInstallCommand(dataDir, home, env, options);
     return await serveCommand(parsed, dataDir, home, options);
   } catch (error) {
     if (error instanceof UsageError) {
@@ -107,6 +144,61 @@ async function doctorCommand(dataDir: string): Promise<CliResult> {
   return { exitCode: doctorExitCode(checks), stdout: formatDoctor(checks), stderr: "" };
 }
 
+async function unlockCommand(dataDir: string, options: RunOptions): Promise<CliResult> {
+  const passphrase = await readUnlockPassphrase(dataDir, options);
+  if (passphrase.length < 8 || passphrase.length > 256) {
+    return { exitCode: 1, stdout: "", stderr: "maru: a passphrase must be 8 to 256 characters\n" };
+  }
+  await postUnlock(dataPaths(dataDir).socketPath, passphrase);
+  return { exitCode: 0, stdout: "unlocked\n", stderr: "" };
+}
+
+async function readUnlockPassphrase(dataDir: string, options: RunOptions): Promise<string> {
+  if (options.stdinText !== undefined) return passphraseFromText(options.stdinText);
+  const creating = !(await fileExists(join(dataDir, SECRETS_FILENAME)));
+  if (process.stdin.isTTY) {
+    const first = await promptPassphrase("Passphrase: ");
+    if (!creating) return first;
+    const second = await promptPassphrase("Repeat passphrase: ");
+    if (second !== first) throw new DaemonError("invalid-params", "the passphrases did not match");
+    return first;
+  }
+  return passphraseFromText(await readStdin());
+}
+
+async function fileExists(path: string): Promise<boolean> {
+  try {
+    await stat(path);
+    return true;
+  } catch (error) {
+    if (errorCode(error) === "ENOENT") return false;
+    throw error;
+  }
+}
+
+async function serviceInstallCommand(
+  dataDir: string,
+  home: string,
+  env: NodeJS.ProcessEnv,
+  options: RunOptions,
+): Promise<CliResult> {
+  const program = options.program ?? { execPath: process.execPath, scriptPath: process.argv[1] ?? "" };
+  if (program.scriptPath.length === 0) {
+    throw new DaemonError("internal", "cannot find the maru program path");
+  }
+  const installed = await installService({
+    platform: options.platform ?? process.platform,
+    home,
+    dataDir,
+    execPath: program.execPath,
+    scriptPath: program.scriptPath,
+    env,
+    ...(options.uid === undefined ? {} : { uid: options.uid }),
+    ...(options.runCommand === undefined ? {} : { run: options.runCommand }),
+  });
+  return { exitCode: 0, stdout: `${installed.summary}\n`, stderr: "" };
+}
+
 async function serveCommand(
   parsed: ServeArgs,
   dataDir: string,
@@ -120,6 +212,7 @@ async function serveCommand(
     ...(parsed.port === undefined ? {} : { port: parsed.port }),
     ...(parsed.join === undefined ? {} : { join: parsed.join }),
     ...(options.stderr === undefined ? {} : { stderr: options.stderr }),
+    ...(options.env === undefined ? {} : { env: options.env }),
   });
   try {
     await untilAbort(options.signal);

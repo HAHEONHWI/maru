@@ -12,6 +12,7 @@ import type { Services } from "../protocol/dispatch.js";
 import { Hub } from "../protocol/hub.js";
 import { loadConfig } from "./config.js";
 import { DaemonError, errorCode } from "./errors.js";
+import { openSecretStore, secretsFile, type SecretStore } from "../secrets/store.js";
 import { handleHttp } from "./http.js";
 import { createLogger, type Logger } from "./log.js";
 import {
@@ -45,9 +46,15 @@ export interface ServeOptions {
   readonly stderr?: (line: string) => void;
   /** WebSocket ping interval. Defaults to 25 seconds (spec §2.10); tests shorten it. */
   readonly pingIntervalMs?: number;
+  /**
+   * Environment the sealing key is read from. Defaults to `process.env`.
+   * Tests pass `CREDENTIALS_DIRECTORY` here and do not install a service.
+   */
+  readonly env?: NodeJS.ProcessEnv;
 }
 
 export interface RunningDaemon extends DaemonStatus {
+  readonly secrets: SecretStore;
   close(): Promise<void>;
 }
 
@@ -55,6 +62,7 @@ interface Started {
   readonly paths: DataPaths;
   readonly host: string;
   readonly logger: Logger;
+  readonly secrets: SecretStore;
   readonly db: DatabaseSync;
   readonly tcp: HttpServer;
   readonly unix: HttpServer;
@@ -90,18 +98,40 @@ export async function startDaemon(options: ServeOptions): Promise<RunningDaemon>
     await closeQuietly(() => closeServer(started.unix));
     await closeQuietly(() => unlinkIfPresent(paths.socketPath));
     started.db.close();
+    await closeQuietly(() => started.secrets.close());
     started.logger.write("info", "stopped");
     await started.logger.close();
   };
 
-  return { ...started.state, close };
+  return { ...started.state, secrets: started.secrets, close };
 }
 
 async function openListeners(options: ServeOptions, paths: DataPaths, host: string): Promise<Started> {
   const sink = options.stderr ?? writeStderr;
   const { listenPort } = await loadConfig(paths.configPath, options.port);
   const logger = await createLogger(paths.logFile, sink);
-  const db = openDatabase(paths.databasePath);
+  let secrets: SecretStore;
+  try {
+    secrets = await openSecretStore({
+      filePath: secretsFile(paths.root),
+      env: options.env ?? process.env,
+      log: (level, event, fields) => {
+        if (fields === undefined) logger.write(level, event);
+        else logger.write(level, event, fields);
+      },
+    });
+  } catch (error) {
+    await closeQuietly(() => logger.close());
+    throw error;
+  }
+  let db: DatabaseSync;
+  try {
+    db = openDatabase(paths.databasePath);
+  } catch (error) {
+    await closeQuietly(() => secrets.close());
+    await closeQuietly(() => logger.close());
+    throw error;
+  }
   const state: LiveStatus = {
     pid: process.pid,
     dataDir: paths.root,
@@ -114,7 +144,15 @@ async function openListeners(options: ServeOptions, paths: DataPaths, host: stri
   };
   const services: Services = { db, hub: new Hub(db), pairing: new PairingCodes(), now: () => new Date() };
   const tcp = createServer(handleHttp(() => snapshot(state), services, "tcp"));
-  const unix = createServer(handleHttp(() => snapshot(state), services, "unix"));
+  const unix = createServer(handleHttp(() => snapshot(state), services, "unix", async (passphrase) => {
+    try {
+      await secrets.unlock(passphrase);
+      return { ok: true };
+    } catch (error) {
+      if (error instanceof DaemonError) return { ok: false, code: error.code, message: error.message };
+      return { ok: false, code: "internal", message: "unlock failed" };
+    }
+  }));
   ignoreClientErrors(tcp);
   ignoreClientErrors(unix);
   let sockets: WebSocketServer | undefined;
@@ -131,7 +169,7 @@ async function openListeners(options: ServeOptions, paths: DataPaths, host: stri
       socket: paths.socketPath,
       pid: state.pid,
     });
-    return { paths, host, logger, db, tcp, unix, sockets, state: snapshot(state) };
+    return { paths, host, logger, secrets, db, tcp, unix, sockets, state: snapshot(state) };
   } catch (error) {
     const attached = sockets;
     if (attached !== undefined) await closeQuietly(() => closeWebSocket(attached));
@@ -139,6 +177,7 @@ async function openListeners(options: ServeOptions, paths: DataPaths, host: stri
     await closeQuietly(() => closeServer(unix));
     await closeQuietly(() => unlinkIfPresent(paths.socketPath));
     db.close();
+    await closeQuietly(() => secrets.close());
     await closeQuietly(() => logger.close());
     throw error;
   }

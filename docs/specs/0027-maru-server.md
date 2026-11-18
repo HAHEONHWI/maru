@@ -169,7 +169,7 @@ What the migration removes from the desktop app, measured on `main` (2026-11-18)
 ### 2.1 Process model
 
 - **One daemon per device:** `maru serve`. On the **primary** device it owns the database and the files. On any other work device the same binary runs as `maru serve --join`: it keeps only a cache, dials the primary, and runs Workers and terminals when asked (§2.9). Each is a user-level service (systemd user unit or launchd agent) written by `maru service install`, never root.
-- **One CLI:** `maru`. The same binary. Every subcommand except `serve` is a client of the local daemon over a Unix socket in the data directory (mode 0600). File permissions are the authentication on the same machine.
+- **One CLI:** `maru`. The same binary. Every subcommand except `serve` and `service install` is a client of the local daemon over a Unix socket in the data directory (mode 0600). File permissions are the authentication on the same machine. `service install` only writes the user service. It has to run before the daemon exists, so it is not a socket client.
 - **Two listeners:** the Unix socket (CLI, bot tools) and `127.0.0.1:<port>` (clients and joined devices; HTTP and WebSocket upgrade on one port). The server never binds a public address by itself (§2.10).
 - **Children:** the commands a bot's tools run, tmux for Workers and terminals, the watch command of a cloud or CI Worker adapter while that Worker is live (§2.3), and one agent CLI process per subscription account, started on first use and stopped after ten idle minutes (§2.2). No worker pool, no queue service.
 - **Restart safety:** a user message and every tool call are stored before they run. A turn that was running when the server stopped ends as `interrupted`, with Retry. A tool call with no stored result is recorded as failed and is never run again by the server on its own. Workers live in tmux, so they survive; the daemon reattaches by tmux target on start.
@@ -178,7 +178,7 @@ What the migration removes from the desktop app, measured on `main` (2026-11-18)
 
 | Command | Does |
 | --- | --- |
-| `maru serve [--join <primary>]`, `maru status`, `maru doctor`, `maru service install` | Run and check the daemon |
+| `maru serve [--join <primary>]`, `maru status`, `maru doctor`, `maru service install`, `maru unlock` | Run and check the daemon. `unlock` gives the fallback passphrase |
 | `maru bot ls / add / set / rm`, `maru bot message <bot> <text>` | Bots and their settings (name, appearance, fallback chain, effort, permission mode, device); bot-to-bot message |
 | `maru send [--file <path>] [--progress \| --quiet] <text>`, `maru react <message> <emoji>` | A bot posts a message, a file, or a reaction in its current conversation |
 | `maru worker start [--device <d>] [--engine <e>] / update / finish / inbox / ls / steer / stop / rerun` | Workers |
@@ -245,6 +245,14 @@ interface Provider {
 | Subscription, through the vendor's agent CLI | That CLI's own credential store on the primary | Reads the sign-in status the CLI reports. "Sign in" opens a terminal pane running the CLI's login command; the bot can open that pane but never sees a credential. The server never holds a subscription token. |
 | API key (BYOK), with an optional base URL | `secrets.enc`: AES-256-GCM. The sealing key comes from, in order, a systemd credential on Linux, the Keychain on macOS, or a passphrase given to `maru unlock` (decided, §8 Q4) | Decrypts in memory for the request, never returns it over the protocol, never logs it. The key is typed into the app or the terminal by the user, never passed through a model. |
 | No key source available | — | The server refuses to store secrets and says why. No plain-text fallback (same rule as ADR 0006). CLI sign-ins still work. |
+
+**Sealing key.** `secrets.enc` is AES-256-GCM, mode 0600, and it is absent until a secret is stored. The daemon uses one source and does not mix them. A source that is present but does not open the file is not replaced, and the file is not overwritten.
+
+1. **Linux.** A 32-byte key at `$CREDENTIALS_DIRECTORY/maru-sealing-key`. `maru service install` writes a systemd user unit, `maru.service`, and runs `systemd-creds --user encrypt` so the on-disk blob is ciphertext. The unit loads it with `LoadCredentialEncrypted=`. If `systemd-creds` is missing, install refuses rather than write a plain-text key. The unit is enabled with `systemctl --user`, never as a system unit and never as root.
+2. **macOS.** A Keychain generic password, service `maru-sealing-key`, account `maru`. The first stored secret generates the key and puts it there. `maru service install` writes a LaunchAgent, `com.maru.server`, and does not put the key in the plist. It is loaded with `launchctl bootstrap` into the user domain, not as a LaunchDaemon.
+3. **`maru unlock`.** The fallback when the platform source is absent. It reads a passphrase from the terminal, never from an argument, and sends it over the Unix socket to the running daemon. The loopback port does not accept it. The daemon derives a key with PBKDF2-HMAC-SHA256 and keeps that key in memory. A restart asks again. Nothing is written except `secrets.enc`.
+
+If none of these is available, the daemon still starts. Storing a secret fails, and the error names the missing source. `maru unlock` is a socket client. `maru service install` is not.
 
 Maru runs no vendor sign-in flow of its own in this migration. Signing in to a provider directly, with the token held by Maru, is LATER and only for a provider that publishes such a flow for other programs (§7, §8 Q1).
 
@@ -331,7 +339,7 @@ One WebSocket per client, JSON text frames, plus plain HTTP for bytes. Joined de
 | Defaults | `settings.get / update` (permission mode and effort for bots that set none, default device and folder) | `settings` |
 | Notices | — | `notice` (reply finished, turn failed, Worker finished or failed, needs input, approval needed) |
 
-HTTP routes on the loopback port: `GET /healthz`; `POST /pair` (one-time code + public key; 401 for an unknown, used, or expired code, 409 for a key already paired); `PUT /media` and `GET /media/<id>`; `GET /terminal/<ticket>` (WebSocket, binary frames, one per attached terminal so terminal bytes never share the control connection). The Unix socket serves `GET /healthz`, `GET /status`, and `POST /rpc`, which takes one request frame and answers one response frame. That route is how a `maru` command calls a method; it needs no `hello` because file permissions authenticate it (§2.1).
+HTTP routes on the loopback port: `GET /healthz`; `POST /pair` (one-time code + public key; 401 for an unknown, used, or expired code, 409 for a key already paired); `PUT /media` and `GET /media/<id>`; `GET /terminal/<ticket>` (WebSocket, binary frames, one per attached terminal so terminal bytes never share the control connection). The Unix socket serves `GET /healthz`, `GET /status`, `POST /rpc`, and `POST /unlock`. `POST /rpc` takes one request frame and answers one response frame. That route is how a `maru` command calls a method; it needs no `hello` because file permissions authenticate it (§2.1). `POST /unlock` gives the daemon the fallback passphrase. The loopback port does not accept it.
 
 Notifications stay a client decision (focus, per-bot mute, sound, preview; spec 0024). The server sends one `notice` per finished turn; the client decides whether to show it. A `notice` carries what a notification needs without another read: the bot, the conversation, the `seq` to open at, a title (the bot's name; the owner bot's for a Worker), and the first plain line of the text. A quiet routine run sends none.
 
@@ -485,7 +493,7 @@ UI detail goes into DESIGN.md and the feature specs in the phase that builds eac
 <data dir>/                  # default ~/.maru, override MARU_HOME
   config.json                # listen port only; default 8787
   maru.db                    # SQLite, WAL mode; on a joined device, the cache
-  secrets.enc                # sealed API keys (primary only; absent when no key source exists)
+  secrets.enc                # sealed API keys (primary only; absent until a secret is stored)
   server.sock                # CLI and bot tools, mode 0600
   profile.md                 # shared user profile (was USER.md)
   skills/<name>/SKILL.md     # account-wide skills
@@ -500,7 +508,7 @@ UI detail goes into DESIGN.md and the feature specs in the phase that builds eac
   import/openclaw-<date>/    # import report and anything that was not mapped
 ```
 
-`maru serve` creates the data directory (mode 0700) on first start. `config.json` is a closed object whose only field is `port`, an integer from 1 to 65535. The default is 8787, written on the first start. The directory is not a field in the file: the daemon has to know it to find the file, from `MARU_HOME` or `~/.maru`. The HTTP and WebSocket listener binds `127.0.0.1` unless `--host ::1` is given, and it refuses any other address before it listens. `server.sock` is mode 0600. `maru status` and `maru doctor` are clients of that socket; `doctor` also checks the directory, `config.json`, and the socket mode on disk, then `GET /healthz` on the loopback port. `maru serve --join` is refused until a later phase. The daemon appends its log to `logs/daemon.log` and does not log request bodies.
+`maru serve` creates the data directory (mode 0700) on first start. `config.json` is a closed object whose only field is `port`, an integer from 1 to 65535. The default is 8787, written on the first start. The directory is not a field in the file: the daemon has to know it to find the file, from `MARU_HOME` or `~/.maru`. The HTTP and WebSocket listener binds `127.0.0.1` unless `--host ::1` is given, and it refuses any other address before it listens. `server.sock` is mode 0600. `maru status` and `maru doctor` are clients of that socket; `doctor` also checks the directory, `config.json`, and the socket mode on disk, then `GET /healthz` on the loopback port. `maru serve --join` is refused until a later phase. The daemon appends its log to `logs/daemon.log` and does not log request bodies. `maru service install` writes outside this directory: `$XDG_CONFIG_HOME/systemd/user/maru.service` (default `~/.config/systemd/user/`) and the encrypted credential beside it, or `~/Library/LaunchAgents/com.maru.server.plist`. Those files do not hold a plain-text sealing key.
 
 People and bots edit the Markdown files directly; the server reads them at the start of each turn. Everything else, including every setting, is in the database.
 
@@ -562,7 +570,7 @@ Desktop-local preferences (pins, hidden bots, layout, notification settings, dra
 ## 4. Security
 
 - Loopback and a Unix socket only; remote access goes through a tunnel the user runs (§2.10).
-- Secrets: API keys are sealed on the primary or refused; subscription sign-ins stay with the agent CLIs, and the server holds no subscription token. Nothing secret is returned by the protocol, written to logs, put in a prompt, typed through a model, or cached on another device.
+- Secrets: API keys are sealed on the primary or refused; subscription sign-ins stay with the agent CLIs, and the server holds no subscription token. The sealing key is a systemd credential, a Keychain item, or a passphrase held in memory by `maru unlock`, never a plain-text file. Nothing secret is returned by the protocol, written to logs, put in a prompt, typed through a model, or cached on another device.
 - Every stored tool result and Worker output line passes the redaction Maru already uses for Worker records.
 - Risky actions go through approvals and the audit table (PRODUCT.md §4.3). Full access is an explicit, confirmed choice. Settings that change who can act are approved by the user even in Full access (§2.6).
 - Bots call the server with a per-turn token that is valid only for that bot and conversation. Only the orchestrator bot's token reaches the settings commands.

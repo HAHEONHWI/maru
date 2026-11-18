@@ -1,0 +1,261 @@
+import { randomBytes } from "node:crypto";
+import { chmod, mkdir, stat, writeFile } from "node:fs/promises";
+import { join } from "node:path";
+import { DaemonError, errorCode } from "../daemon/errors.js";
+import { DIRECTORY_MODE } from "../daemon/paths.js";
+import { redact, runCommand, type CommandRunner } from "../secrets/command.js";
+import { KEY_BYTES } from "../secrets/format.js";
+import { CREDENTIAL_NAME } from "../secrets/names.js";
+
+export const SYSTEMD_UNIT = "maru.service";
+export const LAUNCHD_LABEL = "com.maru.server";
+
+export interface InstallServiceOptions {
+  readonly platform: NodeJS.Platform;
+  readonly home: string;
+  readonly dataDir: string;
+  readonly execPath: string;
+  readonly scriptPath: string;
+  /** `XDG_CONFIG_HOME` selects the systemd user directory. */
+  readonly env?: NodeJS.ProcessEnv;
+  readonly uid?: number;
+  /** Defaults to a real process. Tests pass a fake and never install on this machine. */
+  readonly run?: CommandRunner;
+}
+
+export interface InstallResult {
+  readonly summary: string;
+  readonly unitPath: string;
+}
+
+/**
+ * Write a user service and enable it. Linux encrypts a new 32-byte sealing
+ * key with `systemd-creds` and points `LoadCredentialEncrypted=` at that blob.
+ * macOS writes a LaunchAgent and leaves the key in the Keychain. Root and a
+ * plain-text key file are refused.
+ */
+export async function installService(options: InstallServiceOptions): Promise<InstallResult> {
+  const uid = options.uid ?? process.getuid?.();
+  if (uid === undefined) {
+    throw new DaemonError("refused", "maru service install cannot see the user id");
+  }
+  if (uid === 0) {
+    throw new DaemonError("refused", "maru service install writes a user service and refuses to run as root");
+  }
+  const env = options.env ?? process.env;
+  const run = options.run ?? runCommand;
+  if (options.platform === "linux") return installSystemd(options, env, run);
+  if (options.platform === "darwin") return installLaunchd(options, run, uid);
+  throw new DaemonError(
+    "refused",
+    `maru service install does not support ${options.platform}. Run maru serve and maru unlock. Maru does not write a plain-text key file.`,
+  );
+}
+
+async function installSystemd(
+  options: InstallServiceOptions,
+  env: NodeJS.ProcessEnv,
+  run: CommandRunner,
+): Promise<InstallResult> {
+  const unitDir = join(configHome(options.home, env), "systemd", "user");
+  const unitPath = join(unitDir, SYSTEMD_UNIT);
+  const credentialPath = join(unitDir, `${CREDENTIAL_NAME}.cred`);
+  assertUserPath(unitPath, "systemd unit");
+  assertUserPath(credentialPath, "encrypted credential");
+  await mkdir(unitDir, { recursive: true, mode: DIRECTORY_MODE });
+  await chmod(unitDir, DIRECTORY_MODE);
+
+  const existing = await credentialState(credentialPath);
+  if (existing === "empty") {
+    throw new DaemonError(
+      "refused",
+      "the encrypted credential is empty. Maru will not replace it with a new key, because that would orphan secrets.enc.",
+    );
+  }
+  if (existing === "missing") await encryptKey(run, credentialPath);
+
+  const text = systemdUnit({
+    execPath: options.execPath,
+    scriptPath: options.scriptPath,
+    dataDir: options.dataDir,
+    credentialPath,
+  });
+  await writeFile(unitPath, text, { mode: 0o644 });
+  await chmod(unitPath, 0o644);
+
+  const reload = await run("systemctl", ["--user", "daemon-reload"]);
+  if (reload.status !== 0) {
+    throw new DaemonError("refused", failed("systemctl --user daemon-reload", reload.stderr));
+  }
+  const enable = await run("systemctl", ["--user", "enable", "--now", SYSTEMD_UNIT]);
+  if (enable.status !== 0) {
+    throw new DaemonError("refused", failed(`systemctl --user enable --now ${SYSTEMD_UNIT}`, enable.stderr));
+  }
+  return {
+    unitPath,
+    summary: [
+      `user service: ${unitPath}`,
+      `sealing key: encrypted credential ${CREDENTIAL_NAME}`,
+      `enable: systemctl --user enable --now ${SYSTEMD_UNIT}`,
+    ].join("\n"),
+  };
+}
+
+async function installLaunchd(
+  options: InstallServiceOptions,
+  run: CommandRunner,
+  uid: number,
+): Promise<InstallResult> {
+  const dir = join(options.home, "Library", "LaunchAgents");
+  const unitPath = join(dir, `${LAUNCHD_LABEL}.plist`);
+  assertUserPath(unitPath, "LaunchAgent");
+  await mkdir(dir, { recursive: true, mode: DIRECTORY_MODE });
+  await chmod(dir, DIRECTORY_MODE);
+  await writeFile(unitPath, launchdPlist(options), { mode: 0o644 });
+  await chmod(unitPath, 0o644);
+
+  const domain = `gui/${String(uid)}`;
+  const bootstrap = await run("launchctl", ["bootstrap", domain, unitPath]);
+  if (bootstrap.status !== 0) {
+    throw new DaemonError("refused", failed("launchctl bootstrap", bootstrap.stderr));
+  }
+  const enable = await run("launchctl", ["enable", `${domain}/${LAUNCHD_LABEL}`]);
+  if (enable.status !== 0) {
+    throw new DaemonError("refused", failed("launchctl enable", enable.stderr));
+  }
+  return {
+    unitPath,
+    summary: [
+      `user agent: ${unitPath}`,
+      `sealing key: Keychain item ${CREDENTIAL_NAME}`,
+      `enable: launchctl bootstrap ${domain} ${unitPath}`,
+    ].join("\n"),
+  };
+}
+
+/**
+ * Encrypt a fresh key on `systemd-creds`'s stdin. `--user` is a global flag
+ * and has to come before `encrypt`. The key is wiped before this returns.
+ */
+async function encryptKey(run: CommandRunner, dest: string): Promise<void> {
+  const key = randomBytes(KEY_BYTES);
+  try {
+    const result = await run(
+      "systemd-creds",
+      ["--user", "encrypt", `--name=${CREDENTIAL_NAME}`, "-", dest],
+      key,
+    );
+    if (result.status !== 0) {
+      const detail = redact(result.stderr.toString("utf8"), [key]);
+      const suffix = detail.length > 0 ? `: ${detail}` : "";
+      throw new DaemonError("refused", `systemd-creds failed${suffix}. Maru will not write a plain-text key file.`);
+    }
+  } finally {
+    key.fill(0);
+  }
+  await chmod(dest, 0o600);
+}
+
+function systemdUnit(options: {
+  readonly execPath: string;
+  readonly scriptPath: string;
+  readonly dataDir: string;
+  readonly credentialPath: string;
+}): string {
+  return [
+    "[Unit]",
+    "Description=Maru Server",
+    "After=default.target",
+    "",
+    "[Service]",
+    "Type=simple",
+    `ExecStart=${systemdWord(options.execPath)} ${systemdWord(options.scriptPath)} serve`,
+    `Environment=${systemdWord(`MARU_HOME=${options.dataDir}`)}`,
+    "Restart=on-failure",
+    "RestartSec=2",
+    `LoadCredentialEncrypted=${systemdWord(`${CREDENTIAL_NAME}:${options.credentialPath}`)}`,
+    "NoNewPrivileges=yes",
+    "",
+    "[Install]",
+    "WantedBy=default.target",
+    "",
+  ].join("\n");
+}
+
+function launchdPlist(options: InstallServiceOptions): string {
+  return [
+    `<?xml version="1.0" encoding="UTF-8"?>`,
+    `<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">`,
+    `<plist version="1.0">`,
+    `<dict>`,
+    `<key>Label</key>`,
+    `<string>${LAUNCHD_LABEL}</string>`,
+    `<key>ProgramArguments</key>`,
+    `<array>`,
+    `<string>${xml(options.execPath)}</string>`,
+    `<string>${xml(options.scriptPath)}</string>`,
+    `<string>serve</string>`,
+    `</array>`,
+    `<key>EnvironmentVariables</key>`,
+    `<dict>`,
+    `<key>MARU_HOME</key>`,
+    `<string>${xml(options.dataDir)}</string>`,
+    `</dict>`,
+    `<key>RunAtLoad</key>`,
+    `<true/>`,
+    `<key>KeepAlive</key>`,
+    `<true/>`,
+    `<key>ProcessType</key>`,
+    `<string>Background</string>`,
+    `</dict>`,
+    `</plist>`,
+    "",
+  ].join("\n");
+}
+
+function configHome(home: string, env: NodeJS.ProcessEnv): string {
+  const xdg = env.XDG_CONFIG_HOME?.trim();
+  if (xdg !== undefined && xdg.length > 0) return xdg;
+  return join(home, ".config");
+}
+
+async function credentialState(path: string): Promise<"missing" | "ready" | "empty"> {
+  try {
+    const info = await stat(path);
+    if (!info.isFile()) {
+      throw new DaemonError("refused", "the encrypted credential path is not a file. Maru will not replace it.");
+    }
+    return info.size === 0 ? "empty" : "ready";
+  } catch (error) {
+    if (error instanceof DaemonError) throw error;
+    if (errorCode(error) === "ENOENT") return "missing";
+    throw error;
+  }
+}
+
+function assertUserPath(path: string, kind: string): void {
+  const normalized = path.split("\\").join("/");
+  if (normalized === "/etc" || normalized.startsWith("/etc/") || normalized.includes("/LaunchDaemons/")) {
+    throw new DaemonError("refused", `refusing to write a ${kind} outside the user service directory`);
+  }
+}
+
+function failed(command: string, stderr: Buffer): string {
+  const detail = redact(stderr.toString("utf8"), []);
+  return detail.length > 0 ? `${command} failed: ${detail}` : `${command} failed`;
+}
+
+function systemdWord(value: string): string {
+  if (/^[A-Za-z0-9_./:@+=-]+$/.test(value)) return value;
+  return `"${value.replace(/[\\"]/g, (char) => `\\${char}`)}"`;
+}
+
+function xml(value: string): string {
+  return value.replace(/[&<>"']/g, (char) => {
+    if (char === "&") return "&amp;";
+    if (char === "<") return "&lt;";
+    if (char === ">") return "&gt;";
+    if (char === '"') return "&quot;";
+    return "&apos;";
+  });
+}
