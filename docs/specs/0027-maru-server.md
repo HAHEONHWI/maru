@@ -571,7 +571,7 @@ Desktop-local preferences (pins, hidden bots, layout, notification settings, dra
 
 ## 5. Migration plan
 
-Every phase ends with an app that works for daily use. Until phase 4, existing bots stay on the Gateway. The desktop app connects to both, and the roster shows bots from both; a bot belongs to exactly one. This is the only place two backends coexist, and phase 4 deletes one of them.
+Every phase ends with an app that works for daily use. Until phase 4, existing bots stay on the Gateway. The desktop app connects to both, and the roster shows bots from both; a bot belongs to exactly one. The roster lists Gateway bots first, then server bots; when a server bot has the id of a Gateway bot, the Gateway bot stays and the server bot is left out with a log line, so an existing bot keeps working until phase 4 moves it. This is the only place two backends coexist, and phase 4 deletes one of them.
 
 Order (decided, §8 Q3): phases 0 and 1 start now, beside M2 bug fixes. Nothing new is built on the Gateway. Devices (phase 5) come after switch-over. The task list for phases 0 and 1 is the [0027 plan](0027-maru-server-plan.md).
 

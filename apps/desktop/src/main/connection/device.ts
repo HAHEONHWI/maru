@@ -15,6 +15,10 @@ export type DeviceRegistry = {
   readonly persistent: boolean
   /** Why the identity is kept only in memory, or null when it is saved. */
   readonly unsavedReason: string | null
+  /** The raw Ed25519 public key in base64url, as a Maru Server stores it at pairing. */
+  readonly publicKey: string
+  /** Signs UTF-8 text with the device key; base64url. */
+  sign(text: string): string
   forGateway(url: string): DeviceStore
 }
 
@@ -227,7 +231,14 @@ function createRegistry(
     }
   }
 
-  return { deviceId: identity.deviceId, persistent: saved !== null, unsavedReason, forGateway }
+  return {
+    deviceId: identity.deviceId,
+    persistent: saved !== null,
+    unsavedReason,
+    publicKey: publicKeyRawBase64Url(identity.publicKeyPem),
+    sign: (text) => signDevicePayload(identity.privateKeyPem, text),
+    forGateway,
+  }
 }
 
 export async function loadDeviceRegistry(deps: DeviceRegistryDeps): Promise<DeviceRegistry> {

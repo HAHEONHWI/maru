@@ -4,6 +4,9 @@ import type {
   ConnectionApi,
   ConnectionSource,
   ConnectionView,
+  MaruServerApi,
+  MaruServerStatus,
+  MaruServerView,
   TestResult,
 } from '../../shared/connection'
 import { PROBLEMS, type ConnectionProblem } from '../../shared/problems'
@@ -95,6 +98,25 @@ export function testSummary(result: TestResult): Summary {
   }
 }
 
+export function maruServerSummary(status: MaruServerStatus): Summary {
+  switch (status.kind) {
+    case 'off':
+      return { tone: 'pending', text: 'Off' }
+    case 'connecting':
+      return { tone: 'pending', text: 'Connecting…' }
+    case 'connected':
+      return { tone: 'ok', text: 'Connected' }
+    case 'reconnecting':
+      return {
+        tone: 'pending',
+        text: `Reconnecting in ${String(Math.max(1, Math.round(status.retryInMs / 1000)))} s`,
+        detail: status.reason,
+      }
+    case 'refused':
+      return { tone: 'error', text: status.reason }
+  }
+}
+
 export const SOURCE_LABEL: Record<ConnectionSource, string> = {
   saved: 'Saved in this app',
   env: 'From environment variables',
@@ -106,6 +128,22 @@ export function useConnectionView(api: ConnectionApi | null): ConnectionView | n
   const [view, setView] = useState<ConnectionView | null>(null)
   useEffect(() => {
     if (!api) return
+    let live = true
+    const off = api.onChange((next) => setView(next))
+    void api.get().then((next) => {
+      if (live) setView(next)
+    })
+    return () => {
+      live = false
+      off()
+    }
+  }, [api])
+  return view
+}
+
+export function useMaruServerView(api: MaruServerApi): MaruServerView | null {
+  const [view, setView] = useState<MaruServerView | null>(null)
+  useEffect(() => {
     let live = true
     const off = api.onChange((next) => setView(next))
     void api.get().then((next) => {

@@ -1,6 +1,7 @@
 import type { BrowserWindow, IpcMain } from 'electron'
 import { describe, expect, it } from 'vitest'
-import { CONNECTION_CHANNELS } from '../../shared/connection'
+import { CONNECTION_CHANNELS, MARU_SERVER_CHANNELS } from '../../shared/connection'
+import { createMaruServerService } from '../server/service'
 import { loadConnectionConfig, type SecretBox, type SettingsFile } from './config'
 import { loadDeviceRegistry } from './device'
 import { registerConnectionIpc } from './ipc'
@@ -52,10 +53,24 @@ async function setup({
     cloudflareAccess: { clientId: string; clientSecret: string } | undefined
   }[] = []
   const actions: string[] = []
+  let serverText: string | null = null
+  const pairRequests: string[] = []
+  const maruServer = createMaruServerService({
+    file: { read: () => serverText, write: (next) => (serverText = next) },
+    identity: devices,
+    headers: () => undefined,
+    fetch: async (url) => {
+      pairRequests.push(url)
+      return new Response(null, { status: 401 })
+    },
+    deviceName: 'Maru (desktop)',
+    log: () => undefined,
+  })
   const dispose = registerConnectionIpc({
     ipc,
     connection,
     devices,
+    maruServer,
     getWindow: () => window,
     createProbeBridge: (config) => {
       probed.push(config)
@@ -86,6 +101,8 @@ async function setup({
     devices,
     dispose,
     fileText: () => text,
+    serverText: () => serverText,
+    pairRequests,
   }
 }
 
@@ -232,6 +249,25 @@ describe('connection IPC', () => {
     await h.invoke(CONNECTION_CHANNELS.openLogs)
     await h.handlers.get(CONNECTION_CHANNELS.copyDiagnostics)?.({ sender: {} })
     expect(h.actions).toEqual(['copy', 'open-logs'])
+  })
+
+  it('keeps Maru Server off until the app window pairs one', async () => {
+    const h = await setup()
+    expect(await h.invoke(MARU_SERVER_CHANNELS.get)).toEqual({ url: null, status: { kind: 'off' } })
+    const stranger = await h.handlers.get(MARU_SERVER_CHANNELS.pair)?.(
+      { sender: {} },
+      { url: 'wss://maru.example.com', code: 'ABCDEF' },
+    )
+    expect(stranger).toEqual({ ok: false, error: 'Unknown sender.' })
+    expect(await h.invoke(MARU_SERVER_CHANNELS.pair, { url: 'wss://maru.example.com' })).toEqual({
+      ok: false,
+      error: 'Enter the server address and the pairing code.',
+    })
+    expect(
+      await h.invoke(MARU_SERVER_CHANNELS.pair, { url: 'wss://maru.example.com', code: 'ABCDEF' }),
+    ).toMatchObject({ ok: false, error: expect.stringContaining('unknown, used, or expired') })
+    expect(h.pairRequests).toEqual(['https://maru.example.com/pair'])
+    expect(h.serverText()).toBeNull()
   })
 
   it('removes its handlers on dispose', async () => {

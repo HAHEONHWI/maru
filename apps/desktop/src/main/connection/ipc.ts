@@ -3,12 +3,15 @@ import { broadcastToWindows } from '../broadcast'
 import {
   CONNECTION_CHANNELS,
   gatewayUrlError,
+  MARU_SERVER_CHANNELS,
+  type MaruServerPairResult,
   type ConnectionDraft,
   type SaveResult,
   type TestResult,
   type TokenChange,
 } from '../../shared/connection'
 import type { ConnectionConfig, GatewayTarget } from './config'
+import type { MaruServerService } from '../server/service'
 import type { DeviceRegistry } from './device'
 import { loadApprovedOperatorScopes, openGatewayBridge } from './gateway'
 import { probeGatewayWithScopeFallback, type ProbeBridge } from './probe'
@@ -19,6 +22,7 @@ export type ConnectionIpcDeps = {
   ipc: IpcMainLike
   connection: ConnectionConfig
   devices: DeviceRegistry
+  maruServer: MaruServerService
   getWindow: () => BrowserWindow | null
   createProbeBridge?: (config: GatewayTarget, opts?: { scopes?: readonly string[] }) => ProbeBridge
   diagnostics?: { copy(): void; openLogs(): Promise<void> }
@@ -65,6 +69,7 @@ export function registerConnectionIpc({
   ipc,
   connection,
   devices,
+  maruServer,
   getWindow,
   createProbeBridge = (config, opts) => openGatewayBridge(config, devices, opts),
   diagnostics,
@@ -110,6 +115,33 @@ export function registerConnectionIpc({
     })
   })
 
+  const offMaruServer = maruServer.onView((view) => {
+    const main = getWindow()
+    broadcastToWindows(
+      MARU_SERVER_CHANNELS.changed,
+      [view],
+      main && !main.isDestroyed() ? main.webContents : null,
+    )
+  })
+  ipc.handle(MARU_SERVER_CHANNELS.get, () => maruServer.view())
+  ipc.handle(
+    MARU_SERVER_CHANNELS.pair,
+    async (event, raw: unknown): Promise<MaruServerPairResult> => {
+      if (!fromWindow(event.sender)) return { ok: false, error: 'Unknown sender.' }
+      const { url, code } = (typeof raw === 'object' && raw !== null ? raw : {}) as {
+        url?: unknown
+        code?: unknown
+      }
+      if (typeof url !== 'string' || typeof code !== 'string') {
+        return { ok: false, error: 'Enter the server address and the pairing code.' }
+      }
+      return maruServer.pair({ url, code })
+    },
+  )
+  ipc.handle(MARU_SERVER_CHANNELS.remove, (event) =>
+    fromWindow(event.sender) ? maruServer.remove() : maruServer.view(),
+  )
+
   ipc.handle(CONNECTION_CHANNELS.copyDiagnostics, (event) => {
     if (fromWindow(event.sender)) diagnostics?.copy()
   })
@@ -119,7 +151,11 @@ export function registerConnectionIpc({
 
   return () => {
     offView()
+    offMaruServer()
     for (const channel of [
+      MARU_SERVER_CHANNELS.get,
+      MARU_SERVER_CHANNELS.pair,
+      MARU_SERVER_CHANNELS.remove,
       CONNECTION_CHANNELS.get,
       CONNECTION_CHANNELS.save,
       CONNECTION_CHANNELS.test,

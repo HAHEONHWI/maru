@@ -28,6 +28,10 @@ export default defineConfig({
           find: /^@chaeyn\/maru-jobs$/,
           replacement: resolve(__dirname, '../../packages/maru-jobs/src/index.ts'),
         },
+        {
+          find: /^@chaeyn\/maru-protocol$/,
+          replacement: resolve(__dirname, '../../packages/protocol/src/index.ts'),
+        },
       ],
     },
   },

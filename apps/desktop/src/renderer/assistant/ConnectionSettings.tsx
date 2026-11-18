@@ -1,17 +1,21 @@
 import { useState } from 'react'
 import {
   gatewayUrlError,
+  maruServerUrlError,
+  type MaruServerApi,
   type ConnectionApi,
   type ConnectionDraft,
   type ConnectionView,
   type TokenChange,
 } from '../../shared/connection'
 import {
+  maruServerSummary,
   shortDeviceCode,
   SOURCE_LABEL,
   statusSummary,
   testSummary,
   useConnectionView,
+  useMaruServerView,
   type Summary,
 } from './connection'
 import { PairingHint } from './Pairing'
@@ -288,8 +292,108 @@ function Form({ api, view }: { api: ConnectionApi; view: ConnectionView }) {
           </Row>
         )}
       </Group>
+      <MaruServer api={api.maruServer} />
       <Diagnostics api={api} />
     </>
+  )
+}
+
+function MaruServer({ api }: { api: MaruServerApi }) {
+  const view = useMaruServerView(api)
+  const [url, setUrl] = useState('')
+  const [code, setCode] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [result, setResult] = useState<Summary | null>(null)
+  if (!view) return null
+
+  const urlError = maruServerUrlError(url.trim())
+  const pair = async () => {
+    setBusy(true)
+    setResult({ tone: 'pending', text: 'Pairing…' })
+    try {
+      const paired = await api.pair({ url, code })
+      if (paired.ok) {
+        setCode('')
+        setResult(null)
+      } else {
+        setResult({ tone: 'error', text: paired.error })
+      }
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  if (view.url === null) {
+    return (
+      <Group title="Maru Server (preview)">
+        <Row
+          label="Server address"
+          description="Off. Pair a Maru Server to list its bots next to your Gateway bots."
+        >
+          <input
+            className="text-input"
+            aria-label="Maru Server address"
+            spellCheck={false}
+            autoComplete="off"
+            placeholder="wss://maru.example.com"
+            value={url}
+            aria-invalid={url.trim() !== '' && urlError !== null}
+            onChange={(event) => setUrl(event.target.value)}
+          />
+        </Row>
+        <Row
+          label="Pairing code"
+          description="Run maru device pair on the server. The code works once, for ten minutes."
+        >
+          <div className="inline-controls">
+            <input
+              className="text-input"
+              aria-label="Pairing code"
+              spellCheck={false}
+              autoComplete="off"
+              value={code}
+              onChange={(event) => setCode(event.target.value)}
+            />
+            <button
+              type="button"
+              className="text-button"
+              disabled={busy || urlError !== null || code.trim() === ''}
+              onClick={() => void pair()}
+            >
+              {busy ? 'Pairing…' : 'Pair'}
+            </button>
+          </div>
+        </Row>
+        {result && (
+          <div role="status">
+            <StatusLine summary={result} />
+          </div>
+        )}
+      </Group>
+    )
+  }
+
+  return (
+    <Group title="Maru Server (preview)">
+      <Row label="Server address" description="Its bots are listed after your Gateway bots.">
+        <div className="inline-controls">
+          <span className="settings-value">{view.url}</span>
+          <button
+            type="button"
+            className="text-button"
+            onClick={() => {
+              setResult(null)
+              void api.remove()
+            }}
+          >
+            Remove
+          </button>
+        </div>
+      </Row>
+      <Row label="Live connection" description="What Maru sees right now.">
+        <StatusLine summary={maruServerSummary(view.status)} />
+      </Row>
+    </Group>
   )
 }
 
