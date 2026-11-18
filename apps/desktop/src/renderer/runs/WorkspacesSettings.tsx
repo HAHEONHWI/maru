@@ -16,10 +16,22 @@ import {
   type RemoteSettings,
   type WorkspacesSettings as Settings,
 } from '../../shared/runs'
+import { ChoiceMenu } from '../assistant/ChatControls'
+import { Hint } from '../assistant/ui'
 import { refreshRuns } from './useRuns'
 import { WorkspaceRecommendations } from './WorkspaceRecommendations'
 
 const PAIRING_DOCS = 'https://docs.openclaw.ai/nodes/pairing-and-status'
+
+/** Segments fit the settings column only for a few short names; more or longer ones use a menu. */
+const SEGMENTS_MAX = 3
+const SEGMENT_LABEL_MAX = 14
+
+export function locationControlKind(labels: readonly string[]): 'segmented' | 'select' {
+  return labels.length <= SEGMENTS_MAX && labels.every((label) => label.length <= SEGMENT_LABEL_MAX)
+    ? 'segmented'
+    : 'select'
+}
 
 type Status =
   | { kind: 'loading' }
@@ -198,8 +210,6 @@ export function WorkspacesSettings() {
   const ids = {
     session: useId(),
     root: useId(),
-    defaultLocation: useId(),
-    defaultBot: useId(),
   }
 
   useEffect(() => {
@@ -258,6 +268,15 @@ export function WorkspacesSettings() {
       .map((remote) => remote.host.trim())
       .filter(isSshHost)
       .map((host) => ({ id: sshLocation(host), label: host })),
+  ]
+
+  const botValue = draft.defaultNotifyBotId ?? ''
+  const botChoices = [
+    { id: '', label: 'No default bot' },
+    ...bots.map((bot) => ({ id: bot.id, label: bot.isDefault ? `${bot.name} (default)` : bot.name })),
+    ...(draft.defaultNotifyBotId && !bots.some((bot) => bot.id === draft.defaultNotifyBotId)
+      ? [{ id: draft.defaultNotifyBotId, label: draft.defaultNotifyBotId }]
+      : []),
   ]
 
   async function save(settings: Settings) {
@@ -352,22 +371,42 @@ export function WorkspacesSettings() {
         <h4 className="settings-group-title">New terminals and runs</h4>
         <div className="settings-card">
           <Row label="Default location" description="Preselected in New terminal and New run.">
-            <RadioGroup.Root
-              className="segmented runs-segmented"
-              aria-label="Default location"
-              orientation="horizontal"
-              value={draft.defaultLocation}
-              onValueChange={(raw) => {
-                const defaultLocation = parseLocationId(raw)
-                if (defaultLocation) edit({ ...draft, defaultLocation })
-              }}
-            >
-              {choices.map((choice) => (
-                <RadioGroup.Item key={choice.id} value={choice.id} className="segment">
-                  {choice.label}
-                </RadioGroup.Item>
-              ))}
-            </RadioGroup.Root>
+            {locationControlKind(choices.map((choice) => choice.label)) === 'segmented' ? (
+              <RadioGroup.Root
+                className="segmented"
+                aria-label="Default location"
+                orientation="horizontal"
+                value={draft.defaultLocation}
+                onValueChange={(raw) => {
+                  const defaultLocation = parseLocationId(raw)
+                  if (defaultLocation) edit({ ...draft, defaultLocation })
+                }}
+              >
+                {choices.map((choice) => (
+                  <Hint key={choice.id} label={choice.label}>
+                    <RadioGroup.Item value={choice.id} className="segment">
+                      {choice.label}
+                    </RadioGroup.Item>
+                  </Hint>
+                ))}
+              </RadioGroup.Root>
+            ) : (
+              <ChoiceMenu
+                name="Default location"
+                text={
+                  choices.find((choice) => choice.id === draft.defaultLocation)?.label ?? localLabel
+                }
+                availability={{ ok: true }}
+                items={choices}
+                value={draft.defaultLocation}
+                align="end"
+                side="bottom"
+                onSelect={(raw) => {
+                  const defaultLocation = parseLocationId(raw)
+                  if (defaultLocation) edit({ ...draft, defaultLocation })
+                }}
+              />
+            )}
           </Row>
           <Row
             label="Notify bot when a run finishes"
@@ -385,30 +424,21 @@ export function WorkspacesSettings() {
           <Row
             label="Default bot"
             description="Owns hand-started runs. The bot’s main session receives the completion event."
-            htmlFor={ids.defaultBot}
           >
-            <select
-              id={ids.defaultBot}
-              className="runs-settings-field"
-              value={draft.defaultNotifyBotId ?? ''}
-              disabled={!draft.notifyRunComplete}
-              onChange={(event) => {
-                const defaultNotifyBotId = parseBotId(event.target.value)
-                edit({ ...draft, defaultNotifyBotId })
-              }}
-            >
-              <option value="">No default bot</option>
-              {bots.map((bot) => (
-                <option key={bot.id} value={bot.id}>
-                  {bot.name}
-                  {bot.isDefault ? ' (default)' : ''}
-                </option>
-              ))}
-              {draft.defaultNotifyBotId &&
-                !bots.some((bot) => bot.id === draft.defaultNotifyBotId) && (
-                  <option value={draft.defaultNotifyBotId}>{draft.defaultNotifyBotId}</option>
-                )}
-            </select>
+            <ChoiceMenu
+              name="Default bot"
+              text={botChoices.find((choice) => choice.id === botValue)?.label ?? 'No default bot'}
+              availability={
+                draft.notifyRunComplete
+                  ? { ok: true }
+                  : { ok: false, reason: 'Turn on run notifications to pick a bot.' }
+              }
+              items={botChoices}
+              value={botValue}
+              align="end"
+              side="bottom"
+              onSelect={(raw) => edit({ ...draft, defaultNotifyBotId: parseBotId(raw) })}
+            />
           </Row>
         </div>
         <div className="runs-settings-actions">
