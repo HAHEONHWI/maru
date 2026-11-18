@@ -1,0 +1,66 @@
+import {
+  account,
+  approval,
+  base64url,
+  bot,
+  conversation,
+  count,
+  device,
+  emoji,
+  id,
+  label,
+  message,
+  modelList,
+  NOTICE_KINDS,
+  seq,
+  settings,
+  text,
+  turn,
+} from "./model.js";
+import { boolean, integer, nullable, object, oneOf, tagged, type Infer, type Schema } from "./schema.js";
+
+/**
+ * Every event phases 0 and 1 of spec 0027 use, with its `data`.
+ * `challenge` and `message.delta` are never stored: their frame carries the
+ * latest stored `seq` instead of a new one, and resume does not replay them.
+ */
+export const EVENTS = {
+  challenge: object({ nonce: base64url, protocol: integer({ min: 1 }) }),
+  reset: object({}),
+  bot: tagged("change", {
+    upsert: object({ bot }),
+    delete: object({ id }),
+  }),
+  conversation,
+  message,
+  "message.delta": object({ conversation: id, turn: id, message: id, text }),
+  turn,
+  read: object({ conversation: id, readSeq: seq, unread: count }),
+  reaction: object({ message: id, conversation: id, bot: nullable(id), emoji, removed: boolean }),
+  approval,
+  account: tagged("change", {
+    upsert: object({ account }),
+    delete: object({ id }),
+  }),
+  model: modelList,
+  settings,
+  device,
+  notice: object({
+    kind: oneOf(NOTICE_KINDS),
+    bot: id,
+    conversation: id,
+    seq,
+    title: label,
+    text,
+  }),
+} as const satisfies Record<string, Schema<unknown>>;
+
+export type Events = typeof EVENTS;
+export type EventName = keyof Events;
+export type EventData<E extends EventName> = Infer<Events[E]>;
+
+export const EVENT_NAMES = Object.keys(EVENTS) as EventName[];
+
+export function isEventName(value: unknown): value is EventName {
+  return typeof value === "string" && Object.hasOwn(EVENTS, value);
+}
