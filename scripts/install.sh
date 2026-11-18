@@ -11,6 +11,7 @@
 #   MARU_RELEASES_BASE   release root (default: https://releases.maru.chaeyn.com/desktop)
 # Flags:
 #   --dry-run            print the plan; do not download or install
+#   --no-deps            skip host tool installs (tmux, libfuse2, …)
 
 set -eu
 
@@ -19,23 +20,34 @@ MARU_CHANNEL="${MARU_CHANNEL:-stable}"
 MARU_INSTALL_DIR="${MARU_INSTALL_DIR:-}"
 MARU_RELEASES_BASE="${MARU_RELEASES_BASE:-https://releases.maru.chaeyn.com/desktop}"
 DRY_RUN=0
+NO_DEPS=0
 LINUX_INSTALL_MODE=""
+
+# Keep package commands in sync with apps/desktop/src/shared/required-tools.ts (spec 0022).
+# Literal $() for the printed Homebrew bootstrap; never evaluate it here.
+# shellcheck disable=SC2016
+HOMEBREW_INSTALL_COMMAND='/bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)"'
 
 usage() {
   cat <<'EOF'
-Usage: install.sh [--dry-run]
+Usage: install.sh [--dry-run] [--no-deps]
 
 Env:
   MARU_VERSION         release tag or "latest" (default: latest)
   MARU_CHANNEL         stable (default) or dev — selects desktop/latest or desktop/dev when MARU_VERSION=latest
   MARU_INSTALL_DIR     install directory override
   MARU_RELEASES_BASE   release root (default: https://releases.maru.chaeyn.com/desktop)
+
+Flags:
+  --dry-run            print the plan; do not download, install, or change packages
+  --no-deps            skip installing host tools (tmux, libfuse2 on Linux, …)
 EOF
 }
 
 for arg in "$@"; do
   case "${arg}" in
     --dry-run) DRY_RUN=1 ;;
+    --no-deps) NO_DEPS=1 ;;
     -h | --help)
       usage
       exit 0
@@ -183,7 +195,7 @@ linux_has_fuse2() {
   return 1
 }
 
-fuse_fix_hint="Install libfuse2 (e.g. sudo apt install libfuse2t64 || sudo apt install libfuse2) and re-run."
+fuse_fix_hint="Install libfuse2 (e.g. sudo apt-get install -y libfuse2t64 || sudo apt-get install -y libfuse2) and re-run."
 
 info "asset=${ASSET_URL}"
 info "install-dir=${DEST_DIR}"
@@ -198,6 +210,148 @@ if [ "${KIND}" = "appimage" ]; then
   fi
 fi
 
+detect_linux_pkg() {
+  if command -v apt-get >/dev/null 2>&1; then
+    printf '%s\n' "apt"
+  elif command -v dnf >/dev/null 2>&1; then
+    printf '%s\n' "dnf"
+  elif command -v yum >/dev/null 2>&1; then
+    printf '%s\n' "dnf"
+  elif command -v pacman >/dev/null 2>&1; then
+    printf '%s\n' "pacman"
+  elif command -v zypper >/dev/null 2>&1; then
+    printf '%s\n' "zypper"
+  else
+    printf '%s\n' "none"
+  fi
+}
+
+confirm_dep_sudo() {
+  cmd="$1"
+  if [ ! -t 0 ]; then
+    info "no TTY for sudo; run: ${cmd}"
+    return 1
+  fi
+  printf 'maru install: install missing host tool with sudo? [y/N]\n  %s\n' "${cmd}" >&2
+  read -r answer || return 1
+  case "${answer}" in
+    y | Y | yes | YES) ;;
+    *)
+      info "skipped (refusing sudo). run: ${cmd}"
+      return 1
+      ;;
+  esac
+  need_cmd sudo
+  return 0
+}
+
+run_dep_cmd() {
+  cmd="$1"
+  if [ "${DRY_RUN}" -eq 1 ]; then
+    info "dry-run: would run: ${cmd}"
+    return 0
+  fi
+  case "${cmd}" in
+    sudo\ *)
+      if ! confirm_dep_sudo "${cmd}"; then
+        return 0
+      fi
+      # shellcheck disable=SC2086
+      sh -c "${cmd}" || info "host tool install failed; run: ${cmd}"
+      ;;
+    *)
+      # shellcheck disable=SC2086
+      sh -c "${cmd}" || info "host tool install failed; run: ${cmd}"
+      ;;
+  esac
+}
+
+# Install required host tools after the app (tmux; libfuse2 on Linux when missing).
+# Catalog: apps/desktop/src/shared/required-tools.ts
+install_host_deps() {
+  if [ "${NO_DEPS}" -eq 1 ]; then
+    info "skipping host tool installs (--no-deps)"
+    return 0
+  fi
+
+  need_tmux=0
+  if ! command -v tmux >/dev/null 2>&1; then
+    need_tmux=1
+  fi
+
+  need_fuse=0
+  if [ "${os}" = "Linux" ] && ! linux_has_fuse2; then
+    need_fuse=1
+  fi
+
+  if [ "${need_tmux}" -eq 0 ] && [ "${need_fuse}" -eq 0 ]; then
+    info "host tools: required tools already present"
+    return 0
+  fi
+
+  case "${os}" in
+    Darwin)
+      if ! command -v brew >/dev/null 2>&1; then
+        info "Homebrew is not installed. Install it with:"
+        info "  ${HOMEBREW_INSTALL_COMMAND}"
+        info "Then run: brew install tmux"
+        return 0
+      fi
+      if [ "${need_tmux}" -eq 1 ]; then
+        run_dep_cmd "brew install tmux"
+      fi
+      ;;
+    Linux)
+      pkg="$(detect_linux_pkg)"
+      case "${pkg}" in
+        apt)
+          if [ "${need_tmux}" -eq 1 ]; then
+            run_dep_cmd "sudo apt-get install -y tmux"
+          fi
+          if [ "${need_fuse}" -eq 1 ]; then
+            run_dep_cmd "sudo apt-get install -y libfuse2t64 || sudo apt-get install -y libfuse2"
+          fi
+          ;;
+        dnf)
+          if [ "${need_tmux}" -eq 1 ]; then
+            run_dep_cmd "sudo dnf install -y tmux"
+          fi
+          if [ "${need_fuse}" -eq 1 ]; then
+            run_dep_cmd "sudo dnf install -y fuse"
+          fi
+          ;;
+        pacman)
+          if [ "${need_tmux}" -eq 1 ]; then
+            run_dep_cmd "sudo pacman -S --noconfirm tmux"
+          fi
+          if [ "${need_fuse}" -eq 1 ]; then
+            run_dep_cmd "sudo pacman -S --noconfirm fuse2"
+          fi
+          ;;
+        zypper)
+          if [ "${need_tmux}" -eq 1 ]; then
+            run_dep_cmd "sudo zypper install -y tmux"
+          fi
+          if [ "${need_fuse}" -eq 1 ]; then
+            run_dep_cmd "sudo zypper install -y libfuse2"
+          fi
+          ;;
+        *)
+          if [ "${need_tmux}" -eq 1 ]; then
+            info "tmux is missing; install it with your package manager"
+          fi
+          if [ "${need_fuse}" -eq 1 ]; then
+            info "libfuse.so.2 is missing; ${fuse_fix_hint}"
+          fi
+          ;;
+      esac
+      ;;
+    *)
+      info "host tool installs are not automated on ${os}"
+      ;;
+  esac
+}
+
 if [ "${DRY_RUN}" -eq 1 ]; then
   HTTP_CODE="$(curl -fsSIL -o /dev/null -w '%{http_code}' "${ASSET_URL}" || true)"
   if [ "${HTTP_CODE}" = "200" ]; then
@@ -211,6 +365,7 @@ if [ "${DRY_RUN}" -eq 1 ]; then
   else
     info "dry-run: would install into ${DEST_DIR}"
   fi
+  install_host_deps
   info "done (dry-run)"
   exit 0
 fi
@@ -388,5 +543,7 @@ case "${KIND}" in
   appimage) install_linux_appimage ;;
   *) die "internal error: unknown kind ${KIND}" ;;
 esac
+
+install_host_deps
 
 info "done (channel=${CHANNEL})"
