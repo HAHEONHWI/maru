@@ -1,4 +1,4 @@
-import { FitAddon, Ghostty, Terminal } from 'ghostty-web'
+import type { FitAddon, Terminal } from 'ghostty-web'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { TERMINAL_SCROLLBACK_LINES, type PaneActivity } from '../../../shared/pane-activity'
 import { SCROLL_MAX_LINES } from '../../../shared/runs'
@@ -132,6 +132,9 @@ export function useGhosttyTerminal(
       // One WASM instance per terminal: with a shared instance, freeing a
       // terminal that held wide or emoji cells made the next resize of any
       // other terminal stall for over ten seconds (ghostty-web 0.4.0).
+      // Loaded with the first terminal: ghostty-web carries its WASM inline (about 630 kB), which
+      // the chat does not need to start.
+      const { FitAddon, Ghostty, Terminal } = await import('ghostty-web')
       const ghostty = await Ghostty.load()
       if (disposed) return
       setSession({ kind: 'connecting' })
