@@ -758,19 +758,6 @@ export function selectRunningSubagentCount(
   return selectSubagents(state, parentKey).filter((subagent) => subagent.state === 'running').length
 }
 
-/** Runs of top-level sessions; subagent runs show with their subagent instead. */
-export function selectRuns(state: AssistantState, agentId: string | null): Run[] {
-  return Object.values(state.runs)
-    .filter(
-      (run) =>
-        !(run.sessionKey in state.subagents) && (agentId === null || run.agentId === agentId),
-    )
-    .sort(
-      (a, b) =>
-        Number(b.state === 'running') - Number(a.state === 'running') || b.startedAt - a.startedAt,
-    )
-}
-
 export function selectTranscript(state: AssistantState): Transcript | null {
   const key = openSessionKey(state)
   return key ? (state.transcripts[key] ?? null) : null
