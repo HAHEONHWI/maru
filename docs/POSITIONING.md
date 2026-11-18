@@ -1,7 +1,8 @@
 # Maru positioning
 
 > Status: **draft direction (2026-11-15)** · product lock lives in [PRODUCT.md](PRODUCT.md) §1  
-> This page is the short public/internal wedge. Implementation detail stays in specs and ADRs.
+> This page is the short public/internal wedge. Implementation detail stays in specs and ADRs.  
+> Update 2026-11-18: the engine is moving from OpenClaw to Maru Server ([ADR 0013](adr/0013-replace-openclaw-with-maru-server.md)). Read "OpenClaw template" below as a Maru Bot folder and "OpenClaw gateway nodes" as machines Maru Server runs work on. The wedge does not change.
 
 ## One line
 

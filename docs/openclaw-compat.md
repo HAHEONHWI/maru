@@ -1,5 +1,7 @@
 # OpenClaw compatibility
 
+> OpenClaw is being replaced by Maru Server ([ADR 0013](adr/0013-replace-openclaw-with-maru-server.md)). This table stays accurate until the switch-over phase of [spec 0026](specs/0026-maru-server.md) deletes the bridge and this file.
+
 This table records which OpenClaw version each Maru component has been verified against. Upgrade the
 pinned client packages and the Gateway together, as [PRODUCT.md §7](PRODUCT.md) and
 [ADR 0002](adr/0002-foundational-decisions.md) require.
