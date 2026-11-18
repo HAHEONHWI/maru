@@ -1,8 +1,9 @@
 name: Desktop Beta build
 
 # Opt-in Beta channel: signed (when secrets present) builds from the chosen
-# ref (main or a release branch), versioned <next-minor>-beta.<n> (n counts
-# builds of that base on the Beta feed; see scripts/desktop-channel-version.mjs),
+# ref (main or a release branch), versioned <base>-beta.<n>: base is the next
+# minor of the package, moved to the next patch once Stable shipped it; n counts
+# builds of that base on the Beta feed (see scripts/desktop-channel-version.mjs),
 # published only under desktop/beta/. Never writes desktop/latest/ or
 # desktop/nightly/. Manual dispatch only.
 #

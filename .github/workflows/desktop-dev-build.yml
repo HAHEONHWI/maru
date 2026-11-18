@@ -1,8 +1,10 @@
 name: Desktop Nightly build
 
 # Opt-in Nightly channel: signed (when secrets present) builds from main,
-# versioned <next-minor>-nightly.<n> (n counts builds of that base on the
-# Nightly feed; see scripts/desktop-channel-version.mjs), published under
+# versioned <base>-nightly.<n>: base is the next minor of the package, moved to
+# the next patch once Beta or Stable shipped it (0.7.1 after 0.7.0-beta.1);
+# n counts builds of that base on the Nightly feed (see
+# scripts/desktop-channel-version.mjs). Published under
 # desktop/nightly/ (and mirrored to desktop/dev/ for older Development clients). Never writes
 # desktop/latest/. Concurrency cancels superseded runs so macOS runner minutes
 # stay at one build per newest commit.
@@ -14,6 +16,11 @@ name: Desktop Nightly build
 # (gh workflow run desktop-dev-build.yml) when an update is wanted.
 on:
   workflow_dispatch:
+    inputs:
+      linux:
+        description: Also build and publish the Linux AppImage (off while only macOS is needed)
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -194,12 +201,13 @@ jobs:
           fi
           bash scripts/publish-desktop-r2.sh "${TAG_NAME}" mac nightly
 
-  # Linux Nightly builds only on manual dispatch: they need a Linux host and the
-  # Nightly channel is used on macOS. Tagged releases still build Linux.
+  # Linux Nightly builds are skipped by default: only macOS is needed for now.
+  # Dispatch with -f linux=true to build one. The Linux feed then keeps its last
+  # version, which the version script still reads (it can only be older).
   build-linux:
     name: linux AppImage (nightly)
     needs: version
-    if: github.event_name == 'workflow_dispatch'
+    if: inputs.linux
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7

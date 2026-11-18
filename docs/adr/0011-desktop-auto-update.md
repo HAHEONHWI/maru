@@ -2,7 +2,7 @@
 
 - Status: accepted
 - Date: 2026-11-16
-- Updated: 2026-11-18 (Nightly + Beta channels; #247)
+- Updated: 2026-11-18 (Nightly + Beta channels; #247; Nightly base after a Beta)
 - Issue: #147, #169, #247
 - Related: ADR [0003](0003-desktop-toolchain.md), spec [0007](../specs/0007-one-line-installer.md),
   spec [0014](../specs/0014-desktop-auto-update.md), PRODUCT.md §13.1
@@ -51,13 +51,18 @@ prerelease tags.
    remains for humans browsing the private repo.
 4. **Opt-in Nightly and Beta channels (issues #169, #247).**
    - Nightly: workflow file `desktop-dev-build` (manual dispatch), versions
-     `<next-minor>-nightly.<n>` (n restarts at 1 per base; see spec 0014),
+     `<base>-nightly.<n>` (n restarts at 1 per base; see spec 0014),
      publishes under
      `desktop/nightly/` and mirrors to `desktop/dev/` for older Development
      clients. Never writes `desktop/latest/`.
    - Beta: workflow `desktop-beta-build` (manual dispatch on main or a release
-     branch), versions `<next-minor>-beta.<n>`, publishes only under
+     branch), versions `<base>-beta.<n>`, publishes only under
      `desktop/beta/`.
+   - `<base>` is the next minor of the package, raised to the next patch of
+     any base already on a more stable feed (Nightly: Beta + Stable; Beta:
+     Stable). After `0.7.0-beta.1`, Nightly is `0.7.1-nightly.N`, so a Nightly
+     never sorts below a shipped Beta or Stable.
+   - Nightly builds macOS only by default; Linux is an opt-in dispatch input.
    - Settings → Updates offers Stable / Beta / Nightly. `allowDowngrade` stays
      false so prerelease → Stable waits for the next tagged release; Beta and
      Nightly set `allowPrerelease`. SemVer at the same base:
