@@ -281,7 +281,7 @@ describe('Sidebar roster', () => {
     expect(screen.queryByText('chief title')).toBeNull()
     expect(screen.getByText('Found three sources on the topic.')).toBeTruthy()
     const pinned = screen.getByRole('group', { name: 'Pinned bots' })
-    expect(pinned.getAttribute('style')).toContain('repeat(2,')
+    expect(pinned.getAttribute('style')).toContain('--agent-grid-cols: 2')
   })
 
   it('medium layout uses one pinned column when narrow', async () => {
@@ -289,7 +289,19 @@ describe('Sidebar roster', () => {
     pinAgent('research')
     await renderSidebar({ width: 220 })
     const pinned = screen.getByRole('group', { name: 'Pinned bots' })
-    expect(pinned.getAttribute('style')).toContain('repeat(1,')
+    expect(pinned.getAttribute('style')).toContain('--agent-grid-cols: 1')
+  })
+
+  it('centres a lone pinned bot via the agent-grid column var and keeps Groups sentence case', async () => {
+    pinAgent('chief')
+    await renderSidebar({ width: 272 })
+    const pinned = screen.getByRole('group', { name: 'Pinned bots' })
+    expect(pinned.className).toBe('agent-grid')
+    expect(pinned.getAttribute('style')).toContain('--agent-grid-cols: 3')
+    expect(within(pinned).getAllByRole('button')).toHaveLength(1)
+    const groupsHeading = screen.getByText('Groups')
+    expect(groupsHeading.className).toContain('groups-heading')
+    expect(groupsHeading.textContent).toBe('Groups')
   })
 
   it('rail layout shows avatars only with name+action tooltips and bottom controls', async () => {
