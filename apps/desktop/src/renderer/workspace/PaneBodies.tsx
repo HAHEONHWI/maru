@@ -1,6 +1,6 @@
 import * as Dialog from '@radix-ui/react-dialog'
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu'
-import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useState, type ReactNode } from 'react'
 import {
   LOCAL_LOCATION,
   parseSessionKey,
@@ -396,8 +396,8 @@ function SessionPaneBody({
   const title = name
   // The listing drops a terminal once its shell exits; Restart shell still
   // reopens in the folder it last showed.
-  const lastCwd = useRef('~')
-  if (terminal?.cwd) lastCwd.current = terminal.cwd
+  const [lastCwd, setLastCwd] = useState('~')
+  if (terminal?.cwd && terminal.cwd !== lastCwd) setLastCwd(terminal.cwd)
   const disconnected = Boolean(paneApi && !paneApi.interactive && paneApi.canReconnect)
   // The shell is gone when a local view drops (nothing but the shell ending
   // closes it) or the listing no longer has the terminal (#304).
@@ -442,7 +442,7 @@ function SessionPaneBody({
     setRestarting(true)
     setRestartFailure(null)
     const result = await window.maru.runs
-      .openTerminal({ location: sessionRef.location, folder: lastCwd.current })
+      .openTerminal({ location: sessionRef.location, folder: lastCwd })
       .catch(() => ({ ok: false as const, reason: 'Could not open the terminal.' }))
     setRestarting(false)
     if (!result.ok) {
