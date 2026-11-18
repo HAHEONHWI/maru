@@ -16,22 +16,38 @@ const JSONL_TAIL_BYTES = 1024 * 1024
 const CONTROL_CHARS = /[\x00-\x08\x0b-\x1f\x7f]/g
 
 /**
+ * Where Claude Code may keep its sessions. A `--bin` wrapper can set its own
+ * `CLAUDE_CONFIG_DIR` that this process never sees, so the default dir is
+ * searched too.
+ *
+ * @param {NodeJS.ProcessEnv} env
+ */
+function claudeProjectDirs(env) {
+  const dirs = [env.CLAUDE_CONFIG_DIR, join(homedir(), '.claude')].filter((dir) => typeof dir === 'string' && dir)
+  return [...new Set(dirs)].map((dir) => join(dir, 'projects'))
+}
+
+/**
  * @param {string} cwd
  * @param {string} sessionId
  * @param {NodeJS.ProcessEnv} [env]
  */
 export function claudeSessionPath(cwd, sessionId, env = process.env) {
-  const projects = join(env.CLAUDE_CONFIG_DIR ?? join(homedir(), '.claude'), 'projects')
-  const expected = join(projects, cwd.replace(/[^A-Za-z0-9]/g, '-'), `${sessionId}.jsonl`)
-  if (existsSync(expected)) return expected
+  const roots = claudeProjectDirs(env)
+  for (const projects of roots) {
+    const expected = join(projects, cwd.replace(/[^A-Za-z0-9]/g, '-'), `${sessionId}.jsonl`)
+    if (existsSync(expected)) return expected
+  }
   // The folder name is Claude Code's own encoding of the cwd; the session id is unique on its own.
-  try {
-    for (const folder of readdirSync(projects)) {
-      const candidate = join(projects, folder, `${sessionId}.jsonl`)
-      if (existsSync(candidate)) return candidate
+  for (const projects of roots) {
+    try {
+      for (const folder of readdirSync(projects)) {
+        const candidate = join(projects, folder, `${sessionId}.jsonl`)
+        if (existsSync(candidate)) return candidate
+      }
+    } catch {
+      // No projects dir yet: Claude Code has not written the session.
     }
-  } catch {
-    // No projects dir yet: Claude Code has not written the session.
   }
   return null
 }
@@ -135,4 +151,32 @@ export function claudeTranscript(jsonl) {
     }
   }
   return turns.slice(-MAX_TURNS)
+}
+
+/**
+ * Whether Claude Code finished its latest turn: the last conversation row is
+ * the assistant's reply with `stop_reason: "end_turn"` and nothing the person
+ * or a tool sent came after it.
+ *
+ * @param {string} jsonl
+ */
+export function claudeTurnEnded(jsonl) {
+  let ended = false
+  for (const line of jsonl.split('\n')) {
+    if (!line.trim()) continue
+    let entry
+    try {
+      entry = JSON.parse(line)
+    } catch {
+      continue
+    }
+    if (!entry || entry.isMeta || entry.isSidechain) continue
+    if (entry.type === 'assistant') ended = entry.message?.stop_reason === 'end_turn'
+    else if (entry.type === 'user') {
+      const content = entry.message?.content
+      const text = typeof content === 'string' ? content.trim() : ''
+      if (!(text && isInjected(text))) ended = false
+    }
+  }
+  return ended
 }
