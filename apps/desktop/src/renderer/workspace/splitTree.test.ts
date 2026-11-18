@@ -110,6 +110,74 @@ describe('closePane', () => {
     expect(tree).toMatchObject({ type: 'pane', id: 'chat-1' })
     expect(listPanes(tree).every((pane) => pane.type === 'pane')).toBe(true)
   })
+
+  it('closing the terminal next to a chat keeps the chat pane, its id and ref', () => {
+    let tree: LayoutNode = createPane('chat', 'agent:research:main', 'chat-1')
+    tree = splitPane(tree, 'chat-1', 'row', createPane('terminal', 't1', 'term-1'), 'after')
+    const next = closePane(tree, 'term-1')
+    expect(next).toEqual({ type: 'pane', id: 'chat-1', kind: 'chat', ref: 'agent:research:main' })
+  })
+
+  it('closing the chat next to a terminal keeps the terminal pane', () => {
+    let tree: LayoutNode = createPane('chat', 'agent:research:main', 'chat-1')
+    tree = splitPane(tree, 'chat-1', 'row', createPane('terminal', 't1', 'term-1'), 'after')
+    expect(closePane(tree, 'chat-1')).toEqual({
+      type: 'pane',
+      id: 'term-1',
+      kind: 'terminal',
+      ref: 't1',
+    })
+  })
+
+  it('removes only the closed pane from a row of three and keeps the order', () => {
+    let tree: LayoutNode = createPane('chat', 'c', 'chat-1')
+    tree = splitPane(tree, 'chat-1', 'row', createPane('terminal', 't1', 'term-1'), 'after')
+    tree = splitPane(tree, 'term-1', 'row', createPane('browser', 'https://example.com', 'web-1'))
+    const before = asSplit(tree)
+    const next = asSplit(closePane(tree, 'term-1'))
+    expect(next.id).toBe(before.id)
+    expect(next.children.map((child) => child.id)).toEqual(['chat-1', 'web-1'])
+    expect(next.sizes.reduce((total, size) => total + size, 0)).toBeCloseTo(1)
+    expect(next.sizes[0]).toBeCloseTo(0.5)
+  })
+
+  it('in a nested split, closing one pane leaves its siblings and their positions alone', () => {
+    // chat | (terminal / browser)
+    let tree: LayoutNode = createPane('chat', 'c', 'chat-1')
+    tree = splitPane(tree, 'chat-1', 'row', createPane('terminal', 't1', 'term-1'), 'after')
+    tree = splitPane(tree, 'term-1', 'column', createPane('browser', 'u', 'web-1'), 'after')
+    tree = resizeSplit(tree, asSplit(tree).id, [0.7, 0.3])
+    const root = asSplit(tree)
+
+    const next = asSplit(closePane(tree, 'web-1'))
+    expect(next.id).toBe(root.id)
+    expect(next.direction).toBe('row')
+    expect(next.children).toEqual([
+      { type: 'pane', id: 'chat-1', kind: 'chat', ref: 'c' },
+      { type: 'pane', id: 'term-1', kind: 'terminal', ref: 't1' },
+    ])
+    expect(next.sizes[0]).toBeCloseTo(0.7)
+    expect(next.sizes[1]).toBeCloseTo(0.3)
+  })
+
+  it('collapses an inner split only when it is left with one child', () => {
+    // (chat / terminal) | browser: closing the browser keeps the column split whole.
+    let tree: LayoutNode = createPane('chat', 'c', 'chat-1')
+    tree = splitPane(tree, 'chat-1', 'row', createPane('browser', 'u', 'web-1'), 'after')
+    tree = splitPane(tree, 'chat-1', 'column', createPane('terminal', 't1', 'term-1'), 'after')
+    const inner = asSplit(asSplit(tree).children[0] as LayoutNode)
+
+    const next = asSplit(closePane(tree, 'web-1'))
+    expect(next.id).toBe(inner.id)
+    expect(next.direction).toBe('column')
+    expect(next.children.map((child) => child.id)).toEqual(['chat-1', 'term-1'])
+  })
+
+  it('ignores an unknown pane id', () => {
+    let tree: LayoutNode = createPane('chat', 'c', 'chat-1')
+    tree = splitPane(tree, 'chat-1', 'row', createPane('terminal', 't1', 'term-1'), 'after')
+    expect(closePane(tree, 'missing')).toBe(tree)
+  })
 })
 
 describe('resizeSplit', () => {
