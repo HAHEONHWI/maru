@@ -50,8 +50,8 @@ Linux process started as an AppImage (`APPIMAGE`). Otherwise status is
 | Channel | Default | Feed URL | Who publishes | Version shape |
 |---|---|---|---|---|
 | Stable | yes | `…/desktop/latest` | `desktop-build` on a release tag | `X.Y.Z` (release-please) |
-| Beta | opt-in | `…/desktop/beta` | `desktop-beta-build` (manual dispatch) | `<next-minor>-beta.<run_number>` |
-| Nightly | opt-in | `…/desktop/nightly` | `desktop-dev-build` (manual dispatch) | `<next-minor>-nightly.<run_number>` |
+| Beta | opt-in | `…/desktop/beta` | `desktop-beta-build` (manual dispatch) | `<next-minor>-beta.<n>` |
+| Nightly | opt-in | `…/desktop/nightly` | `desktop-dev-build` (manual dispatch) | `<next-minor>-nightly.<n>` |
 
 `electron-builder.yml` declares the Stable URL for packaged releases:
 
@@ -62,10 +62,26 @@ publish:
 ```
 
 Nightly CI overrides `-c.publish.url` to `…/desktop/nightly` and stamps the
-app version as `<next-minor>-nightly.<github.run_number>` (for example
-`0.7.0-nightly.31` when the package is `0.6.0`). Beta does the same with
-`-beta.N` and `…/desktop/beta`. Nightly also mirrors the feed objects to
-`desktop/dev/` so older Development-channel clients keep updating.
+app version as `<next-minor>-nightly.<n>` (for example `0.7.0-nightly.29`
+when the package is `0.6.0`). Beta does the same with `-beta.<n>` and
+`…/desktop/beta`. Nightly also mirrors the feed objects to `desktop/dev/` so
+older Development-channel clients keep updating.
+
+#### Prerelease build number
+
+`<n>` counts builds of one base version on one channel.
+`scripts/desktop-channel-version.mjs` reads the channel feed's
+`latest-mac.yml` and `latest-linux.yml` before the build:
+
+- A published version with the same base and channel gives `n + 1` (the higher
+  of the two files), so `n` never goes down within a base and installed apps
+  keep updating.
+- A different base, or a clean HTTP 404 on both files, gives `1`. The first
+  `0.8.0` Nightly is `0.8.0-nightly.1`.
+- Any other response (network error, 5xx, a feed without `version:`, or a feed
+  base newer than the one being built) fails the job instead of guessing.
+
+The workflow `run_number` only appears in the job log.
 
 #### SemVer prerelease ordering
 
@@ -101,7 +117,7 @@ Tagged release (`desktop-build`):
 
 Nightly (`desktop-dev-build`, workflow file name kept for history):
 
-- Same artifact shapes, version `<next-minor>-nightly.<run_number>`
+- Same artifact shapes, version `<next-minor>-nightly.<n>`
 - Objects under `desktop/<version>/`, overwrite `desktop/nightly/`, and mirror
   to `desktop/dev/` for compat
 - Never writes `desktop/latest/`
@@ -110,7 +126,7 @@ Nightly (`desktop-dev-build`, workflow file name kept for history):
 
 Beta (`desktop-beta-build`):
 
-- Same artifact shapes, version `<next-minor>-beta.<run_number>`
+- Same artifact shapes, version `<next-minor>-beta.<n>`
 - Objects under `desktop/<version>/` and overwrite `desktop/beta/` only
 - Never writes `desktop/latest/` or `desktop/nightly/`
 - Manual `workflow_dispatch` only (main or a release branch ref)

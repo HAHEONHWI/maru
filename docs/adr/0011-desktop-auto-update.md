@@ -51,11 +51,12 @@ prerelease tags.
    remains for humans browsing the private repo.
 4. **Opt-in Nightly and Beta channels (issues #169, #247).**
    - Nightly: workflow file `desktop-dev-build` (manual dispatch), versions
-     `<next-minor>-nightly.<github.run_number>`, publishes under
+     `<next-minor>-nightly.<n>` (n restarts at 1 per base; see spec 0014),
+     publishes under
      `desktop/nightly/` and mirrors to `desktop/dev/` for older Development
      clients. Never writes `desktop/latest/`.
    - Beta: workflow `desktop-beta-build` (manual dispatch on main or a release
-     branch), versions `<next-minor>-beta.<run_number>`, publishes only under
+     branch), versions `<next-minor>-beta.<n>`, publishes only under
      `desktop/beta/`.
    - Settings → Updates offers Stable / Beta / Nightly. `allowDowngrade` stays
      false so prerelease → Stable waits for the next tagged release; Beta and
