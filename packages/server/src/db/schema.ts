@@ -1,0 +1,303 @@
+/**
+ * Phase 0 and 1 tables from spec 0027 §3.2.
+ * Workers, routines, groups, pins, agents, and MCP servers land with their phases.
+ */
+
+export const MESSAGE_KINDS = [
+  "user",
+  "assistant",
+  "step",
+  "event",
+  "card",
+  "progress",
+  "file",
+] as const;
+export type MessageKind = (typeof MESSAGE_KINDS)[number];
+
+export const CONVERSATION_KINDS = ["main", "briefing", "group", "worker"] as const;
+export type ConversationKind = (typeof CONVERSATION_KINDS)[number];
+
+export const PERMISSION_MODES = ["read-only", "guarded", "workspace", "full"] as const;
+export type PermissionMode = (typeof PERMISSION_MODES)[number];
+
+export const TURN_TRIGGERS = ["user", "worker", "bot", "routine", "retry"] as const;
+export type TurnTrigger = (typeof TURN_TRIGGERS)[number];
+
+export const TURN_STATUSES = ["running", "done", "error", "stopped", "interrupted"] as const;
+export type TurnStatus = (typeof TURN_STATUSES)[number];
+
+export const DEVICE_KINDS = ["primary", "joined", "ssh", "client"] as const;
+export type DeviceKind = (typeof DEVICE_KINDS)[number];
+
+export const ACCOUNT_KINDS = ["agent", "api-key"] as const;
+export type AccountKind = (typeof ACCOUNT_KINDS)[number];
+
+export const MODEL_LIST_STATES = ["fresh", "refreshing", "stale", "failed"] as const;
+export type ModelListState = (typeof MODEL_LIST_STATES)[number];
+
+export const APPROVAL_STATUSES = ["pending", "allow-once", "deny"] as const;
+export type ApprovalStatus = (typeof APPROVAL_STATUSES)[number];
+
+/** Domain tables created by migration 1. */
+export const PHASE_0_1_TABLES = [
+  "accounts",
+  "approvals",
+  "audit",
+  "bots",
+  "conversations",
+  "devices",
+  "events",
+  "media",
+  "messages",
+  "models",
+  "reactions",
+  "settings",
+  "turns",
+] as const;
+
+/** §3.2 tables created by a later phase, not by migration 1. */
+export const DEFERRED_TABLES = [
+  "agents",
+  "group_members",
+  "mcp_servers",
+  "pins",
+  "routine_runs",
+  "routines",
+  "workers",
+] as const;
+
+export interface Migration {
+  readonly version: number;
+  readonly name: string;
+  readonly sql: string;
+}
+
+function sqlTextList(values: readonly string[]): string {
+  return values
+    .map((value) => {
+      if (!/^[a-z0-9-]+$/.test(value)) {
+        throw new Error(`SQL list value has an unsupported character: ${value}`);
+      }
+      return `'${value}'`;
+    })
+    .join(", ");
+}
+
+const messageKinds = sqlTextList(MESSAGE_KINDS);
+const conversationKinds = sqlTextList(CONVERSATION_KINDS);
+const permissionModes = sqlTextList(PERMISSION_MODES);
+const turnTriggers = sqlTextList(TURN_TRIGGERS);
+const turnStatuses = sqlTextList(TURN_STATUSES);
+const deviceKinds = sqlTextList(DEVICE_KINDS);
+const accountKinds = sqlTextList(ACCOUNT_KINDS);
+const modelListStates = sqlTextList(MODEL_LIST_STATES);
+const approvalStatuses = sqlTextList(APPROVAL_STATUSES);
+
+/**
+ * Migration 1. `events.seq` is AUTOINCREMENT so the 30-day trim can delete
+ * rows without reusing a seq a client has already applied.
+ * `accounts` has no secret column; API keys stay in secrets.enc.
+ */
+const PHASE_0_PHASE_1_SQL = `
+CREATE TABLE devices (
+  id TEXT PRIMARY KEY,
+  name TEXT NOT NULL,
+  kind TEXT NOT NULL CHECK (kind IN (${deviceKinds})),
+  public_key TEXT,
+  ssh_alias TEXT,
+  paired_at TEXT,
+  last_seen_at TEXT,
+  revoked_at TEXT,
+  capacity TEXT CHECK (capacity IS NULL OR json_valid(capacity))
+);
+
+CREATE UNIQUE INDEX devices_one_primary
+  ON devices (kind)
+  WHERE kind = 'primary' AND revoked_at IS NULL;
+
+CREATE TABLE accounts (
+  id TEXT PRIMARY KEY,
+  provider TEXT NOT NULL,
+  kind TEXT NOT NULL CHECK (kind IN (${accountKinds})),
+  label TEXT NOT NULL,
+  base_url TEXT,
+  status TEXT NOT NULL,
+  skip_until TEXT,
+  model_list_state TEXT NOT NULL CHECK (model_list_state IN (${modelListStates})),
+  model_list_error TEXT
+);
+
+CREATE TABLE bots (
+  id TEXT PRIMARY KEY,
+  name TEXT NOT NULL,
+  appearance TEXT NOT NULL DEFAULT '{}' CHECK (json_valid(appearance)),
+  orchestrator INTEGER NOT NULL DEFAULT 0 CHECK (orchestrator IN (0, 1)),
+  fallback_chain TEXT NOT NULL DEFAULT '[]' CHECK (json_valid(fallback_chain)),
+  effort TEXT,
+  permission_mode TEXT CHECK (
+    permission_mode IS NULL OR permission_mode IN (${permissionModes})
+  ),
+  allowlist TEXT NOT NULL DEFAULT '[]' CHECK (json_valid(allowlist)),
+  device_pin TEXT REFERENCES devices (id),
+  created_at TEXT NOT NULL,
+  archived_at TEXT
+);
+
+CREATE TABLE models (
+  account_id TEXT NOT NULL REFERENCES accounts (id),
+  model_id TEXT NOT NULL,
+  name TEXT NOT NULL,
+  effort_levels TEXT NOT NULL DEFAULT '[]' CHECK (json_valid(effort_levels)),
+  context_size INTEGER CHECK (context_size IS NULL OR context_size > 0),
+  fetched_at TEXT NOT NULL,
+  PRIMARY KEY (account_id, model_id)
+);
+
+CREATE TABLE settings (
+  key TEXT PRIMARY KEY,
+  value TEXT NOT NULL CHECK (json_valid(value))
+);
+
+CREATE TABLE conversations (
+  id TEXT PRIMARY KEY,
+  bot_id TEXT NOT NULL REFERENCES bots (id),
+  kind TEXT NOT NULL CHECK (kind IN (${conversationKinds})),
+  title TEXT,
+  model_override TEXT,
+  effort TEXT,
+  permission_mode TEXT CHECK (
+    permission_mode IS NULL OR permission_mode IN (${permissionModes})
+  ),
+  context_summary TEXT,
+  summarized_through_seq INTEGER CHECK (
+    summarized_through_seq IS NULL OR summarized_through_seq > 0
+  ),
+  read_through_seq INTEGER NOT NULL DEFAULT 0 CHECK (read_through_seq >= 0),
+  unread_count INTEGER NOT NULL DEFAULT 0 CHECK (unread_count >= 0),
+  created_at TEXT NOT NULL
+);
+
+CREATE UNIQUE INDEX conversations_one_main
+  ON conversations (bot_id)
+  WHERE kind = 'main';
+
+CREATE UNIQUE INDEX conversations_one_briefing
+  ON conversations (bot_id)
+  WHERE kind = 'briefing';
+
+CREATE TABLE turns (
+  id TEXT PRIMARY KEY,
+  conversation_id TEXT NOT NULL REFERENCES conversations (id),
+  trigger TEXT NOT NULL CHECK (trigger IN (${turnTriggers})),
+  status TEXT NOT NULL CHECK (status IN (${turnStatuses})),
+  started_at TEXT NOT NULL,
+  ended_at TEXT,
+  attempts TEXT NOT NULL DEFAULT '[]' CHECK (json_valid(attempts)),
+  error TEXT
+);
+
+CREATE INDEX turns_conversation ON turns (conversation_id, started_at);
+
+CREATE TABLE messages (
+  id TEXT PRIMARY KEY,
+  conversation_id TEXT NOT NULL REFERENCES conversations (id),
+  seq INTEGER NOT NULL CHECK (seq > 0),
+  kind TEXT NOT NULL CHECK (kind IN (${messageKinds})),
+  author_bot_id TEXT REFERENCES bots (id),
+  text TEXT,
+  data TEXT CHECK (data IS NULL OR json_valid(data)),
+  turn_id TEXT REFERENCES turns (id),
+  replaced_by TEXT REFERENCES messages (id),
+  created_at TEXT NOT NULL,
+  raw TEXT,
+  UNIQUE (conversation_id, seq)
+);
+
+CREATE TABLE reactions (
+  message_id TEXT NOT NULL REFERENCES messages (id),
+  actor TEXT NOT NULL,
+  emoji TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  PRIMARY KEY (message_id, actor, emoji)
+);
+
+CREATE TABLE media (
+  id TEXT PRIMARY KEY,
+  name TEXT NOT NULL,
+  type TEXT NOT NULL,
+  size INTEGER NOT NULL CHECK (size >= 0),
+  conversation_id TEXT REFERENCES conversations (id),
+  created_at TEXT NOT NULL
+);
+
+CREATE TABLE approvals (
+  id TEXT PRIMARY KEY,
+  bot_id TEXT NOT NULL REFERENCES bots (id),
+  conversation_id TEXT NOT NULL REFERENCES conversations (id),
+  tool TEXT NOT NULL,
+  summary TEXT NOT NULL,
+  detail TEXT,
+  status TEXT NOT NULL CHECK (status IN (${approvalStatuses})),
+  expires_at TEXT NOT NULL,
+  decided_by TEXT,
+  decided_at TEXT
+);
+
+CREATE INDEX approvals_pending ON approvals (expires_at) WHERE status = 'pending';
+
+CREATE TABLE audit (
+  id INTEGER PRIMARY KEY,
+  time TEXT NOT NULL,
+  actor TEXT NOT NULL,
+  action TEXT NOT NULL,
+  target TEXT
+);
+
+CREATE TABLE events (
+  seq INTEGER PRIMARY KEY AUTOINCREMENT,
+  type TEXT NOT NULL,
+  ref TEXT,
+  created_at TEXT NOT NULL
+);
+
+CREATE INDEX events_created_at ON events (created_at);
+
+CREATE VIRTUAL TABLE messages_fts USING fts5 (
+  text,
+  content = 'messages',
+  content_rowid = 'rowid',
+  tokenize = 'unicode61 remove_diacritics 2'
+);
+
+CREATE TRIGGER messages_fts_insert AFTER INSERT ON messages BEGIN
+  INSERT INTO messages_fts (rowid, text)
+  VALUES (new.rowid, coalesce(new.text, ''));
+END;
+
+CREATE TRIGGER messages_fts_delete AFTER DELETE ON messages BEGIN
+  INSERT INTO messages_fts (messages_fts, rowid, text)
+  VALUES ('delete', old.rowid, coalesce(old.text, ''));
+END;
+
+CREATE TRIGGER messages_fts_update AFTER UPDATE OF text ON messages BEGIN
+  INSERT INTO messages_fts (messages_fts, rowid, text)
+  VALUES ('delete', old.rowid, coalesce(old.text, ''));
+  INSERT INTO messages_fts (rowid, text)
+  VALUES (new.rowid, coalesce(new.text, ''));
+END;
+`;
+
+export const MIGRATIONS: readonly Migration[] = [
+  {
+    version: 1,
+    name: "phase0_phase1",
+    sql: PHASE_0_PHASE_1_SQL,
+  },
+];
+
+const latestMigration = MIGRATIONS.at(-1);
+if (latestMigration === undefined) {
+  throw new Error("no migrations");
+}
+
+export const SCHEMA_VERSION = latestMigration.version;

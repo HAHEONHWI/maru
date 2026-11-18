@@ -1,0 +1,340 @@
+import { DatabaseSync } from "node:sqlite";
+import { afterEach, describe, expect, it } from "vitest";
+import {
+  SCHEMA_VERSION,
+  appendEvent,
+  eventsAfter,
+  migrate,
+  openDatabase,
+  withTransaction,
+  DEFERRED_TABLES,
+  PHASE_0_1_TABLES,
+  type Migration,
+} from "../index.js";
+import { removeTempDirs, tempDatabaseFile } from "./temp-database.test-util.js";
+
+afterEach(() => {
+  removeTempDirs();
+});
+
+function tableNames(db: DatabaseSync): Set<string> {
+  const names = new Set<string>();
+  const rows = db
+    .prepare("SELECT name FROM sqlite_master WHERE type IN ('table', 'view')")
+    .all();
+  for (const row of rows) {
+    const name = row.name;
+    if (typeof name === "string") names.add(name);
+  }
+  return names;
+}
+
+function columnNames(db: DatabaseSync, table: string): string[] {
+  const rows = db.prepare(`PRAGMA table_info(${table})`).all();
+  const names: string[] = [];
+  for (const row of rows) {
+    const name = row.name;
+    if (typeof name !== "string") throw new Error("table_info name is not text");
+    names.push(name);
+  }
+  return names;
+}
+
+function journalMode(db: DatabaseSync): string {
+  const row = db.prepare("PRAGMA journal_mode").get();
+  const mode = row?.journal_mode;
+  if (typeof mode !== "string") throw new Error("journal_mode missing");
+  return mode;
+}
+
+function foreignKeys(db: DatabaseSync): number {
+  const row = db.prepare("PRAGMA foreign_keys").get();
+  const value = row?.foreign_keys;
+  if (typeof value !== "number") throw new Error("foreign_keys missing");
+  return value;
+}
+
+describe("migrate from an empty file", () => {
+  it("creates the phase 0 and 1 tables, then does nothing the second time", () => {
+    const filename = tempDatabaseFile();
+    const db = openDatabase(filename);
+    try {
+      expect(tableNames(db).has("events")).toBe(false);
+      expect(journalMode(db)).toBe("wal");
+      expect(foreignKeys(db)).toBe(1);
+
+      migrate(db);
+
+      const names = tableNames(db);
+      for (const table of PHASE_0_1_TABLES) {
+        expect(names.has(table)).toBe(true);
+      }
+      expect(names.has("messages_fts")).toBe(true);
+      expect(names.has("schema_migrations")).toBe(true);
+      for (const table of DEFERRED_TABLES) {
+        expect(names.has(table)).toBe(false);
+      }
+
+      const recorded = db
+        .prepare("SELECT version, name FROM schema_migrations ORDER BY version")
+        .all();
+      expect(recorded).toEqual([{ version: SCHEMA_VERSION, name: "phase0_phase1" }]);
+      const appliedAt = db.prepare("SELECT applied_at FROM schema_migrations").get()?.applied_at;
+
+      migrate(db);
+      expect(db.prepare("SELECT applied_at FROM schema_migrations").get()?.applied_at).toBe(
+        appliedAt,
+      );
+      expect(journalMode(db)).toBe("wal");
+    } finally {
+      db.close();
+    }
+
+    const reopened = openDatabase(filename);
+    try {
+      expect(journalMode(reopened)).toBe("wal");
+      expect(foreignKeys(reopened)).toBe(1);
+      migrate(reopened);
+      expect(tableNames(reopened).has("events")).toBe(true);
+    } finally {
+      reopened.close();
+    }
+
+    const persisted = new DatabaseSync(filename, { readOnly: true });
+    try {
+      expect(journalMode(persisted)).toBe("wal");
+    } finally {
+      persisted.close();
+    }
+  });
+
+  it("rolls back a migration that fails and applies the fixed one later", () => {
+    const filename = tempDatabaseFile();
+    const db = openDatabase(filename);
+    const first: Migration = {
+      version: 1,
+      name: "ok",
+      sql: "CREATE TABLE sample (id INTEGER PRIMARY KEY);",
+    };
+    const broken: Migration = {
+      version: 2,
+      name: "broken",
+      sql: "CREATE TABLE nope (id INTEGER PRIMARY KEY); THIS IS NOT SQL;",
+    };
+    const fixed: Migration = {
+      version: 2,
+      name: "fixed",
+      sql: "CREATE TABLE kept (id INTEGER PRIMARY KEY);",
+    };
+    try {
+      migrate(db, [first]);
+      expect(() => {
+        migrate(db, [first, broken]);
+      }).toThrow();
+      expect(tableNames(db).has("nope")).toBe(false);
+      expect(tableNames(db).has("sample")).toBe(true);
+      const versions = db.prepare("SELECT version FROM schema_migrations ORDER BY version").all();
+      expect(versions).toEqual([{ version: 1 }]);
+
+      migrate(db, [first, fixed]);
+      expect(tableNames(db).has("kept")).toBe(true);
+      expect(db.prepare("SELECT version, name FROM schema_migrations ORDER BY version").all()).toEqual([
+        { version: 1, name: "ok" },
+        { version: 2, name: "fixed" },
+      ]);
+    } finally {
+      db.close();
+    }
+  });
+
+  it("keeps full-text search aligned with message text", () => {
+    const filename = tempDatabaseFile();
+    const db = openDatabase(filename);
+    try {
+      migrate(db);
+      db.prepare("INSERT INTO bots (id, name, created_at) VALUES (?, ?, ?)").run(
+        "bot-1",
+        "Ada",
+        "2026-01-01T00:00:00.000Z",
+      );
+      db.prepare(
+        "INSERT INTO conversations (id, bot_id, kind, created_at) VALUES (?, ?, 'main', ?)",
+      ).run("conv-1", "bot-1", "2026-01-01T00:00:00.000Z");
+      db.prepare(
+        "INSERT INTO conversations (id, bot_id, kind, created_at) VALUES (?, ?, 'group', ?)",
+      ).run("conv-2", "bot-1", "2026-01-01T00:00:00.000Z");
+      const insert = db.prepare(
+        "INSERT INTO messages (id, conversation_id, seq, kind, text, created_at) VALUES (?, ?, ?, 'user', ?, ?)",
+      );
+      insert.run("m1", "conv-1", 1, "the harbour light", "2026-01-01T00:00:01.000Z");
+      insert.run("m2", "conv-2", 1, "the harbour wall", "2026-01-01T00:00:02.000Z");
+
+      const search = db.prepare(`
+        SELECT m.id AS id
+        FROM messages_fts
+        JOIN messages AS m ON m.rowid = messages_fts.rowid
+        WHERE messages_fts MATCH ? AND m.conversation_id = ?
+        ORDER BY m.seq
+      `);
+      expect(search.all("harbour", "conv-1")).toEqual([{ id: "m1" }]);
+      expect(search.all("cafe", "conv-1")).toEqual([]);
+
+      db.prepare("UPDATE messages SET text = ? WHERE id = ?").run("the café meadow", "m1");
+      expect(search.all("harbour", "conv-1")).toEqual([]);
+      expect(search.all("cafe", "conv-1")).toEqual([{ id: "m1" }]);
+
+      db.prepare("DELETE FROM messages WHERE id = ?").run("m1");
+      expect(search.all("cafe", "conv-1")).toEqual([]);
+      expect(search.all("harbour", "conv-2")).toEqual([{ id: "m2" }]);
+    } finally {
+      db.close();
+    }
+  });
+
+  it("enforces the phase 0 and 1 constraints", () => {
+    const filename = tempDatabaseFile();
+    const db = openDatabase(filename);
+    try {
+      migrate(db);
+      const accountColumns = columnNames(db, "accounts");
+      for (const name of accountColumns) {
+        expect(name).not.toMatch(/secret|token|password|api_key/i);
+      }
+
+      db.prepare("INSERT INTO bots (id, name, created_at) VALUES (?, ?, ?)").run(
+        "bot-1",
+        "Ada",
+        "2026-01-01T00:00:00.000Z",
+      );
+      db.prepare(
+        "INSERT INTO conversations (id, bot_id, kind, created_at) VALUES (?, ?, 'main', ?)",
+      ).run("conv-main", "bot-1", "2026-01-01T00:00:00.000Z");
+      expect(() =>
+        db
+          .prepare(
+            "INSERT INTO conversations (id, bot_id, kind, created_at) VALUES (?, ?, 'main', ?)",
+          )
+          .run("conv-main-2", "bot-1", "2026-01-01T00:00:00.000Z"),
+      ).toThrow();
+      expect(() =>
+        db
+          .prepare(
+            "INSERT INTO conversations (id, bot_id, kind, created_at) VALUES (?, ?, 'nope', ?)",
+          )
+          .run("conv-x", "bot-1", "2026-01-01T00:00:00.000Z"),
+      ).toThrow();
+      expect(() =>
+        db
+          .prepare(
+            "INSERT INTO conversations (id, bot_id, kind, created_at) VALUES (?, ?, 'main', ?)",
+          )
+          .run("conv-missing-bot", "missing", "2026-01-01T00:00:00.000Z"),
+      ).toThrow();
+
+      db.prepare(
+        "INSERT INTO messages (id, conversation_id, seq, kind, text, created_at) VALUES (?, ?, 1, 'user', 'hi', ?)",
+      ).run("m1", "conv-main", "2026-01-01T00:00:01.000Z");
+      expect(() =>
+        db
+          .prepare(
+            "INSERT INTO messages (id, conversation_id, seq, kind, text, created_at) VALUES (?, ?, 2, 'nope', 'hi', ?)",
+          )
+          .run("m2", "conv-main", "2026-01-01T00:00:02.000Z"),
+      ).toThrow();
+
+      db.prepare(
+        "INSERT INTO devices (id, name, kind, paired_at) VALUES (?, ?, 'primary', ?)",
+      ).run("dev-1", "home", "2026-01-01T00:00:00.000Z");
+      expect(() =>
+        db
+          .prepare("INSERT INTO devices (id, name, kind, paired_at) VALUES (?, ?, 'primary', ?)")
+          .run("dev-2", "other", "2026-01-01T00:00:00.000Z"),
+      ).toThrow();
+      db.prepare("UPDATE devices SET revoked_at = ? WHERE id = ?").run(
+        "2026-01-02T00:00:00.000Z",
+        "dev-1",
+      );
+      db.prepare(
+        "INSERT INTO devices (id, name, kind, paired_at) VALUES (?, ?, 'primary', ?)",
+      ).run("dev-2", "other", "2026-01-02T00:00:00.000Z");
+    } finally {
+      db.close();
+    }
+  });
+
+  it("hides an event until its transaction commits, and drops it on rollback", () => {
+    const filename = tempDatabaseFile();
+    const db = openDatabase(filename);
+    const reader = openDatabase(filename);
+    try {
+      migrate(db);
+      expect(() =>
+        withTransaction(db, () => {
+          appendEvent(db, {
+            type: "turn",
+            ref: "turn-1",
+            createdAt: "2026-01-01T00:00:00.000Z",
+          });
+          expect(eventsAfter(reader, 0)).toEqual([]);
+          throw new Error("cancel");
+        }),
+      ).toThrow("cancel");
+      expect(eventsAfter(db, 0)).toEqual([]);
+      expect(eventsAfter(reader, 0)).toEqual([]);
+
+      const stored = withTransaction(db, () =>
+        appendEvent(db, {
+          type: "message",
+          ref: "message-1",
+          createdAt: "2026-01-01T00:00:01.000Z",
+        }),
+      );
+      expect(eventsAfter(reader, 0)).toEqual([stored]);
+    } finally {
+      reader.close();
+      db.close();
+    }
+  });
+
+  it("does not reuse a deleted event seq", () => {
+    const filename = tempDatabaseFile();
+    const db = openDatabase(filename);
+    try {
+      migrate(db);
+      const first = appendEvent(db, {
+        type: "message",
+        ref: "m1",
+        createdAt: "2026-01-01T00:00:00.000Z",
+      });
+      db.prepare("DELETE FROM events WHERE seq = ?").run(first.seq);
+      const second = appendEvent(db, {
+        type: "message",
+        ref: "m2",
+        createdAt: "2026-01-01T00:00:01.000Z",
+      });
+      expect(second.seq).toBeGreaterThan(first.seq);
+      expect(eventsAfter(db, 0).map((event) => event.ref)).toEqual(["m2"]);
+    } finally {
+      db.close();
+    }
+  });
+
+  it("fails a second writer at once when the busy timeout is zero", () => {
+    const filename = tempDatabaseFile();
+    const db = openDatabase(filename);
+    const blocked = openDatabase(filename, { timeoutMs: 0 });
+    try {
+      migrate(db);
+      db.exec("BEGIN IMMEDIATE");
+      appendEvent(db, { type: "hold", ref: "1", createdAt: "2026-01-01T00:00:00.000Z" });
+      expect(() =>
+        appendEvent(blocked, { type: "other", ref: "2", createdAt: "2026-01-01T00:00:01.000Z" }),
+      ).toThrow();
+      db.exec("ROLLBACK");
+      expect(eventsAfter(blocked, 0)).toEqual([]);
+    } finally {
+      blocked.close();
+      db.close();
+    }
+  });
+});

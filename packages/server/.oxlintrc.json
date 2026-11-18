@@ -1,8 +1,6 @@
 {
   "$schema": "../../node_modules/oxlint/configuration_schema.json",
-  "plugins": [
-    "typescript"
-  ],
+  "plugins": ["typescript"],
   "categories": {
     "correctness": "error",
     "suspicious": "error",
@@ -18,10 +16,7 @@
   "env": {
     "builtin": true
   },
-  "ignorePatterns": [
-    "dist/",
-    "node_modules/"
-  ],
+  "ignorePatterns": ["dist/", "node_modules/"],
   "rules": {
     "constructor-super": "error",
     "for-direction": "error",
@@ -173,10 +168,7 @@
         "allowRegExp": false
       }
     ],
-    "typescript/return-await": [
-      "error",
-      "error-handling-correctness-only"
-    ],
+    "typescript/return-await": ["error", "error-handling-correctness-only"],
     "typescript/triple-slash-reference": "error",
     "typescript/unbound-method": "error",
     "typescript/unified-signatures": "error",
@@ -195,12 +187,7 @@
   },
   "overrides": [
     {
-      "files": [
-        "**/*.ts",
-        "**/*.tsx",
-        "**/*.mts",
-        "**/*.cts"
-      ],
+      "files": ["**/*.ts", "**/*.tsx", "**/*.mts", "**/*.cts"],
       "rules": {
         "constructor-super": "off",
         "getter-return": "off",
@@ -223,14 +210,6 @@
         "prefer-const": "error",
         "prefer-rest-params": "error",
         "prefer-spread": "error"
-      }
-    },
-    {
-      "files": [
-        "scripts/**/*.mjs"
-      ],
-      "env": {
-        "node": true
       }
     }
   ]

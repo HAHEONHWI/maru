@@ -1,18 +1,27 @@
 {
   "name": "@chaeyn/maru-server",
-  "version": "0.1.0",
+  "version": "0.0.0",
   "private": true,
-  "description": "Maru Server: the daemon, the agent loop, the provider adapters, and the maru CLI.",
-  "author": "Geunyoung Chae (chaeyn)",
+  "description": "Maru Server: the SQLite database and event log, and the provider wire-format proofs.",
   "license": "MIT",
   "type": "module",
   "engines": {
     "node": ">=24"
   },
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
   "scripts": {
     "typecheck": "bun check -p tsconfig.json",
     "lint": "oxlint --config .oxlintrc.json .",
     "test": "vitest run",
+    "build": "tsc -p tsconfig.build.json",
     "proof:wire": "node proofs/wire/run.ts"
   },
   "devDependencies": {
