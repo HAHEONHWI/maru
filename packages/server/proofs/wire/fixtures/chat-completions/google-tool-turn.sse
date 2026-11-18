@@ -1,0 +1,8 @@
+data: {"id":"synthetic-gemini-0001","object":"chat.completion.chunk","created":1700000000,"model":"gemini-test-model","choices":[{"index":0,"delta":{"role":"assistant","content":"Checking."},"finish_reason":null}]}
+
+data: {"id":"synthetic-gemini-0001","object":"chat.completion.chunk","created":1700000000,"model":"gemini-test-model","choices":[{"index":0,"delta":{"tool_calls":[{"id":"call_synthetic0000000004","type":"function","function":{"name":"get_weather","arguments":"{\"city\":\"Testville\"}"},"extra_content":{"google":{"thought_signature":"c3ludGhldGljLXNpZ25hdHVyZQ=="}}}]},"finish_reason":"tool_calls"}]}
+
+data: {"id":"synthetic-gemini-0001","object":"chat.completion.chunk","created":1700000000,"model":"gemini-test-model","choices":[],"usage":{"prompt_tokens":120,"completion_tokens":18,"total_tokens":138}}
+
+data: [DONE]
+

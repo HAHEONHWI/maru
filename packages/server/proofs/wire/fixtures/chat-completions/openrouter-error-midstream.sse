@@ -1,0 +1,6 @@
+: OPENROUTER PROCESSING
+
+data: {"id":"gen-synthetic0001","object":"chat.completion.chunk","created":1700000000,"model":"openai/gpt-test-model","choices":[{"index":0,"delta":{"role":"assistant","content":"Check"},"finish_reason":null}]}
+
+data: {"id":"gen-synthetic0001","object":"chat.completion.chunk","created":1700000000,"model":"openai/gpt-test-model","choices":[{"index":0,"delta":{"content":""},"finish_reason":"error"}],"provider":"SyntheticProvider","error":{"code":429,"message":"Rate limit exceeded","metadata":{"error_type":"rate_limit_exceeded"}}}
+
