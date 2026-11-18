@@ -440,7 +440,7 @@ export async function runLaunch(options) {
   })
 }
 
-const SUPERVISOR_ENV = ['PATH', 'HOME', 'MARU_JOBS_DIR', 'MARU_RUNS_ROOT', 'CLAUDE_CONFIG_DIR']
+const SUPERVISOR_ENV = ['PATH', 'HOME', 'MARU_JOBS_DIR', 'MARU_RUNS_ROOT', 'CLAUDE_CONFIG_DIR', 'TMUX_TMPDIR']
 
 /**
  * How to start the supervisor so it outlives whoever launched it. A detached
