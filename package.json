@@ -17,6 +17,7 @@
     "test": "node scripts/ci-test.mjs",
     "test:changed": "node scripts/test-changed.mjs",
     "test:skills": "node --test skills/*/scripts/*.test.mjs",
+    "test:scripts": "node --test scripts/*.test.mjs",
     "build": "npm run build --workspaces --if-present",
     "check": "node scripts/check.mjs",
     "check:case-collisions": "node scripts/check-case-collisions.mjs",

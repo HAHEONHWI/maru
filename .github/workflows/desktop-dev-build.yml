@@ -1,8 +1,9 @@
 name: Desktop Nightly build
 
 # Opt-in Nightly channel: signed (when secrets present) builds from main,
-# versioned <next-minor>-nightly.<run_number>, published under desktop/nightly/
-# (and mirrored to desktop/dev/ for older Development clients). Never writes
+# versioned <next-minor>-nightly.<n> (n counts builds of that base on the
+# Nightly feed; see scripts/desktop-channel-version.mjs), published under
+# desktop/nightly/ (and mirrored to desktop/dev/ for older Development clients). Never writes
 # desktop/latest/. Concurrency cancels superseded runs so macOS runner minutes
 # stay at one build per newest commit.
 #
@@ -35,9 +36,9 @@ jobs:
       - id: version
         run: |
           set -euo pipefail
-          VERSION="$(node scripts/desktop-channel-version.mjs nightly "${{ github.run_number }}")"
+          VERSION="$(node scripts/desktop-channel-version.mjs nightly)"
           echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
-          echo "Nightly version: ${VERSION}"
+          echo "Nightly version: ${VERSION} (run ${{ github.run_number }})"
 
   build-mac:
     name: mac arm64 (nightly)
