@@ -8,7 +8,7 @@ Human contributors may follow [CONTRIBUTING.md](../CONTRIBUTING.md); this file i
 | Item | Rule | Bad example | Good example |
 |---|---|---|---|
 | Branch | `type/short-description` | `patch-1`, `update-docs` | `docs/future-windows-cu-local-memory-plugin` |
-| PR title | [Conventional Commits](https://www.conventionalcommits.org/); becomes merge commit title; `pr-title` CI must pass | `Update FUTURE` | `docs(future): Windows computer-use idea and local agent memory plugin` |
+| PR title | [Conventional Commits](https://www.conventionalcommits.org/); becomes merge commit title and a changelog line. No CI checks it: follow the [commit-titles skill](../.claude/skills/commit-titles/SKILL.md) | `Update FUTURE` | `docs(future): Windows computer-use idea and local agent memory plugin` |
 | Issue | Open or pick an issue first. Every PR links it | Why with no issue | `Closes #25` in **Why** (or body) |
 | Base | `main` | random default | `main` |
 | Body | Use [.github/PULL_REQUEST_TEMPLATE.md](../.github/PULL_REQUEST_TEMPLATE.md) sections | free-form only | `## What` / `## Why` / `## How it was verified` / `## Checklist` / `## Screenshots` |
@@ -63,7 +63,7 @@ Docs-only planning work is usually `type:docs` + `area:docs` + `priority:p2`.
 4. `gh pr create` / `gh pr edit` **and** `gh pr edit N --add-label "type:…,area:…,priority:…"`.
 5. Run `npm run check` (after `bash scripts/cloud-agent-setup.sh` on Cursor VMs); paste command/result. Note any skipped tools.
 6. Compare once to a recent similar PR (`gh pr view 9` for docs, `gh pr view 18` for desktop fix).
-7. CI green (`check`, `pr-title`) before asking a human to merge.
+7. `npm run check` green locally before asking a human to merge. CI `check` runs only after merge (pushes to `main`); dispatch it on the branch (`gh workflow run ci.yml --ref <branch>`) only when the local run cannot cover something.
 
 ## What went wrong on PR #26 (do not repeat)
 

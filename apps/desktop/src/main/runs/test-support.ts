@@ -37,8 +37,7 @@ export function createFakeTmux(windows: string[] = []) {
       case 'link-window':
         return state.windows.has(keyOf(args[args.indexOf('-s') + 1])) ? ok() : { ok: false }
       case 'kill-window':
-        state.windows.delete(keyOf(args[2]))
-        return ok()
+        return state.windows.delete(keyOf(args[2])) ? ok() : { ok: false }
       case 'list-clients':
         return ok('/dev/pts/9\n')
       case 'list-sessions':
