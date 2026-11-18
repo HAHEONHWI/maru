@@ -1,0 +1,281 @@
+// @vitest-environment jsdom
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import type { Agent, AssistantApi, AssistantIndex } from '../../shared/assistant'
+import type { CreateGroupSessionResult } from '../../shared/groups'
+import { AssistantContext } from './context'
+import { loadBotGroups, resetBotGroupsCache } from './groups'
+import { resetHiddenAgentsCache } from './hiddenAgents'
+import { resetPinnedAgentsCache } from './pinnedAgents'
+import { Sidebar } from './Sidebar'
+import { createAssistantStore } from './store'
+import { listToasts, resetToasts } from './toasts'
+import { ToastHost } from './ToastHost'
+import { UiProvider } from './ui'
+
+const agent = (id: string): Agent => ({
+  id,
+  name: id,
+  emoji: null,
+  title: null,
+  isDefault: id === 'chief',
+  status: 'idle',
+  unread: 0,
+  activity: null,
+})
+
+function makeIndex(
+  agentIds: readonly string[],
+  connected = true,
+): AssistantIndex {
+  return {
+    connection: connected
+      ? {
+          kind: 'connected',
+          serverVersion: 'test',
+          scopes: ['operator.read', 'operator.write'],
+          methods: ['chat.send', 'sessions.create', 'sessions.delete', 'sessions.patch'],
+        }
+      : { kind: 'connecting' },
+    agents: agentIds.map(agent),
+    sessions: agentIds.map((id) => ({
+      key: `agent:${id}:main`,
+      agentId: id,
+      title: 'Main',
+      preview: '',
+      updatedAt: 1,
+      unread: false,
+      unreadCount: 0,
+      readThrough: null,
+      running: false,
+      briefing: false,
+    })),
+    routines: [],
+  }
+}
+
+function stubApi(index: AssistantIndex, overrides: Partial<AssistantApi> = {}): AssistantApi {
+  return {
+    snapshot: vi.fn(async () => ({ index, runs: [], subagents: [] })),
+    openSession: vi.fn(async () => []),
+    readSession: vi.fn(async () => []),
+    send: vi.fn(async () => ({ ok: true as const, runId: 'r' })),
+    abort: vi.fn(async () => undefined),
+    controls: vi.fn(() => new Promise<never>(() => undefined)),
+    patchSession: vi.fn(async () => ({ ok: false as const, error: 'unused' })),
+    react: vi.fn(async () => ({ ok: true as const, reactions: [] })),
+    listReactions: vi.fn(async () => ({})),
+    setRoutineEnabled: vi.fn(async () => ({ ok: true as const })),
+    updateRoutineSchedule: vi.fn(async () => ({ ok: true as const })),
+    runRoutine: vi.fn(async () => ({ ok: true as const })),
+    openRoutineSession: vi.fn(async () => ({ ok: false as const, error: 'none' })),
+    deleteAgent: vi.fn(async () => ({ ok: true as const })),
+    createGroupSession: vi.fn(async (input) => ({
+      ok: true as const,
+      sessionKey: input.sessionKey,
+    })),
+    deleteGroupSession: vi.fn(async () => ({ ok: true as const })),
+    setSessionLabel: vi.fn(async () => ({ ok: true as const })),
+    agentToAgentPolicy: vi.fn(async () => ({
+      ok: true as const,
+      policy: { enabled: true, allow: null, canPatch: false },
+    })),
+    enableAgentToAgent: vi.fn(async () => ({ ok: true as const })),
+    requestScopeUpgrade: vi.fn(async () => undefined),
+    subscribe: vi.fn(() => () => undefined),
+    ...overrides,
+  } satisfies AssistantApi
+}
+
+async function renderSidebar(index: AssistantIndex, overrides: Partial<AssistantApi> = {}) {
+  const api = stubApi(index, overrides)
+  const store = createAssistantStore(api)
+  store.start()
+  await vi.waitFor(() => expect(store.getState().view?.session?.key).toBe('agent:chief:main'))
+  render(
+    <AssistantContext.Provider
+      value={{
+        store,
+        platform: 'linux',
+        versions: null,
+        hasApprovals: false,
+        connection: null,
+        memory: null,
+        workers: null,
+        workspaceLayout: null,
+        modelAccounts: null,
+      }}
+    >
+      <UiProvider container={document.body}>
+        <Sidebar
+          collapsed={false}
+          onToggleCollapsed={() => {}}
+          onNewBot={() => {}}
+          onOpenSettings={() => {}}
+          width={272}
+          widthMin={200}
+          widthMax={420}
+          onWidthChange={() => {}}
+          onWidthReset={() => {}}
+          onCollapseToRail={() => {}}
+          onResizeDragChange={() => {}}
+        />
+        <ToastHost />
+      </UiProvider>
+    </AssistantContext.Provider>,
+  )
+  return { api, store }
+}
+
+function deferred<T>() {
+  let resolve!: (value: T) => void
+  const promise = new Promise<T>((done) => {
+    resolve = done
+  })
+  return { promise, resolve }
+}
+
+function fillNewGroup(name: string, member: string) {
+  fireEvent.click(screen.getByRole('button', { name: 'New group' }))
+  const dialog = screen.getByRole('dialog', { name: 'New group' })
+  fireEvent.change(within(dialog).getByPlaceholderText('Research desk'), {
+    target: { value: name },
+  })
+  fireEvent.click(within(dialog).getByRole('checkbox', { name: new RegExp(member) }))
+  return dialog
+}
+
+describe('Sidebar groups', () => {
+  beforeEach(() => {
+    window.localStorage.clear()
+    resetBotGroupsCache()
+    resetPinnedAgentsCache()
+    resetHiddenAgentsCache()
+    resetToasts()
+  })
+
+  afterEach(() => {
+    cleanup()
+    window.localStorage.clear()
+    resetBotGroupsCache()
+    resetToasts()
+  })
+
+  it('creates a group optimistically: dialog closes, row is dimmed until the Gateway answers', async () => {
+    const gate = deferred<CreateGroupSessionResult>()
+    const { api, store } = await renderSidebar(makeIndex(['chief', 'research', 'writing']), {
+      createGroupSession: vi.fn(() => gate.promise),
+    })
+    const dialog = fillNewGroup('Research desk', 'research')
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Create group' }))
+
+    const row = await screen.findByRole('button', { name: 'Research desk, 2 bots' })
+    expect(screen.queryByRole('dialog', { name: 'New group' })).toBeNull()
+    expect(row.getAttribute('data-pending')).toBe('true')
+    expect(store.getState().view).toMatchObject({ kind: 'group', groupId: 'research-desk' })
+    expect(api.createGroupSession).toHaveBeenCalledWith({
+      sessionKey: 'agent:chief:group-research-desk',
+      agentId: 'chief',
+      label: 'Research desk',
+    })
+
+    await act(async () => {
+      gate.resolve({ ok: true, sessionKey: 'agent:chief:group-research-desk' })
+      await gate.promise
+    })
+    expect(row.getAttribute('data-pending')).toBeNull()
+    expect(loadBotGroups().map((group) => group.memberIds)).toEqual([['chief', 'research']])
+  })
+
+  it('rolls back a failed create, returns to the coordinator, and Retry recreates it', async () => {
+    const createGroupSession = vi
+      .fn<AssistantApi['createGroupSession']>()
+      .mockResolvedValueOnce({ ok: false, error: 'missing scope: operator.write' })
+      .mockImplementation(async (input) => ({ ok: true, sessionKey: input.sessionKey }))
+    const { store } = await renderSidebar(makeIndex(['chief', 'research']), {
+      createGroupSession,
+    })
+    const dialog = fillNewGroup('Desk', 'research')
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Create group' }))
+
+    await vi.waitFor(() => expect(listToasts()).toHaveLength(1))
+    expect(listToasts()[0]?.message).toBe(
+      "Couldn't create group Desk: missing scope: operator.write",
+    )
+    expect(screen.queryByRole('button', { name: 'Desk, 2 bots' })).toBeNull()
+    expect(loadBotGroups()).toEqual([])
+    expect(store.getState().view).toMatchObject({ kind: 'agent', agentId: 'chief' })
+
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }))
+    const row = await screen.findByRole('button', { name: 'Desk, 2 bots' })
+    await vi.waitFor(() => expect(row.getAttribute('data-pending')).toBeNull())
+    expect(createGroupSession).toHaveBeenCalledTimes(2)
+    expect(loadBotGroups()).toHaveLength(1)
+  })
+
+  it('still creates when the agent-to-agent policy cannot be read', async () => {
+    const { api } = await renderSidebar(makeIndex(['chief', 'research']), {
+      agentToAgentPolicy: vi.fn(async () => ({
+        ok: false as const,
+        error: 'Reading Gateway config needs operator.read.',
+      })),
+    })
+    const dialog = fillNewGroup('Desk', 'research')
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Create group' }))
+    await screen.findByRole('button', { name: 'Desk, 2 bots' })
+    expect(api.createGroupSession).toHaveBeenCalledTimes(1)
+    expect(screen.queryByText('Agent-to-agent messaging is off')).toBeNull()
+  })
+
+  it('stops at the notice when agent-to-agent is explicitly off', async () => {
+    const { api } = await renderSidebar(makeIndex(['chief', 'research']), {
+      agentToAgentPolicy: vi.fn(async () => ({
+        ok: true as const,
+        policy: { enabled: false, allow: null, canPatch: false },
+      })),
+    })
+    const dialog = fillNewGroup('Desk', 'research')
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Create group' }))
+    await screen.findByText('Agent-to-agent messaging is off')
+    expect(api.createGroupSession).not.toHaveBeenCalled()
+    expect(loadBotGroups()).toEqual([])
+  })
+
+  it('keeps New group clickable with one bot and explains why Create is off', async () => {
+    await renderSidebar(makeIndex(['chief']))
+    const button = screen.getByRole('button', { name: 'New group' })
+    expect(button.hasAttribute('disabled')).toBe(false)
+    fireEvent.click(button)
+    const dialog = screen.getByRole('dialog', { name: 'New group' })
+    expect(within(dialog).getByText(/needs at least 2 bots/)).toBeTruthy()
+    expect(
+      within(dialog).getByRole('button', { name: 'Create group' }).hasAttribute('disabled'),
+    ).toBe(true)
+  })
+
+  it('renames and deletes a group through the row menu', async () => {
+    const { api } = await renderSidebar(makeIndex(['chief', 'research']))
+    const dialog = fillNewGroup('Desk', 'research')
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Create group' }))
+    const row = await screen.findByRole('button', { name: 'Desk, 2 bots' })
+    await vi.waitFor(() => expect(row.getAttribute('data-pending')).toBeNull())
+
+    fireEvent.contextMenu(row)
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Edit group' }))
+    const edit = screen.getByRole('dialog', { name: 'Edit group' })
+    fireEvent.change(within(edit).getByDisplayValue('Desk'), { target: { value: 'Front desk' } })
+    fireEvent.click(within(edit).getByRole('button', { name: 'Save' }))
+    await screen.findByRole('button', { name: 'Front desk, 2 bots' })
+    expect(api.setSessionLabel).toHaveBeenCalledWith('agent:chief:group-desk', 'Front desk')
+
+    fireEvent.contextMenu(screen.getByRole('button', { name: 'Front desk, 2 bots' }))
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Delete group' }))
+    const confirm = screen.getByRole('dialog', { name: 'Delete Front desk?' })
+    fireEvent.click(within(confirm).getByRole('button', { name: 'Delete group' }))
+    expect(screen.queryByRole('button', { name: 'Front desk, 2 bots' })).toBeNull()
+    await vi.waitFor(() =>
+      expect(api.deleteGroupSession).toHaveBeenCalledWith('agent:chief:group-desk'),
+    )
+    expect(loadBotGroups()).toEqual([])
+  })
+})

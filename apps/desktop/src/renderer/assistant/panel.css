@@ -4744,6 +4744,7 @@ html[data-accent-ink='dark'] .send-button:not([data-variant='stop']):not(:disabl
 .agent-tile[data-pending],
 .bot-row[data-pending],
 .bot-rail-item[data-pending],
+.group-row[data-pending],
 .routine-row[data-pending] {
   opacity: 0.55;
 }
