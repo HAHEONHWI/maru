@@ -9,6 +9,9 @@ export {
   type OpenDatabaseOptions,
   type StoredEvent,
 } from "./db/database.js";
+export { startDaemon, type RunningDaemon, type ServeOptions } from "./daemon/serve.js";
+export { assertLoopbackHost, resolveDataDir, DEFAULT_HOST, DEFAULT_PORT } from "./daemon/paths.js";
+export type { DaemonStatus } from "./daemon/status.js";
 export {
   ACCOUNT_KINDS,
   APPROVAL_STATUSES,

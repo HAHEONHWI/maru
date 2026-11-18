@@ -2,11 +2,14 @@
   "name": "@chaeyn/maru-server",
   "version": "0.0.0",
   "private": true,
-  "description": "Maru Server: the SQLite database and event log, and the provider wire-format proofs.",
+  "description": "Maru Server: the daemon, the maru CLI, the SQLite database and event log, and the provider wire-format proofs.",
   "license": "MIT",
   "type": "module",
   "engines": {
     "node": ">=24"
+  },
+  "bin": {
+    "maru": "./dist/cli/bin.js"
   },
   "exports": {
     ".": {
@@ -18,11 +21,17 @@
     "dist"
   ],
   "scripts": {
+    "pretypecheck": "tsc -p ../protocol/tsconfig.build.json",
+    "prebuild": "tsc -p ../protocol/tsconfig.build.json",
     "typecheck": "bun check -p tsconfig.json",
     "lint": "oxlint --config .oxlintrc.json .",
     "test": "vitest run",
     "build": "tsc -p tsconfig.build.json",
     "proof:wire": "node proofs/wire/run.ts"
+  },
+  "dependencies": {
+    "@chaeyn/maru-protocol": "0.1.0",
+    "ws": "8.22.0"
   },
   "devDependencies": {
     "@types/node": "26.6.6",

@@ -1,0 +1,150 @@
+import { stat } from "node:fs/promises";
+import { PROTOCOL_VERSION, boolean, integer, object, parse } from "@chaeyn/maru-protocol";
+import { SCHEMA_VERSION } from "../db/schema.js";
+import { readConfig } from "../daemon/config.js";
+import { DaemonError, errorCode } from "../daemon/errors.js";
+import { assertLoopbackHost, dataPaths, permissionBits, SOCKET_MODE } from "../daemon/paths.js";
+import type { DaemonStatus } from "../daemon/status.js";
+import { fetchStatus } from "./client.js";
+
+export interface DoctorCheck {
+  readonly name: string;
+  readonly ok: boolean;
+  readonly detail: string;
+}
+
+/** Local file checks plus two calls to the running daemon. Doctor does not open the database. */
+export async function runDoctor(dataDir: string): Promise<DoctorCheck[]> {
+  const paths = dataPaths(dataDir);
+  const directory = await checkDirectory(paths.root);
+  const config = await checkConfig(paths.configPath);
+  const socket = await checkSocket(paths.socketPath);
+  const daemon = await checkDaemon(paths.socketPath);
+  const health = await checkHealth(daemon.status);
+  return [directory, config, socket, daemon.check, health];
+}
+
+export function formatDoctor(checks: readonly DoctorCheck[]): string {
+  return `${checks
+    .map((check) => `${check.ok ? "ok" : "fail"} ${check.name}: ${check.detail}`)
+    .join("\n")}\n`;
+}
+
+export function doctorExitCode(checks: readonly DoctorCheck[]): number {
+  return checks.every((check) => check.ok) ? 0 : 1;
+}
+
+async function checkDirectory(root: string): Promise<DoctorCheck> {
+  try {
+    const info = await stat(root);
+    if (!info.isDirectory()) return fail("data-directory", "not a directory");
+    if (!privateMode(info.mode)) return fail("data-directory", `mode ${modeText(info.mode)} is not private`);
+    return ok("data-directory", `mode ${modeText(info.mode)}`);
+  } catch (error) {
+    if (errorCode(error) === "ENOENT") return fail("data-directory", "missing");
+    return fail("data-directory", error instanceof Error ? error.message : "unreadable");
+  }
+}
+
+async function checkConfig(configPath: string): Promise<DoctorCheck> {
+  try {
+    const info = await stat(configPath);
+    if (!privateMode(info.mode)) return fail("config", `mode ${modeText(info.mode)} is not private`);
+    const config = await readConfig(configPath);
+    return ok("config", `port ${String(config.port)}`);
+  } catch (error) {
+    if (error instanceof DaemonError) return fail("config", error.message);
+    if (errorCode(error) === "ENOENT") return fail("config", "config.json is missing");
+    return fail("config", error instanceof Error ? error.message : "unreadable");
+  }
+}
+
+async function checkSocket(socketPath: string): Promise<DoctorCheck> {
+  try {
+    const info = await stat(socketPath);
+    if (!info.isSocket()) return fail("socket", "not a socket");
+    const bits = permissionBits(info.mode);
+    if (bits !== SOCKET_MODE) return fail("socket", `mode ${modeText(info.mode)}, expected 0600`);
+    return ok("socket", "mode 0600");
+  } catch (error) {
+    if (errorCode(error) === "ENOENT") return fail("socket", "missing");
+    return fail("socket", error instanceof Error ? error.message : "unreadable");
+  }
+}
+
+async function checkDaemon(socketPath: string): Promise<{ readonly check: DoctorCheck; readonly status?: DaemonStatus }> {
+  try {
+    const status = await fetchStatus(socketPath);
+    if (status.protocol !== PROTOCOL_VERSION) {
+      return {
+        check: fail("daemon", `protocol ${String(status.protocol)}, this build speaks ${String(PROTOCOL_VERSION)}`),
+      };
+    }
+    if (status.schemaVersion !== SCHEMA_VERSION) {
+      return {
+        check: fail("daemon", `schema ${String(status.schemaVersion)}, this build uses ${String(SCHEMA_VERSION)}`),
+      };
+    }
+    return {
+      status,
+      check: ok(
+        "daemon",
+        `pid ${String(status.pid)}, protocol ${String(status.protocol)}, schema ${String(status.schemaVersion)}`,
+      ),
+    };
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "the daemon is not running";
+    return { check: fail("daemon", message) };
+  }
+}
+
+async function checkHealth(status: DaemonStatus | undefined): Promise<DoctorCheck> {
+  if (status === undefined) return fail("healthz", "daemon is not running");
+  try {
+    assertLoopbackHost(status.host);
+  } catch (error) {
+    return fail("healthz", error instanceof Error ? error.message : "host is not loopback");
+  }
+  const host = status.host.includes(":") ? `[${status.host}]` : status.host;
+  const url = `http://${host}:${String(status.port)}/healthz`;
+  try {
+    const response = await fetch(url, { signal: AbortSignal.timeout(2_000) });
+    const text = await response.text();
+    let body: unknown;
+    try {
+      body = JSON.parse(text) as unknown;
+    } catch {
+      return fail("healthz", "non-JSON body");
+    }
+    if (response.ok && isHealth(body)) return ok("healthz", "ok");
+    return fail("healthz", `HTTP ${String(response.status)}`);
+  } catch (error) {
+    return fail("healthz", error instanceof Error ? error.message : "request failed");
+  }
+}
+
+const healthSchema = object({
+  ok: boolean,
+  protocol: integer({ min: 1 }),
+});
+
+function isHealth(value: unknown): boolean {
+  const parsed = parse(healthSchema, value);
+  return parsed.ok && parsed.value.ok && parsed.value.protocol === PROTOCOL_VERSION;
+}
+
+function privateMode(mode: number): boolean {
+  return (permissionBits(mode) & 0o077) === 0;
+}
+
+function modeText(mode: number): string {
+  return permissionBits(mode).toString(8).padStart(3, "0");
+}
+
+function ok(name: string, detail: string): DoctorCheck {
+  return { name, ok: true, detail };
+}
+
+function fail(name: string, detail: string): DoctorCheck {
+  return { name, ok: false, detail };
+}

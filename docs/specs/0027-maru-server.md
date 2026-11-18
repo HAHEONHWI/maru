@@ -310,7 +310,7 @@ One WebSocket per client, JSON text frames, plus plain HTTP for bytes. Joined de
 - **Connect.** The server's first frame is a `challenge` event with a nonce and its protocol version. The client answers with `hello`: its device id, its signature over the nonce, and `lastSeq`. `hello` returns the device id and `eventSeq`, the newest stored `seq`.
 - **Stored and passing events.** `challenge` and `message.delta` are never stored. Their frame carries the newest stored `seq` instead of a new one, and resume does not replay them.
 - **Names.** The idempotency field is `key`. A message's `seq` is its position in its conversation; a result that reports the server-wide `seq` calls it `eventSeq`. `bot.list` returns the bots and their conversations, with each conversation's `readSeq` and unread count, and a `conversation` event carries a conversation whose settings changed.
-- **Settings parity.** Every setting is one method in this table. The Settings screens and the `maru` commands in §2.1 are two callers of the same method, and a test fails when a settings method has no `maru` command. `config.json` holds only what the daemon needs before it can open the database (port, data directory).
+- **Settings parity.** Every setting is one method in this table. The Settings screens and the `maru` commands in §2.1 are two callers of the same method, and a test fails when a settings method has no `maru` command. `config.json` holds only the listen port. The data directory is chosen before that file is read (§3.1).
 
 | Area | Methods | Events |
 | --- | --- | --- |
@@ -478,10 +478,10 @@ UI detail goes into DESIGN.md and the feature specs in the phase that builds eac
 
 ```text
 <data dir>/                  # default ~/.maru, override MARU_HOME
-  config.json                # only what the daemon needs before the database opens (port)
+  config.json                # listen port only; default 8787
   maru.db                    # SQLite, WAL mode; on a joined device, the cache
   secrets.enc                # sealed API keys (primary only; absent when no key source exists)
-  server.sock                # CLI and bot tools
+  server.sock                # CLI and bot tools, mode 0600
   profile.md                 # shared user profile (was USER.md)
   skills/<name>/SKILL.md     # account-wide skills
   bots/<bot id>/
@@ -491,9 +491,11 @@ UI detail goes into DESIGN.md and the feature specs in the phase that builds eac
     memory/sites/  work/  artifacts/  shared/     # spec 0020
   media/<aa>/<sha256>
   runs/<run id>/             # spec 0005 run folders (already the Worker default)
-  logs/
+  logs/                      # daemon.log, one JSON object per line
   import/openclaw-<date>/    # import report and anything that was not mapped
 ```
+
+`maru serve` creates the data directory (mode 0700) on first start. `config.json` is a closed object whose only field is `port`, an integer from 1 to 65535. The default is 8787, written on the first start. The directory is not a field in the file: the daemon has to know it to find the file, from `MARU_HOME` or `~/.maru`. The HTTP and WebSocket listener binds `127.0.0.1` unless `--host ::1` is given, and it refuses any other address before it listens. `server.sock` is mode 0600. `maru status` and `maru doctor` are clients of that socket; `doctor` also checks the directory, `config.json`, and the socket mode on disk, then `GET /healthz` on the loopback port. `maru serve --join` is refused until a later phase. The daemon appends its log to `logs/daemon.log` and does not log request bodies.
 
 People and bots edit the Markdown files directly; the server reads them at the start of each turn. Everything else, including every setting, is in the database.
 
