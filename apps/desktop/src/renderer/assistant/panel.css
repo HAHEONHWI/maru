@@ -458,7 +458,8 @@ html:lang(ko)
   flex-direction: column;
   gap: var(--space-2);
   min-height: 0;
-  padding: 0 var(--space-3) var(--space-4);
+  /* Room for the first item's focus ring, which the scroller would clip. */
+  padding: var(--focus-ring-clearance) var(--space-3) var(--space-4);
   overflow-y: auto;
 }
 
@@ -991,7 +992,7 @@ html:lang(ko)
 .assistant[data-sidebar='collapsed'] .sidebar-scroll {
   align-items: center;
   gap: var(--space-2);
-  padding: 0 var(--space-2) var(--space-4);
+  padding: var(--focus-ring-clearance) var(--space-2) var(--space-4);
 }
 
 .assistant[data-sidebar='collapsed'] .briefings-entry {
