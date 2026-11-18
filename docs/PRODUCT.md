@@ -1,9 +1,17 @@
-# Maru — 제품 정의서 (v0.4, 초안)
+# Maru — 제품 정의서 (v0.5, 초안)
 
-> 상태: **초안 (승인 전)** · v0.1–v0.3 2026-11-15 → **v0.4 2026-11-15 ULW·포지션 재고정** · 소유자: chaeyn
+> 상태: **초안 (승인 전)** · v0.1–v0.3 2026-11-15 → v0.4 2026-11-15 ULW·포지션 재고정 → **v0.5 2026-11-18 OpenClaw 제거, Maru Server로 전환** · 소유자: chaeyn
 > 이 문서는 "무엇을, 왜, 어떤 순서로" 만들지 정하는 기준 문서예요. 구현 세부는 이후 `docs/architecture/`에 둬요.
 > 짧은 쐐기·카피만 보려면 [`POSITIONING.md`](POSITIONING.md)를 먼저 읽어요.
 > `가정:` 표시는 아직 검증·결정되지 않은 전제예요. 현재 마일스톤에 없는 후속 기능은 [`FUTURE.md`](FUTURE.md)(추가 구현 문서)에 둬요.
+
+## v0.5 변경 요약
+
+**결정 (2026-11-18): OpenClaw를 완전히 걷어내고 Maru 자체 서버 "Maru Server"(`maru` CLI 포함)로 옮겨요.** 가장 큰 이유는 흐름을 직접 통제하기 위해서예요. OpenClaw 기능을 그대로 옮기지 않고, Maru에 필요한 것만 작게 새로 설계해요. 근거와 설계는 [ADR 0013](adr/0013-replace-openclaw-with-maru-server.md), [스펙 0026](specs/0026-maru-server.md)에 있어요.
+
+- 바뀐 곳에는 **(v0.5 변경)** 표시를 달았어요: §1(계층·비교표), §2, §3, §4.5·§4.9, §5(구조도·§5.1), §6, §7(전체 교체), §9(전환 순서 메모), §10, §12, §13, §14, 부록.
+- 전환이 끝날 때까지(스펙 0026 4단계) 기존 봇은 OpenClaw Gateway 위에서 계속 돌아요. 아래 본문은 **전환 후 목표 상태**를 적어요.
+- 이 문서의 v0.2–v0.4 요약에 남은 OpenClaw 언급은 당시 기록이라 그대로 둬요.
 
 ## v0.4 변경 요약
 
@@ -49,7 +57,7 @@
 | 축 | 의미 |
 | --- | --- |
 | **On-premises** | 봇·메모리·키·워커가 내가 운영하는 인프라에 있어요. 호스팅 비서 봇 SaaS가 아니에요. |
-| **AI Agent Bot** | 채팅 방이 아니라 **실행하는 패키지**예요. 표준 Agent Skills(`SKILL.md`) + Maru Bot(OpenClaw template). |
+| **AI Agent Bot** | 채팅 방이 아니라 **실행하는 패키지**예요. 표준 Agent Skills(`SKILL.md`) + Maru Bot(봇 폴더: 지시문·메모리·작업 파일). **(v0.5 변경)** |
 | **CLI code-tool UX** | 의도 → 실제 환경 실행 → **산출물**(브리핑·패치·파일·런 로그). 채팅은 표면이고 끝이 아니에요. |
 | **Across machines (차별점)** | 맥 앱·홈 서버 등 **여러 노드**에 일을 나눠도 한 컨트롤 플레인이 이어 줘요. 기기 넘어 맥락을 복붙하는 것은 **실패 신호**예요. |
 
@@ -61,11 +69,11 @@
 
 - **Skill** = 망치 (`SKILL.md`)
 - **Maru Bot** = `run` 하는 목수 (template 패키지)
-- **Device worker** = OpenClaw Gateway 등이 도는 노드
+- **Device worker** = Maru Server가 일을 시키는 기기 (서버 호스트와 ssh로 닿는 기기) **(v0.5 변경)**
 - **Maru 앱** = 오케스트레이터 UI + 라이브 관측
 - **ulw** = 한 방 호출 (이름 미정). 동작 약속: `run → route → exec → artifact`
 
-엔진은 **OpenClaw**예요. 포크가 아니라 업스트림 의존성으로 써요 (§7).  
+엔진은 **Maru Server**예요. 모델 하네스는 직접 만들지 않고, 사용자가 이미 쓰는 에이전트 CLI(Claude Code·Codex·Cursor)를 런타임으로 돌려요 (§7). **(v0.5 변경: 이전 엔진은 OpenClaw)**  
 데스크톱·웹·iOS는 같은 홈 서버 진실 위에 얇은 화면이에요 (§4).
 
 이름: **마루**는 한옥에서 모든 방이 이어지는 중심 공간이에요. 봇·기기·도구가 Maru를 중심으로 연결된다는 의미예요.
@@ -84,14 +92,14 @@
 | 한 줄 | 호스팅 비서 봇 | 오픈 Grok형 채팅 앱 | 강력한 오픈 에이전트 | 오픈 에이전트 런타임 | 단기기 멀티 에이전트 코딩 | **온프레 봇 컨트롤 플레인 + 워크스페이스** |
 | 첫 사용 | 설정 없음 | 서명된 설치 파일 | 설치 후 바로 동작 | Gateway·채널 설정 필요 | 도구마다 다름 | 설정 없음 (목표) |
 | 공개 여부 | 비공개 | 오픈소스 (Apache-2.0) | 오픈소스 (MIT) | 오픈소스 (MIT) | 혼합 | 오픈소스 (MIT) |
-| 에이전트가 도는 곳 | 호스팅 서비스 | 로컬 + 봇별 클라우드 컴퓨터 | 자체 실행 | 자체 호스팅 | 보통 개발 머신 하나 | **내 노드들** (OpenClaw Gateway) |
+| 에이전트가 도는 곳 | 호스팅 서비스 | 로컬 + 봇별 클라우드 컴퓨터 | 자체 실행 | 자체 호스팅 | 보통 개발 머신 하나 | **내 노드들** (Maru Server, v0.5 변경) |
 | 봇/스킬 패키지 | 앱 안 | 연결 앱 | 스킬·도구 | 플러그인·스킬 | 하네스 고유 | **Maru Bot + 표준 스킬** |
 | 기기 넘어 작업 이어짐 | 앱에 묶임 | 채팅 중심 | 범위 밖 | 런타임만 | 보통 단일 호스트 | **컨트롤 플레인 목표** (MVP: 앱+홈 서버) |
 | 터미널·라이브 런 | 없음 | 채팅 중심 | 범위 밖 | 범위 밖 | 터미널 중심 | 앱에 포함 (§4.9) |
 
 **가장 가까운 오픈 채팅 대안은 OpenMausBot**([milind-soni/OpenMausBot](https://github.com/milind-soni/OpenMausBot))이에요. Maru와 다른 점:
 
-1. **온프레미스:** 봇별 클라우드 컴퓨터 없이 내 Gateway/워커에서 돌아요.
+1. **온프레미스:** 봇별 클라우드 컴퓨터 없이 내 Maru Server와 워커에서 돌아요.
 2. **CLI형 봇 단위:** 채팅 종료가 아니라 산출물까지가 한 실행이에요.
 3. **워크스페이스 + 멀티 노드 경로:** 터미널·라이브 런·(목표) 기기 라우팅.
 
@@ -121,7 +129,7 @@ OpenMausBot 코드는 Apache-2.0이라 참고·복사할 수 있어요. 복사�
 | 지금 (M0~M1) | 나 (메인테이너) — 학생 개발자, TypeScript/React, Web/iOS/AI | 내 워크플로에 맞춰 빠르게 결정해요. 범용 설정 UI는 미뤄요. |
 | 공개 알파부터 (M1 직후~) | 오픈소스 사용자 — 자기 서버를 운영할 수 있는 개발자 | 한 줄 설치, 설정 없는 첫 실행, 개인 설정 분리가 필요해요 (§14). |
 
-가정: 초기 오픈소스 사용자는 홈 서버(또는 VPS)와 OpenClaw Gateway를 직접 운영할 수 있는 개발자예요. 비개발자용 호스팅 서비스는 범위 밖이에요.
+가정: 초기 오픈소스 사용자는 홈 서버(또는 VPS)에 Maru Server를 직접 운영할 수 있는 개발자예요 **(v0.5 변경)**. 비개발자용 호스팅 서비스는 범위 밖이에요.
 
 ---
 
@@ -129,16 +137,16 @@ OpenMausBot 코드는 Apache-2.0이라 참고·복사할 수 있어요. 복사�
 
 | 도구 | 방침 | Maru에서의 모습 |
 |---|---|---|
-| Grok Bot | **대체 (목표 2026-11-29)** | OpenClaw를 커스터마이즈한 AI 비서, Maru의 비서 패널로 표시 (M1) |
+| Grok Bot | **대체 (목표 2026-11-29)** | Maru 봇(AI 비서), Maru의 비서 패널로 표시 (M1). 엔진은 Maru Server로 전환 (v0.5 변경) |
 | Notion (워크스페이스 2개) | **전체 대체 + 전체 이전** | 노트·문서·DB 기능. 이전 완료 후 Notion 연결은 읽기 전용 → 해제 (M3) |
 | 두 번째 뇌 (Obsidian 볼트 + MCP) | **전체 대체 + 전체 이전** | Maru 지식 저장소. 에이전트용 **MCP는 Maru가 제공**해 기존 에이전트가 계속 동작 (M3) |
-| Google (개인 Gmail + 학교 계정) | **전부 사용** | Gmail·Calendar·Drive 두 계정. M1은 OpenClaw 도구 경유, M4에 Maru 캘린더 UI |
+| Google (개인 Gmail + 학교 계정) | **전부 사용** | Gmail·Calendar·Drive 두 계정. M1은 봇이 홈 서버의 CLI·스킬 스크립트로 사용 (v0.5 변경), M4에 Maru 캘린더 UI |
 | Calendar | **대체 (보기)** | Maru 자체 캘린더 뷰 + Google Calendar 양방향 동기화 (M4) |
 | Figma | **연동** | 링크 미리보기, 임베드, Figma MCP |
-| Discord | **연동** | 알림·승인 채널 (OpenClaw 채널 활용) |
+| Discord | **미결정 (v0.5 변경)** | OpenClaw 채널에 기대던 계획이라 코드가 없어요. 전환 범위에서는 빼고, 필요하면 나중에 보내기 전용 알림으로 추가 (스펙 0026 질문 5) |
 | Aside (AI 브라우저) | **연동 (계속 사용)** | 로컬 MCP(`aside mcp`)/CLI로 연결 |
 | Claude Code | **연동** | 데스크톱 터미널 패인에서 실행. Web/iOS는 홈 서버 원격 터미널로 실행 |
-| flow (협업 툴), Cloudflare | **유지** | 이미 OpenClaw에 연결됨. 비서가 도구로 사용 |
+| flow (협업 툴), Cloudflare | **유지** | 런타임 CLI의 MCP 설정으로 연결. 비서가 도구로 사용 (v0.5 변경) |
 
 ---
 
@@ -148,11 +156,11 @@ OpenMausBot 코드는 Apache-2.0이라 참고·복사할 수 있어요. 복사�
 2. **클라이언트는 얇게 만들어요.** Desktop/Web/iOS/Discord는 서버 API의 화면이에요. 비즈니스 규칙을 클라이언트마다 복제하지 않아요.
 3. **영향이 큰 행동은 승인 + 감사를 거쳐요.** 메일 발송, 중요한 일정 생성/변경, 파일 변경, 외부 게시, 결제는 사람 승인 후 실행하고 기록해요. 무인 실행용 승인은 **만료 시간**을 둬요.
 4. **비밀값은 모델에 노출하지 않아요.** 토큰·OAuth grant는 서버(또는 Desktop Main 프로세스)만 갖고, 모델/렌더러에는 핸들만 전달해요.
-5. **OpenClaw를 고치지 않고 올라타요.** 엔진은 업스트림 그대로, 차이는 Maru 플러그인과 설정으로 만들어요. (§7)
+5. **흐름은 Maru Server가 직접 쥐고, 서버는 작게 유지해요.** 답장·Worker·루틴·승인·읽음 상태는 서버에 한 번만 있고, 클라이언트는 그리기만 해요. 모델 하네스는 만들지 않고 에이전트 CLI를 런타임으로 써요. 필요하지 않은 기능은 넣지 않아요. (§7, ADR 0013) **(v0.5 변경: 이전 원칙은 "OpenClaw를 고치지 않고 올라타요")**
 6. **상태를 섞지 않아요.** "로컬 캐시 저장", "서버 저장 완료", "외부 백업 완료"는 다른 상태로 표시해요. (참고 레포의 불변식 차용)
 7. **스펙 먼저, 문서 + AGENTS.md로 진행해요.** AI 에이전트가 코드를 함께 쓰므로 경계와 규칙을 문서로 먼저 고정해요.
 8. **작업은 홈 서버에서, 화면은 어디서나.** 상시 실행·원격 작업(터미널, Claude Code)은 홈 서버에 두고, Mac·웹·iPhone은 접속하는 화면이에요.
-9. **돌고 있는 일은 전부 Maru에서 실시간으로 보이고 조종할 수 있어요.** 비서가 시작한 일은 모두 Maru에 나타나요: 채팅 실행(Working-for 트레이스 + 도구 단계), OpenClaw 서브에이전트(행 → 오른쪽 레일, 후속 지시 입력창), Claude Code 백그라운드 실행(라이브 터미널). 사용자는 OpenClaw 앱을 쓰지 않고 Maru만 보므로, 중요한 일이 보이지 않는 곳에서 돌면 안 돼요. (결정 2026-11-15, 스펙 [0001](specs/0001-assistant-panel.md#실시간-작업-보기)·[0005](specs/0005-background-runs.md))
+9. **돌고 있는 일은 전부 Maru에서 실시간으로 보이고 조종할 수 있어요.** 비서가 시작한 일은 모두 Maru에 나타나요: 채팅 실행(Working-for 트레이스 + 도구 단계), Worker(행 → Worker 패인, 후속 지시 입력창), Claude Code 백그라운드 실행(라이브 터미널). 사용자는 Maru만 보므로, 중요한 일이 보이지 않는 곳에서 돌면 안 돼요. (결정 2026-11-15, 스펙 [0001](specs/0001-assistant-panel.md#실시간-작업-보기)·[0005](specs/0005-background-runs.md))
 10. **기기 넘어 맥락을 사람이 옮기지 않아요.** 여러 노드(맥·홈 서버·이후 워커)에 에이전트/봇이 있어도, 한 작업의 의도·상태·산출물은 Maru 컨트롤 플레인이 이어 줘요. 복붙·재설명은 협업 기능이 아니라 실패 신호로 봐요. MVP는 2노드(앱 + 홈 서버)예요. (결정 2026-11-15, [`POSITIONING.md`](POSITIONING.md))
 
 ---
@@ -168,49 +176,50 @@ flowchart LR
   end
 
   subgraph Home["Linux 홈 서버 (source of truth)"]
-    GW["OpenClaw Gateway<br/>(업스트림, 수정 안 함)"]
-    PL["Maru OpenClaw 플러그인<br/>도구·스킬·훅"]
-    API["Maru 데이터 서비스<br/>노트·지식·캘린더·감사·MCP"]
-    SYNC["동기화 (Yjs)"]
-    DB[("홈 서버 DB + 파일 저장소")]
-    TERM["원격 터미널 서비스<br/>(PTY 세션, Claude Code)"]
+    MS["Maru Server (데몬 1개 + maru CLI)<br/>봇·대화·Worker·루틴·승인·기기"]
+    RT["에이전트 CLI 런타임<br/>Claude Code · Codex · Cursor"]
+    TM["tmux<br/>Worker·터미널 (로컬·ssh)"]
+    ST[("SQLite + 파일<br/>봇 폴더·미디어·런")]
+    API["Maru 데이터 서비스 (M3~)<br/>노트·지식·캘린더·MCP·동기화(Yjs)"]
   end
 
   subgraph Ext["외부 서비스"]
     GG["Google ×2 계정<br/>Gmail·Calendar·Drive"]
-    DC["Discord"]
     FG["Figma MCP"]
     FL["flow"]
   end
 
   EDGE{{"Cloudflare Tunnel + Access<br/>내 도메인 (§5.1)"}}
 
-  D -- "@openclaw/gateway-client (WS)" --> GW
-  W & I --> EDGE --> GW & API & TERM
-  D -- "HTTPS / 실시간 동기화" --> API
-  GW --> PL --> API --> DB
-  API --- SYNC
-  GW --> DC & FL & FG & GG
+  D -- "WebSocket + HTTP (Maru 프로토콜)" --> MS
+  W & I --> EDGE --> MS & API
+  MS -- "턴마다 자식 프로세스" --> RT
+  MS --> TM
+  MS --- ST
+  RT -- "maru CLI (봇 도구)" --> MS
+  RT --> GG & FL & FG
   D -- "로컬 MCP" --> AS["Aside (Mac 로컬)"]
-  D -- "로컬 node-pty 또는 원격" --> TERM
+  D -- "로컬 node-pty·tmux" --> LT["이 컴퓨터의 터미널"]
   API -- "MCP 엔드포인트" --> AG["외부 에이전트 (Claude Code 등)"]
 ```
 
-- **Maru 앱 ↔ Gateway:** 공개 패키지 `@openclaw/gateway-client`, `@openclaw/gateway-protocol`로 연결해요. 비서 패널의 채팅·승인 프롬프트·세션 기록이 이 경로예요.
-- **Gateway ↔ Maru 플러그인:** Maru 전용 도구(노트 검색/작성, 캘린더 조회/제안, 지식 링크)와 스킬을 플러그인으로 등록해요.
-- **Maru 데이터 서비스:** 노트·지식·캘린더 데이터의 소유자예요. 플러그인과 클라이언트가 같은 API를 써요. 에이전트용 **MCP 엔드포인트**도 여기서 제공해요(기존 두 번째 뇌 MCP 대체).
-- **저장·동기화:** 홈 서버 DB와 파일 저장소에 저장해요. 참고 레포 PKMS의 **Yjs 동기화 개념**은 차용하되, 저장소와 서버는 홈 서버에서 돌려요. 클라이언트는 오프라인 캐시에서 편집하고 재연결 시 병합해요.
-- **원격 터미널 서비스:** 홈 서버의 PTY 세션(Claude Code 포함)을 Web·iOS·Desktop에서 이어서 써요. 세션은 서버에 남아 연결이 끊겨도 유지돼요.
-- **Google:** M1에서는 OpenClaw 도구(예: gog CLI, 가정)로 두 계정의 Gmail·Calendar·Drive를 써요. 토큰은 홈 서버만 가져요.
+**(v0.5 변경)** 구조도에서 OpenClaw Gateway와 Maru OpenClaw 플러그인이 빠지고 Maru Server가 들어갔어요. 자세한 설계는 [스펙 0026](specs/0026-maru-server.md)이에요.
+
+- **Maru 앱 ↔ Maru Server:** WebSocket 하나(요청·응답·이벤트)와 HTTP(미디어, 페어링, 터미널)예요. 이벤트에는 순번이 있어서, 끊겼다 붙으면 마지막 순번 뒤부터 이어 받아요. 답장 하나는 메시지 하나예요.
+- **Maru Server ↔ 런타임:** 봇의 한 턴은 에이전트 CLI 한 번 실행이에요. 서버가 지시문·메모리를 조립해 넘기고, 스트림을 받아 기록하고, 권한 요청을 판단해요. 봇은 `maru` CLI로 서버 기능(파일 보내기, Worker, 루틴, 봇끼리 메시지)을 써요.
+- **Worker·터미널:** 서버가 tmux로 직접 띄우고 지켜봐요. 서버 호스트와 ssh 위치의 터미널을 Web·iOS·Desktop에서 서버를 거쳐 붙어요. 세션은 서버에 남아 연결이 끊겨도 유지돼요. Desktop은 "이 컴퓨터"의 터미널을 자체 프로세스로도 열어요.
+- **저장:** 구조가 있는 데이터는 SQLite 파일 하나, 사람이 고치는 것(지시문·프로필·메모리·작업 파일)은 봇 폴더의 파일이에요.
+- **Maru 데이터 서비스 (M3 이후, 변경 없음):** 노트·지식·캘린더 데이터의 소유자예요. 에이전트용 **MCP 엔드포인트**도 여기서 제공해요(기존 두 번째 뇌 MCP 대체). 참고 레포 PKMS의 **Yjs 동기화 개념**은 차용하되 저장소와 서버는 홈 서버에서 돌려요. Maru Server와 한 프로세스로 둘지는 M3 스펙에서 정해요.
+- **Google:** 봇이 홈 서버의 CLI와 스킬 스크립트(예: gog CLI)로 두 계정의 Gmail·Calendar·Drive를 써요. 토큰은 홈 서버만 가져요.
 
 ### 5.1 외부 접근 — Cloudflare Tunnel + Access, Tailscale은 관리용
 
 **결정 (2026-11-15):** 앱 트래픽은 **Cloudflare Tunnel + Cloudflare Access**로, SSH·관리 화면은 **Tailscale**로 나눠요.
 
 - **이유:** Tunnel은 서버가 Cloudflare로 직접 바깥 연결(포트 7844)을 맺고, 클라이언트는 일반 HTTPS 주소로 접속해요. 그래서 **클라이언트나 서버에서 Tailscale을 꺼도 계속 동작**해요. 두 도구가 충돌한다는 공식 문서상 사례도 없어요.
-- **서브도메인 (가정):** `maru.<내 도메인>`(앱 웹·API), `gateway.<내 도메인>`(OpenClaw Gateway), `ssh.<내 도메인>`(Tailscale 꺼졌을 때 쓰는 SSH 비상 경로, 선택).
-- **인증:** 브라우저는 Access 이메일 로그인, iOS·Desktop은 기기별 **서비스 토큰**(Keychain / Electron main 프로세스에만 보관, 기기 분실 시 개별 폐기). Access의 strict service token 모드를 켜요. 서버는 `Cf-Access-Jwt-Assertion` JWT를 검증하고, **Gateway 자체 토큰 인증도 그대로 켜 둬요**(이중 잠금).
-- **서버 쪽 규칙:** 앱과 Gateway는 `127.0.0.1`에만 바인딩하고 Tunnel로만 노출해요. 서버는 exit node를 쓰지 않아요(확인함). Funnel은 쓰지 않아요. Gateway 호스트명에 WAF/rate-limit 규칙 1개.
+- **서브도메인 (가정):** `maru.<내 도메인>`(앱 웹·API·Maru Server, v0.5 변경: `gateway.` 서브도메인 없음), `ssh.<내 도메인>`(Tailscale 꺼졌을 때 쓰는 SSH 비상 경로, 선택).
+- **인증:** 브라우저는 Access 이메일 로그인, iOS·Desktop은 기기별 **서비스 토큰**(Keychain / Electron main 프로세스에만 보관, 기기 분실 시 개별 폐기). Access의 strict service token 모드를 켜요. 서버는 `Cf-Access-Jwt-Assertion` JWT를 검증하고, **Maru Server의 기기 서명 인증도 그대로 켜 둬요**(이중 잠금, v0.5 변경: 공유 토큰 대신 기기별 공개키).
+- **서버 쪽 규칙:** Maru Server는 `127.0.0.1`과 Unix 소켓에만 바인딩하고 Tunnel로만 노출해요. 서버는 exit node를 쓰지 않아요(확인함). Funnel은 쓰지 않아요. 서버 호스트명에 WAF/rate-limit 규칙 1개.
 - **원격 터미널:** Access 뒤의 WebSocket으로만 열고, 세션 시작을 감사 기록에 남겨요.
 - **알아둘 제약:** Cloudflare가 TLS를 끝단에서 풀기 때문에 트래픽 평문을 볼 수 있어요. 응답 대기 125초 제한(스트리밍은 계속 바이트를 보내면 괜찮음), 요청 본문 100MB 제한, WebSocket은 20~30초 ping으로 유지하고 재연결을 구현해요. 무료 Zero Trust 좌석 수는 대시보드에서 확인 필요(가정: 50).
 - **근거:** Cloudflare Tunnel·Access·서비스 토큰·연결 제한 공식 문서, Tailscale exit node·Linux DNS·Funnel 문서 (2026-11-15 조사).
@@ -223,7 +232,7 @@ flowchart LR
 
 | 영역 | 핵심 기능 | Desktop | Web | iOS |
 |---|---|---|---|---|
-| AI 비서 패널 | OpenClaw 채팅, 승인 프롬프트, 세션 기록, 아침 브리핑, 루틴(스킬→정기 실행), 메모리·프로필, 서브에이전트 | ● (M1) | ● (M5) | ● + 음성 (M6) |
+| AI 비서 패널 | 봇 채팅, 승인 프롬프트, 세션 기록, 아침 브리핑, 루틴(스킬→정기 실행), 메모리·프로필, 서브에이전트 | ● (M1) | ● (M5) | ● + 음성 (M6) |
 | Google 연동 | Gmail·Calendar·Drive 2계정 (비서 도구 경유) | ● (M1) | ● (M5) | ● (M6) |
 | Workspace 셸 | 타일 패인(자체 분할 트리, [ADR 0010](adr/0010-tiled-pane-layout.md)), 레이아웃 저장, 명령 팔레트 | ◐ 단일 창 (M1) → ● (M2) | ◐ 단일/2분할 (M5) | ◐ 탭 전환 (M6) |
 | 개발 도구 | 터미널(세션 유지), Claude Code 실행, 내장 브라우저 패인 | ● 로컬 + 원격 터미널 (M2) | ● 원격 터미널 (M5) | ● 원격 터미널 (M6) |
@@ -241,32 +250,30 @@ flowchart LR
 
 ---
 
-## 7. OpenClaw "구독" 방식
+## 7. Maru Server와 에이전트 런타임
 
-OpenClaw(MIT)는 **포크하지 않고 업스트림 의존성으로 소비**해요. OpenClaw 업데이트가 일반 업그레이드로 계속 들어오게 하기 위해서예요.
+**(v0.5 변경: 절 전체 교체.)** 이전 내용은 "OpenClaw를 포크하지 않고 업스트림 의존성으로 소비"하는 방식이었어요. 2026-11-18 결정으로 OpenClaw를 걷어내고 자체 서버로 옮겨요 ([ADR 0013](adr/0013-replace-openclaw-with-maru-server.md)). 이전 방식의 기록은 [ADR 0002](adr/0002-foundational-decisions.md)와 [`openclaw-compat.md`](openclaw-compat.md)에 남아 있어요.
 
 ### 구성
 
 | 레이어 | 방식 |
 |---|---|
-| Gateway 런타임 | 홈 서버에 공식 설치본 사용 (`openclaw update`로 업데이트) |
-| 클라이언트 연결 | `@openclaw/gateway-client` + `@openclaw/gateway-protocol`을 **정확한 버전으로 고정** (예: `npm install --save-exact ...@2026.8.1`) |
-| 확장 | Maru 전용 OpenClaw 플러그인 (도구 플러그인 → 필요 시 feature 플러그인). 플러그인 API는 실험적이라 호스트 버전 고정 + 버전별 테스트 |
-| 커스터마이즈 | 에이전트 설정, 스킬, 워크스페이스 파일(AGENTS.md 등)로 처리 |
+| 서버 | Maru Server: 데몬 1개 + `maru` CLI. 이 레포에서 TypeScript로 만들어요. SQLite 파일 하나와 봇 폴더 |
+| 런타임 | 사용자가 설치·로그인한 에이전트 CLI(Claude Code 먼저, 이어서 Codex·Cursor)를 턴마다 실행하는 작은 어댑터. 서버 안에 모델 하네스는 없어요 |
+| 모델 인증 | 구독은 각 CLI의 자체 로그인에 그대로 둬요(서버는 자격 증명을 보지 않아요). API 키는 봉인된 저장소에 두고 해당 턴의 자식 프로세스에만 넘겨요. 봉인할 방법이 없으면 저장을 거부해요(평문 저장 없음) |
+| 클라이언트 연결 | Maru 프로토콜(WebSocket + HTTP), 기기별 공개키 페어링 |
+| 확장 | 표준 Agent Skills(`SKILL.md`)와 런타임 CLI의 MCP 설정. 플러그인 시스템은 없어요 |
 
-### 업데이트 따라가기
+### 원칙
 
-1. OpenClaw 새 릴리스가 나오면 `maru` 레포에서 클라이언트 패키지 버전을 올리는 브랜치를 만들어요.
-2. 같은 버전의 Gateway를 스테이징(또는 Mac 로컬)에서 띄우고, 연결·승인·기록·플러그인 도구 스모크 테스트를 돌려요.
-3. 통과하면 홈 서버 Gateway와 클라이언트를 **함께** 올려요. wire protocol 버전 변경은 릴리스 노트로 먼저 확인해요.
-4. `docs/openclaw-compat.md`에 "Maru 버전 ↔ 검증된 OpenClaw 버전" 표를 유지해요.
+1. **흐름을 직접 쥐어요.** 메시지 전달, 스케줄, Worker, 승인, 읽음 상태는 서버가 한 곳에서 정해요.
+2. **작게 유지해요.** OpenClaw에 있었지만 Maru가 쓰지 않는 것(채널, 노드, 플러그인, 템플릿, scope)은 만들지 않아요. 목록과 이유는 스펙 0026 §1이에요.
+3. **런타임 변화는 어댑터 한 곳에서 받아요.** CLI의 플래그·출력 형식이 바뀌면 어댑터와 그 계약 테스트만 고쳐요.
+4. **OpenClaw 코드는 복사하지 않아요.** 기존 데이터는 가져오기(`maru import openclaw`)로 한 번, 읽기 전용으로 옮겨요.
 
-### OpenClaw를 고치고 싶을 때의 원칙
+### 전환
 
-1. 먼저 **플러그인·설정·스킬**로 해결할 수 있는지 봐요.
-2. 안 되면 **업스트림에 이슈/PR**을 올려요(MIT, 기여 우선).
-3. 급하면 Maru 쪽에 **얇은 어댑터/우회 코드**를 두고, 업스트림 반영 후 제거해요. 우회 목록은 문서로 관리해요.
-4. 포크·패치 유지는 마지막 수단이고, 하게 되면 이 문서를 개정해요.
+단계마다 동작하는 앱을 내요 (스펙 0026 §5): 0 서버 뼈대·CLI·프로토콜 → 1 봇 하나의 채팅(Claude Code 런타임) → 2 Worker·러너 → 3 루틴·브리핑 → 4 가져오기·전환·OpenClaw 코드 삭제. 4단계 전까지 기존 봇은 Gateway에서 계속 돌고, 그동안 OpenClaw는 지금처럼 수정 없이 써요.
 
 ---
 
@@ -317,13 +324,17 @@ Grok Bot을 먼저 끊는 게 가장 큰 일상 효과라서, 첫 2주는 비서
 | **M6 iOS (SwiftUI)** | 모바일 | 비서(음성 포함)·승인 알림 처리 / 빠른 메모·읽기 / 캘린더 / **원격 터미널로 Claude Code 사용** / Xcode 설치 또는 TestFlight 내부 배포 | — |
 | **M7 1.0 공개 정리** | 1.0 릴리스 가능 상태 | §11 체크리스트 전체 완료, 설치 문서 정리, 개인 설정 분리, 상표·이름 확정 | — |
 
+**(v0.5 추가)** Maru Server 전환(스펙 0026 0~4단계)은 위 마일스톤과 별도로 진행해요. M2와의 순서는 미결정이에요 (§12-9). 표의 M0·M1 행에 있는 "OpenClaw Gateway"는 당시 완료 기준이라 그대로 둬요.
+
 가정: M1 일정은 학기 일정과 겹치면 기능을 줄여서라도(예: Drive는 조회만) 2026-11-29에 Grok Bot을 끊는 것을 우선해요. M2 이후 날짜는 M1 완료 후 정해요.
 
 ---
 
 ## 10. 비목표 (하지 않을 것)
 
-- OpenClaw 포크·코어 수정 유지 (§7 예외 절차 제외)
+- **(v0.5 변경)** OpenClaw 기능을 하나씩 그대로 옮기는 것, OpenClaw 코드 포크·복사, OpenClaw 프로토콜·플러그인·템플릿 호환 (이전 문구: "OpenClaw 포크·코어 수정 유지")
+- **(v0.5 추가)** Maru Server 안에 모델 하네스(자체 도구 루프·압축·샌드박스)를 만드는 것. 런타임은 에이전트 CLI예요 (§7)
+- **(v0.5 추가)** 범용 에이전트 플랫폼 기능: 채팅 채널 다수 지원, 플러그인 시스템, 다중 사용자 권한(scope)
 - Figma·Discord·Aside·Claude Code 자체를 다시 만드는 것
 - 다중 사용자 협업 SaaS, 팀 권한 관리 (개인용이 우선)
 - 비개발자용 호스팅 서비스 운영
@@ -340,7 +351,7 @@ Grok Bot을 먼저 끊는 게 가장 큰 일상 효과라서, 첫 2주는 비서
 
 | 항목 | 상태 | 할 일 |
 |---|---|---|
-| Maru 라이선스 | **결정: MIT** | OpenClaw와 동일. 레포에 LICENSE 추가 (M0) |
+| Maru 라이선스 | **결정: MIT** | 레포에 LICENSE 추가 (M0) |
 | 참고 레포 코드 사용 | **해결됨** | Workspace 레포는 설계 참고 프로젝트. 작성자가 라이선스 문제 없음을 확인 (§8) |
 | 출처 기록 | 운영 중 | [`PROVENANCE.md`](PROVENANCE.md)에 복사·수정한 파일과 원본 위치 기록 |
 | 서드파티 라이선스 | 미점검 | 의존성 라이선스 목록 생성, 독점 번들 미포함 확인 |
@@ -360,11 +371,13 @@ v0.1의 저장소, 로컬/서버 기준, 외부 접근 방식, 이전 범위, iO
 | 1 | 외부 접근 서브도메인·Access 정책 세부 | §5.1 제안대로 / 변경 | 방식은 **결정됨**(Tunnel + Access, Tailscale은 관리용). 서브도메인 이름과 SSH 비상 경로 사용 여부만 확인 | M1 (원격 사용 시작 전) |
 | 2 | 이전 도구·방식 | Notion API 내보내기 → 변환 스크립트 / Notion Markdown export / 혼합 · 두 번째 뇌는 Obsidian 볼트 직접 가져오기 | DB 속성·관계·첨부·내부 링크 보존 방법, 두 워크스페이스 중복 처리, 검증(문서 수·링크 깨짐) 기준 정하기 | M3 시작 전 |
 | 3 | 홈 서버 DB 엔진·백업 | Postgres / SQLite · 외부 백업 위치(R2 등) | 가정: Postgres + 파일 저장소, 암호화된 외부 백업 | M3 시작 전 |
-| 4 | 메모리·프로필 저장 위치 | OpenClaw 메모리 파일 그대로 / Maru DB로 이전 | M1은 OpenClaw 메모리를 패널에서 보기·수정, M3에서 재검토 | M1 |
-| 5 | 공개 이름·패키지명 | `maru` 유지 + 스코프 패키지 / 다른 공개명 | §11 참고. 브리지 npm 공개(§14) 전에 필요 | 공개 알파 (P) |
+| 4 | 메모리·프로필 저장 위치 | ~~OpenClaw 메모리 파일 그대로 / Maru DB로 이전~~ | **결정 (v0.5):** Maru Server 데이터 폴더의 Markdown 파일(공유 프로필 + 봇별 메모리, 스펙 0020 배치). 기존 파일은 가져오기로 옮겨요 (스펙 0026 §3) | 완료 |
+| 5 | 공개 이름·패키지명 | `maru` 유지 + 스코프 패키지 / 다른 공개명 | §11 참고. 서버·프로토콜 패키지 공개(§14) 전에 필요 (v0.5 변경) | 공개 알파 (P) |
 | 6 | "Hermes Agent 수준 성능"의 측정 기준 | 공개 벤치마크 / 내 작업 시나리오 세트 / 둘 다 | 가정: 실제 작업 시나리오(브리핑·메일·코딩 위임) 세트 + 성공률 기록 | 공개 알파 (P) |
 | 7 | `LICENSE` 저작권자 표기 | 실명 유지 / GitHub 핸들만 / "Maru contributors" | 저작권 표기는 법적 의미가 있어 메인테이너가 결정 | 공개 알파 (P) |
 | 8 | 한 줄 설치 방식 | 설치 스크립트 / npm / 패키지 매니저 | **결정(데스크톱):** `scripts/install.sh`를 `maru.chaeyn.com/install.sh`로 제공하고, 다운로드는 공개 R2 `releases.maru.chaeyn.com` (스펙 [0007](specs/0007-one-line-installer.md), ADR [0011](adr/0011-desktop-auto-update.md)). 레포는 private 유지. 서버 쪽·`INSTALL_FOR_AGENTS.md`는 공개 알파에서 이어서 | 공개 알파 (P) |
+| 9 | **(v0.5 추가)** Maru Server 전환과 M2의 순서 | 전환 먼저 / M2를 Gateway 위에서 끝내고 전환 / 병행 | 0~1단계를 지금 시작하고 M2 버그 수정과 병행. Gateway에 기대는 새 기능은 만들지 않아요 (스펙 0026 질문 10) | 전환 0단계 시작 전 |
+| 10 | **(v0.5 추가)** Maru Server 설계의 나머지 질문 | 스펙 [0026 §7](specs/0026-maru-server.md#7-questions-for-the-owner) | 구독 CLI 사용 조건, 지원 제공자 범위, API 키 봉인 방식, 데이터 폴더, Discord, 예전 채팅 합치기, 새 주제와 런타임 세션, 수정 후 재전송, 리액션 | 각 단계 시작 전 |
 
 ---
 
@@ -380,7 +393,7 @@ v0.1의 저장소, 로컬/서버 기준, 외부 접근 방식, 이전 범위, iO
 | PR | PR 템플릿(무엇·왜·검증·스크린샷), **merge commit**(브랜치 커밋을 그대로 main에 남김, squash·rebase 금지), PR 제목 = Conventional Commit 형식 |
 | CI | GitHub Actions: PR 제목 검사, typecheck·lint·test·build (Desktop부터, Web·iOS는 해당 마일스톤에 추가). 실패 시 머지 불가 |
 | 릴리스 | release-please로 CHANGELOG·버전·태그 자동화 |
-| 의존성 | Dependabot(npm·GitHub Actions) 주간 업데이트. OpenClaw 패키지는 수동으로 Gateway와 함께 올림(§7) |
+| 의존성 | Dependabot(npm·GitHub Actions) 주간 업데이트. OpenClaw 패키지 수동 올림은 전환이 끝나면 없어져요 (v0.5 변경, §7) |
 | 문서 | `docs/specs/`(기능 스펙 먼저), `docs/adr/`(결정 기록, 이 문서의 결정을 ADR로 옮김), `AGENTS.md`(AI 코딩 에이전트 규칙) |
 | 개인 데이터 | 실명·이메일·전화번호·주소·계정 ID·토큰/키·내 기기의 IP/호스트명·채팅/비서 내보내기·메모리/프로필 파일·실제 앱 스크린샷 커밋 금지. 비공개 자료는 레포 밖 비공개 폴더에 두고, 테스트는 합성 데이터만 써요. 자세한 규칙은 `AGENTS.md` |
 | 공동체 파일 | `LICENSE`(MIT), `README`, `CONTRIBUTING`, `CODE_OF_CONDUCT`(Contributor Covenant), `SECURITY`, `CODEOWNERS` |
@@ -406,10 +419,10 @@ Electron 데스크톱에는 Xcode Cloud를 쓰지 않아요. Xcode Cloud는 Xcod
 
 | 레버 | 내용 | 언제 |
 |---|---|---|
-| 한 줄 설치 | 명령 한 줄로 서버 쪽(Gateway + Maru 서비스)과 데스크톱 앱을 설치해요. 에이전트가 읽고 설치를 대신 진행할 수 있는 `INSTALL_FOR_AGENTS.md`도 둬요 (계획) | 공개 알파 (P) |
-| 설정 없는 첫 실행 | 첫 실행에서 Gateway 찾기·페어링·기본 비서까지 자동으로 끝나요. 설정 파일은 나중에 읽고 고칠 수 있게 사람이 읽는 형식으로 둬요 | 공개 알파 (P) |
-| OpenClaw 스킬·루틴 팩 | Grok Bot 대체 프리셋(아침 브리핑, 메일·일정 정리 등)을 **Maru 없이도 따로 설치**할 수 있는 OpenClaw 스킬·루틴 팩으로 만들어 ClawHub에 게시해요 | M1 이후 |
-| 브리지 npm 패키지 | `packages/openclaw-bridge`를 독립 npm 패키지로 공개해 다른 앱도 OpenClaw Gateway에 붙을 수 있게 해요 (이름은 §12-5) | 공개 알파 (P) |
+| 한 줄 설치 | 명령 한 줄로 서버 쪽(Maru Server, v0.5 변경)과 데스크톱 앱을 설치해요. 에이전트가 읽고 설치를 대신 진행할 수 있는 `INSTALL_FOR_AGENTS.md`도 둬요 (계획) | 공개 알파 (P) |
+| 설정 없는 첫 실행 | 첫 실행에서 Maru Server 찾기·페어링·기본 비서까지 자동으로 끝나요 (v0.5 변경). 설정 파일은 나중에 읽고 고칠 수 있게 사람이 읽는 형식으로 둬요 | 공개 알파 (P) |
+| 스킬·루틴 팩 (v0.5 변경) | Grok Bot 대체 프리셋(아침 브리핑, 메일·일정 정리 등)을 표준 Agent Skills(`SKILL.md`) 폴더로 만들어, Maru 없이도 스킬을 읽는 에이전트 CLI에서 쓸 수 있게 해요. ClawHub 게시 계획은 없어졌어요 | M1 이후 |
+| 서버·프로토콜 패키지 (v0.5 변경) | Maru Server(`maru` CLI)와 프로토콜 타입 패키지를 공개해 다른 클라이언트도 붙을 수 있게 해요 (이름은 §12-5). `packages/openclaw-bridge` 공개 계획은 없어졌고, 패키지는 전환 4단계에서 지워요 | 공개 알파 (P) |
 | 한국어 + 영어 README | 첫 화면 문서를 두 언어로 유지해요 | 공개 알파 (P) |
 | 데모 GIF | 실시간 작업 보기(Working-for 트레이스, 서브에이전트, 라이브 터미널)를 짧은 GIF로 README에 보여줘요. 합성 데이터로 찍고 실제 계정·대화는 쓰지 않아요 | 공개 알파 (P) |
 | 빠른 공개 릴리스 | release-please `0.x` 라인으로 작은 릴리스를 자주 내요 (가정: 주 1회 이상) | 공개 알파부터 계속 |
@@ -421,5 +434,5 @@ Electron 데스크톱에는 Xcode Cloud를 쓰지 않아요. Xcode Cloud는 Xcod
 ## 부록: 참고 자료
 
 - 참고 레포 README·전체 구조: `lkh0310kr/workspace` — `README.md`, `docs/architecture/01-overview.md` (Electron + flexlayout + xterm/node-pty + CodeMirror 6 + `<webview>`, PKMS Server = Supabase/R2/GitHub, Home Server = D1)
-- OpenClaw 문서: `gateway/clients.md` (gateway-client/protocol 패키지, 정확한 버전 고정, 클라이언트·Gateway 함께 테스트), `plugins/building-plugins.md` (플러그인 API는 실험적, 호스트 버전 고정)
+- (v0.5: 전환 전 기록) OpenClaw 문서: `gateway/clients.md` (gateway-client/protocol 패키지, 정확한 버전 고정, 클라이언트·Gateway 함께 테스트), `plugins/building-plugins.md` (플러그인 API는 실험적, 호스트 버전 고정)
 - 후속 기능: [`FUTURE.md`](FUTURE.md) (공개 공유 문서, Computer Use)
