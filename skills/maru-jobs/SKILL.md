@@ -5,7 +5,7 @@ description: Write and update Worker records under work/jobs so every Maru clien
 
 # maru-jobs (Workers)
 
-Keeps one JSON **Worker** record per orchestrated task in the bot workspace at `work/jobs/<id>.json` (spec 0021). Maru Desktop merges these with native Gateway process, subagent, and cron sources and shows them as Workers (inline rows + Worker pane).
+Keeps one JSON **Worker** record per orchestrated task in the bot workspace at `work/jobs/<id>.json` (spec 0021). Maru Desktop merges these with native Gateway subagent and cron sources and shows them as Workers (inline rows + Worker pane). Write a record only for work handed to another agent or system (a local or cloud agent, CI, a PR); the bot's own shell commands are not Workers.
 
 Script folder: the `scripts/` next to this file. `$SKILL` is this folder's path.
 
@@ -21,7 +21,7 @@ Script folder: the `scripts/` next to this file. `$SKILL` is this folder's path.
 Dependency-free Node scripts (no npm install inside the skill). Commands still use `maru-job` / `job.mjs`; product language is **Workers**.
 
 ```bash
-node $SKILL/scripts/job.mjs start --id <id> --title "…" --kind local-agent [--where-kind gateway|node|cloud|unknown] [--where-label "gateway host"] [--session agent:<id>:main] [--agent <agentId>] [--progress "…"] [--url https://…] [--pr-url https://…] [--log-path work/jobs/<id>.log] [--stoppable] [--native-ref process:…] [--jobs-dir <dir>]
+node $SKILL/scripts/job.mjs start --id <id> --title "…" --kind local-agent [--where-kind gateway|node|cloud|unknown] [--where-label "gateway host"] [--session agent:<id>:main] [--agent <agentId>] [--progress "…"] [--url https://…] [--pr-url https://…] [--log-path work/jobs/<id>.log] [--stoppable] [--native-ref session:…] [--jobs-dir <dir>]
 node $SKILL/scripts/job.mjs update --id <id> [--status running|waiting|blocked|queued] [--progress "…"] [--url …] [--pr-url …]
 node $SKILL/scripts/job.mjs finish --id <id> --status done|failed|cancelled [--progress "…"]
 node $SKILL/scripts/job.mjs list [--status running] [--json]

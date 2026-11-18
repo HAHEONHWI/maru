@@ -78,6 +78,10 @@ describe("parseJobRecord", () => {
     expect(result.ok).toBe(false);
   });
 
+  it("rejects an exec record: the bot's own shell work is not a Worker", () => {
+    expect(parseJobRecord({ ...base, kind: "exec" }).ok).toBe(false);
+  });
+
   it("round-trips JSON", () => {
     const text = serializeJobRecord(base);
     const parsed = parseJobRecordJson(text);
@@ -92,29 +96,26 @@ describe("mergeJobSources", () => {
       records: [
         {
           ...base,
-          id: "proc-wrap",
-          kind: "exec",
-          nativeRef: "process:p1",
-        },
-      ],
-      processes: [
-        {
-          processId: "p1",
-          name: "npm test",
-          status: "running",
-          startedAt: "2026-11-17T10:00:00.000Z",
-          sessionKey: "agent:chief:main",
-          canStop: true,
+          id: "local-wrap",
+          kind: "local-agent",
         },
         {
-          processId: "p2",
-          name: "sleep 10",
-          status: "running",
-          startedAt: "2026-11-17T10:01:00.000Z",
-          sessionKey: "agent:chief:main",
+          ...base,
+          id: "research-wrap",
+          kind: "subagent",
+          updatedAt: "2026-11-17T10:04:00.000Z",
+          nativeRef: "session:agent:chief:subagent:2",
         },
       ],
       subagents: [
+        {
+          sessionKey: "agent:chief:subagent:2",
+          label: "Claimed",
+          status: "running",
+          startedAt: "2026-11-17T10:01:00.000Z",
+          parentSessionKey: "agent:chief:main",
+          agentId: "chief",
+        },
         {
           sessionKey: "agent:chief:subagent:1",
           label: "Research",
@@ -138,9 +139,9 @@ describe("mergeJobSources", () => {
     });
 
     expect(merged.map((job) => [job.id, job.source])).toEqual([
-      ["proc-wrap", "record"],
+      ["local-wrap", "record"],
+      ["research-wrap", "record"],
       ["subagent:agent:chief:subagent:1", "subagent"],
-      ["process:p2", "process"],
       ["cron:morning:r1", "cron"],
     ]);
   });

@@ -46,9 +46,6 @@ export function defaultWorkerCapabilities(
       caps.add("steer");
       caps.add("stop");
       break;
-    case "exec":
-      if (options.stoppable) caps.add("stop");
-      break;
     case "cloud-agent":
       caps.add("steer");
       caps.add("stop");

@@ -34,8 +34,6 @@ export {
   type JobWhere,
   type NativeCronRunJob,
   type NativeCronRunWorker,
-  type NativeProcessJob,
-  type NativeProcessWorker,
   type NativeSubagentJob,
   type NativeSubagentWorker,
   type WorkerAttach,
@@ -67,14 +65,12 @@ export {
 export {
   applyStaleStatus,
   jobFromCronRun,
-  jobFromProcess,
   jobFromSubagent,
   mergeJobSources,
   mergeWorkerSources,
   pickRosterJob,
   pickRosterWorker,
   workerFromCronRun,
-  workerFromProcess,
   workerFromSubagent,
 } from "./merge.js";
 
