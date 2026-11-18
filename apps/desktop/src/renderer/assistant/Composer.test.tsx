@@ -1,8 +1,9 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
+import { createRef } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { MAX_ATTACHMENT_BYTES } from '../../shared/assistant'
-import { Composer } from './Composer'
+import { Composer, type ComposerHandle } from './Composer'
 import { UiProvider } from './ui'
 
 afterEach(() => {
@@ -13,8 +14,10 @@ afterEach(() => {
 function renderComposer({ running = false } = {}) {
   const onSend = vi.fn()
   const onAbort = vi.fn()
+  const handle = createRef<ComposerHandle>()
   render(
     <Composer
+      ref={handle}
       placeholder="Message Research"
       running={running}
       disabled={false}
@@ -24,7 +27,7 @@ function renderComposer({ running = false } = {}) {
     { wrapper: ({ children }) => <UiProvider container={null}>{children}</UiProvider> },
   )
   const input = screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Message Research' })
-  return { onSend, onAbort, input }
+  return { onSend, onAbort, input, handle }
 }
 
 function setComposerValue(input: HTMLTextAreaElement, value: string, cursor = value.length) {
@@ -130,6 +133,35 @@ describe('Composer', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Send' }))
     expect(onSend).toHaveBeenCalledExactlyOnceWith('', [atLimit])
+  })
+
+  it('moves focus to the end of the draft after a file is attached by picker, paste, or drop', () => {
+    const { input, handle } = renderComposer()
+    const focus = vi.spyOn(input, 'focus')
+    const attachAndExpectFocus = (attach: () => void) => {
+      setComposerValue(input, 'See the attached', 0)
+      input.blur()
+      attach()
+      expect(document.activeElement).toBe(input)
+      expect(input.selectionStart).toBe('See the attached'.length)
+      expect(input.selectionEnd).toBe('See the attached'.length)
+      expect(focus).toHaveBeenLastCalledWith({ preventScroll: true })
+    }
+
+    attachAndExpectFocus(() =>
+      fireEvent.change(screen.getByTestId('composer-file-input'), {
+        target: { files: [fileOfSize('picked.pdf', 10)] },
+      }),
+    )
+    attachAndExpectFocus(() =>
+      fireEvent.paste(input, { clipboardData: { files: [fileOfSize('pasted.pdf', 10)] } }),
+    )
+    attachAndExpectFocus(() => act(() => handle.current?.addFiles([fileOfSize('dropped.pdf', 10)])))
+
+    const chips = within(screen.getByRole('list', { name: 'Files to send' }))
+    expect(chips.getByText('picked.pdf')).toBeTruthy()
+    expect(chips.getByText('pasted.pdf')).toBeTruthy()
+    expect(chips.getByText('dropped.pdf')).toBeTruthy()
   })
 
   it('shows a removable thumbnail for pending image files under 20 MB', () => {

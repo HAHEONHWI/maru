@@ -78,6 +78,13 @@ export function Composer({
   const input = useRef<HTMLTextAreaElement>(null)
   const picker = useRef<HTMLInputElement>(null)
 
+  const focusAtEnd = () => {
+    const element = input.current
+    if (!element) return
+    element.focus({ preventScroll: true })
+    element.setSelectionRange(element.value.length, element.value.length)
+  }
+
   const addFiles = (incoming: File[]) => {
     if (!incoming.length) return
     const tooLarge = incoming.filter((file) => file.size > MAX_ATTACHMENT_BYTES)
@@ -88,6 +95,7 @@ export function Composer({
         : null,
     )
     if (accepted.length) setPending((current) => [...current, ...accepted.map(toPendingFile)])
+    focusAtEnd()
   }
 
   useImperativeHandle(ref, () => ({ addFiles, focus: () => input.current?.focus() }))
