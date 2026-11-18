@@ -11,6 +11,7 @@ import {
   testSshHost,
   WORKER_RUNS_ROOT,
   workspaceCandidates,
+  type SshRunner,
   type SshRunResult,
 } from './candidates'
 import { registerCandidatesIpc } from './candidates-ipc'
@@ -132,19 +133,21 @@ describe('workspaceCandidates', () => {
   })
 })
 
-const ran = (fields: Partial<SshRunResult>) => async () => ({
-  code: 0,
-  stdout: '',
-  stderr: '',
-  timedOut: false,
-  ...fields,
-})
+const ran =
+  (fields: Partial<SshRunResult>): SshRunner =>
+  async () => ({
+    code: 0,
+    stdout: '',
+    stderr: '',
+    timedOut: false,
+    ...fields,
+  })
 
 describe('testSshHost', () => {
   const target = { host: 'test-box', socketDir: '/tmp/s' }
 
   it('logs in once without prompting and reports tmux', async () => {
-    const run = vi.fn(ran({ stdout: 'maru-tmux=1\n' }))
+    const run = vi.fn<SshRunner>(ran({ stdout: 'maru-tmux=1\n' }))
     expect(await testSshHost(target, run)).toEqual({ ok: true, tmux: true })
     const args = run.mock.calls[0]?.[0] ?? []
     expect(args).toContain('BatchMode=yes')
@@ -184,7 +187,7 @@ describe('testSshHost', () => {
       ok: false,
       problem: 'no-ssh',
     })
-    const run = vi.fn(ran({}))
+    const run = vi.fn<SshRunner>(ran({}))
     expect(await testSshHost({ ...target, host: '-oProxyCommand=x' }, run)).toMatchObject({
       ok: false,
       problem: 'unknown-host',
@@ -203,7 +206,7 @@ describe('registerCandidatesIpc', () => {
       removeHandler: vi.fn((channel: string) => handlers.delete(channel)),
     }
     const store = { load: async () => ({ settings: settings(), recentFolders: {}, fromEnv: [] }) }
-    const runSsh = vi.fn(ran({ stdout: 'maru-tmux=1\n' }))
+    const runSsh = vi.fn<SshRunner>(ran({ stdout: 'maru-tmux=1\n' }))
     const dispose = registerCandidatesIpc({
       ipcMain: ipcMain as never,
       settings: store as unknown as WorkspacesStore,
