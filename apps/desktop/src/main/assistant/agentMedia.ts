@@ -75,3 +75,26 @@ export function takeMediaDirectives(
     ? { text: kept.join('\n').trim(), attachments }
     : { text, attachments }
 }
+
+/**
+ * The files a `message(action=send)` call attaches: `media`, `mediaUrl`, `mediaUrls`,
+ * or `attachments[].media` (OpenClaw rich output protocol).
+ */
+export function readMessageToolMedia(args: unknown, sessionKey: string | null): AttachmentInfo[] {
+  if (typeof args !== 'object' || args === null || Array.isArray(args)) return []
+  const record = args as Record<string, unknown>
+  const listed = Array.isArray(record.attachments) ? record.attachments : []
+  const sources = [
+    record.media,
+    record.mediaUrl,
+    ...(Array.isArray(record.mediaUrls) ? record.mediaUrls : []),
+    ...listed.map((item: unknown) =>
+      typeof item === 'object' && item !== null ? (item as Record<string, unknown>).media : item,
+    ),
+  ]
+  return sources.flatMap((source) =>
+    typeof source === 'string' && source.trim()
+      ? [agentMediaAttachment(source.trim(), sessionKey)]
+      : [],
+  )
+}
