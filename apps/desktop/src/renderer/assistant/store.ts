@@ -1,6 +1,7 @@
 import {
   isGatewayMessageId,
   isHistoricalMaruChat,
+  briefingSessionKey,
   mainSessionKey,
   type Agent,
   type AssistantApi,
@@ -287,15 +288,14 @@ function openExisting(state: AssistantState, session: Session): OpenSession {
   }
 }
 
-function openMainSession(state: AssistantState, agentId: string): OpenSession {
-  const key = mainSessionKey(agentId)
+function openKnownSession(state: AssistantState, key: string): OpenSession {
   const session = state.index.sessions.find((candidate) => candidate.key === key)
   if (session) return openExisting(state, session)
   return { kind: 'existing', key, unread: { kind: 'none' } }
 }
 
 function agentView(state: AssistantState, agentId: string): View {
-  return { kind: 'agent', agentId, session: openMainSession(state, agentId) }
+  return { kind: 'agent', agentId, session: openKnownSession(state, mainSessionKey(agentId)) }
 }
 
 function defaultView(state: AssistantState): View | null {
@@ -308,7 +308,11 @@ function agentIdFromKey(sessionKey: string): string | null {
 }
 
 function briefingsView(state: AssistantState, agentId: string): View {
-  return { kind: 'briefings', agentId, session: openMainSession(state, agentId) }
+  return {
+    kind: 'briefings',
+    agentId,
+    session: openKnownSession(state, briefingSessionKey(agentId)),
+  }
 }
 
 function groupView(
@@ -330,10 +334,7 @@ function groupView(
 
 function sessionView(state: AssistantState, sessionKey: string): View | null {
   const session = state.index.sessions.find((candidate) => candidate.key === sessionKey)
-  if (session?.briefing) {
-    // Cron / briefing keys open the bot's main conversation (merged cards), not a separate inbox.
-    return agentView(state, session.agentId)
-  }
+  if (session?.briefing) return briefingsView(state, session.agentId)
   if (session) {
     return { kind: 'agent', agentId: session.agentId, session: openExisting(state, session) }
   }
@@ -690,9 +691,8 @@ export function selectBriefingSessions(state: AssistantState): Session[] {
 }
 
 export function selectBriefingUnread(state: AssistantState): number {
-  // Viewing a bot's main (or its routines-only filter) counts its routine cards as seen.
-  const viewingAgent =
-    state.view?.kind === 'agent' || state.view?.kind === 'briefings' ? state.view.agentId : null
+  // An open Briefings tab shows every routine session of its bot.
+  const viewingAgent = state.view?.kind === 'briefings' ? state.view.agentId : null
   return unreadShown(
     state,
     selectBriefingSessions(state).filter((session) => session.agentId !== viewingAgent),
@@ -799,22 +799,15 @@ function collectRoutineRuns(state: AssistantState, agentId: string, now: number)
   })
 }
 
-function mergedFeedForAgent(
-  state: AssistantState,
-  agentId: string,
-  sessionKey: string,
-  unreadId: string | null,
-  now: number,
-  routinesOnly: boolean,
-): ConversationItem[] {
-  const mainItems = timelineFor(state, sessionKey, unreadId, now)
-  const merged = mergeConversationFeed({
-    mainItems,
-    routineRuns: collectRoutineRuns(state, agentId, now),
-    localEvents: state.localEvents.filter((event) => event.agentId === agentId),
-    now,
-  })
-  return routinesOnly ? filterRoutinesOnly(merged) : merged
+function briefingsFeed(state: AssistantState, agentId: string, now: number): ConversationItem[] {
+  return filterRoutinesOnly(
+    mergeConversationFeed({
+      mainItems: [],
+      routineRuns: collectRoutineRuns(state, agentId, now),
+      localEvents: state.localEvents.filter((event) => event.agentId === agentId),
+      now,
+    }),
+  )
 }
 
 export function selectSessionTimeline(
@@ -825,7 +818,7 @@ export function selectSessionTimeline(
   return timelineFor(state, sessionKey, null, now)
 }
 
-/** Bot main conversation with routine cards and local system events merged in. */
+/** A bot conversation with its local system events, or its Briefings tab of routine cards. */
 export function selectTimeline(state: AssistantState, now: number): ConversationItem[] {
   const view = state.view
   const session = view?.session
@@ -837,14 +830,13 @@ export function selectTimeline(state: AssistantState, now: number): Conversation
       coordinatorId: view.coordinatorId,
     })
   }
-  return mergedFeedForAgent(
-    state,
-    view.agentId,
-    session.key,
-    unreadId,
+  if (view.kind === 'briefings') return briefingsFeed(state, view.agentId, now)
+  return mergeConversationFeed({
+    mainItems: timelineFor(state, session.key, unreadId, now),
+    routineRuns: [],
+    localEvents: state.localEvents.filter((event) => event.agentId === view.agentId),
     now,
-    view.kind === 'briefings',
-  )
+  })
 }
 
 export type AssistantStore = {
@@ -1002,24 +994,13 @@ export function createAssistantStore(
     if (nextKey !== subscribedKey(previous)) load(nextKey)
     const child = state.rail.child
     if (child && child !== previous.rail.child) loadChild(child)
-    const agentId =
-      state.view?.kind === 'agent' || state.view?.kind === 'briefings'
-        ? state.view.agentId
-        : state.view?.kind === 'group'
-          ? state.view.coordinatorId
-          : null
-    const prevAgentId =
-      previous.view?.kind === 'agent' || previous.view?.kind === 'briefings'
-        ? previous.view.agentId
-        : previous.view?.kind === 'group'
-          ? previous.view.coordinatorId
-          : null
+    const briefings = state.view?.kind === 'briefings' ? state.view.agentId : null
+    const prevBriefings = previous.view?.kind === 'briefings' ? previous.view.agentId : null
     if (
-      agentId &&
-      state.view?.kind !== 'group' &&
-      (agentId !== prevAgentId || event.type === 'index' || event.type === 'snapshot')
+      briefings &&
+      (briefings !== prevBriefings || event.type === 'index' || event.type === 'snapshot')
     ) {
-      ensureRoutineTranscripts(agentId)
+      ensureRoutineTranscripts(briefings)
     }
   }
 

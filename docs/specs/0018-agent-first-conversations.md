@@ -14,7 +14,7 @@ Owner decisions recorded for #192 (2026-11-17). Patterns come from public design
 | a | Conversation model | One conversation per bot: Gateway session key `agent:<id>:main`. Older Maru chat sessions are hidden entirely. There is no "previous chats" list. **New topic** (composer `+` menu, `⌘⇧N` / `Ctrl+Shift+N`, and palette) inserts a topic divider before the next message in the same conversation; it does not create a new Gateway session. The `+` button in the title bar and sidebar rail opens **New bot** (`agents.create`). |
 | b | Sidebar | A **bot roster**. Pinned bots sit in a grid sized to the sidebar width; unpinned bots are a list below. Pin / unpin / hide. Layout steps (wide / medium / rail) follow sidebar width (#225). Rows show name, avatar, and a last-message preview (title on wide pinned tiles). One avatar carries status (idle, thinking, working, waiting, blocked, done); rail hover shows name + current action. |
 | c | Bot delete | Users can delete a bot from Maru. That removes the Gateway agent, with a confirmation dialog. |
-| d | Routines in chat | Routine results appear as cards inside that bot's conversation. Maru merges them into the transcript only; Gateway cron config is unchanged. The Briefings view becomes a **routines only** filter on the same conversation model. |
+| d | Routines in Briefings | Routine results appear as cards **only in the Briefings tab**, never in the bot's conversation (revised from the phase 2 merge, see [Routines as cards](#routines-as-cards-briefings-tab)). Gateway cron config is unchanged. |
 | e | System events | The transcript can show system events: routine created / changed, settings changed, bot-to-bot messages, background-task notices. |
 | f | Bot-to-bot and groups | Bots may message each other (reverses spec 0001's "specialists do not message each other" rule). Group chats hold up to **6** bots. The Chief of Staff splits the work. Replies show the sending bot. Each bot keeps its own conversation and memory. |
 | g | Bot computer | Three levels: status icon, pinned preview panel, full-screen takeover. Related later work for a dedicated agent VM stays in [FUTURE.md](../FUTURE.md) F2; this spec covers the Maru UI levels that sit on OpenClaw computer / browser tools. |
@@ -32,7 +32,7 @@ Treat the bot, not the chat thread, as the primary object in the Desktop panel. 
 - I pin the bots I use every day into a grid; the rest stay in a short list.
 - I see at a glance whether a bot is idle, thinking, working, waiting, blocked, or done, and hover for the current action.
 - I delete a bot I no longer need, confirm once, and the Gateway agent is gone.
-- A morning briefing lands as a card in that bot's conversation; I can also open a routines-only filter when I only want those results.
+- A morning briefing lands as a card in the Briefings tab, and my chat with the bot stays free of it.
 - When a bot creates a routine, changes a setting, messages another bot, or finishes background work, I see a system event in the transcript.
 - I ask the Chief of Staff to coordinate a small group (up to six bots); replies show who spoke; each bot still has its own memory.
 - I glance at a bot computer status icon, pin a preview while I stay in chat, or take over full screen when the bot needs me.
@@ -47,7 +47,7 @@ Treat the bot, not the chat thread, as the primary object in the Desktop panel. 
 | One `agent:<id>:main` conversation; hide older Maru chats | Migrating or deleting old Gateway sessions automatically (open question) |
 | Roster sidebar (pin grid + unpinned list), status on avatar | Redesigning avatar art (stays [0010](0010-agent-appearance.md)) |
 | Bot delete with confirmation → Gateway agent removal | Soft-delete / archive of bots |
-| Routine result cards merged in Maru; Briefings → routines-only filter | Changing Gateway cron schema or announce targets |
+| Routine result cards in the Briefings tab, kept out of the bot conversation | Changing Gateway cron schema or announce targets |
 | System event rows in the transcript | A separate activity-only product surface for those events |
 | Bot-to-bot messages; groups of ≤6; Chief of Staff routing | Team shared bots for multiple humans ([0006](0006-maru-bots-and-skills.md) out of scope) |
 | Bot computer UI levels (status / preview / takeover) | Shipping FUTURE F2 dedicated VM as part of phase 4 |
@@ -92,10 +92,14 @@ Treat the bot, not the chat thread, as the primary object in the Desktop panel. 
 - On confirm: Gateway agent removal (`operator.admin` or the protocol equivalent). Local appearance overrides and pin state for that id are cleared.
 - Audit per [0003](0003-approvals-and-safety.md). Failure shows the Gateway reason; the bot stays.
 
-### Routines as cards; Briefings filter
+### Routines as cards; Briefings tab
 
-- When a routine for bot `id` finishes, Maru shows a result card in `agent:<id>:main` (time, routine name, Markdown body, or a quiet "Nothing new" line). Gateway cron jobs, schedules, and session keys for execution stay as in [0002](0002-routines-and-briefings.md); only the **presentation merge** is Maru-side.
-- Briefings is no longer a separate multi-session inbox metaphor. It is a **routines only** filter: same conversation model, routine cards (and quiet lines) without ordinary chat noise. Upcoming routines controls in the rail stay ([0002](0002-routines-and-briefings.md) #71 / #89).
+- When a routine for bot `id` finishes, Maru shows a result card (time, routine name, Markdown body, or a quiet "Nothing new" line) in that bot's **Briefings tab**. Gateway cron jobs, schedules, and session keys for execution stay as in [0002](0002-routines-and-briefings.md); only the presentation is Maru-side.
+- Routine sessions are every key `isBriefingSession` matches (`agent:<id>:briefing`, `agent:<id>:cron:…`). Maru reads all of a bot's routine sessions as one chat keyed `agent:<id>:briefing`: the Briefings tab opens that key, a notification for a routine reply opens it, and opening it marks every routine session of the bot read.
+- The bot conversation `agent:<id>:main` never shows routine cards, quiet lines, or routine output. Its unread badge leaves routine sessions out, and opening it does not mark them read. Routine unread counts only on the Briefings badge.
+- The Briefings tab has no composer. "Ask about this" on a card opens the bot conversation with the card quoted in its composer.
+- Phase 2 (#203) merged the cards into `agent:<id>:main` and made Briefings a filter on it. Owner feedback reversed that: briefing output in the main chat buried the conversation.
+- Upcoming routines controls in the rail stay ([0002](0002-routines-and-briefings.md) #71 / #89).
 
 ### System events
 
@@ -190,7 +194,7 @@ Docs PR (#192):
 Implementation phases (later):
 
 - Phase 1: opening any bot binds `agent:<id>:main`; New chat only inserts a divider; older Maru chat keys stay hidden; pin grid reflows with sidebar width; delete confirms and removes the Gateway agent (mock); appearance and pin state clear.
-- Phase 2: mock cron completion renders a card on `main`; routines-only filter hides non-routine rows; system event fixtures render and stay free of secrets.
+- Phase 2: a mock `agent:<id>:briefing` run renders a card in the Briefings tab and nothing on `main`; the Briefings tab hides non-routine rows; system event fixtures render and stay free of secrets.
 - Phase 3: group capped at 6; coordinator split; reply attribution; per-bot memory unchanged; inter-session fixtures for inbound/outbound `sessions_send` and group keys.
 - Phase 4: status → preview → takeover transitions; bot info shows account skills vs per-bot memory/routines/files; long-run fixture writes brief/decisions/results into the workspace.
 

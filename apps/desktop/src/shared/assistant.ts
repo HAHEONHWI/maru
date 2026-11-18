@@ -68,6 +68,11 @@ export function mainSessionKey(agentId: string): string {
   return `agent:${agentId}:main`
 }
 
+/** The Briefings tab of one bot: its routine runs (`:briefing` and `:cron:` sessions) read here. */
+export function briefingSessionKey(agentId: string): string {
+  return `agent:${agentId}:briefing`
+}
+
 /** Older Maru-minted chat keys (`agent:<id>:maru-…`); hidden from the roster UI. */
 export function isHistoricalMaruChat(sessionKey: string): boolean {
   return /^agent:[^:]+:maru-/.test(sessionKey)

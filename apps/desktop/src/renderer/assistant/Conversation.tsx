@@ -7,7 +7,12 @@ import {
   type ComponentProps,
   type DragEvent,
 } from 'react'
-import type { Agent, ConnectionState, Message } from '../../shared/assistant'
+import {
+  mainSessionKey,
+  type Agent,
+  type ConnectionState,
+  type Message,
+} from '../../shared/assistant'
 import type { SessionSettings } from '../../shared/session-settings'
 import { useResolvedAppearance } from './agentAppearance'
 import { AgentAvatar } from './Avatar'
@@ -231,7 +236,7 @@ export function Conversation({ onOpenConnection }: { onOpenConnection(): void })
   const openKey = openSessionKey(state)
   const running = selectActiveRun(state, openKey) !== null
   const runningSubagents = selectRunningSubagentCount(state, openKey)
-  const showComposer = view !== null
+  const showComposer = view !== null && !routinesOnly
   const connected = state.index.connection.kind === 'connected'
   const compose = state.compose?.sessionKey === openKey ? state.compose : null
   const messages = transcript?.status === 'ready' ? transcript.messages : null
@@ -311,14 +316,17 @@ export function Conversation({ onOpenConnection }: { onOpenConnection(): void })
       reactions: sessionReactions ?? {},
       reply(message) {
         const reply = replyRef(message, senderName(message))
-        store.dispatch({ type: 'compose', intent: { kind: 'reply', sessionKey: openKey, reply } })
+        // The Briefings tab has no composer; questions about a briefing go to the bot chat.
+        const sessionKey = routinesOnly && agentId ? mainSessionKey(agentId) : openKey
+        if (sessionKey !== openKey && agentId) store.dispatch({ type: 'select-agent', agentId })
+        store.dispatch({ type: 'compose', intent: { kind: 'reply', sessionKey, reply } })
         composer.current?.focus()
       },
       edit: startEdit,
       regenerate: (message) => void store.regenerate(message.id),
       react: (message, emoji) => void store.react(message.id, emoji),
     }
-  }, [openKey, agentName, targets, sessionReactions, store])
+  }, [openKey, routinesOnly, agentId, agentName, targets, sessionReactions, store])
 
   const editLast = () => {
     const message = messages?.find((candidate) => candidate.id === targets.editable)

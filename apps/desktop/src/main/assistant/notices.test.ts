@@ -325,12 +325,21 @@ describe('describeNotice', () => {
     expect(describeNotice(state, DESK, { kind: 'done', body: '\n  \n' })).toBeNull()
   })
 
-  it('opens a routine reply in its bot main chat, where its card shows', () => {
-    expect(describeNotice(state, BRIEFING, { kind: 'done', body: 'Morning' })).toMatchObject({
-      kind: 'reply',
-      title: 'Briefer',
-      sessionKey: 'agent:brief:main',
-    })
+  it('opens a routine reply in its bot Briefings tab, never the bot main chat', () => {
+    for (const key of [BRIEFING, 'agent:brief:briefing']) {
+      expect(describeNotice(state, key, { kind: 'done', body: 'Morning' })).toMatchObject({
+        kind: 'reply',
+        agentId: 'brief',
+        sessionKey: 'agent:brief:briefing',
+      })
+    }
+  })
+
+  it('has nothing to say for a NO_REPLY turn', () => {
+    expect(
+      describeNotice(state, 'agent:brief:briefing', { kind: 'done', body: 'NO_REPLY' }),
+    ).toBeNull()
+    expect(describeNotice(state, DESK, { kind: 'done', body: 'HEARTBEAT_OK' })).toBeNull()
   })
 
   it('reports a Worker under its parent bot and opens the parent chat', () => {
