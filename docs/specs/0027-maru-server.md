@@ -281,13 +281,17 @@ One WebSocket per client, JSON text frames, plus plain HTTP for bytes. Joined de
 - **Streaming.** `message.delta` events carry text for a message id that a later `message` event completes. A delta is never stored; a reconnecting client gets the text so far in the `turn` snapshot.
 - **Safe to send twice.** A method that changes something takes a client-made key; the server applies it once. A create method takes the new row's id from the client, so the app can draw the row at once and a Retry cannot create a second one (spec 0023).
 - **Version.** One integer, checked at connect. No capability negotiation.
+- **Frames and errors.** `params` is always an object, `{}` when a method takes none. A response has `result` or `error`, never both. Error codes: `bad_frame`, `unknown_method`, `invalid_params`, `version_mismatch`, `hello_required`, `unauthorized`, `revoked`, `not_found`, `conflict`, `confirmation_required`, `forbidden`, `no_key_source`, `unavailable`, `internal`. Every object is closed: a field the protocol does not name is refused. `packages/protocol` holds the types and the validators of every frame, method, and event, and both ends check with them.
+- **Connect.** The server's first frame is a `challenge` event with a nonce and its protocol version. The client answers with `hello`: its device id, its signature over the nonce, and `lastSeq`. `hello` returns the device id and `eventSeq`, the newest stored `seq`.
+- **Stored and passing events.** `challenge` and `message.delta` are never stored. Their frame carries the newest stored `seq` instead of a new one, and resume does not replay them.
+- **Names.** The idempotency field is `key`. A message's `seq` is its position in its conversation; a result that reports the server-wide `seq` calls it `eventSeq`. `bot.list` returns the bots and their conversations, with each conversation's `readSeq` and unread count, and a `conversation` event carries a conversation whose settings changed.
 - **Settings parity.** Every setting is one method in this table. The Settings screens and the `maru` commands in §2.1 are two callers of the same method, and a test fails when a settings method has no `maru` command. `config.json` holds only what the daemon needs before it can open the database (port, data directory).
 
 | Area | Methods | Events |
 | --- | --- | --- |
-| Connect | `hello` (protocol version, device signature, last `seq`) | `reset` |
+| Connect | `hello` (protocol version, device signature, last `seq`) | `challenge`, `reset` |
 | Bots | `bot.list / create / update / delete` (name, appearance, fallback chain, effort, permission mode, allowlist, device), `bot.files.list / read / write / delete` | `bot` |
-| Conversations | `conversation.read` (page by `seq`), `conversation.send`, `conversation.stop`, `conversation.retry`, `conversation.edit`, `conversation.settings` (model, effort, permission), `conversation.markRead`, `message.react`, `group.create / update / delete` | `message`, `message.delta`, `turn`, `read`, `reaction` |
+| Conversations | `conversation.read` (page by `seq`), `conversation.send`, `conversation.stop`, `conversation.retry`, `conversation.edit`, `conversation.settings` (model, effort, permission), `conversation.markRead`, `message.react`, `group.create / update / delete` | `conversation`, `message`, `message.delta`, `turn`, `read`, `reaction` |
 | Workers | `worker.list / start / steer / stop / rerun / dismiss` | `worker` |
 | Routines | `routine.list / create / update / delete / run` | `routine`, `routine.run` |
 | Approvals | `approval.list / resolve` | `approval` |

@@ -1,0 +1,281 @@
+import type { EventData, EventName } from "../events.js";
+import type { MethodName, Params, Result } from "../methods.js";
+import type { Account, Approval, Bot, Conversation, Device, Message, ModelList, Settings, Turn } from "../model.js";
+
+const at = "2026-01-02T03:04:05.000Z";
+
+export const sampleBot: Bot = {
+  id: "bot-test",
+  name: "Test Bot",
+  appearance: { emoji: "🤖", color: "#336699", role: "Helper" },
+  orchestrator: true,
+  chain: [
+    { account: "acct-key", model: "model-a" },
+    { account: "acct-sub", model: "model-b" },
+  ],
+  effort: "high",
+  permission: null,
+  allowlist: ["npm test"],
+  device: null,
+  createdAt: at,
+};
+
+export const sampleConversation: Conversation = {
+  id: "conv-main",
+  bot: "bot-test",
+  kind: "main",
+  title: null,
+  model: { account: "acct-key", model: "model-a" },
+  effort: null,
+  permission: "guarded",
+  lastSeq: 12,
+  readSeq: 10,
+  unread: 1,
+};
+
+const messageBase = { conversation: "conv-main", turn: "turn-1", createdAt: at, replaced: false };
+
+export const sampleMessages: readonly Message[] = [
+  {
+    ...messageBase,
+    kind: "user",
+    id: "msg-user",
+    seq: 1,
+    text: "Hello",
+    attachments: [{ media: "media-1", name: "note.txt", type: "text/plain", size: 5 }],
+  },
+  { ...messageBase, kind: "assistant", id: "msg-reply", seq: 2, text: "Hi", post: "reply", attachments: [], model: null },
+  {
+    ...messageBase,
+    kind: "step",
+    id: "msg-step",
+    seq: 3,
+    tool: "shell",
+    status: "done",
+    summary: "ran tests",
+    narration: "Running the tests first.",
+  },
+  { ...messageBase, kind: "event", id: "msg-event", seq: 4, type: "model-switched", text: "Switched to model-b" },
+  { ...messageBase, kind: "card", id: "msg-card", seq: 5, turn: null, text: "Morning card", routine: "routine-1" },
+];
+
+export const sampleTurn: Turn = {
+  id: "turn-1",
+  conversation: "conv-main",
+  trigger: "user",
+  state: "running",
+  status: "Retrying 2/3",
+  attempts: [
+    { account: "acct-key", accountLabel: "Test key", model: "model-a", outcome: "failed", error: "overloaded" },
+  ],
+  partial: { message: "msg-reply", text: "Hi" },
+  startedAt: at,
+  endedAt: null,
+};
+
+export const sampleApproval: Approval = {
+  id: "appr-1",
+  bot: "bot-test",
+  conversation: "conv-main",
+  tool: "shell",
+  summary: "Delete a file outside the bot folder",
+  detail: "rm /tmp/example.txt",
+  expiresAt: at,
+  state: "pending",
+  decidedBy: null,
+  decidedAt: null,
+};
+
+export const sampleAccounts: readonly Account[] = [
+  {
+    kind: "api-key",
+    id: "acct-key",
+    label: "Test key",
+    provider: "openai-compatible",
+    baseUrl: "https://llm.example.com/v1",
+    status: "ok",
+    skipUntil: null,
+    error: null,
+  },
+  {
+    kind: "subscription",
+    id: "acct-sub",
+    label: "Test subscription",
+    engine: "claude",
+    status: "needs-sign-in",
+    skipUntil: null,
+    error: "sign-in expired",
+  },
+];
+
+const modelListBase = {
+  account: "acct-key",
+  models: [{ id: "model-a", label: "Model A", efforts: ["low", "high"], contextWindow: 200_000, images: true }],
+  builtIn: false,
+  fetchedAt: at,
+};
+
+export const sampleModelLists: readonly ModelList[] = [
+  { ...modelListBase, state: "fresh" },
+  { ...modelListBase, state: "refreshing" },
+  { ...modelListBase, state: "stale", reason: "refresh timed out" },
+  { ...modelListBase, state: "failed", models: [], fetchedAt: null, error: "401 key rejected" },
+];
+
+export const sampleSettings: Settings = { permission: "guarded", effort: null, device: null, folder: "/srv/work" };
+
+export const sampleDevice: Device = {
+  id: "dev-1",
+  name: "test-box",
+  kind: "client",
+  pairedAt: at,
+  lastSeenAt: null,
+  revoked: false,
+};
+
+type MethodSamples = {
+  readonly [M in MethodName]: { readonly params: readonly Params<M>[]; readonly result: readonly Result<M>[] };
+};
+
+/** One valid example per method shape; the type makes a missing method a compile error. */
+export const METHOD_SAMPLES: MethodSamples = {
+  hello: {
+    params: [
+      { protocol: 1, device: "dev-1", signature: "c2lnbmF0dXJl", lastSeq: 41 },
+      { protocol: 1, device: "dev-1", signature: "c2lnbmF0dXJl", lastSeq: null },
+    ],
+    result: [{ device: "dev-1", eventSeq: 42 }],
+  },
+  "bot.list": { params: [{}], result: [{ bots: [sampleBot], conversations: [sampleConversation] }] },
+  "bot.create": {
+    params: [
+      { id: "bot-new", name: "New Bot" },
+      {
+        id: "bot-new",
+        name: "New Bot",
+        appearance: { color: "#000000" },
+        chain: [{ account: "acct-key", model: "model-a" }],
+        permission: "full",
+        confirm: "full-access",
+      },
+    ],
+    result: [sampleBot],
+  },
+  "bot.update": {
+    params: [{ id: "bot-test", key: "k-1", name: "Renamed", effort: null, allowlist: [], device: "dev-1" }],
+    result: [sampleBot],
+  },
+  "bot.delete": { params: [{ id: "bot-test", key: "k-2" }], result: [{}] },
+  "bot.files.list": {
+    params: [{ bot: "bot-test" }, { bot: "bot-test", dir: "memory" }],
+    result: [{ files: [{ path: "memory/facts.md", size: 10, modifiedAt: at }] }],
+  },
+  "bot.files.read": {
+    params: [{ bot: "bot-test", path: "instructions.md" }],
+    result: [{ path: "instructions.md", text: "Be brief.", modifiedAt: at }],
+  },
+  "bot.files.write": {
+    params: [{ bot: "bot-test", path: "instructions.md", text: "Be kind.", key: "k-3", baseModifiedAt: at }],
+    result: [{ path: "instructions.md", size: 8, modifiedAt: at }],
+  },
+  "bot.files.delete": { params: [{ bot: "bot-test", path: "old.md", key: "k-4" }], result: [{}] },
+  "conversation.read": {
+    params: [{ conversation: "conv-main" }, { conversation: "conv-main", before: 40, limit: 50 }],
+    result: [{ eventSeq: 42, messages: sampleMessages, turns: [sampleTurn], more: true }],
+  },
+  "conversation.send": {
+    params: [
+      { conversation: "conv-main", id: "msg-new", text: "Hi" },
+      {
+        conversation: "conv-main",
+        id: "msg-new",
+        text: "",
+        attachments: [{ media: "media-1", name: "a.png", type: "image/png", size: 1 }],
+      },
+    ],
+    result: [{ message: "msg-new", turn: "turn-2" }],
+  },
+  "conversation.stop": { params: [{ conversation: "conv-main", key: "k-5" }], result: [{}] },
+  "conversation.retry": {
+    params: [{ conversation: "conv-main", turn: "turn-1", key: "k-6" }],
+    result: [{ turn: "turn-3" }],
+  },
+  "conversation.edit": {
+    params: [{ conversation: "conv-main", message: "msg-user", text: "Hello again", key: "k-7" }],
+    result: [{ turn: "turn-4" }],
+  },
+  "conversation.settings": {
+    params: [
+      { conversation: "conv-main", key: "k-8", model: { account: "acct-key", model: "model-a" } },
+      { conversation: "conv-main", key: "k-9", model: null, effort: "low", permission: "full", confirm: "full-access" },
+    ],
+    result: [sampleConversation],
+  },
+  "conversation.markRead": { params: [{ conversation: "conv-main", seq: 12 }], result: [{ readSeq: 12, unread: 0 }] },
+  "message.react": {
+    params: [{ message: "msg-reply", emoji: "👍", key: "k-10" }, { message: "msg-reply", emoji: "👍", key: "k-11", remove: true }],
+    result: [{}],
+  },
+  "approval.list": { params: [{}], result: [{ approvals: [sampleApproval] }] },
+  "approval.resolve": {
+    params: [{ id: "appr-1", decision: "allow-once", key: "k-12" }],
+    result: [{ ...sampleApproval, state: "allowed", decidedBy: "dev-1", decidedAt: at }],
+  },
+  "account.list": { params: [{}], result: [{ accounts: sampleAccounts }] },
+  "account.add": {
+    params: [
+      { kind: "api-key", id: "acct-key", label: "Test key", provider: "anthropic", apiKey: "test-not-a-key" },
+      {
+        kind: "api-key",
+        id: "acct-compat",
+        label: "Compat",
+        provider: "openai-compatible",
+        apiKey: "test-not-a-key",
+        baseUrl: "https://llm.example.com/v1",
+      },
+      { kind: "subscription", id: "acct-sub", label: "Test subscription", engine: "codex" },
+    ],
+    result: sampleAccounts,
+  },
+  "account.remove": { params: [{ id: "acct-key", key: "k-13" }], result: [{}] },
+  "account.test": {
+    params: [{ id: "acct-key" }],
+    result: [{ outcome: "ok" }, { outcome: "failed", error: "401 key rejected" }],
+  },
+  "model.list": { params: [{}, { account: "acct-key" }], result: [{ accounts: sampleModelLists }] },
+  "model.refresh": { params: [{ key: "k-14" }, { key: "k-15", account: "acct-key" }], result: [{}] },
+  "settings.get": { params: [{}], result: [sampleSettings] },
+  "settings.update": {
+    params: [{ key: "k-16", effort: "high" }, { key: "k-17", permission: "full", confirm: "full-access", folder: null }],
+    result: [sampleSettings],
+  },
+  "device.list": { params: [{}], result: [{ devices: [sampleDevice] }] },
+  "device.add": {
+    params: [{ name: "test-box", kind: "client", key: "k-18" }],
+    result: [{ code: "ABC-123", expiresAt: at }],
+  },
+  "device.revoke": { params: [{ id: "dev-1", key: "k-19" }], result: [{}] },
+};
+
+type EventSamples = { readonly [E in EventName]: readonly EventData<E>[] };
+
+export const EVENT_SAMPLES: EventSamples = {
+  challenge: [{ nonce: "bm9uY2U", protocol: 1 }],
+  reset: [{}],
+  bot: [{ change: "upsert", bot: sampleBot }, { change: "delete", id: "bot-test" }],
+  conversation: [sampleConversation],
+  message: sampleMessages,
+  "message.delta": [{ conversation: "conv-main", turn: "turn-1", message: "msg-reply", text: " there" }],
+  turn: [sampleTurn, { ...sampleTurn, state: "done", status: null, partial: null, endedAt: at }],
+  read: [{ conversation: "conv-main", readSeq: 12, unread: 0 }],
+  reaction: [
+    { message: "msg-reply", conversation: "conv-main", bot: null, emoji: "👍", removed: false },
+    { message: "msg-user", conversation: "conv-main", bot: "bot-test", emoji: "✅", removed: true },
+  ],
+  approval: [sampleApproval],
+  account: [{ change: "upsert", account: sampleAccounts[0] as Account }, { change: "delete", id: "acct-key" }],
+  model: sampleModelLists,
+  settings: [sampleSettings],
+  device: [sampleDevice],
+  notice: [{ kind: "reply", bot: "bot-test", conversation: "conv-main", seq: 2, title: "Test Bot", text: "Hi" }],
+};

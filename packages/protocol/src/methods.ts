@@ -1,0 +1,225 @@
+import {
+  account,
+  AGENT_ENGINES,
+  allowlist,
+  appearance,
+  approval,
+  attachment,
+  base64url,
+  bot,
+  botFile,
+  chain,
+  chainEntry,
+  conversation,
+  count,
+  device,
+  effort,
+  emoji,
+  filePath,
+  fullAccessConfirmation,
+  HTTP_PROVIDERS,
+  id,
+  idempotencyKey as key,
+  label,
+  message,
+  modelList,
+  permissionMode,
+  seq,
+  settings,
+  text,
+  timestamp,
+  turn,
+  url,
+} from "./model.js";
+import { array, boolean, integer, nullable, object, oneOf, string, tagged, type Infer, type Schema } from "./schema.js";
+
+const empty = object({});
+
+const botSettings = {
+  appearance,
+  chain,
+  effort: nullable(effort),
+  permission: nullable(permissionMode),
+  confirm: fullAccessConfirmation,
+  allowlist,
+  device: nullable(id),
+};
+
+/**
+ * Every method phases 0 and 1 of spec 0027 use, with its params and result.
+ * A method that changes something takes a client-made `key`, or the new row's
+ * `id` when it creates one, so a resend is applied once.
+ */
+export const METHODS = {
+  hello: {
+    params: object({ protocol: integer({ min: 1 }), device: id, signature: base64url, lastSeq: nullable(seq) }),
+    result: object({ device: id, eventSeq: seq }),
+  },
+
+  "bot.list": {
+    params: empty,
+    result: object({ bots: array(bot), conversations: array(conversation) }),
+  },
+  "bot.create": {
+    params: object({ id, name: label }, botSettings),
+    result: bot,
+  },
+  "bot.update": {
+    params: object({ id, key }, { name: label, ...botSettings }),
+    result: bot,
+  },
+  "bot.delete": {
+    params: object({ id, key }),
+    result: empty,
+  },
+  "bot.files.list": {
+    params: object({ bot: id }, { dir: filePath }),
+    result: object({ files: array(botFile) }),
+  },
+  "bot.files.read": {
+    params: object({ bot: id, path: filePath }),
+    result: object({ path: filePath, text, modifiedAt: timestamp }),
+  },
+  "bot.files.write": {
+    params: object({ bot: id, path: filePath, text, key }, { baseModifiedAt: timestamp }),
+    result: botFile,
+  },
+  "bot.files.delete": {
+    params: object({ bot: id, path: filePath, key }),
+    result: empty,
+  },
+
+  "conversation.read": {
+    params: object({ conversation: id }, { before: seq, limit: integer({ min: 1, max: 500 }) }),
+    result: object({ eventSeq: seq, messages: array(message), turns: array(turn), more: boolean }),
+  },
+  "conversation.send": {
+    params: object({ conversation: id, id, text }, { attachments: array(attachment, { max: 20 }) }),
+    result: object({ message: id, turn: id }),
+  },
+  "conversation.stop": {
+    params: object({ conversation: id, key }),
+    result: empty,
+  },
+  "conversation.retry": {
+    params: object({ conversation: id, turn: id, key }),
+    result: object({ turn: id }),
+  },
+  "conversation.edit": {
+    params: object({ conversation: id, message: id, text, key }),
+    result: object({ turn: id }),
+  },
+  "conversation.settings": {
+    params: object(
+      { conversation: id, key },
+      {
+        model: nullable(chainEntry),
+        effort: nullable(effort),
+        permission: nullable(permissionMode),
+        confirm: fullAccessConfirmation,
+      },
+    ),
+    result: conversation,
+  },
+  "conversation.markRead": {
+    params: object({ conversation: id, seq }),
+    result: object({ readSeq: seq, unread: count }),
+  },
+  "message.react": {
+    params: object({ message: id, emoji, key }, { remove: boolean }),
+    result: empty,
+  },
+
+  "approval.list": {
+    params: empty,
+    result: object({ approvals: array(approval) }),
+  },
+  "approval.resolve": {
+    params: object({ id, decision: oneOf(["allow-once", "deny"]), key }),
+    result: approval,
+  },
+
+  "account.list": {
+    params: empty,
+    result: object({ accounts: array(account) }),
+  },
+  "account.add": {
+    params: tagged("kind", {
+      "api-key": object(
+        { id, label, provider: oneOf(HTTP_PROVIDERS), apiKey: string({ min: 1, max: 4096 }) },
+        { baseUrl: url },
+      ),
+      subscription: object({ id, label, engine: oneOf(AGENT_ENGINES) }),
+    }),
+    result: account,
+  },
+  "account.remove": {
+    params: object({ id, key }),
+    result: empty,
+  },
+  "account.test": {
+    params: object({ id }),
+    result: tagged("outcome", {
+      ok: object({}),
+      failed: object({ error: text }),
+    }),
+  },
+
+  "model.list": {
+    params: object({}, { account: id }),
+    result: object({ accounts: array(modelList) }),
+  },
+  "model.refresh": {
+    params: object({ key }, { account: id }),
+    result: empty,
+  },
+
+  "settings.get": {
+    params: empty,
+    result: settings,
+  },
+  "settings.update": {
+    params: object(
+      { key },
+      {
+        permission: permissionMode,
+        effort: nullable(effort),
+        device: nullable(id),
+        folder: nullable(filePath),
+        confirm: fullAccessConfirmation,
+      },
+    ),
+    result: settings,
+  },
+
+  "device.list": {
+    params: empty,
+    result: object({ devices: array(device) }),
+  },
+  "device.add": {
+    params: object({ name: label, kind: oneOf(["joined", "client"]), key }),
+    result: object({ code: string({ min: 6, max: 64 }), expiresAt: timestamp }),
+  },
+  "device.revoke": {
+    params: object({ id, key }),
+    result: empty,
+  },
+} as const satisfies Record<string, { readonly params: Schema<unknown>; readonly result: Schema<unknown> }>;
+
+export type Methods = typeof METHODS;
+export type MethodName = keyof Methods;
+export type Params<M extends MethodName> = Infer<Methods[M]["params"]>;
+export type Result<M extends MethodName> = Infer<Methods[M]["result"]>;
+
+export const METHOD_NAMES = Object.keys(METHODS) as MethodName[];
+
+export function isMethodName(value: unknown): value is MethodName {
+  return typeof value === "string" && Object.hasOwn(METHODS, value);
+}
+
+/** `POST /pair`: a one-time code from `device.add` and the device's Ed25519 public key. */
+export const pairRequest = object({ code: string({ min: 6, max: 64 }), publicKey: base64url, name: label });
+export type PairRequest = Infer<typeof pairRequest>;
+
+export const pairResponse = object({ device: id });
+export type PairResponse = Infer<typeof pairResponse>;
