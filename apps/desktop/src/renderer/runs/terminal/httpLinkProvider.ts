@@ -191,7 +191,8 @@ export function installTerminalHttpLinks(
   const element = host.element
   if (!element) return () => undefined
 
-  const onModifierEvent = (event: KeyboardEvent | MouseEvent) => setHeld(linkModifierHeld(event, mac))
+  const onModifierEvent = (event: KeyboardEvent | MouseEvent) =>
+    setHeld(linkModifierHeld(event, mac))
   const onMove = (event: MouseEvent) => {
     lastMove = event
     onModifierEvent(event)
