@@ -4896,29 +4896,13 @@ html[data-accent-ink='dark'] .send-button:not([data-variant='stop']):not(:disabl
 /* Workers — inline rows + Aside-like pane (spec 0021) */
 .conversation[data-worker-pane='open'] {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(280px, 38%);
+  grid-template-columns: minmax(0, 1fr) var(--worker-pane-width);
 }
 .conversation-main {
   display: flex;
   flex-direction: column;
   min-width: 0;
   min-height: 0;
-}
-.worker-rows {
-  margin: 0 var(--space-4) var(--space-2);
-  padding: 0;
-}
-.worker-row-trigger {
-  width: 100%;
-  text-align: left;
-}
-.worker-row-trigger[data-selected='true'] {
-  background: var(--selected);
-}
-.worker-row-progress {
-  margin-left: auto;
-  color: var(--text-muted);
-  font-size: var(--font-size-sm);
 }
 .worker-pane {
   display: flex;
@@ -4948,9 +4932,6 @@ html[data-accent-ink='dark'] .send-button:not([data-variant='stop']):not(:disabl
   font-weight: 600;
 }
 .worker-pane-meta,
-.worker-pane-progress,
-.worker-pane-log,
-.worker-pane-notice,
 .worker-pane-error {
   margin: var(--space-2) 0 0;
   color: var(--text-muted);
@@ -4964,13 +4945,6 @@ html[data-accent-ink='dark'] .send-button:not([data-variant='stop']):not(:disabl
   overflow: auto;
   padding: var(--space-4);
 }
-.worker-pane-controls {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-3);
-  padding: var(--space-4);
-  border-top: 1px solid var(--border);
-}
 .worker-pane-steer {
   display: flex;
   gap: var(--space-2);
@@ -4978,11 +4952,6 @@ html[data-accent-ink='dark'] .send-button:not([data-variant='stop']):not(:disabl
 .worker-pane-steer input {
   flex: 1;
   min-width: 0;
-}
-.worker-pane-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-2);
 }
 
 .setup-check {

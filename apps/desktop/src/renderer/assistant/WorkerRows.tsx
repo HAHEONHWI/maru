@@ -1,48 +1,109 @@
 import type { WorkerView } from '@chaeyn/maru-jobs'
-import { formatDuration } from './format'
+import { botComputerStore, focusedWorkerId, useBotComputerStore } from './botComputerModel'
+import { useAssistantState, useNow } from './context'
+import { formatAgo } from './format'
 import { Icon } from './icons'
-import { liveJobCards } from './jobEvents'
+import { SubagentDot } from './Subagents'
+import {
+  isLiveWorker,
+  workerEngineLabel,
+  workerGroupLabel,
+  workerResultLine,
+  workerSessionKey,
+} from './workerView'
+import './workers.css'
 
-function workerLine(worker: WorkerView, now: number): string {
-  const elapsed = formatDuration(Math.max(0, now - Date.parse(worker.startedAt)))
-  const engine = worker.kind
-  const status = worker.stale ? 'stale' : worker.status
-  return `Worker · ${engine} · ${worker.title} · ${status} ${elapsed}`
+/** The model of a Worker that runs as a Gateway subagent, from the subagent the assistant tracks. */
+function useWorkerModel(worker: WorkerView): string | null {
+  const state = useAssistantState()
+  const key = workerSessionKey(worker)
+  return key ? (state.subagents[key]?.model ?? null) : null
 }
 
-/** Inline Worker rows in the conversation (tool/command-step family). */
-export function WorkerRows({
-  workers,
+export function WorkerDot({ worker }: { worker: WorkerView }) {
+  return <SubagentDot sessionKey={workerSessionKey(worker) ?? worker.id} />
+}
+
+function WorkerRow({
+  worker,
   now,
-  selectedId,
+  selected,
   onSelect,
 }: {
-  workers: readonly WorkerView[]
+  worker: WorkerView
   now: number
-  selectedId: string | null
-  onSelect(workerId: string): void
+  selected: boolean
+  onSelect(): void
 }) {
-  const live = liveJobCards(workers)
-  if (live.length === 0) return null
+  const engine = workerEngineLabel(worker, useWorkerModel(worker))
+  const when = formatAgo(Date.parse(worker.updatedAt), now)
   return (
-    <ul className="worker-rows step-list" aria-label="Workers">
-      {live.map((worker) => (
-        <li key={worker.id} className="step worker-row" data-status={worker.status}>
-          <button
-            type="button"
-            className="step-row worker-row-trigger"
-            data-selected={selectedId === worker.id || undefined}
-            onClick={() => onSelect(worker.id)}
-          >
-            <Icon name="subagents" size={14} />
-            <span className="step-title">{workerLine(worker, now)}</span>
-            {worker.progress ? (
-              <span className="worker-row-progress">{worker.progress}</span>
-            ) : null}
-            <Icon name="chevronRight" size={12} />
-          </button>
-        </li>
+    <li>
+      <button
+        type="button"
+        className="worker-row"
+        data-live={isLiveWorker(worker) || undefined}
+        aria-current={selected || undefined}
+        onClick={onSelect}
+      >
+        <WorkerDot worker={worker} />
+        <span className="worker-row-text">
+          <span className="worker-row-title">{worker.title}</span>
+          <span className="worker-row-result">{workerResultLine(worker)}</span>
+        </span>
+        <span className="worker-row-meta">
+          {engine} · {when}
+        </span>
+      </button>
+    </li>
+  )
+}
+
+/** One compact row per Worker; a row opens that Worker in the bot's Workers pane. */
+export function WorkerList({
+  agentId,
+  workers,
+  label,
+}: {
+  agentId: string
+  workers: readonly WorkerView[]
+  label: string
+}) {
+  const now = useNow(true, 30_000)
+  const { view } = useBotComputerStore()
+  const selectedId = view?.agentId === agentId ? focusedWorkerId(view) : null
+  return (
+    <ul className="worker-list" aria-label={label}>
+      {workers.map((worker) => (
+        <WorkerRow
+          key={worker.id}
+          worker={worker}
+          now={now}
+          selected={worker.id === selectedId}
+          onSelect={() =>
+            botComputerStore.open(agentId, 'preview', { kind: 'worker', workerId: worker.id })
+          }
+        />
       ))}
     </ul>
+  )
+}
+
+/** "Running 2 Workers" / "Ran 3 Workers" under the bot's reply in the turn that started them. */
+export function WorkerGroup({
+  agentId,
+  workers,
+}: {
+  agentId: string
+  workers: readonly WorkerView[]
+}) {
+  return (
+    <section className="worker-group">
+      <p className="worker-group-title">
+        <Icon name="subagents" size={14} />
+        {workerGroupLabel(workers)}
+      </p>
+      <WorkerList agentId={agentId} workers={workers} label="Workers" />
+    </section>
   )
 }

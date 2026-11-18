@@ -1,0 +1,401 @@
+// @vitest-environment jsdom
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import type { WorkerView } from '@chaeyn/maru-jobs'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import type { AssistantApi, AssistantIndex, Message, Subagent } from '../../shared/assistant'
+import type { WorkersApi, WorkersListInput, WorkersSnapshot } from '../../shared/jobs'
+import { AssistantApp } from './AssistantPanel'
+import { botComputerStore } from './botComputerModel'
+
+afterEach(() => {
+  cleanup()
+  botComputerStore.reset()
+})
+
+const now = Date.now()
+const iso = (msAgo: number) => new Date(now - msAgo).toISOString()
+const CHIEF = 'agent:chief:main'
+const WRITER = 'agent:writer:main'
+const RESEARCH = 'agent:chief:subagent:research'
+
+const agent = (id: string, name: string, isDefault: boolean) => ({
+  id,
+  name,
+  emoji: null,
+  title: null,
+  isDefault,
+  status: 'idle' as const,
+  unread: 0,
+  activity: null,
+})
+
+const session = (key: string, agentId: string, title: string) => ({
+  key,
+  agentId,
+  title,
+  preview: '',
+  updatedAt: now,
+  unread: false,
+  running: false,
+  briefing: false,
+})
+
+const index: AssistantIndex = {
+  connection: { kind: 'connected', serverVersion: 'test', scopes: [], methods: [] },
+  agents: [agent('chief', 'Chief', true), agent('writer', 'Writer', false)],
+  sessions: [session(CHIEF, 'chief', 'Chief desk'), session(WRITER, 'writer', 'Writer desk')],
+  routines: [],
+}
+
+const message = (id: string, role: Message['role'], text: string, msAgo: number): Message => ({
+  id,
+  role,
+  text,
+  timestamp: now - msAgo,
+  attachments: [],
+  error: false,
+  tool: null,
+})
+
+const research: Subagent = {
+  sessionKey: RESEARCH,
+  parentSessionKey: CHIEF,
+  label: 'Research',
+  model: 'Opus 5.5',
+  activity: null,
+  state: 'done',
+  startedAt: now - 50_000,
+  endedAt: now - 40_000,
+}
+
+const worker = (id: string, fields: Partial<WorkerView>): WorkerView => ({
+  version: 1,
+  id,
+  title: id,
+  kind: 'local-agent',
+  where: { kind: 'gateway', label: 'gateway host' },
+  status: 'running',
+  startedAt: iso(55_000),
+  updatedAt: iso(1_000),
+  source: 'record',
+  stale: false,
+  capabilities: [],
+  ...fields,
+})
+
+const fixWorker = worker('fix', {
+  title: 'Fix login test',
+  agentId: 'chief',
+  instruction: 'Fix the flaky login test.',
+  engine: 'claude',
+  output: 'ready\nall 12 tests pass',
+  capabilities: ['steer', 'stop', 'takeControl', 'release'],
+  attach: { kind: 'tmux', target: 'maru-jobs:fix' },
+  control: { kind: 'file', path: 'work/jobs/fix.control.json' },
+})
+
+const researchWorker = worker('subagent:research', {
+  title: 'Research',
+  kind: 'subagent',
+  agentId: 'chief',
+  status: 'done',
+  source: 'subagent',
+  capabilities: ['steer'],
+  control: { kind: 'session', sessionKey: RESEARCH },
+})
+
+const heartbeat = worker('cron:heartbeat:1', {
+  title: 'heartbeat-chief',
+  kind: 'cron',
+  agentId: 'chief',
+  status: 'cancelled',
+  source: 'cron',
+})
+
+const draftWorker = worker('draft', {
+  title: 'Draft outline',
+  agentId: 'writer',
+  status: 'done',
+  progress: 'Outline saved',
+})
+
+function stubApi() {
+  return {
+    snapshot: vi.fn(async () => ({ index, runs: [], subagents: [research] })),
+    openSession: vi.fn(async (key: string | null) =>
+      key === WRITER
+        ? [message('w1', 'user', 'Outline the essay.', 70_000)]
+        : [
+            message('c1', 'user', 'Fix the login test and research it.', 60_000),
+            message('c2', 'assistant', 'On it with two Workers.', 58_000),
+          ],
+    ),
+    readSession: vi.fn(async (key: string) =>
+      key === RESEARCH
+        ? [
+            message('r1', 'user', 'Find three sources.', 50_000),
+            message('r2', 'assistant', 'Here are three sources.', 41_000),
+          ]
+        : [],
+    ),
+    send: vi.fn(async () => ({ ok: true as const, runId: 'run-2' })),
+    abort: vi.fn(async () => undefined),
+    controls: vi.fn(() => new Promise<never>(() => undefined)),
+    patchSession: vi.fn(async () => ({ ok: false as const, error: 'unused' })),
+    react: vi.fn(async () => ({ ok: true as const, reactions: [] })),
+    listReactions: vi.fn(async () => ({})),
+    setRoutineEnabled: vi.fn(async () => ({ ok: true as const })),
+    updateRoutineSchedule: vi.fn(async () => ({ ok: true as const })),
+    runRoutine: vi.fn(async () => ({ ok: true as const })),
+    deleteAgent: vi.fn(async () => ({ ok: false as const, error: 'unavailable' })),
+    createGroupSession: vi.fn(async (input) => ({
+      ok: true as const,
+      sessionKey: input.sessionKey,
+    })),
+    deleteGroupSession: vi.fn(async () => ({ ok: true as const })),
+    setSessionLabel: vi.fn(async () => ({ ok: true as const })),
+    agentToAgentPolicy: vi.fn(async () => ({
+      ok: true as const,
+      policy: { enabled: true, allow: null, canPatch: true },
+    })),
+    enableAgentToAgent: vi.fn(async () => ({ ok: true as const })),
+    openRoutineSession: vi.fn(async () => ({ ok: false as const, error: 'No session yet' })),
+    requestScopeUpgrade: vi.fn(async () => undefined),
+    subscribe: vi.fn(() => () => undefined),
+  } satisfies AssistantApi
+}
+
+/** Main's Workers IPC as the renderer sees it: one snapshot per bot, one watch per subscriber. */
+function fakeWorkers(byAgent: Record<string, WorkerView[]>) {
+  const snapshot = (input: WorkersListInput): WorkersSnapshot => {
+    const workers = byAgent[input.agentId] ?? []
+    return {
+      agentId: input.agentId,
+      sessionKey: input.sessionKey ?? null,
+      workers,
+      jobs: workers,
+      gaps: [],
+      fetchedAt: now,
+    }
+  }
+  const watches: {
+    input: WorkersListInput
+    callback: (snap: WorkersSnapshot) => void
+    open: boolean
+  }[] = []
+  const ok = { ok: true as const }
+  const api = {
+    list: vi.fn(async (input: WorkersListInput) => snapshot(input)),
+    watch: vi.fn((input: WorkersListInput, callback: (snap: WorkersSnapshot) => void) => {
+      const watch = { input, callback, open: true }
+      watches.push(watch)
+      callback(snapshot(input))
+      return () => {
+        watch.open = false
+      }
+    }),
+    dismiss: vi.fn(async () => ok),
+    steer: vi.fn(async () => ok),
+    stop: vi.fn(async () => ok),
+    takeControl: vi.fn(async () => ({
+      ok: true as const,
+      attach: { kind: 'tmux' as const, target: 'maru-jobs:fix' },
+      where: { kind: 'gateway' as const, label: 'gateway host' },
+    })),
+    release: vi.fn(async () => ok),
+  } satisfies WorkersApi
+  const update = (agentId: string, workers: WorkerView[]) => {
+    byAgent[agentId] = workers
+    for (const watch of watches.filter((w) => w.open && w.input.agentId === agentId)) {
+      act(() => watch.callback(snapshot(watch.input)))
+    }
+  }
+  return { api, watches, update, snapshot }
+}
+
+async function renderApp() {
+  const workers = fakeWorkers({
+    chief: [fixWorker, researchWorker, heartbeat],
+    writer: [draftWorker],
+  })
+  const api = stubApi()
+  render(
+    <AssistantApp
+      api={api}
+      platform="linux"
+      versions={null}
+      hasApprovals={false}
+      connection={null}
+      workers={workers.api}
+    />,
+  )
+  const conversation = await screen.findByRole('log', { name: 'Conversation' })
+  await within(conversation).findByText('On it with two Workers.')
+  return { api, workers, conversation }
+}
+
+const pane = () => screen.getByRole('complementary', { name: 'Workers' })
+
+/** Text outside the roster, whose subtitles name each bot's own Workers. */
+const outsideRoster = (text: string) =>
+  screen.queryAllByText(text).filter((element) => !element.closest('.sidebar'))
+
+async function openWorker(conversation: HTMLElement, title: RegExp) {
+  fireEvent.click(within(conversation).getByRole('button', { name: title }))
+  return pane()
+}
+
+describe('Workers in the chat', () => {
+  it("groups the bot's Workers under its reply, finished ones too, routines left out", async () => {
+    const { conversation, workers } = await renderApp()
+    expect(within(conversation).getByText('Running 1 of 2 Workers')).toBeTruthy()
+    const rows = within(within(conversation).getByRole('list', { name: 'Workers' })).getAllByRole(
+      'button',
+    )
+    expect(rows.map((row) => row.textContent)).toEqual([
+      'Fix login testall 12 tests passClaude Code · just now',
+      'ResearchDoneSubagent · Opus 5.5 · just now',
+    ])
+    expect(within(conversation).queryByText('heartbeat-chief')).toBeNull()
+
+    workers.update('chief', [{ ...fixWorker, status: 'done' }, researchWorker, heartbeat])
+    expect(within(conversation).getByText('Ran 2 Workers')).toBeTruthy()
+  })
+})
+
+describe('Workers pane', () => {
+  it("opens a Worker's own conversation and goes back to the bot's Workers", async () => {
+    const { conversation } = await renderApp()
+    const opened = await openWorker(conversation, /Fix login test/)
+
+    expect(within(opened).getByRole('heading', { name: 'Fix login test' })).toBeTruthy()
+    const log = within(opened).getByRole('log', { name: 'Fix login test conversation' })
+    expect(within(log).getByText('Fix the flaky login test.')).toBeTruthy()
+    expect(within(log).getByText(/^Working for /)).toBeTruthy()
+    expect(within(log).getByText(/all 12 tests pass/)).toBeTruthy()
+
+    fireEvent.click(within(opened).getByRole('button', { name: 'Back to Workers' }))
+    expect(within(pane()).getByRole('heading', { name: 'Workers' })).toBeTruthy()
+    const list = within(pane()).getByRole('list', { name: 'Workers for this bot' })
+    expect(
+      within(list)
+        .getAllByRole('button')
+        .map((row) => row.textContent?.split('·')[0]),
+    ).toEqual([expect.stringMatching(/^Research/), expect.stringMatching(/^Fix login test/)])
+  })
+
+  it("reads a subagent Worker's conversation from its session", async () => {
+    const { api, conversation } = await renderApp()
+    const opened = await openWorker(conversation, /^Research/)
+    const log = await within(opened).findByRole('log', { name: 'Research conversation' })
+    expect(within(log).getByText('Find three sources.')).toBeTruthy()
+    expect(within(log).getByText('Here are three sources.')).toBeTruthy()
+    expect(api.readSession).toHaveBeenCalledWith(RESEARCH)
+  })
+
+  it('has one header row with one menu, no stacked chrome', async () => {
+    const { conversation } = await renderApp()
+    const opened = await openWorker(conversation, /Fix login test/)
+    expect(opened.querySelectorAll('header')).toHaveLength(1)
+    expect(within(opened).getAllByRole('button', { name: 'Close Workers' })).toHaveLength(1)
+    expect(within(opened).getAllByRole('button', { name: 'Worker actions' })).toHaveLength(1)
+    expect(
+      within(opened).queryByRole('button', { name: /Full screen|Stop|Take control/ }),
+    ).toBeNull()
+  })
+
+  it('sends a follow-up to the worker and clears the composer', async () => {
+    const { workers, conversation } = await renderApp()
+    const opened = await openWorker(conversation, /Fix login test/)
+    const input = within(opened).getByRole('textbox', { name: 'Send follow-up to worker' })
+    fireEvent.change(input, { target: { value: 'Also run the e2e suite.' } })
+    fireEvent.keyDown(input, { key: 'Enter' })
+
+    await waitFor(() =>
+      expect(workers.api.steer).toHaveBeenCalledExactlyOnceWith({
+        agentId: 'chief',
+        workerId: 'fix',
+        text: 'Also run the e2e suite.',
+      }),
+    )
+    expect((input as HTMLTextAreaElement).value).toBe('')
+  })
+
+  it('takes control and stops from the header menu', async () => {
+    const { workers, conversation } = await renderApp()
+    const opened = await openWorker(conversation, /Fix login test/)
+    const menu = async () => {
+      fireEvent.keyDown(within(opened).getByRole('button', { name: 'Worker actions' }), {
+        key: 'Enter',
+      })
+      await act(async () => undefined)
+    }
+
+    await menu()
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Take control' }))
+    await waitFor(() =>
+      expect(within(opened).getByRole('status').textContent).toBe(
+        'Attach on gateway host: tmux attach -t maru-jobs:fix',
+      ),
+    )
+    expect(workers.api.takeControl).toHaveBeenCalledWith({ agentId: 'chief', workerId: 'fix' })
+
+    await menu()
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Stop' }))
+    await waitFor(() =>
+      expect(workers.api.stop).toHaveBeenCalledWith({ agentId: 'chief', workerId: 'fix' }),
+    )
+  })
+})
+
+describe('Workers belong to their bot', () => {
+  const switchTo = (name: RegExp) => {
+    const button = screen
+      .getAllByRole('button', { name })
+      .find((candidate) => candidate.closest('.sidebar'))
+    if (!button) throw new Error(`no sidebar button ${String(name)}`)
+    fireEvent.click(button)
+  }
+
+  it("closes the open Worker pane on a bot switch and shows only the new bot's Workers", async () => {
+    const { workers, conversation } = await renderApp()
+    expect(screen.getByRole('button', { name: 'Computer in use · Show preview' })).toBeTruthy()
+    await openWorker(conversation, /Fix login test/)
+    expect(screen.getByRole('button', { name: 'Hide computer' })).toBeTruthy()
+
+    switchTo(/Writer/)
+    const writerLog = await screen.findByRole('log', { name: 'Conversation' })
+    await within(writerLog).findByText('Outline the essay.')
+
+    expect(screen.queryByRole('complementary', { name: 'Workers' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Worker actions' })).toBeNull()
+    expect(screen.queryByRole('button', { name: /computer/i })).toBeNull()
+    expect(within(writerLog).getByText('Ran 1 Worker')).toBeTruthy()
+    const writerRows = within(writerLog).getByRole('list', { name: 'Workers' })
+    expect(within(writerRows).getByRole('button', { name: /Draft outline/ })).toBeTruthy()
+    expect(within(writerLog).queryByText('Fix login test')).toBeNull()
+
+    const chiefWatches = workers.watches.filter((watch) => watch.input.agentId === 'chief')
+    expect(chiefWatches.length).toBeGreaterThan(0)
+    expect(chiefWatches.every((watch) => !watch.open)).toBe(true)
+    act(() => chiefWatches[0]?.callback(workers.snapshot(chiefWatches[0].input)))
+    expect(outsideRoster('Fix login test')).toEqual([])
+
+    switchTo(/Chief/)
+    await within(await screen.findByRole('log', { name: 'Conversation' })).findByText(
+      'On it with two Workers.',
+    )
+    expect(screen.queryByRole('complementary', { name: 'Workers' })).toBeNull()
+  })
+
+  it("shows only the bot's routine Workers in Briefings", async () => {
+    await renderApp()
+    fireEvent.click(screen.getByRole('button', { name: /Briefings/ }))
+    await act(async () => undefined)
+
+    expect(outsideRoster('Fix login test')).toEqual([])
+    fireEvent.click(screen.getByRole('switch', { name: 'Show routine runs' }))
+    expect(outsideRoster('heartbeat-chief')).toHaveLength(1)
+    expect(outsideRoster('Draft outline')).toEqual([])
+  })
+})

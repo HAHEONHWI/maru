@@ -14,7 +14,6 @@ import { useAssistant, useAssistantState } from './context'
 import { formatDuration } from './format'
 import { Icon } from './icons'
 import { IconButton } from './ui'
-import { WorkerPane } from './WorkerPane'
 import './bot-computer.css'
 
 const KIND_LABEL = { browser: 'Browser', desktop: 'Desktop', terminal: 'Terminal' } as const
@@ -92,7 +91,7 @@ export function BotComputerMark({ agent }: { agent: Agent }) {
   )
 }
 
-/** Preview level: the pinned second column beside the chat. Workers keep their own pane. */
+/** Preview level: the pinned second column beside the chat for a tool frame. Workers use `WorkerPane`. */
 export function BotComputerPreview({
   computer,
   agentId,
@@ -102,33 +101,21 @@ export function BotComputerPreview({
   agentId: string
   now: number
 }) {
-  const expand = () =>
-    botComputerStore.open(
-      agentId,
-      'takeover',
-      computer.source === 'worker' ? computer.worker.id : null,
-    )
-  if (computer.source === 'worker') {
-    return (
-      <WorkerPane
-        worker={computer.worker}
-        agentId={agentId}
-        now={now}
-        onClose={() => botComputerStore.close()}
-        onExpand={expand}
-      />
-    )
-  }
   return (
-    <aside className="worker-pane bot-computer-pane" aria-label={`Computer: ${computer.what}`}>
+    <aside className="worker-pane bot-computer-pane" aria-label={`Computer: ${title(computer)}`}>
       <header className="worker-pane-header">
         <div>
           <p className="worker-pane-kicker">Computer</p>
-          <h2 className="worker-pane-title">{computer.what}</h2>
+          <h2 className="worker-pane-title">{title(computer)}</h2>
           <p className="worker-pane-meta">{meta(computer, now)}</p>
         </div>
         <div className="worker-pane-header-actions">
-          <IconButton label="Full screen" icon="maximize" iconSize={16} onClick={expand} />
+          <IconButton
+            label="Full screen"
+            icon="maximize"
+            iconSize={16}
+            onClick={() => botComputerStore.open(agentId, 'takeover')}
+          />
           <IconButton
             label="Close computer"
             icon="close"

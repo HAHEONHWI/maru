@@ -163,17 +163,26 @@ describe('botComputerStore', () => {
     expect(botComputerStore.get().view).toEqual({
       agentId: 'test-bot',
       level: 'preview',
-      workerId: null,
+      focus: { kind: 'computer' },
     })
-    botComputerStore.open('test-bot', 'takeover', 'w1')
+    botComputerStore.open('test-bot', 'takeover', { kind: 'worker', workerId: 'w1' })
     expect(botComputerStore.get().view?.level).toBe('takeover')
     botComputerStore.exitTakeover()
     expect(botComputerStore.get().view).toEqual({
       agentId: 'test-bot',
       level: 'preview',
-      workerId: 'w1',
+      focus: { kind: 'worker', workerId: 'w1' },
     })
     botComputerStore.togglePreview('test-bot')
     expect(botComputerStore.get().view).toBeNull()
+  })
+
+  it("closes a bot's pane and forgets its Workers when the conversation leaves that bot", () => {
+    botComputerStore.reportWorkers('test-bot', [])
+    botComputerStore.reportWorkers('other-bot', [])
+    botComputerStore.open('test-bot', 'preview', { kind: 'workers' })
+    botComputerStore.leave('test-bot')
+    expect(botComputerStore.get().view).toBeNull()
+    expect(Object.keys(botComputerStore.get().workers)).toEqual(['other-bot'])
   })
 })

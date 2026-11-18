@@ -55,7 +55,8 @@ function renderPanel(workers: JobView[], gaps: JobsGap[] = []) {
     view: { kind: 'agent', agentId: 'chief' },
     index: { agents: [{ id: 'chief', name: 'Chief' }] },
   } as unknown as AssistantState
-  const environment = { jobs } as AssistantEnvironment
+  const store = { subscribe: () => () => undefined, getState: () => state }
+  const environment = { jobs, store } as unknown as AssistantEnvironment
   return render(
     <AssistantContext.Provider value={environment}>
       <JobsPanel state={state} agentId="chief" now={Date.parse('2026-11-17T10:02:00.000Z')} />

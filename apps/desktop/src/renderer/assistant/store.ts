@@ -813,6 +813,8 @@ export type AssistantStore = {
   patchSession(sessionKey: string, patch: SettingsPatch): Promise<PatchResult>
   /** Stops the run in `sessionKey`, or in the open conversation when it is omitted. */
   abort(sessionKey?: string): Promise<void>
+  /** Reads a child session's transcript (a Worker's own conversation) without opening it. */
+  loadTranscript(sessionKey: string): void
   setRoutineEnabled(id: string, enabled: boolean): Promise<RoutineActionResult>
   updateRoutineSchedule(id: string, schedule: RoutineScheduleInput): Promise<RoutineActionResult>
   runRoutine(id: string): Promise<RoutineActionResult>
@@ -990,6 +992,7 @@ export function createAssistantStore(
       return unsubscribe
     },
     controls: (target) => api.controls(target),
+    loadTranscript: (sessionKey) => loadChild(sessionKey),
     async patchSession(sessionKey, patch) {
       const result = await api.patchSession(sessionKey, patch)
       if (result.ok) {

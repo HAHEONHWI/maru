@@ -26,10 +26,37 @@ export type BotComputer =
 
 export type BotComputerLevel = 'preview' | 'takeover'
 
+/** What the second column shows: the computer in use, the bot's Workers, or one Worker. */
+export type BotComputerFocus =
+  | { readonly kind: 'computer' }
+  | { readonly kind: 'workers' }
+  | { readonly kind: 'worker'; readonly workerId: string }
+
 export type BotComputerView = {
   readonly agentId: string
   readonly level: BotComputerLevel
-  readonly workerId: string | null
+  readonly focus: BotComputerFocus
+}
+
+const COMPUTER: BotComputerFocus = { kind: 'computer' }
+
+export function focusedWorkerId(view: BotComputerView | null): string | null {
+  return view?.focus.kind === 'worker' ? view.focus.workerId : null
+}
+
+/** What the second column renders: the Workers pane (the list, or one Worker) or a tool frame. */
+export type BotComputerSlot =
+  { readonly kind: 'workers'; readonly workerId: string | null } | { readonly kind: 'computer' }
+
+export function botComputerSlot(
+  focus: BotComputerFocus | null,
+  computer: BotComputer | null,
+): BotComputerSlot | null {
+  if (!focus) return null
+  if (focus.kind === 'workers') return { kind: 'workers', workerId: null }
+  if (focus.kind === 'worker') return { kind: 'workers', workerId: focus.workerId }
+  if (computer?.source === 'worker') return { kind: 'workers', workerId: computer.worker.id }
+  return computer ? { kind: 'computer' } : null
 }
 
 const TOOL_KINDS: readonly [RegExp, ToolComputerKind][] = [
@@ -200,12 +227,12 @@ export const botComputerStore = {
     if (state.workers[agentId] === workers) return
     set({ ...state, workers: { ...state.workers, [agentId]: workers } })
   },
-  open(agentId: string, level: BotComputerLevel, workerId: string | null = null): void {
-    set({ ...state, view: { agentId, level, workerId } })
+  open(agentId: string, level: BotComputerLevel, focus: BotComputerFocus = COMPUTER): void {
+    set({ ...state, view: { agentId, level, focus } })
   },
   togglePreview(agentId: string): void {
     const open = state.view?.agentId === agentId
-    set({ ...state, view: open ? null : { agentId, level: 'preview', workerId: null } })
+    set({ ...state, view: open ? null : { agentId, level: 'preview', focus: COMPUTER } })
   },
   exitTakeover(): void {
     if (state.view?.level !== 'takeover') return
@@ -213,6 +240,14 @@ export const botComputerStore = {
   },
   close(): void {
     if (state.view) set({ ...state, view: null })
+  },
+  /** The conversation moved off this bot: close its pane and drop its Workers. */
+  leave(agentId: string): void {
+    if (state.view?.agentId !== agentId && !(agentId in state.workers)) return
+    set({
+      view: state.view?.agentId === agentId ? null : state.view,
+      workers: Object.fromEntries(Object.entries(state.workers).filter(([id]) => id !== agentId)),
+    })
   },
   reset(): void {
     set({ view: null, workers: {} })
