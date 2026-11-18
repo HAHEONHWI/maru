@@ -2,13 +2,16 @@ import {
   WORKERS_DIR,
   emptyControlFile,
   enqueueControlRequest,
+  isWorkerInScope,
   isWorkerRecordFileName,
   mergeWorkerSources,
   newControlRequestId,
   parseControlFile,
   parseWorkerRecordJson,
   serializeControlFile,
+  sessionKeyAgentId,
   workerControlPath,
+  workerOwnerAgentId,
   type NativeCronRunWorker,
   type NativeProcessWorker,
   type NativeSubagentWorker,
@@ -30,6 +33,8 @@ export type WorkersNativeHints = {
 }
 
 export type JobsNativeHints = WorkersNativeHints
+
+const MAX_PENDING_CONTROL = 50
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
@@ -173,7 +178,7 @@ function parseProcessList(
         ...(tail ? { tail } : {}),
         canStop: entry.canStop === true,
         sessionKey,
-        agentId,
+        agentId: sessionKeyAgentId(sessionKey) ?? agentId,
       },
     ]
   })
@@ -200,7 +205,8 @@ async function loadProcesses(
   return out
 }
 
-function parseCronRuns(raw: unknown, agentId: string): NativeCronRunWorker[] {
+/** A run's owner comes from the run itself; `cron.runs` may answer for every agent. */
+function parseCronRuns(raw: unknown): NativeCronRunWorker[] {
   const rows = isRecord(raw)
     ? Array.isArray(raw.runs)
       ? raw.runs
@@ -231,6 +237,7 @@ function parseCronRuns(raw: unknown, agentId: string): NativeCronRunWorker[] {
         : new Date().toISOString())
     const updatedAt = asString(entry.updatedAt)
     const sessionKey = asString(entry.sessionKey)
+    const agentId = asString(entry.agentId) ?? sessionKeyAgentId(sessionKey ?? undefined)
     return [
       {
         runId,
@@ -239,7 +246,7 @@ function parseCronRuns(raw: unknown, agentId: string): NativeCronRunWorker[] {
         status,
         startedAt,
         ...(updatedAt ? { updatedAt } : {}),
-        agentId,
+        ...(agentId ? { agentId } : {}),
         ...(sessionKey ? { sessionKey } : {}),
       },
     ]
@@ -253,7 +260,7 @@ async function loadCronRuns(
 ): Promise<NativeCronRunWorker[]> {
   try {
     const raw = await gateway.request('cron.runs', { agentId, scope: 'all', limit: 20 })
-    return parseCronRuns(raw, agentId)
+    return parseCronRuns(raw)
   } catch (error) {
     if (!gaps.includes('cron-runs')) gaps.push('cron-runs')
     if (isMissingMethod(error)) return []
@@ -302,7 +309,10 @@ export async function loadAgentWorkers(
 
   const fromFiles =
     fromWorkspace.length > 0 ? [] : await readFilesFallback(gateway, input.agentId, gaps)
-  const records = [...fromWorkspace, ...fromFiles]
+  // A record that names no owner belongs to the bot whose workspace holds it.
+  const records = [...fromWorkspace, ...fromFiles].map((record) =>
+    workerOwnerAgentId(record) ? record : { ...record, agentId: input.agentId },
+  )
 
   const [processes, cronRuns] = await Promise.all([
     loadProcesses(gateway, input.agentId, sessionKeys, gaps),
@@ -326,14 +336,9 @@ export async function loadAgentWorkers(
     workers = workers.filter((worker) => !hidden.has(worker.id))
   }
 
-  if (input.sessionKey) {
-    workers = workers.filter(
-      (worker) =>
-        !worker.parentSessionKey ||
-        worker.parentSessionKey === input.sessionKey ||
-        worker.agentId === input.agentId,
-    )
-  }
+  workers = workers.filter((worker) =>
+    isWorkerInScope(worker, { agentId: input.agentId, sessionKey: input.sessionKey ?? null }),
+  )
 
   return {
     agentId: input.agentId,
@@ -459,7 +464,7 @@ export async function enqueueWorkerControl(
       return { ok: false, error: 'Steer needs a message.' }
     }
     const inbox = await readControlInbox(gateway, input.agentId, worker.id)
-    const next = enqueueControlRequest(inbox, {
+    const queued = enqueueControlRequest(inbox, {
       version: 1,
       id: newControlRequestId(),
       workerId: worker.id,
@@ -468,6 +473,8 @@ export async function enqueueWorkerControl(
       createdAt: new Date().toISOString(),
       status: 'pending',
     })
+    // The worker never rewrites requests it has not seen, so dropping the oldest keeps the inbox small.
+    const next = { ...queued, pending: queued.pending.slice(-MAX_PENDING_CONTROL) }
     return writeWorkspaceText(
       gateway,
       input.agentId,
@@ -484,14 +491,4 @@ export async function enqueueWorkerControl(
   }
 
   return { ok: false, error: 'Unknown control channel.' }
-}
-
-export async function findWorker(
-  gateway: WorkersGateway,
-  agentId: string,
-  workerId: string,
-  hints: WorkersNativeHints = {},
-): Promise<WorkerView | null> {
-  const snapshot = await loadAgentWorkers(gateway, { agentId }, hints)
-  return snapshot.workers.find((worker) => worker.id === workerId) ?? null
 }

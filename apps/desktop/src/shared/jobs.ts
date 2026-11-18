@@ -8,6 +8,7 @@ export type {
   JobStatus,
   JobView,
   JobWhere,
+  WorkerAttach,
   WorkerCapability,
   WorkerControlChannel,
   WorkerKind,
@@ -49,6 +50,9 @@ export type WorkersSnapshot = {
 
 export type JobsSnapshot = WorkersSnapshot
 
+/** One watch's snapshot, tagged so it reaches only the subscriber that started that watch. */
+export type WorkersWatchPush = { readonly watchId: string; readonly snapshot: WorkersSnapshot }
+
 export type WorkersDismissInput = {
   readonly agentId: string
   readonly workerId: string
@@ -83,13 +87,22 @@ export type WorkersReleaseInput = {
 export type WorkersControlResult =
   { readonly ok: true } | { readonly ok: false; readonly error: string }
 
+/** Take control hands back the live terminal to attach to and where it runs. */
+export type WorkersTakeControlResult =
+  | {
+      readonly ok: true
+      readonly attach: import('@chaeyn/maru-jobs').WorkerAttach
+      readonly where: import('@chaeyn/maru-jobs').WorkerWhere
+    }
+  | { readonly ok: false; readonly error: string }
+
 export interface WorkersApi {
   list(input: WorkersListInput): Promise<WorkersSnapshot>
   watch(input: WorkersListInput, callback: (snapshot: WorkersSnapshot) => void): () => void
   dismiss(input: WorkersDismissInput | JobsDismissInput): Promise<WorkersControlResult>
   steer(input: WorkersSteerInput): Promise<WorkersControlResult>
   stop(input: WorkersStopInput): Promise<WorkersControlResult>
-  takeControl(input: WorkersTakeControlInput): Promise<WorkersControlResult>
+  takeControl(input: WorkersTakeControlInput): Promise<WorkersTakeControlResult>
   release(input: WorkersReleaseInput): Promise<WorkersControlResult>
 }
 

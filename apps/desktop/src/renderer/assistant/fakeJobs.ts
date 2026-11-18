@@ -15,6 +15,10 @@ const sampleWorker = {
   startedAt: new Date(Date.now() - 120_000).toISOString(),
   updatedAt: new Date().toISOString(),
   progress: 'Installing deps',
+  instruction: 'Install dependencies, then run the unit tests and report failures.',
+  engine: 'claude',
+  output: 'Installing deps…\nadded 412 packages in 9s',
+  attach: { kind: 'tmux' as const, target: 'maru-jobs:20261117-demo' },
   parentSessionKey: 'agent:chief:main',
   agentId: 'chief',
   stoppable: true,
@@ -73,6 +77,7 @@ export function createFakeJobs(): WorkersApi {
           ? {
               ...worker,
               progress: `Steered: ${input.text.slice(0, 80)}`,
+              output: `${worker.output ?? ''}\n${input.text}`,
               updatedAt: new Date().toISOString(),
             }
           : worker,
@@ -99,10 +104,10 @@ export function createFakeJobs(): WorkersApi {
     takeControl: async (input) => {
       const worker = snapshot.workers.find((row) => row.id === input.workerId)
       if (!worker) return { ok: false, error: 'Worker not found.' }
-      if (!worker.capabilities.includes('takeControl')) {
-        return { ok: false, error: 'This worker does not support take control.' }
+      if (!worker.capabilities.includes('takeControl') || !worker.attach) {
+        return { ok: false, error: 'This worker has no terminal to take control of.' }
       }
-      return { ok: true }
+      return { ok: true, attach: worker.attach, where: worker.where }
     },
     release: async () => ({ ok: true }),
   }
