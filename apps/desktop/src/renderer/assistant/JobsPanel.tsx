@@ -8,6 +8,7 @@ import { TerminalsSection } from '../runs/TerminalsSection'
 import { useAssistant } from './context'
 import { formatDuration } from './format'
 import { Icon } from './icons'
+import { runOptimisticMutation } from './optimisticMutation'
 import { useJobs } from './useJobs'
 import { selectCurrentAgent, type AssistantState } from './store'
 
@@ -97,12 +98,14 @@ export function JobsPanel({
   const sessionKey = state.view?.session?.kind === 'existing' ? state.view.session.key : null
   const snapshot = useJobs(agentId, sessionKey)
   const [filter, setFilter] = useState<StatusFilter>('all')
+  const [dismissed, setDismissed] = useState<string[]>([])
 
   const jobs = useMemo(() => {
-    const rows = snapshot?.workers ?? snapshot?.jobs ?? []
+    const hidden = new Set(dismissed)
+    const rows = (snapshot?.workers ?? snapshot?.jobs ?? []).filter((job) => !hidden.has(job.id))
     if (filter === 'all') return rows
     return rows.filter((job) => job.status === filter || (filter === 'stale' && job.stale))
-  }, [snapshot, filter])
+  }, [snapshot, filter, dismissed])
 
   if (!window.maru?.runs && !api) {
     return <p className="runs-note">Workers need the desktop app.</p>
@@ -151,8 +154,20 @@ export function JobsPanel({
                 job={job}
                 now={now}
                 onDismiss={(jobId) => {
-                  if (!agentId) return
-                  void api?.dismiss({ agentId, workerId: jobId })
+                  if (!agentId || !api) return
+                  void runOptimisticMutation({
+                    failureLabel: "Couldn't dismiss worker",
+                    apply() {
+                      setDismissed((current) =>
+                        current.includes(jobId) ? current : [...current, jobId],
+                      )
+                      return jobId
+                    },
+                    rollback(id) {
+                      setDismissed((current) => current.filter((row) => row !== id))
+                    },
+                    commit: () => api.dismiss({ agentId, workerId: jobId }),
+                  })
                 }}
               />
             ))}

@@ -10,6 +10,7 @@ import {
   type WizardStepView,
 } from '../../shared/model-accounts'
 import { useAssistant } from './context'
+import { runOptimisticMutation } from './optimisticMutation'
 import { Group, Row } from './ui'
 
 type Tone = 'ok' | 'pending' | 'error' | 'idle'
@@ -589,14 +590,41 @@ export function ModelAccountsSettings() {
                     return { ok: true }
                   })
                 }
-                onRemove={() =>
-                  void run('Removing…', () =>
-                    api.remove({
-                      provider: provider.provider,
-                      profileIds: [profile.profileId],
-                    }),
-                  )
-                }
+                onRemove={() => {
+                  const previous = view
+                  const next: ModelAccountsView = {
+                    ...view,
+                    providers: view.providers
+                      .map((row) =>
+                        row.provider === provider.provider
+                          ? {
+                              ...row,
+                              profiles: row.profiles.filter(
+                                (candidate) => candidate.profileId !== profile.profileId,
+                              ),
+                            }
+                          : row,
+                      )
+                      .filter((row) => row.profiles.length > 0),
+                  }
+                  setView(next)
+                  void runOptimisticMutation({
+                    failureLabel: `Couldn't remove ${provider.displayName}`,
+                    apply() {
+                      return previous
+                    },
+                    rollback(snapshot) {
+                      setView(snapshot)
+                    },
+                    commit: () =>
+                      api.remove({
+                        provider: provider.provider,
+                        profileIds: [profile.profileId],
+                      }),
+                  }).then((ok) => {
+                    if (ok) void reload()
+                  })
+                }}
               />
             ))}
           </div>

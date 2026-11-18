@@ -17,6 +17,8 @@ import {
   normalizeRailTab,
   selectCurrentAgent,
   selectRecentSubagents,
+  selectRoutinePending,
+  selectRoutines,
   type AssistantState,
   type RailTab,
 } from './store'
@@ -58,25 +60,20 @@ const LAST_STATUS_LABELS: Record<NonNullable<Routine['lastStatus']>, string> = {
 
 export function RoutineRow({ routine, now }: { routine: Routine; now: number }) {
   const { store } = useAssistant()
+  const state = useAssistantState()
   const container = usePortalContainer()
-  const [optimistic, setOptimistic] = useState<boolean | null>(null)
   const [scheduleLabel, setScheduleLabel] = useState<string | null>(null)
-  const [pending, setPending] = useState(false)
-  const [running, setRunning] = useState(false)
   const [confirmOpen, setConfirmOpen] = useState(false)
   const [editOpen, setEditOpen] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const enabled = optimistic ?? routine.enabled
+  const pending = selectRoutinePending(state, routine.id)
+  const enabled = routine.enabled
   const schedule = scheduleLabel ?? routine.schedule
 
   const toggle = (next: boolean) => {
     if (pending) return
-    setOptimistic(next)
-    setPending(true)
     setError(null)
     void store.setRoutineEnabled(routine.id, next).then((result) => {
-      setPending(false)
-      setOptimistic(null)
       if (!result.ok) setError(result.error)
     })
   }
@@ -93,12 +90,9 @@ export function RoutineRow({ routine, now }: { routine: Routine; now: number }) 
   }
 
   const runNow = () => {
-    if (running) return
-    setRunning(true)
+    setConfirmOpen(false)
     setError(null)
     void store.runRoutine(routine.id).then((result) => {
-      setRunning(false)
-      setConfirmOpen(false)
       if (!result.ok) setError(result.error)
     })
   }
@@ -107,7 +101,11 @@ export function RoutineRow({ routine, now }: { routine: Routine; now: number }) 
   const statusLabel = routine.lastStatus ? LAST_STATUS_LABELS[routine.lastStatus] : 'No runs yet'
 
   return (
-    <li className="routine-row" data-enabled={enabled ? 'true' : 'false'}>
+    <li
+      className="routine-row"
+      data-enabled={enabled ? 'true' : 'false'}
+      data-pending={pending || undefined}
+    >
       <div className="routine-row-main">
         <button type="button" className="routine-row-open" onClick={openSession}>
           <span className="routine-row-title">{routine.name}</span>
@@ -144,15 +142,14 @@ export function RoutineRow({ routine, now }: { routine: Routine; now: number }) 
               }}
             />
           )}
-          <Dialog.Root open={confirmOpen} onOpenChange={(open) => setConfirmOpen(open && !running)}>
+          <Dialog.Root open={confirmOpen} onOpenChange={setConfirmOpen}>
             <Dialog.Trigger asChild>
               <button
                 type="button"
                 className="routine-run-button"
-                disabled={running}
                 aria-label={`Run ${routine.name} now`}
               >
-                {running ? 'Running…' : 'Run now'}
+                Run now
               </button>
             </Dialog.Trigger>
             <Dialog.Portal container={container}>
@@ -166,7 +163,7 @@ export function RoutineRow({ routine, now }: { routine: Routine; now: number }) 
                 </Dialog.Description>
                 <div className="routine-run-dialog-actions">
                   <Dialog.Close asChild>
-                    <button type="button" className="text-button" disabled={running}>
+                    <button type="button" className="text-button">
                       Cancel
                     </button>
                   </Dialog.Close>
@@ -174,10 +171,9 @@ export function RoutineRow({ routine, now }: { routine: Routine; now: number }) 
                     type="button"
                     className="text-button"
                     data-variant="primary"
-                    disabled={running}
                     onClick={runNow}
                   >
-                    {running ? 'Running…' : 'Run now'}
+                    Run now
                   </button>
                 </div>
               </Dialog.Content>
@@ -233,7 +229,7 @@ function WorkersRail({
   now: number
 }) {
   const subagents = selectRecentSubagents(state, agentId).slice(0, RECENT_SUBAGENTS)
-  const routines = state.index.routines
+  const routines = selectRoutines(state)
     .filter((routine) => agentId === null || routine.agentId === agentId)
     .sort((a, b) => (a.nextRunAt ?? Infinity) - (b.nextRunAt ?? Infinity))
   return (

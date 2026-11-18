@@ -28,7 +28,6 @@ export function NewBotDialog({ onClose }: Props) {
   const [instructions, setInstructions] = useState('')
   const [models, setModels] = useState<ModelOption[]>([])
   const [busy, setBusy] = useState(false)
-  const [error, setError] = useState<string | null>(null)
 
   const connected = state.index.connection.kind === 'connected'
   const seedAgentId =
@@ -52,29 +51,24 @@ export function NewBotDialog({ onClose }: Props) {
 
   const canSubmit = name.trim().length > 0 && !busy
 
-  const submit = async () => {
+  const submit = () => {
     const trimmedName = name.trim()
     if (!trimmedName || busy) return
     setBusy(true)
-    setError(null)
-    const result = await store.createAgent({
+    const appearance = { avatarId, colorSlot }
+    const input = {
       name: trimmedName,
       title: title.trim() || null,
       model: model || null,
       instructions: instructions.trim() || null,
-    })
-    if (!result.ok) {
-      setBusy(false)
-      setError(result.error)
-      return
     }
-    await agentAppearanceStore.set(result.agentId, {
-      avatarId,
-      colorSlot,
-    })
-    store.dispatch({ type: 'select-agent', agentId: result.agentId })
-    setBusy(false)
+    // Close immediately; the store shows a dimmed placeholder until the Gateway id arrives.
     onClose()
+    void store.createAgent(input).then(async (result) => {
+      if (!result.ok) return
+      await agentAppearanceStore.set(result.agentId, appearance)
+      store.dispatch({ type: 'select-agent', agentId: result.agentId })
+    })
   }
 
   return (
@@ -86,7 +80,7 @@ export function NewBotDialog({ onClose }: Props) {
             <form
               onSubmit={(event) => {
                 event.preventDefault()
-                void submit()
+                submit()
               }}
             >
               <div className="edit-agent-preview">
@@ -190,12 +184,6 @@ export function NewBotDialog({ onClose }: Props) {
                   })}
                 </div>
               </fieldset>
-
-              {error && (
-                <p className="memory-dialog-description" data-tone="danger" role="alert">
-                  {error}
-                </p>
-              )}
 
               <div className="edit-agent-actions">
                 <span className="edit-agent-actions-spacer" />

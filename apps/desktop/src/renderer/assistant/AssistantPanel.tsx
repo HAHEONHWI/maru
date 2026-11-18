@@ -31,6 +31,7 @@ import { Sidebar, type SettingsSection } from './Sidebar'
 import { bindSettingsNav } from './settingsNav'
 import { createAssistantStore, selectAgents, type AssistantState } from './store'
 import { TitleBar } from './TitleBar'
+import { ToastHost } from './ToastHost'
 import { UpdateNotice } from './UpdateNotice'
 import { UiProvider } from './ui'
 import { usePanelWidth } from './usePanelWidth'
@@ -232,6 +233,7 @@ function Panel() {
           onNewBot={openNewBot}
           onOpenBotInfo={openBotInfo}
         />
+        <ToastHost />
         <UpdateNotice />
         <div className="assistant-body">
           <Sidebar
