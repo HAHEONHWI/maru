@@ -37,7 +37,7 @@ import { chatWorkers, placeWorkerGroups } from './workerView'
 import { MessageQueue } from './MessageQueue'
 import { messageQueueStore } from './messageQueueModel'
 import type { MessageActions } from './thread-context'
-import { excerpt, messageTargets, replyRef } from './messages'
+import { messageTargets, replyQuote, replyRef } from './messages'
 import {
   openSessionKey,
   selectActiveRun,
@@ -184,7 +184,7 @@ function composerIntent(intent: ComposeIntent | null): ComposerIntent | null {
     kind: 'reply',
     id: intent.reply.id,
     sender: intent.reply.sender ?? 'message',
-    excerpt: excerpt(intent.reply.text, 90),
+    quote: replyQuote(intent.reply.text),
   }
 }
 

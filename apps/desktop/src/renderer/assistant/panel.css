@@ -2492,14 +2492,14 @@ html:lang(ko)
   padding: var(--space-1) var(--space-1) 0;
 }
 
-/* Reply/edit strip inside the composer: accent bar, no nested card */
+/* Reply/edit strip inside the composer: one row, thin accent line, no nested card */
 
 .composer-context {
   display: flex;
   align-items: center;
   gap: var(--space-1-5);
   /* Right padding stays 0 so × lines up with the composer-bar edge / row controls */
-  padding: var(--space-0) 0 var(--space-0) var(--space-2);
+  padding: 0 0 0 calc(var(--space-2) - var(--hairline));
   border-left: var(--hairline) solid var(--accent-line);
   color: var(--text-muted);
   font-size: var(--text-sm);
@@ -2514,15 +2514,14 @@ html:lang(ko)
 .composer-context-text {
   display: flex;
   flex: 1;
-  align-items: center;
+  align-items: baseline;
   gap: var(--space-1-5);
   min-width: 0;
   white-space: nowrap;
 }
 
-.composer-context-sender {
+.composer-context-label {
   flex-shrink: 0;
-  color: var(--text);
   font-weight: var(--weight-medium);
 }
 
@@ -2532,6 +2531,10 @@ html:lang(ko)
   color: var(--text-faint);
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.composer-context .icon-button {
+  color: var(--text-faint);
 }
 
 .composer-context[data-kind='edit'] .composer-context-text {

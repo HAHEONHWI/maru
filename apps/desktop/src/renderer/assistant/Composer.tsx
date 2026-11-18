@@ -22,7 +22,7 @@ export type ComposerHandle = { addFiles(files: File[]): void; focus(): void }
 
 /** A reply or an edit the composer is working on; `id` changes when a new one starts. */
 export type ComposerIntent =
-  | { kind: 'reply'; id: string; sender: string; excerpt: string }
+  | { kind: 'reply'; id: string; sender: string; quote: string }
   | { kind: 'edit'; id: string; text: string }
 
 type Props = {
@@ -218,17 +218,19 @@ export function Composer({
                 : 'Editing your message. Sending replaces it and the replies after it.'
             }
           >
-            <Icon name={intent.kind === 'reply' ? 'reply' : 'edit'} size={12} />
-            <span className="composer-context-text">
-              {intent.kind === 'reply' ? (
-                <>
-                  <strong className="composer-context-sender">{intent.sender}</strong>
-                  <span className="composer-context-quote">{intent.excerpt}</span>
-                </>
-              ) : (
-                'Editing your message. Sending replaces it and the replies after it.'
-              )}
-            </span>
+            {intent.kind === 'reply' ? (
+              <span className="composer-context-text">
+                <span className="composer-context-label">Replying to {intent.sender}</span>
+                <span className="composer-context-quote">{intent.quote}</span>
+              </span>
+            ) : (
+              <>
+                <Icon name="edit" size={12} />
+                <span className="composer-context-text">
+                  Editing your message. Sending replaces it and the replies after it.
+                </span>
+              </>
+            )}
             <IconButton
               label={intent.kind === 'reply' ? 'Cancel reply (Esc)' : 'Cancel edit (Esc)'}
               icon="close"
