@@ -12,12 +12,14 @@
  *   --messages <n>   size of the long thread (default 600)
  *   --json <file>    also write the raw numbers as JSON
  *   --skip-build     use the existing apps/desktop/out as is
+ *   --startup-only   skip the long-thread part
  *
  * Linux without a display re-runs itself under xvfb-run.
  */
 import { spawn, spawnSync } from "node:child_process";
 import {
   existsSync,
+  mkdirSync,
   mkdtempSync,
   readFileSync,
   readdirSync,
@@ -36,10 +38,17 @@ const rendererDir = path.join(appDir, "out", "renderer");
 
 /** @param {string[]} argv */
 export function parseArgs(argv) {
-  const options = { runs: 5, messages: 600, json: null, skipBuild: false };
+  const options = {
+    runs: 5,
+    messages: 600,
+    json: null,
+    skipBuild: false,
+    startupOnly: false,
+  };
   for (let at = 0; at < argv.length; at += 1) {
     const arg = argv[at];
     if (arg === "--skip-build") options.skipBuild = true;
+    else if (arg === "--startup-only") options.startupOnly = true;
     else if (arg === "--runs") options.runs = positive(argv[++at], "--runs");
     else if (arg === "--messages")
       options.messages = positive(argv[++at], "--messages");
@@ -149,9 +158,15 @@ async function connect(url) {
   return { send, evaluate, metrics, close: () => socket.close() };
 }
 
-async function launch({ messages }) {
+export async function launch({ messages }) {
   const home = mkdtempSync(path.join(tmpdir(), "maru-bench-"));
   const userData = path.join(home, "user-data");
+  // A fresh profile would open the Setup check dialog over the chat.
+  mkdirSync(userData, { recursive: true });
+  writeFileSync(
+    path.join(userData, "setup-check.json"),
+    JSON.stringify({ dismissedAt: 1 }),
+  );
   const electron = createRequire(path.join(appDir, "package.json"))("electron");
   const page = pathToFileURL(path.join(rendererDir, "index.html"));
   page.search = `?fake=1${messages ? `&fakeLong=${messages}` : ""}`;
@@ -227,7 +242,7 @@ async function launch({ messages }) {
 }
 
 /** Resolves once the first thread and the composer are on screen. */
-function pageReady() {
+export function pageReady() {
   return new Promise((resolve, reject) => {
     const deadline = performance.now() + 30_000;
     const check = () => {
@@ -295,11 +310,16 @@ async function measureStartup() {
 
 /**
  * Presses the "open bot N" shortcut. With `expectThread` it waits for that bot's thread to mount
- * and paint; without it (a bot whose chat may be empty) it waits two frames.
+ * and paint (`ready`) and for its older rows to finish mounting (`complete`); without it (a bot
+ * whose chat may be empty) it waits two frames.
  */
-function switchBot(slot, mac, expectThread) {
+export function switchBot(slot, mac, expectThread) {
   return new Promise((resolve, reject) => {
-    const before = performance.getEntriesByName("maru:thread-ready").length;
+    const count = (name) => performance.getEntriesByName(name).length;
+    const before = {
+      ready: count("maru:thread-ready"),
+      complete: count("maru:thread-complete"),
+    };
     const start = performance.now();
     window.dispatchEvent(
       new KeyboardEvent("keydown", {
@@ -309,19 +329,29 @@ function switchBot(slot, mac, expectThread) {
         metaKey: mac,
       }),
     );
-    const painted = () =>
+    const frames = (done) =>
       requestAnimationFrame(() =>
-        requestAnimationFrame(() => resolve(performance.now() - start)),
+        requestAnimationFrame(() => done(performance.now() - start)),
       );
+    if (!expectThread) {
+      frames((ready) => resolve({ ready, complete: ready }));
+      return;
+    }
+    let ready = null;
     const check = () => {
-      if (performance.getEntriesByName("maru:thread-ready").length > before)
-        painted();
-      else if (performance.now() - start > 30_000)
+      if (ready === null && count("maru:thread-ready") > before.ready) {
+        ready = -1;
+        frames((elapsed) => {
+          ready = elapsed;
+        });
+      }
+      if (ready > 0 && count("maru:thread-complete") > before.complete) {
+        frames((complete) => resolve({ ready, complete }));
+      } else if (performance.now() - start > 30_000) {
         reject(new Error(`bot ${slot} never opened`));
-      else setTimeout(check, 2);
+      } else setTimeout(check, 2);
     };
-    if (expectThread) check();
-    else painted();
+    check();
   });
 }
 
@@ -342,7 +372,7 @@ function startFrames() {
   };
 }
 
-function waitForStreamEnd() {
+export function waitForStreamEnd() {
   return new Promise((resolve, reject) => {
     const start = performance.now();
     let seen = false;
@@ -435,7 +465,10 @@ async function measureLongThread(messages) {
       await cdp.evaluate(switchBot, 2, mac, false);
       opens.push(await cdp.evaluate(switchBot, 1, mac, true));
     }
-    const domNodes = (await cdp.metrics()).Nodes;
+    const bubbles = await cdp.evaluate(
+      () => document.querySelectorAll(".thread [data-message-id]").length,
+    );
+    const domNodes = (await heap(cdp)).nodes;
 
     // Streaming: send one message and let the fake Gateway stream a long reply.
     await cdp.evaluate(() =>
@@ -475,10 +508,11 @@ async function measureLongThread(messages) {
 
     return {
       messages,
-      bubblesInDom: ready.bubbles,
+      bubblesInDom: bubbles,
       domNodes,
       firstOpenMs: round(firstOpen),
-      reopenMs: round(median(opens)),
+      reopenMs: round(median(opens.map((open) => open.ready))),
+      reopenCompleteMs: round(median(opens.map((open) => open.complete))),
       stream: {
         domUpdates: stream.updates,
         ...busy(beforeStream, afterStream),
@@ -569,8 +603,11 @@ async function main() {
     firstPaintMs: pick("firstPaint"),
     chatReadyMs: pick("chatReady"),
   };
-  console.log(`==> long thread (${options.messages} messages)`);
-  const thread = await measureLongThread(options.messages);
+  if (!options.startupOnly)
+    console.log(`==> long thread (${options.messages} messages)`);
+  const thread = options.startupOnly
+    ? null
+    : await measureLongThread(options.messages);
 
   console.log("\nMaru desktop benchmark (median; lower is better)\n");
   console.log("Bundle");
@@ -582,11 +619,24 @@ async function main() {
   row("first contentful paint", ms(startup.firstPaintMs));
   row("window shown (main-process uptime)", ms(startup.windowShownMs));
   row("chat interactive (thread + composer)", `${startup.chatReadyMs} ms`);
+  if (thread) reportThread(thread);
+
+  if (options.json) {
+    writeFileSync(
+      options.json,
+      `${JSON.stringify({ bundle, startup, startups, thread }, null, 2)}\n`,
+    );
+    console.log(`\nwrote ${options.json}`);
+  }
+}
+
+function reportThread(thread) {
   console.log(`Long thread (${thread.messages} messages)`);
   row("message rows in the DOM", String(thread.bubblesInDom));
   row("DOM nodes", String(thread.domNodes));
   row("first open after app render", `${thread.firstOpenMs} ms`);
-  row("reopen (switch bot and back)", `${thread.reopenMs} ms`);
+  row("reopen: latest messages on screen", `${thread.reopenMs} ms`);
+  row("reopen: whole thread mounted", `${thread.reopenCompleteMs} ms`);
   console.log("Streaming a long reply into that thread");
   row("main-thread busy", `${thread.stream.taskMs} ms`);
   row(
@@ -619,14 +669,6 @@ async function main() {
     "DOM node / listener growth",
     `${thread.memory.nodeGrowth} / ${thread.memory.listenerGrowth}`,
   );
-
-  if (options.json) {
-    writeFileSync(
-      options.json,
-      `${JSON.stringify({ bundle, startup, startups, thread }, null, 2)}\n`,
-    );
-    console.log(`\nwrote ${options.json}`);
-  }
 }
 
 if (

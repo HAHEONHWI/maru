@@ -16,6 +16,7 @@ test("parseArgs reads the options and keeps the defaults", () => {
     messages: 600,
     json: null,
     skipBuild: false,
+    startupOnly: false,
   });
   assert.deepEqual(
     parseArgs([
@@ -27,7 +28,13 @@ test("parseArgs reads the options and keeps the defaults", () => {
       "out.json",
       "--skip-build",
     ]),
-    { runs: 3, messages: 50, json: "out.json", skipBuild: true },
+    {
+      runs: 3,
+      messages: 50,
+      json: "out.json",
+      skipBuild: true,
+      startupOnly: false,
+    },
   );
 });
 
