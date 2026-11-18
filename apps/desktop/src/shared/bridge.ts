@@ -2,6 +2,7 @@ import type { AgentAppearanceApi } from './agent-appearance'
 import type { AppMenuApi } from './app-menu'
 import type { BrowserApi } from './browser'
 import type { CleanupApi } from './cleanup'
+import type { ClipboardApi } from './clipboard'
 import type { RunsApi } from './runs'
 import type { AssistantApi } from './assistant'
 import type { ApprovalsApi } from './approvals'
@@ -41,5 +42,6 @@ export interface MaruBridge {
   readonly localFiles: LocalFilesApi
   readonly updater: UpdaterApi
   readonly notifications: NotificationsApi
+  readonly clipboard: ClipboardApi
   setWindowMaterial(material: WindowMaterial, theme: ResolvedTheme): Promise<void>
 }

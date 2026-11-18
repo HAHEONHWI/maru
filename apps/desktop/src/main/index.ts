@@ -48,6 +48,7 @@ import { diagnosticsReport } from './diagnostics'
 import { createDockBadge } from './dock-badge'
 import { APP_NAME, migrateUserData, userDataDir, type Migration } from './identity'
 import { createMainLog } from './log'
+import { registerClipboardIpc } from './clipboard'
 import { registerNotificationsIpc } from './notifications/ipc'
 import { createNotificationSettingsStore } from './notifications/settings'
 import {
@@ -478,6 +479,12 @@ async function runApp(): Promise<void> {
     getWindow: () => mainWindow,
   })
   app.on('will-quit', stopNotificationsIpc)
+  const stopClipboardIpc = registerClipboardIpc({
+    ipc: ipcMain,
+    clipboard,
+    getWindow: () => mainWindow,
+  })
+  app.on('will-quit', stopClipboardIpc)
   const updaterSettings = createUpdaterSettingsStore(join(userData, 'updater-settings.json'))
   const updaterEligibility = readUpdateEligibility(app, process.platform, process.env)
   const updater = createUpdaterService({

@@ -44,6 +44,7 @@ import {
   type SetApiKeyInput,
 } from '../shared/model-accounts'
 import { CLEANUP_CHANNEL, type CleanupApi } from '../shared/cleanup'
+import { CLIPBOARD_CHANNELS, type ClipboardApi } from '../shared/clipboard'
 import {
   NOTIFICATIONS_CHANNELS,
   type NotificationSettings,
@@ -310,6 +311,10 @@ const notifications: NotificationsApi = {
   onChange: (listener) => listen<NotificationSettings>(NOTIFICATIONS_CHANNELS.changed, listener),
 }
 
+const clipboardApi: ClipboardApi = {
+  writeText: (text) => ipcRenderer.invoke(CLIPBOARD_CHANNELS.writeText, text),
+}
+
 const bridge: MaruBridge = {
   platform: process.platform,
   versions: {
@@ -333,6 +338,7 @@ const bridge: MaruBridge = {
   localFiles,
   updater,
   notifications,
+  clipboard: clipboardApi,
   setWindowMaterial: (material, theme) =>
     ipcRenderer.invoke(WINDOW_MATERIAL_CHANNEL, material, theme),
   approvals: {
