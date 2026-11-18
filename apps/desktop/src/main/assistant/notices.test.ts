@@ -267,6 +267,30 @@ describe('turnSignals', () => {
     ])
   })
 
+  it('takes the row preview as the reply when no chat frames arrive for the session', () => {
+    const signals = signalsOf(loaded([session(DESK)]), [
+      changed(DESK, { running: true }),
+      changed(DESK, { running: false, outcome: 'done', preview: 'Report is ready' }),
+    ])
+    expect(signals[1]).toEqual([
+      {
+        sessionKey: DESK,
+        signal: { type: 'turn-ended', outcome: 'done', reply: 'Report is ready' },
+      },
+    ])
+  })
+
+  it('ignores the row preview once chat frames describe the turn', () => {
+    const signals = signalsOf(loaded([session(DESK)]), [
+      chat(1, { state: 'final', message: assistantText('NO_REPLY') }),
+      changed(DESK, { running: true }),
+      changed(DESK, { running: false, outcome: 'done', preview: 'Old preview' }),
+    ])
+    expect(signals[2]).toEqual([
+      { sessionKey: DESK, signal: { type: 'turn-ended', outcome: 'done', reply: null } },
+    ])
+  })
+
   it('asks for input when a known session starts needing the user, not when it loads that way', () => {
     const [first] = signalsOf(initialState, [
       {

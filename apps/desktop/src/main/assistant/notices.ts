@@ -166,7 +166,9 @@ export function turnSignals(prev: AssistantState, next: AssistantState): Session
         signals.push({ sessionKey, signal: { type: 'turn-started' } })
       } else if (!record.running && before?.running) {
         const outcome = record.outcome ?? 'done'
-        signals.push({ sessionKey, signal: { type: 'turn-ended', outcome, reply: null } })
+        // Without chat frames for this session the row preview is the only text of the reply.
+        const reply = outcome === 'done' && !hasRun(next, sessionKey) ? record.preview || null : null
+        signals.push({ sessionKey, signal: { type: 'turn-ended', outcome, reply } })
       }
       // A row that already asked when it first loaded is not news.
       if (before && record.attention === 'needs-user' && before.attention !== 'needs-user') {
@@ -175,6 +177,11 @@ export function turnSignals(prev: AssistantState, next: AssistantState): Session
     }
   }
   return signals
+}
+
+function hasRun(state: AssistantState, sessionKey: string): boolean {
+  for (const { run } of state.runs.values()) if (run.sessionKey === sessionKey) return true
+  return false
 }
 
 export type NoticeKind = 'reply' | 'worker-done' | 'worker-failed' | 'needs-input'
