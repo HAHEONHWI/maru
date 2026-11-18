@@ -7,7 +7,7 @@
  * build). shellcheck / actionlint skip with a clear message when missing;
  * markdownlint runs via the markdownlint-cli2 devDependency.
  *
- * Skills run inside test:changed (scripts/ci-test.mjs), same as CI shard 1.
+ * Skills run inside test:changed (scripts/ci-test.mjs), same as CI.
  */
 import { spawnSync } from "node:child_process";
 import { readdirSync } from "node:fs";
