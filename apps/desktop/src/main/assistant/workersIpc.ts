@@ -69,9 +69,14 @@ export function registerWorkersIpc(ipc: Pick<IpcMain, 'handle' | 'on'>, service:
     const key = `${String(webContents.id)}:${watchId}`
     watches.get(key)?.stop()
     let stopped = false
+    let lastSent: string | null = null
     const push = () => {
       void service.loadWorkers(input).then((snapshot) => {
         if (stopped || webContents.isDestroyed()) return
+        // An unchanged list is not sent again: every push re-renders the open conversation.
+        const content = JSON.stringify({ ...snapshot, fetchedAt: 0 })
+        if (content === lastSent) return
+        lastSent = content
         webContents.send(WORKERS_CHANNELS.watchPush, { watchId, snapshot })
       })
     }
