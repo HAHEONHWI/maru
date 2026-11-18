@@ -2,7 +2,7 @@ import type { AgentAppearanceApi } from '../../shared/agent-appearance'
 import type { AssistantApi } from '../../shared/assistant'
 import type { MaruBridge } from '../../shared/bridge'
 import type { ConnectionApi } from '../../shared/connection'
-import type { JobsApi } from '../../shared/jobs'
+import type { WorkersApi } from '../../shared/jobs'
 import type { MemoryApi } from '../../shared/memory'
 import type { ModelAccountsApi } from '../../shared/model-accounts'
 import {
@@ -21,8 +21,7 @@ export type ResolvedEnvironment = {
   /** Gateway connection settings live in the main process, so the browser preview has none. */
   connection: ConnectionApi | null
   memory: MemoryApi | null
-  jobs: JobsApi | null
-  workers: JobsApi | null
+  workers: WorkersApi | null
   modelAccounts: ModelAccountsApi | null
   agentAppearance: AgentAppearanceApi
   workspaceLayout: WorkspaceLayoutApi
@@ -64,8 +63,7 @@ export async function resolveEnvironment(): Promise<ResolvedEnvironment> {
       hasApprovals,
       connection: bridge.connection,
       memory: bridge.memory,
-      jobs: bridge.workers ?? bridge.jobs,
-      workers: bridge.workers ?? bridge.jobs,
+      workers: bridge.workers,
       modelAccounts: bridge.modelAccounts,
       agentAppearance: bridge.agentAppearance,
       workspaceLayout: bridge.workspaceLayout,
@@ -84,7 +82,6 @@ export async function resolveEnvironment(): Promise<ResolvedEnvironment> {
   ])
   const agentAppearance = createFakeAgentAppearanceApi()
   agentAppearanceStore.use(agentAppearance)
-  const fakeWorkers = createFakeJobs()
   return {
     api: createFakeAssistant(),
     platform: bridge?.platform ?? (navigator.userAgent.includes('Mac') ? 'darwin' : 'linux'),
@@ -92,8 +89,7 @@ export async function resolveEnvironment(): Promise<ResolvedEnvironment> {
     hasApprovals,
     connection: null,
     memory: createFakeMemory(),
-    jobs: fakeWorkers,
-    workers: fakeWorkers,
+    workers: createFakeJobs(),
     modelAccounts: createFakeModelAccounts(),
     agentAppearance,
     workspaceLayout: createFakeWorkspaceLayoutApi(),

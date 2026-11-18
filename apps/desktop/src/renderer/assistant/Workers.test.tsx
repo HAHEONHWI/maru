@@ -6,19 +6,29 @@ import type { AssistantApi, AssistantIndex, Message, Subagent } from '../../shar
 import type { WorkersApi, WorkersListInput, WorkersSnapshot } from '../../shared/jobs'
 import { AssistantApp } from './AssistantPanel'
 import { botComputerStore } from './botComputerModel'
-import type { RunControl, SessionKey } from '../../shared/runs'
-import { onRunControlRequest, takePendingRunControl } from '../runs/controlRequests'
-import { openSessionInPane } from '../workspace/workspaceStore'
+import { useEffect } from 'react'
+import type { LocatedRun, LocationId, RunControl, SessionKey } from '../../shared/runs'
+import { onRunControlRequest } from '../runs/controlRequests'
+import { setWorkerViewMode } from './workerViewMode'
 
-// A real terminal pane needs the whole Maru bridge; these tests only check which pane opens.
-vi.mock('../workspace/workspaceStore', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('../workspace/workspaceStore')>()),
-  openSessionInPane: vi.fn(),
+const terminalControl = vi.fn<(key: SessionKey, control: RunControl) => void>()
+
+// A real terminal needs the tmux bridge; the stand-in shows which run it attached and hears control requests.
+vi.mock('../runs/SessionTerminal', () => ({
+  SessionTerminal: ({ sessionKey, label }: { sessionKey: SessionKey; label: string }) => {
+    useEffect(
+      () => onRunControlRequest(sessionKey, (control) => terminalControl(sessionKey, control)),
+      [sessionKey],
+    )
+    return <section aria-label={label} data-session={sessionKey} />
+  },
 }))
 
 afterEach(() => {
   cleanup()
   botComputerStore.reset()
+  setWorkerViewMode('conversation')
+  terminalControl.mockClear()
 })
 
 const now = Date.now()
@@ -182,7 +192,6 @@ function fakeWorkers(byAgent: Record<string, WorkerView[]>) {
       agentId: input.agentId,
       sessionKey: input.sessionKey ?? null,
       workers,
-      jobs: workers,
       gaps: [],
       fetchedAt: now,
     }
@@ -358,55 +367,128 @@ describe('Workers pane', () => {
   })
 })
 
-describe('Take control opens the Worker terminal', () => {
+describe('A terminal Worker in the Workers pane', () => {
+  const key = 'run/local/fix' as SessionKey
+  const fixTranscript = {
+    ...fixWorker,
+    transcript: [
+      { kind: 'user' as const, text: 'Fix the flaky login test.' },
+      { kind: 'tool' as const, tool: 'Bash', title: 'Bash Run tests', status: 'error' as const },
+      { kind: 'assistant' as const, text: 'Found the race; all 12 tests pass now.' },
+    ],
+  }
+
+  const located = (id: string): LocatedRun => ({
+    id: id as LocatedRun['id'],
+    key: `run/local/${id}` as SessionKey,
+    location: 'local' as LocationId,
+    name: id,
+    state: 'running',
+    startedAt: now,
+    endedAt: null,
+    lastActivityAt: now,
+    lastLine: null,
+    resultFirstLine: null,
+    reported: false,
+    live: true,
+    engine: 'claude-code',
+    ownerSession: null,
+    notifyComplete: false,
+  })
+  const liveRuns = [located('other'), located('fix')]
+
   afterEach(() => {
     Reflect.deleteProperty(window, 'maru')
-    vi.mocked(openSessionInPane).mockClear()
   })
 
-  it('opens the registered run in a pane with control, and Release hands it back', async () => {
-    const key = 'run/local/fix' as SessionKey
-    const setControl = vi.fn(async (_key: SessionKey, control: RunControl) => control)
-    const { workers, conversation } = await renderApp()
-    const opened = await openWorker(conversation, /Fix login test/)
-    const menu = async () => {
-      fireEvent.keyDown(within(opened).getByRole('button', { name: 'Worker actions' }), {
-        key: 'Enter',
-      })
-      await act(async () => undefined)
-    }
-
-    // Only the runs list is needed; the app reads the rest of the bridge at start.
+  /** Call after the app starts: only the runs bridge is needed, and the app reads the rest at start. */
+  function withRuns(runs: readonly LocatedRun[]) {
     Object.assign(window, {
       maru: {
         runs: {
           list: vi.fn(async () => ({
             locations: [],
             terminals: [],
-            runs: [
-              { id: 'other', key: 'run/local/other', live: true },
-              { id: 'fix', key, live: true },
-            ],
+            runs,
           })),
-          setControl,
+          onChanged: () => () => undefined,
         },
       },
     })
-    await menu()
-    fireEvent.click(screen.getByRole('menuitem', { name: 'Take control' }))
-    await waitFor(() => expect(openSessionInPane).toHaveBeenCalledWith(key))
-    expect(workers.api.takeControl).toHaveBeenCalledWith({ agentId: 'chief', workerId: 'fix' })
-    // The pane takes the keyboard as soon as it attaches.
-    expect(takePendingRunControl(key)).toBe('control')
+  }
 
-    const stopListening = onRunControlRequest(key, (control) => void setControl(key, control))
-    await menu()
+  const menu = async (opened: HTMLElement) => {
+    fireEvent.keyDown(within(opened).getByRole('button', { name: 'Worker actions' }), {
+      key: 'Enter',
+    })
+    await act(async () => undefined)
+  }
+
+  it('shows the live terminal when the agent left no conversation, and Take control and Release switch it', async () => {
+    const { workers, conversation } = await renderApp()
+    withRuns(liveRuns)
+    const opened = await openWorker(conversation, /Fix login test/)
+
+    const terminal = await within(opened).findByRole('region', {
+      name: 'Terminal for Fix login test',
+    })
+    expect(terminal.dataset.session).toBe(key)
+    expect(
+      within(opened).getByRole('radio', { name: 'Terminal' }).getAttribute('aria-checked'),
+    ).toBe('true')
+    expect(within(opened).getByRole('radio', { name: 'Conversation' })).toHaveProperty(
+      'disabled',
+      true,
+    )
+    expect(within(opened).getByText('Running · Claude Code')).toBeTruthy()
+    expect(within(opened).getByRole('textbox', { name: 'Send follow-up to worker' })).toBeTruthy()
+
+    await menu(opened)
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Take control' }))
+    await waitFor(() => expect(terminalControl).toHaveBeenCalledWith(key, 'control'))
+    expect(workers.api.takeControl).toHaveBeenCalledWith({ agentId: 'chief', workerId: 'fix' })
+
+    await menu(opened)
     fireEvent.click(screen.getByRole('menuitem', { name: 'Release' }))
     await waitFor(() =>
       expect(workers.api.release).toHaveBeenCalledWith({ agentId: 'chief', workerId: 'fix' }),
     )
-    expect(setControl).toHaveBeenCalledWith(key, 'watching')
-    stopListening()
+    expect(terminalControl).toHaveBeenLastCalledWith(key, 'watching')
+  })
+
+  it("opens on the agent's own conversation and remembers a switch to Terminal", async () => {
+    const { workers, conversation } = await renderApp()
+    withRuns(liveRuns)
+    workers.update('chief', [fixTranscript, researchWorker, heartbeat])
+    const opened = await openWorker(conversation, /Fix login test/)
+
+    const log = within(opened).getByRole('log', { name: 'Fix login test conversation' })
+    expect(within(log).getByText('Fix the flaky login test.')).toBeTruthy()
+    expect(within(log).getByText('Bash Run tests')).toBeTruthy()
+    expect(await within(log).findByText('Found the race; all 12 tests pass now.')).toBeTruthy()
+    expect(within(log).getByText(/^Working for /)).toBeTruthy()
+
+    const terminalTab = await waitFor(() => {
+      const radio = within(opened).getByRole('radio', { name: 'Terminal' })
+      expect(radio).toHaveProperty('disabled', false)
+      return radio
+    })
+    fireEvent.click(terminalTab)
+    expect(within(opened).getByRole('region', { name: 'Terminal for Fix login test' })).toBeTruthy()
+    expect(localStorage.getItem('maru.worker.view.v1')).toBe('terminal')
+
+    fireEvent.click(within(opened).getByRole('button', { name: 'Back to Workers' }))
+    fireEvent.click(within(pane()).getByRole('button', { name: /Fix login test/ }))
+    expect(within(pane()).getByRole('region', { name: 'Terminal for Fix login test' })).toBeTruthy()
+  })
+
+  it('keeps the recorded conversation when no Workspaces location has the run', async () => {
+    const { conversation } = await renderApp()
+    withRuns([located('other')])
+    const opened = await openWorker(conversation, /Fix login test/)
+    const log = await within(opened).findByRole('log', { name: 'Fix login test conversation' })
+    expect(within(log).getByText(/all 12 tests pass/)).toBeTruthy()
+    expect(within(opened).getByRole('radio', { name: 'Terminal' })).toHaveProperty('disabled', true)
   })
 })
 

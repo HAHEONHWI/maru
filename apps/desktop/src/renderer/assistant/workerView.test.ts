@@ -62,7 +62,7 @@ describe('Worker row text', () => {
         }),
       ),
     ).toBe('Cursor Cloud')
-    expect(workerEngineLabel(worker('a', { kind: 'exec' }))).toBe('exec')
+    expect(workerEngineLabel(worker('a', { kind: 'ci' }))).toBe('CI')
   })
 
   it('shows the latest output line, else progress, else status', () => {

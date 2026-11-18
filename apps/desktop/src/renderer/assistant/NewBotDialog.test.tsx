@@ -108,7 +108,6 @@ describe('NewBotDialog', () => {
           memory: null,
           workspaceLayout: null,
           modelAccounts: null,
-          jobs: null,
           workers: null,
         }}
       >
@@ -178,7 +177,6 @@ describe('NewBotDialog', () => {
           memory: null,
           workspaceLayout: null,
           modelAccounts: null,
-          jobs: null,
           workers: null,
         }}
       >

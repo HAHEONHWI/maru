@@ -270,7 +270,7 @@
 
 .workspace-pane-body .conversation .thread,
 .workspace-pane-body .conversation .composer-dock,
-.workspace-pane-body .conversation .new-chat,
+.workspace-pane-body .conversation .conversation-empty,
 .workspace-pane-body .conversation .center-note {
   max-width: calc(var(--column-width) + var(--space-6) * 2);
   width: 100%;

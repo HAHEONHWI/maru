@@ -10,6 +10,8 @@ export {
   JOBS_DIR,
   MAX_WORKER_INSTRUCTION_CHARS,
   MAX_WORKER_OUTPUT_CHARS,
+  MAX_WORKER_TRANSCRIPT_TURNS,
+  MAX_WORKER_TURN_CHARS,
   TERMINAL_JOB_STATUSES,
   TERMINAL_WORKER_STATUSES,
   WORKER_CAPABILITIES,
@@ -34,8 +36,6 @@ export {
   type JobWhere,
   type NativeCronRunJob,
   type NativeCronRunWorker,
-  type NativeProcessJob,
-  type NativeProcessWorker,
   type NativeSubagentJob,
   type NativeSubagentWorker,
   type WorkerAttach,
@@ -46,6 +46,7 @@ export {
   type WorkerRecord,
   type WorkerSource,
   type WorkerStatus,
+  type WorkerTurn,
   type WorkerView,
   type WorkerWhere,
 } from "./schema.js";
@@ -67,14 +68,12 @@ export {
 export {
   applyStaleStatus,
   jobFromCronRun,
-  jobFromProcess,
   jobFromSubagent,
   mergeJobSources,
   mergeWorkerSources,
   pickRosterJob,
   pickRosterWorker,
   workerFromCronRun,
-  workerFromProcess,
   workerFromSubagent,
 } from "./merge.js";
 

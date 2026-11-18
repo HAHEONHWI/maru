@@ -17,9 +17,6 @@
     "test": "node scripts/ci-test.mjs",
     "test:changed": "node scripts/test-changed.mjs",
     "test:skills": "node --test skills/*/scripts/*.test.mjs",
-    "test:ci:changed": "MARU_TEST_MODE=changed node scripts/ci-test.mjs",
-    "test:ci:shard": "MARU_TEST_MODE=shard MARU_TEST_BLOB=1 node scripts/ci-test.mjs",
-    "test:ci:merge-timings": "node scripts/ci-test-merge-timings.mjs",
     "build": "npm run build --workspaces --if-present",
     "check": "node scripts/check.mjs",
     "check:case-collisions": "node scripts/check-case-collisions.mjs",
@@ -39,7 +36,6 @@
     "oxlint": "^1.94.0",
     "oxlint-tsgolint": "^7.0.2007",
     "vite": "^8.3.8",
-    "vitest": "^5.1.0",
-    "vitest-shard-balancer": "^0.1.0"
+    "vitest": "^5.1.0"
   }
 }

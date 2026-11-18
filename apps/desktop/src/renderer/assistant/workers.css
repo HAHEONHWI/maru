@@ -206,3 +206,31 @@
   flex-shrink: 0;
   padding: var(--space-2);
 }
+
+.worker-view-toggle {
+  flex-shrink: 0;
+}
+
+.worker-view-toggle > .segment {
+  height: calc(var(--size-control-sm) - 2 * var(--space-0));
+  padding: 0 var(--space-2);
+  font-size: var(--text-xs);
+}
+
+.worker-view-toggle > .segment[data-disabled] {
+  color: var(--text-faint);
+  cursor: not-allowed;
+}
+
+.worker-pane-scroll[data-view='terminal'] {
+  position: relative;
+  overflow: hidden;
+}
+
+.worker-pane-scroll[data-view='terminal'] > .runs-terminal {
+  flex: 1;
+}
+
+.worker-transcript > .worker-steps {
+  margin: 0;
+}

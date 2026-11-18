@@ -5,7 +5,7 @@ const worker = (fields: Partial<WorkerRecord>): WorkerRecord => ({
   version: 1,
   id: "w",
   title: "Worker",
-  kind: "exec",
+  kind: "local-agent",
   where: { kind: "gateway", label: "gateway host" },
   status: "running",
   startedAt: "2026-11-17T10:00:00.000Z",

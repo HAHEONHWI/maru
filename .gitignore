@@ -15,4 +15,3 @@ apps/desktop/release/
 *.mobileprovision
 xcuserdata/
 DerivedData/
-.vitest-reports/

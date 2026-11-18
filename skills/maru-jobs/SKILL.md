@@ -5,7 +5,7 @@ description: Write and update Worker records under work/jobs so every Maru clien
 
 # maru-jobs (Workers)
 
-Keeps one JSON **Worker** record per orchestrated task in the bot workspace at `work/jobs/<id>.json` (spec 0021). Maru Desktop merges these with native Gateway process, subagent, and cron sources and shows them as Workers (inline rows + Worker pane).
+Keeps one JSON **Worker** record per orchestrated task in the bot workspace at `work/jobs/<id>.json` (spec 0021). Maru Desktop merges these with native Gateway subagent and cron sources and shows them as Workers (inline rows + Worker pane). Write a record only for work handed to another agent or system (a local or cloud agent, CI, a PR); the bot's own shell commands are not Workers.
 
 Script folder: the `scripts/` next to this file. `$SKILL` is this folder's path.
 
@@ -21,7 +21,7 @@ Script folder: the `scripts/` next to this file. `$SKILL` is this folder's path.
 Dependency-free Node scripts (no npm install inside the skill). Commands still use `maru-job` / `job.mjs`; product language is **Workers**.
 
 ```bash
-node $SKILL/scripts/job.mjs start --id <id> --title "…" --kind local-agent [--where-kind gateway|node|cloud|unknown] [--where-label "gateway host"] [--session agent:<id>:main] [--agent <agentId>] [--progress "…"] [--url https://…] [--pr-url https://…] [--log-path work/jobs/<id>.log] [--stoppable] [--native-ref process:…] [--jobs-dir <dir>]
+node $SKILL/scripts/job.mjs start --id <id> --title "…" --kind local-agent [--where-kind gateway|node|cloud|unknown] [--where-label "gateway host"] [--session agent:<id>:main] [--agent <agentId>] [--progress "…"] [--url https://…] [--pr-url https://…] [--log-path work/jobs/<id>.log] [--stoppable] [--native-ref session:…] [--jobs-dir <dir>]
 node $SKILL/scripts/job.mjs update --id <id> [--status running|waiting|blocked|queued] [--progress "…"] [--url …] [--pr-url …]
 node $SKILL/scripts/job.mjs finish --id <id> --status done|failed|cancelled [--progress "…"]
 node $SKILL/scripts/job.mjs list [--status running] [--json]
@@ -52,6 +52,7 @@ node $SKILL/scripts/launch.mjs \
 
 - The CLI starts the supervisor in the background and returns once the agent runs. `--wait` runs the supervisor in the foreground until the agent exits.
 - The record carries `instruction` (the prompt), `engine`, and a redacted `output` tail (escape codes stripped, credential-looking lines replaced with `[redacted]`), refreshed about once a second. Maru shows them as the Worker's conversation.
+- Claude Code (`--engine claude`, or a `--bin` named `claude`) starts with `--session-id <uuid>`. The supervisor reads that session's JSONL under `CLAUDE_CONFIG_DIR` (else `~/.claude`) `/projects/` and keeps the record's `transcript` in step: prompts, replies, and one row per tool call with its outcome. Other engines have no transcript, so Maru shows their terminal.
 - With tmux: window `maru-jobs:<id>` and `attach: { kind: "tmux", target }`. The launcher also registers the window as a spec 0005 run under `--runs-root` (default `MARU_RUNS_ROOT`, else `~/.maru/runs`; `none` turns it off) with `notify=0`, and pipes the output to that run's `tty.log` (`work/jobs/<id>.log` links to it). Maru lists the run at that location, so Take control opens it in a terminal pane. Point `--runs-root` at the root set for this machine in Settings → Workspaces (remote hosts default to `~/dev/maru-runs`).
 - With `--no-tmux`: the agent is the supervisor's child; follow-ups are written to its stdin, one line each.
 - Control actions: `steer` → `tmux send-keys` (or stdin), `stop` → kill the window or the child and `finish` as `cancelled`, `release` → ack. The agent exiting finishes the record as `done` (or `failed` on a non-zero exit without tmux).
