@@ -4203,6 +4203,11 @@ html:lang(ko)
   .settings-row-actions {
     justify-content: flex-start;
   }
+
+  /* The quiet select pill keeps its hover padding but lines its text up with the label. */
+  .settings-row-control > .control-chip {
+    margin-left: calc(-1 * var(--space-2));
+  }
 }
 
 .segmented {
