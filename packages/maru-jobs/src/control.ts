@@ -8,7 +8,7 @@ import {
   type WorkerView,
 } from "./schema.js";
 
-export type WorkerControlAction = "steer" | "stop" | "release";
+export type WorkerControlAction = "steer" | "stop" | "release" | "rerun";
 
 export type WorkerControlRequest = {
   readonly version: 1;
@@ -54,7 +54,11 @@ export function defaultWorkerCapabilities(
       caps.add("stop");
       break;
     case "ci":
+      caps.add("rerun");
+      caps.add("stop");
+      break;
     case "pr":
+      caps.add("rerun");
       break;
     case "cron":
     case "other":
@@ -77,6 +81,7 @@ function canReach(record: WorkerRecord, cap: WorkerCapability): boolean {
   const channel = record.control ?? defaultControlChannel(record);
   switch (cap) {
     case "steer":
+    case "rerun":
       return channel !== undefined;
     case "stop":
       return channel !== undefined || record.nativeRef?.startsWith("process:") === true;
@@ -121,6 +126,20 @@ export function defaultControlChannel(record: WorkerRecord): WorkerControlChanne
     default:
       return undefined;
   }
+}
+
+/**
+ * The workspace file that carries control requests for this channel. Local
+ * launchers and provider adapters both drain `work/jobs/<id>.control.json`;
+ * a session channel has no file.
+ */
+export function controlInboxPath(
+  workerId: string,
+  channel: WorkerControlChannel,
+): string | undefined {
+  if (channel.kind === "file") return channel.path || workerControlPath(workerId);
+  if (channel.kind === "provider") return workerControlPath(workerId);
+  return undefined;
 }
 
 export function withResolvedControls(
@@ -170,7 +189,9 @@ export function parseControlRequest(raw: unknown): WorkerControlRequest | null {
   const workerId = typeof value.workerId === "string" ? value.workerId : "";
   const action = value.action;
   if (!id || !workerId) return null;
-  if (action !== "steer" && action !== "stop" && action !== "release") return null;
+  if (action !== "steer" && action !== "stop" && action !== "release" && action !== "rerun") {
+    return null;
+  }
   const status = value.status;
   if (status !== "pending" && status !== "acked" && status !== "done" && status !== "failed") {
     return null;

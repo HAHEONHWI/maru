@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  controlInboxPath,
   defaultWorkerCapabilities,
   emptyControlFile,
   enqueueControlRequest,
@@ -65,5 +66,44 @@ describe("worker control", () => {
     const parsed = parseControlFile(JSON.parse(JSON.stringify(next)));
     expect(parsed?.pending).toHaveLength(1);
     expect(parsed?.pending[0]?.action).toBe("steer");
+  });
+
+  it("offers provider controls only when an adapter channel is declared", () => {
+    const { stoppable: _stoppable, ...unset } = base;
+    const ci: WorkerRecord = { ...unset, kind: "ci" };
+    expect(resolveWorkerCapabilities(ci)).toEqual([]);
+    const github: WorkerRecord = {
+      ...ci,
+      control: { kind: "provider", provider: "github", remoteId: "12345" },
+    };
+    expect(resolveWorkerCapabilities(github)).toEqual(expect.arrayContaining(["rerun", "stop"]));
+    const cloud: WorkerRecord = {
+      ...unset,
+      kind: "cloud-agent",
+      control: { kind: "provider", provider: "cursor-cloud", remoteId: "bc-1" },
+    };
+    expect(resolveWorkerCapabilities(cloud)).toEqual(expect.arrayContaining(["steer", "stop"]));
+  });
+
+  it("routes file and provider channels through the worker's inbox file", () => {
+    expect(controlInboxPath("w1", { kind: "provider", provider: "github", remoteId: "9" })).toBe(
+      "work/jobs/w1.control.json",
+    );
+    expect(controlInboxPath("w1", { kind: "file", path: "work/jobs/x.control.json" })).toBe(
+      "work/jobs/x.control.json",
+    );
+    expect(controlInboxPath("w1", { kind: "session", sessionKey: "agent:a:sub" })).toBeUndefined();
+  });
+
+  it("parses a rerun request", () => {
+    const parsed = parseControlFile({
+      version: 1,
+      workerId: "w1",
+      pending: [
+        { version: 1, id: "r", workerId: "w1", action: "rerun", createdAt: "x", status: "pending" },
+      ],
+      processed: [],
+    });
+    expect(parsed?.pending[0]?.action).toBe("rerun");
   });
 });

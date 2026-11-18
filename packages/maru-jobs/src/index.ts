@@ -79,6 +79,7 @@ export {
 } from "./merge.js";
 
 export {
+  controlInboxPath,
   defaultControlChannel,
   defaultWorkerCapabilities,
   emptyControlFile,

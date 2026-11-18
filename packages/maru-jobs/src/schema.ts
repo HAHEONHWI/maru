@@ -87,15 +87,17 @@ export const WORKER_CAPABILITIES = [
   "takeControl",
   "release",
   "open",
+  "rerun",
 ] as const;
 
 export type WorkerCapability = (typeof WORKER_CAPABILITIES)[number];
 
 /**
- * How Desktop delivers steer/stop to the worker.
+ * How Desktop delivers steer/stop/rerun to the worker.
  * - `file`: launcher polls `work/jobs/<id>.control.json` (local tmux/background agents).
- * - `session`: Gateway `sessions_send` / chat to the child session (subagents).
- * - `provider`: optional Cursor Cloud / GitHub follow-up adapters.
+ * - `session`: Gateway `sessions.send` / `sessions.abort` on the child session (subagents).
+ * - `provider`: the Cursor Cloud / GitHub adapter drains the same inbox file and
+ *   calls the provider's follow-up, stop, cancel, or re-run API.
  */
 export type WorkerControlChannel =
   | { readonly kind: "file"; readonly path: string }
