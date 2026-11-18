@@ -60,7 +60,7 @@ Treat the bot, not the chat thread, as the primary object in the Desktop panel. 
 
 - Canonical session key: `agent:<id>:main` (same family as Settings → Workspaces **Default bot** in [0005](0005-background-runs.md)).
 - Opening a bot always focuses that session. The sidebar has no Recent / previous-chats list.
-- Older Maru-created chat keys for that agent (for example historical `agent:<id>:maru-…` chats) stay out of the UI entirely. Spec [0011](0011-hide-test-sessions.md) still filters test and cron keys on any residual session lists (palette, diagnostics); the primary chat surface no longer lists them.
+- Older Maru-created chat keys for that agent (for example historical `agent:<id>:maru-…` chats) stay out of the UI entirely. Spec [0011](0011-hide-test-sessions.md) is retired: no session list remains, so there is nothing to filter.
 - **New topic** (composer `+` menu, `⌘⇧N` / `Ctrl+Shift+N`, and palette) stamps a topic divider in the open conversation; consecutive empty stamps collapse into one divider, and a divider renders only once a message follows it (never as a trailing empty divider). It does not call `sessions.create` for a new main chat. The `+` button in the title bar and collapsed sidebar rail opens **New bot** (`agents.create`). Subagent sessions and isolated cron runs stay as today under 0001 / 0002 / 0005.
 
 ### Bot roster sidebar

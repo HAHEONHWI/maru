@@ -7,7 +7,6 @@
 import type { IconName } from './icons'
 import type { SettingsSection } from './Sidebar'
 import { appearanceStore, type ThemePreference, type WindowMaterial } from './settings'
-import { loadShowTestSessions, saveShowTestSessions } from './showTestSessions'
 import { requestNewRun } from '../runs/launchRequests'
 import { openNewTerminal } from '../runs/newTerminal'
 import { paneShortcutLabels } from '../workspace/workspaceKeys'
@@ -387,14 +386,6 @@ export function registerBuiltinPaletteActions(): void {
     icon: 'settings',
     keywords: ['appearance', 'transparency', 'glass'],
     run: () => setMaterial('transparent'),
-  })
-  registerPaletteAction({
-    id: 'settings:show-test-sessions',
-    group: 'settings',
-    title: 'Show test sessions',
-    icon: 'eye',
-    keywords: ['test', 'sessions', 'cron'],
-    run: () => saveShowTestSessions(!loadShowTestSessions()),
   })
   registerPaletteAction({
     id: 'settings:clear-browsing-history',

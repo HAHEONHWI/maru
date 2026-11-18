@@ -1,6 +1,6 @@
 # 0015. Faster typecheck, oxlint, timed shards, affected PR tests
 
-- Status: accepted
+- Status: accepted; timed shards retired (see ADR [0012](../adr/0012-faster-ci-tooling.md), decision 3)
 - Issue: #162
 - ADR: [0012-faster-ci-tooling](../adr/0012-faster-ci-tooling.md)
 

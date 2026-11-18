@@ -225,9 +225,6 @@ function Usage() {
       <Row label="Tokens" description="Per-agent token use, once the Gateway reports it.">
         <span className="settings-value">Not available yet</span>
       </Row>
-      <Row label="Background runs" description="Routine and delegated runs across agents.">
-        <span className="settings-value">Not available yet</span>
-      </Row>
     </Group>
   )
 }

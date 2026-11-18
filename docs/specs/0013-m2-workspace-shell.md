@@ -192,7 +192,7 @@ Same look as the mock: a centered field reading "Search bots, chats, actions…"
 | Chats | Recent chats by title and bot |
 | Workspace | New tab, Split right, Split down, Focus pane…, Move pane…, Maximize pane, Pop out pane, Dock back pane, Close pane, Reset layout |
 | Open | New terminal, Open run in pane… (lists runs from every location), Open URL in pane… (a typed URL becomes "Open <url> in browser pane") |
-| Settings | Settings sections, theme, show test sessions, clear browsing history |
+| Settings | Settings sections, theme, clear browsing history |
 
 - With an empty query: Bots, then the five most recent actions under Workspace. Typing filters every group. A leading `>` limits results to actions.
 - Actions that need a target ("Focus pane…", "Open run in pane…") show a second list in the same palette; Backspace on an empty field goes back. "Focus pane…" lists panes in every window.
