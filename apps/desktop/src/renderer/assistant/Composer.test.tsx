@@ -218,7 +218,7 @@ describe('Composer', () => {
           kind: 'reply',
           id: 'm2',
           sender: 'Chief',
-          excerpt: 'Here is the plan for the week.',
+          quote: 'Here is the plan for the week.',
         }}
         onCancelIntent={onCancelIntent}
       />,
@@ -226,7 +226,7 @@ describe('Composer', () => {
     )
     const input = screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Message Research' })
     const strip = screen.getByRole('status', { name: 'Replying to Chief' })
-    expect(within(strip).getByText('Chief')).toBeTruthy()
+    expect(within(strip).getByText('Replying to Chief')).toBeTruthy()
     expect(within(strip).getByText('Here is the plan for the week.')).toBeTruthy()
     expect(document.activeElement).toBe(input)
 
@@ -248,7 +248,7 @@ describe('Composer', () => {
           kind: 'reply',
           id: 'm2',
           sender: 'Chief',
-          excerpt: 'Here is the plan for the week.',
+          quote: 'Here is the plan for the week.',
         }}
         onCancelIntent={onCancelIntent}
       />,
