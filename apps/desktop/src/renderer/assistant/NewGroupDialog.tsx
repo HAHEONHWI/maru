@@ -1,18 +1,24 @@
 import * as Dialog from '@radix-ui/react-dialog'
 import { useMemo, useState } from 'react'
 import type { Agent } from '../../shared/assistant'
-import { MAX_GROUP_MEMBERS, MIN_GROUP_MEMBERS, type AgentToAgentPolicy } from '../../shared/groups'
+import {
+  MAX_GROUP_MEMBERS,
+  MIN_GROUP_MEMBERS,
+  normalizeGroupMembers,
+  type AgentToAgentPolicy,
+  type AgentToAgentPolicyResult,
+} from '../../shared/groups'
 import { useResolvedAppearance } from './agentAppearance'
 import { AgentAvatar } from './Avatar'
 import { useAssistant, usePortalContainer } from './context'
-import { createBotGroup, deleteBotGroup } from './groups'
-import { runOptimisticMutation } from './optimisticMutation'
+import { createGroupOptimistic, GROUP_MEMBERS_HINT } from './groupMutations'
 import { AgentToAgentNotice } from './AgentToAgentNotice'
 
 type Props = {
   agents: readonly Agent[]
+  /** False while the Gateway is not connected; the dialog explains and Create stays off. */
+  connected: boolean
   onClose(): void
-  onCreated(groupId: string, coordinatorId: string, sessionKey: string): void
 }
 
 function MemberToggle({
@@ -47,9 +53,11 @@ function MemberToggle({
   )
 }
 
-export function NewGroupDialog({ agents, onClose, onCreated }: Props) {
+export function NewGroupDialog({ agents: roster, connected, onClose }: Props) {
   const { store } = useAssistant()
   const container = usePortalContainer()
+  // Create-bot placeholders (`pending:…`) have no Gateway id yet and cannot join a group.
+  const agents = useMemo(() => roster.filter((agent) => !agent.id.startsWith('pending:')), [roster])
   const coordinator = useMemo(
     () => agents.find((agent) => agent.isDefault) ?? agents[0] ?? null,
     [agents],
@@ -65,7 +73,13 @@ export function NewGroupDialog({ agents, onClose, onCreated }: Props) {
 
   const others = agents.filter((agent) => agent.id !== coordinator?.id)
   const memberCount = selected.length
+  const blocker = !connected
+    ? 'Connect to the Gateway to create a group.'
+    : agents.length < MIN_GROUP_MEMBERS
+      ? `A group needs at least ${String(MIN_GROUP_MEMBERS)} bots. Create another bot first.`
+      : null
   const canSubmit =
+    !blocker &&
     !!coordinator &&
     name.trim() !== '' &&
     memberCount >= MIN_GROUP_MEMBERS &&
@@ -87,48 +101,29 @@ export function NewGroupDialog({ agents, onClose, onCreated }: Props) {
     if (!canSubmit || !coordinator) return
     setBusy(true)
     setError(null)
-    const policyResult = await store.agentToAgentPolicy()
-    if (!policyResult.ok) {
-      setBusy(false)
-      setPolicyNotice({ policy: null, error: policyResult.error })
-      return
+    let policyResult: AgentToAgentPolicyResult
+    try {
+      policyResult = await store.agentToAgentPolicy()
+    } catch (cause) {
+      policyResult = { ok: false, error: cause instanceof Error ? cause.message : String(cause) }
     }
-    if (!policyResult.policy.enabled) {
+    // Only an explicit "off" stops here. An unreadable policy (no config.get or
+    // operator.read) does not: the Gateway default is on, and a real refusal still
+    // comes back as a rollback toast.
+    if (policyResult.ok && !policyResult.policy.enabled) {
       setBusy(false)
       setPolicyNotice({ policy: policyResult.policy, error: null })
       return
     }
-    const draft = {
-      name: name.trim(),
-      coordinatorId: coordinator.id,
-      memberIds: selected,
-    }
-    const preview = createBotGroup(draft)
-    if (!preview) {
+    const draft = { name: name.trim(), coordinatorId: coordinator.id, memberIds: selected }
+    if (!normalizeGroupMembers(draft.coordinatorId, draft.memberIds)) {
       setBusy(false)
-      setError(
-        `Pick ${String(MIN_GROUP_MEMBERS)}–${String(MAX_GROUP_MEMBERS)} bots including the coordinator.`,
-      )
+      setError(GROUP_MEMBERS_HINT)
       return
     }
-    // Local group is already written; close and finish the Gateway session in the background.
-    onCreated(preview.id, preview.coordinatorId, preview.sessionKey)
+    // Close at once; the row shows dimmed until the Gateway session exists (spec 0023).
     onClose()
-    void runOptimisticMutation({
-      failureLabel: `Couldn't create group ${preview.name}`,
-      apply() {
-        return preview.id
-      },
-      rollback(groupId) {
-        deleteBotGroup(groupId)
-      },
-      commit: () =>
-        store.createGroupSession({
-          sessionKey: preview.sessionKey,
-          agentId: coordinator.id,
-          label: preview.name,
-        }),
-    })
+    void createGroupOptimistic(store, draft)
   }
 
   if (policyNotice) {
@@ -190,6 +185,11 @@ export function NewGroupDialog({ agents, onClose, onCreated }: Props) {
                 )
               })}
             </fieldset>
+            {blocker && (
+              <p className="memory-dialog-description" data-tone="danger" role="status">
+                {blocker}
+              </p>
+            )}
             {error && (
               <p className="memory-dialog-description" data-tone="danger" role="alert">
                 {error}

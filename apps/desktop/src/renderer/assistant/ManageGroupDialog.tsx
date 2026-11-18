@@ -2,12 +2,11 @@ import * as Dialog from '@radix-ui/react-dialog'
 import { useMemo, useState } from 'react'
 import type { Agent } from '../../shared/assistant'
 import type { BotGroup } from '../../shared/groups'
-import { MAX_GROUP_MEMBERS, MIN_GROUP_MEMBERS } from '../../shared/groups'
+import { MAX_GROUP_MEMBERS, MIN_GROUP_MEMBERS, normalizeGroupMembers } from '../../shared/groups'
 import { useResolvedAppearance } from './agentAppearance'
 import { AgentAvatar } from './Avatar'
 import { useAssistant, usePortalContainer } from './context'
-import { deleteBotGroup, loadBotGroups, saveBotGroups, updateBotGroup } from './groups'
-import { runOptimisticMutation } from './optimisticMutation'
+import { deleteGroupOptimistic, updateGroupOptimistic } from './groupMutations'
 
 type Mode = 'edit' | 'delete'
 
@@ -85,53 +84,24 @@ export function ManageGroupDialog({ group, agents, mode, onClose, onChanged, onD
 
   const save = () => {
     if (!canSave) return
-    setBusy(true)
-    setError(null)
-    const previous = { ...group }
-    const updated = updateBotGroup(group.id, { name: name.trim(), memberIds: selected })
-    if (!updated) {
-      setBusy(false)
+    if (!normalizeGroupMembers(group.coordinatorId, selected)) {
       setError(`Keep ${String(MIN_GROUP_MEMBERS)}–${String(MAX_GROUP_MEMBERS)} members.`)
       return
     }
-    onChanged()
+    setBusy(true)
+    setError(null)
     onClose()
-    if (updated.name === previous.name) return
-    void runOptimisticMutation({
-      failureLabel: `Couldn't rename ${previous.name}`,
-      apply() {
-        return previous
-      },
-      rollback(snapshot) {
-        updateBotGroup(snapshot.id, { name: snapshot.name, memberIds: snapshot.memberIds })
-        onChanged()
-      },
-      commit: () => store.setSessionLabel(group.sessionKey, updated.name),
-    })
+    void updateGroupOptimistic(store, group.id, { name: name.trim(), memberIds: selected }).then(
+      () => onChanged(),
+    )
   }
 
   const confirmDelete = () => {
     if (busy) return
     setBusy(true)
     setError(null)
-    const snapshot = { ...group }
-    deleteBotGroup(group.id)
-    onDeleted()
     onClose()
-    void runOptimisticMutation({
-      failureLabel: `Couldn't delete ${snapshot.name}`,
-      apply() {
-        return snapshot
-      },
-      rollback(previous) {
-        const existing = loadBotGroups()
-        if (!existing.some((row) => row.id === previous.id)) {
-          saveBotGroups([...existing, previous])
-        }
-        onChanged()
-      },
-      commit: () => store.deleteGroupSession(snapshot.sessionKey),
-    })
+    void deleteGroupOptimistic(store, group, onDeleted)
   }
 
   if (mode === 'delete') {

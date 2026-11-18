@@ -5,6 +5,13 @@ inputs:
     description: Node.js version
     required: false
     default: "24"
+  ignore-scripts:
+    description: >-
+      "true" installs with `npm ci --ignore-scripts` (no native builds such as
+      node-pty, no Electron download) and then runs only Bun's postinstall,
+      which copies the prebuilt platform binary. Used by the Linux CI runner.
+    required: false
+    default: "false"
 runs:
   using: composite
   steps:
@@ -20,15 +27,22 @@ runs:
           node_modules
           apps/*/node_modules
           packages/*/node_modules
-        key: nm-${{ runner.os }}-node${{ inputs.node-version }}-${{ hashFiles('package-lock.json') }}
+        key: nm-${{ runner.os }}-node${{ inputs.node-version }}-${{ inputs.ignore-scripts == 'true' && 'noscripts-' || '' }}${{ hashFiles('package-lock.json') }}
     - name: npm ci
-      if: steps.nm.outputs.cache-hit != 'true'
+      if: steps.nm.outputs.cache-hit != 'true' && inputs.ignore-scripts != 'true'
       shell: bash
       run: npm ci
+    - name: npm ci --ignore-scripts
+      if: steps.nm.outputs.cache-hit != 'true' && inputs.ignore-scripts == 'true'
+      shell: bash
+      run: |
+        npm ci --ignore-scripts
+        node node_modules/bun/install.js
     - name: Verify cached bins
       if: steps.nm.outputs.cache-hit == 'true'
       shell: bash
       run: |
         test -x node_modules/.bin/bun
+        node_modules/.bin/bun --version
         test -x node_modules/.bin/vitest
         test -x node_modules/.bin/oxlint

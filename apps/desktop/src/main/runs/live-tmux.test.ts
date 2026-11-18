@@ -1,4 +1,4 @@
-import { spawn } from 'node-pty'
+import type * as NodePty from 'node-pty'
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -24,6 +24,10 @@ import {
  * and kills its own `maru-test-it-<pid>` and `maru-view-<pid>-*` sessions.
  */
 const enabled = process.env['MARU_TMUX_IT'] === '1'
+// Load node-pty only when opted in: it is a native addon, and hosts that install
+// with `npm ci --ignore-scripts` (the Linux CI runner, whose g++ cannot build it)
+// have no pty.node, so a top-level import would fail the whole file.
+const { spawn } = enabled ? await import('node-pty') : ({} as typeof NodePty)
 const session = `maru-test-it-${process.pid}`
 const one = parseRunId('20261115-1900-one') as RunId
 const two = parseRunId('20261115-1901-two') as RunId
