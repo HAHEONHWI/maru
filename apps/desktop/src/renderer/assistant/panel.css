@@ -533,8 +533,7 @@ html:lang(ko)
 
 .agent-grid > .agent-tile {
   box-sizing: border-box;
-  flex: 0 0
-    calc((100% - (var(--space-1) * (var(--agent-grid-cols) - 1))) / var(--agent-grid-cols));
+  flex: 0 0 calc((100% - (var(--space-1) * (var(--agent-grid-cols) - 1))) / var(--agent-grid-cols));
   max-width: calc(
     (100% - (var(--space-1) * (var(--agent-grid-cols) - 1))) / var(--agent-grid-cols)
   );
