@@ -1095,7 +1095,11 @@ export function createFakeAssistant(): AssistantApi {
       if (schedule.kind === 'every') {
         patch = { everyMs: schedule.everyMs, schedule: describeEvery(schedule.everyMs) }
       } else if (schedule.kind === 'at') {
-        patch = { atMs: schedule.atMs, schedule: describeOnce(schedule.atMs), nextRunAt: schedule.atMs }
+        patch = {
+          atMs: schedule.atMs,
+          schedule: describeOnce(schedule.atMs),
+          nextRunAt: schedule.atMs,
+        }
       } else {
         const built = buildCronFromDraft({ ...schedule, tz: DEFAULT_ROUTINE_TZ })
         if (!built.ok) return { ok: false, error: built.error }

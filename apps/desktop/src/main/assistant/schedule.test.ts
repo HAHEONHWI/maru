@@ -48,9 +48,9 @@ describe('routine schedule edits', () => {
       ok: true,
       schedule: { kind: 'at', at: '2026-11-20T05:30:00.000Z' },
     })
-    expect(routineSchedulePatch({ days: [1, 2, 3, 4, 5], times: [{ hour: 7, minute: 30 }] })).toEqual(
-      { ok: true, schedule: { kind: 'cron', expr: '30 7 * * 1-5', tz: 'Asia/Seoul' } },
-    )
+    expect(
+      routineSchedulePatch({ days: [1, 2, 3, 4, 5], times: [{ hour: 7, minute: 30 }] }),
+    ).toEqual({ ok: true, schedule: { kind: 'cron', expr: '30 7 * * 1-5', tz: 'Asia/Seoul' } })
     expect(routineSchedulePatch({ kind: 'every', everyMs: 1000 }).ok).toBe(false)
   })
 })

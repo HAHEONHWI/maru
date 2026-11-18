@@ -364,7 +364,8 @@ export function describeOnce(atMs: number): string {
 /** Longest interval the editor offers: one week. */
 const INTERVAL_MAX_MS = 7 * 24 * HOUR_MS
 
-export type BuildScheduleResult<T> = { ok: true; value: T; schedule: string } | { ok: false; error: string }
+export type BuildScheduleResult<T> =
+  { ok: true; value: T; schedule: string } | { ok: false; error: string }
 
 export function buildInterval(amount: number, unit: IntervalUnit): BuildScheduleResult<number> {
   if (!Number.isInteger(amount) || amount < 1) {

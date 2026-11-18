@@ -18,20 +18,11 @@ import {
 } from '../../shared/runs'
 import { ChoiceMenu } from '../assistant/ChatControls'
 import { Hint } from '../assistant/ui'
+import { locationControlKind } from './locationControl'
 import { refreshRuns } from './useRuns'
 import { WorkspaceRecommendations } from './WorkspaceRecommendations'
 
 const PAIRING_DOCS = 'https://docs.openclaw.ai/nodes/pairing-and-status'
-
-/** Segments fit the settings column only for a few short names; more or longer ones use a menu. */
-const SEGMENTS_MAX = 3
-const SEGMENT_LABEL_MAX = 14
-
-export function locationControlKind(labels: readonly string[]): 'segmented' | 'select' {
-  return labels.length <= SEGMENTS_MAX && labels.every((label) => label.length <= SEGMENT_LABEL_MAX)
-    ? 'segmented'
-    : 'select'
-}
 
 type Status =
   | { kind: 'loading' }
@@ -273,7 +264,10 @@ export function WorkspacesSettings() {
   const botValue = draft.defaultNotifyBotId ?? ''
   const botChoices = [
     { id: '', label: 'No default bot' },
-    ...bots.map((bot) => ({ id: bot.id, label: bot.isDefault ? `${bot.name} (default)` : bot.name })),
+    ...bots.map((bot) => ({
+      id: bot.id,
+      label: bot.isDefault ? `${bot.name} (default)` : bot.name,
+    })),
     ...(draft.defaultNotifyBotId && !bots.some((bot) => bot.id === draft.defaultNotifyBotId)
       ? [{ id: draft.defaultNotifyBotId, label: draft.defaultNotifyBotId }]
       : []),

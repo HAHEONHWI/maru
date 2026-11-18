@@ -364,4 +364,3 @@ export function startAssistant(
   service.start()
   return service
 }
-

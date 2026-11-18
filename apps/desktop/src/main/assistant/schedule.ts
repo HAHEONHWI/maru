@@ -144,7 +144,9 @@ export function parseRoutineScheduleInput(raw: unknown): RoutineScheduleInput | 
   const finite = (input: unknown): input is number =>
     typeof input === 'number' && Number.isFinite(input)
   if (value.kind === 'every') {
-    return finite(value.everyMs) && value.everyMs > 0 ? { kind: 'every', everyMs: value.everyMs } : null
+    return finite(value.everyMs) && value.everyMs > 0
+      ? { kind: 'every', everyMs: value.everyMs }
+      : null
   }
   if (value.kind === 'at') return finite(value.atMs) ? { kind: 'at', atMs: value.atMs } : null
   if (value.kind !== undefined && value.kind !== 'cron') return null
@@ -160,8 +162,7 @@ export function parseRoutineScheduleInput(raw: unknown): RoutineScheduleInput | 
 }
 
 export type RoutineSchedulePatch =
-  | { ok: true; schedule: Record<string, unknown> }
-  | { ok: false; error: string }
+  { ok: true; schedule: Record<string, unknown> } | { ok: false; error: string }
 
 /** The `cron.update` schedule object for an edited routine (`every` / `at` / weekly `cron`). */
 export function routineSchedulePatch(input: RoutineScheduleInput): RoutineSchedulePatch {

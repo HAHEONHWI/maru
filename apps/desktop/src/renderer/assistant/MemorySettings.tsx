@@ -425,7 +425,9 @@ function TypePanel({
         <Row
           label={tabMeta?.label ?? type}
           description={
-            listed ? `${itemCount(listed.items.length)} · ${formatBytes(listed.totalBytes)}` : 'Loading…'
+            listed
+              ? `${itemCount(listed.items.length)} · ${formatBytes(listed.totalBytes)}`
+              : 'Loading…'
           }
         >
           <div className="settings-row-actions">

@@ -225,11 +225,10 @@ function initialDraft(routine: Routine, editor: RoutineEditor): ScheduleDraft {
 }
 
 type BuiltSchedule =
-  | { ok: true; input: RoutineScheduleInput; schedule: string }
-  | { ok: false; error: string }
+  { ok: true; input: RoutineScheduleInput; schedule: string } | { ok: false; error: string }
 
 /** Validates the visible editor and turns it into a `cron.update` request. */
-export function buildScheduleInput(
+function buildScheduleInput(
   editor: RoutineEditor,
   draft: ScheduleDraft,
   now: number,

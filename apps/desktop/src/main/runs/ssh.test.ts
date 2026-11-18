@@ -52,7 +52,10 @@ describe('describeSshFailure', () => {
     ['me@test-box: Permission denied (publickey).', /refused the ssh key/],
     ['ssh: connect to host test-box port 22: Connection timed out', /Could not reach/],
     ['something new', /ssh to test-box failed: something new\./],
-    ['Warning: x\nssh: kex_exchange_identification: read: Connection reset', /failed: kex_exchange/],
+    [
+      'Warning: x\nssh: kex_exchange_identification: read: Connection reset',
+      /failed: kex_exchange/,
+    ],
   ])('explains %s', (stderr, expected) => {
     expect(describeSshFailure('test-box', 255, stderr)).toMatch(expected)
   })

@@ -34,6 +34,7 @@ function renderEditor(routine: Routine) {
 }
 
 const save = () => screen.queryByRole('button', { name: 'Save schedule' })
+const clickSave = () => fireEvent.click(screen.getByRole('button', { name: 'Save schedule' }))
 const dayChips = () => screen.queryByRole('group', { name: 'Days of the week' })
 
 describe('ScheduleEditorInline picks the editor from the schedule kind', () => {
@@ -60,7 +61,7 @@ describe('ScheduleEditorInline picks the editor from the schedule kind', () => {
     fireEvent.change(amount, { target: { value: '2' } })
     fireEvent.click(screen.getByRole('radio', { name: 'Hours' }))
     await act(async () => {
-      fireEvent.click(save()!)
+      clickSave()
     })
     expect(update).toHaveBeenCalledWith('r', { kind: 'every', everyMs: 2 * 3_600_000 })
   })
@@ -79,7 +80,7 @@ describe('ScheduleEditorInline picks the editor from the schedule kind', () => {
     const input = screen.getByLabelText('Runs once at') as HTMLInputElement
     expect(input.type).toBe('datetime-local')
     await act(async () => {
-      fireEvent.click(save()!)
+      clickSave()
     })
     expect(update).toHaveBeenCalledWith('r', {
       kind: 'at',
