@@ -13,6 +13,8 @@ type Listener = () => void
 
 const listeners = new Set<Listener>()
 let cached: BotGroup[] | null = null
+/** Group ids whose Gateway session write is still in flight (spec 0023 pending dim). */
+let pending: ReadonlySet<string> = new Set()
 
 function isGroup(value: unknown): value is BotGroup {
   if (!value || typeof value !== 'object') return false
@@ -128,7 +130,29 @@ export function updateBotGroup(
 }
 
 export function deleteBotGroup(id: string): void {
+  setBotGroupPending(id, false)
   saveBotGroups(loadBotGroups().filter((group) => group.id !== id))
+}
+
+/** Put a deleted group back (rollback). No-op when the id is already present. */
+export function restoreBotGroup(group: BotGroup): void {
+  const existing = loadBotGroups()
+  if (existing.some((row) => row.id === group.id)) return
+  saveBotGroups([...existing, group].sort((a, b) => a.createdAt - b.createdAt))
+}
+
+/** Stable snapshot for `useSyncExternalStore`; replaced on every change. */
+export function loadPendingBotGroups(): ReadonlySet<string> {
+  return pending
+}
+
+export function setBotGroupPending(id: string, isPending: boolean): void {
+  if (pending.has(id) === isPending) return
+  const next = new Set(pending)
+  if (isPending) next.add(id)
+  else next.delete(id)
+  pending = next
+  emit()
 }
 
 export function subscribeBotGroups(listener: Listener): () => void {
@@ -141,4 +165,5 @@ export function subscribeBotGroups(listener: Listener): () => void {
 /** Test helper. */
 export function resetBotGroupsCache(): void {
   cached = null
+  pending = new Set()
 }
