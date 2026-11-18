@@ -497,8 +497,64 @@ describe('Workers pane', () => {
     expect(within(opened).getAllByRole('button', { name: 'Close Workers' })).toHaveLength(1)
     expect(within(opened).getAllByRole('button', { name: 'Worker actions' })).toHaveLength(1)
     expect(
-      within(opened).queryByRole('button', { name: /Full screen|Stop|Take control/ }),
+      within(opened.querySelector('header')!).queryByRole('button', {
+        name: /Full screen|Stop|Take control/,
+      }),
     ).toBeNull()
+  })
+
+  it('turns the follow-up composer Stop into Stopping and back to Send when the Worker ends', async () => {
+    const { workers } = await renderApp()
+    const opened = await openWorker(/Fix login test/)
+    const stop = within(opened).getByRole('button', { name: 'Stop' })
+    expect(stop.dataset.variant).toBe('stop')
+    expect(within(opened).getByRole('button', { name: 'Send' })).toBeTruthy()
+    expect(within(opened).queryByRole('button', { name: 'Queue message' })).toBeNull()
+
+    fireEvent.click(stop)
+    await waitFor(() =>
+      expect(workers.api.stop).toHaveBeenCalledExactlyOnceWith({
+        agentId: 'chief',
+        workerId: 'fix',
+      }),
+    )
+    const stopping = within(opened).getByRole('button', { name: 'Stopping…' })
+    expect(stopping).toHaveProperty('disabled', true)
+    expect(stopping.dataset.state).toBe('stopping')
+    fireEvent.click(stopping)
+    expect(workers.api.stop).toHaveBeenCalledTimes(1)
+
+    workers.update('chief', [{ ...fixWorker, status: 'cancelled' }, researchWorker, heartbeat])
+    expect(within(opened).queryByRole('button', { name: /^Stop/ })).toBeNull()
+    expect(within(opened).getByRole('button', { name: 'Send' })).toBeTruthy()
+  })
+
+  it('offers Stop again when the stop control fails', async () => {
+    const { workers } = await renderApp()
+    workers.api.stop.mockResolvedValueOnce({ ok: false, error: 'Stop failed: no control inbox' })
+    const opened = await openWorker(/Fix login test/)
+    fireEvent.click(within(opened).getByRole('button', { name: 'Stop' }))
+    await waitFor(() =>
+      expect(within(opened).getByRole('status').textContent).toBe('Stop failed: no control inbox'),
+    )
+    expect(within(opened).getByRole('button', { name: 'Stop' })).toHaveProperty('disabled', false)
+  })
+
+  it('shows no Stop in the composer for a Worker without the stop capability', async () => {
+    await renderApp([{ ...fixWorker, capabilities: ['steer'] }, researchWorker])
+    const opened = await openWorker(/Fix login test/)
+    expect(within(opened).getByRole('textbox', { name: 'Send follow-up to worker' })).toBeTruthy()
+    expect(within(opened).queryByRole('button', { name: /^Stop/ })).toBeNull()
+    expect(within(opened).getByRole('button', { name: 'Send' })).toBeTruthy()
+  })
+
+  it('goes back to Send when the Worker finishes on its own', async () => {
+    const { workers } = await renderApp()
+    const opened = await openWorker(/Fix login test/)
+    expect(within(opened).getByRole('button', { name: 'Stop' })).toBeTruthy()
+    workers.update('chief', [{ ...fixWorker, status: 'done' }, researchWorker, heartbeat])
+    expect(within(opened).queryByRole('button', { name: /^Stop/ })).toBeNull()
+    expect(within(opened).getByRole('button', { name: 'Send' })).toBeTruthy()
   })
 
   it('sends a follow-up to the worker and clears the composer', async () => {

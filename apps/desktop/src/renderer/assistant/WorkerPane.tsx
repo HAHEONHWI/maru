@@ -17,6 +17,7 @@ import { Thread } from './Thread'
 import { IconButton } from './ui'
 import { WorkerDot, WorkerList } from './WorkerRows'
 import { workerRunKey } from './workerRun'
+import { workerStopButton, type WorkerStopButton } from './workerStop'
 import { workerTimeline } from './workerTimeline'
 import { setWorkerViewMode, useWorkerViewMode, type WorkerViewMode } from './workerViewMode'
 import {
@@ -65,11 +66,15 @@ function WorkerMenu({
   worker,
   agentId,
   runKey,
+  stopButton,
+  onStop,
   onNotice,
 }: {
   worker: WorkerView
   agentId: string
   runKey: SessionKey | null
+  stopButton: WorkerStopButton
+  onStop(): void
   onNotice(notice: Notice | null): void
 }) {
   const { workers: api } = useAssistant()
@@ -156,12 +161,8 @@ function WorkerMenu({
             <Icon name="maximize" />
             Full screen
           </DropdownMenu.Item>
-          {api && can('stop') && isLiveWorker(worker) ? (
-            <DropdownMenu.Item
-              className="menu-item"
-              data-variant="danger"
-              onSelect={() => void run(() => api.stop(target))}
-            >
+          {stopButton === 'stop' ? (
+            <DropdownMenu.Item className="menu-item" data-variant="danger" onSelect={onStop}>
               <Icon name="stop" />
               Stop
             </DropdownMenu.Item>
@@ -334,6 +335,25 @@ function WorkerDetailView({
   const hintId = useId()
   const terminal = runKey !== null
   const view = worker.attach && terminal ? preferred : 'conversation'
+  // The run a stop was sent for; Stop turns back into Send when that run ends.
+  const [stopRequestedFor, setStopRequestedFor] = useState<string | null>(null)
+  const stopButton = workerStopButton(worker, { canControl: Boolean(api), stopRequestedFor })
+  const stop = () => {
+    if (!api || stopButton !== 'stop') return
+    const run = worker.startedAt
+    setNotice(null)
+    setStopRequestedFor(run)
+    const failed = (error: string) => {
+      setStopRequestedFor((current) => (current === run ? null : current))
+      setNotice({ tone: 'error', text: error })
+    }
+    api.stop({ agentId, workerId: worker.id }).then(
+      (result) => {
+        if (!result.ok) failed(result.error)
+      },
+      (error: unknown) => failed(error instanceof Error ? error.message : String(error)),
+    )
+  }
   return (
     <>
       <header className="worker-pane-bar">
@@ -352,7 +372,14 @@ function WorkerDetailView({
         <span className="worker-pane-state">
           {workerStatusLabel(worker)} · {workerEngineLabel(worker)}
         </span>
-        <WorkerMenu worker={worker} agentId={agentId} runKey={runKey} onNotice={setNotice} />
+        <WorkerMenu
+          worker={worker}
+          agentId={agentId}
+          runKey={runKey}
+          stopButton={stopButton}
+          onStop={stop}
+          onNotice={setNotice}
+        />
         <CloseButton />
       </header>
       <div className="worker-pane-scroll" data-view={view}>
@@ -383,7 +410,9 @@ function WorkerDetailView({
             key={worker.id}
             placeholder="Send follow-up to worker"
             compact
-            running={false}
+            running={stopButton !== 'hidden'}
+            stopping={stopButton === 'stopping'}
+            runningSendLabel="Send"
             disabled={false}
             onSend={(text) => {
               setNotice(null)
@@ -391,7 +420,7 @@ function WorkerDetailView({
                 if (!result.ok) setNotice({ tone: 'error', text: result.error })
               })
             }}
-            onAbort={() => undefined}
+            onAbort={stop}
           />
         </div>
       ) : null}
