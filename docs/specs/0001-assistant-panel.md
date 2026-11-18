@@ -40,7 +40,8 @@ M2([0018](0018-agent-first-conversations.md)): 봇마다 대화는 `agent:<id>:m
 - 패널은 Electron renderer에 있고, Gateway 연결은 main 프로세스가 `@openclaw/gateway-client`로 맺어요. renderer는 IPC로 이벤트만 받아요. 토큰은 main에만 있어요. (PRODUCT.md §4.4)
 - 사용하는 Gateway 메서드: `sessions.list`, `sessions.create`, `sessions.subscribe`, `sessions.messages.subscribe`, `chat.send`, `chat.history`, `chat.abort`, `sessions.rewind`, `session.reactions.set`, `session.reactions.list`, `cron.list`, `cron.runs`, 승인 이벤트(`exec.approval.requested`, `plugin.approval.requested`)와 응답.
 - `chat.send`는 `queueMode`(`steer` · `followup` · `collect` · `interrupt`)를 받을 수 있어요. Maru의 보이는 큐는 클라이언트가 소유하고, "Send now"만 `interrupt`(또는 abort 후 일반 송신)로 Gateway에 넘겨요. `chat.inject`는 `operator.admin` 전용이라 패널에서는 쓰지 않아요.
-- 연결이 끊기면 지수 백오프로 다시 붙고, `chat.history`로 빠진 메시지를 채워요.
+- 어느 창에서든 한 번 연 채팅은 앱이 켜져 있는 동안 `sessions.messages.subscribe`를 유지해요. 다른 채팅이나 Worker pane, 팝아웃 창을 열어도 구독을 풀지 않아요. pane 창마다 renderer store가 따로 있어서, 한 창이 다른 채팅을 열 때 구독을 풀면 아직 그 채팅을 보여주는 창이 새 답을 놓쳐요.
+- 연결이 끊기면 지수 백오프로 다시 붙고, 다시 구독한 모든 채팅을 `chat.history`로 채워요(backfill). Gateway의 `chat.history`에는 seq 기준 조회가 없어서 최근 기록을 받아 id로 합쳐요.
 
 ### 에이전트 구성과 라우팅
 
