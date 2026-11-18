@@ -1,7 +1,7 @@
 # 0002. 루틴과 브리핑
 
 - 상태: draft
-- 마일스톤: M1 (Grok Bot 대체); 대화 안 루틴 카드·Briefings 필터는 M2 [0018](0018-agent-first-conversations.md)
+- 마일스톤: M1 (Grok Bot 대체); Briefings 탭의 루틴 카드는 M2 [0018](0018-agent-first-conversations.md)
 - 이슈: #7, #71 (패널에서 루틴 켜기/끄기·즉시 실행), #73 (maru-brief 스킬), #89 (일정 편집), #157 (승인 후 메일 보내기·읽기/보내기 분할), #166 (Briefings 피드), #192 (에이전트 우선 대화)
 - 관련: [PRODUCT.md](../PRODUCT.md) §6, 스펙 [0001](0001-assistant-panel.md)·[0003](0003-approvals-and-safety.md)·[0018](0018-agent-first-conversations.md)
 
@@ -75,16 +75,20 @@
 
 **M1 (#166):** Briefings는 봇 채팅이 아니라 **브리핑 피드**로 읽혀야 해요. 일반 에이전트 채팅의 말풍선·Worked for 타임라인은 그대로 두고, `:briefing` / `:cron:` 세션만 아래 규칙을 적용해요.
 
-**M2 (스펙 0018):** Gateway cron 설정·실행 세션 키는 바꾸지 않아요. Maru만 담당 봇의 `agent:<id>:main` 대화에 루틴 결과 **카드**를 합쳐 보여 줘요. Briefings 항목은 그 대화(또는 같은 모델)의 **"routines only" 필터**예요. 루틴 생성·변경은 대화의 시스템 이벤트로도 남아요.
+**M2 (스펙 0018):** Gateway cron 설정·실행 세션 키는 바꾸지 않아요. 루틴 결과 **카드**는 사이드바 **Briefings** 탭에만 나타나요. 봇 대화 `agent:<id>:main`에는 카드도, 조용한 줄도, 루틴 출력도 들어가지 않아요. 루틴 생성·변경 같은 시스템 이벤트는 대화에 남아요.
+
+- 루틴 세션은 `isBriefingSession`이 고르는 모든 키예요(`agent:<id>:briefing`, `agent:<id>:cron:…`). Maru는 한 봇의 루틴 세션을 `agent:<id>:briefing` 키 하나의 채팅으로 읽어요.
+- 미읽음: 루틴 세션의 미읽음은 Briefings 배지에만 세요. 봇 아바타 배지에는 들어가지 않아요. Briefings 탭을 열면 그 봇의 루틴 세션이 모두 읽음이 돼요. 봇 대화를 연다고 읽음이 되지는 않아요.
+- 알림: 루틴 답장 알림은 그 봇의 Briefings 탭을 열어요. `NO_REPLY` / `HEARTBEAT_OK`로 끝난 실행은 알림도 미읽음도 만들지 않아요.
 
 | 항목 | 동작 |
 |---|---|
 | 스케줄러·하트비트 user 턴 | 메시지로 보이지 않아요. 먼저 transcript의 `provenance`(`kind: internal_system`, `sourceTool`이 `cron` / `cron_execution` / `heartbeat` 등)와 `display: false`로 가려요. 메타가 없으면 `[cron:…]` 선행 태그나 `[OpenClaw heartbeat poll]` 같은 알려진 wake 마커로만 폴백해요. 영어 본문만 보고 가리지 않아요. |
-| 한 번의 실행 | 카드 하나: 시각, 루틴 이름(태그·`jobId`→routines·세션 제목 순), 봇 출력(Markdown). M2에서는 이 카드가 해당 봇의 main 대화에도 나타나요. |
+| 한 번의 실행 | 카드 하나: 시각, 루틴 이름(태그·`jobId`→routines·세션 제목 순), 봇 출력(Markdown). M2에서는 Briefings 탭에만 나타나요. |
 | 세션·팔레트 preview | Gateway `lastMessagePreview`가 스케줄러 프롬프트를 담아도 Maru는 보이지 않는 결과(메시지 툴·delivery-mirror 포함)만 한두 줄로 보여 줘요. provenance 우선, `[cron:…]` 폴백. 조용한 실행은 "Nothing new". |
 | 조용한 실행 | 출력이 비었거나 `NO_REPLY` / `HEARTBEAT_OK`이면 카드 대신 중앙의 흐린 한 줄: 시각 · 루틴 · "Nothing new". |
-| 후속 질문 | 카드의 "Ask about this briefing"으로 출력을 인용해 답하거나, 봇 main 대화 composer에 직접 적어요. 사람 follow-up은 기존 말풍선으로 남아요. |
-| routines only 필터 (M2) | 루틴 카드·조용한 줄·관련 시스템 이벤트만 보여 주고 일반 채팅 턴은 숨겨요. |
+| 후속 질문 | Briefings 탭에는 composer가 없어요. 카드의 "Ask about this"를 누르면 봇 main 대화로 가서 출력을 composer에 인용해요. 사람 follow-up은 main 대화의 말풍선으로 남아요. |
+| Briefings 탭 (M2) | 루틴 카드·조용한 줄·관련 시스템 이벤트만 보여 줘요. 일반 채팅 턴은 없어요. |
 
 ### 패널: Upcoming routines (#71, #89)
 
@@ -96,7 +100,7 @@ Activity 탭의 Upcoming routines는 Gateway cron을 그대로 보여 주고 조
 | 켜기/끄기 | `cron.update` `{ id, patch: { enabled } }` (`operator.admin`) | Radix Switch. 낙관적 반영, 실패 시 되돌리고 정확한 거부 사유 표시 |
 | 일정 편집 | `cron.update` `{ id, patch: { schedule: { kind: "cron", expr, tz: "Asia/Seoul" } } }` (`operator.admin`) | Edit → 요일 칩 + 시각 입력(알림형 루틴은 시각 여러 개). 검증 후 저장, 낙관적 반영, 실패 시 되돌림 |
 | 지금 실행 | `cron.run` `{ id, mode: "force" }` (`operator.admin`) | Run now → 확인 Dialog → 실행 |
-| 마지막 세션 | job `sessionKey`, 없으면 `cron.runs` | 행 이름 클릭 → M1은 해당 cron/briefing 세션, M2(스펙 0018)는 담당 봇의 `agent:<id>:main`에서 그 결과 카드로 이동 |
+| 마지막 세션 | job `sessionKey`, 없으면 `cron.runs` | 행 이름 클릭 → M1은 해당 cron/briefing 세션, M2(스펙 0018)는 담당 봇의 Briefings 탭으로 이동 |
 
 Settings → Briefings는 같은 일정 편집기를 루틴마다 인라인으로 보여 줘요. 대상은 Gateway에 있는 cron 전부예요 (`maru-brief-*`만이 아님).
 
@@ -229,7 +233,7 @@ roster_check:
 - 3일 동안 기존 봇과 Maru를 병행하고, 비공개 동등성 체크리스트로 빠진 알림을 비교해요.
 - 패널 (#71, #89): mock Gateway로 `cron.update` / `cron.run` / `cron.runs` 호출, scope·unknown method 오류 문구, Switch·일정 낙관적 롤백, Run now 확인 Dialog, 요일·시각 → cron(`Asia/Seoul`) 조립·검증을 검사해요.
 - Briefings 피드 (#166): transcript 매핑이 `provenance`·`display`를 보존하는지, 스케줄러 턴 검출(메타 우선·`[cron:…]` 폴백), 카드·"Nothing new"·사람 follow-up 말풍선 분리를 단위 테스트로 검사해요.
-- M2 (#192 / 스펙 0018 phase 2): cron 완료 mock이 `agent:<id>:main`에 카드를 붙이는지, Gateway cron 설정은 그대로인지, routines-only 필터가 비-루틴 턴을 숨기는지 검사해요.
+- M2 (#192 / 스펙 0018): `agent:<id>:briefing` 세션의 카드가 봇 대화에 없고 Briefings 탭에만 있는지, 봇 배지·Briefings 배지 미읽음, 알림이 Briefings 탭을 여는지, `NO_REPLY`가 알림을 만들지 않는지 검사해요 (`store.test.ts`, `BriefingsTab.test.tsx`, `notices.test.ts`, `service.test.ts`).
 
 ## 열린 질문
 
