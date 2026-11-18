@@ -13,6 +13,8 @@ import { resetWorkspaceState } from './workspaceStore'
 
 const KEY = sessionKey({ kind: 'term', location: LOCAL_LOCATION, id: 'shell-1' as RunId })
 const setScreenReader = vi.fn()
+const reconnect = vi.fn()
+const paneState = { interactive: true, canReconnect: false, status: 'Live' }
 
 const LISTING: RunsListing = {
   locations: [{ id: LOCAL_LOCATION, kind: 'local', label: 'This Mac', problem: null }],
@@ -23,6 +25,12 @@ const LISTING: RunsListing = {
 vi.mock('../runs/useRuns', () => ({
   useRuns: () => ({ listing: LISTING, error: false }),
   refreshRuns: () => undefined,
+}))
+
+const closePane = vi.fn()
+vi.mock('./paneWindowContext', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('./paneWindowContext')>()),
+  useClosePane: () => closePane,
 }))
 
 vi.mock('../runs/SessionTerminal', async () => {
@@ -37,10 +45,10 @@ vi.mock('../runs/SessionTerminal', async () => {
           closeFind: () => undefined,
           screenReader: false,
           setScreenReader,
-          status: 'Live',
-          canReconnect: false,
-          reconnect: () => undefined,
-          interactive: true,
+          status: paneState.status,
+          canReconnect: paneState.canReconnect,
+          reconnect,
+          interactive: paneState.interactive,
         })
       }, [onPaneApi])
       return <div data-testid="session-terminal" />
@@ -80,9 +88,15 @@ function renderTerminalPane() {
   )
 }
 
+const closeTerminal = vi.fn()
+const openTerminal = vi.fn()
+
 beforeEach(() => {
   resetWorkspaceState()
   resetPaneIds()
+  Object.assign(paneState, { interactive: true, canReconnect: false, status: 'Live' })
+  closeTerminal.mockResolvedValue({ ok: true })
+  ;(window as unknown as { maru: unknown }).maru = { runs: { closeTerminal, openTerminal } }
 })
 
 afterEach(() => {
@@ -113,5 +127,71 @@ describe('terminal pane chrome (#246)', () => {
       fireEvent.click(item)
     })
     expect(setScreenReader).toHaveBeenCalledWith(true)
+  })
+})
+
+describe('closing a terminal pane (#304)', () => {
+  function shellExited() {
+    Object.assign(paneState, { interactive: false, canReconnect: true, status: 'Disconnected' })
+  }
+
+  it('asks to confirm while the shell is live', () => {
+    renderTerminalPane()
+    fireEvent.click(screen.getByRole('button', { name: /^Close/ }))
+    expect(screen.getByText('Maru ends the shell and anything still running in it.')).toBeTruthy()
+    expect(closeTerminal).not.toHaveBeenCalled()
+    expect(closePane).not.toHaveBeenCalled()
+  })
+
+  it('closes at once, without the confirm, when the shell already exited', async () => {
+    shellExited()
+    renderTerminalPane()
+    expect(screen.getByRole('status').textContent).toBe('Shell ended')
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: /^Close/ }))
+    })
+    expect(screen.queryByText('Maru ends the shell and anything still running in it.')).toBeNull()
+    expect(closeTerminal).toHaveBeenCalledWith(KEY)
+    expect(closePane).toHaveBeenCalledTimes(1)
+  })
+
+  it('still closes the pane when ending the dead session fails', async () => {
+    shellExited()
+    closeTerminal.mockRejectedValue(new Error('gone'))
+    renderTerminalPane()
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: /^Close/ }))
+    })
+    expect(closePane).toHaveBeenCalledTimes(1)
+  })
+
+  it('offers Close anyway when Maru could not end a live shell', async () => {
+    closeTerminal.mockResolvedValue({ ok: false, reason: 'unreachable' })
+    renderTerminalPane()
+    fireEvent.click(screen.getByRole('button', { name: /^Close/ }))
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Close terminal' }))
+    })
+    expect(screen.getByRole('alert').textContent).toBe('Could not close the terminal.')
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Close anyway' }))
+    })
+    expect(closePane).toHaveBeenCalledTimes(1)
+  })
+
+  it('restarts the shell in the same place, in the same pane', async () => {
+    shellExited()
+    openTerminal.mockResolvedValue({
+      ok: true,
+      terminal: { key: 'term/local/shell-2', location: LOCAL_LOCATION, name: 'x', cwd: '~' },
+    })
+    renderTerminalPane()
+    expect(screen.queryByRole('button', { name: 'Reconnect' })).toBeNull()
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Restart shell' }))
+    })
+    expect(openTerminal).toHaveBeenCalledWith({ location: LOCAL_LOCATION, folder: '~' })
+    expect(closeTerminal).toHaveBeenCalledWith(KEY)
+    expect(closePane).not.toHaveBeenCalled()
   })
 })

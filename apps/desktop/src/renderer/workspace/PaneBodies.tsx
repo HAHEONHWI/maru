@@ -1,7 +1,8 @@
 import * as Dialog from '@radix-ui/react-dialog'
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu'
-import { useCallback, useEffect, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import {
+  LOCAL_LOCATION,
   parseSessionKey,
   runName,
   sessionKey as makeSessionKey,
@@ -136,11 +137,14 @@ function CloseTerminalDialog({
   name,
   onOpenChange,
   onConfirm,
+  onCloseAnyway,
 }: {
   open: boolean
   name: string
   onOpenChange: (open: boolean) => void
   onConfirm: () => Promise<void>
+  /** Closes only the pane, leaving the shell, when Maru could not end it. */
+  onCloseAnyway: () => void
 }) {
   const [busy, setBusy] = useState(false)
   const [failure, setFailure] = useState<string | null>(null)
@@ -178,14 +182,27 @@ function CloseTerminalDialog({
                 Cancel
               </button>
             </Dialog.Close>
-            <button
-              type="button"
-              className="runs-button runs-button-danger"
-              disabled={busy}
-              onClick={() => void confirm()}
-            >
-              {busy ? 'Closing…' : 'Close terminal'}
-            </button>
+            {failure ? (
+              <button
+                type="button"
+                className="runs-button runs-button-danger"
+                onClick={() => {
+                  onOpenChange(false)
+                  onCloseAnyway()
+                }}
+              >
+                Close anyway
+              </button>
+            ) : (
+              <button
+                type="button"
+                className="runs-button runs-button-danger"
+                disabled={busy}
+                onClick={() => void confirm()}
+              >
+                {busy ? 'Closing…' : 'Close terminal'}
+              </button>
+            )}
           </div>
         </Dialog.Content>
       </Dialog.Portal>
@@ -360,6 +377,8 @@ function SessionPaneBody({
   const [paneApi, setPaneApi] = useState<SessionPaneApi | null>(null)
   const [placeOpen, setPlaceOpen] = useState(false)
   const [confirmClose, setConfirmClose] = useState(false)
+  const [restarting, setRestarting] = useState(false)
+  const [restartFailure, setRestartFailure] = useState<string | null>(null)
   const [paneEl, setPaneEl] = useState<HTMLElement | null>(null)
   const onPaneApi = useCallback((api: SessionPaneApi | null) => setPaneApi(api), [])
   const closePane = useClosePane(pane.id)
@@ -375,12 +394,26 @@ function SessionPaneBody({
   const name = isTerm ? (terminal?.name ?? sessionRef.id) : (run?.name ?? runName(sessionRef.id))
   const location = locationLabel(listing?.locations, sessionRef.location)
   const title = name
+  // The listing drops a terminal once its shell exits; Restart shell still
+  // reopens in the folder it last showed.
+  const lastCwd = useRef('~')
+  if (terminal?.cwd) lastCwd.current = terminal.cwd
+  const disconnected = Boolean(paneApi && !paneApi.interactive && paneApi.canReconnect)
+  // The shell is gone when a local view drops (nothing but the shell ending
+  // closes it) or the listing no longer has the terminal (#304).
+  const shellEnded =
+    isTerm &&
+    disconnected &&
+    (sessionRef.location === LOCAL_LOCATION || (listing !== null && !terminal))
+  useEffect(() => {
+    if (isTerm && disconnected) refreshRuns()
+  }, [isTerm, disconnected])
   const secondary = (
     <>
       <LocationBadge label={location} />
       {paneApi ? (
         <span className="pane-header-state" role="status">
-          {paneApi.status}
+          {shellEnded ? 'Shell ended' : paneApi.status}
         </span>
       ) : null}
       {!isTerm && run && <span className="pane-header-state">{STATE_LABEL[run.state]}</span>}
@@ -395,7 +428,37 @@ function SessionPaneBody({
     closePane()
   }
 
+  function closeEndedShell() {
+    // Nothing is running, so there is nothing to confirm. Ending the session is
+    // best effort: a dead PTY or window never keeps the pane open (#304).
+    void window.maru.runs
+      .closeTerminal(sessionKey)
+      .catch(() => undefined)
+      .finally(refreshRuns)
+    closePane()
+  }
+
+  async function restartShell() {
+    setRestarting(true)
+    setRestartFailure(null)
+    const result = await window.maru.runs
+      .openTerminal({ location: sessionRef.location, folder: lastCwd.current })
+      .catch(() => ({ ok: false as const, reason: 'Could not open the terminal.' }))
+    setRestarting(false)
+    if (!result.ok) {
+      setRestartFailure(result.reason)
+      return
+    }
+    void window.maru.runs.closeTerminal(sessionKey).catch(() => undefined)
+    refreshRuns()
+    replacePaneSession(pane.id, result.terminal.key)
+  }
+
   function onClose() {
+    if (shellEnded) {
+      closeEndedShell()
+      return
+    }
     if (isTerm) {
       setConfirmClose(true)
       return
@@ -416,7 +479,16 @@ function SessionPaneBody({
         secondary={secondary}
         leadingActions={
           <>
-            {paneApi?.canReconnect ? (
+            {shellEnded ? (
+              <button
+                type="button"
+                className="runs-button"
+                disabled={restarting}
+                onClick={() => void restartShell()}
+              >
+                {restarting ? 'Restarting…' : 'Restart shell'}
+              </button>
+            ) : paneApi?.canReconnect ? (
               <button type="button" className="runs-button" onClick={paneApi.reconnect}>
                 Reconnect
               </button>
@@ -472,6 +544,11 @@ function SessionPaneBody({
             onPaneApi={onPaneApi}
           />
         )}
+        {restartFailure && (
+          <p className="runs-terminal-failure" role="alert">
+            {restartFailure}
+          </p>
+        )}
         {isTerm && (
           <TerminalPlaceDialog
             open={placeOpen}
@@ -490,6 +567,7 @@ function SessionPaneBody({
             name={name}
             onOpenChange={setConfirmClose}
             onConfirm={endShellAndClose}
+            onCloseAnyway={closePane}
           />
         )}
       </PaneShell>
