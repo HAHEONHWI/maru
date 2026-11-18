@@ -8,7 +8,7 @@ name: Desktop Nightly build
 # stay at one build per newest commit.
 #
 # Do not add pull_request here. Self-hosted mac runners must never run
-# untrusted PR code (the repo is private; CI uses the maru-ci label).
+# untrusted PR code (the repo is private; CI check runs on the Linux runner).
 
 # Manual only: during development PRs merge without a Mac build. Run it
 # (gh workflow run desktop-dev-build.yml) when an update is wanted.

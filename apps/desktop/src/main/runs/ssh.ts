@@ -1,6 +1,7 @@
 import { spawn } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { join } from 'node:path'
+import type { SshProblem } from '../../shared/runs'
 import { shellJoin, type ShellExec } from './shell'
 import type { Tmux } from './tmux'
 
@@ -37,21 +38,17 @@ export function sshOptions(target: SshTarget): string[] {
 }
 
 /** ssh exits 255 for its own failures; anything else came from the remote command. */
-export function describeSshFailure(host: string, code: number | null, stderr: string): string {
+export function sshProblemOf(code: number | null, stderr: string): SshProblem | 'remote' {
   const text = stderr.toLowerCase()
-  if (code === null) return `Timed out talking to ${host}.`
-  if (code !== 255) return `The command on ${host} failed (exit ${code}).`
+  if (code === null) return 'timeout'
+  if (code !== 255) return 'remote'
   if (text.includes('could not resolve hostname') || text.includes('name or service not known')) {
-    return `Could not find the host ${host}. Check the name or your ~/.ssh/config alias.`
+    return 'unknown-host'
   }
-  if (text.includes('host key verification failed')) {
-    return `${host} is not a known host yet. Connect once with ssh in a terminal to accept its key.`
-  }
-  if (text.includes('remote host identification has changed')) {
-    return `The host key of ${host} changed. Check it in a terminal before connecting.`
-  }
-  if (text.includes('permission denied')) {
-    return `${host} refused the ssh key. Maru needs key-based login without a password prompt.`
+  if (text.includes('remote host identification has changed')) return 'host-key-changed'
+  if (text.includes('host key verification failed')) return 'host-key-unknown'
+  if (text.includes('permission denied') || text.includes('too many authentication failures')) {
+    return 'no-key'
   }
   if (
     text.includes('timed out') ||
@@ -59,9 +56,32 @@ export function describeSshFailure(host: string, code: number | null, stderr: st
     text.includes('no route to host') ||
     text.includes('network is unreachable')
   ) {
-    return `Could not reach ${host}.`
+    return 'unreachable'
   }
-  return `ssh to ${host} failed.`
+  return 'other'
+}
+
+export function describeSshFailure(host: string, code: number | null, stderr: string): string {
+  switch (sshProblemOf(code, stderr)) {
+    case 'timeout':
+      return `Timed out talking to ${host}.`
+    case 'remote':
+      return `The command on ${host} failed (exit ${code}).`
+    case 'unknown-host':
+      return `Could not find the host ${host}. Check the name or your ~/.ssh/config alias.`
+    case 'host-key-unknown':
+      return `${host} is not a known host yet. Connect once with ssh in a terminal to accept its key.`
+    case 'host-key-changed':
+      return `The host key of ${host} changed. Check it in a terminal before connecting.`
+    case 'no-key':
+      return `${host} refused the ssh key. Maru needs key-based login without a password prompt.`
+    case 'unreachable':
+      return `Could not reach ${host}.`
+    case 'no-ssh':
+      return 'Could not start ssh. Is OpenSSH installed?'
+    case 'other':
+      return `ssh to ${host} failed.`
+  }
 }
 
 /** Runs one remote shell command. The remote login shell parses `command`. */

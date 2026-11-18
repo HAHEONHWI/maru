@@ -53,6 +53,10 @@ Assistant store keeps a small `pending` map and optional index overlays (removed
 
 Unknown id up front: insert `pending:<localId>` agent (dimmed), close the dialog, then swap to the real `agentId` (and write appearance) on success. Failure removes the placeholder and toasts.
 
+### Groups
+
+Create, rename, and delete do every local write inside `apply()` (`groupMutations.ts`), so the toast's Retry redoes the local row and the Gateway call together. A new or renamed group row is dimmed (`data-pending`) until `sessions.create` / `sessions.patch` returns. Create checks `tools.agentToAgent` first; only an explicit `enabled: false` stops it at the notice. An unreadable policy (no `config.get` or `operator.read`) does not block, because the Gateway default is on.
+
 ### Local-instant (documented)
 
 - Pin/unpin (`maru.pinned-agents`) and Edit agent appearance are local and already immediate; they stay outside Gateway optimism.

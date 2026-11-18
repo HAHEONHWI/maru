@@ -7,7 +7,7 @@ name: Desktop Beta build
 # desktop/nightly/. Manual dispatch only.
 #
 # Do not add pull_request here. Self-hosted mac runners must never run
-# untrusted PR code (the repo is private; CI uses the maru-ci label).
+# untrusted PR code (the repo is private; CI check runs on the Linux runner).
 
 on:
   workflow_dispatch:

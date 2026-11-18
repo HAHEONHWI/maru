@@ -281,7 +281,41 @@ describe('AttachmentList', () => {
     fireEvent.contextMenu(screen.getByRole('button', { name: 'Open board.png' }))
     const menu = await screen.findByRole('menu')
     expect(within(menu).getByText('Copy image')).toBeTruthy()
-    expect(within(menu).getByText('Save as…')).toBeTruthy()
+    expect(within(menu).getByText('Save image as…')).toBeTruthy()
+  })
+
+  it('right-clicking the lightbox image offers Copy image and Save image as…', async () => {
+    const writeImage = vi.fn(async (_source: unknown) => undefined)
+    const writeText = vi.fn(async (_text: string) => undefined)
+    Object.defineProperty(window, 'maru', {
+      configurable: true,
+      value: { clipboard: { writeImage, writeText, readText: vi.fn() } },
+    })
+    renderList([png])
+    fireEvent.click(screen.getByRole('button', { name: 'Open board.png' }))
+    const dialog = screen.getByRole('dialog')
+    fireEvent.contextMenu(within(dialog).getByRole('img', { name: 'Board photo' }))
+    const menu = await screen.findByRole('menu')
+    expect(within(menu).getByText('Save image as…')).toBeTruthy()
+    fireEvent.click(within(menu).getByText('Copy image'))
+    await vi.waitFor(() => expect(writeImage).toHaveBeenCalledTimes(1))
+    expect(writeImage.mock.lastCall?.[0]).toHaveProperty('bytes')
+    expect(writeText).not.toHaveBeenCalled()
+  })
+
+  it('the lightbox Copy button copies the image, not the file name', async () => {
+    const writeImage = vi.fn(async (_source: unknown) => undefined)
+    const writeText = vi.fn(async (_text: string) => undefined)
+    Object.defineProperty(window, 'maru', {
+      configurable: true,
+      value: { clipboard: { writeImage, writeText, readText: vi.fn() } },
+    })
+    renderList([png])
+    fireEvent.click(screen.getByRole('button', { name: 'Open board.png' }))
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Copy image' }))
+    await vi.waitFor(() => expect(writeImage).toHaveBeenCalledTimes(1))
+    expect(writeText).not.toHaveBeenCalledWith('board.png')
+    expect(await screen.findByRole('button', { name: 'Copied' })).toBeTruthy()
   })
 
   it('exposes Open and Reveal in the lightbox for local files', () => {

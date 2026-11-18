@@ -73,7 +73,7 @@ Maru also requests `operator.admin` (memory files and cron controls need it). Th
 - `assistant.controls({ agentId, sessionKey })` returns the models, the chat's overrides, and the agent's defaults. A null session key reads a new chat.
 - `assistant.patchSession(key, patch)` patches, then reads the session again and returns what the Gateway saved. On failure the menu shows the old value again and the composer shows the error.
 - A new chat keeps its choices in the renderer. Its first send passes `newSession`, and the main process calls `sessions.create { key, agentId, ...overrides }` before `chat.send`.
-- Settings → General stores the new-chat defaults in `localStorage` (`maru.chatDefaults`). A new chat drops any default the connection or model list cannot apply.
+- Settings → General shows each new-chat default as the composer's menu (same items and details), one row each, and stores them in `localStorage` (`maru.chatDefaults`). A new chat drops any default the connection or model list cannot apply.
 
 ## Security and approvals
 

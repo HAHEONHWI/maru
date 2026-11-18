@@ -4,14 +4,10 @@ import { PREVIEW_MAX_EDGE } from '../../shared/local-files'
 import type { PreviewImage } from './attachmentModel'
 import { usePortalContainer } from './context'
 import { formatBytes } from './format'
-import {
-  copyImageToClipboard,
-  openImageTarget,
-  revealLocalImage,
-  saveImageAs,
-  type ImageOpenTarget,
-} from './imageActions'
+import { ImageActionMenu, type MenuAnchor } from './ImageActionMenu'
+import { openImageTarget, previewOpenTarget, revealLocalImage, saveImageAs } from './imageActions'
 import { IconButton } from './ui'
+import { useImageCopy } from './useImageCopy'
 
 type Props = {
   images: PreviewImage[]
@@ -19,12 +15,6 @@ type Props = {
   open: boolean
   onOpenChange(open: boolean): void
   onIndexChange(index: number): void
-}
-
-function openTargetOf(image: PreviewImage): ImageOpenTarget {
-  if (image.localPath) return { kind: 'local', path: image.localPath }
-  if (image.openUrl) return { kind: 'http', url: image.openUrl }
-  return null
 }
 
 // Thumbnails of files main reads are 144px; ask main for a sharper rendition.
@@ -58,8 +48,9 @@ function LightboxBody({
   const image = useLargeRendition(given)
   const [zoomed, setZoomed] = useState(false)
   const [broken, setBroken] = useState(false)
-  const [copied, setCopied] = useState(false)
-  const openTarget = openTargetOf(image)
+  const { copied, copy } = useImageCopy()
+  const [menuAnchor, setMenuAnchor] = useState<MenuAnchor | null>(null)
+  const openTarget = previewOpenTarget(image)
   const canReveal = Boolean(image.localPath)
 
   const caption = [
@@ -101,12 +92,7 @@ function LightboxBody({
           <IconButton
             label={copied ? 'Copied' : 'Copy image'}
             icon={copied ? 'check' : 'copy'}
-            onClick={() => {
-              void copyImageToClipboard(image).then(() => {
-                setCopied(true)
-                window.setTimeout(() => setCopied(false), 1200)
-              })
-            }}
+            onClick={() => copy(image)}
           />
           {openTarget && (
             <IconButton
@@ -144,9 +130,21 @@ function LightboxBody({
             alt={image.alt}
             data-zoomed={zoomed || undefined}
             onError={() => setBroken(true)}
+            onContextMenu={(event) => {
+              event.preventDefault()
+              setMenuAnchor({ x: event.clientX, y: event.clientY })
+            }}
           />
         )}
       </div>
+      <ImageActionMenu
+        image={image}
+        open={menuAnchor !== null}
+        onOpenChange={(next) => {
+          if (!next) setMenuAnchor(null)
+        }}
+        anchor={menuAnchor}
+      />
       <p id="lightbox-caption" className="lightbox-caption">
         {caption}
       </p>

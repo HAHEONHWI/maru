@@ -14,7 +14,7 @@ import { DeleteAgentDialog } from './DeleteAgentDialog'
 import { BotComputerMark } from './BotComputer'
 import { EditAgentDialog } from './EditAgentDialog'
 import { STATUS_LABELS } from './format'
-import { loadBotGroups, subscribeBotGroups } from './groups'
+import { loadBotGroups, loadPendingBotGroups, subscribeBotGroups } from './groups'
 import { hideAgent, loadHiddenAgents, subscribeHiddenAgents, unhideAgent } from './hiddenAgents'
 import { Icon } from './icons'
 import { ManageGroupDialog } from './ManageGroupDialog'
@@ -127,6 +127,7 @@ function StackedAvatars({
 function GroupRow({
   group,
   agents,
+  pending,
   selected,
   layout,
   onSelect,
@@ -135,6 +136,8 @@ function GroupRow({
 }: {
   group: BotGroup
   agents: readonly Agent[]
+  /** Gateway session write in flight (spec 0023): dimmed until it settles. */
+  pending: boolean
   selected: boolean
   layout: RosterLayout
   onSelect(): void
@@ -162,6 +165,8 @@ function GroupRow({
           <button
             type="button"
             className="group-row"
+            data-pending={pending || undefined}
+            aria-busy={pending || undefined}
             aria-pressed={selected}
             aria-label={`${group.name}, ${String(group.memberIds.length)} bots`}
             onClick={onSelect}
@@ -610,6 +615,11 @@ export function Sidebar({
   const pinnedIds = useSyncExternalStore(subscribePinnedAgents, loadPinnedAgents, loadPinnedAgents)
   const hiddenIds = useSyncExternalStore(subscribeHiddenAgents, loadHiddenAgents, loadHiddenAgents)
   const groups = useSyncExternalStore(subscribeBotGroups, loadBotGroups, loadBotGroups)
+  const pendingGroups = useSyncExternalStore(
+    subscribeBotGroups,
+    loadPendingBotGroups,
+    loadPendingBotGroups,
+  )
   const pinnedSet = useMemo(() => new Set(pinnedIds), [pinnedIds])
   const hiddenSet = useMemo(() => new Set(hiddenIds), [hiddenIds])
   const pinned = useMemo(() => {
@@ -795,7 +805,6 @@ export function Sidebar({
                   type="button"
                   className="groups-new"
                   aria-label="New group"
-                  disabled={agents.length < 2 || connection.kind !== 'connected'}
                   onClick={() => setCreatingGroup(true)}
                 >
                   <Icon name="compose" size={14} />
@@ -810,6 +819,7 @@ export function Sidebar({
                     <GroupRow
                       group={group}
                       agents={agents}
+                      pending={pendingGroups.has(group.id)}
                       selected={view?.kind === 'group' && view.groupId === group.id}
                       layout={layout}
                       onSelect={() =>
@@ -837,6 +847,7 @@ export function Sidebar({
                 <GroupRow
                   group={group}
                   agents={agents}
+                  pending={pendingGroups.has(group.id)}
                   selected={view?.kind === 'group' && view.groupId === group.id}
                   layout={layout}
                   onSelect={() =>
@@ -870,7 +881,6 @@ export function Sidebar({
               label="New group"
               icon="compose"
               hintSide="right"
-              disabled={agents.length < 2 || connection.kind !== 'connected'}
               onClick={() => setCreatingGroup(true)}
             />
             <UserChip layout={layout} onOpenSettings={onOpenSettings} />
@@ -888,10 +898,8 @@ export function Sidebar({
       {creatingGroup && (
         <NewGroupDialog
           agents={agents}
+          connected={connection.kind === 'connected'}
           onClose={() => setCreatingGroup(false)}
-          onCreated={(groupId, coordinatorId, sessionKey) => {
-            store.dispatch({ type: 'select-group', groupId, coordinatorId, sessionKey })
-          }}
         />
       )}
       {managingGroup && (
@@ -903,7 +911,9 @@ export function Sidebar({
           onClose={() => setManagingGroup(null)}
           onChanged={() => undefined}
           onDeleted={() => {
-            if (view?.kind === 'group' && view.groupId === managingGroup.group.id) {
+            // Read the live view: Retry from the failure toast runs this after the dialog closed.
+            const current = store.getState().view
+            if (current?.kind === 'group' && current.groupId === managingGroup.group.id) {
               const fallback = agents.find((agent) => agent.isDefault) ?? agents[0]
               if (fallback) store.dispatch({ type: 'select-agent', agentId: fallback.id })
             }
