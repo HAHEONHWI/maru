@@ -20,7 +20,8 @@ curl -fsSL https://maru.chaeyn.com/install.sh | sh
 
 - I can install on macOS arm64 or Linux x86_64 without reading release notes.
 - I can pin a version with `MARU_VERSION`, override the install directory with
-  `MARU_INSTALL_DIR`, and preview with `--dry-run`.
+  `MARU_INSTALL_DIR`, preview with `--dry-run`, and skip host tool installs with
+  `--no-deps` (see [0022](0022-required-tools-setup.md)).
 - A corrupted download fails closed when a checksum asset is present.
 - Re-running the installer overwrites the previous install safely.
 - Unsupported OS/arch fails with a clear message (no invented asset types).
@@ -83,7 +84,9 @@ The installer downloads the stable name and its `.sha256` companion.
 No silent sudo. If the destination is not writable and stdin is a TTY, ask
 before using `sudo`; otherwise fail and suggest `MARU_INSTALL_DIR`.
 Temp files via `mktemp` + `trap` cleanup. `set -eu`. `--dry-run` prints the
-plan (and probes the asset URL) and exits before download.
+plan (and probes the asset URL) and exits before download. After a successful
+install (and in dry-run as a plan), the script installs missing required host
+tools such as `tmux` unless `--no-deps` is set ([0022](0022-required-tools-setup.md)).
 
 ### CI
 
