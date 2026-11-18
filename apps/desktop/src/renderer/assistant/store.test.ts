@@ -264,7 +264,8 @@ describe('applyPush', () => {
 
     const opened = applyPush(state, { type: 'select-agent', agentId: 'research' })
     expect(counts(opened)).toMatchObject({ research: 2 })
-    expect(selectBriefingUnread(opened)).toBe(0)
+    expect(selectBriefingUnread(opened)).toBe(4)
+    expect(selectBriefingUnread(applyPush(opened, { type: 'select-briefings' }))).toBe(0)
   })
 
   it('counts unread sessions per agent, ignoring briefings and the open session', () => {
@@ -278,7 +279,7 @@ describe('applyPush', () => {
     expect(counts(reading)).toEqual({ chief: 1, research: 1, briefing: 0 })
   })
 
-  it('lists briefing sessions for unread counts; Briefings opens routines-only on the bot main', () => {
+  it('lists briefing sessions for unread counts; routine keys open the Briefings tab', () => {
     const state = reduce({ type: 'index', index })
     expect(selectBriefingSessions(state).map((s) => s.key)).toEqual([
       'agent:briefing:cron:evening',
@@ -290,7 +291,7 @@ describe('applyPush', () => {
     expect(filtered.view).toMatchObject({
       kind: 'briefings',
       agentId: 'chief',
-      session: { key: 'agent:chief:main' },
+      session: { key: 'agent:chief:briefing' },
     })
 
     const fromCron = applyPush(state, {
@@ -298,11 +299,57 @@ describe('applyPush', () => {
       sessionKey: 'agent:briefing:cron:morning',
     })
     expect(fromCron.view).toMatchObject({
-      kind: 'agent',
+      kind: 'briefings',
       agentId: 'briefing',
-      session: { key: 'agent:briefing:main' },
+      session: { key: 'agent:briefing:briefing' },
     })
     expect(selectBriefingUnread(fromCron)).toBe(0)
+  })
+
+  it('keeps a briefing session out of its bot conversation and in the Briefings tab', () => {
+    const cron = (id: string, text: string, timestamp: number): Message => ({
+      ...message(id, 'user', text, timestamp),
+      provenance: { kind: 'internal_system', sourceTool: 'cron', jobId: 'brief-evening' },
+      display: false,
+    })
+    const state = reduce(
+      {
+        type: 'index',
+        index: {
+          ...index,
+          agents: [agent('jarvis', true)],
+          sessions: [
+            session('agent:jarvis:main', 'jarvis', { updatedAt: 10 }),
+            session('agent:jarvis:briefing', 'jarvis', {
+              briefing: true,
+              unread: true,
+              updatedAt: 20,
+            }),
+          ],
+        },
+      },
+      transcript('agent:jarvis:main', [message('m1', 'user', 'hello', 1000)]),
+      transcript('agent:jarvis:briefing', [
+        cron('c1', '[cron:brief-evening maru-brief-evening] run', 2000),
+        message('c2', 'assistant', 'Evening briefing: two mails', 2100),
+        cron('c3', '[cron:brief-alerts maru-brief-alerts] run', 3000),
+        message('c4', 'assistant', 'NO_REPLY', 3100),
+      ]),
+    )
+    expect(state.view).toMatchObject({ kind: 'agent', session: { key: 'agent:jarvis:main' } })
+    const chat = selectTimeline(state, 4000)
+    expect(chat.map((item) => item.kind)).not.toContain('briefing-card')
+    expect(chat.map((item) => item.kind)).not.toContain('quiet-line')
+    expect(JSON.stringify(chat)).not.toContain('Evening briefing')
+    expect(selectAgents(state)[0]?.unread).toBe(0)
+    expect(selectBriefingUnread(state)).toBe(1)
+
+    const briefings = applyPush(state, { type: 'select-briefings' })
+    const feed = selectTimeline(briefings, 4000)
+    expect(feed.filter((item) => item.kind === 'briefing-card')).toHaveLength(1)
+    expect(feed.filter((item) => item.kind === 'quiet-line')).toHaveLength(1)
+    expect(JSON.stringify(feed)).not.toContain('hello')
+    expect(selectBriefingUnread(briefings)).toBe(0)
   })
 
   it('places the NEW divider above the replies that arrived since the user last spoke', () => {
