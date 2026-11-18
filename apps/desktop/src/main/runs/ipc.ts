@@ -461,14 +461,15 @@ export function registerRunsIpc({
     if (ref.kind !== 'term') throw new Error('Not a terminal')
     void deps.audit({ action: 'close-terminal', key, detail: {} })
     if (plain.close(key)) return { ok: true }
-    try {
-      const source = await sourceFor(ref.location)
-      attachments.disposeWhere((k) => k === key, 'disconnected')
-      const result = await source.tmux(['kill-window', '-t', `=${TERMINAL_SESSION}:=${ref.id}`])
-      return result.ok ? { ok: true } : { ok: false, reason: 'This terminal has already ended.' }
-    } catch (error) {
-      return { ok: false, reason: problemOf(error, 'Could not close the terminal.') }
-    }
+    // Closing must never be blocked by a shell that is already gone (#304):
+    // an exited plain shell, a tmux window that closed with its shell, or a
+    // location removed from Settings all leave nothing to end.
+    attachments.disposeWhere((k) => k === key, 'disconnected')
+    const source = (await registry).sources.get(ref.location)
+    if (!source) return { ok: true }
+    // A failed kill-window means the window (or the whole tmux server) is gone.
+    await source.tmux(['kill-window', '-t', `=${TERMINAL_SESSION}:=${ref.id}`])
+    return { ok: true }
   })
 
   handle(RUNS_CHANNEL.launch, async (raw): Promise<LaunchResult> => {

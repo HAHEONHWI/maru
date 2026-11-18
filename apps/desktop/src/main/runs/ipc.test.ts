@@ -387,6 +387,41 @@ describe('runs IPC', () => {
     expect(((await t.invoke(RUNS_CHANNEL.list)) as RunsListing).terminals).toEqual([])
   })
 
+  it('closes a plain shell that already exited as a success (#304)', async () => {
+    const t = setup(root, auditFile, { shell: () => 'E no-tmux\n' })
+    const opened = (await t.invoke(RUNS_CHANNEL.openTerminal, {
+      location: 'local',
+      folder: '~/code',
+    })) as { ok: true; terminal: { key: string } }
+    t.ptys[0]?.exit()
+
+    expect(await t.invoke(RUNS_CHANNEL.closeTerminal, opened.terminal.key)).toEqual({ ok: true })
+    expect(((await t.invoke(RUNS_CHANNEL.list)) as RunsListing).terminals).toEqual([])
+  })
+
+  it('closes a tmux terminal whose window already closed with its shell (#304)', async () => {
+    const t = setup(root, auditFile, {
+      shell: (script) => (script.includes('maru-term') ? 'O\t/home/test/code\n' : ''),
+    })
+    const opened = (await t.invoke(RUNS_CHANNEL.openTerminal, {
+      location: 'local',
+      folder: '~/code',
+    })) as { ok: true; terminal: { key: string } }
+    const id = opened.terminal.key.split('/')[2] ?? ''
+    // `exit` closed the window, so kill-window finds nothing.
+    expect(t.tmux.state.windows.has(`maru-term\t${id}`)).toBe(false)
+
+    expect(await t.invoke(RUNS_CHANNEL.closeTerminal, opened.terminal.key)).toEqual({ ok: true })
+    expect(t.tmux.callsTo('kill-window')).toEqual([['kill-window', '-t', `=maru-term:=${id}`]])
+  })
+
+  it('closes a terminal whose location is no longer configured (#304)', async () => {
+    const t = setup(root, auditFile)
+    expect(await t.invoke(RUNS_CHANNEL.closeTerminal, 'term/ssh:gone-box/shell-1')).toEqual({
+      ok: true,
+    })
+  })
+
   it('ends plain shells of a host removed in Settings, and keeps the others', async () => {
     const remote = fakeRemote()
     const t = setup(root, auditFile, {
