@@ -26,17 +26,7 @@ export function Avatar({
   )
 }
 
-export function AgentAvatar({
-  id,
-  name,
-  size,
-}: {
-  id: string
-  name: string
-  size: AvatarSize
-  /** @deprecated Gateway emoji is no longer shown; kept so call sites can migrate gradually. */
-  emoji?: string | null
-}) {
+export function AgentAvatar({ id, name, size }: { id: string; name: string; size: AvatarSize }) {
   const appearance = useResolvedAppearance(id, name)
   return <Avatar appearance={appearance} size={size} />
 }

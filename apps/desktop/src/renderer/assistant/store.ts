@@ -678,13 +678,6 @@ export function selectAgentSessions(state: AssistantState, agentId: string): Ses
     .sort(byNewest)
 }
 
-/** Remaining non-briefing sessions for diagnostics / palette; historical Maru chats stay out. */
-export function selectRecentSessions(state: AssistantState): Session[] {
-  return state.index.sessions
-    .filter((session) => !session.briefing && !isHistoricalMaruChat(session.key))
-    .sort(byNewest)
-}
-
 export function selectBriefingSessions(state: AssistantState): Session[] {
   return selectIndex(state)
     .sessions.filter((session) => session.briefing)
@@ -756,19 +749,6 @@ export function selectRunningSubagentCount(
   parentKey: string | null,
 ): number {
   return selectSubagents(state, parentKey).filter((subagent) => subagent.state === 'running').length
-}
-
-/** Runs of top-level sessions; subagent runs show with their subagent instead. */
-export function selectRuns(state: AssistantState, agentId: string | null): Run[] {
-  return Object.values(state.runs)
-    .filter(
-      (run) =>
-        !(run.sessionKey in state.subagents) && (agentId === null || run.agentId === agentId),
-    )
-    .sort(
-      (a, b) =>
-        Number(b.state === 'running') - Number(a.state === 'running') || b.startedAt - a.startedAt,
-    )
 }
 
 export function selectTranscript(state: AssistantState): Transcript | null {
@@ -862,15 +842,6 @@ export function selectTimeline(state: AssistantState, now: number): Conversation
   )
 }
 
-/**
- * @deprecated Prefer `selectTimeline` — Briefings is a routines-only filter on the same merge.
- * Kept for callers that still import the old name.
- */
-export function selectBriefingFeed(state: AssistantState, now: number): ConversationItem[] {
-  if (state.view?.kind !== 'briefings') return []
-  return selectTimeline(state, now)
-}
-
 export type AssistantStore = {
   getState(): AssistantState
   subscribe(listener: () => void): () => void
@@ -923,10 +894,6 @@ function browserStorage(): Storage | null {
   } catch {
     return null
   }
-}
-
-function mintSessionKey(agentId: string): string {
-  return mainSessionKey(agentId)
 }
 
 /** Strips Electron's "Error invoking remote method 'x': Error:" wrapper from IPC rejections. */
@@ -1089,7 +1056,7 @@ export function createAssistantStore(
       const sessionKey =
         target ??
         view.session?.key ??
-        (view.kind === 'agent' || view.kind === 'briefings' ? mintSessionKey(view.agentId) : null)
+        (view.kind === 'agent' || view.kind === 'briefings' ? mainSessionKey(view.agentId) : null)
       if (!sessionKey) return
       const known = state.index.sessions.some((session) => session.key === sessionKey)
       const startsChat = !target && !known && (view.kind === 'agent' || view.kind === 'briefings')

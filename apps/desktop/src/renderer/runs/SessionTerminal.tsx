@@ -1,5 +1,5 @@
 import * as Dialog from '@radix-ui/react-dialog'
-import { useEffect, useMemo, useState, useSyncExternalStore, type ReactNode } from 'react'
+import { useEffect, useMemo, useState, useSyncExternalStore } from 'react'
 import type { PaneActivity } from '../../shared/pane-activity'
 import type { RunControl, SessionKey, SessionKind, StopResult } from '../../shared/runs'
 import { WatchingPill } from '../workspace/WatchingPill'
@@ -153,13 +153,6 @@ export function ConfirmAction({
   )
 }
 
-export interface SessionControls {
-  /** Attached and not disconnected, so keys can reach it. */
-  readonly interactive: boolean
-  readonly control: RunControl
-  readonly setControl: (control: RunControl) => void
-}
-
 /**
  * One terminal-backed session: a run or a shell. The attach result decides
  * the control, so a run opens watching and a shell opens in control.
@@ -182,10 +175,6 @@ export function SessionTerminal({
   kind,
   label,
   screenLabel,
-  title,
-  actions,
-  watchingNote,
-  variant = 'rail',
   activity = 'foreground',
   onPaneApi,
 }: {
@@ -193,12 +182,6 @@ export function SessionTerminal({
   kind: SessionKind
   label: string
   screenLabel: string
-  title: ReactNode
-  /** Toolbar actions for the rail variant; a pane puts its actions in the pane header. */
-  actions?: (controls: SessionControls) => ReactNode
-  watchingNote?: string
-  /** `pane` hides the M1 toolbar (chrome lives in the pane header) and uses the watching pill. */
-  variant?: 'rail' | 'pane'
   /** Throttle or suspend rendering when the pane is background/hidden (#123). */
   activity?: PaneActivity
   /** Lets a pane header drive Find, screen reader mode, and Reconnect without owning terminal state. */
@@ -242,7 +225,6 @@ export function SessionTerminal({
   const inControl = interactive && control === 'control'
   const canReconnect =
     session.kind === 'error' || (session.kind === 'live' && session.status === 'disconnected')
-  const pane = variant === 'pane'
   const touch = useCoarsePointer()
   const status = sessionLabel(session, kind, control)
 
@@ -277,46 +259,7 @@ export function SessionTerminal({
   }, [onPaneApi])
 
   return (
-    <section className="runs-terminal" data-variant={variant} aria-label={label}>
-      {!pane && (
-        <header className="runs-terminal-toolbar">
-          <span className="runs-terminal-title">{title}</span>
-          <span
-            className="runs-terminal-status"
-            role="status"
-            data-kind={session.kind}
-            data-control={interactive && kind === 'run' ? control : undefined}
-          >
-            {status}
-          </span>
-          <span className="runs-terminal-actions">
-            {actions?.({ interactive, control, setControl })}
-            {canReconnect && (
-              <button type="button" className="runs-button" onClick={terminal.reconnect}>
-                Reconnect
-              </button>
-            )}
-            <button
-              type="button"
-              className="runs-button"
-              aria-pressed={terminal.find.open}
-              onClick={() =>
-                terminal.find.open ? terminal.find.closeFind() : terminal.find.openFind()
-              }
-            >
-              Find
-            </button>
-            <button
-              type="button"
-              className="runs-button"
-              aria-pressed={screenReader}
-              onClick={() => setScreenReader((on) => !on)}
-            >
-              Screen reader mode
-            </button>
-          </span>
-        </header>
-      )}
+    <section className="runs-terminal" data-variant="pane" aria-label={label}>
       {terminal.find.open && (
         <FindBar
           query={terminal.find.query}
@@ -336,15 +279,12 @@ export function SessionTerminal({
         label={screenLabel}
       />
       {inControl && touch && <QuickKeys onKey={terminal.send} />}
-      {pane && kind === 'run' && interactive && (
+      {kind === 'run' && interactive && (
         <WatchingPill
           control={control}
           request={(next) => window.maru.runs.setControl(sessionKey, next)}
           onChange={setControl}
         />
-      )}
-      {!pane && interactive && !inControl && watchingNote && (
-        <p className="runs-note runs-watching-note">{watchingNote}</p>
       )}
     </section>
   )

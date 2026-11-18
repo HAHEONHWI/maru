@@ -121,11 +121,3 @@ export const WORKERS_CHANNELS = {
   release: 'workers:release',
   rerun: 'workers:rerun',
 } as const
-
-export const JOBS_CHANNELS = {
-  list: WORKERS_CHANNELS.list,
-  watch: WORKERS_CHANNELS.watch,
-  watchPush: WORKERS_CHANNELS.watchPush,
-  watchStop: WORKERS_CHANNELS.watchStop,
-  dismiss: WORKERS_CHANNELS.dismiss,
-} as const
