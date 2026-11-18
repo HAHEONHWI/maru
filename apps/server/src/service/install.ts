@@ -95,6 +95,7 @@ async function installSystemd(
     unitPath,
     summary: [
       `user service: ${unitPath}`,
+      `node: ${options.execPath}`,
       `sealing key: encrypted credential ${CREDENTIAL_NAME}`,
       `enable: systemctl --user enable --now ${SYSTEMD_UNIT}`,
     ].join("\n"),
@@ -127,6 +128,7 @@ async function installLaunchd(
     unitPath,
     summary: [
       `user agent: ${unitPath}`,
+      `node: ${options.execPath}`,
       `sealing key: Keychain item ${CREDENTIAL_NAME}`,
       `enable: launchctl bootstrap ${domain} ${unitPath}`,
     ].join("\n"),
