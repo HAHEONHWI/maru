@@ -6,7 +6,7 @@
  * - changed  — vitest --changed against MARU_TEST_CHANGED (merge base / sha)
  * - full     — entire suite (default)
  *
- * Skills run unless MARU_TEST_SKIP_SKILLS=1.
+ * Skills run unless MARU_TEST_SKIP_SKILLS=1. Root script tests always run.
  */
 import { spawnSync } from "node:child_process";
 import path from "node:path";
@@ -47,3 +47,10 @@ if (process.env.MARU_TEST_SKIP_SKILLS !== "1") {
   });
   if (skills.status) process.exit(skills.status ?? 1);
 }
+
+const scripts = spawnSync("npm", ["run", "test:scripts"], {
+  cwd: root,
+  stdio: "inherit",
+  env: process.env,
+});
+if (scripts.status) process.exit(scripts.status ?? 1);
