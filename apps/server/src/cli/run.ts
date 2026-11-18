@@ -11,6 +11,7 @@ import { passphraseFromText, promptPassphrase, readStdin } from "../secrets/pass
 import { SECRETS_FILENAME } from "../secrets/names.js";
 import { postUnlock } from "../secrets/socket.js";
 import { installService } from "../service/install.js";
+import { stableNodePath } from "../service/node-path.js";
 import type { CommandRunner } from "../secrets/command.js";
 
 /**
@@ -190,7 +191,7 @@ async function serviceInstallCommand(
     platform: options.platform ?? process.platform,
     home,
     dataDir,
-    execPath: program.execPath,
+    execPath: await stableNodePath(program.execPath, env.PATH),
     scriptPath: program.scriptPath,
     env,
     ...(options.uid === undefined ? {} : { uid: options.uid }),

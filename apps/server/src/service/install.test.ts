@@ -74,6 +74,7 @@ describe("maru service install", () => {
     expect(renderedArgs(calls)).not.toContain(key.toString("hex"));
     expect(renderedArgs(calls)).not.toContain(key.toString("base64"));
     expect(installed.summary).toContain(`user service: ${installed.unitPath}`);
+    expect(installed.summary).toContain(`node: ${EXEC}`);
     expect(installed.summary).toContain(`sealing key: encrypted credential ${CREDENTIAL_NAME}`);
     expect(installed.summary).toContain("systemctl --user enable --now maru.service");
 
@@ -221,6 +222,7 @@ describe("maru service install", () => {
     ]);
     expect(calls.some((call) => call.command === "systemd-creds" || call.command === "systemctl")).toBe(false);
     expect(installed.summary).toContain(`sealing key: Keychain item ${CREDENTIAL_NAME}`);
+    expect(installed.summary).toContain(`node: ${EXEC}`);
     expect(installed.summary).toContain(`enable: launchctl bootstrap gui/501 ${plistPath}`);
   });
 
@@ -237,6 +239,7 @@ describe("maru service install", () => {
     });
     expect(result.exitCode).toBe(0);
     expect(result.stdout).toContain("user service:");
+    expect(result.stdout).toContain(`node: ${EXEC}`);
     expect(result.stdout).toContain(`encrypted credential ${CREDENTIAL_NAME}`);
     expect(result.stdout).toContain("systemctl --user enable --now maru.service");
     expect(result.stderr).toBe("");
