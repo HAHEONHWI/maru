@@ -1,13 +1,9 @@
 # Self-hosted macOS runner for desktop CI
 
-Maru’s desktop mac jobs (`desktop-dev-build`, `desktop-build`) prefer a
-repo-registered self-hosted Apple Silicon runner when one is online and idle.
-Otherwise they use GitHub-hosted `macos-latest`.
-
-The probe is an Ubuntu preflight job that calls
-`GET /repos/{owner}/{repo}/actions/runners` with an optional secret
-`MAC_RUNNER_STATUS_TOKEN`. It never fails the workflow: a missing secret, API
-error, offline runner, or busy runner all fall back to `macos-latest`.
+Maru’s desktop mac jobs (`desktop-build`, `desktop-beta-build`,
+`desktop-dev-build`) run only on a repo-registered self-hosted Apple Silicon
+runner. There is no GitHub-hosted macOS fallback. If the Mac is offline or busy,
+the job waits in the queue.
 
 ## Labels
 
@@ -18,11 +14,9 @@ Register the runner with at least:
 | `self-hosted` | Default Actions label |
 | `macOS` | OS |
 | `ARM64` | Arch (Apple Silicon) |
-| `maru-mac` | Maru-specific selector used by the preflight |
+| `maru-mac` | Maru-specific selector for desktop builds |
 
-The mac job’s `runs-on` becomes
-`[self-hosted, macOS, ARM64, maru-mac]` when the probe finds an online, not-busy
-runner that has `maru-mac`.
+Every desktop mac job uses `runs-on: [self-hosted, macOS, ARM64, maru-mac]`.
 
 ## Register the runner (launchd)
 
@@ -59,8 +53,10 @@ of each mac job.
 
 ## `MAC_RUNNER_STATUS_TOKEN`
 
-The default `GITHUB_TOKEN` cannot list runners. Create a **fine-grained
-personal access token** (or a machine account token) with:
+The `mac-online` job in `ci.yml` lists runners so it can skip `check` while no
+`maru-ci` runner is online. The default `GITHUB_TOKEN` cannot list runners.
+Create a **fine-grained personal access token** (or a machine account token)
+with:
 
 - Resource: this repository only
 - Permission: **Administration → Read** (required for
@@ -68,7 +64,8 @@ personal access token** (or a machine account token) with:
 
 Add it as a repository Actions secret named `MAC_RUNNER_STATUS_TOKEN`.
 
-If the secret is missing or the API call fails, mac jobs use `macos-latest`.
+If the secret is missing or the API call fails, `mac-online` reports offline and
+CI skips `check`.
 
 ## Security
 
@@ -77,8 +74,7 @@ Self-hosted runners are a persistent trust boundary.
 - **Only trusted workflows on push / tag / `workflow_dispatch` / release.**
   Do **not** add `pull_request` (or `pull_request_target`) triggers that schedule
   work on the self-hosted Mac. Fork PRs can execute arbitrary code on the
-  machine. The pick script also refuses `pull_request` / `pull_request_target`
-  and forces `macos-latest` if those events ever appear.
+  machine.
 - Signing: workflows write the App Store Connect `.p8` under `RUNNER_TEMP`, set
   `APP_BUILDER_TMP_DIR` so electron-builder’s temporary keychain lives there
   (not the login keychain), and delete key / keychain material in an `always()`
@@ -103,7 +99,7 @@ already has the same `Developer ID Application: …` common name. electron-build
 `codesign` receives `--sign "Developer ID Application: …"` and fails with
 `ambiguous (matches … in <temp>.keychain and … in login.keychain-db)`.
 
-Maru’s fix (still safe on GitHub-hosted `macos-latest`):
+Maru’s fix:
 
 1. `scripts/ci-mac-signing-prepare.sh` materializes `CSC_LINK`, runs
    `scripts/ci-mac-signing-cert-hash.sh` (openssl PKCS#12 → leaf SHA-1), exports
@@ -132,20 +128,22 @@ On the Mac:
 ```
 
 In GitHub: **Settings → Actions → Runners**, remove the runner if it still
-appears. Rotate or delete `MAC_RUNNER_STATUS_TOKEN` if it is no longer needed.
-After removal, preflight falls back to `macos-latest` automatically.
+appears. Desktop builds then wait in the queue until a runner with `maru-mac`
+is registered again. Rotate or delete `MAC_RUNNER_STATUS_TOKEN` if CI no longer
+needs the `mac-online` probe.
 
-## CI and development builds run only on the Mac
+## Every mac job runs only on the Mac
 
-GitHub-hosted minutes are limited, so everything except tagged releases runs on
-self-hosted Mac runners:
+GitHub-hosted minutes are limited, so every mac job runs on self-hosted Mac
+runners:
 
 | Workflow | Runner | Fallback |
 | --- | --- | --- |
 | `ci.yml` (`check`), `pr-title.yml` | `[self-hosted, macOS, maru-ci]` | skipped: a small `mac-online` probe skips `check` while no `maru-ci` runner is online (development policy) |
 | `desktop-dev-build.yml` (mac, manual only: `gh workflow run desktop-dev-build.yml`) | `[self-hosted, macOS, ARM64, maru-mac]` | none |
-| `desktop-dev-build.yml` (Linux) | GitHub-hosted, `workflow_dispatch` only | n/a |
-| `desktop-build.yml` (tags) | self-hosted when online (preflight), else `macos-latest` | GitHub-hosted |
+| `desktop-beta-build.yml` (mac, manual only) | `[self-hosted, macOS, ARM64, maru-mac]` | none |
+| `desktop-build.yml` (mac, release published or manual) | `[self-hosted, macOS, ARM64, maru-mac]` | none |
+| Linux AppImage jobs of the desktop builds | GitHub-hosted `ubuntu-latest` | n/a |
 
 Register two runner instances on the Mac (e.g. `~/actions-runner` with labels
 `maru-mac,maru-ci` and `~/actions-runner-2` with `maru-ci`) so a CI run and a dev

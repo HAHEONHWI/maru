@@ -5,7 +5,7 @@ on:
   release:
     types: [published]
   # Do not add pull_request here. Self-hosted mac runners must never run
-  # untrusted PR code; pick-mac-runner also refuses pull_request events.
+  # untrusted PR code.
 
 permissions:
   contents: write
@@ -15,23 +15,11 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  pick-mac-runner:
-    name: Pick mac runner
-    runs-on: ubuntu-latest
-    outputs:
-      runs_on: ${{ steps.pick.outputs.runs_on }}
-    steps:
-      - uses: actions/checkout@v7
-      - name: Probe self-hosted mac runner
-        id: pick
-        env:
-          MAC_RUNNER_STATUS_TOKEN: ${{ secrets.MAC_RUNNER_STATUS_TOKEN }}
-        run: bash scripts/ci-pick-mac-runner.sh
-
   build-mac:
     name: mac arm64
-    needs: pick-mac-runner
-    runs-on: ${{ fromJSON(needs.pick-mac-runner.outputs.runs_on) }}
+    # Always the self-hosted Mac: no paid GitHub macOS fallback for stable builds.
+    # If the Mac is asleep the job waits in the queue.
+    runs-on: [self-hosted, macOS, ARM64, maru-mac]
     # One mac desktop build at a time (protects the persistent self-hosted Mac).
     concurrency:
       group: maru-mac-runner
