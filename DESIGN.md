@@ -388,7 +388,7 @@ Durations and easings for the CSS-first motion system ([spec 0010](docs/specs/00
 
 #### Pane keyboard (M2)
 
-Shortcuts use ⌘ on macOS. On Linux and Windows, most letter and Enter chords use Ctrl+Shift so Ctrl+D, Ctrl+W, and Ctrl+F still reach the shell. New tab is Ctrl+T (like a browser). Arrow focus/move use Ctrl+Alt so focus and move stay distinct. The palette stays Ctrl+K / ⌘K. Settings opens with ⌘, on macOS and Ctrl+, on Linux and Windows, from the window and from the application menu so a focused browser guest cannot swallow it. File → New Tab and File → Close Tab register the same chords as application-menu accelerators so a focused browser guest cannot swallow them (#191).
+Shortcuts use ⌘ on macOS. On Linux and Windows, most letter and Enter chords use Ctrl+Shift so Ctrl+D, Ctrl+W, and Ctrl+F still reach the shell. New tab is Ctrl+T (like a browser). Arrow focus/move use Ctrl+Alt so focus and move stay distinct. The palette stays Ctrl+K / ⌘K. Settings opens with ⌘, on macOS and Ctrl+, on Linux and Windows, from the window and from the application menu so a focused browser guest cannot swallow it. File → New Tab and File → Close Tab register the same chords as application-menu accelerators so a focused browser guest cannot swallow them (#191). A focused terminal pane defers those app chords (and other ⌘ chords on macOS) out of ghostty-web so the same window handlers run; ⌘C / ⌘V / ⌘F stay on the terminal, and plain Ctrl keys still reach the shell.
 
 | Action                                 | macOS       | Linux / Windows                 |
 | -------------------------------------- | ----------- | ------------------------------- |

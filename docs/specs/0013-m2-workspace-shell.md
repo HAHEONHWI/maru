@@ -132,6 +132,10 @@ For the human in M2. Agents cannot read or drive it, and nothing in it is sent t
 - Main relays app shortcuts from the guest to the host window, so ⌘K, ⌘T, ⌘W, ⌘L, the pane keys, and ⌘1–⌘8 work while typing in a page. File → New Tab / Close Tab also register those accelerators on the application menu so a focused guest cannot swallow them. Other keys go to the page.
 - During pane drag and separator drag, every guest stops taking pointer input, so the drag does not get stuck over a page.
 
+### Keyboard while a terminal has focus
+
+- The terminal's custom key handler defers app chords derived from the pane shortcut table (`matchPaneKey`), the shell shortcut set (palette, settings, bots, new topic), and on macOS any other ⌘ chord, so ghostty-web does not encode them or `stopPropagation`. Window listeners and menu accelerators then run as usual (⌘T opens the new pane picker; ⌘C / ⌘V / ⌘F stay on the terminal). Plain Ctrl and Alt keys still go to the shell (⌘T is app, Ctrl+T is shell on macOS).
+
 ## Focus and keyboard
 
 Shortcuts use ⌘ on macOS. On Linux and Windows most letter chords use Ctrl+Shift, so Ctrl+D, Ctrl+W, and Ctrl+F still reach the shell. New tab is Ctrl+T (browser-like). The palette stays Ctrl+K as in M1.
