@@ -1,8 +1,11 @@
 import type { DatabaseSync } from "node:sqlite";
 import type { MethodName, Params, RequestFrame, ResponseFrame, Result } from "@chaeyn/maru-protocol";
+import { addAccount, listAccounts, removeAccount, testAccount } from "../accounts/accounts.js";
 import { createBot, listBots } from "../bots/bots.js";
 import { displayCode, type PairingCodes } from "../devices/pairing.js";
 import { listDevices, revokeDevice } from "../devices/devices.js";
+import { Cancelled, safeMessage, type FetchLike } from "../providers/index.js";
+import type { SecretStore } from "../secrets/store.js";
 import { MethodError } from "./errors.js";
 import type { Hub } from "./hub.js";
 
@@ -10,13 +13,19 @@ export interface Services {
   readonly db: DatabaseSync;
   readonly hub: Hub;
   readonly pairing: PairingCodes;
+  readonly secrets: SecretStore;
+  readonly fetch: FetchLike;
   readonly now: () => Date;
 }
 
 /** Who is calling: the local owner over the Unix socket, or a paired device after `hello`. */
 export type Caller = { readonly kind: "local" } | { readonly kind: "device"; readonly id: string };
 
-type Handler<M extends MethodName> = (services: Services, caller: Caller, params: Params<M>) => Result<M>;
+type Handler<M extends MethodName> = (
+  services: Services,
+  caller: Caller,
+  params: Params<M>,
+) => Result<M> | Promise<Result<M>>;
 
 const HANDLERS: { readonly [M in MethodName]?: Handler<M> } = {
   "bot.list": ({ db }) => listBots(db),
@@ -31,6 +40,11 @@ const HANDLERS: { readonly [M in MethodName]?: Handler<M> } = {
     hub.disconnect(params.id);
     return {};
   },
+  "account.list": ({ db }) => listAccounts(db),
+  "account.add": ({ db, secrets, now }, _caller, params) => addAccount(db, secrets, params, now().toISOString()),
+  "account.remove": ({ db, secrets, now }, _caller, params) => removeAccount(db, secrets, params.id, now().toISOString()),
+  "account.test": ({ db, secrets, fetch, now }, _caller, params) =>
+    testAccount(db, secrets, fetch, params.id, now().toISOString()),
 };
 
 /**
@@ -38,18 +52,23 @@ const HANDLERS: { readonly [M in MethodName]?: Handler<M> } = {
  * `hub.flush()` so every connection gets the events the call stored.
  * `hello` is the connection's own step and is refused here.
  */
-export function dispatch(services: Services, caller: Caller, request: RequestFrame): ResponseFrame {
+export async function dispatch(services: Services, caller: Caller, request: RequestFrame): Promise<ResponseFrame> {
   try {
     if (request.method === "hello") throw new MethodError("conflict", "hello is sent once, first");
     const handler: Handler<MethodName> | undefined = HANDLERS[request.method];
     if (handler === undefined) throw new MethodError("unavailable", `${request.method} is not available yet`);
-    const result = handler(services, caller, request.params);
+    const result = await handler(services, caller, request.params);
     return { id: request.id, ok: true, result };
   } catch (error) {
     if (error instanceof MethodError) {
       return { id: request.id, ok: false, error: { code: error.code, message: error.message } };
     }
-    throw error;
+    if (error instanceof Cancelled) {
+      return { id: request.id, ok: false, error: { code: "unavailable", message: "cancelled" } };
+    }
+    const raw = error instanceof Error ? error.message : "internal error";
+    const message = safeMessage(raw).slice(0, 2000);
+    return { id: request.id, ok: false, error: { code: "internal", message: message.length > 0 ? message : "internal error" } };
   }
 }
 

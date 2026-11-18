@@ -36,7 +36,12 @@ export interface DaemonResponse {
  * One HTTP request over the daemon's Unix socket. CLI commands use this and
  * nothing else. A `body` is sent as JSON with POST.
  */
-export function requestDaemon(socketPath: string, pathname: string, body?: unknown): Promise<DaemonResponse> {
+export function requestDaemon(
+  socketPath: string,
+  pathname: string,
+  body?: unknown,
+  timeoutMs: number = REQUEST_TIMEOUT_MS,
+): Promise<DaemonResponse> {
   return new Promise((resolve, reject) => {
     const method = body === undefined ? "GET" : "POST";
     const req = httpRequest({ socketPath, path: pathname, method }, (res) => {
@@ -53,7 +58,7 @@ export function requestDaemon(socketPath: string, pathname: string, body?: unkno
         }
       });
     });
-    req.setTimeout(REQUEST_TIMEOUT_MS, () => {
+    req.setTimeout(timeoutMs, () => {
       req.destroy(new DaemonError("unreachable", "the daemon did not answer in time"));
     });
     req.on("error", (error) => {
@@ -68,8 +73,13 @@ export function requestDaemon(socketPath: string, pathname: string, body?: unkno
 }
 
 /** Call one protocol method on the local daemon. A refusal is thrown with its code. */
-export async function callMethod<M extends MethodName>(socketPath: string, method: M, params: Params<M>): Promise<Result<M>> {
-  const response = await requestDaemon(socketPath, "/rpc", { id: 1, method, params });
+export async function callMethod<M extends MethodName>(
+  socketPath: string,
+  method: M,
+  params: Params<M>,
+  timeoutMs?: number,
+): Promise<Result<M>> {
+  const response = await requestDaemon(socketPath, "/rpc", { id: 1, method, params }, timeoutMs ?? REQUEST_TIMEOUT_MS);
   const parsed = parseServerFrame(response.body, () => method);
   if (!parsed.ok || parsed.value.kind !== "response") {
     throw new DaemonError("bad-response", `the daemon answered ${method} with an unexpected frame`);

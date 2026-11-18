@@ -9,6 +9,7 @@ import { migrate, openDatabase } from "../db/database.js";
 import { SCHEMA_VERSION } from "../db/schema.js";
 import { PairingCodes } from "../devices/pairing.js";
 import type { Services } from "../protocol/dispatch.js";
+import type { FetchLike } from "../providers/index.js";
 import { Hub } from "../protocol/hub.js";
 import { loadConfig } from "./config.js";
 import { DaemonError, errorCode } from "./errors.js";
@@ -51,6 +52,8 @@ export interface ServeOptions {
    * Tests pass `CREDENTIALS_DIRECTORY` here and do not install a service.
    */
   readonly env?: NodeJS.ProcessEnv;
+  /** Provider HTTP calls. Tests pass a fake. The default is the global fetch. */
+  readonly fetch?: FetchLike;
 }
 
 export interface RunningDaemon extends DaemonStatus {
@@ -142,7 +145,14 @@ async function openListeners(options: ServeOptions, paths: DataPaths, host: stri
     schemaVersion: SCHEMA_VERSION,
     startedAt: new Date().toISOString(),
   };
-  const services: Services = { db, hub: new Hub(db), pairing: new PairingCodes(), now: () => new Date() };
+  const services: Services = {
+    db,
+    hub: new Hub(db),
+    pairing: new PairingCodes(),
+    secrets,
+    fetch: options.fetch ?? globalThis.fetch,
+    now: () => new Date(),
+  };
   const tcp = createServer(handleHttp(() => snapshot(state), services, "tcp"));
   const unix = createServer(handleHttp(() => snapshot(state), services, "unix", async (passphrase) => {
     try {

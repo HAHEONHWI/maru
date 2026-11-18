@@ -8,12 +8,14 @@ in `src/providers/` and may reuse this code.
 
 | File | What it holds |
 | --- | --- |
-| `sse.ts` | An incremental `text/event-stream` parser |
-| `wires.ts` | One reducer per wire, from SSE frames to a `Turn` (text, refusal, tool calls, stop, usage, error), and `errorSignal`, which reads the fields `classify` needs from any provider's error body |
+| `sse.ts` | Re-exports the incremental `text/event-stream` parser in `src/providers/sse.ts` |
+| `wires.ts` | Re-exports the reducer and `errorSignal` in `src/providers/reduce.ts` |
 | `providers.ts` | The providers, the request body for each wire (first request and the follow-up that carries the tool result), and the headers |
 | `run.ts` | The opt-in script that runs against real providers |
 | `fixtures/<wire>/*.sse` | Synthetic streams written from each provider's documented examples |
 | `fixtures/errors.json` | Synthetic error responses with their failure case, the source page, and how sure we are of the shape (`documented`, `community`, or `assumed`) |
+
+Task 1.1 moved the parser and the reducer into `src/providers/` so the adapters and this proof share one implementation. `sse.ts` and `wires.ts` re-export them. The reducer emits `text`, `tool_call`, and `usage` as frames arrive, and one `done` from `end()` when the turn stopped. The proof runner imports the `.ts` sources directly.
 
 ## Run against real providers
 

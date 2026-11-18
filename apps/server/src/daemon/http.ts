@@ -93,7 +93,7 @@ async function rpc(req: IncomingMessage, res: ServerResponse, services: Services
     sendJson(res, 200, { id: request.id ?? 0, ok: false, error: { code: request.code, message: clip(message) } });
     return;
   }
-  sendJson(res, 200, dispatch(services, { kind: "local" }, request.value));
+  sendJson(res, 200, await dispatch(services, { kind: "local" }, request.value));
   services.hub.flush();
 }
 

@@ -30,6 +30,14 @@ describe("maru commands", () => {
     expect(parseArgs(["--help"])).toEqual({ command: "help" });
     expect(parseArgs(["unlock"])).toEqual({ command: "unlock" });
     expect(parseArgs(["service", "install"])).toEqual({ command: "service-install" });
+    expect(parseArgs(["account", "ls"])).toEqual({ command: "account", account: { action: "ls" } });
+    expect(parseArgs(["account", "add", "work", "--provider", "openai", "--label", "Work", "--base-url", "https://example.test/v1"])).toEqual({
+      command: "account",
+      account: { action: "add", id: "work", provider: "openai", label: "Work", baseUrl: "https://example.test/v1" },
+    });
+    expect(() => parseArgs(["account", "add", "work", "--provider", "anthropic", "--label", "Work", "--key", "secret-value"])).toThrow(
+      /not from an argument/,
+    );
     expect(() => parseArgs(["unlock", "secret"])).toThrow(/not from an argument/);
     expect(() => parseArgs(["service"])).toThrow(/maru service install/);
     expect(() => parseArgs(["service", "install", "--now"])).toThrow(/no arguments/);
@@ -43,6 +51,7 @@ describe("maru commands", () => {
     expect(help.stdout).toContain("usage: maru");
     expect(help.stdout).toContain("unlock");
     expect(help.stdout).toContain("service install");
+    expect(help.stdout).toContain("account ls");
 
     const unknown = await run(["bot", "ls"], { env, home });
     expect(unknown.exitCode).toBe(2);

@@ -1,6 +1,7 @@
 import { stat } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
+import { ACCOUNT_USAGE, parseAccountArgs, runAccount, type AccountArgs } from "./account.js";
 import { fetchStatus, formatStatus } from "./client.js";
 import { DEVICE_USAGE, parseDeviceArgs, runDevice, type DeviceArgs } from "./device.js";
 import { doctorExitCode, formatDoctor, runDoctor } from "./doctor.js";
@@ -23,6 +24,7 @@ export const COMMANDS = {
   status: "client",
   doctor: "client",
   device: "client",
+  account: "client",
   unlock: "client",
   service: "local",
 } as const;
@@ -35,7 +37,7 @@ commands:
   doctor                               check the local daemon
   unlock                               give the fallback passphrase
   service install                      install the user service
-${DEVICE_USAGE}
+${ACCOUNT_USAGE}${DEVICE_USAGE}
 The data directory is ~/.maru, or MARU_HOME when that is set.
 The daemon listens on loopback only: 127.0.0.1, or ::1.
 maru serve --join is not available yet.
@@ -75,6 +77,7 @@ type Parsed =
   | { readonly command: "status" }
   | { readonly command: "doctor" }
   | { readonly command: "device"; readonly device: DeviceArgs }
+  | { readonly command: "account"; readonly account: AccountArgs }
   | { readonly command: "unlock" }
   | { readonly command: "service-install" };
 
@@ -86,6 +89,7 @@ export function parseArgs(argv: readonly string[]): Parsed {
   }
   if (!isCommand(command)) throw new UsageError(`unknown command ${command}`);
   if (command === "device") return { command, device: parseDeviceArgs(argv.slice(1)) };
+  if (command === "account") return { command, account: parseAccountArgs(argv.slice(1)) };
   if (command === "service") return parseService(argv.slice(1));
   if (command === "unlock") {
     if (argv.length > 1) {
@@ -121,6 +125,9 @@ export async function run(argv: readonly string[], options: RunOptions = {}): Pr
     if (parsed.command === "doctor") return await doctorCommand(dataDir);
     if (parsed.command === "device") {
       return { exitCode: 0, stdout: await runDevice(parsed.device, dataPaths(dataDir).socketPath), stderr: "" };
+    }
+    if (parsed.command === "account") {
+      return await runAccount(parsed.account, dataPaths(dataDir).socketPath, options);
     }
     if (parsed.command === "unlock") return await unlockCommand(dataDir, options);
     if (parsed.command === "service-install") return await serviceInstallCommand(dataDir, home, env, options);
