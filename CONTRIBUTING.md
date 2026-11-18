@@ -52,11 +52,29 @@ The same PR also bumps workspace `package.json` / `package-lock.json` versions
 match the tag.
 Ship `1.0.0` only by explicit decision (commit footer `Release-As: 1.0.0`).
 
+### Desktop update channels
+
+Maru follows the common Electron-style channel split. release-please only
+produces Stable `X.Y.Z` tags. Opt-in feeds use SemVer prerelease labels:
+
+| Channel | Version | Feed | Workflow |
+|---|---|---|---|
+| Stable | `X.Y.Z` | `desktop/latest` | `desktop-build` on a release tag |
+| Beta | `<next-minor>-beta.N` | `desktop/beta` | `desktop-beta-build` (manual dispatch) |
+| Nightly | `<next-minor>-nightly.N` | `desktop/nightly` (+ `desktop/dev` mirror) | `desktop-dev-build` (manual dispatch) |
+
+At the same base version, SemVer orders `X.Y.Z-beta.N` < `X.Y.Z-nightly.M` <
+`X.Y.Z`. The in-app updater keeps `allowDowngrade=false`, so Beta/Nightly never
+install an older Stable, and Nightly never steps down to a lower SemVer Beta.
+Settings → Updates offers Stable / Beta / Nightly. `install.sh` accepts
+`MARU_CHANNEL=stable|beta|nightly` (legacy `dev` still reads `desktop/dev/`).
+Details: [docs/specs/0014-desktop-auto-update.md](docs/specs/0014-desktop-auto-update.md).
+
 ### Desktop Mac packaging
 
 - **Dev / dogfood** (`npm run dist:mac:dev`, or the same script via `-w @chaeyn/maru-desktop`): always recompiles (deletes `apps/desktop/out/` first), Developer ID **sign only**, notarization off. Writes `apps/desktop/release/Maru-mac-arm64.dmg` and `Maru-mac-arm64.dmg.sha256`. Installs via `curl | sh` carry no quarantine flag, so Gatekeeper does not require notarization; signing keeps a stable Keychain identity for `safeStorage` and device pairing. Browser-downloaded non-notarized DMGs are blocked by Gatekeeper.
 - **Release / tagged** (`npm run dist:mac -w @chaeyn/maru-desktop` and CI `desktop-build`): always recompiles the same way, then **sign + notarize** when Apple secrets are present.
-- **CI Mac runners:** `desktop-dev-build` and `desktop-build` use a self-hosted Apple Silicon runner when one labeled `maru-mac` is online and idle; otherwise GitHub-hosted `macos-latest`. Setup, token, and security notes: [docs/self-hosted-mac-runner.md](docs/self-hosted-mac-runner.md).
+- **CI Mac runners:** `desktop-dev-build`, `desktop-beta-build`, and `desktop-build` use the self-hosted Apple Silicon labels `maru-mac` / `maru-ci` as configured today. Setup, token, and security notes: [docs/self-hosted-mac-runner.md](docs/self-hosted-mac-runner.md).
 
 ## Code of Conduct
 

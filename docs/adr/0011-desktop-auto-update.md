@@ -2,8 +2,8 @@
 
 - Status: accepted
 - Date: 2026-11-16
-- Updated: 2026-11-17 (public R2 feed; repo stays private; Development channel)
-- Issue: #147, #169
+- Updated: 2026-11-18 (Nightly + Beta channels; #247)
+- Issue: #147, #169, #247
 - Related: ADR [0003](0003-desktop-toolchain.md), spec [0007](../specs/0007-one-line-installer.md),
   spec [0014](../specs/0014-desktop-auto-update.md), PRODUCT.md §13.1
 
@@ -20,7 +20,9 @@ for first install) and Linux x64 AppImage. The updater needs `latest-mac.yml` /
 `latest-linux.yml` and blockmaps next to those binaries.
 
 People testing main day to day also need builds sooner than a full release.
-That must stay opt-in so Stable installs never receive unfinished work.
+That must stay opt-in so Stable installs never receive unfinished work. Open
+source practice (Electron) uses Stable / Beta / Nightly with channel-specific
+prerelease tags.
 
 ## Options
 
@@ -47,22 +49,24 @@ That must stay opt-in so Stable installs never receive unfinished work.
    GitHub Actions secrets `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`,
    `R2_SECRET_ACCESS_KEY` only (env, never committed). GitHub Release upload
    remains for humans browsing the private repo.
-4. **Opt-in Development channel (issue #169).** A separate workflow
-   (`desktop-dev-build`) on push to `main` (app-relevant paths only, concurrency
-   cancel-in-progress) builds mac arm64 and linux x64, versions them
-   `<next-minor>-dev.<github.run_number>`, and publishes only under
-   `desktop/dev/` (plus `desktop/<version>/` for that build). It never writes
-   `desktop/latest/`. Apple signing + notarization use the same secrets when
-   present. The app Settings → Updates channel switches the generic feed between
-   `desktop/latest` (Stable, default) and `desktop/dev` (Development).
-   `allowDowngrade` stays false so Development → Stable waits for the next
-   stable release instead of installing an older stable; Development sets
-   `allowPrerelease` so `-dev.N` builds are accepted.
+4. **Opt-in Nightly and Beta channels (issues #169, #247).**
+   - Nightly: workflow file `desktop-dev-build` (manual dispatch), versions
+     `<next-minor>-nightly.<github.run_number>`, publishes under
+     `desktop/nightly/` and mirrors to `desktop/dev/` for older Development
+     clients. Never writes `desktop/latest/`.
+   - Beta: workflow `desktop-beta-build` (manual dispatch on main or a release
+     branch), versions `<next-minor>-beta.<run_number>`, publishes only under
+     `desktop/beta/`.
+   - Settings → Updates offers Stable / Beta / Nightly. `allowDowngrade` stays
+     false so prerelease → Stable waits for the next tagged release; Beta and
+     Nightly set `allowPrerelease`. SemVer at the same base:
+     `X.Y.Z-beta.N` < `X.Y.Z-nightly.M` < `X.Y.Z`.
+   - release-please continues to produce only Stable `X.Y.Z`.
 5. **`install.sh` reads the same public host.** Default channel
-   `desktop/latest/`; `MARU_CHANNEL=dev` selects `desktop/dev/`; `MARU_VERSION`
-   selects `desktop/<tag>/`. No GitHub API calls, so a private repo does not
-   block installs. Checksums stay required when the `.sha256` object is
-   published.
+   `desktop/latest/`; `MARU_CHANNEL=beta|nightly` select those feeds; legacy
+   `dev` still selects `desktop/dev/`; `MARU_VERSION` selects `desktop/<tag>/`.
+   No GitHub API calls, so a private repo does not block installs. Checksums
+   stay required when the `.sha256` object is published.
 6. **Skip updates in unpackaged and unsigned builds.** Packaged + mac
    code-signed, or Linux AppImage (`APPIMAGE`). Quiet "Restart to update" UX
    and Settings controls unchanged in shape from the first revision of this ADR.
@@ -76,7 +80,8 @@ That must stay opt-in so Stable installs never receive unfinished work.
   missing R2 secrets fail that step closed.
 - GitHub Release assets remain available inside the private repo but are not the
   installer or updater feed.
-- Development builds consume macOS runner minutes; the single concurrency group
-  and paths filter keep that to one build per newest app-relevant main commit.
-- Users on Stable never see `desktop/dev` objects; switching back from
-  Development does not force a downgrade.
+- Nightly and Beta builds consume macOS runner minutes; concurrency groups and
+  manual dispatch keep that bounded. Self-hosted labels stay `maru-mac` /
+  `maru-ci`.
+- Users on Stable never see `desktop/beta` or `desktop/nightly` objects;
+  switching back from Beta or Nightly does not force a downgrade.

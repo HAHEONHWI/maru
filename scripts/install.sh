@@ -6,7 +6,7 @@
 #
 # Env:
 #   MARU_VERSION         release tag or "latest" (default: latest). Accepts v0.2.1 or 0.2.1
-#   MARU_CHANNEL         stable (default) or dev — used when MARU_VERSION=latest
+#   MARU_CHANNEL         stable (default), beta, nightly, or legacy dev — when MARU_VERSION=latest
 #   MARU_INSTALL_DIR     override install directory
 #   MARU_RELEASES_BASE   release root (default: https://releases.maru.chaeyn.com/desktop)
 # Flags:
@@ -34,7 +34,7 @@ Usage: install.sh [--dry-run] [--no-deps]
 
 Env:
   MARU_VERSION         release tag or "latest" (default: latest)
-  MARU_CHANNEL         stable (default) or dev — selects desktop/latest or desktop/dev when MARU_VERSION=latest
+  MARU_CHANNEL         stable (default), beta, nightly, or legacy dev — feed under desktop/ when MARU_VERSION=latest
   MARU_INSTALL_DIR     install directory override
   MARU_RELEASES_BASE   release root (default: https://releases.maru.chaeyn.com/desktop)
 
@@ -115,11 +115,14 @@ normalize_version_path() {
 
 resolve_release_path() {
   # Explicit MARU_VERSION pins desktop/<tag>/. Otherwise MARU_CHANNEL picks
-  # desktop/latest (stable) or desktop/dev (development builds from main).
+  # desktop/latest (stable), desktop/beta, desktop/nightly, or desktop/dev
+  # (legacy Nightly mirror for older Development clients).
   case "${MARU_VERSION}" in
     latest)
       case "${MARU_CHANNEL}" in
         stable | latest) printf '%s\n' "latest" ;;
+        beta) printf '%s\n' "beta" ;;
+        nightly) printf '%s\n' "nightly" ;;
         dev | development) printf '%s\n' "dev" ;;
         *) printf '%s\n' "" ;;
       esac
@@ -133,14 +136,14 @@ resolve_release_path() {
 case "${MARU_VERSION}" in
   latest)
     case "${MARU_CHANNEL}" in
-      stable | latest | dev | development) ;;
-      *) die "unknown MARU_CHANNEL: ${MARU_CHANNEL} (use stable or dev)" ;;
+      stable | latest | beta | nightly | dev | development) ;;
+      *) die "unknown MARU_CHANNEL: ${MARU_CHANNEL} (use stable, beta, nightly, or dev)" ;;
     esac
     ;;
 esac
 
 CHANNEL="$(resolve_release_path)"
-[ -n "${CHANNEL}" ] || die "unknown MARU_CHANNEL: ${MARU_CHANNEL} (use stable or dev)"
+[ -n "${CHANNEL}" ] || die "unknown MARU_CHANNEL: ${MARU_CHANNEL} (use stable, beta, nightly, or dev)"
 BASE="${MARU_RELEASES_BASE%/}/${CHANNEL}"
 ASSET_URL="${BASE}/${ASSET_NAME}"
 CHECKSUM_URL="${ASSET_URL}.sha256"

@@ -152,7 +152,7 @@ describe('createUpdaterService', () => {
     const auto = fakeUpdater()
     const service = createUpdaterService({
       eligibility: signedMac,
-      currentVersion: '0.5.0-dev.12',
+      currentVersion: '0.7.0-nightly.12',
       settings: memorySettings(),
       createAutoUpdater: () => auto,
     })
@@ -162,16 +162,30 @@ describe('createUpdaterService', () => {
     expect(auto.allowDowngrade).toBe(false)
   })
 
-  it('points Development at desktop/dev and allows prerelease builds', async () => {
+  it('points Nightly at desktop/nightly and allows prerelease builds', async () => {
     const auto = fakeUpdater()
     const service = createUpdaterService({
       eligibility: signedMac,
-      currentVersion: '0.4.0',
-      settings: memorySettings({ autoCheck: true, channel: 'development' }),
+      currentVersion: '0.6.0',
+      settings: memorySettings({ autoCheck: true, channel: 'nightly' }),
       createAutoUpdater: () => auto,
     })
     await service.check()
-    expect(auto.feedUrl).toBe('https://releases.maru.chaeyn.com/desktop/dev')
+    expect(auto.feedUrl).toBe('https://releases.maru.chaeyn.com/desktop/nightly')
+    expect(auto.allowPrerelease).toBe(true)
+    expect(auto.allowDowngrade).toBe(false)
+  })
+
+  it('points Beta at desktop/beta without enabling downgrade', async () => {
+    const auto = fakeUpdater()
+    const service = createUpdaterService({
+      eligibility: signedMac,
+      currentVersion: '0.7.0-beta.2',
+      settings: memorySettings({ autoCheck: true, channel: 'beta' }),
+      createAutoUpdater: () => auto,
+    })
+    await service.check()
+    expect(auto.feedUrl).toBe('https://releases.maru.chaeyn.com/desktop/beta')
     expect(auto.allowPrerelease).toBe(true)
     expect(auto.allowDowngrade).toBe(false)
   })
@@ -185,8 +199,8 @@ describe('createUpdaterService', () => {
     const checkForUpdates = vi.spyOn(auto, 'checkForUpdates')
     const service = createUpdaterService({
       eligibility: signedMac,
-      currentVersion: '0.5.0-dev.12',
-      settings: memorySettings({ autoCheck: false, channel: 'development' }),
+      currentVersion: '0.7.0-beta.2',
+      settings: memorySettings({ autoCheck: false, channel: 'beta' }),
       createAutoUpdater: () => auto,
     })
     await service.check()
