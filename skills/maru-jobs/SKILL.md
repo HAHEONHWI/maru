@@ -33,7 +33,7 @@ Default `--jobs-dir` is `work/jobs` under the current working directory (the age
 
 ## Launcher wrapper
 
-Start a local coding agent in tmux (or a plain background process), keep the Worker record updated, and poll the control inbox when `--wait` is set:
+Start any agent CLI in tmux (or as a plain child process) under a supervisor that keeps the Worker record live and applies Desktop's follow-ups, stop, and release from the control inbox:
 
 ```bash
 node $SKILL/scripts/launch.mjs \
@@ -42,17 +42,19 @@ node $SKILL/scripts/launch.mjs \
   --engine claude \
   --prompt "…" \
   --cwd . \
+  [--bin /path/to/any-agent-cli] \
+  [--agent <agentId>] [--session agent:<id>:main] \
   [--tmux-session maru-jobs] \
   [--no-tmux] \
   [--wait]
 ```
 
-- With tmux: creates window `maru-jobs:<id>`, pipe-pane log to `work/jobs/<id>.log`, writes `running`, then (with `--wait`) watches the pane and drains `work/jobs/<id>.control.json`.
-- Control actions while waiting:
-  - `steer` → `tmux send-keys` into the window (or append to the log for `--no-tmux`)
-  - `stop` → kill the tmux window and `finish` as `cancelled`
-  - `release` → ack (take-control lives in Desktop runs attach)
-- Engines: `claude` → `claude`, `cursor` → `cursor-agent`. Prompt is passed after `--`.
+- The CLI starts the supervisor in the background and returns once the agent runs. `--wait` runs the supervisor in the foreground until the agent exits.
+- The record carries `instruction` (the prompt), `engine`, and a redacted `output` tail (escape codes stripped, credential-looking lines replaced with `[redacted]`), refreshed about once a second. Maru shows them as the Worker's conversation.
+- With tmux: window `maru-jobs:<id>` (output piped to `work/jobs/<id>.log`) and `attach: { kind: "tmux", target }`, so Take control in Maru hands back `tmux attach -t <target>`.
+- With `--no-tmux`: the agent is the supervisor's child; follow-ups are written to its stdin, one line each.
+- Control actions: `steer` → `tmux send-keys` (or stdin), `stop` → kill the window or the child and `finish` as `cancelled`, `release` → ack. The agent exiting finishes the record as `done` (or `failed` on a non-zero exit without tmux).
+- Engines: `claude` → `claude`, `cursor` → `cursor-agent`. `--bin` runs any other CLI; `--engine` then only names it. The prompt is passed after `--`.
 
 ## Optional adapters
 

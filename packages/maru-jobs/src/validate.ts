@@ -1,8 +1,11 @@
 import {
+  MAX_WORKER_INSTRUCTION_CHARS,
+  MAX_WORKER_OUTPUT_CHARS,
   WORKER_CAPABILITIES,
   WORKER_KINDS,
   WORKER_RECORD_VERSION,
   WORKER_STATUSES,
+  type WorkerAttach,
   type WorkerCapability,
   type WorkerControlChannel,
   type WorkerKind,
@@ -115,6 +118,38 @@ function rejectSecrets(path: string, text: string | undefined, errors: WorkerVal
   }
 }
 
+/**
+ * Free text a worker reports about itself. Writers redact it; text that still
+ * looks like a credential is dropped so the worker stays visible without it.
+ */
+function parseFreeText(
+  value: unknown,
+  path: string,
+  max: number,
+  errors: WorkerValidationError[],
+): string | undefined {
+  if (value === undefined) return undefined;
+  if (typeof value !== "string" || value.length > max) {
+    push(errors, path, `must be a string up to ${String(max)} characters`);
+    return undefined;
+  }
+  const text = value.trim();
+  return text === "" || looksLikeSecret(text) ? undefined : text;
+}
+
+const ENGINE_RE = /^[A-Za-z0-9][A-Za-z0-9 ._-]{0,59}$/;
+const TMUX_TARGET_RE = /^[A-Za-z0-9._-]{1,128}:[A-Za-z0-9._-]{1,128}$/;
+
+function parseAttach(value: unknown, errors: WorkerValidationError[]): WorkerAttach | undefined {
+  if (value === undefined) return undefined;
+  const target = isRecord(value) && value.kind === "tmux" ? asString(value.target) : null;
+  if (!target || !TMUX_TARGET_RE.test(target)) {
+    push(errors, "attach", "must be { kind: \"tmux\", target: \"session:window\" }");
+    return undefined;
+  }
+  return { kind: "tmux", target };
+}
+
 export function parseWorkerRecord(raw: unknown): WorkerParseResult {
   const errors: WorkerValidationError[] = [];
   if (!isRecord(raw)) {
@@ -156,6 +191,20 @@ export function parseWorkerRecord(raw: unknown): WorkerParseResult {
     }
   }
 
+  const instruction = parseFreeText(
+    raw.instruction,
+    "instruction",
+    MAX_WORKER_INSTRUCTION_CHARS,
+    errors,
+  );
+  const output = parseFreeText(raw.output, "output", MAX_WORKER_OUTPUT_CHARS, errors);
+  let engine: string | undefined;
+  if (raw.engine !== undefined) {
+    const value = asString(raw.engine)?.trim() ?? "";
+    if (!ENGINE_RE.test(value)) push(errors, "engine", "must be a short engine name");
+    else engine = value;
+  }
+  const attach = parseAttach(raw.attach, errors);
   const links = parseLinks(raw.links, errors);
 
   let parentSessionKey: string | undefined;
@@ -205,6 +254,10 @@ export function parseWorkerRecord(raw: unknown): WorkerParseResult {
     startedAt,
     updatedAt,
     ...(progress !== undefined ? { progress } : {}),
+    ...(instruction !== undefined ? { instruction } : {}),
+    ...(engine !== undefined ? { engine } : {}),
+    ...(output !== undefined ? { output } : {}),
+    ...(attach !== undefined ? { attach } : {}),
     ...(links !== undefined ? { links } : {}),
     ...(parentSessionKey !== undefined ? { parentSessionKey } : {}),
     ...(agentId !== undefined ? { agentId } : {}),

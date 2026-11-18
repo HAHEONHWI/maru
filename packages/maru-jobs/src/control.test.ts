@@ -40,6 +40,17 @@ describe("worker control", () => {
     ).toContain("open");
   });
 
+  it("hides controls Desktop has no path for", () => {
+    const { stoppable: _stoppable, ...unset } = base;
+    const cloud: WorkerRecord = { ...unset, kind: "cloud-agent" };
+    expect(resolveWorkerCapabilities(cloud)).toEqual([]);
+    expect(resolveWorkerCapabilities(base)).toEqual(expect.arrayContaining(["steer", "stop"]));
+    expect(resolveWorkerCapabilities(base)).not.toContain("takeControl");
+    expect(
+      resolveWorkerCapabilities({ ...base, attach: { kind: "tmux", target: "maru-jobs:demo" } }),
+    ).toEqual(expect.arrayContaining(["steer", "stop", "takeControl", "release"]));
+  });
+
   it("round-trips a control inbox enqueue", () => {
     const file = emptyControlFile(base.id);
     const next = enqueueControlRequest(file, {

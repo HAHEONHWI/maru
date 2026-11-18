@@ -1,23 +1,38 @@
 #!/usr/bin/env node
 /**
- * Launch a local coding agent and keep its maru job record updated.
+ * Launch a local coding agent and keep its Worker record updated.
  *
- * Prefer tmux (default). Use --no-tmux for a plain background process.
- * By default the CLI starts the agent, marks the job running, and returns.
- * Pass --wait to poll until the tmux window exits, then finish the record.
+ * Prefer tmux (default). Use --no-tmux for a plain child process whose stdin
+ * receives follow-ups. A supervisor owns the agent: it mirrors the output tail
+ * into the record, applies Desktop steer/stop/release requests from the
+ * control inbox, and finishes the record when the agent exits. The CLI starts
+ * the supervisor in the background and returns; --wait runs it in the
+ * foreground instead.
  */
 
 import { spawn } from 'node:child_process'
-import { mkdirSync, writeFileSync } from 'node:fs'
+import { appendFileSync, closeSync, mkdirSync, openSync, readSync, statSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { drainControlPending, emptyControlFile, writeControlFile } from './control.mjs'
-import { applyUpdate, buildStartRecord, runCommand } from './job.mjs'
-import { resolveJobsDir, writeJob } from './record.mjs'
+import { buildStartRecord, runCommand } from './job.mjs'
+import { looksLikeSecret, nowIso, readJob, resolveJobsDir, writeJob } from './record.mjs'
 
 const ENGINES = {
   claude: 'claude',
   cursor: 'cursor-agent',
 }
+
+const ENGINE_RE = /^[A-Za-z0-9][A-Za-z0-9 ._-]{0,59}$/
+export const OUTPUT_CHARS = 8000
+const TAIL_BYTES = 64 * 1024
+const POLL_MS = 1000
+const HEARTBEAT_MS = 60_000
+const STOP_GRACE_MS = 5000
+const ANSI = /\x1b\[[0-?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x1b[@-_]/g
+const CONTROL_CHARS = /[\x00-\x08\x0b-\x1f\x7f]/g
+
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 
 /**
  * @param {string[]} argv
@@ -43,15 +58,58 @@ export function parseLaunchArgs(argv) {
 }
 
 /**
+ * `--bin` runs any agent CLI; `--engine` then only names it for Maru.
+ *
  * @param {Record<string, string | boolean>} flags
  */
 export function buildLaunchCommand(flags) {
   const engine = String(flags.engine ?? 'claude')
-  const bin = ENGINES[engine]
-  if (!bin) throw new Error(`engine must be one of ${Object.keys(ENGINES).join(', ')}`)
+  if (!ENGINE_RE.test(engine)) throw new Error('engine must be a short name')
+  const bin = typeof flags.bin === 'string' ? flags.bin : ENGINES[engine]
+  if (!bin) {
+    throw new Error(`engine must be one of ${Object.keys(ENGINES).join(', ')}, or pass --bin`)
+  }
   const prompt = String(flags.prompt ?? '')
   if (!prompt) throw new Error('launch needs --prompt')
   return { bin, args: ['--', prompt], engine }
+}
+
+/**
+ * Terminal text as a person reads it: no escape codes, carriage-return
+ * redraws collapsed, credential-looking lines redacted.
+ *
+ * @param {string} raw
+ * @param {number} [max]
+ */
+export function readableText(raw, max = OUTPUT_CHARS) {
+  const text = raw
+    .replace(ANSI, '')
+    .replace(/\r\n/g, '\n')
+    .split('\n')
+    .map((line) => (line.split('\r').at(-1) ?? '').replace(CONTROL_CHARS, ''))
+    .map((line) => (looksLikeSecret(line) ? '[redacted]' : line))
+    .join('\n')
+    .trim()
+  return text.length > max ? text.slice(-max) : text
+}
+
+/**
+ * @param {string} path
+ */
+function readTail(path) {
+  let fd
+  try {
+    const { size } = statSync(path)
+    const length = Math.min(size, TAIL_BYTES)
+    const buffer = Buffer.alloc(length)
+    fd = openSync(path, 'r')
+    readSync(fd, buffer, 0, length, size - length)
+    return buffer.toString('utf8')
+  } catch {
+    return ''
+  } finally {
+    if (fd !== undefined) closeSync(fd)
+  }
 }
 
 /**
@@ -92,6 +150,13 @@ export async function runLaunch(options) {
   writeFileSync(logPath, '', { encoding: 'utf8', mode: 0o600 })
 
   const { bin, args, engine } = buildLaunchCommand(flags)
+  const useTmux = flags['no-tmux'] !== true
+  const supervised = flags.wait === true
+  const tmuxSession = String(flags['tmux-session'] ?? 'maru-jobs')
+  const target = `${tmuxSession}:${id}`
+  const runTmux = options.runTmux ?? defaultTmux
+  const waitMs = options.waitMs ?? sleep
+
   /** @type {Record<string, string | boolean | undefined>} */
   const startFlags = {
     id,
@@ -106,49 +171,33 @@ export async function runLaunch(options) {
   if (typeof flags.session === 'string') startFlags.session = flags.session
   if (typeof flags.agent === 'string') startFlags.agent = flags.agent
 
-  const started = writeJob(jobsDir, buildStartRecord(startFlags))
-  writeControlFile(jobsDir, emptyControlFile(id))
-  const useTmux = flags['no-tmux'] !== true
-  const tmuxSession = String(flags['tmux-session'] ?? 'maru-jobs')
-  const runTmux = options.runTmux ?? defaultTmux
-
-  /**
-   * Apply Desktop steer/stop/release requests from the control inbox.
-   * @param {{ stopRequested?: boolean }} state
-   */
-  async function handleControl(state) {
-    await drainControlPending(jobsDir, id, async (req) => {
-      const action = req.action
-      if (action === 'steer') {
-        const text = typeof req.text === 'string' ? req.text : ''
-        if (!text.trim()) {
-          return { ...req, status: 'failed', error: 'empty steer text' }
-        }
-        if (useTmux) {
-          const sent = await runTmux(['send-keys', '-t', `${tmuxSession}:${id}`, '-l', text])
-          if (!sent.ok) return { ...req, status: 'failed', error: sent.stderr || 'send-keys failed' }
-          await runTmux(['send-keys', '-t', `${tmuxSession}:${id}`, 'Enter'])
-        } else {
-          writeFileSync(logPath, `\n[steer] ${text}\n`, { flag: 'a' })
-        }
-        writeJob(
-          jobsDir,
-          applyUpdate(started, { progress: `Steered: ${text.slice(0, 80)}` }),
-        )
-        return { ...req, status: 'done' }
-      }
-      if (action === 'stop') {
-        state.stopRequested = true
-        if (useTmux) await runTmux(['kill-window', '-t', `${tmuxSession}:${id}`])
-        return { ...req, status: 'done' }
-      }
-      if (action === 'release') {
-        // Take-control is Desktop/runs attach; release is acknowledged for local agents.
-        return { ...req, status: 'done' }
-      }
-      return { ...req, status: 'failed', error: `unknown action ${String(action)}` }
-    })
+  const record = buildStartRecord(startFlags)
+  const instruction = readableText(String(flags.prompt), Infinity).slice(0, OUTPUT_CHARS)
+  if (instruction) record.instruction = instruction
+  record.engine = engine
+  if (useTmux) record.attach = { kind: 'tmux', target }
+  if (!supervised) {
+    // Nobody drains the control inbox without the supervisor, so only offer the terminal.
+    delete record.control
+    record.capabilities = useTmux ? ['takeControl'] : []
   }
+
+  // The inbox exists before the record, so Desktop never finds a worker it cannot reach.
+  writeControlFile(jobsDir, emptyControlFile(id))
+  let current = writeJob(jobsDir, record)
+  let lastWrite = Date.now()
+  /** @param {Record<string, unknown>} fields */
+  const update = (fields) => {
+    current = writeJob(jobsDir, { ...current, ...fields, updatedAt: nowIso() })
+    lastWrite = Date.now()
+  }
+
+  /** @type {import('node:child_process').ChildProcess | null} */
+  let child = null
+  /** @type {{ code: number | null } | null} */
+  let exited = null
+  /** @type {Promise<void>} */
+  let exit = Promise.resolve()
 
   if (useTmux) {
     const has = await runTmux(['has-session', '-t', tmuxSession])
@@ -162,72 +211,157 @@ export async function runLaunch(options) {
       id,
       '-c',
       cwd,
+      // Hold the agent until pipe-pane is attached so its first lines reach the log.
+      'sh',
+      '-c',
+      'read _ && exec "$0" "$@"',
       bin,
       ...args,
     ])
     if (!newWin.ok) throw new Error(newWin.stderr || 'tmux new-window failed')
     const escapedLog = logPath.replace(/'/g, `'\"'\"'`)
-    await runTmux(['pipe-pane', '-t', `${tmuxSession}:${id}`, '-o', `cat >> '${escapedLog}'`])
+    await runTmux(['pipe-pane', '-t', target, '-o', `cat >> '${escapedLog}'`])
+    await runTmux(['send-keys', '-t', target, 'Enter'])
   } else {
     const spawnImpl = options.spawnImpl ?? spawn
-    const child = spawnImpl(bin, args, {
+    child = spawnImpl(bin, args, {
       cwd,
-      detached: true,
-      stdio: ['ignore', 'pipe', 'pipe'],
+      detached: !supervised,
+      stdio: [supervised ? 'pipe' : 'ignore', 'pipe', 'pipe'],
     })
-    child.stdout?.on('data', (chunk) => {
-      writeFileSync(logPath, chunk, { flag: 'a' })
+    const append = (chunk) => appendFileSync(logPath, chunk)
+    child.stdout?.on('data', append)
+    child.stderr?.on('data', append)
+    child.stdin?.on('error', () => undefined)
+    exit = new Promise((resolve) => {
+      child?.once('exit', (code) => {
+        exited = { code }
+        resolve()
+      })
+      child?.once('error', (error) => {
+        append(`\n${error.message}\n`)
+        exited = { code: 127 }
+        resolve()
+      })
     })
-    child.stderr?.on('data', (chunk) => {
-      writeFileSync(logPath, chunk, { flag: 'a' })
-    })
-    child.unref()
+    if (!supervised) child.unref()
   }
 
-  const running = writeJob(
-    jobsDir,
-    applyUpdate(started, {
-      status: 'running',
-      progress: useTmux ? `tmux ${tmuxSession}:${id}` : 'background process',
-    }),
-  )
+  update({ status: 'running', progress: useTmux ? `tmux ${target}` : 'background process' })
 
-  if (flags.wait !== true) {
-    return { ok: true, record: running, waiting: false }
+  if (!supervised) {
+    return { ok: true, record: current, waiting: false }
   }
 
-  const waitMs = options.waitMs ?? ((ms) => new Promise((resolve) => setTimeout(resolve, ms)))
-  /** @type {{ stopRequested?: boolean }} */
-  const controlState = {}
-  for (;;) {
-    await handleControl(controlState)
-    if (controlState.stopRequested) break
-    if (!useTmux) {
-      // Background non-tmux wait is best-effort via control stop only.
-      await waitMs(1000)
-      continue
+  let stopRequested = false
+  let lastOutput = ''
+  const mirrorOutput = () => {
+    const output = readableText(readTail(logPath))
+    if (output && output !== lastOutput) {
+      lastOutput = output
+      update({ output })
+    } else if (Date.now() - lastWrite > HEARTBEAT_MS) {
+      update({})
     }
-    const listed = await runTmux(['list-windows', '-t', tmuxSession, '-F', '#W'])
-    const names = (listed.stdout ?? '').split('\n').map((line) => line.trim())
-    if (!names.includes(id)) break
-    await waitMs(1000)
   }
 
+  /** @param {Record<string, unknown>} req */
+  const applyControl = async (req) => {
+    if (req.action === 'steer') {
+      const text = typeof req.text === 'string' ? req.text.trim() : ''
+      if (!text) return { ...req, status: 'failed', error: 'empty steer text' }
+      if (useTmux) {
+        const sent = await runTmux(['send-keys', '-t', target, '-l', text])
+        if (!sent.ok) return { ...req, status: 'failed', error: sent.stderr || 'send-keys failed' }
+        await runTmux(['send-keys', '-t', target, 'Enter'])
+      } else if (child?.stdin?.writable) {
+        child.stdin.write(`${text}\n`)
+      } else {
+        return { ...req, status: 'failed', error: 'the worker no longer reads input' }
+      }
+      update({ progress: looksLikeSecret(text) ? 'Steered' : `Steered: ${text.slice(0, 80)}` })
+      return { ...req, status: 'done' }
+    }
+    if (req.action === 'stop') {
+      stopRequested = true
+      if (useTmux) await runTmux(['kill-window', '-t', target])
+      else child?.kill('SIGTERM')
+      return { ...req, status: 'done' }
+    }
+    if (req.action === 'release') {
+      // Take control is a terminal attach; there is nothing to hand back here.
+      return { ...req, status: 'done' }
+    }
+    return { ...req, status: 'failed', error: `unknown action ${String(req.action)}` }
+  }
+
+  for (;;) {
+    await drainControlPending(jobsDir, id, applyControl)
+    mirrorOutput()
+    if (stopRequested) break
+    if (useTmux) {
+      const listed = await runTmux(['list-windows', '-t', tmuxSession, '-F', '#W'])
+      const names = (listed.stdout ?? '').split('\n').map((line) => line.trim())
+      if (!names.includes(id)) break
+    } else if (exited) {
+      break
+    }
+    await waitMs(POLL_MS)
+  }
+
+  if (child && !exited) await Promise.race([exit, waitMs(STOP_GRACE_MS)])
+  mirrorOutput()
+
+  const code = exited?.code
+  const [status, progress] = stopRequested
+    ? ['cancelled', 'stopped via worker control']
+    : useTmux
+      ? ['done', 'tmux window closed']
+      : code === 0
+        ? ['done', 'exited']
+        : ['failed', `exited with code ${String(code)}`]
   return runCommand({
     command: 'finish',
-    flags: {
-      id,
-      status: controlState.stopRequested ? 'cancelled' : 'done',
-      progress: controlState.stopRequested ? 'stopped via worker control' : 'tmux window closed',
-      'jobs-dir': jobsDir,
-    },
+    flags: { id, status, progress, 'jobs-dir': jobsDir },
   })
+}
+
+/**
+ * Starts the supervisor (`--wait`) in the background and returns once the
+ * agent is running, so the caller is not blocked for the agent's lifetime.
+ *
+ * @param {string[]} argv
+ * @param {Record<string, string | boolean>} flags
+ */
+async function launchInBackground(argv, flags) {
+  const { engine } = buildLaunchCommand(flags)
+  const id = String(flags.id ?? '')
+  if (!id || !flags.title) throw new Error('launch needs --id and --title')
+  const jobsDir = resolveJobsDir(typeof flags['jobs-dir'] === 'string' ? flags['jobs-dir'] : undefined)
+  const supervisor = spawn(process.execPath, [fileURLToPath(import.meta.url), ...argv, '--wait'], {
+    detached: true,
+    stdio: 'ignore',
+  })
+  supervisor.unref()
+  for (let attempt = 0; attempt < 100; attempt += 1) {
+    await sleep(100)
+    try {
+      const record = readJob(jobsDir, id)
+      if (record.progress !== `Starting ${engine}`) {
+        return { ok: true, record, supervisorPid: supervisor.pid }
+      }
+    } catch {
+      // The supervisor has not written the record yet.
+    }
+  }
+  throw new Error(`worker ${id} did not start; see ${join(jobsDir, `${id}.log`)}`)
 }
 
 async function main(argv = process.argv.slice(2)) {
   try {
     const flags = parseLaunchArgs(argv)
-    const result = await runLaunch({ flags })
+    const result =
+      flags.wait === true ? await runLaunch({ flags }) : await launchInBackground(argv, flags)
     process.stdout.write(`${JSON.stringify(result, null, 2)}\n`)
     return 0
   } catch (error) {
