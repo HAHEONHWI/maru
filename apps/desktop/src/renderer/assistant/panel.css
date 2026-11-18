@@ -3942,12 +3942,12 @@ html:lang(ko)
   font-size: var(--text-sm);
 }
 
-.schedule-interval-amount {
+.text-input.schedule-interval-amount {
   width: var(--hex-input-width);
   text-align: right;
 }
 
-.schedule-once-input {
+.text-input.schedule-once-input {
   width: auto;
   max-width: 100%;
   font-family: var(--font-sans);
