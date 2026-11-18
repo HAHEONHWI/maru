@@ -81,7 +81,7 @@ import {
   sourceReplyAssistantMessage,
 } from './chatDisplay'
 import { sessionPreviewFromMessages } from '../../shared/sessionPreview'
-import { parseControlsView, setOverrides } from './controls'
+import { parseControlsView, setOverrides, type ModelsAnswer } from './controls'
 import {
   cancelLogin,
   continueLogin,
@@ -266,6 +266,8 @@ export type AssistantService = {
 const SESSION_LIMIT = 200
 const HISTORY_LIMIT = 200
 const SUBAGENT_LIMIT = 50
+/** A catalog refresh can probe every provider, which outlasts the default 30 s request timeout. */
+const MODELS_LIST_TIMEOUT_MS = 90_000
 
 function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error)
@@ -475,14 +477,24 @@ export function createAssistantService(deps: AssistantServiceDeps): AssistantSer
     )
   }
 
-  const readControls = async (gateway: GatewayBridge, { agentId, sessionKey }: ControlsTarget) => {
+  const readControls = async (
+    gateway: GatewayBridge,
+    { agentId, sessionKey, refresh }: ControlsTarget,
+  ) => {
     const [agents, models, described] = await Promise.all([
       gateway.request('agents.list', {}),
-      // An empty list leaves the model picker with only the default; the other controls still work.
-      gateway.request('models.list', { agentId }).catch((error: unknown) => {
-        log(`models.list failed: ${errorMessage(error)}`)
-        return null
-      }),
+      // A failed list keeps the other controls working; the picker shows the error with Retry.
+      gateway
+        .request('models.list', refresh ? { agentId, refresh: true } : { agentId }, {
+          timeoutMs: MODELS_LIST_TIMEOUT_MS,
+        })
+        .then(
+          (raw): ModelsAnswer => ({ ok: true, raw }),
+          (error: unknown): ModelsAnswer => {
+            log(`models.list failed: ${errorMessage(error)}`)
+            return { ok: false, error: formatGatewayError(error, 'models.list') }
+          },
+        ),
       sessionKey ? gateway.request('sessions.describe', { key: sessionKey }) : null,
     ])
     return parseControlsView(agents, agentId, models, described)

@@ -14,7 +14,12 @@ import {
 import { usePortalContainer } from './context'
 import { Icon, type IconName } from './icons'
 import { Hint } from './ui'
-import type { ChatControlsModel, Loaded } from './useChatControls'
+import {
+  modelListStatus,
+  type ChatControlsModel,
+  type Loaded,
+  type MenuStatus,
+} from './useChatControls'
 
 /** Short menus show every item, so a disabled item's reason is never scrolled away. */
 const SCROLL_AFTER = 7
@@ -31,6 +36,8 @@ export function ChoiceMenu({
   value,
   align,
   side = 'top',
+  status,
+  onOpen,
   onSelect,
 }: {
   name: string
@@ -42,6 +49,8 @@ export function ChoiceMenu({
   value: string
   align: 'start' | 'end'
   side?: 'top' | 'bottom'
+  status?: MenuStatus | null
+  onOpen?: () => void
   onSelect(id: string): void
 }) {
   const container = usePortalContainer()
@@ -69,7 +78,7 @@ export function ChoiceMenu({
     )
   }
   return (
-    <DropdownMenu.Root>
+    <DropdownMenu.Root onOpenChange={(open) => open && onOpen?.()}>
       <DropdownMenu.Trigger className="control-chip" data-tone={tone} aria-label={label}>
         {content}
       </DropdownMenu.Trigger>
@@ -102,6 +111,20 @@ export function ChoiceMenu({
               </DropdownMenu.RadioItem>
             ))}
           </DropdownMenu.RadioGroup>
+          {status && (
+            <>
+              <DropdownMenu.Separator className="menu-separator" />
+              <DropdownMenu.Label className="menu-status" data-tone={status.tone} role="status">
+                {status.text}
+              </DropdownMenu.Label>
+              {status.onRetry && (
+                <DropdownMenu.Item className="menu-item" onSelect={status.onRetry}>
+                  <Icon name="retry" size={14} />
+                  <span className="menu-item-title">Retry</span>
+                </DropdownMenu.Item>
+              )}
+            </>
+          )}
         </DropdownMenu.Content>
       </DropdownMenu.Portal>
     </DropdownMenu.Root>
@@ -213,19 +236,26 @@ export function PermissionControl({
 
 /** Right of the composer's bottom row: the model, then its reasoning effort. */
 export function ModelControls({ model }: { model: ChatControlsModel }) {
-  const { loaded, access, settings, select } = model
+  const { loaded, access, settings, select, reload, revalidate } = model
   const gate = gateFor(loaded)
   const view = loaded.status === 'ready' ? loaded.view : null
   const defaults = view?.defaults
   const effectiveModel = settings.model ?? defaults?.model ?? null
   const levels = view ? thinkingLevelsFor(view, effectiveModel) : []
   const effort = settings.thinkingLevel ?? defaults?.thinkingLevel ?? null
+  const status = modelListStatus(loaded, () => reload(true))
+  // A list that failed to load still opens, so the error and Retry are one click away.
+  const modelAvailability =
+    status?.tone === 'error' && access.model.ok ? access.model : gate(access.model)
   return (
     <>
       <ChoiceMenu
         name="Model"
         text={view ? modelName(view, effectiveModel) : 'Model'}
-        availability={gate(access.model)}
+        tone={status?.tone === 'error' ? 'warning' : undefined}
+        availability={modelAvailability}
+        status={status}
+        onOpen={revalidate}
         items={[
           {
             id: DEFAULT_CHOICE,

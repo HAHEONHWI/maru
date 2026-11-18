@@ -9,7 +9,7 @@ import {
   type WizardState,
   type WizardStepView,
 } from '../../shared/model-accounts'
-import { useAssistant } from './context'
+import { useAssistant, useAssistantState } from './context'
 import { runOptimisticMutation } from './optimisticMutation'
 import { Group, Row } from './ui'
 
@@ -21,6 +21,16 @@ function StatusLine({ tone, text }: { tone: Tone; text: string }) {
       <span className="status-line-dot" aria-hidden="true" />
       {text}
     </p>
+  )
+}
+
+function RetryButton({ onRetry }: { onRetry(): void }) {
+  return (
+    <div className="inline-controls">
+      <button type="button" className="text-button" onClick={onRetry}>
+        Retry
+      </button>
+    </div>
   )
 }
 
@@ -489,21 +499,44 @@ export function ModelAccountsSettings() {
   const [busy, setBusy] = useState(false)
   const [actionMessage, setActionMessage] = useState<{ tone: Tone; text: string } | null>(null)
 
+  const [loadError, setLoadError] = useState<string | null>(null)
+  const [attempt, setAttempt] = useState(0)
+  // Reload when the connection changes, so a list read before connecting does not stay stale.
+  const connection = useAssistantState().index.connection.kind
+
   const reload = useCallback(async () => {
     if (!api) return
-    setView(await api.list())
+    try {
+      setView(await api.list())
+      setLoadError(null)
+    } catch (caught) {
+      setLoadError(caught instanceof Error ? caught.message : String(caught))
+    }
   }, [api])
 
   useEffect(() => {
     if (!api) return
     let live = true
-    void api.list().then((next) => {
-      if (live) setView(next)
-    })
+    api.list().then(
+      (next) => {
+        if (!live) return
+        setView(next)
+        setLoadError(null)
+      },
+      (caught: unknown) => {
+        if (live) setLoadError(caught instanceof Error ? caught.message : String(caught))
+      },
+    )
     return () => {
       live = false
     }
-  }, [api])
+  }, [api, connection, attempt])
+
+  const retry = () => {
+    setLoadError(null)
+    setView(null)
+    setAttempt((count) => count + 1)
+  }
 
   if (!api) {
     return (
@@ -516,7 +549,14 @@ export function ModelAccountsSettings() {
   if (!view) {
     return (
       <Group title="Model accounts">
-        <p className="settings-empty">Loading accounts from the Gateway…</p>
+        {loadError ? (
+          <>
+            <StatusLine tone="error" text={`Couldn’t load model accounts. ${loadError}`} />
+            <RetryButton onRetry={retry} />
+          </>
+        ) : (
+          <p className="settings-empty">Loading accounts from the Gateway…</p>
+        )}
       </Group>
     )
   }
@@ -554,7 +594,12 @@ export function ModelAccountsSettings() {
           Provider credentials live on the Gateway. Maru lists status here and never keeps API keys
           after you save.
         </p>
-        {view.error && <StatusLine tone="error" text={view.error} />}
+        {(loadError ?? view.error) && (
+          <>
+            <StatusLine tone="error" text={loadError ?? view.error ?? ''} />
+            {view.connected && <RetryButton onRetry={retry} />}
+          </>
+        )}
         {!view.access.canManage && <StatusLine tone="pending" text={view.access.reason} />}
         {profiles.length === 0 ? (
           <div className="settings-card">

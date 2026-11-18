@@ -71,13 +71,19 @@ function Harness({
 function setup({
   sessionKey = 'agent:chief:desk' as string | null,
   scopes = ['operator.read', 'operator.write'],
+  controls = async (): Promise<ControlsView> => VIEW,
   patch = async (): Promise<PatchResult> => ({
     ok: true,
     view: { ...VIEW, settings: { ...VIEW.settings, model: 'acme/b' } },
   }),
+}: {
+  sessionKey?: string | null
+  scopes?: string[]
+  controls?: (target: unknown) => Promise<ControlsView>
+  patch?: () => Promise<PatchResult>
 } = {}) {
   const api = {
-    controls: vi.fn(async () => VIEW),
+    controls: vi.fn(controls),
     patchSession: vi.fn(patch),
   } as unknown as AssistantApi
   const store = createAssistantStore(api)
@@ -196,5 +202,66 @@ describe('chat controls', () => {
 
     expect(screen.getByRole('button', { name: 'Reasoning effort: Extra high' })).toBeTruthy()
     expect(api.patchSession).not.toHaveBeenCalled()
+  })
+
+  it('shows why the model list failed and retries with a catalog refresh', async () => {
+    const failed: ControlsView = {
+      ...VIEW,
+      models: [],
+      modelsError: 'Gateway denied models.list: missing scope operator.read',
+    }
+    // Like the Gateway: once a refresh rebuilt the catalog, later reads see it too.
+    let rebuilt = false
+    const api = setup({
+      controls: async (target) => {
+        if ((target as { refresh?: boolean }).refresh) rebuilt = true
+        return rebuilt ? VIEW : failed
+      },
+    })
+    await act(async () => undefined)
+
+    await open(/^Model:/)
+    expect(screen.getByRole('status').textContent).toBe(
+      'Couldn’t load models. Gateway denied models.list: missing scope operator.read',
+    )
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Retry' }))
+    await act(async () => undefined)
+
+    expect(api.controls).toHaveBeenLastCalledWith({
+      agentId: 'chief',
+      sessionKey: 'agent:chief:desk',
+      refresh: true,
+    })
+    await open(/^Model:/)
+    expect(screen.getByRole('menuitemradio', { name: 'Model B' })).toBeTruthy()
+    expect(screen.queryByRole('status')).toBeNull()
+  })
+
+  it('opens the model menu with the error and Retry when the controls cannot be read', async () => {
+    const api = setup({
+      controls: async () => {
+        throw new Error('request timed out after 90000ms')
+      },
+    })
+    await act(async () => undefined)
+
+    const chip = screen.getByRole('button', { name: /^Model:/ })
+    expect(chip.getAttribute('aria-disabled')).toBeNull()
+    await open(/^Model:/)
+    expect(screen.getByRole('status').textContent).toContain('request timed out')
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Retry' }))
+    await act(async () => undefined)
+    expect(api.controls).toHaveBeenCalledTimes(2)
+  })
+
+  it('says when the Gateway is still loading some providers', async () => {
+    setup({
+      controls: async () => ({ ...VIEW, modelsNotice: 'Still loading models from acme.' }),
+    })
+    await act(async () => undefined)
+
+    await open(/^Model:/)
+    expect(screen.getByRole('status').textContent).toBe('Still loading models from acme.')
+    expect(screen.getByRole('menuitemradio', { name: 'Model A' })).toBeTruthy()
   })
 })

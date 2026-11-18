@@ -418,6 +418,18 @@ html:lang(ko)
   background: var(--border);
 }
 
+/* Why a menu's list is empty or partial, above its Retry item. */
+.menu-status {
+  padding: var(--space-1) var(--space-2);
+  color: var(--text-muted);
+  font-size: var(--text-xs);
+  line-height: var(--leading-tight);
+}
+
+.menu-status[data-tone='error'] {
+  color: var(--danger);
+}
+
 .menu-scroll {
   max-height: var(--menu-max-height);
   overflow-y: auto;
