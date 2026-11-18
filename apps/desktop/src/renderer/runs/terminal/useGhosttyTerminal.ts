@@ -14,10 +14,13 @@ import {
 } from './find'
 import { installTerminalHttpLinks, type TerminalLinkMenuRequest } from './httpLinkProvider'
 import { copyTerminalSelection, pasteTerminalText, textFromPasteEvent } from './clipboardActions'
+import { terminalDefersToApp } from '../../appShortcuts'
 import { BACK_TAB, keyAction, wheelLines } from './keys'
 import { newLines } from './screen-reader'
 import type { TerminalSession, TerminalTransport } from './transport'
 import { TerminalWriteGate } from './writeGate'
+
+const PLATFORM = /Mac/.test(navigator.userAgent) ? 'darwin' : 'linux'
 
 const ANNOUNCE_DELAY_MS = 500
 const SCROLL_FLUSH_MS = 50
@@ -195,12 +198,13 @@ export function useGhosttyTerminal(
         term.options.disableStdin = true
         term.write((result.text || NO_OUTPUT_NOTICE) + HIDE_CURSOR)
         // Find still works on the written buffer; keep Ctrl/Cmd+F out of stdin.
+        // App chords (⌘T, …) must bubble to window handlers.
         term.attachCustomKeyEventHandler((event) => {
           if (keyAction(event, MAC) === 'find') {
             setFindOpen(true)
             return true
           }
-          return false
+          return terminalDefersToApp(event, PLATFORM)
         })
         outputRef.current?.()
         setSession({ kind: 'log' })
@@ -233,7 +237,9 @@ export function useGhosttyTerminal(
             void transport.readClipboard().then((text) => pasteTerminalText(term, text))
             return true
           case null:
-            return false
+            // Return true so ghostty preventDefaults without stopPropagation;
+            // window listeners then run the app shortcut (⌘T → new pane, …).
+            return terminalDefersToApp(event, PLATFORM)
         }
       })
       // Edit menu Paste and OS context-menu Paste deliver a paste event. ghostty's

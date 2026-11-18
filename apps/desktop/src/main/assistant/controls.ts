@@ -64,6 +64,33 @@ export function parseModels(raw: unknown): ModelOption[] {
   })
 }
 
+const OUTCOME_TEXT: Partial<Record<string, string>> = {
+  'auth-rejected': 'rejected its credentials',
+  unavailable: 'is unavailable',
+}
+
+/**
+ * Says when a `models.list` answer may be incomplete: providers still loading, a failed
+ * catalog refresh, or providers whose credentials were rejected. Null when the list is whole.
+ */
+export function parseModelsNotice(raw: unknown): string | null {
+  if (!isRecord(raw)) return null
+  const notes: string[] = []
+  const pending = Array.isArray(raw.pendingProviders)
+    ? raw.pendingProviders.filter((id): id is string => typeof id === 'string' && id !== '')
+    : []
+  if (pending.length) notes.push(`Still loading models from ${pending.join(', ')}.`)
+  if (raw.refreshFailed === true) {
+    notes.push('The Gateway could not refresh its model list, so it may be out of date.')
+  }
+  for (const outcome of rows(raw, 'providerOutcomes')) {
+    const provider = str(outcome.provider)
+    const text = OUTCOME_TEXT[String(outcome.status)]
+    if (provider && text) notes.push(`${provider} ${text}.`)
+  }
+  return notes.length ? notes.join(' ') : null
+}
+
 function agentDefaults(agents: unknown, agentId: string): AgentDefaults {
   const agent = rows(agents, 'agents').find((row) => row.id === agentId) ?? {}
   const model = isRecord(agent.model) ? str(agent.model.primary) : null
@@ -77,15 +104,38 @@ function agentDefaults(agents: unknown, agentId: string): AgentDefaults {
   }
 }
 
-/** Joins `agents.list`, `models.list`, and an optional `sessions.describe` answer. */
+/** What `models.list` gave: its answer, or the error that stopped it. */
+export type ModelsAnswer = { ok: true; raw: unknown } | { ok: false; error: string }
+
+function modelsFields(
+  answer: ModelsAnswer,
+): Pick<ControlsView, 'models' | 'modelsError' | 'modelsNotice'> {
+  if (!answer.ok) return { models: [], modelsError: answer.error, modelsNotice: null }
+  if (!isRecord(answer.raw) || !Array.isArray(answer.raw.models)) {
+    return {
+      models: [],
+      modelsError: 'The Gateway answered models.list without a model list.',
+      modelsNotice: null,
+    }
+  }
+  const list = parseModels(answer.raw)
+  const notice = parseModelsNotice(answer.raw)
+  return {
+    models: list,
+    modelsError: null,
+    modelsNotice: list.length || notice ? notice : 'The Gateway lists no models for this bot.',
+  }
+}
+
+/** Joins `agents.list`, the `models.list` answer, and an optional `sessions.describe` answer. */
 export function parseControlsView(
   agents: unknown,
   agentId: string,
-  models: unknown,
+  models: ModelsAnswer,
   described: unknown,
 ): ControlsView {
   const defaults = agentDefaults(agents, agentId)
-  const view: ControlsView = { models: parseModels(models), settings: NO_OVERRIDES, defaults }
+  const view: ControlsView = { ...modelsFields(models), settings: NO_OVERRIDES, defaults }
   const row = isRecord(described) && isRecord(described.session) ? described.session : null
   if (!row) return view
   const model = str(row.model)
@@ -150,7 +200,8 @@ export function parseControlsTarget(raw: unknown): ControlsTarget | null {
   if (!isRecord(raw)) return null
   const agentId = str(raw.agentId)
   if (!agentId) return null
-  if (raw.sessionKey === null) return { agentId, sessionKey: null }
+  const refresh = raw.refresh === true ? { refresh: true } : {}
+  if (raw.sessionKey === null) return { agentId, sessionKey: null, ...refresh }
   const sessionKey = str(raw.sessionKey)
-  return sessionKey ? { agentId, sessionKey } : null
+  return sessionKey ? { agentId, sessionKey, ...refresh } : null
 }

@@ -564,6 +564,17 @@ describe('assistant service', () => {
     })
   })
 
+  it('asks the Gateway to rebuild its model catalog on Retry', async () => {
+    const h = harness()
+    await h.connect()
+
+    await h.service.controls({ agentId: 'chief', sessionKey: null, refresh: true })
+
+    expect(h.sent('models.list').map((r) => r.params)).toEqual([
+      { agentId: 'chief', refresh: true },
+    ])
+  })
+
   it('still reads the other controls when models.list fails', async () => {
     const h = harness()
     await h.connect()
@@ -574,6 +585,9 @@ describe('assistant service', () => {
     try {
       const view = await h.service.controls({ agentId: 'chief', sessionKey: null })
       expect(view.models).toEqual([])
+      expect(view.modelsError).toBe(
+        'Gateway does not support models.list: unknown method: models.list',
+      )
       expect(view.defaults.permissionMode).toBe('guarded')
       expect(h.sent('sessions.describe')).toEqual([])
     } finally {
@@ -1566,6 +1580,10 @@ describe('assistant service', () => {
         schedule: 'Weekdays at 7:30 AM',
         cronExpr: '30 7 * * 1-5',
         tz: null,
+        scheduleKind: 'cron',
+        everyMs: null,
+        atMs: null,
+        system: false,
         nextRunAt: 2_000,
         lastStatus: 'ok',
         sessionKey: BRIEFING,

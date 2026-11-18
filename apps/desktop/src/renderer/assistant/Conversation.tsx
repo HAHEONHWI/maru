@@ -340,6 +340,7 @@ export function Conversation({ onOpenConnection }: { onOpenConnection(): void })
       },
       edit: startEdit,
       regenerate: (message) => void store.regenerate(message.id),
+      retryFailed: () => void store.retryLastTurn(),
       react: (message, emoji) => void store.react(message.id, emoji),
     }
   }, [openKey, routinesOnly, agentId, agentName, targets, sessionReactions, store])
@@ -479,6 +480,7 @@ export function Conversation({ onOpenConnection }: { onOpenConnection(): void })
             <ChatComposer
               key={conversationId}
               ref={composer}
+              draftKey={`chat:${conversationId}`}
               agent={agent}
               sessionKey={view.session?.kind === 'existing' ? view.session.key : null}
               connection={state.index.connection}

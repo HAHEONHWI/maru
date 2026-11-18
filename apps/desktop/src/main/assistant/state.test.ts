@@ -97,6 +97,56 @@ describe('run lifecycle', () => {
     ])
   })
 
+  it('ends a run as failed when its final carries a model error and no text', () => {
+    const state = fold(loaded([session(DESK)]), [
+      { type: 'run-started', runId: 'r1', sessionKey: DESK, at: 5 },
+      chat(1, { state: 'status', phase: 'starting_model' }),
+      chat(
+        2,
+        {
+          state: 'final',
+          stopReason: 'error',
+          message: {
+            role: 'assistant',
+            content: [],
+            stopReason: 'error',
+            errorMessage: 'connection reset by peer',
+            provider: 'anthropic',
+            model: 'claude-test',
+          },
+        },
+        20,
+      ),
+    ])
+    expect(recentRuns(state)[0]).toMatchObject({
+      state: 'error',
+      error: 'connection reset by peer',
+      failedModel: 'anthropic/claude-test',
+      endedAt: 20,
+    })
+  })
+
+  it('names the last model the fallback chain tried when the run fails', () => {
+    const state = fold(loaded([session(DESK)]), [
+      { type: 'run-started', runId: 'r1', sessionKey: DESK, at: 5 },
+      agent({ kind: 'model', model: 'openai/gpt-test' }),
+      chat(1, { state: 'error', errorMessage: 'All models failed' }, 20),
+    ])
+    expect(recentRuns(state)[0]).toMatchObject({
+      state: 'error',
+      error: 'All models failed',
+      failedModel: 'openai/gpt-test',
+    })
+  })
+
+  it('keeps a final with text as a reply even when its stop reason is error', () => {
+    const state = fold(loaded([session(DESK)]), [
+      { type: 'run-started', runId: 'r1', sessionKey: DESK, at: 5 },
+      chat(1, { state: 'final', stopReason: 'error', message: assistantText('partial answer') }),
+    ])
+    expect(recentRuns(state)[0]).toMatchObject({ state: 'done', draft: 'partial answer' })
+  })
+
   it('keeps the draft through the empty replace the Gateway sends before the final', () => {
     const streamed = fold(initialState, [
       chat(1, { state: 'delta', deltaText: 'Hi there', message: assistantText('Hi there') }),

@@ -89,9 +89,10 @@ export const RECENT_WORKER_MS = 30 * 60 * 1000
 
 /**
  * The chat's one Worker list above the composer. While any Worker runs it
- * lists the running ones, then recent finishes the owner has not seen. With
- * none running, unseen recent finishes fold into a one-line summary;
- * otherwise the dock is hidden.
+ * lists only the running ones, so the "N running" header always counts its
+ * rows. Recent finishes the owner has not seen never join that list: they
+ * fold into a one-line "N Workers finished" summary, under the running list
+ * or on its own once nothing runs. With neither, the dock is hidden.
  */
 export type WorkerDock =
   | { readonly kind: 'hidden' }
@@ -202,12 +203,18 @@ export function workerActivityLine(worker: WorkerView): string | null {
   return (live ? (step ?? progress) : (progress ?? step)) ?? output
 }
 
+/** What the launcher and reconcile write when a Worker's tmux window is gone. */
+const WINDOW_CLOSED = 'tmux window closed'
+
 /**
  * A Worker with a tmux window whose Maru run has ended is finished, even
- * when no supervisor wrote that into its record.
+ * when no supervisor wrote that into its record. So is one whose progress
+ * already says its tmux window closed while its status still says running.
  */
 export function settleWorker(worker: WorkerView, listing: RunsListing | null): WorkerView {
-  if (!worker.attach || !isLiveWorker(worker)) return worker
+  if (!isLiveWorker(worker)) return worker
+  if (worker.progress?.trim() === WINDOW_CLOSED) return { ...worker, status: 'done' }
+  if (!worker.attach) return worker
   const runs = listing?.runs.filter((run) => run.id === worker.id) ?? []
   if (runs.length === 0 || runs.some((run) => run.live)) return worker
   return { ...worker, status: 'done' }

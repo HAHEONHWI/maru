@@ -9,7 +9,8 @@ import {
   type WizardState,
   type WizardStepView,
 } from '../../shared/model-accounts'
-import { useAssistant } from './context'
+import { ChoiceMenu } from './ChatControls'
+import { useAssistant, useAssistantState } from './context'
 import { runOptimisticMutation } from './optimisticMutation'
 import { Group, Row } from './ui'
 
@@ -21,6 +22,16 @@ function StatusLine({ tone, text }: { tone: Tone; text: string }) {
       <span className="status-line-dot" aria-hidden="true" />
       {text}
     </p>
+  )
+}
+
+function RetryButton({ onRetry }: { onRetry(): void }) {
+  return (
+    <div className="inline-controls">
+      <button type="button" className="text-button" onClick={onRetry}>
+        Retry
+      </button>
+    </div>
   )
 }
 
@@ -381,39 +392,37 @@ function AddAccountForm({
   return (
     <Group title="Add account">
       <Row label="Provider" description="Subscription or API provider on the Gateway.">
-        <select
-          className="text-input"
-          aria-label="Provider"
+        <ChoiceMenu
+          name="Provider"
+          text={view.catalog.find((row) => row.id === provider)?.label ?? provider}
+          availability={{ ok: true }}
+          items={view.catalog.map((row) => ({ id: row.id, label: row.label }))}
           value={provider}
-          onChange={(event) => {
-            setProvider(event.target.value)
+          align="end"
+          side="bottom"
+          onSelect={(id) => {
+            setProvider(id)
             setMethod('api-key')
           }}
-        >
-          {view.catalog.map((row) => (
-            <option key={row.id} value={row.id}>
-              {row.label}
-            </option>
-          ))}
-        </select>
+        />
       </Row>
       <Row
         label="Method"
         description="Paste an API key, or use a Gateway sign-in flow when offered."
       >
-        <select
-          className="text-input"
-          aria-label="Sign-in method"
+        <ChoiceMenu
+          name="Sign-in method"
+          text={loginOptions.find((option) => option.id === method)?.label ?? 'API key'}
+          availability={{ ok: true }}
+          items={[
+            { id: 'api-key', label: 'API key' },
+            ...loginOptions.map((option) => ({ id: option.id, label: option.label })),
+          ]}
           value={method}
-          onChange={(event) => setMethod(event.target.value)}
-        >
-          <option value="api-key">API key</option>
-          {loginOptions.map((option) => (
-            <option key={option.id} value={option.id}>
-              {option.label}
-            </option>
-          ))}
-        </select>
+          align="end"
+          side="bottom"
+          onSelect={setMethod}
+        />
       </Row>
       {method === 'api-key' ? (
         <>
@@ -489,21 +498,44 @@ export function ModelAccountsSettings() {
   const [busy, setBusy] = useState(false)
   const [actionMessage, setActionMessage] = useState<{ tone: Tone; text: string } | null>(null)
 
+  const [loadError, setLoadError] = useState<string | null>(null)
+  const [attempt, setAttempt] = useState(0)
+  // Reload when the connection changes, so a list read before connecting does not stay stale.
+  const connection = useAssistantState().index.connection.kind
+
   const reload = useCallback(async () => {
     if (!api) return
-    setView(await api.list())
+    try {
+      setView(await api.list())
+      setLoadError(null)
+    } catch (caught) {
+      setLoadError(caught instanceof Error ? caught.message : String(caught))
+    }
   }, [api])
 
   useEffect(() => {
     if (!api) return
     let live = true
-    void api.list().then((next) => {
-      if (live) setView(next)
-    })
+    api.list().then(
+      (next) => {
+        if (!live) return
+        setView(next)
+        setLoadError(null)
+      },
+      (caught: unknown) => {
+        if (live) setLoadError(caught instanceof Error ? caught.message : String(caught))
+      },
+    )
     return () => {
       live = false
     }
-  }, [api])
+  }, [api, connection, attempt])
+
+  const retry = () => {
+    setLoadError(null)
+    setView(null)
+    setAttempt((count) => count + 1)
+  }
 
   if (!api) {
     return (
@@ -516,7 +548,14 @@ export function ModelAccountsSettings() {
   if (!view) {
     return (
       <Group title="Model accounts">
-        <p className="settings-empty">Loading accounts from the Gateway…</p>
+        {loadError ? (
+          <>
+            <StatusLine tone="error" text={`Couldn’t load model accounts. ${loadError}`} />
+            <RetryButton onRetry={retry} />
+          </>
+        ) : (
+          <p className="settings-empty">Loading accounts from the Gateway…</p>
+        )}
       </Group>
     )
   }
@@ -554,7 +593,12 @@ export function ModelAccountsSettings() {
           Provider credentials live on the Gateway. Maru lists status here and never keeps API keys
           after you save.
         </p>
-        {view.error && <StatusLine tone="error" text={view.error} />}
+        {(loadError ?? view.error) && (
+          <>
+            <StatusLine tone="error" text={loadError ?? view.error ?? ''} />
+            {view.connected && <RetryButton onRetry={retry} />}
+          </>
+        )}
         {!view.access.canManage && <StatusLine tone="pending" text={view.access.reason} />}
         {profiles.length === 0 ? (
           <div className="settings-card">

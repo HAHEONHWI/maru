@@ -213,4 +213,36 @@ describe('ModelAccountsSettings', () => {
     await waitFor(() => expect(screen.getByText(/needs operator.admin/)).toBeTruthy())
     expect(screen.queryByLabelText('API key')).toBeNull()
   })
+
+  it('shows why the account list failed and loads it again on Retry', async () => {
+    let failing = true
+    const api: ModelAccountsApi = {
+      list: vi.fn(async () => {
+        if (failing) throw new Error('request timed out after 90000ms')
+        return {
+          connected: true,
+          access: { canManage: true as const },
+          providers: [],
+          catalog: [],
+          error: null,
+        }
+      }),
+      setApiKey: vi.fn(async () => ({ ok: false as const, error: 'n/a' })),
+      probe: vi.fn(async () => ({ ok: false as const, error: 'n/a' })),
+      remove: vi.fn(async () => ({ ok: false as const, error: 'n/a' })),
+      loginStart: vi.fn(async () => ({ ok: false as const, error: 'n/a' })),
+      loginNext: vi.fn(async () => ({ ok: false as const, error: 'n/a' })),
+      loginCancel: vi.fn(async () => undefined),
+    }
+    renderWith(api)
+
+    await waitFor(() =>
+      expect(screen.getByText(/Couldn’t load model accounts\. request timed out/)).toBeTruthy(),
+    )
+    failing = false
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }))
+
+    await waitFor(() => expect(screen.getByText(/No model accounts yet/)).toBeTruthy())
+    expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull()
+  })
 })

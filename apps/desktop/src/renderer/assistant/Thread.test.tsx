@@ -5,6 +5,7 @@ import type { Message, Run } from '../../shared/assistant'
 import { AssistantContext, type AssistantEnvironment } from './context'
 import type { AssistantState, AssistantStore } from './store'
 import { Thread, type ThreadItem } from './Thread'
+import type { MessageActions } from './thread-context'
 import { UiProvider } from './ui'
 
 function stubEnvironment(): AssistantEnvironment {
@@ -389,36 +390,47 @@ describe('Thread following report', () => {
 
 describe('Thread long history', () => {
   const rowCount = () => document.querySelectorAll('[data-message-id]').length
+  // Chunks are sized from how long they take, so a busy test machine needs many small ones.
+  const allRows = (count: number) =>
+    waitFor(() => expect(rowCount()).toBe(count), { timeout: 20_000 })
   const long = (count: number) =>
     Array.from({ length: count }, (_, index) =>
       bubble(`m${index}`, index % 2 ? 'assistant' : 'user', `Message ${index}`),
     )
 
-  it('mounts the newest rows first, then the older ones, and stays at the bottom', async () => {
-    const { box } = renderThread(long(150))
-    expect(rowCount()).toBe(60)
-    expect(document.querySelector('[data-message-id="m149"]')).not.toBeNull()
-    expect(document.querySelector('[data-message-id="m0"]')).toBeNull()
-    expect(box.scrollTop).toBe(box.scrollHeight)
+  it(
+    'mounts the newest rows first, then the older ones, and stays at the bottom',
+    { timeout: 30_000 },
+    async () => {
+      const { box } = renderThread(long(150))
+      expect(rowCount()).toBe(60)
+      expect(document.querySelector('[data-message-id="m149"]')).not.toBeNull()
+      expect(document.querySelector('[data-message-id="m0"]')).toBeNull()
+      expect(box.scrollTop).toBe(box.scrollHeight)
 
-    await waitFor(() => expect(rowCount()).toBe(150))
-    const ids = Array.from(document.querySelectorAll('[data-message-id]')).map(
-      (element) => (element as HTMLElement).dataset.messageId,
-    )
-    expect(ids[0]).toBe('m0')
-    expect(ids.at(-1)).toBe('m149')
-    expect(box.scrollTop).toBe(box.scrollHeight)
-  })
+      await allRows(150)
+      const ids = Array.from(document.querySelectorAll('[data-message-id]')).map(
+        (element) => (element as HTMLElement).dataset.messageId,
+      )
+      expect(ids[0]).toBe('m0')
+      expect(ids.at(-1)).toBe('m149')
+      expect(box.scrollTop).toBe(box.scrollHeight)
+    },
+  )
 
-  it('keeps the reading position while older rows mount above it', async () => {
-    const { box } = renderThread(long(150))
-    fireEvent.wheel(box, { deltaY: -40 })
-    box._scrollTop = 300
-    box._scrollHeight = 2000
-    await waitFor(() => expect(rowCount()).toBe(150))
-    // jsdom has no layout, so the height never grows and the position is left alone.
-    expect(box.scrollTop).toBe(300)
-  })
+  it(
+    'keeps the reading position while older rows mount above it',
+    { timeout: 30_000 },
+    async () => {
+      const { box } = renderThread(long(150))
+      fireEvent.wheel(box, { deltaY: -40 })
+      box._scrollTop = 300
+      box._scrollHeight = 2000
+      await allRows(150)
+      // jsdom has no layout, so the height never grows and the position is left alone.
+      expect(box.scrollTop).toBe(300)
+    },
+  )
 
   it('mounts every row at once when Home is pressed', () => {
     renderThread(long(150))
@@ -442,5 +454,54 @@ describe('Thread long history', () => {
   it('mounts a short thread in one go', () => {
     renderThread(long(60))
     expect(rowCount()).toBe(60)
+  })
+})
+
+describe('Thread failed turn row', () => {
+  function renderFailure(retry: boolean) {
+    const retryFailed = vi.fn()
+    const actions = {
+      retryFailed,
+      senderName: () => 'Test',
+      targets: { editable: null, regenerable: null },
+      reactions: {},
+    } as unknown as MessageActions
+    render(
+      <AssistantContext.Provider value={stubEnvironment()}>
+        <UiProvider container={null}>
+          <Thread
+            items={[
+              bubble('u1', 'user', 'Hello'),
+              {
+                kind: 'run-error',
+                key: 'run-error-r1',
+                at: NOW,
+                failure: { error: 'connection reset by peer', model: 'anthropic/claude-test' },
+                retry,
+              },
+            ]}
+            label="Conversation"
+            actions={actions}
+          />
+        </UiProvider>
+      </AssistantContext.Provider>,
+    )
+    return retryFailed
+  }
+
+  it('names the model that failed and its error, and retries the turn', () => {
+    const retryFailed = renderFailure(true)
+    const row = screen.getByRole('alert')
+    expect(row.textContent).toContain('anthropic/claude-test failed to answer')
+    expect(row.textContent).toContain('connection reset by peer')
+
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }))
+    expect(retryFailed).toHaveBeenCalledOnce()
+  })
+
+  it('leaves out Retry on an older turn', () => {
+    renderFailure(false)
+    expect(screen.getByRole('alert')).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull()
   })
 })

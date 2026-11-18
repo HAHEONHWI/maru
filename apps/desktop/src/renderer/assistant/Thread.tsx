@@ -3,6 +3,7 @@ import {
   memo,
   Suspense,
   useCallback,
+  useContext,
   useEffect,
   useLayoutEffect,
   useMemo,
@@ -11,7 +12,7 @@ import {
   type KeyboardEvent,
 } from 'react'
 import { flushSync } from 'react-dom'
-import type { Run } from '../../shared/assistant'
+import type { Run, RunFailure } from '../../shared/assistant'
 import { BriefingCard, BriefingQuietLine } from './BriefingCard'
 import type { BriefingFeedItem } from './briefingFeed'
 import { Icon } from './icons'
@@ -51,6 +52,28 @@ function StreamingRun({ run }: { run: Run }) {
             <Markdown text={run.draft} />
           </Suspense>
         </div>
+      )}
+    </div>
+  )
+}
+
+/** A turn the model failed to answer: what failed, on which model, and Retry on the newest. */
+function RunErrorRow({ failure, retry }: { failure: RunFailure; retry: boolean }) {
+  const { actions } = useContext(ThreadContext)
+  const onRetry = retry ? actions?.retryFailed : undefined
+  return (
+    <div className="run-error" role="alert">
+      <Icon name="alert" size={14} />
+      <div className="run-error-text">
+        <p className="run-error-title">
+          {failure.model ? `${failure.model} failed to answer` : 'The model failed to answer'}
+        </p>
+        <p className="run-error-detail">{failure.error}</p>
+      </div>
+      {onRetry && (
+        <button type="button" className="text-button" onClick={onRetry}>
+          Retry
+        </button>
       )}
     </div>
   )
@@ -105,6 +128,8 @@ const Item = memo(function Item({
       return <WorkTrace work={item.work} />
     case 'streaming-run':
       return <StreamingRun run={item.run} />
+    case 'run-error':
+      return <RunErrorRow failure={item.failure} retry={item.retry} />
     case 'briefing-card':
       return <BriefingCard run={item.run} />
     case 'quiet-line':

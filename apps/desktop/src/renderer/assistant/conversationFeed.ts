@@ -24,6 +24,8 @@ function itemTimestamp(item: ConversationItem): number | null {
       return item.work.startedAt
     case 'streaming-run':
       return item.run.startedAt
+    case 'run-error':
+      return item.at
     case 'briefing-card':
     case 'quiet-line':
       return item.run.at
