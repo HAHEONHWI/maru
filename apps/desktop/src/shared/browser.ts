@@ -112,6 +112,17 @@ export function isHttpUrl(value: string): boolean {
   }
 }
 
+const EXTERNAL_PROTOCOLS = new Set(['http:', 'https:', 'mailto:'])
+
+/** Schemes the system may open in another app: http(s) and mailto, never file: or javascript:. */
+export function isExternalUrl(value: string): boolean {
+  try {
+    return EXTERNAL_PROTOCOLS.has(new URL(value).protocol)
+  } catch {
+    return false
+  }
+}
+
 export function clampBrowserZoom(factor: number): number {
   if (!Number.isFinite(factor)) return BROWSER_ZOOM_DEFAULT
   const stepped = Math.round(factor / BROWSER_ZOOM_STEP) * BROWSER_ZOOM_STEP

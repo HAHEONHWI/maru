@@ -1,6 +1,7 @@
 import { focusPaneContent } from '../workspace/focusPaneContent'
 import { findPane } from '../workspace/splitTree'
 import { getWorkspaceState, openUrlInPane } from '../workspace/workspaceStore'
+import { isExternalUrl } from '../../shared/browser'
 import { httpLinkFromHref, isOpenableHttpUrl } from './httpLink'
 
 function focusOpenedPane(): void {
@@ -27,10 +28,10 @@ export function openLinkInBrowserPane(raw: string): void {
   focusOpenedPane()
 }
 
-/** Open an http(s) URL in the system default browser ("Aside"). */
+/** Open a URL in the system default browser ("Aside"): http(s) and mailto only. */
 export function openLinkInAside(raw: string): void {
-  const url = httpLinkFromHref(raw) ?? (isOpenableHttpUrl(raw) ? raw.trim() : null)
-  if (!url) return
+  const url = raw.trim()
+  if (!isExternalUrl(url)) return
   void window.maru?.browser?.openExternal(url)
 }
 
@@ -42,27 +43,12 @@ export async function copyLink(raw: string): Promise<boolean> {
   return true
 }
 
-/**
- * Decide how a pointer activation should open a link.
- * Chat: plain click → pane, ⇧-click → Aside.
- * Terminal: ⌘/Ctrl-click → pane, ⇧-click → Aside (plain click selects).
- */
-export function linkOpenTarget(
-  event: Pick<MouseEvent, 'shiftKey' | 'metaKey' | 'ctrlKey'>,
-  source: 'chat' | 'terminal',
-): 'pane' | 'aside' | null {
-  if (event.shiftKey) return 'aside'
-  if (source === 'chat') return 'pane'
-  if (event.metaKey || event.ctrlKey) return 'pane'
-  return null
+/** Chat links: plain click opens a browser pane, ⇧-click opens Aside. */
+export function linkOpenTarget(event: Pick<MouseEvent, 'shiftKey'>): 'pane' | 'aside' {
+  return event.shiftKey ? 'aside' : 'pane'
 }
 
-export function openLinkFromGesture(
-  raw: string,
-  event: Pick<MouseEvent, 'shiftKey' | 'metaKey' | 'ctrlKey'>,
-  source: 'chat' | 'terminal',
-): void {
-  const target = linkOpenTarget(event, source)
-  if (target === 'pane') openLinkInBrowserPane(raw)
-  else if (target === 'aside') openLinkInAside(raw)
+export function openLinkFromGesture(raw: string, event: Pick<MouseEvent, 'shiftKey'>): void {
+  if (linkOpenTarget(event) === 'pane') openLinkInBrowserPane(raw)
+  else openLinkInAside(raw)
 }

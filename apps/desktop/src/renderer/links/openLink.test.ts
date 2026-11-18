@@ -15,23 +15,8 @@ vi.mock('../workspace/focusPaneContent', () => ({
 
 describe('linkOpenTarget', () => {
   it('opens chat links in the pane, Aside on shift', () => {
-    expect(linkOpenTarget({ shiftKey: false, metaKey: false, ctrlKey: false }, 'chat')).toBe('pane')
-    expect(linkOpenTarget({ shiftKey: true, metaKey: false, ctrlKey: false }, 'chat')).toBe('aside')
-  })
-
-  it('opens terminal links only with ⌘/Ctrl, Aside on shift', () => {
-    expect(linkOpenTarget({ shiftKey: false, metaKey: false, ctrlKey: false }, 'terminal')).toBe(
-      null,
-    )
-    expect(linkOpenTarget({ shiftKey: false, metaKey: true, ctrlKey: false }, 'terminal')).toBe(
-      'pane',
-    )
-    expect(linkOpenTarget({ shiftKey: false, metaKey: false, ctrlKey: true }, 'terminal')).toBe(
-      'pane',
-    )
-    expect(linkOpenTarget({ shiftKey: true, metaKey: false, ctrlKey: false }, 'terminal')).toBe(
-      'aside',
-    )
+    expect(linkOpenTarget({ shiftKey: false })).toBe('pane')
+    expect(linkOpenTarget({ shiftKey: true })).toBe('aside')
   })
 })
 
@@ -77,20 +62,18 @@ describe('openLinkInBrowserPane / openLinkInAside', () => {
     openLinkInBrowserPane('file:///tmp/x')
     expect(getWorkspaceState().tree).toEqual(before.tree)
     openLinkInAside('javascript:alert(1)')
+    openLinkInAside('file:///tmp/x')
     expect(openExternal).not.toHaveBeenCalled()
   })
 
-  it('opens Aside through the browser bridge', () => {
+  it('opens http(s) and mailto in Aside through the browser bridge', () => {
     openLinkInAside('https://example.com/')
-    expect(openExternal).toHaveBeenCalledWith('https://example.com/')
+    openLinkInAside('mailto:test@example.com')
+    expect(openExternal.mock.calls).toEqual([['https://example.com/'], ['mailto:test@example.com']])
   })
 
   it('routes shift-click gestures to Aside', () => {
-    openLinkFromGesture(
-      'https://example.com/',
-      { shiftKey: true, metaKey: false, ctrlKey: false },
-      'chat',
-    )
+    openLinkFromGesture('https://example.com/', { shiftKey: true })
     expect(openExternal).toHaveBeenCalledWith('https://example.com/')
   })
 })
