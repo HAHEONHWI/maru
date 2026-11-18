@@ -54,9 +54,20 @@ describe('splitPane', () => {
     const split = asSplit(tree)
     expect(split.children).toHaveLength(3)
     expect(sum(split.sizes)).toBeCloseTo(1)
+    for (const size of split.sizes) expect(size).toBeCloseTo(1 / 3)
+  })
+
+  it('gives a joined pane an even share and keeps the user ratio between the others', () => {
+    let tree: LayoutNode = createPane('chat', null, 'chat-1')
+    tree = splitPane(tree, 'chat-1', 'row', createPane('terminal', 't1', 'term-1'), 'after')
+    tree = resizeSplit(tree, asSplit(tree).id, [0.75, 0.25])
+    const split = asSplit(
+      splitPane(tree, 'term-1', 'row', createPane('run', 'r1', 'run-1'), 'after'),
+    )
+    expect(split.children.map((child) => child.id)).toEqual(['chat-1', 'term-1', 'run-1'])
     expect(split.sizes[0]).toBeCloseTo(0.5)
-    expect(split.sizes[1]).toBeCloseTo(0.25)
-    expect(split.sizes[2]).toBeCloseTo(0.25)
+    expect(split.sizes[1]).toBeCloseTo(1 / 6)
+    expect(split.sizes[2]).toBeCloseTo(1 / 3)
   })
 
   it('nests when the direction differs', () => {

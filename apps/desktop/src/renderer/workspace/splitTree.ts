@@ -141,7 +141,8 @@ function replaceNode(root: LayoutNode, id: string, next: LayoutNode | null): Lay
 
 /**
  * Split `paneId` by inserting `incoming` on `side` along `direction`.
- * The existing pane and the new one each get half of the previous size.
+ * A lone pane splits in half. Joining a same-direction split gives the new pane
+ * an even 1/n share and scales the others, so two panes become thirds.
  */
 export function splitPane(
   root: LayoutNode,
@@ -169,16 +170,11 @@ export function splitPane(
       const pane = node.children[index]
       if (!pane || !isPane(pane)) return node
       const children = [...node.children]
-      const sizes = [...node.sizes]
-      const share = (sizes[index] ?? 0) / 2
-      sizes[index] = share
-      if (side === 'before') {
-        children.splice(index, 0, incoming)
-        sizes.splice(index, 0, share)
-      } else {
-        children.splice(index + 1, 0, incoming)
-        sizes.splice(index + 1, 0, share)
-      }
+      const share = 1 / (children.length + 1)
+      const sizes = normalizeSizes(node.sizes).map((size) => size * (1 - share))
+      const at = side === 'before' ? index : index + 1
+      children.splice(at, 0, incoming)
+      sizes.splice(at, 0, share)
       return { ...node, children, sizes: normalizeSizes(sizes) }
     }
     return { ...node, children: node.children.map(apply) }
