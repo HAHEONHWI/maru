@@ -18,6 +18,7 @@ import { loadBotGroups, subscribeBotGroups } from './groups'
 import { hideAgent, loadHiddenAgents, subscribeHiddenAgents, unhideAgent } from './hiddenAgents'
 import { Icon } from './icons'
 import { ManageGroupDialog } from './ManageGroupDialog'
+import { setAgentMuted, useNotificationSettings } from './notificationPrefs'
 import { NewGroupDialog } from './NewGroupDialog'
 import { loadPinnedAgents, pinAgent, subscribePinnedAgents, unpinAgent } from './pinnedAgents'
 import { PanelResizeHandle } from './PanelResizeHandle'
@@ -36,6 +37,7 @@ import { useJobSubtitles } from './useJobSubtitles'
 
 export type SettingsSection =
   | 'general'
+  | 'notifications'
   | 'connection'
   | 'account'
   | 'memory'
@@ -233,6 +235,7 @@ function BotMenu({
   const [anchor, setAnchor] = useState<{ x: number; y: number } | null>(null)
   const deleteReason = deleteDisabledReason(agent, connection)
   const deleteOk = canDeleteAgent(agent, connection)
+  const muted = useNotificationSettings().mutedAgents.includes(agent.id)
 
   return (
     <>
@@ -289,6 +292,12 @@ function BotMenu({
               }}
             >
               {hidden ? 'Show in roster' : 'Hide bot'}
+            </DropdownMenu.Item>
+            <DropdownMenu.Item
+              className="menu-item"
+              onSelect={() => void setAgentMuted(agent.id, !muted)}
+            >
+              {muted ? 'Unmute notifications' : 'Mute notifications'}
             </DropdownMenu.Item>
             <DropdownMenu.Item className="menu-item" onSelect={onInfo}>
               Bot info

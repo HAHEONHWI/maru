@@ -3,7 +3,9 @@ import { act, cleanup, fireEvent, render, screen, within } from '@testing-librar
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Agent, AssistantApi, AssistantIndex } from '../../shared/assistant'
 import { AssistantContext } from './context'
+import { NOTIFICATION_DEFAULTS } from '../../shared/notifications'
 import { loadHiddenAgents, resetHiddenAgentsCache } from './hiddenAgents'
+import { notificationSettingsStore } from './notificationPrefs'
 import {
   loadPinnedAgents,
   pinAgent,
@@ -360,6 +362,20 @@ describe('Sidebar roster', () => {
     fireEvent.click(toggle)
     expect(toggle.getAttribute('aria-expanded')).toBe('true')
     expect(screen.getByRole('button', { name: /Writing/ })).toBeTruthy()
+  })
+
+  it('mutes and unmutes a bot from its menu', async () => {
+    await notificationSettingsStore.save(NOTIFICATION_DEFAULTS)
+    await renderSidebar({ width: 272 })
+    const writing = () => screen.getByRole('button', { name: /Writing/ })
+
+    fireEvent.contextMenu(writing())
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Mute notifications' }))
+    await vi.waitFor(() => expect(notificationSettingsStore.get().mutedAgents).toEqual(['writing']))
+
+    fireEvent.contextMenu(writing())
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Unmute notifications' }))
+    await vi.waitFor(() => expect(notificationSettingsStore.get().mutedAgents).toEqual([]))
   })
 
   it('updates the sidebar theme attribute and surface colors live when appearance changes', async () => {

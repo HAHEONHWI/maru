@@ -7,7 +7,7 @@ import { isBetaBuild, isNightlyBuild } from '../../shared/updater'
 import { CleanupSettings } from '../runs/CleanupSettings'
 import { WorkspacesSettings } from '../runs/WorkspacesSettings'
 import '../runs/runs.css'
-import { Icon } from './icons'
+import { Icon, type IconName } from './icons'
 import { SetupCheckSettings } from './SetupCheckSettings'
 import {
   ACCENTS,
@@ -23,6 +23,7 @@ import { ConnectionSettings } from './ConnectionSettings'
 import type { ConnectionApi } from '../../shared/connection'
 import { useAssistantState } from './context'
 import { MemorySettings } from './MemorySettings'
+import { NotificationsSettings } from './NotificationsSettings'
 import { AccountSettings } from './AccountSettings'
 import { ScheduleEditorInline } from './ScheduleEditor'
 import { UpdateSettings } from './UpdateSettings'
@@ -42,9 +43,10 @@ const MATERIALS: { id: WindowMaterial; label: string }[] = [
 const SECTIONS: {
   id: SettingsSection
   label: string
-  icon: 'settings' | 'globe' | 'bolt' | 'file' | 'clock' | 'terminal' | 'shield' | 'tool' | 'usage'
+  icon: IconName
 }[] = [
   { id: 'general', label: 'General', icon: 'settings' },
+  { id: 'notifications', label: 'Notifications', icon: 'inbox' },
   { id: 'connection', label: 'Connection', icon: 'globe' },
   { id: 'account', label: 'Account', icon: 'bolt' },
   { id: 'memory', label: 'Memory', icon: 'file' },
@@ -306,6 +308,7 @@ export function SettingsModal({ section, versions, connection, onSectionChange, 
                     </Dialog.Close>
                   </header>
                   {candidate.id === 'general' && <General versions={versions} />}
+                  {candidate.id === 'notifications' && <NotificationsSettings />}
                   {candidate.id === 'connection' && <ConnectionSettings api={connection} />}
                   {candidate.id === 'account' && <AccountSettings />}
                   {candidate.id === 'memory' && <MemorySettings />}
