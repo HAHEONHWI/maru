@@ -80,6 +80,10 @@ export type Session = {
   preview: string
   updatedAt: number
   unread: boolean
+  /** Replies the user has not read: at least 1 while `unread`, 0 otherwise. */
+  unreadCount: number
+  /** Timestamp of the newest message the user has read. The NEW divider sits after it. */
+  readThrough: number | null
   running: boolean
   briefing: boolean
 }
@@ -290,6 +294,11 @@ export interface AssistantApi {
   snapshot(): Promise<{ index: AssistantIndex; runs: Run[]; subagents: Subagent[] }>
   openSession(sessionKey: string | null): Promise<Message[]>
   readSession(sessionKey: string): Promise<Message[]>
+  /**
+   * Tells the main process whether the open chat's thread is at the bottom. While it is and the
+   * window is focused, new replies count as read.
+   */
+  reading?(sessionKey: string, atBottom: boolean): Promise<void>
   send(input: SendInput): Promise<SendResult>
   abort(sessionKey: string): Promise<void>
   /** Models, the chat's overrides, and the agent's defaults. A null session key reads a new chat. */
@@ -343,6 +352,7 @@ export const ASSISTANT_CHANNELS = {
   snapshot: 'assistant:snapshot',
   openSession: 'assistant:open-session',
   readSession: 'assistant:read-session',
+  reading: 'assistant:reading',
   send: 'assistant:send',
   abort: 'assistant:abort',
   controls: 'assistant:controls',

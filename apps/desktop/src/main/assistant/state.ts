@@ -1,11 +1,12 @@
 import { reduceReply, type ReplyEvent } from '@chaeyn/maru-openclaw-bridge/core'
 import {
   isBriefingSession,
+  isHistoricalMaruChat,
+  mainSessionKey,
   type Agent,
   type AgentStatus,
   type AssistantIndex,
   type ConnectionState,
-  type Message,
   type Routine,
   type Run,
   type RunStep,
@@ -54,12 +55,13 @@ export type AssistantEvent =
   | { type: 'routines-loaded'; routines: Routine[] }
   | { type: 'subagents-loaded'; parentKey: string; sessions: SessionRecord[]; at: number }
   | { type: 'session-changed'; change: SessionChange }
-  | { type: 'session-read'; sessionKey: string }
+  /** The user read the session through the message at `through` (null keeps the old mark). */
+  | { type: 'session-read'; sessionKey: string; through: number | null }
+  /** A reply finished while the user was not reading the session. */
+  | { type: 'unread-reply'; sessionKey: string }
   | { type: 'run-started'; runId: string; sessionKey: string; at: number }
   | { type: 'chat'; event: ChatEvent; at: number }
   | { type: 'agent'; frame: AgentFrame; at: number }
-
-export type Notice = { title: string; body: string; sessionKey: string }
 
 export const initialState: AssistantState = {
   connection: { kind: 'connecting' },
@@ -72,7 +74,6 @@ export const initialState: AssistantState = {
 
 const FINISHED_RUNS_KEPT = 30
 const SUBAGENTS_PER_PARENT = 50
-const NOTICE_BODY_CHARS = 120
 
 export function reduce(state: AssistantState, event: AssistantEvent): AssistantState {
   switch (event.type) {
@@ -97,7 +98,20 @@ export function reduce(state: AssistantState, event: AssistantEvent): AssistantS
       return changeSession(state, event.change)
     case 'session-read': {
       const record = findSession(state, event.sessionKey)
-      return record?.unread ? withSession(state, { ...record, unread: false }) : state
+      if (!record) return state
+      const read = {
+        ...record,
+        unread: false,
+        unreadReplies: 0,
+        readThrough: event.through ?? record.readThrough,
+      }
+      return sameFields(record, read) ? state : withSession(state, read)
+    }
+    case 'unread-reply': {
+      const record = findSession(state, event.sessionKey)
+      return record
+        ? withSession(state, { ...record, unreadReplies: record.unreadReplies + 1 })
+        : state
     }
     case 'run-started': {
       const existing = state.runs.get(event.runId)
@@ -121,7 +135,9 @@ function loadIndex(
     ...state,
     agents: new Map(event.agents.map((agent) => [agent.id, agent])),
     sessions: new Map(
-      event.sessions.filter((record) => !isChild(record)).map((record) => [record.key, record]),
+      event.sessions
+        .filter((record) => !isChild(record))
+        .map((record) => [record.key, keepReading(record, state.sessions.get(record.key))]),
     ),
     children: children.length > 0 ? withChildren(state.children, children) : state.children,
     routines: event.routines,
@@ -147,6 +163,20 @@ function settleRuns(
   return settled
 }
 
+/**
+ * The Gateway's `unread` flag is the read state across devices; Maru keeps how many replies are
+ * unread and how far the user read. A flag that turns false means the session was read elsewhere.
+ */
+function keepReading(next: SessionRecord, previous: SessionRecord | undefined): SessionRecord {
+  if (!previous) return next
+  const readElsewhere = previous.unread && !next.unread
+  return {
+    ...next,
+    unreadReplies: readElsewhere ? 0 : previous.unreadReplies,
+    readThrough: previous.readThrough,
+  }
+}
+
 function isChild(record: SessionRecord): record is ChildRecord {
   return record.parentKey !== null
 }
@@ -167,7 +197,7 @@ function changeSession(state: AssistantState, change: SessionChange): AssistantS
       ? withSession(state, sessionRecord(change.key, change.agentId, change.fields))
       : state
   }
-  const merged = { ...existing, ...change.fields }
+  const merged = keepReading({ ...existing, ...change.fields }, existing)
   return sameFields(existing, merged) ? state : withSession(state, merged)
 }
 
@@ -390,8 +420,12 @@ function agentActivity(state: AssistantState, agentId: string): string | null {
   return latest?.progress ?? null
 }
 
-function sessionTitle(record: SessionRecord): string {
+export function sessionTitle(record: SessionRecord): string {
   return record.title ?? (record.key.split(':').slice(2).join(':') || record.key)
+}
+
+function unreadCount(record: SessionRecord): number {
+  return record.unread ? Math.max(1, record.unreadReplies) : 0
 }
 
 function toSession(record: SessionRecord): Session {
@@ -402,6 +436,8 @@ function toSession(record: SessionRecord): Session {
     preview: record.preview,
     updatedAt: record.updatedAt,
     unread: record.unread,
+    unreadCount: unreadCount(record),
+    readThrough: record.readThrough,
     running: record.running,
     briefing: isBriefingSession(record.key),
   }
@@ -416,7 +452,9 @@ export function toIndex(state: AssistantState): AssistantIndex {
     return {
       ...profile,
       status: STATUS_PRIORITY.find((status) => statuses.has(status)) ?? 'idle',
-      unread: own.filter((record) => record.unread).length,
+      unread: own
+        .filter((record) => !isBriefingSession(record.key))
+        .reduce((sum, record) => sum + unreadCount(record), 0),
       activity: agentActivity(state, profile.id),
     }
   })
@@ -426,6 +464,25 @@ export function toIndex(state: AssistantState): AssistantIndex {
     sessions: records.map(toSession).sort((a, b) => b.updatedAt - a.updatedAt),
     routines: [...state.routines],
   }
+}
+
+/** Unread replies across every chat the roster can show, for the Dock badge. */
+export function unreadTotal(index: AssistantIndex): number {
+  return index.sessions
+    .filter((session) => !isHistoricalMaruChat(session.key))
+    .reduce((sum, session) => sum + session.unreadCount, 0)
+}
+
+/**
+ * The conversation that shows a session's replies: a Worker's parent chat, a routine
+ * session's bot main chat (its cards merge there), or the session itself.
+ */
+export function chatKey(state: AssistantState, sessionKey: string): string {
+  const child = state.children.get(sessionKey)
+  if (child) return child.parentKey
+  if (!isBriefingSession(sessionKey)) return sessionKey
+  const agentId = state.sessions.get(sessionKey)?.agentId ?? agentIdFromKey(sessionKey)
+  return agentId ? mainSessionKey(agentId) : sessionKey
 }
 
 export function recentRuns(state: AssistantState): Run[] {
@@ -486,25 +543,4 @@ export function changedSubagents(prev: AssistantState, next: AssistantState): Su
     const before = subagentOf(prev, key)
     return after && !(before && sameFields(before, after)) ? [after] : []
   })
-}
-
-export function briefingNotice(
-  state: AssistantState,
-  sessionKey: string,
-  message: Message,
-  focused: boolean,
-): Notice | null {
-  if (focused || message.role !== 'assistant' || !isBriefingSession(sessionKey)) return null
-  if (isSilentAssistantText(message.text) && message.attachments.length === 0) return null
-  const agentId = state.sessions.get(sessionKey)?.agentId ?? agentIdFromKey(sessionKey)
-  const firstLine = message.text.trim().split('\n')[0] ?? ''
-  const body =
-    firstLine.length > NOTICE_BODY_CHARS
-      ? `${firstLine.slice(0, NOTICE_BODY_CHARS - 1)}…`
-      : firstLine || message.attachments.map((attachment) => attachment.name).join(', ')
-  return {
-    title: (agentId ? state.agents.get(agentId)?.name : undefined) ?? agentId ?? 'Maru',
-    body,
-    sessionKey,
-  }
 }

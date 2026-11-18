@@ -1,8 +1,9 @@
 import type { Bridge, BridgeStatus } from '@chaeyn/maru-openclaw-bridge/core'
 import { describe, expect, it } from 'vitest'
 import { MAX_ATTACHMENT_BYTES, type AssistantPush, type Message } from '../../shared/assistant'
+import { NOTIFICATION_DEFAULTS, type NotificationSettings } from '../../shared/notifications'
+import { NOTICE_GRACE_MS, NOTICE_SETTLE_MS, type ShownNotice } from './notices'
 import { createAssistantService, type GatewayBridge } from './service'
-import type { Notice } from './state'
 
 type EventFrame = Parameters<Parameters<Bridge['onEvent']>[0]>[0]
 type Request = { method: string; params: Record<string, unknown> }
@@ -87,8 +88,8 @@ const gateway: Record<string, (params: Record<string, unknown>) => unknown> = {
     ],
   }),
   'sessions.list': (params) =>
-    params.spawnedBy === DESK
-      ? { sessions: [childRow] }
+    params.spawnedBy !== undefined
+      ? { sessions: params.spawnedBy === DESK ? [childRow] : [] }
       : {
           sessions: [
             { key: DESK, agentId: 'chief', label: 'Desk', updatedAt: 2, unread: true },
@@ -192,9 +193,11 @@ function harness(opts: { approvedScopes?: readonly string[] | null } = {}) {
   const bridges: FakeBridge[] = []
   const createOpts: ({ scopes?: readonly string[] } | undefined)[] = []
   const pushes: AssistantPush[] = []
-  const notices: Notice[] = []
-  const timers: { ms: number; run: () => void }[] = []
+  const notices: ShownNotice[] = []
+  const timers: { ms: number; due: number; run: () => void; done: boolean }[] = []
   const window = { focused: false }
+  const clock = { now: 1_000 }
+  const settings: { current: NotificationSettings } = { current: NOTIFICATION_DEFAULTS }
   const service = createAssistantService({
     createBridge: (create) => {
       createOpts.push(create)
@@ -205,13 +208,17 @@ function harness(opts: { approvedScopes?: readonly string[] | null } = {}) {
     approvedScopes: () => opts.approvedScopes ?? null,
     deviceId: DEVICE_ID,
     clock: {
-      now: () => 1_000,
+      now: () => clock.now,
       setTimeout: (run, ms) => {
-        timers.push({ ms, run })
-        return () => undefined
+        const timer = { ms, due: clock.now + ms, run, done: false }
+        timers.push(timer)
+        return () => {
+          timer.done = true
+        }
       },
     },
     notifier: { show: (notice) => notices.push(notice) },
+    noticeSettings: () => settings.current,
     isFocused: () => window.focused,
     emit: (push) => pushes.push(push),
     random: () => 0,
@@ -227,6 +234,15 @@ function harness(opts: { approvedScopes?: readonly string[] | null } = {}) {
     bridge().status(CONNECTED)
     await flush()
   }
+  /** Moves the clock forward and runs every timer that came due. */
+  const advance = (ms: number) => {
+    clock.now += ms
+    for (const timer of timers) {
+      if (timer.done || timer.due > clock.now) continue
+      timer.done = true
+      timer.run()
+    }
+  }
   const sent = (method: string) =>
     bridges.flatMap((b) => b.requests).filter((r) => r.method === method)
   const of = <T extends AssistantPush['type']>(type: T) =>
@@ -240,6 +256,8 @@ function harness(opts: { approvedScopes?: readonly string[] | null } = {}) {
     notices,
     timers,
     window,
+    settings,
+    advance,
     connect,
     sent,
     of,
@@ -894,22 +912,200 @@ describe('assistant service', () => {
     expect(h.sent('sessions.messages.unsubscribe')).toEqual([])
   })
 
-  it('notifies about a new briefing reply only while the window is unfocused', async () => {
+  it('notifies about a routine reply unless its bot chat is open in the focused window', async () => {
     const h = harness()
     await h.connect()
-    const briefing = (id: string) =>
+    const routine = (body: string, id: string) =>
       h.bridge().frame('session.message', {
         sessionKey: BRIEFING,
-        message: text('assistant', 'Three things today\nmore detail', id),
+        message: text('assistant', body, id),
       })
 
-    briefing('b1')
+    routine('**Three things** today\nmore detail', 'b1')
+    h.advance(NOTICE_SETTLE_MS)
+    expect(h.notices).toEqual([
+      {
+        title: 'Briefer',
+        body: 'Three things today',
+        sessionKey: 'agent:brief:main',
+        silent: false,
+      },
+    ])
+
+    await h.service.openSession('agent:brief:main')
     h.window.focused = true
-    briefing('b2')
+    h.advance(NOTICE_GRACE_MS)
+    routine('Evening summary', 'b2')
+    h.advance(NOTICE_SETTLE_MS)
+    expect(h.notices).toHaveLength(1)
+  })
+
+  it('notifies once about a bot reply that finishes in the background, mirror and all', async () => {
+    const h = harness()
+    await h.connect()
+    await h.service.openSession(BRIEFING)
+    const chat = (seq: number, frame: Record<string, unknown>) =>
+      h.bridge().frame('chat', { runId: 'run-9', sessionKey: DESK, seq, ...frame })
+    const mirror = () =>
+      h.bridge().frame('session.message', {
+        sessionKey: DESK,
+        message: {
+          role: 'assistant',
+          provider: 'openclaw',
+          model: 'delivery-mirror',
+          content: [{ type: 'text', text: 'Here is the plan\nStep one' }],
+          timestamp: 9,
+          __openclaw: { id: 'mirror-1' },
+        },
+      })
+
+    chat(1, { state: 'delta', deltaText: 'Here', message: text('assistant', 'Here', 'x') })
+    chat(2, { state: 'final', message: text('assistant', 'Here is the plan\nStep one', 'f') })
+    mirror()
+    h.advance(NOTICE_SETTLE_MS)
+    mirror()
+    h.advance(NOTICE_SETTLE_MS)
 
     expect(h.notices).toEqual([
-      { title: 'Briefer', body: 'Three things today', sessionKey: BRIEFING },
+      { title: 'Chief', body: 'Here is the plan', sessionKey: DESK, silent: false },
     ])
+  })
+
+  it('counts each finished reply until the chat is opened, then clears it and marks how far', async () => {
+    const h = harness()
+    await h.connect()
+    const turn = (runId: string, body: string) => {
+      h.bridge().frame('chat', {
+        runId,
+        sessionKey: DESK,
+        seq: 1,
+        state: 'final',
+        message: text('assistant', body, runId),
+      })
+      h.advance(NOTICE_SETTLE_MS)
+    }
+    const desk = () => h.service.snapshot().index.sessions.find((row) => row.key === DESK)
+    const chief = () => h.service.snapshot().index.agents.find((row) => row.id === 'chief')
+
+    turn('run-a', 'First answer')
+    h.advance(1_000)
+    turn('run-b', 'Second answer')
+    expect(desk()).toMatchObject({ unread: true, unreadCount: 2 })
+    expect(chief()?.unread).toBe(2)
+
+    await h.service.openSession(DESK)
+    expect(desk()).toMatchObject({ unread: false, unreadCount: 0, readThrough: 1 })
+    expect(h.sent('sessions.patch').map((r) => r.params)).toEqual([{ key: DESK, unread: false }])
+  })
+
+  it('treats a reply as read while the open chat sits at the bottom of the focused window', async () => {
+    const h = harness()
+    await h.connect()
+    await h.service.openSession(DESK)
+    h.window.focused = true
+    h.service.reading(DESK, true)
+    const deliver = (id: string, timestamp: number) => {
+      h.bridge().frame('sessions.changed', { sessionKey: DESK, agentId: 'chief', unread: true })
+      h.bridge().frame('session.message', {
+        sessionKey: DESK,
+        message: text('assistant', `Reply ${id}`, id, timestamp),
+      })
+      h.advance(NOTICE_SETTLE_MS + NOTICE_GRACE_MS)
+    }
+    const desk = () => h.service.snapshot().index.sessions.find((row) => row.key === DESK)
+
+    deliver('r1', 5)
+    await flush()
+    expect(h.notices).toEqual([])
+    expect(desk()).toMatchObject({ unreadCount: 0, readThrough: 5 })
+
+    h.service.reading(DESK, false)
+    deliver('r2', 6)
+    await flush()
+    expect(h.notices).toEqual([])
+    expect(desk()).toMatchObject({ unreadCount: 1, readThrough: 5 })
+
+    h.service.reading(DESK, true)
+    await flush()
+    expect(desk()).toMatchObject({ unreadCount: 0, readThrough: 6 })
+  })
+
+  it('marks the open chat read when the window comes back to the front', async () => {
+    const h = harness()
+    await h.connect()
+    await h.service.openSession(DESK)
+    h.service.reading(DESK, true)
+    h.bridge().frame('session.message', {
+      sessionKey: DESK,
+      message: text('assistant', 'While you were away', 'w1', 7),
+    })
+    h.bridge().frame('sessions.changed', { sessionKey: DESK, agentId: 'chief', unread: true })
+    h.advance(NOTICE_SETTLE_MS)
+    expect(h.notices.map((notice) => notice.body)).toEqual(['While you were away'])
+    expect(h.service.snapshot().index.sessions.find((row) => row.key === DESK)?.unreadCount).toBe(1)
+
+    h.window.focused = true
+    h.service.windowFocused()
+    await flush()
+    expect(h.service.snapshot().index.sessions.find((row) => row.key === DESK)).toMatchObject({
+      unreadCount: 0,
+      readThrough: 7,
+    })
+  })
+
+  it('reports a finished or failed Worker under its parent bot', async () => {
+    const h = harness()
+    await h.connect()
+    const child = (fields: Record<string, unknown>) =>
+      h.bridge().frame('sessions.changed', {
+        sessionKey: CHILD,
+        agentId: 'chief',
+        spawnedBy: DESK,
+        label: 'pong-check',
+        ...fields,
+      })
+
+    child({ status: 'running' })
+    child({ status: 'done' })
+    h.advance(NOTICE_SETTLE_MS + NOTICE_GRACE_MS)
+    child({ status: 'running' })
+    child({ status: 'failed' })
+    h.advance(NOTICE_SETTLE_MS)
+
+    expect(h.notices).toEqual([
+      { title: 'Chief', body: 'Worker finished: pong-check', sessionKey: DESK, silent: false },
+      { title: 'Chief', body: 'Worker failed: pong-check', sessionKey: DESK, silent: false },
+    ])
+    expect(h.service.snapshot().index.agents.find((row) => row.id === 'chief')?.unread).toBe(1)
+  })
+
+  it('follows the notification settings: off, muted, quiet', async () => {
+    const h = harness()
+    await h.connect()
+    let run = 0
+    const reply = () => {
+      run += 1
+      h.bridge().frame('chat', {
+        runId: `run-${String(run)}`,
+        sessionKey: DESK,
+        seq: 1,
+        state: 'final',
+        message: text('assistant', 'Secret plan', `m${String(run)}`),
+      })
+      h.advance(NOTICE_SETTLE_MS)
+    }
+
+    h.settings.current = { ...NOTIFICATION_DEFAULTS, enabled: false }
+    reply()
+    h.settings.current = { ...NOTIFICATION_DEFAULTS, mutedAgents: ['chief'] }
+    reply()
+    h.settings.current = { ...NOTIFICATION_DEFAULTS, preview: false, sound: false }
+    reply()
+
+    expect(h.notices).toEqual([
+      { title: 'Chief', body: 'New message', sessionKey: DESK, silent: true },
+    ])
+    expect(h.service.snapshot().index.sessions.find((row) => row.key === DESK)?.unreadCount).toBe(3)
   })
 
   it('retries a paused bridge with growing backoff and resets after connecting', async () => {

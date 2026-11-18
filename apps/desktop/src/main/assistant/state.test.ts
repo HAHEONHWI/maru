@@ -1,21 +1,21 @@
 import { describe, expect, it } from 'vitest'
-import type { Message } from '../../shared/assistant'
 import {
   parseSessions,
   sessionRecord,
   type AgentFrame,
   type ChatEvent,
+  type SessionFields,
   type SessionRecord,
   type StepUpdate,
 } from './parse'
 import {
-  briefingNotice,
   changedSubagents,
   initialState,
   recentRuns,
   reduce,
   subagents,
   toIndex,
+  unreadTotal,
   type AssistantEvent,
   type AssistantState,
 } from './state'
@@ -343,14 +343,14 @@ describe('index', () => {
       },
     ])
 
-    const read = reduce(state, { type: 'session-read', sessionKey: DESK })
+    const read = reduce(state, { type: 'session-read', sessionKey: DESK, through: null })
     expect(toIndex(read).agents[0]?.unread).toBe(1)
   })
 
   it('reports blocked for an unread failed session and idles once it is read', () => {
     const state = loaded([session(DESK, { outcome: 'error', unread: true })])
     expect(toIndex(state).agents[0]?.status).toBe('blocked')
-    const read = reduce(state, { type: 'session-read', sessionKey: DESK })
+    const read = reduce(state, { type: 'session-read', sessionKey: DESK, through: null })
     expect(toIndex(read).agents[0]?.status).toBe('idle')
   })
 
@@ -397,6 +397,69 @@ describe('index', () => {
       change: { kind: 'removed', key: DESK },
     })
     expect(toIndex(removed).sessions).toEqual([])
+  })
+})
+
+describe('unread replies and read mark', () => {
+  const changed = (fields: SessionFields): AssistantEvent => ({
+    type: 'session-changed',
+    change: { kind: 'updated', key: DESK, agentId: 'chief', fields },
+  })
+  const replied: AssistantEvent = { type: 'unread-reply', sessionKey: DESK }
+  const desk = (state: AssistantState) => toIndex(state).sessions.find((row) => row.key === DESK)
+
+  it('counts each unread reply and sums the counts per bot, leaving routines out', () => {
+    const state = fold(
+      loaded([
+        session(DESK, { unread: true }),
+        session('agent:chief:notes', { unread: true }),
+        session('agent:chief:cron:job-2', { unread: true }),
+      ]),
+      [replied, replied, replied],
+    )
+    expect(desk(state)).toMatchObject({ unread: true, unreadCount: 3 })
+    expect(toIndex(state).agents.find((row) => row.id === 'chief')?.unread).toBe(4)
+    expect(unreadTotal(toIndex(state))).toBe(5)
+  })
+
+  it('shows no count until the Gateway flags the session unread', () => {
+    const state = fold(loaded([session(DESK)]), [replied])
+    expect(desk(state)).toMatchObject({ unread: false, unreadCount: 0 })
+    expect(desk(reduce(state, changed({ unread: true })))?.unreadCount).toBe(1)
+  })
+
+  it('reading clears the count and moves the read mark forward', () => {
+    const state = fold(loaded([session(DESK, { unread: true })]), [replied, replied])
+    const read = reduce(state, { type: 'session-read', sessionKey: DESK, through: 70 })
+    expect(desk(read)).toMatchObject({ unread: false, unreadCount: 0, readThrough: 70 })
+    const again = reduce(read, { type: 'session-read', sessionKey: DESK, through: null })
+    expect(again).toBe(read)
+  })
+
+  it('keeps the count and the read mark through Gateway changes and index reloads', () => {
+    const state = fold(loaded([session(DESK)]), [
+      { type: 'session-read', sessionKey: DESK, through: 50 },
+      changed({ unread: true }),
+      replied,
+      replied,
+      changed({ preview: 'newer' }),
+    ])
+    expect(desk(state)).toMatchObject({ unreadCount: 2, readThrough: 50, preview: 'newer' })
+
+    const reloaded = reduce(state, {
+      type: 'index-loaded',
+      agents: [{ id: 'chief', name: 'Chief', emoji: null, title: null, isDefault: true }],
+      sessions: [session(DESK, { unread: true })],
+      routines: [],
+      at: 0,
+    })
+    expect(desk(reloaded)).toMatchObject({ unreadCount: 2, readThrough: 50 })
+  })
+
+  it('drops the count when the session is read on another device', () => {
+    const state = fold(loaded([session(DESK, { unread: true })]), [replied, replied, replied])
+    const readElsewhere = fold(state, [changed({ unread: false }), changed({ unread: true })])
+    expect(desk(readElsewhere)?.unreadCount).toBe(1)
   })
 })
 
@@ -571,38 +634,5 @@ describe('subagents', () => {
     expect(toIndex(state).sessions.map((s) => s.key)).toEqual([DESK])
     expect(toIndex(state).agents[0]).toMatchObject({ status: 'idle', unread: 0 })
     expect(subagents(state).map((s) => s.sessionKey)).toEqual([CHILD])
-  })
-})
-
-describe('briefingNotice', () => {
-  const state = loaded([session(BRIEFING)])
-  const message = (overrides: Partial<Message> = {}): Message => ({
-    id: 'b1',
-    role: 'assistant',
-    text: 'Three things today\nfirst, ...',
-    timestamp: 1,
-    attachments: [],
-    error: false,
-    tool: null,
-    ...overrides,
-  })
-
-  it('announces a new briefing reply by agent name with its first line', () => {
-    expect(briefingNotice(state, BRIEFING, message(), false)).toEqual({
-      title: 'Briefer',
-      body: 'Three things today',
-      sessionKey: BRIEFING,
-    })
-  })
-
-  it('stays quiet when focused, for user messages, and outside briefing sessions', () => {
-    expect(briefingNotice(state, BRIEFING, message(), true)).toBeNull()
-    expect(briefingNotice(state, BRIEFING, message({ role: 'user' }), false)).toBeNull()
-    expect(briefingNotice(state, DESK, message(), false)).toBeNull()
-  })
-
-  it('shortens a long first line', () => {
-    const notice = briefingNotice(state, BRIEFING, message({ text: 'x'.repeat(300) }), false)
-    expect(notice?.body.length).toBe(120)
   })
 })

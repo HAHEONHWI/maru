@@ -26,6 +26,7 @@ import { RIGHT_RAIL_WIDTH, SIDEBAR_WIDTH } from './panelWidths'
 import { NewBotDialog } from './NewBotDialog'
 import { RightRail } from './RightRail'
 import { agentAppearanceStore } from './agentAppearance'
+import { notificationSettingsStore } from './notificationPrefs'
 import { appearanceStore, resolveTheme, useAppearance } from './settings'
 import { Sidebar, type SettingsSection } from './Sidebar'
 import { bindSettingsNav } from './settingsNav'
@@ -81,6 +82,7 @@ function Panel() {
 
   useEffect(() => store.start(), [store])
   useEffect(() => appearanceStore.start(), [])
+  useEffect(() => notificationSettingsStore.start(), [])
   useEffect(() => {
     let stop = () => {}
     void agentAppearanceStore.start().then((unsubscribe) => {

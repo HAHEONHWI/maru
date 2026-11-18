@@ -1,4 +1,12 @@
-import { useEffect, useMemo, useRef, useState, type ComponentProps, type DragEvent } from 'react'
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ComponentProps,
+  type DragEvent,
+} from 'react'
 import type { Agent, ConnectionState, Message } from '../../shared/assistant'
 import type { SessionSettings } from '../../shared/session-settings'
 import { useResolvedAppearance } from './agentAppearance'
@@ -317,6 +325,14 @@ export function Conversation({ onOpenConnection }: { onOpenConnection(): void })
     if (message && actions) actions.edit(message)
   }
 
+  const threadKey = view?.session?.key ?? null
+  const reportFollowing = useCallback(
+    (following: boolean) => {
+      if (threadKey) store.reading(threadKey, following)
+    },
+    [store, threadKey],
+  )
+
   const conversationId =
     view?.session?.kind === 'existing'
       ? view.session.key
@@ -369,6 +385,7 @@ export function Conversation({ onOpenConnection }: { onOpenConnection(): void })
         items={items}
         label={routinesOnly ? 'Routines only' : 'Conversation'}
         actions={actions}
+        onFollowingChange={reportFollowing}
       />
     )
   } else if (transcript?.status === 'failed') {

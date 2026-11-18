@@ -43,8 +43,11 @@ import { loadApprovedOperatorScopes, openGatewayBridge } from './connection/gate
 import { registerConnectionIpc } from './connection/ipc'
 import { probeGatewayWithScopeFallback } from './connection/probe'
 import { diagnosticsReport } from './diagnostics'
+import { createDockBadge } from './dock-badge'
 import { APP_NAME, migrateUserData, userDataDir, type Migration } from './identity'
 import { createMainLog } from './log'
+import { registerNotificationsIpc } from './notifications/ipc'
+import { createNotificationSettingsStore } from './notifications/settings'
 import {
   createPaneWindowManager,
   registerPaneWindowsIpc,
@@ -443,6 +446,17 @@ async function runApp(): Promise<void> {
   app.on('will-quit', stopBrowser)
   const stopLocalFiles = registerLocalFiles({ getWindow: () => mainWindow })
   app.on('will-quit', stopLocalFiles)
+  const notificationSettings = createNotificationSettingsStore(
+    join(userData, 'notifications.json'),
+    (message) => log.warn('notifications', message),
+  )
+  await notificationSettings.load()
+  const stopNotificationsIpc = registerNotificationsIpc({
+    ipc: ipcMain,
+    store: notificationSettings,
+    getWindow: () => mainWindow,
+  })
+  app.on('will-quit', stopNotificationsIpc)
   const updaterSettings = createUpdaterSettingsStore(join(userData, 'updater-settings.json'))
   const updaterEligibility = readUpdateEligibility(app, process.platform, process.env)
   const updater = createUpdaterService({
@@ -485,13 +499,18 @@ async function runApp(): Promise<void> {
     }
   })
   await createMainWindow()
-  const assistant = startAssistant(() => mainWindow, connection, devices)
+  const dockBadge = createDockBadge((count) => app.setBadgeCount(count))
+  const assistant = startAssistant(() => mainWindow, connection, devices, {
+    notificationSettings,
+    dockBadge,
+  })
   assistantService = assistant
   app.on('before-quit', () => void assistant.close())
   const stopApprovals = startApprovals(
     () => BrowserWindow.getAllWindows()[0] ?? null,
     connection,
     devices,
+    dockBadge,
   )
   app.on('will-quit', () => void stopApprovals())
   app.on('activate', () => {

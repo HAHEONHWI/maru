@@ -1,0 +1,131 @@
+// @vitest-environment jsdom
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import type { Agent, AssistantApi, AssistantIndex } from '../../shared/assistant'
+import {
+  NOTIFICATION_DEFAULTS,
+  type NotificationSettings,
+  type NotificationsApi,
+} from '../../shared/notifications'
+import { AssistantContext } from './context'
+import { notificationSettingsStore } from './notificationPrefs'
+import { NotificationsSettings } from './NotificationsSettings'
+import { createAssistantStore } from './store'
+import { UiProvider } from './ui'
+
+const agent = (id: string, name: string): Agent => ({
+  id,
+  name,
+  emoji: null,
+  title: null,
+  isDefault: id === 'chief',
+  status: 'idle',
+  unread: 0,
+  activity: null,
+})
+
+const index: AssistantIndex = {
+  connection: { kind: 'connected', serverVersion: 'test', scopes: [], methods: [] },
+  agents: [agent('chief', 'Chief'), agent('research', 'Research')],
+  sessions: [],
+  routines: [],
+}
+
+function fakeNotifications(initial: NotificationSettings) {
+  let saved = initial
+  const save = vi.fn(async (next: NotificationSettings) => {
+    saved = next
+    return saved
+  })
+  const api: NotificationsApi = {
+    get: async () => saved,
+    save,
+    onChange: () => () => undefined,
+  }
+  return { api, save }
+}
+
+let stop = () => {}
+
+beforeEach(() => {
+  stop = () => {}
+})
+
+afterEach(() => {
+  stop()
+  cleanup()
+})
+
+async function renderSettings(initial: NotificationSettings = NOTIFICATION_DEFAULTS) {
+  const notifications = fakeNotifications(initial)
+  stop = notificationSettingsStore.start(notifications.api)
+  const store = createAssistantStore({
+    snapshot: async () => ({ index, runs: [], subagents: [] }),
+    subscribe: () => () => undefined,
+    openSession: async () => [],
+    listReactions: async () => ({}),
+  } as unknown as AssistantApi)
+  store.start()
+  render(
+    <AssistantContext.Provider
+      value={{
+        store,
+        platform: 'darwin',
+        versions: null,
+        hasApprovals: false,
+        connection: null,
+        memory: null,
+        workers: null,
+        modelAccounts: null,
+        workspaceLayout: null,
+      }}
+    >
+      <UiProvider container={document.body}>
+        <NotificationsSettings />
+      </UiProvider>
+    </AssistantContext.Provider>,
+  )
+  await act(async () => undefined)
+  return notifications
+}
+
+const switchNamed = (name: string) => screen.getByRole('switch', { name })
+
+describe('NotificationsSettings', () => {
+  it('saves the three switches to the main process', async () => {
+    const { save } = await renderSettings()
+    expect(switchNamed('Show notifications').getAttribute('aria-checked')).toBe('true')
+
+    fireEvent.click(switchNamed('Show message preview'))
+    await act(async () => undefined)
+    expect(save).toHaveBeenLastCalledWith({ ...NOTIFICATION_DEFAULTS, preview: false })
+
+    fireEvent.click(switchNamed('Show notifications'))
+    await act(async () => undefined)
+    expect(save).toHaveBeenLastCalledWith({
+      ...NOTIFICATION_DEFAULTS,
+      preview: false,
+      enabled: false,
+    })
+    expect(switchNamed('Play a sound').hasAttribute('disabled')).toBe(true)
+    expect(switchNamed('Mute Research').hasAttribute('disabled')).toBe(true)
+  })
+
+  it('mutes and unmutes one bot', async () => {
+    const { save } = await renderSettings({ ...NOTIFICATION_DEFAULTS, mutedAgents: ['chief'] })
+    expect(switchNamed('Mute Chief').getAttribute('aria-checked')).toBe('true')
+    expect(switchNamed('Mute Research').getAttribute('aria-checked')).toBe('false')
+
+    fireEvent.click(switchNamed('Mute Research'))
+    await act(async () => undefined)
+    expect(save).toHaveBeenLastCalledWith({
+      ...NOTIFICATION_DEFAULTS,
+      mutedAgents: ['chief', 'research'],
+    })
+
+    fireEvent.click(switchNamed('Mute Chief'))
+    await act(async () => undefined)
+    expect(save).toHaveBeenLastCalledWith({ ...NOTIFICATION_DEFAULTS, mutedAgents: ['research'] })
+    expect(switchNamed('Mute Chief').getAttribute('aria-checked')).toBe('false')
+  })
+})

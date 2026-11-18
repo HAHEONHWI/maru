@@ -32,6 +32,8 @@ const index = (agents: Agent[], routines: AssistantIndex['routines'] = []): Assi
     preview: '',
     updatedAt: 1,
     unread: false,
+    unreadCount: 0,
+    readThrough: null,
     running: false,
     briefing: false,
   })),

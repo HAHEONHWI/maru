@@ -133,8 +133,6 @@ export type AssistantState = {
   subagents: Record<string, Subagent>
   transcripts: Record<string, Transcript>
   outbox: Record<string, TimelineEntry[]>
-  /** Newest message timestamp the user saw, per session, recorded on leaving it. */
-  readAt: Record<string, number>
   view: View | null
   rail: Rail
   /** Reactions per session. */
@@ -194,7 +192,6 @@ export const initialState: AssistantState = {
   subagents: {},
   transcripts: {},
   outbox: {},
-  readAt: {},
   view: null,
   rail: { open: true, tab: 'workers', child: null },
   reactions: {},
@@ -272,7 +269,7 @@ function resolveMark(mark: UnreadMark, transcript: Transcript | undefined): Unre
 
 function openExisting(state: AssistantState, session: Session): OpenSession {
   const mark: UnreadMark = session.unread
-    ? { kind: 'pending', lastReadAt: state.readAt[session.key] ?? null }
+    ? { kind: 'pending', lastReadAt: session.readThrough }
     : { kind: 'none' }
   return {
     kind: 'existing',
@@ -376,13 +373,7 @@ function withLoading(
 
 /** The rail only shows a child while its parent is the open session. */
 function withView(state: AssistantState, view: View | null): AssistantState {
-  const leaving = state.view?.session
-  let { readAt, transcripts, rail } = state
-  if (leaving && leaving.key !== view?.session?.key) {
-    const transcript = transcripts[leaving.key]
-    const newest = transcript?.status === 'ready' ? transcript.messages.at(-1) : undefined
-    if (newest) readAt = { ...readAt, [leaving.key]: newest.timestamp }
-  }
+  let { transcripts, rail } = state
   const entering = view?.session
   if (entering?.kind === 'draft' && !transcripts[entering.key]) {
     transcripts = { ...transcripts, [entering.key]: { status: 'ready', messages: [] } }
@@ -392,7 +383,7 @@ function withView(state: AssistantState, view: View | null): AssistantState {
   const child = rail.child ? state.subagents[rail.child] : undefined
   if (rail.child && child?.parentSessionKey !== entering?.key) rail = { ...rail, child: null }
   const compose = state.compose?.sessionKey === entering?.key ? state.compose : null
-  return { ...state, view, readAt, transcripts, rail, compose }
+  return { ...state, view, transcripts, rail, compose }
 }
 
 function selectSubagent(state: AssistantState, sessionKey: string | null): AssistantState {
@@ -638,21 +629,26 @@ export function openSessionKey(state: AssistantState): string | null {
   return state.view?.session?.key ?? null
 }
 
-export function isSessionUnread(state: AssistantState, session: Session): boolean {
-  return session.unread && session.key !== openSessionKey(state)
+/** Unread replies a badge counts for a session: none for the chat already open. */
+function unreadShown(state: AssistantState, sessions: readonly Session[]): number {
+  const open = openSessionKey(state)
+  return sessions.reduce(
+    (sum, session) => sum + (session.key === open ? 0 : session.unreadCount),
+    0,
+  )
 }
 
 export function selectAgents(state: AssistantState): Agent[] {
   const index = selectIndex(state)
   const agents = index.agents.map((agent) => ({
     ...agent,
-    unread: index.sessions.filter(
-      (session) =>
-        session.agentId === agent.id &&
-        !session.briefing &&
-        !isHistoricalMaruChat(session.key) &&
-        isSessionUnread(state, session),
-    ).length,
+    unread: unreadShown(
+      state,
+      index.sessions.filter(
+        (session) =>
+          session.agentId === agent.id && !session.briefing && !isHistoricalMaruChat(session.key),
+      ),
+    ),
   }))
   return agents.sort((a, b) => Number(b.isDefault) - Number(a.isDefault))
 }
@@ -688,10 +684,10 @@ export function selectBriefingUnread(state: AssistantState): number {
   // Viewing a bot's main (or its routines-only filter) counts its routine cards as seen.
   const viewingAgent =
     state.view?.kind === 'agent' || state.view?.kind === 'briefings' ? state.view.agentId : null
-  return selectBriefingSessions(state).filter((session) => {
-    if (viewingAgent && session.agentId === viewingAgent) return false
-    return isSessionUnread(state, session)
-  }).length
+  return unreadShown(
+    state,
+    selectBriefingSessions(state).filter((session) => session.agentId !== viewingAgent),
+  )
 }
 
 export function selectCurrentAgent(state: AssistantState): Agent | null {
@@ -859,6 +855,8 @@ export type AssistantStore = {
   abort(sessionKey?: string): Promise<void>
   /** Reads a child session's transcript (a Worker's own conversation) without opening it. */
   loadTranscript(sessionKey: string): void
+  /** Reports whether the open chat's thread is at the bottom, where new replies count as read. */
+  reading(sessionKey: string, atBottom: boolean): void
   setRoutineEnabled(id: string, enabled: boolean): Promise<RoutineActionResult>
   updateRoutineSchedule(id: string, schedule: RoutineScheduleInput): Promise<RoutineActionResult>
   runRoutine(id: string): Promise<RoutineActionResult>
@@ -1033,6 +1031,9 @@ export function createAssistantStore(
     },
     controls: (target) => api.controls(target),
     loadTranscript: (sessionKey) => loadChild(sessionKey),
+    reading(sessionKey, atBottom) {
+      api.reading?.(sessionKey, atBottom).catch(() => undefined)
+    },
     async patchSession(sessionKey, patch) {
       const result = await api.patchSession(sessionKey, patch)
       if (result.ok) {

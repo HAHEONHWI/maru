@@ -31,6 +31,8 @@ const session = (key: string, agentId: string, title: string, preview: string): 
   preview,
   updatedAt: 1,
   unread: false,
+  unreadCount: 0,
+  readThrough: null,
   running: false,
   briefing: false,
 })
