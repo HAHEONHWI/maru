@@ -11,6 +11,8 @@ import { Icon } from './icons'
 import { excerpt, markdownToPlain, reactionName, REACTIONS } from './messages'
 import type { ReactionView } from './reactions'
 import { formatTime, type Delivery } from './timeline'
+import { writeClipboardText } from '../clipboard'
+import { showToast } from './toasts'
 import { Hint, IconButton } from './ui'
 
 const Markdown = lazy(() => import('./Markdown').then((mod) => ({ default: mod.Markdown })))
@@ -134,11 +136,15 @@ function Toolbar({ items }: { items: ToolbarItem[] }) {
 function useCopy(announce: (text: string) => void) {
   const [copied, setCopied] = useState<string | null>(null)
   const copy = (text: string, what: string) => {
-    void navigator.clipboard?.writeText(text).then(() => {
-      setCopied(what)
-      announce(`Copied ${what}`)
-      window.setTimeout(() => setCopied(null), 1200)
-    })
+    void writeClipboardText(text)
+      .then(() => {
+        setCopied(what)
+        announce(`Copied ${what}`)
+        window.setTimeout(() => setCopied(null), 1200)
+      })
+      .catch(() => {
+        showToast("Couldn't copy")
+      })
   }
   return { copied, copy }
 }
