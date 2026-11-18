@@ -158,7 +158,11 @@ export function FullAccessDialog({
   )
 }
 
-function permissionItems(agentDefault: PermissionMode | null, fullAccess: Availability): Item[] {
+/** The permission menu's items, shared by the composer and Settings → New chats. */
+export function permissionItems(
+  agentDefault: PermissionMode | null,
+  fullAccess: Availability,
+): Item[] {
   return [
     {
       id: DEFAULT_CHOICE,

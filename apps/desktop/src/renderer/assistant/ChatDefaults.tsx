@@ -1,4 +1,3 @@
-import * as RadioGroup from '@radix-ui/react-radio-group'
 import { useEffect, useState, useSyncExternalStore } from 'react'
 import {
   controlAccess,
@@ -6,12 +5,11 @@ import {
   isPermissionMode,
   modelName,
   PERMISSION_COPY,
-  PERMISSION_MODES,
   thinkingLabel,
   thinkingLevelsFor,
   type ControlsView,
 } from '../../shared/session-settings'
-import { ChoiceMenu, FullAccessDialog } from './ChatControls'
+import { ChoiceMenu, FullAccessDialog, permissionItems } from './ChatControls'
 import { useAssistant, useAssistantState } from './context'
 import { chatDefaultsStore } from './settings'
 import { Group, Row } from './ui'
@@ -48,48 +46,30 @@ export function ChatDefaults() {
 
   return (
     <Group title="New chats">
-      <div className="settings-row" data-layout="stacked">
-        <div className="settings-row-text">
-          <span className="settings-row-label" id="default-permissions">
-            Permissions
-          </span>
-          <span className="settings-row-description">
-            What a new chat may do. Change it per chat from the composer.
-          </span>
-        </div>
-        <RadioGroup.Root
-          className="permission-cards"
-          aria-labelledby="default-permissions"
+      <Row
+        label="Permissions"
+        description="What a new chat may do. Change it per chat from the composer."
+      >
+        <ChoiceMenu
+          name="Default permissions"
+          icon="shield"
+          text={
+            defaults.permissionMode
+              ? PERMISSION_COPY[defaults.permissionMode].label
+              : 'Default permissions'
+          }
+          tone={defaults.permissionMode === 'full' ? 'warning' : undefined}
+          availability={{ ok: true }}
+          items={permissionItems(null, access.fullAccess)}
           value={defaults.permissionMode ?? DEFAULT_CHOICE}
-          onValueChange={(value) => {
-            if (value === 'full') setConfirming(true)
-            else update({ permissionMode: isPermissionMode(value) ? value : null })
+          align="end"
+          side="bottom"
+          onSelect={(id) => {
+            if (id === 'full') setConfirming(true)
+            else update({ permissionMode: isPermissionMode(id) ? id : null })
           }}
-        >
-          {[null, ...PERMISSION_MODES].map((mode) => {
-            const blocked = mode === 'full' && !access.fullAccess.ok ? access.fullAccess : null
-            return (
-              <RadioGroup.Item
-                key={mode ?? DEFAULT_CHOICE}
-                value={mode ?? DEFAULT_CHOICE}
-                className="permission-card"
-                data-tone={mode === 'full' ? 'warning' : undefined}
-                disabled={blocked !== null}
-              >
-                <span className="permission-card-title">
-                  {mode ? PERMISSION_COPY[mode].label : 'Agent default'}
-                </span>
-                <span className="permission-card-description">
-                  {blocked?.reason ??
-                    (mode
-                      ? PERMISSION_COPY[mode].description
-                      : 'Each agent’s own setting on the Gateway.')}
-                </span>
-              </RadioGroup.Item>
-            )
-          })}
-        </RadioGroup.Root>
-      </div>
+        />
+      </Row>
       <Row label="Model" description="The model a new chat starts on.">
         <ChoiceMenu
           name="Default model"
