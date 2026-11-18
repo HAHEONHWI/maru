@@ -15,6 +15,8 @@ export const DEFAULT_JOB_RETENTION_DAYS = DEFAULT_WORKER_RETENTION_DAYS;
 
 export const MAX_WORKER_INSTRUCTION_CHARS = 8000;
 export const MAX_WORKER_OUTPUT_CHARS = 8000;
+export const MAX_WORKER_TRANSCRIPT_TURNS = 200;
+export const MAX_WORKER_TURN_CHARS = 2000;
 
 export const WORKER_KINDS = [
   "terminal",
@@ -107,6 +109,19 @@ export type WorkerControlChannel =
       readonly remoteId: string;
     };
 
+/**
+ * One step of a Worker's own conversation, parsed by its writer from what the
+ * agent emits (for example Claude Code's session JSONL), never from scrollback.
+ */
+export type WorkerTurn =
+  | { readonly kind: "user" | "assistant"; readonly text: string }
+  | {
+      readonly kind: "tool";
+      readonly tool: string;
+      readonly title: string;
+      readonly status?: "done" | "error";
+    };
+
 /** A live terminal a person can attach to for Take control. */
 export type WorkerAttach = { readonly kind: "tmux"; readonly target: string };
 
@@ -130,6 +145,8 @@ export type WorkerRecord = {
   readonly engine?: string;
   /** Redacted tail of the worker's terminal output, newest last. */
   readonly output?: string;
+  /** The worker's conversation, oldest first, when its engine emits one Maru can parse. */
+  readonly transcript?: readonly WorkerTurn[];
   readonly attach?: WorkerAttach;
   readonly links?: WorkerLinks;
   readonly parentSessionKey?: string;

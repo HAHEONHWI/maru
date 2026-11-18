@@ -10,6 +10,8 @@ export {
   JOBS_DIR,
   MAX_WORKER_INSTRUCTION_CHARS,
   MAX_WORKER_OUTPUT_CHARS,
+  MAX_WORKER_TRANSCRIPT_TURNS,
+  MAX_WORKER_TURN_CHARS,
   TERMINAL_JOB_STATUSES,
   TERMINAL_WORKER_STATUSES,
   WORKER_CAPABILITIES,
@@ -44,6 +46,7 @@ export {
   type WorkerRecord,
   type WorkerSource,
   type WorkerStatus,
+  type WorkerTurn,
   type WorkerView,
   type WorkerWhere,
 } from "./schema.js";
