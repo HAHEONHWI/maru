@@ -2,15 +2,12 @@ import { useEffect, useState, useSyncExternalStore } from 'react'
 import {
   controlAccess,
   DEFAULT_CHOICE,
-  isPermissionMode,
   modelName,
-  PERMISSION_COPY,
-  permissionItems,
   thinkingLabel,
   thinkingLevelsFor,
   type ControlsView,
 } from '../../shared/session-settings'
-import { ChoiceMenu, FullAccessDialog } from './ChatControls'
+import { ChoiceMenu, PermissionMenu } from './ChatControls'
 import { useAssistant, useAssistantState } from './context'
 import { chatDefaultsStore } from './settings'
 import { Group, Row } from './ui'
@@ -21,7 +18,6 @@ export function ChatDefaults() {
   const state = useAssistantState()
   const defaults = useSyncExternalStore(chatDefaultsStore.subscribe, chatDefaultsStore.get)
   const [view, setView] = useState<ControlsView | null>(null)
-  const [confirming, setConfirming] = useState(false)
   const connection = state.index.connection
   const access = controlAccess(connection)
   const agent = state.index.agents.find((candidate) => candidate.isDefault) ?? state.index.agents[0]
@@ -51,24 +47,16 @@ export function ChatDefaults() {
         label="Permissions"
         description="What a new chat may do. Change it per chat from the composer."
       >
-        <ChoiceMenu
+        <PermissionMenu
           name="Default permissions"
-          icon="shield"
-          text={
-            defaults.permissionMode
-              ? PERMISSION_COPY[defaults.permissionMode].label
-              : 'Default permissions'
-          }
-          tone={defaults.permissionMode === 'full' ? 'warning' : undefined}
+          value={defaults.permissionMode}
+          agentDefault={null}
           availability={{ ok: true }}
-          items={permissionItems(null, access.fullAccess)}
-          value={defaults.permissionMode ?? DEFAULT_CHOICE}
+          fullAccess={access.fullAccess}
+          subject="new chats"
           align="end"
           side="bottom"
-          onSelect={(id) => {
-            if (id === 'full') setConfirming(true)
-            else update({ permissionMode: isPermissionMode(id) ? id : null })
-          }}
+          onChange={(permissionMode) => update({ permissionMode })}
         />
       </Row>
       <Row label="Model" description="The model a new chat starts on.">
@@ -107,15 +95,6 @@ export function ChatDefaults() {
           onSelect={(id) => update({ thinkingLevel: id || null })}
         />
       </Row>
-      <FullAccessDialog
-        open={confirming}
-        subject="new chats"
-        onCancel={() => setConfirming(false)}
-        onConfirm={() => {
-          setConfirming(false)
-          update({ permissionMode: 'full' })
-        }}
-      />
     </Group>
   )
 }
