@@ -325,12 +325,12 @@ describe('describeNotice', () => {
     expect(describeNotice(state, DESK, { kind: 'done', body: '\n  \n' })).toBeNull()
   })
 
-  it('opens a routine reply in its bot Briefings tab, never the bot main chat', () => {
+  it('opens a routine reply in its bot main chat', () => {
     for (const key of [BRIEFING, 'agent:brief:briefing']) {
       expect(describeNotice(state, key, { kind: 'done', body: 'Morning' })).toMatchObject({
         kind: 'reply',
         agentId: 'brief',
-        sessionKey: 'agent:brief:briefing',
+        sessionKey: 'agent:brief:main',
       })
     }
   })

@@ -145,17 +145,3 @@ export function sessionPreviewFromMessages(messages: readonly Message[]): string
   }
   return sawAssistantTurn ? NOTHING_NEW_PREVIEW : ''
 }
-
-/** One-line preview for a briefing/routine card (result body or "Nothing new"). */
-export function briefingRunPreview(output: Message | null, quiet: boolean): string {
-  if (quiet || !output) return NOTHING_NEW_PREVIEW
-  if (isSilentAssistantText(output.text) && output.attachments.length === 0) {
-    return NOTHING_NEW_PREVIEW
-  }
-  const plain = clipPreview(stripMarkdownForPreview(output.text))
-  if (plain) return plain
-  if (output.attachments.length > 0) {
-    return clipPreview(output.attachments.map((attachment) => attachment.name).join(', '))
-  }
-  return NOTHING_NEW_PREVIEW
-}

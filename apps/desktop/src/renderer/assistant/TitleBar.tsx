@@ -32,22 +32,11 @@ function ContextChip({ state, agent }: { state: AssistantState; agent: Agent | n
     )
   }
 
-  const briefings = view.kind === 'briefings'
   const agentName = agent ? appearance.displayName : 'Agent'
-  const subtitle = briefings
-    ? 'Routines only'
-    : agent?.activity
-      ? agent.activity
-      : agent
-        ? STATUS_LABELS[agent.status]
-        : null
+  const subtitle = agent?.activity ? agent.activity : agent ? STATUS_LABELS[agent.status] : null
 
   return (
-    <div
-      className="context-chip"
-      data-static="true"
-      aria-label={briefings ? `${agentName}, Routines only` : agentName}
-    >
+    <div className="context-chip" data-static="true" aria-label={agentName}>
       {agent && <AgentAvatar id={agent.id} name={agent.name} size="xs" />}
       <span className="context-chip-name">{agentName}</span>
       {subtitle && (

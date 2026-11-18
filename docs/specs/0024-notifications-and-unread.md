@@ -49,11 +49,11 @@ Each `SessionRecord` gains two main-owned fields that Gateway updates never over
 - `unreadReplies: number`: finished replies since the user last read the session.
 - `readThrough: number | null`: Gateway timestamp of the newest message the user has read.
 
-`Session.unreadCount` = `unread ? max(1, unreadReplies) : 0`. The Gateway `unread` flag stays authoritative for read state across devices. When it turns false (read elsewhere), `unreadReplies` resets. `Session.readThrough` reaches the renderer with the index.
+`Session.unreadCount` = `unread ? max(1, unreadReplies) : 0`. A routine session (`isBriefingSession`) counts `unread ? unreadReplies : 0` instead, so a quiet run (`NO_REPLY`, empty) that the Gateway still flags unread adds nothing; only visible routine replies count. The Gateway `unread` flag stays authoritative for read state across devices. When it turns false (read elsewhere), `unreadReplies` resets. `Session.readThrough` reaches the renderer with the index.
 
 A session is **being read** when it is the open session, the window is focused, and the renderer reports that its thread is at the bottom (`following` in spec 0020). Replies that land while it is being read do not count. Becoming read (open, refocus, or scrolling back to the bottom) calls `markRead`, which patches the Gateway, resets `unreadReplies`, and sets `readThrough`. A bot's main chat also marks the routine sessions whose cards it shows, since the renderer never opens those directly.
 
-The renderer reports the bottom state with `assistant.reading(sessionKey, atBottom)`. The NEW divider uses `session.readThrough` captured when the session opens, instead of the renderer-only `readAt`, which is removed. The sidebar badge sums `unreadCount` per bot. The Dock badge sums `unreadCount` over all sessions except hidden historical Maru chats (`agent:<id>:maru-…`), plus pending approvals.
+The renderer reports the bottom state with `assistant.reading(sessionKey, atBottom)`. The NEW divider uses `session.readThrough` captured when the session opens, instead of the renderer-only `readAt`, which is removed. The sidebar badge sums `unreadCount` per bot, routine sessions included, because routine results show as cards in the bot's main chat (spec [0018](0018-agent-first-conversations.md)). There is no separate briefing count. While a bot's main chat is open, its routine sessions do not count on its badge. The Dock badge sums `unreadCount` over all sessions except hidden historical Maru chats (`agent:<id>:maru-…`), plus pending approvals.
 
 ### Turn coalescing
 
@@ -72,11 +72,11 @@ One pure function decides whether a notice is shown:
 
 1. Notifications off → none.
 2. The bot (the parent bot for a Worker) is muted → none.
-3. Window focused and the notice's session is visible (the open session, a briefing of the open bot's main view, or a Worker of the open session) → none.
+3. Window focused and the notice's session is visible (the open session, a routine session of the bot whose main chat is open, or a Worker of the open session) → none.
 
 Shown notices use `silent: !sound`. With preview off the body is "New message" ("Worker finished", "Needs your input"). The body is the first non-empty line with Markdown stripped (headings, emphasis, code ticks, link syntax, list and quote markers), cut to the existing notice length. Electron's `Notification` goes through Notification Center, so macOS Focus applies with no extra code.
 
-Clicking a notice focuses the window and pushes `open-session` for the session (the parent session for a Worker). The view lands on the NEW divider, which sits above the first unread reply.
+Clicking a notice focuses the window and pushes `open-session` for the session (the parent session for a Worker, the bot's main chat `agent:<id>:main` for a routine card). The view lands on the NEW divider, which sits above the first unread reply.
 
 ### Settings
 
@@ -93,7 +93,8 @@ No new outward action. Notification bodies use text the user already receives. S
 ## Test plan
 
 - Unit: the notice reducer (one notice per turn, mirror after final dropped, progress then final coalesced, reply outside a turn, Worker done / failed, needs input), gating (off, muted, visible, other bot open, unfocused), plain first line, settings parser, unread count and `readThrough` through Gateway changes and index reloads, Dock badge sum.
-- Renderer: sidebar badge sums replies; the divider uses `readThrough`; Notifications settings and the bot menu toggle `mutedAgents`.
+- Unit: a quiet routine run neither notifies nor adds unread; a visible routine reply notifies with the bot's main chat as its target.
+- Renderer: sidebar badge sums replies and routine cards; the divider uses `readThrough`; Notifications settings and the bot menu toggle `mutedAgents`.
 - Real macOS app: notification appearance, sound, click-to-open, Dock badge, Focus mode. Agents cannot run these on Linux CI.
 
 ## Open questions

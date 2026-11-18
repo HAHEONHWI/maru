@@ -829,15 +829,4 @@ describe('Workers belong to their bot', () => {
     )
     expect(screen.queryByRole('complementary', { name: 'Workers' })).toBeNull()
   })
-
-  it("shows only the bot's routine Workers in Briefings", async () => {
-    await renderApp()
-    fireEvent.click(screen.getByRole('button', { name: /Briefings/ }))
-    await act(async () => undefined)
-
-    expect(outsideRoster('Fix login test')).toEqual([])
-    fireEvent.click(screen.getByRole('switch', { name: 'Show routine runs' }))
-    expect(outsideRoster('heartbeat-chief')).toHaveLength(1)
-    expect(outsideRoster('Draft outline')).toEqual([])
-  })
 })

@@ -3,7 +3,6 @@ import type { Message, Routine, Session } from '../../shared/assistant'
 import {
   agentRoutineSessions,
   diffRoutineEvents,
-  filterRoutinesOnly,
   mergeConversationFeed,
   routineRunsFromSession,
 } from './conversationFeed'
@@ -45,7 +44,7 @@ const routines: Routine[] = [
 ]
 
 describe('routineRunsFromSession', () => {
-  it('extracts a card and a quiet Nothing new line from real-shaped cron turns', () => {
+  it('extracts a card from real-shaped cron turns and drops the quiet run', () => {
     const runs = routineRunsFromSession({
       messages: [
         message('cron-u', 'user', '[cron:job-1 Morning briefing] unattended run…', at(8, 15), {
@@ -66,16 +65,14 @@ describe('routineRunsFromSession', () => {
       ],
       routines,
       sessionTitle: 'Morning briefing',
-      now,
     })
-    expect(runs).toHaveLength(2)
-    expect(runs[0]).toMatchObject({
-      routineName: 'Morning briefing',
-      quiet: false,
-      output: { id: 'cron-a' },
-      preview: 'Good morning. Two meetings today.',
-    })
-    expect(runs[1]).toMatchObject({ quiet: true, output: null, preview: 'Nothing new' })
+    expect(runs).toEqual([
+      expect.objectContaining({
+        id: 'cron-a',
+        routineName: 'Morning briefing',
+        output: expect.objectContaining({ id: 'cron-a' }),
+      }),
+    ])
   })
 })
 
@@ -117,7 +114,6 @@ describe('mergeConversationFeed', () => {
       ],
       routines,
       sessionTitle: 'Morning briefing',
-      now,
     })
     const items = mergeConversationFeed({
       mainItems,
@@ -139,16 +135,12 @@ describe('mergeConversationFeed', () => {
     const sequence = items
       .filter(
         (item) =>
-          item.kind === 'bubble' ||
-          item.kind === 'briefing-card' ||
-          item.kind === 'quiet-line' ||
-          item.kind === 'system-event',
+          item.kind === 'bubble' || item.kind === 'briefing-card' || item.kind === 'system-event',
       )
       .map((item) => {
         if (item.kind === 'bubble') return `bubble:${item.message.id}`
         if (item.kind === 'briefing-card') return `card:${item.run.routineName}`
-        if (item.kind === 'system-event') return `event:${item.event.label}`
-        return 'quiet'
+        return `event:${item.event.label}`
       })
     expect(sequence).toEqual([
       'bubble:u1',
@@ -157,41 +149,6 @@ describe('mergeConversationFeed', () => {
       'event:Routine enabled · Morning briefing',
       'bubble:u2',
     ])
-  })
-
-  it('filters to routines only for the Briefings view', () => {
-    const mainItems = buildTimeline({
-      entries: [
-        { message: message('u1', 'user', 'hello', at(8, 0)), delivery: { state: 'delivered' } },
-        {
-          message: message('a1', 'assistant', 'hi', at(8, 1)),
-          delivery: { state: 'delivered' },
-        },
-      ],
-      firstUnreadId: null,
-      runs: [],
-      draft: null,
-      subagents: [],
-      now,
-    })
-    const merged = mergeConversationFeed({
-      mainItems,
-      routineRuns: [
-        {
-          id: 'r1',
-          at: at(8, 10),
-          routineName: 'Alerts',
-          output: message('a-r', 'assistant', 'Nothing urgent.', at(8, 10)),
-          quiet: false,
-          preview: 'Nothing urgent.',
-        },
-      ],
-      localEvents: [],
-      now,
-    })
-    const filtered = filterRoutinesOnly(merged)
-    expect(filtered.some((item) => item.kind === 'bubble')).toBe(false)
-    expect(filtered.some((item) => item.kind === 'briefing-card')).toBe(true)
   })
 })
 

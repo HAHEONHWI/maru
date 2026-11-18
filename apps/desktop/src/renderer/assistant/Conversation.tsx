@@ -7,12 +7,7 @@ import {
   type ComponentProps,
   type DragEvent,
 } from 'react'
-import {
-  mainSessionKey,
-  type Agent,
-  type ConnectionState,
-  type Message,
-} from '../../shared/assistant'
+import { type Agent, type ConnectionState, type Message } from '../../shared/assistant'
 import type { SessionSettings } from '../../shared/session-settings'
 import { useResolvedAppearance } from './agentAppearance'
 import { AgentAvatar } from './Avatar'
@@ -238,12 +233,11 @@ export function Conversation({ onOpenConnection }: { onOpenConnection(): void })
   const agent = selectCurrentAgent(state)
   const agentName = useResolvedAppearance(agent?.id ?? '', agent?.name ?? '').displayName
   const transcript = selectTranscript(state)
-  const routinesOnly = view?.kind === 'briefings'
   const isGroup = view?.kind === 'group'
   const openKey = openSessionKey(state)
   const running = selectActiveRun(state, openKey) !== null
   const runningSubagents = selectRunningSubagentCount(state, openKey)
-  const showComposer = view !== null && !routinesOnly
+  const showComposer = view !== null
   const connected = state.index.connection.kind === 'connected'
   const compose = state.compose?.sessionKey === openKey ? state.compose : null
   const messages = transcript?.status === 'ready' ? transcript.messages : null
@@ -289,10 +283,7 @@ export function Conversation({ onOpenConnection }: { onOpenConnection(): void })
     [agent, computerView, state.runs, messages, workers],
   )
   const computerNow = useNow(computer?.live ?? false, 1000)
-  const paneWorkers = useMemo(
-    () => (routinesOnly ? [...workers] : chatWorkers(workers)).reverse(),
-    [routinesOnly, workers],
-  )
+  const paneWorkers = useMemo(() => chatWorkers(workers).reverse(), [workers])
   const slot = botComputerSlot(computerView?.focus ?? null, computer)
   const targets = useMemo(
     () => messageTargets(messages ?? [], running || !connected),
@@ -332,10 +323,7 @@ export function Conversation({ onOpenConnection }: { onOpenConnection(): void })
       reactions: sessionReactions ?? {},
       reply(message) {
         const reply = replyRef(message, senderName(message))
-        // The Briefings tab has no composer; questions about a briefing go to the bot chat.
-        const sessionKey = routinesOnly && agentId ? mainSessionKey(agentId) : openKey
-        if (sessionKey !== openKey && agentId) store.dispatch({ type: 'select-agent', agentId })
-        store.dispatch({ type: 'compose', intent: { kind: 'reply', sessionKey, reply } })
+        store.dispatch({ type: 'compose', intent: { kind: 'reply', sessionKey: openKey, reply } })
         composer.current?.focus()
       },
       edit: startEdit,
@@ -343,7 +331,7 @@ export function Conversation({ onOpenConnection }: { onOpenConnection(): void })
       retryFailed: () => void store.retryLastTurn(),
       react: (message, emoji) => void store.react(message.id, emoji),
     }
-  }, [openKey, routinesOnly, agentId, agentName, targets, sessionReactions, store])
+  }, [openKey, agentName, targets, sessionReactions, store])
 
   const editLast = () => {
     const message = messages?.find((candidate) => candidate.id === targets.editable)
@@ -381,34 +369,24 @@ export function Conversation({ onOpenConnection }: { onOpenConnection(): void })
       </div>
     )
   } else if (!view.session || (transcript?.status === 'ready' && items.length === 0)) {
-    body =
-      routinesOnly && transcript?.status === 'ready' ? (
-        <div className="conversation-empty">
-          <Icon name="inbox" size={28} />
-          <h2 className="page-title">No routine results yet</h2>
-          <p className="page-subtitle">
-            Scheduled runs for this bot appear here as cards. Ordinary chat stays in the full
-            conversation.
-          </p>
-        </div>
-      ) : isGroup ? (
-        <div className="conversation-empty">
-          <Icon name="chat" size={28} />
-          <h2 className="page-title">Group chat</h2>
-          <p className="page-subtitle">
-            Messages go to the coordinator with a member roster preamble. Replies show which bot
-            spoke.
-          </p>
-        </div>
-      ) : (
-        <EmptyConversation agent={agent} />
-      )
+    body = isGroup ? (
+      <div className="conversation-empty">
+        <Icon name="chat" size={28} />
+        <h2 className="page-title">Group chat</h2>
+        <p className="page-subtitle">
+          Messages go to the coordinator with a member roster preamble. Replies show which bot
+          spoke.
+        </p>
+      </div>
+    ) : (
+      <EmptyConversation agent={agent} />
+    )
   } else if (transcript?.status === 'ready') {
     body = (
       <Thread
-        key={`${view.session.key}:${routinesOnly ? 'routines' : 'all'}`}
+        key={view.session.key}
         items={items}
-        label={routinesOnly ? 'Routines only' : 'Conversation'}
+        label="Conversation"
         actions={actions}
         onFollowingChange={reportFollowing}
       />
@@ -499,9 +477,7 @@ export function Conversation({ onOpenConnection }: { onOpenConnection(): void })
               onCancelIntent={() => store.dispatch({ type: 'compose', intent: null })}
               onEditLast={targets.editable ? editLast : undefined}
               onNewTopic={
-                !routinesOnly && agent
-                  ? () => store.dispatch({ type: 'new-topic', agentId: agent.id })
-                  : undefined
+                agent ? () => store.dispatch({ type: 'new-topic', agentId: agent.id }) : undefined
               }
               newTopicShortcut={platform === 'darwin' ? '⌘⇧N' : 'Ctrl+Shift+N'}
             />

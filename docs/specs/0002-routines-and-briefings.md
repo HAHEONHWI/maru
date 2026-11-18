@@ -1,7 +1,7 @@
 # 0002. 루틴과 브리핑
 
 - 상태: draft
-- 마일스톤: M1 (Grok Bot 대체); Briefings 탭의 루틴 카드는 M2 [0018](0018-agent-first-conversations.md)
+- 마일스톤: M1 (Grok Bot 대체); 봇 대화 안의 루틴 카드는 M2 [0018](0018-agent-first-conversations.md)
 - 이슈: #7, #71 (패널에서 루틴 켜기/끄기·즉시 실행), #73 (maru-brief 스킬), #89 (일정 편집), #157 (승인 후 메일 보내기·읽기/보내기 분할), #166 (Briefings 피드), #192 (에이전트 우선 대화)
 - 관련: [PRODUCT.md](../PRODUCT.md) §6, 스펙 [0001](0001-assistant-panel.md)·[0003](0003-approvals-and-safety.md)·[0018](0018-agent-first-conversations.md)
 
@@ -71,24 +71,23 @@
 - 항목당 최대 3줄이에요: 무엇, 마감·날짜, 원문 링크.
 - 인사말과 요약 반복은 넣지 않아요.
 
-### 패널: Briefings 피드 (#166) → M2 루틴 필터 (#192)
+### 패널: Briefings 피드 (#166) → M2 봇 대화 속 루틴 카드 (#192)
 
 **M1 (#166):** Briefings는 봇 채팅이 아니라 **브리핑 피드**로 읽혀야 해요. 일반 에이전트 채팅의 말풍선·Worked for 타임라인은 그대로 두고, `:briefing` / `:cron:` 세션만 아래 규칙을 적용해요.
 
-**M2 (스펙 0018):** Gateway cron 설정·실행 세션 키는 바꾸지 않아요. 루틴 결과 **카드**는 사이드바 **Briefings** 탭에만 나타나요. 봇 대화 `agent:<id>:main`에는 카드도, 조용한 줄도, 루틴 출력도 들어가지 않아요. 루틴 생성·변경 같은 시스템 이벤트는 대화에 남아요.
+**M2 (스펙 0018, 2026-11-19 결정):** Gateway cron 설정·실행 세션 키는 바꾸지 않아요. 별도 Briefings 탭은 없어요. 루틴 결과 **카드**는 봇 대화 `agent:<id>:main` 안에 시간 순서로 들어가고, 접을 수 있어요. 루틴 생성·변경 같은 시스템 이벤트도 대화에 남아요.
 
-- 루틴 세션은 `isBriefingSession`이 고르는 모든 키예요(`agent:<id>:briefing`, `agent:<id>:cron:…`). Maru는 한 봇의 루틴 세션을 `agent:<id>:briefing` 키 하나의 채팅으로 읽어요. cron job의 `sessionKey`가 job을 만든 대화(`agent:<id>:main`)를 가리켜도 그 대화는 루틴 세션이 아니에요. Briefings는 그 transcript를 읽지 않아요.
-- 미읽음: 루틴 세션의 미읽음은 Briefings 배지에만 세요. 봇 아바타 배지에는 들어가지 않아요. Briefings 탭을 열면 그 봇의 루틴 세션이 모두 읽음이 돼요. 봇 대화를 연다고 읽음이 되지는 않아요.
-- 알림: 루틴 답장 알림은 그 봇의 Briefings 탭을 열어요. `NO_REPLY` / `HEARTBEAT_OK`로 끝난 실행은 알림도 미읽음도 만들지 않아요.
+- 루틴 세션은 `isBriefingSession`이 고르는 모든 키예요(`agent:<id>:briefing`, `agent:<id>:cron:…`). Maru는 그 세션들을 봇 main 대화와 함께 읽어요. 루틴 세션 키를 열면 봇 main 대화가 열려요. cron job의 `sessionKey`가 job을 만든 대화(`agent:<id>:main`)를 가리켜도 그 대화는 루틴 세션이 아니에요.
+- 미읽음: 루틴 카드의 미읽음은 봇 아바타 배지에 함께 세요. 따로 세는 브리핑 배지는 없어요. 봇 main 대화를 읽으면 그 봇의 루틴 세션도 모두 읽음이 돼요.
+- 알림: 루틴 답장 알림은 그 봇의 main 대화를 열어요. `NO_REPLY` / `HEARTBEAT_OK`로 끝난 실행은 대화에 아무것도 남기지 않고, 알림도 미읽음도 만들지 않아요.
 
 | 항목 | 동작 |
 |---|---|
 | 스케줄러·하트비트 user 턴 | 메시지로 보이지 않아요. 먼저 transcript의 `provenance`(`kind: internal_system`, `sourceTool`이 `cron` / `cron_execution` / `heartbeat` 등)와 `display: false`로 가려요. 메타가 없으면 `[cron:…]` 선행 태그나 `[OpenClaw heartbeat poll]` 같은 알려진 wake 마커로만 폴백해요. 영어 본문만 보고 가리지 않아요. |
-| 한 번의 실행 | 카드 하나: 시각, 루틴 이름(태그·`jobId`→routines·세션 제목 순), 봇 출력(Markdown). M2에서는 Briefings 탭에만 나타나요. |
+| 한 번의 실행 | 카드 하나: 시각, 루틴 이름(태그·`jobId`→routines·세션 제목 순), 봇 출력(Markdown). M2에서는 봇 main 대화에 시간 순서로 나타나고 접을 수 있어요. |
 | 세션·팔레트 preview | Gateway `lastMessagePreview`가 스케줄러 프롬프트를 담아도 Maru는 보이지 않는 결과(메시지 툴·delivery-mirror 포함)만 한두 줄로 보여 줘요. provenance 우선, `[cron:…]` 폴백. 조용한 실행은 "Nothing new". |
-| 조용한 실행 | 출력이 비었거나 `NO_REPLY` / `HEARTBEAT_OK`이면 카드 대신 중앙의 흐린 한 줄: 시각 · 루틴 · "Nothing new". |
-| 후속 질문 | Briefings 탭에는 composer가 없어요. 카드의 "Ask about this"를 누르면 봇 main 대화로 가서 출력을 composer에 인용해요. 사람 follow-up은 main 대화의 말풍선으로 남아요. |
-| Briefings 탭 (M2) | 루틴 카드·조용한 줄·관련 시스템 이벤트만 보여 줘요. 일반 채팅 턴은 없어요. |
+| 조용한 실행 | 출력이 비었거나 `NO_REPLY` / `HEARTBEAT_OK`이면 대화에 아무것도 보이지 않아요. |
+| 후속 질문 | 카드 아래 일반 composer로 답해요. 카드에는 "Ask about this" 같은 별도 동작이 없어요. 사람 follow-up은 main 대화의 말풍선으로 남아요. |
 
 ### 패널: Upcoming routines (#71, #89)
 
