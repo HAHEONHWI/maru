@@ -10,6 +10,7 @@ import { useAssistant } from './context'
 import { formatDuration } from './format'
 import { Icon } from './icons'
 import { isRoutineWorker } from './jobEvents'
+import { runOptimisticMutation } from './optimisticMutation'
 import { useJobs } from './useJobs'
 import { selectCurrentAgent, type AssistantState } from './store'
 
@@ -100,14 +101,18 @@ export function JobsPanel({
   const snapshot = useJobs(agentId, sessionKey)
   const [filter, setFilter] = useState<StatusFilter>('all')
   const [showRoutines, setShowRoutines] = useState(false)
+  const [dismissed, setDismissed] = useState<string[]>([])
 
   const allRows = snapshot?.workers ?? snapshot?.jobs
   const hasRoutines = useMemo(() => (allRows ?? []).some(isRoutineWorker), [allRows])
   const jobs = useMemo(() => {
-    const rows = (allRows ?? []).filter((job) => showRoutines || !isRoutineWorker(job))
+    const hidden = new Set(dismissed)
+    const rows = (allRows ?? []).filter(
+      (job) => !hidden.has(job.id) && (showRoutines || !isRoutineWorker(job)),
+    )
     if (filter === 'all') return rows
     return rows.filter((job) => job.status === filter || (filter === 'stale' && job.stale))
-  }, [allRows, filter, showRoutines])
+  }, [allRows, filter, showRoutines, dismissed])
 
   const gaps = snapshot?.gaps.join(', ')
   useEffect(() => {
@@ -171,8 +176,20 @@ export function JobsPanel({
                 job={job}
                 now={now}
                 onDismiss={(jobId) => {
-                  if (!agentId) return
-                  void api?.dismiss({ agentId, workerId: jobId })
+                  if (!agentId || !api) return
+                  void runOptimisticMutation({
+                    failureLabel: "Couldn't dismiss worker",
+                    apply() {
+                      setDismissed((current) =>
+                        current.includes(jobId) ? current : [...current, jobId],
+                      )
+                      return jobId
+                    },
+                    rollback(id) {
+                      setDismissed((current) => current.filter((row) => row !== id))
+                    },
+                    commit: () => api.dismiss({ agentId, workerId: jobId }),
+                  })
                 }}
               />
             ))}

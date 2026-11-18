@@ -14,6 +14,7 @@ import {
   type OpenRoutineResult,
   type OutgoingFile,
   type ReplyRef,
+  type Routine,
   type RoutineActionResult,
   type RoutineScheduleInput,
   type Run,
@@ -62,6 +63,24 @@ import {
   type TimelineEntry,
   type TimelineItem,
 } from './timeline'
+import { clearHiddenAgent, isHidden, hideAgent } from './hiddenAgents'
+import { runOptimisticMutation } from './optimisticMutation'
+import {
+  addPlaceholder,
+  addRemovedAgent,
+  clearPlaceholder,
+  emptyOptimistic,
+  isPending,
+  makePlaceholderAgent,
+  pendingAgentKey,
+  pendingPlaceholderKey,
+  pendingRoutineKey,
+  projectIndex,
+  reconcileOverlay,
+  setRoutineOptimistic,
+  type OptimisticOverlay,
+} from './optimisticOverlay'
+import { clearPinnedAgent, isPinned, pinAgent } from './pinnedAgents'
 
 /** Where the NEW divider goes, frozen when an unread session is opened. */
 export type UnreadMark =
@@ -133,6 +152,8 @@ export type AssistantState = {
   localEvents: LocalSystemEvent[]
   /** Bumps when appending local events so ids stay unique in-session. */
   localEventSeq: number
+  /** In-flight Gateway mutation overlays (spec 0023). */
+  optimistic: OptimisticOverlay
 }
 
 export type LocalEvent =
@@ -158,6 +179,8 @@ export type LocalEvent =
   | { type: 'truncate'; sessionKey: string; messageId: string }
   /** Appends Maru-side system events into the conversation merge. */
   | { type: 'local-events'; events: LocalSystemEvent[] }
+  /** Replaces the optimistic overlay (spec 0023). */
+  | { type: 'optimistic'; optimistic: OptimisticOverlay }
 
 export type StoreEvent = AssistantPush | LocalEvent
 
@@ -179,6 +202,7 @@ export const initialState: AssistantState = {
   topicDividers: {},
   localEvents: [],
   localEventSeq: 0,
+  optimistic: emptyOptimistic,
 }
 
 function byNewest(a: Session, b: Session): number {
@@ -400,23 +424,53 @@ function indexWithConnection(state: AssistantState, error: string): AssistantInd
   }
 }
 
+/** Effective index after optimistic overlays (spec 0023). */
+export function selectIndex(state: AssistantState): AssistantIndex {
+  return projectIndex(state.index, state.optimistic ?? emptyOptimistic)
+}
+
+function viewAgentId(view: View | null): string | null {
+  if (!view) return null
+  if (view.kind === 'agent' || view.kind === 'briefings') return view.agentId
+  if (view.kind === 'group') return view.coordinatorId
+  return null
+}
+
+/** Drop the open conversation when its bot is optimistically gone. */
+function withOptimisticView(state: AssistantState, optimistic: OptimisticOverlay): AssistantState {
+  const next = { ...state, optimistic }
+  const projected = projectIndex(state.index, optimistic)
+  const agentId = viewAgentId(next.view)
+  const stale =
+    next.view !== null &&
+    (projected.agents.length === 0 ||
+      (agentId !== null &&
+        !projected.agents.some((agent) => agent.id === agentId) &&
+        !agentId.startsWith('pending:')))
+  if (next.view && !stale) return next
+  const fallback = {
+    ...next,
+    index: state.index,
+    optimistic,
+  }
+  return withView(fallback, defaultView({ ...fallback, index: projected }))
+}
+
 export function applyPush(state: AssistantState, event: StoreEvent): AssistantState {
   switch (event.type) {
     case 'index': {
-      const next = withRoutineDiffs(state, event.index)
-      const { view } = next
-      const agentId =
-        view?.kind === 'agent' || view?.kind === 'briefings'
-          ? view.agentId
-          : view?.kind === 'group'
-            ? view.coordinatorId
-            : null
+      const optimistic = reconcileOverlay(state.optimistic, event.index)
+      const next = withRoutineDiffs({ ...state, optimistic }, event.index)
+      const projected = projectIndex(event.index, optimistic)
+      const agentId = viewAgentId(next.view)
       const stale =
-        view !== null &&
-        (event.index.agents.length === 0 ||
-          (agentId !== null && !event.index.agents.some((agent) => agent.id === agentId)))
-      return view && !stale ? next : withView(next, defaultView(next))
+        next.view !== null &&
+        (projected.agents.length === 0 ||
+          (agentId !== null && !projected.agents.some((agent) => agent.id === agentId)))
+      return next.view && !stale ? next : withView(next, defaultView({ ...next, index: projected }))
     }
+    case 'optimistic':
+      return withOptimisticView(state, event.optimistic)
     case 'snapshot': {
       const indexed = applyPush(state, { type: 'index', index: event.index })
       return event.subagents.reduce(applySubagent, event.runs.reduce(applyRun, indexed))
@@ -589,9 +643,10 @@ export function isSessionUnread(state: AssistantState, session: Session): boolea
 }
 
 export function selectAgents(state: AssistantState): Agent[] {
-  const agents = state.index.agents.map((agent) => ({
+  const index = selectIndex(state)
+  const agents = index.agents.map((agent) => ({
     ...agent,
-    unread: state.index.sessions.filter(
+    unread: index.sessions.filter(
       (session) =>
         session.agentId === agent.id &&
         !session.briefing &&
@@ -602,9 +657,21 @@ export function selectAgents(state: AssistantState): Agent[] {
   return agents.sort((a, b) => Number(b.isDefault) - Number(a.isDefault))
 }
 
+export function selectAgentPending(state: AssistantState, agentId: string): boolean {
+  const overlay = state.optimistic ?? emptyOptimistic
+  return (
+    isPending(overlay, pendingAgentKey(agentId)) ||
+    isPending(overlay, pendingPlaceholderKey(agentId))
+  )
+}
+
+export function selectRoutinePending(state: AssistantState, routineId: string): boolean {
+  return isPending(state.optimistic ?? emptyOptimistic, pendingRoutineKey(routineId))
+}
+
 export function selectAgentSessions(state: AssistantState, agentId: string): Session[] {
-  return state.index.sessions
-    .filter(
+  return selectIndex(state)
+    .sessions.filter(
       (session) =>
         session.agentId === agentId && !session.briefing && !isHistoricalMaruChat(session.key),
     )
@@ -619,7 +686,9 @@ export function selectRecentSessions(state: AssistantState): Session[] {
 }
 
 export function selectBriefingSessions(state: AssistantState): Session[] {
-  return state.index.sessions.filter((session) => session.briefing).sort(byNewest)
+  return selectIndex(state)
+    .sessions.filter((session) => session.briefing)
+    .sort(byNewest)
 }
 
 export function selectBriefingUnread(state: AssistantState): number {
@@ -642,7 +711,11 @@ export function selectCurrentAgent(state: AssistantState): Agent | null {
         ? view.agentId
         : null
   if (!agentId) return null
-  return state.index.agents.find((agent) => agent.id === agentId) ?? null
+  return selectIndex(state).agents.find((agent) => agent.id === agentId) ?? null
+}
+
+export function selectRoutines(state: AssistantState): Routine[] {
+  return selectIndex(state).routines
 }
 
 export function selectActiveRun(state: AssistantState, sessionKey: string | null): Run | null {
@@ -1132,18 +1205,56 @@ export function createAssistantStore(
       if (sessionKey) await api.abort(sessionKey)
     },
     async setRoutineEnabled(id, enabled) {
-      const result = await api.setRoutineEnabled(id, enabled)
-      return result
+      const snapshot = state.optimistic
+      let error = "Couldn't update routine"
+      const ok = await runOptimisticMutation({
+        failureLabel: "Couldn't update routine",
+        apply() {
+          dispatch({
+            type: 'optimistic',
+            optimistic: setRoutineOptimistic(state.optimistic, id, enabled),
+          })
+          return snapshot
+        },
+        rollback(previous) {
+          dispatch({ type: 'optimistic', optimistic: previous })
+        },
+        commit: async () => {
+          const result = await api.setRoutineEnabled(id, enabled)
+          if (!result.ok) error = result.error
+          return result
+        },
+      })
+      // Keep the flip until the next routines index matches (reconcileOverlay).
+      return ok ? { ok: true as const } : { ok: false as const, error }
     },
     async updateRoutineSchedule(id, schedule) {
       const result = await api.updateRoutineSchedule(id, schedule)
       return result
     },
-    runRoutine: (id) => api.runRoutine(id),
+    async runRoutine(id) {
+      const routine = selectIndex(state).routines.find((row) => row.id === id)
+      let error = "Couldn't run routine"
+      const ok = await runOptimisticMutation({
+        failureLabel: routine ? `Couldn't run ${routine.name}` : "Couldn't run routine",
+        apply() {
+          return null
+        },
+        rollback() {
+          // Run-now has no local roster patch; toast covers failure.
+        },
+        commit: async () => {
+          const result = await api.runRoutine(id)
+          if (!result.ok) error = result.error
+          return result
+        },
+      })
+      return ok ? { ok: true as const } : { ok: false as const, error }
+    },
     async openRoutineSession(id) {
       const result = await api.openRoutineSession(id)
       if (!result.ok) return result
-      const routine = state.index.routines.find((row) => row.id === id)
+      const routine = selectIndex(state).routines.find((row) => row.id === id)
       const agentId = routine?.agentId ?? agentIdFromKey(result.sessionKey)
       if (agentId) {
         dispatch({ type: 'select-agent', agentId })
@@ -1152,11 +1263,86 @@ export function createAssistantStore(
       dispatch({ type: 'select-session', sessionKey: result.sessionKey })
       return result
     },
-    createAgent: (input) =>
-      api.createAgent
-        ? api.createAgent(input)
-        : Promise.resolve({ ok: false, error: 'Creating bots is unavailable.' }),
-    deleteAgent: (agentId) => api.deleteAgent(agentId),
+    async createAgent(input) {
+      const create = api.createAgent
+      if (!create) {
+        return { ok: false as const, error: 'Creating bots is unavailable.' }
+      }
+      const name = input.name.trim()
+      const placeholderId = `pending:${String(++localIds)}`
+      const placeholder = makePlaceholderAgent(placeholderId, name, input.title ?? null)
+      const snapshot = state.optimistic
+      let createdId: string | null = null
+      let error = `Couldn't create ${name || 'bot'}`
+      const ok = await runOptimisticMutation({
+        failureLabel: `Couldn't create ${name || 'bot'}`,
+        apply() {
+          dispatch({
+            type: 'optimistic',
+            optimistic: addPlaceholder(state.optimistic, placeholder),
+          })
+          return snapshot
+        },
+        rollback(previous) {
+          dispatch({ type: 'optimistic', optimistic: previous })
+        },
+        commit: async () => {
+          const result = await create(input)
+          if (!result.ok) {
+            error = result.error
+            return result
+          }
+          createdId = result.agentId
+          return { ok: true as const }
+        },
+      })
+      dispatch({
+        type: 'optimistic',
+        optimistic: clearPlaceholder(state.optimistic, placeholderId),
+      })
+      if (!ok || !createdId) return { ok: false as const, error }
+      return { ok: true as const, agentId: createdId }
+    },
+    async deleteAgent(agentId) {
+      const agent = state.index.agents.find((row) => row.id === agentId)
+      const name = agent?.name ?? agentId
+      const wasPinned = isPinned(agentId)
+      const wasHidden = isHidden(agentId)
+      const appearance = agentAppearanceStore.getMap()[agentId] ?? null
+      const snapshot = {
+        optimistic: state.optimistic,
+        pinned: wasPinned,
+        hidden: wasHidden,
+        appearance,
+      }
+      let error = `Couldn't delete ${name}`
+      const ok = await runOptimisticMutation({
+        failureLabel: `Couldn't delete ${name}`,
+        apply() {
+          clearPinnedAgent(agentId)
+          clearHiddenAgent(agentId)
+          void agentAppearanceStore.set(agentId, null)
+          dispatch({
+            type: 'optimistic',
+            optimistic: addRemovedAgent(state.optimistic, agentId),
+          })
+          return snapshot
+        },
+        rollback(previous) {
+          if (previous.pinned) pinAgent(agentId)
+          if (previous.hidden) hideAgent(agentId)
+          void agentAppearanceStore.set(agentId, previous.appearance)
+          dispatch({ type: 'optimistic', optimistic: previous.optimistic })
+        },
+        commit: async () => {
+          const result = await api.deleteAgent(agentId)
+          if (!result.ok) error = result.error
+          return result
+        },
+      })
+      // Keep the removal until agents.list confirms (reconcileOverlay).
+      return ok ? { ok: true as const } : { ok: false as const, error }
+    },
     createGroupSession: (input) => api.createGroupSession(input),
     deleteGroupSession: (sessionKey) => api.deleteGroupSession(sessionKey),
     setSessionLabel: (sessionKey, label) => api.setSessionLabel(sessionKey, label),

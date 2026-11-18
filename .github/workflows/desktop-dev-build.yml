@@ -1,9 +1,10 @@
-name: Desktop development build
+name: Desktop Nightly build
 
-# Opt-in Development channel: signed (when secrets present) builds from main,
-# versioned <next-minor>-dev.<run_number>, published only under desktop/dev/.
-# Never writes desktop/latest/. Concurrency cancels superseded runs so macOS
-# runner minutes stay at one build per newest commit.
+# Opt-in Nightly channel: signed (when secrets present) builds from main,
+# versioned <next-minor>-nightly.<run_number>, published under desktop/nightly/
+# (and mirrored to desktop/dev/ for older Development clients). Never writes
+# desktop/latest/. Concurrency cancels superseded runs so macOS runner minutes
+# stay at one build per newest commit.
 #
 # Do not add pull_request here. Self-hosted mac runners must never run
 # untrusted PR code (the repo is private; CI uses the maru-ci label).
@@ -22,7 +23,7 @@ concurrency:
 
 jobs:
   version:
-    name: Compute development version
+    name: Compute Nightly version
     runs-on: [self-hosted, macOS, maru-ci]
     outputs:
       version: ${{ steps.version.outputs.version }}
@@ -34,14 +35,14 @@ jobs:
       - id: version
         run: |
           set -euo pipefail
-          VERSION="$(node scripts/desktop-dev-version.mjs "${{ github.run_number }}")"
+          VERSION="$(node scripts/desktop-channel-version.mjs nightly "${{ github.run_number }}")"
           echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
-          echo "Development version: ${VERSION}"
+          echo "Nightly version: ${VERSION}"
 
   build-mac:
-    name: mac arm64 (dev)
+    name: mac arm64 (nightly)
     needs: [version]
-    # Always the self-hosted Mac: no paid GitHub macOS fallback for dev builds.
+    # Always the self-hosted Mac: no paid GitHub macOS fallback for Nightly builds.
     # If the Mac is asleep the job waits in the queue.
     runs-on: [self-hosted, macOS, ARM64, maru-mac]
     # One mac desktop build at a time (protects the persistent self-hosted Mac).
@@ -55,16 +56,16 @@ jobs:
           set -euo pipefail
           rm -rf apps/desktop/out apps/desktop/release
       - uses: ./.github/actions/setup-npm
-      - name: Set development package version
+      - name: Set Nightly package version
         env:
-          DEV_VERSION: ${{ needs.version.outputs.version }}
+          CHANNEL_VERSION: ${{ needs.version.outputs.version }}
         run: |
           set -euo pipefail
           node -e "
             const fs = require('node:fs');
             const path = 'apps/desktop/package.json';
             const pkg = JSON.parse(fs.readFileSync(path, 'utf8'));
-            pkg.version = process.env.DEV_VERSION;
+            pkg.version = process.env.CHANNEL_VERSION;
             fs.writeFileSync(path, JSON.stringify(pkg, null, 2) + '\n');
             console.log('apps/desktop version ->', pkg.version);
           "
@@ -92,7 +93,7 @@ jobs:
           CSC_LINK: ${{ secrets.CSC_LINK }}
           CSC_KEY_PASSWORD: ${{ secrets.CSC_KEY_PASSWORD }}
         run: bash scripts/ci-mac-signing-prepare.sh
-      - name: Package macOS arm64 (development feed)
+      - name: Package macOS arm64 (Nightly feed)
         env:
           CSC_LINK: ${{ secrets.CSC_LINK }}
           CSC_KEY_PASSWORD: ${{ secrets.CSC_KEY_PASSWORD }}
@@ -100,7 +101,7 @@ jobs:
           APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
         run: |
           set -euo pipefail
-          PUBLISH_URL='https://releases.maru.chaeyn.com/desktop/dev'
+          PUBLISH_URL='https://releases.maru.chaeyn.com/desktop/nightly'
           if [ "${{ steps.creds.outputs.signing }}" = "true" ]; then
             npm run dist:mac -w @chaeyn/maru-desktop -- -c.publish.url="${PUBLISH_URL}"
           else
@@ -143,12 +144,14 @@ jobs:
           zips=(apps/desktop/release/*.zip)
           DMG="${dmgs[0]:-}"
           ZIP="${zips[0]:-}"
-          # Prerelease versions (0.5.0-dev.N) make electron-builder write dev-mac.yml.
-          # Keep it for dev-version clients and mirror it as latest-mac.yml for
-          # stable-version clients that switch to the Development channel.
-          if [ -f apps/desktop/release/dev-mac.yml ] && [ ! -f apps/desktop/release/latest-mac.yml ]; then
-            cp apps/desktop/release/dev-mac.yml apps/desktop/release/latest-mac.yml
-          fi
+          # Prerelease versions (0.7.0-nightly.N) make electron-builder write nightly-mac.yml
+          # (or legacy channel yml). Mirror as latest-mac.yml for Stable-version clients
+          # that switch to the Nightly channel.
+          for src in nightly-mac.yml beta-mac.yml dev-mac.yml; do
+            if [ -f "apps/desktop/release/${src}" ] && [ ! -f apps/desktop/release/latest-mac.yml ]; then
+              cp "apps/desktop/release/${src}" apps/desktop/release/latest-mac.yml
+            fi
+          done
           test -f apps/desktop/release/latest-mac.yml
           test -n "${DMG}"
           test -n "${ZIP}"
@@ -165,17 +168,18 @@ jobs:
       - name: Upload mac artifacts
         uses: actions/upload-artifact@v5
         with:
-          name: maru-mac-arm64-dev
+          name: maru-mac-arm64-nightly
           path: |
             apps/desktop/release/*.dmg
             apps/desktop/release/*.zip
             apps/desktop/release/*.blockmap
             apps/desktop/release/latest-mac.yml
+            apps/desktop/release/nightly-mac.yml
             apps/desktop/release/dev-mac.yml
             apps/desktop/release/stable/Maru-mac-arm64.dmg
             apps/desktop/release/stable/Maru-mac-arm64.dmg.sha256
           if-no-files-found: error
-      - name: Publish mac artifacts to R2 (desktop/dev)
+      - name: Publish mac artifacts to R2 (desktop/nightly + desktop/dev)
         env:
           R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
           R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
@@ -187,35 +191,35 @@ jobs:
             echo "R2 secrets absent; skipping public releases upload" >&2
             exit 1
           fi
-          bash scripts/publish-desktop-r2.sh "${TAG_NAME}" mac dev
+          bash scripts/publish-desktop-r2.sh "${TAG_NAME}" mac nightly
 
-  # Linux dev builds only on manual dispatch: they need a Linux host and the
-  # Development channel is used on macOS. Tagged releases still build Linux.
+  # Linux Nightly builds only on manual dispatch: they need a Linux host and the
+  # Nightly channel is used on macOS. Tagged releases still build Linux.
   build-linux:
-    name: linux AppImage (dev)
+    name: linux AppImage (nightly)
     needs: version
     if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
       - uses: ./.github/actions/setup-npm
-      - name: Set development package version
+      - name: Set Nightly package version
         env:
-          DEV_VERSION: ${{ needs.version.outputs.version }}
+          CHANNEL_VERSION: ${{ needs.version.outputs.version }}
         run: |
           set -euo pipefail
           node -e "
             const fs = require('node:fs');
             const path = 'apps/desktop/package.json';
             const pkg = JSON.parse(fs.readFileSync(path, 'utf8'));
-            pkg.version = process.env.DEV_VERSION;
+            pkg.version = process.env.CHANNEL_VERSION;
             fs.writeFileSync(path, JSON.stringify(pkg, null, 2) + '\n');
             console.log('apps/desktop version ->', pkg.version);
           "
-      - name: Package Linux AppImage (development feed)
+      - name: Package Linux AppImage (Nightly feed)
         run: |
           set -euo pipefail
-          PUBLISH_URL='https://releases.maru.chaeyn.com/desktop/dev'
+          PUBLISH_URL='https://releases.maru.chaeyn.com/desktop/nightly'
           npm run dist:linux -w @chaeyn/maru-desktop -- -c.publish.url="${PUBLISH_URL}"
       - name: Stable-named Linux artifacts and checksums
         run: |
@@ -225,12 +229,11 @@ jobs:
           mkdir -p "${STABLE_DIR}"
           images=(apps/desktop/release/*.AppImage)
           APPIMAGE="${images[0]:-}"
-          # Prerelease versions (0.5.0-dev.N) make electron-builder write dev-linux.yml.
-          # Keep it for dev-version clients and mirror it as latest-linux.yml for
-          # stable-version clients that switch to the Development channel.
-          if [ -f apps/desktop/release/dev-linux.yml ] && [ ! -f apps/desktop/release/latest-linux.yml ]; then
-            cp apps/desktop/release/dev-linux.yml apps/desktop/release/latest-linux.yml
-          fi
+          for src in nightly-linux.yml beta-linux.yml dev-linux.yml; do
+            if [ -f "apps/desktop/release/${src}" ] && [ ! -f apps/desktop/release/latest-linux.yml ]; then
+              cp "apps/desktop/release/${src}" apps/desktop/release/latest-linux.yml
+            fi
+          done
           test -f apps/desktop/release/latest-linux.yml
           test -n "${APPIMAGE}"
           cp "${APPIMAGE}" "${STABLE_DIR}/Maru-linux-x86_64.AppImage"
@@ -246,16 +249,17 @@ jobs:
       - name: Upload Linux artifact
         uses: actions/upload-artifact@v5
         with:
-          name: maru-linux-x64-dev
+          name: maru-linux-x64-nightly
           path: |
             apps/desktop/release/*.AppImage
             apps/desktop/release/*.blockmap
             apps/desktop/release/latest-linux.yml
+            apps/desktop/release/nightly-linux.yml
             apps/desktop/release/dev-linux.yml
             apps/desktop/release/stable/Maru-linux-x86_64.AppImage
             apps/desktop/release/stable/Maru-linux-x86_64.AppImage.sha256
           if-no-files-found: error
-      - name: Publish Linux artifacts to R2 (desktop/dev)
+      - name: Publish Linux artifacts to R2 (desktop/nightly + desktop/dev)
         env:
           R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
           R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
@@ -267,4 +271,4 @@ jobs:
             echo "R2 secrets absent; skipping public releases upload" >&2
             exit 1
           fi
-          bash scripts/publish-desktop-r2.sh "${TAG_NAME}" linux dev
+          bash scripts/publish-desktop-r2.sh "${TAG_NAME}" linux nightly

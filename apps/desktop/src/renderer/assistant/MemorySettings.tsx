@@ -19,6 +19,7 @@ import {
   removeMemoryHistoryEntry,
   setEpisodicRetention,
 } from './memoryPrefs'
+import { runOptimisticMutation } from './optimisticMutation'
 import { Group, Row } from './ui'
 
 const Markdown = lazy(() => import('./Markdown').then((mod) => ({ default: mod.Markdown })))
@@ -253,7 +254,7 @@ function TypePanel({
   const [editing, setEditing] = useState<MemoryFile | null>(null)
   const [confirm, setConfirm] = useState<'item' | 'all' | null>(null)
   const [pendingName, setPendingName] = useState<string | null>(null)
-  const [busy, setBusy] = useState(false)
+  const [busy] = useState(false)
   const [status, setStatus] = useState<string | null>(null)
   const prefs = loadMemoryPrefs(agentId)
 
@@ -307,23 +308,50 @@ function TypePanel({
   }
 
   const clearItem = async (name: string) => {
-    setBusy(true)
     const current = await api.read(agentId, name)
     if ('error' in current) {
-      setBusy(false)
       setStatus(current.error)
       return
     }
-    const result = await api.deleteItem({
-      agentId,
-      name,
-      expectedHash: current.hash,
-    })
-    setBusy(false)
+    const previous = listed
     setConfirm(null)
     setPendingName(null)
-    if (!result.ok) {
-      setStatus(result.code === 'unsupported' ? result.reason : result.code)
+    setStatus(`Clearing ${name}…`)
+    if (listed) {
+      setListed({
+        ...listed,
+        items: listed.items.filter((item) => item.name !== name),
+        totalBytes: Math.max(
+          0,
+          listed.totalBytes - (listed.items.find((item) => item.name === name)?.size ?? 0),
+        ),
+      })
+    }
+    const ok = await runOptimisticMutation({
+      failureLabel: `Couldn't clear ${name}`,
+      apply() {
+        return previous
+      },
+      rollback(snapshot) {
+        setListed(snapshot)
+      },
+      commit: async () => {
+        const result = await api.deleteItem({
+          agentId,
+          name,
+          expectedHash: current.hash,
+        })
+        if (!result.ok) {
+          return {
+            ok: false as const,
+            error: result.code === 'unsupported' ? result.reason : result.code,
+          }
+        }
+        return { ok: true as const }
+      },
+    })
+    if (!ok) {
+      setStatus(null)
       return
     }
     appendMemoryHistory({
@@ -338,29 +366,44 @@ function TypePanel({
       previousHash: current.hash,
     })
     setStatus(`Cleared ${name}.`)
-    await reload()
   }
 
-  const clearAll = async () => {
-    setBusy(true)
-    const result = await api.deleteType({ agentId, type })
-    setBusy(false)
+  const clearAll = () => {
+    const previous = listed
     setConfirm(null)
-    if (!result.ok) {
-      setStatus(result.code === 'unsupported' ? result.reason : result.reason)
-      return
-    }
-    appendMemoryHistory({
-      id: `hist-${Date.now()}`,
-      at: Date.now(),
-      agentId,
-      name: `*:${type}`,
-      type,
-      action: 'clear',
-      source: 'user',
+    setStatus('Clearing…')
+    if (listed) setListed({ ...listed, items: [], totalBytes: 0 })
+    void runOptimisticMutation({
+      failureLabel: `Couldn't clear ${type}`,
+      apply() {
+        return previous
+      },
+      rollback(snapshot) {
+        setListed(snapshot)
+      },
+      commit: async () => {
+        const result = await api.deleteType({ agentId, type })
+        if (!result.ok) {
+          return {
+            ok: false as const,
+            error: result.code === 'unsupported' ? result.reason : result.reason,
+          }
+        }
+        appendMemoryHistory({
+          id: `hist-${Date.now()}`,
+          at: Date.now(),
+          agentId,
+          name: `*:${type}`,
+          type,
+          action: 'clear',
+          source: 'user',
+        })
+        setStatus(`Cleared ${result.cleared.length} file(s).`)
+        return { ok: true as const }
+      },
+    }).then((ok) => {
+      if (!ok) setStatus(null)
     })
-    setStatus(`Cleared ${result.cleared.length} file(s).`)
-    await reload()
   }
 
   const onRetention = (value: string) => {

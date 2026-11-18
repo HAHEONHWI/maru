@@ -1,8 +1,10 @@
+import { useState } from 'react'
 import type { JobView } from '@chaeyn/maru-jobs'
 import { formatDuration } from './format'
 import { Icon } from './icons'
 import { liveJobCards } from './jobEvents'
 import { useAssistant } from './context'
+import { runOptimisticMutation } from './optimisticMutation'
 
 function elapsed(job: JobView, now: number): string {
   const start = Date.parse(job.startedAt)
@@ -25,7 +27,8 @@ export function JobCards({
   now: number
 }) {
   const { jobs: api } = useAssistant()
-  const live = liveJobCards(jobs)
+  const [dismissed, setDismissed] = useState<string[]>([])
+  const live = liveJobCards(jobs).filter((job) => !dismissed.includes(job.id))
   if (live.length === 0) return null
 
   return (
@@ -69,7 +72,22 @@ export function JobCards({
                 <button
                   type="button"
                   className="link-button"
-                  onClick={() => void api?.dismiss({ agentId, jobId: job.id })}
+                  onClick={() => {
+                    if (!api) return
+                    void runOptimisticMutation({
+                      failureLabel: "Couldn't dismiss worker",
+                      apply() {
+                        setDismissed((current) =>
+                          current.includes(job.id) ? current : [...current, job.id],
+                        )
+                        return job.id
+                      },
+                      rollback(id) {
+                        setDismissed((current) => current.filter((row) => row !== id))
+                      },
+                      commit: () => api.dismiss({ agentId, jobId: job.id }),
+                    })
+                  }}
                 >
                   Dismiss
                 </button>

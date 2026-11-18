@@ -1,0 +1,260 @@
+name: Desktop Beta build
+
+# Opt-in Beta channel: signed (when secrets present) builds from the chosen
+# ref (main or a release branch), versioned <next-minor>-beta.<run_number>,
+# published only under desktop/beta/. Never writes desktop/latest/ or
+# desktop/nightly/. Manual dispatch only.
+#
+# Do not add pull_request here. Self-hosted mac runners must never run
+# untrusted PR code (the repo is private; CI uses the maru-ci label).
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: desktop-beta-build
+  cancel-in-progress: true
+
+jobs:
+  version:
+    name: Compute Beta version
+    runs-on: [self-hosted, macOS, maru-ci]
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - id: version
+        run: |
+          set -euo pipefail
+          VERSION="$(node scripts/desktop-channel-version.mjs beta "${{ github.run_number }}")"
+          echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
+          echo "Beta version: ${VERSION}"
+
+  build-mac:
+    name: mac arm64 (beta)
+    needs: [version]
+    runs-on: [self-hosted, macOS, ARM64, maru-mac]
+    concurrency:
+      group: maru-mac-runner
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v7
+      - name: Clean previous desktop build outputs
+        run: |
+          set -euo pipefail
+          rm -rf apps/desktop/out apps/desktop/release
+      - uses: ./.github/actions/setup-npm
+      - name: Set Beta package version
+        env:
+          CHANNEL_VERSION: ${{ needs.version.outputs.version }}
+        run: |
+          set -euo pipefail
+          node -e "
+            const fs = require('node:fs');
+            const path = 'apps/desktop/package.json';
+            const pkg = JSON.parse(fs.readFileSync(path, 'utf8'));
+            pkg.version = process.env.CHANNEL_VERSION;
+            fs.writeFileSync(path, JSON.stringify(pkg, null, 2) + '\n');
+            console.log('apps/desktop version ->', pkg.version);
+          "
+      - name: Detect Apple signing credentials
+        id: creds
+        env:
+          CSC_LINK: ${{ secrets.CSC_LINK }}
+          CSC_KEY_PASSWORD: ${{ secrets.CSC_KEY_PASSWORD }}
+          APPLE_API_KEY_P8: ${{ secrets.APPLE_API_KEY_P8 }}
+          APPLE_API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
+          APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
+        run: |
+          if [ -n "$CSC_LINK" ] && [ -n "$CSC_KEY_PASSWORD" ] && [ -n "$APPLE_API_KEY_P8" ] && [ -n "$APPLE_API_KEY_ID" ] && [ -n "$APPLE_API_ISSUER" ]; then
+            echo "signing=true" >> "$GITHUB_OUTPUT"
+            echo "Apple signing + notarization credentials present"
+          else
+            echo "signing=false" >> "$GITHUB_OUTPUT"
+            echo "Apple signing secrets absent; building unsigned (CSC_IDENTITY_AUTO_DISCOVERY=false, notarize off)"
+          fi
+      - name: Prepare temporary signing workspace
+        id: signing_prep
+        env:
+          SIGNING: ${{ steps.creds.outputs.signing }}
+          APPLE_API_KEY_P8: ${{ secrets.APPLE_API_KEY_P8 }}
+          CSC_LINK: ${{ secrets.CSC_LINK }}
+          CSC_KEY_PASSWORD: ${{ secrets.CSC_KEY_PASSWORD }}
+        run: bash scripts/ci-mac-signing-prepare.sh
+      - name: Package macOS arm64 (Beta feed)
+        env:
+          CSC_LINK: ${{ secrets.CSC_LINK }}
+          CSC_KEY_PASSWORD: ${{ secrets.CSC_KEY_PASSWORD }}
+          APPLE_API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
+          APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
+        run: |
+          set -euo pipefail
+          PUBLISH_URL='https://releases.maru.chaeyn.com/desktop/beta'
+          if [ "${{ steps.creds.outputs.signing }}" = "true" ]; then
+            npm run dist:mac -w @chaeyn/maru-desktop -- -c.publish.url="${PUBLISH_URL}"
+          else
+            export CSC_IDENTITY_AUTO_DISCOVERY=false
+            npm run dist:mac -w @chaeyn/maru-desktop -- --config.mac.notarize=false -c.publish.url="${PUBLISH_URL}"
+          fi
+      - name: Verify signed mac artifacts
+        if: steps.creds.outputs.signing == 'true'
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          APP="$(find apps/desktop/release -name 'Maru.app' -type d | head -n 1)"
+          dmgs=(apps/desktop/release/*.dmg)
+          DMG="${dmgs[0]:-}"
+          if [ -z "$APP" ] || [ -z "$DMG" ]; then
+            echo "Expected Maru.app and .dmg under apps/desktop/release/" >&2
+            ls -laR apps/desktop/release || true
+            exit 1
+          fi
+          echo "== codesign --verify --deep --strict =="
+          codesign --verify --deep --strict "$APP"
+          echo "codesign: ok ($APP)"
+          echo "== spctl -a -vvv -t install =="
+          spctl -a -vvv -t install "$APP"
+          echo "== xcrun stapler validate (app) =="
+          xcrun stapler validate "$APP"
+          echo "verification complete"
+      - name: Remove signing material
+        if: always()
+        env:
+          KEYCHAIN_SNAPSHOT: ${{ steps.signing_prep.outputs.keychain_snapshot }}
+        run: bash scripts/ci-mac-signing-cleanup.sh
+      - name: Stable-named mac artifacts and checksums
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          STABLE_DIR="apps/desktop/release/stable"
+          mkdir -p "${STABLE_DIR}"
+          dmgs=(apps/desktop/release/*.dmg)
+          zips=(apps/desktop/release/*.zip)
+          DMG="${dmgs[0]:-}"
+          ZIP="${zips[0]:-}"
+          for src in beta-mac.yml nightly-mac.yml dev-mac.yml; do
+            if [ -f "apps/desktop/release/${src}" ] && [ ! -f apps/desktop/release/latest-mac.yml ]; then
+              cp "apps/desktop/release/${src}" apps/desktop/release/latest-mac.yml
+            fi
+          done
+          test -f apps/desktop/release/latest-mac.yml
+          test -n "${DMG}"
+          test -n "${ZIP}"
+          cp "${DMG}" "${STABLE_DIR}/Maru-mac-arm64.dmg"
+          (
+            cd "${STABLE_DIR}"
+            shasum -a 256 "Maru-mac-arm64.dmg" > "Maru-mac-arm64.dmg.sha256"
+          )
+          echo "Stable mac artifact:"
+          ls -la "${STABLE_DIR}/Maru-mac-arm64.dmg" "${STABLE_DIR}/Maru-mac-arm64.dmg.sha256"
+          cat "${STABLE_DIR}/Maru-mac-arm64.dmg.sha256"
+          echo "Updater metadata:"
+          ls -la apps/desktop/release/latest-mac.yml apps/desktop/release/*.zip apps/desktop/release/*.blockmap
+      - name: Upload mac artifacts
+        uses: actions/upload-artifact@v5
+        with:
+          name: maru-mac-arm64-beta
+          path: |
+            apps/desktop/release/*.dmg
+            apps/desktop/release/*.zip
+            apps/desktop/release/*.blockmap
+            apps/desktop/release/latest-mac.yml
+            apps/desktop/release/beta-mac.yml
+            apps/desktop/release/stable/Maru-mac-arm64.dmg
+            apps/desktop/release/stable/Maru-mac-arm64.dmg.sha256
+          if-no-files-found: error
+      - name: Publish mac artifacts to R2 (desktop/beta)
+        env:
+          R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
+          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          TAG_NAME: ${{ needs.version.outputs.version }}
+        run: |
+          set -euo pipefail
+          if [ -z "${R2_ACCOUNT_ID}" ] || [ -z "${R2_ACCESS_KEY_ID}" ] || [ -z "${R2_SECRET_ACCESS_KEY}" ]; then
+            echo "R2 secrets absent; skipping public releases upload" >&2
+            exit 1
+          fi
+          bash scripts/publish-desktop-r2.sh "${TAG_NAME}" mac beta
+
+  build-linux:
+    name: linux AppImage (beta)
+    needs: version
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/setup-npm
+      - name: Set Beta package version
+        env:
+          CHANNEL_VERSION: ${{ needs.version.outputs.version }}
+        run: |
+          set -euo pipefail
+          node -e "
+            const fs = require('node:fs');
+            const path = 'apps/desktop/package.json';
+            const pkg = JSON.parse(fs.readFileSync(path, 'utf8'));
+            pkg.version = process.env.CHANNEL_VERSION;
+            fs.writeFileSync(path, JSON.stringify(pkg, null, 2) + '\n');
+            console.log('apps/desktop version ->', pkg.version);
+          "
+      - name: Package Linux AppImage (Beta feed)
+        run: |
+          set -euo pipefail
+          PUBLISH_URL='https://releases.maru.chaeyn.com/desktop/beta'
+          npm run dist:linux -w @chaeyn/maru-desktop -- -c.publish.url="${PUBLISH_URL}"
+      - name: Stable-named Linux artifacts and checksums
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          STABLE_DIR="apps/desktop/release/stable"
+          mkdir -p "${STABLE_DIR}"
+          images=(apps/desktop/release/*.AppImage)
+          APPIMAGE="${images[0]:-}"
+          for src in beta-linux.yml nightly-linux.yml dev-linux.yml; do
+            if [ -f "apps/desktop/release/${src}" ] && [ ! -f apps/desktop/release/latest-linux.yml ]; then
+              cp "apps/desktop/release/${src}" apps/desktop/release/latest-linux.yml
+            fi
+          done
+          test -f apps/desktop/release/latest-linux.yml
+          test -n "${APPIMAGE}"
+          cp "${APPIMAGE}" "${STABLE_DIR}/Maru-linux-x86_64.AppImage"
+          (
+            cd "${STABLE_DIR}"
+            sha256sum "Maru-linux-x86_64.AppImage" > "Maru-linux-x86_64.AppImage.sha256"
+          )
+          echo "Stable Linux artifact:"
+          ls -la "${STABLE_DIR}/Maru-linux-x86_64.AppImage" "${STABLE_DIR}/Maru-linux-x86_64.AppImage.sha256"
+          cat "${STABLE_DIR}/Maru-linux-x86_64.AppImage.sha256"
+          echo "Updater metadata:"
+          ls -la apps/desktop/release/latest-linux.yml apps/desktop/release/*.blockmap
+      - name: Upload Linux artifact
+        uses: actions/upload-artifact@v5
+        with:
+          name: maru-linux-x64-beta
+          path: |
+            apps/desktop/release/*.AppImage
+            apps/desktop/release/*.blockmap
+            apps/desktop/release/latest-linux.yml
+            apps/desktop/release/beta-linux.yml
+            apps/desktop/release/stable/Maru-linux-x86_64.AppImage
+            apps/desktop/release/stable/Maru-linux-x86_64.AppImage.sha256
+          if-no-files-found: error
+      - name: Publish Linux artifacts to R2 (desktop/beta)
+        env:
+          R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
+          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          TAG_NAME: ${{ needs.version.outputs.version }}
+        run: |
+          set -euo pipefail
+          if [ -z "${R2_ACCOUNT_ID}" ] || [ -z "${R2_ACCESS_KEY_ID}" ] || [ -z "${R2_SECRET_ACCESS_KEY}" ]; then
+            echo "R2 secrets absent; skipping public releases upload" >&2
+            exit 1
+          fi
+          bash scripts/publish-desktop-r2.sh "${TAG_NAME}" linux beta

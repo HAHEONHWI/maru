@@ -3,7 +3,8 @@ import * as Switch from '@radix-ui/react-switch'
 import { useCallback, useEffect, useState } from 'react'
 import {
   describeUpdateStatus,
-  isDevelopmentBuild,
+  isBetaBuild,
+  isNightlyBuild,
   isUpdateChannel,
   type UpdateChannel,
   type UpdaterSettings,
@@ -13,8 +14,20 @@ import { Group, Row } from './ui'
 
 const CHANNELS: { id: UpdateChannel; label: string }[] = [
   { id: 'stable', label: 'Stable' },
-  { id: 'development', label: 'Development' },
+  { id: 'beta', label: 'Beta' },
+  { id: 'nightly', label: 'Nightly' },
 ]
+
+function channelDescription(channel: UpdateChannel): string {
+  switch (channel) {
+    case 'nightly':
+      return 'Follows signed builds from main on the public Nightly feed.'
+    case 'beta':
+      return 'Follows Beta builds. Switching to Stable waits for the next tagged release.'
+    case 'stable':
+      return 'Follows tagged releases. Switching back from Beta or Nightly waits for the next stable release.'
+  }
+}
 
 export function UpdateSettings() {
   const [snapshot, setSnapshot] = useState<UpdaterSnapshot | null>(null)
@@ -81,23 +94,28 @@ export function UpdateSettings() {
 
   const disabled = snapshot.status.kind === 'disabled'
   const statusText = describeUpdateStatus(snapshot.status)
-  const developmentBuild = isDevelopmentBuild(snapshot.currentVersion)
-  const channelDescription =
-    snapshot.settings.channel === 'development'
-      ? 'Follows signed builds from main on the public development feed.'
-      : 'Follows tagged releases. Switching back from Development waits for the next stable release.'
+  const nightlyBuild = isNightlyBuild(snapshot.currentVersion)
+  const betaBuild = isBetaBuild(snapshot.currentVersion)
 
   return (
     <Group title="Updates">
-      {developmentBuild ? (
+      {nightlyBuild ? (
         <Row
           label="Build"
-          description="This install came from the development feed (main), not a tagged release."
+          description="This install came from the Nightly feed (main), not a tagged release."
         >
-          <span className="settings-value">Development build</span>
+          <span className="settings-value">Nightly build</span>
         </Row>
       ) : null}
-      <Row label="Channel" description={channelDescription}>
+      {betaBuild ? (
+        <Row
+          label="Build"
+          description="This install came from the Beta feed, not a tagged release."
+        >
+          <span className="settings-value">Beta build</span>
+        </Row>
+      ) : null}
+      <Row label="Channel" description={channelDescription(snapshot.settings.channel)}>
         <RadioGroup.Root
           className="segmented"
           aria-label="Update channel"

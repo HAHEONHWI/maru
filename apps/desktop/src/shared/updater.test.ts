@@ -4,7 +4,10 @@ import {
   disableReason,
   feedUrlForChannel,
   hasActiveAgentWork,
+  isBetaBuild,
   isDevelopmentBuild,
+  isNightlyBuild,
+  normalizeUpdateChannel,
   parseUpdaterSettings,
   restartWithActiveWorkMessage,
   updateReadyNotice,
@@ -91,36 +94,74 @@ describe('parseUpdaterSettings', () => {
     })
   })
 
+  it('maps legacy Development channel ids to Nightly', () => {
+    expect(parseUpdaterSettings({ autoCheck: true, channel: 'development' })).toEqual({
+      autoCheck: true,
+      channel: 'nightly',
+    })
+    expect(parseUpdaterSettings({ autoCheck: false, channel: 'dev' })).toEqual({
+      autoCheck: false,
+      channel: 'nightly',
+    })
+  })
+
+  it('accepts Beta and Nightly', () => {
+    expect(parseUpdaterSettings({ autoCheck: true, channel: 'beta' })).toEqual({
+      autoCheck: true,
+      channel: 'beta',
+    })
+    expect(parseUpdaterSettings({ autoCheck: true, channel: 'nightly' })).toEqual({
+      autoCheck: true,
+      channel: 'nightly',
+    })
+  })
+
   it('rejects a missing autoCheck flag', () => {
     expect(parseUpdaterSettings({})).toMatch(/Automatic update/)
   })
 
   it('rejects an unknown channel', () => {
-    expect(parseUpdaterSettings({ autoCheck: true, channel: 'beta' })).toMatch(/channel/)
+    expect(parseUpdaterSettings({ autoCheck: true, channel: 'canary' })).toMatch(/channel/)
   })
 })
 
 describe('update channel policy', () => {
-  it('maps Stable to desktop/latest and Development to desktop/dev', () => {
+  it('maps Stable, Beta, and Nightly to their public feeds', () => {
     expect(feedUrlForChannel('stable')).toBe('https://releases.maru.chaeyn.com/desktop/latest')
-    expect(feedUrlForChannel('development')).toBe('https://releases.maru.chaeyn.com/desktop/dev')
+    expect(feedUrlForChannel('beta')).toBe('https://releases.maru.chaeyn.com/desktop/beta')
+    expect(feedUrlForChannel('nightly')).toBe('https://releases.maru.chaeyn.com/desktop/nightly')
   })
 
-  it('never enables downgrade; Development allows prerelease', () => {
+  it('never enables downgrade; Beta and Nightly allow prerelease', () => {
     expect(updaterFlagsForChannel('stable')).toEqual({
       allowPrerelease: false,
       allowDowngrade: false,
     })
-    expect(updaterFlagsForChannel('development')).toEqual({
+    expect(updaterFlagsForChannel('beta')).toEqual({
+      allowPrerelease: true,
+      allowDowngrade: false,
+    })
+    expect(updaterFlagsForChannel('nightly')).toEqual({
       allowPrerelease: true,
       allowDowngrade: false,
     })
   })
 
-  it('detects CI development build versions', () => {
-    expect(isDevelopmentBuild('0.5.0-dev.42')).toBe(true)
-    expect(isDevelopmentBuild('0.5.0')).toBe(false)
-    expect(isDevelopmentBuild('0.5.0-beta.1')).toBe(false)
+  it('normalizes legacy Development ids', () => {
+    expect(normalizeUpdateChannel('development')).toBe('nightly')
+    expect(normalizeUpdateChannel('dev')).toBe('nightly')
+    expect(normalizeUpdateChannel('stable')).toBe('stable')
+    expect(normalizeUpdateChannel('other')).toBeNull()
+  })
+
+  it('detects CI Nightly and Beta build versions', () => {
+    expect(isNightlyBuild('0.7.0-nightly.31')).toBe(true)
+    expect(isNightlyBuild('0.5.0-dev.42')).toBe(true)
+    expect(isNightlyBuild('0.7.0-beta.1')).toBe(false)
+    expect(isNightlyBuild('0.7.0')).toBe(false)
+    expect(isBetaBuild('0.7.0-beta.3')).toBe(true)
+    expect(isBetaBuild('0.7.0-nightly.1')).toBe(false)
+    expect(isDevelopmentBuild('0.7.0-nightly.2')).toBe(true)
   })
 })
 

@@ -5,7 +5,8 @@ import { MAX_GROUP_MEMBERS, MIN_GROUP_MEMBERS, type AgentToAgentPolicy } from '.
 import { useResolvedAppearance } from './agentAppearance'
 import { AgentAvatar } from './Avatar'
 import { useAssistant, usePortalContainer } from './context'
-import { createBotGroup } from './groups'
+import { createBotGroup, deleteBotGroup } from './groups'
+import { runOptimisticMutation } from './optimisticMutation'
 import { AgentToAgentNotice } from './AgentToAgentNotice'
 
 type Props = {
@@ -97,30 +98,37 @@ export function NewGroupDialog({ agents, onClose, onCreated }: Props) {
       setPolicyNotice({ policy: policyResult.policy, error: null })
       return
     }
-    const group = createBotGroup({
+    const draft = {
       name: name.trim(),
       coordinatorId: coordinator.id,
       memberIds: selected,
-    })
-    if (!group) {
+    }
+    const preview = createBotGroup(draft)
+    if (!preview) {
       setBusy(false)
       setError(
         `Pick ${String(MIN_GROUP_MEMBERS)}–${String(MAX_GROUP_MEMBERS)} bots including the coordinator.`,
       )
       return
     }
-    const created = await store.createGroupSession({
-      sessionKey: group.sessionKey,
-      agentId: coordinator.id,
-      label: group.name,
-    })
-    setBusy(false)
-    if (!created.ok) {
-      setError(created.error)
-      return
-    }
-    onCreated(group.id, group.coordinatorId, group.sessionKey)
+    // Local group is already written; close and finish the Gateway session in the background.
+    onCreated(preview.id, preview.coordinatorId, preview.sessionKey)
     onClose()
+    void runOptimisticMutation({
+      failureLabel: `Couldn't create group ${preview.name}`,
+      apply() {
+        return preview.id
+      },
+      rollback(groupId) {
+        deleteBotGroup(groupId)
+      },
+      commit: () =>
+        store.createGroupSession({
+          sessionKey: preview.sessionKey,
+          agentId: coordinator.id,
+          label: preview.name,
+        }),
+    })
   }
 
   if (policyNotice) {
