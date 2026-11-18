@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest'
 const read = (path: string) => readFileSync(new URL(path, import.meta.url), 'utf8')
 const tokensCss = read('./renderer/assistant/tokens.css')
 const designMarkdown = read('../../../DESIGN.md')
+const RENDERER_CSS = ['./renderer/assistant/panel.css', './renderer/runs/runs.css'] as const
 
 type Tokens = Record<string, string>
 
@@ -162,4 +163,14 @@ describe('DESIGN.md', () => {
       expect(failures).toEqual([])
     },
   )
+
+  it('keeps renderer CSS free of text-transform: uppercase', () => {
+    const hits = RENDERER_CSS.flatMap((path) => {
+      const source = read(path)
+      return [...source.matchAll(/text-transform\s*:\s*uppercase/gi)].map(
+        (match) => `${path}:${source.slice(0, match.index).split('\n').length}`,
+      )
+    })
+    expect(hits).toEqual([])
+  })
 })
