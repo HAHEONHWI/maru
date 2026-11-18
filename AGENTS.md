@@ -22,9 +22,9 @@ Private material lives in a private directory **outside the repo**. Never refere
 
 ## While working
 
-- One logical change per commit, [Conventional Commits](https://www.conventionalcommits.org/) format (`feat(scope): …`).
+- One logical change per commit, [Conventional Commits](https://www.conventionalcommits.org/) format (`feat(scope): …`). Types, scopes, examples, and how release-please reads merge commits: [.claude/skills/commit-titles/SKILL.md](.claude/skills/commit-titles/SKILL.md). No CI checks PR titles, so check yours before `gh pr create`.
 - Work on a branch and open a PR linked to an issue. Never push to `main`.
-- Before opening or updating a PR, follow [docs/agent-pr-hygiene.md](docs/agent-pr-hygiene.md) (labels on the PR, English title/body, real verification). Run `npm run check` (same steps as CI, fail-fast) and report the exact command and result in the PR.
+- Before opening or updating a PR, follow [docs/agent-pr-hygiene.md](docs/agent-pr-hygiene.md) (labels on the PR, English title/body, real verification). Run `npm run check` (same steps as CI, fail-fast) and report the exact command and result in the PR. CI does not run on PRs; it runs on pushes to `main` ([docs/self-hosted-linux-runner.md](docs/self-hosted-linux-runner.md)), so your local run is the PR gate.
 - Keep OpenClaw as an upstream dependency. Do not copy or patch OpenClaw source; prefer plugins, config, or skills. See PRODUCT.md §7.
 - Code borrowed from the `lkh0310kr/workspace` design reference (or any other project) must be recorded in `docs/PROVENANCE.md` (source path, commit, what changed). Never copy the reference repo's vendored third-party bundles.
 - Adding a dependency or copying third-party code requires updating `THIRD_PARTY_NOTICES.md` (run `npm run notices`) in the same PR.
