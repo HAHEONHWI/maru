@@ -1,6 +1,8 @@
 import {
   MAX_WORKER_INSTRUCTION_CHARS,
   MAX_WORKER_OUTPUT_CHARS,
+  MAX_WORKER_TRANSCRIPT_TURNS,
+  MAX_WORKER_TURN_CHARS,
   WORKER_CAPABILITIES,
   WORKER_KINDS,
   WORKER_RECORD_VERSION,
@@ -12,6 +14,7 @@ import {
   type WorkerLinks,
   type WorkerRecord,
   type WorkerStatus,
+  type WorkerTurn,
   type WorkerWhere,
 } from "./schema.js";
 
@@ -140,6 +143,61 @@ function parseFreeText(
 const ENGINE_RE = /^[A-Za-z0-9][A-Za-z0-9 ._-]{0,59}$/;
 const TMUX_TARGET_RE = /^[A-Za-z0-9._-]{1,128}:[A-Za-z0-9._-]{1,128}$/;
 
+const TOOL_NAME_RE = /^[A-Za-z0-9][A-Za-z0-9_.:-]{0,63}$/;
+
+/** Why a turn is invalid, or null when it is fine. */
+function turnError(entry: unknown): string | null {
+  const kind = isRecord(entry) ? entry.kind : undefined;
+  if (!isRecord(entry)) return "must be an object";
+  if (kind === "user" || kind === "assistant") {
+    const text = asString(entry.text)?.trim() ?? "";
+    return text === "" || text.length > MAX_WORKER_TURN_CHARS
+      ? `text must be 1-${String(MAX_WORKER_TURN_CHARS)} characters`
+      : null;
+  }
+  if (kind !== "tool") return "kind must be user, assistant, or tool";
+  const title = asString(entry.title)?.trim() ?? "";
+  if (!TOOL_NAME_RE.test(asString(entry.tool) ?? "") || title === "" || title.length > 500) {
+    return "a tool turn needs a tool name and a title up to 500 characters";
+  }
+  const status: unknown = entry.status;
+  return status === undefined || status === "done" || status === "error"
+    ? null
+    : "status must be done or error";
+}
+
+function toTurn(entry: Record<string, unknown>): WorkerTurn | null {
+  if (entry.kind === "user" || entry.kind === "assistant") {
+    const text = asString(entry.text)?.trim() ?? "";
+    return looksLikeSecret(text) ? null : { kind: entry.kind, text };
+  }
+  const title = asString(entry.title)?.trim() ?? "";
+  const status = entry.status === "done" || entry.status === "error" ? entry.status : undefined;
+  return looksLikeSecret(title)
+    ? null
+    : { kind: "tool", tool: asString(entry.tool) ?? "", title, ...(status ? { status } : {}) };
+}
+
+/** A turn that looks like it carries a credential is dropped; the rest of the transcript stays. */
+function parseTranscript(value: unknown, errors: WorkerValidationError[]): WorkerTurn[] | undefined {
+  if (value === undefined) return undefined;
+  if (!Array.isArray(value) || value.length > MAX_WORKER_TRANSCRIPT_TURNS) {
+    push(errors, "transcript", `must be an array of up to ${String(MAX_WORKER_TRANSCRIPT_TURNS)} turns`);
+    return undefined;
+  }
+  const entries = value as unknown[];
+  const invalid = entries.findIndex((entry) => turnError(entry) !== null);
+  if (invalid >= 0) {
+    push(errors, `transcript[${String(invalid)}]`, turnError(entries[invalid]) ?? "");
+    return undefined;
+  }
+  const turns = entries.flatMap((entry) => {
+    const turn = isRecord(entry) ? toTurn(entry) : null;
+    return turn ? [turn] : [];
+  });
+  return turns.length > 0 ? turns : undefined;
+}
+
 function parseAttach(value: unknown, errors: WorkerValidationError[]): WorkerAttach | undefined {
   if (value === undefined) return undefined;
   const target = isRecord(value) && value.kind === "tmux" ? asString(value.target) : null;
@@ -198,6 +256,7 @@ export function parseWorkerRecord(raw: unknown): WorkerParseResult {
     errors,
   );
   const output = parseFreeText(raw.output, "output", MAX_WORKER_OUTPUT_CHARS, errors);
+  const transcript = parseTranscript(raw.transcript, errors);
   let engine: string | undefined;
   if (raw.engine !== undefined) {
     const value = asString(raw.engine)?.trim() ?? "";
@@ -257,6 +316,7 @@ export function parseWorkerRecord(raw: unknown): WorkerParseResult {
     ...(instruction !== undefined ? { instruction } : {}),
     ...(engine !== undefined ? { engine } : {}),
     ...(output !== undefined ? { output } : {}),
+    ...(transcript !== undefined ? { transcript } : {}),
     ...(attach !== undefined ? { attach } : {}),
     ...(links !== undefined ? { links } : {}),
     ...(parentSessionKey !== undefined ? { parentSessionKey } : {}),

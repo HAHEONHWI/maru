@@ -285,7 +285,7 @@ export function createAssistantService(deps: AssistantServiceDeps): AssistantSer
   async function controlListedWorker(
     service: Pick<AssistantService, 'loadWorkers'>,
     input: WorkersStopInput,
-    action: 'release' | 'rerun',
+    action: 'stop' | 'release' | 'rerun',
   ): Promise<WorkersControlResult> {
     const gateway = live
     if (!gateway) return { ok: false, error: 'Not connected to the Gateway' }
@@ -997,17 +997,11 @@ export function createAssistantService(deps: AssistantServiceDeps): AssistantSer
           parentSessionKey: row.parentSessionKey,
           agentId: input.agentId,
         }))
-      const sessionKeys = Array.from(
-        new Set([
-          input.sessionKey ?? `agent:${input.agentId}:main`,
-          ...nativeSubagents.map((row) => row.sessionKey),
-        ]),
-      )
       try {
         return await loadAgentWorkers(
           gateway,
           input,
-          { subagents: nativeSubagents, sessionKeys },
+          { subagents: nativeSubagents },
           deps.clock.now(),
         )
       } catch (error) {
@@ -1037,28 +1031,8 @@ export function createAssistantService(deps: AssistantServiceDeps): AssistantSer
       })
       return result.ok ? { ok: true as const } : { ok: false as const, error: result.error }
     },
-    async stopWorker(input) {
-      const gateway = live
-      if (!gateway) return { ok: false as const, error: 'Not connected to the Gateway' }
-      const worker = await findListedWorker(this, input)
-      if (!worker) return { ok: false as const, error: 'Worker not found.' }
-      if (worker.source === 'process' && worker.nativeRef?.startsWith('process:')) {
-        try {
-          await gateway.request('sessions.processes.stop', {
-            processId: worker.nativeRef.slice('process:'.length),
-            key: worker.parentSessionKey,
-          })
-          return { ok: true as const }
-        } catch (error) {
-          return { ok: false as const, error: errorMessage(error) }
-        }
-      }
-      const result = await enqueueWorkerControl(gateway, {
-        agentId: input.agentId,
-        worker,
-        action: 'stop',
-      })
-      return result.ok ? { ok: true as const } : { ok: false as const, error: result.error }
+    stopWorker(input) {
+      return controlListedWorker(this, input, 'stop')
     },
     releaseWorker(input) {
       return controlListedWorker(this, input, 'release')

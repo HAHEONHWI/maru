@@ -11,6 +11,7 @@
  */
 
 import { spawn } from 'node:child_process'
+import { randomUUID } from 'node:crypto'
 import {
   appendFileSync,
   closeSync,
@@ -23,11 +24,12 @@ import {
   writeFileSync,
 } from 'node:fs'
 import { homedir } from 'node:os'
-import { join } from 'node:path'
+import { basename, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { drainControlPending, emptyControlFile, writeControlFile } from './control.mjs'
 import { buildStartRecord, runCommand } from './job.mjs'
 import { looksLikeSecret, nowIso, readJob, resolveJobsDir, writeJob } from './record.mjs'
+import { claudeSessionPath, claudeTranscript, readJsonlTail } from './transcript.mjs'
 
 const ENGINES = {
   claude: 'claude',
@@ -211,7 +213,10 @@ export async function runLaunch(options) {
   const jobLog = join(jobsDir, `${id}.log`)
   mkdirSync(jobsDir, { recursive: true, mode: 0o700 })
 
-  const { bin, args, engine } = buildLaunchCommand(flags)
+  const { bin, args: promptArgs, engine } = buildLaunchCommand(flags)
+  // Claude Code writes its session where the id says, which gives the Worker a real conversation.
+  const claudeSession = basename(bin) === 'claude' ? randomUUID() : null
+  const args = claudeSession ? ['--session-id', claudeSession, ...promptArgs] : promptArgs
   const useTmux = flags['no-tmux'] !== true
   const supervised = flags.wait === true
   const tmuxSession = String(flags['tmux-session'] ?? 'maru-jobs')
@@ -338,11 +343,25 @@ export async function runLaunch(options) {
 
   let stopRequested = false
   let lastOutput = ''
+  let lastTranscript = ''
+  /** @type {string | null} */
+  let sessionPath = null
+  const readTranscript = () => {
+    if (!claudeSession) return null
+    sessionPath ??= claudeSessionPath(cwd, claudeSession)
+    const turns = sessionPath ? claudeTranscript(readJsonlTail(sessionPath)) : []
+    const json = JSON.stringify(turns)
+    if (turns.length === 0 || json === lastTranscript) return null
+    lastTranscript = json
+    return turns
+  }
   const mirrorOutput = () => {
     const output = readableText(readTail(logPath))
-    if (output && output !== lastOutput) {
-      lastOutput = output
-      update({ output })
+    const transcript = readTranscript()
+    const changed = output && output !== lastOutput
+    if (changed) lastOutput = output
+    if (changed || transcript) {
+      update({ ...(changed ? { output } : {}), ...(transcript ? { transcript } : {}) })
     } else if (Date.now() - lastWrite > HEARTBEAT_MS) {
       update({})
     }

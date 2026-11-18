@@ -29,7 +29,6 @@ export type WorkersGap =
   | 'workspace-list'
   | 'workspace-get'
   | 'files-allowlist'
-  | 'processes'
   | 'cron-runs'
   | 'control-write'
   | 'sessions-send'
