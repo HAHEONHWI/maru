@@ -126,9 +126,12 @@ describe('Workers end to end with a fake local worker', () => {
   let agentPath: string
   let api: WorkersApi
   let stopService: () => void
+  let tmuxEnv: NodeJS.ProcessEnv
 
   beforeEach(async () => {
     root = mkdtempSync(join(tmpdir(), 'maru-workers-e2e-'))
+    // A tmux server of its own, so a run never touches the user's sessions.
+    tmuxEnv = { ...process.env, TMUX_TMPDIR: root, TMUX: '' }
     workspace = join(root, 'workspace')
     mkdirSync(join(workspace, 'work', 'jobs'), { recursive: true })
     mkdirSync(join(root, 'bin'))
@@ -165,6 +168,9 @@ describe('Workers end to end with a fake local worker', () => {
 
   afterEach(() => {
     stopService()
+    spawnSync('tmux', ['kill-server'], { env: tmuxEnv })
+    // Supervisors may run as systemd units that outlive the test; their argv names this root.
+    spawnSync('pkill', ['-f', root])
     rmSync(root, { recursive: true, force: true })
   })
 
@@ -226,59 +232,51 @@ describe('Workers end to end with a fake local worker', () => {
     expect(await exited).toBe(0)
   }, 30_000)
 
-  it.skipIf(!HAS_TMUX)(
-    'hands back an attachable tmux target and steers through the terminal',
-    async () => {
-      const id = 'e2e-tmux'
-      const session = 'maru-e2e'
-      const env = { ...process.env, TMUX_TMPDIR: root, TMUX: '' }
-      const tmux = (...args: string[]) => spawnSync('tmux', args, { env }).status
-      const find = workerIn(id)
-      try {
-        const runsRoot = join(root, 'runs')
-        const launcher = spawn(
-          process.execPath,
-          [...launchFlags(id), '--tmux-session', session, '--runs-root', runsRoot],
-          {
-            cwd: workspace,
-            env,
-            stdio: 'ignore',
-          },
-        )
-        expect(await new Promise((done) => launcher.once('exit', done))).toBe(0)
-        await until(list, (snap) => /ready: Say hello/.test(find(snap)?.output ?? ''), 'output')
+  it('hands back an attachable tmux target and steers through the terminal', async ({ skip }) => {
+    if (!HAS_TMUX) skip('tmux is not installed on this host')
+    const id = 'e2e-tmux'
+    const session = 'maru-e2e'
+    const tmux = (...args: string[]) => spawnSync('tmux', args, { env: tmuxEnv }).status
+    const find = workerIn(id)
+    const runsRoot = join(root, 'runs')
+    const launcher = spawn(
+      process.execPath,
+      [...launchFlags(id), '--tmux-session', session, '--runs-root', runsRoot],
+      {
+        cwd: workspace,
+        env: tmuxEnv,
+        stdio: 'ignore',
+      },
+    )
+    expect(await new Promise((done) => launcher.once('exit', done))).toBe(0)
+    await until(list, (snap) => /ready: Say hello/.test(find(snap)?.output ?? ''), 'output')
 
-        const control = await api.takeControl({ agentId: AGENT_ID, workerId: id })
-        expect(control).toEqual({
-          ok: true,
-          attach: { kind: 'tmux', target: `${session}:${id}` },
-          where: { kind: 'gateway', label: 'gateway host' },
-        })
-        expect(tmux('has-session', '-t', `${session}:${id}`)).toBe(0)
-        // Desktop's run discovery finds the Worker live, so Take control opens it in a pane.
-        const runs = await listRecords({ root: runsRoot, defaultSession: session }, createTmux(env))
-        expect(runs.find((run) => run.summary.id === id)).toMatchObject({
-          target: { session, window: id },
-          summary: { state: 'running', live: true, notifyComplete: false },
-        })
+    const control = await api.takeControl({ agentId: AGENT_ID, workerId: id })
+    expect(control).toEqual({
+      ok: true,
+      attach: { kind: 'tmux', target: `${session}:${id}` },
+      where: { kind: 'gateway', label: 'gateway host' },
+    })
+    expect(tmux('has-session', '-t', `${session}:${id}`)).toBe(0)
+    // Desktop's run discovery finds the Worker live, so Take control opens it in a pane.
+    const runs = await listRecords({ root: runsRoot, defaultSession: session }, createTmux(tmuxEnv))
+    expect(runs.find((run) => run.summary.id === id)).toMatchObject({
+      target: { session, window: id },
+      summary: { state: 'running', live: true, notifyComplete: false },
+    })
 
-        await expect(
-          api.steer({ agentId: AGENT_ID, workerId: id, text: 'follow-up two' }),
-        ).resolves.toEqual({ ok: true })
-        await until(list, (snap) => /echo: follow-up two/.test(find(snap)?.output ?? ''), 'echo')
+    await expect(
+      api.steer({ agentId: AGENT_ID, workerId: id, text: 'follow-up two' }),
+    ).resolves.toEqual({ ok: true })
+    await until(list, (snap) => /echo: follow-up two/.test(find(snap)?.output ?? ''), 'echo')
 
-        await expect(api.stop({ agentId: AGENT_ID, workerId: id })).resolves.toEqual({ ok: true })
-        await until(list, (snap) => find(snap)?.status === 'cancelled', 'cancelled')
-        expect(tmux('has-session', '-t', `${session}:${id}`)).not.toBe(0)
-        const ended = await listRecords(
-          { root: runsRoot, defaultSession: session },
-          createTmux(env),
-        )
-        expect(ended.find((run) => run.summary.id === id)?.summary.state).toBe('stopped')
-      } finally {
-        tmux('kill-server')
-      }
-    },
-    30_000,
-  )
+    await expect(api.stop({ agentId: AGENT_ID, workerId: id })).resolves.toEqual({ ok: true })
+    await until(list, (snap) => find(snap)?.status === 'cancelled', 'cancelled')
+    expect(tmux('has-session', '-t', `${session}:${id}`)).not.toBe(0)
+    const ended = await listRecords(
+      { root: runsRoot, defaultSession: session },
+      createTmux(tmuxEnv),
+    )
+    expect(ended.find((run) => run.summary.id === id)?.summary.state).toBe('stopped')
+  }, 30_000)
 })
