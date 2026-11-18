@@ -89,14 +89,13 @@ export function NewPanePicker({ paneId }: { paneId: string }) {
     })
   }
 
-  function onPickerKeyDown(event: KeyboardEvent<HTMLDivElement>): void {
-    if (event.key !== 'Escape') return
-    event.preventDefault()
-    event.stopPropagation()
-    closeWorkspacePane(paneId)
-  }
-
   function onOptionKeyDown(event: KeyboardEvent<HTMLButtonElement>): void {
+    if (event.key === 'Escape') {
+      event.preventDefault()
+      event.stopPropagation()
+      closeWorkspacePane(paneId)
+      return
+    }
     if (
       event.key === 'ArrowDown' ||
       event.key === 'ArrowUp' ||
@@ -111,12 +110,7 @@ export function NewPanePicker({ paneId }: { paneId: string }) {
   }
 
   return (
-    <div
-      ref={root}
-      className="pane-empty pane-new-picker"
-      onKeyDown={onPickerKeyDown}
-      aria-busy={busy || undefined}
-    >
+    <div ref={root} className="pane-empty pane-new-picker" aria-busy={busy || undefined}>
       <ul className="pane-new-list" aria-label="New pane">
         {OPTIONS.map((option) => (
           <li key={option.id}>
