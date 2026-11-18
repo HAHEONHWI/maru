@@ -320,6 +320,8 @@ export const RUNS_CHANNEL = {
   closeTerminal: 'runs:close-terminal',
   launch: 'runs:launch',
   nodeStatus: 'runs:node-status',
+  candidates: 'runs:candidates',
+  testHost: 'runs:test-host',
   /** Local fs.watch (and rare backup polls) tell the renderer to refresh. */
   changed: 'runs:changed',
 } as const
@@ -390,6 +392,42 @@ export type NodeStatus =
       readonly pendingApproval: boolean
     }
 
+/** Why Maru recommends a machine as an ssh location. */
+export type CandidateSource = 'gateway' | 'node'
+
+/**
+ * A machine Maru found that is not a Workspaces location yet. Adding it lets
+ * terminals, Worker terminals and file panes reach it over the user's own ssh.
+ */
+export interface WorkspaceCandidate {
+  readonly source: CandidateSource
+  /** What the user sees, such as the node's name. */
+  readonly label: string
+  /** One line on where Maru found it. */
+  readonly detail: string
+  /** Prefilled settings: a host ssh can resolve, the session and the runs folder. */
+  readonly suggested: RemoteSettings
+}
+
+/** Why an ssh login failed, so the UI can say how to fix it. */
+export type SshProblem =
+  | 'no-ssh'
+  | 'unknown-host'
+  | 'host-key-unknown'
+  | 'host-key-changed'
+  | 'no-key'
+  | 'unreachable'
+  | 'timeout'
+  | 'other'
+
+export type HostTestResult =
+  | {
+      readonly ok: true
+      /** tmux is on the login PATH there; without it only plain terminals work. */
+      readonly tmux: boolean
+    }
+  | { readonly ok: false; readonly problem: SshProblem; readonly reason: string }
+
 export interface RunsApi {
   list(): Promise<RunsListing>
   attach(key: SessionKey, cols: number, rows: number): Promise<AttachResult>
@@ -409,6 +447,10 @@ export interface RunsApi {
   closeTerminal(key: SessionKey): Promise<StopResult>
   launch(input: LaunchInput): Promise<LaunchResult>
   nodeStatus(): Promise<NodeStatus>
+  /** Machines worth adding as ssh locations that are not locations yet (spec 0025). */
+  candidates(): Promise<readonly WorkspaceCandidate[]>
+  /** One non-interactive ssh login, so a host is checked before it is added. */
+  testHost(host: string): Promise<HostTestResult>
   copy(text: string): Promise<void>
   readClipboard(): Promise<string>
   onData(key: SessionKey, callback: (data: string) => void): () => void

@@ -7,6 +7,7 @@ import {
   PLACE_DEFAULTS,
   sshLocation,
   type NodeStatus,
+  type WorkspaceCandidate,
   type WorkspacesSettings as Settings,
   type WorkspacesSettingsView,
 } from '../../shared/runs'
@@ -46,6 +47,7 @@ const EMPTY: Settings = {
 async function renderSettings(
   initial: Settings = EMPTY,
   node: NodeStatus = { kind: 'paired', name: 'test-box', connected: true, pendingApproval: false },
+  candidates: WorkspaceCandidate[] = [],
 ) {
   const runs = {
     settings: vi.fn(async () => view(initial)),
@@ -54,6 +56,8 @@ async function renderSettings(
       view: view(settings),
     })),
     nodeStatus: vi.fn(async () => node),
+    candidates: vi.fn(async () => candidates),
+    testHost: vi.fn(async () => ({ ok: true as const, tmux: true })),
   }
   Object.assign(window, {
     maru: {
@@ -166,5 +170,27 @@ describe('WorkspacesSettings', () => {
     const docs = screen.getByRole('link', { name: 'How pairing works' })
     expect(docs.getAttribute('href')).toBe('https://docs.openclaw.ai/nodes/pairing-and-status')
     expect(docs.getAttribute('target')).toBe('_blank')
+  })
+
+  it('recommends the Gateway host and adds it with one click', async () => {
+    const runs = await renderSettings(EMPTY, undefined, [
+      {
+        source: 'gateway',
+        label: 'gateway-box',
+        detail: 'Runs your Gateway.',
+        suggested: { host: 'gateway-box', session: 'maru', root: '~/.maru/runs' },
+      },
+    ])
+    await screen.findByRole('heading', { name: 'Add gateway-box as an SSH workspace' })
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Add' }))
+    })
+
+    expect(runs.testHost).toHaveBeenCalledWith('gateway-box')
+    expect(runs.saveSettings).toHaveBeenCalledWith({
+      ...EMPTY,
+      remotes: [{ host: 'gateway-box', session: 'maru', root: '~/.maru/runs' }],
+    })
+    expect(screen.getByRole('group', { name: 'gateway-box' })).toBeTruthy()
   })
 })

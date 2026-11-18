@@ -16,6 +16,7 @@ import {
   STATE_LABEL,
 } from './format'
 import { useNow, useRuns } from './useRuns'
+import { WorkspaceRecommendations } from './WorkspaceRecommendations'
 
 export function RunStateDot({ state }: { state: RunState }) {
   return <span className="runs-state-dot" data-state={state} aria-hidden="true" />
@@ -100,7 +101,10 @@ function RunsList({ onOpen }: { onOpen?: (key: SessionKey) => void }) {
       {runs === null ? (
         <p className="runs-note">Loading runs…</p>
       ) : runs.length === 0 ? (
-        !anyProblem && <p className="runs-note">No runs yet.</p>
+        <>
+          {!anyProblem && <p className="runs-note">No runs yet.</p>}
+          <WorkspaceRecommendations title="Add a machine" />
+        </>
       ) : (
         <ul className="runs-list">
           {runs.map((run) => (

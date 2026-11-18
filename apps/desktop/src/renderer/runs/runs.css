@@ -570,3 +570,49 @@ textarea.runs-settings-field {
 .runs-link {
   color: var(--accent-text, var(--accent, LinkText));
 }
+
+/* Recommended ssh locations (spec 0025): Settings → Workspaces, empty Runs, Worker pane. */
+.workspace-candidates {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2, 8px);
+}
+
+.workspace-candidate {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2, 8px);
+  padding: var(--space-3, 12px);
+}
+
+.workspace-candidate-title {
+  margin: 0;
+  font-size: var(--text-sm, 12px);
+  font-weight: var(--weight-semibold, 600);
+  color: var(--text, CanvasText);
+}
+
+.workspace-candidate-detail {
+  margin: var(--space-1, 4px) 0 0;
+  font-size: var(--text-xs, 11px);
+  color: var(--text-muted, GrayText);
+}
+
+.workspace-candidate-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2, 8px);
+}
+
+.workspace-candidate-status:empty {
+  display: none;
+}
+
+.workspace-candidate-status[data-ok='true'] {
+  color: var(--status-done, var(--text-muted, GrayText));
+}
+
+.worker-pane-hint-group .workspace-candidates {
+  padding: 0 var(--space-3, 12px) var(--space-2, 8px);
+}
