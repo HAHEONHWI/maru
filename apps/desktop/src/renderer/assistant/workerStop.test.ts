@@ -51,9 +51,7 @@ describe('workerStopButton', () => {
   })
 
   it('hides Stop without the Workers control bridge', () => {
-    expect(workerStopButton(worker(), { canControl: false, stopRequestedFor: null })).toBe(
-      'hidden',
-    )
+    expect(workerStopButton(worker(), { canControl: false, stopRequestedFor: null })).toBe('hidden')
   })
 
   it('offers Stop again when the same Worker re-runs', () => {

@@ -3,7 +3,12 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import type { WorkerView } from '@chaeyn/maru-jobs'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { AssistantApi, AssistantIndex, Message, Run, Subagent } from '../../shared/assistant'
-import type { WorkersApi, WorkersListInput, WorkersSnapshot } from '../../shared/jobs'
+import type {
+  WorkersApi,
+  WorkersControlResult,
+  WorkersListInput,
+  WorkersSnapshot,
+} from '../../shared/jobs'
 import { AssistantApp } from './AssistantPanel'
 import { botComputerStore } from './botComputerModel'
 import { useEffect } from 'react'
@@ -217,7 +222,7 @@ function fakeWorkers(byAgent: Record<string, WorkerView[]>) {
     }),
     dismiss: vi.fn(async () => ok),
     steer: vi.fn(async () => ok),
-    stop: vi.fn(async () => ok),
+    stop: vi.fn(async (): Promise<WorkersControlResult> => ok),
     takeControl: vi.fn(async () => ({
       ok: true as const,
       attach: { kind: 'tmux' as const, target: 'maru-jobs:fix' },
@@ -496,10 +501,10 @@ describe('Workers pane', () => {
     expect(opened.querySelectorAll('header')).toHaveLength(1)
     expect(within(opened).getAllByRole('button', { name: 'Close Workers' })).toHaveLength(1)
     expect(within(opened).getAllByRole('button', { name: 'Worker actions' })).toHaveLength(1)
+    const header = opened.querySelector('header')
+    if (!header) throw new Error('no Worker pane header')
     expect(
-      within(opened.querySelector('header')!).queryByRole('button', {
-        name: /Full screen|Stop|Take control/,
-      }),
+      within(header).queryByRole('button', { name: /Full screen|Stop|Take control/ }),
     ).toBeNull()
   })
 
