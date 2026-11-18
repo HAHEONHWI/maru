@@ -184,7 +184,8 @@ describe('AttachmentList', () => {
 
     renderList([avatar], 'above-bubble')
     expect(await screen.findByRole('img', { name: 'avatar-01.png' })).toBeTruthy()
-    fireEvent.click(screen.getAllByRole('button', { name: 'Save as…' })[0]!)
+    const [saveButton] = screen.getAllByRole('button', { name: 'Save as…' })
+    if (saveButton) fireEvent.click(saveButton)
     expect(save).toHaveBeenCalledWith(avatar.ref, 'avatar-01.png')
   })
 
