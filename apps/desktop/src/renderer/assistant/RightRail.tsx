@@ -22,6 +22,7 @@ import {
   type AssistantState,
   type RailTab,
 } from './store'
+import { routineEditorFor } from '../../shared/routine-schedule'
 import { ScheduleEditorDialog } from './ScheduleEditor'
 import { PanelResizeHandle } from './PanelResizeHandle'
 import { SubagentList } from './Subagents'
@@ -119,17 +120,19 @@ export function RoutineRow({ routine, now }: { routine: Routine; now: number }) 
           </span>
         </button>
         <div className="routine-row-actions">
-          <button
-            type="button"
-            className="routine-run-button"
-            aria-label={`Edit schedule for ${routine.name}`}
-            onClick={() => {
-              setError(null)
-              setEditOpen(true)
-            }}
-          >
-            Edit
-          </button>
+          {routineEditorFor(routine).kind !== 'readonly' && (
+            <button
+              type="button"
+              className="routine-run-button"
+              aria-label={`Edit schedule for ${routine.name}`}
+              onClick={() => {
+                setError(null)
+                setEditOpen(true)
+              }}
+            >
+              Edit
+            </button>
+          )}
           {editOpen && (
             <ScheduleEditorDialog
               routine={routine}
