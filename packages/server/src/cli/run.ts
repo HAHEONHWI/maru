@@ -1,5 +1,6 @@
 import { homedir } from "node:os";
 import { fetchStatus, formatStatus } from "./client.js";
+import { DEVICE_USAGE, parseDeviceArgs, runDevice, type DeviceArgs } from "./device.js";
 import { doctorExitCode, formatDoctor, runDoctor } from "./doctor.js";
 import { DaemonError, UsageError } from "../daemon/errors.js";
 import { dataPaths, resolveDataDir } from "../daemon/paths.js";
@@ -13,6 +14,7 @@ export const COMMANDS = {
   serve: "daemon",
   status: "client",
   doctor: "client",
+  device: "client",
 } as const;
 
 export const USAGE = `usage: maru <command>
@@ -21,7 +23,7 @@ commands:
   serve [--port <n>] [--host <addr>]   start the daemon
   status                               print daemon status
   doctor                               check the local daemon
-
+${DEVICE_USAGE}
 The data directory is ~/.maru, or MARU_HOME when that is set.
 The daemon listens on loopback only: 127.0.0.1, or ::1.
 maru serve --join is not available yet.
@@ -51,7 +53,8 @@ type Parsed =
   | { readonly command: "help" }
   | ServeArgs
   | { readonly command: "status" }
-  | { readonly command: "doctor" };
+  | { readonly command: "doctor" }
+  | { readonly command: "device"; readonly device: DeviceArgs };
 
 export function parseArgs(argv: readonly string[]): Parsed {
   const command = argv[0];
@@ -60,6 +63,7 @@ export function parseArgs(argv: readonly string[]): Parsed {
     return { command: "help" };
   }
   if (!isCommand(command)) throw new UsageError(`unknown command ${command}`);
+  if (command === "device") return { command, device: parseDeviceArgs(argv.slice(1)) };
   if (COMMANDS[command] === "client") {
     if (argv.length > 1) throw new UsageError(`${command} takes no arguments`);
     if (command === "status" || command === "doctor") return { command };
@@ -80,6 +84,9 @@ export async function run(argv: readonly string[], options: RunOptions = {}): Pr
     const dataDir = resolveDataDir(env, home);
     if (parsed.command === "status") return await statusCommand(dataDir);
     if (parsed.command === "doctor") return await doctorCommand(dataDir);
+    if (parsed.command === "device") {
+      return { exitCode: 0, stdout: await runDevice(parsed.device, dataPaths(dataDir).socketPath), stderr: "" };
+    }
     return await serveCommand(parsed, dataDir, home, options);
   } catch (error) {
     if (error instanceof UsageError) {
