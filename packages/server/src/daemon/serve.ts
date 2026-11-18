@@ -7,6 +7,9 @@ import { PROTOCOL_VERSION } from "@chaeyn/maru-protocol";
 import type { WebSocketServer } from "ws";
 import { migrate, openDatabase } from "../db/database.js";
 import { SCHEMA_VERSION } from "../db/schema.js";
+import { PairingCodes } from "../devices/pairing.js";
+import type { Services } from "../protocol/dispatch.js";
+import { Hub } from "../protocol/hub.js";
 import { loadConfig } from "./config.js";
 import { DaemonError, errorCode } from "./errors.js";
 import { handleHttp } from "./http.js";
@@ -40,6 +43,8 @@ export interface ServeOptions {
   readonly home?: string;
   /** Receives the same JSON lines as `logs/daemon.log`. Defaults to stderr. */
   readonly stderr?: (line: string) => void;
+  /** WebSocket ping interval. Defaults to 25 seconds (spec §2.10); tests shorten it. */
+  readonly pingIntervalMs?: number;
 }
 
 export interface RunningDaemon extends DaemonStatus {
@@ -107,14 +112,15 @@ async function openListeners(options: ServeOptions, paths: DataPaths, host: stri
     schemaVersion: SCHEMA_VERSION,
     startedAt: new Date().toISOString(),
   };
-  const tcp = createServer(handleHttp(() => snapshot(state), { status: false }));
-  const unix = createServer(handleHttp(() => snapshot(state), { status: true }));
+  const services: Services = { db, hub: new Hub(db), pairing: new PairingCodes(), now: () => new Date() };
+  const tcp = createServer(handleHttp(() => snapshot(state), services, "tcp"));
+  const unix = createServer(handleHttp(() => snapshot(state), services, "unix"));
   ignoreClientErrors(tcp);
   ignoreClientErrors(unix);
   let sockets: WebSocketServer | undefined;
   try {
     migrate(db);
-    sockets = attachWebSocket(tcp, logger);
+    sockets = attachWebSocket(tcp, logger, services, options.pingIntervalMs);
     await listenTcp(tcp, listenPort, host);
     state.port = boundPort(tcp);
     await prepareSocket(paths.socketPath);

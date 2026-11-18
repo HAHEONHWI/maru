@@ -1,32 +1,71 @@
 import type { Server as HttpServer } from "node:http";
 import { isPlainObject, parseJson, parseRequestFrame, type ErrorCode } from "@chaeyn/maru-protocol";
 import { WebSocketServer, type RawData, type WebSocket } from "ws";
+import type { Services } from "../protocol/dispatch.js";
+import { Session } from "../protocol/session.js";
 import type { Logger } from "./log.js";
 
 /** One megabyte. A client frame is a small JSON object. */
 const MAX_FRAME_BYTES = 1_000_000;
 
+/** Spec §2.10: keeps the tunnel from closing an idle connection. */
+export const PING_INTERVAL_MS = 25_000;
+
 /**
  * Accept the client protocol's text frames on the loopback HTTP server.
- * A frame this build does not handle yet is answered with `unavailable`.
- * `hello`, resume, and the methods themselves are a later task.
+ * Each connection is a {@link Session}. A ping goes out every
+ * `pingIntervalMs`; a connection that did not answer the last one is closed.
  */
-export function attachWebSocket(server: HttpServer, logger: Logger): WebSocketServer {
+export function attachWebSocket(
+  server: HttpServer,
+  logger: Logger,
+  services: Services,
+  pingIntervalMs: number = PING_INTERVAL_MS,
+): WebSocketServer {
   const sockets = new WebSocketServer({
     server,
     maxPayload: MAX_FRAME_BYTES,
     perMessageDeflate: false,
   });
+  const unanswered = new WeakSet<WebSocket>();
+  const pinger = setInterval(() => {
+    for (const socket of sockets.clients) {
+      if (unanswered.has(socket)) {
+        socket.terminate();
+        continue;
+      }
+      unanswered.add(socket);
+      socket.ping();
+    }
+  }, pingIntervalMs);
+  pinger.unref();
+  sockets.on("close", () => {
+    clearInterval(pinger);
+  });
   sockets.on("error", (error: Error) => {
     logger.write("error", "websocket", { message: error.message });
   });
   sockets.on("connection", (socket) => {
+    socket.on("pong", () => {
+      unanswered.delete(socket);
+    });
     socket.on("error", (error: Error) => {
       logger.write("error", "websocket-client", { message: error.message });
     });
+    const session = new Session(services, {
+      send: (text) => {
+        socket.send(text);
+      },
+      close: (code, reason) => {
+        socket.close(code, reason);
+      },
+    });
+    socket.on("close", () => {
+      session.closed();
+    });
     socket.on("message", (data, isBinary) => {
       try {
-        answer(socket, data, isBinary, logger);
+        answer(socket, session, data, isBinary, logger);
       } catch (error) {
         const message = error instanceof Error ? error.message : "internal error";
         reply(socket, 0, "internal", clip(message));
@@ -36,7 +75,7 @@ export function attachWebSocket(server: HttpServer, logger: Logger): WebSocketSe
   return sockets;
 }
 
-function answer(socket: WebSocket, data: RawData, isBinary: boolean, logger: Logger): void {
+function answer(socket: WebSocket, session: Session, data: RawData, isBinary: boolean, logger: Logger): void {
   if (isBinary) {
     reply(socket, 0, "bad_frame", "frames are JSON text");
     return;
@@ -62,8 +101,7 @@ function answer(socket: WebSocket, data: RawData, isBinary: boolean, logger: Log
     logger.write("info", "ws-reject", { code: request.code });
     return;
   }
-  logger.write("info", "ws-reject", { code: "unavailable" });
-  reply(socket, request.value.id, "unavailable", `${request.value.method} is not available yet`);
+  session.receive(request.value);
 }
 
 function reply(socket: WebSocket, id: number, code: ErrorCode, message: string): void {

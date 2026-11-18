@@ -1,5 +1,15 @@
 import { request as httpRequest } from "node:http";
-import { boolean, integer, object, parse, string } from "@chaeyn/maru-protocol";
+import {
+  boolean,
+  integer,
+  object,
+  parse,
+  parseServerFrame,
+  string,
+  type MethodName,
+  type Params,
+  type Result,
+} from "@chaeyn/maru-protocol";
 import type { DaemonStatus } from "../daemon/status.js";
 import { DaemonError } from "../daemon/errors.js";
 
@@ -22,10 +32,14 @@ export interface DaemonResponse {
   readonly body: unknown;
 }
 
-/** One HTTP request over the daemon's Unix socket. CLI commands use this and nothing else. */
-export function requestDaemon(socketPath: string, pathname: string): Promise<DaemonResponse> {
+/**
+ * One HTTP request over the daemon's Unix socket. CLI commands use this and
+ * nothing else. A `body` is sent as JSON with POST.
+ */
+export function requestDaemon(socketPath: string, pathname: string, body?: unknown): Promise<DaemonResponse> {
   return new Promise((resolve, reject) => {
-    const req = httpRequest({ socketPath, path: pathname, method: "GET" }, (res) => {
+    const method = body === undefined ? "GET" : "POST";
+    const req = httpRequest({ socketPath, path: pathname, method }, (res) => {
       const chunks: Buffer[] = [];
       res.on("data", (chunk: Buffer) => {
         chunks.push(chunk);
@@ -49,8 +63,20 @@ export function requestDaemon(socketPath: string, pathname: string): Promise<Dae
       }
       reject(new DaemonError("unreachable", "the daemon is not running", { cause: error }));
     });
-    req.end();
+    req.end(body === undefined ? undefined : JSON.stringify(body));
   });
+}
+
+/** Call one protocol method on the local daemon. A refusal is thrown with its code. */
+export async function callMethod<M extends MethodName>(socketPath: string, method: M, params: Params<M>): Promise<Result<M>> {
+  const response = await requestDaemon(socketPath, "/rpc", { id: 1, method, params });
+  const parsed = parseServerFrame(response.body, () => method);
+  if (!parsed.ok || parsed.value.kind !== "response") {
+    throw new DaemonError("bad-response", `the daemon answered ${method} with an unexpected frame`);
+  }
+  const frame = parsed.value.frame;
+  if (!frame.ok) throw new DaemonError(frame.error.code, frame.error.message);
+  return frame.result as Result<M>;
 }
 
 export async function fetchStatus(socketPath: string): Promise<DaemonStatus> {

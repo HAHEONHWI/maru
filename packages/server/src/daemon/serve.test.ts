@@ -50,7 +50,7 @@ describe("maru serve", () => {
     expect(await roundTrip(socket, { id: 1, method: "bot.list", params: {} })).toMatchObject({
       id: 1,
       ok: false,
-      error: { code: "unavailable" },
+      error: { code: "hello_required" },
     });
     expect(await roundTrip(socket, { id: 2, method: "nope", params: {} })).toMatchObject({
       id: 2,
@@ -160,11 +160,12 @@ describe("maru serve", () => {
   });
 });
 
+/** Resolves once the server's first frame, the `challenge`, has arrived. */
 function openSocket(url: string): Promise<WebSocket> {
   const socket = new WebSocket(url);
   return new Promise((resolve, reject) => {
     socket.addEventListener(
-      "open",
+      "message",
       () => {
         resolve(socket);
       },

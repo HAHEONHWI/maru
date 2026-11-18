@@ -223,3 +223,12 @@ export type PairRequest = Infer<typeof pairRequest>;
 
 export const pairResponse = object({ device: id });
 export type PairResponse = Infer<typeof pairResponse>;
+
+/**
+ * The text a device signs with its Ed25519 key to answer a `challenge`, as
+ * UTF-8 bytes. The prefix keeps a signature made for Maru from being valid
+ * anywhere else the same key is used.
+ */
+export function helloSignedText(nonce: string): string {
+  return `maru-hello-v1:${nonce}`;
+}
