@@ -1,0 +1,98 @@
+# 0027. Desktop performance: benchmark and the rules that keep it fast
+
+- Status: accepted (with first implementation)
+- Milestone: M2 Desktop workspace
+- Issue: #332
+- Related: `scripts/bench-desktop.mjs`, `Thread.tsx`, `stableItems.ts`, `progressiveRows.ts`, spec [0012](0012-lean-runtime-and-cleanup.md) (memory), spec [0020](0020-thread-stick-to-bottom.md)
+
+## Goal
+
+Maru stays responsive as conversations grow. Performance is measured by a script anyone can run, so a regression shows up as a number, not as a feeling.
+
+## Benchmark
+
+`npm run bench:desktop` builds `apps/desktop`, launches it in fake mode (`?fake=1`, synthetic data, no Gateway), and drives it over the Chrome DevTools Protocol. On Linux without a display it runs itself under `xvfb-run`.
+
+| Option           | Meaning                                            |
+| ---------------- | -------------------------------------------------- |
+| `--runs <n>`     | Startup launches to take the median of (default 5) |
+| `--messages <n>` | Size of the long thread (default 600)              |
+| `--json <file>`  | Also write the raw numbers                         |
+| `--skip-build`   | Use the existing `apps/desktop/out`                |
+| `--startup-only` | Skip the long-thread part                          |
+
+Every launch gets a throwaway `HOME` and user-data folder (`MARU_USER_DATA_DIR`) and a Gateway URL nothing listens on, so a run never reads real settings, `~/.openclaw`, or a real Gateway.
+
+What it prints:
+
+| Area        | Number                                                                                                   |
+| ----------- | -------------------------------------------------------------------------------------------------------- |
+| Bundle      | JS and CSS that `index.html` loads before first paint, and all JS chunks                                 |
+| Startup     | Renderer start, window shown (main-process uptime, also in the app log), chat interactive                |
+| Long thread | First open, reopen (latest messages on screen, and whole thread mounted), DOM nodes                      |
+| Streaming   | Main-thread time (script, layout, style) and slow frames while a ~320-word reply streams into the thread |
+| Scroll      | Main-thread time and frame times for a scripted scroll through the thread                                |
+| Idle        | Renderer main-thread time over 5 s with nothing happening                                                |
+| Memory      | JS heap, and heap / DOM node / listener growth after 20 bot switches                                     |
+
+The numbers depend on the machine. Compare runs on the same machine, before and after a change. `&fakeLong=<n>` on the fake-mode URL adds the long thread for manual checks.
+
+## Rules
+
+### A thread renders only what changed
+
+- Thread rows are memoised. The timeline is rebuilt from the store on every change, so `stableItems.ts` gives a row the same object as before when its content is the same. A new row kind needs no extra work as long as its item holds plain data.
+- A component inside a row never subscribes to the whole assistant state. It uses `useAssistantSelector` with a selector that returns a stable value.
+- Thread-level context (`ThreadContext`) must stay stable while only the streamed draft changes.
+
+### A long thread opens with its newest rows
+
+- Threads longer than 60 rows mount the newest 60 first (reaching back to the NEW divider when there is one) and the older rows in chunks between frames. Each chunk is sized to block the main thread for about 24 ms. `progressiveRows.ts` holds the arithmetic.
+- The view does not move while older rows mount: a thread that follows the bottom stays there, any other position is kept.
+- Anything that needs an older row mounts the rest at once: jumping to a quoted message, Home, and Arrow Up on the first mounted row.
+- After the last chunk the DOM is the same as mounting everything in one go.
+
+### Off-screen rows skip layout and paint
+
+- Message rows above the newest 24 use `content-visibility: auto` with an estimated size. A streamed token then lays out the visible rows, not the whole thread.
+- The newest rows stay ordinary boxes, because the thread opens and follows at its bottom and those sizes must be exact.
+- `overflow-clip-margin` keeps focus rings from being cut at a row's edge.
+
+### Heavy code loads when it is used
+
+- The terminal engine (`ghostty-web`, WASM inlined) and `node-pty` load with the first terminal.
+- Markdown and its highlighter load with the first message. One highlighter instance is shared by every message.
+- The renderer bundle is minified.
+
+## Measurements
+
+Linux x64 container under Xvfb (software rendering), Electron 45, 600-message thread, medians. Before is the commit that adds the benchmark, with the terminal engine still in the startup chunk.
+
+| Measure                                           | Before            | After                       |
+| ------------------------------------------------- | ----------------- | --------------------------- |
+| Startup JS (all JS chunks)                        | 2219 kB (3305 kB) | 700 kB (1752 kB)            |
+| Chat interactive, from process launch             | 770 ms            | 718 ms                      |
+| Open the long thread at startup                   | 2973 ms           | 452 ms                      |
+| Reopen the long thread: latest messages on screen | 2898 ms           | 291 ms                      |
+| Reopen the long thread: every row mounted         | 2969 ms           | 3380 ms (in the background) |
+| Streamed reply: main-thread time                  | 183.1 s           | 16.2 s                      |
+| Streamed reply: script / layout                   | 169.2 s / 7.6 s   | 8.9 s / 2.2 s               |
+| Streamed reply: frames slower than 34 ms          | 444 of 447        | 2 of 1246                   |
+| Scripted scroll: worst frame                      | 383 ms            | 33 ms                       |
+| Heap growth after 20 bot switches                 | 0.6 MB            | -7.5 MB                     |
+
+Mounting every row takes a little longer in total than before because it now yields to the user between chunks. Renderer time while idle (about 350 ms per 5 s, before and after) is the three spinners of the fake data's running Workers under software rendering, not script.
+
+## Test plan
+
+- `stableItems.test.ts`, `progressiveRows.test.ts`: the row-identity and chunk arithmetic.
+- `Thread.test.tsx`, `MessageActions.test.tsx`: unchanged thread behavior (stick-to-bottom, pill, keyboard, actions).
+- `scripts/bench-desktop.test.mjs`: option parsing and bundle accounting.
+
+## Open questions
+
+1. **Real macOS numbers.** The benchmark ran under software rendering. Startup, scroll smoothness with the vibrancy material, and `content-visibility` behavior with a trackpad need a run on the packaged macOS app.
+2. **Full virtualization.** A 600-message thread still holds every row in the DOM (about 100k nodes, 110 MB heap). Unmounting off-screen rows would cut both but changes focus, find, and scroll handling.
+3. **Streaming Markdown.** Each token re-parses the whole draft. This is small next to the costs above, but grows with very long replies.
+4. **Whole-state subscribers.** The sidebar, title bar, and right rail still render on every streamed token because they read the whole assistant state. Moving them to `useAssistantSelector` is the next step for streaming cost.
+5. **Startup order.** The main process spends about 40 ms of its own work before it creates the window (about 20 ms of that loading the Gateway settings and device key). On macOS the Keychain read may make that larger; creating the window first needs the connection IPC to be ready before the renderer asks.

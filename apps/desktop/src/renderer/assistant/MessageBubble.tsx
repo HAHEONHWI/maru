@@ -1,12 +1,21 @@
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu'
-import { lazy, Suspense, useContext, useState, type KeyboardEvent, type ReactElement } from 'react'
+import {
+  lazy,
+  memo,
+  Suspense,
+  useContext,
+  useState,
+  type KeyboardEvent,
+  type ReactElement,
+} from 'react'
 import type { Message } from '../../shared/assistant'
 import { useResolvedAppearance } from './agentAppearance'
 import { isPreviewable } from './attachmentModel'
 import { AttachmentList } from './Attachments'
 import { AgentAvatar } from './Avatar'
 import { formatFullDate, MESSAGE_SHORTCUTS, ThreadContext } from './thread-context'
-import { useAssistantState, usePortalContainer } from './context'
+import { useAssistantSelector, usePortalContainer } from './context'
+import type { AssistantState } from './store'
 import { Icon } from './icons'
 import { excerpt, markdownToPlain, reactionName, REACTIONS } from './messages'
 import type { ReactionView } from './reactions'
@@ -149,7 +158,13 @@ function useCopy(announce: (text: string) => void) {
   return { copied, copy }
 }
 
-export function Bubble({
+const selectIndexAgents = (state: AssistantState) => state.index.agents
+
+/**
+ * Memoised: a long thread holds hundreds of these, and a streamed token or an unrelated store
+ * change must not render them again.
+ */
+export const Bubble = memo(function Bubble({
   message,
   delivery,
   active,
@@ -160,13 +175,13 @@ export function Bubble({
   delivery: Delivery
   /** The message that holds the thread's tab stop. */
   active: boolean
-  onActivate(): void
+  onActivate(id: string): void
   /** Group chats: attributed speaker from the timeline item. */
   speakerAgentId?: string
 }) {
   const thread = useContext(ThreadContext)
   const { actions } = thread
-  const agents = useAssistantState().index.agents
+  const agents = useAssistantSelector(selectIndexAgents)
   const container = usePortalContainer()
   const role = message.role === 'user' ? 'user' : 'assistant'
   const { copied, copy } = useCopy(thread.announce)
@@ -188,10 +203,9 @@ export function Bubble({
       ? speakerAppearance.displayName || speakerAgentId
       : (actions?.senderName(message) ?? (role === 'user' ? 'You' : 'Assistant'))
   const views = actions?.reactions[message.id] ?? []
-  const plain = role === 'user' ? message.text : markdownToPlain(message.text)
-
   const copyMarkdown = () => copy(message.text, 'as Markdown')
-  const copyPlain = () => copy(plain, 'as plain text')
+  const copyPlain = () =>
+    copy(role === 'user' ? message.text : markdownToPlain(message.text), 'as plain text')
 
   const onKeyDown = (event: KeyboardEvent<HTMLElement>) => {
     if (event.target !== event.currentTarget || event.metaKey || event.ctrlKey || event.altKey) {
@@ -359,7 +373,7 @@ export function Bubble({
       aria-label={`${sender}, ${time}`}
       aria-keyshortcuts={delivered ? MESSAGE_SHORTCUTS : undefined}
       onFocus={(event) => {
-        if (event.target === event.currentTarget) onActivate()
+        if (event.target === event.currentTarget) onActivate(message.id)
       }}
       onKeyDown={onKeyDown}
     >
@@ -407,4 +421,4 @@ export function Bubble({
       </div>
     </article>
   )
-}
+})

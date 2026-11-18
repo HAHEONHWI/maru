@@ -1426,6 +1426,18 @@ html:lang(ko)
   align-items: flex-end;
 }
 
+/*
+ * Rows above the newest ones skip layout and paint while they are off screen, so a streamed token
+ * or a resize lays out the visible part of a long thread instead of every message. The newest rows
+ * stay ordinary boxes: the thread opens and follows at its bottom, where sizes must be exact.
+ * The clip margin leaves room for focus rings, which paint containment would cut at the row edge.
+ */
+.thread > .message:nth-last-child(n + 24) {
+  content-visibility: auto;
+  contain-intrinsic-size: auto calc(var(--space-8) * 3);
+  overflow-clip-margin: var(--space-2);
+}
+
 .message[data-role='assistant'] {
   align-items: flex-start;
 }

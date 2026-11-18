@@ -1,6 +1,7 @@
 import * as Collapsible from '@radix-ui/react-collapsible'
 import { useState, useSyncExternalStore } from 'react'
-import { useAssistantState } from './context'
+import { useAssistantSelector } from './context'
+import type { AssistantState } from './store'
 import { AgentAvatar } from './Avatar'
 import { useResolvedAppearance } from './agentAppearance'
 import { getBotGroupBySessionKey, loadBotGroups, subscribeBotGroups } from './groups'
@@ -11,6 +12,8 @@ import type { Work } from './timeline'
 import { WorkTrace } from './WorkTrace'
 
 export type SystemEventActionHandler = (action: SystemEventAction, event: SystemEventModel) => void
+
+const selectIndexAgents = (state: AssistantState) => state.index.agents
 
 /**
  * Compact, collapsible host notice: icon (or sending-bot avatar) + one line.
@@ -27,7 +30,7 @@ export function SystemEvent({
   work?: Work
   onAction?: SystemEventActionHandler
 }) {
-  const agents = useAssistantState().index.agents
+  const agents = useAssistantSelector(selectIndexAgents)
   useSyncExternalStore(subscribeBotGroups, loadBotGroups, loadBotGroups)
   const sourceAgentId = event.sourceAgentId
   const sourceAgent = sourceAgentId ? agents.find((agent) => agent.id === sourceAgentId) : undefined

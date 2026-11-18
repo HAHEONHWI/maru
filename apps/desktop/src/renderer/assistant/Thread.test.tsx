@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Message, Run } from '../../shared/assistant'
 import { AssistantContext, type AssistantEnvironment } from './context'
@@ -385,6 +385,75 @@ describe('Thread following report', () => {
       bubble('a1', 'assistant', 'Hi'),
     ])
     expect(reports.at(-1)).toBe(false)
+  })
+})
+
+describe('Thread long history', () => {
+  const rowCount = () => document.querySelectorAll('[data-message-id]').length
+  // Chunks are sized from how long they take, so a busy test machine needs many small ones.
+  const allRows = (count: number) =>
+    waitFor(() => expect(rowCount()).toBe(count), { timeout: 20_000 })
+  const long = (count: number) =>
+    Array.from({ length: count }, (_, index) =>
+      bubble(`m${index}`, index % 2 ? 'assistant' : 'user', `Message ${index}`),
+    )
+
+  it(
+    'mounts the newest rows first, then the older ones, and stays at the bottom',
+    { timeout: 30_000 },
+    async () => {
+      const { box } = renderThread(long(150))
+      expect(rowCount()).toBe(60)
+      expect(document.querySelector('[data-message-id="m149"]')).not.toBeNull()
+      expect(document.querySelector('[data-message-id="m0"]')).toBeNull()
+      expect(box.scrollTop).toBe(box.scrollHeight)
+
+      await allRows(150)
+      const ids = Array.from(document.querySelectorAll('[data-message-id]')).map(
+        (element) => (element as HTMLElement).dataset.messageId,
+      )
+      expect(ids[0]).toBe('m0')
+      expect(ids.at(-1)).toBe('m149')
+      expect(box.scrollTop).toBe(box.scrollHeight)
+    },
+  )
+
+  it(
+    'keeps the reading position while older rows mount above it',
+    { timeout: 30_000 },
+    async () => {
+      const { box } = renderThread(long(150))
+      fireEvent.wheel(box, { deltaY: -40 })
+      box._scrollTop = 300
+      box._scrollHeight = 2000
+      await allRows(150)
+      // jsdom has no layout, so the height never grows and the position is left alone.
+      expect(box.scrollTop).toBe(300)
+    },
+  )
+
+  it('mounts every row at once when Home is pressed', () => {
+    renderThread(long(150))
+    const last = document.querySelector<HTMLElement>('[data-message-id="m149"]')
+    if (!last) throw new Error('missing last message')
+    last.focus()
+    fireEvent.keyDown(last, { key: 'Home' })
+    expect(rowCount()).toBe(150)
+    expect(document.activeElement).toBe(document.querySelector('[data-message-id="m0"]'))
+  })
+
+  it('opens at a NEW divider that sits above the newest rows', () => {
+    const items = long(150)
+    items.splice(20, 0, { kind: 'new-divider', key: 'new' })
+    renderThread(items)
+    expect(document.querySelector('[data-divider="new"]')).not.toBeNull()
+    expect(document.querySelector('[data-message-id="m16"]')).not.toBeNull()
+    expect(document.querySelector('[data-message-id="m15"]')).toBeNull()
+  })
+
+  it('mounts a short thread in one go', () => {
+    renderThread(long(60))
+    expect(rowCount()).toBe(60)
   })
 })
 

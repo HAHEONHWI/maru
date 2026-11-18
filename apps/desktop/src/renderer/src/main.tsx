@@ -19,4 +19,6 @@ void resolveEnvironment().then((environment) => {
       <App environment={environment} />
     </StrictMode>,
   )
+  // Read by `npm run bench:desktop` (scripts/bench-desktop.mjs).
+  performance.mark('maru:app-render')
 })

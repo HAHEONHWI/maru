@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { rosterJobSubtitle } from './jobRoster'
 import { useAssistant } from './context'
+import { usePageVisible } from './pageVisible'
 
 /** Polls job lists for roster subtitles (most important live job per bot). */
 export function useJobSubtitles(agentIds: readonly string[]): ReadonlyMap<string, string> {
@@ -9,8 +10,11 @@ export function useJobSubtitles(agentIds: readonly string[]): ReadonlyMap<string
   const key = useMemo(() => agentIds.join('\0'), [agentIds])
   const enabled = Boolean(workers && agentIds.length > 0)
 
+  // Each tick reads every bot's Workers from the Gateway, so a hidden window does not tick.
+  const visible = usePageVisible()
+
   useEffect(() => {
-    if (!workers || agentIds.length === 0) return
+    if (!workers || agentIds.length === 0 || !visible) return
     let cancelled = false
     const tick = async () => {
       const entries = await Promise.all(
@@ -33,7 +37,7 @@ export function useJobSubtitles(agentIds: readonly string[]): ReadonlyMap<string
       cancelled = true
       window.clearInterval(timer)
     }
-  }, [workers, key, agentIds])
+  }, [workers, key, agentIds, visible])
 
   return enabled ? map : EMPTY_MAP
 }

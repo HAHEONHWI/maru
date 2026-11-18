@@ -354,3 +354,109 @@ describe('enqueueWorkerControl', () => {
     expect(calls).toEqual(['chat.abort'])
   })
 })
+
+describe('loadAgentWorkers record cache', () => {
+  const record = (id: string, status: string) =>
+    JSON.stringify({
+      version: 1,
+      id,
+      title: `Job ${id}`,
+      kind: 'cloud-agent',
+      where: { kind: 'cloud', label: 'cursor-cloud' },
+      status,
+      startedAt: '2026-11-17T10:00:00.000Z',
+      updatedAt: '2026-11-17T10:04:00.000Z',
+      agentId: 'chief',
+      parentSessionKey: 'agent:chief:main',
+    })
+
+  function workspace(withStamps: boolean) {
+    const files = new Map<string, { content: string; updatedAtMs: number }>()
+    const calls: string[] = []
+    const stamp = (file: { content: string; updatedAtMs: number }) =>
+      withStamps ? { size: file.content.length, updatedAtMs: file.updatedAtMs } : {}
+    const api = gateway({
+      'agents.workspace.list': () => {
+        calls.push('list')
+        return {
+          agentId: 'chief',
+          path: 'work/jobs',
+          entries: [...files].map(([name, file]) => ({
+            path: `work/jobs/${name}`,
+            name,
+            kind: 'file',
+            ...stamp(file),
+          })),
+          totalEntries: files.size,
+          offset: 0,
+        }
+      },
+      'agents.workspace.get': (params) => {
+        const name = (params as { path: string }).path.slice('work/jobs/'.length)
+        calls.push(`get ${name}`)
+        const file = files.get(name)
+        if (!file) throw new Error('not found')
+        return { agentId: 'chief', file: { content: file.content, ...stamp(file) } }
+      },
+      'cron.runs': () => ({ runs: [] }),
+    })
+    const load = async () => {
+      calls.length = 0
+      const snap = await loadAgentWorkers(
+        api,
+        { agentId: 'chief' },
+        {},
+        Date.parse('2026-11-17T10:05:00.000Z'),
+      )
+      return { statuses: snap.workers.map((worker) => worker.status), calls: [...calls] }
+    }
+    return { files, load }
+  }
+
+  it('reads a record again only when its size or modified time changed', async () => {
+    clearDismissedWorkers()
+    const { files, load } = workspace(true)
+    files.set('a.json', { content: record('a', 'running'), updatedAtMs: 1000 })
+    files.set('b.json', { content: record('b', 'running'), updatedAtMs: 1000 })
+
+    expect((await load()).calls).toEqual(['list', 'get a.json', 'get b.json'])
+    const idle = await load()
+    expect(idle.calls).toEqual(['list'])
+    expect(idle.statuses).toEqual(['running', 'running'])
+
+    files.set('b.json', { content: record('b', 'done'), updatedAtMs: 2000 })
+    const changed = await load()
+    expect(changed.calls).toEqual(['list', 'get b.json'])
+    expect(changed.statuses.toSorted()).toEqual(['done', 'running'])
+
+    files.delete('a.json')
+    files.set('c.json', { content: record('c', 'running'), updatedAtMs: 3000 })
+    const replaced = await load()
+    expect(replaced.calls).toEqual(['list', 'get c.json'])
+    expect(replaced.statuses.toSorted()).toEqual(['done', 'running'])
+
+    // A file that comes back is read again even with its old stamp.
+    files.set('a.json', { content: record('a', 'failed'), updatedAtMs: 1000 })
+    expect((await load()).calls).toContain('get a.json')
+  })
+
+  it('reads every record on every load when the Gateway reports no stamps', async () => {
+    clearDismissedWorkers()
+    const { files, load } = workspace(false)
+    files.set('a.json', { content: record('a', 'running'), updatedAtMs: 1000 })
+    expect((await load()).calls).toEqual(['list', 'get a.json'])
+    expect((await load()).calls).toEqual(['list', 'get a.json'])
+  })
+
+  it('does not share records between Gateway connections', async () => {
+    clearDismissedWorkers()
+    const first = workspace(true)
+    const second = workspace(true)
+    first.files.set('a.json', { content: record('a', 'running'), updatedAtMs: 1000 })
+    second.files.set('a.json', { content: record('a', 'done'), updatedAtMs: 1000 })
+    await first.load()
+    const other = await second.load()
+    expect(other.calls).toEqual(['list', 'get a.json'])
+    expect(other.statuses).toEqual(['done'])
+  })
+})
