@@ -287,11 +287,21 @@ CREATE TRIGGER messages_fts_update AFTER UPDATE OF text ON messages BEGIN
 END;
 `;
 
+/** The protocol account's last test error. Migration 1 already shipped without this column. */
+const ACCOUNT_ERROR_SQL = `
+ALTER TABLE accounts ADD COLUMN error TEXT;
+`;
+
 export const MIGRATIONS: readonly Migration[] = [
   {
     version: 1,
     name: "phase0_phase1",
     sql: PHASE_0_PHASE_1_SQL,
+  },
+  {
+    version: 2,
+    name: "account_error",
+    sql: ACCOUNT_ERROR_SQL,
   },
 ];
 

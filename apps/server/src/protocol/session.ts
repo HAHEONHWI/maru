@@ -32,6 +32,8 @@ export class Session {
   readonly #services: Services;
   readonly #transport: Transport;
   #state: State;
+  /** Method calls on one connection run one at a time, in arrival order. */
+  #tail: Promise<void> = Promise.resolve();
 
   constructor(services: Services, transport: Transport) {
     this.#services = services;
@@ -45,20 +47,39 @@ export class Session {
     });
   }
 
+  /**
+   * Answer `request` after earlier calls on this connection. Returns before
+   * the response is sent: the handler may wait on the sealed store or a provider.
+   */
   receive(request: RequestFrame): void {
-    const state = this.#state;
-    if (state.kind === "closed") return;
-    if (state.kind === "challenged") {
-      if (request.method === "hello") {
-        this.#hello(request.id, request.params, state.nonce);
+    this.#tail = this.#tail.then(() => this.#handle(request)).then(
+      () => undefined,
+      () => undefined,
+    );
+  }
+
+  async #handle(request: RequestFrame): Promise<void> {
+    try {
+      const state = this.#state;
+      if (state.kind === "closed") return;
+      if (state.kind === "challenged") {
+        if (request.method === "hello") {
+          this.#hello(request.id, request.params, state.nonce);
+          return;
+        }
+        this.#refuse(request.id, "hello_required", "send hello first");
         return;
       }
-      this.#refuse(request.id, "hello_required", "send hello first");
-      return;
+      if (!this.#services.hub.has(state.subscriber)) return;
+      const frame = await dispatch(this.#services, { kind: "device", id: state.subscriber.device }, request);
+      if (this.#state.kind === "closed") return;
+      this.#send(frame);
+      this.#services.hub.flush();
+    } catch (error) {
+      if (this.#state.kind === "closed") return;
+      const message = error instanceof Error && error.name === "Cancelled" ? "cancelled" : "internal error";
+      this.#send({ id: request.id, ok: false, error: { code: "internal", message } });
     }
-    if (!this.#services.hub.has(state.subscriber)) return;
-    this.#send(dispatch(this.#services, { kind: "device", id: state.subscriber.device }, request));
-    this.#services.hub.flush();
   }
 
   /** The socket is gone. */

@@ -1,3 +1,4 @@
+import { streamHeaders, WIRE_PATH } from "../../src/providers/http.ts";
 import type { ToolCall, Wire } from "./wires.ts";
 
 export type ProviderId = "anthropic" | "openai" | "google" | "xai" | "openrouter" | "openai-compatible";
@@ -161,14 +162,7 @@ export function requestBody(wire: Wire, model: string, followUp?: FollowUp): Rec
 }
 
 export function requestHeaders(wire: Wire, key: string): Record<string, string> {
-  const json = { "content-type": "application/json", accept: "text/event-stream" };
-  return wire === "messages"
-    ? { ...json, "x-api-key": key, "anthropic-version": "2026-10-21" }
-    : { ...json, authorization: `Bearer ${key}` };
+  return streamHeaders(wire, key);
 }
 
-export const PATH: Record<Wire, string> = {
-  messages: "/messages",
-  responses: "/responses",
-  "chat-completions": "/chat/completions",
-};
+export const PATH: Record<Wire, string> = WIRE_PATH;

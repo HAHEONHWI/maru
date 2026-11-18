@@ -1,5 +1,6 @@
 import type { DatabaseSync } from "node:sqlite";
 import type { EventFrame } from "@chaeyn/maru-protocol";
+import { readAccount } from "../accounts/accounts.js";
 import { readBot, readConversation } from "../bots/bots.js";
 import type { StoredEvent } from "../db/database.js";
 import { readDevice } from "../devices/devices.js";
@@ -53,6 +54,11 @@ export function renderEvent(db: DatabaseSync, event: StoredEvent): EventFrame | 
     case "device": {
       const device = readDevice(db, ref);
       return device === null ? null : { event: "device", seq: event.seq, data: device };
+    }
+    case "account": {
+      const account = readAccount(db, ref);
+      const data = account === null ? { change: "delete" as const, id: ref } : { change: "upsert" as const, account };
+      return { event: "account", seq: event.seq, data };
     }
     default:
       return null;

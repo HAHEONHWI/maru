@@ -1,6 +1,7 @@
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
 import {
+  MIGRATIONS,
   SCHEMA_VERSION,
   appendEvent,
   eventsAfter,
@@ -78,11 +79,18 @@ describe("migrate from an empty file", () => {
       const recorded = db
         .prepare("SELECT version, name FROM schema_migrations ORDER BY version")
         .all();
-      expect(recorded).toEqual([{ version: SCHEMA_VERSION, name: "phase0_phase1" }]);
-      const appliedAt = db.prepare("SELECT applied_at FROM schema_migrations").get()?.applied_at;
+      expect(recorded).toEqual([
+        { version: 1, name: "phase0_phase1" },
+        { version: SCHEMA_VERSION, name: "account_error" },
+      ]);
+      expect(SCHEMA_VERSION).toBe(2);
+      expect(columnNames(db, "accounts")).toContain("error");
+      const appliedAt = db
+        .prepare("SELECT applied_at FROM schema_migrations WHERE version = 1")
+        .get()?.applied_at;
 
       migrate(db);
-      expect(db.prepare("SELECT applied_at FROM schema_migrations").get()?.applied_at).toBe(
+      expect(db.prepare("SELECT applied_at FROM schema_migrations WHERE version = 1").get()?.applied_at).toBe(
         appliedAt,
       );
       expect(journalMode(db)).toBe("wal");
@@ -105,6 +113,25 @@ describe("migrate from an empty file", () => {
       expect(journalMode(persisted)).toBe("wal");
     } finally {
       persisted.close();
+    }
+  });
+
+  it("adds the account error column to a database created before it", () => {
+    const filename = tempDatabaseFile();
+    const db = openDatabase(filename);
+    const first = MIGRATIONS[0];
+    if (first === undefined || first.version !== 1) throw new Error("version 1 migration missing");
+    try {
+      migrate(db, [first]);
+      expect(columnNames(db, "accounts")).not.toContain("error");
+      migrate(db);
+      expect(columnNames(db, "accounts")).toContain("error");
+      expect(db.prepare("SELECT version, name FROM schema_migrations ORDER BY version").all()).toEqual([
+        { version: 1, name: "phase0_phase1" },
+        { version: 2, name: "account_error" },
+      ]);
+    } finally {
+      db.close();
     }
   });
 

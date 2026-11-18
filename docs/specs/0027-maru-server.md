@@ -208,6 +208,8 @@ interface Provider {
 }
 ```
 
+Phase 1a (task 1.1) implements `messages` and `responses` in `apps/server/src/providers/`. The adapter does not take the protocol account. `providerAccountFor` loads a `ProviderAccount` for one call: the account id, the provider, the wire, the base URL, and the API key. The key stays in memory for that call and is never put on a protocol row, in an event, or in a log. `models` reads the provider's list endpoint. That payload has no effort levels or context size, so those stay empty for task 1.2, and `images` stays true until task 1.13 because the list does not say. `stream` yields `text`, `tool_call`, and `usage` as the bytes arrive, then one `done`. A stream that ends with no `done` was cut off. `classify` returns `{ failure, action, retryAfterSeconds, message }`. `action` is what the loop does: `retry` (rate limit, overload, network), `skip` (auth, quota, model not found), `compact` (context too long), or `stop` (refusal, invalid request, cancelled). Stops `end`, `tool_use`, and `max_tokens` are not failures. `chat-completions` and `agent` stay on the sketch above. A real provider is called only when `MARU_PROVIDER_CONTRACT=1`.
+
 - The three HTTP formats cover `anthropic` (`messages`), `openai` (`responses`), and `google`, `xai`, `openrouter`, and `openai-compatible` (`chat-completions`). Phase 0 confirms each provider against its own documentation.
 - **Wire findings (phase 0, task 0.6).** These were checked against each provider's documentation on 2026-11-19. They were not yet checked against live accounts: the script in `apps/server/proofs/wire/` does that when `MARU_WIRE_PROOF=1` and a key are set. The synthetic fixtures beside it record each shape and say whether it is documented, reported by the community, or assumed.
   - **One reducer per wire is enough.** A streamed text-then-tool-call turn reduces to the same `Turn` on all three wires. Stop reasons, usage, and errors differ only in field names.
@@ -542,7 +544,7 @@ People and bots edit the Markdown files directly; the server reads them at the s
 | `reactions` | message, actor (user or bot), emoji, created |
 | `turns` | id, conversation, trigger, status, started, ended, attempts (JSON: account, model, outcome), error |
 | `media` | id (hash), name, type, size, conversation, created |
-| `accounts` | id, provider, kind (agent CLI sign-in / API key), label, base URL, status, skip-until, model list state and error |
+| `accounts` | id, provider, kind (agent CLI sign-in / API key), label, base URL, status, skip-until, model list state and error, last account error |
 | `models` | account, model id, name, effort levels, context size, fetched at |
 | `settings` | key, value (the account defaults of §2.4) |
 | `devices` | id, name, kind (primary / joined / ssh / client), public key or ssh alias, paired, last seen, revoked, capacity (cores, memory, free memory, load, Workers, measured at) |
@@ -555,7 +557,7 @@ People and bots edit the Markdown files directly; the server reads them at the s
 | `events` | server-wide `seq`, type, ref, created (the outbound log that resume reads; trimmed after 30 days) |
 | `audit` | time, actor (device or bot), action, target (metadata only) |
 
-Phase 0 creates the tables phases 0 and 1 write, plus `messages_fts` and `schema_migrations`. Later §3.2 tables are created by the phase that first writes them (§2.11).
+Phase 0 creates the tables phases 0 and 1 write, plus `messages_fts` and `schema_migrations`. Later §3.2 tables are created by the phase that first writes them (§2.11). Migration 2 adds `accounts.error`, the last `account.test` failure. That text is clipped and is not a secret. The API key is not a column: it is the `secrets.enc` entry whose id is the account id. Migration 1 is unchanged.
 
 Backup is `maru backup <file>`: a consistent SQLite copy plus the data directory without `secrets.enc`, `server.sock`, and `logs/`.
 
