@@ -2,7 +2,7 @@
 
 - Status: draft
 - Milestone: M2 (Desktop workspace)
-- Issue: #232, #252 (control gaps), #258 (Workers are delegated agents only)
+- Issue: #232, #252 (control gaps), #258 (Workers are delegated agents only), #259 (terminal Workers in the pane)
 - Related: [PRODUCT.md](../PRODUCT.md) §4.9, [DESIGN.md](../../DESIGN.md), specs [0005](0005-background-runs.md)·[0013](0013-m2-workspace-shell.md)·[0018](0018-agent-first-conversations.md)·[0020 memory/artifacts on #214](https://github.com/chaeyn/maru/pull/214), OpenClaw docs (exec / process, subagents, agents.files, automations)
 
 ## Decisions
@@ -73,6 +73,11 @@ Path: `work/jobs/<job-id>.json` under the bot workspace (alongside `work/<task>/
   "instruction": "Fix the flaky login test and open a PR.",
   "engine": "claude",
   "output": "ready\nall 12 tests pass",
+  "transcript": [
+    { "kind": "user", "text": "Fix the flaky login test and open a PR." },
+    { "kind": "tool", "tool": "Bash", "title": "Bash Run the tests", "status": "error" },
+    { "kind": "assistant", "text": "Found the race; all 12 tests pass now." }
+  ],
   "attach": { "kind": "tmux", "target": "maru-jobs:20261117-demo" },
   "links": { "url": "https://example.com/job/1", "prUrl": "https://github.com/example/repo/pull/1" },
   "parentSessionKey": "agent:chief:main",
@@ -95,6 +100,7 @@ Path: `work/jobs/<job-id>.json` under the bot workspace (alongside `work/<task>/
 | `instruction` | Optional. The task the Worker was given, up to 8000 characters. Shown as the first user turn of the Worker's conversation. |
 | `engine` | Optional short name of what runs the Worker (`claude`, `cursor`, `codex`, …). The UI maps known names to "Claude Code", "Cursor", and so on. |
 | `output` | Optional redacted tail of the Worker's terminal output (newest last, up to 8000 characters). Writers strip escape codes and redact credential-looking lines; a value that still looks like a credential is dropped at parse time while the record stays. |
+| `transcript` | Optional. The Worker's own conversation, oldest first, up to 200 turns: `{ kind: "user" \| "assistant", text }` (up to 2000 characters) or `{ kind: "tool", tool, title, status? }` with `status` `done` or `error`. Writers build it from what the agent records (the launcher reads Claude Code's session JSONL), never from terminal scrollback, and redact credential-looking text; a turn that still looks like a credential is dropped at parse time. |
 | `attach` | Optional `{ "kind": "tmux", "target": "session:window" }`. Take control and Release show only when it is set. |
 | `agentId` | Owner bot. When missing, the owner is the agent of `parentSessionKey`, then of a `session` control channel; a workspace record with neither belongs to the bot whose workspace holds it. |
 | Secrets | Forbidden in title, progress, links, or any other field (validator rejects common token shapes) |
@@ -119,7 +125,7 @@ Actions: `steer` (text), `stop`, `release`, `rerun`. A control shows only when D
 
 The session must be materialized (the bot has chatted). The inbox has two writers, Desktop (appends to `pending`, keeps the last 50) and the launcher or adapter (moves handled requests to `processed`). The launcher merges its result onto a fresh read of the file, so a request Desktop appends while the launcher handles another stays pending.
 
-**Take control.** `workers:take-control` returns the record's `attach` target and `where`. With tmux, the launcher also registers its window as a spec [0005](0005-background-runs.md) run under the runs root (`--runs-root`, `MARU_RUNS_ROOT`, else `~/.maru/runs`; `notify=0`, since the Worker record reports the finish). Desktop finds the run with the Worker's id at any Workspaces location (this computer or an ssh host), opens it as a run pane, and asks the pane for the keyboard as soon as it attaches. Release puts the pane back to watching and sends `release` to the inbox. A Worker with no Maru run (its host is not a location) shows the `tmux attach` command instead.
+**Take control.** `workers:take-control` returns the record's `attach` target and `where`. With tmux, the launcher also registers its window as a spec [0005](0005-background-runs.md) run under the runs root (`--runs-root`, `MARU_RUNS_ROOT`, else `~/.maru/runs`; `notify=0`, since the Worker record reports the finish). Desktop finds the run with the Worker's id at any Workspaces location (this computer or an ssh host), switches the Worker pane to Terminal, and asks that terminal for the keyboard as soon as it attaches. Release puts it back to watching and sends `release` to the inbox. A Worker with no Maru run (its host is not a location) shows the `tmux attach` command instead.
 
 ### Read path (Desktop)
 
@@ -142,7 +148,7 @@ Agents and launchers write JSON files into the workspace with the CLI. Preferred
 ### UI (phase 3)
 
 - **Worker group** under the bot's reply in the turn that started the Workers: "Running N Workers" / "Ran N Workers", then one compact row per Worker (dot, title, latest output or status line, engine and model, relative time). Finished Workers stay; routine runs never appear.
-- **Workers pane** (the conversation's second column, one header row): the bot's Workers list, or one Worker's own conversation. A session Worker reads its child session; any other Worker shows `instruction`, "Worked for", `output`, and links. The composer "Send follow-up to worker" steers; Take control, Release, Open link, Full screen, and Stop sit in one header menu. Switching bots closes the pane. DESIGN.md "Worker group" and "Workers pane" hold the details.
+- **Workers pane** (the conversation's second column, one header row): the bot's Workers list, or one Worker's own conversation. A session Worker reads its child session; a Worker with a `transcript` shows it as chat; any other Worker shows `instruction`, "Worked for", `output`, and links. A Worker with a tmux `attach` gets a Conversation / Terminal toggle (Conversation by default, last choice remembered). Terminal shows the launcher's spec 0005 run live in the pane, watching until Take control, and Release returns it to watching. A view the Worker lacks is disabled and the pane shows the other one. The composer "Send follow-up to worker" steers; Take control, Release, Open link, Full screen, and Stop sit in one header menu. Switching bots closes the pane. DESIGN.md "Worker group" and "Workers pane" hold the details.
 - Roster subtitle / hover: active Worker count + `pickRosterWorker` (blocked → waiting → running → queued → stale).
 - Right rail: one **Workers** tab replaces **Activity** and **Runs**. Filters by status. New terminal / New run actions stay in this list's header.
 - Terminal Workers emit a local system event once, then drop from the live inline strip.
