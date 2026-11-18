@@ -132,7 +132,7 @@ export function PanelResizeHandle({
           event.preventDefault()
           const step = event.key === 'ArrowRight' ? WIDTH_STEP : -WIDTH_STEP
           const raw = value + step * direction
-          if (onCollapse && raw < min) {
+          if (onCollapse && raw < min && raw < value) {
             onCollapse()
             return
           }
