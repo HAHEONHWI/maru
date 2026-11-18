@@ -57,7 +57,7 @@ Costs and risks:
 
 - Maru now owns a server: its security, its data durability, and its upgrades. Spec 0027 §6 lists the risks.
 - Maru now owns an agent loop: tools, context limits, retries, provider differences. This is the largest new cost. Spec 0027 keeps it small by rule (six tools, three wire formats, a size limit checked per phase) and §7 records what the large systems cost.
-- Subscription use depends on each vendor's terms. A subscription is reached only through the vendor's own agent CLI and its sign-in; Maru holds no subscription token. API keys always work (spec 0027 §8, question 1a).
+- Subscription use depends on each vendor's terms. Maru runs a vendor's sign-in itself only where the vendor publishes it for third-party or local apps, which today is ChatGPT token sharing; that token is sealed on the primary. Otherwise a subscription is reached through the vendor's own agent CLI and its sign-in, which today is Claude Code, and Maru holds no token for it. API keys always work (spec 0027 §8, questions 1a and 1b; revised 2026-11-19).
 - Features OpenClaw had and Maru drops are gone: chat channels (Discord is dropped entirely, with no notifier), plugins, templates, dreaming, "New topic". Each is listed with a reason in spec 0027 §1.
 - Workers depend on vendor CLIs whose flags and output formats change. One description per engine absorbs this, with a contract test against the installed CLI.
 - Bot and skill packages are no longer installable into OpenClaw as they are. Skills stay standard Agent Skills (`SKILL.md`), which keeps them portable.

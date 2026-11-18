@@ -4,8 +4,9 @@ This proof checks that a vendor's agent CLI, signed in by the user, can serve
 as a model for Maru's loop over the Agent Client Protocol (ACP). It covers
 Claude Code and Codex through their ACP adapters. The results and the fallback
 for each CLI are recorded in spec 0027 §2.2, and the vendors' pages in §8.
-Task 1.9 builds the real `agent` wire in `src/providers/agent/` and may reuse
-this code.
+Task 1.9b builds the real `agent` wire in `src/providers/agent/` for Claude Code
+and may reuse this code. Codex failed this proof, so a ChatGPT subscription
+uses OpenAI's token sharing instead (spec 0027 §8 Q1b).
 
 | File | What it holds |
 | --- | --- |

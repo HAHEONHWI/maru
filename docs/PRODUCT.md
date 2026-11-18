@@ -386,7 +386,7 @@ v0.1의 저장소, 로컬/서버 기준, 외부 접근 방식, 이전 범위, iO
 | 7 | `LICENSE` 저작권자 표기 | 실명 유지 / GitHub 핸들만 / "Maru contributors" | 저작권 표기는 법적 의미가 있어 메인테이너가 결정 | 공개 알파 (P) |
 | 8 | 한 줄 설치 방식 | 설치 스크립트 / npm / 패키지 매니저 | **결정(데스크톱):** `scripts/install.sh`를 `maru.chaeyn.com/install.sh`로 제공하고, 다운로드는 공개 R2 `releases.maru.chaeyn.com` (스펙 [0007](specs/0007-one-line-installer.md), ADR [0011](adr/0011-desktop-auto-update.md)). 레포는 private 유지. 서버 쪽·`INSTALL_FOR_AGENTS.md`는 공개 알파에서 이어서 | 공개 알파 (P) |
 | 9 | **(v0.5 추가)** Maru Server 전환과 M2의 순서 | 전환 먼저 / M2를 Gateway 위에서 끝내고 전환 / 병행 | **결정됨(2026-11-18):** 0~1단계를 지금 시작하고 M2 버그 수정과 병행. Gateway에 기대는 새 기능은 만들지 않아요. 기기 단계(5)는 전환(4) 뒤에 해요 (스펙 0027 §8 질문 3) | 결정됨 |
-| 10 | **(v0.5 추가)** Maru Server 설계의 나머지 질문 | 스펙 [0027 §8](specs/0027-maru-server.md#8-owner-decisions) | **결정됨(2026-11-19):** 남은 질문 1a(내 Claude·ChatGPT 구독을 그 회사 CLI를 통해 봇 루프에서 쓰기)는 개인 용도로 쓰되, 모든 구독 항목 뒤에 API 키나 다른 회사 항목을 두는 것으로 정했어요. (그 전에 결정됨: 자체 루프, 제공자 전체, Discord 제외, 새 주제 제외, 리액션 유지, 수정 후 재전송 유지, 구독은 에이전트 CLI를 ACP로 연결, 주 기기는 항상 켜진 홈 서버, 봉인 키는 systemd credential·Keychain·`maru unlock`, 컴포저에서 고른 모델 뒤에도 폴백 유지) | 결정됨 |
+| 10 | **(v0.5 추가)** Maru Server 설계의 나머지 질문 | 스펙 [0027 §8](specs/0027-maru-server.md#8-owner-decisions) | **결정됨(2026-11-19):** 남은 질문 1a(내 Claude·ChatGPT 구독을 그 회사 CLI를 통해 봇 루프에서 쓰기)는 개인 용도로 쓰되, 모든 구독 항목 뒤에 API 키나 다른 회사 항목을 두는 것으로 정했어요. 질문 1b: ChatGPT 구독은 Codex CLI가 아니라 OpenAI가 오픈소스·로컬 앱용으로 공개한 'Sign in with ChatGPT' 토큰 공유로 Maru가 직접 로그인하고, Claude 구독은 Claude Code를 ACP로 계속 써요. (그 전에 결정됨: 자체 루프, 제공자 전체, Discord 제외, 새 주제 제외, 리액션 유지, 수정 후 재전송 유지, Claude 구독은 에이전트 CLI를 ACP로 연결, 주 기기는 항상 켜진 홈 서버, 봉인 키는 systemd credential·Keychain·`maru unlock`, 컴포저에서 고른 모델 뒤에도 폴백 유지) | 결정됨 |
 
 ---
 
