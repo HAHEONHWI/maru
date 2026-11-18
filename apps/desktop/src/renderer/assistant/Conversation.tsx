@@ -263,6 +263,8 @@ export function Conversation({ onOpenConnection }: { onOpenConnection(): void })
     () => workerDock(workers, now, openKey ? (dockSeenAt[openKey] ?? 0) : 0),
     [workers, now, openKey, dockSeenAt],
   )
+  const dockListsSubagents =
+    dock.kind === 'live' && dock.running.some((worker) => worker.kind === 'subagent')
   const computerStore = useBotComputerStore()
   const computerView = agent && computerStore.view?.agentId === agent.id ? computerStore.view : null
   const computer = useMemo(
@@ -446,7 +448,7 @@ export function Conversation({ onOpenConnection }: { onOpenConnection(): void })
         {showComposer && (
           <div className="composer-dock">
             {agent && <WorkerDock agentId={agent.id} dock={dock} onSeen={markDockSeen} />}
-            {dock.kind === 'hidden' && runningSubagents > 0 && (
+            {runningSubagents > 0 && !dockListsSubagents && (
               <SubagentChip count={runningSubagents} />
             )}
             {openKey && (

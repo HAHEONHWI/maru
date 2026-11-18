@@ -308,6 +308,34 @@ describe('Workers in the chat', () => {
     expect(within(dock()).getByRole('list', { name: 'Workers' })).toBeTruthy()
   })
 
+  it('drops the subagent chip only while the dock lists that running subagent', async () => {
+    const workers = fakeWorkers({ chief: [{ ...researchWorker, status: 'running' }] })
+    const api = stubApi()
+    api.snapshot.mockImplementation(async () => ({
+      index,
+      runs: [],
+      subagents: [{ ...research, state: 'running' as const, endedAt: null }],
+    }))
+    render(
+      <AssistantApp
+        api={api}
+        platform="linux"
+        versions={null}
+        hasApprovals={false}
+        connection={null}
+        workers={workers.api}
+      />,
+    )
+    await screen.findByRole('log', { name: 'Conversation' })
+    await waitFor(() =>
+      expect(within(dock()).getByRole('button', { name: /Workers\s*1 running/ })).toBeTruthy(),
+    )
+    expect(screen.queryByRole('button', { name: '1 subagent' })).toBeNull()
+
+    workers.update('chief', [])
+    expect(screen.getByRole('button', { name: '1 subagent' })).toBeTruthy()
+  })
+
   it('shows Workers finishing together as one summary, with no rows in the thread', async () => {
     const eight = Array.from({ length: 8 }, (_, index) =>
       worker(`batch-${index}`, { title: `Batch ${index}`, agentId: 'chief' }),
