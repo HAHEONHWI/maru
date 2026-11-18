@@ -24,7 +24,7 @@ The engine works around these `ghostty-web` 0.4.0 problems:
 
 - Shift+Tab sends a plain tab, so the engine sends `CSI Z` itself.
 - Terminals that share one WASM instance can stall for more than 10 seconds on a resize after another terminal is disposed. Each terminal loads its own instance.
-- The app's permission handler denies `navigator.clipboard`, so Ctrl+Shift+C (Cmd+C on macOS) and Ctrl+Shift+V go through the `copy` and `readClipboard` bridge calls.
+- The app's permission handler denies `navigator.clipboard`, so Ctrl+Shift+C / Cmd+C (when there is a selection) and Ctrl+Shift+V / Cmd+V go through the shared main-process clipboard bridge (`clipboard:write-text` / `clipboard:read-text`). Paste uses ghostty's `paste()` so bracketed paste stays intact; Edit menu and OS context-menu Paste are captured the same way.
 - There is no search addon, so Find (Ctrl+F / ⌘F, or the toolbar button) scans the local buffer (including scrollback) in our own code, scrolls to the match, and selects it.
 
 Under tmux the scrollback belongs to tmux, not to the terminal. The mouse wheel puts the pane in tmux copy mode. Scroll back to the bottom or press `q` to leave it. In a full-screen app such as `htop`, the wheel sends arrow keys instead.

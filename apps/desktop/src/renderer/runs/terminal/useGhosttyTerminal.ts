@@ -13,6 +13,7 @@ import {
   type FindMatch,
 } from './find'
 import { installTerminalHttpLinks, type TerminalLinkMenuRequest } from './httpLinkProvider'
+import { copyTerminalSelection, pasteTerminalText, textFromPasteEvent } from './clipboardActions'
 import { BACK_TAB, keyAction, wheelLines } from './keys'
 import { newLines } from './screen-reader'
 import type { TerminalSession, TerminalTransport } from './transport'
@@ -223,15 +224,25 @@ export function useGhosttyTerminal(
             transport.input(BACK_TAB)
             return true
           case 'copy':
-            if (term.hasSelection()) void transport.copy(term.getSelection())
-            return true
+            // Only consume when there is a selection; otherwise let Cmd+C fall through.
+            return copyTerminalSelection(term, (text) => transport.copy(text))
           case 'paste':
-            void transport.readClipboard().then((text) => text && term.paste(text))
+            void transport.readClipboard().then((text) => pasteTerminalText(term, text))
             return true
           case null:
             return false
         }
       })
+      // Edit menu Paste and OS context-menu Paste deliver a paste event. ghostty's
+      // InputHandler path skips bracketed paste; capture and use term.paste instead.
+      const onPaste = (event: ClipboardEvent) => {
+        const text = textFromPasteEvent(event)
+        if (!text) return
+        event.preventDefault()
+        event.stopPropagation()
+        pasteTerminalText(term, text)
+      }
+      container.addEventListener('paste', onPaste, true)
       term.attachCustomWheelEventHandler((event) => {
         scrollPending += wheelLines(event, term.rows)
         scrollTimer ??= setTimeout(flushScroll, SCROLL_FLUSH_MS)
@@ -243,6 +254,7 @@ export function useGhosttyTerminal(
       ]
       cleanups.push(() => {
         clearTimeout(scrollTimer)
+        container.removeEventListener('paste', onPaste, true)
         for (const subscription of subscriptions) subscription.dispose()
       })
       transport.resize(term.cols, term.rows)

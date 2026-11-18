@@ -127,7 +127,7 @@
   - `ignore-size`라서 사용자가 직접 붙어 있으면 그 크기를 바꾸지 않아요. Maru만 붙어 있으면 창이 Maru 크기에 맞춰져요. 사용자가 더 큰 크기로 붙어 있으면 Maru 화면이 잘려 보일 수 있어요.
 - 같은 실행에 두 번 붙으면 pty 하나를 같이 써요. 마지막 구독이 끝나면 pty와 보기 세션을 닫아요. 앱이 시작할 때 클라이언트가 없는 `maru-view-*` 세션을 정리해요.
 - 실행 창이 살아 있는데 pty가 끊기면 main이 몇 번 다시 붙어요. 앱을 껐다 켜도 실행은 tmux에 있으므로 다시 붙으면 화면이 이어져요.
-- 스크롤백은 tmux가 가지고 있어요. 휠은 보기 세션의 `copy-mode`로 보내요. 전체 화면 앱(alt screen)에서는 휠을 방향키로 보내요. copy-mode는 창(pane)의 상태라서, 직접 붙은 사용자 화면도 함께 스크롤돼요. 복사는 터미널 선택을 main의 클립보드로 보내요. 앱의 권한 처리기(전부 거부)는 바꾸지 않아요.
+- 스크롤백은 tmux가 가지고 있어요. 휠은 보기 세션의 `copy-mode`로 보내요. 전체 화면 앱(alt screen)에서는 휠을 방향키로 보내요. copy-mode는 창(pane)의 상태라서, 직접 붙은 사용자 화면도 함께 스크롤돼요. 복사·붙여넣기는 선택이 있을 때의 Cmd/Ctrl+Shift+C와 Cmd/Ctrl+Shift+V(맥은 Cmd+V)로 main의 공유 클립보드 IPC(`clipboard:write-text` / `clipboard:read-text`)를 써요. 붙여넣기는 ghostty의 bracketed paste를 유지해요. 앱의 권한 처리기(전부 거부)는 바꾸지 않아요.
 - `tmux_target`의 세션·창 이름은 `[A-Za-z0-9._-]`만 허용하고, 창 이름은 실행 디렉터리 이름과 같아야 해요. tmux에는 인자 배열로만 넘겨요. `tmux_target`이 없으면 `MARU_RUNS_TMUX_SESSION`(기본 `maru-runs`) 세션의 같은 이름 창을 봐요.
 - 실행 루트는 `MARU_RUNS_ROOT`(기본 `~/.maru/runs`)에서 읽어요. (열린 질문 2가 정해지면 바꿔요)
 - 실행이 홈 서버에 있으면 main은 사용자의 ssh(키 로그인, `BatchMode=yes`)로 붙어요. 결정 기록: [ADR 0007](../adr/0007-remote-runs-over-ssh.md). 새 포트나 새 공개 경로는 만들지 않아요. 같은 머신이면 로컬 tmux에 바로 붙어요.
