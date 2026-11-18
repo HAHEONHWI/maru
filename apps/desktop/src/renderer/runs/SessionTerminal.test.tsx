@@ -42,16 +42,9 @@ function pointer(coarse: boolean): void {
   }))
 }
 
-function renderShell(variant: 'pane' | 'rail') {
+function renderShell() {
   render(
-    <SessionTerminal
-      sessionKey={KEY}
-      kind="term"
-      variant={variant}
-      label="Terminal shell-1"
-      screenLabel="Shell"
-      title={null}
-    />,
+    <SessionTerminal sessionKey={KEY} kind="term" label="Terminal shell-1" screenLabel="Shell" />,
   )
 }
 
@@ -63,20 +56,20 @@ afterEach(() => {
 describe('SessionTerminal on desktop and touch (#246)', () => {
   it('hides the quick key bar on a desktop pointer', async () => {
     pointer(false)
-    renderShell('pane')
+    renderShell()
     await act(async () => undefined)
     expect(screen.queryByRole('group', { name: 'Quick keys' })).toBeNull()
   })
 
   it('shows the quick key bar on a touch screen', async () => {
     pointer(true)
-    renderShell('pane')
+    renderShell()
     expect(await screen.findByRole('group', { name: 'Quick keys' })).toBeTruthy()
   })
 
   it('has no Screen reader mode button inside a pane', () => {
     pointer(false)
-    renderShell('pane')
+    renderShell()
     expect(screen.queryByRole('button', { name: 'Screen reader mode' })).toBeNull()
   })
 })

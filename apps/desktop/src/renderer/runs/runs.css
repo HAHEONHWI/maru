@@ -93,11 +93,6 @@
   background: var(--hover, color-mix(in srgb, currentColor 6%, transparent));
 }
 
-.runs-row[aria-current='true'] {
-  background: var(--selected, color-mix(in srgb, currentColor 9%, transparent));
-  border-color: var(--border-strong, color-mix(in srgb, currentColor 15%, transparent));
-}
-
 .runs-row-head {
   display: flex;
   align-items: center;
@@ -162,42 +157,9 @@
   height: 100%;
 }
 
-.runs-terminal-toolbar {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-3, 12px);
-}
-
-.runs-terminal-title {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2, 8px);
-  min-width: 0;
-}
-
-.runs-terminal-name {
-  overflow: hidden;
-  font-weight: var(--weight-semibold, 600);
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.runs-terminal-status {
-  font-size: var(--text-sm, 12px);
-  color: var(--text-muted, GrayText);
-}
-
-.runs-terminal-status[data-kind='error'],
 .runs-terminal-failure {
   font-size: var(--text-sm, 12px);
   color: var(--danger, #ef6461);
-}
-
-.runs-terminal-actions {
-  display: flex;
-  gap: var(--space-2, 8px);
-  margin-inline-start: auto;
 }
 
 .runs-find {
@@ -397,11 +359,6 @@
   font-size: var(--text-xs, 11px);
   color: var(--text-muted, GrayText);
   white-space: nowrap;
-}
-
-.runs-terminal-status[data-control='control'] {
-  color: var(--accent-text, var(--accent, Highlight));
-  font-weight: var(--weight-medium, 500);
 }
 
 .activity-run-row .run-state-dot {
