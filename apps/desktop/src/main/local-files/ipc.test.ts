@@ -99,4 +99,30 @@ describe('registerLocalFilesIpc', () => {
     expect(gatewayMedia).toHaveBeenCalledTimes(2)
     stop()
   })
+
+  it('fetches bot-sent media through the Gateway instead of reading this disk', async () => {
+    const gatewayMedia = vi.fn(async (_ref: string) => ({
+      ok: false as const,
+      error: 'The Gateway answered 404.',
+    }))
+    const openPath = vi.fn(async (_path: string) => '')
+    const { ipc, handlers } = fakeIpc()
+    const stop = registerLocalFilesIpc({
+      ipc,
+      getWindow: () => null,
+      openPath,
+      showItemInFolder: vi.fn(),
+      gatewayMedia,
+    })
+    const event = { sender: { getType: () => 'window' } }
+    const open = handlers.get(LOCAL_FILE_CHANNELS.open)
+    const outgoing = '/api/chat/media/outgoing/agent%3Atest-box%3Amain/0001/full'
+    const directive = '/__openclaw__/assistant-media?source=%2Fhome%2Ftest%2Fa.png'
+
+    await open?.(event, outgoing)
+    await open?.(event, directive)
+    expect(gatewayMedia.mock.calls.map(([ref]) => ref)).toEqual([outgoing, directive])
+    expect(openPath).not.toHaveBeenCalled()
+    stop()
+  })
 })
