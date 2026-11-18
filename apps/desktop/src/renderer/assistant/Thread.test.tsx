@@ -5,6 +5,7 @@ import type { Message, Run } from '../../shared/assistant'
 import { AssistantContext, type AssistantEnvironment } from './context'
 import type { AssistantState, AssistantStore } from './store'
 import { Thread, type ThreadItem } from './Thread'
+import type { MessageActions } from './thread-context'
 import { UiProvider } from './ui'
 
 function stubEnvironment(): AssistantEnvironment {
@@ -384,5 +385,54 @@ describe('Thread following report', () => {
       bubble('a1', 'assistant', 'Hi'),
     ])
     expect(reports.at(-1)).toBe(false)
+  })
+})
+
+describe('Thread failed turn row', () => {
+  function renderFailure(retry: boolean) {
+    const retryFailed = vi.fn()
+    const actions = {
+      retryFailed,
+      senderName: () => 'Test',
+      targets: { editable: null, regenerable: null },
+      reactions: {},
+    } as unknown as MessageActions
+    render(
+      <AssistantContext.Provider value={stubEnvironment()}>
+        <UiProvider container={null}>
+          <Thread
+            items={[
+              bubble('u1', 'user', 'Hello'),
+              {
+                kind: 'run-error',
+                key: 'run-error-r1',
+                at: NOW,
+                failure: { error: 'connection reset by peer', model: 'anthropic/claude-test' },
+                retry,
+              },
+            ]}
+            label="Conversation"
+            actions={actions}
+          />
+        </UiProvider>
+      </AssistantContext.Provider>,
+    )
+    return retryFailed
+  }
+
+  it('names the model that failed and its error, and retries the turn', () => {
+    const retryFailed = renderFailure(true)
+    const row = screen.getByRole('alert')
+    expect(row.textContent).toContain('anthropic/claude-test failed to answer')
+    expect(row.textContent).toContain('connection reset by peer')
+
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }))
+    expect(retryFailed).toHaveBeenCalledOnce()
+  })
+
+  it('leaves out Retry on an older turn', () => {
+    renderFailure(false)
+    expect(screen.getByRole('alert')).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull()
   })
 })

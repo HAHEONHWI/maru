@@ -69,9 +69,14 @@ export type ControlsView = {
   models: ModelOption[]
   settings: SessionSettings
   defaults: AgentDefaults
+  /** Why `models.list` gave no list (the picker shows it with Retry); null or absent when it loaded. */
+  modelsError?: string | null
+  /** A list that loaded but may be incomplete, such as providers still loading or a failed refresh. */
+  modelsNotice?: string | null
 }
 
-export type ControlsTarget = { agentId: string; sessionKey: string | null }
+/** `refresh` asks the Gateway to rebuild its model catalog instead of answering from cache. */
+export type ControlsTarget = { agentId: string; sessionKey: string | null; refresh?: boolean }
 
 export type SettingsPatch = Partial<SessionSettings>
 

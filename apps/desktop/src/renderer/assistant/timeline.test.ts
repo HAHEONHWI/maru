@@ -569,3 +569,66 @@ describe('applyTopicDividers', () => {
     ])
   })
 })
+
+describe('failed turns', () => {
+  const kinds = (items: TimelineItem[]) =>
+    items.filter((item) => item.kind !== 'day-stamp').map((item) => item.kind)
+
+  it('shows a failed run with no steps as an error row with Retry instead of silence', () => {
+    const items = build([message('q', 'user', at(15, 9, 0))], null, {
+      runs: [
+        run('r1', at(15, 9, 0, 1), {
+          state: 'error',
+          endedAt: at(15, 9, 0, 9),
+          error: 'connection reset by peer',
+          failedModel: 'anthropic/claude-test',
+        }),
+      ],
+    })
+    expect(kinds(items)).toEqual(['bubble', 'run-error'])
+    expect(items.at(-1)).toEqual({
+      kind: 'run-error',
+      key: 'run-error-r1',
+      at: at(15, 9, 0, 9),
+      failure: { error: 'connection reset by peer', model: 'anthropic/claude-test' },
+      retry: true,
+    })
+  })
+
+  it('shows a saved failed entry once, even when the live run also failed', () => {
+    const failed: Message = {
+      ...message('a', 'assistant', at(15, 9, 0, 9)),
+      text: '',
+      error: true,
+      failure: { error: 'Overloaded', model: 'anthropic/claude-test' },
+    }
+    const items = build([message('q', 'user', at(15, 9, 0)), failed], null, {
+      runs: [
+        run('r1', at(15, 9, 0, 1), {
+          state: 'error',
+          endedAt: at(15, 9, 0, 9),
+          error: 'Overloaded',
+        }),
+      ],
+    })
+    expect(kinds(items)).toEqual(['bubble', 'run-error'])
+    expect(items.at(-1)).toMatchObject({ key: 'run-error-a', retry: true })
+  })
+
+  it('offers Retry only on the newest turn', () => {
+    const failed: Message = {
+      ...message('a', 'assistant', at(15, 9, 0, 9)),
+      text: '',
+      error: true,
+      failure: { error: 'Overloaded', model: null },
+    }
+    const items = build([
+      message('q1', 'user', at(15, 9, 0)),
+      failed,
+      message('q2', 'user', at(15, 9, 5)),
+      { ...message('reply', 'assistant', at(15, 9, 5, 5)), text: 'Done' },
+    ])
+    expect(kinds(items)).toEqual(['bubble', 'run-error', 'bubble', 'bubble'])
+    expect(items.find((item) => item.kind === 'run-error')).toMatchObject({ retry: false })
+  })
+})
