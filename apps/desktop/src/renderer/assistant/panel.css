@@ -519,11 +519,26 @@ html:lang(ko)
   flex: 1;
 }
 
+/* Flex wrap + centred packing: full rows still fill the track width; a short
+   last row (including a lone pinned bot) sits in the middle. DOM order keeps
+   Tab / arrow order left-to-right, top-to-bottom. */
 .agent-grid {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  --agent-grid-cols: 3;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
   align-items: start;
   gap: var(--space-1);
+}
+
+.agent-grid > .agent-tile {
+  box-sizing: border-box;
+  flex: 0 0
+    calc((100% - (var(--space-1) * (var(--agent-grid-cols) - 1))) / var(--agent-grid-cols));
+  max-width: calc(
+    (100% - (var(--space-1) * (var(--agent-grid-cols) - 1))) / var(--agent-grid-cols)
+  );
+  min-width: 0;
 }
 
 .agent-tile {

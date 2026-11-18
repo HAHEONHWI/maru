@@ -1,5 +1,11 @@
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu'
-import { useMemo, useState, useSyncExternalStore, type ReactElement } from 'react'
+import {
+  useMemo,
+  useState,
+  useSyncExternalStore,
+  type CSSProperties,
+  type ReactElement,
+} from 'react'
 import {
   mainSessionKey,
   type Agent,
@@ -689,7 +695,7 @@ export function Sidebar({
             style={
               layout === 'rail'
                 ? undefined
-                : { gridTemplateColumns: `repeat(${String(columns)}, minmax(0, 1fr))` }
+                : ({ '--agent-grid-cols': String(columns) } as CSSProperties)
             }
             aria-label="Pinned bots"
           >
