@@ -1,7 +1,7 @@
 import { execFile } from 'node:child_process'
 import { describe, expect, it } from 'vitest'
 import { shellJoin } from './shell'
-import { describeSshFailure, sshOptions, sshPtyCommand } from './ssh'
+import { describeSshFailure, describeSshFailureWithFix, sshOptions, sshPtyCommand } from './ssh'
 
 const echoed = (command: string) =>
   new Promise<string>((resolve, reject) =>
@@ -51,9 +51,26 @@ describe('describeSshFailure', () => {
     ['Host key verification failed.', /not a known host/],
     ['me@test-box: Permission denied (publickey).', /refused the ssh key/],
     ['ssh: connect to host test-box port 22: Connection timed out', /Could not reach/],
-    ['something new', /ssh to test-box failed/],
+    ['something new', /ssh to test-box failed: something new\./],
+    ['Warning: x\nssh: kex_exchange_identification: read: Connection reset', /failed: kex_exchange/],
   ])('explains %s', (stderr, expected) => {
     expect(describeSshFailure('test-box', 255, stderr)).toMatch(expected)
+  })
+
+  it('falls back to the exit code when ssh printed nothing', () => {
+    expect(describeSshFailure('test-box', 255, '')).toBe('ssh to test-box failed (exit 255).')
+  })
+
+  it('adds a next step for ssh failures but not for a failing remote command', () => {
+    expect(describeSshFailureWithFix('test-box', 255, 'mystery')).toMatch(
+      /failed: mystery\. Try ssh test-box in a terminal/,
+    )
+    expect(describeSshFailureWithFix('test-box', 255, 'Permission denied (publickey).')).toMatch(
+      /ssh-add/,
+    )
+    expect(describeSshFailureWithFix('test-box', 2, '')).toBe(
+      'The command on test-box failed (exit 2).',
+    )
   })
 
   it('tells a remote command failure and a timeout apart from ssh errors', () => {
