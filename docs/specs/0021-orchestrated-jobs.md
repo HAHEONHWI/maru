@@ -101,6 +101,7 @@ Path: `work/jobs/<job-id>.json` under the bot workspace (alongside `work/<task>/
 | `engine` | Optional short name of what runs the Worker (`claude`, `cursor`, `codex`, …). The UI maps known names to "Claude Code", "Cursor", and so on. |
 | `output` | Optional redacted tail of the Worker's terminal output (newest last, up to 8000 characters). Writers strip escape codes and redact credential-looking lines; a value that still looks like a credential is dropped at parse time while the record stays. |
 | `transcript` | Optional. The Worker's own conversation, oldest first, up to 200 turns: `{ kind: "user" \| "assistant", text }` (up to 2000 characters) or `{ kind: "tool", tool, title, status? }` with `status` `done` or `error`. Writers build it from what the agent records (the launcher reads Claude Code's session JSONL), never from terminal scrollback, and redact credential-looking text; a turn that still looks like a credential is dropped at parse time. |
+| `claudeSessionId` | Optional, writer bookkeeping. The Claude Code session id the launcher passed, so `job.mjs reconcile` can read the session later. Desktop ignores it. |
 | `attach` | Optional `{ "kind": "tmux", "target": "session:window" }`. Take control and Release show only when it is set. |
 | `agentId` | Owner bot. When missing, the owner is the agent of `parentSessionKey`, then of a `session` control channel; a workspace record with neither belongs to the bot whose workspace holds it. |
 | Secrets | Forbidden in title, progress, links, or any other field (validator rejects common token shapes) |
@@ -144,6 +145,10 @@ The session must be materialized (the bot has chatted). The inbox has two writer
 Agents and launchers write JSON files into the workspace with the CLI. Preferred host path is the agent's own workspace `work/jobs/`. Remote Maru clients do not need the write; they only read through the Gateway.
 
 `agents.files.set` refuses `work/jobs/*`, and `sessions.files.set` only rewrites existing files, so records and inboxes are created on the Gateway host (skill CLI, launcher, adapters). Remote clients append to existing inboxes through `sessions.files.set` (see Control channel).
+
+### Finishing without a supervisor
+
+The launcher's supervisor finishes a Worker when its agent exits, but it can die first (a caller that reaps its process group or cgroup takes a detached child with it). So the supervisor starts as its own `systemd-run --user` unit when a user manager exists, and the record never depends on it: `job.mjs reconcile` (run by the launcher before each launch, and from any heartbeat or cron on the Gateway host) finishes a tmux Worker whose window is gone (`done`), whose agent exited (`done`, or `failed` on a non-zero exit), or whose Claude Code session ended its last turn (`done`). The supervisor applies the same rules every poll, so both writers converge on the same record.
 
 ### UI (phase 3)
 
