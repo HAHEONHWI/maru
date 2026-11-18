@@ -2,6 +2,7 @@ import {
   lazy,
   memo,
   Suspense,
+  useCallback,
   useEffect,
   useLayoutEffect,
   useMemo,
@@ -9,6 +10,7 @@ import {
   useState,
   type KeyboardEvent,
 } from 'react'
+import { flushSync } from 'react-dom'
 import type { Run } from '../../shared/assistant'
 import { BriefingCard, BriefingQuietLine } from './BriefingCard'
 import type { BriefingFeedItem } from './briefingFeed'
@@ -26,6 +28,7 @@ import {
   type StickEvent,
   type StickState,
 } from './stickToBottom'
+import { firstMountedKey, mountedStart, nextChunkRows, nextMountedKey } from './progressiveRows'
 import { reuseItems, reuseList } from './stableItems'
 import { WorkTrace } from './WorkTrace'
 
@@ -148,6 +151,9 @@ function newMessagesLabel(count: number): string {
 
 const FLASH_MS = 1600
 
+/** Size of the first chunk of older rows; later chunks are sized from how long this one took. */
+const FIRST_CHUNK_ROWS = 16
+
 function messageElements(root: HTMLElement): HTMLElement[] {
   return Array.from(root.querySelectorAll<HTMLElement>('[data-message-id]'))
 }
@@ -196,6 +202,37 @@ export function Thread({
   const scroller = useRef<HTMLDivElement>(null)
   const stickRef = useRef<StickState>(initialStick)
   const ignoreProgrammatic = useRef(false)
+  // A long thread mounts its newest rows first; `fromKey` is the first mounted row (null: all).
+  const [fromKey, setFromKey] = useState(() => firstMountedKey(latestItems))
+  const fromKeyRef = useRef(fromKey)
+  const rows = useMemo(() => {
+    const start = mountedStart(items, fromKey)
+    return start === 0 ? items : items.slice(start)
+  }, [items, fromKey])
+  /** Mounts `next` and everything below it now, keeping what the user sees where it is. */
+  const mountFrom = useCallback((next: string | null) => {
+    if (fromKeyRef.current === null) return
+    fromKeyRef.current = next
+    const element = scroller.current
+    const height = element?.scrollHeight ?? 0
+    const top = element?.scrollTop ?? 0
+    flushSync(() => setFromKey(next))
+    if (!element) return
+    if (stickRef.current.following) {
+      scrollToBottom(element, ignoreProgrammatic)
+      return
+    }
+    // The browser's scroll anchoring usually holds the view; do it by hand when it did not.
+    const grew = element.scrollHeight - height
+    if (grew > 0 && element.scrollTop === top) {
+      ignoreProgrammatic.current = true
+      element.scrollTop = top + grew
+      requestAnimationFrame(() => {
+        ignoreProgrammatic.current = false
+      })
+    }
+  }, [])
+  const mountAll = useCallback(() => mountFrom(null), [mountFrom])
   const touchStartY = useRef<number | null>(null)
   const lastUserId = useRef<string | null>(null)
   const seenTail = useRef(false)
@@ -237,6 +274,8 @@ export function Thread({
       has: (id) => known.has(id),
       announce: setAnnouncement,
       jumpTo(id) {
+        // A quoted message may sit in rows that are not mounted yet.
+        if (known.has(id)) mountAll()
         const element = scroller.current?.querySelector<HTMLElement>(
           `[data-message-id="${CSS.escape(id)}"]`,
         )
@@ -253,14 +292,20 @@ export function Thread({
         window.setTimeout(() => delete element.dataset.flash, FLASH_MS)
       },
     }
-  }, [actions, ids])
+  }, [actions, ids, mountAll])
 
   /** Up and Down move between messages, Home and End jump to the first and last. */
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     const target = event.target as HTMLElement
     if (!target.dataset.messageId || event.altKey || event.ctrlKey || event.metaKey) return
-    const all = messageElements(event.currentTarget)
-    const at = all.indexOf(target)
+    let all = messageElements(event.currentTarget)
+    let at = all.indexOf(target)
+    // Moving above the first mounted row needs the older rows now.
+    if (event.key === 'Home' || (event.key === 'ArrowUp' && at === 0)) {
+      mountAll()
+      all = messageElements(event.currentTarget)
+      at = all.indexOf(target)
+    }
     let next: HTMLElement | undefined
     if (event.key === 'ArrowDown') next = all[at + 1]
     else if (event.key === 'ArrowUp') next = all[at - 1]
@@ -332,6 +377,29 @@ export function Thread({
   useEffect(() => {
     onFollowingChange?.(stick.following)
   }, [onFollowingChange, stick.following])
+
+  // Older rows mount in chunks between frames, each sized to stay within a short time budget.
+  const chunkRows = useRef(FIRST_CHUNK_ROWS)
+  useEffect(() => {
+    if (fromKey === null) {
+      // Read by `npm run bench:desktop` (scripts/bench-desktop.mjs).
+      performance.mark('maru:thread-complete')
+      return
+    }
+    let timer = 0
+    const frame = requestAnimationFrame(() => {
+      timer = window.setTimeout(() => {
+        const started = performance.now()
+        const mounting = chunkRows.current
+        mountFrom(nextMountedKey(itemsRef.current, fromKey, mounting))
+        chunkRows.current = nextChunkRows(mounting, performance.now() - started)
+      }, 0)
+    })
+    return () => {
+      cancelAnimationFrame(frame)
+      window.clearTimeout(timer)
+    }
+  }, [fromKey, mountFrom])
 
   useEffect(() => {
     const element = scroller.current
@@ -421,7 +489,7 @@ export function Thread({
           aria-live="polite"
           onKeyDown={onKeyDown}
         >
-          {items.map((item) => (
+          {rows.map((item) => (
             <Item
               key={item.key}
               item={item}
