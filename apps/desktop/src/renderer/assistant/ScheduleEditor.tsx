@@ -1,12 +1,20 @@
 import * as Dialog from '@radix-ui/react-dialog'
-import { useState } from 'react'
+import * as RadioGroup from '@radix-ui/react-radio-group'
+import { useId, useState } from 'react'
 import type { Routine, RoutineScheduleInput } from '../../shared/assistant'
 import {
   buildCronFromDraft,
+  buildInterval,
+  buildOnce,
   draftFromRoutine,
+  localDateTimeValue,
+  parseLocalDateTime,
   routineAllowsMultipleTimes,
+  routineEditorFor,
   WEEKDAY_CHIPS,
   type ClockTime,
+  type IntervalUnit,
+  type RoutineEditor,
   type RoutineScheduleDraft,
 } from '../../shared/routine-schedule'
 import { useAssistant, usePortalContainer } from './context'
@@ -118,7 +126,7 @@ function TimeField({
   )
 }
 
-function EditorFields({
+function WeeklyFields({
   draft,
   allowMultiple,
   disabled,
@@ -196,6 +204,199 @@ function EditorFields({
   )
 }
 
+/** Everything the three editors can hold; only the one matching the routine is shown. */
+type ScheduleDraft = {
+  weekly: RoutineScheduleDraft
+  amount: string
+  unit: IntervalUnit
+  at: string
+}
+
+const HOUR_MS = 3_600_000
+
+function initialDraft(routine: Routine, editor: RoutineEditor): ScheduleDraft {
+  const at = editor.kind === 'once' && editor.atMs !== null ? editor.atMs : Date.now() + HOUR_MS
+  return {
+    weekly: draftFromRoutine(routine.cronExpr, routine.tz),
+    amount: editor.kind === 'interval' ? String(editor.amount) : '30',
+    unit: editor.kind === 'interval' ? editor.unit : 'minutes',
+    at: localDateTimeValue(at),
+  }
+}
+
+type BuiltSchedule =
+  | { ok: true; input: RoutineScheduleInput; schedule: string }
+  | { ok: false; error: string }
+
+/** Validates the visible editor and turns it into a `cron.update` request. */
+export function buildScheduleInput(
+  editor: RoutineEditor,
+  draft: ScheduleDraft,
+  now: number,
+): BuiltSchedule {
+  switch (editor.kind) {
+    case 'weekly': {
+      const built = buildCronFromDraft(draft.weekly)
+      if (!built.ok) return built
+      return {
+        ok: true,
+        input: { days: draft.weekly.days, times: draft.weekly.times },
+        schedule: built.schedule,
+      }
+    }
+    case 'interval': {
+      const amount = /^\d+$/.test(draft.amount.trim()) ? Number(draft.amount.trim()) : Number.NaN
+      const built = buildInterval(amount, draft.unit)
+      if (!built.ok) return built
+      return { ok: true, input: { kind: 'every', everyMs: built.value }, schedule: built.schedule }
+    }
+    case 'once': {
+      const built = buildOnce(parseLocalDateTime(draft.at), now)
+      if (!built.ok) return built
+      return { ok: true, input: { kind: 'at', atMs: built.value }, schedule: built.schedule }
+    }
+    case 'readonly':
+      return { ok: false, error: editor.reason }
+  }
+}
+
+const UNITS: { id: IntervalUnit; label: string }[] = [
+  { id: 'minutes', label: 'Minutes' },
+  { id: 'hours', label: 'Hours' },
+]
+
+function IntervalFields({
+  amount,
+  unit,
+  disabled,
+  onChange,
+}: {
+  amount: string
+  unit: IntervalUnit
+  disabled?: boolean
+  onChange(next: { amount: string; unit: IntervalUnit }): void
+}) {
+  const id = useId()
+  return (
+    <div className="schedule-editor">
+      <div className="schedule-interval">
+        <label className="schedule-field-label" htmlFor={id}>
+          Every
+        </label>
+        <input
+          id={id}
+          className="text-input schedule-interval-amount"
+          inputMode="numeric"
+          disabled={disabled}
+          value={amount}
+          onChange={(event) =>
+            onChange({ amount: event.target.value.replace(/\D/g, '').slice(0, 4), unit })
+          }
+        />
+        <RadioGroup.Root
+          className="segmented"
+          aria-label="Interval unit"
+          orientation="horizontal"
+          value={unit}
+          disabled={disabled}
+          onValueChange={(value) => {
+            const next = UNITS.find((candidate) => candidate.id === value)
+            if (next) onChange({ amount, unit: next.id })
+          }}
+        >
+          {UNITS.map((candidate) => (
+            <RadioGroup.Item key={candidate.id} value={candidate.id} className="segment">
+              {candidate.label}
+            </RadioGroup.Item>
+          ))}
+        </RadioGroup.Root>
+      </div>
+    </div>
+  )
+}
+
+function OnceFields({
+  value,
+  disabled,
+  onChange,
+}: {
+  value: string
+  disabled?: boolean
+  onChange(value: string): void
+}) {
+  const id = useId()
+  return (
+    <div className="schedule-editor">
+      <div className="schedule-interval">
+        <label className="schedule-field-label" htmlFor={id}>
+          Runs once at
+        </label>
+        <input
+          id={id}
+          type="datetime-local"
+          className="text-input schedule-once-input"
+          disabled={disabled}
+          value={value}
+          onChange={(event) => onChange(event.target.value)}
+        />
+      </div>
+      <p className="schedule-tz">In this computer's time zone.</p>
+    </div>
+  )
+}
+
+function ScheduleFields({
+  routine,
+  editor,
+  draft,
+  disabled,
+  onChange,
+}: {
+  routine: Routine
+  editor: RoutineEditor
+  draft: ScheduleDraft
+  disabled?: boolean
+  onChange(draft: ScheduleDraft): void
+}) {
+  switch (editor.kind) {
+    case 'weekly':
+      return (
+        <WeeklyFields
+          draft={draft.weekly}
+          allowMultiple={routineAllowsMultipleTimes(routine.name, routine.cronExpr)}
+          disabled={disabled}
+          onChange={(weekly) => onChange({ ...draft, weekly })}
+        />
+      )
+    case 'interval':
+      return (
+        <IntervalFields
+          amount={draft.amount}
+          unit={draft.unit}
+          disabled={disabled}
+          onChange={(next) => onChange({ ...draft, ...next })}
+        />
+      )
+    case 'once':
+      return (
+        <OnceFields
+          value={draft.at}
+          disabled={disabled}
+          onChange={(at) => onChange({ ...draft, at })}
+        />
+      )
+    case 'readonly':
+      return <p className="schedule-editor-note">{editor.reason}</p>
+  }
+}
+
+const DIALOG_HINT: Record<RoutineEditor['kind'], string> = {
+  weekly: 'Pick the days and times. Maru saves a cron expression.',
+  interval: 'Pick how often it repeats.',
+  once: 'Pick when it runs.',
+  readonly: 'This schedule is not editable here.',
+}
+
 type DialogProps = {
   routine: Routine
   open: boolean
@@ -213,30 +414,29 @@ export function ScheduleEditorDialog({
 }: DialogProps) {
   const { store } = useAssistant()
   const container = usePortalContainer()
-  const [draft, setDraft] = useState(() => draftFromRoutine(routine.cronExpr, routine.tz))
+  const editor = routineEditorFor(routine)
+  const [draft, setDraft] = useState(() => initialDraft(routine, editor))
   const [saving, setSaving] = useState(false)
   const [localError, setLocalError] = useState<string | null>(null)
-  const allowMultiple = routineAllowsMultipleTimes(routine.name, routine.cronExpr)
 
   const setOpen = (next: boolean) => {
     if (next) {
-      setDraft(draftFromRoutine(routine.cronExpr, routine.tz))
+      setDraft(initialDraft(routine, editor))
       setLocalError(null)
     }
     onOpenChange(next)
   }
 
   const save = () => {
-    const built = buildCronFromDraft(draft)
+    const built = buildScheduleInput(editor, draft, Date.now())
     if (!built.ok) {
       setLocalError(built.error)
       return
     }
-    const input: RoutineScheduleInput = { days: draft.days, times: draft.times }
     setSaving(true)
     setLocalError(null)
     onSaved?.(built.schedule)
-    void store.updateRoutineSchedule(routine.id, input).then((result) => {
+    void store.updateRoutineSchedule(routine.id, built.input).then((result) => {
       setSaving(false)
       if (!result.ok) {
         onError?.(result.error)
@@ -256,17 +456,14 @@ export function ScheduleEditorDialog({
             Edit schedule · {routine.name}
           </Dialog.Title>
           <Dialog.Description className="schedule-editor-dialog-description">
-            Pick the days and times. Maru saves a cron expression in {draft.tz}.
+            {editor.kind === 'weekly'
+              ? `Pick the days and times. Maru saves a cron expression in ${draft.weekly.tz}.`
+              : DIALOG_HINT[editor.kind]}
           </Dialog.Description>
-          {!routine.cronExpr && (
-            <p className="schedule-editor-note">
-              This routine is not a simple cron job yet. Saving replaces its trigger with the days
-              and times below.
-            </p>
-          )}
-          <EditorFields
+          <ScheduleFields
+            routine={routine}
+            editor={editor}
             draft={draft}
-            allowMultiple={allowMultiple}
             disabled={saving}
             onChange={setDraft}
           />
@@ -278,18 +475,20 @@ export function ScheduleEditorDialog({
           <div className="schedule-editor-dialog-actions">
             <Dialog.Close asChild>
               <button type="button" className="text-button" disabled={saving}>
-                Cancel
+                {editor.kind === 'readonly' ? 'Close' : 'Cancel'}
               </button>
             </Dialog.Close>
-            <button
-              type="button"
-              className="text-button"
-              data-variant="primary"
-              disabled={saving}
-              onClick={save}
-            >
-              {saving ? 'Saving…' : 'Save'}
-            </button>
+            {editor.kind !== 'readonly' && (
+              <button
+                type="button"
+                className="text-button"
+                data-variant="primary"
+                disabled={saving}
+                onClick={save}
+              >
+                {saving ? 'Saving…' : 'Save'}
+              </button>
+            )}
           </div>
         </Dialog.Content>
       </Dialog.Portal>
@@ -306,15 +505,15 @@ export function ScheduleEditorInline({
   onError?(error: string): void
 }) {
   const { store } = useAssistant()
-  const [draft, setDraft] = useState(() => draftFromRoutine(routine.cronExpr, routine.tz))
+  const editor = routineEditorFor(routine)
+  const [draft, setDraft] = useState(() => initialDraft(routine, editor))
   const [optimistic, setOptimistic] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const allowMultiple = routineAllowsMultipleTimes(routine.name, routine.cronExpr)
   const label = optimistic ?? routine.schedule
 
   const save = () => {
-    const built = buildCronFromDraft(draft)
+    const built = buildScheduleInput(editor, draft, Date.now())
     if (!built.ok) {
       setError(built.error)
       return
@@ -322,29 +521,26 @@ export function ScheduleEditorInline({
     setSaving(true)
     setError(null)
     setOptimistic(built.schedule)
-    void store
-      .updateRoutineSchedule(routine.id, { days: draft.days, times: draft.times })
-      .then((result) => {
-        setSaving(false)
-        if (!result.ok) {
-          setOptimistic(null)
-          setError(result.error)
-          onError?.(result.error)
-          return
-        }
-        setOptimistic(null)
-      })
+    void store.updateRoutineSchedule(routine.id, built.input).then((result) => {
+      setSaving(false)
+      setOptimistic(null)
+      if (!result.ok) {
+        setError(result.error)
+        onError?.(result.error)
+      }
+    })
   }
 
   return (
-    <div className="briefing-schedule-card">
+    <div className="briefing-schedule-card" data-editor={editor.kind}>
       <div className="briefing-schedule-card-header">
         <h5 className="briefing-schedule-card-title">{routine.name}</h5>
         <p className="briefing-schedule-card-label">{label}</p>
       </div>
-      <EditorFields
+      <ScheduleFields
+        routine={routine}
+        editor={editor}
         draft={draft}
-        allowMultiple={allowMultiple}
         disabled={saving}
         onChange={(next) => {
           setDraft(next)
@@ -356,17 +552,19 @@ export function ScheduleEditorInline({
           {error}
         </p>
       )}
-      <div className="briefing-schedule-card-actions">
-        <button
-          type="button"
-          className="text-button"
-          data-variant="primary"
-          disabled={saving}
-          onClick={save}
-        >
-          {saving ? 'Saving…' : 'Save schedule'}
-        </button>
-      </div>
+      {editor.kind !== 'readonly' && (
+        <div className="briefing-schedule-card-actions">
+          <button
+            type="button"
+            className="text-button"
+            data-variant="primary"
+            disabled={saving}
+            onClick={save}
+          >
+            {saving ? 'Saving…' : 'Save schedule'}
+          </button>
+        </div>
+      )}
     </div>
   )
 }

@@ -18,6 +18,7 @@ import type {
   SendInput,
 } from '../../shared/assistant'
 import { isInternalPreviewText, sanitizeSessionPreviewText } from '../../shared/sessionPreview'
+import type { RoutineScheduleKind } from '../../shared/routine-schedule'
 import { formatSchedule } from './schedule'
 
 export type ChatEvent = Parameters<typeof reduceReply>[1]
@@ -233,21 +234,39 @@ function cronFields(schedule: unknown): { expr: string | null; tz: string | null
   return { expr: str(schedule.expr), tz: str(schedule.tz) }
 }
 
+function scheduleKindOf(schedule: unknown): RoutineScheduleKind {
+  const kind = isRecord(schedule) ? str(schedule.kind) : null
+  return kind === 'cron' || kind === 'every' || kind === 'at' ? kind : 'other'
+}
+
+/** OpenClaw-managed jobs (the heartbeat, or ones the Gateway flags) stay read-only in Maru. */
+function isSystemJob(job: Raw, id: string, name: string): boolean {
+  if (job.system === true || job.builtin === true || job.managed === true) return true
+  return /\bheartbeat\b/i.test(id) || /\bheartbeat\b/i.test(name)
+}
+
 export function parseRoutines(raw: unknown): Routine[] {
   return rows(raw, 'jobs').flatMap((job): Routine[] => {
     const id = str(job.id)
     if (!id) return []
     const state = isRecord(job.state) ? job.state : {}
     const cron = cronFields(job.schedule)
+    const name = str(job.displayName) ?? str(job.name) ?? id
+    const schedule = isRecord(job.schedule) ? job.schedule : {}
+    const atMs = typeof schedule.at === 'string' ? Date.parse(schedule.at) : num(schedule.atMs)
     return [
       {
         id,
-        name: str(job.displayName) ?? str(job.name) ?? id,
+        name,
         agentId: str(job.agentId) ?? str(job.effectiveAgentId),
         enabled: job.enabled !== false,
         schedule: formatSchedule(job.schedule),
         cronExpr: cron.expr,
         tz: cron.tz,
+        scheduleKind: scheduleKindOf(job.schedule),
+        everyMs: num(schedule.everyMs),
+        atMs: atMs !== null && Number.isFinite(atMs) ? atMs : null,
+        system: isSystemJob(job, id, name),
         nextRunAt: num(job.nextRunAtMs) ?? num(state.nextRunAtMs),
         lastStatus: routineStatus(job.lastRunStatus ?? state.lastRunStatus),
         sessionKey: str(job.sessionKey) ?? str(state.sessionKey),

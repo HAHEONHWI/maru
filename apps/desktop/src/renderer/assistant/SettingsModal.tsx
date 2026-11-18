@@ -240,8 +240,10 @@ function BriefingsSettings() {
         Routine schedules
       </h4>
       <p className="settings-lede">
-        Days and times for Gateway cron jobs, saved as cron expressions in Asia/Seoul. Alert-style
-        jobs can use more than one time.
+        Each Gateway job gets the editor that fits its schedule: days and times for weekly jobs
+        (saved as cron in Asia/Seoul, alert-style jobs can have several times), an interval for
+        repeating jobs, and a date and time for one-time jobs. System jobs such as the heartbeat
+        are shown but not edited here.
       </p>
       {routines.length === 0 ? (
         <div className="settings-card">
