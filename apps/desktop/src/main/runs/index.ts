@@ -4,6 +4,7 @@ import { mkdirSync } from 'node:fs'
 import { hostname } from 'node:os'
 import { join } from 'node:path'
 import { createRunsAudit } from './audit'
+import { registerCandidatesIpc, spawnSsh } from './candidates-ipc'
 import { registerRunsIpc } from './ipc'
 import { resolveLoginPath } from './login-env'
 import { nodeStatusFrom, nodeStatusProblem } from './node-status'
@@ -16,6 +17,8 @@ import { createTmux } from './tmux'
 export interface RunsHost {
   /** The Gateway's `node.list`, from the assistant connection. */
   readonly listNodes: () => Promise<unknown>
+  /** The configured Gateway URL, for recommending its host as a location. */
+  readonly gatewayUrl?: () => string | null
   /** Shared with Cleanup so both read the same workspaces file. */
   readonly settings?: WorkspacesStore
   /** One chat.send to the bot that owns a finished run (issue #151). */
@@ -31,21 +34,32 @@ export function registerRuns(window: BrowserWindow, host: RunsHost): () => void 
   const ready = resolveLoginPath(process.env).then((path) => (env['PATH'] = path))
   const tmux = createTmux(env)
   const exec = createLocalExec(env)
-  return registerRunsIpc({
+  const settings =
+    host.settings ??
+    createWorkspacesStore(
+      {
+        settings: join(userData, 'workspaces.json'),
+        legacy: join(userData, 'runs-settings.json'),
+        recent: join(userData, 'workspaces-recent.json'),
+      },
+      process.env,
+    )
+  const disposeCandidates = registerCandidatesIpc({
+    ipcMain,
+    settings,
+    gatewayUrl: host.gatewayUrl ?? (() => null),
+    listNodes: host.listNodes,
+    hostname: hostname(),
+    socketDir,
+    runSsh: spawnSsh(env),
+    ready,
+  })
+  const disposeRuns = registerRunsIpc({
     window,
     deps: {
       ipcMain,
       clipboard,
-      settings:
-        host.settings ??
-        createWorkspacesStore(
-          {
-            settings: join(userData, 'workspaces.json'),
-            legacy: join(userData, 'runs-settings.json'),
-            recent: join(userData, 'workspaces-recent.json'),
-          },
-          process.env,
-        ),
+      settings,
       createSources: (settings) => [
         createLocalSource(settings.local, { tmux, exec, shell: process.env['SHELL'] }),
         ...settings.remotes.map((remote) => createSshSource(remote, socketDir)),
@@ -65,4 +79,8 @@ export function registerRuns(window: BrowserWindow, host: RunsHost): () => void 
       sendCompletion: host.sendCompletion,
     },
   })
+  return () => {
+    disposeCandidates()
+    disposeRuns()
+  }
 }

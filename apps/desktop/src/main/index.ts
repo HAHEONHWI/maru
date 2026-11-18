@@ -222,6 +222,7 @@ async function createMainWindow(): Promise<void> {
       assistantService
         ? assistantService.listNodes()
         : Promise.reject(new Error('Not connected to the Gateway')),
+    gatewayUrl: () => gateway?.connection.current().url ?? null,
     sendCompletion: (input) =>
       assistantService
         ? assistantService.sendCompletionNotice(input)
