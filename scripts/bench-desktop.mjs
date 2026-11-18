@@ -158,7 +158,11 @@ async function connect(url) {
   return { send, evaluate, metrics, close: () => socket.close() };
 }
 
-export async function launch({ messages }) {
+/**
+ * @param {{ messages?: number, query?: Record<string, string> }} options
+ *   `query` adds URL parameters on top of `?fake=1` (ui-audit uses it).
+ */
+export async function launch({ messages = 0, query = {} }) {
   const home = mkdtempSync(path.join(tmpdir(), "maru-bench-"));
   const userData = path.join(home, "user-data");
   // A fresh profile would open the Setup check dialog over the chat.
@@ -169,7 +173,9 @@ export async function launch({ messages }) {
   );
   const electron = createRequire(path.join(appDir, "package.json"))("electron");
   const page = pathToFileURL(path.join(rendererDir, "index.html"));
-  page.search = `?fake=1${messages ? `&fakeLong=${messages}` : ""}`;
+  const search = new URLSearchParams({ fake: "1", ...query });
+  if (messages) search.set("fakeLong", String(messages));
+  page.search = `?${search}`;
   const env = { ...process.env };
   for (const name of Object.keys(env)) {
     if (/^(MARU_|OPENCLAW_)/.test(name)) delete env[name];
@@ -183,7 +189,9 @@ export async function launch({ messages }) {
     ELECTRON_RENDERER_URL: page.href,
     ELECTRON_ENABLE_LOGGING: "1",
   });
-  const args = [appDir, "--remote-debugging-port=0"];
+  // A throwaway HOME has no login keychain; without the mock, macOS blocks
+  // startup on a keychain prompt before the window opens.
+  const args = [appDir, "--remote-debugging-port=0", "--use-mock-keychain"];
   if (process.platform === "linux") args.push("--no-sandbox");
   const startedAt = Date.now();
   const child = spawn(electron, args, {

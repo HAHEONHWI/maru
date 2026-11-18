@@ -1,0 +1,91 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import {
+  STATES,
+  SIZES,
+  parseArgs,
+  renderMarkdown,
+  selectMatrix,
+  shotName,
+} from "./ui-audit.mjs";
+
+test("parseArgs keeps the defaults and reads lists", () => {
+  const defaults = parseArgs([]);
+  assert.equal(defaults.skipBuild, false);
+  assert.equal(defaults.only, null);
+  assert.match(defaults.out, /\.ui-audit[/\\]latest$/);
+  const options = parseArgs([
+    "--skip-build",
+    "--only",
+    "chat, palette",
+    "--sizes",
+    "min",
+    "--themes",
+    "dark",
+  ]);
+  assert.equal(options.skipBuild, true);
+  assert.deepEqual(options.only, ["chat", "palette"]);
+  assert.deepEqual(options.sizes, ["min"]);
+  assert.deepEqual(options.themes, ["dark"]);
+  assert.throws(() => parseArgs(["--nope"]), /unknown option/);
+  assert.throws(() => parseArgs(["--only"]), /needs a value/);
+});
+
+test("selectMatrix filters and rejects unknown names", () => {
+  const all = selectMatrix(parseArgs([]));
+  assert.equal(all.states.length, STATES.length);
+  assert.equal(all.sizes.length, SIZES.length);
+  const some = selectMatrix(parseArgs(["--only", "chat", "--sizes", "min"]));
+  assert.deepEqual(
+    some.states.map((state) => state.id),
+    ["chat"],
+  );
+  assert.deepEqual(
+    some.sizes.map((size) => size.id),
+    ["min"],
+  );
+  assert.throws(
+    () => selectMatrix(parseArgs(["--only", "nope"])),
+    /unknown state: nope/,
+  );
+});
+
+test("every state has a unique id and a known scenario", () => {
+  const ids = STATES.map((state) => state.id);
+  assert.equal(new Set(ids).size, ids.length);
+  for (const state of STATES)
+    assert.ok(["default", "long"].includes(state.scenario), state.id);
+});
+
+test("renderMarkdown lists findings by kind and every shot", () => {
+  const results = [
+    {
+      shot: `shots/${shotName("default", "chat", "min", "dark")}`,
+      scenario: "default",
+      state: "chat",
+      size: "min",
+      viewport: "640x400",
+      theme: "dark",
+      change: "changed",
+      findings: [
+        { kind: "past-window-edge", element: "div.a|b", detail: "too wide" },
+      ],
+    },
+    {
+      shot: "shots/x.png",
+      scenario: "default",
+      state: "palette",
+      size: "min",
+      viewport: "640x400",
+      theme: "dark",
+      change: "unchanged",
+      findings: [],
+    },
+  ];
+  const markdown = renderMarkdown(results, { baseline: null });
+  assert.match(markdown, /2 screenshots, 1 with machine findings/);
+  assert.match(markdown, /\| past-window-edge \| 1 \|/);
+  assert.match(markdown, /default__chat__min__dark\.png/);
+  assert.match(markdown, /div\.a\/b: too wide/);
+  assert.match(markdown, /No machine findings\./);
+});
