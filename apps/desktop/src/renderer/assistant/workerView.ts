@@ -1,4 +1,10 @@
-import { TERMINAL_WORKER_STATUSES, type WorkerStatus, type WorkerView } from '@chaeyn/maru-jobs'
+import {
+  TERMINAL_WORKER_STATUSES,
+  type WorkerStatus,
+  type WorkerTurn,
+  type WorkerView,
+} from '@chaeyn/maru-jobs'
+import type { RunsListing } from '../../shared/runs'
 import { isRoutineWorker } from './jobEvents'
 import type { ThreadItem } from './Thread'
 
@@ -82,13 +88,69 @@ export function workerEngineLabel(worker: WorkerView, model: string | null = nul
   return model ? `${engine} · ${model}` : engine
 }
 
-/** The one line under a Worker's title: its latest output, else its progress, else its status. */
-export function workerResultLine(worker: WorkerView): string {
-  const lastOutput = worker.output
-    ?.split('\n')
-    .map((line) => line.trim())
-    .findLast(Boolean)
-  return lastOutput ?? worker.progress ?? workerStatusLabel(worker)
+const TOOL_VERBS: Record<string, string> = {
+  Read: 'Reading',
+  Edit: 'Editing',
+  MultiEdit: 'Editing',
+  NotebookEdit: 'Editing',
+  Write: 'Writing',
+  Grep: 'Searching',
+  Glob: 'Finding',
+  WebFetch: 'Fetching',
+  WebSearch: 'Searching',
+  Task: 'Delegating',
+  Agent: 'Delegating',
+}
+
+/** "Edit launch.mjs" reads "Editing launch.mjs" while live; a Bash description already reads as an action. */
+function stepLine(turn: Extract<WorkerTurn, { kind: 'tool' }>, live: boolean): string {
+  const detail = turn.title.startsWith(`${turn.tool} `)
+    ? turn.title.slice(turn.tool.length + 1).trim()
+    : ''
+  if (!live || !detail) return turn.title
+  if (turn.tool === 'Bash') return /^\p{Lu}/u.test(detail) ? detail : `Running ${detail}`
+  const verb = TOOL_VERBS[turn.tool]
+  return verb ? `${verb} ${detail}` : turn.title
+}
+
+const GLYPH_PREFIX = /^[\p{So}\u23bf*·•>❯|\s]+/u
+const TUI_CHROME = /esc to interrupt|\? for shortcuts|bypass permissions|ctrl\+[a-z] to /i
+
+/** A tail line worth showing: spinner and box glyphs stripped, at least one real word left. */
+function meaningfulLine(line: string): string | null {
+  if (TUI_CHROME.test(line)) return null
+  const text = line.replace(GLYPH_PREFIX, '').trim()
+  return /\p{L}{2}/u.test(text) ? text : null
+}
+
+/**
+ * The one line under a Worker's title, or null when nothing meaningful is
+ * known. A live Worker shows its latest step, then its progress; a finished
+ * one its progress, then its last step. The raw output tail comes last, and
+ * only a line with real words in it.
+ */
+export function workerActivityLine(worker: WorkerView): string | null {
+  const live = isLiveWorker(worker)
+  const lastStep = worker.transcript?.findLast((turn) => turn.kind === 'tool')
+  const step = lastStep?.kind === 'tool' ? stepLine(lastStep, live) : null
+  const progress = worker.progress?.trim() || null
+  const output =
+    worker.output
+      ?.split('\n')
+      .map(meaningfulLine)
+      .findLast((line) => line !== null) ?? null
+  return (live ? (step ?? progress) : (progress ?? step)) ?? output
+}
+
+/**
+ * A Worker with a tmux window whose Maru run has ended is finished, even
+ * when no supervisor wrote that into its record.
+ */
+export function settleWorker(worker: WorkerView, listing: RunsListing | null): WorkerView {
+  if (!worker.attach || !isLiveWorker(worker)) return worker
+  const runs = listing?.runs.filter((run) => run.id === worker.id) ?? []
+  if (runs.length === 0 || runs.some((run) => run.live)) return worker
+  return { ...worker, status: 'done' }
 }
 
 /** How long the Worker has run, or ran: finished Workers stop at their last update. */

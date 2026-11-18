@@ -1,12 +1,15 @@
 import type { WorkerView } from '@chaeyn/maru-jobs'
 import { describe, expect, it } from 'vitest'
 import type { Message } from '../../shared/assistant'
+import type { LocatedRun, RunsListing } from '../../shared/runs'
 import type { ThreadItem } from './Thread'
 import {
+  isLiveWorker,
   placeWorkerGroups,
+  settleWorker,
+  workerActivityLine,
   workerEngineLabel,
   workerGroupLabel,
-  workerResultLine,
 } from './workerView'
 
 const worker = (id: string, fields: Partial<WorkerView> = {}): WorkerView => ({
@@ -64,13 +67,66 @@ describe('Worker row text', () => {
     ).toBe('Cursor Cloud')
     expect(workerEngineLabel(worker('a', { kind: 'ci' }))).toBe('CI')
   })
+})
 
-  it('shows the latest output line, else progress, else status', () => {
-    expect(workerResultLine(worker('a', { output: 'ready\n\necho: hi\n', progress: 'p' }))).toBe(
-      'echo: hi',
+describe('workerActivityLine', () => {
+  const steps = (...titles: [string, string][]) =>
+    titles.map(([tool, title]) => ({ kind: 'tool' as const, tool, title }))
+
+  it("words a live Worker's latest step as an action", () => {
+    const line = (tool: string, title: string) =>
+      workerActivityLine(worker('a', { transcript: steps([tool, title]), progress: 'p' }))
+    expect(line('Edit', 'Edit launch.mjs')).toBe('Editing launch.mjs')
+    expect(line('Bash', 'Bash npm run check')).toBe('Running npm run check')
+    expect(line('Bash', 'Bash Run the unit tests')).toBe('Run the unit tests')
+    expect(line('mcp__brain__search', 'mcp__brain__search notes')).toBe('mcp__brain__search notes')
+  })
+
+  it('prefers progress over the last step once the Worker is finished', () => {
+    const transcript = steps(['Edit', 'Edit launch.mjs'])
+    expect(workerActivityLine(worker('a', { status: 'done', transcript }))).toBe('Edit launch.mjs')
+    expect(
+      workerActivityLine(worker('a', { status: 'done', transcript, progress: 'Opened PR' })),
+    ).toBe('Opened PR')
+  })
+
+  it('falls back to the last output line that has real words in it', () => {
+    expect(workerActivityLine(worker('a', { output: 'ready\n\necho: hi\n' }))).toBe('echo: hi')
+    expect(workerActivityLine(worker('a', { output: 'all 12 tests pass\n⠋\n4\n*\n' }))).toBe(
+      'all 12 tests pass',
     )
-    expect(workerResultLine(worker('a', { progress: 'Installing deps' }))).toBe('Installing deps')
-    expect(workerResultLine(worker('a', { status: 'done' }))).toBe('Done')
+    expect(workerActivityLine(worker('a', { output: '✻ Compiling the bundle' }))).toBe(
+      'Compiling the bundle',
+    )
+  })
+
+  it('is empty when only spinner glyphs and TUI chrome remain', () => {
+    const junk = ['*', '4', '⠙ ⠹', '✦ ✻ ✶ ✢ ·', '╭────╮', '│ > │', '  esc to interrupt  ', '']
+    expect(workerActivityLine(worker('a', { output: junk.join('\n') }))).toBeNull()
+    expect(workerActivityLine(worker('a', { status: 'done' }))).toBeNull()
+  })
+})
+
+describe('settleWorker', () => {
+  const attached = worker('fix', { attach: { kind: 'tmux', target: 'maru-jobs:fix' } })
+  const run = (id: string, live: boolean) => ({ id, live }) as unknown as LocatedRun
+  const listing = (...runs: LocatedRun[]): RunsListing => ({ locations: [], terminals: [], runs })
+
+  it('finishes a running Worker whose Maru run has no tmux window left', () => {
+    const settled = settleWorker(attached, listing(run('fix', false)))
+    expect(settled.status).toBe('done')
+    expect(isLiveWorker(settled)).toBe(false)
+    expect(workerGroupLabel([settled])).toBe('Ran 1 Worker')
+  })
+
+  it('trusts the record while the run is live, unknown, or the Worker has no terminal', () => {
+    expect(settleWorker(attached, listing(run('fix', false), run('fix', true)))).toBe(attached)
+    expect(settleWorker(attached, listing(run('other', false)))).toBe(attached)
+    expect(settleWorker(attached, null)).toBe(attached)
+    const plain = worker('fix')
+    expect(settleWorker(plain, listing(run('fix', false)))).toBe(plain)
+    const failed = { ...attached, status: 'failed' as const }
+    expect(settleWorker(failed, listing(run('fix', false)))).toBe(failed)
   })
 })
 
