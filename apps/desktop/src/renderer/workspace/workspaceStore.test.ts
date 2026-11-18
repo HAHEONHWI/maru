@@ -24,6 +24,7 @@ import {
   replacePaneSession,
   requestPopOut,
   resetLayout,
+  resizeWorkspaceSplit,
   resetWorkspaceState,
   splitFocusedPane,
   startPaneWindows,
@@ -334,6 +335,57 @@ describe('New pane picker (#246)', () => {
     if (!isSplit(tree)) throw new Error('expected split')
     expect(tree.children).toHaveLength(3)
     for (const size of tree.sizes) expect(size).toBeCloseTo(1 / 3)
+  })
+
+  it('does not restore a picker from a saved layout', () => {
+    const tree = splitPane(
+      createPane('chat', 'agent:main:main', 'chat-1'),
+      'chat-1',
+      'row',
+      createPane('new', null, 'new-1'),
+      'after',
+    )
+    hydrateWorkspace(
+      { ...createDefaultWorkspaceLayout(tree), focusedPaneId: 'new-1', maximizedPaneId: null },
+      null,
+    )
+    const state = getWorkspaceState()
+    expect(listPanes(state.tree).map((pane) => pane.id)).toEqual(['chat-1'])
+    expect(state.focusedPaneId).toBe('chat-1')
+  })
+
+  it('persists user-resized sizes across a restart', async () => {
+    vi.useFakeTimers()
+    const saved: { current: WorkspaceLayoutDocument | null } = { current: null }
+    const api: WorkspaceLayoutApi = {
+      get: async () => ({
+        document: createDefaultWorkspaceLayout(createPane('chat', null, 'chat-1')),
+        notice: null,
+      }),
+      set: async (patch) => {
+        saved.current = {
+          ...createDefaultWorkspaceLayout(patch.tree),
+          focusedPaneId: patch.focusedPaneId,
+          maximizedPaneId: patch.maximizedPaneId,
+          poppedOut: patch.poppedOut,
+          paneZooms: patch.paneZooms,
+        }
+        return saved.current
+      },
+    }
+    await startWorkspacePersistence(api)
+    openSessionInPane(term)
+    const split = getWorkspaceState().tree
+    if (!isSplit(split)) throw new Error('expected split')
+    resizeWorkspaceSplit(split.id, [0.7, 0.3])
+    await vi.advanceTimersByTimeAsync(400)
+    if (!saved.current) throw new Error('expected a save')
+    resetWorkspaceState()
+    hydrateWorkspace(saved.current, null)
+    const restored = getWorkspaceState().tree
+    if (!isSplit(restored)) throw new Error('expected split')
+    expect(restored.sizes[0]).toBeCloseTo(0.7)
+    expect(restored.sizes[1]).toBeCloseTo(0.3)
   })
 
   it('closing the picker returns to the chat alone', () => {

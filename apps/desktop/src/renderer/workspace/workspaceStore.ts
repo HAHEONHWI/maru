@@ -179,15 +179,23 @@ export function useWorkspaceState(): WorkspaceState {
   return useSyncExternalStore(subscribeWorkspace, getWorkspaceState, getWorkspaceState)
 }
 
+/** A picker is a transient choice, so a saved layout never brings one back. */
+function withoutPickers(tree: LayoutNode): LayoutNode {
+  return listPanes(tree)
+    .filter((pane) => pane.kind === 'new')
+    .reduce((next, picker) => closePane(next, picker.id), tree)
+}
+
 export function hydrateWorkspace(document: WorkspaceLayoutDocument, notice: string | null): void {
-  const focusedPaneId = ensureFocus(document.tree, document.focusedPaneId)
+  const tree = withoutPickers(document.tree)
+  const focusedPaneId = ensureFocus(tree, document.focusedPaneId)
   paneZooms = { ...document.paneZooms }
   poppedOutEntries = [...document.poppedOut]
   state = {
-    tree: document.tree,
+    tree,
     focusedPaneId,
     maximizedPaneId:
-      document.maximizedPaneId && findPane(document.tree, document.maximizedPaneId)
+      document.maximizedPaneId && findPane(tree, document.maximizedPaneId)
         ? document.maximizedPaneId
         : null,
     poppedOutPaneIds: document.poppedOut.map((entry) => entry.pane.id),
