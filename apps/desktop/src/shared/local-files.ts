@@ -9,6 +9,9 @@ export const LOCAL_FILE_CHANNELS = {
 /** Longest edge for chat thumbnails (covers 72px @2x). */
 export const THUMB_MAX_EDGE = 144
 
+/** Longest edge for the lightbox rendition of a file with no browser-loadable original. */
+export const PREVIEW_MAX_EDGE = 2048
+
 /** Refuse to decode bigger files for a thumbnail. */
 export const THUMB_MAX_BYTES = 40 * 1024 * 1024
 
