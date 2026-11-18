@@ -33,11 +33,21 @@ describe('keyAction', () => {
     expect(keyAction(key({ key: 'c', code: 'KeyC', ctrlKey: true }), true)).toBeNull()
   })
 
-  it('pastes on Ctrl+Shift+V', () => {
-    expect(keyAction(key({ code: 'KeyV', ctrlKey: true, shiftKey: true }), false)).toBe('paste')
+  it('pastes on Ctrl+Shift+V everywhere and Cmd+V on a Mac', () => {
+    const ctrlShiftV = key({ code: 'KeyV', ctrlKey: true, shiftKey: true })
+    const cmdV = key({ code: 'KeyV', metaKey: true })
+    expect(keyAction(ctrlShiftV, false)).toBe('paste')
+    expect(keyAction(ctrlShiftV, true)).toBe('paste')
+    expect(keyAction(cmdV, true)).toBe('paste')
+    expect(keyAction(cmdV, false)).toBeNull()
     expect(
       keyAction(key({ code: 'KeyV', ctrlKey: true, shiftKey: true, altKey: true }), false),
     ).toBeNull()
+  })
+
+  it('leaves Ctrl+V to the terminal so apps can use it', () => {
+    expect(keyAction(key({ code: 'KeyV', ctrlKey: true }), false)).toBeNull()
+    expect(keyAction(key({ code: 'KeyV', ctrlKey: true }), true)).toBeNull()
   })
 
   it('opens find on Ctrl+F everywhere and Cmd+F on a Mac, without taking Ctrl+Shift+F', () => {

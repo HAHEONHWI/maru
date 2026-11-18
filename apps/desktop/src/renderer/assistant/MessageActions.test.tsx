@@ -66,12 +66,24 @@ const history = [
 
 let clipboard: string[] = []
 
-beforeEach(() => {
+const writeClipboardText = vi.hoisted(() =>
+  vi.fn(async (text: string) => {
+    clipboard.push(text)
+  }),
+)
+
+vi.mock('../clipboard', () => ({
+  writeClipboardText,
+}))
+
+beforeEach(async () => {
   clipboard = []
-  Object.defineProperty(navigator, 'clipboard', {
-    configurable: true,
-    value: { writeText: vi.fn(async (text: string) => void clipboard.push(text)) },
+  writeClipboardText.mockReset()
+  writeClipboardText.mockImplementation(async (text: string) => {
+    clipboard.push(text)
   })
+  const { resetToasts } = await import('./toasts')
+  resetToasts()
   Element.prototype.scrollIntoView = vi.fn()
 })
 
@@ -200,11 +212,38 @@ describe('message actions', () => {
       fireEvent.keyDown(reply, { key: 'c' })
       fireEvent.keyDown(reply, { key: 'C', shiftKey: true })
     })
+    expect(writeClipboardText).toHaveBeenCalledTimes(2)
+    expect(writeClipboardText.mock.calls).toEqual([
+      ['Here is **the plan** for the week.'],
+      ['Here is the plan for the week.'],
+    ])
     expect(clipboard).toEqual([
       'Here is **the plan** for the week.',
       'Here is the plan for the week.',
     ])
     expect(screen.getByRole('status', { name: '' }).textContent).toBe('Copied as plain text')
+  })
+
+  it('copies markdown source from the Copy toolbar button', async () => {
+    const { log } = await renderPanel()
+    await act(async () => {
+      fireEvent.click(within(messageEl(log, 'm2')).getByRole('button', { name: 'Copy (C)' }))
+    })
+    expect(writeClipboardText).toHaveBeenCalledWith('Here is **the plan** for the week.')
+    expect(await within(messageEl(log, 'm2')).findByRole('button', { name: 'Copied' })).toBeTruthy()
+  })
+
+  it('toasts when the clipboard bridge rejects', async () => {
+    writeClipboardText.mockRejectedValueOnce(new Error('denied'))
+    const { listToasts } = await import('./toasts')
+    const { log } = await renderPanel()
+    await act(async () => {
+      fireEvent.click(within(messageEl(log, 'm2')).getByRole('button', { name: 'Copy (C)' }))
+    })
+    await vi.waitFor(() =>
+      expect(listToasts().map((toast) => toast.message)).toEqual(["Couldn't copy"]),
+    )
+    expect(within(messageEl(log, 'm2')).queryByRole('button', { name: 'Copied' })).toBeNull()
   })
 
   it('offers Edit only on the last user message and Regenerate only on the last reply', async () => {

@@ -19,7 +19,10 @@ export function keyAction(event: KeyFields, mac: boolean): KeyAction | null {
   if (event.code === 'KeyC' && (only(true, true, false) || (mac && only(false, false, true)))) {
     return 'copy'
   }
-  if (event.code === 'KeyV' && only(true, true, false)) return 'paste'
+  // Ctrl+Shift+V everywhere; Cmd+V on Mac. Ctrl+V alone stays for the shell.
+  if (event.code === 'KeyV' && (only(true, true, false) || (mac && only(false, false, true)))) {
+    return 'paste'
+  }
   return null
 }
 

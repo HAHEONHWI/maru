@@ -1,7 +1,8 @@
+import { isExternalUrl } from '../../shared/browser'
+import { writeClipboardText } from '../clipboard'
 import { focusPaneContent } from '../workspace/focusPaneContent'
 import { findPane } from '../workspace/splitTree'
 import { getWorkspaceState, openUrlInPane } from '../workspace/workspaceStore'
-import { isExternalUrl } from '../../shared/browser'
 import { httpLinkFromHref, isOpenableHttpUrl } from './httpLink'
 
 function focusOpenedPane(): void {
@@ -38,8 +39,8 @@ export function openLinkInAside(raw: string): void {
 /** Copy the link text. Returns whether clipboard write was attempted. */
 export async function copyLink(raw: string): Promise<boolean> {
   const url = httpLinkFromHref(raw) ?? (isOpenableHttpUrl(raw) ? raw.trim() : null)
-  if (!url || !navigator.clipboard?.writeText) return false
-  await navigator.clipboard.writeText(url)
+  if (!url) return false
+  await writeClipboardText(url)
   return true
 }
 

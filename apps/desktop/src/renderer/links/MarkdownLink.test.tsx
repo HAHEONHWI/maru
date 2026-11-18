@@ -24,11 +24,11 @@ beforeEach(() => {
         openExternal,
         defaultBrowserName: async () => 'Chrome',
       },
+      clipboard: {
+        writeText: vi.fn(async () => undefined),
+        readText: vi.fn(async () => ''),
+      },
     },
-  })
-  Object.defineProperty(navigator, 'clipboard', {
-    configurable: true,
-    value: { writeText: vi.fn(async () => undefined) },
   })
 })
 

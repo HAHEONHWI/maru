@@ -1,5 +1,6 @@
 import type { AttachmentInfo } from '../../shared/assistant'
 import { isHttpUrl } from '../../shared/browser'
+import { writeClipboardText } from '../clipboard'
 import { isGatewayMedia, localPathOf, type PreviewImage } from './attachmentModel'
 
 /** Copy the image bitmap when the clipboard API allows it; otherwise copy a name or URL. */
@@ -15,7 +16,7 @@ export async function copyImageToClipboard(image: PreviewImage): Promise<'image'
   } catch {
     // Fall through to copying the name or URL as text.
   }
-  await navigator.clipboard?.writeText(image.src.startsWith('data:') ? image.name : image.src)
+  await writeClipboardText(image.src.startsWith('data:') ? image.name : image.src)
   return 'text'
 }
 

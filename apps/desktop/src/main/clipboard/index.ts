@@ -1,0 +1,1 @@
+export { registerClipboardIpc } from './ipc'

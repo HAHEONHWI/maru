@@ -31,7 +31,7 @@ export function sessionTransport(key: SessionKey): TerminalTransport {
     scroll: (lines) => runs.scroll(key, lines),
     onData: (callback) => runs.onData(key, callback),
     onStatus: (callback) => runs.onStatus(key, callback),
-    copy: (text) => runs.copy(text),
-    readClipboard: () => runs.readClipboard(),
+    copy: (text) => window.maru.clipboard.writeText(text),
+    readClipboard: () => window.maru.clipboard.readText(),
   }
 }

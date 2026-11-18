@@ -105,7 +105,7 @@ OpenClaw multi-agent(에이전트마다 workspace, `AGENTS.md`, 세션 저장소
 | 동작 | 대상 | 프로토콜 |
 |---|---|---|
 | 답장 | 전달된 모든 메시지 | `chat.send`의 `replyToId`. Gateway가 인용한 메시지 본문을 찾아 에이전트에게 함께 넘기고, 사용자 메시지의 `__openclaw.replyToId`·`replyToPreview`로 저장해요. Gateway id가 없는 메시지(전송 중, 대체 id)는 본문 앞에 Markdown 인용(`> …`)을 붙여 보내요. |
-| 복사 | 모든 메시지 | 로컬. Markdown 원문 또는 서식을 뺀 일반 텍스트. |
+| 복사 | 모든 메시지 | 로컬. Markdown 원문(툴바 Copy 기본) 또는 서식을 뺀 일반 텍스트. `navigator.clipboard`는 앱 권한 처리기가 거부하므로 main의 `clipboard.writeText`를 preload IPC(`clipboard:write-text`)로 호출해요. 성공 시 Copied 피드백, 실패 시 짧은 토스트. |
 | 수정 후 다시 보내기 | 사용자의 마지막 메시지 | `sessions.rewind({ entryId })`로 그 메시지 직전까지 되감은 뒤 `chat.send`. 새 첨부가 없으면 rewind 결과의 `editorAttachments`를 다시 보내요. |
 | 다시 생성 | 마지막 사용자 메시지 뒤의 에이전트 답 | 그 질문으로 되감고 같은 본문과 답장 대상으로 다시 보내요. 별도 regenerate 메서드는 없어요. |
 | 반응 | 전달된 모든 메시지 | `session.reactions.set` / `session.reactions.list`. Gateway는 연결에 인증된 사용자 프로필이 없으면 거절해요. 거절되거나 Gateway id가 없으면 이 기기에만(`localStorage`) 저장하고 "Only on this device"와 이유를 보여 줘요. |

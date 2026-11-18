@@ -1,6 +1,11 @@
-import { describe, expect, it } from 'vitest'
-import { INPUT_MAX_BYTES } from '../../shared/runs'
-import { chunkInput } from './runTransport'
+/** @vitest-environment jsdom */
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { INPUT_MAX_BYTES, LOCAL_LOCATION, sessionKey, type RunId } from '../../shared/runs'
+import { chunkInput, sessionTransport } from './runTransport'
+
+afterEach(() => {
+  Reflect.deleteProperty(window, 'maru')
+})
 
 describe('chunkInput', () => {
   it('sends short input as one message', () => {
@@ -19,5 +24,26 @@ describe('chunkInput', () => {
   it('never splits a surrogate pair', () => {
     const chunks = chunkInput('a😀b', 2)
     expect(chunks).toEqual(['a', '😀', 'b'])
+  })
+})
+
+describe('sessionTransport clipboard', () => {
+  it('routes copy and paste through the shared clipboard bridge', async () => {
+    const writeText = vi.fn(async () => undefined)
+    const readText = vi.fn(async () => 'clip')
+    Object.defineProperty(window, 'maru', {
+      configurable: true,
+      value: {
+        runs: {},
+        clipboard: { writeText, readText },
+      },
+    })
+    const transport = sessionTransport(
+      sessionKey({ kind: 'term', location: LOCAL_LOCATION, id: 'shell-1' as RunId }),
+    )
+    await transport.copy('selected')
+    await expect(transport.readClipboard()).resolves.toBe('clip')
+    expect(writeText).toHaveBeenCalledWith('selected')
+    expect(readText).toHaveBeenCalled()
   })
 })
