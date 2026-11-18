@@ -10,6 +10,7 @@ import type { LocalFilesApi } from './local-files'
 import type { WorkersApi } from './jobs'
 import type { MemoryApi } from './memory'
 import type { ModelAccountsApi } from './model-accounts'
+import type { NotificationsApi } from './notifications'
 import type { PaneWindowsApi } from './pane-windows'
 import type { SetupApi } from './setup'
 import type { UpdaterApi } from './updater'
@@ -39,5 +40,6 @@ export interface MaruBridge {
   readonly appMenu: AppMenuApi
   readonly localFiles: LocalFilesApi
   readonly updater: UpdaterApi
+  readonly notifications: NotificationsApi
   setWindowMaterial(material: WindowMaterial, theme: ResolvedTheme): Promise<void>
 }

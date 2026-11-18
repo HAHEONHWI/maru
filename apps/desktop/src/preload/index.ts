@@ -44,6 +44,11 @@ import {
   type SetApiKeyInput,
 } from '../shared/model-accounts'
 import { CLEANUP_CHANNEL, type CleanupApi } from '../shared/cleanup'
+import {
+  NOTIFICATIONS_CHANNELS,
+  type NotificationSettings,
+  type NotificationsApi,
+} from '../shared/notifications'
 import { RUNS_CHANNEL, type RunsApi, type SessionKey } from '../shared/runs'
 import { SETUP_CHANNELS, type SetupApi, type SetupInstallInput } from '../shared/setup'
 import { UPDATER_CHANNELS, type UpdaterApi, type UpdaterSnapshot } from '../shared/updater'
@@ -295,6 +300,12 @@ const updater: UpdaterApi = {
   onChange: (listener) => listen<UpdaterSnapshot>(UPDATER_CHANNELS.changed, listener),
 }
 
+const notifications: NotificationsApi = {
+  get: () => ipcRenderer.invoke(NOTIFICATIONS_CHANNELS.get),
+  save: (settings) => ipcRenderer.invoke(NOTIFICATIONS_CHANNELS.save, settings),
+  onChange: (listener) => listen<NotificationSettings>(NOTIFICATIONS_CHANNELS.changed, listener),
+}
+
 const bridge: MaruBridge = {
   platform: process.platform,
   versions: {
@@ -317,6 +328,7 @@ const bridge: MaruBridge = {
   appMenu,
   localFiles,
   updater,
+  notifications,
   setWindowMaterial: (material, theme) =>
     ipcRenderer.invoke(WINDOW_MATERIAL_CHANNEL, material, theme),
   approvals: {
