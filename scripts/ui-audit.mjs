@@ -189,7 +189,7 @@ const PAGE_INIT = `
 `;
 
 /** Puts the app into one state. Resolves when it is on screen. */
-async function enterState(action, arg, mac) {
+export async function enterState(action, arg, mac) {
   const wait = (test, label, ms = 5000) =>
     new Promise((resolve, reject) => {
       const deadline = performance.now() + ms;
@@ -258,12 +258,22 @@ async function enterState(action, arg, mac) {
       "Desk group",
     ).then((button) => {
       button.click();
-      return wait(
-        () =>
-          document.querySelector("[data-streaming='true']") &&
-          document.body.textContent.includes("I checked the shared notes"),
-        "live group reply",
-      ).then(() => true);
+      return wait(() => {
+        const thread = document.querySelector(".thread-scroll");
+        if (!thread) return null;
+        const text = thread.textContent || "";
+        const typing = [
+          ...thread.querySelectorAll(".typing-row[role='status']"),
+        ].find(
+          (row) =>
+            row.getAttribute("aria-label") === "Chief of Staff is typing" &&
+            (row.textContent || "").includes("Chief of Staff is typing"),
+        );
+        return typing &&
+          text.includes("What did we decide about the shared notes?")
+          ? true
+          : null;
+      }, "live group typing row").then(() => true);
     });
   }
   if (action === "scroll-up") {
