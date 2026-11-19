@@ -34,7 +34,7 @@ The owner hears about a finished bot reply, a finished or failed Worker, or a re
 
 | In | Out |
 | --- | --- |
-| Turn-end notices for every Gateway session (bot chats, briefings, group threads) | Notifications for file-record Workers (local, cloud, CI) of bots whose Workers pane is not open: Desktop only polls those per open bot (spec 0021) |
+| Turn-end notices for every Gateway session (bot chats, briefings, team threads) | Notifications for file-record Workers (local, cloud, CI) of bots whose Workers pane is not open: Desktop only polls those per open bot (spec 0021) |
 | Subagent Worker finished / failed, any session needing input | Custom sounds, notification grouping per bot, reply-from-notification |
 | Dock badge owned by one module (unread + pending approvals) | Windows / Linux taskbar badges beyond what `app.setBadgeCount` does |
 | Unread count per session in the main process, read through timestamp for the divider | Persisting unread counts across app restarts (the Gateway `unread` flag persists; counts restart at 1 per unread session) |
@@ -66,7 +66,7 @@ Notices are produced by a pure per-session reducer (`notices.ts`). Signals:
 
 A turn end or a reply outside a turn opens a short settle window (`NOTICE_SETTLE_MS`, 800 ms). More signals in the window refine the body. When it closes, one notice is emitted and the session enters a grace period (`NOTICE_GRACE_MS`, 10 s) that drops duplicates such as a delivery mirror arriving after the final. A new turn (including a run first seen at its end) ends the grace period. After a turn that ended with nothing to show, a reply in the grace period still notifies.
 
-A turn started by an inter-session relay, a system event, a heartbeat (`isHeartbeat`), or another internal user turn emits nothing and enters grace as if it had spoken, so its mirror does not notify either. A visible reply notifies with the session's bot name and the plain first line, and a click opens that session. A parent key is not enough to call a session a Worker: only a key with a `subagent` segment uses "Worker finished: <task>" / "Worker failed: <task>", naming the Worker task and opening the parent chat. Group chats keep that wording off. Real Worker completions still notify; the noise was treating every child as a Worker.
+A turn started by an inter-session relay, a system event, a heartbeat (`isHeartbeat`), or another internal user turn emits nothing and enters grace as if it had spoken, so its mirror does not notify either. A visible reply notifies with the session's bot name and the plain first line, and a click opens that session. A parent key is not enough to call a session a Worker: only a key with a `subagent` segment uses "Worker finished: <task>" / "Worker failed: <task>", naming the Worker task and opening the parent chat. Team chats keep that wording off. Real Worker completions still notify; the noise was treating every child as a Worker.
 
 A later turn that starts within `NOTICE_BURST_MS` (400 ms) of a settle opening drops the pending notice, so a burst collapses to the latest reply. A turn that starts after that, but still inside the settle window, flushes the pending notice. The desktop notification uses the chat's session key as its `id`, so a newer notice for that chat replaces the one still on screen.
 
@@ -84,7 +84,7 @@ Clicking a notice focuses the window and pushes `open-session` for the session (
 
 ### Settings
 
-`notifications.json` under the app's user data directory: `{ enabled, sound, preview, mutedAgents, mutedGroups }`, parsed at the boundary like the updater settings. Older files omit `mutedGroups` and read as none. IPC: `notifications:get`, `notifications:save`, `notifications:changed`. Settings → Notifications holds three switches and a list of bots with a mute switch each. The bot's ... menu toggles the same `mutedAgents` entry. A group's menu toggles `mutedGroups` by that group's session key (`withGroupMuted`), which mutes the group without muting the bot's other chats.
+`notifications.json` under the app's user data directory: `{ enabled, sound, preview, mutedAgents, mutedGroups }`, parsed at the boundary like the updater settings. Older files omit `mutedGroups` and read as none. IPC: `notifications:get`, `notifications:save`, `notifications:changed`. Settings → Notifications holds three switches and a list of bots with a mute switch each. The bot's ... menu toggles the same `mutedAgents` entry. A team's menu toggles `mutedGroups` by that team's session key (`withGroupMuted`), which mutes the team without muting the bot's other chats.
 
 ### Dock badge
 
@@ -98,7 +98,7 @@ No new outward action. Notification bodies use text the user already receives. S
 
 - Unit: the notice reducer (one notice per turn, mirror after final dropped, progress then final coalesced, reply outside a turn, internal and inter-session turns silent, burst collapsed to the latest, Worker done / failed only for a `subagent` session key, a parented group is a reply), gating (off, muted bot, muted group, visible, other bot open, unfocused), plain first line, settings parser, unread count and `readThrough` through Gateway changes and index reloads, Dock badge sum.
 - Unit: a quiet routine run neither notifies nor adds unread; a visible routine reply notifies with the bot's main chat as its target.
-- Renderer: sidebar badge sums replies and routine cards, and is not drawn when the bot is in `mutedAgents`; the divider uses `readThrough`; Notifications settings and the bot menu toggle `mutedAgents`; a group's menu toggles `mutedGroups`.
+- Renderer: sidebar badge sums replies and routine cards, and is not drawn when the bot is in `mutedAgents`; the divider uses `readThrough`; Notifications settings and the bot menu toggle `mutedAgents`; a team's menu toggles `mutedGroups`.
 - Real macOS app: notification appearance, sound, click-to-open, Dock badge, Focus mode. Agents cannot run these on Linux CI.
 
 ## Open questions
