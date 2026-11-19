@@ -2221,6 +2221,34 @@ describe('assistant service', () => {
     }
   })
 
+  it('keeps agent order when a focus refresh returns agents.list in a different order', async () => {
+    const h = harness()
+    await h.connect()
+    const original = gateway['agents.list']
+    const roster = (ids: readonly string[]) => () => ({
+      defaultId: 'chief',
+      agents: ids.map((id) => ({ id, identity: { name: id === 'chief' ? 'Chief' : id } })),
+    })
+    const ids = () =>
+      h
+        .of('index')
+        .at(-1)
+        ?.index.agents.map((agent) => agent.id)
+    gateway['agents.list'] = roster(['chief', 'brief', 'alpha'])
+    try {
+      h.service.windowFocused()
+      await flush()
+      expect(ids()).toEqual(['chief', 'brief', 'alpha'])
+
+      gateway['agents.list'] = roster(['chief', 'alpha', 'brief'])
+      h.service.windowFocused()
+      await flush()
+      expect(ids()).toEqual(['chief', 'brief', 'alpha'])
+    } finally {
+      if (original) gateway['agents.list'] = original
+    }
+  })
+
   it('re-reads agents.list when the window gains focus and skips the read while disconnected', async () => {
     const h = harness()
     await h.connect()
