@@ -84,11 +84,12 @@ describe("maru routine", () => {
       routine: { action: "edit", id: "r1", prompt: "Later" },
     });
     expect(parseArgs(["routine", "rm", "r1"])).toEqual({ command: "routine", routine: { action: "rm", id: "r1" } });
+    expect(parseArgs(["routine", "run", "r1"])).toEqual({ command: "routine", routine: { action: "run", id: "r1" } });
   });
 
-  it("rejects a second schedule form, a partial week, and the run subcommand", async () => {
-    expect(() => parseArgs(["routine", "run"])).toThrow("usage: maru routine ls | add | edit | rm");
-    expect(() => parseArgs(["routine"])).toThrow("usage: maru routine ls | add | edit | rm");
+  it("rejects a second schedule form, a partial week, and a run without an id", async () => {
+    expect(() => parseArgs(["routine", "run"])).toThrow("usage: maru routine run <id>");
+    expect(() => parseArgs(["routine"])).toThrow("usage: maru routine ls | add | edit | rm | run");
     expect(() => parseArgs(["routine", "add", "--bot", "bot-1", "--name", "Morning", "--prompt", "Check", "--every", "30", "--once", "2026-06-01T12:00:00.000Z"])).toThrow(
       "pass one schedule: --every, --once, or --days --at --tz",
     );
@@ -121,7 +122,7 @@ describe("maru routine", () => {
     expect(help.stdout).toContain("routine ls");
     const usage = await run(["routine", "run"]);
     expect(usage.exitCode).toBe(2);
-    expect(usage.stderr).toContain("usage: maru routine ls | add | edit | rm");
+    expect(usage.stderr).toContain("usage: maru routine run <id>");
   });
 
   it("adds, lists, edits, and removes a routine through the socket", async () => {
@@ -152,6 +153,10 @@ describe("maru routine", () => {
     const listed = await cli(["routine", "ls"]);
     expect(listed.exitCode).toBe(0);
     expect(listed.stdout).toMatch(/^routine-1 {2}Morning {2}on {2}\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z\n$/);
+
+    const ran = await cli(["routine", "run", "routine-1"]);
+    expect(ran.exitCode).toBe(0);
+    expect(ran.stdout).toBe("ran routine-1\n");
 
     const edited = await cli(["routine", "edit", "routine-1", "--name", "Evening", "--enabled", "false"]);
     expect(edited.exitCode).toBe(0);
