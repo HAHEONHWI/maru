@@ -195,7 +195,7 @@ What the migration removes from the desktop app, measured on `main` (2026-11-18)
 
 - **Each step loads from the database.** The loop holds no state that is not stored, so a restart, a retry, and a fallback all continue from the last finished step.
 - **Tools are few:** `read`, `write`, `edit`, `search`, `shell`, `history` (search and read older messages of the same conversation), plus two fixed tools that reach the user's connectors, `connector_search` and `connector_call` (spec [0028](0028-connectors.md)). Everything Maru-specific is the `maru` CLI, run through `shell` (below). A short tool list keeps the fixed part of every request small (§7 measures 35–56 KB in other systems).
-- **Step limit:** at the limit the loop makes one last call with tools turned off, so the turn ends with an answer.
+- **Step limit:** 20 model calls. At the limit the loop makes one last call with tools turned off, so the turn ends with an answer.
 
 **Provider adapters.** One small interface per wire format, not per vendor:
 
@@ -335,7 +335,7 @@ If none of these is available, the daemon still starts. Storing a secret fails, 
 
 - **One conversation per bot.** Kinds: `main` (one per bot; routine cards land here too), `group` (owned by the coordinator bot), `worker` (one per Worker that has its own transcript).
 - **Messages are rows** with a per-conversation sequence number. Kinds: `user`, `assistant`, `step` (one tool call with status and a short result), `event` (typed system event: routine created, bot-to-bot message, Worker started, model switched, turn failed or interrupted), `card` (a routine result; the client draws it as a collapsible card, not as an ordinary reply).
-- **A turn** is one run of the loop. It has a trigger (a user message, a Worker that ended, a bot-to-bot message, a routine, a retry), a start, steps, its messages, the list of model attempts, and an end. A turn started by an event has no user row and still writes its reply. The server knows turn boundaries exactly, so unread counts and notifications need no settle window.
+- **A turn** is one run of the loop. It has a trigger (a user message, a Worker that ended, a bot-to-bot message, a routine, a retry), a start, steps, its messages, the list of model attempts, and an end. A turn started by an event has no user row and still writes its reply. The server knows turn boundaries exactly, so unread counts and notifications need no settle window. A second user, retry, worker, or bot turn in the same conversation waits (`queued`) until the running one ends. A routine turn does not wait and does not make the others wait (§2.5).
 - **One reply per turn.** A turn stores at most one final `assistant` message: the text of the last model step. Text a model writes before a tool call is kept on that `step` as narration and drawn in the trace, not as a bubble. This holds for an `agent` account too, so a CLI's running commentary never becomes a second reply. A message a bot posts with `maru send` is its own row, marked `progress` or `file`. Every row has one id from the moment it is created, and streaming, the live event, and a later read all use that id, so no client matches replies by their text.
 - **Unread** is stored per conversation: a read-through `seq` and a count of the `assistant` and `card` rows after it. Steps, events, progress rows, and the user's own messages do not count. The client calls `conversation.markRead` with the `seq` it has shown; the app does so only while the chat is open, focused, and at the bottom (spec 0024). The NEW divider, the sidebar badge, and the Dock badge (unread replies plus pending approvals) read these two values, and a `read` event keeps every device equal. A routine card counts in `main` like a reply; there is no separate briefing count.
 - **Reactions** are rows: message, who (the user or a bot), emoji. The user reacts from the app; a bot reacts with `maru react`. A reaction the user adds to a bot's message is given to that bot as one line at its next turn. A reaction never starts a turn.
@@ -577,7 +577,7 @@ People and bots edit the Markdown files directly; the server reads them at the s
 | `group_members` | conversation, bot, role |
 | `messages` | conversation, per-conversation `seq`, kind, author bot, text, data (JSON), turn, replaced-by, created, `raw` (original imported line, else null) |
 | `reactions` | message, actor (user or bot), emoji, created |
-| `turns` | id, conversation, trigger, status, started, ended, attempts (JSON: account, model, outcome), error |
+| `turns` | id, conversation, trigger, status, started, ended, attempts (JSON: account, model, outcome), error, queued flag, status text, partial message id and text, routine id, prompt |
 | `media` | id (hash), name, type, size, conversation, created |
 | `accounts` | id, provider, kind (ChatGPT token sharing / agent CLI sign-in / API key), label, base URL, status, skip-until, model list state and error, last account error |
 | `models` | account, model id, name, effort levels, context size, fetched at |
@@ -592,7 +592,7 @@ People and bots edit the Markdown files directly; the server reads them at the s
 | `events` | server-wide `seq`, type, ref, created (the outbound log that resume reads; trimmed after 30 days) |
 | `audit` | time, actor (device or bot), action, target (metadata only) |
 
-Phase 0 creates the tables phases 0 and 1 write, plus `messages_fts` and `schema_migrations`. Later §3.2 tables are created by the phase that first writes them (§2.11). Migration 2 adds `accounts.error`, the last `account.test` failure. That text is clipped and is not a secret. The API key is not a column: it is the `secrets.enc` entry whose id is the account id. A ChatGPT subscription account keeps its tokens and issued client id in the same entry. Migration 1 is unchanged.
+Phase 0 creates the tables phases 0 and 1 write, plus `messages_fts` and `schema_migrations`. Later §3.2 tables are created by the phase that first writes them (§2.11). Migration 2 adds `accounts.error`, the last `account.test` failure. That text is clipped and is not a secret. The API key is not a column: it is the `secrets.enc` entry whose id is the account id. A ChatGPT subscription account keeps its tokens and issued client id in the same entry. Migration 3 adds `turns.queued`, `turns.status_text`, `turns.partial_message_id`, `turns.partial_text`, `turns.routine_id`, and `turns.prompt`. `queued` is set while a turn is stored and waiting to run. `status_text` is the line a `turn` event shows while the loop retries or switches. The partial columns are the message id and text streamed so far; `message.delta` is not stored, and a client that resumes reads them from the turn row. `routine_id` and `prompt` are set on a routine turn; the loop reads the prompt from the row, not from process memory. Migration 1 is unchanged.
 
 Backup is `maru backup <file>`: a consistent SQLite copy plus the data directory without `secrets.enc`, `server.sock`, and `logs/`.
 

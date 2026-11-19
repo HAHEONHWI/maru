@@ -5,6 +5,7 @@ import type { DatabaseSync } from "node:sqlite";
 import type { Duplex } from "node:stream";
 import { PROTOCOL_VERSION } from "@chaeyn/maru-protocol";
 import { migrate, openDatabase } from "../db/database.js";
+import { interruptRunningTurns } from "../loop/engine.js";
 import { SCHEMA_VERSION } from "../db/schema.js";
 import { PairingCodes } from "../devices/pairing.js";
 import { noteSecretsUnlocked, startModelMaintenance } from "../models/refresh.js";
@@ -194,6 +195,7 @@ async function openListeners(options: ServeOptions, paths: DataPaths, host: stri
   let sockets: WebSocketHub | undefined;
   try {
     migrate(db);
+    interruptRunningTurns(db, services.now().toISOString());
     sockets = attachWebSocket(tcp, logger, services, options.pingIntervalMs);
     await listenTcp(tcp, listenPort, host);
     state.port = boundPort(tcp);
