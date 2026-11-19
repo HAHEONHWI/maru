@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it } from "vitest";
+import { unavailableMcpClient } from "../connectors/connectors.js";
 import { startDaemon, type RunningDaemon } from "../daemon/serve.js";
 import { removeTempHomes, tempHome } from "../daemon/temp-home.test-util.js";
 import { COMMANDS, parseArgs, run } from "./run.js";
@@ -181,7 +182,15 @@ describe("maru commands", () => {
     expect(proposed.stdout).not.toContain(CANARY);
     expect(proposed.stderr).not.toContain(CANARY);
 
-    const daemon = await startDaemon({ dataDir, home, port: 0, env: {}, platform: "linux", stderr: () => undefined });
+    const daemon = await startDaemon({
+      dataDir,
+      home,
+      port: 0,
+      env: {},
+      platform: "linux",
+      mcp: unavailableMcpClient,
+      stderr: () => undefined,
+    });
     running.push(daemon);
     const cli = (argv: string[], stdinText?: string) =>
       run(argv, { env, home, platform: "linux", ...(stdinText === undefined ? {} : { stdinText }) });
