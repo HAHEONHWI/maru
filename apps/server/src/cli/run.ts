@@ -2,16 +2,22 @@ import { stat } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { ACCOUNT_USAGE, parseAccountArgs, runAccount, type AccountArgs } from "./account.js";
+import { APPROVAL_USAGE, parseApprovalArgs, runApproval, type ApprovalArgs } from "./approval.js";
 import { backupData, restoreData } from "../backup/backup.js";
 import { parseBackupFile } from "./backup.js";
+import { BOT_USAGE, parseBotArgs, runBot, type BotArgs } from "./bot.js";
 import { CONNECTOR_USAGE, parseConnectorArgs, runConnector, type ConnectorArgs } from "./connector.js";
+import { CONVERSATION_USAGE, parseConversationArgs, runConversation, type ConversationArgs } from "./conversation.js";
 import { parsePluginArgs, PLUGIN_USAGE, runPlugin, type PluginArgs } from "./plugin.js";
 import { fetchStatus, formatStatus } from "./client.js";
 import { DEVICE_USAGE, parseDeviceArgs, runDevice, type DeviceArgs } from "./device.js";
 import { MODEL_USAGE, parseModelArgs, runModel, type ModelArgs } from "./model.js";
+import { PROFILE_USAGE, parseProfileArgs, runProfile, type ProfileArgs } from "./profile.js";
 import { parseReactArgs, REACT_USAGE, runReact, type ReactArgs } from "./react.js";
 import { parseRoutineArgs, ROUTINE_USAGE, runRoutine, type RoutineArgs } from "./routine.js";
 import { parseSendArgs, runSend, SEND_USAGE, type SendArgs } from "./send.js";
+import { parseSettingsArgs, runSettings, SETTINGS_USAGE, type SettingsArgs } from "./settings.js";
+import { parseSkillArgs, runSkill, SKILL_USAGE, type SkillArgs } from "./skill.js";
 import { doctorExitCode, formatDoctor, runDoctor } from "./doctor.js";
 import { DaemonError, errorCode, UsageError } from "../daemon/errors.js";
 import { dataPaths, resolveDataDir } from "../daemon/paths.js";
@@ -41,6 +47,12 @@ export const COMMANDS = {
   send: "client",
   react: "client",
   routine: "client",
+  settings: "client",
+  bot: "client",
+  profile: "client",
+  skill: "client",
+  approval: "client",
+  conversation: "client",
   unlock: "client",
   service: "local",
   backup: "local",
@@ -58,7 +70,7 @@ commands:
   service install                      install the user service
   backup <file>                        copy the data directory to a file
   restore <file>                       replace the data directory from a file
-${ACCOUNT_USAGE}${CONNECTOR_USAGE}${PLUGIN_USAGE}${MODEL_USAGE}${DEVICE_USAGE}${SEND_USAGE}${REACT_USAGE}${ROUTINE_USAGE}
+${ACCOUNT_USAGE}${CONNECTOR_USAGE}${PLUGIN_USAGE}${MODEL_USAGE}${DEVICE_USAGE}${SEND_USAGE}${REACT_USAGE}${ROUTINE_USAGE}${SETTINGS_USAGE}${BOT_USAGE}${PROFILE_USAGE}${SKILL_USAGE}${APPROVAL_USAGE}${CONVERSATION_USAGE}
 The data directory is ~/.maru, or MARU_HOME when that is set.
 The daemon listens on loopback only: 127.0.0.1, or ::1.
 A joined device stores no secrets: maru unlock and maru account add run on the primary.
@@ -116,6 +128,12 @@ type Parsed =
   | { readonly command: "send"; readonly send: SendArgs }
   | { readonly command: "react"; readonly react: ReactArgs }
   | { readonly command: "routine"; readonly routine: RoutineArgs }
+  | { readonly command: "settings"; readonly settings: SettingsArgs }
+  | { readonly command: "bot"; readonly bot: BotArgs }
+  | { readonly command: "profile"; readonly profile: ProfileArgs }
+  | { readonly command: "skill"; readonly skill: SkillArgs }
+  | { readonly command: "approval"; readonly approval: ApprovalArgs }
+  | { readonly command: "conversation"; readonly conversation: ConversationArgs }
   | { readonly command: "unlock" }
   | { readonly command: "service-install" }
   | { readonly command: "backup"; readonly file: string }
@@ -136,6 +154,12 @@ export function parseArgs(argv: readonly string[]): Parsed {
   if (command === "send") return { command, send: parseSendArgs(argv.slice(1)) };
   if (command === "react") return { command, react: parseReactArgs(argv.slice(1)) };
   if (command === "routine") return { command, routine: parseRoutineArgs(argv.slice(1)) };
+  if (command === "settings") return { command, settings: parseSettingsArgs(argv.slice(1)) };
+  if (command === "bot") return { command, bot: parseBotArgs(argv.slice(1)) };
+  if (command === "profile") return { command, profile: parseProfileArgs(argv.slice(1)) };
+  if (command === "skill") return { command, skill: parseSkillArgs(argv.slice(1)) };
+  if (command === "approval") return { command, approval: parseApprovalArgs(argv.slice(1)) };
+  if (command === "conversation") return { command, conversation: parseConversationArgs(argv.slice(1)) };
   if (command === "service") return parseService(argv.slice(1));
   if (command === "backup") return { command, file: parseBackupFile(argv.slice(1), "backup") };
   if (command === "restore") return { command, file: parseBackupFile(argv.slice(1), "restore") };
@@ -194,6 +218,24 @@ export async function run(argv: readonly string[], options: RunOptions = {}): Pr
     }
     if (parsed.command === "routine") {
       return await runRoutine(parsed.routine, dataPaths(dataDir).socketPath, { ...options, env });
+    }
+    if (parsed.command === "settings") {
+      return { exitCode: 0, stdout: await runSettings(parsed.settings, dataPaths(dataDir).socketPath, env), stderr: "" };
+    }
+    if (parsed.command === "bot") {
+      return { exitCode: 0, stdout: await runBot(parsed.bot, dataPaths(dataDir).socketPath, env), stderr: "" };
+    }
+    if (parsed.command === "profile") {
+      return { exitCode: 0, stdout: await runProfile(parsed.profile, dataPaths(dataDir).socketPath, env), stderr: "" };
+    }
+    if (parsed.command === "skill") {
+      return { exitCode: 0, stdout: await runSkill(dataPaths(dataDir).socketPath, env), stderr: "" };
+    }
+    if (parsed.command === "approval") {
+      return { exitCode: 0, stdout: await runApproval(parsed.approval, dataPaths(dataDir).socketPath, env), stderr: "" };
+    }
+    if (parsed.command === "conversation") {
+      return { exitCode: 0, stdout: await runConversation(parsed.conversation, dataPaths(dataDir).socketPath, env), stderr: "" };
     }
     if (parsed.command === "unlock") return await unlockCommand(dataDir, options);
     if (parsed.command === "service-install") return await serviceInstallCommand(dataDir, home, env, options);

@@ -4,6 +4,7 @@ import { addAccount, listAccounts, removeAccount, testAccount } from "../account
 import { createBot, deleteBot, deletedWithKey, listBots, readBot, updateBot, updateConversationSettings } from "../bots/bots.js";
 import { createRoutine, deleteRoutine, listRoutinesFor, updateRoutine } from "../routines/routines.js";
 import { deleteBotFile, listBotFiles, provisionBotFolder, readBotFile, removeBotFolder, writeBotFile } from "../bots/files.js";
+import { readProfile, writeProfile } from "../bots/profile.js";
 import { proposeConnectCard, resolveConnectCards } from "../connectors/card.js";
 import {
   addConnection,
@@ -37,6 +38,7 @@ import { noteAccountAdded, refreshModels } from "../models/refresh.js";
 import { listModelAccounts } from "../models/store.js";
 import { Cancelled, safeMessage, type FetchLike } from "../providers/index.js";
 import { catalogPlugins, installPlugin, removePlugin } from "../plugins/install.js";
+import { readSettings, updateSettings } from "../settings/settings.js";
 import { listSkills } from "../skills/skills.js";
 import type { SecretStore } from "../secrets/store.js";
 import { MethodError } from "./errors.js";
@@ -108,6 +110,8 @@ const HANDLERS: { readonly [M in MethodName]?: Handler<M> } = {
     await deleteBotFile(dataDir, params.bot, params.path);
     return {};
   },
+  "profile.read": ({ dataDir }) => readProfile(dataDir),
+  "profile.write": ({ dataDir }, _caller, params) => writeProfile(dataDir, params),
   "device.list": ({ db }) => ({ devices: listDevices(db) }),
   "device.add": ({ pairing }, _caller, params) => {
     const pending = pairing.issue(params.name, params.kind, params.key);
@@ -130,6 +134,8 @@ const HANDLERS: { readonly [M in MethodName]?: Handler<M> } = {
   "model.list": ({ db, now }, _caller, params) => listModelAccounts(db, now(), params.account),
   "model.refresh": (services, _caller, params) => refreshModels(services, params.key, params.account),
   "skill.list": ({ dataDir }) => ({ skills: listSkills(dataDir) }),
+  "settings.get": ({ db }) => readSettings(db),
+  "settings.update": ({ db, now }, _caller, params) => updateSettings(db, params, now().toISOString()),
   "conversation.read": (services, _caller, params) => readConversationPage(services.db, params),
   "conversation.send": (services, _caller, params) => sendConversation(services, params),
   "conversation.post": (services, caller, params) => postConversation(services, caller, params),

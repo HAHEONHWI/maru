@@ -1,0 +1,381 @@
+import { randomUUID } from "node:crypto";
+import { PERMISSION_MODES, type Appearance, type PermissionMode } from "@chaeyn/maru-protocol";
+import { UsageError } from "../daemon/errors.js";
+import { callMethod } from "./client.js";
+
+type ChainEntry = { readonly account: string; readonly model: string };
+
+export type BotFields = {
+  readonly name?: string;
+  readonly appearance?: Appearance;
+  readonly chain?: readonly ChainEntry[];
+  readonly effort?: string | null;
+  readonly permission?: PermissionMode;
+  readonly confirm?: "full-access";
+  readonly allowlist?: readonly string[];
+  readonly device?: string | null;
+};
+
+export type BotArgs =
+  | { readonly action: "ls" }
+  | { readonly action: "add"; readonly id: string; readonly name: string; readonly fields: BotFields }
+  | { readonly action: "set"; readonly id: string; readonly fields: BotFields }
+  | { readonly action: "rm"; readonly id: string }
+  | { readonly action: "file-ls"; readonly bot: string; readonly dir?: string }
+  | { readonly action: "file-read"; readonly bot: string; readonly path: string }
+  | { readonly action: "file-write"; readonly bot: string; readonly path: string; readonly text: string; readonly baseModifiedAt?: string }
+  | { readonly action: "file-rm"; readonly bot: string; readonly path: string };
+
+export const BOT_USAGE = `  bot ls                               list bots
+  bot add <id> <name> [--emoji <text>] [--color <#rrggbb>] [--avatar <id>]
+               [--role <text>] [--chain <account> <model>] [--effort <level> | --no-effort]
+               [--permission <mode>] [--confirm full-access] [--allow <text>]
+               [--device <id> | --no-device]
+  bot set <id> [--name <name>] [same flags as add]
+  bot rm <id>                          archive a bot
+  bot file ls <bot> [--dir <path>]     list files in a bot folder
+  bot file read <bot> <path>           print one file
+  bot file write <bot> <path> --text <text> [--base <time>]
+  bot file rm <bot> <path>             delete one file
+`;
+
+export function parseBotArgs(argv: readonly string[]): BotArgs {
+  const [action, ...rest] = argv;
+  if (action === "ls") {
+    if (rest.length > 0) throw new UsageError("bot ls takes no arguments");
+    return { action };
+  }
+  if (action === "rm") return { action, id: one(rest, "usage: maru bot rm <id>") };
+  if (action === "add") {
+    const id = rest[0];
+    const name = rest[1];
+    if (id === undefined || name === undefined || id.startsWith("-") || name.startsWith("-")) {
+      throw new UsageError("usage: maru bot add <id> <name>");
+    }
+    return { action, id, name, fields: parseFlags(rest.slice(2), false) };
+  }
+  if (action === "set") {
+    const id = rest[0];
+    if (id === undefined || id.startsWith("-")) throw new UsageError("usage: maru bot set <id>");
+    const fields = parseFlags(rest.slice(1), true);
+    if (!hasField(fields)) throw new UsageError("usage: maru bot set <id> needs a setting");
+    return { action, id, fields };
+  }
+  if (action === "file") return parseFile(rest);
+  throw new UsageError("usage: maru bot ls | add | set | rm | file");
+}
+
+export async function runBot(args: BotArgs, socketPath: string, env?: NodeJS.ProcessEnv): Promise<string> {
+  switch (args.action) {
+    case "ls": {
+      const { bots } = await callMethod(socketPath, "bot.list", {}, undefined, env);
+      if (bots.length === 0) return "no bots\n";
+      return bots
+        .map((bot) => `${bot.id}  ${bot.name}  ${bot.permission ?? "-"}  ${bot.appearance.emoji ?? "-"}\n`)
+        .join("");
+    }
+    case "add": {
+      const bot = await callMethod(
+        socketPath,
+        "bot.create",
+        { id: args.id, name: args.name, ...args.fields },
+        undefined,
+        env,
+      );
+      return `${bot.id}\n`;
+    }
+    case "set": {
+      const bot = await callMethod(
+        socketPath,
+        "bot.update",
+        { id: args.id, key: randomUUID(), ...args.fields },
+        undefined,
+        env,
+      );
+      return `${bot.id}\n`;
+    }
+    case "rm":
+      await callMethod(socketPath, "bot.delete", { id: args.id, key: randomUUID() }, undefined, env);
+      return `removed ${args.id}\n`;
+    case "file-ls": {
+      const { files } = await callMethod(
+        socketPath,
+        "bot.files.list",
+        { bot: args.bot, ...(args.dir === undefined ? {} : { dir: args.dir }) },
+        undefined,
+        env,
+      );
+      if (files.length === 0) return "no files\n";
+      return files.map((file) => `${file.path}  ${String(file.size)}\n`).join("");
+    }
+    case "file-read": {
+      const file = await callMethod(socketPath, "bot.files.read", { bot: args.bot, path: args.path }, undefined, env);
+      return file.text.endsWith("\n") ? file.text : `${file.text}\n`;
+    }
+    case "file-write": {
+      const file = await callMethod(
+        socketPath,
+        "bot.files.write",
+        {
+          bot: args.bot,
+          path: args.path,
+          text: args.text,
+          key: randomUUID(),
+          ...(args.baseModifiedAt === undefined ? {} : { baseModifiedAt: args.baseModifiedAt }),
+        },
+        undefined,
+        env,
+      );
+      return `${file.path}\n`;
+    }
+    case "file-rm":
+      await callMethod(socketPath, "bot.files.delete", { bot: args.bot, path: args.path, key: randomUUID() }, undefined, env);
+      return `removed ${args.path}\n`;
+  }
+}
+
+function hasField(fields: BotFields): boolean {
+  return (
+    fields.name !== undefined ||
+    fields.appearance !== undefined ||
+    fields.chain !== undefined ||
+    fields.effort !== undefined ||
+    fields.permission !== undefined ||
+    fields.allowlist !== undefined ||
+    fields.device !== undefined
+  );
+}
+
+function parseFlags(argv: readonly string[], allowName: boolean): BotFields {
+  let name: string | undefined;
+  let emoji: string | undefined;
+  let color: string | undefined;
+  let avatar: string | undefined;
+  let role: string | undefined;
+  const chain: ChainEntry[] = [];
+  let effort: string | undefined;
+  let clearEffort = false;
+  let permission: PermissionMode | undefined;
+  let confirm: "full-access" | undefined;
+  let allow: string | undefined;
+  let device: string | undefined;
+  let clearDevice = false;
+  for (let index = 0; index < argv.length; index += 1) {
+    const token = argv[index];
+    if (token === undefined) break;
+    if (token === "--name" || token.startsWith("--name=")) {
+      if (!allowName) throw new UsageError("unknown option --name");
+      if (name !== undefined) throw new UsageError("--name was given twice");
+      const read = readValue(argv, index, "--name");
+      name = read.value;
+      index = read.index;
+      continue;
+    }
+    if (token === "--emoji" || token.startsWith("--emoji=")) {
+      if (emoji !== undefined) throw new UsageError("--emoji was given twice");
+      const read = readValue(argv, index, "--emoji");
+      emoji = read.value;
+      index = read.index;
+      continue;
+    }
+    if (token === "--color" || token.startsWith("--color=")) {
+      if (color !== undefined) throw new UsageError("--color was given twice");
+      const read = readValue(argv, index, "--color");
+      color = read.value;
+      index = read.index;
+      continue;
+    }
+    if (token === "--avatar" || token.startsWith("--avatar=")) {
+      if (avatar !== undefined) throw new UsageError("--avatar was given twice");
+      const read = readValue(argv, index, "--avatar");
+      avatar = read.value;
+      index = read.index;
+      continue;
+    }
+    if (token === "--role" || token.startsWith("--role=")) {
+      if (role !== undefined) throw new UsageError("--role was given twice");
+      const read = readValue(argv, index, "--role");
+      role = read.value;
+      index = read.index;
+      continue;
+    }
+    if (token === "--chain") {
+      const account = argv[index + 1];
+      const model = argv[index + 2];
+      if (
+        account === undefined ||
+        model === undefined ||
+        account.length === 0 ||
+        model.length === 0 ||
+        account.startsWith("-") ||
+        model.startsWith("-")
+      ) {
+        throw new UsageError("usage: --chain <account> <model>");
+      }
+      chain.push({ account, model });
+      index += 2;
+      continue;
+    }
+    if (token === "--effort" || token.startsWith("--effort=")) {
+      if (effort !== undefined) throw new UsageError("--effort was given twice");
+      if (clearEffort) throw new UsageError("--effort and --no-effort cannot be combined");
+      const read = readValue(argv, index, "--effort");
+      effort = read.value;
+      index = read.index;
+      continue;
+    }
+    if (token === "--no-effort") {
+      if (clearEffort) throw new UsageError("--no-effort was given twice");
+      if (effort !== undefined) throw new UsageError("--effort and --no-effort cannot be combined");
+      clearEffort = true;
+      continue;
+    }
+    if (token === "--permission" || token.startsWith("--permission=")) {
+      if (permission !== undefined) throw new UsageError("--permission was given twice");
+      const read = readValue(argv, index, "--permission");
+      permission = permissionOf(read.value);
+      index = read.index;
+      continue;
+    }
+    if (token === "--confirm" || token.startsWith("--confirm=")) {
+      if (confirm !== undefined) throw new UsageError("--confirm was given twice");
+      const read = readValue(argv, index, "--confirm");
+      if (read.value !== "full-access") throw new UsageError("usage: --confirm full-access");
+      confirm = "full-access";
+      index = read.index;
+      continue;
+    }
+    if (token === "--allow" || token.startsWith("--allow=")) {
+      if (allow !== undefined) throw new UsageError("--allow was given twice");
+      const read = readValue(argv, index, "--allow");
+      allow = read.value;
+      index = read.index;
+      continue;
+    }
+    if (token === "--device" || token.startsWith("--device=")) {
+      if (device !== undefined) throw new UsageError("--device was given twice");
+      if (clearDevice) throw new UsageError("--device and --no-device cannot be combined");
+      const read = readValue(argv, index, "--device");
+      device = read.value;
+      index = read.index;
+      continue;
+    }
+    if (token === "--no-device") {
+      if (clearDevice) throw new UsageError("--no-device was given twice");
+      if (device !== undefined) throw new UsageError("--device and --no-device cannot be combined");
+      clearDevice = true;
+      continue;
+    }
+    throw new UsageError(`unknown option ${token}`);
+  }
+  const appearance = {
+    ...(emoji === undefined ? {} : { emoji }),
+    ...(color === undefined ? {} : { color }),
+    ...(avatar === undefined ? {} : { avatar }),
+    ...(role === undefined ? {} : { role }),
+  };
+  const hasAppearance = emoji !== undefined || color !== undefined || avatar !== undefined || role !== undefined;
+  return {
+    ...(name === undefined ? {} : { name }),
+    ...(hasAppearance ? { appearance } : {}),
+    ...(chain.length === 0 ? {} : { chain }),
+    ...(effort !== undefined ? { effort } : clearEffort ? { effort: null } : {}),
+    ...(permission === undefined ? {} : { permission }),
+    ...(confirm === undefined ? {} : { confirm }),
+    ...(allow === undefined ? {} : { allowlist: [allow] }),
+    ...(device !== undefined ? { device } : clearDevice ? { device: null } : {}),
+  };
+}
+
+function parseFile(argv: readonly string[]): BotArgs {
+  const [action, ...rest] = argv;
+  if (action === "ls") {
+    const bot = rest[0];
+    if (bot === undefined || bot.startsWith("-")) throw new UsageError("usage: maru bot file ls <bot>");
+    let dir: string | undefined;
+    for (let index = 1; index < rest.length; index += 1) {
+      const token = rest[index];
+      if (token === undefined) break;
+      if (token === "--dir" || token.startsWith("--dir=")) {
+        if (dir !== undefined) throw new UsageError("--dir was given twice");
+        const read = readValue(rest, index, "--dir");
+        dir = read.value;
+        index = read.index;
+        continue;
+      }
+      throw new UsageError(`unknown option ${token}`);
+    }
+    return dir === undefined ? { action: "file-ls", bot } : { action: "file-ls", bot, dir };
+  }
+  if (action === "read") {
+    const bot = rest[0];
+    const path = rest[1];
+    if (bot === undefined || path === undefined || bot.startsWith("-") || path.startsWith("-") || rest.length !== 2) {
+      throw new UsageError("usage: maru bot file read <bot> <path>");
+    }
+    return { action: "file-read", bot, path };
+  }
+  if (action === "rm") {
+    const bot = rest[0];
+    const path = rest[1];
+    if (bot === undefined || path === undefined || bot.startsWith("-") || path.startsWith("-") || rest.length !== 2) {
+      throw new UsageError("usage: maru bot file rm <bot> <path>");
+    }
+    return { action: "file-rm", bot, path };
+  }
+  if (action !== "write") throw new UsageError("usage: maru bot file ls | read | write | rm");
+  const bot = rest[0];
+  const path = rest[1];
+  if (bot === undefined || path === undefined || bot.startsWith("-") || path.startsWith("-")) {
+    throw new UsageError("usage: maru bot file write <bot> <path> --text <text>");
+  }
+  let text: string | undefined;
+  let baseModifiedAt: string | undefined;
+  for (let index = 2; index < rest.length; index += 1) {
+    const token = rest[index];
+    if (token === undefined) break;
+    if (token === "--text" || token.startsWith("--text=")) {
+      if (text !== undefined) throw new UsageError("--text was given twice");
+      const read = readValue(rest, index, "--text");
+      text = read.value;
+      index = read.index;
+      continue;
+    }
+    if (token === "--base" || token.startsWith("--base=")) {
+      if (baseModifiedAt !== undefined) throw new UsageError("--base was given twice");
+      const read = readValue(rest, index, "--base");
+      baseModifiedAt = read.value;
+      index = read.index;
+      continue;
+    }
+    throw new UsageError(`unknown option ${token}`);
+  }
+  if (text === undefined) throw new UsageError("usage: maru bot file write <bot> <path> --text <text>");
+  return baseModifiedAt === undefined
+    ? { action: "file-write", bot, path, text }
+    : { action: "file-write", bot, path, text, baseModifiedAt };
+}
+
+function one(argv: readonly string[], usage: string): string {
+  const [id, ...extra] = argv;
+  if (id === undefined || id.startsWith("-") || extra.length > 0) throw new UsageError(usage);
+  return id;
+}
+
+function permissionOf(value: string): PermissionMode {
+  if ((PERMISSION_MODES as readonly string[]).includes(value)) return value as PermissionMode;
+  throw new UsageError(`permission must be one of ${PERMISSION_MODES.join(", ")}`);
+}
+
+function readValue(argv: readonly string[], index: number, flag: string): { readonly value: string; readonly index: number } {
+  const token = argv[index];
+  if (token === undefined) throw new UsageError(`usage: ${flag} <value>`);
+  if (token.startsWith(`${flag}=`)) {
+    const value = token.slice(flag.length + 1);
+    if (value.length === 0) throw new UsageError(`usage: ${flag} <value>`);
+    return { value, index };
+  }
+  const value = argv[index + 1];
+  if (value === undefined || value.length === 0 || value.startsWith("-")) throw new UsageError(`usage: ${flag} <value>`);
+  return { value, index: index + 1 };
+}

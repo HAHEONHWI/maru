@@ -1,0 +1,121 @@
+import type { DatabaseSync } from "node:sqlite";
+import { afterEach, describe, expect, it } from "vitest";
+import { createBot, listBots, updateBot, updateConversationSettings } from "../bots/bots.js";
+import { migrate, openDatabase, type StoredEvent } from "../db/database.js";
+import { int, text, textOrNull } from "../db/rows.js";
+import { removeTempDirs, tempDatabaseFile } from "../db/temp-database.test-util.js";
+import { readResolvedMode } from "../permissions/mode.js";
+import { MethodError } from "../protocol/errors.js";
+import { renderEvent } from "../protocol/events.js";
+import { readSettings, updateSettings } from "./settings.js";
+
+const NOW = "2026-01-02T03:04:05.000Z";
+const dbs: DatabaseSync[] = [];
+
+afterEach(() => {
+  for (const db of dbs.splice(0)) db.close();
+  removeTempDirs();
+});
+
+function open(): DatabaseSync {
+  const db = openDatabase(tempDatabaseFile());
+  dbs.push(db);
+  migrate(db);
+  return db;
+}
+
+function eventCount(db: DatabaseSync): number {
+  const row = db.prepare("SELECT count(*) AS n FROM events WHERE type = 'settings'").get();
+  if (row === undefined) throw new Error("no count");
+  return int(row, "n");
+}
+
+function settingsEvents(db: DatabaseSync): StoredEvent[] {
+  return db
+    .prepare("SELECT seq, type, ref, created_at FROM events WHERE type = 'settings' ORDER BY seq")
+    .all()
+    .map((row) => ({
+      seq: int(row, "seq"),
+      type: text(row, "type"),
+      ref: textOrNull(row, "ref"),
+      createdAt: text(row, "created_at"),
+    }));
+}
+
+describe("account defaults", () => {
+  it("starts guarded and refuses full access without the confirmation", () => {
+    const db = open();
+    expect(readSettings(db)).toEqual({ permission: "guarded", effort: null, device: null, folder: null });
+    expect(() => updateSettings(db, { key: "k-full", permission: "full" }, NOW)).toThrow(MethodError);
+    expect(readSettings(db).permission).toBe("guarded");
+    expect(eventCount(db)).toBe(0);
+    const confirmed = updateSettings(db, { key: "k-full", permission: "full", confirm: "full-access" }, NOW);
+    expect(confirmed.permission).toBe("full");
+  });
+
+  it("applies one key once and emits one event for a real change", () => {
+    const db = open();
+    updateSettings(db, { key: "k-1", permission: "read-only", effort: "high" }, NOW);
+    const replay = updateSettings(db, { key: "k-1", permission: "workspace" }, NOW);
+    expect(replay.permission).toBe("read-only");
+    expect(replay.effort).toBe("high");
+    updateSettings(db, { key: "k-2", permission: "read-only" }, NOW);
+    expect(eventCount(db)).toBe(1);
+    updateSettings(db, { key: "k-3", effort: null, folder: "/srv/work" }, NOW);
+    expect(readSettings(db)).toEqual({ permission: "read-only", effort: null, device: null, folder: "/srv/work" });
+    expect(eventCount(db)).toBe(2);
+    const frames = settingsEvents(db).map((event) => renderEvent(db, event));
+    expect(frames).toHaveLength(2);
+    for (const frame of frames) {
+      expect(frame).toMatchObject({ event: "settings", data: readSettings(db) });
+    }
+  });
+
+  it("keeps an unreadable value out of the default and refuses an unknown device", () => {
+    const db = open();
+    db.prepare("INSERT INTO settings (key, value) VALUES ('permission', ?)").run(JSON.stringify({ mode: "full" }));
+    db.prepare("INSERT INTO settings (key, value) VALUES ('effort', ?)").run(JSON.stringify(1));
+    expect(readSettings(db)).toEqual({ permission: "guarded", effort: null, device: null, folder: null });
+    expect(() => updateSettings(db, { key: "k-device", device: "dev-missing" }, NOW)).toThrow(/no device/);
+    expect(readSettings(db).device).toBe(null);
+    db.prepare("INSERT INTO devices (id, name, kind, paired_at) VALUES ('dev-1', 'Box', 'client', ?)").run(NOW);
+    expect(updateSettings(db, { key: "k-device", device: "dev-1" }, NOW).device).toBe("dev-1");
+    db.prepare("UPDATE devices SET revoked_at = ? WHERE id = 'dev-1'").run(NOW);
+    expect(() => updateSettings(db, { key: "k-revoked", device: "dev-1" }, NOW)).toThrow(/no device/);
+    expect(readSettings(db).device).toBe("dev-1");
+  });
+
+  it("uses the account default until the bot sets its own mode", () => {
+    const db = open();
+    createBot(db, { id: "bot-1", name: "Ada" }, NOW);
+    const conversation = listBots(db).conversations[0];
+    if (conversation === undefined) throw new Error("no conversation");
+    expect(readResolvedMode(db, conversation.id)).toBe("guarded");
+    updateSettings(db, { key: "k-mode", permission: "read-only" }, NOW);
+    expect(readResolvedMode(db, conversation.id)).toBe("read-only");
+    updateBot(db, { id: "bot-1", key: "k-bot", permission: "workspace" }, NOW);
+    expect(readResolvedMode(db, conversation.id)).toBe("workspace");
+  });
+
+  it("merges appearance and refuses full access on a bot or a conversation without confirmation", () => {
+    const db = open();
+    createBot(db, { id: "bot-1", name: "Ada", appearance: { emoji: "tea" } }, NOW);
+    updateBot(db, { id: "bot-1", key: "k-color", appearance: { color: "#112233" } }, NOW);
+    updateBot(db, { id: "bot-1", key: "k-empty", appearance: {} }, NOW);
+    expect(listBots(db).bots[0]?.appearance).toEqual({ emoji: "tea", color: "#112233" });
+    expect(() => updateBot(db, { id: "bot-1", key: "k-full", permission: "full" }, NOW)).toThrow(MethodError);
+    expect(listBots(db).bots[0]?.permission).toBe(null);
+    const conversation = listBots(db).conversations[0];
+    if (conversation === undefined) throw new Error("no conversation");
+    expect(() =>
+      updateConversationSettings(db, { conversation: conversation.id, key: "k-conv", permission: "full" }, NOW),
+    ).toThrow(MethodError);
+    expect(listBots(db).conversations[0]?.permission).toBe(null);
+    updateConversationSettings(
+      db,
+      { conversation: conversation.id, key: "k-conv", permission: "full", confirm: "full-access" },
+      NOW,
+    );
+    expect(listBots(db).conversations[0]?.permission).toBe("full");
+  });
+});
