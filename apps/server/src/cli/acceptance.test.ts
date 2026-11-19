@@ -1,12 +1,15 @@
 import { execFileSync, spawn, spawnSync, type ChildProcess } from "node:child_process";
 import { once } from "node:events";
-import { mkdtemp, rm, stat } from "node:fs/promises";
+import { mkdtemp, readFile, rm, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, expect, it } from "vitest";
 import { freePort } from "../daemon/temp-home.test-util.js";
 import { SOCKET_MODE, permissionBits } from "../daemon/paths.js";
+import { STOP_DEADLINE_MS } from "../daemon/serve.js";
+import { CLOSE_GOING_AWAY } from "../daemon/websocket.js";
+import { newKey, pairOver, TestClient } from "../protocol/test-client.test-util.js";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "../../../..");
 const bin = join(root, "apps/server/dist/cli/bin.js");
@@ -87,6 +90,66 @@ it("starts a daemon in MARU_HOME, answers status, keeps the socket private, and 
   await expect(stat(join(home, "server.sock"))).rejects.toThrow();
 }, 30_000);
 
+it("exits on SIGTERM while a client that finished hello is connected", async () => {
+  const home = await mkdtemp(join(tmpdir(), "maru-accept-"));
+  homes.push(home);
+  const env = cliEnv(home);
+  const port = await freePort();
+  const child = spawn(process.execPath, [bin, "serve", "--port", String(port)], {
+    env,
+    stdio: ["ignore", "pipe", "pipe"],
+  });
+  let stderr = "";
+  const stderrStream = child.stderr;
+  stderrStream.setEncoding("utf8");
+  stderrStream.on("data", (chunk: string) => {
+    stderr += chunk;
+  });
+  let client: TestClient | undefined;
+  try {
+    await waitForListening(child, () => stderr);
+    const paired = spawnSync(process.execPath, [bin, "device", "pair", "Test laptop"], { env, encoding: "utf8" });
+    expect(paired.status).toBe(0);
+    const code = /^code: (\S+)$/m.exec(paired.stdout)?.[1];
+    if (code === undefined) throw new Error(`no pairing code\n${paired.stderr}`);
+    const key = newKey();
+    const response = await pairOver(port, code, key);
+    expect(response.status).toBe(200);
+    const connected = await TestClient.connect(port);
+    client = connected;
+    const hello = await connected.hello(deviceId(await response.json()), key, null);
+    expect(hello.ok).toBe(true);
+
+    const exited = childExit(child);
+    const closed = connected.closed;
+    const deadline = wait(STOP_DEADLINE_MS);
+    const started = performance.now();
+    child.kill("SIGTERM");
+    const winner = await Promise.race([
+      exited.then(() => "exit" as const),
+      deadline.promise.then(() => "timeout" as const),
+    ]);
+    deadline.cancel();
+    if (winner !== "exit") {
+      throw new Error(`daemon still running after ${String(STOP_DEADLINE_MS)} ms\n${stderr}`);
+    }
+    const outcome = await exited;
+    const closeCode = await closed;
+    expect(performance.now() - started).toBeLessThan(STOP_DEADLINE_MS);
+    expect(closeCode).toBe(CLOSE_GOING_AWAY);
+    expect(outcome.code).toBe(0);
+    expect(outcome.signal).toBeNull();
+
+    const log = await readFile(join(home, "logs", "daemon.log"), "utf8");
+    expect(log).toContain('"event":"stopping"');
+    expect(log).toContain('"event":"stopped"');
+    await expect(stat(join(home, "server.sock"))).rejects.toThrow();
+  } finally {
+    client?.close();
+    if (child.exitCode === null && child.signalCode === null) child.kill("SIGKILL");
+  }
+}, 30_000);
+
 function cliEnv(home: string): NodeJS.ProcessEnv {
   return {
     PATH: process.env.PATH ?? "",
@@ -110,6 +173,39 @@ async function waitForListening(child: ChildProcess, stderr: () => string): Prom
       setTimeout(resolve, 10);
     });
   }
+}
+
+function deviceId(value: unknown): string {
+  if (typeof value !== "object" || value === null || !("device" in value)) {
+    throw new Error("pair response has no device");
+  }
+  const device = value.device;
+  if (typeof device !== "string" || device.length === 0) throw new Error("pair response has no device");
+  return device;
+}
+
+function childExit(child: ChildProcess): Promise<{ code: number | null; signal: NodeJS.Signals | null }> {
+  if (child.exitCode !== null || child.signalCode !== null) {
+    return Promise.resolve({ code: child.exitCode, signal: child.signalCode });
+  }
+  return new Promise((resolve) => {
+    child.once("exit", (code, signal) => {
+      resolve({ code, signal });
+    });
+  });
+}
+
+function wait(ms: number): { promise: Promise<void>; cancel(): void } {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const promise = new Promise<void>((resolve) => {
+    timer = setTimeout(resolve, ms);
+  });
+  return {
+    promise,
+    cancel() {
+      if (timer !== undefined) clearTimeout(timer);
+    },
+  };
 }
 
 async function stop(child: ChildProcess): Promise<void> {
