@@ -2943,18 +2943,49 @@ html:lang(ko)
   min-width: 0;
 }
 
+/* Explicit typography shared by the textarea and group mention mirror so UA textarea
+   defaults (letter-spacing: normal, overflow-wrap: break-word) and font shorthand resets
+   never cause the two layers to disagree. */
+.composer-highlight,
+.composer-input {
+  box-sizing: border-box;
+  margin: 0;
+  padding: var(--space-1) var(--space-2);
+  border: 0;
+  font-family: var(--font-sans);
+  font-size: var(--text-base);
+  font-weight: var(--weight-regular);
+  font-style: normal;
+  font-stretch: normal;
+  font-kerning: normal;
+  font-variant-ligatures: none;
+  font-feature-settings: normal;
+  letter-spacing: var(--tracking-body);
+  word-spacing: normal;
+  line-height: var(--leading);
+  text-align: start;
+  text-indent: 0;
+  text-transform: none;
+  text-rendering: auto;
+  white-space: pre-wrap;
+  overflow-wrap: break-word;
+  word-break: normal;
+  tab-size: 4;
+}
+
+html:lang(ko) .composer-highlight,
+html:lang(ko) .composer-input {
+  letter-spacing: calc(var(--tracking-body) + var(--tracking-hangul-extra));
+}
+
 .composer-highlight {
   position: absolute;
-  z-index: 0;
+  z-index: 2;
   inset: 0;
   overflow: hidden;
   pointer-events: none;
-  padding: var(--space-1) var(--space-2);
+  background: transparent;
   color: var(--text-body);
-  font: inherit;
-  font-size: var(--text-base);
-  line-height: var(--leading);
-  white-space: pre-wrap;
 }
 
 .mention-ink {
@@ -2968,16 +2999,10 @@ html:lang(ko)
   flex: none;
   min-width: 0;
   max-height: var(--composer-max-height);
-  padding: var(--space-1) var(--space-2);
   overflow-y: auto;
-  border: 0;
   outline: none;
   background: transparent;
   color: var(--text-body);
-  font: inherit;
-  font-size: var(--text-base);
-  line-height: var(--leading);
-  white-space: pre-wrap;
   resize: none;
 }
 
@@ -3357,6 +3382,10 @@ html:lang(ko)
 }
 
 .child-composer .composer-input {
+  font-size: var(--text-md);
+}
+
+.child-composer .composer-highlight {
   font-size: var(--text-md);
 }
 
