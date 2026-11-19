@@ -233,7 +233,7 @@ describe("maru commands", () => {
       stdinText: CANARY,
     });
     expect(proposed.exitCode).toBe(1);
-    expect(proposed.stderr).toBe("maru: connect cards are not available yet\n");
+    expect(proposed.stderr).toBe("maru: maru connector propose runs inside a bot turn\n");
     expect(proposed.stdout).not.toContain(CANARY);
     expect(proposed.stderr).not.toContain(CANARY);
 

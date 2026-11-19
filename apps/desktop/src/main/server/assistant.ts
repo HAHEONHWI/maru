@@ -117,6 +117,8 @@ export function toMessage(
       return { ...base, role: 'system', text: row.text, attachments: [] }
     case 'card':
       return { ...base, role: 'assistant', text: row.text, attachments: [] }
+    case 'connect':
+      return null
   }
 }
 

@@ -13,6 +13,7 @@ import {
   type Params,
   type PermissionMode,
   type Schema,
+  type TeamMember,
 } from "@chaeyn/maru-protocol";
 import { appendEvent, withTransaction } from "../db/database.js";
 import { int, json, jsonOrNull, text, textOrNull, type Row } from "../db/rows.js";
@@ -44,14 +45,15 @@ export function listBots(db: DatabaseSync): { bots: Bot[]; conversations: Conver
     .prepare(`SELECT ${BOT_COLUMNS} FROM bots WHERE archived_at IS NULL ORDER BY created_at, id`)
     .all()
     .map((row) => toBot(row));
-  const conversations = db
+  const rows = db
     .prepare(
       `SELECT ${CONVERSATION_COLUMNS} FROM conversations
        WHERE bot_id IN (SELECT id FROM bots WHERE archived_at IS NULL)
        ORDER BY created_at, id`,
     )
-    .all()
-    .map((row) => toConversation(row));
+    .all();
+  const members = teamMembers(db);
+  const conversations = rows.map((row) => toConversation(row, members.get(text(row, "id"))));
   return { bots, conversations };
 }
 
@@ -63,7 +65,9 @@ export function readBot(db: DatabaseSync, id: string): Bot | null {
 
 export function readConversation(db: DatabaseSync, id: string): Conversation | null {
   const row = db.prepare(`SELECT ${CONVERSATION_COLUMNS} FROM conversations WHERE id = ?`).get(id);
-  return row === undefined ? null : toConversation(row);
+  if (row === undefined) return null;
+  const members = text(row, "kind") === "team" ? teamMembers(db, id).get(id) : undefined;
+  return toConversation(row, members);
 }
 
 /**
@@ -130,10 +134,27 @@ export function deleteBot(db: DatabaseSync, id: string, now: string, key?: strin
   withTransaction(db, () => {
     const existing = db.prepare("SELECT id FROM bots WHERE id = ? AND archived_at IS NULL").get(id);
     if (existing === undefined) throw new MethodError("not_found", `no bot ${id}`);
-    const conversations = db
+    const owned = db
       .prepare("SELECT id FROM conversations WHERE bot_id = ?")
       .all(id)
       .map((row) => text(row, "id"));
+    db.prepare("UPDATE messages SET author_bot_id = NULL WHERE author_bot_id = ?").run(id);
+    db.prepare("DELETE FROM team_members WHERE bot_id = ?").run(id);
+    const depleted = db
+      .prepare(
+        `SELECT conversations.id AS id
+         FROM conversations
+         LEFT JOIN team_members ON team_members.conversation_id = conversations.id
+         WHERE conversations.kind = 'team' AND conversations.bot_id != ?
+         GROUP BY conversations.id
+         HAVING count(team_members.bot_id) < 2`,
+      )
+      .all(id)
+      .map((row) => text(row, "id"));
+    const conversations = [...owned];
+    for (const conversationId of depleted) {
+      if (!conversations.includes(conversationId)) conversations.push(conversationId);
+    }
     if (conversations.length > 0) {
       const marks = conversations.map(() => "?").join(", ");
       db.prepare(`UPDATE messages SET replaced_by = NULL WHERE conversation_id IN (${marks})`).run(...conversations);
@@ -144,14 +165,11 @@ export function deleteBot(db: DatabaseSync, id: string, now: string, key?: strin
         ...conversations,
       );
       db.prepare(`DELETE FROM messages WHERE conversation_id IN (${marks})`).run(...conversations);
-    }
-    db.prepare("UPDATE messages SET author_bot_id = NULL WHERE author_bot_id = ?").run(id);
-    if (conversations.length > 0) {
-      const marks = conversations.map(() => "?").join(", ");
       db.prepare(`DELETE FROM turns WHERE conversation_id IN (${marks})`).run(...conversations);
       db.prepare(`DELETE FROM approvals WHERE conversation_id IN (${marks}) OR bot_id = ?`).run(...conversations, id);
       db.prepare(`UPDATE media SET conversation_id = NULL WHERE conversation_id IN (${marks})`).run(...conversations);
-      db.prepare("DELETE FROM conversations WHERE bot_id = ?").run(id);
+      db.prepare(`DELETE FROM team_members WHERE conversation_id IN (${marks})`).run(...conversations);
+      db.prepare(`DELETE FROM conversations WHERE id IN (${marks})`).run(...conversations);
     }
     db.prepare("DELETE FROM approvals WHERE bot_id = ?").run(id);
     db.prepare("DELETE FROM routines WHERE bot_id = ?").run(id);
@@ -282,13 +300,36 @@ function toBot(row: Row): Bot {
   };
 }
 
-function toConversation(row: Row): Conversation {
+const TEAM_MEMBER_SQL = `SELECT team_members.conversation_id AS conversation_id, team_members.bot_id AS bot_id, team_members.role AS role
+  FROM team_members
+  JOIN bots ON bots.id = team_members.bot_id
+  WHERE bots.archived_at IS NULL`;
+
+function teamMembers(db: DatabaseSync, conversationId?: string): Map<string, TeamMember[]> {
+  const byRole = "CASE team_members.role WHEN 'leader' THEN 0 ELSE 1 END, team_members.bot_id";
+  const rows =
+    conversationId === undefined
+      ? db.prepare(`${TEAM_MEMBER_SQL} ORDER BY team_members.conversation_id, ${byRole}`).all()
+      : db.prepare(`${TEAM_MEMBER_SQL} AND team_members.conversation_id = ? ORDER BY ${byRole}`).all(conversationId);
+  const members = new Map<string, TeamMember[]>();
+  for (const row of rows) {
+    const id = text(row, "conversation_id");
+    const role = text(row, "role");
+    if (role !== "leader" && role !== "member") throw new Error(`unknown team role ${role}`);
+    const list = members.get(id) ?? [];
+    list.push({ bot: text(row, "bot_id"), role });
+    members.set(id, list);
+  }
+  return members;
+}
+
+function toConversation(row: Row, members: readonly TeamMember[] | undefined): Conversation {
   const kind = text(row, "kind");
-  if (kind !== "main" && kind !== "briefing" && kind !== "group" && kind !== "worker") {
+  if (kind !== "main" && kind !== "briefing" && kind !== "team" && kind !== "worker") {
     throw new Error(`unknown conversation kind ${kind}`);
   }
   const model = jsonOrNull(row, "model_override");
-  return {
+  const conversation: Conversation = {
     id: text(row, "id"),
     bot: text(row, "bot_id"),
     kind,
@@ -302,6 +343,8 @@ function toConversation(row: Row): Conversation {
     lastAt: textOrNull(row, "last_at"),
     preview: previewOf(textOrNull(row, "preview")),
   };
+  if (kind !== "team") return conversation;
+  return { ...conversation, members: members ?? [] };
 }
 
 function previewOf(value: string | null): string | null {

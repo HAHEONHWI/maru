@@ -226,6 +226,7 @@ function textChars(row: StoredMessage): number {
     case "assistant":
     case "event":
     case "card":
+    case "connect":
       return message.text.length;
     case "step":
       return message.summary.length + (row.step?.narration?.length ?? 0) + (row.step?.result?.length ?? 0);

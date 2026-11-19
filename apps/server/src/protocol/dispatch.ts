@@ -5,10 +5,12 @@ import { createBot, deleteBot, deletedWithKey, listBots, readBot, updateBot, upd
 import { createRoutine, deleteRoutine, listRoutinesFor, updateRoutine } from "../routines/routines.js";
 import { deleteBotFile, listBotFiles, provisionBotFolder, readBotFile, removeBotFolder, writeBotFile } from "../bots/files.js";
 import { readProfile, writeProfile } from "../bots/profile.js";
+import { proposeConnectCard, resolveConnectCards } from "../connectors/card.js";
 import {
   addConnection,
   addConnector,
   listConnectors,
+  readConnector,
   removeConnection,
   removeConnector,
   testConnection,
@@ -20,11 +22,19 @@ import { gateBot, noteBotChange } from "../approvals/gate.js";
 import { listApprovals, resolveApproval } from "../approvals/store.js";
 import { postConversation } from "../approvals/post.js";
 import { readConversationPage } from "../conversations/messages.js";
+import { createTeam, deleteTeam, updateTeam } from "../conversations/teams.js";
 import { reactToMessage } from "../conversations/reactions.js";
 import { markRead } from "../conversations/read.js";
 import { displayCode, type PairingCodes } from "../devices/pairing.js";
 import { listDevices, revokeDevice } from "../devices/devices.js";
-import { editConversation, retryConversation, sendConversation, stopConversation, type ProviderSource } from "../loop/engine.js";
+import {
+  editConversation,
+  retryConversation,
+  sendConversation,
+  startTurn,
+  stopConversation,
+  type ProviderSource,
+} from "../loop/engine.js";
 import { noteAccountAdded, refreshModels } from "../models/refresh.js";
 import { listModelAccounts } from "../models/store.js";
 import { Cancelled, safeMessage, type FetchLike } from "../providers/index.js";
@@ -135,6 +145,12 @@ const HANDLERS: { readonly [M in MethodName]?: Handler<M> } = {
   "conversation.edit": (services, _caller, params) => editConversation(services, params),
   "conversation.settings": ({ db, now }, _caller, params) => updateConversationSettings(db, params, now().toISOString()),
   "conversation.markRead": ({ db }, _caller, params) => markRead(db, params),
+  "team.create": ({ db, now }, _caller, params) => createTeam(db, params, now().toISOString()),
+  "team.update": ({ db, now }, _caller, params) => updateTeam(db, params, now().toISOString()),
+  "team.delete": ({ db }, _caller, params) => {
+    deleteTeam(db, params);
+    return {};
+  },
   "message.react": ({ db, now }, caller, params) => reactToMessage(db, caller, params, now().toISOString()),
   "routine.list": ({ db }, caller, params) => listRoutinesFor(db, caller, params.bot),
   "routine.create": ({ db, now }, caller, params) => createRoutine(db, caller, params, now()),
@@ -159,8 +175,28 @@ const HANDLERS: { readonly [M in MethodName]?: Handler<M> } = {
   "connector.update": ({ db, mcp, now }, _caller, params) => updateConnector(db, params, now().toISOString(), mcp),
   "connector.remove": ({ db, secrets, mcp, now }, _caller, params) =>
     removeConnector(db, secrets, params.id, now().toISOString(), mcp),
-  "connection.add": ({ db, secrets, now }, _caller, params) =>
-    addConnection(db, secrets, params, now().toISOString()),
+  "connector.propose": ({ db, now }, caller, params) => {
+    if (caller.kind !== "bot") throw new MethodError("forbidden", "connector.propose runs inside a bot turn");
+    return proposeConnectCard(db, caller, params.connector, params.label ?? null, now().toISOString());
+  },
+  "connection.add": async (services, _caller, params) => {
+    const now = services.now().toISOString();
+    const added = await addConnection(services.db, services.secrets, params, now);
+    const plugin = readConnector(services.db, added.connector)?.plugin ?? null;
+    const continuations = resolveConnectCards(
+      services.db,
+      { id: added.id, connector: added.connector, label: added.label, plugin },
+      now,
+    );
+    for (const continuation of continuations) {
+      startTurn(services, {
+        conversationId: continuation.conversationId,
+        trigger: "connect",
+        prompt: continuation.prompt,
+      });
+    }
+    return added;
+  },
   "connection.update": ({ db, now }, _caller, params) => updateConnection(db, params, now().toISOString()),
   "connection.remove": ({ db, secrets, mcp, now }, _caller, params) =>
     removeConnection(db, secrets, params.id, now().toISOString(), mcp),

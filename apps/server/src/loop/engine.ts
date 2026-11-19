@@ -16,6 +16,8 @@ import {
   type StepData,
 } from "../conversations/messages.js";
 import { userReactionLines } from "../conversations/reactions.js";
+import { namedMembers, teamRoster } from "../conversations/teams.js";
+import { flushRoutineConnectCards, writeConnectCard, type ConnectIntent } from "../connectors/card.js";
 import { appendEvent, newestSeq, withTransaction } from "../db/database.js";
 import { int, text, textOrNull, type Row } from "../db/rows.js";
 import { attachMedia } from "../media/attach.js";
@@ -88,6 +90,7 @@ export interface ToolOutcome {
   readonly summary: string;
   /** Sent back to the model as the tool result. */
   readonly text: string;
+  readonly connect?: ConnectIntent;
 }
 
 /**
@@ -194,43 +197,77 @@ const KEY_LIMIT = 256;
  */
 export function sendConversation(host: LoopHost, params: Params<"conversation.send">): Result<"conversation.send"> {
   const created = withTransaction(host.db, () => {
+    const conversation = requireConversation(host.db, params.conversation);
+    const destinations = sendDestinations(host.db, params.conversation, conversation.kind, params.text);
     const existing = host.db.prepare("SELECT conversation_id, turn_id FROM messages WHERE id = ?").get(params.id);
     if (existing !== undefined) {
-      if (text(existing, "conversation_id") !== params.conversation) {
+      const first = destinations[0];
+      if (first === undefined || text(existing, "conversation_id") !== first) {
         throw new MethodError("conflict", "that message id belongs to another conversation");
       }
       const turnId = textOrNull(existing, "turn_id");
       if (turnId === null) throw new MethodError("conflict", "this message has no turn");
-      return { messageId: params.id, turnId, launch: false, interrupted: [] };
+      return { messageId: params.id, turnId, launches: [] as string[], interrupted: [] as string[] };
     }
-    requireConversation(host.db, params.conversation);
-    if (params.replyTo !== undefined) requireReplyTarget(host.db, params.conversation, params.replyTo);
-    const interrupted = params.interrupt === true ? interruptActive(host, params.conversation) : [];
-    const turnId = randomUUID();
-    const queued = hasActiveWorkTurn(host.db, params.conversation);
-    insertTurn(host, turnId, params.conversation, "user", queued, null, null);
-    insertMessage(host.db, {
-      id: params.id,
-      conversationId: params.conversation,
-      kind: "user",
-      authorBotId: null,
-      turnId,
-      text: params.text,
-      data: {
-        attachments: bindAttachments(host.db, params.conversation, params.attachments ?? []),
-        ...(params.replyTo === undefined ? {} : { replyTo: params.replyTo }),
-      },
-      createdAt: nowIso(host),
-      unread: false,
-    });
-    appendEvent(host.db, { type: "message", ref: params.id, createdAt: nowIso(host) });
-    appendEvent(host.db, { type: "turn", ref: turnId, createdAt: nowIso(host) });
-    return { messageId: params.id, turnId, launch: !queued, interrupted };
+    const interrupted: string[] = [];
+    const launches: string[] = [];
+    let first: { messageId: string; turnId: string } | undefined;
+    for (const [index, conversationId] of destinations.entries()) {
+      const stored = storeUserSend(host, params, conversationId, index === 0 ? params.id : randomUUID());
+      interrupted.push(...stored.interrupted);
+      launches.push(...stored.launches);
+      if (first === undefined) first = { messageId: stored.messageId, turnId: stored.turnId };
+    }
+    if (first === undefined) throw new MethodError("not_found", "no conversation for the named bot");
+    return { messageId: first.messageId, turnId: first.turnId, launches, interrupted };
   });
   for (const id of created.interrupted) controllerFor(host.db, id)?.abort();
   host.hub.flush();
-  if (created.launch) launch(host, created.turnId);
+  for (const turnId of created.launches) launch(host, turnId);
   return { message: created.messageId, turn: created.turnId };
+}
+
+function storeUserSend(
+  host: LoopHost,
+  params: Params<"conversation.send">,
+  conversationId: string,
+  messageId: string,
+): { messageId: string; turnId: string; launches: string[]; interrupted: string[] } {
+  if (params.replyTo !== undefined) requireReplyTarget(host.db, conversationId, params.replyTo);
+  const interrupted = params.interrupt === true ? interruptActive(host, conversationId) : [];
+  const turnId = randomUUID();
+  const queued = hasActiveWorkTurn(host.db, conversationId);
+  insertTurn(host, turnId, conversationId, "user", queued, null, null);
+  insertMessage(host.db, {
+    id: messageId,
+    conversationId,
+    kind: "user",
+    authorBotId: null,
+    turnId,
+    text: params.text,
+    data: {
+      attachments: bindAttachments(host.db, conversationId, params.attachments ?? []),
+      ...(params.replyTo === undefined ? {} : { replyTo: params.replyTo }),
+    },
+    createdAt: nowIso(host),
+    unread: false,
+  });
+  appendEvent(host.db, { type: "message", ref: messageId, createdAt: nowIso(host) });
+  appendEvent(host.db, { type: "turn", ref: turnId, createdAt: nowIso(host) });
+  return { messageId, turnId, launches: queued ? [] : [turnId], interrupted };
+}
+
+function sendDestinations(db: DatabaseSync, conversationId: string, kind: string, body: string): string[] {
+  if (kind !== "team") return [conversationId];
+  const named = namedMembers(body, teamRoster(db, conversationId));
+  if (named.length === 0) return [conversationId];
+  return named.map((botId) => mainConversation(db, botId));
+}
+
+function mainConversation(db: DatabaseSync, botId: string): string {
+  const row = db.prepare("SELECT id FROM conversations WHERE bot_id = ? AND kind = 'main'").get(botId);
+  if (row === undefined) throw new MethodError("not_found", `no conversation for ${botId}`);
+  return text(row, "id");
 }
 
 /**
@@ -269,11 +306,14 @@ export function startTurn(
   host: LoopHost,
   input: {
     readonly conversationId: string;
-    readonly trigger: "worker" | "bot" | "routine" | "retry";
+    readonly trigger: "worker" | "bot" | "routine" | "retry" | "connect";
     readonly routineId?: string;
     readonly prompt?: string;
   },
 ): { readonly turn: string } {
+  if (input.trigger === "connect" && (input.prompt === undefined || input.prompt.length === 0)) {
+    throw new MethodError("invalid_params", "a connect turn needs a prompt");
+  }
   if (input.trigger === "routine") {
     if (input.prompt === undefined || input.prompt.length === 0) {
       throw new MethodError("invalid_params", "a routine turn needs a prompt");
@@ -750,15 +790,39 @@ async function runTools(
       executeTool,
     );
     if (isAborted(signal)) throw new Cancelled();
+    const connect = outcome.connect;
+    const extra =
+      connect !== undefined && active.trigger === "routine"
+        ? { ...(step.data.extra ?? {}), connect }
+        : step.data.extra;
     const next: StepData = {
       ...step.data,
       status: outcome.status,
       summary: clipText(redactStoredText(outcome.summary)),
       result: clipText(redactStoredText(outcome.text)),
+      ...(extra === undefined ? {} : { extra }),
     };
     withTransaction(host.db, () => {
       updateStep(host.db, step.id, next);
       appendEvent(host.db, { type: "message", ref: step.id, createdAt: nowIso(host) });
+      if (connect !== undefined && active.trigger !== "routine") {
+        writeConnectCard(
+          host.db,
+          {
+            conversationId: active.conversationId,
+            turnId: active.id,
+            botId: active.botId,
+            plugin: connect.plugin,
+            connector: connect.connector,
+            label: connect.label,
+            connectionId: connect.connectionId,
+            reason: connect.reason,
+            title: connect.title,
+            source: "call",
+          },
+          nowIso(host),
+        );
+      }
     });
     host.hub.flush();
   }
@@ -874,6 +938,7 @@ function writeEndRow(
     });
     appendEvent(db, { type: "message", ref: messageId, createdAt: now });
     writeTurnNotice(db, conversationId, stored.id, now);
+    flushRoutineConnectCards(db, { conversationId, turnId, botId, now });
     return;
   }
   if (options.state === "done") {
@@ -914,6 +979,7 @@ function writeEndRow(
     });
     appendEvent(db, { type: "message", ref: messageId, createdAt: now });
     writeTurnNotice(db, conversationId, stored.id, now);
+    flushRoutineConnectCards(db, { conversationId, turnId, botId, now });
     return;
   }
   if (kept !== null) {
@@ -953,6 +1019,7 @@ function writeEndRow(
   });
   appendEvent(db, { type: "message", ref: messageId, createdAt: now });
   if (options.state === "error") writeTurnNotice(db, conversationId, stored.id, now);
+  if (trigger === "routine") flushRoutineConnectCards(db, { conversationId, turnId, botId, now });
 }
 
 function failOpenSteps(db: DatabaseSync, turnId: string, reason: string, now: string): void {
@@ -1273,7 +1340,16 @@ function plainFailure(error: unknown): FailureClass {
 }
 
 function triggerFrom(value: string): TurnTrigger {
-  if (value === "user" || value === "worker" || value === "bot" || value === "routine" || value === "retry") return value;
+  if (
+    value === "user" ||
+    value === "worker" ||
+    value === "bot" ||
+    value === "routine" ||
+    value === "retry" ||
+    value === "connect"
+  ) {
+    return value;
+  }
   throw new Error(`unknown turn trigger ${value}`);
 }
 

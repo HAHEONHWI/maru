@@ -165,6 +165,23 @@ export const METHODS = {
     params: object({ conversation: id, seq }),
     result: object({ readSeq: seq, unread: count }),
   },
+  "team.create": {
+    params: object({
+      id,
+      title: label,
+      coordinator: id,
+      members: array(id, { min: 1, max: 6 }),
+    }),
+    result: conversation,
+  },
+  "team.update": {
+    params: object({ id, key }, { title: label, coordinator: id, members: array(id, { min: 1, max: 6 }) }),
+    result: conversation,
+  },
+  "team.delete": {
+    params: object({ id, key }),
+    result: empty,
+  },
   "message.react": {
     params: object({ message: id, emoji, key }, { remove: boolean }),
     result: empty,
@@ -307,6 +324,10 @@ export const METHODS = {
   "connector.remove": {
     params: object({ id: slug, key }),
     result: empty,
+  },
+  "connector.propose": {
+    params: object({ connector: slug }, { label: slug }),
+    result: message,
   },
   "connection.add": {
     params: object({ id, connector: slug, label: slug }, { fields: settingValues }),

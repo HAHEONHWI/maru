@@ -12,6 +12,7 @@ import { CONVERSATION_USAGE, parseConversationArgs, runConversation, type Conver
 import { parsePluginArgs, PLUGIN_USAGE, runPlugin, type PluginArgs } from "./plugin.js";
 import { fetchStatus, formatStatus } from "./client.js";
 import { DEVICE_USAGE, parseDeviceArgs, runDevice, type DeviceArgs } from "./device.js";
+import { parseTeamArgs, runTeam, TEAM_USAGE, type TeamArgs } from "./team.js";
 import { MODEL_USAGE, parseModelArgs, runModel, type ModelArgs } from "./model.js";
 import { PROFILE_USAGE, parseProfileArgs, runProfile, type ProfileArgs } from "./profile.js";
 import { parseReactArgs, REACT_USAGE, runReact, type ReactArgs } from "./react.js";
@@ -37,6 +38,7 @@ export const COMMANDS = {
   status: "client",
   doctor: "client",
   device: "client",
+  team: "client",
   account: "client",
   connector: "client",
   plugin: "client",
@@ -69,7 +71,7 @@ commands:
   backup <file>                        copy the data directory to a file
   restore <file>                       replace the data directory from a file
   import openclaw [--from <dir>] [--dry-run]   read an OpenClaw state directory
-${ACCOUNT_USAGE}${CONNECTOR_USAGE}${PLUGIN_USAGE}${MODEL_USAGE}${DEVICE_USAGE}${SEND_USAGE}${REACT_USAGE}${ROUTINE_USAGE}${SETTINGS_USAGE}${BOT_USAGE}${PROFILE_USAGE}${SKILL_USAGE}${APPROVAL_USAGE}${CONVERSATION_USAGE}
+${ACCOUNT_USAGE}${CONNECTOR_USAGE}${PLUGIN_USAGE}${MODEL_USAGE}${DEVICE_USAGE}${TEAM_USAGE}${SEND_USAGE}${REACT_USAGE}${ROUTINE_USAGE}${SETTINGS_USAGE}${BOT_USAGE}${PROFILE_USAGE}${SKILL_USAGE}${APPROVAL_USAGE}${CONVERSATION_USAGE}
 The data directory is ~/.maru, or MARU_HOME when that is set.
 The daemon listens on loopback only: 127.0.0.1, or ::1.
 A joined device stores no secrets: maru unlock and maru account add run on the primary.
@@ -121,6 +123,7 @@ type Parsed =
   | { readonly command: "status" }
   | { readonly command: "doctor" }
   | { readonly command: "device"; readonly device: DeviceArgs }
+  | { readonly command: "team"; readonly team: TeamArgs }
   | { readonly command: "account"; readonly account: AccountArgs }
   | { readonly command: "connector"; readonly connector: ConnectorArgs }
   | { readonly command: "plugin"; readonly plugin: PluginArgs }
@@ -148,6 +151,7 @@ export function parseArgs(argv: readonly string[]): Parsed {
   }
   if (!isCommand(command)) throw new UsageError(`unknown command ${command}`);
   if (command === "device") return { command, device: parseDeviceArgs(argv.slice(1)) };
+  if (command === "team") return { command, team: parseTeamArgs(argv.slice(1)) };
   if (command === "account") return { command, account: parseAccountArgs(argv.slice(1)) };
   if (command === "connector") return { command, connector: parseConnectorArgs(argv.slice(1)) };
   if (command === "plugin") return { command, plugin: parsePluginArgs(argv.slice(1)) };
@@ -199,6 +203,9 @@ export async function run(argv: readonly string[], options: RunOptions = {}): Pr
     if (parsed.command === "doctor") return await doctorCommand(dataDir);
     if (parsed.command === "device") {
       return { exitCode: 0, stdout: await runDevice(parsed.device, dataPaths(dataDir).socketPath, env), stderr: "" };
+    }
+    if (parsed.command === "team") {
+      return { exitCode: 0, stdout: await runTeam(parsed.team, dataPaths(dataDir).socketPath, env), stderr: "" };
     }
     if (parsed.command === "account") {
       return await runAccount(parsed.account, dataPaths(dataDir).socketPath, { ...options, env });
