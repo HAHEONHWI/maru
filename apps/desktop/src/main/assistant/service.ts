@@ -151,6 +151,7 @@ import {
   parseSessions,
   readRunId,
   toConnection,
+  type AgentProfile,
 } from './parse'
 import {
   changedSubagents,
@@ -276,6 +277,35 @@ const HISTORY_LIMIT = 200
 const SUBAGENT_LIMIT = 50
 /** A catalog refresh can probe every provider, which outlasts the default 30 s request timeout. */
 const MODELS_LIST_TIMEOUT_MS = 90_000
+/**
+ * `config.changed` can arrive in a burst (a CLI add, then identity files). One
+ * `agents.list` after the burst is enough.
+ */
+export const AGENT_ROSTER_DEBOUNCE_MS = 400
+/** While connected, re-read the roster even if a config event was missed. */
+export const AGENT_ROSTER_INTERVAL_MS = 3 * 60 * 1000
+
+function sameAgentRoster(
+  current: ReadonlyMap<string, AgentProfile>,
+  next: readonly AgentProfile[],
+): boolean {
+  if (current.size !== next.length) return false
+  let index = 0
+  for (const profile of current.values()) {
+    const agent = next[index++]
+    if (
+      !agent ||
+      agent.id !== profile.id ||
+      agent.name !== profile.name ||
+      agent.emoji !== profile.emoji ||
+      agent.title !== profile.title ||
+      agent.isDefault !== profile.isDefault
+    ) {
+      return false
+    }
+  }
+  return true
+}
 
 function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error)
@@ -345,6 +375,29 @@ export function createAssistantService(deps: AssistantServiceDeps): AssistantSer
   let pendingUpgrade: ScopeUpgrade | null = null
   let stopMemoryCleanup: (() => void) | null = null
   const localTitles = new Map<string, string>()
+  let cancelRosterDebounce: (() => void) | null = null
+  let cancelRosterInterval: (() => void) | null = null
+  let rosterRefresh: Promise<void> | null = null
+  let rosterRefreshAgain = false
+  /** Serializes roster reads so a refresh cannot overwrite a newer full index. */
+  let rosterChain: Promise<unknown> = Promise.resolve()
+
+  const enqueueRoster = <T>(task: () => Promise<T>): Promise<T> => {
+    const run = rosterChain.then(task, task)
+    rosterChain = run.then(
+      () => undefined,
+      () => undefined,
+    )
+    return run
+  }
+
+  const stopRosterWatch = () => {
+    cancelRosterDebounce?.()
+    cancelRosterDebounce = null
+    cancelRosterInterval?.()
+    cancelRosterInterval = null
+    rosterRefreshAgain = false
+  }
 
   const ensureMemoryCleanupScheduler = () => {
     stopMemoryCleanup?.()
@@ -514,27 +567,93 @@ export function createAssistantService(deps: AssistantServiceDeps): AssistantSer
     return routines
   }
 
-  const loadIndex = async (gateway: GatewayBridge) => {
-    const [agents, sessions, routines] = await Promise.all([
-      gateway.request('agents.list', {}),
-      gateway.request('sessions.list', {
-        includeLastMessage: true,
-        includeDerivedTitles: true,
-        excludeSubagents: true,
-        limit: SESSION_LIMIT,
-      }),
-      gateway.request('cron.list', { includeDisabled: true }),
-    ])
-    dispatch({
-      type: 'index-loaded',
-      agents: parseAgents(agents).map((agent) => {
-        const fallbackTitle = localTitles.get(agent.id)
-        return !agent.title && fallbackTitle ? { ...agent, title: fallbackTitle } : agent
-      }),
-      sessions: parseSessions(sessions),
-      routines: parseRoutines(routines),
-      at: deps.clock.now(),
+  const titledAgents = (agents: AgentProfile[]): AgentProfile[] =>
+    agents.map((agent) => {
+      const fallbackTitle = localTitles.get(agent.id)
+      return !agent.title && fallbackTitle ? { ...agent, title: fallbackTitle } : agent
     })
+
+  const loadIndex = (gateway: GatewayBridge) =>
+    enqueueRoster(async () => {
+      if (live !== gateway) return
+      const [agents, sessions, routines] = await Promise.all([
+        gateway.request('agents.list', {}),
+        gateway.request('sessions.list', {
+          includeLastMessage: true,
+          includeDerivedTitles: true,
+          excludeSubagents: true,
+          limit: SESSION_LIMIT,
+        }),
+        gateway.request('cron.list', { includeDisabled: true }),
+      ])
+      if (live !== gateway) return
+      dispatch({
+        type: 'index-loaded',
+        agents: titledAgents(parseAgents(agents)),
+        sessions: parseSessions(sessions),
+        routines: parseRoutines(routines),
+        at: deps.clock.now(),
+      })
+    })
+
+  /**
+   * Re-reads `agents.list` and pushes the sidebar only when the roster changed.
+   * One read at a time; a change that arrives mid-read schedules a single follow-up.
+   */
+  const refreshAgents = (gateway: GatewayBridge): Promise<void> => {
+    if (closed || live !== gateway) return Promise.resolve()
+    if (rosterRefresh) {
+      rosterRefreshAgain = true
+      return rosterRefresh
+    }
+    const run = enqueueRoster(async () => {
+      try {
+        if (closed || live !== gateway) return
+        rosterRefreshAgain = false
+        const agents = titledAgents(parseAgents(await gateway.request('agents.list', {})))
+        if (closed || live !== gateway) return
+        if (sameAgentRoster(state.agents, agents)) return
+        for (const id of [...localTitles.keys()]) {
+          if (!agents.some((agent) => agent.id === id)) localTitles.delete(id)
+        }
+        dispatch({ type: 'agents-loaded', agents })
+      } catch (error) {
+        log(`agents.list refresh failed: ${errorMessage(error)}`)
+      } finally {
+        rosterRefresh = null
+        if (rosterRefreshAgain && !closed && live === gateway) {
+          rosterRefreshAgain = false
+          void refreshAgents(gateway)
+        }
+      }
+    })
+    rosterRefresh = run
+    return run
+  }
+
+  const scheduleRosterRefresh = (gateway: GatewayBridge) => {
+    if (closed || live !== gateway) return
+    cancelRosterDebounce?.()
+    cancelRosterDebounce = deps.clock.setTimeout(() => {
+      cancelRosterDebounce = null
+      if (!closed && live === gateway) void refreshAgents(gateway)
+    }, AGENT_ROSTER_DEBOUNCE_MS)
+  }
+
+  const refreshRosterNow = (gateway: GatewayBridge) => {
+    cancelRosterDebounce?.()
+    cancelRosterDebounce = null
+    void refreshAgents(gateway)
+  }
+
+  const armRosterInterval = (gateway: GatewayBridge) => {
+    cancelRosterInterval?.()
+    cancelRosterInterval = deps.clock.setTimeout(() => {
+      cancelRosterInterval = null
+      if (closed || live !== gateway) return
+      refreshRosterNow(gateway)
+      armRosterInterval(gateway)
+    }, AGENT_ROSTER_INTERVAL_MS)
   }
 
   const resolveRoutineSession = async (
@@ -622,6 +741,10 @@ export function createAssistantService(deps: AssistantServiceDeps): AssistantSer
 
   const onFrame = (frame: EventFrame) => {
     switch (frame.event) {
+      // A saved config write (CLI `agents add`, another client). The payload has no roster.
+      case 'config.changed':
+        if (live) scheduleRosterRefresh(live)
+        return
       case 'sessions.changed': {
         const change = parseSessionChange(frame.payload)
         if (!change) return
@@ -811,6 +934,7 @@ export function createAssistantService(deps: AssistantServiceDeps): AssistantSer
   const dropBridge = () => {
     stopMemoryCleanup?.()
     stopMemoryCleanup = null
+    stopRosterWatch()
     const stale = bridge
     bridge = null
     live = null
@@ -885,11 +1009,13 @@ export function createAssistantService(deps: AssistantServiceDeps): AssistantSer
         scheduleUpgradeRetry()
       }
       ensureMemoryCleanupScheduler()
+      armRosterInterval(gateway)
       void sync(gateway, connections++ === 0)
       return
     }
     stopMemoryCleanup?.()
     stopMemoryCleanup = null
+    stopRosterWatch()
     live = null
     scopes = []
     if (status.kind === 'paused' || status.kind === 'pairing-required') retryLater()
@@ -961,6 +1087,7 @@ export function createAssistantService(deps: AssistantServiceDeps): AssistantSer
     },
     windowFocused() {
       if (openKey && beingRead(openKey)) void markRead(openKey)
+      if (live) refreshRosterNow(live)
     },
     async readSession(sessionKey) {
       const gateway = live
@@ -1485,6 +1612,7 @@ export function createAssistantService(deps: AssistantServiceDeps): AssistantSer
       closed = true
       cancelRetry?.()
       clearUpgradeTimer()
+      stopRosterWatch()
       const gateway = bridge
       bridge = null
       live = null

@@ -143,6 +143,19 @@ describe('applyPush', () => {
     })
   })
 
+  it('moves to the default bot when the open bot disappears from the roster', () => {
+    const open = reduce({ type: 'index', index }, { type: 'select-agent', agentId: 'research' })
+    expect(open.view).toMatchObject({ kind: 'agent', agentId: 'research' })
+    const withoutResearch: AssistantIndex = {
+      ...index,
+      agents: index.agents.filter((row) => row.id !== 'research'),
+      sessions: index.sessions.filter((row) => row.agentId !== 'research'),
+    }
+    const next = applyPush(open, { type: 'index', index: withoutResearch })
+    expect(next.view).toMatchObject({ kind: 'agent', agentId: 'chief' })
+    expect(selectAgents(next).map((row) => row.id)).not.toContain('research')
+  })
+
   it('shows the streamed draft while a run is active and the final message in its place', () => {
     const key = 'agent:chief:main'
     const streaming = reduce(
