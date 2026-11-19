@@ -327,7 +327,10 @@ export function isMethodName(value: unknown): value is MethodName {
 }
 
 /** `POST /pair`: a one-time code from `device.add` and the device's Ed25519 public key. */
-export const pairRequest = object({ code: string({ min: 6, max: 64 }), publicKey: base64url, name: label });
+export const pairRequest = object(
+  { code: string({ min: 6, max: 64 }), publicKey: base64url, name: label },
+  { kind: oneOf(["joined", "client"]) },
+);
 export type PairRequest = Infer<typeof pairRequest>;
 
 export const pairResponse = object({ device: id });
