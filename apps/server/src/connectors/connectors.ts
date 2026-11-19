@@ -351,7 +351,7 @@ export async function testConnection(
   if (connector === null) throw new Error(`connection ${id} has no connector`);
   if (connector.auth === "oauth" || connector.auth === "local") refuseLaterAuth(connector.auth);
   if (!connector.enabled || current.state === "disabled") {
-    return { outcome: "failed", error: stateSentence("disabled") };
+    return { outcome: "failed", error: connectionStateMessage("disabled") };
   }
   const material = await loadMaterial(secrets, connector, current);
   if (mcp.deferred?.(id) === true) {
@@ -381,7 +381,7 @@ export async function testConnection(
   if (!accepted.ok) return finishFailure(db, id, now, material.secrets, "failed", accepted.error);
   const stored = applyConnection(db, id, now, { signal: "listed", tools: accepted.tools });
   if (stored === null) throw new MethodError("not_found", `no connection ${id}`);
-  if (stored.state !== "connected") return { outcome: "failed", error: stateSentence(stored.state) };
+  if (stored.state !== "connected") return { outcome: "failed", error: connectionStateMessage(stored.state) };
   return { outcome: "ok", tools: stored.tools.length };
 }
 
@@ -713,14 +713,14 @@ function finishCall(
   const message = clip(redact(error, secrets));
   const stored = applyConnection(db, id, now, { signal, message });
   const state = stored?.state ?? "error";
-  return { ok: false, state, message: stateSentence(state) };
+  return { ok: false, state, message: connectionStateMessage(state) };
 }
 
 function refused(state: ConnectionState): CallConnectionResult {
-  return { ok: false, state, message: stateSentence(state) };
+  return { ok: false, state, message: connectionStateMessage(state) };
 }
 
-function stateSentence(state: ConnectionState): string {
+export function connectionStateMessage(state: ConnectionState): string {
   return `The connection is ${state}. Report that state to the user. Do not work around it.`;
 }
 

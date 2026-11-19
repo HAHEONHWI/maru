@@ -38,6 +38,7 @@ import { MODEL_TOOLS } from "../tools/catalog.js";
 import { redactStoredText } from "../tools/redact.js";
 import { compactTurn, type CompactRequest } from "./compact.js";
 import { composeSystem, contextFor } from "./context.js";
+import { connectionLines } from "../tools/connector.js";
 import {
   chainFor,
   delay,
@@ -1087,7 +1088,7 @@ function readStep(row: Row): StepData | null {
 
 function systemFor(host: LoopHost, botId: string): string | undefined {
   if (host.dataDir === undefined) return undefined;
-  const text = composeSystem(readTurnSources(host.dataDir, botId));
+  const text = composeSystem({ ...readTurnSources(host.dataDir, botId), connections: connectionLines(host.db) });
   return text.length === 0 ? undefined : text;
 }
 

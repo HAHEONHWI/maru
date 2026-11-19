@@ -236,7 +236,7 @@ async function openListeners(options: ServeOptions, paths: DataPaths, host: stri
   try {
     migrate(db);
     interruptRunningTurns(db, services.now().toISOString());
-    previousRunner = installToolRunner({ db, dataDir: paths.root });
+    previousRunner = installToolRunner({ db, dataDir: paths.root, secrets, mcp });
     sockets = attachWebSocket(tcp, logger, services, options.pingIntervalMs);
     await listenTcp(tcp, listenPort, host);
     state.port = boundPort(tcp);
