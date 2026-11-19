@@ -1022,6 +1022,103 @@ describe('createAssistantStore', () => {
     expect(selectAgents(store.getState()).map((row) => row.id)).toContain('research')
     expect(listToasts()[0]?.message).toContain('agents.delete denied')
   })
+  describe('a bot on the Maru Server', () => {
+    const serverIndex: AssistantIndex = { ...index, serverPaired: true }
+    const serverBot = (id: string): Agent => ({ ...agent(id), backend: 'maru-server' })
+
+    function serverStore(createAgent: AssistantApi['createAgent']) {
+      let push: (event: AssistantPush) => void = () => undefined
+      const api = {
+        ...stubApi(),
+        snapshot: vi.fn(async () => ({ index: serverIndex, runs: [], subagents: [] })),
+        subscribe: vi.fn((listener: (event: AssistantPush) => void) => {
+          push = listener
+          return () => undefined
+        }),
+        createAgent,
+      } satisfies AssistantApi
+      const store = createAssistantStore(api)
+      store.start()
+      return { api, store, push: (event: AssistantPush) => push(event) }
+    }
+
+    it('creates a bot under an id the app made and keeps its row until the roster lists it', async () => {
+      let finish: (value: { ok: true; agentId: string }) => void = () => undefined
+      const createAgent = vi.fn(
+        (input: { id?: string; name: string }) =>
+          new Promise<{ ok: true; agentId: string }>((resolve) => {
+            finish = resolve
+            void input
+          }),
+      )
+      const h = serverStore(createAgent)
+      await vi.waitFor(() => expect(h.store.getState().index.serverPaired).toBe(true))
+
+      const created = h.store.createAgent({ name: 'Scout' })
+      await vi.waitFor(() => expect(createAgent).toHaveBeenCalledOnce())
+      const id = createAgent.mock.calls[0]?.[0].id ?? ''
+      expect(id).toMatch(/^[0-9a-f-]{36}$/)
+      // The row is drawn at once under the id the server will keep, dimmed while pending.
+      expect(selectAgents(h.store.getState()).find((row) => row.id === id)?.name).toBe('Scout')
+      expect(h.store.getState().optimistic.pendingKeys).toContain(`placeholder:${id}`)
+
+      finish({ ok: true, agentId: id })
+      await expect(created).resolves.toEqual({ ok: true, agentId: id })
+      // bot.create answers before its `bot` event: the row stays instead of blinking out.
+      expect(selectAgents(h.store.getState()).map((row) => row.id)).toContain(id)
+
+      h.push({
+        type: 'index',
+        index: { ...serverIndex, agents: [...serverIndex.agents, serverBot(id)] },
+      })
+      const state = h.store.getState()
+      expect(state.optimistic.placeholders).toEqual([])
+      expect(state.optimistic.pendingKeys).not.toContain(`placeholder:${id}`)
+      expect(selectAgents(state).filter((row) => row.id === id)).toHaveLength(1)
+    })
+
+    it('rolls a failed create back off the roster with a toast', async () => {
+      const { resetToasts, listToasts } = await import('./toasts')
+      resetToasts()
+      const h = serverStore(vi.fn(async () => ({ ok: false as const, error: 'bot.create failed' })))
+      await vi.waitFor(() => expect(h.store.getState().index.serverPaired).toBe(true))
+      const before = selectAgents(h.store.getState()).map((row) => row.id)
+
+      await expect(h.store.createAgent({ name: 'Scout' })).resolves.toEqual({
+        ok: false,
+        error: 'bot.create failed',
+      })
+      expect(selectAgents(h.store.getState()).map((row) => row.id)).toEqual(before)
+      expect(h.store.getState().optimistic.placeholders).toEqual([])
+      expect(listToasts()[0]?.message).toContain('Scout')
+    })
+
+    it('keeps the Gateway create path when no server is paired', async () => {
+      const createAgent = vi.fn(async () => ({ ok: true as const, agentId: 'scout' }))
+      const api = { ...stubApi(), createAgent } satisfies AssistantApi
+      const store = createAssistantStore(api)
+      store.start()
+      await vi.waitFor(() => expect(store.getState().view?.session?.key).toBe(mainKey))
+      await store.createAgent({ name: 'Scout' })
+      expect(createAgent).toHaveBeenCalledWith({ name: 'Scout' })
+    })
+
+    it('quotes a reply inline for a server bot, since the server takes no reply link', async () => {
+      const h = serverStore(vi.fn(async () => ({ ok: true as const, agentId: 'unused' })))
+      h.push({
+        type: 'index',
+        index: { ...serverIndex, agents: [...serverIndex.agents, serverBot('scout')] },
+      })
+      h.store.dispatch({ type: 'select-agent', agentId: 'scout' })
+      await h.store.send('Yes', [], undefined, {
+        replyTo: { id: '6f1c2c3e-0000-4000-8000-000000000001', text: 'Ship it?', sender: 'Scout' },
+      })
+      const sent = h.api.send.mock.calls[0]?.[0]
+      expect(sent?.replyToId).toBeUndefined()
+      expect(sent?.text).toContain('Ship it?')
+      expect(sent?.text).toMatch(/Yes$/)
+    })
+  })
 })
 
 describe('group thread merge and direct replies', () => {
