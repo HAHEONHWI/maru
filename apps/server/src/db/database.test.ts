@@ -79,6 +79,7 @@ describe("migrate from an empty file", () => {
       expect(names.has("routine_runs")).toBe(true);
       expect(names.has("team_members")).toBe(true);
       expect(names.has("group_members")).toBe(false);
+      expect(names.has("workers")).toBe(true);
 
       const recorded = db
         .prepare("SELECT version, name FROM schema_migrations ORDER BY version")
@@ -98,9 +99,10 @@ describe("migrate from an empty file", () => {
         { version: 12, name: "connect_card" },
         { version: 13, name: "team_members" },
         { version: 14, name: "import_sources" },
-        { version: 15, name: "import_source_kinds" },
+        { version: 15, name: "workers" },
+        { version: 16, name: "import_source_kinds" },
       ]);
-      expect(SCHEMA_VERSION).toBe(15);
+      expect(SCHEMA_VERSION).toBe(16);
       expect(names.has("import_sources")).toBe(true);
       expect(columnNames(db, "reactions")).toEqual(expect.arrayContaining(["id", "removed_at"]));
       expect(names.has("plugins")).toBe(true);
@@ -163,6 +165,7 @@ describe("migrate from an empty file", () => {
       expect(columnNames(db, "accounts")).not.toContain("error");
       expect(tableNames(db).has("routines")).toBe(false);
       expect(tableNames(db).has("routine_runs")).toBe(false);
+      expect(tableNames(db).has("workers")).toBe(false);
       migrate(db);
       expect(columnNames(db, "accounts")).toEqual(
         expect.arrayContaining(["error", "client_id", "subject", "model_list_builtin"]),
@@ -182,7 +185,8 @@ describe("migrate from an empty file", () => {
         { version: 12, name: "connect_card" },
         { version: 13, name: "team_members" },
         { version: 14, name: "import_sources" },
-        { version: 15, name: "import_source_kinds" },
+        { version: 15, name: "workers" },
+        { version: 16, name: "import_source_kinds" },
       ]);
       expect(tableNames(db).has("entry_skips")).toBe(true);
       expect(columnNames(db, "turns")).toEqual(expect.arrayContaining(["partial_text", "prompt", "routine_id"]));
@@ -285,6 +289,7 @@ describe("migrate from an empty file", () => {
       expect(tableNames(db).has("entry_skips")).toBe(true);
       expect(tableNames(db).has("routines")).toBe(true);
       expect(tableNames(db).has("routine_runs")).toBe(true);
+      expect(tableNames(db).has("workers")).toBe(true);
       expect(db.prepare("SELECT model_id FROM models WHERE account_id = 'plan'").get()).toEqual({ model_id: "gpt-test" });
       expect(db.prepare("SELECT version, name FROM schema_migrations ORDER BY version").all()).toEqual([
         { version: 1, name: "phase0_phase1" },
@@ -301,7 +306,8 @@ describe("migrate from an empty file", () => {
         { version: 12, name: "connect_card" },
         { version: 13, name: "team_members" },
         { version: 14, name: "import_sources" },
-        { version: 15, name: "import_source_kinds" },
+        { version: 15, name: "workers" },
+        { version: 16, name: "import_source_kinds" },
       ]);
       db.prepare(
         `INSERT INTO entry_skips (account_id, model_id, skip_until, error)

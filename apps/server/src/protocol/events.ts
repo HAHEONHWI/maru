@@ -9,6 +9,8 @@ import { readReaction } from "../conversations/reactions.js";
 import { newestSeq, type StoredEvent } from "../db/database.js";
 import { readApproval } from "../approvals/store.js";
 import { readRoutine } from "../routines/routines.js";
+import { readRoutineRun } from "../routines/scheduler.js";
+import { readWorker, workerNotice } from "../workers/workers.js";
 import { readDevice } from "../devices/devices.js";
 import { readPresented } from "../models/store.js";
 import { readSettings } from "../settings/settings.js";
@@ -138,6 +140,18 @@ export function renderEvent(db: DatabaseSync, event: StoredEvent): EventFrame | 
       const routine = readRoutine(db, ref);
       const data = routine === null ? { change: "delete" as const, id: ref } : { change: "upsert" as const, routine };
       return { event: "routine", seq: event.seq, data };
+    }
+    case "routine.run": {
+      const run = readRoutineRun(db, ref);
+      return run === null ? null : { event: "routine.run", seq: event.seq, data: run };
+    }
+    case "worker": {
+      const worker = readWorker(db, ref);
+      return worker === null ? null : { event: "worker", seq: event.seq, data: worker };
+    }
+    case "worker-notice": {
+      const data = workerNotice(db, ref);
+      return data === null ? null : { event: "notice", seq: event.seq, data };
     }
     case "notice": {
       const message = readProtocolMessage(db, ref);

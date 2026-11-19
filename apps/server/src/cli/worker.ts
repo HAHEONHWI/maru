@@ -1,0 +1,367 @@
+import { randomUUID } from "node:crypto";
+import type { Worker, WorkerLinks } from "@chaeyn/maru-protocol";
+import { UsageError } from "../daemon/errors.js";
+import { callMethod } from "./client.js";
+import type { CliResult, RunOptions } from "./run.js";
+
+const KINDS = ["terminal", "local-agent", "cloud-agent", "ci", "pr", "other"] as const;
+const STATUSES = ["queued", "running", "waiting", "blocked", "done", "failed", "cancelled", "stale", "needs-input"] as const;
+const FINISH = ["done", "failed", "cancelled"] as const;
+const TIMESTAMP = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/;
+
+type Kind = (typeof KINDS)[number];
+type Status = (typeof STATUSES)[number];
+type Finish = (typeof FINISH)[number];
+
+export type WorkerArgs =
+  | { readonly action: "ls"; readonly bot?: string; readonly finishedBefore?: string }
+  | {
+      readonly action: "start";
+      readonly id?: string;
+      readonly bot?: string;
+      readonly conversation?: string;
+      readonly title: string;
+      readonly kind: Kind;
+      readonly prompt: string;
+      readonly engine?: string;
+      readonly status?: Status;
+      readonly links?: WorkerLinks;
+    }
+  | {
+      readonly action: "update";
+      readonly id: string;
+      readonly status?: Status;
+      readonly title?: string;
+      readonly progress?: string;
+      readonly activity?: string;
+      readonly links?: WorkerLinks;
+    }
+  | { readonly action: "finish"; readonly id: string; readonly status: Finish }
+  | { readonly action: "inbox"; readonly id: string }
+  | { readonly action: "steer"; readonly id: string; readonly text: string }
+  | { readonly action: "stop"; readonly id: string }
+  | { readonly action: "rerun"; readonly id: string }
+  | { readonly action: "dismiss"; readonly id: string };
+
+export const WORKER_USAGE = `  worker ls [--bot <id>] [--finished-before <iso>]
+  worker start --title <title> --kind <kind> --prompt <text>
+                                       [--id <id>] [--bot <id>] [--conversation <id>]
+                                       [--engine <name>] [--status <status>]
+                                       [--url <url>] [--pr <url>] [--log <path>]
+  worker update --id <id> [--status <status>] [--title <title>] [--progress <text>] [--activity <text>]
+                                       [--url <url>] [--pr <url>] [--log <path>]
+  worker finish --id <id> --status done|failed|cancelled
+  worker inbox --id <id>
+  worker steer --id <id> <text>
+  worker stop --id <id>
+  worker rerun --id <id>
+  worker dismiss --id <id>
+`;
+
+type Bag = {
+  bot?: string;
+  conversation?: string;
+  title?: string;
+  prompt?: string;
+  id?: string;
+  kind?: Kind;
+  engine?: string;
+  status?: Status;
+  progress?: string;
+  activity?: string;
+  finishedBefore?: string;
+  url?: string;
+  pr?: string;
+  log?: string;
+  positionals: string[];
+};
+
+export function parseWorkerArgs(argv: readonly string[]): WorkerArgs {
+  const [action, ...rest] = argv;
+  if (action === "ls") return parseLs(rest);
+  if (action === "start") return parseStart(rest);
+  if (action === "update") return parseUpdate(rest);
+  if (action === "finish") return parseFinish(rest);
+  if (action === "inbox") return { action, id: onlyId(rest, "usage: maru worker inbox --id <id>") };
+  if (action === "steer") return parseSteer(rest);
+  if (action === "stop") return { action, id: onlyId(rest, "usage: maru worker stop --id <id>") };
+  if (action === "rerun") return { action, id: onlyId(rest, "usage: maru worker rerun --id <id>") };
+  if (action === "dismiss") return { action, id: onlyId(rest, "usage: maru worker dismiss --id <id>") };
+  throw new UsageError("usage: maru worker ls | start | update | finish | inbox | steer | stop | rerun | dismiss");
+}
+
+export async function runWorker(args: WorkerArgs, socketPath: string, options: RunOptions): Promise<CliResult> {
+  const env = options.env;
+  switch (args.action) {
+    case "ls": {
+      const listed = await callMethod(
+        socketPath,
+        "worker.list",
+        {
+          ...(args.bot === undefined ? {} : { bot: args.bot }),
+          ...(args.finishedBefore === undefined ? {} : { finishedBefore: args.finishedBefore }),
+        },
+        undefined,
+        env,
+      );
+      return { exitCode: 0, stdout: formatWorkers(listed.workers), stderr: "" };
+    }
+    case "start": {
+      const started = await callMethod(
+        socketPath,
+        "worker.start",
+        {
+          id: args.id ?? randomUUID(),
+          title: args.title,
+          kind: args.kind,
+          prompt: args.prompt,
+          ...(args.bot === undefined ? {} : { bot: args.bot }),
+          ...(args.conversation === undefined ? {} : { conversation: args.conversation }),
+          ...(args.engine === undefined ? {} : { engine: args.engine }),
+          ...(args.status === undefined ? {} : { status: args.status }),
+          ...(args.links === undefined ? {} : { links: args.links }),
+        },
+        undefined,
+        env,
+      );
+      return { exitCode: 0, stdout: `started ${started.id}\n`, stderr: "" };
+    }
+    case "update": {
+      const updated = await callMethod(
+        socketPath,
+        "worker.update",
+        {
+          id: args.id,
+          key: randomUUID(),
+          ...(args.status === undefined ? {} : { status: args.status }),
+          ...(args.title === undefined ? {} : { title: args.title }),
+          ...(args.progress === undefined ? {} : { progress: args.progress }),
+          ...(args.activity === undefined ? {} : { activity: args.activity }),
+          ...(args.links === undefined ? {} : { links: args.links }),
+        },
+        undefined,
+        env,
+      );
+      return { exitCode: 0, stdout: `updated ${updated.id}\n`, stderr: "" };
+    }
+    case "finish": {
+      const finished = await callMethod(
+        socketPath,
+        "worker.finish",
+        { id: args.id, key: randomUUID(), status: args.status },
+        undefined,
+        env,
+      );
+      return { exitCode: 0, stdout: `finished ${finished.id}\n`, stderr: "" };
+    }
+    case "inbox": {
+      const inbox = await callMethod(socketPath, "worker.inbox", { id: args.id }, undefined, env);
+      return { exitCode: 0, stdout: formatInbox(inbox.requests), stderr: "" };
+    }
+    case "steer":
+      await callMethod(socketPath, "worker.steer", { id: args.id, key: randomUUID(), text: args.text }, undefined, env);
+      return { exitCode: 0, stdout: `steered ${args.id}\n`, stderr: "" };
+    case "stop":
+      await callMethod(socketPath, "worker.stop", { id: args.id, key: randomUUID() }, undefined, env);
+      return { exitCode: 0, stdout: `stopped ${args.id}\n`, stderr: "" };
+    case "rerun": {
+      const rerun = await callMethod(socketPath, "worker.rerun", { id: args.id, key: randomUUID() }, undefined, env);
+      return { exitCode: 0, stdout: `reran ${rerun.id}\n`, stderr: "" };
+    }
+    case "dismiss": {
+      const dismissed = await callMethod(socketPath, "worker.dismiss", { id: args.id, key: randomUUID() }, undefined, env);
+      return { exitCode: 0, stdout: `dismissed ${dismissed.id}\n`, stderr: "" };
+    }
+  }
+}
+
+function parseLs(argv: readonly string[]): WorkerArgs {
+  const bag = parseFlags(argv);
+  if (bag.positionals.length > 0 || extra(bag, ["bot", "finishedBefore"])) throw new UsageError("worker ls takes only --bot and --finished-before");
+  return {
+    action: "ls",
+    ...(bag.bot === undefined ? {} : { bot: bag.bot }),
+    ...(bag.finishedBefore === undefined ? {} : { finishedBefore: bag.finishedBefore }),
+  };
+}
+
+function parseStart(argv: readonly string[]): WorkerArgs {
+  const bag = parseFlags(argv);
+  if (bag.positionals.length > 0) throw new UsageError("worker start takes no positional arguments");
+  if (bag.title === undefined || bag.kind === undefined || bag.prompt === undefined) {
+    throw new UsageError("worker start needs --title, --kind, and --prompt");
+  }
+  const links = linksOf(bag);
+  return {
+    action: "start",
+    title: bag.title,
+    kind: bag.kind,
+    prompt: bag.prompt,
+    ...(bag.id === undefined ? {} : { id: bag.id }),
+    ...(bag.bot === undefined ? {} : { bot: bag.bot }),
+    ...(bag.conversation === undefined ? {} : { conversation: bag.conversation }),
+    ...(bag.engine === undefined ? {} : { engine: bag.engine }),
+    ...(bag.status === undefined ? {} : { status: bag.status }),
+    ...(links === undefined ? {} : { links }),
+  };
+}
+
+function parseUpdate(argv: readonly string[]): WorkerArgs {
+  const bag = parseFlags(argv);
+  if (bag.positionals.length > 0 || bag.bot !== undefined || bag.conversation !== undefined || bag.prompt !== undefined || bag.kind !== undefined || bag.engine !== undefined || bag.finishedBefore !== undefined) {
+    throw new UsageError("usage: maru worker update --id <id>");
+  }
+  if (bag.id === undefined) throw new UsageError("usage: maru worker update --id <id>");
+  const links = linksOf(bag);
+  return {
+    action: "update",
+    id: bag.id,
+    ...(bag.status === undefined ? {} : { status: bag.status }),
+    ...(bag.title === undefined ? {} : { title: bag.title }),
+    ...(bag.progress === undefined ? {} : { progress: bag.progress }),
+    ...(bag.activity === undefined ? {} : { activity: bag.activity }),
+    ...(links === undefined ? {} : { links }),
+  };
+}
+
+function parseFinish(argv: readonly string[]): WorkerArgs {
+  const bag = parseFlags(argv);
+  if (bag.positionals.length > 0 || extra(bag, ["id", "status"])) throw new UsageError("usage: maru worker finish --id <id> --status done|failed|cancelled");
+  if (bag.id === undefined || bag.status === undefined) throw new UsageError("usage: maru worker finish --id <id> --status done|failed|cancelled");
+  const status = FINISH.find((item) => item === bag.status);
+  if (status === undefined) throw new UsageError("--status must be done, failed, or cancelled");
+  return { action: "finish", id: bag.id, status };
+}
+
+function parseSteer(argv: readonly string[]): WorkerArgs {
+  const bag = parseFlags(argv);
+  if (extra(bag, ["id"])) throw new UsageError("usage: maru worker steer --id <id> <text>");
+  const text = bag.positionals.join(" ");
+  if (bag.id === undefined || text.length === 0) throw new UsageError("usage: maru worker steer --id <id> <text>");
+  return { action: "steer", id: bag.id, text };
+}
+
+function onlyId(argv: readonly string[], usage: string): string {
+  const bag = parseFlags(argv);
+  if (bag.positionals.length > 0 || extra(bag, ["id"]) || bag.id === undefined) throw new UsageError(usage);
+  return bag.id;
+}
+
+function extra(bag: Bag, allowed: readonly (keyof Bag)[]): boolean {
+  const keys: (keyof Bag)[] = [
+    "bot",
+    "conversation",
+    "title",
+    "prompt",
+    "id",
+    "kind",
+    "engine",
+    "status",
+    "progress",
+    "activity",
+    "finishedBefore",
+    "url",
+    "pr",
+    "log",
+  ];
+  return keys.some((key) => !allowed.includes(key) && bag[key] !== undefined);
+}
+
+function linksOf(bag: Bag): WorkerLinks | undefined {
+  if (bag.url === undefined && bag.pr === undefined && bag.log === undefined) return undefined;
+  return {
+    ...(bag.url === undefined ? {} : { url: bag.url }),
+    ...(bag.pr === undefined ? {} : { prUrl: bag.pr }),
+    ...(bag.log === undefined ? {} : { logPath: bag.log }),
+  };
+}
+
+function parseFlags(argv: readonly string[]): Bag {
+  const bag: Bag = { positionals: [] };
+  for (let index = 0; index < argv.length; index += 1) {
+    const token = argv[index];
+    if (token === undefined) break;
+    const read = flagValue(token);
+    if (read === null) {
+      if (token.startsWith("-")) throw new UsageError(`unknown option ${token}`);
+      bag.positionals.push(token);
+      continue;
+    }
+    const value = take(argv, index, read.flag, read.inline);
+    index = value.index;
+    assign(bag, read.flag, value.value);
+  }
+  return bag;
+}
+
+function flagValue(token: string): { flag: string; inline: string | null } | null {
+  const known = ["--bot", "--conversation", "--title", "--prompt", "--id", "--kind", "--engine", "--status", "--progress", "--activity", "--finished-before", "--url", "--pr", "--log"];
+  for (const flag of known) {
+    if (token === flag) return { flag, inline: null };
+    const prefix = `${flag}=`;
+    if (token.startsWith(prefix)) return { flag, inline: token.slice(prefix.length) };
+  }
+  return null;
+}
+
+function take(
+  argv: readonly string[],
+  index: number,
+  flag: string,
+  inline: string | null,
+): { value: string; index: number } {
+  if (inline !== null) {
+    if (inline.length === 0) throw new UsageError(`missing value for ${flag}`);
+    return { value: inline, index };
+  }
+  const next = argv[index + 1];
+  if (next === undefined || next.startsWith("-")) throw new UsageError(`missing value for ${flag}`);
+  return { value: next, index: index + 1 };
+}
+
+function assign(bag: Bag, flag: string, value: string): void {
+  if (value.length === 0) throw new UsageError(`missing value for ${flag}`);
+  if (flag === "--bot") bag.bot = single(bag.bot, flag, value);
+  else if (flag === "--conversation") bag.conversation = single(bag.conversation, flag, value);
+  else if (flag === "--title") bag.title = single(bag.title, flag, value);
+  else if (flag === "--prompt") bag.prompt = single(bag.prompt, flag, value);
+  else if (flag === "--id") bag.id = single(bag.id, flag, value);
+  else if (flag === "--kind") {
+    if (bag.kind !== undefined) throw new UsageError("repeat --kind");
+    bag.kind = oneOf(KINDS, value, "--kind must be terminal, local-agent, cloud-agent, ci, pr, or other");
+  } else if (flag === "--engine") bag.engine = single(bag.engine, flag, value);
+  else if (flag === "--status") {
+    if (bag.status !== undefined) throw new UsageError("repeat --status");
+    bag.status = oneOf(STATUSES, value, "--status must be a worker status");
+  } else if (flag === "--progress") bag.progress = single(bag.progress, flag, value);
+  else if (flag === "--activity") bag.activity = single(bag.activity, flag, value);
+  else if (flag === "--finished-before") {
+    if (bag.finishedBefore !== undefined) throw new UsageError("repeat --finished-before");
+    if (!TIMESTAMP.test(value)) throw new UsageError("--finished-before must be an ISO 8601 date and time");
+    bag.finishedBefore = value;
+  } else if (flag === "--url") bag.url = single(bag.url, flag, value);
+  else if (flag === "--pr") bag.pr = single(bag.pr, flag, value);
+  else if (flag === "--log") bag.log = single(bag.log, flag, value);
+  else throw new UsageError(`unknown option ${flag}`);
+}
+
+function single(current: string | undefined, flag: string, value: string): string {
+  if (current !== undefined) throw new UsageError(`repeat ${flag}`);
+  return value;
+}
+
+function oneOf<T extends string>(allowed: readonly T[], value: string, message: string): T {
+  const found = allowed.find((item) => item === value);
+  if (found === undefined) throw new UsageError(message);
+  return found;
+}
+
+function formatWorkers(workers: readonly Worker[]): string {
+  if (workers.length === 0) return "";
+  return `${workers.map((worker) => `${worker.id}  ${worker.status}  ${worker.bot}  ${worker.title}`).join("\n")}\n`;
+}
+
+function formatInbox(requests: readonly { readonly kind: string; readonly text?: string }[]): string {
+  if (requests.length === 0) return "";
+  return `${requests.map((request) => (request.kind === "steer" ? `steer ${request.text ?? ""}` : request.kind)).join("\n")}\n`;
+}

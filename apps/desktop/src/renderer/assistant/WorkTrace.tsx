@@ -84,6 +84,30 @@ const StepRow = memo(
  * shows a single live line for the current step in progress. Finished steps stay folded
  * behind the header until expanded. The ticking label stays out of the conversation's live region.
  */
+export function WorkBody({ work, now }: { work: Work; now: number }) {
+  const steps = visibleSteps(work)
+  return (
+    <>
+      {steps.length > 0 && (
+        <ul className="step-list" aria-label="Steps">
+          {steps.map((step) => (
+            <StepRow key={step.id} step={step} />
+          ))}
+        </ul>
+      )}
+      {work.subagents.length > 0 && (
+        <div className="subagent-group">
+          <p className="subagent-group-title">
+            <Icon name="subagents" size={14} />
+            {subagentGroupLabel(work.subagents)}
+          </p>
+          <SubagentList subagents={work.subagents} now={now} label="Subagents" />
+        </div>
+      )}
+    </>
+  )
+}
+
 export function WorkTrace({ work }: { work: Work }) {
   const running = work.state === 'running'
   const live = running || work.subagents.some((subagent) => subagent.state === 'running')
@@ -118,22 +142,7 @@ export function WorkTrace({ work }: { work: Work }) {
             </div>
           ))}
         <Collapsible.Content className="work-body">
-          {steps.length > 0 && (
-            <ul className="step-list" aria-label="Steps">
-              {steps.map((step) => (
-                <StepRow key={step.id} step={step} />
-              ))}
-            </ul>
-          )}
-          {work.subagents.length > 0 && (
-            <div className="subagent-group">
-              <p className="subagent-group-title">
-                <Icon name="subagents" size={14} />
-                {subagentGroupLabel(work.subagents)}
-              </p>
-              <SubagentList subagents={work.subagents} now={now} label="Subagents" />
-            </div>
-          )}
+          <WorkBody work={work} now={now} />
         </Collapsible.Content>
       </section>
     </Collapsible.Root>

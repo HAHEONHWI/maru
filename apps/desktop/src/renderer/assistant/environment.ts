@@ -5,6 +5,7 @@ import type { ConnectionApi } from '../../shared/connection'
 import type { WorkersApi } from '../../shared/jobs'
 import type { MemoryApi } from '../../shared/memory'
 import type { ModelAccountsApi } from '../../shared/model-accounts'
+import type { SubscriptionsApi } from '../../shared/subscriptions'
 import {
   createDefaultWorkspaceLayout,
   type WorkspaceLayoutApi,
@@ -23,6 +24,7 @@ export type ResolvedEnvironment = {
   memory: MemoryApi | null
   workers: WorkersApi | null
   modelAccounts: ModelAccountsApi | null
+  subscriptions: SubscriptionsApi | null
   agentAppearance: AgentAppearanceApi
   workspaceLayout: WorkspaceLayoutApi
 }
@@ -67,6 +69,7 @@ export async function resolveEnvironment(): Promise<ResolvedEnvironment> {
       memory: bridge.memory,
       workers: bridge.workers,
       modelAccounts: bridge.modelAccounts,
+      subscriptions: bridge.subscriptions,
       agentAppearance: bridge.agentAppearance,
       workspaceLayout: bridge.workspaceLayout,
     }
@@ -76,11 +79,13 @@ export async function resolveEnvironment(): Promise<ResolvedEnvironment> {
     { createFakeMemory },
     { createFakeJobs },
     { createFakeModelAccounts },
+    { createFakeSubscriptions },
   ] = await Promise.all([
     import('./fake'),
     import('./fakeMemory'),
     import('./fakeJobs'),
     import('./fakeModelAccounts'),
+    import('./fakeSubscriptions'),
   ])
   const agentAppearance = createFakeAgentAppearanceApi()
   agentAppearanceStore.use(agentAppearance)
@@ -96,6 +101,7 @@ export async function resolveEnvironment(): Promise<ResolvedEnvironment> {
     memory: createFakeMemory(),
     workers: createFakeJobs(),
     modelAccounts: createFakeModelAccounts(),
+    subscriptions: createFakeSubscriptions({ empty: query.get('fakeSubscriptions') === 'empty' }),
     agentAppearance,
     workspaceLayout: createFakeWorkspaceLayoutApi(),
   }

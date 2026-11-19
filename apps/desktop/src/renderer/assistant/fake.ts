@@ -1167,10 +1167,21 @@ export function createFakeAssistant(options: FakeAssistantOptions = {}): Assista
       state: 'running',
       startedAt: groupStartedAt,
       endedAt: null,
-      progress: null,
+      progress: 'Search shared notes',
       draft: GROUP_THREAD_DRAFT,
       error: null,
-      steps: [],
+      steps: [
+        {
+          id: 'fake-step-group-desk-1',
+          tool: 'memory_search',
+          title: 'Search shared notes',
+          status: 'running',
+          startedAt: groupStartedAt,
+          endedAt: null,
+          input: '{"query":"shared notes decision"}',
+          output: null,
+        },
+      ],
     })
     sessions.push(
       toSession(

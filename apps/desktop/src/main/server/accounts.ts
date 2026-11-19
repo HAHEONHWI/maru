@@ -1,0 +1,347 @@
+import { randomUUID } from 'node:crypto'
+import {
+  HTTP_PROVIDERS,
+  id as protocolId,
+  parse,
+  url as protocolUrl,
+  type Account,
+  type EventFrame,
+  type MethodName,
+  type Params,
+  type Result,
+} from '@chaeyn/maru-protocol'
+import { isLoopbackUrl } from '../../shared/connection'
+import {
+  buildSubscriptionsSnapshot,
+  type AddSubscriptionInput,
+  type ConnectedServerSummary,
+  type ServerAccountEntry,
+  type SubscriptionActionInput,
+  type SubscriptionActionResult,
+  type SubscriptionsSnapshot,
+} from '../../shared/subscriptions'
+import type { MaruServerService } from './service'
+
+export type ServerAccountSource = {
+  readonly serverId: string
+  readonly url: () => string | null
+  readonly deviceName?: () => string | null
+  readonly isConnected: () => boolean
+  readonly call: <M extends MethodName>(
+    method: M,
+    params: Params<M>,
+    answered?: (result: Result<M>) => void,
+  ) => Promise<Result<M>>
+  readonly onEvent: (listener: (frame: EventFrame) => void) => () => void
+  readonly onStatusChange: (listener: () => void) => () => void
+}
+
+export type ServerAccountsService = {
+  snapshot(): SubscriptionsSnapshot
+  onChange(listener: (snapshot: SubscriptionsSnapshot) => void): () => void
+  signIn(input: SubscriptionActionInput): Promise<SubscriptionActionResult>
+  signOut(input: SubscriptionActionInput): Promise<SubscriptionActionResult>
+  test(input: SubscriptionActionInput): Promise<SubscriptionActionResult>
+  add(input: AddSubscriptionInput): Promise<SubscriptionActionResult>
+  stop(): void
+}
+
+export type ServerAccountsServiceDeps = {
+  sources: readonly ServerAccountSource[]
+  platform?: string
+  newId?: () => string
+  log?: (message: string) => void
+}
+
+export function deriveServerDeviceName(url: string | null, platform: string): string {
+  if (!url) return platform === 'darwin' ? 'This Mac' : 'This computer'
+  if (isLoopbackUrl(url)) return platform === 'darwin' ? 'This Mac' : 'This computer'
+  try {
+    const parsed = new URL(url)
+    return parsed.hostname || url
+  } catch {
+    return url
+  }
+}
+
+export function maruServerAccountSource(
+  service: Pick<MaruServerService, 'view' | 'call' | 'onEvent' | 'onView'>,
+  serverId = 'primary',
+): ServerAccountSource {
+  return {
+    serverId,
+    url: () => service.view().url,
+    isConnected: () => service.view().status.kind === 'connected',
+    call: (method, params, answered) => service.call(method, params, answered),
+    onEvent: (listener) => service.onEvent(listener),
+    onStatusChange: (listener) => service.onView(() => listener()),
+  }
+}
+
+type TrackedServer = {
+  source: ServerAccountSource
+  accounts: Map<string, Account>
+  primaryName: string | null
+  connected: boolean
+  syncSeq: number
+  offEvent: () => void
+  offStatus: () => void
+}
+
+function errorText(error: unknown): string {
+  return error instanceof Error ? error.message : String(error)
+}
+
+export function createServerAccountsService(
+  deps: ServerAccountsServiceDeps,
+): ServerAccountsService {
+  const platform = deps.platform ?? process.platform
+  const newId = deps.newId ?? randomUUID
+  const listeners = new Set<(snapshot: SubscriptionsSnapshot) => void>()
+  const tracked = new Map<string, TrackedServer>()
+
+  const deviceNameFor = (state: TrackedServer): string =>
+    state.primaryName ??
+    state.source.deviceName?.() ??
+    deriveServerDeviceName(state.source.url(), platform)
+
+  const buildSnapshot = (): SubscriptionsSnapshot => {
+    const servers: ConnectedServerSummary[] = []
+    const entries: ServerAccountEntry[] = []
+    for (const state of tracked.values()) {
+      const url = state.source.url()
+      if (!url) continue
+      const deviceName = deviceNameFor(state)
+      servers.push({
+        serverId: state.source.serverId,
+        deviceName,
+        url,
+        connected: state.source.isConnected(),
+      })
+      for (const account of state.accounts.values()) {
+        entries.push({
+          serverId: state.source.serverId,
+          deviceName,
+          account,
+        })
+      }
+    }
+    return buildSubscriptionsSnapshot(servers, entries)
+  }
+
+  let current = buildSnapshot()
+
+  const emit = () => {
+    current = buildSnapshot()
+    for (const listener of listeners) listener(current)
+  }
+
+  const syncServer = (state: TrackedServer) => {
+    if (!state.source.isConnected()) return
+    state.syncSeq += 1
+    const seq = state.syncSeq
+    void state.source
+      .call('account.list', {})
+      .then((result) => {
+        if (state.syncSeq !== seq || !state.source.isConnected()) return
+        state.accounts.clear()
+        for (const account of result.accounts) state.accounts.set(account.id, account)
+        emit()
+      })
+      .catch((error: unknown) => {
+        deps.log?.(`account.list failed for ${state.source.serverId}: ${errorText(error)}`)
+      })
+    void state.source
+      .call('device.list', {})
+      .then((result) => {
+        if (state.syncSeq !== seq || !state.source.isConnected()) return
+        const primary = result.devices.find(
+          (device) => device.kind === 'primary' && !device.revoked,
+        )
+        if (primary && primary.name !== state.primaryName) {
+          state.primaryName = primary.name
+          emit()
+        }
+      })
+      .catch(() => undefined)
+  }
+
+  const handleEvent = (state: TrackedServer, frame: EventFrame) => {
+    if (frame.event === 'account') {
+      if (frame.data.change === 'upsert') {
+        state.accounts.set(frame.data.account.id, frame.data.account)
+      } else {
+        state.accounts.delete(frame.data.id)
+      }
+      emit()
+      return
+    }
+    if (frame.event === 'device') {
+      if (frame.data.kind === 'primary' && !frame.data.revoked) {
+        state.primaryName = frame.data.name
+        emit()
+      }
+      return
+    }
+    if (frame.event === 'reset') {
+      syncServer(state)
+    }
+  }
+
+  const handleStatusChange = (state: TrackedServer) => {
+    const connected = state.source.isConnected()
+    const url = state.source.url()
+    if (!url) {
+      state.connected = false
+      state.primaryName = null
+      state.accounts.clear()
+      emit()
+      return
+    }
+    if (connected && !state.connected) {
+      state.connected = true
+      emit()
+      syncServer(state)
+      return
+    }
+    if (!connected && state.connected) {
+      state.connected = false
+      emit()
+    }
+  }
+
+  for (const source of deps.sources) {
+    const state: TrackedServer = {
+      source,
+      accounts: new Map(),
+      primaryName: null,
+      connected: source.isConnected(),
+      syncSeq: 0,
+      offEvent: () => undefined,
+      offStatus: () => undefined,
+    }
+    state.offEvent = source.onEvent((frame) => handleEvent(state, frame))
+    state.offStatus = source.onStatusChange(() => handleStatusChange(state))
+    tracked.set(source.serverId, state)
+  }
+
+  current = buildSnapshot()
+  for (const state of tracked.values()) {
+    if (state.connected) syncServer(state)
+  }
+
+  const requireConnected = (serverId: string): TrackedServer | SubscriptionActionResult => {
+    const state = tracked.get(serverId)
+    if (!state) return { ok: false, error: 'That Maru Server is not configured.' }
+    if (!state.source.isConnected())
+      return { ok: false, error: 'That Maru Server is not connected.' }
+    return state
+  }
+
+  return {
+    snapshot: () => current,
+    onChange(listener) {
+      listeners.add(listener)
+      return () => listeners.delete(listener)
+    },
+    async signOut(input) {
+      const state = requireConnected(input.serverId)
+      if ('ok' in state) return state
+      try {
+        await state.source.call('account.remove', { id: input.accountId, key: newId() })
+        return { ok: true, message: 'Signed out.' }
+      } catch (error) {
+        return { ok: false, error: errorText(error) }
+      }
+    },
+    async test(input) {
+      const state = requireConnected(input.serverId)
+      if ('ok' in state) return state
+      try {
+        const result = await state.source.call('account.test', { id: input.accountId })
+        if (result.outcome === 'ok') return { ok: true, message: 'Account is ready.' }
+        return { ok: false, error: result.error || 'Account check failed.' }
+      } catch (error) {
+        return { ok: false, error: errorText(error) }
+      }
+    },
+    async signIn(input) {
+      const state = requireConnected(input.serverId)
+      if ('ok' in state) return state
+      const account = state.accounts.get(input.accountId)
+      if (!account) return { ok: false, error: 'Account not found on that server.' }
+      if (account.kind === 'chatgpt') {
+        const device = deviceNameFor(state)
+        return {
+          ok: false,
+          error: `Run maru account signin ${account.id} --label "${account.label}" on ${device} to sign in.`,
+        }
+      }
+      try {
+        const result = await state.source.call('account.test', { id: input.accountId })
+        if (result.outcome === 'ok') return { ok: true, message: 'Signed in.' }
+        if (account.kind === 'subscription') {
+          return {
+            ok: false,
+            error: `Sign in with Claude Code on ${deviceNameFor(state)}, then select Sign in again.`,
+          }
+        }
+        return { ok: false, error: result.error || 'Sign-in check failed.' }
+      } catch (error) {
+        return { ok: false, error: errorText(error) }
+      }
+    },
+    async add(input) {
+      const state = requireConnected(input.serverId)
+      if ('ok' in state) return state
+      if (!parse(protocolId, input.id).ok) {
+        return { ok: false, error: 'Account id may use only letters, digits, and . _ : -.' }
+      }
+      const label = input.label.trim()
+      if (label.length === 0) return { ok: false, error: 'Enter a label for this account.' }
+      try {
+        if (input.kind === 'subscription') {
+          const added = await state.source.call('account.add', {
+            kind: 'subscription',
+            id: input.id,
+            label,
+            engine: input.engine,
+          })
+          state.accounts.set(added.id, added)
+          emit()
+          return { ok: true, message: 'Added subscription.' }
+        }
+        if (!HTTP_PROVIDERS.includes(input.provider)) {
+          return { ok: false, error: 'Choose a supported provider.' }
+        }
+        const apiKey = input.apiKey.trim()
+        if (apiKey.length === 0) return { ok: false, error: 'Enter an API key.' }
+        const baseUrl = input.baseUrl?.trim() ? input.baseUrl.trim() : undefined
+        if (baseUrl !== undefined && !parse(protocolUrl, baseUrl).ok) {
+          return { ok: false, error: 'Base URL must start with http:// or https://.' }
+        }
+        const added = await state.source.call('account.add', {
+          kind: 'api-key',
+          id: input.id,
+          label,
+          provider: input.provider,
+          apiKey,
+          ...(baseUrl !== undefined ? { baseUrl } : {}),
+        })
+        state.accounts.set(added.id, added)
+        emit()
+        return { ok: true, message: 'Saved API key.' }
+      } catch (error) {
+        return { ok: false, error: errorText(error) }
+      }
+    },
+    stop() {
+      for (const state of tracked.values()) {
+        state.offEvent()
+        state.offStatus()
+      }
+      tracked.clear()
+      listeners.clear()
+    },
+  }
+}

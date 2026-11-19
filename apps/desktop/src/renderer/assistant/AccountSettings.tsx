@@ -7,6 +7,7 @@ import type {
 import { useAssistant, useAssistantState } from './context'
 import { ModelAccountsSettings } from './ModelAccountsSettings'
 import { ModelFallbackSettings } from './ModelFallbackSettings'
+import { SubscriptionsSettings } from './SubscriptionsSettings'
 import { Group, Row } from './ui'
 
 const SKILL_STATE_LABEL: Record<AccountSkillState, string | null> = {
@@ -34,7 +35,7 @@ function ListGroup<T>({
   return <Group title={title}>{body}</Group>
 }
 
-export function AccountSettings() {
+export function AccountSettings({ onOpenConnection }: { onOpenConnection?(): void } = {}) {
   const { store } = useAssistant()
   const connected = useAssistantState().index.connection.kind === 'connected'
   const [capabilities, setCapabilities] = useState<AccountCapabilities | null>(null)
@@ -54,6 +55,7 @@ export function AccountSettings() {
       <p className="settings-lede">
         Shared across all bots. Every bot uses these tools, skills, and model accounts.
       </p>
+      <SubscriptionsSettings onOpenConnection={onOpenConnection} />
       <ListGroup title="Tools" noun="tools" list={capabilities?.tools ?? null}>
         {(groups) =>
           groups.map((group) => (

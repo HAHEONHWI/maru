@@ -864,14 +864,63 @@ html:lang(ko)
 
 .typing-row {
   display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  min-width: 0;
+  margin-top: var(--space-1);
+}
+
+.typing-row-toggle {
+  display: inline-flex;
   align-items: center;
   gap: var(--space-1-5);
-  margin-top: var(--space-2);
+  max-width: 100%;
   min-width: 0;
+  min-height: var(--size-control-sm);
+  padding: var(--space-0) var(--space-1-5) var(--space-0) 0;
+  border-radius: var(--radius-sm);
   color: var(--text-muted);
-  font-size: var(--text-xs);
+  font-size: var(--text-sm);
   line-height: var(--leading-tight);
+  text-align: left;
+  transition: color var(--duration-fast) var(--easing);
+}
+
+.typing-row-toggle:hover {
+  color: var(--text);
+}
+
+.typing-row-toggle > .avatar {
+  flex-shrink: 0;
+}
+
+.typing-row-dots {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  height: var(--size-avatar-xs);
+  padding: 0 var(--space-1-5);
+  border: var(--hairline) solid var(--border);
+  border-radius: var(--radius-full);
+  background: var(--surface-2);
+  color: var(--text-muted);
+}
+
+.typing-row-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.typing-row-body {
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  width: 100%;
+  padding: var(--space-1) 0 var(--space-1) calc(var(--size-avatar-xs) + var(--space-1-5));
 }
 
 .bot-row {
@@ -5532,4 +5581,417 @@ html[data-accent-ink='dark'] .send-button:not([data-variant='stop']):not(:disabl
   flex-wrap: wrap;
   gap: var(--space-2);
   justify-content: flex-end;
+}
+
+.status-line[data-tone='muted'] .status-line-dot {
+  background: var(--status-idle);
+}
+
+.subscriptions-rail {
+  padding: var(--space-1-5) var(--space-2) var(--space-2);
+  margin-bottom: var(--space-1);
+  border-bottom: var(--hairline) solid var(--border);
+}
+
+.subscriptions-rail[data-layout='rail'] {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  width: 100%;
+  padding: 0 0 var(--space-1-5);
+  margin-bottom: var(--space-0);
+  border-bottom: var(--hairline) solid var(--border-strong);
+}
+
+.subscriptions-rail-list {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.subscriptions-rail[data-layout='rail'] .subscriptions-rail-list {
+  flex-direction: column;
+  gap: var(--space-1-5);
+}
+
+.subscription-rail-item {
+  display: inline-grid;
+  place-items: center;
+  width: var(--size-avatar-md);
+  height: var(--size-avatar-md);
+  padding: 0;
+  border-radius: var(--radius-full);
+  color: var(--text);
+  transition: background var(--duration-fast) var(--easing);
+}
+
+.subscriptions-rail[data-layout='rail'] .subscription-rail-item {
+  width: var(--size-control);
+  height: var(--size-control);
+}
+
+.subscription-rail-item:hover {
+  background: var(--hover);
+}
+
+.subscription-rail-more {
+  background: var(--surface-2);
+  box-shadow: inset 0 0 0 var(--hairline) var(--border-strong);
+  color: var(--text-muted);
+  font-size: var(--text-xs);
+  font-weight: var(--weight-semibold);
+}
+
+.subscriptions-empty-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  width: 100%;
+  padding: 0;
+  border-radius: var(--radius-md);
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+  font-weight: var(--weight-medium);
+  text-align: left;
+  transition: color var(--duration-fast) var(--easing);
+}
+
+.subscriptions-empty-row:hover {
+  color: var(--text);
+}
+
+.subscription-empty-ring {
+  display: inline-grid;
+  place-items: center;
+  width: var(--size-avatar-md);
+  height: var(--size-avatar-md);
+  border-radius: var(--radius-full);
+  background: var(--surface-2);
+  box-shadow: inset 0 0 0 var(--hairline) var(--border-strong);
+  color: var(--text-muted);
+  flex-shrink: 0;
+}
+
+.subscriptions-rail[data-layout='rail'] .subscription-empty-ring {
+  width: var(--size-control);
+  height: var(--size-control);
+}
+
+.subscriptions-empty-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.subscription-avatar {
+  position: relative;
+  display: inline-grid;
+  place-items: center;
+  width: var(--size-avatar-md);
+  height: var(--size-avatar-md);
+  border-radius: var(--radius-full);
+  flex-shrink: 0;
+}
+
+.subscription-avatar[data-size='sm'] {
+  width: var(--size-control);
+  height: var(--size-control);
+}
+
+.subscription-ring {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  transform: rotate(-90deg);
+  pointer-events: none;
+}
+
+.subscription-ring-track {
+  fill: none;
+  stroke: var(--border-strong);
+  stroke-width: 2;
+}
+
+.subscription-ring-arc {
+  fill: none;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke: var(--status-idle);
+}
+
+.subscription-ring-arc[data-tone='ok'] {
+  stroke: var(--success);
+}
+
+.subscription-ring-arc[data-tone='warn'] {
+  stroke: var(--warning);
+}
+
+.subscription-ring-arc[data-tone='muted'] {
+  stroke: var(--status-idle);
+}
+
+.subscription-avatar-inner {
+  display: grid;
+  place-items: center;
+  width: calc(100% - 6px);
+  height: calc(100% - 6px);
+  border-radius: var(--radius-full);
+  background: var(--surface-2);
+  color: var(--text);
+}
+
+.subscription-tooltip {
+  max-width: 260px;
+  padding: var(--space-2) var(--space-3);
+}
+
+.subscription-tooltip-body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.subscription-tooltip-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-1-5);
+}
+
+.subscription-tooltip-title {
+  color: var(--text);
+  font-size: var(--text-sm);
+  font-weight: var(--weight-semibold);
+}
+
+.subscription-tooltip-provider {
+  color: var(--text-muted);
+  font-size: var(--text-xs);
+  font-weight: var(--weight-regular);
+}
+
+.subscription-tooltip-summary {
+  color: var(--text-muted);
+  font-size: var(--text-xs);
+  font-weight: var(--weight-medium);
+}
+
+.subscription-tooltip-devices {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-0);
+  margin: var(--space-1) 0 0;
+  padding: var(--space-1) 0 0;
+  border-top: var(--hairline) solid var(--border);
+  list-style: none;
+}
+
+.subscription-tooltip-device {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-3);
+  font-size: var(--text-xs);
+  font-weight: var(--weight-regular);
+}
+
+.subscription-tooltip-device-name {
+  color: var(--text-body);
+}
+
+.subscription-tooltip-device-state {
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+
+.subscriptions-settings-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+
+.subscriptions-settings-header > .settings-group-title {
+  margin: 0;
+}
+
+.subscription-account-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.subscription-account-card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  padding: var(--space-4);
+}
+
+.subscription-account-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+
+.subscription-account-head > .status-line {
+  margin: 0;
+}
+
+.subscription-account-id {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-width: 0;
+}
+
+.subscription-account-meta {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-0);
+  min-width: 0;
+}
+
+.subscription-device-list {
+  display: flex;
+  flex-direction: column;
+  border-top: var(--hairline) solid var(--border);
+}
+
+.subscription-device-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2) var(--space-3);
+  padding: var(--space-2) 0;
+  border-bottom: var(--hairline) solid var(--border);
+}
+
+.subscription-device-list > div:last-child .subscription-device-row {
+  padding-bottom: 0;
+  border-bottom: 0;
+}
+
+.subscription-device-info {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-0);
+  min-width: 0;
+}
+
+.subscription-device-name {
+  color: var(--text);
+  font-size: var(--text-md);
+  font-weight: var(--weight-medium);
+}
+
+.subscription-device-status {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1-5);
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+}
+
+.subscription-device-dot {
+  flex-shrink: 0;
+  width: var(--size-dot);
+  height: var(--size-dot);
+  border-radius: var(--radius-full);
+  background: var(--status-idle);
+}
+
+.subscription-device-status[data-tone='ok'] .subscription-device-dot {
+  background: var(--success);
+}
+
+.subscription-device-status[data-tone='warn'] .subscription-device-dot {
+  background: var(--warning);
+}
+
+.subscription-device-status[data-tone='muted'] .subscription-device-dot {
+  background: var(--status-idle);
+}
+
+.subscription-device-error {
+  color: var(--text-muted);
+}
+
+.subscription-empty-card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  padding: var(--space-4);
+}
+
+.subscription-empty-card > .settings-empty {
+  padding: 0;
+}
+
+.subscription-empty-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.subscription-add-note {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-3) var(--space-4);
+}
+
+.subscription-command {
+  display: block;
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-sm);
+  background: var(--code-bg);
+  color: var(--text-body);
+  font-family: var(--font-mono);
+  font-size: var(--text-sm);
+  overflow-x: auto;
+}
+
+.subscription-add-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  padding: var(--space-3) var(--space-4);
+  border-top: var(--hairline) solid var(--border);
+}
+
+@media (forced-colors: active) {
+  .subscription-avatar {
+    outline: var(--hairline) solid CanvasText;
+    outline-offset: var(--hairline);
+  }
+
+  .subscription-ring-track {
+    stroke: CanvasText;
+  }
+
+  .subscription-ring-arc[data-tone='ok'] {
+    stroke: Highlight;
+  }
+
+  .subscription-ring-arc[data-tone='warn'] {
+    stroke: CanvasText;
+    stroke-dasharray: 4 2;
+  }
+
+  .subscription-ring-arc[data-tone='muted'] {
+    stroke: GrayText;
+  }
+
+  .subscription-empty-ring,
+  .subscription-device-dot {
+    outline: var(--hairline) solid CanvasText;
+  }
 }

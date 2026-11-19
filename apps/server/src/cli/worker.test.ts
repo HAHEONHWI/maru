@@ -1,0 +1,224 @@
+import { join } from "node:path";
+import type { DatabaseSync } from "node:sqlite";
+import { afterEach, describe, expect, it } from "vitest";
+import { callMethod } from "./client.js";
+import { startDaemon, type RunningDaemon } from "../daemon/serve.js";
+import { removeTempHomes, tempHome } from "../daemon/temp-home.test-util.js";
+import { DATABASE_FILENAME } from "../daemon/paths.js";
+import { openDatabase } from "../db/database.js";
+import { text } from "../db/rows.js";
+import { setToolRunner, unavailableTool } from "../loop/engine.js";
+import type { ModelEvent, Provider, ProviderAccount, Stop } from "../providers/index.js";
+import { parseArgs, run } from "./run.js";
+
+const running: RunningDaemon[] = [];
+const extra: DatabaseSync[] = [];
+
+afterEach(async () => {
+  setToolRunner(unavailableTool);
+  for (const db of extra.splice(0)) db.close();
+  for (const daemon of running.splice(0)) await daemon.close();
+  removeTempHomes();
+});
+
+describe("maru worker", () => {
+  it("parses the worker commands", async () => {
+    expect(parseArgs(["worker", "ls", "--bot", "bot-1"])).toEqual({
+      command: "worker",
+      worker: { action: "ls", bot: "bot-1" },
+    });
+    expect(parseArgs(["worker", "ls", "--finished-before", "2026-06-01T12:00:00.000Z"])).toEqual({
+      command: "worker",
+      worker: { action: "ls", finishedBefore: "2026-06-01T12:00:00.000Z" },
+    });
+    expect(
+      parseArgs([
+        "worker",
+        "start",
+        "--title",
+        "Review",
+        "--kind",
+        "cloud-agent",
+        "--prompt",
+        "Look",
+        "--id",
+        "wrk-1",
+        "--bot",
+        "bot-1",
+        "--conversation",
+        "conv-1",
+        "--engine",
+        "codex",
+        "--status",
+        "queued",
+        "--url",
+        "https://example.com/job/1",
+        "--pr",
+        "https://example.com/pull/1",
+        "--log",
+        "job.log",
+      ]),
+    ).toEqual({
+      command: "worker",
+      worker: {
+        action: "start",
+        id: "wrk-1",
+        bot: "bot-1",
+        conversation: "conv-1",
+        title: "Review",
+        kind: "cloud-agent",
+        prompt: "Look",
+        engine: "codex",
+        status: "queued",
+        links: { url: "https://example.com/job/1", prUrl: "https://example.com/pull/1", logPath: "job.log" },
+      },
+    });
+    expect(parseArgs(["worker", "steer", "--id", "wrk-1", "look", "here"])).toEqual({
+      command: "worker",
+      worker: { action: "steer", id: "wrk-1", text: "look here" },
+    });
+    expect(parseArgs(["worker", "finish", "--id", "wrk-1", "--status", "done"])).toEqual({
+      command: "worker",
+      worker: { action: "finish", id: "wrk-1", status: "done" },
+    });
+    expect(() => parseArgs(["worker"])).toThrow("usage: maru worker ls | start | update | finish | inbox | steer | stop | rerun | dismiss");
+    expect(() => parseArgs(["worker", "start", "--title", "T"])).toThrow("worker start needs --title, --kind, and --prompt");
+    expect(() => parseArgs(["worker", "start", "--title", "T", "--kind", "cron", "--prompt", "p"])).toThrow(/--kind must be/);
+    expect(() => parseArgs(["worker", "finish", "--id", "wrk-1", "--status", "stale"])).toThrow("--status must be done, failed, or cancelled");
+    expect(() => parseArgs(["worker", "steer", "--id", "wrk-1"])).toThrow("usage: maru worker steer --id <id> <text>");
+    expect(() => parseArgs(["worker", "ls", "--finished-before", "tomorrow"])).toThrow(/ISO 8601/);
+    const help = await run(["--help"]);
+    expect(help.exitCode).toBe(0);
+    expect(help.stdout).toContain("worker ls");
+    expect(help.stdout).toContain("worker dismiss");
+    const usage = await run(["worker", "start", "--title", "T"]);
+    expect(usage.exitCode).toBe(2);
+    expect(usage.stderr).toContain("worker start needs --title, --kind, and --prompt");
+  });
+
+  it("starts, updates, and finishes a worker through the socket", async () => {
+    const { home, dataDir } = tempHome();
+    const daemon = await startDaemon({
+      dataDir,
+      home,
+      port: 0,
+      platform: "linux",
+      stderr: () => undefined,
+      loadProvider: () => Promise.resolve({ provider: immediate(), account: account() }),
+    });
+    running.push(daemon);
+    const db = openDatabase(join(dataDir, DATABASE_FILENAME));
+    extra.push(db);
+    db.prepare(
+      `INSERT INTO accounts (
+        id, provider, kind, label, base_url, status, skip_until, model_list_state, model_list_error, error
+      ) VALUES ('acct-1', 'anthropic', 'api-key', 'Work', NULL, 'unknown', NULL, 'stale', NULL, NULL)`,
+    ).run();
+    await callMethod(daemon.socketPath, "bot.create", {
+      id: "bot-1",
+      name: "Bot",
+      chain: [{ account: "acct-1", model: "model-a" }],
+    });
+    const env = { MARU_HOME: dataDir };
+    const cli = (argv: string[]) => run(argv, { env, home, platform: "linux" });
+
+    expect((await cli(["worker", "ls", "--bot", "bot-1"])).stdout).toBe("");
+    const started = await cli([
+      "worker",
+      "start",
+      "--bot",
+      "bot-1",
+      "--id",
+      "wrk-1",
+      "--title",
+      "Job",
+      "--kind",
+      "cloud-agent",
+      "--prompt",
+      "Review",
+    ]);
+    expect(started).toEqual({ exitCode: 0, stdout: "started wrk-1\n", stderr: "" });
+    const generated = await cli(["worker", "start", "--bot", "bot-1", "--title", "Gen", "--kind", "other", "--prompt", "go"]);
+    expect(generated.exitCode).toBe(0);
+    expect(generated.stdout).toMatch(/^started [0-9a-f-]{36}\n$/);
+    const listed = await cli(["worker", "ls", "--bot", "bot-1"]);
+    expect(listed.stdout).toContain("wrk-1  running  bot-1  Job\n");
+    const updated = await cli(["worker", "update", "--id", "wrk-1", "--progress", "half", "--activity", "reading"]);
+    expect(updated).toEqual({ exitCode: 0, stdout: "updated wrk-1\n", stderr: "" });
+    expect(await cli(["worker", "steer", "--id", "wrk-1", "look", "here"])).toEqual({
+      exitCode: 0,
+      stdout: "steered wrk-1\n",
+      stderr: "",
+    });
+    expect(await cli(["worker", "stop", "--id", "wrk-1"])).toEqual({ exitCode: 0, stdout: "stopped wrk-1\n", stderr: "" });
+    expect((await cli(["worker", "inbox", "--id", "wrk-1"])).stdout).toBe("steer look here\nstop\n");
+    expect((await cli(["worker", "inbox", "--id", "wrk-1"])).stdout).toBe("");
+    const finished = await cli(["worker", "finish", "--id", "wrk-1", "--status", "done"]);
+    expect(finished).toEqual({ exitCode: 0, stdout: "finished wrk-1\n", stderr: "" });
+    expect((await cli(["worker", "ls", "--bot", "bot-1"])).stdout).toContain("wrk-1  done  bot-1  Job\n");
+    expect(await cli(["worker", "dismiss", "--id", "wrk-1"])).toEqual({ exitCode: 0, stdout: "dismissed wrk-1\n", stderr: "" });
+    expect(await cli(["worker", "rerun", "--id", "wrk-1"])).toEqual({ exitCode: 0, stdout: "reran wrk-1\n", stderr: "" });
+    expect((await cli(["worker", "ls", "--bot", "bot-1"])).stdout).toContain("wrk-1  running  bot-1  Job\n");
+    const missing = await cli(["worker", "start", "--title", "T", "--kind", "other", "--prompt", "p"]);
+    expect(missing.exitCode).toBe(1);
+    expect(missing.stderr).toBe("maru: a start needs a bot\n");
+    await untilDone(db);
+  });
+});
+
+async function untilDone(db: DatabaseSync): Promise<void> {
+  const deadline = Date.now() + 5000;
+  while (Date.now() < deadline) {
+    const rows = db.prepare("SELECT status, error FROM turns WHERE trigger = 'worker'").all();
+    if (rows.length > 0 && rows.every((row) => text(row, "status") === "done")) return;
+    await new Promise((resolve) => {
+      setTimeout(resolve, 5);
+    });
+  }
+  throw new Error("worker turn did not finish");
+}
+
+function immediate(): Provider {
+  return {
+    wire: "messages",
+    models: () => Promise.resolve({ models: [], builtIn: false }),
+    stream() {
+      return events(reply("ok"));
+    },
+    classify: () => ({ failure: "invalid_request", action: "stop", retryAfterSeconds: null, message: "failed" }),
+  };
+}
+
+function account(): ProviderAccount {
+  return {
+    id: "acct-1",
+    provider: "anthropic",
+    wire: "messages",
+    baseUrl: "https://example.test/v1",
+    apiKey: "test-not-a-key",
+  };
+}
+
+function reply(body: string): ModelEvent[] {
+  return [{ type: "text", text: body }, done("end")];
+}
+
+function done(stop: Stop): ModelEvent {
+  return { type: "done", stop, rawStop: stop, refusal: "", output: [], error: undefined };
+}
+
+function events(list: readonly ModelEvent[]): AsyncIterable<ModelEvent> {
+  return {
+    [Symbol.asyncIterator]() {
+      let index = 0;
+      return {
+        next(): Promise<IteratorResult<ModelEvent>> {
+          const value = list[index];
+          if (value === undefined) return Promise.resolve({ done: true, value: undefined });
+          index += 1;
+          return Promise.resolve({ done: false, value });
+        },
+      };
+    },
+  };
+}
