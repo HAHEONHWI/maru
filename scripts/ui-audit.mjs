@@ -93,6 +93,7 @@ export const STATES = [
   // Scrolled away from the latest message so the scroll-to-bottom button is on screen.
   { id: "chat-scrolled", scenario: "long", enter: ["scroll-up"] },
   { id: "sidebar-pins", scenario: "default", enter: ["roster"] },
+  { id: "group-mention", scenario: "default", enter: ["group-mention"] },
 ];
 
 const SCENARIOS = {
@@ -339,6 +340,95 @@ async function enterState(action, arg, mac) {
         !study.querySelector(".count-badge")
       );
     }, "pinned roster with muted badges hidden").then(() => true);
+  }
+  if (action === "group-mention") {
+    const setReactValue = (el, value) => {
+      const proto =
+        el instanceof HTMLTextAreaElement
+          ? HTMLTextAreaElement.prototype
+          : HTMLInputElement.prototype;
+      const setter = Object.getOwnPropertyDescriptor(proto, "value")?.set;
+      if (setter) setter.call(el, value);
+      else el.value = value;
+      el.dispatchEvent(new Event("input", { bubbles: true }));
+    };
+    const existingGroup = () =>
+      [...document.querySelectorAll(".sidebar button")].find((button) =>
+        (button.getAttribute("aria-label") || "").startsWith("Launch,"),
+      );
+    let groupButton = existingGroup();
+    if (groupButton) {
+      groupButton.click();
+    } else {
+      const newGroup = await wait(
+        () => document.querySelector("button[aria-label='New group']"),
+        "New group button",
+      );
+      newGroup.click();
+      const dialog = await wait(
+        () => document.querySelector("[role='dialog']"),
+        "New group dialog",
+      );
+      const nameInput = await wait(
+        () => dialog.querySelector("input[type='text'], input:not([type])"),
+        "group name input",
+      );
+      setReactValue(nameInput, "Launch");
+      for (const label of ["Research", "Writing", "Study"]) {
+        const checkbox = [
+          ...dialog.querySelectorAll("input[type='checkbox']"),
+        ].find((input) =>
+          (input.closest("label")?.textContent || "").includes(label),
+        );
+        if (checkbox && !checkbox.checked) checkbox.click();
+      }
+      const submit = [...dialog.querySelectorAll("button")].find(
+        (button) => button.textContent.trim() === "Create group",
+      );
+      if (!submit) throw new Error("missing Create group button");
+      submit.click();
+      await wait(
+        () => document.querySelector("[role='dialog']") == null,
+        "New group dialog closed",
+      );
+    }
+    await wait(
+      () => (document.querySelector(".titlebar")?.textContent || "").includes("Launch"),
+      "Launch group open",
+    );
+    const frame = () =>
+      new Promise((resolve) =>
+        requestAnimationFrame(() => requestAnimationFrame(resolve)),
+      );
+    await frame();
+    const composer = await wait(
+      () => document.querySelector("textarea.composer-input"),
+      "group composer",
+    );
+    if (!document.querySelector(".mention-chip")) {
+      composer.focus();
+      setReactValue(
+        composer,
+        "@Research and @Writing can you review @nobody's draft?",
+      );
+      await frame();
+      const sendButton = await wait(
+        () =>
+          document.querySelector("button.send-button[type='submit']:not(:disabled)"),
+        "enabled send button",
+      );
+      sendButton.click();
+      await wait(() => document.querySelector(".mention-chip"), "mention chip");
+    }
+    composer.focus();
+    setReactValue(composer, "Hey @");
+    await frame();
+    composer.setSelectionRange(5, 5);
+    composer.dispatchEvent(new Event("select", { bubbles: true }));
+    return wait(
+      () => document.querySelector(".mention-picker[role='listbox']"),
+      "mention picker",
+    ).then(() => true);
   }
   if (action === "settings") {
     chord(",", "Comma");
