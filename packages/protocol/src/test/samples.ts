@@ -49,6 +49,25 @@ export const sampleConversation: Conversation = {
   preview: "Hi",
 };
 
+const sampleTeam: Conversation = {
+  id: "conv-team",
+  bot: "lead",
+  kind: "team",
+  title: "Launch",
+  model: null,
+  effort: null,
+  permission: null,
+  lastSeq: 0,
+  readSeq: 0,
+  unread: 0,
+  lastAt: null,
+  preview: null,
+  members: [
+    { bot: "lead", role: "leader" },
+    { bot: "scout", role: "member" },
+  ],
+};
+
 const messageBase = { conversation: "conv-main", turn: "turn-1", createdAt: at, replaced: false };
 
 const sampleConnect: Message = {
@@ -367,6 +386,18 @@ export const METHOD_SAMPLES: MethodSamples = {
     result: [sampleConversation],
   },
   "conversation.markRead": { params: [{ conversation: "conv-main", seq: 12 }], result: [{ readSeq: 12, unread: 0 }] },
+  "team.create": {
+    params: [{ id: "conv-team", title: "Launch", coordinator: "lead", members: ["lead", "scout"] }],
+    result: [sampleTeam],
+  },
+  "team.update": {
+    params: [
+      { id: "conv-team", key: "k-team", title: "Renamed" },
+      { id: "conv-team", key: "k-team-2", coordinator: "scout", members: ["scout", "ada"] },
+    ],
+    result: [sampleTeam],
+  },
+  "team.delete": { params: [{ id: "conv-team", key: "k-team-rm" }], result: [{}] },
   "message.react": {
     params: [{ message: "msg-reply", emoji: "👍", key: "k-10" }, { message: "msg-reply", emoji: "👍", key: "k-11", remove: true }],
     result: [{}],

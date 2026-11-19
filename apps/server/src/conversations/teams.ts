@@ -1,0 +1,230 @@
+import type { DatabaseSync } from "node:sqlite";
+import type { Conversation, Params, TeamMember } from "@chaeyn/maru-protocol";
+import { readBot, readConversation } from "../bots/bots.js";
+import { appendEvent, withTransaction } from "../db/database.js";
+import { text } from "../db/rows.js";
+import { MethodError } from "../protocol/errors.js";
+
+const KEY_LIMIT = 256;
+const updateKeys = new WeakMap<DatabaseSync, Map<string, string>>();
+const deleteKeys = new WeakMap<DatabaseSync, Map<string, string>>();
+
+export interface TeamRosterMember {
+  readonly id: string;
+  readonly name: string;
+}
+
+export function namedMembers(text: string, members: readonly TeamRosterMember[]): string[] {
+  const candidates = mentionCandidates(members);
+  const found: string[] = [];
+  const seen = new Set<string>();
+  const add = (id: string): void => {
+    if (seen.has(id)) return;
+    seen.add(id);
+    found.push(id);
+  };
+  const lines = text.split("\n");
+  const first = lines[0] ?? "";
+  if (!quotedLine(first)) {
+    const started = matchAt(text, 0, candidates);
+    const next = started === null ? undefined : text[started.end];
+    if (started !== null && (next === "," || next === ":")) add(started.botId);
+  }
+  for (const line of lines) {
+    if (quotedLine(line)) continue;
+    let index = 0;
+    while (index < line.length) {
+      const char = line[index];
+      const previous = index === 0 ? undefined : line[index - 1];
+      if (char !== "@" || (previous !== undefined && wordChar(previous))) {
+        index += 1;
+        continue;
+      }
+      const matched = matchAt(line, index + 1, candidates);
+      if (matched === null) {
+        index += 1;
+        continue;
+      }
+      add(matched.botId);
+      index = matched.end;
+    }
+  }
+  return found;
+}
+
+export function teamRoster(db: DatabaseSync, conversationId: string): TeamRosterMember[] {
+  return db
+    .prepare(
+      `SELECT bots.id AS id, bots.name AS name
+       FROM team_members
+       JOIN bots ON bots.id = team_members.bot_id
+       WHERE team_members.conversation_id = ? AND bots.archived_at IS NULL
+       ORDER BY CASE team_members.role WHEN 'leader' THEN 0 ELSE 1 END, bots.id`,
+    )
+    .all(conversationId)
+    .map((row) => ({ id: text(row, "id"), name: text(row, "name") }));
+}
+
+export function createTeam(db: DatabaseSync, params: Params<"team.create">, now: string): Conversation {
+  return withTransaction(db, () => {
+    const existing = db.prepare("SELECT kind FROM conversations WHERE id = ?").get(params.id);
+    if (existing !== undefined) {
+      if (text(existing, "kind") !== "team") throw new MethodError("conflict", `conversation ${params.id} is not a team`);
+      const conversation = readConversation(db, params.id);
+      if (conversation === null) throw new MethodError("not_found", `no team ${params.id}`);
+      return conversation;
+    }
+    const memberIds = uniqueBots(params.members);
+    requireTeamSet(memberIds, params.coordinator);
+    for (const botId of memberIds) requireLiveBot(db, botId);
+    db.prepare("INSERT INTO conversations (id, bot_id, kind, title, created_at) VALUES (?, ?, 'team', ?, ?)").run(
+      params.id,
+      params.coordinator,
+      params.title,
+      now,
+    );
+    writeMembers(db, params.id, params.coordinator, memberIds);
+    appendEvent(db, { type: "conversation", ref: params.id, createdAt: now });
+    const conversation = readConversation(db, params.id);
+    if (conversation === null) throw new Error("team insert did not return a row");
+    return conversation;
+  });
+}
+
+export function updateTeam(db: DatabaseSync, params: Params<"team.update">, now: string): Conversation {
+  const remembered = updateKeys.get(db)?.get(params.key);
+  if (remembered !== undefined) {
+    const conversation = readConversation(db, remembered);
+    if (conversation === null || conversation.kind !== "team") throw new MethodError("not_found", `no team ${remembered}`);
+    return conversation;
+  }
+  const conversation = withTransaction(db, () => {
+    const current = readConversation(db, params.id);
+    if (current === null || current.kind !== "team") throw new MethodError("not_found", `no team ${params.id}`);
+    const title = params.title === undefined ? current.title : params.title;
+    const coordinator = params.coordinator ?? current.bot;
+    const memberIds =
+      params.members === undefined ? (current.members ?? []).map((member) => member.bot) : uniqueBots(params.members);
+    requireTeamSet(memberIds, coordinator);
+    for (const botId of memberIds) requireLiveBot(db, botId);
+    const nextMembers = rolesFor(coordinator, memberIds);
+    const sameTitle = current.title === title;
+    const sameOwner = current.bot === coordinator;
+    const sameMembers = sameMembership(current.members ?? [], nextMembers);
+    if (!sameTitle || !sameOwner || !sameMembers) {
+      db.prepare("UPDATE conversations SET title = ?, bot_id = ? WHERE id = ?").run(title, coordinator, current.id);
+      if (!sameOwner || !sameMembers) writeMembers(db, current.id, coordinator, memberIds);
+      appendEvent(db, { type: "conversation", ref: current.id, createdAt: now });
+    }
+    const stored = readConversation(db, current.id);
+    if (stored === null) throw new Error("team update did not return a row");
+    return stored;
+  });
+  remember(updateKeys, db, params.key, conversation.id);
+  return conversation;
+}
+
+export function deleteTeam(db: DatabaseSync, params: Params<"team.delete">): void {
+  if (deleteKeys.get(db)?.get(params.key) === params.id) return;
+  withTransaction(db, () => {
+    const existing = db.prepare("SELECT kind FROM conversations WHERE id = ?").get(params.id);
+    if (existing === undefined || text(existing, "kind") !== "team") {
+      throw new MethodError("not_found", `no team ${params.id}`);
+    }
+    db.prepare("UPDATE messages SET replaced_by = NULL WHERE conversation_id = ?").run(params.id);
+    db.prepare(
+      "UPDATE messages SET replaced_by = NULL WHERE replaced_by IN (SELECT id FROM messages WHERE conversation_id = ?)",
+    ).run(params.id);
+    db.prepare("DELETE FROM reactions WHERE message_id IN (SELECT id FROM messages WHERE conversation_id = ?)").run(params.id);
+    db.prepare("DELETE FROM messages WHERE conversation_id = ?").run(params.id);
+    db.prepare("DELETE FROM turns WHERE conversation_id = ?").run(params.id);
+    db.prepare("DELETE FROM approvals WHERE conversation_id = ?").run(params.id);
+    db.prepare("UPDATE media SET conversation_id = NULL WHERE conversation_id = ?").run(params.id);
+    db.prepare("DELETE FROM team_members WHERE conversation_id = ?").run(params.id);
+    db.prepare("DELETE FROM conversations WHERE id = ?").run(params.id);
+  });
+  remember(deleteKeys, db, params.key, params.id);
+}
+
+function writeMembers(db: DatabaseSync, conversationId: string, coordinator: string, memberIds: readonly string[]): void {
+  db.prepare("DELETE FROM team_members WHERE conversation_id = ?").run(conversationId);
+  const insert = db.prepare("INSERT INTO team_members (conversation_id, bot_id, role) VALUES (?, ?, ?)");
+  for (const botId of memberIds) insert.run(conversationId, botId, botId === coordinator ? "leader" : "member");
+}
+
+function rolesFor(coordinator: string, memberIds: readonly string[]): TeamMember[] {
+  return memberIds.map((botId) => ({ bot: botId, role: botId === coordinator ? "leader" : "member" }));
+}
+
+function sameMembership(current: readonly TeamMember[], next: readonly TeamMember[]): boolean {
+  if (current.length !== next.length) return false;
+  const roles = new Map(current.map((member) => [member.bot, member.role]));
+  return next.every((member) => roles.get(member.bot) === member.role);
+}
+
+function requireTeamSet(memberIds: readonly string[], coordinator: string): void {
+  if (memberIds.length < 2 || memberIds.length > 6) throw new MethodError("invalid_params", "a team has 2 to 6 bots");
+  if (!memberIds.includes(coordinator)) throw new MethodError("invalid_params", "the coordinator is not a member");
+}
+
+function requireLiveBot(db: DatabaseSync, id: string): void {
+  if (readBot(db, id) === null) throw new MethodError("not_found", `no bot ${id}`);
+}
+
+function uniqueBots(ids: readonly string[]): string[] {
+  const seen = new Set<string>();
+  const unique: string[] = [];
+  for (const id of ids) {
+    if (seen.has(id)) continue;
+    seen.add(id);
+    unique.push(id);
+  }
+  return unique;
+}
+
+interface MentionCandidate {
+  readonly botId: string;
+  readonly label: string;
+  readonly order: number;
+}
+
+function mentionCandidates(members: readonly TeamRosterMember[]): MentionCandidate[] {
+  const candidates: MentionCandidate[] = [];
+  members.forEach((member, order) => {
+    [member.id, member.name].forEach((label, place) => {
+      if (label.length === 0) return;
+      candidates.push({ botId: member.id, label: label.toLowerCase(), order: order * 2 + place });
+    });
+  });
+  candidates.sort((left, right) => right.label.length - left.label.length || left.order - right.order);
+  return candidates;
+}
+
+function matchAt(source: string, index: number, candidates: readonly MentionCandidate[]): { botId: string; end: number } | null {
+  const rest = source.slice(index).toLowerCase();
+  for (const candidate of candidates) {
+    if (!rest.startsWith(candidate.label)) continue;
+    const after = rest[candidate.label.length];
+    if (after !== undefined && wordChar(after)) continue;
+    return { botId: candidate.botId, end: index + candidate.label.length };
+  }
+  return null;
+}
+
+function quotedLine(line: string): boolean {
+  return line.trimStart().startsWith(">");
+}
+
+function wordChar(char: string): boolean {
+  return /[\p{L}\p{N}]/u.test(char);
+}
+
+function remember(map: WeakMap<DatabaseSync, Map<string, string>>, db: DatabaseSync, key: string, id: string): void {
+  const keys = map.get(db) ?? new Map<string, string>();
+  if (!map.has(db)) map.set(db, keys);
+  if (keys.size >= KEY_LIMIT && !keys.has(key)) {
+    const oldest = keys.keys().next().value;
+    if (oldest !== undefined) keys.delete(oldest);
+  }
+  keys.set(key, id);
+}

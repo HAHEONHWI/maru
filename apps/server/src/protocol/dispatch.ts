@@ -22,6 +22,7 @@ import { gateBot, noteBotChange } from "../approvals/gate.js";
 import { listApprovals, resolveApproval } from "../approvals/store.js";
 import { postConversation } from "../approvals/post.js";
 import { readConversationPage } from "../conversations/messages.js";
+import { createTeam, deleteTeam, updateTeam } from "../conversations/teams.js";
 import { reactToMessage } from "../conversations/reactions.js";
 import { markRead } from "../conversations/read.js";
 import { displayCode, type PairingCodes } from "../devices/pairing.js";
@@ -144,6 +145,12 @@ const HANDLERS: { readonly [M in MethodName]?: Handler<M> } = {
   "conversation.edit": (services, _caller, params) => editConversation(services, params),
   "conversation.settings": ({ db, now }, _caller, params) => updateConversationSettings(db, params, now().toISOString()),
   "conversation.markRead": ({ db }, _caller, params) => markRead(db, params),
+  "team.create": ({ db, now }, _caller, params) => createTeam(db, params, now().toISOString()),
+  "team.update": ({ db, now }, _caller, params) => updateTeam(db, params, now().toISOString()),
+  "team.delete": ({ db }, _caller, params) => {
+    deleteTeam(db, params);
+    return {};
+  },
   "message.react": ({ db, now }, caller, params) => reactToMessage(db, caller, params, now().toISOString()),
   "routine.list": ({ db }, caller, params) => listRoutinesFor(db, caller, params.bot),
   "routine.create": ({ db, now }, caller, params) => createRoutine(db, caller, params, now()),
