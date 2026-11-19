@@ -6,11 +6,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Agent, AssistantApi, AssistantIndex } from '../../shared/assistant'
 import { AssistantContext } from './context'
 import { NOTIFICATION_DEFAULTS } from '../../shared/notifications'
+import { AGENT_ORDER_KEY, loadAgentOrder, resetAgentOrderCache } from './agentOrder'
 import { loadHiddenAgents, resetHiddenAgentsCache } from './hiddenAgents'
 import { notificationSettingsStore } from './notificationPrefs'
+import { SIDEBAR_WIDTH } from './panelWidths'
 import {
   loadPinnedAgents,
   pinAgent,
+  PINNED_AGENTS_KEY,
   resetPinnedAgentsCache,
   savePinnedAgents,
 } from './pinnedAgents'
@@ -159,8 +162,8 @@ async function renderSidebar(
           onNewBot={() => {}}
           onOpenSettings={() => {}}
           width={width}
-          widthMin={200}
-          widthMax={420}
+          widthMin={SIDEBAR_WIDTH.min}
+          widthMax={SIDEBAR_WIDTH.max}
           onWidthChange={onWidthChange}
           onWidthReset={() => {}}
           onCollapseToRail={onCollapseToRail}
@@ -189,6 +192,7 @@ describe('Sidebar roster', () => {
     window.localStorage.clear()
     resetPinnedAgentsCache()
     resetHiddenAgentsCache()
+    resetAgentOrderCache()
   })
 
   afterEach(() => {
@@ -196,6 +200,7 @@ describe('Sidebar roster', () => {
     window.localStorage.clear()
     resetPinnedAgentsCache()
     resetHiddenAgentsCache()
+    resetAgentOrderCache()
   })
 
   it('badges each bot with the unread replies across its chats', async () => {
@@ -459,9 +464,17 @@ describe('Sidebar roster', () => {
 
   it('resize handle below the medium min snaps to the rail', async () => {
     const onCollapseToRail = vi.fn()
-    await renderSidebar({ width: 200, onCollapseToRail })
+    const onWidthChange = vi.fn()
+    await renderSidebar({ width: 180, onCollapseToRail, onWidthChange })
     const handle = screen.getByRole('separator', { name: 'Resize sidebar' })
     fireEvent.keyDown(handle, { key: 'ArrowLeft' })
+    expect(onCollapseToRail).not.toHaveBeenCalled()
+    expect(onWidthChange).toHaveBeenCalledWith(170)
+
+    cleanup()
+    await renderSidebar({ width: 160, onCollapseToRail })
+    const minHandle = screen.getByRole('separator', { name: 'Resize sidebar' })
+    fireEvent.keyDown(minHandle, { key: 'ArrowLeft' })
     expect(onCollapseToRail).toHaveBeenCalledTimes(1)
   })
 
@@ -479,11 +492,104 @@ describe('Sidebar roster', () => {
       fireEvent.pointerUp(handle, { pointerId: 1, clientX: toX })
     }
 
-    drag(SIDEBAR_RAIL_WIDTH + 100)
+    drag(SIDEBAR_RAIL_WIDTH + 80)
     expect(onWidthChange, 'short drag stays on the rail').not.toHaveBeenCalled()
 
-    drag(SIDEBAR_RAIL_WIDTH + 180)
-    expect(onWidthChange).toHaveBeenCalledWith(SIDEBAR_RAIL_WIDTH + 180)
+    drag(SIDEBAR_RAIL_WIDTH + 120)
+    expect(onWidthChange).toHaveBeenCalledWith(SIDEBAR_RAIL_WIDTH + 120)
+  })
+
+  it('reorders unpinned bots by drag and restores the saved order across reload', async () => {
+    await renderSidebar({ width: 272 })
+    const unpinnedList = () => screen.getByRole('list', { name: 'Bots' })
+    const botNames = () =>
+      within(unpinnedList())
+        .getAllByRole('button')
+        .map((button) => button.querySelector('.bot-row-name')?.textContent)
+
+    expect(botNames()).toEqual(['Chief', 'Research', 'Writing'])
+
+    const writing = within(unpinnedList()).getByRole('button', { name: /Writing/ })
+    const chief = within(unpinnedList()).getByRole('button', { name: /Chief/ })
+    fireEvent.dragStart(writing)
+    fireEvent.dragOver(chief)
+    fireEvent.drop(chief)
+    fireEvent.dragEnd(writing)
+
+    expect(botNames()).toEqual(['Writing', 'Chief', 'Research'])
+    expect(loadAgentOrder()).toEqual(['writing', 'chief', 'research'])
+    expect(window.localStorage.getItem(AGENT_ORDER_KEY)).toBe(
+      JSON.stringify(['writing', 'chief', 'research']),
+    )
+
+    cleanup()
+    resetAgentOrderCache()
+    await renderSidebar({ width: 272 })
+    expect(botNames()).toEqual(['Writing', 'Chief', 'Research'])
+  })
+
+  it('reorders pinned bots among pins, blocks cross-section drags, and survives reload', async () => {
+    savePinnedAgents(['chief', 'research'])
+    await renderSidebar({ width: 272 })
+    const pinnedGroup = () => screen.getByRole('group', { name: 'Pinned bots' })
+    const pinnedNames = () =>
+      within(pinnedGroup())
+        .getAllByRole('button')
+        .map((button) => button.querySelector('.agent-tile-name')?.textContent)
+
+    expect(pinnedNames()).toEqual(['Chief', 'Research'])
+
+    const research = within(pinnedGroup()).getByRole('button', { name: /Research/ })
+    const chief = within(pinnedGroup()).getByRole('button', { name: /Chief/ })
+    const writing = within(screen.getByRole('list', { name: 'Bots' })).getByRole('button', {
+      name: /Writing/,
+    })
+
+    fireEvent.dragStart(research)
+    fireEvent.dragOver(writing)
+    fireEvent.drop(writing)
+    fireEvent.dragEnd(research)
+    expect(pinnedNames()).toEqual(['Chief', 'Research'])
+    expect(loadPinnedAgents()).toEqual(['chief', 'research'])
+
+    fireEvent.dragStart(research)
+    fireEvent.dragOver(chief)
+    fireEvent.drop(chief)
+    fireEvent.dragEnd(research)
+
+    expect(pinnedNames()).toEqual(['Research', 'Chief'])
+    expect(window.localStorage.getItem(PINNED_AGENTS_KEY)).toBe(
+      JSON.stringify(['research', 'chief']),
+    )
+
+    cleanup()
+    resetPinnedAgentsCache()
+    await renderSidebar({ width: 272 })
+    expect(pinnedNames()).toEqual(['Research', 'Chief'])
+  })
+
+  it('moves a focused bot up or down with the keyboard and persists across reload', async () => {
+    await renderSidebar({ width: 272 })
+    const unpinnedList = () => screen.getByRole('list', { name: 'Bots' })
+    const botNames = () =>
+      within(unpinnedList())
+        .getAllByRole('button')
+        .map((button) => button.querySelector('.bot-row-name')?.textContent)
+
+    const writing = within(unpinnedList()).getByRole('button', { name: /Writing/ })
+    writing.focus()
+    fireEvent.keyDown(writing, { key: 'ArrowUp', altKey: true })
+    expect(botNames()).toEqual(['Chief', 'Writing', 'Research'])
+
+    const chief = within(unpinnedList()).getByRole('button', { name: /Chief/ })
+    chief.focus()
+    fireEvent.keyDown(chief, { key: 'ArrowDown', altKey: true })
+    expect(botNames()).toEqual(['Writing', 'Chief', 'Research'])
+
+    cleanup()
+    resetAgentOrderCache()
+    await renderSidebar({ width: 272 })
+    expect(botNames()).toEqual(['Writing', 'Chief', 'Research'])
   })
 
   it('rail expand control calls the sidebar toggle', async () => {

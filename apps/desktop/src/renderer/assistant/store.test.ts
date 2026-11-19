@@ -541,7 +541,13 @@ describe('applyPush', () => {
     saveBotGroups([])
     const missing = open([])
     expect(selectTimeline(missing, 0).filter((item) => item.kind === 'typing')).toEqual([
-      { kind: 'typing', key: 'typing-chief', agentId: 'chief' },
+      {
+        kind: 'typing',
+        key: 'typing-chief',
+        agentId: 'chief',
+        progress: 'Thinking…',
+        work: { state: 'running', startedAt: 1000, endedAt: null, steps: [], subagents: [] },
+      },
     ])
     expect(kinds(missing)).not.toContain('streaming-run')
     expect(kinds(missing)).not.toContain('work')
@@ -559,8 +565,19 @@ describe('applyPush', () => {
     ])
     const listed = open([])
     expect(selectTimeline(listed, 0).filter((item) => item.kind === 'typing')).toEqual([
-      { kind: 'typing', key: 'typing-chief', agentId: 'chief' },
-      { kind: 'typing', key: 'typing-research', agentId: 'research' },
+      {
+        kind: 'typing',
+        key: 'typing-chief',
+        agentId: 'chief',
+        progress: 'Thinking…',
+        work: { state: 'running', startedAt: 1000, endedAt: null, steps: [], subagents: [] },
+      },
+      {
+        kind: 'typing',
+        key: 'typing-research',
+        agentId: 'research',
+        work: { state: 'running', startedAt: 1000, endedAt: null, steps: [], subagents: [] },
+      },
     ])
     saveBotGroups([])
   })
@@ -1475,7 +1492,15 @@ describe('group thread merge and direct replies', () => {
       push({ type: 'run', run: directRun })
       expect(
         selectTimeline(store.getState(), 1000).filter((item) => item.kind === 'typing'),
-      ).toEqual([{ kind: 'typing', key: 'typing-research', agentId: 'research' }])
+      ).toEqual([
+        {
+          kind: 'typing',
+          key: 'typing-research',
+          agentId: 'research',
+          progress: 'Thinking…',
+          work: { state: 'running', startedAt: 1000, endedAt: null, steps: [], subagents: [] },
+        },
+      ])
 
       // When the run completes, typing clears and readSession refreshes the reply.
       researchMessages = [

@@ -158,7 +158,42 @@ describe('PanelResizeHandle', () => {
     fireEvent.keyDown(screen.getByRole('separator', { name: 'Resize sidebar' }), {
       key: 'ArrowRight',
     })
-    expect(onChange).toHaveBeenCalledWith(SIDEBAR_WIDTH.min)
+    expect(onChange).toHaveBeenCalledWith(160)
     expect(onCollapse).not.toHaveBeenCalled()
+  })
+
+  it('stays expanded at 175px and collapses only when dragged below 160px', () => {
+    const onChange = vi.fn()
+    const onCollapse = vi.fn()
+    render(
+      <PanelResizeHandle
+        label="Resize sidebar"
+        edge="end"
+        value={200}
+        min={SIDEBAR_WIDTH.min}
+        max={SIDEBAR_WIDTH.max}
+        direction={1}
+        onChange={onChange}
+        onReset={vi.fn()}
+        onCollapse={onCollapse}
+      />,
+    )
+
+    const handle = screen.getByRole('separator', { name: 'Resize sidebar' })
+    Object.assign(handle, {
+      setPointerCapture: () => undefined,
+      hasPointerCapture: () => false,
+    })
+
+    fireEvent.pointerDown(handle, { button: 0, pointerId: 1, clientX: 200 })
+    fireEvent.pointerMove(handle, { pointerId: 1, clientX: 175 })
+    fireEvent.pointerUp(handle, { pointerId: 1, clientX: 175 })
+    expect(onChange).toHaveBeenCalledWith(175)
+    expect(onCollapse).not.toHaveBeenCalled()
+
+    fireEvent.pointerDown(handle, { button: 0, pointerId: 2, clientX: 200 })
+    fireEvent.pointerMove(handle, { pointerId: 2, clientX: 150 })
+    fireEvent.pointerUp(handle, { pointerId: 2, clientX: 150 })
+    expect(onCollapse).toHaveBeenCalledTimes(1)
   })
 })

@@ -5,6 +5,7 @@ import {
   parseServerFrame,
   PROTOCOL_VERSION,
   type EventFrame,
+  type MethodName,
   type ResponseFrame,
 } from "@chaeyn/maru-protocol";
 import { WebSocket, type RawData } from "ws";
@@ -28,7 +29,8 @@ export interface LinkOptions {
   readonly lastSeq: number | null;
   readonly log: LinkLog;
   readonly onSeq: (seq: number) => void;
-  readonly onEvent?: (frame: EventFrame) => void;
+  readonly onEvent?: (frame: EventFrame) => boolean | undefined;
+  readonly onConnected?: (resumed: boolean) => void;
   readonly retryMs?: number;
   readonly maxRetryMs?: number;
   readonly idleMs?: number;
@@ -44,6 +46,8 @@ export class PrimaryLink {
   #delay: number;
   #stopped = false;
   #halted = false;
+  #nextId = 2;
+  #pending = new Map<number, { method: MethodName; resolve: (frame: ResponseFrame) => void; reject: (error: Error) => void }>();
 
   constructor(options: LinkOptions) {
     this.#options = options;
@@ -57,6 +61,29 @@ export class PrimaryLink {
 
   lastSeq(): number | null {
     return this.#lastSeq;
+  }
+
+  call(method: MethodName, params: unknown): Promise<ResponseFrame> {
+    const socket = this.#socket;
+    if (this.#state !== "connected" || socket === null || socket.readyState !== WebSocket.OPEN) {
+      return Promise.reject(new Error("primary unreachable"));
+    }
+    const id = this.#nextId;
+    this.#nextId += 1;
+    return new Promise((resolve, reject) => {
+      this.#pending.set(id, { method, resolve, reject });
+      socket.send(JSON.stringify({ id, method, params }));
+    });
+  }
+
+  advance(seq: number): void {
+    if (this.#lastSeq !== null && seq <= this.#lastSeq) return;
+    this.#moveTo(seq);
+  }
+
+  commit(seq: number): void {
+    if (this.#lastSeq === seq) return;
+    this.#moveTo(seq);
   }
 
   start(): void {
@@ -117,17 +144,31 @@ export class PrimaryLink {
   #receive(socket: WebSocket, data: RawData): void {
     if (socket !== this.#socket || !Buffer.isBuffer(data)) return;
     const json = parseJson(data.toString("utf8"));
-    const parsed = json.ok ? parseServerFrame(json.value, (frameId) => (frameId === HELLO_ID ? "hello" : undefined)) : null;
+    const parsed = json.ok ? parseServerFrame(json.value, (frameId) => this.#methodOf(frameId)) : null;
     if (parsed === null || !parsed.ok) {
       this.#options.log("error", "join-frame", { message: "the primary sent a frame this build cannot read" });
       socket.terminate();
       return;
     }
     if (parsed.value.kind === "response") {
-      this.#helloAnswered(socket, parsed.value.frame);
+      const frame = parsed.value.frame;
+      if (frame.id === HELLO_ID) this.#helloAnswered(socket, frame);
+      else this.#answered(frame);
       return;
     }
     this.#event(socket, parsed.value.frame);
+  }
+
+  #methodOf(frameId: number): MethodName | undefined {
+    if (frameId === HELLO_ID) return "hello";
+    return this.#pending.get(frameId)?.method;
+  }
+
+  #answered(frame: ResponseFrame): void {
+    const pending = this.#pending.get(frame.id);
+    if (pending === undefined) return;
+    this.#pending.delete(frame.id);
+    pending.resolve(frame);
   }
 
   #event(socket: WebSocket, frame: EventFrame): void {
@@ -135,8 +176,9 @@ export class PrimaryLink {
       this.#sendHello(socket, frame.data.nonce);
       return;
     }
-    this.#options.onEvent?.(frame);
+    const held = this.#options.onEvent?.(frame) === false;
     if (frame.event === "message.delta") return;
+    if (held) return;
     this.#moveTo(frame.seq);
   }
 
@@ -151,9 +193,7 @@ export class PrimaryLink {
       this.#state = "connected";
       this.#delay = this.#options.retryMs ?? RETRY_MS;
       this.#options.log("info", "join-connected", { lastSeq: this.#lastSeq ?? -1 });
-      if (this.#lastSeq === null && "eventSeq" in frame.result && typeof frame.result.eventSeq === "number") {
-        this.#moveTo(frame.result.eventSeq);
-      }
+      this.#options.onConnected?.(this.#lastSeq !== null);
       return;
     }
     const code = frame.error.code;
@@ -179,6 +219,7 @@ export class PrimaryLink {
   #closed(socket: WebSocket, code: number): void {
     if (socket !== this.#socket) return;
     this.#socket = null;
+    this.#failPending();
     if (this.#idle !== null) clearTimeout(this.#idle);
     this.#idle = null;
     if (this.#stopped) return;
@@ -196,6 +237,13 @@ export class PrimaryLink {
     this.#retry = setTimeout(() => {
       this.#dial();
     }, wait);
+  }
+
+  #failPending(): void {
+    const pending = this.#pending;
+    this.#pending = new Map();
+    const error = new Error("primary unreachable");
+    for (const item of pending.values()) item.reject(error);
   }
 
   #clearTimers(): void {

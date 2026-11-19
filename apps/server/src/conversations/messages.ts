@@ -2,11 +2,13 @@ import type { DatabaseSync } from "node:sqlite";
 import {
   attempt,
   chainEntry,
+  CONNECTION_STATES,
   message,
   parse,
   turn,
   type Attempt,
   type Attachment,
+  type ConnectionState,
   type Message,
   type Schema,
   type Turn,
@@ -42,6 +44,7 @@ export interface StepData {
   readonly output?: readonly unknown[];
   /** Set once the tool has a stored result. A missing result has not run to completion. */
   readonly result?: string;
+  readonly worker?: string;
 }
 
 export interface StoredMessage {
@@ -54,7 +57,7 @@ export interface StoredMessage {
 export interface NewMessage {
   readonly id: string;
   readonly conversationId: string;
-  readonly kind: "user" | "assistant" | "step" | "event" | "card" | "progress" | "file";
+  readonly kind: "user" | "assistant" | "step" | "event" | "card" | "progress" | "file" | "connect";
   readonly authorBotId: string | null;
   readonly turnId: string | null;
   readonly text: string;
@@ -252,6 +255,7 @@ function toMessage(row: Row): Message {
         status: step.status,
         summary: step.summary,
         narration: step.narration,
+        ...(step.worker === undefined ? {} : { worker: step.worker }),
       };
       break;
     }
@@ -260,6 +264,18 @@ function toMessage(row: Row): Message {
       break;
     case "card":
       value = { ...common, kind: "card", text: body, routine: stringOrNull(data["routine"]) };
+      break;
+    case "connect":
+      value = {
+        ...common,
+        kind: "connect",
+        text: body,
+        plugin: stringOrNull(data["plugin"]),
+        connector: stringOrNull(data["connector"]),
+        label: stringOrNull(data["label"]),
+        reason: connectReason(data["reason"]),
+        state: connectState(data["state"]),
+      };
       break;
     default:
       throw new Error(`unknown message kind ${kind}`);
@@ -299,6 +315,7 @@ function stepData(data: Readonly<Record<string, unknown>>): StepData {
   const extra = recordOrNull(data["extra"]);
   const output = arrayOrNull(data["output"]);
   const result = data["result"];
+  const worker = stringOrNull(data["worker"]);
   return {
     tool: stringField(data, "tool", "tool"),
     status: stepStatus,
@@ -310,6 +327,7 @@ function stepData(data: Readonly<Record<string, unknown>>): StepData {
     batch: stringField(data, "batch", "batch"),
     ...(output === null ? {} : { output }),
     ...(typeof result === "string" ? { result } : {}),
+    ...(worker === null ? {} : { worker }),
   };
 }
 
@@ -352,8 +370,28 @@ function postOf(value: unknown): "reply" | "progress" | "file" {
 }
 
 function triggerOf(value: string): Turn["trigger"] {
-  if (value === "user" || value === "worker" || value === "bot" || value === "routine" || value === "retry") return value;
+  if (
+    value === "user" ||
+    value === "worker" ||
+    value === "bot" ||
+    value === "routine" ||
+    value === "retry" ||
+    value === "connect"
+  ) {
+    return value;
+  }
   throw new Error(`unknown turn trigger ${value}`);
+}
+
+function connectReason(value: unknown): "install" | "sign-in" | "permission" {
+  if (value === "install" || value === "sign-in" || value === "permission") return value;
+  throw new Error(`unknown connect reason`);
+}
+
+function connectState(value: unknown): ConnectionState {
+  const found = CONNECTION_STATES.find((state) => state === value);
+  if (found === undefined) throw new Error(`unknown connect state`);
+  return found;
 }
 
 function stateOf(value: string): Turn["state"] {

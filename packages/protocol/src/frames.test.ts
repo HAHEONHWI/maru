@@ -33,7 +33,7 @@ describe("request frames", () => {
   });
 
   it("answers an unknown method with unknown_method", () => {
-    expect(parseRequestFrame({ id: 2, method: "worker.list", params: {} })).toMatchObject({
+    expect(parseRequestFrame({ id: 2, method: "not.a.method", params: {} })).toMatchObject({
       ok: false,
       code: "unknown_method",
       id: 2,

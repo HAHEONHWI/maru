@@ -30,6 +30,17 @@ import {
   message,
   modelList,
   permissionMode,
+  routine,
+  routineRun,
+  schedule,
+  WORKER_FINISH_STATUSES,
+  WORKER_KINDS,
+  WORKER_STATUSES,
+  worker,
+  workerEngine,
+  workerLinks,
+  workerPrompt,
+  workerRequest,
   pluginRecord,
   pluginSkipped,
   seq,
@@ -45,6 +56,7 @@ import {
 import { array, boolean, integer, nullable, object, oneOf, string, tagged, type Infer, type Schema } from "./schema.js";
 
 const empty = object({});
+const watermark = { eventSeq: seq };
 
 /** `connection.update` `default` and `conversation.send` `interrupt` accept `true` and nothing else. */
 const onlyTrue: Schema<true> = {
@@ -78,7 +90,7 @@ export const METHODS = {
 
   "bot.list": {
     params: empty,
-    result: object({ bots: array(bot), conversations: array(conversation) }),
+    result: object({ bots: array(bot), conversations: array(conversation) }, watermark),
   },
   "bot.create": {
     params: object({ id, name: label }, { conversation: id, ...botSettings }),
@@ -91,6 +103,10 @@ export const METHODS = {
   "bot.delete": {
     params: object({ id, key }),
     result: empty,
+  },
+  "bot.message": {
+    params: object({ bot: id, text, key }, { from: id }),
+    result: object({ message: id, turn: nullable(id) }),
   },
   "bot.files.list": {
     params: object({ bot: id }, { dir: filePath }),
@@ -107,6 +123,14 @@ export const METHODS = {
   "bot.files.delete": {
     params: object({ bot: id, path: filePath, key }),
     result: empty,
+  },
+  "profile.read": {
+    params: empty,
+    result: object({ text, modifiedAt: nullable(timestamp) }),
+  },
+  "profile.write": {
+    params: object({ text, key }, { baseModifiedAt: timestamp }),
+    result: object({ text, modifiedAt: timestamp }),
   },
 
   "conversation.read": {
@@ -155,9 +179,96 @@ export const METHODS = {
     params: object({ conversation: id, seq }),
     result: object({ readSeq: seq, unread: count }),
   },
+  "team.create": {
+    params: object({
+      id,
+      title: label,
+      coordinator: id,
+      members: array(id, { min: 1, max: 6 }),
+    }),
+    result: conversation,
+  },
+  "team.update": {
+    params: object({ id, key }, { title: label, coordinator: id, members: array(id, { min: 1, max: 6 }) }),
+    result: conversation,
+  },
+  "team.delete": {
+    params: object({ id, key }),
+    result: empty,
+  },
   "message.react": {
     params: object({ message: id, emoji, key }, { remove: boolean }),
     result: empty,
+  },
+
+  "routine.list": {
+    params: object({}, { bot: id }),
+    result: object({ routines: array(routine) }),
+  },
+  "routine.create": {
+    params: object({ id, bot: id, name: label, prompt: text, schedule }, { enabled: boolean }),
+    result: routine,
+  },
+  "routine.update": {
+    params: object({ id, key }, { name: label, prompt: text, enabled: boolean, schedule }),
+    result: routine,
+  },
+  "routine.delete": {
+    params: object({ id, key }),
+    result: empty,
+  },
+  "routine.run": {
+    params: object({ id, key }),
+    result: routineRun,
+  },
+
+  "worker.list": {
+    params: object({}, { bot: id, finishedBefore: timestamp }),
+    result: object({ workers: array(worker) }),
+  },
+  "worker.start": {
+    params: object(
+      { id, title: label, kind: oneOf(WORKER_KINDS), prompt: workerPrompt },
+      { bot: id, conversation: id, engine: workerEngine, status: oneOf(WORKER_STATUSES), links: workerLinks },
+    ),
+    result: worker,
+  },
+  "worker.update": {
+    params: object(
+      { id, key },
+      {
+        status: oneOf(WORKER_STATUSES),
+        title: label,
+        progress: nullable(string({ max: 2000 })),
+        activity: nullable(string({ max: 500 })),
+        links: nullable(workerLinks),
+      },
+    ),
+    result: worker,
+  },
+  "worker.finish": {
+    params: object({ id, key, status: oneOf(WORKER_FINISH_STATUSES) }),
+    result: worker,
+  },
+  "worker.inbox": {
+    params: object({ id }),
+    result: object({ requests: array(workerRequest) }),
+  },
+  "worker.steer": {
+    params: object({ id, key, text: workerPrompt }),
+    result: empty,
+  },
+  "worker.stop": {
+    params: object({ id, key }),
+    result: empty,
+  },
+  "worker.rerun": {
+    params: object({ id, key }),
+    result: worker,
+  },
+  "worker.dismiss": {
+    params: object({ id, key }),
+    result: worker,
   },
 
   "approval.list": {
@@ -165,13 +276,13 @@ export const METHODS = {
     result: object({ approvals: array(approval) }),
   },
   "approval.resolve": {
-    params: object({ id, decision: oneOf(["allow-once", "deny"]), key }),
+    params: object({ id, decision: oneOf(["allow-once", "deny", "send", "discard"]), key }),
     result: approval,
   },
 
   "account.list": {
     params: empty,
-    result: object({ accounts: array(account) }),
+    result: object({ accounts: array(account) }, watermark),
   },
   "account.add": {
     params: tagged("kind", {
@@ -207,7 +318,7 @@ export const METHODS = {
 
   "model.list": {
     params: object({}, { account: id }),
-    result: object({ accounts: array(modelList) }),
+    result: object({ accounts: array(modelList) }, watermark),
   },
   "model.refresh": {
     params: object({ key }, { account: id }),
@@ -220,7 +331,15 @@ export const METHODS = {
 
   "settings.get": {
     params: empty,
-    result: settings,
+    result: object(
+      {
+        permission: permissionMode,
+        effort: nullable(effort),
+        device: nullable(id),
+        folder: nullable(filePath),
+      },
+      watermark,
+    ),
   },
   "settings.update": {
     params: object(
@@ -238,7 +357,7 @@ export const METHODS = {
 
   "device.list": {
     params: empty,
-    result: object({ devices: array(device) }),
+    result: object({ devices: array(device) }, watermark),
   },
   "device.add": {
     params: object({ name: label, kind: oneOf(["joined", "client"]), key }),
@@ -280,6 +399,10 @@ export const METHODS = {
   "connector.remove": {
     params: object({ id: slug, key }),
     result: empty,
+  },
+  "connector.propose": {
+    params: object({ connector: slug }, { label: slug }),
+    result: message,
   },
   "connection.add": {
     params: object({ id, connector: slug, label: slug }, { fields: settingValues }),

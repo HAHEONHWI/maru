@@ -1,19 +1,26 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
-import { parseRequestFrame, PROTOCOL_VERSION, type MethodName } from "@chaeyn/maru-protocol";
+import { parseRequestFrame, PROTOCOL_VERSION, type MethodName, type RequestFrame } from "@chaeyn/maru-protocol";
 import { pathnameOf, readJson, sendError, sendJson, type Listener } from "../daemon/http.js";
 import type { DaemonStatus } from "../daemon/status.js";
+import { MethodError } from "../protocol/errors.js";
+import { cachedMethod, UNREACHABLE, type SettingsCache } from "./cache.js";
+import type { PrimaryLink } from "./link.js";
 import { NO_SECRETS } from "./secrets.js";
 
 const SECRET_METHODS: ReadonlySet<MethodName> = new Set(["account.add", "connection.add", "connection.update"]);
 
-const NOT_HERE = "this device is joined to a primary; run this on the primary";
+export interface JoinGate {
+  readonly link: PrimaryLink;
+  readonly cache: () => SettingsCache | null;
+}
 
 export function handleJoinedHttp(
   snapshot: () => DaemonStatus,
   listener: Listener,
+  gate: JoinGate,
 ): (req: IncomingMessage, res: ServerResponse) => void {
   return (req, res) => {
-    respond(req, res, snapshot, listener).catch((error: unknown) => {
+    respond(req, res, snapshot, listener, gate).catch((error: unknown) => {
       sendError(res, 500, "internal", error instanceof Error ? error.message : "internal error");
     });
   };
@@ -24,6 +31,7 @@ async function respond(
   res: ServerResponse,
   snapshot: () => DaemonStatus,
   listener: Listener,
+  gate: JoinGate,
 ): Promise<void> {
   const route = `${req.method ?? ""} ${pathnameOf(req.url) ?? ""}`;
   if (route === "GET /healthz") {
@@ -40,13 +48,13 @@ async function respond(
     return;
   }
   if (listener === "unix" && route === "POST /rpc") {
-    await rpc(req, res);
+    await rpc(req, res, gate);
     return;
   }
   sendError(res, 404, "not_found", listener === "unix" ? "only GET /healthz, GET /status, POST /rpc" : "only GET /healthz");
 }
 
-async function rpc(req: IncomingMessage, res: ServerResponse): Promise<void> {
+async function rpc(req: IncomingMessage, res: ServerResponse, gate: JoinGate): Promise<void> {
   const body = await readJson(req, res);
   if (body === undefined) return;
   const request = parseRequestFrame(body);
@@ -60,5 +68,51 @@ async function rpc(req: IncomingMessage, res: ServerResponse): Promise<void> {
     sendJson(res, 200, { id, ok: false, error: { code: "forbidden", message: NO_SECRETS } });
     return;
   }
-  sendJson(res, 200, { id, ok: false, error: { code: "unavailable", message: NOT_HERE } });
+  const cache = gate.cache();
+  if (cache !== null && cachedMethod(method)) {
+    if (!cache.filled()) {
+      if (gate.link.state() !== "connected") {
+        refuse(res, id);
+        return;
+      }
+      try {
+        await cache.wait();
+      } catch {
+        if (!cache.filled()) {
+          refuse(res, id);
+          return;
+        }
+      }
+    }
+    answer(res, id, request.value, cache);
+    return;
+  }
+  if (gate.link.state() !== "connected") {
+    refuse(res, id);
+    return;
+  }
+  try {
+    const frame = await gate.link.call(method, request.value.params);
+    if (frame.ok) sendJson(res, 200, { id, ok: true, result: frame.result });
+    else sendJson(res, 200, { id, ok: false, error: frame.error });
+  } catch {
+    refuse(res, id);
+  }
+}
+
+function answer(res: ServerResponse, id: number, request: RequestFrame, cache: SettingsCache): void {
+  try {
+    sendJson(res, 200, { id, ok: true, result: cache.answer(request) });
+  } catch (error) {
+    if (error instanceof MethodError) {
+      sendJson(res, 200, { id, ok: false, error: { code: error.code, message: error.message } });
+      return;
+    }
+    const message = error instanceof Error ? error.message : "internal error";
+    sendJson(res, 200, { id, ok: false, error: { code: "internal", message } });
+  }
+}
+
+function refuse(res: ServerResponse, id: number): void {
+  sendJson(res, 200, { id, ok: false, error: { code: "unavailable", message: UNREACHABLE } });
 }

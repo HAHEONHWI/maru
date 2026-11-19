@@ -14,14 +14,15 @@ afterEach(async () => {
 });
 
 describe("maru commands", () => {
-  it("keeps backup, restore, and service on the host, and other commands on the socket", () => {
+  it("keeps backup, restore, import, and service on the host, and other commands on the socket", () => {
     expect(COMMANDS.serve).toBe("daemon");
     expect(COMMANDS.service).toBe("local");
     expect(COMMANDS.backup).toBe("local");
     expect(COMMANDS.restore).toBe("local");
+    expect(COMMANDS.import).toBe("local");
     for (const [name, kind] of Object.entries(COMMANDS)) {
       if (name === "serve") expect(kind).toBe("daemon");
-      else if (name === "service" || name === "backup" || name === "restore") expect(kind).toBe("local");
+      else if (name === "service" || name === "backup" || name === "restore" || name === "import") expect(kind).toBe("local");
       else expect(kind).toBe("client");
     }
   });
@@ -35,7 +36,33 @@ describe("maru commands", () => {
     expect(parseArgs(["serve", "--port=1"])).toEqual({ command: "serve", port: 1 });
     expect(() => parseArgs(["serve", "--port", "0"])).toThrow(/1 to 65535/);
     expect(() => parseArgs(["serve", "--host", "0.0.0.0", "--nope"])).toThrow(/unknown option/);
-    expect(() => parseArgs(["bot", "ls"])).toThrow(/unknown command/);
+    expect(parseArgs(["bot", "ls"])).toEqual({ command: "bot", bot: { action: "ls" } });
+    expect(parseArgs(["settings", "get"])).toEqual({ command: "settings", settings: { action: "get" } });
+    expect(parseArgs(["settings", "set", "--permission", "read-only", "--no-device"])).toEqual({
+      command: "settings",
+      settings: { action: "set", permission: "read-only", device: null },
+    });
+    expect(() => parseArgs(["settings", "set"])).toThrow(/needs a setting/);
+    expect(() => parseArgs(["settings", "set", "--effort", "high", "--no-effort"])).toThrow(/cannot be combined/);
+    expect(parseArgs(["bot", "add", "bot-1", "Ada", "--emoji", "tea", "--chain", "work", "model/a"])).toEqual({
+      command: "bot",
+      bot: {
+        action: "add",
+        id: "bot-1",
+        name: "Ada",
+        fields: { appearance: { emoji: "tea" }, chain: [{ account: "work", model: "model/a" }] },
+      },
+    });
+    expect(parseArgs(["profile", "read"])).toEqual({ command: "profile", profile: { action: "read" } });
+    expect(parseArgs(["skill", "ls"])).toEqual({ command: "skill", skill: { action: "ls" } });
+    expect(parseArgs(["approval", "resolve", "appr-1", "deny"])).toEqual({
+      command: "approval",
+      approval: { action: "resolve", id: "appr-1", decision: "deny" },
+    });
+    expect(parseArgs(["conversation", "mark-read", "conv-1", "3"])).toEqual({
+      command: "conversation",
+      conversation: { action: "mark-read", id: "conv-1", seq: 3 },
+    });
     expect(parseArgs(["--help"])).toEqual({ command: "help" });
     expect(parseArgs(["unlock"])).toEqual({ command: "unlock" });
     expect(parseArgs(["service", "install"])).toEqual({ command: "service-install" });
@@ -167,8 +194,11 @@ describe("maru commands", () => {
     expect(help.stdout).toContain("connector ls");
     expect(help.stdout).toContain("plugin search");
     expect(help.stdout).toContain("model ls");
+    expect(help.stdout).toContain("settings get");
+    expect(help.stdout).toContain("profile read");
+    expect(help.stdout).toContain("import openclaw");
 
-    const unknown = await run(["bot", "ls"], { env, home });
+    const unknown = await run(["nope"], { env, home });
     expect(unknown.exitCode).toBe(2);
     expect(unknown.stderr).toMatch(/unknown command/);
     expect((await run(["backup"], { env, home })).exitCode).toBe(2);
@@ -203,7 +233,7 @@ describe("maru commands", () => {
       stdinText: CANARY,
     });
     expect(proposed.exitCode).toBe(1);
-    expect(proposed.stderr).toBe("maru: connect cards are not available yet\n");
+    expect(proposed.stderr).toBe("maru: maru connector propose runs inside a bot turn\n");
     expect(proposed.stdout).not.toContain(CANARY);
     expect(proposed.stderr).not.toContain(CANARY);
 

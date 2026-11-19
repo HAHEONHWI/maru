@@ -11,7 +11,9 @@ import type {
   Message,
   ModelList,
   PluginRecord,
+  Routine,
   Settings,
+  Worker,
   Turn,
 } from "../model.js";
 
@@ -48,7 +50,39 @@ export const sampleConversation: Conversation = {
   preview: "Hi",
 };
 
+const sampleTeam: Conversation = {
+  id: "conv-team",
+  bot: "lead",
+  kind: "team",
+  title: "Launch",
+  model: null,
+  effort: null,
+  permission: null,
+  lastSeq: 0,
+  readSeq: 0,
+  unread: 0,
+  lastAt: null,
+  preview: null,
+  members: [
+    { bot: "lead", role: "leader" },
+    { bot: "scout", role: "member" },
+  ],
+};
+
 const messageBase = { conversation: "conv-main", turn: "turn-1", createdAt: at, replaced: false };
+
+const sampleConnect: Message = {
+  ...messageBase,
+  kind: "connect",
+  id: "msg-connect",
+  seq: 6,
+  text: "Sign in to GitHub (work)",
+  plugin: null,
+  connector: "github",
+  label: "work",
+  reason: "sign-in",
+  state: "needs_auth",
+};
 
 export const sampleMessages: readonly Message[] = [
   {
@@ -70,9 +104,11 @@ export const sampleMessages: readonly Message[] = [
     status: "done",
     summary: "ran tests",
     narration: "Running the tests first.",
+    worker: "worker-1",
   },
   { ...messageBase, kind: "event", id: "msg-event", seq: 4, type: "model-switched", text: "Switched to model-b" },
   { ...messageBase, kind: "card", id: "msg-card", seq: 5, turn: null, text: "Morning card", routine: "routine-1" },
+  sampleConnect,
 ];
 
 export const sampleTurn: Turn = {
@@ -90,6 +126,7 @@ export const sampleTurn: Turn = {
 };
 
 export const sampleApproval: Approval = {
+  kind: "ask",
   id: "appr-1",
   bot: "bot-test",
   conversation: "conv-main",
@@ -229,6 +266,50 @@ const samplePlugin = {
   skills: ["notes"],
 } satisfies PluginRecord;
 
+const sampleRoutine = {
+  id: "routine-1",
+  bot: "bot-test",
+  name: "Morning",
+  prompt: "Check the inbox",
+  schedule: {
+    kind: "weekly",
+    days: [1, 3],
+    times: [
+      { hour: 9, minute: 0 },
+      { hour: 18, minute: 0 },
+    ],
+    tz: "Asia/Seoul",
+  },
+  enabled: true,
+  lastRunAt: null,
+  nextRunAt: at,
+} satisfies Routine;
+
+const sampleWorker = {
+  id: "worker-1",
+  bot: "bot-test",
+  conversation: "conv-main",
+  turn: "turn-1",
+  kind: "cloud-agent",
+  engine: "codex",
+  prompt: "Review the change",
+  status: "running",
+  title: "Review",
+  progress: null,
+  activity: "Reading the diff",
+  stopRequested: false,
+  seen: true,
+  device: null,
+  folder: null,
+  placement: null,
+  tmux: null,
+  transcript: null,
+  capabilities: ["steer", "stop", "rerun"],
+  links: { url: "https://example.com/job/1", prUrl: "https://example.com/pull/1" },
+  startedAt: at,
+  updatedAt: at,
+} satisfies Worker;
+
 type MethodSamples = {
   readonly [M in MethodName]: { readonly params: readonly Params<M>[]; readonly result: readonly Result<M>[] };
 };
@@ -263,6 +344,16 @@ export const METHOD_SAMPLES: MethodSamples = {
     result: [sampleBot],
   },
   "bot.delete": { params: [{ id: "bot-test", key: "k-2" }], result: [{}] },
+  "bot.message": {
+    params: [
+      { bot: "bot-test", text: "Hello", key: "k-msg", from: "bot-other" },
+      { bot: "bot-test", text: "Hello", key: "k-msg-2" },
+    ],
+    result: [
+      { message: "msg-bot", turn: "turn-bot" },
+      { message: "msg-bot", turn: null },
+    ],
+  },
   "bot.files.list": {
     params: [{ bot: "bot-test" }, { bot: "bot-test", dir: "memory" }],
     result: [{ files: [{ path: "memory/facts.md", size: 10, modifiedAt: at }] }],
@@ -276,6 +367,20 @@ export const METHOD_SAMPLES: MethodSamples = {
     result: [{ path: "instructions.md", size: 8, modifiedAt: at }],
   },
   "bot.files.delete": { params: [{ bot: "bot-test", path: "old.md", key: "k-4" }], result: [{}] },
+  "profile.read": {
+    params: [{}],
+    result: [
+      { text: "Likes tea.", modifiedAt: at },
+      { text: "", modifiedAt: null },
+    ],
+  },
+  "profile.write": {
+    params: [
+      { text: "Likes tea.", key: "k-profile" },
+      { text: "Likes tea.", key: "k-profile-2", baseModifiedAt: at },
+    ],
+    result: [{ text: "Likes tea.", modifiedAt: at }],
+  },
   "conversation.read": {
     params: [{ conversation: "conv-main" }, { conversation: "conv-main", before: 40, limit: 50 }],
     result: [{ eventSeq: 42, messages: sampleMessages, turns: [sampleTurn], more: true }],
@@ -318,10 +423,108 @@ export const METHOD_SAMPLES: MethodSamples = {
     result: [sampleConversation],
   },
   "conversation.markRead": { params: [{ conversation: "conv-main", seq: 12 }], result: [{ readSeq: 12, unread: 0 }] },
+  "team.create": {
+    params: [{ id: "conv-team", title: "Launch", coordinator: "lead", members: ["lead", "scout"] }],
+    result: [sampleTeam],
+  },
+  "team.update": {
+    params: [
+      { id: "conv-team", key: "k-team", title: "Renamed" },
+      { id: "conv-team", key: "k-team-2", coordinator: "scout", members: ["scout", "ada"] },
+    ],
+    result: [sampleTeam],
+  },
+  "team.delete": { params: [{ id: "conv-team", key: "k-team-rm" }], result: [{}] },
   "message.react": {
     params: [{ message: "msg-reply", emoji: "👍", key: "k-10" }, { message: "msg-reply", emoji: "👍", key: "k-11", remove: true }],
     result: [{}],
   },
+  "routine.list": {
+    params: [{}, { bot: "bot-test" }],
+    result: [{ routines: [sampleRoutine] }],
+  },
+  "routine.create": {
+    params: [
+      {
+        id: "routine-1",
+        bot: "bot-test",
+        name: "Morning",
+        prompt: "Check the inbox",
+        schedule: { kind: "weekly", days: [1], times: [{ hour: 9, minute: 0 }], tz: "Asia/Seoul" },
+      },
+      {
+        id: "routine-2",
+        bot: "bot-test",
+        name: "Hourly",
+        prompt: "Look again",
+        schedule: { kind: "every", minutes: 30 },
+        enabled: false,
+      },
+      {
+        id: "routine-3",
+        bot: "bot-test",
+        name: "Once",
+        prompt: "One time",
+        schedule: { kind: "once", at },
+      },
+    ],
+    result: [sampleRoutine],
+  },
+  "routine.update": {
+    params: [
+      { id: "routine-1", key: "k-r1", name: "Evening" },
+      { id: "routine-1", key: "k-r2", enabled: true, prompt: "Check the inbox", schedule: { kind: "every", minutes: 60 } },
+    ],
+    result: [sampleRoutine],
+  },
+  "routine.delete": { params: [{ id: "routine-1", key: "k-r3" }], result: [{}] },
+  "routine.run": {
+    params: [{ id: "routine-1", key: "k-r4" }],
+    result: [{ id: "run-1", routine: "routine-1", status: "running", card: null, startedAt: at, endedAt: null }],
+  },
+  "worker.list": {
+    params: [{ bot: "bot-test" }, { bot: "bot-test", finishedBefore: at }],
+    result: [{ workers: [sampleWorker] }],
+  },
+  "worker.start": {
+    params: [
+      { id: "worker-1", title: "Review", kind: "cloud-agent", prompt: "Review the change" },
+      {
+        id: "worker-2",
+        title: "Review",
+        kind: "local-agent",
+        prompt: "Review the change",
+        bot: "bot-test",
+        conversation: "conv-main",
+        engine: "codex",
+        status: "running",
+        links: { url: "https://example.com/job/1" },
+      },
+    ],
+    result: [sampleWorker],
+  },
+  "worker.update": {
+    params: [
+      { id: "worker-1", key: "k-w1", status: "waiting", progress: "Halfway" },
+      { id: "worker-1", key: "k-w2", title: "Review", activity: "Reading the diff", links: null },
+    ],
+    result: [sampleWorker],
+  },
+  "worker.finish": {
+    params: [{ id: "worker-1", key: "k-w3", status: "done" }],
+    result: [sampleWorker],
+  },
+  "worker.inbox": {
+    params: [{ id: "worker-1" }],
+    result: [{ requests: [{ kind: "steer", text: "look again" }, { kind: "stop" }, { kind: "rerun" }] }],
+  },
+  "worker.steer": {
+    params: [{ id: "worker-1", key: "k-w4", text: "look again" }],
+    result: [{}],
+  },
+  "worker.stop": { params: [{ id: "worker-1", key: "k-w5" }], result: [{}] },
+  "worker.rerun": { params: [{ id: "worker-1", key: "k-w6" }], result: [sampleWorker] },
+  "worker.dismiss": { params: [{ id: "worker-1", key: "k-w7" }], result: [sampleWorker] },
   "approval.list": { params: [{}], result: [{ approvals: [sampleApproval] }] },
   "approval.resolve": {
     params: [{ id: "appr-1", decision: "allow-once", key: "k-12" }],
@@ -406,6 +609,10 @@ export const METHOD_SAMPLES: MethodSamples = {
     result: [sampleConnector],
   },
   "connector.remove": { params: [{ id: "notes", key: "k-22" }], result: [{}] },
+  "connector.propose": {
+    params: [{ connector: "github" }, { connector: "github", label: "work" }],
+    result: [sampleConnect],
+  },
   "connection.add": {
     params: [
       { id: "notes-work", connector: "notes", label: "work" },
@@ -481,7 +688,12 @@ export const EVENT_SAMPLES: EventSamples = {
   model: sampleModelLists,
   settings: [sampleSettings],
   device: [sampleDevice],
-  notice: [{ kind: "reply", bot: "bot-test", conversation: "conv-main", seq: 2, title: "Test Bot", text: "Hi" }],
+  notice: [
+    { kind: "reply", bot: "bot-test", conversation: "conv-main", seq: 2, title: "Test Bot", text: "Hi" },
+    { kind: "worker", bot: "bot-test", conversation: "conv-main", seq: 3, title: "Test Bot", text: "Worker worker-1 done. Review" },
+    { kind: "failed", bot: "bot-test", conversation: "conv-main", seq: 3, title: "Test Bot", text: "Worker worker-1 failed. Review" },
+    { kind: "input", bot: "bot-test", conversation: "conv-main", seq: 3, title: "Test Bot", text: "Worker worker-1 needs-input. Review" },
+  ],
   connector: [
     { change: "upsert", connector: sampleConnector },
     { change: "delete", id: "notes" },
@@ -494,4 +706,12 @@ export const EVENT_SAMPLES: EventSamples = {
     { change: "upsert", plugin: samplePlugin },
     { change: "delete", id: "notes" },
   ],
+  routine: [
+    { change: "upsert", routine: sampleRoutine },
+    { change: "delete", id: "routine-1" },
+  ],
+  "routine.run": [
+    { id: "run-1", routine: "routine-1", status: "done", card: "msg-reply", startedAt: at, endedAt: at },
+  ],
+  worker: [sampleWorker],
 };

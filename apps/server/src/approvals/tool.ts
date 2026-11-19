@@ -1,4 +1,5 @@
 import { writeAudit } from "./audit.js";
+import { buildDraftPreview } from "./draft.js";
 import { requestApproval } from "./store.js";
 import { assessInstalled } from "../tools/run.js";
 import type { LoopHost, StoredToolCall, ToolOutcome } from "../loop/engine.js";
@@ -22,7 +23,7 @@ export async function approveToolCall(
     writeAudit(host.db, now, actor, "tool.deny", assessed.tool);
     return denied("This call is not allowed.");
   }
-  const answer = await requestApproval({
+  const common = {
     db: host.db,
     hub: host.hub,
     now,
@@ -35,7 +36,11 @@ export async function approveToolCall(
     actor,
     signal: call.signal,
     ...(assessed.binding === undefined ? {} : { binding: assessed.binding }),
-  });
+  };
+  const answer =
+    assessed.draft === undefined
+      ? await requestApproval(common)
+      : await requestApproval({ ...common, kind: "draft", preview: buildDraftPreview(assessed.draft) });
   if (call.signal.aborted) throw new Cancelled();
   if (answer === "allow") return execute({ ...call, granted: true });
   if (answer === "expire") return denied("The approval expired.");

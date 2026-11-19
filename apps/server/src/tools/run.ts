@@ -3,6 +3,7 @@ import { readFileSync, realpathSync } from "node:fs";
 import { chmod, mkdir, readFile, readdir, stat, writeFile } from "node:fs/promises";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
+import type { DraftSubject } from "../approvals/draft.js";
 import { TURN_TOKEN_ENV, tokenForTurn } from "../approvals/token.js";
 import { readBot } from "../bots/bots.js";
 import { DIRECTORY_MODE, FILE_MODE } from "../daemon/paths.js";
@@ -21,6 +22,7 @@ import { readResolvedMode } from "../permissions/mode.js";
 import { botFolder, contained } from "../permissions/paths.js";
 import { commandSegments } from "../permissions/segments.js";
 import { SECRETS_FILENAME, type SecretStore } from "../secrets/store.js";
+import type { ConnectIntent } from "../connectors/card.js";
 import { connectorToolName, inspectConnectorCall, runConnectorTool, type InspectedCall } from "./connector.js";
 import { readSkill } from "../skills/skills.js";
 import { searchHistory } from "./history.js";
@@ -58,6 +60,7 @@ export type ToolAssessment =
       readonly summary: string;
       readonly detail: string;
       readonly binding?: string;
+      readonly draft?: DraftSubject;
     };
 
 type Classified =
@@ -70,6 +73,7 @@ type Classified =
       readonly summary: string;
       readonly detail: string;
       readonly binding: string | null;
+      readonly draft: DraftSubject | null;
     }
   | {
       readonly kind: "ruled";
@@ -109,7 +113,11 @@ export async function assessInstalled(call: StoredToolCall): Promise<ToolAssessm
     };
     if (classified.decision !== "ask" || classified.binding === null) return ruled;
     rememberBinding(env.db, call.messageId, classified.binding);
-    return { ...ruled, binding: classified.binding };
+    return {
+      ...ruled,
+      binding: classified.binding,
+      ...(classified.draft === null ? {} : { draft: classified.draft }),
+    };
   }
   const tool = call.name.length > 0 ? call.name.slice(0, 200) : "tool";
   return {
@@ -148,7 +156,7 @@ async function runCall(env: ToolEnvironment, call: StoredToolCall): Promise<Tool
       }
     }
     const result = await runConnectorTool(env, classified.name, classified.args);
-    return outcome(result.status, result.summary, result.text);
+    return outcome(result.status, result.summary, result.text, result.connect);
   }
   const askWaived = call.granted === true && classified.decision === "ask";
   if (!askWaived) {
@@ -178,7 +186,7 @@ async function classify(env: ToolEnvironment, call: StoredToolCall): Promise<Cla
   if (args === null) return storedOutcomeOf(outcome("failed", "The arguments are not valid.", "The arguments are not valid."));
   const connector = connectorToolName(call.name);
   if (connector === "connector_search") {
-    return { kind: "connector", name: connector, args, decision: null, summary: "", detail: "", binding: null };
+    return { kind: "connector", name: connector, args, decision: null, summary: "", detail: "", binding: null, draft: null };
   }
   if (connector === "connector_call") return classifyConnectorCall(env, call, args);
   const parsed = parseAction(call.name, args);
@@ -205,7 +213,7 @@ async function classify(env: ToolEnvironment, call: StoredToolCall): Promise<Cla
 
 async function classifyConnectorCall(env: ToolEnvironment, call: StoredToolCall, args: Record<string, unknown>): Promise<Classified> {
   const inspected = inspectConnectorCall(env.db, args);
-  if (!inspected.ok) return storedOutcomeOf(outcome("failed", inspected.message, inspected.message));
+  if (!inspected.ok) return storedOutcomeOf(outcome("failed", inspected.message, inspected.message, inspected.connect));
   const bot = readBot(env.db, call.botId);
   if (bot === null) return storedOutcomeOf(outcome("failed", "The bot is not stored.", "The bot is not stored."));
   const effect = effectFor({
@@ -245,6 +253,11 @@ async function classifyConnectorCall(env: ToolEnvironment, call: StoredToolCall,
   });
   const line = `${inspected.address} ${inspected.tool.name}`;
   const summary = reviewed === null ? line : `${reviewed.reason} ${line}`.trim();
+  const rule = inspected.connector.toolRules.find((item) => item.name === inspected.tool.name);
+  const draft =
+    effect === "send" && decision === "ask"
+      ? { address: inspected.address, arguments: inspected.arguments, mapping: rule?.draft ?? null }
+      : null;
   return {
     kind: "connector",
     name: "connector_call",
@@ -253,6 +266,7 @@ async function classifyConnectorCall(env: ToolEnvironment, call: StoredToolCall,
     summary: summary.slice(0, 500),
     detail: detail.length <= 4000 ? detail : detail.slice(0, 4000),
     binding,
+    draft,
   };
 }
 
@@ -951,11 +965,12 @@ function textLines(content: string): string[] {
   return normalized.split("\n").map((line) => (line.endsWith("\r") ? line.slice(0, -1) : line));
 }
 
-function outcome(status: ToolOutcome["status"], summary: string, text: string): ToolOutcome {
+function outcome(status: ToolOutcome["status"], summary: string, text: string, connect?: ConnectIntent): ToolOutcome {
   return {
     status,
     summary: capSummary(redactStoredText(summary)),
     text: capText(redactStoredText(text)),
+    ...(connect === undefined ? {} : { connect }),
   };
 }
 

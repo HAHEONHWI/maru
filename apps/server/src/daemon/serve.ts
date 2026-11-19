@@ -18,6 +18,7 @@ import { installToolRunner } from "../tools/run.js";
 import { SCHEMA_VERSION } from "../db/schema.js";
 import { PairingCodes } from "../devices/pairing.js";
 import { noteSecretsUnlocked, startModelMaintenance } from "../models/refresh.js";
+import { startScheduler } from "../routines/scheduler.js";
 import type { Services } from "../protocol/dispatch.js";
 import type { FetchLike } from "../providers/index.js";
 import { Hub } from "../protocol/hub.js";
@@ -97,6 +98,7 @@ export interface ServeOptions {
   readonly mcp?: McpClient;
   /** Model calls. Tests pass a fake. The default loads the account's provider. */
   readonly loadProvider?: ProviderSource;
+  readonly ready?: (services: Services) => void;
   /**
    * When true, exit the process if shutdown is still running after
    * {@link STOP_DEADLINE_MS}, or if a handle is still keeping the loop alive.
@@ -259,7 +261,9 @@ async function openListeners(options: ServeOptions, paths: DataPaths, host: stri
       socket: paths.socketPath,
       pid: state.pid,
     });
+    options.ready?.(services);
     const maintenance = startModelMaintenance(services);
+    const stopScheduler = startScheduler(services);
     return {
       paths,
       host,
@@ -273,6 +277,7 @@ async function openListeners(options: ServeOptions, paths: DataPaths, host: stri
       state: snapshot(state),
       stopModels: () => {
         maintenance.stop();
+        stopScheduler();
       },
     };
   } catch (error) {

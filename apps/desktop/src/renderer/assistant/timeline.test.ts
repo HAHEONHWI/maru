@@ -347,6 +347,40 @@ describe('group timeline', () => {
     expect(
       items.map(describeItem).filter((line) => line === 'bubble u1' || line.startsWith('typing')),
     ).toEqual(['bubble u1', 'typing chief', 'typing research'])
+    const chiefRow = items.find((item) => item.kind === 'typing' && item.agentId === 'chief')
+    const researchRow = items.find((item) => item.kind === 'typing' && item.agentId === 'research')
+    expect(chiefRow?.kind === 'typing' && chiefRow.work?.steps.map((s) => s.id)).toEqual([
+      's1',
+      's2',
+    ])
+    expect(researchRow?.kind === 'typing' && researchRow.work).toBeUndefined()
+  })
+
+  it('carries each working bot work steps and subagents onto its activity row', () => {
+    const searchStep = step('search-1', 'Search notes')
+    const child = subagent('agent:chief:subagent:1', at(15, 10, 6))
+    const live = run('live', at(15, 10, 6), {
+      sessionKey: 'agent:chief:group-desk',
+      steps: [searchStep],
+      progress: 'Search notes',
+    })
+    const items = build([message('u1', 'user', at(15, 10, 0))], null, {
+      runs: [live],
+      subagents: [{ ...child, parentSessionKey: 'agent:chief:group-desk' }],
+      group: { coordinatorId: 'chief', coordinatorSessionKey: 'agent:chief:group-desk' },
+    })
+    const row = items.find((item) => item.kind === 'typing')
+    expect(row).toMatchObject({
+      kind: 'typing',
+      key: 'typing-chief',
+      agentId: 'chief',
+      progress: 'Search notes',
+      work: {
+        state: 'running',
+        steps: [searchStep],
+        subagents: [{ sessionKey: 'agent:chief:subagent:1' }],
+      },
+    })
   })
 
   it('drops typing when the run and the send are finished', () => {

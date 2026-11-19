@@ -15,7 +15,10 @@ import {
   modelList,
   NOTICE_KINDS,
   pluginRecord,
+  routine,
+  routineRun,
   seq,
+  worker as workerRecord,
   settings,
   slug,
   text,
@@ -70,6 +73,12 @@ export const EVENTS = {
     upsert: object({ plugin: pluginRecord }),
     delete: object({ id: slug }),
   }),
+  routine: tagged("change", {
+    upsert: object({ routine }),
+    delete: object({ id }),
+  }),
+  "routine.run": routineRun,
+  worker: workerRecord,
 } as const satisfies Record<string, Schema<unknown>>;
 
 export type Events = typeof EVENTS;

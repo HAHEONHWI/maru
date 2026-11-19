@@ -117,6 +117,21 @@ export const STATES = [
     enter: ["bot-image", 5],
     hover: ".message[data-role='assistant'] .message-images .attachment-thumb-button",
   },
+  {
+    id: "subscriptions-rail",
+    scenario: "default",
+    enter: ["subscriptions-rail", "expanded"],
+  },
+  {
+    id: "subscriptions-rail-collapsed",
+    scenario: "default",
+    enter: ["subscriptions-rail", "collapsed"],
+  },
+  {
+    id: "subscriptions-settings",
+    scenario: "default",
+    enter: ["subscriptions-settings"],
+  },
 ];
 
 const SCENARIOS = {
@@ -297,18 +312,20 @@ export async function enterState(action, arg, mac) {
         const thread = document.querySelector(".thread-scroll");
         if (!thread) return null;
         const text = thread.textContent || "";
-        const typing = [
-          ...thread.querySelectorAll(".typing-row[role='status']"),
+        const activity = [
+          ...thread.querySelectorAll(".typing-row button.typing-row-toggle"),
         ].find(
           (row) =>
-            row.getAttribute("aria-label") === "Chief of Staff is typing" &&
-            (row.textContent || "").includes("Chief of Staff is typing"),
+            row.getAttribute("aria-label") ===
+              "Chief of Staff: Search shared notes" &&
+            (row.textContent || "").includes("Search shared notes") &&
+            !(row.textContent || "").includes("is typing"),
         );
-        return typing &&
+        return activity &&
           text.includes("What did we decide about the shared notes?")
           ? true
           : null;
-      }, "live team typing row").then(() => true);
+      }, "live team activity row").then(() => true);
     });
   }
   if (action === "scroll-up") {
@@ -511,6 +528,43 @@ export async function enterState(action, arg, mac) {
       () => document.querySelector(".mention-picker[role='listbox']"),
       "mention picker",
     ).then(() => true);
+  }
+  if (action === "subscriptions-rail") {
+    await wait(
+      () => document.querySelector(".subscriptions-rail .subscription-rail-item"),
+      "subscriptions rail",
+    );
+    if (arg === "collapsed") {
+      const toggle = document.querySelector(
+        ".titlebar button[aria-label='Collapse sidebar']",
+      );
+      if (toggle) toggle.click();
+      await wait(
+        () =>
+          document.querySelector(
+            ".assistant[data-sidebar='collapsed'] .subscriptions-rail .subscription-rail-item",
+          ),
+        "collapsed subscriptions rail",
+      );
+    }
+    return true;
+  }
+  if (action === "subscriptions-settings") {
+    const first = await wait(
+      () => document.querySelector(".subscriptions-rail .subscription-rail-item"),
+      "subscriptions rail item",
+    );
+    first.click();
+    await wait(
+      () =>
+        document.querySelectorAll(
+          ".subscription-account-card .subscription-device-row",
+        ).length >= 2,
+      "subscription account cards",
+    );
+    if (document.activeElement instanceof HTMLElement)
+      document.activeElement.blur();
+    return true;
   }
   if (action === "settings") {
     chord(",", "Comma");

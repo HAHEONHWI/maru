@@ -1,3 +1,4 @@
+import * as Collapsible from '@radix-ui/react-collapsible'
 import {
   lazy,
   memo,
@@ -17,7 +18,7 @@ import type { GroupMemberName } from '../../shared/groupRouting'
 import { useResolvedAppearance } from './agentAppearance'
 import { AgentAvatar } from './Avatar'
 import { BriefingCard } from './BriefingCard'
-import { useAssistantSelector } from './context'
+import { useAssistantSelector, useNow } from './context'
 import type { BriefingFeedItem } from './briefingFeed'
 import { Icon } from './icons'
 import { Bubble } from './MessageBubble'
@@ -28,10 +29,11 @@ import {
   type MessageActions,
   type ThreadServices,
 } from './thread-context'
-import type { TimelineItem } from './timeline'
+import type { TimelineItem, Work } from './timeline'
 import {
   isAtTrueBottom,
   isNearBottom,
+  PANE_SHOWN_EVENT,
   reduceStick,
   touchScrollsAway,
   trailingUserMessageId,
@@ -42,7 +44,8 @@ import {
 import { firstMountedKey, mountedStart, nextChunkRows, nextMountedKey } from './progressiveRows'
 import { NEAR_TOP_PX, type OlderStatus } from './olderHistory'
 import { reuseItems, reuseList } from './stableItems'
-import { WorkTrace } from './WorkTrace'
+import { currentLiveStep, visibleSteps } from './work'
+import { WorkBody, WorkTrace } from './WorkTrace'
 
 export type ThreadItem = TimelineItem | BriefingFeedItem
 
@@ -72,17 +75,59 @@ function StreamingRun({ run }: { run: Run }) {
   )
 }
 
-function TypingRow({ agentId }: { agentId: string }) {
+function TeamActivityRow({
+  agentId,
+  work,
+  progress,
+}: {
+  agentId: string
+  work?: Work | null
+  progress?: string | null
+}) {
   const agents = useAssistantSelector((state) => state.index.agents)
   const agent = agents.find((candidate) => candidate.id === agentId)
   const appearance = useResolvedAppearance(agentId, agent?.name ?? agentId)
   const name = appearance.displayName || agentId
-  const label = `${name} is typing`
+  const [expanded, setExpanded] = useState(false)
+  const liveStep = work ? currentLiveStep(work) : null
+  const stepLabel = liveStep?.label.trim() || 'Working'
+  const accessibleName = `${name}: ${stepLabel}`
+  const steps = work ? visibleSteps(work) : []
+  const hasWorkBody = Boolean(work && (steps.length > 0 || work.subagents.length > 0))
+  const hasSubagents = Boolean(work && work.subagents.length > 0)
+  const now = useNow(expanded && hasSubagents, 1000)
+  const thinkingText = progress?.trim() || 'Thinking…'
+  const showThinking =
+    !hasWorkBody ||
+    (Boolean(progress?.trim()) &&
+      !steps.some((step) => step.status === 'running') &&
+      progress?.trim() !== liveStep?.label.trim())
+
   return (
-    <div className="typing-row" role="status" aria-label={label}>
-      <AgentAvatar id={agentId} name={agent?.name ?? agentId} size="xs" />
-      <span>{label}</span>
-    </div>
+    <Collapsible.Root asChild open={expanded} onOpenChange={setExpanded}>
+      <div className="typing-row" data-agent-id={agentId}>
+        <Collapsible.Trigger
+          type="button"
+          className="typing-row-toggle"
+          aria-label={accessibleName}
+        >
+          <AgentAvatar id={agentId} name={agent?.name ?? agentId} size="xs" />
+          <span className="typing-row-dots" aria-hidden="true">
+            <Icon name="more" size={14} />
+          </span>
+          <span className="typing-row-label">{stepLabel}</span>
+        </Collapsible.Trigger>
+        <Collapsible.Content className="typing-row-body">
+          {hasWorkBody && work && <WorkBody work={work} now={now} />}
+          {showThinking && (
+            <p className="run-progress">
+              <span className="spinner" aria-hidden="true" />
+              {thinkingText}
+            </p>
+          )}
+        </Collapsible.Content>
+      </div>
+    </Collapsible.Root>
   )
 }
 
@@ -157,7 +202,7 @@ const Item = memo(function Item({
     case 'streaming-run':
       return <StreamingRun run={item.run} />
     case 'typing':
-      return <TypingRow agentId={item.agentId} />
+      return <TeamActivityRow agentId={item.agentId} work={item.work} progress={item.progress} />
     case 'run-error':
       return <RunErrorRow failure={item.failure} retry={item.retry} />
     case 'briefing-card':
@@ -173,7 +218,15 @@ function tailSignature(items: ThreadItem[]): string {
   const draft = last?.kind === 'streaming-run' ? last.run.draft.length : 0
   const steps = work?.kind === 'work' ? work.work.steps.length + work.work.subagents.length : 0
   const card = last?.kind === 'briefing-card' ? last.run.output.text.length : 0
-  const typing = items.flatMap((item) => (item.kind === 'typing' ? [item.key] : [])).join(',')
+  const typing = items
+    .flatMap((item) =>
+      item.kind === 'typing'
+        ? [
+            `${item.key}:${item.work ? item.work.steps.length + item.work.subagents.length : 0}:${item.progress ?? ''}`,
+          ]
+        : [],
+    )
+    .join(',')
   return `${last?.key}:${draft}:${steps}:${card}:${incoming?.key}:${typing}`
 }
 
@@ -239,11 +292,57 @@ function maxScrollTop(element: HTMLElement): number {
   return Math.max(0, element.scrollHeight - element.clientHeight)
 }
 
+function useStable<T>(next: T, reuse: (previous: T, value: T) => T): T {
+  const [state, setState] = useState<{ prev: T; value: T }>(() => ({ prev: next, value: next }))
+  if (state.prev !== next) {
+    const value = reuse(state.value, next)
+    setState({ prev: next, value })
+    return value
+  }
+  return state.value
+}
+
 function isAtBottom(element: HTMLElement): boolean {
   return isAtTrueBottom({
     scrollTop: element.scrollTop,
     scrollHeight: element.scrollHeight,
     clientHeight: element.clientHeight,
+  })
+}
+
+function isScrollerVisible(element: HTMLElement): boolean {
+  if (!element.isConnected) return false
+  if (element.clientHeight <= 0 || element.scrollHeight <= 0) return false
+  let current: HTMLElement | null = element
+  while (current) {
+    if (current.hidden || current.dataset.concealed !== undefined) return false
+    const style = getComputedStyle(current)
+    if (
+      style.display === 'none' ||
+      style.visibility === 'hidden' ||
+      style.contentVisibility === 'hidden'
+    ) {
+      return false
+    }
+    current = current.parentElement
+  }
+  return true
+}
+
+function scrollToDivider(
+  element: HTMLElement,
+  divider: HTMLElement,
+  programmatic: ProgrammaticScroll,
+) {
+  const generation = ++programmatic.generation
+  programmatic.ignore = true
+  element.scrollTop = Math.min(
+    maxScrollTop(element),
+    Math.max(0, divider.offsetTop - element.clientHeight / 3),
+  )
+  requestAnimationFrame(() => {
+    if (programmatic.generation !== generation) return
+    programmatic.ignore = false
   })
 }
 
@@ -269,10 +368,26 @@ function scrollToBottom(
     programmatic.ignore = false
   }
 
-  // Follow, send, and reduced motion jump instantly. The button asks for a smooth scroll.
   if (behavior !== 'smooth' || typeof element.scrollTo !== 'function') {
-    element.scrollTop = maxScrollTop(element)
-    requestAnimationFrame(finish)
+    let lastMax = maxScrollTop(element)
+    let retries = 4
+    const settle = () => {
+      if (programmatic.generation !== generation) return
+      const target = maxScrollTop(element)
+      if (!isAtBottom(element) || target !== lastMax) {
+        lastMax = target
+        element.scrollTop = target
+        if (retries > 0) {
+          retries -= 1
+          requestAnimationFrame(settle)
+          return
+        }
+      }
+      if (programmatic.generation !== generation || !isAtBottom(element)) return
+      programmatic.ignore = false
+    }
+    element.scrollTop = lastMax
+    requestAnimationFrame(settle)
     return
   }
 
@@ -327,6 +442,7 @@ export function Thread({
   onFollowingChange,
   older = 'hidden',
   onLoadOlder,
+  visible = true,
 }: {
   items: ThreadItem[]
   label: string
@@ -341,17 +457,17 @@ export function Thread({
    */
   older?: OlderStatus
   onLoadOlder?(): void
+  visible?: boolean
 }) {
-  // The timeline is rebuilt on every store change; rows that did not change keep their identity.
-  const itemsRef = useRef<ThreadItem[]>([])
-  const idsRef = useRef<string[]>([])
-  const items = useMemo(() => {
-    itemsRef.current = reuseItems(itemsRef.current, latestItems)
-    return itemsRef.current
-  }, [latestItems])
+  const items = useStable(latestItems, reuseItems)
+  const itemsRef = useRef<ThreadItem[]>(items)
   const scroller = useRef<HTMLDivElement>(null)
+  const contentRef = useRef<HTMLDivElement>(null)
   const stickRef = useRef<StickState>(initialStick)
   const programmaticScroll = useRef<ProgrammaticScroll>({ ignore: false, generation: 0 })
+  const placedRef = useRef(false)
+  const wasVisibleRef = useRef(false)
+  const visibleRef = useRef(visible)
   const topEdge = useRef({
     first: null as string | null,
     last: null as string | null,
@@ -361,15 +477,13 @@ export function Thread({
   const olderLock = useRef(false)
   const olderBurst = useRef(0)
   const onLoadOlderRef = useRef(onLoadOlder)
-  onLoadOlderRef.current = onLoadOlder
-  // A long thread mounts its newest rows first; `fromKey` is the first mounted row (null: all).
   const [fromKey, setFromKey] = useState(() => firstMountedKey(latestItems))
   const fromKeyRef = useRef(fromKey)
   const rows = useMemo(() => {
     const start = mountedStart(items, fromKey)
     return start === 0 ? items : items.slice(start)
   }, [items, fromKey])
-  /** Mounts `next` and everything below it now, keeping what the user sees where it is. */
+  const rowsRef = useRef(rows)
   const mountFrom = useCallback((next: string | null) => {
     if (fromKeyRef.current === null) return
     fromKeyRef.current = next
@@ -377,28 +491,30 @@ export function Thread({
     const height = element?.scrollHeight ?? 0
     const top = element?.scrollTop ?? 0
     flushSync(() => setFromKey(next))
-    if (!element) return
+    if (!element || !visibleRef.current || !isScrollerVisible(element)) return
     if (stickRef.current.following) {
       scrollToBottom(element, programmaticScroll.current)
       return
     }
-    // The browser's scroll anchoring usually holds the view; do it by hand when it did not.
     const grew = element.scrollHeight - height
     if (grew > 0 && element.scrollTop === top) {
+      const generation = ++programmaticScroll.current.generation
       programmaticScroll.current.ignore = true
       element.scrollTop = top + grew
       requestAnimationFrame(() => {
-        programmaticScroll.current.ignore = false
+        if (programmaticScroll.current.generation === generation) {
+          programmaticScroll.current.ignore = false
+        }
       })
     }
   }, [])
   const mountAll = useCallback(() => mountFrom(null), [mountFrom])
   const touchStartY = useRef<number | null>(null)
   const lastUserId = useRef<string | null>(null)
-  const seenTail = useRef(false)
+  const lastTailRef = useRef<string | null>(null)
   const seenIds = useRef(new Set<string>())
   const [stick, setStick] = useState(initialStick)
-  const applyStick = (event: StickEvent) => {
+  const applyStick = useCallback((event: StickEvent) => {
     const next = reduceStick(stickRef.current, event)
     const prev = stickRef.current
     if (
@@ -410,21 +526,61 @@ export function Thread({
     }
     stickRef.current = next
     setStick(next)
-  }
+  }, [])
   const tail = tailSignature(items)
+  const tailRef = useRef(tail)
   const userMessageId = trailingUserMessageId(items)
+  const placeOnShow = useCallback(
+    (element: HTMLElement) => {
+      const divider = element.querySelector<HTMLElement>('[data-divider="new"]')
+      if (divider) {
+        scrollToDivider(element, divider, programmaticScroll.current)
+        applyStick({ type: 'opened', pinToNewDivider: true })
+      } else {
+        scrollToBottom(element, programmaticScroll.current)
+        applyStick({ type: 'opened', pinToNewDivider: false })
+      }
+      lastUserId.current = trailingUserMessageId(itemsRef.current)
+      seenIds.current = new Set(incomingIds(itemsRef.current))
+      lastTailRef.current = tailRef.current
+      topEdge.current = {
+        first: rowsRef.current[0]?.key ?? null,
+        last: rowsRef.current.at(-1)?.key ?? null,
+        scrollHeight: element.scrollHeight,
+        scrollTop: element.scrollTop,
+      }
+    },
+    [applyStick],
+  )
+  const syncVisibility = useCallback(
+    (force = false) => {
+      const element = scroller.current
+      if (!element) return
+      const showing = visibleRef.current && isScrollerVisible(element)
+      if (!showing) {
+        wasVisibleRef.current = false
+        return
+      }
+      if (rowsRef.current.length === 0) return
+      if (!placedRef.current || !wasVisibleRef.current || force) {
+        placedRef.current = true
+        wasVisibleRef.current = true
+        placeOnShow(element)
+      }
+    },
+    [placeOnShow],
+  )
   const [activeId, setActiveId] = useState<string | null>(null)
   const [announcement, setAnnouncement] = useState('')
-  const ids = useMemo(() => {
-    const next = items.flatMap((item) => {
-      const id = focusableId(item)
-      return id ? [id] : []
-    })
-    // Same ids as before keep the same array, so the thread services below stay stable.
-    idsRef.current = reuseList(idsRef.current, next)
-    return idsRef.current
-  }, [items])
-  // The last message holds the tab stop until another one takes focus.
+  const nextIds = useMemo(
+    () =>
+      items.flatMap((item) => {
+        const id = focusableId(item)
+        return id ? [id] : []
+      }),
+    [items],
+  )
+  const ids = useStable(nextIds, reuseList)
   const tabStop = activeId && ids.includes(activeId) ? activeId : (ids.at(-1) ?? null)
 
   const services = useMemo<ThreadServices>(() => {
@@ -435,7 +591,6 @@ export function Thread({
       has: (id) => known.has(id),
       announce: setAnnouncement,
       jumpTo(id) {
-        // A quoted message may sit in rows that are not mounted yet.
         if (known.has(id)) mountAll()
         const element = scroller.current?.querySelector<HTMLElement>(
           `[data-message-id="${CSS.escape(id)}"]`,
@@ -453,7 +608,7 @@ export function Thread({
         window.setTimeout(() => delete element.dataset.flash, FLASH_MS)
       },
     }
-  }, [actions, mentionMembers, ids, mountAll])
+  }, [actions, mentionMembers, ids, mountAll, applyStick])
 
   /** Up and Down move between messages, Home and End jump to the first and last. */
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
@@ -484,62 +639,138 @@ export function Thread({
   }
 
   useLayoutEffect(() => {
-    const element = scroller.current
-    if (!element) return
-    const divider = element.querySelector<HTMLElement>('[data-divider="new"]')
-    if (divider) {
-      programmaticScroll.current.ignore = true
-      element.scrollTop = Math.max(0, divider.offsetTop - element.clientHeight / 3)
-      requestAnimationFrame(() => {
-        programmaticScroll.current.ignore = false
-      })
-      applyStick({ type: 'opened', pinToNewDivider: true })
-    } else {
-      scrollToBottom(element, programmaticScroll.current)
-      applyStick({ type: 'opened', pinToNewDivider: false })
-    }
-    lastUserId.current = trailingUserMessageId(items)
-    seenIds.current = new Set(incomingIds(items))
-    // Read by `npm run bench:desktop` (scripts/bench-desktop.mjs).
-    performance.mark('maru:thread-ready')
-    // Mount once per Thread instance (session key remounts the component).
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [])
+    itemsRef.current = items
+    visibleRef.current = visible
+    onLoadOlderRef.current = onLoadOlder
+    rowsRef.current = rows
+    tailRef.current = tail
+  })
 
   useLayoutEffect(() => {
+    performance.mark('maru:thread-ready')
+  }, [])
+
+  const hasRows = rows.length > 0
+  useLayoutEffect(() => {
+    if (!hasRows) {
+      placedRef.current = false
+      return
+    }
+    syncVisibility()
+  }, [hasRows, visible, syncVisibility])
+
+  useLayoutEffect(() => {
+    const element = scroller.current
+    if (!element) return
+
+    const onVisibilityChange = () => {
+      syncVisibility()
+    }
+
+    let mutationObserver: MutationObserver | null = null
+    const observeAncestors = () => {
+      mutationObserver?.disconnect()
+      if (typeof MutationObserver !== 'function') return
+      mutationObserver = new MutationObserver(onVisibilityChange)
+      let current: HTMLElement | null = element
+      while (current && current !== document.documentElement) {
+        mutationObserver.observe(current, {
+          attributes: true,
+          attributeFilter: ['style', 'class', 'hidden', 'data-concealed'],
+        })
+        current = current.parentElement
+      }
+    }
+    observeAncestors()
+
+    let resizeObserver: ResizeObserver | null = null
+    if (typeof ResizeObserver === 'function') {
+      resizeObserver = new ResizeObserver(() => {
+        const showing = visibleRef.current && isScrollerVisible(element)
+        if (!showing) {
+          wasVisibleRef.current = false
+          return
+        }
+        if (!placedRef.current || !wasVisibleRef.current) {
+          syncVisibility()
+          return
+        }
+        if (
+          stickRef.current.following &&
+          !programmaticScroll.current.ignore &&
+          !isAtBottom(element)
+        ) {
+          scrollToBottom(element, programmaticScroll.current)
+        }
+      })
+      resizeObserver.observe(element)
+      if (contentRef.current) resizeObserver.observe(contentRef.current)
+    }
+
+    let intersectionObserver: IntersectionObserver | null = null
+    if (typeof IntersectionObserver === 'function') {
+      intersectionObserver = new IntersectionObserver(
+        (entries) => {
+          const entry = entries.at(-1)
+          if (!entry) return
+          if (entry.isIntersecting) {
+            syncVisibility()
+          } else if (!isScrollerVisible(element)) {
+            wasVisibleRef.current = false
+          }
+        },
+        { threshold: 0 },
+      )
+      intersectionObserver.observe(element)
+    }
+
+    const host = element.closest('.workspace-slot-host')
+    const onPaneShown = () => {
+      observeAncestors()
+      syncVisibility(true)
+    }
+    host?.addEventListener(PANE_SHOWN_EVENT, onPaneShown)
+
+    return () => {
+      mutationObserver?.disconnect()
+      resizeObserver?.disconnect()
+      intersectionObserver?.disconnect()
+      host?.removeEventListener(PANE_SHOWN_EVENT, onPaneShown)
+    }
+  }, [syncVisibility])
+
+  useLayoutEffect(() => {
+    if (!placedRef.current) return
     if (userMessageId && userMessageId !== lastUserId.current) {
       lastUserId.current = userMessageId
       applyStick({ type: 'user-sent' })
       const element = scroller.current
-      if (element) scrollToBottom(element, programmaticScroll.current)
+      if (element && visibleRef.current && isScrollerVisible(element)) {
+        scrollToBottom(element, programmaticScroll.current)
+      }
       return
     }
     lastUserId.current = userMessageId
-  }, [userMessageId])
+  }, [userMessageId, applyStick])
 
   useLayoutEffect(() => {
     const element = scroller.current
-    if (!element) return
-    if (!seenTail.current) {
-      seenTail.current = true
-      return
-    }
-    const newIds = incomingIds(items).filter((id) => !seenIds.current.has(id))
+    if (!element || !placedRef.current) return
+    if (lastTailRef.current === tail) return
+    lastTailRef.current = tail
+    const newIds = incomingIds(itemsRef.current).filter((id) => !seenIds.current.has(id))
     for (const id of newIds) seenIds.current.add(id)
+    if (!visibleRef.current || !isScrollerVisible(element)) return
     if (stickRef.current.following) {
       scrollToBottom(element, programmaticScroll.current)
     } else {
       applyStick({ type: 'content-grew', newIds })
     }
-    // `items` is read for the ids that came with this tail change, not as a trigger.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [tail])
+  }, [tail, applyStick])
 
-  // A pure prepend (older page, or a chunk of rows above) must not jump the viewport.
-  // Runs after the scroll-to-bottom effects so a followed tail is already at the bottom.
   useLayoutEffect(() => {
     const element = scroller.current
-    if (!element) return
+    if (!element || !visibleRef.current || !isScrollerVisible(element)) return
     const first = rows[0]?.key ?? null
     const last = rows.at(-1)?.key ?? null
     const before = topEdge.current
@@ -552,10 +783,13 @@ export function Thread({
       grew > 0 &&
       element.scrollTop === before.scrollTop
     ) {
+      const generation = ++programmaticScroll.current.generation
       programmaticScroll.current.ignore = true
       element.scrollTop = before.scrollTop + grew
       requestAnimationFrame(() => {
-        programmaticScroll.current.ignore = false
+        if (programmaticScroll.current.generation === generation) {
+          programmaticScroll.current.ignore = false
+        }
       })
     }
     topEdge.current = {
@@ -631,12 +865,11 @@ export function Thread({
       element.removeEventListener('touchend', onTouchEnd)
       element.removeEventListener('keydown', onKey)
     }
-  }, [])
+  }, [applyStick])
 
-  const requestOlderRef = useRef<() => void>(() => undefined)
-  const requestOlder = () => {
+  const requestOlder = useCallback(() => {
     const element = scroller.current
-    if (!element) return
+    if (!element || !placedRef.current || !visibleRef.current || !isScrollerVisible(element)) return
     if (element.scrollTop > NEAR_TOP_PX) {
       olderBurst.current = 0
       olderLock.current = false
@@ -647,17 +880,20 @@ export function Thread({
     olderLock.current = true
     olderBurst.current += 1
     onLoadOlderRef.current()
-  }
-  requestOlderRef.current = requestOlder
+  }, [older])
 
   useEffect(() => {
     if (older !== 'loading') olderLock.current = false
-    requestOlderRef.current()
-  }, [older, fromKey])
+    requestOlder()
+  }, [older, fromKey, requestOlder])
 
   const onScroll = () => {
     const element = scroller.current
     if (!element || programmaticScroll.current.ignore) return
+    if (!visibleRef.current || !isScrollerVisible(element)) {
+      wasVisibleRef.current = false
+      return
+    }
     topEdge.current.scrollTop = element.scrollTop
     topEdge.current.scrollHeight = element.scrollHeight
     applyStick({
@@ -697,6 +933,7 @@ export function Thread({
           {/* Arrow keys move focus between the messages inside the log. */}
           {/* eslint-disable-next-line jsx-a11y/no-noninteractive-element-interactions */}
           <div
+            ref={contentRef}
             className="thread"
             role="log"
             aria-label={label}

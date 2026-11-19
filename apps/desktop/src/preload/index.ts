@@ -58,6 +58,11 @@ import {
 } from '../shared/notifications'
 import { RUNS_CHANNEL, type RunsApi, type SessionKey } from '../shared/runs'
 import { SETUP_CHANNELS, type SetupApi, type SetupInstallInput } from '../shared/setup'
+import {
+  SUBSCRIPTIONS_CHANNELS,
+  type SubscriptionsApi,
+  type SubscriptionsSnapshot,
+} from '../shared/subscriptions'
 import { UPDATER_CHANNELS, type UpdaterApi, type UpdaterSnapshot } from '../shared/updater'
 import {
   PANE_WINDOW_CHANNELS,
@@ -208,6 +213,15 @@ const modelAccounts: ModelAccountsApi = {
   loginCancel: (sessionId) => ipcRenderer.invoke(MODEL_ACCOUNTS_CHANNELS.loginCancel, sessionId),
 }
 
+const subscriptions: SubscriptionsApi = {
+  snapshot: () => ipcRenderer.invoke(SUBSCRIPTIONS_CHANNELS.snapshot),
+  onChange: (listener) => listen<SubscriptionsSnapshot>(SUBSCRIPTIONS_CHANNELS.changed, listener),
+  signIn: (input) => ipcRenderer.invoke(SUBSCRIPTIONS_CHANNELS.signIn, input),
+  signOut: (input) => ipcRenderer.invoke(SUBSCRIPTIONS_CHANNELS.signOut, input),
+  test: (input) => ipcRenderer.invoke(SUBSCRIPTIONS_CHANNELS.test, input),
+  add: (input) => ipcRenderer.invoke(SUBSCRIPTIONS_CHANNELS.add, input),
+}
+
 const agentAppearance: AgentAppearanceApi = {
   get: () => ipcRenderer.invoke(AGENT_APPEARANCE_CHANNELS.get),
   set: (agentId, override) => ipcRenderer.invoke(AGENT_APPEARANCE_CHANNELS.set, agentId, override),
@@ -353,6 +367,7 @@ const bridge: MaruBridge = {
   memory,
   workers,
   modelAccounts,
+  subscriptions,
   agentAppearance,
   cleanup,
   setup,

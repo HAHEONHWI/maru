@@ -79,6 +79,7 @@ import {
   type TimelineEntry,
   type TimelineItem,
 } from './timeline'
+import { clearAgentOrder, loadAgentOrder, saveAgentOrder } from './agentOrder'
 import { clearHiddenAgent, isHidden, hideAgent } from './hiddenAgents'
 import { runOptimisticMutation } from './optimisticMutation'
 import {
@@ -1077,6 +1078,18 @@ function runsForGroup(
   return extra.length === 0 ? sessionRuns : [...sessionRuns, ...extra]
 }
 
+function subagentsForGroup(
+  state: AssistantState,
+  sessionKey: string,
+  memberIds: readonly string[] | undefined,
+): Subagent[] {
+  const parents = new Set([sessionKey])
+  for (const memberId of memberIds ?? []) parents.add(mainSessionKey(memberId))
+  return Object.values(state.subagents)
+    .filter((subagent) => parents.has(subagent.parentSessionKey))
+    .sort((a, b) => a.startedAt - b.startedAt)
+}
+
 function groupTimelineFor(
   state: AssistantState,
   groupId: string,
@@ -1122,7 +1135,7 @@ function groupTimelineFor(
     firstUnreadId: unreadId,
     runs: runsForGroup(state, sessionKey, memberIds),
     draft: selectActiveRun(state, sessionKey),
-    subagents: selectSubagents(state, sessionKey),
+    subagents: subagentsForGroup(state, sessionKey, memberIds),
     now,
     topicAt: state.topicDividers[sessionKey] ?? [],
     group: thread,
@@ -1852,11 +1865,13 @@ export function createAssistantStore(
       const name = agent?.name ?? agentId
       const wasPinned = isPinned(agentId)
       const wasHidden = isHidden(agentId)
+      const previousOrder = loadAgentOrder()
       const appearance = agentAppearanceStore.getMap()[agentId] ?? null
       const snapshot = {
         optimistic: state.optimistic,
         pinned: wasPinned,
         hidden: wasHidden,
+        order: previousOrder,
         appearance,
       }
       let error = `Couldn't delete ${name}`
@@ -1865,6 +1880,7 @@ export function createAssistantStore(
         apply() {
           clearPinnedAgent(agentId)
           clearHiddenAgent(agentId)
+          clearAgentOrder(agentId)
           void agentAppearanceStore.set(agentId, null)
           dispatch({
             type: 'optimistic',
@@ -1875,6 +1891,7 @@ export function createAssistantStore(
         rollback(previous) {
           if (previous.pinned) pinAgent(agentId)
           if (previous.hidden) hideAgent(agentId)
+          saveAgentOrder(previous.order)
           void agentAppearanceStore.set(agentId, previous.appearance)
           dispatch({ type: 'optimistic', optimistic: previous.optimistic })
         },

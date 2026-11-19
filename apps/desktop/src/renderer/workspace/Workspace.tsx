@@ -11,6 +11,7 @@ import { createPortal } from 'react-dom'
 import { useAssistant, useAssistantState } from '../assistant/context'
 import { mainSessionKey } from '../../shared/assistant'
 import { openSessionKey, selectAgents } from '../assistant/store'
+import { PANE_SHOWN_EVENT } from '../assistant/stickToBottom'
 import { guestWebContentsId } from '../browser/guestRegistry'
 import { RunLaunchHost } from '../runs/LaunchDialogs'
 import { PaneBody } from './PaneBodies'
@@ -88,7 +89,11 @@ function PaneSlot({
     const element = slot.current
     if (!element) return
     const host = hosts.get(pane.id)
+    const reattached =
+      (host.parentElement !== null && host.parentElement !== element) ||
+      (host.parentElement === null && host.childElementCount > 0)
     if (host.parentElement !== element) element.appendChild(host)
+    if (reattached) host.dispatchEvent(new CustomEvent(PANE_SHOWN_EVENT))
     return () => {
       if (host.parentElement === element) element.removeChild(host)
     }

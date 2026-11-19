@@ -1,27 +1,15 @@
-/**
- * Phase 0 and 1 tables from spec 0027 §3.2.
- * Workers, routines, groups, pins, and agents land with their phases.
- * Connectors replace mcp_servers (spec 0028).
- */
-
-export const MESSAGE_KINDS = [
-  "user",
-  "assistant",
-  "step",
-  "event",
-  "card",
-  "progress",
-  "file",
-] as const;
+const SHIPPED_MESSAGE_KINDS = ["user", "assistant", "step", "event", "card", "progress", "file"] as const;
+export const MESSAGE_KINDS = [...SHIPPED_MESSAGE_KINDS, "connect"] as const;
 export type MessageKind = (typeof MESSAGE_KINDS)[number];
 
-export const CONVERSATION_KINDS = ["main", "briefing", "group", "worker"] as const;
+export const CONVERSATION_KINDS = ["main", "briefing", "team", "worker"] as const;
 export type ConversationKind = (typeof CONVERSATION_KINDS)[number];
 
 export const PERMISSION_MODES = ["read-only", "guarded", "workspace", "full"] as const;
 export type PermissionMode = (typeof PERMISSION_MODES)[number];
 
-export const TURN_TRIGGERS = ["user", "worker", "bot", "routine", "retry"] as const;
+const SHIPPED_TURN_TRIGGERS = ["user", "worker", "bot", "routine", "retry"] as const;
+export const TURN_TRIGGERS = [...SHIPPED_TURN_TRIGGERS, "connect"] as const;
 export type TurnTrigger = (typeof TURN_TRIGGERS)[number];
 
 export const TURN_STATUSES = ["running", "done", "error", "stopped", "interrupted"] as const;
@@ -57,14 +45,7 @@ export const PHASE_0_1_TABLES = [
 ] as const;
 
 /** §3.2 tables created by a later phase, not by migration 1. */
-export const DEFERRED_TABLES = [
-  "agents",
-  "group_members",
-  "pins",
-  "routine_runs",
-  "routines",
-  "workers",
-] as const;
+export const DEFERRED_TABLES = ["agents", "pins"] as const;
 
 export interface Migration {
   readonly version: number;
@@ -85,10 +66,10 @@ function sqlTextList(values: readonly string[]): string {
     .join(", ");
 }
 
-const messageKinds = sqlTextList(MESSAGE_KINDS);
-const conversationKinds = sqlTextList(CONVERSATION_KINDS);
+const messageKinds = sqlTextList(SHIPPED_MESSAGE_KINDS);
+const conversationKinds = sqlTextList(["main", "briefing", "group", "worker"]);
 const permissionModes = sqlTextList(PERMISSION_MODES);
-const turnTriggers = sqlTextList(TURN_TRIGGERS);
+const turnTriggers = sqlTextList(SHIPPED_TURN_TRIGGERS);
 const turnStatuses = sqlTextList(TURN_STATUSES);
 const deviceKinds = sqlTextList(DEVICE_KINDS);
 const accountKinds = sqlTextList(ACCOUNT_KINDS);
@@ -373,6 +354,11 @@ const APPROVAL_BINDING_SQL = `
 ALTER TABLE approvals ADD COLUMN binding TEXT;
 `;
 
+const APPROVAL_DRAFT_SQL = `
+ALTER TABLE approvals ADD COLUMN kind TEXT NOT NULL DEFAULT 'ask' CHECK (kind IN ('ask', 'draft'));
+ALTER TABLE approvals ADD COLUMN preview TEXT CHECK (preview IS NULL OR json_valid(preview));
+`;
+
 const ENTRY_SKIPS_SQL = `
 CREATE TABLE entry_skips (
   account_id TEXT NOT NULL REFERENCES accounts (id) ON DELETE CASCADE,
@@ -428,6 +414,242 @@ ALTER TABLE reactions ADD COLUMN removed_at TEXT;
 CREATE UNIQUE INDEX reactions_id ON reactions (id) WHERE id IS NOT NULL;
 `;
 
+const liveMessageKinds = sqlTextList(MESSAGE_KINDS);
+const liveTurnTriggers = sqlTextList(TURN_TRIGGERS);
+
+const CONNECT_CARD_SQL = `
+DROP TRIGGER IF EXISTS messages_fts_insert;
+DROP TRIGGER IF EXISTS messages_fts_delete;
+DROP TRIGGER IF EXISTS messages_fts_update;
+DROP TABLE IF EXISTS messages_fts;
+
+CREATE TABLE turns_connect (
+  id TEXT PRIMARY KEY,
+  conversation_id TEXT NOT NULL REFERENCES conversations (id),
+  trigger TEXT NOT NULL CHECK (trigger IN (${liveTurnTriggers})),
+  status TEXT NOT NULL CHECK (status IN (${turnStatuses})),
+  started_at TEXT NOT NULL,
+  ended_at TEXT,
+  attempts TEXT NOT NULL DEFAULT '[]' CHECK (json_valid(attempts)),
+  error TEXT,
+  queued INTEGER NOT NULL DEFAULT 0 CHECK (queued IN (0, 1)),
+  status_text TEXT,
+  partial_message_id TEXT,
+  partial_text TEXT,
+  routine_id TEXT,
+  prompt TEXT
+);
+
+INSERT INTO turns_connect (
+  id, conversation_id, trigger, status, started_at, ended_at, attempts, error,
+  queued, status_text, partial_message_id, partial_text, routine_id, prompt
+)
+SELECT
+  id, conversation_id, trigger, status, started_at, ended_at, attempts, error,
+  queued, status_text, partial_message_id, partial_text, routine_id, prompt
+FROM turns;
+
+DROP TABLE turns;
+ALTER TABLE turns_connect RENAME TO turns;
+CREATE INDEX turns_conversation ON turns (conversation_id, started_at);
+
+CREATE TABLE messages_connect (
+  id TEXT PRIMARY KEY,
+  conversation_id TEXT NOT NULL REFERENCES conversations (id),
+  seq INTEGER NOT NULL CHECK (seq > 0),
+  kind TEXT NOT NULL CHECK (kind IN (${liveMessageKinds})),
+  author_bot_id TEXT REFERENCES bots (id),
+  text TEXT,
+  data TEXT CHECK (data IS NULL OR json_valid(data)),
+  turn_id TEXT REFERENCES turns (id),
+  replaced_by TEXT REFERENCES messages_connect (id),
+  created_at TEXT NOT NULL,
+  raw TEXT,
+  UNIQUE (conversation_id, seq)
+);
+
+INSERT INTO messages_connect (
+  id, conversation_id, seq, kind, author_bot_id, text, data, turn_id, replaced_by, created_at, raw
+)
+SELECT
+  id, conversation_id, seq, kind, author_bot_id, text, data, turn_id, replaced_by, created_at, raw
+FROM messages;
+
+DROP TABLE messages;
+ALTER TABLE messages_connect RENAME TO messages;
+
+CREATE VIRTUAL TABLE messages_fts USING fts5 (
+  text,
+  content = 'messages',
+  content_rowid = 'rowid',
+  tokenize = 'unicode61 remove_diacritics 2'
+);
+
+CREATE TRIGGER messages_fts_insert AFTER INSERT ON messages BEGIN
+  INSERT INTO messages_fts (rowid, text)
+  VALUES (new.rowid, coalesce(new.text, ''));
+END;
+
+CREATE TRIGGER messages_fts_delete AFTER DELETE ON messages BEGIN
+  INSERT INTO messages_fts (messages_fts, rowid, text)
+  VALUES ('delete', old.rowid, coalesce(old.text, ''));
+END;
+
+CREATE TRIGGER messages_fts_update AFTER UPDATE OF text ON messages BEGIN
+  INSERT INTO messages_fts (messages_fts, rowid, text)
+  VALUES ('delete', old.rowid, coalesce(old.text, ''));
+  INSERT INTO messages_fts (rowid, text)
+  VALUES (new.rowid, coalesce(new.text, ''));
+END;
+
+INSERT INTO messages_fts(messages_fts) VALUES('rebuild');
+`;
+
+const TEAM_MEMBERS_SQL = `
+CREATE TABLE conversations_team (
+  id TEXT PRIMARY KEY,
+  bot_id TEXT NOT NULL REFERENCES bots (id),
+  kind TEXT NOT NULL CHECK (kind IN ('main', 'briefing', 'team', 'worker')),
+  title TEXT,
+  model_override TEXT,
+  effort TEXT,
+  permission_mode TEXT CHECK (
+    permission_mode IS NULL OR permission_mode IN ('read-only', 'guarded', 'workspace', 'full')
+  ),
+  context_summary TEXT,
+  summarized_through_seq INTEGER CHECK (
+    summarized_through_seq IS NULL OR summarized_through_seq > 0
+  ),
+  read_through_seq INTEGER NOT NULL DEFAULT 0 CHECK (read_through_seq >= 0),
+  unread_count INTEGER NOT NULL DEFAULT 0 CHECK (unread_count >= 0),
+  created_at TEXT NOT NULL
+);
+
+INSERT INTO conversations_team (
+  id, bot_id, kind, title, model_override, effort, permission_mode,
+  context_summary, summarized_through_seq, read_through_seq, unread_count, created_at
+)
+SELECT
+  id, bot_id, CASE kind WHEN 'group' THEN 'team' ELSE kind END, title, model_override, effort, permission_mode,
+  context_summary, summarized_through_seq, read_through_seq, unread_count, created_at
+FROM conversations;
+
+DROP TABLE conversations;
+ALTER TABLE conversations_team RENAME TO conversations;
+
+CREATE UNIQUE INDEX conversations_one_main
+  ON conversations (bot_id)
+  WHERE kind = 'main';
+
+CREATE UNIQUE INDEX conversations_one_briefing
+  ON conversations (bot_id)
+  WHERE kind = 'briefing';
+
+CREATE TABLE team_members (
+  conversation_id TEXT NOT NULL REFERENCES conversations (id) ON DELETE CASCADE,
+  bot_id TEXT NOT NULL REFERENCES bots (id),
+  role TEXT NOT NULL CHECK (role IN ('leader', 'member')),
+  PRIMARY KEY (conversation_id, bot_id)
+);
+CREATE UNIQUE INDEX team_members_one_leader ON team_members (conversation_id) WHERE role = 'leader';
+`;
+
+const ROUTINES_SQL = `
+CREATE TABLE routines (
+  id TEXT PRIMARY KEY,
+  bot_id TEXT NOT NULL REFERENCES bots (id),
+  name TEXT NOT NULL,
+  prompt TEXT NOT NULL,
+  schedule TEXT NOT NULL CHECK (json_valid(schedule)),
+  enabled INTEGER NOT NULL CHECK (enabled IN (0, 1)),
+  last_run_at TEXT,
+  next_run_at TEXT,
+  created_at TEXT NOT NULL
+);
+CREATE INDEX routines_bot ON routines (bot_id);
+CREATE INDEX routines_next ON routines (enabled, next_run_at);
+
+CREATE TABLE routine_runs (
+  id TEXT PRIMARY KEY,
+  routine_id TEXT NOT NULL REFERENCES routines (id) ON DELETE CASCADE,
+  status TEXT NOT NULL CHECK (status IN ('running', 'done', 'error', 'quiet', 'skipped')),
+  card_message_id TEXT,
+  started_at TEXT NOT NULL,
+  ended_at TEXT
+);
+CREATE INDEX routine_runs_routine ON routine_runs (routine_id, started_at);
+`;
+
+const IMPORT_SOURCES_SQL = `
+CREATE TABLE import_sources (
+  kind TEXT NOT NULL CHECK (kind IN (
+    'bot', 'conversation', 'message', 'reaction', 'turn',
+    'media', 'routine', 'routine_run', 'worker', 'file'
+  )),
+  source_id TEXT NOT NULL,
+  row_id TEXT NOT NULL,
+  PRIMARY KEY (kind, source_id)
+);
+CREATE UNIQUE INDEX import_sources_row ON import_sources (kind, row_id);
+`;
+
+const WORKERS_SQL = `
+CREATE TABLE workers (
+  id TEXT PRIMARY KEY,
+  bot_id TEXT NOT NULL REFERENCES bots (id),
+  conversation_id TEXT NOT NULL REFERENCES conversations (id),
+  turn_id TEXT REFERENCES turns (id),
+  kind TEXT NOT NULL CHECK (kind IN ('terminal', 'local-agent', 'cloud-agent', 'ci', 'pr', 'other')),
+  engine TEXT,
+  prompt TEXT NOT NULL,
+  status TEXT NOT NULL CHECK (status IN ('queued', 'running', 'waiting', 'blocked', 'done', 'failed', 'cancelled', 'stale', 'needs-input')),
+  title TEXT NOT NULL,
+  progress TEXT,
+  activity TEXT,
+  stop_requested INTEGER NOT NULL DEFAULT 0 CHECK (stop_requested IN (0, 1)),
+  seen INTEGER NOT NULL DEFAULT 0 CHECK (seen IN (0, 1)),
+  device_id TEXT,
+  folder TEXT,
+  placement_reason TEXT,
+  tmux_target TEXT,
+  transcript_conversation_id TEXT REFERENCES conversations (id),
+  capabilities TEXT NOT NULL CHECK (json_valid(capabilities)),
+  links TEXT CHECK (links IS NULL OR json_valid(links)),
+  inbox TEXT NOT NULL DEFAULT '[]' CHECK (json_valid(inbox)),
+  started_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+CREATE INDEX workers_bot ON workers (bot_id, updated_at);
+`;
+
+const IMPORT_SOURCE_KINDS_SQL = `
+CREATE TABLE import_sources_v16 (
+  kind TEXT NOT NULL CHECK (kind IN (
+    'bot', 'conversation', 'message', 'reaction', 'turn',
+    'media', 'routine', 'routine_run', 'worker', 'file',
+    'plugin', 'connector', 'connection'
+  )),
+  source_id TEXT NOT NULL,
+  row_id TEXT NOT NULL,
+  PRIMARY KEY (kind, source_id)
+);
+INSERT INTO import_sources_v16 (kind, source_id, row_id)
+SELECT kind, source_id, row_id FROM import_sources;
+DROP TABLE import_sources;
+ALTER TABLE import_sources_v16 RENAME TO import_sources;
+CREATE UNIQUE INDEX import_sources_row ON import_sources (kind, row_id);
+`;
+
+const CACHE_ROWS_SQL = `
+CREATE TABLE cache_rows (
+  domain TEXT NOT NULL,
+  row_id TEXT NOT NULL,
+  ord INTEGER NOT NULL,
+  body TEXT NOT NULL CHECK (json_valid(body)),
+  PRIMARY KEY (domain, row_id)
+);
+`;
+
 export const MIGRATIONS: readonly Migration[] = [
   {
     version: 1,
@@ -474,6 +696,48 @@ export const MIGRATIONS: readonly Migration[] = [
     version: 9,
     name: "reaction_row",
     sql: REACTION_ROW_SQL,
+  },
+  {
+    version: 10,
+    name: "approval_draft",
+    sql: APPROVAL_DRAFT_SQL,
+  },
+  {
+    version: 11,
+    name: "routines",
+    sql: ROUTINES_SQL,
+  },
+  {
+    version: 12,
+    name: "connect_card",
+    sql: CONNECT_CARD_SQL,
+    foreignKeys: "off",
+  },
+  {
+    version: 13,
+    name: "team_members",
+    sql: TEAM_MEMBERS_SQL,
+    foreignKeys: "off",
+  },
+  {
+    version: 14,
+    name: "import_sources",
+    sql: IMPORT_SOURCES_SQL,
+  },
+  {
+    version: 15,
+    name: "workers",
+    sql: WORKERS_SQL,
+  },
+  {
+    version: 16,
+    name: "import_source_kinds",
+    sql: IMPORT_SOURCE_KINDS_SQL,
+  },
+  {
+    version: 17,
+    name: "cache_rows",
+    sql: CACHE_ROWS_SQL,
   },
 ];
 
