@@ -87,6 +87,7 @@ describe("maru account", () => {
       home,
       port: 0,
       env: {},
+      platform: "linux",
       fetch: installed.fetch,
       stderr: (line) => {
         lines.push(line);
@@ -215,7 +216,7 @@ describe("maru account", () => {
   it("sends one account upsert and one delete to a connected client", async () => {
     const { home, dataDir } = tempHome();
     const env = { MARU_HOME: dataDir };
-    const daemon = await startDaemon({ dataDir, home, port: 0, env: {}, stderr: () => undefined });
+    const daemon = await startDaemon({ dataDir, home, port: 0, env: {}, platform: "linux", stderr: () => undefined });
     running.push(daemon);
     const cli = (argv: string[], stdinText?: string) => run(argv, { env, home, ...(stdinText === undefined ? {} : { stdinText }) });
 

@@ -57,13 +57,19 @@ describe("maru commands", () => {
     expect(unknown.exitCode).toBe(2);
     expect(unknown.stderr).toMatch(/unknown command/);
 
-    const refused = await run(["serve", "--host", "192.0.2.10"], { env, home, signal: AbortSignal.abort() });
+    const refused = await run(["serve", "--host", "192.0.2.10"], {
+      env,
+      home,
+      platform: "linux",
+      signal: AbortSignal.abort(),
+    });
     expect(refused.exitCode).toBe(1);
     expect(refused.stderr).toMatch(/loopback/);
 
     const join = await run(["serve", "--join", "primary.example"], {
       env,
       home,
+      platform: "linux",
       signal: AbortSignal.abort(),
     });
     expect(join.exitCode).toBe(1);

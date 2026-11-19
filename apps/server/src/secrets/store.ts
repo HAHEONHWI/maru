@@ -13,7 +13,7 @@ import {
   type SealKdf,
   type SealedHeader,
 } from "./format.js";
-import { securityKeychain, type Keychain } from "./keychain.js";
+import { TEST_PLATFORM_ENV, keychainGuardActive, securityKeychain, type Keychain } from "./keychain.js";
 import { CREDENTIAL_NAME, SECRETS_FILENAME } from "./names.js";
 
 export { CREDENTIAL_NAME, SECRETS_FILENAME };
@@ -51,6 +51,23 @@ export interface OpenSecretStoreOptions {
   readonly log?: SecretLog;
   /** Defaults to the `security` command on macOS. Tests pass a fake. */
   readonly keychain?: Keychain;
+}
+
+/**
+ * Platform the sealed store uses. An explicit `platform` wins. Otherwise, when
+ * a test process sets `MARU_KEYCHAIN_GUARD=1` and `MARU_TEST_PLATFORM=linux`,
+ * the store takes the non-macOS path and does not open the login Keychain.
+ * Production leaves both unset, and they are ignored outside a test process.
+ */
+function sealingPlatform(explicit: NodeJS.Platform | undefined, env: NodeJS.ProcessEnv): NodeJS.Platform {
+  if (explicit !== undefined) return explicit;
+  if (testForcesLinux(env) || testForcesLinux(process.env)) return "linux";
+  return process.platform;
+}
+
+function testForcesLinux(env: NodeJS.ProcessEnv | undefined): boolean {
+  if (env === undefined) return false;
+  return keychainGuardActive(env) && env[TEST_PLATFORM_ENV] === "linux";
 }
 
 export interface SecretStore {
@@ -94,7 +111,7 @@ interface State {
 export async function openSecretStore(options: OpenSecretStoreOptions): Promise<SecretStore> {
   const filePath = options.filePath;
   const env = options.env ?? process.env;
-  const platform = options.platform ?? process.platform;
+  const platform = sealingPlatform(options.platform, env);
   const log = options.log;
   const keychain = options.keychain ?? (platform === "darwin" ? securityKeychain() : undefined);
   const state: State = {
