@@ -63,6 +63,11 @@ export interface RunOptions {
   /** `maru service install` runs this instead of systemd or launchctl. */
   readonly runCommand?: CommandRunner;
   readonly program?: { readonly execPath: string; readonly scriptPath: string };
+  /**
+   * `maru serve` exits the process if shutdown has not finished within the
+   * deadline, or if a handle is still keeping the loop alive. The binary sets this.
+   */
+  readonly exitProcess?: boolean;
 }
 
 type ServeArgs = {
@@ -221,6 +226,7 @@ async function serveCommand(
     ...(parsed.join === undefined ? {} : { join: parsed.join }),
     ...(options.stderr === undefined ? {} : { stderr: options.stderr }),
     ...(options.env === undefined ? {} : { env: options.env }),
+    ...(options.exitProcess === true ? { exitProcess: true } : {}),
   });
   try {
     await untilAbort(options.signal);
