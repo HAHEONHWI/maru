@@ -1,9 +1,3 @@
-/**
- * Phase 0 and 1 tables from spec 0027 §3.2.
- * Workers, groups, pins, and agents land with their phases; routines are migration 11.
- * Connectors replace mcp_servers (spec 0028).
- */
-
 const SHIPPED_MESSAGE_KINDS = ["user", "assistant", "step", "event", "card", "progress", "file"] as const;
 export const MESSAGE_KINDS = [...SHIPPED_MESSAGE_KINDS, "connect"] as const;
 export type MessageKind = (typeof MESSAGE_KINDS)[number];
