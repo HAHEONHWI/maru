@@ -93,7 +93,7 @@ export async function runConnector(args: ConnectorArgs, socketPath: string, opti
   }
   switch (args.action) {
     case "ls": {
-      const { connectors } = await callMethod(socketPath, "connector.list", {});
+      const { connectors } = await callMethod(socketPath, "connector.list", {}, undefined, options.env);
       return { exitCode: 0, stdout: formatConnectors(connectors), stderr: "" };
     }
     case "add": {
@@ -105,7 +105,7 @@ export async function runConnector(args: ConnectorArgs, socketPath: string, opti
         ...(args.keyFields.length > 0 ? { keyFields: [...args.keyFields] } : {}),
         ...(args.guidelines === undefined ? {} : { guidelines: args.guidelines }),
         ...(args.trustReadOnly === true ? { trustReadOnly: true } : {}),
-      });
+      }, undefined, options.env);
       return { exitCode: 0, stdout: `added ${added.id}\n`, stderr: "" };
     }
     case "set-connector": {
@@ -116,11 +116,11 @@ export async function runConnector(args: ConnectorArgs, socketPath: string, opti
         ...(args.guidelines === undefined ? {} : { guidelines: args.guidelines }),
         ...(args.trustReadOnly === undefined ? {} : { trustReadOnly: args.trustReadOnly }),
         ...(args.toolRules === undefined ? {} : { toolRules: [...args.toolRules] }),
-      });
+      }, undefined, options.env);
       return { exitCode: 0, stdout: `updated ${updated.id}\n`, stderr: "" };
     }
     case "set-connection": {
-      const current = await findConnection(socketPath, args.connector, args.label);
+      const current = await findConnection(socketPath, args.connector, args.label, options.env);
       const updated = await callMethod(socketPath, "connection.update", {
         id: current.id,
         key: randomUUID(),
@@ -128,14 +128,14 @@ export async function runConnector(args: ConnectorArgs, socketPath: string, opti
         ...(args.notes === undefined ? {} : { notes: args.notes }),
         ...(args.settings === undefined ? {} : { settings: [...args.settings] }),
         ...(args.default === true ? { default: true } : {}),
-      });
+      }, undefined, options.env);
       return { exitCode: 0, stdout: `updated ${updated.connector}/${updated.label}\n`, stderr: "" };
     }
     case "rm":
-      await callMethod(socketPath, "connector.remove", { id: args.id, key: randomUUID() });
+      await callMethod(socketPath, "connector.remove", { id: args.id, key: randomUUID() }, undefined, options.env);
       return { exitCode: 0, stdout: `removed ${args.id}\n`, stderr: "" };
     case "signin": {
-      const listed = await callMethod(socketPath, "connector.list", {});
+      const listed = await callMethod(socketPath, "connector.list", {}, undefined, options.env);
       const connector = listed.connectors.find((item) => item.id === args.connector);
       if (connector === undefined) throw new DaemonError("not_found", `no connector ${args.connector}`);
       const fields = await readSecretFields(connector.keyFields, options);
@@ -144,17 +144,17 @@ export async function runConnector(args: ConnectorArgs, socketPath: string, opti
         connector: args.connector,
         label: args.label,
         ...(fields.length > 0 ? { fields } : {}),
-      });
+      }, undefined, options.env);
       return { exitCode: 0, stdout: `signed in ${added.connector}/${added.label}\n`, stderr: "" };
     }
     case "signout": {
-      const current = await findConnection(socketPath, args.connector, args.label);
-      await callMethod(socketPath, "connection.remove", { id: current.id, key: randomUUID() });
+      const current = await findConnection(socketPath, args.connector, args.label, options.env);
+      await callMethod(socketPath, "connection.remove", { id: current.id, key: randomUUID() }, undefined, options.env);
       return { exitCode: 0, stdout: `signed out ${args.connector}/${args.label}\n`, stderr: "" };
     }
     case "test": {
-      const current = await findConnection(socketPath, args.connector, args.label);
-      const result = await callMethod(socketPath, "connection.test", { id: current.id }, TEST_TIMEOUT_MS);
+      const current = await findConnection(socketPath, args.connector, args.label, options.env);
+      const result = await callMethod(socketPath, "connection.test", { id: current.id }, TEST_TIMEOUT_MS, options.env);
       if (result.outcome === "failed") return { exitCode: 1, stdout: `failed: ${result.error}\n`, stderr: "" };
       return { exitCode: 0, stdout: "ok\n", stderr: "" };
     }
@@ -393,8 +393,8 @@ function parsePropose(argv: readonly string[]): ConnectorArgs {
   return { action: "propose", connector, ...(label === undefined ? {} : { label }) };
 }
 
-async function findConnection(socketPath: string, connectorId: string, label: string) {
-  const listed = await callMethod(socketPath, "connector.list", {});
+async function findConnection(socketPath: string, connectorId: string, label: string, env?: NodeJS.ProcessEnv) {
+  const listed = await callMethod(socketPath, "connector.list", {}, undefined, env);
   const connector = listed.connectors.find((item) => item.id === connectorId);
   if (connector === undefined) throw new DaemonError("not_found", `no connector ${connectorId}`);
   const connection = connector.connections.find((item) => item.label === label);

@@ -53,7 +53,7 @@ export interface StoredMessage {
 export interface NewMessage {
   readonly id: string;
   readonly conversationId: string;
-  readonly kind: "user" | "assistant" | "step" | "event" | "card";
+  readonly kind: "user" | "assistant" | "step" | "event" | "card" | "progress" | "file";
   readonly authorBotId: string | null;
   readonly turnId: string | null;
   readonly text: string;

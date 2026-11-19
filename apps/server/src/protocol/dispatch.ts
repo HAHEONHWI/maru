@@ -14,6 +14,9 @@ import {
   updateConnector,
   type McpClient,
 } from "../connectors/connectors.js";
+import { gateBot, noteBotChange } from "../approvals/gate.js";
+import { listApprovals, resolveApproval } from "../approvals/store.js";
+import { postConversation } from "../approvals/post.js";
 import { readConversationPage } from "../conversations/messages.js";
 import { displayCode, type PairingCodes } from "../devices/pairing.js";
 import { listDevices, revokeDevice } from "../devices/devices.js";
@@ -40,8 +43,20 @@ export interface Services {
   readonly loadProvider?: ProviderSource;
 }
 
-/** Who is calling: the local owner over the Unix socket, or a paired device after `hello`. */
-export type Caller = { readonly kind: "local" } | { readonly kind: "device"; readonly id: string };
+/**
+ * Who is calling. `local` is the owner on the Unix socket with no turn token.
+ * `device` passed `hello`. `bot` presented the turn's token.
+ */
+export type Caller =
+  | { readonly kind: "local" }
+  | { readonly kind: "device"; readonly id: string }
+  | {
+      readonly kind: "bot";
+      readonly botId: string;
+      readonly conversationId: string;
+      readonly turnId: string;
+      readonly orchestrator: boolean;
+    };
 
 type Handler<M extends MethodName> = (
   services: Services,
@@ -103,9 +118,21 @@ const HANDLERS: { readonly [M in MethodName]?: Handler<M> } = {
   "skill.list": ({ dataDir }) => ({ skills: listSkills(dataDir) }),
   "conversation.read": (services, _caller, params) => readConversationPage(services.db, params),
   "conversation.send": (services, _caller, params) => sendConversation(services, params),
+  "conversation.post": (services, caller, params) => postConversation(services, caller, params),
   "conversation.stop": (services, _caller, params) => stopConversation(services, params),
   "conversation.retry": (services, _caller, params) => retryConversation(services, params),
   "conversation.settings": ({ db, now }, _caller, params) => updateConversationSettings(db, params, now().toISOString()),
+  "approval.list": (services) => ({ approvals: listApprovals(services.db, services.hub, services.now().toISOString()) }),
+  "approval.resolve": (services, caller, params) =>
+    resolveApproval(
+      services.db,
+      services.hub,
+      params.id,
+      params.decision,
+      decidedByOf(caller),
+      actorOf(caller),
+      services.now().toISOString(),
+    ),
   "connector.list": ({ db }) => listConnectors(db),
   "connector.add": ({ db, now }, _caller, params) => addConnector(db, params, now().toISOString()),
   "connector.update": ({ db, mcp, now }, _caller, params) => updateConnector(db, params, now().toISOString(), mcp),
@@ -128,9 +155,11 @@ const HANDLERS: { readonly [M in MethodName]?: Handler<M> } = {
 export async function dispatch(services: Services, caller: Caller, request: RequestFrame): Promise<ResponseFrame> {
   try {
     if (request.method === "hello") throw new MethodError("conflict", "hello is sent once, first");
+    await gateBot(services, caller, request.method, request.params);
     const handler: Handler<MethodName> | undefined = HANDLERS[request.method];
     if (handler === undefined) throw new MethodError("unavailable", `${request.method} is not available yet`);
     const result = await handler(services, caller, request.params);
+    noteBotChange(services, caller, request.method);
     return { id: request.id, ok: true, result };
   } catch (error) {
     if (error instanceof MethodError) {
@@ -146,7 +175,15 @@ export async function dispatch(services: Services, caller: Caller, request: Requ
 }
 
 function actorOf(caller: Caller): string {
-  return caller.kind === "local" ? "local" : `device:${caller.id}`;
+  if (caller.kind === "local") return "local";
+  if (caller.kind === "device") return `device:${caller.id}`;
+  return `bot:${caller.botId}`;
+}
+
+function decidedByOf(caller: Caller): string {
+  if (caller.kind === "device") return caller.id;
+  if (caller.kind === "bot") return caller.botId;
+  return "local";
 }
 
 function requireBot(db: Services["db"], id: string): void {

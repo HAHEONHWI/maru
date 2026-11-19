@@ -1,0 +1,112 @@
+import type { MethodName } from "@chaeyn/maru-protocol";
+import { decide } from "../permissions/decide.js";
+import { MethodError } from "../protocol/errors.js";
+import type { Caller, Services } from "../protocol/dispatch.js";
+import { writeAudit } from "./audit.js";
+import { requestApproval } from "./store.js";
+import { assertTurnConversation, TURN_TOKEN_ENV } from "./token.js";
+
+const BOT_READS: ReadonlySet<string> = new Set([
+  "bot.list",
+  "conversation.read",
+  "device.list",
+  "account.list",
+  "model.list",
+  "connector.list",
+  "settings.get",
+]);
+
+const SETTINGS_ASK: ReadonlySet<string> = new Set([
+  "device.add",
+  "device.revoke",
+  "account.add",
+  "account.remove",
+  "connector.add",
+  "connector.update",
+  "connector.remove",
+  "connection.remove",
+  "connection.update",
+  "settings.update",
+]);
+
+const SECRET_KEYS: ReadonlySet<string> = new Set([
+  "apiKey",
+  "token",
+  "passphrase",
+  "password",
+  "secret",
+  "refreshToken",
+  TURN_TOKEN_ENV,
+]);
+
+export async function gateBot(services: Services, caller: Caller, method: string, params: unknown): Promise<void> {
+  if (caller.kind !== "bot") return;
+  const named = conversationOf(params);
+  if (named !== null) assertTurnConversation(caller.conversationId, named);
+  if (method === "conversation.post" || BOT_READS.has(method)) return;
+  if (method === "connection.add") {
+    throw new MethodError("forbidden", "a bot cannot add a connection");
+  }
+  if (!SETTINGS_ASK.has(method)) {
+    throw new MethodError("forbidden", "a bot cannot call this");
+  }
+  const decision = decide(
+    "guarded",
+    {
+      tool: method,
+      effect: "command",
+      contained: false,
+      command: null,
+      alwaysAsk: false,
+      settingsChange: true,
+      review: null,
+    },
+    { allowlist: [], orchestrator: caller.orchestrator },
+  );
+  if (decision === "deny") {
+    throw new MethodError("forbidden", "only the orchestrator bot can change settings");
+  }
+  const answer = await requestApproval({
+    db: services.db,
+    hub: services.hub,
+    now: services.now().toISOString(),
+    botId: caller.botId,
+    conversationId: caller.conversationId,
+    turnId: caller.turnId,
+    tool: method,
+    summary: `Settings: ${method}`,
+    detail: publicParams(params),
+    actor: `bot:${caller.botId}`,
+  });
+  if (answer === "allow") return;
+  if (answer === "expire") throw new MethodError("forbidden", "the approval expired");
+  throw new MethodError("forbidden", "the approval was denied");
+}
+
+export function noteBotChange(services: Services, caller: Caller, method: MethodName): void {
+  if (caller.kind !== "bot") return;
+  if (!SETTINGS_ASK.has(method)) return;
+  const action = method.startsWith("connector.") || method.startsWith("connection.") ? "connector.change" : "settings.change";
+  writeAudit(services.db, services.now().toISOString(), `bot:${caller.botId}`, action, method);
+}
+
+export function conversationOf(params: unknown): string | null {
+  if (typeof params !== "object" || params === null) return null;
+  const value = (params as Record<string, unknown>)["conversation"];
+  return typeof value === "string" ? value : null;
+}
+
+export function publicParams(params: unknown): string {
+  const json = JSON.stringify(redact(params));
+  return json.length <= 2000 ? json : `${json.slice(0, 2000)}…`;
+}
+
+function redact(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map((item) => redact(item));
+  if (typeof value !== "object" || value === null) return value;
+  const out: Record<string, unknown> = {};
+  for (const [key, item] of Object.entries(value)) {
+    out[key] = SECRET_KEYS.has(key) ? "[redacted]" : redact(item);
+  }
+  return out;
+}

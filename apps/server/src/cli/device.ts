@@ -36,22 +36,28 @@ export function parseDeviceArgs(argv: readonly string[]): DeviceArgs {
   throw new UsageError("usage: maru device pair | ls | revoke");
 }
 
-export async function runDevice(args: DeviceArgs, socketPath: string): Promise<string> {
+export async function runDevice(args: DeviceArgs, socketPath: string, env?: NodeJS.ProcessEnv): Promise<string> {
   switch (args.action) {
     case "pair": {
-      const { code, expiresAt } = await callMethod(socketPath, "device.add", {
-        name: args.name,
-        kind: args.kind,
-        key: randomUUID(),
-      });
+      const { code, expiresAt } = await callMethod(
+        socketPath,
+        "device.add",
+        {
+          name: args.name,
+          kind: args.kind,
+          key: randomUUID(),
+        },
+        undefined,
+        env,
+      );
       return `code: ${code}\nexpires: ${expiresAt}\n`;
     }
     case "ls": {
-      const { devices } = await callMethod(socketPath, "device.list", {});
+      const { devices } = await callMethod(socketPath, "device.list", {}, undefined, env);
       return formatDevices(devices);
     }
     case "revoke":
-      await callMethod(socketPath, "device.revoke", { id: args.id, key: randomUUID() });
+      await callMethod(socketPath, "device.revoke", { id: args.id, key: randomUUID() }, undefined, env);
       return `revoked ${args.id}\n`;
   }
 }

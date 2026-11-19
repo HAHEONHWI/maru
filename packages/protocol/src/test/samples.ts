@@ -277,6 +277,14 @@ export const METHOD_SAMPLES: MethodSamples = {
     ],
     result: [{ message: "msg-new", turn: "turn-2" }],
   },
+  "conversation.post": {
+    params: [
+      { id: "msg-post", text: "working", key: "k-post", post: "progress" },
+      { id: "msg-file", text: "notes.txt", key: "k-file", post: "file", conversation: "conv-main", file: "notes.txt" },
+      { id: "msg-quiet", text: "", key: "k-quiet", post: "quiet" },
+    ],
+    result: [{ message: "msg-post" }, { message: null }],
+  },
   "conversation.stop": { params: [{ conversation: "conv-main", key: "k-5" }], result: [{}] },
   "conversation.retry": {
     params: [{ conversation: "conv-main", turn: "turn-1", key: "k-6" }],
