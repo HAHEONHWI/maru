@@ -161,8 +161,12 @@ export class FakeMaruServer {
   }
 
   createBot(id: string, name?: string): void {
-    const { bot, conversation } = testBot(id, name)
-    this.#bots.set(id, bot)
+    this.#addBot(testBot(id, name).bot)
+  }
+
+  #addBot(bot: Bot): void {
+    const { conversation } = testBot(bot.id)
+    this.#bots.set(bot.id, bot)
     this.#conversations.set(conversation.id, conversation)
     this.#store({ event: 'bot', seq: 0, data: { change: 'upsert', bot } })
     this.#store({ event: 'conversation', seq: 0, data: conversation })
@@ -347,9 +351,10 @@ export class FakeMaruServer {
         }
       case 'bot.create': {
         const { id, name, appearance } = request.params
-        if (!this.#bots.has(id)) this.createBot(id, name)
-        const bot = { ...this.#bots.get(id)!, ...(appearance ? { appearance } : {}) }
-        this.#bots.set(id, bot)
+        const existing = this.#bots.get(id)
+        if (existing) return { ok: true, result: existing }
+        const bot = { ...testBot(id, name).bot, ...(appearance ? { appearance } : {}) }
+        this.#addBot(bot)
         return { ok: true, result: bot }
       }
       case 'bot.delete':
