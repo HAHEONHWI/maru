@@ -736,6 +736,12 @@ html:lang(ko)
   margin-top: var(--space-3);
 }
 
+.group-dialog .text-input {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+}
+
 .group-field-label {
   color: var(--text-muted);
   font-size: var(--text-xs);

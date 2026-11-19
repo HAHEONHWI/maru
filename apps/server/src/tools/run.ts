@@ -23,6 +23,7 @@ import { commandSegments } from "../permissions/segments.js";
 import { SECRETS_FILENAME, type SecretStore } from "../secrets/store.js";
 import { connectorToolName, inspectConnectorCall, runConnectorTool, type InspectedCall } from "./connector.js";
 import { readSkill } from "../skills/skills.js";
+import { searchHistory } from "./history.js";
 import { redactStoredText } from "./redact.js";
 
 const TEXT_LIMIT = 40_000;
@@ -45,7 +46,8 @@ type Action =
   | { readonly kind: "write"; readonly path: string; readonly content: string }
   | { readonly kind: "edit"; readonly path: string; readonly old: string; readonly replacement: string }
   | { readonly kind: "search"; readonly path: string; readonly query: string }
-  | { readonly kind: "shell"; readonly command: string };
+  | { readonly kind: "shell"; readonly command: string }
+  | { readonly kind: "history"; readonly query: string; readonly limit: number };
 
 export type ToolAssessment =
   | { readonly kind: "stored" }
@@ -156,7 +158,15 @@ async function runCall(env: ToolEnvironment, call: StoredToolCall): Promise<Tool
   if (classified.action.kind === "read" && isSkillPath(classified.action.path)) {
     return readSkillTool(env.dataDir, classified.action.path.slice("skill:".length), classified.action.offset, classified.action.limit);
   }
-  return perform(classified.folder, resolve(env.dataDir, SECRETS_FILENAME), classified.action, call.signal, env, call.turnId);
+  return perform(
+    classified.folder,
+    resolve(env.dataDir, SECRETS_FILENAME),
+    classified.action,
+    call.signal,
+    env,
+    call.turnId,
+    call.conversationId,
+  );
 }
 
 async function classify(env: ToolEnvironment, call: StoredToolCall): Promise<Classified> {
@@ -336,6 +346,8 @@ function describe(action: Action): { readonly summary: string; readonly detail: 
       return { summary: `Edit ${action.path}`.slice(0, 200), detail: action.path };
     case "search":
       return { summary: `Search ${action.query}`.slice(0, 200), detail: action.query };
+    case "history":
+      return { summary: `History ${action.query}`.slice(0, 200), detail: action.query };
     default:
       return unreachable(action);
   }
@@ -460,9 +472,23 @@ function parseAction(name: string, args: Record<string, unknown>): { ok: true; a
       if (command === null) return invalid();
       return { ok: true, action: { kind: "shell", command } };
     }
+    case "history": {
+      const query = args["query"];
+      const limit = historyLimit(args["limit"]);
+      if (typeof query !== "string" || limit === null) return invalid();
+      return { ok: true, action: { kind: "history", query, limit } };
+    }
     default:
       return { ok: false, message: "Unknown tool." };
   }
+}
+
+function historyLimit(value: unknown): number | null {
+  if (value === undefined) return 5;
+  if (typeof value !== "number" || !Number.isSafeInteger(value)) return null;
+  if (value < 1) return 1;
+  if (value > 20) return 20;
+  return value;
 }
 
 function invalid(): { ok: false; message: string } {
@@ -494,6 +520,7 @@ function requestFor(action: Action, folder: string): DecideRequest {
   switch (action.kind) {
     case "read":
     case "search":
+    case "history":
       return {
         tool: action.kind,
         effect: "read",
@@ -558,6 +585,8 @@ function touchesSecrets(secrets: string, folder: string, action: Action): boolea
     case "edit":
     case "search":
       return isSecretsTarget(secrets, resolve(folder, action.path));
+    case "history":
+      return false;
     case "shell":
       return commandReferencesFile(action.command, folder, secrets);
     default:
@@ -589,6 +618,7 @@ async function perform(
   signal: AbortSignal,
   env: ToolEnvironment,
   turnId: string,
+  conversationId: string,
 ): Promise<ToolOutcome> {
   switch (action.kind) {
     case "read":
@@ -601,6 +631,9 @@ async function perform(
       return searchTool(folder, resolve(folder, action.path), action.query, secrets, signal);
     case "shell":
       return runShell(action.command, folder, signal, env, turnId);
+    case "history":
+      if (isAborted(signal)) return stopped();
+      return searchHistory(env.db, conversationId, action.query, action.limit);
     default:
       return unreachable(action);
   }

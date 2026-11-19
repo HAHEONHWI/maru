@@ -418,6 +418,10 @@ DROP TABLE accounts;
 ALTER TABLE accounts_chatgpt RENAME TO accounts;
 `;
 
+const PLUGIN_SKILLS_SQL = `
+ALTER TABLE plugins ADD COLUMN skills TEXT NOT NULL DEFAULT '[]' CHECK (json_valid(skills));
+`;
+
 export const MIGRATIONS: readonly Migration[] = [
   {
     version: 1,
@@ -452,6 +456,11 @@ export const MIGRATIONS: readonly Migration[] = [
   },
   {
     version: 7,
+    name: "plugin_skills",
+    sql: PLUGIN_SKILLS_SQL,
+  },
+  {
+    version: 8,
     name: "approval_binding",
     sql: APPROVAL_BINDING_SQL,
   },

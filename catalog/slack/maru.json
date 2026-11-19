@@ -1,0 +1,12 @@
+{
+  "connectors": {
+    "slack": {
+      "server": "slack",
+      "title": "Slack",
+      "auth": "oauth",
+      "guidelines": "Search the channel before posting a message.",
+      "fields": [],
+      "tools": {}
+    }
+  }
+}

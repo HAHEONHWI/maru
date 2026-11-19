@@ -20,10 +20,14 @@ import { int, text, textOrNull, type Row } from "../db/rows.js";
 import { attachMedia } from "../media/attach.js";
 import { bindAttachments } from "../media/store.js";
 import type { TurnTrigger } from "../db/schema.js";
+import { botFolder } from "../permissions/paths.js";
 import { MethodError } from "../protocol/errors.js";
 import type { Hub } from "../protocol/hub.js";
+import { runAgentTool, type ToolBudget } from "../providers/agent/turn.js";
 import {
   Cancelled,
+  type AgentToolCall,
+  type AgentToolResult,
   type FailureClass,
   type FetchLike,
   type ModelEvent,
@@ -35,10 +39,10 @@ import {
 } from "../providers/index.js";
 import type { SecretStore } from "../secrets/store.js";
 import { MODEL_TOOLS } from "../tools/catalog.js";
-import { redactStoredText } from "../tools/redact.js";
-import { compactTurn, type CompactRequest } from "./compact.js";
-import { composeSystem, contextFor } from "./context.js";
 import { connectionLines } from "../tools/connector.js";
+import { redactStoredText } from "../tools/redact.js";
+import { compactTurn, readCompaction, type CompactRequest } from "./compact.js";
+import { composeSystem, contextFor, withSummary } from "./context.js";
 import {
   chainFor,
   delay,
@@ -411,12 +415,7 @@ async function runTurn(host: LoopHost, turnId: string, signal: AbortSignal): Pro
         discardPartial(host, turnId);
       },
       compact: (entry) =>
-        (host.compact ?? compactTurn)({
-          conversationId: active.conversationId,
-          turnId,
-          account: entry.account,
-          model: entry.model,
-        }),
+        (host.compact ?? compactTurn)(compactionRequest(host, active, entry.account, entry.model, signal, "too-long")),
       noteSkip: (entry, failure) => {
         persistSkip(host.db, entry, failure, host.now());
       },
@@ -522,27 +521,40 @@ async function collect(
 ): Promise<CollectResult> {
   const collected: Collected = { text: "", messageId: null, calls: [], done: null };
   const tools = toolsFor(host, last);
-  const system = systemFor(host, active.botId);
-  const rows = listStoredMessages(host.db, active.conversationId);
+  const chain = active.entry;
+  if (chain !== null) {
+    await compactTurn(compactionRequest(host, active, chain.account, chain.model, turnSignal, "near-window"));
+  }
+  const compaction = readCompaction(host.db, active.conversationId);
+  const system = withSummary(systemFor(host, active.botId) ?? "", compaction.text);
+  const storedRows = listStoredMessages(host.db, active.conversationId);
+  const throughSeq = compaction.throughSeq;
+  const rows = throughSeq === null ? storedRows : storedRows.filter((row) => row.message.seq > throughSeq);
   const replayPrompt =
     active.trigger === "routine" || (active.trigger === "retry" && active.prompt !== null && active.prompt.length > 0);
   const contextRows = replayPrompt ? rows.filter((row) => row.message.turn === active.id) : rows;
   const request: ModelRequest = {
-    model: active.entry?.model ?? "",
+    model: chain?.model ?? "",
     messages: await attachMedia({
       contents: contextFor(rows, active, active.prompt),
       rows: contextRows,
-      model: active.entry?.model ?? "",
+      model: chain?.model ?? "",
       dataDir: host.dataDir,
     }),
     signal: attempt.signal,
-    ...(system === undefined ? {} : { system }),
+    ...(system.length === 0 ? {} : { system }),
     ...(tools === undefined ? {} : { tools }),
   };
   let iterator: AsyncIterator<ModelEvent> | undefined;
   let finished = false;
   try {
-    iterator = provider.stream(request, account, { fetch: host.fetch })[Symbol.asyncIterator]();
+    // The CLI calls Maru's tools and waits for each result, so this stream runs
+    // them. It does not yield tool_call events, or the loop would run them again.
+    const agent = account.wire === "agent" && host.dataDir !== undefined ? agentCall(host, active, attempt.signal) : undefined;
+    iterator = provider.stream(request, account, {
+      fetch: host.fetch,
+      ...(agent === undefined ? {} : { cwd: agent.cwd, runTool: agent.runTool }),
+    })[Symbol.asyncIterator]();
     for (;;) {
       if (isAborted(turnSignal)) throw new Cancelled();
       const read = await nextStreamEvent(iterator, turnSignal, attempt, host.streamIdleMs ?? STREAM_IDLE_MS);
@@ -578,6 +590,34 @@ async function collect(
       }
     }
   }
+}
+
+function agentCall(
+  host: LoopHost,
+  active: ActiveTurn,
+  signal: AbortSignal,
+): { readonly cwd: string; readonly runTool: (call: AgentToolCall) => Promise<AgentToolResult> } {
+  const dataDir = host.dataDir;
+  if (dataDir === undefined) throw new Error("an agent turn needs a data directory");
+  const cwd = botFolder(dataDir, active.botId);
+  const batch = randomUUID();
+  const budget: ToolBudget = { n: 0 };
+  return {
+    cwd,
+    runTool: (call) =>
+      runAgentTool({
+        host,
+        botId: active.botId,
+        conversationId: active.conversationId,
+        turnId: active.id,
+        batch,
+        signal,
+        limit: STEP_LIMIT,
+        budget,
+        call,
+        execute: executeTool,
+      }),
+  };
 }
 
 function appendText(host: LoopHost, active: ActiveTurn, collected: Collected, delta: string): string | null {
@@ -742,11 +782,16 @@ function endTurn(host: LoopHost, turnId: string, options: EndOptions, claim = tr
 
 /** Returns the conversation id when this call wrote the end, else null. */
 function endTurnRow(db: DatabaseSync, turnId: string, options: EndOptions, now: string): string | null {
-  const row = db.prepare("SELECT conversation_id, trigger, status, attempts, routine_id FROM turns WHERE id = ?").get(turnId);
+  const row = db
+    .prepare(
+      "SELECT conversation_id, trigger, status, attempts, routine_id, partial_message_id, partial_text FROM turns WHERE id = ?",
+    )
+    .get(turnId);
   if (row === undefined || text(row, "status") !== "running") return null;
   const conversationId = text(row, "conversation_id");
   const trigger = triggerFrom(text(row, "trigger"));
   const routineId = textOrNull(row, "routine_id");
+  const kept = keptPartial(options.state, textOrNull(row, "partial_message_id"), textOrNull(row, "partial_text"));
   failOpenSteps(db, turnId, options.state === "interrupted" ? "interrupted" : "stopped", now);
   const attempts = options.state === "done" || options.state === "error" ? attemptsFor(options, row) : attemptsFrom(row);
   const error = options.state === "error" ? clipText(options.message ?? "the turn failed") : null;
@@ -756,9 +801,20 @@ function endTurnRow(db: DatabaseSync, turnId: string, options: EndOptions, now: 
          partial_message_id = NULL, partial_text = NULL
      WHERE id = ? AND status = 'running'`,
   ).run(options.state, now, JSON.stringify(attempts), error, turnId);
-  writeEndRow(db, conversationId, turnId, trigger, routineId, options, now);
+  writeEndRow(db, conversationId, turnId, trigger, routineId, options, kept, now);
   appendEvent(db, { type: "turn", ref: turnId, createdAt: now });
   return conversationId;
+}
+
+interface KeptPartial {
+  readonly messageId: string;
+  readonly text: string;
+}
+
+function keptPartial(state: EndOptions["state"], messageId: string | null, partialText: string | null): KeptPartial | null {
+  if (state !== "stopped" && state !== "interrupted") return null;
+  if (partialText === null || partialText.length === 0) return null;
+  return { messageId: messageId ?? randomUUID(), text: partialText };
 }
 
 function writeEndRow(
@@ -768,6 +824,7 @@ function writeEndRow(
   trigger: TurnTrigger,
   routineId: string | null,
   options: EndOptions,
+  kept: KeptPartial | null,
   now: string,
 ): void {
   const botId = botOf(db, conversationId);
@@ -826,6 +883,20 @@ function writeEndRow(
     appendEvent(db, { type: "message", ref: messageId, createdAt: now });
     writeFailureNotice(db, conversationId, stored, now);
     return;
+  }
+  if (kept !== null) {
+    insertMessage(db, {
+      id: kept.messageId,
+      conversationId,
+      kind: "assistant",
+      authorBotId: botId,
+      turnId,
+      text: kept.text,
+      data: { post: "reply", attachments: [], model: options.entry ?? null },
+      createdAt: now,
+      unread: true,
+    });
+    appendEvent(db, { type: "message", ref: kept.messageId, createdAt: now });
   }
   const messageId = randomUUID();
   const eventType = options.state === "error" ? "turn-failed" : options.state === "stopped" ? "turn-stopped" : "turn-interrupted";
@@ -1114,6 +1185,29 @@ function readStep(row: Row): StepData | null {
   } catch {
     return null;
   }
+}
+
+function compactionRequest(
+  host: LoopHost,
+  active: ActiveTurn,
+  account: string,
+  model: string,
+  signal: AbortSignal,
+  reason: CompactRequest["reason"],
+): CompactRequest {
+  return {
+    conversationId: active.conversationId,
+    turnId: active.id,
+    account,
+    model,
+    db: host.db,
+    secrets: host.secrets,
+    fetch: host.fetch,
+    ...(host.loadProvider === undefined ? {} : { loadProvider: host.loadProvider }),
+    signal,
+    reason,
+    extraChars: (systemFor(host, active.botId) ?? "").length,
+  };
 }
 
 function systemFor(host: LoopHost, botId: string): string | undefined {

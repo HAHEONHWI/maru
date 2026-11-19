@@ -1,0 +1,28 @@
+{
+  "connectors": {
+    "gmail": {
+      "server": "gmail",
+      "title": "Gmail",
+      "auth": "oauth",
+      "guidelines": "Search mail before sending a message.",
+      "fields": [],
+      "tools": {}
+    },
+    "calendar": {
+      "server": "calendar",
+      "title": "Calendar",
+      "auth": "oauth",
+      "guidelines": "Check the calendar before creating an event.",
+      "fields": [],
+      "tools": {}
+    },
+    "drive": {
+      "server": "drive",
+      "title": "Drive",
+      "auth": "oauth",
+      "guidelines": "Search files before changing one.",
+      "fields": [],
+      "tools": {}
+    }
+  }
+}

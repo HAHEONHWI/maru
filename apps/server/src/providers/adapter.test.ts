@@ -8,7 +8,7 @@ import { messagesProvider } from "./messages.js";
 import { responsesProvider } from "./responses.js";
 import { classifyMessages, classifyResponses, safeMessage } from "./classify.js";
 import { buildPlanRequest } from "./responses.js";
-import { Cancelled, ProviderError, type FetchLike, type ModelEvent, type ModelRequest, type Provider, type ProviderAccount } from "./types.js";
+import { Cancelled, ProviderError, type FetchLike, type HttpAccount, type ModelEvent, type ModelRequest, type Provider } from "./types.js";
 
 const CANARY = "sk-test-canary-7f3a9c2e1b84d0aa91";
 const fixtures = path.join(import.meta.dirname, "../../proofs/wire/fixtures");
@@ -38,7 +38,7 @@ const recorded = (JSON.parse(read("errors.json")) as ErrorFixture[]).filter(
   (fixture) => fixture.wire === "messages" || fixture.wire === "responses",
 );
 
-function accountFor(wire: "messages" | "responses"): ProviderAccount {
+function accountFor(wire: "messages" | "responses"): HttpAccount {
   return {
     id: "work",
     provider: wire === "messages" ? "anthropic" : "openai",

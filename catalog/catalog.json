@@ -1,0 +1,40 @@
+{
+  "plugins": [
+    {
+      "id": "cloudflare",
+      "title": "Cloudflare",
+      "summary": "Infrastructure.",
+      "version": "1.0.0"
+    },
+    {
+      "id": "figma",
+      "title": "Figma",
+      "summary": "Design files.",
+      "version": "1.0.0"
+    },
+    {
+      "id": "github",
+      "title": "GitHub",
+      "summary": "Code hosting.",
+      "version": "1.0.0"
+    },
+    {
+      "id": "google",
+      "title": "Google",
+      "summary": "Mail, calendar, and files.",
+      "version": "1.0.0"
+    },
+    {
+      "id": "notion",
+      "title": "Notion",
+      "summary": "Notes and docs.",
+      "version": "1.0.0"
+    },
+    {
+      "id": "slack",
+      "title": "Slack",
+      "summary": "Team chat.",
+      "version": "1.0.0"
+    }
+  ]
+}
