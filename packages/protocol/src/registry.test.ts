@@ -98,6 +98,13 @@ describe("method and event registry", () => {
     it.each(fieldPaths(sample).map((path) => ({ path, at: format(path) })))(
       "rejects an invalid value at $at",
       ({ path, at }) => {
+        // inputSchema is any JSON value, so the closed-object stand-in is valid there.
+        if (at === "inputSchema" || at.endsWith(".inputSchema")) {
+          const result = parse(schema, withValue(sample, path, Number.NaN));
+          expect(result.ok).toBe(false);
+          if (!result.ok) expect(result.issues.some((issue) => isAtOrBelow(issue.path, at))).toBe(true);
+          return;
+        }
         const result = parse(schema, withValue(sample, path, NOT_ANY_SHAPE));
         expect(result.ok).toBe(false);
         if (!result.ok) expect(result.issues.some((issue) => isAtOrBelow(issue.path, at))).toBe(true);

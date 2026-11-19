@@ -183,3 +183,54 @@ export function tagged<const K extends string, V extends Variants>(
     },
   };
 }
+
+const MAX_JSON_DEPTH = 20;
+const MAX_JSON_BYTES = 32_768;
+
+/** Any JSON value, at most 20 nested arrays or objects and 32768 UTF-8 bytes of JSON.stringify. */
+export const jsonValue: Schema<unknown> = {
+  check: (value, path, issues) => {
+    if (!isJsonValue(value, 0)) return fail(issues, path, "must be JSON");
+    let encoded: string;
+    try {
+      encoded = JSON.stringify(value);
+    } catch {
+      return fail(issues, path, "must be JSON");
+    }
+    if (utf8Bytes(encoded) > MAX_JSON_BYTES) {
+      return fail(issues, path, `must be at most ${String(MAX_JSON_BYTES)} UTF-8 bytes`);
+    }
+    return true;
+  },
+};
+
+function utf8Bytes(value: string): number {
+  let bytes = 0;
+  for (let index = 0; index < value.length; index += 1) {
+    const code = value.charCodeAt(index);
+    if (code < 0x80) bytes += 1;
+    else if (code < 0x800) bytes += 2;
+    else if (code >= 0xd800 && code <= 0xdbff) {
+      bytes += 4;
+      index += 1;
+    } else bytes += 3;
+  }
+  return bytes;
+}
+
+function isJsonValue(value: unknown, depth: number): boolean {
+  if (value === null || typeof value === "string" || typeof value === "boolean") return true;
+  if (typeof value === "number") return Number.isFinite(value);
+  if (depth >= MAX_JSON_DEPTH) return false;
+  if (Array.isArray(value)) {
+    for (let index = 0; index < value.length; index += 1) {
+      if (!Object.hasOwn(value, index) || !isJsonValue(value[index], depth + 1)) return false;
+    }
+    return true;
+  }
+  if (!isPlainObject(value)) return false;
+  for (const key of Object.keys(value)) {
+    if (!isJsonValue(value[key], depth + 1)) return false;
+  }
+  return true;
+}
