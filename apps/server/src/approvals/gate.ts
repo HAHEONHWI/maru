@@ -51,7 +51,13 @@ export async function gateBot(services: Services, caller: Caller, method: string
   if (caller.kind !== "bot") return;
   const named = conversationOf(params);
   if (named !== null) assertTurnConversation(caller.conversationId, named);
-  if (method === "conversation.post" || method === "message.react" || BOT_READS.has(method) || ROUTINE_METHODS.has(method)) {
+  if (
+    method === "conversation.post" ||
+    method === "message.react" ||
+    method === "connector.propose" ||
+    BOT_READS.has(method) ||
+    ROUTINE_METHODS.has(method)
+  ) {
     return;
   }
   if (method === "connection.add") {

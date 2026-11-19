@@ -1,17 +1,26 @@
 import { describe, expect, it } from 'vitest'
-import { pinnedColumns, previewMaxChars, rosterLayout, truncatePreview } from './rosterLayout'
+import {
+  pinnedColumns,
+  previewMaxChars,
+  ROSTER_MEDIUM_MIN,
+  rosterLayout,
+  SIDEBAR_RAIL_WIDTH,
+  truncatePreview,
+} from './rosterLayout'
 
 describe('rosterLayout', () => {
   it('returns rail when collapsed regardless of width', () => {
+    expect(SIDEBAR_RAIL_WIDTH).toBe(64)
+    expect(ROSTER_MEDIUM_MIN).toBe(160)
     expect(rosterLayout(420, true)).toBe('rail')
-    expect(rosterLayout(200, true)).toBe('rail')
+    expect(rosterLayout(160, true)).toBe('rail')
   })
 
   it('splits expanded widths into wide and medium', () => {
     expect(rosterLayout(272, false)).toBe('wide')
     expect(rosterLayout(260, false)).toBe('wide')
     expect(rosterLayout(259, false)).toBe('medium')
-    expect(rosterLayout(200, false)).toBe('medium')
+    expect(rosterLayout(160, false)).toBe('medium')
   })
 })
 
@@ -21,6 +30,7 @@ describe('pinnedColumns', () => {
     expect(pinnedColumns(272, false)).toBe(3)
     expect(pinnedColumns(240, false)).toBe(2)
     expect(pinnedColumns(220, false)).toBe(1)
+    expect(pinnedColumns(160, false)).toBe(1)
     expect(pinnedColumns(272, true)).toBe(1)
   })
 })

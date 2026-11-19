@@ -313,7 +313,7 @@ function ChatPaneBody({
       leadingActions={<ChatLibraryMenu />}
       onClose={closePane}
     >
-      <Conversation onOpenConnection={onOpenConnection} />
+      <Conversation onOpenConnection={onOpenConnection} visible={!concealed} />
     </PaneShell>
   )
 }

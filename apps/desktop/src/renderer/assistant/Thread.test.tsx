@@ -7,7 +7,7 @@ import type { Message, Run } from '../../shared/assistant'
 import { AssistantContext, type AssistantEnvironment } from './context'
 import type { AssistantState, AssistantStore } from './store'
 import type { OlderStatus } from './olderHistory'
-import { isAtTrueBottom } from './stickToBottom'
+import { isAtTrueBottom, PANE_SHOWN_EVENT } from './stickToBottom'
 import { Thread, type ThreadItem } from './Thread'
 import type { MessageActions } from './thread-context'
 import { UiProvider } from './ui'
@@ -929,5 +929,243 @@ describe('Thread failed turn row', () => {
     renderFailure(false)
     expect(screen.getByRole('alert')).toBeTruthy()
     expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull()
+  })
+})
+
+describe('Thread show position', () => {
+  function setOffsetTop(element: HTMLElement, value: number) {
+    Object.defineProperty(element, 'offsetTop', {
+      configurable: true,
+      get: () => value,
+    })
+  }
+
+  it('ends at the bottom when hidden with display none and shown again without remounting', async () => {
+    const environment = stubEnvironment()
+    const items = [bubble('u1', 'user', 'Hello'), bubble('a1', 'assistant', 'Latest reply')]
+    const tree = (hidden: boolean) => (
+      <AssistantContext.Provider value={environment}>
+        <UiProvider container={null}>
+          <div style={{ display: hidden ? 'none' : 'block' }}>
+            <Thread items={items} label="Conversation" />
+          </div>
+        </UiProvider>
+      </AssistantContext.Provider>
+    )
+    const view = render(tree(false))
+    const box = scrollerBox()
+    expect(box.scrollTop).toBe(box.scrollHeight - box.clientHeight)
+
+    await act(async () => {
+      box._clientHeight = 0
+      box._scrollTop = 0
+      view.rerender(tree(true))
+    })
+
+    await act(async () => {
+      box._clientHeight = 400
+      box._scrollTop = 0
+      view.rerender(tree(false))
+    })
+
+    expect(scrollerBox()).toBe(box)
+    expect(atTrueBottom(box)).toBe(true)
+    expect(box.scrollTop).toBe(box.scrollHeight - box.clientHeight)
+    expect(box.scrollTop).toBeGreaterThan(0)
+    expect(screen.queryByRole('button', { name: SCROLL_BUTTON })).toBeNull()
+  })
+
+  it('ends at the bottom when visible prop toggles off and back on without remounting', () => {
+    const environment = stubEnvironment()
+    const items = [bubble('u1', 'user', 'Hello'), bubble('a1', 'assistant', 'Latest reply')]
+    const tree = (visible: boolean) => (
+      <AssistantContext.Provider value={environment}>
+        <UiProvider container={null}>
+          <Thread items={items} label="Conversation" visible={visible} />
+        </UiProvider>
+      </AssistantContext.Provider>
+    )
+    const view = render(tree(true))
+    const box = scrollerBox()
+    expect(box.scrollTop).toBe(box.scrollHeight - box.clientHeight)
+
+    act(() => {
+      box._scrollTop = 0
+      view.rerender(tree(false))
+    })
+    act(() => {
+      box._scrollTop = 0
+      view.rerender(tree(true))
+    })
+
+    expect(scrollerBox()).toBe(box)
+    expect(box.scrollTop).toBe(box.scrollHeight - box.clientHeight)
+    expect(screen.queryByRole('button', { name: SCROLL_BUTTON })).toBeNull()
+  })
+
+  it('keeps the new-messages divider in view when hidden and shown again without remounting', async () => {
+    const environment = stubEnvironment()
+    const items: ThreadItem[] = [
+      bubble('u1', 'user', 'Old question'),
+      { kind: 'new-divider', key: 'new' },
+      bubble('a1', 'assistant', 'Unread reply'),
+    ]
+    const tree = (hidden: boolean) => (
+      <AssistantContext.Provider value={environment}>
+        <UiProvider container={null}>
+          <div style={{ display: hidden ? 'none' : 'block' }}>
+            <Thread items={items} label="Conversation" />
+          </div>
+        </UiProvider>
+      </AssistantContext.Provider>
+    )
+    const view = render(tree(false))
+    const box = scrollerBox()
+    const divider = document.querySelector<HTMLElement>('[data-divider="new"]')
+    if (!divider) throw new Error('missing new divider')
+    setOffsetTop(divider, 1000)
+
+    await act(async () => {
+      box._clientHeight = 0
+      box._scrollTop = 0
+      view.rerender(tree(true))
+    })
+
+    await act(async () => {
+      box._clientHeight = 400
+      box._scrollTop = 0
+      view.rerender(tree(false))
+    })
+
+    expect(scrollerBox()).toBe(box)
+    const expectedTop = 1000 - 400 / 3
+    expect(box.scrollTop).toBeCloseTo(expectedTop, 5)
+    expect(box.scrollTop).toBeGreaterThan(0)
+    expect(box.scrollTop).toBeLessThan(box.scrollHeight - box.clientHeight)
+    expect(divider.offsetTop).toBeGreaterThanOrEqual(box.scrollTop)
+    expect(divider.offsetTop).toBeLessThan(box.scrollTop + box.clientHeight)
+  })
+
+  it('restores bottom or new-messages divider when a workspace pane host is reattached', () => {
+    const environment = stubEnvironment()
+    const noDivider = [bubble('u1', 'user', 'Hello'), bubble('a1', 'assistant', 'Latest')]
+    const first = render(
+      <AssistantContext.Provider value={environment}>
+        <UiProvider container={null}>
+          <div className="workspace-slot-host">
+            <Thread items={noDivider} label="Conversation" />
+          </div>
+        </UiProvider>
+      </AssistantContext.Provider>,
+    )
+    const box = scrollerBox()
+    const host = document.querySelector('.workspace-slot-host')
+    if (!host) throw new Error('missing host')
+    box._scrollTop = 0
+    act(() => {
+      host.dispatchEvent(new CustomEvent(PANE_SHOWN_EVENT))
+    })
+    expect(box.scrollTop).toBe(box.scrollHeight - box.clientHeight)
+    first.unmount()
+
+    const withDivider: ThreadItem[] = [
+      bubble('u1', 'user', 'Old'),
+      { kind: 'new-divider', key: 'new' },
+      bubble('a1', 'assistant', 'New'),
+    ]
+    render(
+      <AssistantContext.Provider value={environment}>
+        <UiProvider container={null}>
+          <div className="workspace-slot-host">
+            <Thread items={withDivider} label="Conversation" />
+          </div>
+        </UiProvider>
+      </AssistantContext.Provider>,
+    )
+    const boxWithDivider = scrollerBox()
+    const divider = document.querySelector<HTMLElement>('[data-divider="new"]')
+    const hostWithDivider = document.querySelector('.workspace-slot-host')
+    if (!divider || !hostWithDivider) throw new Error('missing divider or host')
+    setOffsetTop(divider, 900)
+    boxWithDivider._scrollTop = 0
+    act(() => {
+      hostWithDivider.dispatchEvent(new CustomEvent(PANE_SHOWN_EVENT))
+    })
+    expect(boxWithDivider.scrollTop).toBeCloseTo(900 - 400 / 3, 5)
+    expect(boxWithDivider.scrollTop).toBeGreaterThan(0)
+    expect(boxWithDivider.scrollTop).toBeLessThan(
+      boxWithDivider.scrollHeight - boxWithDivider.clientHeight,
+    )
+  })
+
+  it('scrolls to the bottom when messages arrive after the first paint', () => {
+    const { box, rerenderItems } = renderThread([])
+    box._scrollTop = 0
+
+    act(() => {
+      box._scrollHeight = 2000
+      rerenderItems([bubble('u1', 'user', 'Hello'), bubble('a1', 'assistant', 'Arrived later')])
+    })
+
+    expect(atTrueBottom(box)).toBe(true)
+    expect(box.scrollTop).toBe(box.scrollHeight - box.clientHeight)
+    expect(screen.queryByRole('button', { name: SCROLL_BUTTON })).toBeNull()
+  })
+
+  it('scrolls to the bottom once a thread mounted under display none becomes visible', async () => {
+    const environment = stubEnvironment()
+    const items = [bubble('u1', 'user', 'Hello'), bubble('a1', 'assistant', 'Latest reply')]
+    const tree = (hidden: boolean) => (
+      <AssistantContext.Provider value={environment}>
+        <UiProvider container={null}>
+          <div style={{ display: hidden ? 'none' : 'block' }}>
+            <Thread items={items} label="Conversation" />
+          </div>
+        </UiProvider>
+      </AssistantContext.Provider>
+    )
+    const view = render(tree(true))
+    const box = scrollerBox()
+    expect(box.scrollTop).toBe(0)
+
+    await act(async () => {
+      box._clientHeight = 400
+      view.rerender(tree(false))
+    })
+
+    expect(atTrueBottom(box)).toBe(true)
+    expect(box.scrollTop).toBe(box.scrollHeight - box.clientHeight)
+  })
+
+  it('lands on the new-messages divider when messages arrive after the first paint', () => {
+    const reports: boolean[] = []
+    const environment = stubEnvironment()
+    const tree = (items: ThreadItem[]) => (
+      <AssistantContext.Provider value={environment}>
+        <UiProvider container={null}>
+          <Thread
+            items={items}
+            label="Conversation"
+            onFollowingChange={(following) => reports.push(following)}
+          />
+        </UiProvider>
+      </AssistantContext.Provider>
+    )
+    const view = render(tree([]))
+    const box = scrollerBox()
+    box._scrollTop = 0
+
+    act(() => {
+      view.rerender(
+        tree([
+          bubble('u1', 'user', 'Old'),
+          { kind: 'new-divider', key: 'new' },
+          bubble('a1', 'assistant', 'Unread'),
+        ]),
+      )
+    })
+
+    expect(reports.at(-1)).toBe(false)
+    expect(box.scrollTop).toBeLessThan(box.scrollHeight - box.clientHeight)
   })
 })
