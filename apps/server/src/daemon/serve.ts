@@ -80,6 +80,7 @@ export interface ServeOptions {
   readonly keychain?: Keychain;
   /** Provider HTTP calls. Tests pass a fake. The default is the global fetch. */
   readonly fetch?: FetchLike;
+  readonly mediaLimitBytes?: number;
   /** Tool listing. Tests pass a fake. The default connects when a connection is used. */
   readonly mcp?: McpClient;
   /** Model calls. Tests pass a fake. The default loads the account's provider. */
@@ -210,6 +211,7 @@ async function openListeners(options: ServeOptions, paths: DataPaths, host: stri
     mcp,
     now: () => new Date(),
     dataDir: paths.root,
+    ...(options.mediaLimitBytes === undefined ? {} : { mediaLimitBytes: options.mediaLimitBytes }),
     ...(options.loadProvider === undefined ? {} : { loadProvider: options.loadProvider }),
   };
   holder.services = services;

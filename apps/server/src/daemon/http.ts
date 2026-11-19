@@ -1,6 +1,7 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { object, pairRequest, parse, parseJson, parseRequestFrame, PROTOCOL_VERSION, string, type ErrorCode } from "@chaeyn/maru-protocol";
 import { pairDevice, parsePublicKey } from "../devices/devices.js";
+import { getMedia, putMedia, type MediaRouteContext } from "../media/routes.js";
 import { dispatch, type Services } from "../protocol/dispatch.js";
 import { MethodError } from "../protocol/errors.js";
 import { DaemonError } from "./errors.js";
@@ -25,11 +26,12 @@ export type UnlockOutcome =
   | { readonly ok: false; readonly code: string; readonly message: string };
 
 /**
- * The loopback port serves `GET /healthz` and `POST /pair`. The Unix socket
- * serves `GET /healthz`, `GET /status`, `POST /rpc`, and `POST /unlock`.
- * `POST /rpc` answers one protocol request frame for the `maru` CLI. File
- * permissions are its authentication. `POST /unlock` is the fallback passphrase
- * and is never accepted on the loopback port.
+ * The loopback port serves `GET /healthz`, `POST /pair`, `PUT /media`, and
+ * `GET /media/<id>`. The Unix socket serves `GET /healthz`, `GET /status`,
+ * `POST /rpc`, and `POST /unlock`. `POST /rpc` answers one protocol request
+ * frame for the `maru` CLI. File permissions are its authentication.
+ * `POST /unlock` is the fallback passphrase and is never accepted on the
+ * loopback port. Media routes are never accepted on the Unix socket.
  */
 export function handleHttp(
   snapshot: () => DaemonStatus,
@@ -70,6 +72,14 @@ async function respond(
     await pair(req, res, services);
     return;
   }
+  if (listener === "tcp" && route === "PUT /media") {
+    await putMedia(req, res, mediaContext(services));
+    return;
+  }
+  if (listener === "tcp" && req.method === "GET" && (pathnameOf(req.url) ?? "").startsWith("/media/")) {
+    await getMedia(req, res, mediaContext(services));
+    return;
+  }
   if (route === "POST /unlock") {
     if (listener !== "unix" || unlock === undefined) {
       sendError(res, 404, "not_found", "unlock is only accepted on the Unix socket");
@@ -80,7 +90,7 @@ async function respond(
   }
   const routes = listener === "unix"
     ? "GET /healthz, GET /status, POST /rpc, POST /unlock"
-    : "GET /healthz, POST /pair";
+    : "GET /healthz, POST /pair, PUT /media, GET /media/<id>";
   sendError(res, 404, "not_found", `only ${routes}`);
 }
 
@@ -234,4 +244,13 @@ function sendJson(res: ServerResponse, status: number, body: unknown): void {
 
 function clip(message: string): string {
   return message.length > 2000 ? message.slice(0, 2000) : message;
+}
+
+function mediaContext(services: Services): MediaRouteContext {
+  return {
+    db: services.db,
+    dataDir: services.dataDir,
+    now: services.now,
+    ...(services.mediaLimitBytes === undefined ? {} : { limit: services.mediaLimitBytes }),
+  };
 }

@@ -446,6 +446,9 @@ decide(mode, request /* tool, paths, command */, bot) → 'allow' | 'deny' | 'as
 - An image the user sends is given to the model as image input when the model accepts images, and otherwise as a file the bot can read.
 - Upload: `PUT /media` (streamed, 100 MB limit to fit the tunnel limit in PRODUCT.md §5.1), then `conversation.send` with the ids. Download: `GET /media/<id>` with the device signature header or a short-lived signed query for image tags.
 - A bot sends a file with `maru send --file <path>`; the server copies it in. Unreferenced media is removed by the daily job after a grace period.
+- A device signs `mediaSignedText({ method, pathname, expires, device })`, the UTF-8 string `maru-media-v1:<method>:<pathname>:<expires>:<device>`. `pathname` is `/media` or `/media/<id>` with no query. `expires` is unix seconds and at most 600 seconds ahead (`MEDIA_URL_TTL_SECONDS`). The decimal text is canonical, so `0600` is not `600`.
+- Headers are `x-maru-device`, `x-maru-expires`, and `x-maru-signature`. `PUT /media` also sends `x-maru-name` and `Content-Type` (parameters after `;` are dropped). `GET /media/<id>` may send the same three values as the query `device`, `expires`, and `signature` instead of headers. `PUT` ignores that query. A revoked device is refused before the signature is checked. Media auth does not change `last_seen`.
+- A new upload answers `201` with `{ id, name, type, size }`. The same bytes again answer `200` with the first row. `id` is the lowercase sha256 hex of the bytes. One hash is one file at `media/<aa>/<sha256>` and one row. An unsigned, badly signed, or expired request is `401`. A body over 100 MB is `413`.
 
 ### 2.9 Devices
 

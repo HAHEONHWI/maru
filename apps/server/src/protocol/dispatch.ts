@@ -35,6 +35,7 @@ export interface Services {
   readonly mcp: McpClient;
   readonly now: () => Date;
   readonly dataDir: string;
+  readonly mediaLimitBytes?: number;
   /** Defaults to the account's provider. Tests pass a fake. */
   readonly loadProvider?: ProviderSource;
 }
