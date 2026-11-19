@@ -240,6 +240,10 @@ export type Message = {
   delivery?: ReplyDelivery
   /** Set on an assistant entry the model failed to produce (`stopReason: "error"`, no text). */
   failure?: RunFailure
+  /** Optional group origin metadata when a turn in `main` came from a group chat. */
+  fromGroup?: string | { id?: string; name?: string }
+  /** Explicit group display name when carried on a message from a group chat. */
+  groupName?: string
 }
 
 /**

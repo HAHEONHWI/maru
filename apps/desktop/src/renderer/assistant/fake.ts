@@ -12,6 +12,8 @@ import type {
 } from '../../shared/assistant'
 import type { AccountCapabilities } from '../../shared/account-capabilities'
 import { groupSessionKey } from '../../shared/groups'
+import { withDirectGroupPreamble } from '../../shared/groupRouting'
+import { withGroupPreamble } from './groupPreamble'
 import {
   buildCronFromDraft,
   DEFAULT_ROUTINE_TZ,
@@ -987,16 +989,21 @@ export function createFakeAssistant(options: FakeAssistantOptions = {}): Assista
       timeoutSeconds: 90,
     })
     const sendTitle = 'Session Send session agent:research:main, agent research, timeout 90'
+    const designGroup = {
+      id: 'design-review',
+      name: 'Design review',
+      coordinatorId: 'chief',
+      memberIds: ['chief', 'research', 'writing'],
+      sessionKey,
+      createdAt: at(0, 9, 40),
+      updatedAt: at(0, 9, 48),
+    }
+    const groupMembers = designGroup.memberIds.map((id) => {
+      const name = agents.find((candidate) => candidate.id === id)?.name ?? id
+      return { id, name, displayName: name }
+    })
     saveBotGroups([
-      {
-        id: 'design-review',
-        name: 'Design review',
-        coordinatorId: 'chief',
-        memberIds: ['chief', 'research', 'writing'],
-        sessionKey,
-        createdAt: at(0, 9, 40),
-        updatedAt: at(0, 9, 46),
-      },
+      designGroup,
       {
         id: 'desk',
         name: 'Desk',
@@ -1030,20 +1037,20 @@ export function createFakeAssistant(options: FakeAssistantOptions = {}): Assista
         [
           sessionKey,
           'Design review',
-          'Research will check the copy. Writing will check the structure.',
-          at(0, 9, 46),
+          'Both themes clear 4.5:1 on body text and 3:1 on avatars.',
+          at(0, 9, 48),
         ],
         false,
       ),
     )
     const arrivalOrder = [
-      msg('user', 'Please review the layout.', at(0, 9, 40)),
       msg(
-        'assistant',
-        'Research will check the copy. Writing will check the structure.',
-        at(0, 9, 46),
+        'user',
+        withGroupPreamble(designGroup, agents, 'Please review the layout.'),
+        at(0, 9, 40),
       ),
-      msg('tool', sendTitle, at(0, 9, 45), {
+      msg('assistant', 'Writing checked the structure.', at(0, 9, 45)),
+      msg('tool', sendTitle, at(0, 9, 44), {
         tool: {
           tool: 'sessions_send',
           title: sendTitle,
@@ -1053,20 +1060,8 @@ export function createFakeAssistant(options: FakeAssistantOptions = {}): Assista
       }),
       msg(
         'user',
-        '[Inter-session message] sourceSession=agent:research:main sourceTool=sessions_send\nCopy looks consistent.',
-        at(0, 9, 44),
-        {
-          provenance: {
-            kind: 'inter_session',
-            sourceSessionKey: 'agent:research:main',
-            sourceTool: 'sessions_send',
-          },
-        },
-      ),
-      msg(
-        'user',
         '[Inter-session message] sourceSession=agent:writing:main sourceTool=sessions_send\nStructure is clear.',
-        at(0, 9, 45),
+        at(0, 9, 44),
         {
           provenance: {
             kind: 'inter_session',
@@ -1075,9 +1070,21 @@ export function createFakeAssistant(options: FakeAssistantOptions = {}): Assista
           },
         },
       ),
-      msg('user', 'Also check the empty state.', at(0, 9, 42)),
     ]
     transcripts[sessionKey] = arrivalOrder
+    transcripts['agent:research:main'] = [
+      msg(
+        'user',
+        withDirectGroupPreamble(
+          designGroup,
+          groupMembers,
+          'post-contrast',
+          '@Research check contrast in light and dark themes.',
+        ),
+        at(0, 9, 47),
+      ),
+      msg('assistant', 'Both themes clear 4.5:1 on body text and 3:1 on avatars.', at(0, 9, 48)),
+    ]
     runs.push({
       runId: 'fake-run-group-design',
       sessionKey,
