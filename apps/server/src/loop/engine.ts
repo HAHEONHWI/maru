@@ -17,6 +17,7 @@ import {
 } from "../conversations/messages.js";
 import { userReactionLines } from "../conversations/reactions.js";
 import { namedMembers, teamRoster } from "../conversations/teams.js";
+import { flushRoutineConnectCards, writeConnectCard, type ConnectIntent } from "../connectors/card.js";
 import { appendEvent, newestSeq, withTransaction } from "../db/database.js";
 import { int, text, textOrNull, type Row } from "../db/rows.js";
 import { attachMedia } from "../media/attach.js";
@@ -89,6 +90,7 @@ export interface ToolOutcome {
   readonly summary: string;
   /** Sent back to the model as the tool result. */
   readonly text: string;
+  readonly connect?: ConnectIntent;
 }
 
 /**
@@ -304,11 +306,14 @@ export function startTurn(
   host: LoopHost,
   input: {
     readonly conversationId: string;
-    readonly trigger: "worker" | "bot" | "routine" | "retry";
+    readonly trigger: "worker" | "bot" | "routine" | "retry" | "connect";
     readonly routineId?: string;
     readonly prompt?: string;
   },
 ): { readonly turn: string } {
+  if (input.trigger === "connect" && (input.prompt === undefined || input.prompt.length === 0)) {
+    throw new MethodError("invalid_params", "a connect turn needs a prompt");
+  }
   if (input.trigger === "routine") {
     if (input.prompt === undefined || input.prompt.length === 0) {
       throw new MethodError("invalid_params", "a routine turn needs a prompt");
@@ -785,15 +790,39 @@ async function runTools(
       executeTool,
     );
     if (isAborted(signal)) throw new Cancelled();
+    const connect = outcome.connect;
+    const extra =
+      connect !== undefined && active.trigger === "routine"
+        ? { ...(step.data.extra ?? {}), connect }
+        : step.data.extra;
     const next: StepData = {
       ...step.data,
       status: outcome.status,
       summary: clipText(redactStoredText(outcome.summary)),
       result: clipText(redactStoredText(outcome.text)),
+      ...(extra === undefined ? {} : { extra }),
     };
     withTransaction(host.db, () => {
       updateStep(host.db, step.id, next);
       appendEvent(host.db, { type: "message", ref: step.id, createdAt: nowIso(host) });
+      if (connect !== undefined && active.trigger !== "routine") {
+        writeConnectCard(
+          host.db,
+          {
+            conversationId: active.conversationId,
+            turnId: active.id,
+            botId: active.botId,
+            plugin: connect.plugin,
+            connector: connect.connector,
+            label: connect.label,
+            connectionId: connect.connectionId,
+            reason: connect.reason,
+            title: connect.title,
+            source: "call",
+          },
+          nowIso(host),
+        );
+      }
     });
     host.hub.flush();
   }
@@ -909,6 +938,7 @@ function writeEndRow(
     });
     appendEvent(db, { type: "message", ref: messageId, createdAt: now });
     writeTurnNotice(db, conversationId, stored.id, now);
+    flushRoutineConnectCards(db, { conversationId, turnId, botId, now });
     return;
   }
   if (options.state === "done") {
@@ -949,6 +979,7 @@ function writeEndRow(
     });
     appendEvent(db, { type: "message", ref: messageId, createdAt: now });
     writeTurnNotice(db, conversationId, stored.id, now);
+    flushRoutineConnectCards(db, { conversationId, turnId, botId, now });
     return;
   }
   if (kept !== null) {
@@ -988,6 +1019,7 @@ function writeEndRow(
   });
   appendEvent(db, { type: "message", ref: messageId, createdAt: now });
   if (options.state === "error") writeTurnNotice(db, conversationId, stored.id, now);
+  if (trigger === "routine") flushRoutineConnectCards(db, { conversationId, turnId, botId, now });
 }
 
 function failOpenSteps(db: DatabaseSync, turnId: string, reason: string, now: string): void {
@@ -1308,7 +1340,16 @@ function plainFailure(error: unknown): FailureClass {
 }
 
 function triggerFrom(value: string): TurnTrigger {
-  if (value === "user" || value === "worker" || value === "bot" || value === "routine" || value === "retry") return value;
+  if (
+    value === "user" ||
+    value === "worker" ||
+    value === "bot" ||
+    value === "routine" ||
+    value === "retry" ||
+    value === "connect"
+  ) {
+    return value;
+  }
   throw new Error(`unknown turn trigger ${value}`);
 }
 

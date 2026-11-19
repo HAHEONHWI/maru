@@ -199,7 +199,7 @@ Maru's loop has no web or browser tool today (0027 §1 item 43). Until it does, 
 - A failed start of a `stdio` server is retried with backoff from 30 seconds to 10 minutes. A call during that time gets the `error` at once.
 - A call to a connection that is not `connected` returns an error to the model that names the state and tells it to report, not to work around it.
 
-**Connect card.** A message row of kind `connect` in the conversation: plugin or connector, label, reason (`install`, `sign-in`, `permission`), and its current state.
+**Connect card.** A message row of kind `connect` in the conversation. The protocol fields are plugin, connector, label, reason (`install`, `sign-in`, `permission`), state, and text. Resolving sets state to `connected` and text to `Connected`. The continuing turn's trigger is `connect`.
 
 - The server writes it when a `connector_call` fails with `needs_auth` or `needs_permission`, once per connection and conversation while the state lasts.
 - A bot writes it with `maru connector propose <plugin or connector> [--label <l>]` when the catalog has something that fits. Any bot may propose, because pressing the button is the user's decision.
@@ -254,7 +254,7 @@ Methods (they replace `mcp.list / add / remove` in 0027 §2.4), events, and comm
 | --- | --- | --- | --- |
 | Plugins | `plugin.catalog`, `plugin.install`, `plugin.remove` | `plugin` | `maru plugin search / ls / install / rm` |
 | Connectors | `connector.list` (connectors with their connections and states), `connector.add`, `connector.update` (enabled, guidelines, tool rules, trust), `connector.remove` | `connector` | `maru connector ls / add / set / rm` |
-| Connections | `connection.add` (label, key fields or a moved credential), `connection.update` (label, notes, settings), `connection.remove`, `connection.test` | `connection` | `maru connector signin / signout / test`, `maru connector propose` (a bot's connect card) |
+| Connections | `connection.add` (label, key fields or a moved credential), `connection.update` (label, notes, settings), `connection.remove`, `connection.test`, `connector.propose` (a bot's connect card) | `connection` | `maru connector signin / signout / test`, `maru connector propose` (a bot's connect card) |
 
 - The settings-parity test of 0027 covers these methods.
 - `connector.list` never returns a secret. It returns the issued client id, which is not one, so a later sign-in reuses it.
