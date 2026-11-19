@@ -2,6 +2,17 @@ import type { DatabaseSync } from "node:sqlite";
 import type { MethodName, Params, RequestFrame, ResponseFrame, Result } from "@chaeyn/maru-protocol";
 import { addAccount, listAccounts, removeAccount, testAccount } from "../accounts/accounts.js";
 import { createBot, listBots } from "../bots/bots.js";
+import {
+  addConnection,
+  addConnector,
+  listConnectors,
+  removeConnection,
+  removeConnector,
+  testConnection,
+  updateConnection,
+  updateConnector,
+  type McpClient,
+} from "../connectors/connectors.js";
 import { readConversationPage } from "../conversations/messages.js";
 import { displayCode, type PairingCodes } from "../devices/pairing.js";
 import { listDevices, revokeDevice } from "../devices/devices.js";
@@ -19,6 +30,7 @@ export interface Services {
   readonly pairing: PairingCodes;
   readonly secrets: SecretStore;
   readonly fetch: FetchLike;
+  readonly mcp: McpClient;
   readonly now: () => Date;
 }
 
@@ -58,6 +70,18 @@ const HANDLERS: { readonly [M in MethodName]?: Handler<M> } = {
   "conversation.read": (services, _caller, params) => readConversationPage(services.db, params),
   "conversation.send": (services, _caller, params) => sendConversation(services, params),
   "conversation.stop": (services, _caller, params) => stopConversation(services, params),
+  "connector.list": ({ db }) => listConnectors(db),
+  "connector.add": ({ db, now }, _caller, params) => addConnector(db, params, now().toISOString()),
+  "connector.update": ({ db, now }, _caller, params) => updateConnector(db, params, now().toISOString()),
+  "connector.remove": ({ db, secrets, now }, _caller, params) =>
+    removeConnector(db, secrets, params.id, now().toISOString()),
+  "connection.add": ({ db, secrets, now }, _caller, params) =>
+    addConnection(db, secrets, params, now().toISOString()),
+  "connection.update": ({ db, now }, _caller, params) => updateConnection(db, params, now().toISOString()),
+  "connection.remove": ({ db, secrets, now }, _caller, params) =>
+    removeConnection(db, secrets, params.id, now().toISOString()),
+  "connection.test": ({ db, secrets, mcp, now }, _caller, params) =>
+    testConnection(db, secrets, mcp, params.id, now().toISOString()),
 };
 
 /**
