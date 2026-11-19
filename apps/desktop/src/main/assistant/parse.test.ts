@@ -467,6 +467,53 @@ describe('parseHistory', () => {
     })
   })
 
+  it('keeps a non-owner bot sender from __openclaw', () => {
+    const [parsed] = parseMessage({
+      role: 'user',
+      content: 'Ship the notes.',
+      timestamp: 1,
+      __openclaw: {
+        id: 'pm-1',
+        senderIsOwner: false,
+        senderId: 'maru-pm',
+        senderName: 'Maru PM',
+        senderUsername: 'maru_pm',
+        senderIdentity: {
+          type: 'observation',
+          pluginId: null,
+          accountId: null,
+          senderKind: 'bot',
+          id: 'maru-pm',
+        },
+      },
+    })
+    expect(parsed).toMatchObject({
+      id: 'pm-1',
+      role: 'user',
+      text: 'Ship the notes.',
+      senderIsOwner: false,
+      senderId: 'maru-pm',
+      senderName: 'Maru PM',
+      senderKind: 'bot',
+    })
+  })
+
+  it('ignores a malformed sender identity and still keeps the sender facts', () => {
+    const [parsed] = parseMessage({
+      role: 'user',
+      content: 'hello',
+      timestamp: 1,
+      __openclaw: {
+        id: 'h1',
+        senderIsOwner: false,
+        senderName: 'Ada',
+        senderIdentity: { type: 'agent', senderKind: 'bot' },
+      },
+    })
+    expect(parsed?.senderKind).toBeUndefined()
+    expect(parsed).toMatchObject({ senderIsOwner: false, senderName: 'Ada' })
+  })
+
   it('turns each tool call into a tool message paired with its separate result', () => {
     const messages = parseHistory({
       messages: [

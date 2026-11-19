@@ -201,6 +201,8 @@ export type ToolCall = { tool: string; title: string; input: string | null; outp
 /** The message a user message replies to, as the Gateway stored it (`replyToId` and its preview). */
 export type ReplyRef = { id: string; text: string; sender: string | null }
 
+export type SenderKind = 'bot' | 'human' | 'unknown'
+
 /**
  * OpenClaw input provenance on a transcript user message. Scheduler and heartbeat
  * turns use `kind: "internal_system"` with a cron/heartbeat `sourceTool`. Routed
@@ -242,6 +244,14 @@ export type Message = {
   failure?: RunFailure
   /** Optional group origin metadata when a turn in `main` came from a group chat. */
   fromGroup?: string | { id?: string; name?: string }
+  /**
+   * Gateway `__openclaw.senderIsOwner`. Absent on older transcripts, which stay
+   * owner bubbles. `false` is someone else.
+   */
+  senderIsOwner?: boolean
+  senderId?: string
+  senderName?: string
+  senderKind?: SenderKind
   /** Explicit group display name when carried on a message from a group chat. */
   groupName?: string
 }

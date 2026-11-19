@@ -441,6 +441,111 @@ describe('group timeline', () => {
     ])
   })
 
+  it('shows a bot-authored user turn under that bot, not as the owner', () => {
+    const bot: Message = {
+      ...message('pm', 'user', at(15, 10, 0)),
+      text: 'Ship the notes.',
+      senderIsOwner: false,
+      senderId: 'maru-pm',
+      senderName: 'Maru PM',
+      senderKind: 'bot',
+    }
+    const items = build([bot], null, { group: { coordinatorId: 'chief' } })
+    const bubble = items.find((item) => item.kind === 'bubble')
+    expect(bubble?.kind).toBe('bubble')
+    if (bubble?.kind !== 'bubble') return
+    expect(bubble.speakerAgentId == null && bubble.message.role === 'user').toBe(false)
+    expect(bubble.speakerAgentId).toBe('maru-pm')
+    expect(bubble.message.senderName).toBe('Maru PM')
+    expect(bubble.message.text).toBe('Ship the notes.')
+  })
+
+  it('shows the same bot-authored user turn as that bot in a 1:1 chat', () => {
+    const bot: Message = {
+      ...message('pm', 'user', at(15, 10, 0)),
+      text: 'Ship the notes.',
+      senderIsOwner: false,
+      senderId: 'maru-pm',
+      senderName: 'Maru PM',
+      senderKind: 'bot',
+    }
+    const items = build([bot])
+    const bubble = items.find((item) => item.kind === 'bubble')
+    expect(bubble?.kind).toBe('bubble')
+    if (bubble?.kind !== 'bubble') return
+    expect(bubble.speakerAgentId == null && bubble.message.role === 'user').toBe(false)
+    expect(bubble.speakerAgentId).toBe('maru-pm')
+    expect(bubble.message.senderName).toBe('Maru PM')
+  })
+
+  it('classifies an OpenClaw outside-session note as a system event', () => {
+    const noteFor = (phrase: string, hint = '') =>
+      `[OpenClaw: 2 ${phrase} from 2026-11-03T12:00:00.000Z to 2026-11-03T12:01:00.000Z, using "claude-cli/claude-sonnet-4-6". Their contents are not included here.${hint}]`
+    const phrases = [
+      'messages occurred outside this Claude session',
+      'earlier messages in this chat',
+      'messages recorded in this chat since your last reply here (possibly already in this session)',
+      'messages recorded in this chat since your last reply here',
+    ]
+    for (const phrase of phrases) {
+      const note: Message = {
+        ...message('gap', 'user', at(15, 10, 0)),
+        text: noteFor(phrase),
+      }
+      const items = build([note], null, { group: { coordinatorId: 'chief' } })
+      expect(items.some((item) => item.kind === 'bubble')).toBe(false)
+      expect(items.some((item) => item.kind === 'system-event' && item.message.id === 'gap')).toBe(
+        true,
+      )
+    }
+    const hinted: Message = {
+      ...message('gap-hint', 'user', at(15, 10, 1)),
+      text: noteFor(
+        'messages occurred outside this Claude session',
+        ' Before answering a question that may depend on these messages, call mcp__openclaw__sessions_history({"sessionKey":"agent:chief:main","limit":100}) to read them; page older messages with offset if needed.',
+      ),
+    }
+    const hintedItems = build([hinted], null, { group: { coordinatorId: 'chief' } })
+    expect(hintedItems.some((item) => item.kind === 'system-event')).toBe(true)
+    const quoted: Message = {
+      ...message('quote', 'user', at(15, 10, 2)),
+      text: `Please read this:\n${noteFor('messages occurred outside this Claude session')}`,
+    }
+    const quotedItems = build([quoted], null, { group: { coordinatorId: 'chief' } })
+    expect(quotedItems.some((item) => item.kind === 'bubble' && item.message.id === 'quote')).toBe(
+      true,
+    )
+    expect(quotedItems.some((item) => item.kind === 'system-event')).toBe(false)
+  })
+
+  it('keeps senderIsOwner user text as an owner bubble and still strips the group preamble', () => {
+    const owned: Message = {
+      ...message('u-own', 'user', at(15, 10, 0)),
+      senderIsOwner: true,
+      senderId: 'owner',
+      senderName: 'Ada',
+      senderKind: 'human',
+      text: [
+        '[Maru group: Design review]',
+        'You are the coordinator for this group chat.',
+        'Members (coordinator first):',
+        '- chief (Chief of Staff) [coordinator]',
+        'User message:',
+        'Please review the layout.',
+      ].join('\n'),
+    }
+    const items = build([owned], null, { group: { coordinatorId: 'chief' } })
+    const bubbles = items.filter((item) => item.kind === 'bubble')
+    expect(
+      bubbles.map((item) => [
+        item.key,
+        item.message.text,
+        item.message.role,
+        item.speakerAgentId ?? null,
+      ]),
+    ).toEqual([['u-own', 'Please review the layout.', 'user', null]])
+  })
+
   it('renders [Maru group direct: …] openers as from group <name> system events in 1:1 chats', () => {
     const opener: Message = {
       ...message('direct-u1', 'user', at(15, 10, 0)),
