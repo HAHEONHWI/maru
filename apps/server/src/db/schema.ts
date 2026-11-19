@@ -373,6 +373,11 @@ const APPROVAL_BINDING_SQL = `
 ALTER TABLE approvals ADD COLUMN binding TEXT;
 `;
 
+const APPROVAL_DRAFT_SQL = `
+ALTER TABLE approvals ADD COLUMN kind TEXT NOT NULL DEFAULT 'ask' CHECK (kind IN ('ask', 'draft'));
+ALTER TABLE approvals ADD COLUMN preview TEXT CHECK (preview IS NULL OR json_valid(preview));
+`;
+
 const ENTRY_SKIPS_SQL = `
 CREATE TABLE entry_skips (
   account_id TEXT NOT NULL REFERENCES accounts (id) ON DELETE CASCADE,
@@ -474,6 +479,11 @@ export const MIGRATIONS: readonly Migration[] = [
     version: 9,
     name: "reaction_row",
     sql: REACTION_ROW_SQL,
+  },
+  {
+    version: 10,
+    name: "approval_draft",
+    sql: APPROVAL_DRAFT_SQL,
   },
 ];
 

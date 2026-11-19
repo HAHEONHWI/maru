@@ -165,7 +165,7 @@ export const METHODS = {
     result: object({ approvals: array(approval) }),
   },
   "approval.resolve": {
-    params: object({ id, decision: oneOf(["allow-once", "deny"]), key }),
+    params: object({ id, decision: oneOf(["allow-once", "deny", "send", "discard"]), key }),
     result: approval,
   },
 
