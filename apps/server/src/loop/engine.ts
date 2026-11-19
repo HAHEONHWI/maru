@@ -20,10 +20,14 @@ import { int, text, textOrNull, type Row } from "../db/rows.js";
 import { attachMedia } from "../media/attach.js";
 import { bindAttachments } from "../media/store.js";
 import type { TurnTrigger } from "../db/schema.js";
+import { botFolder } from "../permissions/paths.js";
 import { MethodError } from "../protocol/errors.js";
 import type { Hub } from "../protocol/hub.js";
+import { runAgentTool, type ToolBudget } from "../providers/agent/turn.js";
 import {
   Cancelled,
+  type AgentToolCall,
+  type AgentToolResult,
   type FailureClass,
   type FetchLike,
   type ModelEvent,
@@ -541,7 +545,13 @@ async function collect(
   let iterator: AsyncIterator<ModelEvent> | undefined;
   let finished = false;
   try {
-    iterator = provider.stream(request, account, { fetch: host.fetch })[Symbol.asyncIterator]();
+    // The CLI calls Maru's tools and waits for each result, so this stream runs
+    // them. It does not yield tool_call events, or the loop would run them again.
+    const agent = account.wire === "agent" && host.dataDir !== undefined ? agentCall(host, active, attempt.signal) : undefined;
+    iterator = provider.stream(request, account, {
+      fetch: host.fetch,
+      ...(agent === undefined ? {} : { cwd: agent.cwd, runTool: agent.runTool }),
+    })[Symbol.asyncIterator]();
     for (;;) {
       if (isAborted(turnSignal)) throw new Cancelled();
       const read = await nextStreamEvent(iterator, turnSignal, attempt, host.streamIdleMs ?? STREAM_IDLE_MS);
@@ -577,6 +587,34 @@ async function collect(
       }
     }
   }
+}
+
+function agentCall(
+  host: LoopHost,
+  active: ActiveTurn,
+  signal: AbortSignal,
+): { readonly cwd: string; readonly runTool: (call: AgentToolCall) => Promise<AgentToolResult> } {
+  const dataDir = host.dataDir;
+  if (dataDir === undefined) throw new Error("an agent turn needs a data directory");
+  const cwd = botFolder(dataDir, active.botId);
+  const batch = randomUUID();
+  const budget: ToolBudget = { n: 0 };
+  return {
+    cwd,
+    runTool: (call) =>
+      runAgentTool({
+        host,
+        botId: active.botId,
+        conversationId: active.conversationId,
+        turnId: active.id,
+        batch,
+        signal,
+        limit: STEP_LIMIT,
+        budget,
+        call,
+        execute: executeTool,
+      }),
+  };
 }
 
 function appendText(host: LoopHost, active: ActiveTurn, collected: Collected, delta: string): string | null {

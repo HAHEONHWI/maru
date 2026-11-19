@@ -1,0 +1,104 @@
+/**
+ * `classify` for the `agent` wire. Claude Code reports sign-in failure as
+ * JSON-RPC `-32000` "Authentication required" (spec 0027 §2.2).
+ */
+import { safeMessage } from "../classify.js";
+import { Cancelled, type Failure, type FailureAction, type FailureClass } from "../types.js";
+import { AgentError } from "./error.js";
+import { RpcError } from "./jsonrpc.js";
+
+const ACTION: Record<Failure, FailureAction> = {
+  rate_limit: "retry",
+  overload: "retry",
+  network: "retry",
+  auth: "skip",
+  quota: "skip",
+  model_not_found: "skip",
+  context_too_long: "compact",
+  refusal: "stop",
+  invalid_request: "stop",
+  cancelled: "stop",
+};
+
+const STOPS = ["end", "tool_use", "max_tokens", "refusal", "context_window", "content_filter", "error"] as const;
+type Stop = (typeof STOPS)[number];
+
+export function classifyAgent(error: unknown): FailureClass {
+  if (error instanceof Cancelled || (error instanceof Error && error.name === "AbortError")) {
+    return failure("cancelled", "cancelled", null);
+  }
+  const stop = readStop(error);
+  if (stop === "end" || stop === "tool_use" || stop === "max_tokens") {
+    throw new Error(`classify does not apply to a ${stop} stop`);
+  }
+  if (stop === "refusal" || stop === "content_filter") {
+    return failure("refusal", textOf(error) || "the provider refused the request", null);
+  }
+  if (stop === "context_window") {
+    return failure("context_too_long", textOf(error) || "the context is too long", null);
+  }
+  const code = codeOf(error);
+  const message = textOf(error);
+  if (code === -32000 || /authentication required|sign in|not authenticated/i.test(message)) {
+    return {
+      failure: "auth",
+      action: "skip",
+      retryAfterSeconds: null,
+      message: shown(message) || "sign in to Claude Code",
+      skip: "until-fixed",
+    };
+  }
+  if (/prompt is too long|context window|context length/i.test(message)) {
+    return failure("context_too_long", message, null);
+  }
+  if (/usage limit|quota exceeded|out of credits/i.test(message)) {
+    return { failure: "quota", action: "skip", retryAfterSeconds: null, message: shown(message) || "the usage limit was reached", skip: "ten-minutes" };
+  }
+  if (/rate limit/i.test(message)) return failure("rate_limit", message, null);
+  if (/overloaded|unavailable/i.test(message)) return failure("overload", message, null);
+  if (/model not found|unknown model/i.test(message)) return failure("model_not_found", message, null);
+  if (code === -32602 || code === -32600 || /invalid params|invalid request/i.test(message)) {
+    return failure("invalid_request", message, null);
+  }
+  return failure("network", message || "the agent request failed", null);
+}
+
+function codeOf(error: unknown): number | null {
+  if (error instanceof AgentError || error instanceof RpcError) return error.code;
+  return null;
+}
+
+function readStop(error: unknown): Stop | undefined {
+  if (!isRecord(error)) return undefined;
+  const stop = error["stop"];
+  if (typeof stop !== "string") return undefined;
+  return isStop(stop) ? stop : undefined;
+}
+
+function isStop(value: string): value is Stop {
+  return STOPS.some((item) => item === value);
+}
+
+function textOf(error: unknown): string {
+  if (error instanceof Error) return error.message;
+  if (!isRecord(error)) return "";
+  const message = error["message"];
+  return typeof message === "string" ? message : "";
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function shown(message: string): string {
+  return safeMessage(message).replace(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi, "[redacted]");
+}
+
+function failure(kind: Failure, message: string, retryAfterSeconds: number | null): FailureClass {
+  return {
+    failure: kind,
+    action: ACTION[kind],
+    retryAfterSeconds,
+    message: shown(message) || ACTION[kind],
+  };
+}

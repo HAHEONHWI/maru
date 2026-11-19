@@ -1,0 +1,46 @@
+import { describe, expect, it } from "vitest";
+import { runDoctor } from "../cli/doctor.js";
+import { AGENT_WIRE_ENGINES, claudeDoctorDetail, readClaudeSignIn } from "./index.js";
+import { CLAUDE_ADAPTER_PACKAGE, CLAUDE_ADAPTER_VERSION } from "./claude.js";
+
+describe("claude engine", () => {
+  it("lists only Claude on this wire", () => {
+    expect(AGENT_WIRE_ENGINES).toEqual(["claude"]);
+  });
+
+  it("drops the email from a sign-in payload", () => {
+    const read = readClaudeSignIn({
+      state: "authenticated",
+      accounts: [
+        {
+          email: "person@example.com",
+          label: "Person",
+          _meta: { claudeCode: { kind: "account", plan: "pro" } },
+        },
+      ],
+    });
+    expect(read).toEqual({ signedIn: true, kind: "authenticated account pro" });
+    expect(JSON.stringify(read)).not.toContain("person@example.com");
+    expect(JSON.stringify(read)).not.toContain("Person");
+  });
+
+  it("treats a missing or signed-out status as signed out", () => {
+    expect(readClaudeSignIn({ state: "unauthenticated" })).toEqual({ signedIn: false, kind: "unauthenticated" });
+    expect(readClaudeSignIn({})).toEqual({ signedIn: false, kind: "missing" });
+  });
+
+  it("describes the pinned adapter with tools off", () => {
+    const detail = claudeDoctorDetail({ installed: false, version: null });
+    expect(detail).toContain(`${CLAUDE_ADAPTER_PACKAGE}@${CLAUDE_ADAPTER_VERSION}`);
+    expect(detail).toContain("tools off");
+    expect(detail).toContain("not installed");
+  });
+
+  it("adds an ok claude-code line to doctor", async () => {
+    const checks = await runDoctor("/tmp/maru-doctor-missing");
+    const claude = checks.find((check) => check.name === "claude-code");
+    expect(claude?.ok).toBe(true);
+    expect(claude?.detail).toContain(`${CLAUDE_ADAPTER_PACKAGE}@${CLAUDE_ADAPTER_VERSION}`);
+    expect(claude?.detail).toContain("tools off");
+  });
+});

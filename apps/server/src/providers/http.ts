@@ -8,7 +8,9 @@ import { buildRequest, WIRE_PATH, type BuiltRequest } from "./request.js";
 import {
   Cancelled,
   ProviderError,
+  isHttpAccount,
   type FetchLike,
+  type HttpAccount,
   type Provider,
   type ProviderAccount,
   type ProviderCallOptions,
@@ -46,13 +48,13 @@ export async function* streamWire(
   account: ProviderAccount,
   fetchImpl: FetchLike = fetch,
 ): AsyncGenerator<ModelEvent> {
-  yield* streamBuilt(wire, request, account, buildRequest(wire, request), fetchImpl);
+  yield* streamBuilt(wire, request, httpAccount(wire, account), buildRequest(wire, request), fetchImpl);
 }
 
 export async function* streamBuilt(
   wire: "messages" | "responses",
   request: Parameters<Provider["stream"]>[0],
-  account: ProviderAccount,
+  account: HttpAccount,
   built: BuiltRequest,
   fetchImpl: FetchLike = fetch,
 ): AsyncGenerator<ModelEvent> {
@@ -91,7 +93,7 @@ export async function* streamBuilt(
  * payload. `images` is true because the payload does not say, and both wires
  * accept images; task 1.2 replaces that from a built-in table.
  */
-export async function listModels(account: ProviderAccount, fetchImpl: FetchLike = fetch): Promise<ModelInfo[]> {
+export async function listModels(account: HttpAccount, fetchImpl: FetchLike = fetch): Promise<ModelInfo[]> {
   const models: ModelInfo[] = [];
   let after: string | null = null;
   for (let page = 0; page < 20 && models.length < MODEL_CAP; page += 1) {
@@ -130,6 +132,13 @@ export async function listModels(account: ProviderAccount, fetchImpl: FetchLike 
 
 export function providerCall(wire: "messages" | "responses", options: ProviderCallOptions | undefined): FetchLike {
   return options?.fetch ?? fetch;
+}
+
+function httpAccount(wire: "messages" | "responses", account: ProviderAccount): HttpAccount {
+  if (!isHttpAccount(account)) {
+    throw new ProviderError(wire, "the agent wire has its own adapter", undefined, {}, null);
+  }
+  return account;
 }
 
 function readModelPage(wire: Wire, body: unknown): { models: ModelInfo[]; next: string | null } {

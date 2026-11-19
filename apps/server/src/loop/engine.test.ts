@@ -684,7 +684,8 @@ function makeHost(db: DatabaseSync, fake: Provider | null, fetchImpl?: FetchLike
   };
 }
 
-function accountFor(wire: "messages" | "responses"): ProviderAccount {
+function accountFor(wire: Provider["wire"]): ProviderAccount {
+  if (wire === "agent") return { id: "acct-1", provider: "claude", wire };
   return {
     id: "acct-1",
     provider: wire === "messages" ? "anthropic" : "openai",
