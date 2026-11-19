@@ -1,4 +1,6 @@
 // @vitest-environment jsdom
+import { readFileSync } from 'node:fs'
+import { fileURLToPath } from 'node:url'
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Agent, AssistantApi, AssistantIndex } from '../../shared/assistant'
@@ -296,5 +298,52 @@ describe('Sidebar groups', () => {
     fireEvent.contextMenu(screen.getByRole('button', { name: 'Desk, 2 bots' }))
     fireEvent.click(await screen.findByRole('menuitem', { name: 'Unmute notifications' }))
     await vi.waitFor(() => expect(notificationSettingsStore.get().mutedGroups).toEqual([]))
+  })
+
+  it('fills dialog content width for New team and Edit team name inputs while settings inputs keep --url-input-width', async () => {
+    const readCss = (name: string) =>
+      readFileSync(fileURLToPath(new URL(name, import.meta.url)), 'utf8')
+    const style = document.createElement('style')
+    style.textContent = `${readCss('./tokens.css')}\n${readCss('./panel.css')}`
+    document.head.append(style)
+    const settingsInput = document.createElement('input')
+    settingsInput.className = 'text-input'
+    document.body.append(settingsInput)
+    try {
+      await renderSidebar(makeIndex(['chief', 'research']))
+      fireEvent.click(screen.getByRole('button', { name: 'New team' }))
+      const createDialog = screen.getByRole('dialog', { name: 'New team' })
+      const createInput = within(createDialog).getByPlaceholderText('Research desk')
+      const createField = createInput.closest('.group-field')
+      if (!(createField instanceof HTMLElement)) throw new Error('missing group-field')
+      const createFieldStyle = getComputedStyle(createField)
+      expect(createFieldStyle.display).toBe('flex')
+      expect(createFieldStyle.flexDirection).toBe('column')
+
+      const createInputStyle = getComputedStyle(createInput)
+      expect(createInputStyle.width).toBe('100%')
+      expect(createInputStyle.boxSizing).toBe('border-box')
+      expect(createInputStyle.minWidth).toBe('0px')
+
+      fireEvent.change(createInput, { target: { value: 'Research desk' } })
+      fireEvent.click(within(createDialog).getByRole('checkbox', { name: /research/ }))
+      fireEvent.click(within(createDialog).getByRole('button', { name: 'Create team' }))
+      const row = await screen.findByRole('button', { name: 'Research desk, 2 bots' })
+      await vi.waitFor(() => expect(row.getAttribute('data-pending')).toBeNull())
+
+      fireEvent.contextMenu(row)
+      fireEvent.click(await screen.findByRole('menuitem', { name: 'Edit team' }))
+      const editDialog = screen.getByRole('dialog', { name: 'Edit team' })
+      const editInput = within(editDialog).getByDisplayValue('Research desk')
+      const editInputStyle = getComputedStyle(editInput)
+      expect(editInputStyle.width).toBe('100%')
+      expect(editInputStyle.boxSizing).toBe('border-box')
+      expect(editInputStyle.minWidth).toBe('0px')
+
+      expect(getComputedStyle(settingsInput).width).toBe('var(--url-input-width)')
+    } finally {
+      settingsInput.remove()
+      style.remove()
+    }
   })
 })

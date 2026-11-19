@@ -10,6 +10,7 @@ import type {
   Device,
   Message,
   ModelList,
+  PluginRecord,
   Settings,
   Turn,
 } from "../model.js";
@@ -218,6 +219,16 @@ const sampleStdioConnector: Connector = {
   connections: [],
 };
 
+const samplePlugin = {
+  id: "notes",
+  version: "1.0.0",
+  title: "Notes",
+  source: "catalog",
+  hash,
+  installedAt: at,
+  skills: ["notes"],
+} satisfies PluginRecord;
+
 type MethodSamples = {
   readonly [M in MethodName]: { readonly params: readonly Params<M>[]; readonly result: readonly Result<M>[] };
 };
@@ -422,6 +433,32 @@ export const METHOD_SAMPLES: MethodSamples = {
       { outcome: "failed", error: "the MCP client is not available yet" },
     ],
   },
+  "plugin.catalog": {
+    params: [{}, { query: "notes" }],
+    result: [
+      {
+        plugins: [{ id: "notes", title: "Notes", summary: "Notes and docs.", version: "1.0.0", installed: false }],
+      },
+    ],
+  },
+  "plugin.install": {
+    params: [
+      { key: "k-26", catalog: "notes" },
+      { key: "k-27", folder: "/srv/plugins/notes" },
+    ],
+    result: [
+      {
+        plugin: samplePlugin,
+        skipped: [
+          { kind: "hooks", path: "hooks" },
+          { kind: "commands", path: "commands" },
+          { kind: "agents", path: "agents" },
+          { kind: "language-servers", path: ".lsp.json" },
+        ],
+      },
+    ],
+  },
+  "plugin.remove": { params: [{ id: "notes", key: "k-28" }], result: [{}] },
 };
 
 type EventSamples = { readonly [E in EventName]: readonly EventData<E>[] };
@@ -452,5 +489,9 @@ export const EVENT_SAMPLES: EventSamples = {
   connection: [
     { change: "upsert", connection: sampleConnection },
     { change: "delete", id: "notes-work" },
+  ],
+  plugin: [
+    { change: "upsert", plugin: samplePlugin },
+    { change: "delete", id: "notes" },
   ],
 };

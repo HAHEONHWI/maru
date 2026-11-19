@@ -10,6 +10,7 @@ import {
   botFile,
   chain,
   chainEntry,
+  catalogPlugin,
   connection,
   connector,
   connectorAuth,
@@ -29,6 +30,8 @@ import {
   message,
   modelList,
   permissionMode,
+  pluginRecord,
+  pluginSkipped,
   seq,
   settingValues,
   settings,
@@ -296,6 +299,19 @@ export const METHODS = {
       ok: object({ tools: count }),
       failed: object({ error: text }),
     }),
+  },
+
+  "plugin.catalog": {
+    params: object({}, { query: string({ max: 200 }) }),
+    result: object({ plugins: array(catalogPlugin, { max: 200 }) }),
+  },
+  "plugin.install": {
+    params: object({ key }, { catalog: slug, folder: filePath }),
+    result: object({ plugin: pluginRecord, skipped: array(pluginSkipped, { max: 32 }) }),
+  },
+  "plugin.remove": {
+    params: object({ id: slug, key }),
+    result: empty,
   },
 } as const satisfies Record<string, { readonly params: Schema<unknown>; readonly result: Schema<unknown> }>;
 

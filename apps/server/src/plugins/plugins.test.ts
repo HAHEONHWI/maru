@@ -1,0 +1,510 @@
+import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import type { DatabaseSync } from "node:sqlite";
+import { parseEventData } from "@chaeyn/maru-protocol";
+import { afterEach, describe, expect, it } from "vitest";
+import { addConnection, listConnectors } from "../connectors/connectors.js";
+import { eventsAfter, migrate, openDatabase } from "../db/database.js";
+import { removeTempDirs, tempDatabaseFile } from "../db/temp-database.test-util.js";
+import { renderEvent } from "../protocol/events.js";
+import { MethodError } from "../protocol/errors.js";
+import type { SecretStore } from "../secrets/store.js";
+import { listSkills } from "../skills/skills.js";
+import { loadCatalog, shippedCatalogRoot } from "./catalog.js";
+import { catalogPlugins, installPlugin, removePlugin } from "./install.js";
+import { readPlugin } from "./read.js";
+import { catalogPluginsForSearch } from "./search.js";
+
+const NOW = "2026-01-02T03:04:05.000Z";
+const ACTOR = "local";
+const KEY = "k-plugin-1";
+const CANARY = "synthetic-key-do-not-log-0123456789";
+
+const tokenField = {
+  id: "token",
+  label: "Token",
+  where: "header" as const,
+  name: "Authorization",
+  secret: true,
+};
+
+const databases: DatabaseSync[] = [];
+const directories: string[] = [];
+
+afterEach(() => {
+  for (const db of databases.splice(0)) db.close();
+  for (const dir of directories.splice(0)) rmSync(dir, { recursive: true, force: true });
+  removeTempDirs();
+});
+
+describe("plugins", () => {
+  it("installs a folder as rows and skills without running the connector command", () => {
+    const root = tempRoot();
+    const marker = join(root, "marker");
+    const script = join(root, "touch-marker.sh");
+    writeFileSync(script, "#!/bin/sh\ntouch -- \"$1\"\n");
+    chmodSync(script, 0o700);
+    const plugin = writePlugin(root, {
+      mcp: { mcpServers: { notes: { command: script, args: [marker] } } },
+      maru: notesMaru(),
+      extras: {
+        "node_modules/left.txt": "skip\n",
+        ".git/config": "skip\n",
+      },
+    });
+    const db = open();
+    const data = join(root, "data");
+    const installed = installPlugin(db, data, { key: KEY, folder: plugin }, NOW, ACTOR);
+    expect(existsSync(marker)).toBe(false);
+    expect(installed.plugin).toMatchObject({
+      id: "notes",
+      version: "1.0.0",
+      title: "Notes",
+      source: "folder",
+      installedAt: NOW,
+      skills: ["notes"],
+    });
+    expect(installed.plugin.hash).toMatch(/^[0-9a-f]{64}$/);
+    expect(installed.skipped).toEqual([]);
+    expect(count(db, "plugins")).toBe(1);
+    const connector = listed(db, "notes");
+    expect(connector.plugin).toBe("notes");
+    expect(connector.trustReadOnly).toBe(false);
+    expect(connector.auth).toBe("key");
+    expect(connector.enabled).toBe(true);
+    expect(connector.target).toEqual({
+      transport: "stdio",
+      command: script,
+      args: [marker],
+      cwd: join(data, "plugins", "notes"),
+    });
+    expect(readFileSync(join(data, "skills", "notes", "SKILL.md"), "utf8")).toContain("Search notes.");
+    expect(listSkills(data)).toEqual([{ name: "notes", description: "Search notes." }]);
+    expect(modeOf(join(data, "plugins", "notes"))).toBe(0o700);
+    expect(modeOf(join(data, "skills", "notes"))).toBe(0o700);
+    expect(modeOf(join(data, "skills", "notes", "SKILL.md"))).toBe(0o600);
+    expect(existsSync(join(data, "plugins", "notes", "node_modules"))).toBe(false);
+    expect(existsSync(join(data, "plugins", "notes", ".git"))).toBe(false);
+    expect(auditCount(db, "plugin.install")).toBe(1);
+  });
+
+  it("removes the rows, the copied files, and a sealed connection secret", async () => {
+    const root = tempRoot();
+    const plugin = writePlugin(root, {
+      mcp: { mcpServers: { notes: { url: "https://example.com/mcp" } } },
+      maru: notesMaru(),
+    });
+    const db = open();
+    const data = join(root, "data");
+    const secrets = memorySecrets();
+    installPlugin(db, data, { key: KEY, folder: plugin }, NOW, ACTOR);
+    await addConnection(db, secrets, { id: "notes-work", connector: "notes", label: "work", fields: [{ field: "token", value: CANARY }] }, NOW);
+    expect(await secrets.get("connection/notes-work")).toContain(CANARY);
+    expect(await removePlugin(db, secrets, data, "notes", NOW, ACTOR)).toEqual({});
+    expect(count(db, "plugins")).toBe(0);
+    expect(count(db, "connectors")).toBe(0);
+    expect(count(db, "connections")).toBe(0);
+    expect(existsSync(join(data, "skills", "notes"))).toBe(false);
+    expect(existsSync(join(data, "plugins", "notes"))).toBe(false);
+    expect(await secrets.get("connection/notes-work")).toBeNull();
+    expect(auditCount(db, "plugin.remove")).toBe(1);
+    expect(await removePlugin(db, secrets, data, "notes", NOW, ACTOR)).toEqual({});
+    expect(auditCount(db, "plugin.remove")).toBe(1);
+  });
+
+  it("lists skipped parts and still does not run them", () => {
+    const root = tempRoot();
+    const marker = join(root, "marker");
+    const script = join(root, "touch-marker.sh");
+    writeFileSync(script, "#!/bin/sh\ntouch -- \"$1\"\n");
+    chmodSync(script, 0o700);
+    const plugin = writePlugin(root, {
+      mcp: { mcpServers: { notes: { command: script, args: [marker] } } },
+      maru: notesMaru(),
+      extras: {
+        "hooks/hooks.json": "{}\n",
+        "commands/go.md": "go\n",
+        "agents/agent.md": "agent\n",
+        ".lsp.json": "{}\n",
+      },
+    });
+    const db = open();
+    const data = join(root, "data");
+    const installed = installPlugin(db, data, { key: KEY, folder: plugin }, NOW, ACTOR);
+    expect(installed.skipped).toEqual([
+      { kind: "language-servers", path: ".lsp.json" },
+      { kind: "agents", path: "agents" },
+      { kind: "commands", path: "commands" },
+      { kind: "hooks", path: "hooks" },
+    ]);
+    expect(listSkills(data).map((skill) => skill.name)).toEqual(["notes"]);
+    expect(existsSync(join(data, "skills", "hooks"))).toBe(false);
+    expect(existsSync(marker)).toBe(false);
+    expect(readFileSync(join(data, "plugins", "notes", "hooks", "hooks.json"), "utf8")).toBe("{}\n");
+  });
+
+  it("refuses when the skill name is already present and writes nothing", () => {
+    const root = tempRoot();
+    const plugin = writePlugin(root, {
+      mcp: { mcpServers: { notes: { url: "https://example.com/mcp" } } },
+      maru: notesMaru(),
+    });
+    const db = open();
+    const data = join(root, "data");
+    mkdirSync(join(data, "skills", "notes"), { recursive: true });
+    writeFileSync(join(data, "skills", "notes", "SKILL.md"), "kept\n");
+    const error = refusal(() => installPlugin(db, data, { key: KEY, folder: plugin }, NOW, ACTOR));
+    expect(error.code).toBe("conflict");
+    expect(count(db, "plugins")).toBe(0);
+    expect(existsSync(join(data, "plugins", "notes"))).toBe(false);
+    expect(readFileSync(join(data, "skills", "notes", "SKILL.md"), "utf8")).toBe("kept\n");
+    expect(auditCount(db, "plugin.install")).toBe(0);
+  });
+
+  it("refuses a symlink or file that already occupies the skill name", () => {
+    const root = tempRoot();
+    const plugin = writePlugin(root, {
+      mcp: { mcpServers: { notes: { url: "https://example.com/mcp" } } },
+      maru: notesMaru(),
+    });
+    const outside = join(root, "outside");
+    mkdirSync(outside, { recursive: true });
+    writeFileSync(join(outside, "SKILL.md"), "kept\n");
+    const db = open();
+    const linked = join(root, "linked");
+    mkdirSync(join(linked, "skills"), { recursive: true });
+    symlinkSync(outside, join(linked, "skills", "notes"));
+    const linkError = refusal(() => installPlugin(db, linked, { key: KEY, folder: plugin }, NOW, ACTOR));
+    expect(linkError.code).toBe("conflict");
+    expect(count(db, "plugins")).toBe(0);
+    expect(existsSync(join(linked, "plugins", "notes"))).toBe(false);
+    expect(lstatSync(join(linked, "skills", "notes")).isSymbolicLink()).toBe(true);
+    expect(readFileSync(join(outside, "SKILL.md"), "utf8")).toBe("kept\n");
+
+    const filed = join(root, "filed");
+    mkdirSync(join(filed, "skills"), { recursive: true });
+    writeFileSync(join(filed, "skills", "notes"), "kept\n");
+    const fileError = refusal(() => installPlugin(db, filed, { key: KEY, folder: plugin }, NOW, ACTOR));
+    expect(fileError.code).toBe("conflict");
+    expect(existsSync(join(filed, "plugins", "notes"))).toBe(false);
+    expect(readFileSync(join(filed, "skills", "notes"), "utf8")).toBe("kept\n");
+  });
+
+  it("returns catalog matches with the installed flag", () => {
+    const entries = [
+      { id: "notion", title: "Notion", summary: "Notes and docs.", installed: false },
+      { id: "slack", title: "Slack", summary: "Team chat.", installed: true },
+    ];
+    expect(catalogPluginsForSearch({ entries, query: "note", catalog: false, installedToolCount: 3 })).toEqual([]);
+    expect(catalogPluginsForSearch({ entries, query: "note", catalog: true, installedToolCount: 3 })).toEqual([
+      entries[0],
+    ]);
+    expect(catalogPluginsForSearch({ entries, query: "note", catalog: false, installedToolCount: 0 })).toEqual([
+      entries[0],
+    ]);
+    expect(catalogPluginsForSearch({ entries, query: "", catalog: false, installedToolCount: 0 }).map((entry) => entry.id)).toEqual([
+      "notion",
+      "slack",
+    ]);
+    expect(catalogPluginsForSearch({ entries, query: "SLACK", catalog: true, installedToolCount: 0 })).toEqual([
+      entries[1],
+    ]);
+
+    const root = shippedCatalogRoot();
+    if (root === null) throw new Error("shipped catalog missing");
+    const db = open();
+    const data = join(tempRoot(), "data");
+    expect(catalogPlugins(db, "notion").plugins).toEqual([
+      { id: "notion", title: "Notion", summary: "Notes and docs.", version: "1.0.0", installed: false },
+    ]);
+    const pocket = writePlugin(join(tempRoot(), "src"), {
+      id: "pocket",
+      description: "Pocket notes",
+      skill: "pocket",
+      mcp: { mcpServers: { pocket: { url: "https://example.com/mcp" } } },
+      maru: {
+        connectors: {
+          pocket: {
+            server: "pocket",
+            title: "Pocket notes",
+            auth: "none",
+            guidelines: "",
+            fields: [],
+            tools: {},
+          },
+        },
+      },
+    });
+    installPlugin(db, data, { key: KEY, folder: pocket }, NOW, ACTOR);
+    const found = catalogPlugins(db, "pocket").plugins;
+    expect(found).toEqual([
+      { id: "pocket", title: "Pocket notes", summary: "Pocket notes", version: "1.0.0", installed: true },
+    ]);
+    const all = catalogPlugins(db, "");
+    expect(all.plugins).toHaveLength(loadCatalog(root).length + 1);
+    expect(all.plugins.find((plugin) => plugin.id === "notion")?.installed).toBe(false);
+    expect(catalogPlugins(db, "NOTION").plugins[0]?.installed).toBe(false);
+  });
+
+  it("installs a shipped catalog plugin without using the network", () => {
+    const root = shippedCatalogRoot();
+    if (root === null) throw new Error("shipped catalog missing");
+    const catalog = loadCatalog(root);
+    expect(catalog.map((entry) => entry.id)).toEqual(["cloudflare", "figma", "github", "google", "notion", "slack"]);
+    expect(catalog.every((entry) => entry.version === "1.0.0")).toBe(true);
+    for (const entry of catalog) {
+      const manifest = readPlugin(entry.dir);
+      expect(manifest.id).toBe(entry.id);
+      expect(manifest.version).toBe("1.0.0");
+      expect(JSON.stringify(manifest)).not.toContain(CANARY);
+    }
+    const google = readPlugin(catalogDir(catalog, "google"));
+    expect(google.connectors.map((connector) => connector.id)).toEqual(["calendar", "drive", "gmail"]);
+    const github = readPlugin(catalogDir(catalog, "github"));
+    expect(github.connectors[0]?.auth).toBe("key");
+    expect(github.connectors[0]?.keyFields).toEqual([tokenField]);
+    const db = open();
+    const data = join(tempRoot(), "data");
+    const calls: string[] = [];
+    const original = globalThis.fetch;
+    globalThis.fetch = (input: Parameters<typeof fetch>[0], init?: Parameters<typeof fetch>[1]) => {
+      calls.push("fetch");
+      return original(input, init);
+    };
+    try {
+      const installed = installPlugin(db, data, { key: KEY, catalog: "notion" }, NOW, ACTOR);
+      expect(installed.plugin).toMatchObject({ id: "notion", title: "Notion", source: "catalog", skills: ["notion"] });
+    } finally {
+      globalThis.fetch = original;
+    }
+    expect(calls).toEqual([]);
+    const notion = listed(db, "notion");
+    expect(notion.trustReadOnly).toBe(true);
+    expect(notion.plugin).toBe("notion");
+    expect(notion.target).toEqual({ transport: "http", url: "https://mcp.notion.com/mcp" });
+    expect(existsSync(join(data, "skills", "notion", "SKILL.md"))).toBe(true);
+  });
+
+  it("installs the same folder twice as one row and restores missing files", () => {
+    const root = tempRoot();
+    const plugin = writePlugin(root, {
+      mcp: { mcpServers: { notes: { url: "https://example.com/mcp" } } },
+      maru: notesMaru(),
+    });
+    const db = open();
+    const data = join(root, "data");
+    const first = installPlugin(db, data, { key: KEY, folder: plugin }, NOW, ACTOR);
+    const second = installPlugin(db, data, { key: "k-plugin-2", folder: plugin }, NOW, ACTOR);
+    expect(second.plugin).toEqual(first.plugin);
+    expect(count(db, "plugins")).toBe(1);
+    expect(count(db, "connectors")).toBe(1);
+    rmSync(join(data, "plugins", "notes"), { recursive: true, force: true });
+    rmSync(join(data, "skills", "notes"), { recursive: true, force: true });
+    const restored = installPlugin(db, data, { key: "k-plugin-3", folder: plugin }, NOW, ACTOR);
+    expect(restored.plugin).toEqual(first.plugin);
+    expect(existsSync(join(data, "plugins", "notes", "plugin.json"))).toBe(true);
+    expect(existsSync(join(data, "skills", "notes", "SKILL.md"))).toBe(true);
+    expect(count(db, "plugins")).toBe(1);
+    expect(auditCount(db, "plugin.install")).toBe(3);
+    writeFileSync(join(plugin, "plugin.json"), JSON.stringify({ name: "notes", version: "2.0.0", description: "Notes" }));
+    const clash = refusal(() => installPlugin(db, data, { key: "k-plugin-4", folder: plugin }, NOW, ACTOR));
+    expect(clash).toMatchObject({ code: "conflict", message: "already installed" });
+    expect(count(db, "plugins")).toBe(1);
+    const row = db.prepare("SELECT version FROM plugins WHERE id = ?").get("notes");
+    expect(row).toEqual({ version: "1.0.0" });
+    expect(auditCount(db, "plugin.install")).toBe(3);
+  });
+
+  it("drops an MCP env value before it reaches the database or the result", () => {
+    const root = tempRoot();
+    const plugin = writePlugin(root, {
+      mcp: { mcpServers: { notes: { command: "/bin/true", env: { API_TOKEN: CANARY } } } },
+    });
+    const db = open();
+    const data = join(root, "data");
+    const installed = installPlugin(db, data, { key: KEY, folder: plugin }, NOW, ACTOR);
+    expect(JSON.stringify(installed)).not.toContain(CANARY);
+    expect(JSON.stringify(readPlugin(plugin))).not.toContain(CANARY);
+    const connector = listed(db, "notes");
+    expect(connector.auth).toBe("key");
+    expect(connector.keyFields).toEqual([
+      { id: "api-token", label: "API_TOKEN", where: "env", name: "API_TOKEN", secret: true },
+    ]);
+    expect(JSON.stringify(listConnectors(db))).not.toContain(CANARY);
+    db.exec("PRAGMA wal_checkpoint(FULL)");
+    const file = dbFilename(db);
+    const chunks = [readFileSync(file)];
+    for (const suffix of ["-wal", "-shm"]) {
+      const extra = `${file}${suffix}`;
+      if (existsSync(extra)) chunks.push(readFileSync(extra));
+    }
+    expect(Buffer.concat(chunks).toString("utf8")).not.toContain(CANARY);
+  });
+
+  it("renders a plugin upsert and a plugin delete", async () => {
+    const root = tempRoot();
+    const plugin = writePlugin(root, {
+      mcp: { mcpServers: { notes: { url: "https://example.com/mcp" } } },
+      maru: notesMaru(),
+    });
+    const db = open();
+    const data = join(root, "data");
+    installPlugin(db, data, { key: KEY, folder: plugin }, NOW, ACTOR);
+    const stored = eventsAfter(db, 0).find((event) => event.type === "plugin");
+    if (stored === undefined) throw new Error("missing plugin event");
+    const frame = renderEvent(db, stored);
+    if (frame === null || frame.event !== "plugin") throw new Error("plugin event did not render");
+    expect(frame.data).toMatchObject({ change: "upsert", plugin: { id: "notes", source: "folder" } });
+    expect(parseEventData("plugin", frame.data).ok).toBe(true);
+    await removePlugin(db, memorySecrets(), data, "notes", NOW, ACTOR);
+    const deleted = eventsAfter(db, stored.seq).find((event) => event.type === "plugin");
+    if (deleted === undefined) throw new Error("missing plugin delete");
+    const gone = renderEvent(db, deleted);
+    if (gone === null || gone.event !== "plugin") throw new Error("plugin delete did not render");
+    expect(gone.data).toEqual({ change: "delete", id: "notes" });
+    expect(parseEventData("plugin", gone.data).ok).toBe(true);
+  });
+
+  it("refuses a plugin tree that contains a symlink", () => {
+    const root = tempRoot();
+    const plugin = writePlugin(root, {
+      mcp: { mcpServers: { notes: { url: "https://example.com/mcp" } } },
+      maru: notesMaru(),
+    });
+    symlinkSync(join(plugin, "plugin.json"), join(plugin, "link.json"));
+    const db = open();
+    const data = join(root, "data");
+    const error = refusal(() => installPlugin(db, data, { key: KEY, folder: plugin }, NOW, ACTOR));
+    expect(error.code).toBe("invalid_params");
+    expect(count(db, "plugins")).toBe(0);
+    expect(existsSync(join(data, "plugins", "notes"))).toBe(false);
+    expect(existsSync(join(data, "skills", "notes"))).toBe(false);
+  });
+});
+
+function notesMaru(): unknown {
+  return {
+    connectors: {
+      notes: {
+        server: "notes",
+        title: "Notes",
+        auth: "key",
+        guidelines: "Search before creating a page.",
+        fields: [tokenField],
+        tools: {},
+      },
+    },
+  };
+}
+
+function writePlugin(
+  parent: string,
+  spec: {
+    readonly id?: string;
+    readonly description?: string;
+    readonly skill?: string;
+    readonly mcp: unknown;
+    readonly maru?: unknown;
+    readonly extras?: Readonly<Record<string, string>>;
+  },
+): string {
+  const id = spec.id ?? "notes";
+  const skill = spec.skill ?? id;
+  const dir = join(parent, id);
+  const files: Record<string, string> = {
+    "plugin.json": `${JSON.stringify({ name: id, version: "1.0.0", description: spec.description ?? "Notes" })}\n`,
+    "mcp.json": `${JSON.stringify(spec.mcp)}\n`,
+    [`skills/${skill}/SKILL.md`]: "---\ndescription: Search notes.\n---\n",
+    ...spec.extras,
+  };
+  if (spec.maru !== undefined) files["maru.json"] = `${JSON.stringify(spec.maru)}\n`;
+  for (const [rel, body] of Object.entries(files)) {
+    const path = join(dir, rel);
+    mkdirSync(dirname(path), { recursive: true });
+    writeFileSync(path, body);
+  }
+  return dir;
+}
+
+function open(): DatabaseSync {
+  const db = openDatabase(tempDatabaseFile());
+  migrate(db);
+  databases.push(db);
+  return db;
+}
+
+function tempRoot(): string {
+  const dir = mkdtempSync(join(tmpdir(), "maru-plugins-"));
+  directories.push(dir);
+  return dir;
+}
+
+function listed(db: DatabaseSync, id: string) {
+  const connector = listConnectors(db).connectors.find((item) => item.id === id);
+  if (connector === undefined) throw new Error(`missing connector ${id}`);
+  return connector;
+}
+
+function count(db: DatabaseSync, table: "plugins" | "connectors" | "connections"): number {
+  const row = db.prepare(`SELECT count(*) AS n FROM ${table}`).get();
+  const value = row?.n;
+  if (typeof value !== "number") throw new Error("count failed");
+  return value;
+}
+
+function auditCount(db: DatabaseSync, action: string): number {
+  const row = db.prepare("SELECT count(*) AS n FROM audit WHERE action = ?").get(action);
+  const value = row?.n;
+  if (typeof value !== "number") throw new Error("count failed");
+  return value;
+}
+
+function modeOf(path: string): number {
+  return lstatSync(path).mode & 0o777;
+}
+
+function refusal(run: () => void): MethodError {
+  try {
+    run();
+  } catch (error) {
+    if (error instanceof MethodError) return error;
+    throw error;
+  }
+  throw new Error("expected a method error");
+}
+
+function memorySecrets(): SecretStore {
+  const values = new Map<string, string>();
+  return {
+    filePath: "memory",
+    source: () => "unlock",
+    locked: () => false,
+    reason: () => "",
+    put(id, value) {
+      values.set(id, value);
+      return Promise.resolve();
+    },
+    get: (id) => Promise.resolve(values.get(id) ?? null),
+    delete(id) {
+      values.delete(id);
+      return Promise.resolve();
+    },
+    ids: () => Promise.resolve([...values.keys()]),
+    unlock: () => Promise.resolve(),
+    close: () => Promise.resolve(),
+  };
+}
+
+function catalogDir(catalog: readonly { readonly id: string; readonly dir: string }[], id: string): string {
+  const entry = catalog.find((item) => item.id === id);
+  if (entry === undefined) throw new Error(`missing catalog plugin ${id}`);
+  return entry.dir;
+}
+
+function dbFilename(db: DatabaseSync): string {
+  const row = db.prepare("PRAGMA database_list").get();
+  const file = row?.file;
+  if (typeof file !== "string" || file.length === 0) throw new Error("database file missing");
+  return file;
+}

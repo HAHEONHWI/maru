@@ -49,6 +49,18 @@ describe("maru commands", () => {
       /not from an argument/,
     );
     expect(parseArgs(["connector", "ls"])).toEqual({ command: "connector", connector: { action: "ls" } });
+    expect(parseArgs(["plugin", "search"])).toEqual({ command: "plugin", plugin: { action: "search" } });
+    expect(parseArgs(["plugin", "search", "notes"])).toEqual({ command: "plugin", plugin: { action: "search", query: "notes" } });
+    expect(parseArgs(["plugin", "ls"])).toEqual({ command: "plugin", plugin: { action: "ls" } });
+    expect(parseArgs(["plugin", "install", "notion"])).toEqual({ command: "plugin", plugin: { action: "install-catalog", id: "notion" } });
+    expect(parseArgs(["plugin", "install", "--folder", "plugins/notion"])).toEqual({
+      command: "plugin",
+      plugin: { action: "install-folder", folder: "plugins/notion" },
+    });
+    expect(parseArgs(["plugin", "rm", "notion"])).toEqual({ command: "plugin", plugin: { action: "rm", id: "notion" } });
+    expect(() => parseArgs(["plugin", "install", "notion", "--key", "secret-value"])).toThrow(/not from an argument/);
+    expect(() => parseArgs(["plugin", "rm", "notion", "--token=secret-value"])).toThrow(/not from an argument/);
+    expect(() => parseArgs(["plugin", "search", "--secret", "secret-value"])).toThrow(/not from an argument/);
     expect(parseArgs(["connector", "add", "notes", "--title", "Notes", "--url", "https://example.com/mcp"])).toEqual({
       command: "connector",
       connector: {
@@ -143,6 +155,7 @@ describe("maru commands", () => {
     expect(help.stdout).toContain("service install");
     expect(help.stdout).toContain("account ls");
     expect(help.stdout).toContain("connector ls");
+    expect(help.stdout).toContain("plugin search");
     expect(help.stdout).toContain("model ls");
 
     const unknown = await run(["bot", "ls"], { env, home });

@@ -13,6 +13,9 @@ export const SETTINGS_METHODS = [
   "connection.update",
   "connection.remove",
   "connection.test",
+  "plugin.catalog",
+  "plugin.install",
+  "plugin.remove",
 ] as const satisfies readonly MethodName[];
 
 export type MaruCommand = {
@@ -29,6 +32,10 @@ export const MARU_COMMANDS = [
   { command: "maru connector signout", method: "connection.remove" },
   { command: "maru connector test", method: "connection.test" },
   { command: "maru connector set <connector>/<label>", method: "connection.update" },
+  { command: "maru plugin search", method: "plugin.catalog" },
+  { command: "maru plugin ls", method: "plugin.catalog" },
+  { command: "maru plugin install", method: "plugin.install" },
+  { command: "maru plugin rm", method: "plugin.remove" },
 ] as const satisfies readonly MaruCommand[];
 
 export function missingSettingsCommands(

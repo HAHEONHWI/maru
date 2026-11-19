@@ -1,0 +1,51 @@
+import { describe, expect, it } from 'vitest'
+import { parseRunId, type RunId } from './model.js'
+import { parseTmuxTarget, windowArg } from './tmux-target.js'
+
+const id = parseRunId('20261115-1800-prompt') as RunId
+
+describe('parseTmuxTarget', () => {
+  it('accepts session:window when the window is the run id', () => {
+    expect(parseTmuxTarget('maru-runs:20261115-1800-prompt\n', id, 'maru-runs')).toEqual({
+      session: 'maru-runs',
+      window: id,
+    })
+    expect(parseTmuxTarget('my.Session_2:20261115-1800-prompt', id, 'maru-runs')).toEqual({
+      session: 'my.Session_2',
+      window: id,
+    })
+  })
+
+  it('falls back to the default session when tmux_target is missing', () => {
+    expect(parseTmuxTarget(null, id, 'maru-runs')).toEqual({ session: 'maru-runs', window: id })
+  })
+
+  it.each([
+    ['shell separator', 'maru;rm -rf ~:20261115-1800-prompt'],
+    ['space', 'maru runs:20261115-1800-prompt'],
+    ['leading dash', '-L:20261115-1800-prompt'],
+    ['command substitution', '$(touch x):20261115-1800-prompt'],
+    ['newline inside', 'maru\nother:20261115-1800-prompt'],
+    ['extra colon', 'maru:runs:20261115-1800-prompt'],
+    ['pane suffix', 'maru:20261115-1800-prompt.1'],
+    ['window is not the run id', 'maru:20261115-1801-other'],
+    ['window prefix of the run id', 'maru:20261115-1800'],
+    ['empty session', ':20261115-1800-prompt'],
+    ['no colon', 'maru'],
+    ['empty', ''],
+    ['session too long', `${'a'.repeat(129)}:20261115-1800-prompt`],
+    ['tmux pattern', 'maru*:20261115-1800-prompt'],
+  ])('rejects %s', (_name, content) => {
+    expect(parseTmuxTarget(content, id, 'maru-runs')).toBeNull()
+  })
+
+  it('rejects an unsafe default session the same way', () => {
+    expect(parseTmuxTarget(null, id, '-S /tmp/evil')).toBeNull()
+  })
+})
+
+describe('windowArg', () => {
+  it('asks tmux for an exact session and window match', () => {
+    expect(windowArg({ session: 'maru-runs', window: id })).toBe('=maru-runs:=20261115-1800-prompt')
+  })
+})

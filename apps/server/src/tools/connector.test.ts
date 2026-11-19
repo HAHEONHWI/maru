@@ -22,6 +22,7 @@ import {
   type McpToolList,
 } from "../connectors/connectors.js";
 import { sendConversation, setToolRunner, unavailableTool, type LoopHost, type StoredToolCall } from "../loop/engine.js";
+import { runConnectorTool } from "./connector.js";
 import { installToolRunner, runTool } from "./run.js";
 
 const NOW = "2026-01-02T03:04:05.000Z";
@@ -232,6 +233,32 @@ describe("connector tools", () => {
     expect(empty.tools).toEqual(many.tools);
     expect(many.system).toContain("- mail/work (default) — loading — Mail");
     expect(many.system).toBe(empty.system);
+  });
+
+  it("returns catalog plugins when catalog is set or nothing installed matches", async () => {
+    const db = open();
+    const secrets = memorySecrets();
+    const mcp = client([tool("search", "Find notion pages")], () => ({ ok: true, result: {} }));
+    await connect(db, secrets, mcp, "work");
+    bindTools(db, secrets, mcp);
+    const { conversationId } = seed(db);
+
+    const installed = await run(db, conversationId, "connector_search", { query: "notion" });
+    expect(unwrap(installed.text).tools).toEqual([
+      expect.objectContaining({ connection: "mail/work", tool: "search" }),
+    ]);
+    expect(unwrap(installed.text).plugins).toEqual([]);
+
+    const asked = await run(db, conversationId, "connector_search", { query: "notion", catalog: true });
+    expect(unwrap(asked.text).plugins).toEqual([
+      { id: "notion", title: "Notion", summary: "Notes and docs.", installed: false },
+    ]);
+
+    const missed = await runConnectorTool({ db: open() }, "connector_search", { query: "notion" });
+    expect(unwrap(missed.text).tools).toEqual([]);
+    expect(unwrap(missed.text).plugins).toEqual([
+      { id: "notion", title: "Notion", summary: "Notes and docs.", installed: false },
+    ]);
   });
 });
 

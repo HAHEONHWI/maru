@@ -84,6 +84,11 @@ export const STATES = [
     scenario: "default",
     enter: ["click", ".titlebar button[aria-label='New bot']"],
   },
+  {
+    id: "new-team",
+    scenario: "default",
+    enter: ["click", "button[aria-label='New team']"],
+  },
   ...SETTINGS_TABS.map((tab) => ({
     id: `settings-${tab.toLowerCase().replace(/\s+/g, "-")}`,
     scenario: "default",
@@ -702,11 +707,16 @@ function inspect() {
     const whole =
       Math.abs(rect.width - full.width) < 1 &&
       Math.abs(rect.height - full.height) < 1;
-    if (whole && (full.width < 16 || full.height < 16))
+    const label =
+      el.tagName === "INPUT" && (el.type === "checkbox" || el.type === "radio")
+        ? el.closest("label")
+        : null;
+    const hit = (label && visible(label)) || full;
+    if (whole && (hit.width < 16 || hit.height < 16))
       add(
         "tiny-target",
         el,
-        `${Math.round(full.width)}x${Math.round(full.height)}px click target`,
+        `${Math.round(hit.width)}x${Math.round(hit.height)}px click target`,
       );
   }
   for (let a = 0; a < controls.length; a += 1) {
