@@ -1810,8 +1810,6 @@ export function createAssistantStore(
         return { ok: false as const, error: 'Creating bots is unavailable.' }
       }
       const name = input.name.trim()
-      // On a Maru Server the app makes the id, so the placeholder is the bot's own row
-      // and stays until the roster lists it (spec 0023).
       const serverId = state.index.serverPaired ? crypto.randomUUID() : null
       const placeholderId = serverId ?? `pending:${String(++localIds)}`
       const placeholder = makePlaceholderAgent(placeholderId, name, input.title ?? null)

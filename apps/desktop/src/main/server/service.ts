@@ -73,9 +73,7 @@ export type MaruServerService = {
   stop(): void
   onView(listener: (view: MaruServerView) => void): () => void
   onRoster(listener: (roster: ServerRoster) => void): () => void
-  /** Live events of the connected server, in frame order. */
   onEvent(listener: (frame: EventFrame) => void): () => void
-  /** A method call on the connected server; see `MaruServerClient.call` for `answered`. */
   call<M extends MethodName>(
     method: M,
     params: Params<M>,

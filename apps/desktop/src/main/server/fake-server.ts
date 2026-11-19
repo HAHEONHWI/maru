@@ -57,7 +57,6 @@ type Pending = { socket: WebSocket; nonce: string }
 
 type StepStatus = Extract<Message, { kind: 'step' }>['status']
 
-/** A row before the server gives it a `seq` and a time. */
 type NewRow = Message extends infer M
   ? M extends Message
     ? Omit<M, 'seq' | 'createdAt' | 'replaced'>
@@ -97,12 +96,9 @@ export class FakeMaruServer {
   failHello: ErrorCode | null = null
   /** Leave the next `hello` unanswered, as a server that hangs would. */
   ignoreHello = false
-  /** Runs after a `conversation.read` page is taken and before it is answered. */
   beforeReadAnswer: (() => void) | null = null
-  /** Store events without sending them until `flushHeld()`, as a server that flushes late. */
   holdEvents = false
   readonly #heldFrames: EventFrame[] = []
-  /** Refuse the next call of this method with `unavailable`. */
   failNext: string | null = null
   readonly #messages = new Map<string, Message[]>()
   readonly #turns = new Map<string, Turn>()
@@ -202,7 +198,6 @@ export class FakeMaruServer {
     return new Date(Date.parse(AT) + this.#clock * 1000).toISOString()
   }
 
-  /** Store a row at the next per-conversation `seq` and send its `message` event. */
   addRow(row: NewRow): Message {
     const rows = this.#messages.get(row.conversation) ?? []
     const stored = {
@@ -224,7 +219,6 @@ export class FakeMaruServer {
     return stored
   }
 
-  /** Change a stored row, as a step that finishes does, and send its `message` event. */
   updateRow(id: string, change: Partial<Message>): void {
     for (const rows of this.#messages.values()) {
       const at = rows.findIndex((row) => row.id === id)
@@ -242,7 +236,6 @@ export class FakeMaruServer {
     this.#store({ event: 'turn', seq: 0, data: turn })
   }
 
-  /** A user message and its turn, `queued` behind a running one, as `conversation.send` stores them. */
   userMessage(
     conversation: string,
     id: string,
@@ -285,7 +278,6 @@ export class FakeMaruServer {
     return turn
   }
 
-  /** Text streamed for the turn's reply: stored on the turn, passed as `message.delta`. */
   delta(turnId: string, message: string, text: string): void {
     const turn = this.turn(turnId)
     const sofar = turn.partial?.message === message ? turn.partial.text : ''
@@ -298,7 +290,6 @@ export class FakeMaruServer {
     for (const live of this.#live) live.socket.send(JSON.stringify(frame))
   }
 
-  /** A tool call of the turn. The text streamed before it becomes its narration. */
   step(
     turnId: string,
     id: string,
@@ -320,7 +311,6 @@ export class FakeMaruServer {
     })
   }
 
-  /** The reply row under the streamed message id, then the turn's end. */
   reply(turnId: string, text?: string): void {
     const turn = this.turn(turnId)
     const id = turn.partial?.message ?? `reply-${turnId}`
@@ -337,7 +327,6 @@ export class FakeMaruServer {
     this.endTurn(turnId, 'done')
   }
 
-  /** End a turn; every end but `done` writes an event row. The next queued turn starts. */
   endTurn(turnId: string, state: 'done' | 'error' | 'stopped' | 'interrupted', claim = true): void {
     const turn = this.turn(turnId)
     if (state !== 'done') {
@@ -495,13 +484,11 @@ export class FakeMaruServer {
     else for (const live of this.#live) this.#sendEvent(live, stored)
   }
 
-  /** Forget the events stored while `holdEvents` was on, as if no client was there for them. */
   dropHeld(): void {
     this.holdEvents = false
     this.#heldFrames.length = 0
   }
 
-  /** Send the events stored while `holdEvents` was on. */
   flushHeld(): void {
     this.holdEvents = false
     for (const frame of this.#heldFrames.splice(0)) {

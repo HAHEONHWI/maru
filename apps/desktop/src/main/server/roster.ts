@@ -24,7 +24,6 @@ export function serverAgents({ bots, conversations }: ServerRoster): Agent[] {
   }))
 }
 
-/** Each server bot's one conversation, under the key the store opens for a bot. */
 export function serverSessions({ bots, conversations }: ServerRoster): Session[] {
   return conversations.flatMap((conversation) => {
     const bot = bots.find((candidate) => candidate.id === conversation.bot)
@@ -36,7 +35,6 @@ export function serverSessions({ bots, conversations }: ServerRoster): Session[]
         title: bot.name,
         preview: conversation.preview ?? '',
         updatedAt: Date.parse(conversation.lastAt ?? bot.createdAt),
-        // Unread, the NEW divider, and running state for server bots come with task 1.14d.
         unread: false,
         unreadCount: 0,
         readThrough: null,

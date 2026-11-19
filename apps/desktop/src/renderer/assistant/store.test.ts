@@ -1059,13 +1059,11 @@ describe('createAssistantStore', () => {
       await vi.waitFor(() => expect(createAgent).toHaveBeenCalledOnce())
       const id = createAgent.mock.calls[0]?.[0].id ?? ''
       expect(id).toMatch(/^[0-9a-f-]{36}$/)
-      // The row is drawn at once under the id the server will keep, dimmed while pending.
       expect(selectAgents(h.store.getState()).find((row) => row.id === id)?.name).toBe('Scout')
       expect(h.store.getState().optimistic.pendingKeys).toContain(`placeholder:${id}`)
 
       finish({ ok: true, agentId: id })
       await expect(created).resolves.toEqual({ ok: true, agentId: id })
-      // bot.create answers before its `bot` event: the row stays instead of blinking out.
       expect(selectAgents(h.store.getState()).map((row) => row.id)).toContain(id)
 
       h.push({

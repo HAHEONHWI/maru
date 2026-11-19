@@ -5,7 +5,7 @@ import type { Agent, AssistantIndex, Routine } from '../../shared/assistant'
 export type OptimisticOverlay = {
   /** Agents removed from the roster until the Gateway confirms or we roll back. */
   removedAgentIds: string[]
-  /** Create-bot placeholders (`pending:…`, or a server bot's own id) shown dimmed until the roster has it. */
+  /** Create-bot placeholders (`pending:…`) shown dimmed until the real id arrives. */
   placeholders: Agent[]
   /** Routine enabled flips awaiting `cron.update`. */
   routineEnabled: Record<string, boolean>
@@ -128,7 +128,6 @@ export function reconcileOverlay(
 ): OptimisticOverlay {
   const serverIds = new Set(index.agents.map((agent) => agent.id))
   const removedAgentIds = overlay.removedAgentIds.filter((id) => serverIds.has(id))
-  // A placeholder made with the server's own id is done once the roster lists that id.
   const placeholders = overlay.placeholders.filter((agent) => !serverIds.has(agent.id))
   const routinesById = new Map(index.routines.map((routine) => [routine.id, routine]))
   const routineEnabled: Record<string, boolean> = {}

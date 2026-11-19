@@ -105,7 +105,7 @@ export function startAssistant(
   }: {
     notificationSettings: NotificationSettingsStore
     dockBadge: DockBadge
-    /** A paired Maru Server: its bots are listed after the Gateway bots and chat through it. */
+    /** Bots of a paired Maru Server, listed after the Gateway bots. */
     serverRoster: Pick<
       MaruServerService,
       'roster' | 'onRoster' | 'onEvent' | 'call' | 'view' | 'onView'
@@ -167,7 +167,6 @@ export function startAssistant(
     offServerEvents()
     offServerView()
   })
-  /** A bot on the Maru Server; a Gateway bot with the same id wins, as in the roster. */
   const isServerBot = (agentId: string): boolean =>
     !gatewayIndex?.agents.some((agent) => agent.id === agentId) &&
     serverRoster.roster().bots.some((bot) => bot.id === agentId)
@@ -229,7 +228,6 @@ export function startAssistant(
   })
   ipcMain.handle(ASSISTANT_CHANNELS.openSession, (_event, sessionKey: unknown) => {
     if (isServerChat(sessionKey)) {
-      // No Gateway chat is open while a server bot's chat is.
       void service.openSession(null)
       return serverChat.openSession(sessionKey)
     }
@@ -386,7 +384,6 @@ export function startAssistant(
     if (typeof value.name !== 'string') {
       return { ok: false, error: 'Invalid bot request' }
     }
-    // A client-made id means the bot is created on the Maru Server (spec 0023).
     if (typeof value.id === 'string' && value.id !== '') {
       return serverChat.createBot({
         id: value.id,

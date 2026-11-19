@@ -24,7 +24,6 @@ import {
 } from '../../shared/assistant'
 import type { ServerRoster } from './client'
 
-/** Rows in a page. The server's default; named here so the paging test can count. */
 export const PAGE_SIZE = 50
 
 export type ServerAssistantDeps = {
@@ -45,25 +44,15 @@ export type CreateServerBotInput = {
   title?: string | null
 }
 
-/**
- * Chat with Maru Server bots for the existing renderer store: the server's rows become the
- * store's `Message` and its turns become `Run`, with no Gateway parsing. A bot has one `main`
- * conversation, shown under `agent:<bot>:main`.
- */
 export type ServerAssistant = {
-  /** Every live event, in frame order. */
   apply(frame: EventFrame): void
-  /** The connection came back: read each running turn's text so far. */
   resume(): void
-  /** The newest page. Events after its `seq` are folded in, so each row comes once. */
   openSession(sessionKey: string): Promise<SessionHistory>
-  /** The page before the oldest row read so far. */
   loadOlder(sessionKey: string): Promise<SessionHistory>
   send(input: SendInput): Promise<SendResult>
   abort(sessionKey: string): Promise<void>
   createBot(input: CreateServerBotInput): Promise<CreateAgentResult>
   deleteBot(botId: string): Promise<DeleteAgentResult>
-  /** Turns running now, for the renderer's snapshot. */
   runs(): Run[]
 }
 
@@ -73,7 +62,6 @@ type MessageFrame = Extract<EventFrame, { event: 'message' }>
 type DeltaFrame = Extract<EventFrame, { event: 'message.delta' }>
 type StepRow = Extract<ServerMessage, { kind: 'step' }>
 
-/** One newest-page read in flight: the message events its answer may or may not hold. */
 type Read = { held: MessageFrame[] }
 
 const RUN_STATES: Record<Turn['state'], RunState | null> = {
@@ -94,7 +82,6 @@ function stepStatus(status: 'running' | 'done' | 'failed' | 'denied'): RunStep['
   return status === 'done' ? 'done' : 'error'
 }
 
-/** A server row as the thread draws it, or null for a row an edit replaced. */
 export function toMessage(
   row: ServerMessage,
   quote: (id: string) => ReplyRef = (id) => ({ id, text: '', sender: null }),
@@ -151,7 +138,6 @@ function toStep(row: StepRow): RunStep {
   }
 }
 
-/** Steps updated by id, new ones after, in the order they started. */
 function withSteps(steps: readonly RunStep[], updates: readonly RunStep[]): RunStep[] {
   if (updates.length === 0) return [...steps]
   const byId = new Map(steps.map((step) => [step.id, step]))
@@ -166,10 +152,8 @@ function errorText(error: unknown): string {
 export function createServerAssistant(deps: ServerAssistantDeps): ServerAssistant {
   const newId = deps.newId ?? randomUUID
   const live = new Map<string, Live>()
-  /** Conversations the renderer has read, with the oldest `seq` it holds. */
   const loaded = new Map<string, { oldest: number | null; more: boolean }>()
   const reads = new Map<string, Set<Read>>()
-  /** The newest page's `seq` per conversation: a message event at or before it is in that page. */
   const through = new Map<string, number>()
 
   const conversationOf = (sessionKey: string): { id: string; bot: string } | null => {
@@ -196,7 +180,6 @@ export function createServerAssistant(deps: ServerAssistantDeps): ServerAssistan
     if (entry.run.state !== 'running') live.delete(entry.turn.id)
   }
 
-  /** A turn row is a snapshot: its state, and the text streamed so far for `partial`. */
   const applyTurn = (turn: Turn, steps: readonly RunStep[] = []) => {
     const bot = botOf(turn.conversation)
     const state = RUN_STATES[turn.state]
@@ -234,7 +217,6 @@ export function createServerAssistant(deps: ServerAssistantDeps): ServerAssistan
     })
   }
 
-  /** Effects of a row on its turn: a step joins the trace, the reply ends the draft. */
   const applyRowToTurn = (row: ServerMessage) => {
     if (row.turn === null) return
     if (row.kind === 'step') {
@@ -274,7 +256,6 @@ export function createServerAssistant(deps: ServerAssistantDeps): ServerAssistan
     if (message && bot) deps.emit({ type: 'message', sessionKey: mainSessionKey(bot), message })
   }
 
-  /** Turns in a page that run now or that ran when last seen, at the page's place in the stream. */
   const applyPageTurns = (page: Result<'conversation.read'>) => {
     for (const turn of page.turns) {
       if (turn.state !== 'running' && turn.state !== 'queued' && !live.has(turn.id)) continue
@@ -285,10 +266,6 @@ export function createServerAssistant(deps: ServerAssistantDeps): ServerAssistan
     }
   }
 
-  /**
-   * Reads the newest page. Message events of the conversation are held while it is in flight,
-   * then those after the page's `seq` are laid on top; those at or before it are in the page.
-   */
   const readNewest = async (conversationId: string): Promise<SessionHistory> => {
     const read: Read = { held: [] }
     const open = reads.get(conversationId) ?? new Set<Read>()

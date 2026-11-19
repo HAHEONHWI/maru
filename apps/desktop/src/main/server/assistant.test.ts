@@ -32,7 +32,6 @@ async function setup() {
     device,
     sign: (text) => signDevicePayload(keys.privateKeyPem, text),
     headers: () => undefined,
-    // The same wiring as the main process: a connection that comes back reads the turn snapshot.
     onStatus: (status) => {
       if (status.kind === 'connected' && wasLive) chat?.resume()
       if (status.kind === 'connected') wasLive = true
@@ -170,7 +169,6 @@ describe('Maru Server chat: a reply that lands while history loads', () => {
 
     const page = await h.chat.openSession(KEY)
     expect(ids(page.messages)).toEqual(['m-1', 'm-2', 'stored-before-read'])
-    // The held event goes out after the answer, at a seq the page covers.
     await until(() => h.server.sentSeqs().includes(h.server.newestSeq()))
     h.server.addRow({
       kind: 'user',
@@ -233,7 +231,6 @@ describe('Maru Server chat: streaming', () => {
 
   it('picks up a running turn’s text from the page when the chat opens mid-reply', async () => {
     const h = await setup()
-    // Started before this client knew the turn: only the stored text tells it what came so far.
     h.server.holdEvents = true
     h.server.userMessage(CONVERSATION, 'q', 'Write a poem')
     h.server.delta('turn-q', 'poem', 'Roses ')
@@ -253,7 +250,6 @@ describe('Maru Server chat: streaming', () => {
     h.server.delta('turn-q', 'story', 'Once ')
     await until(() => h.lastRun('turn-q')?.draft === 'Once ')
 
-    // Deltas are never stored or replayed: this one reaches no client.
     h.server.dropNext = 1
     h.server.cut()
     h.server.delta('turn-q', 'story', 'upon a ')
@@ -281,7 +277,6 @@ describe('Maru Server chat: send, queue, interrupt, stop', () => {
 
     await h.chat.send({ sessionKey: KEY, text: 'Second', files: [] })
     await until(() => h.messages().some((row) => row.id === 'id-2'))
-    // A queued turn is not a run yet: it must not take the streaming draft.
     expect(h.lastRun('turn-id-2')).toBeUndefined()
     expect(h.chat.runs().map((run) => run.runId)).toEqual(['turn-id-1'])
 
@@ -409,7 +404,6 @@ describe('Maru Server chat: bots', () => {
     })
     await until(() => h.client.roster().bots.some((bot) => bot.id === 'new-bot'))
 
-    // A retry sends the same id, so the server keeps one bot.
     expect(await h.chat.createBot({ id: 'new-bot', name: 'Analyst' })).toEqual(created)
     expect(h.server.bots().filter((bot) => bot.id === 'new-bot')).toHaveLength(1)
 
