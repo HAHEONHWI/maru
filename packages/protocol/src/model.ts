@@ -89,18 +89,29 @@ export type Bot = Infer<typeof bot>;
 
 export const CONVERSATION_KINDS = ["main", "briefing", "group", "worker"] as const;
 
-export const conversation = object({
-  id,
-  bot: id,
-  kind: oneOf(CONVERSATION_KINDS),
-  title: nullable(label),
-  model: nullable(chainEntry),
-  effort: nullable(effort),
-  permission: nullable(permissionMode),
-  lastSeq: seq,
-  readSeq: seq,
-  unread: count,
-});
+export const conversation = object(
+  {
+    id,
+    bot: id,
+    kind: oneOf(CONVERSATION_KINDS),
+    title: nullable(label),
+    model: nullable(chainEntry),
+    effort: nullable(effort),
+    permission: nullable(permissionMode),
+    lastSeq: seq,
+    readSeq: seq,
+    unread: count,
+  },
+  {
+    /**
+     * Time of the newest row that is not a step and not replaced; null for an
+     * empty chat. Optional for older senders; Maru Server always sends it.
+     */
+    lastAt: nullable(timestamp),
+    /** First line of that row, at most 200 characters. Sent with `lastAt`. */
+    preview: nullable(string({ max: 200 })),
+  },
+);
 export type Conversation = Infer<typeof conversation>;
 
 export const attachment = object({
@@ -123,7 +134,7 @@ const messageCommon = {
 export const STEP_STATUSES = ["running", "done", "failed", "denied"] as const;
 
 export const message = tagged("kind", {
-  user: object({ ...messageCommon, text, attachments: array(attachment, { max: 20 }) }),
+  user: object({ ...messageCommon, text, attachments: array(attachment, { max: 20 }) }, { replyTo: id }),
   assistant: object({
     ...messageCommon,
     text,

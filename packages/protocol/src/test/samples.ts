@@ -43,6 +43,8 @@ export const sampleConversation: Conversation = {
   lastSeq: 12,
   readSeq: 10,
   unread: 1,
+  lastAt: "2026-01-02T03:04:05Z",
+  preview: "Hi",
 };
 
 const messageBase = { conversation: "conv-main", turn: "turn-1", createdAt: at, replaced: false };
@@ -56,6 +58,7 @@ export const sampleMessages: readonly Message[] = [
     text: "Hello",
     attachments: [{ media: "media-1", name: "note.txt", type: "text/plain", size: 5 }],
   },
+  { ...messageBase, kind: "user", id: "msg-quote", seq: 5, text: "About that", attachments: [], replyTo: "msg-user" },
   { ...messageBase, kind: "assistant", id: "msg-reply", seq: 2, text: "Hi", post: "reply", attachments: [], model: null },
   {
     ...messageBase,
@@ -232,6 +235,7 @@ export const METHOD_SAMPLES: MethodSamples = {
   "bot.create": {
     params: [
       { id: "bot-new", name: "New Bot" },
+      { id: "bot-new", name: "New Bot", conversation: "conv-new" },
       {
         id: "bot-new",
         name: "New Bot",
@@ -274,6 +278,7 @@ export const METHOD_SAMPLES: MethodSamples = {
         text: "",
         attachments: [{ media: "media-1", name: "a.png", type: "image/png", size: 1 }],
       },
+      { conversation: "conv-main", id: "msg-new", text: "Now this", replyTo: "msg-reply", interrupt: true },
     ],
     result: [{ message: "msg-new", turn: "turn-2" }],
   },

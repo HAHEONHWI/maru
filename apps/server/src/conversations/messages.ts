@@ -11,7 +11,7 @@ import {
   type Schema,
   type Turn,
 } from "@chaeyn/maru-protocol";
-import { newestSeq, withTransaction } from "../db/database.js";
+import { appendEvent, newestSeq, withTransaction } from "../db/database.js";
 import { int, json, text, textOrNull, type Row } from "../db/rows.js";
 import { MethodError } from "../protocol/errors.js";
 
@@ -64,8 +64,10 @@ export interface NewMessage {
 }
 
 /**
- * Insert one message at the next per-conversation `seq`.
- * The caller holds the write transaction when this must commit with its event.
+ * Insert one message at the next per-conversation `seq`. A row the sidebar
+ * shows (not a step) changes the conversation's `lastAt` and `preview`, and an
+ * unread row its count, so this stores the `conversation` event; the caller
+ * stores the `message` event. The caller holds the write transaction.
  */
 export function insertMessage(db: DatabaseSync, input: NewMessage): Message {
   const seq = nextSeq(db, input.conversationId);
@@ -87,6 +89,7 @@ export function insertMessage(db: DatabaseSync, input: NewMessage): Message {
   if (input.unread) {
     db.prepare("UPDATE conversations SET unread_count = unread_count + 1 WHERE id = ?").run(input.conversationId);
   }
+  if (input.kind !== "step") appendEvent(db, { type: "conversation", ref: input.conversationId, createdAt: input.createdAt });
   const stored = readProtocolMessage(db, input.id);
   if (stored === null) throw new Error("message insert did not return a row");
   return stored;
@@ -218,9 +221,17 @@ function toMessage(row: Row): Message {
   const data = parseData(row);
   let value: Message;
   switch (kind) {
-    case "user":
-      value = { ...common, kind: "user", text: body, attachments: attachmentsOf(data["attachments"]) };
+    case "user": {
+      const replyTo = stringOrNull(data["replyTo"]);
+      value = {
+        ...common,
+        kind: "user",
+        text: body,
+        attachments: attachmentsOf(data["attachments"]),
+        ...(replyTo === null ? {} : { replyTo }),
+      };
       break;
+    }
     case "assistant":
     case "progress":
     case "file":
