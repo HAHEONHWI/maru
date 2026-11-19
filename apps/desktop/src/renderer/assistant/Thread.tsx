@@ -1,3 +1,4 @@
+import * as Collapsible from '@radix-ui/react-collapsible'
 import {
   lazy,
   memo,
@@ -17,7 +18,7 @@ import type { GroupMemberName } from '../../shared/groupRouting'
 import { useResolvedAppearance } from './agentAppearance'
 import { AgentAvatar } from './Avatar'
 import { BriefingCard } from './BriefingCard'
-import { useAssistantSelector } from './context'
+import { useAssistantSelector, useNow } from './context'
 import type { BriefingFeedItem } from './briefingFeed'
 import { Icon } from './icons'
 import { Bubble } from './MessageBubble'
@@ -28,7 +29,7 @@ import {
   type MessageActions,
   type ThreadServices,
 } from './thread-context'
-import type { TimelineItem } from './timeline'
+import type { TimelineItem, Work } from './timeline'
 import {
   isAtTrueBottom,
   isNearBottom,
@@ -43,7 +44,8 @@ import {
 import { firstMountedKey, mountedStart, nextChunkRows, nextMountedKey } from './progressiveRows'
 import { NEAR_TOP_PX, type OlderStatus } from './olderHistory'
 import { reuseItems, reuseList } from './stableItems'
-import { WorkTrace } from './WorkTrace'
+import { currentLiveStep, visibleSteps } from './work'
+import { WorkBody, WorkTrace } from './WorkTrace'
 
 export type ThreadItem = TimelineItem | BriefingFeedItem
 
@@ -73,17 +75,59 @@ function StreamingRun({ run }: { run: Run }) {
   )
 }
 
-function TypingRow({ agentId }: { agentId: string }) {
+function TeamActivityRow({
+  agentId,
+  work,
+  progress,
+}: {
+  agentId: string
+  work?: Work | null
+  progress?: string | null
+}) {
   const agents = useAssistantSelector((state) => state.index.agents)
   const agent = agents.find((candidate) => candidate.id === agentId)
   const appearance = useResolvedAppearance(agentId, agent?.name ?? agentId)
   const name = appearance.displayName || agentId
-  const label = `${name} is typing`
+  const [expanded, setExpanded] = useState(false)
+  const liveStep = work ? currentLiveStep(work) : null
+  const stepLabel = liveStep?.label.trim() || 'Working'
+  const accessibleName = `${name}: ${stepLabel}`
+  const steps = work ? visibleSteps(work) : []
+  const hasWorkBody = Boolean(work && (steps.length > 0 || work.subagents.length > 0))
+  const hasSubagents = Boolean(work && work.subagents.length > 0)
+  const now = useNow(expanded && hasSubagents, 1000)
+  const thinkingText = progress?.trim() || 'Thinking…'
+  const showThinking =
+    !hasWorkBody ||
+    (Boolean(progress?.trim()) &&
+      !steps.some((step) => step.status === 'running') &&
+      progress?.trim() !== liveStep?.label.trim())
+
   return (
-    <div className="typing-row" role="status" aria-label={label}>
-      <AgentAvatar id={agentId} name={agent?.name ?? agentId} size="xs" />
-      <span>{label}</span>
-    </div>
+    <Collapsible.Root asChild open={expanded} onOpenChange={setExpanded}>
+      <div className="typing-row" data-agent-id={agentId}>
+        <Collapsible.Trigger
+          type="button"
+          className="typing-row-toggle"
+          aria-label={accessibleName}
+        >
+          <AgentAvatar id={agentId} name={agent?.name ?? agentId} size="xs" />
+          <span className="typing-row-dots" aria-hidden="true">
+            <Icon name="more" size={14} />
+          </span>
+          <span className="typing-row-label">{stepLabel}</span>
+        </Collapsible.Trigger>
+        <Collapsible.Content className="typing-row-body">
+          {hasWorkBody && work && <WorkBody work={work} now={now} />}
+          {showThinking && (
+            <p className="run-progress">
+              <span className="spinner" aria-hidden="true" />
+              {thinkingText}
+            </p>
+          )}
+        </Collapsible.Content>
+      </div>
+    </Collapsible.Root>
   )
 }
 
@@ -158,7 +202,7 @@ const Item = memo(function Item({
     case 'streaming-run':
       return <StreamingRun run={item.run} />
     case 'typing':
-      return <TypingRow agentId={item.agentId} />
+      return <TeamActivityRow agentId={item.agentId} work={item.work} progress={item.progress} />
     case 'run-error':
       return <RunErrorRow failure={item.failure} retry={item.retry} />
     case 'briefing-card':
@@ -174,7 +218,15 @@ function tailSignature(items: ThreadItem[]): string {
   const draft = last?.kind === 'streaming-run' ? last.run.draft.length : 0
   const steps = work?.kind === 'work' ? work.work.steps.length + work.work.subagents.length : 0
   const card = last?.kind === 'briefing-card' ? last.run.output.text.length : 0
-  const typing = items.flatMap((item) => (item.kind === 'typing' ? [item.key] : [])).join(',')
+  const typing = items
+    .flatMap((item) =>
+      item.kind === 'typing'
+        ? [
+            `${item.key}:${item.work ? item.work.steps.length + item.work.subagents.length : 0}:${item.progress ?? ''}`,
+          ]
+        : [],
+    )
+    .join(',')
   return `${last?.key}:${draft}:${steps}:${card}:${incoming?.key}:${typing}`
 }
 

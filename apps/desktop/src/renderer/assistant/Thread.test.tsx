@@ -258,8 +258,64 @@ describe('Thread streaming focus', () => {
   })
 })
 
-describe('Thread typing row', () => {
-  it('shows who is typing and not a thinking or working trace', () => {
+describe('Thread team activity row', () => {
+  it('shows the live step text with avatar and ellipsis, not is typing, and reveals hidden steps when activated', () => {
+    renderThread(
+      [
+        bubble('u1', 'user', 'Please review the layout.'),
+        {
+          kind: 'typing',
+          key: 'typing-research',
+          agentId: 'research',
+          work: {
+            state: 'running',
+            startedAt: 1_000,
+            endedAt: null,
+            steps: [
+              {
+                id: 's1',
+                tool: 'web_search',
+                title: 'Search GPU pricing',
+                status: 'running',
+                startedAt: 1_000,
+                endedAt: null,
+                input: '{"q":"gpu pricing"}',
+                output: null,
+              },
+            ],
+            subagents: [],
+          },
+          progress: 'Search GPU pricing',
+        },
+      ],
+      [{ id: 'research', name: 'Research' }],
+    )
+    const button = screen.getByRole('button', { name: 'Research: Search GPU pricing' })
+    expect(button.closest('.typing-row')).toBeTruthy()
+    expect(button.textContent).toContain('Search GPU pricing')
+    expect(button.textContent).not.toContain('is typing')
+    expect(button.querySelector('.avatar svg')).toBeTruthy()
+    expect(button.querySelector('.typing-row-dots svg')).toBeTruthy()
+    expect(screen.queryByText('Thinking…')).toBeNull()
+    expect(screen.queryByText(/Working for/)).toBeNull()
+    expect(screen.queryByRole('list', { name: 'Steps' })).toBeNull()
+    expect(button.hasAttribute('data-message-id')).toBe(false)
+
+    button.focus()
+    expect(document.activeElement).toBe(button)
+    fireEvent.click(button)
+    expect(button.getAttribute('aria-expanded')).toBe('true')
+    const stepsList = screen.getByRole('list', { name: 'Steps' })
+    expect(stepsList.textContent).toContain('Search GPU pricing')
+    expect(screen.queryByText(/Working for/)).toBeNull()
+
+    fireEvent.click(button)
+    expect(button.getAttribute('aria-expanded')).toBe('false')
+    expect(screen.queryByRole('list', { name: 'Steps' })).toBeNull()
+    expect(document.activeElement).toBe(button)
+  })
+
+  it('falls back to Working when no step label exists yet and reveals thinking on toggle', () => {
     renderThread(
       [
         bubble('u1', 'user', 'Please review the layout.'),
@@ -267,15 +323,26 @@ describe('Thread typing row', () => {
       ],
       [{ id: 'research', name: 'Research' }],
     )
-    const row = screen.getByRole('status', { name: 'Research is typing' })
-    expect(row.className).toContain('typing-row')
-    expect(row.textContent).toContain('Research is typing')
+    const button = screen.getByRole('button', { name: 'Research: Working' })
+    expect(button.textContent).toContain('Working')
+    expect(button.textContent).not.toContain('is typing')
+    expect(button.querySelector('.avatar svg')).toBeTruthy()
     expect(screen.queryByText('Thinking…')).toBeNull()
-    expect(screen.queryByText(/Working for/)).toBeNull()
-    expect(row.hasAttribute('data-message-id')).toBe(false)
+
+    fireEvent.click(button)
+    expect(screen.getByText('Thinking…')).toBeTruthy()
+
+    fireEvent.click(button)
+    expect(screen.queryByText('Thinking…')).toBeNull()
   })
 
-  it('follows the bottom when a typing row appears', () => {
+  it('renders no activity row when no bot is working', () => {
+    renderThread([bubble('u1', 'user', 'All done.')], [{ id: 'research', name: 'Research' }])
+    expect(document.querySelector('.typing-row')).toBeNull()
+    expect(screen.queryByText(/is typing/)).toBeNull()
+  })
+
+  it('follows the bottom when an activity row appears', () => {
     const { box, rerenderItems } = renderThread([bubble('u1', 'user', 'Hello')])
     expect(box.scrollTop).toBe(box.scrollHeight - box.clientHeight)
     box._scrollHeight = 2400
@@ -419,7 +486,7 @@ describe('Thread stick-to-bottom', () => {
 
     expect(atTrueBottom(box)).toBe(true)
     expect(box.scrollTop).toBe(box.scrollHeight - box.clientHeight)
-    expect(box.contains(screen.getByRole('status', { name: /is typing/ }))).toBe(true)
+    expect(box.contains(screen.getByRole('button', { name: /Working/ }))).toBe(true)
     expect(screen.queryByRole('button', { name: SCROLL_BUTTON })).toBeNull()
   })
 

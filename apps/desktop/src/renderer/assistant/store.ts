@@ -1078,6 +1078,18 @@ function runsForGroup(
   return extra.length === 0 ? sessionRuns : [...sessionRuns, ...extra]
 }
 
+function subagentsForGroup(
+  state: AssistantState,
+  sessionKey: string,
+  memberIds: readonly string[] | undefined,
+): Subagent[] {
+  const parents = new Set([sessionKey])
+  for (const memberId of memberIds ?? []) parents.add(mainSessionKey(memberId))
+  return Object.values(state.subagents)
+    .filter((subagent) => parents.has(subagent.parentSessionKey))
+    .sort((a, b) => a.startedAt - b.startedAt)
+}
+
 function groupTimelineFor(
   state: AssistantState,
   groupId: string,
@@ -1123,7 +1135,7 @@ function groupTimelineFor(
     firstUnreadId: unreadId,
     runs: runsForGroup(state, sessionKey, memberIds),
     draft: selectActiveRun(state, sessionKey),
-    subagents: selectSubagents(state, sessionKey),
+    subagents: subagentsForGroup(state, sessionKey, memberIds),
     now,
     topicAt: state.topicDividers[sessionKey] ?? [],
     group: thread,

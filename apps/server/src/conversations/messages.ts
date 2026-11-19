@@ -44,6 +44,7 @@ export interface StepData {
   readonly output?: readonly unknown[];
   /** Set once the tool has a stored result. A missing result has not run to completion. */
   readonly result?: string;
+  readonly worker?: string;
 }
 
 export interface StoredMessage {
@@ -254,6 +255,7 @@ function toMessage(row: Row): Message {
         status: step.status,
         summary: step.summary,
         narration: step.narration,
+        ...(step.worker === undefined ? {} : { worker: step.worker }),
       };
       break;
     }
@@ -313,6 +315,7 @@ function stepData(data: Readonly<Record<string, unknown>>): StepData {
   const extra = recordOrNull(data["extra"]);
   const output = arrayOrNull(data["output"]);
   const result = data["result"];
+  const worker = stringOrNull(data["worker"]);
   return {
     tool: stringField(data, "tool", "tool"),
     status: stepStatus,
@@ -324,6 +327,7 @@ function stepData(data: Readonly<Record<string, unknown>>): StepData {
     batch: stringField(data, "batch", "batch"),
     ...(output === null ? {} : { output }),
     ...(typeof result === "string" ? { result } : {}),
+    ...(worker === null ? {} : { worker }),
   };
 }
 
