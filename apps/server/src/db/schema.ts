@@ -369,6 +369,10 @@ BEGIN
 END;
 `;
 
+const APPROVAL_BINDING_SQL = `
+ALTER TABLE approvals ADD COLUMN binding TEXT;
+`;
+
 const ENTRY_SKIPS_SQL = `
 CREATE TABLE entry_skips (
   account_id TEXT NOT NULL REFERENCES accounts (id) ON DELETE CASCADE,
@@ -418,6 +422,12 @@ const PLUGIN_SKILLS_SQL = `
 ALTER TABLE plugins ADD COLUMN skills TEXT NOT NULL DEFAULT '[]' CHECK (json_valid(skills));
 `;
 
+const REACTION_ROW_SQL = `
+ALTER TABLE reactions ADD COLUMN id TEXT;
+ALTER TABLE reactions ADD COLUMN removed_at TEXT;
+CREATE UNIQUE INDEX reactions_id ON reactions (id) WHERE id IS NOT NULL;
+`;
+
 export const MIGRATIONS: readonly Migration[] = [
   {
     version: 1,
@@ -454,6 +464,16 @@ export const MIGRATIONS: readonly Migration[] = [
     version: 7,
     name: "plugin_skills",
     sql: PLUGIN_SKILLS_SQL,
+  },
+  {
+    version: 8,
+    name: "approval_binding",
+    sql: APPROVAL_BINDING_SQL,
+  },
+  {
+    version: 9,
+    name: "reaction_row",
+    sql: REACTION_ROW_SQL,
   },
 ];
 

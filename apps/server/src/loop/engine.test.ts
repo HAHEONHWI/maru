@@ -373,6 +373,68 @@ describe("turn engine", () => {
     expect(card?.message.kind === "card" ? card.message.routine : null).toBe("routine-1");
   });
 
+  it("keeps a queued user message at the seq and createdAt of its send", async () => {
+    const db = open();
+    const { conversationId } = seed(db);
+    const firstHold = gate();
+    const secondHold = gate();
+    let calls = 0;
+    let ms = Date.parse(NOW);
+    const host: LoopHost = {
+      ...makeHost(
+        db,
+        providerOf({
+          wire: "messages",
+          stream: async function* (request) {
+            calls += 1;
+            const users = request.messages.filter((message) => message.role === "user");
+            const mine = users.at(-1);
+            const latest = mine !== undefined && mine.text === "two" ? "two" : "one";
+            if (latest === "one") {
+              await firstHold.promise;
+              if (request.signal?.aborted) throw new Cancelled();
+              yield* answer("first");
+              return;
+            }
+            await secondHold.promise;
+            if (request.signal?.aborted) throw new Cancelled();
+            yield* answer("second");
+          },
+        }),
+      ),
+      now: () => {
+        ms += 1000;
+        return new Date(ms);
+      },
+    };
+    const first = sendConversation(host, { conversation: conversationId, id: "msg-1", text: "one" });
+    await started(db, first.turn);
+    await until(() => calls >= 1, "the first stream did not start");
+    const second = sendConversation(host, { conversation: conversationId, id: "msg-2", text: "two" });
+    expect(turnState(db, second.turn)).toBe("queued");
+    const queuedPage = readConversationPage(db, { conversation: conversationId });
+    const queuedTwo = queuedPage.messages.find((message) => message.kind === "user" && message.text === "two");
+    if (queuedTwo === undefined || queuedTwo.kind !== "user") throw new Error("no queued user row");
+    const snapshot = { id: queuedTwo.id, seq: queuedTwo.seq, createdAt: queuedTwo.createdAt };
+    firstHold.release();
+    await until(
+      () => turnState(db, second.turn) === "running" && turnState(db, first.turn) === "done",
+      "the queued turn did not start",
+    );
+    const page = readConversationPage(db, { conversation: conversationId });
+    const two = page.messages.find((message) => message.kind === "user" && message.text === "two");
+    if (two === undefined || two.kind !== "user") throw new Error("no user row");
+    const assistant = page.messages.find((message) => message.turn === first.turn && message.kind === "assistant");
+    if (assistant === undefined || assistant.kind !== "assistant") throw new Error("no assistant row");
+    expect(assistant.seq).toBeGreaterThan(two.seq);
+    expect(page.messages.findIndex((message) => message.id === assistant.id)).toBeGreaterThan(
+      page.messages.findIndex((message) => message.id === two.id),
+    );
+    expect({ id: two.id, seq: two.seq, createdAt: two.createdAt }).toEqual(snapshot);
+    secondHold.release();
+    await settle(db, second.turn);
+  });
+
   it("makes the last of 20 model calls with tools turned off", async () => {
     const db = open();
     const { conversationId } = seed(db);

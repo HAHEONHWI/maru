@@ -1,16 +1,34 @@
 import type { DatabaseSync } from "node:sqlite";
-import type { EventFrame } from "@chaeyn/maru-protocol";
+import type { EventFrame, Message } from "@chaeyn/maru-protocol";
 import { readAccount } from "../accounts/accounts.js";
 import { readBot, readConversation } from "../bots/bots.js";
 import { readConnection, readConnector } from "../connectors/connectors.js";
 import { readPluginRecord } from "../plugins/install.js";
 import { readProtocolMessage, readProtocolTurn } from "../conversations/messages.js";
+import { readReaction } from "../conversations/reactions.js";
 import { newestSeq, type StoredEvent } from "../db/database.js";
 import { readApproval } from "../approvals/store.js";
 import { readDevice } from "../devices/devices.js";
 import { readPresented } from "../models/store.js";
 
 export { newestSeq };
+
+function noticeKind(db: DatabaseSync, message: Message): "reply" | "failed" | null {
+  if (message.kind === "assistant") return message.post === "reply" ? "reply" : null;
+  if (message.kind === "card") {
+    if (message.turn === null) return "reply";
+    const turn = readProtocolTurn(db, message.turn);
+    return turn !== null && turn.state === "error" ? "failed" : "reply";
+  }
+  if (message.kind === "event") return message.type === "turn-failed" ? "failed" : null;
+  return null;
+}
+
+function noticeLine(message: Message): string {
+  if (message.kind !== "assistant" && message.kind !== "card" && message.kind !== "event") return "";
+  const [line] = message.text.split("\n");
+  return line ?? "";
+}
 
 export type Resume = { readonly kind: "replay"; readonly after: number } | { readonly kind: "reset" };
 
@@ -69,6 +87,30 @@ export function renderEvent(db: DatabaseSync, event: StoredEvent): EventFrame | 
       const turn = readProtocolTurn(db, ref);
       return turn === null ? null : { event: "turn", seq: event.seq, data: turn };
     }
+    case "read": {
+      const conversation = readConversation(db, ref);
+      if (conversation === null) return null;
+      return {
+        event: "read",
+        seq: event.seq,
+        data: { conversation: conversation.id, readSeq: conversation.readSeq, unread: conversation.unread },
+      };
+    }
+    case "reaction": {
+      const reaction = readReaction(db, ref);
+      if (reaction === null) return null;
+      return {
+        event: "reaction",
+        seq: event.seq,
+        data: {
+          message: reaction.messageId,
+          conversation: reaction.conversationId,
+          bot: reaction.actor === "user" ? null : reaction.actor,
+          emoji: reaction.emoji,
+          removed: reaction.removedAt !== null,
+        },
+      };
+    }
     case "connector": {
       const connector = readConnector(db, ref);
       const data = connector === null ? { change: "delete" as const, id: ref } : { change: "upsert" as const, connector };
@@ -90,22 +132,24 @@ export function renderEvent(db: DatabaseSync, event: StoredEvent): EventFrame | 
     }
     case "notice": {
       const message = readProtocolMessage(db, ref);
-      if (message === null || message.kind === "step") return null;
+      if (message === null) return null;
+      const kind = noticeKind(db, message);
+      if (kind === null) return null;
       const conversation = readConversation(db, message.conversation);
       if (conversation === null) return null;
       const bot = readBot(db, conversation.bot);
       if (bot === null) return null;
-      const line = message.text.split("\n")[0] ?? "";
+      const line = noticeLine(message);
       return {
         event: "notice",
         seq: event.seq,
         data: {
-          kind: "failed",
+          kind,
           bot: bot.id,
           conversation: conversation.id,
           seq: message.seq,
           title: bot.name,
-          text: line.length > 0 ? line : "the turn failed",
+          text: line.length > 0 ? line : kind === "failed" ? "the turn failed" : "",
         },
       };
     }

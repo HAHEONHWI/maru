@@ -350,14 +350,17 @@ export const definitionHash = string({
   message: "must be 64 hex characters",
 });
 
-export const connectionTool = object({
-  name: toolName,
-  title: string({ max: 200 }),
-  description: string({ max: 8000 }),
-  inputSchema: jsonValue,
-  effect: toolEffect,
-  definitionHash,
-});
+export const connectionTool = object(
+  {
+    name: toolName,
+    title: string({ max: 200 }),
+    description: string({ max: 8000 }),
+    inputSchema: jsonValue,
+    effect: toolEffect,
+    definitionHash,
+  },
+  { readOnlyHint: boolean, destructiveHint: boolean },
+);
 export type ConnectionTool = Infer<typeof connectionTool>;
 
 export const settingValue = object({

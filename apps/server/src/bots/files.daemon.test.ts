@@ -7,6 +7,7 @@ import { DATABASE_FILENAME } from "../daemon/paths.js";
 import { startDaemon, type RunningDaemon } from "../daemon/serve.js";
 import { removeTempHomes, tempHome } from "../daemon/temp-home.test-util.js";
 import { openDatabase } from "../db/database.js";
+import { text } from "../db/rows.js";
 import type { ModelEvent, ModelRequest, Provider, ProviderAccount } from "../providers/index.js";
 import { botFolder } from "../permissions/paths.js";
 
@@ -110,11 +111,19 @@ describe("bot files through the daemon", () => {
     expect(after.conversations).toEqual([]);
     const db = openDatabase(join(dataDir, DATABASE_FILENAME));
     try {
-      expect(db.prepare("SELECT id FROM bots WHERE id = ?").get("bot-1")).toBeUndefined();
+      const stored = db.prepare("SELECT archived_at FROM bots WHERE id = ?").get("bot-1");
+      if (stored === undefined) throw new Error("the bots row was removed");
+      expect(text(stored, "archived_at")).not.toHaveLength(0);
       expect(db.prepare("SELECT id FROM conversations WHERE bot_id = ?").get("bot-1")).toBeUndefined();
     } finally {
       db.close();
     }
+    await expect(callMethod(daemon.socketPath, "bot.create", { id: "bot-1", name: "Bot" })).rejects.toMatchObject({
+      code: "conflict",
+    });
+    const listed = await callMethod(daemon.socketPath, "bot.list", {});
+    expect(listed.bots).toEqual([]);
+    expect(listed.conversations).toEqual([]);
     await expect(callMethod(daemon.socketPath, "bot.delete", { id: "bot-1", key: "k-del-2" })).rejects.toBeInstanceOf(DaemonError);
     try {
       await callMethod(daemon.socketPath, "bot.delete", { id: "bot-1", key: "k-del-3" });

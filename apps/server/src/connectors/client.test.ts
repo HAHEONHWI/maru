@@ -444,7 +444,6 @@ describe("calls and refresh", () => {
       title: "Bad",
       description: "nope",
       inputSchema: {},
-      effect: "write",
     };
     const beforeInvalid = lastSeq(db);
     await replaceCachedTools(db, secrets, "note-1", [invalid], T0);
@@ -789,7 +788,7 @@ function notifyScript(flag: string, pidDir: string): string {
 }
 
 function listedTool(tool: { name: string; title: string; description: string; inputSchema: unknown }): McpToolList {
-  return { name: tool.name, title: tool.title, description: tool.description, inputSchema: tool.inputSchema, effect: "write" };
+  return { name: tool.name, title: tool.title, description: tool.description, inputSchema: tool.inputSchema };
 }
 
 function spawnCount(log: string): number {

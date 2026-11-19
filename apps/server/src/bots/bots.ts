@@ -125,15 +125,10 @@ export function deletedWithKey(db: DatabaseSync, key: string, id: string): boole
   return deleteKeys.get(db)?.get(key) === id;
 }
 
-/**
- * Remove the bot row and its conversations. The caller removes the folder
- * first, so a database failure can be retried. A second call without the same
- * `key` is `not_found`. Foreign keys are on and nothing cascades, so child rows go first.
- */
 export function deleteBot(db: DatabaseSync, id: string, now: string, key?: string): void {
   if (key !== undefined && deletedWithKey(db, key, id)) return;
   withTransaction(db, () => {
-    const existing = db.prepare("SELECT id FROM bots WHERE id = ?").get(id);
+    const existing = db.prepare("SELECT id FROM bots WHERE id = ? AND archived_at IS NULL").get(id);
     if (existing === undefined) throw new MethodError("not_found", `no bot ${id}`);
     const conversations = db
       .prepare("SELECT id FROM conversations WHERE bot_id = ?")
@@ -159,7 +154,7 @@ export function deleteBot(db: DatabaseSync, id: string, now: string, key?: strin
       db.prepare("DELETE FROM conversations WHERE bot_id = ?").run(id);
     }
     db.prepare("DELETE FROM approvals WHERE bot_id = ?").run(id);
-    db.prepare("DELETE FROM bots WHERE id = ?").run(id);
+    db.prepare("UPDATE bots SET archived_at = ? WHERE id = ?").run(now, id);
     appendEvent(db, { type: "bot", ref: id, createdAt: now });
   });
   if (key !== undefined) remember(deleteKeys, db, key, id);

@@ -18,9 +18,11 @@ import { gateBot, noteBotChange } from "../approvals/gate.js";
 import { listApprovals, resolveApproval } from "../approvals/store.js";
 import { postConversation } from "../approvals/post.js";
 import { readConversationPage } from "../conversations/messages.js";
+import { reactToMessage } from "../conversations/reactions.js";
+import { markRead } from "../conversations/read.js";
 import { displayCode, type PairingCodes } from "../devices/pairing.js";
 import { listDevices, revokeDevice } from "../devices/devices.js";
-import { retryConversation, sendConversation, stopConversation, type ProviderSource } from "../loop/engine.js";
+import { editConversation, retryConversation, sendConversation, stopConversation, type ProviderSource } from "../loop/engine.js";
 import { noteAccountAdded, refreshModels } from "../models/refresh.js";
 import { listModelAccounts } from "../models/store.js";
 import { Cancelled, safeMessage, type FetchLike } from "../providers/index.js";
@@ -123,7 +125,10 @@ const HANDLERS: { readonly [M in MethodName]?: Handler<M> } = {
   "conversation.post": (services, caller, params) => postConversation(services, caller, params),
   "conversation.stop": (services, _caller, params) => stopConversation(services, params),
   "conversation.retry": (services, _caller, params) => retryConversation(services, params),
+  "conversation.edit": (services, _caller, params) => editConversation(services, params),
   "conversation.settings": ({ db, now }, _caller, params) => updateConversationSettings(db, params, now().toISOString()),
+  "conversation.markRead": ({ db }, _caller, params) => markRead(db, params),
+  "message.react": ({ db, now }, caller, params) => reactToMessage(db, caller, params, now().toISOString()),
   "approval.list": (services) => ({ approvals: listApprovals(services.db, services.hub, services.now().toISOString()) }),
   "approval.resolve": (services, caller, params) =>
     resolveApproval(
