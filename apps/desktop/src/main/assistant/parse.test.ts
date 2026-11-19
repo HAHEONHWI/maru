@@ -1021,6 +1021,21 @@ describe('parseSendInput', () => {
     ).toBeNull()
     expect(parseSendInput({ sessionKey: '', text: 'hi', files: [] })).toBeNull()
   })
+
+  it('accepts a group post and rejects a malformed one', () => {
+    const group = {
+      id: 'launch',
+      name: 'Launch',
+      coordinatorId: 'chief',
+      memberIds: ['chief', 'writer'],
+      members: [{ id: 'writer', name: 'Writer', displayName: 'Copy Desk' }],
+      userText: '@writer hi',
+    }
+    const base = { sessionKey: 'agent:chief:group-launch', text: 'hi', files: [] }
+    expect(parseSendInput({ ...base, group })).toEqual({ ...base, group })
+    expect(parseSendInput({ ...base, group: { ...group, members: [{ id: 'x' }] } })).toBeNull()
+    expect(parseSendInput({ ...base, group: { ...group, userText: 3 } })).toBeNull()
+  })
 })
 
 describe('reply and reaction protocol', () => {

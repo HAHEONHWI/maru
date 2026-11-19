@@ -2,6 +2,7 @@ import type { Bridge, BridgeStatus } from '@chaeyn/maru-openclaw-bridge/core'
 import { describe, expect, it } from 'vitest'
 import { MAX_ATTACHMENT_BYTES, type AssistantPush, type Message } from '../../shared/assistant'
 import { NOTIFICATION_DEFAULTS, type NotificationSettings } from '../../shared/notifications'
+import { readDirectGroupMarker } from '../../shared/groupRouting'
 import claudeCliHistory from './fixtures/claude-cli-history.json'
 import { NOTICE_GRACE_MS, NOTICE_SETTLE_MS, type ShownNotice } from './notices'
 import { parseHistory } from './parse'
@@ -476,6 +477,86 @@ describe('assistant service', () => {
       sessionKey: DESK,
       agentId: 'chief',
       state: 'running',
+    })
+  })
+
+  describe('group posts (spec 0018)', () => {
+    const GROUP_KEY = 'agent:chief:group-launch'
+    const group = {
+      id: 'launch',
+      name: 'Launch',
+      coordinatorId: 'chief',
+      memberIds: ['chief', 'research', 'writer'],
+      members: [
+        { id: 'chief', name: 'Chief', displayName: 'Chief' },
+        { id: 'research', name: 'Research', displayName: 'Scout' },
+        { id: 'writer', name: 'Writer', displayName: 'Writer' },
+      ],
+    }
+
+    it('sends a post that names bots to each bot’s main chat, in mention order', async () => {
+      const h = harness()
+      await h.connect()
+      const original = gateway['chat.send']
+      if (!original) throw new Error('chat.send fake missing')
+      gateway['chat.send'] = (params) => ({ runId: `run-${String(params.sessionKey)}` })
+      const userText = '@writer draft it, and @Scout check sources'
+
+      const result = await h.service.send({
+        sessionKey: GROUP_KEY,
+        text: `[Maru group: Launch]\n${userText}`,
+        files: [],
+        group: { ...group, userText },
+      })
+
+      gateway['chat.send'] = original
+      expect(result).toEqual({ ok: true, runId: 'run-agent:writer:main' })
+      const sends = h.sent('chat.send').map((r) => r.params)
+      expect(sends.map((p) => p.sessionKey)).toEqual(['agent:writer:main', 'agent:research:main'])
+      expect(sends.some((p) => p.sessionKey === GROUP_KEY)).toBe(false)
+      const marker = readDirectGroupMarker(String(sends[0]?.message))
+      expect(marker).toMatchObject({ slug: 'launch', userText })
+      // One post id across both sends; distinct idempotency keys per bot.
+      expect(readDirectGroupMarker(String(sends[1]?.message))?.postId).toBe(marker?.postId)
+      expect(sends[0]?.idempotencyKey).not.toBe(sends[1]?.idempotencyKey)
+      expect(new Set(h.of('run').map((push) => push.run.sessionKey))).toEqual(
+        new Set(['agent:writer:main', 'agent:research:main']),
+      )
+    })
+
+    it('sends an unaddressed post to the coordinator group session as before', async () => {
+      const h = harness()
+      await h.connect()
+
+      await h.service.send({
+        sessionKey: GROUP_KEY,
+        text: '[Maru group: Launch]\nplan the week, ask @nobody',
+        files: [],
+        group: { ...group, userText: 'plan the week, ask @nobody' },
+      })
+
+      expect(h.sent('chat.send').map((r) => r.params)).toEqual([
+        {
+          sessionKey: GROUP_KEY,
+          message: '[Maru group: Launch]\nplan the week, ask @nobody',
+          idempotencyKey: expect.any(String),
+        },
+      ])
+    })
+
+    it('names the bot whose send failed', async () => {
+      const h = harness()
+      await h.connect()
+      h.bridge().rejects.set('chat.send', new Error('busy'))
+
+      const result = await h.service.send({
+        sessionKey: GROUP_KEY,
+        text: 'x',
+        files: [],
+        group: { ...group, userText: 'Writer, outline please' },
+      })
+
+      expect(result).toEqual({ ok: false, error: 'writer: busy' })
     })
   })
 

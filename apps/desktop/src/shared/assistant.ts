@@ -292,6 +292,22 @@ export type SendInput = {
   queueMode?: ChatQueueMode
   /** Set on the first send of a new chat: the Gateway creates it with these overrides. */
   newSession?: SessionSettings
+  /**
+   * Set on a new post in a group thread (spec 0018). `text` is then the coordinator's
+   * version; a post that names members goes to their main chats with `userText` instead.
+   */
+  group?: GroupPost
+}
+
+/** A group post as the renderer knows it: Maru-local membership plus display names. */
+export type GroupPost = {
+  id: string
+  name: string
+  coordinatorId: string
+  memberIds: string[]
+  members: { id: string; name: string; displayName: string }[]
+  /** The user's words without the coordinator preamble. */
+  userText: string
 }
 
 export type ReactionSummary = { emoji: string; count: number }

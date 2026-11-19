@@ -8,6 +8,7 @@ import {
   isHistoricalMaruChat,
   mainSessionKey,
   type Agent,
+  type GroupPost,
   type AssistantApi,
   type AssistantIndex,
   type AssistantPush,
@@ -1058,14 +1059,28 @@ export function createAssistantStore(
       const linked = replyTo && isGatewayMessageId(replyTo.id) ? replyTo.id : undefined
       const outgoing = replyTo && !linked ? `${quoteMarkdown(replyTo)}${text}` : text
       // Optimistic UI shows the user's words; the Gateway gets the group preamble.
+      // Main sends a post that names members to those bots instead (spec 0018).
       let gatewayText = outgoing
+      let groupPost: GroupPost | undefined
       if (view.kind === 'group' && !target) {
         const group = getBotGroup(view.groupId)
         if (group) {
-          gatewayText = withGroupPreamble(group, state.index.agents, outgoing, (id, fallback) => {
+          const displayName = (id: string, fallback: string) => {
             const agent = state.index.agents.find((candidate) => candidate.id === id)
             return agentAppearanceStore.resolve(id, agent?.name ?? fallback).displayName
-          })
+          }
+          gatewayText = withGroupPreamble(group, state.index.agents, outgoing, displayName)
+          groupPost = {
+            id: group.id,
+            name: group.name,
+            coordinatorId: group.coordinatorId,
+            memberIds: group.memberIds,
+            members: group.memberIds.map((id) => {
+              const name = state.index.agents.find((agent) => agent.id === id)?.name ?? id
+              return { id, name, displayName: displayName(id, name) }
+            }),
+            userText: outgoing,
+          }
         }
       }
       const message: Message = {
@@ -1098,6 +1113,7 @@ export function createAssistantStore(
           ...(replaceId ? { replaceId } : {}),
           ...(options.queueMode ? { queueMode: options.queueMode } : {}),
           ...(startsChat && options.newSession ? { newSession: options.newSession } : {}),
+          ...(groupPost ? { group: groupPost } : {}),
         })
         delivery = result.ok ? { state: 'delivered' } : { state: 'failed', error: result.error }
       } catch (error) {

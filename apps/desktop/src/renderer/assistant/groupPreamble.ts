@@ -44,19 +44,7 @@ export function withGroupPreamble(
   return `${buildGroupPreamble(group, agents, displayName)}\n${userText}`
 }
 
-/** Strips the OpenClaw inter-session header so the group thread can show the body. */
-export function stripInterSessionHeader(text: string): string {
-  const trimmed = text.trim()
-  if (!trimmed.startsWith('[Inter-session message]')) return trimmed
-  const lines = trimmed.split('\n')
-  // Drop the marker line and the standard caution paragraph when present.
-  let start = 1
-  if (lines[1]?.includes('This content was routed by OpenClaw')) {
-    start = 2
-    while (start < lines.length && lines[start]?.trim() === '') start += 1
-  }
-  return lines.slice(start).join('\n').trim() || trimmed
-}
+export { stripInterSessionHeader } from '../../shared/groupRouting'
 
 /** Parses a sessions_send tool input for the target bot / session. */
 export function targetFromSessionsSendInput(input: string | null | undefined): string | null {
