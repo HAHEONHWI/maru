@@ -1,6 +1,7 @@
 /**
  * Phase 0 and 1 tables from spec 0027 §3.2.
- * Workers, routines, groups, pins, agents, and MCP servers land with their phases.
+ * Workers, routines, groups, pins, and agents land with their phases.
+ * Connectors replace mcp_servers (spec 0028).
  */
 
 export const MESSAGE_KINDS = [
@@ -59,7 +60,6 @@ export const PHASE_0_1_TABLES = [
 export const DEFERRED_TABLES = [
   "agents",
   "group_members",
-  "mcp_servers",
   "pins",
   "routine_runs",
   "routines",
@@ -306,6 +306,67 @@ ALTER TABLE turns ADD COLUMN routine_id TEXT;
 ALTER TABLE turns ADD COLUMN prompt TEXT;
 `;
 
+const CONNECTORS_SQL = `
+CREATE TABLE plugins (
+  id TEXT PRIMARY KEY CHECK (length(id) BETWEEN 1 AND 32 AND id NOT GLOB '*[^a-z0-9-]*'),
+  version TEXT NOT NULL,
+  title TEXT NOT NULL,
+  source TEXT NOT NULL CHECK (source IN ('catalog', 'folder')),
+  manifest_hash TEXT NOT NULL,
+  installed_at TEXT NOT NULL
+);
+
+CREATE TABLE connectors (
+  id TEXT PRIMARY KEY CHECK (length(id) BETWEEN 1 AND 32 AND id NOT GLOB '*[^a-z0-9-]*'),
+  title TEXT NOT NULL,
+  plugin_id TEXT REFERENCES plugins(id),
+  transport TEXT NOT NULL CHECK (transport IN ('http', 'stdio')),
+  url TEXT,
+  command TEXT,
+  args TEXT CHECK (args IS NULL OR json_valid(args)),
+  cwd TEXT,
+  auth TEXT NOT NULL CHECK (auth IN ('oauth', 'key', 'none', 'local')),
+  key_fields TEXT NOT NULL DEFAULT '[]' CHECK (json_valid(key_fields)),
+  guidelines TEXT NOT NULL DEFAULT '',
+  tool_rules TEXT NOT NULL DEFAULT '[]' CHECK (json_valid(tool_rules)),
+  trust_read_only INTEGER NOT NULL DEFAULT 0 CHECK (trust_read_only IN (0, 1)),
+  default_connection_id TEXT,
+  enabled INTEGER NOT NULL DEFAULT 1 CHECK (enabled IN (0, 1)),
+  CHECK (
+    (transport = 'http' AND url IS NOT NULL AND command IS NULL AND args IS NULL)
+    OR (transport = 'stdio' AND command IS NOT NULL AND args IS NOT NULL AND url IS NULL)
+  ),
+  FOREIGN KEY (id, default_connection_id) REFERENCES connections (connector_id, id)
+);
+
+CREATE TABLE connections (
+  id TEXT PRIMARY KEY,
+  connector_id TEXT NOT NULL REFERENCES connectors(id) ON DELETE CASCADE,
+  label TEXT NOT NULL CHECK (length(label) BETWEEN 1 AND 32 AND label NOT GLOB '*[^a-z0-9-]*'),
+  state TEXT NOT NULL CHECK (state IN ('loading', 'connected', 'needs_auth', 'needs_permission', 'error', 'disabled')),
+  detail TEXT,
+  issuer TEXT,
+  client_id TEXT,
+  granted_scopes TEXT NOT NULL DEFAULT '[]' CHECK (json_valid(granted_scopes)),
+  settings TEXT NOT NULL DEFAULT '[]' CHECK (json_valid(settings)),
+  notes TEXT NOT NULL DEFAULT '',
+  tools TEXT NOT NULL DEFAULT '[]' CHECK (json_valid(tools)),
+  tools_fetched_at TEXT,
+  last_error TEXT,
+  created_at TEXT NOT NULL,
+  UNIQUE (connector_id, label),
+  UNIQUE (connector_id, id)
+);
+
+CREATE INDEX connections_connector_created ON connections (connector_id, created_at, id);
+
+CREATE TRIGGER connectors_clear_default
+BEFORE DELETE ON connectors
+BEGIN
+  UPDATE connectors SET default_connection_id = NULL WHERE id = OLD.id;
+END;
+`;
+
 export const MIGRATIONS: readonly Migration[] = [
   {
     version: 1,
@@ -321,6 +382,11 @@ export const MIGRATIONS: readonly Migration[] = [
     version: 3,
     name: "turn_runtime",
     sql: TURN_RUNTIME_SQL,
+  },
+  {
+    version: 4,
+    name: "connectors",
+    sql: CONNECTORS_SQL,
   },
 ];
 

@@ -3,6 +3,8 @@ import {
   approval,
   base64url,
   bot,
+  connection,
+  connector,
   conversation,
   count,
   device,
@@ -14,15 +16,17 @@ import {
   NOTICE_KINDS,
   seq,
   settings,
+  slug,
   text,
   turn,
 } from "./model.js";
 import { boolean, integer, nullable, object, oneOf, tagged, type Infer, type Schema } from "./schema.js";
 
 /**
- * Every event phases 0 and 1 of spec 0027 use, with its `data`.
- * `challenge` and `message.delta` are never stored: their frame carries the
- * latest stored `seq` instead of a new one, and resume does not replay them.
+ * Every event phases 0 and 1 of spec 0027 use, plus connector events of spec
+ * 0028, with its `data`. `challenge` and `message.delta` are never stored:
+ * their frame carries the latest stored `seq` instead of a new one, and resume
+ * does not replay them.
  */
 export const EVENTS = {
   challenge: object({ nonce: base64url, protocol: integer({ min: 1 }) }),
@@ -52,6 +56,14 @@ export const EVENTS = {
     seq,
     title: label,
     text,
+  }),
+  connector: tagged("change", {
+    upsert: object({ connector }),
+    delete: object({ id: slug }),
+  }),
+  connection: tagged("change", {
+    upsert: object({ connection }),
+    delete: object({ id }),
   }),
 } as const satisfies Record<string, Schema<unknown>>;
 

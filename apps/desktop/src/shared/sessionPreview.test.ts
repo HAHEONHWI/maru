@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { Message } from './assistant'
+import { withDirectGroupPreamble } from './groupRouting'
 import {
   NOTHING_NEW_PREVIEW,
   sanitizeSessionPreviewText,
@@ -94,6 +95,40 @@ describe('sessionPreviewFromMessages', () => {
 
   it('does not treat a real user turn as Nothing new when there is no reply yet', () => {
     expect(sessionPreviewFromMessages([message('u', 'user', 'hello', at(1))])).toBe('')
+  })
+})
+
+const groupPost = (typed: string) =>
+  [
+    '[Maru group: Desk]',
+    'You are the coordinator for this group chat.',
+    'Members (coordinator first):',
+    '- chief (Chief) [coordinator]',
+    'User message:',
+    typed,
+  ].join('\n')
+
+const directPost = (typed: string) =>
+  withDirectGroupPreamble(
+    { id: 'desk', name: 'Desk' },
+    [{ id: 'chief', name: 'Chief', displayName: 'Chief' }],
+    'p1',
+    typed,
+  )
+
+describe('group post previews', () => {
+  it('shows only the typed text of a group post and a direct post', () => {
+    const typed = 'Plan the launch.\nThen the budget.'
+    for (const raw of [groupPost(typed), directPost(typed)]) {
+      expect(sanitizeSessionPreviewText(raw)).toBe(typed)
+      expect(sessionPreviewFromMessages([message('a', 'assistant', raw, at(1))])).toBe(typed)
+    }
+  })
+
+  it('leaves a message that only mentions a group marker', () => {
+    expect(sanitizeSessionPreviewText('See [Maru group: Desk] in the notes.')).toBe(
+      'See [Maru group: Desk] in the notes.',
+    )
   })
 })
 

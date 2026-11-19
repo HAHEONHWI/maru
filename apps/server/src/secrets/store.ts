@@ -32,7 +32,7 @@ const SECRET_FIELDS = new Set([
   "credential",
 ]);
 
-const ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/;
+const ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._:/-]{0,138}$/;
 const MAX_VALUE_CHARS = 8192;
 const MAX_ENTRIES = 256;
 
@@ -511,7 +511,7 @@ function derive(passphrase: string, salt: Buffer, iterations: number): Promise<B
 
 function assertId(id: string): void {
   if (!ID_PATTERN.test(id)) {
-    throw new DaemonError("invalid-secret", "a secret id must be 1 to 128 letters, digits, or . _ : -");
+    throw new DaemonError("invalid-secret", "a secret id must be 1 to 139 letters, digits, or . _ : - /");
   }
 }
 

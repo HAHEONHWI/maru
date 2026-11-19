@@ -109,13 +109,24 @@ export function routeGroupPost(
   }
 }
 
-const GROUP_PREAMBLE_RE = /^\[Maru group:\s*([^\]]+)\]$/
+const GROUP_PREAMBLE_RE = /^\[Maru group:\s*.+\]$/
 const DIRECT_MARKER_RE = /^\[Maru group direct: group-(\S+) post=(\S+)\]$/
 const DIRECT_GROUP_NAME_RE = /^The user addressed you by name in the group chat "([^"]+)"\./
 const USER_MESSAGE_LINE = 'User message:'
 
 function normalizeNewlines(text: string): string {
   return text.includes('\r\n') ? text.replace(/\r\n/g, '\n') : text
+}
+
+function firstLine(text: string): string {
+  const newline = text.indexOf('\n')
+  return (newline < 0 ? text : text.slice(0, newline)).trim()
+}
+
+function textAfterUserMessageLine(text: string): string {
+  const lines = text.split('\n')
+  const body = lines.indexOf(USER_MESSAGE_LINE)
+  return body < 0 ? '' : lines.slice(body + 1).join('\n')
 }
 
 /**
@@ -144,14 +155,18 @@ export function readDirectGroupMarker(
   text: string,
 ): { slug: string; postId: string; userText: string } | null {
   const normalized = normalizeNewlines(text)
-  const newline = normalized.indexOf('\n')
-  const first = (newline < 0 ? normalized : normalized.slice(0, newline)).trim()
-  const match = DIRECT_MARKER_RE.exec(first)
+  const match = DIRECT_MARKER_RE.exec(firstLine(normalized))
   if (!match?.[1] || !match[2]) return null
-  const lines = normalized.split('\n')
-  const body = lines.indexOf(USER_MESSAGE_LINE)
-  const userText = body < 0 ? '' : lines.slice(body + 1).join('\n')
-  return { slug: match[1], postId: match[2], userText }
+  return { slug: match[1], postId: match[2], userText: textAfterUserMessageLine(normalized) }
+}
+
+/** The words the user typed in a group or direct-group post. Other text is unchanged. */
+export function stripGroupPostPreamble(text: string): string {
+  const normalized = normalizeNewlines(text)
+  const direct = readDirectGroupMarker(normalized)
+  if (direct) return direct.userText
+  if (!GROUP_PREAMBLE_RE.test(firstLine(normalized))) return text
+  return textAfterUserMessageLine(normalized)
 }
 
 /** Reads the display name embedded in line 2 of {@link withDirectGroupPreamble}, if present. */

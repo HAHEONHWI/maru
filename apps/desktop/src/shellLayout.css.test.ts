@@ -75,6 +75,20 @@ describe('shell layout CSS contracts', () => {
     expect(squashed).not.toMatch(/\.message\[data-active\]\s*\{[^}]*outline:/)
   })
 
+  it('paints no outline on a streaming reply and keeps bubble padding', () => {
+    const breathe = blockBody(panelCss, '@keyframes breathe')
+    expect(breathe).not.toMatch(/box-shadow|outline|border/)
+
+    for (const selector of [".bubble[data-streaming='true']", '.bubble[data-streaming]']) {
+      expect(blockBody(panelCss, selector)).not.toMatch(/box-shadow|outline|border/)
+    }
+
+    const assistant = blockBody(panelCss, ".message[data-role='assistant'] .bubble")
+    expect(hasDecl(assistant, 'padding', 'var(--space-1) 0')).toBe(true)
+    const user = blockBody(panelCss, ".message[data-role='user'] .bubble")
+    expect(hasDecl(user, 'padding', 'var(--space-2) var(--space-4)')).toBe(true)
+  })
+
   it('shows a subtle pane focus ring only when the workspace has two or more panes', () => {
     const squashed = squash(workspaceCss)
 

@@ -1,0 +1,606 @@
+import { spawn, type ChildProcess } from "node:child_process";
+import { readFileSync, realpathSync } from "node:fs";
+import { chmod, mkdir, readFile, readdir, stat, writeFile } from "node:fs/promises";
+import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
+import type { DatabaseSync } from "node:sqlite";
+import { readBot } from "../bots/bots.js";
+import { DIRECTORY_MODE, FILE_MODE } from "../daemon/paths.js";
+import { errorCode } from "../daemon/errors.js";
+import { textOrNull } from "../db/rows.js";
+import { setToolRunner, type StoredToolCall, type ToolOutcome } from "../loop/engine.js";
+import { classifyCommand, commandReferencesFile } from "../permissions/command.js";
+import { decide, type DecideRequest, type Decision } from "../permissions/decide.js";
+import { readResolvedMode } from "../permissions/mode.js";
+import { botFolder, contained } from "../permissions/paths.js";
+import { SECRETS_FILENAME } from "../secrets/store.js";
+import { redactStoredText } from "./redact.js";
+
+const TEXT_LIMIT = 40_000;
+const SUMMARY_LIMIT = 200;
+const DIRECTORY_CAP = 200;
+const READ_LIMIT = 2_000;
+const SEARCH_CAP = 50;
+const SHELL_BYTE_CAP = TEXT_LIMIT * 4;
+const TRUNCATED = "\n[truncated]";
+
+export interface ToolEnvironment {
+  readonly db: DatabaseSync;
+  readonly dataDir: string;
+}
+
+type Action =
+  | { readonly kind: "read"; readonly path: string; readonly offset: number; readonly limit: number }
+  | { readonly kind: "write"; readonly path: string; readonly content: string }
+  | { readonly kind: "edit"; readonly path: string; readonly old: string; readonly replacement: string }
+  | { readonly kind: "search"; readonly path: string; readonly query: string }
+  | { readonly kind: "shell"; readonly command: string };
+
+export function installToolRunner(
+  env: ToolEnvironment,
+): (call: StoredToolCall) => Promise<ToolOutcome> {
+  return setToolRunner((call) => runTool(env, call));
+}
+
+export async function runTool(env: ToolEnvironment, call: StoredToolCall): Promise<ToolOutcome> {
+  if (isAborted(call.signal)) return stopped();
+  try {
+    return await runCall(env, call);
+  } catch (error) {
+    if (isAborted(call.signal)) return stopped();
+    const message = error instanceof Error && error.message.trim().length > 0 ? error.message : "The tool failed.";
+    return outcome("failed", message, message);
+  }
+}
+
+async function runCall(env: ToolEnvironment, call: StoredToolCall): Promise<ToolOutcome> {
+  const stored = storedOutcome(env.db, call.messageId);
+  if (stored === "missing") return outcome("failed", "The step is not stored.", "The step is not stored.");
+  if (stored !== "run") return stored;
+
+  const args = parseArguments(call.arguments);
+  if (args === null) return outcome("failed", "The arguments are not valid.", "The arguments are not valid.");
+  const parsed = parseAction(call.name, args);
+  if (!parsed.ok) return outcome("failed", parsed.message, parsed.message);
+
+  const bot = readBot(env.db, call.botId);
+  if (bot === null) return outcome("failed", "The bot is not stored.", "The bot is not stored.");
+  const folder = botFolder(env.dataDir, call.botId);
+  if (parsed.action.kind === "write" || parsed.action.kind === "shell") await ensureBotFolder(folder);
+
+  const mode = readResolvedMode(env.db, call.conversationId);
+  const request = requestFor(parsed.action, folder);
+  const decision = decide(mode, request, { allowlist: bot.allowlist, orchestrator: bot.orchestrator });
+  const refused = refusal(decision);
+  if (refused !== null) return refused;
+
+  const secrets = resolve(env.dataDir, SECRETS_FILENAME);
+  if (touchesSecrets(secrets, folder, parsed.action)) {
+    return outcome("denied", "Not allowed", "This call is not allowed.");
+  }
+  return perform(folder, secrets, parsed.action, call.signal);
+}
+
+function storedOutcome(db: DatabaseSync, messageId: string): ToolOutcome | "missing" | "run" {
+  const row = db.prepare("SELECT data FROM messages WHERE id = ?").get(messageId);
+  if (row === undefined) return "missing";
+  const raw = textOrNull(row, "data");
+  if (raw === null) return "run";
+  let value: unknown;
+  try {
+    value = JSON.parse(raw) as unknown;
+  } catch {
+    return "missing";
+  }
+  if (typeof value !== "object" || value === null || Array.isArray(value)) return "missing";
+  const data = value as Record<string, unknown>;
+  const result = data["result"];
+  if (typeof result !== "string") return "run";
+  const status = data["status"];
+  const outcomeStatus = status === "done" || status === "failed" || status === "denied" ? status : "failed";
+  const summary = typeof data["summary"] === "string" ? data["summary"] : result;
+  return outcome(outcomeStatus, summary, result);
+}
+
+function parseArguments(raw: string): Record<string, unknown> | null {
+  let value: unknown;
+  try {
+    value = JSON.parse(raw) as unknown;
+  } catch {
+    return null;
+  }
+  if (typeof value !== "object" || value === null || Array.isArray(value)) return null;
+  return value as Record<string, unknown>;
+}
+
+function parseAction(name: string, args: Record<string, unknown>): { ok: true; action: Action } | { ok: false; message: string } {
+  switch (name) {
+    case "read": {
+      const path = stringField(args, "path", false);
+      const offset = countField(args, "offset", 0);
+      const limit = countField(args, "limit", READ_LIMIT);
+      if (path === null || offset === null || limit === null) return invalid();
+      return { ok: true, action: { kind: "read", path, offset, limit } };
+    }
+    case "write": {
+      const path = stringField(args, "path", false);
+      const content = stringField(args, "content", true);
+      if (path === null || content === null) return invalid();
+      return { ok: true, action: { kind: "write", path, content } };
+    }
+    case "edit": {
+      const path = stringField(args, "path", false);
+      const old = args["old"];
+      const replacement = args["new"];
+      if (path === null || typeof old !== "string" || typeof replacement !== "string") return invalid();
+      if (old.length === 0) return { ok: false, message: "The old text is empty." };
+      return { ok: true, action: { kind: "edit", path, old, replacement } };
+    }
+    case "search": {
+      const query = args["query"];
+      const path = optionalPath(args);
+      if (typeof query !== "string" || path === null) return invalid();
+      if (query.length === 0) return { ok: false, message: "The query is empty." };
+      return { ok: true, action: { kind: "search", query, path } };
+    }
+    case "shell": {
+      const command = stringField(args, "command", false);
+      if (command === null) return invalid();
+      return { ok: true, action: { kind: "shell", command } };
+    }
+    default:
+      return { ok: false, message: "Unknown tool." };
+  }
+}
+
+function invalid(): { ok: false; message: string } {
+  return { ok: false, message: "The arguments are not valid." };
+}
+
+function stringField(args: Record<string, unknown>, key: string, allowEmpty: boolean): string | null {
+  const value = args[key];
+  if (typeof value !== "string") return null;
+  if (!allowEmpty && value.length === 0) return null;
+  return value;
+}
+
+function optionalPath(args: Record<string, unknown>): string | null {
+  const value = args["path"];
+  if (value === undefined) return ".";
+  if (typeof value !== "string" || value.length === 0) return null;
+  return value;
+}
+
+function countField(args: Record<string, unknown>, key: string, fallback: number): number | null {
+  const value = args[key];
+  if (value === undefined) return fallback;
+  if (typeof value !== "number" || !Number.isSafeInteger(value) || value < 0) return null;
+  return value;
+}
+
+function requestFor(action: Action, folder: string): DecideRequest {
+  switch (action.kind) {
+    case "read":
+    case "search":
+      return {
+        tool: action.kind,
+        effect: "read",
+        contained: true,
+        command: null,
+        alwaysAsk: false,
+        settingsChange: false,
+        review: null,
+      };
+    case "write":
+    case "edit":
+      return {
+        tool: action.kind,
+        effect: "write",
+        contained: contained(resolve(folder, action.path), [folder]),
+        command: null,
+        alwaysAsk: false,
+        settingsChange: false,
+        review: null,
+      };
+    case "shell": {
+      const classified = classifyCommand(action.command, folder, folder);
+      return {
+        tool: "shell",
+        effect: classified.effect,
+        contained: false,
+        command: action.command,
+        alwaysAsk: classified.alwaysAsk,
+        settingsChange: false,
+        review: null,
+      };
+    }
+    default:
+      return unreachable(action);
+  }
+}
+
+function refusal(decision: Decision): ToolOutcome | null {
+  switch (decision) {
+    case "allow":
+      return null;
+    case "ask":
+      // Task 1.5 waits for approval instead of returning denied.
+      return outcome("denied", "Needs approval", "This call needs approval before it can run.");
+    case "deny":
+      return outcome("denied", "Not allowed", "This call is not allowed.");
+    default:
+      return unreachable(decision);
+  }
+}
+
+function touchesSecrets(secrets: string, folder: string, action: Action): boolean {
+  switch (action.kind) {
+    case "read":
+    case "write":
+    case "edit":
+    case "search":
+      return isSecretsTarget(secrets, resolve(folder, action.path));
+    case "shell":
+      return commandReferencesFile(action.command, folder, secrets);
+    default:
+      return unreachable(action);
+  }
+}
+
+function isSecretsTarget(secrets: string, candidate: string): boolean {
+  const resolved = resolve(candidate);
+  if (resolved === secrets) return true;
+  let realSecrets: string;
+  try {
+    realSecrets = realpathSync(secrets);
+  } catch {
+    return false;
+  }
+  if (resolved === realSecrets) return true;
+  try {
+    return realpathSync(resolved) === realSecrets;
+  } catch {
+    return false;
+  }
+}
+
+async function perform(folder: string, secrets: string, action: Action, signal: AbortSignal): Promise<ToolOutcome> {
+  switch (action.kind) {
+    case "read":
+      return readTool(resolve(folder, action.path), action.offset, action.limit, signal);
+    case "write":
+      return writeTool(resolve(folder, action.path), action.content, action.path, [folder], signal);
+    case "edit":
+      return editTool(resolve(folder, action.path), action.old, action.replacement, action.path, signal);
+    case "search":
+      return searchTool(folder, resolve(folder, action.path), action.query, secrets, signal);
+    case "shell":
+      return runShell(action.command, folder, signal);
+    default:
+      return unreachable(action);
+  }
+}
+
+async function readTool(target: string, offset: number, limit: number, signal: AbortSignal): Promise<ToolOutcome> {
+  if (isAborted(signal)) return stopped();
+  let info;
+  try {
+    info = await stat(target);
+  } catch (error) {
+    if (errorCode(error) === "ENOENT") return outcome("failed", "No such file", "No such file");
+    throw error;
+  }
+  if (info.isDirectory()) {
+    const names = (await readdir(target)).sort((left, right) => left.localeCompare(right));
+    const text = names.slice(0, DIRECTORY_CAP).join("\n");
+    return outcome("done", text, text);
+  }
+  if (isAborted(signal)) return stopped();
+  const buffer = await readFile(target);
+  if (buffer.includes(0)) return outcome("failed", "Not a text file", "Not a text file");
+  const text = textLines(buffer.toString("utf8")).slice(offset, offset + limit).join("\n");
+  return outcome("done", text, text);
+}
+
+async function writeTool(
+  target: string,
+  content: string,
+  display: string,
+  roots: readonly string[],
+  signal: AbortSignal,
+): Promise<ToolOutcome> {
+  if (isAborted(signal)) return stopped();
+  const parent = dirname(target);
+  try {
+    const info = await stat(parent);
+    if (!info.isDirectory()) return outcome("failed", "Not a directory", "Not a directory");
+  } catch (error) {
+    if (errorCode(error) !== "ENOENT") throw error;
+    if (!contained(parent, roots)) {
+      return outcome(
+        "failed",
+        "Cannot create a directory outside the working folder.",
+        "Cannot create a directory outside the working folder.",
+      );
+    }
+    if (isAborted(signal)) return stopped();
+    await mkdir(parent, { recursive: true, mode: DIRECTORY_MODE });
+  }
+  if (isAborted(signal)) return stopped();
+  await writeFile(target, content, { encoding: "utf8", mode: FILE_MODE });
+  const summary = `Wrote ${display}`;
+  return outcome("done", summary, summary);
+}
+
+async function editTool(
+  target: string,
+  old: string,
+  replacement: string,
+  display: string,
+  signal: AbortSignal,
+): Promise<ToolOutcome> {
+  if (isAborted(signal)) return stopped();
+  let buffer: Buffer;
+  try {
+    buffer = await readFile(target);
+  } catch (error) {
+    if (errorCode(error) === "ENOENT") return outcome("failed", "No such file", "No such file");
+    throw error;
+  }
+  if (buffer.includes(0)) return outcome("failed", "Not a text file", "Not a text file");
+  const content = buffer.toString("utf8");
+  const start = content.indexOf(old);
+  if (start < 0) return outcome("failed", "No match", "No match");
+  if (content.indexOf(old, start + old.length) !== -1) {
+    return outcome("failed", "More than one match", "More than one match");
+  }
+  if (isAborted(signal)) return stopped();
+  const next = `${content.slice(0, start)}${replacement}${content.slice(start + old.length)}`;
+  await writeFile(target, next, { encoding: "utf8", mode: FILE_MODE });
+  const summary = `Edited ${display}`;
+  return outcome("done", summary, summary);
+}
+
+async function searchTool(
+  work: string,
+  target: string,
+  query: string,
+  secrets: string,
+  signal: AbortSignal,
+): Promise<ToolOutcome> {
+  if (isAborted(signal)) return stopped();
+  let info;
+  try {
+    info = await stat(target);
+  } catch (error) {
+    if (errorCode(error) === "ENOENT") return outcome("failed", "No such file", "No such file");
+    throw error;
+  }
+  const matches: string[] = [];
+  if (info.isDirectory()) {
+    await walk(work, target, query, secrets, signal, matches);
+  } else {
+    const text = await readSearchText(target);
+    if (text === null) return outcome("failed", "Not a text file", "Not a text file");
+    appendTextMatches(work, target, text, query, matches);
+  }
+  if (isAborted(signal)) return stopped();
+  if (matches.length === 0) return outcome("done", "No matches", "No matches");
+  const text = matches.slice(0, SEARCH_CAP).join("\n");
+  return outcome("done", text, text);
+}
+
+async function walk(
+  work: string,
+  dir: string,
+  query: string,
+  secrets: string,
+  signal: AbortSignal,
+  matches: string[],
+): Promise<void> {
+  const entries = await readdir(dir, { withFileTypes: true });
+  entries.sort((left, right) => left.name.localeCompare(right.name));
+  for (const entry of entries) {
+    if (isAborted(signal) || matches.length >= SEARCH_CAP) return;
+    if (entry.name === "node_modules" || entry.name === ".git" || entry.name === SECRETS_FILENAME) continue;
+    if (entry.isSymbolicLink()) continue;
+    const full = join(dir, entry.name);
+    if (entry.isDirectory()) {
+      await walk(work, full, query, secrets, signal, matches);
+      continue;
+    }
+    if (!entry.isFile()) continue;
+    if (isSecretsTarget(secrets, full)) continue;
+    const text = await readSearchText(full);
+    if (text === null) continue;
+    appendTextMatches(work, full, text, query, matches);
+  }
+}
+
+async function readSearchText(file: string): Promise<string | null> {
+  const buffer = await readFile(file);
+  if (buffer.includes(0)) return null;
+  return buffer.toString("utf8");
+}
+
+function appendTextMatches(work: string, file: string, text: string, query: string, matches: string[]): void {
+  const display = displayPath(work, file);
+  const lines = textLines(text);
+  for (let index = 0; index < lines.length; index += 1) {
+    if (matches.length >= SEARCH_CAP) return;
+    const line = lines[index];
+    if (line === undefined || !line.includes(query)) continue;
+    matches.push(`${display}:${String(index + 1)}: ${line}`);
+  }
+}
+
+function displayPath(work: string, file: string): string {
+  const rel = relative(work, file);
+  if (rel.length === 0) return ".";
+  if (rel === ".." || rel.startsWith(`..${sep}`) || isAbsolute(rel)) return file;
+  return rel;
+}
+
+function runShell(command: string, cwd: string, signal: AbortSignal): Promise<ToolOutcome> {
+  if (isAborted(signal)) return Promise.resolve(stopped());
+  return new Promise((resolvePromise) => {
+    let child: ChildProcess;
+    try {
+      child = spawn("/bin/sh", ["-c", command], {
+        cwd,
+        detached: true,
+        stdio: ["ignore", "pipe", "pipe"],
+      });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "Failed to start the command.";
+      resolvePromise(outcome("failed", message, message));
+      return;
+    }
+    const chunks: Buffer[] = [];
+    let bytes = 0;
+    const capture = (chunk: Buffer | string): void => {
+      if (bytes >= SHELL_BYTE_CAP) return;
+      const buffer = typeof chunk === "string" ? Buffer.from(chunk) : chunk;
+      const slice = buffer.subarray(0, SHELL_BYTE_CAP - bytes);
+      chunks.push(slice);
+      bytes += slice.length;
+    };
+    child.stdout?.on("data", capture);
+    child.stderr?.on("data", capture);
+    let settled = false;
+    let stopTimer: ReturnType<typeof setTimeout> | undefined;
+    const finish = (result: ToolOutcome): void => {
+      if (settled) return;
+      settled = true;
+      if (stopTimer !== undefined) clearTimeout(stopTimer);
+      signal.removeEventListener("abort", onAbort);
+      resolvePromise(result);
+    };
+    const onAbort = (): void => {
+      const pid = child.pid;
+      const children = descendantPids(pid);
+      for (const childPid of children) signalPid(childPid);
+      // The shell reaps a killed child. Killing the group in the same turn leaves that child unreaped.
+      if (children.length === 0) {
+        killGroup(pid);
+        return;
+      }
+      stopTimer = setTimeout(() => {
+        killGroup(pid);
+      }, 50);
+      stopTimer.unref();
+    };
+    if (isAborted(signal)) onAbort();
+    else signal.addEventListener("abort", onAbort);
+    child.once("error", (error: Error) => {
+      finish(outcome("failed", error.message, error.message));
+    });
+    child.once("close", (code) => {
+      if (isAborted(signal)) {
+        finish(stopped());
+        return;
+      }
+      const output = Buffer.concat(chunks).toString("utf8").slice(0, TEXT_LIMIT);
+      if (code === 0) {
+        finish(outcome("done", output, output));
+        return;
+      }
+      const exit = code === null ? "unknown" : String(code);
+      const text = output.length > 0 ? `Exit code ${exit}\n${output}` : `Exit code ${exit}`;
+      finish(outcome("failed", text, text));
+    });
+  });
+}
+
+function descendantPids(pid: number | undefined): number[] {
+  if (pid === undefined || pid <= 0) return [];
+  const found: number[] = [];
+  const pending = [pid];
+  const seen = new Set<number>([pid]);
+  while (pending.length > 0) {
+    const current = pending.pop();
+    if (current === undefined) continue;
+    const raw = childList(current);
+    if (raw === null) continue;
+    for (const part of raw.trim().split(/\s+/u)) {
+      if (part.length === 0) continue;
+      const childPid = Number(part);
+      if (!Number.isInteger(childPid) || childPid <= 0 || seen.has(childPid)) continue;
+      seen.add(childPid);
+      found.push(childPid);
+      pending.push(childPid);
+    }
+  }
+  return found;
+}
+
+function childList(pid: number): string | null {
+  try {
+    return readFileSync(`/proc/${String(pid)}/task/${String(pid)}/children`, "utf8");
+  } catch {
+    return null;
+  }
+}
+
+function signalPid(pid: number): void {
+  try {
+    process.kill(pid, "SIGKILL");
+  } catch {
+    // already exited
+  }
+}
+
+function killGroup(pid: number | undefined): void {
+  if (pid === undefined || pid <= 0) return;
+  try {
+    process.kill(-pid, "SIGKILL");
+  } catch {
+    try {
+      process.kill(pid, "SIGKILL");
+    } catch {
+      // already exited
+    }
+  }
+}
+
+async function ensureBotFolder(folder: string): Promise<void> {
+  await mkdir(folder, { recursive: true, mode: DIRECTORY_MODE });
+  await chmod(folder, DIRECTORY_MODE);
+}
+
+function textLines(content: string): string[] {
+  if (content.length === 0) return [];
+  const normalized = content.endsWith("\n") ? content.slice(0, -1) : content;
+  return normalized.split("\n").map((line) => (line.endsWith("\r") ? line.slice(0, -1) : line));
+}
+
+function outcome(status: ToolOutcome["status"], summary: string, text: string): ToolOutcome {
+  return {
+    status,
+    summary: capSummary(redactStoredText(summary)),
+    text: capText(redactStoredText(text)),
+  };
+}
+
+function stopped(): ToolOutcome {
+  return outcome("failed", "Stopped.", "Stopped.");
+}
+
+function capSummary(summary: string): string {
+  const newline = summary.indexOf("\n");
+  const line = newline === -1 ? summary : summary.slice(0, newline);
+  return line.length <= SUMMARY_LIMIT ? line : line.slice(0, SUMMARY_LIMIT);
+}
+
+function capText(text: string): string {
+  if (text.length <= TEXT_LIMIT) return text;
+  return `${text.slice(0, TEXT_LIMIT)}${TRUNCATED}`;
+}
+
+/** A direct `.aborted` read stays narrowed after the first check. */
+function isAborted(signal: AbortSignal): boolean {
+  return signal.aborted;
+}
+
+function unreachable(value: never): never {
+  throw new Error(`unhandled tool case ${String(value)}`);
+}

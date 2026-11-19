@@ -1,6 +1,18 @@
 import type { EventData, EventName } from "../events.js";
 import type { MethodName, Params, Result } from "../methods.js";
-import type { Account, Approval, Bot, Conversation, Device, Message, ModelList, Settings, Turn } from "../model.js";
+import type {
+  Account,
+  Approval,
+  Bot,
+  Connection,
+  Connector,
+  Conversation,
+  Device,
+  Message,
+  ModelList,
+  Settings,
+  Turn,
+} from "../model.js";
 
 const at = "2026-01-02T03:04:05.000Z";
 
@@ -133,6 +145,67 @@ export const sampleDevice: Device = {
   revoked: false,
 };
 
+const hash = "a".repeat(64);
+
+export const sampleConnection: Connection = {
+  id: "notes-work",
+  connector: "notes",
+  label: "work",
+  state: "needs_auth",
+  detail: null,
+  issuer: null,
+  clientId: null,
+  scopes: [],
+  settings: [{ field: "workspace", value: "example" }],
+  notes: "work notes",
+  tools: [
+    {
+      name: "search",
+      title: "Search",
+      description: "Find a page",
+      inputSchema: [],
+      effect: "read",
+      definitionHash: hash,
+    },
+  ],
+  toolsFetchedAt: null,
+  lastError: null,
+  createdAt: at,
+};
+
+export const sampleConnector: Connector = {
+  id: "notes",
+  title: "Notes",
+  plugin: null,
+  target: { transport: "http", url: "https://example.com/mcp" },
+  auth: "key",
+  keyFields: [{ id: "token", label: "Token", where: "header", name: "Authorization", secret: true }],
+  guidelines: "Search before creating a page.",
+  toolRules: [
+    { name: "search", effect: "read" },
+    { name: "send_comment", effect: "send", hidden: false, draft: { to: "page_id", body: "text" } },
+  ],
+  trustReadOnly: false,
+  defaultConnection: "notes-work",
+  enabled: true,
+  connections: [sampleConnection],
+};
+
+const sampleStdioConnector: Connector = {
+  id: "local-notes",
+  title: "Local notes",
+  plugin: null,
+  target: { transport: "stdio", command: "notes-mcp", args: ["--stdio"], cwd: null },
+  auth: "local",
+  keyFields: [],
+  guidelines: "",
+  toolRules: [],
+  trustReadOnly: false,
+  defaultConnection: null,
+  enabled: true,
+  connections: [],
+};
+
 type MethodSamples = {
   readonly [M in MethodName]: { readonly params: readonly Params<M>[]; readonly result: readonly Result<M>[] };
 };
@@ -255,6 +328,63 @@ export const METHOD_SAMPLES: MethodSamples = {
     result: [{ code: "ABC-123", expiresAt: at }],
   },
   "device.revoke": { params: [{ id: "dev-1", key: "k-19" }], result: [{}] },
+  "connector.list": { params: [{}], result: [{ connectors: [sampleConnector, sampleStdioConnector] }] },
+  "connector.add": {
+    params: [
+      {
+        id: "notes",
+        title: "Notes",
+        target: { transport: "http", url: "https://example.com/mcp" },
+        auth: "key",
+        keyFields: [{ id: "token", label: "Token", where: "header", name: "Authorization", secret: true }],
+        guidelines: "Search before creating a page.",
+        toolRules: [{ name: "search", effect: "read" }],
+        trustReadOnly: false,
+      },
+      {
+        id: "local-notes",
+        title: "Local notes",
+        target: { transport: "stdio", command: "notes-mcp", args: [], cwd: "/srv/work" },
+        auth: "none",
+      },
+    ],
+    result: [sampleConnector],
+  },
+  "connector.update": {
+    params: [
+      { id: "notes", key: "k-20", enabled: false, guidelines: "", toolRules: [], trustReadOnly: true },
+      { id: "notes", key: "k-21", enabled: true },
+    ],
+    result: [sampleConnector],
+  },
+  "connector.remove": { params: [{ id: "notes", key: "k-22" }], result: [{}] },
+  "connection.add": {
+    params: [
+      { id: "notes-work", connector: "notes", label: "work" },
+      {
+        id: "notes-work",
+        connector: "notes",
+        label: "work",
+        fields: [{ field: "token", value: "synthetic-key" }],
+      },
+    ],
+    result: [sampleConnection],
+  },
+  "connection.update": {
+    params: [
+      { id: "notes-work", key: "k-23", label: "personal", notes: "work notes", default: true },
+      { id: "notes-work", key: "k-24", settings: [{ field: "workspace", value: "example" }] },
+    ],
+    result: [sampleConnection],
+  },
+  "connection.remove": { params: [{ id: "notes-work", key: "k-25" }], result: [{}] },
+  "connection.test": {
+    params: [{ id: "notes-work" }],
+    result: [
+      { outcome: "ok", tools: 1 },
+      { outcome: "failed", error: "the MCP client is not available yet" },
+    ],
+  },
 };
 
 type EventSamples = { readonly [E in EventName]: readonly EventData<E>[] };
@@ -278,4 +408,12 @@ export const EVENT_SAMPLES: EventSamples = {
   settings: [sampleSettings],
   device: [sampleDevice],
   notice: [{ kind: "reply", bot: "bot-test", conversation: "conv-main", seq: 2, title: "Test Bot", text: "Hi" }],
+  connector: [
+    { change: "upsert", connector: sampleConnector },
+    { change: "delete", id: "notes" },
+  ],
+  connection: [
+    { change: "upsert", connection: sampleConnection },
+    { change: "delete", id: "notes-work" },
+  ],
 };

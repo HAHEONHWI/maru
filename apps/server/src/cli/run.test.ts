@@ -1,8 +1,14 @@
 import { afterEach, describe, expect, it } from "vitest";
+import { startDaemon, type RunningDaemon } from "../daemon/serve.js";
 import { removeTempHomes, tempHome } from "../daemon/temp-home.test-util.js";
 import { COMMANDS, parseArgs, run } from "./run.js";
 
-afterEach(() => {
+const CANARY = "synthetic-key-do-not-log-0123456789";
+const PASSPHRASE = "passphrase-canary-9c2e-bb17";
+const running: RunningDaemon[] = [];
+
+afterEach(async () => {
+  for (const daemon of running.splice(0)) await daemon.close();
   removeTempHomes();
 });
 
@@ -41,6 +47,86 @@ describe("maru commands", () => {
     expect(() => parseArgs(["account", "add", "work", "--provider", "anthropic", "--label", "Work", "--key", "secret-value"])).toThrow(
       /not from an argument/,
     );
+    expect(parseArgs(["connector", "ls"])).toEqual({ command: "connector", connector: { action: "ls" } });
+    expect(parseArgs(["connector", "add", "notes", "--title", "Notes", "--url", "https://example.com/mcp"])).toEqual({
+      command: "connector",
+      connector: {
+        action: "add",
+        id: "notes",
+        title: "Notes",
+        auth: "none",
+        target: { transport: "http", url: "https://example.com/mcp" },
+        keyFields: [],
+      },
+    });
+    expect(
+      parseArgs([
+        "connector",
+        "add",
+        "desk",
+        "--title",
+        "Desk",
+        "--command",
+        "notes-bin",
+        "--arg",
+        "-n",
+        "--arg",
+        "--flag",
+        "--cwd",
+        "/tmp/notes",
+        "--field",
+        "token:header:Authorization:secret",
+      ]),
+    ).toEqual({
+      command: "connector",
+      connector: {
+        action: "add",
+        id: "desk",
+        title: "Desk",
+        auth: "local",
+        target: { transport: "stdio", command: "notes-bin", args: ["-n", "--flag"], cwd: "/tmp/notes" },
+        keyFields: [{ id: "token", label: "token", where: "header", name: "Authorization", secret: true }],
+      },
+    });
+    expect(parseArgs(["connector", "set", "notes", "--enabled", "false", "--tool-rule", "search:read"])).toEqual({
+      command: "connector",
+      connector: { action: "set-connector", id: "notes", enabled: false, toolRules: [{ name: "search", effect: "read" }] },
+    });
+    expect(parseArgs(["connector", "set", "notes/work", "--label", "desk", "--default", "--setting", "workspace=example"])).toEqual({
+      command: "connector",
+      connector: {
+        action: "set-connection",
+        connector: "notes",
+        label: "work",
+        nextLabel: "desk",
+        default: true,
+        settings: [{ field: "workspace", value: "example" }],
+      },
+    });
+    expect(parseArgs(["connector", "rm", "notes"])).toEqual({ command: "connector", connector: { action: "rm", id: "notes" } });
+    expect(parseArgs(["connector", "signin", "notes", "--label", "work"])).toEqual({
+      command: "connector",
+      connector: { action: "signin", connector: "notes", label: "work" },
+    });
+    expect(parseArgs(["connector", "signout", "notes/work"])).toEqual({
+      command: "connector",
+      connector: { action: "signout", connector: "notes", label: "work" },
+    });
+    expect(parseArgs(["connector", "test", "notes/work"])).toEqual({
+      command: "connector",
+      connector: { action: "test", connector: "notes", label: "work" },
+    });
+    expect(parseArgs(["connector", "propose", "notes", "--label", "work"])).toEqual({
+      command: "connector",
+      connector: { action: "propose", connector: "notes", label: "work" },
+    });
+    expect(() => parseArgs(["connector", "add", "notes", "--title", "Notes", "--url", "https://example.com/mcp", "--key", "secret-value"])).toThrow(
+      /not from an argument/,
+    );
+    expect(() => parseArgs(["connector", "signin", "notes", "--label", "work", "--token=secret-value"])).toThrow(/not from an argument/);
+    expect(() => parseArgs(["connector", "set", "notes", "--secret", "secret-value"])).toThrow(/not from an argument/);
+    expect(() => parseArgs(["connector", "set", "notes/"])).toThrow("usage: maru connector set <connector>/<label>");
+    expect(() => parseArgs(["connector", "set", "/work"])).toThrow("usage: maru connector set <connector>/<label>");
     expect(() => parseArgs(["unlock", "secret"])).toThrow(/not from an argument/);
     expect(() => parseArgs(["service"])).toThrow(/maru service install/);
     expect(() => parseArgs(["service", "install", "--now"])).toThrow(/no arguments/);
@@ -55,6 +141,7 @@ describe("maru commands", () => {
     expect(help.stdout).toContain("unlock");
     expect(help.stdout).toContain("service install");
     expect(help.stdout).toContain("account ls");
+    expect(help.stdout).toContain("connector ls");
     expect(help.stdout).toContain("model ls");
 
     const unknown = await run(["bot", "ls"], { env, home });
@@ -78,5 +165,92 @@ describe("maru commands", () => {
     });
     expect(join.exitCode).toBe(1);
     expect(join.stderr).toMatch(/not available yet/);
+  });
+
+  it("signs in with stdin, lists no secret, and refuses a connect card", async () => {
+    const { home, dataDir } = tempHome();
+    const env = { MARU_HOME: dataDir };
+    const proposed = await run(["connector", "propose", "notes", "--label", "work"], {
+      env,
+      home,
+      platform: "linux",
+      stdinText: CANARY,
+    });
+    expect(proposed.exitCode).toBe(1);
+    expect(proposed.stderr).toBe("maru: connect cards are not available yet\n");
+    expect(proposed.stdout).not.toContain(CANARY);
+    expect(proposed.stderr).not.toContain(CANARY);
+
+    const daemon = await startDaemon({ dataDir, home, port: 0, env: {}, platform: "linux", stderr: () => undefined });
+    running.push(daemon);
+    const cli = (argv: string[], stdinText?: string) =>
+      run(argv, { env, home, platform: "linux", ...(stdinText === undefined ? {} : { stdinText }) });
+    const added = await cli([
+      "connector",
+      "add",
+      "notes",
+      "--title",
+      "Notes",
+      "--url",
+      "https://example.com/mcp",
+      "--auth",
+      "key",
+      "--field",
+      "token:header:Authorization:secret",
+      "--field",
+      "extra:env:EXTRA:secret",
+    ]);
+    expect(added.exitCode).toBe(0);
+    expect(added.stdout).toBe("added notes\n");
+
+    const locked = await cli(["connector", "signin", "notes", "--label", "work"], `token=${CANARY}\nextra=side-value\n`);
+    expect(locked.exitCode).toBe(1);
+    expect(locked.stderr).toMatch(/no sealing key/);
+    expect(locked.stdout).not.toContain(CANARY);
+    expect(locked.stderr).not.toContain(CANARY);
+
+    expect((await cli(["unlock"], PASSPHRASE)).exitCode).toBe(0);
+    const signed = await cli(["connector", "signin", "notes", "--label", "work"], `token=${CANARY}\nextra=side-value\n`);
+    expect(signed.exitCode).toBe(0);
+    expect(signed.stdout).toBe("signed in notes/work\n");
+    expect(signed.stdout).not.toContain(CANARY);
+    expect(signed.stderr).not.toContain(CANARY);
+
+    const listed = await cli(["connector", "ls"]);
+    expect(listed.exitCode).toBe(0);
+    expect(listed.stdout).toBe("notes  Notes  key  http  enabled\n  work  needs_auth  default\n");
+    expect(listed.stdout).not.toContain(CANARY);
+    expect(listed.stdout).not.toContain("example.com");
+    expect(await daemon.secrets.get("notes-work")).toBeNull();
+    expect(await daemon.secrets.get("connection/notes-work")).toContain(CANARY);
+
+    const tested = await cli(["connector", "test", "notes/work"]);
+    expect(tested.exitCode).toBe(1);
+    expect(tested.stdout).toBe("failed: the MCP client is not available yet\n");
+    expect(tested.stdout).not.toContain(CANARY);
+
+    const wholeLine = `${CANARY}=more`;
+    expect((await cli([
+      "connector",
+      "add",
+      "solo",
+      "--title",
+      "Solo",
+      "--url",
+      "https://example.com/mcp",
+      "--auth",
+      "key",
+      "--field",
+      "token:header:Authorization:secret",
+    ])).exitCode).toBe(0);
+    const solo = await cli(["connector", "signin", "solo", "--label", "work"], wholeLine);
+    expect(solo.exitCode).toBe(0);
+    expect(solo.stdout).toBe("signed in solo/work\n");
+    expect(solo.stdout).not.toContain(CANARY);
+    expect(await daemon.secrets.get("solo-work")).toBeNull();
+    expect(await daemon.secrets.get("connection/solo-work")).toContain(wholeLine);
+    const again = await cli(["connector", "ls"]);
+    expect(again.stdout).not.toContain(CANARY);
+    expect((await cli(["connector", "signout", "solo/work"])).stdout).toBe("signed out solo/work\n");
   });
 });

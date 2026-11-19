@@ -125,6 +125,42 @@ describe("turn engine", () => {
     expect(tool).toEqual({ role: "tool", callId: "call-1", text: "found a row" });
   });
 
+  it("stores a redacted tool result and sends that text back to the model", async () => {
+    const db = open();
+    const { conversationId } = seed(db);
+    setToolRunner(() =>
+      Promise.resolve({
+        status: "done",
+        summary: "token=abcsecretvalue",
+        text: "before\ntoken=abcsecretvalue\nafter",
+      }),
+    );
+    const requests: ModelRequest[] = [];
+    const host = makeHost(db, providerOf({
+      wire: "messages",
+      stream: (request) => {
+        requests.push(request);
+        if (requests.length === 1) {
+          return events([
+            { type: "tool_call", call: { id: "call-1", name: "search", arguments: "{\"q\":\"x\"}" } },
+            done("tool_use"),
+          ]);
+        }
+        return answer("The answer");
+      },
+    }));
+    const sent = sendConversation(host, { conversation: conversationId, id: "msg-1", text: "find it" });
+    await settle(db, sent.turn);
+    const rows = listStoredMessages(db, conversationId);
+    const stored = rows[1];
+    expect(stored?.step?.result).toBe("before\n[redacted]\nafter");
+    expect(stored?.step?.summary).toBe("[redacted]");
+    const tool = requests[1]?.messages.find((message) => message.role === "tool");
+    expect(tool).toEqual({ role: "tool", callId: "call-1", text: "before\n[redacted]\nafter" });
+    expect(JSON.stringify(requests)).not.toContain("abcsecretvalue");
+    expect(JSON.stringify(rows)).not.toContain("abcsecretvalue");
+  });
+
   it("sends responses done.output back on the next assistant message", async () => {
     const db = open();
     const { conversationId } = seed(db);

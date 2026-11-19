@@ -146,6 +146,9 @@ type SessionSeed = [
 
 const PRICES_KEY = 'agent:chief:prices'
 
+const GROUP_THREAD_KEY = groupSessionKey('chief', 'desk')
+const GROUP_THREAD_DRAFT = 'I checked the shared notes. The first line stays inside the bubble.'
+
 const seeds: SessionSeed[] = [
   [
     PRICES_KEY,
@@ -868,11 +871,13 @@ export function longThreadHistory(count: number): Message[] {
 export type FakeAssistantOptions = {
   /** Prepends this many synthetic messages to the first bot's chat and streams a long reply. */
   longThread?: number
+  /** Seeds group threads (including one whose reply is still arriving under a running turn). */
   groupThread?: boolean
 }
 
 export function createFakeAssistant(options: FakeAssistantOptions = {}): AssistantApi {
   const longThread = Math.max(0, Math.floor(options.longThread ?? 0))
+  const groupThread = options.groupThread === true
   const reply = longThread > 0 ? LONG_REPLY : REPLY
   const listeners = new Set<(push: AssistantPush) => void>()
   const sessions = [
@@ -937,7 +942,7 @@ export function createFakeAssistant(options: FakeAssistantOptions = {}): Assista
   let runs: Run[] = [
     demo.run,
     ...demo.children.map((child) => child.run),
-    ...(options.groupThread ? [] : [researchBattery]),
+    ...(groupThread ? [] : [researchBattery]),
     {
       runId: 'fake-run-trends',
       sessionKey: 'agent:trends:digest',
@@ -975,7 +980,8 @@ export function createFakeAssistant(options: FakeAssistantOptions = {}): Assista
       steps: [],
     },
   ]
-  if (options.groupThread) {
+  if (groupThread) {
+    const groupStartedAt = Date.now() - 3 * SECOND
     const sessionKey = groupSessionKey('chief', 'design-review')
     const sendInput = JSON.stringify({
       agentId: 'research',
@@ -996,7 +1002,36 @@ export function createFakeAssistant(options: FakeAssistantOptions = {}): Assista
       const name = agents.find((candidate) => candidate.id === id)?.name ?? id
       return { id, name, displayName: name }
     })
-    saveBotGroups([designGroup])
+    saveBotGroups([
+      designGroup,
+      {
+        id: 'desk',
+        name: 'Desk',
+        coordinatorId: 'chief',
+        memberIds: ['chief', 'research'],
+        sessionKey: GROUP_THREAD_KEY,
+        createdAt: groupStartedAt,
+        updatedAt: groupStartedAt,
+      },
+    ])
+    sessions.unshift(
+      toSession([GROUP_THREAD_KEY, 'Desk', GROUP_THREAD_DRAFT, groupStartedAt], false),
+    )
+    transcripts[GROUP_THREAD_KEY] = [
+      msg('user', 'What did we decide about the shared notes?', groupStartedAt - 2 * MINUTE),
+    ]
+    runs.unshift({
+      runId: 'fake-run-group-desk',
+      sessionKey: GROUP_THREAD_KEY,
+      agentId: 'chief',
+      state: 'running',
+      startedAt: groupStartedAt,
+      endedAt: null,
+      progress: null,
+      draft: GROUP_THREAD_DRAFT,
+      error: null,
+      steps: [],
+    })
     sessions.push(
       toSession(
         [

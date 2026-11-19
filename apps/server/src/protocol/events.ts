@@ -2,6 +2,7 @@ import type { DatabaseSync } from "node:sqlite";
 import type { EventFrame } from "@chaeyn/maru-protocol";
 import { readAccount } from "../accounts/accounts.js";
 import { readBot, readConversation } from "../bots/bots.js";
+import { readConnection, readConnector } from "../connectors/connectors.js";
 import { readProtocolMessage, readProtocolTurn } from "../conversations/messages.js";
 import { newestSeq, type StoredEvent } from "../db/database.js";
 import { readDevice } from "../devices/devices.js";
@@ -65,6 +66,16 @@ export function renderEvent(db: DatabaseSync, event: StoredEvent): EventFrame | 
     case "turn": {
       const turn = readProtocolTurn(db, ref);
       return turn === null ? null : { event: "turn", seq: event.seq, data: turn };
+    }
+    case "connector": {
+      const connector = readConnector(db, ref);
+      const data = connector === null ? { change: "delete" as const, id: ref } : { change: "upsert" as const, connector };
+      return { event: "connector", seq: event.seq, data };
+    }
+    case "connection": {
+      const connection = readConnection(db, ref);
+      const data = connection === null ? { change: "delete" as const, id: ref } : { change: "upsert" as const, connection };
+      return { event: "connection", seq: event.seq, data };
     }
     default:
       return null;

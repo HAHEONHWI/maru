@@ -2,6 +2,7 @@ import {
   array,
   boolean,
   integer,
+  jsonValue,
   nullable,
   object,
   oneOf,
@@ -249,3 +250,133 @@ export const botFile = object({ path: filePath, size: count, modifiedAt: timesta
 export type BotFile = Infer<typeof botFile>;
 
 export const NOTICE_KINDS = ["reply", "failed", "worker", "input", "approval"] as const;
+
+export const slug = string({
+  min: 1,
+  max: 32,
+  pattern: /^[a-z0-9-]+$/,
+  message: "must be a slug of lowercase letters, digits, and hyphens",
+});
+
+export const CONNECTOR_AUTHS = ["oauth", "key", "none", "local"] as const;
+export const connectorAuth = oneOf(CONNECTOR_AUTHS);
+export type ConnectorAuth = Infer<typeof connectorAuth>;
+
+export const CONNECTION_STATES = [
+  "loading",
+  "connected",
+  "needs_auth",
+  "needs_permission",
+  "error",
+  "disabled",
+] as const;
+export const connectionState = oneOf(CONNECTION_STATES);
+export type ConnectionState = Infer<typeof connectionState>;
+
+export const TOOL_EFFECTS = ["read", "write", "send", "irreversible"] as const;
+export const toolEffect = oneOf(TOOL_EFFECTS);
+export type ToolEffect = Infer<typeof toolEffect>;
+
+export const PLUGIN_SOURCES = ["catalog", "folder"] as const;
+export const pluginSource = oneOf(PLUGIN_SOURCES);
+export type PluginSource = Infer<typeof pluginSource>;
+
+const toolName = string({
+  min: 1,
+  max: 128,
+  pattern: /^[A-Za-z0-9_-]+$/,
+  message: "must be letters, digits, _ and -",
+});
+
+const headerOrEnvName = string({
+  min: 1,
+  max: 128,
+  pattern: /^[A-Za-z0-9!#$%&'*+.^_`|~-]+$/,
+  message: "must be a header or environment name",
+});
+
+export const keyField = object({
+  id: slug,
+  label,
+  where: oneOf(["header", "env"]),
+  name: headerOrEnvName,
+  secret: boolean,
+});
+export type KeyField = Infer<typeof keyField>;
+
+export const toolRule = object(
+  { name: toolName, effect: toolEffect },
+  { hidden: boolean, draft: object({ to: toolName, body: toolName }) },
+);
+export type ToolRule = Infer<typeof toolRule>;
+
+export const connectorTarget = tagged("transport", {
+  http: object({ url }),
+  stdio: object({
+    command: string({ min: 1, max: 1024 }),
+    args: array(string({ min: 0, max: 1024 }), { max: 64 }),
+    cwd: nullable(filePath),
+  }),
+});
+export type ConnectorTarget = Infer<typeof connectorTarget>;
+
+export const definitionHash = string({
+  min: 64,
+  max: 64,
+  pattern: /^[0-9a-f]{64}$/,
+  message: "must be 64 hex characters",
+});
+
+export const connectionTool = object({
+  name: toolName,
+  title: string({ max: 200 }),
+  description: string({ max: 8000 }),
+  inputSchema: jsonValue,
+  effect: toolEffect,
+  definitionHash,
+});
+export type ConnectionTool = Infer<typeof connectionTool>;
+
+export const settingValue = object({
+  field: slug,
+  value: string({ max: 4096 }),
+});
+export type SettingValue = Infer<typeof settingValue>;
+
+export const settingValues = array(settingValue, { max: 32 });
+
+const boundedText = (max: number) => string({ max });
+
+export const connection = object({
+  id,
+  connector: slug,
+  label: slug,
+  state: connectionState,
+  detail: nullable(boundedText(2000)),
+  issuer: nullable(string({ max: 2048 })),
+  clientId: nullable(string({ max: 512 })),
+  scopes: array(string({ max: 256 }), { max: 64 }),
+  settings: settingValues,
+  notes: boundedText(8000),
+  tools: array(connectionTool, { max: 200 }),
+  toolsFetchedAt: nullable(timestamp),
+  lastError: nullable(boundedText(2000)),
+  createdAt: timestamp,
+});
+export type Connection = Infer<typeof connection>;
+
+export const connector = object({
+  id: slug,
+  title: label,
+  plugin: nullable(id),
+  target: connectorTarget,
+  auth: connectorAuth,
+  keyFields: array(keyField, { max: 16 }),
+  guidelines: boundedText(8000),
+  toolRules: array(toolRule, { max: 200 }),
+  trustReadOnly: boolean,
+  defaultConnection: nullable(id),
+  enabled: boolean,
+  connections: array(connection),
+});
+export type Connector = Infer<typeof connector>;

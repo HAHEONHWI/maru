@@ -10,6 +10,10 @@ import {
   botFile,
   chain,
   chainEntry,
+  connection,
+  connector,
+  connectorAuth,
+  connectorTarget,
   conversation,
   count,
   device,
@@ -20,20 +24,33 @@ import {
   HTTP_PROVIDERS,
   id,
   idempotencyKey as key,
+  keyField,
   label,
   message,
   modelList,
   permissionMode,
   seq,
+  settingValues,
   settings,
+  slug,
   text,
   timestamp,
+  toolRule,
   turn,
   url,
 } from "./model.js";
 import { array, boolean, integer, nullable, object, oneOf, string, tagged, type Infer, type Schema } from "./schema.js";
 
 const empty = object({});
+
+/** `connection.update` accepts `default: true` and nothing else. */
+const onlyTrue: Schema<true> = {
+  check: (value, path, issues) => {
+    if (value === true) return true;
+    issues.push({ path, message: "must be true" });
+    return false;
+  },
+};
 
 const botSettings = {
   appearance,
@@ -46,9 +63,9 @@ const botSettings = {
 };
 
 /**
- * Every method phases 0 and 1 of spec 0027 use, with its params and result.
- * A method that changes something takes a client-made `key`, or the new row's
- * `id` when it creates one, so a resend is applied once.
+ * Every method phases 0 and 1 of spec 0027 use, plus the connector methods of
+ * spec 0028. A method that changes something takes a client-made `key`, or the
+ * new row's `id` when it creates one, so a resend is applied once.
  */
 export const METHODS = {
   hello: {
@@ -203,6 +220,58 @@ export const METHODS = {
   "device.revoke": {
     params: object({ id, key }),
     result: empty,
+  },
+
+  "connector.list": {
+    params: empty,
+    result: object({ connectors: array(connector) }),
+  },
+  "connector.add": {
+    params: object(
+      { id: slug, title: label, target: connectorTarget, auth: connectorAuth },
+      {
+        keyFields: array(keyField, { max: 16 }),
+        guidelines: string({ max: 8000 }),
+        toolRules: array(toolRule, { max: 200 }),
+        trustReadOnly: boolean,
+      },
+    ),
+    result: connector,
+  },
+  "connector.update": {
+    params: object(
+      { id: slug, key },
+      {
+        enabled: boolean,
+        guidelines: string({ max: 8000 }),
+        toolRules: array(toolRule, { max: 200 }),
+        trustReadOnly: boolean,
+      },
+    ),
+    result: connector,
+  },
+  "connector.remove": {
+    params: object({ id: slug, key }),
+    result: empty,
+  },
+  "connection.add": {
+    params: object({ id, connector: slug, label: slug }, { fields: settingValues }),
+    result: connection,
+  },
+  "connection.update": {
+    params: object({ id, key }, { label: slug, notes: string({ max: 8000 }), settings: settingValues, default: onlyTrue }),
+    result: connection,
+  },
+  "connection.remove": {
+    params: object({ id, key }),
+    result: empty,
+  },
+  "connection.test": {
+    params: object({ id }),
+    result: tagged("outcome", {
+      ok: object({ tools: count }),
+      failed: object({ error: text }),
+    }),
   },
 } as const satisfies Record<string, { readonly params: Schema<unknown>; readonly result: Schema<unknown> }>;
 

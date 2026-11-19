@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { METHODS, pairRequest, pairResponse } from "./methods.js";
-import { chain, id, MAX_CHAIN_ENTRIES, timestamp } from "./model.js";
-import { object, parse, string } from "./schema.js";
+import { chain, id, MAX_CHAIN_ENTRIES, slug, timestamp } from "./model.js";
+import { jsonValue, object, parse, string } from "./schema.js";
 
 describe("field rules", () => {
   it("accepts ids and refuses ids with spaces, slashes, or a leading dot", () => {
@@ -34,6 +34,35 @@ describe("field rules", () => {
       ok: false,
       issues: [{ path: "id", message: "is required" }],
     });
+  });
+
+  it("refuses a bad connector slug, an unknown field, and default false", () => {
+    expect(parse(slug, "notes").ok).toBe(true);
+    expect(parse(slug, "Notes").ok).toBe(false);
+    expect(parse(slug, "a/b").ok).toBe(false);
+    expect(parse(slug, "").ok).toBe(false);
+    const update = METHODS["connection.update"].params;
+    expect(parse(update, { id: "notes-work", key: "k-1", default: true }).ok).toBe(true);
+    expect(parse(update, { id: "notes-work", key: "k-1", default: false }).ok).toBe(false);
+    expect(parse(update, { id: "notes-work", key: "k-1", default: true, secret: "x" }).ok).toBe(false);
+  });
+
+  it("accepts a finite JSON value and refuses a non-finite number or 21 nested arrays", () => {
+    expect(parse(jsonValue, { type: "object", ok: true, n: 1 }).ok).toBe(true);
+    expect(parse(jsonValue, Number.NaN).ok).toBe(false);
+    expect(parse(jsonValue, { n: Number.POSITIVE_INFINITY }).ok).toBe(false);
+    let allowed: unknown = null;
+    for (let depth = 0; depth < 20; depth += 1) allowed = [allowed];
+    expect(parse(jsonValue, allowed).ok).toBe(true);
+    let tooDeep: unknown = null;
+    for (let depth = 0; depth < 21; depth += 1) tooDeep = [tooDeep];
+    expect(parse(jsonValue, tooDeep).ok).toBe(false);
+    expect(parse(jsonValue, "a".repeat(32_766)).ok).toBe(true);
+    expect(parse(jsonValue, "a".repeat(32_767)).ok).toBe(false);
+    expect(parse(jsonValue, "한".repeat(10_922)).ok).toBe(true);
+    expect(parse(jsonValue, "한".repeat(10_923)).ok).toBe(false);
+    expect(parse(jsonValue, "😀".repeat(8_191)).ok).toBe(true);
+    expect(parse(jsonValue, "😀".repeat(8_192)).ok).toBe(false);
   });
 
   it("refuses an api-key account with an engine, and a subscription with a key", () => {
