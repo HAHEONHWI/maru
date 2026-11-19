@@ -164,4 +164,25 @@ describe('shell layout CSS contracts', () => {
       `padding: ${clearance} `,
     )
   })
+
+  it('reserves a dedicated row below .thread-scroll for the scroll-to-bottom button', () => {
+    const frame = blockBody(panelCss, '.thread-frame')
+    expect(hasDecl(frame, 'display', 'flex')).toBe(true)
+    expect(hasDecl(frame, 'flex-direction', 'column')).toBe(true)
+
+    const scroller = blockBody(panelCss, '.thread-scroll')
+    expect(hasDecl(scroller, 'flex', '1')).toBe(true)
+    expect(hasDecl(scroller, 'min-height', '0')).toBe(true)
+    expect(hasDecl(scroller, 'overflow-y', 'auto')).toBe(true)
+
+    const bar = blockBody(panelCss, '.scroll-to-bottom-bar')
+    expect(hasDecl(bar, 'flex-shrink', '0')).toBe(true)
+    expect(bar).not.toMatch(/position:\s*(?:absolute|fixed)/)
+    expect(bar).not.toMatch(/margin-top:\s*-/)
+
+    const button = blockBody(panelCss, '.scroll-to-bottom')
+    expect(hasDecl(button, 'position', 'relative')).toBe(true)
+    expect(button).not.toMatch(/position:\s*(?:absolute|fixed)/)
+    expect(button).not.toMatch(/margin-top:\s*-/)
+  })
 })
