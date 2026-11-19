@@ -580,6 +580,18 @@ CREATE TABLE routine_runs (
 CREATE INDEX routine_runs_routine ON routine_runs (routine_id, started_at);
 `;
 
+const IMPORT_SOURCES_SQL = `
+CREATE TABLE import_sources (
+  kind TEXT NOT NULL CHECK (kind IN (
+    'bot', 'conversation', 'message', 'reaction', 'turn',
+    'media', 'routine', 'routine_run', 'worker', 'file'
+  )),
+  source_id TEXT NOT NULL,
+  row_id TEXT NOT NULL,
+  PRIMARY KEY (kind, source_id)
+);
+CREATE UNIQUE INDEX import_sources_row ON import_sources (kind, row_id);
+`;
 
 export const MIGRATIONS: readonly Migration[] = [
   {
@@ -649,6 +661,11 @@ export const MIGRATIONS: readonly Migration[] = [
     name: "team_members",
     sql: TEAM_MEMBERS_SQL,
     foreignKeys: "off",
+  },
+  {
+    version: 14,
+    name: "import_sources",
+    sql: IMPORT_SOURCES_SQL,
   },
 ];
 
