@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { isGatewayMessageId, type Message } from '../../shared/assistant'
+import { isGatewayMessageId, userBubbleName, type Message } from '../../shared/assistant'
 import {
   excerpt,
   replyQuote,
@@ -96,6 +96,31 @@ describe('quoteMarkdown', () => {
   })
 })
 
+describe('userBubbleName', () => {
+  it('uses the stored name for someone else and You only for the owner', () => {
+    const base = message('m', 'user')
+    expect(
+      userBubbleName({
+        ...base,
+        senderIsOwner: false,
+        senderName: 'Maru PM',
+        senderKind: 'bot',
+      }),
+    ).toBe('Maru PM')
+    expect(
+      userBubbleName({
+        ...base,
+        senderIsOwner: false,
+        senderId: 'telegram:42',
+        senderKind: 'human',
+      }),
+    ).toBe('telegram:42')
+    expect(userBubbleName({ ...base, senderKind: 'bot' })).toBe('Bot')
+    expect(userBubbleName({ ...base, senderIsOwner: true, senderName: 'Ada' })).toBe('You')
+    expect(userBubbleName(base)).toBe('You')
+  })
+})
+
 describe('isGatewayMessageId', () => {
   it('rejects optimistic and fallback ids', () => {
     expect(isGatewayMessageId('a1b2c3')).toBe(true)
@@ -139,6 +164,18 @@ describe('messageTargets', () => {
     expect(promptFor(messages, 'a1')?.id).toBe('u1')
     expect(truncateAt(messages, 'u2').map((m) => m.id)).toEqual(['u1', 'a1'])
     expect(truncateAt(messages, 'missing')).toBe(messages)
+  })
+
+  it('does not edit or resend a bot-authored user turn', () => {
+    const bot: Message = {
+      ...message('pm', 'user'),
+      senderIsOwner: false,
+      senderKind: 'bot',
+      senderName: 'Maru PM',
+    }
+    const messages = [message('u1', 'user'), message('a1', 'assistant'), bot]
+    expect(messageTargets(messages, false)).toEqual({ editable: 'u1', regenerable: 'a1' })
+    expect(lastPrompt(messages)).toBeNull()
   })
 
   it('resends the newest prompt after a failed turn, but never a scheduler prompt', () => {

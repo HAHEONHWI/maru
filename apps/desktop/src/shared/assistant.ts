@@ -273,6 +273,31 @@ export function isGatewayMessageId(id: string): boolean {
   return !SYNTHETIC_ID.test(id)
 }
 
+/**
+ * True when this user turn is the owner's. Missing sender facts stay the owner,
+ * so older transcripts do not change. `senderIsOwner: false` or a bot sender is not.
+ */
+export function isOwnerUserTurn(
+  message: Pick<Message, 'role' | 'senderIsOwner' | 'senderKind'>,
+): boolean {
+  if (message.role !== 'user') return false
+  if (message.senderIsOwner === false) return false
+  if (message.senderIsOwner !== true && message.senderKind === 'bot') return false
+  return true
+}
+
+/** Name on a user bubble. A turn that is not the owner's never says You. */
+export function userBubbleName(
+  message: Pick<Message, 'role' | 'senderIsOwner' | 'senderKind' | 'senderId' | 'senderName'>,
+): string {
+  if (isOwnerUserTurn(message)) return 'You'
+  const name = message.senderName?.trim()
+  if (name) return name
+  const id = message.senderId?.trim()
+  if (id) return id
+  return message.senderKind === 'bot' ? 'Bot' : 'Sender'
+}
+
 /** OpenClaw silent / skip tokens that must not appear as chat bubbles. */
 const SILENT_OUTPUT_TOKENS = new Set(['NO_REPLY', 'HEARTBEAT_OK', 'ANNOUNCE_SKIP', 'REPLY_SKIP'])
 

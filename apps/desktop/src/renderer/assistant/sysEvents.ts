@@ -29,6 +29,8 @@ const SUBAGENT_COMPLETION_TOOLS = new Set([
 const CRON_TAG_RE = /^\[cron:([^\s\]]+)(?:\s+([^\]]+))?\]/
 
 const INTER_SESSION_PREFIX = '[Inter-session message]'
+const OUTSIDE_SESSION_NOTE_RE =
+  /^\[OpenClaw: \d+ (?:messages occurred outside this Claude session|earlier messages in this chat|messages recorded in this chat since your last reply here(?: \(possibly already in this session\))?) from [\s\S]*?\. Their contents are not included here\.[\s\S]*\]$/
 const ASYNC_COMMAND_PREFIX = 'An async command you ran earlier has completed'
 const EXEC_COMPLETED_RE = /^Exec completed\b/i
 const CLI_RESUME_PREFIX = 'OpenClaw resumed this CLI session after prompt content changed.'
@@ -232,6 +234,10 @@ function fromTextMarkers(message: Message): SystemEvent | null {
   }
 
   if (trimmed.startsWith('[OpenClaw session event]')) {
+    return event('internal', 'System notice', message)
+  }
+
+  if (OUTSIDE_SESSION_NOTE_RE.test(trimmed)) {
     return event('internal', 'System notice', message)
   }
 
