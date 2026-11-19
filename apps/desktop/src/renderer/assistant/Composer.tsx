@@ -122,7 +122,6 @@ export function Composer({
   }
   const [pending, setPending] = useState<PendingFile[]>([])
   const [error, setError] = useState<string | null>(null)
-  const [composing, setComposing] = useState(false)
   const input = useRef<HTMLTextAreaElement>(null)
   const highlightRef = useRef<HTMLDivElement>(null)
   const picker = useRef<HTMLInputElement>(null)
@@ -150,7 +149,7 @@ export function Composer({
   const activeMentionId = activeMentionMember
     ? mentionOptionId(mentionListId, activeMentionMember.id)
     : undefined
-  const showMentionColor = Boolean(hasMentionPicker && text.length > 0 && !composing)
+  const showMentionColor = hasMentionPicker
 
   const syncHighlight = () => {
     const element = input.current
@@ -222,6 +221,7 @@ export function Composer({
     if (!element) return
     element.style.height = 'auto'
     element.style.height = `${element.scrollHeight}px`
+    syncHighlight()
   }
 
   // A restored draft (mount or a new conversation) sizes the input to its text.
@@ -426,6 +426,7 @@ export function Composer({
           {showMentionColor && mentionMembers && (
             <div ref={highlightRef} className="composer-highlight" aria-hidden="true">
               <MentionText text={text} members={mentionMembers} plain />
+              {text.endsWith('\n') ? <br /> : null}
             </div>
           )}
           <textarea
@@ -451,8 +452,6 @@ export function Composer({
             onSelect={(event) => syncSelection(event.currentTarget)}
             onClick={(event) => syncSelection(event.currentTarget)}
             onKeyUp={(event) => syncSelection(event.currentTarget)}
-            onCompositionStart={() => setComposing(true)}
-            onCompositionEnd={() => setComposing(false)}
             onBlur={() => setSelection(null)}
             onKeyDown={onKeyDown}
             onPaste={onPaste}

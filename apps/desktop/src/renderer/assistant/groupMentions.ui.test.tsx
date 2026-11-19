@@ -186,8 +186,47 @@ describe('Composer @mention picker', () => {
     expect(input.value).toBe('@nobody')
   })
 
-  it('never opens in 1:1 chats when mentionMembers is omitted or empty', () => {
+  it('keeps the mention highlight layer mounted across typing, mentions, and IME composition', () => {
+    const { input } = renderGroupComposer(MEMBERS)
+    input.focus()
+
+    // Mounted even on an empty draft so the first keystroke never swaps text layers.
+    const highlight = document.querySelector<HTMLElement>('.composer-highlight')
+    expect(highlight).toBeTruthy()
+    expect(input.classList.contains('is-mention-colored')).toBe(true)
+
+    for (const draft of ['h', 'he', 'hel', 'hell', 'hello', 'hello @Scout ']) {
+      typeInto(input, draft)
+      expect(document.querySelector('.composer-highlight')).toBe(highlight)
+      expect(input.classList.contains('is-mention-colored')).toBe(true)
+    }
+    expect(highlight?.querySelector('.mention-ink')?.textContent).toBe('@Scout')
+
+    // Korean IME composition keeps the same highlight node mounted instead of swapping layers.
+    fireEvent.compositionStart(input, { data: 'ㅇ' })
+    typeInto(input, 'hello @Scout 안')
+    expect(document.querySelector('.composer-highlight')).toBe(highlight)
+    expect(input.classList.contains('is-mention-colored')).toBe(true)
+    expect(highlight?.textContent).toBe('hello @Scout 안')
+
+    fireEvent.compositionEnd(input, { data: '안' })
+    typeInto(input, 'hello @Scout 안녕하세요')
+    expect(document.querySelector('.composer-highlight')).toBe(highlight)
+    expect(input.classList.contains('is-mention-colored')).toBe(true)
+    expect(highlight?.textContent).toBe('hello @Scout 안녕하세요')
+    expect(highlight?.querySelector('.mention-ink')?.textContent).toBe('@Scout')
+  })
+
+  it('never opens or mounts the mention highlight in 1:1 chats when mentionMembers is omitted', () => {
     const { input } = renderGroupComposer(undefined)
+    expect(document.querySelector('.composer-highlight')).toBeNull()
+    expect(input.classList.contains('is-mention-colored')).toBe(false)
+
+    for (const draft of ['h', 'hello', 'hello @Scout ', 'hello @Scout 안녕하세요']) {
+      typeInto(input, draft)
+      expect(document.querySelector('.composer-highlight')).toBeNull()
+      expect(input.classList.contains('is-mention-colored')).toBe(false)
+    }
     typeInto(input, '@')
     expect(screen.queryByRole('listbox')).toBeNull()
     expect(input.getAttribute('aria-haspopup')).toBeNull()

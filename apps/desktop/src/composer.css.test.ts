@@ -49,4 +49,39 @@ describe('composer CSS contracts', () => {
     expect(hasDecl(child, 'flex', '1')).toBe(false)
     expect(hasDecl(child, 'flex', 'none')).toBe(false)
   })
+
+  it('shares explicit typography and tracking between .composer-highlight and .composer-input', () => {
+    const shared = blockBody(panelCss, '.composer-highlight, .composer-input')
+    expect(hasDecl(shared, 'letter-spacing', 'var(--tracking-body)')).toBe(true)
+    expect(hasDecl(shared, 'font-family', 'var(--font-sans)')).toBe(true)
+    expect(hasDecl(shared, 'font-size', 'var(--text-base)')).toBe(true)
+    expect(hasDecl(shared, 'font-kerning', 'normal')).toBe(true)
+    expect(hasDecl(shared, 'font-variant-ligatures', 'none')).toBe(true)
+    expect(hasDecl(shared, 'line-height', 'var(--leading)')).toBe(true)
+    expect(hasDecl(shared, 'padding', 'var(--space-1) var(--space-2)')).toBe(true)
+    expect(hasDecl(shared, 'border', '0')).toBe(true)
+    expect(hasDecl(shared, 'white-space', 'pre-wrap')).toBe(true)
+    expect(hasDecl(shared, 'overflow-wrap', 'break-word')).toBe(true)
+
+    const koShared = blockBody(
+      panelCss,
+      'html:lang(ko) .composer-highlight, html:lang(ko) .composer-input',
+    )
+    expect(
+      hasDecl(
+        koShared,
+        'letter-spacing',
+        'calc(var(--tracking-body) + var(--tracking-hangul-extra))',
+      ),
+    ).toBe(true)
+
+    const highlight = blockBody(panelCss, '.composer-highlight')
+    const input = blockBody(panelCss, '.composer-input')
+    // Do not rely on `font: inherit` shorthand, which resets kerning/variant features.
+    expect(shared).not.toContain('font: inherit')
+    expect(highlight).not.toContain('font: inherit')
+    expect(input).not.toContain('font: inherit')
+    expect(hasDecl(highlight, 'z-index', '2')).toBe(true)
+    expect(hasDecl(highlight, 'pointer-events', 'none')).toBe(true)
+  })
 })
