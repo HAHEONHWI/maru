@@ -507,7 +507,8 @@ describe("turn engine", () => {
     host.hub.add(sink);
     const sent = sendConversation(host, { conversation: conversationId, id: "msg-1", text: "hi" });
     await seenPartial(db, sent.turn, "Half");
-    const deltas = sink.frames.filter((frame) => frame.event === "message.delta" && frame.data.turn === sent.turn);
+    const delta = sink.frames.find((frame) => frame.event === "message.delta" && frame.data.turn === sent.turn);
+    if (delta === undefined || delta.event !== "message.delta") throw new Error("no delta");
     stopConversation(host, { conversation: conversationId, key: "stop-1" });
     hold.release();
     await settle(db, sent.turn);
@@ -518,7 +519,7 @@ describe("turn engine", () => {
     expect(assistants).toEqual([
       expect.objectContaining({
         kind: "assistant",
-        id: deltas[0]?.data.message,
+        id: delta.data.message,
         text: "Half",
         post: "reply",
         attachments: [],
@@ -550,7 +551,8 @@ describe("turn engine", () => {
     host.hub.add(sink);
     const sent = sendConversation(host, { conversation: conversationId, id: "msg-1", text: "hi" });
     await seenPartial(db, sent.turn, "Half");
-    const deltas = sink.frames.filter((frame) => frame.event === "message.delta" && frame.data.turn === sent.turn);
+    const delta = sink.frames.find((frame) => frame.event === "message.delta" && frame.data.turn === sent.turn);
+    if (delta === undefined || delta.event !== "message.delta") throw new Error("no delta");
     const next = sendConversation(host, { conversation: conversationId, id: "msg-2", text: "next", interrupt: true });
     expect(turnState(db, sent.turn)).toBe("interrupted");
     hold.release();
@@ -562,7 +564,7 @@ describe("turn engine", () => {
     expect(assistants).toEqual([
       expect.objectContaining({
         kind: "assistant",
-        id: deltas[0]?.data.message,
+        id: delta.data.message,
         text: "Half",
         post: "reply",
         attachments: [],
