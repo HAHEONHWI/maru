@@ -82,6 +82,7 @@ step("markdownlint", process.execPath, [
   "**/*.md",
   "#**/node_modules",
   "#CHANGELOG.md",
+  "#.ui-audit",
 ]);
 
 step("notices:check", "npm", ["run", "notices:check"]);
