@@ -15,6 +15,7 @@ import { catalogPlugins } from "../plugins/install.js";
 import { catalogPluginsForSearch } from "../plugins/search.js";
 import type { SecretStore } from "../secrets/store.js";
 import type { ConnectionLine } from "../loop/context.js";
+import { connectIntent, type ConnectIntent } from "../connectors/card.js";
 import { redactStoredText } from "./redact.js";
 
 const RESULT_LIMIT = 40_000;
@@ -35,6 +36,7 @@ interface ToolOutcome {
   readonly status: "done" | "failed" | "denied";
   readonly summary: string;
   readonly text: string;
+  readonly connect?: ConnectIntent;
 }
 
 interface Resolved {
@@ -214,7 +216,7 @@ function indexedTools(db: DatabaseSync): IndexedTool[] {
 }
 
 export type InspectedCall =
-  | { readonly ok: false; readonly message: string }
+  | { readonly ok: false; readonly message: string; readonly connect?: ConnectIntent }
   | {
       readonly ok: true;
       readonly connector: Connector;
@@ -235,7 +237,11 @@ export function inspectConnectorCall(db: DatabaseSync, args: Record<string, unkn
   if (!resolved.ok) return { ok: false, message: resolved.message };
   if (!resolved.connector.enabled || resolved.connection.state !== "connected") {
     const state = resolved.connector.enabled ? resolved.connection.state : "disabled";
-    return { ok: false, message: connectionStateMessage(state) };
+    const connect =
+      state === "needs_auth" || state === "needs_permission"
+        ? connectIntent(resolved.connector, resolved.connection, state)
+        : undefined;
+    return { ok: false, message: connectionStateMessage(state), ...(connect === undefined ? {} : { connect }) };
   }
   const tool = resolved.connection.tools.find((item) => item.name === toolArg);
   if (tool === undefined) return { ok: false, message: "That connection has no tool with this name." };
@@ -252,7 +258,7 @@ export function inspectConnectorCall(db: DatabaseSync, args: Record<string, unkn
 
 async function call(env: ConnectorToolEnv, args: Record<string, unknown>): Promise<ToolOutcome> {
   const inspected = inspectConnectorCall(env.db, args);
-  if (!inspected.ok) return fail(inspected.message);
+  if (!inspected.ok) return fail(inspected.message, inspected.connect);
   if (env.secrets === undefined || env.mcp === undefined) return fail("The MCP client is not available yet.");
   try {
     const outcome = await callConnection(
@@ -265,7 +271,13 @@ async function call(env: ConnectorToolEnv, args: Record<string, unknown>): Promi
       new Date().toISOString(),
       env.fetch,
     );
-    if (!outcome.ok) return fail(outcome.message);
+    if (!outcome.ok) {
+      const connect =
+        outcome.state === "needs_auth" || outcome.state === "needs_permission"
+          ? connectIntent(inspected.connector, inspected.connection, outcome.state)
+          : undefined;
+      return fail(outcome.message, connect);
+    }
     return wrapped(
       inspected.address,
       JSON.stringify({ connection: inspected.address, tool: inspected.tool.name, result: outcome.result }),
@@ -301,9 +313,14 @@ function wrapped(address: string, content: string): ToolOutcome {
   return { status: "done", summary, text };
 }
 
-function fail(message: string): ToolOutcome {
+function fail(message: string, connect?: ConnectIntent): ToolOutcome {
   const text = redactStoredText(message);
-  return { status: "failed", summary: text.split("\n")[0] ?? text, text };
+  return {
+    status: "failed",
+    summary: text.split("\n")[0] ?? text,
+    text,
+    ...(connect === undefined ? {} : { connect }),
+  };
 }
 
 function schemaAccepts(schema: unknown, value: unknown): boolean {

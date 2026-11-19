@@ -580,9 +580,9 @@ async function callOAuthConnection(
   if (!connector.enabled || current.state === "disabled") return refused("disabled");
   if (current.state !== "connected") return refused(current.state);
   if (mcp.callTool === undefined) return finishCall(db, current.id, now, [], "failed", "the MCP client is not available yet");
-  const exchanged = await withOAuth(db, secrets, current.id, now, fetchImpl, (access) => {
+  const exchanged = await withOAuth(db, secrets, current.id, now, fetchImpl, (access): Promise<CallToolOutcome> => {
     if (mcp.callTool === undefined) {
-      return Promise.resolve({ ok: false as const, error: "the MCP client is not available yet", kind: "error" as const });
+      return Promise.resolve({ ok: false, error: "the MCP client is not available yet", kind: "error" });
     }
     return mcp.callTool({
       target: connector.target,

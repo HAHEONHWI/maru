@@ -4,7 +4,11 @@ declare module "ws" {
   export type RawData = Buffer | ArrayBuffer | Buffer[];
 
   export class WebSocket {
-    constructor(url: string);
+    static readonly CONNECTING: 0;
+    static readonly OPEN: 1;
+    static readonly CLOSING: 2;
+    static readonly CLOSED: 3;
+    constructor(url: string, options?: { readonly perMessageDeflate?: boolean; readonly handshakeTimeout?: number });
     readonly readyState: number;
     send(data: string): void;
     close(code?: number, reason?: string): void;

@@ -11,6 +11,7 @@ import type {
   Message,
   ModelList,
   PluginRecord,
+  Routine,
   Settings,
   Turn,
 } from "../model.js";
@@ -50,6 +51,19 @@ export const sampleConversation: Conversation = {
 
 const messageBase = { conversation: "conv-main", turn: "turn-1", createdAt: at, replaced: false };
 
+const sampleConnect: Message = {
+  ...messageBase,
+  kind: "connect",
+  id: "msg-connect",
+  seq: 6,
+  text: "Sign in to GitHub (work)",
+  plugin: null,
+  connector: "github",
+  label: "work",
+  reason: "sign-in",
+  state: "needs_auth",
+};
+
 export const sampleMessages: readonly Message[] = [
   {
     ...messageBase,
@@ -73,6 +87,7 @@ export const sampleMessages: readonly Message[] = [
   },
   { ...messageBase, kind: "event", id: "msg-event", seq: 4, type: "model-switched", text: "Switched to model-b" },
   { ...messageBase, kind: "card", id: "msg-card", seq: 5, turn: null, text: "Morning card", routine: "routine-1" },
+  sampleConnect,
 ];
 
 export const sampleTurn: Turn = {
@@ -90,6 +105,7 @@ export const sampleTurn: Turn = {
 };
 
 export const sampleApproval: Approval = {
+  kind: "ask",
   id: "appr-1",
   bot: "bot-test",
   conversation: "conv-main",
@@ -229,6 +245,25 @@ const samplePlugin = {
   skills: ["notes"],
 } satisfies PluginRecord;
 
+const sampleRoutine = {
+  id: "routine-1",
+  bot: "bot-test",
+  name: "Morning",
+  prompt: "Check the inbox",
+  schedule: {
+    kind: "weekly",
+    days: [1, 3],
+    times: [
+      { hour: 9, minute: 0 },
+      { hour: 18, minute: 0 },
+    ],
+    tz: "Asia/Seoul",
+  },
+  enabled: true,
+  lastRunAt: null,
+  nextRunAt: at,
+} satisfies Routine;
+
 type MethodSamples = {
   readonly [M in MethodName]: { readonly params: readonly Params<M>[]; readonly result: readonly Result<M>[] };
 };
@@ -276,6 +311,20 @@ export const METHOD_SAMPLES: MethodSamples = {
     result: [{ path: "instructions.md", size: 8, modifiedAt: at }],
   },
   "bot.files.delete": { params: [{ bot: "bot-test", path: "old.md", key: "k-4" }], result: [{}] },
+  "profile.read": {
+    params: [{}],
+    result: [
+      { text: "Likes tea.", modifiedAt: at },
+      { text: "", modifiedAt: null },
+    ],
+  },
+  "profile.write": {
+    params: [
+      { text: "Likes tea.", key: "k-profile" },
+      { text: "Likes tea.", key: "k-profile-2", baseModifiedAt: at },
+    ],
+    result: [{ text: "Likes tea.", modifiedAt: at }],
+  },
   "conversation.read": {
     params: [{ conversation: "conv-main" }, { conversation: "conv-main", before: 40, limit: 50 }],
     result: [{ eventSeq: 42, messages: sampleMessages, turns: [sampleTurn], more: true }],
@@ -322,6 +371,45 @@ export const METHOD_SAMPLES: MethodSamples = {
     params: [{ message: "msg-reply", emoji: "👍", key: "k-10" }, { message: "msg-reply", emoji: "👍", key: "k-11", remove: true }],
     result: [{}],
   },
+  "routine.list": {
+    params: [{}, { bot: "bot-test" }],
+    result: [{ routines: [sampleRoutine] }],
+  },
+  "routine.create": {
+    params: [
+      {
+        id: "routine-1",
+        bot: "bot-test",
+        name: "Morning",
+        prompt: "Check the inbox",
+        schedule: { kind: "weekly", days: [1], times: [{ hour: 9, minute: 0 }], tz: "Asia/Seoul" },
+      },
+      {
+        id: "routine-2",
+        bot: "bot-test",
+        name: "Hourly",
+        prompt: "Look again",
+        schedule: { kind: "every", minutes: 30 },
+        enabled: false,
+      },
+      {
+        id: "routine-3",
+        bot: "bot-test",
+        name: "Once",
+        prompt: "One time",
+        schedule: { kind: "once", at },
+      },
+    ],
+    result: [sampleRoutine],
+  },
+  "routine.update": {
+    params: [
+      { id: "routine-1", key: "k-r1", name: "Evening" },
+      { id: "routine-1", key: "k-r2", enabled: true, prompt: "Check the inbox", schedule: { kind: "every", minutes: 60 } },
+    ],
+    result: [sampleRoutine],
+  },
+  "routine.delete": { params: [{ id: "routine-1", key: "k-r3" }], result: [{}] },
   "approval.list": { params: [{}], result: [{ approvals: [sampleApproval] }] },
   "approval.resolve": {
     params: [{ id: "appr-1", decision: "allow-once", key: "k-12" }],
@@ -406,6 +494,10 @@ export const METHOD_SAMPLES: MethodSamples = {
     result: [sampleConnector],
   },
   "connector.remove": { params: [{ id: "notes", key: "k-22" }], result: [{}] },
+  "connector.propose": {
+    params: [{ connector: "github" }, { connector: "github", label: "work" }],
+    result: [sampleConnect],
+  },
   "connection.add": {
     params: [
       { id: "notes-work", connector: "notes", label: "work" },
@@ -508,5 +600,9 @@ export const EVENT_SAMPLES: EventSamples = {
   plugin: [
     { change: "upsert", plugin: samplePlugin },
     { change: "delete", id: "notes" },
+  ],
+  routine: [
+    { change: "upsert", routine: sampleRoutine },
+    { change: "delete", id: "routine-1" },
   ],
 };

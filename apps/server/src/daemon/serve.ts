@@ -1,10 +1,7 @@
-import { chmod, mkdir, stat, unlink } from "node:fs/promises";
 import { join } from "node:path";
 import { createServer, type Server as HttpServer } from "node:http";
-import { connect } from "node:net";
 import type { DatabaseSync } from "node:sqlite";
-import type { Duplex } from "node:stream";
-import { PROTOCOL_VERSION } from "@chaeyn/maru-protocol";
+import { PROTOCOL_VERSION, type EventFrame } from "@chaeyn/maru-protocol";
 import { createMcpClient } from "../connectors/client.js";
 import { replaceCachedTools, type McpClient } from "../connectors/connectors.js";
 import { migrate, openDatabase } from "../db/database.js";
@@ -26,15 +23,29 @@ import type { FetchLike } from "../providers/index.js";
 import { Hub } from "../protocol/hub.js";
 import { loadConfig } from "./config.js";
 import { HOST_ID_FILENAME, readOrCreateHostId } from "./host-id.js";
-import { DaemonError, errorCode } from "./errors.js";
+import { DaemonError } from "./errors.js";
 import type { Keychain } from "../secrets/keychain.js";
 import { openSecretStore, secretsFile, type SecretStore } from "../secrets/store.js";
 import { handleHttp } from "./http.js";
+import { startJoinedDaemon } from "../join/daemon.js";
+import { fileExists, joinFile } from "../join/files.js";
+import {
+  armExitDeadline,
+  assertListenPort,
+  boundPort,
+  closeQuietly,
+  closeServer,
+  ensureLayout,
+  ignoreClientErrors,
+  listenTcp,
+  listenUnix,
+  prepareSocket,
+  unlinkIfPresent,
+  writeStderr,
+} from "./listen.js";
 import { createLogger, type Logger } from "./log.js";
 import {
   DEFAULT_HOST,
-  DIRECTORY_MODE,
-  SOCKET_MODE,
   assertDataDirAllowed,
   assertLoopbackHost,
   assertSocketPathLength,
@@ -44,11 +55,7 @@ import {
 import type { DaemonStatus } from "./status.js";
 import { attachWebSocket, type WebSocketHub } from "./websocket.js";
 
-/**
- * How long `maru serve` waits for shutdown before it exits anyway.
- * `systemctl stop` and `launchctl bootout` have to be able to restart the daemon.
- */
-export const STOP_DEADLINE_MS = 5_000;
+export { STOP_DEADLINE_MS } from "./listen.js";
 
 export interface ServeOptions {
   /** Data directory. `MARU_HOME` is resolved by the CLI before this is called. */
@@ -60,8 +67,11 @@ export interface ServeOptions {
    * `0` asks the OS for a port and is not saved.
    */
   readonly port?: number;
-  /** Accepted and refused. Joining another daemon is a later phase. */
   readonly join?: string;
+  readonly code?: string;
+  readonly retryMs?: number;
+  readonly idleMs?: number;
+  readonly onJoinEvent?: (frame: EventFrame) => void;
   /** Home directory used only to recognize the OpenClaw state directory. */
   readonly home?: string;
   /** Receives the same JSON lines as `logs/daemon.log`. Defaults to stderr. */
@@ -87,6 +97,7 @@ export interface ServeOptions {
   readonly mcp?: McpClient;
   /** Model calls. Tests pass a fake. The default loads the account's provider. */
   readonly loadProvider?: ProviderSource;
+  readonly ready?: (services: Services) => void;
   /**
    * When true, exit the process if shutdown is still running after
    * {@link STOP_DEADLINE_MS}, or if a handle is still keeping the loop alive.
@@ -119,8 +130,9 @@ interface Started {
  * database, a mode 0600 Unix socket, and loopback HTTP and WebSocket on one port.
  */
 export async function startDaemon(options: ServeOptions): Promise<RunningDaemon> {
-  if (options.join !== undefined) {
-    throw new DaemonError("refused", "maru serve --join is not available yet");
+  if (options.join !== undefined) return startJoinedDaemon({ ...options, join: options.join });
+  if (await fileExists(joinFile(options.dataDir))) {
+    throw new DaemonError("refused", "this data directory is joined to a primary; run maru serve --join <primary>");
   }
   const host = options.host ?? DEFAULT_HOST;
   assertLoopbackHost(host);
@@ -249,6 +261,7 @@ async function openListeners(options: ServeOptions, paths: DataPaths, host: stri
       socket: paths.socketPath,
       pid: state.pid,
     });
+    options.ready?.(services);
     const maintenance = startModelMaintenance(services);
     return {
       paths,
@@ -280,55 +293,6 @@ async function openListeners(options: ServeOptions, paths: DataPaths, host: stri
   }
 }
 
-async function ensureLayout(paths: DataPaths): Promise<void> {
-  try {
-    await mkdir(paths.root, { recursive: true, mode: DIRECTORY_MODE });
-    await chmod(paths.root, DIRECTORY_MODE);
-    await mkdir(paths.logDir, { recursive: true, mode: DIRECTORY_MODE });
-    await chmod(paths.logDir, DIRECTORY_MODE);
-  } catch (error) {
-    if (errorCode(error) === "ENOTDIR") {
-      throw new DaemonError("refused", "the data directory is not a directory", { cause: error });
-    }
-    throw error;
-  }
-}
-
-function assertListenPort(port: number): void {
-  if (!Number.isSafeInteger(port) || port < 0 || port > 65535) {
-    throw new DaemonError("invalid-port", "port must be an integer from 0 to 65535");
-  }
-}
-
-function ignoreClientErrors(server: HttpServer): void {
-  server.on("clientError", (_error, socket: Duplex) => {
-    if (socket.writable) socket.end("HTTP/1.1 400 Bad Request\r\nConnection: close\r\n\r\n");
-    else socket.destroy();
-  });
-}
-
-function listenTcp(server: HttpServer, port: number, host: string): Promise<void> {
-  return listen(server, () => {
-    server.listen(port, host);
-  }).catch((error: unknown) => {
-    throw explainListen(error, "tcp", port);
-  });
-}
-
-async function listenUnix(server: HttpServer, socketPath: string): Promise<void> {
-  const previous = process.umask(0o177);
-  try {
-    await listen(server, () => {
-      server.listen(socketPath);
-    });
-  } catch (error) {
-    throw explainListen(error, "unix", 0);
-  } finally {
-    process.umask(previous);
-  }
-  await chmod(socketPath, SOCKET_MODE);
-}
-
 interface LiveStatus {
   pid: number;
   dataDir: string;
@@ -353,116 +317,3 @@ function snapshot(state: LiveStatus): DaemonStatus {
   };
 }
 
-function listen(server: HttpServer, start: () => void): Promise<void> {
-  return new Promise((resolve, reject) => {
-    const onError = (error: Error) => {
-      server.off("listening", onListening);
-      reject(error);
-    };
-    const onListening = () => {
-      server.off("error", onError);
-      resolve();
-    };
-    server.once("error", onError);
-    server.once("listening", onListening);
-    try {
-      start();
-    } catch (error) {
-      server.off("error", onError);
-      server.off("listening", onListening);
-      reject(error instanceof Error ? error : new DaemonError("internal", "listen failed"));
-    }
-  });
-}
-
-function explainListen(error: unknown, kind: "tcp" | "unix", port: number): Error {
-  const code = errorCode(error);
-  if (kind === "tcp" && code === "EADDRINUSE") {
-    return new DaemonError("busy", `port ${String(port)} is already in use`, { cause: error });
-  }
-  if (kind === "unix" && (code === "EADDRINUSE" || code === "EEXIST")) {
-    return new DaemonError("running", "a daemon is already running for this data directory", { cause: error });
-  }
-  if (error instanceof Error) return error;
-  return new DaemonError("internal", "listen failed");
-}
-
-function boundPort(server: HttpServer): number {
-  const address = server.address();
-  if (address === null || typeof address === "string") {
-    throw new DaemonError("internal", "the HTTP listener has no TCP port");
-  }
-  return address.port;
-}
-
-async function prepareSocket(socketPath: string): Promise<void> {
-  try {
-    await stat(socketPath);
-  } catch (error) {
-    if (errorCode(error) === "ENOENT") return;
-    throw error;
-  }
-  if (await socketIsLive(socketPath)) {
-    throw new DaemonError("running", "a daemon is already running for this data directory");
-  }
-  await unlink(socketPath);
-}
-
-function socketIsLive(socketPath: string): Promise<boolean> {
-  return new Promise((resolve) => {
-    const socket = connect(socketPath);
-    const finish = (live: boolean) => {
-      socket.destroy();
-      resolve(live);
-    };
-    socket.once("connect", () => {
-      finish(true);
-    });
-    socket.once("error", () => {
-      finish(false);
-    });
-  });
-}
-
-function closeServer(server: HttpServer): Promise<void> {
-  if (!server.listening) return Promise.resolve();
-  return new Promise((resolve, reject) => {
-    server.close((error) => {
-      if (error) reject(error);
-      else resolve();
-    });
-  });
-}
-
-async function unlinkIfPresent(socketPath: string): Promise<void> {
-  try {
-    await unlink(socketPath);
-  } catch (error) {
-    if (errorCode(error) === "ENOENT") return;
-    throw error;
-  }
-}
-
-async function closeQuietly(step: () => Promise<void>): Promise<void> {
-  try {
-    await step();
-  } catch {
-    // A failed cleanup step must not hide the error that started the shutdown.
-  }
-}
-
-function writeStderr(line: string): void {
-  process.stderr.write(line);
-}
-
-/**
- * The timer is unref'd, so a finished shutdown does not wait for it.
- * It still fires when some other handle is keeping the loop alive.
- */
-function armExitDeadline(exitProcess: boolean | undefined): void {
-  if (exitProcess !== true) return;
-  const timer = setTimeout(() => {
-    process.exit(0);
-  }, STOP_DEADLINE_MS);
-  timer.unref();
-}

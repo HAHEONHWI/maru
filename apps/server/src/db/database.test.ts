@@ -75,6 +75,8 @@ describe("migrate from an empty file", () => {
       for (const table of DEFERRED_TABLES) {
         expect(names.has(table)).toBe(false);
       }
+      expect(names.has("routines")).toBe(true);
+      expect(names.has("routine_runs")).toBe(true);
 
       const recorded = db
         .prepare("SELECT version, name FROM schema_migrations ORDER BY version")
@@ -89,8 +91,11 @@ describe("migrate from an empty file", () => {
         { version: 7, name: "plugin_skills" },
         { version: 8, name: "approval_binding" },
         { version: 9, name: "reaction_row" },
+        { version: 10, name: "approval_draft" },
+        { version: 11, name: "routines" },
+        { version: 12, name: "connect_card" },
       ]);
-      expect(SCHEMA_VERSION).toBe(9);
+      expect(SCHEMA_VERSION).toBe(12);
       expect(columnNames(db, "reactions")).toEqual(expect.arrayContaining(["id", "removed_at"]));
       expect(names.has("plugins")).toBe(true);
       expect(columnNames(db, "plugins")).toContain("skills");
@@ -101,7 +106,7 @@ describe("migrate from an empty file", () => {
       expect(columnNames(db, "accounts")).toEqual(
         expect.arrayContaining(["error", "client_id", "subject", "model_list_builtin"]),
       );
-      expect(columnNames(db, "approvals")).toEqual(expect.arrayContaining(["binding"]));
+      expect(columnNames(db, "approvals")).toEqual(expect.arrayContaining(["binding", "kind", "preview"]));
       expect(columnNames(db, "turns")).toEqual(
         expect.arrayContaining(["queued", "status_text", "partial_message_id", "partial_text", "routine_id", "prompt"]),
       );
@@ -150,6 +155,8 @@ describe("migrate from an empty file", () => {
     try {
       migrate(db, [first]);
       expect(columnNames(db, "accounts")).not.toContain("error");
+      expect(tableNames(db).has("routines")).toBe(false);
+      expect(tableNames(db).has("routine_runs")).toBe(false);
       migrate(db);
       expect(columnNames(db, "accounts")).toEqual(
         expect.arrayContaining(["error", "client_id", "subject", "model_list_builtin"]),
@@ -164,6 +171,9 @@ describe("migrate from an empty file", () => {
         { version: 7, name: "plugin_skills" },
         { version: 8, name: "approval_binding" },
         { version: 9, name: "reaction_row" },
+        { version: 10, name: "approval_draft" },
+        { version: 11, name: "routines" },
+        { version: 12, name: "connect_card" },
       ]);
       expect(tableNames(db).has("entry_skips")).toBe(true);
       expect(columnNames(db, "turns")).toEqual(expect.arrayContaining(["partial_text", "prompt", "routine_id"]));
@@ -264,6 +274,8 @@ describe("migrate from an empty file", () => {
         db.prepare("SELECT kind, client_id, subject, model_list_builtin FROM accounts WHERE id = 'plan'").get(),
       ).toEqual({ kind: "chatgpt", client_id: "oaiapp_kept", subject: "subject-kept", model_list_builtin: 1 });
       expect(tableNames(db).has("entry_skips")).toBe(true);
+      expect(tableNames(db).has("routines")).toBe(true);
+      expect(tableNames(db).has("routine_runs")).toBe(true);
       expect(db.prepare("SELECT model_id FROM models WHERE account_id = 'plan'").get()).toEqual({ model_id: "gpt-test" });
       expect(db.prepare("SELECT version, name FROM schema_migrations ORDER BY version").all()).toEqual([
         { version: 1, name: "phase0_phase1" },
@@ -275,6 +287,9 @@ describe("migrate from an empty file", () => {
         { version: 7, name: "plugin_skills" },
         { version: 8, name: "approval_binding" },
         { version: 9, name: "reaction_row" },
+        { version: 10, name: "approval_draft" },
+        { version: 11, name: "routines" },
+        { version: 12, name: "connect_card" },
       ]);
       db.prepare(
         `INSERT INTO entry_skips (account_id, model_id, skip_until, error)
@@ -618,6 +633,66 @@ describe("migrate from an empty file", () => {
       expect(eventsAfter(blocked, 0)).toEqual([]);
     } finally {
       blocked.close();
+      db.close();
+    }
+  });
+
+  it("migrates a version 9 database and accepts a connect card", () => {
+    const filename = tempDatabaseFile();
+    const db = openDatabase(filename);
+    try {
+      migrate(
+        db,
+        MIGRATIONS.filter((migration) => migration.version <= 9),
+      );
+      expect(MIGRATIONS[0]?.sql.includes("'connect'")).toBe(false);
+      db.prepare("INSERT INTO bots (id, name, created_at) VALUES (?, ?, ?)").run(
+        "bot-1",
+        "Bot",
+        "2026-01-01T00:00:00.000Z",
+      );
+      db.prepare("INSERT INTO conversations (id, bot_id, kind, created_at) VALUES (?, ?, 'main', ?)").run(
+        "conv-1",
+        "bot-1",
+        "2026-01-01T00:00:00.000Z",
+      );
+      db.prepare(
+        "INSERT INTO messages (id, conversation_id, seq, kind, text, created_at) VALUES (?, ?, 1, 'user', ?, ?)",
+      ).run("m1", "conv-1", "keep this harbour", "2026-01-01T00:00:01.000Z");
+      db.prepare(
+        "INSERT INTO turns (id, conversation_id, trigger, status, started_at) VALUES (?, ?, 'user', 'done', ?)",
+      ).run("turn-1", "conv-1", "2026-01-01T00:00:01.000Z");
+      expect(() => {
+        db.prepare(
+          "INSERT INTO messages (id, conversation_id, seq, kind, text, created_at) VALUES ('m-early', 'conv-1', 2, 'connect', 'x', '2026-01-01T00:00:02.000Z')",
+        ).run();
+      }).toThrow(/CHECK/);
+      migrate(db);
+      expect(db.prepare("SELECT version, name FROM schema_migrations WHERE version = 12").get()).toEqual({
+        version: 12,
+        name: "connect_card",
+      });
+      expect(db.prepare("SELECT text FROM messages WHERE id = 'm1'").get()).toEqual({ text: "keep this harbour" });
+      db.prepare(
+        "INSERT INTO messages (id, conversation_id, seq, kind, text, created_at) VALUES (?, ?, 2, 'connect', ?, ?)",
+      ).run("m-connect", "conv-1", "Sign in to Mail", "2026-01-01T00:00:02.000Z");
+      db.prepare(
+        "INSERT INTO turns (id, conversation_id, trigger, status, started_at, prompt) VALUES (?, ?, 'connect', 'done', ?, ?)",
+      ).run("turn-connect", "conv-1", "2026-01-01T00:00:03.000Z", "mail/work is connected. Continue.");
+      const search = db.prepare(`
+        SELECT m.id AS id
+        FROM messages_fts
+        JOIN messages AS m ON m.rowid = messages_fts.rowid
+        WHERE messages_fts MATCH ? AND m.conversation_id = ?
+        ORDER BY m.seq
+      `);
+      expect(search.all("harbour", "conv-1")).toEqual([{ id: "m1" }]);
+      expect(search.all("Mail", "conv-1")).toEqual([{ id: "m-connect" }]);
+      expect(db.prepare("SELECT trigger, prompt FROM turns WHERE id = 'turn-1'").get()).toEqual({
+        trigger: "user",
+        prompt: null,
+      });
+    } finally {
       db.close();
     }
   });

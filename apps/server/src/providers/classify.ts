@@ -65,6 +65,60 @@ export function classifyResponses(error: unknown): FailureClass {
   return classifyResponsesSignal(signal);
 }
 
+export function classifyChatCompletions(error: unknown): FailureClass {
+  const early = classifyStop(error);
+  if (early !== undefined) return early;
+  const signal = readSignal(error);
+  if (signal === undefined) return network(error);
+  if (hasApiKeyInvalid(error)) return result("auth", signal.message || "the API key was rejected", retryOf(signal));
+  return classifyChatSignal(signal);
+}
+
+function classifyChatSignal(signal: ErrorSignal): FailureClass {
+  const message = signal.message ?? "";
+  const retryAfter = retryOf(signal);
+  if (signal.type === "content_policy_violation") return result("refusal", message || "the provider refused the request", null);
+  if (
+    signal.code === "context_length_exceeded" ||
+    signal.type === "context_length_exceeded" ||
+    /context (window|length)|maximum context|input token count exceeds|prompt is too long|too many tokens/i.test(message)
+  ) {
+    return result("context_too_long", message || "the context is too long", null);
+  }
+  if (signal.status === 402 || signal.type === "payment_required" || signal.type === "insufficient_quota" || isQuotaCode(signal.code)) {
+    return result("quota", message || "the account is out of quota", retryAfter);
+  }
+  if (signal.status === 404 || signal.type === "not_found" || signal.code === "model_not_found") {
+    return result("model_not_found", message || "the model was not found", retryAfter);
+  }
+  if (
+    signal.status === 401 ||
+    signal.status === 403 ||
+    signal.type === "authentication" ||
+    /api key not valid|invalid api key|incorrect api key|api key was reported as leaked/i.test(message)
+  ) {
+    return result("auth", message || "the API key was rejected", retryAfter);
+  }
+  if (signal.type === "provider_overloaded" || signal.type === "UNAVAILABLE" || signal.status === 529 || signal.status >= 500) {
+    return result("overload", message || "the provider is overloaded", retryAfter);
+  }
+  if (signal.status === 429 || signal.type === "rate_limit_exceeded" || signal.type === "RESOURCE_EXHAUSTED" || signal.code === "RESOURCE_EXHAUSTED") {
+    return result("rate_limit", message || "the provider rate limit was reached", retryAfter);
+  }
+  if (signal.status === 400 || signal.type === "INVALID_ARGUMENT" || signal.type === "invalid_request_error") {
+    return result("invalid_request", message || "the provider rejected the request", retryAfter);
+  }
+  return result("network", message || "the provider request failed", retryAfter);
+}
+
+function hasApiKeyInvalid(value: unknown, depth = 0): boolean {
+  if (depth > 6 || value === null || typeof value !== "object") return false;
+  if (Array.isArray(value)) return value.some((item) => hasApiKeyInvalid(item, depth + 1));
+  if (!isPlainObject(value)) return false;
+  if (value["reason"] === "API_KEY_INVALID") return true;
+  return Object.values(value).some((item) => hasApiKeyInvalid(item, depth + 1));
+}
+
 function classifyStop(error: unknown): FailureClass | undefined {
   if (error instanceof Cancelled || (error instanceof Error && error.name === "AbortError")) {
     return result("cancelled", "cancelled", null);

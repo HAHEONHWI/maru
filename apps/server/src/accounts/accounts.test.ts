@@ -114,7 +114,7 @@ describe("maru account", () => {
       () => "stored",
       (error: unknown) => (error instanceof Error ? error.message : "failed"),
     );
-    expect(google).toMatch(/chat-completions/);
+    expect(google).toMatch(/no sealing key/);
     expect(google).not.toContain(CANARY);
 
     setSubscriptionSignInReader(() => Promise.resolve(false));

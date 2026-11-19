@@ -2,11 +2,15 @@ import type { DatabaseSync } from "node:sqlite";
 import type { MethodName, Params, RequestFrame, ResponseFrame, Result } from "@chaeyn/maru-protocol";
 import { addAccount, listAccounts, removeAccount, testAccount } from "../accounts/accounts.js";
 import { createBot, deleteBot, deletedWithKey, listBots, readBot, updateBot, updateConversationSettings } from "../bots/bots.js";
+import { createRoutine, deleteRoutine, listRoutinesFor, updateRoutine } from "../routines/routines.js";
 import { deleteBotFile, listBotFiles, provisionBotFolder, readBotFile, removeBotFolder, writeBotFile } from "../bots/files.js";
+import { readProfile, writeProfile } from "../bots/profile.js";
+import { proposeConnectCard, resolveConnectCards } from "../connectors/card.js";
 import {
   addConnection,
   addConnector,
   listConnectors,
+  readConnector,
   removeConnection,
   removeConnector,
   testConnection,
@@ -22,11 +26,19 @@ import { reactToMessage } from "../conversations/reactions.js";
 import { markRead } from "../conversations/read.js";
 import { displayCode, type PairingCodes } from "../devices/pairing.js";
 import { listDevices, revokeDevice } from "../devices/devices.js";
-import { editConversation, retryConversation, sendConversation, stopConversation, type ProviderSource } from "../loop/engine.js";
+import {
+  editConversation,
+  retryConversation,
+  sendConversation,
+  startTurn,
+  stopConversation,
+  type ProviderSource,
+} from "../loop/engine.js";
 import { noteAccountAdded, refreshModels } from "../models/refresh.js";
 import { listModelAccounts } from "../models/store.js";
 import { Cancelled, safeMessage, type FetchLike } from "../providers/index.js";
 import { catalogPlugins, installPlugin, removePlugin } from "../plugins/install.js";
+import { readSettings, updateSettings } from "../settings/settings.js";
 import { listSkills } from "../skills/skills.js";
 import type { SecretStore } from "../secrets/store.js";
 import { MethodError } from "./errors.js";
@@ -98,6 +110,8 @@ const HANDLERS: { readonly [M in MethodName]?: Handler<M> } = {
     await deleteBotFile(dataDir, params.bot, params.path);
     return {};
   },
+  "profile.read": ({ dataDir }) => readProfile(dataDir),
+  "profile.write": ({ dataDir }, _caller, params) => writeProfile(dataDir, params),
   "device.list": ({ db }) => ({ devices: listDevices(db) }),
   "device.add": ({ pairing }, _caller, params) => {
     const pending = pairing.issue(params.name, params.kind, params.key);
@@ -120,6 +134,8 @@ const HANDLERS: { readonly [M in MethodName]?: Handler<M> } = {
   "model.list": ({ db, now }, _caller, params) => listModelAccounts(db, now(), params.account),
   "model.refresh": (services, _caller, params) => refreshModels(services, params.key, params.account),
   "skill.list": ({ dataDir }) => ({ skills: listSkills(dataDir) }),
+  "settings.get": ({ db }) => readSettings(db),
+  "settings.update": ({ db, now }, _caller, params) => updateSettings(db, params, now().toISOString()),
   "conversation.read": (services, _caller, params) => readConversationPage(services.db, params),
   "conversation.send": (services, _caller, params) => sendConversation(services, params),
   "conversation.post": (services, caller, params) => postConversation(services, caller, params),
@@ -129,6 +145,13 @@ const HANDLERS: { readonly [M in MethodName]?: Handler<M> } = {
   "conversation.settings": ({ db, now }, _caller, params) => updateConversationSettings(db, params, now().toISOString()),
   "conversation.markRead": ({ db }, _caller, params) => markRead(db, params),
   "message.react": ({ db, now }, caller, params) => reactToMessage(db, caller, params, now().toISOString()),
+  "routine.list": ({ db }, caller, params) => listRoutinesFor(db, caller, params.bot),
+  "routine.create": ({ db, now }, caller, params) => createRoutine(db, caller, params, now()),
+  "routine.update": ({ db, now }, caller, params) => updateRoutine(db, caller, params, now()),
+  "routine.delete": ({ db, now }, caller, params) => {
+    deleteRoutine(db, caller, params, now());
+    return {};
+  },
   "approval.list": (services) => ({ approvals: listApprovals(services.db, services.hub, services.now().toISOString()) }),
   "approval.resolve": (services, caller, params) =>
     resolveApproval(
@@ -145,8 +168,31 @@ const HANDLERS: { readonly [M in MethodName]?: Handler<M> } = {
   "connector.update": ({ db, mcp, now }, _caller, params) => updateConnector(db, params, now().toISOString(), mcp),
   "connector.remove": ({ db, secrets, mcp, now }, _caller, params) =>
     removeConnector(db, secrets, params.id, now().toISOString(), mcp),
-  "connection.add": ({ db, secrets, fetch, mcp, now }, _caller, params) =>
-    addConnection(db, secrets, params, now().toISOString(), { fetch, mcp }),
+  "connector.propose": ({ db, now }, caller, params) => {
+    if (caller.kind !== "bot") throw new MethodError("forbidden", "connector.propose runs inside a bot turn");
+    return proposeConnectCard(db, caller, params.connector, params.label ?? null, now().toISOString());
+  },
+  "connection.add": async (services, _caller, params) => {
+    const now = services.now().toISOString();
+    const added = await addConnection(services.db, services.secrets, params, now, {
+      fetch: services.fetch,
+      mcp: services.mcp,
+    });
+    const plugin = readConnector(services.db, added.connector)?.plugin ?? null;
+    const continuations = resolveConnectCards(
+      services.db,
+      { id: added.id, connector: added.connector, label: added.label, plugin },
+      now,
+    );
+    for (const continuation of continuations) {
+      startTurn(services, {
+        conversationId: continuation.conversationId,
+        trigger: "connect",
+        prompt: continuation.prompt,
+      });
+    }
+    return added;
+  },
   "connection.update": ({ db, now }, _caller, params) => updateConnection(db, params, now().toISOString()),
   "connection.remove": ({ db, secrets, mcp, now }, _caller, params) =>
     removeConnection(db, secrets, params.id, now().toISOString(), mcp),

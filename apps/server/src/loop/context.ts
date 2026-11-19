@@ -193,6 +193,9 @@ export function contextFor(
   turn: { readonly id: string; readonly trigger: string },
   routinePrompt: string | null,
 ): ModelContent[] {
+  if (turn.trigger === "connect" && routinePrompt !== null && routinePrompt.length > 0) {
+    return [...toContents(rows), { role: "user", text: routinePrompt }];
+  }
   const replayPrompt =
     turn.trigger === "routine" || (turn.trigger === "retry" && routinePrompt !== null && routinePrompt.length > 0);
   if (!replayPrompt) return toContents(rows);
@@ -217,6 +220,7 @@ function pushRow(out: ModelContent[], row: StoredMessage, byId: ReadonlyMap<stri
       return;
     case "step":
     case "event":
+    case "connect":
       return;
     default: {
       const unreachable: never = message;

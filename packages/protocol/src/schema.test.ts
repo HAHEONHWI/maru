@@ -55,6 +55,27 @@ describe("field rules", () => {
     expect(parse(send, { ...base, replyTo: "not an id" }).ok).toBe(false);
   });
 
+  it("accepts a connect card", () => {
+    const row = {
+      id: "m",
+      conversation: "c",
+      seq: 1,
+      turn: null,
+      createdAt: "2026-01-02T03:04:05Z",
+      replaced: false,
+      kind: "connect",
+      text: "Connect GitHub",
+      plugin: "github",
+      connector: null,
+      label: null,
+      reason: "install",
+      state: "needs_auth",
+    };
+    expect(parse(message, row).ok).toBe(true);
+    expect(parse(message, { ...row, reason: "later" }).ok).toBe(false);
+    expect(parse(message, { ...row, plugin: null, connector: null }).ok).toBe(true);
+  });
+
   it("accepts a user row with or without replyTo and a conversation with an empty preview", () => {
     const row = { id: "m", conversation: "c", seq: 1, turn: null, createdAt: "2026-01-02T03:04:05Z", replaced: false };
     const user = { ...row, kind: "user", text: "hi", attachments: [] };
@@ -99,6 +120,24 @@ describe("field rules", () => {
     expect(parse(jsonValue, "😀".repeat(8_192)).ok).toBe(false);
   });
 
+  it("parses each routine schedule and refuses cron, an extra field, and a bad zone", () => {
+    const create = METHODS["routine.create"].params;
+    const base = { id: "routine-1", bot: "bot-test", name: "Morning", prompt: "Check the inbox" };
+    expect(parse(create, { ...base, schedule: { kind: "weekly", days: [1], times: [{ hour: 9, minute: 0 }], tz: "Asia/Seoul" } }).ok).toBe(true);
+    expect(parse(create, { ...base, schedule: { kind: "every", minutes: 30 } }).ok).toBe(true);
+    expect(parse(create, { ...base, schedule: { kind: "once", at: "2026-06-01T12:00:00.000Z" } }).ok).toBe(true);
+    expect(parse(create, { ...base, schedule: { kind: "cron", expr: "0 9 * * 1" } }).ok).toBe(false);
+    expect(
+      parse(create, {
+        ...base,
+        schedule: { kind: "weekly", days: [1], times: [{ hour: 9, minute: 0 }], tz: "Asia/Seoul", expr: "0 9 * * 1" },
+      }).ok,
+    ).toBe(false);
+    expect(parse(create, { ...base, schedule: { kind: "weekly", days: [1], times: [{ hour: 9, minute: 0 }], tz: "Not/AZone" } }).ok).toBe(false);
+    expect(parse(create, { ...base, schedule: { kind: "weekly", days: [1, 1], times: [{ hour: 9, minute: 0 }], tz: "UTC" } }).ok).toBe(false);
+    expect(parse(create, { ...base, schedule: { kind: "every", minutes: 0 } }).ok).toBe(false);
+  });
+
   it("refuses an api-key account with an engine, and a subscription with a key", () => {
     const add = METHODS["account.add"].params;
     expect(parse(add, { kind: "api-key", id: "a", label: "A", provider: "openai", apiKey: "k", engine: "codex" }).ok).toBe(false);
@@ -114,6 +153,8 @@ describe("POST /pair", () => {
   it("accepts a code, a base64url public key, and a name", () => {
     expect(parse(pairRequest, { code: "ABC-123", publicKey: "MCowBQYDK2VwAyEA", name: "test-box" }).ok).toBe(true);
     expect(parse(pairResponse, { device: "dev-1" }).ok).toBe(true);
+    expect(parse(pairRequest, { code: "ABC-123", publicKey: "MCowBQYDK2VwAyEA", name: "test-box", kind: "joined" }).ok).toBe(true);
+    expect(parse(pairRequest, { code: "ABC-123", publicKey: "MCowBQYDK2VwAyEA", name: "test-box", kind: "primary" }).ok).toBe(false);
   });
 
   it("refuses a padded key, a short code, and an unknown field", () => {
