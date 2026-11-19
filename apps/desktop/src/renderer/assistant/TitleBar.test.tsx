@@ -1,10 +1,12 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { resetBotGroupsCache, saveBotGroups } from './groups'
 import { TitleBar } from './TitleBar'
 import { UiProvider } from './ui'
 
 const dispatch = vi.fn()
+let currentView: unknown = null
 
 vi.mock('./context', async () => {
   const actual = await vi.importActual<typeof import('./context')>('./context')
@@ -15,7 +17,7 @@ vi.mock('./context', async () => {
       platform: 'darwin',
     }),
     useAssistantState: () => ({
-      view: null,
+      view: currentView,
       rail: { open: true, tab: 'workers' },
       index: { agents: [], sessions: [], connection: { kind: 'connected' } },
     }),
@@ -37,6 +39,9 @@ describe('TitleBar sidebar toggle', () => {
   afterEach(() => {
     cleanup()
     dispatch.mockReset()
+    currentView = null
+    window.localStorage.clear()
+    resetBotGroupsCache()
   })
 
   it('calls onToggleCollapsed when the sidebar control is activated', () => {
@@ -85,5 +90,55 @@ describe('TitleBar sidebar toggle', () => {
     expect(screen.queryByRole('button', { name: 'Actions' })).toBeNull()
     expect(screen.queryByRole('menuitem', { name: /share/i })).toBeNull()
     expect(screen.queryByText(/share/i)).toBeNull()
+  })
+
+  it('shows Team label and fallback name in the thread header for team views', () => {
+    saveBotGroups([
+      {
+        id: 'design-review',
+        name: 'Design review',
+        coordinatorId: 'chief',
+        memberIds: ['chief', 'research'],
+        sessionKey: 'agent:chief:group-design-review',
+        createdAt: 1,
+        updatedAt: 1,
+      },
+    ])
+    currentView = {
+      kind: 'group',
+      groupId: 'design-review',
+      coordinatorId: 'chief',
+      session: { kind: 'existing', key: 'agent:chief:group-design-review' },
+    }
+    const { rerender } = render(
+      <UiProvider container={document.body}>
+        <TitleBar
+          collapsed={false}
+          onToggleCollapsed={() => {}}
+          onSearch={() => {}}
+          onNewBot={() => {}}
+        />
+      </UiProvider>,
+    )
+    expect(screen.getByLabelText('Design review, team')).toBeTruthy()
+    expect(screen.getByText('Team')).toBeTruthy()
+
+    currentView = {
+      kind: 'group',
+      groupId: 'missing',
+      coordinatorId: 'chief',
+      session: { kind: 'existing', key: 'agent:chief:group-missing' },
+    }
+    rerender(
+      <UiProvider container={document.body}>
+        <TitleBar
+          collapsed={false}
+          onToggleCollapsed={() => {}}
+          onSearch={() => {}}
+          onNewBot={() => {}}
+        />
+      </UiProvider>,
+    )
+    expect(screen.getByLabelText('Team, team')).toBeTruthy()
   })
 })

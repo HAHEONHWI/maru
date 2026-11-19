@@ -69,7 +69,7 @@ describe('Composer @mention picker', () => {
     input.focus()
     typeInto(input, '@')
 
-    const listbox = screen.getByRole('listbox', { name: 'Mention a group member' })
+    const listbox = screen.getByRole('listbox', { name: 'Mention a team member' })
     const options = within(listbox).getAllByRole('option')
     expect(options.map((option) => option.textContent)).toEqual([
       'Chief of Staff@chief',
@@ -520,7 +520,7 @@ describe('Conversation group vs 1:1 mention wiring', () => {
 
     const groupInput = screen.getByRole<HTMLTextAreaElement>('textbox')
     typeInto(groupInput, '@')
-    const listbox = screen.getByRole('listbox', { name: 'Mention a group member' })
+    const listbox = screen.getByRole('listbox', { name: 'Mention a team member' })
     expect(within(listbox).getAllByRole('option')).toHaveLength(3)
   })
 })

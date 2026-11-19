@@ -266,7 +266,7 @@ export async function enterState(action, arg, mac) {
           !text.includes("[Maru group:")
           ? true
           : null;
-      }, "group transcript");
+      }, "team transcript");
     });
   }
   if (action === "palette") {
@@ -285,7 +285,7 @@ export async function enterState(action, arg, mac) {
         [...document.querySelectorAll("button")].find(
           (button) => button.getAttribute("aria-label") === "Desk, 2 bots",
         ),
-      "Desk group",
+      "Desk team",
     ).then((button) => {
       button.click();
       return wait(() => {
@@ -303,7 +303,7 @@ export async function enterState(action, arg, mac) {
           text.includes("What did we decide about the shared notes?")
           ? true
           : null;
-      }, "live group typing row").then(() => true);
+      }, "live team typing row").then(() => true);
     });
   }
   if (action === "scroll-up") {
@@ -438,17 +438,17 @@ export async function enterState(action, arg, mac) {
       groupButton.click();
     } else {
       const newGroup = await wait(
-        () => document.querySelector("button[aria-label='New group']"),
-        "New group button",
+        () => document.querySelector("button[aria-label='New team']"),
+        "New team button",
       );
       newGroup.click();
       const dialog = await wait(
         () => document.querySelector("[role='dialog']"),
-        "New group dialog",
+        "New team dialog",
       );
       const nameInput = await wait(
         () => dialog.querySelector("input[type='text'], input:not([type])"),
-        "group name input",
+        "team name input",
       );
       setReactValue(nameInput, "Launch");
       for (const label of ["Research", "Writing", "Study"]) {
@@ -460,18 +460,18 @@ export async function enterState(action, arg, mac) {
         if (checkbox && !checkbox.checked) checkbox.click();
       }
       const submit = [...dialog.querySelectorAll("button")].find(
-        (button) => button.textContent.trim() === "Create group",
+        (button) => button.textContent.trim() === "Create team",
       );
-      if (!submit) throw new Error("missing Create group button");
+      if (!submit) throw new Error("missing Create team button");
       submit.click();
       await wait(
         () => document.querySelector("[role='dialog']") == null,
-        "New group dialog closed",
+        "New team dialog closed",
       );
     }
     await wait(
       () => (document.querySelector(".titlebar")?.textContent || "").includes("Launch"),
-      "Launch group open",
+      "Launch team open",
     );
     const frame = () =>
       new Promise((resolve) =>
@@ -480,7 +480,7 @@ export async function enterState(action, arg, mac) {
     await frame();
     const composer = await wait(
       () => document.querySelector("textarea.composer-input"),
-      "group composer",
+      "team composer",
     );
     if (!document.querySelector(".mention-chip")) {
       composer.focus();

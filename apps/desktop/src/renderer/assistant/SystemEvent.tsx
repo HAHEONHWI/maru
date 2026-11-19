@@ -50,7 +50,7 @@ export function SystemEvent({
     !!sourceAgentId
   const label =
     event.kind === 'group-message'
-      ? `from group ${event.groupName ?? group?.name ?? event.label.replace(/^from group /, '')}`
+      ? `from team ${event.groupName ?? group?.name ?? event.label.replace(/^from (?:team|group) /, '')}`
       : event.kind === 'inter-session' && sourceAgentId
         ? `Message from ${appearance.displayName || sourceAgentId}`
         : event.kind === 'handoff' && sourceAgentId

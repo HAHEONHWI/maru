@@ -137,6 +137,7 @@ export type AssistantIndex = {
   agents: Agent[]
   sessions: Session[]
   routines: Routine[]
+  serverPaired?: boolean
 }
 
 export type RunState = 'running' | 'done' | 'error' | 'aborted'
@@ -384,6 +385,7 @@ export type AssistantPush =
   | { type: 'open-session'; sessionKey: string }
 
 export type CreateAgentInput = {
+  id?: string
   name: string
   title?: string | null
   model?: string | null

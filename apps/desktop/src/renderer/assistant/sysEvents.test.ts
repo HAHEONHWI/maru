@@ -118,7 +118,7 @@ describe('readSystemEvent', () => {
     })
   })
 
-  it('classifies inbound group sessions_send as from group <slug>', () => {
+  it('classifies inbound group sessions_send as from team <slug>', () => {
     const fromGroup = {
       ...FIXTURES.interSession,
       id: 'group-in',
@@ -134,7 +134,7 @@ describe('readSystemEvent', () => {
     }
     expect(readSystemEvent(fromGroup)).toMatchObject({
       kind: 'group-message',
-      label: 'from group desk',
+      label: 'from team desk',
       sourceAgentId: 'chief',
       sourceSessionKey: 'agent:chief:group-desk',
     })
@@ -204,7 +204,7 @@ describe('readSystemEvent', () => {
     })
   })
 
-  it('classifies a direct group opener as from group <name> in 1:1 chats', () => {
+  it('classifies a direct group opener as from team <name> in 1:1 chats', () => {
     const text = withDirectGroupPreamble(
       { id: 'design-review', name: 'Design review' },
       [
@@ -223,7 +223,7 @@ describe('readSystemEvent', () => {
     })
     expect(readSystemEvent(direct)).toMatchObject({
       kind: 'group-message',
-      label: 'from group Design review',
+      label: 'from team Design review',
       groupId: 'design-review',
     })
 
@@ -234,7 +234,7 @@ describe('readSystemEvent', () => {
     }
     expect(readSystemEvent(withFields)).toMatchObject({
       kind: 'group-message',
-      label: 'from group Design Ops',
+      label: 'from team Design Ops',
       groupId: 'design-review',
       groupName: 'Design Ops',
     })
@@ -245,7 +245,7 @@ describe('readSystemEvent', () => {
     }
     expect(readSystemEvent(withFromGroupOnly)).toMatchObject({
       kind: 'group-message',
-      label: 'from group Launch',
+      label: 'from team Launch',
       groupId: 'Launch',
     })
   })

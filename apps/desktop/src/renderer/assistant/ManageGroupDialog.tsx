@@ -112,7 +112,7 @@ export function ManageGroupDialog({ group, agents, mode, onClose, onChanged, onD
             <Dialog.Content className="memory-dialog" aria-describedby={undefined}>
               <Dialog.Title className="memory-dialog-title">Delete {group.name}?</Dialog.Title>
               <Dialog.Description className="memory-dialog-description">
-                This removes the group session on the Gateway and clears Maru&apos;s member list.
+                This removes the team session on the Gateway and clears Maru&apos;s member list.
                 Each bot keeps its own conversation and memory.
               </Dialog.Description>
               {error && (
@@ -132,7 +132,7 @@ export function ManageGroupDialog({ group, agents, mode, onClose, onChanged, onD
                   data-variant="danger"
                   onClick={confirmDelete}
                 >
-                  Delete group
+                  Delete team
                 </button>
               </div>
             </Dialog.Content>
@@ -147,9 +147,9 @@ export function ManageGroupDialog({ group, agents, mode, onClose, onChanged, onD
       <Dialog.Portal container={container}>
         <Dialog.Overlay className="scrim" data-align="center">
           <Dialog.Content className="memory-dialog group-dialog" aria-describedby={undefined}>
-            <Dialog.Title className="memory-dialog-title">Edit group</Dialog.Title>
+            <Dialog.Title className="memory-dialog-title">Edit team</Dialog.Title>
             <Dialog.Description className="memory-dialog-description">
-              Rename the room or change members. The coordinator stays in the group.
+              Rename the room or change members. The coordinator stays in the team.
             </Dialog.Description>
             <label className="group-field">
               <span className="group-field-label">Name</span>
