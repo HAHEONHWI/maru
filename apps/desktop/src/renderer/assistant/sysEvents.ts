@@ -103,7 +103,7 @@ export function readDirectGroupOrigin(
   const groupName = explicitName || fieldName || undefined
   if (!groupId && !groupName) return null
   const preambleName = marker ? readDirectGroupName(message.text) : null
-  const fallbackName = groupName ?? preambleName ?? groupId ?? 'group'
+  const fallbackName = groupName ?? preambleName ?? groupId ?? 'team'
   return {
     ...(groupId ? { groupId } : {}),
     ...(groupName ? { groupName } : {}),
@@ -155,8 +155,8 @@ function fromProvenance(message: Message): SystemEvent | null {
       return event('subagent', 'Subagent finished', message, { sourceSessionKey, sourceAgentId })
     }
     if (sourceSessionKey && isGroupSessionKey(sourceSessionKey)) {
-      const slug = parseGroupSessionKey(sourceSessionKey)?.slug ?? 'group'
-      return event('group-message', `from group ${slug}`, message, {
+      const slug = parseGroupSessionKey(sourceSessionKey)?.slug ?? 'team'
+      return event('group-message', `from team ${slug}`, message, {
         sourceSessionKey,
         sourceAgentId,
       })
@@ -200,8 +200,8 @@ function fromTextMarkers(message: Message): SystemEvent | null {
       return event('subagent', 'Subagent finished', message, { sourceSessionKey, sourceAgentId })
     }
     if (sourceSessionKey && isGroupSessionKey(sourceSessionKey)) {
-      const slug = parseGroupSessionKey(sourceSessionKey)?.slug ?? 'group'
-      return event('group-message', `from group ${slug}`, message, {
+      const slug = parseGroupSessionKey(sourceSessionKey)?.slug ?? 'team'
+      return event('group-message', `from team ${slug}`, message, {
         sourceSessionKey,
         sourceAgentId,
       })
@@ -266,7 +266,7 @@ export function readSystemEvent(message: Message): SystemEvent | null {
 
   const directGroup = readDirectGroupOrigin(message)
   if (directGroup) {
-    return event('group-message', `from group ${directGroup.fallbackName}`, message, {
+    return event('group-message', `from team ${directGroup.fallbackName}`, message, {
       ...(directGroup.groupId ? { groupId: directGroup.groupId } : {}),
       ...(directGroup.groupName ? { groupName: directGroup.groupName } : {}),
     })

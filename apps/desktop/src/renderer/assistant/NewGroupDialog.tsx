@@ -74,9 +74,9 @@ export function NewGroupDialog({ agents: roster, connected, onClose }: Props) {
   const others = agents.filter((agent) => agent.id !== coordinator?.id)
   const memberCount = selected.length
   const blocker = !connected
-    ? 'Connect to the Gateway to create a group.'
+    ? 'Connect to the Gateway to create a team.'
     : agents.length < MIN_GROUP_MEMBERS
-      ? `A group needs at least ${String(MIN_GROUP_MEMBERS)} bots. Create another bot first.`
+      ? `A team needs at least ${String(MIN_GROUP_MEMBERS)} bots. Create another bot first.`
       : null
   const canSubmit =
     !blocker &&
@@ -142,7 +142,7 @@ export function NewGroupDialog({ agents: roster, connected, onClose }: Props) {
       <Dialog.Portal container={container}>
         <Dialog.Overlay className="scrim" data-align="center">
           <Dialog.Content className="memory-dialog group-dialog" aria-describedby={undefined}>
-            <Dialog.Title className="memory-dialog-title">New group</Dialog.Title>
+            <Dialog.Title className="memory-dialog-title">New team</Dialog.Title>
             <Dialog.Description className="memory-dialog-description">
               The default bot coordinates the room. Pick {String(MIN_GROUP_MEMBERS)}–
               {String(MAX_GROUP_MEMBERS)} bots total.
@@ -208,7 +208,7 @@ export function NewGroupDialog({ agents: roster, connected, onClose }: Props) {
                 disabled={!canSubmit}
                 onClick={() => void submit()}
               >
-                {busy ? 'Creating…' : 'Create group'}
+                {busy ? 'Creating…' : 'Create team'}
               </button>
             </div>
           </Dialog.Content>

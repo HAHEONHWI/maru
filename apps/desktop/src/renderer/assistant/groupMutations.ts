@@ -40,7 +40,7 @@ export function createGroupOptimistic(
 ): Promise<boolean> {
   let group: BotGroup | null = null
   return runOptimisticMutation<BotGroup | null>({
-    failureLabel: `Couldn't create group ${draft.name.trim()}`,
+    failureLabel: `Couldn't create team ${draft.name.trim()}`,
     apply() {
       group = createBotGroup(draft)
       if (group) {

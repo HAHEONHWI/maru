@@ -402,7 +402,7 @@ export function Conversation({ onOpenConnection }: { onOpenConnection(): void })
     body = isGroup ? (
       <div className="conversation-empty">
         <Icon name="chat" size={28} />
-        <h2 className="page-title">Group chat</h2>
+        <h2 className="page-title">Team chat</h2>
         <p className="page-subtitle">
           Messages go to the coordinator with a member roster preamble. Replies show which bot
           spoke.

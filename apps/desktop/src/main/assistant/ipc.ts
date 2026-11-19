@@ -406,15 +406,14 @@ export function startAssistant(
     return isServerBot(agentId) ? serverChat.deleteBot(agentId) : service.deleteAgent(agentId)
   })
   ipcMain.handle(ASSISTANT_CHANNELS.createGroupSession, (_event, raw: unknown) => {
-    if (typeof raw !== 'object' || raw === null)
-      return { ok: false, error: 'Invalid group session' }
+    if (typeof raw !== 'object' || raw === null) return { ok: false, error: 'Invalid team session' }
     const value = raw as Record<string, unknown>
     if (
       typeof value.sessionKey !== 'string' ||
       typeof value.agentId !== 'string' ||
       typeof value.label !== 'string'
     ) {
-      return { ok: false, error: 'Invalid group session' }
+      return { ok: false, error: 'Invalid team session' }
     }
     return service.createGroupSession({
       sessionKey: value.sessionKey,

@@ -212,7 +212,7 @@ function GroupRow({
               Open
             </DropdownMenu.Item>
             <DropdownMenu.Item className="menu-item" onSelect={onEdit}>
-              Edit group
+              Edit team
             </DropdownMenu.Item>
             <DropdownMenu.Item
               className="menu-item"
@@ -222,7 +222,7 @@ function GroupRow({
             </DropdownMenu.Item>
             <DropdownMenu.Separator className="menu-separator" />
             <DropdownMenu.Item className="menu-item" data-tone="danger" onSelect={onDelete}>
-              Delete group
+              Delete team
             </DropdownMenu.Item>
           </DropdownMenu.Content>
         </DropdownMenu.Portal>
@@ -796,23 +796,23 @@ export function Sidebar({
         )}
 
         {layout !== 'rail' && (
-          <div className="groups-section" role="group" aria-label="Groups">
+          <div className="groups-section" role="group" aria-label="Teams">
             <div className="groups-header">
-              <span className="groups-heading">Groups</span>
-              <Hint label="New group" side="right">
+              <span className="groups-heading">Teams</span>
+              <Hint label="New team" side="right">
                 <button
                   type="button"
                   className="groups-new"
-                  aria-label="New group"
+                  aria-label="New team"
                   onClick={() => setCreatingGroup(true)}
                 >
                   <Icon name="compose" size={14} />
-                  <span>New group</span>
+                  <span>New team</span>
                 </button>
               </Hint>
             </div>
             {groups.length > 0 && (
-              <ul className="group-list" aria-label="Bot groups">
+              <ul className="group-list" aria-label="Teams">
                 {groups.map((group) => (
                   <li key={group.id}>
                     <GroupRow
@@ -840,7 +840,7 @@ export function Sidebar({
         )}
 
         {layout === 'rail' && groups.length > 0 && (
-          <ul className="bot-rail-stack" aria-label="Bot groups">
+          <ul className="bot-rail-stack" aria-label="Teams">
             {groups.map((group) => (
               <li key={group.id}>
                 <GroupRow
@@ -877,7 +877,7 @@ export function Sidebar({
             />
             <IconButton label="New bot" icon="plus" hintSide="right" onClick={handleNewBot} />
             <IconButton
-              label="New group"
+              label="New team"
               icon="compose"
               hintSide="right"
               onClick={() => setCreatingGroup(true)}

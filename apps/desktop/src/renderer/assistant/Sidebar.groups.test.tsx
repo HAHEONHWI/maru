@@ -135,8 +135,8 @@ function deferred<T>() {
 }
 
 function fillNewGroup(name: string, member: string) {
-  fireEvent.click(screen.getByRole('button', { name: 'New group' }))
-  const dialog = screen.getByRole('dialog', { name: 'New group' })
+  fireEvent.click(screen.getByRole('button', { name: 'New team' }))
+  const dialog = screen.getByRole('dialog', { name: 'New team' })
   fireEvent.change(within(dialog).getByPlaceholderText('Research desk'), {
     target: { value: name },
   })
@@ -166,10 +166,10 @@ describe('Sidebar groups', () => {
       createGroupSession: vi.fn(() => gate.promise),
     })
     const dialog = fillNewGroup('Research desk', 'research')
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Create group' }))
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Create team' }))
 
     const row = await screen.findByRole('button', { name: 'Research desk, 2 bots' })
-    expect(screen.queryByRole('dialog', { name: 'New group' })).toBeNull()
+    expect(screen.queryByRole('dialog', { name: 'New team' })).toBeNull()
     expect(row.getAttribute('data-pending')).toBe('true')
     expect(store.getState().view).toMatchObject({ kind: 'group', groupId: 'research-desk' })
     expect(api.createGroupSession).toHaveBeenCalledWith({
@@ -195,11 +195,11 @@ describe('Sidebar groups', () => {
       createGroupSession,
     })
     const dialog = fillNewGroup('Desk', 'research')
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Create group' }))
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Create team' }))
 
     await vi.waitFor(() => expect(listToasts()).toHaveLength(1))
     expect(listToasts()[0]?.message).toBe(
-      "Couldn't create group Desk: missing scope: operator.write",
+      "Couldn't create team Desk: missing scope: operator.write",
     )
     expect(screen.queryByRole('button', { name: 'Desk, 2 bots' })).toBeNull()
     expect(loadBotGroups()).toEqual([])
@@ -220,7 +220,7 @@ describe('Sidebar groups', () => {
       })),
     })
     const dialog = fillNewGroup('Desk', 'research')
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Create group' }))
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Create team' }))
     await screen.findByRole('button', { name: 'Desk, 2 bots' })
     expect(api.createGroupSession).toHaveBeenCalledTimes(1)
     expect(screen.queryByText('Agent-to-agent messaging is off')).toBeNull()
@@ -234,43 +234,43 @@ describe('Sidebar groups', () => {
       })),
     })
     const dialog = fillNewGroup('Desk', 'research')
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Create group' }))
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Create team' }))
     await screen.findByText('Agent-to-agent messaging is off')
     expect(api.createGroupSession).not.toHaveBeenCalled()
     expect(loadBotGroups()).toEqual([])
   })
 
-  it('keeps New group clickable with one bot and explains why Create is off', async () => {
+  it('keeps New team clickable with one bot and explains why Create is off', async () => {
     await renderSidebar(makeIndex(['chief']))
-    const button = screen.getByRole('button', { name: 'New group' })
+    const button = screen.getByRole('button', { name: 'New team' })
     expect(button.hasAttribute('disabled')).toBe(false)
     fireEvent.click(button)
-    const dialog = screen.getByRole('dialog', { name: 'New group' })
+    const dialog = screen.getByRole('dialog', { name: 'New team' })
     expect(within(dialog).getByText(/needs at least 2 bots/)).toBeTruthy()
     expect(
-      within(dialog).getByRole('button', { name: 'Create group' }).hasAttribute('disabled'),
+      within(dialog).getByRole('button', { name: 'Create team' }).hasAttribute('disabled'),
     ).toBe(true)
   })
 
-  it('renames and deletes a group through the row menu', async () => {
+  it('renames and deletes a team through the row menu', async () => {
     const { api } = await renderSidebar(makeIndex(['chief', 'research']))
     const dialog = fillNewGroup('Desk', 'research')
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Create group' }))
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Create team' }))
     const row = await screen.findByRole('button', { name: 'Desk, 2 bots' })
     await vi.waitFor(() => expect(row.getAttribute('data-pending')).toBeNull())
 
     fireEvent.contextMenu(row)
-    fireEvent.click(await screen.findByRole('menuitem', { name: 'Edit group' }))
-    const edit = screen.getByRole('dialog', { name: 'Edit group' })
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Edit team' }))
+    const edit = screen.getByRole('dialog', { name: 'Edit team' })
     fireEvent.change(within(edit).getByDisplayValue('Desk'), { target: { value: 'Front desk' } })
     fireEvent.click(within(edit).getByRole('button', { name: 'Save' }))
     await screen.findByRole('button', { name: 'Front desk, 2 bots' })
     expect(api.setSessionLabel).toHaveBeenCalledWith('agent:chief:group-desk', 'Front desk')
 
     fireEvent.contextMenu(screen.getByRole('button', { name: 'Front desk, 2 bots' }))
-    fireEvent.click(await screen.findByRole('menuitem', { name: 'Delete group' }))
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Delete team' }))
     const confirm = screen.getByRole('dialog', { name: 'Delete Front desk?' })
-    fireEvent.click(within(confirm).getByRole('button', { name: 'Delete group' }))
+    fireEvent.click(within(confirm).getByRole('button', { name: 'Delete team' }))
     expect(screen.queryByRole('button', { name: 'Front desk, 2 bots' })).toBeNull()
     await vi.waitFor(() =>
       expect(api.deleteGroupSession).toHaveBeenCalledWith('agent:chief:group-desk'),
@@ -282,7 +282,7 @@ describe('Sidebar groups', () => {
     await notificationSettingsStore.save(NOTIFICATION_DEFAULTS)
     await renderSidebar(makeIndex(['chief', 'research']))
     const dialog = fillNewGroup('Desk', 'research')
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Create group' }))
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Create team' }))
     const row = await screen.findByRole('button', { name: 'Desk, 2 bots' })
     await vi.waitFor(() => expect(row.getAttribute('data-pending')).toBeNull())
 
