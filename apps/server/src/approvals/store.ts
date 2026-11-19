@@ -158,6 +158,7 @@ export function resolveApproval(
   conclude(db, hub, id, decision, decidedBy, now, actor, decision === "allow-once" ? "tool.allow-once" : "tool.deny");
   const stored = readRow(db, id);
   if (stored === null) throw new MethodError("not_found", `no approval ${id}`);
+  if (text(stored, "status") === "pending") throw new MethodError("unavailable", "the approval could not be saved");
   return toApproval(stored);
 }
 

@@ -140,6 +140,7 @@ function storedOutcomeOf(result: ToolOutcome): Classified {
 }
 
 function maruOnly(command: string): boolean {
+  if (command.includes("$") || command.includes("`")) return false;
   const segments = commandSegments(command);
   if (segments.length === 0) return false;
   return segments.every((argv) => argv.length > 0 && basename(argv[0] ?? "") === "maru");
