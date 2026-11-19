@@ -192,6 +192,14 @@ export function setRoutineFinisher(next: RoutineFinisher): void {
   routineFinisher = next;
 }
 
+type BotTurnEnded = (host: LoopHost, turnId: string, text: string) => void;
+
+let botTurnEnded: BotTurnEnded | null = null;
+
+export function onBotTurnEnded(next: BotTurnEnded): void {
+  botTurnEnded = next;
+}
+
 const controllers = new WeakMap<DatabaseSync, Map<string, AbortController>>();
 const stopKeys = new WeakMap<DatabaseSync, Set<string>>();
 const retryKeys = new WeakMap<DatabaseSync, Map<string, string>>();
@@ -881,10 +889,13 @@ function endQuiet(host: LoopHost, turnId: string, options: EndOptions): void {
 }
 
 function endTurn(host: LoopHost, turnId: string, options: EndOptions, claim = true): void {
-  const conversationId = withTransaction(host.db, () => endTurnRow(host.db, turnId, options, nowIso(host)));
-  if (conversationId === null) return;
+  const ended = withTransaction(host.db, () => endTurnRow(host.db, turnId, options, nowIso(host)));
+  if (ended === null) return;
   host.hub.flush();
-  if (claim) claimNext(host, conversationId);
+  if (claim) claimNext(host, ended.conversationId);
+  const answer = options.answer?.text ?? "";
+  if (botTurnEnded === null || options.state !== "done" || ended.trigger !== "bot" || answer.trim().length === 0) return;
+  botTurnEnded(host, turnId, answer);
 }
 
 export function hushRoutineTurn(host: LoopHost, turnId: string): void {
@@ -892,8 +903,12 @@ export function hushRoutineTurn(host: LoopHost, turnId: string): void {
   controllerFor(host.db, turnId)?.abort();
 }
 
-/** Returns the conversation id when this call wrote the end, else null. */
-function endTurnRow(db: DatabaseSync, turnId: string, options: EndOptions, now: string): string | null {
+function endTurnRow(
+  db: DatabaseSync,
+  turnId: string,
+  options: EndOptions,
+  now: string,
+): { readonly conversationId: string; readonly trigger: TurnTrigger } | null {
   const row = db
     .prepare(
       "SELECT conversation_id, trigger, status, attempts, routine_id, partial_message_id, partial_text FROM turns WHERE id = ?",
@@ -915,7 +930,7 @@ function endTurnRow(db: DatabaseSync, turnId: string, options: EndOptions, now: 
   ).run(options.state, now, JSON.stringify(attempts), error, turnId);
   writeEndRow(db, conversationId, turnId, trigger, routineId, options, kept, now);
   appendEvent(db, { type: "turn", ref: turnId, createdAt: now });
-  return conversationId;
+  return { conversationId, trigger };
 }
 
 interface KeptPartial {
