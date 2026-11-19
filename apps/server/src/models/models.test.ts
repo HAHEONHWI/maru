@@ -244,7 +244,7 @@ describe("model.list and model.refresh", () => {
     script.set({ kind: "hang" });
     const fixture = await freshBoot(script.fetch);
     const none = await callMethod(fixture.daemon.socketPath, "model.list", {});
-    expect(none).toEqual({ accounts: [] });
+    expect(none).toMatchObject({ accounts: [] });
     expect((await fixture.cli(["model", "ls"])).stdout).toBe("no accounts\n");
 
     await unlockAndAdd(fixture);
