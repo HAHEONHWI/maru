@@ -12,6 +12,7 @@ import { text, textOrNull, type Row } from "../db/rows.js";
 import { DaemonError } from "../daemon/errors.js";
 import { MethodError } from "../protocol/errors.js";
 import type { SecretStore } from "../secrets/store.js";
+import { agentProvider } from "../providers/agent/index.js";
 import {
   Cancelled,
   DEFAULT_BASE_URL,
@@ -60,6 +61,7 @@ export async function providerAccountFor(
 ): Promise<{ readonly provider: Provider; readonly account: ProviderAccount }> {
   const row = readRow(db, id);
   if (row === undefined) throw new MethodError("not_found", `no account ${id}`);
+  if (row.kind === "agent") return agentAccount(row);
   if (row.kind === "chatgpt") return chatgptProviderAccount(db, secrets, row, options);
   const wire = wireForProvider(row.provider);
   if (row.kind !== "api-key" || wire === undefined || (row.provider !== "anthropic" && row.provider !== "openai")) {
@@ -284,6 +286,13 @@ type SealedChatGpt = {
   readonly idToken: string;
   readonly idTokenIat: number;
 };
+
+function agentAccount(row: StoredAccount): { readonly provider: Provider; readonly account: ProviderAccount } {
+  if (row.provider !== "claude") {
+    throw new MethodError("unavailable", "Codex is not an engine of the agent wire");
+  }
+  return { provider: agentProvider, account: { id: row.id, provider: "claude", wire: "agent" } };
+}
 
 function readRow(db: DatabaseSync, id: string): StoredAccount | undefined {
   const row = db.prepare(`SELECT ${COLUMNS} FROM accounts WHERE id = ?`).get(id);

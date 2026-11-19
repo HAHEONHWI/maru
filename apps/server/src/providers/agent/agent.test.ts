@@ -1,0 +1,415 @@
+import { mkdtempSync, readFileSync, rmSync, writeFileSync, mkdirSync } from "node:fs";
+import { mkdtemp } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+import type { DatabaseSync } from "node:sqlite";
+import { afterEach, describe, expect, it } from "vitest";
+import { providerAccountFor } from "../../accounts/accounts.js";
+import { createBot, listBots } from "../../bots/bots.js";
+import { listStoredMessages } from "../../conversations/messages.js";
+import { migrate, openDatabase } from "../../db/database.js";
+import { text } from "../../db/rows.js";
+import { removeTempDirs, tempDatabaseFile } from "../../db/temp-database.test-util.js";
+import { removeTempHomes, tempHome } from "../../daemon/temp-home.test-util.js";
+import { sendConversation, setToolRunner, stopConversation, unavailableTool, type LoopHost, type ToolOutcome } from "../../loop/engine.js";
+import { botFolder } from "../../permissions/paths.js";
+import { Hub } from "../../protocol/hub.js";
+import type { ModelEvent, Provider } from "../types.js";
+import type { SecretStore } from "../../secrets/store.js";
+import { installToolRunner } from "../../tools/run.js";
+import { runAgentTool } from "./turn.js";
+import { closeAgentProcesses, createAgentProvider, permissionChoice } from "./index.js";
+
+const NOW = "2026-01-02T03:04:05.000Z";
+const FAKE = fileURLToPath(new URL("./fake-agent.ts", import.meta.url));
+const dbs: DatabaseSync[] = [];
+const dirs: string[] = [];
+
+afterEach(async () => {
+  setToolRunner(unavailableTool);
+  await closeAgentProcesses();
+  for (const db of dbs.splice(0)) db.close();
+  for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
+  removeTempDirs();
+  removeTempHomes();
+});
+
+describe("agent wire", () => {
+  it("rejects a built-in tool and allows Maru's", () => {
+    const options = [
+      { optionId: "allow", kind: "allow_once" },
+      { optionId: "reject", kind: "reject_once" },
+    ];
+    expect(permissionChoice("Bash", options)).toEqual({ outcome: "selected", optionId: "reject" });
+    expect(permissionChoice("mcp__maru__read", options)).toEqual({ outcome: "selected", optionId: "allow" });
+    expect(permissionChoice("Bash", [])).toEqual({ outcome: "cancelled" });
+  });
+
+  it("stores an allowed read and a denied shell, and does not run the shell", async () => {
+    const fixture = await harness({ permission: "read-only" });
+    const folder = botFolder(fixture.dataDir, "bot-1");
+    mkdirSync(folder, { recursive: true });
+    writeFileSync(join(folder, "note.txt"), "hello-note");
+    const sent = sendConversation(fixture.host, {
+      conversation: fixture.conversationId,
+      id: "msg-1",
+      text: "MARU_FAKE_READ note.txt\nMARU_FAKE_SHELL touch ran",
+    });
+    expect(await settle(fixture.db, sent.turn)).toBe("done");
+    const steps = listStoredMessages(fixture.db, fixture.conversationId).filter((row) => row.message.kind === "step");
+    expect(steps.map((row) => row.step?.status)).toEqual(["done", "denied"]);
+    expect(steps[0]?.step?.result).toContain("hello-note");
+    expect(steps[1]?.step?.tool).toBe("shell");
+    expect(exists(join(folder, "ran"))).toBe(false);
+    expect(assistantText(fixture.db, fixture.conversationId)).toBe("done");
+  });
+
+  it("does not run a stored tool again when the next chain entry answers", async () => {
+    const fixture = await harness({
+      permission: "full",
+      chain: [
+        { account: "acct-claude", model: "synthetic-claude" },
+        { account: "acct-backup", model: "backup-model" },
+      ],
+    });
+    const sent = sendConversation(fixture.host, {
+      conversation: fixture.conversationId,
+      id: "msg-1",
+      text: "MARU_FAKE_SHELL printf x >> runs\nMARU_FAKE_FAIL",
+    });
+    expect(await settle(fixture.db, sent.turn)).toBe("done");
+    const folder = botFolder(fixture.dataDir, "bot-1");
+    expect(readFileSync(join(folder, "runs"), "utf8")).toBe("x");
+    expect(assistantText(fixture.db, fixture.conversationId)).toBe("from the next model");
+    const steps = listStoredMessages(fixture.db, fixture.conversationId).filter((row) => row.step?.tool === "shell");
+    expect(steps).toHaveLength(1);
+    expect(accountStatus(fixture.db, "acct-claude")).toBe("needs-sign-in");
+  });
+
+  it("stops the CLI when the turn is stopped", async () => {
+    const fixture = await harness({});
+    const sent = sendConversation(fixture.host, {
+      conversation: fixture.conversationId,
+      id: "msg-1",
+      text: "MARU_FAKE_WAIT",
+    });
+    await waitFor(() => exists(join(fixture.fakeDir, "ready")));
+    stopConversation(fixture.host, { conversation: fixture.conversationId, key: "stop-1" });
+    expect(await settle(fixture.db, sent.turn)).toBe("stopped");
+    await waitFor(() => exists(join(fixture.fakeDir, "cancel")));
+    await waitFor(() => !processAlive(pidOf(fixture.fakeDir)));
+  });
+
+  it("stops an idle process and starts another for the next turn", async () => {
+    const fixture = await harness({ idleMs: 300 });
+    const first = sendConversation(fixture.host, { conversation: fixture.conversationId, id: "msg-1", text: "hello" });
+    expect(await settle(fixture.db, first.turn)).toBe("done");
+    const firstPid = pidOf(fixture.fakeDir);
+    await waitFor(() => !processAlive(firstPid));
+    const second = sendConversation(fixture.host, { conversation: fixture.conversationId, id: "msg-2", text: "again" });
+    expect(await settle(fixture.db, second.turn)).toBe("done");
+    expect(pidOf(fixture.fakeDir)).not.toBe(firstPid);
+  });
+
+  it("keeps one process for two turns while it is not idle", async () => {
+    const fixture = await harness({ idleMs: 60_000 });
+    const first = sendConversation(fixture.host, { conversation: fixture.conversationId, id: "msg-1", text: "hello" });
+    expect(await settle(fixture.db, first.turn)).toBe("done");
+    const pid = pidOf(fixture.fakeDir);
+    expect(processAlive(pid)).toBe(true);
+    const second = sendConversation(fixture.host, { conversation: fixture.conversationId, id: "msg-2", text: "again" });
+    expect(await settle(fixture.db, second.turn)).toBe("done");
+    expect(pidOf(fixture.fakeDir)).toBe(pid);
+    expect(processAlive(pid)).toBe(true);
+  });
+
+  it("ends the turn as an error when the CLI stays quiet", async () => {
+    const fixture = await harness({ idleMs: 60_000, streamIdleMs: 150, wait: () => Promise.resolve() });
+    const sent = sendConversation(fixture.host, {
+      conversation: fixture.conversationId,
+      id: "msg-1",
+      text: "MARU_FAKE_WAIT",
+    });
+    expect(await settle(fixture.db, sent.turn, 15_000)).toBe("error");
+    await waitFor(() => !processAlive(pidOf(fixture.fakeDir)));
+  });
+
+  it("stores a failed step at the limit and does not run that call", async () => {
+    const db = open();
+    const { dataDir } = tempHome();
+    insertAccount(db, "acct-claude", "claude", "Claude");
+    createBot(db, { id: "bot-1", name: "Bot", chain: [{ account: "acct-claude", model: "synthetic-claude" }] }, NOW);
+    const conversationId = conversationOf(db);
+    db.prepare(
+      `INSERT INTO turns (
+        id, conversation_id, trigger, status, started_at, ended_at, attempts, error, queued, routine_id, prompt
+      ) VALUES ('turn-1', ?, 'user', 'running', ?, NULL, '[]', NULL, 0, NULL, NULL)`,
+    ).run(conversationId, NOW);
+    const host = baseHost(db, dataDir);
+    let ran = 0;
+    const execute = (): Promise<ToolOutcome> => {
+      ran += 1;
+      return Promise.resolve({ status: "done", summary: "ran", text: "ran" });
+    };
+    const budget = { n: 0 };
+    const call = { name: "shell", arguments: { command: "true" }, callId: "c1", narration: "" };
+    const first = await runAgentTool({
+      host,
+      botId: "bot-1",
+      conversationId,
+      turnId: "turn-1",
+      batch: "batch-1",
+      signal: new AbortController().signal,
+      limit: 2,
+      budget,
+      call,
+      execute,
+    });
+    const second = await runAgentTool({
+      host,
+      botId: "bot-1",
+      conversationId,
+      turnId: "turn-1",
+      batch: "batch-1",
+      signal: new AbortController().signal,
+      limit: 2,
+      budget,
+      call: { ...call, callId: "c2" },
+      execute,
+    });
+    expect(first.isError).toBe(false);
+    expect(second).toEqual({ text: "the step limit was reached", isError: true });
+    expect(ran).toBe(1);
+    const failed = listStoredMessages(db, conversationId).find((row) => row.step?.callId === "c2");
+    expect(failed?.step?.status).toBe("failed");
+    expect(failed?.step?.result).toBe("the step limit was reached");
+  });
+
+  it("reads Claude without a sealing key and refuses Codex", async () => {
+    const db = open();
+    insertAccount(db, "acct-claude", "claude", "Claude");
+    insertAccount(db, "acct-codex", "codex", "Codex");
+    let asked = false;
+    const secrets = memorySecrets(() => {
+      asked = true;
+      return Promise.reject(new Error("the agent wire asked for a secret"));
+    });
+    const loaded = await providerAccountFor(db, secrets, "acct-claude");
+    expect(asked).toBe(false);
+    expect(loaded.account).toEqual({ id: "acct-claude", provider: "claude", wire: "agent" });
+    await expect(providerAccountFor(db, secrets, "acct-codex")).rejects.toThrow(/Codex is not an engine/);
+  });
+
+  it("lists the model from session config and leaves the process up", async () => {
+    const fakeDir = mkdtempSync(join(tmpdir(), "maru-fake-"));
+    dirs.push(fakeDir);
+    const provider = createAgentProvider({
+      command: [process.execPath, FAKE],
+      env: { MARU_FAKE_DIR: fakeDir },
+      idleMs: 60_000,
+    });
+    const catalog = await provider.models({ id: "acct-models", provider: "claude", wire: "agent" });
+    expect(catalog.models.map((model) => model.id)).toEqual(["synthetic-claude"]);
+    expect(processAlive(pidOf(fakeDir))).toBe(true);
+  });
+});
+
+async function harness(options: {
+  readonly permission?: "read-only" | "full";
+  readonly chain?: readonly { readonly account: string; readonly model: string }[];
+  readonly idleMs?: number;
+  readonly streamIdleMs?: number;
+  readonly wait?: LoopHost["wait"];
+}): Promise<{
+  readonly db: DatabaseSync;
+  readonly host: LoopHost;
+  readonly dataDir: string;
+  readonly fakeDir: string;
+  readonly conversationId: string;
+}> {
+  const db = open();
+  const { dataDir } = tempHome();
+  const fakeDir = await mkdtemp(join(tmpdir(), "maru-fake-"));
+  dirs.push(fakeDir);
+  insertAccount(db, "acct-claude", "claude", "Claude");
+  insertAccount(db, "acct-backup", "anthropic", "Backup");
+  const chain = options.chain ?? [{ account: "acct-claude", model: "synthetic-claude" }];
+  createBot(
+    db,
+    {
+      id: "bot-1",
+      name: "Bot",
+      permission: options.permission ?? "read-only",
+      ...(options.permission === "full" ? { confirm: "full-access" as const } : {}),
+      chain: [...chain],
+    },
+    NOW,
+  );
+  installToolRunner({ db, dataDir });
+  const provider = createAgentProvider({
+    command: [process.execPath, FAKE],
+    env: { MARU_FAKE_DIR: fakeDir },
+    idleMs: options.idleMs ?? 60_000,
+  });
+  const backup = scriptedProvider();
+  const host = baseHost(db, dataDir, {
+    ...(options.streamIdleMs === undefined ? {} : { streamIdleMs: options.streamIdleMs }),
+    ...(options.wait === undefined ? {} : { wait: options.wait }),
+    loadProvider: (_database, _secrets, accountId) => {
+      if (accountId === "acct-claude") {
+        return Promise.resolve({
+          provider,
+          account: { id: accountId, provider: "claude", wire: "agent" },
+        });
+      }
+      return Promise.resolve({
+        provider: backup,
+        account: { id: accountId, provider: "anthropic", wire: "messages", baseUrl: "https://example.test/v1", apiKey: "test-key" },
+      });
+    },
+  });
+  return { db, host, dataDir, fakeDir, conversationId: conversationOf(db) };
+}
+
+function scriptedProvider(): Provider {
+  return {
+    wire: "messages",
+    models: () => Promise.resolve({ models: [], builtIn: false }),
+    stream: () =>
+      events([
+        { type: "text", text: "from the next model" },
+        { type: "done", stop: "end", rawStop: "end", refusal: "", output: [], error: undefined },
+      ]),
+    classify: () => ({ failure: "network", action: "retry", retryAfterSeconds: null, message: "unused" }),
+  };
+}
+
+function events(list: readonly ModelEvent[]): AsyncIterable<ModelEvent> {
+  return {
+    [Symbol.asyncIterator](): AsyncIterator<ModelEvent> {
+      let index = 0;
+      return {
+        next: () => {
+          const value = list[index];
+          if (value === undefined) return Promise.resolve({ done: true, value: undefined });
+          index += 1;
+          return Promise.resolve({ done: false, value });
+        },
+      };
+    },
+  };
+}
+
+function baseHost(db: DatabaseSync, dataDir: string, extra: Partial<LoopHost> = {}): LoopHost {
+  return {
+    db,
+    hub: new Hub(db),
+    secrets: memorySecrets(() => Promise.resolve(null)),
+    fetch: () => Promise.reject(new Error("fetch was not used")),
+    now: () => new Date(NOW),
+    dataDir,
+    ...extra,
+  };
+}
+
+function memorySecrets(get: SecretStore["get"]): SecretStore {
+  return {
+    filePath: "memory",
+    source: () => "unlock",
+    locked: () => true,
+    reason: () => "",
+    put: () => Promise.resolve(),
+    get,
+    delete: () => Promise.resolve(),
+    ids: () => Promise.resolve([]),
+    unlock: () => Promise.resolve(),
+    close: () => Promise.resolve(),
+  };
+}
+
+function open(): DatabaseSync {
+  const db = openDatabase(tempDatabaseFile());
+  dbs.push(db);
+  migrate(db);
+  return db;
+}
+
+function insertAccount(db: DatabaseSync, id: string, provider: string, label: string): void {
+  const kind = provider === "anthropic" ? "api-key" : "agent";
+  db.prepare(
+    `INSERT INTO accounts (
+      id, provider, kind, label, base_url, status, skip_until, model_list_state, model_list_error, error
+    ) VALUES (?, ?, ?, ?, NULL, 'unknown', NULL, 'stale', NULL, NULL)`,
+  ).run(id, provider, kind, label);
+}
+
+function conversationOf(db: DatabaseSync): string {
+  const conversation = listBots(db).conversations[0];
+  if (conversation === undefined) throw new Error("no conversation");
+  return conversation.id;
+}
+
+function assistantText(db: DatabaseSync, conversationId: string): string {
+  const reply = listStoredMessages(db, conversationId).find((row) => row.message.kind === "assistant");
+  if (reply === undefined || reply.message.kind !== "assistant") throw new Error("no assistant reply");
+  return reply.message.text;
+}
+
+function accountStatus(db: DatabaseSync, id: string): string {
+  const row = db.prepare("SELECT status FROM accounts WHERE id = ?").get(id);
+  if (row === undefined) throw new Error("no account");
+  return text(row, "status");
+}
+
+function exists(path: string): boolean {
+  try {
+    readFileSync(path);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function pidOf(fakeDir: string): number {
+  return Number(readFileSync(join(fakeDir, "pid"), "utf8"));
+}
+
+function processAlive(pid: number): boolean {
+  if (!Number.isInteger(pid) || pid <= 0) return false;
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+async function waitFor(check: () => boolean): Promise<void> {
+  const deadline = Date.now() + 4_000;
+  while (Date.now() < deadline) {
+    if (check()) return;
+    await new Promise((resolve) => {
+      setTimeout(resolve, 20);
+    });
+  }
+  throw new Error("timed out");
+}
+
+async function settle(db: DatabaseSync, turnId: string, ms = 8_000): Promise<string> {
+  const deadline = Date.now() + ms;
+  while (Date.now() < deadline) {
+    const state = turnState(db, turnId);
+    if (state !== "running" && state !== "queued") return state;
+    await new Promise((resolve) => {
+      setTimeout(resolve, 15);
+    });
+  }
+  return turnState(db, turnId);
+}
+
+function turnState(db: DatabaseSync, turnId: string): string {
+  const row = db.prepare("SELECT status FROM turns WHERE id = ?").get(turnId);
+  if (row === undefined) return "missing";
+  return text(row, "status");
+}
