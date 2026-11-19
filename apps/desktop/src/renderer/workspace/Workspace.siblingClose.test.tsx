@@ -102,6 +102,7 @@ vi.mock('./PaneBodies', async () => {
 })
 
 import { composerDrafts } from '../assistant/composerDrafts'
+import { PANE_SHOWN_EVENT } from '../assistant/stickToBottom'
 import { UiProvider } from '../assistant/ui'
 import { resetJobsCache } from '../assistant/useJobs'
 import { Workspace } from './Workspace'
@@ -171,6 +172,19 @@ describe('closing a sibling pane', () => {
     expect(
       document.querySelector('[data-pane-id="chat-1"] [data-testid="pane-chat-1"]'),
     ).not.toBeNull()
+  })
+
+  it('notifies the chat pane host when closing a sibling pane reattaches it', () => {
+    hydrateWorkspace(createDefaultWorkspaceLayout(chatWithTerminal()), null)
+    renderWorkspace()
+    const host = document.querySelector('[data-pane-id="chat-1"] .workspace-slot-host')
+    if (!host) throw new Error('missing chat host')
+    const onShown = vi.fn()
+    host.addEventListener(PANE_SHOWN_EVENT, onShown)
+
+    act(() => closeWorkspacePane('term-1'))
+
+    expect(onShown).toHaveBeenCalledTimes(1)
   })
 
   it('restores the draft and the Worker list at once even when the chat does remount', () => {
