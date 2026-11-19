@@ -3,6 +3,7 @@ import { test } from "node:test";
 import {
   STATES,
   SIZES,
+  enterState,
   parseArgs,
   renderMarkdown,
   selectMatrix,
@@ -64,6 +65,57 @@ test("every state has a unique id and a known scenario", () => {
   const mention = STATES.find((state) => state.id === "group-mention");
   assert.equal(mention?.scenario, "default");
   assert.deepEqual(mention?.enter, ["group-mention"]);
+  const singleImg = STATES.find((state) => state.id === "chat-image-single");
+  assert.equal(singleImg?.scenario, "default");
+  assert.deepEqual(singleImg?.enter, ["bot-image", 4]);
+  const gridImg = STATES.find((state) => state.id === "chat-image-grid");
+  assert.equal(gridImg?.scenario, "default");
+  assert.deepEqual(gridImg?.enter, ["bot-image", 5]);
+});
+
+test("group-live waits for the group typing row instead of data-streaming", async () => {
+  assert.doesNotMatch(enterState.toString(), /data-streaming/);
+  let clicked = false;
+  let typingReady = false;
+  const button = {
+    getAttribute: (name) => (name === "aria-label" ? "Desk, 2 bots" : null),
+    click: () => {
+      clicked = true;
+      setTimeout(() => {
+        typingReady = true;
+      }, 25);
+    },
+  };
+  const typingRow = {
+    getAttribute: (name) =>
+      name === "aria-label" ? "Chief of Staff is typing" : null,
+    textContent: "Chief of Staff is typing",
+  };
+  const thread = {
+    get textContent() {
+      return typingReady
+        ? "What did we decide about the shared notes? Chief of Staff is typing"
+        : "What did we decide about the shared notes?";
+    },
+    querySelectorAll: (selector) =>
+      selector === ".typing-row[role='status']" && typingReady
+        ? [typingRow]
+        : [],
+  };
+  const previousDocument = globalThis.document;
+  globalThis.document = {
+    querySelectorAll: (selector) => (selector === "button" ? [button] : []),
+    querySelector: (selector) =>
+      selector === ".thread-scroll" && clicked ? thread : null,
+  };
+  try {
+    assert.equal(await enterState("group-live"), true);
+    assert.equal(clicked, true);
+    assert.equal(typingReady, true);
+  } finally {
+    if (previousDocument === undefined) delete globalThis.document;
+    else globalThis.document = previousDocument;
+  }
 });
 
 test("renderMarkdown lists findings by kind and every shot", () => {

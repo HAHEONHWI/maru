@@ -1,7 +1,7 @@
 import { useEffect, useState, type Dispatch, type SetStateAction } from 'react'
 import type { AttachmentInfo } from '../../shared/assistant'
 import { isHttpUrl } from '../../shared/browser'
-import { THUMB_MAX_EDGE } from '../../shared/local-files'
+import { MESSAGE_IMAGE_MAX_EDGE, THUMB_MAX_EDGE } from '../../shared/local-files'
 import {
   downscaleImageUrl,
   fileKindIcon,
@@ -122,6 +122,9 @@ function AttachmentChip({ attachment, removable = false, onRemove }: ChipProps) 
   )
 }
 
+/** Natural widths at or below this threshold collapse the hover row to a single "…" menu button. */
+const COMPACT_ACTION_WIDTH = 210
+
 type ThumbProps = {
   attachment: AttachmentInfo
   attachmentIndex: number
@@ -132,6 +135,8 @@ type ThumbProps = {
   setResolved: Dispatch<SetStateAction<Record<number, string>>>
   /** Hover toolbar and context menu for message images. */
   actions?: boolean
+  /** Layout mode for message images above the bubble. */
+  layout?: 'single' | 'grid'
 }
 
 function ImageThumb({
@@ -143,14 +148,17 @@ function ImageThumb({
   onOpen,
   setResolved,
   actions = false,
+  layout,
 }: ThumbProps) {
   const preview = toPreviewImage(attachment)
   const localPath = localPathOf(attachment)
   const sourceKey = preview?.src ?? null
   const resolveKey = `${sourceKey ?? ''}|${localPath ?? ''}`
+  const maxEdge = actions ? MESSAGE_IMAGE_MAX_EDGE : THUMB_MAX_EDGE
   const [brokenSrc, setBrokenSrc] = useState<string | null>(null)
   const [displaySrc, setDisplaySrc] = useState<string | null>(() => sourceKey)
   const [localFailed, setLocalFailed] = useState(false)
+  const [compactActions, setCompactActions] = useState(false)
   const [activeKey, setActiveKey] = useState(resolveKey)
   const [menuOpen, setMenuOpen] = useState(false)
   const [anchor, setAnchor] = useState<{ x: number; y: number } | null>(null)
@@ -161,6 +169,7 @@ function ImageThumb({
     setBrokenSrc(null)
     setDisplaySrc(sourceKey)
     setLocalFailed(false)
+    setCompactActions(false)
   }
   const loadFailed = Boolean(displaySrc && brokenSrc === displaySrc)
   const unresolved = !displaySrc && !localPath
@@ -172,7 +181,7 @@ function ImageThumb({
     const run = async () => {
       let source = sourceKey
       if (!source && localPath && window.maru?.localFiles) {
-        const result = await window.maru.localFiles.thumbnail(localPath, THUMB_MAX_EDGE)
+        const result = await window.maru.localFiles.thumbnail(localPath, maxEdge)
         if (cancelled) return
         if (!result.ok) {
           setDisplaySrc(null)
@@ -188,7 +197,7 @@ function ImageThumb({
         }
         return
       }
-      const scaled = await downscaleImageUrl(source, THUMB_MAX_EDGE)
+      const scaled = await downscaleImageUrl(source, maxEdge)
       if (cancelled) {
         if (scaled !== source && scaled.startsWith('blob:')) URL.revokeObjectURL(scaled)
         return
@@ -205,13 +214,13 @@ function ImageThumb({
       cancelled = true
       if (created) URL.revokeObjectURL(created)
     }
-  }, [sourceKey, localPath, attachmentIndex, setResolved])
+  }, [sourceKey, localPath, attachmentIndex, maxEdge, setResolved])
 
   if (loadFailed || unresolved || localFailed) {
     return <AttachmentChip attachment={attachment} removable={removable} onRemove={onRemove} />
   }
 
-  // Actions use the original source; the shown thumbnail is downscaled to 144px.
+  // Actions use the original source; message previews cap at 1440px and small thumbs at 144px.
   const image: PreviewImage = {
     src: preview?.src || displaySrc || '',
     name: attachment.name,
@@ -230,90 +239,102 @@ function ImageThumb({
   }
 
   return (
-    <li className="attachment-thumb" data-size={size} data-actions={actions || undefined}>
-      <button
-        type="button"
-        className="attachment-thumb-button"
-        onClick={onOpen}
-        onContextMenu={
-          actions
-            ? (event) => {
-                event.preventDefault()
-                openMenuAt(event.clientX, event.clientY)
-              }
-            : undefined
-        }
-        aria-label={`Open ${attachment.name}`}
-        aria-busy={!displaySrc || undefined}
-        aria-haspopup={actions ? 'menu' : undefined}
-        disabled={!displaySrc}
-      >
-        {displaySrc ? (
-          <img
-            className="attachment-thumb-image"
-            src={displaySrc}
-            alt={preview?.alt ?? attachment.name}
-            loading="lazy"
-            decoding="async"
-            onError={() => setBrokenSrc(displaySrc)}
-          />
-        ) : null}
-      </button>
-      {actions && displaySrc && (
-        <div className="attachment-thumb-actions">
-          <IconButton
-            label={copied ? 'Copied' : 'Copy image'}
-            icon={copied ? 'check' : 'copy'}
-            iconSize={12}
-            size="sm"
-            className="icon-button attachment-thumb-action"
-            onClick={() => copy(image)}
-          />
-          <IconButton
-            label="Save as…"
-            icon="download"
-            iconSize={12}
-            size="sm"
-            className="icon-button attachment-thumb-action"
-            onClick={() => saveImageAs(image)}
-          />
-          {openTarget && (
+    <li
+      className="attachment-thumb"
+      data-size={size}
+      data-actions={actions || undefined}
+      data-menu-open={menuOpen || undefined}
+      data-compact-actions={compactActions || undefined}
+    >
+      <div className="attachment-thumb-frame">
+        <button
+          type="button"
+          className="attachment-thumb-button"
+          onClick={onOpen}
+          onContextMenu={
+            actions
+              ? (event) => {
+                  event.preventDefault()
+                  openMenuAt(event.clientX, event.clientY)
+                }
+              : undefined
+          }
+          aria-label={`Open ${attachment.name}`}
+          aria-busy={!displaySrc || undefined}
+          aria-haspopup={actions ? 'menu' : undefined}
+          disabled={!displaySrc}
+        >
+          {displaySrc ? (
+            <img
+              className="attachment-thumb-image"
+              src={displaySrc}
+              alt={preview?.alt ?? attachment.name}
+              loading="lazy"
+              decoding="async"
+              onLoad={(event) => {
+                if (layout !== 'single') return
+                const { naturalWidth } = event.currentTarget
+                if (naturalWidth > 0) setCompactActions(naturalWidth <= COMPACT_ACTION_WIDTH)
+              }}
+              onError={() => setBrokenSrc(displaySrc)}
+            />
+          ) : null}
+        </button>
+        {actions && displaySrc && (
+          <div
+            className="attachment-thumb-actions"
+            role="group"
+            aria-label={`Actions for ${attachment.name}`}
+          >
             <IconButton
-              label="Open in default app"
-              icon={openTarget.kind === 'http' ? 'globe' : 'file'}
-              iconSize={12}
-              size="sm"
-              className="icon-button attachment-thumb-action"
-              onClick={() => {
-                void openImageTarget(openTarget)
+              label={copied ? 'Copied' : 'Copy image'}
+              icon={copied ? 'check' : 'copy'}
+              iconSize={13}
+              className="icon-button attachment-thumb-action attachment-thumb-action-direct"
+              onClick={() => copy(image)}
+            />
+            <IconButton
+              label="Save as…"
+              icon="download"
+              iconSize={13}
+              className="icon-button attachment-thumb-action attachment-thumb-action-direct"
+              onClick={() => saveImageAs(image)}
+            />
+            {openTarget && (
+              <IconButton
+                label="Open in default app"
+                icon={openTarget.kind === 'http' ? 'globe' : 'file'}
+                iconSize={13}
+                className="icon-button attachment-thumb-action attachment-thumb-action-direct"
+                onClick={() => {
+                  void openImageTarget(openTarget)
+                }}
+              />
+            )}
+            {canReveal && (
+              <IconButton
+                label="Reveal file"
+                icon="folder"
+                iconSize={13}
+                className="icon-button attachment-thumb-action attachment-thumb-action-direct"
+                onClick={() => {
+                  void revealLocalImage(localPath)
+                }}
+              />
+            )}
+            <IconButton
+              label="More actions"
+              icon="more"
+              iconSize={13}
+              className="icon-button attachment-thumb-action attachment-thumb-action-more"
+              onClick={(event) => {
+                const rect = (event.currentTarget as HTMLElement).getBoundingClientRect()
+                openMenuAt(rect.left, rect.bottom)
               }}
             />
-          )}
-          {canReveal && (
-            <IconButton
-              label="Reveal file"
-              icon="folder"
-              iconSize={12}
-              size="sm"
-              className="icon-button attachment-thumb-action"
-              onClick={() => {
-                void revealLocalImage(localPath)
-              }}
-            />
-          )}
-          <IconButton
-            label="More actions"
-            icon="more"
-            iconSize={12}
-            size="sm"
-            className="icon-button attachment-thumb-action"
-            onClick={(event) => {
-              const rect = (event.currentTarget as HTMLElement).getBoundingClientRect()
-              openMenuAt(rect.left, rect.bottom)
-            }}
-          />
-        </div>
-      )}
+          </div>
+        )}
+      </div>
       <div className="attachment-thumb-meta">
         <span className="attachment-name">{attachment.name}</span>
         {attachment.size > 0 && (
@@ -404,16 +425,26 @@ export function AttachmentList({
     setLightbox({ open: true, index: imageIndex })
   }
 
+  const previewCount = attachments.filter(isPreviewable).length
+  const messageLayout =
+    size !== 'sm' && placement === 'above-bubble'
+      ? previewCount === 1
+        ? 'single'
+        : 'grid'
+      : undefined
+
   const listClass =
     size === 'sm'
       ? 'composer-files'
-      : placement === 'above-bubble'
-        ? 'message-images'
-        : 'attachment-list'
+      : messageLayout === 'single'
+        ? 'message-images message-images-single'
+        : messageLayout === 'grid'
+          ? 'message-images message-images-grid'
+          : 'attachment-list'
 
   return (
     <>
-      <ul className={listClass} aria-label={label}>
+      <ul className={listClass} data-layout={messageLayout} aria-label={label}>
         {attachments.map((attachment, index) =>
           isPreviewable(attachment) ? (
             <ImageThumb
@@ -426,6 +457,7 @@ export function AttachmentList({
               onOpen={() => openAt(index)}
               setResolved={setResolved}
               actions={placement === 'above-bubble'}
+              layout={messageLayout}
             />
           ) : (
             <AttachmentChip

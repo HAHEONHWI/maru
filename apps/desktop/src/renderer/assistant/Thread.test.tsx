@@ -1,4 +1,6 @@
 // @vitest-environment jsdom
+import { readFileSync } from 'node:fs'
+import { fileURLToPath } from 'node:url'
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Message, Run } from '../../shared/assistant'
@@ -351,6 +353,62 @@ describe('Thread stick-to-bottom', () => {
     })
     expect(box.scrollTop).toBe(box.scrollHeight)
     expect(screen.queryByRole('button', { name: SCROLL_BUTTON })).toBeNull()
+  })
+
+  it('places Scroll to bottom in its own flex row below the scroller so it cannot cover a link', async () => {
+    const readCss = (name: string) =>
+      readFileSync(fileURLToPath(new URL(name, import.meta.url)), 'utf8')
+    const style = document.createElement('style')
+    style.textContent = `${readCss('./tokens.css')}\n${readCss('./panel.css')}`
+    document.head.append(style)
+    try {
+      const items = [
+        bubble('u1', 'user', 'Please save that and link it from the weekly page.'),
+        bubble(
+          'a1',
+          'assistant',
+          'Done. See [the example page](https://example.com/weekly) for the format.',
+        ),
+      ]
+      const { box } = renderThread(items)
+      const link = await screen.findByRole('link', { name: 'the example page' })
+
+      box._clientHeight = 148
+      box._scrollHeight = 1800
+      fireEvent.wheel(box, { deltaY: -120 })
+      box._scrollTop = 0
+      fireEvent.scroll(box)
+
+      const button = screen.getByRole('button', { name: 'Scroll to bottom' })
+      const frame = box.parentElement
+      const bar = button.closest('.scroll-to-bottom-bar')
+      expect(frame?.classList.contains('thread-frame')).toBe(true)
+      expect(bar).toBeInstanceOf(HTMLElement)
+      expect(box.contains(link)).toBe(true)
+      expect(box.contains(button)).toBe(false)
+      expect(bar?.parentElement).toBe(frame)
+      expect(
+        box.compareDocumentPosition(bar as Node) & Node.DOCUMENT_POSITION_FOLLOWING,
+      ).toBeTruthy()
+
+      button.focus()
+      expect(document.activeElement).toBe(button)
+
+      const frameStyle = getComputedStyle(frame as HTMLElement)
+      const scrollerStyle = getComputedStyle(box)
+      const barStyle = getComputedStyle(bar as HTMLElement)
+      const buttonStyle = getComputedStyle(button)
+
+      expect(frameStyle.display).toBe('flex')
+      expect(frameStyle.flexDirection).toBe('column')
+      expect(scrollerStyle.overflowY).toBe('auto')
+      expect(scrollerStyle.minHeight).toBe('0px')
+      expect(barStyle.position).toBe('static')
+      expect(barStyle.flexShrink).toBe('0')
+      expect(buttonStyle.position).toBe('relative')
+    } finally {
+      style.remove()
+    }
   })
 })
 

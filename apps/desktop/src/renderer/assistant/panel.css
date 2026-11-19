@@ -1180,21 +1180,25 @@ html:lang(ko)
   overflow-anchor: none;
 }
 
-/* Floats on the thread frame, so it sits just above the composer dock and does not scroll away. */
+/* Dedicated row below the scroller so the button never covers message text or links. */
+.scroll-to-bottom-bar {
+  display: flex;
+  flex-shrink: 0;
+  justify-content: center;
+  padding: var(--space-1-5) var(--space-4) var(--space-2);
+}
+
 .scroll-to-bottom {
-  position: absolute;
-  left: 50%;
-  bottom: var(--space-3);
-  z-index: 2;
+  position: relative;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   gap: var(--space-1);
+  max-width: 100%;
   height: var(--size-control);
   min-width: var(--size-control);
   padding: 0;
   border-radius: var(--radius-full);
-  transform: translateX(-50%);
   background: var(--surface-overlay);
   box-shadow: var(--shadow-md);
   color: var(--text);
@@ -1212,6 +1216,8 @@ html:lang(ko)
 }
 
 .scroll-to-bottom-count {
+  overflow: hidden;
+  text-overflow: ellipsis;
   white-space: nowrap;
 }
 
@@ -2147,8 +2153,7 @@ html:lang(ko)
 /* Attachments */
 
 .attachment-list,
-.composer-files,
-.message-images {
+.composer-files {
   display: flex;
   flex-wrap: wrap;
   gap: var(--space-1-5);
@@ -2159,14 +2164,37 @@ html:lang(ko)
   margin-top: var(--space-2);
 }
 
-/* Image grid above the text bubble (same alignment as the bubble). */
+/* Message images above the text bubble (same alignment as the bubble). */
 .message-images {
-  max-width: min(100%, calc(var(--size-thumb) * 4 + var(--space-1-5) * 3));
+  width: 100%;
+  max-width: 100%;
   margin-bottom: var(--space-1-5);
 }
 
 .message[data-role='user'] .message-images {
-  max-width: min(var(--user-bubble-max), calc(var(--size-thumb) * 4 + var(--space-1-5) * 3));
+  max-width: var(--user-bubble-max);
+}
+
+.message-images-single {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  container-type: inline-size;
+}
+
+.message[data-role='user'] .message-images-single {
+  align-items: flex-end;
+}
+
+.message-images-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-2);
+  align-items: start;
+}
+
+.message[data-role='user'] .message-images-grid {
+  width: var(--user-bubble-max);
 }
 
 .attachment-chip {
@@ -2251,6 +2279,12 @@ html:lang(ko)
   width: var(--size-thumb-sm);
 }
 
+.attachment-thumb-frame {
+  position: relative;
+  display: block;
+  width: 100%;
+}
+
 .attachment-thumb-button {
   position: relative;
   display: block;
@@ -2258,13 +2292,13 @@ html:lang(ko)
   aspect-ratio: 1;
   padding: 0;
   overflow: hidden;
+  border: var(--hairline) solid var(--border);
   border-radius: var(--radius-md);
   background: var(--surface-sunken);
-  box-shadow: inset 0 0 0 var(--hairline) var(--border);
 }
 
 .attachment-thumb-button:hover {
-  box-shadow: inset 0 0 0 var(--hairline) var(--border-strong);
+  border-color: var(--border-strong);
 }
 
 .attachment-thumb-button:focus-visible {
@@ -2279,41 +2313,122 @@ html:lang(ko)
   object-fit: cover;
 }
 
+.message-images-single .attachment-thumb {
+  width: auto;
+  max-width: 100%;
+}
+
+.message-images-single .attachment-thumb-frame {
+  display: inline-block;
+  width: auto;
+  max-width: 100%;
+}
+
+.message-images-single .attachment-thumb-button {
+  width: auto;
+  max-width: 100%;
+  aspect-ratio: auto;
+  border-radius: var(--radius-lg);
+}
+
+.message-images-single .attachment-thumb-button[aria-busy='true'] {
+  width: var(--size-thumb);
+  aspect-ratio: 4 / 3;
+}
+
+.message-images-single .attachment-thumb-image {
+  width: auto;
+  height: auto;
+  max-width: 100%;
+  max-height: var(--message-image-max-height);
+  object-fit: contain;
+}
+
+.message-images-single .attachment-thumb-meta {
+  width: 0;
+  min-width: 100%;
+}
+
+.message-images-grid .attachment-thumb {
+  width: 100%;
+  min-width: 0;
+  container-type: inline-size;
+}
+
+.message-images-grid .attachment-thumb-button {
+  width: 100%;
+  aspect-ratio: 4 / 3;
+  border-radius: var(--radius-lg);
+}
+
+.message-images-grid .attachment-thumb-image {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
 .attachment-thumb-actions {
   position: absolute;
-  top: var(--space-0);
-  right: var(--space-0);
-  left: var(--space-0);
+  top: var(--space-1-5);
+  right: var(--space-1-5);
   z-index: 1;
-  display: flex;
-  flex-wrap: wrap;
+  display: inline-flex;
+  flex-wrap: nowrap;
+  align-items: center;
   gap: var(--space-0);
-  justify-content: flex-end;
+  max-width: calc(100% - var(--space-3));
   padding: var(--space-0);
+  border-radius: var(--radius-md);
+  background: color-mix(in srgb, var(--surface-overlay) 88%, transparent);
+  backdrop-filter: blur(var(--space-2));
+  box-shadow: var(--shadow-md);
   opacity: 0;
-  /* Keep the strip itself click-through so the thumb still opens the lightbox. */
   pointer-events: none;
   transition: opacity var(--duration-fast) var(--easing);
 }
 
 .attachment-thumb[data-actions]:hover .attachment-thumb-actions,
-.attachment-thumb[data-actions]:focus-within .attachment-thumb-actions {
+.attachment-thumb[data-actions]:focus-within .attachment-thumb-actions,
+.attachment-thumb[data-actions][data-menu-open] .attachment-thumb-actions {
   opacity: 1;
+  pointer-events: auto;
 }
 
-.attachment-thumb-action {
-  width: var(--size-avatar-xs);
-  height: var(--size-avatar-xs);
-  min-width: var(--size-avatar-xs);
+.attachment-thumb-actions .icon-button.attachment-thumb-action {
+  width: var(--size-step-icon);
+  height: var(--size-step-icon);
+  min-width: var(--size-step-icon);
   padding: 0;
-  pointer-events: auto;
-  background: var(--surface-overlay);
-  box-shadow: var(--shadow-sm);
+  border-radius: var(--radius-sm);
+  background: transparent;
   color: var(--text);
 }
 
-.attachment-thumb-action:hover {
-  background: var(--surface-raised);
+.attachment-thumb-actions .icon-button.attachment-thumb-action:hover:not(:disabled) {
+  background: var(--hover-strong);
+  color: var(--text);
+}
+
+.attachment-thumb-actions .icon-button.attachment-thumb-action-more {
+  display: none;
+}
+
+.attachment-thumb[data-compact-actions] .attachment-thumb-action-direct {
+  display: none;
+}
+
+.attachment-thumb[data-compact-actions] .attachment-thumb-action-more {
+  display: inline-grid;
+}
+
+@container (max-width: 210px) {
+  .attachment-thumb-actions .icon-button.attachment-thumb-action-direct {
+    display: none;
+  }
+
+  .attachment-thumb-actions .icon-button.attachment-thumb-action-more {
+    display: inline-grid;
+  }
 }
 
 .attachment-thumb-meta {
@@ -2327,6 +2442,18 @@ html:lang(ko)
   max-width: 100%;
   font-size: var(--text-2xs);
   color: var(--text-muted);
+}
+
+.message-images .attachment-thumb-meta {
+  flex-direction: row;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+
+.message-images .attachment-thumb-meta .attachment-name {
+  flex: 1;
+  font-size: var(--text-xs);
 }
 
 .attachment-thumb-remove {
@@ -3164,6 +3291,14 @@ html:lang(ko)
 
 .child-view .message[data-role='user'] .bubble {
   max-width: 100%;
+}
+
+.child-view .message[data-role='user'] .message-images {
+  max-width: 100%;
+}
+
+.child-view .message[data-role='user'] .message-images-grid {
+  width: 100%;
 }
 
 .child-composer {

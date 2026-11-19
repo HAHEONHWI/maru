@@ -300,12 +300,12 @@ export async function listTerminals(source: RunsSource): Promise<TerminalSummary
     '-t',
     `=${TERMINAL_SESSION}`,
     '-F',
-    '#{window_name}\t#{pane_current_path}',
+    '#{@maru-id}\t#{window_name}\t#{pane_current_path}',
   ])
   if (!result.ok) return []
   return result.stdout.split('\n').flatMap((line) => {
-    const [name = '', path = ''] = line.split('\t')
-    const id = name.startsWith(TERMINAL_PREFIX) ? parseRunId(name) : null
+    const [maruId = '', name = '', path = ''] = line.split('\t')
+    const id = parseRunId(maruId) ?? (name.startsWith(TERMINAL_PREFIX) ? parseRunId(name) : null)
     if (!id) return []
     const cwd = path || null
     return [
@@ -335,6 +335,9 @@ if tmux has-session -t =${session} 2>/dev/null; then
 else
   tmux new-session -d -s ${session} -n ${name} -c "$dir"
 fi || { echo 'E tmux'; exit 0; }
+tmux set-option -w -t =${session}:=${name} automatic-rename off
+tmux set-option -w -t =${session}:=${name} allow-rename off
+tmux set-option -w -t =${session}:=${name} @maru-id ${name}
 printf 'O\\t%s\\n' "$dir"
 `
 }

@@ -100,6 +100,18 @@ export const STATES = [
   { id: "sidebar-pins", scenario: "default", enter: ["roster"] },
   { id: "group-live-reply", scenario: "group", enter: ["group-live"] },
   { id: "group-mention", scenario: "default", enter: ["group-mention"] },
+  {
+    id: "chat-image-single",
+    scenario: "default",
+    enter: ["bot-image", 4],
+    hover: ".message[data-role='assistant'] .message-images .attachment-thumb-button",
+  },
+  {
+    id: "chat-image-grid",
+    scenario: "default",
+    enter: ["bot-image", 5],
+    hover: ".message[data-role='assistant'] .message-images .attachment-thumb-button",
+  },
 ];
 
 const SCENARIOS = {
@@ -189,7 +201,7 @@ const PAGE_INIT = `
 `;
 
 /** Puts the app into one state. Resolves when it is on screen. */
-async function enterState(action, arg, mac) {
+export async function enterState(action, arg, mac) {
   const wait = (test, label, ms = 5000) =>
     new Promise((resolve, reject) => {
       const deadline = performance.now() + ms;
@@ -219,6 +231,24 @@ async function enterState(action, arg, mac) {
   if (action === "bot") {
     chord(String(arg), `Digit${arg}`);
     return wait(() => document.querySelector(".composer-input"), "composer");
+  }
+  if (action === "bot-image") {
+    chord(String(arg), `Digit${arg}`);
+    await wait(
+      () => {
+        const imgs = [
+          ...document.querySelectorAll(
+            ".message[data-role='assistant'] .message-images img",
+          ),
+        ];
+        return imgs.length > 0 &&
+          imgs.every((img) => img.complete && img.naturalWidth > 0)
+          ? true
+          : null;
+      },
+      `bot ${arg} message images`,
+    );
+    return true;
   }
   if (action === "click") {
     return wait(() => document.querySelector(arg), arg).then((button) => {
@@ -258,12 +288,22 @@ async function enterState(action, arg, mac) {
       "Desk group",
     ).then((button) => {
       button.click();
-      return wait(
-        () =>
-          document.querySelector("[data-streaming='true']") &&
-          document.body.textContent.includes("I checked the shared notes"),
-        "live group reply",
-      ).then(() => true);
+      return wait(() => {
+        const thread = document.querySelector(".thread-scroll");
+        if (!thread) return null;
+        const text = thread.textContent || "";
+        const typing = [
+          ...thread.querySelectorAll(".typing-row[role='status']"),
+        ].find(
+          (row) =>
+            row.getAttribute("aria-label") === "Chief of Staff is typing" &&
+            (row.textContent || "").includes("Chief of Staff is typing"),
+        );
+        return typing &&
+          text.includes("What did we decide about the shared notes?")
+          ? true
+          : null;
+      }, "live group typing row").then(() => true);
     });
   }
   if (action === "scroll-up") {
@@ -674,6 +714,16 @@ function inspect() {
       const one = controls[a];
       const two = controls[b];
       if (one.el.contains(two.el) || two.el.contains(one.el)) continue;
+      const thumbOne = one.el.closest(".attachment-thumb");
+      if (
+        thumbOne &&
+        thumbOne === two.el.closest(".attachment-thumb") &&
+        ((one.el.classList.contains("attachment-thumb-button") &&
+          two.el.closest(".attachment-thumb-actions")) ||
+          (two.el.classList.contains("attachment-thumb-button") &&
+            one.el.closest(".attachment-thumb-actions")))
+      )
+        continue;
       const w =
         Math.min(one.rect.right, two.rect.right) -
         Math.max(one.rect.left, two.rect.left);
@@ -699,6 +749,25 @@ function inspect() {
         `overlaps ${two.el.tagName.toLowerCase()} "${(two.el.getAttribute("aria-label") || two.el.textContent || "").trim().slice(0, 30)}" by ${Math.round(w)}x${Math.round(h)}px`,
       );
     }
+  }
+
+  for (const actions of document.querySelectorAll(".attachment-thumb-actions")) {
+    const actionsRect = visible(actions);
+    if (!actionsRect) continue;
+    const button = actions
+      .closest(".attachment-thumb")
+      ?.querySelector(".attachment-thumb-button");
+    const buttonRect = button ? visible(button) : null;
+    if (!buttonRect) continue;
+    const coverage =
+      (actionsRect.width * actionsRect.height) /
+      (buttonRect.width * buttonRect.height);
+    if (coverage >= 0.25)
+      add(
+        "image-actions-oversized",
+        actions,
+        `covers ${Math.round(coverage * 100)}% of image (${Math.round(actionsRect.width)}x${Math.round(actionsRect.height)} over ${Math.round(buttonRect.width)}x${Math.round(buttonRect.height)})`,
+      );
   }
 
   for (const img of document.querySelectorAll("img")) {
@@ -785,6 +854,39 @@ async function runScenario(name, states, sizes, themes, options, mac) {
         for (const size of sizes) {
           await setSize(cdp, size);
           await cdp.evaluate(settle);
+          if (state.hover) {
+            const point = await cdp.evaluate((selector) => {
+              const el = document.querySelector(selector);
+              if (!el) return null;
+              const scroller = el.closest(".thread-scroll");
+              let rect = el.getBoundingClientRect();
+              const bounds = scroller
+                ? scroller.getBoundingClientRect()
+                : { left: 0, top: 0, right: window.innerWidth, bottom: window.innerHeight };
+              const visibleTop = Math.max(rect.top, bounds.top);
+              const visibleBottom = Math.min(rect.bottom, bounds.bottom);
+              if (visibleBottom - visibleTop < 12) {
+                el.scrollIntoView({ block: "nearest" });
+                rect = el.getBoundingClientRect();
+              }
+              const top = Math.max(rect.top, bounds.top);
+              const bottom = Math.min(rect.bottom, bounds.bottom);
+              const left = Math.max(rect.left, bounds.left);
+              const right = Math.min(rect.right, bounds.right);
+              return {
+                x: left + (right - left) / 2,
+                y: top + (bottom - top) / 2,
+              };
+            }, state.hover);
+            if (point) {
+              await cdp.send("Input.dispatchMouseEvent", {
+                type: "mouseMoved",
+                x: point.x,
+                y: point.y,
+              });
+              await cdp.evaluate(settle);
+            }
+          }
           const findings = await cdp.evaluate(inspect);
           if (enterError)
             findings.unshift({
@@ -823,6 +925,12 @@ async function runScenario(name, states, sizes, themes, options, mac) {
             `${findings.length ? "!" : "."} ${file}${findings.length ? `  (${findings.length})` : ""}\n`,
           );
         }
+        if (state.hover)
+          await cdp.send("Input.dispatchMouseEvent", {
+            type: "mouseMoved",
+            x: 0,
+            y: 0,
+          });
         if (state.id === "sidebar-pins")
           await cdp.evaluate(resetRosterAuditState);
       }

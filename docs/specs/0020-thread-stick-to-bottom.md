@@ -2,7 +2,7 @@
 
 - Status: accepted (with first implementation)
 - Milestone: M2 Desktop workspace
-- Issue: #211, #269 (new-messages count), #368 (scroll to bottom)
+- Issue: #211, #269 (new-messages count), #368 (scroll to bottom), #408 (scroll-to-bottom overlap)
 - Related: DESIGN.md (Thread / Scroll to bottom), `Thread.tsx`, `stickToBottom.ts`
 
 ## Goal
@@ -17,7 +17,7 @@ While an assistant reply streams, the conversation follows the growing tail only
 
 - Auto-scroll follows the stream only while the viewport is within a small threshold of the bottom.
 - Any user scroll toward older content (wheel, trackpad, keyboard page/home, scrollbar drag, touch) immediately pauses auto-follow; later chunks must not move the view.
-- While the view is away from the bottom, one round **Scroll to bottom** button floats centred on the thread, just above the Workers dock (above the composer when the dock is hidden). A down arrow is the icon. The accessible name is "Scroll to bottom".
+- While the view is away from the bottom, one round **Scroll to bottom** button sits centred below the thread scroller, just above the Workers dock (above the composer when the dock is hidden), in its own strip so it does not cover message text or links. A down arrow is the icon. The accessible name is "Scroll to bottom".
 - Clicking it scrolls to the latest message and resumes following. The scroll is smooth, or an instant jump when the user prefers reduced motion. The button hides whenever the view is at the bottom, including right after that click.
 - A new-content dot on the button marks streaming growth that arrived during the pause and is not a whole message yet.
 - Sending a new message scrolls to the bottom and resumes following.
@@ -50,11 +50,11 @@ State lives in the thread scroller (`following`, `hasNew`, `unseen`), reduced by
 
 `Thread` keeps a set of message ids it has already shown. A message is an assistant or system bubble or a briefing card; the user's own bubbles never count. On each tail change it passes the ids not yet in the set as `newIds`, so a streaming draft growing, a message re-rendering, or a transcript reload with the same ids adds nothing. The tail signature includes the last such message, so a reply that lands above a trailing row still counts.
 
-The button is hidden while `following` is true. Otherwise it is the only floating control. With `unseen` empty its accessible name is "Scroll to bottom". With unseen messages the visible label is "New message" or "N new messages" and the accessible name is "Scroll to bottom, …" with that same text. Streaming chunks set `hasNew` without a count; the button then keeps an accent dot and its accessible name gains ", new messages". The thread is already an `aria-live` log, so the count is not announced separately. `following` still reaches the main process through `onFollowingChange` (spec 0024), so reading above the bottom does not mark the chat read.
+The button is hidden while `following` is true. Otherwise it is the only scroll-to-bottom control. With `unseen` empty its accessible name is "Scroll to bottom". With unseen messages the visible label is "New message" or "N new messages" and the accessible name is "Scroll to bottom, …" with that same text. Streaming chunks set `hasNew` without a count; the button then keeps an accent dot and its accessible name gains ", new messages". The thread is already an `aria-live` log, so the count is not announced separately. `following` still reaches the main process through `onFollowingChange` (spec 0024), so reading above the bottom does not mark the chat read.
 
 Clicking the button dispatches `jump-to-latest` and scrolls the scroller to its latest message (`scrollTo` with `behavior: 'smooth'`, or an instant `scrollTop` write when `prefers-reduced-motion: reduce`). The button then hides because the view is following the bottom.
 
-The button sits in `.thread-frame`, absolutely positioned at the bottom centre, so it floats over the thread and just above the composer dock (the Workers dock is the first block in that dock when it is shown). It is not inside the scrolling content. Streaming drafts use `overflow-anchor: none` so anchoring prefers content above the viewport while paused.
+The button sits in `.scroll-to-bottom-bar`, a non-shrinking flex row inside `.thread-frame` directly below `.thread-scroll` and above the composer dock (the Workers dock is the first block in that dock when it is shown). Because `.thread-scroll` clips its overflow above that row, the button never covers message text or links at any window size. It is not inside the scrolling content. Streaming drafts use `overflow-anchor: none` so anchoring prefers content above the viewport while paused.
 
 ### Older history
 

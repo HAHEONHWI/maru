@@ -668,26 +668,28 @@ export function Thread({
           </p>
         </div>
         {!stick.following && (
-          <button
-            type="button"
-            className="scroll-to-bottom"
-            data-count={stick.unseen.length > 0 || undefined}
-            aria-label={scrollToBottomLabel(stick.unseen.length, stick.hasNew)}
-            onClick={jumpToLatest}
-          >
-            <Icon name="arrowDown" size={16} />
-            {stick.unseen.length > 0 && (
-              <span className="scroll-to-bottom-count">
-                {newMessagesLabel(stick.unseen.length)}
-              </span>
-            )}
-            {stick.unseen.length === 0 && stick.hasNew && (
-              <span className="scroll-to-bottom-dot" aria-hidden="true" />
-            )}
-            {stick.unseen.length === 0 && stick.hasNew && (
-              <span className="sr-only">New messages</span>
-            )}
-          </button>
+          <div className="scroll-to-bottom-bar">
+            <button
+              type="button"
+              className="scroll-to-bottom"
+              data-count={stick.unseen.length > 0 || undefined}
+              aria-label={scrollToBottomLabel(stick.unseen.length, stick.hasNew)}
+              onClick={jumpToLatest}
+            >
+              <Icon name="arrowDown" size={16} />
+              {stick.unseen.length > 0 && (
+                <span className="scroll-to-bottom-count">
+                  {newMessagesLabel(stick.unseen.length)}
+                </span>
+              )}
+              {stick.unseen.length === 0 && stick.hasNew && (
+                <span className="scroll-to-bottom-dot" aria-hidden="true" />
+              )}
+              {stick.unseen.length === 0 && stick.hasNew && (
+                <span className="sr-only">New messages</span>
+              )}
+            </button>
+          </div>
         )}
       </div>
     </ThreadContext.Provider>

@@ -97,6 +97,19 @@ const history = [
       },
     ],
   }),
+  message('a2', 'assistant', 'Three shots across views:', 7, {
+    attachments: [
+      assistantCrop,
+      userShot,
+      {
+        name: 'third.png',
+        mimeType: 'image/png',
+        size: 32,
+        url: 'data:image/png;base64,cccc',
+        alt: 'Third shot',
+      },
+    ],
+  }),
 ]
 
 beforeEach(() => {
@@ -165,6 +178,7 @@ describe('message image layout', () => {
     const images = within(user).getByRole('list', { name: 'Images' })
     const bubble = user.querySelector('.bubble')
     expect(images.className).toContain('message-images')
+    expect(images.className).toContain('message-images-single')
     expect(within(images).getByRole('img', { name: 'Desk screenshot' })).toBeTruthy()
     expect(bubble).toBeTruthy()
     if (!bubble) throw new Error('expected text bubble')
@@ -178,17 +192,30 @@ describe('message image layout', () => {
     const images = within(assistant).getByRole('list', { name: 'Images' })
     const files = within(assistant).getByRole('list', { name: 'Attachments' })
     const bubble = assistant.querySelector('.bubble')
+    expect(images.className).toContain('message-images-single')
     expect(within(images).getByRole('img', { name: 'Annotated crop' })).toBeTruthy()
     expect(within(files).getByText('notes.txt')).toBeTruthy()
     expect(bubble?.contains(images)).toBe(false)
     expect(bubble?.contains(files)).toBe(true)
   })
 
+  it('renders three bot images in a two-column grid and opens the lightbox on click', async () => {
+    const log = await renderPanel()
+    const multi = messageEl(log, 'a2')
+    const images = within(multi).getByRole('list', { name: 'Images' })
+    expect(images.className).toContain('message-images-grid')
+    expect(within(images).getAllByRole('img')).toHaveLength(3)
+    fireEvent.click(within(images).getByRole('button', { name: 'Open third.png' }))
+    expect(screen.getByRole('dialog')).toBeTruthy()
+    expect(screen.getByText('3 / 3')).toBeTruthy()
+  })
+
   it('omits the empty text bubble for image-only messages and opens the lightbox', async () => {
     const log = await renderPanel()
     const onlyImages = messageEl(log, 'u2')
     expect(onlyImages.querySelector('.bubble')).toBeNull()
-    expect(within(onlyImages).getByRole('list', { name: 'Images' })).toBeTruthy()
+    const images = within(onlyImages).getByRole('list', { name: 'Images' })
+    expect(images.className).toContain('message-images-grid')
     expect(within(onlyImages).getAllByRole('img')).toHaveLength(2)
     fireEvent.click(within(onlyImages).getByRole('button', { name: 'Open shot.png' }))
     expect(screen.getByRole('dialog')).toBeTruthy()

@@ -8,6 +8,7 @@ import {
   parse,
   PERMISSION_MODES,
   type Bot,
+  type ChainEntry,
   type Conversation,
   type Params,
   type PermissionMode,
@@ -16,6 +17,10 @@ import {
 import { appendEvent, withTransaction } from "../db/database.js";
 import { int, json, jsonOrNull, text, textOrNull, type Row } from "../db/rows.js";
 import { MethodError } from "../protocol/errors.js";
+
+const KEY_LIMIT = 256;
+const botKeys = new WeakMap<DatabaseSync, Map<string, string>>();
+const settingsKeys = new WeakMap<DatabaseSync, Map<string, string>>();
 
 const BOT_COLUMNS =
   "id, name, appearance, orchestrator, fallback_chain, effort, permission_mode, allowlist, device_pin, created_at";
@@ -135,6 +140,102 @@ export function deleteBot(db: DatabaseSync, id: string, now: string): void {
   });
 }
 
+export function updateBot(db: DatabaseSync, params: Params<"bot.update">, now: string): Bot {
+  const remembered = botKeys.get(db)?.get(params.key);
+  if (remembered !== undefined) {
+    const bot = readBot(db, remembered);
+    if (bot === null) throw new MethodError("not_found", `no bot ${remembered}`);
+    return bot;
+  }
+  if (params.permission === "full" && params.confirm !== "full-access") {
+    throw new MethodError("confirmation_required", "Full access needs confirm: full-access");
+  }
+  const bot = withTransaction(db, () => {
+    const current = readBot(db, params.id);
+    if (current === null) throw new MethodError("not_found", `no bot ${params.id}`);
+    const nextChain = params.chain ?? current.chain;
+    if (params.chain !== undefined) {
+      if (hasDuplicate(nextChain)) {
+        throw new MethodError("invalid_params", "the chain lists the same account and model twice");
+      }
+      for (const entry of nextChain) assertAccount(db, entry.account);
+    }
+    const nextDevice = params.device === undefined ? current.device : params.device;
+    if (nextDevice !== null) assertDevice(db, nextDevice);
+    const next: Bot = {
+      ...current,
+      name: params.name ?? current.name,
+      appearance: params.appearance ?? current.appearance,
+      chain: nextChain,
+      effort: params.effort === undefined ? current.effort : params.effort,
+      permission: params.permission === undefined ? current.permission : params.permission,
+      allowlist: params.allowlist ?? current.allowlist,
+      device: nextDevice,
+    };
+    if (!sameBot(current, next)) {
+      db.prepare(
+        `UPDATE bots
+         SET name = ?, appearance = ?, fallback_chain = ?, effort = ?, permission_mode = ?, allowlist = ?, device_pin = ?
+         WHERE id = ?`,
+      ).run(
+        next.name,
+        JSON.stringify(next.appearance),
+        JSON.stringify(next.chain),
+        next.effort,
+        next.permission,
+        JSON.stringify(next.allowlist),
+        next.device,
+        current.id,
+      );
+      appendEvent(db, { type: "bot", ref: current.id, createdAt: now });
+    }
+    const stored = readBot(db, current.id);
+    if (stored === null) throw new Error("bot update did not return a row");
+    return stored;
+  });
+  remember(botKeys, db, params.key, bot.id);
+  return bot;
+}
+
+export function updateConversationSettings(
+  db: DatabaseSync,
+  params: Params<"conversation.settings">,
+  now: string,
+): Conversation {
+  const remembered = settingsKeys.get(db)?.get(params.key);
+  if (remembered !== undefined) {
+    const conversation = readConversation(db, remembered);
+    if (conversation === null) throw new MethodError("not_found", `no conversation ${remembered}`);
+    return conversation;
+  }
+  if (params.permission === "full" && params.confirm !== "full-access") {
+    throw new MethodError("confirmation_required", "Full access needs confirm: full-access");
+  }
+  const conversation = withTransaction(db, () => {
+    const current = readConversation(db, params.conversation);
+    if (current === null) throw new MethodError("not_found", `no conversation ${params.conversation}`);
+    const model = params.model === undefined ? current.model : params.model;
+    if (model !== null) assertAccount(db, model.account);
+    const effort = params.effort === undefined ? current.effort : params.effort;
+    const permission = params.permission === undefined ? current.permission : params.permission;
+    const same = sameJson(current.model, model) && current.effort === effort && current.permission === permission;
+    if (!same) {
+      db.prepare("UPDATE conversations SET model_override = ?, effort = ?, permission_mode = ? WHERE id = ?").run(
+        model === null ? null : JSON.stringify(model),
+        effort,
+        permission,
+        current.id,
+      );
+      appendEvent(db, { type: "conversation", ref: current.id, createdAt: now });
+    }
+    const stored = readConversation(db, current.id);
+    if (stored === null) throw new Error("conversation update did not return a row");
+    return stored;
+  });
+  remember(settingsKeys, db, params.key, conversation.id);
+  return conversation;
+}
+
 function assertDevice(db: DatabaseSync, id: string): void {
   const row = db.prepare("SELECT 1 FROM devices WHERE id = ? AND revoked_at IS NULL").get(id);
   if (row === undefined) throw new MethodError("not_found", `no device ${id}`);
@@ -185,6 +286,42 @@ function permissionOrNull(value: string | null): PermissionMode | null {
   const mode = PERMISSION_MODES.find((candidate) => candidate === value);
   if (mode === undefined) throw new Error(`unknown permission mode ${value}`);
   return mode;
+}
+
+function hasDuplicate(entries: readonly ChainEntry[]): boolean {
+  const seen = new Set<string>();
+  for (const entry of entries) {
+    const key = `${entry.account}\n${entry.model}`;
+    if (seen.has(key)) return true;
+    seen.add(key);
+  }
+  return false;
+}
+
+function sameBot(current: Bot, next: Bot): boolean {
+  return (
+    current.name === next.name &&
+    sameJson(current.appearance, next.appearance) &&
+    sameJson(current.chain, next.chain) &&
+    current.effort === next.effort &&
+    current.permission === next.permission &&
+    sameJson(current.allowlist, next.allowlist) &&
+    current.device === next.device
+  );
+}
+
+function sameJson(left: unknown, right: unknown): boolean {
+  return JSON.stringify(left) === JSON.stringify(right);
+}
+
+function remember(map: WeakMap<DatabaseSync, Map<string, string>>, db: DatabaseSync, key: string, id: string): void {
+  const keys = map.get(db) ?? new Map<string, string>();
+  if (!map.has(db)) map.set(db, keys);
+  if (keys.size >= KEY_LIMIT && !keys.has(key)) {
+    const oldest = keys.keys().next().value;
+    if (oldest !== undefined) keys.delete(oldest);
+  }
+  keys.set(key, id);
 }
 
 function stored<T>(schema: Schema<T>, value: unknown, column: string): T {
