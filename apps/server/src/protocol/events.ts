@@ -2,19 +2,12 @@ import type { DatabaseSync } from "node:sqlite";
 import type { EventFrame } from "@chaeyn/maru-protocol";
 import { readAccount } from "../accounts/accounts.js";
 import { readBot, readConversation } from "../bots/bots.js";
-import type { StoredEvent } from "../db/database.js";
+import { readProtocolMessage, readProtocolTurn } from "../conversations/messages.js";
+import { newestSeq, type StoredEvent } from "../db/database.js";
 import { readDevice } from "../devices/devices.js";
 import { readPresented } from "../models/store.js";
 
-/**
- * The newest `seq` ever assigned, including rows the trim removed.
- * `sqlite_sequence` keeps it when `events` is empty.
- */
-export function newestSeq(db: DatabaseSync): number {
-  const row = db.prepare("SELECT seq FROM sqlite_sequence WHERE name = 'events'").get();
-  const value = row?.seq;
-  return typeof value === "number" ? value : 0;
-}
+export { newestSeq };
 
 export type Resume = { readonly kind: "replay"; readonly after: number } | { readonly kind: "reset" };
 
@@ -64,6 +57,14 @@ export function renderEvent(db: DatabaseSync, event: StoredEvent): EventFrame | 
     case "model": {
       const list = readPresented(db, ref, new Date());
       return list === null ? null : { event: "model", seq: event.seq, data: list };
+    }
+    case "message": {
+      const message = readProtocolMessage(db, ref);
+      return message === null ? null : { event: "message", seq: event.seq, data: message };
+    }
+    case "turn": {
+      const turn = readProtocolTurn(db, ref);
+      return turn === null ? null : { event: "turn", seq: event.seq, data: turn };
     }
     default:
       return null;

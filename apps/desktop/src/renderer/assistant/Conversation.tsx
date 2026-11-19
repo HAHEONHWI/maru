@@ -339,6 +339,10 @@ export function Conversation({ onOpenConnection }: { onOpenConnection(): void })
   }
 
   const threadKey = view?.session?.key ?? null
+  const older = (threadKey && state.historyPaging[threadKey]?.older) || 'hidden'
+  const onLoadOlder = useCallback(() => {
+    if (threadKey) store.loadOlder(threadKey)
+  }, [store, threadKey])
   const reportFollowing = useCallback(
     (following: boolean) => {
       if (threadKey) store.reading(threadKey, following)
@@ -388,6 +392,8 @@ export function Conversation({ onOpenConnection }: { onOpenConnection(): void })
         items={items}
         label="Conversation"
         actions={actions}
+        older={older}
+        onLoadOlder={onLoadOlder}
         onFollowingChange={reportFollowing}
       />
     )

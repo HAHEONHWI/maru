@@ -114,6 +114,7 @@ const assistant: AssistantApi = {
   snapshot: () => ipcRenderer.invoke(ASSISTANT_CHANNELS.snapshot),
   openSession: (sessionKey) => ipcRenderer.invoke(ASSISTANT_CHANNELS.openSession, sessionKey),
   readSession: (sessionKey) => ipcRenderer.invoke(ASSISTANT_CHANNELS.readSession, sessionKey),
+  loadOlder: (sessionKey) => ipcRenderer.invoke(ASSISTANT_CHANNELS.loadOlder, sessionKey),
   reading: (sessionKey, atBottom) =>
     ipcRenderer.invoke(ASSISTANT_CHANNELS.reading, sessionKey, atBottom),
   send: (input) => ipcRenderer.invoke(ASSISTANT_CHANNELS.send, input),

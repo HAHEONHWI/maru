@@ -7,6 +7,7 @@ import type {
   Message,
   Run,
   Session,
+  SessionHistory,
   Subagent,
 } from '../../shared/assistant'
 import {
@@ -677,6 +678,172 @@ describe('createAssistantStore', () => {
     await chat.answerHistory([message('r1', 'assistant', 'Stale copy', 30)])
 
     expect(chat.texts()).toEqual(['Live copy'])
+  })
+
+  it('leaves paging unknown when a read does not report an older page', async () => {
+    const { store } = await started()
+    await vi.waitFor(() => expect(store.getState().transcripts[mainKey]?.status).toBe('ready'))
+    expect(store.getState().historyPaging[mainKey]).toBeUndefined()
+  })
+
+  it('prepends an older page once and keeps the boundary row already on screen', async () => {
+    let resolveOlder: (page: SessionHistory) => void = () => undefined
+    const api = {
+      ...stubApi(),
+      openSession: vi.fn(async () => ({
+        messages: [
+          message('boundary', 'user', 'Boundary', 20),
+          message('newest', 'assistant', 'Newest', 30),
+        ],
+        hasMore: true,
+      })),
+      loadOlder: vi.fn(
+        () =>
+          new Promise<SessionHistory>((resolve) => {
+            resolveOlder = resolve
+          }),
+      ),
+    } satisfies AssistantApi
+    const store = createAssistantStore(api)
+    store.start()
+    await vi.waitFor(() => expect(store.getState().historyPaging[mainKey]?.older).toBe('more'))
+
+    store.loadOlder(mainKey)
+    expect(store.getState().historyPaging[mainKey]?.older).toBe('loading')
+    resolveOlder({
+      messages: [
+        message('oldest', 'user', 'Oldest', 10),
+        message('boundary', 'user', 'Stale boundary', 20),
+      ],
+      hasMore: false,
+    })
+    await vi.waitFor(() => expect(store.getState().historyPaging[mainKey]?.older).toBe('start'))
+
+    const transcript = store.getState().transcripts[mainKey]
+    expect(transcript?.status === 'ready' && transcript.messages.map((row) => row.text)).toEqual([
+      'Oldest',
+      'Boundary',
+      'Newest',
+    ])
+    expect(transcript?.status === 'ready' && transcript.messages.map((row) => row.id)).toEqual([
+      'oldest',
+      'boundary',
+      'newest',
+    ])
+  })
+
+  it('drops an older page that arrives after a newer tail read', async () => {
+    let resolveOlder: (page: SessionHistory) => void = () => undefined
+    let resolveTail: (page: SessionHistory) => void = () => undefined
+    let opens = 0
+    const api = {
+      ...stubApi(),
+      openSession: vi.fn(
+        () =>
+          new Promise<SessionHistory>((resolve) => {
+            opens += 1
+            if (opens === 1) {
+              resolve({
+                messages: [message('boundary', 'user', 'Boundary', 20)],
+                hasMore: true,
+              })
+            } else {
+              resolveTail = resolve
+            }
+          }),
+      ),
+      loadOlder: vi.fn(
+        () =>
+          new Promise<SessionHistory>((resolve) => {
+            resolveOlder = resolve
+          }),
+      ),
+    } satisfies AssistantApi
+    const store = createAssistantStore(api)
+    store.start()
+    await vi.waitFor(() => expect(store.getState().historyPaging[mainKey]?.older).toBe('more'))
+
+    store.loadOlder(mainKey)
+    store.dispatch({ type: 'select-session', sessionKey: 'agent:research:scan' })
+    store.dispatch({ type: 'select-session', sessionKey: mainKey })
+    resolveTail({
+      messages: [message('fresh', 'user', 'Fresh tail', 40)],
+      hasMore: true,
+    })
+    await vi.waitFor(() => {
+      const transcript = store.getState().transcripts[mainKey]
+      expect(transcript?.status === 'ready' && transcript.messages.map((row) => row.id)).toEqual([
+        'fresh',
+      ])
+    })
+
+    resolveOlder({
+      messages: [message('stale', 'user', 'Stale older', 5)],
+      hasMore: true,
+    })
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    const transcript = store.getState().transcripts[mainKey]
+    expect(transcript?.status === 'ready' && transcript.messages.map((row) => row.id)).toEqual([
+      'fresh',
+    ])
+    expect(store.getState().historyPaging[mainKey]?.older).toBe('more')
+  })
+
+  it('lets a failed older page be requested again', async () => {
+    let rejectOlder: (error: Error) => void = () => undefined
+    const api = {
+      ...stubApi(),
+      openSession: vi.fn(async () => ({
+        messages: [message('newest', 'assistant', 'Newest', 30)],
+        hasMore: true,
+      })),
+      loadOlder: vi.fn(
+        () =>
+          new Promise<SessionHistory>((_resolve, reject) => {
+            rejectOlder = reject
+          }),
+      ),
+    } satisfies AssistantApi
+    const store = createAssistantStore(api)
+    store.start()
+    await vi.waitFor(() => expect(store.getState().historyPaging[mainKey]?.older).toBe('more'))
+
+    store.loadOlder(mainKey)
+    rejectOlder(new Error('offline'))
+    await vi.waitFor(() => expect(store.getState().historyPaging[mainKey]?.older).toBe('more'))
+    expect(store.getState().historyPaging[mainKey]?.older).not.toBe('loading')
+  })
+
+  it('replaces the transcript when an older read reports windowReset', async () => {
+    let resolveOlder: (page: SessionHistory) => void = () => undefined
+    const api = {
+      ...stubApi(),
+      openSession: vi.fn(async () => ({
+        messages: [message('old-tail', 'assistant', 'Old tail', 10)],
+        hasMore: true,
+      })),
+      loadOlder: vi.fn(
+        () =>
+          new Promise<SessionHistory>((resolve) => {
+            resolveOlder = resolve
+          }),
+      ),
+    } satisfies AssistantApi
+    const store = createAssistantStore(api)
+    store.start()
+    await vi.waitFor(() => expect(store.getState().historyPaging[mainKey]?.older).toBe('more'))
+
+    store.loadOlder(mainKey)
+    resolveOlder({
+      messages: [message('reset', 'assistant', 'Reset tail', 50)],
+      hasMore: false,
+      replace: true,
+    })
+    await vi.waitFor(() => expect(store.getState().historyPaging[mainKey]?.older).toBe('start'))
+    const transcript = store.getState().transcripts[mainKey]
+    expect(transcript?.status === 'ready' && transcript.messages.map((row) => row.id)).toEqual([
+      'reset',
+    ])
   })
 
   it('sends a follow-up and stops a run in the child session it names', async () => {

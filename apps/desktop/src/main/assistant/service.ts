@@ -12,6 +12,7 @@ import {
   type Message,
   type OpenRoutineResult,
   type GroupPost,
+  type SessionHistory,
   type OutgoingFile,
   type ReactInput,
   type ReactionSummary,
@@ -122,6 +123,7 @@ import {
   saveAgentMemory,
 } from './memory'
 import { checkMemorySizeOnWrite, startMemoryCleanupScheduler } from './memory-cleanup-runner'
+import { readHistoryCursor } from './historyPage'
 import { routineSchedulePatch } from './schedule'
 import type { NotificationSettings } from '../../shared/notifications'
 import {
@@ -202,8 +204,10 @@ export type AssistantServiceDeps = {
 export type AssistantService = {
   start(): void
   snapshot(): { index: AssistantIndex; runs: Run[]; subagents: Subagent[] }
-  openSession(sessionKey: string | null): Promise<Message[]>
-  readSession(sessionKey: string): Promise<Message[]>
+  openSession(sessionKey: string | null): Promise<SessionHistory>
+  readSession(sessionKey: string): Promise<SessionHistory>
+  /** The previous `chat.history` page. Empty when the open page is the start. */
+  loadOlder(sessionKey: string): Promise<SessionHistory>
   /** The renderer's report of whether the open chat's thread sits at the bottom. */
   reading(sessionKey: string, atBottom: boolean): void
   /** The main window gained focus, so the open chat may now be read. */
@@ -369,6 +373,11 @@ export function createAssistantService(deps: AssistantServiceDeps): AssistantSer
    * its own renderer store, so opening one chat must never silence another that is still shown.
    */
   const liveChats = new Set<string>()
+  /** Per-session `chat.history` cursor. The renderer asks for the previous page; it does not pick offsets. */
+  const historyCursor = new Map<string, { nextOffset: number | null; hasMore: boolean }>()
+  /** Bumped on every newest-page read so an older page still in flight cannot overwrite that cursor. */
+  const historyGen = new Map<string, number>()
+  const olderFlight = new Map<string, Promise<SessionHistory>>()
   let messageKeys = new Set<string>()
   const turns = new Map<string, TurnPhase>()
   const newestAt = new Map<string, number>()
@@ -529,13 +538,69 @@ export function createAssistantService(deps: AssistantServiceDeps): AssistantSer
     newestAt.set(sessionKey, newest)
   }
 
+  type FetchedHistory = {
+    messages: Message[]
+    hasMore: boolean
+    nextOffset: number | null
+    replace: boolean
+  }
+
+  const fetchHistory = async (
+    gateway: GatewayBridge,
+    sessionKey: string,
+    offset?: number,
+  ): Promise<FetchedHistory> => {
+    const raw = await gateway.request('chat.history', {
+      sessionKey,
+      limit: HISTORY_LIMIT,
+      ...(offset !== undefined ? { offset } : {}),
+    })
+    const cursor = readHistoryCursor(raw, offset)
+    return {
+      messages: parseHistory(raw),
+      hasMore: cursor.hasMore,
+      nextOffset: cursor.nextOffset,
+      replace: cursor.windowReset,
+    }
+  }
+
+  /** Saves the cursor only when no newer tail read started while this page was in flight. */
+  const rememberHistory = (sessionKey: string, generation: number, page: FetchedHistory) => {
+    if ((historyGen.get(sessionKey) ?? 0) !== generation) return false
+    historyCursor.set(sessionKey, { nextOffset: page.nextOffset, hasMore: page.hasMore })
+    return true
+  }
+
+  /** The newest page. Bumps the generation so a page read that started earlier is discarded. */
   const history = async (gateway: GatewayBridge, sessionKey: string) => {
-    const messages = parseHistory(
-      await gateway.request('chat.history', { sessionKey, limit: HISTORY_LIMIT }),
-    )
-    noteNewest(sessionKey, messages)
-    refreshSessionPreview(sessionKey, messages)
-    return messages
+    const generation = (historyGen.get(sessionKey) ?? 0) + 1
+    historyGen.set(sessionKey, generation)
+    const page = await fetchHistory(gateway, sessionKey)
+    if (rememberHistory(sessionKey, generation, page)) {
+      noteNewest(sessionKey, page.messages)
+      refreshSessionPreview(sessionKey, page.messages)
+    }
+    return page
+  }
+
+  const toHistory = (page: FetchedHistory): SessionHistory => ({
+    messages: page.messages,
+    hasMore: page.hasMore,
+    ...(page.replace ? { replace: true } : {}),
+  })
+
+  async function loadOlderOnce(sessionKey: string): Promise<SessionHistory> {
+    const gateway = live
+    const generation = historyGen.get(sessionKey) ?? 0
+    const saved = historyCursor.get(sessionKey)
+    if (!gateway || !saved?.hasMore || saved.nextOffset == null) {
+      return { messages: [], hasMore: false }
+    }
+    const page = await fetchHistory(gateway, sessionKey, saved.nextOffset)
+    if (!rememberHistory(sessionKey, generation, page)) {
+      return { messages: [], hasMore: historyCursor.get(sessionKey)?.hasMore === true }
+    }
+    return toHistory(page)
   }
   const refreshSessionPreview = (sessionKey: string, messages: Message[]) => {
     const record = findSession(state, sessionKey)
@@ -777,7 +842,14 @@ export function createAssistantService(deps: AssistantServiceDeps): AssistantSer
       await Promise.all(
         backfill.map(async (key) => {
           try {
-            deps.emit({ type: 'backfill', sessionKey: key, messages: await history(gateway, key) })
+            const page = await history(gateway, key)
+            deps.emit({
+              type: 'backfill',
+              sessionKey: key,
+              messages: page.messages,
+              hasMore: page.hasMore,
+              ...(page.replace ? { replace: true } : {}),
+            })
           } catch (error) {
             log(`backfill failed: ${errorMessage(error)}`)
           }
@@ -1118,16 +1190,25 @@ export function createAssistantService(deps: AssistantServiceDeps): AssistantSer
       if (previous !== sessionKey) following = false
       if (sessionKey) liveChats.add(sessionKey)
       const gateway = live
-      if (!sessionKey || !gateway) return []
+      if (!sessionKey || !gateway) return { messages: [], hasMore: false }
       await subscribeMessages(gateway, sessionKey)
-      const [messages] = await Promise.all([
+      const [page] = await Promise.all([
         history(gateway, sessionKey).then(async (loaded) => {
           await markRead(sessionKey)
           return loaded
         }),
         loadSubagents(gateway, sessionKey),
       ])
-      return messages
+      return toHistory(page)
+    },
+    loadOlder(sessionKey) {
+      const running = olderFlight.get(sessionKey)
+      if (running) return running
+      const job = loadOlderOnce(sessionKey).finally(() => {
+        if (olderFlight.get(sessionKey) === job) olderFlight.delete(sessionKey)
+      })
+      olderFlight.set(sessionKey, job)
+      return job
     },
     reading(sessionKey, atBottom) {
       if (sessionKey !== openKey) return
@@ -1140,12 +1221,12 @@ export function createAssistantService(deps: AssistantServiceDeps): AssistantSer
     },
     async readSession(sessionKey) {
       const gateway = live
-      if (!gateway) return []
-      const [messages] = await Promise.all([
+      if (!gateway) return { messages: [], hasMore: false }
+      const [page] = await Promise.all([
         history(gateway, sessionKey),
         loadSubagents(gateway, sessionKey),
       ])
-      return messages
+      return toHistory(page)
     },
     async send(input) {
       const oversize = input.files.find((file) => file.data.byteLength > MAX_ATTACHMENT_BYTES)

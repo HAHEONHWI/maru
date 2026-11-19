@@ -30,6 +30,7 @@ import {
   type StickState,
 } from './stickToBottom'
 import { firstMountedKey, mountedStart, nextChunkRows, nextMountedKey } from './progressiveRows'
+import { NEAR_TOP_PX, type OlderStatus } from './olderHistory'
 import { reuseItems, reuseList } from './stableItems'
 import { WorkTrace } from './WorkTrace'
 
@@ -247,12 +248,20 @@ export function Thread({
   label,
   actions = null,
   onFollowingChange,
+  older = 'hidden',
+  onLoadOlder,
 }: {
   items: ThreadItem[]
   label: string
   actions?: MessageActions | null
   /** Called with whether the view follows the bottom, on mount and whenever that changes. */
   onFollowingChange?(following: boolean): void
+  /**
+   * Older Gateway pages. `hidden` until a read reports whether more exist.
+   * `more` asks `onLoadOlder` near the top; `loading` and `start` are markers.
+   */
+  older?: OlderStatus
+  onLoadOlder?(): void
 }) {
   // The timeline is rebuilt on every store change; rows that did not change keep their identity.
   const itemsRef = useRef<ThreadItem[]>([])
@@ -264,6 +273,16 @@ export function Thread({
   const scroller = useRef<HTMLDivElement>(null)
   const stickRef = useRef<StickState>(initialStick)
   const ignoreProgrammatic = useRef(false)
+  const topEdge = useRef({
+    first: null as string | null,
+    last: null as string | null,
+    scrollHeight: 0,
+    scrollTop: 0,
+  })
+  const olderLock = useRef(false)
+  const olderBurst = useRef(0)
+  const onLoadOlderRef = useRef(onLoadOlder)
+  onLoadOlderRef.current = onLoadOlder
   // A long thread mounts its newest rows first; `fromKey` is the first mounted row (null: all).
   const [fromKey, setFromKey] = useState(() => firstMountedKey(latestItems))
   const fromKeyRef = useRef(fromKey)
@@ -436,6 +455,37 @@ export function Thread({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [tail])
 
+  // A pure prepend (older page, or a chunk of rows above) must not jump the viewport.
+  // Runs after the scroll-to-bottom effects so a followed tail is already at the bottom.
+  useLayoutEffect(() => {
+    const element = scroller.current
+    if (!element) return
+    const first = rows[0]?.key ?? null
+    const last = rows.at(-1)?.key ?? null
+    const before = topEdge.current
+    const grew = element.scrollHeight - before.scrollHeight
+    const prepended =
+      before.first !== null && first !== null && first !== before.first && last === before.last
+    if (
+      prepended &&
+      !stickRef.current.following &&
+      grew > 0 &&
+      element.scrollTop === before.scrollTop
+    ) {
+      ignoreProgrammatic.current = true
+      element.scrollTop = before.scrollTop + grew
+      requestAnimationFrame(() => {
+        ignoreProgrammatic.current = false
+      })
+    }
+    topEdge.current = {
+      first,
+      last,
+      scrollHeight: element.scrollHeight,
+      scrollTop: element.scrollTop,
+    }
+  }, [rows])
+
   useEffect(() => {
     onFollowingChange?.(stick.following)
   }, [onFollowingChange, stick.following])
@@ -503,9 +553,33 @@ export function Thread({
     }
   }, [])
 
+  const requestOlderRef = useRef<() => void>(() => undefined)
+  const requestOlder = () => {
+    const element = scroller.current
+    if (!element) return
+    if (element.scrollTop > NEAR_TOP_PX) {
+      olderBurst.current = 0
+      olderLock.current = false
+      return
+    }
+    if (older !== 'more' || fromKeyRef.current !== null) return
+    if (olderLock.current || olderBurst.current >= 8 || !onLoadOlderRef.current) return
+    olderLock.current = true
+    olderBurst.current += 1
+    onLoadOlderRef.current()
+  }
+  requestOlderRef.current = requestOlder
+
+  useEffect(() => {
+    if (older !== 'loading') olderLock.current = false
+    requestOlderRef.current()
+  }, [older, fromKey])
+
   const onScroll = () => {
     const element = scroller.current
     if (!element || ignoreProgrammatic.current) return
+    topEdge.current.scrollTop = element.scrollTop
+    topEdge.current.scrollHeight = element.scrollHeight
     applyStick({
       type: 'near-bottom-changed',
       near: isNearBottom({
@@ -514,6 +588,7 @@ export function Thread({
         clientHeight: element.clientHeight,
       }),
     })
+    requestOlder()
   }
 
   const jumpToLatest = () => {
@@ -537,6 +612,15 @@ export function Thread({
             aria-live="polite"
             onKeyDown={onKeyDown}
           >
+            {fromKey === null && older === 'loading' && (
+              <p className="history-older">
+                <span className="spinner" aria-hidden="true" />
+                Loading older messages
+              </p>
+            )}
+            {fromKey === null && older === 'start' && (
+              <p className="history-start">Start of conversation</p>
+            )}
             {rows.map((item) => (
               <Item
                 key={item.key}

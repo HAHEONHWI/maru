@@ -292,6 +292,20 @@ const ACCOUNT_ERROR_SQL = `
 ALTER TABLE accounts ADD COLUMN error TEXT;
 `;
 
+/**
+ * A running turn's wait flag, the status line, the text streamed so far, and
+ * the prompt a routine turn reads from the row. `message.delta` is not stored;
+ * resume reads the partial columns from the row.
+ */
+const TURN_RUNTIME_SQL = `
+ALTER TABLE turns ADD COLUMN queued INTEGER NOT NULL DEFAULT 0 CHECK (queued IN (0, 1));
+ALTER TABLE turns ADD COLUMN status_text TEXT;
+ALTER TABLE turns ADD COLUMN partial_message_id TEXT;
+ALTER TABLE turns ADD COLUMN partial_text TEXT;
+ALTER TABLE turns ADD COLUMN routine_id TEXT;
+ALTER TABLE turns ADD COLUMN prompt TEXT;
+`;
+
 export const MIGRATIONS: readonly Migration[] = [
   {
     version: 1,
@@ -302,6 +316,11 @@ export const MIGRATIONS: readonly Migration[] = [
     version: 2,
     name: "account_error",
     sql: ACCOUNT_ERROR_SQL,
+  },
+  {
+    version: 3,
+    name: "turn_runtime",
+    sql: TURN_RUNTIME_SQL,
   },
 ];
 

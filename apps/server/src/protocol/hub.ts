@@ -48,6 +48,14 @@ export class Hub {
   }
 
   /**
+   * A passing event (`message.delta`). It is not stored. The frame's `seq` is
+   * the newest stored seq, and resume does not replay it (spec §2.4).
+   */
+  pass(frame: EventFrame): void {
+    for (const subscriber of this.#subscribers) subscriber.send(frame);
+  }
+
+  /**
    * Stop sending to a device at once and close its connections on the next
    * tick, after the response to the call that revoked it has gone out.
    */

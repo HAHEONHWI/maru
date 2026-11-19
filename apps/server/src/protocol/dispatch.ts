@@ -2,8 +2,10 @@ import type { DatabaseSync } from "node:sqlite";
 import type { MethodName, Params, RequestFrame, ResponseFrame, Result } from "@chaeyn/maru-protocol";
 import { addAccount, listAccounts, removeAccount, testAccount } from "../accounts/accounts.js";
 import { createBot, listBots } from "../bots/bots.js";
+import { readConversationPage } from "../conversations/messages.js";
 import { displayCode, type PairingCodes } from "../devices/pairing.js";
 import { listDevices, revokeDevice } from "../devices/devices.js";
+import { sendConversation, stopConversation } from "../loop/engine.js";
 import { noteAccountAdded, refreshModels } from "../models/refresh.js";
 import { listModelAccounts } from "../models/store.js";
 import { Cancelled, safeMessage, type FetchLike } from "../providers/index.js";
@@ -53,6 +55,9 @@ const HANDLERS: { readonly [M in MethodName]?: Handler<M> } = {
     testAccount(db, secrets, fetch, params.id, now().toISOString()),
   "model.list": ({ db, now }, _caller, params) => listModelAccounts(db, now(), params.account),
   "model.refresh": (services, _caller, params) => refreshModels(services, params.key, params.account),
+  "conversation.read": (services, _caller, params) => readConversationPage(services.db, params),
+  "conversation.send": (services, _caller, params) => sendConversation(services, params),
+  "conversation.stop": (services, _caller, params) => stopConversation(services, params),
 };
 
 /**
