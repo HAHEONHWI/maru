@@ -24,14 +24,13 @@ import { loadBotGroups, loadPendingBotGroups, subscribeBotGroups } from './group
 import { hideAgent, loadHiddenAgents, subscribeHiddenAgents, unhideAgent } from './hiddenAgents'
 import { Icon } from './icons'
 import { ManageGroupDialog } from './ManageGroupDialog'
-import { setAgentMuted, useNotificationSettings } from './notificationPrefs'
+import { setAgentMuted, setGroupMuted, useNotificationSettings } from './notificationPrefs'
 import { NewGroupDialog } from './NewGroupDialog'
 import { loadPinnedAgents, pinAgent, subscribePinnedAgents, unpinAgent } from './pinnedAgents'
 import { PanelResizeHandle } from './PanelResizeHandle'
 import {
   pinnedColumns,
   rosterLayout,
-  showTileSubtitle,
   SIDEBAR_RAIL_WIDTH,
   truncatePreview,
   type RosterLayout,
@@ -105,6 +104,11 @@ function mainPreview(sessions: readonly Session[], agentId: string): string {
   return sessions.find((session) => session.key === mainSessionKey(agentId))?.preview ?? ''
 }
 
+function useUnreadBadgeCount(agentId: string, unread: number): number {
+  const muted = useNotificationSettings().mutedAgents.includes(agentId)
+  return muted ? 0 : unread
+}
+
 function StackedAvatars({
   memberIds,
   agents,
@@ -153,6 +157,7 @@ function GroupRow({
   const container = usePortalContainer()
   const [menuOpen, setMenuOpen] = useState(false)
   const [anchor, setAnchor] = useState<{ x: number; y: number } | null>(null)
+  const muted = useNotificationSettings().mutedGroups.includes(group.sessionKey)
   const memberNames = group.memberIds
     .map((id) => agents.find((agent) => agent.id === id)?.name ?? id)
     .join(', ')
@@ -208,6 +213,12 @@ function GroupRow({
             </DropdownMenu.Item>
             <DropdownMenu.Item className="menu-item" onSelect={onEdit}>
               Edit group
+            </DropdownMenu.Item>
+            <DropdownMenu.Item
+              className="menu-item"
+              onSelect={() => void setGroupMuted(group.sessionKey, !muted)}
+            >
+              {muted ? 'Unmute notifications' : 'Mute notifications'}
             </DropdownMenu.Item>
             <DropdownMenu.Separator className="menu-separator" />
             <DropdownMenu.Item className="menu-item" data-tone="danger" onSelect={onDelete}>
@@ -361,12 +372,11 @@ function PinnedTile({
   const state = useAssistantState()
   const pending = selectAgentPending(state, agent.id)
   const appearance = useResolvedAppearance(agent.id, agent.name)
-  const line = subtitle ?? agent.title
+  const badgeCount = useUnreadBadgeCount(agent.id, agent.unread)
   const hover =
     layout === 'rail'
       ? railTooltip(appearance.displayName, agent, subtitle)
-      : (agent.activity ??
-        (line ? `${STATUS_LABELS[agent.status]} · ${line}` : STATUS_LABELS[agent.status]))
+      : (agent.activity ?? STATUS_LABELS[agent.status])
   const rail = layout === 'rail'
 
   return (
@@ -391,15 +401,12 @@ function PinnedTile({
           onClick={onSelect}
         >
           <span className={rail ? 'bot-rail-avatar' : 'agent-tile-avatar'}>
-            <AgentAvatar id={agent.id} name={agent.name} size={rail ? 'md' : 'lg'} />
+            <AgentAvatar id={agent.id} name={agent.name} size={rail ? 'md' : 'xl'} />
             <StatusDot status={agent.status} />
             <BotComputerMark agent={agent} />
-            <CountBadge count={agent.unread} label="unread" />
+            <CountBadge count={badgeCount} label="unread" />
           </span>
           {!rail && <span className="agent-tile-name">{appearance.displayName}</span>}
-          {!rail && showTileSubtitle(layout) && line && (
-            <span className="agent-tile-title">{line}</span>
-          )}
         </button>
       </Hint>
     </BotMenu>
@@ -434,6 +441,7 @@ function UnpinnedRow({
   const state = useAssistantState()
   const pending = selectAgentPending(state, agent.id)
   const appearance = useResolvedAppearance(agent.id, agent.name)
+  const badgeCount = useUnreadBadgeCount(agent.id, agent.unread)
   const rail = layout === 'rail'
   const line = subtitle ?? truncatePreview(preview, layout)
   const hover = rail
@@ -465,10 +473,10 @@ function UnpinnedRow({
           onClick={onSelect}
         >
           <span className={rail ? 'bot-rail-avatar' : 'bot-row-avatar'}>
-            <AgentAvatar id={agent.id} name={agent.name} size={rail ? 'md' : 'sm'} />
+            <AgentAvatar id={agent.id} name={agent.name} size="md" />
             <StatusDot status={agent.status} />
             <BotComputerMark agent={agent} />
-            <CountBadge count={agent.unread} label="unread" />
+            <CountBadge count={badgeCount} label="unread" />
           </span>
           {!rail && (
             <span className="bot-row-text">
@@ -506,6 +514,7 @@ function HiddenRow({
   onDelete(): void
 }) {
   const appearance = useResolvedAppearance(agent.id, agent.name)
+  const badgeCount = useUnreadBadgeCount(agent.id, agent.unread)
   const line = subtitle ?? truncatePreview(preview, layout)
   const hover =
     agent.activity ??
@@ -534,10 +543,10 @@ function HiddenRow({
           onClick={onSelect}
         >
           <span className="bot-row-avatar">
-            <AgentAvatar id={agent.id} name={agent.name} size="sm" />
+            <AgentAvatar id={agent.id} name={agent.name} size="md" />
             <StatusDot status={agent.status} />
             <BotComputerMark agent={agent} />
-            <CountBadge count={agent.unread} label="unread" />
+            <CountBadge count={badgeCount} label="unread" />
           </span>
           <span className="bot-row-text">
             <span className="bot-row-name">{appearance.displayName}</span>

@@ -4,12 +4,15 @@ import {
   useMemo,
   useRef,
   useState,
+  useSyncExternalStore,
   type ComponentProps,
   type DragEvent,
 } from 'react'
+import { resolveAgentAppearance } from '../../shared/agent-appearance'
 import { type Agent, type ConnectionState, type Message } from '../../shared/assistant'
+import type { GroupMemberName } from '../../shared/groupRouting'
 import type { SessionSettings } from '../../shared/session-settings'
-import { useResolvedAppearance } from './agentAppearance'
+import { agentAppearanceStore, useResolvedAppearance } from './agentAppearance'
 import { AgentAvatar } from './Avatar'
 import { ModelControls, PermissionControl } from './ChatControls'
 import { Composer, type ComposerHandle, type ComposerIntent } from './Composer'
@@ -17,6 +20,7 @@ import { useChatControls } from './useChatControls'
 import { PAIRING_TITLE, scopeUpgradeSummary, statusSummary } from './connection'
 import { ProblemDetail } from './ProblemDetail'
 import { useAssistant, useAssistantState, useNow } from './context'
+import { loadBotGroups, subscribeBotGroups } from './groups'
 import { Icon } from './icons'
 import { BotComputerPreview, BotComputerTakeover } from './BotComputer'
 import {
@@ -38,7 +42,7 @@ import {
 import { useRuns } from '../runs/useRuns'
 import { MessageQueue } from './MessageQueue'
 import { messageQueueStore } from './messageQueueModel'
-import type { MessageActions } from './thread-context'
+import { EMPTY_MENTION_MEMBERS, type MessageActions } from './thread-context'
 import { messageTargets, replyQuote, replyRef } from './messages'
 import {
   openSessionKey,
@@ -234,6 +238,23 @@ export function Conversation({ onOpenConnection }: { onOpenConnection(): void })
   const agentName = useResolvedAppearance(agent?.id ?? '', agent?.name ?? '').displayName
   const transcript = selectTranscript(state)
   const isGroup = view?.kind === 'group'
+  const groups = useSyncExternalStore(subscribeBotGroups, loadBotGroups, loadBotGroups)
+  const appearanceMap = useSyncExternalStore(
+    agentAppearanceStore.subscribe,
+    agentAppearanceStore.getMap,
+    agentAppearanceStore.getMap,
+  )
+  const activeGroup =
+    view?.kind === 'group' ? (groups.find((group) => group.id === view.groupId) ?? null) : null
+  const groupMembers = useMemo<readonly GroupMemberName[]>(() => {
+    if (!activeGroup) return EMPTY_MENTION_MEMBERS
+    const byId = new Map(state.index.agents.map((candidate) => [candidate.id, candidate]))
+    return activeGroup.memberIds.map((id) => {
+      const name = byId.get(id)?.name ?? id
+      const displayName = resolveAgentAppearance(id, name, appearanceMap[id]).displayName
+      return { id, name, displayName }
+    })
+  }, [activeGroup, state.index.agents, appearanceMap])
   const openKey = openSessionKey(state)
   const running = selectActiveRun(state, openKey) !== null
   const runningSubagents = selectRunningSubagentCount(state, openKey)
@@ -339,6 +360,10 @@ export function Conversation({ onOpenConnection }: { onOpenConnection(): void })
   }
 
   const threadKey = view?.session?.key ?? null
+  const older = (threadKey && state.historyPaging[threadKey]?.older) || 'hidden'
+  const onLoadOlder = useCallback(() => {
+    if (threadKey) store.loadOlder(threadKey)
+  }, [store, threadKey])
   const reportFollowing = useCallback(
     (following: boolean) => {
       if (threadKey) store.reading(threadKey, following)
@@ -388,6 +413,9 @@ export function Conversation({ onOpenConnection }: { onOpenConnection(): void })
         items={items}
         label="Conversation"
         actions={actions}
+        mentionMembers={groupMembers}
+        older={older}
+        onLoadOlder={onLoadOlder}
         onFollowingChange={reportFollowing}
       />
     )
@@ -462,6 +490,7 @@ export function Conversation({ onOpenConnection }: { onOpenConnection(): void })
               agent={agent}
               sessionKey={view.session?.kind === 'existing' ? view.session.key : null}
               connection={state.index.connection}
+              mentionMembers={isGroup ? groupMembers : undefined}
               running={running}
               disabled={!connected}
               onSend={(text, files, newSession) => {

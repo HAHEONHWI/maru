@@ -206,6 +206,11 @@ function isChild(record: SessionRecord): record is ChildRecord {
   return record.parentKey !== null
 }
 
+/** A spawned Worker. A parent key alone is not enough: group chats can carry one too. */
+export function isWorkerSessionKey(sessionKey: string): boolean {
+  return sessionKey.split(':').includes('subagent')
+}
+
 export function findSession(state: AssistantState, key: string): SessionRecord | undefined {
   return state.sessions.get(key) ?? state.children.get(key)
 }
@@ -529,7 +534,7 @@ export function unreadTotal(index: AssistantIndex): number {
  */
 export function chatKey(state: AssistantState, sessionKey: string): string {
   const child = state.children.get(sessionKey)
-  if (child) return child.parentKey
+  if (child && isWorkerSessionKey(child.key)) return child.parentKey
   if (!isBriefingSession(sessionKey)) return sessionKey
   const agentId = state.sessions.get(sessionKey)?.agentId ?? agentIdFromKey(sessionKey)
   return agentId ? mainSessionKey(agentId) : sessionKey
@@ -552,7 +557,7 @@ function latestRun(state: AssistantState, sessionKey: string): RunRecord | undef
 // seconds. The run we saw adds activity and model, and stands in for a row we have not received.
 function subagentOf(state: AssistantState, sessionKey: string): Subagent | null {
   const record = state.children.get(sessionKey)
-  if (!record) return null
+  if (!record || !isWorkerSessionKey(sessionKey)) return null
   const latest = latestRun(state, sessionKey)
   const run = latest?.run
   const runState = record.running ? 'running' : (record.outcome ?? run?.state ?? 'done')

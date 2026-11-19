@@ -1,6 +1,7 @@
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu'
 import {
   useEffect,
+  useId,
   useImperativeHandle,
   useRef,
   useState,
@@ -10,13 +11,21 @@ import {
   type Ref,
 } from 'react'
 import { MAX_ATTACHMENT_BYTES } from '../../shared/assistant'
+import type { GroupMemberName } from '../../shared/groupRouting'
 import { fileToAttachment, revokePending, toPendingFile, type PendingFile } from './attachmentModel'
 import { AttachmentList } from './Attachments'
 import { composerDrafts } from './composerDrafts'
 import { applyComposerTextEdit, continueComposerList } from './composerListContinue'
 import { usePortalContainer } from './context'
 import { formatBytes } from './format'
+import {
+  filterMentionMembers,
+  findMentionTrigger,
+  formatMentionToken,
+  mentionOptionId,
+} from './groupMentions'
 import { Icon } from './icons'
+import { MentionPicker } from './MentionPicker'
 import { IconButton } from './ui'
 
 export type ComposerHandle = { addFiles(files: File[]): void; focus(): void }
@@ -60,6 +69,8 @@ type Props = {
    * the draft store, so a remount, pane close, or bot switch never loses it.
    */
   draftKey?: string | null
+  /** Group chats: member bots offered by the `@mention` picker. Empty/omitted in 1:1 chats. */
+  mentionMembers?: readonly GroupMemberName[]
 }
 
 const MAX_LABEL = formatBytes(MAX_ATTACHMENT_BYTES)
@@ -83,14 +94,24 @@ export function Composer({
   onNewTopic,
   newTopicShortcut,
   draftKey = null,
+  mentionMembers,
 }: Props) {
   const container = usePortalContainer()
+  const mentionListId = useId()
   const storedDraft = () => (draftKey ? composerDrafts.get(draftKey) : '')
   const [text, setLocalText] = useState(storedDraft)
   const [seenDraftKey, setSeenDraftKey] = useState(draftKey)
+  const [selection, setSelection] = useState<{ start: number; end: number } | null>(null)
+  const [dismissedAt, setDismissedAt] = useState<number | null>(null)
+  const [seenMentionKey, setSeenMentionKey] = useState<string | null>(null)
+  const [activeMention, setActiveMention] = useState(0)
   if (draftKey !== seenDraftKey) {
     setSeenDraftKey(draftKey)
     setLocalText(storedDraft())
+    setSelection(null)
+    setDismissedAt(null)
+    setSeenMentionKey(null)
+    setActiveMention(0)
   }
   // Editing a sent message borrows the input; the draft underneath stays stored.
   const editing = intent?.kind === 'edit'
@@ -102,6 +123,60 @@ export function Composer({
   const [error, setError] = useState<string | null>(null)
   const input = useRef<HTMLTextAreaElement>(null)
   const picker = useRef<HTMLInputElement>(null)
+
+  const hasMentionPicker = Boolean(mentionMembers && mentionMembers.length > 0)
+  const mentionTrigger =
+    hasMentionPicker && selection ? findMentionTrigger(text, selection.start, selection.end) : null
+  if (dismissedAt !== null && mentionTrigger?.start !== dismissedAt) {
+    setDismissedAt(null)
+  }
+  const mentionCandidates =
+    mentionTrigger && dismissedAt !== mentionTrigger.start && mentionMembers
+      ? filterMentionMembers(mentionMembers, mentionTrigger.query)
+      : []
+  const mentionOpen = mentionCandidates.length > 0
+  const mentionTriggerKey = mentionTrigger
+    ? `${String(mentionTrigger.start)}:${mentionTrigger.query}`
+    : null
+  if (mentionTriggerKey !== seenMentionKey) {
+    setSeenMentionKey(mentionTriggerKey)
+    setActiveMention(0)
+  }
+  const activeMentionIndex = mentionOpen ? Math.min(activeMention, mentionCandidates.length - 1) : 0
+  const activeMentionMember = mentionOpen ? mentionCandidates[activeMentionIndex] : undefined
+  const activeMentionId = activeMentionMember
+    ? mentionOptionId(mentionListId, activeMentionMember.id)
+    : undefined
+
+  const syncSelection = (element: HTMLTextAreaElement) => {
+    if (!hasMentionPicker) return
+    const start = element.selectionStart ?? element.value.length
+    const end = element.selectionEnd ?? start
+    setSelection((current) =>
+      current && current.start === start && current.end === end ? current : { start, end },
+    )
+  }
+
+  const pickMention = (member: GroupMemberName) => {
+    if (!mentionTrigger || !mentionMembers) return
+    const token = formatMentionToken(member, mentionMembers)
+    const inserted = `${token} `
+    const edit = { start: mentionTrigger.start, end: mentionTrigger.end, text: inserted }
+    const element = input.current
+    const nextCursor = edit.start + inserted.length
+    if (element) {
+      applyComposerTextEdit(element, edit)
+      setText(element.value)
+      element.focus({ preventScroll: true })
+      element.setSelectionRange(nextCursor, nextCursor)
+      resize()
+    } else {
+      setText(text.slice(0, edit.start) + inserted + text.slice(edit.end))
+    }
+    setSelection({ start: nextCursor, end: nextCursor })
+    setDismissedAt(mentionTrigger.start)
+    setActiveMention(0)
+  }
 
   const focusAtEnd = () => {
     const element = input.current
@@ -168,6 +243,9 @@ export function Composer({
     )
     if (editing) setLocalText(storedDraft())
     else setText('')
+    setSelection(null)
+    setDismissedAt(null)
+    setActiveMention(0)
     clearPending()
     setError(null)
     window.requestAnimationFrame(resize)
@@ -184,6 +262,30 @@ export function Composer({
 
   const onKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
     if (event.nativeEvent.isComposing) return
+    if (mentionOpen && !event.ctrlKey && !event.metaKey && !event.altKey) {
+      if (event.key === 'ArrowDown') {
+        event.preventDefault()
+        setActiveMention((current) => (current + 1) % mentionCandidates.length)
+        return
+      }
+      if (event.key === 'ArrowUp') {
+        event.preventDefault()
+        setActiveMention(
+          (current) => (current - 1 + mentionCandidates.length) % mentionCandidates.length,
+        )
+        return
+      }
+      if ((event.key === 'Enter' && !event.shiftKey) || (event.key === 'Tab' && !event.shiftKey)) {
+        event.preventDefault()
+        if (activeMentionMember) pickMention(activeMentionMember)
+        return
+      }
+      if (event.key === 'Escape') {
+        event.preventDefault()
+        if (mentionTrigger) setDismissedAt(mentionTrigger.start)
+        return
+      }
+    }
     if (
       onNewTopic &&
       (event.metaKey || event.ctrlKey) &&
@@ -246,6 +348,15 @@ export function Composer({
         </p>
       )}
       <div className="composer-bar">
+        {mentionOpen && (
+          <MentionPicker
+            id={mentionListId}
+            members={mentionCandidates}
+            activeIndex={activeMentionIndex}
+            onHover={setActiveMention}
+            onSelect={pickMention}
+          />
+        )}
         {intent && (
           <div
             className="composer-context"
@@ -301,13 +412,22 @@ export function Composer({
           value={text}
           placeholder={placeholder}
           aria-label={placeholder}
+          aria-autocomplete={hasMentionPicker ? 'list' : undefined}
+          aria-haspopup={hasMentionPicker ? 'listbox' : undefined}
+          aria-controls={mentionOpen ? mentionListId : undefined}
+          aria-activedescendant={mentionOpen ? activeMentionId : undefined}
           // The composer is where a chat starts, so it takes focus when the chat opens.
           // eslint-disable-next-line jsx-a11y/no-autofocus
           autoFocus
           onChange={(event) => {
             setText(event.target.value)
+            syncSelection(event.currentTarget)
             resize()
           }}
+          onSelect={(event) => syncSelection(event.currentTarget)}
+          onClick={(event) => syncSelection(event.currentTarget)}
+          onKeyUp={(event) => syncSelection(event.currentTarget)}
+          onBlur={() => setSelection(null)}
           onKeyDown={onKeyDown}
           onPaste={onPaste}
         />

@@ -292,6 +292,22 @@ export type SendInput = {
   queueMode?: ChatQueueMode
   /** Set on the first send of a new chat: the Gateway creates it with these overrides. */
   newSession?: SessionSettings
+  /**
+   * Set on a new post in a group thread (spec 0018). `text` is then the coordinator's
+   * version; a post that names members goes to their main chats with `userText` instead.
+   */
+  group?: GroupPost
+}
+
+/** A group post as the renderer knows it: Maru-local membership plus display names. */
+export type GroupPost = {
+  id: string
+  name: string
+  coordinatorId: string
+  memberIds: string[]
+  members: { id: string; name: string; displayName: string }[]
+  /** The user's words without the coordinator preamble. */
+  userText: string
 }
 
 export type ReactionSummary = { emoji: string; count: number }
@@ -302,12 +318,30 @@ export type ReactResult = { ok: true; reactions: ReactionSummary[] } | { ok: fal
 
 export type SendResult = { ok: true; runId: string } | { ok: false; error: string }
 
+/**
+ * One page of a chat transcript. `hasMore` is false when this page reached the
+ * start of the conversation. `replace` is a Gateway `windowReset`: the page is
+ * a new tail, not rows to prepend.
+ */
+export type SessionHistory = {
+  messages: Message[]
+  hasMore: boolean
+  replace?: boolean
+}
+
 export type AssistantPush =
   | { type: 'index'; index: AssistantIndex }
   | { type: 'run'; run: Run }
   | { type: 'subagent'; subagent: Subagent }
   | { type: 'message'; sessionKey: string; message: Message }
-  | { type: 'backfill'; sessionKey: string; messages: Message[] }
+  | {
+      type: 'backfill'
+      sessionKey: string
+      messages: Message[]
+      hasMore?: boolean
+      /** Gateway `windowReset`: this page replaces the transcript instead of merging. */
+      replace?: boolean
+    }
   | { type: 'open-session'; sessionKey: string }
 
 export type CreateAgentInput = {
@@ -324,8 +358,14 @@ export type DeleteAgentResult = { ok: true } | { ok: false; error: string }
 
 export interface AssistantApi {
   snapshot(): Promise<{ index: AssistantIndex; runs: Run[]; subagents: Subagent[] }>
-  openSession(sessionKey: string | null): Promise<Message[]>
-  readSession(sessionKey: string): Promise<Message[]>
+  /**
+   * A `SessionHistory` reports whether an older page exists. A bare `Message[]`
+   * (fake mode and older callers) does not, and the thread does not page it.
+   */
+  openSession(sessionKey: string | null): Promise<Message[] | SessionHistory>
+  readSession(sessionKey: string): Promise<Message[] | SessionHistory>
+  /** The previous page of a chat whose newest page reported `hasMore`. */
+  loadOlder?(sessionKey: string): Promise<SessionHistory>
   /**
    * Tells the main process whether the open chat's thread is at the bottom. While it is and the
    * window is focused, new replies count as read.
@@ -388,6 +428,7 @@ export const ASSISTANT_CHANNELS = {
   snapshot: 'assistant:snapshot',
   openSession: 'assistant:open-session',
   readSession: 'assistant:read-session',
+  loadOlder: 'assistant:load-older',
   reading: 'assistant:reading',
   send: 'assistant:send',
   abort: 'assistant:abort',

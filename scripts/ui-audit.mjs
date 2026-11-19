@@ -90,13 +90,21 @@ export const STATES = [
     enter: ["settings", tab],
   })),
   { id: "chat-long", scenario: "long", enter: null },
+  {
+    id: "group-thread",
+    scenario: "group",
+    enter: ["group", "button[aria-label='Design review, 3 bots']"],
+  },
   // Scrolled away from the latest message so the scroll-to-bottom button is on screen.
   { id: "chat-scrolled", scenario: "long", enter: ["scroll-up"] },
+  { id: "sidebar-pins", scenario: "default", enter: ["roster"] },
+  { id: "group-mention", scenario: "default", enter: ["group-mention"] },
 ];
 
 const SCENARIOS = {
   default: { messages: 0 },
   long: { messages: 300 },
+  group: { messages: 0, query: { fakeGroup: "1" } },
 };
 
 /** @param {string[]} argv */
@@ -180,7 +188,7 @@ const PAGE_INIT = `
 `;
 
 /** Puts the app into one state. Resolves when it is on screen. */
-function enterState(action, arg, mac) {
+async function enterState(action, arg, mac) {
   const wait = (test, label, ms = 5000) =>
     new Promise((resolve, reject) => {
       const deadline = performance.now() + ms;
@@ -217,6 +225,20 @@ function enterState(action, arg, mac) {
       return settleDialog();
     });
   }
+  if (action === "group") {
+    return wait(() => document.querySelector(arg), arg).then((button) => {
+      button.click();
+      return wait(
+        () =>
+          document
+            .querySelector(".thread-scroll")
+            ?.textContent?.includes("Please review the layout.")
+            ? true
+            : null,
+        "group transcript",
+      );
+    });
+  }
   if (action === "palette") {
     const search = document.querySelector(
       ".titlebar button[aria-label^='Search']",
@@ -246,6 +268,187 @@ function enterState(action, arg, mac) {
         ).then(() => true);
       },
     );
+  }
+  if (action === "roster") {
+    const bot = (needle) =>
+      [...document.querySelectorAll(".sidebar button")].find((button) =>
+        (button.getAttribute("aria-label") || "").includes(needle),
+      );
+    const item = (name) =>
+      [...document.querySelectorAll("[role='menuitem']")].find(
+        (el) => el.textContent.trim() === name,
+      );
+    const openMenu = (needle) => {
+      const button = bot(needle);
+      if (!button) throw new Error(`no sidebar button matching ${needle}`);
+      button.dispatchEvent(
+        new MouseEvent("contextmenu", {
+          bubbles: true,
+          cancelable: true,
+          clientX: 24,
+          clientY: 24,
+        }),
+      );
+      return wait(() => item("Open"), `menu for ${needle}`);
+    };
+    const choose = async (name) => {
+      const el = item(name);
+      if (!el) throw new Error(`missing menu item ${name}`);
+      el.click();
+      await wait(
+        () => document.querySelector("[role='menuitem']") == null,
+        `menu closed after ${name}`,
+      );
+    };
+    const pinnedAlready = (needle) =>
+      [...document.querySelectorAll("[aria-label='Pinned bots'] button")].some(
+        (button) => (button.getAttribute("aria-label") || "").includes(needle),
+      );
+    const dismiss = async () => {
+      document.body.dispatchEvent(
+        new PointerEvent("pointerdown", {
+          bubbles: true,
+          cancelable: true,
+          clientX: 8,
+          clientY: 8,
+        }),
+      );
+      await wait(
+        () => document.querySelector("[role='menuitem']") == null,
+        "menu dismissed",
+      );
+    };
+    const pin = async (needle) => {
+      if (pinnedAlready(needle)) return;
+      await openMenu(needle);
+      if (item("Unpin")) {
+        await dismiss();
+        return;
+      }
+      await choose("Pin");
+      await wait(() => pinnedAlready(needle), `${needle} pinned`);
+    };
+    const mute = async (needle) => {
+      await openMenu(needle);
+      if (item("Unmute notifications")) {
+        await dismiss();
+        return;
+      }
+      await choose("Mute notifications");
+    };
+    await pin("Literature review");
+    await pin("Chief of Staff");
+    await pin("Writing");
+    await mute("Writing");
+    await mute("Study");
+    return wait(() => {
+      const pinned = [
+        ...document.querySelectorAll("[aria-label='Pinned bots'] button"),
+      ];
+      const labeled = (needle) =>
+        pinned.find((button) =>
+          (button.getAttribute("aria-label") || "").includes(needle),
+        );
+      const study = bot("Study");
+      const writing = labeled("Writing");
+      return (
+        labeled("Literature review") &&
+        labeled("Chief of Staff") &&
+        writing &&
+        !writing.querySelector(".count-badge") &&
+        study &&
+        !study.querySelector(".count-badge")
+      );
+    }, "pinned roster with muted badges hidden").then(() => true);
+  }
+  if (action === "group-mention") {
+    const setReactValue = (el, value) => {
+      const proto =
+        el instanceof HTMLTextAreaElement
+          ? HTMLTextAreaElement.prototype
+          : HTMLInputElement.prototype;
+      const setter = Object.getOwnPropertyDescriptor(proto, "value")?.set;
+      if (setter) setter.call(el, value);
+      else el.value = value;
+      el.dispatchEvent(new Event("input", { bubbles: true }));
+    };
+    const existingGroup = () =>
+      [...document.querySelectorAll(".sidebar button")].find((button) =>
+        (button.getAttribute("aria-label") || "").startsWith("Launch,"),
+      );
+    let groupButton = existingGroup();
+    if (groupButton) {
+      groupButton.click();
+    } else {
+      const newGroup = await wait(
+        () => document.querySelector("button[aria-label='New group']"),
+        "New group button",
+      );
+      newGroup.click();
+      const dialog = await wait(
+        () => document.querySelector("[role='dialog']"),
+        "New group dialog",
+      );
+      const nameInput = await wait(
+        () => dialog.querySelector("input[type='text'], input:not([type])"),
+        "group name input",
+      );
+      setReactValue(nameInput, "Launch");
+      for (const label of ["Research", "Writing", "Study"]) {
+        const checkbox = [
+          ...dialog.querySelectorAll("input[type='checkbox']"),
+        ].find((input) =>
+          (input.closest("label")?.textContent || "").includes(label),
+        );
+        if (checkbox && !checkbox.checked) checkbox.click();
+      }
+      const submit = [...dialog.querySelectorAll("button")].find(
+        (button) => button.textContent.trim() === "Create group",
+      );
+      if (!submit) throw new Error("missing Create group button");
+      submit.click();
+      await wait(
+        () => document.querySelector("[role='dialog']") == null,
+        "New group dialog closed",
+      );
+    }
+    await wait(
+      () => (document.querySelector(".titlebar")?.textContent || "").includes("Launch"),
+      "Launch group open",
+    );
+    const frame = () =>
+      new Promise((resolve) =>
+        requestAnimationFrame(() => requestAnimationFrame(resolve)),
+      );
+    await frame();
+    const composer = await wait(
+      () => document.querySelector("textarea.composer-input"),
+      "group composer",
+    );
+    if (!document.querySelector(".mention-chip")) {
+      composer.focus();
+      setReactValue(
+        composer,
+        "@Research and @Writing can you review @nobody's draft?",
+      );
+      await frame();
+      const sendButton = await wait(
+        () =>
+          document.querySelector("button.send-button[type='submit']:not(:disabled)"),
+        "enabled send button",
+      );
+      sendButton.click();
+      await wait(() => document.querySelector(".mention-chip"), "mention chip");
+    }
+    composer.focus();
+    setReactValue(composer, "Hey @");
+    await frame();
+    composer.setSelectionRange(5, 5);
+    composer.dispatchEvent(new Event("select", { bubbles: true }));
+    return wait(
+      () => document.querySelector(".mention-picker[role='listbox']"),
+      "mention picker",
+    ).then(() => true);
   }
   if (action === "settings") {
     chord(",", "Comma");
@@ -508,6 +711,15 @@ async function setSize(cdp, size) {
   await cdp.evaluate(() => window.dispatchEvent(new Event("resize")));
 }
 
+async function resetRosterAuditState() {
+  localStorage.setItem("maru.pinned-agents", "[]");
+  const api = window.maru && window.maru.notifications;
+  if (!api) return;
+  const current = await api.get();
+  if (!current.mutedAgents || current.mutedAgents.length === 0) return;
+  await api.save({ ...current, mutedAgents: [] });
+}
+
 async function reload(cdp) {
   await cdp.send("Page.reload", { ignoreCache: false });
   // The old document can answer pageReady before the reload replaces it.
@@ -517,7 +729,8 @@ async function reload(cdp) {
 
 async function runScenario(name, states, sizes, themes, options, mac) {
   const results = [];
-  const app = await launch({ messages: SCENARIOS[name].messages });
+  const scenario = SCENARIOS[name];
+  const app = await launch({ messages: scenario.messages, query: scenario.query });
   try {
     const { cdp } = app;
     await cdp.send("Page.enable");
@@ -590,6 +803,8 @@ async function runScenario(name, states, sizes, themes, options, mac) {
             `${findings.length ? "!" : "."} ${file}${findings.length ? `  (${findings.length})` : ""}\n`,
           );
         }
+        if (state.id === "sidebar-pins")
+          await cdp.evaluate(resetRosterAuditState);
       }
     }
   } finally {

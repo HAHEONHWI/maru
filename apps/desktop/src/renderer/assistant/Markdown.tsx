@@ -1,8 +1,19 @@
-import { memo } from 'react'
+import {
+  Children,
+  createContext,
+  createElement,
+  memo,
+  useContext,
+  useMemo,
+  type ComponentPropsWithoutRef,
+  type ReactNode,
+} from 'react'
 import ReactMarkdown, { type Components } from 'react-markdown'
 import rehypeHighlight from 'rehype-highlight'
 import remarkGfm from 'remark-gfm'
+import type { GroupMemberName } from '../../shared/groupRouting'
 import { MarkdownLink } from '../links/MarkdownLink'
+import { MentionText } from './MentionText'
 
 const remarkPlugins = [remarkGfm]
 /**
@@ -12,13 +23,66 @@ const remarkPlugins = [remarkGfm]
 const highlight = rehypeHighlight()
 const rehypePlugins = [() => highlight]
 
-const components: Components = {
+const BlockquoteContext = createContext(false)
+
+const baseComponents: Components = {
   a: ({ href, children }) => <MarkdownLink href={href}>{children}</MarkdownLink>,
   img: ({ alt }) => <span className="md-image-alt">{alt ? `[${alt}]` : '[image]'}</span>,
 }
 
+function renderWithMentions(children: ReactNode, members: readonly GroupMemberName[]): ReactNode {
+  return Children.map(children, (child) =>
+    typeof child === 'string' ? <MentionText text={child} members={members} /> : child,
+  )
+}
+
+function mentionNode<T extends 'p' | 'li' | 'td' | 'th' | 'strong' | 'em' | 'del'>(
+  tag: T,
+  members: readonly GroupMemberName[],
+) {
+  return function MentionNode({
+    children,
+    node: _node,
+    ...props
+  }: ComponentPropsWithoutRef<T> & { node?: unknown }) {
+    const quoted = useContext(BlockquoteContext)
+    return createElement(tag, props, quoted ? children : renderWithMentions(children, members))
+  }
+}
+
+function mentionComponents(members: readonly GroupMemberName[]): Components {
+  return {
+    ...baseComponents,
+    blockquote: ({ children, node: _node, ...props }) => (
+      <blockquote {...props}>
+        <BlockquoteContext.Provider value={true}>{children}</BlockquoteContext.Provider>
+      </blockquote>
+    ),
+    p: mentionNode('p', members),
+    li: mentionNode('li', members),
+    td: mentionNode('td', members),
+    th: mentionNode('th', members),
+    strong: mentionNode('strong', members),
+    em: mentionNode('em', members),
+    del: mentionNode('del', members),
+  }
+}
+
 /** Renders Gateway text as Markdown. Raw HTML stays escaped (ADR 0004). */
-export const Markdown = memo(function Markdown({ text }: { text: string }) {
+export const Markdown = memo(function Markdown({
+  text,
+  mentionMembers,
+}: {
+  text: string
+  mentionMembers?: readonly GroupMemberName[]
+}) {
+  const components = useMemo(
+    () =>
+      mentionMembers && mentionMembers.length > 0
+        ? mentionComponents(mentionMembers)
+        : baseComponents,
+    [mentionMembers],
+  )
   return (
     <div className="markdown">
       <ReactMarkdown

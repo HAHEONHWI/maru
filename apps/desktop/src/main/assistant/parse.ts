@@ -6,6 +6,7 @@ import { parseSessionSettings } from './controls'
 import type {
   AttachmentInfo,
   ConnectionState,
+  GroupPost,
   Message,
   MessageProvenance,
   OutgoingFile,
@@ -81,6 +82,8 @@ export type AgentFrame = {
   agentId: string | null
   parentKey: string | null
   signal: AgentSignal | null
+  /** Set only when the Gateway marks the event as a heartbeat. */
+  heartbeat?: boolean
 }
 
 type Raw = Record<string, unknown>
@@ -811,13 +814,15 @@ export function parseAgentFrame(payload: unknown): AgentFrame | null {
         : payload.stream === 'lifecycle'
           ? lifecycleSignal(data)
           : null
-  return {
+  const frame: AgentFrame = {
     runId,
     sessionKey,
     agentId: str(payload.agentId),
     parentKey: str(payload.spawnedBy),
     signal,
   }
+  if (payload.isHeartbeat === true) frame.heartbeat = true
+  return frame
 }
 
 export function readRunId(ack: unknown): string | null {
@@ -874,6 +879,8 @@ export function parseSendInput(raw: unknown): SendInput | null {
   const replaceId = str(raw.replaceId)
   const newSession = raw.newSession === undefined ? undefined : parseSessionSettings(raw.newSession)
   if (newSession === null) return null
+  const group = raw.group === undefined ? undefined : parseGroupPost(raw.group)
+  if (group === null) return null
   return {
     sessionKey,
     text,
@@ -881,7 +888,29 @@ export function parseSendInput(raw: unknown): SendInput | null {
     ...(replyToId ? { replyToId } : {}),
     ...(replaceId ? { replaceId } : {}),
     ...(newSession ? { newSession } : {}),
+    ...(group ? { group } : {}),
   }
+}
+
+export function parseGroupPost(raw: unknown): GroupPost | null {
+  if (!isRecord(raw)) return null
+  const id = str(raw.id)
+  const name = str(raw.name)
+  const coordinatorId = str(raw.coordinatorId)
+  const { memberIds, members, userText } = raw
+  if (!id || !name || !coordinatorId || typeof userText !== 'string') return null
+  if (!Array.isArray(memberIds) || !memberIds.every((m) => typeof m === 'string')) return null
+  if (!Array.isArray(members)) return null
+  const named: GroupPost['members'] = []
+  for (const member of members) {
+    if (!isRecord(member)) return null
+    const memberId = str(member.id)
+    if (!memberId || typeof member.name !== 'string' || typeof member.displayName !== 'string') {
+      return null
+    }
+    named.push({ id: memberId, name: member.name, displayName: member.displayName })
+  }
+  return { id, name, coordinatorId, memberIds: [...memberIds], members: named, userText }
 }
 
 /** Gateway reactions are one emoji grapheme of at most 32 code units. */

@@ -8,6 +8,7 @@ import {
   isHistoricalMaruChat,
   mainSessionKey,
   type Agent,
+  type GroupPost,
   type AssistantApi,
   type AssistantIndex,
   type AssistantPush,
@@ -26,6 +27,7 @@ import {
   type Session,
   type Subagent,
 } from '../../shared/assistant'
+import { asSessionHistory, prependOlderMessages } from './olderHistory'
 import type { AccountCapabilities } from '../../shared/account-capabilities'
 import { agentAppearanceStore } from './agentAppearance'
 import { withGroupPreamble } from './groupPreamble'
@@ -64,6 +66,7 @@ import {
   buildTimeline,
   firstUnreadId,
   type Delivery,
+  type GroupThread,
   type TimelineEntry,
   type TimelineItem,
 } from './timeline'
@@ -141,6 +144,12 @@ export type AssistantState = {
    * them, so they are merged on top of it instead of being overwritten.
    */
   historyReads: Record<string, { pending: number; live: Message[] }>
+  /**
+   * Whether a Gateway chat has an older page. Absent until a read reports
+   * `hasMore`. `epoch` advances on each newest-page read so a page that was
+   * already in flight is dropped instead of prepended onto the new tail.
+   */
+  historyPaging: Record<string, { older: 'more' | 'start' | 'loading'; epoch: number }>
   outbox: Record<string, TimelineEntry[]>
   view: View | null
   rail: Rail
@@ -174,9 +183,18 @@ export type LocalEvent =
   | { type: 'rail-tab'; tab: RailTab }
   /** Opens a subagent in the rail, or goes back to the list with null. */
   | { type: 'select-subagent'; sessionKey: string | null }
-  | { type: 'transcript'; sessionKey: string; transcript: Transcript }
+  | { type: 'transcript'; sessionKey: string; transcript: Transcript; hasMore?: boolean }
   | { type: 'history-requested'; sessionKey: string }
-  | { type: 'history'; sessionKey: string; transcript: Transcript }
+  | { type: 'history'; sessionKey: string; transcript: Transcript; hasMore?: boolean }
+  | { type: 'history-older-requested'; sessionKey: string }
+  | {
+      type: 'history-older'
+      sessionKey: string
+      messages: Message[]
+      hasMore: boolean
+      replace?: boolean
+    }
+  | { type: 'history-older-failed'; sessionKey: string }
   | { type: 'outbox-add'; sessionKey: string; message: Message }
   | { type: 'outbox-settled'; sessionKey: string; messageId: string; delivery: Delivery }
   | { type: 'reactions-loaded'; sessionKey: string; reactions: SessionReactions }
@@ -202,6 +220,7 @@ export const initialState: AssistantState = {
   subagents: {},
   transcripts: {},
   historyReads: {},
+  historyPaging: {},
   outbox: {},
   view: null,
   rail: { open: true, tab: 'workers', child: null },
@@ -245,6 +264,40 @@ function withLiveRows(state: AssistantState, sessionKey: string, rows: Message[]
     historyReads: {
       ...state.historyReads,
       [sessionKey]: { ...reads, live: [...reads.live, ...rows] },
+    },
+  }
+}
+
+/** Records a newest-page answer. `hasMore` omitted leaves paging unknown (no marker, no load). */
+function withOlderPage(
+  state: AssistantState,
+  sessionKey: string,
+  hasMore: boolean | undefined,
+): AssistantState {
+  if (hasMore === undefined) return state
+  const current = state.historyPaging[sessionKey]
+  return {
+    ...state,
+    historyPaging: {
+      ...state.historyPaging,
+      [sessionKey]: { older: hasMore ? 'more' : 'start', epoch: (current?.epoch ?? 0) + 1 },
+    },
+  }
+}
+
+/** Clears a finished older-page read without advancing the tail epoch. */
+function settleOlderPage(
+  state: AssistantState,
+  sessionKey: string,
+  hasMore: boolean,
+): AssistantState {
+  const current = state.historyPaging[sessionKey]
+  if (!current) return state
+  return {
+    ...state,
+    historyPaging: {
+      ...state.historyPaging,
+      [sessionKey]: { older: hasMore ? 'more' : 'start', epoch: current.epoch },
     },
   }
 }
@@ -520,19 +573,26 @@ export function applyPush(state: AssistantState, event: StoreEvent): AssistantSt
     }
     case 'backfill': {
       const transcript = state.transcripts[event.sessionKey]
-      if (transcript?.status !== 'ready')
-        return withLiveRows(state, event.sessionKey, event.messages)
-      return {
-        ...withLiveRows(state, event.sessionKey, event.messages),
-        transcripts: {
-          ...state.transcripts,
-          [event.sessionKey]: {
-            status: 'ready',
-            messages: upsertMessages(transcript.messages, event.messages),
-          },
-        },
-        outbox: reconcileOutbox(state.outbox, event.sessionKey, event.messages),
+      const base = withLiveRows(state, event.sessionKey, event.messages)
+      if (transcript?.status !== 'ready') {
+        return withOlderPage(base, event.sessionKey, event.hasMore)
       }
+      const reads = base.historyReads[event.sessionKey]
+      const messages = event.replace
+        ? upsertMessages(event.messages, reads?.live ?? [])
+        : upsertMessages(transcript.messages, event.messages)
+      return withOlderPage(
+        {
+          ...base,
+          transcripts: {
+            ...state.transcripts,
+            [event.sessionKey]: { status: 'ready', messages },
+          },
+          outbox: reconcileOutbox(state.outbox, event.sessionKey, event.messages),
+        },
+        event.sessionKey,
+        event.hasMore,
+      )
     }
     case 'open-session':
     case 'select-session':
@@ -586,10 +646,55 @@ export function applyPush(state: AssistantState, event: StoreEvent): AssistantSt
         event.transcript.status === 'ready' && reads
           ? { status: 'ready', messages: upsertMessages(event.transcript.messages, reads.live) }
           : event.transcript
-      return applyPush(
+      const next = applyPush(
         { ...state, historyReads },
         { type: 'transcript', sessionKey: event.sessionKey, transcript },
       )
+      return withOlderPage(next, event.sessionKey, event.hasMore)
+    }
+    case 'history-older-requested': {
+      const paging = state.historyPaging[event.sessionKey]
+      if (paging?.older !== 'more') return state
+      return {
+        ...state,
+        historyPaging: {
+          ...state.historyPaging,
+          [event.sessionKey]: { ...paging, older: 'loading' },
+        },
+      }
+    }
+    case 'history-older': {
+      const paging = state.historyPaging[event.sessionKey]
+      if (paging?.older !== 'loading') return state
+      const transcript = state.transcripts[event.sessionKey]
+      let next = state
+      if (transcript?.status === 'ready') {
+        const reads = state.historyReads[event.sessionKey]
+        const messages = event.replace
+          ? upsertMessages(event.messages, reads?.live ?? [])
+          : prependOlderMessages(transcript.messages, event.messages)
+        if (messages !== transcript.messages) {
+          next = {
+            ...state,
+            transcripts: {
+              ...state.transcripts,
+              [event.sessionKey]: { status: 'ready', messages },
+            },
+          }
+        }
+      }
+      return settleOlderPage(next, event.sessionKey, event.hasMore)
+    }
+    case 'history-older-failed': {
+      const paging = state.historyPaging[event.sessionKey]
+      if (paging?.older !== 'loading') return state
+      return {
+        ...state,
+        historyPaging: {
+          ...state.historyPaging,
+          [event.sessionKey]: { ...paging, older: 'more' },
+        },
+      }
     }
     case 'transcript': {
       const previous = state.transcripts[event.sessionKey]
@@ -607,7 +712,7 @@ export function applyPush(state: AssistantState, event: StoreEvent): AssistantSt
         transcript.status === 'ready'
           ? reconcileOutbox(state.outbox, event.sessionKey, transcript.messages)
           : state.outbox
-      return { ...state, transcripts, view, outbox }
+      return withOlderPage({ ...state, transcripts, view, outbox }, event.sessionKey, event.hasMore)
     }
     case 'outbox-add': {
       const entry: TimelineEntry = { message: event.message, delivery: { state: 'sending' } }
@@ -777,27 +882,47 @@ export function selectTranscript(state: AssistantState): Transcript | null {
   return key ? (state.transcripts[key] ?? null) : null
 }
 
+function runsForGroup(
+  state: AssistantState,
+  sessionKey: string,
+  memberIds: readonly string[] | undefined,
+): Run[] {
+  const sessionRuns = selectSessionRuns(state, sessionKey)
+  if (!memberIds || memberIds.length === 0) return sessionRuns
+  const members = new Set(memberIds)
+  const seen = new Set(sessionRuns.map((run) => run.runId))
+  const extra = Object.values(state.runs).filter(
+    (run) => run.state === 'running' && !seen.has(run.runId) && members.has(run.agentId),
+  )
+  return extra.length === 0 ? sessionRuns : [...sessionRuns, ...extra]
+}
+
 function timelineFor(
   state: AssistantState,
   sessionKey: string,
   unreadId: string | null,
   now: number,
-  group?: { coordinatorId: string } | null,
+  group?: { coordinatorId: string; memberIds?: readonly string[] } | null,
 ): TimelineItem[] {
   const transcript = state.transcripts[sessionKey]
   const delivered: TimelineEntry[] =
     transcript?.status === 'ready'
       ? transcript.messages.map((message) => ({ message, delivery: { state: 'delivered' } }))
       : []
+  const thread: GroupThread | null = group
+    ? { coordinatorId: group.coordinatorId, coordinatorSessionKey: sessionKey }
+    : null
   return buildTimeline({
     entries: [...delivered, ...(state.outbox[sessionKey] ?? [])],
     firstUnreadId: unreadId,
-    runs: selectSessionRuns(state, sessionKey),
+    runs: group
+      ? runsForGroup(state, sessionKey, group.memberIds)
+      : selectSessionRuns(state, sessionKey),
     draft: selectActiveRun(state, sessionKey),
     subagents: selectSubagents(state, sessionKey),
     now,
     topicAt: state.topicDividers[sessionKey] ?? [],
-    group: group ?? null,
+    group: thread,
   })
 }
 
@@ -832,6 +957,7 @@ export function selectTimeline(state: AssistantState, now: number): Conversation
   if (view.kind === 'group') {
     return timelineFor(state, session.key, unreadId, now, {
       coordinatorId: view.coordinatorId,
+      memberIds: getBotGroup(view.groupId)?.memberIds,
     })
   }
   return mergeConversationFeed({
@@ -861,6 +987,8 @@ export type AssistantStore = {
   abort(sessionKey?: string): Promise<void>
   /** Reads a child session's transcript (a Worker's own conversation) without opening it. */
   loadTranscript(sessionKey: string): void
+  /** Prepends the previous page of a Gateway chat that reported `hasMore`. */
+  loadOlder(sessionKey: string): void
   /** Reports whether the open chat's thread is at the bottom, where new replies count as read. */
   reading(sessionKey: string, atBottom: boolean): void
   setRoutineEnabled(id: string, enabled: boolean): Promise<RoutineActionResult>
@@ -955,11 +1083,16 @@ export function createAssistantStore(
   function load(sessionKey: string | null): void {
     if (sessionKey) dispatch({ type: 'history-requested', sessionKey })
     api.openSession(sessionKey).then(
-      (messages) => {
-        if (sessionKey) {
-          dispatch({ type: 'history', sessionKey, transcript: { status: 'ready', messages } })
-          loadReactions(sessionKey)
-        }
+      (result) => {
+        if (!sessionKey) return
+        const page = asSessionHistory(result)
+        dispatch({
+          type: 'history',
+          sessionKey,
+          transcript: { status: 'ready', messages: page.messages },
+          ...(page.hasMore === undefined ? {} : { hasMore: page.hasMore }),
+        })
+        loadReactions(sessionKey)
       },
       (error: unknown) => {
         if (sessionKey) {
@@ -972,12 +1105,45 @@ export function createAssistantStore(
 
   function loadChild(sessionKey: string): void {
     api.readSession(sessionKey).then(
-      (messages) => {
-        dispatch({ type: 'transcript', sessionKey, transcript: { status: 'ready', messages } })
+      (result) => {
+        const page = asSessionHistory(result)
+        dispatch({
+          type: 'transcript',
+          sessionKey,
+          transcript: { status: 'ready', messages: page.messages },
+          ...(page.hasMore === undefined ? {} : { hasMore: page.hasMore }),
+        })
       },
       (error: unknown) => {
         const transcript: Transcript = { status: 'failed', error: errorText(error) }
         dispatch({ type: 'transcript', sessionKey, transcript })
+      },
+    )
+  }
+
+  function loadOlder(sessionKey: string): void {
+    if (!api.loadOlder) return
+    const paging = state.historyPaging[sessionKey]
+    if (paging?.older !== 'more') return
+    const epoch = paging.epoch
+    dispatch({ type: 'history-older-requested', sessionKey })
+    api.loadOlder(sessionKey).then(
+      (result) => {
+        const current = state.historyPaging[sessionKey]
+        if (!current || current.epoch !== epoch || current.older !== 'loading') return
+        const page = asSessionHistory(result)
+        dispatch({
+          type: 'history-older',
+          sessionKey,
+          messages: page.messages,
+          hasMore: page.hasMore === true,
+          ...(page.replace ? { replace: true } : {}),
+        })
+      },
+      () => {
+        const current = state.historyPaging[sessionKey]
+        if (!current || current.epoch !== epoch || current.older !== 'loading') return
+        dispatch({ type: 'history-older-failed', sessionKey })
       },
     )
   }
@@ -1024,6 +1190,7 @@ export function createAssistantStore(
     },
     controls: (target) => api.controls(target),
     loadTranscript: (sessionKey) => loadChild(sessionKey),
+    loadOlder,
     reading(sessionKey, atBottom) {
       api.reading?.(sessionKey, atBottom).catch(() => undefined)
     },
@@ -1058,14 +1225,28 @@ export function createAssistantStore(
       const linked = replyTo && isGatewayMessageId(replyTo.id) ? replyTo.id : undefined
       const outgoing = replyTo && !linked ? `${quoteMarkdown(replyTo)}${text}` : text
       // Optimistic UI shows the user's words; the Gateway gets the group preamble.
+      // Main sends a post that names members to those bots instead (spec 0018).
       let gatewayText = outgoing
+      let groupPost: GroupPost | undefined
       if (view.kind === 'group' && !target) {
         const group = getBotGroup(view.groupId)
         if (group) {
-          gatewayText = withGroupPreamble(group, state.index.agents, outgoing, (id, fallback) => {
+          const displayName = (id: string, fallback: string) => {
             const agent = state.index.agents.find((candidate) => candidate.id === id)
             return agentAppearanceStore.resolve(id, agent?.name ?? fallback).displayName
-          })
+          }
+          gatewayText = withGroupPreamble(group, state.index.agents, outgoing, displayName)
+          groupPost = {
+            id: group.id,
+            name: group.name,
+            coordinatorId: group.coordinatorId,
+            memberIds: group.memberIds,
+            members: group.memberIds.map((id) => {
+              const name = state.index.agents.find((agent) => agent.id === id)?.name ?? id
+              return { id, name, displayName: displayName(id, name) }
+            }),
+            userText: outgoing,
+          }
         }
       }
       const message: Message = {
@@ -1098,6 +1279,7 @@ export function createAssistantStore(
           ...(replaceId ? { replaceId } : {}),
           ...(options.queueMode ? { queueMode: options.queueMode } : {}),
           ...(startsChat && options.newSession ? { newSession: options.newSession } : {}),
+          ...(groupPost ? { group: groupPost } : {}),
         })
         delivery = result.ok ? { state: 'delivered' } : { state: 'failed', error: result.error }
       } catch (error) {

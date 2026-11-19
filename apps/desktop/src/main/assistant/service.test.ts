@@ -2,6 +2,7 @@ import type { Bridge, BridgeStatus } from '@chaeyn/maru-openclaw-bridge/core'
 import { describe, expect, it } from 'vitest'
 import { MAX_ATTACHMENT_BYTES, type AssistantPush, type Message } from '../../shared/assistant'
 import { NOTIFICATION_DEFAULTS, type NotificationSettings } from '../../shared/notifications'
+import { readDirectGroupMarker } from '../../shared/groupRouting'
 import claudeCliHistory from './fixtures/claude-cli-history.json'
 import { NOTICE_GRACE_MS, NOTICE_SETTLE_MS, type ShownNotice } from './notices'
 import { parseHistory } from './parse'
@@ -18,6 +19,7 @@ type Request = { method: string; params: Record<string, unknown> }
 const DESK = 'agent:chief:desk'
 const BRIEFING = 'agent:brief:cron:job-1'
 const CHILD = 'agent:chief:subagent:1'
+const GROUP = 'agent:chief:group-desk'
 const CONNECTED: BridgeStatus = {
   kind: 'connected',
   scopes: [],
@@ -404,7 +406,7 @@ describe('assistant service', () => {
     await h.connect()
 
     const opened = await h.service.readSession(CHILD)
-    expect(opened.map(({ role, text, tool }) => ({ role, text, tool }))).toEqual([
+    expect(opened.messages.map(({ role, text, tool }) => ({ role, text, tool }))).toEqual([
       { role: 'user', text: 'Run echo pong and reply with its output.', tool: null },
       {
         role: 'tool',
@@ -476,6 +478,86 @@ describe('assistant service', () => {
       sessionKey: DESK,
       agentId: 'chief',
       state: 'running',
+    })
+  })
+
+  describe('group posts (spec 0018)', () => {
+    const GROUP_KEY = 'agent:chief:group-launch'
+    const group = {
+      id: 'launch',
+      name: 'Launch',
+      coordinatorId: 'chief',
+      memberIds: ['chief', 'research', 'writer'],
+      members: [
+        { id: 'chief', name: 'Chief', displayName: 'Chief' },
+        { id: 'research', name: 'Research', displayName: 'Scout' },
+        { id: 'writer', name: 'Writer', displayName: 'Writer' },
+      ],
+    }
+
+    it('sends a post that names bots to each bot’s main chat, in mention order', async () => {
+      const h = harness()
+      await h.connect()
+      const original = gateway['chat.send']
+      if (!original) throw new Error('chat.send fake missing')
+      gateway['chat.send'] = (params) => ({ runId: `run-${String(params.sessionKey)}` })
+      const userText = '@writer draft it, and @Scout check sources'
+
+      const result = await h.service.send({
+        sessionKey: GROUP_KEY,
+        text: `[Maru group: Launch]\n${userText}`,
+        files: [],
+        group: { ...group, userText },
+      })
+
+      gateway['chat.send'] = original
+      expect(result).toEqual({ ok: true, runId: 'run-agent:writer:main' })
+      const sends = h.sent('chat.send').map((r) => r.params)
+      expect(sends.map((p) => p.sessionKey)).toEqual(['agent:writer:main', 'agent:research:main'])
+      expect(sends.some((p) => p.sessionKey === GROUP_KEY)).toBe(false)
+      const marker = readDirectGroupMarker(String(sends[0]?.message))
+      expect(marker).toMatchObject({ slug: 'launch', userText })
+      // One post id across both sends; distinct idempotency keys per bot.
+      expect(readDirectGroupMarker(String(sends[1]?.message))?.postId).toBe(marker?.postId)
+      expect(sends[0]?.idempotencyKey).not.toBe(sends[1]?.idempotencyKey)
+      expect(new Set(h.of('run').map((push) => push.run.sessionKey))).toEqual(
+        new Set(['agent:writer:main', 'agent:research:main']),
+      )
+    })
+
+    it('sends an unaddressed post to the coordinator group session as before', async () => {
+      const h = harness()
+      await h.connect()
+
+      await h.service.send({
+        sessionKey: GROUP_KEY,
+        text: '[Maru group: Launch]\nplan the week, ask @nobody',
+        files: [],
+        group: { ...group, userText: 'plan the week, ask @nobody' },
+      })
+
+      expect(h.sent('chat.send').map((r) => r.params)).toEqual([
+        {
+          sessionKey: GROUP_KEY,
+          message: '[Maru group: Launch]\nplan the week, ask @nobody',
+          idempotencyKey: expect.any(String),
+        },
+      ])
+    })
+
+    it('names the bot whose send failed', async () => {
+      const h = harness()
+      await h.connect()
+      h.bridge().rejects.set('chat.send', new Error('busy'))
+
+      const result = await h.service.send({
+        sessionKey: GROUP_KEY,
+        text: 'x',
+        files: [],
+        group: { ...group, userText: 'Writer, outline please' },
+      })
+
+      expect(result).toEqual({ ok: false, error: 'writer: busy' })
     })
   })
 
@@ -1041,7 +1123,7 @@ describe('assistant service', () => {
     const h = harness()
     await h.connect()
     const opened = await h.service.openSession(DESK)
-    expect(opened.map((m) => m.id)).toEqual(['d1', 'd2'])
+    expect(opened.messages.map((m) => m.id)).toEqual(['d1', 'd2'])
 
     h.bridge().status({ kind: 'reconnecting', code: 1006, reason: 'socket closed', failure: null })
     expect(h.of('index').at(-1)?.index.connection).toEqual({
@@ -1140,6 +1222,104 @@ describe('assistant service', () => {
 
     expect(h.sent('sessions.patch').map((r) => r.params)).toEqual([{ key: DESK, unread: false }])
     expect(h.service.snapshot().index.agents.find((a) => a.id === 'chief')?.unread).toBe(0)
+  })
+
+  it('loads the previous Gateway page with offset and stops at the start', async () => {
+    const h = harness()
+    await h.connect()
+    const original = gateway['chat.history']
+    if (!original) throw new Error('chat.history handler missing')
+    gateway['chat.history'] = (params) => {
+      if (params.offset === undefined) {
+        return {
+          messages: [text('user', 'boundary', 'b'), text('assistant', 'newest', 'n', 2)],
+          hasMore: true,
+          nextOffset: 2,
+        }
+      }
+      if (params.offset === 2) {
+        return {
+          messages: [text('user', 'oldest', 'o', 0), text('user', 'boundary', 'b')],
+          hasMore: false,
+        }
+      }
+      return { messages: [], hasMore: true, nextOffset: params.offset }
+    }
+    try {
+      const opened = await h.service.openSession(DESK)
+      expect(opened.messages.map((m) => m.id)).toEqual(['b', 'n'])
+      expect(opened.hasMore).toBe(true)
+
+      const older = await h.service.loadOlder(DESK)
+      expect(older.messages.map((m) => m.id)).toEqual(['o', 'b'])
+      expect(older.hasMore).toBe(false)
+      expect(await h.service.loadOlder(DESK)).toEqual({ messages: [], hasMore: false })
+
+      expect(h.sent('chat.history').map((r) => r.params)).toEqual([
+        { sessionKey: DESK, limit: 200 },
+        { sessionKey: DESK, limit: 200, offset: 2 },
+      ])
+      expect(h.service.snapshot().index.sessions.find((row) => row.key === DESK)?.preview).toBe(
+        'newest',
+      )
+    } finally {
+      gateway['chat.history'] = original
+    }
+  })
+
+  it('stops paging when nextOffset does not advance', async () => {
+    const h = harness()
+    await h.connect()
+    const original = gateway['chat.history']
+    if (!original) throw new Error('chat.history handler missing')
+    gateway['chat.history'] = () => ({
+      messages: [text('user', 'only page', 'o')],
+      hasMore: true,
+      nextOffset: 0,
+    })
+    try {
+      const opened = await h.service.openSession(DESK)
+      expect(opened.hasMore).toBe(false)
+      expect(await h.service.loadOlder(DESK)).toEqual({ messages: [], hasMore: false })
+      expect(h.sent('chat.history')).toHaveLength(1)
+    } finally {
+      gateway['chat.history'] = original
+    }
+  })
+
+  it('reports a windowReset older page as a replacement tail', async () => {
+    const h = harness()
+    await h.connect()
+    const original = gateway['chat.history']
+    if (!original) throw new Error('chat.history handler missing')
+    let calls = 0
+    gateway['chat.history'] = () => {
+      calls += 1
+      if (calls === 1) {
+        return {
+          messages: [text('assistant', 'newest', 'n')],
+          hasMore: true,
+          nextOffset: 2,
+        }
+      }
+      return {
+        messages: [text('assistant', 'reset tail', 'r')],
+        hasMore: false,
+        windowReset: true,
+      }
+    }
+    try {
+      await h.service.openSession(DESK)
+      const older = await h.service.loadOlder(DESK)
+      expect(older).toEqual({
+        messages: expect.any(Array),
+        hasMore: false,
+        replace: true,
+      })
+      expect(older.messages.map((m) => m.id)).toEqual(['r'])
+    } finally {
+      gateway['chat.history'] = original
+    }
   })
 
   it('reads a session without opening it, subscribing to it, or marking it read', async () => {
@@ -1322,6 +1502,156 @@ describe('assistant service', () => {
       unreadCount: 0,
       readThrough: 7,
     })
+  })
+
+  it('stays quiet when a parented group turn only handles an inter-session message', async () => {
+    const h = harness()
+    await h.connect()
+    const group = (fields: Record<string, unknown>) =>
+      h.bridge().frame('sessions.changed', {
+        sessionKey: GROUP,
+        agentId: 'chief',
+        spawnedBy: DESK,
+        label: 'Desk group',
+        ...fields,
+      })
+
+    group({ status: 'running' })
+    h.bridge().frame('session.message', {
+      sessionKey: GROUP,
+      message: {
+        role: 'user',
+        content: [{ type: 'text', text: 'status from research' }],
+        provenance: { kind: 'inter_session', sourceSessionKey: 'agent:research:main' },
+        timestamp: 4,
+        __openclaw: { id: 'relay-1' },
+      },
+    })
+    h.bridge().frame('session.message', {
+      sessionKey: GROUP,
+      message: text('assistant', 'Noted the report', 'relay-ack', 5),
+    })
+    group({ status: 'done' })
+    h.advance(NOTICE_SETTLE_MS)
+
+    expect(h.notices).toEqual([])
+  })
+
+  it('stays quiet when the group turn is only a relay prefix', async () => {
+    const h = harness()
+    await h.connect()
+    h.bridge().frame('sessions.changed', {
+      sessionKey: GROUP,
+      agentId: 'chief',
+      spawnedBy: DESK,
+      label: 'Desk group',
+      status: 'running',
+    })
+    h.bridge().frame('session.message', {
+      sessionKey: GROUP,
+      message: {
+        role: 'user',
+        content: [{ type: 'text', text: '[Inter-session message]\nrelay body' }],
+        timestamp: 5,
+        __openclaw: { id: 'relay-2' },
+      },
+    })
+    h.bridge().frame('sessions.changed', {
+      sessionKey: GROUP,
+      agentId: 'chief',
+      spawnedBy: DESK,
+      label: 'Desk group',
+      status: 'done',
+    })
+    h.advance(NOTICE_SETTLE_MS)
+
+    expect(h.notices).toEqual([])
+  })
+
+  it('notifies once for a visible reply in a parented group, under the replying bot', async () => {
+    const h = harness()
+    await h.connect()
+    h.bridge().frame('sessions.changed', {
+      sessionKey: GROUP,
+      agentId: 'chief',
+      spawnedBy: DESK,
+      label: 'Desk group',
+      status: 'running',
+    })
+    h.bridge().frame('chat', {
+      runId: 'group-run',
+      sessionKey: GROUP,
+      seq: 1,
+      state: 'final',
+      spawnedBy: DESK,
+      message: text('assistant', 'The notes are ready\nMore below', 'g1'),
+    })
+    h.advance(NOTICE_SETTLE_MS)
+
+    expect(h.notices).toEqual([
+      {
+        title: 'Chief',
+        body: 'The notes are ready',
+        sessionKey: GROUP,
+        silent: false,
+      },
+    ])
+  })
+
+  it('stays quiet for a muted group while the bot itself is not muted', async () => {
+    const h = harness()
+    await h.connect()
+    h.settings.current = { ...NOTIFICATION_DEFAULTS, mutedGroups: [GROUP] }
+    h.bridge().frame('chat', {
+      runId: 'group-muted',
+      sessionKey: GROUP,
+      seq: 1,
+      state: 'final',
+      message: text('assistant', 'Still here', 'gm'),
+    })
+    h.advance(NOTICE_SETTLE_MS)
+
+    expect(h.notices).toEqual([])
+  })
+
+  it('collapses a burst of replies in one chat into the latest notice', async () => {
+    const h = harness()
+    await h.connect()
+    const bodies = ['First line', 'Second line', 'Third line']
+    for (const [index, body] of bodies.entries()) {
+      h.bridge().frame('chat', {
+        runId: `burst-${String(index)}`,
+        sessionKey: DESK,
+        seq: 1,
+        state: 'final',
+        message: text('assistant', body, `burst-${String(index)}`),
+      })
+      if (index < bodies.length - 1) h.advance(100)
+    }
+    h.advance(NOTICE_SETTLE_MS)
+
+    expect(h.notices).toEqual([
+      { title: 'Chief', body: 'Third line', sessionKey: DESK, silent: false },
+    ])
+  })
+
+  it('stays quiet for a heartbeat turn even when it carries reply text', async () => {
+    const h = harness()
+    await h.connect()
+    h.bridge().frame('agent', {
+      runId: 'hb-1',
+      sessionKey: DESK,
+      agentId: 'chief',
+      stream: 'lifecycle',
+      isHeartbeat: true,
+      data: {
+        phase: 'end',
+        terminalReply: { disposition: 'visible', text: 'Heartbeat note' },
+      },
+    })
+    h.advance(NOTICE_SETTLE_MS)
+
+    expect(h.notices).toEqual([])
   })
 
   it('reports a finished or failed Worker under its parent bot', async () => {

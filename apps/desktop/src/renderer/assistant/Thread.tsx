@@ -13,12 +13,21 @@ import {
 } from 'react'
 import { flushSync } from 'react-dom'
 import type { Run, RunFailure } from '../../shared/assistant'
+import type { GroupMemberName } from '../../shared/groupRouting'
+import { useResolvedAppearance } from './agentAppearance'
+import { AgentAvatar } from './Avatar'
 import { BriefingCard } from './BriefingCard'
+import { useAssistantSelector } from './context'
 import type { BriefingFeedItem } from './briefingFeed'
 import { Icon } from './icons'
 import { Bubble } from './MessageBubble'
 import { SystemEvent } from './SystemEvent'
-import { ThreadContext, type MessageActions, type ThreadServices } from './thread-context'
+import {
+  EMPTY_MENTION_MEMBERS,
+  ThreadContext,
+  type MessageActions,
+  type ThreadServices,
+} from './thread-context'
 import type { TimelineItem } from './timeline'
 import {
   isNearBottom,
@@ -30,6 +39,7 @@ import {
   type StickState,
 } from './stickToBottom'
 import { firstMountedKey, mountedStart, nextChunkRows, nextMountedKey } from './progressiveRows'
+import { NEAR_TOP_PX, type OlderStatus } from './olderHistory'
 import { reuseItems, reuseList } from './stableItems'
 import { WorkTrace } from './WorkTrace'
 
@@ -40,6 +50,7 @@ const Markdown = lazy(() => import('./Markdown').then((mod) => ({ default: mod.M
 const initialStick: StickState = { following: true, hasNew: false, unseen: [] }
 
 function StreamingRun({ run }: { run: Run }) {
+  const { mentionMembers } = useContext(ThreadContext)
   return (
     <div className="message" data-role="assistant">
       <p className="run-progress">
@@ -49,7 +60,10 @@ function StreamingRun({ run }: { run: Run }) {
       {run.draft && (
         <div className="bubble" data-streaming="true">
           <Suspense fallback={<p className="plain-text">{run.draft}</p>}>
-            <Markdown text={run.draft} />
+            <Markdown
+              text={run.draft}
+              mentionMembers={mentionMembers.length > 0 ? mentionMembers : undefined}
+            />
           </Suspense>
         </div>
       )}
@@ -57,7 +71,20 @@ function StreamingRun({ run }: { run: Run }) {
   )
 }
 
-/** A turn the model failed to answer: what failed, on which model, and Retry on the newest. */
+function TypingRow({ agentId }: { agentId: string }) {
+  const agents = useAssistantSelector((state) => state.index.agents)
+  const agent = agents.find((candidate) => candidate.id === agentId)
+  const appearance = useResolvedAppearance(agentId, agent?.name ?? agentId)
+  const name = appearance.displayName || agentId
+  const label = `${name} is typing`
+  return (
+    <div className="typing-row" role="status" aria-label={label}>
+      <AgentAvatar id={agentId} name={agent?.name ?? agentId} size="xs" />
+      <span>{label}</span>
+    </div>
+  )
+}
+
 function RunErrorRow({ failure, retry }: { failure: RunFailure; retry: boolean }) {
   const { actions } = useContext(ThreadContext)
   const onRetry = retry ? actions?.retryFailed : undefined
@@ -128,6 +155,8 @@ const Item = memo(function Item({
       return <WorkTrace work={item.work} />
     case 'streaming-run':
       return <StreamingRun run={item.run} />
+    case 'typing':
+      return <TypingRow agentId={item.agentId} />
     case 'run-error':
       return <RunErrorRow failure={item.failure} retry={item.retry} />
     case 'briefing-card':
@@ -143,7 +172,8 @@ function tailSignature(items: ThreadItem[]): string {
   const draft = last?.kind === 'streaming-run' ? last.run.draft.length : 0
   const steps = work?.kind === 'work' ? work.work.steps.length + work.work.subagents.length : 0
   const card = last?.kind === 'briefing-card' ? last.run.output.text.length : 0
-  return `${last?.key}:${draft}:${steps}:${card}:${incoming?.key}`
+  const typing = items.flatMap((item) => (item.kind === 'typing' ? [item.key] : [])).join(',')
+  return `${last?.key}:${draft}:${steps}:${card}:${incoming?.key}:${typing}`
 }
 
 function focusableId(item: ThreadItem): string | null {
@@ -246,13 +276,24 @@ export function Thread({
   items: latestItems,
   label,
   actions = null,
+  mentionMembers = EMPTY_MENTION_MEMBERS,
   onFollowingChange,
+  older = 'hidden',
+  onLoadOlder,
 }: {
   items: ThreadItem[]
   label: string
   actions?: MessageActions | null
+  /** Group chats: member bots whose `@mentions` render as highlighted chips. */
+  mentionMembers?: readonly GroupMemberName[]
   /** Called with whether the view follows the bottom, on mount and whenever that changes. */
   onFollowingChange?(following: boolean): void
+  /**
+   * Older Gateway pages. `hidden` until a read reports whether more exist.
+   * `more` asks `onLoadOlder` near the top; `loading` and `start` are markers.
+   */
+  older?: OlderStatus
+  onLoadOlder?(): void
 }) {
   // The timeline is rebuilt on every store change; rows that did not change keep their identity.
   const itemsRef = useRef<ThreadItem[]>([])
@@ -264,6 +305,16 @@ export function Thread({
   const scroller = useRef<HTMLDivElement>(null)
   const stickRef = useRef<StickState>(initialStick)
   const ignoreProgrammatic = useRef(false)
+  const topEdge = useRef({
+    first: null as string | null,
+    last: null as string | null,
+    scrollHeight: 0,
+    scrollTop: 0,
+  })
+  const olderLock = useRef(false)
+  const olderBurst = useRef(0)
+  const onLoadOlderRef = useRef(onLoadOlder)
+  onLoadOlderRef.current = onLoadOlder
   // A long thread mounts its newest rows first; `fromKey` is the first mounted row (null: all).
   const [fromKey, setFromKey] = useState(() => firstMountedKey(latestItems))
   const fromKeyRef = useRef(fromKey)
@@ -333,6 +384,7 @@ export function Thread({
     const known = new Set(ids)
     return {
       actions,
+      mentionMembers,
       has: (id) => known.has(id),
       announce: setAnnouncement,
       jumpTo(id) {
@@ -354,7 +406,7 @@ export function Thread({
         window.setTimeout(() => delete element.dataset.flash, FLASH_MS)
       },
     }
-  }, [actions, ids, mountAll])
+  }, [actions, mentionMembers, ids, mountAll])
 
   /** Up and Down move between messages, Home and End jump to the first and last. */
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
@@ -436,6 +488,37 @@ export function Thread({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [tail])
 
+  // A pure prepend (older page, or a chunk of rows above) must not jump the viewport.
+  // Runs after the scroll-to-bottom effects so a followed tail is already at the bottom.
+  useLayoutEffect(() => {
+    const element = scroller.current
+    if (!element) return
+    const first = rows[0]?.key ?? null
+    const last = rows.at(-1)?.key ?? null
+    const before = topEdge.current
+    const grew = element.scrollHeight - before.scrollHeight
+    const prepended =
+      before.first !== null && first !== null && first !== before.first && last === before.last
+    if (
+      prepended &&
+      !stickRef.current.following &&
+      grew > 0 &&
+      element.scrollTop === before.scrollTop
+    ) {
+      ignoreProgrammatic.current = true
+      element.scrollTop = before.scrollTop + grew
+      requestAnimationFrame(() => {
+        ignoreProgrammatic.current = false
+      })
+    }
+    topEdge.current = {
+      first,
+      last,
+      scrollHeight: element.scrollHeight,
+      scrollTop: element.scrollTop,
+    }
+  }, [rows])
+
   useEffect(() => {
     onFollowingChange?.(stick.following)
   }, [onFollowingChange, stick.following])
@@ -503,9 +586,33 @@ export function Thread({
     }
   }, [])
 
+  const requestOlderRef = useRef<() => void>(() => undefined)
+  const requestOlder = () => {
+    const element = scroller.current
+    if (!element) return
+    if (element.scrollTop > NEAR_TOP_PX) {
+      olderBurst.current = 0
+      olderLock.current = false
+      return
+    }
+    if (older !== 'more' || fromKeyRef.current !== null) return
+    if (olderLock.current || olderBurst.current >= 8 || !onLoadOlderRef.current) return
+    olderLock.current = true
+    olderBurst.current += 1
+    onLoadOlderRef.current()
+  }
+  requestOlderRef.current = requestOlder
+
+  useEffect(() => {
+    if (older !== 'loading') olderLock.current = false
+    requestOlderRef.current()
+  }, [older, fromKey])
+
   const onScroll = () => {
     const element = scroller.current
     if (!element || ignoreProgrammatic.current) return
+    topEdge.current.scrollTop = element.scrollTop
+    topEdge.current.scrollHeight = element.scrollHeight
     applyStick({
       type: 'near-bottom-changed',
       near: isNearBottom({
@@ -514,6 +621,7 @@ export function Thread({
         clientHeight: element.clientHeight,
       }),
     })
+    requestOlder()
   }
 
   const jumpToLatest = () => {
@@ -537,6 +645,15 @@ export function Thread({
             aria-live="polite"
             onKeyDown={onKeyDown}
           >
+            {fromKey === null && older === 'loading' && (
+              <p className="history-older">
+                <span className="spinner" aria-hidden="true" />
+                Loading older messages
+              </p>
+            )}
+            {fromKey === null && older === 'start' && (
+              <p className="history-start">Start of conversation</p>
+            )}
             {rows.map((item) => (
               <Item
                 key={item.key}
