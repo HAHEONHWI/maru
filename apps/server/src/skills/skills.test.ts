@@ -1,0 +1,136 @@
+import { randomUUID } from "node:crypto";
+import { mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, describe, expect, it } from "vitest";
+import { createBot, listBots } from "../bots/bots.js";
+import { migrate, openDatabase } from "../db/database.js";
+import { insertMessage } from "../conversations/messages.js";
+import { composeSystem } from "../loop/context.js";
+import { readTurnSources } from "../bots/files.js";
+import type { StoredToolCall } from "../loop/engine.js";
+import { runTool } from "../tools/run.js";
+import { ensureShippedSkills, listSkills, readSkill, shippedSkillsRoot } from "./skills.js";
+
+const NOW = "2026-01-02T03:04:05.000Z";
+const dirs: string[] = [];
+const dbs: { close(): void }[] = [];
+
+afterEach(() => {
+  for (const db of dbs.splice(0)) db.close();
+  for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
+});
+
+function tempDir(): string {
+  const dir = mkdtempSync(join(tmpdir(), "maru-skills-"));
+  dirs.push(dir);
+  return dir;
+}
+
+describe("skills", () => {
+  it("lists a description and reads the body only when asked", async () => {
+    const dataDir = tempDir();
+    mkdirSync(join(dataDir, "skills", "demo"), { recursive: true });
+    writeFileSync(
+      join(dataDir, "skills", "demo", "SKILL.md"),
+      "---\nname: demo\ndescription: A short demo.\n---\nBODY-SENTINEL stays in the body.\n",
+    );
+    const listed = listSkills(dataDir);
+    expect(listed).toEqual([{ name: "demo", description: "A short demo." }]);
+    expect(listed[0]?.description).not.toContain("BODY-SENTINEL");
+    const system = composeSystem({ ...readTurnSources(dataDir, "bot-1"), brief: "", decisions: "" });
+    expect(system).toContain("- `demo`: A short demo.");
+    expect(system).not.toContain("BODY-SENTINEL");
+    expect(readSkill(dataDir, "demo")).toContain("BODY-SENTINEL");
+
+    const database = join(dataDir, "maru.db");
+    const db = openDatabase(database);
+    dbs.push(db);
+    migrate(db);
+    createBot(db, { id: "bot-1", name: "Bot" }, NOW);
+    const conversation = listBots(db).conversations[0];
+    if (conversation === undefined) throw new Error("no conversation");
+    const turnId = randomUUID();
+    const messageId = randomUUID();
+    db.prepare(
+      `INSERT INTO turns (id, conversation_id, trigger, status, started_at, attempts)
+       VALUES (?, ?, 'user', 'running', ?, '[]')`,
+    ).run(turnId, conversation.id, NOW);
+    insertMessage(db, {
+      id: messageId,
+      conversationId: conversation.id,
+      kind: "step",
+      authorBotId: "bot-1",
+      turnId,
+      text: "",
+      data: {
+        tool: "read",
+        status: "running",
+        summary: "",
+        narration: null,
+        callId: "call-1",
+        arguments: JSON.stringify({ path: "skill:demo" }),
+        batch: "batch-1",
+      },
+      createdAt: NOW,
+      unread: false,
+    });
+    const call: StoredToolCall = {
+      id: "call-1",
+      name: "read",
+      arguments: JSON.stringify({ path: "skill:demo" }),
+      botId: "bot-1",
+      conversationId: conversation.id,
+      turnId,
+      messageId,
+      signal: new AbortController().signal,
+    };
+    const used = await runTool({ db, dataDir }, call);
+    expect(used.status).toBe("done");
+    expect(used.text).toContain("BODY-SENTINEL");
+
+    const plainId = randomUUID();
+    insertMessage(db, {
+      id: plainId,
+      conversationId: conversation.id,
+      kind: "step",
+      authorBotId: "bot-1",
+      turnId,
+      text: "",
+      data: {
+        tool: "read",
+        status: "running",
+        summary: "",
+        narration: null,
+        callId: "call-2",
+        arguments: JSON.stringify({ path: "instructions.md" }),
+        batch: "batch-1",
+      },
+      createdAt: NOW,
+      unread: false,
+    });
+    mkdirSync(join(dataDir, "bots", "bot-1"), { recursive: true });
+    writeFileSync(join(dataDir, "bots", "bot-1", "instructions.md"), "Be brief.\n");
+    const plain = await runTool(
+      { db, dataDir },
+      { ...call, id: "call-2", arguments: JSON.stringify({ path: "instructions.md" }), messageId: plainId },
+    );
+    expect(plain.text).toBe("Be brief.");
+    expect(plain.text).not.toContain("BODY-SENTINEL");
+  });
+
+  it("links shipped skills without replacing a skill the data directory already has", () => {
+    expect(shippedSkillsRoot()).not.toBeNull();
+    const dataDir = tempDir();
+    mkdirSync(join(dataDir, "skills", "maru"), { recursive: true });
+    writeFileSync(join(dataDir, "skills", "maru", "SKILL.md"), "---\nname: maru\ndescription: Custom copy.\n---\nCUSTOM-BODY\n");
+    ensureShippedSkills(dataDir);
+    expect(listSkills(dataDir).find((skill) => skill.name === "maru")?.description).toBe("Custom copy.");
+    expect(readSkill(dataDir, "maru")).toContain("CUSTOM-BODY");
+    expect(listSkills(dataDir).some((skill) => skill.name === "maru-brief")).toBe(true);
+    const brief = readSkill(dataDir, "maru-brief");
+    expect(brief).toContain("name: maru-brief");
+    expect(listSkills(dataDir).find((skill) => skill.name === "maru-brief")?.description).not.toContain("NO_REPLY");
+  });
+});

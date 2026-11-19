@@ -4,6 +4,7 @@ import type { Attempt, ChainEntry, Message, Params, Result } from "@chaeyn/maru-
 import { id, parse } from "@chaeyn/maru-protocol";
 import { providerAccountFor } from "../accounts/accounts.js";
 import { readBot } from "../bots/bots.js";
+import { readTurnSources } from "../bots/files.js";
 import {
   clipText,
   insertMessage,
@@ -31,7 +32,7 @@ import type { SecretStore } from "../secrets/store.js";
 import { MODEL_TOOLS } from "../tools/catalog.js";
 import { redactStoredText } from "../tools/redact.js";
 import { compactTurn, type CompactRequest } from "./compact.js";
-import { contextFor } from "./context.js";
+import { composeSystem, contextFor } from "./context.js";
 import {
   chainFor,
   delay,
@@ -116,6 +117,8 @@ export interface LoopHost {
   readonly secrets: SecretStore;
   readonly fetch: FetchLike;
   readonly now: () => Date;
+  /** When set, the request carries the bot folder's instructions. Tests omit it. */
+  readonly dataDir?: string;
   /** Defaults to {@link providerAccountFor}. */
   readonly loadProvider?: ProviderSource;
   /** Defaults to {@link MODEL_TOOLS}. The last step of a turn sends none. */
@@ -465,10 +468,12 @@ async function collect(
 ): Promise<CollectResult> {
   const collected: Collected = { text: "", messageId: null, calls: [], done: null };
   const tools = toolsFor(host, last);
+  const system = systemFor(host, active.botId);
   const request: ModelRequest = {
     model: active.entry?.model ?? "",
     messages: contextFor(listStoredMessages(host.db, active.conversationId), active, active.prompt),
     signal: attempt.signal,
+    ...(system === undefined ? {} : { system }),
     ...(tools === undefined ? {} : { tools }),
   };
   let iterator: AsyncIterator<ModelEvent> | undefined;
@@ -1014,6 +1019,12 @@ function readStep(row: Row): StepData | null {
   } catch {
     return null;
   }
+}
+
+function systemFor(host: LoopHost, botId: string): string | undefined {
+  if (host.dataDir === undefined) return undefined;
+  const text = composeSystem(readTurnSources(host.dataDir, botId));
+  return text.length === 0 ? undefined : text;
 }
 
 function toolsFor(host: LoopHost, last: boolean): readonly ModelTool[] | undefined {

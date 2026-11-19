@@ -11,9 +11,11 @@ import {
   interruptRunningTurns,
   setToolRunner,
   unavailableTool,
+  type ProviderSource,
   type StoredToolCall,
   type ToolOutcome,
 } from "../loop/engine.js";
+import { ensureShippedSkills } from "../skills/skills.js";
 import { installToolRunner } from "../tools/run.js";
 import { SCHEMA_VERSION } from "../db/schema.js";
 import { PairingCodes } from "../devices/pairing.js";
@@ -80,6 +82,8 @@ export interface ServeOptions {
   readonly fetch?: FetchLike;
   /** Tool listing. Tests pass a fake. The default connects when a connection is used. */
   readonly mcp?: McpClient;
+  /** Model calls. Tests pass a fake. The default loads the account's provider. */
+  readonly loadProvider?: ProviderSource;
   /**
    * When true, exit the process if shutdown is still running after
    * {@link STOP_DEADLINE_MS}, or if a handle is still keeping the loop alive.
@@ -123,6 +127,7 @@ export async function startDaemon(options: ServeOptions): Promise<RunningDaemon>
   const paths = dataPaths(options.dataDir);
   assertSocketPathLength(paths.socketPath);
   await ensureLayout(paths);
+  ensureShippedSkills(paths.root);
 
   const started = await openListeners(options, paths, host);
   let closed = false;
@@ -204,6 +209,8 @@ async function openListeners(options: ServeOptions, paths: DataPaths, host: stri
     fetch: options.fetch ?? globalThis.fetch,
     mcp,
     now: () => new Date(),
+    dataDir: paths.root,
+    ...(options.loadProvider === undefined ? {} : { loadProvider: options.loadProvider }),
   };
   holder.services = services;
   const tcp = createServer(handleHttp(() => snapshot(state), services, "tcp"));

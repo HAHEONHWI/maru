@@ -1,0 +1,97 @@
+import { existsSync } from "node:fs";
+import { join } from "node:path";
+import { afterEach, describe, expect, it } from "vitest";
+import { migrate, openDatabase } from "../db/database.js";
+import { int, text, textOrNull } from "../db/rows.js";
+import { removeTempDirs, tempDatabaseFile } from "../db/temp-database.test-util.js";
+import { renderEvent } from "../protocol/events.js";
+import { MethodError } from "../protocol/errors.js";
+import { botFolder } from "../permissions/paths.js";
+import { createBot, deleteBot, listBots } from "./bots.js";
+import { provisionBotFolder, removeBotFolder, writeBotFile } from "./files.js";
+
+const NOW = "2026-01-02T03:04:05.000Z";
+const dbs: { close(): void }[] = [];
+
+afterEach(() => {
+  for (const db of dbs.splice(0)) db.close();
+  removeTempDirs();
+});
+
+describe("deleteBot", () => {
+  it("removes the row, the conversation, and the folder, and a second delete fails", async () => {
+    const database = tempDatabaseFile();
+    const dataDir = join(database, "..");
+    const db = openDatabase(database);
+    dbs.push(db);
+    migrate(db);
+    createBot(db, { id: "bot-a", name: "A" }, NOW);
+    createBot(db, { id: "bot-b", name: "B" }, NOW);
+    const conversations = listBots(db).conversations;
+    const convA = conversations.find((conversation) => conversation.bot === "bot-a");
+    const convB = conversations.find((conversation) => conversation.bot === "bot-b");
+    if (convA === undefined || convB === undefined) throw new Error("no conversation");
+    db.prepare(
+      `INSERT INTO turns (id, conversation_id, trigger, status, started_at, attempts)
+       VALUES ('turn-a', ?, 'user', 'done', ?, '[]')`,
+    ).run(convA.id, NOW);
+    db.prepare(
+      `INSERT INTO messages (
+        id, conversation_id, seq, kind, author_bot_id, text, data, turn_id, replaced_by, created_at
+      ) VALUES ('msg-a', ?, 1, 'user', 'bot-a', 'hello', NULL, 'turn-a', NULL, ?)`,
+    ).run(convA.id, NOW);
+    db.prepare(
+      `INSERT INTO messages (
+        id, conversation_id, seq, kind, author_bot_id, text, data, turn_id, replaced_by, created_at
+      ) VALUES ('msg-b', ?, 1, 'user', 'bot-a', 'from a', NULL, NULL, 'msg-a', ?)`,
+    ).run(convB.id, NOW);
+    db.prepare("INSERT INTO reactions (message_id, actor, emoji, created_at) VALUES ('msg-a', 'local', '👍', ?)").run(NOW);
+    db.prepare(
+      `INSERT INTO approvals (id, bot_id, conversation_id, tool, summary, detail, status, expires_at)
+       VALUES ('appr-a', 'bot-a', ?, 'shell', 'run', NULL, 'pending', ?)`,
+    ).run(convA.id, NOW);
+    db.prepare(
+      `INSERT INTO media (id, name, type, size, conversation_id, created_at)
+       VALUES ('media-a', 'note.txt', 'text/plain', 1, ?, ?)`,
+    ).run(convA.id, NOW);
+    await provisionBotFolder(dataDir, "bot-a", "A");
+    await writeBotFile(dataDir, "bot-a", "memory/facts.md", "kept on disk", undefined);
+    expect(existsSync(botFolder(dataDir, "bot-a"))).toBe(true);
+
+    await removeBotFolder(dataDir, "bot-a");
+    deleteBot(db, "bot-a", NOW);
+
+    expect(existsSync(botFolder(dataDir, "bot-a"))).toBe(false);
+    expect(db.prepare("SELECT id FROM bots WHERE id = ?").get("bot-a")).toBeUndefined();
+    expect(db.prepare("SELECT id FROM conversations WHERE bot_id = ?").get("bot-a")).toBeUndefined();
+    expect(db.prepare("SELECT id FROM messages WHERE id = ?").get("msg-a")).toBeUndefined();
+    expect(db.prepare("SELECT id FROM turns WHERE id = ?").get("turn-a")).toBeUndefined();
+    expect(listBots(db).bots.map((bot) => bot.id)).toEqual(["bot-b"]);
+    const kept = db.prepare("SELECT author_bot_id, replaced_by FROM messages WHERE id = 'msg-b'").get();
+    if (kept === undefined) throw new Error("the other bot's message was removed");
+    expect(textOrNull(kept, "author_bot_id")).toBeNull();
+    expect(textOrNull(kept, "replaced_by")).toBeNull();
+    const media = db.prepare("SELECT conversation_id FROM media WHERE id = 'media-a'").get();
+    if (media === undefined) throw new Error("media was removed");
+    expect(textOrNull(media, "conversation_id")).toBeNull();
+    const event = db.prepare("SELECT seq, type, ref, created_at FROM events WHERE type = 'bot' ORDER BY seq DESC LIMIT 1").get();
+    if (event === undefined) throw new Error("no bot event");
+    expect(
+      renderEvent(db, {
+        seq: int(event, "seq"),
+        type: text(event, "type"),
+        ref: textOrNull(event, "ref"),
+        createdAt: text(event, "created_at"),
+      }),
+    ).toMatchObject({ event: "bot", data: { change: "delete", id: "bot-a" } });
+
+    let caught: unknown;
+    try {
+      deleteBot(db, "bot-a", NOW);
+    } catch (error) {
+      caught = error;
+    }
+    expect(caught).toBeInstanceOf(MethodError);
+    expect(caught).toMatchObject({ code: "not_found" });
+  });
+});

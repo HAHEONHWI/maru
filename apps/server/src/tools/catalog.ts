@@ -9,7 +9,7 @@ const objectSchema = {
 export const MODEL_TOOLS: readonly ModelTool[] = [
   {
     name: "read",
-    description: "Read a text file, or list a directory.",
+    description: "Read a text file, or list a directory. A path skill:<name> reads that skill.",
     parameters: {
       ...objectSchema,
       properties: {
