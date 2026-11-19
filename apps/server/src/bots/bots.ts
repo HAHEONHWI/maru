@@ -21,13 +21,23 @@ import { MethodError } from "../protocol/errors.js";
 const KEY_LIMIT = 256;
 const botKeys = new WeakMap<DatabaseSync, Map<string, string>>();
 const settingsKeys = new WeakMap<DatabaseSync, Map<string, string>>();
+const deleteKeys = new WeakMap<DatabaseSync, Map<string, string>>();
 
 const BOT_COLUMNS =
   "id, name, appearance, orchestrator, fallback_chain, effort, permission_mode, allowlist, device_pin, created_at";
 
+/** The newest row a sidebar shows: not a step, not replaced by an edit. */
+const NEWEST_SHOWN = `FROM messages WHERE conversation_id = conversations.id AND kind != 'step' AND replaced_by IS NULL
+  ORDER BY seq DESC LIMIT 1`;
+
 const CONVERSATION_COLUMNS = `id, bot_id, kind, title, model_override, effort, permission_mode,
   read_through_seq, unread_count,
-  (SELECT coalesce(max(seq), 0) FROM messages WHERE conversation_id = conversations.id) AS last_seq`;
+  (SELECT coalesce(max(seq), 0) FROM messages WHERE conversation_id = conversations.id) AS last_seq,
+  (SELECT created_at ${NEWEST_SHOWN}) AS last_at,
+  (SELECT substr(coalesce(text, ''), 1, 1000) ${NEWEST_SHOWN}) AS preview`;
+
+/** Longest `conversation.preview`. */
+export const PREVIEW_LIMIT = 200;
 
 export function listBots(db: DatabaseSync): { bots: Bot[]; conversations: Conversation[] } {
   const bots = db
@@ -57,8 +67,9 @@ export function readConversation(db: DatabaseSync, id: string): Conversation | n
 }
 
 /**
- * Create a bot and its main conversation. The client chooses the id, so a
- * resend returns the bot it already made and stores no second event.
+ * Create a bot and its main conversation. The client chooses the bot id, and
+ * may choose the conversation id, so a resend returns the bot it already made
+ * and stores no second event (spec 0023).
  */
 export function createBot(db: DatabaseSync, params: Params<"bot.create">, now: string): Bot {
   if (params.permission === "full" && params.confirm !== "full-access") {
@@ -88,7 +99,10 @@ export function createBot(db: DatabaseSync, params: Params<"bot.create">, now: s
       params.device ?? null,
       now,
     );
-    const conversationId = randomUUID();
+    const conversationId = params.conversation ?? randomUUID();
+    if (db.prepare("SELECT 1 FROM conversations WHERE id = ?").get(conversationId) !== undefined) {
+      throw new MethodError("conflict", `conversation ${conversationId} already exists`);
+    }
     db.prepare("INSERT INTO conversations (id, bot_id, kind, created_at) VALUES (?, ?, 'main', ?)").run(
       conversationId,
       params.id,
@@ -103,11 +117,21 @@ export function createBot(db: DatabaseSync, params: Params<"bot.create">, now: s
 }
 
 /**
- * Remove the bot row and its conversations. The caller removes the folder
- * first, so a database failure can be retried. A second call is `not_found`.
- * Foreign keys are on and nothing cascades, so child rows go first.
+ * True when `key` already deleted bot `id`: a resend after a lost response
+ * answers `{}` again. Keys live in memory, so after a restart the resend is
+ * `not_found`, which a client reads as "already gone".
  */
-export function deleteBot(db: DatabaseSync, id: string, now: string): void {
+export function deletedWithKey(db: DatabaseSync, key: string, id: string): boolean {
+  return deleteKeys.get(db)?.get(key) === id;
+}
+
+/**
+ * Remove the bot row and its conversations. The caller removes the folder
+ * first, so a database failure can be retried. A second call without the same
+ * `key` is `not_found`. Foreign keys are on and nothing cascades, so child rows go first.
+ */
+export function deleteBot(db: DatabaseSync, id: string, now: string, key?: string): void {
+  if (key !== undefined && deletedWithKey(db, key, id)) return;
   withTransaction(db, () => {
     const existing = db.prepare("SELECT id FROM bots WHERE id = ?").get(id);
     if (existing === undefined) throw new MethodError("not_found", `no bot ${id}`);
@@ -138,6 +162,7 @@ export function deleteBot(db: DatabaseSync, id: string, now: string): void {
     db.prepare("DELETE FROM bots WHERE id = ?").run(id);
     appendEvent(db, { type: "bot", ref: id, createdAt: now });
   });
+  if (key !== undefined) remember(deleteKeys, db, key, id);
 }
 
 export function updateBot(db: DatabaseSync, params: Params<"bot.update">, now: string): Bot {
@@ -278,7 +303,15 @@ function toConversation(row: Row): Conversation {
     lastSeq: int(row, "last_seq"),
     readSeq: int(row, "read_through_seq"),
     unread: int(row, "unread_count"),
+    lastAt: textOrNull(row, "last_at"),
+    preview: previewOf(textOrNull(row, "preview")),
   };
+}
+
+function previewOf(value: string | null): string | null {
+  if (value === null) return null;
+  const line = value.split("\n").find((part) => part.trim().length > 0)?.trim() ?? "";
+  return line.length <= PREVIEW_LIMIT ? line : `${line.slice(0, PREVIEW_LIMIT - 1)}…`;
 }
 
 function permissionOrNull(value: string | null): PermissionMode | null {
