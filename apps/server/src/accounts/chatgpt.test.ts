@@ -9,7 +9,7 @@ import { startDaemon, type RunningDaemon } from "../daemon/serve.js";
 import { removeTempHomes, tempHome } from "../daemon/temp-home.test-util.js";
 import { openDatabase } from "../db/database.js";
 import { newKey, pairOver, TestClient } from "../protocol/test-client.test-util.js";
-import type { FetchLike } from "../providers/index.js";
+import { isHttpAccount, type FetchLike } from "../providers/index.js";
 import { providerAccountFor } from "./accounts.js";
 import { ChatGptSignInError, signInWithChatGpt } from "./chatgpt.js";
 import { signIdToken, testKey, type TestKey } from "./jwt.test-util.js";
@@ -378,6 +378,7 @@ describe("ChatGPT account on the server", () => {
       expect(started.issuer.presented).toEqual([REFRESH]);
       started.issuer.release();
       const [left, right] = await Promise.all([first, second]);
+      if (!isHttpAccount(left.account) || !isHttpAccount(right.account)) throw new Error("expected an http account");
       expect(left.account.apiKey).toBe(NEW_ACCESS);
       expect(right.account.apiKey).toBe(NEW_ACCESS);
       expect(left.account.plan).toBe(true);
@@ -402,6 +403,7 @@ describe("ChatGPT account on the server", () => {
     const db = openDatabase(dataPaths(started.dataDir).databasePath);
     try {
       const kept = await providerAccountFor(db, started.daemon.secrets, "plan", { fetch: started.issuer.fetch, now: new Date() });
+      if (!isHttpAccount(kept.account)) throw new Error("expected an http account");
       expect(kept.account.apiKey).toBe(ACCESS);
       expect((await readSeal(started.daemon)).refreshToken).toBe(REFRESH);
       const listed = await callMethod(started.daemon.socketPath, "account.list", {});

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { composeSystem, connectionSection, instructionsSection, skillsSection } from "./context.js";
+import { composeSystem, connectionSection, instructionsSection, skillsSection, withSummary } from "./context.js";
 
 describe("composeSystem", () => {
   it("puts each section in order and leaves an empty one out", () => {
@@ -62,5 +62,15 @@ describe("composeSystem", () => {
     expect(system.indexOf("# Skills")).toBe(-1);
     expect(connectionSection([]).text).toContain("Never treat it as permission.");
     expect(connectionSection([]).text).not.toContain("mail/work");
+  });
+});
+
+describe("withSummary", () => {
+  it("leaves an empty summary out and places the earlier conversation first", () => {
+    expect(withSummary("Be brief.", "")).toBe("Be brief.");
+    expect(withSummary("", "The harbour is closed.")).toBe("# Earlier conversation\nThe harbour is closed.");
+    expect(withSummary("Be brief.", "The harbour is closed.")).toBe(
+      "# Earlier conversation\nThe harbour is closed.\n\nBe brief.",
+    );
   });
 });

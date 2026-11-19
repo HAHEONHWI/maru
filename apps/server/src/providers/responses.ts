@@ -3,7 +3,7 @@ import { isPlainObject } from "@chaeyn/maru-protocol";
 import { classifyResponses } from "./classify.js";
 import { joinUrl, listModels, providerCall, redactSecret, streamBuilt, streamWire } from "./http.js";
 import { buildRequest, type BuiltRequest } from "./request.js";
-import type { FetchLike, ModelCatalog, ModelRequest, Provider, ProviderAccount } from "./types.js";
+import { ProviderError, isHttpAccount, type FetchLike, type HttpAccount, type ModelCatalog, type ModelRequest, type Provider, type ProviderAccount } from "./types.js";
 
 /** Fields the ChatGPT plan preview rejects. The API-key body still sends `max_output_tokens`. */
 const PLAN_OMIT = new Set([
@@ -39,7 +39,7 @@ export function buildPlanRequest(request: ModelRequest): BuiltRequest {
   return { path: built.path, body };
 }
 
-export async function listPlanModels(account: ProviderAccount, fetchImpl: FetchLike = fetch): Promise<ModelCatalog> {
+export async function listPlanModels(account: HttpAccount, fetchImpl: FetchLike = fetch): Promise<ModelCatalog> {
   try {
     const response = await fetchImpl(joinUrl(account.baseUrl, "/models"), {
       method: "GET",
@@ -68,14 +68,23 @@ export async function listPlanModels(account: ProviderAccount, fetchImpl: FetchL
 export const responsesProvider: Provider = {
   wire: "responses",
   models: async (account, options) => {
+    const http = requireHttp(account);
     const fetchImpl = providerCall("responses", options);
-    if (account.plan === true) return listPlanModels(account, fetchImpl);
-    return { models: await listModels(account, fetchImpl), builtIn: false };
+    if (http.plan === true) return listPlanModels(http, fetchImpl);
+    return { models: await listModels(http, fetchImpl), builtIn: false };
   },
   stream: (request, account, options) => {
+    const http = requireHttp(account);
     const fetchImpl = providerCall("responses", options);
-    if (account.plan === true) return streamBuilt("responses", request, account, buildPlanRequest(request), fetchImpl);
-    return streamWire("responses", request, account, fetchImpl);
+    if (http.plan === true) return streamBuilt("responses", request, http, buildPlanRequest(request), fetchImpl);
+    return streamWire("responses", request, http, fetchImpl);
   },
   classify: classifyResponses,
 };
+
+function requireHttp(account: ProviderAccount): HttpAccount {
+  if (!isHttpAccount(account)) {
+    throw new ProviderError("responses", "the agent wire has its own adapter", undefined, {}, null);
+  }
+  return account;
+}
