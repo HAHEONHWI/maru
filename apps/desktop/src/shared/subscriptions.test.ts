@@ -1,0 +1,199 @@
+import type { Account } from '@chaeyn/maru-protocol'
+import { describe, expect, it } from 'vitest'
+import {
+  groupSubscriptions,
+  statusPresentation,
+  subscriptionAriaLabel,
+  type ServerAccountEntry,
+} from './subscriptions'
+
+const chatgpt = (
+  id: string,
+  label: string,
+  status: Extract<Account, { kind: 'chatgpt' }>['status'],
+  clientId = 'oaiapp_test',
+): Account => ({
+  kind: 'chatgpt',
+  id,
+  label,
+  status,
+  skipUntil: null,
+  error: null,
+  clientId,
+})
+
+const claude = (
+  id: string,
+  label: string,
+  status: Extract<Account, { kind: 'subscription' }>['status'],
+): Account => ({
+  kind: 'subscription',
+  id,
+  label,
+  engine: 'claude',
+  status,
+  skipUntil: null,
+  error: null,
+})
+
+const apiKey = (
+  id: string,
+  label: string,
+  provider: Extract<Account, { kind: 'api-key' }>['provider'],
+  status: Extract<Account, { kind: 'api-key' }>['status'],
+): Account => ({
+  kind: 'api-key',
+  id,
+  label,
+  provider,
+  baseUrl: null,
+  status,
+  skipUntil: null,
+  error: null,
+})
+
+describe('statusPresentation', () => {
+  it.each([
+    ['chatgpt', 'signed-in', 'ok', 'Signed in'],
+    ['chatgpt', 'needs-sign-in', 'warn', 'Needs sign-in'],
+    ['chatgpt', 'plan-sharing-not-granted', 'warn', 'Plan sharing not granted'],
+    ['chatgpt', 'usage-limit-reached', 'warn', 'Usage limit reached'],
+    ['chatgpt', 'signed-out', 'muted', 'Signed out'],
+    ['subscription', 'signed-in', 'ok', 'Signed in'],
+    ['subscription', 'needs-sign-in', 'warn', 'Needs sign-in'],
+    ['subscription', 'signed-out', 'muted', 'Signed out'],
+    ['api-key', 'ok', 'ok', 'OK'],
+    ['api-key', 'needs-sign-in', 'warn', 'Needs sign-in'],
+    ['api-key', 'unusable', 'warn', 'Unusable'],
+    ['api-key', 'unknown', 'muted', 'Unknown'],
+  ] as const)('maps %s %s to tone %s and label %s', (kind, status, tone, label) => {
+    expect(statusPresentation({ kind, status } as Pick<Account, 'kind' | 'status'>)).toEqual({
+      tone,
+      label,
+    })
+  })
+})
+
+describe('groupSubscriptions', () => {
+  it('merges the same account reported by two servers into one entry with two devices', () => {
+    const entries: ServerAccountEntry[] = [
+      {
+        serverId: 'mac',
+        deviceName: 'This Mac',
+        account: chatgpt('plan-mac', 'alex@example.com', 'signed-in', 'oaiapp_mac'),
+      },
+      {
+        serverId: 'gpu',
+        deviceName: 'GPU server',
+        account: chatgpt('plan-gpu', 'alex@example.com', 'usage-limit-reached', 'oaiapp_gpu'),
+      },
+    ]
+
+    const grouped = groupSubscriptions(entries)
+    expect(grouped).toHaveLength(1)
+    expect(grouped[0]).toMatchObject({
+      kind: 'chatgpt',
+      provider: 'chatgpt',
+      label: 'alex@example.com',
+      identity: 'alex@example.com',
+      perDevice: false,
+      tone: 'warn',
+      statusLabel: 'Usage limit reached',
+    })
+    expect(grouped[0]?.devices.map((device) => [device.deviceName, device.statusLabel])).toEqual([
+      ['GPU server', 'Usage limit reached'],
+      ['This Mac', 'Signed in'],
+    ])
+  })
+
+  it('keeps two different accounts of the same provider as two entries', () => {
+    const entries: ServerAccountEntry[] = [
+      {
+        serverId: 'mac',
+        deviceName: 'This Mac',
+        account: chatgpt('plan-personal', 'alex@example.com', 'signed-in'),
+      },
+      {
+        serverId: 'home',
+        deviceName: 'Home server',
+        account: chatgpt('plan-work', 'work@example.com', 'signed-in'),
+      },
+    ]
+
+    const grouped = groupSubscriptions(entries)
+    expect(grouped).toHaveLength(2)
+    expect(grouped.map((group) => group.label)).toEqual(['alex@example.com', 'work@example.com'])
+    expect(grouped.every((group) => group.devices.length === 1)).toBe(true)
+  })
+
+  it('keeps accounts without a stable identity separate per device', () => {
+    const entries: ServerAccountEntry[] = [
+      {
+        serverId: 'mac',
+        deviceName: 'This Mac',
+        account: claude('claude-1', 'Claude Pro', 'signed-in'),
+      },
+      {
+        serverId: 'home',
+        deviceName: 'Home server',
+        account: claude('claude-2', 'Claude Pro', 'needs-sign-in'),
+      },
+    ]
+
+    const grouped = groupSubscriptions(entries)
+    expect(grouped).toHaveLength(2)
+    expect(grouped.every((group) => group.perDevice)).toBe(true)
+    expect(grouped.map((group) => group.devices[0]?.deviceName).sort()).toEqual([
+      'Home server',
+      'This Mac',
+    ])
+  })
+
+  it('groups by explicit identity when provided and preserves peak usage', () => {
+    const entries: ServerAccountEntry[] = [
+      {
+        serverId: 'mac',
+        deviceName: 'This Mac',
+        identity: 'sub-user-42',
+        usage: 0.4,
+        account: chatgpt('plan-1', 'Personal', 'signed-in'),
+      },
+      {
+        serverId: 'home',
+        deviceName: 'Home server',
+        identity: 'sub-user-42',
+        usage: 0.75,
+        account: chatgpt('plan-2', 'Personal', 'signed-in'),
+      },
+    ]
+
+    const grouped = groupSubscriptions(entries)
+    const first = grouped[0]
+    expect(grouped).toHaveLength(1)
+    expect(first?.usage).toBe(0.75)
+    expect(first?.devices).toHaveLength(2)
+    expect(first ? subscriptionAriaLabel(first) : '').toContain('75% used')
+  })
+
+  it('maps API key statuses and keeps different providers distinct', () => {
+    const entries: ServerAccountEntry[] = [
+      {
+        serverId: 'home',
+        deviceName: 'Home server',
+        account: apiKey('key-a', 'alex@example.com', 'anthropic', 'ok'),
+      },
+      {
+        serverId: 'home',
+        deviceName: 'Home server',
+        account: apiKey('key-o', 'alex@example.com', 'openai', 'unusable'),
+      },
+    ]
+
+    const grouped = groupSubscriptions(entries)
+    expect(grouped).toHaveLength(2)
+    expect(grouped.map((group) => [group.provider, group.tone, group.statusLabel])).toEqual([
+      ['openai', 'warn', 'Unusable'],
+      ['anthropic', 'ok', 'OK'],
+    ])
+  })
+})

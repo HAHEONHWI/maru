@@ -74,6 +74,15 @@ test("every state has a unique id and a known scenario", () => {
   const newTeam = STATES.find((state) => state.id === "new-team");
   assert.equal(newTeam?.scenario, "default");
   assert.deepEqual(newTeam?.enter, ["click", "button[aria-label='New team']"]);
+  const railExpanded = STATES.find((state) => state.id === "subscriptions-rail");
+  assert.equal(railExpanded?.scenario, "default");
+  assert.deepEqual(railExpanded?.enter, ["subscriptions-rail", "expanded"]);
+  const railCollapsed = STATES.find((state) => state.id === "subscriptions-rail-collapsed");
+  assert.equal(railCollapsed?.scenario, "default");
+  assert.deepEqual(railCollapsed?.enter, ["subscriptions-rail", "collapsed"]);
+  const settingsSubs = STATES.find((state) => state.id === "subscriptions-settings");
+  assert.equal(settingsSubs?.scenario, "default");
+  assert.deepEqual(settingsSubs?.enter, ["subscriptions-settings"]);
 });
 
 test("group-live waits for the group typing row instead of data-streaming", async () => {

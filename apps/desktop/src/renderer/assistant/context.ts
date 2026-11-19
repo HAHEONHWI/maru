@@ -11,6 +11,7 @@ import type { ConnectionApi } from '../../shared/connection'
 import type { WorkersApi } from '../../shared/jobs'
 import type { MemoryApi } from '../../shared/memory'
 import type { ModelAccountsApi } from '../../shared/model-accounts'
+import type { SubscriptionsApi } from '../../shared/subscriptions'
 import type { WorkspaceLayoutApi } from '../../shared/workspace-layout'
 import type { AssistantState, AssistantStore } from './store'
 
@@ -23,6 +24,7 @@ export type AssistantEnvironment = {
   memory: MemoryApi | null
   workers: WorkersApi | null
   modelAccounts: ModelAccountsApi | null
+  subscriptions?: SubscriptionsApi | null
   workspaceLayout: WorkspaceLayoutApi | null
 }
 
