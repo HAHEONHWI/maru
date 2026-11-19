@@ -18,6 +18,13 @@ const BOT_READS: ReadonlySet<string> = new Set([
   "settings.get",
 ]);
 
+const ROUTINE_METHODS: ReadonlySet<string> = new Set([
+  "routine.list",
+  "routine.create",
+  "routine.update",
+  "routine.delete",
+]);
+
 const SETTINGS_ASK: ReadonlySet<string> = new Set([
   "device.add",
   "device.revoke",
@@ -43,7 +50,13 @@ export async function gateBot(services: Services, caller: Caller, method: string
   if (caller.kind !== "bot") return;
   const named = conversationOf(params);
   if (named !== null) assertTurnConversation(caller.conversationId, named);
-  if (method === "conversation.post" || method === "message.react" || method === "connector.propose" || BOT_READS.has(method)) {
+  if (
+    method === "conversation.post" ||
+    method === "message.react" ||
+    method === "connector.propose" ||
+    BOT_READS.has(method) ||
+    ROUTINE_METHODS.has(method)
+  ) {
     return;
   }
   if (method === "connection.add") {

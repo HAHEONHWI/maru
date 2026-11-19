@@ -3,6 +3,7 @@ import { readFileSync, realpathSync } from "node:fs";
 import { chmod, mkdir, readFile, readdir, stat, writeFile } from "node:fs/promises";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
+import type { DraftSubject } from "../approvals/draft.js";
 import { TURN_TOKEN_ENV, tokenForTurn } from "../approvals/token.js";
 import { readBot } from "../bots/bots.js";
 import { DIRECTORY_MODE, FILE_MODE } from "../daemon/paths.js";
@@ -59,6 +60,7 @@ export type ToolAssessment =
       readonly summary: string;
       readonly detail: string;
       readonly binding?: string;
+      readonly draft?: DraftSubject;
     };
 
 type Classified =
@@ -71,6 +73,7 @@ type Classified =
       readonly summary: string;
       readonly detail: string;
       readonly binding: string | null;
+      readonly draft: DraftSubject | null;
     }
   | {
       readonly kind: "ruled";
@@ -110,7 +113,11 @@ export async function assessInstalled(call: StoredToolCall): Promise<ToolAssessm
     };
     if (classified.decision !== "ask" || classified.binding === null) return ruled;
     rememberBinding(env.db, call.messageId, classified.binding);
-    return { ...ruled, binding: classified.binding };
+    return {
+      ...ruled,
+      binding: classified.binding,
+      ...(classified.draft === null ? {} : { draft: classified.draft }),
+    };
   }
   const tool = call.name.length > 0 ? call.name.slice(0, 200) : "tool";
   return {
@@ -179,7 +186,7 @@ async function classify(env: ToolEnvironment, call: StoredToolCall): Promise<Cla
   if (args === null) return storedOutcomeOf(outcome("failed", "The arguments are not valid.", "The arguments are not valid."));
   const connector = connectorToolName(call.name);
   if (connector === "connector_search") {
-    return { kind: "connector", name: connector, args, decision: null, summary: "", detail: "", binding: null };
+    return { kind: "connector", name: connector, args, decision: null, summary: "", detail: "", binding: null, draft: null };
   }
   if (connector === "connector_call") return classifyConnectorCall(env, call, args);
   const parsed = parseAction(call.name, args);
@@ -246,6 +253,11 @@ async function classifyConnectorCall(env: ToolEnvironment, call: StoredToolCall,
   });
   const line = `${inspected.address} ${inspected.tool.name}`;
   const summary = reviewed === null ? line : `${reviewed.reason} ${line}`.trim();
+  const rule = inspected.connector.toolRules.find((item) => item.name === inspected.tool.name);
+  const draft =
+    effect === "send" && decision === "ask"
+      ? { address: inspected.address, arguments: inspected.arguments, mapping: rule?.draft ?? null }
+      : null;
   return {
     kind: "connector",
     name: "connector_call",
@@ -254,6 +266,7 @@ async function classifyConnectorCall(env: ToolEnvironment, call: StoredToolCall,
     summary: summary.slice(0, 500),
     detail: detail.length <= 4000 ? detail : detail.slice(0, 4000),
     binding,
+    draft,
   };
 }
 

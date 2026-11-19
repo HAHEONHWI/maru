@@ -16,6 +16,10 @@ export const SETTINGS_METHODS = [
   "plugin.catalog",
   "plugin.install",
   "plugin.remove",
+  "routine.list",
+  "routine.create",
+  "routine.update",
+  "routine.delete",
 ] as const satisfies readonly MethodName[];
 
 export type MaruCommand = {
@@ -37,6 +41,10 @@ export const MARU_COMMANDS = [
   { command: "maru plugin ls", method: "plugin.catalog" },
   { command: "maru plugin install", method: "plugin.install" },
   { command: "maru plugin rm", method: "plugin.remove" },
+  { command: "maru routine ls", method: "routine.list" },
+  { command: "maru routine add", method: "routine.create" },
+  { command: "maru routine edit", method: "routine.update" },
+  { command: "maru routine rm", method: "routine.delete" },
 ] as const satisfies readonly MaruCommand[];
 
 export function missingSettingsCommands(

@@ -30,6 +30,8 @@ import {
   message,
   modelList,
   permissionMode,
+  routine,
+  schedule,
   pluginRecord,
   pluginSkipped,
   seq,
@@ -160,12 +162,29 @@ export const METHODS = {
     result: empty,
   },
 
+  "routine.list": {
+    params: object({}, { bot: id }),
+    result: object({ routines: array(routine) }),
+  },
+  "routine.create": {
+    params: object({ id, bot: id, name: label, prompt: text, schedule }, { enabled: boolean }),
+    result: routine,
+  },
+  "routine.update": {
+    params: object({ id, key }, { name: label, prompt: text, enabled: boolean, schedule }),
+    result: routine,
+  },
+  "routine.delete": {
+    params: object({ id, key }),
+    result: empty,
+  },
+
   "approval.list": {
     params: empty,
     result: object({ approvals: array(approval) }),
   },
   "approval.resolve": {
-    params: object({ id, decision: oneOf(["allow-once", "deny"]), key }),
+    params: object({ id, decision: oneOf(["allow-once", "deny", "send", "discard"]), key }),
     result: approval,
   },
 
@@ -331,7 +350,10 @@ export function isMethodName(value: unknown): value is MethodName {
 }
 
 /** `POST /pair`: a one-time code from `device.add` and the device's Ed25519 public key. */
-export const pairRequest = object({ code: string({ min: 6, max: 64 }), publicKey: base64url, name: label });
+export const pairRequest = object(
+  { code: string({ min: 6, max: 64 }), publicKey: base64url, name: label },
+  { kind: oneOf(["joined", "client"]) },
+);
 export type PairRequest = Infer<typeof pairRequest>;
 
 export const pairResponse = object({ device: id });

@@ -382,7 +382,7 @@ describe("model.list and model.refresh", () => {
     marked.prepare(
       `INSERT INTO accounts (
         id, provider, kind, label, base_url, status, skip_until, model_list_state, model_list_error, error
-      ) VALUES ('goog', 'google', 'api-key', 'Google', NULL, 'unknown', NULL, 'stale', NULL, NULL)`,
+      ) VALUES ('goog', 'other', 'api-key', 'Other', NULL, 'unknown', NULL, 'stale', NULL, NULL)`,
     ).run();
     marked.close();
     const interrupted = await oneList(first.daemon.socketPath);
@@ -392,8 +392,8 @@ describe("model.list and model.refresh", () => {
     const calls = script.calls.length;
     await callMethod(first.daemon.socketPath, "model.refresh", { key: "goog", account: "goog" });
     expect(script.calls.length).toBe(calls);
-    const google = await oneList(first.daemon.socketPath, "goog");
-    expect(google).toMatchObject({ state: "failed", error: NO_ENDPOINT_ERROR, models: [], builtIn: false });
+    const other = await oneList(first.daemon.socketPath, "goog");
+    expect(other).toMatchObject({ state: "failed", error: NO_ENDPOINT_ERROR, models: [], builtIn: false });
 
     const dataDir = first.dataDir;
     await first.daemon.close();
@@ -418,7 +418,7 @@ describe("model.list and model.refresh", () => {
       return entry.state === "fresh" && entry.fetchedAt !== "2020-01-01T00:00:00.000Z";
     });
     expect(nextScript.calls.length).toBe(1);
-    const googleAfter = await oneList(second.socketPath, "goog");
-    expect(googleAfter.state).toBe("failed");
+    const otherAfter = await oneList(second.socketPath, "goog");
+    expect(otherAfter.state).toBe("failed");
   });
 });

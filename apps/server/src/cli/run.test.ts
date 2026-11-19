@@ -190,7 +190,7 @@ describe("maru commands", () => {
       signal: AbortSignal.abort(),
     });
     expect(join.exitCode).toBe(1);
-    expect(join.stderr).toMatch(/not available yet/);
+    expect(join.stderr).toMatch(/primary's URL/);
   });
 
   it("signs in with stdin, lists no secret, and refuses a connect card", async () => {
