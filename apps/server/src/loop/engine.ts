@@ -80,6 +80,7 @@ export interface StoredToolCall {
   /** Aborted by `conversation.stop`. The runner stops the tool when this fires. */
   readonly signal: AbortSignal;
   readonly granted?: boolean;
+  readonly complete?: (request: ModelRequest) => Promise<string>;
 }
 
 export interface ToolOutcome {
@@ -514,7 +515,9 @@ async function pursue(
       return { kind: "failed", failure };
     }
     if (!last && collected.calls.length > 0) {
-      await runTools(host, bound, collected, turnSignal, loaded.account.wire);
+      await runTools(host, bound, collected, turnSignal, loaded.account.wire, (request) =>
+        reviewCompletion(loaded.provider, loaded.account, host.fetch, bound, request, turnSignal),
+      );
       return { kind: "continue" };
     }
     finishAnswer(host, bound, collected, loaded.account.wire);
@@ -660,12 +663,38 @@ function appendText(host: LoopHost, active: ActiveTurn, collected: Collected, de
   return piece;
 }
 
+async function reviewCompletion(
+  provider: Provider,
+  account: ProviderAccount,
+  fetch: FetchLike,
+  active: ActiveTurn,
+  request: ModelRequest,
+  signal: AbortSignal,
+): Promise<string> {
+  let text = "";
+  try {
+    const stream = provider.stream(
+      { ...request, model: active.entry?.model ?? "", maxTokens: 128, signal },
+      account,
+      { fetch },
+    );
+    for await (const event of stream) {
+      if (event.type === "text") text += event.text;
+      if (event.type === "done" && event.stop !== "end" && event.stop !== "max_tokens") return "";
+    }
+    return text;
+  } catch {
+    return "";
+  }
+}
+
 async function runTools(
   host: LoopHost,
   active: ActiveTurn,
   collected: Collected,
   signal: AbortSignal,
   wire: ProviderAccount["wire"],
+  complete: (request: ModelRequest) => Promise<string>,
 ): Promise<void> {
   const batch = randomUUID();
   const output = wire === "responses" ? collected.done?.output : undefined;
@@ -716,6 +745,7 @@ async function runTools(
         turnId: active.id,
         messageId: step.id,
         signal,
+        complete,
       },
       executeTool,
     );

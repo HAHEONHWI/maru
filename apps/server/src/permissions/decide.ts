@@ -1,8 +1,4 @@
-/**
- * One permission decision for every tool call. First match wins.
- * Task C5 passes `send` and `irreversible`. Task 1.5 passes `settingsChange`.
- */
-
+import { connectorAllowed } from "./allowlist.js";
 import { commandSegments } from "./segments.js";
 
 export const EFFECTS = ["read", "write", "command", "send", "irreversible"] as const;
@@ -13,17 +9,22 @@ export type Decision = "allow" | "deny" | "ask";
 export const RESOLVED_MODES = ["read-only", "guarded", "workspace", "full"] as const;
 export type ResolvedMode = (typeof RESOLVED_MODES)[number];
 
+export interface ConnectorSubject {
+  readonly connectorId: string;
+  readonly tool: string;
+  readonly address: string;
+  readonly arguments: Readonly<Record<string, unknown>>;
+}
+
 export interface DecideRequest {
   readonly tool: string;
   readonly effect: Effect;
-  /** True when every path this call writes is inside the bot folder or the working folder. Ignored for reads. */
   readonly contained: boolean;
   readonly command: string | null;
-  /** Publish, or a delete whose path is outside the bot folder. Not a message to other people. */
   readonly alwaysAsk: boolean;
   readonly settingsChange: boolean;
-  /** Task C5 sets this from the short review. null means the review has not cleared the call. */
   readonly review: "cleared" | "not-cleared" | null;
+  readonly connector: ConnectorSubject | null;
 }
 
 export interface DecideBot {
@@ -43,6 +44,7 @@ export function resolveMode(input: {
 export function decide(mode: ResolvedMode, request: DecideRequest, bot: DecideBot): Decision {
   if (request.settingsChange && !bot.orchestrator) return "deny";
   if (request.settingsChange) return "ask";
+  if (request.connector !== null) return decideConnector(mode, request.effect, request.review, request.connector, bot);
   if (request.effect === "send") return "ask";
   if (request.alwaysAsk && mode !== "full") return "ask";
   switch (request.effect) {
@@ -56,6 +58,49 @@ export function decide(mode: ResolvedMode, request: DecideRequest, bot: DecideBo
       return decideIrreversible(mode, request.review);
     default:
       return unreachable(request.effect);
+  }
+}
+
+function decideConnector(
+  mode: ResolvedMode,
+  effect: Effect,
+  review: DecideRequest["review"],
+  subject: ConnectorSubject,
+  bot: DecideBot,
+): Decision {
+  switch (effect) {
+    case "read":
+      return "allow";
+    case "write":
+      return connectorWrite(mode, review, subject, bot.allowlist);
+    case "send":
+      return mode === "read-only" ? "deny" : "ask";
+    case "irreversible":
+      return decideIrreversible(mode, review);
+    case "command":
+      return "deny";
+    default:
+      return unreachable(effect);
+  }
+}
+
+function connectorWrite(
+  mode: ResolvedMode,
+  review: DecideRequest["review"],
+  subject: ConnectorSubject,
+  allowlist: readonly string[],
+): Decision {
+  switch (mode) {
+    case "read-only":
+      return "deny";
+    case "guarded":
+      return connectorAllowed(allowlist, subject.connectorId, subject.tool) ? "allow" : "ask";
+    case "workspace":
+      return review === "cleared" ? "allow" : "ask";
+    case "full":
+      return "allow";
+    default:
+      return unreachable(mode);
   }
 }
 

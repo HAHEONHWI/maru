@@ -408,13 +408,20 @@ function toToolList(tool: {
   title?: string | undefined;
   description?: string | undefined;
   inputSchema?: unknown;
+  annotations?: {
+    readOnlyHint?: boolean | undefined;
+    destructiveHint?: boolean | undefined;
+  } | undefined;
 }): McpToolList {
+  const readOnlyHint = tool.annotations?.readOnlyHint === true;
+  const destructiveHint = tool.annotations?.destructiveHint === true;
   return {
     name: tool.name,
     title: clipText(tool.title ?? tool.name, TITLE_MAX),
     description: clipText(tool.description ?? "", DESCRIPTION_MAX),
     inputSchema: tool.inputSchema,
-    effect: "write",
+    ...(readOnlyHint ? { readOnlyHint: true } : {}),
+    ...(destructiveHint ? { destructiveHint: true } : {}),
   };
 }
 

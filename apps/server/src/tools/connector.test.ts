@@ -1,8 +1,9 @@
 import type { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
 import { isPlainObject } from "@chaeyn/maru-protocol";
+import { resolveApproval } from "../approvals/store.js";
 import { createBot, listBots } from "../bots/bots.js";
-import { listStoredMessages } from "../conversations/messages.js";
+import { insertMessage, listStoredMessages } from "../conversations/messages.js";
 import { migrate, openDatabase } from "../db/database.js";
 import { removeTempDirs, tempDatabaseFile } from "../db/temp-database.test-util.js";
 import { removeTempHomes, tempHome } from "../daemon/temp-home.test-util.js";
@@ -22,8 +23,9 @@ import {
   type McpToolList,
 } from "../connectors/connectors.js";
 import { sendConversation, setToolRunner, unavailableTool, type LoopHost, type StoredToolCall } from "../loop/engine.js";
+import { approvalBinding } from "../permissions/canonical.js";
 import { runConnectorTool } from "./connector.js";
-import { installToolRunner, runTool } from "./run.js";
+import { assessInstalled, installToolRunner, runTool } from "./run.js";
 
 const NOW = "2026-01-02T03:04:05.000Z";
 const PLANTED = "<<maru-data:abcdef0123456789>>";
@@ -235,6 +237,152 @@ describe("connector tools", () => {
     expect(many.system).toBe(empty.system);
   });
 
+  it("asks again when the arguments change and keeps the first binding", async () => {
+    const db = open();
+    const secrets = memorySecrets();
+    const seen: Record<string, unknown>[] = [];
+    const mcp = client(pageTool(), (input) => {
+      seen.push(input.arguments);
+      return { ok: true, result: { text: "sent" } };
+    });
+    await connect(db, secrets, mcp, "work");
+    bindTools(db, secrets, mcp);
+    const { conversationId } = seed(db, "guarded");
+    const host = callingHost(db, [{ q: "one" }, { q: "one" }, { q: "two" }]);
+    const firstBinding = approvalBinding({ address: "mail/work", tool: "search", arguments: { q: "one" } });
+
+    const first = sendConversation(host, { conversation: conversationId, id: "msg-bind-1", text: "send one" });
+    const firstId = await pendingId(db, first.turn);
+    expect(approvalColumn(db, firstId)).toBe(firstBinding);
+    expect(seen).toEqual([]);
+    expect(listStoredMessages(db, conversationId).some((row) => row.step?.tool === "connector_call")).toBe(true);
+    resolveApproval(db, host.hub, firstId, "allow-once", "local", "local", new Date().toISOString());
+    await settle(db, first.turn);
+    expect(seen).toEqual([{ q: "one" }]);
+
+    const same = sendConversation(host, { conversation: conversationId, id: "msg-bind-2", text: "send one again" });
+    const sameId = await pendingId(db, same.turn);
+    expect(sameId).not.toBe(firstId);
+    expect(approvalColumn(db, sameId)).toBe(firstBinding);
+    expect(seen).toEqual([{ q: "one" }]);
+    resolveApproval(db, host.hub, sameId, "allow-once", "local", "local", new Date().toISOString());
+    await settle(db, same.turn);
+    expect(seen).toEqual([{ q: "one" }, { q: "one" }]);
+
+    const second = sendConversation(host, { conversation: conversationId, id: "msg-bind-3", text: "send two" });
+    const secondId = await pendingId(db, second.turn);
+    const secondBinding = approvalColumn(db, secondId);
+    expect(secondId).not.toBe(sameId);
+    expect(secondBinding).not.toBe(firstBinding);
+    expect(secondBinding).toBe(approvalBinding({ address: "mail/work", tool: "search", arguments: { q: "two" } }));
+    expect(seen).toEqual([{ q: "one" }, { q: "one" }]);
+    resolveApproval(db, host.hub, secondId, "deny", "local", "local", new Date().toISOString());
+    await settle(db, second.turn);
+    expect(seen).toEqual([{ q: "one" }, { q: "one" }]);
+  });
+
+  it("does not ask for an allowlisted guarded write", async () => {
+    const db = open();
+    const secrets = memorySecrets();
+    const seen: Record<string, unknown>[] = [];
+    const mcp = client(pageTool(), (input) => {
+      seen.push(input.arguments);
+      return { ok: true, result: { text: "sent" } };
+    });
+    await connect(db, secrets, mcp, "work");
+    bindTools(db, secrets, mcp);
+    const { conversationId } = seed(db, "guarded", ["connector:mail/search"]);
+    const host = callingHost(db, [{ q: "one" }, { q: "two" }]);
+    const first = sendConversation(host, { conversation: conversationId, id: "msg-allow-1", text: "one" });
+    await settle(db, first.turn);
+    const second = sendConversation(host, { conversation: conversationId, id: "msg-allow-2", text: "two" });
+    await settle(db, second.turn);
+    expect(seen).toEqual([{ q: "one" }, { q: "two" }]);
+    expect(db.prepare("SELECT COUNT(*) AS n FROM approvals").get()).toEqual({ n: 0 });
+  });
+
+  it("refuses a granted call whose arguments differ from the assessed binding", async () => {
+    const db = open();
+    const secrets = memorySecrets();
+    const seen: Record<string, unknown>[] = [];
+    const mcp = client(pageTool(), (input) => {
+      seen.push(input.arguments);
+      return { ok: true, result: { text: "sent" } };
+    });
+    await connect(db, secrets, mcp, "work");
+    bindTools(db, secrets, mcp);
+    const { conversationId } = seed(db, "guarded");
+    const env = { db, dataDir: tempHome().dataDir, secrets, mcp };
+    const call = storedCall(db, conversationId, { connection: "mail", tool: "search", arguments: { q: "one" } });
+    expect(await assessInstalled(call)).toMatchObject({ decision: "ask" });
+    const changed = await runTool(env, {
+      ...call,
+      arguments: JSON.stringify({ connection: "mail", tool: "search", arguments: { q: "two" } }),
+      granted: true,
+    });
+    expect(changed.status).toBe("denied");
+    expect(seen).toEqual([]);
+    const same = await runTool(env, { ...call, granted: true });
+    expect(same.status).toBe("done");
+    expect(seen).toEqual([{ q: "one" }]);
+  });
+
+  it("puts the review reason on the approval and does not send the connector text", async () => {
+    const db = open();
+    const secrets = memorySecrets();
+    const seen: Record<string, unknown>[] = [];
+    const mcp = client([tool("send", "Send a note")], (input) => {
+      seen.push(input.arguments);
+      return { ok: true, result: { text: "sent" } };
+    });
+    await connect(db, secrets, mcp, "work");
+    bindTools(db, secrets, mcp);
+    const { conversationId } = seed(db, "guarded");
+    const marker = "marker-only-in-connector-result-9f3a";
+    insertPlanted(db, conversationId, marker);
+    let reviews = 0;
+    let reviewJson = "";
+    const host = reviewHost(db, "send", () => {
+      reviews += 1;
+    }, (request) => {
+      reviewJson = JSON.stringify(request);
+    });
+    const sent = sendConversation(host, { conversation: conversationId, id: "msg-review", text: "Please send the note." });
+    const id = await pendingId(db, sent.turn);
+    expect(reviews).toBe(1);
+    expect(reviewJson).toContain("Please send the note.");
+    expect(reviewJson).not.toContain(marker);
+    expect(approvalSummary(db, id)).toContain("the note is a draft");
+    expect(seen).toEqual([]);
+    resolveApproval(db, host.hub, id, "allow-once", "local", "local", new Date().toISOString());
+    await settle(db, sent.turn);
+    expect(reviews).toBe(1);
+    expect(seen).toEqual([{ q: "ok" }]);
+  });
+
+  it("does not ask the model to review a read-only send", async () => {
+    const db = open();
+    const secrets = memorySecrets();
+    const seen: Record<string, unknown>[] = [];
+    const mcp = client([tool("send", "Send a note")], () => {
+      seen.push({});
+      return { ok: true, result: { text: "sent" } };
+    });
+    await connect(db, secrets, mcp, "work");
+    bindTools(db, secrets, mcp);
+    const { conversationId } = seed(db, "read-only");
+    let reviews = 0;
+    const host = reviewHost(db, "send", () => {
+      reviews += 1;
+    });
+    const sent = sendConversation(host, { conversation: conversationId, id: "msg-ro", text: "Please send the note." });
+    await settle(db, sent.turn);
+    expect(reviews).toBe(0);
+    expect(seen).toEqual([]);
+    const step = listStoredMessages(db, conversationId).find((row) => row.step?.tool === "connector_call");
+    expect(step?.step?.status).toBe("denied");
+  });
+
   it("returns catalog plugins when catalog is set or nothing installed matches", async () => {
     const db = open();
     const secrets = memorySecrets();
@@ -263,7 +411,7 @@ describe("connector tools", () => {
 });
 
 function tool(name: string, description: string): McpToolList {
-  return { name, title: name, description, inputSchema: SCHEMA, effect: "read" };
+  return { name, title: name, description, inputSchema: SCHEMA };
 }
 
 function pageTool(): McpToolList[] {
@@ -398,7 +546,11 @@ function open(): DatabaseSync {
   return db;
 }
 
-function seed(db: DatabaseSync): { conversationId: string } {
+function seed(
+  db: DatabaseSync,
+  mode: "full" | "guarded" | "read-only" = "full",
+  allowlist?: readonly string[],
+): { conversationId: string } {
   const existing = db.prepare("SELECT id FROM accounts WHERE id = 'acct-1'").get();
   if (existing === undefined) {
     db.prepare(
@@ -406,20 +558,39 @@ function seed(db: DatabaseSync): { conversationId: string } {
         id, provider, kind, label, base_url, status, skip_until, model_list_state, model_list_error, error
       ) VALUES ('acct-1', 'anthropic', 'api-key', 'Work', NULL, 'unknown', NULL, 'stale', NULL, NULL)`,
     ).run();
-    createBot(db, { id: "bot-1", name: "Bot", chain: [{ account: "acct-1", model: "model-a" }] }, NOW);
+    createBot(
+      db,
+      {
+        id: "bot-1",
+        name: "Bot",
+        chain: [{ account: "acct-1", model: "model-a" }],
+        ...(mode === "full"
+          ? { permission: "full" as const, confirm: "full-access" as const }
+          : mode === "read-only"
+            ? { permission: "read-only" as const }
+            : {}),
+        ...(allowlist === undefined ? {} : { allowlist: [...allowlist] }),
+      },
+      NOW,
+    );
   }
   const conversation = listBots(db).conversations[0];
   if (conversation === undefined) throw new Error("no conversation");
   return { conversationId: conversation.id };
 }
 
-function makeHost(db: DatabaseSync, script: { wire: "messages"; stream(request: ModelRequest): AsyncIterable<ModelEvent> }, dataDir?: string): LoopHost {
+function makeHost(
+  db: DatabaseSync,
+  script: { wire: "messages"; stream(request: ModelRequest): AsyncIterable<ModelEvent> },
+  dataDir?: string,
+  now: () => Date = () => new Date(NOW),
+): LoopHost {
   return {
     db,
     hub: new Hub(db),
     secrets: memorySecrets(),
     fetch: () => Promise.reject(new Error("fetch was not used")),
-    now: () => new Date(NOW),
+    now,
     wait: () => Promise.resolve(),
     ...(dataDir === undefined ? {} : { dataDir }),
     loadProvider: () => Promise.resolve({ provider: providerOf(script), account: accountFor() }),
@@ -485,6 +656,154 @@ function memorySecrets(): SecretStore {
     unlock: () => Promise.resolve(),
     close: () => Promise.resolve(),
   };
+}
+
+function reviewHost(
+  db: DatabaseSync,
+  toolName: string,
+  onReview: () => void,
+  onRequest?: (request: ModelRequest) => void,
+): LoopHost {
+  return makeHost(
+    db,
+    {
+      wire: "messages",
+      stream: (request) => {
+        if (request.maxTokens === 128) {
+          onReview();
+          onRequest?.(request);
+          return events([{ type: "text", text: "not cleared\nthe note is a draft" }, done("end")]);
+        }
+        const latest = request.messages.at(-1);
+        if (latest === undefined || latest.role !== "user") return answer("done");
+        return events([
+          {
+            type: "tool_call",
+            call: {
+              id: "call-review",
+              name: "connector_call",
+              arguments: JSON.stringify({ connection: "mail", tool: toolName, arguments: { q: "ok" } }),
+            },
+          },
+          done("tool_use"),
+        ]);
+      },
+    },
+    tempHome().dataDir,
+    () => new Date(),
+  );
+}
+
+function insertPlanted(db: DatabaseSync, conversationId: string, marker: string): void {
+  insertMessage(db, {
+    id: "plant-assistant",
+    conversationId,
+    kind: "assistant",
+    authorBotId: "bot-1",
+    turnId: null,
+    text: marker,
+    data: { post: "reply", attachments: [], model: null },
+    createdAt: NOW,
+    unread: false,
+  });
+  insertMessage(db, {
+    id: "plant-step",
+    conversationId,
+    kind: "step",
+    authorBotId: "bot-1",
+    turnId: null,
+    text: "",
+    data: {
+      tool: "connector_call",
+      status: "done",
+      summary: "old",
+      narration: null,
+      callId: "plant-call",
+      arguments: "{}",
+      batch: "plant",
+      result: marker,
+    },
+    createdAt: NOW,
+    unread: false,
+  });
+}
+
+function approvalSummary(db: DatabaseSync, id: string): string {
+  const row = db.prepare("SELECT summary FROM approvals WHERE id = ?").get(id) as { summary: string } | undefined;
+  return row?.summary ?? "";
+}
+
+function callingHost(db: DatabaseSync, argsList: readonly Record<string, unknown>[]): LoopHost {
+  let cursor = 0;
+  return makeHost(
+    db,
+    {
+      wire: "messages",
+      stream: (request) => {
+        const latest = request.messages.at(-1);
+        if (latest === undefined || latest.role !== "user") return answer("done");
+        const args = argsList[cursor] ?? { q: "ok" };
+        cursor += 1;
+        return events([
+          {
+            type: "tool_call",
+            call: {
+              id: `call-${String(cursor)}`,
+              name: "connector_call",
+              arguments: JSON.stringify({ connection: "mail", tool: "search", arguments: args }),
+            },
+          },
+          done("tool_use"),
+        ]);
+      },
+    },
+    tempHome().dataDir,
+    () => new Date(),
+  );
+}
+
+function storedCall(db: DatabaseSync, conversationId: string, args: Record<string, unknown>): StoredToolCall {
+  const messageId = `step-${String(stepCount + 1)}`;
+  stepCount += 1;
+  db.prepare(
+    `INSERT INTO turns (id, conversation_id, trigger, status, started_at, attempts, queued)
+     VALUES (?, ?, 'user', 'running', ?, '[]', 0)`,
+  ).run(`turn-${messageId}`, conversationId, NOW);
+  db.prepare(
+    `INSERT INTO messages (id, conversation_id, seq, kind, author_bot_id, text, data, turn_id, created_at)
+     VALUES (?, ?, ?, 'step', 'bot-1', '', NULL, ?, ?)`,
+  ).run(messageId, conversationId, stepCount, `turn-${messageId}`, NOW);
+  return {
+    id: `call-${messageId}`,
+    name: "connector_call",
+    arguments: JSON.stringify(args),
+    botId: "bot-1",
+    conversationId,
+    turnId: `turn-${messageId}`,
+    messageId,
+    signal: new AbortController().signal,
+  };
+}
+
+function approvalColumn(db: DatabaseSync, id: string): string | null {
+  const row = db.prepare("SELECT binding FROM approvals WHERE id = ?").get(id) as { binding: string | null } | undefined;
+  return row?.binding ?? null;
+}
+
+async function pendingId(db: DatabaseSync, turnId: string): Promise<string> {
+  const deadline = Date.now() + 5_000;
+  while (Date.now() < deadline) {
+    const row = db.prepare("SELECT id FROM approvals WHERE status = 'pending' ORDER BY expires_at DESC LIMIT 1").get() as
+      | { id: string }
+      | undefined;
+    if (row !== undefined) return row.id;
+    const turn = db.prepare("SELECT status FROM turns WHERE id = ?").get(turnId) as { status: string } | undefined;
+    if (turn !== undefined && turn.status !== "running") break;
+    await new Promise((resolve) => {
+      setTimeout(resolve, 5);
+    });
+  }
+  throw new Error("no pending approval");
 }
 
 async function settle(db: DatabaseSync, turnId: string): Promise<void> {
