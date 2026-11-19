@@ -239,6 +239,16 @@
   pointer-events: auto;
 }
 
+/* The floating actions sit in this band. Thread content, including an image
+   open button, starts below them instead of underneath. Only the chat column
+   is inset, so an open Worker pane still reaches the top of the pane. */
+.workspace[data-pane-count='1']
+  .workspace-pane[data-kind='chat']:not([data-popped-out])
+  > .workspace-pane-body
+  .conversation-main {
+  padding-top: calc(var(--space-1) + var(--size-control-sm) + var(--space-1));
+}
+
 .pane-header-button {
   width: var(--size-control-sm);
   height: var(--size-control-sm);

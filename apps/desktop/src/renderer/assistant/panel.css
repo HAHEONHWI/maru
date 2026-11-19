@@ -3616,6 +3616,7 @@ html:lang(ko)
     flex-direction: row;
     padding: var(--focus-ring-clearance);
     overflow-x: auto;
+    scroll-padding-inline: var(--space-2);
   }
 
   .modal-nav-item {
@@ -4375,16 +4376,22 @@ html:lang(ko)
   border-color: var(--danger);
 }
 
-/* Narrow windows: the right rail floats over the workspace. */
+/* Narrow windows: the right rail floats, but under the title bar and beside
+   the chat. A top of 0 would cover the title; no margin would put the
+   Workers dock under the status filters. */
 
 @media (max-width: 1100px) {
   .right-rail {
     position: absolute;
-    top: 0;
+    top: var(--size-topbar);
     right: 0;
     bottom: 0;
     z-index: var(--z-rail);
     box-shadow: var(--shadow-lg);
+  }
+
+  .assistant[data-rail='open'] .workspace {
+    margin-right: var(--right-rail-width);
   }
 }
 

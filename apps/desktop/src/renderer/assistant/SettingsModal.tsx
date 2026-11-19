@@ -1,7 +1,7 @@
 import * as Dialog from '@radix-ui/react-dialog'
 import * as RadioGroup from '@radix-ui/react-radio-group'
 import * as Tabs from '@radix-ui/react-tabs'
-import { useEffect, useState, useSyncExternalStore } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
 import type { MaruBridge } from '../../shared/bridge'
 import { isBetaBuild, isNightlyBuild } from '../../shared/updater'
 import { CleanupSettings } from '../runs/CleanupSettings'
@@ -18,6 +18,7 @@ import {
 } from './settings'
 import type { SettingsSection } from './Sidebar'
 import { usePortalContainer } from './context'
+import { revealSelectedTab } from './settingsTabStrip'
 import { ChatDefaults } from './ChatDefaults'
 import { ConnectionSettings } from './ConnectionSettings'
 import type { ConnectionApi } from '../../shared/connection'
@@ -275,6 +276,22 @@ type Props = {
 
 export function SettingsModal({ section, versions, connection, onSectionChange, onClose }: Props) {
   const container = usePortalContainer()
+  const tabsRef = useRef<HTMLDivElement>(null)
+  // The strip becomes a horizontal scroller under 760px. Selecting a tab, or
+  // shrinking the window after it was selected, must keep that tab in view.
+  useLayoutEffect(() => {
+    const list = tabsRef.current
+    if (!list) return
+    const reveal = () => revealSelectedTab(list)
+    reveal()
+    window.addEventListener('resize', reveal)
+    const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(reveal)
+    observer?.observe(list)
+    return () => {
+      window.removeEventListener('resize', reveal)
+      observer?.disconnect()
+    }
+  }, [section])
   return (
     <Dialog.Root open onOpenChange={(open) => !open && onClose()}>
       <Dialog.Portal container={container}>
@@ -288,7 +305,7 @@ export function SettingsModal({ section, versions, connection, onSectionChange, 
             >
               <div className="modal-nav">
                 <Dialog.Title className="modal-nav-title">Settings</Dialog.Title>
-                <Tabs.List className="modal-nav-list" aria-label="Settings sections">
+                <Tabs.List ref={tabsRef} className="modal-nav-list" aria-label="Settings sections">
                   {SECTIONS.map((candidate) => (
                     <Tabs.Trigger
                       key={candidate.id}
