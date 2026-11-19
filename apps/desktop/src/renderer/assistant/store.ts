@@ -6,6 +6,7 @@ import type {
 import {
   isGatewayMessageId,
   isHistoricalMaruChat,
+  isSilentAssistantText,
   mainSessionKey,
   type Agent,
   type GroupPost,
@@ -183,6 +184,8 @@ export type AssistantState = {
   localEventSeq: number
   /** In-flight Gateway mutation overlays (spec 0023). */
   optimistic: OptimisticOverlay
+  rosterOrder: string[]
+  chatActivity: Record<string, number>
 }
 
 export type LocalEvent =
@@ -255,6 +258,8 @@ export const initialState: AssistantState = {
   localEvents: [],
   localEventSeq: 0,
   optimistic: emptyOptimistic,
+  rosterOrder: [],
+  chatActivity: {},
 }
 
 function byNewest(a: Session, b: Session): number {
@@ -516,6 +521,41 @@ function appendLocalEvents(
   return { ...state, localEvents }
 }
 
+function nextRosterOrder(previous: readonly string[], agents: readonly { id: string }[]): string[] {
+  if (previous.length === 0) return agents.map((agent) => agent.id)
+  const incoming = new Set(agents.map((agent) => agent.id))
+  const kept = previous.filter((id) => incoming.has(id))
+  const seen = new Set(kept)
+  for (const agent of agents) {
+    if (seen.has(agent.id)) continue
+    kept.push(agent.id)
+    seen.add(agent.id)
+  }
+  return kept
+}
+
+function isSidebarChat(message: Message): boolean {
+  if (message.display === false) return false
+  if (message.provenance?.kind === 'internal_system') return false
+  if (message.role === 'user') return true
+  if (message.role !== 'assistant') return false
+  if (message.attachments.length > 0) return true
+  return !isSilentAssistantText(message.text)
+}
+
+function noteChatActivity(
+  state: AssistantState,
+  sessionKey: string,
+  message: Message,
+): AssistantState {
+  const agentId = agentIdFromKey(sessionKey)
+  if (!agentId || sessionKey !== mainSessionKey(agentId) || !isSidebarChat(message)) return state
+  const activity = state.chatActivity ?? {}
+  const previous = activity[agentId] ?? 0
+  if (message.timestamp <= previous) return state
+  return { ...state, chatActivity: { ...activity, [agentId]: message.timestamp } }
+}
+
 function withRoutineDiffs(state: AssistantState, nextIndex: AssistantIndex): AssistantState {
   // Skip the first cron.list snapshot so reconnect does not spam "Routine created".
   if (state.index.routines.length === 0) {
@@ -621,7 +661,8 @@ export function applyPush(state: AssistantState, event: StoreEvent): AssistantSt
   switch (event.type) {
     case 'index': {
       const optimistic = reconcileOverlay(state.optimistic, event.index)
-      const next = withRoutineDiffs({ ...state, optimistic }, event.index)
+      const rosterOrder = nextRosterOrder(state.rosterOrder ?? [], event.index.agents)
+      const next = withRoutineDiffs({ ...state, optimistic, rosterOrder }, event.index)
       const projected = projectIndex(event.index, optimistic)
       const agentId = viewAgentId(next.view)
       const stale =
@@ -643,27 +684,28 @@ export function applyPush(state: AssistantState, event: StoreEvent): AssistantSt
     case 'subagent':
       return applySubagent(state, event.subagent)
     case 'message': {
-      const transcript = state.transcripts[event.sessionKey]
+      const noted = noteChatActivity(state, event.sessionKey, event.message)
+      const transcript = noted.transcripts[event.sessionKey]
       const transcripts =
         transcript?.status === 'ready'
           ? {
-              ...state.transcripts,
+              ...noted.transcripts,
               [event.sessionKey]: {
                 status: 'ready' as const,
                 messages: upsertMessages(transcript.messages, [event.message]),
               },
             }
-          : state.transcripts
+          : noted.transcripts
       return {
-        ...withLiveRows(state, event.sessionKey, [event.message]),
+        ...withLiveRows(noted, event.sessionKey, [event.message]),
         transcripts,
-        outbox: reconcileOutbox(state.outbox, event.sessionKey, [event.message], {
+        outbox: reconcileOutbox(noted.outbox, event.sessionKey, [event.message], {
           crossSession: transcript?.status === 'ready',
         }),
         streaming:
           event.message.role === 'assistant'
-            ? omit(state.streaming, event.sessionKey)
-            : state.streaming,
+            ? omit(noted.streaming, event.sessionKey)
+            : noted.streaming,
       }
     }
     case 'backfill': {
@@ -917,6 +959,10 @@ function unreadShown(state: AssistantState, sessions: readonly Session[]): numbe
 
 export function selectAgents(state: AssistantState): Agent[] {
   const index = selectIndex(state)
+  const activity = state.chatActivity ?? {}
+  const order = state.rosterOrder ?? []
+  const rank = new Map(order.map((id, index) => [id, index]))
+  const placed = (id: string) => rank.get(id) ?? (order.length === 0 ? 0 : order.length)
   const agents = index.agents.map((agent) => ({
     ...agent,
     unread: unreadShown(
@@ -926,7 +972,13 @@ export function selectAgents(state: AssistantState): Agent[] {
       ),
     ),
   }))
-  return agents.sort((a, b) => Number(b.isDefault) - Number(a.isDefault))
+  return agents.sort((a, b) => {
+    const byActivity = (activity[b.id] ?? 0) - (activity[a.id] ?? 0)
+    if (byActivity !== 0) return byActivity
+    const byDefault = Number(b.isDefault) - Number(a.isDefault)
+    if (byDefault !== 0) return byDefault
+    return placed(a.id) - placed(b.id)
+  })
 }
 
 export function selectAgentPending(state: AssistantState, agentId: string): boolean {

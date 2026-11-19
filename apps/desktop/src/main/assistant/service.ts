@@ -297,12 +297,10 @@ function sameAgentRoster(
   next: readonly AgentProfile[],
 ): boolean {
   if (current.size !== next.length) return false
-  let index = 0
-  for (const profile of current.values()) {
-    const agent = next[index++]
+  for (const agent of next) {
+    const profile = current.get(agent.id)
     if (
-      !agent ||
-      agent.id !== profile.id ||
+      !profile ||
       agent.name !== profile.name ||
       agent.emoji !== profile.emoji ||
       agent.title !== profile.title ||

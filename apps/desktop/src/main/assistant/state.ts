@@ -160,11 +160,28 @@ function scopedToAgents<T extends { agentId: string }>(
   return new Map([...records].filter(([, record]) => ids.has(record.agentId)))
 }
 
+function keepAgentOrder(
+  current: ReadonlyMap<string, AgentProfile>,
+  agents: readonly AgentProfile[],
+): AgentProfile[] {
+  const incoming = new Map(agents.map((agent) => [agent.id, agent]))
+  const ordered: AgentProfile[] = []
+  for (const id of current.keys()) {
+    const next = incoming.get(id)
+    if (next) ordered.push(next)
+  }
+  for (const agent of agents) {
+    if (!current.has(agent.id)) ordered.push(agent)
+  }
+  return ordered
+}
+
 function applyAgents(state: AssistantState, agents: readonly AgentProfile[]): AssistantState {
-  const ids = new Set(agents.map((agent) => agent.id))
+  const ordered = keepAgentOrder(state.agents, agents)
+  const ids = new Set(ordered.map((agent) => agent.id))
   return {
     ...state,
-    agents: new Map(agents.map((agent) => [agent.id, agent])),
+    agents: new Map(ordered.map((agent) => [agent.id, agent])),
     sessions: scopedToAgents(state.sessions, ids),
     children: scopedToAgents(state.children, ids),
   }
