@@ -1,0 +1,71 @@
+import type { ModelTool } from "../providers/index.js";
+
+const objectSchema = {
+  type: "object",
+  additionalProperties: false,
+} as const;
+
+/** Tools the model can call before the last step of a turn. */
+export const MODEL_TOOLS: readonly ModelTool[] = [
+  {
+    name: "read",
+    description: "Read a text file, or list a directory.",
+    parameters: {
+      ...objectSchema,
+      properties: {
+        path: { type: "string", description: "File or directory path." },
+        offset: { type: "number", description: "Lines to skip. The default is 0." },
+        limit: { type: "number", description: "Maximum lines. The default is 2000." },
+      },
+      required: ["path"],
+    },
+  },
+  {
+    name: "write",
+    description: "Write a text file.",
+    parameters: {
+      ...objectSchema,
+      properties: {
+        path: { type: "string", description: "File path." },
+        content: { type: "string", description: "UTF-8 text to write." },
+      },
+      required: ["path", "content"],
+    },
+  },
+  {
+    name: "edit",
+    description: "Replace one exact match in a text file.",
+    parameters: {
+      ...objectSchema,
+      properties: {
+        path: { type: "string", description: "File path." },
+        old: { type: "string", description: "Exact text to replace. It must match once." },
+        new: { type: "string", description: "Replacement text." },
+      },
+      required: ["path", "old", "new"],
+    },
+  },
+  {
+    name: "search",
+    description: "Find a literal string in a file or directory.",
+    parameters: {
+      ...objectSchema,
+      properties: {
+        query: { type: "string", description: "Literal text. Not a regular expression." },
+        path: { type: "string", description: "File or directory. The default is the working folder." },
+      },
+      required: ["query"],
+    },
+  },
+  {
+    name: "shell",
+    description: "Run a shell command in the working folder.",
+    parameters: {
+      ...objectSchema,
+      properties: {
+        command: { type: "string", description: "Command passed to /bin/sh." },
+      },
+      required: ["command"],
+    },
+  },
+];

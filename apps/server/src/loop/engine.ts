@@ -28,18 +28,19 @@ import {
   type ToolCall,
 } from "../providers/index.js";
 import type { SecretStore } from "../secrets/store.js";
+import { MODEL_TOOLS } from "../tools/catalog.js";
+import { redactStoredText } from "../tools/redact.js";
 import { contextFor } from "./context.js";
+
+export { MODEL_TOOLS };
 
 /** Model calls in one turn. The last call is sent with no tools (spec 0027 §2.2). */
 export const STEP_LIMIT = 20;
 
-/** Tools offered before the last step. Task 1.4 replaces this list. */
-export const MODEL_TOOLS: readonly ModelTool[] = [];
-
 /**
- * One stored tool call. Task 1.4 replaces {@link executeTool}. The step row
- * is inserted with status `running` and no `result` before this runs. A step
- * that already has `result` is never passed here.
+ * One stored tool call. The step row is inserted with status `running` and no
+ * `result` before {@link executeTool} runs. A step that already has `result`
+ * is never passed here.
  */
 export interface StoredToolCall {
   readonly id: string;
@@ -50,7 +51,7 @@ export interface StoredToolCall {
   readonly conversationId: string;
   readonly turnId: string;
   readonly messageId: string;
-  /** Aborted by `conversation.stop`. Task 1.4 stops the tool when this fires. */
+  /** Aborted by `conversation.stop`. The runner stops the tool when this fires. */
   readonly signal: AbortSignal;
 }
 
@@ -63,8 +64,8 @@ export interface ToolOutcome {
 
 /**
  * Run one tool call. The default records a stored failure and does not run
- * anything, so a restart cannot run the call later. Task 1.4 installs the
- * real tools with {@link setToolRunner}.
+ * anything, so a restart cannot run the call later. {@link setToolRunner}
+ * installs the real tools.
  */
 export function unavailableTool(call: StoredToolCall): Promise<ToolOutcome> {
   return Promise.resolve({
@@ -80,9 +81,13 @@ export function executeTool(call: StoredToolCall): Promise<ToolOutcome> {
   return toolRunner(call);
 }
 
-/** Task 1.4 replaces the default. Pass {@link unavailableTool} to restore it. */
-export function setToolRunner(next: (call: StoredToolCall) => Promise<ToolOutcome>): void {
+/** Replace the process runner. Pass {@link unavailableTool} to restore the default. Returns the previous runner. */
+export function setToolRunner(
+  next: (call: StoredToolCall) => Promise<ToolOutcome>,
+): (call: StoredToolCall) => Promise<ToolOutcome> {
+  const previous = toolRunner;
   toolRunner = next;
+  return previous;
 }
 
 export type ProviderSource = (
@@ -431,8 +436,8 @@ async function runTools(
     const next: StepData = {
       ...step.data,
       status: outcome.status,
-      summary: clipText(outcome.summary),
-      result: clipText(outcome.text),
+      summary: clipText(redactStoredText(outcome.summary)),
+      result: clipText(redactStoredText(outcome.text)),
     };
     withTransaction(host.db, () => {
       updateStep(host.db, step.id, next);
