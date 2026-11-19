@@ -76,33 +76,33 @@ test("every state has a unique id and a known scenario", () => {
   assert.deepEqual(newTeam?.enter, ["click", "button[aria-label='New team']"]);
 });
 
-test("group-live waits for the group typing row instead of data-streaming", async () => {
+test("group-live waits for the group activity row instead of data-streaming", async () => {
   assert.doesNotMatch(enterState.toString(), /data-streaming/);
   let clicked = false;
-  let typingReady = false;
+  let activityReady = false;
   const button = {
     getAttribute: (name) => (name === "aria-label" ? "Desk, 2 bots" : null),
     click: () => {
       clicked = true;
       setTimeout(() => {
-        typingReady = true;
+        activityReady = true;
       }, 25);
     },
   };
-  const typingRow = {
+  const activityRow = {
     getAttribute: (name) =>
-      name === "aria-label" ? "Chief of Staff is typing" : null,
-    textContent: "Chief of Staff is typing",
+      name === "aria-label" ? "Chief of Staff: Search shared notes" : null,
+    textContent: "Search shared notes",
   };
   const thread = {
     get textContent() {
-      return typingReady
-        ? "What did we decide about the shared notes? Chief of Staff is typing"
+      return activityReady
+        ? "What did we decide about the shared notes? Search shared notes"
         : "What did we decide about the shared notes?";
     },
     querySelectorAll: (selector) =>
-      selector === ".typing-row[role='status']" && typingReady
-        ? [typingRow]
+      selector === ".typing-row button.typing-row-toggle" && activityReady
+        ? [activityRow]
         : [],
   };
   const previousDocument = globalThis.document;
@@ -114,7 +114,7 @@ test("group-live waits for the group typing row instead of data-streaming", asyn
   try {
     assert.equal(await enterState("group-live"), true);
     assert.equal(clicked, true);
-    assert.equal(typingReady, true);
+    assert.equal(activityReady, true);
   } finally {
     if (previousDocument === undefined) delete globalThis.document;
     else globalThis.document = previousDocument;
