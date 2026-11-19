@@ -8,6 +8,7 @@ import { readProtocolMessage, readProtocolTurn } from "../conversations/messages
 import { readReaction } from "../conversations/reactions.js";
 import { newestSeq, type StoredEvent } from "../db/database.js";
 import { readApproval } from "../approvals/store.js";
+import { readRoutine } from "../routines/routines.js";
 import { readDevice } from "../devices/devices.js";
 import { readPresented } from "../models/store.js";
 import { readSettings } from "../settings/settings.js";
@@ -133,6 +134,11 @@ export function renderEvent(db: DatabaseSync, event: StoredEvent): EventFrame | 
     }
     case "settings":
       return { event: "settings", seq: event.seq, data: readSettings(db) };
+    case "routine": {
+      const routine = readRoutine(db, ref);
+      const data = routine === null ? { change: "delete" as const, id: ref } : { change: "upsert" as const, routine };
+      return { event: "routine", seq: event.seq, data };
+    }
     case "notice": {
       const message = readProtocolMessage(db, ref);
       if (message === null) return null;

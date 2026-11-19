@@ -15,6 +15,7 @@ import {
   modelList,
   NOTICE_KINDS,
   pluginRecord,
+  routine,
   seq,
   settings,
   slug,
@@ -69,6 +70,10 @@ export const EVENTS = {
   plugin: tagged("change", {
     upsert: object({ plugin: pluginRecord }),
     delete: object({ id: slug }),
+  }),
+  routine: tagged("change", {
+    upsert: object({ routine }),
+    delete: object({ id }),
   }),
 } as const satisfies Record<string, Schema<unknown>>;
 

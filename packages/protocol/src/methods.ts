@@ -30,6 +30,8 @@ import {
   message,
   modelList,
   permissionMode,
+  routine,
+  schedule,
   pluginRecord,
   pluginSkipped,
   seq,
@@ -165,6 +167,23 @@ export const METHODS = {
   },
   "message.react": {
     params: object({ message: id, emoji, key }, { remove: boolean }),
+    result: empty,
+  },
+
+  "routine.list": {
+    params: object({}, { bot: id }),
+    result: object({ routines: array(routine) }),
+  },
+  "routine.create": {
+    params: object({ id, bot: id, name: label, prompt: text, schedule }, { enabled: boolean }),
+    result: routine,
+  },
+  "routine.update": {
+    params: object({ id, key }, { name: label, prompt: text, enabled: boolean, schedule }),
+    result: routine,
+  },
+  "routine.delete": {
+    params: object({ id, key }),
     result: empty,
   },
 
