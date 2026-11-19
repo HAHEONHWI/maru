@@ -10,6 +10,7 @@ import {
   abandonLaunch,
   launch,
   launchScript,
+  listTerminals,
   openTerminalScript,
   parseLaunch,
   parseLaunchWindow,
@@ -340,6 +341,36 @@ describe('terminal script', () => {
     ])
   })
 
+  it('turns rename off and stores the id on the new window', () => {
+    const id = parseRunId('term-abc-123') as RunId
+    const script = openTerminalScript(id, '~/code/app')
+    expect(script).toContain('automatic-rename off')
+    expect(script).toContain('allow-rename off')
+    expect(script).toContain(`@maru-id ${id}`)
+  })
+
+  it('still opens when tmux rejects the rename lock', async () => {
+    await fakeBin(
+      'tmux',
+      `for a in "$@"; do printf '%s\\n' "$a"; done >> "$HOME/tmux.log"; printf -- '--\\n' >> "$HOME/tmux.log"
+[ "$1" = has-session ] && exit 1
+[ "$1" = set-option ] && exit 1
+exit 0`,
+    )
+    const id = parseRunId('term-abc-123') as RunId
+    const result = await exec('sh -s', openTerminalScript(id, '~/code/app'))
+    expect(result.ok && parseOpenTerminal(result.stdout)).toEqual({
+      ok: true,
+      cwd: join(home, 'code', 'app'),
+    })
+    const locks = (await tmuxCalls()).filter((call) => call[0] === 'set-option')
+    expect(locks.map((call) => call.slice(-2))).toEqual([
+      ['automatic-rename', 'off'],
+      ['allow-rename', 'off'],
+      ['@maru-id', id],
+    ])
+  })
+
   it('checks the folder before tmux, so a plain shell never starts in a missing folder', async () => {
     await rm(join(bin, 'tmux'))
     const bare = createLocalExec({ PATH: bin, HOME: home })
@@ -359,6 +390,48 @@ describe('terminal script', () => {
       expect(result.ok && parseOpenTerminal(result.stdout)).toEqual({ ok: false, missing: 'tmux' })
     },
   )
+})
+
+describe('listTerminals', () => {
+  it('keeps a renamed window by @maru-id and a term- name that has none', async () => {
+    const renamed = 'term-mwmz97bn-74eecd'
+    const legacy = 'term-old-1'
+    const source = {
+      location: { id: LOCAL_LOCATION, kind: 'local' as const, label: 'This computer' },
+      tmux: async (args: readonly string[]) => {
+        const format = args[args.indexOf('-F') + 1] ?? ''
+        if (!format.includes('@maru-id')) return { ok: true as const, stdout: 'zsh\t/home/work\n' }
+        return {
+          ok: true as const,
+          stdout: [
+            `${renamed}\tzsh\t/home/work`,
+            `\t${legacy}\t/home/legacy`,
+            '\tnotes\t/tmp',
+            '',
+          ].join('\n'),
+        }
+      },
+      exec: async () => ({ ok: true as const, stdout: '' }),
+      list: async () => ({ records: [], problem: null }),
+      find: async () => null,
+      readLog: async () => '',
+      markStopped: async () => {},
+      markReported: async () => true,
+      ptyCommand: () => ['tmux', []] as [string, string[]],
+      plainShell: () => ({ file: '/bin/sh', args: ['-l'] }),
+      closeWindowAfterStop: true,
+    } satisfies RunsSource
+
+    const listed = await listTerminals(source)
+    expect(listed.map((terminal) => terminal.key)).toEqual([
+      `term/${LOCAL_LOCATION}/${renamed}`,
+      `term/${LOCAL_LOCATION}/${legacy}`,
+    ])
+    expect(listed.find((terminal) => terminal.key.endsWith(renamed))).toMatchObject({
+      cwd: '/home/work',
+      name: 'work',
+    })
+  })
 })
 
 describe('run keys', () => {

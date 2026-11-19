@@ -310,4 +310,28 @@ echo 'Said hello.' > "$dir/result.md"
     await vi.waitFor(() => expect(sink.output).toContain('maru-42'), { timeout: 5000 })
     attachments.dispose()
   })
+
+  it('lists a terminal after tmux renames the window to zsh', async () => {
+    const local = createLocalSource(
+      { session: runsSession, root: join(home, 'runs') },
+      { tmux, exec: createLocalExec(process.env) },
+    )
+    const id = newTerminalId()
+    const opened = await local.exec('sh -s', openTerminalScript(id, join(home, 'work')))
+    expect(opened.ok && parseOpenTerminal(opened.stdout)).toMatchObject({ ok: true })
+    const wid = await run(
+      'display-message',
+      '-p',
+      '-t',
+      `=${TERMINAL_SESSION}:=${id}`,
+      '#{window_id}',
+    )
+    try {
+      await run('rename-window', '-t', wid, 'zsh')
+      const found = (await listTerminals(local)).find((terminal) => terminal.key.endsWith(id))
+      expect(found).toMatchObject({ persistent: true, cwd: join(home, 'work') })
+    } finally {
+      await tmux(['kill-window', '-t', wid])
+    }
+  })
 })
