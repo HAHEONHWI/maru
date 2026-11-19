@@ -160,7 +160,7 @@ describe("deleteBot", () => {
     expect(events()).toBe(before);
     let removed: unknown;
     try {
-      deleteBot(again, "bot-a", NOW, "k-other");
+      deleteBot(again, "bot-a", NOW, "k-del");
     } catch (error) {
       removed = error;
     }
