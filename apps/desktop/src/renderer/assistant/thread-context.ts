@@ -1,7 +1,10 @@
 import { createContext } from 'react'
 import type { Message } from '../../shared/assistant'
+import type { GroupMemberName } from '../../shared/groupRouting'
 import type { MessageTargets } from './messages'
 import type { SessionReactions } from './reactions'
+
+export const EMPTY_MENTION_MEMBERS: readonly GroupMemberName[] = []
 
 /** What a conversation lets its messages do. Threads without it (subagents) only copy. */
 export type MessageActions = {
@@ -21,6 +24,8 @@ export type MessageActions = {
 /** Thread-level services every message uses. */
 export type ThreadServices = {
   actions: MessageActions | null
+  /** Group chats: member bots whose `@mentions` render as highlighted chips. Empty in 1:1 chats. */
+  mentionMembers: readonly GroupMemberName[]
   /** Ids of the messages in the thread, to know whether a quoted one can be shown. */
   has(messageId: string): boolean
   jumpTo(messageId: string): void
@@ -29,6 +34,7 @@ export type ThreadServices = {
 
 export const ThreadContext = createContext<ThreadServices>({
   actions: null,
+  mentionMembers: EMPTY_MENTION_MEMBERS,
   has: () => false,
   jumpTo: () => undefined,
   announce: () => undefined,

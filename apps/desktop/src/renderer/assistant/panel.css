@@ -1478,6 +1478,23 @@ html:lang(ko)
   white-space: pre-wrap;
 }
 
+.mention-chip {
+  display: inline;
+  padding: 0 var(--space-1);
+  border-radius: var(--radius-xs);
+  background: var(--accent-soft);
+  box-shadow: inset 0 0 0 var(--hairline) var(--accent-line);
+  color: var(--text);
+  font-weight: var(--weight-medium);
+  box-decoration-break: clone;
+}
+
+@media (forced-colors: active) {
+  .mention-chip {
+    border: var(--hairline) solid Highlight;
+  }
+}
+
 .message-actions {
   display: flex;
   align-items: center;
@@ -2544,6 +2561,7 @@ html:lang(ko)
 }
 
 .composer-bar {
+  position: relative;
   display: flex;
   flex-direction: column;
   gap: var(--space-1);
@@ -2554,6 +2572,54 @@ html:lang(ko)
   transition:
     background-color var(--duration) var(--easing),
     box-shadow var(--duration) var(--easing);
+}
+
+.mention-picker {
+  position: absolute;
+  left: 0;
+  bottom: calc(100% + var(--space-1-5));
+  z-index: var(--z-menu);
+  width: min(var(--menu-width), 100%);
+  max-height: min(var(--menu-max-height), 45vh);
+  padding: var(--space-1);
+  overflow-y: auto;
+  border-radius: var(--radius-lg);
+  background: var(--surface-dropdown);
+  box-shadow: var(--shadow-md);
+}
+
+.mention-option {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  width: 100%;
+  padding: var(--space-1-5) var(--space-2);
+  border-radius: var(--radius-md);
+  color: var(--text);
+  font-size: var(--text-md);
+  line-height: var(--leading-tight);
+  cursor: pointer;
+}
+
+.mention-option[aria-selected='true'],
+.mention-option[data-highlighted] {
+  background: var(--selected);
+}
+
+.mention-option-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  font-weight: var(--weight-medium);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.mention-option-id {
+  flex-shrink: 0;
+  color: var(--text-muted);
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
 }
 
 .composer-bar:focus-within {

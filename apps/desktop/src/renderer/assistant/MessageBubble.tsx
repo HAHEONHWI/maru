@@ -17,6 +17,7 @@ import { formatFullDate, MESSAGE_SHORTCUTS, ThreadContext } from './thread-conte
 import { useAssistantSelector, usePortalContainer } from './context'
 import type { AssistantState } from './store'
 import { Icon } from './icons'
+import { MentionText } from './MentionText'
 import { excerpt, markdownToPlain, reactionName, REACTIONS } from './messages'
 import type { ReactionView } from './reactions'
 import { formatTime, type Delivery } from './timeline'
@@ -180,7 +181,7 @@ export const Bubble = memo(function Bubble({
   speakerAgentId?: string
 }) {
   const thread = useContext(ThreadContext)
-  const { actions } = thread
+  const { actions, mentionMembers } = thread
   const agents = useAssistantSelector(selectIndexAgents)
   const container = usePortalContainer()
   const role = message.role === 'user' ? 'user' : 'assistant'
@@ -391,10 +392,19 @@ export const Bubble = memo(function Bubble({
         <div className="bubble">
           {hasText &&
             (role === 'user' ? (
-              <p className="plain-text">{message.text}</p>
+              <p className="plain-text">
+                {mentionMembers.length > 0 ? (
+                  <MentionText text={message.text} members={mentionMembers} />
+                ) : (
+                  message.text
+                )}
+              </p>
             ) : (
               <Suspense fallback={<p className="plain-text">{message.text}</p>}>
-                <Markdown text={message.text} />
+                <Markdown
+                  text={message.text}
+                  mentionMembers={mentionMembers.length > 0 ? mentionMembers : undefined}
+                />
               </Suspense>
             ))}
           {files.length > 0 && <AttachmentList attachments={files} label="Attachments" />}

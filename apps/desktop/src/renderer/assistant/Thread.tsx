@@ -13,12 +13,18 @@ import {
 } from 'react'
 import { flushSync } from 'react-dom'
 import type { Run, RunFailure } from '../../shared/assistant'
+import type { GroupMemberName } from '../../shared/groupRouting'
 import { BriefingCard } from './BriefingCard'
 import type { BriefingFeedItem } from './briefingFeed'
 import { Icon } from './icons'
 import { Bubble } from './MessageBubble'
 import { SystemEvent } from './SystemEvent'
-import { ThreadContext, type MessageActions, type ThreadServices } from './thread-context'
+import {
+  EMPTY_MENTION_MEMBERS,
+  ThreadContext,
+  type MessageActions,
+  type ThreadServices,
+} from './thread-context'
 import type { TimelineItem } from './timeline'
 import {
   isNearBottom,
@@ -41,6 +47,7 @@ const Markdown = lazy(() => import('./Markdown').then((mod) => ({ default: mod.M
 const initialStick: StickState = { following: true, hasNew: false, unseen: [] }
 
 function StreamingRun({ run }: { run: Run }) {
+  const { mentionMembers } = useContext(ThreadContext)
   return (
     <div className="message" data-role="assistant">
       <p className="run-progress">
@@ -50,7 +57,10 @@ function StreamingRun({ run }: { run: Run }) {
       {run.draft && (
         <div className="bubble" data-streaming="true">
           <Suspense fallback={<p className="plain-text">{run.draft}</p>}>
-            <Markdown text={run.draft} />
+            <Markdown
+              text={run.draft}
+              mentionMembers={mentionMembers.length > 0 ? mentionMembers : undefined}
+            />
           </Suspense>
         </div>
       )}
@@ -247,6 +257,7 @@ export function Thread({
   items: latestItems,
   label,
   actions = null,
+  mentionMembers = EMPTY_MENTION_MEMBERS,
   onFollowingChange,
   older = 'hidden',
   onLoadOlder,
@@ -254,6 +265,8 @@ export function Thread({
   items: ThreadItem[]
   label: string
   actions?: MessageActions | null
+  /** Group chats: member bots whose `@mentions` render as highlighted chips. */
+  mentionMembers?: readonly GroupMemberName[]
   /** Called with whether the view follows the bottom, on mount and whenever that changes. */
   onFollowingChange?(following: boolean): void
   /**
@@ -352,6 +365,7 @@ export function Thread({
     const known = new Set(ids)
     return {
       actions,
+      mentionMembers,
       has: (id) => known.has(id),
       announce: setAnnouncement,
       jumpTo(id) {
@@ -373,7 +387,7 @@ export function Thread({
         window.setTimeout(() => delete element.dataset.flash, FLASH_MS)
       },
     }
-  }, [actions, ids, mountAll])
+  }, [actions, mentionMembers, ids, mountAll])
 
   /** Up and Down move between messages, Home and End jump to the first and last. */
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
