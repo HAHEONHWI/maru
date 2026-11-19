@@ -4,7 +4,6 @@ import { connect } from "node:net";
 import type { DatabaseSync } from "node:sqlite";
 import type { Duplex } from "node:stream";
 import { PROTOCOL_VERSION } from "@chaeyn/maru-protocol";
-import type { WebSocketServer } from "ws";
 import { migrate, openDatabase } from "../db/database.js";
 import { SCHEMA_VERSION } from "../db/schema.js";
 import { PairingCodes } from "../devices/pairing.js";
@@ -27,7 +26,13 @@ import {
   type DataPaths,
 } from "./paths.js";
 import type { DaemonStatus } from "./status.js";
-import { attachWebSocket } from "./websocket.js";
+import { attachWebSocket, type WebSocketHub } from "./websocket.js";
+
+/**
+ * How long `maru serve` waits for shutdown before it exits anyway.
+ * `systemctl stop` and `launchctl bootout` have to be able to restart the daemon.
+ */
+export const STOP_DEADLINE_MS = 5_000;
 
 export interface ServeOptions {
   /** Data directory. `MARU_HOME` is resolved by the CLI before this is called. */
@@ -54,6 +59,12 @@ export interface ServeOptions {
   readonly env?: NodeJS.ProcessEnv;
   /** Provider HTTP calls. Tests pass a fake. The default is the global fetch. */
   readonly fetch?: FetchLike;
+  /**
+   * When true, exit the process if shutdown is still running after
+   * {@link STOP_DEADLINE_MS}, or if a handle is still keeping the loop alive.
+   * The `maru` binary sets this. In-process tests leave it unset.
+   */
+  readonly exitProcess?: boolean;
 }
 
 export interface RunningDaemon extends DaemonStatus {
@@ -69,7 +80,7 @@ interface Started {
   readonly db: DatabaseSync;
   readonly tcp: HttpServer;
   readonly unix: HttpServer;
-  readonly sockets: WebSocketServer;
+  readonly sockets: WebSocketHub;
   readonly state: DaemonStatus;
 }
 
@@ -95,8 +106,9 @@ export async function startDaemon(options: ServeOptions): Promise<RunningDaemon>
   const close = async (): Promise<void> => {
     if (closed) return;
     closed = true;
+    armExitDeadline(options.exitProcess);
     started.logger.write("info", "stopping");
-    await closeQuietly(() => closeWebSocket(started.sockets));
+    await closeQuietly(() => started.sockets.close());
     await closeQuietly(() => closeServer(started.tcp));
     await closeQuietly(() => closeServer(started.unix));
     await closeQuietly(() => unlinkIfPresent(paths.socketPath));
@@ -165,7 +177,7 @@ async function openListeners(options: ServeOptions, paths: DataPaths, host: stri
   }));
   ignoreClientErrors(tcp);
   ignoreClientErrors(unix);
-  let sockets: WebSocketServer | undefined;
+  let sockets: WebSocketHub | undefined;
   try {
     migrate(db);
     sockets = attachWebSocket(tcp, logger, services, options.pingIntervalMs);
@@ -182,7 +194,7 @@ async function openListeners(options: ServeOptions, paths: DataPaths, host: stri
     return { paths, host, logger, secrets, db, tcp, unix, sockets, state: snapshot(state) };
   } catch (error) {
     const attached = sockets;
-    if (attached !== undefined) await closeQuietly(() => closeWebSocket(attached));
+    if (attached !== undefined) await closeQuietly(() => attached.close());
     await closeQuietly(() => closeServer(tcp));
     await closeQuietly(() => closeServer(unix));
     await closeQuietly(() => unlinkIfPresent(paths.socketPath));
@@ -347,15 +359,6 @@ function closeServer(server: HttpServer): Promise<void> {
   });
 }
 
-function closeWebSocket(sockets: WebSocketServer): Promise<void> {
-  return new Promise((resolve, reject) => {
-    sockets.close((error) => {
-      if (error) reject(error);
-      else resolve();
-    });
-  });
-}
-
 async function unlinkIfPresent(socketPath: string): Promise<void> {
   try {
     await unlink(socketPath);
@@ -375,4 +378,16 @@ async function closeQuietly(step: () => Promise<void>): Promise<void> {
 
 function writeStderr(line: string): void {
   process.stderr.write(line);
+}
+
+/**
+ * The timer is unref'd, so a finished shutdown does not wait for it.
+ * It still fires when some other handle is keeping the loop alive.
+ */
+function armExitDeadline(exitProcess: boolean | undefined): void {
+  if (exitProcess !== true) return;
+  const timer = setTimeout(() => {
+    process.exit(0);
+  }, STOP_DEADLINE_MS);
+  timer.unref();
 }

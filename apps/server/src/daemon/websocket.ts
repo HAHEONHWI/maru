@@ -11,17 +11,41 @@ const MAX_FRAME_BYTES = 1_000_000;
 /** Spec §2.10: keeps the tunnel from closing an idle connection. */
 export const PING_INTERVAL_MS = 25_000;
 
+/** Close code 1001. The daemon is stopping; the client reconnects. */
+export const CLOSE_GOING_AWAY = 1001;
+
+/**
+ * How long shutdown waits for a client to finish the close handshake.
+ * `ws` would otherwise keep the socket for 30 seconds, which is longer
+ * than the process deadline in `serve`.
+ */
+const CLOSE_HANDSHAKE_MS = 1_000;
+
+/** The loopback WebSocket server. `close` is what `maru serve` runs on stop. */
+export interface WebSocketHub {
+  /**
+   * Stop the ping timer and close every connection with
+   * {@link CLOSE_GOING_AWAY}. A client that does not answer is destroyed
+   * so the HTTP server can finish closing.
+   */
+  close(): Promise<void>;
+}
+
 /**
  * Accept the client protocol's text frames on the loopback HTTP server.
  * Each connection is a {@link Session}. A ping goes out every
  * `pingIntervalMs`; a connection that did not answer the last one is closed.
+ *
+ * `WebSocketServer.close()` on an external HTTP server does not close
+ * clients, and it does not emit `close` until they leave. {@link WebSocketHub.close}
+ * closes them first, or a connected desktop holds the daemon open.
  */
 export function attachWebSocket(
   server: HttpServer,
   logger: Logger,
   services: Services,
   pingIntervalMs: number = PING_INTERVAL_MS,
-): WebSocketServer {
+): WebSocketHub {
   const sockets = new WebSocketServer({
     server,
     maxPayload: MAX_FRAME_BYTES,
@@ -45,6 +69,25 @@ export function attachWebSocket(
   sockets.on("error", (error: Error) => {
     logger.write("error", "websocket", { message: error.message });
   });
+  let closing: Promise<void> | undefined;
+  const close = (): Promise<void> => {
+    if (closing !== undefined) return closing;
+    clearInterval(pinger);
+    for (const socket of [...sockets.clients]) {
+      socket.close(CLOSE_GOING_AWAY, "going away");
+    }
+    closing = new Promise((resolve, reject) => {
+      const timer = setTimeout(() => {
+        for (const socket of [...sockets.clients]) socket.terminate();
+      }, CLOSE_HANDSHAKE_MS);
+      sockets.close((error) => {
+        clearTimeout(timer);
+        if (error) reject(error);
+        else resolve();
+      });
+    });
+    return closing;
+  };
   sockets.on("connection", (socket) => {
     socket.on("pong", () => {
       unanswered.delete(socket);
@@ -72,7 +115,7 @@ export function attachWebSocket(
       }
     });
   });
-  return sockets;
+  return { close };
 }
 
 function answer(socket: WebSocket, session: Session, data: RawData, isBinary: boolean, logger: Logger): void {
