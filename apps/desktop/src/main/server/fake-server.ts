@@ -212,7 +212,12 @@ export class FakeMaruServer {
     this.#store({ event: 'message', seq: 0, data: stored })
     const conversation = this.#conversations.get(row.conversation)
     if (conversation && stored.kind !== 'step') {
-      const preview = stored.text.split('\n')[0]?.slice(0, 200) ?? ''
+      const line =
+        stored.text
+          .split('\n')
+          .find((part) => part.trim().length > 0)
+          ?.trim() ?? ''
+      const preview = line.length <= 200 ? line : `${line.slice(0, 199)}…`
       const next = { ...conversation, lastAt: stored.createdAt, preview }
       this.#conversations.set(next.id, next)
       this.#store({ event: 'conversation', seq: 0, data: next })
