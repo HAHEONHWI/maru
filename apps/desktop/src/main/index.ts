@@ -50,6 +50,8 @@ import {
   openGatewayBridge,
 } from './connection/gateway'
 import { registerConnectionIpc } from './connection/ipc'
+import { createServerAccountsService, maruServerAccountSource } from './server/accounts'
+import { registerSubscriptionsIpc } from './server/accounts-ipc'
 import { createMaruServerService } from './server/service'
 import { probeGatewayWithScopeFallback } from './connection/probe'
 import { diagnosticsReport } from './diagnostics'
@@ -430,6 +432,20 @@ async function runApp(): Promise<void> {
   })
   powerMonitor.on('resume', () => maruServer.wake())
   app.on('will-quit', () => maruServer.stop())
+  const serverAccounts = createServerAccountsService({
+    sources: [maruServerAccountSource(maruServer)],
+    platform: process.platform,
+    log: (message) => log.warn('maru-server', message),
+  })
+  const stopSubscriptionsIpc = registerSubscriptionsIpc({
+    ipc: ipcMain,
+    service: serverAccounts,
+    getWindow: () => mainWindow,
+  })
+  app.on('will-quit', () => {
+    stopSubscriptionsIpc()
+    serverAccounts.stop()
+  })
   const stopConnectionIpc = registerConnectionIpc({
     ipc: ipcMain,
     connection,

@@ -16,6 +16,7 @@ import {
   NOTICE_KINDS,
   pluginRecord,
   routine,
+  routineRun,
   seq,
   worker as workerRecord,
   settings,
@@ -76,6 +77,7 @@ export const EVENTS = {
     upsert: object({ routine }),
     delete: object({ id }),
   }),
+  "routine.run": routineRun,
   worker: workerRecord,
 } as const satisfies Record<string, Schema<unknown>>;
 
