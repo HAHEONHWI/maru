@@ -1,5 +1,124 @@
 import type { ModelContent, ToolCall } from "../providers/index.js";
 import type { StoredMessage } from "../conversations/messages.js";
+import { fitBudget, noteWithUnread } from "../bots/budget.js";
+
+/**
+ * One section of the model request. A later task adds a function and one
+ * line in {@link composeSystem}. It does not edit another task's function.
+ * summarySection is task 1.12. reactionSection is task 1.14s.
+ * connectionSection is task C4. routingSection is task C11s.
+ * History stays {@link toContents} and {@link contextFor}.
+ */
+export interface ContextSection {
+  readonly id: string;
+  readonly text: string;
+}
+
+export interface TurnSources {
+  readonly instructions: string;
+  readonly profile: string;
+  readonly facts: string;
+  readonly brief: string;
+  readonly decisions: string;
+  readonly skills: readonly { readonly name: string; readonly description: string }[];
+  /** Set when a prompt file was longer than the read cap. The true length is unknown. */
+  readonly unread?: {
+    readonly instructions?: boolean;
+    readonly profile?: boolean;
+    readonly facts?: boolean;
+  };
+}
+
+/** Fixed description of the maru commands a bot may run. Counted in the budget. */
+export const MARU_COMMANDS_TEXT = [
+  "A bot runs maru through the shell tool. The per-turn token is in the environment. Do not print it.",
+  "",
+  "maru send [--file <path>] [--progress | --quiet] <text> posts in this conversation.",
+  "maru react <message> <emoji> adds or removes a reaction.",
+  "maru bot message <bot> <text> messages another bot.",
+  "maru bot ls, maru bot add, maru bot set, and maru bot rm manage bots.",
+  "maru worker start, update, finish, inbox, ls, steer, stop, and rerun manage workers.",
+  "maru routine ls, add, edit, rm, and run manage routines.",
+  "maru device, maru agent, maru account, and maru model manage devices, agent CLIs, accounts, and models.",
+  "maru settings get and maru settings set read and change account defaults.",
+  "maru import and maru backup import and back up this account.",
+  "",
+  "Settings changes that alter who can act, and messages to other people, need approval even in Full access. Only the orchestrator bot may call settings commands.",
+  "",
+  "Skills are listed by name. Read one with the read tool as skill:<name>.",
+].join("\n");
+
+export function instructionsSection(text: string): ContextSection {
+  return headed("instructions", "Instructions", text);
+}
+
+export function profileSection(text: string): ContextSection {
+  return headed("profile", "Profile", text);
+}
+
+export function factsSection(text: string): ContextSection {
+  return headed("facts", "Facts", text);
+}
+
+export function briefSection(text: string): ContextSection {
+  return headed("brief", "Brief", text);
+}
+
+export function decisionsSection(text: string): ContextSection {
+  return headed("decisions", "Decisions", text);
+}
+
+export function commandsSection(text: string): ContextSection {
+  return headed("commands", "Maru", text);
+}
+
+export function budgetNoteSection(note: string): ContextSection {
+  return { id: "budget", text: note };
+}
+
+export function skillsSection(skills: readonly { readonly name: string; readonly description: string }[]): ContextSection {
+  if (skills.length === 0) return { id: "skills", text: "" };
+  const lines = [...skills]
+    .sort((left, right) => left.name.localeCompare(right.name))
+    .map((skill) => `- \`${skill.name}\`: ${skill.description.replace(/\s+/g, " ").trim()}`);
+  return { id: "skills", text: `# Skills\n${lines.join("\n")}` };
+}
+
+export function composeSystem(sources: TurnSources): string {
+  const fitted = fitBudget({
+    instructions: sources.instructions,
+    profile: sources.profile,
+    facts: sources.facts,
+    brief: sources.brief,
+    decisions: sources.decisions,
+    commands: MARU_COMMANDS_TEXT,
+  });
+  const unread = sources.unread;
+  const cuts: { kind: string; kept: number }[] = [];
+  if (unread?.instructions === true) cuts.push({ kind: "instructions", kept: fitted.instructions.length });
+  if (unread?.profile === true) cuts.push({ kind: "profile", kept: fitted.profile.length });
+  if (unread?.facts === true) cuts.push({ kind: "facts", kept: fitted.facts.length });
+  const note = noteWithUnread(fitted.note, cuts);
+  const sections = [
+    instructionsSection(fitted.instructions),
+    profileSection(fitted.profile),
+    factsSection(fitted.facts),
+    briefSection(fitted.brief),
+    decisionsSection(fitted.decisions),
+    commandsSection(fitted.commands),
+    budgetNoteSection(note),
+    skillsSection(sources.skills),
+  ];
+  return sections
+    .map((section) => section.text)
+    .filter((text) => text.length > 0)
+    .join("\n\n");
+}
+
+function headed(id: string, title: string, text: string): ContextSection {
+  if (text.length === 0) return { id, text: "" };
+  return { id, text: `# ${title}\n${text}` };
+}
 
 /**
  * Model input for one call, oldest first.

@@ -97,6 +97,44 @@ export function createBot(db: DatabaseSync, params: Params<"bot.create">, now: s
   });
 }
 
+/**
+ * Remove the bot row and its conversations. The caller removes the folder
+ * first, so a database failure can be retried. A second call is `not_found`.
+ * Foreign keys are on and nothing cascades, so child rows go first.
+ */
+export function deleteBot(db: DatabaseSync, id: string, now: string): void {
+  withTransaction(db, () => {
+    const existing = db.prepare("SELECT id FROM bots WHERE id = ?").get(id);
+    if (existing === undefined) throw new MethodError("not_found", `no bot ${id}`);
+    const conversations = db
+      .prepare("SELECT id FROM conversations WHERE bot_id = ?")
+      .all(id)
+      .map((row) => text(row, "id"));
+    if (conversations.length > 0) {
+      const marks = conversations.map(() => "?").join(", ");
+      db.prepare(`UPDATE messages SET replaced_by = NULL WHERE conversation_id IN (${marks})`).run(...conversations);
+      db.prepare(
+        `UPDATE messages SET replaced_by = NULL WHERE replaced_by IN (SELECT id FROM messages WHERE conversation_id IN (${marks}))`,
+      ).run(...conversations);
+      db.prepare(`DELETE FROM reactions WHERE message_id IN (SELECT id FROM messages WHERE conversation_id IN (${marks}))`).run(
+        ...conversations,
+      );
+      db.prepare(`DELETE FROM messages WHERE conversation_id IN (${marks})`).run(...conversations);
+    }
+    db.prepare("UPDATE messages SET author_bot_id = NULL WHERE author_bot_id = ?").run(id);
+    if (conversations.length > 0) {
+      const marks = conversations.map(() => "?").join(", ");
+      db.prepare(`DELETE FROM turns WHERE conversation_id IN (${marks})`).run(...conversations);
+      db.prepare(`DELETE FROM approvals WHERE conversation_id IN (${marks}) OR bot_id = ?`).run(...conversations, id);
+      db.prepare(`UPDATE media SET conversation_id = NULL WHERE conversation_id IN (${marks})`).run(...conversations);
+      db.prepare("DELETE FROM conversations WHERE bot_id = ?").run(id);
+    }
+    db.prepare("DELETE FROM approvals WHERE bot_id = ?").run(id);
+    db.prepare("DELETE FROM bots WHERE id = ?").run(id);
+    appendEvent(db, { type: "bot", ref: id, createdAt: now });
+  });
+}
+
 function assertDevice(db: DatabaseSync, id: string): void {
   const row = db.prepare("SELECT 1 FROM devices WHERE id = ? AND revoked_at IS NULL").get(id);
   if (row === undefined) throw new MethodError("not_found", `no device ${id}`);
