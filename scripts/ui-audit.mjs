@@ -228,15 +228,14 @@ async function enterState(action, arg, mac) {
   if (action === "group") {
     return wait(() => document.querySelector(arg), arg).then((button) => {
       button.click();
-      return wait(
-        () =>
-          document
-            .querySelector(".thread-scroll")
-            ?.textContent?.includes("Please review the layout.")
-            ? true
-            : null,
-        "group transcript",
-      );
+      return wait(() => {
+        const text = document.querySelector(".thread-scroll")?.textContent || "";
+        return text.includes("Please review the layout.") &&
+          text.includes("Both themes clear 4.5:1") &&
+          !text.includes("[Maru group:")
+          ? true
+          : null;
+      }, "group transcript");
     });
   }
   if (action === "palette") {

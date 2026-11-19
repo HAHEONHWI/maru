@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest'
 import type { Agent } from '../../shared/assistant'
 import {
   buildGroupPreamble,
+  readDirectGroupMarker,
+  stripGroupPreamble,
   stripInterSessionHeader,
   targetFromSessionsSendInput,
   withGroupPreamble,
@@ -42,13 +44,22 @@ describe('group preamble', () => {
     expect(text.endsWith('User message:')).toBe(true)
   })
 
-  it('appends the user message after the preamble', () => {
+  it('appends the user message after the preamble and strips back to the user words', () => {
     const text = withGroupPreamble(
       { name: 'Desk', coordinatorId: 'chief', memberIds: ['chief', 'research'] },
       agents,
       'Split the brief.',
     )
     expect(text.endsWith('Split the brief.')).toBe(true)
+    expect(stripGroupPreamble(text)).toBe('Split the brief.')
+    expect(stripGroupPreamble('Plain user words')).toBe('Plain user words')
+    expect(
+      readDirectGroupMarker('[Maru group direct: group-desk post=p1]\nUser message:\nhi'),
+    ).toEqual({
+      slug: 'desk',
+      postId: 'p1',
+      userText: 'hi',
+    })
   })
 })
 

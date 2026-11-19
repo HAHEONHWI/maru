@@ -4,7 +4,7 @@ import { useAssistantSelector } from './context'
 import type { AssistantState } from './store'
 import { AgentAvatar } from './Avatar'
 import { useResolvedAppearance } from './agentAppearance'
-import { getBotGroupBySessionKey, loadBotGroups, subscribeBotGroups } from './groups'
+import { getBotGroup, getBotGroupBySessionKey, loadBotGroups, subscribeBotGroups } from './groups'
 import { Icon } from './icons'
 import type { SystemEvent as SystemEventModel, SystemEventAction } from './sysEvents'
 import { systemEventIcon } from './sysEvents'
@@ -39,8 +39,9 @@ export function SystemEvent({
     sourceAgent?.name ?? sourceAgentId ?? '',
   )
   const group =
-    event.sourceSessionKey && event.kind === 'group-message'
-      ? getBotGroupBySessionKey(event.sourceSessionKey)
+    event.kind === 'group-message'
+      ? ((event.groupId ? getBotGroup(event.groupId) : undefined) ??
+        (event.sourceSessionKey ? getBotGroupBySessionKey(event.sourceSessionKey) : undefined))
       : undefined
   const showAvatar =
     (event.kind === 'inter-session' ||
@@ -49,7 +50,7 @@ export function SystemEvent({
     !!sourceAgentId
   const label =
     event.kind === 'group-message'
-      ? `from group ${group?.name ?? event.label.replace(/^from group /, '')}`
+      ? `from group ${event.groupName ?? group?.name ?? event.label.replace(/^from group /, '')}`
       : event.kind === 'inter-session' && sourceAgentId
         ? `Message from ${appearance.displayName || sourceAgentId}`
         : event.kind === 'handoff' && sourceAgentId

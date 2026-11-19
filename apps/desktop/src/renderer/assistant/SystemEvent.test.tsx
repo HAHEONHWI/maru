@@ -1,13 +1,19 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, describe, expect, it } from 'vitest'
-import type { Agent } from '../../shared/assistant'
+import type { Agent, Message } from '../../shared/assistant'
+import { withDirectGroupPreamble } from '../../shared/groupRouting'
 import { AssistantContext, type AssistantEnvironment } from './context'
+import { resetBotGroupsCache, saveBotGroups } from './groups'
 import { SystemEvent } from './SystemEvent'
-import type { SystemEvent as SystemEventModel } from './sysEvents'
+import { readSystemEvent, type SystemEvent as SystemEventModel } from './sysEvents'
 import type { AssistantState, AssistantStore } from './store'
 
-afterEach(() => cleanup())
+afterEach(() => {
+  cleanup()
+  window.localStorage.clear()
+  resetBotGroupsCache()
+})
 
 function renderEvent(event: SystemEventModel, agents: Agent[] = []) {
   const state = {
@@ -84,5 +90,53 @@ describe('SystemEvent', () => {
     )
     expect(screen.getByText('Message from Research')).toBeTruthy()
     expect(screen.queryByText('You')).toBeNull()
+  })
+
+  it('renders a 1:1 direct group opener as a small "from group <name>" label instead of raw preamble', () => {
+    saveBotGroups([
+      {
+        id: 'design-review',
+        name: 'Design review',
+        coordinatorId: 'chief',
+        memberIds: ['chief', 'research'],
+        sessionKey: 'agent:chief:group-design-review',
+        createdAt: 1,
+        updatedAt: 1,
+      },
+    ])
+    const opener: Message = {
+      id: 'direct-1',
+      role: 'user',
+      text: withDirectGroupPreamble(
+        { id: 'design-review', name: 'Design review' },
+        [
+          { id: 'chief', name: 'Chief', displayName: 'Chief' },
+          { id: 'research', name: 'Research', displayName: 'Research' },
+        ],
+        'p1',
+        '@Research check contrast.',
+      ),
+      timestamp: 100,
+      attachments: [],
+      error: false,
+      tool: null,
+    }
+    const event = readSystemEvent(opener)
+    if (!event) throw new Error('expected group-message system event')
+    renderEvent(event)
+    expect(screen.getByText('from group Design review')).toBeTruthy()
+    expect(screen.queryByText(/\[Maru group direct:/)).toBeNull()
+
+    cleanup()
+    const structured = readSystemEvent({
+      ...opener,
+      id: 'direct-2',
+      text: '@Research check contrast.',
+      fromGroup: 'design-review',
+      groupName: 'Launch Ops',
+    })
+    if (!structured) throw new Error('expected structured group-message event')
+    renderEvent(structured)
+    expect(screen.getByText('from group Launch Ops')).toBeTruthy()
   })
 })

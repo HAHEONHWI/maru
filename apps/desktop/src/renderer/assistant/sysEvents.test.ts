@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { Message, MessageProvenance } from '../../shared/assistant'
-import { readSystemEvent } from './sysEvents'
+import { withDirectGroupPreamble } from '../../shared/groupRouting'
+import { readDirectGroupOrigin, readSystemEvent } from './sysEvents'
 import { buildTimeline } from './timeline'
 
 /**
@@ -200,6 +201,52 @@ describe('readSystemEvent', () => {
       kind: 'inter-session',
       label: 'Message from trends',
       sourceAgentId: 'trends',
+    })
+  })
+
+  it('classifies a direct group opener as from group <name> in 1:1 chats', () => {
+    const text = withDirectGroupPreamble(
+      { id: 'design-review', name: 'Design review' },
+      [
+        { id: 'chief', name: 'Chief', displayName: 'Chief' },
+        { id: 'research', name: 'Research', displayName: 'Research' },
+      ],
+      'post-1',
+      '@Research check contrast.',
+    )
+    const direct = userMessage('direct-u1', text, {
+      provenance: { kind: 'external_user' },
+    })
+    expect(readDirectGroupOrigin(direct)).toEqual({
+      groupId: 'design-review',
+      fallbackName: 'Design review',
+    })
+    expect(readSystemEvent(direct)).toMatchObject({
+      kind: 'group-message',
+      label: 'from group Design review',
+      groupId: 'design-review',
+    })
+
+    const withFields: Message = {
+      ...userMessage('direct-u2', 'check contrast'),
+      fromGroup: 'design-review',
+      groupName: 'Design Ops',
+    }
+    expect(readSystemEvent(withFields)).toMatchObject({
+      kind: 'group-message',
+      label: 'from group Design Ops',
+      groupId: 'design-review',
+      groupName: 'Design Ops',
+    })
+
+    const withFromGroupOnly: Message = {
+      ...userMessage('direct-u3', 'check contrast'),
+      fromGroup: 'Launch',
+    }
+    expect(readSystemEvent(withFromGroupOnly)).toMatchObject({
+      kind: 'group-message',
+      label: 'from group Launch',
+      groupId: 'Launch',
     })
   })
 })

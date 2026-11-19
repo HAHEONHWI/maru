@@ -44,7 +44,11 @@ export function withGroupPreamble(
   return `${buildGroupPreamble(group, agents, displayName)}\n${userText}`
 }
 
-export { stripInterSessionHeader } from '../../shared/groupRouting'
+export {
+  readDirectGroupMarker,
+  stripGroupPreamble,
+  stripInterSessionHeader,
+} from '../../shared/groupRouting'
 
 /** Parses a sessions_send tool input for the target bot / session. */
 export function targetFromSessionsSendInput(input: string | null | undefined): string | null {

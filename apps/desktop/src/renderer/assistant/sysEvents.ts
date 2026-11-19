@@ -1,4 +1,5 @@
 import type { Message, MessageProvenance } from '../../shared/assistant'
+import { readDirectGroupMarker, readDirectGroupName } from '../../shared/groupRouting'
 import { isGroupSessionKey, parseGroupSessionKey } from '../../shared/groups'
 import { hasInternalWakeTextMarker, isSchedulerProvenance } from '../../shared/sessionPreview'
 import { targetFromSessionsSendInput } from './groupPreamble'
@@ -61,8 +62,51 @@ export type SystemEvent = {
   rawText: string
   sourceAgentId?: string
   sourceSessionKey?: string
+  /** Group id / slug for a group-originated opener in a bot's 1:1 chat. */
+  groupId?: string
+  /** Explicit group display name carried on the message (`groupName` / `fromGroup.name`). */
+  groupName?: string
   actions?: readonly SystemEventAction[]
   speakUpCase?: MemorySpeakUpCase
+}
+
+export type DirectGroupOrigin = {
+  groupId?: string
+  /** Explicit name from a structured `groupName` / `fromGroup.name` field. */
+  groupName?: string
+  /** Name used in `from group <name>` when no local group lookup resolves `groupId`. */
+  fallbackName: string
+}
+
+/**
+ * Reads a direct group opener's group origin for a bot's 1:1 chat: prefers a
+ * structured `groupName` / `fromGroup` field when present, otherwise reads the
+ * `[Maru group direct: …]` marker via {@link readDirectGroupMarker}.
+ */
+export function readDirectGroupOrigin(
+  message: Pick<Message, 'text' | 'fromGroup' | 'groupName'>,
+): DirectGroupOrigin | null {
+  const explicitName = typeof message.groupName === 'string' ? message.groupName.trim() : ''
+  let fieldId: string | undefined
+  let fieldName: string | undefined
+  if (typeof message.fromGroup === 'string') {
+    const trimmed = message.fromGroup.trim()
+    if (trimmed) fieldId = trimmed
+  } else if (message.fromGroup && typeof message.fromGroup === 'object') {
+    fieldId = message.fromGroup.id?.trim() || undefined
+    fieldName = message.fromGroup.name?.trim() || undefined
+  }
+  const marker = readDirectGroupMarker(message.text)
+  const groupId = fieldId ?? marker?.slug
+  const groupName = explicitName || fieldName || undefined
+  if (!groupId && !groupName) return null
+  const preambleName = marker ? readDirectGroupName(message.text) : null
+  const fallbackName = groupName ?? preambleName ?? groupId ?? 'group'
+  return {
+    ...(groupId ? { groupId } : {}),
+    ...(groupName ? { groupName } : {}),
+    fallbackName,
+  }
 }
 
 /**
@@ -213,6 +257,15 @@ export function readSystemEvent(message: Message): SystemEvent | null {
   if (handoff) return handoff
 
   if (message.role !== 'user') return null
+
+  const directGroup = readDirectGroupOrigin(message)
+  if (directGroup) {
+    return event('group-message', `from group ${directGroup.fallbackName}`, message, {
+      ...(directGroup.groupId ? { groupId: directGroup.groupId } : {}),
+      ...(directGroup.groupName ? { groupName: directGroup.groupName } : {}),
+    })
+  }
+
   if (message.provenance?.kind === 'external_user') return null
 
   const fromMeta = fromProvenance(message)

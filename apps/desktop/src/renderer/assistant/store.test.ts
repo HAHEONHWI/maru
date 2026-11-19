@@ -10,6 +10,8 @@ import type {
   SessionHistory,
   Subagent,
 } from '../../shared/assistant'
+import { withDirectGroupPreamble } from '../../shared/groupRouting'
+import { withGroupPreamble } from './groupPreamble'
 import { saveBotGroups } from './groups'
 import {
   applyPush,
@@ -969,5 +971,381 @@ describe('createAssistantStore', () => {
     })
     expect(selectAgents(store.getState()).map((row) => row.id)).toContain('research')
     expect(listToasts()[0]?.message).toContain('agents.delete denied')
+  })
+})
+
+describe('group thread merge and direct replies', () => {
+  const groupKey = 'agent:chief:group-desk'
+  const deskGroup = {
+    id: 'desk',
+    name: 'Desk',
+    coordinatorId: 'chief',
+    memberIds: ['chief', 'research', 'briefing'],
+    sessionKey: groupKey,
+    createdAt: 1,
+    updatedAt: 1,
+  }
+  const members = [
+    { id: 'chief', name: 'chief', displayName: 'Chief' },
+    { id: 'research', name: 'research', displayName: 'Research' },
+    { id: 'briefing', name: 'briefing', displayName: 'Briefing' },
+  ]
+  const direct = (postId: string, body: string) =>
+    withDirectGroupPreamble(deskGroup, members, postId, body)
+
+  function groupApi(
+    histories: Record<string, Message[] | SessionHistory>,
+    olderPages: Record<string, SessionHistory[]> = {},
+  ) {
+    let push: (event: AssistantPush) => void = () => undefined
+    const api = {
+      snapshot: vi.fn(async () => ({ index, runs: [], subagents: [] })),
+      openSession: vi.fn(async (key: string | null) => (key ? (histories[key] ?? []) : [])),
+      readSession: vi.fn(async (key: string) => histories[key] ?? []),
+      loadOlder: vi.fn(async (key: string): Promise<SessionHistory> => {
+        const next = olderPages[key]?.shift()
+        return next ?? { messages: [], hasMore: false }
+      }),
+      send: vi.fn(async () => ({ ok: true as const, runId: 'run-send' })),
+      abort: vi.fn(async () => undefined),
+      controls: vi.fn(() => new Promise<never>(() => undefined)),
+      patchSession: vi.fn(async () => ({ ok: false as const, error: 'unused' })),
+      react: vi.fn(async () => ({ ok: true as const, reactions: [] })),
+      listReactions: vi.fn(async () => ({})),
+      setRoutineEnabled: vi.fn(async () => ({ ok: true as const })),
+      updateRoutineSchedule: vi.fn(async () => ({ ok: true as const })),
+      runRoutine: vi.fn(async () => ({ ok: true as const })),
+      deleteAgent: vi.fn(async () => ({ ok: false as const, error: 'unavailable' })),
+      createGroupSession: vi.fn(async (input) => ({
+        ok: true as const,
+        sessionKey: input.sessionKey,
+      })),
+      deleteGroupSession: vi.fn(async () => ({ ok: true as const })),
+      setSessionLabel: vi.fn(async () => ({ ok: true as const })),
+      agentToAgentPolicy: vi.fn(async () => ({
+        ok: true as const,
+        policy: { enabled: true, allow: null, canPatch: true },
+      })),
+      enableAgentToAgent: vi.fn(async () => ({ ok: true as const })),
+      openRoutineSession: vi.fn(async () => ({ ok: false as const, error: 'No session yet' })),
+      requestScopeUpgrade: vi.fn(async () => undefined),
+      subscribe: vi.fn((listener: (event: AssistantPush) => void) => {
+        push = listener
+        return () => undefined
+      }),
+    } satisfies AssistantApi
+    return { api, push: (event: AssistantPush) => push(event) }
+  }
+
+  function bubblesOf(state: AssistantState) {
+    return selectTimeline(state, 10_000).flatMap((item) =>
+      item.kind === 'bubble'
+        ? [[item.message.id, item.speakerAgentId ?? null, item.message.text] as const]
+        : [],
+    )
+  }
+
+  it('loads member main transcripts, shows direct replies under each bot in time order, and shows a multi-bot post once', async () => {
+    saveBotGroups([deskGroup])
+    try {
+      const { api, push } = groupApi({
+        [groupKey]: [
+          message('g1', 'user', withGroupPreamble(deskGroup, index.agents, 'Plan the week.'), 100),
+          message('g2', 'assistant', 'Coordinating now.', 200),
+        ],
+        'agent:research:main': [
+          message('r0', 'user', 'Private 1:1 note', 50),
+          message('r1', 'assistant', 'Private 1:1 answer', 60),
+          message('r2', 'user', direct('p1', '@research @briefing check status'), 300),
+          message('r3', 'assistant', 'Sources look solid.', 400),
+        ],
+        'agent:briefing:main': [
+          message('b1', 'user', direct('p1', '@research @briefing check status'), 301),
+          message('b2', 'assistant', 'Schedule is clear.', 350),
+        ],
+      })
+      const store = createAssistantStore(api)
+      store.start()
+      await vi.waitFor(() => expect(store.getState().view?.session?.key).toBe('agent:chief:main'))
+
+      store.dispatch({
+        type: 'select-group',
+        groupId: 'desk',
+        coordinatorId: 'chief',
+        sessionKey: groupKey,
+      })
+
+      await vi.waitFor(() =>
+        expect(bubblesOf(store.getState())).toEqual([
+          ['g1', null, 'Plan the week.'],
+          ['g2', 'chief', 'Coordinating now.'],
+          ['r2', null, '@research @briefing check status'],
+          ['b2', 'briefing', 'Schedule is clear.'],
+          ['r3', 'research', 'Sources look solid.'],
+        ]),
+      )
+
+      // A live direct reply on a member's main shows at the bottom as soon as it arrives.
+      push({
+        type: 'message',
+        sessionKey: 'agent:research:main',
+        message: message('r4', 'assistant', 'One more citation found.', 500),
+      })
+      expect(bubblesOf(store.getState()).at(-1)).toEqual([
+        'r4',
+        'research',
+        'One more citation found.',
+      ])
+    } finally {
+      saveBotGroups([])
+    }
+  })
+
+  it('dedupes a preamble post and a direct post against their optimistic copies, leaving only user words', () => {
+    saveBotGroups([deskGroup])
+    try {
+      const preamble = withGroupPreamble(deskGroup, index.agents, 'Please review the layout.')
+      const withOutbox = reduce(
+        { type: 'index', index },
+        transcript(groupKey, []),
+        transcript('agent:research:main', []),
+        {
+          type: 'select-group',
+          groupId: 'desk',
+          coordinatorId: 'chief',
+          sessionKey: groupKey,
+        },
+        {
+          type: 'outbox-add',
+          sessionKey: groupKey,
+          message: message('local-1', 'user', 'Please review the layout.', 100),
+        },
+      )
+      const afterStored = applyPush(withOutbox, {
+        type: 'message',
+        sessionKey: groupKey,
+        message: message('gw-1', 'user', preamble, 101),
+      })
+      expect(bubblesOf(afterStored)).toEqual([['gw-1', null, 'Please review the layout.']])
+      expect(afterStored.outbox[groupKey]).toBeUndefined()
+
+      // Direct post: optimistic copy in group outbox drops once the member's main copy arrives.
+      const withDirectOutbox = applyPush(afterStored, {
+        type: 'outbox-add',
+        sessionKey: groupKey,
+        message: message('local-2', 'user', '@research check contrast', 200),
+      })
+      const afterDirect = applyPush(withDirectOutbox, {
+        type: 'message',
+        sessionKey: 'agent:research:main',
+        message: message('r-u1', 'user', direct('p2', '@research check contrast'), 201),
+      })
+      expect(bubblesOf(afterDirect)).toEqual([
+        ['gw-1', null, 'Please review the layout.'],
+        ['r-u1', null, '@research check contrast'],
+      ])
+      expect(afterDirect.outbox[groupKey]).toBeUndefined()
+    } finally {
+      saveBotGroups([])
+    }
+  })
+
+  it('loads older member pages until the mid-turn group marker appears and stops once found', async () => {
+    saveBotGroups([deskGroup])
+    try {
+      const { api } = groupApi(
+        {
+          [groupKey]: [],
+          'agent:research:main': {
+            messages: [message('r-reply', 'assistant', 'Found it after tool steps.', 400)],
+            hasMore: true,
+          },
+        },
+        {
+          'agent:research:main': [
+            { messages: [message('r-tool', 'tool', '', 300)], hasMore: true },
+            {
+              messages: [message('r-post', 'user', direct('p-old', '@research dig deeper'), 200)],
+              hasMore: true,
+            },
+            { messages: [message('r-unused', 'user', 'should not load', 100)], hasMore: false },
+          ],
+        },
+      )
+      const store = createAssistantStore(api)
+      store.start()
+      await vi.waitFor(() => expect(store.getState().view?.session?.key).toBe('agent:chief:main'))
+
+      store.dispatch({
+        type: 'select-group',
+        groupId: 'desk',
+        coordinatorId: 'chief',
+        sessionKey: groupKey,
+      })
+
+      await vi.waitFor(() =>
+        expect(bubblesOf(store.getState())).toEqual([
+          ['r-post', null, '@research dig deeper'],
+          ['r-reply', 'research', 'Found it after tool steps.'],
+        ]),
+      )
+      expect(api.loadOlder).toHaveBeenCalledTimes(2)
+      expect(api.loadOlder).toHaveBeenCalledWith('agent:research:main')
+    } finally {
+      saveBotGroups([])
+    }
+  })
+
+  it('caps older-page lookups at 3 pages and falls back to rendering orphan replies at their timestamps', async () => {
+    saveBotGroups([deskGroup])
+    try {
+      const { api } = groupApi(
+        {
+          [groupKey]: [message('g1', 'user', 'Earlier group message', 100)],
+          'agent:research:main': {
+            messages: [message('r-orphan', 'assistant', 'Orphan reply never vanishes.', 250)],
+            hasMore: true,
+          },
+        },
+        {
+          'agent:research:main': [
+            { messages: [message('t3', 'tool', '', 240)], hasMore: true },
+            { messages: [message('t2', 'tool', '', 230)], hasMore: true },
+            { messages: [message('t1', 'tool', '', 220)], hasMore: true },
+            { messages: [message('t0', 'tool', '', 210)], hasMore: true },
+          ],
+        },
+      )
+      const store = createAssistantStore(api)
+      store.start()
+      await vi.waitFor(() => expect(store.getState().view?.session?.key).toBe('agent:chief:main'))
+
+      store.dispatch({
+        type: 'select-group',
+        groupId: 'desk',
+        coordinatorId: 'chief',
+        sessionKey: groupKey,
+      })
+
+      await vi.waitFor(() =>
+        expect(bubblesOf(store.getState())).toEqual([
+          ['g1', null, 'Earlier group message'],
+          ['r-orphan', 'research', 'Orphan reply never vanishes.'],
+        ]),
+      )
+      expect(api.loadOlder).toHaveBeenCalledTimes(3)
+    } finally {
+      saveBotGroups([])
+    }
+  })
+
+  it('drops a mid-turn leading reply once older-page lookup finds a 1:1 user opener', async () => {
+    saveBotGroups([deskGroup])
+    try {
+      const { api } = groupApi(
+        {
+          [groupKey]: [message('g1', 'user', 'Group hello', 100)],
+          'agent:research:main': {
+            messages: [message('r-private', 'assistant', 'Private 1:1 answer.', 250)],
+            hasMore: true,
+          },
+        },
+        {
+          'agent:research:main': [
+            { messages: [message('r-1on1', 'user', 'Private 1:1 question.', 200)], hasMore: false },
+          ],
+        },
+      )
+      const store = createAssistantStore(api)
+      store.start()
+      await vi.waitFor(() => expect(store.getState().view?.session?.key).toBe('agent:chief:main'))
+
+      store.dispatch({
+        type: 'select-group',
+        groupId: 'desk',
+        coordinatorId: 'chief',
+        sessionKey: groupKey,
+      })
+
+      await vi.waitFor(() => expect(api.loadOlder).toHaveBeenCalledTimes(1))
+      await vi.waitFor(() =>
+        expect(store.getState().historyPaging['agent:research:main']?.older).toBe('start'),
+      )
+      expect(bubblesOf(store.getState())).toEqual([['g1', null, 'Group hello']])
+    } finally {
+      saveBotGroups([])
+    }
+  })
+
+  it('shows a member typing row during an active direct run on agent:<id>:main and refreshes when it ends', async () => {
+    saveBotGroups([deskGroup])
+    try {
+      let researchMessages: Message[] = []
+      let push: (event: AssistantPush) => void = () => undefined
+      const { api } = groupApi({ [groupKey]: [] })
+      api.subscribe = vi.fn((listener: (event: AssistantPush) => void) => {
+        push = listener
+        return () => undefined
+      })
+      api.readSession = vi.fn(async (key: string) =>
+        key === 'agent:research:main' ? researchMessages : [],
+      )
+      const store = createAssistantStore(api)
+      store.start()
+      await vi.waitFor(() => expect(store.getState().view?.session?.key).toBe('agent:chief:main'))
+
+      store.dispatch({
+        type: 'select-group',
+        groupId: 'desk',
+        coordinatorId: 'chief',
+        sessionKey: groupKey,
+      })
+      await vi.waitFor(() => expect(store.getState().transcripts[groupKey]?.status).toBe('ready'))
+
+      // An unrelated non-main session run for a member does not show typing in the group.
+      push({
+        type: 'run',
+        run: {
+          ...run('running', '', null),
+          runId: 'run-research-cron',
+          sessionKey: 'agent:research:cron:morning',
+          agentId: 'research',
+        },
+      })
+      expect(
+        selectTimeline(store.getState(), 1000).filter((item) => item.kind === 'typing'),
+      ).toEqual([])
+
+      // A direct run starts on agent:research:main -> typing row appears.
+      const directRun: Run = {
+        ...run('running', '', 'Thinking…'),
+        runId: 'run-direct-research',
+        sessionKey: 'agent:research:main',
+        agentId: 'research',
+      }
+      push({ type: 'run', run: directRun })
+      expect(
+        selectTimeline(store.getState(), 1000).filter((item) => item.kind === 'typing'),
+      ).toEqual([{ kind: 'typing', key: 'typing-research', agentId: 'research' }])
+
+      // When the run completes, typing clears and readSession refreshes the reply.
+      researchMessages = [
+        message('r-u1', 'user', direct('p-live', '@research quick check'), 900),
+        message('r-a1', 'assistant', 'Direct answer from main.', 950),
+      ]
+      push({ type: 'run', run: { ...directRun, state: 'done', endedAt: 950 } })
+
+      await vi.waitFor(() =>
+        expect(bubblesOf(store.getState())).toEqual([
+          ['r-u1', null, '@research quick check'],
+          ['r-a1', 'research', 'Direct answer from main.'],
+        ]),
+      )
+      expect(
+        selectTimeline(store.getState(), 1000).filter((item) => item.kind === 'typing'),
+      ).toEqual([])
+    } finally {
+      saveBotGroups([])
+    }
   })
 })
