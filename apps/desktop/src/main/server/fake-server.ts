@@ -102,6 +102,7 @@ export class FakeMaruServer {
   failNext: string | null = null
   readonly #messages = new Map<string, Message[]>()
   readonly #turns = new Map<string, Turn>()
+  readonly #deleteKeys = new Map<string, string>()
   #clock = 0
 
   private constructor(http: Server, port: number) {
@@ -390,10 +391,14 @@ export class FakeMaruServer {
         this.#addBot(bot, conversation)
         return { ok: true, result: bot }
       }
-      case 'bot.delete':
-        if (!this.#bots.has(request.params.id)) return fail('not_found', 'no such bot')
-        this.deleteBot(request.params.id)
+      case 'bot.delete': {
+        const { id, key } = request.params
+        if (this.#deleteKeys.get(key) === id) return { ok: true, result: {} }
+        if (!this.#bots.has(id)) return fail('not_found', 'no such bot')
+        this.#deleteKeys.set(key, id)
+        this.deleteBot(id)
         return { ok: true, result: {} }
+      }
       case 'conversation.read': {
         const { conversation, before, limit } = request.params
         if (!this.#conversations.has(conversation)) return fail('not_found', 'no conversation')

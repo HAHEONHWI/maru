@@ -22,7 +22,7 @@ import {
   type SendResult,
   type SessionHistory,
 } from '../../shared/assistant'
-import type { ServerRoster } from './client'
+import { MaruServerCallError, type ServerRoster } from './client'
 
 export const PAGE_SIZE = 50
 
@@ -391,7 +391,12 @@ export function createServerAssistant(deps: ServerAssistantDeps): ServerAssistan
         ...(input.title ? { role: input.title } : {}),
       }
       try {
-        const bot = await deps.call('bot.create', { id: input.id, name: input.name, appearance })
+        const bot = await deps.call('bot.create', {
+          id: input.id,
+          name: input.name,
+          conversation: newId(),
+          appearance,
+        })
         return { ok: true, agentId: bot.id }
       } catch (error) {
         return { ok: false, error: errorText(error) }
@@ -402,6 +407,7 @@ export function createServerAssistant(deps: ServerAssistantDeps): ServerAssistan
         await deps.call('bot.delete', { id: botId, key: newId() })
         return { ok: true }
       } catch (error) {
+        if (error instanceof MaruServerCallError && error.code === 'not_found') return { ok: true }
         return { ok: false, error: errorText(error) }
       }
     },

@@ -415,6 +415,33 @@ describe('Maru Server chat: bots', () => {
     await until(() => !h.client.roster().bots.some((bot) => bot.id === 'new-bot'))
   })
 
+  it('creates the bot’s main conversation under a client-made id', async () => {
+    const h = await setup()
+    await h.chat.createBot({ id: 'new-bot', name: 'Analyst' })
+    const create = h.server.requests.find((request) => request.method === 'bot.create')
+    const conversation = create?.method === 'bot.create' ? create.params.conversation : undefined
+    expect(conversation).toMatch(/^id-\d+$/)
+    await until(() =>
+      h.client
+        .roster()
+        .conversations.some((row) => row.id === conversation && row.bot === 'new-bot'),
+    )
+    h.server.userMessage(conversation ?? '', 'q', 'Hello')
+    const page = await h.chat.openSession('agent:new-bot:main')
+    expect(page.messages.map((row) => row.id)).toEqual(['q'])
+  })
+
+  it('treats not_found from bot.delete as already gone, so nothing rolls back', async () => {
+    const h = await setup()
+    await h.chat.createBot({ id: 'new-bot', name: 'Analyst' })
+    h.server.deleteBot('new-bot')
+    expect(await h.chat.deleteBot('new-bot')).toEqual({ ok: true })
+    expect(h.server.requests.at(-1)).toMatchObject({
+      method: 'bot.delete',
+      params: { id: 'new-bot' },
+    })
+  })
+
   it('reports a failed create and delete so the store can roll back', async () => {
     const h = await setup()
     h.server.failNext = 'bot.create'
