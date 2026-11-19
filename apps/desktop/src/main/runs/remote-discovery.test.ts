@@ -28,7 +28,7 @@ const which = (tool: string) =>
 async function runScript(script: string, windows: string | null, screen = ''): Promise<string> {
   const bin = join(home, 'bin')
   await mkdir(bin, { recursive: true })
-  for (const tool of ['base64', 'tr', 'head', 'tail', 'date', 'grep']) {
+  for (const tool of ['base64', 'tr', 'head', 'tail', 'date', 'grep', 'cat']) {
     await symlink(await which(tool), join(bin, tool)).catch(() => {})
   }
   if (windows !== null) {
@@ -36,9 +36,11 @@ async function runScript(script: string, windows: string | null, screen = ''): P
       join(bin, 'tmux'),
       [
         '#!/bin/sh',
+        // Like tmux with no UTF-8 locale (ssh without LANG): tabs print as `_` unless -u.
+        `if [ "$1" = -u ]; then shift; out() { cat; }; else out() { tr '\\t' _; }; fi`,
         'case "$1" in',
-        `list-windows) printf '%s' '${windows}' ;;`,
-        `capture-pane) [ "$5" = '=maru:=gateway-settings' ] && printf '%s' '${screen}' ;;`,
+        `list-windows) printf '%s' '${windows}' | out ;;`,
+        `capture-pane) [ "$5" = '=maru:=gateway-settings' ] && printf '%s' '${screen}' | out ;;`,
         'esac',
         '',
       ].join('\n'),

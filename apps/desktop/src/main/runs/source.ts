@@ -13,7 +13,7 @@ import { findRun, listRecords, type RunRecord } from './discovery'
 import { decodeTail, discoveryScript, parseDiscovery, remotePath } from './remote-discovery'
 import type { ShellExec } from './shell'
 import { createSshExec, sshPtyCommand, sshTmux, type SshTarget } from './ssh'
-import type { Tmux } from './tmux'
+import { TMUX_UTF8, type Tmux } from './tmux'
 import { LOG_VIEW_MAX_BYTES, readTail } from './tty-log'
 
 export interface PtyCommand {
@@ -101,7 +101,7 @@ export function createLocalSource(place: PlaceSettings, deps: LocalSourceDeps): 
         throw error
       }
     },
-    ptyCommand: (args) => ['tmux', [...args]],
+    ptyCommand: (args) => ['tmux', [TMUX_UTF8, ...args]],
     plainShell: (folder) => ({
       file: deps.shell || '/bin/sh',
       args: ['-l'],
@@ -161,7 +161,7 @@ export function createSshSource(
       if (!result.ok) throw new RunsSourceError(result.problem)
       return result.stdout.trim() === 'OK'
     },
-    ptyCommand: (args) => sshPtyCommand(target, ['tmux', ...args]),
+    ptyCommand: (args) => sshPtyCommand(target, ['tmux', TMUX_UTF8, ...args]),
     plainShell: (folder) => {
       const [file, args] = sshPtyCommand(target, [])
       const cd = folder === '~' ? 'cd' : `cd ${remotePath(folder)}`

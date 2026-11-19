@@ -9,7 +9,7 @@ import { createAttachments, VIEWER_PREFIX, type RunSink } from './attachments'
 import { createLocalExec } from './shell'
 import { createLocalSource } from './source'
 import { createTmux } from './tmux'
-import type { TmuxTarget } from './tmux-target'
+import { liveWindows, windowKey, type TmuxTarget } from './tmux-target'
 import {
   abandonLaunch,
   launch,
@@ -309,6 +309,28 @@ echo 'Said hello.' > "$dir/result.md"
     attachments.input(key, 'echo maru-$((40 + 2))\r')
     await vi.waitFor(() => expect(sink.output).toContain('maru-42'), { timeout: 5000 })
     attachments.dispose()
+  })
+
+  it('lists a terminal and its run window when the app has no UTF-8 locale (Dock launch)', async () => {
+    // A Dock or Finder launch has no LANG or LC_*. A tmux client without a
+    // UTF-8 locale prints control characters, tabs included, as `_`.
+    const dockEnv: NodeJS.ProcessEnv = Object.fromEntries(
+      Object.entries(process.env).filter(([key]) => key !== 'LANG' && !key.startsWith('LC_')),
+    )
+    const local = createLocalSource(
+      { session: runsSession, root: join(home, 'runs') },
+      { tmux: createTmux(dockEnv), exec: createLocalExec(dockEnv) },
+    )
+    const id = newTerminalId()
+    const opened = await local.exec('sh -s', openTerminalScript(id, join(home, 'work')))
+    expect(opened.ok && parseOpenTerminal(opened.stdout)).toMatchObject({ ok: true })
+    try {
+      const found = (await listTerminals(local)).find((terminal) => terminal.key.endsWith(id))
+      expect(found).toMatchObject({ persistent: true })
+      expect(await liveWindows(local.tmux)).toContain(windowKey(TERMINAL_SESSION, id))
+    } finally {
+      await tmux(['kill-window', '-t', `=${TERMINAL_SESSION}:=${id}`])
+    }
   })
 
   it('lists a terminal after tmux renames the window to zsh', async () => {

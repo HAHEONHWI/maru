@@ -142,6 +142,7 @@ function setup(
   }
   const ptys: FakePty[] = []
   const warnings: string[] = []
+  const infos: string[] = []
   const spawnPty: SpawnPty = (file, args, options) => {
     if (spawnError) throw spawnError
     const pty = new FakePty(file, args, options)
@@ -187,6 +188,7 @@ function setup(
     log: {
       warn: (scope: string, message: string, error?: unknown) =>
         void warnings.push(`${scope}: ${message}${error ? `: ${String(error)}` : ''}`),
+      info: (scope: string, message: string) => void infos.push(`${scope}: ${message}`),
     },
   } as unknown as RunsIpcDeps
   const dispose = registerRunsIpc({ window: { webContents: contents } as never, deps })
@@ -217,6 +219,7 @@ function setup(
       scripts,
       remembered,
       warnings,
+      infos,
     },
     ...{ trusted, otherWindow, childFrame, invoke, invokeAs, send, sendAs, statuses, viewerOf },
   }
@@ -361,6 +364,36 @@ describe('runs IPC', () => {
     expect(await t.invoke(RUNS_CHANNEL.closeTerminal, opened.terminal.key)).toEqual({ ok: true })
     expect(t.ptys[0]?.killed).toBe(true)
     expect(t.tmux.callsTo('kill-window')).toEqual([['kill-window', '-t', `=maru-term:=${id}`]])
+  })
+
+  it('logs the tmux a terminal opened with and a listing that leaves it out', async () => {
+    const t = setup(root, auditFile, {
+      windows: [],
+      shell: (script) =>
+        script.includes('maru-term')
+          ? 'D\t/opt/homebrew/bin/tmux\ttmux 3.6b\nO\t/home/test/code\n'
+          : '',
+    })
+    const opened = (await t.invoke(RUNS_CHANNEL.openTerminal, {
+      location: 'local',
+      folder: '~/code',
+    })) as { ok: true; terminal: { key: string } }
+    const { key } = opened.terminal
+    expect(t.infos).toEqual([
+      `runs: open terminal ${key}: shell tmux /opt/homebrew/bin/tmux (tmux 3.6b); app tmux -V ; LC_ALL=unset LC_CTYPE=unset LANG=unset`,
+    ])
+
+    await t.invoke(RUNS_CHANNEL.list)
+    await t.invoke(RUNS_CHANNEL.list)
+    expect(t.warnings).toEqual([
+      `runs: terminals on local: 0 of 0 maru-term windows matched; just opened but not listed: ${key}`,
+    ])
+
+    t.tmux.state.windows.add(`maru-term\t${key.split('/')[2]}`)
+    await t.invoke(RUNS_CHANNEL.list)
+    await t.invoke(RUNS_CHANNEL.list)
+    expect(t.infos.at(-1)).toBe('runs: terminals on local: 1 of 1 maru-term windows matched')
+    expect(t.infos).toHaveLength(2)
   })
 
   it('falls back to a plain login shell when tmux is missing, kept until closed', async () => {
@@ -570,7 +603,14 @@ describe('runs IPC', () => {
     expect(t.ptys).toHaveLength(1)
     const [pty] = t.ptys
     expect(pty?.file).toBe('tmux')
-    expect(pty?.args).toEqual(['attach-session', '-f', 'ignore-size,read-only', '-t', `=${viewer}`])
+    expect(pty?.args).toEqual([
+      '-u',
+      'attach-session',
+      '-f',
+      'ignore-size,read-only',
+      '-t',
+      `=${viewer}`,
+    ])
     expect(pty?.options).toMatchObject({ cols: 100, rows: 30 })
     expect(pty?.options.env).toMatchObject({ TERM: 'xterm-256color', COLORTERM: 'truecolor' })
     expect(pty?.options.env).not.toHaveProperty('TMUX')

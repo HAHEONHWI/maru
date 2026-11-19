@@ -70,6 +70,8 @@ import {
   listTerminals,
   newTerminalId,
   openTerminalScript,
+  openTerminalTmux,
+  type TerminalsRead,
   parseOpenTerminal,
   probe,
   terminalKey,
@@ -96,10 +98,29 @@ export interface RunsIpcDeps {
   /** When omitted, finished runs are not sent to a bot (tests can leave this out). */
   readonly sendCompletion?: (input: NotifySendInput) => Promise<NotifySendResult>
   /** The main log. A terminal that cannot open or attach says why here, not only in its pane. */
-  readonly log?: Pick<MainLog, 'warn'>
+  readonly log?: Pick<MainLog, 'warn' | 'info'>
 }
 
 const SLOW_LIST_MS = 3000
+/** A terminal opened this recently and missing from a listing gets the raw tmux lines logged. */
+const JUST_OPENED_MS = 60_000
+const RAW_LOG_LINES = 3
+const RAW_LOG_CHARS = 200
+
+/** Which locale variables the app has; tmux prints tabs as `_` without a UTF-8 one. */
+function localeOf(env: NodeJS.ProcessEnv): string {
+  return ['LC_ALL', 'LC_CTYPE', 'LANG'].map((name) => `${name}=${env[name] ?? 'unset'}`).join(' ')
+}
+
+/** A few raw lines, JSON-quoted so tabs show as \t and stay apart from `_`. */
+function rawLines(stdout: string): string {
+  return stdout
+    .split('\n')
+    .filter((line) => line !== '')
+    .slice(0, RAW_LOG_LINES)
+    .map((line) => JSON.stringify(line.slice(0, RAW_LOG_CHARS)))
+    .join(' ')
+}
 
 interface Registry {
   readonly settings: WorkspacesSettings
@@ -181,6 +202,39 @@ export function registerRunsIpc({
         ? deps.sendCompletion(input)
         : Promise.resolve({ ok: false, error: 'Completion notify is not wired.' }),
   })
+  /** Last logged listing per location, so only a change is logged, not every poll. */
+  const loggedListing = new Map<LocationId, string>()
+  /** Terminals opened here, by key, with when. */
+  const justOpened = new Map<SessionKey, number>()
+
+  function logTerminalsRead(source: RunsSource, read: TerminalsRead): void {
+    const location = source.location.id
+    const now = Date.now()
+    for (const [key, at] of justOpened) if (now - at > JUST_OPENED_MS) justOpened.delete(key)
+    const found = new Set(read.terminals.map((terminal) => terminal.key))
+    const missing = [...justOpened.keys()].filter(
+      (key) => parseSessionKey(key)?.location === location && !found.has(key),
+    )
+    const summary = read.result.ok
+      ? `${read.terminals.length} of ${read.lines} maru-term windows matched`
+      : `list-windows failed: ${read.result.error ?? 'no detail'}`
+    const signature = `${summary} missing=${missing.join(',')}`
+    if (loggedListing.get(location) === signature) return
+    loggedListing.set(location, signature)
+    const raw =
+      read.result.ok && read.lines > 0 && (missing.length > 0 || read.terminals.length < read.lines)
+        ? ` raw: ${rawLines(read.result.stdout)}`
+        : ''
+    if (missing.length > 0 || !read.result.ok) {
+      deps.log?.warn(
+        'runs',
+        `terminals on ${location}: ${summary}; just opened but not listed: ${missing.join(', ') || 'none'}${raw}`,
+      )
+    } else {
+      deps.log?.info('runs', `terminals on ${location}: ${summary}${raw}`)
+    }
+  }
+
   const notifyChanged = () => {
     broadcastToWindows(RUNS_CHANNEL.changed, [], contents)
   }
@@ -316,7 +370,7 @@ export function registerRunsIpc({
     try {
       const [{ records, problem }, terminals] = await Promise.all([
         source.list(),
-        listTerminals(source),
+        listTerminals(source, (read) => logTerminalsRead(source, read)),
       ])
       const listing: LocationListing = { ...source.location, problem }
       return { listing, runs: records.map((r) => located(r.summary)), terminals }
@@ -352,6 +406,7 @@ export function registerRunsIpc({
     const target = { session: TERMINAL_SESSION, window: ref.id }
     try {
       const control = await attachments.attach(sink, key, target, size, source, 'control')
+      deps.log?.info('runs', `attach ${key} live (${control})`)
       return { kind: 'live', control }
     } catch (error) {
       deps.log?.warn('runs', `attach ${key} failed`, error)
@@ -447,8 +502,16 @@ export function registerRunsIpc({
         const name = opened.cwd.split('/').pop() || opened.cwd
         const key = terminalKey(source, id)
         terminal = { key, location, name, cwd: opened.cwd, persistent: true }
+        justOpened.set(key, Date.now())
+        const version = await source.tmux(['-V'])
+        const app = version.ok ? version.stdout.trim() : `failed: ${version.error ?? 'no detail'}`
+        deps.log?.info(
+          'runs',
+          `open terminal ${key}: shell tmux ${openTerminalTmux(result.stdout) ?? 'unknown'}; app tmux -V ${app}; ${localeOf(deps.env)}`,
+        )
       } else if (opened.missing === 'tmux') {
         terminal = plain.open(source, folder, NEW_TERMINAL_SIZE)
+        deps.log?.info('runs', `open terminal ${terminal.key}: no tmux on ${location}, plain shell`)
       } else {
         const reason =
           opened.missing === 'folder'

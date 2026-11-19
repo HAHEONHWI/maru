@@ -38,7 +38,7 @@ session=${shellQuote(config.defaultSession)}
 b64() { base64 | tr -d '\\n'; }
 echo 'maru-runs 1'
 if command -v tmux >/dev/null 2>&1; then
-  tmux list-windows -a -F 'W	#{session_name}	#{window_name}	#{pane_dead}' 2>/dev/null
+  tmux -u list-windows -a -F 'W	#{session_name}	#{window_name}	#{pane_dead}' 2>/dev/null
 else
   echo 'E	no-tmux'
 fi
@@ -60,7 +60,7 @@ for k in *; do
     echo
     continue
   fi
-  screen=$(tmux capture-pane -p -J -t "=$session:=$k" 2>/dev/null | tail -n ${SCREEN_LINES})
+  screen=$(tmux -u capture-pane -p -J -t "=$session:=$k" 2>/dev/null | tail -n ${SCREEN_LINES})
   if [ -n "$screen" ]; then
     printf 'P\\t'; printf '%s\\n' "$screen" | b64; echo
   elif [ -f "$k/tty.log" ]; then
