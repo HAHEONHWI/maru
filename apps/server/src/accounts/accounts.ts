@@ -17,6 +17,8 @@ import { agentProvider, subscriptionSignIn } from "../providers/agent/index.js";
 import {
   Cancelled,
   DEFAULT_BASE_URL,
+  apiKeyProvider,
+  defaultBaseUrl,
   providerFor,
   wireForProvider,
   type FailureClass,
@@ -74,8 +76,9 @@ export async function providerAccountFor(
   if (row === undefined) throw new MethodError("not_found", `no account ${id}`);
   if (row.kind === "agent") return agentAccount(row);
   if (row.kind === "chatgpt") return chatgptProviderAccount(db, secrets, row, options);
-  const wire = wireForProvider(row.provider);
-  if (row.kind !== "api-key" || wire === undefined || (row.provider !== "anthropic" && row.provider !== "openai")) {
+  const providerName = apiKeyProvider(row.provider);
+  const wire = providerName === undefined ? undefined : wireForProvider(providerName);
+  if (row.kind !== "api-key" || providerName === undefined || wire === undefined) {
     throw new MethodError("unavailable", "this account has no adapter yet");
   }
   if (secrets.locked()) throw lockedError(secrets);
@@ -86,13 +89,15 @@ export async function providerAccountFor(
     rethrowSeal(error);
   }
   if (apiKey === null) throw new MethodError("unavailable", "this account has no API key");
+  const baseUrl = row.baseUrl ?? defaultBaseUrl(providerName);
+  if (baseUrl === undefined) throw new MethodError("unavailable", "an openai-compatible account needs a base URL");
   return {
     provider: providerFor(wire),
     account: {
       id,
-      provider: row.provider,
+      provider: providerName,
       wire,
-      baseUrl: row.baseUrl ?? DEFAULT_BASE_URL[row.provider],
+      baseUrl,
       apiKey,
     },
   };
@@ -111,8 +116,11 @@ export async function addAccount(
 ): Promise<Account> {
   if (params.kind === "chatgpt") return addChatGpt(db, secrets, params, now, fetchImpl);
   if (params.kind === "subscription") return addSubscription(db, params, now);
+  if (params.provider === "openai-compatible" && params.baseUrl === undefined) {
+    throw new MethodError("unavailable", "an openai-compatible account needs a base URL");
+  }
   if (wireForProvider(params.provider) === undefined) {
-    throw new MethodError("unavailable", "the chat-completions format is not available yet");
+    throw new MethodError("unavailable", "this account has no adapter yet");
   }
   const existing = readAccount(db, params.id);
   if (existing !== null) {
