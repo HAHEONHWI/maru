@@ -1,17 +1,24 @@
 import { describe, expect, it } from "vitest";
-import { MARU_COMMANDS, missingSettingsCommands, SETTINGS_METHODS } from "./settings-parity.js";
+import { METHOD_NAMES } from "./methods.js";
+import { HANDSHAKE_METHODS, MARU_COMMANDS, missingSettingsCommands, SETTINGS_METHODS } from "./settings-parity.js";
 
 describe("settings parity", () => {
-  it("every settings method has a maru command", () => {
+  it("every method except hello has a maru command", () => {
     expect(missingSettingsCommands(SETTINGS_METHODS, MARU_COMMANDS)).toEqual([]);
+    expect([...SETTINGS_METHODS, ...HANDSHAKE_METHODS].sort()).toEqual([...METHOD_NAMES].sort());
   });
 
-  it("names a settings method that has no command", () => {
+  it("names a method that has no command", () => {
     expect(
       missingSettingsCommands(
         ["settings.update", "bot.update"],
         [{ command: "maru settings set", method: "settings.update" }],
       ),
     ).toEqual(["bot.update"]);
+  });
+
+  it("fails when a command is removed", () => {
+    const commands = MARU_COMMANDS.filter((entry) => entry.method !== "settings.update");
+    expect(missingSettingsCommands(SETTINGS_METHODS, commands)).toContain("settings.update");
   });
 });

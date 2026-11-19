@@ -108,6 +108,14 @@ export const METHODS = {
     params: object({ bot: id, path: filePath, key }),
     result: empty,
   },
+  "profile.read": {
+    params: empty,
+    result: object({ text, modifiedAt: nullable(timestamp) }),
+  },
+  "profile.write": {
+    params: object({ text, key }, { baseModifiedAt: timestamp }),
+    result: object({ text, modifiedAt: timestamp }),
+  },
 
   "conversation.read": {
     params: object({ conversation: id }, { before: seq, limit: integer({ min: 1, max: 500 }) }),
