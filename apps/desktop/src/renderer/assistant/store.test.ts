@@ -6,6 +6,7 @@ import type {
   AssistantPush,
   Message,
   Run,
+  SendInput,
   Session,
   SessionHistory,
   Subagent,
@@ -1113,7 +1114,7 @@ describe('createAssistantStore', () => {
       await h.store.send('Yes', [], undefined, {
         replyTo: { id: '6f1c2c3e-0000-4000-8000-000000000001', text: 'Ship it?', sender: 'Scout' },
       })
-      const sent = h.api.send.mock.calls[0]?.[0]
+      const sent = (h.api.send.mock.calls as unknown as [SendInput][])[0]?.[0]
       expect(sent?.replyToId).toBeUndefined()
       expect(sent?.text).toContain('Ship it?')
       expect(sent?.text).toMatch(/Yes$/)
