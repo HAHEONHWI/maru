@@ -369,6 +369,10 @@ BEGIN
 END;
 `;
 
+const APPROVAL_BINDING_SQL = `
+ALTER TABLE approvals ADD COLUMN binding TEXT;
+`;
+
 const ENTRY_SKIPS_SQL = `
 CREATE TABLE entry_skips (
   account_id TEXT NOT NULL REFERENCES accounts (id) ON DELETE CASCADE,
@@ -454,6 +458,11 @@ export const MIGRATIONS: readonly Migration[] = [
     version: 7,
     name: "plugin_skills",
     sql: PLUGIN_SKILLS_SQL,
+  },
+  {
+    version: 8,
+    name: "approval_binding",
+    sql: APPROVAL_BINDING_SQL,
   },
 ];
 

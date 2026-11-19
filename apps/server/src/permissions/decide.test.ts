@@ -20,9 +20,31 @@ function request(overrides: Partial<DecideRequest> = {}): DecideRequest {
     alwaysAsk: false,
     settingsChange: false,
     review: null,
+    connector: null,
     ...overrides,
   };
 }
+
+function connectorSubject(tool: string): DecideRequest["connector"] {
+  return { connectorId: "mail", tool, address: "mail/work", arguments: { q: "ok" } };
+}
+
+const connectorProbe = {
+  tool: "connector_call",
+  contained: false,
+  command: "npm publish",
+  alwaysAsk: true,
+  settingsChange: false,
+} as const;
+
+const connectorEffects = ["read", "write", "send", "irreversible"] as const;
+
+const connectorDefaults = {
+  read: { "read-only": "allow", guarded: "allow", workspace: "allow", full: "allow" },
+  write: { "read-only": "deny", guarded: "ask", workspace: "ask", full: "allow" },
+  send: { "read-only": "deny", guarded: "ask", workspace: "ask", full: "ask" },
+  irreversible: { "read-only": "deny", guarded: "ask", workspace: "ask", full: "ask" },
+} as const satisfies Record<(typeof connectorEffects)[number], Record<ResolvedMode, Decision>>;
 
 interface Case {
   readonly name: string;
@@ -157,6 +179,87 @@ const cases: readonly Case[] = [
     allow,
   ),
   at("settings change by the orchestrator asks in guarded", "guarded", "ask", { settingsChange: true }, lead),
+  at("settings change by a non-orchestrator is denied in guarded", "guarded", "deny", { settingsChange: true }, allow),
+  at("settings change by a non-orchestrator is denied in workspace", "workspace", "deny", { settingsChange: true }, allow),
+  at("settings change by the orchestrator asks in read-only", "read-only", "ask", { settingsChange: true }, lead),
+  at("settings change by the orchestrator asks in workspace", "workspace", "ask", { settingsChange: true }, lead),
+  ...connectorEffects.flatMap((effect) =>
+    modes.map((mode) =>
+      at(`connector ${effect} ${mode}`, mode, connectorDefaults[effect][mode], {
+        ...connectorProbe,
+        effect,
+        connector: connectorSubject(effect === "write" ? "send_mail" : "search"),
+      }),
+    ),
+  ),
+  at(
+    "connector guarded write allowlist hit",
+    "guarded",
+    "allow",
+    { ...connectorProbe, effect: "write", connector: connectorSubject("send") },
+    { allowlist: ["  connector:mail/send  "], orchestrator: false },
+  ),
+  at(
+    "connector guarded write allowlist miss",
+    "guarded",
+    "ask",
+    { ...connectorProbe, effect: "write", connector: connectorSubject("send_mail") },
+    { allowlist: ["connector:mail/send"], orchestrator: false },
+  ),
+  at("connector workspace write cleared", "workspace", "allow", {
+    ...connectorProbe,
+    effect: "write",
+    review: "cleared",
+    connector: connectorSubject("search"),
+  }),
+  at("connector workspace write not cleared", "workspace", "ask", {
+    ...connectorProbe,
+    effect: "write",
+    review: "not-cleared",
+    connector: connectorSubject("search"),
+  }),
+  at("connector guarded write cleared without an allowlist entry still asks", "guarded", "ask", {
+    ...connectorProbe,
+    effect: "write",
+    review: "cleared",
+    connector: connectorSubject("search"),
+  }),
+  at("connector full irreversible cleared", "full", "allow", {
+    ...connectorProbe,
+    effect: "irreversible",
+    review: "cleared",
+    connector: connectorSubject("delete_page"),
+  }),
+  at("connector full irreversible not cleared", "full", "ask", {
+    ...connectorProbe,
+    effect: "irreversible",
+    review: "not-cleared",
+    connector: connectorSubject("delete_page"),
+  }),
+  at("connector guarded irreversible cleared still asks", "guarded", "ask", {
+    ...connectorProbe,
+    effect: "irreversible",
+    review: "cleared",
+    connector: connectorSubject("delete_page"),
+  }),
+  at("connector workspace irreversible cleared still asks", "workspace", "ask", {
+    ...connectorProbe,
+    effect: "irreversible",
+    review: "cleared",
+    connector: connectorSubject("delete_page"),
+  }),
+  at("connector full send cleared still asks", "full", "ask", {
+    ...connectorProbe,
+    effect: "send",
+    review: "cleared",
+    connector: connectorSubject("send"),
+  }),
+  at("connector guarded send cleared still asks", "guarded", "ask", {
+    ...connectorProbe,
+    effect: "send",
+    review: "cleared",
+    connector: connectorSubject("send"),
+  }),
 ];
 
 describe("decide", () => {

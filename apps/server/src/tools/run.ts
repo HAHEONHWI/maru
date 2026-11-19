@@ -7,16 +7,21 @@ import { TURN_TOKEN_ENV, tokenForTurn } from "../approvals/token.js";
 import { readBot } from "../bots/bots.js";
 import { DIRECTORY_MODE, FILE_MODE } from "../daemon/paths.js";
 import { errorCode } from "../daemon/errors.js";
-import { textOrNull } from "../db/rows.js";
+import { listStoredMessages } from "../conversations/messages.js";
+import { text, textOrNull } from "../db/rows.js";
 import type { McpClient } from "../connectors/connectors.js";
 import { runnerIs, setToolRunner, type StoredToolCall, type ToolOutcome } from "../loop/engine.js";
+import type { ModelRequest } from "../providers/types.js";
 import { classifyCommand, commandReferencesFile } from "../permissions/command.js";
+import { approvalBinding } from "../permissions/canonical.js";
 import { decide, type DecideRequest, type Decision } from "../permissions/decide.js";
+import { parseReview, reviewRequest, reviewRequired, type ReviewVerdict } from "../permissions/review.js";
+import { effectFor, ruleEffect } from "../permissions/effect.js";
 import { readResolvedMode } from "../permissions/mode.js";
 import { botFolder, contained } from "../permissions/paths.js";
 import { commandSegments } from "../permissions/segments.js";
 import { SECRETS_FILENAME, type SecretStore } from "../secrets/store.js";
-import { connectorToolName, runConnectorTool } from "./connector.js";
+import { connectorToolName, inspectConnectorCall, runConnectorTool, type InspectedCall } from "./connector.js";
 import { readSkill } from "../skills/skills.js";
 import { searchHistory } from "./history.js";
 import { redactStoredText } from "./redact.js";
@@ -52,6 +57,7 @@ export type ToolAssessment =
       readonly tool: string;
       readonly summary: string;
       readonly detail: string;
+      readonly binding?: string;
     };
 
 type Classified =
@@ -60,6 +66,10 @@ type Classified =
       readonly kind: "connector";
       readonly name: "connector_search" | "connector_call";
       readonly args: Record<string, unknown>;
+      readonly decision: Decision | null;
+      readonly summary: string;
+      readonly detail: string;
+      readonly binding: string | null;
     }
   | {
       readonly kind: "ruled";
@@ -83,9 +93,24 @@ export function installToolRunner(
 }
 
 export async function assessInstalled(call: StoredToolCall): Promise<ToolAssessment | null> {
-  if (installedRunner === null || installedEnv === null || !runnerIs(installedRunner)) return null;
-  const classified = await classify(installedEnv, call);
-  if (classified.kind === "stored" || classified.kind === "connector") return { kind: "stored" };
+  const env = installedEnv;
+  if (installedRunner === null || env === null || !runnerIs(installedRunner)) return null;
+  const classified = await classify(env, call);
+  if (classified.kind === "stored") return { kind: "stored" };
+  if (classified.kind === "connector") {
+    if (classified.decision === null) return { kind: "stored" };
+    const tool = call.name.length > 0 ? call.name.slice(0, 200) : "connector_call";
+    const ruled = {
+      kind: "ruled" as const,
+      decision: classified.decision,
+      tool,
+      summary: classified.summary,
+      detail: classified.detail,
+    };
+    if (classified.decision !== "ask" || classified.binding === null) return ruled;
+    rememberBinding(env.db, call.messageId, classified.binding);
+    return { ...ruled, binding: classified.binding };
+  }
   const tool = call.name.length > 0 ? call.name.slice(0, 200) : "tool";
   return {
     kind: "ruled",
@@ -111,6 +136,17 @@ async function runCall(env: ToolEnvironment, call: StoredToolCall): Promise<Tool
   const classified = await classify(env, call);
   if (classified.kind === "stored") return classified.outcome;
   if (classified.kind === "connector") {
+    if (classified.decision !== null) {
+      const askWaived = call.granted === true && classified.decision === "ask";
+      if (askWaived) {
+        if (classified.binding === null || storedBinding(env.db, call.messageId) !== classified.binding) {
+          return outcome("denied", "Not allowed", "This call is not allowed.");
+        }
+      } else {
+        const refused = refusal(classified.decision);
+        if (refused !== null) return refused;
+      }
+    }
     const result = await runConnectorTool(env, classified.name, classified.args);
     return outcome(result.status, result.summary, result.text);
   }
@@ -141,7 +177,10 @@ async function classify(env: ToolEnvironment, call: StoredToolCall): Promise<Cla
   const args = parseArguments(call.arguments);
   if (args === null) return storedOutcomeOf(outcome("failed", "The arguments are not valid.", "The arguments are not valid."));
   const connector = connectorToolName(call.name);
-  if (connector !== null) return { kind: "connector", name: connector, args };
+  if (connector === "connector_search") {
+    return { kind: "connector", name: connector, args, decision: null, summary: "", detail: "", binding: null };
+  }
+  if (connector === "connector_call") return classifyConnectorCall(env, call, args);
   const parsed = parseAction(call.name, args);
   if (!parsed.ok) return storedOutcomeOf(outcome("failed", parsed.message, parsed.message));
 
@@ -162,6 +201,123 @@ async function classify(env: ToolEnvironment, call: StoredToolCall): Promise<Cla
         });
   const described = describe(parsed.action);
   return { kind: "ruled", decision, action: parsed.action, folder, summary: described.summary, detail: described.detail };
+}
+
+async function classifyConnectorCall(env: ToolEnvironment, call: StoredToolCall, args: Record<string, unknown>): Promise<Classified> {
+  const inspected = inspectConnectorCall(env.db, args);
+  if (!inspected.ok) return storedOutcomeOf(outcome("failed", inspected.message, inspected.message));
+  const bot = readBot(env.db, call.botId);
+  if (bot === null) return storedOutcomeOf(outcome("failed", "The bot is not stored.", "The bot is not stored."));
+  const effect = effectFor({
+    name: inspected.tool.name,
+    userEffect: ruleEffect(inspected.connector.toolRules, inspected.tool.name),
+    pluginEffect: null,
+    trustReadOnly: inspected.connector.trustReadOnly,
+    readOnlyHint: inspected.tool.readOnlyHint === true,
+    destructiveHint: inspected.tool.destructiveHint === true,
+  });
+  const mode = readResolvedMode(env.db, call.conversationId);
+  const reviewed = reviewRequired(effect, mode) ? await connectorReview(env, call, inspected) : null;
+  const decision = decide(
+    mode,
+    {
+      tool: "connector_call",
+      effect,
+      contained: false,
+      command: null,
+      alwaysAsk: false,
+      settingsChange: false,
+      review: reviewed === null ? null : reviewed.verdict,
+      connector: {
+        connectorId: inspected.connector.id,
+        tool: inspected.tool.name,
+        address: inspected.address,
+        arguments: inspected.arguments,
+      },
+    },
+    { allowlist: bot.allowlist, orchestrator: bot.orchestrator },
+  );
+  const detail = JSON.stringify(inspected.arguments);
+  const binding = approvalBinding({
+    address: inspected.address,
+    tool: inspected.tool.name,
+    arguments: inspected.arguments,
+  });
+  const line = `${inspected.address} ${inspected.tool.name}`;
+  const summary = reviewed === null ? line : `${reviewed.reason} ${line}`.trim();
+  return {
+    kind: "connector",
+    name: "connector_call",
+    args,
+    decision,
+    summary: summary.slice(0, 500),
+    detail: detail.length <= 4000 ? detail : detail.slice(0, 4000),
+    binding,
+  };
+}
+
+async function connectorReview(
+  env: ToolEnvironment,
+  call: StoredToolCall,
+  inspected: Extract<InspectedCall, { ok: true }>,
+): Promise<ReviewVerdict> {
+  const cached = readReview(env.db, call.messageId);
+  if (cached !== null) return cached;
+  const verdict = await askedReview(call, reviewRequest({
+    history: reviewHistory(env.db, call.conversationId),
+    routinePrompt: turnPrompt(env.db, call.turnId),
+    call: {
+      address: inspected.address,
+      tool: inspected.tool.name,
+      arguments: inspected.arguments,
+    },
+  }));
+  writeReview(env.db, call.messageId, verdict);
+  return verdict;
+}
+
+async function askedReview(call: StoredToolCall, request: ModelRequest): Promise<ReviewVerdict> {
+  if (call.complete === undefined) return { verdict: "not-cleared", reason: "" };
+  try {
+    return parseReview(await call.complete(request));
+  } catch {
+    return { verdict: "not-cleared", reason: "" };
+  }
+}
+
+function reviewHistory(db: ToolEnvironment["db"], conversationId: string): { kind: string; text: string }[] {
+  return listStoredMessages(db, conversationId).map((row) => {
+    if (row.message.kind !== "step") return { kind: row.message.kind, text: row.message.text };
+    return { kind: "tool", text: row.step?.result ?? "" };
+  });
+}
+
+function turnPrompt(db: ToolEnvironment["db"], turnId: string): string | null {
+  const row = db.prepare("SELECT trigger, prompt FROM turns WHERE id = ?").get(turnId);
+  if (row === undefined) return null;
+  const prompt = textOrNull(row, "prompt");
+  if (text(row, "trigger") === "routine" || (prompt !== null && prompt.length > 0)) return prompt;
+  return null;
+}
+
+function readReview(db: ToolEnvironment["db"], messageId: string): ReviewVerdict | null {
+  const data = messageData(db, messageId);
+  if (data === null) return null;
+  const review = data["review"];
+  if (typeof review !== "object" || review === null || Array.isArray(review)) return null;
+  const record = review as Record<string, unknown>;
+  const verdict = record["verdict"];
+  const reason = record["reason"];
+  if ((verdict !== "cleared" && verdict !== "not-cleared") || typeof reason !== "string") return null;
+  return { verdict, reason };
+}
+
+function writeReview(db: ToolEnvironment["db"], messageId: string, verdict: ReviewVerdict): void {
+  if (readReview(db, messageId) !== null) return;
+  updateMessageData(db, messageId, (data) => {
+    data["review"] = { verdict: verdict.verdict, reason: verdict.reason };
+    return true;
+  });
 }
 
 function storedOutcomeOf(result: ToolOutcome): Classified {
@@ -206,6 +362,47 @@ function readSkillTool(dataDir: string, name: string, offset: number, limit: num
   if (body === null) return outcome("failed", "No such skill", "No such skill");
   const text = textLines(body).slice(offset, offset + limit).join("\n");
   return outcome("done", text, text);
+}
+
+function rememberBinding(db: DatabaseSync, messageId: string, binding: string): void {
+  updateMessageData(db, messageId, (data) => {
+    if (typeof data["binding"] === "string") return false;
+    data["binding"] = binding;
+    return true;
+  });
+}
+
+function updateMessageData(
+  db: DatabaseSync,
+  messageId: string,
+  change: (data: Record<string, unknown>) => boolean,
+): void {
+  const data = messageData(db, messageId);
+  if (data === null) return;
+  if (!change(data)) return;
+  db.prepare("UPDATE messages SET data = ? WHERE id = ?").run(JSON.stringify(data), messageId);
+}
+
+function storedBinding(db: DatabaseSync, messageId: string): string | null {
+  const data = messageData(db, messageId);
+  if (data === null) return null;
+  const binding = data["binding"];
+  return typeof binding === "string" ? binding : null;
+}
+
+function messageData(db: DatabaseSync, messageId: string): Record<string, unknown> | null {
+  const row = db.prepare("SELECT data FROM messages WHERE id = ?").get(messageId);
+  if (row === undefined) return null;
+  const raw = textOrNull(row, "data");
+  if (raw === null) return {};
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw) as unknown;
+  } catch {
+    return null;
+  }
+  if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) return null;
+  return parsed as Record<string, unknown>;
 }
 
 function storedOutcome(db: DatabaseSync, messageId: string): ToolOutcome | "missing" | "run" {
@@ -332,6 +529,7 @@ function requestFor(action: Action, folder: string): DecideRequest {
         alwaysAsk: false,
         settingsChange: false,
         review: null,
+        connector: null,
       };
     case "write":
     case "edit":
@@ -343,6 +541,7 @@ function requestFor(action: Action, folder: string): DecideRequest {
         alwaysAsk: false,
         settingsChange: false,
         review: null,
+        connector: null,
       };
     case "shell": {
       const classified = classifyCommand(action.command, folder, folder);
@@ -354,6 +553,7 @@ function requestFor(action: Action, folder: string): DecideRequest {
         alwaysAsk: classified.alwaysAsk,
         settingsChange: false,
         review: null,
+        connector: null,
       };
     }
     default:
