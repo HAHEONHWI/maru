@@ -4,7 +4,7 @@
  * MARU_FAKE_PERMISSION, MARU_FAKE_LIMIT. MARU_FAKE_DIR receives pid, ready, and cancel files.
  */
 import { spawn, type ChildProcess } from "node:child_process";
-import { writeFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { writeFile } from "node:fs/promises";
 import { createInterface } from "node:readline";
 import type { Readable, Writable } from "node:stream";
@@ -133,6 +133,22 @@ const client = new Peer(
   },
 );
 
+function authStatus(): unknown {
+  const state = authState();
+  if (state !== "authenticated") return { state };
+  return { state: "authenticated", accounts: [{ _meta: { claudeCode: { kind: "account", plan: "synthetic" } } }] };
+}
+
+function authState(): string {
+  if (fakeDir === undefined || fakeDir.length === 0) return "authenticated";
+  try {
+    const line = readFileSync(join(fakeDir, "auth"), "utf8").split(/\r?\n/, 1)[0]?.trim() ?? "";
+    return line.length > 0 ? line : "authenticated";
+  } catch {
+    return "authenticated";
+  }
+}
+
 async function handle(method: string, params: unknown): Promise<unknown> {
   if (method === "initialize") {
     return {
@@ -142,9 +158,7 @@ async function handle(method: string, params: unknown): Promise<unknown> {
       authMethods: [],
     };
   }
-  if (method === "auth/status") {
-    return { state: "authenticated", accounts: [{ _meta: { claudeCode: { kind: "account", plan: "synthetic" } } }] };
-  }
+  if (method === "auth/status") return authStatus();
   if (method === "session/new") return newSession(params);
   if (method === "session/set_config_option") return {};
   if (method === "session/prompt") return prompt(params);

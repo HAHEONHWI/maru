@@ -245,7 +245,7 @@ describe("ChatGPT account on the server", () => {
     expect(signed.stdout).toBe("signed in plan\n");
     const added = await callMethod(started.daemon.socketPath, "account.list", {});
     const account = added.accounts.find((item) => item.id === "plan");
-    expect(account).toMatchObject({ kind: "chatgpt", clientId: ISSUED, status: "unknown" });
+    expect(account).toMatchObject({ kind: "chatgpt", clientId: ISSUED, status: "signed-in" });
     const row = accountRow(started.dataDir, "plan");
     expect(row).toMatchObject({ kind: "chatgpt", clientId: ISSUED, subject: SUBJECT });
     await waitFor(async () => {
@@ -407,7 +407,7 @@ describe("ChatGPT account on the server", () => {
       expect(kept.account.apiKey).toBe(ACCESS);
       expect((await readSeal(started.daemon)).refreshToken).toBe(REFRESH);
       const listed = await callMethod(started.daemon.socketPath, "account.list", {});
-      expect(listed.accounts.find((item) => item.id === "plan")).toMatchObject({ status: "unknown" });
+      expect(listed.accounts.find((item) => item.id === "plan")).toMatchObject({ status: "signed-in" });
       started.issuer.setMode("invalid_grant");
       const posts = started.issuer.tokenPosts;
       await expect(providerAccountFor(db, started.daemon.secrets, "plan", { fetch: started.issuer.fetch, now: new Date() })).rejects.toMatchObject({

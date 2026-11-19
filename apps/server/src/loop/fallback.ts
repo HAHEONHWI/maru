@@ -1,6 +1,6 @@
 import type { DatabaseSync } from "node:sqlite";
 import { chainEntry, parse, type Attempt, type ChainEntry } from "@chaeyn/maru-protocol";
-import { flagSkippedAccount } from "../accounts/accounts.js";
+import { clearExpiredUsageLimit, failureFlag, flagSkippedAccount } from "../accounts/accounts.js";
 import { readBot } from "../bots/bots.js";
 import { clipText } from "../conversations/messages.js";
 import { withTransaction } from "../db/database.js";
@@ -144,10 +144,22 @@ export function entrySkipReason(db: DatabaseSync, entry: ChainEntry, now: Date):
   if (row === undefined) return "no account";
   const status = text(row, "status");
   const error = textOrNull(row, "error");
-  if (status === "needs-sign-in") return error ?? "needs sign-in";
-  if (status === "unusable") return error ?? "unusable";
-  const accountUntil = textOrNull(row, "skip_until");
-  if (accountUntil !== null && Date.parse(accountUntil) > now.getTime()) return error ?? "skipped";
+  if (status === "usage-limit-reached") {
+    const until = textOrNull(row, "skip_until");
+    if (until !== null && Date.parse(until) > now.getTime()) return error ?? "usage limit reached";
+    clearExpiredUsageLimit(db, entry.account, now.toISOString());
+  } else if (status === "needs-sign-in") {
+    return error ?? "needs sign-in";
+  } else if (status === "unusable") {
+    return error ?? "unusable";
+  } else if (status === "plan-sharing-not-granted") {
+    return error ?? "plan sharing not granted";
+  } else if (status === "signed-out") {
+    return error ?? "signed out";
+  } else {
+    const accountUntil = textOrNull(row, "skip_until");
+    if (accountUntil !== null && Date.parse(accountUntil) > now.getTime()) return error ?? "skipped";
+  }
   const modelSkip = db
     .prepare("SELECT skip_until, error FROM entry_skips WHERE account_id = ? AND model_id = ?")
     .get(entry.account, entry.model);
@@ -159,24 +171,19 @@ export function entrySkipReason(db: DatabaseSync, entry: ChainEntry, now: Date):
 
 export function persistSkip(db: DatabaseSync, entry: ChainEntry, failure: FailureClass, now: Date): void {
   const iso = now.toISOString();
-  if (failure.skip === "none") return;
-  if (failure.skip === "ten-minutes") {
-    writeEntrySkip(db, entry, skipUntilIso(now, null), failure.message);
+  const decision = failureFlag(accountKind(db, entry.account), failure);
+  if (decision.kind === "none") return;
+  if (decision.kind === "usage-limit") {
+    const until = skipUntilIso(now, null);
+    flagSkippedAccount(db, entry.account, { kind: "usage-limit", skipUntil: until, error: failure.message }, iso);
+    writeEntrySkip(db, entry, until, failure.message);
     return;
   }
-  if (failure.skip === "until-fixed") {
-    if (failure.failure === "auth") {
-      flagSkippedAccount(db, entry.account, { kind: "needs-sign-in", error: failure.message }, iso);
-      return;
-    }
-    flagSkippedAccount(db, entry.account, { kind: "unusable", error: failure.message }, iso);
+  if (decision.kind === "status") {
+    flagSkippedAccount(db, entry.account, { kind: "status", status: decision.status, error: failure.message }, iso);
     return;
   }
-  if (failure.failure === "auth") {
-    flagSkippedAccount(db, entry.account, { kind: "needs-sign-in", error: failure.message }, iso);
-    return;
-  }
-  if (failure.failure === "quota") {
+  if (decision.kind === "clock") {
     flagSkippedAccount(
       db,
       entry.account,
@@ -186,6 +193,12 @@ export function persistSkip(db: DatabaseSync, entry: ChainEntry, failure: Failur
     return;
   }
   writeEntrySkip(db, entry, skipUntilIso(now, failure.retryAfterSeconds), failure.message);
+}
+
+function accountKind(db: DatabaseSync, id: string): string {
+  const row = db.prepare("SELECT kind FROM accounts WHERE id = ?").get(id);
+  if (row === undefined) return "api-key";
+  return text(row, "kind");
 }
 
 function writeEntrySkip(db: DatabaseSync, entry: ChainEntry, until: string, message: string): void {

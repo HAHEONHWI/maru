@@ -270,9 +270,22 @@ function formatAccounts(accounts: readonly Account[]): string {
     .map((account) => {
       const kind = describeAccount(account);
       const problem = account.error === null ? "" : `  ${account.error}`;
-      return `${account.id}  ${account.kind}  ${kind}  ${account.label}  ${account.status}${problem}\n`;
+      return `${account.id}  ${account.kind}  ${kind}  ${account.label}  ${statusPhrase(account)}${problem}\n`;
     })
     .join("");
+}
+
+const STATUS_PHRASE: Readonly<Record<string, string>> = {
+  "signed-out": "signed out",
+  "signed-in": "signed in",
+  "needs-sign-in": "needs sign-in",
+  "plan-sharing-not-granted": "plan sharing not granted",
+  "usage-limit-reached": "usage limit reached",
+};
+
+function statusPhrase(account: Account): string {
+  if (account.kind === "api-key") return account.status;
+  return STATUS_PHRASE[account.status] ?? account.status;
 }
 
 function describeAccount(account: Account): string {
