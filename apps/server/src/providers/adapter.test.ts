@@ -4,9 +4,10 @@ import { describe, expect, it } from "vitest";
 import { parseSse } from "./sse.js";
 import { reduceWire, type FailureCase, type Wire } from "./reduce.js";
 import { buildRequest } from "./request.js";
+import { chatProvider } from "./chat.js";
 import { messagesProvider } from "./messages.js";
 import { responsesProvider } from "./responses.js";
-import { classifyMessages, classifyResponses, safeMessage } from "./classify.js";
+import { classifyChatCompletions, classifyMessages, classifyResponses, safeMessage } from "./classify.js";
 import { buildPlanRequest } from "./responses.js";
 import { Cancelled, ProviderError, type FetchLike, type HttpAccount, type ModelEvent, type ModelRequest, type Provider } from "./types.js";
 
@@ -34,9 +35,7 @@ type ErrorFixture = {
   signal: { retryAfterSeconds?: number };
 };
 
-const recorded = (JSON.parse(read("errors.json")) as ErrorFixture[]).filter(
-  (fixture) => fixture.wire === "messages" || fixture.wire === "responses",
-);
+const recorded = JSON.parse(read("errors.json")) as ErrorFixture[];
 
 function accountFor(wire: "messages" | "responses"): HttpAccount {
   return {
@@ -114,7 +113,8 @@ describe("classify from recorded errors", () => {
   it.each(recorded.map((fixture) => [`${fixture.wire} ${fixture.case} ${String(fixture.status)}`, fixture] as const))(
     "%s",
     (_name, fixture) => {
-      const classify = fixture.wire === "messages" ? classifyMessages : classifyResponses;
+      const classify =
+        fixture.wire === "messages" ? classifyMessages : fixture.wire === "responses" ? classifyResponses : classifyChatCompletions;
       const failure = classify({ status: fixture.status, headers: fixture.headers, body: fixture.body });
       const header = fixture.headers["retry-after"];
       const retryAfter = fixture.signal.retryAfterSeconds ?? (header !== undefined && /^\d+$/.test(header) ? Number(header) : null);
@@ -461,5 +461,98 @@ describe("model lists", () => {
     });
     expect(failed.builtIn).toBe(true);
     expect(failed.models.map((model) => model.id)).toEqual(["gpt-6.2-sol", "gpt-6.1-sol"]);
+  });
+
+  it("lists chat-completions models from one page", async () => {
+    const urls: string[] = [];
+    const fetchImpl = asFetch((url) => {
+      urls.push(url);
+      return sseResponse(JSON.stringify({ data: [{ id: "gemini-synthetic" }] }), 200, { "content-type": "application/json" });
+    });
+    const listed = await chatProvider.models(chatAccount(), { fetch: fetchImpl });
+    expect(listed.builtIn).toBe(false);
+    expect(listed.models.map((model) => model.id)).toEqual(["gemini-synthetic"]);
+    expect(urls).toEqual(["https://generativelanguage.googleapis.com/v1beta/openai/models"]);
+  });
+});
+
+function chatAccount(): HttpAccount {
+  return {
+    id: "work",
+    provider: "google",
+    wire: "chat-completions",
+    baseUrl: "https://generativelanguage.googleapis.com/v1beta/openai",
+    apiKey: CANARY,
+  };
+}
+
+describe("chat-completions fixtures", () => {
+  it.each([
+    "openai-tool-turn",
+    "openrouter-tool-turn",
+    "xai-tool-turn",
+    "google-tool-turn",
+    "openai-refusal",
+    "openrouter-error-midstream",
+    "openai-cut-stream",
+  ])("%s matches the reducer", async (name) => {
+    const text = read(`chat-completions/${name}.sse`);
+    const expected = reduceWire("chat-completions", parseSse(text)).events;
+    const events = await collect(
+      chatProvider.stream({ model: "test-model", messages: [{ role: "user", text: "Hi" }] }, chatAccount(), {
+        fetch: asFetch(() => sseResponse(text)),
+      }),
+    );
+    expect(events).toEqual(expected);
+    expect(JSON.stringify(events)).not.toContain(CANARY);
+    const dones = events.filter((event) => event.type === "done");
+    expect(dones).toHaveLength(name === "openai-cut-stream" ? 0 : 1);
+  });
+
+  it("keeps a tool call that arrives with no index", async () => {
+    const frame = (value: unknown): string => `data: ${JSON.stringify(value)}\n\n`;
+    const text = [
+      frame({ choices: [{ delta: { tool_calls: [{ function: { name: "get_weather", arguments: '{"city":' } }] } }] }),
+      frame({ choices: [{ delta: { tool_calls: [{ function: { arguments: '"Testville"}' } }] }, finish_reason: "stop" }] }),
+    ].join("");
+    const events = await collect(
+      chatProvider.stream({ model: "test-model", messages: [{ role: "user", text: "Hi" }] }, chatAccount(), {
+        fetch: asFetch(() => sseResponse(text)),
+      }),
+    );
+    const calls = events.filter((event) => event.type === "tool_call");
+    expect(calls).toEqual([
+      { type: "tool_call", call: { id: "", name: "get_weather", arguments: '{"city":"Testville"}' } },
+    ]);
+    expect(events.at(-1)).toMatchObject({ type: "done", stop: "tool_use" });
+  });
+
+  it("sends unknown tool-call fields back and always sends tools", () => {
+    const turn = reduceWire("chat-completions", parseSse(read("chat-completions/google-tool-turn.sse"))).turn;
+    const call = turn.toolCalls[0];
+    if (call === undefined) throw new Error("fixture has no tool call");
+    const built = buildRequest("chat-completions", {
+      model: "test-model",
+      messages: [
+        { role: "user", text: "Weather?", images: [{ mediaType: "image/png", data: "abc" }] },
+        { role: "assistant", text: "", toolCalls: [call] },
+        { role: "tool", callId: call.id, text: "clear" },
+      ],
+    });
+    expect(built.path).toBe("/chat/completions");
+    expect(built.body).toMatchObject({ stream: true, stream_options: { include_usage: true }, max_tokens: 4096, tools: [] });
+    expect(JSON.stringify(built.body)).toContain('"thought_signature":"c3ludGhldGljLXNpZ25hdHVyZQ=="');
+    expect(JSON.stringify(built.body)).toContain("data:image/png;base64,abc");
+    expect(JSON.stringify(built.body)).not.toContain(CANARY);
+    expect(built.body).not.toHaveProperty("temperature");
+  });
+
+  it("classifies recorded chat stops", () => {
+    const refusal = reduceWire("chat-completions", parseSse(read("chat-completions/openai-refusal.sse"))).events.at(-1);
+    const limited = reduceWire("chat-completions", parseSse(read("chat-completions/openrouter-error-midstream.sse"))).events.at(-1);
+    const tool = reduceWire("chat-completions", parseSse(read("chat-completions/xai-tool-turn.sse"))).events.at(-1);
+    expect(classifyChatCompletions(refusal)).toMatchObject({ failure: "refusal", action: "stop" });
+    expect(classifyChatCompletions(limited)).toMatchObject({ failure: "rate_limit", action: "retry" });
+    expect(() => classifyChatCompletions(tool)).toThrow(/does not apply/);
   });
 });
