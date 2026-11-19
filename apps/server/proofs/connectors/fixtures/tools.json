@@ -1,0 +1,68 @@
+[
+  {
+    "name": "search_pages",
+    "title": "Search pages",
+    "description": "Search the synthetic workspace for pages whose title or text matches the query.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "query": { "type": "string", "description": "Words to look for" },
+        "limit": { "type": "integer", "minimum": 1, "maximum": 50 }
+      },
+      "required": ["query"]
+    },
+    "annotations": { "readOnlyHint": true, "openWorldHint": true }
+  },
+  {
+    "name": "get_page",
+    "title": "Get page",
+    "description": "Read one synthetic page by id.",
+    "inputSchema": {
+      "type": "object",
+      "properties": { "page_id": { "type": "string" } },
+      "required": ["page_id"]
+    },
+    "annotations": { "readOnlyHint": true }
+  },
+  {
+    "name": "create_page",
+    "description": "Create a page under a parent page.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "parent_id": { "type": "string" },
+        "title": { "type": "string" },
+        "body": { "type": "string" }
+      },
+      "required": ["parent_id", "title"]
+    },
+    "annotations": { "readOnlyHint": false, "destructiveHint": false, "idempotentHint": false }
+  },
+  {
+    "name": "send_comment",
+    "title": "Send comment",
+    "description": "Post a comment on a page. Everyone who follows the page is notified.",
+    "inputSchema": {
+      "type": "object",
+      "properties": { "page_id": { "type": "string" }, "text": { "type": "string" } },
+      "required": ["page_id", "text"]
+    },
+    "annotations": { "openWorldHint": true }
+  },
+  {
+    "name": "delete_page",
+    "title": "Delete page",
+    "description": "Delete a page and every page under it.",
+    "inputSchema": {
+      "type": "object",
+      "properties": { "page_id": { "type": "string" } },
+      "required": ["page_id"]
+    },
+    "annotations": { "destructiveHint": true, "idempotentHint": true }
+  },
+  {
+    "name": "list_users",
+    "description": "List the synthetic workspace's users.",
+    "inputSchema": { "type": "object", "properties": {} }
+  }
+]

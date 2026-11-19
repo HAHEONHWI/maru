@@ -27,7 +27,8 @@
     "lint": "oxlint --config .oxlintrc.json .",
     "test": "vitest run",
     "build": "tsc -p tsconfig.build.json",
-    "proof:wire": "node proofs/wire/run.ts"
+    "proof:wire": "node proofs/wire/run.ts",
+    "proof:connectors": "node proofs/connectors/run.ts"
   },
   "dependencies": {
     "@chaeyn/maru-protocol": "0.1.0",
