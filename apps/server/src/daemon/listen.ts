@@ -1,6 +1,7 @@
 import { chmod, mkdir, stat, unlink } from "node:fs/promises";
 import type { Server as HttpServer } from "node:http";
 import { connect } from "node:net";
+import { join } from "node:path";
 import type { Duplex } from "node:stream";
 import { DaemonError, errorCode } from "./errors.js";
 import { DIRECTORY_MODE, SOCKET_MODE, type DataPaths } from "./paths.js";
@@ -9,10 +10,10 @@ export const STOP_DEADLINE_MS = 5_000;
 
 export async function ensureLayout(paths: DataPaths): Promise<void> {
   try {
-    await mkdir(paths.root, { recursive: true, mode: DIRECTORY_MODE });
-    await chmod(paths.root, DIRECTORY_MODE);
-    await mkdir(paths.logDir, { recursive: true, mode: DIRECTORY_MODE });
-    await chmod(paths.logDir, DIRECTORY_MODE);
+    for (const dir of [paths.root, paths.logDir, join(paths.root, "runs"), join(paths.root, "ssh")]) {
+      await mkdir(dir, { recursive: true, mode: DIRECTORY_MODE });
+      await chmod(dir, DIRECTORY_MODE);
+    }
   } catch (error) {
     if (errorCode(error) === "ENOTDIR") {
       throw new DaemonError("refused", "the data directory is not a directory", { cause: error });

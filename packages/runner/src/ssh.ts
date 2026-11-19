@@ -30,6 +30,8 @@ export function sshOptions(target: SshTarget): string[] {
     'ServerAliveInterval=15',
     'ServerAliveCountMax=2',
     'Compression=yes',
+    'StrictHostKeyChecking=yes',
+    'UpdateHostKeys=no',
     ...multiplex,
   ].flatMap((option) => ['-o', option])
 }
@@ -109,11 +111,12 @@ export function describeSshFailureWithFix(
 }
 
 
-export function createSshExec(target: SshTarget, timeoutMs = 15_000): ShellExec {
+export function createSshExec(target: SshTarget, timeoutMs = 15_000, env = process.env): ShellExec {
   return (command, stdin) =>
     new Promise((resolve) => {
       const child = spawn('ssh', [...sshOptions(target), target.host, command], {
         stdio: ['pipe', 'pipe', 'pipe'],
+        env,
       })
       let stdout = ''
       let stderr = ''

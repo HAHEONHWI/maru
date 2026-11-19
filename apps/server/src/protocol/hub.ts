@@ -1,6 +1,7 @@
 import type { DatabaseSync } from "node:sqlite";
 import type { EventFrame } from "@chaeyn/maru-protocol";
 import { eventsAfter } from "../db/database.js";
+import type { RunsContext } from "../runs/runs.js";
 import { renderEvent } from "./events.js";
 
 /** A connection that passed `hello` and receives events. */
@@ -22,10 +23,12 @@ export const CLOSE_REVOKED = 4403;
  */
 export class Hub {
   readonly #db: DatabaseSync;
+  readonly #runs: RunsContext | null;
   readonly #subscribers = new Set<Subscriber>();
 
-  constructor(db: DatabaseSync) {
+  constructor(db: DatabaseSync, runs?: RunsContext) {
     this.#db = db;
+    this.#runs = runs ?? null;
   }
 
   add(subscriber: Subscriber): void {
@@ -76,7 +79,7 @@ export class Hub {
 
   #pump(subscriber: Subscriber): void {
     for (const event of eventsAfter(this.#db, subscriber.sentSeq)) {
-      const frame = renderEvent(this.#db, event);
+      const frame = renderEvent(this.#db, event, this.#runs);
       if (frame !== null) subscriber.send(frame);
       subscriber.sentSeq = event.seq;
     }

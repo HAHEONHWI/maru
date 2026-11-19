@@ -16,6 +16,7 @@ import {
 import { ensureShippedSkills } from "../skills/skills.js";
 import { installToolRunner } from "../tools/run.js";
 import { SCHEMA_VERSION } from "../db/schema.js";
+import { registerPrimary } from "../devices/devices.js";
 import { PairingCodes } from "../devices/pairing.js";
 import { noteSecretsUnlocked, startModelMaintenance } from "../models/refresh.js";
 import type { Services } from "../protocol/dispatch.js";
@@ -44,6 +45,7 @@ import {
   writeStderr,
 } from "./listen.js";
 import { createLogger, type Logger } from "./log.js";
+import { runEnvOf } from "./run-env.js";
 import {
   DEFAULT_HOST,
   assertDataDirAllowed,
@@ -83,6 +85,7 @@ export interface ServeOptions {
    * Tests pass `CREDENTIALS_DIRECTORY` here and do not install a service.
    */
   readonly env?: NodeJS.ProcessEnv;
+  readonly runEnv?: NodeJS.ProcessEnv;
   /**
    * Sealing platform for the sealed store. Tests pass `linux`, or a fake
    * `keychain`, so this process never runs the `security` command.
@@ -217,15 +220,17 @@ async function openListeners(options: ServeOptions, paths: DataPaths, host: stri
         void replaceCachedTools(live.db, live.secrets, session, tools, live.now().toISOString()).catch(() => undefined);
       },
     });
+  const runEnv = runEnvOf(options.runEnv ?? process.env);
   const services: Services = {
     db,
-    hub: new Hub(db),
+    hub: new Hub(db, { dataDir: paths.root, runEnv }),
     pairing: new PairingCodes(),
     secrets,
     fetch: options.fetch ?? globalThis.fetch,
     mcp,
     now: () => new Date(),
     dataDir: paths.root,
+    runEnv,
     ...(options.mediaLimitBytes === undefined ? {} : { mediaLimitBytes: options.mediaLimitBytes }),
     ...(options.loadProvider === undefined ? {} : { loadProvider: options.loadProvider }),
   };
@@ -247,6 +252,7 @@ async function openListeners(options: ServeOptions, paths: DataPaths, host: stri
   let previousRunner: ((call: StoredToolCall) => Promise<ToolOutcome>) | undefined;
   try {
     migrate(db);
+    registerPrimary(db, services.now().toISOString());
     interruptRunningTurns(db, services.now().toISOString());
     previousRunner = installToolRunner({ db, dataDir: paths.root, secrets, mcp });
     sockets = attachWebSocket(tcp, logger, services, options.pingIntervalMs);
