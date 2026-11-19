@@ -190,6 +190,10 @@ export const METHODS = {
     params: object({ key }, { account: id }),
     result: empty,
   },
+  "skill.list": {
+    params: empty,
+    result: object({ skills: array(object({ name: slug, description: text })) }),
+  },
 
   "settings.get": {
     params: empty,
