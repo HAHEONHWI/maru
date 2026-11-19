@@ -83,13 +83,13 @@ export const MODEL_TOOLS: readonly ModelTool[] = [
   {
     name: "connector_search",
     description:
-      "Search connector tools by name, title, and description. Returns at most ten. connection is a connector id or connector/label. The id alone searches the default connection. catalog is reserved.",
+      "Search connector tools by name, title, and description. Returns at most ten. connection is a connector id or connector/label. The id alone searches the default connection. catalog includes catalog plugins, which are also returned when nothing installed matches.",
     parameters: {
       type: "object",
       properties: {
         query: { type: "string", description: "Text to match." },
         connection: { type: "string", description: "Connector id, or connector/label." },
-        catalog: { type: "boolean", description: "Reserved for catalog plugins." },
+        catalog: { type: "boolean", description: "Include catalog plugins." },
       },
       required: ["query"],
     },

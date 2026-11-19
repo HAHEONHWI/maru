@@ -10,6 +10,8 @@ import {
 } from "../connectors/connectors.js";
 import { int } from "../db/rows.js";
 import { MethodError } from "../protocol/errors.js";
+import { catalogPlugins } from "../plugins/install.js";
+import { catalogPluginsForSearch } from "../plugins/search.js";
 import type { SecretStore } from "../secrets/store.js";
 import type { ConnectionLine } from "../loop/context.js";
 import { redactStoredText } from "./redact.js";
@@ -139,7 +141,12 @@ function search(db: DatabaseSync, args: Record<string, unknown>): ToolOutcome {
       source: "service" as const,
     })),
     guidelines,
-    plugins: [] as [],
+    plugins: catalogPluginsForSearch({
+      entries: catalogPlugins(db, "").plugins,
+      query,
+      catalog: catalog === true,
+      installedToolCount: hits.length,
+    }),
   };
   return wrapped("connectors", JSON.stringify(payload));
 }
