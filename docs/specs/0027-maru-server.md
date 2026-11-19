@@ -109,7 +109,7 @@ A KEEP means the user-visible feature stays. It does not mean the mechanism is c
 | 52 | `allow-always` | accepted by the bridge, not offered in the UI | none | **LATER.** |
 | 53 | Approval audit log (desktop-local JSONL) | `D/main/approvals/audit.ts` | Record of decisions | **KEEP**, on the server, for every device. |
 | 54 | Permission modes (`permissionMode`: `read-only`, `guarded`, `workspace`, `full`, plus Default) | `D/shared/session-settings.ts`, `D/renderer/assistant/ChatControls.tsx` | The five permission modes | **KEEP** (§2.6). |
-| 55 | Mail send gated by an exec approval that shows the draft | `skills/maru-mail-send` | Approve the exact draft | **KEEP.** The command is on the always-ask list in every mode except Full access. |
+| 55 | Mail send gated by an exec approval that shows the draft | `skills/maru-mail-send` | Approve the exact draft | **KEEP.** The command is on the always-ask list, and as a message to other people it asks in every mode, Full access included (spec [0028](0028-connectors.md) §7). |
 
 ### 1.7 Models and accounts
 
@@ -422,10 +422,11 @@ decide(mode, request /* tool, paths, command */, bot) → 'allow' | 'deny' | 'as
 | `read-only` (Read only) | allow | deny | deny |
 | `guarded` (Ask first) | allow | allow inside the bot folder and the run's working folder | allow if on the bot's allowlist, else `ask` |
 | `workspace` (Auto review) | allow | as `guarded` | a short review call to the bot's model decides; what it does not clear becomes `ask` |
-| `full` (Full access) | allow | allow | allow; pending approvals are cancelled (spec 0009) |
+| `full` (Full access) | allow | allow | allow; pending approvals are cancelled (spec 0009), except draft cards for messages to other people |
 
 - All five modes work with every model, because the check is Maru's and not a vendor's. For a Worker, the mode maps to the engine's own flags, and a mode the engine cannot enforce is hidden.
 - An **always-ask list** (mail send, publish, delete outside the bot folder) wins over every mode except Full access. This is where spec 0003's risk table lives.
+- **Messages to other people always ask, in Full access too** (decided 2026-11-19). Mail, chat messages, and comments that reach other people, through a command or a connector, stop at the user's approval: a draft card with Send (spec [0028](0028-connectors.md) §7). Choosing Full access does not cancel a pending one.
 - **Settings changed by a bot.** Only the orchestrator bot (the default bot) may call the settings commands. Adding or revoking a device, adding or removing an account, connecting an agent, raising any bot's permission mode, and changing another bot always create an approval, in every mode including Full access, because they change who can act. Choosing a model, editing a fallback chain, and setting a pin are allowed and leave an `event` row.
 - **`ask` creates an approval:** bot, conversation, tool, a readable summary, the exact command or arguments, expiry. It goes to every connected client. `approval.resolve` takes `allow-once` or `deny`. The decision, who made it, and expiry go to the audit table (metadata only). An approval nobody answers expires as `deny`, so a routine never waits forever.
 - Full access needs the same confirmation as today wherever it is chosen (the composer, the Settings default, `maru`): the method takes an explicit confirmation field and refuses without it. There are no scopes; any paired device may choose it.
@@ -627,7 +628,7 @@ Desktop-local preferences (pins, hidden bots, layout, notification settings, dra
 - Loopback and a Unix socket only; remote access goes through a tunnel the user runs (§2.10).
 - Secrets: API keys and ChatGPT plan tokens are sealed on the primary or refused; the Claude sign-in stays with Claude Code, and the server holds no Claude subscription token. The sealing key is a systemd credential, a Keychain item, or a passphrase held in memory by `maru unlock`, never a plain-text file. Nothing secret is returned by the protocol, written to logs, put in a prompt, typed through a model, or cached on another device.
 - Every stored tool result and Worker output line passes the redaction Maru already uses for Worker records.
-- Risky actions go through approvals and the audit table (PRODUCT.md §4.3). Full access is an explicit, confirmed choice. Settings that change who can act are approved by the user even in Full access (§2.6).
+- Risky actions go through approvals and the audit table (PRODUCT.md §4.3). Full access is an explicit, confirmed choice. Settings that change who can act, and messages to other people, are approved by the user even in Full access (§2.6).
 - Bots call the server with a per-turn token that is valid only for that bot and conversation. Only the orchestrator bot's token reaches the settings commands.
 - A joined device can run Workers and read the settings cache. It cannot read secrets or another device's files.
 - Tests and fixtures use synthetic bots, hosts, and transcripts only.

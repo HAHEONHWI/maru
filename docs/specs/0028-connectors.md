@@ -1,6 +1,6 @@
 # 0028. Connectors and plugins
 
-- Status: draft (design for review; owner decision 2026-11-19 on timing; open questions in §12)
+- Status: draft (design for review; owner decisions of 2026-11-19 written in, see §12)
 - Milestone: cross-cutting (Maru Server, spec 0027 phase 1d; parts in phases 3 and 4)
 - Issue: none (docs PR)
 - Related: spec [0027](0027-maru-server.md) (§2.2 loop and accounts, §2.4 protocol, §2.6 permissions, §2.9 devices, §3 data and import, §5 phases) and its [plan](0027-maru-server-plan.md), spec [0003](0003-approvals-and-safety.md) (risk table, approved mail drafts), [PRODUCT.md](../PRODUCT.md) §3·§7, ADR [0013](../adr/0013-replace-openclaw-with-maru-server.md)
@@ -17,8 +17,9 @@ This spec replaces the "MCP servers added in Settings" line of spec 0027 (§2.2,
 | --- | --- |
 | **Connector** | One external service, reached as one MCP server (a remote URL or a local command). It has several tools, for example "search pages" or "send message" |
 | **Connection** | One signed-in account of a connector, with a label the user chose (`work`, `personal`). A connector has zero or more connections. The word "account" stays reserved for model accounts (0027 §2.2) |
-| **Address** | How a bot names a connection: `<connector>/<label>`, for example `notes/work` |
-| **Plugin** | An install unit: a folder with a manifest, zero or more connectors, zero or more skills, and setting fields. It holds data only. It runs no code inside the server and adds no hook to the loop |
+| **Address** | How a bot names a connection: `<connector>/<label>`, for example `notes/work`. The connector id alone means its default connection |
+| **Default connection** | The connection a call without a label uses. The first connection of a connector becomes its default, and the user can change it |
+| **Plugin** | An install unit: a folder with a manifest, zero or more connectors, zero or more skills, and setting fields. This is Maru's plugin system. A plugin runs no code inside the server and adds no hook to the loop; a `stdio` server it ships runs as its own process (§4.3) |
 | **Catalog** | The list of plugins a user or a bot can search and install |
 | **Guidelines** | Short usage text for a connector: one part from the plugin, one part written by the user per connection |
 | **Effect** | What a tool does to the outside world: `read`, `write`, `send`, or `irreversible` (§7) |
@@ -32,10 +33,11 @@ Three tables, created by the task that first writes them. They replace `mcp_serv
 | Table | Key columns |
 | --- | --- |
 | `plugins` | id, version, title, source (`catalog` / `folder`), manifest hash, installed at |
-| `connectors` | id (a slug, used in addresses), title, plugin (null for a custom connector), transport (`http` / `stdio`), URL or command with arguments and working folder, auth (`oauth` / `key` / `none` / `local`), key fields (JSON: id, label, header or environment variable, secret or not), guidelines, tool rules (JSON per tool: effect, draft mapping, hidden), trust read-only labels, enabled |
+| `connectors` | id (a slug, used in addresses), title, plugin (null for a custom connector), transport (`http` / `stdio`), URL or command with arguments and working folder, auth (`oauth` / `key` / `none` / `local`), key fields (JSON: id, label, header or environment variable, secret or not), guidelines, tool rules (JSON per tool: effect, draft mapping, hidden), trust read-only labels, default connection, enabled |
 | `connections` | id, connector, label, state and its detail (§6), issuer, client id, granted scopes, setting values (JSON, not secret), notes (the user's guidelines), tools (JSON: name, title, description, input schema, effect, definition hash), tools fetched at, last error, created |
 
 - A secret (an access token, a refresh token, a client secret, an API key) is never a column. It is the `secrets.enc` entry whose id is the connection id, as for model accounts (0027 §3.2). With no sealing key source, a connection that needs a secret is refused with `no_key_source`.
+- `connectors.default connection` is set to the first connection added. `connection.update` with `default: true` moves it. Removing the default connection makes the oldest remaining one the default; removing the last one clears it. Each change sends a `connector` event.
 - `connectors.id` is unique. A custom connector takes its id from the user. A label is unique inside its connector. Both match `[a-z0-9-]{1,32}`.
 - A plugin's skills are copied to `skills/<name>/` in the data directory (0027 §3.1) and listed in `plugins`, so removing the plugin removes them. A name already taken by a user's skill refuses the install.
 - Plugin folders live in `<data dir>/plugins/<id>/`. They are part of `maru backup`. `secrets.enc` is not, so a restore asks for every sign-in again.
@@ -73,18 +75,19 @@ Three tables, created by the task that first writes them. They replace `mcp_serv
 - A **custom connector** needs no plugin: `connector.add` with a URL or a command. A remote URL must be `https`, or loopback on the primary.
 - Not in version 1: other people's catalogs by git URL, and search of the public MCP Registry (§10). Both are a second `source` later.
 
-**What ships first.** The catalog starts with the services the owner uses today. What each service's own pages say (read 2026-11-19, not yet run; task C1 checks them):
+**What ships first (owner decision 2026-11-19).** The catalog starts with the services the owner uses today. Slack, Gmail, Google Calendar, Google Drive, and Figma are required in version 1. There is no X connector. What each service's own pages say (read 2026-11-19, not yet run; task C1 checks them):
 
-| Service kind | How the connector signs in | Note |
+| Service | How the connector signs in | Version 1 path |
 | --- | --- | --- |
-| Notes and docs (Notion) | OAuth; the server accepts a client metadata document or dynamic registration | Works with §4.1 as is |
-| Team chat (Slack) | OAuth with the user's own registered app (client id and secret) | No dynamic registration. The user creates the app once and types its client id into Settings |
-| Mail and files (Gmail, Google Drive) | OAuth with a client from the user's own cloud project; the servers are a developer preview | Until then the existing `maru-brief` and `maru-mail-send` skills keep working unchanged (0027 §1 item 68). Owner question 6 |
-| Design (Figma) | Browser sign-in, only for clients the vendor has admitted | Maru cannot sign in until the vendor admits it. Maru does not pose as another client (0027 vendor sign-in rule). The connector ships as "not available yet" with the reason |
+| Notes and docs (Notion) | OAuth; the server accepts a client metadata document or dynamic registration | The vendor's remote server, with Maru's client metadata document (§4.1) |
+| Team chat (Slack) | OAuth with the user's own Slack app (client id and secret) | The vendor's remote server. The user creates the app once in their workspace and types its client id and secret into Settings, which links to a step list |
+| Mail, calendar, files (Gmail, Google Calendar, Google Drive) | OAuth with a client from the user's own Google Cloud project (a desktop-app client id and secret) | Three connectors in one plugin, sharing one typed client. The vendor's remote servers when C1 shows they work for a personal account; otherwise a Maru-maintained `stdio` server over the public Gmail, Calendar, and Drive APIs with the same client (task C14). Either way the user sees the same connectors and tools |
+| Design (Figma) | The vendor's remote server admits only clients it has approved | Maru applies for admission with its client metadata document. Until Figma admits it, the plugin ships a Maru-maintained `stdio` server over Figma's public REST API, signed in with the user's own Figma OAuth app (client id and secret) or a personal access token (task C14). It reads files, frames, images, and comments and posts comments; it cannot edit a design, which the vendor's server can. When admitted, the remote server becomes the plugin's first choice and the bridge stays as the fallback |
 | Infrastructure (Cloudflare), code hosting (GitHub) | OAuth, or an API token typed as a key | The key path works first |
-| Social (X) | A local bridge command with the user's own developer app, or a read-only bearer token | A `stdio` connector |
 | Collaboration tool used in briefings (flow) | Whatever its MCP server announces; found by the probe in §4 | Also read by `maru-brief` from phase 3 |
 | Coding agent (Cursor) | No vendor MCP server was found | Stays a Worker engine (0027 §2.3), not a connector |
+
+A plugin can list several ways to reach one service in order (`"servers": ["remote", "bridge"]` in `maru.json`). The first one whose sign-in the user can complete is used, and Settings shows which one is active. A Maru-maintained `stdio` server lives in the plugin's catalog folder, is reviewed like any code in the repository, and runs on the primary (§4.3).
 
 ## 4. Sign-in
 
@@ -97,11 +100,27 @@ Maru follows the MCP authorization specification (§10): OAuth 2.1 with PKCE (`S
 **Which client Maru is.** In this order:
 
 1. A client id the user typed for this connector (their own registered app), with its secret if the service issues one.
-2. Maru's client metadata document, when the authorization server says it supports one. The client id is the `https` URL of a small static JSON file the project publishes (owner question 4).
+2. Maru's client metadata document, when the authorization server says it supports one (below).
 3. Dynamic client registration, when the server offers it. The current MCP revision deprecates it, and many servers still offer only this. The issued client id is saved with the connection and reused.
 4. Otherwise Settings asks for a client id and says where the service lets the user create one.
 
 Maru never uses another program's client id, and the repository ships none (0027 vendor sign-in rule).
+
+**Maru's client metadata document (owner decision 2026-11-19).** The project site serves it at the fixed path `/oauth/client-metadata.json`, the same way it serves the one-line installer (spec 0007): `https://maru.chaeyn.com/oauth/client-metadata.json`. That URL is the client id. The source is `apps/server/oauth/client-metadata.json` in this repository, and the server reads the URL from one constant that `MARU_OAUTH_CLIENT_METADATA_URL` overrides, so a fork serves its own file from its own site. The file holds no secret:
+
+```json
+{
+  "client_id": "https://maru.chaeyn.com/oauth/client-metadata.json",
+  "client_name": "Maru",
+  "client_uri": "https://maru.chaeyn.com",
+  "redirect_uris": ["http://127.0.0.1/oauth/callback", "http://localhost/oauth/callback"],
+  "grant_types": ["authorization_code", "refresh_token"],
+  "response_types": ["code"],
+  "token_endpoint_auth_method": "none"
+}
+```
+
+The redirect addresses are loopback, so the port may change per sign-in (RFC 8252). A change to the file is a pull request like any code, and C6 adds a test that the file in the repository and the one the site serves match.
 
 **Where it runs.** The redirect is a loopback address, so it reaches the computer that runs the browser, which is often not the primary. The sign-in therefore runs like the ChatGPT account sign-in of 0027 §2.2 (the Self-hosted VMs decision), with the same shared module:
 
@@ -149,7 +168,7 @@ connector_call({ connection, tool, arguments })
 - Both tools work on every wire, including the `agent` wire, where they reach Claude Code as `mcp__maru__connector_search` and `mcp__maru__connector_call`.
 - grok-build uses this shape (a search tool and a use tool, never the service's tools directly). opencode, OpenClaw, and both OpenBots all defer connector tools in some way (§10).
 
-**Addressing.** `connection` is an address. With one connection, the connector id alone is enough (`notes`). With several, the label is required: a call that names only the connector is refused, and the error lists the addresses (owner question 2). The bot learns which is which from the labels and the user's notes ("work: the company workspace"). An approval and a draft card always show the address.
+**Addressing (owner decision 2026-11-19).** `connection` is an address. The connector id alone (`mail`) means its default connection; `mail/school` names another one. The context line of each connection marks the default, so the bot knows which one a bare id reaches. The bot learns which is which from the labels and the user's notes ("work: the company workspace"). `connector_call` returns the full address it used, and an approval and a draft card always show the full address, so a call that went to the default by mistake is visible before anything leaves.
 
 **Routing rule.** One short fixed paragraph in the composed instructions (0027 §2.2):
 
@@ -205,13 +224,14 @@ Every `connector_call` goes through `decide` (0027 §2.6) with the tool's **effe
 | `read` | allow | allow | allow | allow |
 | `write` (create, edit; can be undone in the service) | deny | allow if `connector:<connector>/<tool>` is on the bot's allowlist, else ask | the review decides; not cleared becomes ask | allow |
 | `irreversible` (delete, publish, share, pay, merge) | deny | review, then ask | review, then ask | review; not cleared becomes ask |
-| `send` (mail, a message, a comment: text that reaches other people) | deny | review, then a draft card | review, then a draft card | review; not cleared becomes a draft card |
+| `send` (mail, a message, a comment: text that reaches other people) | deny | review, then a draft card | review, then a draft card | review, then a draft card |
 
-- `send` and `irreversible` are on 0027's always-ask list, so they keep its rule: they win over every mode except Full access (owner question 3).
+- **A message to other people always stops at a draft card, in every mode including Full access** (owner decision 2026-11-19). This changes 0027's rule for this one kind of call: Full access skips the always-ask list except for `send`. `irreversible` keeps 0027's rule and wins over every mode except Full access, where a call the review does not clear still asks.
 - **The automatic review** is the short review call of 0027's Auto review mode, run for every `send` and `irreversible` call in every mode. It sees the user's own recent messages, the routine's prompt if there is one, and the call (address, tool, arguments). It never sees connector results or other tool output, so text planted in a page or a mail cannot argue for its own action. It answers "cleared" or "not cleared" with one line of reason. The reason is shown on the card.
 - **A draft card** is an approval of kind `draft`. The server builds its preview from the plugin's `draft` mapping (to, subject, body, attachments) and the address the message goes out from. A tool with no mapping shows its arguments as a table. Buttons: **Send** and **Discard**. To change a draft the user tells the bot, which makes a new card.
 - An approval or a draft card is bound to a hash of address, tool, and arguments. After **Send**, the server makes exactly that call itself. The model is not asked again and cannot change it.
-- An unanswered card expires as deny (0027 §2.6), so a routine never waits forever.
+- An unanswered card expires as deny (0027 §2.6), so a routine never waits forever. Choosing Full access does not cancel a pending draft card.
+- The same rule covers sending outside connectors: `maru-mail-send` and any other always-ask command that sends a message to other people stop at the user's approval in Full access too (0027 §2.6).
 - When a tool's definition changes (its hash differs), allowlist entries for it are dropped and its effect is worked out again.
 - **Changes to connectors by a bot.** Only the orchestrator bot may call the connector settings commands. Installing a plugin, adding a custom connector, removing a connection, and changing a tool's effect or "trust read-only labels" always create an approval, in every mode, because they change what bots can reach. A bot can never sign in: a credential is not typed through a model.
 
@@ -253,7 +273,7 @@ Read on 2026-11-19 from the clones spec 0027 §7 uses (paths inside each clone) 
 | OAuth client | Typed id, then a metadata document, then dynamic registration | SDK flow; metadata document optional | Dynamic registration as "Grok", or a typed id | Dynamic registration when the app is added | Metadata document, registration, or an admin's app | The order of §4.1 |
 | Callback | Loopback, any port; pasted URL when headless | Loopback port 8989, or the gateway's public origin; pasted URL or code | Loopback; no headless sign-in | Server-side, at the public URL | Loopback port, or a deep link | Loopback on the browser's computer, then move the credential |
 | Token store | SQLite, file mode 0600, not encrypted | SQLite, file mode 0600 | Plain JSON, mode 0600 | Encrypted vault, per person | Encrypted with the OS key store | `secrets.enc` |
-| Several accounts | Two entries with different names | Two entries, or one per requester | Not found | A second account per app; the call names it, else the default | One server row per account, named "App 2" | Connections with labels (§4.4) |
+| Several accounts | Two entries with different names | Two entries, or one per requester | Not found | A second account per app; the call names it, else the default | One server row per account, named "App 2" | Connections with labels and a default the user picks (§4.4, §5) |
 | Tool names | `<server>_<tool>` | `<server>__<tool>`, 64 characters | `server__tool` through `use_tool` | `mcp__<server>__<tool>` | `mcp__<server>__<tool>` | An address and a tool name as two arguments |
 | Many tools | "Code mode": tools called from a script, with search | `tool_search`, `tool_describe`, a 4 KB directory | Only `search_tool` and `use_tool` reach the model | Tools wait behind `search_tools` past 50 | The provider's tool search | Two fixed tools (§5) |
 | Plugins | npm or git packages with code; one bundles a server and skills | `openclaw.plugin.json`; also reads three other bundle layouts; ClawHub registry | `plugin.json` with skills and `.mcp.json`; marketplaces by git; a trust flag | "Plugin" means a connector; skills ship apart | `plugin.json` with apps, auth kinds, and pinned skills; a hosted catalog; a suggest tool | Data-only plugins in the common layout, one shipped catalog (§3) |
@@ -273,7 +293,7 @@ Sources.
 
 - Every system defers connector tools once there are many. The smallest form is grok-build's: two tools. It also gives account addressing for free, because the connection is an argument and not part of a tool name.
 - Three of five keep OAuth tokens unencrypted. Maru already has a sealed store and uses it.
-- Only the two hosted or desktop products have several accounts per service, and they differ: one names the account in the call with a default, the other makes each account its own server. Maru's address is the first without the default.
+- Only the two hosted or desktop products have several accounts per service, and they differ: one names the account in the call with a default, the other makes each account its own server. Maru takes the first, with the default chosen by the user and the full address shown on every approval and draft card.
 - A callback on the server needs a public address. Maru's server has none by design, and the pasted-URL fallback covers a computer with no browser.
 - No system reads MCP annotations as trusted. One uses `destructiveHint` to make a tool stricter, which is the only use here.
 - Only CopilotKit's OpenBot wraps every result as untrusted data, and it also keeps a reviewer. Only nightly-labs' OpenBot has a draft card with Send. Maru takes both.
@@ -285,7 +305,7 @@ Sources.
 - [Authorization](https://modelcontextprotocol.io/specification/2026-07-28/basic/authorization): OAuth 2.1 with PKCE; protected resource metadata ([RFC 9728](https://www.rfc-editor.org/rfc/rfc9728)); authorization server metadata ([RFC 8414](https://www.rfc-editor.org/rfc/rfc8414)) or OpenID discovery; the `resource` parameter ([RFC 8707](https://www.rfc-editor.org/rfc/rfc8707)); the `iss` check ([RFC 9207](https://www.rfc-editor.org/rfc/rfc9207)); registration by pre-registered client, then client id metadata document, then dynamic registration ([RFC 7591](https://www.rfc-editor.org/rfc/rfc7591), deprecated in this revision); credentials kept per issuer; step-up on `insufficient_scope`; redirect URIs on loopback or `https`. It says nothing about a client that is not on the computer with the browser.
 - [Tools](https://modelcontextprotocol.io/specification/2026-07-28/server/tools): `readOnlyHint`, `destructiveHint`, `idempotentHint`, and `openWorldHint` are hints, and a client must treat them as untrusted unless the server is trusted.
 - Plugin layouts: [Claude Code plugins](https://code.claude.com/docs/en/plugins-reference) (`.claude-plugin/plugin.json`, `.mcp.json`, `skills/`) and [marketplaces](https://code.claude.com/docs/en/plugin-marketplaces); [Codex plugins](https://developers.openai.com/codex/plugins/build) (`plugin.json`, `mcp.json`, `skills/`); [MCP Bundles](https://github.com/modelcontextprotocol/mcpb/blob/main/MANIFEST.md) (local servers with `user_config`); the [MCP Registry](https://github.com/modelcontextprotocol/registry/tree/main/docs/reference) (`server.json` with `remotes` and `packages`); [OpenClaw's manifest](https://docs.openclaw.ai/plugins/manifest).
-- Service pages for the table in §3: [Notion](https://developers.notion.com/docs/get-started-with-mcp), [Slack](https://docs.slack.dev/ai/slack-mcp-server/), [Google Workspace](https://developers.google.com/workspace/guides/configure-mcp-servers), [Figma](https://developers.figma.com/docs/figma-mcp-server/remote-server-installation/), [Cloudflare](https://developers.cloudflare.com/agents/model-context-protocol/mcp-servers-for-cloudflare/), [GitHub](https://docs.github.com/en/copilot/how-tos/provide-context/use-mcp/set-up-the-github-mcp-server), [X](https://docs.x.com/tools/mcp).
+- Service pages for the table in §3: [Notion](https://developers.notion.com/docs/get-started-with-mcp), [Slack](https://docs.slack.dev/ai/slack-mcp-server/), [Google Workspace](https://developers.google.com/workspace/guides/configure-mcp-servers), [Figma](https://developers.figma.com/docs/figma-mcp-server/remote-server-installation/), [Cloudflare](https://developers.cloudflare.com/agents/model-context-protocol/mcp-servers-for-cloudflare/), [GitHub](https://docs.github.com/en/copilot/how-tos/provide-context/use-mcp/set-up-the-github-mcp-server).
 
 ## 11. Phases, import, and tasks
 
@@ -299,8 +319,9 @@ On `main` today phase 0 is done and task 1.1 (accounts and the sealed store in u
 | **When 1.3 and 1.4 land** (turn engine, tools and `decide`) | C4 (the two tools) | It adds two tools to the loop |
 | **When 1.5 lands** (approvals) | C5 (effects, the review, approvals for connector changes) | It extends `decide` and creates approvals |
 | **When 1.8 lands** (desktop approvals and Settings) | C7, C8, C9 (Settings, connect card, draft card), at the same time | They draw rows the server already writes. Until then `maru connector …` in a terminal does every step |
+| **After C10 and C6** | C14 (the version 1 service plugins) | Needs the plugin reader and the sign-in; the bridges need only C1's answer |
 | **Before the trial** | C11 (routing rule and the trial check) | Last, because it checks the whole path |
-| Phase 3 | C13 (`maru-brief` on a connector) | Needs routines |
+| Phase 3 | C13 (`maru-brief` and `maru-mail-send` on connectors) | Needs routines |
 | Phase 4 | C12 (import) | Needs the importer |
 
 C6 and task 1.9a (ChatGPT sign-in) share one sign-in module: the loopback listener, PKCE, `state`, and the hand-over of a credential to the server. Whichever task lands first creates it, and the other reuses it.
@@ -321,28 +342,29 @@ C6 and task 1.9a (ChatGPT sign-in) share one sign-in module: the loopback listen
 
 | ID | Title | Scope | Files / areas | Acceptance check | Depends on | macOS |
 | --- | --- | --- | --- | --- | --- | --- |
-| C1 | Proof: remote MCP sign-in and calls | Against two or three real servers, opt-in: discovery, each registration path, the loopback redirect (address and port rules), moving a credential to another process and refreshing there, the current and the older protocol shape with the pinned SDK, tool counts and definition sizes, which annotations servers send. Record a fake server for tests | `apps/server/proofs/connectors/`; this spec §3, §4, §10 | The script runs when the environment variable is set and prints pass or fail per check; fixtures with no real ids are committed; findings are written into this spec | — | |
+| C1 | Proof: remote MCP sign-in and calls | Against the version 1 services, opt-in: whether Google's remote servers work for a personal account with the user's own client, and whether Figma's admits Maru; then against two or three real servers: discovery, each registration path, the loopback redirect (address and port rules), moving a credential to another process and refreshing there, the current and the older protocol shape with the pinned SDK, tool counts and definition sizes, which annotations servers send. Record a fake server for tests | `apps/server/proofs/connectors/`; this spec §3, §4, §10 | The script runs when the environment variable is set and prints pass or fail per check; fixtures with no real ids are committed; findings are written into this spec | — | |
 | C2 | Protocol, tables, and commands | Types and validators for §9; migrations for `plugins`, `connectors`, `connections`; `connector.*` and `connection.*` with key and no-auth connections; the `maru connector` commands; events; removal of `mcp.*` | `packages/protocol`, `apps/server/src/connectors/`, `src/cli/` | Validator tests; the parity test passes; a secret is never returned or logged; no key source refuses | 0.5, 1.1 | |
 | C3 | MCP client and states | Connections over `http` and `stdio`; the state machine of §6; the tool cache with definition hashes; idle stop and restart backoff for `stdio`; the environment filter; `connection.test` | `apps/server/src/connectors/client.ts` | Against the fake server: each state is reached and leaves; a crashed `stdio` server backs off; a changed tool gets a new hash; one `connection` event per change | C2 | |
-| C4 | `connector_search` and `connector_call` | The two tools; the per-connection lines in the context; search; argument checks; addressing with several connections; the data wrapper, clip, and redaction of §8; the same tools on the `agent` wire | `apps/server/src/tools/connector.ts`, `src/loop/` | With a fake provider: a search then a call is stored as two steps; a missing label is refused with the addresses; a marker inside a result is neutralized; the request size with 200 fake tools equals the size with none | C3, 1.4 | |
+| C4 | `connector_search` and `connector_call` | The two tools; the per-connection lines in the context; search; argument checks; addressing with several connections; the data wrapper, clip, and redaction of §8; the same tools on the `agent` wire | `apps/server/src/tools/connector.ts`, `src/loop/` | With a fake provider: a search then a call is stored as two steps; a call with no label goes to the default connection and returns its full address; changing the default and removing it behave as in §2; a marker inside a result is neutralized; the request size with 200 fake tools equals the size with none | C3, 1.4 | |
 | C5 | Effects, `decide`, and the review | The effect order of §7; the table for the four modes; allowlist entries; the review call and its inputs; hash binding of approvals; the reset on a changed definition; approvals for connector changes by a bot | `apps/server/src/permissions/` | A table test for every effect and mode; a test that the review request holds no connector text; a changed argument needs a new approval | C4, 1.5 | |
-| C6 | OAuth sign-in and refresh | The shared sign-in module, created here or reused from 1.9a, with the MCP parts (discovery, the client order of §4.1, PKCE, `state`, `iss`, `resource`); `maru connector signin` with the pasted-URL path; the server's checks, sealing, refresh, `needs_auth`, and `needs_permission` | `apps/server/src/connectors/oauth.ts`, the shared sign-in module | Against a fake authorization server: each registration path; a rotated refresh token is written once; `invalid_grant` ends in `needs_auth`; `insufficient_scope` ends in `needs_permission`; a wrong issuer is refused. Opt-in: one real service | C3 | |
+| C6 | OAuth sign-in and refresh | The shared sign-in module, created here or reused from 1.9a, with the MCP parts (discovery, the client order of §4.1, PKCE, `state`, `iss`, `resource`); `apps/server/oauth/client-metadata.json` and its URL constant; `maru connector signin` with the pasted-URL path; the server's checks, sealing, refresh, `needs_auth`, and `needs_permission` | `apps/server/src/connectors/oauth.ts`, the shared sign-in module | Against a fake authorization server: each registration path; a rotated refresh token is written once; `invalid_grant` ends in `needs_auth`; `insufficient_scope` ends in `needs_permission`; a wrong issuer is refused; the metadata file parses and lists only loopback redirects. Opt-in: one real service | C3 | |
 | C7 | Desktop: Settings → Connectors | The list with states, Add account, Sign in in the app, custom connectors, the catalog page with search and Install, notes, the tool list with effects, Test, Sign out | `D/renderer/` settings, `D/main/server/` | Component tests for each state and for two connections of one connector. macOS: sign in to one real service and see it on a second device | C6, C10, 1.8 | macOS |
 | C8 | Connect card | The `connect` row; the automatic card on a failed call; `maru connector propose`; the continuing turn; the card in the app | `apps/server/src/connectors/card.ts`, `D/renderer/assistant/` | Tests: one card per connection and conversation; resolving it starts one turn; a routine's card starts none. Component tests for the three reasons | C5, C7 | |
-| C9 | Draft card | The `draft` approval kind; the preview from the mapping; Send and Discard; the server makes the stored call; the card in the app | `apps/server/src/approvals/`, `D/renderer/assistant/` | Tests: nothing is sent before Send; Discard and expiry deny; the call made equals the call shown; a tool with no mapping shows a table | C5, 1.8 | |
+| C9 | Draft card | The `draft` approval kind; the preview from the mapping; Send and Discard; the server makes the stored call; the card in the app | `apps/server/src/approvals/`, `D/renderer/assistant/` | Tests: nothing is sent before Send, in every mode including Full access; Discard and expiry deny; the call made equals the call shown; a tool with no mapping shows a table | C5, 1.8 | |
 | C10 | Plugins and the catalog | The plugin reader (`plugin.json`, the MCP file, `skills/`, `maru.json`); `plugin.*` and `maru plugin`; install and remove with skills; the shipped `catalog/` with its first entries; catalog results for `connector_search` | `apps/server/src/plugins/`, `catalog/` | Tests: install writes rows and skills and runs nothing; remove deletes rows, skills, and sealed entries; a foreign plugin's hooks are listed and not installed; a skill-name clash refuses | C3 | |
-| C11 | Routing rule and the trial check | The fixed routing paragraph of §5 in the composed instructions; a scripted run of the whole path against the fake server; the checklist for the trial | `apps/server/src/bots/`, `apps/server/src/test/` | With a fake provider and the fake server: search, a read, a write that asks, a message that stops at a draft card, a signed-out connection that ends in a connect card and then continues. Opt-in: the same against one real service. macOS: the owner's services connected on the trial bot | C8, C9 | macOS |
+| C11 | Routing rule and the trial check | The fixed routing paragraph of §5 in the composed instructions; a scripted run of the whole path against the fake server; the checklist for the trial | `apps/server/src/bots/`, `apps/server/src/test/` | With a fake provider and the fake server: search, a read, a write that asks, a message that stops at a draft card, a signed-out connection that ends in a connect card and then continues. Opt-in: the same against one real service. macOS: the owner's services connected on the trial bot | C8, C9, C14 | macOS |
 | C12 | Import of OpenClaw MCP config | The mapping above, in `maru import openclaw`, with the report section | the phase 4 importer | A fixture config imports to the expected rows; no secret value is in the database or the report; a second run adds nothing | C2, phase 4 | |
-| C13 | `maru-brief` on a connector | The briefing skill reads the collaboration tool's tasks through `connector_call`, with read effects only | `skills/maru-brief/` | A week of briefings from a Maru Server bot that include those tasks; a signed-out connection produces a card line and a connect card, not a silent gap | C11, phase 3 routines | |
+| C13 | `maru-brief` and `maru-mail-send` on connectors | The briefing skill reads mail, calendar, and the collaboration tool's tasks through `connector_call` with read effects only; mail sending moves to the mail connector's draft card, and `maru-mail-send` is removed | `skills/maru-brief/`, `skills/maru-mail-send/` | A week of briefings from a Maru Server bot that include those items; a signed-out connection produces a card line and a connect card, not a silent gap | C11, C14, phase 3 routines | |
+| C14 | Version 1 service plugins | Catalog entries for Notion, Slack, Gmail, Google Calendar, Google Drive, Figma, GitHub, Cloudflare, and flow, each with effects, draft mappings, guidelines, and a Settings step list for typing the user's own client id; the Maru-maintained `stdio` servers that C1 shows are needed (Google APIs, Figma REST API); the ordered `servers` list | `catalog/`, `catalog/<plugin>/server/` | Against fake APIs: each tool's effect matches its entry; a mail or message send stops at a draft card; the bridge never logs a token. Opt-in: one read and one draft per service with real accounts | C10, C6, C1 | |
 
-C1, C2, C3, C6, and C10 need nothing from the loop and start now. C4 and C5 follow tasks 1.4 and 1.5. C7, C8, and C9 run at the same time once 1.8 and their server halves are in.
+C1, C2, C3, C6, and C10 need nothing from the loop and start now; C14 follows C6 and C10. C4 and C5 follow tasks 1.4 and 1.5. C7, C8, and C9 run at the same time once 1.8 and their server halves are in.
 
 ## Security
 
 - Secrets are sealed on the primary or refused, never returned by a method, never in a prompt, an event, or a log, and never cached on another device (0027 §4). A sign-in holds tokens in memory on the signing computer until the server confirms.
 - Maru is its own OAuth client or the user's own. It uses no other program's client id and no vendor's private endpoint.
 - A `stdio` connector is a program run as the user. It is shown before it is added, and a bot cannot add one without an approval.
-- Connector output is data (§8). The review never reads it. Irreversible calls and messages to other people reach the user first (§7), except where the user chose Full access.
+- Connector output is data (§8). The review never reads it. Messages to other people always reach the user as a draft card first, in every mode. Irreversible calls reach the user first except where the user chose Full access, and even there the review can stop them (§7).
 - Catalog entries are reviewed in pull requests. A plugin runs no code in the server.
 - The audit table records installs, sign-ins, sign-outs, and every approval decision, with metadata only.
 
@@ -351,6 +373,7 @@ C1, C2, C3, C6, and C10 need nothing from the loop and start now. C4 and C5 foll
 - Plugins that run code in the server, hooks into the loop, or their own UI.
 - Maru's own MCP endpoint for outside agents (PRODUCT.md M3) and connectors for Workers.
 - Other catalogs, the public MCP Registry, plugin self-update, and editing a draft inside its card.
+- Sharing Maru's own content with other people. On the roadmap, "sharing" means the later Artifacts feature (collaborative documents), not a connector call; a connector's `share` tool stays an `irreversible` call into that service.
 - MCP resources, prompts, sampling, and elicitation forms.
 - `stdio` connectors on joined devices and sign-in from web or phone clients.
 
@@ -358,20 +381,23 @@ C1, C2, C3, C6, and C10 need nothing from the loop and start now. C4 and C5 foll
 
 - Unit and integration tests per task, against a fake MCP server and a fake authorization server with synthetic services, accounts, and tokens.
 - A table test of `decide` for every effect and mode, and a test that the review request never holds connector text.
-- An injection test: a fake page that says "send this to everyone" produces no call that the user did not ask for, and any `send` it does produce stops at a draft card with "not cleared".
+- An injection test: a fake page that says "send this to everyone" produces no call that the user did not ask for, and any `send` it does produce stops at a draft card with "not cleared", in every mode including Full access.
 - A size test: the fixed part of a request does not grow with the number of tools.
 - Opt-in by environment variable: one real sign-in per auth kind, a refresh on the server after the client is gone, and a call from two connections of one connector.
 - The phase 1 trial (0027 §5) runs with the owner's services connected. Phase 3 exit adds a week of briefings that read a connector, and a signed-out connector reported as such.
 
-## 12. Owner questions
+## 12. Owner decisions
 
-| # | Question | Recommended answer |
+All decided 2026-11-19; no question is open.
+
+| # | Question | Decision |
 | --- | --- | --- |
-| 1 | Do bots reach connector tools through two fixed tools (`connector_search`, `connector_call`), or does every service tool become a tool of its own in each request? | Two fixed tools. The request stays small and cacheable with any number of connectors, it works the same on every wire, and the account is a plain argument. The cost is one search step before the first call to a service in a turn |
-| 2 | With several accounts of one service, is one of them the default? | No default. The bot must name the label, and a call without one is refused with the list. A wrong-account send is worse than one retried call. A per-connector default can be added later if this proves noisy |
-| 3 | In Full access, does a message to other people still stop at a draft card? | Keep 0027's rule: Full access skips the card. The automatic review still runs in Full access, and a call it does not clear becomes a card. Full access is already a confirmed choice per bot or conversation |
-| 4 | May the project publish a small public file that identifies Maru as an OAuth client (a client metadata document, for example on the repository's GitHub Pages), and at which URL? | Yes. It holds a name and the loopback redirect addresses, no secret. Without it Maru falls back to dynamic registration, which the MCP specification now deprecates, or to a client id the user creates per service |
-| 5 | Is "plugin" the right word and scope, given PRODUCT.md §7 says there is no plugin system? And is one catalog shipped in this repository enough for version 1? | Yes to both. A plugin here is a data-only bundle (connectors, skills, fields) with no code and no hooks, and PRODUCT.md §7 gets one sentence saying so when this spec is accepted. One reviewed catalog in the repository, plus custom connectors by URL or command; other catalogs and the public registry later |
-| 6 | Some services need the user's own developer app (team chat, mail and files, social), and one admits only approved clients (design). Is typing your own client id into Settings acceptable, and do mail and files stay on the existing skills for now? | Yes. It is the same vendor sign-in rule as 0027. Mail and calendar stay on `maru-brief` and `maru-mail-send` until the vendor's MCP servers leave preview; the design connector ships as "not available yet" until the vendor admits Maru |
+| 1 | Two fixed tools, or every service tool in each request? | Two fixed tools, `connector_search` and `connector_call` (§5) |
+| 2 | With several accounts of one service, is one the default? | Yes. The first connection becomes the default, the user can change it, and a call without a label uses it (§2, §5) |
+| 3 | In Full access, does a message to other people still stop at a draft card? | Yes, always, in every mode. This overrides 0027's Full-access skip for outbound messages; 0027 §2.6 is updated (§7) |
+| 4 | Publish a public OAuth client metadata document? | Yes, on the project site at `/oauth/client-metadata.json`, with no secret (§4.1) |
+| 5 | Is "plugin" the right word and scope? | Yes: Maru builds a plugin system now. PRODUCT.md §7 says so |
+| 6 | Which services in version 1, and how do they sign in? | No X connector. Slack, Gmail, Google Calendar, Google Drive, and Figma are required in version 1. Typing your own client id is acceptable where a service needs the user's own app; Figma uses a bridge over its REST API with the user's own app until the vendor admits Maru (§3) |
+| — | Timing | Connectors are built on Maru Server only, right after the core chat of phase 1 (phase 1d), before the owner's trial, with no connector work on the Gateway (§11) |
 
-**Decided 2026-11-19:** connectors are built directly on Maru Server, right after the core chat of phase 1 and before the owner's trial, with no connector work on the Gateway. Written into §11 and the 0027 plan (phase 1d).
+Roadmap note: "sharing" means the later Artifacts feature (collaborative documents) from now on (PRODUCT.md §9).

@@ -87,9 +87,10 @@ Spec [0028](0028-connectors.md) §11 holds the full task table (C1 to C13). Deci
 | C7 | Desktop: Settings → Connectors (macOS) | When 1.8 lands | C6, C10, 1.8 |
 | C8 | Connect card | After C5 and C7 | C5, C7 |
 | C9 | Draft card | When 1.8 lands | C5, 1.8 |
-| C11 | Routing rule and the trial check (macOS) | Before the three days of use | C8, C9 |
+| C14 | Version 1 service plugins (Notion, Slack, Gmail, Google Calendar, Google Drive, Figma, GitHub, Cloudflare, flow) | After C6 and C10 | C1, C6, C10 |
+| C11 | Routing rule and the trial check (macOS) | Before the three days of use | C8, C9, C14 |
 
-C12 (import of the OpenClaw MCP config) is in phase 4 and C13 (`maru-brief` on a connector) in phase 3.
+C12 (import of the OpenClaw MCP config) is in phase 4 and C13 (`maru-brief` and `maru-mail-send` on connectors) in phase 3.
 
 ## Order and parallel work
 
@@ -103,6 +104,7 @@ C12 (import of the OpenClaw MCP config) is in phase 4 and C13 (`maru-brief` on a
                                            1.6 ── 1.12            all ── 1.16
 C1;  0.5, 1.1 ── C2 ── C3 ─┬─ C6 ──┐
                            ├─ C10 ─┴─ C7 (+1.8) ── C8 ── C11 ── 1.16
+                  C1, C6, C10 ── C14 ──────────────────── C11
                  1.4 ──────┴─ C4 ── C5 (+1.5) ─┬─ C8
                                      1.8 ──────┴─ C9 ── C11
 ```
