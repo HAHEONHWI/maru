@@ -177,6 +177,52 @@ describe('Thread streaming focus', () => {
     expect(reply?.hasAttribute('data-active')).toBe(true)
     expect(reply?.matches(':focus')).toBe(false)
   })
+
+  it('does not focus or outline a reply that arrives while a run is still active', () => {
+    const user = bubble('u1', 'user', 'Hello')
+    const delivered = bubble('a1', 'assistant', 'Here is the answer.')
+    const grouped: ThreadItem = {
+      kind: 'bubble',
+      key: 'g1',
+      message: message('g1', 'assistant', 'Posted in the group.'),
+      delivery: { state: 'delivered' },
+      speakerAgentId: 'chief',
+    }
+    const { box, rerenderItems } = renderThread([user, streaming('Hi')])
+    const before = document.activeElement
+
+    act(() => {
+      rerenderItems([user, delivered, grouped, streaming('Still writing')])
+    })
+
+    const reply = document.querySelector<HTMLElement>('[data-message-id="a1"]')
+    const groupReply = document.querySelector<HTMLElement>('[data-message-id="g1"]')
+    const live = document.querySelector<HTMLElement>('[data-streaming="true"]')
+    expect(reply).toBeTruthy()
+    expect(groupReply).toBeTruthy()
+    expect(live).toBeTruthy()
+    expect(document.activeElement).toBe(before)
+    expect(document.activeElement).not.toBe(reply)
+    expect(document.activeElement).not.toBe(live)
+    expect(document.querySelector('.message:focus')).toBeNull()
+    expect(reply?.className).not.toMatch(/outline/)
+    expect(live?.className).not.toMatch(/outline/)
+    expect(reply?.querySelector('.bubble')?.classList.contains('bubble')).toBe(true)
+    expect(groupReply?.querySelector('.bubble')?.classList.contains('bubble')).toBe(true)
+    expect(document.querySelector('[data-message-id="u1"] .bubble')?.classList.contains('bubble')).toBe(
+      true,
+    )
+
+    fireEvent.wheel(box, { deltaY: -40 })
+    box._scrollTop = 40
+    act(() => {
+      rerenderItems([user, delivered, grouped, streaming('Still writing, and more')])
+    })
+    fireEvent.click(screen.getByRole('button', { name: /Scroll to bottom/ }))
+    expect(document.activeElement).not.toBe(reply)
+    expect(document.activeElement).not.toBe(live)
+    expect(document.querySelector('.message:focus')).toBeNull()
+  })
 })
 
 const SCROLL_BUTTON = /Scroll to bottom/
