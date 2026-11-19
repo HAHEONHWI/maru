@@ -3,6 +3,7 @@ import type { EventFrame } from "@chaeyn/maru-protocol";
 import { readAccount } from "../accounts/accounts.js";
 import { readBot, readConversation } from "../bots/bots.js";
 import { readConnection, readConnector } from "../connectors/connectors.js";
+import { readPluginRecord } from "../plugins/install.js";
 import { readProtocolMessage, readProtocolTurn } from "../conversations/messages.js";
 import { newestSeq, type StoredEvent } from "../db/database.js";
 import { readApproval } from "../approvals/store.js";
@@ -77,6 +78,11 @@ export function renderEvent(db: DatabaseSync, event: StoredEvent): EventFrame | 
       const connection = readConnection(db, ref);
       const data = connection === null ? { change: "delete" as const, id: ref } : { change: "upsert" as const, connection };
       return { event: "connection", seq: event.seq, data };
+    }
+    case "plugin": {
+      const plugin = readPluginRecord(db, ref);
+      const data = plugin === null ? { change: "delete" as const, id: ref } : { change: "upsert" as const, plugin };
+      return { event: "plugin", seq: event.seq, data };
     }
     case "approval": {
       const approval = readApproval(db, ref);

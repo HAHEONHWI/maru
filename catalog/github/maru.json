@@ -1,0 +1,20 @@
+{
+  "connectors": {
+    "github": {
+      "server": "github",
+      "title": "GitHub",
+      "auth": "key",
+      "guidelines": "Search the repository before opening an issue.",
+      "fields": [
+        {
+          "id": "token",
+          "label": "Token",
+          "where": "header",
+          "name": "Authorization",
+          "secret": true
+        }
+      ],
+      "tools": {}
+    }
+  }
+}

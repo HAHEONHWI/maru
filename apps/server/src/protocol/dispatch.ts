@@ -24,6 +24,7 @@ import { retryConversation, sendConversation, stopConversation, type ProviderSou
 import { noteAccountAdded, refreshModels } from "../models/refresh.js";
 import { listModelAccounts } from "../models/store.js";
 import { Cancelled, safeMessage, type FetchLike } from "../providers/index.js";
+import { catalogPlugins, installPlugin, removePlugin } from "../plugins/install.js";
 import { listSkills } from "../skills/skills.js";
 import type { SecretStore } from "../secrets/store.js";
 import { MethodError } from "./errors.js";
@@ -146,6 +147,11 @@ const HANDLERS: { readonly [M in MethodName]?: Handler<M> } = {
     removeConnection(db, secrets, params.id, now().toISOString(), mcp),
   "connection.test": ({ db, secrets, mcp, now }, _caller, params) =>
     testConnection(db, secrets, mcp, params.id, now().toISOString()),
+  "plugin.catalog": ({ db }, _caller, params) => catalogPlugins(db, params.query ?? ""),
+  "plugin.install": ({ db, dataDir, now }, caller, params) =>
+    installPlugin(db, dataDir, params, now().toISOString(), actorOf(caller)),
+  "plugin.remove": ({ db, secrets, mcp, dataDir, now }, caller, params) =>
+    removePlugin(db, secrets, dataDir, params.id, now().toISOString(), actorOf(caller), mcp),
 };
 
 /**

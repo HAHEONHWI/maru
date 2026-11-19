@@ -1,0 +1,12 @@
+{
+  "connectors": {
+    "notion": {
+      "server": "notion",
+      "title": "Notion",
+      "auth": "oauth",
+      "guidelines": "Search before creating a page.",
+      "fields": [],
+      "tools": {}
+    }
+  }
+}

@@ -13,6 +13,7 @@ const BOT_READS: ReadonlySet<string> = new Set([
   "account.list",
   "model.list",
   "connector.list",
+  "plugin.catalog",
   "settings.get",
 ]);
 
@@ -26,6 +27,8 @@ const SETTINGS_ASK: ReadonlySet<string> = new Set([
   "connector.remove",
   "connection.remove",
   "connection.update",
+  "plugin.install",
+  "plugin.remove",
   "settings.update",
 ]);
 
@@ -85,6 +88,7 @@ export async function gateBot(services: Services, caller: Caller, method: string
 
 export function noteBotChange(services: Services, caller: Caller, method: MethodName): void {
   if (caller.kind !== "bot") return;
+  if (method.startsWith("plugin.")) return;
   if (!SETTINGS_ASK.has(method)) return;
   const action = method.startsWith("connector.") || method.startsWith("connection.") ? "connector.change" : "settings.change";
   writeAudit(services.db, services.now().toISOString(), `bot:${caller.botId}`, action, method);
