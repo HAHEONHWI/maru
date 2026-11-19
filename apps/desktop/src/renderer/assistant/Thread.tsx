@@ -30,6 +30,7 @@ import {
 } from './thread-context'
 import type { TimelineItem } from './timeline'
 import {
+  isAtTrueBottom,
   isNearBottom,
   reduceStick,
   touchScrollsAway,
@@ -199,11 +200,28 @@ function newMessagesLabel(count: number): string {
   return count === 1 ? 'New message' : `${count} new messages`
 }
 
-/** Accessible name of the one scroll-to-bottom control. The count, when present, is part of it. */
-function scrollToBottomLabel(unseen: number, hasNew: boolean): string {
-  if (unseen > 0) return `Scroll to bottom, ${newMessagesLabel(unseen)}`
-  if (hasNew) return 'Scroll to bottom, new messages'
-  return 'Scroll to bottom'
+type ScrollCue = {
+  label: string
+  count: string | null
+  dot: boolean
+  pendingText: string | null
+}
+
+function scrollCue(unseen: number, hasNew: boolean, typing: boolean): ScrollCue {
+  if (typing) return { label: 'Scroll to bottom', count: null, dot: hasNew, pendingText: null }
+  if (unseen > 0) {
+    const count = newMessagesLabel(unseen)
+    return { label: `Scroll to bottom, ${count}`, count, dot: false, pendingText: null }
+  }
+  if (hasNew) {
+    return {
+      label: 'Scroll to bottom, new messages',
+      count: null,
+      dot: true,
+      pendingText: 'New messages',
+    }
+  }
+  return { label: 'Scroll to bottom', count: null, dot: false, pendingText: null }
 }
 
 function prefersReducedMotion(): boolean {
@@ -211,6 +229,23 @@ function prefersReducedMotion(): boolean {
 }
 
 const FLASH_MS = 1600
+
+type ProgrammaticScroll = {
+  ignore: boolean
+  generation: number
+}
+
+function maxScrollTop(element: HTMLElement): number {
+  return Math.max(0, element.scrollHeight - element.clientHeight)
+}
+
+function isAtBottom(element: HTMLElement): boolean {
+  return isAtTrueBottom({
+    scrollTop: element.scrollTop,
+    scrollHeight: element.scrollHeight,
+    clientHeight: element.clientHeight,
+  })
+}
 
 /** Size of the first chunk of older rows; later chunks are sized from how long this one took. */
 const FIRST_CHUNK_ROWS = 16
@@ -221,42 +256,54 @@ function messageElements(root: HTMLElement): HTMLElement[] {
 
 function scrollToBottom(
   element: HTMLElement,
-  ignoreProgrammatic: { current: boolean },
+  programmatic: ProgrammaticScroll,
   behavior: ScrollBehavior = 'auto',
 ) {
-  ignoreProgrammatic.current = true
+  const generation = ++programmatic.generation
+  programmatic.ignore = true
+
+  const finish = () => {
+    if (programmatic.generation !== generation) return
+    if (!isAtBottom(element)) element.scrollTop = maxScrollTop(element)
+    if (programmatic.generation !== generation || !isAtBottom(element)) return
+    programmatic.ignore = false
+  }
+
   // Follow, send, and reduced motion jump instantly. The button asks for a smooth scroll.
   if (behavior !== 'smooth' || typeof element.scrollTo !== 'function') {
-    element.scrollTop = element.scrollHeight
-    requestAnimationFrame(() => {
-      ignoreProgrammatic.current = false
-    })
+    element.scrollTop = maxScrollTop(element)
+    requestAnimationFrame(finish)
     return
   }
-  element.scrollTo({ top: element.scrollHeight, behavior: 'smooth' })
-  let released = false
+
+  element.scrollTo({ top: maxScrollTop(element), behavior: 'smooth' })
   let timer = 0
-  const release = () => {
-    if (released) return
-    released = true
+  const onEnd = () => {
+    element.removeEventListener('scrollend', onEnd)
+    if (programmatic.generation !== generation) return
     window.clearTimeout(timer)
-    element.removeEventListener('scrollend', release)
-    ignoreProgrammatic.current = false
+    finish()
   }
-  // Mid-animation scroll events must not pause follow before the view arrives.
-  element.addEventListener('scrollend', release)
-  timer = window.setTimeout(release, 1200)
-  requestAnimationFrame(() => {
-    if (
-      isNearBottom({
-        scrollTop: element.scrollTop,
-        scrollHeight: element.scrollHeight,
-        clientHeight: element.clientHeight,
-      })
-    ) {
-      release()
-    }
-  })
+  element.addEventListener('scrollend', onEnd)
+  timer = window.setTimeout(() => {
+    if (programmatic.generation !== generation) return
+    element.removeEventListener('scrollend', onEnd)
+    finish()
+  }, 1200)
+}
+
+function scrollAfterCommit(
+  programmatic: ProgrammaticScroll,
+  commit: () => HTMLElement | null,
+  behavior: ScrollBehavior,
+) {
+  programmatic.ignore = true
+  const element = commit()
+  if (!element) {
+    programmatic.ignore = false
+    return
+  }
+  scrollToBottom(element, programmatic, behavior)
 }
 
 /** Move DOM focus onto a message. Streaming / stick-to-bottom must never call this. */
@@ -304,7 +351,7 @@ export function Thread({
   }, [latestItems])
   const scroller = useRef<HTMLDivElement>(null)
   const stickRef = useRef<StickState>(initialStick)
-  const ignoreProgrammatic = useRef(false)
+  const programmaticScroll = useRef<ProgrammaticScroll>({ ignore: false, generation: 0 })
   const topEdge = useRef({
     first: null as string | null,
     last: null as string | null,
@@ -332,16 +379,16 @@ export function Thread({
     flushSync(() => setFromKey(next))
     if (!element) return
     if (stickRef.current.following) {
-      scrollToBottom(element, ignoreProgrammatic)
+      scrollToBottom(element, programmaticScroll.current)
       return
     }
     // The browser's scroll anchoring usually holds the view; do it by hand when it did not.
     const grew = element.scrollHeight - height
     if (grew > 0 && element.scrollTop === top) {
-      ignoreProgrammatic.current = true
+      programmaticScroll.current.ignore = true
       element.scrollTop = top + grew
       requestAnimationFrame(() => {
-        ignoreProgrammatic.current = false
+        programmaticScroll.current.ignore = false
       })
     }
   }, [])
@@ -441,14 +488,14 @@ export function Thread({
     if (!element) return
     const divider = element.querySelector<HTMLElement>('[data-divider="new"]')
     if (divider) {
-      ignoreProgrammatic.current = true
+      programmaticScroll.current.ignore = true
       element.scrollTop = Math.max(0, divider.offsetTop - element.clientHeight / 3)
       requestAnimationFrame(() => {
-        ignoreProgrammatic.current = false
+        programmaticScroll.current.ignore = false
       })
       applyStick({ type: 'opened', pinToNewDivider: true })
     } else {
-      scrollToBottom(element, ignoreProgrammatic)
+      scrollToBottom(element, programmaticScroll.current)
       applyStick({ type: 'opened', pinToNewDivider: false })
     }
     lastUserId.current = trailingUserMessageId(items)
@@ -464,7 +511,7 @@ export function Thread({
       lastUserId.current = userMessageId
       applyStick({ type: 'user-sent' })
       const element = scroller.current
-      if (element) scrollToBottom(element, ignoreProgrammatic)
+      if (element) scrollToBottom(element, programmaticScroll.current)
       return
     }
     lastUserId.current = userMessageId
@@ -480,7 +527,7 @@ export function Thread({
     const newIds = incomingIds(items).filter((id) => !seenIds.current.has(id))
     for (const id of newIds) seenIds.current.add(id)
     if (stickRef.current.following) {
-      scrollToBottom(element, ignoreProgrammatic)
+      scrollToBottom(element, programmaticScroll.current)
     } else {
       applyStick({ type: 'content-grew', newIds })
     }
@@ -505,10 +552,10 @@ export function Thread({
       grew > 0 &&
       element.scrollTop === before.scrollTop
     ) {
-      ignoreProgrammatic.current = true
+      programmaticScroll.current.ignore = true
       element.scrollTop = before.scrollTop + grew
       requestAnimationFrame(() => {
-        ignoreProgrammatic.current = false
+        programmaticScroll.current.ignore = false
       })
     }
     topEdge.current = {
@@ -610,7 +657,7 @@ export function Thread({
 
   const onScroll = () => {
     const element = scroller.current
-    if (!element || ignoreProgrammatic.current) return
+    if (!element || programmaticScroll.current.ignore) return
     topEdge.current.scrollTop = element.scrollTop
     topEdge.current.scrollHeight = element.scrollHeight
     applyStick({
@@ -625,12 +672,23 @@ export function Thread({
   }
 
   const jumpToLatest = () => {
-    applyStick({ type: 'jump-to-latest' })
-    const element = scroller.current
-    if (element) {
-      scrollToBottom(element, ignoreProgrammatic, prefersReducedMotion() ? 'auto' : 'smooth')
-    }
+    scrollAfterCommit(
+      programmaticScroll.current,
+      () => {
+        flushSync(() => {
+          applyStick({ type: 'jump-to-latest' })
+        })
+        return scroller.current
+      },
+      prefersReducedMotion() ? 'auto' : 'smooth',
+    )
   }
+
+  const cue = scrollCue(
+    stick.unseen.length,
+    stick.hasNew,
+    rows.some((item) => item.kind === 'typing'),
+  )
 
   return (
     <ThreadContext.Provider value={services}>
@@ -672,22 +730,14 @@ export function Thread({
             <button
               type="button"
               className="scroll-to-bottom"
-              data-count={stick.unseen.length > 0 || undefined}
-              aria-label={scrollToBottomLabel(stick.unseen.length, stick.hasNew)}
+              data-count={cue.count !== null || undefined}
+              aria-label={cue.label}
               onClick={jumpToLatest}
             >
               <Icon name="arrowDown" size={16} />
-              {stick.unseen.length > 0 && (
-                <span className="scroll-to-bottom-count">
-                  {newMessagesLabel(stick.unseen.length)}
-                </span>
-              )}
-              {stick.unseen.length === 0 && stick.hasNew && (
-                <span className="scroll-to-bottom-dot" aria-hidden="true" />
-              )}
-              {stick.unseen.length === 0 && stick.hasNew && (
-                <span className="sr-only">New messages</span>
-              )}
+              {cue.count !== null && <span className="scroll-to-bottom-count">{cue.count}</span>}
+              {cue.dot && <span className="scroll-to-bottom-dot" aria-hidden="true" />}
+              {cue.pendingText !== null && <span className="sr-only">{cue.pendingText}</span>}
             </button>
           </div>
         )}

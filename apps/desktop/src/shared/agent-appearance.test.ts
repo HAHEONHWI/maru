@@ -5,6 +5,7 @@ import {
   avatarColor,
   defaultAvatarId,
   defaultColorSlot,
+  mentionColor,
   parseAgentAppearanceMap,
   parseAgentAppearanceOverride,
   resolveAgentAppearance,
@@ -63,6 +64,10 @@ describe('agent appearance', () => {
     expect(avatarColor(1)).toEqual({ body: '#3B82F6', eye: '#1E3A8A' })
     expect(avatarColor(2)).toEqual({ body: '#8B5CF6', eye: '#3F296F' })
     expect(avatarColor(99)).toEqual(avatarColor(1))
+    expect(mentionColor('research', 'Research', { colorSlot: 5 })).toBe(avatarColor(5).body)
+    expect(mentionColor('research', 'Research', undefined)).toBe(
+      avatarColor(defaultColorSlot('research')).body,
+    )
     for (const { body, eye } of AVATAR_COLORS) {
       const brightness = (hex: string) =>
         [1, 3, 5].reduce((sum, at) => sum + Number.parseInt(hex.slice(at, at + 2), 16), 0)

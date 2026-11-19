@@ -367,6 +367,16 @@ BEGIN
 END;
 `;
 
+const ENTRY_SKIPS_SQL = `
+CREATE TABLE entry_skips (
+  account_id TEXT NOT NULL REFERENCES accounts (id) ON DELETE CASCADE,
+  model_id TEXT NOT NULL,
+  skip_until TEXT NOT NULL,
+  error TEXT,
+  PRIMARY KEY (account_id, model_id)
+);
+`;
+
 export const MIGRATIONS: readonly Migration[] = [
   {
     version: 1,
@@ -387,6 +397,11 @@ export const MIGRATIONS: readonly Migration[] = [
     version: 4,
     name: "connectors",
     sql: CONNECTORS_SQL,
+  },
+  {
+    version: 5,
+    name: "entry_skips",
+    sql: ENTRY_SKIPS_SQL,
   },
 ];
 

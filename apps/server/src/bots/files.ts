@@ -1,0 +1,281 @@
+import { closeSync, existsSync, openSync, readSync, statSync } from "node:fs";
+import { chmod, lstat, mkdir, readFile, readdir, rm, stat, unlink, writeFile } from "node:fs/promises";
+import { dirname, isAbsolute, join, relative, sep } from "node:path";
+import type { BotFile } from "@chaeyn/maru-protocol";
+import { DIRECTORY_MODE, FILE_MODE } from "../daemon/paths.js";
+import { errorCode } from "../daemon/errors.js";
+import { MethodError } from "../protocol/errors.js";
+import { botFolder, contained } from "../permissions/paths.js";
+import { listSkills } from "../skills/skills.js";
+import type { TurnSources } from "../loop/context.js";
+
+const OUTSIDE = "that path is outside the bot folder";
+const LIST_CAP = 10_000;
+const PROTOCOL_READ_CAP = 1_000_000;
+/** Stop before reading a whole oversized prompt file. The note says the true length is unknown. */
+const PROMPT_READ_CAP = 256_000;
+
+const LAYOUT_DIRS = ["memory/episodic", "memory/sites", "work", "artifacts", "shared"] as const;
+
+interface Located {
+  readonly root: string;
+  readonly relative: string;
+  readonly absolute: string;
+}
+
+/**
+ * Lexical escapes are refused before the folder has to exist.
+ * A symlink is refused when its target leaves the bot folder.
+ */
+export function locateBotPath(dataDir: string, botId: string, input: string): Located {
+  if (input.includes("\0") || input.includes("\\") || isAbsolute(input)) {
+    throw new MethodError("forbidden", OUTSIDE);
+  }
+  const parts = input.split("/");
+  if (parts.some((part) => part === "..")) throw new MethodError("forbidden", OUTSIDE);
+  const root = botFolder(dataDir, botId);
+  const relativePath = parts.filter((part) => part.length > 0 && part !== ".").join("/");
+  const absolute = relativePath.length === 0 ? root : join(root, relativePath);
+  if (existsSync(root) && !contained(absolute, [root])) throw new MethodError("forbidden", OUTSIDE);
+  return { root, relative: relativePath, absolute };
+}
+
+export async function listBotFiles(dataDir: string, botId: string, dir: string | undefined): Promise<BotFile[]> {
+  const located = locateBotPath(dataDir, botId, dir ?? ".");
+  await requireDirectory(located);
+  const files: BotFile[] = [];
+  await walk(located.absolute, located.root, files);
+  files.sort((left, right) => left.path.localeCompare(right.path));
+  return files;
+}
+
+export async function readBotFile(
+  dataDir: string,
+  botId: string,
+  path: string,
+): Promise<{ readonly path: string; readonly text: string; readonly modifiedAt: string }> {
+  const located = locateBotPath(dataDir, botId, path);
+  if (located.relative.length === 0) throw new MethodError("invalid_params", "path must name a file");
+  let info;
+  try {
+    info = await stat(located.absolute);
+  } catch (error) {
+    if (errorCode(error) === "ENOENT") throw new MethodError("not_found", "no such file");
+    throw error;
+  }
+  if (info.isDirectory()) throw new MethodError("invalid_params", "not a file");
+  if (info.size > PROTOCOL_READ_CAP) throw new MethodError("invalid_params", "file is too large");
+  const buffer = await readFile(located.absolute);
+  if (buffer.includes(0)) throw new MethodError("invalid_params", "not a text file");
+  return { path: located.relative, text: buffer.toString("utf8"), modifiedAt: info.mtime.toISOString() };
+}
+
+export async function writeBotFile(
+  dataDir: string,
+  botId: string,
+  path: string,
+  text: string,
+  baseModifiedAt: string | undefined,
+): Promise<BotFile> {
+  const located = locateBotPath(dataDir, botId, path);
+  if (located.relative.length === 0) throw new MethodError("invalid_params", "path must name a file");
+  await ensureTree(located.root, located.root);
+  if (!contained(located.absolute, [located.root])) throw new MethodError("forbidden", OUTSIDE);
+  const parent = dirname(located.absolute);
+  if (!contained(parent, [located.root])) throw new MethodError("forbidden", OUTSIDE);
+  await ensureTree(parent, located.root);
+
+  const existing = await readExisting(located.absolute, located.root);
+  if (existing !== null && !existing.includes(0) && existing.toString("utf8") === text) {
+    return fileInfo(located);
+  }
+  if (baseModifiedAt !== undefined) {
+    if (existing === null) throw new MethodError("conflict", "the file changed");
+    const info = await stat(located.absolute);
+    if (info.mtime.toISOString() !== baseModifiedAt) throw new MethodError("conflict", "the file changed");
+  }
+  await writeFile(located.absolute, text, { encoding: "utf8", mode: FILE_MODE });
+  await chmod(located.absolute, FILE_MODE);
+  return fileInfo(located);
+}
+
+export async function deleteBotFile(dataDir: string, botId: string, path: string): Promise<void> {
+  const located = locateBotPath(dataDir, botId, path);
+  if (located.relative.length === 0) throw new MethodError("invalid_params", "path must name a file");
+  let info;
+  try {
+    info = await lstat(located.absolute);
+  } catch (error) {
+    if (errorCode(error) === "ENOENT") throw new MethodError("not_found", "no such file");
+    throw error;
+  }
+  if (info.isSymbolicLink()) {
+    if (!contained(located.absolute, [located.root])) throw new MethodError("forbidden", OUTSIDE);
+    await unlink(located.absolute);
+    return;
+  }
+  if (info.isDirectory()) throw new MethodError("invalid_params", "not a file");
+  await unlink(located.absolute);
+}
+
+/** Create the bot folder. An existing instructions file is left as it is. */
+export async function provisionBotFolder(dataDir: string, botId: string, name: string): Promise<void> {
+  const root = botFolder(dataDir, botId);
+  await ensureTree(root, root);
+  const instructions = join(root, "instructions.md");
+  if (!existsSync(instructions)) {
+    const safeName = name.replace(/\r?\n/g, " ");
+    await writeFile(instructions, `# ${safeName}\n`, { encoding: "utf8", mode: FILE_MODE });
+    await chmod(instructions, FILE_MODE);
+  }
+  const facts = join(root, "memory", "facts.md");
+  await ensureTree(dirname(facts), root);
+  if (!existsSync(facts)) {
+    await writeFile(facts, "", { encoding: "utf8", mode: FILE_MODE });
+    await chmod(facts, FILE_MODE);
+  }
+  for (const dir of LAYOUT_DIRS) await ensureTree(join(root, dir), root);
+}
+
+/**
+ * Remove the bot folder. A symlink is unlinked and its target is left in place.
+ * A missing folder is not an error.
+ */
+export async function removeBotFolder(dataDir: string, botId: string): Promise<void> {
+  const root = botFolder(dataDir, botId);
+  let info;
+  try {
+    info = await lstat(root);
+  } catch (error) {
+    if (errorCode(error) === "ENOENT") return;
+    throw error;
+  }
+  if (info.isSymbolicLink()) {
+    await unlink(root);
+    return;
+  }
+  await rm(root, { recursive: true, force: true });
+}
+
+/** Instructions, profile, and facts for one turn. Brief and decisions stay empty until a task pointer exists. */
+export function readTurnSources(dataDir: string, botId: string): TurnSources {
+  const root = botFolder(dataDir, botId);
+  const instructions = readCapped(join(root, "instructions.md"), root);
+  const profile = readCapped(join(dataDir, "profile.md"), dataDir);
+  const facts = readCapped(join(root, "memory", "facts.md"), root);
+  return {
+    instructions: instructions.text,
+    profile: profile.text,
+    facts: facts.text,
+    brief: "",
+    decisions: "",
+    skills: listSkills(dataDir),
+    unread: {
+      instructions: instructions.truncated,
+      profile: profile.truncated,
+      facts: facts.truncated,
+    },
+  };
+}
+
+async function requireDirectory(located: Located): Promise<void> {
+  let info;
+  try {
+    info = await stat(located.absolute);
+  } catch (error) {
+    if (errorCode(error) === "ENOENT") throw new MethodError("not_found", "no such directory");
+    throw error;
+  }
+  if (!info.isDirectory()) throw new MethodError("invalid_params", "not a directory");
+}
+
+async function walk(dir: string, root: string, files: BotFile[]): Promise<void> {
+  const entries = await readdir(dir, { withFileTypes: true });
+  for (const entry of entries) {
+    const absolute = join(dir, entry.name);
+    if (entry.isDirectory()) {
+      await walk(absolute, root, files);
+      continue;
+    }
+    if (entry.isSymbolicLink()) {
+      if (!contained(absolute, [root])) continue;
+      let info;
+      try {
+        info = await stat(absolute);
+      } catch {
+        continue;
+      }
+      if (!info.isFile()) continue;
+      pushFile(files, root, absolute, info.size, info.mtime);
+      continue;
+    }
+    if (!entry.isFile()) continue;
+    let info;
+    try {
+      info = await stat(absolute);
+    } catch {
+      continue;
+    }
+    pushFile(files, root, absolute, info.size, info.mtime);
+  }
+}
+
+function pushFile(files: BotFile[], root: string, absolute: string, size: number, mtime: Date): void {
+  if (files.length === LIST_CAP) throw new MethodError("invalid_params", "too many files");
+  files.push({ path: relative(root, absolute).split(sep).join("/"), size, modifiedAt: mtime.toISOString() });
+}
+
+async function readExisting(absolute: string, root: string): Promise<Buffer | null> {
+  let info;
+  try {
+    info = await lstat(absolute);
+  } catch (error) {
+    if (errorCode(error) === "ENOENT") return null;
+    throw error;
+  }
+  if (info.isDirectory()) throw new MethodError("invalid_params", "not a file");
+  if (!contained(absolute, [root])) throw new MethodError("forbidden", OUTSIDE);
+  return readFile(absolute);
+}
+
+async function fileInfo(located: Located): Promise<BotFile> {
+  const info = await stat(located.absolute);
+  return { path: located.relative, size: info.size, modifiedAt: info.mtime.toISOString() };
+}
+
+async function ensureTree(dir: string, root: string): Promise<void> {
+  await mkdir(dir, { recursive: true, mode: DIRECTORY_MODE });
+  const prefix = root.endsWith(sep) ? root : `${root}${sep}`;
+  let current = dir;
+  for (;;) {
+    if (current !== root && !current.startsWith(prefix)) return;
+    await chmod(current, DIRECTORY_MODE);
+    if (current === root) return;
+    const parent = dirname(current);
+    if (parent === current) return;
+    current = parent;
+  }
+}
+
+function readCapped(file: string, root: string): { readonly text: string; readonly truncated: boolean } {
+  if (!existsSync(root) || !contained(file, [root])) return { text: "", truncated: false };
+  let info;
+  try {
+    info = statSync(file);
+  } catch {
+    return { text: "", truncated: false };
+  }
+  if (!info.isFile()) return { text: "", truncated: false };
+  const truncated = info.size > PROMPT_READ_CAP;
+  const length = Math.min(info.size, PROMPT_READ_CAP);
+  const fd = openSync(file, "r");
+  try {
+    const buffer = Buffer.alloc(length);
+    const count = readSync(fd, buffer, 0, length, 0);
+    const slice = buffer.subarray(0, count);
+    if (slice.includes(0)) return { text: "", truncated: false };
+    return { text: slice.toString("utf8"), truncated };
+  } finally {
+    closeSync(fd);
+  }
+}

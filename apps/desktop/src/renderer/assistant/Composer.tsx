@@ -25,6 +25,7 @@ import {
   mentionOptionId,
 } from './groupMentions'
 import { Icon } from './icons'
+import { MentionText } from './MentionText'
 import { MentionPicker } from './MentionPicker'
 import { IconButton } from './ui'
 
@@ -121,7 +122,9 @@ export function Composer({
   }
   const [pending, setPending] = useState<PendingFile[]>([])
   const [error, setError] = useState<string | null>(null)
+  const [composing, setComposing] = useState(false)
   const input = useRef<HTMLTextAreaElement>(null)
+  const highlightRef = useRef<HTMLDivElement>(null)
   const picker = useRef<HTMLInputElement>(null)
 
   const hasMentionPicker = Boolean(mentionMembers && mentionMembers.length > 0)
@@ -147,6 +150,20 @@ export function Composer({
   const activeMentionId = activeMentionMember
     ? mentionOptionId(mentionListId, activeMentionMember.id)
     : undefined
+  const showMentionColor = Boolean(hasMentionPicker && text.length > 0 && !composing)
+
+  const syncHighlight = () => {
+    const element = input.current
+    const highlight = highlightRef.current
+    if (!element || !highlight) return
+    highlight.scrollTop = element.scrollTop
+    const gutter = element.offsetWidth - element.clientWidth
+    highlight.style.paddingRight = `calc(var(--space-2) + ${gutter}px)`
+  }
+
+  useEffect(() => {
+    syncHighlight()
+  }, [text, showMentionColor])
 
   const syncSelection = (element: HTMLTextAreaElement) => {
     if (!hasMentionPicker) return
@@ -405,32 +422,42 @@ export function Composer({
             }
           />
         )}
-        <textarea
-          ref={input}
-          className="composer-input"
-          rows={1}
-          value={text}
-          placeholder={placeholder}
-          aria-label={placeholder}
-          aria-autocomplete={hasMentionPicker ? 'list' : undefined}
-          aria-haspopup={hasMentionPicker ? 'listbox' : undefined}
-          aria-controls={mentionOpen ? mentionListId : undefined}
-          aria-activedescendant={mentionOpen ? activeMentionId : undefined}
-          // The composer is where a chat starts, so it takes focus when the chat opens.
-          // eslint-disable-next-line jsx-a11y/no-autofocus
-          autoFocus
-          onChange={(event) => {
-            setText(event.target.value)
-            syncSelection(event.currentTarget)
-            resize()
-          }}
-          onSelect={(event) => syncSelection(event.currentTarget)}
-          onClick={(event) => syncSelection(event.currentTarget)}
-          onKeyUp={(event) => syncSelection(event.currentTarget)}
-          onBlur={() => setSelection(null)}
-          onKeyDown={onKeyDown}
-          onPaste={onPaste}
-        />
+        <div className="composer-field">
+          {showMentionColor && mentionMembers && (
+            <div ref={highlightRef} className="composer-highlight" aria-hidden="true">
+              <MentionText text={text} members={mentionMembers} plain />
+            </div>
+          )}
+          <textarea
+            ref={input}
+            className={showMentionColor ? 'composer-input is-mention-colored' : 'composer-input'}
+            rows={1}
+            value={text}
+            placeholder={placeholder}
+            aria-label={placeholder}
+            aria-autocomplete={hasMentionPicker ? 'list' : undefined}
+            aria-haspopup={hasMentionPicker ? 'listbox' : undefined}
+            aria-controls={mentionOpen ? mentionListId : undefined}
+            aria-activedescendant={mentionOpen ? activeMentionId : undefined}
+            // The composer is where a chat starts, so it takes focus when the chat opens.
+            // eslint-disable-next-line jsx-a11y/no-autofocus
+            autoFocus
+            onChange={(event) => {
+              setText(event.target.value)
+              syncSelection(event.currentTarget)
+              resize()
+            }}
+            onScroll={syncHighlight}
+            onSelect={(event) => syncSelection(event.currentTarget)}
+            onClick={(event) => syncSelection(event.currentTarget)}
+            onKeyUp={(event) => syncSelection(event.currentTarget)}
+            onCompositionStart={() => setComposing(true)}
+            onCompositionEnd={() => setComposing(false)}
+            onBlur={() => setSelection(null)}
+            onKeyDown={onKeyDown}
+            onPaste={onPaste}
+          />
+        </div>
         <div className="composer-row">
           {onNewTopic ? (
             <DropdownMenu.Root>

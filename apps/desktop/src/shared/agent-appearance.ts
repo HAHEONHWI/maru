@@ -169,6 +169,14 @@ export function resolveAgentAppearance(
   }
 }
 
+export function mentionColor(
+  agentId: string,
+  gatewayName: string,
+  override: AgentAppearanceOverride | undefined,
+): string {
+  return avatarColor(resolveAgentAppearance(agentId, gatewayName, override).colorSlot).body
+}
+
 export function parseAgentAppearanceOverride(raw: unknown): AgentAppearanceOverride | string {
   if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) return 'not an object'
   const { avatarId, colorSlot, displayName } = raw as Record<string, unknown>

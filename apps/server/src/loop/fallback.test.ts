@@ -1,0 +1,758 @@
+import type { DatabaseSync } from "node:sqlite";
+import { afterEach, describe, expect, it } from "vitest";
+import type { Attempt, EventFrame } from "@chaeyn/maru-protocol";
+import { createBot, listBots, updateBot, updateConversationSettings } from "../bots/bots.js";
+import { callMethod } from "../cli/client.js";
+import { readConversationPage } from "../conversations/messages.js";
+import { listStoredMessages } from "../conversations/messages.js";
+import { migrate, openDatabase } from "../db/database.js";
+import { text, textOrNull } from "../db/rows.js";
+import { removeTempDirs, tempDatabaseFile } from "../db/temp-database.test-util.js";
+import { startDaemon, type RunningDaemon } from "../daemon/serve.js";
+import { removeTempHomes, tempHome } from "../daemon/temp-home.test-util.js";
+import { DaemonError } from "../daemon/errors.js";
+import { MethodError } from "../protocol/errors.js";
+import type { Subscriber } from "../protocol/hub.js";
+import { Hub } from "../protocol/hub.js";
+import {
+  Cancelled,
+  type Failure,
+  type FailureAction,
+  type FailureClass,
+  type ModelEvent,
+  type ModelRequest,
+  type Provider,
+  type ProviderAccount,
+  type Stop,
+} from "../providers/index.js";
+import type { SecretStore } from "../secrets/store.js";
+import {
+  interruptRunningTurns,
+  retryConversation,
+  sendConversation,
+  setToolRunner,
+  startTurn,
+  stopConversation,
+  unavailableTool,
+  type LoopHost,
+} from "./engine.js";
+
+const NOW = "2026-01-02T03:04:05.000Z";
+const dbs: DatabaseSync[] = [];
+const running: RunningDaemon[] = [];
+
+afterEach(async () => {
+  setToolRunner(unavailableTool);
+  for (const db of dbs.splice(0)) db.close();
+  for (const daemon of running.splice(0)) await daemon.close();
+  removeTempDirs();
+  removeTempHomes();
+});
+
+type Phase = "before" | "mid" | "between";
+
+const CLASSES: readonly {
+  failure: Failure;
+  action: FailureAction;
+  reachesNext: boolean;
+  waits: readonly number[];
+}[] = [
+  { failure: "rate_limit", action: "retry", reachesNext: true, waits: [2000, 4000] },
+  { failure: "overload", action: "retry", reachesNext: true, waits: [2000, 4000] },
+  { failure: "network", action: "retry", reachesNext: true, waits: [2000, 4000] },
+  { failure: "auth", action: "skip", reachesNext: true, waits: [] },
+  { failure: "quota", action: "skip", reachesNext: true, waits: [] },
+  { failure: "model_not_found", action: "skip", reachesNext: true, waits: [] },
+  { failure: "context_too_long", action: "compact", reachesNext: true, waits: [] },
+  { failure: "refusal", action: "stop", reachesNext: false, waits: [] },
+  { failure: "invalid_request", action: "stop", reachesNext: false, waits: [] },
+];
+
+const PHASES: readonly Phase[] = ["before", "mid", "between"];
+
+describe("fallback chain", () => {
+  it.each(PHASES.flatMap((phase) => CLASSES.map((item) => ({ ...item, phase }))))(
+    "$phase $failure follows the failure table",
+    async ({ failure, action, reachesNext, waits, phase }) => {
+      const db = open();
+      const { conversationId } = seedPair(db);
+      const calls: string[] = [];
+      const requests: ModelRequest[] = [];
+      const waitsSeen: number[] = [];
+      let compacts = 0;
+      let tools = 0;
+      setToolRunner(() => {
+        tools += 1;
+        return Promise.resolve({ status: "done", summary: "found", text: "found a row" });
+      });
+      const sink = recorder();
+      const host = makeHost(db, scripted(failure, action, phase, calls, requests), {
+        wait: (ms) => {
+          waitsSeen.push(ms);
+          return Promise.resolve();
+        },
+        compact: () => {
+          compacts += 1;
+          return Promise.resolve(false);
+        },
+      });
+      host.hub.add(sink);
+      const sent = sendConversation(host, { conversation: conversationId, id: "msg-1", text: "hi" });
+      await settle(db, sent.turn);
+
+      const failures = action === "retry" ? 3 : 1;
+      const prelude = phase === "between" ? 1 : 0;
+      expect(calls.filter((model) => model === "model-a")).toHaveLength(prelude + failures);
+      expect(calls.filter((model) => model === "model-b")).toHaveLength(reachesNext ? 1 : 0);
+      expect(waitsSeen).toEqual(waits);
+      expect(compacts).toBe(failure === "context_too_long" ? 1 : 0);
+      expect(tools).toBe(phase === "between" ? 1 : 0);
+      expect(JSON.stringify(listStoredMessages(db, conversationId))).not.toContain("discard-me");
+      expect(partialOf(db, sent.turn)).toEqual({ message: null, text: null });
+
+      const failed: Attempt = {
+        account: "acct-1",
+        accountLabel: "Work",
+        model: "model-a",
+        outcome: "failed",
+        error: "boom",
+      };
+      const turn = readTurn(db, conversationId, sent.turn);
+      if (reachesNext) {
+        expect(turn.state).toBe("done");
+        expect(turn.attempts).toEqual([
+          failed,
+          { account: "acct-2", accountLabel: "Backup", model: "model-b", outcome: "answered", error: null },
+        ]);
+        const body = texts(db, conversationId);
+        expect(body).toContain("from-b");
+        expect(body.some((line) => line.includes("Switched to model-b") && line.includes("boom"))).toBe(true);
+        expect(sink.frames.some((frame) => frame.event === "notice")).toBe(false);
+      } else {
+        expect(turn.state).toBe("error");
+        expect(turn.attempts).toEqual([failed]);
+        expect(texts(db, conversationId)).toEqual(["hi", "boom"]);
+        expect(texts(db, conversationId).some((line) => line.includes("Switched to"))).toBe(false);
+        const notice = sink.frames.find((frame) => frame.event === "notice");
+        expect(notice?.event === "notice" ? notice.data : null).toMatchObject({
+          kind: "failed",
+          bot: "bot-1",
+          title: "Bot",
+          text: "boom",
+        });
+      }
+      if (phase === "between") {
+        const carried = requests.filter((request) => request.messages.some((message) => message.role === "tool"));
+        expect(carried.length).toBeGreaterThan(0);
+        expect(tools).toBe(1);
+      }
+      const statuses: string[] = [];
+      for (const frame of sink.frames) {
+        if (frame.event !== "turn" || frame.data.status === null) continue;
+        if (statuses.at(-1) === frame.data.status) continue;
+        statuses.push(frame.data.status);
+      }
+      if (action === "retry") expect(statuses).toEqual(["Retrying 2/3", "Retrying 3/3", ...(reachesNext ? ["Switching to model-b"] : [])]);
+      else if (reachesNext) expect(statuses).toEqual(["Switching to model-b"]);
+      else expect(statuses).toEqual([]);
+    },
+  );
+
+  it("uses Retry-After instead of the doubling schedule, capped at 60 seconds", async () => {
+    const db = open();
+    const { conversationId } = seedPair(db);
+    const waits: number[] = [];
+    const host = makeHost(db, failingThen("model-a", classified("rate_limit", "retry", "later", 90), answer("ok")), {
+      wait: (ms) => {
+        waits.push(ms);
+        return Promise.resolve();
+      },
+    });
+    const sent = sendConversation(host, { conversation: conversationId, id: "msg-1", text: "hi" });
+    await settle(db, sent.turn);
+    expect(waits).toEqual([60_000, 60_000]);
+    expect(readTurn(db, conversationId, sent.turn).state).toBe("done");
+  });
+
+  it("skips a missing model without blocking another model on that account", async () => {
+    const db = open();
+    const { conversationId } = seedSameAccount(db);
+    const calls: string[] = [];
+    const host = makeHost(db, failingThen("missing", classified("model_not_found", "skip", "no such model", null), answer("other"), calls));
+    const first = sendConversation(host, { conversation: conversationId, id: "msg-1", text: "hi" });
+    await settle(db, first.turn);
+    expect(calls).toEqual(["missing", "other"]);
+    const skip = db.prepare("SELECT model_id, error FROM entry_skips").all();
+    expect(skip).toEqual([{ model_id: "missing", error: "no such model" }]);
+    calls.splice(0);
+    const second = sendConversation(host, { conversation: conversationId, id: "msg-2", text: "again" });
+    await settle(db, second.turn);
+    expect(calls).toEqual(["other"]);
+    expect(readTurn(db, conversationId, second.turn).attempts[0]).toMatchObject({
+      model: "missing",
+      outcome: "skipped",
+      error: "no such model",
+    });
+  });
+
+  it("flags auth until fixed and skips that account on the next turn", async () => {
+    const db = open();
+    const { conversationId } = seedPair(db);
+    const calls: string[] = [];
+    const host = makeHost(db, failingThen("model-a", classified("auth", "skip", "sign in", null), answer("ok"), calls));
+    const first = sendConversation(host, { conversation: conversationId, id: "msg-1", text: "hi" });
+    await settle(db, first.turn);
+    const account = db.prepare("SELECT status, skip_until, error FROM accounts WHERE id = 'acct-1'").get();
+    expect(account).toEqual({ status: "needs-sign-in", skip_until: null, error: "sign in" });
+    calls.splice(0);
+    const second = sendConversation(host, { conversation: conversationId, id: "msg-2", text: "again" });
+    await settle(db, second.turn);
+    expect(calls).toEqual(["model-b"]);
+    expect(readTurn(db, conversationId, second.turn).attempts[0]).toMatchObject({ outcome: "skipped", error: "sign in" });
+  });
+
+  it("sets a quota skip clock without marking the account unusable", async () => {
+    const db = open();
+    const { conversationId } = seedPair(db);
+    const calls: string[] = [];
+    const host = makeHost(db, failingThen("model-a", classified("quota", "skip", "quota", 30), answer("ok"), calls));
+    const first = sendConversation(host, { conversation: conversationId, id: "msg-1", text: "hi" });
+    await settle(db, first.turn);
+    const account = db.prepare("SELECT status, skip_until FROM accounts WHERE id = 'acct-1'").get();
+    if (account === undefined) throw new Error("missing account");
+    expect(text(account, "status")).toBe("unknown");
+    expect(textOrNull(account, "skip_until")).toBe("2026-01-02T03:04:35.000Z");
+    calls.splice(0);
+    const second = sendConversation(host, { conversation: conversationId, id: "msg-2", text: "again" });
+    await settle(db, second.turn);
+    expect(calls).toEqual(["model-b"]);
+  });
+
+  it("stops during the backoff and does not call the next entry", async () => {
+    const db = open();
+    const { conversationId } = seedPair(db);
+    const calls: string[] = [];
+    const host = makeHost(
+      db,
+      failingThen("model-a", classified("network", "retry", "later", null), answer("nope"), calls),
+      {
+        wait: (_ms, signal) =>
+          new Promise((_resolve, reject) => {
+            if (signal.aborted) {
+              reject(new Cancelled());
+              return;
+            }
+            signal.addEventListener(
+              "abort",
+              () => {
+                reject(new Cancelled());
+              },
+              { once: true },
+            );
+          }),
+      },
+    );
+    const sent = sendConversation(host, { conversation: conversationId, id: "msg-1", text: "hi" });
+    await until(() => statusText(db, sent.turn) === "Retrying 2/3", "no retry status");
+    stopConversation(host, { conversation: conversationId, key: "stop-1" });
+    await settle(db, sent.turn);
+    expect(readTurn(db, conversationId, sent.turn).state).toBe("stopped");
+    expect(calls).toEqual(["model-a"]);
+    expect(texts(db, conversationId)).toEqual(["hi", "Stopped."]);
+  });
+
+  it("treats an idle stream as a network retry and does not ask classify", async () => {
+    const db = open();
+    const { conversationId } = seedOne(db);
+    const calls: string[] = [];
+    let classifiedCount = 0;
+    const host = makeHost(
+      db,
+      {
+        wire: "messages",
+        models: () => Promise.resolve([]),
+        stream: (request) => {
+          calls.push(request.model);
+          return hang(request.signal);
+        },
+        classify: () => {
+          classifiedCount += 1;
+          return classified("refusal", "stop", "no", null);
+        },
+      },
+      { streamIdleMs: 40, wait: () => Promise.resolve() },
+    );
+    const sent = sendConversation(host, { conversation: conversationId, id: "msg-1", text: "hi" });
+    await settle(db, sent.turn);
+    expect(calls).toEqual(["model-a", "model-a", "model-a"]);
+    expect(classifiedCount).toBe(0);
+    expect(readTurn(db, conversationId, sent.turn).attempts).toEqual([
+      expect.objectContaining({ outcome: "failed", error: "no event for 40 ms" }),
+    ]);
+    expect(texts(db, conversationId)).toContain("no event for 40 ms");
+  });
+
+  it("switches at once when the account has no key", async () => {
+    const db = open();
+    const { conversationId } = seedPair(db);
+    const calls: string[] = [];
+    const provider = answering("from-b", calls);
+    const host = makeHost(db, provider, {
+      loadProvider: (_db, _secrets, accountId) => {
+        if (accountId === "acct-1") return Promise.reject(new MethodError("unavailable", "no key"));
+        return Promise.resolve({ provider, account: accountFor("messages") });
+      },
+    });
+    const sent = sendConversation(host, { conversation: conversationId, id: "msg-1", text: "hi" });
+    await settle(db, sent.turn);
+    expect(calls).toEqual(["model-b"]);
+    expect(readTurn(db, conversationId, sent.turn).attempts[0]).toMatchObject({ outcome: "failed", error: "no key" });
+    expect(readTurn(db, conversationId, sent.turn).state).toBe("done");
+  });
+
+  it("retries the newest failed turn without a new user message", async () => {
+    const db = open();
+    const { conversationId } = seedOne(db);
+    let calls = 0;
+    const host = makeHost(db, {
+      wire: "messages",
+      models: () => Promise.resolve([]),
+      stream: () => {
+        calls += 1;
+        if (calls === 1) throw new Error("boom");
+        return answer("retried");
+      },
+      classify: () => classified("refusal", "stop", "boom", null),
+    });
+    const sent = sendConversation(host, { conversation: conversationId, id: "msg-1", text: "hi" });
+    await settle(db, sent.turn);
+    const again = retryConversation(host, { conversation: conversationId, turn: sent.turn, key: "retry-1" });
+    const same = retryConversation(host, { conversation: conversationId, turn: sent.turn, key: "retry-1" });
+    expect(same.turn).toBe(again.turn);
+    await settle(db, again.turn);
+    expect(readTurn(db, conversationId, again.turn).state).toBe("done");
+    expect(texts(db, conversationId).filter((line) => line === "hi")).toEqual(["hi"]);
+    expect(texts(db, conversationId)).toContain("retried");
+    expect(() => retryConversation(host, { conversation: conversationId, turn: sent.turn, key: "retry-2" })).toThrow(MethodError);
+    expect(() => retryConversation(host, { conversation: conversationId, turn: again.turn, key: "retry-3" })).toThrow(MethodError);
+  });
+
+  it("retries an interrupted turn", async () => {
+    const db = open();
+    const { conversationId } = seedOne(db);
+    db.prepare(
+      `INSERT INTO turns (id, conversation_id, trigger, status, started_at, attempts, queued)
+       VALUES ('turn-open', ?, 'user', 'running', ?, '[]', 0)`,
+    ).run(conversationId, NOW);
+    expect(interruptRunningTurns(db, NOW)).toBe(1);
+    const host = makeHost(db, answering("after", []));
+    const again = retryConversation(host, { conversation: conversationId, turn: "turn-open", key: "retry-open" });
+    await settle(db, again.turn);
+    expect(readTurn(db, conversationId, again.turn).state).toBe("done");
+    expect(texts(db, conversationId)).toContain("after");
+  });
+
+  it("writes a routine error card and notice, and the retry reads the stored prompt", async () => {
+    const db = open();
+    const { conversationId } = seedOne(db);
+    const requests: ModelRequest[] = [];
+    let calls = 0;
+    const sink = recorder();
+    const host = makeHost(db, {
+      wire: "messages",
+      models: () => Promise.resolve([]),
+      stream: (request) => {
+        requests.push(request);
+        calls += 1;
+        if (calls === 1) throw new Error("boom");
+        return answer("the briefing");
+      },
+      classify: () => classified("refusal", "stop", "boom", null),
+    });
+    host.hub.add(sink);
+    const started = startTurn(host, { conversationId, trigger: "routine", routineId: "routine-1", prompt: "check the calendar" });
+    await settle(db, started.turn);
+    const card = listStoredMessages(db, conversationId).find((row) => row.message.kind === "card");
+    expect(card?.message.kind === "card" ? card.message.text : "").toBe("boom");
+    expect(sink.frames.some((frame) => frame.event === "notice" && frame.data.kind === "failed")).toBe(true);
+    const again = retryConversation(host, { conversation: conversationId, turn: started.turn, key: "retry-routine" });
+    await settle(db, again.turn);
+    expect(requests[1]?.messages).toEqual([{ role: "user", text: "check the calendar" }]);
+  });
+
+  it("keeps the chain on the bot and the head on the conversation", async () => {
+    const db = open();
+    const { conversationId } = seedPair(db);
+    const renamed = updateBot(db, { id: "bot-1", key: "bot-key", name: "Renamed" }, NOW);
+    expect(renamed.name).toBe("Renamed");
+    const again = updateBot(db, { id: "bot-1", key: "bot-key", name: "Other" }, NOW);
+    expect(again.name).toBe("Renamed");
+    expect(db.prepare("SELECT count(*) AS n FROM events WHERE type = 'bot'").get()).toEqual({ n: 2 });
+    expect(() =>
+      updateBot(
+        db,
+        {
+          id: "bot-1",
+          key: "dup",
+          chain: [
+            { account: "acct-1", model: "model-a" },
+            { account: "acct-1", model: "model-a" },
+          ],
+        },
+        NOW,
+      ),
+    ).toThrow(MethodError);
+    expect(() => updateBot(db, { id: "bot-1", key: "full", permission: "full" }, NOW)).toThrow(MethodError);
+    const full = updateBot(db, { id: "bot-1", key: "full-ok", permission: "full", confirm: "full-access" }, NOW);
+    expect(full.permission).toBe("full");
+    const cleared = updateBot(db, { id: "bot-1", key: "empty", chain: [] }, NOW);
+    expect(cleared.chain).toEqual([]);
+
+    const head = updateConversationSettings(
+      db,
+      { conversation: conversationId, key: "settings-1", model: { account: "acct-2", model: "model-b" } },
+      NOW,
+    );
+    expect(head.model).toEqual({ account: "acct-2", model: "model-b" });
+    const sameHead = updateConversationSettings(
+      db,
+      { conversation: conversationId, key: "settings-1", model: { account: "acct-1", model: "model-a" } },
+      NOW,
+    );
+    expect(sameHead.model).toEqual({ account: "acct-2", model: "model-b" });
+    updateBot(
+      db,
+      {
+        id: "bot-1",
+        key: "chain",
+        chain: [
+          { account: "acct-1", model: "model-a" },
+          { account: "acct-2", model: "model-b" },
+        ],
+      },
+      NOW,
+    );
+    const calls: string[] = [];
+    const host = makeHost(db, failingThen("model-b", classified("auth", "skip", "sign in", null), answer("from-a"), calls));
+    const sent = sendConversation(host, { conversation: conversationId, id: "msg-1", text: "hi" });
+    await settle(db, sent.turn);
+    expect(calls).toEqual(["model-b", "model-a"]);
+    expect(readTurn(db, conversationId, sent.turn).state).toBe("done");
+  });
+
+  it("says the bot has no model when the chain is empty, and lists skips when every entry is skipped", async () => {
+    const db = open();
+    const { conversationId } = seedPair(db);
+    updateBot(db, { id: "bot-1", key: "empty", chain: [] }, NOW);
+    const host = makeHost(db, answering("nope", []));
+    const empty = sendConversation(host, { conversation: conversationId, id: "msg-1", text: "hi" });
+    await settle(db, empty.turn);
+    expect(texts(db, conversationId)).toContain("this bot has no model");
+
+    updateBot(
+      db,
+      {
+        id: "bot-1",
+        key: "restore",
+        chain: [
+          { account: "acct-1", model: "model-a" },
+          { account: "acct-2", model: "model-b" },
+        ],
+      },
+      NOW,
+    );
+    db.prepare("UPDATE accounts SET status = 'needs-sign-in', error = 'sign in'").run();
+    const calls: string[] = [];
+    const skipped = sendConversation(makeHost(db, answering("nope", calls)), {
+      conversation: conversationId,
+      id: "msg-2",
+      text: "again",
+    });
+    await settle(db, skipped.turn);
+    expect(calls).toEqual([]);
+    const row = listStoredMessages(db, conversationId).find((item) => item.message.turn === skipped.turn && item.message.kind === "event");
+    expect(row?.message.kind === "event" ? row.message.text : "").toBe("Work / model-a: sign in\nBackup / model-b: sign in");
+  });
+
+  it("registers bot.update on the socket without opening a keychain", async () => {
+    const { home, dataDir } = tempHome();
+    const daemon = await startDaemon({ dataDir, home, port: 0, platform: "linux", stderr: () => undefined });
+    running.push(daemon);
+    await expect(callMethod(daemon.socketPath, "bot.update", { id: "missing-bot", key: "key-1", name: "Nope" })).rejects.toBeInstanceOf(
+      DaemonError,
+    );
+    await expect(callMethod(daemon.socketPath, "bot.update", { id: "missing-bot", key: "key-1", name: "Nope" })).rejects.toMatchObject({
+      code: "not_found",
+    });
+  });
+});
+
+function scripted(
+  failure: Failure,
+  action: FailureAction,
+  phase: Phase,
+  calls: string[],
+  requests: ModelRequest[],
+): Provider {
+  return {
+    wire: "messages",
+    models: () => Promise.resolve([]),
+    stream: (request) => {
+      requests.push(request);
+      calls.push(request.model);
+      if (request.model !== "model-a") return answer("from-b");
+      const seen = calls.filter((model) => model === "model-a").length;
+      if (phase === "between" && seen === 1) {
+        return events([
+          { type: "tool_call", call: { id: "call-1", name: "search", arguments: "{}" } },
+          done("tool_use"),
+        ]);
+      }
+      if (phase === "mid") return events([{ type: "text", text: "discard-me" }]);
+      throw new Error("boom");
+    },
+    classify: () => classified(failure, action, "boom", null),
+  };
+}
+
+function failingThen(model: string, failure: FailureClass, ok: AsyncIterable<ModelEvent>, calls: string[] = []): Provider {
+  return {
+    wire: "messages",
+    models: () => Promise.resolve([]),
+    stream: (request) => {
+      calls.push(request.model);
+      if (request.model === model) throw new Error(failure.message);
+      return ok;
+    },
+    classify: () => failure,
+  };
+}
+
+function answering(body: string, calls: string[]): Provider {
+  return {
+    wire: "messages",
+    models: () => Promise.resolve([]),
+    stream: (request) => {
+      calls.push(request.model);
+      return answer(body);
+    },
+    classify: (error) => classified("network", "stop", error instanceof Error ? error.message : "failed", null),
+  };
+}
+
+function classified(failure: Failure, action: FailureAction, message: string, retryAfterSeconds: number | null): FailureClass {
+  return { failure, action, retryAfterSeconds, message };
+}
+
+function hang(signal: AbortSignal | undefined): AsyncIterable<ModelEvent> {
+  return {
+    [Symbol.asyncIterator]() {
+      return {
+        next: () =>
+          new Promise<IteratorResult<ModelEvent>>((_resolve, reject) => {
+            if (signal?.aborted) {
+              reject(new Cancelled());
+              return;
+            }
+            signal?.addEventListener(
+              "abort",
+              () => {
+                reject(new Cancelled());
+              },
+              { once: true },
+            );
+          }),
+      };
+    },
+  };
+}
+
+function events(list: readonly ModelEvent[]): AsyncIterable<ModelEvent> {
+  return {
+    [Symbol.asyncIterator]() {
+      let index = 0;
+      return {
+        next(): Promise<IteratorResult<ModelEvent>> {
+          const value = list[index];
+          if (value === undefined) return Promise.resolve({ done: true, value: undefined });
+          index += 1;
+          return Promise.resolve({ done: false, value });
+        },
+      };
+    },
+  };
+}
+
+function answer(body: string): AsyncIterable<ModelEvent> {
+  return events([{ type: "text", text: body }, done("end")]);
+}
+
+function done(stop: Stop): ModelEvent {
+  return { type: "done", stop, rawStop: stop, refusal: "", output: [], error: undefined };
+}
+
+function open(): DatabaseSync {
+  const db = openDatabase(tempDatabaseFile());
+  dbs.push(db);
+  migrate(db);
+  return db;
+}
+
+function insertAccount(db: DatabaseSync, id: string, label: string): void {
+  db.prepare(
+    `INSERT INTO accounts (
+      id, provider, kind, label, base_url, status, skip_until, model_list_state, model_list_error, error
+    ) VALUES (?, 'anthropic', 'api-key', ?, NULL, 'unknown', NULL, 'stale', NULL, NULL)`,
+  ).run(id, label);
+}
+
+function seedPair(db: DatabaseSync): { conversationId: string } {
+  insertAccount(db, "acct-1", "Work");
+  insertAccount(db, "acct-2", "Backup");
+  createBot(
+    db,
+    {
+      id: "bot-1",
+      name: "Bot",
+      chain: [
+        { account: "acct-1", model: "model-a" },
+        { account: "acct-2", model: "model-b" },
+      ],
+    },
+    NOW,
+  );
+  return conversationOf(db);
+}
+
+function seedOne(db: DatabaseSync): { conversationId: string } {
+  insertAccount(db, "acct-1", "Work");
+  createBot(db, { id: "bot-1", name: "Bot", chain: [{ account: "acct-1", model: "model-a" }] }, NOW);
+  return conversationOf(db);
+}
+
+function seedSameAccount(db: DatabaseSync): { conversationId: string } {
+  insertAccount(db, "acct-1", "Work");
+  createBot(
+    db,
+    {
+      id: "bot-1",
+      name: "Bot",
+      chain: [
+        { account: "acct-1", model: "missing" },
+        { account: "acct-1", model: "other" },
+      ],
+    },
+    NOW,
+  );
+  return conversationOf(db);
+}
+
+function conversationOf(db: DatabaseSync): { conversationId: string } {
+  const conversation = listBots(db).conversations[0];
+  if (conversation === undefined) throw new Error("no conversation");
+  return { conversationId: conversation.id };
+}
+
+function makeHost(
+  db: DatabaseSync,
+  provider: Provider,
+  extra: Partial<Pick<LoopHost, "wait" | "compact" | "streamIdleMs" | "loadProvider">> = {},
+): LoopHost {
+  const hub = new Hub(db);
+  return {
+    db,
+    hub,
+    secrets: memorySecrets(),
+    fetch: () => Promise.reject(new Error("fetch was not used")),
+    now: () => new Date(NOW),
+    loadProvider: () => Promise.resolve({ provider, account: accountFor(provider.wire === "responses" ? "responses" : "messages") }),
+    tools: [{ name: "search", description: "Look things up", parameters: { type: "object" } }],
+    ...extra,
+  };
+}
+
+function accountFor(wire: "messages" | "responses"): ProviderAccount {
+  return { id: "acct-1", provider: "anthropic", wire, baseUrl: "https://example.test/v1", apiKey: "test-key" };
+}
+
+function memorySecrets(): SecretStore {
+  return {
+    filePath: "memory",
+    source: () => "unlock",
+    locked: () => false,
+    reason: () => "",
+    put: () => Promise.resolve(),
+    get: () => Promise.resolve(null),
+    delete: () => Promise.resolve(),
+    ids: () => Promise.resolve([]),
+    unlock: () => Promise.resolve(),
+    close: () => Promise.resolve(),
+  };
+}
+
+function readTurn(db: DatabaseSync, conversationId: string, turnId: string) {
+  const turn = readConversationPage(db, { conversation: conversationId }).turns.find((item) => item.id === turnId);
+  if (turn === undefined) throw new Error(`missing turn ${turnId}`);
+  return turn;
+}
+
+function partialOf(db: DatabaseSync, turnId: string): { message: string | null; text: string | null } {
+  const row = db.prepare("SELECT partial_message_id, partial_text FROM turns WHERE id = ?").get(turnId);
+  if (row === undefined) throw new Error(`missing turn ${turnId}`);
+  return { message: textOrNull(row, "partial_message_id"), text: textOrNull(row, "partial_text") };
+}
+
+function texts(db: DatabaseSync, conversationId: string): string[] {
+  const out: string[] = [];
+  for (const row of listStoredMessages(db, conversationId)) {
+    const message = row.message;
+    if (message.kind === "step") continue;
+    out.push(message.text);
+  }
+  return out;
+}
+
+function statusText(db: DatabaseSync, turnId: string): string | null {
+  const row = db.prepare("SELECT status_text FROM turns WHERE id = ?").get(turnId);
+  return row === undefined ? null : textOrNull(row, "status_text");
+}
+
+async function settle(db: DatabaseSync, turnId: string): Promise<void> {
+  const deadline = Date.now() + 2000;
+  while (Date.now() < deadline) {
+    const state = turnState(db, turnId);
+    if (state !== "running" && state !== "queued") return;
+    await new Promise((resolve) => setTimeout(resolve, 5));
+  }
+  throw new Error(`turn ${turnId} did not finish`);
+}
+
+async function until(ready: () => boolean, label: string): Promise<void> {
+  const deadline = Date.now() + 2000;
+  while (Date.now() < deadline) {
+    if (ready()) return;
+    await new Promise((resolve) => setTimeout(resolve, 5));
+  }
+  throw new Error(label);
+}
+
+function turnState(db: DatabaseSync, turnId: string): string {
+  const row = db.prepare("SELECT status, queued FROM turns WHERE id = ?").get(turnId);
+  if (row === undefined) throw new Error(`missing turn ${turnId}`);
+  return text(row, "status");
+}
+
+function recorder(): Subscriber & { frames: EventFrame[] } {
+  const frames: EventFrame[] = [];
+  return {
+    device: "device-1",
+    sentSeq: 0,
+    frames,
+    send(frame) {
+      frames.push(frame);
+    },
+    close() {
+      return undefined;
+    },
+  };
+}
