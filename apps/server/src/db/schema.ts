@@ -622,6 +622,24 @@ CREATE TABLE workers (
 CREATE INDEX workers_bot ON workers (bot_id, updated_at);
 `;
 
+const IMPORT_SOURCE_KINDS_SQL = `
+CREATE TABLE import_sources_v16 (
+  kind TEXT NOT NULL CHECK (kind IN (
+    'bot', 'conversation', 'message', 'reaction', 'turn',
+    'media', 'routine', 'routine_run', 'worker', 'file',
+    'plugin', 'connector', 'connection'
+  )),
+  source_id TEXT NOT NULL,
+  row_id TEXT NOT NULL,
+  PRIMARY KEY (kind, source_id)
+);
+INSERT INTO import_sources_v16 (kind, source_id, row_id)
+SELECT kind, source_id, row_id FROM import_sources;
+DROP TABLE import_sources;
+ALTER TABLE import_sources_v16 RENAME TO import_sources;
+CREATE UNIQUE INDEX import_sources_row ON import_sources (kind, row_id);
+`;
+
 export const MIGRATIONS: readonly Migration[] = [
   {
     version: 1,
@@ -700,6 +718,11 @@ export const MIGRATIONS: readonly Migration[] = [
     version: 15,
     name: "workers",
     sql: WORKERS_SQL,
+  },
+  {
+    version: 16,
+    name: "import_source_kinds",
+    sql: IMPORT_SOURCE_KINDS_SQL,
   },
 ];
 

@@ -329,7 +329,9 @@ export function SettingsModal({ section, versions, connection, onSectionChange, 
                   {candidate.id === 'general' && <General versions={versions} />}
                   {candidate.id === 'notifications' && <NotificationsSettings />}
                   {candidate.id === 'connection' && <ConnectionSettings api={connection} />}
-                  {candidate.id === 'account' && <AccountSettings />}
+                  {candidate.id === 'account' && (
+                    <AccountSettings onOpenConnection={() => onSectionChange('connection')} />
+                  )}
                   {candidate.id === 'memory' && <MemorySettings />}
                   {candidate.id === 'briefings' && <BriefingsSettings />}
                   {candidate.id === 'workspaces' && <WorkspacesSettings />}
