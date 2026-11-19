@@ -77,6 +77,8 @@ describe("migrate from an empty file", () => {
       }
       expect(names.has("routines")).toBe(true);
       expect(names.has("routine_runs")).toBe(true);
+      expect(names.has("team_members")).toBe(true);
+      expect(names.has("group_members")).toBe(false);
 
       const recorded = db
         .prepare("SELECT version, name FROM schema_migrations ORDER BY version")
@@ -94,8 +96,9 @@ describe("migrate from an empty file", () => {
         { version: 10, name: "approval_draft" },
         { version: 11, name: "routines" },
         { version: 12, name: "connect_card" },
+        { version: 13, name: "team_members" },
       ]);
-      expect(SCHEMA_VERSION).toBe(12);
+      expect(SCHEMA_VERSION).toBe(13);
       expect(columnNames(db, "reactions")).toEqual(expect.arrayContaining(["id", "removed_at"]));
       expect(names.has("plugins")).toBe(true);
       expect(columnNames(db, "plugins")).toContain("skills");
@@ -174,6 +177,7 @@ describe("migrate from an empty file", () => {
         { version: 10, name: "approval_draft" },
         { version: 11, name: "routines" },
         { version: 12, name: "connect_card" },
+        { version: 13, name: "team_members" },
       ]);
       expect(tableNames(db).has("entry_skips")).toBe(true);
       expect(columnNames(db, "turns")).toEqual(expect.arrayContaining(["partial_text", "prompt", "routine_id"]));
@@ -290,6 +294,7 @@ describe("migrate from an empty file", () => {
         { version: 10, name: "approval_draft" },
         { version: 11, name: "routines" },
         { version: 12, name: "connect_card" },
+        { version: 13, name: "team_members" },
       ]);
       db.prepare(
         `INSERT INTO entry_skips (account_id, model_id, skip_until, error)
@@ -402,7 +407,7 @@ describe("migrate from an empty file", () => {
         "INSERT INTO conversations (id, bot_id, kind, created_at) VALUES (?, ?, 'main', ?)",
       ).run("conv-1", "bot-1", "2026-01-01T00:00:00.000Z");
       db.prepare(
-        "INSERT INTO conversations (id, bot_id, kind, created_at) VALUES (?, ?, 'group', ?)",
+        "INSERT INTO conversations (id, bot_id, kind, created_at) VALUES (?, ?, 'team', ?)",
       ).run("conv-2", "bot-1", "2026-01-01T00:00:00.000Z");
       const insert = db.prepare(
         "INSERT INTO messages (id, conversation_id, seq, kind, text, created_at) VALUES (?, ?, ?, 'user', ?, ?)",
@@ -427,6 +432,62 @@ describe("migrate from an empty file", () => {
       db.prepare("DELETE FROM messages WHERE id = ?").run("m1");
       expect(search.all("cafe", "conv-1")).toEqual([]);
       expect(search.all("harbour", "conv-2")).toEqual([{ id: "m2" }]);
+    } finally {
+      db.close();
+    }
+  });
+
+  it("rewrites a group conversation to team and keeps the message that points at it", () => {
+    const filename = tempDatabaseFile();
+    const db = openDatabase(filename);
+    try {
+      migrate(
+        db,
+        MIGRATIONS.filter((migration) => migration.version <= 12),
+      );
+      expect(tableNames(db).has("team_members")).toBe(false);
+      db.prepare("INSERT INTO bots (id, name, created_at) VALUES (?, ?, ?)").run(
+        "lead",
+        "Lead",
+        "2026-01-01T00:00:00.000Z",
+      );
+      db.prepare("INSERT INTO conversations (id, bot_id, kind, created_at) VALUES (?, ?, 'group', ?)").run(
+        "conv-g",
+        "lead",
+        "2026-01-01T00:00:00.000Z",
+      );
+      db.prepare(
+        "INSERT INTO messages (id, conversation_id, seq, kind, text, created_at) VALUES (?, ?, ?, 'user', ?, ?)",
+      ).run("msg-1", "conv-g", 1, "hello", "2026-01-01T00:00:01.000Z");
+      migrate(db);
+      expect(foreignKeys(db)).toBe(1);
+      expect(db.prepare("PRAGMA foreign_key_check").all()).toEqual([]);
+      expect(db.prepare("SELECT kind FROM conversations WHERE id = 'conv-g'").get()).toEqual({ kind: "team" });
+      expect(() => {
+        db.prepare("INSERT INTO conversations (id, bot_id, kind, created_at) VALUES (?, ?, 'group', ?)").run(
+          "conv-bad",
+          "lead",
+          "2026-01-01T00:00:00.000Z",
+        );
+      }).toThrow();
+      db.prepare("INSERT INTO conversations (id, bot_id, kind, created_at) VALUES (?, ?, 'team', ?)").run(
+        "conv-t",
+        "lead",
+        "2026-01-01T00:00:00.000Z",
+      );
+      expect(tableNames(db).has("team_members")).toBe(true);
+      expect(db.prepare("SELECT conversation_id, text FROM messages WHERE id = 'msg-1'").get()).toEqual({
+        conversation_id: "conv-g",
+        text: "hello",
+      });
+      db.prepare(
+        "INSERT INTO messages (id, conversation_id, seq, kind, text, created_at) VALUES (?, ?, ?, 'user', ?, ?)",
+      ).run("msg-2", "conv-g", 2, "still here", "2026-01-01T00:00:02.000Z");
+      expect(() => {
+        db.prepare(
+          "INSERT INTO messages (id, conversation_id, seq, kind, text, created_at) VALUES (?, ?, ?, 'user', ?, ?)",
+        ).run("msg-3", "missing", 1, "nope", "2026-01-01T00:00:03.000Z");
+      }).toThrow();
     } finally {
       db.close();
     }
