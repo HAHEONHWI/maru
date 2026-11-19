@@ -133,7 +133,7 @@ describe("unread, reactions, and edit", () => {
     const page = ok<"conversation.read">(await world.a.call("conversation.read", { conversation: world.conversation }));
     const progress = page.messages.find((message) => message.kind === "assistant" && message.post === "progress");
     const answer = page.messages.find((message) => message.kind === "assistant" && message.post === "reply");
-    if (progress === undefined || answer === undefined || answer.kind !== "assistant") throw new Error("missing rows");
+    if (progress?.kind !== "assistant" || answer?.kind !== "assistant") throw new Error("missing rows");
     expect(progress.text).toBe("still working");
     expect(answer.text).toBe("Final line\nstill more");
     expect(progress.seq).toBeGreaterThan(0);
