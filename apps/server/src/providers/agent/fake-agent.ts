@@ -1,7 +1,7 @@
 /**
  * A scripted ACP agent for tests. Spawned as a process. Markers in the prompt:
  * MARU_FAKE_WAIT, MARU_FAKE_FAIL, MARU_FAKE_SHELL <command>, MARU_FAKE_READ <path>,
- * MARU_FAKE_PERMISSION. MARU_FAKE_DIR receives pid, ready, and cancel files.
+ * MARU_FAKE_PERMISSION, MARU_FAKE_LIMIT. MARU_FAKE_DIR receives pid, ready, and cancel files.
  */
 import { spawn, type ChildProcess } from "node:child_process";
 import { writeFileSync } from "node:fs";
@@ -211,6 +211,18 @@ async function prompt(params: unknown): Promise<unknown> {
   const said = readList(params, "prompt")
     .map((block) => readText(block, "text") ?? "")
     .join("\n");
+  if (said.includes("MARU_FAKE_LIMIT")) {
+    for (let n = 0; n < 21; n += 1) {
+      if (session.abort.signal.aborted) break;
+      await session.mcp.request("tools/call", { name: "shell", arguments: { command: "printf x >> runs" } });
+    }
+    if (session.abort.signal.aborted) {
+      if (fakeDir !== undefined) await writeFile(join(fakeDir, "cancel"), "cancel");
+      return { stopReason: "cancelled" };
+    }
+    say(sessionId, "done");
+    return { stopReason: "end_turn" };
+  }
   if (said.includes("MARU_FAKE_WAIT")) {
     if (fakeDir !== undefined) await writeFile(join(fakeDir, "ready"), "ready");
     await new Promise<void>((resolve) => {

@@ -18,7 +18,7 @@ import {
   type Stop,
 } from "../types.js";
 import { classifyAgent } from "./classify.js";
-import { AgentError } from "./error.js";
+import { AgentError, STEP_LIMIT_FAILURE } from "./error.js";
 import { listAgentModels, runAgentSession, type AgentSession } from "./pool.js";
 
 export { classifyAgent };
@@ -99,6 +99,12 @@ async function* streamAgent(
   } satisfies AgentSession).then(
     (result) => {
       if (signal?.aborted === true) {
+        finished = true;
+        poke();
+        return;
+      }
+      if (result.limited && (result.stopReason === "cancelled" || result.stopReason === "canceled")) {
+        failure = new AgentError(STEP_LIMIT_FAILURE, null, null);
         finished = true;
         poke();
         return;

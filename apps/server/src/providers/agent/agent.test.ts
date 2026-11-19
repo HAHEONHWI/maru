@@ -135,6 +135,25 @@ describe("agent wire", () => {
     await waitFor(() => !processAlive(pidOf(fixture.fakeDir)));
   });
 
+  it("ends a step-limit cancel as an error and does not mark the turn stopped", async () => {
+    const fixture = await harness({ permission: "full" });
+    const sent = sendConversation(fixture.host, {
+      conversation: fixture.conversationId,
+      id: "msg-1",
+      text: "MARU_FAKE_LIMIT",
+    });
+    expect(await settle(fixture.db, sent.turn)).toBe("error");
+    const row = fixture.db.prepare("SELECT error FROM turns WHERE id = ?").get(sent.turn);
+    if (row === undefined) throw new Error("no turn");
+    expect(text(row, "error")).toContain("step limit");
+    expect(exists(join(fixture.fakeDir, "cancel"))).toBe(true);
+    const folder = botFolder(fixture.dataDir, "bot-1");
+    expect(readFileSync(join(folder, "runs"), "utf8")).toBe("x".repeat(19));
+    const steps = listStoredMessages(fixture.db, fixture.conversationId).filter((row) => row.message.kind === "step");
+    expect(steps.filter((row) => row.step?.status === "done")).toHaveLength(19);
+    expect(steps.filter((row) => row.step?.status === "failed")).toHaveLength(1);
+  });
+
   it("stores a failed step at the limit and does not run that call", async () => {
     const db = open();
     const { dataDir } = tempHome();

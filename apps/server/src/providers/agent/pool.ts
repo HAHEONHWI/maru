@@ -11,7 +11,7 @@ import { fileURLToPath } from "node:url";
 import { CLAUDE_ENGINE, claudeSessionFields } from "../../engines/index.js";
 import { MODEL_TOOLS } from "../../tools/catalog.js";
 import type { AgentToolCall, AgentToolResult, ModelRequest } from "../types.js";
-import { AgentError } from "./error.js";
+import { AgentError, STEP_LIMIT_FAILURE } from "./error.js";
 import { field, list, Peer, RpcError, text } from "./jsonrpc.js";
 import { promptBlocks } from "./prompt.js";
 
@@ -25,6 +25,8 @@ export type AgentTurn = {
   readonly stopReason: string;
   readonly text: string;
   readonly usage: AgentUsage | null;
+  /** The CLI kept calling tools after the step limit. The turn is not a user stop. */
+  readonly limited: boolean;
 };
 
 export type AgentCommand = {
@@ -118,6 +120,7 @@ export function runAgentSession(input: AgentSession): Promise<AgentTurn> {
     entry.pendingText = "";
     entry.usage = null;
     const unlisten = watchAbort(entry, input.signal);
+    const hitLimit = (): boolean => entry.limited;
     try {
       if (input.signal?.aborted === true) throw new AgentError("cancelled", null, "cancelled");
       const opened = await openSession(entry, input.cwd);
@@ -131,11 +134,13 @@ export function runAgentSession(input: AgentSession): Promise<AgentTurn> {
       const reply = entry.pendingText;
       entry.pendingText = "";
       entry.sessionId = null;
-      return { stopReason, text: reply, usage };
+      return { stopReason, text: reply, usage, limited: hitLimit() };
     } catch (error) {
+      if (hitLimit()) throw new AgentError(STEP_LIMIT_FAILURE, null, null);
       throw toAgentError(error);
     } finally {
       unlisten();
+      clearAbortTimers(entry);
       entry.runTool = undefined;
       entry.onActivity = () => undefined;
       entry.sessionId = null;
@@ -361,11 +366,12 @@ async function callTool(entry: Entry, params: unknown): Promise<unknown> {
   const name = text(field(params, "name")) ?? "";
   const narration = entry.pendingText;
   entry.pendingText = "";
-  entry.onActivity();
   if (entry.limited) {
     cancelSession(entry);
+    scheduleKill(entry);
     return toolContent("the step limit was reached", true);
   }
+  entry.onActivity();
   const run = entry.runTool;
   if (run === undefined) return toolContent("tools are not available", true);
   try {
@@ -391,14 +397,7 @@ function watchAbort(entry: Entry, signal: AbortSignal | undefined): () => void {
   if (signal === undefined) return () => undefined;
   const onAbort = (): void => {
     cancelSession(entry);
-    const generation = entry.generation;
-    const term = setTimeout(() => {
-      if (entry.generation === generation && alive(entry)) entry.child.kill("SIGTERM");
-    }, CANCEL_GRACE_MS);
-    const kill = setTimeout(() => {
-      if (entry.generation === generation && alive(entry)) entry.child.kill("SIGKILL");
-    }, CANCEL_GRACE_MS + KILL_AFTER_MS);
-    entry.abortTimers.push(term, kill);
+    scheduleKill(entry);
   };
   if (signal.aborted) {
     onAbort();
@@ -408,6 +407,18 @@ function watchAbort(entry: Entry, signal: AbortSignal | undefined): () => void {
   return () => {
     signal.removeEventListener("abort", onAbort);
   };
+}
+
+function scheduleKill(entry: Entry): void {
+  if (entry.abortTimers.length > 0) return;
+  const generation = entry.generation;
+  const term = setTimeout(() => {
+    if (entry.generation === generation && alive(entry)) entry.child.kill("SIGTERM");
+  }, CANCEL_GRACE_MS);
+  const kill = setTimeout(() => {
+    if (entry.generation === generation && alive(entry)) entry.child.kill("SIGKILL");
+  }, CANCEL_GRACE_MS + KILL_AFTER_MS);
+  entry.abortTimers.push(term, kill);
 }
 
 function cancelSession(entry: Entry): void {

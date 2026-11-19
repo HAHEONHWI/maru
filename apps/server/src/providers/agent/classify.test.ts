@@ -30,6 +30,12 @@ describe("classify agent", () => {
     expect(classifyAgent(new Error("prompt is too long")).action).toBe("compact");
   });
 
+  it("stops at the step limit and does not retry", () => {
+    const failure = classifyAgent(new AgentError("invalid request: the step limit was reached", null, null));
+    expect(failure.failure).toBe("invalid_request");
+    expect(failure.action).toBe("stop");
+  });
+
   it("retries a transport failure and refuses a normal stop", () => {
     expect(classifyAgent(new Error("socket hang up")).failure).toBe("network");
     expect(() => classifyAgent({ stop: "end" })).toThrow(/classify does not apply/);
