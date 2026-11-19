@@ -15,13 +15,16 @@ afterEach(() => {
 
 describe('clampWidth', () => {
   it('keeps values inside the range and rounds', () => {
-    expect(clampWidth(272.4, 200, 420)).toBe(272)
-    expect(clampWidth(150, 200, 420)).toBe(200)
-    expect(clampWidth(500, 200, 420)).toBe(420)
+    expect(SIDEBAR_WIDTH.min).toBe(160)
+    expect(SIDEBAR_WIDTH.max).toBe(420)
+    expect(clampWidth(272.4, 160, 420)).toBe(272)
+    expect(clampWidth(150, 160, 420)).toBe(160)
+    expect(clampWidth(180, 160, 420)).toBe(180)
+    expect(clampWidth(500, 160, 420)).toBe(420)
   })
 
   it('falls back to min for non-finite input', () => {
-    expect(clampWidth(Number.NaN, 200, 420)).toBe(200)
+    expect(clampWidth(Number.NaN, 160, 420)).toBe(160)
     expect(clampWidth(Number.POSITIVE_INFINITY, 280, 560)).toBe(280)
   })
 })
