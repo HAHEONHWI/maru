@@ -32,6 +32,7 @@ import {
   oauthCredential,
   permissionMode,
   routine,
+  routineRun,
   schedule,
   WORKER_FINISH_STATUSES,
   WORKER_KINDS,
@@ -211,6 +212,10 @@ export const METHODS = {
   "routine.delete": {
     params: object({ id, key }),
     result: empty,
+  },
+  "routine.run": {
+    params: object({ id, key }),
+    result: routineRun,
   },
 
   "worker.list": {

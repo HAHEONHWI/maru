@@ -586,6 +586,16 @@ export const routine = object({
 });
 export type Routine = Infer<typeof routine>;
 
+export const routineRun = object({
+  id,
+  routine: id,
+  status: oneOf(["running", "done", "error", "quiet", "skipped"]),
+  card: nullable(id),
+  startedAt: timestamp,
+  endedAt: nullable(timestamp),
+});
+export type RoutineRun = Infer<typeof routineRun>;
+
 export const WORKER_KINDS = ["terminal", "local-agent", "cloud-agent", "ci", "pr", "other"] as const;
 export const WORKER_STATUSES = [
   "queued",

@@ -7,6 +7,7 @@ import { insertMessage } from "../conversations/messages.js";
 import { appendEvent, withTransaction } from "../db/database.js";
 import { int, json, text, textOrNull, type Row } from "../db/rows.js";
 import { MethodError } from "../protocol/errors.js";
+import { noteSchedule } from "./scheduler.js";
 import { canonicalize, nextRun } from "./schedule.js";
 
 const KEY_LIMIT = 256;
@@ -24,7 +25,7 @@ export function listRoutinesFor(db: DatabaseSync, caller: Caller, bot: string | 
 }
 
 export function createRoutine(db: DatabaseSync, caller: Caller, params: Params<"routine.create">, now: Date): Routine {
-  return withTransaction(db, () => {
+  const created = withTransaction(db, () => {
     const existing = readRoutine(db, params.id);
     if (existing !== null) {
       assertOwn(caller, existing.bot);
@@ -55,6 +56,8 @@ export function createRoutine(db: DatabaseSync, caller: Caller, params: Params<"
     if (stored === null) throw new Error("routine insert did not return a row");
     return stored;
   });
+  noteSchedule(db);
+  return created;
 }
 
 export function updateRoutine(db: DatabaseSync, caller: Caller, params: Params<"routine.update">, now: Date): Routine {
@@ -101,6 +104,7 @@ export function updateRoutine(db: DatabaseSync, caller: Caller, params: Params<"
     return stored;
   });
   remember(updateKeys, db, params.key, routine.id);
+  noteSchedule(db);
   return routine;
 }
 
@@ -116,6 +120,7 @@ export function deleteRoutine(db: DatabaseSync, caller: Caller, params: Params<"
     appendEvent(db, { type: "routine", ref: current.id, createdAt });
   });
   remember(deleteKeys, db, params.key, params.id);
+  noteSchedule(db);
 }
 
 export function readRoutine(db: DatabaseSync, id: string): Routine | null {

@@ -468,6 +468,10 @@ export const METHOD_SAMPLES: MethodSamples = {
     result: [sampleRoutine],
   },
   "routine.delete": { params: [{ id: "routine-1", key: "k-r3" }], result: [{}] },
+  "routine.run": {
+    params: [{ id: "routine-1", key: "k-r4" }],
+    result: [{ id: "run-1", routine: "routine-1", status: "running", card: null, startedAt: at, endedAt: null }],
+  },
   "worker.list": {
     params: [{ bot: "bot-test" }, { bot: "bot-test", finishedBefore: at }],
     result: [{ workers: [sampleWorker] }],
@@ -710,6 +714,9 @@ export const EVENT_SAMPLES: EventSamples = {
   routine: [
     { change: "upsert", routine: sampleRoutine },
     { change: "delete", id: "routine-1" },
+  ],
+  "routine.run": [
+    { id: "run-1", routine: "routine-1", status: "done", card: "msg-reply", startedAt: at, endedAt: at },
   ],
   worker: [sampleWorker],
 };

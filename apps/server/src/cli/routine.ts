@@ -23,7 +23,8 @@ export type RoutineArgs =
       readonly enabled?: boolean;
       readonly schedule?: Schedule;
     }
-  | { readonly action: "rm"; readonly id: string };
+  | { readonly action: "rm"; readonly id: string }
+  | { readonly action: "run"; readonly id: string };
 
 export const ROUTINE_USAGE = `  routine ls [--bot <id>]          list routines
   routine add --bot <id> --name <name> --prompt <text>
@@ -32,6 +33,7 @@ export const ROUTINE_USAGE = `  routine ls [--bot <id>]          list routines
   routine edit <id> [--name <name>] [--prompt <text>] [--enabled true|false]
                                        [--every <minutes> | --once <iso> | --days <list> --at <HH:MM> [--at <HH:MM>]... --tz <zone>]
   routine rm <id>                      remove a routine
+  routine run <id>                     run a routine now
 `;
 
 const DAY_NAMES = ["sun", "mon", "tue", "wed", "thu", "fri", "sat"] as const;
@@ -60,7 +62,8 @@ export function parseRoutineArgs(argv: readonly string[]): RoutineArgs {
   if (action === "add") return parseAdd(rest);
   if (action === "edit") return parseEdit(rest);
   if (action === "rm") return parseRm(rest);
-  throw new UsageError("usage: maru routine ls | add | edit | rm");
+  if (action === "run") return parseRun(rest);
+  throw new UsageError("usage: maru routine ls | add | edit | rm | run");
 }
 
 export async function runRoutine(args: RoutineArgs, socketPath: string, options: RunOptions): Promise<CliResult> {
@@ -112,6 +115,9 @@ export async function runRoutine(args: RoutineArgs, socketPath: string, options:
     case "rm":
       await callMethod(socketPath, "routine.delete", { id: args.id, key: randomUUID() }, undefined, options.env);
       return { exitCode: 0, stdout: `removed ${args.id}\n`, stderr: "" };
+    case "run":
+      await callMethod(socketPath, "routine.run", { id: args.id, key: randomUUID() }, undefined, options.env);
+      return { exitCode: 0, stdout: `ran ${args.id}\n`, stderr: "" };
   }
 }
 
@@ -170,6 +176,13 @@ function parseRm(argv: readonly string[]): RoutineArgs {
   const [id, ...extra] = argv;
   if (id === undefined || id.length === 0 || extra.length > 0) throw new UsageError("usage: maru routine rm <id>");
   return { action: "rm", id };
+}
+
+function parseRun(argv: readonly string[]): RoutineArgs {
+  if (argv.some((token) => token.startsWith("-"))) throw new UsageError("usage: maru routine run <id>");
+  const [id, ...extra] = argv;
+  if (id === undefined || id.length === 0 || extra.length > 0) throw new UsageError("usage: maru routine run <id>");
+  return { action: "run", id };
 }
 
 function scheduleOf(bag: Bag): Schedule | undefined {

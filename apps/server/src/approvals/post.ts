@@ -7,6 +7,7 @@ import { text } from "../db/rows.js";
 import { botFolder, contained } from "../permissions/paths.js";
 import { MethodError } from "../protocol/errors.js";
 import type { Caller, Services } from "../protocol/dispatch.js";
+import { hushRoutineTurn } from "../loop/engine.js";
 import { assertTurnConversation } from "./token.js";
 
 export async function postConversation(
@@ -17,7 +18,7 @@ export async function postConversation(
   if (caller.kind !== "bot") throw new MethodError("forbidden", "conversation.post is only for a bot turn");
   const conversationId = params.conversation ?? caller.conversationId;
   assertTurnConversation(caller.conversationId, conversationId);
-  if (params.post === "quiet") return quiet(services, params.id, conversationId);
+  if (params.post === "quiet") return quiet(services, caller, params.id, conversationId);
 
   const file = params.post === "file" ? await fileInfo(services, caller.botId, params.file) : null;
   const body = params.text.length > 0 ? params.text : file?.name ?? "";
@@ -48,12 +49,22 @@ export async function postConversation(
   return { message: stored };
 }
 
-function quiet(services: Services, id: string, conversationId: string): Result<"conversation.post"> {
+function quiet(
+  services: Services,
+  caller: Extract<Caller, { kind: "bot" }>,
+  id: string,
+  conversationId: string,
+): Result<"conversation.post"> {
   const existing = services.db.prepare("SELECT conversation_id FROM messages WHERE id = ?").get(id);
-  if (existing === undefined) return { message: null };
-  if (text(existing, "conversation_id") !== conversationId) {
+  if (existing !== undefined && text(existing, "conversation_id") !== conversationId) {
     throw new MethodError("conflict", "that message id belongs to another conversation");
   }
+  const turn = services.db.prepare("SELECT trigger FROM turns WHERE id = ?").get(caller.turnId);
+  if (turn !== undefined && text(turn, "trigger") === "routine") {
+    hushRoutineTurn(services, caller.turnId);
+    return { message: null };
+  }
+  if (existing === undefined) return { message: null };
   return { message: id };
 }
 
