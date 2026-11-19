@@ -489,6 +489,125 @@ describe("turn engine", () => {
     expect(texts(db, conversationId)).toEqual(["hi", "ok"]);
   });
 
+  it("keeps a non-empty partial as the assistant row when a turn is stopped", async () => {
+    const db = open();
+    const { conversationId } = seed(db);
+    const hold = gate();
+    const sink = recorder();
+    const host = makeHost(db, providerOf({
+      wire: "messages",
+      stream: async function* (request) {
+        yield { type: "text", text: "Half" };
+        await hold.promise;
+        if (request.signal?.aborted) throw new Cancelled();
+        yield { type: "text", text: " more" };
+        yield done("end");
+      },
+    }));
+    host.hub.add(sink);
+    const sent = sendConversation(host, { conversation: conversationId, id: "msg-1", text: "hi" });
+    await seenPartial(db, sent.turn, "Half");
+    const delta = sink.frames.find((frame) => frame.event === "message.delta" && frame.data.turn === sent.turn);
+    if (delta === undefined || delta.event !== "message.delta") throw new Error("no delta");
+    stopConversation(host, { conversation: conversationId, key: "stop-1" });
+    hold.release();
+    await settle(db, sent.turn);
+    expect(turnState(db, sent.turn)).toBe("stopped");
+    const page = readConversationPage(db, { conversation: conversationId });
+    const ofTurn = page.messages.filter((message) => message.turn === sent.turn);
+    const assistants = ofTurn.filter((message) => message.kind === "assistant");
+    expect(assistants).toEqual([
+      expect.objectContaining({
+        kind: "assistant",
+        id: delta.data.message,
+        text: "Half",
+        post: "reply",
+        attachments: [],
+        model: null,
+      }),
+    ]);
+    const assistantAt = ofTurn.findIndex((message) => message.kind === "assistant");
+    expect(ofTurn[assistantAt + 1]).toMatchObject({ kind: "event", text: "Stopped.", type: "turn-stopped" });
+    expect(page.turns.find((turn) => turn.id === sent.turn)?.partial).toBeNull();
+    expect(partialOf(db, sent.turn)).toEqual({ message: null, text: null });
+    expect(listStoredMessages(db, conversationId).filter((row) => row.message.kind === "assistant")).toHaveLength(1);
+    expect(listStoredMessages(db, conversationId).find((row) => row.message.kind === "assistant")?.output).toBeNull();
+  });
+
+  it("keeps a non-empty partial as the assistant row when a turn is interrupted", async () => {
+    const db = open();
+    const { conversationId } = seed(db);
+    const hold = gate();
+    const sink = recorder();
+    const host = makeHost(db, providerOf({
+      wire: "messages",
+      stream: async function* (request) {
+        yield { type: "text", text: "Half" };
+        await hold.promise;
+        if (request.signal?.aborted) throw new Cancelled();
+        yield* answer(" late");
+      },
+    }));
+    host.hub.add(sink);
+    const sent = sendConversation(host, { conversation: conversationId, id: "msg-1", text: "hi" });
+    await seenPartial(db, sent.turn, "Half");
+    const delta = sink.frames.find((frame) => frame.event === "message.delta" && frame.data.turn === sent.turn);
+    if (delta === undefined || delta.event !== "message.delta") throw new Error("no delta");
+    const next = sendConversation(host, { conversation: conversationId, id: "msg-2", text: "next", interrupt: true });
+    expect(turnState(db, sent.turn)).toBe("interrupted");
+    hold.release();
+    await settle(db, sent.turn);
+    await settle(db, next.turn);
+    const page = readConversationPage(db, { conversation: conversationId });
+    const ofTurn = page.messages.filter((message) => message.turn === sent.turn);
+    const assistants = ofTurn.filter((message) => message.kind === "assistant");
+    expect(assistants).toEqual([
+      expect.objectContaining({
+        kind: "assistant",
+        id: delta.data.message,
+        text: "Half",
+        post: "reply",
+        attachments: [],
+        model: null,
+      }),
+    ]);
+    const assistantAt = ofTurn.findIndex((message) => message.kind === "assistant");
+    expect(ofTurn[assistantAt + 1]).toMatchObject({
+      kind: "event",
+      text: "Interrupted by a new message.",
+      type: "turn-interrupted",
+    });
+    expect(page.turns.find((turn) => turn.id === sent.turn)?.partial).toBeNull();
+    expect(partialOf(db, sent.turn)).toEqual({ message: null, text: null });
+  });
+
+  it("writes only the Stopped event when a stopped turn has no partial", async () => {
+    const db = open();
+    const { conversationId } = seed(db);
+    const hold = gate();
+    let calls = 0;
+    const host = makeHost(db, providerOf({
+      wire: "messages",
+      stream: async function* (request) {
+        calls += 1;
+        await hold.promise;
+        if (request.signal?.aborted) throw new Cancelled();
+        yield* answer("late");
+      },
+    }));
+    const sent = sendConversation(host, { conversation: conversationId, id: "msg-1", text: "hi" });
+    await until(() => calls >= 1, "the stream did not start");
+    stopConversation(host, { conversation: conversationId, key: "stop-1" });
+    hold.release();
+    await settle(db, sent.turn);
+    expect(turnState(db, sent.turn)).toBe("stopped");
+    expect(texts(db, conversationId)).toEqual(["hi", "Stopped."]);
+    expect(listStoredMessages(db, conversationId).some((row) => row.message.kind === "assistant")).toBe(false);
+    const event = listStoredMessages(db, conversationId).find((row) => row.message.kind === "event")?.message;
+    expect(event?.kind === "event" ? event.type : "").toBe("turn-stopped");
+    expect(partialOf(db, sent.turn)).toEqual({ message: null, text: null });
+  });
+
   it("stores replyTo on the user row, sends it in events and pages, and quotes it to the model", async () => {
     const db = open();
     const { conversationId } = seed(db);
