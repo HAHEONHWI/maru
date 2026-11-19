@@ -226,7 +226,7 @@ async function signIn(
   }
 }
 
-function openBrowser(url: string, platform: NodeJS.Platform): Promise<boolean> {
+export function openBrowser(url: string, platform: NodeJS.Platform): Promise<boolean> {
   const command = platform === "darwin" ? "open" : platform === "linux" ? "xdg-open" : undefined;
   if (command === undefined) return Promise.resolve(false);
   return new Promise((resolve) => {
@@ -241,7 +241,7 @@ function openBrowser(url: string, platform: NodeJS.Platform): Promise<boolean> {
   });
 }
 
-async function readRedirectLine(options: RunOptions, signal: AbortSignal): Promise<string> {
+export async function readRedirectLine(options: RunOptions, signal: AbortSignal): Promise<string> {
   if (options.stdinText !== undefined) return options.stdinText.split(/\r?\n/, 1)[0] ?? "";
   const lines = createInterface({ input: process.stdin, terminal: false });
   const onAbort = (): void => {
