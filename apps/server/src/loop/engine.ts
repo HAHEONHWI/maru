@@ -712,11 +712,16 @@ function endTurn(host: LoopHost, turnId: string, options: EndOptions, claim = tr
 
 /** Returns the conversation id when this call wrote the end, else null. */
 function endTurnRow(db: DatabaseSync, turnId: string, options: EndOptions, now: string): string | null {
-  const row = db.prepare("SELECT conversation_id, trigger, status, attempts, routine_id FROM turns WHERE id = ?").get(turnId);
+  const row = db
+    .prepare(
+      "SELECT conversation_id, trigger, status, attempts, routine_id, partial_message_id, partial_text FROM turns WHERE id = ?",
+    )
+    .get(turnId);
   if (row === undefined || text(row, "status") !== "running") return null;
   const conversationId = text(row, "conversation_id");
   const trigger = triggerFrom(text(row, "trigger"));
   const routineId = textOrNull(row, "routine_id");
+  const kept = keptPartial(options.state, textOrNull(row, "partial_message_id"), textOrNull(row, "partial_text"));
   failOpenSteps(db, turnId, options.state === "interrupted" ? "interrupted" : "stopped", now);
   const attempts = options.state === "done" || options.state === "error" ? attemptsFor(options, row) : attemptsFrom(row);
   const error = options.state === "error" ? clipText(options.message ?? "the turn failed") : null;
@@ -726,9 +731,20 @@ function endTurnRow(db: DatabaseSync, turnId: string, options: EndOptions, now: 
          partial_message_id = NULL, partial_text = NULL
      WHERE id = ? AND status = 'running'`,
   ).run(options.state, now, JSON.stringify(attempts), error, turnId);
-  writeEndRow(db, conversationId, turnId, trigger, routineId, options, now);
+  writeEndRow(db, conversationId, turnId, trigger, routineId, options, kept, now);
   appendEvent(db, { type: "turn", ref: turnId, createdAt: now });
   return conversationId;
+}
+
+interface KeptPartial {
+  readonly messageId: string;
+  readonly text: string;
+}
+
+function keptPartial(state: EndOptions["state"], messageId: string | null, partialText: string | null): KeptPartial | null {
+  if (state !== "stopped" && state !== "interrupted") return null;
+  if (partialText === null || partialText.length === 0) return null;
+  return { messageId: messageId ?? randomUUID(), text: partialText };
 }
 
 function writeEndRow(
@@ -738,6 +754,7 @@ function writeEndRow(
   trigger: TurnTrigger,
   routineId: string | null,
   options: EndOptions,
+  kept: KeptPartial | null,
   now: string,
 ): void {
   const botId = botOf(db, conversationId);
@@ -796,6 +813,20 @@ function writeEndRow(
     appendEvent(db, { type: "message", ref: messageId, createdAt: now });
     writeFailureNotice(db, conversationId, stored, now);
     return;
+  }
+  if (kept !== null) {
+    insertMessage(db, {
+      id: kept.messageId,
+      conversationId,
+      kind: "assistant",
+      authorBotId: botId,
+      turnId,
+      text: kept.text,
+      data: { post: "reply", attachments: [], model: options.entry ?? null },
+      createdAt: now,
+      unread: true,
+    });
+    appendEvent(db, { type: "message", ref: kept.messageId, createdAt: now });
   }
   const messageId = randomUUID();
   const eventType = options.state === "error" ? "turn-failed" : options.state === "stopped" ? "turn-stopped" : "turn-interrupted";
