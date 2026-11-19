@@ -178,7 +178,7 @@ What the migration removes from the desktop app, measured on `main` (2026-11-18)
 
 | Command | Does |
 | --- | --- |
-| `maru serve [--join <primary>]`, `maru status`, `maru doctor`, `maru service install`, `maru unlock` | Run and check the daemon. `unlock` gives the fallback passphrase |
+| `maru serve [--join <primary> [--code <code>]]`, `maru status`, `maru doctor`, `maru service install`, `maru unlock` | Run and check the daemon. `unlock` gives the fallback passphrase |
 | `maru bot ls / add / set / rm`, `maru bot message <bot> <text>` | Bots and their settings (name, appearance, fallback chain, effort, permission mode, device); bot-to-bot message |
 | `maru send [--file <path>] [--progress \| --quiet] <text>`, `maru react <message> <emoji>` | A bot posts a message, a file, or a reaction in its current conversation |
 | `maru worker start [--device <d>] [--engine <e>] / update / finish / inbox / ls / steer / stop / rerun` | Workers |

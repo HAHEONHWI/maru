@@ -351,3 +351,54 @@ async function treeBytes(dir: string): Promise<Buffer> {
   }
   return Buffer.concat(chunks);
 }
+
+describe("maru service install on a joined device", () => {
+  it("runs serve --join with no sealing key on Linux", async () => {
+    const { home, dataDir } = tempHome();
+    const calls: Call[] = [];
+    const installed = await installService({ ...options(home, dataDir, recordingRunner(calls)), join: "https://maru.example.com" });
+    const unit = await readFile(installed.unitPath, "utf8");
+
+    expect(unit).toContain(`ExecStart=${EXEC} ${SCRIPT} serve --join https://maru.example.com`);
+    expect(unit).not.toContain("LoadCredentialEncrypted=");
+    expect(calls.map((call) => call.command)).toEqual(["systemctl", "systemctl"]);
+    expect(await readdir(join(home, ".config", "systemd", "user"))).toEqual([SYSTEMD_UNIT]);
+    expect(installed.summary).toContain("a joined device stores no secrets");
+  });
+
+  it("passes --join to the LaunchAgent", async () => {
+    const { home, dataDir } = tempHome();
+    const calls: Call[] = [];
+    const installed = await installService({
+      ...options(home, dataDir, recordingRunner(calls), { platform: "darwin", uid: 501 }),
+      join: "https://maru.example.com",
+    });
+    const plist = await readFile(installed.unitPath, "utf8");
+
+    expect(plist).toContain("<string>serve</string>\n<string>--join</string>\n<string>https://maru.example.com</string>");
+    expect(installed.summary).toContain("a joined device stores no secrets");
+  });
+
+  it("reads the primary from join.json when the CLI installs", async () => {
+    const { home, dataDir } = tempHome();
+    await mkdir(dataDir, { recursive: true, mode: 0o700 });
+    await writeFile(
+      join(dataDir, "join.json"),
+      JSON.stringify({ primary: "https://maru.example.com", device: "dev-1", publicKey: "AAAA", lastSeq: null }),
+      { mode: 0o600 },
+    );
+    const calls: Call[] = [];
+    const result = await run(["service", "install"], {
+      env: { MARU_HOME: dataDir },
+      home,
+      platform: "linux",
+      uid: 1000,
+      runCommand: recordingRunner(calls),
+      program: { execPath: EXEC, scriptPath: SCRIPT },
+    });
+
+    expect(result.stderr).toBe("");
+    expect(result.stdout).toContain("joined: https://maru.example.com");
+    expect(calls.some((call) => call.command === "systemd-creds")).toBe(false);
+  });
+});
