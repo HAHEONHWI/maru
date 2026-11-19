@@ -1,4 +1,6 @@
 // @vitest-environment jsdom
+import { readFileSync } from 'node:fs'
+import { fileURLToPath } from 'node:url'
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Agent, AssistantApi, AssistantIndex } from '../../shared/assistant'
@@ -290,6 +292,73 @@ describe('Sidebar roster', () => {
     await renderSidebar({ width: 220 })
     const pinned = screen.getByRole('group', { name: 'Pinned bots' })
     expect(pinned.getAttribute('style')).toContain('--agent-grid-cols: 1')
+  })
+
+  it('gives pinned tiles with different name lengths the same column width', async () => {
+    const readCss = (name: string) =>
+      readFileSync(fileURLToPath(new URL(name, import.meta.url)), 'utf8')
+    const style = document.createElement('style')
+    style.textContent = `${readCss('./tokens.css')}\n${readCss('./panel.css')}`
+    document.head.append(style)
+    try {
+      pinAgent('chief')
+      pinAgent('research')
+      await renderSidebar({
+        width: 272,
+        index: {
+          ...index,
+          agents: [
+            agent('chief', { name: 'Chief of Staff' }),
+            agent('research', { name: 'Bo' }),
+            agent('writing', { name: 'Writing' }),
+          ],
+        },
+      })
+      const pinned = screen.getByRole('group', { name: 'Pinned bots' })
+      const cells = [...pinned.querySelectorAll(':scope > .agent-grid-cell')]
+      expect(cells).toHaveLength(2)
+      const labels = cells.map((cell) => cell.querySelector('.agent-tile-name')?.textContent)
+      expect(labels).toEqual(['Chief of Staff', 'Bo'])
+      expect((labels[0] ?? '').length).not.toBe((labels[1] ?? '').length)
+
+      const [first, second] = cells
+      if (!first || !second) throw new Error('expected two pinned tiles')
+      const firstStyle = getComputedStyle(first)
+      const secondStyle = getComputedStyle(second)
+      expect(firstStyle.width).toBe(secondStyle.width)
+      expect(firstStyle.flexBasis).toBe(secondStyle.flexBasis)
+      expect(firstStyle.maxWidth).toBe(secondStyle.maxWidth)
+      expect(firstStyle.width).toBe('var(--agent-grid-track)')
+      expect(firstStyle.flexBasis).toBe('var(--agent-grid-track)')
+      expect(firstStyle.flexGrow).toBe('0')
+      expect(firstStyle.flexShrink).toBe('0')
+      expect(firstStyle.minWidth).toBe('0px')
+
+      const track = getComputedStyle(pinned).getPropertyValue('--agent-grid-track')
+      expect(track).toContain('var(--agent-grid-cols)')
+      expect(track).not.toMatch(/Chief|Bo/)
+      expect(getComputedStyle(pinned).justifyContent).toBe('center')
+      expect(pinned.getAttribute('style')).toContain('--agent-grid-cols: 3')
+
+      for (const cell of cells) {
+        const tile = cell.querySelector('.agent-tile')
+        const name = cell.querySelector('.agent-tile-name')
+        if (!(tile instanceof HTMLElement) || !(name instanceof HTMLElement)) {
+          throw new Error('pinned cell is missing its tile')
+        }
+        expect(getComputedStyle(tile).width).toBe('100%')
+        expect(getComputedStyle(tile).maxWidth).toBe('100%')
+        const nameStyle = getComputedStyle(name)
+        expect(nameStyle.overflow).toBe('hidden')
+        expect(nameStyle.textOverflow).toBe('ellipsis')
+        expect(nameStyle.width).toBe('100%')
+      }
+
+      const writing = screen.getByRole('button', { name: /Writing/ })
+      expect(writing.closest('.agent-grid-cell')).toBeNull()
+    } finally {
+      style.remove()
+    }
   })
 
   it('centres a lone pinned bot via the agent-grid column var and keeps Groups sentence case', async () => {

@@ -77,7 +77,7 @@ Treat the bot, not the chat thread, as the primary object in the Desktop panel. 
 └───────────────────────────┘
 ```
 
-- Pinned bots: avatar grid; column count follows the live sidebar width (wide ≥260 px → 3; medium 200–259 px → 2 then 1; rail → avatar column). Incomplete last rows (a lone bot, or any short final row) are centred in the bot area; full rows keep column alignment; keyboard order stays left-to-right. See DESIGN.md and [0009-sidebar-and-rail-resize](0009-sidebar-and-rail-resize.md).
+- Pinned bots: avatar grid; column count follows the live sidebar width (wide ≥260 px → 3; medium 200–259 px → 2 then 1; rail → avatar column). Every tile is that one column wide, whatever the name length; a name or title that does not fit ends in an ellipsis. Incomplete last rows (a lone bot, or any short final row) are centred in the bot area; full rows keep column alignment; keyboard order stays left-to-right. See DESIGN.md and [0009-sidebar-and-rail-resize](0009-sidebar-and-rail-resize.md).
 - Unpinned: list with avatar, name, and a one-line preview of `agent:<id>:main` (shorter in medium). Wide pinned tiles still show the role title under the name; medium tiles drop the title.
 - Pin / unpin / Hide bot from the bot context menu (same place as Edit agent in [0010](0010-agent-appearance.md)). Hidden ids live in `maru.hidden-agents`.
 - Rail: pinned avatars, divider, unpinned avatars; tooltips show name + current action; bottom stacks sidebar toggle, New chat, New group, and the account avatar. Dragging below the medium minimum snaps to the rail; the toggle restores the last expanded width.
