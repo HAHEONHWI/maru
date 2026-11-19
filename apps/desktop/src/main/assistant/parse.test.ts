@@ -46,6 +46,35 @@ describe('parseAgents', () => {
   })
 })
 
+describe('parseHistory group posts', () => {
+  it('keeps the raw preamble in transcript message text', () => {
+    const group = [
+      '[Maru group: Desk]',
+      'You are the coordinator for this group chat.',
+      'Members (coordinator first):',
+      '- chief (Chief) [coordinator]',
+      'User message:',
+      'Plan the launch.',
+    ].join('\n')
+    const direct = [
+      '[Maru group direct: group-desk post=p1]',
+      'The user addressed you by name in the group chat "Desk".',
+      'Members:',
+      '- chief (Chief)',
+      'User message:',
+      'Ask Scout for sources.',
+    ].join('\n')
+    const [groupMessage, directMessage] = parseHistory({
+      messages: [
+        { role: 'user', content: group, timestamp: 1, __openclaw: { id: 'g1' } },
+        { role: 'user', content: direct, timestamp: 2, __openclaw: { id: 'd1' } },
+      ],
+    })
+    expect(groupMessage?.text).toBe(group)
+    expect(directMessage?.text).toBe(direct)
+  })
+})
+
 describe('parseSessions', () => {
   it('sanitizes cron lastMessagePreview into Nothing new and drops cron titles', () => {
     expect(
