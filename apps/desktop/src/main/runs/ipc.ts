@@ -51,6 +51,7 @@ import {
   type SpawnPty,
   type TermSize,
 } from './attachments'
+import type { MainLog } from '../log'
 import type { RunsAudit } from './audit'
 import { byStart } from './discovery'
 import {
@@ -94,7 +95,11 @@ export interface RunsIpcDeps {
   readonly stopGraceMs?: number
   /** When omitted, finished runs are not sent to a bot (tests can leave this out). */
   readonly sendCompletion?: (input: NotifySendInput) => Promise<NotifySendResult>
+  /** The main log. A terminal that cannot open or attach says why here, not only in its pane. */
+  readonly log?: Pick<MainLog, 'warn'>
 }
+
+const SLOW_LIST_MS = 3000
 
 interface Registry {
   readonly settings: WorkspacesSettings
@@ -322,8 +327,12 @@ export function registerRunsIpc({
   }
 
   handle(RUNS_CHANNEL.list, async (): Promise<RunsListing> => {
+    const startedAt = Date.now()
     const { sources } = await registry
     const parts = await Promise.all([...sources.values()].map(listLocation))
+    const tookMs = Date.now() - startedAt
+    // A slow listing keeps new terminals and runs off the list for as long (see sessionOpened).
+    if (tookMs >= SLOW_LIST_MS) deps.log?.warn('runs', `listing took ${tookMs} ms`)
     const terminals: TerminalSummary[] = [...parts.flatMap((p) => p.terminals), ...plain.list()]
     return {
       locations: parts.map((p) => p.listing),
@@ -344,7 +353,8 @@ export function registerRunsIpc({
     try {
       const control = await attachments.attach(sink, key, target, size, source, 'control')
       return { kind: 'live', control }
-    } catch {
+    } catch (error) {
+      deps.log?.warn('runs', `attach ${key} failed`, error)
       return { kind: 'error', reason: 'This terminal has ended.' }
     }
   }
@@ -367,6 +377,7 @@ export function registerRunsIpc({
         }
         return { kind: 'log', text: await source.readLog(run) }
       } catch (error) {
+        deps.log?.warn('runs', `attach ${key} failed`, error)
         return {
           kind: 'error',
           reason: problemOf(error, 'Could not attach to the tmux window.'),
@@ -426,7 +437,10 @@ export function registerRunsIpc({
       const source = await sourceFor(location)
       const id = newTerminalId()
       const result = await source.exec('sh -s', openTerminalScript(id, folder))
-      if (!result.ok) return { ok: false, reason: result.problem }
+      if (!result.ok) {
+        deps.log?.warn('runs', `open terminal on ${location} failed: ${result.problem}`)
+        return { ok: false, reason: result.problem }
+      }
       const opened = parseOpenTerminal(result.stdout)
       let terminal: TerminalSummary
       if (opened.ok) {
@@ -440,6 +454,7 @@ export function registerRunsIpc({
           opened.missing === 'folder'
             ? `That folder does not exist on ${source.location.label}.`
             : `tmux on ${source.location.label} could not open a terminal.`
+        deps.log?.warn('runs', `open terminal on ${location} failed: ${reason}`)
         return { ok: false, reason }
       }
       void deps.settings
@@ -452,6 +467,7 @@ export function registerRunsIpc({
       })
       return { ok: true, terminal }
     } catch (error) {
+      deps.log?.warn('runs', `open terminal on ${location} failed`, error)
       return { ok: false, reason: problemOf(error, 'Could not open a terminal.') }
     }
   })

@@ -19,8 +19,10 @@ export function restoreSessionStatus(
   listing: RunsListing | null,
   sessionKey: SessionKey,
   sessionRef: SessionRef,
+  /** This window just opened the session and `listing` was read before that. */
+  opening = false,
 ): RestoreSessionStatus {
-  if (!listing) return { kind: 'waiting' }
+  if (!listing || opening) return { kind: 'waiting' }
 
   const location = listing.locations.find((entry) => entry.id === sessionRef.location)
   if (location?.problem) {

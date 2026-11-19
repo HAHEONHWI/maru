@@ -107,7 +107,7 @@ const round = (value, digits = 1) =>
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 /** A minimal Chrome DevTools Protocol client on Node's built-in WebSocket. */
-async function connect(url) {
+export async function connect(url) {
   const socket = new WebSocket(url);
   await new Promise((resolve, reject) => {
     socket.addEventListener("open", resolve, { once: true });

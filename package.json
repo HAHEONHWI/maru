@@ -27,6 +27,7 @@
     "cleanup": "node scripts/maru-cleanup.mjs",
     "bench:desktop": "node scripts/bench-desktop.mjs",
     "ui:audit": "node scripts/ui-audit.mjs",
+    "e2e:terminal": "node scripts/terminal-e2e.mjs",
     "dist:mac:dev": "npm run dist:mac:dev -w @chaeyn/maru-desktop"
   },
   "allowScripts": {

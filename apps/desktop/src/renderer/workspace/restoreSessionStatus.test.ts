@@ -26,6 +26,17 @@ describe('restoreSessionStatus', () => {
     expect(restoreSessionStatus(null, sessionKey(ref), ref)).toEqual({ kind: 'waiting' })
   })
 
+  it('waits, not ended, for a session opened after the listing was read', () => {
+    const ref = { kind: 'term' as const, location: LOCAL_LOCATION, id: 'shell-2' as RunId }
+    expect(restoreSessionStatus(listing(), sessionKey(ref), ref, true)).toEqual({
+      kind: 'waiting',
+    })
+    const run = { kind: 'run' as const, location: LOCAL_LOCATION, id: 'run-2' as RunId }
+    expect(restoreSessionStatus(listing(), sessionKey(run), run, true)).toEqual({
+      kind: 'waiting',
+    })
+  })
+
   it('is ready when the terminal is still listed', () => {
     const ref = { kind: 'term' as const, location: LOCAL_LOCATION, id: 'shell-1' as RunId }
     const key = sessionKey(ref)

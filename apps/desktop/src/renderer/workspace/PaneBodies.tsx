@@ -21,7 +21,7 @@ import { LocationBadge } from '../runs/RunsSection'
 import { TerminalPlaceDialog } from '../runs/LaunchDialogs'
 import { openNewTerminal } from '../runs/newTerminal'
 import { ConfirmAction, SessionTerminal, type SessionPaneApi } from '../runs/SessionTerminal'
-import { refreshRuns, useRuns } from '../runs/useRuns'
+import { refreshRuns, sessionOpened, useRuns } from '../runs/useRuns'
 import { BrowserPaneBody } from './BrowserPaneBody'
 import { NewPanePicker } from './NewPanePicker'
 import { PaneHeader } from './PaneHeader'
@@ -450,7 +450,7 @@ function SessionPaneBody({
       return
     }
     void window.maru.runs.closeTerminal(sessionKey).catch(() => undefined)
-    refreshRuns()
+    sessionOpened(result.terminal.key)
     replacePaneSession(pane.id, result.terminal.key)
   }
 
@@ -679,7 +679,7 @@ function UnavailableSessionPane({
       setFailure(result.reason)
       return
     }
-    refreshRuns()
+    sessionOpened(result.terminal.key)
     replacePaneSession(pane.id, result.terminal.key)
   }
 
@@ -737,9 +737,11 @@ function RestoredSessionPane({
   sessionKey: SessionKey
   sessionRef: SessionRef
 }) {
-  const { listing } = useRuns()
+  const { listing, opening } = useRuns()
   const [folder, setFolder] = useState('~')
-  const status = restoreSessionStatus(listing, sessionKey, sessionRef)
+  // A session this window just opened is missing from a listing read before it existed (a poll
+  // still out, or a slow location): attach, do not call it ended.
+  const status = restoreSessionStatus(listing, sessionKey, sessionRef, opening.has(sessionKey))
   const cwd =
     sessionRef.kind === 'term'
       ? (listing?.terminals.find((candidate) => candidate.key === sessionKey)?.cwd ?? null)

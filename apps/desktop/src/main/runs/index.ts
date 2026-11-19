@@ -2,6 +2,7 @@ import { app, clipboard, ipcMain, type BrowserWindow } from 'electron'
 import { mkdirSync } from 'node:fs'
 import { hostname } from 'node:os'
 import { join } from 'node:path'
+import type { MainLog } from '../log'
 import { createRunsAudit } from './audit'
 import type { SpawnPty } from './attachments'
 import { registerCandidatesIpc, spawnSsh } from './candidates-ipc'
@@ -23,6 +24,7 @@ export interface RunsHost {
   readonly settings?: WorkspacesStore
   /** One chat.send to the bot that owns a finished run (issue #151). */
   readonly sendCompletion?: (input: NotifySendInput) => Promise<NotifySendResult>
+  readonly log?: Pick<MainLog, 'warn'>
 }
 
 /**
@@ -87,6 +89,7 @@ export function registerRuns(window: BrowserWindow, host: RunsHost): () => void 
         }
       },
       sendCompletion: host.sendCompletion,
+      log: host.log,
     },
   })
   return () => {
