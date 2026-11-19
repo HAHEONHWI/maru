@@ -229,6 +229,7 @@ function BotMenu({
   onEdit,
   onInfo,
   onDelete,
+  gridCell = false,
   children,
 }: {
   agent: Agent
@@ -239,6 +240,8 @@ function BotMenu({
   onEdit(): void
   onInfo(): void
   onDelete(): void
+  /** Pinned grid only. This span is the flex item, so it carries the column width. */
+  gridCell?: boolean
   children: ReactElement
 }) {
   const container = usePortalContainer()
@@ -251,6 +254,7 @@ function BotMenu({
   return (
     <>
       <span
+        className={gridCell ? 'agent-grid-cell' : undefined}
         onContextMenu={(event) => {
           event.preventDefault()
           setAnchor({ x: event.clientX, y: event.clientY })
@@ -371,6 +375,7 @@ function PinnedTile({
       pinned
       hidden={false}
       connection={connection}
+      gridCell={!rail}
       onSelect={onSelect}
       onEdit={onEdit}
       onInfo={onInfo}

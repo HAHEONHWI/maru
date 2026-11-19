@@ -39,11 +39,31 @@ describe('pinned agent-grid CSS contracts', () => {
     expect(hasDecl(grid, 'justify-content', 'center')).toBe(true)
     expect(grid).toContain('--agent-grid-cols: 3')
 
-    const tile = blockBody(panelCss, '.agent-grid > .agent-tile')
-    expect(tile).toContain('flex: 0 0')
-    expect(tile).toContain(
-      'calc((100% - (var(--space-1) * (var(--agent-grid-cols) - 1))) / var(--agent-grid-cols))',
+    expect(grid).toContain('--agent-grid-track:')
+    expect(grid).toContain(
+      'calc( (100% - (var(--space-1) * (var(--agent-grid-cols) - 1))) / var(--agent-grid-cols) )',
     )
+
+    // The flex item is the menu wrapper. Width on the button alone does not
+    // stop a long name from stretching the cell.
+    const cell = blockBody(panelCss, '.agent-grid > .agent-grid-cell')
+    expect(hasDecl(cell, 'flex-grow', '0')).toBe(true)
+    expect(hasDecl(cell, 'flex-shrink', '0')).toBe(true)
+    expect(hasDecl(cell, 'flex-basis', 'var(--agent-grid-track)')).toBe(true)
+    expect(hasDecl(cell, 'width', 'var(--agent-grid-track)')).toBe(true)
+    expect(hasDecl(cell, 'max-width', 'var(--agent-grid-track)')).toBe(true)
+    expect(hasDecl(cell, 'min-width', '0')).toBe(true)
+
+    const tile = blockBody(panelCss, '.agent-grid > .agent-grid-cell > .agent-tile')
+    expect(hasDecl(tile, 'width', '100%')).toBe(true)
+    expect(hasDecl(tile, 'max-width', '100%')).toBe(true)
+    expect(hasDecl(tile, 'min-width', '0')).toBe(true)
+
+    const name = blockBody(panelCss, '.agent-tile-name')
+    expect(hasDecl(name, 'overflow', 'hidden')).toBe(true)
+    expect(hasDecl(name, 'text-overflow', 'ellipsis')).toBe(true)
+    expect(hasDecl(name, 'width', '100%')).toBe(true)
+    expect(name).toContain('-webkit-line-clamp: 2')
   })
 
   it('keeps the Groups heading sentence case', () => {
