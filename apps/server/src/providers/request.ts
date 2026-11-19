@@ -16,9 +16,9 @@ export type BuiltRequest = {
   readonly body: Readonly<Record<string, unknown>>;
 };
 
-/** The JSON body for one `messages` or `responses` call. The key is not in the body. */
-export function buildRequest(wire: "messages" | "responses", request: ModelRequest): BuiltRequest {
+export function buildRequest(wire: Wire, request: ModelRequest): BuiltRequest {
   const maxTokens = request.maxTokens ?? DEFAULT_MAX_TOKENS;
+  if (wire === "chat-completions") return buildChatRequest(request, maxTokens);
   if (wire === "messages") {
     const body: Record<string, unknown> = {
       model: request.model,
@@ -43,6 +43,69 @@ export function buildRequest(wire: "messages" | "responses", request: ModelReque
   const tools = request.tools?.map(responseTool);
   if (tools !== undefined && tools.length > 0) body.tools = tools;
   return { path: WIRE_PATH.responses, body };
+}
+
+function buildChatRequest(request: ModelRequest, maxTokens: number): BuiltRequest {
+  return {
+    path: WIRE_PATH["chat-completions"],
+    body: {
+      model: request.model,
+      max_tokens: maxTokens,
+      stream: true,
+      stream_options: { include_usage: true },
+      messages: chatMessagesOf(request),
+      tools: request.tools?.map(chatTool) ?? [],
+    },
+  };
+}
+
+function chatTool(tool: ModelTool): Readonly<Record<string, unknown>> {
+  return { type: "function", function: { name: tool.name, description: tool.description, parameters: tool.parameters } };
+}
+
+function chatMessagesOf(request: ModelRequest): unknown[] {
+  const out: unknown[] = [];
+  if (request.system !== undefined && request.system.length > 0) out.push({ role: "system", content: request.system });
+  for (const message of request.messages) {
+    if (message.role === "user") {
+      out.push({ role: "user", content: messageParts(message) ? chatBlocks(message) : message.text });
+      continue;
+    }
+    if (message.role === "tool") {
+      out.push({ role: "tool", tool_call_id: message.callId, content: message.text });
+      continue;
+    }
+    out.push(chatAssistant(message));
+  }
+  return out;
+}
+
+function chatAssistant(message: Extract<ModelContent, { role: "assistant" }>): Readonly<Record<string, unknown>> {
+  const calls = message.toolCalls ?? [];
+  if (calls.length === 0) return { role: "assistant", content: message.text };
+  return {
+    role: "assistant",
+    content: message.text.length > 0 ? message.text : null,
+    tool_calls: calls.map((call) => ({
+      ...call.extra,
+      id: call.id,
+      type: "function",
+      function: { name: call.name, arguments: call.arguments.length > 0 ? call.arguments : "{}" },
+    })),
+  };
+}
+
+function chatBlocks(message: UserContent): unknown[] {
+  const blocks: unknown[] = [];
+  if (message.text.length > 0) blocks.push({ type: "text", text: message.text });
+  for (const image of message.images ?? []) {
+    blocks.push({ type: "image_url", image_url: { url: `data:${image.mediaType};base64,${image.data}` } });
+  }
+  for (const file of message.files ?? []) {
+    assertReadable("chat-completions", file.path);
+    blocks.push({ type: "text", text: fileText(file) });
+  }
+  return blocks;
 }
 
 function messageTool(tool: ModelTool): Readonly<Record<string, unknown>> {
@@ -162,7 +225,7 @@ function fileText(file: { readonly name: string; readonly type: string; readonly
   return JSON.stringify({ file: { name: file.name, type: file.type, size: file.size, path: file.path } });
 }
 
-function assertReadable(wire: "messages" | "responses", path: string): void {
+function assertReadable(wire: Wire, path: string): void {
   try {
     readFileSync(path);
   } catch (error) {

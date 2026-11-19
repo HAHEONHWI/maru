@@ -12,8 +12,8 @@ export type { ModelEvent, Stop, ToolCall, Wire };
 /** An API key or a ChatGPT plan token. The key stays in memory for one call. */
 export type HttpAccount = {
   readonly id: string;
-  readonly provider: "anthropic" | "openai";
-  readonly wire: "messages" | "responses";
+  readonly provider: "anthropic" | "openai" | "google" | "xai" | "openrouter" | "openai-compatible";
+  readonly wire: "messages" | "responses" | "chat-completions";
   readonly baseUrl: string;
   readonly apiKey: string;
   readonly plan?: true;
@@ -182,14 +182,9 @@ export class ProviderError extends Error {
  * `context_window`, and `done.stop === "error"`, are failures: pass the
  * `done` event to `classify`. Stops `end`, `tool_use`, and `max_tokens`
  * are not failures.
- *
- * `models` is the provider's list endpoint. It does not report effort levels
- * or context size; those stay empty for task 1.2 to fill from a built-in table.
- * `images` is true because these list endpoints do not say, and both wires
- * accept images. Task 1.2 should replace that before image input is sent.
  */
 export interface Provider {
-  readonly wire: "messages" | "responses" | "agent";
+  readonly wire: "messages" | "responses" | "chat-completions" | "agent";
   models(account: ProviderAccount, options?: ProviderCallOptions): Promise<ModelCatalog>;
   stream(request: ModelRequest, account: ProviderAccount, options?: ProviderCallOptions): AsyncIterable<ModelEvent>;
   classify(error: unknown): FailureClass;

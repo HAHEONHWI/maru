@@ -90,6 +90,7 @@ export const sampleTurn: Turn = {
 };
 
 export const sampleApproval: Approval = {
+  kind: "ask",
   id: "appr-1",
   bot: "bot-test",
   conversation: "conv-main",

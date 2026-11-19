@@ -1,14 +1,16 @@
+import { chatProvider } from "./chat.js";
 import { messagesProvider } from "./messages.js";
 import { responsesProvider } from "./responses.js";
-import type { Provider } from "./types.js";
+import type { HttpAccount, Provider, Wire } from "./types.js";
 
-export { classifyMessages, classifyResponses, safeMessage } from "./classify.js";
+export { classifyChatCompletions, classifyMessages, classifyResponses, safeMessage } from "./classify.js";
 export { ANTHROPIC_VERSION, credentialHeaders, redactSecret, streamHeaders } from "./http.js";
 export { buildRequest, DEFAULT_MAX_TOKENS, WIRE_PATH } from "./request.js";
 export { liveReduce, reduce, reduceWire, errorSignal } from "./reduce.js";
 export { readSse, parseSse, SseParser } from "./sse.js";
 export { agentProvider } from "./agent/index.js";
 export { classifyAgent } from "./agent/classify.js";
+export { chatProvider } from "./chat.js";
 export { messagesProvider } from "./messages.js";
 export { responsesProvider } from "./responses.js";
 export { Cancelled, ProviderError, isHttpAccount } from "./types.js";
@@ -38,16 +40,41 @@ export type {
 export const DEFAULT_BASE_URL = {
   anthropic: "https://api.anthropic.com/v1",
   openai: "https://api.openai.com/v1",
+  google: "https://generativelanguage.googleapis.com/v1beta/openai",
+  xai: "https://api.x.ai/v1",
+  openrouter: "https://openrouter.ai/api/v1",
 } as const;
 
-/** The wire an API-key provider speaks. Subscription accounts use {@link agentProvider}. `chat-completions` is a later task. */
-export function wireForProvider(provider: string): "messages" | "responses" | undefined {
-  if (provider === "anthropic") return "messages";
-  if (provider === "openai") return "responses";
+const HTTP_WIRE = {
+  anthropic: "messages",
+  openai: "responses",
+  google: "chat-completions",
+  xai: "chat-completions",
+  openrouter: "chat-completions",
+  "openai-compatible": "chat-completions",
+} as const satisfies Record<HttpAccount["provider"], Wire>;
+
+export function wireForProvider(provider: string): Wire | undefined {
+  return isHttpProvider(provider) ? HTTP_WIRE[provider] : undefined;
+}
+
+export function apiKeyProvider(provider: string): HttpAccount["provider"] | undefined {
+  return isHttpProvider(provider) ? provider : undefined;
+}
+
+export function defaultBaseUrl(provider: string): string | undefined {
+  if (provider === "anthropic" || provider === "openai" || provider === "google" || provider === "xai" || provider === "openrouter") {
+    return DEFAULT_BASE_URL[provider];
+  }
   return undefined;
 }
 
-/** The adapter for a wire. Task 1.3 calls this and then `stream` / `classify`. */
-export function providerFor(wire: "messages" | "responses"): Provider {
-  return wire === "messages" ? messagesProvider : responsesProvider;
+export function providerFor(wire: Wire): Provider {
+  if (wire === "messages") return messagesProvider;
+  if (wire === "responses") return responsesProvider;
+  return chatProvider;
+}
+
+function isHttpProvider(provider: string): provider is HttpAccount["provider"] {
+  return Object.hasOwn(HTTP_WIRE, provider);
 }

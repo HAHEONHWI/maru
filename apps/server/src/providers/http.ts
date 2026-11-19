@@ -43,7 +43,7 @@ export function redactSecret(text: string, secret: string): string {
 }
 
 export async function* streamWire(
-  wire: "messages" | "responses",
+  wire: Wire,
   request: Parameters<Provider["stream"]>[0],
   account: ProviderAccount,
   fetchImpl: FetchLike = fetch,
@@ -52,7 +52,7 @@ export async function* streamWire(
 }
 
 export async function* streamBuilt(
-  wire: "messages" | "responses",
+  wire: Wire,
   request: Parameters<Provider["stream"]>[0],
   account: HttpAccount,
   built: BuiltRequest,
@@ -88,11 +88,6 @@ export async function* streamBuilt(
   }
 }
 
-/**
- * The provider's model list. Effort levels and context size are not in the
- * payload. `images` is true because the payload does not say, and both wires
- * accept images; task 1.2 replaces that from a built-in table.
- */
 export async function listModels(account: HttpAccount, fetchImpl: FetchLike = fetch): Promise<ModelInfo[]> {
   const models: ModelInfo[] = [];
   let after: string | null = null;
@@ -130,11 +125,11 @@ export async function listModels(account: HttpAccount, fetchImpl: FetchLike = fe
   return models;
 }
 
-export function providerCall(wire: "messages" | "responses", options: ProviderCallOptions | undefined): FetchLike {
+export function providerCall(wire: Wire, options: ProviderCallOptions | undefined): FetchLike {
   return options?.fetch ?? fetch;
 }
 
-function httpAccount(wire: "messages" | "responses", account: ProviderAccount): HttpAccount {
+function httpAccount(wire: Wire, account: ProviderAccount): HttpAccount {
   if (!isHttpAccount(account)) {
     throw new ProviderError(wire, "the agent wire has its own adapter", undefined, {}, null);
   }

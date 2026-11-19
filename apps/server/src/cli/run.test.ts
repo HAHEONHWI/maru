@@ -14,12 +14,14 @@ afterEach(async () => {
 });
 
 describe("maru commands", () => {
-  it("keeps socket clients off the database, and service install local", () => {
+  it("keeps backup, restore, and service on the host, and other commands on the socket", () => {
     expect(COMMANDS.serve).toBe("daemon");
     expect(COMMANDS.service).toBe("local");
+    expect(COMMANDS.backup).toBe("local");
+    expect(COMMANDS.restore).toBe("local");
     for (const [name, kind] of Object.entries(COMMANDS)) {
       if (name === "serve") expect(kind).toBe("daemon");
-      else if (name === "service") expect(kind).toBe("local");
+      else if (name === "service" || name === "backup" || name === "restore") expect(kind).toBe("local");
       else expect(kind).toBe("client");
     }
   });
@@ -169,6 +171,12 @@ describe("maru commands", () => {
     expect(() => parseArgs(["unlock", "secret"])).toThrow(/not from an argument/);
     expect(() => parseArgs(["service"])).toThrow(/maru service install/);
     expect(() => parseArgs(["service", "install", "--now"])).toThrow(/no arguments/);
+    expect(parseArgs(["backup", "snap.tar"])).toEqual({ command: "backup", file: "snap.tar" });
+    expect(parseArgs(["restore", "snap.tar"])).toEqual({ command: "restore", file: "snap.tar" });
+    expect(() => parseArgs(["backup"])).toThrow(/usage: maru backup <file>/);
+    expect(() => parseArgs(["backup", "snap.tar", "extra"])).toThrow(/usage: maru backup <file>/);
+    expect(() => parseArgs(["restore"])).toThrow(/usage: maru restore <file>/);
+    expect(() => parseArgs(["restore", "snap.tar", "extra"])).toThrow(/usage: maru restore <file>/);
   });
 
   it("prints usage for help and unknown commands", async () => {
@@ -179,6 +187,8 @@ describe("maru commands", () => {
     expect(help.stdout).toContain("usage: maru");
     expect(help.stdout).toContain("unlock");
     expect(help.stdout).toContain("service install");
+    expect(help.stdout).toContain("backup <file>");
+    expect(help.stdout).toContain("restore <file>");
     expect(help.stdout).toContain("account ls");
     expect(help.stdout).toContain("connector ls");
     expect(help.stdout).toContain("plugin search");
@@ -189,6 +199,8 @@ describe("maru commands", () => {
     const unknown = await run(["nope"], { env, home });
     expect(unknown.exitCode).toBe(2);
     expect(unknown.stderr).toMatch(/unknown command/);
+    expect((await run(["backup"], { env, home })).exitCode).toBe(2);
+    expect((await run(["restore", "snap.tar", "extra"], { env, home })).exitCode).toBe(2);
 
     const refused = await run(["serve", "--host", "192.0.2.10"], {
       env,
@@ -206,7 +218,7 @@ describe("maru commands", () => {
       signal: AbortSignal.abort(),
     });
     expect(join.exitCode).toBe(1);
-    expect(join.stderr).toMatch(/not available yet/);
+    expect(join.stderr).toMatch(/primary's URL/);
   });
 
   it("signs in with stdin, lists no secret, and refuses a connect card", async () => {

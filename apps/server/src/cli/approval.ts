@@ -2,10 +2,14 @@ import { randomUUID } from "node:crypto";
 import { UsageError } from "../daemon/errors.js";
 import { callMethod } from "./client.js";
 
-export type ApprovalArgs = { readonly action: "ls" } | { readonly action: "resolve"; readonly id: string; readonly decision: "allow-once" | "deny" };
+const DECISIONS = ["allow-once", "deny", "send", "discard"] as const;
+
+type Decision = (typeof DECISIONS)[number];
+
+export type ApprovalArgs = { readonly action: "ls" } | { readonly action: "resolve"; readonly id: string; readonly decision: Decision };
 
 export const APPROVAL_USAGE = `  approval ls                          list approvals
-  approval resolve <id> allow-once|deny
+  approval resolve <id> allow-once|deny|send|discard
                                        answer one approval
 `;
 
@@ -17,11 +21,8 @@ export function parseApprovalArgs(argv: readonly string[]): ApprovalArgs {
   }
   if (action !== "resolve") throw new UsageError("usage: maru approval ls | resolve");
   const [id, decision, ...extra] = rest;
-  if (id === undefined || id.startsWith("-") || extra.length > 0) {
-    throw new UsageError("usage: maru approval resolve <id> allow-once|deny");
-  }
-  if (decision !== "allow-once" && decision !== "deny") {
-    throw new UsageError("usage: maru approval resolve <id> allow-once|deny");
+  if (id === undefined || id.startsWith("-") || extra.length > 0 || !isDecision(decision)) {
+    throw new UsageError("usage: maru approval resolve <id> allow-once|deny|send|discard");
   }
   return { action, id, decision };
 }
@@ -40,4 +41,8 @@ export async function runApproval(args: ApprovalArgs, socketPath: string, env?: 
     env,
   );
   return `${approval.id}  ${approval.state}\n`;
+}
+
+function isDecision(value: string | undefined): value is Decision {
+  return DECISIONS.some((decision) => decision === value);
 }
