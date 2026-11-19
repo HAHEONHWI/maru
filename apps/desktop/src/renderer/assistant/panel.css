@@ -501,9 +501,14 @@ html:lang(ko)
 
 /* Flex wrap + centred packing: full rows still fill the track width; a short
    last row (including a lone pinned bot) sits in the middle. DOM order keeps
-   Tab / arrow order left-to-right, top-to-bottom. */
+   Tab / arrow order left-to-right, top-to-bottom.
+   The flex item is the menu wrapper (.agent-grid-cell), not the button.
+   The column width has to live on that wrapper or the name stretches the track. */
 .agent-grid {
   --agent-grid-cols: 3;
+  --agent-grid-track: calc(
+    (100% - (var(--space-1) * (var(--agent-grid-cols) - 1))) / var(--agent-grid-cols)
+  );
   display: flex;
   flex-wrap: wrap;
   justify-content: center;
@@ -511,12 +516,21 @@ html:lang(ko)
   gap: var(--space-1);
 }
 
-.agent-grid > .agent-tile {
+.agent-grid > .agent-grid-cell {
+  display: block;
   box-sizing: border-box;
-  flex: 0 0 calc((100% - (var(--space-1) * (var(--agent-grid-cols) - 1))) / var(--agent-grid-cols));
-  max-width: calc(
-    (100% - (var(--space-1) * (var(--agent-grid-cols) - 1))) / var(--agent-grid-cols)
-  );
+  flex-grow: 0;
+  flex-shrink: 0;
+  flex-basis: var(--agent-grid-track);
+  width: var(--agent-grid-track);
+  max-width: var(--agent-grid-track);
+  min-width: 0;
+}
+
+.agent-grid > .agent-grid-cell > .agent-tile {
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 100%;
   min-width: 0;
 }
 
@@ -562,24 +576,32 @@ html:lang(ko)
 
 .agent-tile-name {
   display: -webkit-box;
+  width: 100%;
   max-width: 100%;
+  min-width: 0;
   overflow: hidden;
+  overflow-wrap: anywhere;
   color: var(--text-muted);
   font-size: var(--text-sm);
   line-height: var(--leading-tight);
   text-align: center;
+  text-overflow: ellipsis;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
 }
 
 .agent-tile-title {
   display: -webkit-box;
+  width: 100%;
   max-width: 100%;
+  min-width: 0;
   overflow: hidden;
+  overflow-wrap: anywhere;
   color: var(--text-weak);
   font-size: var(--text-2xs);
   line-height: var(--leading-tight);
   text-align: center;
+  text-overflow: ellipsis;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 1;
 }
