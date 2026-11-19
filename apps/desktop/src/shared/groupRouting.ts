@@ -110,7 +110,19 @@ export function routeGroupPost(
 }
 
 const DIRECT_MARKER_RE = /^\[Maru group direct: group-(\S+) post=(\S+)\]$/
+const GROUP_MARKER_RE = /^\[Maru group: .+\]$/
 const USER_MESSAGE_LINE = 'User message:'
+
+function firstLine(text: string): string {
+  const newline = text.indexOf('\n')
+  return (newline < 0 ? text : text.slice(0, newline)).trim()
+}
+
+function textAfterUserMessageLine(text: string): string {
+  const lines = text.split('\n')
+  const body = lines.indexOf(USER_MESSAGE_LINE)
+  return body < 0 ? '' : lines.slice(body + 1).join('\n')
+}
 
 /**
  * The text Maru sends to an addressed bot's main session. The first line is a
@@ -137,14 +149,17 @@ export function withDirectGroupPreamble(
 export function readDirectGroupMarker(
   text: string,
 ): { slug: string; postId: string; userText: string } | null {
-  const newline = text.indexOf('\n')
-  const first = (newline < 0 ? text : text.slice(0, newline)).trim()
-  const match = DIRECT_MARKER_RE.exec(first)
+  const match = DIRECT_MARKER_RE.exec(firstLine(text))
   if (!match?.[1] || !match[2]) return null
-  const lines = text.split('\n')
-  const body = lines.indexOf(USER_MESSAGE_LINE)
-  const userText = body < 0 ? '' : lines.slice(body + 1).join('\n')
-  return { slug: match[1], postId: match[2], userText }
+  return { slug: match[1], postId: match[2], userText: textAfterUserMessageLine(text) }
+}
+
+/** The words the user typed in a group or direct-group post. Other text is unchanged. */
+export function stripGroupPostPreamble(text: string): string {
+  const direct = readDirectGroupMarker(text)
+  if (direct) return direct.userText
+  if (!GROUP_MARKER_RE.test(firstLine(text))) return text
+  return textAfterUserMessageLine(text)
 }
 
 /** One row of the group thread, oldest first. */
