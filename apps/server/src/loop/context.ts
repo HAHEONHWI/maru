@@ -38,7 +38,7 @@ export const MARU_COMMANDS_TEXT = [
   "",
   "maru send [--file <path>] [--progress | --quiet] <text> posts in this conversation.",
   "maru react <message> <emoji> adds or removes a reaction.",
-  "maru bot message <bot> <text> messages another bot.",
+  "maru bot message <bot> <text> messages another bot. The answer comes back on its own, and one conversation holds at most 5 exchanges.",
   "maru bot ls, maru bot add, maru bot set, and maru bot rm manage bots.",
   "maru worker start, update, finish, inbox, ls, steer, stop, rerun, and dismiss manage workers.",
   "maru routine ls, add, edit, rm, and run manage routines.",

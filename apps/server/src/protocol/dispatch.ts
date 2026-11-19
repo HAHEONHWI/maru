@@ -2,6 +2,7 @@ import type { DatabaseSync } from "node:sqlite";
 import type { MethodName, Params, RequestFrame, ResponseFrame, Result } from "@chaeyn/maru-protocol";
 import { addAccount, listAccounts, removeAccount, testAccount } from "../accounts/accounts.js";
 import { createBot, deleteBot, deletedWithKey, listBots, readBot, updateBot, updateConversationSettings } from "../bots/bots.js";
+import { deliverBotMessage } from "../bots/message.js";
 import { createRoutine, deleteRoutine, listRoutinesFor, updateRoutine } from "../routines/routines.js";
 import { runRoutine } from "../routines/scheduler.js";
 import {
@@ -107,6 +108,14 @@ const HANDLERS: { readonly [M in MethodName]?: Handler<M> } = {
     deleteBot(db, params.id, now().toISOString(), params.key);
     return {};
   },
+  "bot.message": (services, caller, params) =>
+    deliverBotMessage(services, {
+      caller,
+      bot: params.bot,
+      text: params.text,
+      key: params.key,
+      ...(params.from === undefined ? {} : { from: params.from }),
+    }),
   "bot.files.list": async ({ db, dataDir }, _caller, params) => {
     requireBot(db, params.bot);
     return { files: await listBotFiles(dataDir, params.bot, params.dir) };

@@ -103,6 +103,10 @@ export const METHODS = {
     params: object({ id, key }),
     result: empty,
   },
+  "bot.message": {
+    params: object({ bot: id, text, key }, { from: id }),
+    result: object({ message: id, turn: nullable(id) }),
+  },
   "bot.files.list": {
     params: object({ bot: id }, { dir: filePath }),
     result: object({ files: array(botFile) }),
