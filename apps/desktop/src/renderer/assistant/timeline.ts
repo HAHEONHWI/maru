@@ -1,4 +1,5 @@
 import {
+  isOwnerUserTurn,
   isSilentAssistantText,
   type Message,
   type Run,
@@ -7,6 +8,7 @@ import {
   type RunStep,
   type Subagent,
 } from '../../shared/assistant'
+import { parseBotId } from '../../shared/runs'
 import {
   stripGroupPreamble,
   stripInterSessionHeader,
@@ -602,7 +604,14 @@ export function buildTimeline(input: {
     } else if (message.role === 'system') {
       items.push({ kind: 'system-line', key: message.id, message })
     } else {
-      items.push({ kind: 'bubble', key: message.id, message, delivery })
+      const presented = withAgentSpeaker(message)
+      items.push({
+        kind: 'bubble',
+        key: message.id,
+        message: presented.message,
+        delivery,
+        ...(presented.speakerAgentId ? { speakerAgentId: presented.speakerAgentId } : {}),
+      })
     }
     previous = message
   }
@@ -704,7 +713,33 @@ function groupVisible(entry: TimelineEntry, group: GroupThread): GroupVisible | 
       speakerAgentId: entry.speakerAgentId ?? group.coordinatorId,
     }
   }
+  if (message.role === 'user') {
+    const presented = withAgentSpeaker(message)
+    if (presented.speakerAgentId) {
+      return {
+        kind: 'bubble',
+        message: presented.message,
+        delivery,
+        speakerAgentId: presented.speakerAgentId,
+      }
+    }
+    if (!isOwnerUserTurn(message)) return { kind: 'bubble', message, delivery }
+    return { kind: 'bubble', message: cleanOwnerMessage(message), delivery }
+  }
   return { kind: 'bubble', message: cleanOwnerMessage(message), delivery }
+}
+
+function withAgentSpeaker(message: Message): { message: Message; speakerAgentId?: string } {
+  const speakerAgentId = agentSpeakerId(message)
+  if (!speakerAgentId) return { message }
+  return { message: { ...message, role: 'assistant' }, speakerAgentId }
+}
+
+function agentSpeakerId(message: Message): string | null {
+  if (message.role !== 'user' || isOwnerUserTurn(message) || message.senderKind === 'human') {
+    return null
+  }
+  return parseBotId(message.senderId)
 }
 
 function agentIdFromSessionKey(sessionKey: string): string | null {
@@ -769,7 +804,7 @@ export function buildGroupTimeline(input: {
     const { message } = entry
     const isOwnerPost =
       (entry.source === 'direct' && entry.speakerAgentId === null) ||
-      (entry.source !== 'direct' && message.role === 'user' && !readSystemEvent(message))
+      (entry.source !== 'direct' && isOwnerUserTurn(message) && !readSystemEvent(message))
     if (isOwnerPost) {
       newestUser = { timestamp: message.timestamp, index: row.index }
     }

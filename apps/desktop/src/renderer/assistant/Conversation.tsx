@@ -9,7 +9,12 @@ import {
   type DragEvent,
 } from 'react'
 import { resolveAgentAppearance } from '../../shared/agent-appearance'
-import { type Agent, type ConnectionState, type Message } from '../../shared/assistant'
+import {
+  userBubbleName,
+  type Agent,
+  type ConnectionState,
+  type Message,
+} from '../../shared/assistant'
 import { stripGroupPreamble, type GroupMemberName } from '../../shared/groupRouting'
 import type { SessionSettings } from '../../shared/session-settings'
 import { agentAppearanceStore, useResolvedAppearance } from './agentAppearance'
@@ -333,7 +338,7 @@ export function Conversation({ onOpenConnection }: { onOpenConnection(): void })
   const actions = useMemo<MessageActions | null>(() => {
     if (!openKey) return null
     const senderName = (message: Message) =>
-      message.role === 'user' ? 'You' : agentName || 'Assistant'
+      message.role === 'user' ? userBubbleName(message) : agentName || 'Assistant'
     const startEdit = (message: Message) => {
       store.dispatch({ type: 'compose', intent: { kind: 'edit', sessionKey: openKey, message } })
     }

@@ -9,6 +9,7 @@ import type {
   GroupPost,
   Message,
   MessageProvenance,
+  SenderKind,
   OutgoingFile,
   ReactInput,
   ReactionSummary,
@@ -594,6 +595,10 @@ function parseMessages(
   const provenance = readProvenance(raw.provenance)
   const display = raw.display === false ? false : undefined
   const delivery = readReplyDelivery(raw)
+  const senderIsOwner = typeof meta.senderIsOwner === 'boolean' ? meta.senderIsOwner : undefined
+  const senderId = str(meta.senderId) ?? undefined
+  const senderName = str(meta.senderName) ?? undefined
+  const senderKind = readSenderKind(meta.senderIdentity)
   return [
     {
       id,
@@ -607,6 +612,10 @@ function parseMessages(
       ...(provenance ? { provenance } : {}),
       ...(display === false ? { display } : {}),
       ...(delivery ? { delivery } : {}),
+      ...(senderIsOwner !== undefined ? { senderIsOwner } : {}),
+      ...(senderId ? { senderId } : {}),
+      ...(senderName ? { senderName } : {}),
+      ...(senderKind ? { senderKind } : {}),
     },
     ...tools,
   ]
@@ -627,6 +636,17 @@ function readModelRef(raw: Raw): string | null {
   if (!model) return null
   const provider = str(raw.provider)
   return provider && !model.startsWith(`${provider}/`) ? `${provider}/${model}` : model
+}
+
+function isSenderKind(value: unknown): value is SenderKind {
+  return value === 'bot' || value === 'human' || value === 'unknown'
+}
+
+function readSenderKind(identity: unknown): SenderKind | undefined {
+  if (!isRecord(identity)) return undefined
+  const type = identity.type
+  if (type !== 'profile' && type !== 'remote' && type !== 'observation') return undefined
+  return isSenderKind(identity.senderKind) ? identity.senderKind : undefined
 }
 
 /** Reads `replyToId` and `replyToPreview` that the Gateway stores on a user message it got with `replyToId`. */

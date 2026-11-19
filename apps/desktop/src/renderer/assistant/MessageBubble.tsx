@@ -8,7 +8,7 @@ import {
   type KeyboardEvent,
   type ReactElement,
 } from 'react'
-import type { Message } from '../../shared/assistant'
+import { isOwnerUserTurn, userBubbleName, type Message } from '../../shared/assistant'
 import { useResolvedAppearance } from './agentAppearance'
 import { isPreviewable } from './attachmentModel'
 import { AttachmentList } from './Attachments'
@@ -199,10 +199,11 @@ export const Bubble = memo(function Bubble({
     speakerAgentId ?? '',
     speakerAgent?.name ?? speakerAgentId ?? '',
   )
+  const namedForeign = role === 'user' && !isOwnerUserTurn(message)
   const sender =
     speakerAgentId && role === 'assistant'
-      ? speakerAppearance.displayName || speakerAgentId
-      : (actions?.senderName(message) ?? (role === 'user' ? 'You' : 'Assistant'))
+      ? message.senderName?.trim() || speakerAppearance.displayName || speakerAgentId
+      : (actions?.senderName(message) ?? (role === 'user' ? userBubbleName(message) : 'Assistant'))
   const views = actions?.reactions[message.id] ?? []
   const copyMarkdown = () => copy(message.text, 'as Markdown')
   const copyPlain = () =>
@@ -378,9 +379,15 @@ export const Bubble = memo(function Bubble({
       }}
       onKeyDown={onKeyDown}
     >
-      {speakerAgentId && role === 'assistant' && (
+      {((speakerAgentId && role === 'assistant') || namedForeign) && (
         <div className="message-speaker">
-          <AgentAvatar id={speakerAgentId} name={speakerAgent?.name ?? speakerAgentId} size="xs" />
+          {speakerAgentId && role === 'assistant' && (
+            <AgentAvatar
+              id={speakerAgentId}
+              name={speakerAgent?.name ?? speakerAgentId}
+              size="xs"
+            />
+          )}
           <span className="message-speaker-name">{sender}</span>
         </div>
       )}

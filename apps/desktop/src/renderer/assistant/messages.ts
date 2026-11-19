@@ -1,5 +1,11 @@
-import { isGatewayMessageId, type Message, type ReplyRef } from '../../shared/assistant'
+import {
+  isGatewayMessageId,
+  isOwnerUserTurn,
+  type Message,
+  type ReplyRef,
+} from '../../shared/assistant'
 import { isSchedulerUserTurn } from './briefingFeed'
+import { readSystemEvent } from './sysEvents'
 
 /** Quick reactions offered on every message. */
 export const REACTIONS = [
@@ -104,11 +110,13 @@ export function replyRef(message: Message, sender: string): ReplyRef {
  */
 export type MessageTargets = { editable: string | null; regenerable: string | null }
 
+function isOwnerPrompt(message: Message): boolean {
+  return isOwnerUserTurn(message) && !isSchedulerUserTurn(message) && !readSystemEvent(message)
+}
+
 export function messageTargets(messages: Message[], running: boolean): MessageTargets {
   if (running) return { editable: null, regenerable: null }
-  const lastUser = messages.findLastIndex(
-    (message) => message.role === 'user' && !isSchedulerUserTurn(message),
-  )
+  const lastUser = messages.findLastIndex(isOwnerPrompt)
   const user = messages[lastUser]
   if (!user || !isGatewayMessageId(user.id)) return { editable: null, regenerable: null }
   const reply = messages
@@ -120,20 +128,16 @@ export function messageTargets(messages: Message[], running: boolean): MessageTa
 /** The user message an assistant reply answers, used by Regenerate. */
 export function promptFor(messages: Message[], replyId: string): Message | null {
   const index = messages.findIndex((message) => message.id === replyId)
-  return (
-    messages
-      .slice(0, Math.max(index, 0))
-      .findLast((message) => message.role === 'user' && !isSchedulerUserTurn(message)) ?? null
-  )
+  return messages.slice(0, Math.max(index, 0)).findLast(isOwnerPrompt) ?? null
 }
 
 /**
- * The prompt that opened the newest turn, which a failed turn's Retry sends again. Null when
- * a scheduler opened it, since that prompt is not the user's to resend.
+ * The prompt that opened the newest turn, which a failed turn's Retry sends again.
+ * Null when that row is not the owner's to resend.
  */
 export function lastPrompt(messages: Message[]): Message | null {
   const opener = messages.findLast((message) => message.role === 'user')
-  return opener && !isSchedulerUserTurn(opener) ? opener : null
+  return opener && isOwnerPrompt(opener) ? opener : null
 }
 
 /** Removes `messageId` and everything after it, as `sessions.rewind` does on the Gateway. */

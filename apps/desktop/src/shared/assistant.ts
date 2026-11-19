@@ -201,6 +201,8 @@ export type ToolCall = { tool: string; title: string; input: string | null; outp
 /** The message a user message replies to, as the Gateway stored it (`replyToId` and its preview). */
 export type ReplyRef = { id: string; text: string; sender: string | null }
 
+export type SenderKind = 'bot' | 'human' | 'unknown'
+
 /**
  * OpenClaw input provenance on a transcript user message. Scheduler and heartbeat
  * turns use `kind: "internal_system"` with a cron/heartbeat `sourceTool`. Routed
@@ -242,6 +244,14 @@ export type Message = {
   failure?: RunFailure
   /** Optional group origin metadata when a turn in `main` came from a group chat. */
   fromGroup?: string | { id?: string; name?: string }
+  /**
+   * Gateway `__openclaw.senderIsOwner`. Absent on older transcripts, which stay
+   * owner bubbles. `false` is someone else.
+   */
+  senderIsOwner?: boolean
+  senderId?: string
+  senderName?: string
+  senderKind?: SenderKind
   /** Explicit group display name when carried on a message from a group chat. */
   groupName?: string
 }
@@ -261,6 +271,31 @@ const SYNTHETIC_ID = /^(?:local-\d+|(?:user|assistant|system|tool):\d+)$|:tool:/
  */
 export function isGatewayMessageId(id: string): boolean {
   return !SYNTHETIC_ID.test(id)
+}
+
+/**
+ * True when this user turn is the owner's. Missing sender facts stay the owner,
+ * so older transcripts do not change. `senderIsOwner: false` or a bot sender is not.
+ */
+export function isOwnerUserTurn(
+  message: Pick<Message, 'role' | 'senderIsOwner' | 'senderKind'>,
+): boolean {
+  if (message.role !== 'user') return false
+  if (message.senderIsOwner === false) return false
+  if (message.senderIsOwner !== true && message.senderKind === 'bot') return false
+  return true
+}
+
+/** Name on a user bubble. A turn that is not the owner's never says You. */
+export function userBubbleName(
+  message: Pick<Message, 'role' | 'senderIsOwner' | 'senderKind' | 'senderId' | 'senderName'>,
+): string {
+  if (isOwnerUserTurn(message)) return 'You'
+  const name = message.senderName?.trim()
+  if (name) return name
+  const id = message.senderId?.trim()
+  if (id) return id
+  return message.senderKind === 'bot' ? 'Bot' : 'Sender'
 }
 
 /** OpenClaw silent / skip tokens that must not appear as chat bubbles. */
