@@ -45,6 +45,8 @@ export function testBot(id: string, name = `Bot ${id}`): { bot: Bot; conversatio
       lastSeq: 0,
       readSeq: 0,
       unread: 0,
+      lastAt: null,
+      preview: null,
     },
   }
 }
@@ -164,8 +166,11 @@ export class FakeMaruServer {
     this.#addBot(testBot(id, name).bot)
   }
 
-  #addBot(bot: Bot): void {
-    const { conversation } = testBot(bot.id)
+  #addBot(bot: Bot, conversationId?: string): void {
+    const conversation = {
+      ...testBot(bot.id).conversation,
+      ...(conversationId ? { id: conversationId } : {}),
+    }
     this.#bots.set(bot.id, bot)
     this.#conversations.set(conversation.id, conversation)
     this.#store({ event: 'bot', seq: 0, data: { change: 'upsert', bot } })
@@ -173,9 +178,12 @@ export class FakeMaruServer {
   }
 
   deleteBot(id: string): void {
-    this.#messages.delete(`${id}-main`)
+    for (const conversation of [...this.#conversations.values()]) {
+      if (conversation.bot !== id) continue
+      this.#messages.delete(conversation.id)
+      this.#conversations.delete(conversation.id)
+    }
     this.#bots.delete(id)
-    this.#conversations.delete(`${id}-main`)
     this.#store({ event: 'bot', seq: 0, data: { change: 'delete', id } })
   }
 
@@ -206,6 +214,13 @@ export class FakeMaruServer {
     rows.push(stored)
     this.#messages.set(row.conversation, rows)
     this.#store({ event: 'message', seq: 0, data: stored })
+    const conversation = this.#conversations.get(row.conversation)
+    if (conversation && stored.kind !== 'step') {
+      const preview = stored.text.split('\n')[0]?.slice(0, 200) ?? ''
+      const next = { ...conversation, lastAt: stored.createdAt, preview }
+      this.#conversations.set(next.id, next)
+      this.#store({ event: 'conversation', seq: 0, data: next })
+    }
     return stored
   }
 
@@ -228,9 +243,22 @@ export class FakeMaruServer {
   }
 
   /** A user message and its turn, `queued` behind a running one, as `conversation.send` stores them. */
-  userMessage(conversation: string, id: string, text: string): Turn {
+  userMessage(
+    conversation: string,
+    id: string,
+    text: string,
+    options: { replyTo?: string; interrupt?: true } = {},
+  ): Turn {
+    const sent = this.#turns.get(`turn-${id}`)
+    if (sent) return sent
+    const running = [...this.#turns.values()].find(
+      (turn) => turn.conversation === conversation && turn.state === 'running',
+    )
+    if (running && options.interrupt && running.trigger !== 'routine') {
+      this.endTurn(running.id, 'interrupted', false)
+    }
     const busy = [...this.#turns.values()].some(
-      (turn) => turn.conversation === conversation && !TERMINAL.has(turn.state),
+      (turn) => turn.conversation === conversation && turn.state === 'running',
     )
     const turn: Turn = {
       id: `turn-${id}`,
@@ -244,7 +272,15 @@ export class FakeMaruServer {
       endedAt: null,
     }
     this.#turns.set(turn.id, turn)
-    this.addRow({ kind: 'user', id, conversation, turn: turn.id, text, attachments: [] })
+    this.addRow({
+      kind: 'user',
+      id,
+      conversation,
+      turn: turn.id,
+      text,
+      attachments: [],
+      ...(options.replyTo ? { replyTo: options.replyTo } : {}),
+    })
     this.#store({ event: 'turn', seq: 0, data: turn })
     return turn
   }
@@ -302,12 +338,16 @@ export class FakeMaruServer {
   }
 
   /** End a turn; every end but `done` writes an event row. The next queued turn starts. */
-  endTurn(turnId: string, state: 'done' | 'error' | 'stopped' | 'interrupted'): void {
+  endTurn(turnId: string, state: 'done' | 'error' | 'stopped' | 'interrupted', claim = true): void {
     const turn = this.turn(turnId)
     if (state !== 'done') {
-      const text = { error: 'The model failed.', stopped: 'Stopped.', interrupted: 'Interrupted.' }[
-        state
-      ]
+      const text = {
+        error: 'The model failed.',
+        stopped: 'Stopped.',
+        interrupted: claim
+          ? 'Interrupted. Retry to run this turn again.'
+          : 'Interrupted by a new message.',
+      }[state]
       this.addRow({
         kind: 'event',
         id: `end-${turnId}`,
@@ -318,6 +358,7 @@ export class FakeMaruServer {
       })
     }
     this.#setTurn({ ...turn, state, partial: null, endedAt: this.#at() })
+    if (!claim) return
     const next = [...this.#turns.values()].find(
       (candidate) => candidate.conversation === turn.conversation && candidate.state === 'queued',
     )
@@ -350,11 +391,14 @@ export class FakeMaruServer {
           result: { bots: this.bots(), conversations: [...this.#conversations.values()] },
         }
       case 'bot.create': {
-        const { id, name, appearance } = request.params
+        const { id, name, appearance, conversation } = request.params
         const existing = this.#bots.get(id)
         if (existing) return { ok: true, result: existing }
+        if (conversation && this.#conversations.has(conversation)) {
+          return fail('conflict', 'that conversation id is taken')
+        }
         const bot = { ...testBot(id, name).bot, ...(appearance ? { appearance } : {}) }
-        this.#addBot(bot)
+        this.#addBot(bot, conversation)
         return { ok: true, result: bot }
       }
       case 'bot.delete':
@@ -367,8 +411,15 @@ export class FakeMaruServer {
         return { ok: true, result: this.#read(conversation, before, limit) }
       }
       case 'conversation.send': {
-        const { conversation, id, text } = request.params
-        const turn = this.userMessage(conversation, id, text)
+        const { conversation, id, text, replyTo, interrupt } = request.params
+        if (!this.#conversations.has(conversation)) return fail('not_found', 'no conversation')
+        if (replyTo && !this.messages(conversation).some((row) => row.id === replyTo)) {
+          return fail('not_found', 'no such message to reply to')
+        }
+        const turn = this.userMessage(conversation, id, text, {
+          ...(replyTo ? { replyTo } : {}),
+          ...(interrupt ? { interrupt } : {}),
+        })
         return { ok: true, result: { message: id, turn: turn.id } }
       }
       case 'conversation.stop':

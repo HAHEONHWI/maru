@@ -480,11 +480,6 @@ function agentIdFromKey(sessionKey: string): string | null {
   return /^agent:([^:]+):/.exec(sessionKey)?.[1] ?? null
 }
 
-/** The source switch: a bot on the Maru Server rather than the Gateway. */
-function isServerBot(state: AssistantState, agentId: string | null): boolean {
-  return state.index.agents.some((agent) => agent.id === agentId && agent.backend === 'maru-server')
-}
-
 function groupView(
   state: AssistantState,
   groupId: string,
@@ -1613,10 +1608,8 @@ export function createAssistantStore(
       const startsChat = !target && !known && view.kind === 'agent'
       const { replyTo, replaceId } = options
       // The Gateway hands the agent the quoted text for a linked reply. A message it cannot
-      // look up, or any message of a Maru Server bot, gets the quote inline instead.
-      const serverBot = isServerBot(state, agentIdFromKey(sessionKey))
-      const linked =
-        replyTo && !serverBot && isGatewayMessageId(replyTo.id) ? replyTo.id : undefined
+      // look up gets the quote inline instead.
+      const linked = replyTo && isGatewayMessageId(replyTo.id) ? replyTo.id : undefined
       const outgoing = replyTo && !linked ? `${quoteMarkdown(replyTo)}${text}` : text
       // Optimistic UI shows the user's words; the Gateway gets the group preamble.
       // Main sends a post that names members to those bots instead (spec 0018).

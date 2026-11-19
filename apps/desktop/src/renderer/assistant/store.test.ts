@@ -1104,20 +1104,23 @@ describe('createAssistantStore', () => {
       expect(createAgent).toHaveBeenCalledWith({ name: 'Scout' })
     })
 
-    it('quotes a reply inline for a server bot, since the server takes no reply link', async () => {
+    it('sends a reply to a server bot as a link to its message', async () => {
       const h = serverStore(vi.fn(async () => ({ ok: true as const, agentId: 'unused' })))
       h.push({
         type: 'index',
         index: { ...serverIndex, agents: [...serverIndex.agents, serverBot('scout')] },
       })
       h.store.dispatch({ type: 'select-agent', agentId: 'scout' })
-      await h.store.send('Yes', [], undefined, {
-        replyTo: { id: '6f1c2c3e-0000-4000-8000-000000000001', text: 'Ship it?', sender: 'Scout' },
-      })
+      const replyTo = {
+        id: '6f1c2c3e-0000-4000-8000-000000000001',
+        text: 'Ship it?',
+        sender: 'Scout',
+      }
+      await h.store.send('Yes', [], undefined, { replyTo })
       const sent = (h.api.send.mock.calls as unknown as [SendInput][])[0]?.[0]
-      expect(sent?.replyToId).toBeUndefined()
-      expect(sent?.text).toContain('Ship it?')
-      expect(sent?.text).toMatch(/Yes$/)
+      expect(sent).toMatchObject({ text: 'Yes', replyToId: replyTo.id })
+      const outbox = h.store.getState().outbox['agent:scout:main'] ?? []
+      expect(outbox[0]?.message).toMatchObject({ text: 'Yes', replyTo })
     })
   })
 })

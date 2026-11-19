@@ -114,6 +114,21 @@ describe('roster merge with a Maru Server', () => {
     )
   })
 
+  it('orders and previews a server chat by its last row, live from conversation events', async () => {
+    const { server, service } = await pairedService()
+    server.createBot('helper', 'Helper')
+    await service.pair({ url: server.url, code: server.issueCode() })
+    await until(() => service.roster().bots.length === 1)
+    const chat = () => mergeRoster(gatewayIndex, service.roster()).index.sessions.at(-1)
+    expect(chat()).toMatchObject({ preview: '', updatedAt: Date.parse('2026-01-02T03:04:05.000Z') })
+
+    server.userMessage('helper-main', 'q', 'Plan the week\nwith details')
+    await until(() => chat()?.preview === 'Plan the week')
+    const lastAt = service.roster().conversations[0]?.lastAt ?? ''
+    expect(chat()?.updatedAt).toBe(Date.parse(lastAt))
+    expect(chat()?.updatedAt).toBeGreaterThan(Date.parse('2026-01-02T03:04:05.000Z'))
+  })
+
   it('updates the roster as server bots change and empties it on remove', async () => {
     const { server, service } = await pairedService()
     const rosters: string[][] = []

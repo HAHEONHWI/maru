@@ -34,8 +34,8 @@ export function serverSessions({ bots, conversations }: ServerRoster): Session[]
         key: mainSessionKey(bot.id),
         agentId: bot.id,
         title: bot.name,
-        preview: '',
-        updatedAt: Date.parse(bot.createdAt),
+        preview: conversation.preview ?? '',
+        updatedAt: Date.parse(conversation.lastAt ?? bot.createdAt),
         // Unread, the NEW divider, and running state for server bots come with task 1.14d.
         unread: false,
         unreadCount: 0,

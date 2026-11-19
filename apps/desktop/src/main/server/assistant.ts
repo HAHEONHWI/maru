@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import type {
+  Attachment,
   EventFrame,
   Message as ServerMessage,
   MethodName,
@@ -13,6 +14,7 @@ import {
   type CreateAgentResult,
   type DeleteAgentResult,
   type Message,
+  type ReplyRef,
   type Run,
   type RunState,
   type RunStep,
@@ -93,22 +95,27 @@ function stepStatus(status: 'running' | 'done' | 'failed' | 'denied'): RunStep['
 }
 
 /** A server row as the thread draws it, or null for a row an edit replaced. */
-export function toMessage(row: ServerMessage): Message | null {
+export function toMessage(
+  row: ServerMessage,
+  quote: (id: string) => ReplyRef = (id) => ({ id, text: '', sender: null }),
+): Message | null {
   if (row.replaced) return null
   const base = { id: row.id, timestamp: time(row.createdAt), error: false, tool: null }
   switch (row.kind) {
     case 'user':
+      return {
+        ...base,
+        role: 'user',
+        text: row.text,
+        attachments: row.attachments.map(toAttachment),
+        ...(row.replyTo ? { replyTo: quote(row.replyTo) } : {}),
+      }
     case 'assistant':
       return {
         ...base,
         role: row.kind,
         text: row.text,
-        attachments: row.attachments.map((file) => ({
-          name: file.name,
-          mimeType: file.type,
-          size: file.size,
-          ref: `media://${file.media}`,
-        })),
+        attachments: row.attachments.map(toAttachment),
       }
     case 'step':
       return {
@@ -124,6 +131,10 @@ export function toMessage(row: ServerMessage): Message | null {
     case 'card':
       return { ...base, role: 'assistant', text: row.text, attachments: [] }
   }
+}
+
+function toAttachment(file: Attachment) {
+  return { name: file.name, mimeType: file.type, size: file.size, ref: `media://${file.media}` }
 }
 
 function toStep(row: StepRow): RunStep {
@@ -240,8 +251,25 @@ export function createServerAssistant(deps: ServerAssistantDeps): ServerAssistan
     }
   }
 
+  const quoted = new Map<string, Omit<ReplyRef, 'id'>>()
+  const quote = (id: string): ReplyRef => ({
+    id,
+    ...(quoted.get(id) ?? { text: '', sender: null }),
+  })
+  const remember = (row: ServerMessage) => {
+    if (row.kind === 'user') quoted.set(row.id, { text: row.text.slice(0, 500), sender: 'You' })
+    if (row.kind === 'assistant' || row.kind === 'card') {
+      const bot = deps.roster().bots.find((candidate) => candidate.id === botOf(row.conversation))
+      quoted.set(row.id, { text: row.text.slice(0, 500), sender: bot?.name ?? null })
+    }
+  }
+  const draw = (rows: readonly ServerMessage[]): Message[] => {
+    for (const row of rows) remember(row)
+    return rows.flatMap((row) => toMessage(row, quote) ?? [])
+  }
+
   const pushRow = (row: ServerMessage) => {
-    const message = toMessage(row)
+    const [message] = draw([row])
     const bot = botOf(row.conversation)
     if (message && bot) deps.emit({ type: 'message', sessionKey: mainSessionKey(bot), message })
   }
@@ -289,7 +317,7 @@ export function createServerAssistant(deps: ServerAssistantDeps): ServerAssistan
     through.set(conversationId, Math.max(through.get(conversationId) ?? 0, page.eventSeq))
     loaded.set(conversationId, { oldest: page.messages[0]?.seq ?? null, more: page.more })
     return {
-      messages: rows.flatMap((row) => toMessage(row) ?? []),
+      messages: draw(rows),
       hasMore: page.more,
     }
   }
@@ -354,7 +382,7 @@ export function createServerAssistant(deps: ServerAssistantDeps): ServerAssistan
       if (!paging || !paging.more || paging.oldest === null) return { messages: [], hasMore: false }
       const page = await deps.call('conversation.read', { conversation: id, before: paging.oldest })
       loaded.set(id, { oldest: page.messages[0]?.seq ?? paging.oldest, more: page.more })
-      return { messages: page.messages.flatMap((row) => toMessage(row) ?? []), hasMore: page.more }
+      return { messages: draw(page.messages), hasMore: page.more }
     },
     async send(input) {
       if (input.files.length > 0) {
@@ -365,14 +393,12 @@ export function createServerAssistant(deps: ServerAssistantDeps): ServerAssistan
       }
       try {
         const { id } = require(input.sessionKey)
-        // Send now: end the running turn, then this message starts the next one.
-        if (input.queueMode === 'interrupt') {
-          await deps.call('conversation.stop', { conversation: id, key: newId() })
-        }
         const result = await deps.call('conversation.send', {
           conversation: id,
           id: newId(),
           text: input.text,
+          ...(input.replyToId ? { replyTo: input.replyToId } : {}),
+          ...(input.queueMode === 'interrupt' ? { interrupt: true as const } : {}),
         })
         return { ok: true, runId: result.turn }
       } catch (error) {

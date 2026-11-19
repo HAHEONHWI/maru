@@ -290,10 +290,11 @@ describe('Maru Server chat: send, queue, interrupt, stop', () => {
     expect(h.lastRun('turn-id-1')?.state).toBe('done')
   })
 
-  it('Send now stops the running turn, then sends', async () => {
+  it('Send now interrupts only the running turn, keeps the queue, and runs next', async () => {
     const h = await setup()
     await h.chat.send({ sessionKey: KEY, text: 'Long job', files: [] })
     await until(() => h.lastRun('turn-id-1')?.state === 'running')
+    await h.chat.send({ sessionKey: KEY, text: 'Later', files: [] })
 
     const sent = await h.chat.send({
       sessionKey: KEY,
@@ -302,14 +303,53 @@ describe('Maru Server chat: send, queue, interrupt, stop', () => {
       queueMode: 'interrupt',
     })
     expect(sent).toEqual({ ok: true, runId: 'turn-id-3' })
-    const calls = h.server.requests.flatMap((request) =>
-      request.method === 'conversation.stop' || request.method === 'conversation.send'
-        ? [request.method]
-        : [],
-    )
-    expect(calls).toEqual(['conversation.send', 'conversation.stop', 'conversation.send'])
+    expect(h.server.requests.some((request) => request.method === 'conversation.stop')).toBe(false)
+    expect(h.server.requests.at(-1)).toMatchObject({
+      method: 'conversation.send',
+      params: { id: 'id-3', text: 'Do this instead', interrupt: true },
+    })
     await until(() => h.lastRun('turn-id-3')?.state === 'running')
     expect(h.lastRun('turn-id-1')?.state).toBe('aborted')
+    expect(h.server.turn('turn-id-1').state).toBe('interrupted')
+    expect(h.server.turn('turn-id-2').state).toBe('queued')
+    expect(h.lastRun('turn-id-2')).toBeUndefined()
+    const lines = h
+      .messages()
+      .filter((row) => row.role === 'system')
+      .map((row) => row.text)
+    expect(lines).toEqual(['Interrupted by a new message.'])
+
+    h.server.reply('turn-id-3', 'Done instead')
+    await until(() => h.lastRun('turn-id-2')?.state === 'running')
+  })
+
+  it('sends a reply link and draws the quote from the user row', async () => {
+    const h = await setup()
+    h.server.userMessage(CONVERSATION, 'q', 'Ship it?')
+    h.server.reply('turn-q', 'Ready to ship.')
+    await h.chat.openSession(KEY)
+
+    const sent = await h.chat.send({
+      sessionKey: KEY,
+      text: 'Yes',
+      files: [],
+      replyToId: 'reply-turn-q',
+    })
+    expect(sent.ok).toBe(true)
+    expect(h.server.requests.at(-1)).toMatchObject({
+      method: 'conversation.send',
+      params: { text: 'Yes', replyTo: 'reply-turn-q' },
+    })
+    const quote = { id: 'reply-turn-q', text: 'Ready to ship.', sender: 'Scout' }
+    await until(() => h.messages().some((row) => row.id === 'id-1'))
+    expect(h.messages().find((row) => row.id === 'id-1')).toMatchObject({
+      text: 'Yes',
+      replyTo: quote,
+    })
+
+    const page = await h.chat.openSession(KEY)
+    expect(page.messages.find((row) => row.id === 'id-1')?.replyTo).toEqual(quote)
+    expect(page.messages.find((row) => row.id === 'q')?.replyTo).toBeUndefined()
   })
 
   it('Stop ends the turn and draws the server’s end row', async () => {
