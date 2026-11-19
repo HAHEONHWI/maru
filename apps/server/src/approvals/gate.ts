@@ -23,6 +23,7 @@ const ROUTINE_METHODS: ReadonlySet<string> = new Set([
   "routine.create",
   "routine.update",
   "routine.delete",
+  "routine.run",
 ]);
 
 const WORKER_METHODS: ReadonlySet<string> = new Set([

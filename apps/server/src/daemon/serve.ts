@@ -18,6 +18,7 @@ import { installToolRunner } from "../tools/run.js";
 import { SCHEMA_VERSION } from "../db/schema.js";
 import { PairingCodes } from "../devices/pairing.js";
 import { noteSecretsUnlocked, startModelMaintenance } from "../models/refresh.js";
+import { startScheduler } from "../routines/scheduler.js";
 import type { Services } from "../protocol/dispatch.js";
 import type { FetchLike } from "../providers/index.js";
 import { Hub } from "../protocol/hub.js";
@@ -262,6 +263,7 @@ async function openListeners(options: ServeOptions, paths: DataPaths, host: stri
     });
     options.ready?.(services);
     const maintenance = startModelMaintenance(services);
+    const stopScheduler = startScheduler(services);
     return {
       paths,
       host,
@@ -275,6 +277,7 @@ async function openListeners(options: ServeOptions, paths: DataPaths, host: stri
       state: snapshot(state),
       stopModels: () => {
         maintenance.stop();
+        stopScheduler();
       },
     };
   } catch (error) {
