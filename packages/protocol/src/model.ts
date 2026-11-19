@@ -392,3 +392,38 @@ export const connector = object({
   connections: array(connection),
 });
 export type Connector = Infer<typeof connector>;
+
+const skillName = string({
+  min: 1,
+  max: 64,
+  pattern: /^[a-z0-9-]+$/,
+  message: "must be a skill name",
+});
+
+export const pluginRecord = object({
+  id: slug,
+  version: string({ min: 1, max: 64 }),
+  title: label,
+  source: pluginSource,
+  hash: definitionHash,
+  installedAt: timestamp,
+  skills: array(skillName, { max: 64 }),
+});
+export type PluginRecord = Infer<typeof pluginRecord>;
+
+const SKIPPED_KINDS = ["hooks", "commands", "agents", "language-servers"] as const;
+
+export const pluginSkipped = object({
+  kind: oneOf(SKIPPED_KINDS),
+  path: string({ min: 1, max: 256 }),
+});
+export type PluginSkipped = Infer<typeof pluginSkipped>;
+
+export const catalogPlugin = object({
+  id: slug,
+  title: label,
+  summary: string({ min: 1, max: 500 }),
+  version: string({ min: 1, max: 64 }),
+  installed: boolean,
+});
+export type CatalogPlugin = Infer<typeof catalogPlugin>;
