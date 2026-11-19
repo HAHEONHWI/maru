@@ -64,6 +64,9 @@ describe('pinned agent-grid CSS contracts', () => {
     expect(hasDecl(name, 'text-overflow', 'ellipsis')).toBe(true)
     expect(hasDecl(name, 'width', '100%')).toBe(true)
     expect(name).toContain('-webkit-line-clamp: 2')
+    expect(name).toContain('color: var(--text)')
+    expect(name).not.toContain('color: var(--text-muted)')
+    expect(squash(panelCss)).not.toContain('.agent-tile-title')
   })
 
   it('keeps the Groups heading sentence case', () => {

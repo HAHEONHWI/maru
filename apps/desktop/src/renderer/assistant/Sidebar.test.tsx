@@ -265,17 +265,20 @@ describe('Sidebar roster', () => {
     expect(screen.getByText(/Gateway agent/)).toBeTruthy()
   })
 
-  it('wide layout shows last-message previews and tile subtitles', async () => {
+  it('wide layout shows last-message previews and no pinned status line', async () => {
     pinAgent('chief')
     await renderSidebar({ width: 272 })
     const sidebar = screen.getByRole('complementary', { name: 'Bot roster' })
     expect(sidebar.getAttribute('data-roster-layout')).toBe('wide')
     expect(screen.queryByText('Draft the weekly note.')).toBeNull()
     expect(screen.getByText('Found three sources on the topic.')).toBeTruthy()
-    expect(screen.getByText('chief title')).toBeTruthy()
+    const pinned = screen.getByRole('group', { name: 'Pinned bots' })
+    expect(pinned.querySelector('.agent-tile-title')).toBeNull()
+    expect(within(pinned).queryByText('chief title')).toBeNull()
+    expect(within(pinned).getByText('Chief').className).toContain('agent-tile-name')
   })
 
-  it('medium layout drops tile subtitles and keeps a shorter preview', async () => {
+  it('medium layout keeps a shorter preview and still omits the pinned status line', async () => {
     pinAgent('chief')
     await renderSidebar({ width: 240 })
     const sidebar = screen.getByRole('complementary', { name: 'Bot roster' })
@@ -283,7 +286,65 @@ describe('Sidebar roster', () => {
     expect(screen.queryByText('chief title')).toBeNull()
     expect(screen.getByText('Found three sources on the topic.')).toBeTruthy()
     const pinned = screen.getByRole('group', { name: 'Pinned bots' })
+    expect(pinned.querySelector('.agent-tile-title')).toBeNull()
     expect(pinned.getAttribute('style')).toContain('--agent-grid-cols: 2')
+  })
+
+  it('hides the unread badge for a muted bot in the pin and in the list', async () => {
+    await notificationSettingsStore.save({
+      ...NOTIFICATION_DEFAULTS,
+      mutedAgents: ['writing', 'study'],
+    })
+    pinAgent('writing')
+    try {
+      const counted: AssistantIndex = {
+        ...index,
+        agents: [...index.agents, agent('study', { name: 'Study' })],
+        sessions: [
+          ...index.sessions.map((row) =>
+            row.agentId === 'writing' ? { ...row, unread: true, unreadCount: 2 } : row,
+          ),
+          {
+            key: 'agent:research:notes',
+            agentId: 'research',
+            title: 'Notes',
+            preview: '',
+            updatedAt: 4,
+            unread: true,
+            unreadCount: 4,
+            readThrough: null,
+            running: false,
+            briefing: false,
+          },
+          {
+            key: 'agent:study:main',
+            agentId: 'study',
+            title: 'Main',
+            preview: 'Chapter four',
+            updatedAt: 5,
+            unread: true,
+            unreadCount: 3,
+            readThrough: null,
+            running: false,
+            briefing: false,
+          },
+        ],
+      }
+      await renderSidebar({ index: counted, width: 272 })
+      const pinned = screen.getByRole('group', { name: 'Pinned bots' })
+      const writing = within(pinned).getByRole('button', { name: /Writing/ })
+      const study = screen.getByRole('button', { name: /Study/ })
+      const research = screen.getByRole('button', { name: /Research/ })
+      expect(writing.querySelector('.count-badge')).toBeNull()
+      expect(study.querySelector('.count-badge')).toBeNull()
+      expect(
+        writing.closest('.agent-tile, .bot-row')?.querySelector('.agent-tile-title'),
+      ).toBeNull()
+      expect(research.querySelector('.count-badge')?.textContent).toBe('4')
+      expect(research.getAttribute('aria-label')).toMatch(/, 4 unread$/)
+    } finally {
+      await notificationSettingsStore.save(NOTIFICATION_DEFAULTS)
+    }
   })
 
   it('medium layout uses one pinned column when narrow', async () => {

@@ -36,10 +36,6 @@ export function pinnedColumns(width: number, collapsed = false): number {
   return width >= ROSTER_MEDIUM_TWO_COL_MIN ? 2 : 1
 }
 
-export function showTileSubtitle(layout: RosterLayout): boolean {
-  return layout === 'wide'
-}
-
 /** List preview clamp: wide keeps a fuller line; medium shortens. */
 export function previewMaxChars(layout: RosterLayout): number {
   if (layout === 'medium') return 36

@@ -55,6 +55,9 @@ test("every state has a unique id and a known scenario", () => {
   assert.equal(new Set(ids).size, ids.length);
   for (const state of STATES)
     assert.ok(["default", "long"].includes(state.scenario), state.id);
+  const pins = STATES.find((state) => state.id === "sidebar-pins");
+  assert.equal(pins?.scenario, "default");
+  assert.deepEqual(pins?.enter, ["roster"]);
 });
 
 test("renderMarkdown lists findings by kind and every shot", () => {

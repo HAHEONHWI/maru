@@ -1,11 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import {
-  pinnedColumns,
-  previewMaxChars,
-  rosterLayout,
-  showTileSubtitle,
-  truncatePreview,
-} from './rosterLayout'
+import { pinnedColumns, previewMaxChars, rosterLayout, truncatePreview } from './rosterLayout'
 
 describe('rosterLayout', () => {
   it('returns rail when collapsed regardless of width', () => {
@@ -31,13 +25,7 @@ describe('pinnedColumns', () => {
   })
 })
 
-describe('tile subtitle and preview length', () => {
-  it('shows tile subtitles only in wide', () => {
-    expect(showTileSubtitle('wide')).toBe(true)
-    expect(showTileSubtitle('medium')).toBe(false)
-    expect(showTileSubtitle('rail')).toBe(false)
-  })
-
+describe('preview length', () => {
   it('shortens previews in medium', () => {
     expect(previewMaxChars('wide')).toBeGreaterThan(previewMaxChars('medium'))
     expect(previewMaxChars('rail')).toBe(0)

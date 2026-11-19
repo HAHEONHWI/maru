@@ -92,6 +92,7 @@ export const STATES = [
   { id: "chat-long", scenario: "long", enter: null },
   // Scrolled away from the latest message so the scroll-to-bottom button is on screen.
   { id: "chat-scrolled", scenario: "long", enter: ["scroll-up"] },
+  { id: "sidebar-pins", scenario: "default", enter: ["roster"] },
 ];
 
 const SCENARIOS = {
@@ -180,7 +181,7 @@ const PAGE_INIT = `
 `;
 
 /** Puts the app into one state. Resolves when it is on screen. */
-function enterState(action, arg, mac) {
+async function enterState(action, arg, mac) {
   const wait = (test, label, ms = 5000) =>
     new Promise((resolve, reject) => {
       const deadline = performance.now() + ms;
@@ -246,6 +247,98 @@ function enterState(action, arg, mac) {
         ).then(() => true);
       },
     );
+  }
+  if (action === "roster") {
+    const bot = (needle) =>
+      [...document.querySelectorAll(".sidebar button")].find((button) =>
+        (button.getAttribute("aria-label") || "").includes(needle),
+      );
+    const item = (name) =>
+      [...document.querySelectorAll("[role='menuitem']")].find(
+        (el) => el.textContent.trim() === name,
+      );
+    const openMenu = (needle) => {
+      const button = bot(needle);
+      if (!button) throw new Error(`no sidebar button matching ${needle}`);
+      button.dispatchEvent(
+        new MouseEvent("contextmenu", {
+          bubbles: true,
+          cancelable: true,
+          clientX: 24,
+          clientY: 24,
+        }),
+      );
+      return wait(() => item("Open"), `menu for ${needle}`);
+    };
+    const choose = async (name) => {
+      const el = item(name);
+      if (!el) throw new Error(`missing menu item ${name}`);
+      el.click();
+      await wait(
+        () => document.querySelector("[role='menuitem']") == null,
+        `menu closed after ${name}`,
+      );
+    };
+    const pinnedAlready = (needle) =>
+      [...document.querySelectorAll("[aria-label='Pinned bots'] button")].some(
+        (button) => (button.getAttribute("aria-label") || "").includes(needle),
+      );
+    const dismiss = async () => {
+      document.body.dispatchEvent(
+        new PointerEvent("pointerdown", {
+          bubbles: true,
+          cancelable: true,
+          clientX: 8,
+          clientY: 8,
+        }),
+      );
+      await wait(
+        () => document.querySelector("[role='menuitem']") == null,
+        "menu dismissed",
+      );
+    };
+    const pin = async (needle) => {
+      if (pinnedAlready(needle)) return;
+      await openMenu(needle);
+      if (item("Unpin")) {
+        await dismiss();
+        return;
+      }
+      await choose("Pin");
+      await wait(() => pinnedAlready(needle), `${needle} pinned`);
+    };
+    const mute = async (needle) => {
+      await openMenu(needle);
+      if (item("Unmute notifications")) {
+        await dismiss();
+        return;
+      }
+      await choose("Mute notifications");
+    };
+    await pin("Literature review");
+    await pin("Chief of Staff");
+    await pin("Writing");
+    await mute("Writing");
+    await mute("Study");
+    return wait(() => {
+      const pinned = [
+        ...document.querySelectorAll("[aria-label='Pinned bots'] button"),
+      ];
+      const labeled = (needle) =>
+        pinned.find((button) =>
+          (button.getAttribute("aria-label") || "").includes(needle),
+        );
+      const study = bot("Study");
+      const writing = labeled("Writing");
+      return (
+        labeled("Literature review") &&
+        labeled("Chief of Staff") &&
+        writing &&
+        !writing.querySelector(".count-badge") &&
+        study &&
+        !study.querySelector(".count-badge")
+      );
+    }, "pinned roster with muted badges hidden").then(() => true);
   }
   if (action === "settings") {
     chord(",", "Comma");
@@ -508,6 +601,15 @@ async function setSize(cdp, size) {
   await cdp.evaluate(() => window.dispatchEvent(new Event("resize")));
 }
 
+async function resetRosterAuditState() {
+  localStorage.setItem("maru.pinned-agents", "[]");
+  const api = window.maru && window.maru.notifications;
+  if (!api) return;
+  const current = await api.get();
+  if (!current.mutedAgents || current.mutedAgents.length === 0) return;
+  await api.save({ ...current, mutedAgents: [] });
+}
+
 async function reload(cdp) {
   await cdp.send("Page.reload", { ignoreCache: false });
   // The old document can answer pageReady before the reload replaces it.
@@ -590,6 +692,8 @@ async function runScenario(name, states, sizes, themes, options, mac) {
             `${findings.length ? "!" : "."} ${file}${findings.length ? `  (${findings.length})` : ""}\n`,
           );
         }
+        if (state.id === "sidebar-pins")
+          await cdp.evaluate(resetRosterAuditState);
       }
     }
   } finally {
