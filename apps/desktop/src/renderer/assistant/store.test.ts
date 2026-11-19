@@ -10,6 +10,7 @@ import type {
   SessionHistory,
   Subagent,
 } from '../../shared/assistant'
+import { saveBotGroups } from './groups'
 import {
   applyPush,
   createAssistantStore,
@@ -459,6 +460,56 @@ describe('applyPush', () => {
       session: { key },
     })
     expect(selectCurrentAgent(state)?.id).toBe('chief')
+  })
+
+  it('types the coordinator and a running member, and ignores members when the group list is missing', () => {
+    const key = 'agent:chief:group-desk'
+    const researchRun: Run = {
+      ...run('running', '', null),
+      runId: 'run-research',
+      sessionKey: 'agent:research:main',
+      agentId: 'research',
+    }
+    const coordinatorRun: Run = { ...run('running', '', 'Thinking…'), sessionKey: key }
+    const open = (events: StoreEvent[]) =>
+      reduce(
+        { type: 'index', index },
+        transcript(key, [message('u1', 'user', 'hello', 500)]),
+        {
+          type: 'select-group',
+          groupId: 'desk',
+          coordinatorId: 'chief',
+          sessionKey: key,
+        },
+        { type: 'run', run: researchRun },
+        { type: 'run', run: coordinatorRun },
+        ...events,
+      )
+    saveBotGroups([])
+    const missing = open([])
+    expect(selectTimeline(missing, 0).filter((item) => item.kind === 'typing')).toEqual([
+      { kind: 'typing', key: 'typing-chief', agentId: 'chief' },
+    ])
+    expect(kinds(missing)).not.toContain('streaming-run')
+    expect(kinds(missing)).not.toContain('work')
+
+    saveBotGroups([
+      {
+        id: 'desk',
+        name: 'Desk',
+        coordinatorId: 'chief',
+        memberIds: ['chief', 'research'],
+        sessionKey: key,
+        createdAt: 1,
+        updatedAt: 1,
+      },
+    ])
+    const listed = open([])
+    expect(selectTimeline(listed, 0).filter((item) => item.kind === 'typing')).toEqual([
+      { kind: 'typing', key: 'typing-chief', agentId: 'chief' },
+      { kind: 'typing', key: 'typing-research', agentId: 'research' },
+    ])
+    saveBotGroups([])
   })
 })
 

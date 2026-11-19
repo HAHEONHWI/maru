@@ -797,6 +797,18 @@ html:lang(ko)
   font-weight: var(--weight-medium);
 }
 
+.typing-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1-5);
+  margin-top: var(--space-2);
+  min-width: 0;
+  color: var(--text-muted);
+  font-size: var(--text-xs);
+  line-height: var(--leading-tight);
+  white-space: nowrap;
+}
+
 .bot-row {
   display: flex;
   align-items: center;
