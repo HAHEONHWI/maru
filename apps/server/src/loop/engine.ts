@@ -510,6 +510,7 @@ async function runTurn(host: LoopHost, turnId: string, signal: AbortSignal): Pro
       skipped: (entry) => entrySkipReason(host.db, entry, host.now()),
       label: (entry) => accountLabel(host.db, entry.account),
     });
+    if (outcome.kind === "answered") replyToSender(host, turnId);
     if (outcome.kind === "answered" || outcome.kind === "ended") return;
     const row = host.db.prepare("SELECT attempts FROM turns WHERE id = ?").get(turnId);
     const attempts = row === undefined ? [] : attemptsFrom(row);
@@ -893,9 +894,19 @@ function endTurn(host: LoopHost, turnId: string, options: EndOptions, claim = tr
   if (ended === null) return;
   host.hub.flush();
   if (claim) claimNext(host, ended.conversationId);
-  const answer = options.answer?.text ?? "";
-  if (botTurnEnded === null || options.state !== "done" || ended.trigger !== "bot" || answer.trim().length === 0) return;
-  botTurnEnded(host, turnId, answer);
+}
+
+function replyToSender(host: LoopHost, turnId: string): void {
+  if (botTurnEnded === null) return;
+  const row = host.db.prepare("SELECT trigger, status FROM turns WHERE id = ?").get(turnId);
+  if (row === undefined || text(row, "status") !== "done" || text(row, "trigger") !== "bot") return;
+  const answer = host.db
+    .prepare("SELECT text FROM messages WHERE turn_id = ? AND kind = 'assistant' ORDER BY rowid DESC LIMIT 1")
+    .get(turnId);
+  if (answer === undefined) return;
+  const body = text(answer, "text");
+  if (body.trim().length === 0) return;
+  botTurnEnded(host, turnId, body);
 }
 
 export function hushRoutineTurn(host: LoopHost, turnId: string): void {

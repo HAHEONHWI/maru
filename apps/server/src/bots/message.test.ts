@@ -224,9 +224,34 @@ describe("bot messages", () => {
     expect(messageCount(world.db, world.conversationB)).toBe(before);
     expect(turnIds(world.db, world.conversationB, "bot")).toEqual([first.turn]);
   });
+
+  it("leaves the account alone when the reply has no main conversation", async () => {
+    const world = await boot("drop");
+    const sentA = ok<"conversation.send">(
+      await world.a.call("conversation.send", { conversation: world.conversationA, id: "msg-a", text: "from a" }),
+    );
+    const tokenA = await untilToken(sentA.turn);
+    world.hideSenderMain.id = world.conversationA;
+    const sent = await callMethod(
+      world.daemon.socketPath,
+      "bot.message",
+      { bot: "bot-2", text: "ask for the chart", key: "k-drop" },
+      undefined,
+      tokenEnv(tokenA),
+    );
+    if (sent.turn === null) throw new Error("expected a turn");
+    await untilDone(world.db, sent.turn);
+    await pause(50);
+    const account = world.db.prepare("SELECT status FROM accounts WHERE id = 'acct-1'").get();
+    if (account === undefined) throw new Error("no account");
+    expect(text(account, "status")).toBe("unknown");
+    expect(botMessageCount(world.db, world.conversationA)).toBe(0);
+    expect(turnIds(world.db, world.conversationA, "bot")).toHaveLength(0);
+    expect(world.captured.filter((request) => isBotPrompt(request))).toHaveLength(1);
+  });
 });
 
-type Mode = "hold" | "answer" | "quiet";
+type Mode = "hold" | "answer" | "quiet" | "drop";
 
 interface World {
   readonly daemon: RunningDaemon;
@@ -236,21 +261,26 @@ interface World {
   readonly conversationA: string;
   readonly conversationB: string;
   readonly captured: ModelRequest[];
+  readonly hideSenderMain: { id: string | null };
 }
 
 async function boot(mode: Mode): Promise<World> {
   const { home, dataDir } = tempHome();
   const captured: ModelRequest[] = [];
+  const hideSenderMain: { id: string | null } = { id: null };
+  const dbCell: { db: DatabaseSync | null } = { db: null };
   const daemon = await startDaemon({
     dataDir,
     home,
     port: 0,
     platform: "linux",
     stderr: () => undefined,
-    loadProvider: () => Promise.resolve({ provider: providerFor(mode, captured), account: account() }),
+    loadProvider: () =>
+      Promise.resolve({ provider: providerFor(mode, captured, hideSenderMain, dbCell), account: account() }),
   });
   running.push(daemon);
   const db = openDatabase(join(dataDir, DATABASE_FILENAME));
+  dbCell.db = db;
   extra.push(db);
   db.prepare(
     `INSERT INTO accounts (
@@ -277,7 +307,7 @@ async function boot(mode: Mode): Promise<World> {
   const conversationA = listed.conversations.find((item) => item.bot === "bot-1" && item.kind === "main")?.id;
   const conversationB = listed.conversations.find((item) => item.bot === "bot-2" && item.kind === "main")?.id;
   if (conversationA === undefined || conversationB === undefined) throw new Error("no conversation");
-  return { daemon, db, a, b, conversationA, conversationB, captured };
+  return { daemon, db, a, b, conversationA, conversationB, captured, hideSenderMain };
 }
 
 function tokenEnv(token: string): NodeJS.ProcessEnv {
@@ -407,7 +437,12 @@ function blob(request: ModelRequest): string {
   return request.messages.map((message) => message.text).join("\n");
 }
 
-function providerFor(mode: Mode, captured: ModelRequest[]): Provider {
+function providerFor(
+  mode: Mode,
+  captured: ModelRequest[],
+  hideSenderMain: { id: string | null },
+  dbCell: { db: DatabaseSync | null },
+): Provider {
   if (mode === "hold") return holding(captured);
   let seen = 0;
   return {
@@ -422,6 +457,9 @@ function providerFor(mode: Mode, captured: ModelRequest[]): Provider {
         return events(pending);
       }
       seen += 1;
+      if (mode === "drop" && hideSenderMain.id !== null) {
+        dbCell.db?.prepare("UPDATE conversations SET kind = 'briefing' WHERE id = ?").run(hideSenderMain.id);
+      }
       return events(reply(mode === "quiet" || seen > 1 ? "" : "bring the chart"));
     },
     classify: () => ({ failure: "invalid_request", action: "stop", retryAfterSeconds: null, message: "failed" }),
