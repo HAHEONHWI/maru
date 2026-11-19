@@ -2,7 +2,7 @@
 
 - Status: draft (task list for review)
 - Issue: #323
-- Related: spec [0027](0027-maru-server.md) (the design; section numbers below point there), ADR [0013](../adr/0013-replace-openclaw-with-maru-server.md)
+- Related: spec [0027](0027-maru-server.md) (the design; section numbers below point there), spec [0028](0028-connectors.md) (connectors, phase 1d), ADR [0013](../adr/0013-replace-openclaw-with-maru-server.md)
 
 ## Goal
 
@@ -37,7 +37,7 @@ Tasks 0.1, 0.2, 0.6, and 0.7 have no dependency and can run at the same time.
 
 ## Phase 1. Chat for one bot on Maru's loop
 
-Exit (spec 0027 §5): a new bot on Maru Server is used for three days of real work; a disabled first account mid-turn ends in a reply from the second model with a visible line; every account disabled ends in the error row, and Retry works after one is restored; a second device shows the same unread state; the §7 targets hold.
+Exit (spec 0027 §5): a new bot on Maru Server is used for three days of real work, reaching the owner's services through connectors (1d); a disabled first account mid-turn ends in a reply from the second model with a visible line; every account disabled ends in the error row, and Retry works after one is restored; a second device shows the same unread state; the §7 targets hold.
 
 ### 1a. The loop on API keys, with fallback
 
@@ -69,7 +69,27 @@ Exit (spec 0027 §5): a new bot on Maru Server is used for three days of real wo
 | 1.13 | Media | `PUT /media` (streamed, size limit) and `GET /media/<id>` with the device signature or a short-lived signed query; the content-hash store; attachments on `conversation.send`; image input to a model that accepts images; `maru send --file`; the desktop upload and its cache pointed at the one route | `apps/server/src/media/`, `D/main/local-files/` | Tests: the same bytes are stored once; an unsigned request is refused; a file a bot sends arrives as one message with name, type, and size. macOS: send an image and receive one, with thumbnail, lightbox, Copy image, and Save | 1.5, 1.7 | macOS |
 | 1.14 | Unread, notices, reactions, edit and resend | `conversation.markRead`, the one unread count per conversation (`assistant` and `card` rows, so a routine card of phase 3 counts in `main` with no second count) and the `read` event (§2.3); the `notice` payload (§2.4); `message.react` and `maru react`, with the user's reaction given to the bot at its next turn; `conversation.edit`. Desktop: badges, the NEW divider, the Dock badge, and notifications for server bots read these values with no settle window | `apps/server/src/conversations/`, `D/main/server/`, `D/main/notifications/`, `D/main/dock-badge.ts` | Tests with two clients: both show the same count and divider; one notice per turn, none for a progress row; an edit marks later messages as replaced and runs again. macOS: a notification from an unfocused app opens the chat at the NEW divider, and the Dock badge matches | 1.7 | macOS |
 | 1.15 | Account defaults, bot appearance, settings parity | `settings.get / update` and `maru settings`; appearance on the bot row through `bot.update`; `maru bot set`; the settings-parity test now covers every method of phases 0 and 1. Desktop: Settings → General and Edit agent save to the server for server bots | `apps/server/src/settings/`, `packages/protocol`, `D/renderer/assistant/` (General settings, Edit agent) | The parity test passes and fails when a command is removed; a default set on one client shows on a second; Full access without the confirmation field is refused | 1.5, 1.8 | |
-| 1.16 | Phase 1 exit checks | A scripted run with a fake model for the §7 targets (CLI start, daemon ready, idle memory, time from send to the model request, bytes stored per short turn); a server-bot path in `npm run bench:desktop`, where a fake Maru Server drives the desktop main-process path (protocol events, then the store, then IPC) so a server bot is measured like a Gateway bot; the fallback drill and the two-device unread check as integration tests; a checklist for the three days of use, with what to record | `apps/server/bench/`, `apps/server/test/`, `scripts/bench-desktop.mjs` | The script prints each target with pass or fail and the numbers go into the spec; `npm run bench:desktop` prints the server-bot numbers beside the Gateway-bot numbers; the drills pass. macOS: the three days of daily use by the owner | 1.9a to 1.15 | macOS |
+| 1.16 | Phase 1 exit checks | A scripted run with a fake model for the §7 targets (CLI start, daemon ready, idle memory, time from send to the model request, bytes stored per short turn); a server-bot path in `npm run bench:desktop`, where a fake Maru Server drives the desktop main-process path (protocol events, then the store, then IPC) so a server bot is measured like a Gateway bot; the fallback drill and the two-device unread check as integration tests; a checklist for the three days of use, with what to record | `apps/server/bench/`, `apps/server/test/`, `scripts/bench-desktop.mjs` | The script prints each target with pass or fail and the numbers go into the spec; `npm run bench:desktop` prints the server-bot numbers beside the Gateway-bot numbers; the drills pass. macOS: the three days of daily use by the owner | 1.9a to 1.15, C11 | macOS |
+
+### 1d. Connectors and plugins
+
+Spec [0028](0028-connectors.md) §11 holds the full task table (C1 to C13). Decided 2026-11-19: connectors are built on Maru Server only, right after the core chat, and gate the three days of use. Nothing is built for them on the Gateway.
+
+| ID | Title | Can start when | Depends on |
+| --- | --- | --- | --- |
+| C1 | Proof: remote MCP sign-in and calls | Now | — |
+| C2 | Protocol, tables, and `maru connector` commands | Now | 0.5, 1.1 |
+| C3 | MCP client and states | After C2 | C2 |
+| C6 | OAuth sign-in and refresh (shares the sign-in module with 1.9a) | After C3 | C3 |
+| C10 | Plugins and the shipped catalog | After C3 | C3 |
+| C4 | `connector_search` and `connector_call` | When 1.4 lands | C3, 1.4 |
+| C5 | Effects, `decide`, and the automatic review | When 1.5 lands | C4, 1.5 |
+| C7 | Desktop: Settings → Connectors (macOS) | When 1.8 lands | C6, C10, 1.8 |
+| C8 | Connect card | After C5 and C7 | C5, C7 |
+| C9 | Draft card | When 1.8 lands | C5, 1.8 |
+| C11 | Routing rule and the trial check (macOS) | Before the three days of use | C8, C9 |
+
+C12 (import of the OpenClaw MCP config) is in phase 4 and C13 (`maru-brief` on a connector) in phase 3.
 
 ## Order and parallel work
 
@@ -81,13 +101,18 @@ Exit (spec 0027 §5): a new bot on Maru Server is used for three days of real wo
                               └────────── 1.9b ┘   └─ 1.11, 1.13, 1.14, 1.15
                            1.1, 1.6 ───── 1.9a ── 1.10
                                            1.6 ── 1.12            all ── 1.16
+C1;  0.5, 1.1 ── C2 ── C3 ─┬─ C6 ──┐
+                           ├─ C10 ─┴─ C7 (+1.8) ── C8 ── C11 ── 1.16
+                 1.4 ──────┴─ C4 ── C5 (+1.5) ─┬─ C8
+                                     1.8 ──────┴─ C9 ── C11
 ```
 
 - Server tasks (1.1 to 1.6, 1.9a, 1.9b, 1.12) need no desktop change and can go ahead of the desktop tasks.
-- Tasks marked macOS: 0.5, 0.8, 1.7, 1.8, 1.10, 1.11, 1.13, 1.14, 1.16. Their macOS checks can be batched: one session after 0.8, one after 1.8, one after 1.14.
+- C1, C2, C3, C6, and C10 need nothing from the loop and can run now, beside 1.2 to 1.6. C6 and 1.9a share one sign-in module; whichever lands first creates it.
+- Tasks marked macOS: 0.5, 0.8, 1.7, 1.8, 1.10, 1.11, 1.13, 1.14, 1.16, C7, C11. Their macOS checks can be batched: one session after 0.8, one after 1.8, one after 1.14.
 - §8 Q1a (using a subscription through the vendor's CLI) is decided (2026-11-19): yes for personal use, with an API-key or other-vendor entry behind every subscription entry. If a vendor later forbids it, that vendor's task (1.9a or 1.9b) and its part of 1.10 are dropped and nothing else changes.
 - §8 Q1b is decided (2026-11-19): a ChatGPT subscription uses OpenAI's token sharing and the `responses` adapter (1.9a), and a Claude subscription uses Claude Code over ACP (1.9b). 1.9a and 1.9b do not depend on each other and can run at the same time.
 
 ## Not in these phases
 
-Workers and agent engines, `/terminal`, the `chat-completions` format, groups and bot-to-bot (phase 2); routines and MCP servers (phase 3); import and switch-over (phase 4); joined devices and placement (phase 5).
+Workers and agent engines, `/terminal`, the `chat-completions` format, groups and bot-to-bot (phase 2); routines and `maru-brief` on a connector (phase 3); import and switch-over (phase 4); joined devices and placement (phase 5).
