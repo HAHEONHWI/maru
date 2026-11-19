@@ -57,13 +57,13 @@ export function readReaction(db: DatabaseSync, id: string): StoredReaction | nul
 export function userReactionLines(db: DatabaseSync, conversationId: string, turnStartedAt: string): string[] {
   const previous = db
     .prepare(
-      `SELECT ended_at FROM turns
-       WHERE conversation_id = ? AND ended_at IS NOT NULL AND ended_at < ?
-       ORDER BY ended_at DESC
+      `SELECT started_at FROM turns
+       WHERE conversation_id = ? AND started_at < ?
+       ORDER BY started_at DESC
        LIMIT 1`,
     )
     .get(conversationId, turnStartedAt);
-  const after = previous === undefined ? null : text(previous, "ended_at");
+  const after = previous === undefined ? null : text(previous, "started_at");
   return db
     .prepare(
       `SELECT r.emoji AS emoji, r.message_id AS message_id

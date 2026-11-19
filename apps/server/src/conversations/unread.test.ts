@@ -193,6 +193,9 @@ describe("unread, reactions, and edit", () => {
         expect(first).toEqual({ exitCode: 0, stdout: "", stderr: "" });
         const secondReact = await run(["react", replyId, "bolt"], { env, home: world.home });
         expect(secondReact).toEqual({ exitCode: 0, stdout: "", stderr: "" });
+        ok<"message.react">(
+          await world.a.call("message.react", { message: replyId, emoji: "heart", key: "react-during" }),
+        );
         return { status: "done" as const, summary: "reacted", text: "reacted" };
       });
     });
@@ -205,6 +208,22 @@ describe("unread, reactions, and edit", () => {
     expect(captured[3]?.system ?? "").not.toContain("The user reacted");
     expect(captured.every((request) => !(request.system ?? "").includes("bolt"))).toBe(true);
     expect(captured.filter((request) => (request.system ?? "").includes(line))).toEqual([captured[1]]);
+    const during = `The user reacted heart to message ${replyId}.`;
+    expect(captured.every((request) => !(request.system ?? "").includes(during))).toBe(true);
+
+    const fourth = ok<"conversation.send">(
+      await world.a.call("conversation.send", { conversation: world.conversation, id: "msg-4", text: "after" }),
+    );
+    await untilDone(world.db, fourth.turn);
+    expect(captured[4]?.system).toContain(`# Reactions\n${during}`);
+    expect(captured[4]?.system ?? "").not.toContain(line);
+
+    const fifth = ok<"conversation.send">(
+      await world.a.call("conversation.send", { conversation: world.conversation, id: "msg-5", text: "later" }),
+    );
+    await untilDone(world.db, fifth.turn);
+    expect(captured[5]?.system ?? "").not.toContain(during);
+    expect(captured.filter((request) => (request.system ?? "").includes(during))).toEqual([captured[4]]);
 
     await world.a.waitFor((event) => event.event === "reaction" && event.data.emoji === "bolt" && event.data.removed);
     const reactions = world.a.events.flatMap((event) => (event.event === "reaction" ? [event.data] : []));
@@ -212,6 +231,7 @@ describe("unread, reactions, and edit", () => {
       { message: replyId, conversation: world.conversation, bot: null, emoji: "star", removed: false },
       { message: replyId, conversation: world.conversation, bot: "bot-1", emoji: "bolt", removed: false },
       { message: replyId, conversation: world.conversation, bot: "bot-1", emoji: "bolt", removed: true },
+      { message: replyId, conversation: world.conversation, bot: null, emoji: "heart", removed: false },
     ]);
   });
 
@@ -273,6 +293,8 @@ describe("unread, reactions, and edit", () => {
     expect(captured).toHaveLength(2);
     const reread = ok<"conversation.read">(await world.a.call("conversation.read", { conversation: world.conversation }));
     expect(reread.messages.find((message) => message.id === "msg-stale")).toMatchObject({ text: "fresh-words", replaced: false });
+    expect(await listed(world.a, world.conversation)).toEqual({ readSeq: 0, unread: 1 });
+    expect(await listed(world.b, world.conversation)).toEqual({ readSeq: 0, unread: 1 });
   });
 });
 
