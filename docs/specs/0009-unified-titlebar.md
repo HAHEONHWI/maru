@@ -14,7 +14,7 @@ Use the desktop window chrome as a real toolbar. The empty macOS title strip bec
 - I want to drag the window from the top bar, and still click the controls in it.
 - I want sidebar toggle, search (⌘K / Ctrl+K), and new chat next to the traffic lights (or at the left of the toolbar on Linux/Windows).
 - I want the current agent (avatar, name, and session title) centered like a pill I can open to switch chats.
-- I want Share/actions and the Activity rail toggle on the right of the same bar.
+- I want the Activity rail toggle on the right of the same bar.
 - I do not want the same icons duplicated in the sidebar header.
 
 ## Scope
@@ -23,9 +23,9 @@ Use the desktop window chrome as a real toolbar. The empty macOS title strip bec
 | --- | --- |
 | `titleBarStyle: 'hiddenInset'` on macOS with inset traffic lights | Custom drawn window controls |
 | Full-width title bar with drag / no-drag regions | Changing ⌘K / agent number shortcuts |
-| Move sidebar header icons into the title bar | Implementing Share |
+| Move sidebar header icons into the title bar | Session sharing |
 | Centered agent/session context chip (existing chat switcher) | Linux/Windows frameless chrome |
-| Right-side actions menu placeholder + Activity toggle | |
+| Activity rail toggle | |
 
 ## Design
 
@@ -38,7 +38,7 @@ Use the desktop window chrome as a real toolbar. The empty macOS title strip bec
 
 ```text
 ┌─ title bar (full width) ──────────────────────────────────────┐
-│ [traffic] toggle search compose │  [avatar name · title]  │ ⋯ ▥ │
+│ [traffic] toggle search compose │  [avatar name · title]  │ ▥ │
 ├─ sidebar ───────┬─ conversation ──────────────┬─ right rail ──┤
 ```
 
@@ -55,7 +55,6 @@ Use the desktop window chrome as a real toolbar. The empty macOS title strip bec
 
 ### Right actions
 
-- A placeholder Actions menu (Radix DropdownMenu) with a disabled “Share (coming soon)” item.
 - Activity panel toggle (`panelRight`), same store action as before.
 
 ## Security
@@ -65,9 +64,10 @@ No new IPC, tokens, or network surface. Drag regions are CSS only.
 ## Test plan
 
 - Unit: `mainWindowOptions` sets `hiddenInset` + traffic light position on darwin and leaves them unset on linux.
+- Unit: the title bar renders no Share entry and no Actions menu.
 - Manual / screenshot: dark and light themes show the unified bar; sidebar has no duplicate icon row; drag and clicks work on macOS dogfood builds.
 - Existing assistant tests and a11y lint still pass.
 
 ## Open questions
 
-None for M1. Real Share can replace the placeholder item later.
+None for M1.
