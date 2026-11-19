@@ -24,6 +24,12 @@ function noticeKind(db: DatabaseSync, message: Message): "reply" | "failed" | nu
   return null;
 }
 
+function noticeLine(message: Message): string {
+  if (message.kind !== "assistant" && message.kind !== "card" && message.kind !== "event") return "";
+  const [line] = message.text.split("\n");
+  return line ?? "";
+}
+
 export type Resume = { readonly kind: "replay"; readonly after: number } | { readonly kind: "reset" };
 
 /**
@@ -133,7 +139,7 @@ export function renderEvent(db: DatabaseSync, event: StoredEvent): EventFrame | 
       if (conversation === null) return null;
       const bot = readBot(db, conversation.bot);
       if (bot === null) return null;
-      const line = message.text.split("\n")[0] ?? "";
+      const line = noticeLine(message);
       return {
         event: "notice",
         seq: event.seq,

@@ -207,8 +207,8 @@ describe("unread, reactions, and edit", () => {
     expect(captured.filter((request) => (request.system ?? "").includes(line))).toEqual([captured[1]]);
 
     await world.a.waitFor((event) => event.event === "reaction" && event.data.emoji === "bolt" && event.data.removed);
-    const reactions = world.a.events.filter((event) => event.event === "reaction");
-    expect(reactions.map((event) => (event.event === "reaction" ? event.data : null))).toEqual([
+    const reactions = world.a.events.flatMap((event) => (event.event === "reaction" ? [event.data] : []));
+    expect(reactions).toEqual([
       { message: replyId, conversation: world.conversation, bot: null, emoji: "star", removed: false },
       { message: replyId, conversation: world.conversation, bot: "bot-1", emoji: "bolt", removed: false },
       { message: replyId, conversation: world.conversation, bot: "bot-1", emoji: "bolt", removed: true },
@@ -252,10 +252,10 @@ describe("unread, reactions, and edit", () => {
       }
     }
     const added = page.messages.filter((message) => !snapshot.includes(message.id));
-    expect(added.some((message) => message.kind === "assistant" && message.text === "edit-answer" && message.replaced === false)).toBe(
+    expect(added.some((message) => message.kind === "assistant" && message.text === "edit-answer" && !message.replaced)).toBe(
       true,
     );
-    expect(added.every((message) => message.replaced === false)).toBe(true);
+    expect(added.every((message) => !message.replaced)).toBe(true);
     expect(page.messages.filter((message) => message.kind === "user")).toEqual([
       expect.objectContaining({ id: "msg-stale", text: "fresh-words", replaced: false }),
     ]);
