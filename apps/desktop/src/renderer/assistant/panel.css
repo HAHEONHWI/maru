@@ -1180,21 +1180,25 @@ html:lang(ko)
   overflow-anchor: none;
 }
 
-/* Floats on the thread frame, so it sits just above the composer dock and does not scroll away. */
+/* Dedicated row below the scroller so the button never covers message text or links. */
+.scroll-to-bottom-bar {
+  display: flex;
+  flex-shrink: 0;
+  justify-content: center;
+  padding: var(--space-1-5) var(--space-4) var(--space-2);
+}
+
 .scroll-to-bottom {
-  position: absolute;
-  left: 50%;
-  bottom: var(--space-3);
-  z-index: 2;
+  position: relative;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   gap: var(--space-1);
+  max-width: 100%;
   height: var(--size-control);
   min-width: var(--size-control);
   padding: 0;
   border-radius: var(--radius-full);
-  transform: translateX(-50%);
   background: var(--surface-overlay);
   box-shadow: var(--shadow-md);
   color: var(--text);
@@ -1212,6 +1216,8 @@ html:lang(ko)
 }
 
 .scroll-to-bottom-count {
+  overflow: hidden;
+  text-overflow: ellipsis;
   white-space: nowrap;
 }
 
