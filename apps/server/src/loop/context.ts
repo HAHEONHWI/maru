@@ -40,7 +40,7 @@ export const MARU_COMMANDS_TEXT = [
   "maru react <message> <emoji> adds or removes a reaction.",
   "maru bot message <bot> <text> messages another bot.",
   "maru bot ls, maru bot add, maru bot set, and maru bot rm manage bots.",
-  "maru worker start, update, finish, inbox, ls, steer, stop, and rerun manage workers.",
+  "maru worker start, update, finish, inbox, ls, steer, stop, rerun, and dismiss manage workers.",
   "maru routine ls, add, edit, rm, and run manage routines.",
   "maru device, maru agent, maru account, and maru model manage devices, agent CLIs, accounts, and models.",
   "maru settings get and maru settings set read and change account defaults.",
@@ -193,7 +193,11 @@ export function contextFor(
   turn: { readonly id: string; readonly trigger: string },
   routinePrompt: string | null,
 ): ModelContent[] {
-  if (turn.trigger === "connect" && routinePrompt !== null && routinePrompt.length > 0) {
+  if (
+    (turn.trigger === "connect" || turn.trigger === "worker" || turn.trigger === "bot") &&
+    routinePrompt !== null &&
+    routinePrompt.length > 0
+  ) {
     return [...toContents(rows), { role: "user", text: routinePrompt }];
   }
   const replayPrompt =
