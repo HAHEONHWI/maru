@@ -587,7 +587,7 @@ interface Scripted {
 function providerOf(script: Scripted): Provider {
   return {
     wire: script.wire,
-    models: () => Promise.resolve([]),
+    models: () => Promise.resolve({ models: [], builtIn: false }),
     stream: (request) => script.stream(request),
     classify: (error) => {
       if (isPlainObject(error) && (error.stop === "end" || error.stop === "tool_use" || error.stop === "max_tokens")) {

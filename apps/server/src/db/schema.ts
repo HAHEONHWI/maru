@@ -31,7 +31,7 @@ export const DEVICE_KINDS = ["primary", "joined", "ssh", "client"] as const;
 export type DeviceKind = (typeof DEVICE_KINDS)[number];
 
 export const ACCOUNT_KINDS = ["agent", "api-key"] as const;
-export type AccountKind = (typeof ACCOUNT_KINDS)[number];
+export type AccountKind = (typeof ACCOUNT_KINDS)[number] | "chatgpt";
 
 export const MODEL_LIST_STATES = ["fresh", "refreshing", "stale", "failed"] as const;
 export type ModelListState = (typeof MODEL_LIST_STATES)[number];
@@ -70,6 +70,8 @@ export interface Migration {
   readonly version: number;
   readonly name: string;
   readonly sql: string;
+  /** SQLite ignores `PRAGMA foreign_keys` inside the migration transaction. */
+  readonly foreignKeys?: "off";
 }
 
 function sqlTextList(values: readonly string[]): string {
@@ -367,6 +369,40 @@ BEGIN
 END;
 `;
 
+/**
+ * SQLite cannot alter the kind check. `models` references `accounts`, so
+ * foreign keys are off only while this table is rebuilt.
+ */
+const CHATGPT_ACCOUNT_SQL = `
+CREATE TABLE accounts_chatgpt (
+  id TEXT PRIMARY KEY,
+  provider TEXT NOT NULL,
+  kind TEXT NOT NULL CHECK (kind IN ('agent', 'api-key', 'chatgpt')),
+  label TEXT NOT NULL,
+  base_url TEXT,
+  status TEXT NOT NULL,
+  skip_until TEXT,
+  model_list_state TEXT NOT NULL CHECK (model_list_state IN ('fresh', 'refreshing', 'stale', 'failed')),
+  model_list_error TEXT,
+  error TEXT,
+  client_id TEXT,
+  subject TEXT,
+  model_list_builtin INTEGER NOT NULL DEFAULT 0
+);
+
+INSERT INTO accounts_chatgpt (
+  id, provider, kind, label, base_url, status, skip_until,
+  model_list_state, model_list_error, error, client_id, subject, model_list_builtin
+)
+SELECT
+  id, provider, kind, label, base_url, status, skip_until,
+  model_list_state, model_list_error, error, NULL, NULL, 0
+FROM accounts;
+
+DROP TABLE accounts;
+ALTER TABLE accounts_chatgpt RENAME TO accounts;
+`;
+
 export const MIGRATIONS: readonly Migration[] = [
   {
     version: 1,
@@ -387,6 +423,12 @@ export const MIGRATIONS: readonly Migration[] = [
     version: 4,
     name: "connectors",
     sql: CONNECTORS_SQL,
+  },
+  {
+    version: 5,
+    name: "chatgpt_account",
+    sql: CHATGPT_ACCOUNT_SQL,
+    foreignKeys: "off",
   },
 ];
 

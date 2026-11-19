@@ -30,10 +30,36 @@ export function classifyMessages(error: unknown): FailureClass {
   return classifyMessagesSignal(signal);
 }
 
+const SHARING = {
+  subscription_sharing_usage_limit_exceeded: { failure: "quota", action: "skip", skip: "ten-minutes" },
+  subscription_sharing_workplace_individual_usage_limit_exceeded: { failure: "quota", action: "skip", skip: "ten-minutes" },
+  subscription_sharing_user_not_eligible: { failure: "quota", action: "skip", skip: "until-fixed" },
+  subscription_sharing_invalid_user: { failure: "auth", action: "skip", skip: "until-fixed" },
+  chatpass_v2_scope_not_authorized: { failure: "auth", action: "skip", skip: "until-fixed" },
+  chatpass_v2_invalid_authorization_context: { failure: "auth", action: "skip", skip: "until-fixed" },
+  subscription_sharing_unsupported_capability: { failure: "invalid_request", action: "skip", skip: "none" },
+  subscription_sharing_route_not_supported: { failure: "invalid_request", action: "skip", skip: "none" },
+  subscription_sharing_usage_unavailable: { failure: "overload", action: "retry" },
+  subscription_sharing_user_unavailable: { failure: "overload", action: "retry" },
+} as const;
+
+type SharingCode = keyof typeof SHARING;
+
+const SHARING_PARAM: ReadonlySet<SharingCode> = new Set([
+  "subscription_sharing_unsupported_capability",
+  "subscription_sharing_route_not_supported",
+]);
+
+function isSharingCode(value: string): value is SharingCode {
+  return Object.hasOwn(SHARING, value);
+}
+
 /** `classify` for the `responses` wire (OpenAI). */
 export function classifyResponses(error: unknown): FailureClass {
   const early = classifyStop(error);
   if (early !== undefined) return early;
+  const sharing = classifySharing(error);
+  if (sharing !== undefined) return sharing;
   const signal = readSignal(error);
   if (signal === undefined) return network(error);
   return classifyResponsesSignal(signal);
@@ -120,6 +146,50 @@ function classifyResponsesSignal(signal: ErrorSignal): FailureClass {
   return result("network", message || "the provider request failed", retryAfter);
 }
 
+function classifySharing(error: unknown): FailureClass | undefined {
+  const code = sharingCode(error);
+  if (code === undefined) return undefined;
+  const row = SHARING[code];
+  const signal = readSignal(error);
+  const base = signal?.message ?? messageOf(error);
+  const param = SHARING_PARAM.has(code) ? sharingParam(error) : undefined;
+  const message = param === undefined || param.length === 0 ? base : base.length === 0 ? param : `${base} (${param})`;
+  return {
+    failure: row.failure,
+    action: row.action,
+    retryAfterSeconds: null,
+    message: safeMessage(message) || row.action,
+    ...("skip" in row ? { skip: row.skip } : {}),
+  };
+}
+
+function sharingCode(value: unknown, depth = 0): SharingCode | undefined {
+  if (depth > 5) return undefined;
+  if (value instanceof ProviderError) return sharingCode(value.body, depth + 1);
+  if (!isPlainObject(value)) return undefined;
+  if (typeof value.code === "string" && isSharingCode(value.code)) return value.code;
+  if (typeof value.type === "string" && isSharingCode(value.type)) return value.type;
+  for (const key of ["error", "response", "body"] as const) {
+    if (!(key in value)) continue;
+    const found = sharingCode(value[key], depth + 1);
+    if (found !== undefined) return found;
+  }
+  return undefined;
+}
+
+function sharingParam(value: unknown, depth = 0): string | undefined {
+  if (depth > 5) return undefined;
+  if (value instanceof ProviderError) return sharingParam(value.body, depth + 1);
+  if (!isPlainObject(value)) return undefined;
+  if (typeof value.param === "string") return value.param;
+  for (const key of ["error", "response", "body"] as const) {
+    if (!(key in value)) continue;
+    const found = sharingParam(value[key], depth + 1);
+    if (found !== undefined) return found;
+  }
+  return undefined;
+}
+
 function isQuotaCode(code: string | undefined): boolean {
   if (code === undefined) return false;
   return code === "enforced_spend_limit_reached" || code === "credit_balance_exhausted" || code.endsWith("spend_limit_exceeded");
@@ -190,7 +260,9 @@ export function safeMessage(text: string): string {
   const line = text.replace(/\s+/g, " ").trim();
   const redacted = line
     .replace(/\bsk-[A-Za-z0-9_-]{8,}\b/g, "[redacted]")
-    .replace(/\bBearer\s+\S+/gi, "Bearer [redacted]");
+    .replace(/\bBearer\s+\S+/gi, "Bearer [redacted]")
+    .replace(/\b[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\b/g, "[redacted]")
+    .replace(/"refresh_token"\s*:\s*"(?:\\.|[^"\\])*"/g, "\"refresh_token\":\"[redacted]\"");
   if (redacted.length <= 500) return redacted;
   return `${redacted.slice(0, 500)}…`;
 }

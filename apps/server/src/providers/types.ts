@@ -15,6 +15,12 @@ export type ProviderAccount = {
   readonly wire: "messages" | "responses";
   readonly baseUrl: string;
   readonly apiKey: string;
+  readonly plan?: true;
+};
+
+export type ModelCatalog = {
+  readonly models: readonly ModelInfo[];
+  readonly builtIn: boolean;
 };
 
 export type ModelTool = {
@@ -85,6 +91,7 @@ export type FailureClass = {
   readonly retryAfterSeconds: number | null;
   /** Safe to show and to store. A key has been removed. */
   readonly message: string;
+  readonly skip?: "ten-minutes" | "until-fixed" | "none";
 };
 
 /**
@@ -140,7 +147,7 @@ export class ProviderError extends Error {
  */
 export interface Provider {
   readonly wire: "messages" | "responses";
-  models(account: ProviderAccount, options?: ProviderCallOptions): Promise<readonly ModelInfo[]>;
+  models(account: ProviderAccount, options?: ProviderCallOptions): Promise<ModelCatalog>;
   stream(request: ModelRequest, account: ProviderAccount, options?: ProviderCallOptions): AsyncIterable<ModelEvent>;
   classify(error: unknown): FailureClass;
 }

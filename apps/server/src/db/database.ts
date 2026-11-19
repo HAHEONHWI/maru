@@ -169,20 +169,32 @@ function eventsAfterStatement(db: DatabaseSync): StatementSync {
 }
 
 function applyMigration(db: DatabaseSync, migration: Migration): void {
-  db.exec("BEGIN IMMEDIATE");
+  const relaxed = migration.foreignKeys === "off";
+  if (relaxed) db.exec("PRAGMA foreign_keys = OFF");
   try {
-    db.exec(migration.sql);
-    db.prepare("INSERT INTO schema_migrations (version, name, applied_at) VALUES (?, ?, ?)").run(
-      migration.version,
-      migration.name,
-      nowIso(),
-    );
-    db.exec("COMMIT");
-  } catch (error) {
-    if (db.isTransaction) {
-      db.exec("ROLLBACK");
+    db.exec("BEGIN IMMEDIATE");
+    try {
+      db.exec(migration.sql);
+      if (relaxed) {
+        const violations = db.prepare("PRAGMA foreign_key_check").all();
+        if (violations.length > 0) {
+          throw new Error(`migration ${migration.name} leaves foreign key violations`);
+        }
+      }
+      db.prepare("INSERT INTO schema_migrations (version, name, applied_at) VALUES (?, ?, ?)").run(
+        migration.version,
+        migration.name,
+        nowIso(),
+      );
+      db.exec("COMMIT");
+    } catch (error) {
+      if (db.isTransaction) {
+        db.exec("ROLLBACK");
+      }
+      throw error;
     }
-    throw error;
+  } finally {
+    if (relaxed) db.exec("PRAGMA foreign_keys = ON");
   }
 }
 

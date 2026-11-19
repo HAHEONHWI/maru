@@ -217,7 +217,7 @@ async function perform(deps: ModelDeps, id: string): Promise<void> {
     return;
   }
   if (deps.secrets.locked()) throw lockedError(deps.secrets);
-  const loaded = await providerAccountFor(deps.db, deps.secrets, id);
+  const loaded = await providerAccountFor(deps.db, deps.secrets, id, { fetch: deps.fetch, now: deps.now() });
   if (!alive(deps)) return;
   const marked = commitModelList(
     deps.db,
@@ -230,10 +230,10 @@ async function perform(deps: ModelDeps, id: string): Promise<void> {
   try {
     const pending = loaded.provider.models(loaded.account, { fetch: deps.fetch });
     settle(pending);
-    const models = await withTimeout(pending, timeoutOf(deps));
+    const catalog = await withTimeout(pending, timeoutOf(deps));
     if (!alive(deps)) return;
-    if (normalizeModels(models, deps.now().toISOString()).length === 0) writeFailed(deps, id, EMPTY_LIST_ERROR, "replace");
-    else writeFresh(deps, id, models);
+    if (normalizeModels(catalog.models, deps.now().toISOString()).length === 0) writeFailed(deps, id, EMPTY_LIST_ERROR, "replace");
+    else writeFresh(deps, id, catalog.models, catalog.builtIn);
   } catch (error) {
     if (!alive(deps)) return;
     writeFailed(deps, id, failureMessage(loaded.provider, error), "keep");
@@ -242,7 +242,7 @@ async function perform(deps: ModelDeps, id: string): Promise<void> {
   }
 }
 
-function writeFresh(deps: ModelDeps, id: string, models: readonly ModelInfo[]): void {
+function writeFresh(deps: ModelDeps, id: string, models: readonly ModelInfo[], builtIn = false): void {
   if (!alive(deps)) return;
   const fetchedAt = deps.now().toISOString();
   const stored = normalizeModels(models, fetchedAt);
@@ -250,7 +250,7 @@ function writeFresh(deps: ModelDeps, id: string, models: readonly ModelInfo[]): 
     writeFailed(deps, id, EMPTY_LIST_ERROR, "replace");
     return;
   }
-  const changed = commitModelList(deps.db, id, { state: "fresh", error: null, models: stored }, fetchedAt);
+  const changed = commitModelList(deps.db, id, { state: "fresh", error: null, models: stored, builtIn }, fetchedAt);
   if (changed) deps.hub.flush();
 }
 

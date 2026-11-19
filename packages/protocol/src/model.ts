@@ -198,6 +198,7 @@ const accountCommon = {
 export const account = tagged("kind", {
   "api-key": object({ ...accountCommon, provider: oneOf(HTTP_PROVIDERS), baseUrl: nullable(url) }),
   subscription: object({ ...accountCommon, engine: oneOf(AGENT_ENGINES) }),
+  chatgpt: object({ ...accountCommon, clientId: string({ min: 1, max: 256 }) }),
 });
 export type Account = Infer<typeof account>;
 
