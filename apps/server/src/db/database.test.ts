@@ -83,12 +83,14 @@ describe("migrate from an empty file", () => {
         { version: 1, name: "phase0_phase1" },
         { version: 2, name: "account_error" },
         { version: 3, name: "turn_runtime" },
-        { version: SCHEMA_VERSION, name: "connectors" },
+        { version: 4, name: "connectors" },
+        { version: SCHEMA_VERSION, name: "entry_skips" },
       ]);
-      expect(SCHEMA_VERSION).toBe(4);
+      expect(SCHEMA_VERSION).toBe(5);
       expect(names.has("plugins")).toBe(true);
       expect(names.has("connectors")).toBe(true);
       expect(names.has("connections")).toBe(true);
+      expect(names.has("entry_skips")).toBe(true);
       expect(names.has("mcp_servers")).toBe(false);
       expect(columnNames(db, "accounts")).toContain("error");
       expect(columnNames(db, "turns")).toEqual(
@@ -146,8 +148,27 @@ describe("migrate from an empty file", () => {
         { version: 2, name: "account_error" },
         { version: 3, name: "turn_runtime" },
         { version: 4, name: "connectors" },
+        { version: 5, name: "entry_skips" },
       ]);
+      expect(tableNames(db).has("entry_skips")).toBe(true);
       expect(columnNames(db, "turns")).toEqual(expect.arrayContaining(["partial_text", "prompt", "routine_id"]));
+    } finally {
+      db.close();
+    }
+  });
+
+  it("adds entry_skips to a database that already has connectors", () => {
+    const filename = tempDatabaseFile();
+    const db = openDatabase(filename);
+    try {
+      migrate(
+        db,
+        MIGRATIONS.filter((migration) => migration.version <= 4),
+      );
+      expect(tableNames(db).has("entry_skips")).toBe(false);
+      migrate(db);
+      expect(tableNames(db).has("entry_skips")).toBe(true);
+      expect(db.prepare("SELECT name FROM schema_migrations WHERE version = 5").get()).toEqual({ name: "entry_skips" });
     } finally {
       db.close();
     }

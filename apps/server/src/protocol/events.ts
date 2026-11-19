@@ -77,6 +77,27 @@ export function renderEvent(db: DatabaseSync, event: StoredEvent): EventFrame | 
       const data = connection === null ? { change: "delete" as const, id: ref } : { change: "upsert" as const, connection };
       return { event: "connection", seq: event.seq, data };
     }
+    case "notice": {
+      const message = readProtocolMessage(db, ref);
+      if (message === null || message.kind === "step") return null;
+      const conversation = readConversation(db, message.conversation);
+      if (conversation === null) return null;
+      const bot = readBot(db, conversation.bot);
+      if (bot === null) return null;
+      const line = message.text.split("\n")[0] ?? "";
+      return {
+        event: "notice",
+        seq: event.seq,
+        data: {
+          kind: "failed",
+          bot: bot.id,
+          conversation: conversation.id,
+          seq: message.seq,
+          title: bot.name,
+          text: line.length > 0 ? line : "the turn failed",
+        },
+      };
+    }
     default:
       return null;
   }
