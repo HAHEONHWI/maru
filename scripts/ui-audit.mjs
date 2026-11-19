@@ -90,6 +90,11 @@ export const STATES = [
     enter: ["settings", tab],
   })),
   { id: "chat-long", scenario: "long", enter: null },
+  {
+    id: "group-thread",
+    scenario: "group",
+    enter: ["group", "button[aria-label='Design review, 3 bots']"],
+  },
   // Scrolled away from the latest message so the scroll-to-bottom button is on screen.
   { id: "chat-scrolled", scenario: "long", enter: ["scroll-up"] },
   { id: "sidebar-pins", scenario: "default", enter: ["roster"] },
@@ -99,6 +104,7 @@ export const STATES = [
 const SCENARIOS = {
   default: { messages: 0 },
   long: { messages: 300 },
+  group: { messages: 0, query: { fakeGroup: "1" } },
 };
 
 /** @param {string[]} argv */
@@ -217,6 +223,20 @@ async function enterState(action, arg, mac) {
     return wait(() => document.querySelector(arg), arg).then((button) => {
       button.click();
       return settleDialog();
+    });
+  }
+  if (action === "group") {
+    return wait(() => document.querySelector(arg), arg).then((button) => {
+      button.click();
+      return wait(
+        () =>
+          document
+            .querySelector(".thread-scroll")
+            ?.textContent?.includes("Please review the layout.")
+            ? true
+            : null,
+        "group transcript",
+      );
     });
   }
   if (action === "palette") {
@@ -709,7 +729,8 @@ async function reload(cdp) {
 
 async function runScenario(name, states, sizes, themes, options, mac) {
   const results = [];
-  const app = await launch({ messages: SCENARIOS[name].messages });
+  const scenario = SCENARIOS[name];
+  const app = await launch({ messages: scenario.messages, query: scenario.query });
   try {
     const { cdp } = app;
     await cdp.send("Page.enable");

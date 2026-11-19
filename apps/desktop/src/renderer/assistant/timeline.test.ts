@@ -63,16 +63,17 @@ const build = (
   unread: string | null = null,
   extra: {
     runs?: Run[]
+    draft?: Run | null
     subagents?: Subagent[]
     topicAt?: readonly number[]
-    group?: { coordinatorId: string } | null
+    group?: { coordinatorId: string; coordinatorSessionKey?: string } | null
   } = {},
 ) =>
   buildTimeline({
     entries: messages.map((m) => ({ message: m, delivery: { state: 'delivered' } })),
     firstUnreadId: unread,
     runs: extra.runs ?? [],
-    draft: null,
+    draft: extra.draft ?? null,
     subagents: extra.subagents ?? [],
     now,
     topicAt: extra.topicAt,
@@ -80,19 +81,21 @@ const build = (
   })
 
 const describeItem = (item: TimelineItem) =>
-  item.kind === 'day-stamp'
-    ? `stamp ${item.label}`
-    : item.kind === 'bubble'
-      ? item.speakerAgentId
-        ? `bubble ${item.message.id} speaker:${item.speakerAgentId}`
-        : `bubble ${item.message.id}`
-      : item.kind === 'system-line'
-        ? `${item.kind} ${item.message.id}`
-        : item.kind === 'system-event'
-          ? `system-event ${item.event.label}`
-          : item.kind === 'no-reply'
-            ? 'no-reply'
-            : item.kind
+  item.kind === 'typing'
+    ? `typing ${item.agentId}`
+    : item.kind === 'day-stamp'
+      ? `stamp ${item.label}`
+      : item.kind === 'bubble'
+        ? item.speakerAgentId
+          ? `bubble ${item.message.id} speaker:${item.speakerAgentId}`
+          : `bubble ${item.message.id}`
+        : item.kind === 'system-line'
+          ? `${item.kind} ${item.message.id}`
+          : item.kind === 'system-event'
+            ? `system-event ${item.event.label}`
+            : item.kind === 'no-reply'
+              ? 'no-reply'
+              : item.kind
 
 const works = (items: TimelineItem[]): Work[] =>
   items.flatMap((item) => (item.kind === 'work' ? [item.work] : []))
@@ -227,6 +230,188 @@ describe('buildTimeline', () => {
     }
     const items = build([message('u1', 'user', at(15, 10, 0)), send])
     expect(items.map(describeItem)).toContain('system-event → handed to research')
+  })
+})
+
+describe('group timeline', () => {
+  const send: Message = {
+    ...message('send-1', 'tool', at(15, 10, 4)),
+    tool: {
+      tool: 'sessions_send',
+      title: 'Session Send',
+      input: '{"agentId":"research","message":"Check."}',
+      output: 'done',
+    },
+  }
+  const research: Message = {
+    ...message('from-research', 'user', at(15, 10, 4)),
+    text: [
+      '[Inter-session message] sourceSession=agent:research:main sourceTool=sessions_send',
+      'Copy looks consistent.',
+    ].join('\n'),
+    provenance: {
+      kind: 'inter_session',
+      sourceSessionKey: 'agent:research:main',
+      sourceTool: 'sessions_send',
+    },
+  }
+  const messages = [
+    message('u1', 'user', at(15, 10, 0)),
+    message('chief-reply', 'assistant', at(15, 10, 5)),
+    send,
+    research,
+    message('u2', 'user', at(15, 10, 2)),
+  ]
+  const draft = run('live', at(15, 10, 6), {
+    progress: 'Thinking…',
+    draft: '',
+    steps: [
+      {
+        id: 'sent',
+        tool: 'sessions_send',
+        title: 'Session Send',
+        status: 'done',
+        startedAt: at(15, 10, 4),
+        endedAt: at(15, 10, 4),
+        input: '{"agentId":"research"}',
+        output: 'done',
+      },
+    ],
+  })
+
+  it('sorts a turn-grouped transcript by time and drops the work trace', () => {
+    const items = build(messages, null, { group: { coordinatorId: 'chief' } })
+    expect(items.map(describeItem)).toEqual([
+      'stamp Today 10:00 AM',
+      'bubble u1',
+      'bubble u2',
+      'bubble from-research speaker:research',
+      'bubble chief-reply speaker:chief',
+    ])
+    const attributed = items.find((item) => item.kind === 'bubble' && item.key === 'from-research')
+    expect(attributed?.kind === 'bubble' && attributed.message.text).toBe('Copy looks consistent.')
+    expect(items.some((item) => item.kind === 'work')).toBe(false)
+    expect(items.some((item) => item.kind === 'system-event')).toBe(false)
+    expect(items.some((item) => item.kind === 'streaming-run')).toBe(false)
+  })
+
+  it('keeps the 1:1 work trace and turns a running draft into typing in a group', () => {
+    const oneToOne = build(messages, null, { draft })
+    expect(oneToOne.some((item) => item.kind === 'work')).toBe(true)
+    expect(oneToOne.some((item) => item.kind === 'streaming-run')).toBe(true)
+    expect(oneToOne.some((item) => item.kind === 'typing')).toBe(false)
+
+    const grouped = build(messages, null, { draft, group: { coordinatorId: 'chief' } })
+    expect(grouped.map(describeItem)).toEqual([
+      'stamp Today 10:00 AM',
+      'bubble u1',
+      'bubble u2',
+      'bubble from-research speaker:research',
+      'bubble chief-reply speaker:chief',
+      'typing chief',
+    ])
+    expect(grouped.some((item) => item.kind === 'streaming-run')).toBe(false)
+    expect(grouped.some((item) => item.kind === 'work')).toBe(false)
+  })
+
+  it('shows one typing row per working bot, coordinator first', () => {
+    const live = run('live', at(15, 10, 6), {
+      steps: [
+        {
+          id: 's1',
+          tool: 'sessions_send',
+          title: 'Session Send',
+          status: 'running',
+          startedAt: at(15, 10, 4),
+          endedAt: null,
+          input: '{"agentId":"research","message":"Check."}',
+          output: null,
+        },
+        {
+          id: 's2',
+          tool: 'SESSIONS_SEND',
+          title: 'Session Send again',
+          status: 'running',
+          startedAt: at(15, 10, 4),
+          endedAt: null,
+          input: '{"agentId":"research","message":"Again."}',
+          output: null,
+        },
+      ],
+    })
+    const items = build([message('u1', 'user', at(15, 10, 0))], null, {
+      runs: [live],
+      group: { coordinatorId: 'chief' },
+    })
+    expect(
+      items.map(describeItem).filter((line) => line === 'bubble u1' || line.startsWith('typing')),
+    ).toEqual(['bubble u1', 'typing chief', 'typing research'])
+  })
+
+  it('drops typing when the run and the send are finished', () => {
+    const done = run('done-run', at(15, 10, 1), {
+      state: 'done',
+      endedAt: at(15, 10, 5),
+      steps: [
+        {
+          id: 's1',
+          tool: 'sessions_send',
+          title: 'Session Send',
+          status: 'done',
+          startedAt: at(15, 10, 4),
+          endedAt: at(15, 10, 4),
+          input: '{"agentId":"research"}',
+          output: 'done',
+        },
+      ],
+    })
+    const items = build(
+      [message('u1', 'user', at(15, 10, 0)), message('a1', 'assistant', at(15, 10, 5))],
+      null,
+      { runs: [done], group: { coordinatorId: 'chief' } },
+    )
+    expect(items.some((item) => item.kind === 'typing')).toBe(false)
+    expect(items.map(describeItem)).toContain('bubble a1 speaker:chief')
+  })
+
+  it('keeps a routine notice, a system line, and a saved empty failure in time order', () => {
+    const routine: Message = {
+      ...message('cron-u', 'user', at(15, 10, 1)),
+      text: '[cron:job-1] wake',
+      display: false,
+      provenance: { kind: 'internal_system', sourceTool: 'cron', jobId: 'job-1' },
+    }
+    const failed: Message = {
+      ...message('err', 'assistant', at(15, 10, 4)),
+      text: '',
+      error: true,
+      failure: { error: 'Overloaded', model: null },
+    }
+    const items = build(
+      [
+        message('u1', 'user', at(15, 10, 0)),
+        message('a1', 'assistant', at(15, 10, 5)),
+        toolMessage('t1', at(15, 10, 2)),
+        routine,
+        { ...message('stop', 'system', at(15, 10, 3)), text: 'Stopped' },
+        failed,
+      ],
+      null,
+      { group: { coordinatorId: 'chief' } },
+    )
+    expect(items.map(describeItem)).toEqual([
+      'stamp Today 10:00 AM',
+      'bubble u1',
+      'system-event Routine ran',
+      'system-line stop',
+      'run-error',
+      'bubble a1 speaker:chief',
+    ])
+    expect(items.find((item) => item.kind === 'run-error')).toMatchObject({
+      at: at(15, 10, 4),
+      retry: true,
+      failure: { error: 'Overloaded', model: null },
+    })
   })
 })
 

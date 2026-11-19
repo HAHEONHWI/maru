@@ -83,9 +83,15 @@ function scrollerBox(): ScrollBox {
 
 function renderThread(
   items: ThreadItem[],
-  props: { older?: OlderStatus; onLoadOlder?: () => void } = {},
+  agentsOrProps:
+    { id: string; name: string }[] | { older?: OlderStatus; onLoadOlder?: () => void } = [],
+  maybeProps: { older?: OlderStatus; onLoadOlder?: () => void } = {},
 ) {
+  const agents = Array.isArray(agentsOrProps) ? agentsOrProps : []
+  const props = Array.isArray(agentsOrProps) ? maybeProps : agentsOrProps
   const environment = stubEnvironment()
+  const state = environment.store.getState()
+  state.index.agents = agents as typeof state.index.agents
   const tree = (next: ThreadItem[], extra: typeof props = props) => (
     <AssistantContext.Provider value={environment}>
       <UiProvider container={null}>
@@ -176,6 +182,47 @@ describe('Thread streaming focus', () => {
     expect(reply).toHaveProperty('tabIndex', 0)
     expect(reply?.hasAttribute('data-active')).toBe(true)
     expect(reply?.matches(':focus')).toBe(false)
+  })
+})
+
+describe('Thread typing row', () => {
+  it('shows who is typing and not a thinking or working trace', () => {
+    renderThread(
+      [
+        bubble('u1', 'user', 'Please review the layout.'),
+        { kind: 'typing', key: 'typing-research', agentId: 'research' },
+      ],
+      [{ id: 'research', name: 'Research' }],
+    )
+    const row = screen.getByRole('status', { name: 'Research is typing' })
+    expect(row.className).toContain('typing-row')
+    expect(row.textContent).toContain('Research is typing')
+    expect(screen.queryByText('Thinking…')).toBeNull()
+    expect(screen.queryByText(/Working for/)).toBeNull()
+    expect(row.hasAttribute('data-message-id')).toBe(false)
+  })
+
+  it('follows the bottom when a typing row appears', () => {
+    const { box, rerenderItems } = renderThread([bubble('u1', 'user', 'Hello')])
+    expect(box.scrollTop).toBe(box.scrollHeight)
+    box._scrollHeight = 2400
+    act(() => {
+      rerenderItems([
+        bubble('u1', 'user', 'Hello'),
+        { kind: 'typing', key: 'typing-writing', agentId: 'writing' },
+      ])
+    })
+    expect(box.scrollTop).toBe(2400)
+
+    box._scrollHeight = 2800
+    act(() => {
+      rerenderItems([
+        bubble('u1', 'user', 'Hello'),
+        { kind: 'typing', key: 'typing-research', agentId: 'research' },
+        { kind: 'typing', key: 'typing-writing', agentId: 'writing' },
+      ])
+    })
+    expect(box.scrollTop).toBe(2800)
   })
 })
 

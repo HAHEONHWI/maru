@@ -14,7 +14,10 @@ import {
 import { flushSync } from 'react-dom'
 import type { Run, RunFailure } from '../../shared/assistant'
 import type { GroupMemberName } from '../../shared/groupRouting'
+import { useResolvedAppearance } from './agentAppearance'
+import { AgentAvatar } from './Avatar'
 import { BriefingCard } from './BriefingCard'
+import { useAssistantSelector } from './context'
 import type { BriefingFeedItem } from './briefingFeed'
 import { Icon } from './icons'
 import { Bubble } from './MessageBubble'
@@ -68,7 +71,20 @@ function StreamingRun({ run }: { run: Run }) {
   )
 }
 
-/** A turn the model failed to answer: what failed, on which model, and Retry on the newest. */
+function TypingRow({ agentId }: { agentId: string }) {
+  const agents = useAssistantSelector((state) => state.index.agents)
+  const agent = agents.find((candidate) => candidate.id === agentId)
+  const appearance = useResolvedAppearance(agentId, agent?.name ?? agentId)
+  const name = appearance.displayName || agentId
+  const label = `${name} is typing`
+  return (
+    <div className="typing-row" role="status" aria-label={label}>
+      <AgentAvatar id={agentId} name={agent?.name ?? agentId} size="xs" />
+      <span>{label}</span>
+    </div>
+  )
+}
+
 function RunErrorRow({ failure, retry }: { failure: RunFailure; retry: boolean }) {
   const { actions } = useContext(ThreadContext)
   const onRetry = retry ? actions?.retryFailed : undefined
@@ -139,6 +155,8 @@ const Item = memo(function Item({
       return <WorkTrace work={item.work} />
     case 'streaming-run':
       return <StreamingRun run={item.run} />
+    case 'typing':
+      return <TypingRow agentId={item.agentId} />
     case 'run-error':
       return <RunErrorRow failure={item.failure} retry={item.retry} />
     case 'briefing-card':
@@ -154,7 +172,8 @@ function tailSignature(items: ThreadItem[]): string {
   const draft = last?.kind === 'streaming-run' ? last.run.draft.length : 0
   const steps = work?.kind === 'work' ? work.work.steps.length + work.work.subagents.length : 0
   const card = last?.kind === 'briefing-card' ? last.run.output.text.length : 0
-  return `${last?.key}:${draft}:${steps}:${card}:${incoming?.key}`
+  const typing = items.flatMap((item) => (item.kind === 'typing' ? [item.key] : [])).join(',')
+  return `${last?.key}:${draft}:${steps}:${card}:${incoming?.key}:${typing}`
 }
 
 function focusableId(item: ThreadItem): string | null {

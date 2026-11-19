@@ -31,6 +31,7 @@ function itemTimestamp(item: ConversationItem): number | null {
     case 'day-stamp':
     case 'new-divider':
     case 'topic-divider':
+    case 'typing':
       return null
   }
 }

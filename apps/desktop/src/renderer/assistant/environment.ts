@@ -85,7 +85,10 @@ export async function resolveEnvironment(): Promise<ResolvedEnvironment> {
   const agentAppearance = createFakeAgentAppearanceApi()
   agentAppearanceStore.use(agentAppearance)
   return {
-    api: createFakeAssistant({ longThread: Number(query.get('fakeLong')) || 0 }),
+    api: createFakeAssistant({
+      longThread: Number(query.get('fakeLong')) || 0,
+      groupThread: query.get('fakeGroup') === '1',
+    }),
     platform: bridge?.platform ?? (navigator.userAgent.includes('Mac') ? 'darwin' : 'linux'),
     versions: bridge?.versions ?? null,
     hasApprovals,
