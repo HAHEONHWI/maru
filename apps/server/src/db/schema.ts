@@ -622,6 +622,16 @@ CREATE TABLE workers (
 CREATE INDEX workers_bot ON workers (bot_id, updated_at);
 `;
 
+const CACHE_ROWS_SQL = `
+CREATE TABLE cache_rows (
+  domain TEXT NOT NULL,
+  row_id TEXT NOT NULL,
+  ord INTEGER NOT NULL,
+  body TEXT NOT NULL CHECK (json_valid(body)),
+  PRIMARY KEY (domain, row_id)
+);
+`;
+
 export const MIGRATIONS: readonly Migration[] = [
   {
     version: 1,
@@ -700,6 +710,11 @@ export const MIGRATIONS: readonly Migration[] = [
     version: 15,
     name: "workers",
     sql: WORKERS_SQL,
+  },
+  {
+    version: 16,
+    name: "cache_rows",
+    sql: CACHE_ROWS_SQL,
   },
 ];
 
