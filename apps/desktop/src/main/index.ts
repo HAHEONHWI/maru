@@ -229,6 +229,7 @@ async function createMainWindow(): Promise<void> {
   )
   const disposeRuns = registerRuns(window, {
     settings: workspaces,
+    log,
     listNodes: () =>
       assistantService
         ? assistantService.listNodes()
