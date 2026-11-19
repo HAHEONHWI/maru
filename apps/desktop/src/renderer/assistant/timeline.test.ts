@@ -546,7 +546,7 @@ describe('group timeline', () => {
     ).toEqual([['u-own', 'Please review the layout.', 'user', null]])
   })
 
-  it('renders [Maru group direct: …] openers as from group <name> system events in 1:1 chats', () => {
+  it('renders [Maru group direct: …] openers as from team <name> system events in 1:1 chats', () => {
     const opener: Message = {
       ...message('direct-u1', 'user', at(15, 10, 0)),
       text: withDirectGroupPreamble(
@@ -566,7 +566,7 @@ describe('group timeline', () => {
     const items = build([opener, reply])
     expect(items.map(describeItem)).toEqual([
       'stamp Today 10:00 AM',
-      'system-event from group Design review',
+      'system-event from team Design review',
       'bubble direct-a1',
     ])
   })

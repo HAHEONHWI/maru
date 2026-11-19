@@ -45,7 +45,7 @@ export function AgentToAgentNotice({ policy, error, onClose, onEnabled }: Props)
               Agent-to-agent messaging is off
             </Dialog.Title>
             <Dialog.Description className="memory-dialog-description">
-              Bot-to-bot messages and group coordination need Gateway{' '}
+              Bot-to-bot messages and team coordination need Gateway{' '}
               <code>tools.agentToAgent.enabled</code> (default on). Turn it on in the Gateway
               config, or confirm below so Maru can set it with <code>config.patch</code>.
             </Dialog.Description>

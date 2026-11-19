@@ -40,7 +40,7 @@ export function MentionPicker({
       id={id}
       className="mention-picker"
       role="listbox"
-      aria-label="Mention a group member"
+      aria-label="Mention a team member"
     >
       {members.map((member, index) => {
         const selected = index === activeIndex

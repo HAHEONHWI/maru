@@ -1810,7 +1810,8 @@ export function createAssistantStore(
         return { ok: false as const, error: 'Creating bots is unavailable.' }
       }
       const name = input.name.trim()
-      const placeholderId = `pending:${String(++localIds)}`
+      const serverId = state.index.serverPaired ? crypto.randomUUID() : null
+      const placeholderId = serverId ?? `pending:${String(++localIds)}`
       const placeholder = makePlaceholderAgent(placeholderId, name, input.title ?? null)
       const snapshot = state.optimistic
       let createdId: string | null = null
@@ -1828,7 +1829,7 @@ export function createAssistantStore(
           dispatch({ type: 'optimistic', optimistic: previous })
         },
         commit: async () => {
-          const result = await create(input)
+          const result = await create(serverId ? { ...input, id: serverId } : input)
           if (!result.ok) {
             error = result.error
             return result
@@ -1837,10 +1838,12 @@ export function createAssistantStore(
           return { ok: true as const }
         },
       })
-      dispatch({
-        type: 'optimistic',
-        optimistic: clearPlaceholder(state.optimistic, placeholderId),
-      })
+      if (!serverId || !ok) {
+        dispatch({
+          type: 'optimistic',
+          optimistic: clearPlaceholder(state.optimistic, placeholderId),
+        })
+      }
       if (!ok || !createdId) return { ok: false as const, error }
       return { ok: true as const, agentId: createdId }
     },

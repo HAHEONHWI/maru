@@ -92,7 +92,7 @@ describe('SystemEvent', () => {
     expect(screen.queryByText('You')).toBeNull()
   })
 
-  it('renders a 1:1 direct group opener as a small "from group <name>" label instead of raw preamble', () => {
+  it('renders a 1:1 direct team opener as a small "from team <name>" label instead of raw preamble', () => {
     saveBotGroups([
       {
         id: 'design-review',
@@ -124,7 +124,7 @@ describe('SystemEvent', () => {
     const event = readSystemEvent(opener)
     if (!event) throw new Error('expected group-message system event')
     renderEvent(event)
-    expect(screen.getByText('from group Design review')).toBeTruthy()
+    expect(screen.getByText('from team Design review')).toBeTruthy()
     expect(screen.queryByText(/\[Maru group direct:/)).toBeNull()
 
     cleanup()
@@ -137,6 +137,6 @@ describe('SystemEvent', () => {
     })
     if (!structured) throw new Error('expected structured group-message event')
     renderEvent(structured)
-    expect(screen.getByText('from group Launch Ops')).toBeTruthy()
+    expect(screen.getByText('from team Launch Ops')).toBeTruthy()
   })
 })

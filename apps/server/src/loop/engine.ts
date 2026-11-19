@@ -35,6 +35,7 @@ import {
 } from "../providers/index.js";
 import type { SecretStore } from "../secrets/store.js";
 import { MODEL_TOOLS } from "../tools/catalog.js";
+import { connectionLines } from "../tools/connector.js";
 import { redactStoredText } from "../tools/redact.js";
 import { compactTurn, readCompaction, type CompactRequest } from "./compact.js";
 import { composeSystem, contextFor, withSummary } from "./context.js";
@@ -1112,7 +1113,7 @@ function compactionRequest(
 
 function systemFor(host: LoopHost, botId: string): string | undefined {
   if (host.dataDir === undefined) return undefined;
-  const text = composeSystem(readTurnSources(host.dataDir, botId));
+  const text = composeSystem({ ...readTurnSources(host.dataDir, botId), connections: connectionLines(host.db) });
   return text.length === 0 ? undefined : text;
 }
 

@@ -18,14 +18,14 @@ function ContextChip({ state, agent }: { state: AssistantState; agent: Agent | n
 
   if (view.kind === 'group') {
     const group = getBotGroup(view.groupId)
-    const name = group?.name ?? 'Group'
+    const name = group?.name ?? 'Team'
     return (
-      <div className="context-chip" data-static="true" aria-label={`${name}, group`}>
+      <div className="context-chip" data-static="true" aria-label={`${name}, team`}>
         <span className="context-chip-name">{name}</span>
         <span className="context-chip-sep" aria-hidden="true">
           ·
         </span>
-        <span className="context-chip-session">Group</span>
+        <span className="context-chip-session">Team</span>
       </div>
     )
   }
