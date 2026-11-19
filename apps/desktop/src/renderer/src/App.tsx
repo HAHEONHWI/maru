@@ -23,6 +23,7 @@ function PopoutApp({ environment }: { environment: ResolvedEnvironment }) {
     memory: environment.memory,
     workers: environment.workers,
     modelAccounts: environment.modelAccounts,
+    subscriptions: environment.subscriptions,
     workspaceLayout: environment.workspaceLayout,
   }))
 
@@ -55,6 +56,7 @@ export function App({ environment }: { environment: ResolvedEnvironment }) {
     memory,
     workers,
     modelAccounts,
+    subscriptions,
     workspaceLayout,
   } = environment
   return (
@@ -67,6 +69,7 @@ export function App({ environment }: { environment: ResolvedEnvironment }) {
       memory={memory}
       workers={workers}
       modelAccounts={modelAccounts}
+      subscriptions={subscriptions}
       workspaceLayout={workspaceLayout}
     />
   )
