@@ -132,6 +132,8 @@ describe("POST /pair", () => {
   it("accepts a code, a base64url public key, and a name", () => {
     expect(parse(pairRequest, { code: "ABC-123", publicKey: "MCowBQYDK2VwAyEA", name: "test-box" }).ok).toBe(true);
     expect(parse(pairResponse, { device: "dev-1" }).ok).toBe(true);
+    expect(parse(pairRequest, { code: "ABC-123", publicKey: "MCowBQYDK2VwAyEA", name: "test-box", kind: "joined" }).ok).toBe(true);
+    expect(parse(pairRequest, { code: "ABC-123", publicKey: "MCowBQYDK2VwAyEA", name: "test-box", kind: "primary" }).ok).toBe(false);
   });
 
   it("refuses a padded key, a short code, and an unknown field", () => {

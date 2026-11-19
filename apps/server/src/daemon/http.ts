@@ -134,6 +134,16 @@ async function pair(req: IncomingMessage, res: ServerResponse, services: Service
   }
   try {
     parsePublicKey(request.value.publicKey);
+    const found = services.pairing.find(request.value.code);
+    if (found === null) {
+      sendError(res, 401, "unauthorized", "the pairing code is unknown, used, or expired");
+      return;
+    }
+    const kind = request.value.kind;
+    if (kind !== undefined && kind !== found.kind) {
+      sendError(res, 409, "conflict", `this code was issued for a ${found.kind} device`);
+      return;
+    }
     const pending = services.pairing.redeem(request.value.code);
     if (pending === null) {
       sendError(res, 401, "unauthorized", "the pairing code is unknown, used, or expired");
@@ -215,7 +225,7 @@ function unlockStatus(code: string): number {
 }
 
 /** The parsed body, or undefined after answering a bad one. */
-async function readJson(req: IncomingMessage, res: ServerResponse): Promise<unknown> {
+export async function readJson(req: IncomingMessage, res: ServerResponse): Promise<unknown> {
   const chunks: Buffer[] = [];
   let size = 0;
   for await (const chunk of req) {
@@ -236,7 +246,7 @@ async function readJson(req: IncomingMessage, res: ServerResponse): Promise<unkn
   return json.value;
 }
 
-function pathnameOf(url: string | undefined): string | null {
+export function pathnameOf(url: string | undefined): string | null {
   if (url === undefined) return null;
   try {
     return new URL(url, "http://127.0.0.1").pathname;
@@ -245,11 +255,11 @@ function pathnameOf(url: string | undefined): string | null {
   }
 }
 
-function sendError(res: ServerResponse, status: number, code: ErrorCode, message: string): void {
+export function sendError(res: ServerResponse, status: number, code: ErrorCode, message: string): void {
   sendJson(res, status, { ok: false, error: { code, message: clip(message) } });
 }
 
-function sendJson(res: ServerResponse, status: number, body: unknown): void {
+export function sendJson(res: ServerResponse, status: number, body: unknown): void {
   if (res.headersSent) return;
   const payload = JSON.stringify(body);
   res.statusCode = status;

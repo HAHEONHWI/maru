@@ -2,7 +2,9 @@ import { request as httpRequest } from "node:http";
 import {
   boolean,
   integer,
+  nullable,
   object,
+  oneOf,
   parse,
   parseServerFrame,
   string,
@@ -11,10 +13,17 @@ import {
   type Result,
 } from "@chaeyn/maru-protocol";
 import { APPROVAL_WAIT_MS, TURN_TOKEN_ENV, TURN_TOKEN_HEADER } from "../approvals/token.js";
-import type { DaemonStatus } from "../daemon/status.js";
+import { JOIN_STATES, type DaemonStatus } from "../daemon/status.js";
 import { DaemonError } from "../daemon/errors.js";
 
 const REQUEST_TIMEOUT_MS = 2_000;
+
+const joinSchema = object({
+  primary: string({ min: 1, max: 2048 }),
+  device: string({ min: 1, max: 128 }),
+  state: oneOf(JOIN_STATES),
+  lastSeq: nullable(integer({ min: 0 })),
+});
 
 const statusSchema = object({
   ok: boolean,
@@ -26,7 +35,7 @@ const statusSchema = object({
   protocol: integer({ min: 1 }),
   schemaVersion: integer({ min: 0 }),
   startedAt: string({ min: 1, max: 40 }),
-});
+}, { join: joinSchema });
 
 export interface DaemonResponse {
   readonly statusCode: number;
@@ -123,6 +132,7 @@ export async function fetchStatus(socketPath: string): Promise<DaemonStatus> {
     protocol: value.protocol,
     schemaVersion: value.schemaVersion,
     startedAt: value.startedAt,
+    ...(value.join === undefined ? {} : { join: value.join }),
   };
 }
 
@@ -136,6 +146,12 @@ export function formatStatus(status: DaemonStatus): string {
     `protocol: ${String(status.protocol)}`,
     `schema: ${String(status.schemaVersion)}`,
     `started: ${status.startedAt}`,
+    ...(status.join === undefined ? [] : [
+      `joined: ${status.join.primary}`,
+      `device: ${status.join.device}`,
+      `link: ${status.join.state}`,
+      `last seq: ${status.join.lastSeq === null ? "none" : String(status.join.lastSeq)}`,
+    ]),
     "",
   ].join("\n");
 }

@@ -196,21 +196,32 @@ export type Approval = Infer<typeof approval>;
 
 export const HTTP_PROVIDERS = ["anthropic", "openai", "google", "xai", "openrouter", "openai-compatible"] as const;
 export const AGENT_ENGINES = ["claude", "codex"] as const;
-export const ACCOUNT_STATUSES = ["ok", "needs-sign-in", "unusable", "unknown"] as const;
+export const API_KEY_STATUSES = ["ok", "needs-sign-in", "unusable", "unknown"] as const;
+export const CHATGPT_STATUSES = ["signed-out", "signed-in", "needs-sign-in", "plan-sharing-not-granted", "usage-limit-reached"] as const;
+export const SUBSCRIPTION_STATUSES = ["signed-out", "signed-in", "needs-sign-in"] as const;
+export const ACCOUNT_STATUSES = [
+  "ok",
+  "needs-sign-in",
+  "unusable",
+  "unknown",
+  "signed-out",
+  "signed-in",
+  "plan-sharing-not-granted",
+  "usage-limit-reached",
+] as const;
 
 const accountCommon = {
   id,
   label,
-  status: oneOf(ACCOUNT_STATUSES),
   skipUntil: nullable(timestamp),
   error: nullable(text),
 };
 
 /** An account as clients see it: never the secret. */
 export const account = tagged("kind", {
-  "api-key": object({ ...accountCommon, provider: oneOf(HTTP_PROVIDERS), baseUrl: nullable(url) }),
-  subscription: object({ ...accountCommon, engine: oneOf(AGENT_ENGINES) }),
-  chatgpt: object({ ...accountCommon, clientId: string({ min: 1, max: 256 }) }),
+  "api-key": object({ ...accountCommon, status: oneOf(API_KEY_STATUSES), provider: oneOf(HTTP_PROVIDERS), baseUrl: nullable(url) }),
+  subscription: object({ ...accountCommon, status: oneOf(SUBSCRIPTION_STATUSES), engine: oneOf(AGENT_ENGINES) }),
+  chatgpt: object({ ...accountCommon, status: oneOf(CHATGPT_STATUSES), clientId: string({ min: 1, max: 256 }) }),
 });
 export type Account = Infer<typeof account>;
 

@@ -110,6 +110,17 @@ export function listAgentModels(input: AgentCommand): Promise<readonly string[]>
   });
 }
 
+export function readAgentSignIn(input: AgentCommand): Promise<unknown> {
+  return enqueue(input.accountId, async () => {
+    const entry = await getEntry(input);
+    try {
+      return await entry.peer.request(CLAUDE_ENGINE.signInMethod, {});
+    } finally {
+      await finish(entry, input.signal);
+    }
+  });
+}
+
 export function runAgentSession(input: AgentSession): Promise<AgentTurn> {
   return enqueue(input.accountId, async () => {
     const entry = await getEntry(input);

@@ -286,8 +286,7 @@ class ChatReduce {
       const part = obj(raw);
       const fn = obj(part["function"]);
       const id = str(part["id"]);
-      // A part with no index continues the last call unless it carries a new id.
-      const index = num(part["index"]) ?? (id && this.#calls.at(-1)?.id !== id ? this.#calls.length : this.#calls.length - 1);
+      const index = num(part["index"]) ?? this.#openCall(id);
       const call = (this.#calls[index] ??= { id: "", name: "", arguments: "" });
       if (id) call.id = id;
       const { index: _index, id: _id, type: _type, function: _function, ...extra } = part;
@@ -297,6 +296,14 @@ class ChatReduce {
     }
     this.#finish = str(choice["finish_reason"]) ?? this.#finish;
     return emitted;
+  }
+
+  #openCall(id: string | undefined): number {
+    const last = this.#calls.length - 1;
+    if (last < 0) return 0;
+    const current = this.#calls[last];
+    if (id !== undefined && id.length > 0 && current !== undefined && current.id.length > 0 && current.id !== id) return last + 1;
+    return last;
   }
 
   end(): ModelEvent[] {

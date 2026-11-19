@@ -127,7 +127,7 @@ export const sampleAccounts: readonly Account[] = [
     kind: "chatgpt",
     id: "acct-chatgpt",
     label: "Test plan",
-    status: "ok",
+    status: "signed-in",
     skipUntil: null,
     error: null,
     clientId: "oaiapp_example",
