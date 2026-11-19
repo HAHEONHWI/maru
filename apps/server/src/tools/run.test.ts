@@ -446,7 +446,7 @@ function statMode(path: string): number {
 }
 
 function commandPids(needle: string): number[] {
-  const output = execFileSync("ps", ["-eo", "pid=,args="], { encoding: "utf8", maxBuffer: 16 * 1024 * 1024 });
+  const output = execFileSync("ps", ["-eo", "pid=,args="], { encoding: "utf8", maxBuffer: 8 * 1024 * 1024 });
   const pids: number[] = [];
   for (const line of output.split("\n")) {
     const trimmed = line.trim();
