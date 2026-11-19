@@ -65,6 +65,12 @@ export function openDatabase(filename: string, options?: OpenDatabaseOptions): D
  * Apply pending migrations. Each migration commits on its own, so a failed
  * one leaves the previous version in place. Running this twice is a no-op
  * once every migration in `migrations` is recorded.
+ *
+ * A database that recorded version 5 as `chatgpt_account` already rebuilt
+ * `accounts`. When this list names version 5 `entry_skips` and version 6
+ * `chatgpt_account`, that history is relabeled and `entry_skips` is created
+ * without rebuilding `accounts` again. A database that already ran the
+ * version 6 rebuild keeps the nulled columns and still gains `entry_skips`.
  */
 export function migrate(db: DatabaseSync, migrations: readonly Migration[] = MIGRATIONS): void {
   if (db.isTransaction) {
@@ -72,20 +78,22 @@ export function migrate(db: DatabaseSync, migrations: readonly Migration[] = MIG
   }
   assertMigrationList(migrations);
   db.exec(SCHEMA_MIGRATIONS_SQL);
-  const applied = appliedVersions(db);
+  const recorded = appliedVersions(db);
   const known = new Set(migrations.map((migration) => migration.version));
-  for (const version of applied) {
+  for (const version of recorded) {
     if (!known.has(version)) {
       throw new Error(`database has unknown migration version ${String(version)}`);
     }
   }
   const latestKnown = migrations.at(-1)?.version ?? 0;
-  const newestApplied = maxVersion(applied);
+  const newestApplied = maxVersion(recorded);
   if (newestApplied > latestKnown) {
     throw new Error(
       `database schema version ${String(newestApplied)} is newer than this build (${String(latestKnown)})`,
     );
   }
+  reconcileLegacyChatGptVersion(db, migrations);
+  const applied = appliedVersions(db);
   for (const migration of migrations) {
     if (applied.has(migration.version)) continue;
     applyMigration(db, migration);
@@ -166,6 +174,58 @@ function eventsAfterStatement(db: DatabaseSync): StatementSync {
   const statement = db.prepare(EVENTS_AFTER_SQL);
   eventsAfterStatements.set(db, statement);
   return statement;
+}
+
+function reconcileLegacyChatGptVersion(db: DatabaseSync, migrations: readonly Migration[]): void {
+  const entrySkips = migrations.find((migration) => migration.version === 5 && migration.name === "entry_skips");
+  const chatGpt = migrations.find((migration) => migration.version === 6 && migration.name === "chatgpt_account");
+  if (entrySkips === undefined || chatGpt === undefined) return;
+  if (migrationName(db, 5) !== "chatgpt_account") return;
+  const recorded6 = migrationName(db, 6);
+  if (recorded6 !== undefined && recorded6 !== chatGpt.name) return;
+  if (recorded6 === undefined && !accountsHasClientId(db)) {
+    throw new Error("version 5 is named chatgpt_account but accounts has no client_id column");
+  }
+  db.exec("BEGIN IMMEDIATE");
+  try {
+    const name5 = migrationName(db, 5);
+    const name6 = migrationName(db, 6);
+    if (name5 !== "chatgpt_account" || (name6 !== undefined && name6 !== chatGpt.name)) {
+      db.exec("ROLLBACK");
+      return;
+    }
+    if (!tableExists(db, "entry_skips")) db.exec(entrySkips.sql);
+    db.prepare("UPDATE schema_migrations SET name = ? WHERE version = 5 AND name = 'chatgpt_account'").run(
+      entrySkips.name,
+    );
+    if (name6 === undefined) {
+      db.prepare("INSERT INTO schema_migrations (version, name, applied_at) VALUES (?, ?, ?)").run(
+        chatGpt.version,
+        chatGpt.name,
+        nowIso(),
+      );
+    }
+    db.exec("COMMIT");
+  } catch (error) {
+    if (db.isTransaction) db.exec("ROLLBACK");
+    throw error;
+  }
+}
+
+function migrationName(db: DatabaseSync, version: number): string | undefined {
+  const row = db.prepare("SELECT name FROM schema_migrations WHERE version = ?").get(version);
+  if (row === undefined) return undefined;
+  return textCell(row, "name");
+}
+
+function accountsHasClientId(db: DatabaseSync): boolean {
+  const rows = db.prepare("PRAGMA table_info(accounts)").all();
+  return rows.some((row) => row.name === "client_id");
+}
+
+function tableExists(db: DatabaseSync, name: string): boolean {
+  const row = db.prepare("SELECT 1 AS ok FROM sqlite_master WHERE type = 'table' AND name = ?").get(name);
+  return row !== undefined;
 }
 
 function applyMigration(db: DatabaseSync, migration: Migration): void {

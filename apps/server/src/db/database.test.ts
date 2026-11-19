@@ -229,6 +229,99 @@ describe("migrate from an empty file", () => {
     }
   });
 
+  it("keeps chatgpt columns when version 5 was already the account rebuild", () => {
+    const filename = tempDatabaseFile();
+    const db = openDatabase(filename);
+    const chatGpt = MIGRATIONS.find((migration) => migration.version === 6 && migration.name === "chatgpt_account");
+    if (chatGpt === undefined) throw new Error("chatgpt migration missing");
+    const legacy: readonly Migration[] = [
+      ...MIGRATIONS.filter((migration) => migration.version <= 4),
+      { version: 5, name: "chatgpt_account", sql: chatGpt.sql, foreignKeys: "off" },
+    ];
+    try {
+      migrate(db, legacy);
+      db.prepare(
+        `INSERT INTO accounts (
+          id, provider, kind, label, base_url, status, skip_until, model_list_state, model_list_error, error,
+          client_id, subject, model_list_builtin
+        ) VALUES ('plan', 'openai', 'chatgpt', 'Plan', NULL, 'unknown', NULL, 'stale', NULL, NULL, 'oaiapp_kept', 'subject-kept', 1)`,
+      ).run();
+      db.prepare(
+        `INSERT INTO models (account_id, model_id, name, effort_levels, context_size, fetched_at)
+         VALUES ('plan', 'gpt-test', 'GPT', '[]', NULL, '2026-01-02T03:04:05.000Z')`,
+      ).run();
+      migrate(db);
+      expect(
+        db.prepare("SELECT kind, client_id, subject, model_list_builtin FROM accounts WHERE id = 'plan'").get(),
+      ).toEqual({ kind: "chatgpt", client_id: "oaiapp_kept", subject: "subject-kept", model_list_builtin: 1 });
+      expect(tableNames(db).has("entry_skips")).toBe(true);
+      expect(db.prepare("SELECT model_id FROM models WHERE account_id = 'plan'").get()).toEqual({ model_id: "gpt-test" });
+      expect(db.prepare("SELECT version, name FROM schema_migrations ORDER BY version").all()).toEqual([
+        { version: 1, name: "phase0_phase1" },
+        { version: 2, name: "account_error" },
+        { version: 3, name: "turn_runtime" },
+        { version: 4, name: "connectors" },
+        { version: 5, name: "entry_skips" },
+        { version: 6, name: "chatgpt_account" },
+      ]);
+      db.prepare(
+        `INSERT INTO entry_skips (account_id, model_id, skip_until, error)
+         VALUES ('plan', 'gpt-test', '2026-01-02T03:14:05.000Z', 'limit')`,
+      ).run();
+      const recorded = db.prepare("SELECT version, name, applied_at FROM schema_migrations ORDER BY version").all();
+      migrate(db);
+      expect(db.prepare("SELECT version, name, applied_at FROM schema_migrations ORDER BY version").all()).toEqual(recorded);
+      expect(db.prepare("SELECT client_id FROM accounts WHERE id = 'plan'").get()).toEqual({ client_id: "oaiapp_kept" });
+      expect(db.prepare("SELECT error FROM entry_skips WHERE account_id = 'plan'").get()).toEqual({ error: "limit" });
+    } finally {
+      db.close();
+    }
+  });
+
+  it("creates entry_skips after the version 6 rebuild already ran", () => {
+    const filename = tempDatabaseFile();
+    const db = openDatabase(filename);
+    const chatGpt = MIGRATIONS.find((migration) => migration.version === 6 && migration.name === "chatgpt_account");
+    if (chatGpt === undefined) throw new Error("chatgpt migration missing");
+    const legacy: readonly Migration[] = [
+      ...MIGRATIONS.filter((migration) => migration.version <= 4),
+      { version: 5, name: "chatgpt_account", sql: chatGpt.sql, foreignKeys: "off" },
+    ];
+    try {
+      migrate(db, legacy);
+      db.prepare(
+        `INSERT INTO accounts (
+          id, provider, kind, label, base_url, status, skip_until, model_list_state, model_list_error, error,
+          client_id, subject, model_list_builtin
+        ) VALUES ('plan', 'openai', 'chatgpt', 'Plan', NULL, 'unknown', NULL, 'stale', NULL, NULL, 'oaiapp_kept', 'subject-kept', 1)`,
+      ).run();
+      db.exec("PRAGMA foreign_keys = OFF");
+      db.exec(chatGpt.sql);
+      db.exec("PRAGMA foreign_keys = ON");
+      db.prepare(
+        "INSERT INTO schema_migrations (version, name, applied_at) VALUES (6, 'chatgpt_account', '2026-01-02T03:04:05.000Z')",
+      ).run();
+      expect(db.prepare("SELECT client_id FROM accounts WHERE id = 'plan'").get()).toEqual({ client_id: null });
+      expect(tableNames(db).has("entry_skips")).toBe(false);
+      migrate(db);
+      expect(tableNames(db).has("entry_skips")).toBe(true);
+      expect(db.prepare("SELECT client_id FROM accounts WHERE id = 'plan'").get()).toEqual({ client_id: null });
+      expect(db.prepare("SELECT version, name FROM schema_migrations WHERE version IN (5, 6) ORDER BY version").all()).toEqual([
+        { version: 5, name: "entry_skips" },
+        { version: 6, name: "chatgpt_account" },
+      ]);
+      db.prepare(
+        `INSERT INTO entry_skips (account_id, model_id, skip_until, error)
+         VALUES ('plan', 'gpt-test', '2026-01-02T03:14:05.000Z', 'limit')`,
+      ).run();
+      const recorded = db.prepare("SELECT version, name, applied_at FROM schema_migrations ORDER BY version").all();
+      migrate(db);
+      expect(db.prepare("SELECT version, name, applied_at FROM schema_migrations ORDER BY version").all()).toEqual(recorded);
+    } finally {
+      db.close();
+    }
+  });
+
   it("rolls back a migration that fails and applies the fixed one later", () => {
     const filename = tempDatabaseFile();
     const db = openDatabase(filename);
