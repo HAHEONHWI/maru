@@ -88,11 +88,6 @@ export async function* streamBuilt(
   }
 }
 
-/**
- * The provider's model list. Effort levels and context size are not in the
- * payload. `images` is true because the payload does not say, and the HTTP wires
- * accept images; task 1.2 replaces that from a built-in table.
- */
 export async function listModels(account: HttpAccount, fetchImpl: FetchLike = fetch): Promise<ModelInfo[]> {
   const models: ModelInfo[] = [];
   let after: string | null = null;
