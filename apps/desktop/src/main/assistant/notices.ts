@@ -1,5 +1,6 @@
 import type { NotificationSettings } from '../../shared/notifications'
 import { isSilentAssistantText } from '../../shared/assistant'
+import { stripGroupPostPreamble } from '../../shared/groupRouting'
 import { agentIdFromKey, type RunOutcome } from './parse'
 import {
   chatKey,
@@ -257,8 +258,8 @@ export function describeNotice(
         return { ...base, kind: 'needs-input', body: `Worker needs your input: ${label}` }
     }
   }
-  const line =
-    turn.body === null || isSilentAssistantText(turn.body) ? '' : plainFirstLine(turn.body)
+  const visible = turn.body === null ? null : stripGroupPostPreamble(turn.body)
+  const line = visible === null || isSilentAssistantText(visible) ? '' : plainFirstLine(visible)
   if (turn.kind === 'needs-input')
     return { ...base, kind: 'needs-input', body: line || QUIET_BODY['needs-input'] }
   return line ? { ...base, kind: 'reply', body: line } : null
