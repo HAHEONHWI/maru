@@ -85,6 +85,17 @@ export function skillsSection(skills: readonly { readonly name: string; readonly
   return { id: "skills", text: `# Skills\n${lines.join("\n")}` };
 }
 
+export function summarySection(text: string): ContextSection {
+  return headed("summary", "Earlier conversation", text);
+}
+
+export function withSummary(system: string, summary: string): string {
+  const section = summarySection(summary).text;
+  if (section.length === 0) return system;
+  if (system.length === 0) return section;
+  return `${section}\n\n${system}`;
+}
+
 export function composeSystem(sources: TurnSources): string {
   const fitted = fitBudget({
     instructions: sources.instructions,

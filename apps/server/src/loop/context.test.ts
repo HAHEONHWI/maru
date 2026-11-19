@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { composeSystem, instructionsSection, skillsSection } from "./context.js";
+import { composeSystem, instructionsSection, skillsSection, withSummary } from "./context.js";
 
 describe("composeSystem", () => {
   it("puts each section in order and leaves an empty one out", () => {
@@ -40,5 +40,15 @@ describe("composeSystem", () => {
     expect(instructionsSection("Be brief.").text).toBe("# Instructions\nBe brief.");
     expect(instructionsSection("").text).toBe("");
     expect(skillsSection([]).text).toBe("");
+  });
+});
+
+describe("withSummary", () => {
+  it("leaves an empty summary out and places the earlier conversation first", () => {
+    expect(withSummary("Be brief.", "")).toBe("Be brief.");
+    expect(withSummary("", "The harbour is closed.")).toBe("# Earlier conversation\nThe harbour is closed.");
+    expect(withSummary("Be brief.", "The harbour is closed.")).toBe(
+      "# Earlier conversation\nThe harbour is closed.\n\nBe brief.",
+    );
   });
 });
