@@ -55,6 +55,27 @@ describe("field rules", () => {
     expect(parse(send, { ...base, replyTo: "not an id" }).ok).toBe(false);
   });
 
+  it("accepts a connect card", () => {
+    const row = {
+      id: "m",
+      conversation: "c",
+      seq: 1,
+      turn: null,
+      createdAt: "2026-01-02T03:04:05Z",
+      replaced: false,
+      kind: "connect",
+      text: "Connect GitHub",
+      plugin: "github",
+      connector: null,
+      label: null,
+      reason: "install",
+      state: "needs_auth",
+    };
+    expect(parse(message, row).ok).toBe(true);
+    expect(parse(message, { ...row, reason: "later" }).ok).toBe(false);
+    expect(parse(message, { ...row, plugin: null, connector: null }).ok).toBe(true);
+  });
+
   it("accepts a user row with or without replyTo and a conversation with an empty preview", () => {
     const row = { id: "m", conversation: "c", seq: 1, turn: null, createdAt: "2026-01-02T03:04:05Z", replaced: false };
     const user = { ...row, kind: "user", text: "hi", attachments: [] };

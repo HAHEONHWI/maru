@@ -8,6 +8,7 @@ import {
   type SettingValue,
   type ToolRule,
 } from "@chaeyn/maru-protocol";
+import { TURN_TOKEN_ENV } from "../approvals/token.js";
 import { DaemonError, UsageError } from "../daemon/errors.js";
 import { promptPassphrase, readStdin } from "../secrets/passphrase.js";
 import { callMethod } from "./client.js";
@@ -88,9 +89,7 @@ export function parseConnectorArgs(argv: readonly string[]): ConnectorArgs {
 }
 
 export async function runConnector(args: ConnectorArgs, socketPath: string, options: RunOptions): Promise<CliResult> {
-  if (args.action === "propose") {
-    throw new DaemonError("unavailable", "connect cards are not available yet");
-  }
+  if (args.action === "propose") return propose(args, socketPath, options);
   switch (args.action) {
     case "ls": {
       const { connectors } = await callMethod(socketPath, "connector.list", {}, undefined, options.env);
@@ -370,6 +369,29 @@ function parseSignin(argv: readonly string[]): ConnectorArgs {
     throw new UsageError("usage: maru connector signin <connector> --label <label>");
   }
   return { action: "signin", connector, label, ...(id === undefined ? {} : { id }) };
+}
+
+async function propose(
+  args: Extract<ConnectorArgs, { action: "propose" }>,
+  socketPath: string,
+  options: RunOptions,
+): Promise<CliResult> {
+  const env = options.env ?? {};
+  const token = env[TURN_TOKEN_ENV];
+  if (typeof token !== "string" || token.length === 0) {
+    return { exitCode: 1, stdout: "", stderr: "maru: maru connector propose runs inside a bot turn\n" };
+  }
+  const message = await callMethod(
+    socketPath,
+    "connector.propose",
+    { connector: args.connector, ...(args.label === undefined ? {} : { label: args.label }) },
+    undefined,
+    env,
+  );
+  if (message.kind !== "connect") return { exitCode: 0, stdout: `proposed ${message.id}\n`, stderr: "" };
+  const name = message.connector ?? message.plugin ?? message.id;
+  const suffix = message.label === null ? "" : `/${message.label}`;
+  return { exitCode: 0, stdout: `proposed ${name}${suffix}\n`, stderr: "" };
 }
 
 function parsePropose(argv: readonly string[]): ConnectorArgs {
