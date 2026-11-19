@@ -145,13 +145,13 @@ const HANDLERS: { readonly [M in MethodName]?: Handler<M> } = {
   "connector.update": ({ db, mcp, now }, _caller, params) => updateConnector(db, params, now().toISOString(), mcp),
   "connector.remove": ({ db, secrets, mcp, now }, _caller, params) =>
     removeConnector(db, secrets, params.id, now().toISOString(), mcp),
-  "connection.add": ({ db, secrets, now }, _caller, params) =>
-    addConnection(db, secrets, params, now().toISOString()),
+  "connection.add": ({ db, secrets, fetch, mcp, now }, _caller, params) =>
+    addConnection(db, secrets, params, now().toISOString(), { fetch, mcp }),
   "connection.update": ({ db, now }, _caller, params) => updateConnection(db, params, now().toISOString()),
   "connection.remove": ({ db, secrets, mcp, now }, _caller, params) =>
     removeConnection(db, secrets, params.id, now().toISOString(), mcp),
-  "connection.test": ({ db, secrets, mcp, now }, _caller, params) =>
-    testConnection(db, secrets, mcp, params.id, now().toISOString()),
+  "connection.test": ({ db, secrets, mcp, fetch, now }, _caller, params) =>
+    testConnection(db, secrets, mcp, params.id, now().toISOString(), fetch),
   "plugin.catalog": ({ db }, _caller, params) => catalogPlugins(db, params.query ?? ""),
   "plugin.install": ({ db, dataDir, now }, caller, params) =>
     installPlugin(db, dataDir, params, now().toISOString(), actorOf(caller)),

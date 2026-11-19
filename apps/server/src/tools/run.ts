@@ -11,7 +11,7 @@ import { listStoredMessages } from "../conversations/messages.js";
 import { text, textOrNull } from "../db/rows.js";
 import type { McpClient } from "../connectors/connectors.js";
 import { runnerIs, setToolRunner, type StoredToolCall, type ToolOutcome } from "../loop/engine.js";
-import type { ModelRequest } from "../providers/types.js";
+import type { FetchLike, ModelRequest } from "../providers/types.js";
 import { classifyCommand, commandReferencesFile } from "../permissions/command.js";
 import { approvalBinding } from "../permissions/canonical.js";
 import { decide, type DecideRequest, type Decision } from "../permissions/decide.js";
@@ -39,6 +39,7 @@ export interface ToolEnvironment {
   readonly dataDir: string;
   readonly secrets?: SecretStore;
   readonly mcp?: McpClient;
+  readonly fetch?: FetchLike;
 }
 
 type Action =

@@ -384,18 +384,29 @@ function failure(error: unknown): {
   error: string;
   kind: FailureKind;
   deferred?: boolean;
+  scope?: string;
 } {
   if (error instanceof DeferredStart) return { ok: false, error: STDIO_START_ERROR, kind: "error", deferred: true };
   const classified = classify(error);
-  return { ok: false, error: classified.message, kind: classified.kind };
+  return {
+    ok: false,
+    error: classified.message,
+    kind: classified.kind,
+    ...(classified.scope === undefined ? {} : { scope: classified.scope }),
+  };
 }
 
-function classify(error: unknown): { kind: FailureKind; message: string } {
+function classify(error: unknown): { kind: FailureKind; message: string; scope?: string } {
   if (error instanceof UnauthorizedError) return { kind: "auth", message: error.message };
   if (error instanceof InsufficientScopeError) {
     const description = error.errorDescription;
     const message = description !== undefined && description.length > 0 ? description : error.message;
-    return { kind: "permission", message };
+    const scope = error.requiredScope;
+    return {
+      kind: "permission",
+      message,
+      ...(scope === undefined || scope.length === 0 ? {} : { scope }),
+    };
   }
   if (error instanceof UrlElicitationRequiredError) return { kind: "permission", message: error.message };
   if (error instanceof SdkHttpError && error.status === 401) return { kind: "auth", message: error.message };

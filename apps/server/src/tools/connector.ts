@@ -9,6 +9,7 @@ import {
   type McpClient,
 } from "../connectors/connectors.js";
 import { int } from "../db/rows.js";
+import type { FetchLike } from "../providers/types.js";
 import { MethodError } from "../protocol/errors.js";
 import { catalogPlugins } from "../plugins/install.js";
 import { catalogPluginsForSearch } from "../plugins/search.js";
@@ -25,6 +26,7 @@ export interface ConnectorToolEnv {
   readonly db: DatabaseSync;
   readonly secrets?: SecretStore;
   readonly mcp?: McpClient;
+  readonly fetch?: FetchLike;
 }
 
 type ConnectorToolName = "connector_search" | "connector_call";
@@ -261,6 +263,7 @@ async function call(env: ConnectorToolEnv, args: Record<string, unknown>): Promi
       inspected.tool.name,
       inspected.arguments,
       new Date().toISOString(),
+      env.fetch,
     );
     if (!outcome.ok) return fail(outcome.message);
     return wrapped(

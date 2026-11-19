@@ -125,7 +125,7 @@ The redirect addresses are loopback, so the port may change per sign-in (RFC 825
 **Where it runs.** The redirect is a loopback address, so it reaches the computer that runs the browser, which is often not the primary. The sign-in therefore runs like the ChatGPT account sign-in of 0027 §2.2 (the Self-hosted VMs decision), with the same shared module:
 
 1. The desktop app, or `maru connector signin <connector> [--label <l>]` in a terminal on that computer, does discovery and registration, listens on `127.0.0.1`, opens the browser, checks `state` and `iss`, and exchanges the code.
-2. It sends the credential to the primary with `connection.add`: issuer, token endpoint, client id (and secret, if one was issued), access token and expiry, refresh token, granted scopes, and the resource URL.
+2. It sends the credential to the primary with `connection.add` in `oauth`: issuer, token endpoint, client id (and secret, if one was issued), access token and expiry, refresh token, granted scopes, and the resource URL. The result still has no token or secret.
 3. The server checks that the issuer and resource match the connector, seals the credential, lists the tools once, and does every later refresh. The client keeps no copy.
 4. On a computer with no browser, `maru connector signin` prints the URL and accepts the pasted redirect URL. opencode and OpenClaw both do this (§10).
 
@@ -254,7 +254,7 @@ Methods (they replace `mcp.list / add / remove` in 0027 §2.4), events, and comm
 | --- | --- | --- | --- |
 | Plugins | `plugin.catalog`, `plugin.install`, `plugin.remove` | `plugin` | `maru plugin search / ls / install / rm` |
 | Connectors | `connector.list` (connectors with their connections and states), `connector.add`, `connector.update` (enabled, guidelines, tool rules, trust), `connector.remove` | `connector` | `maru connector ls / add / set / rm` |
-| Connections | `connection.add` (label, key fields or a moved credential), `connection.update` (label, notes, settings), `connection.remove`, `connection.test` | `connection` | `maru connector signin / signout / test`, `maru connector propose` (a bot's connect card) |
+| Connections | `connection.add` (label, key fields, or an `oauth` credential), `connection.update` (label, notes, settings), `connection.remove`, `connection.test` | `connection` | `maru connector signin / signout / test`, `maru connector propose` (a bot's connect card) |
 
 - The settings-parity test of 0027 covers these methods.
 - `connector.list` never returns a secret. It returns the issued client id, which is not one, so a later sign-in reuses it.

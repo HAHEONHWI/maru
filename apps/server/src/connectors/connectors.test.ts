@@ -434,8 +434,8 @@ describe("connector methods", () => {
     );
     expect(oauth.auth).toBe("oauth");
     const signed = await refusal(addConnection(db, secrets, { id: "cloud-1", connector: "cloud", label: "work" }, T1));
-    expect(signed.code).toBe("unavailable");
-    expect(signed.message).toBe("oauth sign-in is not available yet");
+    expect(signed.code).toBe("invalid_params");
+    expect(signed.message).toBe("an oauth connection needs a credential");
     expect(readConnection(db, "cloud-1")).toBeNull();
     expect(count(db, "connections WHERE connector_id = 'cloud'")).toBe(0);
 
@@ -459,6 +459,7 @@ describe("connector methods", () => {
     };
     const refused = await refusal(testConnection(db, secrets, client, "v6-1", T2));
     expect(refused.code).toBe("unavailable");
+    expect(refused.message).toBe("this connection has no credential");
     expect(calls).toBe(0);
     const absent = await refusal(testConnection(db, secrets, client, "missing", T2));
     expect(absent.code).toBe("not_found");

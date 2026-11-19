@@ -371,6 +371,21 @@ export type SettingValue = Infer<typeof settingValue>;
 
 export const settingValues = array(settingValue, { max: 32 });
 
+export const oauthCredential = object(
+  {
+    issuer: url,
+    tokenEndpoint: url,
+    clientId: string({ min: 1, max: 512 }),
+    accessToken: string({ min: 1, max: 16_384 }),
+    refreshToken: string({ min: 1, max: 16_384 }),
+    expiresAt: timestamp,
+    scopes: array(string({ min: 1, max: 256 }), { max: 64 }),
+    resource: url,
+  },
+  { clientSecret: string({ min: 1, max: 16_384 }) },
+);
+export type OAuthCredential = Infer<typeof oauthCredential>;
+
 const boundedText = (max: number) => string({ max });
 
 export const connection = object({

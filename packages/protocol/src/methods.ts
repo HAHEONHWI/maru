@@ -29,6 +29,7 @@ import {
   label,
   message,
   modelList,
+  oauthCredential,
   permissionMode,
   pluginRecord,
   pluginSkipped,
@@ -282,7 +283,7 @@ export const METHODS = {
     result: empty,
   },
   "connection.add": {
-    params: object({ id, connector: slug, label: slug }, { fields: settingValues }),
+    params: object({ id, connector: slug, label: slug }, { fields: settingValues, oauth: oauthCredential }),
     result: connection,
   },
   "connection.update": {
