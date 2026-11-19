@@ -114,6 +114,13 @@ export const METHODS = {
     params: object({ conversation: id, id, text }, { attachments: array(attachment, { max: 20 }) }),
     result: object({ message: id, turn: id }),
   },
+  "conversation.post": {
+    params: object(
+      { id, text, key, post: oneOf(["progress", "file", "quiet"]) },
+      { conversation: id, file: filePath },
+    ),
+    result: object({ message: nullable(id) }),
+  },
   "conversation.stop": {
     params: object({ conversation: id, key }),
     result: empty,

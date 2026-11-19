@@ -3,6 +3,9 @@ import type { DatabaseSync } from "node:sqlite";
 import type { Attempt, ChainEntry, Message, Params, Result } from "@chaeyn/maru-protocol";
 import { id, parse } from "@chaeyn/maru-protocol";
 import { providerAccountFor } from "../accounts/accounts.js";
+import { denyAllPending } from "../approvals/store.js";
+import { beginTurnToken, endTurnToken } from "../approvals/token.js";
+import { approveToolCall } from "../approvals/tool.js";
 import { readBot } from "../bots/bots.js";
 import { readTurnSources } from "../bots/files.js";
 import {
@@ -69,6 +72,7 @@ export interface StoredToolCall {
   readonly messageId: string;
   /** Aborted by `conversation.stop`. The runner stops the tool when this fires. */
   readonly signal: AbortSignal;
+  readonly granted?: boolean;
 }
 
 export interface ToolOutcome {
@@ -104,6 +108,10 @@ export function setToolRunner(
   const previous = toolRunner;
   toolRunner = next;
   return previous;
+}
+
+export function runnerIs(candidate: (call: StoredToolCall) => Promise<ToolOutcome>): boolean {
+  return toolRunner === candidate;
 }
 
 export type ProviderSource = (
@@ -314,6 +322,7 @@ export function retryConversation(host: LoopHost, params: Params<"conversation.r
  */
 export function interruptRunningTurns(db: DatabaseSync, now: string): number {
   return withTransaction(db, () => {
+    denyAllPending(db, now);
     const rows = db.prepare("SELECT id FROM turns WHERE status = 'running'").all();
     for (const row of rows) endTurnRow(db, text(row, "id"), { state: "interrupted" }, now);
     return rows.length;
@@ -338,6 +347,7 @@ async function runTurn(host: LoopHost, turnId: string, signal: AbortSignal): Pro
     if (isAborted(signal)) throw new Cancelled();
     const active = loadActive(host, turnId);
     if (active === null) return;
+    beginTurnToken({ turnId: active.id, botId: active.botId, conversationId: active.conversationId });
     if (active.trigger === "routine" && (active.prompt === null || active.prompt.length === 0)) {
       endTurn(host, turnId, { state: "error", message: "this routine has no prompt", entry: null, label: null });
       return;
@@ -386,6 +396,7 @@ async function runTurn(host: LoopHost, turnId: string, signal: AbortSignal): Pro
     }
     endQuiet(host, turnId, { state: "error", message: plainFailure(error).message, entry: null, label: null });
   } finally {
+    endTurnToken(turnId);
     controllerMap(host.db).delete(turnId);
   }
 }
@@ -585,17 +596,21 @@ async function runTools(
 
   for (const step of stored) {
     if (isAborted(signal)) throw new Cancelled();
-    const outcome = await executeTool({
-      id: step.data.callId,
-      name: step.data.tool,
-      arguments: step.data.arguments,
-      ...(step.data.extra === undefined ? {} : { extra: step.data.extra }),
-      botId: active.botId,
-      conversationId: active.conversationId,
-      turnId: active.id,
-      messageId: step.id,
-      signal,
-    });
+    const outcome = await approveToolCall(
+      host,
+      {
+        id: step.data.callId,
+        name: step.data.tool,
+        arguments: step.data.arguments,
+        ...(step.data.extra === undefined ? {} : { extra: step.data.extra }),
+        botId: active.botId,
+        conversationId: active.conversationId,
+        turnId: active.id,
+        messageId: step.id,
+        signal,
+      },
+      executeTool,
+    );
     if (isAborted(signal)) throw new Cancelled();
     const next: StepData = {
       ...step.data,

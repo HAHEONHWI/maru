@@ -22,19 +22,22 @@ export function parseModelArgs(argv: readonly string[]): ModelArgs {
   throw new UsageError("usage: maru model ls [id] | refresh [id]");
 }
 
-export async function runModel(args: ModelArgs, socketPath: string): Promise<CliResult> {
+export async function runModel(args: ModelArgs, socketPath: string, env?: NodeJS.ProcessEnv): Promise<CliResult> {
   if (args.action === "refresh") {
     await callMethod(
       socketPath,
       "model.refresh",
       args.account === undefined ? { key: randomUUID() } : { key: randomUUID(), account: args.account },
       REFRESH_TIMEOUT_MS,
+      env,
     );
   }
   const listed = await callMethod(
     socketPath,
     "model.list",
     args.account === undefined ? {} : { account: args.account },
+    undefined,
+    env,
   );
   return { exitCode: 0, stdout: formatModelLists(listed.accounts), stderr: "" };
 }

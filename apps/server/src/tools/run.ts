@@ -1,19 +1,21 @@
 import { spawn, type ChildProcess } from "node:child_process";
 import { readFileSync, realpathSync } from "node:fs";
 import { chmod, mkdir, readFile, readdir, stat, writeFile } from "node:fs/promises";
-import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
+import { TURN_TOKEN_ENV, tokenForTurn } from "../approvals/token.js";
 import { readBot } from "../bots/bots.js";
 import { DIRECTORY_MODE, FILE_MODE } from "../daemon/paths.js";
 import { errorCode } from "../daemon/errors.js";
 import { textOrNull } from "../db/rows.js";
-import { setToolRunner, type StoredToolCall, type ToolOutcome } from "../loop/engine.js";
+import { runnerIs, setToolRunner, type StoredToolCall, type ToolOutcome } from "../loop/engine.js";
 import { classifyCommand, commandReferencesFile } from "../permissions/command.js";
 import { decide, type DecideRequest, type Decision } from "../permissions/decide.js";
 import { readResolvedMode } from "../permissions/mode.js";
 import { botFolder, contained } from "../permissions/paths.js";
-import { readSkill } from "../skills/skills.js";
+import { commandSegments } from "../permissions/segments.js";
 import { SECRETS_FILENAME } from "../secrets/store.js";
+import { readSkill } from "../skills/skills.js";
 import { redactStoredText } from "./redact.js";
 
 const TEXT_LIMIT = 40_000;
@@ -36,10 +38,51 @@ type Action =
   | { readonly kind: "search"; readonly path: string; readonly query: string }
   | { readonly kind: "shell"; readonly command: string };
 
+export type ToolAssessment =
+  | { readonly kind: "stored" }
+  | {
+      readonly kind: "ruled";
+      readonly decision: Decision;
+      readonly tool: string;
+      readonly summary: string;
+      readonly detail: string;
+    };
+
+type Classified =
+  | { readonly kind: "stored"; readonly outcome: ToolOutcome }
+  | {
+      readonly kind: "ruled";
+      readonly decision: Decision;
+      readonly action: Action;
+      readonly folder: string;
+      readonly summary: string;
+      readonly detail: string;
+    };
+
+let installedRunner: ((call: StoredToolCall) => Promise<ToolOutcome>) | null = null;
+let installedEnv: ToolEnvironment | null = null;
+
 export function installToolRunner(
   env: ToolEnvironment,
 ): (call: StoredToolCall) => Promise<ToolOutcome> {
-  return setToolRunner((call) => runTool(env, call));
+  installedEnv = env;
+  const runner = (call: StoredToolCall) => runTool(env, call);
+  installedRunner = runner;
+  return setToolRunner(runner);
+}
+
+export async function assessInstalled(call: StoredToolCall): Promise<ToolAssessment | null> {
+  if (installedRunner === null || installedEnv === null || !runnerIs(installedRunner)) return null;
+  const classified = await classify(installedEnv, call);
+  if (classified.kind === "stored") return { kind: "stored" };
+  const tool = call.name.length > 0 ? call.name.slice(0, 200) : "tool";
+  return {
+    kind: "ruled",
+    decision: classified.decision,
+    tool,
+    summary: classified.summary,
+    detail: classified.detail,
+  };
 }
 
 export async function runTool(env: ToolEnvironment, call: StoredToolCall): Promise<ToolOutcome> {
@@ -54,35 +97,77 @@ export async function runTool(env: ToolEnvironment, call: StoredToolCall): Promi
 }
 
 async function runCall(env: ToolEnvironment, call: StoredToolCall): Promise<ToolOutcome> {
+  const classified = await classify(env, call);
+  if (classified.kind === "stored") return classified.outcome;
+  const askWaived = call.granted === true && classified.decision === "ask";
+  if (!askWaived) {
+    const refused = refusal(classified.decision);
+    if (refused !== null) return refused;
+  }
+  if (classified.action.kind === "read" && isSkillPath(classified.action.path)) {
+    return readSkillTool(env.dataDir, classified.action.path.slice("skill:".length), classified.action.offset, classified.action.limit);
+  }
+  return perform(classified.folder, resolve(env.dataDir, SECRETS_FILENAME), classified.action, call.signal, env, call.turnId);
+}
+
+async function classify(env: ToolEnvironment, call: StoredToolCall): Promise<Classified> {
   const stored = storedOutcome(env.db, call.messageId);
-  if (stored === "missing") return outcome("failed", "The step is not stored.", "The step is not stored.");
-  if (stored !== "run") return stored;
+  if (stored === "missing") return storedOutcomeOf(outcome("failed", "The step is not stored.", "The step is not stored."));
+  if (stored !== "run") return storedOutcomeOf(stored);
 
   const args = parseArguments(call.arguments);
-  if (args === null) return outcome("failed", "The arguments are not valid.", "The arguments are not valid.");
+  if (args === null) return storedOutcomeOf(outcome("failed", "The arguments are not valid.", "The arguments are not valid."));
   const parsed = parseAction(call.name, args);
-  if (!parsed.ok) return outcome("failed", parsed.message, parsed.message);
+  if (!parsed.ok) return storedOutcomeOf(outcome("failed", parsed.message, parsed.message));
 
   const bot = readBot(env.db, call.botId);
-  if (bot === null) return outcome("failed", "The bot is not stored.", "The bot is not stored.");
+  if (bot === null) return storedOutcomeOf(outcome("failed", "The bot is not stored.", "The bot is not stored."));
   const folder = botFolder(env.dataDir, call.botId);
   if (parsed.action.kind === "write" || parsed.action.kind === "shell") await ensureBotFolder(folder);
 
-  const mode = readResolvedMode(env.db, call.conversationId);
-  const request = requestFor(parsed.action, folder);
-  const decision = decide(mode, request, { allowlist: bot.allowlist, orchestrator: bot.orchestrator });
-  const refused = refusal(decision);
-  if (refused !== null) return refused;
-
-  if (parsed.action.kind === "read" && isSkillPath(parsed.action.path)) {
-    return readSkillTool(env.dataDir, parsed.action.path.slice("skill:".length), parsed.action.offset, parsed.action.limit);
-  }
-
   const secrets = resolve(env.dataDir, SECRETS_FILENAME);
-  if (touchesSecrets(secrets, folder, parsed.action)) {
-    return outcome("denied", "Not allowed", "This call is not allowed.");
+  const secret = touchesSecrets(secrets, folder, parsed.action);
+  const decision = secret
+    ? "deny"
+    : parsed.action.kind === "shell" && maruOnly(parsed.action.command)
+      ? "allow"
+      : decide(readResolvedMode(env.db, call.conversationId), requestFor(parsed.action, folder), {
+          allowlist: bot.allowlist,
+          orchestrator: bot.orchestrator,
+        });
+  const described = describe(parsed.action);
+  return { kind: "ruled", decision, action: parsed.action, folder, summary: described.summary, detail: described.detail };
+}
+
+function storedOutcomeOf(result: ToolOutcome): Classified {
+  return { kind: "stored", outcome: result };
+}
+
+function maruOnly(command: string): boolean {
+  if (command.includes("$") || command.includes("`")) return false;
+  const segments = commandSegments(command);
+  if (segments.length === 0) return false;
+  return segments.every((argv) => argv.length > 0 && basename(argv[0] ?? "") === "maru");
+}
+
+function describe(action: Action): { readonly summary: string; readonly detail: string } {
+  switch (action.kind) {
+    case "shell": {
+      const command = redactStoredText(action.command);
+      const line = command.split("\n")[0] ?? "shell";
+      return { summary: line.slice(0, 200) || "shell", detail: command.slice(0, 4000) };
+    }
+    case "read":
+      return { summary: `Read ${action.path}`.slice(0, 200), detail: action.path };
+    case "write":
+      return { summary: `Write ${action.path}`.slice(0, 200), detail: action.path };
+    case "edit":
+      return { summary: `Edit ${action.path}`.slice(0, 200), detail: action.path };
+    case "search":
+      return { summary: `Search ${action.query}`.slice(0, 200), detail: action.query };
+    default:
+      return unreachable(action);
   }
-  return perform(folder, secrets, parsed.action, call.signal);
 }
 
 function isSkillPath(path: string): boolean {
@@ -234,13 +319,16 @@ function requestFor(action: Action, folder: string): DecideRequest {
   }
 }
 
+function needsApproval(): ToolOutcome {
+  return outcome("denied", "Needs approval", "This call needs approval before it can run.");
+}
+
 function refusal(decision: Decision): ToolOutcome | null {
   switch (decision) {
     case "allow":
       return null;
     case "ask":
-      // Task 1.5 waits for approval instead of returning denied.
-      return outcome("denied", "Needs approval", "This call needs approval before it can run.");
+      return needsApproval();
     case "deny":
       return outcome("denied", "Not allowed", "This call is not allowed.");
     default:
@@ -279,7 +367,14 @@ function isSecretsTarget(secrets: string, candidate: string): boolean {
   }
 }
 
-async function perform(folder: string, secrets: string, action: Action, signal: AbortSignal): Promise<ToolOutcome> {
+async function perform(
+  folder: string,
+  secrets: string,
+  action: Action,
+  signal: AbortSignal,
+  env: ToolEnvironment,
+  turnId: string,
+): Promise<ToolOutcome> {
   switch (action.kind) {
     case "read":
       return readTool(resolve(folder, action.path), action.offset, action.limit, signal);
@@ -290,7 +385,7 @@ async function perform(folder: string, secrets: string, action: Action, signal: 
     case "search":
       return searchTool(folder, resolve(folder, action.path), action.query, secrets, signal);
     case "shell":
-      return runShell(action.command, folder, signal);
+      return runShell(action.command, folder, signal, env, turnId);
     default:
       return unreachable(action);
   }
@@ -456,13 +551,20 @@ function displayPath(work: string, file: string): string {
   return rel;
 }
 
-function runShell(command: string, cwd: string, signal: AbortSignal): Promise<ToolOutcome> {
+function runShell(
+  command: string,
+  cwd: string,
+  signal: AbortSignal,
+  env: ToolEnvironment,
+  turnId: string,
+): Promise<ToolOutcome> {
   if (isAborted(signal)) return Promise.resolve(stopped());
   return new Promise((resolvePromise) => {
     let child: ChildProcess;
     try {
       child = spawn("/bin/sh", ["-c", command], {
         cwd,
+        env: shellEnv(env.dataDir, turnId),
         detached: true,
         stdio: ["ignore", "pipe", "pipe"],
       });
@@ -525,6 +627,18 @@ function runShell(command: string, cwd: string, signal: AbortSignal): Promise<To
       finish(outcome("failed", text, text));
     });
   });
+}
+
+function shellEnv(dataDir: string, turnId: string): NodeJS.ProcessEnv {
+  const env: NodeJS.ProcessEnv = {};
+  for (const [key, value] of Object.entries(process.env)) {
+    if (key === TURN_TOKEN_ENV) continue;
+    if (typeof value === "string") env[key] = value;
+  }
+  env["MARU_HOME"] = dataDir;
+  const token = tokenForTurn(turnId);
+  if (token !== null) env[TURN_TOKEN_ENV] = token;
+  return env;
 }
 
 function descendantPids(pid: number | undefined): number[] {

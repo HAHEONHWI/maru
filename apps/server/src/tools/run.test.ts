@@ -99,6 +99,18 @@ describe("runTool", () => {
     expect(existsSync(join(fixture.folder, "ran"))).toBe(false);
   });
 
+  it("allows a plain maru command and does not run a substitution beside it", async () => {
+    const fixture = openFixture("read-only");
+    mkdirSync(fixture.folder, { recursive: true });
+    const plain = await callTool(fixture, "shell", { command: "maru send hi" });
+    expect(plain.status).not.toBe("denied");
+    const substituted = await callTool(fixture, "shell", { command: "maru send $(touch ran)" });
+    expect(substituted).toMatchObject({ status: "denied", summary: "Not allowed" });
+    const backticks = await callTool(fixture, "shell", { command: "maru send `touch ran`" });
+    expect(backticks).toMatchObject({ status: "denied", summary: "Not allowed" });
+    expect(existsSync(join(fixture.folder, "ran"))).toBe(false);
+  });
+
   it("does not run a second command after an allowlisted one", async () => {
     const fixture = openFixture("guarded", ["true"]);
     mkdirSync(fixture.folder, { recursive: true });

@@ -21,7 +21,6 @@ export interface DecideRequest {
   readonly command: string | null;
   /** Publish, or a delete whose path is outside the bot folder. Not a message to other people. */
   readonly alwaysAsk: boolean;
-  /** A settings change that alters who can act. The runner passes false until task 1.5. */
   readonly settingsChange: boolean;
   /** Task C5 sets this from the short review. null means the review has not cleared the call. */
   readonly review: "cleared" | "not-cleared" | null;

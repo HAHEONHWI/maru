@@ -51,7 +51,7 @@ export function parseAccountArgs(argv: readonly string[]): AccountArgs {
 export async function runAccount(args: AccountArgs, socketPath: string, options: RunOptions): Promise<CliResult> {
   switch (args.action) {
     case "ls": {
-      const { accounts } = await callMethod(socketPath, "account.list", {});
+      const { accounts } = await callMethod(socketPath, "account.list", {}, undefined, options.env);
       return { exitCode: 0, stdout: formatAccounts(accounts), stderr: "" };
     }
     case "add": {
@@ -63,16 +63,16 @@ export async function runAccount(args: AccountArgs, socketPath: string, options:
         provider: args.provider,
         apiKey,
         ...(args.baseUrl === undefined ? {} : { baseUrl: args.baseUrl }),
-      });
+      }, undefined, options.env);
       return { exitCode: 0, stdout: `added ${added.id} (${addedDetail(added)})\n`, stderr: "" };
     }
     case "signin":
       return signIn(args, socketPath, options);
     case "rm":
-      await callMethod(socketPath, "account.remove", { id: args.id, key: randomUUID() });
+      await callMethod(socketPath, "account.remove", { id: args.id, key: randomUUID() }, undefined, options.env);
       return { exitCode: 0, stdout: `removed ${args.id}\n`, stderr: "" };
     case "test": {
-      const result = await callMethod(socketPath, "account.test", { id: args.id }, TEST_TIMEOUT_MS);
+      const result = await callMethod(socketPath, "account.test", { id: args.id }, TEST_TIMEOUT_MS, options.env);
       if (result.outcome === "failed") return { exitCode: 1, stdout: `failed: ${result.error}\n`, stderr: "" };
       return { exitCode: 0, stdout: "ok\n", stderr: "" };
     }
@@ -183,7 +183,7 @@ async function signIn(
 ): Promise<CliResult> {
   const dataDir = resolveDataDir(options.env ?? process.env, options.home);
   const hostId = await readOrCreateHostId(join(dataDir, SIGNIN_HOST_ID_FILENAME));
-  const { accounts } = await callMethod(socketPath, "account.list", {});
+  const { accounts } = await callMethod(socketPath, "account.list", {}, undefined, options.env);
   const existing = accounts.find((account) => account.id === args.id);
   const clientId = existing?.kind === "chatgpt" ? existing.clientId : undefined;
   const pasteAbort = new AbortController();
@@ -214,7 +214,7 @@ async function signIn(
       expiresAt: credential.expiresAt,
       scopes: [...credential.scopes],
       idToken: credential.idToken,
-    });
+    }, undefined, options.env);
     return { exitCode: 0, stdout: `signed in ${args.id}\n`, stderr: pasted };
   } catch (error) {
     if (error instanceof ChatGptSignInError && error.code === "scope") {
