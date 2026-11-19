@@ -11,6 +11,7 @@ import type {
   Subagent,
 } from '../../shared/assistant'
 import type { AccountCapabilities } from '../../shared/account-capabilities'
+import { groupSessionKey } from '../../shared/groups'
 import {
   buildCronFromDraft,
   DEFAULT_ROUTINE_TZ,
@@ -141,6 +142,9 @@ type SessionSeed = [
 ]
 
 const PRICES_KEY = 'agent:chief:prices'
+
+const GROUP_THREAD_KEY = groupSessionKey('chief', 'desk')
+const GROUP_THREAD_DRAFT = 'I checked the shared notes. The first line stays inside the bubble.'
 
 const seeds: SessionSeed[] = [
   [
@@ -864,10 +868,13 @@ export function longThreadHistory(count: number): Message[] {
 export type FakeAssistantOptions = {
   /** Prepends this many synthetic messages to the first bot's chat and streams a long reply. */
   longThread?: number
+  /** Seeds one group thread whose reply is still arriving under a running turn. */
+  groupThread?: boolean
 }
 
 export function createFakeAssistant(options: FakeAssistantOptions = {}): AssistantApi {
   const longThread = Math.max(0, Math.floor(options.longThread ?? 0))
+  const groupThread = options.groupThread === true
   const reply = longThread > 0 ? LONG_REPLY : REPLY
   const listeners = new Set<(push: AssistantPush) => void>()
   const sessions = [
@@ -884,6 +891,15 @@ export function createFakeAssistant(options: FakeAssistantOptions = {}): Assista
     transcripts[LONG_THREAD_KEY] = [
       ...longThreadHistory(longThread),
       ...(transcripts[LONG_THREAD_KEY] ?? []),
+    ]
+  }
+  const groupStartedAt = Date.now() - 3 * SECOND
+  if (groupThread) {
+    sessions.unshift(
+      toSession([GROUP_THREAD_KEY, 'Desk', GROUP_THREAD_DRAFT, groupStartedAt], false),
+    )
+    transcripts[GROUP_THREAD_KEY] = [
+      msg('user', 'What did we decide about the shared notes?', groupStartedAt - 2 * MINUTE),
     ]
   }
   const timers = new Map<string, number[]>()
@@ -969,6 +985,20 @@ export function createFakeAssistant(options: FakeAssistantOptions = {}): Assista
       steps: [],
     },
   ]
+  if (groupThread) {
+    runs.unshift({
+      runId: 'fake-run-group-desk',
+      sessionKey: GROUP_THREAD_KEY,
+      agentId: 'chief',
+      state: 'running',
+      startedAt: groupStartedAt,
+      endedAt: null,
+      progress: null,
+      draft: GROUP_THREAD_DRAFT,
+      error: null,
+      steps: [],
+    })
+  }
 
   const emit = (push: AssistantPush) => {
     for (const listener of listeners) listener(push)

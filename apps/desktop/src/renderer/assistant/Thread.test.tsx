@@ -209,9 +209,9 @@ describe('Thread streaming focus', () => {
     expect(live?.className).not.toMatch(/outline/)
     expect(reply?.querySelector('.bubble')?.classList.contains('bubble')).toBe(true)
     expect(groupReply?.querySelector('.bubble')?.classList.contains('bubble')).toBe(true)
-    expect(document.querySelector('[data-message-id="u1"] .bubble')?.classList.contains('bubble')).toBe(
-      true,
-    )
+    expect(
+      document.querySelector('[data-message-id="u1"] .bubble')?.classList.contains('bubble'),
+    ).toBe(true)
 
     fireEvent.wheel(box, { deltaY: -40 })
     box._scrollTop = 40

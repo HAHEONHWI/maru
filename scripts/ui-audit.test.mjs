@@ -54,7 +54,10 @@ test("every state has a unique id and a known scenario", () => {
   const ids = STATES.map((state) => state.id);
   assert.equal(new Set(ids).size, ids.length);
   for (const state of STATES)
-    assert.ok(["default", "long"].includes(state.scenario), state.id);
+    assert.ok(["default", "long", "group"].includes(state.scenario), state.id);
+  const live = STATES.find((state) => state.id === "group-live-reply");
+  assert.equal(live?.scenario, "group");
+  assert.deepEqual(live?.enter, ["group-live"]);
   const pins = STATES.find((state) => state.id === "sidebar-pins");
   assert.equal(pins?.scenario, "default");
   assert.deepEqual(pins?.enter, ["roster"]);
