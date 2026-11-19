@@ -169,6 +169,17 @@ function newMessagesLabel(count: number): string {
   return count === 1 ? 'New message' : `${count} new messages`
 }
 
+/** Accessible name of the one scroll-to-bottom control. The count, when present, is part of it. */
+function scrollToBottomLabel(unseen: number, hasNew: boolean): string {
+  if (unseen > 0) return `Scroll to bottom, ${newMessagesLabel(unseen)}`
+  if (hasNew) return 'Scroll to bottom, new messages'
+  return 'Scroll to bottom'
+}
+
+function prefersReducedMotion(): boolean {
+  return window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false
+}
+
 const FLASH_MS = 1600
 
 /** Size of the first chunk of older rows; later chunks are sized from how long this one took. */
@@ -178,12 +189,43 @@ function messageElements(root: HTMLElement): HTMLElement[] {
   return Array.from(root.querySelectorAll<HTMLElement>('[data-message-id]'))
 }
 
-function scrollToBottom(element: HTMLElement, ignoreProgrammatic: { current: boolean }) {
+function scrollToBottom(
+  element: HTMLElement,
+  ignoreProgrammatic: { current: boolean },
+  behavior: ScrollBehavior = 'auto',
+) {
   ignoreProgrammatic.current = true
-  element.scrollTop = element.scrollHeight
-  // Release after the scroll event from this write has had a chance to run.
-  requestAnimationFrame(() => {
+  // Follow, send, and reduced motion jump instantly. The button asks for a smooth scroll.
+  if (behavior !== 'smooth' || typeof element.scrollTo !== 'function') {
+    element.scrollTop = element.scrollHeight
+    requestAnimationFrame(() => {
+      ignoreProgrammatic.current = false
+    })
+    return
+  }
+  element.scrollTo({ top: element.scrollHeight, behavior: 'smooth' })
+  let released = false
+  let timer = 0
+  const release = () => {
+    if (released) return
+    released = true
+    window.clearTimeout(timer)
+    element.removeEventListener('scrollend', release)
     ignoreProgrammatic.current = false
+  }
+  // Mid-animation scroll events must not pause follow before the view arrives.
+  element.addEventListener('scrollend', release)
+  timer = window.setTimeout(release, 1200)
+  requestAnimationFrame(() => {
+    if (
+      isNearBottom({
+        scrollTop: element.scrollTop,
+        scrollHeight: element.scrollHeight,
+        clientHeight: element.clientHeight,
+      })
+    ) {
+      release()
+    }
   })
 }
 
@@ -477,69 +519,59 @@ export function Thread({
   const jumpToLatest = () => {
     applyStick({ type: 'jump-to-latest' })
     const element = scroller.current
-    if (element) scrollToBottom(element, ignoreProgrammatic)
-  }
-
-  const jumpToUnseen = () => {
-    const first = stickRef.current.unseen[0]
-    const element = first
-      ? scroller.current?.querySelector<HTMLElement>(`[data-message-id="${CSS.escape(first)}"]`)
-      : null
-    if (!first || !element) {
-      jumpToLatest()
-      return
+    if (element) {
+      scrollToBottom(element, ignoreProgrammatic, prefersReducedMotion() ? 'auto' : 'smooth')
     }
-    applyStick({ type: 'jump-to-unseen' })
-    const reduce = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
-    element.scrollIntoView?.({ block: 'start', behavior: reduce ? 'auto' : 'smooth' })
-    setActiveId(first)
-    // Pill click is a pointer jump — update the tab stop without a focus ring.
-    focusMessage(element, { preventScroll: true, keyboard: false })
   }
 
   return (
     <ThreadContext.Provider value={services}>
-      <div className="thread-scroll" ref={scroller} onScroll={onScroll}>
-        {/* Arrow keys move focus between the messages inside the log. */}
-        {/* eslint-disable-next-line jsx-a11y/no-noninteractive-element-interactions */}
-        <div
-          className="thread"
-          role="log"
-          aria-label={label}
-          aria-live="polite"
-          onKeyDown={onKeyDown}
-        >
-          {rows.map((item) => (
-            <Item
-              key={item.key}
-              item={item}
-              active={focusableId(item) === tabStop}
-              onActivate={setActiveId}
-            />
-          ))}
+      <div className="thread-frame">
+        <div className="thread-scroll" ref={scroller} onScroll={onScroll}>
+          {/* Arrow keys move focus between the messages inside the log. */}
+          {/* eslint-disable-next-line jsx-a11y/no-noninteractive-element-interactions */}
+          <div
+            className="thread"
+            role="log"
+            aria-label={label}
+            aria-live="polite"
+            onKeyDown={onKeyDown}
+          >
+            {rows.map((item) => (
+              <Item
+                key={item.key}
+                item={item}
+                active={focusableId(item) === tabStop}
+                onActivate={setActiveId}
+              />
+            ))}
+          </div>
+          <p className="sr-only" role="status">
+            {announcement}
+          </p>
         </div>
-        {stick.unseen.length > 0 && (
-          <button type="button" className="jump-to-latest" onClick={jumpToUnseen}>
-            <Icon name="chevronDown" size={14} />
-            {newMessagesLabel(stick.unseen.length)}
-          </button>
-        )}
-        {stick.unseen.length === 0 && !stick.following && (
+        {!stick.following && (
           <button
             type="button"
-            className="jump-to-latest"
-            data-has-new={stick.hasNew || undefined}
+            className="scroll-to-bottom"
+            data-count={stick.unseen.length > 0 || undefined}
+            aria-label={scrollToBottomLabel(stick.unseen.length, stick.hasNew)}
             onClick={jumpToLatest}
           >
-            <Icon name="chevronDown" size={14} />
-            Jump to latest
-            {stick.hasNew && <span className="jump-to-latest-dot" aria-hidden="true" />}
-            {stick.hasNew && <span className="sr-only">New messages</span>}
+            <Icon name="arrowDown" size={16} />
+            {stick.unseen.length > 0 && (
+              <span className="scroll-to-bottom-count">
+                {newMessagesLabel(stick.unseen.length)}
+              </span>
+            )}
+            {stick.unseen.length === 0 && stick.hasNew && (
+              <span className="scroll-to-bottom-dot" aria-hidden="true" />
+            )}
+            {stick.unseen.length === 0 && stick.hasNew && (
+              <span className="sr-only">New messages</span>
+            )}
           </button>
         )}
-        <p className="sr-only" role="status">
-          {announcement}
-        </p>
       </div>
     </ThreadContext.Provider>
   )

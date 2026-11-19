@@ -90,6 +90,8 @@ export const STATES = [
     enter: ["settings", tab],
   })),
   { id: "chat-long", scenario: "long", enter: null },
+  // Scrolled away from the latest message so the scroll-to-bottom button is on screen.
+  { id: "chat-scrolled", scenario: "long", enter: ["scroll-up"] },
 ];
 
 const SCENARIOS = {
@@ -223,6 +225,26 @@ function enterState(action, arg, mac) {
     else chord("k", "KeyK");
     return wait(() => document.querySelector(".palette"), "palette").then(
       () => true,
+    );
+  }
+  if (action === "scroll-up") {
+    return wait(() => document.querySelector(".thread-scroll"), "thread").then(
+      (box) => {
+        box.scrollTop = 0;
+        // Pausing follow shows the button. A scroll event while still near the
+        // bottom would hide it again, so only settle the position when the
+        // thread is actually taller than the view.
+        box.dispatchEvent(
+          new WheelEvent("wheel", { deltaY: -120, bubbles: true }),
+        );
+        const away =
+          box.scrollHeight - box.scrollTop - box.clientHeight > 96;
+        if (away) box.dispatchEvent(new Event("scroll", { bubbles: true }));
+        return wait(
+          () => document.querySelector("button.scroll-to-bottom"),
+          "scroll to bottom button",
+        ).then(() => true);
+      },
     );
   }
   if (action === "settings") {

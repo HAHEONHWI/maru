@@ -42,6 +42,7 @@ const ICONS = {
     </>
   ),
   arrowUp: <path d="M10 15.5v-11M5.5 9 10 4.5 14.5 9" />,
+  arrowDown: <path d="M10 4.5v11M5.5 11 10 15.5 14.5 11" />,
   stop: <rect x="6" y="6" width="8" height="8" rx="1.5" fill="currentColor" stroke="none" />,
   copy: (
     <>
