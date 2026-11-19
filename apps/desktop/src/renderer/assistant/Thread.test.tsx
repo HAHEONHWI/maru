@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Message, Run } from '../../shared/assistant'
 import { AssistantContext, type AssistantEnvironment } from './context'
 import type { AssistantState, AssistantStore } from './store'
+import type { OlderStatus } from './olderHistory'
 import { Thread, type ThreadItem } from './Thread'
 import type { MessageActions } from './thread-context'
 import { UiProvider } from './ui'
@@ -80,12 +81,20 @@ function scrollerBox(): ScrollBox {
   return scroller as ScrollBox
 }
 
-function renderThread(items: ThreadItem[]) {
+function renderThread(
+  items: ThreadItem[],
+  props: { older?: OlderStatus; onLoadOlder?: () => void } = {},
+) {
   const environment = stubEnvironment()
-  const tree = (next: ThreadItem[]) => (
+  const tree = (next: ThreadItem[], extra: typeof props = props) => (
     <AssistantContext.Provider value={environment}>
       <UiProvider container={null}>
-        <Thread items={next} label="Conversation" />
+        <Thread
+          items={next}
+          label="Conversation"
+          older={extra.older}
+          onLoadOlder={extra.onLoadOlder}
+        />
       </UiProvider>
     </AssistantContext.Provider>
   )
@@ -94,7 +103,7 @@ function renderThread(items: ThreadItem[]) {
   return {
     ...view,
     box,
-    rerenderItems: (next: ThreadItem[]) => view.rerender(tree(next)),
+    rerenderItems: (next: ThreadItem[], extra?: typeof props) => view.rerender(tree(next, extra)),
   }
 }
 
@@ -454,6 +463,83 @@ describe('Thread long history', () => {
   it('mounts a short thread in one go', () => {
     renderThread(long(60))
     expect(rowCount()).toBe(60)
+  })
+})
+
+describe('Thread older history', () => {
+  const long = (count: number) =>
+    Array.from({ length: count }, (_, index) =>
+      bubble(`m${index}`, index % 2 ? 'assistant' : 'user', `Message ${index}`),
+    )
+
+  function scrollNearTop(box: ScrollBox) {
+    fireEvent.wheel(box, { deltaY: -40 })
+    box._scrollTop = 10
+    fireEvent.scroll(box)
+  }
+
+  it('asks for the older page when the user scrolls near the top', () => {
+    const onLoadOlder = vi.fn()
+    const { box } = renderThread(long(20), { older: 'more', onLoadOlder })
+    expect(onLoadOlder).not.toHaveBeenCalled()
+
+    scrollNearTop(box)
+    expect(onLoadOlder).toHaveBeenCalledTimes(1)
+
+    fireEvent.scroll(box)
+    expect(onLoadOlder).toHaveBeenCalledTimes(1)
+  })
+
+  it('keeps the scroll position when an older page is prepended', () => {
+    const onLoadOlder = vi.fn()
+    const start = long(20)
+    const { box, rerenderItems } = renderThread(start, { older: 'more', onLoadOlder })
+    scrollNearTop(box)
+    expect(onLoadOlder).toHaveBeenCalledTimes(1)
+
+    box._scrollHeight = 2480
+    act(() => {
+      rerenderItems(
+        [bubble('old-a', 'user', 'Older A'), bubble('old-b', 'assistant', 'Older B'), ...start],
+        { older: 'loading', onLoadOlder },
+      )
+    })
+    expect(box.scrollTop).toBe(490)
+  })
+
+  it('shows a loading row, then the start of the conversation', () => {
+    const { rerenderItems } = renderThread(long(20), { older: 'loading' })
+    expect(screen.getByText('Loading older messages')).toBeTruthy()
+    expect(document.querySelector('.history-older .spinner')).not.toBeNull()
+
+    act(() => {
+      rerenderItems(long(20), { older: 'start' })
+    })
+    expect(screen.queryByText('Loading older messages')).toBeNull()
+    expect(screen.getByText('Start of conversation')).toBeTruthy()
+  })
+
+  it('does not ask while a page is loading, at the start, or before rows finish mounting', async () => {
+    const onLoadOlder = vi.fn()
+    const { box, rerenderItems } = renderThread(long(20), { older: 'loading', onLoadOlder })
+    box._scrollTop = 0
+    fireEvent.scroll(box)
+    expect(onLoadOlder).not.toHaveBeenCalled()
+
+    act(() => {
+      rerenderItems(long(20), { older: 'start', onLoadOlder })
+    })
+    fireEvent.scroll(box)
+    expect(onLoadOlder).not.toHaveBeenCalled()
+
+    cleanup()
+    const pending = renderThread(long(80), { older: 'more', onLoadOlder })
+    fireEvent.wheel(pending.box, { deltaY: -40 })
+    pending.box._scrollTop = 0
+    fireEvent.scroll(pending.box)
+    expect(onLoadOlder).not.toHaveBeenCalled()
+    await waitFor(() => expect(document.querySelector('[data-message-id="m0"]')).not.toBeNull())
+    expect(onLoadOlder).toHaveBeenCalledTimes(1)
   })
 })
 

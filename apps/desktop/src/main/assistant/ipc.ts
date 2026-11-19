@@ -184,7 +184,14 @@ export function startAssistant(
     service.openSession(typeof sessionKey === 'string' && sessionKey !== '' ? sessionKey : null),
   )
   ipcMain.handle(ASSISTANT_CHANNELS.readSession, (_event, sessionKey: unknown) =>
-    typeof sessionKey === 'string' && sessionKey !== '' ? service.readSession(sessionKey) : [],
+    typeof sessionKey === 'string' && sessionKey !== ''
+      ? service.readSession(sessionKey)
+      : { messages: [], hasMore: false },
+  )
+  ipcMain.handle(ASSISTANT_CHANNELS.loadOlder, (_event, sessionKey: unknown) =>
+    typeof sessionKey === 'string' && sessionKey !== ''
+      ? service.loadOlder(sessionKey)
+      : { messages: [], hasMore: false },
   )
   ipcMain.handle(ASSISTANT_CHANNELS.reading, (_event, sessionKey: unknown, atBottom: unknown) => {
     if (typeof sessionKey === 'string' && typeof atBottom === 'boolean') {

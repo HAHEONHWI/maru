@@ -399,7 +399,7 @@ describe('assistant service', () => {
     await h.connect()
 
     const opened = await h.service.readSession(CHILD)
-    expect(opened.map(({ role, text, tool }) => ({ role, text, tool }))).toEqual([
+    expect(opened.messages.map(({ role, text, tool }) => ({ role, text, tool }))).toEqual([
       { role: 'user', text: 'Run echo pong and reply with its output.', tool: null },
       {
         role: 'tool',
@@ -1036,7 +1036,7 @@ describe('assistant service', () => {
     const h = harness()
     await h.connect()
     const opened = await h.service.openSession(DESK)
-    expect(opened.map((m) => m.id)).toEqual(['d1', 'd2'])
+    expect(opened.messages.map((m) => m.id)).toEqual(['d1', 'd2'])
 
     h.bridge().status({ kind: 'reconnecting', code: 1006, reason: 'socket closed', failure: null })
     expect(h.of('index').at(-1)?.index.connection).toEqual({
@@ -1135,6 +1135,104 @@ describe('assistant service', () => {
 
     expect(h.sent('sessions.patch').map((r) => r.params)).toEqual([{ key: DESK, unread: false }])
     expect(h.service.snapshot().index.agents.find((a) => a.id === 'chief')?.unread).toBe(0)
+  })
+
+  it('loads the previous Gateway page with offset and stops at the start', async () => {
+    const h = harness()
+    await h.connect()
+    const original = gateway['chat.history']
+    if (!original) throw new Error('chat.history handler missing')
+    gateway['chat.history'] = (params) => {
+      if (params.offset === undefined) {
+        return {
+          messages: [text('user', 'boundary', 'b'), text('assistant', 'newest', 'n', 2)],
+          hasMore: true,
+          nextOffset: 2,
+        }
+      }
+      if (params.offset === 2) {
+        return {
+          messages: [text('user', 'oldest', 'o', 0), text('user', 'boundary', 'b')],
+          hasMore: false,
+        }
+      }
+      return { messages: [], hasMore: true, nextOffset: params.offset }
+    }
+    try {
+      const opened = await h.service.openSession(DESK)
+      expect(opened.messages.map((m) => m.id)).toEqual(['b', 'n'])
+      expect(opened.hasMore).toBe(true)
+
+      const older = await h.service.loadOlder(DESK)
+      expect(older.messages.map((m) => m.id)).toEqual(['o', 'b'])
+      expect(older.hasMore).toBe(false)
+      expect(await h.service.loadOlder(DESK)).toEqual({ messages: [], hasMore: false })
+
+      expect(h.sent('chat.history').map((r) => r.params)).toEqual([
+        { sessionKey: DESK, limit: 200 },
+        { sessionKey: DESK, limit: 200, offset: 2 },
+      ])
+      expect(h.service.snapshot().index.sessions.find((row) => row.key === DESK)?.preview).toBe(
+        'newest',
+      )
+    } finally {
+      gateway['chat.history'] = original
+    }
+  })
+
+  it('stops paging when nextOffset does not advance', async () => {
+    const h = harness()
+    await h.connect()
+    const original = gateway['chat.history']
+    if (!original) throw new Error('chat.history handler missing')
+    gateway['chat.history'] = () => ({
+      messages: [text('user', 'only page', 'o')],
+      hasMore: true,
+      nextOffset: 0,
+    })
+    try {
+      const opened = await h.service.openSession(DESK)
+      expect(opened.hasMore).toBe(false)
+      expect(await h.service.loadOlder(DESK)).toEqual({ messages: [], hasMore: false })
+      expect(h.sent('chat.history')).toHaveLength(1)
+    } finally {
+      gateway['chat.history'] = original
+    }
+  })
+
+  it('reports a windowReset older page as a replacement tail', async () => {
+    const h = harness()
+    await h.connect()
+    const original = gateway['chat.history']
+    if (!original) throw new Error('chat.history handler missing')
+    let calls = 0
+    gateway['chat.history'] = () => {
+      calls += 1
+      if (calls === 1) {
+        return {
+          messages: [text('assistant', 'newest', 'n')],
+          hasMore: true,
+          nextOffset: 2,
+        }
+      }
+      return {
+        messages: [text('assistant', 'reset tail', 'r')],
+        hasMore: false,
+        windowReset: true,
+      }
+    }
+    try {
+      await h.service.openSession(DESK)
+      const older = await h.service.loadOlder(DESK)
+      expect(older).toEqual({
+        messages: expect.any(Array),
+        hasMore: false,
+        replace: true,
+      })
+      expect(older.messages.map((m) => m.id)).toEqual(['r'])
+    } finally {
+      gateway['chat.history'] = original
+    }
   })
 
   it('reads a session without opening it, subscribing to it, or marking it read', async () => {
