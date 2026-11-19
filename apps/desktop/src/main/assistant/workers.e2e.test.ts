@@ -1,3 +1,4 @@
+import { TERMINAL_WORKER_STATUSES } from '@chaeyn/maru-jobs'
 import type { BridgeStatus } from '@chaeyn/maru-openclaw-bridge/core'
 import { spawn, spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
@@ -127,8 +128,10 @@ describe('Workers end to end with a fake local worker', () => {
   let api: WorkersApi
   let stopService: () => void
   let tmuxEnv: NodeJS.ProcessEnv
+  let cleanups: Array<() => Promise<unknown>>
 
   beforeEach(async () => {
+    cleanups = []
     root = mkdtempSync(join(tmpdir(), 'maru-workers-e2e-'))
     // A tmux server of its own, so a run never touches the user's sessions.
     tmuxEnv = { ...process.env, TMUX_TMPDIR: root, TMUX: '' }
@@ -166,13 +169,15 @@ describe('Workers end to end with a fake local worker', () => {
     api = createWorkersApi(ipc.ipcRenderer)
   })
 
-  afterEach(() => {
-    stopService()
-    spawnSync('tmux', ['kill-server'], { env: tmuxEnv })
-    // Supervisors may run as systemd units that outlive the test; their argv names this root.
-    spawnSync('pkill', ['-f', root])
-    rmSync(root, { recursive: true, force: true })
-  })
+  afterEach(async () => {
+    try {
+      spawnSync('tmux', ['kill-server'], { env: tmuxEnv })
+      await Promise.all(cleanups.map((cleanup) => cleanup()))
+    } finally {
+      stopService()
+      rmSync(root, { recursive: true, force: true })
+    }
+  }, 20_000)
 
   const launchFlags = (id: string) => [
     LAUNCH,
@@ -197,13 +202,30 @@ describe('Workers end to end with a fake local worker', () => {
 
   const list = () => api.list({ agentId: AGENT_ID })
 
+  const startLauncher = (args: string[], env?: NodeJS.ProcessEnv) => {
+    const launcher = spawn(process.execPath, args, { cwd: workspace, env, stdio: 'ignore' })
+    const exited = new Promise<number | null>((done) => launcher.once('exit', done))
+    cleanups.push(() => {
+      if (launcher.exitCode === null && launcher.signalCode === null) launcher.kill('SIGKILL')
+      return exited
+    })
+    return exited
+  }
+
+  const settled = (id: string) => () =>
+    until(
+      list,
+      (snap) => {
+        const status = workerIn(id)(snap)?.status
+        return status === undefined || TERMINAL_WORKER_STATUSES.has(status)
+      },
+      `worker ${id} to finish`,
+      10_000,
+    )
+
   it('shows the instruction and output, delivers follow-ups, and stops the worker', async () => {
     const id = 'e2e-pipe'
-    const launcher = spawn(process.execPath, [...launchFlags(id), '--no-tmux', '--wait'], {
-      cwd: workspace,
-      stdio: 'ignore',
-    })
-    const exited = new Promise<number | null>((done) => launcher.once('exit', done))
+    const exited = startLauncher([...launchFlags(id), '--no-tmux', '--wait'])
     const find = workerIn(id)
 
     const started = find(
@@ -239,16 +261,13 @@ describe('Workers end to end with a fake local worker', () => {
     const tmux = (...args: string[]) => spawnSync('tmux', args, { env: tmuxEnv }).status
     const find = workerIn(id)
     const runsRoot = join(root, 'runs')
-    const launcher = spawn(
-      process.execPath,
-      [...launchFlags(id), '--tmux-session', session, '--runs-root', runsRoot],
-      {
-        cwd: workspace,
-        env: tmuxEnv,
-        stdio: 'ignore',
-      },
-    )
-    expect(await new Promise((done) => launcher.once('exit', done))).toBe(0)
+    cleanups.push(settled(id))
+    expect(
+      await startLauncher(
+        [...launchFlags(id), '--tmux-session', session, '--runs-root', runsRoot],
+        tmuxEnv,
+      ),
+    ).toBe(0)
     await until(list, (snap) => /ready: Say hello/.test(find(snap)?.output ?? ''), 'output')
 
     const control = await api.takeControl({ agentId: AGENT_ID, workerId: id })
