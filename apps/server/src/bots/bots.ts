@@ -186,7 +186,7 @@ export function updateBot(db: DatabaseSync, params: Params<"bot.update">, now: s
     const next: Bot = {
       ...current,
       name: params.name ?? current.name,
-      appearance: params.appearance ?? current.appearance,
+      appearance: params.appearance === undefined ? current.appearance : { ...current.appearance, ...params.appearance },
       chain: nextChain,
       effort: params.effort === undefined ? current.effort : params.effort,
       permission: params.permission === undefined ? current.permission : params.permission,

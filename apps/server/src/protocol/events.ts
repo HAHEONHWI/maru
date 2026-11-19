@@ -11,6 +11,7 @@ import { readApproval } from "../approvals/store.js";
 import { readRoutine } from "../routines/routines.js";
 import { readDevice } from "../devices/devices.js";
 import { readPresented } from "../models/store.js";
+import { readSettings } from "../settings/settings.js";
 
 export { newestSeq };
 
@@ -131,6 +132,8 @@ export function renderEvent(db: DatabaseSync, event: StoredEvent): EventFrame | 
       const approval = readApproval(db, ref);
       return approval === null ? null : { event: "approval", seq: event.seq, data: approval };
     }
+    case "settings":
+      return { event: "settings", seq: event.seq, data: readSettings(db) };
     case "routine": {
       const routine = readRoutine(db, ref);
       const data = routine === null ? { change: "delete" as const, id: ref } : { change: "upsert" as const, routine };

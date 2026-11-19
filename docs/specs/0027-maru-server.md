@@ -180,6 +180,11 @@ What the migration removes from the desktop app, measured on `main` (2026-11-18)
 | --- | --- |
 | `maru serve [--join <primary> [--code <code>]]`, `maru status`, `maru doctor`, `maru service install`, `maru unlock` | Run and check the daemon. `unlock` gives the fallback passphrase |
 | `maru bot ls / add / set / rm`, `maru bot message <bot> <text>` | Bots and their settings (name, appearance, fallback chain, effort, permission mode, device); bot-to-bot message |
+| `maru bot file ls / read / write / rm` | Files inside one bot folder |
+| `maru profile read / write` | The shared `profile.md` |
+| `maru skill ls` | Skills in the data directory |
+| `maru approval ls / resolve` | Pending approvals |
+| `maru conversation read / send / stop / retry / edit / settings / mark-read` | One conversation: history, a person sending, stop, retry, edit, its settings, and read-through |
 | `maru send [--file <path>] [--progress \| --quiet] <text>`, `maru react <message> <emoji>` | A bot posts a message, a file, or a reaction in its current conversation |
 | `maru worker start [--device <d>] [--engine <e>] / update / finish / inbox / ls / steer / stop / rerun` | Workers |
 | `maru routine ls / add / edit / rm / run` | Routines |
@@ -379,12 +384,13 @@ One WebSocket per client, JSON text frames, plus plain HTTP for bytes. Joined de
   - When the daemon stops, it closes every connection with code 1001 (going away) and stops the ping timer. A client reconnects after 1001 the same way it does after any other drop.
 - **Stored and passing events.** `challenge` and `message.delta` are never stored. Their frame carries the newest stored `seq` instead of a new one, and resume does not replay them.
 - **Names.** The idempotency field is `key`. A message's `seq` is its position in its conversation; a result that reports the server-wide `seq` calls it `eventSeq`. `bot.list` returns the bots and their conversations, with each conversation's `readSeq` and unread count, and a `conversation` event carries a conversation whose settings changed.
-- **Settings parity.** Every setting is one method in this table. The Settings screens and the `maru` commands in §2.1 are two callers of the same method, and a test fails when a settings method has no `maru` command. `config.json` holds only the listen port. The data directory is chosen before that file is read (§3.1).
+- **Settings parity.** Every method except `hello` has a `maru` command. The task that adds a method adds its command in the same change. `team.*`, `run.*`, and `pin.*` count when those methods exist. The Settings screens and the `maru` commands in §2.1 are two callers of the same method, and a test fails when a method other than `hello` has no `maru` command. `config.json` holds only the listen port. The data directory is chosen before that file is read (§3.1).
 
 | Area | Methods | Events |
 | --- | --- | --- |
 | Connect | `hello` (protocol version, device signature, last `seq`) | `challenge`, `reset` |
 | Bots | `bot.list / create / update / delete` (name, appearance, fallback chain, effort, permission mode, allowlist, device), `bot.files.list / read / write / delete` | `bot` |
+| Profile | `profile.read / write` (the shared `profile.md`, outside every bot folder) | — |
 | Conversations | `conversation.read` (the newest page, or the page before a `seq`), `conversation.send`, `conversation.post` (`maru send`), `conversation.stop`, `conversation.retry`, `conversation.edit`, `conversation.settings` (model, effort, permission), `conversation.markRead`, `message.react`, `team.create / update / delete` | `conversation`, `message`, `message.delta`, `turn`, `read`, `reaction` |
 | Workers | `worker.list / start / steer / stop / rerun / dismiss` | `worker` |
 | Routines | `routine.list / create / update / delete / run` | `routine`, `routine.run` |

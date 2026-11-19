@@ -297,6 +297,20 @@ export const METHOD_SAMPLES: MethodSamples = {
     result: [{ path: "instructions.md", size: 8, modifiedAt: at }],
   },
   "bot.files.delete": { params: [{ bot: "bot-test", path: "old.md", key: "k-4" }], result: [{}] },
+  "profile.read": {
+    params: [{}],
+    result: [
+      { text: "Likes tea.", modifiedAt: at },
+      { text: "", modifiedAt: null },
+    ],
+  },
+  "profile.write": {
+    params: [
+      { text: "Likes tea.", key: "k-profile" },
+      { text: "Likes tea.", key: "k-profile-2", baseModifiedAt: at },
+    ],
+    result: [{ text: "Likes tea.", modifiedAt: at }],
+  },
   "conversation.read": {
     params: [{ conversation: "conv-main" }, { conversation: "conv-main", before: 40, limit: 50 }],
     result: [{ eventSeq: 42, messages: sampleMessages, turns: [sampleTurn], more: true }],
