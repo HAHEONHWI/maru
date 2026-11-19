@@ -1,7 +1,8 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { object, pairRequest, parse, parseJson, parseRequestFrame, PROTOCOL_VERSION, string, type ErrorCode } from "@chaeyn/maru-protocol";
+import { callerFromToken, TURN_TOKEN_HEADER } from "../approvals/token.js";
 import { pairDevice, parsePublicKey } from "../devices/devices.js";
-import { dispatch, type Services } from "../protocol/dispatch.js";
+import { dispatch, type Caller, type Services } from "../protocol/dispatch.js";
 import { MethodError } from "../protocol/errors.js";
 import { DaemonError } from "./errors.js";
 import type { DaemonStatus } from "./status.js";
@@ -93,8 +94,24 @@ async function rpc(req: IncomingMessage, res: ServerResponse, services: Services
     sendJson(res, 200, { id: request.id ?? 0, ok: false, error: { code: request.code, message: clip(message) } });
     return;
   }
-  sendJson(res, 200, await dispatch(services, { kind: "local" }, request.value));
+  let caller: Caller;
+  try {
+    caller = callerFromToken(services.db, headerValue(req, TURN_TOKEN_HEADER));
+  } catch (error) {
+    if (error instanceof MethodError) {
+      sendJson(res, 200, { id: request.value.id, ok: false, error: { code: error.code, message: error.message } });
+      return;
+    }
+    throw error;
+  }
+  sendJson(res, 200, await dispatch(services, caller, request.value));
   services.hub.flush();
+}
+
+function headerValue(req: IncomingMessage, name: string): string | null {
+  const value = req.headers[name];
+  if (value === undefined) return null;
+  return Array.isArray(value) ? value[0] ?? "" : value;
 }
 
 async function pair(req: IncomingMessage, res: ServerResponse, services: Services): Promise<void> {

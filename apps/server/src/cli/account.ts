@@ -42,7 +42,7 @@ export function parseAccountArgs(argv: readonly string[]): AccountArgs {
 export async function runAccount(args: AccountArgs, socketPath: string, options: RunOptions): Promise<CliResult> {
   switch (args.action) {
     case "ls": {
-      const { accounts } = await callMethod(socketPath, "account.list", {});
+      const { accounts } = await callMethod(socketPath, "account.list", {}, undefined, options.env);
       return { exitCode: 0, stdout: formatAccounts(accounts), stderr: "" };
     }
     case "add": {
@@ -54,14 +54,14 @@ export async function runAccount(args: AccountArgs, socketPath: string, options:
         provider: args.provider,
         apiKey,
         ...(args.baseUrl === undefined ? {} : { baseUrl: args.baseUrl }),
-      });
+      }, undefined, options.env);
       return { exitCode: 0, stdout: `added ${added.id} (${added.kind === "api-key" ? added.provider : added.engine})\n`, stderr: "" };
     }
     case "rm":
-      await callMethod(socketPath, "account.remove", { id: args.id, key: randomUUID() });
+      await callMethod(socketPath, "account.remove", { id: args.id, key: randomUUID() }, undefined, options.env);
       return { exitCode: 0, stdout: `removed ${args.id}\n`, stderr: "" };
     case "test": {
-      const result = await callMethod(socketPath, "account.test", { id: args.id }, TEST_TIMEOUT_MS);
+      const result = await callMethod(socketPath, "account.test", { id: args.id }, TEST_TIMEOUT_MS, options.env);
       if (result.outcome === "failed") return { exitCode: 1, stdout: `failed: ${result.error}\n`, stderr: "" };
       return { exitCode: 0, stdout: "ok\n", stderr: "" };
     }

@@ -10,6 +10,7 @@ import {
   type Params,
   type Result,
 } from "@chaeyn/maru-protocol";
+import { APPROVAL_WAIT_MS, TURN_TOKEN_ENV, TURN_TOKEN_HEADER } from "../approvals/token.js";
 import type { DaemonStatus } from "../daemon/status.js";
 import { DaemonError } from "../daemon/errors.js";
 
@@ -41,10 +42,11 @@ export function requestDaemon(
   pathname: string,
   body?: unknown,
   timeoutMs: number = REQUEST_TIMEOUT_MS,
+  headers?: Readonly<Record<string, string>>,
 ): Promise<DaemonResponse> {
   return new Promise((resolve, reject) => {
     const method = body === undefined ? "GET" : "POST";
-    const req = httpRequest({ socketPath, path: pathname, method }, (res) => {
+    const req = httpRequest({ socketPath, path: pathname, method, headers }, (res) => {
       const chunks: Buffer[] = [];
       res.on("data", (chunk: Buffer) => {
         chunks.push(chunk);
@@ -78,8 +80,13 @@ export async function callMethod<M extends MethodName>(
   method: M,
   params: Params<M>,
   timeoutMs?: number,
+  env?: NodeJS.ProcessEnv,
 ): Promise<Result<M>> {
-  const response = await requestDaemon(socketPath, "/rpc", { id: 1, method, params }, timeoutMs ?? REQUEST_TIMEOUT_MS);
+  const token = env?.[TURN_TOKEN_ENV];
+  const headed = typeof token === "string" && token.length > 0;
+  const timeout = headed ? Math.max(timeoutMs ?? 0, APPROVAL_WAIT_MS) : timeoutMs ?? REQUEST_TIMEOUT_MS;
+  const headers = headed ? { [TURN_TOKEN_HEADER]: token } : undefined;
+  const response = await requestDaemon(socketPath, "/rpc", { id: 1, method, params }, timeout, headers);
   const parsed = parseServerFrame(response.body, () => method);
   if (!parsed.ok || parsed.value.kind !== "response") {
     throw new DaemonError("bad-response", `the daemon answered ${method} with an unexpected frame`);

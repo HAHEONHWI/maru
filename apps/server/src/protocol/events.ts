@@ -5,6 +5,7 @@ import { readBot, readConversation } from "../bots/bots.js";
 import { readConnection, readConnector } from "../connectors/connectors.js";
 import { readProtocolMessage, readProtocolTurn } from "../conversations/messages.js";
 import { newestSeq, type StoredEvent } from "../db/database.js";
+import { readApproval } from "../approvals/store.js";
 import { readDevice } from "../devices/devices.js";
 import { readPresented } from "../models/store.js";
 
@@ -76,6 +77,10 @@ export function renderEvent(db: DatabaseSync, event: StoredEvent): EventFrame | 
       const connection = readConnection(db, ref);
       const data = connection === null ? { change: "delete" as const, id: ref } : { change: "upsert" as const, connection };
       return { event: "connection", seq: event.seq, data };
+    }
+    case "approval": {
+      const approval = readApproval(db, ref);
+      return approval === null ? null : { event: "approval", seq: event.seq, data: approval };
     }
     default:
       return null;

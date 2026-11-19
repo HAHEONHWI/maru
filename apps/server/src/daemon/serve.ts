@@ -190,6 +190,7 @@ async function openListeners(options: ServeOptions, paths: DataPaths, host: stri
     fetch: options.fetch ?? globalThis.fetch,
     mcp: options.mcp ?? unavailableMcpClient,
     now: () => new Date(),
+    dataDir: paths.root,
   };
   const tcp = createServer(handleHttp(() => snapshot(state), services, "tcp"));
   const unix = createServer(handleHttp(() => snapshot(state), services, "unix", async (passphrase) => {
