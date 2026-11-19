@@ -422,8 +422,8 @@ function urlOf(input: Parameters<FetchLike>[0]): string {
   return input.url;
 }
 
-function json(body: unknown, status = 200): Response {
-  return new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
+function json(body: unknown, status = 200): Promise<Response> {
+  return Promise.resolve(new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } }));
 }
 
 function turnStatus(dataDir: string, turnId: string): string | null {
