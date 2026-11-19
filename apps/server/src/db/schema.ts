@@ -1,6 +1,6 @@
 /**
  * Phase 0 and 1 tables from spec 0027 §3.2.
- * Workers, routines, groups, pins, and agents land with their phases.
+ * Workers, groups, pins, and agents land with their phases; routines are migration 10.
  * Connectors replace mcp_servers (spec 0028).
  */
 
@@ -57,14 +57,7 @@ export const PHASE_0_1_TABLES = [
 ] as const;
 
 /** §3.2 tables created by a later phase, not by migration 1. */
-export const DEFERRED_TABLES = [
-  "agents",
-  "group_members",
-  "pins",
-  "routine_runs",
-  "routines",
-  "workers",
-] as const;
+export const DEFERRED_TABLES = ["agents", "group_members", "pins", "workers"] as const;
 
 export interface Migration {
   readonly version: number;
@@ -428,6 +421,32 @@ ALTER TABLE reactions ADD COLUMN removed_at TEXT;
 CREATE UNIQUE INDEX reactions_id ON reactions (id) WHERE id IS NOT NULL;
 `;
 
+const ROUTINES_SQL = `
+CREATE TABLE routines (
+  id TEXT PRIMARY KEY,
+  bot_id TEXT NOT NULL REFERENCES bots (id),
+  name TEXT NOT NULL,
+  prompt TEXT NOT NULL,
+  schedule TEXT NOT NULL CHECK (json_valid(schedule)),
+  enabled INTEGER NOT NULL CHECK (enabled IN (0, 1)),
+  last_run_at TEXT,
+  next_run_at TEXT,
+  created_at TEXT NOT NULL
+);
+CREATE INDEX routines_bot ON routines (bot_id);
+CREATE INDEX routines_next ON routines (enabled, next_run_at);
+
+CREATE TABLE routine_runs (
+  id TEXT PRIMARY KEY,
+  routine_id TEXT NOT NULL REFERENCES routines (id) ON DELETE CASCADE,
+  status TEXT NOT NULL CHECK (status IN ('running', 'done', 'error', 'quiet', 'skipped')),
+  card_message_id TEXT,
+  started_at TEXT NOT NULL,
+  ended_at TEXT
+);
+CREATE INDEX routine_runs_routine ON routine_runs (routine_id, started_at);
+`;
+
 export const MIGRATIONS: readonly Migration[] = [
   {
     version: 1,
@@ -474,6 +493,11 @@ export const MIGRATIONS: readonly Migration[] = [
     version: 9,
     name: "reaction_row",
     sql: REACTION_ROW_SQL,
+  },
+  {
+    version: 10,
+    name: "routines",
+    sql: ROUTINES_SQL,
   },
 ];
 
