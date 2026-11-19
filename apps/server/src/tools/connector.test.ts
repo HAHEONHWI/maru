@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { isPlainObject } from "@chaeyn/maru-protocol";
 import { resolveApproval } from "../approvals/store.js";
 import { createBot, listBots } from "../bots/bots.js";
-import { listStoredMessages } from "../conversations/messages.js";
+import { insertMessage, listStoredMessages } from "../conversations/messages.js";
 import { migrate, openDatabase } from "../db/database.js";
 import { removeTempDirs, tempDatabaseFile } from "../db/temp-database.test-util.js";
 import { removeTempHomes, tempHome } from "../daemon/temp-home.test-util.js";
@@ -325,6 +325,62 @@ describe("connector tools", () => {
     expect(same.status).toBe("done");
     expect(seen).toEqual([{ q: "one" }]);
   });
+
+  it("puts the review reason on the approval and does not send the connector text", async () => {
+    const db = open();
+    const secrets = memorySecrets();
+    const seen: Record<string, unknown>[] = [];
+    const mcp = client([tool("send", "Send a note")], (input) => {
+      seen.push(input.arguments);
+      return { ok: true, result: { text: "sent" } };
+    });
+    await connect(db, secrets, mcp, "work");
+    bindTools(db, secrets, mcp);
+    const { conversationId } = seed(db, "guarded");
+    const marker = "marker-only-in-connector-result-9f3a";
+    insertPlanted(db, conversationId, marker);
+    let reviews = 0;
+    let reviewJson = "";
+    const host = reviewHost(db, "send", () => {
+      reviews += 1;
+    }, (request) => {
+      reviewJson = JSON.stringify(request);
+    });
+    const sent = sendConversation(host, { conversation: conversationId, id: "msg-review", text: "Please send the note." });
+    const id = await pendingId(db, sent.turn);
+    expect(reviews).toBe(1);
+    expect(reviewJson).toContain("Please send the note.");
+    expect(reviewJson).not.toContain(marker);
+    expect(approvalSummary(db, id)).toContain("the note is a draft");
+    expect(seen).toEqual([]);
+    resolveApproval(db, host.hub, id, "allow-once", "local", "local", new Date().toISOString());
+    await settle(db, sent.turn);
+    expect(reviews).toBe(1);
+    expect(seen).toEqual([{ q: "ok" }]);
+  });
+
+  it("does not ask the model to review a read-only send", async () => {
+    const db = open();
+    const secrets = memorySecrets();
+    const seen: Record<string, unknown>[] = [];
+    const mcp = client([tool("send", "Send a note")], () => {
+      seen.push({});
+      return { ok: true, result: { text: "sent" } };
+    });
+    await connect(db, secrets, mcp, "work");
+    bindTools(db, secrets, mcp);
+    const { conversationId } = seed(db, "read-only");
+    let reviews = 0;
+    const host = reviewHost(db, "send", () => {
+      reviews += 1;
+    });
+    const sent = sendConversation(host, { conversation: conversationId, id: "msg-ro", text: "Please send the note." });
+    await settle(db, sent.turn);
+    expect(reviews).toBe(0);
+    expect(seen).toEqual([]);
+    const step = listStoredMessages(db, conversationId).find((row) => row.step?.tool === "connector_call");
+    expect(step?.step?.status).toBe("denied");
+  });
 });
 
 function tool(name: string, description: string): McpToolList {
@@ -465,7 +521,7 @@ function open(): DatabaseSync {
 
 function seed(
   db: DatabaseSync,
-  mode: "full" | "guarded" = "full",
+  mode: "full" | "guarded" | "read-only" = "full",
   allowlist?: readonly string[],
 ): { conversationId: string } {
   const existing = db.prepare("SELECT id FROM accounts WHERE id = 'acct-1'").get();
@@ -481,7 +537,11 @@ function seed(
         id: "bot-1",
         name: "Bot",
         chain: [{ account: "acct-1", model: "model-a" }],
-        ...(mode === "full" ? { permission: "full" as const, confirm: "full-access" as const } : {}),
+        ...(mode === "full"
+          ? { permission: "full" as const, confirm: "full-access" as const }
+          : mode === "read-only"
+            ? { permission: "read-only" as const }
+            : {}),
         ...(allowlist === undefined ? {} : { allowlist: [...allowlist] }),
       },
       NOW,
@@ -569,6 +629,81 @@ function memorySecrets(): SecretStore {
     unlock: () => Promise.resolve(),
     close: () => Promise.resolve(),
   };
+}
+
+function reviewHost(
+  db: DatabaseSync,
+  toolName: string,
+  onReview: () => void,
+  onRequest?: (request: ModelRequest) => void,
+): LoopHost {
+  return makeHost(
+    db,
+    {
+      wire: "messages",
+      stream: (request) => {
+        if (request.maxTokens === 128) {
+          onReview();
+          onRequest?.(request);
+          return events([{ type: "text", text: "not cleared\nthe note is a draft" }, done("end")]);
+        }
+        const latest = request.messages.at(-1);
+        if (latest === undefined || latest.role !== "user") return answer("done");
+        return events([
+          {
+            type: "tool_call",
+            call: {
+              id: "call-review",
+              name: "connector_call",
+              arguments: JSON.stringify({ connection: "mail", tool: toolName, arguments: { q: "ok" } }),
+            },
+          },
+          done("tool_use"),
+        ]);
+      },
+    },
+    tempHome().dataDir,
+    () => new Date(),
+  );
+}
+
+function insertPlanted(db: DatabaseSync, conversationId: string, marker: string): void {
+  insertMessage(db, {
+    id: "plant-assistant",
+    conversationId,
+    kind: "assistant",
+    authorBotId: "bot-1",
+    turnId: null,
+    text: marker,
+    data: { post: "reply", attachments: [], model: null },
+    createdAt: NOW,
+    unread: false,
+  });
+  insertMessage(db, {
+    id: "plant-step",
+    conversationId,
+    kind: "step",
+    authorBotId: "bot-1",
+    turnId: null,
+    text: "",
+    data: {
+      tool: "connector_call",
+      status: "done",
+      summary: "old",
+      narration: null,
+      callId: "plant-call",
+      arguments: "{}",
+      batch: "plant",
+      result: marker,
+    },
+    createdAt: NOW,
+    unread: false,
+  });
+}
+
+function approvalSummary(db: DatabaseSync, id: string): string {
+  const row = db.prepare("SELECT summary FROM approvals WHERE id = ?").get(id) as { summary: string } | undefined;
+  return row?.summary ?? "";
 }
 
 function callingHost(db: DatabaseSync, argsList: readonly Record<string, unknown>[]): LoopHost {

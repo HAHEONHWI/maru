@@ -7,18 +7,21 @@ import { TURN_TOKEN_ENV, tokenForTurn } from "../approvals/token.js";
 import { readBot } from "../bots/bots.js";
 import { DIRECTORY_MODE, FILE_MODE } from "../daemon/paths.js";
 import { errorCode } from "../daemon/errors.js";
-import { textOrNull } from "../db/rows.js";
+import { listStoredMessages } from "../conversations/messages.js";
+import { text, textOrNull } from "../db/rows.js";
 import type { McpClient } from "../connectors/connectors.js";
 import { runnerIs, setToolRunner, type StoredToolCall, type ToolOutcome } from "../loop/engine.js";
+import type { ModelRequest } from "../providers/types.js";
 import { classifyCommand, commandReferencesFile } from "../permissions/command.js";
 import { approvalBinding } from "../permissions/canonical.js";
 import { decide, type DecideRequest, type Decision } from "../permissions/decide.js";
+import { parseReview, reviewRequest, reviewRequired, type ReviewVerdict } from "../permissions/review.js";
 import { effectFor, ruleEffect } from "../permissions/effect.js";
 import { readResolvedMode } from "../permissions/mode.js";
 import { botFolder, contained } from "../permissions/paths.js";
 import { commandSegments } from "../permissions/segments.js";
 import { SECRETS_FILENAME, type SecretStore } from "../secrets/store.js";
-import { connectorToolName, inspectConnectorCall, runConnectorTool } from "./connector.js";
+import { connectorToolName, inspectConnectorCall, runConnectorTool, type InspectedCall } from "./connector.js";
 import { readSkill } from "../skills/skills.js";
 import { redactStoredText } from "./redact.js";
 
@@ -190,7 +193,7 @@ async function classify(env: ToolEnvironment, call: StoredToolCall): Promise<Cla
   return { kind: "ruled", decision, action: parsed.action, folder, summary: described.summary, detail: described.detail };
 }
 
-function classifyConnectorCall(env: ToolEnvironment, call: StoredToolCall, args: Record<string, unknown>): Classified {
+async function classifyConnectorCall(env: ToolEnvironment, call: StoredToolCall, args: Record<string, unknown>): Promise<Classified> {
   const inspected = inspectConnectorCall(env.db, args);
   if (!inspected.ok) return storedOutcomeOf(outcome("failed", inspected.message, inspected.message));
   const bot = readBot(env.db, call.botId);
@@ -203,8 +206,10 @@ function classifyConnectorCall(env: ToolEnvironment, call: StoredToolCall, args:
     readOnlyHint: inspected.tool.readOnlyHint === true,
     destructiveHint: inspected.tool.destructiveHint === true,
   });
+  const mode = readResolvedMode(env.db, call.conversationId);
+  const reviewed = reviewRequired(effect, mode) ? await connectorReview(env, call, inspected) : null;
   const decision = decide(
-    readResolvedMode(env.db, call.conversationId),
+    mode,
     {
       tool: "connector_call",
       effect,
@@ -212,7 +217,7 @@ function classifyConnectorCall(env: ToolEnvironment, call: StoredToolCall, args:
       command: null,
       alwaysAsk: false,
       settingsChange: false,
-      review: null,
+      review: reviewed === null ? null : reviewed.verdict,
       connector: {
         connectorId: inspected.connector.id,
         tool: inspected.tool.name,
@@ -228,15 +233,81 @@ function classifyConnectorCall(env: ToolEnvironment, call: StoredToolCall, args:
     tool: inspected.tool.name,
     arguments: inspected.arguments,
   });
+  const line = `${inspected.address} ${inspected.tool.name}`;
+  const summary = reviewed === null ? line : `${reviewed.reason} ${line}`.trim();
   return {
     kind: "connector",
     name: "connector_call",
     args,
     decision,
-    summary: `${inspected.address} ${inspected.tool.name}`.slice(0, 500),
+    summary: summary.slice(0, 500),
     detail: detail.length <= 4000 ? detail : detail.slice(0, 4000),
     binding,
   };
+}
+
+async function connectorReview(
+  env: ToolEnvironment,
+  call: StoredToolCall,
+  inspected: Extract<InspectedCall, { ok: true }>,
+): Promise<ReviewVerdict> {
+  const cached = readReview(env.db, call.messageId);
+  if (cached !== null) return cached;
+  const verdict = await askedReview(call, reviewRequest({
+    history: reviewHistory(env.db, call.conversationId),
+    routinePrompt: turnPrompt(env.db, call.turnId),
+    call: {
+      address: inspected.address,
+      tool: inspected.tool.name,
+      arguments: inspected.arguments,
+    },
+  }));
+  writeReview(env.db, call.messageId, verdict);
+  return verdict;
+}
+
+async function askedReview(call: StoredToolCall, request: ModelRequest): Promise<ReviewVerdict> {
+  if (call.complete === undefined) return { verdict: "not-cleared", reason: "" };
+  try {
+    return parseReview(await call.complete(request));
+  } catch {
+    return { verdict: "not-cleared", reason: "" };
+  }
+}
+
+function reviewHistory(db: ToolEnvironment["db"], conversationId: string): { kind: string; text: string }[] {
+  return listStoredMessages(db, conversationId).map((row) => {
+    if (row.message.kind !== "step") return { kind: row.message.kind, text: row.message.text };
+    return { kind: "tool", text: row.step?.result ?? "" };
+  });
+}
+
+function turnPrompt(db: ToolEnvironment["db"], turnId: string): string | null {
+  const row = db.prepare("SELECT trigger, prompt FROM turns WHERE id = ?").get(turnId);
+  if (row === undefined) return null;
+  const prompt = textOrNull(row, "prompt");
+  if (text(row, "trigger") === "routine" || (prompt !== null && prompt.length > 0)) return prompt;
+  return null;
+}
+
+function readReview(db: ToolEnvironment["db"], messageId: string): ReviewVerdict | null {
+  const data = messageData(db, messageId);
+  if (data === null) return null;
+  const review = data["review"];
+  if (typeof review !== "object" || review === null || Array.isArray(review)) return null;
+  const record = review as Record<string, unknown>;
+  const verdict = record["verdict"];
+  const reason = record["reason"];
+  if ((verdict !== "cleared" && verdict !== "not-cleared") || typeof reason !== "string") return null;
+  return { verdict, reason };
+}
+
+function writeReview(db: ToolEnvironment["db"], messageId: string, verdict: ReviewVerdict): void {
+  if (readReview(db, messageId) !== null) return;
+  updateMessageData(db, messageId, (data) => {
+    data["review"] = { verdict: verdict.verdict, reason: verdict.reason };
+    return true;
+  });
 }
 
 function storedOutcomeOf(result: ToolOutcome): Classified {
@@ -282,10 +353,21 @@ function readSkillTool(dataDir: string, name: string, offset: number, limit: num
 }
 
 function rememberBinding(db: DatabaseSync, messageId: string, binding: string): void {
+  updateMessageData(db, messageId, (data) => {
+    if (typeof data["binding"] === "string") return false;
+    data["binding"] = binding;
+    return true;
+  });
+}
+
+function updateMessageData(
+  db: DatabaseSync,
+  messageId: string,
+  change: (data: Record<string, unknown>) => boolean,
+): void {
   const data = messageData(db, messageId);
   if (data === null) return;
-  if (typeof data["binding"] === "string") return;
-  data["binding"] = binding;
+  if (!change(data)) return;
   db.prepare("UPDATE messages SET data = ? WHERE id = ?").run(JSON.stringify(data), messageId);
 }
 
