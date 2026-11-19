@@ -1,9 +1,5 @@
 import type { MethodName } from "./methods.js";
 
-/**
- * Settings parity (spec 0027 §2.4): every method except `hello` has a `maru`
- * command. The task that adds a method adds its command in the same change.
- */
 export const SETTINGS_METHODS = [
   "connector.list",
   "connector.add",
