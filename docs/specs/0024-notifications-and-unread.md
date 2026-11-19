@@ -94,7 +94,7 @@ No new outward action. Notification bodies use text the user already receives. S
 
 - Unit: the notice reducer (one notice per turn, mirror after final dropped, progress then final coalesced, reply outside a turn, Worker done / failed, needs input), gating (off, muted, visible, other bot open, unfocused), plain first line, settings parser, unread count and `readThrough` through Gateway changes and index reloads, Dock badge sum.
 - Unit: a quiet routine run neither notifies nor adds unread; a visible routine reply notifies with the bot's main chat as its target.
-- Renderer: sidebar badge sums replies and routine cards; the divider uses `readThrough`; Notifications settings and the bot menu toggle `mutedAgents`.
+- Renderer: sidebar badge sums replies and routine cards, and is not drawn when the bot is in `mutedAgents`; the divider uses `readThrough`; Notifications settings and the bot menu toggle `mutedAgents`.
 - Real macOS app: notification appearance, sound, click-to-open, Dock badge, Focus mode. Agents cannot run these on Linux CI.
 
 ## Open questions
