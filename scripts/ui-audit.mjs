@@ -297,18 +297,20 @@ export async function enterState(action, arg, mac) {
         const thread = document.querySelector(".thread-scroll");
         if (!thread) return null;
         const text = thread.textContent || "";
-        const typing = [
-          ...thread.querySelectorAll(".typing-row[role='status']"),
+        const activity = [
+          ...thread.querySelectorAll(".typing-row button.typing-row-toggle"),
         ].find(
           (row) =>
-            row.getAttribute("aria-label") === "Chief of Staff is typing" &&
-            (row.textContent || "").includes("Chief of Staff is typing"),
+            row.getAttribute("aria-label") ===
+              "Chief of Staff: Search shared notes" &&
+            (row.textContent || "").includes("Search shared notes") &&
+            !(row.textContent || "").includes("is typing"),
         );
-        return typing &&
+        return activity &&
           text.includes("What did we decide about the shared notes?")
           ? true
           : null;
-      }, "live team typing row").then(() => true);
+      }, "live team activity row").then(() => true);
     });
   }
   if (action === "scroll-up") {

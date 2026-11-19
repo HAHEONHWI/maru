@@ -26,6 +26,18 @@ const ROUTINE_METHODS: ReadonlySet<string> = new Set([
   "routine.run",
 ]);
 
+const WORKER_METHODS: ReadonlySet<string> = new Set([
+  "worker.list",
+  "worker.start",
+  "worker.update",
+  "worker.finish",
+  "worker.inbox",
+  "worker.steer",
+  "worker.stop",
+  "worker.rerun",
+  "worker.dismiss",
+]);
+
 const SETTINGS_ASK: ReadonlySet<string> = new Set([
   "device.add",
   "device.revoke",
@@ -56,7 +68,8 @@ export async function gateBot(services: Services, caller: Caller, method: string
     method === "message.react" ||
     method === "connector.propose" ||
     BOT_READS.has(method) ||
-    ROUTINE_METHODS.has(method)
+    ROUTINE_METHODS.has(method) ||
+    WORKER_METHODS.has(method)
   ) {
     return;
   }

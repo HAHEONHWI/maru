@@ -172,13 +172,16 @@ export const message = tagged("kind", {
     attachments: array(attachment, { max: 20 }),
     model: nullable(chainEntry),
   }),
-  step: object({
-    ...messageCommon,
-    tool: label,
-    status: oneOf(STEP_STATUSES),
-    summary: text,
-    narration: nullable(text),
-  }),
+  step: object(
+    {
+      ...messageCommon,
+      tool: label,
+      status: oneOf(STEP_STATUSES),
+      summary: text,
+      narration: nullable(text),
+    },
+    { worker: id },
+  ),
   event: object({ ...messageCommon, type: label, text }),
   card: object({ ...messageCommon, text, routine: nullable(id) }),
   connect: object({
@@ -577,3 +580,68 @@ export const routineRun = object({
   endedAt: nullable(timestamp),
 });
 export type RoutineRun = Infer<typeof routineRun>;
+
+export const WORKER_KINDS = ["terminal", "local-agent", "cloud-agent", "ci", "pr", "other"] as const;
+export const WORKER_STATUSES = [
+  "queued",
+  "running",
+  "waiting",
+  "blocked",
+  "done",
+  "failed",
+  "cancelled",
+  "stale",
+  "needs-input",
+] as const;
+export const WORKER_CAPABILITIES = ["steer", "stop", "rerun", "terminal", "transcript"] as const;
+export const WORKER_FINISH_STATUSES = ["done", "failed", "cancelled"] as const;
+
+export const workerEngine = string({
+  min: 1,
+  max: 32,
+  pattern: /^[a-z0-9][a-z0-9._-]*$/,
+  message: "must be an engine name",
+});
+
+export const workerPrompt = string({ min: 1, max: 8000 });
+
+const workerProgress = string({ max: 2000 });
+const workerActivity = string({ max: 500 });
+const workerPlacement = string({ max: 2000 });
+const workerTmux = string({ min: 1, max: 256 });
+
+export const workerLinks = object({}, { url, prUrl: url, logPath: filePath });
+export type WorkerLinks = Infer<typeof workerLinks>;
+
+export const workerRequest = tagged("kind", {
+  steer: object({ text: workerPrompt }),
+  stop: object({}),
+  rerun: object({}),
+});
+export type WorkerRequest = Infer<typeof workerRequest>;
+
+export const worker = object({
+  id,
+  bot: id,
+  conversation: id,
+  turn: nullable(id),
+  kind: oneOf(WORKER_KINDS),
+  engine: nullable(workerEngine),
+  prompt: workerPrompt,
+  status: oneOf(WORKER_STATUSES),
+  title: label,
+  progress: nullable(workerProgress),
+  activity: nullable(workerActivity),
+  stopRequested: boolean,
+  seen: boolean,
+  device: nullable(id),
+  folder: nullable(filePath),
+  placement: nullable(workerPlacement),
+  tmux: nullable(workerTmux),
+  transcript: nullable(id),
+  capabilities: array(oneOf(WORKER_CAPABILITIES), { max: 5 }),
+  links: nullable(workerLinks),
+  startedAt: timestamp,
+  updatedAt: timestamp,
+});
+export type Worker = Infer<typeof worker>;

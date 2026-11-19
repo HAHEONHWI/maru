@@ -18,6 +18,7 @@ import {
   routine,
   routineRun,
   seq,
+  worker as workerRecord,
   settings,
   slug,
   text,
@@ -77,6 +78,7 @@ export const EVENTS = {
     delete: object({ id }),
   }),
   "routine.run": routineRun,
+  worker: workerRecord,
 } as const satisfies Record<string, Schema<unknown>>;
 
 export type Events = typeof EVENTS;

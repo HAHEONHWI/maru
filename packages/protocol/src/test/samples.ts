@@ -13,6 +13,7 @@ import type {
   PluginRecord,
   Routine,
   Settings,
+  Worker,
   Turn,
 } from "../model.js";
 
@@ -103,6 +104,7 @@ export const sampleMessages: readonly Message[] = [
     status: "done",
     summary: "ran tests",
     narration: "Running the tests first.",
+    worker: "worker-1",
   },
   { ...messageBase, kind: "event", id: "msg-event", seq: 4, type: "model-switched", text: "Switched to model-b" },
   { ...messageBase, kind: "card", id: "msg-card", seq: 5, turn: null, text: "Morning card", routine: "routine-1" },
@@ -283,6 +285,31 @@ const sampleRoutine = {
   nextRunAt: at,
 } satisfies Routine;
 
+const sampleWorker = {
+  id: "worker-1",
+  bot: "bot-test",
+  conversation: "conv-main",
+  turn: "turn-1",
+  kind: "cloud-agent",
+  engine: "codex",
+  prompt: "Review the change",
+  status: "running",
+  title: "Review",
+  progress: null,
+  activity: "Reading the diff",
+  stopRequested: false,
+  seen: true,
+  device: null,
+  folder: null,
+  placement: null,
+  tmux: null,
+  transcript: null,
+  capabilities: ["steer", "stop", "rerun"],
+  links: { url: "https://example.com/job/1", prUrl: "https://example.com/pull/1" },
+  startedAt: at,
+  updatedAt: at,
+} satisfies Worker;
+
 type MethodSamples = {
   readonly [M in MethodName]: { readonly params: readonly Params<M>[]; readonly result: readonly Result<M>[] };
 };
@@ -445,6 +472,49 @@ export const METHOD_SAMPLES: MethodSamples = {
     params: [{ id: "routine-1", key: "k-r4" }],
     result: [{ id: "run-1", routine: "routine-1", status: "running", card: null, startedAt: at, endedAt: null }],
   },
+  "worker.list": {
+    params: [{ bot: "bot-test" }, { bot: "bot-test", finishedBefore: at }],
+    result: [{ workers: [sampleWorker] }],
+  },
+  "worker.start": {
+    params: [
+      { id: "worker-1", title: "Review", kind: "cloud-agent", prompt: "Review the change" },
+      {
+        id: "worker-2",
+        title: "Review",
+        kind: "local-agent",
+        prompt: "Review the change",
+        bot: "bot-test",
+        conversation: "conv-main",
+        engine: "codex",
+        status: "running",
+        links: { url: "https://example.com/job/1" },
+      },
+    ],
+    result: [sampleWorker],
+  },
+  "worker.update": {
+    params: [
+      { id: "worker-1", key: "k-w1", status: "waiting", progress: "Halfway" },
+      { id: "worker-1", key: "k-w2", title: "Review", activity: "Reading the diff", links: null },
+    ],
+    result: [sampleWorker],
+  },
+  "worker.finish": {
+    params: [{ id: "worker-1", key: "k-w3", status: "done" }],
+    result: [sampleWorker],
+  },
+  "worker.inbox": {
+    params: [{ id: "worker-1" }],
+    result: [{ requests: [{ kind: "steer", text: "look again" }, { kind: "stop" }, { kind: "rerun" }] }],
+  },
+  "worker.steer": {
+    params: [{ id: "worker-1", key: "k-w4", text: "look again" }],
+    result: [{}],
+  },
+  "worker.stop": { params: [{ id: "worker-1", key: "k-w5" }], result: [{}] },
+  "worker.rerun": { params: [{ id: "worker-1", key: "k-w6" }], result: [sampleWorker] },
+  "worker.dismiss": { params: [{ id: "worker-1", key: "k-w7" }], result: [sampleWorker] },
   "approval.list": { params: [{}], result: [{ approvals: [sampleApproval] }] },
   "approval.resolve": {
     params: [{ id: "appr-1", decision: "allow-once", key: "k-12" }],
@@ -608,7 +678,12 @@ export const EVENT_SAMPLES: EventSamples = {
   model: sampleModelLists,
   settings: [sampleSettings],
   device: [sampleDevice],
-  notice: [{ kind: "reply", bot: "bot-test", conversation: "conv-main", seq: 2, title: "Test Bot", text: "Hi" }],
+  notice: [
+    { kind: "reply", bot: "bot-test", conversation: "conv-main", seq: 2, title: "Test Bot", text: "Hi" },
+    { kind: "worker", bot: "bot-test", conversation: "conv-main", seq: 3, title: "Test Bot", text: "Worker worker-1 done. Review" },
+    { kind: "failed", bot: "bot-test", conversation: "conv-main", seq: 3, title: "Test Bot", text: "Worker worker-1 failed. Review" },
+    { kind: "input", bot: "bot-test", conversation: "conv-main", seq: 3, title: "Test Bot", text: "Worker worker-1 needs-input. Review" },
+  ],
   connector: [
     { change: "upsert", connector: sampleConnector },
     { change: "delete", id: "notes" },
@@ -628,4 +703,5 @@ export const EVENT_SAMPLES: EventSamples = {
   "routine.run": [
     { id: "run-1", routine: "routine-1", status: "done", card: "msg-reply", startedAt: at, endedAt: at },
   ],
+  worker: [sampleWorker],
 };
