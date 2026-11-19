@@ -100,6 +100,10 @@ export const conversation = object({
   lastSeq: seq,
   readSeq: seq,
   unread: count,
+  /** Time of the newest row that is not a step and not replaced; null for an empty chat. */
+  lastAt: nullable(timestamp),
+  /** First line of that row, at most 200 characters. */
+  preview: nullable(string({ max: 200 })),
 });
 export type Conversation = Infer<typeof conversation>;
 
@@ -123,7 +127,7 @@ const messageCommon = {
 export const STEP_STATUSES = ["running", "done", "failed", "denied"] as const;
 
 export const message = tagged("kind", {
-  user: object({ ...messageCommon, text, attachments: array(attachment, { max: 20 }) }),
+  user: object({ ...messageCommon, text, attachments: array(attachment, { max: 20 }) }, { replyTo: id }),
   assistant: object({
     ...messageCommon,
     text,

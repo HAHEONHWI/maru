@@ -94,4 +94,33 @@ describe("deleteBot", () => {
     expect(caught).toBeInstanceOf(MethodError);
     expect(caught).toMatchObject({ code: "not_found" });
   });
+
+  it("answers a resend with the same key once more and stores one event", () => {
+    const db = openDatabase(tempDatabaseFile());
+    dbs.push(db);
+    migrate(db);
+    createBot(db, { id: "bot-a", name: "A" }, NOW);
+    const events = (): number => int(db.prepare("SELECT count(*) AS n FROM events WHERE type = 'bot'").get() ?? {}, "n");
+    const before = events();
+    deleteBot(db, "bot-a", NOW, "k-del");
+    deleteBot(db, "bot-a", NOW, "k-del");
+    expect(events()).toBe(before + 1);
+    expect(() => {
+      deleteBot(db, "bot-a", NOW, "k-other");
+    }).toThrow(MethodError);
+  });
+});
+
+describe("createBot", () => {
+  it("takes the main conversation id from the client and refuses one that exists", () => {
+    const db = openDatabase(tempDatabaseFile());
+    dbs.push(db);
+    migrate(db);
+    createBot(db, { id: "bot-a", name: "A", conversation: "conv-a" }, NOW);
+    createBot(db, { id: "bot-a", name: "A", conversation: "conv-a" }, NOW);
+    expect(listBots(db).conversations).toMatchObject([{ id: "conv-a", bot: "bot-a", kind: "main", lastAt: null, preview: null }]);
+    expect(int(db.prepare("SELECT count(*) AS n FROM events WHERE type = 'conversation'").get() ?? {}, "n")).toBe(1);
+    expect(() => createBot(db, { id: "bot-b", name: "B", conversation: "conv-a" }, NOW)).toThrow(MethodError);
+    expect(listBots(db).bots.map((bot) => bot.id)).toEqual(["bot-a"]);
+  });
 });

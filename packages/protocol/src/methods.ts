@@ -43,7 +43,7 @@ import { array, boolean, integer, nullable, object, oneOf, string, tagged, type 
 
 const empty = object({});
 
-/** `connection.update` accepts `default: true` and nothing else. */
+/** `connection.update` `default` and `conversation.send` `interrupt` accept `true` and nothing else. */
 const onlyTrue: Schema<true> = {
   check: (value, path, issues) => {
     if (value === true) return true;
@@ -78,7 +78,7 @@ export const METHODS = {
     result: object({ bots: array(bot), conversations: array(conversation) }),
   },
   "bot.create": {
-    params: object({ id, name: label }, botSettings),
+    params: object({ id, name: label }, { conversation: id, ...botSettings }),
     result: bot,
   },
   "bot.update": {
@@ -111,7 +111,10 @@ export const METHODS = {
     result: object({ eventSeq: seq, messages: array(message), turns: array(turn), more: boolean }),
   },
   "conversation.send": {
-    params: object({ conversation: id, id, text }, { attachments: array(attachment, { max: 20 }) }),
+    params: object(
+      { conversation: id, id, text },
+      { attachments: array(attachment, { max: 20 }), replyTo: id, interrupt: onlyTrue },
+    ),
     result: object({ message: id, turn: id }),
   },
   "conversation.post": {

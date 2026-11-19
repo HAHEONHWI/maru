@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { METHODS, pairRequest, pairResponse } from "./methods.js";
-import { chain, id, MAX_CHAIN_ENTRIES, slug, timestamp } from "./model.js";
+import { chain, conversation, id, MAX_CHAIN_ENTRIES, message, slug, timestamp } from "./model.js";
 import { jsonValue, object, parse, string } from "./schema.js";
 
 describe("field rules", () => {
@@ -45,6 +45,40 @@ describe("field rules", () => {
     expect(parse(update, { id: "notes-work", key: "k-1", default: true }).ok).toBe(true);
     expect(parse(update, { id: "notes-work", key: "k-1", default: false }).ok).toBe(false);
     expect(parse(update, { id: "notes-work", key: "k-1", default: true, secret: "x" }).ok).toBe(false);
+  });
+
+  it("takes interrupt only as true and replyTo only as an id on conversation.send", () => {
+    const send = METHODS["conversation.send"].params;
+    const base = { conversation: "c", id: "m", text: "hi" };
+    expect(parse(send, { ...base, interrupt: true, replyTo: "m-0" }).ok).toBe(true);
+    expect(parse(send, { ...base, interrupt: false }).ok).toBe(false);
+    expect(parse(send, { ...base, replyTo: "not an id" }).ok).toBe(false);
+  });
+
+  it("accepts a user row with or without replyTo and a conversation with an empty preview", () => {
+    const row = { id: "m", conversation: "c", seq: 1, turn: null, createdAt: "2026-01-02T03:04:05Z", replaced: false };
+    const user = { ...row, kind: "user", text: "hi", attachments: [] };
+    expect(parse(message, user).ok).toBe(true);
+    expect(parse(message, { ...user, replyTo: "m-0" }).ok).toBe(true);
+    expect(parse(message, { ...row, kind: "assistant", text: "x", post: "reply", attachments: [], model: null, replyTo: "m-0" }).ok).toBe(
+      false,
+    );
+    const empty = {
+      id: "c",
+      bot: "b",
+      kind: "main",
+      title: null,
+      model: null,
+      effort: null,
+      permission: null,
+      lastSeq: 0,
+      readSeq: 0,
+      unread: 0,
+      lastAt: null,
+      preview: null,
+    };
+    expect(parse(conversation, empty).ok).toBe(true);
+    expect(parse(conversation, { ...empty, preview: "x".repeat(201) }).ok).toBe(false);
   });
 
   it("accepts a finite JSON value and refuses a non-finite number or 21 nested arrays", () => {

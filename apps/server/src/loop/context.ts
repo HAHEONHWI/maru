@@ -1,4 +1,5 @@
 import type { ModelContent, ToolCall } from "../providers/index.js";
+import type { Message } from "@chaeyn/maru-protocol";
 import type { StoredMessage } from "../conversations/messages.js";
 import { fitBudget, noteWithUnread } from "../bots/budget.js";
 
@@ -127,6 +128,7 @@ function headed(id: string, title: string, text: string): ContextSection {
  */
 export function toContents(rows: readonly StoredMessage[]): ModelContent[] {
   const out: ModelContent[] = [];
+  const byId = new Map(rows.map((row) => [row.message.id, row.message] as const));
   let index = 0;
   while (index < rows.length) {
     const row = rows[index];
@@ -143,7 +145,7 @@ export function toContents(rows: readonly StoredMessage[]): ModelContent[] {
       pushSteps(out, group);
       continue;
     }
-    pushRow(out, row);
+    pushRow(out, row, byId);
     index += 1;
   }
   return out;
@@ -161,12 +163,17 @@ export function contextFor(
   return [{ role: "user", text: routinePrompt ?? "" }, ...toContents(own)];
 }
 
-function pushRow(out: ModelContent[], row: StoredMessage): void {
+/** Longest quoted text a reply link gives the model. */
+export const QUOTE_LIMIT = 1000;
+
+function pushRow(out: ModelContent[], row: StoredMessage, byId: ReadonlyMap<string, Message>): void {
   const message = row.message;
   switch (message.kind) {
-    case "user":
-      out.push({ role: "user", text: message.text });
+    case "user": {
+      const quoted = message.replyTo === undefined ? undefined : byId.get(message.replyTo);
+      out.push({ role: "user", text: quoted === undefined ? message.text : withQuote(quoted, message.text) });
       return;
+    }
     case "assistant":
     case "card":
       out.push(assistant(message.kind === "assistant" ? message.text : message.text, row.output, undefined));
@@ -179,6 +186,15 @@ function pushRow(out: ModelContent[], row: StoredMessage): void {
       void unreachable;
     }
   }
+}
+
+/** The user's message with the message it replies to quoted above it. */
+function withQuote(quoted: Message, body: string): string {
+  const who = quoted.kind === "user" ? "my earlier message" : quoted.kind === "step" ? "this step" : "your message";
+  const source = quoted.kind === "step" ? quoted.summary : quoted.text;
+  const clipped = source.length <= QUOTE_LIMIT ? source : `${source.slice(0, QUOTE_LIMIT)}…`;
+  const lines = clipped.split("\n").map((line) => `> ${line}`);
+  return `Replying to ${who}:\n${lines.join("\n")}\n\n${body}`;
 }
 
 function pushSteps(out: ModelContent[], group: readonly StoredMessage[]): void {

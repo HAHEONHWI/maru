@@ -177,7 +177,11 @@ const KEY_LIMIT = 256;
 /**
  * Store the user message and its turn, then return. The model is called
  * after this returns (spec 0027 §2.2, store before run).
- * The same message id returns the turn already stored.
+ * The same message id returns the turn already stored and changes nothing.
+ *
+ * While a turn runs, the new turn waits (`queued`). With `interrupt`, only the
+ * running turn ends, as `interrupted`, and the new turn starts at once, ahead
+ * of queued turns, which stay queued. A routine run is never interrupted.
  */
 export function sendConversation(host: LoopHost, params: Params<"conversation.send">): Result<"conversation.send"> {
   const created = withTransaction(host.db, () => {
@@ -188,9 +192,11 @@ export function sendConversation(host: LoopHost, params: Params<"conversation.se
       }
       const turnId = textOrNull(existing, "turn_id");
       if (turnId === null) throw new MethodError("conflict", "this message has no turn");
-      return { messageId: params.id, turnId, launch: false };
+      return { messageId: params.id, turnId, launch: false, interrupted: [] };
     }
     requireConversation(host.db, params.conversation);
+    if (params.replyTo !== undefined) requireReplyTarget(host.db, params.conversation, params.replyTo);
+    const interrupted = params.interrupt === true ? interruptActive(host, params.conversation) : [];
     const turnId = randomUUID();
     const queued = hasActiveWorkTurn(host.db, params.conversation);
     insertTurn(host, turnId, params.conversation, "user", queued, null, null);
@@ -201,17 +207,48 @@ export function sendConversation(host: LoopHost, params: Params<"conversation.se
       authorBotId: null,
       turnId,
       text: params.text,
-      data: { attachments: bindAttachments(host.db, params.conversation, params.attachments ?? []) },
+      data: {
+        attachments: bindAttachments(host.db, params.conversation, params.attachments ?? []),
+        ...(params.replyTo === undefined ? {} : { replyTo: params.replyTo }),
+      },
       createdAt: nowIso(host),
       unread: false,
     });
     appendEvent(host.db, { type: "message", ref: params.id, createdAt: nowIso(host) });
     appendEvent(host.db, { type: "turn", ref: turnId, createdAt: nowIso(host) });
-    return { messageId: params.id, turnId, launch: !queued };
+    return { messageId: params.id, turnId, launch: !queued, interrupted };
   });
+  for (const id of created.interrupted) controllerFor(host.db, id)?.abort();
   host.hub.flush();
   if (created.launch) launch(host, created.turnId);
   return { message: created.messageId, turn: created.turnId };
+}
+
+/**
+ * End the running work turn of a conversation as `interrupted`, inside the
+ * caller's transaction. Its loop sees the row ended and writes nothing more;
+ * the caller aborts it after commit. Queued turns are left as they are.
+ */
+function interruptActive(host: LoopHost, conversationId: string): string[] {
+  const rows = host.db
+    .prepare(
+      `SELECT id FROM turns
+       WHERE conversation_id = ? AND status = 'running' AND queued = 0 AND trigger != 'routine'`,
+    )
+    .all(conversationId);
+  const ended: string[] = [];
+  for (const row of rows) {
+    const id = text(row, "id");
+    if (endTurnRow(host.db, id, { state: "interrupted", byUser: true }, nowIso(host)) !== null) ended.push(id);
+  }
+  return ended;
+}
+
+function requireReplyTarget(db: DatabaseSync, conversationId: string, messageId: string): void {
+  const row = db.prepare("SELECT conversation_id FROM messages WHERE id = ?").get(messageId);
+  if (row === undefined || text(row, "conversation_id") !== conversationId) {
+    throw new MethodError("not_found", `no message ${messageId} in this conversation`);
+  }
 }
 
 /**
@@ -644,6 +681,8 @@ function finishAnswer(host: LoopHost, active: ActiveTurn, collected: Collected, 
 
 interface EndOptions {
   readonly state: "done" | "error" | "stopped" | "interrupted";
+  /** `interrupted` by a send with `interrupt`, not by a restart: no Retry line. */
+  readonly byUser?: boolean;
   readonly message?: string;
   readonly entry?: ChainEntry | null;
   readonly label?: string | null;
@@ -716,7 +755,6 @@ function writeEndRow(
       unread: true,
     });
     appendEvent(db, { type: "message", ref: messageId, createdAt: now });
-    appendEvent(db, { type: "conversation", ref: conversationId, createdAt: now });
     return;
   }
   if (options.state === "done") {
@@ -739,7 +777,6 @@ function writeEndRow(
       unread: true,
     });
     appendEvent(db, { type: "message", ref: messageId, createdAt: now });
-    appendEvent(db, { type: "conversation", ref: conversationId, createdAt: now });
     return;
   }
   if (options.state === "error" && trigger === "routine") {
@@ -756,7 +793,6 @@ function writeEndRow(
       unread: true,
     });
     appendEvent(db, { type: "message", ref: messageId, createdAt: now });
-    appendEvent(db, { type: "conversation", ref: conversationId, createdAt: now });
     writeFailureNotice(db, conversationId, stored, now);
     return;
   }
@@ -767,7 +803,9 @@ function writeEndRow(
       ? clipText(options.message ?? "the turn failed")
       : options.state === "stopped"
         ? "Stopped."
-        : "Interrupted. Retry to run this turn again.";
+        : options.byUser === true
+          ? "Interrupted by a new message."
+          : "Interrupted. Retry to run this turn again.";
   const stored = insertMessage(db, {
     id: messageId,
     conversationId,

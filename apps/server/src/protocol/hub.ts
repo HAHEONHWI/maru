@@ -49,10 +49,15 @@ export class Hub {
 
   /**
    * A passing event (`message.delta`). It is not stored. The frame's `seq` is
-   * the newest stored seq, and resume does not replay it (spec §2.4).
+   * the newest stored seq, and resume does not replay it (spec §2.4). Each
+   * connection first gets the stored events it has not been sent, so a delta
+   * never arrives ahead of an event with a lower `seq`.
    */
   pass(frame: EventFrame): void {
-    for (const subscriber of this.#subscribers) subscriber.send(frame);
+    for (const subscriber of this.#subscribers) {
+      this.#pump(subscriber);
+      subscriber.send(frame);
+    }
   }
 
   /**

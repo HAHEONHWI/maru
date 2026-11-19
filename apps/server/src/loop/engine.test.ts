@@ -433,6 +433,143 @@ describe("turn engine", () => {
     expect(again.messages.find((message) => message.id === replyId)?.kind).toBe("assistant");
   });
 
+  it("interrupts only the running turn, keeps the queue, and runs the new message next", async () => {
+    const db = open();
+    const { conversationId } = seed(db);
+    const hold = gate();
+    const order: string[] = [];
+    const host = makeHost(db, providerOf({
+      wire: "messages",
+      stream: async function* (request) {
+        const row = db
+          .prepare(
+            `SELECT m.text AS text FROM turns t JOIN messages m ON m.turn_id = t.id AND m.kind = 'user'
+             WHERE t.status = 'running' AND t.queued = 0`,
+          )
+          .get();
+        const mine = row === undefined ? "" : text(row, "text");
+        order.push(mine);
+        if (mine === "one") {
+          await hold.promise;
+          if (request.signal?.aborted) throw new Cancelled();
+        }
+        yield* answer(`re ${mine}`);
+      },
+    }));
+    const first = sendConversation(host, { conversation: conversationId, id: "msg-1", text: "one" });
+    await started(db, first.turn);
+    await until(() => order.length >= 1, "the first stream did not start");
+    const second = sendConversation(host, { conversation: conversationId, id: "msg-2", text: "two" });
+    expect(turnState(db, second.turn)).toBe("queued");
+    const third = sendConversation(host, { conversation: conversationId, id: "msg-3", text: "three", interrupt: true });
+    expect(turnState(db, first.turn)).toBe("interrupted");
+    expect(turnState(db, second.turn)).toBe("queued");
+    expect(turnState(db, third.turn)).not.toBe("queued");
+    const again = sendConversation(host, { conversation: conversationId, id: "msg-3", text: "three", interrupt: true });
+    expect(again).toEqual(third);
+    await settle(db, third.turn);
+    hold.release();
+    await settle(db, second.turn);
+    expect(turnState(db, first.turn)).toBe("interrupted");
+    expect(turnState(db, third.turn)).toBe("done");
+    expect(turnState(db, second.turn)).toBe("done");
+    expect(order).toEqual(["one", "three", "two"]);
+    const shown = texts(db, conversationId);
+    expect(shown).not.toContain("Stopped.");
+    expect(shown.filter((line) => line.startsWith("Interrupted"))).toEqual(["Interrupted by a new message."]);
+    expect(shown.filter((line) => line.startsWith("re "))).toEqual(["re three", "re two"]);
+  });
+
+  it("treats interrupt with nothing running as a plain send", async () => {
+    const db = open();
+    const { conversationId } = seed(db);
+    const host = makeHost(db, providerOf({ wire: "messages", stream: () => answer("ok") }));
+    const sent = sendConversation(host, { conversation: conversationId, id: "msg-1", text: "hi", interrupt: true });
+    await settle(db, sent.turn);
+    expect(texts(db, conversationId)).toEqual(["hi", "ok"]);
+  });
+
+  it("stores replyTo on the user row, sends it in events and pages, and quotes it to the model", async () => {
+    const db = open();
+    const { conversationId } = seed(db);
+    const requests: ModelRequest[] = [];
+    const sink = recorder();
+    const host = makeHost(db, providerOf({
+      wire: "messages",
+      stream: (request) => {
+        requests.push(request);
+        return answer(requests.length === 1 ? "The plan is A.\nThen B." : "Sure");
+      },
+    }));
+    host.hub.add(sink);
+    const first = sendConversation(host, { conversation: conversationId, id: "msg-1", text: "plan?" });
+    await settle(db, first.turn);
+    const reply = listStoredMessages(db, conversationId).find((row) => row.message.kind === "assistant")?.message;
+    if (reply === undefined) throw new Error("no reply");
+    const second = sendConversation(host, { conversation: conversationId, id: "msg-2", text: "why B?", replyTo: reply.id });
+    await settle(db, second.turn);
+    const page = readConversationPage(db, { conversation: conversationId });
+    const linked = page.messages.find((message) => message.id === "msg-2");
+    expect(linked).toMatchObject({ kind: "user", replyTo: reply.id });
+    expect(page.messages.find((message) => message.id === "msg-1")).not.toHaveProperty("replyTo");
+    const event = sink.frames.find((frame) => frame.event === "message" && frame.data.id === "msg-2");
+    expect(event?.data).toMatchObject({ replyTo: reply.id });
+    const last = requests.at(-1)?.messages.at(-1);
+    expect(last).toEqual({ role: "user", text: "Replying to your message:\n> The plan is A.\n> Then B.\n\nwhy B?" });
+    expect(() => sendConversation(host, { conversation: conversationId, id: "msg-3", text: "x", replyTo: "msg-none" })).toThrow(
+      /no message msg-none/,
+    );
+  });
+
+  it("keeps lastAt and preview current and sends a conversation event for each shown row", async () => {
+    const db = open();
+    const { conversationId } = seed(db);
+    const sink = recorder();
+    const host = makeHost(db, providerOf({ wire: "messages", stream: () => answer("\nFirst line\nsecond line") }));
+    host.hub.add(sink);
+    expect(listBots(db).conversations[0]).toMatchObject({ lastAt: null, preview: null });
+    const sent = sendConversation(host, { conversation: conversationId, id: "msg-1", text: "x".repeat(300) });
+    const afterSend = sink.frames.filter((frame) => frame.event === "conversation").at(-1);
+    expect(afterSend?.data).toMatchObject({ lastAt: NOW, preview: `${"x".repeat(199)}…` });
+    await settle(db, sent.turn);
+    const afterReply = sink.frames.filter((frame) => frame.event === "conversation").at(-1);
+    expect(afterReply?.data).toMatchObject({ preview: "First line", unread: 1 });
+    expect(listBots(db).conversations[0]).toMatchObject({ preview: "First line" });
+  });
+
+  it("sends stored events to a connection before a delta that follows them", async () => {
+    const db = open();
+    const { conversationId } = seed(db);
+    const hold = gate();
+    const host = makeHost(db, providerOf({
+      wire: "messages",
+      stream: async function* () {
+        await hold.promise;
+        yield { type: "text", text: "Hi" };
+        yield done("end");
+      },
+    }));
+    const sent = sendConversation(host, { conversation: conversationId, id: "msg-1", text: "hi" });
+    await started(db, sent.turn);
+    const sink = recorder();
+    sink.sentSeq = 0;
+    host.hub.add(sink);
+    // A connection whose stored events are still owed when the delta is passed.
+    sink.frames.length = 0;
+    sink.sentSeq = 0;
+    hold.release();
+    await settle(db, sent.turn);
+    const first = sink.frames.findIndex((frame) => frame.event === "message.delta");
+    expect(first).toBeGreaterThan(0);
+    const before = sink.frames.slice(0, first);
+    expect(before.some((frame) => frame.event === "message" && frame.data.id === "msg-1")).toBe(true);
+    let last = 0;
+    for (const frame of sink.frames) {
+      expect(frame.seq).toBeGreaterThanOrEqual(last);
+      last = frame.seq;
+    }
+  });
+
   it("loads the account with providerAccountFor and then streams", async () => {
     const db = open();
     const { conversationId } = seed(db);
