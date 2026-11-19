@@ -79,6 +79,7 @@ import {
   type TimelineEntry,
   type TimelineItem,
 } from './timeline'
+import { clearAgentOrder, loadAgentOrder, saveAgentOrder } from './agentOrder'
 import { clearHiddenAgent, isHidden, hideAgent } from './hiddenAgents'
 import { runOptimisticMutation } from './optimisticMutation'
 import {
@@ -1852,11 +1853,13 @@ export function createAssistantStore(
       const name = agent?.name ?? agentId
       const wasPinned = isPinned(agentId)
       const wasHidden = isHidden(agentId)
+      const previousOrder = loadAgentOrder()
       const appearance = agentAppearanceStore.getMap()[agentId] ?? null
       const snapshot = {
         optimistic: state.optimistic,
         pinned: wasPinned,
         hidden: wasHidden,
+        order: previousOrder,
         appearance,
       }
       let error = `Couldn't delete ${name}`
@@ -1865,6 +1868,7 @@ export function createAssistantStore(
         apply() {
           clearPinnedAgent(agentId)
           clearHiddenAgent(agentId)
+          clearAgentOrder(agentId)
           void agentAppearanceStore.set(agentId, null)
           dispatch({
             type: 'optimistic',
@@ -1875,6 +1879,7 @@ export function createAssistantStore(
         rollback(previous) {
           if (previous.pinned) pinAgent(agentId)
           if (previous.hidden) hideAgent(agentId)
+          saveAgentOrder(previous.order)
           void agentAppearanceStore.set(agentId, previous.appearance)
           dispatch({ type: 'optimistic', optimistic: previous.optimistic })
         },
