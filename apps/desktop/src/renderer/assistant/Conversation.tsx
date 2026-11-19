@@ -232,7 +232,13 @@ function SubagentChip({ count }: { count: number }) {
   )
 }
 
-export function Conversation({ onOpenConnection }: { onOpenConnection(): void }) {
+export function Conversation({
+  onOpenConnection,
+  visible = true,
+}: {
+  onOpenConnection(): void
+  visible?: boolean
+}) {
   const { store, platform } = useAssistant()
   const state = useAssistantState()
   const now = useNow(true, 60_000)
@@ -422,6 +428,7 @@ export function Conversation({ onOpenConnection }: { onOpenConnection(): void })
         older={older}
         onLoadOlder={onLoadOlder}
         onFollowingChange={reportFollowing}
+        visible={visible}
       />
     )
   } else if (transcript?.status === 'failed') {
