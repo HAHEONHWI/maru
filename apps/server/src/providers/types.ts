@@ -182,11 +182,6 @@ export class ProviderError extends Error {
  * `context_window`, and `done.stop === "error"`, are failures: pass the
  * `done` event to `classify`. Stops `end`, `tool_use`, and `max_tokens`
  * are not failures.
- *
- * `models` is the provider's list endpoint. It does not report effort levels
- * or context size; those stay empty for task 1.2 to fill from a built-in table.
- * `images` is true because these list endpoints do not say, and the HTTP wires
- * accept images. Task 1.2 should replace that before image input is sent.
  */
 export interface Provider {
   readonly wire: "messages" | "responses" | "chat-completions" | "agent";
