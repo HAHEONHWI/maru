@@ -15,6 +15,7 @@ import {
 import { remotePath } from './remote-discovery'
 import { shellQuote } from './shell'
 import type { RunsSource } from './source'
+import type { TmuxResult } from './tmux'
 
 /** The command each engine runs, first found wins. */
 export const ENGINES: Record<
@@ -293,8 +294,18 @@ export function terminalKey(source: RunsSource, id: RunId): SessionKey {
   return sessionKey({ kind: 'term', location: source.location.id, id })
 }
 
+/** What one terminal listing read, for the main log. */
+export interface TerminalsRead {
+  readonly result: TmuxResult
+  readonly lines: number
+  readonly terminals: readonly TerminalSummary[]
+}
+
 /** Terminals are the windows of the location's `maru-term` session. */
-export async function listTerminals(source: RunsSource): Promise<TerminalSummary[]> {
+export async function listTerminals(
+  source: RunsSource,
+  onRead?: (read: TerminalsRead) => void,
+): Promise<TerminalSummary[]> {
   const result = await source.tmux([
     'list-windows',
     '-t',
@@ -302,8 +313,12 @@ export async function listTerminals(source: RunsSource): Promise<TerminalSummary
     '-F',
     '#{@maru-id}\t#{window_name}\t#{pane_current_path}',
   ])
-  if (!result.ok) return []
-  return result.stdout.split('\n').flatMap((line) => {
+  if (!result.ok) {
+    onRead?.({ result, lines: 0, terminals: [] })
+    return []
+  }
+  const lines = result.stdout.split('\n').filter((line) => line !== '')
+  const terminals = lines.flatMap((line): TerminalSummary[] => {
     const [maruId = '', name = '', path = ''] = line.split('\t')
     const id = parseRunId(maruId) ?? (name.startsWith(TERMINAL_PREFIX) ? parseRunId(name) : null)
     if (!id) return []
@@ -318,6 +333,8 @@ export async function listTerminals(source: RunsSource): Promise<TerminalSummary
       },
     ]
   })
+  onRead?.({ result, lines: lines.length, terminals })
+  return terminals
 }
 
 export function newTerminalId(random = () => randomBytes(3).toString('hex')): RunId {
@@ -338,6 +355,7 @@ fi || { echo 'E tmux'; exit 0; }
 tmux set-option -w -t =${session}:=${name} automatic-rename off
 tmux set-option -w -t =${session}:=${name} allow-rename off
 tmux set-option -w -t =${session}:=${name} @maru-id ${name}
+printf 'D\\t%s\\t%s\\n' "$(command -v tmux)" "$(tmux -V 2>&1)"
 printf 'O\\t%s\\n' "$dir"
 `
 }
@@ -345,6 +363,15 @@ printf 'O\\t%s\\n' "$dir"
 export type OpenOutcome =
   | { readonly ok: true; readonly cwd: string }
   | { readonly ok: false; readonly missing: 'tmux' | 'folder' | 'other' }
+
+/** The script's `D` line: which tmux the shell found, for the main log. */
+export function openTerminalTmux(stdout: string): string | null {
+  for (const line of stdout.split('\n')) {
+    const [tag, path = '', version = ''] = line.split('\t')
+    if (tag === 'D') return `${path} (${version})`.slice(0, 200)
+  }
+  return null
+}
 
 export function parseOpenTerminal(stdout: string): OpenOutcome {
   for (const line of stdout.split('\n')) {

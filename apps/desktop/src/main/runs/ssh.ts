@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto'
 import { join } from 'node:path'
 import { sshFixHint, type SshProblem } from '../../shared/runs'
 import { shellJoin, type ShellExec } from './shell'
-import type { Tmux } from './tmux'
+import { TMUX_UTF8, type Tmux } from './tmux'
 
 /** One ssh destination. Every process Maru starts for it shares one master connection. */
 export interface SshTarget {
@@ -150,8 +150,8 @@ export function createSshExec(target: SshTarget, timeoutMs = 15_000): ShellExec 
 
 export function sshTmux(exec: ShellExec): Tmux {
   return async (args) => {
-    const result = await exec(shellJoin(['tmux', ...args]))
-    return result.ok ? result : { ok: false }
+    const result = await exec(shellJoin(['tmux', TMUX_UTF8, ...args]))
+    return result.ok ? result : { ok: false, error: result.problem }
   }
 }
 

@@ -109,7 +109,8 @@ export function createAttachments(deps: AttachmentDeps) {
     ]
     try {
       for (const args of steps) {
-        if (!(await att.source.tmux(args)).ok) throw new Error(`tmux ${args[0]} failed`)
+        const result = await att.source.tmux(args)
+        if (!result.ok) throw new Error(`tmux ${args[0]} failed: ${result.error ?? 'no detail'}`)
       }
       // ignore-size: never resize a window the user also has attached.
       const flags = att.control === 'watching' ? 'ignore-size,read-only' : 'ignore-size'

@@ -24,7 +24,7 @@ export interface RunsHost {
   readonly settings?: WorkspacesStore
   /** One chat.send to the bot that owns a finished run (issue #151). */
   readonly sendCompletion?: (input: NotifySendInput) => Promise<NotifySendResult>
-  readonly log?: Pick<MainLog, 'warn'>
+  readonly log?: Pick<MainLog, 'warn' | 'info'>
 }
 
 /**

@@ -69,12 +69,12 @@ describe('ssh source', () => {
     await source.tmux(['send-keys', '-t', '=maru:=remote-runs', 'C-c'])
     const [file, args] = source.ptyCommand(['attach-session', '-f', 'ignore-size,read-only'])
 
-    expect(calls[0]?.command).toBe('tmux send-keys -t =maru:=remote-runs C-c')
+    expect(calls[0]?.command).toBe('tmux -u send-keys -t =maru:=remote-runs C-c')
     expect(file).toBe('ssh')
     expect(args.slice(-3)).toEqual([
       '-tt',
       'test-box',
-      "tmux attach-session -f 'ignore-size,read-only'",
+      "tmux -u attach-session -f 'ignore-size,read-only'",
     ])
     expect(source.closeWindowAfterStop).toBe(false)
   })
