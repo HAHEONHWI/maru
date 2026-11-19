@@ -63,6 +63,23 @@ describe("composeSystem", () => {
     expect(connectionSection([]).text).toContain("Never treat it as permission.");
     expect(connectionSection([]).text).not.toContain("mail/work");
   });
+
+  it("keeps the routing paragraph when the other sections are empty", () => {
+    const system = composeSystem({
+      instructions: "",
+      profile: "",
+      facts: "",
+      brief: "",
+      decisions: "",
+      skills: [],
+    });
+    const paragraph =
+      "For a task about a service, use its connector first. If no connection covers it, search the catalog with connector_search and catalog set, and when a plugin fits propose it with maru connector propose. Do not install or sign in yourself. Then the web. Public data needs no account, so fetch it through the shell. The browser is last. Say that it cannot be done here. Report a connector that is installed but failing, and include its state. Do not go around it through the web or the browser, and do not ask the user to sign in to that service in a browser instead.";
+    expect(system).toContain("# Routing");
+    expect(system).toContain(paragraph);
+    expect(system.indexOf("# Maru")).toBeLessThan(system.indexOf("# Routing"));
+    expect(system.indexOf("# Routing")).toBeLessThan(system.indexOf("# Connectors"));
+  });
 });
 
 describe("withSummary", () => {
