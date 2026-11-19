@@ -11,6 +11,7 @@ import {
   type DeleteAgentResult,
   type Message,
   type OpenRoutineResult,
+  type GroupPost,
   type SessionHistory,
   type OutgoingFile,
   type ReactInput,
@@ -31,6 +32,7 @@ import type {
   EnableAgentToAgentResult,
 } from '../../shared/groups'
 import { enableAgentToAgentOnGateway, fetchAgentToAgentPolicy } from './agent-to-agent'
+import { routeGroupPost, withDirectGroupPreamble } from '../../shared/groupRouting'
 import type {
   ModelChainsView,
   SaveModelChainInput,
@@ -468,6 +470,53 @@ export function createAssistantService(deps: AssistantServiceDeps): AssistantSer
       openKey,
     })
     if (shown) deps.notifier.show(shown)
+  }
+
+  /**
+   * A group post that names members: each named bot gets it in its own main chat, in
+   * mention order, so it answers with its one memory (spec 0018). The coordinator is
+   * not asked, so nothing relays the answer. Every send carries the same post id.
+   */
+  async function sendDirectGroupPost(
+    gateway: GatewayBridge,
+    group: GroupPost,
+    targets: readonly { agentId: string; sessionKey: string }[],
+    files: OutgoingFile[],
+    queueMode: SendInput['queueMode'],
+  ): Promise<SendResult> {
+    const postId = randomUUID()
+    const text = withDirectGroupPreamble(group, group.members, postId, group.userText)
+    const errors: string[] = []
+    let firstRunId: string | null = null
+    for (const target of targets) {
+      try {
+        const ack = await gateway.request('chat.send', {
+          sessionKey: target.sessionKey,
+          message: text,
+          idempotencyKey: `${postId}:${target.agentId}`,
+          ...(queueMode ? { queueMode } : {}),
+          ...(files.length > 0 ? { attachments: files.map(toAttachment) } : {}),
+        })
+        const runId = readRunId(ack)
+        if (!runId) {
+          errors.push(`${target.agentId}: the Gateway did not start a run`)
+          continue
+        }
+        firstRunId ??= runId
+        dispatch({
+          type: 'run-started',
+          runId,
+          sessionKey: target.sessionKey,
+          at: deps.clock.now(),
+        })
+      } catch (error) {
+        errors.push(`${target.agentId}: ${errorMessage(error)}`)
+      }
+    }
+    if (errors.length > 0 || !firstRunId) {
+      return { ok: false, error: errors.join('; ') || 'The Gateway did not start a run' }
+    }
+    return { ok: true, runId: firstRunId }
   }
 
   function feedTurn(sessionKey: string, signal: TurnSignal) {
@@ -1199,6 +1248,17 @@ export function createAssistantService(deps: AssistantServiceDeps): AssistantSer
           if (files.length === 0) files = parseRewindAttachments(rewound)
         } catch (error) {
           return { ok: false, error: `Couldn’t rewind the chat: ${errorMessage(error)}` }
+        }
+      }
+      const group = input.group
+      if (group && !input.replaceId && !input.replyToId) {
+        const route = routeGroupPost(
+          { sessionKey: input.sessionKey, memberIds: group.memberIds },
+          group.members,
+          group.userText,
+        )
+        if (route.kind === 'direct') {
+          return sendDirectGroupPost(gateway, group, route.targets, files, input.queueMode)
         }
       }
       try {
