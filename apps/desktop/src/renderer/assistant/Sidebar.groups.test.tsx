@@ -3,8 +3,10 @@ import { act, cleanup, fireEvent, render, screen, within } from '@testing-librar
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Agent, AssistantApi, AssistantIndex } from '../../shared/assistant'
 import type { CreateGroupSessionResult } from '../../shared/groups'
+import { NOTIFICATION_DEFAULTS } from '../../shared/notifications'
 import { AssistantContext } from './context'
 import { loadBotGroups, resetBotGroupsCache } from './groups'
+import { notificationSettingsStore } from './notificationPrefs'
 import { resetHiddenAgentsCache } from './hiddenAgents'
 import { resetPinnedAgentsCache } from './pinnedAgents'
 import { Sidebar } from './Sidebar'
@@ -274,5 +276,25 @@ describe('Sidebar groups', () => {
       expect(api.deleteGroupSession).toHaveBeenCalledWith('agent:chief:group-desk'),
     )
     expect(loadBotGroups()).toEqual([])
+  })
+
+  it('mutes and unmutes a group from its row menu', async () => {
+    await notificationSettingsStore.save(NOTIFICATION_DEFAULTS)
+    await renderSidebar(makeIndex(['chief', 'research']))
+    const dialog = fillNewGroup('Desk', 'research')
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Create group' }))
+    const row = await screen.findByRole('button', { name: 'Desk, 2 bots' })
+    await vi.waitFor(() => expect(row.getAttribute('data-pending')).toBeNull())
+
+    fireEvent.contextMenu(row)
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Mute notifications' }))
+    await vi.waitFor(() =>
+      expect(notificationSettingsStore.get().mutedGroups).toEqual(['agent:chief:group-desk']),
+    )
+    expect(notificationSettingsStore.get().mutedAgents).toEqual([])
+
+    fireEvent.contextMenu(screen.getByRole('button', { name: 'Desk, 2 bots' }))
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Unmute notifications' }))
+    await vi.waitFor(() => expect(notificationSettingsStore.get().mutedGroups).toEqual([]))
   })
 })

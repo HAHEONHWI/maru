@@ -144,6 +144,8 @@ export function startAssistant(
       title: notice.title,
       body: notice.body,
       silent: notice.silent,
+      // Same id replaces the chat's banner still on screen (macOS identifier, Windows tag).
+      id: notice.sessionKey,
     })
     shown.add(notification)
     notification.on('close', () => shown.delete(notification))

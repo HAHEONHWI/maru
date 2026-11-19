@@ -4,6 +4,7 @@ import {
   describeNotice,
   gateNotice,
   IDLE,
+  NOTICE_BURST_MS,
   NOTICE_GRACE_MS,
   NOTICE_SETTLE_MS,
   plainFirstLine,
@@ -20,6 +21,7 @@ import { initialState, reduce, type AssistantEvent, type AssistantState } from '
 const DESK = 'agent:chief:desk'
 const BRIEFING = 'agent:brief:cron:job-1'
 const CHILD = 'agent:chief:subagent:1'
+const GROUP = 'agent:chief:group-desk'
 
 /** Feeds timed signals to one session's turn and collects every notice it emits. */
 function turn(steps: [number, TurnSignal][], from: TurnPhase = IDLE) {
@@ -34,6 +36,7 @@ function turn(steps: [number, TurnSignal][], from: TurnPhase = IDLE) {
 }
 
 const started: TurnSignal = { type: 'turn-started' }
+const internal: TurnSignal = { type: 'turn-started', cause: 'internal' }
 const reply = (text: string): TurnSignal => ({ type: 'reply', text })
 const ended = (reply: string | null = null, outcome: 'done' | 'error' | 'aborted' = 'done') =>
   ({ type: 'turn-ended', outcome, reply }) as const
@@ -102,13 +105,43 @@ describe('reduceTurn', () => {
     expect(notices.map((entry) => entry.notice.body)).toEqual(['First', 'Second'])
   })
 
-  it('sends the pending notice at once when the next turn starts inside the settle window', () => {
+  it('sends the pending notice at once when the next turn starts after the burst window', () => {
+    const at = NOTICE_BURST_MS + 200
     const { notices, phase } = turn([
       [0, ended('First')],
-      [300, started],
+      [at, started],
     ])
-    expect(notices).toEqual([{ at: 300, notice: { kind: 'done', body: 'First' } }])
+    expect(notices).toEqual([{ at, notice: { kind: 'done', body: 'First' } }])
     expect(phase.kind).toBe('running')
+  })
+
+  it('drops a settling notice when the next turn starts inside the burst window', () => {
+    const { notices } = turn([
+      [0, ended('First')],
+      [100, started],
+      [150, ended('Second')],
+      [150 + NOTICE_SETTLE_MS, tick],
+    ])
+    expect(notices.map((entry) => entry.notice.body)).toEqual(['Second'])
+  })
+
+  it('says nothing for a turn started by an internal message, including its reply', () => {
+    const quiet = turn([
+      [0, internal],
+      [50, reply('ack from the other bot')],
+      [100, ended('ack from the other bot')],
+      [100 + NOTICE_SETTLE_MS, tick],
+    ])
+    expect(quiet.notices).toEqual([])
+
+    const later = turn([
+      [0, internal],
+      [50, ended('hidden')],
+      [200, started],
+      [250, ended('Visible reply')],
+      [250 + NOTICE_SETTLE_MS, tick],
+    ])
+    expect(later.notices.map((entry) => entry.notice.body)).toEqual(['Visible reply'])
   })
 
   it('sends a pending notice on the next signal when its timer is late', () => {
@@ -309,8 +342,11 @@ describe('turnSignals', () => {
 
 describe('describeNotice', () => {
   const state = reduce(
-    loaded([session(DESK, { title: 'Desk' }), session(BRIEFING)]),
-    changed(CHILD, { parentKey: DESK, title: 'pong-check' }),
+    reduce(
+      loaded([session(DESK, { title: 'Desk' }), session(BRIEFING)]),
+      changed(CHILD, { parentKey: DESK, title: 'pong-check' }),
+    ),
+    changed(GROUP, { parentKey: DESK, title: 'Desk group' }),
   )
 
   it('titles a reply with its bot and opens its chat', () => {
@@ -340,6 +376,17 @@ describe('describeNotice', () => {
       describeNotice(state, 'agent:brief:briefing', { kind: 'done', body: 'NO_REPLY' }),
     ).toBeNull()
     expect(describeNotice(state, DESK, { kind: 'done', body: 'HEARTBEAT_OK' })).toBeNull()
+  })
+
+  it('treats a parented group chat as that chat, not a Worker', () => {
+    expect(describeNotice(state, GROUP, { kind: 'done', body: 'The notes are ready' })).toEqual({
+      kind: 'reply',
+      agentId: 'chief',
+      title: 'Chief',
+      body: 'The notes are ready',
+      sessionKey: GROUP,
+    })
+    expect(describeNotice(state, GROUP, { kind: 'done', body: null })).toBeNull()
   })
 
   it('reports a Worker under its parent bot and opens the parent chat', () => {
@@ -404,6 +451,14 @@ describe('gateNotice', () => {
     const muted = { ...NOTIFICATION_DEFAULTS, mutedAgents: ['chief'] }
     expect(gateNotice(notice, { ...context, settings: off })).toBeNull()
     expect(gateNotice(notice, { ...context, settings: muted })).toBeNull()
+  })
+
+  it('shows nothing when the chat itself is muted', () => {
+    const muted = { ...NOTIFICATION_DEFAULTS, mutedGroups: [DESK] }
+    expect(gateNotice(notice, { ...context, settings: muted })).toBeNull()
+    expect(
+      gateNotice({ ...notice, sessionKey: GROUP }, { ...context, settings: muted }),
+    ).not.toBeNull()
   })
 
   it('hides the preview and the sound when they are off', () => {

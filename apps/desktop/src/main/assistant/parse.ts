@@ -82,6 +82,8 @@ export type AgentFrame = {
   agentId: string | null
   parentKey: string | null
   signal: AgentSignal | null
+  /** Set only when the Gateway marks the event as a heartbeat. */
+  heartbeat?: boolean
 }
 
 type Raw = Record<string, unknown>
@@ -812,13 +814,15 @@ export function parseAgentFrame(payload: unknown): AgentFrame | null {
         : payload.stream === 'lifecycle'
           ? lifecycleSignal(data)
           : null
-  return {
+  const frame: AgentFrame = {
     runId,
     sessionKey,
     agentId: str(payload.agentId),
     parentKey: str(payload.spawnedBy),
     signal,
   }
+  if (payload.isHeartbeat === true) frame.heartbeat = true
+  return frame
 }
 
 export function readRunId(ack: unknown): string | null {

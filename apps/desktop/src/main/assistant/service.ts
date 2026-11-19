@@ -88,7 +88,7 @@ import {
   ReplyTurn,
   sourceReplyAssistantMessage,
 } from './chatDisplay'
-import { sessionPreviewFromMessages } from '../../shared/sessionPreview'
+import { isSilentNoticeTrigger, sessionPreviewFromMessages } from '../../shared/sessionPreview'
 import { parseControlsView, setOverrides, type ModelsAnswer } from './controls'
 import {
   cancelLogin,
@@ -161,6 +161,7 @@ import {
   changedSubagents,
   chatKey,
   findSession,
+  isWorkerSessionKey,
   initialState,
   recentRuns,
   reduce,
@@ -935,6 +936,10 @@ export function createAssistantService(deps: AssistantServiceDeps): AssistantSer
       case 'agent':
       case 'session.tool': {
         const agentFrame = parseAgentFrame(frame.payload)
+        // Before dispatch, so this frame's own turn end sees the internal cause.
+        if (agentFrame?.heartbeat) {
+          feedTurn(agentFrame.sessionKey, { type: 'turn-started', cause: 'internal' })
+        }
         if (agentFrame) dispatch({ type: 'agent', frame: agentFrame, at: deps.clock.now() })
         trackMessageToolDelivery(frame)
         return
@@ -965,9 +970,12 @@ export function createAssistantService(deps: AssistantServiceDeps): AssistantSer
 
   const trackLiveMessage = (sessionKey: string, message: Message) => {
     noteNewest(sessionKey, [message])
-    if (message.role === 'user') {
-      feedTurn(sessionKey, { type: 'turn-started' })
-    } else if (message.role === 'assistant' && !state.children.has(sessionKey)) {
+    if (message.role === 'user' || message.role === 'system') {
+      feedTurn(sessionKey, {
+        type: 'turn-started',
+        ...(isSilentNoticeTrigger(message) ? { cause: 'internal' as const } : {}),
+      })
+    } else if (message.role === 'assistant' && !isWorkerSessionKey(sessionKey)) {
       // A Worker's notice is about its run ending, so its replies never shape one.
       const text =
         message.text.trim() || message.attachments.map((attachment) => attachment.name).join(', ')
