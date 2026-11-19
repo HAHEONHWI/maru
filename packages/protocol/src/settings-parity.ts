@@ -52,7 +52,11 @@ export const SETTINGS_METHODS = [
   "settings.update",
   "device.list",
   "device.add",
+  "device.rename",
   "device.revoke",
+  "run.list",
+  "run.start",
+  "run.stop",
 ] as const satisfies readonly MethodName[];
 
 export const HANDSHAKE_METHODS = ["hello"] as const satisfies readonly MethodName[];
@@ -115,7 +119,12 @@ export const MARU_COMMANDS = [
   { command: "maru settings set", method: "settings.update" },
   { command: "maru device ls", method: "device.list" },
   { command: "maru device pair", method: "device.add" },
+  { command: "maru device add", method: "device.add" },
+  { command: "maru device rename", method: "device.rename" },
   { command: "maru device revoke", method: "device.revoke" },
+  { command: "maru run ls", method: "run.list" },
+  { command: "maru run start", method: "run.start" },
+  { command: "maru run stop", method: "run.stop" },
 ] as const satisfies readonly MaruCommand[];
 
 export function missingSettingsCommands(
