@@ -69,6 +69,18 @@ export const MODEL_TOOLS: readonly ModelTool[] = [
     },
   },
   {
+    name: "history",
+    description: "Search this conversation, including messages left out of the recent summary.",
+    parameters: {
+      ...objectSchema,
+      properties: {
+        query: { type: "string", description: "Words to find in this conversation." },
+        limit: { type: "number", description: "Maximum matches, from 1 to 20. The default is 5." },
+      },
+      required: ["query"],
+    },
+  },
+  {
     name: "connector_search",
     description:
       "Search connector tools by name, title, and description. Returns at most ten. connection is a connector id or connector/label. The id alone searches the default connection. catalog is reserved.",
