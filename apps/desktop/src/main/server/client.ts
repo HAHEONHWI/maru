@@ -47,6 +47,7 @@ export type MaruServerClientOptions = {
   headers: () => Record<string, string> | undefined
   onStatus: (status: MaruServerStatus) => void
   onRoster: (roster: ServerRoster) => void
+  onEvent?: (frame: EventFrame) => void
   log?: (message: string) => void
   /** Wait before reconnect attempt `attempt` (0-based). */
   delay?: (attempt: number) => number
@@ -56,7 +57,11 @@ export type MaruServerClientOptions = {
 export type MaruServerClient = {
   status(): MaruServerStatus
   roster(): ServerRoster
-  call<M extends MethodName>(method: M, params: Params<M>): Promise<Result<M>>
+  call<M extends MethodName>(
+    method: M,
+    params: Params<M>,
+    answered?: (result: Result<M>) => void,
+  ): Promise<Result<M>>
   /** Drop the socket and connect again now, as after the computer wakes. */
   wake(): void
   stop(): void
@@ -307,7 +312,10 @@ export function connectMaruServer(options: MaruServerClientOptions): MaruServerC
       if (phase.kind === 'opening') hello(socket, frame.frame.data.nonce)
       return
     }
-    if (phase.kind === 'live') apply(socket, frame.frame)
+    if (phase.kind === 'live') {
+      apply(socket, frame.frame)
+      options.onEvent?.(frame.frame)
+    }
   }
 
   function open() {
@@ -338,11 +346,14 @@ export function connectMaruServer(options: MaruServerClientOptions): MaruServerC
   return {
     status,
     roster,
-    async call(method, params) {
+    async call(method, params, answered) {
       const socket = phase.kind === 'live' ? phase.socket : null
       if (!socket) throw new MaruServerCallError('unavailable', 'Maru Server is not connected')
       const frame = await new Promise<ResponseFrame>((resolve) => {
-        send(socket, method, params, resolve)
+        send(socket, method, params, (response) => {
+          if (response.ok) answered?.(response.result as Result<typeof method>)
+          resolve(response)
+        })
       })
       if (!frame.ok) throw new MaruServerCallError(frame.error.code, frame.error.message)
       return frame.result as Result<typeof method>

@@ -128,6 +128,7 @@ export function reconcileOverlay(
 ): OptimisticOverlay {
   const serverIds = new Set(index.agents.map((agent) => agent.id))
   const removedAgentIds = overlay.removedAgentIds.filter((id) => serverIds.has(id))
+  const placeholders = overlay.placeholders.filter((agent) => !serverIds.has(agent.id))
   const routinesById = new Map(index.routines.map((routine) => [routine.id, routine]))
   const routineEnabled: Record<string, boolean> = {}
   for (const [id, enabled] of Object.entries(overlay.routineEnabled)) {
@@ -147,7 +148,7 @@ export function reconcileOverlay(
     }
     if (key.startsWith('placeholder:')) {
       const id = key.slice('placeholder:'.length)
-      return overlay.placeholders.some((agent) => agent.id === id)
+      return placeholders.some((agent) => agent.id === id)
     }
     return true
   })
@@ -160,6 +161,7 @@ export function reconcileOverlay(
   return {
     ...overlay,
     removedAgentIds,
+    placeholders,
     routineEnabled,
     pendingKeys,
   }
