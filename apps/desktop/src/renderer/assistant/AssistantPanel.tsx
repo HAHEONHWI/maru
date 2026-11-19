@@ -22,6 +22,7 @@ import {
   startWorkspacePersistence,
 } from '../workspace/workspaceStore'
 import { RIGHT_RAIL_WIDTH, SIDEBAR_WIDTH } from './panelWidths'
+import { sidebarFoldsForOpenRail, sidebarToggleAction } from './shellFit'
 import { NewBotDialog } from './NewBotDialog'
 import { RightRail } from './RightRail'
 import { agentAppearanceStore } from './agentAppearance'
@@ -57,6 +58,18 @@ function newTopicTarget(state: AssistantState): string | null {
   return selectAgents(state)[0]?.id ?? null
 }
 
+/** Layout viewport width. The UI audit resizes with a window `resize` event. */
+function useLayoutWidth(): number {
+  const [width, setWidth] = useState(() => document.documentElement.clientWidth)
+  useEffect(() => {
+    const read = () => setWidth(document.documentElement.clientWidth)
+    read()
+    window.addEventListener('resize', read)
+    return () => window.removeEventListener('resize', read)
+  }, [])
+  return width
+}
+
 function Panel() {
   const { store, platform, versions, connection, workspaceLayout } = useAssistant()
   const state = useAssistantState()
@@ -69,7 +82,24 @@ function Panel() {
   const appearance = useAppearance()
   const resolvedTheme = resolveTheme(appearance.theme)
 
-  const toggleSidebar = () => setCollapsed((value) => !value)
+  const layoutWidth = useLayoutWidth()
+  const fit = {
+    windowWidth: layoutWidth,
+    sidebarWidth: sidebar.width,
+    railWidth: rightRail.width,
+    railOpen: state.rail.open,
+    userCollapsed: collapsed,
+  }
+  // Fold only the presentation. The remembered collapsed flag stays put.
+  const sidebarCollapsed = collapsed || sidebarFoldsForOpenRail(fit)
+  const toggleSidebar = () => {
+    if (sidebarToggleAction(fit) === 'expand-and-close-rail') {
+      setCollapsed(false)
+      store.dispatch({ type: 'rail-open', open: false })
+      return
+    }
+    setCollapsed((value) => !value)
+  }
   const collapseSidebarToRail = () => setCollapsed(true)
   const setSidebarWidth = (next: number) => {
     setCollapsed(false)
@@ -217,14 +247,14 @@ function Panel() {
         data-platform={platform}
         data-theme={resolvedTheme}
         data-material={appearance.material}
-        data-sidebar={collapsed ? 'collapsed' : 'expanded'}
+        data-sidebar={sidebarCollapsed ? 'collapsed' : 'expanded'}
         data-rail={state.rail.open ? 'open' : 'closed'}
         data-has-view={state.view ? 'true' : 'false'}
         data-resizing={resizing ? 'true' : undefined}
         style={panelStyle}
       >
         <TitleBar
-          collapsed={collapsed}
+          collapsed={sidebarCollapsed}
           onToggleCollapsed={toggleSidebar}
           onSearch={() => setOverlay({ kind: 'palette' })}
           onNewBot={openNewBot}
@@ -234,7 +264,7 @@ function Panel() {
         <UpdateNotice />
         <div className="assistant-body">
           <Sidebar
-            collapsed={collapsed}
+            collapsed={sidebarCollapsed}
             onToggleCollapsed={toggleSidebar}
             onNewBot={openNewBot}
             onOpenSettings={openSettings}

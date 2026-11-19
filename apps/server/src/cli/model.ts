@@ -1,0 +1,64 @@
+import { randomUUID } from "node:crypto";
+import type { ModelList } from "@chaeyn/maru-protocol";
+import { UsageError } from "../daemon/errors.js";
+import { callMethod } from "./client.js";
+import type { CliResult } from "./run.js";
+
+export type ModelArgs =
+  | { readonly action: "ls"; readonly account?: string }
+  | { readonly action: "refresh"; readonly account?: string };
+
+export const MODEL_USAGE = `  model ls [id]                       list models for every account, or one
+  model refresh [id]                  fetch the model list again
+`;
+
+/** Longer than the server's provider timeout, so a slow list still prints. */
+const REFRESH_TIMEOUT_MS = 30_000;
+
+export function parseModelArgs(argv: readonly string[]): ModelArgs {
+  const [action, ...rest] = argv;
+  if (action === "ls") return { action, ...optionalAccount(rest, "usage: maru model ls [id]") };
+  if (action === "refresh") return { action, ...optionalAccount(rest, "usage: maru model refresh [id]") };
+  throw new UsageError("usage: maru model ls [id] | refresh [id]");
+}
+
+export async function runModel(args: ModelArgs, socketPath: string): Promise<CliResult> {
+  if (args.action === "refresh") {
+    await callMethod(
+      socketPath,
+      "model.refresh",
+      args.account === undefined ? { key: randomUUID() } : { key: randomUUID(), account: args.account },
+      REFRESH_TIMEOUT_MS,
+    );
+  }
+  const listed = await callMethod(
+    socketPath,
+    "model.list",
+    args.account === undefined ? {} : { account: args.account },
+  );
+  return { exitCode: 0, stdout: formatModelLists(listed.accounts), stderr: "" };
+}
+
+function optionalAccount(argv: readonly string[], usage: string): { readonly account?: string } {
+  const [account, ...extra] = argv;
+  if (account === undefined) return {};
+  if (account.startsWith("-") || extra.length > 0) throw new UsageError(usage);
+  return { account };
+}
+
+function formatModelLists(lists: readonly ModelList[]): string {
+  if (lists.length === 0) return "no accounts\n";
+  return lists.map((list) => formatModelList(list)).join("");
+}
+
+function formatModelList(list: ModelList): string {
+  const detail =
+    list.state === "failed" ? list.error : list.state === "stale" ? list.reason : list.fetchedAt ?? "";
+  const builtIn = list.builtIn ? "  built-in" : "";
+  const head = detail.length > 0 ? `${list.account}  ${list.state}  ${detail}${builtIn}` : `${list.account}  ${list.state}${builtIn}`;
+  const lines = [`${head}\n`];
+  for (const model of list.models) {
+    lines.push(model.label === null ? `  ${model.id}\n` : `  ${model.id}  ${model.label}\n`);
+  }
+  return lines.join("");
+}

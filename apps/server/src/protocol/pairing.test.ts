@@ -32,6 +32,7 @@ async function serve(pingIntervalMs?: number): Promise<Fixture> {
     dataDir,
     port: 0,
     home,
+    platform: "linux",
     stderr: quiet,
     ...(pingIntervalMs === undefined ? {} : { pingIntervalMs }),
   });

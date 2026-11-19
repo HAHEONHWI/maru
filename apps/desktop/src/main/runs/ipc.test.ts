@@ -119,6 +119,7 @@ function setup(
     remotes = [] as RunsSource[],
     remotesFor = null as ((settings: WorkspacesSettings) => RunsSource[]) | null,
     shell = (() => '') as (script: string) => string,
+    spawnError = null as Error | null,
   } = {},
 ) {
   const handlers = new Map<string, Listener>()
@@ -140,7 +141,9 @@ function setup(
     removeListener: (event: string) => contentsEvents.delete(event),
   }
   const ptys: FakePty[] = []
+  const warnings: string[] = []
   const spawnPty: SpawnPty = (file, args, options) => {
+    if (spawnError) throw spawnError
     const pty = new FakePty(file, args, options)
     ptys.push(pty)
     return pty
@@ -181,6 +184,10 @@ function setup(
     env: { PATH: '/usr/bin', TMUX: '/tmp/tmux-1000/default,1,0', TMUX_PANE: '%1' },
     pid: 4242,
     nodeStatus: async () => ({ kind: 'not-paired', hostname: 'test-mac' }),
+    log: {
+      warn: (scope: string, message: string, error?: unknown) =>
+        void warnings.push(`${scope}: ${message}${error ? `: ${String(error)}` : ''}`),
+    },
   } as unknown as RunsIpcDeps
   const dispose = registerRunsIpc({ window: { webContents: contents } as never, deps })
 
@@ -209,6 +216,7 @@ function setup(
       dispose,
       scripts,
       remembered,
+      warnings,
     },
     ...{ trusted, otherWindow, childFrame, invoke, invokeAs, send, sendAs, statuses, viewerOf },
   }
@@ -451,6 +459,19 @@ describe('runs IPC', () => {
     expect(await result).toEqual({ ok: true })
     const calls = (remote as unknown as { calls: string[][] }).calls
     expect(calls.map((c) => c[0])).toEqual(expect.arrayContaining(['send-keys', 'kill-window']))
+  })
+
+  it('logs why a shell could not spawn, not only in the pane', async () => {
+    // Like node-pty on macOS when spawn-helper cannot run.
+    const t = setup(root, auditFile, {
+      shell: () => 'E no-tmux\n',
+      spawnError: new Error('posix_spawnp failed.'),
+    })
+    expect(await t.invoke(RUNS_CHANNEL.openTerminal, { location: 'local', folder: '~' })).toEqual({
+      ok: false,
+      reason: 'Could not open a terminal.',
+    })
+    expect(t.warnings).toEqual(['runs: open terminal on local failed: Error: posix_spawnp failed.'])
   })
 
   it('says why a terminal could not open', async () => {

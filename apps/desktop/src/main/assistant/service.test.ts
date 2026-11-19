@@ -5,7 +5,12 @@ import { NOTIFICATION_DEFAULTS, type NotificationSettings } from '../../shared/n
 import claudeCliHistory from './fixtures/claude-cli-history.json'
 import { NOTICE_GRACE_MS, NOTICE_SETTLE_MS, type ShownNotice } from './notices'
 import { parseHistory } from './parse'
-import { createAssistantService, type GatewayBridge } from './service'
+import {
+  AGENT_ROSTER_DEBOUNCE_MS,
+  AGENT_ROSTER_INTERVAL_MS,
+  createAssistantService,
+  type GatewayBridge,
+} from './service'
 
 type EventFrame = Parameters<Parameters<Bridge['onEvent']>[0]>[0]
 type Request = { method: string; params: Record<string, unknown> }
@@ -1490,7 +1495,12 @@ describe('assistant service', () => {
     h.bridge().status({ kind: 'paused', detailCode: null, reason: 'paused again' })
 
     expect(h.bridges).toHaveLength(3)
-    expect(h.timers.map((timer) => timer.ms)).toEqual([1_000, 2_000, 1_000])
+    expect(h.timers.map((timer) => timer.ms)).toEqual([
+      1_000,
+      2_000,
+      AGENT_ROSTER_INTERVAL_MS,
+      1_000,
+    ])
   })
 
   it('keeps waiting for approval across retries and connects once approved', async () => {
@@ -1527,7 +1537,7 @@ describe('assistant service', () => {
       'connected',
     ])
     expect(h.bridges).toHaveLength(3)
-    expect(h.timers.map((timer) => timer.ms)).toEqual([1_000, 2_000])
+    expect(h.timers.map((timer) => timer.ms)).toEqual([1_000, 2_000, AGENT_ROSTER_INTERVAL_MS])
     expect(h.sent('sessions.subscribe')).toHaveLength(1)
   })
 
@@ -1877,5 +1887,184 @@ describe('assistant service', () => {
       ok: false,
       error: 'Creating a bot needs operator.admin on the Gateway.',
     })
+  })
+
+  it('re-reads agents.list once after a burst of config.changed and shows the new bot', async () => {
+    const h = harness()
+    await h.connect()
+    const listsBefore = h.sent('agents.list').length
+    const sessionsBefore = h.sent('sessions.list').length
+    const original = gateway['agents.list']
+    gateway['agents.list'] = () => {
+      const current = original?.({}) as { defaultId?: string; agents?: unknown[] }
+      return {
+        defaultId: current?.defaultId ?? 'chief',
+        agents: [...(current?.agents ?? []), { id: 'field', identity: { name: 'Field' } }],
+      }
+    }
+    try {
+      h.bridge().frame('config.changed', { path: 'openclaw.json', hash: 'a', ts: 1 })
+      h.bridge().frame('config.changed', { path: 'openclaw.json', hash: 'b', ts: 2 })
+      h.advance(AGENT_ROSTER_DEBOUNCE_MS - 1)
+      await flush()
+      expect(h.sent('agents.list')).toHaveLength(listsBefore)
+
+      h.advance(1)
+      await flush()
+      expect(h.sent('agents.list')).toHaveLength(listsBefore + 1)
+      expect(h.sent('sessions.list')).toHaveLength(sessionsBefore)
+      expect(
+        h
+          .of('index')
+          .at(-1)
+          ?.index.agents.map((agent) => agent.id),
+      ).toEqual(['chief', 'brief', 'field'])
+    } finally {
+      if (original) gateway['agents.list'] = original
+    }
+  })
+
+  it('does not push the sidebar when a roster refresh sees the same agents', async () => {
+    const h = harness()
+    await h.connect()
+    const pushes = h.of('index').length
+    h.bridge().frame('config.changed', { path: 'openclaw.json', hash: 'same', ts: 1 })
+    h.advance(AGENT_ROSTER_DEBOUNCE_MS)
+    await flush()
+    expect(h.sent('agents.list').length).toBeGreaterThan(1)
+    expect(h.of('index')).toHaveLength(pushes)
+  })
+
+  it('does not run a second agents.list while a roster refresh is in flight', async () => {
+    const h = harness()
+    await h.connect()
+    const original = gateway['agents.list']
+    const added = () => {
+      const current = original?.({}) as { defaultId?: string; agents?: unknown[] }
+      return {
+        defaultId: current?.defaultId ?? 'chief',
+        agents: [...(current?.agents ?? []), { id: 'field', identity: { name: 'Field' } }],
+      }
+    }
+    // A `let` that is both narrowed and assigned inside the request closure collapses to
+    // `never` under the checker. Hold the resolver on an object so the follow-up stays typed.
+    const hang: { resolve: ((roster: ReturnType<typeof added>) => void) | null } = {
+      resolve: null,
+    }
+    gateway['agents.list'] = () => {
+      if (hang.resolve) return added()
+      return new Promise<ReturnType<typeof added>>((resolve) => {
+        hang.resolve = resolve
+      })
+    }
+    const release = () => {
+      const resolve = hang.resolve
+      if (!resolve) return
+      resolve(added())
+    }
+    try {
+      const before = h.sent('agents.list').length
+      h.bridge().frame('config.changed', { path: 'openclaw.json', hash: '1', ts: 1 })
+      h.advance(AGENT_ROSTER_DEBOUNCE_MS)
+      await flush()
+      expect(h.sent('agents.list')).toHaveLength(before + 1)
+
+      h.bridge().frame('config.changed', { path: 'openclaw.json', hash: '2', ts: 2 })
+      h.advance(AGENT_ROSTER_DEBOUNCE_MS)
+      await flush()
+      expect(h.sent('agents.list')).toHaveLength(before + 1)
+
+      release()
+      await flush()
+      expect(h.sent('agents.list')).toHaveLength(before + 2)
+      expect(
+        h
+          .of('index')
+          .at(-1)
+          ?.index.agents.map((agent) => agent.id),
+      ).toContain('field')
+    } finally {
+      release()
+      if (original) gateway['agents.list'] = original
+    }
+  })
+
+  it('re-reads agents.list when the window gains focus and skips the read while disconnected', async () => {
+    const h = harness()
+    await h.connect()
+    const pushes = h.of('index').length
+    const lists = h.sent('agents.list').length
+    h.service.windowFocused()
+    await flush()
+    expect(h.sent('agents.list')).toHaveLength(lists + 1)
+    expect(h.of('index')).toHaveLength(pushes)
+
+    const original = gateway['agents.list']
+    const roster = (ids: readonly string[]) => () => ({
+      defaultId: 'chief',
+      agents: ids.map((id) => ({ id, identity: { name: id } })),
+    })
+    gateway['agents.list'] = roster(['chief', 'brief', 'field'])
+    try {
+      h.service.windowFocused()
+      await flush()
+      expect(
+        h
+          .of('index')
+          .at(-1)
+          ?.index.agents.map((agent) => agent.id),
+      ).toEqual(['chief', 'brief', 'field'])
+
+      h.bridge().status({
+        kind: 'reconnecting',
+        code: 1006,
+        reason: 'socket closed',
+        failure: null,
+      })
+      const afterDisconnect = h.sent('agents.list').length
+      gateway['agents.list'] = roster(['chief', 'field', 'extra'])
+      h.service.windowFocused()
+      h.advance(AGENT_ROSTER_INTERVAL_MS)
+      await flush()
+      expect(h.sent('agents.list')).toHaveLength(afterDisconnect)
+      expect(
+        h
+          .of('index')
+          .at(-1)
+          ?.index.agents.map((agent) => agent.id),
+      ).not.toContain('extra')
+    } finally {
+      if (original) gateway['agents.list'] = original
+    }
+  })
+
+  it('drops a bot removed outside the app on the roster interval and does not poll while disconnected', async () => {
+    const h = harness()
+    await h.connect()
+    const original = gateway['agents.list']
+    gateway['agents.list'] = () => ({
+      defaultId: 'chief',
+      agents: [{ id: 'chief', identity: { name: 'Chief' } }],
+    })
+    try {
+      h.advance(AGENT_ROSTER_INTERVAL_MS)
+      await flush()
+      const shown = h.of('index').at(-1)?.index
+      expect(shown?.agents.map((agent) => agent.id)).toEqual(['chief'])
+      expect(shown?.sessions.map((session) => session.key)).not.toContain(BRIEFING)
+
+      h.bridge().status({
+        kind: 'reconnecting',
+        code: 1006,
+        reason: 'socket closed',
+        failure: null,
+      })
+      const lists = h.sent('agents.list').length
+      h.advance(AGENT_ROSTER_INTERVAL_MS)
+      await flush()
+      expect(h.sent('agents.list')).toHaveLength(lists)
+    } finally {
+      if (original) gateway['agents.list'] = original
+    }
   })
 })

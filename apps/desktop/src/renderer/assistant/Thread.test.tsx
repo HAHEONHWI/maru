@@ -109,6 +109,14 @@ function renderThread(
 
 beforeEach(() => {
   Element.prototype.scrollIntoView = vi.fn()
+  // jsdom does not move scrollTop for a smooth scrollTo. Record the call and apply the end position.
+  Element.prototype.scrollTo = vi.fn(function scrollTo(
+    this: HTMLElement,
+    options?: ScrollToOptions | number,
+  ) {
+    const top = typeof options === 'number' ? options : options?.top
+    if (typeof top === 'number') this.scrollTop = top
+  })
   vi.stubGlobal('requestAnimationFrame', (callback: FrameRequestCallback) => {
     callback(0)
     return 0
@@ -171,19 +179,23 @@ describe('Thread streaming focus', () => {
   })
 })
 
+const SCROLL_BUTTON = /Scroll to bottom/
+
 describe('Thread stick-to-bottom', () => {
   it('follows streaming growth while at the bottom, then pauses on wheel-away', () => {
     const { box, rerenderItems } = renderThread([bubble('u1', 'user', 'Hello'), streaming('Hi')])
     expect(box.scrollTop).toBe(box.scrollHeight)
+    expect(screen.queryByRole('button', { name: SCROLL_BUTTON })).toBeNull()
 
     act(() => {
       rerenderItems([bubble('u1', 'user', 'Hello'), streaming('Hi there')])
     })
     expect(box.scrollTop).toBe(box.scrollHeight)
+    expect(screen.queryByRole('button', { name: SCROLL_BUTTON })).toBeNull()
 
     box._scrollHeight = 2600
     fireEvent.wheel(box, { deltaY: -40 })
-    expect(screen.getByRole('button', { name: /Jump to latest/i })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Scroll to bottom' })).toBeTruthy()
 
     const pausedTop = 100
     box._scrollTop = pausedTop
@@ -191,11 +203,11 @@ describe('Thread stick-to-bottom', () => {
       rerenderItems([bubble('u1', 'user', 'Hello'), streaming('Hi there, friend')])
     })
     expect(box.scrollTop).toBe(pausedTop)
-    expect(screen.getByRole('button', { name: /Jump to latest/i })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Scroll to bottom, new messages' })).toBeTruthy()
     expect(screen.getByText('New messages')).toBeTruthy()
   })
 
-  it('resumes follow when Jump to latest is pressed', () => {
+  it('scrolls smoothly to the bottom and hides when Scroll to bottom is pressed', () => {
     const { box, rerenderItems } = renderThread([bubble('u1', 'user', 'Hello'), streaming('Draft')])
     fireEvent.wheel(box, { deltaY: -20 })
     box._scrollTop = 50
@@ -205,9 +217,26 @@ describe('Thread stick-to-bottom', () => {
     })
     expect(box.scrollTop).toBe(50)
 
-    fireEvent.click(screen.getByRole('button', { name: /Jump to latest/i }))
+    const scrollTo = vi.mocked(Element.prototype.scrollTo)
+    scrollTo.mockClear()
+    fireEvent.click(screen.getByRole('button', { name: /Scroll to bottom/ }))
+    expect(scrollTo).toHaveBeenCalledWith({ top: box.scrollHeight, behavior: 'smooth' })
     expect(box.scrollTop).toBe(box.scrollHeight)
-    expect(screen.queryByRole('button', { name: /Jump to latest/i })).toBeNull()
+    expect(screen.queryByRole('button', { name: SCROLL_BUTTON })).toBeNull()
+  })
+
+  it('jumps instantly when the user prefers reduced motion', () => {
+    vi.stubGlobal('matchMedia', (query: string) => ({ matches: query.includes('reduce') }))
+    const { box } = renderThread([bubble('u1', 'user', 'Hello'), streaming('Draft')])
+    fireEvent.wheel(box, { deltaY: -20 })
+    box._scrollTop = 40
+    const scrollTo = vi.mocked(Element.prototype.scrollTo)
+    scrollTo.mockClear()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Scroll to bottom' }))
+    expect(scrollTo).not.toHaveBeenCalled()
+    expect(box.scrollTop).toBe(box.scrollHeight)
+    expect(screen.queryByRole('button', { name: SCROLL_BUTTON })).toBeNull()
   })
 
   it('scrolls to the bottom and resumes when the user sends another message', () => {
@@ -217,7 +246,7 @@ describe('Thread stick-to-bottom', () => {
     ])
     fireEvent.wheel(box, { deltaY: -30 })
     box._scrollTop = 80
-    expect(screen.getByRole('button', { name: /Jump to latest/i })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Scroll to bottom' })).toBeTruthy()
 
     act(() => {
       rerenderItems([
@@ -228,12 +257,13 @@ describe('Thread stick-to-bottom', () => {
       ])
     })
     expect(box.scrollTop).toBe(box.scrollHeight)
-    expect(screen.queryByRole('button', { name: /Jump to latest/i })).toBeNull()
+    expect(screen.queryByRole('button', { name: SCROLL_BUTTON })).toBeNull()
   })
 })
 
-describe('Thread new-messages pill', () => {
+describe('Thread new-messages count', () => {
   const NEW_COUNT = /^(New message|\d+ new messages)$/
+  const COUNTED = /Scroll to bottom, (New message|\d+ new messages)/
 
   function pausedReading() {
     const start = [bubble('u1', 'user', 'Hello'), bubble('a0', 'assistant', 'Earlier reply')]
@@ -243,24 +273,20 @@ describe('Thread new-messages pill', () => {
     return { ...view, start }
   }
 
-  function messageElement(id: string): HTMLElement {
-    const element = document.querySelector(`[data-message-id="${id}"]`)
-    if (!(element instanceof HTMLElement)) throw new Error(`missing message ${id}`)
-    return element
-  }
-
   it('counts messages that arrive while the user reads above, without moving the view', () => {
     const { box, rerenderItems, start } = pausedReading()
     act(() => {
       rerenderItems([...start, bubble('a1', 'assistant', 'One')])
     })
-    expect(screen.getByRole('button', { name: 'New message' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Scroll to bottom, New message' })).toBeTruthy()
+    expect(screen.getByText('New message')).toBeTruthy()
 
     act(() => {
       rerenderItems([...start, bubble('a1', 'assistant', 'One'), bubble('a2', 'assistant', 'Two')])
     })
-    expect(screen.getByRole('button', { name: '2 new messages' })).toBeTruthy()
-    expect(screen.queryByRole('button', { name: /Jump to latest/i })).toBeNull()
+    expect(screen.getAllByRole('button', { name: SCROLL_BUTTON })).toHaveLength(1)
+    expect(screen.getByRole('button', { name: 'Scroll to bottom, 2 new messages' })).toBeTruthy()
+    expect(screen.getByText('2 new messages')).toBeTruthy()
     expect(box.scrollTop).toBe(100)
   })
 
@@ -279,40 +305,38 @@ describe('Thread new-messages pill', () => {
         streaming('Hi there, still writing more'),
       ])
     })
-    expect(screen.queryByRole('button', { name: NEW_COUNT })).toBeNull()
-    expect(screen.getByRole('button', { name: /Jump to latest/i })).toBeTruthy()
+    expect(screen.queryByRole('button', { name: COUNTED })).toBeNull()
+    expect(screen.queryByText(NEW_COUNT)).toBeNull()
+    expect(screen.getByRole('button', { name: 'Scroll to bottom, new messages' })).toBeTruthy()
   })
 
-  it('scrolls the first new message into view and hides the pill on click', () => {
+  it('scrolls to the bottom and hides the button on click', () => {
     const { box, rerenderItems, start } = pausedReading()
     act(() => {
       rerenderItems([...start, bubble('a1', 'assistant', 'One'), bubble('a2', 'assistant', 'Two')])
     })
-    const scrollIntoView = vi.mocked(Element.prototype.scrollIntoView)
-    scrollIntoView.mockClear()
+    const scrollTo = vi.mocked(Element.prototype.scrollTo)
+    scrollTo.mockClear()
 
-    fireEvent.click(screen.getByRole('button', { name: '2 new messages' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Scroll to bottom, 2 new messages' }))
 
-    const first = messageElement('a1')
-    expect(scrollIntoView.mock.contexts).toEqual([first])
-    expect(scrollIntoView).toHaveBeenCalledWith(expect.objectContaining({ block: 'start' }))
-    expect(document.activeElement).toBe(first)
-    expect(box.scrollTop).toBe(100)
-    expect(screen.queryByRole('button', { name: NEW_COUNT })).toBeNull()
-    expect(screen.getByRole('button', { name: /Jump to latest/i })).toBeTruthy()
+    expect(scrollTo).toHaveBeenCalledWith({ top: box.scrollHeight, behavior: 'smooth' })
+    expect(box.scrollTop).toBe(box.scrollHeight)
+    expect(screen.queryByRole('button', { name: SCROLL_BUTTON })).toBeNull()
+    expect(screen.queryByText(NEW_COUNT)).toBeNull()
   })
 
   it('jumps without smooth scrolling when the user prefers reduced motion', () => {
     vi.stubGlobal('matchMedia', (query: string) => ({ matches: query.includes('reduce') }))
-    const { rerenderItems, start } = pausedReading()
+    const { box, rerenderItems, start } = pausedReading()
     act(() => {
       rerenderItems([...start, bubble('a1', 'assistant', 'One')])
     })
-    fireEvent.click(screen.getByRole('button', { name: 'New message' }))
-    expect(Element.prototype.scrollIntoView).toHaveBeenLastCalledWith({
-      block: 'start',
-      behavior: 'auto',
-    })
+    const scrollTo = vi.mocked(Element.prototype.scrollTo)
+    scrollTo.mockClear()
+    fireEvent.click(screen.getByRole('button', { name: 'Scroll to bottom, New message' }))
+    expect(scrollTo).not.toHaveBeenCalled()
+    expect(box.scrollTop).toBe(box.scrollHeight)
   })
 
   it('clears the count when the user scrolls back to the bottom', () => {
@@ -320,12 +344,12 @@ describe('Thread new-messages pill', () => {
     act(() => {
       rerenderItems([...start, bubble('a1', 'assistant', 'One')])
     })
-    expect(screen.getByRole('button', { name: 'New message' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Scroll to bottom, New message' })).toBeTruthy()
 
     box._scrollTop = box.scrollHeight - box.clientHeight
     fireEvent.scroll(box)
-    expect(screen.queryByRole('button', { name: NEW_COUNT })).toBeNull()
-    expect(screen.queryByRole('button', { name: /Jump to latest/i })).toBeNull()
+    expect(screen.queryByRole('button', { name: SCROLL_BUTTON })).toBeNull()
+    expect(screen.queryByText(NEW_COUNT)).toBeNull()
   })
 
   it('clears the count and follows again when the user sends', () => {
@@ -341,7 +365,8 @@ describe('Thread new-messages pill', () => {
         streaming(''),
       ])
     })
-    expect(screen.queryByRole('button', { name: NEW_COUNT })).toBeNull()
+    expect(screen.queryByRole('button', { name: SCROLL_BUTTON })).toBeNull()
+    expect(screen.queryByText(NEW_COUNT)).toBeNull()
     expect(box.scrollTop).toBe(box.scrollHeight)
   })
 
@@ -350,7 +375,8 @@ describe('Thread new-messages pill', () => {
     act(() => {
       rerenderItems([bubble('u1', 'user', 'Hello'), bubble('a1', 'assistant', 'Hi')])
     })
-    expect(screen.queryByRole('button', { name: NEW_COUNT })).toBeNull()
+    expect(screen.queryByRole('button', { name: SCROLL_BUTTON })).toBeNull()
+    expect(screen.queryByText(NEW_COUNT)).toBeNull()
     expect(box.scrollTop).toBe(box.scrollHeight)
   })
 })

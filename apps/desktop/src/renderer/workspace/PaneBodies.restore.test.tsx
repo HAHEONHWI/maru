@@ -9,6 +9,7 @@ import {
   sshLocation,
   type RunId,
   type RunsListing,
+  type SessionKey,
 } from '../../shared/runs'
 import { AssistantContext } from '../assistant/context'
 import { createAssistantStore } from '../assistant/store'
@@ -20,11 +21,17 @@ import { getWorkspaceState, openSessionInPane, resetWorkspaceState } from './wor
 const HOME = sshLocation('home-server')
 
 let mockListing: RunsListing
+const mockOpening = new Set<SessionKey>()
 const refreshRuns = vi.fn()
 
 vi.mock('../runs/useRuns', () => ({
-  useRuns: () => ({ listing: mockListing, error: false }),
+  useRuns: () => ({ listing: mockListing, error: false, opening: mockOpening }),
   refreshRuns: () => refreshRuns(),
+  // Like the real one: the listing on screen was read before this session existed.
+  sessionOpened: (key: SessionKey) => {
+    mockOpening.add(key)
+    refreshRuns()
+  },
 }))
 
 vi.mock('../runs/SessionTerminal', () => ({
@@ -113,6 +120,7 @@ function renderPane(pane: ReturnType<typeof createPane>) {
 }
 
 afterEach(() => {
+  mockOpening.clear()
   cleanup()
   resetWorkspaceState()
   resetPaneIds()
@@ -165,6 +173,50 @@ describe('PaneBody restore states', () => {
       expect(findPane(getWorkspaceState().tree, paneId)?.ref).toBe(freshKey)
     })
     expect(refreshRuns).toHaveBeenCalled()
+  })
+
+  it('attaches the new terminal even though the listing on screen predates it', async () => {
+    const oldKey = sessionKey({ kind: 'term', location: LOCAL_LOCATION, id: 'old' as RunId })
+    const freshKey = sessionKey({ kind: 'term', location: LOCAL_LOCATION, id: 'fresh' as RunId })
+    // The listing that said "old" ended is the latest one; its refresh has not come back.
+    mockListing = listing()
+    openSessionInPane(oldKey)
+    const paneId = listPanes(getWorkspaceState().tree).find((pane) => pane.ref === oldKey)?.id
+    if (!paneId) throw new Error('expected terminal pane')
+
+    const { rerender } = renderPane(createPane('terminal', oldKey, paneId))
+    fireEvent.click(screen.getByRole('button', { name: 'New terminal' }))
+    await waitFor(() => {
+      expect(findPane(getWorkspaceState().tree, paneId)?.ref).toBe(freshKey)
+    })
+    rerender(
+      <InPanel>
+        <PaneBody
+          pane={createPane('terminal', freshKey, paneId)}
+          focused
+          maximized={false}
+          onOpenConnection={() => undefined}
+        />
+      </InPanel>,
+    )
+
+    expect(screen.getByTestId('session-terminal')).toBeTruthy()
+    expect(screen.queryByText('This terminal ended when Maru quit.')).toBeNull()
+  })
+
+  it('a terminal opened from the New pane picker attaches before the listing knows it', async () => {
+    const freshKey = sessionKey({ kind: 'term', location: LOCAL_LOCATION, id: 'fresh' as RunId })
+    mockListing = listing()
+    const { openNewTerminal } = await import('../runs/newTerminal')
+    const result = await openNewTerminal()
+    expect(result).toEqual({ ok: true, key: freshKey })
+    const pane = listPanes(getWorkspaceState().tree).find((entry) => entry.ref === freshKey)
+    if (!pane) throw new Error('expected terminal pane')
+
+    renderPane(pane)
+
+    expect(screen.getByTestId('session-terminal')).toBeTruthy()
+    expect(screen.queryByText('This terminal ended when Maru quit.')).toBeNull()
   })
 
   it('uses the last known folder when opening a new terminal', async () => {

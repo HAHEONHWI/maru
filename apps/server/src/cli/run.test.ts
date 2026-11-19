@@ -31,6 +31,9 @@ describe("maru commands", () => {
     expect(parseArgs(["unlock"])).toEqual({ command: "unlock" });
     expect(parseArgs(["service", "install"])).toEqual({ command: "service-install" });
     expect(parseArgs(["account", "ls"])).toEqual({ command: "account", account: { action: "ls" } });
+    expect(parseArgs(["model", "ls"])).toEqual({ command: "model", model: { action: "ls" } });
+    expect(parseArgs(["model", "refresh", "work"])).toEqual({ command: "model", model: { action: "refresh", account: "work" } });
+    expect(() => parseArgs(["model", "ls", "work", "extra"])).toThrow(/maru model ls/);
     expect(parseArgs(["account", "add", "work", "--provider", "openai", "--label", "Work", "--base-url", "https://example.test/v1"])).toEqual({
       command: "account",
       account: { action: "add", id: "work", provider: "openai", label: "Work", baseUrl: "https://example.test/v1" },
@@ -52,18 +55,25 @@ describe("maru commands", () => {
     expect(help.stdout).toContain("unlock");
     expect(help.stdout).toContain("service install");
     expect(help.stdout).toContain("account ls");
+    expect(help.stdout).toContain("model ls");
 
     const unknown = await run(["bot", "ls"], { env, home });
     expect(unknown.exitCode).toBe(2);
     expect(unknown.stderr).toMatch(/unknown command/);
 
-    const refused = await run(["serve", "--host", "192.0.2.10"], { env, home, signal: AbortSignal.abort() });
+    const refused = await run(["serve", "--host", "192.0.2.10"], {
+      env,
+      home,
+      platform: "linux",
+      signal: AbortSignal.abort(),
+    });
     expect(refused.exitCode).toBe(1);
     expect(refused.stderr).toMatch(/loopback/);
 
     const join = await run(["serve", "--join", "primary.example"], {
       env,
       home,
+      platform: "linux",
       signal: AbortSignal.abort(),
     });
     expect(join.exitCode).toBe(1);

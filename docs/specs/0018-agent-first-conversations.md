@@ -85,6 +85,7 @@ Treat the bot, not the chat thread, as the primary object in the Desktop panel. 
 - Status on the avatar (not a second badge system): `idle` · `thinking` · `working` · `waiting` · `blocked` · `done`. Map Gateway / run signals onto this set in implementation; keep PRODUCT.md §4.9 steerability.
 - Hover (and accessible name) shows the current action string when one exists.
 - Name and title use resolved appearance ([0010](0010-agent-appearance.md)); title is the bot's short role line (Gateway description or local override — exact field in phase 1).
+- Bots added or removed outside Maru (the OpenClaw CLI or another Gateway client) show up without reconnecting. The Gateway event `config.changed` means a config write was saved; its payload has no roster. Maru debounces that event and reads `agents.list` again. The same read runs when the window gains focus and every three minutes while connected, and it does not run while disconnected. One read is in flight at a time. The sidebar updates only when the roster changed. Chats of a removed bot leave the index. If the open bot was removed, the view moves to the default bot, or to no bot when the roster is empty.
 
 ### Delete bot
 

@@ -89,6 +89,7 @@ describe("maru service install", () => {
     const daemon = await startDaemon({
       dataDir,
       home,
+      platform: "linux",
       env: { CREDENTIALS_DIRECTORY: decrypted },
       stderr: (line) => {
         lines.push(line);

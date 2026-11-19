@@ -30,6 +30,7 @@ Private material lives in a private directory **outside the repo**. Never refere
 - Adding a dependency or copying third-party code requires updating `THIRD_PARTY_NOTICES.md` (run `npm run notices`) in the same PR.
 - UI work follows [DESIGN.md](DESIGN.md) and updates it in the same PR. Build components in this repo on Radix Primitives; copy proven MIT or Apache-2.0 code only with provenance, and add a UI dependency only for a proven part that is hard to build.
 - After UI changes, run `npm run ui:audit` (every screen state x window size x theme in fake mode) and review the screenshots with the `ui-audit` skill (`.claude/skills/ui-audit/SKILL.md`). When a new screen, dialog, or panel ships, add it to `STATES` in `scripts/ui-audit.mjs`.
+- After changes to terminals, pane restore, the runs listing, or packaging, run `npm run e2e:terminal` (the production build, or a packaged app with `-- --app <executable>`). It needs tmux 3.2 or newer and a node-pty that loads, so it is not part of `npm run check`.
 - Never commit secrets, tokens, personal data, or migrated note contents. Use `.env.example` for configuration shape.
 - Risky actions (sending mail, publishing, deleting, changing production) must go through the approval + audit path described in PRODUCT.md §4.
 

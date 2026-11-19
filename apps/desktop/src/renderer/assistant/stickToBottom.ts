@@ -6,7 +6,7 @@ export type StickState = {
   following: boolean
   /** True when the tail grew while the user had paused follow. */
   hasNew: boolean
-  /** Ids of messages that arrived while paused, oldest first. The new-messages pill counts them. */
+  /** Ids of messages that arrived while paused, oldest first. The scroll-to-bottom button counts them. */
   unseen: readonly string[]
 }
 
@@ -17,7 +17,6 @@ export type StickEvent =
   | { type: 'user-scroll-away' }
   | { type: 'near-bottom-changed'; near: boolean }
   | { type: 'content-grew'; newIds: readonly string[] }
-  | { type: 'jump-to-unseen' }
   | { type: 'jump-to-latest' }
   | { type: 'user-sent' }
 
@@ -63,8 +62,6 @@ export function reduceStick(state: StickState, event: StickEvent): StickState {
       const unseen = added.length > 0 ? [...state.unseen, ...added] : state.unseen
       return { following: false, hasNew: true, unseen }
     }
-    case 'jump-to-unseen':
-      return { following: false, hasNew: false, unseen: none }
     case 'jump-to-latest':
     case 'user-sent':
       return { following: true, hasNew: false, unseen: none }

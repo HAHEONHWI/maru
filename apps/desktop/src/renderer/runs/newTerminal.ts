@@ -6,7 +6,7 @@ import {
   type SessionKey,
 } from '../../shared/runs'
 import { openSessionInPane } from '../workspace/workspaceStore'
-import { refreshRuns } from './useRuns'
+import { sessionOpened } from './useRuns'
 
 /** Where a new terminal opens: the last place one was opened, else this machine's home. */
 export type TerminalPlace = { readonly location: LocationId; readonly folder: string }
@@ -54,7 +54,7 @@ export async function openNewTerminal(
     .catch(() => ({ ok: false as const, reason: 'Could not open the terminal.' }))
   if (!result.ok) return result
   rememberTerminalPlace({ location: place.location, folder })
-  refreshRuns()
+  sessionOpened(result.terminal.key)
   openSessionInPane(result.terminal.key, { intoPaneId: opts.intoPaneId })
   return { ok: true, key: result.terminal.key }
 }

@@ -1,5 +1,5 @@
 import { useEffect, useState, useSyncExternalStore } from 'react'
-import type { RunsListing } from '../../shared/runs'
+import type { RunsListing, SessionKey } from '../../shared/runs'
 
 /**
  * Local roots refresh from fs.watch (runs:changed). Polling is a backup and
@@ -13,14 +13,34 @@ export interface RunsSnapshot {
   readonly listing: RunsListing | null
   /** The bridge call itself failed. */
   readonly error: boolean
+  /**
+   * Sessions this window just opened that `listing` cannot know about yet: it was read before
+   * they existed. Their panes attach instead of reading their absence as "ended".
+   */
+  readonly opening: ReadonlySet<SessionKey>
 }
 
-let snapshot: RunsSnapshot = { listing: null, error: false }
+const NONE: ReadonlySet<SessionKey> = new Set()
+let snapshot: RunsSnapshot = { listing: null, error: false, opening: NONE }
 const listeners = new Set<() => void>()
 let poller: { kind: 'idle' } | { kind: 'polling' } | { kind: 'waiting'; timer: number } = {
   kind: 'idle',
 }
+/** A refresh asked for while a poll was out: that poll may have read the list too early. */
+let pollAgain = false
+/** Counts started polls. */
+let pollSeq = 0
+/** Session key -> the last poll that started before it was opened. */
+const openedAfterPoll = new Map<SessionKey, number>()
 let stopChanged: (() => void) | null = null
+
+function openingKeys(): ReadonlySet<SessionKey> {
+  return openedAfterPoll.size === 0 ? NONE : new Set(openedAfterPoll.keys())
+}
+
+function notify(): void {
+  for (const listener of listeners) listener()
+}
 
 function pollDelayMs(): number {
   const locations = snapshot.listing?.locations ?? []
@@ -29,12 +49,21 @@ function pollDelayMs(): number {
 
 async function poll(): Promise<void> {
   poller = { kind: 'polling' }
+  pollAgain = false
+  const seq = ++pollSeq
   try {
-    snapshot = { listing: await window.maru.runs.list(), error: false }
+    const listing = await window.maru.runs.list()
+    // This listing was read after these sessions opened, so it is the truth about them.
+    for (const [key, before] of openedAfterPoll) if (before < seq) openedAfterPoll.delete(key)
+    snapshot = { listing, error: false, opening: openingKeys() }
   } catch {
     snapshot = { ...snapshot, error: true }
   }
-  for (const listener of listeners) listener()
+  notify()
+  if (pollAgain) {
+    void poll()
+    return
+  }
   poller =
     listeners.size > 0
       ? { kind: 'waiting', timer: window.setTimeout(() => void poll(), pollDelayMs()) }
@@ -44,8 +73,36 @@ async function poll(): Promise<void> {
 /** Polls right away, for example after the settings changed or a terminal opened. */
 export function refreshRuns(): void {
   if (poller.kind === 'waiting') clearTimeout(poller.timer)
-  if (poller.kind === 'polling') return
+  if (poller.kind === 'polling') {
+    // The poll in flight may have read the list before the change; read it again after.
+    pollAgain = true
+    return
+  }
   void poll()
+}
+
+/**
+ * Call when this window opened a terminal or started a run. Until a listing read after this
+ * arrives, the session counts as opening, not ended, and the listing refreshes.
+ */
+export function sessionOpened(key: SessionKey): void {
+  openedAfterPoll.set(key, pollSeq)
+  snapshot = { ...snapshot, opening: openingKeys() }
+  notify()
+  refreshRuns()
+}
+
+/** Test-only: back to the state before the first subscriber. */
+export function resetRunsForTests(): void {
+  if (poller.kind === 'waiting') clearTimeout(poller.timer)
+  poller = { kind: 'idle' }
+  pollAgain = false
+  pollSeq = 0
+  openedAfterPoll.clear()
+  snapshot = { listing: null, error: false, opening: NONE }
+  listeners.clear()
+  stopChanged?.()
+  stopChanged = null
 }
 
 function subscribe(listener: () => void): () => void {

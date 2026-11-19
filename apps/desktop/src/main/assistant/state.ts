@@ -54,6 +54,8 @@ export type AssistantEvent =
       routines: Routine[]
       at: number
     }
+  /** Roster from a later `agents.list`. Sessions of a bot that is gone are dropped. */
+  | { type: 'agents-loaded'; agents: AgentProfile[] }
   | { type: 'routines-loaded'; routines: Routine[] }
   | { type: 'subagents-loaded'; parentKey: string; sessions: SessionRecord[]; at: number }
   | { type: 'session-changed'; change: SessionChange }
@@ -83,6 +85,8 @@ export function reduce(state: AssistantState, event: AssistantEvent): AssistantS
       return { ...state, connection: event.connection }
     case 'index-loaded':
       return loadIndex(state, event)
+    case 'agents-loaded':
+      return applyAgents(state, event.agents)
     case 'routines-loaded':
       return { ...state, routines: event.routines }
     case 'subagents-loaded': {
@@ -144,6 +148,25 @@ function loadIndex(
     children: children.length > 0 ? withChildren(state.children, children) : state.children,
     routines: event.routines,
     runs: settleRuns(state.runs, event.sessions, event.at),
+  }
+}
+
+/** Keeps a map reference when every row still belongs to the roster. */
+function scopedToAgents<T extends { agentId: string }>(
+  records: ReadonlyMap<string, T>,
+  ids: ReadonlySet<string>,
+): ReadonlyMap<string, T> {
+  if ([...records.values()].every((record) => ids.has(record.agentId))) return records
+  return new Map([...records].filter(([, record]) => ids.has(record.agentId)))
+}
+
+function applyAgents(state: AssistantState, agents: readonly AgentProfile[]): AssistantState {
+  const ids = new Set(agents.map((agent) => agent.id))
+  return {
+    ...state,
+    agents: new Map(agents.map((agent) => [agent.id, agent])),
+    sessions: scopedToAgents(state.sessions, ids),
+    children: scopedToAgents(state.children, ids),
   }
 }
 

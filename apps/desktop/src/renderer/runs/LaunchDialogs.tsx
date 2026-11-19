@@ -17,7 +17,7 @@ import { ENGINE_LABEL } from './format'
 import { openSessionInPane } from '../workspace/workspaceStore'
 import { subscribeRunLaunch } from './launchRequests'
 import { lastTerminalPlace, openNewTerminal, type TerminalPlace } from './newTerminal'
-import { refreshRuns } from './useRuns'
+import { sessionOpened } from './useRuns'
 
 const ENGINES = Object.keys(ENGINE_LABEL) as RunEngine[]
 const FOLDER_HINT = 'Enter a folder that starts with / or ~.'
@@ -366,7 +366,7 @@ function NewRunForm({ close, intoPaneId }: { close: () => void; intoPaneId?: str
       .catch(() => ({ ok: false as const, reason: 'Could not start the run.' }))
     if (!result.ok) return setSubmit({ kind: 'failed', reason: result.reason })
     close()
-    refreshRuns()
+    sessionOpened(result.key)
     openSessionInPane(result.key, { intoPaneId })
   }
 

@@ -23,8 +23,9 @@ const LISTING: RunsListing = {
 }
 
 vi.mock('../runs/useRuns', () => ({
-  useRuns: () => ({ listing: LISTING, error: false }),
+  useRuns: () => ({ listing: LISTING, error: false, opening: new Set() }),
   refreshRuns: () => undefined,
+  sessionOpened: () => undefined,
 }))
 
 const closePane = vi.fn()

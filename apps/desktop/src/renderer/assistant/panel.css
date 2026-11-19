@@ -1156,6 +1156,14 @@ html:lang(ko)
   color: var(--text-weak);
 }
 
+.thread-frame {
+  position: relative;
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+
 .thread-scroll {
   position: relative;
   flex: 1;
@@ -1176,31 +1184,45 @@ html:lang(ko)
   overflow-anchor: none;
 }
 
-.jump-to-latest {
+/* Floats on the thread frame, so it sits just above the composer dock and does not scroll away. */
+.scroll-to-bottom {
   position: absolute;
   left: 50%;
   bottom: var(--space-3);
   z-index: 2;
   display: inline-flex;
   align-items: center;
+  justify-content: center;
   gap: var(--space-1);
-  height: var(--size-control-sm);
-  padding: 0 var(--space-3);
+  height: var(--size-control);
+  min-width: var(--size-control);
+  padding: 0;
   border-radius: var(--radius-full);
   transform: translateX(-50%);
   background: var(--surface-overlay);
-  box-shadow: inset 0 0 0 var(--hairline) var(--border-strong);
+  box-shadow: var(--shadow-md);
   color: var(--text);
   font-size: var(--text-sm);
   font-weight: var(--weight-medium);
   transition: opacity var(--duration-fast) var(--easing);
 }
 
-.jump-to-latest:hover {
+.scroll-to-bottom[data-count] {
+  padding: 0 var(--space-3) 0 var(--space-2);
+}
+
+.scroll-to-bottom:hover {
   opacity: 0.88;
 }
 
-.jump-to-latest-dot {
+.scroll-to-bottom-count {
+  white-space: nowrap;
+}
+
+.scroll-to-bottom-dot {
+  position: absolute;
+  top: var(--space-1);
+  right: var(--space-1);
   width: var(--size-dot);
   height: var(--size-dot);
   border-radius: var(--radius-full);
@@ -3630,6 +3652,7 @@ html:lang(ko)
     flex-direction: row;
     padding: var(--focus-ring-clearance);
     overflow-x: auto;
+    scroll-padding-inline: var(--space-2);
   }
 
   .modal-nav-item {
@@ -4510,16 +4533,22 @@ html:lang(ko)
   border-color: var(--danger);
 }
 
-/* Narrow windows: the right rail floats over the workspace. */
+/* Narrow windows: the right rail floats, but under the title bar and beside
+   the chat. A top of 0 would cover the title; no margin would put the
+   Workers dock under the status filters. */
 
 @media (max-width: 1100px) {
   .right-rail {
     position: absolute;
-    top: 0;
+    top: var(--size-topbar);
     right: 0;
     bottom: 0;
     z-index: var(--z-rail);
     box-shadow: var(--shadow-lg);
+  }
+
+  .assistant[data-rail='open'] .workspace {
+    margin-right: var(--right-rail-width);
   }
 }
 
