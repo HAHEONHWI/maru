@@ -1,6 +1,7 @@
 import { readFile, readdir } from "node:fs/promises";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
+import { setSubscriptionSignInReader } from "./accounts.js";
 import { callMethod, requestDaemon } from "../cli/client.js";
 import { run } from "../cli/run.js";
 import { startDaemon, type RunningDaemon } from "../daemon/serve.js";
@@ -22,6 +23,7 @@ const running: RunningDaemon[] = [];
 const clients: TestClient[] = [];
 
 afterEach(async () => {
+  setSubscriptionSignInReader(null);
   for (const client of clients.splice(0)) client.close();
   for (const daemon of running.splice(0)) await daemon.close();
   removeTempHomes();
@@ -115,16 +117,15 @@ describe("maru account", () => {
     expect(google).toMatch(/chat-completions/);
     expect(google).not.toContain(CANARY);
 
+    setSubscriptionSignInReader(() => Promise.resolve(false));
     const subscription = await callMethod(daemon.socketPath, "account.add", {
       kind: "subscription",
       id: "sub",
       label: "Sub",
       engine: "claude",
-    }).then(
-      () => "stored",
-      (error: unknown) => (error instanceof Error ? error.message : "failed"),
-    );
-    expect(subscription).toMatch(/not available yet/);
+    });
+    expect(subscription).toMatchObject({ kind: "subscription", engine: "claude", status: "signed-out" });
+    setSubscriptionSignInReader(null);
 
     const unlocked = await run(["unlock"], { env, home, stdinText: PASSPHRASE });
     expect(unlocked.exitCode).toBe(0);
@@ -134,6 +135,7 @@ describe("maru account", () => {
     expect(added.stdout).toBe("added work (anthropic)\n");
     expect(added.stdout).not.toContain(CANARY);
     expect(await daemon.secrets.get("work")).toBe(CANARY);
+    expect(await daemon.secrets.get("sub")).toBeNull();
 
     const remote = await run(
       ["account", "add", "remote", "--provider", "openai", "--label", "Remote", "--base-url", "https://example.test/v1"],

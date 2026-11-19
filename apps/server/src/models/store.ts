@@ -48,6 +48,8 @@ export type StoredModel = {
 export type ListHeader = {
   readonly id: string;
   readonly provider: string;
+  readonly kind: string;
+  readonly accountStatus: string;
   readonly state: ModelListState;
   readonly error: string | null;
   readonly builtIn: boolean;
@@ -108,11 +110,13 @@ export function commitModelList(db: DatabaseSync, id: string, write: ModelWrite,
 }
 
 export function readHeader(db: DatabaseSync, id: string): ListHeader | undefined {
-  const row = db.prepare("SELECT id, provider, model_list_state, model_list_error, model_list_builtin FROM accounts WHERE id = ?").get(id);
+  const row = db.prepare("SELECT id, provider, kind, status, model_list_state, model_list_error, model_list_builtin FROM accounts WHERE id = ?").get(id);
   if (row === undefined) return undefined;
   return {
     id: text(row, "id"),
     provider: text(row, "provider"),
+    kind: text(row, "kind"),
+    accountStatus: text(row, "status"),
     state: modelState(text(row, "model_list_state"), id),
     error: textOrNull(row, "model_list_error"),
     builtIn: int(row, "model_list_builtin") === 1,

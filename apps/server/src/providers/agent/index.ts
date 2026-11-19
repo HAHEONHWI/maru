@@ -4,7 +4,7 @@
 import { chmod, mkdir } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import type { ModelInfo } from "@chaeyn/maru-protocol";
-import { CLAUDE_ADAPTER_PACKAGE, CLAUDE_ADAPTER_VERSION, CLAUDE_ENGINE, CLAUDE_IDLE_MS } from "../../engines/index.js";
+import { CLAUDE_ADAPTER_PACKAGE, CLAUDE_ADAPTER_VERSION, CLAUDE_ENGINE, CLAUDE_IDLE_MS, readClaudeSignIn } from "../../engines/index.js";
 import { DIRECTORY_MODE } from "../../daemon/paths.js";
 import {
   Cancelled,
@@ -19,7 +19,7 @@ import {
 } from "../types.js";
 import { classifyAgent } from "./classify.js";
 import { AgentError, STEP_LIMIT_FAILURE } from "./error.js";
-import { listAgentModels, runAgentSession, type AgentSession } from "./pool.js";
+import { listAgentModels, readAgentSignIn, runAgentSession, type AgentSession } from "./pool.js";
 
 export { classifyAgent };
 export { closeAgentProcesses, permissionChoice } from "./pool.js";
@@ -30,23 +30,53 @@ export type AgentProviderOptions = {
   readonly idleMs?: number;
 };
 
+type AgentRuntime = {
+  readonly command: readonly string[];
+  readonly env: Readonly<Record<string, string>>;
+  readonly idleMs: number;
+};
+
+let runtimeOverride: AgentProviderOptions | null = null;
+
+export function setAgentRuntime(next: AgentProviderOptions | null): void {
+  runtimeOverride = next;
+}
+
 export function createAgentProvider(options: AgentProviderOptions = {}): Provider {
-  const command = options.command ?? ["npx", "--yes", `${CLAUDE_ADAPTER_PACKAGE}@${CLAUDE_ADAPTER_VERSION}`];
-  const env = { ...CLAUDE_ENGINE.env, ...options.env };
-  const idleMs = options.idleMs ?? CLAUDE_IDLE_MS;
   return {
     wire: "agent",
     classify: classifyAgent,
     models(account: ProviderAccount): Promise<ModelCatalog> {
       const agent = requireAgent(account);
-      return listAgentModels({ accountId: agent.id, command, env, cwd: tmpdir(), idleMs }).then((names) => ({
+      const runtime = resolveRuntime(options);
+      return listAgentModels({ accountId: agent.id, command: runtime.command, env: runtime.env, cwd: tmpdir(), idleMs: runtime.idleMs }).then((names) => ({
         models: names.map((id) => modelInfo(id)),
         builtIn: false,
       }));
     },
     stream(request: ModelRequest, account: ProviderAccount, callOptions?: ProviderCallOptions): AsyncIterable<ModelEvent> {
-      return streamAgent(request, requireAgent(account), callOptions, { command, env, idleMs });
+      return streamAgent(request, requireAgent(account), callOptions, resolveRuntime(options));
     },
+  };
+}
+
+export function subscriptionSignIn(accountId: string): Promise<boolean> {
+  const runtime = resolveRuntime({});
+  return readAgentSignIn({
+    accountId,
+    command: runtime.command,
+    env: runtime.env,
+    cwd: tmpdir(),
+    idleMs: runtime.idleMs,
+  }).then((raw) => readClaudeSignIn(raw).signedIn);
+}
+
+function resolveRuntime(options: AgentProviderOptions): AgentRuntime {
+  const picked = options.command !== undefined ? options : runtimeOverride ?? {};
+  return {
+    command: picked.command ?? ["npx", "--yes", `${CLAUDE_ADAPTER_PACKAGE}@${CLAUDE_ADAPTER_VERSION}`],
+    env: { ...CLAUDE_ENGINE.env, ...picked.env },
+    idleMs: picked.idleMs ?? CLAUDE_IDLE_MS,
   };
 }
 

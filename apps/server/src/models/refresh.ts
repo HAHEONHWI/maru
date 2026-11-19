@@ -210,13 +210,19 @@ async function perform(deps: ModelDeps, id: string): Promise<void> {
   if (!alive(deps)) return;
   const header = readHeader(deps.db, id);
   if (header === undefined) throw new MethodError("not_found", `no account ${id}`);
-  if (wireForProvider(header.provider) === undefined) {
+  if (header.kind === "agent") {
+    const blocked = agentListBlocked(header.accountStatus);
+    if (blocked !== null || header.provider !== "claude") {
+      writeFailed(deps, id, blocked ?? "this account has no adapter yet", "replace");
+      return;
+    }
+  } else if (wireForProvider(header.provider) === undefined) {
     const shipped = shippedModels(header.provider);
     if (shipped !== null && shipped.length > 0) writeFresh(deps, id, shipped);
     else writeFailed(deps, id, NO_ENDPOINT_ERROR, "replace");
     return;
   }
-  if (deps.secrets.locked()) throw lockedError(deps.secrets);
+  if (header.kind !== "agent" && deps.secrets.locked()) throw lockedError(deps.secrets);
   const loaded = await providerAccountFor(deps.db, deps.secrets, id, { fetch: deps.fetch, now: deps.now() });
   if (!alive(deps)) return;
   const marked = commitModelList(
@@ -290,6 +296,12 @@ function older(iso: string | null, now: Date): boolean {
   const then = Date.parse(iso);
   if (!Number.isFinite(then)) return true;
   return now.getTime() - then >= MODEL_LIST_MAX_AGE_MS;
+}
+
+function agentListBlocked(status: string): string | null {
+  if (status === "signed-in" || status === "ok") return null;
+  if (status === "needs-sign-in") return "needs sign-in";
+  return "signed out";
 }
 
 function alive(deps: ModelDeps): boolean {

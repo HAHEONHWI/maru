@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
-import { providerAccountFor } from "../../accounts/accounts.js";
+import { providerAccountFor, readAccount } from "../../accounts/accounts.js";
 import { createBot, listBots } from "../../bots/bots.js";
 import { listStoredMessages } from "../../conversations/messages.js";
 import { migrate, openDatabase } from "../../db/database.js";
@@ -85,6 +85,11 @@ describe("agent wire", () => {
     const steps = listStoredMessages(fixture.db, fixture.conversationId).filter((row) => row.step?.tool === "shell");
     expect(steps).toHaveLength(1);
     expect(accountStatus(fixture.db, "acct-claude")).toBe("needs-sign-in");
+    expect(readAccount(fixture.db, "acct-claude")).toMatchObject({
+      kind: "subscription",
+      engine: "claude",
+      status: "needs-sign-in",
+    });
   });
 
   it("stops the CLI when the turn is stopped", async () => {
