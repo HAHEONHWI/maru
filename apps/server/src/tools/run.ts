@@ -8,13 +8,15 @@ import { readBot } from "../bots/bots.js";
 import { DIRECTORY_MODE, FILE_MODE } from "../daemon/paths.js";
 import { errorCode } from "../daemon/errors.js";
 import { textOrNull } from "../db/rows.js";
+import type { McpClient } from "../connectors/connectors.js";
 import { runnerIs, setToolRunner, type StoredToolCall, type ToolOutcome } from "../loop/engine.js";
 import { classifyCommand, commandReferencesFile } from "../permissions/command.js";
 import { decide, type DecideRequest, type Decision } from "../permissions/decide.js";
 import { readResolvedMode } from "../permissions/mode.js";
 import { botFolder, contained } from "../permissions/paths.js";
 import { commandSegments } from "../permissions/segments.js";
-import { SECRETS_FILENAME } from "../secrets/store.js";
+import { SECRETS_FILENAME, type SecretStore } from "../secrets/store.js";
+import { connectorToolName, runConnectorTool } from "./connector.js";
 import { readSkill } from "../skills/skills.js";
 import { redactStoredText } from "./redact.js";
 
@@ -29,6 +31,8 @@ const TRUNCATED = "\n[truncated]";
 export interface ToolEnvironment {
   readonly db: DatabaseSync;
   readonly dataDir: string;
+  readonly secrets?: SecretStore;
+  readonly mcp?: McpClient;
 }
 
 type Action =
@@ -50,6 +54,11 @@ export type ToolAssessment =
 
 type Classified =
   | { readonly kind: "stored"; readonly outcome: ToolOutcome }
+  | {
+      readonly kind: "connector";
+      readonly name: "connector_search" | "connector_call";
+      readonly args: Record<string, unknown>;
+    }
   | {
       readonly kind: "ruled";
       readonly decision: Decision;
@@ -74,7 +83,7 @@ export function installToolRunner(
 export async function assessInstalled(call: StoredToolCall): Promise<ToolAssessment | null> {
   if (installedRunner === null || installedEnv === null || !runnerIs(installedRunner)) return null;
   const classified = await classify(installedEnv, call);
-  if (classified.kind === "stored") return { kind: "stored" };
+  if (classified.kind === "stored" || classified.kind === "connector") return { kind: "stored" };
   const tool = call.name.length > 0 ? call.name.slice(0, 200) : "tool";
   return {
     kind: "ruled",
@@ -99,6 +108,10 @@ export async function runTool(env: ToolEnvironment, call: StoredToolCall): Promi
 async function runCall(env: ToolEnvironment, call: StoredToolCall): Promise<ToolOutcome> {
   const classified = await classify(env, call);
   if (classified.kind === "stored") return classified.outcome;
+  if (classified.kind === "connector") {
+    const result = await runConnectorTool(env, classified.name, classified.args);
+    return outcome(result.status, result.summary, result.text);
+  }
   const askWaived = call.granted === true && classified.decision === "ask";
   if (!askWaived) {
     const refused = refusal(classified.decision);
@@ -117,6 +130,8 @@ async function classify(env: ToolEnvironment, call: StoredToolCall): Promise<Cla
 
   const args = parseArguments(call.arguments);
   if (args === null) return storedOutcomeOf(outcome("failed", "The arguments are not valid.", "The arguments are not valid."));
+  const connector = connectorToolName(call.name);
+  if (connector !== null) return { kind: "connector", name: connector, args };
   const parsed = parseAction(call.name, args);
   if (!parsed.ok) return storedOutcomeOf(outcome("failed", parsed.message, parsed.message));
 
