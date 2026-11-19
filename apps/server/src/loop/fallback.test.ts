@@ -127,12 +127,15 @@ describe("fallback chain", () => {
         const body = texts(db, conversationId);
         expect(body).toContain("from-b");
         expect(body.some((line) => line.includes("Switched to model-b") && line.includes("boom"))).toBe(true);
-        expect(sink.frames.some((frame) => frame.event === "notice")).toBe(false);
+        const notices = sink.frames.filter((frame) => frame.event === "notice");
+        expect(notices).toHaveLength(1);
+        expect(notices[0]).toMatchObject({ event: "notice", data: { kind: "reply", text: "from-b" } });
       } else {
         expect(turn.state).toBe("error");
         expect(turn.attempts).toEqual([failed]);
         expect(texts(db, conversationId)).toEqual(["hi", "boom"]);
         expect(texts(db, conversationId).some((line) => line.includes("Switched to"))).toBe(false);
+        expect(sink.frames.filter((frame) => frame.event === "notice")).toHaveLength(1);
         const notice = sink.frames.find((frame) => frame.event === "notice");
         expect(notice?.event === "notice" ? notice.data : null).toMatchObject({
           kind: "failed",

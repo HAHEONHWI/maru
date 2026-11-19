@@ -7,6 +7,7 @@ import { parsePluginArgs, PLUGIN_USAGE, runPlugin, type PluginArgs } from "./plu
 import { fetchStatus, formatStatus } from "./client.js";
 import { DEVICE_USAGE, parseDeviceArgs, runDevice, type DeviceArgs } from "./device.js";
 import { MODEL_USAGE, parseModelArgs, runModel, type ModelArgs } from "./model.js";
+import { parseReactArgs, REACT_USAGE, runReact, type ReactArgs } from "./react.js";
 import { parseSendArgs, runSend, SEND_USAGE, type SendArgs } from "./send.js";
 import { doctorExitCode, formatDoctor, runDoctor } from "./doctor.js";
 import { DaemonError, errorCode, UsageError } from "../daemon/errors.js";
@@ -35,6 +36,7 @@ export const COMMANDS = {
   plugin: "client",
   model: "client",
   send: "client",
+  react: "client",
   unlock: "client",
   service: "local",
 } as const;
@@ -47,7 +49,7 @@ commands:
   doctor                               check the local daemon
   unlock                               give the fallback passphrase
   service install                      install the user service
-${ACCOUNT_USAGE}${CONNECTOR_USAGE}${PLUGIN_USAGE}${MODEL_USAGE}${DEVICE_USAGE}${SEND_USAGE}
+${ACCOUNT_USAGE}${CONNECTOR_USAGE}${PLUGIN_USAGE}${MODEL_USAGE}${DEVICE_USAGE}${SEND_USAGE}${REACT_USAGE}
 The data directory is ~/.maru, or MARU_HOME when that is set.
 The daemon listens on loopback only: 127.0.0.1, or ::1.
 maru serve --join is not available yet.
@@ -102,6 +104,7 @@ type Parsed =
   | { readonly command: "plugin"; readonly plugin: PluginArgs }
   | { readonly command: "model"; readonly model: ModelArgs }
   | { readonly command: "send"; readonly send: SendArgs }
+  | { readonly command: "react"; readonly react: ReactArgs }
   | { readonly command: "unlock" }
   | { readonly command: "service-install" };
 
@@ -118,6 +121,7 @@ export function parseArgs(argv: readonly string[]): Parsed {
   if (command === "plugin") return { command, plugin: parsePluginArgs(argv.slice(1)) };
   if (command === "model") return { command, model: parseModelArgs(argv.slice(1)) };
   if (command === "send") return { command, send: parseSendArgs(argv.slice(1)) };
+  if (command === "react") return { command, react: parseReactArgs(argv.slice(1)) };
   if (command === "service") return parseService(argv.slice(1));
   if (command === "unlock") {
     if (argv.length > 1) {
@@ -168,6 +172,9 @@ export async function run(argv: readonly string[], options: RunOptions = {}): Pr
     }
     if (parsed.command === "send") {
       return await runSend(parsed.send, dataPaths(dataDir).socketPath, env);
+    }
+    if (parsed.command === "react") {
+      return await runReact(parsed.react, dataPaths(dataDir).socketPath, env);
     }
     if (parsed.command === "unlock") return await unlockCommand(dataDir, options);
     if (parsed.command === "service-install") return await serviceInstallCommand(dataDir, home, env, options);
