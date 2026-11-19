@@ -332,3 +332,14 @@ function closeServer(server: ReturnType<typeof createServer>): Promise<void> {
     server.closeAllConnections();
   });
 }
+
+export {
+  DEFAULT_CLIENT_METADATA_URL,
+  SignInError,
+  clientMetadataUrl,
+  parseClientMetadata,
+  refreshConnector,
+  signInConnector,
+} from "./mcp.js";
+
+export type { ConnectorCredential, RefreshResult, SignInResult } from "./mcp.js";
