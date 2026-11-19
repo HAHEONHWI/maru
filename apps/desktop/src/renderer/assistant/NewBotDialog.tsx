@@ -1,5 +1,5 @@
 import * as Dialog from '@radix-ui/react-dialog'
-import { useEffect, useState } from 'react'
+import { useRef, useState } from 'react'
 import {
   AVATAR_COLOR_COUNT,
   AVATAR_IDS,
@@ -8,64 +8,41 @@ import {
   DISPLAY_NAME_MAX,
   type AvatarId,
 } from '../../shared/agent-appearance'
-import type { ModelOption } from '../../shared/session-settings'
 import { agentAppearanceStore } from './agentAppearance'
 import { AvatarPreview } from './Avatar'
-import { useAssistant, useAssistantState, usePortalContainer } from './context'
+import { useAssistant, usePortalContainer } from './context'
+import { IconButton } from './ui'
 
 type Props = {
   onClose(): void
 }
 
+/** Cancel and Close keep their own Enter activation. Every other Enter creates. */
+function isDismissControl(target: EventTarget | null): boolean {
+  return target instanceof Element && target.closest('[data-dismiss]') !== null
+}
+
 export function NewBotDialog({ onClose }: Props) {
   const { store } = useAssistant()
-  const state = useAssistantState()
   const container = usePortalContainer()
+  const nameRef = useRef<HTMLInputElement>(null)
+  const busyRef = useRef(false)
   const [name, setName] = useState('')
-  const [title, setTitle] = useState('')
   const [avatarId, setAvatarId] = useState<AvatarId>(AVATAR_IDS[0])
   const [colorSlot, setColorSlot] = useState(1)
-  const [model, setModel] = useState('')
-  const [instructions, setInstructions] = useState('')
-  const [models, setModels] = useState<ModelOption[]>([])
   const [busy, setBusy] = useState(false)
-
-  const connected = state.index.connection.kind === 'connected'
-  const seedAgentId =
-    state.index.agents.find((agent) => agent.isDefault)?.id ?? state.index.agents[0]?.id ?? 'main'
-
-  useEffect(() => {
-    if (!connected) return
-    let cancelled = false
-    store.controls({ agentId: seedAgentId, sessionKey: null }).then(
-      (view) => {
-        if (!cancelled) {
-          setModels(view.models.filter((option) => !option.unavailable))
-        }
-      },
-      () => undefined,
-    )
-    return () => {
-      cancelled = true
-    }
-  }, [connected, seedAgentId, store])
 
   const canSubmit = name.trim().length > 0 && !busy
 
   const submit = () => {
     const trimmedName = name.trim()
-    if (!trimmedName || busy) return
+    if (!trimmedName || busyRef.current) return
+    busyRef.current = true
     setBusy(true)
     const appearance = { avatarId, colorSlot }
-    const input = {
-      name: trimmedName,
-      title: title.trim() || null,
-      model: model || null,
-      instructions: instructions.trim() || null,
-    }
     // Close immediately; the store shows a dimmed placeholder until the Gateway id arrives.
     onClose()
-    void store.createAgent(input).then(async (result) => {
+    void store.createAgent({ name: trimmedName }).then(async (result) => {
       if (!result.ok) return
       await agentAppearanceStore.set(result.agentId, appearance)
       store.dispatch({ type: 'select-agent', agentId: result.agentId })
@@ -76,82 +53,69 @@ export function NewBotDialog({ onClose }: Props) {
     <Dialog.Root open onOpenChange={(open) => !open && !busy && onClose()}>
       <Dialog.Portal container={container}>
         <Dialog.Overlay className="scrim" data-align="center">
-          <Dialog.Content className="edit-agent new-bot-dialog" aria-describedby={undefined}>
-            <Dialog.Title className="edit-agent-title">New bot</Dialog.Title>
+          <Dialog.Content
+            className="edit-agent new-bot-dialog"
+            aria-describedby={undefined}
+            onOpenAutoFocus={(event) => {
+              event.preventDefault()
+              nameRef.current?.focus()
+            }}
+            onKeyDown={(event) => {
+              if (event.key !== 'Enter' || event.nativeEvent.isComposing) return
+              if (isDismissControl(event.target)) return
+              // An empty name leaves Enter on a shape or swatch so that control can activate.
+              if (name.trim().length === 0) return
+              event.preventDefault()
+              submit()
+            }}
+          >
+            <header className="new-bot-header">
+              <Dialog.Title className="edit-agent-title">New bot</Dialog.Title>
+              <Dialog.Close asChild>
+                <IconButton
+                  label="Close"
+                  icon="close"
+                  iconSize={16}
+                  data-dismiss=""
+                  disabled={busy}
+                />
+              </Dialog.Close>
+            </header>
             <form
+              className="new-bot-form"
               onSubmit={(event) => {
                 event.preventDefault()
                 submit()
               }}
             >
-              <div className="edit-agent-preview">
-                <AvatarPreview avatarId={avatarId} colorSlot={colorSlot} size="xl" />
-                <div className="edit-agent-field">
-                  <label className="edit-agent-field">
-                    <span className="edit-agent-label">Name</span>
-                    <input
-                      className="edit-agent-input"
-                      value={name}
-                      maxLength={DISPLAY_NAME_MAX}
-                      placeholder="Research"
-                      disabled={busy}
-                      onChange={(event) => setName(event.target.value)}
-                    />
-                  </label>
+              <div className="new-bot-body">
+                <div className="new-bot-preview">
+                  <AvatarPreview avatarId={avatarId} colorSlot={colorSlot} size="xl" />
                 </div>
-              </div>
-
-              <div className="new-bot-fields">
-                <label className="edit-agent-field">
-                  <span className="edit-agent-label">Title / role</span>
+                <label className="new-bot-name-field">
+                  <span className="sr-only">Name</span>
                   <input
-                    className="edit-agent-input"
-                    value={title}
-                    maxLength={80}
-                    placeholder="Literature review & synthesis"
+                    ref={nameRef}
+                    className="edit-agent-input new-bot-name"
+                    value={name}
+                    maxLength={DISPLAY_NAME_MAX}
+                    placeholder="Name your bot"
                     disabled={busy}
-                    onChange={(event) => setTitle(event.target.value)}
+                    onChange={(event) => setName(event.target.value)}
                   />
                 </label>
 
-                <label className="edit-agent-field">
-                  <span className="edit-agent-label">Model</span>
-                  <select
-                    className="edit-agent-input"
-                    value={model}
-                    disabled={busy}
-                    onChange={(event) => setModel(event.target.value)}
-                  >
-                    <option value="">Gateway default</option>
-                    {models.map((option) => (
-                      <option key={option.ref} value={option.ref}>
-                        {option.name}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-
-                <label className="edit-agent-field">
-                  <span className="edit-agent-label">Starting instructions</span>
-                  <textarea
-                    className="edit-agent-input new-bot-instructions"
-                    rows={3}
-                    value={instructions}
-                    placeholder="Optional focus, tone, or rules for this bot…"
-                    disabled={busy}
-                    onChange={(event) => setInstructions(event.target.value)}
-                  />
-                </label>
-              </div>
-
-              <fieldset className="edit-agent-fieldset" disabled={busy}>
-                <legend className="edit-agent-label">Avatar</legend>
-                <div className="edit-agent-avatars" role="radiogroup" aria-label="Avatar">
+                <fieldset
+                  className="new-bot-shapes"
+                  role="radiogroup"
+                  aria-label="Avatar"
+                  disabled={busy}
+                >
                   {AVATAR_IDS.map((id) => (
                     <button
                       key={id}
                       type="button"
-                      className="edit-agent-avatar-choice"
+                      className="new-bot-shape"
                       role="radio"
                       aria-checked={avatarId === id}
                       aria-label={AVATAR_LABELS[id]}
@@ -161,19 +125,21 @@ export function NewBotDialog({ onClose }: Props) {
                       <AvatarPreview avatarId={id} colorSlot={colorSlot} size="md" />
                     </button>
                   ))}
-                </div>
-              </fieldset>
+                </fieldset>
 
-              <fieldset className="edit-agent-fieldset" disabled={busy}>
-                <legend className="edit-agent-label">Color</legend>
-                <div className="edit-agent-colors" role="radiogroup" aria-label="Color">
+                <fieldset
+                  className="new-bot-colors"
+                  role="radiogroup"
+                  aria-label="Color"
+                  disabled={busy}
+                >
                   {Array.from({ length: AVATAR_COLOR_COUNT }, (_, index) => {
                     const slot = index + 1
                     return (
                       <button
                         key={slot}
                         type="button"
-                        className="edit-agent-color-choice"
+                        className="new-bot-color"
                         role="radio"
                         aria-checked={colorSlot === slot}
                         aria-label={`Color ${String(slot)}`}
@@ -183,13 +149,12 @@ export function NewBotDialog({ onClose }: Props) {
                       />
                     )
                   })}
-                </div>
-              </fieldset>
+                </fieldset>
+              </div>
 
-              <div className="edit-agent-actions">
-                <span className="edit-agent-actions-spacer" />
+              <div className="new-bot-actions">
                 <Dialog.Close asChild>
-                  <button type="button" className="text-button" disabled={busy}>
+                  <button type="button" className="text-button" data-dismiss="" disabled={busy}>
                     Cancel
                   </button>
                 </Dialog.Close>
@@ -199,7 +164,7 @@ export function NewBotDialog({ onClose }: Props) {
                   data-variant="primary"
                   disabled={!canSubmit}
                 >
-                  {busy ? 'Creating…' : 'Create bot'}
+                  {busy ? 'Creating…' : 'Create'}
                 </button>
               </div>
             </form>

@@ -3778,18 +3778,139 @@ html:lang(ko)
   flex: 1;
 }
 
-.new-bot-fields {
+.new-bot-dialog {
   display: flex;
   flex-direction: column;
-  gap: var(--space-3);
-  margin-bottom: var(--space-4);
+  padding: 0;
+  overflow: hidden;
+  max-height: min(640px, calc(100vh - 2 * var(--space-6)));
 }
 
-.new-bot-instructions {
-  height: auto;
-  min-height: 72px;
-  padding: var(--space-2) var(--space-3);
-  resize: vertical;
+.new-bot-header {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  height: var(--size-topbar);
+  padding: 0 var(--space-3) 0 var(--space-5);
+  box-shadow: inset 0 calc(-1 * var(--hairline)) 0 var(--border);
+}
+
+.new-bot-header .edit-agent-title {
+  margin: 0;
+}
+
+.new-bot-form {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.new-bot-body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-5);
+  min-height: 0;
+  padding: var(--space-5);
+  overflow-y: auto;
+}
+
+.new-bot-preview {
+  display: flex;
+  justify-content: center;
+}
+
+.new-bot-preview .avatar {
+  width: var(--size-avatar-hero);
+  height: var(--size-avatar-hero);
+}
+
+.new-bot-name-field {
+  display: block;
+}
+
+.new-bot-name {
+  width: 100%;
+  text-align: center;
+}
+
+.new-bot-name::placeholder {
+  color: var(--text-weak);
+}
+
+.new-bot-shapes,
+.new-bot-colors {
+  margin: 0;
+  padding: 0;
+  border: none;
+  min-inline-size: 0;
+}
+
+.new-bot-shapes {
+  display: grid;
+  grid-template-columns: repeat(6, var(--size-avatar-lg));
+  justify-content: center;
+  gap: var(--space-2);
+}
+
+.new-bot-shape {
+  display: grid;
+  place-items: center;
+  width: var(--size-avatar-lg);
+  height: var(--size-avatar-lg);
+  padding: 0;
+  border: none;
+  border-radius: var(--radius-full);
+  background: transparent;
+  cursor: pointer;
+}
+
+.new-bot-shape .avatar {
+  width: var(--size-avatar-rail);
+  height: var(--size-avatar-rail);
+}
+
+.new-bot-shape[data-selected] {
+  box-shadow: 0 0 0 var(--focus-ring-width) var(--border-strong);
+}
+
+/* Five swatches per row so the ten colour tokens wrap into two rows. */
+.new-bot-colors {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: var(--space-2) var(--space-3);
+  width: calc(5 * var(--size-avatar-md) + 4 * var(--space-3));
+  margin-inline: auto;
+}
+
+.new-bot-color {
+  flex: none;
+  width: var(--size-avatar-md);
+  height: var(--size-avatar-md);
+  padding: 0;
+  border: none;
+  border-radius: var(--radius-full);
+  box-shadow: inset 0 0 0 var(--hairline) var(--border-strong);
+  cursor: pointer;
+}
+
+.new-bot-color[data-selected] {
+  box-shadow:
+    inset 0 0 0 var(--hairline) var(--border-strong),
+    0 0 0 var(--space-0) var(--surface-overlay),
+    0 0 0 calc(var(--space-0) + var(--focus-ring-width)) var(--border-strong);
+}
+
+.new-bot-actions {
+  display: flex;
+  flex-shrink: 0;
+  justify-content: flex-end;
+  gap: var(--space-2);
+  padding: var(--space-3) var(--space-5) var(--space-4);
+  box-shadow: inset 0 var(--hairline) 0 var(--border);
 }
 
 .menu-shortcut {

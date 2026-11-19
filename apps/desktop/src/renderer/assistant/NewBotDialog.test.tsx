@@ -83,73 +83,109 @@ function stubApi(overrides: Partial<AssistantApi> = {}): AssistantApi {
   }
 }
 
+function renderDialog(api: AssistantApi, onClose = vi.fn()) {
+  const store = createAssistantStore(api)
+  store.start()
+  render(
+    <AssistantContext.Provider
+      value={{
+        store,
+        platform: 'darwin',
+        versions: null,
+        hasApprovals: false,
+        connection: null,
+        memory: null,
+        workspaceLayout: null,
+        modelAccounts: null,
+        workers: null,
+      }}
+    >
+      <UiProvider container={document.body}>
+        <NewBotDialog onClose={onClose} />
+      </UiProvider>
+    </AssistantContext.Provider>,
+  )
+  return { store, onClose }
+}
+
+function createButton(): HTMLButtonElement {
+  return screen.getByRole('button', { name: 'Create' }) as HTMLButtonElement
+}
+
 describe('NewBotDialog', () => {
   afterEach(() => {
     cleanup()
     vi.restoreAllMocks()
   })
 
-  it('creates a bot with name, title, model, instructions, and avatar appearance', async () => {
+  it('creates a bot from the name and avatar only', async () => {
     const api = stubApi()
-    const store = createAssistantStore(api)
-    store.start()
+    const { store, onClose } = renderDialog(api)
     await vi.waitFor(() => expect(store.getState().index.agents).toHaveLength(1))
     const setAppearance = vi.spyOn(agentAppearanceStore, 'set').mockResolvedValue(undefined)
-    const onClose = vi.fn()
 
-    render(
-      <AssistantContext.Provider
-        value={{
-          store,
-          platform: 'darwin',
-          versions: null,
-          hasApprovals: false,
-          connection: null,
-          memory: null,
-          workspaceLayout: null,
-          modelAccounts: null,
-          workers: null,
-        }}
-      >
-        <UiProvider container={document.body}>
-          <NewBotDialog onClose={onClose} />
-        </UiProvider>
-      </AssistantContext.Provider>,
+    expect(screen.queryByText('Title / role')).toBeNull()
+    expect(screen.queryByText('Model')).toBeNull()
+    expect(screen.queryByText('Starting instructions')).toBeNull()
+    expect(screen.queryByRole('combobox')).toBeNull()
+    expect(screen.queryByRole('textbox', { name: 'Title / role' })).toBeNull()
+    expect(screen.getByRole('heading', { name: 'New bot' })).toBeTruthy()
+    expect(screen.getByRole('textbox', { name: 'Name' }).getAttribute('placeholder')).toBe(
+      'Name your bot',
     )
 
-    await screen.findByRole('option', { name: 'Claude Sonnet 5.5' })
-
-    fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Analyst' } })
-    fireEvent.change(screen.getByLabelText('Title / role'), {
-      target: { value: 'Market research' },
+    fireEvent.change(screen.getByRole('textbox', { name: 'Name' }), {
+      target: { value: 'Analyst' },
     })
-    fireEvent.change(screen.getByLabelText('Model'), {
-      target: { value: 'anthropic/claude-sonnet-5-5' },
-    })
-    fireEvent.change(screen.getByLabelText('Starting instructions'), {
-      target: { value: 'Cite primary filings.' },
-    })
+    fireEvent.click(screen.getByRole('radio', { name: 'Star' }))
     fireEvent.click(screen.getByRole('radio', { name: 'Color 3' }))
-    fireEvent.click(screen.getByRole('button', { name: 'Create bot' }))
+    fireEvent.click(createButton())
 
     await vi.waitFor(() => expect(onClose).toHaveBeenCalledTimes(1))
-    await vi.waitFor(() =>
-      expect(api.createAgent).toHaveBeenCalledWith({
-        name: 'Analyst',
-        title: 'Market research',
-        model: 'anthropic/claude-sonnet-5-5',
-        instructions: 'Cite primary filings.',
-      }),
-    )
+    await vi.waitFor(() => expect(api.createAgent).toHaveBeenCalledWith({ name: 'Analyst' }))
+    expect(api.controls).not.toHaveBeenCalled()
     await vi.waitFor(() =>
       expect(setAppearance).toHaveBeenCalledWith(
         'analyst',
-        expect.objectContaining({ colorSlot: 3 }),
+        expect.objectContaining({ avatarId: 'star', colorSlot: 3 }),
       ),
     )
     await vi.waitFor(() =>
       expect(store.getState().view).toMatchObject({ kind: 'agent', agentId: 'analyst' }),
     )
+  })
+
+  it('keeps Create disabled until a name is entered, and Enter creates', async () => {
+    const api = stubApi()
+    const { store, onClose } = renderDialog(api)
+    await vi.waitFor(() => expect(store.getState().index.agents).toHaveLength(1))
+
+    const name = screen.getByRole('textbox', { name: 'Name' })
+    expect(createButton().disabled).toBe(true)
+
+    fireEvent.change(name, { target: { value: '   ' } })
+    expect(createButton().disabled).toBe(true)
+    fireEvent.keyDown(name, { key: 'Enter' })
+    expect(api.createAgent).not.toHaveBeenCalled()
+    expect(onClose).not.toHaveBeenCalled()
+
+    fireEvent.change(name, { target: { value: 'Analyst' } })
+    expect(createButton().disabled).toBe(false)
+    fireEvent.keyDown(name, { key: 'Enter' })
+
+    await vi.waitFor(() => expect(api.createAgent).toHaveBeenCalledWith({ name: 'Analyst' }))
+    expect(onClose).toHaveBeenCalledTimes(1)
+  })
+
+  it('cancels on Escape without creating', async () => {
+    const api = stubApi()
+    const { store, onClose } = renderDialog(api)
+    await vi.waitFor(() => expect(store.getState().index.agents).toHaveLength(1))
+
+    fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' })
+
+    expect(onClose).toHaveBeenCalledTimes(1)
+    expect(api.createAgent).not.toHaveBeenCalled()
   })
 
   it('closes immediately and toasts when the Gateway rejects bot creation', async () => {
@@ -161,33 +197,13 @@ describe('NewBotDialog', () => {
         error: 'This Gateway does not advertise agents.create.',
       })),
     })
-    const store = createAssistantStore(api)
-    store.start()
+    const { store, onClose } = renderDialog(api)
     await vi.waitFor(() => expect(store.getState().index.agents).toHaveLength(1))
-    const onClose = vi.fn()
 
-    render(
-      <AssistantContext.Provider
-        value={{
-          store,
-          platform: 'darwin',
-          versions: null,
-          hasApprovals: false,
-          connection: null,
-          memory: null,
-          workspaceLayout: null,
-          modelAccounts: null,
-          workers: null,
-        }}
-      >
-        <UiProvider container={document.body}>
-          <NewBotDialog onClose={onClose} />
-        </UiProvider>
-      </AssistantContext.Provider>,
-    )
-
-    fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Analyst' } })
-    fireEvent.click(screen.getByRole('button', { name: 'Create bot' }))
+    fireEvent.change(screen.getByRole('textbox', { name: 'Name' }), {
+      target: { value: 'Analyst' },
+    })
+    fireEvent.click(createButton())
 
     await vi.waitFor(() => expect(onClose).toHaveBeenCalledTimes(1))
     await vi.waitFor(() =>

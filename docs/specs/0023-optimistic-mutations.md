@@ -51,7 +51,7 @@ Assistant store keeps a small `pending` map and optional index overlays (removed
 
 ### Create bot
 
-Unknown id up front: insert `pending:<localId>` agent (dimmed), close the dialog, then swap to the real `agentId` (and write appearance) on success. Failure removes the placeholder and toasts.
+Unknown id up front: insert `pending:<localId>` agent (dimmed), close the dialog, then swap to the real `agentId` (and write appearance) on success. Failure removes the placeholder and toasts. The dialog sends the name only. Model, title, and instructions are omitted, so the placeholder has no title, `agents.create` uses the Gateway default model, and no instructions file is written.
 
 ### Groups
 
