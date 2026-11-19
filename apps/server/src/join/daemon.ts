@@ -39,6 +39,7 @@ import {
   writeJoin,
   type JoinRecord,
 } from "./files.js";
+import { SettingsCache } from "./cache.js";
 import { handleJoinedHttp } from "./http.js";
 import { PrimaryLink } from "./link.js";
 import { pairWithPrimary } from "./pair.js";
@@ -86,6 +87,7 @@ export async function startJoinedDaemon(options: JoinOptions): Promise<JoinedDae
   const saver = seqSaver(paths.root, record, (message) => {
     logger.write("error", "join-save", { message });
   });
+  let cache: SettingsCache | null = null;
   const link = new PrimaryLink({
     socketUrl: primary.socketUrl,
     device: record.device,
@@ -96,10 +98,17 @@ export async function startJoinedDaemon(options: JoinOptions): Promise<JoinedDae
       else logger.write(level, event, fields);
     },
     onSeq: saver.note,
-    ...(options.onJoinEvent === undefined ? {} : { onEvent: options.onJoinEvent }),
+    onEvent: (frame) => {
+      options.onJoinEvent?.(frame);
+      return cache?.onFrame(frame) ?? false;
+    },
+    onConnected: (resumed) => {
+      cache?.onConnected(resumed);
+    },
     ...(options.retryMs === undefined ? {} : { retryMs: options.retryMs }),
     ...(options.idleMs === undefined ? {} : { idleMs: options.idleMs }),
   });
+  const gate = { link, cache: () => cache };
   const base = {
     pid: process.pid,
     dataDir: paths.root,
@@ -115,8 +124,8 @@ export async function startJoinedDaemon(options: JoinOptions): Promise<JoinedDae
     port,
     join: { primary: record.primary, device: record.device, state: link.state(), lastSeq: link.lastSeq() },
   });
-  const tcp = createServer(handleJoinedHttp(status, "tcp"));
-  const unix = createServer(handleJoinedHttp(status, "unix"));
+  const tcp = createServer(handleJoinedHttp(status, "tcp", gate));
+  const unix = createServer(handleJoinedHttp(status, "unix", gate));
   ignoreClientErrors(tcp);
   ignoreClientErrors(unix);
   const shutdown = async (): Promise<void> => {
@@ -130,6 +139,10 @@ export async function startJoinedDaemon(options: JoinOptions): Promise<JoinedDae
   };
   try {
     migrate(db);
+    cache = new SettingsCache(db, link, (level, event, fields) => {
+      if (fields === undefined) logger.write(level, event);
+      else logger.write(level, event, fields);
+    });
     await listenTcp(tcp, listenPort, host);
     port = boundPort(tcp);
     await prepareSocket(paths.socketPath);

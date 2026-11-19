@@ -11,11 +11,15 @@ import { removeTempHomes, tempHome } from "../daemon/temp-home.test-util.js";
 import {
   ATLAS,
   BEACON,
+  CLIENT_SECRET,
   IMPORT_FOLDER,
   LINES,
+  MCP_SECRET,
   NOW,
+  OAUTH_TOKEN,
   OUTSIDE_BODY,
   SECRET,
+  SYMLINK_SECRET,
   writeOpenClawFixture,
 } from "./fixture.js";
 
@@ -38,6 +42,11 @@ describe("maru import openclaw", () => {
     expect(result.stderr).not.toContain(SECRET);
     expect(hashTree(stateDir)).toBe(sourceBefore);
     expect(treeContains(dataDir, SECRET)).toBe(false);
+    for (const secret of [MCP_SECRET, OAUTH_TOKEN, CLIENT_SECRET, SYMLINK_SECRET]) {
+      expect(result.stdout).not.toContain(secret);
+      expect(result.stderr).not.toContain(secret);
+      expect(treeContains(dataDir, secret)).toBe(false);
+    }
     expect(treeContains(dataDir, LINES.helloAtlas)).toBe(false);
     expect(treeContains(dataDir, LINES.replyAtlas)).toBe(false);
     expect(treeContains(dataDir, LINES.cardAtlas)).toBe(false);
@@ -95,6 +104,81 @@ describe("maru import openclaw", () => {
       expect(fileRows.map((row) => row.row_id).sort(byText)).toEqual([...expectedFiles].sort(byText));
       const report = fileRows.find((row) => row.row_id === `${IMPORT_FOLDER}/report.md`);
       expect(report).toEqual({ kind: "file", source_id: "report", row_id: `${IMPORT_FOLDER}/report.md` });
+      expect(sources).toEqual(
+        expect.arrayContaining([
+          { kind: "connector", source_id: "mcp:notion", row_id: "notion" },
+          { kind: "connector", source_id: "mcp:local-docs", row_id: "local-docs" },
+          { kind: "connection", source_id: "mcp-connection:notion", row_id: "mcp-notion" },
+        ]),
+      );
+      const connectors = rows(
+        db,
+        `SELECT id, plugin_id, transport, auth, CAST(enabled AS TEXT) AS enabled, url, command, args, cwd, key_fields, tool_rules, default_connection_id
+         FROM connectors ORDER BY id`,
+      );
+      expect(connectors.map((row) => row.id)).toEqual(["filtered", "legacy", "local-docs", "mtls", "notion", "off"]);
+      const byId = new Map(connectors.map((row) => [row.id, row]));
+      expect(byId.get("notion")).toMatchObject({
+        plugin_id: "notion",
+        transport: "http",
+        auth: "oauth",
+        enabled: "1",
+        url: "https://mcp.notion.com/mcp",
+        key_fields: "[]",
+        tool_rules: "[]",
+        default_connection_id: "mcp-notion",
+      });
+      expect(byId.get("legacy")).toMatchObject({
+        plugin_id: null,
+        transport: "http",
+        auth: "none",
+        enabled: "0",
+        url: "https://mcp.example.com/sse",
+        key_fields: "[]",
+      });
+      expect(byId.get("off")).toMatchObject({
+        plugin_id: null,
+        transport: "http",
+        auth: "none",
+        enabled: "0",
+        url: "https://mcp.example.com/off",
+        key_fields: "[]",
+      });
+      const local = byId.get("local-docs");
+      expect(local).toMatchObject({
+        plugin_id: null,
+        transport: "stdio",
+        auth: "key",
+        enabled: "0",
+        command: "npx",
+        args: '["-y","@example/docs"]',
+        url: null,
+      });
+      expect(local?.cwd?.endsWith("/tools")).toBe(true);
+      expect(JSON.parse(local?.key_fields ?? "null")).toEqual([
+        { id: "api-token", label: "API_TOKEN", where: "env", name: "API_TOKEN", secret: true },
+      ]);
+      expect(JSON.parse(byId.get("filtered")?.tool_rules ?? "null")).toEqual([
+        { name: "delete_page", effect: "irreversible", hidden: true },
+      ]);
+      expect(byId.get("filtered")).toMatchObject({ auth: "none", enabled: "1", url: "https://mcp.example.com/tools" });
+      expect(JSON.parse(byId.get("mtls")?.key_fields ?? "null")).toEqual([
+        { id: "clientcert", label: "clientCert", where: "env", name: "clientCert", secret: true },
+        { id: "clientkey", label: "clientKey", where: "env", name: "clientKey", secret: true },
+      ]);
+      expect(byId.get("mtls")).toMatchObject({ auth: "key", enabled: "1" });
+      expect(rows(db, "SELECT id, connector_id, label, state, issuer, client_id, settings FROM connections ORDER BY id")).toEqual([
+        {
+          id: "mcp-notion",
+          connector_id: "notion",
+          label: "notion",
+          state: "needs_auth",
+          issuer: null,
+          client_id: null,
+          settings: "[]",
+        },
+      ]);
+      expect(rows(db, "SELECT id FROM plugins ORDER BY id")).toEqual([{ id: "notion" }]);
     } finally {
       db.close();
     }
@@ -129,6 +213,14 @@ describe("maru import openclaw", () => {
     expect(result.stdout).toContain("| routines | 2 | 0 |");
     expect(result.stdout).toContain("| files | 11 | 11 |");
     expect(result.stdout).toContain("| media | 1 | 0 |");
+    expect(result.stdout).toContain("| connectors | 8 | 6 |");
+    expect(result.stdout).toContain("sign in again");
+    expect(result.stdout).toContain("sse imported disabled");
+    expect(result.stdout).toContain("command disabled until confirmed");
+    expect(result.stdout).toContain("plugin server not imported");
+    expect(result.stdout).toContain("tool filter include search; other tools stay visible");
+    expect(result.stdout).toContain("tool filter pattern not applied");
+    expect(result.stdout).toContain("catalog field not added");
     expect(result.stdout).toContain("openai/gpt-missing");
     expect(result.stdout).toContain("agents/atlas/agent/auth-profiles.json");
     expect(result.stdout).toContain("heartbeat");
@@ -161,7 +253,12 @@ describe("maru import openclaw", () => {
     expect(result.stdout).toContain("| routines | 2 | 0 |");
     expect(result.stdout).toContain("| files | 11 | 11 |");
     expect(result.stdout).toContain("| media | 1 | 0 |");
+    expect(result.stdout).toContain("| connectors | 8 | 6 |");
     expect(result.stdout).not.toContain(SECRET);
+    expect(result.stdout).not.toContain(MCP_SECRET);
+    expect(result.stdout).not.toContain(OAUTH_TOKEN);
+    expect(result.stdout).not.toContain(CLIENT_SECRET);
+    expect(result.stdout).not.toContain(SYMLINK_SECRET);
     expect(result.stdout).not.toContain("anthropic/claude-sonnet-4-5");
     expect(hashTree(dataDir)).toBe(dataBefore);
     expect(hashTree(stateDir)).toBe(sourceBefore);
@@ -204,6 +301,37 @@ describe("maru import openclaw", () => {
     expect(result.stdout).not.toContain(SECRET);
     expect(existsSync(dataDir)).toBe(false);
     expect(existsSync(join(dataDir, DATABASE_FILENAME))).toBe(false);
+  });
+
+  it("reads OPENCLAW_STATE_DIR when --from is omitted", async () => {
+    const { home, dataDir } = tempHome();
+    const { stateDir } = writeOpenClawFixture(home);
+    const dry = await run(["import", "openclaw", "--dry-run"], {
+      env: { MARU_HOME: dataDir, OPENCLAW_STATE_DIR: stateDir },
+      home,
+      now: NOW,
+    });
+    expect(dry.exitCode).toBe(0);
+    expect(dry.stderr).toBe("");
+    expect(dry.stdout).toContain("| connectors | 8 | 6 |");
+    expect(dry.stdout).not.toContain(MCP_SECRET);
+    expect(existsSync(join(dataDir, DATABASE_FILENAME))).toBe(false);
+
+    const empty = await run(["import", "openclaw", "--dry-run"], {
+      env: { MARU_HOME: dataDir, OPENCLAW_STATE_DIR: "" },
+      home,
+      now: NOW,
+    });
+    expect(empty.exitCode).toBe(1);
+    expect(empty.stderr).toBe("maru: no OpenClaw state directory\n");
+
+    const forced = await run(["import", "openclaw", "--from", stateDir, "--dry-run"], {
+      env: { MARU_HOME: dataDir, OPENCLAW_STATE_DIR: join(home, "missing") },
+      home,
+      now: NOW,
+    });
+    expect(forced.exitCode).toBe(0);
+    expect(forced.stdout).toContain("| bots | 2 | 2 |");
   });
 
   it("fails closed on a missing directory or bad config", async () => {

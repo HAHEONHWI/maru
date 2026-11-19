@@ -77,6 +77,7 @@ commands:
   import openclaw [--from <dir>] [--dry-run]   read an OpenClaw state directory
 ${ACCOUNT_USAGE}${CONNECTOR_USAGE}${PLUGIN_USAGE}${MODEL_USAGE}${DEVICE_USAGE}${RUN_USAGE}${TEAM_USAGE}${SEND_USAGE}${REACT_USAGE}${ROUTINE_USAGE}${WORKER_USAGE}${SETTINGS_USAGE}${BOT_USAGE}${PROFILE_USAGE}${SKILL_USAGE}${APPROVAL_USAGE}${CONVERSATION_USAGE}
 The data directory is ~/.maru, or MARU_HOME when that is set.
+The OpenClaw state directory is OPENCLAW_STATE_DIR, or ~/.openclaw. --from overrides both.
 The daemon listens on loopback only: 127.0.0.1, or ::1.
 A joined device stores no secrets: maru unlock and maru account add run on the primary.
 A sealing key comes from a systemd credential, the Keychain, or maru unlock.
@@ -271,7 +272,7 @@ export async function run(argv: readonly string[], options: RunOptions = {}): Pr
       return { exitCode: 0, stdout: "", stderr: "" };
     }
     if (parsed.command === "import") {
-      return await runImportCommand(parsed.importArgs, dataDir, home, options.now ?? new Date().toISOString());
+      return await runImportCommand(parsed.importArgs, dataDir, home, options.now ?? new Date().toISOString(), env);
     }
     return await serveCommand(parsed, dataDir, home, options);
   } catch (error) {

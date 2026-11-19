@@ -7,8 +7,10 @@ import {
   parseJson,
   parseRequestFrame,
   PROTOCOL_VERSION,
+  type Account,
   type Bot,
   type Conversation,
+  type Device,
   type ErrorCode,
   type EventFrame,
   type Message,
@@ -84,6 +86,8 @@ export class FakeMaruServer {
   readonly #revoked = new Set<string>()
   readonly #bots = new Map<string, Bot>()
   readonly #conversations = new Map<string, Conversation>()
+  readonly #accounts = new Map<string, Account>()
+  readonly #devices = new Map<string, Device>()
   readonly #log: EventFrame[] = []
   readonly #live = new Set<Live>()
   readonly #challenged = new Map<WebSocket, Pending>()
@@ -182,6 +186,41 @@ export class FakeMaruServer {
     }
     this.#bots.delete(id)
     this.#store({ event: 'bot', seq: 0, data: { change: 'delete', id } })
+  }
+
+  accounts(): Account[] {
+    return [...this.#accounts.values()]
+  }
+
+  setAccount(account: Account): void {
+    this.#accounts.set(account.id, account)
+    this.#store({ event: 'account', seq: 0, data: { change: 'upsert', account } })
+  }
+
+  removeAccount(id: string): void {
+    const existing = this.#accounts.get(id)
+    if (!existing) return
+    if (existing.kind === 'chatgpt') {
+      const signedOut: Account = { ...existing, status: 'signed-out', error: null, skipUntil: null }
+      this.#accounts.set(id, signedOut)
+      this.#store({ event: 'account', seq: 0, data: { change: 'upsert', account: signedOut } })
+      return
+    }
+    this.#accounts.delete(id)
+    this.#store({ event: 'account', seq: 0, data: { change: 'delete', id } })
+  }
+
+  setPrimaryDevice(name: string, id = 'primary'): void {
+    const device: Device = {
+      id,
+      name,
+      kind: 'primary',
+      pairedAt: AT,
+      lastSeenAt: AT,
+      revoked: false,
+    }
+    this.#devices.set(id, device)
+    this.#store({ event: 'device', seq: 0, data: device })
   }
 
   messages(conversation: string): Message[] {
@@ -428,6 +467,67 @@ export class FakeMaruServer {
           }
         }
         return { ok: true, result: {} }
+      case 'account.list':
+        return { ok: true, result: { accounts: this.accounts() } }
+      case 'account.add': {
+        const params = request.params
+        let created: Account
+        if (params.kind === 'chatgpt') {
+          created = {
+            kind: 'chatgpt',
+            id: params.id,
+            label: params.label,
+            status: 'signed-in',
+            skipUntil: null,
+            error: null,
+            clientId: params.clientId,
+          }
+        } else if (params.kind === 'subscription') {
+          created = {
+            kind: 'subscription',
+            id: params.id,
+            label: params.label,
+            status: 'signed-in',
+            skipUntil: null,
+            error: null,
+            engine: params.engine,
+          }
+        } else {
+          created = {
+            kind: 'api-key',
+            id: params.id,
+            label: params.label,
+            status: 'unknown',
+            skipUntil: null,
+            error: null,
+            provider: params.provider,
+            baseUrl: params.baseUrl ?? null,
+          }
+        }
+        this.setAccount(created)
+        return { ok: true, result: created }
+      }
+      case 'account.remove':
+        this.removeAccount(request.params.id)
+        return { ok: true, result: {} }
+      case 'account.test': {
+        const existing = this.#accounts.get(request.params.id)
+        if (!existing) return fail('not_found', `no account ${request.params.id}`)
+        if (existing.kind === 'api-key') {
+          const updated: Account = { ...existing, status: 'ok', error: null }
+          this.setAccount(updated)
+          return { ok: true, result: { outcome: 'ok' } }
+        }
+        if (existing.status === 'signed-out') {
+          return { ok: true, result: { outcome: 'failed', error: 'signed out' } }
+        }
+        const updated: Account = { ...existing, status: 'signed-in', error: null, skipUntil: null }
+        this.setAccount(updated)
+        return { ok: true, result: { outcome: 'ok' } }
+      }
+      case 'device.list':
+        if (this.#devices.size === 0) return fail('not_found', 'device.list is not in the fake')
+        return { ok: true, result: { devices: [...this.#devices.values()] } }
       default:
         return fail('not_found', `${request.method} is not in the fake`)
     }

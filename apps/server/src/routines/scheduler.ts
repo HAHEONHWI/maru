@@ -1,0 +1,377 @@
+import { randomUUID } from "node:crypto";
+import type { DatabaseSync } from "node:sqlite";
+import {
+  parse,
+  routineRun as routineRunSchema,
+  schedule as scheduleSchema,
+  type Params,
+  type RoutineRun,
+  type Schedule,
+} from "@chaeyn/maru-protocol";
+import { appendEvent, withTransaction } from "../db/database.js";
+import { int, json, text, textOrNull, type Row } from "../db/rows.js";
+import { setRoutineFinisher, startTurn, type LoopHost } from "../loop/engine.js";
+import { MethodError } from "../protocol/errors.js";
+import type { Caller } from "../protocol/dispatch.js";
+import { nextRun } from "./schedule.js";
+
+const HOUR_MS = 3_600_000;
+const KEY_LIMIT = 256;
+
+interface Timer {
+  unref(): void;
+  cancel(): void;
+}
+
+type Later = (ms: number, run: () => void) => Timer;
+
+interface Session {
+  readonly host: LoopHost;
+  readonly later: Later;
+  timer: Timer | null;
+  stopped: boolean;
+}
+
+interface Claim {
+  readonly nextRunAt: string | null;
+  readonly expected: string;
+}
+
+interface Begun {
+  readonly id: string;
+  readonly fresh: boolean;
+}
+
+interface RoutineEnd {
+  readonly turnId: string;
+  readonly routineId?: string;
+  readonly outcome: "done" | "error" | "quiet";
+  readonly card: string | null;
+}
+
+const sessions = new WeakMap<DatabaseSync, Session>();
+const runKeys = new WeakMap<DatabaseSync, Map<string, string>>();
+
+export function startScheduler(host: LoopHost, later?: Later): () => void {
+  const existing = sessions.get(host.db);
+  if (existing !== undefined && !existing.stopped) {
+    return () => {
+      stopSession(existing);
+    };
+  }
+  setRoutineFinisher((db, nowIso, end) => {
+    finishRoutineTurn(db, nowIso, end);
+  });
+  const session: Session = {
+    host,
+    later: later ?? defaultLater,
+    timer: null,
+    stopped: false,
+  };
+  sessions.set(host.db, session);
+  reconcileOrphans(host.db, host.now().toISOString());
+  catchUp(session);
+  arm(session);
+  host.hub.flush();
+  return () => {
+    stopSession(session);
+  };
+}
+
+export function noteSchedule(db: DatabaseSync): void {
+  const session = sessions.get(db);
+  if (session === undefined || session.stopped) return;
+  catchUp(session);
+  arm(session);
+}
+
+export function runRoutine(host: LoopHost, caller: Caller, params: Params<"routine.run">): RoutineRun {
+  const remembered = runKeys.get(host.db)?.get(params.key);
+  if (remembered !== undefined) {
+    const run = readRoutineRun(host.db, remembered);
+    if (run === null) throw new MethodError("not_found", `no run ${remembered}`);
+    assertOwnRun(host.db, caller, run.routine);
+    return run;
+  }
+  const row = host.db
+    .prepare("SELECT id, bot_id, prompt, schedule, enabled, next_run_at FROM routines WHERE id = ?")
+    .get(params.id);
+  if (row === undefined) throw new MethodError("not_found", `no routine ${params.id}`);
+  const botId = text(row, "bot_id");
+  assertOwnBot(caller, botId);
+  const now = host.now();
+  const nowIso = now.toISOString();
+  const nextAt = textOrNull(row, "next_run_at");
+  const claim =
+    int(row, "enabled") === 1 && nextAt !== null && Date.parse(nextAt) <= now.getTime()
+      ? { nextRunAt: advance(readSchedule(row), now), expected: nextAt }
+      : null;
+  const begun = beginRun(host.db, params.id, nowIso, claim);
+  if (begun === null) {
+    const running = runningRun(host.db, params.id);
+    if (running === null) throw new MethodError("conflict", "the routine changed");
+    remember(host.db, params.key, running.id);
+    return running;
+  }
+  if (begun.fresh) launch(host, botId, params.id, text(row, "prompt"), begun, true);
+  const run = mustRun(host.db, begun.id);
+  remember(host.db, params.key, run.id);
+  return run;
+}
+
+export function readRoutineRun(db: DatabaseSync, id: string): RoutineRun | null {
+  const row = db
+    .prepare("SELECT id, routine_id, status, card_message_id, started_at, ended_at FROM routine_runs WHERE id = ?")
+    .get(id);
+  return row === undefined ? null : toRun(row);
+}
+
+function finishRoutineTurn(db: DatabaseSync, nowIso: string, end: RoutineEnd): void {
+  withTransaction(db, () => {
+    const routineId = routineOf(db, end);
+    if (routineId === null) return;
+    const row = db
+      .prepare(
+        "SELECT id FROM routine_runs WHERE routine_id = ? AND status = 'running' ORDER BY started_at, id LIMIT 1",
+      )
+      .get(routineId);
+    if (row === undefined) return;
+    const runId = text(row, "id");
+    const updated = db
+      .prepare("UPDATE routine_runs SET status = ?, card_message_id = ?, ended_at = ? WHERE id = ? AND status = 'running'")
+      .run(end.outcome, end.card, nowIso, runId);
+    if (Number(updated.changes) === 0) return;
+    appendEvent(db, { type: "routine.run", ref: runId, createdAt: nowIso });
+  });
+}
+
+function stopSession(session: Session): void {
+  session.stopped = true;
+  session.timer?.cancel();
+  session.timer = null;
+}
+
+function catchUp(session: Session): void {
+  const now = session.host.now();
+  const nowIso = now.toISOString();
+  const rows = session.host.db
+    .prepare(
+      `SELECT id, bot_id, prompt, schedule, next_run_at FROM routines
+       WHERE enabled = 1 AND next_run_at IS NOT NULL AND next_run_at <= ?
+       ORDER BY next_run_at, id`,
+    )
+    .all(nowIso);
+  for (const row of rows) {
+    const late = now.getTime() - Date.parse(text(row, "next_run_at"));
+    if (late >= HOUR_MS) skipRoutine(session, row, nowIso);
+    else fireDue(session, row, now, nowIso);
+  }
+}
+
+function arm(session: Session): void {
+  session.timer?.cancel();
+  session.timer = null;
+  if (session.stopped) return;
+  const nowIso = session.host.now().toISOString();
+  const row = session.host.db
+    .prepare(
+      `SELECT next_run_at FROM routines
+       WHERE enabled = 1 AND next_run_at IS NOT NULL AND next_run_at > ?
+       ORDER BY next_run_at, id LIMIT 1`,
+    )
+    .get(nowIso);
+  if (row === undefined) return;
+  const wait = Math.max(0, Date.parse(text(row, "next_run_at")) - session.host.now().getTime());
+  const handle = session.later(wait, () => {
+    session.timer = null;
+    if (session.stopped) return;
+    catchUp(session);
+    arm(session);
+  });
+  handle.unref();
+  session.timer = handle;
+}
+
+function fireDue(session: Session, row: Row, now: Date, nowIso: string): void {
+  const routineId = text(row, "id");
+  const begun = beginRun(session.host.db, routineId, nowIso, {
+    nextRunAt: advance(readSchedule(row), now),
+    expected: text(row, "next_run_at"),
+  });
+  launch(session.host, text(row, "bot_id"), routineId, text(row, "prompt"), begun, false);
+}
+
+function skipRoutine(session: Session, row: Row, nowIso: string): void {
+  const routineId = text(row, "id");
+  const expected = text(row, "next_run_at");
+  const advanced = advance(readSchedule(row), session.host.now());
+  const runId = randomUUID();
+  const wrote = withTransaction(session.host.db, () => {
+    const updated = session.host.db
+      .prepare("UPDATE routines SET next_run_at = ? WHERE id = ? AND enabled = 1 AND next_run_at = ?")
+      .run(advanced, routineId, expected);
+    if (Number(updated.changes) === 0) return false;
+    session.host.db
+      .prepare(
+        `INSERT INTO routine_runs (id, routine_id, status, card_message_id, started_at, ended_at)
+         VALUES (?, ?, 'skipped', NULL, ?, ?)`,
+      )
+      .run(runId, routineId, nowIso, nowIso);
+    appendEvent(session.host.db, { type: "routine.run", ref: runId, createdAt: nowIso });
+    return true;
+  });
+  if (wrote) session.host.hub.flush();
+}
+
+function beginRun(db: DatabaseSync, routineId: string, nowIso: string, claim: Claim | null): Begun | null {
+  return withTransaction(db, () => {
+    const running = db
+      .prepare(
+        "SELECT id FROM routine_runs WHERE routine_id = ? AND status = 'running' ORDER BY started_at, id LIMIT 1",
+      )
+      .get(routineId);
+    if (running !== undefined) return { id: text(running, "id"), fresh: false };
+    if (claim === null) {
+      db.prepare("UPDATE routines SET last_run_at = ? WHERE id = ?").run(nowIso, routineId);
+    } else {
+      const updated = db
+        .prepare("UPDATE routines SET last_run_at = ?, next_run_at = ? WHERE id = ? AND enabled = 1 AND next_run_at = ?")
+        .run(nowIso, claim.nextRunAt, routineId, claim.expected);
+      if (Number(updated.changes) === 0) return null;
+    }
+    const id = randomUUID();
+    db.prepare(
+      `INSERT INTO routine_runs (id, routine_id, status, card_message_id, started_at, ended_at)
+       VALUES (?, ?, 'running', NULL, ?, NULL)`,
+    ).run(id, routineId, nowIso);
+    appendEvent(db, { type: "routine.run", ref: id, createdAt: nowIso });
+    return { id, fresh: true };
+  });
+}
+
+function launch(
+  host: LoopHost,
+  botId: string,
+  routineId: string,
+  prompt: string,
+  begun: Begun | null,
+  rethrow: boolean,
+): void {
+  if (begun === null || !begun.fresh) return;
+  try {
+    const conversationId = mainConversation(host.db, botId);
+    host.hub.flush();
+    startTurn(host, { conversationId, trigger: "routine", routineId, prompt });
+  } catch (error) {
+    finishRoutineTurn(host.db, host.now().toISOString(), { turnId: "", routineId, outcome: "error", card: null });
+    if (rethrow) throw error;
+  }
+}
+
+function reconcileOrphans(db: DatabaseSync, nowIso: string): void {
+  const rows = db.prepare("SELECT id, routine_id FROM routine_runs WHERE status = 'running'").all();
+  for (const row of rows) {
+    const live = db
+      .prepare("SELECT 1 FROM turns WHERE routine_id = ? AND status = 'running' LIMIT 1")
+      .get(text(row, "routine_id"));
+    if (live !== undefined) continue;
+    const runId = text(row, "id");
+    withTransaction(db, () => {
+      const updated = db
+        .prepare(
+          "UPDATE routine_runs SET status = 'error', card_message_id = NULL, ended_at = ? WHERE id = ? AND status = 'running'",
+        )
+        .run(nowIso, runId);
+      if (Number(updated.changes) === 0) return;
+      appendEvent(db, { type: "routine.run", ref: runId, createdAt: nowIso });
+    });
+  }
+}
+
+function routineOf(db: DatabaseSync, end: RoutineEnd): string | null {
+  if (end.turnId.length > 0) {
+    const turn = db.prepare("SELECT routine_id FROM turns WHERE id = ?").get(end.turnId);
+    if (turn !== undefined) return textOrNull(turn, "routine_id");
+  }
+  return end.routineId ?? null;
+}
+
+function runningRun(db: DatabaseSync, routineId: string): RoutineRun | null {
+  const row = db
+    .prepare("SELECT id FROM routine_runs WHERE routine_id = ? AND status = 'running' ORDER BY started_at, id LIMIT 1")
+    .get(routineId);
+  return row === undefined ? null : readRoutineRun(db, text(row, "id"));
+}
+
+function mustRun(db: DatabaseSync, id: string): RoutineRun {
+  const run = readRoutineRun(db, id);
+  if (run === null) throw new Error("routine run insert did not return a row");
+  return run;
+}
+
+function advance(schedule: Schedule, now: Date): string | null {
+  if (schedule.kind === "once") return null;
+  if (schedule.kind === "weekly") return nextRun(schedule, new Date(now.getTime() + 1));
+  return nextRun(schedule, now);
+}
+
+function mainConversation(db: DatabaseSync, botId: string): string {
+  const row = db
+    .prepare("SELECT id FROM conversations WHERE bot_id = ? AND kind = 'main' ORDER BY created_at, id LIMIT 1")
+    .get(botId);
+  if (row === undefined) throw new MethodError("not_found", `no main conversation for ${botId}`);
+  return text(row, "id");
+}
+
+function readSchedule(row: Row): Schedule {
+  const parsed = parse(scheduleSchema, json(row, "schedule"));
+  if (!parsed.ok) throw new Error("stored schedule does not match the protocol");
+  return parsed.value;
+}
+
+function toRun(row: Row): RoutineRun {
+  const parsed = parse(routineRunSchema, {
+    id: text(row, "id"),
+    routine: text(row, "routine_id"),
+    status: text(row, "status"),
+    card: textOrNull(row, "card_message_id"),
+    startedAt: text(row, "started_at"),
+    endedAt: textOrNull(row, "ended_at"),
+  });
+  if (!parsed.ok) throw new Error("stored routine run does not match the protocol");
+  return parsed.value;
+}
+
+function assertOwnRun(db: DatabaseSync, caller: Caller, routineId: string): void {
+  const row = db.prepare("SELECT bot_id FROM routines WHERE id = ?").get(routineId);
+  if (row === undefined) return;
+  assertOwnBot(caller, text(row, "bot_id"));
+}
+
+function assertOwnBot(caller: Caller, botId: string): void {
+  if (caller.kind === "bot" && caller.botId !== botId) {
+    throw new MethodError("forbidden", "a bot can only use its own routines");
+  }
+}
+
+function remember(db: DatabaseSync, key: string, id: string): void {
+  const keys = runKeys.get(db) ?? new Map<string, string>();
+  if (!runKeys.has(db)) runKeys.set(db, keys);
+  if (keys.size >= KEY_LIMIT && !keys.has(key)) {
+    const oldest = keys.keys().next().value;
+    if (oldest !== undefined) keys.delete(oldest);
+  }
+  keys.set(key, id);
+}
+
+function defaultLater(ms: number, run: () => void): Timer {
+  const timer = setTimeout(run, ms);
+  return {
+    unref() {
+      timer.unref();
+    },
+    cancel() {
+      clearTimeout(timer);
+    },
+  };
+}

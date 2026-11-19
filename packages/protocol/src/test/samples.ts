@@ -366,6 +366,16 @@ export const METHOD_SAMPLES: MethodSamples = {
     result: [sampleBot],
   },
   "bot.delete": { params: [{ id: "bot-test", key: "k-2" }], result: [{}] },
+  "bot.message": {
+    params: [
+      { bot: "bot-test", text: "Hello", key: "k-msg", from: "bot-other" },
+      { bot: "bot-test", text: "Hello", key: "k-msg-2" },
+    ],
+    result: [
+      { message: "msg-bot", turn: "turn-bot" },
+      { message: "msg-bot", turn: null },
+    ],
+  },
   "bot.files.list": {
     params: [{ bot: "bot-test" }, { bot: "bot-test", dir: "memory" }],
     result: [{ files: [{ path: "memory/facts.md", size: 10, modifiedAt: at }] }],
@@ -490,6 +500,10 @@ export const METHOD_SAMPLES: MethodSamples = {
     result: [sampleRoutine],
   },
   "routine.delete": { params: [{ id: "routine-1", key: "k-r3" }], result: [{}] },
+  "routine.run": {
+    params: [{ id: "routine-1", key: "k-r4" }],
+    result: [{ id: "run-1", routine: "routine-1", status: "running", card: null, startedAt: at, endedAt: null }],
+  },
   "worker.list": {
     params: [{ bot: "bot-test" }, { bot: "bot-test", finishedBefore: at }],
     result: [{ workers: [sampleWorker] }],
@@ -743,6 +757,9 @@ export const EVENT_SAMPLES: EventSamples = {
   routine: [
     { change: "upsert", routine: sampleRoutine },
     { change: "delete", id: "routine-1" },
+  ],
+  "routine.run": [
+    { id: "run-1", routine: "routine-1", status: "done", card: "msg-reply", startedAt: at, endedAt: at },
   ],
   worker: [sampleWorker],
 };
