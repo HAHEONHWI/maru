@@ -65,6 +65,23 @@ export function isInternalUserTurn(
   return hasInternalWakeTextMarker(message.text)
 }
 
+const INTER_SESSION_PREFIX = '[Inter-session message]'
+const ASYNC_COMMAND_PREFIX = 'An async command you ran earlier has completed'
+
+/**
+ * A turn the user did not ask to see: inter-session relays, system events,
+ * heartbeats, and scheduler wakes. Notice-only; previews keep their own filter.
+ */
+export function isSilentNoticeTrigger(
+  message: Pick<Message, 'role' | 'text' | 'display' | 'provenance'>,
+): boolean {
+  if (message.role === 'system') return true
+  if (message.role !== 'user') return false
+  if (isInternalUserTurn(message)) return true
+  const text = message.text.trimStart()
+  return text.startsWith(INTER_SESSION_PREFIX) || text.startsWith(ASYNC_COMMAND_PREFIX)
+}
+
 /** Gateway preview/title strings that are clearly internal prompts (no Message object). */
 export function isInternalPreviewText(text: string): boolean {
   const trimmed = text.trim()

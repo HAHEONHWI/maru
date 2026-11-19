@@ -1,17 +1,25 @@
 import type { NotificationSettings } from '../../shared/notifications'
 import { isSilentAssistantText } from '../../shared/assistant'
 import { agentIdFromKey, type RunOutcome } from './parse'
-import { chatKey, findSession, sessionTitle, type AssistantState } from './state'
+import {
+  chatKey,
+  findSession,
+  isWorkerSessionKey,
+  sessionTitle,
+  type AssistantState,
+} from './state'
 
 /** How long a finished turn waits for a better body (a final after progress, a late mirror). */
 export const NOTICE_SETTLE_MS = 800
 /** How long after a notice the same turn's echoes (delivery mirror, row update) stay quiet. */
 export const NOTICE_GRACE_MS = 10_000
+/** A later turn inside this window replaces a settling notice instead of flushing it. */
+export const NOTICE_BURST_MS = 400
 const NOTICE_BODY_CHARS = 120
 
 /** What one session's frames say about its turn. */
 export type TurnSignal =
-  | { type: 'turn-started' }
+  | { type: 'turn-started'; cause?: 'internal' }
   | { type: 'reply'; text: string }
   | { type: 'turn-ended'; outcome: RunOutcome; reply: string | null }
   | { type: 'needs-input' }
@@ -22,7 +30,7 @@ export type TurnNotice = { kind: 'done' | 'error' | 'needs-input'; body: string 
 
 export type TurnPhase =
   | { kind: 'idle' }
-  | { kind: 'running'; body: string | null }
+  | { kind: 'running'; body: string | null; cause?: 'internal' }
   | { kind: 'settling'; notice: TurnNotice; until: number }
   /** `said` is false after a turn ended with nothing to show, so a late reply still counts. */
   | { kind: 'grace'; until: number; said: boolean }
@@ -66,7 +74,7 @@ function apply(phase: TurnPhase, signal: TurnSignal, at: number): Step {
     case 'tick':
       return { phase, notices: [] }
     case 'turn-started':
-      return started(phase)
+      return started(phase, signal.cause, at)
     case 'reply':
       return replied(phase, signal.text, at)
     case 'turn-ended':
@@ -76,15 +84,28 @@ function apply(phase: TurnPhase, signal: TurnSignal, at: number): Step {
   }
 }
 
-function started(phase: TurnPhase): Step {
+function runningPhase(cause: 'internal' | undefined): TurnPhase {
+  return cause === 'internal'
+    ? { kind: 'running', body: null, cause: 'internal' }
+    : { kind: 'running', body: null }
+}
+
+function started(phase: TurnPhase, cause: 'internal' | undefined, at: number): Step {
   switch (phase.kind) {
     case 'running':
+      if (cause === 'internal' && phase.cause !== 'internal') {
+        return { phase: { ...phase, cause: 'internal' }, notices: [] }
+      }
       return { phase, notices: [] }
-    case 'settling':
-      return { phase: { kind: 'running', body: null }, notices: close(phase).notices }
+    case 'settling': {
+      const withinBurst = at - (phase.until - NOTICE_SETTLE_MS) <= NOTICE_BURST_MS
+      // An internal turn must not swallow a reply that is already waiting to show.
+      if (withinBurst && cause !== 'internal') return { phase: runningPhase(cause), notices: [] }
+      return { phase: runningPhase(cause), notices: close(phase).notices }
+    }
     case 'idle':
     case 'grace':
-      return { phase: { kind: 'running', body: null }, notices: [] }
+      return { phase: runningPhase(cause), notices: [] }
   }
 }
 
@@ -109,6 +130,11 @@ function ended(
   at: number,
 ): Step {
   const { outcome, reply } = signal
+  if (phase.kind === 'running' && phase.cause === 'internal') {
+    if (outcome === 'aborted') return { phase: IDLE, notices: [] }
+    // Said, so a delivery mirror of this internal turn does not open a new notice.
+    return { phase: { kind: 'grace', until: at + NOTICE_GRACE_MS, said: true }, notices: [] }
+  }
   if (outcome === 'aborted') {
     return { phase: phase.kind === 'running' ? IDLE : phase, notices: [] }
   }
@@ -128,6 +154,7 @@ function ended(
 function asked(phase: TurnPhase): Step {
   switch (phase.kind) {
     case 'running':
+      if (phase.cause === 'internal') return { phase, notices: [] }
       return { phase, notices: [{ kind: 'needs-input', body: phase.body }] }
     case 'idle':
       return { phase, notices: [{ kind: 'needs-input', body: null }] }
@@ -218,9 +245,9 @@ export function describeNotice(
   const agentId = findSession(state, chat)?.agentId ?? agentIdFromKey(chat)
   if (!agentId) return null
   const base = { agentId, title: state.agents.get(agentId)?.name ?? agentId, sessionKey: chat }
-  const child = state.children.get(sessionKey)
-  if (child) {
-    const label = sessionTitle(child)
+  const worker = isWorkerSessionKey(sessionKey) ? state.children.get(sessionKey) : undefined
+  if (worker) {
+    const label = sessionTitle(worker)
     switch (turn.kind) {
       case 'done':
         return { ...base, kind: 'worker-done', body: `Worker finished: ${label}` }
@@ -248,6 +275,7 @@ export function gateNotice(notice: Notice, context: NoticeContext): ShownNotice 
   const { settings, focused, openKey } = context
   if (!settings.enabled) return null
   if (settings.mutedAgents.includes(notice.agentId)) return null
+  if (settings.mutedGroups.includes(notice.sessionKey)) return null
   if (focused && openKey === notice.sessionKey) return null
   return {
     title: notice.title,

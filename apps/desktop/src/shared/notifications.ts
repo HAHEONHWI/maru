@@ -9,6 +9,8 @@ export type NotificationSettings = {
   readonly preview: boolean
   /** Bots that never notify. Their unread badges still count. */
   readonly mutedAgents: readonly string[]
+  /** Group chats that never notify. The bot's other chats still do. */
+  readonly mutedGroups: readonly string[]
 }
 
 export const NOTIFICATION_DEFAULTS: NotificationSettings = {
@@ -16,6 +18,7 @@ export const NOTIFICATION_DEFAULTS: NotificationSettings = {
   sound: true,
   preview: true,
   mutedAgents: [],
+  mutedGroups: [],
 }
 
 export const NOTIFICATIONS_CHANNELS = {
@@ -41,16 +44,31 @@ export function parseNotificationSettings(raw: unknown): NotificationSettings | 
       return `Notification setting "${key}" must be on or off.`
     }
   }
-  const muted = value.mutedAgents ?? []
-  if (!Array.isArray(muted) || !muted.every((id) => typeof id === 'string' && id !== '')) {
-    return 'Muted bots must be a list of bot ids.'
-  }
+  const mutedAgents = parseStringList(value.mutedAgents, 'Muted bots must be a list of bot ids.')
+  if (typeof mutedAgents === 'string') return mutedAgents
+  const mutedGroups = parseStringList(
+    value.mutedGroups,
+    'Muted groups must be a list of session keys.',
+  )
+  if (typeof mutedGroups === 'string') return mutedGroups
   return {
     enabled: (value.enabled as boolean | undefined) ?? NOTIFICATION_DEFAULTS.enabled,
     sound: (value.sound as boolean | undefined) ?? NOTIFICATION_DEFAULTS.sound,
     preview: (value.preview as boolean | undefined) ?? NOTIFICATION_DEFAULTS.preview,
-    mutedAgents: [...new Set(muted as string[])],
+    mutedAgents,
+    mutedGroups,
   }
+}
+
+function parseStringList(value: unknown, label: string): readonly string[] | string {
+  const list = value ?? []
+  if (
+    !Array.isArray(list) ||
+    !list.every((id): id is string => typeof id === 'string' && id !== '')
+  ) {
+    return label
+  }
+  return [...new Set(list)]
 }
 
 export function withAgentMuted(
@@ -60,4 +78,13 @@ export function withAgentMuted(
 ): NotificationSettings {
   const others = settings.mutedAgents.filter((id) => id !== agentId)
   return { ...settings, mutedAgents: muted ? [...others, agentId] : others }
+}
+
+export function withGroupMuted(
+  settings: NotificationSettings,
+  sessionKey: string,
+  muted: boolean,
+): NotificationSettings {
+  const others = settings.mutedGroups.filter((key) => key !== sessionKey)
+  return { ...settings, mutedGroups: muted ? [...others, sessionKey] : others }
 }

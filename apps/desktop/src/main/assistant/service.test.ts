@@ -19,6 +19,7 @@ type Request = { method: string; params: Record<string, unknown> }
 const DESK = 'agent:chief:desk'
 const BRIEFING = 'agent:brief:cron:job-1'
 const CHILD = 'agent:chief:subagent:1'
+const GROUP = 'agent:chief:group-desk'
 const CONNECTED: BridgeStatus = {
   kind: 'connected',
   scopes: [],
@@ -1501,6 +1502,156 @@ describe('assistant service', () => {
       unreadCount: 0,
       readThrough: 7,
     })
+  })
+
+  it('stays quiet when a parented group turn only handles an inter-session message', async () => {
+    const h = harness()
+    await h.connect()
+    const group = (fields: Record<string, unknown>) =>
+      h.bridge().frame('sessions.changed', {
+        sessionKey: GROUP,
+        agentId: 'chief',
+        spawnedBy: DESK,
+        label: 'Desk group',
+        ...fields,
+      })
+
+    group({ status: 'running' })
+    h.bridge().frame('session.message', {
+      sessionKey: GROUP,
+      message: {
+        role: 'user',
+        content: [{ type: 'text', text: 'status from research' }],
+        provenance: { kind: 'inter_session', sourceSessionKey: 'agent:research:main' },
+        timestamp: 4,
+        __openclaw: { id: 'relay-1' },
+      },
+    })
+    h.bridge().frame('session.message', {
+      sessionKey: GROUP,
+      message: text('assistant', 'Noted the report', 'relay-ack', 5),
+    })
+    group({ status: 'done' })
+    h.advance(NOTICE_SETTLE_MS)
+
+    expect(h.notices).toEqual([])
+  })
+
+  it('stays quiet when the group turn is only a relay prefix', async () => {
+    const h = harness()
+    await h.connect()
+    h.bridge().frame('sessions.changed', {
+      sessionKey: GROUP,
+      agentId: 'chief',
+      spawnedBy: DESK,
+      label: 'Desk group',
+      status: 'running',
+    })
+    h.bridge().frame('session.message', {
+      sessionKey: GROUP,
+      message: {
+        role: 'user',
+        content: [{ type: 'text', text: '[Inter-session message]\nrelay body' }],
+        timestamp: 5,
+        __openclaw: { id: 'relay-2' },
+      },
+    })
+    h.bridge().frame('sessions.changed', {
+      sessionKey: GROUP,
+      agentId: 'chief',
+      spawnedBy: DESK,
+      label: 'Desk group',
+      status: 'done',
+    })
+    h.advance(NOTICE_SETTLE_MS)
+
+    expect(h.notices).toEqual([])
+  })
+
+  it('notifies once for a visible reply in a parented group, under the replying bot', async () => {
+    const h = harness()
+    await h.connect()
+    h.bridge().frame('sessions.changed', {
+      sessionKey: GROUP,
+      agentId: 'chief',
+      spawnedBy: DESK,
+      label: 'Desk group',
+      status: 'running',
+    })
+    h.bridge().frame('chat', {
+      runId: 'group-run',
+      sessionKey: GROUP,
+      seq: 1,
+      state: 'final',
+      spawnedBy: DESK,
+      message: text('assistant', 'The notes are ready\nMore below', 'g1'),
+    })
+    h.advance(NOTICE_SETTLE_MS)
+
+    expect(h.notices).toEqual([
+      {
+        title: 'Chief',
+        body: 'The notes are ready',
+        sessionKey: GROUP,
+        silent: false,
+      },
+    ])
+  })
+
+  it('stays quiet for a muted group while the bot itself is not muted', async () => {
+    const h = harness()
+    await h.connect()
+    h.settings.current = { ...NOTIFICATION_DEFAULTS, mutedGroups: [GROUP] }
+    h.bridge().frame('chat', {
+      runId: 'group-muted',
+      sessionKey: GROUP,
+      seq: 1,
+      state: 'final',
+      message: text('assistant', 'Still here', 'gm'),
+    })
+    h.advance(NOTICE_SETTLE_MS)
+
+    expect(h.notices).toEqual([])
+  })
+
+  it('collapses a burst of replies in one chat into the latest notice', async () => {
+    const h = harness()
+    await h.connect()
+    const bodies = ['First line', 'Second line', 'Third line']
+    for (const [index, body] of bodies.entries()) {
+      h.bridge().frame('chat', {
+        runId: `burst-${String(index)}`,
+        sessionKey: DESK,
+        seq: 1,
+        state: 'final',
+        message: text('assistant', body, `burst-${String(index)}`),
+      })
+      if (index < bodies.length - 1) h.advance(100)
+    }
+    h.advance(NOTICE_SETTLE_MS)
+
+    expect(h.notices).toEqual([
+      { title: 'Chief', body: 'Third line', sessionKey: DESK, silent: false },
+    ])
+  })
+
+  it('stays quiet for a heartbeat turn even when it carries reply text', async () => {
+    const h = harness()
+    await h.connect()
+    h.bridge().frame('agent', {
+      runId: 'hb-1',
+      sessionKey: DESK,
+      agentId: 'chief',
+      stream: 'lifecycle',
+      isHeartbeat: true,
+      data: {
+        phase: 'end',
+        terminalReply: { disposition: 'visible', text: 'Heartbeat note' },
+      },
+    })
+    h.advance(NOTICE_SETTLE_MS)
+
+    expect(h.notices).toEqual([])
   })
 
   it('reports a finished or failed Worker under its parent bot', async () => {

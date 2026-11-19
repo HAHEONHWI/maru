@@ -24,7 +24,7 @@ import { loadBotGroups, loadPendingBotGroups, subscribeBotGroups } from './group
 import { hideAgent, loadHiddenAgents, subscribeHiddenAgents, unhideAgent } from './hiddenAgents'
 import { Icon } from './icons'
 import { ManageGroupDialog } from './ManageGroupDialog'
-import { setAgentMuted, useNotificationSettings } from './notificationPrefs'
+import { setAgentMuted, setGroupMuted, useNotificationSettings } from './notificationPrefs'
 import { NewGroupDialog } from './NewGroupDialog'
 import { loadPinnedAgents, pinAgent, subscribePinnedAgents, unpinAgent } from './pinnedAgents'
 import { PanelResizeHandle } from './PanelResizeHandle'
@@ -157,6 +157,7 @@ function GroupRow({
   const container = usePortalContainer()
   const [menuOpen, setMenuOpen] = useState(false)
   const [anchor, setAnchor] = useState<{ x: number; y: number } | null>(null)
+  const muted = useNotificationSettings().mutedGroups.includes(group.sessionKey)
   const memberNames = group.memberIds
     .map((id) => agents.find((agent) => agent.id === id)?.name ?? id)
     .join(', ')
@@ -212,6 +213,12 @@ function GroupRow({
             </DropdownMenu.Item>
             <DropdownMenu.Item className="menu-item" onSelect={onEdit}>
               Edit group
+            </DropdownMenu.Item>
+            <DropdownMenu.Item
+              className="menu-item"
+              onSelect={() => void setGroupMuted(group.sessionKey, !muted)}
+            >
+              {muted ? 'Unmute notifications' : 'Mute notifications'}
             </DropdownMenu.Item>
             <DropdownMenu.Separator className="menu-separator" />
             <DropdownMenu.Item className="menu-item" data-tone="danger" onSelect={onDelete}>
