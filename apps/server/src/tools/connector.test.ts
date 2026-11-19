@@ -236,7 +236,7 @@ describe("connector tools", () => {
 });
 
 function tool(name: string, description: string): McpToolList {
-  return { name, title: name, description, inputSchema: SCHEMA, effect: "read" };
+  return { name, title: name, description, inputSchema: SCHEMA };
 }
 
 function pageTool(): McpToolList[] {
@@ -379,7 +379,17 @@ function seed(db: DatabaseSync): { conversationId: string } {
         id, provider, kind, label, base_url, status, skip_until, model_list_state, model_list_error, error
       ) VALUES ('acct-1', 'anthropic', 'api-key', 'Work', NULL, 'unknown', NULL, 'stale', NULL, NULL)`,
     ).run();
-    createBot(db, { id: "bot-1", name: "Bot", chain: [{ account: "acct-1", model: "model-a" }] }, NOW);
+    createBot(
+      db,
+      {
+        id: "bot-1",
+        name: "Bot",
+        chain: [{ account: "acct-1", model: "model-a" }],
+        permission: "full",
+        confirm: "full-access",
+      },
+      NOW,
+    );
   }
   const conversation = listBots(db).conversations[0];
   if (conversation === undefined) throw new Error("no conversation");

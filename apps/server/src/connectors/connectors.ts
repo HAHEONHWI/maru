@@ -17,6 +17,8 @@ import {
 } from "@chaeyn/maru-protocol";
 import { appendEvent, withTransaction } from "../db/database.js";
 import { int, json, text, textOrNull, type Row } from "../db/rows.js";
+import { dropConnectorAllowlist } from "../permissions/allowlist.js";
+import { effectFor, ruleEffect } from "../permissions/effect.js";
 import { DaemonError } from "../daemon/errors.js";
 import { MethodError } from "../protocol/errors.js";
 import type { SecretStore } from "../secrets/store.js";
@@ -35,7 +37,8 @@ export interface McpToolList {
   readonly title: string;
   readonly description: string;
   readonly inputSchema: unknown;
-  readonly effect: "read" | "write" | "send" | "irreversible";
+  readonly readOnlyHint?: boolean;
+  readonly destructiveHint?: boolean;
 }
 
 export type ListFailureKind = "auth" | "permission" | "error";
@@ -182,11 +185,10 @@ export function updateConnector(
   const guidelines = params.guidelines ?? current.guidelines;
   const toolRules = params.toolRules ?? current.toolRules;
   const trustReadOnly = params.trustReadOnly ?? current.trustReadOnly;
+  const rulesChanged =
+    trustReadOnly !== current.trustReadOnly || canonicalJson(toolRules) !== canonicalJson(current.toolRules);
   const changed =
-    enabled !== current.enabled ||
-    guidelines !== current.guidelines ||
-    trustReadOnly !== current.trustReadOnly ||
-    canonicalJson(toolRules) !== canonicalJson(current.toolRules);
+    enabled !== current.enabled || guidelines !== current.guidelines || rulesChanged;
   if (!changed) return current;
   const enabledFlipped = enabled !== current.enabled;
   withTransaction(db, () => {
@@ -194,6 +196,7 @@ export function updateConnector(
       "UPDATE connectors SET enabled = ?, guidelines = ?, tool_rules = ?, trust_read_only = ? WHERE id = ?",
     ).run(enabled ? 1 : 0, guidelines, JSON.stringify(toolRules), trustReadOnly ? 1 : 0, params.id);
     appendEvent(db, { type: "connector", ref: params.id, createdAt: now });
+    if (rulesChanged) recomputeToolEffects(db, params.id, now);
     if (!enabledFlipped) return;
     const signal: ConnectionSignal = enabled ? "enable" : "disable";
     for (const connectionId of connectionIds(db, params.id)) applyConnection(db, connectionId, now, { signal });
@@ -377,7 +380,7 @@ export async function testConnection(
     if ("unavailable" in listed) return { outcome: "failed", error: "the MCP client is not available yet" };
     return finishFailure(db, id, now, material.secrets, signalOf(listed.kind), listed.error);
   }
-  const accepted = acceptTools(listed.tools, material.secrets);
+  const accepted = acceptTools(listed.tools, material.secrets, connector);
   if (!accepted.ok) return finishFailure(db, id, now, material.secrets, "failed", accepted.error);
   const stored = applyConnection(db, id, now, { signal: "listed", tools: accepted.tools });
   if (stored === null) throw new MethodError("not_found", `no connection ${id}`);
@@ -397,7 +400,7 @@ export async function replaceCachedTools(
   const connector = readConnector(db, current.connector);
   if (connector === null || connector.auth === "oauth" || connector.auth === "local") return;
   const material = await loadMaterial(secrets, connector, current);
-  const accepted = acceptTools(tools, material.secrets);
+  const accepted = acceptTools(tools, material.secrets, connector);
   if (!accepted.ok) {
     applyConnection(db, id, now, { signal: "failed", message: accepted.error });
     return;
@@ -406,6 +409,8 @@ export async function replaceCachedTools(
     const row = readConnection(db, id);
     if (row === null || row.state === "disabled") return;
     if (sameToolHashes(row.tools, accepted.tools)) return;
+    const dropped = changedToolNames(row.tools, accepted.tools);
+    if (dropped.length > 0) dropConnectorAllowlist(db, row.connector, dropped, now);
     db.prepare("UPDATE connections SET tools = ?, tools_fetched_at = ? WHERE id = ?").run(
       JSON.stringify(accepted.tools),
       now,
@@ -734,6 +739,10 @@ function applyConnection(db: DatabaseSync, id: string, now: string, write: Conne
   return withTransaction(db, () => {
     const row = readConnection(db, id);
     if (row === null) return null;
+    if (write.signal === "listed" && write.tools !== undefined) {
+      const dropped = changedToolNames(row.tools, write.tools);
+      if (dropped.length > 0) dropConnectorAllowlist(db, row.connector, dropped, now);
+    }
     const next = project(row, write, now);
     if (next === null) return row;
     db.prepare(
@@ -795,9 +804,44 @@ function connectionIds(db: DatabaseSync, connectorId: string): string[] {
     .map((row) => text(row, "id"));
 }
 
+function recomputeToolEffects(db: DatabaseSync, connectorId: string, now: string): void {
+  const connector = readConnector(db, connectorId);
+  if (connector === null) return;
+  for (const connection of connector.connections) {
+    let changed = false;
+    const tools = connection.tools.map((tool) => {
+      const effect = effectFor({
+        name: tool.name,
+        userEffect: ruleEffect(connector.toolRules, tool.name),
+        pluginEffect: null,
+        trustReadOnly: connector.trustReadOnly,
+        readOnlyHint: tool.readOnlyHint === true,
+        destructiveHint: tool.destructiveHint === true,
+      });
+      if (effect === tool.effect) return tool;
+      changed = true;
+      return { ...tool, effect };
+    });
+    if (!changed) continue;
+    db.prepare("UPDATE connections SET tools = ? WHERE id = ?").run(JSON.stringify(tools), connection.id);
+    appendEvent(db, { type: "connection", ref: connection.id, createdAt: now });
+  }
+}
+
+function changedToolNames(stored: Connection["tools"], incoming: Connection["tools"]): string[] {
+  const next = new Map(incoming.map((tool) => [tool.name, tool.definitionHash]));
+  const names: string[] = [];
+  for (const tool of stored) {
+    const hash = next.get(tool.name);
+    if (hash === undefined || hash !== tool.definitionHash) names.push(tool.name);
+  }
+  return names;
+}
+
 function acceptTools(
   tools: readonly McpToolList[],
   secrets: readonly string[],
+  connector: Connector,
 ): { readonly ok: true; readonly tools: Connection["tools"] } | { readonly ok: false; readonly error: string } {
   if (tools.length > 200) return { ok: false, error: "the server returned too many tools" };
   const stored: Connection["tools"][number][] = [];
@@ -813,13 +857,23 @@ function acceptTools(
       const message = error instanceof Error ? error.message : "a tool from the server was not valid";
       return { ok: false, error: redact(message, secrets) };
     }
+    const effect = effectFor({
+      name,
+      userEffect: ruleEffect(connector.toolRules, name),
+      pluginEffect: null,
+      trustReadOnly: connector.trustReadOnly,
+      readOnlyHint: tool.readOnlyHint === true,
+      destructiveHint: tool.destructiveHint === true,
+    });
     const parsed = parse(connectionToolSchema, {
       name,
       title,
       description,
       inputSchema,
-      effect: tool.effect,
+      effect,
       definitionHash: hash,
+      ...(tool.readOnlyHint === true ? { readOnlyHint: true } : {}),
+      ...(tool.destructiveHint === true ? { destructiveHint: true } : {}),
     });
     if (!parsed.ok) return { ok: false, error: "a tool from the server was not valid" };
     stored.push(parsed.value);

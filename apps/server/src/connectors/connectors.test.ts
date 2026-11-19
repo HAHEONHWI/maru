@@ -4,6 +4,7 @@ import { dirname, join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import type { EventFrame } from "@chaeyn/maru-protocol";
 import { afterEach, describe, expect, it } from "vitest";
+import { createBot, readBot } from "../bots/bots.js";
 import { callMethod } from "../cli/client.js";
 import { run } from "../cli/run.js";
 import { eventsAfter, migrate, openDatabase } from "../db/database.js";
@@ -244,7 +245,6 @@ describe("connector methods", () => {
       title: "Search",
       description: `look up ${CANARY}`,
       inputSchema: { note: CANARY },
-      effect: "read",
     };
     const ok = await testConnection(db, secrets, recording({ ok: true, tools: [tool] }), "conn-a", T3);
     expect(ok).toEqual({ outcome: "ok", tools: 1 });
@@ -265,7 +265,7 @@ describe("connector methods", () => {
           title: "Search",
           description: "look up [redacted]",
           inputSchema: { note: "[redacted]" },
-          effect: "read",
+          effect: "write",
           definitionHash: expectedHash,
         },
       ],
@@ -512,6 +512,76 @@ describe("connector methods", () => {
     expect(lines.join("\n")).not.toContain(CANARY);
     expect(unlocked.stdout).not.toContain(CANARY);
     expect(unlocked.stderr).not.toContain(CANARY);
+  });
+
+  it("drops an allowlist entry when a tool definition changes and recomputes the stored effect when a rule changes", async () => {
+    const db = open();
+    const secrets = memorySecrets();
+    addConnector(db, noneTarget("mail", "https://example.com/mcp"), T1);
+    await addConnection(db, secrets, { id: "mail-work", connector: "mail", label: "work" }, T1);
+    const search = {
+      name: "search",
+      title: "Search",
+      description: "look",
+      inputSchema: { type: "object" },
+    };
+    const keep = {
+      name: "keep",
+      title: "Keep",
+      description: "hold",
+      inputSchema: { type: "object" },
+      readOnlyHint: true,
+    };
+    const listed = (tools: readonly McpToolList[]): McpClient => ({
+      listTools: () => Promise.resolve({ ok: true, tools }),
+    });
+    const names = () => readConnection(db, "mail-work")?.tools.map((tool) => [tool.name, tool.effect]);
+    expect(await testConnection(db, secrets, listed([search, keep]), "mail-work", T1)).toEqual({ outcome: "ok", tools: 2 });
+    expect(names()).toEqual([
+      ["search", "write"],
+      ["keep", "write"],
+    ]);
+    const searchHash = readConnection(db, "mail-work")?.tools[0]?.definitionHash;
+    const keepHash = readConnection(db, "mail-work")?.tools[1]?.definitionHash;
+    expect(searchHash).toMatch(/^[0-9a-f]{64}$/);
+    expect(keepHash).toMatch(/^[0-9a-f]{64}$/);
+
+    const allowlist = ["connector:mail/search", "connector:mail/keep", "npm test"];
+    createBot(db, { id: "bot-1", name: "Bot", allowlist }, T1);
+    expect(await testConnection(db, secrets, listed([search, keep]), "mail-work", T2)).toEqual({ outcome: "ok", tools: 2 });
+    expect(readBot(db, "bot-1")?.allowlist).toEqual(allowlist);
+    expect(readConnection(db, "mail-work")?.tools[0]?.definitionHash).toBe(searchHash);
+
+    updateConnector(db, { id: "mail", key: "rules", toolRules: [{ name: "search", effect: "read" }] }, T2);
+    expect(names()).toEqual([
+      ["search", "read"],
+      ["keep", "write"],
+    ]);
+    expect(readBot(db, "bot-1")?.allowlist).toEqual(allowlist);
+
+    updateConnector(db, { id: "mail", key: "trust", trustReadOnly: true }, T2);
+    expect(names()).toEqual([
+      ["search", "read"],
+      ["keep", "read"],
+    ]);
+    expect(readBot(db, "bot-1")?.allowlist).toEqual(allowlist);
+
+    const changed = { ...search, description: "look again" };
+    expect(await testConnection(db, secrets, listed([changed, keep]), "mail-work", T3)).toEqual({
+      outcome: "ok",
+      tools: 2,
+    });
+    expect(names()).toEqual([
+      ["search", "read"],
+      ["keep", "read"],
+    ]);
+    expect(readConnection(db, "mail-work")?.tools[0]?.definitionHash).not.toBe(searchHash);
+    expect(readConnection(db, "mail-work")?.tools[1]?.definitionHash).toBe(keepHash);
+    expect(readBot(db, "bot-1")?.allowlist).toEqual(["connector:mail/keep", "npm test"]);
+
+    expect(await testConnection(db, secrets, listed([changed]), "mail-work", T3)).toEqual({ outcome: "ok", tools: 1 });
+    expect(readConnection(db, "mail-work")?.tools.map((tool) => [tool.name, tool.effect])).toEqual([["search", "read"]]);
+    expect(readBot(db, "bot-1")?.allowlist).toEqual(["npm test"]);
   });
 });
 

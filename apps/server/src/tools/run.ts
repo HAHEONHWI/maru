@@ -12,11 +12,12 @@ import type { McpClient } from "../connectors/connectors.js";
 import { runnerIs, setToolRunner, type StoredToolCall, type ToolOutcome } from "../loop/engine.js";
 import { classifyCommand, commandReferencesFile } from "../permissions/command.js";
 import { decide, type DecideRequest, type Decision } from "../permissions/decide.js";
+import { effectFor, ruleEffect } from "../permissions/effect.js";
 import { readResolvedMode } from "../permissions/mode.js";
 import { botFolder, contained } from "../permissions/paths.js";
 import { commandSegments } from "../permissions/segments.js";
 import { SECRETS_FILENAME, type SecretStore } from "../secrets/store.js";
-import { connectorToolName, runConnectorTool } from "./connector.js";
+import { connectorToolName, inspectConnectorCall, runConnectorTool } from "./connector.js";
 import { readSkill } from "../skills/skills.js";
 import { redactStoredText } from "./redact.js";
 
@@ -58,6 +59,9 @@ type Classified =
       readonly kind: "connector";
       readonly name: "connector_search" | "connector_call";
       readonly args: Record<string, unknown>;
+      readonly decision: Decision | null;
+      readonly summary: string;
+      readonly detail: string;
     }
   | {
       readonly kind: "ruled";
@@ -83,7 +87,18 @@ export function installToolRunner(
 export async function assessInstalled(call: StoredToolCall): Promise<ToolAssessment | null> {
   if (installedRunner === null || installedEnv === null || !runnerIs(installedRunner)) return null;
   const classified = await classify(installedEnv, call);
-  if (classified.kind === "stored" || classified.kind === "connector") return { kind: "stored" };
+  if (classified.kind === "stored") return { kind: "stored" };
+  if (classified.kind === "connector") {
+    if (classified.decision === null) return { kind: "stored" };
+    const tool = call.name.length > 0 ? call.name.slice(0, 200) : "connector_call";
+    return {
+      kind: "ruled",
+      decision: classified.decision,
+      tool,
+      summary: classified.summary,
+      detail: classified.detail,
+    };
+  }
   const tool = call.name.length > 0 ? call.name.slice(0, 200) : "tool";
   return {
     kind: "ruled",
@@ -109,6 +124,13 @@ async function runCall(env: ToolEnvironment, call: StoredToolCall): Promise<Tool
   const classified = await classify(env, call);
   if (classified.kind === "stored") return classified.outcome;
   if (classified.kind === "connector") {
+    if (classified.decision !== null) {
+      const askWaived = call.granted === true && classified.decision === "ask";
+      if (!askWaived) {
+        const refused = refusal(classified.decision);
+        if (refused !== null) return refused;
+      }
+    }
     const result = await runConnectorTool(env, classified.name, classified.args);
     return outcome(result.status, result.summary, result.text);
   }
@@ -131,7 +153,10 @@ async function classify(env: ToolEnvironment, call: StoredToolCall): Promise<Cla
   const args = parseArguments(call.arguments);
   if (args === null) return storedOutcomeOf(outcome("failed", "The arguments are not valid.", "The arguments are not valid."));
   const connector = connectorToolName(call.name);
-  if (connector !== null) return { kind: "connector", name: connector, args };
+  if (connector === "connector_search") {
+    return { kind: "connector", name: connector, args, decision: null, summary: "", detail: "" };
+  }
+  if (connector === "connector_call") return classifyConnectorCall(env, call, args);
   const parsed = parseAction(call.name, args);
   if (!parsed.ok) return storedOutcomeOf(outcome("failed", parsed.message, parsed.message));
 
@@ -152,6 +177,49 @@ async function classify(env: ToolEnvironment, call: StoredToolCall): Promise<Cla
         });
   const described = describe(parsed.action);
   return { kind: "ruled", decision, action: parsed.action, folder, summary: described.summary, detail: described.detail };
+}
+
+function classifyConnectorCall(env: ToolEnvironment, call: StoredToolCall, args: Record<string, unknown>): Classified {
+  const inspected = inspectConnectorCall(env.db, args);
+  if (!inspected.ok) return storedOutcomeOf(outcome("failed", inspected.message, inspected.message));
+  const bot = readBot(env.db, call.botId);
+  if (bot === null) return storedOutcomeOf(outcome("failed", "The bot is not stored.", "The bot is not stored."));
+  const effect = effectFor({
+    name: inspected.tool.name,
+    userEffect: ruleEffect(inspected.connector.toolRules, inspected.tool.name),
+    pluginEffect: null,
+    trustReadOnly: inspected.connector.trustReadOnly,
+    readOnlyHint: inspected.tool.readOnlyHint === true,
+    destructiveHint: inspected.tool.destructiveHint === true,
+  });
+  const decision = decide(
+    readResolvedMode(env.db, call.conversationId),
+    {
+      tool: "connector_call",
+      effect,
+      contained: false,
+      command: null,
+      alwaysAsk: false,
+      settingsChange: false,
+      review: null,
+      connector: {
+        connectorId: inspected.connector.id,
+        tool: inspected.tool.name,
+        address: inspected.address,
+        arguments: inspected.arguments,
+      },
+    },
+    { allowlist: bot.allowlist, orchestrator: bot.orchestrator },
+  );
+  const detail = JSON.stringify(inspected.arguments);
+  return {
+    kind: "connector",
+    name: "connector_call",
+    args,
+    decision,
+    summary: `${inspected.address} ${inspected.tool.name}`.slice(0, 500),
+    detail: detail.length <= 4000 ? detail : detail.slice(0, 4000),
+  };
 }
 
 function storedOutcomeOf(result: ToolOutcome): Classified {
@@ -305,6 +373,7 @@ function requestFor(action: Action, folder: string): DecideRequest {
         alwaysAsk: false,
         settingsChange: false,
         review: null,
+        connector: null,
       };
     case "write":
     case "edit":
@@ -316,6 +385,7 @@ function requestFor(action: Action, folder: string): DecideRequest {
         alwaysAsk: false,
         settingsChange: false,
         review: null,
+        connector: null,
       };
     case "shell": {
       const classified = classifyCommand(action.command, folder, folder);
@@ -327,6 +397,7 @@ function requestFor(action: Action, folder: string): DecideRequest {
         alwaysAsk: classified.alwaysAsk,
         settingsChange: false,
         review: null,
+        connector: null,
       };
     }
     default:

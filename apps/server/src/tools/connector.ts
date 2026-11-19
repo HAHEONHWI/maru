@@ -204,35 +204,62 @@ function indexedTools(db: DatabaseSync): IndexedTool[] {
   return rows;
 }
 
-async function call(env: ConnectorToolEnv, args: Record<string, unknown>): Promise<ToolOutcome> {
+export type InspectedCall =
+  | { readonly ok: false; readonly message: string }
+  | {
+      readonly ok: true;
+      readonly connector: Connector;
+      readonly connection: Connection;
+      readonly address: string;
+      readonly tool: Connection["tools"][number];
+      readonly arguments: Record<string, unknown>;
+    };
+
+export function inspectConnectorCall(db: DatabaseSync, args: Record<string, unknown>): InspectedCall {
   const connectionArg = args["connection"];
   const toolArg = args["tool"];
   const toolArgs = args["arguments"];
   if (typeof connectionArg !== "string" || typeof toolArg !== "string" || !isPlainObject(toolArgs)) {
-    return fail("The arguments are not valid.");
+    return { ok: false, message: "The arguments are not valid." };
   }
-  const resolved = resolveAddress(env.db, connectionArg);
-  if (!resolved.ok) return fail(resolved.message);
+  const resolved = resolveAddress(db, connectionArg);
+  if (!resolved.ok) return { ok: false, message: resolved.message };
   if (!resolved.connector.enabled || resolved.connection.state !== "connected") {
     const state = resolved.connector.enabled ? resolved.connection.state : "disabled";
-    return fail(connectionStateMessage(state));
+    return { ok: false, message: connectionStateMessage(state) };
   }
   const tool = resolved.connection.tools.find((item) => item.name === toolArg);
-  if (tool === undefined) return fail("That connection has no tool with this name.");
-  if (!schemaAccepts(tool.inputSchema, toolArgs)) return fail("The arguments do not match the input schema.");
+  if (tool === undefined) return { ok: false, message: "That connection has no tool with this name." };
+  if (!schemaAccepts(tool.inputSchema, toolArgs)) return { ok: false, message: "The arguments do not match the input schema." };
+  return {
+    ok: true,
+    connector: resolved.connector,
+    connection: resolved.connection,
+    address: resolved.address,
+    tool,
+    arguments: toolArgs,
+  };
+}
+
+async function call(env: ConnectorToolEnv, args: Record<string, unknown>): Promise<ToolOutcome> {
+  const inspected = inspectConnectorCall(env.db, args);
+  if (!inspected.ok) return fail(inspected.message);
   if (env.secrets === undefined || env.mcp === undefined) return fail("The MCP client is not available yet.");
   try {
     const outcome = await callConnection(
       env.db,
       env.secrets,
       env.mcp,
-      resolved.connection.id,
-      toolArg,
-      toolArgs,
+      inspected.connection.id,
+      inspected.tool.name,
+      inspected.arguments,
       new Date().toISOString(),
     );
     if (!outcome.ok) return fail(outcome.message);
-    return wrapped(resolved.address, JSON.stringify({ connection: resolved.address, tool: toolArg, result: outcome.result }));
+    return wrapped(
+      inspected.address,
+      JSON.stringify({ connection: inspected.address, tool: inspected.tool.name, result: outcome.result }),
+    );
   } catch (error) {
     if (error instanceof MethodError) return fail(error.message);
     return fail("The tool failed.");
