@@ -1,0 +1,573 @@
+import { randomUUID } from "node:crypto";
+import {
+  CONNECTOR_AUTHS,
+  TOOL_EFFECTS,
+  type Connector,
+  type ConnectorAuth,
+  type KeyField,
+  type SettingValue,
+  type ToolRule,
+} from "@chaeyn/maru-protocol";
+import { DaemonError, UsageError } from "../daemon/errors.js";
+import { promptPassphrase, readStdin } from "../secrets/passphrase.js";
+import { callMethod } from "./client.js";
+import type { CliResult, RunOptions } from "./run.js";
+
+export type ConnectorArgs =
+  | { readonly action: "ls" }
+  | { readonly action: "propose"; readonly connector: string; readonly label?: string }
+  | {
+      readonly action: "add";
+      readonly id: string;
+      readonly title: string;
+      readonly auth: ConnectorAuth;
+      readonly target:
+        | { readonly transport: "http"; readonly url: string }
+        | { readonly transport: "stdio"; readonly command: string; readonly args: readonly string[]; readonly cwd: string | null };
+      readonly keyFields: readonly KeyField[];
+      readonly guidelines?: string;
+      readonly trustReadOnly?: true;
+    }
+  | {
+      readonly action: "set-connector";
+      readonly id: string;
+      readonly enabled?: boolean;
+      readonly guidelines?: string;
+      readonly trustReadOnly?: boolean;
+      readonly toolRules?: readonly ToolRule[];
+    }
+  | {
+      readonly action: "set-connection";
+      readonly connector: string;
+      readonly label: string;
+      readonly nextLabel?: string;
+      readonly notes?: string;
+      readonly default?: true;
+      readonly settings?: readonly SettingValue[];
+    }
+  | { readonly action: "rm"; readonly id: string }
+  | { readonly action: "signin"; readonly connector: string; readonly label: string; readonly id?: string }
+  | { readonly action: "signout"; readonly connector: string; readonly label: string }
+  | { readonly action: "test"; readonly connector: string; readonly label: string };
+
+export const CONNECTOR_USAGE = `  connector ls                         list connectors
+  connector add <id> --title <title> (--url <url> | --command <cmd> [--arg <a>]... [--cwd <dir>])
+                                       [--auth key|none|oauth|local]
+                                       [--field <id>:<header|env>:<name>:<secret|plain>]
+                                       [--guidelines <text>] [--trust]
+  connector set <id> [--enabled true|false] [--guidelines <text>] [--trust true|false]
+                                       [--tool-rule <name>:<effect>]
+  connector set <connector>/<label> [--label <new>] [--notes <text>] [--default]
+                                       [--setting <field>=<value>]
+  connector rm <id>                    remove a connector
+  connector signin <connector> --label <label> [--id <id>]
+                                       read keys and store a connection
+  connector signout <connector>/<label>
+                                       remove a connection
+  connector test <connector>/<label>   check a connection
+  connector propose <connector> [--label <label>]
+`;
+
+const TEST_TIMEOUT_MS = 30_000;
+const VALUE_MAX = 4096;
+
+export function parseConnectorArgs(argv: readonly string[]): ConnectorArgs {
+  const [action, ...rest] = argv;
+  if (action === "ls") {
+    if (rest.length > 0) throw new UsageError("connector ls takes no arguments");
+    return { action };
+  }
+  if (action === "add") return parseAdd(rest);
+  if (action === "set") return parseSet(rest);
+  if (action === "rm") return { action: "rm", id: oneToken(rest, "usage: maru connector rm <id>") };
+  if (action === "signin") return parseSignin(rest);
+  if (action === "signout") return { action: "signout", ...oneAddress(rest, "usage: maru connector signout <connector>/<label>") };
+  if (action === "test") return { action: "test", ...oneAddress(rest, "usage: maru connector test <connector>/<label>") };
+  if (action === "propose") return parsePropose(rest);
+  throw new UsageError("usage: maru connector ls | add | set | rm | signin | signout | test | propose");
+}
+
+export async function runConnector(args: ConnectorArgs, socketPath: string, options: RunOptions): Promise<CliResult> {
+  if (args.action === "propose") {
+    throw new DaemonError("unavailable", "connect cards are not available yet");
+  }
+  switch (args.action) {
+    case "ls": {
+      const { connectors } = await callMethod(socketPath, "connector.list", {});
+      return { exitCode: 0, stdout: formatConnectors(connectors), stderr: "" };
+    }
+    case "add": {
+      const added = await callMethod(socketPath, "connector.add", {
+        id: args.id,
+        title: args.title,
+        auth: args.auth,
+        target: args.target,
+        ...(args.keyFields.length > 0 ? { keyFields: [...args.keyFields] } : {}),
+        ...(args.guidelines === undefined ? {} : { guidelines: args.guidelines }),
+        ...(args.trustReadOnly === true ? { trustReadOnly: true } : {}),
+      });
+      return { exitCode: 0, stdout: `added ${added.id}\n`, stderr: "" };
+    }
+    case "set-connector": {
+      const updated = await callMethod(socketPath, "connector.update", {
+        id: args.id,
+        key: randomUUID(),
+        ...(args.enabled === undefined ? {} : { enabled: args.enabled }),
+        ...(args.guidelines === undefined ? {} : { guidelines: args.guidelines }),
+        ...(args.trustReadOnly === undefined ? {} : { trustReadOnly: args.trustReadOnly }),
+        ...(args.toolRules === undefined ? {} : { toolRules: [...args.toolRules] }),
+      });
+      return { exitCode: 0, stdout: `updated ${updated.id}\n`, stderr: "" };
+    }
+    case "set-connection": {
+      const current = await findConnection(socketPath, args.connector, args.label);
+      const updated = await callMethod(socketPath, "connection.update", {
+        id: current.id,
+        key: randomUUID(),
+        ...(args.nextLabel === undefined ? {} : { label: args.nextLabel }),
+        ...(args.notes === undefined ? {} : { notes: args.notes }),
+        ...(args.settings === undefined ? {} : { settings: [...args.settings] }),
+        ...(args.default === true ? { default: true } : {}),
+      });
+      return { exitCode: 0, stdout: `updated ${updated.connector}/${updated.label}\n`, stderr: "" };
+    }
+    case "rm":
+      await callMethod(socketPath, "connector.remove", { id: args.id, key: randomUUID() });
+      return { exitCode: 0, stdout: `removed ${args.id}\n`, stderr: "" };
+    case "signin": {
+      const listed = await callMethod(socketPath, "connector.list", {});
+      const connector = listed.connectors.find((item) => item.id === args.connector);
+      if (connector === undefined) throw new DaemonError("not_found", `no connector ${args.connector}`);
+      const fields = await readSecretFields(connector.keyFields, options);
+      const added = await callMethod(socketPath, "connection.add", {
+        id: args.id ?? `${args.connector}-${args.label}`,
+        connector: args.connector,
+        label: args.label,
+        ...(fields.length > 0 ? { fields } : {}),
+      });
+      return { exitCode: 0, stdout: `signed in ${added.connector}/${added.label}\n`, stderr: "" };
+    }
+    case "signout": {
+      const current = await findConnection(socketPath, args.connector, args.label);
+      await callMethod(socketPath, "connection.remove", { id: current.id, key: randomUUID() });
+      return { exitCode: 0, stdout: `signed out ${args.connector}/${args.label}\n`, stderr: "" };
+    }
+    case "test": {
+      const current = await findConnection(socketPath, args.connector, args.label);
+      const result = await callMethod(socketPath, "connection.test", { id: current.id }, TEST_TIMEOUT_MS);
+      if (result.outcome === "failed") return { exitCode: 1, stdout: `failed: ${result.error}\n`, stderr: "" };
+      return { exitCode: 0, stdout: "ok\n", stderr: "" };
+    }
+  }
+}
+
+function parseAdd(argv: readonly string[]): ConnectorArgs {
+  let id: string | undefined;
+  let title: string | undefined;
+  let url: string | undefined;
+  let command: string | undefined;
+  let cwd: string | undefined;
+  let auth: ConnectorAuth | undefined;
+  let guidelines: string | undefined;
+  let trust = false;
+  const args: string[] = [];
+  const keyFields: KeyField[] = [];
+  for (let index = 0; index < argv.length; index += 1) {
+    const token = argv[index];
+    if (token === undefined) break;
+    rejectSecretFlag(token);
+    if (token === "--title" || token.startsWith("--title=")) {
+      const read = readOption(argv, index, "--title");
+      title = read.value;
+      index = read.index;
+      continue;
+    }
+    if (token === "--url" || token.startsWith("--url=")) {
+      const read = readOption(argv, index, "--url");
+      url = read.value;
+      index = read.index;
+      continue;
+    }
+    if (token === "--command" || token.startsWith("--command=")) {
+      const read = readOption(argv, index, "--command");
+      command = read.value;
+      index = read.index;
+      continue;
+    }
+    if (token === "--arg" || token.startsWith("--arg=")) {
+      const read = readArg(argv, index);
+      args.push(read.value);
+      index = read.index;
+      continue;
+    }
+    if (token === "--cwd" || token.startsWith("--cwd=")) {
+      const read = readOption(argv, index, "--cwd");
+      cwd = read.value;
+      index = read.index;
+      continue;
+    }
+    if (token === "--auth" || token.startsWith("--auth=")) {
+      const read = readOption(argv, index, "--auth");
+      auth = parseAuth(read.value);
+      index = read.index;
+      continue;
+    }
+    if (token === "--field" || token.startsWith("--field=")) {
+      const read = readOption(argv, index, "--field");
+      keyFields.push(parseField(read.value));
+      index = read.index;
+      continue;
+    }
+    if (token === "--guidelines" || token.startsWith("--guidelines=")) {
+      const read = readOption(argv, index, "--guidelines");
+      guidelines = read.value;
+      index = read.index;
+      continue;
+    }
+    if (token === "--trust") {
+      trust = true;
+      continue;
+    }
+    if (token.startsWith("-")) throw new UsageError(`unknown option ${token}`);
+    if (id !== undefined) throw new UsageError("usage: maru connector add <id> --title <title>");
+    id = token;
+  }
+  if (id === undefined || title === undefined) throw new UsageError("usage: maru connector add <id> --title <title>");
+  if (url !== undefined && command !== undefined) throw new UsageError("connector add needs --url or --command");
+  const shared = {
+    action: "add" as const,
+    id,
+    title,
+    keyFields,
+    ...(guidelines === undefined ? {} : { guidelines }),
+    ...(trust ? { trustReadOnly: true as const } : {}),
+  };
+  if (url !== undefined) return { ...shared, auth: auth ?? "none", target: { transport: "http", url } };
+  if (command !== undefined) {
+    return { ...shared, auth: auth ?? "local", target: { transport: "stdio", command, args, cwd: cwd ?? null } };
+  }
+  throw new UsageError("connector add needs --url or --command");
+}
+
+function parseSet(argv: readonly string[]): ConnectorArgs {
+  let address: string | undefined;
+  let enabled: boolean | undefined;
+  let guidelines: string | undefined;
+  let trustReadOnly: boolean | undefined;
+  let nextLabel: string | undefined;
+  let notes: string | undefined;
+  let makeDefault = false;
+  const toolRules: ToolRule[] = [];
+  const settings: SettingValue[] = [];
+  for (let index = 0; index < argv.length; index += 1) {
+    const token = argv[index];
+    if (token === undefined) break;
+    rejectSecretFlag(token);
+    if (token === "--enabled" || token.startsWith("--enabled=")) {
+      const read = readOption(argv, index, "--enabled");
+      enabled = parseBool(read.value, "--enabled");
+      index = read.index;
+      continue;
+    }
+    if (token === "--guidelines" || token.startsWith("--guidelines=")) {
+      const read = readOption(argv, index, "--guidelines");
+      guidelines = read.value;
+      index = read.index;
+      continue;
+    }
+    if (token === "--trust" || token.startsWith("--trust=")) {
+      const read = readOption(argv, index, "--trust");
+      trustReadOnly = parseBool(read.value, "--trust");
+      index = read.index;
+      continue;
+    }
+    if (token === "--tool-rule" || token.startsWith("--tool-rule=")) {
+      const read = readOption(argv, index, "--tool-rule");
+      toolRules.push(parseToolRule(read.value));
+      index = read.index;
+      continue;
+    }
+    if (token === "--label" || token.startsWith("--label=")) {
+      const read = readOption(argv, index, "--label");
+      nextLabel = read.value;
+      index = read.index;
+      continue;
+    }
+    if (token === "--notes" || token.startsWith("--notes=")) {
+      const read = readOption(argv, index, "--notes");
+      notes = read.value;
+      index = read.index;
+      continue;
+    }
+    if (token === "--default") {
+      makeDefault = true;
+      continue;
+    }
+    if (token === "--setting" || token.startsWith("--setting=")) {
+      const read = readOption(argv, index, "--setting");
+      settings.push(parseSetting(read.value));
+      index = read.index;
+      continue;
+    }
+    if (token.startsWith("-")) throw new UsageError(`unknown option ${token}`);
+    if (address !== undefined) throw new UsageError("usage: maru connector set <id>");
+    address = token;
+  }
+  if (address === undefined) throw new UsageError("usage: maru connector set <id>");
+  const connection = address.includes("/") ? requireAddress(address, "usage: maru connector set <connector>/<label>") : undefined;
+  if (connection !== undefined) {
+    if (enabled !== undefined || guidelines !== undefined || trustReadOnly !== undefined || toolRules.length > 0) {
+      throw new UsageError("usage: maru connector set <connector>/<label>");
+    }
+    return {
+      action: "set-connection",
+      connector: connection.connector,
+      label: connection.label,
+      ...(nextLabel === undefined ? {} : { nextLabel }),
+      ...(notes === undefined ? {} : { notes }),
+      ...(makeDefault ? { default: true as const } : {}),
+      ...(settings.length > 0 ? { settings } : {}),
+    };
+  }
+  if (nextLabel !== undefined || notes !== undefined || makeDefault || settings.length > 0) {
+    throw new UsageError("usage: maru connector set <id>");
+  }
+  return {
+    action: "set-connector",
+    id: address,
+    ...(enabled === undefined ? {} : { enabled }),
+    ...(guidelines === undefined ? {} : { guidelines }),
+    ...(trustReadOnly === undefined ? {} : { trustReadOnly }),
+    ...(toolRules.length > 0 ? { toolRules } : {}),
+  };
+}
+
+function parseSignin(argv: readonly string[]): ConnectorArgs {
+  let connector: string | undefined;
+  let label: string | undefined;
+  let id: string | undefined;
+  for (let index = 0; index < argv.length; index += 1) {
+    const token = argv[index];
+    if (token === undefined) break;
+    rejectSecretFlag(token);
+    if (token === "--label" || token.startsWith("--label=")) {
+      const read = readOption(argv, index, "--label");
+      label = read.value;
+      index = read.index;
+      continue;
+    }
+    if (token === "--id" || token.startsWith("--id=")) {
+      const read = readOption(argv, index, "--id");
+      id = read.value;
+      index = read.index;
+      continue;
+    }
+    if (token.startsWith("-")) throw new UsageError(`unknown option ${token}`);
+    if (connector !== undefined) throw new UsageError("usage: maru connector signin <connector> --label <label>");
+    connector = token;
+  }
+  if (connector === undefined || label === undefined) {
+    throw new UsageError("usage: maru connector signin <connector> --label <label>");
+  }
+  return { action: "signin", connector, label, ...(id === undefined ? {} : { id }) };
+}
+
+function parsePropose(argv: readonly string[]): ConnectorArgs {
+  let connector: string | undefined;
+  let label: string | undefined;
+  for (let index = 0; index < argv.length; index += 1) {
+    const token = argv[index];
+    if (token === undefined) break;
+    rejectSecretFlag(token);
+    if (token === "--label" || token.startsWith("--label=")) {
+      const read = readOption(argv, index, "--label");
+      label = read.value;
+      index = read.index;
+      continue;
+    }
+    if (token.startsWith("-")) throw new UsageError(`unknown option ${token}`);
+    if (connector !== undefined) throw new UsageError("usage: maru connector propose <connector>");
+    connector = token;
+  }
+  if (connector === undefined) throw new UsageError("usage: maru connector propose <connector>");
+  return { action: "propose", connector, ...(label === undefined ? {} : { label }) };
+}
+
+async function findConnection(socketPath: string, connectorId: string, label: string) {
+  const listed = await callMethod(socketPath, "connector.list", {});
+  const connector = listed.connectors.find((item) => item.id === connectorId);
+  if (connector === undefined) throw new DaemonError("not_found", `no connector ${connectorId}`);
+  const connection = connector.connections.find((item) => item.label === label);
+  if (connection === undefined) throw new DaemonError("not_found", `no connection ${connectorId}/${label}`);
+  return connection;
+}
+
+async function readSecretFields(fields: readonly KeyField[], options: RunOptions): Promise<SettingValue[]> {
+  const secret = fields.filter((field) => field.secret);
+  const only = secret[0];
+  if (secret.length === 0 || only === undefined) return [];
+  if (secret.length === 1) {
+    return [{ field: only.id, value: bounded(await readOne(options, only.id)) }];
+  }
+  const text = options.stdinText !== undefined ? options.stdinText : process.stdin.isTTY ? undefined : await readStdin();
+  if (text === undefined) {
+    const values: SettingValue[] = [];
+    for (const field of secret) values.push({ field: field.id, value: bounded(await promptPassphrase(`${field.id}: `)) });
+    return values;
+  }
+  return parseSecretLines(secret, text);
+}
+
+async function readOne(options: RunOptions, fieldId: string): Promise<string> {
+  if (options.stdinText !== undefined) return oneLine(options.stdinText);
+  if (process.stdin.isTTY) return promptPassphrase(`${fieldId}: `);
+  return oneLine(await readStdin());
+}
+
+function parseSecretLines(fields: readonly KeyField[], text: string): SettingValue[] {
+  const known = new Map(fields.map((field) => [field.id, field]));
+  const values = new Map<string, string>();
+  for (const line of text.split(/\r?\n/)) {
+    if (line.length === 0) continue;
+    const eq = line.indexOf("=");
+    if (eq <= 0) throw new UsageError("expected field=value");
+    const id = line.slice(0, eq);
+    const value = line.slice(eq + 1);
+    if (!known.has(id)) throw new UsageError(`unknown field ${id}`);
+    if (values.has(id)) throw new UsageError(`duplicate field ${id}`);
+    values.set(id, bounded(value));
+  }
+  return fields.map((field) => {
+    const value = values.get(field.id);
+    if (value === undefined) throw new UsageError(`missing field ${field.id}`);
+    return { field: field.id, value };
+  });
+}
+
+function oneLine(text: string): string {
+  let line = text;
+  if (line.endsWith("\n")) line = line.slice(0, -1);
+  if (line.endsWith("\r")) line = line.slice(0, -1);
+  if (line.includes("\n") || line.includes("\r")) throw new UsageError("a field value is one line");
+  return line;
+}
+
+function bounded(value: string): string {
+  if (value.length > VALUE_MAX) throw new UsageError("a field value is at most 4096 characters");
+  return value;
+}
+
+function formatConnectors(connectors: readonly Connector[]): string {
+  if (connectors.length === 0) return "no connectors\n";
+  return connectors
+    .map((connector) => {
+      const state = connector.enabled ? "enabled" : "disabled";
+      const head = `${connector.id}  ${connector.title}  ${connector.auth}  ${connector.target.transport}  ${state}\n`;
+      const lines = connector.connections.map((connection) => {
+        const marker = connector.defaultConnection === connection.id ? "  default" : "";
+        return `  ${connection.label}  ${connection.state}${marker}\n`;
+      });
+      return head + lines.join("");
+    })
+    .join("");
+}
+
+function parseField(value: string): KeyField {
+  const parts = value.split(":");
+  if (parts.length !== 4) throw new UsageError("a field is id:header|env:name:secret|plain");
+  const [id, where, name, kind] = parts;
+  if (id === undefined || where === undefined || name === undefined || kind === undefined) {
+    throw new UsageError("a field is id:header|env:name:secret|plain");
+  }
+  if (where !== "header" && where !== "env") throw new UsageError("a field place is header or env");
+  if (kind !== "secret" && kind !== "plain") throw new UsageError("a field is secret or plain");
+  return { id, label: id, where, name, secret: kind === "secret" };
+}
+
+function parseToolRule(value: string): ToolRule {
+  const parts = value.split(":");
+  if (parts.length !== 2) throw new UsageError("a tool rule is name:effect");
+  const [name, effect] = parts;
+  const known = TOOL_EFFECTS.find((item) => item === effect);
+  if (name === undefined || name.length === 0 || known === undefined) throw new UsageError("a tool rule is name:effect");
+  return { name, effect: known };
+}
+
+function parseSetting(value: string): SettingValue {
+  const eq = value.indexOf("=");
+  if (eq <= 0) throw new UsageError("a setting is field=value");
+  return { field: value.slice(0, eq), value: bounded(value.slice(eq + 1)) };
+}
+
+function parseAuth(value: string): ConnectorAuth {
+  const known = CONNECTOR_AUTHS.find((item) => item === value);
+  if (known === undefined) throw new UsageError(`unknown auth ${value}`);
+  return known;
+}
+
+function parseBool(value: string, flag: string): boolean {
+  if (value === "true") return true;
+  if (value === "false") return false;
+  throw new UsageError(`${flag} expects true or false`);
+}
+
+function rejectSecretFlag(token: string): void {
+  if (
+    token === "--key" ||
+    token.startsWith("--key=") ||
+    token === "--token" ||
+    token.startsWith("--token=") ||
+    token === "--secret" ||
+    token.startsWith("--secret=")
+  ) {
+    throw new UsageError("a secret is read from the terminal, not from an argument");
+  }
+}
+
+function oneToken(argv: readonly string[], usage: string): string {
+  const [token, ...extra] = argv;
+  if (token === undefined || token.startsWith("-") || extra.length > 0) throw new UsageError(usage);
+  return token;
+}
+
+function oneAddress(argv: readonly string[], usage: string): { readonly connector: string; readonly label: string } {
+  return requireAddress(oneToken(argv, usage), usage);
+}
+
+function requireAddress(value: string, usage: string): { readonly connector: string; readonly label: string } {
+  const parts = value.split("/");
+  if (parts.length !== 2) throw new UsageError(usage);
+  const [connector, label] = parts;
+  if (connector === undefined || label === undefined || connector.length === 0 || label.length === 0) {
+    throw new UsageError(usage);
+  }
+  return { connector, label };
+}
+
+function readOption(argv: readonly string[], index: number, flag: string): { readonly value: string; readonly index: number } {
+  const token = argv[index];
+  if (token === undefined) throw new UsageError(`missing value for ${flag}`);
+  const prefix = `${flag}=`;
+  if (token.startsWith(prefix)) {
+    const value = token.slice(prefix.length);
+    if (value.length === 0) throw new UsageError(`missing value for ${flag}`);
+    return { value, index };
+  }
+  const next = argv[index + 1];
+  if (next === undefined || next.startsWith("-")) throw new UsageError(`missing value for ${flag}`);
+  return { value: next, index: index + 1 };
+}
+
+function readArg(argv: readonly string[], index: number): { readonly value: string; readonly index: number } {
+  const token = argv[index];
+  if (token === undefined) throw new UsageError("missing value for --arg");
+  const prefix = "--arg=";
+  if (token.startsWith(prefix)) {
+    const value = token.slice(prefix.length);
+    if (value.length === 0) throw new UsageError("missing value for --arg");
+    return { value, index };
+  }
+  const next = argv[index + 1];
+  if (next === undefined) throw new UsageError("missing value for --arg");
+  return { value: next, index: index + 1 };
+}
