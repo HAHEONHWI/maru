@@ -895,11 +895,7 @@ function endTurn(host: LoopHost, turnId: string, options: EndOptions, claim = tr
   if (claim) claimNext(host, ended.conversationId);
   const answer = options.answer?.text ?? "";
   if (botTurnEnded === null || options.state !== "done" || ended.trigger !== "bot" || answer.trim().length === 0) return;
-  try {
-    botTurnEnded(host, turnId, answer);
-  } catch {
-    return;
-  }
+  botTurnEnded(host, turnId, answer);
 }
 
 export function hushRoutineTurn(host: LoopHost, turnId: string): void {

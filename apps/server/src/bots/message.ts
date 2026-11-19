@@ -140,19 +140,17 @@ function botMessageFrom(db: DatabaseSync, turnId: string): string | null {
   const rows = db.prepare("SELECT data FROM messages WHERE turn_id = ? AND kind = 'event'").all(turnId);
   for (const row of rows) {
     const data = recordOf(text(row, "data"));
-    if (data === null || data["type"] !== "bot-message") continue;
+    if (data["type"] !== "bot-message") continue;
     const from = data["from"];
     if (typeof from === "string" && from.length > 0) return from;
   }
   return null;
 }
 
-function recordOf(value: string): Record<string, unknown> | null {
-  try {
-    const parsed = JSON.parse(value) as unknown;
-    if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) return null;
-    return parsed as Record<string, unknown>;
-  } catch {
-    return null;
+function recordOf(value: string): Record<string, unknown> {
+  const parsed: unknown = JSON.parse(value);
+  if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
+    throw new Error("stored bot message data is not an object");
   }
+  return parsed as Record<string, unknown>;
 }
