@@ -134,10 +134,27 @@ export function deleteBot(db: DatabaseSync, id: string, now: string, key?: strin
   withTransaction(db, () => {
     const existing = db.prepare("SELECT id FROM bots WHERE id = ? AND archived_at IS NULL").get(id);
     if (existing === undefined) throw new MethodError("not_found", `no bot ${id}`);
-    const conversations = db
+    const owned = db
       .prepare("SELECT id FROM conversations WHERE bot_id = ?")
       .all(id)
       .map((row) => text(row, "id"));
+    db.prepare("UPDATE messages SET author_bot_id = NULL WHERE author_bot_id = ?").run(id);
+    db.prepare("DELETE FROM team_members WHERE bot_id = ?").run(id);
+    const depleted = db
+      .prepare(
+        `SELECT conversations.id AS id
+         FROM conversations
+         LEFT JOIN team_members ON team_members.conversation_id = conversations.id
+         WHERE conversations.kind = 'team' AND conversations.bot_id != ?
+         GROUP BY conversations.id
+         HAVING count(team_members.bot_id) < 2`,
+      )
+      .all(id)
+      .map((row) => text(row, "id"));
+    const conversations = [...owned];
+    for (const conversationId of depleted) {
+      if (!conversations.includes(conversationId)) conversations.push(conversationId);
+    }
     if (conversations.length > 0) {
       const marks = conversations.map(() => "?").join(", ");
       db.prepare(`UPDATE messages SET replaced_by = NULL WHERE conversation_id IN (${marks})`).run(...conversations);
@@ -148,18 +165,14 @@ export function deleteBot(db: DatabaseSync, id: string, now: string, key?: strin
         ...conversations,
       );
       db.prepare(`DELETE FROM messages WHERE conversation_id IN (${marks})`).run(...conversations);
-    }
-    db.prepare("UPDATE messages SET author_bot_id = NULL WHERE author_bot_id = ?").run(id);
-    db.prepare("DELETE FROM team_members WHERE bot_id = ?").run(id);
-    if (conversations.length > 0) {
-      const marks = conversations.map(() => "?").join(", ");
       db.prepare(`DELETE FROM turns WHERE conversation_id IN (${marks})`).run(...conversations);
       db.prepare(`DELETE FROM approvals WHERE conversation_id IN (${marks}) OR bot_id = ?`).run(...conversations, id);
       db.prepare(`UPDATE media SET conversation_id = NULL WHERE conversation_id IN (${marks})`).run(...conversations);
       db.prepare(`DELETE FROM team_members WHERE conversation_id IN (${marks})`).run(...conversations);
-      db.prepare("DELETE FROM conversations WHERE bot_id = ?").run(id);
+      db.prepare(`DELETE FROM conversations WHERE id IN (${marks})`).run(...conversations);
     }
     db.prepare("DELETE FROM approvals WHERE bot_id = ?").run(id);
+    db.prepare("DELETE FROM routines WHERE bot_id = ?").run(id);
     db.prepare("UPDATE bots SET archived_at = ? WHERE id = ?").run(now, id);
     appendEvent(db, { type: "bot", ref: id, createdAt: now });
   });
@@ -191,7 +204,7 @@ export function updateBot(db: DatabaseSync, params: Params<"bot.update">, now: s
     const next: Bot = {
       ...current,
       name: params.name ?? current.name,
-      appearance: params.appearance ?? current.appearance,
+      appearance: params.appearance === undefined ? current.appearance : { ...current.appearance, ...params.appearance },
       chain: nextChain,
       effort: params.effort === undefined ? current.effort : params.effort,
       permission: params.permission === undefined ? current.permission : params.permission,

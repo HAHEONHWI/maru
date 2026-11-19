@@ -123,10 +123,10 @@ describe("maru serve", () => {
     await expect(startDaemon({ dataDir, home, platform: "linux", stderr: quiet })).rejects.toThrow(/unknown field/);
   });
 
-  it("refuses --join and the OpenClaw directory", async () => {
+  it("refuses a --join that is not a URL, and the OpenClaw directory", async () => {
     const { home, dataDir } = tempHome();
     await expect(startDaemon({ dataDir, join: "primary.example", home, platform: "linux", stderr: quiet })).rejects.toThrow(
-      /not available yet/,
+      /primary's URL/,
     );
     await expect(stat(dataDir)).rejects.toThrow();
     await expect(

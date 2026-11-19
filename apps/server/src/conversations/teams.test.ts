@@ -188,6 +188,14 @@ describe("teams", () => {
     expect(turnIds(await read(world.a, scoutLeadMain))).toEqual(beforeMail.scoutLead);
     expect(conversationOf(await listed(world.a), teamId).bot).toBe("lead");
     forbid(captured);
+
+    const scoutBeforeResend = turnIds(await read(world.a, scoutMain));
+    const again = ok<"conversation.send">(
+      await world.a.call("conversation.send", { conversation: teamId, id: "msg-hello", text: "Scout, hello" }),
+    );
+    expect(again).toEqual(hello.sent);
+    expect(turnIds(await read(world.a, scoutMain))).toEqual(scoutBeforeResend);
+    expect(turnIds(await read(world.a, teamId))).toEqual(teamMail.turns.map((turn) => turn.id));
   });
 
   it("adds, changes, and removes a team from the command line", async () => {
@@ -222,6 +230,37 @@ describe("teams", () => {
     expect(removed).toEqual({ exitCode: 0, stdout: "removed team-cli\n", stderr: "" });
     const after = await callMethod(world.daemon.socketPath, "bot.list", {});
     expect(after.conversations.some((item) => item.id === "team-cli")).toBe(false);
+  });
+
+  it("removes a team that would keep fewer than two bots", async () => {
+    const world = await boot([]);
+    ok<"team.create">(
+      await world.a.call("team.create", {
+        id: "pair",
+        title: "Pair",
+        coordinator: "lead",
+        members: ["lead", "scout"],
+      }),
+    );
+    ok<"team.create">(
+      await world.a.call("team.create", {
+        id: "trio",
+        title: "Trio",
+        coordinator: "lead",
+        members: ["lead", "scout", "ada"],
+      }),
+    );
+    const frame = await world.a.call("bot.delete", { id: "scout", key: "drop-scout" });
+    if (!frame.ok) throw new Error(`${frame.error.code} ${frame.error.message}`);
+    const list = await listed(world.a);
+    expect(list.bots.some((bot) => bot.id === "scout")).toBe(false);
+    expect(list.conversations.some((item) => item.id === "pair")).toBe(false);
+    expect(mainId(list, "lead")).toBeTruthy();
+    const trio = conversationOf(list, "trio");
+    expect(trio.members).toEqual([
+      { bot: "lead", role: "leader" },
+      { bot: "ada", role: "member" },
+    ]);
   });
 });
 

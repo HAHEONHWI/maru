@@ -1,6 +1,6 @@
 /**
  * Phase 0 and 1 tables from spec 0027 §3.2.
- * Workers, routines, groups, pins, and agents land with their phases.
+ * Workers, groups, pins, and agents land with their phases; routines are migration 11.
  * Connectors replace mcp_servers (spec 0028).
  */
 
@@ -57,13 +57,7 @@ export const PHASE_0_1_TABLES = [
 ] as const;
 
 /** §3.2 tables created by a later phase, not by migration 1. */
-export const DEFERRED_TABLES = [
-  "agents",
-  "pins",
-  "routine_runs",
-  "routines",
-  "workers",
-] as const;
+export const DEFERRED_TABLES = ["agents", "pins", "workers"] as const;
 
 export interface Migration {
   readonly version: number;
@@ -372,6 +366,11 @@ const APPROVAL_BINDING_SQL = `
 ALTER TABLE approvals ADD COLUMN binding TEXT;
 `;
 
+const APPROVAL_DRAFT_SQL = `
+ALTER TABLE approvals ADD COLUMN kind TEXT NOT NULL DEFAULT 'ask' CHECK (kind IN ('ask', 'draft'));
+ALTER TABLE approvals ADD COLUMN preview TEXT CHECK (preview IS NULL OR json_valid(preview));
+`;
+
 const ENTRY_SKIPS_SQL = `
 CREATE TABLE entry_skips (
   account_id TEXT NOT NULL REFERENCES accounts (id) ON DELETE CASCADE,
@@ -476,6 +475,33 @@ CREATE TABLE team_members (
 CREATE UNIQUE INDEX team_members_one_leader ON team_members (conversation_id) WHERE role = 'leader';
 `;
 
+const ROUTINES_SQL = `
+CREATE TABLE routines (
+  id TEXT PRIMARY KEY,
+  bot_id TEXT NOT NULL REFERENCES bots (id),
+  name TEXT NOT NULL,
+  prompt TEXT NOT NULL,
+  schedule TEXT NOT NULL CHECK (json_valid(schedule)),
+  enabled INTEGER NOT NULL CHECK (enabled IN (0, 1)),
+  last_run_at TEXT,
+  next_run_at TEXT,
+  created_at TEXT NOT NULL
+);
+CREATE INDEX routines_bot ON routines (bot_id);
+CREATE INDEX routines_next ON routines (enabled, next_run_at);
+
+CREATE TABLE routine_runs (
+  id TEXT PRIMARY KEY,
+  routine_id TEXT NOT NULL REFERENCES routines (id) ON DELETE CASCADE,
+  status TEXT NOT NULL CHECK (status IN ('running', 'done', 'error', 'quiet', 'skipped')),
+  card_message_id TEXT,
+  started_at TEXT NOT NULL,
+  ended_at TEXT
+);
+CREATE INDEX routine_runs_routine ON routine_runs (routine_id, started_at);
+`;
+
+
 export const MIGRATIONS: readonly Migration[] = [
   {
     version: 1,
@@ -525,6 +551,16 @@ export const MIGRATIONS: readonly Migration[] = [
   },
   {
     version: 10,
+    name: "approval_draft",
+    sql: APPROVAL_DRAFT_SQL,
+  },
+  {
+    version: 11,
+    name: "routines",
+    sql: ROUTINES_SQL,
+  },
+  {
+    version: 12,
     name: "team_members",
     sql: TEAM_MEMBERS_SQL,
     foreignKeys: "off",

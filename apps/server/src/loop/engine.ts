@@ -195,24 +195,23 @@ const KEY_LIMIT = 256;
  */
 export function sendConversation(host: LoopHost, params: Params<"conversation.send">): Result<"conversation.send"> {
   const created = withTransaction(host.db, () => {
+    const conversation = requireConversation(host.db, params.conversation);
+    const destinations = sendDestinations(host.db, params.conversation, conversation.kind, params.text);
     const existing = host.db.prepare("SELECT conversation_id, turn_id FROM messages WHERE id = ?").get(params.id);
     if (existing !== undefined) {
-      if (text(existing, "conversation_id") !== params.conversation) {
+      const first = destinations[0];
+      if (first === undefined || text(existing, "conversation_id") !== first) {
         throw new MethodError("conflict", "that message id belongs to another conversation");
       }
       const turnId = textOrNull(existing, "turn_id");
       if (turnId === null) throw new MethodError("conflict", "this message has no turn");
       return { messageId: params.id, turnId, launches: [] as string[], interrupted: [] as string[] };
     }
-    const conversation = requireConversation(host.db, params.conversation);
-    if (conversation.kind !== "team") return storeUserSend(host, params, params.conversation, params.id);
-    const named = namedMembers(params.text, teamRoster(host.db, params.conversation));
-    if (named.length === 0) return storeUserSend(host, params, params.conversation, params.id);
     const interrupted: string[] = [];
     const launches: string[] = [];
     let first: { messageId: string; turnId: string } | undefined;
-    for (const [index, botId] of named.entries()) {
-      const stored = storeUserSend(host, params, mainConversation(host.db, botId), index === 0 ? params.id : randomUUID());
+    for (const [index, conversationId] of destinations.entries()) {
+      const stored = storeUserSend(host, params, conversationId, index === 0 ? params.id : randomUUID());
       interrupted.push(...stored.interrupted);
       launches.push(...stored.launches);
       if (first === undefined) first = { messageId: stored.messageId, turnId: stored.turnId };
@@ -254,6 +253,13 @@ function storeUserSend(
   appendEvent(host.db, { type: "message", ref: messageId, createdAt: nowIso(host) });
   appendEvent(host.db, { type: "turn", ref: turnId, createdAt: nowIso(host) });
   return { messageId, turnId, launches: queued ? [] : [turnId], interrupted };
+}
+
+function sendDestinations(db: DatabaseSync, conversationId: string, kind: string, body: string): string[] {
+  if (kind !== "team") return [conversationId];
+  const named = namedMembers(body, teamRoster(db, conversationId));
+  if (named.length === 0) return [conversationId];
+  return named.map((botId) => mainConversation(db, botId));
 }
 
 function mainConversation(db: DatabaseSync, botId: string): string {

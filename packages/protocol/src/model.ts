@@ -9,6 +9,7 @@ import {
   string,
   tagged,
   type Infer,
+  type Schema,
 } from "./schema.js";
 
 export const id = string({
@@ -188,7 +189,7 @@ export const turn = object({
 });
 export type Turn = Infer<typeof turn>;
 
-export const approval = object({
+const approvalFields = {
   id,
   bot: id,
   conversation: nullable(id),
@@ -199,6 +200,35 @@ export const approval = object({
   state: oneOf(["pending", "allowed", "denied", "expired"]),
   decidedBy: nullable(id),
   decidedAt: nullable(timestamp),
+};
+
+const previewText = string({ max: 4000 });
+
+const draftAddress = string({
+  min: 3,
+  max: 65,
+  pattern: /^[a-z0-9-]{1,32}\/[a-z0-9-]{1,32}$/,
+  message: "must be a connector address",
+});
+
+export const draftPreview = tagged("form", {
+  mapped: object({
+    address: draftAddress,
+    to: nullable(previewText),
+    subject: nullable(previewText),
+    body: nullable(previewText),
+    attachments: array(previewText, { max: 20 }),
+  }),
+  table: object({
+    address: draftAddress,
+    rows: array(object({ name: string({ min: 1, max: 128 }), value: previewText }), { max: 64 }),
+  }),
+});
+export type DraftPreview = Infer<typeof draftPreview>;
+
+export const approval = tagged("kind", {
+  ask: object(approvalFields),
+  draft: object({ ...approvalFields, preview: draftPreview }),
 });
 export type Approval = Infer<typeof approval>;
 
@@ -338,7 +368,10 @@ export type KeyField = Infer<typeof keyField>;
 
 export const toolRule = object(
   { name: toolName, effect: toolEffect },
-  { hidden: boolean, draft: object({ to: toolName, body: toolName }) },
+  {
+    hidden: boolean,
+    draft: object({ to: toolName, body: toolName }, { subject: toolName, attachments: toolName }),
+  },
 );
 export type ToolRule = Infer<typeof toolRule>;
 
@@ -450,3 +483,76 @@ export const catalogPlugin = object({
   installed: boolean,
 });
 export type CatalogPlugin = Infer<typeof catalogPlugin>;
+
+const clockTime = object({
+  hour: integer({ min: 0, max: 23 }),
+  minute: integer({ min: 0, max: 59 }),
+});
+
+function uniqueValues<T>(
+  items: Schema<readonly T[]>,
+  key: (value: T) => number,
+  message: string,
+): Schema<readonly T[]> {
+  return {
+    check: (value, path, issues) => {
+      if (!items.check(value, path, issues)) return false;
+      const seen = new Set<number>();
+      for (const entry of value as readonly T[]) {
+        const stamp = key(entry);
+        if (seen.has(stamp)) {
+          issues.push({ path, message });
+          return false;
+        }
+        seen.add(stamp);
+      }
+      return true;
+    },
+  };
+}
+
+const weekdays = uniqueValues(
+  array(integer({ min: 0, max: 6 }), { min: 1, max: 7 }),
+  (day) => day,
+  "must list each day once",
+);
+
+const clockTimes = uniqueValues(
+  array(clockTime, { min: 1, max: 24 }),
+  (time) => time.hour * 60 + time.minute,
+  "must list each time once",
+);
+
+const timeZoneName = string({ min: 1, max: 64 });
+
+const timeZone: Schema<string> = {
+  check: (value, path, issues) => {
+    if (!timeZoneName.check(value, path, issues)) return false;
+    try {
+      Intl.DateTimeFormat("en-US", { timeZone: value as string });
+      return true;
+    } catch {
+      issues.push({ path, message: "must be an IANA time zone" });
+      return false;
+    }
+  },
+};
+
+export const schedule = tagged("kind", {
+  weekly: object({ days: weekdays, times: clockTimes, tz: timeZone }),
+  every: object({ minutes: integer({ min: 1, max: 10080 }) }),
+  once: object({ at: timestamp }),
+});
+export type Schedule = Infer<typeof schedule>;
+
+export const routine = object({
+  id,
+  bot: id,
+  name: label,
+  prompt: text,
+  schedule,
+  enabled: boolean,
+  lastRunAt: nullable(timestamp),
+  nextRunAt: nullable(timestamp),
+});
+export type Routine = Infer<typeof routine>;

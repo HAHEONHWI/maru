@@ -18,6 +18,7 @@ export interface InstallServiceOptions {
   readonly scriptPath: string;
   /** `XDG_CONFIG_HOME` selects the systemd user directory. */
   readonly env?: NodeJS.ProcessEnv;
+  readonly join?: string;
   readonly uid?: number;
   /** Defaults to a real process. Tests pass a fake and never install on this machine. */
   readonly run?: CommandRunner;
@@ -65,6 +66,22 @@ async function installSystemd(
   await mkdir(unitDir, { recursive: true, mode: DIRECTORY_MODE });
   await chmod(unitDir, DIRECTORY_MODE);
 
+  const primary = options.join;
+  if (primary !== undefined) {
+    await writeFile(unitPath, systemdUnit({ ...options, join: primary }), { mode: 0o644 });
+    await chmod(unitPath, 0o644);
+    await enableSystemd(run);
+    return {
+      unitPath,
+      summary: [
+        `user service: ${unitPath}`,
+        `node: ${options.execPath}`,
+        `joined: ${primary}`,
+        "sealing key: none, a joined device stores no secrets",
+        `enable: systemctl --user enable --now ${SYSTEMD_UNIT}`,
+      ].join("\n"),
+    };
+  }
   const existing = await credentialState(credentialPath);
   if (existing === "empty") {
     throw new DaemonError(
@@ -83,14 +100,7 @@ async function installSystemd(
   await writeFile(unitPath, text, { mode: 0o644 });
   await chmod(unitPath, 0o644);
 
-  const reload = await run("systemctl", ["--user", "daemon-reload"]);
-  if (reload.status !== 0) {
-    throw new DaemonError("refused", failed("systemctl --user daemon-reload", reload.stderr));
-  }
-  const enable = await run("systemctl", ["--user", "enable", "--now", SYSTEMD_UNIT]);
-  if (enable.status !== 0) {
-    throw new DaemonError("refused", failed(`systemctl --user enable --now ${SYSTEMD_UNIT}`, enable.stderr));
-  }
+  await enableSystemd(run);
   return {
     unitPath,
     summary: [
@@ -100,6 +110,17 @@ async function installSystemd(
       `enable: systemctl --user enable --now ${SYSTEMD_UNIT}`,
     ].join("\n"),
   };
+}
+
+async function enableSystemd(run: CommandRunner): Promise<void> {
+  const reload = await run("systemctl", ["--user", "daemon-reload"]);
+  if (reload.status !== 0) {
+    throw new DaemonError("refused", failed("systemctl --user daemon-reload", reload.stderr));
+  }
+  const enable = await run("systemctl", ["--user", "enable", "--now", SYSTEMD_UNIT]);
+  if (enable.status !== 0) {
+    throw new DaemonError("refused", failed(`systemctl --user enable --now ${SYSTEMD_UNIT}`, enable.stderr));
+  }
 }
 
 async function installLaunchd(
@@ -129,7 +150,7 @@ async function installLaunchd(
     summary: [
       `user agent: ${unitPath}`,
       `node: ${options.execPath}`,
-      `sealing key: Keychain item ${CREDENTIAL_NAME}`,
+      options.join === undefined ? `sealing key: Keychain item ${CREDENTIAL_NAME}` : "sealing key: none, a joined device stores no secrets",
       `enable: launchctl bootstrap ${domain} ${unitPath}`,
     ].join("\n"),
   };
@@ -162,8 +183,13 @@ function systemdUnit(options: {
   readonly execPath: string;
   readonly scriptPath: string;
   readonly dataDir: string;
-  readonly credentialPath: string;
+  readonly credentialPath?: string;
+  readonly join?: string;
 }): string {
+  const serve = options.join === undefined ? "serve" : `serve --join ${systemdWord(options.join)}`;
+  const credential = options.credentialPath === undefined
+    ? []
+    : [`LoadCredentialEncrypted=${systemdWord(`${CREDENTIAL_NAME}:${options.credentialPath}`)}`];
   return [
     "[Unit]",
     "Description=Maru Server",
@@ -171,11 +197,11 @@ function systemdUnit(options: {
     "",
     "[Service]",
     "Type=simple",
-    `ExecStart=${systemdWord(options.execPath)} ${systemdWord(options.scriptPath)} serve`,
+    `ExecStart=${systemdWord(options.execPath)} ${systemdWord(options.scriptPath)} ${serve}`,
     `Environment=${systemdWord(`MARU_HOME=${options.dataDir}`)}`,
     "Restart=on-failure",
     "RestartSec=2",
-    `LoadCredentialEncrypted=${systemdWord(`${CREDENTIAL_NAME}:${options.credentialPath}`)}`,
+    ...credential,
     "NoNewPrivileges=yes",
     "",
     "[Install]",
@@ -197,6 +223,7 @@ function launchdPlist(options: InstallServiceOptions): string {
     `<string>${xml(options.execPath)}</string>`,
     `<string>${xml(options.scriptPath)}</string>`,
     `<string>serve</string>`,
+    ...(options.join === undefined ? [] : [`<string>--join</string>`, `<string>${xml(options.join)}</string>`]),
     `</array>`,
     `<key>EnvironmentVariables</key>`,
     `<dict>`,
