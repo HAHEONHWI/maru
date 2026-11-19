@@ -20,7 +20,7 @@ Skills are listed by name in the request. Read one with the read tool as `skill:
 - `maru bot add` adds a bot.
 - `maru bot set` changes a bot's name, appearance, fallback chain, effort, permission mode, or device.
 - `maru bot rm` removes a bot.
-- `maru bot message <bot> <text>` messages another bot.
+- `maru bot message <bot> <text>` messages another bot. The answer comes back on its own, and one conversation holds at most 5 exchanges.
 
 ## Workers
 
@@ -44,7 +44,7 @@ Skills are listed by name in the request. Read one with the read tool as `skill:
 ## Settings, import, and backup
 
 - `maru settings get` and `maru settings set` read and change account defaults.
-- `maru import openclaw [--from <dir>] [--dry-run]` imports from another layout.
+- `maru import openclaw [--from <dir>] [--dry-run]` imports from another layout. The state directory is `OPENCLAW_STATE_DIR`, or `~/.openclaw`. `--from` overrides both.
 - `maru backup <file>` writes a backup.
 
 ## Approval

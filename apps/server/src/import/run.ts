@@ -18,10 +18,12 @@ import {
   sourceKey,
   type ImportAccount,
   type ImportPlan,
+  type KnownConnector,
   type PlannedBot,
   type PlannedFile,
   type Skipped,
 } from "./model.js";
+import { applyImportedConnectors, connectorsPending, knownConnectorFromRow } from "./mcp.js";
 import { readOpenClawState } from "./read.js";
 
 export interface RunImportInput {
@@ -36,6 +38,8 @@ interface Snapshot {
   readonly accounts: readonly ImportAccount[];
   readonly sources: ReadonlySet<string>;
   readonly folder: string | undefined;
+  readonly connectors: readonly KnownConnector[];
+  readonly accountIds: ReadonlySet<string>;
 }
 
 type FileAction = "write" | "record" | "done" | "leave";
@@ -56,7 +60,11 @@ export async function runImport(input: RunImportInput): Promise<string> {
   const dbPath = join(dataDir, DATABASE_FILENAME);
   const snapshot = readSnapshot(dbPath);
   const folder = snapshot.folder ?? importFolderName(input.now);
-  const plan = readOpenClawState(stateDir, snapshot.accounts, folder);
+  const plan = readOpenClawState(stateDir, snapshot.accounts, folder, {
+    connectors: snapshot.connectors,
+    sources: snapshot.sources,
+    accountIds: snapshot.accountIds,
+  });
   const decisions = plan.files.map((file) => decideFile(dataDir, file, plan.bots, snapshot.sources));
   const finished = finishPlan(plan, decisions);
   const report = renderReport(finished);
@@ -71,6 +79,7 @@ export async function runImport(input: RunImportInput): Promise<string> {
   try {
     migrate(db);
     applyBots(db, plan.bots, input.now);
+    applyImportedConnectors(db, dataDir, finished.connectors, input.now);
     for (const bot of plan.bots) await provisionBotFolder(dataDir, bot.id, bot.name);
     for (const decision of decisions) {
       if (decision.action !== "write") continue;
@@ -97,13 +106,17 @@ function assertStateDirectory(stateDir: string): void {
 }
 
 function readSnapshot(dbPath: string): Snapshot {
-  if (!existsSync(dbPath)) return { accounts: [], sources: new Set<string>(), folder: undefined };
+  if (!existsSync(dbPath)) {
+    return { accounts: [], sources: new Set<string>(), folder: undefined, connectors: [], accountIds: new Set<string>() };
+  }
   const db = openImmutable(dbPath);
   try {
     return {
       accounts: loadAccounts(db),
       sources: loadSources(db),
       folder: loadFolder(db),
+      connectors: loadConnectors(db),
+      accountIds: loadAccountIds(db),
     };
   } finally {
     db.close();
@@ -135,6 +148,32 @@ function loadAccounts(db: DatabaseSync): ImportAccount[] {
       const id = text(row, "id");
       return { id, provider: text(row, "provider"), models: [...(models.get(id) ?? [])] };
     });
+}
+
+function loadConnectors(db: DatabaseSync): KnownConnector[] {
+  if (!tableExists(db, "connectors")) return [];
+  const labels = new Map<string, string[]>();
+  if (tableExists(db, "connections")) {
+    for (const row of db.prepare("SELECT connector_id, label FROM connections ORDER BY label").all()) {
+      const connectorId = text(row, "connector_id");
+      const list = labels.get(connectorId);
+      if (list === undefined) labels.set(connectorId, [text(row, "label")]);
+      else list.push(text(row, "label"));
+    }
+  }
+  const found: KnownConnector[] = [];
+  for (const row of db.prepare("SELECT id, plugin_id, transport, url, command, args, cwd FROM connectors ORDER BY id").all()) {
+    const known = knownConnectorFromRow(row, labels.get(text(row, "id")) ?? []);
+    if (known !== null) found.push(known);
+  }
+  return found;
+}
+
+function loadAccountIds(db: DatabaseSync): Set<string> {
+  const ids = new Set<string>();
+  if (!tableExists(db, "accounts")) return ids;
+  for (const row of db.prepare("SELECT id FROM accounts").all()) ids.add(text(row, "id"));
+  return ids;
 }
 
 function loadSources(db: DatabaseSync): Set<string> {
@@ -228,6 +267,7 @@ function needsWrite(
     if (decision.action === "write" || decision.action === "record") return true;
   }
   if (!sources.has(sourceKey("file", REPORT_SOURCE_ID))) return true;
+  if (connectorsPending(plan.connectors, sources)) return true;
   const existing = readRegular(dataPath(dataDir, `${folder}/report.md`));
   if (!Buffer.isBuffer(existing)) return true;
   return !existing.equals(Buffer.from(report, "utf8"));

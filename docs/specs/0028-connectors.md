@@ -339,6 +339,8 @@ C6 and task 1.9a (ChatGPT sign-in) share one sign-in module: the loopback listen
 | `auth: oauth` and the stored OAuth tokens and client registrations | **Not imported** | A connection in `needs_auth`. The report lists every sign-in to do again |
 | Servers declared by OpenClaw plugins | Report only | |
 
+The reader uses `OPENCLAW_STATE_DIR`, or `~/.openclaw` when that is unset or empty. `--from` overrides both. It does not open `state/openclaw.sqlite` or `mcp-oauth/`. `transport: sse` is imported disabled. A command is imported disabled until confirmed. `toolFilter.include` is reported as an allow-list and does not hide tools that are not named. `clientCert` and `clientKey` are stored as env key-field names, because a key field's `where` is `header` or `env`.
+
 **Tasks.** Sized like the 0027 plan: one agent run of a few hours and one pull request each. The plan's rules apply (synthetic fixtures, `npm run check`, real services only when opted in by an environment variable). As in the plan, a task that needs both sides is split: `s` is the server part, finished and tested with no desktop change, and `d` is the desktop part, which depends on it. C7 is desktop only. Every other task is server only.
 
 | ID | Title | Scope | Files / areas | Acceptance check | Depends on | macOS |

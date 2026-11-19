@@ -2,6 +2,7 @@ import type { DatabaseSync } from "node:sqlite";
 import type { MethodName, Params, RequestFrame, ResponseFrame, Result } from "@chaeyn/maru-protocol";
 import { addAccount, listAccounts, removeAccount, testAccount } from "../accounts/accounts.js";
 import { createBot, deleteBot, deletedWithKey, listBots, readBot, updateBot, updateConversationSettings } from "../bots/bots.js";
+import { deliverBotMessage } from "../bots/message.js";
 import { createRoutine, deleteRoutine, listRoutinesFor, updateRoutine } from "../routines/routines.js";
 import { runRoutine } from "../routines/scheduler.js";
 import {
@@ -55,6 +56,7 @@ import { catalogPlugins, installPlugin, removePlugin } from "../plugins/install.
 import { readSettings, updateSettings } from "../settings/settings.js";
 import { listSkills } from "../skills/skills.js";
 import type { SecretStore } from "../secrets/store.js";
+import { newestSeq, withTransaction } from "../db/database.js";
 import { MethodError } from "./errors.js";
 import type { Hub } from "./hub.js";
 
@@ -93,8 +95,12 @@ type Handler<M extends MethodName> = (
   params: Params<M>,
 ) => Result<M> | Promise<Result<M>>;
 
+function atSeq<T extends object>(db: DatabaseSync, read: () => T): T & { eventSeq: number } {
+  return withTransaction(db, () => ({ ...read(), eventSeq: newestSeq(db) }));
+}
+
 const HANDLERS: { readonly [M in MethodName]?: Handler<M> } = {
-  "bot.list": ({ db }) => listBots(db),
+  "bot.list": ({ db }) => atSeq(db, () => listBots(db)),
   "bot.create": async ({ db, now, dataDir }, _caller, params) => {
     const bot = createBot(db, params, now().toISOString());
     await provisionBotFolder(dataDir, bot.id, bot.name);
@@ -107,6 +113,14 @@ const HANDLERS: { readonly [M in MethodName]?: Handler<M> } = {
     deleteBot(db, params.id, now().toISOString(), params.key);
     return {};
   },
+  "bot.message": (services, caller, params) =>
+    deliverBotMessage(services, {
+      caller,
+      bot: params.bot,
+      text: params.text,
+      key: params.key,
+      ...(params.from === undefined ? {} : { from: params.from }),
+    }),
   "bot.files.list": async ({ db, dataDir }, _caller, params) => {
     requireBot(db, params.bot);
     return { files: await listBotFiles(dataDir, params.bot, params.dir) };
@@ -126,7 +140,7 @@ const HANDLERS: { readonly [M in MethodName]?: Handler<M> } = {
   },
   "profile.read": ({ dataDir }) => readProfile(dataDir),
   "profile.write": ({ dataDir }, _caller, params) => writeProfile(dataDir, params),
-  "device.list": ({ db }) => ({ devices: listDevices(db) }),
+  "device.list": ({ db }) => atSeq(db, () => ({ devices: listDevices(db) })),
   "device.add": ({ pairing }, _caller, params) => {
     const pending = pairing.issue(params.name, params.kind, params.key);
     return { code: displayCode(pending.code), expiresAt: new Date(pending.expiresAt).toISOString() };
@@ -136,7 +150,7 @@ const HANDLERS: { readonly [M in MethodName]?: Handler<M> } = {
     hub.disconnect(params.id);
     return {};
   },
-  "account.list": ({ db }) => listAccounts(db),
+  "account.list": ({ db }) => atSeq(db, () => listAccounts(db)),
   "account.add": async (services, _caller, params) => {
     const account = await addAccount(services.db, services.secrets, params, services.now().toISOString(), services.fetch);
     noteAccountAdded(services, account.id);
@@ -145,10 +159,13 @@ const HANDLERS: { readonly [M in MethodName]?: Handler<M> } = {
   "account.remove": ({ db, secrets, now }, _caller, params) => removeAccount(db, secrets, params.id, now().toISOString()),
   "account.test": ({ db, secrets, fetch, now }, _caller, params) =>
     testAccount(db, secrets, fetch, params.id, now().toISOString()),
-  "model.list": ({ db, now }, _caller, params) => listModelAccounts(db, now(), params.account),
+  "model.list": ({ db, now }, _caller, params) => {
+    const at = now();
+    return atSeq(db, () => listModelAccounts(db, at, params.account));
+  },
   "model.refresh": (services, _caller, params) => refreshModels(services, params.key, params.account),
   "skill.list": ({ dataDir }) => ({ skills: listSkills(dataDir) }),
-  "settings.get": ({ db }) => readSettings(db),
+  "settings.get": ({ db }) => atSeq(db, () => readSettings(db)),
   "settings.update": ({ db, now }, _caller, params) => updateSettings(db, params, now().toISOString()),
   "conversation.read": (services, _caller, params) => readConversationPage(services.db, params),
   "conversation.send": (services, _caller, params) => {

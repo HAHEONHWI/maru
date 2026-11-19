@@ -271,6 +271,23 @@ const ICONS = {
       <path d="M10 9.5v4M10 6.8v.01" />
     </>
   ),
+  providerChatgpt: (
+    <>
+      <circle cx="10" cy="10" r="2.2" />
+      <path d="M10 3.5a2.6 2.6 0 0 1 2.25 3.9M15.6 6.75a2.6 2.6 0 0 1-2.25 3.9M15.6 13.25a2.6 2.6 0 0 1-4.5 0M10 16.5a2.6 2.6 0 0 1-2.25-3.9M4.4 13.25a2.6 2.6 0 0 1 2.25-3.9M4.4 6.75a2.6 2.6 0 0 1 4.5 0" />
+    </>
+  ),
+  providerClaude: (
+    <>
+      <path d="M10 3.5v13M3.5 10h13M5.4 5.4l9.2 9.2M14.6 5.4l-9.2 9.2" />
+    </>
+  ),
+  providerApiKey: (
+    <>
+      <circle cx="7" cy="10" r="3" />
+      <path d="M10 10h6.5M13.5 10v2.5M16 10v2" />
+    </>
+  ),
 } satisfies Record<string, ReactNode>
 
 export type IconName = keyof typeof ICONS

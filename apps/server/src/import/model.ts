@@ -1,5 +1,11 @@
 import { isAbsolute, relative, resolve, sep } from "node:path";
-import { MAX_CHAIN_ENTRIES, type ChainEntry } from "@chaeyn/maru-protocol";
+import {
+  MAX_CHAIN_ENTRIES,
+  type ChainEntry,
+  type ConnectorAuth,
+  type KeyField,
+  type ToolRule,
+} from "@chaeyn/maru-protocol";
 
 export interface ImportAccount {
   readonly id: string;
@@ -28,6 +34,51 @@ export interface Skipped {
   readonly reason: string;
 }
 
+export interface KnownConnector {
+  readonly id: string;
+  readonly pluginId: string | null;
+  readonly transport: "http" | "stdio";
+  readonly url: string | null;
+  readonly command: string | null;
+  readonly args: string | null;
+  readonly cwd: string | null;
+  readonly labels: readonly string[];
+}
+
+export interface ImportFacts {
+  readonly connectors: readonly KnownConnector[];
+  readonly sources: ReadonlySet<string>;
+  readonly accountIds: ReadonlySet<string>;
+}
+
+export type PlannedTarget =
+  | { readonly transport: "http"; readonly url: string }
+  | {
+      readonly transport: "stdio";
+      readonly command: string;
+      readonly args: readonly string[];
+      readonly cwd: string | null;
+    };
+
+export interface PlannedConnection {
+  readonly sourceId: string;
+  readonly id: string;
+  readonly label: string;
+}
+
+export interface PlannedConnector {
+  readonly sourceId: string;
+  readonly id: string;
+  readonly title: string;
+  readonly catalogPlugin: string | null;
+  readonly auth: ConnectorAuth;
+  readonly keyFields: readonly KeyField[];
+  readonly toolRules: readonly ToolRule[];
+  readonly enabled: boolean;
+  readonly connection: PlannedConnection | null;
+  readonly target: PlannedTarget;
+}
+
 export interface ImportCount {
   readonly source: number;
   readonly imported: number;
@@ -40,11 +91,13 @@ export interface ImportCounts {
   readonly routines: ImportCount;
   readonly files: ImportCount;
   readonly media: ImportCount;
+  readonly connectors: ImportCount;
 }
 
 export interface ImportPlan {
   readonly bots: readonly PlannedBot[];
   readonly files: readonly PlannedFile[];
+  readonly connectors: readonly PlannedConnector[];
   readonly skipped: readonly Skipped[];
   readonly counts: ImportCounts;
 }
@@ -96,6 +149,7 @@ export function renderReport(plan: ImportPlan): string {
     countLine("routines", plan.counts.routines),
     countLine("files", plan.counts.files),
     countLine("media", plan.counts.media),
+    countLine("connectors", plan.counts.connectors),
     "",
     "## Skipped",
     "",

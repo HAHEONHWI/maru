@@ -192,6 +192,14 @@ export function setRoutineFinisher(next: RoutineFinisher): void {
   routineFinisher = next;
 }
 
+type BotTurnEnded = (host: LoopHost, turnId: string, text: string) => void;
+
+let botTurnEnded: BotTurnEnded | null = null;
+
+export function onBotTurnEnded(next: BotTurnEnded): void {
+  botTurnEnded = next;
+}
+
 const controllers = new WeakMap<DatabaseSync, Map<string, AbortController>>();
 const stopKeys = new WeakMap<DatabaseSync, Set<string>>();
 const retryKeys = new WeakMap<DatabaseSync, Map<string, string>>();
@@ -502,6 +510,7 @@ async function runTurn(host: LoopHost, turnId: string, signal: AbortSignal): Pro
       skipped: (entry) => entrySkipReason(host.db, entry, host.now()),
       label: (entry) => accountLabel(host.db, entry.account),
     });
+    if (outcome.kind === "answered") replyToSender(host, turnId);
     if (outcome.kind === "answered" || outcome.kind === "ended") return;
     const row = host.db.prepare("SELECT attempts FROM turns WHERE id = ?").get(turnId);
     const attempts = row === undefined ? [] : attemptsFrom(row);
@@ -881,10 +890,23 @@ function endQuiet(host: LoopHost, turnId: string, options: EndOptions): void {
 }
 
 function endTurn(host: LoopHost, turnId: string, options: EndOptions, claim = true): void {
-  const conversationId = withTransaction(host.db, () => endTurnRow(host.db, turnId, options, nowIso(host)));
-  if (conversationId === null) return;
+  const ended = withTransaction(host.db, () => endTurnRow(host.db, turnId, options, nowIso(host)));
+  if (ended === null) return;
   host.hub.flush();
-  if (claim) claimNext(host, conversationId);
+  if (claim) claimNext(host, ended.conversationId);
+}
+
+function replyToSender(host: LoopHost, turnId: string): void {
+  if (botTurnEnded === null) return;
+  const row = host.db.prepare("SELECT trigger, status FROM turns WHERE id = ?").get(turnId);
+  if (row === undefined || text(row, "status") !== "done" || text(row, "trigger") !== "bot") return;
+  const answer = host.db
+    .prepare("SELECT text FROM messages WHERE turn_id = ? AND kind = 'assistant' ORDER BY rowid DESC LIMIT 1")
+    .get(turnId);
+  if (answer === undefined) return;
+  const body = text(answer, "text");
+  if (body.trim().length === 0) return;
+  botTurnEnded(host, turnId, body);
 }
 
 export function hushRoutineTurn(host: LoopHost, turnId: string): void {
@@ -892,8 +914,12 @@ export function hushRoutineTurn(host: LoopHost, turnId: string): void {
   controllerFor(host.db, turnId)?.abort();
 }
 
-/** Returns the conversation id when this call wrote the end, else null. */
-function endTurnRow(db: DatabaseSync, turnId: string, options: EndOptions, now: string): string | null {
+function endTurnRow(
+  db: DatabaseSync,
+  turnId: string,
+  options: EndOptions,
+  now: string,
+): { readonly conversationId: string; readonly trigger: TurnTrigger } | null {
   const row = db
     .prepare(
       "SELECT conversation_id, trigger, status, attempts, routine_id, partial_message_id, partial_text FROM turns WHERE id = ?",
@@ -915,7 +941,7 @@ function endTurnRow(db: DatabaseSync, turnId: string, options: EndOptions, now: 
   ).run(options.state, now, JSON.stringify(attempts), error, turnId);
   writeEndRow(db, conversationId, turnId, trigger, routineId, options, kept, now);
   appendEvent(db, { type: "turn", ref: turnId, createdAt: now });
-  return conversationId;
+  return { conversationId, trigger };
 }
 
 interface KeptPartial {

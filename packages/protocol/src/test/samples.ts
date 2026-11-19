@@ -344,6 +344,16 @@ export const METHOD_SAMPLES: MethodSamples = {
     result: [sampleBot],
   },
   "bot.delete": { params: [{ id: "bot-test", key: "k-2" }], result: [{}] },
+  "bot.message": {
+    params: [
+      { bot: "bot-test", text: "Hello", key: "k-msg", from: "bot-other" },
+      { bot: "bot-test", text: "Hello", key: "k-msg-2" },
+    ],
+    result: [
+      { message: "msg-bot", turn: "turn-bot" },
+      { message: "msg-bot", turn: null },
+    ],
+  },
   "bot.files.list": {
     params: [{ bot: "bot-test" }, { bot: "bot-test", dir: "memory" }],
     result: [{ files: [{ path: "memory/facts.md", size: 10, modifiedAt: at }] }],

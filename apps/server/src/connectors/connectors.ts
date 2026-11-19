@@ -253,6 +253,20 @@ export async function removeConnector(
   return {};
 }
 
+export function addNeedsAuthConnection(
+  db: DatabaseSync,
+  params: { readonly id: string; readonly connector: string; readonly label: string },
+  now: string,
+): Connection | null {
+  const connector = readConnector(db, params.connector);
+  if (connector === null || connector.auth !== "oauth") return null;
+  const existing = readConnection(db, params.id);
+  if (existing !== null) return existing.connector === params.connector ? existing : null;
+  if (accountExists(db, params.id)) return null;
+  if (labelTaken(db, params.connector, params.label, null)) return null;
+  return insertConnection(db, params, [], "needs_auth", now);
+}
+
 export async function addConnection(
   db: DatabaseSync,
   secrets: SecretStore,

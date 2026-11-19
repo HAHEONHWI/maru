@@ -21,6 +21,7 @@ export type BotArgs =
   | { readonly action: "add"; readonly id: string; readonly name: string; readonly fields: BotFields }
   | { readonly action: "set"; readonly id: string; readonly fields: BotFields }
   | { readonly action: "rm"; readonly id: string }
+  | { readonly action: "message"; readonly bot: string; readonly text: string }
   | { readonly action: "file-ls"; readonly bot: string; readonly dir?: string }
   | { readonly action: "file-read"; readonly bot: string; readonly path: string }
   | { readonly action: "file-write"; readonly bot: string; readonly path: string; readonly text: string; readonly baseModifiedAt?: string }
@@ -33,6 +34,7 @@ export const BOT_USAGE = `  bot ls                               list bots
                [--device <id> | --no-device]
   bot set <id> [--name <name>] [same flags as add]
   bot rm <id>                          archive a bot
+  bot message <bot> <text>             message another bot
   bot file ls <bot> [--dir <path>]     list files in a bot folder
   bot file read <bot> <path>           print one file
   bot file write <bot> <path> --text <text> [--base <time>]
@@ -61,8 +63,9 @@ export function parseBotArgs(argv: readonly string[]): BotArgs {
     if (!hasField(fields)) throw new UsageError("usage: maru bot set <id> needs a setting");
     return { action, id, fields };
   }
+  if (action === "message") return parseMessage(rest);
   if (action === "file") return parseFile(rest);
-  throw new UsageError("usage: maru bot ls | add | set | rm | file");
+  throw new UsageError("usage: maru bot ls | add | set | rm | message | file");
 }
 
 export async function runBot(args: BotArgs, socketPath: string, env?: NodeJS.ProcessEnv): Promise<string> {
@@ -97,6 +100,17 @@ export async function runBot(args: BotArgs, socketPath: string, env?: NodeJS.Pro
     case "rm":
       await callMethod(socketPath, "bot.delete", { id: args.id, key: randomUUID() }, undefined, env);
       return `removed ${args.id}\n`;
+    case "message": {
+      const result = await callMethod(
+        socketPath,
+        "bot.message",
+        { bot: args.bot, text: args.text, key: randomUUID() },
+        undefined,
+        env,
+      );
+      if (result.turn === null) return `${result.message}\n`;
+      return `${result.message} ${result.turn}\n`;
+    }
     case "file-ls": {
       const { files } = await callMethod(
         socketPath,
@@ -285,6 +299,18 @@ function parseFlags(argv: readonly string[], allowName: boolean): BotFields {
     ...(allow === undefined ? {} : { allowlist: [allow] }),
     ...(device !== undefined ? { device } : clearDevice ? { device: null } : {}),
   };
+}
+
+function parseMessage(argv: readonly string[]): BotArgs {
+  const bot = argv[0];
+  if (bot === undefined || bot.startsWith("-")) throw new UsageError("usage: maru bot message <bot> <text>");
+  const words: string[] = [];
+  for (const token of argv.slice(1)) {
+    if (token.startsWith("-")) throw new UsageError(`unknown option ${token}`);
+    words.push(token);
+  }
+  if (words.length === 0) throw new UsageError("usage: maru bot message <bot> <text>");
+  return { action: "message", bot, text: words.join(" ") };
 }
 
 function parseFile(argv: readonly string[]): BotArgs {

@@ -1,0 +1,156 @@
+import { randomUUID } from "node:crypto";
+import type { DatabaseSync } from "node:sqlite";
+import { readBot } from "../bots/bots.js";
+import { insertMessage } from "../conversations/messages.js";
+import { appendEvent, withTransaction } from "../db/database.js";
+import { int, text, textOrNull } from "../db/rows.js";
+import { onBotTurnEnded, startTurn, type LoopHost } from "../loop/engine.js";
+import { MethodError } from "../protocol/errors.js";
+import type { Caller } from "../protocol/dispatch.js";
+
+const EXCHANGE_CAP = 5;
+
+type BotMessageRequest = {
+  readonly caller: Caller;
+  readonly bot: string;
+  readonly text: string;
+  readonly key: string;
+  readonly from?: string;
+};
+
+type ResolvedBotMessage = {
+  readonly senderId: string;
+  readonly bot: string;
+  readonly text: string;
+  readonly key: string;
+};
+
+type BotMessageInput = BotMessageRequest | ResolvedBotMessage;
+
+type BotMessageResult = {
+  readonly message: string;
+  readonly turn: string | null;
+};
+
+export function deliverBotMessage(host: LoopHost, input: BotMessageInput): BotMessageResult {
+  return withTransaction(host.db, () => {
+    const senderId = senderOf(input);
+    if (input.text.trim().length === 0) throw new MethodError("invalid_params", "a message needs text");
+    const sender = readBot(host.db, senderId);
+    if (sender === null) throw new MethodError("not_found", `no bot ${senderId}`);
+    const recipient = readBot(host.db, input.bot);
+    if (recipient === null) throw new MethodError("not_found", `no bot ${input.bot}`);
+    if (recipient.id === sender.id) throw new MethodError("invalid_params", "a bot cannot message itself");
+    const existing = messageForKey(host.db, input.key);
+    if (existing !== null) return existing;
+    const conversationId = mainConversation(host.db, recipient.id);
+    const count = botTurnCount(host.db, conversationId);
+    const messageId = randomUUID();
+    const body = messageText(sender.name, input.text);
+    const createdAt = host.now().toISOString();
+    insertMessage(host.db, {
+      id: messageId,
+      conversationId,
+      kind: "event",
+      authorBotId: sender.id,
+      turnId: null,
+      text: body,
+      data: { type: "bot-message", from: sender.id, key: input.key },
+      createdAt,
+      unread: false,
+    });
+    let turn: string | null = null;
+    if (count < EXCHANGE_CAP) {
+      turn = startTurn(host, { conversationId, trigger: "bot", prompt: body }).turn;
+      host.db.prepare("UPDATE messages SET turn_id = ? WHERE id = ?").run(turn, messageId);
+    }
+    appendEvent(host.db, { type: "message", ref: messageId, createdAt });
+    return { message: messageId, turn };
+  });
+}
+
+export function deliverBotAnswer(host: LoopHost, turnId: string, text: string): void {
+  const from = botMessageFrom(host.db, turnId);
+  if (from === null) return;
+  const senderId = botIdForTurn(host.db, turnId);
+  if (senderId === null || readBot(host.db, senderId) === null || readBot(host.db, from) === null) return;
+  deliverBotMessage(host, { senderId, bot: from, text, key: `reply:${turnId}` });
+}
+
+onBotTurnEnded(deliverBotAnswer);
+
+function senderOf(input: BotMessageInput): string {
+  if ("senderId" in input) return input.senderId;
+  if (input.caller.kind === "bot") {
+    if (input.from !== undefined && input.from !== input.caller.botId) {
+      throw new MethodError("forbidden", "a bot cannot post as another");
+    }
+    return input.caller.botId;
+  }
+  if (input.from === undefined) throw new MethodError("invalid_params", "a message needs a sending bot");
+  return input.from;
+}
+
+function messageText(name: string, body: string): string {
+  return `Message from ${name}\n${body}`;
+}
+
+function messageForKey(db: DatabaseSync, key: string): BotMessageResult | null {
+  const row = db
+    .prepare(
+      `SELECT id, turn_id FROM messages
+       WHERE kind = 'event' AND json_extract(data, '$.type') = 'bot-message' AND json_extract(data, '$.key') = ?
+       ORDER BY rowid ASC
+       LIMIT 1`,
+    )
+    .get(key);
+  if (row === undefined) return null;
+  return { message: text(row, "id"), turn: textOrNull(row, "turn_id") };
+}
+
+function botTurnCount(db: DatabaseSync, conversationId: string): number {
+  const row = db
+    .prepare("SELECT count(*) AS n FROM turns WHERE conversation_id = ? AND trigger = 'bot'")
+    .get(conversationId);
+  if (row === undefined) return 0;
+  return int(row, "n");
+}
+
+function mainConversation(db: DatabaseSync, botId: string): string {
+  const row = db
+    .prepare("SELECT id FROM conversations WHERE bot_id = ? AND kind = 'main' ORDER BY created_at, id LIMIT 1")
+    .get(botId);
+  if (row === undefined) throw new MethodError("not_found", `no main conversation for ${botId}`);
+  return text(row, "id");
+}
+
+function botIdForTurn(db: DatabaseSync, turnId: string): string | null {
+  const row = db
+    .prepare(
+      `SELECT c.bot_id AS bot_id FROM turns t
+       JOIN conversations c ON c.id = t.conversation_id
+       WHERE t.id = ?`,
+    )
+    .get(turnId);
+  if (row === undefined) return null;
+  return text(row, "bot_id");
+}
+
+function botMessageFrom(db: DatabaseSync, turnId: string): string | null {
+  const rows = db.prepare("SELECT data FROM messages WHERE turn_id = ? AND kind = 'event'").all(turnId);
+  for (const row of rows) {
+    const data = recordOf(text(row, "data"));
+    if (data["type"] !== "bot-message") continue;
+    const from = data["from"];
+    if (typeof from === "string" && from.length > 0) return from;
+  }
+  return null;
+}
+
+function recordOf(value: string): Record<string, unknown> {
+  const parsed: unknown = JSON.parse(value);
+  if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
+    throw new Error("stored bot message data is not an object");
+  }
+  return parsed as Record<string, unknown>;
+}

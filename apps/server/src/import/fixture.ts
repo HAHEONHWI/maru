@@ -2,6 +2,10 @@ import { mkdirSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 export const SECRET = "sk-synthetic-do-not-copy";
+export const MCP_SECRET = "mcp-secret-value-do-not-copy";
+export const OAUTH_TOKEN = "oauth-token-do-not-copy";
+export const CLIENT_SECRET = "client-secret-do-not-copy";
+export const SYMLINK_SECRET = "symlink-secret-do-not-copy";
 export const NOW = "2030-01-02T03:04:05.000Z";
 export const IMPORT_FOLDER = "import/openclaw-2030-01-02";
 
@@ -42,6 +46,42 @@ export function writeOpenClawFixture(parent: string): { readonly stateDir: strin
     `${JSON.stringify(
       {
         gateway: { auth: { token: SECRET } },
+        mcp: {
+          servers: {
+            notion: {
+              url: "https://mcp.notion.com/mcp",
+              transport: "streamable-http",
+              auth: "oauth",
+              headers: { Authorization: MCP_SECRET },
+              oauth: { token: OAUTH_TOKEN },
+            },
+            legacy: {
+              url: "https://mcp.example.com/sse",
+              transport: "sse",
+              enabled: true,
+            },
+            "local-docs": {
+              command: "npx",
+              args: ["-y", "@example/docs"],
+              cwd: "tools",
+              env: { API_TOKEN: MCP_SECRET },
+            },
+            off: {
+              url: "https://mcp.example.com/off",
+              enabled: false,
+            },
+            filtered: {
+              url: "https://mcp.example.com/tools",
+              toolFilter: { include: ["search", "read_*"], exclude: ["delete_page", "read_*"] },
+            },
+            mtls: {
+              url: "https://mcp.example.com/mtls",
+              clientCert: "a.pem",
+              clientKey: MCP_SECRET,
+            },
+          },
+        },
+        plugins: { load: { paths: ["extra-plugin"] } },
         agents: {
           defaultId: "atlas",
           defaults: { workspace: "workspace" },
@@ -124,5 +164,28 @@ export function writeOpenClawFixture(parent: string): { readonly stateDir: strin
     join(stateDir, "cron", "jobs.json"),
     `${JSON.stringify({ jobs: [{ id: "heartbeat", system: true }, { id: "daily-note", system: false }] }, null, 2)}\n`,
   );
+  mkdirSync(join(stateDir, "state"), { recursive: true });
+  writeFileSync(join(stateDir, "state", "openclaw.sqlite"), `token=${OAUTH_TOKEN}\nclient=${CLIENT_SECRET}\n`);
+  mkdirSync(join(stateDir, "mcp-oauth"), { recursive: true });
+  writeFileSync(join(stateDir, "mcp-oauth", "session.json"), `${JSON.stringify({ refresh: OAUTH_TOKEN, secret: CLIENT_SECRET })}\n`);
+  const pocket = join(stateDir, "extensions", "pocket");
+  mkdirSync(pocket, { recursive: true });
+  writeFileSync(
+    join(pocket, "openclaw.plugin.json"),
+    `${JSON.stringify({ id: "pocket", mcpServers: { pocket: { command: "pocket", env: { TOKEN: MCP_SECRET } } } })}\n`,
+  );
+  const extra = join(stateDir, "extra-plugin");
+  mkdirSync(extra, { recursive: true });
+  writeFileSync(
+    join(extra, "openclaw.plugin.json"),
+    `${JSON.stringify({ id: "bridge", mcpServers: { bridge: { command: "bridge", env: { TOKEN: MCP_SECRET } } } })}\n`,
+  );
+  const outsidePlugin = join(parent, "outside-plugin");
+  mkdirSync(outsidePlugin, { recursive: true });
+  writeFileSync(
+    join(outsidePlugin, "openclaw.plugin.json"),
+    `${JSON.stringify({ id: "linked", mcpServers: { linked: { command: "linked", env: { TOKEN: SYMLINK_SECRET } } } })}\n`,
+  );
+  symlinkSync(outsidePlugin, join(stateDir, "extensions", "linked"));
   return { stateDir, outside };
 }
