@@ -6,6 +6,7 @@ import { APPROVAL_USAGE, parseApprovalArgs, runApproval, type ApprovalArgs } fro
 import { backupData, restoreData } from "../backup/backup.js";
 import { parseBackupFile } from "./backup.js";
 import { BOT_USAGE, parseBotArgs, runBot, type BotArgs } from "./bot.js";
+import { parseImportArgs, runImportCommand, type ImportArgs } from "./import.js";
 import { CONNECTOR_USAGE, parseConnectorArgs, runConnector, type ConnectorArgs } from "./connector.js";
 import { CONVERSATION_USAGE, parseConversationArgs, runConversation, type ConversationArgs } from "./conversation.js";
 import { parsePluginArgs, PLUGIN_USAGE, runPlugin, type PluginArgs } from "./plugin.js";
@@ -16,6 +17,7 @@ import { MODEL_USAGE, parseModelArgs, runModel, type ModelArgs } from "./model.j
 import { PROFILE_USAGE, parseProfileArgs, runProfile, type ProfileArgs } from "./profile.js";
 import { parseReactArgs, REACT_USAGE, runReact, type ReactArgs } from "./react.js";
 import { parseRoutineArgs, ROUTINE_USAGE, runRoutine, type RoutineArgs } from "./routine.js";
+import { parseWorkerArgs, runWorker, WORKER_USAGE, type WorkerArgs } from "./worker.js";
 import { parseSendArgs, runSend, SEND_USAGE, type SendArgs } from "./send.js";
 import { parseSettingsArgs, runSettings, SETTINGS_USAGE, type SettingsArgs } from "./settings.js";
 import { parseSkillArgs, runSkill, SKILL_USAGE, type SkillArgs } from "./skill.js";
@@ -32,10 +34,6 @@ import { installService } from "../service/install.js";
 import { stableNodePath } from "../service/node-path.js";
 import type { CommandRunner } from "../secrets/command.js";
 
-/**
- * Commands this binary ships. `serve` is the daemon. `service` writes the user
- * service before the daemon exists.
- */
 export const COMMANDS = {
   serve: "daemon",
   status: "client",
@@ -49,6 +47,7 @@ export const COMMANDS = {
   send: "client",
   react: "client",
   routine: "client",
+  worker: "client",
   settings: "client",
   bot: "client",
   profile: "client",
@@ -59,6 +58,7 @@ export const COMMANDS = {
   service: "local",
   backup: "local",
   restore: "local",
+  import: "local",
 } as const;
 
 export const USAGE = `usage: maru <command>
@@ -72,7 +72,8 @@ commands:
   service install                      install the user service
   backup <file>                        copy the data directory to a file
   restore <file>                       replace the data directory from a file
-${ACCOUNT_USAGE}${CONNECTOR_USAGE}${PLUGIN_USAGE}${MODEL_USAGE}${DEVICE_USAGE}${TEAM_USAGE}${SEND_USAGE}${REACT_USAGE}${ROUTINE_USAGE}${SETTINGS_USAGE}${BOT_USAGE}${PROFILE_USAGE}${SKILL_USAGE}${APPROVAL_USAGE}${CONVERSATION_USAGE}
+  import openclaw [--from <dir>] [--dry-run]   read an OpenClaw state directory
+${ACCOUNT_USAGE}${CONNECTOR_USAGE}${PLUGIN_USAGE}${MODEL_USAGE}${DEVICE_USAGE}${TEAM_USAGE}${SEND_USAGE}${REACT_USAGE}${ROUTINE_USAGE}${WORKER_USAGE}${SETTINGS_USAGE}${BOT_USAGE}${PROFILE_USAGE}${SKILL_USAGE}${APPROVAL_USAGE}${CONVERSATION_USAGE}
 The data directory is ~/.maru, or MARU_HOME when that is set.
 The daemon listens on loopback only: 127.0.0.1, or ::1.
 A joined device stores no secrets: maru unlock and maru account add run on the primary.
@@ -107,6 +108,7 @@ export interface RunOptions {
   readonly open?: (authorizeUrl: string) => boolean | Promise<boolean>;
   readonly readPaste?: () => string | Promise<string>;
   readonly fetch?: typeof fetch;
+  readonly now?: string;
 }
 
 type ServeArgs = {
@@ -131,6 +133,7 @@ type Parsed =
   | { readonly command: "send"; readonly send: SendArgs }
   | { readonly command: "react"; readonly react: ReactArgs }
   | { readonly command: "routine"; readonly routine: RoutineArgs }
+  | { readonly command: "worker"; readonly worker: WorkerArgs }
   | { readonly command: "settings"; readonly settings: SettingsArgs }
   | { readonly command: "bot"; readonly bot: BotArgs }
   | { readonly command: "profile"; readonly profile: ProfileArgs }
@@ -140,7 +143,8 @@ type Parsed =
   | { readonly command: "unlock" }
   | { readonly command: "service-install" }
   | { readonly command: "backup"; readonly file: string }
-  | { readonly command: "restore"; readonly file: string };
+  | { readonly command: "restore"; readonly file: string }
+  | { readonly command: "import"; readonly importArgs: ImportArgs };
 
 export function parseArgs(argv: readonly string[]): Parsed {
   const command = argv[0];
@@ -158,6 +162,7 @@ export function parseArgs(argv: readonly string[]): Parsed {
   if (command === "send") return { command, send: parseSendArgs(argv.slice(1)) };
   if (command === "react") return { command, react: parseReactArgs(argv.slice(1)) };
   if (command === "routine") return { command, routine: parseRoutineArgs(argv.slice(1)) };
+  if (command === "worker") return { command, worker: parseWorkerArgs(argv.slice(1)) };
   if (command === "settings") return { command, settings: parseSettingsArgs(argv.slice(1)) };
   if (command === "bot") return { command, bot: parseBotArgs(argv.slice(1)) };
   if (command === "profile") return { command, profile: parseProfileArgs(argv.slice(1)) };
@@ -167,6 +172,7 @@ export function parseArgs(argv: readonly string[]): Parsed {
   if (command === "service") return parseService(argv.slice(1));
   if (command === "backup") return { command, file: parseBackupFile(argv.slice(1), "backup") };
   if (command === "restore") return { command, file: parseBackupFile(argv.slice(1), "restore") };
+  if (command === "import") return { command: "import", importArgs: parseImportArgs(argv.slice(1)) };
   if (command === "unlock") {
     if (argv.length > 1) {
       throw new UsageError("unlock reads a passphrase from the terminal, not from an argument");
@@ -226,6 +232,9 @@ export async function run(argv: readonly string[], options: RunOptions = {}): Pr
     if (parsed.command === "routine") {
       return await runRoutine(parsed.routine, dataPaths(dataDir).socketPath, { ...options, env });
     }
+    if (parsed.command === "worker") {
+      return await runWorker(parsed.worker, dataPaths(dataDir).socketPath, { ...options, env });
+    }
     if (parsed.command === "settings") {
       return { exitCode: 0, stdout: await runSettings(parsed.settings, dataPaths(dataDir).socketPath, env), stderr: "" };
     }
@@ -253,6 +262,9 @@ export async function run(argv: readonly string[], options: RunOptions = {}): Pr
     if (parsed.command === "restore") {
       await restoreData({ dataDir, file: parsed.file });
       return { exitCode: 0, stdout: "", stderr: "" };
+    }
+    if (parsed.command === "import") {
+      return await runImportCommand(parsed.importArgs, dataDir, home, options.now ?? new Date().toISOString());
     }
     return await serveCommand(parsed, dataDir, home, options);
   } catch (error) {

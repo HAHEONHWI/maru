@@ -45,7 +45,7 @@ export const PHASE_0_1_TABLES = [
 ] as const;
 
 /** §3.2 tables created by a later phase, not by migration 1. */
-export const DEFERRED_TABLES = ["agents", "pins", "workers"] as const;
+export const DEFERRED_TABLES = ["agents", "pins"] as const;
 
 export interface Migration {
   readonly version: number;
@@ -580,6 +580,47 @@ CREATE TABLE routine_runs (
 CREATE INDEX routine_runs_routine ON routine_runs (routine_id, started_at);
 `;
 
+const IMPORT_SOURCES_SQL = `
+CREATE TABLE import_sources (
+  kind TEXT NOT NULL CHECK (kind IN (
+    'bot', 'conversation', 'message', 'reaction', 'turn',
+    'media', 'routine', 'routine_run', 'worker', 'file'
+  )),
+  source_id TEXT NOT NULL,
+  row_id TEXT NOT NULL,
+  PRIMARY KEY (kind, source_id)
+);
+CREATE UNIQUE INDEX import_sources_row ON import_sources (kind, row_id);
+`;
+
+const WORKERS_SQL = `
+CREATE TABLE workers (
+  id TEXT PRIMARY KEY,
+  bot_id TEXT NOT NULL REFERENCES bots (id),
+  conversation_id TEXT NOT NULL REFERENCES conversations (id),
+  turn_id TEXT REFERENCES turns (id),
+  kind TEXT NOT NULL CHECK (kind IN ('terminal', 'local-agent', 'cloud-agent', 'ci', 'pr', 'other')),
+  engine TEXT,
+  prompt TEXT NOT NULL,
+  status TEXT NOT NULL CHECK (status IN ('queued', 'running', 'waiting', 'blocked', 'done', 'failed', 'cancelled', 'stale', 'needs-input')),
+  title TEXT NOT NULL,
+  progress TEXT,
+  activity TEXT,
+  stop_requested INTEGER NOT NULL DEFAULT 0 CHECK (stop_requested IN (0, 1)),
+  seen INTEGER NOT NULL DEFAULT 0 CHECK (seen IN (0, 1)),
+  device_id TEXT,
+  folder TEXT,
+  placement_reason TEXT,
+  tmux_target TEXT,
+  transcript_conversation_id TEXT REFERENCES conversations (id),
+  capabilities TEXT NOT NULL CHECK (json_valid(capabilities)),
+  links TEXT CHECK (links IS NULL OR json_valid(links)),
+  inbox TEXT NOT NULL DEFAULT '[]' CHECK (json_valid(inbox)),
+  started_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+CREATE INDEX workers_bot ON workers (bot_id, updated_at);
+`;
 
 export const MIGRATIONS: readonly Migration[] = [
   {
@@ -649,6 +690,16 @@ export const MIGRATIONS: readonly Migration[] = [
     name: "team_members",
     sql: TEAM_MEMBERS_SQL,
     foreignKeys: "off",
+  },
+  {
+    version: 14,
+    name: "import_sources",
+    sql: IMPORT_SOURCES_SQL,
+  },
+  {
+    version: 15,
+    name: "workers",
+    sql: WORKERS_SQL,
   },
 ];
 

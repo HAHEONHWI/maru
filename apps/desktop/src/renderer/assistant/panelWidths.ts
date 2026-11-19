@@ -8,7 +8,7 @@ export type PanelWidthConfig = {
 export const SIDEBAR_WIDTH: PanelWidthConfig = {
   key: 'maru.sidebar-width',
   default: 272,
-  min: 200,
+  min: 160,
   max: 420,
 }
 

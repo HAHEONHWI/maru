@@ -1,9 +1,12 @@
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu'
 import {
   useMemo,
+  useRef,
   useState,
   useSyncExternalStore,
   type CSSProperties,
+  type DragEvent,
+  type KeyboardEvent,
   type ReactElement,
 } from 'react'
 import {
@@ -14,6 +17,15 @@ import {
 } from '../../shared/assistant'
 import type { BotGroup } from '../../shared/groups'
 import { useResolvedAppearance } from './agentAppearance'
+import {
+  loadAgentOrder,
+  mergeReorderedIds,
+  moveIdBy,
+  orderAgents,
+  reorderIds,
+  saveAgentOrder,
+  subscribeAgentOrder,
+} from './agentOrder'
 import { AgentAvatar, CountBadge, StatusDot } from './Avatar'
 import { useAssistant, useAssistantState, usePortalContainer } from './context'
 import { DeleteAgentDialog } from './DeleteAgentDialog'
@@ -26,7 +38,13 @@ import { Icon } from './icons'
 import { ManageGroupDialog } from './ManageGroupDialog'
 import { setAgentMuted, setGroupMuted, useNotificationSettings } from './notificationPrefs'
 import { NewGroupDialog } from './NewGroupDialog'
-import { loadPinnedAgents, pinAgent, subscribePinnedAgents, unpinAgent } from './pinnedAgents'
+import {
+  loadPinnedAgents,
+  pinAgent,
+  savePinnedAgents,
+  subscribePinnedAgents,
+  unpinAgent,
+} from './pinnedAgents'
 import { PanelResizeHandle } from './PanelResizeHandle'
 import {
   pinnedColumns,
@@ -109,13 +127,70 @@ function useUnreadBadgeCount(agentId: string, unread: number): number {
   return muted ? 0 : unread
 }
 
+const BOT_DRAG_MIME = 'application/x-maru-bot'
+
+type BotSection = 'pinned' | 'unpinned'
+
+type DragPayload = {
+  section: BotSection
+  agentId: string
+}
+
+type BotReorderProps = {
+  dragging: boolean
+  dropTarget: boolean
+  canMoveUp: boolean
+  canMoveDown: boolean
+  onMoveUp(): void
+  onMoveDown(): void
+  onDragStart(event: DragEvent<HTMLButtonElement>): void
+  onDragOver(event: DragEvent<HTMLButtonElement>): void
+  onDragLeave(event: DragEvent<HTMLButtonElement>): void
+  onDrop(event: DragEvent<HTMLButtonElement>): void
+  onDragEnd(): void
+  onKeyDown(event: KeyboardEvent<HTMLButtonElement>): void
+}
+
+function parseDragPayload(dataTransfer: DataTransfer | null): DragPayload | null {
+  if (!dataTransfer) return null
+  const raw = dataTransfer.getData(BOT_DRAG_MIME)
+  if (!raw) return null
+  try {
+    const parsed: unknown = JSON.parse(raw)
+    if (!parsed || typeof parsed !== 'object') return null
+    const row = parsed as Record<string, unknown>
+    if (
+      (row.section !== 'pinned' && row.section !== 'unpinned') ||
+      typeof row.agentId !== 'string'
+    ) {
+      return null
+    }
+    return { section: row.section, agentId: row.agentId }
+  } catch {
+    return null
+  }
+}
+
 function StackedAvatars({
   memberIds,
   agents,
+  layout,
 }: {
   memberIds: readonly string[]
   agents: readonly Agent[]
+  layout: RosterLayout
 }) {
+  if (layout === 'rail') {
+    const firstId = memberIds[0]
+    const firstAgent = firstId ? agents.find((candidate) => candidate.id === firstId) : undefined
+    const extra = Math.max(0, memberIds.length - 1)
+    return (
+      <span className="group-rail-avatar" aria-hidden="true">
+        {firstId && <AgentAvatar id={firstId} name={firstAgent?.name ?? firstId} size="md" />}
+        {extra > 0 && <span className="group-rail-badge">+{String(extra)}</span>}
+      </span>
+    )
+  }
   const shown = memberIds.slice(0, 4)
   return (
     <span className="group-stack" aria-hidden="true">
@@ -146,7 +221,6 @@ function GroupRow({
 }: {
   group: BotGroup
   agents: readonly Agent[]
-  /** Gateway session write in flight (spec 0023): dimmed until it settles. */
   pending: boolean
   selected: boolean
   layout: RosterLayout
@@ -162,6 +236,12 @@ function GroupRow({
     .map((id) => agents.find((agent) => agent.id === id)?.name ?? id)
     .join(', ')
   const compact = layout === 'rail'
+  const botCount = group.memberIds.length === 1 ? '1 bot' : `${String(group.memberIds.length)} bots`
+  const hintLabel = compact
+    ? memberNames
+      ? `${group.name} · ${memberNames}`
+      : group.name
+    : memberNames
 
   return (
     <>
@@ -172,21 +252,21 @@ function GroupRow({
           setMenuOpen(true)
         }}
       >
-        <Hint label={memberNames} side="right">
+        <Hint label={hintLabel} side="right">
           <button
             type="button"
-            className="group-row"
+            className={compact ? 'group-row group-row-rail' : 'group-row'}
             data-pending={pending || undefined}
             aria-busy={pending || undefined}
             aria-pressed={selected}
-            aria-label={`${group.name}, ${String(group.memberIds.length)} bots`}
+            aria-label={`${group.name}, ${botCount}`}
             onClick={onSelect}
           >
-            <StackedAvatars memberIds={group.memberIds} agents={agents} />
+            <StackedAvatars memberIds={group.memberIds} agents={agents} layout={layout} />
             {!compact && (
               <span className="group-row-meta">
                 <span className="group-row-name">{group.name}</span>
-                <span className="group-row-count">{String(group.memberIds.length)} bots</span>
+                <span className="group-row-count">{botCount}</span>
               </span>
             )}
           </button>
@@ -240,6 +320,10 @@ function BotMenu({
   onEdit,
   onInfo,
   onDelete,
+  canMoveUp,
+  canMoveDown,
+  onMoveUp,
+  onMoveDown,
   gridCell = false,
   children,
 }: {
@@ -251,7 +335,10 @@ function BotMenu({
   onEdit(): void
   onInfo(): void
   onDelete(): void
-  /** Pinned grid only. This span is the flex item, so it carries the column width. */
+  canMoveUp?: boolean
+  canMoveDown?: boolean
+  onMoveUp?(): void
+  onMoveDown?(): void
   gridCell?: boolean
   children: ReactElement
 }) {
@@ -306,6 +393,20 @@ function BotMenu({
             >
               {pinned ? 'Unpin' : 'Pin'}
             </DropdownMenu.Item>
+            {onMoveUp && onMoveDown && (
+              <>
+                <DropdownMenu.Item className="menu-item" disabled={!canMoveUp} onSelect={onMoveUp}>
+                  Move up
+                </DropdownMenu.Item>
+                <DropdownMenu.Item
+                  className="menu-item"
+                  disabled={!canMoveDown}
+                  onSelect={onMoveDown}
+                >
+                  Move down
+                </DropdownMenu.Item>
+              </>
+            )}
             <DropdownMenu.Item
               className="menu-item"
               onSelect={() => {
@@ -354,6 +455,7 @@ function PinnedTile({
   layout,
   connection,
   subtitle,
+  reorder,
   onSelect,
   onEdit,
   onInfo,
@@ -364,6 +466,7 @@ function PinnedTile({
   layout: RosterLayout
   connection: ConnectionState
   subtitle: string | null
+  reorder: BotReorderProps
   onSelect(): void
   onEdit(): void
   onInfo(): void
@@ -386,6 +489,10 @@ function PinnedTile({
       hidden={false}
       connection={connection}
       gridCell={!rail}
+      canMoveUp={reorder.canMoveUp}
+      canMoveDown={reorder.canMoveDown}
+      onMoveUp={reorder.onMoveUp}
+      onMoveDown={reorder.onMoveDown}
       onSelect={onSelect}
       onEdit={onEdit}
       onInfo={onInfo}
@@ -395,10 +502,24 @@ function PinnedTile({
         <button
           type="button"
           className={rail ? 'bot-rail-item' : 'agent-tile'}
+          draggable
           aria-pressed={selected}
           aria-label={botLabel(appearance.displayName, agent)}
+          aria-keyshortcuts={
+            rail
+              ? 'Alt+ArrowUp Alt+ArrowDown'
+              : 'Alt+ArrowUp Alt+ArrowDown Alt+ArrowLeft Alt+ArrowRight'
+          }
           data-pending={pending || undefined}
+          data-dragging={reorder.dragging || undefined}
+          data-drop-target={reorder.dropTarget || undefined}
           onClick={onSelect}
+          onDragStart={reorder.onDragStart}
+          onDragOver={reorder.onDragOver}
+          onDragLeave={reorder.onDragLeave}
+          onDrop={reorder.onDrop}
+          onDragEnd={reorder.onDragEnd}
+          onKeyDown={reorder.onKeyDown}
         >
           <span className={rail ? 'bot-rail-avatar' : 'agent-tile-avatar'}>
             <AgentAvatar id={agent.id} name={agent.name} size={rail ? 'md' : 'xl'} />
@@ -421,6 +542,7 @@ function UnpinnedRow({
   hidden = false,
   connection,
   subtitle,
+  reorder,
   onSelect,
   onEdit,
   onInfo,
@@ -433,6 +555,7 @@ function UnpinnedRow({
   hidden?: boolean
   connection: ConnectionState
   subtitle: string | null
+  reorder?: BotReorderProps
   onSelect(): void
   onEdit(): void
   onInfo(): void
@@ -458,6 +581,10 @@ function UnpinnedRow({
       pinned={false}
       hidden={hidden}
       connection={connection}
+      canMoveUp={reorder?.canMoveUp}
+      canMoveDown={reorder?.canMoveDown}
+      onMoveUp={reorder?.onMoveUp}
+      onMoveDown={reorder?.onMoveDown}
       onSelect={onSelect}
       onEdit={onEdit}
       onInfo={onInfo}
@@ -467,10 +594,20 @@ function UnpinnedRow({
         <button
           type="button"
           className={rail ? 'bot-rail-item' : 'bot-row'}
+          draggable={reorder ? true : undefined}
           aria-pressed={selected}
           aria-label={botLabel(appearance.displayName, agent)}
+          aria-keyshortcuts={reorder ? 'Alt+ArrowUp Alt+ArrowDown' : undefined}
           data-pending={pending || undefined}
+          data-dragging={reorder?.dragging || undefined}
+          data-drop-target={reorder?.dropTarget || undefined}
           onClick={onSelect}
+          onDragStart={reorder?.onDragStart}
+          onDragOver={reorder?.onDragOver}
+          onDragLeave={reorder?.onDragLeave}
+          onDrop={reorder?.onDrop}
+          onDragEnd={reorder?.onDragEnd}
+          onKeyDown={reorder?.onKeyDown}
         >
           <span className={rail ? 'bot-rail-avatar' : 'bot-row-avatar'}>
             <AgentAvatar id={agent.id} name={agent.name} size="md" />
@@ -633,6 +770,7 @@ export function Sidebar({
   const layout = rosterLayout(width, collapsed)
   const pinnedIds = useSyncExternalStore(subscribePinnedAgents, loadPinnedAgents, loadPinnedAgents)
   const hiddenIds = useSyncExternalStore(subscribeHiddenAgents, loadHiddenAgents, loadHiddenAgents)
+  const agentOrder = useSyncExternalStore(subscribeAgentOrder, loadAgentOrder, loadAgentOrder)
   const groups = useSyncExternalStore(subscribeBotGroups, loadBotGroups, loadBotGroups)
   const pendingGroups = useSyncExternalStore(
     subscribeBotGroups,
@@ -649,8 +787,12 @@ export function Sidebar({
     })
   }, [agents, pinnedIds])
   const unpinned = useMemo(
-    () => agents.filter((agent) => !pinnedSet.has(agent.id) && !hiddenSet.has(agent.id)),
-    [agents, pinnedSet, hiddenSet],
+    () =>
+      orderAgents(
+        agents.filter((agent) => !pinnedSet.has(agent.id) && !hiddenSet.has(agent.id)),
+        agentOrder,
+      ),
+    [agents, pinnedSet, hiddenSet, agentOrder],
   )
   const hidden = useMemo(
     () => agents.filter((agent) => hiddenSet.has(agent.id) && !pinnedSet.has(agent.id)),
@@ -665,6 +807,118 @@ export function Sidebar({
     group: BotGroup
     mode: 'edit' | 'delete'
   } | null>(null)
+  const dragRef = useRef<DragPayload | null>(null)
+  const [dragging, setDragging] = useState<DragPayload | null>(null)
+  const [dropTarget, setDropTarget] = useState<DragPayload | null>(null)
+
+  const clearDrag = () => {
+    dragRef.current = null
+    setDragging(null)
+    setDropTarget(null)
+  }
+
+  const reorderSection = (section: BotSection, fromId: string, toId: string) => {
+    if (section === 'pinned') {
+      const visible = pinned.map((agent) => agent.id)
+      const next = reorderIds(visible, fromId, toId)
+      if (next.every((id, index) => id === visible[index])) return
+      savePinnedAgents(mergeReorderedIds(next, pinnedIds))
+      return
+    }
+    const visible = unpinned.map((agent) => agent.id)
+    const next = reorderIds(visible, fromId, toId)
+    if (next.every((id, index) => id === visible[index])) return
+    saveAgentOrder(mergeReorderedIds(next, agentOrder))
+  }
+
+  const moveSectionBy = (section: BotSection, agentId: string, delta: -1 | 1): boolean => {
+    if (section === 'pinned') {
+      const visible = pinned.map((agent) => agent.id)
+      const next = moveIdBy(visible, agentId, delta)
+      if (next.every((id, index) => id === visible[index])) return false
+      savePinnedAgents(mergeReorderedIds(next, pinnedIds))
+      return true
+    }
+    const visible = unpinned.map((agent) => agent.id)
+    const next = moveIdBy(visible, agentId, delta)
+    if (next.every((id, index) => id === visible[index])) return false
+    saveAgentOrder(mergeReorderedIds(next, agentOrder))
+    return true
+  }
+
+  const reorderPropsFor = (
+    section: BotSection,
+    agentId: string,
+    index: number,
+    total: number,
+  ): BotReorderProps => ({
+    dragging: dragging?.section === section && dragging.agentId === agentId,
+    dropTarget: dropTarget?.section === section && dropTarget.agentId === agentId,
+    canMoveUp: index > 0,
+    canMoveDown: index < total - 1,
+    onMoveUp: () => {
+      moveSectionBy(section, agentId, -1)
+    },
+    onMoveDown: () => {
+      moveSectionBy(section, agentId, 1)
+    },
+    onDragStart: (event) => {
+      const payload: DragPayload = { section, agentId }
+      dragRef.current = payload
+      setDragging(payload)
+      setDropTarget(null)
+      if (event.dataTransfer) {
+        event.dataTransfer.effectAllowed = 'move'
+        event.dataTransfer.setData(BOT_DRAG_MIME, JSON.stringify(payload))
+        event.dataTransfer.setData('text/plain', agentId)
+      }
+    },
+    onDragOver: (event) => {
+      const active = dragRef.current ?? parseDragPayload(event.dataTransfer)
+      if (!active || active.section !== section) return
+      event.preventDefault()
+      if (event.dataTransfer) event.dataTransfer.dropEffect = 'move'
+      if (active.agentId === agentId) {
+        setDropTarget(null)
+        return
+      }
+      setDropTarget((current) =>
+        current?.section === section && current.agentId === agentId
+          ? current
+          : { section, agentId },
+      )
+    },
+    onDragLeave: (event) => {
+      const related = event.relatedTarget as Node | null
+      if (related && event.currentTarget.contains(related)) return
+      setDropTarget((current) =>
+        current?.section === section && current.agentId === agentId ? null : current,
+      )
+    },
+    onDrop: (event) => {
+      const active = dragRef.current ?? parseDragPayload(event.dataTransfer)
+      clearDrag()
+      if (!active || active.section !== section || active.agentId === agentId) return
+      event.preventDefault()
+      reorderSection(section, active.agentId, agentId)
+    },
+    onDragEnd: clearDrag,
+    onKeyDown: (event) => {
+      if (!event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return
+      const horizontal = section === 'pinned' && layout !== 'rail'
+      let delta: -1 | 1 | null = null
+      if (event.key === 'ArrowUp' || (horizontal && event.key === 'ArrowLeft')) delta = -1
+      else if (event.key === 'ArrowDown' || (horizontal && event.key === 'ArrowRight')) delta = 1
+      if (delta === null) return
+      event.preventDefault()
+      const target = event.currentTarget
+      if (moveSectionBy(section, agentId, delta)) {
+        queueMicrotask(() => {
+          if (target.isConnected && document.activeElement !== target) target.focus()
+        })
+      }
+    },
+  })
 
   const selectAgent = (agentId: string) => store.dispatch({ type: 'select-agent', agentId })
   const appearance = useAppearance()
@@ -692,7 +946,7 @@ export function Sidebar({
             }
             aria-label="Pinned bots"
           >
-            {pinned.map((agent) => (
+            {pinned.map((agent, index) => (
               <PinnedTile
                 key={agent.id}
                 agent={agent}
@@ -700,6 +954,7 @@ export function Sidebar({
                 layout={layout}
                 connection={connection}
                 subtitle={jobSubtitles.get(agent.id) ?? null}
+                reorder={reorderPropsFor('pinned', agent.id, index, pinned.length)}
                 onSelect={() => selectAgent(agent.id)}
                 onEdit={() => setEditing(agent)}
                 onInfo={() => onOpenBotInfo?.(agent.id)}
@@ -715,7 +970,7 @@ export function Sidebar({
 
         {unpinned.length > 0 && (
           <ul className={layout === 'rail' ? 'bot-rail-stack' : 'bot-list'} aria-label="Bots">
-            {unpinned.map((agent) => (
+            {unpinned.map((agent, index) => (
               <li key={agent.id}>
                 <UnpinnedRow
                   agent={agent}
@@ -724,6 +979,7 @@ export function Sidebar({
                   preview={mainPreview(sessions, agent.id)}
                   connection={connection}
                   subtitle={jobSubtitles.get(agent.id) ?? null}
+                  reorder={reorderPropsFor('unpinned', agent.id, index, unpinned.length)}
                   onSelect={() => selectAgent(agent.id)}
                   onEdit={() => setEditing(agent)}
                   onInfo={() => onOpenBotInfo?.(agent.id)}
@@ -840,29 +1096,34 @@ export function Sidebar({
         )}
 
         {layout === 'rail' && groups.length > 0 && (
-          <ul className="bot-rail-stack" aria-label="Teams">
-            {groups.map((group) => (
-              <li key={group.id}>
-                <GroupRow
-                  group={group}
-                  agents={agents}
-                  pending={pendingGroups.has(group.id)}
-                  selected={view?.kind === 'group' && view.groupId === group.id}
-                  layout={layout}
-                  onSelect={() =>
-                    store.dispatch({
-                      type: 'select-group',
-                      groupId: group.id,
-                      coordinatorId: group.coordinatorId,
-                      sessionKey: group.sessionKey,
-                    })
-                  }
-                  onEdit={() => setManagingGroup({ group, mode: 'edit' })}
-                  onDelete={() => setManagingGroup({ group, mode: 'delete' })}
-                />
-              </li>
-            ))}
-          </ul>
+          <>
+            {(pinned.length > 0 || unpinned.length > 0 || hidden.length > 0) && (
+              <div className="bot-rail-divider" role="separator" />
+            )}
+            <ul className="bot-rail-stack" aria-label="Teams">
+              {groups.map((group) => (
+                <li key={group.id}>
+                  <GroupRow
+                    group={group}
+                    agents={agents}
+                    pending={pendingGroups.has(group.id)}
+                    selected={view?.kind === 'group' && view.groupId === group.id}
+                    layout={layout}
+                    onSelect={() =>
+                      store.dispatch({
+                        type: 'select-group',
+                        groupId: group.id,
+                        coordinatorId: group.coordinatorId,
+                        sessionKey: group.sessionKey,
+                      })
+                    }
+                    onEdit={() => setManagingGroup({ group, mode: 'edit' })}
+                    onDelete={() => setManagingGroup({ group, mode: 'delete' })}
+                  />
+                </li>
+              ))}
+            </ul>
+          </>
         )}
       </nav>
 

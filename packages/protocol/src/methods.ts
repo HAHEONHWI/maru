@@ -33,6 +33,14 @@ import {
   permissionMode,
   routine,
   schedule,
+  WORKER_FINISH_STATUSES,
+  WORKER_KINDS,
+  WORKER_STATUSES,
+  worker,
+  workerEngine,
+  workerLinks,
+  workerPrompt,
+  workerRequest,
   pluginRecord,
   pluginSkipped,
   seq,
@@ -203,6 +211,55 @@ export const METHODS = {
   "routine.delete": {
     params: object({ id, key }),
     result: empty,
+  },
+
+  "worker.list": {
+    params: object({}, { bot: id, finishedBefore: timestamp }),
+    result: object({ workers: array(worker) }),
+  },
+  "worker.start": {
+    params: object(
+      { id, title: label, kind: oneOf(WORKER_KINDS), prompt: workerPrompt },
+      { bot: id, conversation: id, engine: workerEngine, status: oneOf(WORKER_STATUSES), links: workerLinks },
+    ),
+    result: worker,
+  },
+  "worker.update": {
+    params: object(
+      { id, key },
+      {
+        status: oneOf(WORKER_STATUSES),
+        title: label,
+        progress: nullable(string({ max: 2000 })),
+        activity: nullable(string({ max: 500 })),
+        links: nullable(workerLinks),
+      },
+    ),
+    result: worker,
+  },
+  "worker.finish": {
+    params: object({ id, key, status: oneOf(WORKER_FINISH_STATUSES) }),
+    result: worker,
+  },
+  "worker.inbox": {
+    params: object({ id }),
+    result: object({ requests: array(workerRequest) }),
+  },
+  "worker.steer": {
+    params: object({ id, key, text: workerPrompt }),
+    result: empty,
+  },
+  "worker.stop": {
+    params: object({ id, key }),
+    result: empty,
+  },
+  "worker.rerun": {
+    params: object({ id, key }),
+    result: worker,
+  },
+  "worker.dismiss": {
+    params: object({ id, key }),
+    result: worker,
   },
 
   "approval.list": {

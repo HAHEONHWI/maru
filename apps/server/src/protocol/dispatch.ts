@@ -3,6 +3,18 @@ import type { MethodName, Params, RequestFrame, ResponseFrame, Result } from "@c
 import { addAccount, listAccounts, removeAccount, testAccount } from "../accounts/accounts.js";
 import { createBot, deleteBot, deletedWithKey, listBots, readBot, updateBot, updateConversationSettings } from "../bots/bots.js";
 import { createRoutine, deleteRoutine, listRoutinesFor, updateRoutine } from "../routines/routines.js";
+import {
+  dismissWorker,
+  finishWorker,
+  listWorkersFor,
+  markConversationWorkersSeen,
+  readWorkerInbox,
+  rerunWorker,
+  startWorker,
+  steerWorker,
+  stopWorker,
+  updateWorker,
+} from "../workers/workers.js";
 import { deleteBotFile, listBotFiles, provisionBotFolder, readBotFile, removeBotFolder, writeBotFile } from "../bots/files.js";
 import { readProfile, writeProfile } from "../bots/profile.js";
 import { proposeConnectCard, resolveConnectCards } from "../connectors/card.js";
@@ -138,7 +150,11 @@ const HANDLERS: { readonly [M in MethodName]?: Handler<M> } = {
   "settings.get": ({ db }) => readSettings(db),
   "settings.update": ({ db, now }, _caller, params) => updateSettings(db, params, now().toISOString()),
   "conversation.read": (services, _caller, params) => readConversationPage(services.db, params),
-  "conversation.send": (services, _caller, params) => sendConversation(services, params),
+  "conversation.send": (services, _caller, params) => {
+    const result = sendConversation(services, params);
+    markConversationWorkersSeen(services.db, params.conversation, services.now().toISOString());
+    return result;
+  },
   "conversation.post": (services, caller, params) => postConversation(services, caller, params),
   "conversation.stop": (services, _caller, params) => stopConversation(services, params),
   "conversation.retry": (services, _caller, params) => retryConversation(services, params),
@@ -159,6 +175,21 @@ const HANDLERS: { readonly [M in MethodName]?: Handler<M> } = {
     deleteRoutine(db, caller, params, now());
     return {};
   },
+  "worker.list": ({ db }, caller, params) => listWorkersFor(db, caller, params.bot, params.finishedBefore),
+  "worker.start": (services, caller, params) => startWorker(services, caller, params),
+  "worker.update": (services, caller, params) => updateWorker(services, caller, params),
+  "worker.finish": (services, caller, params) => finishWorker(services, caller, params),
+  "worker.inbox": ({ db }, caller, params) => readWorkerInbox(db, caller, params.id),
+  "worker.steer": (services, caller, params) => {
+    steerWorker(services, caller, params);
+    return {};
+  },
+  "worker.stop": (services, caller, params) => {
+    stopWorker(services, caller, params);
+    return {};
+  },
+  "worker.rerun": (services, caller, params) => rerunWorker(services, caller, params),
+  "worker.dismiss": (services, caller, params) => dismissWorker(services, caller, params),
   "approval.list": (services) => ({ approvals: listApprovals(services.db, services.hub, services.now().toISOString()) }),
   "approval.resolve": (services, caller, params) =>
     resolveApproval(

@@ -7,8 +7,10 @@ import type { Agent, AssistantApi, AssistantIndex } from '../../shared/assistant
 import type { CreateGroupSessionResult } from '../../shared/groups'
 import { NOTIFICATION_DEFAULTS } from '../../shared/notifications'
 import { AssistantContext } from './context'
-import { loadBotGroups, resetBotGroupsCache } from './groups'
+import { resetAgentOrderCache } from './agentOrder'
+import { loadBotGroups, resetBotGroupsCache, saveBotGroups } from './groups'
 import { notificationSettingsStore } from './notificationPrefs'
+import { SIDEBAR_WIDTH } from './panelWidths'
 import { resetHiddenAgentsCache } from './hiddenAgents'
 import { resetPinnedAgentsCache } from './pinnedAgents'
 import { Sidebar } from './Sidebar'
@@ -88,7 +90,11 @@ function stubApi(index: AssistantIndex, overrides: Partial<AssistantApi> = {}): 
   } satisfies AssistantApi
 }
 
-async function renderSidebar(index: AssistantIndex, overrides: Partial<AssistantApi> = {}) {
+async function renderSidebar(
+  index: AssistantIndex,
+  overrides: Partial<AssistantApi> = {},
+  options: { collapsed?: boolean } = {},
+) {
   const api = stubApi(index, overrides)
   const store = createAssistantStore(api)
   store.start()
@@ -109,13 +115,13 @@ async function renderSidebar(index: AssistantIndex, overrides: Partial<Assistant
     >
       <UiProvider container={document.body}>
         <Sidebar
-          collapsed={false}
+          collapsed={options.collapsed ?? false}
           onToggleCollapsed={() => {}}
           onNewBot={() => {}}
           onOpenSettings={() => {}}
           width={272}
-          widthMin={200}
-          widthMax={420}
+          widthMin={SIDEBAR_WIDTH.min}
+          widthMax={SIDEBAR_WIDTH.max}
           onWidthChange={() => {}}
           onWidthReset={() => {}}
           onCollapseToRail={() => {}}
@@ -152,6 +158,7 @@ describe('Sidebar groups', () => {
     resetBotGroupsCache()
     resetPinnedAgentsCache()
     resetHiddenAgentsCache()
+    resetAgentOrderCache()
     resetToasts()
   })
 
@@ -159,6 +166,7 @@ describe('Sidebar groups', () => {
     cleanup()
     window.localStorage.clear()
     resetBotGroupsCache()
+    resetAgentOrderCache()
     resetToasts()
   })
 
@@ -345,5 +353,62 @@ describe('Sidebar groups', () => {
       settingsInput.remove()
       style.remove()
     }
+  })
+
+  it('draws one representative avatar with a +N badge for rail teams and keeps stacked avatars when expanded', async () => {
+    saveBotGroups([
+      {
+        id: 'launch-crew',
+        name: 'Launch crew',
+        coordinatorId: 'chief',
+        memberIds: ['chief', 'research', 'writing', 'study'],
+        sessionKey: 'agent:chief:group-launch-crew',
+        createdAt: 1,
+        updatedAt: 1,
+      },
+      {
+        id: 'solo',
+        name: 'Solo',
+        coordinatorId: 'chief',
+        memberIds: ['chief'],
+        sessionKey: 'agent:chief:group-solo',
+        createdAt: 2,
+        updatedAt: 2,
+      },
+    ])
+
+    await renderSidebar(
+      makeIndex(['chief', 'research', 'writing', 'study']),
+      {},
+      { collapsed: true },
+    )
+    const launch = screen.getByRole('button', { name: 'Launch crew, 4 bots' })
+    expect(launch.querySelectorAll('.avatar')).toHaveLength(1)
+    expect(launch.querySelector('.group-stack')).toBeNull()
+    expect(launch.querySelector('.group-rail-badge')?.textContent).toBe('+3')
+    expect(launch.getAttribute('draggable')).toBeNull()
+
+    const solo = screen.getByRole('button', { name: 'Solo, 1 bot' })
+    expect(solo.querySelectorAll('.avatar')).toHaveLength(1)
+    expect(solo.querySelector('.group-rail-badge')).toBeNull()
+
+    cleanup()
+    await renderSidebar(
+      makeIndex(['chief', 'research', 'writing', 'study']),
+      {},
+      { collapsed: false },
+    )
+    const expandedLaunch = screen.getByRole('button', { name: 'Launch crew, 4 bots' })
+    expect(expandedLaunch.querySelector('.group-stack')).not.toBeNull()
+    expect(expandedLaunch.querySelectorAll('.avatar')).toHaveLength(4)
+    expect(expandedLaunch.querySelector('.group-rail-badge')).toBeNull()
+    expect(expandedLaunch.getAttribute('draggable')).toBeNull()
+
+    const expandedSolo = screen.getByRole('button', { name: 'Solo, 1 bot' })
+    fireEvent.dragStart(expandedSolo)
+    fireEvent.dragOver(expandedLaunch)
+    fireEvent.drop(expandedLaunch)
+    fireEvent.dragEnd(expandedSolo)
+    expect(loadBotGroups().map((group) => group.id)).toEqual(['launch-crew', 'solo'])
   })
 })

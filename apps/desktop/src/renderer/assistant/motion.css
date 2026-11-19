@@ -7,7 +7,29 @@
 /* Panels */
 
 .sidebar {
-  transition: width var(--duration-slow) var(--easing-emphasized);
+  transition: width var(--duration-slow) var(--easing);
+  will-change: width;
+}
+
+.sidebar-scroll,
+.sidebar-bottom {
+  transition: padding var(--duration-slow) var(--easing);
+}
+
+.sidebar[data-roster-layout='rail'] .bot-rail-stack,
+.sidebar[data-roster-layout='rail'] .bot-rail-divider,
+.sidebar[data-roster-layout='rail'] .sidebar-rail-actions,
+.sidebar:not([data-roster-layout='rail']) .agent-grid,
+.sidebar:not([data-roster-layout='rail']) .bot-list,
+.sidebar:not([data-roster-layout='rail']) .groups-section,
+.sidebar:not([data-roster-layout='rail']) .hidden-bots {
+  animation: motion-fade-in var(--duration) var(--easing);
+}
+
+.assistant[data-resizing='true'] .sidebar,
+.assistant[data-resizing='true'] .sidebar * {
+  transition: none;
+  animation: none;
 }
 
 .right-rail {
@@ -181,6 +203,12 @@
     animation-duration: 0.01ms !important;
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
+  }
+
+  .sidebar,
+  .sidebar-scroll,
+  .sidebar-bottom {
+    transition: none !important;
   }
 
   .work[data-run='running'] .work-toggle > span:first-child {

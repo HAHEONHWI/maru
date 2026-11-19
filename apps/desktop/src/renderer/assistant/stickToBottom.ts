@@ -3,6 +3,8 @@ export const STICK_THRESHOLD_PX = 96
 
 export const BOTTOM_SLOP_PX = 4
 
+export const PANE_SHOWN_EVENT = 'maru:pane-shown'
+
 export type StickState = {
   /** Auto-scroll follows new chunks while true. */
   following: boolean

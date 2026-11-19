@@ -17,6 +17,7 @@ import {
   pluginRecord,
   routine,
   seq,
+  worker as workerRecord,
   settings,
   slug,
   text,
@@ -75,6 +76,7 @@ export const EVENTS = {
     upsert: object({ routine }),
     delete: object({ id }),
   }),
+  worker: workerRecord,
 } as const satisfies Record<string, Schema<unknown>>;
 
 export type Events = typeof EVENTS;

@@ -46,4 +46,18 @@ describe('motion system', () => {
       expect(motionCss).toContain(hook)
     }
   })
+
+  it('animates sidebar collapse and expand with existing tokens and skips the slide under reduced motion', () => {
+    expect(motionCss).toMatch(
+      /\.sidebar\s*\{[^}]*transition:\s*width\s+var\(--duration-slow\)\s+var\(--easing\)/,
+    )
+    expect(motionCss).toMatch(
+      /\.sidebar-scroll,\s*\.sidebar-bottom\s*\{[^}]*transition:\s*padding\s+var\(--duration-slow\)\s+var\(--easing\)/,
+    )
+    expect(motionCss).toMatch(
+      /\.assistant\[data-resizing='true'\]\s*\.sidebar[\s\S]*?transition:\s*none/,
+    )
+    const reduced = motionCss.slice(motionCss.indexOf('@media (prefers-reduced-motion: reduce)'))
+    expect(reduced).toMatch(/\.sidebar[\s\S]*?transition:\s*none\s*!important/)
+  })
 })
