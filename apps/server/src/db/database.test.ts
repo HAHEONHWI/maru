@@ -75,6 +75,8 @@ describe("migrate from an empty file", () => {
       for (const table of DEFERRED_TABLES) {
         expect(names.has(table)).toBe(false);
       }
+      expect(names.has("routines")).toBe(true);
+      expect(names.has("routine_runs")).toBe(true);
 
       const recorded = db
         .prepare("SELECT version, name FROM schema_migrations ORDER BY version")
@@ -90,8 +92,9 @@ describe("migrate from an empty file", () => {
         { version: 8, name: "approval_binding" },
         { version: 9, name: "reaction_row" },
         { version: 10, name: "approval_draft" },
+        { version: 11, name: "routines" },
       ]);
-      expect(SCHEMA_VERSION).toBe(10);
+      expect(SCHEMA_VERSION).toBe(11);
       expect(columnNames(db, "reactions")).toEqual(expect.arrayContaining(["id", "removed_at"]));
       expect(names.has("plugins")).toBe(true);
       expect(columnNames(db, "plugins")).toContain("skills");
@@ -151,6 +154,8 @@ describe("migrate from an empty file", () => {
     try {
       migrate(db, [first]);
       expect(columnNames(db, "accounts")).not.toContain("error");
+      expect(tableNames(db).has("routines")).toBe(false);
+      expect(tableNames(db).has("routine_runs")).toBe(false);
       migrate(db);
       expect(columnNames(db, "accounts")).toEqual(
         expect.arrayContaining(["error", "client_id", "subject", "model_list_builtin"]),
@@ -166,6 +171,7 @@ describe("migrate from an empty file", () => {
         { version: 8, name: "approval_binding" },
         { version: 9, name: "reaction_row" },
         { version: 10, name: "approval_draft" },
+        { version: 11, name: "routines" },
       ]);
       expect(tableNames(db).has("entry_skips")).toBe(true);
       expect(columnNames(db, "turns")).toEqual(expect.arrayContaining(["partial_text", "prompt", "routine_id"]));
@@ -266,6 +272,8 @@ describe("migrate from an empty file", () => {
         db.prepare("SELECT kind, client_id, subject, model_list_builtin FROM accounts WHERE id = 'plan'").get(),
       ).toEqual({ kind: "chatgpt", client_id: "oaiapp_kept", subject: "subject-kept", model_list_builtin: 1 });
       expect(tableNames(db).has("entry_skips")).toBe(true);
+      expect(tableNames(db).has("routines")).toBe(true);
+      expect(tableNames(db).has("routine_runs")).toBe(true);
       expect(db.prepare("SELECT model_id FROM models WHERE account_id = 'plan'").get()).toEqual({ model_id: "gpt-test" });
       expect(db.prepare("SELECT version, name FROM schema_migrations ORDER BY version").all()).toEqual([
         { version: 1, name: "phase0_phase1" },
@@ -278,6 +286,7 @@ describe("migrate from an empty file", () => {
         { version: 8, name: "approval_binding" },
         { version: 9, name: "reaction_row" },
         { version: 10, name: "approval_draft" },
+        { version: 11, name: "routines" },
       ]);
       db.prepare(
         `INSERT INTO entry_skips (account_id, model_id, skip_until, error)
