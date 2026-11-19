@@ -1,9 +1,15 @@
 // @vitest-environment jsdom
+import { readFileSync } from 'node:fs'
+import path from 'node:path'
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { AttachmentInfo } from '../../shared/assistant'
+import { MESSAGE_IMAGE_MAX_EDGE, THUMB_MAX_EDGE } from '../../shared/local-files'
 import { AttachmentList } from './Attachments'
 import { UiProvider } from './ui'
+
+const panelCss = readFileSync(path.resolve(__dirname, 'panel.css'), 'utf8')
+const tokensCss = readFileSync(path.resolve(__dirname, 'tokens.css'), 'utf8')
 
 /** Shapes `parseMessage` produces for Gateway image content / `__openclaw.media` rows. */
 const transcriptImageFromContent: AttachmentInfo = {
@@ -111,13 +117,32 @@ describe('AttachmentList', () => {
     expect(
       await screen.findByRole('img', { name: 'Screenshot 2026-11-18 at 7.33.20 PM.png' }),
     ).toBeTruthy()
-    expect(thumbnail).toHaveBeenCalledWith(sentGatewayImage.ref, 144)
+    expect(thumbnail).toHaveBeenCalledWith(sentGatewayImage.ref, MESSAGE_IMAGE_MAX_EDGE)
 
     fireEvent.click(
       screen.getByRole('button', { name: 'Open Screenshot 2026-11-18 at 7.33.20 PM.png' }),
     )
     expect(within(screen.getByRole('dialog')).getByRole('img')).toBeTruthy()
     expect(thumbnail).toHaveBeenCalledWith(sentGatewayImage.ref, 2048)
+  })
+
+  it('keeps small 144px thumbnails for inline attachments', async () => {
+    const thumbnail = vi.fn(async () => ({
+      ok: true as const,
+      url: 'data:image/png;base64,iVBORw0KGgo=',
+      width: 144,
+      height: 90,
+    }))
+    Object.defineProperty(window, 'maru', {
+      configurable: true,
+      value: { localFiles: { open: vi.fn(), reveal: vi.fn(), thumbnail, pathForFile: () => null } },
+    })
+
+    renderList([sentGatewayImage], 'inline')
+    expect(
+      await screen.findByRole('img', { name: 'Screenshot 2026-11-18 at 7.33.20 PM.png' }),
+    ).toBeTruthy()
+    expect(thumbnail).toHaveBeenCalledWith(sentGatewayImage.ref, THUMB_MAX_EDGE)
   })
 
   it('keeps a sent Gateway image as a chip when main cannot read it', async () => {
@@ -244,14 +269,94 @@ describe('AttachmentList', () => {
     expect(screen.getByText('1 / 2')).toBeTruthy()
   })
 
-  it('places message images in an above-bubble grid with hover actions', () => {
-    renderList([png, transcriptImageFromMedia], 'above-bubble')
+  it('places a single message image in the full-width layout and opens the lightbox', () => {
+    renderList([transcriptLocalImage], 'above-bubble')
+    const list = screen.getByRole('list', { name: 'Attachments' })
+    expect(list.className).toContain('message-images')
+    expect(list.className).toContain('message-images-single')
+    expect(list.getAttribute('data-layout')).toBe('single')
+    expect(list.className).not.toContain('message-images-grid')
+
+    fireEvent.click(screen.getByRole('button', { name: 'Open desk.png' }))
+    expect(screen.getByRole('dialog')).toBeTruthy()
+  })
+
+  it('places several message images in a two-column grid with corner hover actions', () => {
+    renderList([png, transcriptImageFromMedia, transcriptLocalImage], 'above-bubble')
     const grid = screen.getByRole('list', { name: 'Attachments' })
     expect(grid.className).toContain('message-images')
-    expect(within(grid).getAllByRole('img')).toHaveLength(2)
-    expect(screen.getAllByRole('button', { name: 'Copy image' }).length).toBeGreaterThan(0)
-    expect(screen.getAllByRole('button', { name: 'Save as…' }).length).toBeGreaterThan(0)
-    expect(screen.getByRole('button', { name: 'Open in default app' })).toBeTruthy()
+    expect(grid.className).toContain('message-images-grid')
+    expect(grid.getAttribute('data-layout')).toBe('grid')
+    expect(within(grid).getAllByRole('img')).toHaveLength(3)
+
+    const actionGroups = within(grid).getAllByRole('group')
+    expect(actionGroups).toHaveLength(3)
+    for (const group of actionGroups) {
+      expect(group.className).toContain('attachment-thumb-actions')
+      expect(group.parentElement?.className).toBe('attachment-thumb-frame')
+    }
+    expect(screen.getAllByRole('button', { name: 'Copy image' })).toHaveLength(3)
+    expect(screen.getAllByRole('button', { name: 'Save as…' })).toHaveLength(3)
+    expect(screen.getAllByRole('button', { name: 'Open in default app' })).toHaveLength(2)
+    expect(screen.getAllByRole('button', { name: 'Reveal file' })).toHaveLength(1)
+  })
+
+  it('collapses hover actions to a single menu button on narrow single images', async () => {
+    renderList([transcriptLocalImage], 'above-bubble')
+    const img = screen.getByRole('img', { name: 'Local desk photo' })
+    Object.defineProperty(img, 'naturalWidth', { configurable: true, value: 140 })
+    fireEvent.load(img)
+
+    const item = img.closest('li.attachment-thumb')
+    expect(item?.getAttribute('data-compact-actions')).toBe('true')
+
+    fireEvent.click(screen.getByRole('button', { name: 'More actions' }))
+    const menu = await screen.findByRole('menu')
+    expect(within(menu).getByText('Copy image')).toBeTruthy()
+    expect(within(menu).getByText('Save image as…')).toBeTruthy()
+    expect(within(menu).getByText('Open in default app')).toBeTruthy()
+    expect(within(menu).getByText('Reveal file')).toBeTruthy()
+  })
+
+  it('styles single images full-width, multi-image grids two-column, and actions as a bounded corner row', () => {
+    const rule = (selector: string) => {
+      const escaped = selector.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+      const match = new RegExp(`${escaped}\\s*\\{([^}]*)\\}`).exec(panelCss)
+      expect(match, `missing CSS rule for ${selector}`).toBeTruthy()
+      return match?.[1] ?? ''
+    }
+
+    const singleImg = rule('.message-images-single .attachment-thumb-image')
+    expect(singleImg).toMatch(/width:\s*auto/)
+    expect(singleImg).toMatch(/height:\s*auto/)
+    expect(singleImg).toMatch(/max-width:\s*100%/)
+    expect(singleImg).toMatch(/max-height:\s*var\(--message-image-max-height\)/)
+
+    const grid = rule('.message-images-grid')
+    expect(grid).toMatch(/display:\s*grid/)
+    expect(grid).toMatch(/grid-template-columns:\s*repeat\(2,\s*minmax\(0,\s*1fr\)\)/)
+
+    const actions = rule('.attachment-thumb-actions')
+    expect(actions).toMatch(/position:\s*absolute/)
+    expect(actions).toMatch(/top:\s*var\(--space-1-5\)/)
+    expect(actions).toMatch(/right:\s*var\(--space-1-5\)/)
+    expect(actions).not.toMatch(/\bleft:/)
+    expect(actions).toMatch(/flex-wrap:\s*nowrap/)
+
+    const actionButton = rule('.attachment-thumb-actions .icon-button.attachment-thumb-action')
+    expect(actionButton).toMatch(/width:\s*var\(--size-step-icon\)/)
+    expect(actionButton).toMatch(/height:\s*var\(--size-step-icon\)/)
+
+    // Verify bounded footprint: 4 single-row buttons (22px + 2px gaps + 4px pad = 98x26px)
+    // cover < 10% of a 211x158px tile right above the 210px narrow-collapse breakpoint.
+    const stepIconPx = Number(/--size-step-icon:\s*(\d+)px/.exec(tokensCss)?.[1] ?? 0)
+    const space0Px = Number(/--space-0:\s*(\d+)px/.exec(tokensCss)?.[1] ?? 0)
+    const maxRowWidth = stepIconPx * 4 + space0Px * 3 + space0Px * 2
+    const rowHeight = stepIconPx + space0Px * 2
+    expect(maxRowWidth).toBeLessThanOrEqual(110)
+    expect(rowHeight).toBeLessThanOrEqual(30)
+    expect((maxRowWidth * rowHeight) / (211 * 158)).toBeLessThan(0.1)
+    expect(panelCss).toMatch(/@container\s*\(max-width:\s*210px\)/)
   })
 
   it('offers Reveal file and Open in default app for local transcript images', () => {
