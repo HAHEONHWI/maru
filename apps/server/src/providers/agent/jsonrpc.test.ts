@@ -7,12 +7,9 @@ describe("jsonrpc peer", () => {
   it("rejects a request when the other process is already gone", async () => {
     const child = spawn(process.execPath, ["-e", "process.exit(0)"], { stdio: ["pipe", "pipe", "ignore"] });
     await once(child, "exit");
-    const stdin = child.stdin;
-    const stdout = child.stdout;
-    if (stdin === null || stdout === null) throw new Error("the pipes are missing");
-    const peer = new Peer(stdout, stdin);
+    const peer = new Peer(child.stdout, child.stdin);
     await expect(peer.request("ping", {})).rejects.toThrow();
-    stdin.destroy();
-    stdout.destroy();
+    child.stdin.destroy();
+    child.stdout.destroy();
   });
 });
