@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
-import type { Approval } from "@chaeyn/maru-protocol";
+import { parse, type Approval, type DraftPreview, draftPreview } from "@chaeyn/maru-protocol";
 import { appendEvent, withTransaction } from "../db/database.js";
 import { text, textOrNull, type Row } from "../db/rows.js";
 import { MethodError } from "../protocol/errors.js";
@@ -13,7 +13,9 @@ export const WAITING_STATUS = "Waiting for approval";
 
 export type ApprovalAnswer = "allow" | "deny" | "expire";
 
-export interface ApprovalRequest {
+export type ApprovalDecision = "allow-once" | "deny" | "send" | "discard";
+
+interface ApprovalRequestBase {
   readonly db: DatabaseSync;
   readonly hub: Hub;
   readonly now: string;
@@ -27,6 +29,9 @@ export interface ApprovalRequest {
   readonly signal?: AbortSignal;
   readonly binding?: string;
 }
+
+export type ApprovalRequest = ApprovalRequestBase &
+  ({ readonly kind?: "ask" } | { readonly kind: "draft"; readonly preview: DraftPreview });
 
 interface Settler {
   allow(): void;
@@ -95,12 +100,14 @@ export function requestApproval(input: ApprovalRequest): Promise<ApprovalAnswer>
   timer.unref();
 
   try {
+    const kind = input.kind === "draft" ? "draft" : "ask";
+    const preview = input.kind === "draft" ? JSON.stringify(input.preview) : null;
     withTransaction(input.db, () => {
       input.db
         .prepare(
           `INSERT INTO approvals (
-            id, bot_id, conversation_id, tool, summary, detail, status, expires_at, decided_by, decided_at, binding
-          ) VALUES (?, ?, ?, ?, ?, ?, 'pending', ?, NULL, NULL, ?)`,
+            id, bot_id, conversation_id, tool, summary, detail, status, expires_at, decided_by, decided_at, binding, kind, preview
+          ) VALUES (?, ?, ?, ?, ?, ?, 'pending', ?, NULL, NULL, ?, ?, ?)`,
         )
         .run(
           id,
@@ -111,6 +118,8 @@ export function requestApproval(input: ApprovalRequest): Promise<ApprovalAnswer>
           clipDetail(input.detail),
           expiresAt,
           input.binding ?? null,
+          kind,
+          preview,
         );
       appendEvent(input.db, { type: "approval", ref: id, createdAt: input.now });
       writeAudit(input.db, input.now, input.actor, "tool.ask", `${id} ${clipTool(input.tool)}`);
@@ -149,7 +158,7 @@ export function resolveApproval(
   db: DatabaseSync,
   hub: Hub,
   id: string,
-  decision: "allow-once" | "deny",
+  decision: ApprovalDecision,
   decidedBy: string,
   actor: string,
   now: string,
@@ -157,7 +166,11 @@ export function resolveApproval(
   const existing = readRow(db, id);
   if (existing === null) throw new MethodError("not_found", `no approval ${id}`);
   if (text(existing, "status") !== "pending") return toApproval(existing);
-  conclude(db, hub, id, decision, decidedBy, now, actor, decision === "allow-once" ? "tool.allow-once" : "tool.deny");
+  if (!decisionFits(text(existing, "kind"), decision)) {
+    throw new MethodError("invalid_params", "that decision does not match this approval");
+  }
+  const status = decision === "send" || decision === "allow-once" ? "allow-once" : "deny";
+  conclude(db, hub, id, status, decidedBy, now, actor, auditAction(decision));
   const stored = readRow(db, id);
   if (stored === null) throw new MethodError("not_found", `no approval ${id}`);
   if (text(stored, "status") === "pending") throw new MethodError("unavailable", "the approval could not be saved");
@@ -241,6 +254,31 @@ function readRow(db: DatabaseSync, id: string): Row | null {
   return row === undefined ? null : row;
 }
 
+function decisionFits(kind: string, decision: ApprovalDecision): boolean {
+  if (kind === "draft") return decision === "send" || decision === "discard";
+  if (kind === "ask") return decision === "allow-once" || decision === "deny";
+  return false;
+}
+
+function auditAction(decision: ApprovalDecision): string {
+  switch (decision) {
+    case "allow-once":
+      return "tool.allow-once";
+    case "deny":
+      return "tool.deny";
+    case "send":
+      return "tool.send";
+    case "discard":
+      return "tool.discard";
+    default:
+      return unreachable(decision);
+  }
+}
+
+function unreachable(value: never): never {
+  throw new Error(`unhandled decision ${String(value)}`);
+}
+
 function toApproval(row: Row): Approval {
   const status = text(row, "status");
   const decidedBy = textOrNull(row, "decided_by");
@@ -249,7 +287,7 @@ function toApproval(row: Row): Approval {
   else if (status === "allow-once") state = "allowed";
   else if (status === "deny" && decidedBy === null) state = "expired";
   else state = "denied";
-  return {
+  const base = {
     id: text(row, "id"),
     bot: text(row, "bot_id"),
     conversation: text(row, "conversation_id"),
@@ -261,6 +299,24 @@ function toApproval(row: Row): Approval {
     decidedBy,
     decidedAt: textOrNull(row, "decided_at"),
   };
+  const kind = text(row, "kind");
+  if (kind === "ask") return { kind, ...base };
+  if (kind !== "draft") throw new Error(`unknown approval kind ${kind}`);
+  return { kind, ...base, preview: readPreview(row) };
+}
+
+function readPreview(row: Row): DraftPreview {
+  const raw = textOrNull(row, "preview");
+  if (raw === null) throw new Error("draft approval has no preview");
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw) as unknown;
+  } catch {
+    throw new Error("draft approval preview is not json");
+  }
+  const preview = parse(draftPreview, parsed);
+  if (!preview.ok) throw new Error("draft approval preview is not valid");
+  return preview.value;
 }
 
 function markWaiting(db: DatabaseSync, hub: Hub, turnId: string, now: string, waiting: boolean): void {

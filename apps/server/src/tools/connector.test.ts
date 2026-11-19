@@ -354,7 +354,7 @@ describe("connector tools", () => {
     expect(reviewJson).not.toContain(marker);
     expect(approvalSummary(db, id)).toContain("the note is a draft");
     expect(seen).toEqual([]);
-    resolveApproval(db, host.hub, id, "allow-once", "local", "local", new Date().toISOString());
+    resolveApproval(db, host.hub, id, "send", "local", "local", new Date().toISOString());
     await settle(db, sent.turn);
     expect(reviews).toBe(1);
     expect(seen).toEqual([{ q: "ok" }]);

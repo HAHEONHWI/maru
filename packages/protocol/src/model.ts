@@ -180,7 +180,7 @@ export const turn = object({
 });
 export type Turn = Infer<typeof turn>;
 
-export const approval = object({
+const approvalFields = {
   id,
   bot: id,
   conversation: nullable(id),
@@ -191,6 +191,35 @@ export const approval = object({
   state: oneOf(["pending", "allowed", "denied", "expired"]),
   decidedBy: nullable(id),
   decidedAt: nullable(timestamp),
+};
+
+const previewText = string({ max: 4000 });
+
+const draftAddress = string({
+  min: 3,
+  max: 65,
+  pattern: /^[a-z0-9-]{1,32}\/[a-z0-9-]{1,32}$/,
+  message: "must be a connector address",
+});
+
+export const draftPreview = tagged("form", {
+  mapped: object({
+    address: draftAddress,
+    to: nullable(previewText),
+    subject: nullable(previewText),
+    body: nullable(previewText),
+    attachments: array(previewText, { max: 20 }),
+  }),
+  table: object({
+    address: draftAddress,
+    rows: array(object({ name: string({ min: 1, max: 128 }), value: previewText }), { max: 64 }),
+  }),
+});
+export type DraftPreview = Infer<typeof draftPreview>;
+
+export const approval = tagged("kind", {
+  ask: object(approvalFields),
+  draft: object({ ...approvalFields, preview: draftPreview }),
 });
 export type Approval = Infer<typeof approval>;
 
@@ -330,7 +359,10 @@ export type KeyField = Infer<typeof keyField>;
 
 export const toolRule = object(
   { name: toolName, effect: toolEffect },
-  { hidden: boolean, draft: object({ to: toolName, body: toolName }) },
+  {
+    hidden: boolean,
+    draft: object({ to: toolName, body: toolName }, { subject: toolName, attachments: toolName }),
+  },
 );
 export type ToolRule = Infer<typeof toolRule>;
 
