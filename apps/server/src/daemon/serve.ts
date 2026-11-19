@@ -6,7 +6,14 @@ import type { Duplex } from "node:stream";
 import { PROTOCOL_VERSION } from "@chaeyn/maru-protocol";
 import { unavailableMcpClient, type McpClient } from "../connectors/connectors.js";
 import { migrate, openDatabase } from "../db/database.js";
-import { interruptRunningTurns } from "../loop/engine.js";
+import {
+  interruptRunningTurns,
+  setToolRunner,
+  unavailableTool,
+  type StoredToolCall,
+  type ToolOutcome,
+} from "../loop/engine.js";
+import { installToolRunner } from "../tools/run.js";
 import { SCHEMA_VERSION } from "../db/schema.js";
 import { PairingCodes } from "../devices/pairing.js";
 import { noteSecretsUnlocked, startModelMaintenance } from "../models/refresh.js";
@@ -127,6 +134,7 @@ export async function startDaemon(options: ServeOptions): Promise<RunningDaemon>
     await closeQuietly(() => closeServer(started.tcp));
     await closeQuietly(() => closeServer(started.unix));
     await closeQuietly(() => unlinkIfPresent(paths.socketPath));
+    setToolRunner(unavailableTool);
     started.db.close();
     await closeQuietly(() => started.secrets.close());
     started.logger.write("info", "stopped");
@@ -197,9 +205,11 @@ async function openListeners(options: ServeOptions, paths: DataPaths, host: stri
   ignoreClientErrors(tcp);
   ignoreClientErrors(unix);
   let sockets: WebSocketHub | undefined;
+  let previousRunner: ((call: StoredToolCall) => Promise<ToolOutcome>) | undefined;
   try {
     migrate(db);
     interruptRunningTurns(db, services.now().toISOString());
+    previousRunner = installToolRunner({ db, dataDir: paths.root });
     sockets = attachWebSocket(tcp, logger, services, options.pingIntervalMs);
     await listenTcp(tcp, listenPort, host);
     state.port = boundPort(tcp);
@@ -232,6 +242,7 @@ async function openListeners(options: ServeOptions, paths: DataPaths, host: stri
     await closeQuietly(() => closeServer(tcp));
     await closeQuietly(() => closeServer(unix));
     await closeQuietly(() => unlinkIfPresent(paths.socketPath));
+    if (previousRunner !== undefined) setToolRunner(previousRunner);
     db.close();
     await closeQuietly(() => secrets.close());
     await closeQuietly(() => logger.close());
