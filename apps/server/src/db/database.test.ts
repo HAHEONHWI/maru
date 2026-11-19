@@ -101,9 +101,10 @@ describe("migrate from an empty file", () => {
         { version: 13, name: "team_members" },
         { version: 14, name: "import_sources" },
         { version: 15, name: "workers" },
-        { version: 16, name: "cache_rows" },
+        { version: 16, name: "import_source_kinds" },
+        { version: 17, name: "cache_rows" },
       ]);
-      expect(SCHEMA_VERSION).toBe(16);
+      expect(SCHEMA_VERSION).toBe(17);
       expect(names.has("import_sources")).toBe(true);
       expect(columnNames(db, "reactions")).toEqual(expect.arrayContaining(["id", "removed_at"]));
       expect(names.has("plugins")).toBe(true);
@@ -187,7 +188,8 @@ describe("migrate from an empty file", () => {
         { version: 13, name: "team_members" },
         { version: 14, name: "import_sources" },
         { version: 15, name: "workers" },
-        { version: 16, name: "cache_rows" },
+        { version: 16, name: "import_source_kinds" },
+        { version: 17, name: "cache_rows" },
       ]);
       expect(tableNames(db).has("entry_skips")).toBe(true);
       expect(columnNames(db, "turns")).toEqual(expect.arrayContaining(["partial_text", "prompt", "routine_id"]));
@@ -308,7 +310,8 @@ describe("migrate from an empty file", () => {
         { version: 13, name: "team_members" },
         { version: 14, name: "import_sources" },
         { version: 15, name: "workers" },
-        { version: 16, name: "cache_rows" },
+        { version: 16, name: "import_source_kinds" },
+        { version: 17, name: "cache_rows" },
       ]);
       db.prepare(
         `INSERT INTO entry_skips (account_id, model_id, skip_until, error)

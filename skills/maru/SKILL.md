@@ -44,7 +44,7 @@ Skills are listed by name in the request. Read one with the read tool as `skill:
 ## Settings, import, and backup
 
 - `maru settings get` and `maru settings set` read and change account defaults.
-- `maru import openclaw [--from <dir>] [--dry-run]` imports from another layout.
+- `maru import openclaw [--from <dir>] [--dry-run]` imports from another layout. The state directory is `OPENCLAW_STATE_DIR`, or `~/.openclaw`. `--from` overrides both.
 - `maru backup <file>` writes a backup.
 
 ## Approval
