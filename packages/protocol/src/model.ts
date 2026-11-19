@@ -87,7 +87,15 @@ export const bot = object({
 });
 export type Bot = Infer<typeof bot>;
 
-export const CONVERSATION_KINDS = ["main", "briefing", "group", "worker"] as const;
+export const CONVERSATION_KINDS = ["main", "briefing", "team", "worker"] as const;
+
+export const TEAM_ROLES = ["leader", "member"] as const;
+export const teamMember = object({
+  bot: id,
+  role: oneOf(TEAM_ROLES),
+});
+export type TeamMember = Infer<typeof teamMember>;
+export const teamMembers = array(teamMember, { min: 2, max: 6 });
 
 export const conversation = object(
   {
@@ -110,6 +118,7 @@ export const conversation = object(
     lastAt: nullable(timestamp),
     /** First line of that row, at most 200 characters. Sent with `lastAt`. */
     preview: nullable(string({ max: 200 })),
+    members: teamMembers,
   },
 );
 export type Conversation = Infer<typeof conversation>;

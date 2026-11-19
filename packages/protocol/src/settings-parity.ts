@@ -16,6 +16,9 @@ export const SETTINGS_METHODS = [
   "plugin.catalog",
   "plugin.install",
   "plugin.remove",
+  "team.create",
+  "team.update",
+  "team.delete",
 ] as const satisfies readonly MethodName[];
 
 export type MaruCommand = {
@@ -36,6 +39,9 @@ export const MARU_COMMANDS = [
   { command: "maru plugin ls", method: "plugin.catalog" },
   { command: "maru plugin install", method: "plugin.install" },
   { command: "maru plugin rm", method: "plugin.remove" },
+  { command: "maru team add", method: "team.create" },
+  { command: "maru team set", method: "team.update" },
+  { command: "maru team rm", method: "team.delete" },
 ] as const satisfies readonly MaruCommand[];
 
 export function missingSettingsCommands(
