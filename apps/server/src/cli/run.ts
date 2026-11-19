@@ -17,6 +17,7 @@ import { MODEL_USAGE, parseModelArgs, runModel, type ModelArgs } from "./model.j
 import { PROFILE_USAGE, parseProfileArgs, runProfile, type ProfileArgs } from "./profile.js";
 import { parseReactArgs, REACT_USAGE, runReact, type ReactArgs } from "./react.js";
 import { parseRoutineArgs, ROUTINE_USAGE, runRoutine, type RoutineArgs } from "./routine.js";
+import { parseWorkerArgs, runWorker, WORKER_USAGE, type WorkerArgs } from "./worker.js";
 import { parseSendArgs, runSend, SEND_USAGE, type SendArgs } from "./send.js";
 import { parseSettingsArgs, runSettings, SETTINGS_USAGE, type SettingsArgs } from "./settings.js";
 import { parseSkillArgs, runSkill, SKILL_USAGE, type SkillArgs } from "./skill.js";
@@ -46,6 +47,7 @@ export const COMMANDS = {
   send: "client",
   react: "client",
   routine: "client",
+  worker: "client",
   settings: "client",
   bot: "client",
   profile: "client",
@@ -71,7 +73,7 @@ commands:
   backup <file>                        copy the data directory to a file
   restore <file>                       replace the data directory from a file
   import openclaw [--from <dir>] [--dry-run]   read an OpenClaw state directory
-${ACCOUNT_USAGE}${CONNECTOR_USAGE}${PLUGIN_USAGE}${MODEL_USAGE}${DEVICE_USAGE}${TEAM_USAGE}${SEND_USAGE}${REACT_USAGE}${ROUTINE_USAGE}${SETTINGS_USAGE}${BOT_USAGE}${PROFILE_USAGE}${SKILL_USAGE}${APPROVAL_USAGE}${CONVERSATION_USAGE}
+${ACCOUNT_USAGE}${CONNECTOR_USAGE}${PLUGIN_USAGE}${MODEL_USAGE}${DEVICE_USAGE}${TEAM_USAGE}${SEND_USAGE}${REACT_USAGE}${ROUTINE_USAGE}${WORKER_USAGE}${SETTINGS_USAGE}${BOT_USAGE}${PROFILE_USAGE}${SKILL_USAGE}${APPROVAL_USAGE}${CONVERSATION_USAGE}
 The data directory is ~/.maru, or MARU_HOME when that is set.
 The daemon listens on loopback only: 127.0.0.1, or ::1.
 A joined device stores no secrets: maru unlock and maru account add run on the primary.
@@ -131,6 +133,7 @@ type Parsed =
   | { readonly command: "send"; readonly send: SendArgs }
   | { readonly command: "react"; readonly react: ReactArgs }
   | { readonly command: "routine"; readonly routine: RoutineArgs }
+  | { readonly command: "worker"; readonly worker: WorkerArgs }
   | { readonly command: "settings"; readonly settings: SettingsArgs }
   | { readonly command: "bot"; readonly bot: BotArgs }
   | { readonly command: "profile"; readonly profile: ProfileArgs }
@@ -159,6 +162,7 @@ export function parseArgs(argv: readonly string[]): Parsed {
   if (command === "send") return { command, send: parseSendArgs(argv.slice(1)) };
   if (command === "react") return { command, react: parseReactArgs(argv.slice(1)) };
   if (command === "routine") return { command, routine: parseRoutineArgs(argv.slice(1)) };
+  if (command === "worker") return { command, worker: parseWorkerArgs(argv.slice(1)) };
   if (command === "settings") return { command, settings: parseSettingsArgs(argv.slice(1)) };
   if (command === "bot") return { command, bot: parseBotArgs(argv.slice(1)) };
   if (command === "profile") return { command, profile: parseProfileArgs(argv.slice(1)) };
@@ -227,6 +231,9 @@ export async function run(argv: readonly string[], options: RunOptions = {}): Pr
     }
     if (parsed.command === "routine") {
       return await runRoutine(parsed.routine, dataPaths(dataDir).socketPath, { ...options, env });
+    }
+    if (parsed.command === "worker") {
+      return await runWorker(parsed.worker, dataPaths(dataDir).socketPath, { ...options, env });
     }
     if (parsed.command === "settings") {
       return { exitCode: 0, stdout: await runSettings(parsed.settings, dataPaths(dataDir).socketPath, env), stderr: "" };

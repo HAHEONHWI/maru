@@ -73,7 +73,7 @@ export type TimelineItem =
   | { kind: 'no-reply'; key: string; message: Message }
   | { kind: 'work'; key: string; work: Work }
   | { kind: 'streaming-run'; key: string; run: Run }
-  | { kind: 'typing'; key: string; agentId: string }
+  | { kind: 'typing'; key: string; agentId: string; work?: Work | null; progress?: string | null }
   /**
    * A turn the model failed to answer: the provider's error and the model that gave it.
    * `retry` is set on the newest turn only, where resending cannot cut later messages.
@@ -752,15 +752,57 @@ function runsForTyping(runs: readonly Run[], draft: Run | null): Run[] {
   return [...byId.values()]
 }
 
-function typingRows(runs: readonly Run[], group: GroupThread): TimelineItem[] {
+function subagentsForRuns(runs: readonly Run[], subagents: readonly Subagent[]): Subagent[] {
+  if (runs.length === 0 || subagents.length === 0) return []
+  const sessions = new Set(runs.map((run) => run.sessionKey))
+  return subagents.filter((subagent) => sessions.has(subagent.parentSessionKey))
+}
+
+function workForRuns(runs: readonly Run[], subagents: readonly Subagent[]): Work | null {
+  if (runs.length === 0) return null
+  const ordered = [...runs].sort((a, b) => a.startedAt - b.startedAt)
+  const first = ordered[0]
+  if (!first) return null
+  return {
+    state: 'running',
+    startedAt: first.startedAt,
+    endedAt: null,
+    steps: ordered.flatMap((run) => run.steps),
+    subagents: subagentsForRuns(ordered, subagents),
+  }
+}
+
+function progressForRuns(runs: readonly Run[]): string | null {
+  for (let index = runs.length - 1; index >= 0; index -= 1) {
+    const text = runs[index]?.progress?.trim()
+    if (text) return text
+  }
+  return null
+}
+
+function typingRows(
+  runs: readonly Run[],
+  subagents: readonly Subagent[],
+  group: GroupThread,
+): TimelineItem[] {
   const working = new Set<string>()
+  const agentRuns = new Map<string, Run[]>()
+  const addRun = (agentId: string, run: Run) => {
+    working.add(agentId)
+    const list = agentRuns.get(agentId)
+    if (!list) {
+      agentRuns.set(agentId, [run])
+    } else if (!list.includes(run)) {
+      list.push(run)
+    }
+  }
   const onGroupSession = (run: Run) =>
     group.coordinatorSessionKey !== undefined && run.sessionKey === group.coordinatorSessionKey
   for (const run of runs) {
     if (run.state === 'running') {
       const agentId = run.agentId || agentIdFromSessionKey(run.sessionKey)
-      if (agentId) working.add(agentId)
-      if (onGroupSession(run)) working.add(group.coordinatorId)
+      if (agentId) addRun(agentId, run)
+      if (onGroupSession(run)) addRun(group.coordinatorId, run)
     }
     for (const step of run.steps) {
       if (step.status !== 'running') continue
@@ -773,7 +815,18 @@ function typingRows(runs: readonly Run[], group: GroupThread): TimelineItem[] {
     .filter((id) => id !== group.coordinatorId)
     .sort((a, b) => a.localeCompare(b))
   if (working.has(group.coordinatorId)) ordered.unshift(group.coordinatorId)
-  return ordered.map((agentId) => ({ kind: 'typing', key: `typing-${agentId}`, agentId }))
+  return ordered.map((agentId) => {
+    const botRuns = agentRuns.get(agentId) ?? []
+    const work = workForRuns(botRuns, subagents)
+    const progress = progressForRuns(botRuns)
+    return {
+      kind: 'typing',
+      key: `typing-${agentId}`,
+      agentId,
+      ...(work ? { work } : {}),
+      ...(progress ? { progress } : {}),
+    }
+  })
 }
 
 function afterNewestUser(
@@ -791,6 +844,7 @@ export function buildGroupTimeline(input: {
   firstUnreadId: string | null
   runs: Run[]
   draft: Run | null
+  subagents?: Subagent[]
   now: number
   topicAt?: readonly number[]
   group: GroupThread
@@ -867,7 +921,9 @@ export function buildGroupTimeline(input: {
     previous = message
   }
 
-  items.push(...typingRows(runsForTyping(input.runs, input.draft), input.group))
+  items.push(
+    ...typingRows(runsForTyping(input.runs, input.draft), input.subagents ?? [], input.group),
+  )
   return applyTopicDividers(items, input.topicAt ?? [])
 }
 
