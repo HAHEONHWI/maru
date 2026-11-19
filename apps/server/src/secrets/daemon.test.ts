@@ -39,6 +39,9 @@ describe("maru unlock", () => {
       home,
       port: 0,
       env: {},
+      // The file above was sealed on the non-macOS path. Match it so this
+      // process does not open the login Keychain.
+      platform: "linux",
       stderr: (line) => {
         lines.push(line);
       },

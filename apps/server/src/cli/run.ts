@@ -8,6 +8,7 @@ import { doctorExitCode, formatDoctor, runDoctor } from "./doctor.js";
 import { DaemonError, errorCode, UsageError } from "../daemon/errors.js";
 import { dataPaths, resolveDataDir } from "../daemon/paths.js";
 import { startDaemon } from "../daemon/serve.js";
+import type { Keychain } from "../secrets/keychain.js";
 import { passphraseFromText, promptPassphrase, readStdin } from "../secrets/passphrase.js";
 import { SECRETS_FILENAME } from "../secrets/names.js";
 import { postUnlock } from "../secrets/socket.js";
@@ -59,6 +60,8 @@ export interface RunOptions {
   /** One passphrase line for `maru unlock` in tests. A terminal prompts instead. */
   readonly stdinText?: string;
   readonly platform?: NodeJS.Platform;
+  /** Replaces the macOS Keychain when `maru serve` opens the sealed store. Tests pass a fake. */
+  readonly keychain?: Keychain;
   readonly uid?: number;
   /** `maru service install` runs this instead of systemd or launchctl. */
   readonly runCommand?: CommandRunner;
@@ -226,6 +229,8 @@ async function serveCommand(
     ...(parsed.join === undefined ? {} : { join: parsed.join }),
     ...(options.stderr === undefined ? {} : { stderr: options.stderr }),
     ...(options.env === undefined ? {} : { env: options.env }),
+    ...(options.platform === undefined ? {} : { platform: options.platform }),
+    ...(options.keychain === undefined ? {} : { keychain: options.keychain }),
     ...(options.exitProcess === true ? { exitProcess: true } : {}),
   });
   try {
