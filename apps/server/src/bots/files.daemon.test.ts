@@ -128,7 +128,7 @@ describe("bot files through the daemon", () => {
 function provider(captured: ModelRequest[]): Provider {
   return {
     wire: "messages",
-    models: () => Promise.resolve([]),
+    models: () => Promise.resolve({ models: [], builtIn: false }),
     stream(request) {
       captured.push(request);
       return answer();

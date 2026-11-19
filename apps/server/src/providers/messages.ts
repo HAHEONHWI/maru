@@ -5,7 +5,10 @@ import type { Provider } from "./types.js";
 /** Anthropic's `messages` wire. */
 export const messagesProvider: Provider = {
   wire: "messages",
-  models: (account, options) => listModels(account, providerCall("messages", options)),
+  models: async (account, options) => ({
+    models: await listModels(account, providerCall("messages", options)),
+    builtIn: false,
+  }),
   stream: (request, account, options) => streamWire("messages", request, account, providerCall("messages", options)),
   classify: classifyMessages,
 };

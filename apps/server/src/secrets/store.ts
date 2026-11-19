@@ -33,7 +33,7 @@ const SECRET_FIELDS = new Set([
 ]);
 
 const ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._:/-]{0,138}$/;
-const MAX_VALUE_CHARS = 8192;
+const MAX_VALUE_CHARS = 65536;
 const MAX_ENTRIES = 256;
 
 export type SealingSource = "systemd" | "keychain" | "unlock" | "none";
@@ -517,7 +517,7 @@ function assertId(id: string): void {
 
 function assertValue(value: string): void {
   if (value.length < 1 || value.length > MAX_VALUE_CHARS || value.includes("\0")) {
-    throw new DaemonError("invalid-secret", "a secret must be 1 to 8192 characters and must not contain a NUL");
+    throw new DaemonError("invalid-secret", "a secret must be 1 to 65536 characters and must not contain a NUL");
   }
 }
 

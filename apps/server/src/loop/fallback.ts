@@ -159,6 +159,19 @@ export function entrySkipReason(db: DatabaseSync, entry: ChainEntry, now: Date):
 
 export function persistSkip(db: DatabaseSync, entry: ChainEntry, failure: FailureClass, now: Date): void {
   const iso = now.toISOString();
+  if (failure.skip === "none") return;
+  if (failure.skip === "ten-minutes") {
+    writeEntrySkip(db, entry, skipUntilIso(now, null), failure.message);
+    return;
+  }
+  if (failure.skip === "until-fixed") {
+    if (failure.failure === "auth") {
+      flagSkippedAccount(db, entry.account, { kind: "needs-sign-in", error: failure.message }, iso);
+      return;
+    }
+    flagSkippedAccount(db, entry.account, { kind: "unusable", error: failure.message }, iso);
+    return;
+  }
   if (failure.failure === "auth") {
     flagSkippedAccount(db, entry.account, { kind: "needs-sign-in", error: failure.message }, iso);
     return;
@@ -172,8 +185,11 @@ export function persistSkip(db: DatabaseSync, entry: ChainEntry, failure: Failur
     );
     return;
   }
-  const until = skipUntilIso(now, failure.retryAfterSeconds);
-  const error = clipStored(failure.message);
+  writeEntrySkip(db, entry, skipUntilIso(now, failure.retryAfterSeconds), failure.message);
+}
+
+function writeEntrySkip(db: DatabaseSync, entry: ChainEntry, until: string, message: string): void {
+  const error = clipStored(message);
   withTransaction(db, () => {
     db.prepare(
       `INSERT INTO entry_skips (account_id, model_id, skip_until, error)

@@ -228,6 +228,70 @@ describe("fallback chain", () => {
     expect(calls).toEqual(["model-b"]);
   });
 
+  it("skips one plan entry for ten minutes and still tries another model on that account", async () => {
+    const db = open();
+    const { conversationId } = seedSameAccount(db);
+    const calls: string[] = [];
+    const failure = { ...classified("quota", "skip", "limit", null), skip: "ten-minutes" as const };
+    const host = makeHost(db, failingThen("missing", failure, answer("other"), calls));
+    const first = sendConversation(host, { conversation: conversationId, id: "msg-1", text: "hi" });
+    await settle(db, first.turn);
+    expect(calls).toEqual(["missing", "other"]);
+    const account = db.prepare("SELECT status, skip_until FROM accounts WHERE id = 'acct-1'").get();
+    if (account === undefined) throw new Error("missing account");
+    expect(text(account, "status")).toBe("unknown");
+    expect(textOrNull(account, "skip_until")).toBeNull();
+    expect(db.prepare("SELECT model_id, skip_until, error FROM entry_skips").all()).toEqual([
+      { model_id: "missing", skip_until: "2026-01-02T03:14:05.000Z", error: "limit" },
+    ]);
+    calls.splice(0);
+    const second = sendConversation(host, { conversation: conversationId, id: "msg-2", text: "again" });
+    await settle(db, second.turn);
+    expect(calls).toEqual(["other"]);
+  });
+
+  it("flags an until-fixed plan failure on the account and does not ask for sign-in", async () => {
+    const db = open();
+    const { conversationId } = seedPair(db);
+    const calls: string[] = [];
+    const failure = { ...classified("quota", "skip", "plan sharing not available", null), skip: "until-fixed" as const };
+    const host = makeHost(db, failingThen("model-a", failure, answer("ok"), calls));
+    const first = sendConversation(host, { conversation: conversationId, id: "msg-1", text: "hi" });
+    await settle(db, first.turn);
+    expect(calls).toEqual(["model-a", "model-b"]);
+    const account = db.prepare("SELECT status, skip_until, error FROM accounts WHERE id = 'acct-1'").get();
+    expect(account).toEqual({ status: "unusable", skip_until: null, error: "plan sharing not available" });
+    expect(db.prepare("SELECT count(*) AS n FROM entry_skips").get()).toEqual({ n: 0 });
+    calls.splice(0);
+    const second = sendConversation(host, { conversation: conversationId, id: "msg-2", text: "again" });
+    await settle(db, second.turn);
+    expect(calls).toEqual(["model-b"]);
+    expect(readTurn(db, conversationId, second.turn).attempts[0]).toMatchObject({
+      outcome: "skipped",
+      error: "plan sharing not available",
+    });
+  });
+
+  it("does not store a skip when the plan route refuses only this request", async () => {
+    const db = open();
+    const { conversationId } = seedPair(db);
+    const calls: string[] = [];
+    const failure = { ...classified("invalid_request", "skip", "rejected field", null), skip: "none" as const };
+    const host = makeHost(db, failingThen("model-a", failure, answer("ok"), calls));
+    const first = sendConversation(host, { conversation: conversationId, id: "msg-1", text: "hi" });
+    await settle(db, first.turn);
+    expect(calls).toEqual(["model-a", "model-b"]);
+    const account = db.prepare("SELECT status, skip_until FROM accounts WHERE id = 'acct-1'").get();
+    if (account === undefined) throw new Error("missing account");
+    expect(text(account, "status")).toBe("unknown");
+    expect(textOrNull(account, "skip_until")).toBeNull();
+    expect(db.prepare("SELECT count(*) AS n FROM entry_skips").get()).toEqual({ n: 0 });
+    calls.splice(0);
+    const second = sendConversation(host, { conversation: conversationId, id: "msg-2", text: "again" });
+    await settle(db, second.turn);
+    expect(calls).toEqual(["model-a", "model-b"]);
+  });
+
   it("stops during the backoff and does not call the next entry", async () => {
     const db = open();
     const { conversationId } = seedPair(db);
@@ -270,7 +334,7 @@ describe("fallback chain", () => {
       db,
       {
         wire: "messages",
-        models: () => Promise.resolve([]),
+        models: () => Promise.resolve({ models: [], builtIn: false }),
         stream: (request) => {
           calls.push(request.model);
           return hang(request.signal);
@@ -316,7 +380,7 @@ describe("fallback chain", () => {
     let calls = 0;
     const host = makeHost(db, {
       wire: "messages",
-      models: () => Promise.resolve([]),
+      models: () => Promise.resolve({ models: [], builtIn: false }),
       stream: () => {
         calls += 1;
         if (calls === 1) throw new Error("boom");
@@ -360,7 +424,7 @@ describe("fallback chain", () => {
     const sink = recorder();
     const host = makeHost(db, {
       wire: "messages",
-      models: () => Promise.resolve([]),
+      models: () => Promise.resolve({ models: [], builtIn: false }),
       stream: (request) => {
         requests.push(request);
         calls += 1;
@@ -496,7 +560,7 @@ function scripted(
 ): Provider {
   return {
     wire: "messages",
-    models: () => Promise.resolve([]),
+    models: () => Promise.resolve({ models: [], builtIn: false }),
     stream: (request) => {
       requests.push(request);
       calls.push(request.model);
@@ -518,7 +582,7 @@ function scripted(
 function failingThen(model: string, failure: FailureClass, ok: AsyncIterable<ModelEvent>, calls: string[] = []): Provider {
   return {
     wire: "messages",
-    models: () => Promise.resolve([]),
+    models: () => Promise.resolve({ models: [], builtIn: false }),
     stream: (request) => {
       calls.push(request.model);
       if (request.model === model) throw new Error(failure.message);
@@ -531,7 +595,7 @@ function failingThen(model: string, failure: FailureClass, ok: AsyncIterable<Mod
 function answering(body: string, calls: string[]): Provider {
   return {
     wire: "messages",
-    models: () => Promise.resolve([]),
+    models: () => Promise.resolve({ models: [], builtIn: false }),
     stream: (request) => {
       calls.push(request.model);
       return answer(body);

@@ -1,4 +1,5 @@
 import { chmod, mkdir, stat, unlink } from "node:fs/promises";
+import { join } from "node:path";
 import { createServer, type Server as HttpServer } from "node:http";
 import { connect } from "node:net";
 import type { DatabaseSync } from "node:sqlite";
@@ -24,6 +25,7 @@ import type { Services } from "../protocol/dispatch.js";
 import type { FetchLike } from "../providers/index.js";
 import { Hub } from "../protocol/hub.js";
 import { loadConfig } from "./config.js";
+import { HOST_ID_FILENAME, readOrCreateHostId } from "./host-id.js";
 import { DaemonError, errorCode } from "./errors.js";
 import type { Keychain } from "../secrets/keychain.js";
 import { openSecretStore, secretsFile, type SecretStore } from "../secrets/store.js";
@@ -128,6 +130,7 @@ export async function startDaemon(options: ServeOptions): Promise<RunningDaemon>
   const paths = dataPaths(options.dataDir);
   assertSocketPathLength(paths.socketPath);
   await ensureLayout(paths);
+  await readOrCreateHostId(join(paths.root, HOST_ID_FILENAME));
   ensureShippedSkills(paths.root);
 
   const started = await openListeners(options, paths, host);

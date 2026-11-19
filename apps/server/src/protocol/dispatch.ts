@@ -91,7 +91,7 @@ const HANDLERS: { readonly [M in MethodName]?: Handler<M> } = {
   },
   "account.list": ({ db }) => listAccounts(db),
   "account.add": async (services, _caller, params) => {
-    const account = await addAccount(services.db, services.secrets, params, services.now().toISOString());
+    const account = await addAccount(services.db, services.secrets, params, services.now().toISOString(), services.fetch);
     noteAccountAdded(services, account.id);
     return account;
   },

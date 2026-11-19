@@ -71,7 +71,7 @@ describe("field rules", () => {
     expect(parse(add, { kind: "subscription", id: "a", label: "A", engine: "codex", apiKey: "k" }).ok).toBe(false);
     expect(parse(add, { kind: "oauth", id: "a", label: "A" })).toEqual({
       ok: false,
-      issues: [{ path: "kind", message: "must be one of api-key, subscription" }],
+      issues: [{ path: "kind", message: "must be one of api-key, subscription, chatgpt" }],
     });
   });
 });

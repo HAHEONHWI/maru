@@ -1,11 +1,81 @@
+import type { ModelInfo } from "@chaeyn/maru-protocol";
+import { isPlainObject } from "@chaeyn/maru-protocol";
 import { classifyResponses } from "./classify.js";
-import { listModels, providerCall, streamWire } from "./http.js";
-import type { Provider } from "./types.js";
+import { joinUrl, listModels, providerCall, redactSecret, streamBuilt, streamWire } from "./http.js";
+import { buildRequest, type BuiltRequest } from "./request.js";
+import type { FetchLike, ModelCatalog, ModelRequest, Provider, ProviderAccount } from "./types.js";
 
-/** OpenAI's `responses` wire. */
+/** Fields the ChatGPT plan preview rejects. The API-key body still sends `max_output_tokens`. */
+const PLAN_OMIT = new Set([
+  "background",
+  "conversation",
+  "max_output_tokens",
+  "max_tool_calls",
+  "metadata",
+  "moderation",
+  "multi_agent",
+  "prompt",
+  "prompt_cache_retention",
+  "safety_identifier",
+  "temperature",
+  "top_logprobs",
+  "top_p",
+  "truncation",
+  "user",
+  "previous_response_id",
+]);
+
+const PLAN_BUILTIN: readonly ModelInfo[] = [
+  { id: "gpt-6.2-sol", label: null, efforts: [], contextWindow: null, images: true },
+  { id: "gpt-6.1-sol", label: null, efforts: [], contextWindow: null, images: true },
+];
+
+export function buildPlanRequest(request: ModelRequest): BuiltRequest {
+  const built = buildRequest("responses", request);
+  const body: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(built.body)) {
+    if (!PLAN_OMIT.has(key)) body[key] = value;
+  }
+  return { path: built.path, body };
+}
+
+export async function listPlanModels(account: ProviderAccount, fetchImpl: FetchLike = fetch): Promise<ModelCatalog> {
+  try {
+    const response = await fetchImpl(joinUrl(account.baseUrl, "/models"), {
+      method: "GET",
+      headers: { accept: "application/json", authorization: `Bearer ${account.apiKey}` },
+    });
+    if (!response.ok) return { models: PLAN_BUILTIN, builtIn: true };
+    const text = redactSecret(await response.text(), account.apiKey);
+    const body = JSON.parse(text) as unknown;
+    if (!isPlainObject(body) || !Array.isArray(body.models)) return { models: PLAN_BUILTIN, builtIn: true };
+    const models: ModelInfo[] = [];
+    for (const item of body.models) {
+      if (!isPlainObject(item) || item.visibility !== "list") continue;
+      const slug = item.slug;
+      if (typeof slug !== "string" || slug.length < 1 || slug.length > 200) continue;
+      const display = item.display_name;
+      const shown = typeof display === "string" ? redactSecret(display, account.apiKey) : "";
+      const label = shown.length >= 1 && shown.length <= 200 ? shown : null;
+      models.push({ id: slug, label, efforts: [], contextWindow: null, images: true });
+    }
+    return { models, builtIn: false };
+  } catch {
+    return { models: PLAN_BUILTIN, builtIn: true };
+  }
+}
+
 export const responsesProvider: Provider = {
   wire: "responses",
-  models: (account, options) => listModels(account, providerCall("responses", options)),
-  stream: (request, account, options) => streamWire("responses", request, account, providerCall("responses", options)),
+  models: async (account, options) => {
+    const fetchImpl = providerCall("responses", options);
+    if (account.plan === true) return listPlanModels(account, fetchImpl);
+    return { models: await listModels(account, fetchImpl), builtIn: false };
+  },
+  stream: (request, account, options) => {
+    const fetchImpl = providerCall("responses", options);
+    if (account.plan === true) return streamBuilt("responses", request, account, buildPlanRequest(request), fetchImpl);
+    return streamWire("responses", request, account, fetchImpl);
+  },
   classify: classifyResponses,
 };
