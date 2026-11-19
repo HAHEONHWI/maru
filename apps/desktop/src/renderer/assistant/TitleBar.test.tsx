@@ -70,4 +70,20 @@ describe('TitleBar sidebar toggle', () => {
     fireEvent.click(screen.getByRole('button', { name: 'New bot' }))
     expect(onNewBot).toHaveBeenCalledTimes(1)
   })
+
+  it('renders no Share entry and no Actions menu', () => {
+    render(
+      <UiProvider container={document.body}>
+        <TitleBar
+          collapsed={false}
+          onToggleCollapsed={() => {}}
+          onSearch={() => {}}
+          onNewBot={() => {}}
+        />
+      </UiProvider>,
+    )
+    expect(screen.queryByRole('button', { name: 'Actions' })).toBeNull()
+    expect(screen.queryByRole('menuitem', { name: /share/i })).toBeNull()
+    expect(screen.queryByText(/share/i)).toBeNull()
+  })
 })

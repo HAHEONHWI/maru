@@ -1,13 +1,11 @@
-import * as DropdownMenu from '@radix-ui/react-dropdown-menu'
 import { useMemo, useSyncExternalStore } from 'react'
 import type { Agent } from '../../shared/assistant'
 import { useResolvedAppearance } from './agentAppearance'
 import { AgentAvatar } from './Avatar'
 import { BotComputerStatus } from './BotComputer'
-import { shortcutLabel, useAssistant, useAssistantState, usePortalContainer } from './context'
+import { shortcutLabel, useAssistant, useAssistantState } from './context'
 import { STATUS_LABELS } from './format'
 import { getBotGroup, loadBotGroups, subscribeBotGroups } from './groups'
-import { Icon } from './icons'
 import { selectCurrentAgent, type AssistantState } from './store'
 import { resolveTheme, useAppearance } from './settings'
 import { IconButton } from './ui'
@@ -48,25 +46,6 @@ function ContextChip({ state, agent }: { state: AssistantState; agent: Agent | n
         </>
       )}
     </div>
-  )
-}
-
-function ActionsMenu() {
-  const container = usePortalContainer()
-  return (
-    <DropdownMenu.Root>
-      <DropdownMenu.Trigger className="icon-button" aria-label="Actions">
-        <Icon name="more" size={18} />
-      </DropdownMenu.Trigger>
-      <DropdownMenu.Portal container={container}>
-        <DropdownMenu.Content className="menu" side="bottom" align="end" sideOffset={6}>
-          <DropdownMenu.Item className="menu-item" disabled>
-            <Icon name="share" />
-            Share (coming soon)
-          </DropdownMenu.Item>
-        </DropdownMenu.Content>
-      </DropdownMenu.Portal>
-    </DropdownMenu.Root>
   )
 }
 
@@ -118,7 +97,6 @@ export function TitleBar({
         {agent && onOpenBotInfo && state.view?.kind === 'agent' && (
           <IconButton label="Bot info" icon="info" onClick={() => onOpenBotInfo(agent.id)} />
         )}
-        <ActionsMenu />
         <IconButton
           label={railOpen ? 'Hide activity' : 'Show activity'}
           icon="panelRight"
