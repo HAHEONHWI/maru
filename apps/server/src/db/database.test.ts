@@ -82,9 +82,14 @@ describe("migrate from an empty file", () => {
       expect(recorded).toEqual([
         { version: 1, name: "phase0_phase1" },
         { version: 2, name: "account_error" },
-        { version: SCHEMA_VERSION, name: "turn_runtime" },
+        { version: 3, name: "turn_runtime" },
+        { version: SCHEMA_VERSION, name: "connectors" },
       ]);
-      expect(SCHEMA_VERSION).toBe(3);
+      expect(SCHEMA_VERSION).toBe(4);
+      expect(names.has("plugins")).toBe(true);
+      expect(names.has("connectors")).toBe(true);
+      expect(names.has("connections")).toBe(true);
+      expect(names.has("mcp_servers")).toBe(false);
       expect(columnNames(db, "accounts")).toContain("error");
       expect(columnNames(db, "turns")).toEqual(
         expect.arrayContaining(["queued", "status_text", "partial_message_id", "partial_text", "routine_id", "prompt"]),
@@ -92,10 +97,16 @@ describe("migrate from an empty file", () => {
       const appliedAt = db
         .prepare("SELECT applied_at FROM schema_migrations WHERE version = 1")
         .get()?.applied_at;
+      const connectorsAppliedAt = db
+        .prepare("SELECT applied_at FROM schema_migrations WHERE version = 4")
+        .get()?.applied_at;
 
       migrate(db);
       expect(db.prepare("SELECT applied_at FROM schema_migrations WHERE version = 1").get()?.applied_at).toBe(
         appliedAt,
+      );
+      expect(db.prepare("SELECT applied_at FROM schema_migrations WHERE version = 4").get()?.applied_at).toBe(
+        connectorsAppliedAt,
       );
       expect(journalMode(db)).toBe("wal");
     } finally {
@@ -134,6 +145,7 @@ describe("migrate from an empty file", () => {
         { version: 1, name: "phase0_phase1" },
         { version: 2, name: "account_error" },
         { version: 3, name: "turn_runtime" },
+        { version: 4, name: "connectors" },
       ]);
       expect(columnNames(db, "turns")).toEqual(expect.arrayContaining(["partial_text", "prompt", "routine_id"]));
     } finally {
@@ -347,6 +359,64 @@ describe("migrate from an empty file", () => {
       });
       expect(second.seq).toBeGreaterThan(first.seq);
       expect(eventsAfter(db, 0).map((event) => event.ref)).toEqual(["m2"]);
+    } finally {
+      db.close();
+    }
+  });
+
+  it("stores an http or stdio connector and refuses a mismatched row", () => {
+    const db = openDatabase(tempDatabaseFile());
+    try {
+      migrate(db);
+      db.prepare(
+        `INSERT INTO connectors (id, title, transport, url, auth)
+         VALUES ('notes', 'Notes', 'http', 'https://example.com/mcp', 'key')`,
+      ).run();
+      db.prepare(
+        `INSERT INTO connectors (id, title, transport, command, args, auth)
+         VALUES ('local-notes', 'Local notes', 'stdio', 'notes-mcp', '[]', 'local')`,
+      ).run();
+      expect(() => {
+        db.prepare(
+          `INSERT INTO connectors (id, title, transport, url, command, auth)
+           VALUES ('bad-http', 'Bad', 'http', 'https://example.com/mcp', 'notes-mcp', 'none')`,
+        ).run();
+      }).toThrow(/CHECK/);
+      expect(() => {
+        db.prepare(
+          `INSERT INTO connectors (id, title, transport, url, auth)
+           VALUES ('Notes', 'Notes', 'http', 'https://example.com/mcp', 'none')`,
+        ).run();
+      }).toThrow(/CHECK/);
+      db.prepare(
+        `INSERT INTO connections (id, connector_id, label, state, created_at)
+         VALUES ('notes-work', 'notes', 'work', 'needs_auth', '2026-01-02T03:04:05.000Z')`,
+      ).run();
+      db.prepare(
+        `INSERT INTO connections (id, connector_id, label, state, created_at)
+         VALUES ('notes-older', 'notes', 'older', 'needs_auth', '2026-01-02T03:04:04.000Z')`,
+      ).run();
+      db.prepare("UPDATE connectors SET default_connection_id = 'notes-work' WHERE id = 'notes'").run();
+      expect(() => {
+        db.prepare("UPDATE connectors SET default_connection_id = 'missing' WHERE id = 'notes'").run();
+      }).toThrow(/FOREIGN KEY/);
+      expect(() => {
+        db.prepare("UPDATE connectors SET default_connection_id = 'notes-work' WHERE id = 'local-notes'").run();
+      }).toThrow(/FOREIGN KEY/);
+      expect(() => {
+        db.prepare("DELETE FROM connections WHERE id = 'notes-work'").run();
+      }).toThrow(/FOREIGN KEY/);
+      db.prepare("UPDATE connectors SET default_connection_id = 'notes-older' WHERE id = 'notes'").run();
+      db.prepare("DELETE FROM connections WHERE id = 'notes-work'").run();
+      expect(() => {
+        db.prepare(
+          `INSERT INTO connections (id, connector_id, label, state, created_at)
+           VALUES ('notes-other', 'notes', 'Work', 'loading', '2026-01-02T03:04:06.000Z')`,
+        ).run();
+      }).toThrow(/CHECK/);
+      db.prepare("DELETE FROM connectors WHERE id = 'notes'").run();
+      expect(db.prepare("SELECT id FROM connections WHERE connector_id = 'notes'").all()).toEqual([]);
+      expect(tableNames(db).has("mcp_servers")).toBe(false);
     } finally {
       db.close();
     }

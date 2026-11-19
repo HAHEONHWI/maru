@@ -6,7 +6,7 @@ import { EVENT_SAMPLES, METHOD_SAMPLES } from "./test/samples.js";
 
 type Path = readonly (string | number)[];
 
-const NOT_ANY_SHAPE = { "not a field": true };
+const NOT_ANY_SHAPE = Number.NaN;
 
 function objectPaths(value: unknown, path: Path = []): Path[] {
   if (Array.isArray(value)) return value.flatMap((entry, index) => objectPaths(entry, [...path, index]));

@@ -4,6 +4,7 @@ import { connect } from "node:net";
 import type { DatabaseSync } from "node:sqlite";
 import type { Duplex } from "node:stream";
 import { PROTOCOL_VERSION } from "@chaeyn/maru-protocol";
+import { unavailableMcpClient, type McpClient } from "../connectors/connectors.js";
 import { migrate, openDatabase } from "../db/database.js";
 import { interruptRunningTurns } from "../loop/engine.js";
 import { SCHEMA_VERSION } from "../db/schema.js";
@@ -69,6 +70,8 @@ export interface ServeOptions {
   readonly keychain?: Keychain;
   /** Provider HTTP calls. Tests pass a fake. The default is the global fetch. */
   readonly fetch?: FetchLike;
+  /** Tool listing. Tests pass a fake. The default does not open a network. */
+  readonly mcp?: McpClient;
   /**
    * When true, exit the process if shutdown is still running after
    * {@link STOP_DEADLINE_MS}, or if a handle is still keeping the loop alive.
@@ -177,6 +180,7 @@ async function openListeners(options: ServeOptions, paths: DataPaths, host: stri
     pairing: new PairingCodes(),
     secrets,
     fetch: options.fetch ?? globalThis.fetch,
+    mcp: options.mcp ?? unavailableMcpClient,
     now: () => new Date(),
   };
   const tcp = createServer(handleHttp(() => snapshot(state), services, "tcp"));
