@@ -87,6 +87,7 @@ describe("maru account", () => {
       home,
       port: 0,
       env: {},
+      platform: "linux",
       fetch: installed.fetch,
       stderr: (line) => {
         lines.push(line);
@@ -217,7 +218,7 @@ describe("maru account", () => {
     const env = { MARU_HOME: dataDir };
     const fetch: FetchLike = () =>
       Promise.resolve(new Response(JSON.stringify({ data: [{ id: "claude-synthetic" }] }), { status: 200 }));
-    const daemon = await startDaemon({ dataDir, home, port: 0, env: {}, fetch, stderr: () => undefined });
+    const daemon = await startDaemon({ dataDir, home, port: 0, env: {}, platform: "linux", fetch, stderr: () => undefined });
     running.push(daemon);
     const cli = (argv: string[], stdinText?: string) => run(argv, { env, home, ...(stdinText === undefined ? {} : { stdinText }) });
 

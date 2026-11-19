@@ -7,6 +7,7 @@ import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, expect, it } from "vitest";
 import { freePort } from "../daemon/temp-home.test-util.js";
 import { SOCKET_MODE, permissionBits } from "../daemon/paths.js";
+import { KEYCHAIN_GUARD_ENV, KEYCHAIN_RESOLUTION_ENV, TEST_PLATFORM_ENV } from "../secrets/keychain.js";
 import { STOP_DEADLINE_MS } from "../daemon/serve.js";
 import { CLOSE_GOING_AWAY } from "../daemon/websocket.js";
 import { newKey, pairOver, TestClient } from "../protocol/test-client.test-util.js";
@@ -151,12 +152,19 @@ it("exits on SIGTERM while a client that finished hello is connected", async () 
 }, 30_000);
 
 function cliEnv(home: string): NodeJS.ProcessEnv {
+  const resolution = process.env[KEYCHAIN_RESOLUTION_ENV];
   return {
     PATH: process.env.PATH ?? "",
     HOME: home,
     MARU_HOME: home,
     TMPDIR: process.env.TMPDIR ?? "/tmp",
     LANG: process.env.LANG ?? "C.UTF-8",
+    // The spawned `maru serve` cannot take a fake keychain. These test-only
+    // variables keep it on the non-macOS sealing path.
+    VITEST: "true",
+    [KEYCHAIN_GUARD_ENV]: "1",
+    [TEST_PLATFORM_ENV]: "linux",
+    ...(resolution === undefined || resolution.length === 0 ? {} : { [KEYCHAIN_RESOLUTION_ENV]: resolution }),
   };
 }
 

@@ -23,7 +23,7 @@ afterEach(async () => {
 describe("maru serve", () => {
   it("serves health and status on one port, with a private socket", async () => {
     const { home, dataDir } = tempHome();
-    const daemon = await startDaemon({ dataDir, port: 0, home, stderr: quiet });
+    const daemon = await startDaemon({ dataDir, port: 0, home, platform: "linux", stderr: quiet });
     running.push(daemon);
 
     expect(daemon.port).toBeGreaterThan(0);
@@ -76,7 +76,7 @@ describe("maru serve", () => {
     const { home, dataDir } = tempHome();
     const port = await freePort();
     const target = join(dataDir, "not-created");
-    await expect(startDaemon({ dataDir: target, host: "0.0.0.0", port, home, stderr: quiet })).rejects.toThrow(
+    await expect(startDaemon({ dataDir: target, host: "0.0.0.0", port, home, platform: "linux", stderr: quiet })).rejects.toThrow(
       /loopback/,
     );
     await expect(stat(target)).rejects.toThrow();
@@ -98,14 +98,14 @@ describe("maru serve", () => {
 
   it("refuses a second daemon and replaces a stale socket file", async () => {
     const { home, dataDir } = tempHome();
-    const first = await startDaemon({ dataDir, port: 0, home, stderr: quiet });
+    const first = await startDaemon({ dataDir, port: 0, home, platform: "linux", stderr: quiet });
     running.push(first);
-    await expect(startDaemon({ dataDir, port: 0, home, stderr: quiet })).rejects.toThrow(/already running/);
+    await expect(startDaemon({ dataDir, port: 0, home, platform: "linux", stderr: quiet })).rejects.toThrow(/already running/);
 
     await first.close();
     running.pop();
     await writeFile(first.socketPath, "stale");
-    const second = await startDaemon({ dataDir, port: 0, home, stderr: quiet });
+    const second = await startDaemon({ dataDir, port: 0, home, platform: "linux", stderr: quiet });
     running.push(second);
     expect(permissionBits((await stat(second.socketPath)).mode)).toBe(SOCKET_MODE);
   });
@@ -113,24 +113,24 @@ describe("maru serve", () => {
   it("saves an explicit port and rejects an unknown config field", async () => {
     const { home, dataDir } = tempHome();
     const port = await freePort();
-    const daemon = await startDaemon({ dataDir, port, home, stderr: quiet });
+    const daemon = await startDaemon({ dataDir, port, home, platform: "linux", stderr: quiet });
     running.push(daemon);
     expect(parseConfig(await readFile(join(dataDir, "config.json"), "utf8"))).toEqual({ port });
     await daemon.close();
     running.pop();
 
     await writeFile(join(dataDir, "config.json"), `${JSON.stringify({ port, host: "127.0.0.1" })}\n`);
-    await expect(startDaemon({ dataDir, home, stderr: quiet })).rejects.toThrow(/unknown field/);
+    await expect(startDaemon({ dataDir, home, platform: "linux", stderr: quiet })).rejects.toThrow(/unknown field/);
   });
 
   it("refuses --join and the OpenClaw directory", async () => {
     const { home, dataDir } = tempHome();
-    await expect(startDaemon({ dataDir, join: "primary.example", home, stderr: quiet })).rejects.toThrow(
+    await expect(startDaemon({ dataDir, join: "primary.example", home, platform: "linux", stderr: quiet })).rejects.toThrow(
       /not available yet/,
     );
     await expect(stat(dataDir)).rejects.toThrow();
     await expect(
-      startDaemon({ dataDir: join(home, ".openclaw"), home, stderr: quiet }),
+      startDaemon({ dataDir: join(home, ".openclaw"), home, platform: "linux", stderr: quiet }),
     ).rejects.toThrow(/OpenClaw/);
   });
 
@@ -141,7 +141,7 @@ describe("maru serve", () => {
     expect(down.exitCode).toBe(1);
     expect(down.stderr).toMatch(/not running/);
 
-    const daemon = await startDaemon({ dataDir, port: 0, home, stderr: quiet });
+    const daemon = await startDaemon({ dataDir, port: 0, home, platform: "linux", stderr: quiet });
     running.push(daemon);
     const status = await run(["status"], { env, home });
     expect(status.exitCode).toBe(0);

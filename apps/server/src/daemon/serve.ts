@@ -13,6 +13,7 @@ import type { FetchLike } from "../providers/index.js";
 import { Hub } from "../protocol/hub.js";
 import { loadConfig } from "./config.js";
 import { DaemonError, errorCode } from "./errors.js";
+import type { Keychain } from "../secrets/keychain.js";
 import { openSecretStore, secretsFile, type SecretStore } from "../secrets/store.js";
 import { handleHttp } from "./http.js";
 import { createLogger, type Logger } from "./log.js";
@@ -58,6 +59,13 @@ export interface ServeOptions {
    * Tests pass `CREDENTIALS_DIRECTORY` here and do not install a service.
    */
   readonly env?: NodeJS.ProcessEnv;
+  /**
+   * Sealing platform for the sealed store. Tests pass `linux`, or a fake
+   * `keychain`, so this process never runs the `security` command.
+   */
+  readonly platform?: NodeJS.Platform;
+  /** Replaces the macOS Keychain. Tests pass a fake. Production omits this. */
+  readonly keychain?: Keychain;
   /** Provider HTTP calls. Tests pass a fake. The default is the global fetch. */
   readonly fetch?: FetchLike;
   /**
@@ -133,6 +141,8 @@ async function openListeners(options: ServeOptions, paths: DataPaths, host: stri
     secrets = await openSecretStore({
       filePath: secretsFile(paths.root),
       env: options.env ?? process.env,
+      ...(options.platform === undefined ? {} : { platform: options.platform }),
+      ...(options.keychain === undefined ? {} : { keychain: options.keychain }),
       log: (level, event, fields) => {
         if (fields === undefined) logger.write(level, event);
         else logger.write(level, event, fields);
