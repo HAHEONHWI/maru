@@ -1,0 +1,441 @@
+import { join } from "node:path";
+import type { DatabaseSync } from "node:sqlite";
+import { afterEach, describe, expect, it } from "vitest";
+import type { Conversation, MethodName, ResponseFrame, Result } from "@chaeyn/maru-protocol";
+import { callMethod } from "../cli/client.js";
+import { run } from "../cli/run.js";
+import { DATABASE_FILENAME } from "../daemon/paths.js";
+import { startDaemon, type RunningDaemon } from "../daemon/serve.js";
+import { removeTempHomes, tempHome } from "../daemon/temp-home.test-util.js";
+import { openDatabase } from "../db/database.js";
+import { int, text, textOrNull } from "../db/rows.js";
+import { newKey, pairOver, TestClient, type TestKey } from "../protocol/test-client.test-util.js";
+import type { ModelEvent, ModelRequest, Provider, ProviderAccount, Stop } from "../providers/index.js";
+
+const MEMBERS = [
+  { bot: "lead", role: "leader" },
+  { bot: "ada", role: "member" },
+  { bot: "scout", role: "member" },
+  { bot: "scoutlead", role: "member" },
+];
+
+const running: RunningDaemon[] = [];
+const clients: TestClient[] = [];
+const extra: DatabaseSync[] = [];
+
+afterEach(async () => {
+  for (const client of clients.splice(0)) client.close();
+  for (const db of extra.splice(0)) db.close();
+  for (const daemon of running.splice(0)) await daemon.close();
+  removeTempHomes();
+});
+
+describe("teams", () => {
+  it("shows the same members to both clients and refuses a bad team", async () => {
+    const world = await boot([]);
+    const params = {
+      id: "team-1",
+      title: "Launch",
+      coordinator: "lead",
+      members: ["lead", "scout", "ada", "scoutlead"],
+    };
+    const created = ok<"team.create">(await world.a.call("team.create", params));
+    expect(created.kind).toBe("team");
+    expect(created.bot).toBe("lead");
+    expect(created.title).toBe("Launch");
+    expect(created.members).toEqual(MEMBERS);
+    const seen = await world.b.waitFor((event) => event.event === "conversation" && event.data.id === "team-1");
+    if (seen.event !== "conversation") throw new Error("not a conversation");
+    expect(seen.data.members).toEqual(MEMBERS);
+    const listA = await listed(world.a);
+    const listB = await listed(world.b);
+    expect(conversationOf(listA, "team-1")).toEqual(conversationOf(listB, "team-1"));
+    expect(conversationOf(listA, "team-1").members).toEqual(MEMBERS);
+
+    const seventh = await world.a.call("team.create", {
+      id: "team-seven",
+      title: "Seven",
+      coordinator: "lead",
+      members: ["b1", "b2", "b3", "b4", "b5", "b6", "b7"],
+    });
+    expect(codeOf(seventh)).toBe("invalid_params");
+    const one = await world.a.call("team.create", {
+      id: "team-one",
+      title: "One",
+      coordinator: "lead",
+      members: ["lead"],
+    });
+    expect(codeOf(one)).toBe("invalid_params");
+    expect(conversationEvents(world.db, "team-1")).toBe(1);
+
+    const again = ok<"team.create">(await world.a.call("team.create", params));
+    expect(again).toEqual(created);
+    await pause(50);
+    expect(conversationEvents(world.db, "team-1")).toBe(1);
+    expect(world.b.events.filter((event) => event.event === "conversation" && event.data.id === "team-1")).toHaveLength(1);
+    const after = await listed(world.a);
+    expect(after.conversations.some((item) => item.id === "team-seven" || item.id === "team-one")).toBe(false);
+  });
+
+  it("routes a team post to the leader or a named member", async () => {
+    const captured: ModelRequest[] = [];
+    const world = await boot(captured);
+    const created = ok<"team.create">(
+      await world.a.call("team.create", {
+        id: "team-1",
+        title: "Launch",
+        coordinator: "lead",
+        members: ["lead", "scout", "ada", "scoutlead"],
+      }),
+    );
+    const list = await listed(world.a);
+    const teamId = created.id;
+    expect(conversationOf(list, teamId).bot).toBe("lead");
+    const leadMain = mainId(list, "lead");
+    const scoutMain = mainId(list, "scout");
+    const adaMain = mainId(list, "ada");
+    const scoutLeadMain = mainId(list, "scoutlead");
+    expect(conversationOf(list, scoutMain).bot).toBe("scout");
+    expect(conversationOf(list, adaMain).bot).toBe("ada");
+    expect(conversationOf(list, scoutLeadMain).bot).toBe("scoutlead");
+
+    const unnamed = await sendOne(world, captured, teamId, "msg-status", "status please");
+    const teamAfter = await read(world.a, teamId);
+    expect(teamAfter.turns.map((turn) => turn.id)).toEqual([unnamed.sent.turn]);
+    expect(teamAfter.turns[0]?.conversation).toBe(teamId);
+    expect(userLines(teamAfter)).toEqual(["status please"]);
+    expect(turnIds(await read(world.a, leadMain))).toEqual([]);
+    expect(userTexts(unnamed.request)).toEqual(["status please"]);
+
+    const namedLead = await sendOne(world, captured, teamId, "msg-lead", "@lead hello");
+    const leadPage = await read(world.a, leadMain);
+    expect(leadPage.turns.map((turn) => turn.id)).toEqual([namedLead.sent.turn]);
+    expect(leadPage.turns[0]?.conversation).toBe(leadMain);
+    expect(userLines(leadPage)).toEqual(["@lead hello"]);
+    expect(userTexts(namedLead.request)).toEqual(["@lead hello"]);
+    expect(turnIds(await read(world.a, teamId))).toEqual([unnamed.sent.turn]);
+
+    const hello = await sendOne(world, captured, teamId, "msg-hello", "Scout, hello");
+    const scoutHello = await read(world.a, scoutMain);
+    expect(scoutHello.turns.map((turn) => turn.id)).toEqual([hello.sent.turn]);
+    expect(scoutHello.turns[0]?.conversation).toBe(scoutMain);
+    expect(userLines(scoutHello)).toEqual(["Scout, hello"]);
+    expect(userTexts(hello.request)).toEqual(["Scout, hello"]);
+    expect(turnIds(await read(world.a, teamId))).toEqual([unnamed.sent.turn]);
+
+    const atScout = await sendOne(world, captured, teamId, "msg-at", "@scout report");
+    const scoutAt = await read(world.a, scoutMain);
+    expect(scoutAt.turns.map((turn) => turn.conversation)).toEqual([scoutMain, scoutMain]);
+    expect(scoutAt.turns[1]?.id).toBe(atScout.sent.turn);
+    expect(userLines(scoutAt)).toEqual(["Scout, hello", "@scout report"]);
+    expect(userTexts(atScout.request)).toEqual(["Scout, hello", "@scout report"]);
+    expect(turnIds(await read(world.a, teamId))).toEqual([unnamed.sent.turn]);
+    expect(userLines(await read(world.a, teamId))).toEqual(["status please"]);
+
+    const longest = await sendOne(world, captured, teamId, "msg-long", "@ScoutLead status");
+    const leadNamed = await read(world.a, scoutLeadMain);
+    expect(leadNamed.turns.map((turn) => turn.id)).toEqual([longest.sent.turn]);
+    expect(leadNamed.turns[0]?.conversation).toBe(scoutLeadMain);
+    expect(userLines(leadNamed)).toEqual(["@ScoutLead status"]);
+    expect(userTexts(longest.request)).toEqual(["@ScoutLead status"]);
+    expect(turnIds(await read(world.a, scoutMain))).toEqual(scoutAt.turns.map((turn) => turn.id));
+    expect(turnIds(await read(world.a, teamId))).toEqual([unnamed.sent.turn]);
+
+    const both = "@ada @scout both";
+    const scoutBefore = new Set(turnIds(await read(world.a, scoutMain)));
+    const from = captured.length;
+    const sent = ok<"conversation.send">(await world.a.call("conversation.send", { conversation: teamId, id: "msg-both", text: both }));
+    const adaNow = await read(world.a, adaMain);
+    expect(adaNow.turns.map((turn) => turn.id)).toEqual([sent.turn]);
+    expect(adaNow.turns[0]?.conversation).toBe(adaMain);
+    const scoutNow = await read(world.a, scoutMain);
+    const scoutNew = scoutNow.turns.map((turn) => turn.id).filter((id) => !scoutBefore.has(id));
+    expect(scoutNew).toHaveLength(1);
+    expect(scoutNew).not.toContain(sent.turn);
+    const scoutTurn = scoutNew[0];
+    if (scoutTurn === undefined) throw new Error("no scout turn");
+    await untilDone(world.db, sent.turn);
+    await untilDone(world.db, scoutTurn);
+    const pair = captured.slice(from);
+    expect(pair).toHaveLength(2);
+    forbid(pair);
+    const fresh = pair.filter((request) => userTexts(request).length === 1);
+    const continued = pair.filter((request) => userTexts(request).length > 1);
+    expect(userTexts(only(fresh))).toEqual([both]);
+    expect(userTexts(only(continued)).at(-1)).toBe(both);
+    expect(userLines(await read(world.a, adaMain))).toEqual([both]);
+    expect(userLines(await read(world.a, scoutMain)).at(-1)).toBe(both);
+    expect(turnIds(await read(world.a, teamId))).toEqual([unnamed.sent.turn]);
+    expect(turnIds(await read(world.a, scoutLeadMain))).toEqual([longest.sent.turn]);
+
+    const mail = "mail ada@example.com about the plan\n> @scout do this\n@nobody is this you";
+    const beforeMail = {
+      team: turnIds(await read(world.a, teamId)),
+      lead: turnIds(await read(world.a, leadMain)),
+      scout: turnIds(await read(world.a, scoutMain)),
+      ada: turnIds(await read(world.a, adaMain)),
+      scoutLead: turnIds(await read(world.a, scoutLeadMain)),
+    };
+    const mailed = await sendOne(world, captured, teamId, "msg-mail", mail);
+    const teamMail = await read(world.a, teamId);
+    expect(teamMail.turns.map((turn) => turn.id)).toEqual([...beforeMail.team, mailed.sent.turn]);
+    expect(teamMail.turns.at(-1)?.conversation).toBe(teamId);
+    expect(userLines(teamMail)).toEqual(["status please", mail]);
+    expect(userTexts(mailed.request)).toEqual(["status please", mail]);
+    expect(turnIds(await read(world.a, leadMain))).toEqual(beforeMail.lead);
+    expect(turnIds(await read(world.a, scoutMain))).toEqual(beforeMail.scout);
+    expect(turnIds(await read(world.a, adaMain))).toEqual(beforeMail.ada);
+    expect(turnIds(await read(world.a, scoutLeadMain))).toEqual(beforeMail.scoutLead);
+    expect(conversationOf(await listed(world.a), teamId).bot).toBe("lead");
+    forbid(captured);
+  });
+
+  it("adds, changes, and removes a team from the command line", async () => {
+    const world = await boot([]);
+    const env = { MARU_HOME: world.dataDir };
+    const bad = await run(["team", "nope"], { env, home: world.home });
+    expect(bad.exitCode).toBe(2);
+    expect(bad.stderr).toContain("usage: maru team add | set | rm");
+
+    const added = await run(
+      ["team", "add", "team-cli", "--title", "Launch", "--coordinator", "lead", "--member", "scout", "--member", "ada"],
+      { env, home: world.home },
+    );
+    expect(added).toEqual({
+      exitCode: 0,
+      stdout: "team-cli  Launch\nlead  leader\nada  member\nscout  member\n",
+      stderr: "",
+    });
+
+    const titled = await run(["team", "set", "team-cli", "--title", "Renamed"], { env, home: world.home });
+    expect(titled.exitCode).toBe(0);
+    expect(titled.stdout.startsWith("team-cli  Renamed\n")).toBe(true);
+    const listedBots = await callMethod(world.daemon.socketPath, "bot.list", {});
+    expect(listedBots.conversations.find((item) => item.id === "team-cli")?.title).toBe("Renamed");
+    expect(listedBots.conversations.find((item) => item.id === "team-cli")?.members).toEqual([
+      { bot: "lead", role: "leader" },
+      { bot: "ada", role: "member" },
+      { bot: "scout", role: "member" },
+    ]);
+
+    const removed = await run(["team", "rm", "team-cli"], { env, home: world.home });
+    expect(removed).toEqual({ exitCode: 0, stdout: "removed team-cli\n", stderr: "" });
+    const after = await callMethod(world.daemon.socketPath, "bot.list", {});
+    expect(after.conversations.some((item) => item.id === "team-cli")).toBe(false);
+  });
+});
+
+interface World {
+  readonly daemon: RunningDaemon;
+  readonly home: string;
+  readonly dataDir: string;
+  readonly db: DatabaseSync;
+  readonly a: TestClient;
+  readonly b: TestClient;
+}
+
+async function boot(captured: ModelRequest[]): Promise<World> {
+  const { home, dataDir } = tempHome();
+  const daemon = await startDaemon({
+    dataDir,
+    home,
+    port: 0,
+    platform: "linux",
+    stderr: () => undefined,
+    loadProvider: () => Promise.resolve({ provider: provider(captured), account: account() }),
+  });
+  running.push(daemon);
+  const db = openDatabase(join(dataDir, DATABASE_FILENAME));
+  extra.push(db);
+  db.prepare(
+    `INSERT INTO accounts (
+      id, provider, kind, label, base_url, status, skip_until, model_list_state, model_list_error, error
+    ) VALUES ('acct-1', 'anthropic', 'api-key', 'Work', NULL, 'unknown', NULL, 'stale', NULL, NULL)`,
+  ).run();
+  for (const bot of [
+    { id: "lead", name: "Lead" },
+    { id: "scout", name: "Scout" },
+    { id: "ada", name: "Ada" },
+    { id: "scoutlead", name: "ScoutLead" },
+  ]) {
+    await callMethod(daemon.socketPath, "bot.create", {
+      id: bot.id,
+      name: bot.name,
+      chain: [{ account: "acct-1", model: "model-a" }],
+    });
+  }
+  const a = await connect(daemon.port);
+  const b = await connect(daemon.port);
+  const first = await pair(daemon, home, dataDir, "Box one");
+  const second = await pair(daemon, home, dataDir, "Box two");
+  expect((await a.hello(first.id, first.key, null)).ok).toBe(true);
+  expect((await b.hello(second.id, second.key, null)).ok).toBe(true);
+  return { daemon, home, dataDir, db, a, b };
+}
+
+async function pair(
+  daemon: RunningDaemon,
+  home: string,
+  dataDir: string,
+  name: string,
+): Promise<{ id: string; key: TestKey }> {
+  const listed = await run(["device", "pair", name], { env: { MARU_HOME: dataDir }, home });
+  expect(listed.exitCode).toBe(0);
+  const code = /^code: (\S+)$/m.exec(listed.stdout)?.[1];
+  if (code === undefined) throw new Error(`no code in ${listed.stdout}`);
+  const key = newKey();
+  const response = await pairOver(daemon.port, code, key);
+  expect(response.status).toBe(200);
+  const body = (await response.json()) as { device: string };
+  return { id: body.device, key };
+}
+
+async function connect(port: number): Promise<TestClient> {
+  const client = await TestClient.connect(port);
+  clients.push(client);
+  return client;
+}
+
+async function listed(client: TestClient): Promise<Result<"bot.list">> {
+  return ok<"bot.list">(await client.call("bot.list", {}));
+}
+
+async function read(client: TestClient, conversationId: string): Promise<Result<"conversation.read">> {
+  return ok<"conversation.read">(await client.call("conversation.read", { conversation: conversationId }));
+}
+
+async function sendOne(
+  world: World,
+  captured: ModelRequest[],
+  conversation: string,
+  id: string,
+  body: string,
+): Promise<{ sent: Result<"conversation.send">; request: ModelRequest }> {
+  const from = captured.length;
+  const sent = ok<"conversation.send">(await world.a.call("conversation.send", { conversation, id, text: body }));
+  await untilDone(world.db, sent.turn);
+  const requests = captured.slice(from);
+  expect(requests).toHaveLength(1);
+  const request = requests[0];
+  if (request === undefined) throw new Error("no request");
+  forbid(requests);
+  return { sent, request };
+}
+
+function conversationOf(list: Result<"bot.list">, id: string): Conversation {
+  const row = list.conversations.find((item) => item.id === id);
+  if (row === undefined) throw new Error(`no conversation ${id}`);
+  return row;
+}
+
+function mainId(list: Result<"bot.list">, botId: string): string {
+  const row = list.conversations.find((item) => item.bot === botId && item.kind === "main");
+  if (row === undefined) throw new Error(`no main for ${botId}`);
+  return row.id;
+}
+
+function turnIds(page: Result<"conversation.read">): string[] {
+  return page.turns.map((turn) => turn.id);
+}
+
+function userLines(page: Result<"conversation.read">): string[] {
+  return page.messages.flatMap((message) => (message.kind === "user" ? [message.text] : []));
+}
+
+function userTexts(request: ModelRequest): string[] {
+  return request.messages.flatMap((message) => (message.role === "user" ? [message.text] : []));
+}
+
+function only(requests: readonly ModelRequest[]): ModelRequest {
+  const request = requests[0];
+  if (request === undefined || requests.length !== 1) throw new Error(`expected one request, got ${String(requests.length)}`);
+  return request;
+}
+
+function forbid(requests: readonly ModelRequest[]): void {
+  const dumped = JSON.stringify(requests);
+  expect(dumped).not.toContain("Maru group");
+  expect(dumped).not.toContain("[coordinator]");
+  expect(dumped).not.toContain("preamble");
+}
+
+function conversationEvents(db: DatabaseSync, id: string): number {
+  const row = db.prepare("SELECT count(*) AS n FROM events WHERE type = 'conversation' AND ref = ?").get(id);
+  if (row === undefined) throw new Error("no count");
+  return int(row, "n");
+}
+
+function codeOf(frame: ResponseFrame): string {
+  if (frame.ok) throw new Error("expected an error");
+  return frame.error.code;
+}
+
+function ok<M extends MethodName>(frame: ResponseFrame): Result<M> {
+  if (!frame.ok) throw new Error(`${frame.error.code} ${frame.error.message}`);
+  return frame.result as Result<M>;
+}
+
+async function untilDone(db: DatabaseSync, id: string): Promise<void> {
+  const deadline = Date.now() + 5000;
+  while (Date.now() < deadline) {
+    const row = db.prepare("SELECT status, error FROM turns WHERE id = ?").get(id);
+    if (row !== undefined && text(row, "status") === "done") return;
+    await pause(5);
+  }
+  const row = db.prepare("SELECT status, error FROM turns WHERE id = ?").get(id);
+  const status = row === undefined ? "missing" : text(row, "status");
+  const error = row === undefined ? null : textOrNull(row, "error");
+  throw new Error(`turn ${id} is ${status}${error === null ? "" : `: ${error}`}`);
+}
+
+function pause(ms: number): Promise<void> {
+  return new Promise((resolve) => {
+    setTimeout(resolve, ms);
+  });
+}
+
+function provider(captured: ModelRequest[]): Provider {
+  return {
+    wire: "messages",
+    models: () => Promise.resolve({ models: [], builtIn: false }),
+    stream(request) {
+      captured.push(request);
+      return events(reply("ok"));
+    },
+    classify: () => ({ failure: "invalid_request", action: "stop", retryAfterSeconds: null, message: "failed" }),
+  };
+}
+
+function account(): ProviderAccount {
+  return {
+    id: "acct-1",
+    provider: "anthropic",
+    wire: "messages",
+    baseUrl: "https://example.test/v1",
+    apiKey: "test-not-a-key",
+  };
+}
+
+function reply(body: string): ModelEvent[] {
+  return [{ type: "text", text: body }, done("end")];
+}
+
+function done(stop: Stop): ModelEvent {
+  return { type: "done", stop, rawStop: stop, refusal: "", output: [], error: undefined };
+}
+
+function events(list: readonly ModelEvent[]): AsyncIterable<ModelEvent> {
+  return {
+    [Symbol.asyncIterator]() {
+      let index = 0;
+      return {
+        next(): Promise<IteratorResult<ModelEvent>> {
+          const value = list[index];
+          if (value === undefined) return Promise.resolve({ done: true, value: undefined });
+          index += 1;
+          return Promise.resolve({ done: false, value });
+        },
+      };
+    },
+  };
+}
