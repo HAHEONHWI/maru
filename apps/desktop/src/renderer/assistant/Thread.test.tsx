@@ -465,6 +465,7 @@ describe('Thread stick-to-bottom', () => {
     style.textContent = `${readCss('./tokens.css')}\n${readCss('./panel.css')}`
     document.head.append(style)
     try {
+      await import('./Markdown')
       const items = [
         bubble('u1', 'user', 'Please save that and link it from the weekly page.'),
         bubble(
