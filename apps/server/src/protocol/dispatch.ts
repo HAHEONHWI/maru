@@ -4,6 +4,8 @@ import { addAccount, listAccounts, removeAccount, testAccount } from "../account
 import { createBot, listBots } from "../bots/bots.js";
 import { displayCode, type PairingCodes } from "../devices/pairing.js";
 import { listDevices, revokeDevice } from "../devices/devices.js";
+import { noteAccountAdded, refreshModels } from "../models/refresh.js";
+import { listModelAccounts } from "../models/store.js";
 import { Cancelled, safeMessage, type FetchLike } from "../providers/index.js";
 import type { SecretStore } from "../secrets/store.js";
 import { MethodError } from "./errors.js";
@@ -41,10 +43,16 @@ const HANDLERS: { readonly [M in MethodName]?: Handler<M> } = {
     return {};
   },
   "account.list": ({ db }) => listAccounts(db),
-  "account.add": ({ db, secrets, now }, _caller, params) => addAccount(db, secrets, params, now().toISOString()),
+  "account.add": async (services, _caller, params) => {
+    const account = await addAccount(services.db, services.secrets, params, services.now().toISOString());
+    noteAccountAdded(services, account.id);
+    return account;
+  },
   "account.remove": ({ db, secrets, now }, _caller, params) => removeAccount(db, secrets, params.id, now().toISOString()),
   "account.test": ({ db, secrets, fetch, now }, _caller, params) =>
     testAccount(db, secrets, fetch, params.id, now().toISOString()),
+  "model.list": ({ db, now }, _caller, params) => listModelAccounts(db, now(), params.account),
+  "model.refresh": (services, _caller, params) => refreshModels(services, params.key, params.account),
 };
 
 /**

@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { ACCOUNT_USAGE, parseAccountArgs, runAccount, type AccountArgs } from "./account.js";
 import { fetchStatus, formatStatus } from "./client.js";
 import { DEVICE_USAGE, parseDeviceArgs, runDevice, type DeviceArgs } from "./device.js";
+import { MODEL_USAGE, parseModelArgs, runModel, type ModelArgs } from "./model.js";
 import { doctorExitCode, formatDoctor, runDoctor } from "./doctor.js";
 import { DaemonError, errorCode, UsageError } from "../daemon/errors.js";
 import { dataPaths, resolveDataDir } from "../daemon/paths.js";
@@ -27,6 +28,7 @@ export const COMMANDS = {
   doctor: "client",
   device: "client",
   account: "client",
+  model: "client",
   unlock: "client",
   service: "local",
 } as const;
@@ -39,7 +41,7 @@ commands:
   doctor                               check the local daemon
   unlock                               give the fallback passphrase
   service install                      install the user service
-${ACCOUNT_USAGE}${DEVICE_USAGE}
+${ACCOUNT_USAGE}${MODEL_USAGE}${DEVICE_USAGE}
 The data directory is ~/.maru, or MARU_HOME when that is set.
 The daemon listens on loopback only: 127.0.0.1, or ::1.
 maru serve --join is not available yet.
@@ -87,6 +89,7 @@ type Parsed =
   | { readonly command: "doctor" }
   | { readonly command: "device"; readonly device: DeviceArgs }
   | { readonly command: "account"; readonly account: AccountArgs }
+  | { readonly command: "model"; readonly model: ModelArgs }
   | { readonly command: "unlock" }
   | { readonly command: "service-install" };
 
@@ -99,6 +102,7 @@ export function parseArgs(argv: readonly string[]): Parsed {
   if (!isCommand(command)) throw new UsageError(`unknown command ${command}`);
   if (command === "device") return { command, device: parseDeviceArgs(argv.slice(1)) };
   if (command === "account") return { command, account: parseAccountArgs(argv.slice(1)) };
+  if (command === "model") return { command, model: parseModelArgs(argv.slice(1)) };
   if (command === "service") return parseService(argv.slice(1));
   if (command === "unlock") {
     if (argv.length > 1) {
@@ -137,6 +141,9 @@ export async function run(argv: readonly string[], options: RunOptions = {}): Pr
     }
     if (parsed.command === "account") {
       return await runAccount(parsed.account, dataPaths(dataDir).socketPath, options);
+    }
+    if (parsed.command === "model") {
+      return await runModel(parsed.model, dataPaths(dataDir).socketPath);
     }
     if (parsed.command === "unlock") return await unlockCommand(dataDir, options);
     if (parsed.command === "service-install") return await serviceInstallCommand(dataDir, home, env, options);

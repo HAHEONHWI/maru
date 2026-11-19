@@ -7,6 +7,7 @@ import { PROTOCOL_VERSION } from "@chaeyn/maru-protocol";
 import { migrate, openDatabase } from "../db/database.js";
 import { SCHEMA_VERSION } from "../db/schema.js";
 import { PairingCodes } from "../devices/pairing.js";
+import { noteSecretsUnlocked, startModelMaintenance } from "../models/refresh.js";
 import type { Services } from "../protocol/dispatch.js";
 import type { FetchLike } from "../providers/index.js";
 import { Hub } from "../protocol/hub.js";
@@ -90,6 +91,7 @@ interface Started {
   readonly unix: HttpServer;
   readonly sockets: WebSocketHub;
   readonly state: DaemonStatus;
+  readonly stopModels: () => void;
 }
 
 /**
@@ -114,6 +116,7 @@ export async function startDaemon(options: ServeOptions): Promise<RunningDaemon>
   const close = async (): Promise<void> => {
     if (closed) return;
     closed = true;
+    started.stopModels();
     armExitDeadline(options.exitProcess);
     started.logger.write("info", "stopping");
     await closeQuietly(() => started.sockets.close());
@@ -179,6 +182,7 @@ async function openListeners(options: ServeOptions, paths: DataPaths, host: stri
   const unix = createServer(handleHttp(() => snapshot(state), services, "unix", async (passphrase) => {
     try {
       await secrets.unlock(passphrase);
+      noteSecretsUnlocked(services);
       return { ok: true };
     } catch (error) {
       if (error instanceof DaemonError) return { ok: false, code: error.code, message: error.message };
@@ -201,7 +205,21 @@ async function openListeners(options: ServeOptions, paths: DataPaths, host: stri
       socket: paths.socketPath,
       pid: state.pid,
     });
-    return { paths, host, logger, secrets, db, tcp, unix, sockets, state: snapshot(state) };
+    const maintenance = startModelMaintenance(services);
+    return {
+      paths,
+      host,
+      logger,
+      secrets,
+      db,
+      tcp,
+      unix,
+      sockets,
+      state: snapshot(state),
+      stopModels: () => {
+        maintenance.stop();
+      },
+    };
   } catch (error) {
     const attached = sockets;
     if (attached !== undefined) await closeQuietly(() => attached.close());

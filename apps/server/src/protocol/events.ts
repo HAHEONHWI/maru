@@ -4,6 +4,7 @@ import { readAccount } from "../accounts/accounts.js";
 import { readBot, readConversation } from "../bots/bots.js";
 import type { StoredEvent } from "../db/database.js";
 import { readDevice } from "../devices/devices.js";
+import { readPresented } from "../models/store.js";
 
 /**
  * The newest `seq` ever assigned, including rows the trim removed.
@@ -59,6 +60,10 @@ export function renderEvent(db: DatabaseSync, event: StoredEvent): EventFrame | 
       const account = readAccount(db, ref);
       const data = account === null ? { change: "delete" as const, id: ref } : { change: "upsert" as const, account };
       return { event: "account", seq: event.seq, data };
+    }
+    case "model": {
+      const list = readPresented(db, ref, new Date());
+      return list === null ? null : { event: "model", seq: event.seq, data: list };
     }
     default:
       return null;

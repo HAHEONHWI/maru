@@ -1,0 +1,87 @@
+import type { ModelInfo } from "@chaeyn/maru-protocol";
+
+/**
+ * Facts the provider's `/models` payload does not send (spec 0027 §2.2).
+ * Unknown ids keep empty efforts, a null context window, and `images: true`.
+ * Context sizes are the published window for that family; a disagreed window
+ * stays null rather than a guessed number.
+ */
+export type ModelFacts = {
+  readonly efforts: readonly string[];
+  readonly contextWindow: number | null;
+  readonly images: boolean;
+};
+
+const CLAUDE_EFFORTS = ["low", "medium", "high", "xhigh", "max"] as const;
+const REASONING_EFFORTS = ["low", "medium", "high"] as const;
+
+/** A provider with no list endpoint may ship its whole list here. None do in phase 1. */
+const SHIPPED: Readonly<Record<string, readonly ModelInfo[]>> = {};
+
+export function shippedModels(provider: string): readonly ModelInfo[] | null {
+  return SHIPPED[provider] ?? null;
+}
+
+export function modelFacts(id: string): ModelFacts | null {
+  return claudeFacts(id) ?? openaiFacts(id);
+}
+
+type DecorateInput = {
+  readonly id: string;
+  readonly label: string | null;
+  readonly efforts: readonly string[];
+  readonly contextWindow: number | null;
+  readonly images?: boolean;
+};
+
+/**
+ * Fill effort, context, and images for a known id.
+ * A non-empty effort list or a context window from the provider wins.
+ * Images for a known id come from the table: the list endpoint does not
+ * report them, and the adapters currently always say true.
+ */
+export function decorateModel(model: DecorateInput): ModelInfo {
+  const facts = modelFacts(model.id);
+  const efforts = model.efforts.length > 0 ? [...model.efforts] : [...(facts?.efforts ?? [])];
+  return {
+    id: model.id,
+    label: model.label,
+    efforts,
+    contextWindow: model.contextWindow ?? facts?.contextWindow ?? null,
+    images: facts?.images ?? model.images ?? true,
+  };
+}
+
+function claudeFacts(id: string): ModelFacts | null {
+  if (!id.startsWith("claude-")) return null;
+  const match = /^claude-(opus|sonnet|haiku|fable|mythos)-(\d+)(?:-(\d+))?/.exec(id);
+  if (match === null) return { efforts: [], contextWindow: 200_000, images: true };
+  const family = match[1] ?? "";
+  const major = Number(match[2]);
+  const minor = match[3] === undefined ? 0 : Number(match[3]);
+  const current = family === "fable" || family === "mythos" || major >= 4;
+  const million =
+    family === "fable" ||
+    family === "mythos" ||
+    major >= 5 ||
+    (family === "haiku" && major >= 5) ||
+    ((family === "opus" || family === "sonnet") && major === 4 && minor >= 6);
+  return {
+    efforts: current ? [...CLAUDE_EFFORTS] : [],
+    contextWindow: million ? 1_000_000 : 200_000,
+    images: true,
+  };
+}
+
+function openaiFacts(id: string): ModelFacts | null {
+  if (id.startsWith("gpt-4o")) return { efforts: [], contextWindow: 128_000, images: true };
+  if (id.startsWith("gpt-4.1")) return { efforts: [], contextWindow: 1_047_576, images: true };
+  if (id.startsWith("gpt-5") || id.startsWith("gpt-6")) {
+    return { efforts: [...REASONING_EFFORTS], contextWindow: null, images: true };
+  }
+  if (id === "o3" || id.startsWith("o3-") || id.startsWith("o4")) {
+    return { efforts: [...REASONING_EFFORTS], contextWindow: 200_000, images: !id.startsWith("o3-mini") };
+  }
+  if (id.startsWith("o1")) return { efforts: [...REASONING_EFFORTS], contextWindow: 200_000, images: false };
+  return null;
+}
