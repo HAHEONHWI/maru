@@ -15,7 +15,7 @@ export const MESSAGE_KINDS = [
 ] as const;
 export type MessageKind = (typeof MESSAGE_KINDS)[number];
 
-export const CONVERSATION_KINDS = ["main", "briefing", "group", "worker"] as const;
+export const CONVERSATION_KINDS = ["main", "briefing", "team", "worker"] as const;
 export type ConversationKind = (typeof CONVERSATION_KINDS)[number];
 
 export const PERMISSION_MODES = ["read-only", "guarded", "workspace", "full"] as const;
@@ -59,7 +59,6 @@ export const PHASE_0_1_TABLES = [
 /** §3.2 tables created by a later phase, not by migration 1. */
 export const DEFERRED_TABLES = [
   "agents",
-  "group_members",
   "pins",
   "routine_runs",
   "routines",
@@ -86,7 +85,7 @@ function sqlTextList(values: readonly string[]): string {
 }
 
 const messageKinds = sqlTextList(MESSAGE_KINDS);
-const conversationKinds = sqlTextList(CONVERSATION_KINDS);
+const conversationKinds = sqlTextList(["main", "briefing", "group", "worker"]);
 const permissionModes = sqlTextList(PERMISSION_MODES);
 const turnTriggers = sqlTextList(TURN_TRIGGERS);
 const turnStatuses = sqlTextList(TURN_STATUSES);
@@ -428,6 +427,55 @@ ALTER TABLE reactions ADD COLUMN removed_at TEXT;
 CREATE UNIQUE INDEX reactions_id ON reactions (id) WHERE id IS NOT NULL;
 `;
 
+const TEAM_MEMBERS_SQL = `
+CREATE TABLE conversations_team (
+  id TEXT PRIMARY KEY,
+  bot_id TEXT NOT NULL REFERENCES bots (id),
+  kind TEXT NOT NULL CHECK (kind IN ('main', 'briefing', 'team', 'worker')),
+  title TEXT,
+  model_override TEXT,
+  effort TEXT,
+  permission_mode TEXT CHECK (
+    permission_mode IS NULL OR permission_mode IN ('read-only', 'guarded', 'workspace', 'full')
+  ),
+  context_summary TEXT,
+  summarized_through_seq INTEGER CHECK (
+    summarized_through_seq IS NULL OR summarized_through_seq > 0
+  ),
+  read_through_seq INTEGER NOT NULL DEFAULT 0 CHECK (read_through_seq >= 0),
+  unread_count INTEGER NOT NULL DEFAULT 0 CHECK (unread_count >= 0),
+  created_at TEXT NOT NULL
+);
+
+INSERT INTO conversations_team (
+  id, bot_id, kind, title, model_override, effort, permission_mode,
+  context_summary, summarized_through_seq, read_through_seq, unread_count, created_at
+)
+SELECT
+  id, bot_id, CASE kind WHEN 'group' THEN 'team' ELSE kind END, title, model_override, effort, permission_mode,
+  context_summary, summarized_through_seq, read_through_seq, unread_count, created_at
+FROM conversations;
+
+DROP TABLE conversations;
+ALTER TABLE conversations_team RENAME TO conversations;
+
+CREATE UNIQUE INDEX conversations_one_main
+  ON conversations (bot_id)
+  WHERE kind = 'main';
+
+CREATE UNIQUE INDEX conversations_one_briefing
+  ON conversations (bot_id)
+  WHERE kind = 'briefing';
+
+CREATE TABLE team_members (
+  conversation_id TEXT NOT NULL REFERENCES conversations (id) ON DELETE CASCADE,
+  bot_id TEXT NOT NULL REFERENCES bots (id),
+  role TEXT NOT NULL CHECK (role IN ('leader', 'member')),
+  PRIMARY KEY (conversation_id, bot_id)
+);
+CREATE UNIQUE INDEX team_members_one_leader ON team_members (conversation_id) WHERE role = 'leader';
+`;
+
 export const MIGRATIONS: readonly Migration[] = [
   {
     version: 1,
@@ -474,6 +522,12 @@ export const MIGRATIONS: readonly Migration[] = [
     version: 9,
     name: "reaction_row",
     sql: REACTION_ROW_SQL,
+  },
+  {
+    version: 10,
+    name: "team_members",
+    sql: TEAM_MEMBERS_SQL,
+    foreignKeys: "off",
   },
 ];
 
