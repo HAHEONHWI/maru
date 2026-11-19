@@ -86,8 +86,9 @@ describe("migrate from an empty file", () => {
         { version: 4, name: "connectors" },
         { version: 5, name: "entry_skips" },
         { version: 6, name: "chatgpt_account" },
+        { version: 7, name: "approval_binding" },
       ]);
-      expect(SCHEMA_VERSION).toBe(6);
+      expect(SCHEMA_VERSION).toBe(7);
       expect(names.has("plugins")).toBe(true);
       expect(names.has("connectors")).toBe(true);
       expect(names.has("connections")).toBe(true);
@@ -96,6 +97,7 @@ describe("migrate from an empty file", () => {
       expect(columnNames(db, "accounts")).toEqual(
         expect.arrayContaining(["error", "client_id", "subject", "model_list_builtin"]),
       );
+      expect(columnNames(db, "approvals")).toEqual(expect.arrayContaining(["binding"]));
       expect(columnNames(db, "turns")).toEqual(
         expect.arrayContaining(["queued", "status_text", "partial_message_id", "partial_text", "routine_id", "prompt"]),
       );
@@ -155,6 +157,7 @@ describe("migrate from an empty file", () => {
         { version: 4, name: "connectors" },
         { version: 5, name: "entry_skips" },
         { version: 6, name: "chatgpt_account" },
+        { version: 7, name: "approval_binding" },
       ]);
       expect(tableNames(db).has("entry_skips")).toBe(true);
       expect(columnNames(db, "turns")).toEqual(expect.arrayContaining(["partial_text", "prompt", "routine_id"]));
@@ -263,6 +266,7 @@ describe("migrate from an empty file", () => {
         { version: 4, name: "connectors" },
         { version: 5, name: "entry_skips" },
         { version: 6, name: "chatgpt_account" },
+        { version: 7, name: "approval_binding" },
       ]);
       db.prepare(
         `INSERT INTO entry_skips (account_id, model_id, skip_until, error)

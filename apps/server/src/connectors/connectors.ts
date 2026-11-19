@@ -18,6 +18,7 @@ import {
 import { appendEvent, withTransaction } from "../db/database.js";
 import { int, json, text, textOrNull, type Row } from "../db/rows.js";
 import { dropConnectorAllowlist } from "../permissions/allowlist.js";
+import { canonicalJson } from "../permissions/canonical.js";
 import { effectFor, ruleEffect } from "../permissions/effect.js";
 import { DaemonError } from "../daemon/errors.js";
 import { MethodError } from "../protocol/errors.js";
@@ -1051,17 +1052,3 @@ function targetOf(row: Row): unknown {
   throw new Error(`stored connector ${text(row, "id")} has an unknown transport`);
 }
 
-function canonicalJson(value: unknown): string {
-  if (value === null) return "null";
-  if (typeof value === "string" || typeof value === "boolean") return JSON.stringify(value);
-  if (typeof value === "number") {
-    if (!Number.isFinite(value)) throw new Error("json number must be finite");
-    return JSON.stringify(value);
-  }
-  if (Array.isArray(value)) return `[${value.map((item) => canonicalJson(item)).join(",")}]`;
-  if (isPlainObject(value)) {
-    const keys = Object.keys(value).sort();
-    return `{${keys.map((key) => `${JSON.stringify(key)}:${canonicalJson(value[key])}`).join(",")}}`;
-  }
-  throw new Error("json value is not supported");
-}

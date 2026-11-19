@@ -25,6 +25,7 @@ export interface ApprovalRequest {
   readonly detail: string;
   readonly actor: string;
   readonly signal?: AbortSignal;
+  readonly binding?: string;
 }
 
 interface Settler {
@@ -98,8 +99,8 @@ export function requestApproval(input: ApprovalRequest): Promise<ApprovalAnswer>
       input.db
         .prepare(
           `INSERT INTO approvals (
-            id, bot_id, conversation_id, tool, summary, detail, status, expires_at, decided_by, decided_at
-          ) VALUES (?, ?, ?, ?, ?, ?, 'pending', ?, NULL, NULL)`,
+            id, bot_id, conversation_id, tool, summary, detail, status, expires_at, decided_by, decided_at, binding
+          ) VALUES (?, ?, ?, ?, ?, ?, 'pending', ?, NULL, NULL, ?)`,
         )
         .run(
           id,
@@ -109,6 +110,7 @@ export function requestApproval(input: ApprovalRequest): Promise<ApprovalAnswer>
           clipSummary(input.summary),
           clipDetail(input.detail),
           expiresAt,
+          input.binding ?? null,
         );
       appendEvent(input.db, { type: "approval", ref: id, createdAt: input.now });
       writeAudit(input.db, input.now, input.actor, "tool.ask", `${id} ${clipTool(input.tool)}`);

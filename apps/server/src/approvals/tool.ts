@@ -34,6 +34,7 @@ export async function approveToolCall(
     detail: assessed.detail,
     actor,
     signal: call.signal,
+    ...(assessed.binding === undefined ? {} : { binding: assessed.binding }),
   });
   if (call.signal.aborted) throw new Cancelled();
   if (answer === "allow") return execute({ ...call, granted: true });

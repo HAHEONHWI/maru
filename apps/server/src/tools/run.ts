@@ -11,6 +11,7 @@ import { textOrNull } from "../db/rows.js";
 import type { McpClient } from "../connectors/connectors.js";
 import { runnerIs, setToolRunner, type StoredToolCall, type ToolOutcome } from "../loop/engine.js";
 import { classifyCommand, commandReferencesFile } from "../permissions/command.js";
+import { approvalBinding } from "../permissions/canonical.js";
 import { decide, type DecideRequest, type Decision } from "../permissions/decide.js";
 import { effectFor, ruleEffect } from "../permissions/effect.js";
 import { readResolvedMode } from "../permissions/mode.js";
@@ -51,6 +52,7 @@ export type ToolAssessment =
       readonly tool: string;
       readonly summary: string;
       readonly detail: string;
+      readonly binding?: string;
     };
 
 type Classified =
@@ -62,6 +64,7 @@ type Classified =
       readonly decision: Decision | null;
       readonly summary: string;
       readonly detail: string;
+      readonly binding: string | null;
     }
   | {
       readonly kind: "ruled";
@@ -85,19 +88,23 @@ export function installToolRunner(
 }
 
 export async function assessInstalled(call: StoredToolCall): Promise<ToolAssessment | null> {
-  if (installedRunner === null || installedEnv === null || !runnerIs(installedRunner)) return null;
-  const classified = await classify(installedEnv, call);
+  const env = installedEnv;
+  if (installedRunner === null || env === null || !runnerIs(installedRunner)) return null;
+  const classified = await classify(env, call);
   if (classified.kind === "stored") return { kind: "stored" };
   if (classified.kind === "connector") {
     if (classified.decision === null) return { kind: "stored" };
     const tool = call.name.length > 0 ? call.name.slice(0, 200) : "connector_call";
-    return {
-      kind: "ruled",
+    const ruled = {
+      kind: "ruled" as const,
       decision: classified.decision,
       tool,
       summary: classified.summary,
       detail: classified.detail,
     };
+    if (classified.decision !== "ask" || classified.binding === null) return ruled;
+    rememberBinding(env.db, call.messageId, classified.binding);
+    return { ...ruled, binding: classified.binding };
   }
   const tool = call.name.length > 0 ? call.name.slice(0, 200) : "tool";
   return {
@@ -126,7 +133,11 @@ async function runCall(env: ToolEnvironment, call: StoredToolCall): Promise<Tool
   if (classified.kind === "connector") {
     if (classified.decision !== null) {
       const askWaived = call.granted === true && classified.decision === "ask";
-      if (!askWaived) {
+      if (askWaived) {
+        if (classified.binding === null || storedBinding(env.db, call.messageId) !== classified.binding) {
+          return outcome("denied", "Not allowed", "This call is not allowed.");
+        }
+      } else {
         const refused = refusal(classified.decision);
         if (refused !== null) return refused;
       }
@@ -154,7 +165,7 @@ async function classify(env: ToolEnvironment, call: StoredToolCall): Promise<Cla
   if (args === null) return storedOutcomeOf(outcome("failed", "The arguments are not valid.", "The arguments are not valid."));
   const connector = connectorToolName(call.name);
   if (connector === "connector_search") {
-    return { kind: "connector", name: connector, args, decision: null, summary: "", detail: "" };
+    return { kind: "connector", name: connector, args, decision: null, summary: "", detail: "", binding: null };
   }
   if (connector === "connector_call") return classifyConnectorCall(env, call, args);
   const parsed = parseAction(call.name, args);
@@ -212,6 +223,11 @@ function classifyConnectorCall(env: ToolEnvironment, call: StoredToolCall, args:
     { allowlist: bot.allowlist, orchestrator: bot.orchestrator },
   );
   const detail = JSON.stringify(inspected.arguments);
+  const binding = approvalBinding({
+    address: inspected.address,
+    tool: inspected.tool.name,
+    arguments: inspected.arguments,
+  });
   return {
     kind: "connector",
     name: "connector_call",
@@ -219,6 +235,7 @@ function classifyConnectorCall(env: ToolEnvironment, call: StoredToolCall, args:
     decision,
     summary: `${inspected.address} ${inspected.tool.name}`.slice(0, 500),
     detail: detail.length <= 4000 ? detail : detail.slice(0, 4000),
+    binding,
   };
 }
 
@@ -262,6 +279,36 @@ function readSkillTool(dataDir: string, name: string, offset: number, limit: num
   if (body === null) return outcome("failed", "No such skill", "No such skill");
   const text = textLines(body).slice(offset, offset + limit).join("\n");
   return outcome("done", text, text);
+}
+
+function rememberBinding(db: DatabaseSync, messageId: string, binding: string): void {
+  const data = messageData(db, messageId);
+  if (data === null) return;
+  if (typeof data["binding"] === "string") return;
+  data["binding"] = binding;
+  db.prepare("UPDATE messages SET data = ? WHERE id = ?").run(JSON.stringify(data), messageId);
+}
+
+function storedBinding(db: DatabaseSync, messageId: string): string | null {
+  const data = messageData(db, messageId);
+  if (data === null) return null;
+  const binding = data["binding"];
+  return typeof binding === "string" ? binding : null;
+}
+
+function messageData(db: DatabaseSync, messageId: string): Record<string, unknown> | null {
+  const row = db.prepare("SELECT data FROM messages WHERE id = ?").get(messageId);
+  if (row === undefined) return null;
+  const raw = textOrNull(row, "data");
+  if (raw === null) return {};
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw) as unknown;
+  } catch {
+    return null;
+  }
+  if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) return null;
+  return parsed as Record<string, unknown>;
 }
 
 function storedOutcome(db: DatabaseSync, messageId: string): ToolOutcome | "missing" | "run" {
