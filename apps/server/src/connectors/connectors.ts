@@ -809,24 +809,23 @@ function recomputeToolEffects(db: DatabaseSync, connectorId: string, now: string
   const connector = readConnector(db, connectorId);
   if (connector === null) return;
   for (const connection of connector.connections) {
-    let changed = false;
-    const tools = connection.tools.map((tool) => {
-      const effect = effectFor({
-        name: tool.name,
-        userEffect: ruleEffect(connector.toolRules, tool.name),
-        pluginEffect: null,
-        trustReadOnly: connector.trustReadOnly,
-        readOnlyHint: tool.readOnlyHint === true,
-        destructiveHint: tool.destructiveHint === true,
-      });
-      if (effect === tool.effect) return tool;
-      changed = true;
-      return { ...tool, effect };
-    });
-    if (!changed) continue;
+    const tools = connection.tools.map((tool) => toolWithEffect(connector, tool));
+    if (tools.every((tool, index) => tool === connection.tools[index])) continue;
     db.prepare("UPDATE connections SET tools = ? WHERE id = ?").run(JSON.stringify(tools), connection.id);
     appendEvent(db, { type: "connection", ref: connection.id, createdAt: now });
   }
+}
+
+function toolWithEffect(connector: Connector, tool: Connection["tools"][number]): Connection["tools"][number] {
+  const effect = effectFor({
+    name: tool.name,
+    userEffect: ruleEffect(connector.toolRules, tool.name),
+    pluginEffect: null,
+    trustReadOnly: connector.trustReadOnly,
+    readOnlyHint: tool.readOnlyHint === true,
+    destructiveHint: tool.destructiveHint === true,
+  });
+  return effect === tool.effect ? tool : { ...tool, effect };
 }
 
 function changedToolNames(stored: Connection["tools"], incoming: Connection["tools"]): string[] {
