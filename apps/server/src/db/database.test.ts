@@ -93,8 +93,10 @@ describe("migrate from an empty file", () => {
         { version: 9, name: "reaction_row" },
         { version: 10, name: "approval_draft" },
         { version: 11, name: "routines" },
+        { version: 12, name: "import_sources" },
       ]);
-      expect(SCHEMA_VERSION).toBe(11);
+      expect(SCHEMA_VERSION).toBe(12);
+      expect(names.has("import_sources")).toBe(true);
       expect(columnNames(db, "reactions")).toEqual(expect.arrayContaining(["id", "removed_at"]));
       expect(names.has("plugins")).toBe(true);
       expect(columnNames(db, "plugins")).toContain("skills");
@@ -172,6 +174,7 @@ describe("migrate from an empty file", () => {
         { version: 9, name: "reaction_row" },
         { version: 10, name: "approval_draft" },
         { version: 11, name: "routines" },
+        { version: 12, name: "import_sources" },
       ]);
       expect(tableNames(db).has("entry_skips")).toBe(true);
       expect(columnNames(db, "turns")).toEqual(expect.arrayContaining(["partial_text", "prompt", "routine_id"]));
@@ -287,6 +290,7 @@ describe("migrate from an empty file", () => {
         { version: 9, name: "reaction_row" },
         { version: 10, name: "approval_draft" },
         { version: 11, name: "routines" },
+        { version: 12, name: "import_sources" },
       ]);
       db.prepare(
         `INSERT INTO entry_skips (account_id, model_id, skip_until, error)

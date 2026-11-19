@@ -14,14 +14,15 @@ afterEach(async () => {
 });
 
 describe("maru commands", () => {
-  it("keeps backup, restore, and service on the host, and other commands on the socket", () => {
+  it("keeps backup, restore, import, and service on the host, and other commands on the socket", () => {
     expect(COMMANDS.serve).toBe("daemon");
     expect(COMMANDS.service).toBe("local");
     expect(COMMANDS.backup).toBe("local");
     expect(COMMANDS.restore).toBe("local");
+    expect(COMMANDS.import).toBe("local");
     for (const [name, kind] of Object.entries(COMMANDS)) {
       if (name === "serve") expect(kind).toBe("daemon");
-      else if (name === "service" || name === "backup" || name === "restore") expect(kind).toBe("local");
+      else if (name === "service" || name === "backup" || name === "restore" || name === "import") expect(kind).toBe("local");
       else expect(kind).toBe("client");
     }
   });
@@ -195,6 +196,7 @@ describe("maru commands", () => {
     expect(help.stdout).toContain("model ls");
     expect(help.stdout).toContain("settings get");
     expect(help.stdout).toContain("profile read");
+    expect(help.stdout).toContain("import openclaw");
 
     const unknown = await run(["nope"], { env, home });
     expect(unknown.exitCode).toBe(2);

@@ -452,6 +452,19 @@ CREATE TABLE routine_runs (
 CREATE INDEX routine_runs_routine ON routine_runs (routine_id, started_at);
 `;
 
+const IMPORT_SOURCES_SQL = `
+CREATE TABLE import_sources (
+  kind TEXT NOT NULL CHECK (kind IN (
+    'bot', 'conversation', 'message', 'reaction', 'turn',
+    'media', 'routine', 'routine_run', 'worker', 'file'
+  )),
+  source_id TEXT NOT NULL,
+  row_id TEXT NOT NULL,
+  PRIMARY KEY (kind, source_id)
+);
+CREATE UNIQUE INDEX import_sources_row ON import_sources (kind, row_id);
+`;
+
 export const MIGRATIONS: readonly Migration[] = [
   {
     version: 1,
@@ -508,6 +521,11 @@ export const MIGRATIONS: readonly Migration[] = [
     version: 11,
     name: "routines",
     sql: ROUTINES_SQL,
+  },
+  {
+    version: 12,
+    name: "import_sources",
+    sql: IMPORT_SOURCES_SQL,
   },
 ];
 

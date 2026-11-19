@@ -6,6 +6,7 @@ import { APPROVAL_USAGE, parseApprovalArgs, runApproval, type ApprovalArgs } fro
 import { backupData, restoreData } from "../backup/backup.js";
 import { parseBackupFile } from "./backup.js";
 import { BOT_USAGE, parseBotArgs, runBot, type BotArgs } from "./bot.js";
+import { parseImportArgs, runImportCommand, type ImportArgs } from "./import.js";
 import { CONNECTOR_USAGE, parseConnectorArgs, runConnector, type ConnectorArgs } from "./connector.js";
 import { CONVERSATION_USAGE, parseConversationArgs, runConversation, type ConversationArgs } from "./conversation.js";
 import { parsePluginArgs, PLUGIN_USAGE, runPlugin, type PluginArgs } from "./plugin.js";
@@ -31,10 +32,6 @@ import { installService } from "../service/install.js";
 import { stableNodePath } from "../service/node-path.js";
 import type { CommandRunner } from "../secrets/command.js";
 
-/**
- * Commands this binary ships. `serve` is the daemon. `service` writes the user
- * service before the daemon exists.
- */
 export const COMMANDS = {
   serve: "daemon",
   status: "client",
@@ -57,6 +54,7 @@ export const COMMANDS = {
   service: "local",
   backup: "local",
   restore: "local",
+  import: "local",
 } as const;
 
 export const USAGE = `usage: maru <command>
@@ -70,6 +68,7 @@ commands:
   service install                      install the user service
   backup <file>                        copy the data directory to a file
   restore <file>                       replace the data directory from a file
+  import openclaw [--from <dir>] [--dry-run]   read an OpenClaw state directory
 ${ACCOUNT_USAGE}${CONNECTOR_USAGE}${PLUGIN_USAGE}${MODEL_USAGE}${DEVICE_USAGE}${SEND_USAGE}${REACT_USAGE}${ROUTINE_USAGE}${SETTINGS_USAGE}${BOT_USAGE}${PROFILE_USAGE}${SKILL_USAGE}${APPROVAL_USAGE}${CONVERSATION_USAGE}
 The data directory is ~/.maru, or MARU_HOME when that is set.
 The daemon listens on loopback only: 127.0.0.1, or ::1.
@@ -105,6 +104,7 @@ export interface RunOptions {
   readonly open?: (authorizeUrl: string) => boolean | Promise<boolean>;
   readonly readPaste?: () => string | Promise<string>;
   readonly fetch?: typeof fetch;
+  readonly now?: string;
 }
 
 type ServeArgs = {
@@ -137,7 +137,8 @@ type Parsed =
   | { readonly command: "unlock" }
   | { readonly command: "service-install" }
   | { readonly command: "backup"; readonly file: string }
-  | { readonly command: "restore"; readonly file: string };
+  | { readonly command: "restore"; readonly file: string }
+  | { readonly command: "import"; readonly importArgs: ImportArgs };
 
 export function parseArgs(argv: readonly string[]): Parsed {
   const command = argv[0];
@@ -163,6 +164,7 @@ export function parseArgs(argv: readonly string[]): Parsed {
   if (command === "service") return parseService(argv.slice(1));
   if (command === "backup") return { command, file: parseBackupFile(argv.slice(1), "backup") };
   if (command === "restore") return { command, file: parseBackupFile(argv.slice(1), "restore") };
+  if (command === "import") return { command: "import", importArgs: parseImportArgs(argv.slice(1)) };
   if (command === "unlock") {
     if (argv.length > 1) {
       throw new UsageError("unlock reads a passphrase from the terminal, not from an argument");
@@ -246,6 +248,9 @@ export async function run(argv: readonly string[], options: RunOptions = {}): Pr
     if (parsed.command === "restore") {
       await restoreData({ dataDir, file: parsed.file });
       return { exitCode: 0, stdout: "", stderr: "" };
+    }
+    if (parsed.command === "import") {
+      return await runImportCommand(parsed.importArgs, dataDir, home, options.now ?? new Date().toISOString());
     }
     return await serveCommand(parsed, dataDir, home, options);
   } catch (error) {
