@@ -422,16 +422,16 @@ describe('Sidebar roster', () => {
     }
   })
 
-  it('centres a lone pinned bot via the agent-grid column var and keeps Groups sentence case', async () => {
+  it('centres a lone pinned bot via the agent-grid column var and keeps Teams sentence case', async () => {
     pinAgent('chief')
     await renderSidebar({ width: 272 })
     const pinned = screen.getByRole('group', { name: 'Pinned bots' })
     expect(pinned.className).toBe('agent-grid')
     expect(pinned.getAttribute('style')).toContain('--agent-grid-cols: 3')
     expect(within(pinned).getAllByRole('button')).toHaveLength(1)
-    const groupsHeading = screen.getByText('Groups')
+    const groupsHeading = screen.getByText('Teams')
     expect(groupsHeading.className).toContain('groups-heading')
-    expect(groupsHeading.textContent).toBe('Groups')
+    expect(groupsHeading.textContent).toBe('Teams')
   })
 
   it('rail layout shows avatars only with name+action tooltips and bottom controls', async () => {
@@ -443,7 +443,7 @@ describe('Sidebar roster', () => {
     expect(screen.queryByText('Found three sources on the topic.')).toBeNull()
     expect(screen.getByRole('button', { name: 'Expand sidebar' })).toBeTruthy()
     expect(screen.getByRole('button', { name: 'New bot' })).toBeTruthy()
-    expect(screen.getByRole('button', { name: 'New group' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'New team' })).toBeTruthy()
     expect(screen.getByRole('separator', { name: '' })).toBeTruthy()
 
     const chief = screen.getByRole('button', { name: /Chief/ })

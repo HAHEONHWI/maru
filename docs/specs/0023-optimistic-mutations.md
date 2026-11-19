@@ -55,9 +55,9 @@ Unknown id up front: insert `pending:<localId>` agent (dimmed), close the dialog
 
 With a Maru Server paired (`index.serverPaired`), the app makes the bot's id itself (a UUID) and the placeholder carries that id, so there is no swap: `bot.create` takes the id, a Retry sends the same id and cannot create a second bot, and the dimmed row stays until the roster lists the id (`reconcileOverlay` drops it then), since the server answers before its `bot` event arrives. Delete of a server bot calls `bot.delete` through the same overlay as a Gateway bot.
 
-### Groups
+### Teams
 
-Create, rename, and delete do every local write inside `apply()` (`groupMutations.ts`), so the toast's Retry redoes the local row and the Gateway call together. A new or renamed group row is dimmed (`data-pending`) until `sessions.create` / `sessions.patch` returns. Create checks `tools.agentToAgent` first; only an explicit `enabled: false` stops it at the notice. An unreadable policy (no `config.get` or `operator.read`) does not block, because the Gateway default is on.
+Create, rename, and delete do every local write inside `apply()` (`groupMutations.ts`), so the toast's Retry redoes the local row and the Gateway call together. A new or renamed team row is dimmed (`data-pending`) until `sessions.create` / `sessions.patch` returns. Create checks `tools.agentToAgent` first; only an explicit `enabled: false` stops it at the notice. An unreadable policy (no `config.get` or `operator.read`) does not block, because the Gateway default is on.
 
 ### Local-instant (documented)
 

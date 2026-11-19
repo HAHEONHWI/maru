@@ -48,7 +48,7 @@ export function parseNotificationSettings(raw: unknown): NotificationSettings | 
   if (typeof mutedAgents === 'string') return mutedAgents
   const mutedGroups = parseStringList(
     value.mutedGroups,
-    'Muted groups must be a list of session keys.',
+    'Muted teams must be a list of session keys.',
   )
   if (typeof mutedGroups === 'string') return mutedGroups
   return {
