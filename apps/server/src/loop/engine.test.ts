@@ -1,0 +1,707 @@
+import { join } from "node:path";
+import type { DatabaseSync } from "node:sqlite";
+import { afterEach, describe, expect, it } from "vitest";
+import type { EventFrame, Message } from "@chaeyn/maru-protocol";
+import { isPlainObject } from "@chaeyn/maru-protocol";
+import { createBot, listBots } from "../bots/bots.js";
+import { callMethod } from "../cli/client.js";
+import { readConversationPage } from "../conversations/messages.js";
+import { listStoredMessages } from "../conversations/messages.js";
+import { migrate, openDatabase } from "../db/database.js";
+import { int, text, textOrNull } from "../db/rows.js";
+import { removeTempDirs, tempDatabaseFile } from "../db/temp-database.test-util.js";
+import { DATABASE_FILENAME } from "../daemon/paths.js";
+import { startDaemon, type RunningDaemon } from "../daemon/serve.js";
+import { removeTempHomes, tempHome } from "../daemon/temp-home.test-util.js";
+import type { Subscriber } from "../protocol/hub.js";
+import { Hub } from "../protocol/hub.js";
+import {
+  Cancelled,
+  type FailureClass,
+  type FetchLike,
+  type ModelEvent,
+  type ModelRequest,
+  type Provider,
+  type ProviderAccount,
+  type Stop,
+} from "../providers/index.js";
+import type { SecretStore } from "../secrets/store.js";
+import {
+  executeTool,
+  interruptRunningTurns,
+  sendConversation,
+  setToolRunner,
+  startTurn,
+  STEP_LIMIT,
+  stopConversation,
+  unavailableTool,
+  type LoopHost,
+  type StoredToolCall,
+} from "./engine.js";
+
+const NOW = "2026-01-02T03:04:05.000Z";
+const dbs: DatabaseSync[] = [];
+const running: RunningDaemon[] = [];
+const gates: { release: () => void }[] = [];
+
+afterEach(async () => {
+  for (const gate of gates.splice(0)) gate.release();
+  await new Promise((resolve) => {
+    setTimeout(resolve, 30);
+  });
+  setToolRunner(unavailableTool);
+  for (const db of dbs.splice(0)) db.close();
+  for (const daemon of running.splice(0)) await daemon.close();
+  removeTempDirs();
+  removeTempHomes();
+});
+
+describe("turn engine", () => {
+  it("returns a turn id before any model call", async () => {
+    const db = open();
+    const { conversationId } = seed(db);
+    let called = false;
+    const host = makeHost(db, providerOf({
+      wire: "messages",
+      stream: () => {
+        called = true;
+        return answer("Hello");
+      },
+    }));
+    const sent = sendConversation(host, { conversation: conversationId, id: "msg-1", text: "hi" });
+    expect(called).toBe(false);
+    expect(sent.turn.length).toBeGreaterThan(0);
+    expect(sent.message).toBe("msg-1");
+    await settle(db, sent.turn);
+    expect(called).toBe(true);
+    expect(texts(db, conversationId)).toEqual(["hi", "Hello"]);
+  });
+
+  it("stores narration on the step and one assistant reply", async () => {
+    const db = open();
+    const { conversationId } = seed(db);
+    const seen: StoredToolCall[] = [];
+    setToolRunner((call) => {
+      seen.push(call);
+      const row = db.prepare("SELECT data FROM messages WHERE id = ?").get(call.messageId);
+      if (row === undefined) throw new Error("step was not stored before the tool ran");
+      const data = JSON.parse(text(row, "data")) as unknown;
+      if (!isPlainObject(data)) throw new Error("step data is not an object");
+      expect(data.status).toBe("running");
+      expect(data.result).toBeUndefined();
+      expect(data.narration).toBe("I'll look");
+      return Promise.resolve({ status: "done", summary: "found it", text: "found a row" });
+    });
+    const requests: ModelRequest[] = [];
+    const host = makeHost(db, providerOf({
+      wire: "messages",
+      stream: (request) => {
+        requests.push(request);
+        if (requests.length === 1) {
+          return events([
+            { type: "text", text: "I'll look" },
+            { type: "tool_call", call: { id: "call-1", name: "search", arguments: "{\"q\":\"x\"}" } },
+            done("tool_use"),
+          ]);
+        }
+        return answer("The answer");
+      },
+    }));
+    const sent = sendConversation(host, { conversation: conversationId, id: "msg-1", text: "find it" });
+    await settle(db, sent.turn);
+    expect(executeTool).toBeTypeOf("function");
+    expect(seen).toHaveLength(1);
+    expect(seen[0]?.name).toBe("search");
+    const rows = listStoredMessages(db, conversationId);
+    expect(rows.map((row) => row.message.kind)).toEqual(["user", "step", "assistant"]);
+    const step = rows[1]?.message;
+    const reply = rows[2]?.message;
+    if (step?.kind !== "step" || reply?.kind !== "assistant") throw new Error("expected a step and one reply");
+    expect(step.narration).toBe("I'll look");
+    expect(step.summary).toBe("found it");
+    expect(reply.text).toBe("The answer");
+    expect(rows.filter((row) => row.message.kind === "assistant")).toHaveLength(1);
+    const tool = requests[1]?.messages.find((message) => message.role === "tool");
+    expect(tool).toEqual({ role: "tool", callId: "call-1", text: "found a row" });
+  });
+
+  it("sends responses done.output back on the next assistant message", async () => {
+    const db = open();
+    const { conversationId } = seed(db);
+    const output = [
+      { type: "reasoning", id: "rs_1" },
+      { type: "function_call", call_id: "call-1", name: "search", arguments: "{}" },
+    ];
+    const requests: ModelRequest[] = [];
+    const host = makeHost(db, providerOf({
+      wire: "responses",
+      stream: (request) => {
+        requests.push(request);
+        if (requests.length === 1) {
+          return events([
+            { type: "text", text: "Looking" },
+            { type: "tool_call", call: { id: "call-1", name: "search", arguments: "{}" } },
+            done("tool_use", output),
+          ]);
+        }
+        return events([{ type: "text", text: "Done" }, done("end", [{ type: "message", id: "msg_out" }])]);
+      },
+    }));
+    const sent = sendConversation(host, { conversation: conversationId, id: "msg-1", text: "go" });
+    await settle(db, sent.turn);
+    const assistant = requests[1]?.messages.find((message) => message.role === "assistant");
+    expect(assistant).toMatchObject({ role: "assistant", output });
+    const stored = listStoredMessages(db, conversationId).find((row) => row.message.kind === "assistant");
+    expect(stored?.output).toEqual([{ type: "message", id: "msg_out" }]);
+  });
+
+  it("treats a missing done as a cut stream and does not keep the partial text", async () => {
+    const db = open();
+    const { conversationId } = seed(db);
+    const classified: unknown[] = [];
+    const host = makeHost(db, providerOf({
+      wire: "messages",
+      classify: (error) => {
+        classified.push(error);
+        return failure("network", error instanceof Error ? error.message : "cut");
+      },
+      stream: () => events([{ type: "text", text: "partial answer" }]),
+    }));
+    const sent = sendConversation(host, { conversation: conversationId, id: "msg-1", text: "hi" });
+    await settle(db, sent.turn);
+    expect(turnState(db, sent.turn)).toBe("error");
+    expect(classified[0]).toBeInstanceOf(Error);
+    expect(isPlainObject(classified[0]) && "stop" in classified[0]).toBe(false);
+    expect(texts(db, conversationId)).toEqual(["hi", "the stream ended before done"]);
+    expect(listStoredMessages(db, conversationId).some((row) => row.message.kind === "assistant")).toBe(false);
+    expect(partialOf(db, sent.turn)).toEqual({ message: null, text: null });
+  });
+
+  it.each([
+    ["refusal", "refusal"],
+    ["content_filter", "refusal"],
+    ["context_window", "context_too_long"],
+    ["error", "network"],
+  ] as const)("passes done.stop %s to classify and ends the turn as error", async (stop, kind) => {
+    const db = open();
+    const { conversationId } = seed(db);
+    const classified: unknown[] = [];
+    const host = makeHost(db, providerOf({
+      wire: "messages",
+      classify: (error) => {
+        classified.push(error);
+        return failure(kind, `${stop} happened`);
+      },
+      stream: () => events([{ type: "text", text: "no" }, done(stop)]),
+    }));
+    const sent = sendConversation(host, { conversation: conversationId, id: "msg-1", text: "hi" });
+    await settle(db, sent.turn);
+    expect(turnState(db, sent.turn)).toBe("error");
+    expect(classified).toEqual([expect.objectContaining({ type: "done", stop })]);
+    expect(listStoredMessages(db, conversationId).some((row) => row.message.kind === "assistant")).toBe(false);
+    const turn = readConversationPage(db, { conversation: conversationId }).turns.find((item) => item.id === sent.turn);
+    expect(turn?.attempts).toEqual([
+      expect.objectContaining({ account: "acct-1", model: "model-a", outcome: "failed", error: `${stop} happened` }),
+    ]);
+  });
+
+  it("does not pass end, tool_use, or max_tokens to classify", async () => {
+    const db = open();
+    const { conversationId } = seed(db);
+    const classified: unknown[] = [];
+    let calls = 0;
+    const host = makeHost(db, providerOf({
+      wire: "messages",
+      classify: (error) => {
+        classified.push(error);
+        return failure("network", "should not classify");
+      },
+      stream: () => {
+        calls += 1;
+        if (calls === 1) {
+          return events([
+            { type: "tool_call", call: { id: "call-1", name: "search", arguments: "{}" } },
+            done("tool_use"),
+          ]);
+        }
+        return events([{ type: "text", text: "bounded" }, done("max_tokens")]);
+      },
+    }));
+    const sent = sendConversation(host, { conversation: conversationId, id: "msg-1", text: "hi" });
+    await settle(db, sent.turn);
+    expect(classified).toEqual([]);
+    expect(turnState(db, sent.turn)).toBe("done");
+    expect(texts(db, conversationId)).toContain("bounded");
+  });
+
+  it("ends as stopped when the provider throws Cancelled", async () => {
+    const db = open();
+    const { conversationId } = seed(db);
+    const classified: unknown[] = [];
+    const host = makeHost(db, providerOf({
+      wire: "messages",
+      classify: (error) => {
+        classified.push(error);
+        return failure("network", "no");
+      },
+      stream: () => {
+        throw new Cancelled();
+      },
+    }));
+    const sent = sendConversation(host, { conversation: conversationId, id: "msg-1", text: "hi" });
+    await settle(db, sent.turn);
+    expect(turnState(db, sent.turn)).toBe("stopped");
+    expect(classified).toEqual([]);
+    expect(texts(db, conversationId)).toEqual(["hi", "Stopped."]);
+  });
+
+  it("stops a running turn and a queued turn once", async () => {
+    const db = open();
+    const { conversationId } = seed(db);
+    const hold = gate();
+    let calls = 0;
+    const host = makeHost(db, providerOf({
+      wire: "messages",
+      stream: async function* (request) {
+        calls += 1;
+        await hold.promise;
+        if (request.signal?.aborted) throw new Cancelled();
+        yield* answer("late");
+      },
+    }));
+    const first = sendConversation(host, { conversation: conversationId, id: "msg-1", text: "one" });
+    await started(db, first.turn);
+    await until(() => calls >= 1, "the stream did not start");
+    const second = sendConversation(host, { conversation: conversationId, id: "msg-2", text: "two" });
+    expect(turnState(db, second.turn)).toBe("queued");
+    stopConversation(host, { conversation: conversationId, key: "stop-1" });
+    stopConversation(host, { conversation: conversationId, key: "stop-1" });
+    hold.release();
+    await settle(db, first.turn);
+    await settle(db, second.turn);
+    expect(turnState(db, first.turn)).toBe("stopped");
+    expect(turnState(db, second.turn)).toBe("stopped");
+    expect(calls).toBe(1);
+  });
+
+  it("queues a second user turn and lets a routine run beside it", async () => {
+    const db = open();
+    const { conversationId } = seed(db);
+    const hold = gate();
+    const requests: ModelRequest[] = [];
+    let routineSawUser = false;
+    const host = makeHost(db, providerOf({
+      wire: "messages",
+      stream: async function* (request) {
+        requests.push(request);
+        const routine = request.messages.some((message) => message.role === "user" && message.text === "check the calendar");
+        if (routine) {
+          const row = db.prepare("SELECT status, queued FROM turns WHERE trigger = 'user' AND queued = 0").get();
+          routineSawUser = row !== undefined && text(row, "status") === "running";
+          yield* answer("Nothing due");
+          return;
+        }
+        await hold.promise;
+        if (request.signal?.aborted) throw new Cancelled();
+        const users = request.messages.filter((message) => message.role === "user");
+        const mine = users.at(-1);
+        yield* answer(mine !== undefined && mine.text === "two" ? "second" : "first");
+      },
+    }));
+    const first = sendConversation(host, { conversation: conversationId, id: "msg-1", text: "one" });
+    await started(db, first.turn);
+    await until(() => requests.length >= 1, "the user stream did not start");
+    const second = sendConversation(host, { conversation: conversationId, id: "msg-2", text: "two" });
+    expect(turnState(db, second.turn)).toBe("queued");
+    const routine = startTurn(host, {
+      conversationId,
+      trigger: "routine",
+      routineId: "routine-1",
+      prompt: "check the calendar",
+    });
+    await settle(db, routine.turn);
+    expect(routineSawUser).toBe(true);
+    expect(turnState(db, first.turn)).toBe("running");
+    expect(turnState(db, second.turn)).toBe("queued");
+    const routineRequest = requests.find((request) =>
+      request.messages.some((message) => message.role === "user" && message.text === "check the calendar"),
+    );
+    expect(routineRequest?.messages.map((message) => message.role === "user" ? message.text : message.role)).toEqual([
+      "check the calendar",
+    ]);
+    hold.release();
+    await settle(db, first.turn);
+    await settle(db, second.turn);
+    expect(texts(db, conversationId)).toEqual(["one", "two", "Nothing due", "first", "second"]);
+    const card = listStoredMessages(db, conversationId).find((row) => row.message.kind === "card");
+    expect(card?.message.kind === "card" ? card.message.routine : null).toBe("routine-1");
+  });
+
+  it("makes the last of 20 model calls with tools turned off", async () => {
+    const db = open();
+    const { conversationId } = seed(db);
+    const requests: ModelRequest[] = [];
+    const host = makeHost(db, providerOf({
+      wire: "messages",
+      stream: (request) => {
+        requests.push(request);
+        if (request.tools === undefined) return answer("bounded");
+        return events([
+          { type: "tool_call", call: { id: `call-${String(requests.length)}`, name: "search", arguments: "{}" } },
+          done("tool_use"),
+        ]);
+      },
+    }));
+    const sent = sendConversation(host, { conversation: conversationId, id: "msg-1", text: "loop" });
+    await settle(db, sent.turn);
+    expect(requests).toHaveLength(STEP_LIMIT);
+    expect(requests[STEP_LIMIT - 1]?.tools).toBeUndefined();
+    expect(requests[STEP_LIMIT - 2]?.tools?.map((tool) => tool.name)).toEqual(["search"]);
+    expect(texts(db, conversationId)).toContain("bounded");
+    expect(turnState(db, sent.turn)).toBe("done");
+  });
+
+  it("draws a reply that arrives during a read once", async () => {
+    const db = open();
+    const { conversationId } = seed(db);
+    const hold = gate();
+    const sink = recorder();
+    const host = makeHost(db, providerOf({
+      wire: "messages",
+      stream: async function* (request) {
+        yield { type: "text", text: "Hel" };
+        await hold.promise;
+        if (request.signal?.aborted) throw new Cancelled();
+        yield { type: "text", text: "lo" };
+        yield done("end");
+      },
+    }));
+    host.hub.add(sink);
+    const sent = sendConversation(host, { conversation: conversationId, id: "msg-1", text: "hi" });
+    await seenPartial(db, sent.turn, "Hel");
+    const page = readConversationPage(db, { conversation: conversationId });
+    expect(page.messages.map((message) => message.id)).toEqual(["msg-1"]);
+    const partial = page.turns.find((turn) => turn.id === sent.turn)?.partial;
+    expect(partial?.text).toBe("Hel");
+    expect(partial?.message).toEqual(expect.stringMatching(/^./));
+    const deltas = sink.frames.filter((frame) => frame.event === "message.delta");
+    expect(deltas.map((frame) => frame.data.text)).toEqual(["Hel"]);
+    expect(db.prepare("SELECT 1 FROM events WHERE type = 'message.delta'").get()).toBeUndefined();
+    hold.release();
+    await settle(db, sent.turn);
+    const replyId = deltas[0]?.data.message;
+    const applied = apply(page, sink.frames);
+    expect(applied.filter((message) => message.kind === "assistant").map((message) => message.id)).toEqual([replyId]);
+    const again = readConversationPage(db, { conversation: conversationId });
+    expect(apply(again, sink.frames).filter((message) => message.id === replyId)).toHaveLength(1);
+    expect(again.messages.find((message) => message.id === replyId)?.kind).toBe("assistant");
+  });
+
+  it("loads the account with providerAccountFor and then streams", async () => {
+    const db = open();
+    const { conversationId } = seed(db);
+    const urls: string[] = [];
+    const fetchImpl: FetchLike = (input) => {
+      urls.push(typeof input === "string" ? input : input instanceof URL ? input.href : input.url);
+      return Promise.resolve(new Response(HELLO_SSE, { status: 200 }));
+    };
+    const host = makeHost(db, null, fetchImpl);
+    const sent = sendConversation(host, { conversation: conversationId, id: "msg-1", text: "hi" });
+    expect(urls).toEqual([]);
+    await settle(db, sent.turn);
+    expect(urls.some((url) => url.includes("/messages"))).toBe(true);
+    expect(texts(db, conversationId)).toEqual(["hi", "Hello"]);
+    const raw = JSON.stringify(db.prepare("SELECT text, data FROM messages").all());
+    expect(raw).not.toContain("test-key");
+  });
+
+  it("marks a turn that was running at startup interrupted, with Retry", async () => {
+    const db = open();
+    const { conversationId } = seed(db);
+    db.prepare(
+      `INSERT INTO turns (id, conversation_id, trigger, status, started_at, attempts, queued)
+       VALUES ('turn-open', ?, 'user', 'running', ?, '[]', 0)`,
+    ).run(conversationId, NOW);
+    expect(interruptRunningTurns(db, NOW)).toBe(1);
+    expect(interruptRunningTurns(db, NOW)).toBe(0);
+    const page = readConversationPage(db, { conversation: conversationId });
+    expect(page.turns.map((turn) => turn.state)).toEqual(["interrupted"]);
+    const event = page.messages.find((message) => message.kind === "event");
+    expect(event?.kind === "event" ? event.text : "").toBe("Interrupted. Retry to run this turn again.");
+
+    const { home, dataDir } = tempHome();
+    const first = await startDaemon({ dataDir, home, port: 0, platform: "linux", stderr: () => undefined });
+    running.push(first);
+    await first.close();
+    running.splice(running.indexOf(first), 1);
+    const stored = openDatabase(join(dataDir, DATABASE_FILENAME));
+    dbs.push(stored);
+    migrate(stored);
+    createBot(stored, { id: "bot-restart", name: "Bot" }, NOW);
+    const conversation = listBots(stored).conversations[0];
+    if (conversation === undefined) throw new Error("no conversation");
+    stored.prepare(
+      `INSERT INTO turns (id, conversation_id, trigger, status, started_at, attempts, queued)
+       VALUES ('turn-killed', ?, 'user', 'running', ?, '[]', 0)`,
+    ).run(conversation.id, NOW);
+    stored.close();
+    dbs.splice(dbs.indexOf(stored), 1);
+    const again = await startDaemon({ dataDir, home, port: 0, platform: "linux", stderr: () => undefined });
+    running.push(again);
+    const read = await callMethod(again.socketPath, "conversation.read", { conversation: conversation.id });
+    expect(read.turns.find((turn) => turn.id === "turn-killed")?.state).toBe("interrupted");
+    expect(read.messages.some((message) => message.kind === "event" && message.text.includes("Retry"))).toBe(true);
+  });
+});
+
+const HELLO_SSE = [
+  'event: message_start',
+  'data: {"type":"message_start","message":{"usage":{"input_tokens":1,"output_tokens":1}}}',
+  "",
+  "event: content_block_delta",
+  'data: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"Hello"}}',
+  "",
+  "event: message_delta",
+  'data: {"type":"message_delta","delta":{"stop_reason":"end_turn"},"usage":{"output_tokens":1}}',
+  "",
+  "event: message_stop",
+  'data: {"type":"message_stop"}',
+  "",
+  "",
+].join("\n");
+
+function open(): DatabaseSync {
+  const db = openDatabase(tempDatabaseFile());
+  dbs.push(db);
+  migrate(db);
+  return db;
+}
+
+function seed(db: DatabaseSync): { conversationId: string } {
+  db.prepare(
+    `INSERT INTO accounts (
+      id, provider, kind, label, base_url, status, skip_until, model_list_state, model_list_error, error
+    ) VALUES ('acct-1', 'anthropic', 'api-key', 'Work', NULL, 'unknown', NULL, 'stale', NULL, NULL)`,
+  ).run();
+  createBot(db, { id: "bot-1", name: "Bot", chain: [{ account: "acct-1", model: "model-a" }] }, NOW);
+  const conversation = listBots(db).conversations[0];
+  if (conversation === undefined) throw new Error("no conversation");
+  return { conversationId: conversation.id };
+}
+
+function makeHost(db: DatabaseSync, fake: Provider | null, fetchImpl?: FetchLike): LoopHost {
+  const hub = new Hub(db);
+  return {
+    db,
+    hub,
+    secrets: memorySecrets({ "acct-1": "test-key" }),
+    fetch: fetchImpl ?? (() => Promise.reject(new Error("fetch was not used"))),
+    now: () => new Date(NOW),
+    ...(fake === null
+      ? {}
+      : {
+          loadProvider: () =>
+            Promise.resolve({
+              provider: fake,
+              account: accountFor(fake.wire),
+            }),
+        }),
+    tools: [{ name: "search", description: "Look things up", parameters: { type: "object" } }],
+  };
+}
+
+function accountFor(wire: "messages" | "responses"): ProviderAccount {
+  return {
+    id: "acct-1",
+    provider: wire === "messages" ? "anthropic" : "openai",
+    wire,
+    baseUrl: "https://example.test/v1",
+    apiKey: "test-key",
+  };
+}
+
+function memorySecrets(values: Readonly<Record<string, string>>): SecretStore {
+  const map = new Map(Object.entries(values));
+  return {
+    filePath: "memory",
+    source: () => "unlock",
+    locked: () => false,
+    reason: () => "",
+    put: (id, value) => {
+      map.set(id, value);
+      return Promise.resolve();
+    },
+    get: (id) => Promise.resolve(map.get(id) ?? null),
+    delete: (id) => {
+      map.delete(id);
+      return Promise.resolve();
+    },
+    ids: () => Promise.resolve([...map.keys()]),
+    unlock: () => Promise.resolve(),
+    close: () => Promise.resolve(),
+  };
+}
+
+interface Scripted {
+  readonly wire: "messages" | "responses";
+  stream(request: ModelRequest): AsyncIterable<ModelEvent>;
+  classify?(error: unknown): FailureClass;
+}
+
+function providerOf(script: Scripted): Provider {
+  return {
+    wire: script.wire,
+    models: () => Promise.resolve([]),
+    stream: (request) => script.stream(request),
+    classify: (error) => {
+      if (isPlainObject(error) && (error.stop === "end" || error.stop === "tool_use" || error.stop === "max_tokens")) {
+        throw new Error(`classify does not apply to a ${error.stop} stop`);
+      }
+      return script.classify?.(error) ?? failure("network", error instanceof Error ? error.message : "failed");
+    },
+  };
+}
+
+function events(list: readonly ModelEvent[]): AsyncIterable<ModelEvent> {
+  return {
+    [Symbol.asyncIterator]() {
+      let index = 0;
+      return {
+        next(): Promise<IteratorResult<ModelEvent>> {
+          const value = list[index];
+          if (value === undefined) return Promise.resolve({ done: true, value: undefined });
+          index += 1;
+          return Promise.resolve({ done: false, value });
+        },
+      };
+    },
+  };
+}
+
+function answer(body: string): AsyncIterable<ModelEvent> {
+  return events([{ type: "text", text: body }, done("end")]);
+}
+
+function done(stop: Stop, output: readonly unknown[] = []): ModelEvent {
+  return {
+    type: "done",
+    stop,
+    rawStop: stop,
+    refusal: "",
+    output,
+    error: stop === "error" ? { type: "server_error", message: "boom" } : undefined,
+  };
+}
+
+function failure(kind: FailureClass["failure"], message: string): FailureClass {
+  const action = kind === "context_too_long" ? "compact" : kind === "refusal" ? "stop" : "retry";
+  return { failure: kind, action, retryAfterSeconds: null, message };
+}
+
+function gate(): { readonly promise: Promise<void>; release: () => void } {
+  let release = (): void => undefined;
+  const promise = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const held = { promise, release };
+  gates.push(held);
+  return held;
+}
+
+async function settle(db: DatabaseSync, turnId: string): Promise<void> {
+  const deadline = Date.now() + 2000;
+  while (Date.now() < deadline) {
+    if (turnState(db, turnId) !== "running" && turnState(db, turnId) !== "queued") return;
+    await new Promise((resolve) => {
+      setTimeout(resolve, 5);
+    });
+  }
+  throw new Error(`turn ${turnId} did not finish`);
+}
+
+async function until(ready: () => boolean, label: string): Promise<void> {
+  const deadline = Date.now() + 2000;
+  while (Date.now() < deadline) {
+    if (ready()) return;
+    await new Promise((resolve) => {
+      setTimeout(resolve, 5);
+    });
+  }
+  throw new Error(label);
+}
+
+async function started(db: DatabaseSync, turnId: string): Promise<void> {
+  const deadline = Date.now() + 2000;
+  while (Date.now() < deadline) {
+    const row = db.prepare("SELECT partial_message_id, status FROM turns WHERE id = ?").get(turnId);
+    if (row !== undefined && text(row, "status") === "running") {
+      await new Promise((resolve) => {
+        setImmediate(resolve);
+      });
+      return;
+    }
+    await new Promise((resolve) => {
+      setTimeout(resolve, 5);
+    });
+  }
+  throw new Error(`turn ${turnId} did not start`);
+}
+
+async function seenPartial(db: DatabaseSync, turnId: string, value: string): Promise<void> {
+  const deadline = Date.now() + 2000;
+  while (Date.now() < deadline) {
+    if (partialOf(db, turnId).text === value) return;
+    await new Promise((resolve) => {
+      setTimeout(resolve, 5);
+    });
+  }
+  throw new Error(`turn ${turnId} did not stream ${value}`);
+}
+
+function turnState(db: DatabaseSync, turnId: string): string {
+  const row = db.prepare("SELECT status, queued FROM turns WHERE id = ?").get(turnId);
+  if (row === undefined) throw new Error(`missing turn ${turnId}`);
+  if (text(row, "status") === "running" && int(row, "queued") === 1) return "queued";
+  return text(row, "status");
+}
+
+function partialOf(db: DatabaseSync, turnId: string): { message: string | null; text: string | null } {
+  const row = db.prepare("SELECT partial_message_id, partial_text FROM turns WHERE id = ?").get(turnId);
+  if (row === undefined) throw new Error(`missing turn ${turnId}`);
+  return { message: textOrNull(row, "partial_message_id"), text: textOrNull(row, "partial_text") };
+}
+
+function texts(db: DatabaseSync, conversationId: string): string[] {
+  const out: string[] = [];
+  for (const row of listStoredMessages(db, conversationId)) {
+    const message = row.message;
+    if (message.kind === "step") continue;
+    out.push(message.text);
+  }
+  return out;
+}
+
+function recorder(): Subscriber & { frames: EventFrame[] } {
+  const frames: EventFrame[] = [];
+  return {
+    device: "device-1",
+    sentSeq: 0,
+    frames,
+    send(frame) {
+      frames.push(frame);
+    },
+    close() {
+      return undefined;
+    },
+  };
+}
+
+/** Page rows, plus message events whose seq is newer than the page. */
+function apply(page: { eventSeq: number; messages: Message[] }, frames: readonly EventFrame[]): Message[] {
+  const byId = new Map(page.messages.map((message) => [message.id, message]));
+  for (const frame of frames) {
+    if (frame.seq <= page.eventSeq || frame.event !== "message") continue;
+    byId.set(frame.data.id, frame.data);
+  }
+  return [...byId.values()];
+}

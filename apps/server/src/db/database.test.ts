@@ -81,10 +81,14 @@ describe("migrate from an empty file", () => {
         .all();
       expect(recorded).toEqual([
         { version: 1, name: "phase0_phase1" },
-        { version: SCHEMA_VERSION, name: "account_error" },
+        { version: 2, name: "account_error" },
+        { version: SCHEMA_VERSION, name: "turn_runtime" },
       ]);
-      expect(SCHEMA_VERSION).toBe(2);
+      expect(SCHEMA_VERSION).toBe(3);
       expect(columnNames(db, "accounts")).toContain("error");
+      expect(columnNames(db, "turns")).toEqual(
+        expect.arrayContaining(["queued", "status_text", "partial_message_id", "partial_text", "routine_id", "prompt"]),
+      );
       const appliedAt = db
         .prepare("SELECT applied_at FROM schema_migrations WHERE version = 1")
         .get()?.applied_at;
@@ -129,7 +133,9 @@ describe("migrate from an empty file", () => {
       expect(db.prepare("SELECT version, name FROM schema_migrations ORDER BY version").all()).toEqual([
         { version: 1, name: "phase0_phase1" },
         { version: 2, name: "account_error" },
+        { version: 3, name: "turn_runtime" },
       ]);
+      expect(columnNames(db, "turns")).toEqual(expect.arrayContaining(["partial_text", "prompt", "routine_id"]));
     } finally {
       db.close();
     }

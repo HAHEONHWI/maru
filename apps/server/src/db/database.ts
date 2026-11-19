@@ -132,6 +132,16 @@ export function appendEvent(db: DatabaseSync, event: NewEvent): StoredEvent {
   return readEvent(row);
 }
 
+/**
+ * The newest `seq` ever assigned, including rows the trim removed.
+ * `sqlite_sequence` keeps it when `events` is empty.
+ */
+export function newestSeq(db: DatabaseSync): number {
+  const row = db.prepare("SELECT seq FROM sqlite_sequence WHERE name = 'events'").get();
+  const value = row?.seq;
+  return typeof value === "number" ? value : 0;
+}
+
 /** Events with `seq` greater than `seq`, in ascending order. `0` reads the whole log. */
 export function eventsAfter(db: DatabaseSync, seq: number): StoredEvent[] {
   if (!Number.isSafeInteger(seq) || seq < 0) {
