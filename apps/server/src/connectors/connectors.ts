@@ -580,11 +580,9 @@ async function callOAuthConnection(
   if (!connector.enabled || current.state === "disabled") return refused("disabled");
   if (current.state !== "connected") return refused(current.state);
   if (mcp.callTool === undefined) return finishCall(db, current.id, now, [], "failed", "the MCP client is not available yet");
-  const exchanged = await withOAuth(db, secrets, current.id, now, fetchImpl, (access): Promise<CallToolOutcome> => {
-    if (mcp.callTool === undefined) {
-      return Promise.resolve({ ok: false, error: "the MCP client is not available yet", kind: "error" });
-    }
-    return mcp.callTool({
+  const callTool = mcp.callTool.bind(mcp);
+  const exchanged = await withOAuth(db, secrets, current.id, now, fetchImpl, (access) =>
+    callTool({
       target: connector.target,
       auth: "oauth",
       headers: { Authorization: access.authorization },
@@ -592,14 +590,13 @@ async function callOAuthConnection(
       session: current.id,
       name: tool,
       arguments: args,
-    });
-  });
+    }),
+  );
   if (!exchanged.ok) {
     const stored = readConnection(db, current.id);
     const state = stored?.state ?? "error";
     return { ok: false, state, message: connectionStateMessage(state) };
   }
-  if (!exchanged.value.ok) return finishCall(db, current.id, now, exchanged.secrets, "failed", "the MCP client failed");
   return { ok: true, result: exchanged.value.result };
 }
 
@@ -635,13 +632,7 @@ async function settleOAuthList(
     }
   });
   if (!exchanged.ok) return exchanged;
-  const listed = exchanged.value;
-  if (!listed.ok) {
-    const error = "unavailable" in listed ? "the MCP client is not available yet" : listed.error;
-    applyConnection(db, id, now, { signal: "failed", message: clip(redact(error, exchanged.secrets)) });
-    return { ok: false, error: clip(redact(error, exchanged.secrets)) };
-  }
-  const accepted = acceptTools(listed.tools, exchanged.secrets, connector);
+  const accepted = acceptTools(exchanged.value.tools, exchanged.secrets, connector);
   if (!accepted.ok) {
     const message = clip(redact(accepted.error, exchanged.secrets));
     applyConnection(db, id, now, { signal: "failed", message });
@@ -653,35 +644,45 @@ async function settleOAuthList(
   return { ok: true };
 }
 
-async function withOAuth<T extends { readonly ok: boolean; readonly error?: string; readonly kind?: ListFailureKind; readonly scope?: string }>(
+async function withOAuth<
+  T extends
+    | { readonly ok: true }
+    | { readonly ok: false; readonly error?: string; readonly kind?: ListFailureKind; readonly scope?: string },
+>(
   db: DatabaseSync,
   secrets: SecretStore,
   id: string,
   now: string,
   fetchImpl: FetchLike,
   run: (access: { readonly authorization: string; readonly secrets: readonly string[] }) => Promise<T>,
-): Promise<{ readonly ok: true; readonly value: T; readonly secrets: readonly string[] } | { readonly ok: false; readonly error: string }> {
+): Promise<
+  | { readonly ok: true; readonly value: Extract<T, { readonly ok: true }>; readonly secrets: readonly string[] }
+  | { readonly ok: false; readonly error: string }
+> {
   const first = await accessFor(db, secrets, id, now, fetchImpl);
   if (!first.ok) return failAccess(db, id, now, first);
   const value = await run(first);
-  const problem = oauthProblem(value);
-  if (problem === null) return { ok: true, value, secrets: first.secrets };
+  if (isOk(value)) return { ok: true, value, secrets: first.secrets };
+  const problem = failureOf(value);
   if (!problem.auth) return storeOAuthProblem(db, id, now, problem, first.secrets);
   const second = await accessFor(db, secrets, id, now, fetchImpl, first.accessToken);
   if (!second.ok) return failAccess(db, id, now, second);
   const retried = await run(second);
-  const again = oauthProblem(retried);
-  if (again === null) return { ok: true, value: retried, secrets: second.secrets };
+  if (isOk(retried)) return { ok: true, value: retried, secrets: second.secrets };
+  const again = failureOf(retried);
   return storeOAuthProblem(db, id, now, again.auth ? { ...again, error: OAUTH_REJECTED } : again, second.secrets);
 }
 
-function oauthProblem(value: {
+function isOk<T extends { readonly ok: boolean }>(value: T): value is Extract<T, { readonly ok: true }> {
+  return value.ok;
+}
+
+function failureOf(value: {
   readonly ok: boolean;
   readonly error?: string;
   readonly kind?: ListFailureKind;
   readonly scope?: string;
-}): { readonly auth: boolean; readonly permission: boolean; readonly error: string; readonly scope?: string } | null {
-  if (value.ok) return null;
+}): { readonly auth: boolean; readonly permission: boolean; readonly error: string; readonly scope?: string } {
   return {
     auth: value.kind === "auth",
     permission: value.kind === "permission",

@@ -50,8 +50,7 @@ export async function assertOAuthCredential(
   let discovered: Awaited<ReturnType<typeof discoverOAuthServerInfo>>;
   try {
     discovered = await discoverOAuthServerInfo(connector.target.url, { fetchFn: fetchImpl });
-  } catch (error) {
-    if (error instanceof MethodError) throw error;
+  } catch {
     throw new MethodError("invalid_params", "the authorization server could not be discovered");
   }
   const metadata = discovered.authorizationServerMetadata;
@@ -81,7 +80,11 @@ export async function assertOAuthCredential(
 }
 
 export function encodeOAuthSeal(credential: OAuthCredential): string {
-  const seal: OAuthSeal = {
+  return sealBlob(oauthSeal(credential));
+}
+
+function oauthSeal(credential: OAuthCredential): OAuthSeal {
+  return {
     v: 1,
     kind: "oauth",
     issuer: credential.issuer,
@@ -93,6 +96,9 @@ export function encodeOAuthSeal(credential: OAuthCredential): string {
     expiresAt: credential.expiresAt,
     resource: credential.resource,
   };
+}
+
+function sealBlob(seal: OAuthSeal): string {
   const blob = JSON.stringify(seal);
   if (blob.length > MAX_SEAL_CHARS) throw new MethodError("invalid_params", "the sealed credential is too long");
   return blob;
@@ -198,7 +204,7 @@ async function loadAccess(input: {
     if (Number.isFinite(expiresAt) && expiresAt > input.now.getTime()) return granted(seal);
     return { ok: false, reason: "network" };
   }
-  const next = encodeOAuthSeal({
+  const stored = oauthSeal({
     issuer: refreshed.credential.issuer,
     tokenEndpoint: refreshed.credential.tokenEndpoint,
     clientId: refreshed.credential.clientId,
@@ -209,9 +215,7 @@ async function loadAccess(input: {
     scopes: [...input.scopes],
     resource: refreshed.credential.resource,
   });
-  await input.writeBlob(next);
-  const stored = parseOAuthSeal(next);
-  if (stored === null) return { ok: false, reason: "missing" };
+  await input.writeBlob(sealBlob(stored));
   return granted(stored);
 }
 

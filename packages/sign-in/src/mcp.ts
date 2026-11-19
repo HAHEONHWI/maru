@@ -176,7 +176,6 @@ export async function refreshConnector(
       scopes: tokens.scope === undefined ? credential.scopes : scopeList(tokens.scope),
       resource: credential.resource,
     };
-    assertSecureTokenEndpoint(next.tokenEndpoint);
     return { ok: true, credential: next };
   } catch (error) {
     if (error instanceof SdkOAuthError) {
@@ -336,7 +335,6 @@ function refreshMetadata(credential: ConnectorCredential): AuthorizationServerMe
     authorization_endpoint: credential.issuer,
     token_endpoint: credential.tokenEndpoint,
     response_types_supported: ["code"],
-    code_challenge_methods_supported: ["S256"],
   };
 }
 
