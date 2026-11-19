@@ -1,0 +1,223 @@
+import { parseGroupMentions, type GroupMemberName } from '../../shared/groupRouting'
+
+/** Matches `NAME_CHAR` in `shared/groupRouting.ts`: letters, digits, `_`, `-`. */
+const NAME_CHAR = /[\p{L}\p{N}_-]/u
+
+export type MentionTrigger = {
+  /** Index of `@` in the composer value. */
+  start: number
+  /** Caret offset (exclusive end of the active `@query` span). */
+  end: number
+  /** Text typed after `@` up to the caret. */
+  query: string
+}
+
+export function mentionOptionId(listboxId: string, agentId: string): string {
+  return `${listboxId}-option-${agentId}`
+}
+
+export type MentionSegment =
+  | { kind: 'text'; text: string }
+  | { kind: 'mention'; text: string; agentId: string; displayName: string }
+
+function endsAt(text: string, end: number): boolean {
+  const next = text[end]
+  return next === undefined || !NAME_CHAR.test(next)
+}
+
+/**
+ * Finds an active `@query` mention trigger right before the caret, matching the
+ * word-boundary and quoted-line rules of `shared/groupRouting.ts`.
+ */
+export function findMentionTrigger(
+  text: string,
+  selectionStart: number,
+  selectionEnd: number = selectionStart,
+): MentionTrigger | null {
+  if (selectionStart !== selectionEnd) return null
+  if (selectionStart <= 0 || selectionStart > text.length) return null
+
+  const lineStart = text.lastIndexOf('\n', selectionStart - 1) + 1
+  // Quoted lines (`> …`) never address bots in `routeGroupPost`.
+  if (text[lineStart] === '>') return null
+
+  for (let at = selectionStart - 1; at >= lineStart; at -= 1) {
+    if (text[at] !== '@') continue
+    const before = at > 0 ? text[at - 1] : undefined
+    if (before !== undefined && NAME_CHAR.test(before)) return null
+    const query = text.slice(at + 1, selectionStart)
+    if (/^\s/.test(query) || query.includes('\t')) return null
+    return { start: at, end: selectionStart, query }
+  }
+  return null
+}
+
+function matchRank(member: GroupMemberName, needle: string): number {
+  const display = member.displayName.trim().toLocaleLowerCase()
+  const name = member.name.trim().toLocaleLowerCase()
+  const id = member.id.toLocaleLowerCase()
+  if (display.startsWith(needle)) return 0
+  if (name.startsWith(needle) || id.startsWith(needle)) return 1
+  if (display.includes(needle)) return 2
+  if (name.includes(needle) || id.includes(needle)) return 3
+  return -1
+}
+
+/**
+ * Filters group members by display name, Gateway name, or agent id
+ * (case-insensitive, prefix matches before substring matches).
+ */
+export function filterMentionMembers(
+  members: readonly GroupMemberName[],
+  query: string,
+): GroupMemberName[] {
+  if (query === '') return [...members]
+  const needle = query.toLocaleLowerCase()
+  const ranked: { member: GroupMemberName; rank: number }[] = []
+  for (const member of members) {
+    const rank = matchRank(member, needle)
+    if (rank >= 0) ranked.push({ member, rank })
+  }
+  ranked.sort((a, b) => a.rank - b.rank)
+  return ranked.map((entry) => entry.member)
+}
+
+/**
+ * Formats the exact `@…` token inserted by the picker so `parseGroupMentions`
+ * always routes it to `member.id`. Uses `@Display Name` when unambiguous and
+ * falls back to `@id` on collisions or empty/multiline names.
+ */
+export function formatMentionToken(
+  member: GroupMemberName,
+  members: readonly GroupMemberName[],
+): string {
+  const display = member.displayName.trim()
+  if (display && !/[\r\n]/.test(display)) {
+    const lower = display.toLocaleLowerCase()
+    const collides = members.some(
+      (other) =>
+        other.id !== member.id &&
+        (other.id.toLocaleLowerCase() === lower ||
+          other.name.trim().toLocaleLowerCase() === lower ||
+          other.displayName.trim().toLocaleLowerCase() === lower),
+    )
+    if (!collides) {
+      const parsed = parseGroupMentions(`@${display} `, members)
+      if (parsed.length === 1 && parsed[0]?.agentId === member.id) return `@${display}`
+    }
+  }
+  return `@${member.id}`
+}
+
+type SpellingRow = {
+  agentId: string
+  displayName: string
+  spelling: string
+  lower: string
+}
+
+function buildSpellings(members: readonly GroupMemberName[]): SpellingRow[] {
+  const rows: SpellingRow[] = []
+  for (const member of members) {
+    const displayName = member.displayName.trim() || member.name.trim() || member.id
+    rows.push({
+      agentId: member.id,
+      displayName,
+      spelling: member.id,
+      lower: member.id.toLocaleLowerCase(),
+    })
+    for (const value of [member.displayName, member.name]) {
+      const spelling = value.trim()
+      if (spelling) {
+        rows.push({
+          agentId: member.id,
+          displayName,
+          spelling,
+          lower: spelling.toLocaleLowerCase(),
+        })
+      }
+    }
+  }
+  return rows.sort((a, b) => b.spelling.length - a.spelling.length)
+}
+
+function matchSpellingAt(
+  text: string,
+  at: number,
+  rows: readonly SpellingRow[],
+): SpellingRow | null {
+  for (const row of rows) {
+    const end = at + row.spelling.length
+    if (end > text.length) continue
+    if (text.slice(at, end).toLocaleLowerCase() === row.lower && endsAt(text, end)) {
+      return row
+    }
+  }
+  return null
+}
+
+/**
+ * Splits message text into plain-text and group-member `@mention` segments
+ * using the exact addressing rules of `parseGroupMentions` / `routeGroupPost`
+ * (longest name wins, case-insensitive, word boundaries, quoted `>` lines stay plain).
+ */
+export function tokenizeGroupMentions(
+  text: string,
+  members: readonly GroupMemberName[],
+): MentionSegment[] {
+  if (!text) return []
+  if (members.length === 0) return [{ kind: 'text', text }]
+
+  const rows = buildSpellings(members)
+  const segments: MentionSegment[] = []
+  const pushText = (chunk: string) => {
+    if (!chunk) return
+    const last = segments.at(-1)
+    if (last?.kind === 'text') last.text += chunk
+    else segments.push({ kind: 'text', text: chunk })
+  }
+
+  let cursor = 0
+  while (cursor < text.length) {
+    const newline = text.indexOf('\n', cursor)
+    const lineEnd = newline < 0 ? text.length : newline + 1
+    if (text[cursor] === '>') {
+      pushText(text.slice(cursor, lineEnd))
+      cursor = lineEnd
+      continue
+    }
+
+    let pos = cursor
+    while (pos < lineEnd) {
+      const at = text.indexOf('@', pos)
+      if (at < 0 || at >= lineEnd) {
+        pushText(text.slice(pos, lineEnd))
+        break
+      }
+      const before = at > cursor ? text[at - 1] : undefined
+      if (before !== undefined && NAME_CHAR.test(before)) {
+        pushText(text.slice(pos, at + 1))
+        pos = at + 1
+        continue
+      }
+      const row = matchSpellingAt(text, at + 1, rows)
+      if (!row || at + 1 + row.spelling.length > lineEnd) {
+        pushText(text.slice(pos, at + 1))
+        pos = at + 1
+        continue
+      }
+      if (at > pos) pushText(text.slice(pos, at))
+      const end = at + 1 + row.spelling.length
+      segments.push({
+        kind: 'mention',
+        text: text.slice(at, end),
+        agentId: row.agentId,
+        displayName: row.displayName,
+      })
+      pos = end
+    }
+    cursor = lineEnd
+  }
+
+  return segments
+}
