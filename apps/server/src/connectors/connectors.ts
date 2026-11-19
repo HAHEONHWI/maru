@@ -147,6 +147,7 @@ export async function removeConnector(
   await deleteSealed(secrets, ids, hasSecret(current));
   withTransaction(db, () => {
     if (readConnector(db, id) === null) return;
+    db.prepare("UPDATE connectors SET default_connection_id = NULL WHERE id = ?").run(id);
     for (const connectionId of ids) {
       db.prepare("DELETE FROM connections WHERE id = ?").run(connectionId);
       appendEvent(db, { type: "connection", ref: connectionId, createdAt: now });
@@ -157,10 +158,6 @@ export async function removeConnector(
   return {};
 }
 
-/**
- * The sealed id is the connection id. Account ids use that same namespace, so
- * one id cannot be both.
- */
 export async function addConnection(
   db: DatabaseSync,
   secrets: SecretStore,
@@ -243,19 +240,23 @@ export async function removeConnection(
   if (current === null) return {};
   const connector = readConnector(db, current.connector);
   if (connector === null) throw new Error(`connection ${id} has no connector`);
-  const wasDefault = connector.defaultConnection === id;
   await deleteSealed(secrets, [id], hasSecret(connector));
   withTransaction(db, () => {
-    if (readConnection(db, id) === null) return;
+    const row = readConnection(db, id);
+    if (row === null) return;
+    const owner = readConnector(db, row.connector);
+    if (owner === null) throw new Error(`connection ${id} has no connector`);
+    const wasDefault = owner.defaultConnection === id;
+    if (wasDefault) {
+      const oldest = db
+        .prepare("SELECT id FROM connections WHERE connector_id = ? AND id <> ? ORDER BY created_at, id LIMIT 1")
+        .get(row.connector, id);
+      const next = oldest === undefined ? null : text(oldest, "id");
+      db.prepare("UPDATE connectors SET default_connection_id = ? WHERE id = ?").run(next, row.connector);
+    }
     db.prepare("DELETE FROM connections WHERE id = ?").run(id);
     appendEvent(db, { type: "connection", ref: id, createdAt: now });
-    if (!wasDefault) return;
-    const oldest = db
-      .prepare("SELECT id FROM connections WHERE connector_id = ? ORDER BY created_at, id LIMIT 1")
-      .get(current.connector);
-    const next = oldest === undefined ? null : text(oldest, "id");
-    db.prepare("UPDATE connectors SET default_connection_id = ? WHERE id = ?").run(next, current.connector);
-    appendEvent(db, { type: "connector", ref: current.connector, createdAt: now });
+    if (wasDefault) appendEvent(db, { type: "connector", ref: row.connector, createdAt: now });
   });
   return {};
 }
@@ -364,7 +365,7 @@ async function sealFields(
   if (blob.length > MAX_BLOB_CHARS) throw new MethodError("invalid_params", "the sealed fields are too long");
   if (secrets.locked()) throw lockedError(secrets);
   try {
-    await secrets.put(id, blob);
+    await secrets.put(connectionSecretId(id), blob);
   } catch (error) {
     rethrowSeal(error);
   }
@@ -379,7 +380,7 @@ async function repairBlob(
   if (!hasSecret(connector) || secrets.locked()) return;
   let current: string | null;
   try {
-    current = await secrets.get(id);
+    current = await secrets.get(connectionSecretId(id));
   } catch (error) {
     rethrowSeal(error);
   }
@@ -394,7 +395,7 @@ async function deleteSealed(secrets: SecretStore, ids: readonly string[], needed
   if (secrets.locked()) throw lockedError(secrets);
   for (const id of ids) {
     try {
-      await secrets.delete(id);
+      await secrets.delete(connectionSecretId(id));
     } catch (error) {
       rethrowSeal(error);
     }
@@ -403,7 +404,7 @@ async function deleteSealed(secrets: SecretStore, ids: readonly string[], needed
 
 async function discardSecret(secrets: SecretStore, id: string): Promise<void> {
   try {
-    await secrets.delete(id);
+    await secrets.delete(connectionSecretId(id));
   } catch (error) {
     if (error instanceof Error) return;
     throw new Error("the sealed store failed", { cause: error });
@@ -478,7 +479,7 @@ async function loadMaterial(secrets: SecretStore, connector: Connector, connecti
     if (secrets.locked()) throw lockedError(secrets);
     let blob: string | null;
     try {
-      blob = await secrets.get(connection.id);
+      blob = await secrets.get(connectionSecretId(connection.id));
     } catch (error) {
       rethrowSeal(error);
     }
@@ -618,6 +619,11 @@ function refuseLaterAuth(auth: "oauth" | "local"): never {
 
 function hasSecret(connector: Connector): boolean {
   return connector.keyFields.some((field) => field.secret);
+}
+
+/** Seal key for a connection. The slash cannot appear in an account id. */
+function connectionSecretId(id: string): string {
+  return `connection/${id}`;
 }
 
 function accountExists(db: DatabaseSync, id: string): boolean {

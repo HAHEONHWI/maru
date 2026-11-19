@@ -221,7 +221,8 @@ describe("maru commands", () => {
     expect(listed.stdout).toBe("notes  Notes  key  http  enabled\n  work  needs_auth  default\n");
     expect(listed.stdout).not.toContain(CANARY);
     expect(listed.stdout).not.toContain("example.com");
-    expect(await daemon.secrets.get("notes-work")).toContain(CANARY);
+    expect(await daemon.secrets.get("notes-work")).toBeNull();
+    expect(await daemon.secrets.get("connection/notes-work")).toContain(CANARY);
 
     const tested = await cli(["connector", "test", "notes/work"]);
     expect(tested.exitCode).toBe(1);
@@ -246,7 +247,8 @@ describe("maru commands", () => {
     expect(solo.exitCode).toBe(0);
     expect(solo.stdout).toBe("signed in solo/work\n");
     expect(solo.stdout).not.toContain(CANARY);
-    expect(await daemon.secrets.get("solo-work")).toContain(wholeLine);
+    expect(await daemon.secrets.get("solo-work")).toBeNull();
+    expect(await daemon.secrets.get("connection/solo-work")).toContain(wholeLine);
     const again = await cli(["connector", "ls"]);
     expect(again.stdout).not.toContain(CANARY);
     expect((await cli(["connector", "signout", "solo/work"])).stdout).toBe("signed out solo/work\n");

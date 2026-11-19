@@ -6,7 +6,7 @@ import { EVENT_SAMPLES, METHOD_SAMPLES } from "./test/samples.js";
 
 type Path = readonly (string | number)[];
 
-const NOT_ANY_SHAPE = { "not a field": true };
+const NOT_ANY_SHAPE = Number.NaN;
 
 function objectPaths(value: unknown, path: Path = []): Path[] {
   if (Array.isArray(value)) return value.flatMap((entry, index) => objectPaths(entry, [...path, index]));
@@ -98,13 +98,6 @@ describe("method and event registry", () => {
     it.each(fieldPaths(sample).map((path) => ({ path, at: format(path) })))(
       "rejects an invalid value at $at",
       ({ path, at }) => {
-        // inputSchema is any JSON value, so the closed-object stand-in is valid there.
-        if (at === "inputSchema" || at.endsWith(".inputSchema")) {
-          const result = parse(schema, withValue(sample, path, Number.NaN));
-          expect(result.ok).toBe(false);
-          if (!result.ok) expect(result.issues.some((issue) => isAtOrBelow(issue.path, at))).toBe(true);
-          return;
-        }
         const result = parse(schema, withValue(sample, path, NOT_ANY_SHAPE));
         expect(result.ok).toBe(false);
         if (!result.ok) expect(result.issues.some((issue) => isAtOrBelow(issue.path, at))).toBe(true);

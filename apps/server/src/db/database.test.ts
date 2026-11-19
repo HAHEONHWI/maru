@@ -392,6 +392,22 @@ describe("migrate from an empty file", () => {
         `INSERT INTO connections (id, connector_id, label, state, created_at)
          VALUES ('notes-work', 'notes', 'work', 'needs_auth', '2026-01-02T03:04:05.000Z')`,
       ).run();
+      db.prepare(
+        `INSERT INTO connections (id, connector_id, label, state, created_at)
+         VALUES ('notes-older', 'notes', 'older', 'needs_auth', '2026-01-02T03:04:04.000Z')`,
+      ).run();
+      db.prepare("UPDATE connectors SET default_connection_id = 'notes-work' WHERE id = 'notes'").run();
+      expect(() => {
+        db.prepare("UPDATE connectors SET default_connection_id = 'missing' WHERE id = 'notes'").run();
+      }).toThrow(/FOREIGN KEY/);
+      expect(() => {
+        db.prepare("UPDATE connectors SET default_connection_id = 'notes-work' WHERE id = 'local-notes'").run();
+      }).toThrow(/FOREIGN KEY/);
+      expect(() => {
+        db.prepare("DELETE FROM connections WHERE id = 'notes-work'").run();
+      }).toThrow(/FOREIGN KEY/);
+      db.prepare("UPDATE connectors SET default_connection_id = 'notes-older' WHERE id = 'notes'").run();
+      db.prepare("DELETE FROM connections WHERE id = 'notes-work'").run();
       expect(() => {
         db.prepare(
           `INSERT INTO connections (id, connector_id, label, state, created_at)

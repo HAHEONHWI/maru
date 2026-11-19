@@ -3,8 +3,6 @@ import type { MethodName } from "./methods.js";
 /**
  * Settings parity (spec 0027 §2.4): the Settings screens and the `maru`
  * commands call the same method, and every settings method has a command.
- * Phase 0 and 1 stay empty until task 1.15. The connector methods are listed
- * now.
  */
 export const SETTINGS_METHODS = [
   "connector.list",

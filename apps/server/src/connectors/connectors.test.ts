@@ -30,6 +30,10 @@ import {
 } from "./connectors.js";
 
 const CANARY = "synthetic-key-do-not-log-0123456789";
+
+function sealedId(id: string): string {
+  return `connection/${id}`;
+}
 const PASSPHRASE = "passphrase-canary-9c2e-bb17";
 const T1 = "2026-01-01T00:00:01.000Z";
 const T2 = "2026-01-01T00:00:02.000Z";
@@ -151,26 +155,29 @@ describe("connector methods", () => {
     expect(again.title).toBe("Notes");
     expect(count(db, "connectors")).toBe(1);
 
+    await secrets.put("conn-a", "account-side");
     const connection = await addConnection(db, secrets, keyFields("conn-a", "work"), T1);
     expect(connection.state).toBe("needs_auth");
     expect(connection.settings).toEqual([{ field: "workspace", value: "example" }]);
     expect(JSON.stringify(connection)).not.toContain(CANARY);
-    expect(await secrets.get("conn-a")).toBe(sealedBlob(CANARY));
+    expect(await secrets.get("conn-a")).toBe("account-side");
+    expect(await secrets.get(sealedId("conn-a"))).toBe(sealedBlob(CANARY));
     expect(JSON.stringify(listConnectors(db))).not.toContain(CANARY);
     expect(JSON.stringify(render(db, 0))).not.toContain(CANARY);
 
     const resent = await addConnection(db, secrets, keyFields("conn-a", "work", "replacement-value-should-not-stick"), T2);
     expect(resent.settings).toEqual([{ field: "workspace", value: "example" }]);
-    expect(await secrets.get("conn-a")).toBe(sealedBlob(CANARY));
+    expect(await secrets.get(sealedId("conn-a"))).toBe(sealedBlob(CANARY));
+    expect(await secrets.get("conn-a")).toBe("account-side");
     expect(count(db, "connections")).toBe(1);
 
-    await secrets.delete("conn-a");
+    await secrets.delete(sealedId("conn-a"));
     const unrepaired = await addConnection(db, secrets, { id: "conn-a", connector: "notes", label: "work" }, T2);
     expect(unrepaired.id).toBe("conn-a");
-    expect(await secrets.get("conn-a")).toBeNull();
+    expect(await secrets.get(sealedId("conn-a"))).toBeNull();
     const repaired = await addConnection(db, secrets, keyFields("conn-a", "work", "repaired-value-0123456789"), T2);
     expect(repaired.id).toBe("conn-a");
-    expect(await secrets.get("conn-a")).toBe(sealedBlob("repaired-value-0123456789"));
+    expect(await secrets.get(sealedId("conn-a"))).toBe(sealedBlob("repaired-value-0123456789"));
     expect(count(db, "connections")).toBe(1);
 
     const moved = updateConnection(db, { id: "conn-a", key: "notes", notes: "work notes" }, T2);
@@ -182,7 +189,8 @@ describe("connector methods", () => {
 
     const mark = lastSeq(db);
     await removeConnector(db, secrets, "notes", T3);
-    expect(await secrets.get("conn-a")).toBeNull();
+    expect(await secrets.get(sealedId("conn-a"))).toBeNull();
+    expect(await secrets.get("conn-a")).toBe("account-side");
     const gone = render(db, mark);
     expect(gone.map((frame) => frame.event)).toEqual(["connection", "connector"]);
     expect(gone[0]).toMatchObject({ data: { change: "delete", id: "conn-a" } });
@@ -274,7 +282,7 @@ describe("connector methods", () => {
     expect(calls).toBe(beforeLock);
 
     secrets.setLocked(false);
-    await secrets.delete("conn-a");
+    await secrets.delete(sealedId("conn-a"));
     const missingKey = await refusal(testConnection(db, secrets, recording({ ok: true, tools: [] }), "conn-a", T3));
     expect(missingKey.code).toBe("unavailable");
     expect(missingKey.message).toBe("this connection has no key");
@@ -350,6 +358,7 @@ describe("connector methods", () => {
     const shared = await refusal(addConnection(db, secrets, keyFields("shared", "work"), T1));
     expect(shared.code).toBe("conflict");
     expect(await secrets.get("shared")).toBeNull();
+    expect(await secrets.get(sealedId("shared"))).toBeNull();
     expect(readConnection(db, "shared")).toBeNull();
 
     await addConnection(db, secrets, keyFields("conn-a", "work"), T1);
@@ -414,6 +423,7 @@ describe("connector methods", () => {
     const plain = await addConnection(db, secrets, { id: "plain-1", connector: "loop", label: "work" }, T3);
     expect(plain.state).toBe("loading");
     expect(await secrets.get("plain-1")).toBeNull();
+    expect(await secrets.get(sealedId("plain-1"))).toBeNull();
     await removeConnector(db, secrets, "loop", T3);
     expect(listConnectors(db).connectors.some((connector) => connector.id === "loop")).toBe(false);
 
@@ -490,7 +500,8 @@ describe("connector methods", () => {
     expect(unlocked.exitCode).toBe(0);
     const added = await callMethod(daemon.socketPath, "connection.add", keyFields("notes-work", "work"));
     expect(JSON.stringify(added)).not.toContain(CANARY);
-    expect(await daemon.secrets.get("notes-work")).toContain(CANARY);
+    expect(await daemon.secrets.get("notes-work")).toBeNull();
+    expect(await daemon.secrets.get(sealedId("notes-work"))).toContain(CANARY);
     const listed = await callMethod(daemon.socketPath, "connector.list", {});
     expect(JSON.stringify(listed)).not.toContain(CANARY);
     const tested = await callMethod(daemon.socketPath, "connection.test", { id: "notes-work" });

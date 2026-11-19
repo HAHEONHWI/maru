@@ -306,10 +306,6 @@ ALTER TABLE turns ADD COLUMN routine_id TEXT;
 ALTER TABLE turns ADD COLUMN prompt TEXT;
 `;
 
-/**
- * Spec 0028 §2. `default_connection_id` has no foreign key: `connections`
- * already references `connectors`, and a cycle would reject the first insert.
- */
 const CONNECTORS_SQL = `
 CREATE TABLE plugins (
   id TEXT PRIMARY KEY CHECK (length(id) BETWEEN 1 AND 32 AND id NOT GLOB '*[^a-z0-9-]*'),
@@ -339,7 +335,8 @@ CREATE TABLE connectors (
   CHECK (
     (transport = 'http' AND url IS NOT NULL AND command IS NULL AND args IS NULL)
     OR (transport = 'stdio' AND command IS NOT NULL AND args IS NOT NULL AND url IS NULL)
-  )
+  ),
+  FOREIGN KEY (id, default_connection_id) REFERENCES connections (connector_id, id)
 );
 
 CREATE TABLE connections (
@@ -357,10 +354,17 @@ CREATE TABLE connections (
   tools_fetched_at TEXT,
   last_error TEXT,
   created_at TEXT NOT NULL,
-  UNIQUE (connector_id, label)
+  UNIQUE (connector_id, label),
+  UNIQUE (connector_id, id)
 );
 
 CREATE INDEX connections_connector_created ON connections (connector_id, created_at, id);
+
+CREATE TRIGGER connectors_clear_default
+BEFORE DELETE ON connectors
+BEGIN
+  UPDATE connectors SET default_connection_id = NULL WHERE id = OLD.id;
+END;
 `;
 
 export const MIGRATIONS: readonly Migration[] = [
