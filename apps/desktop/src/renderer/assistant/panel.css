@@ -455,8 +455,10 @@ html:lang(ko)
 }
 
 .assistant[data-resizing='true'] .sidebar,
+.assistant[data-resizing='true'] .sidebar *,
 .assistant[data-resizing='true'] .right-rail {
   transition: none;
+  animation: none;
 }
 
 .panel-resize-handle {
@@ -494,8 +496,8 @@ html:lang(ko)
   flex-direction: column;
   gap: var(--space-2);
   min-height: 0;
-  /* Room for the first item's focus ring, which the scroller would clip. */
   padding: var(--focus-ring-clearance) var(--space-3) var(--space-4);
+  overflow-x: hidden;
   overflow-y: auto;
 }
 
@@ -683,6 +685,63 @@ html:lang(ko)
 
 .group-row[aria-pressed='true'] {
   background: var(--selected);
+}
+
+.group-row-rail {
+  display: grid;
+  place-items: center;
+  width: var(--size-avatar-rail);
+  height: var(--size-avatar-rail);
+  padding: 0;
+  border-radius: var(--radius-lg);
+  transition: background var(--duration-fast) var(--easing);
+}
+
+.group-rail-avatar {
+  position: relative;
+  display: inline-flex;
+  width: var(--size-avatar-rail);
+  height: var(--size-avatar-rail);
+}
+
+.group-rail-avatar .avatar {
+  width: var(--size-avatar-rail);
+  height: var(--size-avatar-rail);
+  font-size: var(--text-lg);
+}
+
+.group-rail-badge {
+  position: absolute;
+  right: calc(var(--space-0) * -1);
+  bottom: calc(var(--space-0) * -1);
+  display: inline-grid;
+  place-items: center;
+  min-width: var(--size-badge);
+  height: var(--size-badge);
+  padding: 0 var(--space-1);
+  border-radius: var(--radius-full);
+  background: var(--surface-overlay);
+  color: var(--text);
+  box-shadow:
+    inset 0 0 0 var(--hairline) var(--border-strong),
+    0 0 0 2px var(--bg-sidebar);
+  font-size: var(--text-2xs);
+  font-weight: var(--weight-semibold);
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+  pointer-events: none;
+}
+
+.agent-tile[data-dragging='true'],
+.bot-row[data-dragging='true'],
+.bot-rail-item[data-dragging='true'] {
+  opacity: 0.45;
+}
+
+.agent-tile[data-drop-target='true'],
+.bot-row[data-drop-target='true'],
+.bot-rail-item[data-drop-target='true'] {
+  box-shadow: inset 0 0 0 var(--focus-ring-width) var(--accent-line);
 }
 
 .group-stack {
@@ -981,6 +1040,7 @@ html:lang(ko)
 
 .sidebar-bottom {
   flex-shrink: 0;
+  overflow-x: hidden;
   padding: var(--space-2) var(--space-3) var(--space-3);
 }
 
@@ -1018,7 +1078,10 @@ html:lang(ko)
 
 .assistant[data-sidebar='collapsed'] .group-row {
   justify-content: center;
-  padding: var(--space-1);
+  width: var(--size-avatar-rail);
+  height: var(--size-avatar-rail);
+  padding: 0;
+  border-radius: var(--radius-lg);
 }
 
 .assistant[data-sidebar='collapsed'] .sidebar-bottom {
