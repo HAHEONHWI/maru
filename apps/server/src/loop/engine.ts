@@ -1,13 +1,13 @@
 import { randomUUID } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
-import type { Attempt, ChainEntry, Message, Params, Result } from "@chaeyn/maru-protocol";
+import type { Attempt, ChainEntry, Params, Result } from "@chaeyn/maru-protocol";
 import { id, parse } from "@chaeyn/maru-protocol";
 import { providerAccountFor } from "../accounts/accounts.js";
 import { denyAllPending } from "../approvals/store.js";
 import { beginTurnToken, endTurnToken } from "../approvals/token.js";
 import { approveToolCall } from "../approvals/tool.js";
-import { readBot } from "../bots/bots.js";
 import { readTurnSources } from "../bots/files.js";
+import { editMessage } from "../conversations/edit.js";
 import {
   clipText,
   insertMessage,
@@ -15,6 +15,7 @@ import {
   updateStep,
   type StepData,
 } from "../conversations/messages.js";
+import { userReactionLines } from "../conversations/reactions.js";
 import { appendEvent, newestSeq, withTransaction } from "../db/database.js";
 import { int, text, textOrNull, type Row } from "../db/rows.js";
 import { attachMedia } from "../media/attach.js";
@@ -43,6 +44,7 @@ import { connectionLines } from "../tools/connector.js";
 import { redactStoredText } from "../tools/redact.js";
 import { compactTurn, readCompaction, type CompactRequest } from "./compact.js";
 import { composeSystem, contextFor, withSummary } from "./context.js";
+import { writeTurnNotice } from "./notice.js";
 import {
   chainFor,
   delay,
@@ -177,6 +179,7 @@ class TurnEnded extends Error {
 const controllers = new WeakMap<DatabaseSync, Map<string, AbortController>>();
 const stopKeys = new WeakMap<DatabaseSync, Set<string>>();
 const retryKeys = new WeakMap<DatabaseSync, Map<string, string>>();
+const editKeys = new WeakMap<DatabaseSync, Map<string, string>>();
 const KEY_LIMIT = 256;
 
 /**
@@ -358,6 +361,30 @@ export function retryConversation(host: LoopHost, params: Params<"conversation.r
   return { turn: created.turnId };
 }
 
+export function editConversation(host: LoopHost, params: Params<"conversation.edit">): Result<"conversation.edit"> {
+  const remembered = editKeys.get(host.db)?.get(params.key);
+  if (remembered !== undefined) return { turn: remembered };
+  const created = withTransaction(host.db, () => {
+    requireConversation(host.db, params.conversation);
+    const now = nowIso(host);
+    editMessage(host.db, {
+      conversationId: params.conversation,
+      messageId: params.message,
+      text: params.text,
+      now,
+    });
+    const turnId = randomUUID();
+    const queued = hasActiveWorkTurn(host.db, params.conversation);
+    insertTurn(host, turnId, params.conversation, "user", queued, null, null);
+    appendEvent(host.db, { type: "turn", ref: turnId, createdAt: now });
+    return { turnId, launch: !queued };
+  });
+  rememberKey(editKeys, host.db, params.key, created.turnId);
+  host.hub.flush();
+  if (created.launch) launch(host, created.turnId);
+  return { turn: created.turnId };
+}
+
 /**
  * A turn left `running` when the process stopped. Called once at startup,
  * before the daemon accepts clients. Writes the interrupted row, including Retry.
@@ -390,6 +417,7 @@ async function runTurn(host: LoopHost, turnId: string, signal: AbortSignal): Pro
     const active = loadActive(host, turnId);
     if (active === null) return;
     beginTurnToken({ turnId: active.id, botId: active.botId, conversationId: active.conversationId });
+    const lines = reactionLines(host, active);
     if (active.trigger === "routine" && (active.prompt === null || active.prompt.length === 0)) {
       endTurn(host, turnId, { state: "error", message: "this routine has no prompt", entry: null, label: null });
       return;
@@ -403,7 +431,7 @@ async function runTurn(host: LoopHost, turnId: string, signal: AbortSignal): Pro
     const outcome = await walkChain(entries, {
       signal,
       wait: (ms, waitSignal) => (host.wait ?? delay)(ms, waitSignal),
-      call: (entry) => pursue(host, active, entry, signal, steps),
+      call: (entry) => pursue(host, active, entry, signal, steps, lines),
       onStatus: (status) => {
         setStatus(host, turnId, status);
       },
@@ -414,7 +442,7 @@ async function runTurn(host: LoopHost, turnId: string, signal: AbortSignal): Pro
         discardPartial(host, turnId);
       },
       compact: (entry) =>
-        (host.compact ?? compactTurn)(compactionRequest(host, active, entry.account, entry.model, signal, "too-long")),
+        (host.compact ?? compactTurn)(compactionRequest(host, active, entry.account, entry.model, signal, "too-long", lines)),
       noteSkip: (entry, failure) => {
         persistSkip(host.db, entry, failure, host.now());
       },
@@ -444,6 +472,7 @@ async function pursue(
   entry: ChainEntry,
   turnSignal: AbortSignal,
   steps: { n: number },
+  lines: readonly string[],
 ): Promise<CallResult> {
   if (steps.n >= STEP_LIMIT) {
     return {
@@ -471,7 +500,7 @@ async function pursue(
     provider = loaded.provider;
     if (isAborted(turnSignal)) return { kind: "cancelled" };
     if (!stillRunning(host.db, active.id)) return { kind: "ended" };
-    const read = await collect(host, bound, loaded.provider, loaded.account, turnSignal, attempt, last);
+    const read = await collect(host, bound, loaded.provider, loaded.account, turnSignal, attempt, last, lines);
     if (read.kind === "idle") return { kind: "failed", failure: read.failure };
     const collected = read.collected;
     if (isAborted(turnSignal)) return { kind: "cancelled" };
@@ -515,15 +544,16 @@ async function collect(
   turnSignal: AbortSignal,
   attempt: AbortController,
   last: boolean,
+  lines: readonly string[],
 ): Promise<CollectResult> {
   const collected: Collected = { text: "", messageId: null, calls: [], done: null };
   const tools = toolsFor(host, last);
   const chain = active.entry;
   if (chain !== null) {
-    await compactTurn(compactionRequest(host, active, chain.account, chain.model, turnSignal, "near-window"));
+    await compactTurn(compactionRequest(host, active, chain.account, chain.model, turnSignal, "near-window", lines));
   }
   const compaction = readCompaction(host.db, active.conversationId);
-  const system = withSummary(systemFor(host, active.botId) ?? "", compaction.text);
+  const system = withSummary(systemFor(host, active.botId, lines) ?? "", compaction.text);
   const storedRows = listStoredMessages(host.db, active.conversationId);
   const throughSeq = compaction.throughSeq;
   const rows = throughSeq === null ? storedRows : storedRows.filter((row) => row.message.seq > throughSeq);
@@ -801,7 +831,7 @@ function writeEndRow(
   if (options.state === "done") writeSwitch(db, conversationId, turnId, botId, options.switchText, now);
   if (options.state === "done" && trigger === "routine") {
     const messageId = options.answer?.messageId ?? randomUUID();
-    insertMessage(db, {
+    const stored = insertMessage(db, {
       id: messageId,
       conversationId,
       kind: "card",
@@ -813,12 +843,13 @@ function writeEndRow(
       unread: true,
     });
     appendEvent(db, { type: "message", ref: messageId, createdAt: now });
+    writeTurnNotice(db, conversationId, stored.id, now);
     return;
   }
   if (options.state === "done") {
     const messageId = options.answer?.messageId ?? randomUUID();
     const output = options.answer?.output;
-    insertMessage(db, {
+    const stored = insertMessage(db, {
       id: messageId,
       conversationId,
       kind: "assistant",
@@ -835,6 +866,7 @@ function writeEndRow(
       unread: true,
     });
     appendEvent(db, { type: "message", ref: messageId, createdAt: now });
+    writeTurnNotice(db, conversationId, stored.id, now);
     return;
   }
   if (options.state === "error" && trigger === "routine") {
@@ -851,7 +883,7 @@ function writeEndRow(
       unread: true,
     });
     appendEvent(db, { type: "message", ref: messageId, createdAt: now });
-    writeFailureNotice(db, conversationId, stored, now);
+    writeTurnNotice(db, conversationId, stored.id, now);
     return;
   }
   if (kept !== null) {
@@ -890,7 +922,7 @@ function writeEndRow(
     unread: false,
   });
   appendEvent(db, { type: "message", ref: messageId, createdAt: now });
-  if (options.state === "error") writeFailureNotice(db, conversationId, stored, now);
+  if (options.state === "error") writeTurnNotice(db, conversationId, stored.id, now);
 }
 
 function failOpenSteps(db: DatabaseSync, turnId: string, reason: string, now: string): void {
@@ -1058,25 +1090,23 @@ function writeSwitch(
   appendEvent(db, { type: "message", ref: messageId, createdAt: now });
 }
 
-function writeFailureNotice(db: DatabaseSync, conversationId: string, message: Message, now: string): void {
-  const botId = botOf(db, conversationId);
-  if (botId === null || readBot(db, botId) === null) return;
-  appendEvent(db, { type: "notice", ref: message.id, createdAt: now });
-}
-
 function attemptsFromRow(db: DatabaseSync, turnId: string): Attempt[] {
   const row = db.prepare("SELECT attempts FROM turns WHERE id = ?").get(turnId);
   return row === undefined ? [] : attemptsFrom(row);
 }
 
 function rememberRetry(db: DatabaseSync, key: string, turnId: string): void {
-  const keys = retryKeys.get(db) ?? new Map<string, string>();
-  if (!retryKeys.has(db)) retryKeys.set(db, keys);
+  rememberKey(retryKeys, db, key, turnId);
+}
+
+function rememberKey(map: WeakMap<DatabaseSync, Map<string, string>>, db: DatabaseSync, key: string, value: string): void {
+  const keys = map.get(db) ?? new Map<string, string>();
+  if (!map.has(db)) map.set(db, keys);
   if (keys.size >= KEY_LIMIT && !keys.has(key)) {
     const oldest = keys.keys().next().value;
     if (oldest !== undefined) keys.delete(oldest);
   }
-  keys.set(key, turnId);
+  keys.set(key, value);
 }
 
 function accountLabel(db: DatabaseSync, accountId: string): string {
@@ -1164,6 +1194,7 @@ function compactionRequest(
   model: string,
   signal: AbortSignal,
   reason: CompactRequest["reason"],
+  lines: readonly string[],
 ): CompactRequest {
   return {
     conversationId: active.conversationId,
@@ -1176,14 +1207,24 @@ function compactionRequest(
     ...(host.loadProvider === undefined ? {} : { loadProvider: host.loadProvider }),
     signal,
     reason,
-    extraChars: (systemFor(host, active.botId) ?? "").length,
+    extraChars: (systemFor(host, active.botId, lines) ?? "").length,
   };
 }
 
-function systemFor(host: LoopHost, botId: string): string | undefined {
+function systemFor(host: LoopHost, botId: string, reactions: readonly string[]): string | undefined {
   if (host.dataDir === undefined) return undefined;
-  const text = composeSystem({ ...readTurnSources(host.dataDir, botId), connections: connectionLines(host.db) });
-  return text.length === 0 ? undefined : text;
+  const composed = composeSystem({
+    ...readTurnSources(host.dataDir, botId),
+    connections: connectionLines(host.db),
+    reactions,
+  });
+  return composed.length === 0 ? undefined : composed;
+}
+
+function reactionLines(host: LoopHost, active: ActiveTurn): readonly string[] {
+  const row = host.db.prepare("SELECT started_at FROM turns WHERE id = ?").get(active.id);
+  if (row === undefined) return [];
+  return userReactionLines(host.db, active.conversationId, text(row, "started_at"));
 }
 
 function toolsFor(host: LoopHost, last: boolean): readonly ModelTool[] | undefined {

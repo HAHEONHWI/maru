@@ -14,6 +14,7 @@ import {
 import { appendEvent, newestSeq, withTransaction } from "../db/database.js";
 import { int, json, text, textOrNull, type Row } from "../db/rows.js";
 import { MethodError } from "../protocol/errors.js";
+import { recountUnread } from "./read.js";
 
 /** Default `conversation.read` page. A client asks for more with `before`. */
 export const PAGE_LIMIT = 50;
@@ -86,9 +87,7 @@ export function insertMessage(db: DatabaseSync, input: NewMessage): Message {
     input.turnId,
     input.createdAt,
   );
-  if (input.unread) {
-    db.prepare("UPDATE conversations SET unread_count = unread_count + 1 WHERE id = ?").run(input.conversationId);
-  }
+  if (input.unread) recountUnread(db, input.conversationId);
   if (input.kind !== "step") appendEvent(db, { type: "conversation", ref: input.conversationId, createdAt: input.createdAt });
   const stored = readProtocolMessage(db, input.id);
   if (stored === null) throw new Error("message insert did not return a row");
