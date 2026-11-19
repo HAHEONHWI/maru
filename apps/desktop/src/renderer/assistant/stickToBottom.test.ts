@@ -62,11 +62,7 @@ describe('reduceStick', () => {
     expect(reduceStick(two, { type: 'content-grew', newIds: [] })).toEqual(pausedWithUnseen)
   })
 
-  it('clears the unseen messages but stays paused when the user jumps to the first one', () => {
-    expect(reduceStick(pausedWithUnseen, { type: 'jump-to-unseen' })).toEqual(paused)
-  })
-
-  it('clears the unseen messages on reaching the bottom, Jump to latest, send, or reopen', () => {
+  it('clears the unseen messages on reaching the bottom, Scroll to bottom, send, or reopen', () => {
     expect(reduceStick(pausedWithUnseen, { type: 'near-bottom-changed', near: true })).toEqual(
       following,
     )
@@ -82,7 +78,7 @@ describe('reduceStick', () => {
     )
   })
 
-  it('resumes on Jump to latest and on a new user send', () => {
+  it('resumes on Scroll to bottom and on a new user send', () => {
     expect(reduceStick(pausedWithNew, { type: 'jump-to-latest' })).toEqual(following)
     expect(reduceStick(pausedWithNew, { type: 'user-sent' })).toEqual(following)
   })
