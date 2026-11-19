@@ -2,6 +2,8 @@ import { stat } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { ACCOUNT_USAGE, parseAccountArgs, runAccount, type AccountArgs } from "./account.js";
+import { backupData, restoreData } from "../backup/backup.js";
+import { parseBackupFile } from "./backup.js";
 import { CONNECTOR_USAGE, parseConnectorArgs, runConnector, type ConnectorArgs } from "./connector.js";
 import { parsePluginArgs, PLUGIN_USAGE, runPlugin, type PluginArgs } from "./plugin.js";
 import { fetchStatus, formatStatus } from "./client.js";
@@ -23,8 +25,7 @@ import type { CommandRunner } from "../secrets/command.js";
 
 /**
  * Commands this binary ships. `serve` is the daemon. `service` writes the user
- * service before the daemon exists. Every other command is a client of the
- * Unix socket and does not open the database.
+ * service before the daemon exists.
  */
 export const COMMANDS = {
   serve: "daemon",
@@ -39,6 +40,8 @@ export const COMMANDS = {
   react: "client",
   unlock: "client",
   service: "local",
+  backup: "local",
+  restore: "local",
 } as const;
 
 export const USAGE = `usage: maru <command>
@@ -49,6 +52,8 @@ commands:
   doctor                               check the local daemon
   unlock                               give the fallback passphrase
   service install                      install the user service
+  backup <file>                        copy the data directory to a file
+  restore <file>                       replace the data directory from a file
 ${ACCOUNT_USAGE}${CONNECTOR_USAGE}${PLUGIN_USAGE}${MODEL_USAGE}${DEVICE_USAGE}${SEND_USAGE}${REACT_USAGE}
 The data directory is ~/.maru, or MARU_HOME when that is set.
 The daemon listens on loopback only: 127.0.0.1, or ::1.
@@ -106,7 +111,9 @@ type Parsed =
   | { readonly command: "send"; readonly send: SendArgs }
   | { readonly command: "react"; readonly react: ReactArgs }
   | { readonly command: "unlock" }
-  | { readonly command: "service-install" };
+  | { readonly command: "service-install" }
+  | { readonly command: "backup"; readonly file: string }
+  | { readonly command: "restore"; readonly file: string };
 
 export function parseArgs(argv: readonly string[]): Parsed {
   const command = argv[0];
@@ -123,6 +130,8 @@ export function parseArgs(argv: readonly string[]): Parsed {
   if (command === "send") return { command, send: parseSendArgs(argv.slice(1)) };
   if (command === "react") return { command, react: parseReactArgs(argv.slice(1)) };
   if (command === "service") return parseService(argv.slice(1));
+  if (command === "backup") return { command, file: parseBackupFile(argv.slice(1), "backup") };
+  if (command === "restore") return { command, file: parseBackupFile(argv.slice(1), "restore") };
   if (command === "unlock") {
     if (argv.length > 1) {
       throw new UsageError("unlock reads a passphrase from the terminal, not from an argument");
@@ -178,6 +187,14 @@ export async function run(argv: readonly string[], options: RunOptions = {}): Pr
     }
     if (parsed.command === "unlock") return await unlockCommand(dataDir, options);
     if (parsed.command === "service-install") return await serviceInstallCommand(dataDir, home, env, options);
+    if (parsed.command === "backup") {
+      await backupData({ dataDir, file: parsed.file });
+      return { exitCode: 0, stdout: "", stderr: "" };
+    }
+    if (parsed.command === "restore") {
+      await restoreData({ dataDir, file: parsed.file });
+      return { exitCode: 0, stdout: "", stderr: "" };
+    }
     return await serveCommand(parsed, dataDir, home, options);
   } catch (error) {
     if (error instanceof UsageError) {
