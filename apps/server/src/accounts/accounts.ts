@@ -184,6 +184,31 @@ function insertAccount(db: DatabaseSync, params: Extract<Params<"account.add">, 
   return account;
 }
 
+export type AccountSkip =
+  | { readonly kind: "needs-sign-in"; readonly error: string }
+  | { readonly kind: "unusable"; readonly error: string }
+  | { readonly kind: "quota"; readonly skipUntil: string; readonly error: string };
+
+export function flagSkippedAccount(db: DatabaseSync, id: string, change: AccountSkip, now: string): void {
+  withTransaction(db, () => {
+    const row = db.prepare("SELECT status, error, skip_until FROM accounts WHERE id = ?").get(id);
+    if (row === undefined) return;
+    const error = clip(change.error);
+    if (change.kind === "needs-sign-in" || change.kind === "unusable") {
+      const status = change.kind === "needs-sign-in" ? "needs-sign-in" : "unusable";
+      if (text(row, "status") === status && textOrNull(row, "error") === error && textOrNull(row, "skip_until") === null) {
+        return;
+      }
+      db.prepare("UPDATE accounts SET status = ?, error = ?, skip_until = NULL WHERE id = ?").run(status, error, id);
+    } else if (textOrNull(row, "skip_until") === change.skipUntil && textOrNull(row, "error") === error) {
+      return;
+    } else {
+      db.prepare("UPDATE accounts SET skip_until = ?, error = ? WHERE id = ?").run(change.skipUntil, error, id);
+    }
+    appendEvent(db, { type: "account", ref: id, createdAt: now });
+  });
+}
+
 /** `stale` with no model rows means the list has not been fetched. Task 1.2 owns later states. */
 function recordStatus(db: DatabaseSync, id: string, status: string | undefined, error: string | null, now: string): void {
   withTransaction(db, () => {

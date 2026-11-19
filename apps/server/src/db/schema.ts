@@ -369,9 +369,20 @@ BEGIN
 END;
 `;
 
+const ENTRY_SKIPS_SQL = `
+CREATE TABLE entry_skips (
+  account_id TEXT NOT NULL REFERENCES accounts (id) ON DELETE CASCADE,
+  model_id TEXT NOT NULL,
+  skip_until TEXT NOT NULL,
+  error TEXT,
+  PRIMARY KEY (account_id, model_id)
+);
+`;
+
 /**
- * SQLite cannot alter the kind check. `models` references `accounts`, so
- * foreign keys are off only while this table is rebuilt.
+ * SQLite cannot alter the kind check. `models` and `entry_skips` reference
+ * `accounts`, so foreign keys are off only while this table is rebuilt.
+ * Migration 5 already shipped `entry_skips`, so this rebuild is version 6.
  */
 const CHATGPT_ACCOUNT_SQL = `
 CREATE TABLE accounts_chatgpt (
@@ -426,6 +437,11 @@ export const MIGRATIONS: readonly Migration[] = [
   },
   {
     version: 5,
+    name: "entry_skips",
+    sql: ENTRY_SKIPS_SQL,
+  },
+  {
+    version: 6,
     name: "chatgpt_account",
     sql: CHATGPT_ACCOUNT_SQL,
     foreignKeys: "off",

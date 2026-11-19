@@ -5,15 +5,18 @@ import { connect } from "node:net";
 import type { DatabaseSync } from "node:sqlite";
 import type { Duplex } from "node:stream";
 import { PROTOCOL_VERSION } from "@chaeyn/maru-protocol";
-import { unavailableMcpClient, type McpClient } from "../connectors/connectors.js";
+import { createMcpClient } from "../connectors/client.js";
+import { replaceCachedTools, type McpClient } from "../connectors/connectors.js";
 import { migrate, openDatabase } from "../db/database.js";
 import {
   interruptRunningTurns,
   setToolRunner,
   unavailableTool,
+  type ProviderSource,
   type StoredToolCall,
   type ToolOutcome,
 } from "../loop/engine.js";
+import { ensureShippedSkills } from "../skills/skills.js";
 import { installToolRunner } from "../tools/run.js";
 import { SCHEMA_VERSION } from "../db/schema.js";
 import { PairingCodes } from "../devices/pairing.js";
@@ -79,8 +82,11 @@ export interface ServeOptions {
   readonly keychain?: Keychain;
   /** Provider HTTP calls. Tests pass a fake. The default is the global fetch. */
   readonly fetch?: FetchLike;
-  /** Tool listing. Tests pass a fake. The default does not open a network. */
+  readonly mediaLimitBytes?: number;
+  /** Tool listing. Tests pass a fake. The default connects when a connection is used. */
   readonly mcp?: McpClient;
+  /** Model calls. Tests pass a fake. The default loads the account's provider. */
+  readonly loadProvider?: ProviderSource;
   /**
    * When true, exit the process if shutdown is still running after
    * {@link STOP_DEADLINE_MS}, or if a handle is still keeping the loop alive.
@@ -103,6 +109,7 @@ interface Started {
   readonly tcp: HttpServer;
   readonly unix: HttpServer;
   readonly sockets: WebSocketHub;
+  readonly mcp: McpClient;
   readonly state: DaemonStatus;
   readonly stopModels: () => void;
 }
@@ -124,6 +131,7 @@ export async function startDaemon(options: ServeOptions): Promise<RunningDaemon>
   assertSocketPathLength(paths.socketPath);
   await ensureLayout(paths);
   await readOrCreateHostId(join(paths.root, HOST_ID_FILENAME));
+  ensureShippedSkills(paths.root);
 
   const started = await openListeners(options, paths, host);
   let closed = false;
@@ -138,6 +146,7 @@ export async function startDaemon(options: ServeOptions): Promise<RunningDaemon>
     await closeQuietly(() => closeServer(started.unix));
     await closeQuietly(() => unlinkIfPresent(paths.socketPath));
     setToolRunner(unavailableTool);
+    await closeQuietly(() => started.mcp.close?.() ?? Promise.resolve());
     started.db.close();
     await closeQuietly(() => started.secrets.close());
     started.logger.write("info", "stopped");
@@ -185,15 +194,30 @@ async function openListeners(options: ServeOptions, paths: DataPaths, host: stri
     schemaVersion: SCHEMA_VERSION,
     startedAt: new Date().toISOString(),
   };
+  const holder: { services?: Services } = {};
+  const mcp =
+    options.mcp ??
+    createMcpClient({
+      env: options.env ?? process.env,
+      onToolsChanged(session, tools) {
+        const live = holder.services;
+        if (live === undefined) return;
+        void replaceCachedTools(live.db, live.secrets, session, tools, live.now().toISOString()).catch(() => undefined);
+      },
+    });
   const services: Services = {
     db,
     hub: new Hub(db),
     pairing: new PairingCodes(),
     secrets,
     fetch: options.fetch ?? globalThis.fetch,
-    mcp: options.mcp ?? unavailableMcpClient,
+    mcp,
     now: () => new Date(),
+    dataDir: paths.root,
+    ...(options.mediaLimitBytes === undefined ? {} : { mediaLimitBytes: options.mediaLimitBytes }),
+    ...(options.loadProvider === undefined ? {} : { loadProvider: options.loadProvider }),
   };
+  holder.services = services;
   const tcp = createServer(handleHttp(() => snapshot(state), services, "tcp"));
   const unix = createServer(handleHttp(() => snapshot(state), services, "unix", async (passphrase) => {
     try {
@@ -234,6 +258,7 @@ async function openListeners(options: ServeOptions, paths: DataPaths, host: stri
       tcp,
       unix,
       sockets,
+      mcp,
       state: snapshot(state),
       stopModels: () => {
         maintenance.stop();
@@ -246,6 +271,7 @@ async function openListeners(options: ServeOptions, paths: DataPaths, host: stri
     await closeQuietly(() => closeServer(unix));
     await closeQuietly(() => unlinkIfPresent(paths.socketPath));
     if (previousRunner !== undefined) setToolRunner(previousRunner);
+    await closeQuietly(() => mcp.close?.() ?? Promise.resolve());
     db.close();
     await closeQuietly(() => secrets.close());
     await closeQuietly(() => logger.close());

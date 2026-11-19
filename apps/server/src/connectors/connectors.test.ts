@@ -480,6 +480,7 @@ describe("connector methods", () => {
       port: 0,
       env: {},
       platform: "linux",
+      mcp: unavailableMcpClient,
       stderr: (line) => {
         lines.push(line);
       },

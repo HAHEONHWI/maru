@@ -7,6 +7,7 @@ import {
   isPlainObject,
   parse,
   type Connection,
+  type ConnectionState,
   type Connector,
   type ConnectorTarget,
   type KeyField,
@@ -19,6 +20,7 @@ import { int, json, text, textOrNull, type Row } from "../db/rows.js";
 import { DaemonError } from "../daemon/errors.js";
 import { MethodError } from "../protocol/errors.js";
 import type { SecretStore } from "../secrets/store.js";
+import { STDIO_START_ERROR } from "./client.js";
 
 const CONNECTOR_COLUMNS =
   "id, title, plugin_id, transport, url, command, args, cwd, auth, key_fields, guidelines, tool_rules, trust_read_only, default_connection_id, enabled";
@@ -36,17 +38,48 @@ export interface McpToolList {
   readonly effect: "read" | "write" | "send" | "irreversible";
 }
 
+export type ListFailureKind = "auth" | "permission" | "error";
+
+export type CallToolOutcome =
+  | { readonly ok: true; readonly result: unknown }
+  | {
+      readonly ok: false;
+      readonly error: string;
+      readonly kind: ListFailureKind;
+      readonly deferred?: boolean;
+    };
+
+export type ConnectionSignal = "disable" | "enable" | "attempt" | "listed" | "auth" | "permission" | "failed";
+
+export type CallConnectionResult =
+  | { readonly ok: true; readonly result: unknown }
+  | { readonly ok: false; readonly state: ConnectionState; readonly message: string };
+
 export interface McpClient {
   listTools(input: {
     readonly target: ConnectorTarget;
     readonly auth: "key" | "none";
     readonly headers: Readonly<Record<string, string>>;
     readonly env: Readonly<Record<string, string>>;
+    readonly session?: string;
+    readonly onAttempt?: () => void;
   }): Promise<
     | { readonly ok: true; readonly tools: readonly McpToolList[] }
     | { readonly ok: false; readonly unavailable: true }
-    | { readonly ok: false; readonly error: string }
+    | { readonly ok: false; readonly error: string; readonly kind?: ListFailureKind; readonly deferred?: boolean }
   >;
+  deferred?(session: string): boolean;
+  callTool?(input: {
+    readonly target: ConnectorTarget;
+    readonly auth: "key" | "none";
+    readonly headers: Readonly<Record<string, string>>;
+    readonly env: Readonly<Record<string, string>>;
+    readonly session?: string;
+    readonly name: string;
+    readonly arguments: Record<string, unknown>;
+  }): Promise<CallToolOutcome>;
+  stop?(session: string): void;
+  close?(): Promise<void>;
 }
 
 export const unavailableMcpClient: McpClient = {
@@ -54,6 +87,30 @@ export const unavailableMcpClient: McpClient = {
     return Promise.resolve({ ok: false, unavailable: true });
   },
 };
+
+export function nextConnectionState(state: ConnectionState, signal: ConnectionSignal): ConnectionState {
+  if (state === "disabled") return signal === "enable" ? "loading" : "disabled";
+  switch (signal) {
+    case "disable":
+      return "disabled";
+    case "enable":
+      return state;
+    case "attempt":
+      return "loading";
+    case "listed":
+      return "connected";
+    case "auth":
+      return "needs_auth";
+    case "permission":
+      return "needs_permission";
+    case "failed":
+      return "error";
+    default: {
+      const unreachable: never = signal;
+      return unreachable;
+    }
+  }
+}
 
 /** sha256 hex of canonical JSON. Objects use sorted keys, arrays keep order, and undefined is rejected. */
 export function definitionHash(tool: {
@@ -105,7 +162,12 @@ export function addConnector(db: DatabaseSync, params: Params<"connector.add">, 
   });
 }
 
-export function updateConnector(db: DatabaseSync, params: Params<"connector.update">, now: string): Connector {
+export function updateConnector(
+  db: DatabaseSync,
+  params: Params<"connector.update">,
+  now: string,
+  mcp?: McpClient,
+): Connector {
   const current = readConnector(db, params.id);
   if (current === null) throw new MethodError("not_found", `no connector ${params.id}`);
   if (
@@ -126,12 +188,19 @@ export function updateConnector(db: DatabaseSync, params: Params<"connector.upda
     trustReadOnly !== current.trustReadOnly ||
     canonicalJson(toolRules) !== canonicalJson(current.toolRules);
   if (!changed) return current;
+  const enabledFlipped = enabled !== current.enabled;
   withTransaction(db, () => {
     db.prepare(
       "UPDATE connectors SET enabled = ?, guidelines = ?, tool_rules = ?, trust_read_only = ? WHERE id = ?",
     ).run(enabled ? 1 : 0, guidelines, JSON.stringify(toolRules), trustReadOnly ? 1 : 0, params.id);
     appendEvent(db, { type: "connector", ref: params.id, createdAt: now });
+    if (!enabledFlipped) return;
+    const signal: ConnectionSignal = enabled ? "enable" : "disable";
+    for (const connectionId of connectionIds(db, params.id)) applyConnection(db, connectionId, now, { signal });
   });
+  if (enabledFlipped && !enabled) {
+    for (const connectionId of connectionIds(db, params.id)) mcp?.stop?.(connectionId);
+  }
   return mustConnector(db, params.id);
 }
 
@@ -140,13 +209,14 @@ export async function removeConnector(
   secrets: SecretStore,
   id: string,
   now: string,
+  mcp?: McpClient,
 ): Promise<Record<string, never>> {
   const current = readConnector(db, id);
   if (current === null) return {};
   const ids = current.connections.map((connection) => connection.id);
   await deleteSealed(secrets, ids, hasSecret(current));
-  withTransaction(db, () => {
-    if (readConnector(db, id) === null) return;
+  const deleted = withTransaction(db, () => {
+    if (readConnector(db, id) === null) return false;
     db.prepare("UPDATE connectors SET default_connection_id = NULL WHERE id = ?").run(id);
     for (const connectionId of ids) {
       db.prepare("DELETE FROM connections WHERE id = ?").run(connectionId);
@@ -154,7 +224,11 @@ export async function removeConnector(
     }
     db.prepare("DELETE FROM connectors WHERE id = ?").run(id);
     appendEvent(db, { type: "connector", ref: id, createdAt: now });
+    return true;
   });
+  if (deleted) {
+    for (const connectionId of ids) mcp?.stop?.(connectionId);
+  }
   return {};
 }
 
@@ -235,15 +309,16 @@ export async function removeConnection(
   secrets: SecretStore,
   id: string,
   now: string,
+  mcp?: McpClient,
 ): Promise<Record<string, never>> {
   const current = readConnection(db, id);
   if (current === null) return {};
   const connector = readConnector(db, current.connector);
   if (connector === null) throw new Error(`connection ${id} has no connector`);
   await deleteSealed(secrets, [id], hasSecret(connector));
-  withTransaction(db, () => {
+  const deleted = withTransaction(db, () => {
     const row = readConnection(db, id);
-    if (row === null) return;
+    if (row === null) return false;
     const owner = readConnector(db, row.connector);
     if (owner === null) throw new Error(`connection ${id} has no connector`);
     const wasDefault = owner.defaultConnection === id;
@@ -257,7 +332,9 @@ export async function removeConnection(
     db.prepare("DELETE FROM connections WHERE id = ?").run(id);
     appendEvent(db, { type: "connection", ref: id, createdAt: now });
     if (wasDefault) appendEvent(db, { type: "connector", ref: row.connector, createdAt: now });
+    return true;
   });
+  if (deleted) mcp?.stop?.(id);
   return {};
 }
 
@@ -273,7 +350,13 @@ export async function testConnection(
   const connector = readConnector(db, current.connector);
   if (connector === null) throw new Error(`connection ${id} has no connector`);
   if (connector.auth === "oauth" || connector.auth === "local") refuseLaterAuth(connector.auth);
+  if (!connector.enabled || current.state === "disabled") {
+    return { outcome: "failed", error: stateSentence("disabled") };
+  }
   const material = await loadMaterial(secrets, connector, current);
+  if (mcp.deferred?.(id) === true) {
+    return finishFailure(db, id, now, material.secrets, "failed", STDIO_START_ERROR);
+  }
   let listed: Awaited<ReturnType<McpClient["listTools"]>>;
   try {
     listed = await mcp.listTools({
@@ -281,24 +364,92 @@ export async function testConnection(
       auth: connector.auth,
       headers: material.headers,
       env: material.env,
+      session: id,
+      onAttempt() {
+        applyConnection(db, id, now, { signal: "attempt" });
+      },
     });
   } catch (error) {
     const message = error instanceof Error ? error.message : "the MCP client failed";
-    return failTest(db, id, redact(message, material.secrets), now);
+    return finishFailure(db, id, now, material.secrets, "failed", message);
   }
   if (!listed.ok) {
     if ("unavailable" in listed) return { outcome: "failed", error: "the MCP client is not available yet" };
-    return failTest(db, id, redact(listed.error, material.secrets), now);
+    return finishFailure(db, id, now, material.secrets, signalOf(listed.kind), listed.error);
   }
   const accepted = acceptTools(listed.tools, material.secrets);
-  if (!accepted.ok) return failTest(db, id, accepted.error, now);
+  if (!accepted.ok) return finishFailure(db, id, now, material.secrets, "failed", accepted.error);
+  const stored = applyConnection(db, id, now, { signal: "listed", tools: accepted.tools });
+  if (stored === null) throw new MethodError("not_found", `no connection ${id}`);
+  if (stored.state !== "connected") return { outcome: "failed", error: stateSentence(stored.state) };
+  return { outcome: "ok", tools: stored.tools.length };
+}
+
+export async function replaceCachedTools(
+  db: DatabaseSync,
+  secrets: SecretStore,
+  id: string,
+  tools: readonly McpToolList[],
+  now: string,
+): Promise<void> {
+  const current = readConnection(db, id);
+  if (current === null || current.state === "disabled") return;
+  const connector = readConnector(db, current.connector);
+  if (connector === null || connector.auth === "oauth" || connector.auth === "local") return;
+  const material = await loadMaterial(secrets, connector, current);
+  const accepted = acceptTools(tools, material.secrets);
+  if (!accepted.ok) {
+    applyConnection(db, id, now, { signal: "failed", message: accepted.error });
+    return;
+  }
   withTransaction(db, () => {
-    db.prepare(
-      "UPDATE connections SET state = 'connected', detail = NULL, last_error = NULL, tools = ?, tools_fetched_at = ? WHERE id = ?",
-    ).run(JSON.stringify(accepted.tools), now, id);
+    const row = readConnection(db, id);
+    if (row === null || row.state === "disabled") return;
+    if (sameToolHashes(row.tools, accepted.tools)) return;
+    db.prepare("UPDATE connections SET tools = ?, tools_fetched_at = ? WHERE id = ?").run(
+      JSON.stringify(accepted.tools),
+      now,
+      id,
+    );
     appendEvent(db, { type: "connection", ref: id, createdAt: now });
   });
-  return { outcome: "ok", tools: accepted.tools.length };
+}
+
+export async function callConnection(
+  db: DatabaseSync,
+  secrets: SecretStore,
+  mcp: McpClient,
+  id: string,
+  tool: string,
+  args: unknown,
+  now: string,
+): Promise<CallConnectionResult> {
+  const current = readConnection(db, id);
+  if (current === null) throw new MethodError("not_found", `no connection ${id}`);
+  const connector = readConnector(db, current.connector);
+  if (connector === null) throw new Error(`connection ${id} has no connector`);
+  if (connector.auth === "oauth" || connector.auth === "local") refuseLaterAuth(connector.auth);
+  if (!isPlainObject(args)) throw new MethodError("invalid_params", "arguments must be an object");
+  if (!connector.enabled || current.state === "disabled") return refused("disabled");
+  if (current.state !== "connected") return refused(current.state);
+  const material = await loadMaterial(secrets, connector, current);
+  if (mcp.callTool === undefined) return finishCall(db, id, now, material.secrets, "failed", "the MCP client is not available yet");
+  try {
+    const outcome = await mcp.callTool({
+      target: connector.target,
+      auth: connector.auth,
+      headers: material.headers,
+      env: material.env,
+      session: id,
+      name: tool,
+      arguments: args,
+    });
+    if (outcome.ok) return { ok: true, result: outcome.result };
+    return finishCall(db, id, now, material.secrets, signalOf(outcome.kind), outcome.error);
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "the MCP client failed";
+    return finishCall(db, id, now, material.secrets, "failed", message);
+  }
 }
 
 function insertConnector(db: DatabaseSync, params: Params<"connector.add">, keyFields: readonly KeyField[]): void {
@@ -524,13 +675,124 @@ function readBlob(blob: string): Record<string, string> {
   return fields;
 }
 
-function failTest(db: DatabaseSync, id: string, error: string, now: string): Result<"connection.test"> {
-  const message = clip(error);
-  withTransaction(db, () => {
-    db.prepare("UPDATE connections SET state = 'error', detail = NULL, last_error = ? WHERE id = ?").run(message, id);
-    appendEvent(db, { type: "connection", ref: id, createdAt: now });
-  });
+interface ConnectionWrite {
+  readonly signal: ConnectionSignal;
+  readonly message?: string;
+  readonly tools?: Connection["tools"];
+}
+
+interface StoredFields {
+  readonly state: ConnectionState;
+  readonly detail: string | null;
+  readonly lastError: string | null;
+  readonly tools: Connection["tools"];
+  readonly toolsFetchedAt: string | null;
+}
+
+function finishFailure(
+  db: DatabaseSync,
+  id: string,
+  now: string,
+  secrets: readonly string[],
+  signal: "auth" | "permission" | "failed",
+  error: string,
+): Result<"connection.test"> {
+  const message = clip(redact(error, secrets));
+  applyConnection(db, id, now, { signal, message });
   return { outcome: "failed", error: message };
+}
+
+function finishCall(
+  db: DatabaseSync,
+  id: string,
+  now: string,
+  secrets: readonly string[],
+  signal: "auth" | "permission" | "failed",
+  error: string,
+): CallConnectionResult {
+  const message = clip(redact(error, secrets));
+  const stored = applyConnection(db, id, now, { signal, message });
+  const state = stored?.state ?? "error";
+  return { ok: false, state, message: stateSentence(state) };
+}
+
+function refused(state: ConnectionState): CallConnectionResult {
+  return { ok: false, state, message: stateSentence(state) };
+}
+
+function stateSentence(state: ConnectionState): string {
+  return `The connection is ${state}. Report that state to the user. Do not work around it.`;
+}
+
+function signalOf(kind: ListFailureKind | undefined): "auth" | "permission" | "failed" {
+  if (kind === "auth") return "auth";
+  if (kind === "permission") return "permission";
+  return "failed";
+}
+
+function applyConnection(db: DatabaseSync, id: string, now: string, write: ConnectionWrite): Connection | null {
+  return withTransaction(db, () => {
+    const row = readConnection(db, id);
+    if (row === null) return null;
+    const next = project(row, write, now);
+    if (next === null) return row;
+    db.prepare(
+      "UPDATE connections SET state = ?, detail = ?, last_error = ?, tools = ?, tools_fetched_at = ? WHERE id = ?",
+    ).run(next.state, next.detail, next.lastError, JSON.stringify(next.tools), next.toolsFetchedAt, id);
+    appendEvent(db, { type: "connection", ref: id, createdAt: now });
+    return mustConnection(db, id);
+  });
+}
+
+function project(row: Connection, write: ConnectionWrite, now: string): StoredFields | null {
+  const state = nextConnectionState(row.state, write.signal);
+  if (row.state === "disabled" && state === "disabled") return null;
+  let detail = row.detail;
+  let lastError = row.lastError;
+  let tools = row.tools;
+  let toolsFetchedAt = row.toolsFetchedAt;
+  if (write.signal === "listed") {
+    detail = null;
+    lastError = null;
+    const incoming = write.tools ?? [];
+    const same = sameToolHashes(row.tools, incoming);
+    if (!same) tools = incoming;
+    toolsFetchedAt = same ? (row.toolsFetchedAt ?? now) : now;
+  } else if (write.signal === "auth" || write.signal === "failed") {
+    detail = null;
+    lastError = clip(write.message ?? "");
+  } else if (write.signal === "permission") {
+    const message = clip(write.message ?? "");
+    detail = message;
+    lastError = message;
+  }
+  if (
+    state === row.state &&
+    detail === row.detail &&
+    lastError === row.lastError &&
+    toolsFetchedAt === row.toolsFetchedAt &&
+    canonicalJson(tools) === canonicalJson(row.tools)
+  ) {
+    return null;
+  }
+  return { state, detail, lastError, tools, toolsFetchedAt };
+}
+
+function sameToolHashes(stored: Connection["tools"], incoming: Connection["tools"]): boolean {
+  if (stored.length !== incoming.length) return false;
+  for (let index = 0; index < stored.length; index += 1) {
+    const left = stored[index];
+    const right = incoming[index];
+    if (left === undefined || right === undefined || left.definitionHash !== right.definitionHash) return false;
+  }
+  return true;
+}
+
+function connectionIds(db: DatabaseSync, connectorId: string): string[] {
+  return db
+    .prepare("SELECT id FROM connections WHERE connector_id = ? ORDER BY created_at, id")
+    .all(connectorId)
+    .map((row) => text(row, "id"));
 }
 
 function acceptTools(

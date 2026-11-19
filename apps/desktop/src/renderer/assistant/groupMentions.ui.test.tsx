@@ -2,7 +2,9 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Agent, AssistantApi, AssistantIndex, Message } from '../../shared/assistant'
+import { avatarColor } from '../../shared/agent-appearance'
 import { parseGroupMentions, routeGroupPost, type GroupMemberName } from '../../shared/groupRouting'
+import { agentAppearanceStore } from './agentAppearance'
 import { Composer } from './Composer'
 import { Conversation } from './Conversation'
 import { AssistantContext, type AssistantEnvironment } from './context'
@@ -52,11 +54,13 @@ beforeEach(() => {
   Element.prototype.scrollIntoView = vi.fn()
 })
 
-afterEach(() => {
+afterEach(async () => {
   cleanup()
   window.localStorage.clear()
   resetBotGroupsCache()
   vi.restoreAllMocks()
+  await agentAppearanceStore.set('research', null)
+  await agentAppearanceStore.set('writer', null)
 })
 
 describe('Composer @mention picker', () => {
@@ -165,6 +169,21 @@ describe('Composer @mention picker', () => {
     // Typing a fresh @ later opens the picker again
     typeInto(input, '@sco @')
     expect(screen.getByRole('listbox')).toBeTruthy()
+  })
+
+  it('colors a completed member mention and leaves an unknown @word plain', async () => {
+    await agentAppearanceStore.set('research', { colorSlot: 2 })
+    const { input } = renderGroupComposer(MEMBERS)
+    input.focus()
+    typeInto(input, '@Scout check this')
+    const mark = document.querySelector<HTMLElement>('.composer-highlight .mention-ink')
+    expect(mark?.textContent).toBe('@Scout')
+    expect(mark?.style.getPropertyValue('--mention-color')).toBe(avatarColor(2).body)
+    expect(document.activeElement).toBe(input)
+
+    typeInto(input, '@nobody')
+    expect(document.querySelector('.composer-highlight .mention-ink')).toBeNull()
+    expect(input.value).toBe('@nobody')
   })
 
   it('never opens in 1:1 chats when mentionMembers is omitted or empty', () => {
@@ -278,6 +297,34 @@ describe('Sent message mention chips', () => {
       </AssistantContext.Provider>,
     )
     expect(container.querySelectorAll('.mention-chip')).toHaveLength(0)
+  })
+
+  it('colors chips from each member avatar slot and leaves an unknown @word plain', async () => {
+    await agentAppearanceStore.set('research', { colorSlot: 1 })
+    await agentAppearanceStore.set('writer', { colorSlot: 5 })
+    const items: ThreadItem[] = [
+      {
+        kind: 'bubble',
+        key: 'm1',
+        message: makeMessage('m1', 'user', '@Scout please ask @Copy Desk, not @nobody'),
+        delivery: { state: 'delivered' },
+      },
+    ]
+    const { container } = render(
+      <AssistantContext.Provider value={stubThreadEnvironment()}>
+        <UiProvider container={null}>
+          <Thread items={items} label="Conversation" mentionMembers={MEMBERS} />
+        </UiProvider>
+      </AssistantContext.Provider>,
+    )
+    const chips = Array.from(container.querySelectorAll<HTMLElement>('.mention-chip'))
+    expect(chips.map((chip) => chip.textContent)).toEqual(['@Scout', '@Copy Desk'])
+    expect(chips[0]?.style.getPropertyValue('--mention-color')).toBe(avatarColor(1).body)
+    expect(chips[1]?.style.getPropertyValue('--mention-color')).toBe(avatarColor(5).body)
+    expect(chips[0]?.style.getPropertyValue('--mention-color')).not.toBe(
+      chips[1]?.style.getPropertyValue('--mention-color'),
+    )
+    expect(container.textContent).toContain('@nobody')
   })
 })
 

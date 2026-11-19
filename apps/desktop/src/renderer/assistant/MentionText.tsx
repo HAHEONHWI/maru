@@ -1,5 +1,7 @@
-import { Fragment } from 'react'
+import { Fragment, useSyncExternalStore, type CSSProperties } from 'react'
+import { mentionColor } from '../../shared/agent-appearance'
 import type { GroupMemberName } from '../../shared/groupRouting'
+import { agentAppearanceStore } from './agentAppearance'
 import { tokenizeGroupMentions } from './groupMentions'
 
 /**
@@ -9,10 +11,17 @@ import { tokenizeGroupMentions } from './groupMentions'
 export function MentionText({
   text,
   members,
+  plain = false,
 }: {
   text: string
   members: readonly GroupMemberName[]
+  plain?: boolean
 }) {
+  const appearances = useSyncExternalStore(
+    agentAppearanceStore.subscribe,
+    agentAppearanceStore.getMap,
+    agentAppearanceStore.getMap,
+  )
   const segments = tokenizeGroupMentions(text, members)
   return (
     <>
@@ -20,8 +29,17 @@ export function MentionText({
         segment.kind === 'mention' ? (
           <span
             key={`${segment.agentId}-${String(index)}`}
-            className="mention-chip"
+            className={plain ? 'mention-ink' : 'mention-chip'}
             data-agent-id={segment.agentId}
+            style={
+              {
+                '--mention-color': mentionColor(
+                  segment.agentId,
+                  segment.displayName,
+                  appearances[segment.agentId],
+                ),
+              } as CSSProperties
+            }
           >
             {segment.text}
           </span>

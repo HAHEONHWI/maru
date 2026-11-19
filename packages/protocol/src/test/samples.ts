@@ -337,6 +337,10 @@ export const METHOD_SAMPLES: MethodSamples = {
   },
   "model.list": { params: [{}, { account: "acct-key" }], result: [{ accounts: sampleModelLists }] },
   "model.refresh": { params: [{ key: "k-14" }, { key: "k-15", account: "acct-key" }], result: [{}] },
+  "skill.list": {
+    params: [{}],
+    result: [{ skills: [{ name: "maru", description: "Commands a bot can run." }] }],
+  },
   "settings.get": { params: [{}], result: [sampleSettings] },
   "settings.update": {
     params: [{ key: "k-16", effort: "high" }, { key: "k-17", permission: "full", confirm: "full-access", folder: null }],

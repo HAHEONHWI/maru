@@ -314,7 +314,7 @@ describe("ChatGPT account on the server", () => {
       token(key, { aud: OTHER }),
       token(key, { iss: "https://evil.example" }),
       token(key, { exp: Math.floor(Date.now() / 1000) - 120 }),
-      `${valid.slice(0, -1)}${valid.endsWith("a") ? "b" : "a"}`,
+      brokenSignature(valid),
     ];
     for (const idToken of cases) {
       await expect(callMethod(started.daemon.socketPath, "account.add", addParams(idToken))).rejects.toMatchObject({ code: "invalid_params" });
@@ -425,6 +425,18 @@ describe("ChatGPT account on the server", () => {
     }
   });
 });
+
+function brokenSignature(tokenValue: string): string {
+  const parts = tokenValue.split(".");
+  const header = parts[0];
+  const payload = parts[1];
+  const signature = parts[2];
+  if (header === undefined || payload === undefined || signature === undefined || signature.length < 2) {
+    throw new Error("bad token");
+  }
+  const first = signature.charAt(0) === "A" ? "B" : "A";
+  return `${header}.${payload}.${first}${signature.slice(1)}`;
+}
 
 function token(key: TestKey, extra: Readonly<Record<string, unknown>>): string {
   return signIdToken(key, {

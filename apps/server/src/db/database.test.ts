@@ -84,12 +84,14 @@ describe("migrate from an empty file", () => {
         { version: 2, name: "account_error" },
         { version: 3, name: "turn_runtime" },
         { version: 4, name: "connectors" },
-        { version: SCHEMA_VERSION, name: "chatgpt_account" },
+        { version: 5, name: "entry_skips" },
+        { version: 6, name: "chatgpt_account" },
       ]);
-      expect(SCHEMA_VERSION).toBe(5);
+      expect(SCHEMA_VERSION).toBe(6);
       expect(names.has("plugins")).toBe(true);
       expect(names.has("connectors")).toBe(true);
       expect(names.has("connections")).toBe(true);
+      expect(names.has("entry_skips")).toBe(true);
       expect(names.has("mcp_servers")).toBe(false);
       expect(columnNames(db, "accounts")).toEqual(
         expect.arrayContaining(["error", "client_id", "subject", "model_list_builtin"]),
@@ -151,18 +153,39 @@ describe("migrate from an empty file", () => {
         { version: 2, name: "account_error" },
         { version: 3, name: "turn_runtime" },
         { version: 4, name: "connectors" },
-        { version: 5, name: "chatgpt_account" },
+        { version: 5, name: "entry_skips" },
+        { version: 6, name: "chatgpt_account" },
       ]);
+      expect(tableNames(db).has("entry_skips")).toBe(true);
       expect(columnNames(db, "turns")).toEqual(expect.arrayContaining(["partial_text", "prompt", "routine_id"]));
     } finally {
       db.close();
     }
   });
 
-  it("keeps model rows when the accounts table gains the chatgpt kind", () => {
+  it("adds entry_skips to a database that already has connectors", () => {
+    const filename = tempDatabaseFile();
+    const db = openDatabase(filename);
+    try {
+      migrate(
+        db,
+        MIGRATIONS.filter((migration) => migration.version <= 4),
+      );
+      expect(tableNames(db).has("entry_skips")).toBe(false);
+      migrate(db);
+      expect(tableNames(db).has("entry_skips")).toBe(true);
+      expect(db.prepare("SELECT name FROM schema_migrations WHERE version = 5").get()).toEqual({ name: "entry_skips" });
+      expect(db.prepare("SELECT name FROM schema_migrations WHERE version = 6").get()).toEqual({ name: "chatgpt_account" });
+    } finally {
+      db.close();
+    }
+  });
+
+  it("keeps model rows and entry skips when the accounts table gains the chatgpt kind", () => {
     const filename = tempDatabaseFile();
     const db = openDatabase(filename);
     const throughConnectors = MIGRATIONS.filter((migration) => migration.version <= 4);
+    const throughSkips = MIGRATIONS.filter((migration) => migration.version <= 5);
     try {
       migrate(db, throughConnectors);
       db.prepare(
@@ -174,11 +197,20 @@ describe("migrate from an empty file", () => {
         `INSERT INTO models (account_id, model_id, name, effort_levels, context_size, fetched_at)
          VALUES ('work', 'gpt-test', 'GPT', '[]', NULL, '2026-01-02T03:04:05.000Z')`,
       ).run();
+      migrate(db, throughSkips);
+      db.prepare(
+        `INSERT INTO entry_skips (account_id, model_id, skip_until, error)
+         VALUES ('work', 'gpt-test', '2026-01-02T03:14:05.000Z', 'limit')`,
+      ).run();
       migrate(db);
       expect(foreignKeys(db)).toBe(1);
       const account = db.prepare("SELECT kind, client_id, subject, model_list_builtin FROM accounts WHERE id = 'work'").get();
       expect(account).toEqual({ kind: "api-key", client_id: null, subject: null, model_list_builtin: 0 });
       expect(db.prepare("SELECT model_id FROM models WHERE account_id = 'work'").get()).toEqual({ model_id: "gpt-test" });
+      expect(db.prepare("SELECT model_id, error FROM entry_skips WHERE account_id = 'work'").get()).toEqual({
+        model_id: "gpt-test",
+        error: "limit",
+      });
       db.prepare(
         `INSERT INTO accounts (
           id, provider, kind, label, base_url, status, skip_until, model_list_state, model_list_error, error,
