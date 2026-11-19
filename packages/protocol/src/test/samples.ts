@@ -50,6 +50,19 @@ export const sampleConversation: Conversation = {
 
 const messageBase = { conversation: "conv-main", turn: "turn-1", createdAt: at, replaced: false };
 
+const sampleConnect: Message = {
+  ...messageBase,
+  kind: "connect",
+  id: "msg-connect",
+  seq: 6,
+  text: "Sign in to GitHub (work)",
+  plugin: null,
+  connector: "github",
+  label: "work",
+  reason: "sign-in",
+  state: "needs_auth",
+};
+
 export const sampleMessages: readonly Message[] = [
   {
     ...messageBase,
@@ -73,6 +86,7 @@ export const sampleMessages: readonly Message[] = [
   },
   { ...messageBase, kind: "event", id: "msg-event", seq: 4, type: "model-switched", text: "Switched to model-b" },
   { ...messageBase, kind: "card", id: "msg-card", seq: 5, turn: null, text: "Morning card", routine: "routine-1" },
+  sampleConnect,
 ];
 
 export const sampleTurn: Turn = {
@@ -406,6 +420,10 @@ export const METHOD_SAMPLES: MethodSamples = {
     result: [sampleConnector],
   },
   "connector.remove": { params: [{ id: "notes", key: "k-22" }], result: [{}] },
+  "connector.propose": {
+    params: [{ connector: "github" }, { connector: "github", label: "work" }],
+    result: [sampleConnect],
+  },
   "connection.add": {
     params: [
       { id: "notes-work", connector: "notes", label: "work" },

@@ -133,6 +133,26 @@ const messageCommon = {
 
 export const STEP_STATUSES = ["running", "done", "failed", "denied"] as const;
 
+export const slug = string({
+  min: 1,
+  max: 32,
+  pattern: /^[a-z0-9-]+$/,
+  message: "must be a slug of lowercase letters, digits, and hyphens",
+});
+
+export const CONNECTION_STATES = [
+  "loading",
+  "connected",
+  "needs_auth",
+  "needs_permission",
+  "error",
+  "disabled",
+] as const;
+export const connectionState = oneOf(CONNECTION_STATES);
+export type ConnectionState = Infer<typeof connectionState>;
+
+export const CONNECT_REASONS = ["install", "sign-in", "permission"] as const;
+
 export const message = tagged("kind", {
   user: object({ ...messageCommon, text, attachments: array(attachment, { max: 20 }) }, { replyTo: id }),
   assistant: object({
@@ -151,10 +171,19 @@ export const message = tagged("kind", {
   }),
   event: object({ ...messageCommon, type: label, text }),
   card: object({ ...messageCommon, text, routine: nullable(id) }),
+  connect: object({
+    ...messageCommon,
+    text,
+    plugin: nullable(slug),
+    connector: nullable(slug),
+    label: nullable(slug),
+    reason: oneOf(CONNECT_REASONS),
+    state: connectionState,
+  }),
 });
 export type Message = Infer<typeof message>;
 
-export const TURN_TRIGGERS = ["user", "worker", "bot", "routine", "retry"] as const;
+export const TURN_TRIGGERS = ["user", "worker", "bot", "routine", "retry", "connect"] as const;
 export const TURN_STATES = ["queued", "running", "done", "error", "stopped", "interrupted"] as const;
 
 export const attempt = object({
@@ -274,27 +303,9 @@ export type BotFile = Infer<typeof botFile>;
 
 export const NOTICE_KINDS = ["reply", "failed", "worker", "input", "approval"] as const;
 
-export const slug = string({
-  min: 1,
-  max: 32,
-  pattern: /^[a-z0-9-]+$/,
-  message: "must be a slug of lowercase letters, digits, and hyphens",
-});
-
 export const CONNECTOR_AUTHS = ["oauth", "key", "none", "local"] as const;
 export const connectorAuth = oneOf(CONNECTOR_AUTHS);
 export type ConnectorAuth = Infer<typeof connectorAuth>;
-
-export const CONNECTION_STATES = [
-  "loading",
-  "connected",
-  "needs_auth",
-  "needs_permission",
-  "error",
-  "disabled",
-] as const;
-export const connectionState = oneOf(CONNECTION_STATES);
-export type ConnectionState = Infer<typeof connectionState>;
 
 export const TOOL_EFFECTS = ["read", "write", "send", "irreversible"] as const;
 export const toolEffect = oneOf(TOOL_EFFECTS);

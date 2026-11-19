@@ -29,6 +29,7 @@ export const MARU_COMMANDS = [
   { command: "maru connector set", method: "connector.update" },
   { command: "maru connector rm", method: "connector.remove" },
   { command: "maru connector signin", method: "connection.add" },
+  { command: "maru connector propose", method: "connector.propose" },
   { command: "maru connector signout", method: "connection.remove" },
   { command: "maru connector test", method: "connection.test" },
   { command: "maru connector set <connector>/<label>", method: "connection.update" },

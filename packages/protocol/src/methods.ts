@@ -281,6 +281,10 @@ export const METHODS = {
     params: object({ id: slug, key }),
     result: empty,
   },
+  "connector.propose": {
+    params: object({ connector: slug }, { label: slug }),
+    result: message,
+  },
   "connection.add": {
     params: object({ id, connector: slug, label: slug }, { fields: settingValues }),
     result: connection,
