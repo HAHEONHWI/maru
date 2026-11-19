@@ -2,10 +2,12 @@ import { lstatSync, readdirSync, readFileSync } from "node:fs";
 import { basename, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { id, isPlainObject, label, parse } from "@chaeyn/maru-protocol";
 import { errorCode } from "../daemon/errors.js";
+import { planOpenClawMcp } from "./mcp.js";
 import {
   isInsideDirectory,
   matchChain,
   type ImportAccount,
+  type ImportFacts,
   type ImportPlan,
   type PlannedBot,
   type PlannedFile,
@@ -13,7 +15,13 @@ import {
 } from "./model.js";
 
 const INSTRUCTION_FILES = ["AGENTS.md", "SOUL.md", "IDENTITY.md"] as const;
-const CREDENTIAL_NAMES = new Set(["secrets.json", "auth.json", "auth-profiles.json"]);
+const CREDENTIAL_NAMES = new Set([
+  "secrets.json",
+  "auth.json",
+  "auth-profiles.json",
+  "openclaw.plugin.json",
+  "openclaw.sqlite",
+]);
 const EPISODIC = /^memory\/(\d{4}-\d{2}-\d{2}(?:-.+)?\.md)$/;
 const WORKER_JOB = /^work\/jobs\/[^/]+\.json$/;
 
@@ -34,6 +42,7 @@ export function readOpenClawState(
   stateDir: string,
   accounts: readonly ImportAccount[],
   importFolder: string,
+  facts: ImportFacts,
 ): ImportPlan {
   const root = resolve(stateDir);
   const config = readConfig(root);
@@ -105,11 +114,17 @@ export function readOpenClawState(
   collectCredentials(root, credentialPaths, skipped);
   media += collectStateMedia(root, mediaPaths, credentialPaths, skipped);
   const routines = readJobs(root, skipped);
+  const mcp = planOpenClawMcp(
+    root,
+    ready.map((agent) => agent.workspace),
+    facts,
+  );
 
   return {
     bots,
     files,
-    skipped,
+    connectors: mcp.connectors,
+    skipped: [...skipped, ...mcp.skipped],
     counts: {
       bots: { source: botSource, imported: bots.length },
       messages: { source: messages, imported: 0 },
@@ -117,6 +132,7 @@ export function readOpenClawState(
       routines: { source: routines, imported: 0 },
       files: { source: fileSource, imported: fileSource },
       media: { source: media, imported: 0 },
+      connectors: { source: mcp.source, imported: mcp.connectors.length },
     },
   };
 }
@@ -607,7 +623,7 @@ function readConfig(stateDir: string): {
 
 function isCredentialPath(relativePath: string): boolean {
   const parts = relativePath.split("/");
-  if (parts.includes("credentials")) return true;
+  if (parts.includes("credentials") || parts.includes("mcp-oauth")) return true;
   const name = parts[parts.length - 1];
   return name !== undefined && CREDENTIAL_NAMES.has(name);
 }

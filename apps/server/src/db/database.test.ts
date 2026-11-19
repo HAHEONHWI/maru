@@ -98,8 +98,9 @@ describe("migrate from an empty file", () => {
         { version: 12, name: "connect_card" },
         { version: 13, name: "team_members" },
         { version: 14, name: "import_sources" },
+        { version: 15, name: "import_source_kinds" },
       ]);
-      expect(SCHEMA_VERSION).toBe(14);
+      expect(SCHEMA_VERSION).toBe(15);
       expect(names.has("import_sources")).toBe(true);
       expect(columnNames(db, "reactions")).toEqual(expect.arrayContaining(["id", "removed_at"]));
       expect(names.has("plugins")).toBe(true);
@@ -181,6 +182,7 @@ describe("migrate from an empty file", () => {
         { version: 12, name: "connect_card" },
         { version: 13, name: "team_members" },
         { version: 14, name: "import_sources" },
+        { version: 15, name: "import_source_kinds" },
       ]);
       expect(tableNames(db).has("entry_skips")).toBe(true);
       expect(columnNames(db, "turns")).toEqual(expect.arrayContaining(["partial_text", "prompt", "routine_id"]));
@@ -299,6 +301,7 @@ describe("migrate from an empty file", () => {
         { version: 12, name: "connect_card" },
         { version: 13, name: "team_members" },
         { version: 14, name: "import_sources" },
+        { version: 15, name: "import_source_kinds" },
       ]);
       db.prepare(
         `INSERT INTO entry_skips (account_id, model_id, skip_until, error)

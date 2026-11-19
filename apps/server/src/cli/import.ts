@@ -31,9 +31,17 @@ export function parseImportArgs(argv: readonly string[]): ImportArgs {
   return from === undefined ? { dryRun } : { from, dryRun };
 }
 
-export async function runImportCommand(args: ImportArgs, dataDir: string, home: string, now: string): Promise<CliResult> {
+export async function runImportCommand(
+  args: ImportArgs,
+  dataDir: string,
+  home: string,
+  now: string,
+  env: NodeJS.ProcessEnv = process.env,
+): Promise<CliResult> {
+  const configured = env.OPENCLAW_STATE_DIR;
+  const fromEnv = typeof configured === "string" && configured.length > 0 ? configured : undefined;
   const report = await runImport({
-    stateDir: args.from ?? join(home, ".openclaw"),
+    stateDir: args.from ?? fromEnv ?? join(home, ".openclaw"),
     dataDir,
     now,
     dryRun: args.dryRun,

@@ -593,6 +593,24 @@ CREATE TABLE import_sources (
 CREATE UNIQUE INDEX import_sources_row ON import_sources (kind, row_id);
 `;
 
+const IMPORT_SOURCE_KINDS_SQL = `
+CREATE TABLE import_sources_v15 (
+  kind TEXT NOT NULL CHECK (kind IN (
+    'bot', 'conversation', 'message', 'reaction', 'turn',
+    'media', 'routine', 'routine_run', 'worker', 'file',
+    'plugin', 'connector', 'connection'
+  )),
+  source_id TEXT NOT NULL,
+  row_id TEXT NOT NULL,
+  PRIMARY KEY (kind, source_id)
+);
+INSERT INTO import_sources_v15 (kind, source_id, row_id)
+SELECT kind, source_id, row_id FROM import_sources;
+DROP TABLE import_sources;
+ALTER TABLE import_sources_v15 RENAME TO import_sources;
+CREATE UNIQUE INDEX import_sources_row ON import_sources (kind, row_id);
+`;
+
 export const MIGRATIONS: readonly Migration[] = [
   {
     version: 1,
@@ -666,6 +684,11 @@ export const MIGRATIONS: readonly Migration[] = [
     version: 14,
     name: "import_sources",
     sql: IMPORT_SOURCES_SQL,
+  },
+  {
+    version: 15,
+    name: "import_source_kinds",
+    sql: IMPORT_SOURCE_KINDS_SQL,
   },
 ];
 
