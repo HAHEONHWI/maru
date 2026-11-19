@@ -1,4 +1,5 @@
 import type { MethodName } from "@chaeyn/maru-protocol";
+import { CONNECTOR_CHANGE_METHODS } from "../permissions/changes.js";
 import { decide } from "../permissions/decide.js";
 import { MethodError } from "../protocol/errors.js";
 import type { Caller, Services } from "../protocol/dispatch.js";
@@ -22,11 +23,7 @@ const SETTINGS_ASK: ReadonlySet<string> = new Set([
   "device.revoke",
   "account.add",
   "account.remove",
-  "connector.add",
-  "connector.update",
-  "connector.remove",
-  "connection.remove",
-  "connection.update",
+  ...CONNECTOR_CHANGE_METHODS,
   "plugin.install",
   "plugin.remove",
   "settings.update",
@@ -46,7 +43,7 @@ export async function gateBot(services: Services, caller: Caller, method: string
   if (caller.kind !== "bot") return;
   const named = conversationOf(params);
   if (named !== null) assertTurnConversation(caller.conversationId, named);
-  if (method === "conversation.post" || BOT_READS.has(method)) return;
+  if (method === "conversation.post" || method === "message.react" || BOT_READS.has(method)) return;
   if (method === "connection.add") {
     throw new MethodError("forbidden", "a bot cannot add a connection");
   }
@@ -63,6 +60,7 @@ export async function gateBot(services: Services, caller: Caller, method: string
       alwaysAsk: false,
       settingsChange: true,
       review: null,
+      connector: null,
     },
     { allowlist: [], orchestrator: caller.orchestrator },
   );
