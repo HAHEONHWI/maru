@@ -7,7 +7,7 @@ import {
   type RunStep,
   type Subagent,
 } from '../../shared/assistant'
-import { stripInterSessionHeader } from './groupPreamble'
+import { stripInterSessionHeader, targetFromSessionsSendInput } from './groupPreamble'
 import { readSystemEvent, type SystemEvent } from './sysEvents'
 
 export type Delivery =
@@ -56,6 +56,7 @@ export type TimelineItem =
   | { kind: 'no-reply'; key: string; message: Message }
   | { kind: 'work'; key: string; work: Work }
   | { kind: 'streaming-run'; key: string; run: Run }
+  | { kind: 'typing'; key: string; agentId: string }
   /**
    * A turn the model failed to answer: the provider's error and the model that gave it.
    * `retry` is set on the newest turn only, where resending cannot cut later messages.
@@ -394,7 +395,10 @@ function itemTimestamp(item: TimelineItem): number | null {
       return item.run.startedAt
     case 'run-error':
       return item.at
-    default:
+    case 'day-stamp':
+    case 'new-divider':
+    case 'topic-divider':
+    case 'typing':
       return null
   }
 }
@@ -445,12 +449,9 @@ export function buildTimeline(input: {
   now: number
   /** Local New topic marks (epoch ms) for this session. */
   topicAt?: readonly number[]
-  /**
-   * Group thread mode: inter-session member replies become attributed bubbles
-   * (sending bot avatar/name) instead of collapsed system events.
-   */
-  group?: { coordinatorId: string } | null
+  group?: GroupThread | null
 }): TimelineItem[] {
+  if (input.group) return buildGroupTimeline({ ...input, group: input.group })
   const { entries } = input
   const items: TimelineItem[] = []
   const turns = new Turns(entries)
@@ -569,29 +570,7 @@ export function buildTimeline(input: {
   const pushMessage = ({ message, delivery }: TimelineEntry) => {
     pushStamp(message)
     const systemEvent = readSystemEvent(message)
-    if (
-      systemEvent &&
-      input.group &&
-      (systemEvent.kind === 'inter-session' || systemEvent.kind === 'group-message') &&
-      systemEvent.sourceAgentId
-    ) {
-      // Group thread: show the member's body as an attributed assistant bubble.
-      const body = stripInterSessionHeader(message.text)
-      const attributed: Message = {
-        ...message,
-        role: 'assistant',
-        text: body,
-        display: undefined,
-        provenance: undefined,
-      }
-      items.push({
-        kind: 'bubble',
-        key: message.id,
-        message: attributed,
-        delivery,
-        speakerAgentId: systemEvent.sourceAgentId,
-      })
-    } else if (systemEvent) {
+    if (systemEvent) {
       const folded = collapsedWork.get(message.id)
       const handledSilently = folded !== undefined
       const event = handledSilently
@@ -607,14 +586,6 @@ export function buildTimeline(input: {
       })
     } else if (message.role === 'system') {
       items.push({ kind: 'system-line', key: message.id, message })
-    } else if (input.group && message.role === 'assistant') {
-      items.push({
-        kind: 'bubble',
-        key: message.id,
-        message,
-        delivery,
-        speakerAgentId: input.group.coordinatorId,
-      })
     } else {
       items.push({ kind: 'bubble', key: message.id, message, delivery })
     }
@@ -651,6 +622,158 @@ export function buildTimeline(input: {
   if (input.draft) {
     items.push({ kind: 'streaming-run', key: `run-${input.draft.runId}`, run: input.draft })
   }
+  return applyTopicDividers(items, input.topicAt ?? [])
+}
+
+export type GroupThread = {
+  coordinatorId: string
+  coordinatorSessionKey?: string
+}
+
+type GroupVisible =
+  | { kind: 'bubble'; message: Message; delivery: Delivery; speakerAgentId?: string }
+  | { kind: 'system-line'; message: Message }
+  | { kind: 'system-event'; message: Message; event: SystemEvent }
+  | { kind: 'run-error'; message: Message }
+
+function groupVisible(entry: TimelineEntry, group: GroupThread): GroupVisible | null {
+  const { message, delivery } = entry
+  if (message.role === 'tool') return null
+  if (message.failure && message.text.trim() === '') return { kind: 'run-error', message }
+  if (isHiddenBubble(entry)) return null
+  const systemEvent = readSystemEvent(message)
+  if (
+    systemEvent &&
+    (systemEvent.kind === 'inter-session' || systemEvent.kind === 'group-message')
+  ) {
+    if (!systemEvent.sourceAgentId) return null
+    const attributed: Message = {
+      ...message,
+      role: 'assistant',
+      text: stripInterSessionHeader(message.text),
+      display: undefined,
+      provenance: undefined,
+    }
+    return {
+      kind: 'bubble',
+      message: attributed,
+      delivery,
+      speakerAgentId: systemEvent.sourceAgentId,
+    }
+  }
+  if (systemEvent) return { kind: 'system-event', message, event: systemEvent }
+  if (message.role === 'system') return { kind: 'system-line', message }
+  if (message.role === 'assistant') {
+    return { kind: 'bubble', message, delivery, speakerAgentId: group.coordinatorId }
+  }
+  return { kind: 'bubble', message, delivery }
+}
+
+function runsForTyping(runs: readonly Run[], draft: Run | null): Run[] {
+  const byId = new Map(runs.map((run) => [run.runId, run]))
+  if (draft) byId.set(draft.runId, draft)
+  return [...byId.values()]
+}
+
+function typingRows(runs: readonly Run[], group: GroupThread): TimelineItem[] {
+  const working = new Set<string>()
+  const onGroupSession = (run: Run) =>
+    group.coordinatorSessionKey !== undefined && run.sessionKey === group.coordinatorSessionKey
+  for (const run of runs) {
+    if (run.state === 'running') {
+      if (run.agentId) working.add(run.agentId)
+      if (onGroupSession(run)) working.add(group.coordinatorId)
+    }
+    for (const step of run.steps) {
+      if (step.status !== 'running') continue
+      if (step.tool.trim().toLowerCase() !== 'sessions_send') continue
+      const target = targetFromSessionsSendInput(step.input)
+      if (target) working.add(target)
+    }
+  }
+  const ordered = [...working]
+    .filter((id) => id !== group.coordinatorId)
+    .sort((a, b) => a.localeCompare(b))
+  if (working.has(group.coordinatorId)) ordered.unshift(group.coordinatorId)
+  return ordered.map((agentId) => ({ kind: 'typing', key: `typing-${agentId}`, agentId }))
+}
+
+function afterNewestUser(
+  message: Message,
+  index: number,
+  newest: { timestamp: number; index: number } | null,
+): boolean {
+  if (!newest) return false
+  if (message.timestamp !== newest.timestamp) return message.timestamp > newest.timestamp
+  return index > newest.index
+}
+
+export function buildGroupTimeline(input: {
+  entries: TimelineEntry[]
+  firstUnreadId: string | null
+  runs: Run[]
+  draft: Run | null
+  now: number
+  topicAt?: readonly number[]
+  group: GroupThread
+}): TimelineItem[] {
+  const indexed = input.entries.map((entry, index) => ({ entry, index }))
+  indexed.sort((a, b) => a.entry.message.timestamp - b.entry.message.timestamp || a.index - b.index)
+
+  let newestUser: { timestamp: number; index: number } | null = null
+  for (const row of indexed) {
+    const { message } = row.entry
+    if (message.role === 'user' && !readSystemEvent(message)) {
+      newestUser = { timestamp: message.timestamp, index: row.index }
+    }
+  }
+
+  const items: TimelineItem[] = []
+  let previous: Message | undefined
+  for (const { entry, index } of indexed) {
+    const visible = groupVisible(entry, input.group)
+    if (!visible) continue
+    const { message } = entry
+    if (message.id === input.firstUnreadId) {
+      items.push({ kind: 'new-divider', key: `new-${message.id}` })
+    }
+    if (needsStamp(previous, message)) {
+      items.push({
+        kind: 'day-stamp',
+        key: `stamp-${message.id}`,
+        label: formatStamp(message.timestamp, input.now),
+      })
+    }
+    if (visible.kind === 'run-error') {
+      items.push({
+        kind: 'run-error',
+        key: `run-error-${message.id}`,
+        at: message.timestamp,
+        failure: message.failure ?? { error: 'Run failed', model: null },
+        retry: afterNewestUser(message, index, newestUser),
+      })
+    } else if (visible.kind === 'bubble') {
+      items.push({
+        kind: 'bubble',
+        key: message.id,
+        message: visible.message,
+        delivery: visible.delivery,
+        ...(visible.speakerAgentId ? { speakerAgentId: visible.speakerAgentId } : {}),
+      })
+    } else if (visible.kind === 'system-line') {
+      items.push({ kind: 'system-line', key: message.id, message })
+    } else {
+      items.push({
+        kind: 'system-event',
+        key: message.id,
+        message,
+        event: visible.event,
+      })
+    }
+    previous = message
+  }
+
+  items.push(...typingRows(runsForTyping(input.runs, input.draft), input.group))
   return applyTopicDividers(items, input.topicAt ?? [])
 }
 

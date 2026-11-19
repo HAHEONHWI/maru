@@ -24,6 +24,7 @@ import {
   type ModelOption,
   type SessionSettings,
 } from '../../shared/session-settings'
+import { saveBotGroups } from './groups'
 
 // Synthetic data for layout work without a Gateway (browser preview or ?fake=1).
 // Every name and message here is made up.
@@ -868,7 +869,7 @@ export function longThreadHistory(count: number): Message[] {
 export type FakeAssistantOptions = {
   /** Prepends this many synthetic messages to the first bot's chat and streams a long reply. */
   longThread?: number
-  /** Seeds one group thread whose reply is still arriving under a running turn. */
+  /** Seeds group threads (including one whose reply is still arriving under a running turn). */
   groupThread?: boolean
 }
 
@@ -891,15 +892,6 @@ export function createFakeAssistant(options: FakeAssistantOptions = {}): Assista
     transcripts[LONG_THREAD_KEY] = [
       ...longThreadHistory(longThread),
       ...(transcripts[LONG_THREAD_KEY] ?? []),
-    ]
-  }
-  const groupStartedAt = Date.now() - 3 * SECOND
-  if (groupThread) {
-    sessions.unshift(
-      toSession([GROUP_THREAD_KEY, 'Desk', GROUP_THREAD_DRAFT, groupStartedAt], false),
-    )
-    transcripts[GROUP_THREAD_KEY] = [
-      msg('user', 'What did we decide about the shared notes?', groupStartedAt - 2 * MINUTE),
     ]
   }
   const timers = new Map<string, number[]>()
@@ -932,22 +924,23 @@ export function createFakeAssistant(options: FakeAssistantOptions = {}): Assista
   const summaries = (counts: Record<string, number> = {}) =>
     Object.entries(counts).map(([emoji, count]) => ({ emoji, count }))
   let subagents = demo.subagents
+  const researchBattery: Run = {
+    runId: 'fake-run-research',
+    sessionKey: 'agent:research:battery',
+    agentId: 'research',
+    state: 'running',
+    startedAt: Date.now() - 4 * MINUTE,
+    endedAt: null,
+    progress: 'Reading: recovery rates by recycling method',
+    draft:
+      'So far, three approaches dominate: **pyrometallurgy** (smelting), **hydrometallurgy** (leaching), and **direct recycling**, which keeps the cathode structure intact.',
+    error: null,
+    steps: [],
+  }
   let runs: Run[] = [
     demo.run,
     ...demo.children.map((child) => child.run),
-    {
-      runId: 'fake-run-research',
-      sessionKey: 'agent:research:battery',
-      agentId: 'research',
-      state: 'running',
-      startedAt: Date.now() - 4 * MINUTE,
-      endedAt: null,
-      progress: 'Reading: recovery rates by recycling method',
-      draft:
-        'So far, three approaches dominate: **pyrometallurgy** (smelting), **hydrometallurgy** (leaching), and **direct recycling**, which keeps the cathode structure intact.',
-      error: null,
-      steps: [],
-    },
+    ...(groupThread ? [] : [researchBattery]),
     {
       runId: 'fake-run-trends',
       sessionKey: 'agent:trends:digest',
@@ -986,6 +979,40 @@ export function createFakeAssistant(options: FakeAssistantOptions = {}): Assista
     },
   ]
   if (groupThread) {
+    const groupStartedAt = Date.now() - 3 * SECOND
+    const sessionKey = groupSessionKey('chief', 'design-review')
+    const sendInput = JSON.stringify({
+      agentId: 'research',
+      sessionKey: 'agent:research:main',
+      timeoutSeconds: 90,
+    })
+    const sendTitle = 'Session Send session agent:research:main, agent research, timeout 90'
+    saveBotGroups([
+      {
+        id: 'design-review',
+        name: 'Design review',
+        coordinatorId: 'chief',
+        memberIds: ['chief', 'research', 'writing'],
+        sessionKey,
+        createdAt: at(0, 9, 40),
+        updatedAt: at(0, 9, 46),
+      },
+      {
+        id: 'desk',
+        name: 'Desk',
+        coordinatorId: 'chief',
+        memberIds: ['chief', 'research'],
+        sessionKey: GROUP_THREAD_KEY,
+        createdAt: groupStartedAt,
+        updatedAt: groupStartedAt,
+      },
+    ])
+    sessions.unshift(
+      toSession([GROUP_THREAD_KEY, 'Desk', GROUP_THREAD_DRAFT, groupStartedAt], false),
+    )
+    transcripts[GROUP_THREAD_KEY] = [
+      msg('user', 'What did we decide about the shared notes?', groupStartedAt - 2 * MINUTE),
+    ]
     runs.unshift({
       runId: 'fake-run-group-desk',
       sessionKey: GROUP_THREAD_KEY,
@@ -997,6 +1024,82 @@ export function createFakeAssistant(options: FakeAssistantOptions = {}): Assista
       draft: GROUP_THREAD_DRAFT,
       error: null,
       steps: [],
+    })
+    sessions.push(
+      toSession(
+        [
+          sessionKey,
+          'Design review',
+          'Research will check the copy. Writing will check the structure.',
+          at(0, 9, 46),
+        ],
+        false,
+      ),
+    )
+    const arrivalOrder = [
+      msg('user', 'Please review the layout.', at(0, 9, 40)),
+      msg(
+        'assistant',
+        'Research will check the copy. Writing will check the structure.',
+        at(0, 9, 46),
+      ),
+      msg('tool', sendTitle, at(0, 9, 45), {
+        tool: {
+          tool: 'sessions_send',
+          title: sendTitle,
+          input: sendInput,
+          output: 'done',
+        },
+      }),
+      msg(
+        'user',
+        '[Inter-session message] sourceSession=agent:research:main sourceTool=sessions_send\nCopy looks consistent.',
+        at(0, 9, 44),
+        {
+          provenance: {
+            kind: 'inter_session',
+            sourceSessionKey: 'agent:research:main',
+            sourceTool: 'sessions_send',
+          },
+        },
+      ),
+      msg(
+        'user',
+        '[Inter-session message] sourceSession=agent:writing:main sourceTool=sessions_send\nStructure is clear.',
+        at(0, 9, 45),
+        {
+          provenance: {
+            kind: 'inter_session',
+            sourceSessionKey: 'agent:writing:main',
+            sourceTool: 'sessions_send',
+          },
+        },
+      ),
+      msg('user', 'Also check the empty state.', at(0, 9, 42)),
+    ]
+    transcripts[sessionKey] = arrivalOrder
+    runs.push({
+      runId: 'fake-run-group-design',
+      sessionKey,
+      agentId: 'chief',
+      state: 'running',
+      startedAt: Date.now() - 20 * SECOND,
+      endedAt: null,
+      progress: 'Thinking…',
+      draft: '',
+      error: null,
+      steps: [
+        {
+          id: 'group-send-research',
+          tool: 'sessions_send',
+          title: sendTitle,
+          status: 'done',
+          startedAt: at(0, 9, 45),
+          endedAt: at(0, 9, 45),
+          input: sendInput,
+          output: 'done',
+        },
+      ],
     })
   }
 

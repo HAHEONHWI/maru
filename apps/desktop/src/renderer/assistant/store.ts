@@ -66,6 +66,7 @@ import {
   buildTimeline,
   firstUnreadId,
   type Delivery,
+  type GroupThread,
   type TimelineEntry,
   type TimelineItem,
 } from './timeline'
@@ -881,27 +882,47 @@ export function selectTranscript(state: AssistantState): Transcript | null {
   return key ? (state.transcripts[key] ?? null) : null
 }
 
+function runsForGroup(
+  state: AssistantState,
+  sessionKey: string,
+  memberIds: readonly string[] | undefined,
+): Run[] {
+  const sessionRuns = selectSessionRuns(state, sessionKey)
+  if (!memberIds || memberIds.length === 0) return sessionRuns
+  const members = new Set(memberIds)
+  const seen = new Set(sessionRuns.map((run) => run.runId))
+  const extra = Object.values(state.runs).filter(
+    (run) => run.state === 'running' && !seen.has(run.runId) && members.has(run.agentId),
+  )
+  return extra.length === 0 ? sessionRuns : [...sessionRuns, ...extra]
+}
+
 function timelineFor(
   state: AssistantState,
   sessionKey: string,
   unreadId: string | null,
   now: number,
-  group?: { coordinatorId: string } | null,
+  group?: { coordinatorId: string; memberIds?: readonly string[] } | null,
 ): TimelineItem[] {
   const transcript = state.transcripts[sessionKey]
   const delivered: TimelineEntry[] =
     transcript?.status === 'ready'
       ? transcript.messages.map((message) => ({ message, delivery: { state: 'delivered' } }))
       : []
+  const thread: GroupThread | null = group
+    ? { coordinatorId: group.coordinatorId, coordinatorSessionKey: sessionKey }
+    : null
   return buildTimeline({
     entries: [...delivered, ...(state.outbox[sessionKey] ?? [])],
     firstUnreadId: unreadId,
-    runs: selectSessionRuns(state, sessionKey),
+    runs: group
+      ? runsForGroup(state, sessionKey, group.memberIds)
+      : selectSessionRuns(state, sessionKey),
     draft: selectActiveRun(state, sessionKey),
     subagents: selectSubagents(state, sessionKey),
     now,
     topicAt: state.topicDividers[sessionKey] ?? [],
-    group: group ?? null,
+    group: thread,
   })
 }
 
@@ -936,6 +957,7 @@ export function selectTimeline(state: AssistantState, now: number): Conversation
   if (view.kind === 'group') {
     return timelineFor(state, session.key, unreadId, now, {
       coordinatorId: view.coordinatorId,
+      memberIds: getBotGroup(view.groupId)?.memberIds,
     })
   }
   return mergeConversationFeed({

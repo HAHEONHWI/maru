@@ -90,6 +90,11 @@ export const STATES = [
     enter: ["settings", tab],
   })),
   { id: "chat-long", scenario: "long", enter: null },
+  {
+    id: "group-thread",
+    scenario: "group",
+    enter: ["group", "button[aria-label='Design review, 3 bots']"],
+  },
   // Scrolled away from the latest message so the scroll-to-bottom button is on screen.
   { id: "chat-scrolled", scenario: "long", enter: ["scroll-up"] },
   { id: "sidebar-pins", scenario: "default", enter: ["roster"] },
@@ -219,6 +224,20 @@ async function enterState(action, arg, mac) {
     return wait(() => document.querySelector(arg), arg).then((button) => {
       button.click();
       return settleDialog();
+    });
+  }
+  if (action === "group") {
+    return wait(() => document.querySelector(arg), arg).then((button) => {
+      button.click();
+      return wait(
+        () =>
+          document
+            .querySelector(".thread-scroll")
+            ?.textContent?.includes("Please review the layout.")
+            ? true
+            : null,
+        "group transcript",
+      );
     });
   }
   if (action === "palette") {

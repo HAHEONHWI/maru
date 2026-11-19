@@ -2,7 +2,6 @@ import type { AgentAppearanceApi } from '../../shared/agent-appearance'
 import type { AssistantApi } from '../../shared/assistant'
 import type { MaruBridge } from '../../shared/bridge'
 import type { ConnectionApi } from '../../shared/connection'
-import { groupSessionKey } from '../../shared/groups'
 import type { WorkersApi } from '../../shared/jobs'
 import type { MemoryApi } from '../../shared/memory'
 import type { ModelAccountsApi } from '../../shared/model-accounts'
@@ -12,7 +11,6 @@ import {
   type WorkspaceLayoutDocument,
 } from '../../shared/workspace-layout'
 import { agentAppearanceStore, createFakeAgentAppearanceApi } from './agentAppearance'
-import { saveBotGroups } from './groups'
 
 export type ResolvedEnvironment = {
   api: AssistantApi
@@ -86,25 +84,10 @@ export async function resolveEnvironment(): Promise<ResolvedEnvironment> {
   ])
   const agentAppearance = createFakeAgentAppearanceApi()
   agentAppearanceStore.use(agentAppearance)
-  const groupThread = query.get('fakeGroup') === '1'
-  if (groupThread) {
-    const now = Date.now()
-    saveBotGroups([
-      {
-        id: 'desk',
-        name: 'Desk',
-        coordinatorId: 'chief',
-        memberIds: ['chief', 'research'],
-        sessionKey: groupSessionKey('chief', 'desk'),
-        createdAt: now,
-        updatedAt: now,
-      },
-    ])
-  }
   return {
     api: createFakeAssistant({
       longThread: Number(query.get('fakeLong')) || 0,
-      groupThread,
+      groupThread: query.get('fakeGroup') === '1',
     }),
     platform: bridge?.platform ?? (navigator.userAgent.includes('Mac') ? 'darwin' : 'linux'),
     versions: bridge?.versions ?? null,
