@@ -294,6 +294,56 @@ describe('applyPush', () => {
     expect(counts(reading)).toEqual({ chief: 1, research: 1, briefing: 1 })
   })
 
+  it('keeps sidebar order when a roster refresh reorders agents, and a main-chat message moves that bot to the top', () => {
+    const roster = (
+      order: readonly string[],
+      updatedAt: Readonly<Record<string, number>> = {},
+    ): AssistantIndex => ({
+      ...index,
+      agents: order.map((id) => agent(id)),
+      sessions: order.map((id) =>
+        session(`agent:${id}:main`, id, { updatedAt: updatedAt[id] ?? 1 }),
+      ),
+    })
+    const ids = (state: AssistantState) => selectAgents(state).map((row) => row.id)
+    const started = reduce({ type: 'index', index: roster(['alpha', 'beta', 'gamma']) })
+    expect(ids(started)).toEqual(['alpha', 'beta', 'gamma'])
+
+    // Session updatedAt is not the sidebar sort key.
+    const touched = applyPush(started, {
+      type: 'index',
+      index: roster(['alpha', 'beta', 'gamma'], { gamma: 50 }),
+    })
+    expect(ids(touched)).toEqual(['alpha', 'beta', 'gamma'])
+
+    const refreshed = applyPush(touched, {
+      type: 'index',
+      index: roster(['gamma', 'alpha', 'beta'], { gamma: 90 }),
+    })
+    expect(ids(refreshed)).toEqual(['alpha', 'beta', 'gamma'])
+
+    const chatted = applyPush(refreshed, {
+      type: 'message',
+      sessionKey: 'agent:gamma:main',
+      message: message('m1', 'user', 'Ship the note', 90),
+    })
+    expect(ids(chatted)).toEqual(['gamma', 'alpha', 'beta'])
+
+    const tool = applyPush(chatted, {
+      type: 'message',
+      sessionKey: 'agent:beta:main',
+      message: message('t1', 'tool', 'ls', 92),
+    })
+    expect(ids(tool)).toEqual(['gamma', 'alpha', 'beta'])
+
+    const replied = applyPush(tool, {
+      type: 'message',
+      sessionKey: 'agent:beta:main',
+      message: message('m2', 'assistant', 'On it', 93),
+    })
+    expect(ids(replied)).toEqual(['beta', 'gamma', 'alpha'])
+  })
+
   it('opens a routine session key as its bot main chat', () => {
     const state = reduce({ type: 'index', index })
     const fromCron = applyPush(state, {
