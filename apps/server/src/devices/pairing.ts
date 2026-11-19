@@ -41,6 +41,11 @@ export class PairingCodes {
     return pending;
   }
 
+  find(code: string): PendingPairing | null {
+    this.#dropExpired();
+    return this.#byCode.get(normalizeCode(code)) ?? null;
+  }
+
   /** The pending pairing for `code`, consumed. Null when unknown, used, or expired. */
   redeem(code: string): PendingPairing | null {
     this.#dropExpired();

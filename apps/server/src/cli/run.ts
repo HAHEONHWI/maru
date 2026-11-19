@@ -19,6 +19,7 @@ import type { Keychain } from "../secrets/keychain.js";
 import { passphraseFromText, promptPassphrase, readStdin } from "../secrets/passphrase.js";
 import { SECRETS_FILENAME } from "../secrets/names.js";
 import { postUnlock } from "../secrets/socket.js";
+import { readJoin } from "../join/files.js";
 import { installService } from "../service/install.js";
 import { stableNodePath } from "../service/node-path.js";
 import type { CommandRunner } from "../secrets/command.js";
@@ -48,6 +49,7 @@ export const USAGE = `usage: maru <command>
 
 commands:
   serve [--port <n>] [--host <addr>]   start the daemon
+  serve --join <primary> [--code <c>]  run as a joined device; --code on the first start
   status                               print daemon status
   doctor                               check the local daemon
   unlock                               give the fallback passphrase
@@ -57,7 +59,7 @@ commands:
 ${ACCOUNT_USAGE}${CONNECTOR_USAGE}${PLUGIN_USAGE}${MODEL_USAGE}${DEVICE_USAGE}${SEND_USAGE}${REACT_USAGE}
 The data directory is ~/.maru, or MARU_HOME when that is set.
 The daemon listens on loopback only: 127.0.0.1, or ::1.
-maru serve --join is not available yet.
+A joined device stores no secrets: maru unlock and maru account add run on the primary.
 A sealing key comes from a systemd credential, the Keychain, or maru unlock.
 `;
 
@@ -96,6 +98,7 @@ type ServeArgs = {
   readonly port?: number;
   readonly host?: string;
   readonly join?: string;
+  readonly code?: string;
 };
 
 type Parsed =
@@ -257,6 +260,7 @@ async function serviceInstallCommand(
   if (program.scriptPath.length === 0) {
     throw new DaemonError("internal", "cannot find the maru program path");
   }
+  const joined = await readJoin(dataDir);
   const installed = await installService({
     platform: options.platform ?? process.platform,
     home,
@@ -264,6 +268,7 @@ async function serviceInstallCommand(
     execPath: await stableNodePath(program.execPath, env.PATH),
     scriptPath: program.scriptPath,
     env,
+    ...(joined === null ? {} : { join: joined.primary }),
     ...(options.uid === undefined ? {} : { uid: options.uid }),
     ...(options.runCommand === undefined ? {} : { run: options.runCommand }),
   });
@@ -282,6 +287,8 @@ async function serveCommand(
     ...(parsed.host === undefined ? {} : { host: parsed.host }),
     ...(parsed.port === undefined ? {} : { port: parsed.port }),
     ...(parsed.join === undefined ? {} : { join: parsed.join }),
+    ...(parsed.code === undefined ? {} : { code: parsed.code }),
+    ...(options.fetch === undefined ? {} : { fetch: options.fetch }),
     ...(options.stderr === undefined ? {} : { stderr: options.stderr }),
     ...(options.env === undefined ? {} : { env: options.env }),
     ...(options.platform === undefined ? {} : { platform: options.platform }),
@@ -300,6 +307,7 @@ function parseServe(argv: readonly string[]): ServeArgs {
   let port: number | undefined;
   let host: string | undefined;
   let join: string | undefined;
+  let code: string | undefined;
   for (let index = 0; index < argv.length; index += 1) {
     const token = argv[index];
     if (token === undefined) break;
@@ -321,13 +329,21 @@ function parseServe(argv: readonly string[]): ServeArgs {
       index = read.index;
       continue;
     }
+    if (token === "--code" || token.startsWith("--code=")) {
+      const read = readOption(argv, index, "--code");
+      code = read.value;
+      index = read.index;
+      continue;
+    }
     if (token.startsWith("-")) throw new UsageError(`unknown option ${token}`);
     throw new UsageError(`unexpected argument ${token}`);
   }
-  const serve: { command: "serve"; port?: number; host?: string; join?: string } = { command: "serve" };
+  if (code !== undefined && join === undefined) throw new UsageError("--code needs --join <primary>");
+  const serve: { command: "serve"; port?: number; host?: string; join?: string; code?: string } = { command: "serve" };
   if (port !== undefined) serve.port = port;
   if (host !== undefined) serve.host = host;
   if (join !== undefined) serve.join = join;
+  if (code !== undefined) serve.code = code;
   return serve;
 }
 
