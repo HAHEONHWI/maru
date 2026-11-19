@@ -20,10 +20,14 @@ import { int, text, textOrNull, type Row } from "../db/rows.js";
 import { attachMedia } from "../media/attach.js";
 import { bindAttachments } from "../media/store.js";
 import type { TurnTrigger } from "../db/schema.js";
+import { botFolder } from "../permissions/paths.js";
 import { MethodError } from "../protocol/errors.js";
 import type { Hub } from "../protocol/hub.js";
+import { runAgentTool, type ToolBudget } from "../providers/agent/turn.js";
 import {
   Cancelled,
+  type AgentToolCall,
+  type AgentToolResult,
   type FailureClass,
   type FetchLike,
   type ModelEvent,
@@ -35,10 +39,10 @@ import {
 } from "../providers/index.js";
 import type { SecretStore } from "../secrets/store.js";
 import { MODEL_TOOLS } from "../tools/catalog.js";
-import { redactStoredText } from "../tools/redact.js";
-import { compactTurn, type CompactRequest } from "./compact.js";
-import { composeSystem, contextFor } from "./context.js";
 import { connectionLines } from "../tools/connector.js";
+import { redactStoredText } from "../tools/redact.js";
+import { compactTurn, readCompaction, type CompactRequest } from "./compact.js";
+import { composeSystem, contextFor, withSummary } from "./context.js";
 import {
   chainFor,
   delay,
@@ -410,12 +414,7 @@ async function runTurn(host: LoopHost, turnId: string, signal: AbortSignal): Pro
         discardPartial(host, turnId);
       },
       compact: (entry) =>
-        (host.compact ?? compactTurn)({
-          conversationId: active.conversationId,
-          turnId,
-          account: entry.account,
-          model: entry.model,
-        }),
+        (host.compact ?? compactTurn)(compactionRequest(host, active, entry.account, entry.model, signal, "too-long")),
       noteSkip: (entry, failure) => {
         persistSkip(host.db, entry, failure, host.now());
       },
@@ -519,27 +518,40 @@ async function collect(
 ): Promise<CollectResult> {
   const collected: Collected = { text: "", messageId: null, calls: [], done: null };
   const tools = toolsFor(host, last);
-  const system = systemFor(host, active.botId);
-  const rows = listStoredMessages(host.db, active.conversationId);
+  const chain = active.entry;
+  if (chain !== null) {
+    await compactTurn(compactionRequest(host, active, chain.account, chain.model, turnSignal, "near-window"));
+  }
+  const compaction = readCompaction(host.db, active.conversationId);
+  const system = withSummary(systemFor(host, active.botId) ?? "", compaction.text);
+  const storedRows = listStoredMessages(host.db, active.conversationId);
+  const throughSeq = compaction.throughSeq;
+  const rows = throughSeq === null ? storedRows : storedRows.filter((row) => row.message.seq > throughSeq);
   const replayPrompt =
     active.trigger === "routine" || (active.trigger === "retry" && active.prompt !== null && active.prompt.length > 0);
   const contextRows = replayPrompt ? rows.filter((row) => row.message.turn === active.id) : rows;
   const request: ModelRequest = {
-    model: active.entry?.model ?? "",
+    model: chain?.model ?? "",
     messages: await attachMedia({
       contents: contextFor(rows, active, active.prompt),
       rows: contextRows,
-      model: active.entry?.model ?? "",
+      model: chain?.model ?? "",
       dataDir: host.dataDir,
     }),
     signal: attempt.signal,
-    ...(system === undefined ? {} : { system }),
+    ...(system.length === 0 ? {} : { system }),
     ...(tools === undefined ? {} : { tools }),
   };
   let iterator: AsyncIterator<ModelEvent> | undefined;
   let finished = false;
   try {
-    iterator = provider.stream(request, account, { fetch: host.fetch })[Symbol.asyncIterator]();
+    // The CLI calls Maru's tools and waits for each result, so this stream runs
+    // them. It does not yield tool_call events, or the loop would run them again.
+    const agent = account.wire === "agent" && host.dataDir !== undefined ? agentCall(host, active, attempt.signal) : undefined;
+    iterator = provider.stream(request, account, {
+      fetch: host.fetch,
+      ...(agent === undefined ? {} : { cwd: agent.cwd, runTool: agent.runTool }),
+    })[Symbol.asyncIterator]();
     for (;;) {
       if (isAborted(turnSignal)) throw new Cancelled();
       const read = await nextStreamEvent(iterator, turnSignal, attempt, host.streamIdleMs ?? STREAM_IDLE_MS);
@@ -575,6 +587,34 @@ async function collect(
       }
     }
   }
+}
+
+function agentCall(
+  host: LoopHost,
+  active: ActiveTurn,
+  signal: AbortSignal,
+): { readonly cwd: string; readonly runTool: (call: AgentToolCall) => Promise<AgentToolResult> } {
+  const dataDir = host.dataDir;
+  if (dataDir === undefined) throw new Error("an agent turn needs a data directory");
+  const cwd = botFolder(dataDir, active.botId);
+  const batch = randomUUID();
+  const budget: ToolBudget = { n: 0 };
+  return {
+    cwd,
+    runTool: (call) =>
+      runAgentTool({
+        host,
+        botId: active.botId,
+        conversationId: active.conversationId,
+        turnId: active.id,
+        batch,
+        signal,
+        limit: STEP_LIMIT,
+        budget,
+        call,
+        execute: executeTool,
+      }),
+  };
 }
 
 function appendText(host: LoopHost, active: ActiveTurn, collected: Collected, delta: string): string | null {
@@ -1115,6 +1155,29 @@ function readStep(row: Row): StepData | null {
   } catch {
     return null;
   }
+}
+
+function compactionRequest(
+  host: LoopHost,
+  active: ActiveTurn,
+  account: string,
+  model: string,
+  signal: AbortSignal,
+  reason: CompactRequest["reason"],
+): CompactRequest {
+  return {
+    conversationId: active.conversationId,
+    turnId: active.id,
+    account,
+    model,
+    db: host.db,
+    secrets: host.secrets,
+    fetch: host.fetch,
+    ...(host.loadProvider === undefined ? {} : { loadProvider: host.loadProvider }),
+    signal,
+    reason,
+    extraChars: (systemFor(host, active.botId) ?? "").length,
+  };
 }
 
 function systemFor(host: LoopHost, botId: string): string | undefined {

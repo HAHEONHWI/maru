@@ -7,15 +7,21 @@ export { ANTHROPIC_VERSION, credentialHeaders, redactSecret, streamHeaders } fro
 export { buildRequest, DEFAULT_MAX_TOKENS, WIRE_PATH } from "./request.js";
 export { liveReduce, reduce, reduceWire, errorSignal } from "./reduce.js";
 export { readSse, parseSse, SseParser } from "./sse.js";
+export { agentProvider } from "./agent/index.js";
+export { classifyAgent } from "./agent/classify.js";
 export { messagesProvider } from "./messages.js";
 export { responsesProvider } from "./responses.js";
-export { Cancelled, ProviderError } from "./types.js";
+export { Cancelled, ProviderError, isHttpAccount } from "./types.js";
 
 export type {
+  AgentAccount,
+  AgentToolCall,
+  AgentToolResult,
   Failure,
   FailureAction,
   FailureClass,
   FetchLike,
+  HttpAccount,
   ModelCatalog,
   ModelContent,
   ModelEvent,
@@ -34,7 +40,7 @@ export const DEFAULT_BASE_URL = {
   openai: "https://api.openai.com/v1",
 } as const;
 
-/** The wire a phase-1 provider speaks. `chat-completions` and `agent` are later tasks. */
+/** The wire an API-key provider speaks. Subscription accounts use {@link agentProvider}. `chat-completions` is a later task. */
 export function wireForProvider(provider: string): "messages" | "responses" | undefined {
   if (provider === "anthropic") return "messages";
   if (provider === "openai") return "responses";

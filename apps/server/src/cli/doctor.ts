@@ -1,6 +1,7 @@
 import { stat } from "node:fs/promises";
 import { PROTOCOL_VERSION, boolean, integer, object, parse } from "@chaeyn/maru-protocol";
 import { SCHEMA_VERSION } from "../db/schema.js";
+import { claudeDoctorDetail, detectClaudeCli } from "../engines/index.js";
 import { readConfig } from "../daemon/config.js";
 import { DaemonError, errorCode } from "../daemon/errors.js";
 import { assertLoopbackHost, dataPaths, permissionBits, SOCKET_MODE } from "../daemon/paths.js";
@@ -21,7 +22,8 @@ export async function runDoctor(dataDir: string): Promise<DoctorCheck[]> {
   const socket = await checkSocket(paths.socketPath);
   const daemon = await checkDaemon(paths.socketPath);
   const health = await checkHealth(daemon.status);
-  return [directory, config, socket, daemon.check, health];
+  const claude = await checkClaude();
+  return [directory, config, socket, daemon.check, health, claude];
 }
 
 export function formatDoctor(checks: readonly DoctorCheck[]): string {
@@ -131,6 +133,10 @@ const healthSchema = object({
 function isHealth(value: unknown): boolean {
   const parsed = parse(healthSchema, value);
   return parsed.ok && parsed.value.ok && parsed.value.protocol === PROTOCOL_VERSION;
+}
+
+async function checkClaude(): Promise<DoctorCheck> {
+  return ok("claude-code", claudeDoctorDetail(await detectClaudeCli()));
 }
 
 function privateMode(mode: number): boolean {

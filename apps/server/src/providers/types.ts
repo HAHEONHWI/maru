@@ -9,7 +9,8 @@ export type { ModelEvent, Stop, ToolCall, Wire };
  * protocol row. Task 1.3 loads it with `providerAccountFor` and then calls
  * `provider.stream`.
  */
-export type ProviderAccount = {
+/** An API key or a ChatGPT plan token. The key stays in memory for one call. */
+export type HttpAccount = {
   readonly id: string;
   readonly provider: "anthropic" | "openai";
   readonly wire: "messages" | "responses";
@@ -17,6 +18,22 @@ export type ProviderAccount = {
   readonly apiKey: string;
   readonly plan?: true;
 };
+
+/**
+ * A Claude subscription. The server holds no token. Claude Code keeps the
+ * sign-in, and this wire drives that CLI (spec 0027 §2.2).
+ */
+export type AgentAccount = {
+  readonly id: string;
+  readonly provider: "claude";
+  readonly wire: "agent";
+};
+
+export type ProviderAccount = HttpAccount | AgentAccount;
+
+export function isHttpAccount(account: ProviderAccount): account is HttpAccount {
+  return account.wire !== "agent";
+}
 
 export type ModelCatalog = {
   readonly models: readonly ModelInfo[];
@@ -64,8 +81,28 @@ export type ModelRequest = {
 
 export type FetchLike = typeof fetch;
 
+/** One tool call the Claude CLI made through Maru's MCP server. */
+export type AgentToolCall = {
+  readonly name: string;
+  readonly arguments: unknown;
+  readonly callId: string;
+  readonly narration: string;
+};
+
+export type AgentToolResult = {
+  readonly text: string;
+  readonly isError: boolean;
+};
+
 export type ProviderCallOptions = {
   readonly fetch?: FetchLike;
+  /**
+   * `agent` wire only. The loop stores the step and runs it. The CLI is
+   * blocked on the MCP response, so this cannot wait until `stream` returns.
+   */
+  readonly runTool?: (call: AgentToolCall) => Promise<AgentToolResult>;
+  /** Working folder for an `agent` session. One folder per bot. */
+  readonly cwd?: string;
 };
 
 /**
@@ -152,7 +189,7 @@ export class ProviderError extends Error {
  * accept images. Task 1.2 should replace that before image input is sent.
  */
 export interface Provider {
-  readonly wire: "messages" | "responses";
+  readonly wire: "messages" | "responses" | "agent";
   models(account: ProviderAccount, options?: ProviderCallOptions): Promise<ModelCatalog>;
   stream(request: ModelRequest, account: ProviderAccount, options?: ProviderCallOptions): AsyncIterable<ModelEvent>;
   classify(error: unknown): FailureClass;
