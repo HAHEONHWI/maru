@@ -3,7 +3,13 @@ import { app, ipcMain, Notification, type BrowserWindow } from 'electron'
 import { broadcastToWindows } from '../broadcast'
 import type { DockBadge } from '../dock-badge'
 import type { NotificationSettingsStore } from '../notifications/settings'
-import { ASSISTANT_CHANNELS, type AssistantIndex, type AssistantPush } from '../../shared/assistant'
+import {
+  ASSISTANT_CHANNELS,
+  type AssistantIndex,
+  type AssistantPush,
+  type ReactResult,
+} from '../../shared/assistant'
+import { NO_OVERRIDES, type ControlsView, type PatchResult } from '../../shared/session-settings'
 import {
   MEMORY_CHANNELS,
   type MemoryDeleteInput,
@@ -15,6 +21,7 @@ import { MODEL_ACCOUNTS_CHANNELS } from '../../shared/model-accounts'
 import type { ConnectionConfig } from '../connection/config'
 import type { DeviceRegistry } from '../connection/device'
 import { loadApprovedOperatorScopes, openGatewayBridge } from '../connection/gateway'
+import { createServerAssistant } from '../server/assistant'
 import { mergeRoster } from '../server/roster'
 import type { MaruServerService } from '../server/service'
 import { parseControlsTarget, parseSettingsPatch } from './controls'
@@ -99,7 +106,10 @@ export function startAssistant(
     notificationSettings: NotificationSettingsStore
     dockBadge: DockBadge
     /** Bots of a paired Maru Server, listed after the Gateway bots. */
-    serverRoster: Pick<MaruServerService, 'roster' | 'onRoster'>
+    serverRoster: Pick<
+      MaruServerService,
+      'roster' | 'onRoster' | 'onEvent' | 'call' | 'view' | 'onView'
+    >
     warn: (message: string) => void
   },
 ): AssistantService {
@@ -114,7 +124,9 @@ export function startAssistant(
   let gatewayIndex: AssistantIndex | null = null
   let shadowed = ''
   const withServerBots = (index: AssistantIndex): AssistantIndex => {
-    const merged = mergeRoster(index, serverRoster.roster())
+    const merged = mergeRoster(index, serverRoster.roster(), {
+      paired: serverRoster.view().status.kind !== 'off',
+    })
     const names = merged.shadowed.join(', ')
     if (names !== shadowed && names !== '') {
       warn(`Maru Server bots hidden behind a Gateway bot with the same id: ${names}`)
@@ -132,10 +144,38 @@ export function startAssistant(
     }
     broadcast(message)
   }
-  const offServerRoster = serverRoster.onRoster(() => {
+  const rebroadcast = () => {
     if (gatewayIndex) broadcast({ type: 'index', index: withServerBots(gatewayIndex) })
+  }
+  const offServerRoster = serverRoster.onRoster(rebroadcast)
+  const serverChat = createServerAssistant({
+    call: (method, params, answered) => serverRoster.call(method, params, answered),
+    roster: () => serverRoster.roster(),
+    emit: broadcast,
   })
-  app.on('will-quit', offServerRoster)
+  const offServerEvents = serverRoster.onEvent((frame) => serverChat.apply(frame))
+  let serverStatus = serverRoster.view().status.kind
+  const offServerView = serverRoster.onView((view) => {
+    const previous = serverStatus
+    serverStatus = view.status.kind
+    if (previous === serverStatus) return
+    if (serverStatus === 'connected') serverChat.resume()
+    rebroadcast()
+  })
+  app.on('will-quit', () => {
+    offServerRoster()
+    offServerEvents()
+    offServerView()
+  })
+  const isServerBot = (agentId: string): boolean =>
+    !gatewayIndex?.agents.some((agent) => agent.id === agentId) &&
+    serverRoster.roster().bots.some((bot) => bot.id === agentId)
+  const isServerChat = (sessionKey: unknown): sessionKey is string => {
+    if (typeof sessionKey !== 'string') return false
+    const agentId = /^agent:([^:]+):main$/.exec(sessionKey)?.[1]
+    return agentId !== undefined && isServerBot(agentId)
+  }
+  const SERVER_SETTINGS_LATER = 'Chat settings for Maru Server bots are not available yet.'
   // Electron drops click handlers of notifications that were garbage collected.
   const shown = new Set<Notification>()
   const show = (notice: ShownNotice) => {
@@ -180,22 +220,35 @@ export function startAssistant(
 
   ipcMain.handle(ASSISTANT_CHANNELS.snapshot, async () => {
     const snapshot = await service.snapshot()
-    return { ...snapshot, index: withServerBots(snapshot.index) }
+    return {
+      ...snapshot,
+      index: withServerBots(snapshot.index),
+      runs: [...snapshot.runs, ...serverChat.runs()],
+    }
   })
-  ipcMain.handle(ASSISTANT_CHANNELS.openSession, (_event, sessionKey: unknown) =>
-    service.openSession(typeof sessionKey === 'string' && sessionKey !== '' ? sessionKey : null),
-  )
-  ipcMain.handle(ASSISTANT_CHANNELS.readSession, (_event, sessionKey: unknown) =>
-    typeof sessionKey === 'string' && sessionKey !== ''
+  ipcMain.handle(ASSISTANT_CHANNELS.openSession, (_event, sessionKey: unknown) => {
+    if (isServerChat(sessionKey)) {
+      void service.openSession(null)
+      return serverChat.openSession(sessionKey)
+    }
+    return service.openSession(
+      typeof sessionKey === 'string' && sessionKey !== '' ? sessionKey : null,
+    )
+  })
+  ipcMain.handle(ASSISTANT_CHANNELS.readSession, (_event, sessionKey: unknown) => {
+    if (isServerChat(sessionKey)) return serverChat.openSession(sessionKey)
+    return typeof sessionKey === 'string' && sessionKey !== ''
       ? service.readSession(sessionKey)
-      : { messages: [], hasMore: false },
-  )
-  ipcMain.handle(ASSISTANT_CHANNELS.loadOlder, (_event, sessionKey: unknown) =>
-    typeof sessionKey === 'string' && sessionKey !== ''
+      : { messages: [], hasMore: false }
+  })
+  ipcMain.handle(ASSISTANT_CHANNELS.loadOlder, (_event, sessionKey: unknown) => {
+    if (isServerChat(sessionKey)) return serverChat.loadOlder(sessionKey)
+    return typeof sessionKey === 'string' && sessionKey !== ''
       ? service.loadOlder(sessionKey)
-      : { messages: [], hasMore: false },
-  )
+      : { messages: [], hasMore: false }
+  })
   ipcMain.handle(ASSISTANT_CHANNELS.reading, (_event, sessionKey: unknown, atBottom: unknown) => {
+    if (isServerChat(sessionKey)) return
     if (typeof sessionKey === 'string' && typeof atBottom === 'boolean') {
       service.reading(sessionKey, atBottom)
     }
@@ -205,10 +258,12 @@ export function startAssistant(
   })
   ipcMain.handle(ASSISTANT_CHANNELS.send, (_event, raw: unknown) => {
     const input = parseSendInput(raw)
-    return input ? service.send(input) : { ok: false, error: 'Invalid message' }
+    if (!input) return { ok: false, error: 'Invalid message' }
+    return isServerChat(input.sessionKey) ? serverChat.send(input) : service.send(input)
   })
   ipcMain.handle(ASSISTANT_CHANNELS.abort, async (_event, sessionKey: unknown) => {
-    if (typeof sessionKey === 'string') await service.abort(sessionKey)
+    if (isServerChat(sessionKey)) await serverChat.abort(sessionKey)
+    else if (typeof sessionKey === 'string') await service.abort(sessionKey)
   })
   ipcMain.handle(MEMORY_CHANNELS.load, (_event, agentId: unknown) =>
     typeof agentId === 'string' && agentId !== ''
@@ -329,6 +384,14 @@ export function startAssistant(
     if (typeof value.name !== 'string') {
       return { ok: false, error: 'Invalid bot request' }
     }
+    if (typeof value.id === 'string' && value.id !== '') {
+      return serverChat.createBot({
+        id: value.id,
+        name: value.name,
+        title: typeof value.title === 'string' ? value.title : null,
+        emoji: typeof value.emoji === 'string' ? value.emoji : null,
+      })
+    }
     return service.createAgent({
       name: value.name,
       title: typeof value.title === 'string' ? value.title : null,
@@ -337,11 +400,11 @@ export function startAssistant(
       emoji: typeof value.emoji === 'string' ? value.emoji : null,
     })
   })
-  ipcMain.handle(ASSISTANT_CHANNELS.deleteAgent, (_event, agentId: unknown) =>
-    typeof agentId === 'string' && agentId !== ''
-      ? service.deleteAgent(agentId)
-      : { ok: false, error: 'Invalid agent id' },
-  )
+  ipcMain.handle(ASSISTANT_CHANNELS.deleteAgent, (_event, agentId: unknown) => {
+    if (typeof agentId !== 'string' || agentId === '')
+      return { ok: false, error: 'Invalid agent id' }
+    return isServerBot(agentId) ? serverChat.deleteBot(agentId) : service.deleteAgent(agentId)
+  })
   ipcMain.handle(ASSISTANT_CHANNELS.createGroupSession, (_event, raw: unknown) => {
     if (typeof raw !== 'object' || raw === null)
       return { ok: false, error: 'Invalid group session' }
@@ -385,18 +448,42 @@ export function startAssistant(
 
   ipcMain.handle(ASSISTANT_CHANNELS.react, (_event, raw: unknown) => {
     const input = parseReactInput(raw)
-    return input ? service.react(input) : { ok: false, error: 'Invalid reaction' }
+    if (!input) return { ok: false, error: 'Invalid reaction' }
+    if (isServerChat(input.sessionKey)) {
+      const later: ReactResult = {
+        ok: false,
+        error: 'Reactions for Maru Server bots are not available yet.',
+      }
+      return later
+    }
+    return service.react(input)
   })
-  ipcMain.handle(ASSISTANT_CHANNELS.listReactions, (_event, sessionKey: unknown) =>
-    typeof sessionKey === 'string' && sessionKey !== '' ? service.listReactions(sessionKey) : {},
-  )
+  ipcMain.handle(ASSISTANT_CHANNELS.listReactions, (_event, sessionKey: unknown) => {
+    if (isServerChat(sessionKey)) return {}
+    return typeof sessionKey === 'string' && sessionKey !== ''
+      ? service.listReactions(sessionKey)
+      : {}
+  })
 
   ipcMain.handle(ASSISTANT_CHANNELS.controls, (_event, raw: unknown) => {
     const target = parseControlsTarget(raw)
     if (!target) throw new Error('Invalid controls request')
+    if (isServerBot(target.agentId)) {
+      const view: ControlsView = {
+        models: [],
+        settings: NO_OVERRIDES,
+        defaults: { model: null, thinkingLevel: null, thinkingLevels: [], permissionMode: null },
+        modelsError: SERVER_SETTINGS_LATER,
+      }
+      return view
+    }
     return service.controls(target)
   })
   ipcMain.handle(ASSISTANT_CHANNELS.patchSession, (_event, sessionKey: unknown, raw: unknown) => {
+    if (isServerChat(sessionKey)) {
+      const refused: PatchResult = { ok: false, error: SERVER_SETTINGS_LATER }
+      return refused
+    }
     const patch = parseSettingsPatch(raw)
     return typeof sessionKey === 'string' && sessionKey !== '' && patch
       ? service.patchSession(sessionKey, patch)
