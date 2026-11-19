@@ -16,6 +16,7 @@ import {
   NOTICE_KINDS,
   pluginRecord,
   routine,
+  routineRun,
   seq,
   settings,
   slug,
@@ -75,6 +76,7 @@ export const EVENTS = {
     upsert: object({ routine }),
     delete: object({ id }),
   }),
+  "routine.run": routineRun,
 } as const satisfies Record<string, Schema<unknown>>;
 
 export type Events = typeof EVENTS;

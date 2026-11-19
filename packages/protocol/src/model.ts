@@ -547,3 +547,13 @@ export const routine = object({
   nextRunAt: nullable(timestamp),
 });
 export type Routine = Infer<typeof routine>;
+
+export const routineRun = object({
+  id,
+  routine: id,
+  status: oneOf(["running", "done", "error", "quiet", "skipped"]),
+  card: nullable(id),
+  startedAt: timestamp,
+  endedAt: nullable(timestamp),
+});
+export type RoutineRun = Infer<typeof routineRun>;

@@ -396,6 +396,10 @@ export const METHOD_SAMPLES: MethodSamples = {
     result: [sampleRoutine],
   },
   "routine.delete": { params: [{ id: "routine-1", key: "k-r3" }], result: [{}] },
+  "routine.run": {
+    params: [{ id: "routine-1", key: "k-r4" }],
+    result: [{ id: "run-1", routine: "routine-1", status: "running", card: null, startedAt: at, endedAt: null }],
+  },
   "approval.list": { params: [{}], result: [{ approvals: [sampleApproval] }] },
   "approval.resolve": {
     params: [{ id: "appr-1", decision: "allow-once", key: "k-12" }],
@@ -571,5 +575,8 @@ export const EVENT_SAMPLES: EventSamples = {
   routine: [
     { change: "upsert", routine: sampleRoutine },
     { change: "delete", id: "routine-1" },
+  ],
+  "routine.run": [
+    { id: "run-1", routine: "routine-1", status: "done", card: "msg-reply", startedAt: at, endedAt: at },
   ],
 };

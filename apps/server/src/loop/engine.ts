@@ -177,6 +177,18 @@ class TurnEnded extends Error {
   }
 }
 
+type RoutineFinisher = (
+  db: DatabaseSync,
+  nowIso: string,
+  end: { readonly turnId: string; readonly outcome: "done" | "error" | "quiet"; readonly card: string | null },
+) => void;
+
+let routineFinisher: RoutineFinisher = () => undefined;
+
+export function setRoutineFinisher(next: RoutineFinisher): void {
+  routineFinisher = next;
+}
+
 const controllers = new WeakMap<DatabaseSync, Map<string, AbortController>>();
 const stopKeys = new WeakMap<DatabaseSync, Set<string>>();
 const retryKeys = new WeakMap<DatabaseSync, Map<string, string>>();
@@ -784,6 +796,7 @@ interface EndOptions {
   readonly state: "done" | "error" | "stopped" | "interrupted";
   /** `interrupted` by a send with `interrupt`, not by a restart: no Retry line. */
   readonly byUser?: boolean;
+  readonly hush?: boolean;
   readonly message?: string;
   readonly entry?: ChainEntry | null;
   readonly label?: string | null;
@@ -808,6 +821,11 @@ function endTurn(host: LoopHost, turnId: string, options: EndOptions, claim = tr
   if (conversationId === null) return;
   host.hub.flush();
   if (claim) claimNext(host, conversationId);
+}
+
+export function hushRoutineTurn(host: LoopHost, turnId: string): void {
+  endTurn(host, turnId, { state: "done", hush: true });
+  controllerFor(host.db, turnId)?.abort();
 }
 
 /** Returns the conversation id when this call wrote the end, else null. */
@@ -858,6 +876,10 @@ function writeEndRow(
   now: string,
 ): void {
   const botId = botOf(db, conversationId);
+  if (trigger === "routine" && options.hush === true) {
+    routineFinisher(db, now, { turnId, outcome: "quiet", card: null });
+    return;
+  }
   if (options.state === "done") writeSwitch(db, conversationId, turnId, botId, options.switchText, now);
   if (options.state === "done" && trigger === "routine") {
     const messageId = options.answer?.messageId ?? randomUUID();
@@ -874,6 +896,7 @@ function writeEndRow(
     });
     appendEvent(db, { type: "message", ref: messageId, createdAt: now });
     writeTurnNotice(db, conversationId, stored.id, now);
+    routineFinisher(db, now, { turnId, outcome: "done", card: stored.id });
     return;
   }
   if (options.state === "done") {
@@ -914,6 +937,7 @@ function writeEndRow(
     });
     appendEvent(db, { type: "message", ref: messageId, createdAt: now });
     writeTurnNotice(db, conversationId, stored.id, now);
+    routineFinisher(db, now, { turnId, outcome: "error", card: stored.id });
     return;
   }
   if (kept !== null) {
@@ -953,6 +977,7 @@ function writeEndRow(
   });
   appendEvent(db, { type: "message", ref: messageId, createdAt: now });
   if (options.state === "error") writeTurnNotice(db, conversationId, stored.id, now);
+  if (trigger === "routine") routineFinisher(db, now, { turnId, outcome: "error", card: null });
 }
 
 function failOpenSteps(db: DatabaseSync, turnId: string, reason: string, now: string): void {

@@ -3,6 +3,7 @@ import type { MethodName, Params, RequestFrame, ResponseFrame, Result } from "@c
 import { addAccount, listAccounts, removeAccount, testAccount } from "../accounts/accounts.js";
 import { createBot, deleteBot, deletedWithKey, listBots, readBot, updateBot, updateConversationSettings } from "../bots/bots.js";
 import { createRoutine, deleteRoutine, listRoutinesFor, updateRoutine } from "../routines/routines.js";
+import { runRoutine } from "../routines/scheduler.js";
 import { deleteBotFile, listBotFiles, provisionBotFolder, readBotFile, removeBotFolder, writeBotFile } from "../bots/files.js";
 import { readProfile, writeProfile } from "../bots/profile.js";
 import {
@@ -143,6 +144,7 @@ const HANDLERS: { readonly [M in MethodName]?: Handler<M> } = {
     deleteRoutine(db, caller, params, now());
     return {};
   },
+  "routine.run": (services, caller, params) => runRoutine(services, caller, params),
   "approval.list": (services) => ({ approvals: listApprovals(services.db, services.hub, services.now().toISOString()) }),
   "approval.resolve": (services, caller, params) =>
     resolveApproval(

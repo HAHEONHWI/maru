@@ -31,6 +31,7 @@ import {
   modelList,
   permissionMode,
   routine,
+  routineRun,
   schedule,
   pluginRecord,
   pluginSkipped,
@@ -185,6 +186,10 @@ export const METHODS = {
   "routine.delete": {
     params: object({ id, key }),
     result: empty,
+  },
+  "routine.run": {
+    params: object({ id, key }),
+    result: routineRun,
   },
 
   "approval.list": {
