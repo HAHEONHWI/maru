@@ -1,4 +1,4 @@
-# 0027 plan. Maru Server, phases 0 and 1
+# 0027 plan. Maru Server, phases 0 to 5
 
 - Status: draft (task list for review)
 - Issue: #323
@@ -6,7 +6,7 @@
 
 ## Goal
 
-An ordered task list for phase 0 (skeleton and proofs) and phase 1 (chat for one bot on Maru's loop) of spec 0027 §5. Each task is one agent run of a few hours and one pull request. Phases 2 to 5 get their list when phase 1 ends.
+An ordered task list for the five phases of spec 0027 §5. Each task is one agent run of a few hours and one pull request. Server work and desktop work are separate tasks, so the server can be built and tested while the desktop code is busy with something else, such as a release.
 
 ## Rules for every task
 
@@ -16,6 +16,7 @@ An ordered task list for phase 0 (skeleton and proofs) and phase 1 (chat for one
 - The server packages import nothing from Electron. `packages/protocol` must also load in a browser.
 - Tests and fixtures use synthetic bots, hosts, keys, and transcripts only. A test against a real provider or a real agent CLI is opt-in by environment variable.
 - A task that changes a contract in spec 0027 updates the spec in the same PR.
+- **Server parts and desktop parts.** A task that needs both sides is two tasks with one number: `s` is the server part (`apps/server`, `packages/protocol`, the `maru` CLI, `skills/`; nothing under `apps/desktop`) and `d` is the desktop part. A server part is finished and tested with no desktop change: its acceptance check is a unit test, a test with protocol clients, or a `maru` command. A desktop part depends on its server part and never the other way round. A task with no letter is one side only: its files say which, and a desktop task's title starts with "Desktop:".
 - **macOS** in the last column means the acceptance check needs the real macOS app. Everything else is checked on Linux with unit and integration tests. A macOS task still lands its code and tests first; the macOS check is listed in the PR as open until someone runs it.
 
 ## Phase 0. Skeleton and proofs
@@ -58,63 +59,245 @@ Exit (spec 0027 §5): a new bot on Maru Server is used for three days of real wo
 | --- | --- | --- | --- | --- | --- | --- |
 | 1.9a | ChatGPT subscription account: token-sharing sign-in on the `responses` wire | OpenAI's Sign in with ChatGPT token sharing (§2.2, §8 Q1b): the sign-in runs on the computer with the browser and the credential is moved to the server, as OpenAI's Self-hosted VMs page describes. A sign-in module the `maru` CLI and the desktop app share: its own host id, the loopback listener, first-time registration as "Maru" and the issued client id, PKCE, `state`, `nonce`, the code exchange, ID-token and scope checks. `maru account signin`, which runs it and hands the credential to the server. Server: `account.add` for the `chatgpt` kind takes the credential, checks the ID token and the scope, and seals it; its own host id; refresh with rotation, one at a time per account; the plan-token profile of the `responses` adapter (fields this route rejects left out); the model list from `/v1/models` with a built-in fallback; the sharing error codes in `classify` | `apps/server/src/accounts/` (with the shared sign-in module), `src/providers/` (`responses`, `classify`), `packages/protocol`, `src/cli/` | Unit tests against a fake issuer and token endpoint: a first sign-in saves the issued client id, a sign-in without the sharing scope adds no account, a wrong `state`, `nonce`, or client id is refused, the client writes no token to disk, the server refuses a credential whose ID token or scope does not check, a rotated refresh token replaces the old one in one write, and a final refresh error flags the account. A table test maps every sharing code of §2.2 to its class, and a usage-limit or not-eligible error moves to the next chain entry with no retry. No token appears in a method result, an event, or a log. Opt-in test against a real plan: sign in on one machine, move the credential, and send a turn and a refresh from the server | 1.1, 1.6 | |
 | 1.9b | Claude subscription account: the `agent` wire over ACP | The ACP client; the MCP server that offers Maru's tools to the CLI, with every call going through `decide` and stored as a step; one CLI process per account, started on first use and stopped when idle; cancel, watchdog, and `classify` for this wire; the engine description for Claude Code (detect, version, sign-in status, adapter, tools-off option); the contract test in `maru doctor`. Codex is not an engine of this wire (§2.2) | `apps/server/src/providers/agent/`, `src/engines/` | Unit tests with a fake ACP agent: tool calls are stored and permission-checked, a failure mid-turn continues on the next chain entry without running a stored tool call again, cancel stops the CLI. Opt-in test against the installed Claude Code | 0.7, 1.4, 1.6 | |
-| 1.10 | Subscription accounts in Settings and the composer | Both subscription kinds. ChatGPT: Sign in runs the whole sign-in in the desktop app (browser, loopback listener, code exchange, with the module from 1.9a) and then moves the credential to the server with `account.add`, keeping no copy; the plan-sharing state, the usage link, and Sign out. Claude: sign-in state from Claude Code, and Sign in, which in phase 1 opens a terminal pane when the primary is this computer or an existing ssh location, and otherwise shows the command to run; the `/terminal` route of phase 2 removes that limit. The model list of each kind in the composer. Settings advises a second account behind a subscription entry | `apps/server/src/accounts/`, `D/main/server/`, `D/renderer/assistant/` (Account settings, model menu) | Server tests for the state changes of both kinds (signed out, signed in, sign-in expired mid-turn falls to the next entry and flags the account; for ChatGPT also plan sharing not granted and usage limit reached). macOS: sign in to ChatGPT from Settings and send a turn on the plan; sign in to Claude Code from Settings and send a turn on the subscription | 1.2, 1.8, 1.9a, 1.9b | macOS |
+| 1.10s | Subscription account states on the server | Both subscription kinds, as `account.list`, the `account` event, and `maru account ls` report them. ChatGPT: signed out, signed in, needs sign-in, plan sharing not granted, usage limit reached; Sign out is `account.remove`, which drops the sealed entry; `account.list` returns the issued client id for a later sign-in. Claude: the sign-in state read from Claude Code. A sign-in that expires mid-turn falls to the next chain entry and flags the account. The model list of each kind in `model.list`. The vendor pages of spec §8 are read again before this ships, and the spec is updated if they changed | `apps/server/src/accounts/`, `src/models/`, `src/cli/account.ts` | Server tests for the state changes of both kinds, with a fake issuer and a fake ACP agent (signed out, signed in, sign-in expired mid-turn falls to the next entry and flags the account; for ChatGPT also plan sharing not granted and usage limit reached); a CLI test that `maru account ls` prints each state; no token in a method result, an event, or a log | 1.2, 1.9a, 1.9b | |
+| 1.10d | Desktop: subscription accounts in Settings and the composer | ChatGPT: Sign in runs the whole sign-in in the desktop app (browser, loopback listener, code exchange, with the module from 1.9a) and then moves the credential to the server with `account.add`, keeping no copy; the plan-sharing state, the usage link, and Sign out. Claude: sign-in state from Claude Code, and Sign in, which in phase 1 opens a terminal pane when the primary is this computer or an existing ssh location, and otherwise shows the command to run; the `/terminal` route of phase 2 removes that limit. The model list of each kind in the composer. Settings advises a second account behind a subscription entry | `D/main/server/`, `D/renderer/assistant/` (Account settings, model menu) | Component tests for each account state of 1.10s. macOS: sign in to ChatGPT from Settings and send a turn on the plan; sign in to Claude Code from Settings and send a turn on the subscription | 1.8, 1.10s | macOS |
 
 ### 1c. The rest of chat
 
 | ID | Title | Scope | Files / areas | Acceptance check | Depends on | macOS |
 | --- | --- | --- | --- | --- | --- | --- |
-| 1.11 | Bot folder, instructions, memory files, skills | `bot.files.list / read / write / delete` inside the bot folder; the instructions composed per turn with spec 0020's budget and a visible note when something was cut; skills listed in the context and read on use; the shipped skills moved to `skills/` plus the new `maru` skill; the Memory editor wired for server bots | `apps/server/src/bots/`, `src/skills/`, `skills/maru/`, `D/main/server/memory.ts` | Tests: path escapes are refused; the budget cuts in the specified order and reports it; a skill body is read only when used. macOS: edit a fact in Settings → Memory and see the bot use it | 1.3 | macOS |
+| 1.11s | Bot folder, instructions, memory files, skills | `bot.files.list / read / write / delete` inside the bot folder; `bot.delete`, which no earlier task took; the instructions composed per turn with spec 0020's budget and a visible note when something was cut; skills listed in the context and read on use, and `skill.list`; the shipped skills moved to `skills/` plus the new `maru` skill | `apps/server/src/bots/`, `src/skills/`, `src/loop/context.ts`, `skills/maru/`, `packages/protocol` (`skill.list`) | Tests: path escapes are refused; the budget cuts in the specified order and reports it; a skill body is read only when used. With a fake provider and a protocol client: a fact written with `bot.files.write` is in the next turn's request | 1.3 | |
+| 1.11d | Desktop: Memory editor for server bots | The Memory editor (spec 0020) reads and saves a server bot's memory files through `bot.files.*` | `D/main/server/memory.ts` | Unit tests against a fake server. macOS: edit a fact in Settings → Memory and see the bot use it | 1.7, 1.11s | macOS |
 | 1.12 | Compaction and `history` | The rolling summary near the window limit, kept model-neutral; "context too long" compacts once and retries (completes the stub in 1.6); the `history` tool over full-text search; every message stays in the database and in `conversation.read` | `apps/server/src/loop/compact.ts`, `src/tools/history.ts` | Tests with a small fake window: the summary is written once, recent messages stay word for word, a fallback model continues with the same summary, and `history` finds a message older than the summary | 1.6 | |
-| 1.13 | Media | `PUT /media` (streamed, size limit) and `GET /media/<id>` with the device signature or a short-lived signed query; the content-hash store; attachments on `conversation.send`; image input to a model that accepts images; `maru send --file`; the desktop upload and its cache pointed at the one route | `apps/server/src/media/`, `D/main/local-files/` | Tests: the same bytes are stored once; an unsigned request is refused; a file a bot sends arrives as one message with name, type, and size. macOS: send an image and receive one, with thumbnail, lightbox, Copy image, and Save | 1.5, 1.7 | macOS |
-| 1.14 | Unread, notices, reactions, edit and resend | `conversation.markRead`, the one unread count per conversation (`assistant` and `card` rows, so a routine card of phase 3 counts in `main` with no second count) and the `read` event (§2.3); the `notice` payload (§2.4); `message.react` and `maru react`, with the user's reaction given to the bot at its next turn; `conversation.edit`. Desktop: badges, the NEW divider, the Dock badge, and notifications for server bots read these values with no settle window | `apps/server/src/conversations/`, `D/main/server/`, `D/main/notifications/`, `D/main/dock-badge.ts` | Tests with two clients: both show the same count and divider; one notice per turn, none for a progress row; an edit marks later messages as replaced and runs again. macOS: a notification from an unfocused app opens the chat at the NEW divider, and the Dock badge matches | 1.7 | macOS |
-| 1.15 | Account defaults, bot appearance, settings parity | `settings.get / update` and `maru settings`; appearance on the bot row through `bot.update`; `maru bot set`; the settings-parity test now covers every method of phases 0 and 1. Desktop: Settings → General and Edit agent save to the server for server bots | `apps/server/src/settings/`, `packages/protocol`, `D/renderer/assistant/` (General settings, Edit agent) | The parity test passes and fails when a command is removed; a default set on one client shows on a second; Full access without the confirmation field is refused | 1.5, 1.8 | |
-| 1.16 | Phase 1 exit checks | A scripted run with a fake model for the §7 targets (CLI start, daemon ready, idle memory, time from send to the model request, bytes stored per short turn); a server-bot path in `npm run bench:desktop`, where a fake Maru Server drives the desktop main-process path (protocol events, then the store, then IPC) so a server bot is measured like a Gateway bot; the fallback drill and the two-device unread check as integration tests; a checklist for the three days of use, with what to record | `apps/server/bench/`, `apps/server/test/`, `scripts/bench-desktop.mjs` | The script prints each target with pass or fail and the numbers go into the spec; `npm run bench:desktop` prints the server-bot numbers beside the Gateway-bot numbers; the drills pass. macOS: the three days of daily use by the owner | 1.9a to 1.15, C11 | macOS |
+| 1.13s | Media on the server | `PUT /media` (streamed, size limit) and `GET /media/<id>` with the device signature or a short-lived signed query; the content-hash store; attachments on `conversation.send`; image input to a model that accepts images, and a file the bot can read otherwise; `maru send --file` copies into this store, and whichever of 1.5 and 1.13s lands second wires the flag | `apps/server/src/media/`, `src/daemon/http.ts`, `src/providers/` (image input) | Tests with a protocol client: the same bytes are stored once; an unsigned request is refused; an upload over the limit is refused; a send with a media id reaches the fake provider as image input, or as a file when the model takes no images; a file a bot sends arrives as one message with name, type, and size | 1.3 (the `--file` test also needs 1.5) | |
+| 1.13d | Desktop: media for server bots | The desktop upload and its cache pointed at the one route; thumbnails and file chips drawn from the name, type, and size on the reference | `D/main/local-files/`, `D/main/server/` | Unit tests against a fake server: upload then send, and the cache keyed by media id. macOS: send an image and receive one, with thumbnail, lightbox, Copy image, and Save | 1.7, 1.13s | macOS |
+| 1.14s | Unread, notices, reactions, edit and resend on the server | `conversation.markRead`, the one unread count per conversation (`assistant` and `card` rows, so a routine card of phase 3 counts in `main` with no second count) and the `read` event (§2.3); the `notice` payload (§2.4); `message.react`, with the user's reaction given to the bot at its next turn; `conversation.edit`; `maru react`, which uses the per-turn token of 1.5, so whichever of 1.5 and 1.14s lands second adds it | `apps/server/src/conversations/`, `src/loop/` (the `notice` at a turn's end, the reaction line in the context), `src/cli/` | Tests with two protocol clients: after `conversation.markRead` from one, both read the same count and read-through `seq`, with one `read` event; one notice per turn, none for a progress row; a user's reaction is one line in the bot's next request and starts no turn; an edit marks later messages as replaced and runs again | 1.3 (`maru react` and the progress-row case also need 1.5) | |
+| 1.14d | Desktop: unread, notifications, reactions, and edit for server bots | Badges, the NEW divider, the Dock badge, and notifications for server bots read the server's values with no settle window; reactions and edit and resend call the server's methods | `D/main/server/`, `D/main/notifications/`, `D/main/dock-badge.ts` | Unit tests against a fake server with two clients: both show the same count and divider. macOS: a notification from an unfocused app opens the chat at the NEW divider, and the Dock badge matches | 1.7, 1.14s | macOS |
+| 1.15s | Account defaults, bot settings, settings parity | `settings.get / update` and `maru settings`; appearance on the bot row through `bot.update`; `maru bot ls / add / set / rm`; the confirmation field for Full access; the settings-parity test now covers every method of phases 0 and 1, and every later task adds its command to the parity list in its own PR | `apps/server/src/settings/`, `src/bots/`, `src/cli/`, `packages/protocol` | The parity test passes and fails when a command is removed; a default set by one protocol client shows on a second; a bot that sets no mode uses the default; Full access without the confirmation field is refused | 1.5, 1.6 | |
+| 1.15d | Desktop: General settings and Edit agent on the server | Settings → General and Edit agent save to the server for server bots | `D/renderer/assistant/` (General settings, Edit agent), `D/main/server/` | Component tests against a fake server: a default saved in one window shows in a second; Edit agent saves through `bot.update` | 1.8, 1.15s | |
+| 1.16s | Phase 1 exit checks on the server | A scripted run with a fake model for the §7 targets (CLI start, daemon ready, idle memory, time from send to the model request, bytes stored per short turn); the fallback drill and the two-device unread check as integration tests with two protocol clients; a checklist for the three days of use, with what to record | `apps/server/bench/`, `apps/server/test/` | The script prints each target with pass or fail and the numbers go into the spec; the drills pass | 1.9a, 1.9b, 1.10s to 1.15s, 1.12, C11s | |
+| 1.16d | Phase 1 exit checks in the app | A server-bot path in `npm run bench:desktop`, where a fake Maru Server drives the desktop main-process path (protocol events, then the store, then IPC) so a server bot is measured like a Gateway bot; the three days of use | `scripts/bench-desktop.mjs` | `npm run bench:desktop` prints the server-bot numbers beside the Gateway-bot numbers. macOS: the three days of daily use by the owner | 1.16s, 1.7, 1.8, 1.10d to 1.15d, C11d | macOS |
 
 ### 1d. Connectors and plugins
 
-Spec [0028](0028-connectors.md) §11 holds the full task table (C1 to C13). Decided 2026-11-19: connectors are built on Maru Server only, right after the core chat, and gate the three days of use. Nothing is built for them on the Gateway.
+Spec [0028](0028-connectors.md) §11 holds the full task table (C1 to C14). Decided 2026-11-19: connectors are built on Maru Server only, right after the core chat, and gate the three days of use. Nothing is built for them on the Gateway. C8, C9, and C11 are split into a server part and a desktop part like the tasks above; C7 is desktop only, and every other connector task is server only.
 
 | ID | Title | Can start when | Depends on |
 | --- | --- | --- | --- |
-| C1 | Proof: remote MCP sign-in and calls | Now | — |
-| C2 | Protocol, tables, and `maru connector` commands | Now | 0.5, 1.1 |
-| C3 | MCP client and states | After C2 | C2 |
-| C6 | OAuth sign-in and refresh (shares the sign-in module with 1.9a) | After C3 | C3 |
-| C10 | Plugins and the shipped catalog | After C3 | C3 |
-| C4 | `connector_search` and `connector_call` | When 1.4 lands | C3, 1.4 |
-| C5 | Effects, `decide`, and the automatic review | When 1.5 lands | C4, 1.5 |
+| C1 | Proof: remote MCP sign-in and calls | In flight | — |
+| C2 | Protocol, tables, and `maru connector` commands | In flight | 0.5, 1.1 |
+| C3 | MCP client and states | When C2 lands | C2 |
+| C6 | OAuth sign-in and refresh (shares the sign-in module with 1.9a) | When C3 lands | C3 |
+| C10 | Plugins and the shipped catalog | When C3 lands | C3 |
+| C4 | `connector_search` and `connector_call` | When C3 and 1.4 land | C3, 1.4 |
+| C5 | Effects, `decide`, and the automatic review | When C4 and 1.5 land | C4, 1.5 |
+| C14 | Version 1 service plugins (Notion, Slack, Gmail, Google Calendar, Google Drive, Figma, GitHub, Cloudflare, flow) | When C6 and C10 land | C1, C6, C10 |
+| C8s | Connect card on the server | When C5 lands | C5 |
+| C9s | Draft card on the server | When C5 lands | C5 |
+| C11s | Routing rule and the scripted path | When C8s, C9s, and 1.11s land | C8s, C9s, 1.11s |
 | C7 | Desktop: Settings → Connectors (macOS) | When 1.8 lands | C6, C10, 1.8 |
-| C8 | Connect card | After C5 and C7 | C5, C7 |
-| C9 | Draft card | When 1.8 lands | C5, 1.8 |
-| C14 | Version 1 service plugins (Notion, Slack, Gmail, Google Calendar, Google Drive, Figma, GitHub, Cloudflare, flow) | After C6 and C10 | C1, C6, C10 |
-| C11 | Routing rule and the trial check (macOS) | Before the three days of use | C8, C9, C14 |
+| C8d | Desktop: connect card | When C7 and C8s land | C7, C8s |
+| C9d | Desktop: draft card | When 1.8 and C9s land | C9s, 1.8 |
+| C11d | Trial check in the app (macOS) | Before the three days of use | C11s, C7, C8d, C9d, C14 |
 
 C12 (import of the OpenClaw MCP config) is in phase 4 and C13 (`maru-brief` and `maru-mail-send` on connectors) in phase 3.
 
-## Order and parallel work
+## Order and parallel work in phase 1
 
 ```text
-0.1 ─┬─ 0.3 ── 0.4 ──┬─ 0.8 ──────────┐
-0.2 ─┘      └─ 0.5 ──┼─ 1.1 ── 1.2 ───┤
-0.6 ─────────────────┘   └─ 1.3 ── 1.4 ── 1.5 ─┐
-0.7 ──────────────────────────┐  └─ 1.6 ───────┼─ 1.7 ── 1.8 ── 1.10
-                              └────────── 1.9b ┘   └─ 1.11, 1.13, 1.14, 1.15
-                           1.1, 1.6 ───── 1.9a ── 1.10
-                                           1.6 ── 1.12            all ── 1.16
-C1;  0.5, 1.1 ── C2 ── C3 ─┬─ C6 ──┐
-                           ├─ C10 ─┴─ C7 (+1.8) ── C8 ── C11 ── 1.16
-                  C1, C6, C10 ── C14 ──────────────────── C11
-                 1.4 ──────┴─ C4 ── C5 (+1.5) ─┬─ C8
-                                     1.8 ──────┴─ C9 ── C11
+Server parts (no desktop change)
+
+1.3 ─┬─ 1.4 ─┬─ 1.5 ──┬─ 1.15s (+1.6)
+     │       │        └─ C5 (+C4) ─┬─ C8s ─┐
+     │       ├─ C4 (+C3)           └─ C9s ─┴─ C11s (+1.11s) ─┐
+     │       └─ 1.9b (+0.7, 1.6) ─┐                          │
+     ├─ 1.6 ─┬─ 1.9a ─────────────┴─ 1.10s (+1.2) ───────────┤
+     │       └─ 1.12 ────────────────────────────────────────┤
+     ├─ 1.11s ───────────────────────────────────────────────┼─ 1.16s
+     ├─ 1.13s ───────────────────────────────────────────────┤
+     └─ 1.14s ───────────────────────────────────────────────┘
+C1;  C2 ── C3 ─┬─ C6 ──┬─ C14 (+C1)
+               └─ C10 ─┘
+
+Desktop parts (each waits for its server part)
+
+0.8 ── 1.7 (+1.3) ─┬─ 1.8 (+1.2, 1.5, 1.6) ─┬─ 1.10d (+1.10s)
+                   │                        ├─ 1.15d (+1.15s)
+                   │                        ├─ C9d (+C9s)
+                   │                        └─ C7 (+C6, C10) ── C8d (+C8s)
+                   ├─ 1.11d (+1.11s)
+                   ├─ 1.13d (+1.13s)
+                   └─ 1.14d (+1.14s)
+C7, C8d, C9d, C11s, C14 ── C11d ── 1.16d (+1.16s, every desktop part)
 ```
 
-- Server tasks (1.1 to 1.6, 1.9a, 1.9b, 1.12) need no desktop change and can go ahead of the desktop tasks.
-- C1, C2, C3, C6, and C10 need nothing from the loop and can run now, beside 1.2 to 1.6. C6 and 1.9a share one sign-in module; whichever lands first creates it.
-- Tasks marked macOS: 0.5, 0.8, 1.7, 1.8, 1.10, 1.11, 1.13, 1.14, 1.16, C7, C11. Their macOS checks can be batched: one session after 0.8, one after 1.8, one after 1.14.
-- §8 Q1a (using a subscription through the vendor's CLI) is decided (2026-11-19): yes for personal use, with an API-key or other-vendor entry behind every subscription entry. If a vendor later forbids it, that vendor's task (1.9a or 1.9b) and its part of 1.10 are dropped and nothing else changes.
+- Every server part ends before its desktop part starts, and no server part waits for a desktop task. The whole server side of phase 1 can be finished and tested while the desktop tasks have not started.
+- 1.7 deletes a bot with `bot.delete`, which 1.11s adds.
+- C6 and 1.9a share one sign-in module; whichever lands first creates it. 1.10d, C7, and C8d run it in the desktop app.
+- Tasks marked macOS: 0.5, 0.8, 1.7, 1.8, 1.10d, 1.11d, 1.13d, 1.14d, 1.16d, C7, C11d. Their macOS checks can be batched: one session after 0.8, one after 1.8, one after 1.14d.
+- §8 Q1a (using a subscription through the vendor's CLI) is decided (2026-11-19): yes for personal use, with an API-key or other-vendor entry behind every subscription entry. If a vendor later forbids it, that vendor's task (1.9a or 1.9b) and its part of 1.10s and 1.10d are dropped and nothing else changes.
 - §8 Q1b is decided (2026-11-19): a ChatGPT subscription uses OpenAI's token sharing and the `responses` adapter (1.9a), and a Claude subscription uses Claude Code over ACP (1.9b). 1.9a and 1.9b do not depend on each other and can run at the same time.
 
-## Not in these phases
+## Where the work stands (2026-11-19)
 
-Workers and agent engines, `/terminal`, the `chat-completions` format, groups and bot-to-bot (phase 2); routines and `maru-brief` on a connector (phase 3); import and switch-over (phase 4); joined devices and placement (phase 5).
+Merged: 0.1 to 0.8, 1.1, 1.2, 1.3. In flight: 1.4, 1.6, C1, C2. Not started: everything else. Update this section when a task lands.
+
+### Shared files
+
+Server tasks that run at the same time meet in a few files. A lane below is a set of folders one task owns; these are the files that cross lanes.
+
+| File | Tasks that change it | Rule |
+| --- | --- | --- |
+| `apps/server/src/loop/engine.ts` | 1.4 and 1.6 now; then 1.5, 1.9b, 1.12, 1.13s, 1.14s, C4 | New behaviour goes in its own file under `src/loop/` or the task's folder, as 1.6 does with `fallback.ts`, and `engine.ts` gets the call site only. One task per wave owns larger changes to it (named below); the others rebase on it |
+| `apps/server/src/loop/context.ts` | 1.11s (instructions, skills); then 1.12 (summary), 1.14s (reaction line), C4 (connection lines), C11s (routing paragraph) | One owner per wave. 1.11s lands first and leaves one function per section of the context, so later tasks add a section and do not edit another's |
+| `apps/server/src/db/schema.ts` (migration numbers) | `main` holds migrations 1 to 3; C2 takes 4. Later: 2.4s, 2.7s, 2.10s, 3.1s, 5.5s, and any phase 1 task that finds it needs a column | A number is taken at merge. A branch that merges second takes the next number in its rebase. A merged migration is never edited. A PR that adds a migration says so in its description |
+| `apps/server/src/protocol/dispatch.ts`, `apps/server/src/cli/run.ts`, `packages/protocol/src/methods.ts`, `model.ts`, `schema.ts`, `test/samples.ts`, `settings-parity.ts` | Every task that adds a method or a command | These are lists. Add lines beside the task's own area; never reorder or reformat. A conflict is resolved by keeping both sides |
+| `apps/server/src/providers/responses.ts`, `messages.ts`, `classify.ts` | 1.9a (plan-token profile, sharing codes), 1.13s (image input), 2.11s (a third wire) | Each task adds its own functions and table rows; 1.13s changes only the request builders |
+| `apps/server/src/daemon/http.ts`, `serve.ts` | 1.13s (media routes), C2, then 2.3s (terminal route) | One route per task, registered in one line |
+| `apps/server/src/cli/account.ts` | 1.9a (`signin`), then 1.10s (states) | In order |
+| `docs/specs/0027-maru-server.md`, `0028-connectors.md` | Any task that changes a contract | Edit only the section the task changes |
+
+### Wave 0. Can start now
+
+All three are server only, and their dependencies are on `main`. In priority order:
+
+| Order | Task | Lane (folders it owns) | Shared files it touches | Why this order |
+| --- | --- | --- | --- | --- |
+| 1 | 1.11s Bot folder, instructions, memory files, skills | `src/bots/`, `src/skills/`, `skills/maru/` | Owns `context.ts` for this wave; lists only | C11s, 1.12, and the trial read its composed instructions, and 1.7 needs its `bot.delete` |
+| 2 | 1.13s Media on the server | `src/media/` | One call site in `engine.ts` (media ids on `conversation.send`); the request builders in `providers/`; `daemon/http.ts` | Nothing else waits for it, and it conflicts with nothing in flight beyond its one call site |
+| 3 | 1.9a ChatGPT subscription account | `src/accounts/` (sign-in module, refresh), `src/cli/account.ts` | `providers/responses.ts`, `classify.ts`; lists | Its sign-in, refresh, and adapter profile need only 1.1. Its chain test needs 1.6, so it starts now and merges after 1.6. C6 reuses its sign-in module |
+
+In flight beside them: 1.4 (`src/tools/`, `src/permissions/`) and 1.6 (`src/loop/fallback.ts`) share `engine.ts` between themselves; C1 (`apps/server/proofs/connectors/`) touches no server source; C2 (`src/connectors/`, `src/cli/connector.ts`, `packages/protocol`) takes migration 4.
+
+Unblocked now from later phases, if the owner agrees to start them before phase 1 ends (question 2): 2.11s (`chat-completions`, in `src/providers/`), 2.1s (`packages/runner`, a new package), 3.1s (routine rows and methods, in `src/routines/`), and 4.4s (`maru backup`). Each has its own folder. 3.1s adds a migration.
+
+### Next waves
+
+A task starts when the tasks it depends on have merged. Tasks on one line can run at the same time.
+
+| Wave | Starts when | Tasks, in priority order | Lanes and conflicts |
+| --- | --- | --- | --- |
+| 1 | C2 merges | C3 | `src/connectors/` |
+| 1 | 1.4 merges | 1.5 | `src/approvals/`, `src/cli/`. It owns `engine.ts` for this wave: a turn that waits for an approval |
+| 1 | 1.6 merges | 1.12; 1.9a merges | `src/loop/compact.ts`, `src/tools/history.ts`. It adds its section to `context.ts` after 1.11s |
+| 1 | 1.4 and 1.6 merge | 1.14s, 1.9b | 1.14s: `src/conversations/`, one call site in `engine.ts`. 1.9b: `src/providers/agent/`, `src/engines/`. Both rebase on 1.5 for `engine.ts` |
+| 2 | C3 merges | C6, C10 | C6: `src/connectors/oauth.ts` and the sign-in module of 1.9a. C10: `src/plugins/`, `catalog/` |
+| 2 | C3 and 1.4 merge | C4 | `src/tools/connector.ts`. It owns `context.ts` for this wave |
+| 2 | 1.5 and 1.6 merge | 1.15s | `src/settings/`, `src/bots/`, `src/cli/` |
+| 2 | 1.9a and 1.9b merge | 1.10s | `src/accounts/`, `src/cli/account.ts` |
+| 3 | C4 and 1.5 merge | C5 | `src/permissions/` |
+| 3 | C6 and C10 merge | C14 | `catalog/` |
+| 4 | C5 merges | C8s, C9s | C8s: `src/connectors/card.ts`. C9s: `src/approvals/` |
+| 5 | C8s, C9s, and 1.11s merge | C11s | `src/bots/` (the routing paragraph), `src/test/` |
+| 6 | Every server part merges | 1.16s | `apps/server/bench/`, `apps/server/test/` |
+
+The longest chain is 1.4, 1.5, C5, C8s and C9s, C11s, 1.16s, so 1.5 goes first whenever two tasks compete for a reviewer or for `engine.ts`.
+
+Desktop tasks, in order once desktop work resumes: 1.7; then 1.8, 1.11d, 1.13d, and 1.14d at the same time; then 1.10d, 1.15d, C7, and C9d; then C8d; then C11d and 1.16d.
+
+## Phase 2. Workers and agent engines
+
+Exit (spec 0027 §5): a bot starts a Codex Worker on an ssh device the user pinned; a second client watches it, steers it, takes control in a terminal pane, and stops it; a group of three bots works; no file polling.
+
+**Worker ownership (owner requirement 2026-11-19, spec 0027 §2.3).** The owner bot of a Worker is the bot whose turn started it. The server reads it from the per-turn token of `maru worker start`, or from its own start path, and never from a default or a fixed bot. A Worker the user starts from the app names its bot in `worker.start`. A Worker is listed only under its owner bot, and its end starts a turn in the conversation that started it, never in another bot's chat. Tasks 2.4s, 2.5s, 2.8s, and 2.13d hold to this.
+
+| ID | Title | Scope | Files / areas | Acceptance check | Depends on | macOS |
+| --- | --- | --- | --- | --- | --- | --- |
+| 2.1s | `packages/runner` | The tmux targets, run folders (spec 0005), discovery script, ssh options, attach commands, and the ssh test with its failure classes (spec 0025), as a package with no Electron import. Copied from `D/main/runs/` with their tests. The desktop keeps its own copy until 2.1d, and until then a fix goes to both (question 3) | new `packages/runner` | The copied unit tests pass in the package; a test fails on an `electron` import; the package builds for Node | — | |
+| 2.1d | Desktop: use `packages/runner` | `D/main/runs/` imports the package, and its own copies are deleted | `D/main/runs/` | The desktop tests pass and `npm run e2e:terminal` passes. macOS: terminals, attach, and ssh locations work as before | 2.1s | macOS |
+| 2.2s | Devices as locations, and runs | The primary registers itself as a device; `device.add` for an ssh device by host alias, probed with the discovery script; `device.rename`; `maru device add / ls`; `run.list / start / stop` in a device's folder, with `runs/` in the data directory as the primary's runs folder; the `run` and `device` events | `apps/server/src/devices/`, `src/runs/`, `packages/protocol` | With a stub `ssh` and a private tmux server: a run starts on the primary and is listed; an ssh device that fails the probe is refused with its failure class; the server accepts no host key; one event per change | 2.1s | |
+| 2.3s | Terminal attach through the server | `terminal.open` for a run or a Worker, to watch or to control, returns a short-lived ticket; `GET /terminal/<ticket>` as a WebSocket with binary frames; the daemon runs the read-only or the control tmux attach in a pty; the socket closes with the exit status | `apps/server/src/terminal/`, `src/daemon/` | With a private tmux server and a test client: the client reads the pane's bytes; control mode types into it and watch mode cannot; a used or expired ticket is refused; the socket closes with the exit status when the window ends | 2.2s | |
+| 2.4s | Worker rows, methods, and `maru worker` | The migration for `workers`; `worker.list / start / steer / stop / rerun / dismiss` and the `worker` event; `maru worker start / update / finish / inbox / ls / steer / stop / rerun` for a bot and for external writers; ownership as stated above (the owner bot and the starting conversation come from the per-turn token or from the explicit bot of `worker.start`, and a start with neither is refused); the "Started Worker" step; stop requested and seen on the row; a `notice` when a Worker ends, fails, or needs input; an ended Worker starts a turn in the conversation that started it | `apps/server/src/workers/`, `src/cli/`, `packages/protocol` | With a fake provider and two protocol clients. Two bots each start a Worker from their own turn: `worker.list` for each bot holds only its own Worker, and each Worker's end starts one turn in its own bot's conversation and none in the other's. A `worker.start` from a client without a bot is refused, and a token of one bot cannot start, steer, or finish a Worker of another. A start writes one step with the Worker id and no chat message; `update` and `finish` move the status with one event per change; steer and stop for an external Worker arrive through `inbox`; a finished Worker stays unseen until `worker.dismiss` or the next user message | 1.5, 1.14s | |
+| 2.5s | Launcher and status rules | The daemon creates the run folder, opens the tmux window, starts the engine's CLI, and watches it; the status rules of §2.3 (window gone, agent exit, turn ended, follow-up, stop requested); reattach by tmux target after a restart; steer writes to the agent's input at once; `worker.rerun`, which keeps the owner bot and the conversation of the first run; capabilities | `apps/server/src/workers/launch.ts`, `packages/runner` | `workers.e2e.test.ts` moved onto the server with a dummy agent CLI; a table test of the status rules; a daemon restart keeps a running Worker and its owner | 2.1s, 2.4s | |
+| 2.6s | Engines `claude`, `codex`, `cursor`, and transcripts | An engine description each: detect and version, sign-in status, launch command, the permission mode as the engine's flags (a mode it cannot enforce is hidden), and transcript following and turn end where the CLI allows; the Worker transcript as `user`, `assistant`, and `step` rows in a `worker` conversation, redacted; the contract test in `maru doctor` | `apps/server/src/engines/` | Unit tests on recorded synthetic transcripts per engine; a redaction test; an engine with no readable transcript has the terminal capability only. Opt-in: each installed CLI | 2.5s, 1.9b (the engine description) | |
+| 2.7s | Pins and the device choice | The migration for `pins`; `pin.list / set / clear` and `maru device pin`; `--device` and `--engine` on `maru worker start` and `worker.start`; the device on the bot row; the filter and steps 2 to 4 of §2.12 (a pin for this job, a standing pin, the bot's choice), with capacity left to 5.6s; `needs-input` with the reason when the chosen device cannot run the job; the placement reason on the row | `apps/server/src/workers/place.ts`, `src/devices/` | A table test of the decision order for these steps; a pin that cannot run the job never moves to another device; the reason is on the row | 2.2s, 2.5s | |
+| 2.8s | Cloud and CI adapters on `maru worker` | The Cursor Cloud and GitHub adapters call `maru worker start / update / finish / inbox`; the daemon runs an adapter's watch command while its Worker is live; an adapter's API key is sealed and passed in its environment; the owner bot comes from the token of the turn that ran the adapter | `skills/maru-jobs/adapters/`, `apps/server/src/workers/adapters.ts` | With fake adapter APIs: a status change arrives with no client connected; a stop reaches the adapter through `inbox`; the key is in no row, event, or log | 2.4s | |
+| 2.9s | Bot-to-bot messages | `maru bot message <bot> <text>`: a typed `event` row and a turn with trigger `bot` for the receiving bot; always available, with no switch (question 6) | `apps/server/src/bots/message.ts`, `src/cli/` | With a fake provider: a message from one bot starts one `bot` turn for the other, queued behind a running turn, and writes its `event` row; a token of one bot cannot post as another | 1.5 | |
+| 2.10s | Groups | The migration for `group_members`; `group.create / update / delete` with the membership on the server, at most 6 bots, and the coordinator bot as owner; the `group` conversation; a post reaches the bot it names with no preamble text (question 5) | `apps/server/src/conversations/groups.ts`, `packages/protocol` | With a fake provider and two protocol clients: both see the same members; a seventh member is refused; a bot named in a post answers in the group as itself; the model request holds no preamble | 1.14s | |
+| 2.11s | The `chat-completions` adapter | The third HTTP wire for `google`, `xai`, `openrouter`, and `openai-compatible` with a base URL: the reducer, the request builder, `classify`, and the model list, with the wire findings of §2.2 (calls with no `index`, a finished turn with tool calls, unknown fields on a tool call sent back, keep-alive comment lines) | `apps/server/src/providers/` | Unit tests on the fixtures from 0.6; a table test of `classify` from recorded errors; the contract test passes when opted in | 1.1 | |
+| 2.12d | Desktop: devices, locations, and server terminals | Settings → Devices (the list, add an ssh device, rename, revoke, pins); the primary and ssh devices as locations; a terminal pane through `terminal.open` | `D/renderer/` settings, `D/main/runs/`, `D/main/server/` | Unit tests against a fake server. macOS: open a terminal on the server host from another machine through the tunnel | 2.1d, 2.2s, 2.3s, 2.7s | macOS |
+| 2.13d | Desktop: Workers from the server | The dock and the pane for server bots from `worker` rows and events, with no polling: steer, stop, re-run, take control; a Worker shown only under its owner bot; `worker.start` from the app with the bot named; the device chip with the placement reason; the device and engine choice when the user starts a Worker; "N Workers finished" from the seen flag | `D/renderer/assistant/`, `D/main/server/` | Component tests for each status and capability, and for two bots whose docks each show only their own Worker. macOS: a second client watches, steers, takes control of, and stops one Worker | 1.7, 2.4s to 2.7s, 2.12d | macOS |
+| 2.14d | Desktop: groups and bot-to-bot on the server | Group members from `group.*` with no preamble and no local member store for server bots; bot-to-bot `event` rows | `D/shared/groups.ts`, `D/renderer/assistant/` | Component tests against a fake server. macOS: a group of three server bots works | 1.7, 2.9s, 2.10s | macOS |
+| 2.15d | Remove the file-record path | The phase 2 deletions of spec 0027 §5: `skills/maru-jobs/scripts/job.mjs`, `launch.mjs`, and `reconcile`; `control.ts` and `merge.ts` in `packages/maru-jobs`, which keeps the Worker types (question 4) | `skills/maru-jobs/`, `packages/maru-jobs`, `D/main/assistant/jobs.ts` | No code polls a Worker file; `npm run check` passes | 2.8s, 2.13d | |
+| 2.16s | Phase 2 exit checks on the server | A scripted run with a dummy `codex` CLI, a stub ssh device, and two protocol clients: a pinned start, watch, steer, a control ticket, stop; two bots with one Worker each; a group of three bots with a fake provider | `apps/server/test/` | The run passes and is part of `npm run check` | 2.2s to 2.11s | |
+| 2.16d | Phase 2 exit checks in the app | The exit criteria above on real devices | — | macOS: a Codex Worker on a pinned ssh device, watched, steered, controlled, and stopped from a second client; a group of three bots | 2.12d to 2.15d, 2.16s | macOS |
+
+2.1s and 2.11s have no dependency inside phase 2. 2.9s, 2.10s, and 2.11s do not touch the Worker tasks and can run beside them.
+
+## Phase 3. Routines and briefings
+
+Exit (spec 0027 §5): a week of morning briefings and 30-minute alerts from Maru Server with the app closed; a missed run after a restart is handled as specified; cards appear in the bot's chat as collapsible cards and count as unread there; a reply under a card is answered with the card in context; a quiet run writes no row and sends no notice; a run whose models all fail shows an error card.
+
+| ID | Title | Scope | Files / areas | Acceptance check | Depends on | macOS |
+| --- | --- | --- | --- | --- | --- | --- |
+| 3.1s | Routine rows, methods, and `maru routine` | The migration for `routines` and `routine_runs`; `routine.list / create / update / delete`; the structured schedules (`weekly`, `every`, `once`, with a timezone), where an edit keeps the kind; `maru routine ls / add / edit / rm`; an `event` row in the bot's main conversation for each change; the `routine` event | `apps/server/src/routines/`, `src/cli/`, `packages/protocol` | Validator tests for each schedule kind; a free-form cron expression is refused; the next run is right across timezone and daylight-saving cases with a fake clock; a change by one protocol client shows on a second | 1.3 (a bot's own call also needs 1.5) | |
+| 3.2s | Scheduler and runs | The one timer set to the next due time; `routine.run` and `maru routine run`; a run as a routine turn that writes one card; the missed-run rule at start (once when less than an hour late, otherwise `skipped`); a quiet run (`maru send --quiet`) that writes no row, sends no notice, adds no unread, and keeps only its `routine_runs` record; the error card when the chain is exhausted; an approval a run cannot get expires as deny; the `routine.run` event | `apps/server/src/routines/scheduler.ts` | With a fake clock and a fake provider: a due run fires once; a restart runs a late routine once and records a too-late one as `skipped`; a run during a user turn neither waits nor blocks it; the card takes the next `seq` and counts as unread in `main`; a reply under a card has the card in its request; a quiet run leaves only its record; a run whose models all fail writes an error card | 3.1s, 1.5, 1.6, 1.14s | |
+| 3.3s | The daily job | One internal daily job: memory cleanup (spec 0020), Worker retention, media garbage collection after the grace period, and the model list refresh | `apps/server/src/daily/` | With a fake clock: each part runs once a day with no client connected; referenced media and unfinished Workers are kept; a part that fails does not stop the others | 1.11s, 1.13s, 2.4s | |
+| C13 | `maru-brief` and `maru-mail-send` on connectors | Spec 0028 §11 | `skills/maru-brief/`, `skills/maru-mail-send/` | Spec 0028 §11 | C11s, C14, 3.2s | |
+| 3.4d | Desktop: routines and cards for server bots | Cards in the bot's chat as collapsible cards with their steps, and the error card; upcoming routines, enable, edit time, run now; create, edit, and delete in the UI; no Briefings tab for a server bot | `D/renderer/assistant/`, `D/main/server/` | Component tests for a card, an error card, and each schedule kind. macOS: a card written while the app was closed shows as unread at launch, and a reply under it is answered | 1.7, 1.14d, 3.1s, 3.2s | macOS |
+| 3.5d | Desktop: remove the memory cleanup timer | `memory-cleanup-runner.ts`, the phase 3 deletion of spec 0027 §5 (question 4) | `D/main/assistant/` | No desktop timer runs a cleanup; `npm run check` passes | 3.3s | |
+| 3.6s | Phase 3 exit checks on the server | A scripted week with a fake clock: morning briefings and 30-minute alerts, a restart with a missed run, a quiet run, a run whose models all fail | `apps/server/test/` | The run passes and is part of `npm run check` | 3.2s, 3.3s, C13 | |
+| 3.6d | Phase 3 exit checks in the app | The exit criteria above in daily use | — | macOS: a week of morning briefings and 30-minute alerts with the app closed | 3.4d, 3.6s | macOS |
+
+## Phase 4. Import and switch-over
+
+Exit (spec 0027 §5): the import report has zero unexplained differences; three days with the Gateway stopped; `grep -ri openclaw` over `apps/`, `packages/`, `skills/`, and `scripts/` finds only the importer.
+
+| ID | Title | Scope | Files / areas | Acceptance check | Depends on | macOS |
+| --- | --- | --- | --- | --- | --- | --- |
+| 4.1s | Importer: reader, dry run, report | `maru import openclaw [--from <dir>] [--dry-run]`, read-only on the OpenClaw state directory; the exact paths and transcript fields confirmed against the installed version and written into spec §3.3; the report with counts on both sides and every skipped item; a source id on every imported row; bots with the same ids, and their chains when matching accounts exist; the instructions files, the profile, the memory files, and the other workspace files, with originals copied to `import/`; no credential is copied | `apps/server/src/import/`, a synthetic state-directory fixture | The fixture imports to the expected rows and files; a dry run writes nothing; the source directory is byte-for-byte unchanged; a second run adds nothing; no secret value is in the database or the report | 1.11s | |
+| 4.2s | Importer: transcripts | The main session as the `main` conversation (roles and tool calls mapped; mirror rows, silent tokens, and scheduler prompts skipped as messages and kept in `raw`); saved failed entries as failed turns; older Maru chats merged in time order with no divider; briefing and cron run sessions as `card` rows merged in time order, a quiet run as a record only; reactions; read-through set to the end | `apps/server/src/import/` | On the fixture: the counts match the report; no reply is stored twice; rows from every source are in time order; every imported row keeps its `raw` line; unread is zero | 4.1s, 3.1s | |
+| 4.3s | Importer: routines, Workers, groups, media | Cron jobs as routines (the rest imported disabled with the original expression in the report; system jobs left out); `work/jobs/*.json` and subagent sessions as finished Workers, each under the bot that owned it; group sessions as `group` conversations; referenced session media from each shape the Gateway uses | `apps/server/src/import/` | On the fixture: each cron expression lands as specified; an imported Worker is listed under its own bot only; a media file referenced twice is stored once; a second run adds nothing | 4.1s, 1.13s, 2.4s, 2.10s, 3.1s | |
+| C12 | Import of the OpenClaw MCP config | Spec 0028 §11 | `apps/server/src/import/` | Spec 0028 §11 | C2, 4.1s | |
+| 4.4s | `maru backup` | `maru backup <file>`: a consistent SQLite copy plus the data directory without `secrets.enc`, `server.sock`, and `logs/` (question 11) | `apps/server/src/backup/`, `src/cli/` | A backup taken while a turn writes opens and passes an integrity check; the three excluded paths are absent; the bot folders and plugin folders are present | 0.2 | |
+| 4.5s | `packages/memory-import` on the Maru layout | The Grok export import writes `profile.md`, `memory/facts.md`, and `memory/episodic/`, and proposes routines as `maru routine add` | `packages/memory-import` | The package's fixture tests pass against the new layout; no OpenClaw path is left in the package | 1.11s, 3.1s | |
+| 4.6d | Desktop: hand over device-local data | At switch-over the app sends, once, its local group member lists (`group.update`) and bot appearance (`bot.update`); pins, hidden bots, layout, notification settings, and drafts stay on the device and keep working by bot id | `D/main/server/`, `D/shared/groups.ts` | Unit tests against a fake server: each is sent once, and a second launch sends nothing | 1.15d, 2.14d, 4.3s | |
+| 4.7d | Desktop: every bot on Maru Server | The roster reads Maru Server only; the Gateway connection form, scopes, and the "missing scope" states are removed; Settings → Connection shows the Maru Server connection only | `D/main/connection/`, `D/main/server/`, Settings → Connection | Unit tests for the roster with one backend; `npm run ui:audit` reviewed. macOS: every imported bot answers with the Gateway stopped | 4.1s to 4.3s, C12, 4.6d | macOS |
+| 4.8d | Desktop: remove "New topic" and topic dividers | The composer `+` menu entry, the shortcut, the palette entry, and the divider state | `D/renderer/assistant/` | No divider is drawn; imported older chats appear in time order above today's messages; `npm run ui:audit` reviewed | 4.7d | |
+| 4.9d | Delete the Gateway code | The phase 4 deletions of spec 0027 §5, from `packages/openclaw-bridge` to the `@openclaw/*` Dependabot group | The files that list names | `grep -ri openclaw` over `apps/`, `packages/`, `skills/`, and `scripts/` finds only the importer; `npm run check` passes | 4.7d, 4.8d | |
+| 4.10s | Documents for the switch-over | The README setup rewritten for Maru Server (question 10); the specs listed in ADR 0013 updated; `docs/openclaw-compat.md` removed | `README.md`, `docs/` | `npm run check` passes; no document tells a user to install the Gateway | 4.9d | |
+| 4.11s | Phase 4 exit checks on the server | The import run by the owner on the real state directory, with the report read line by line | — | The report has zero unexplained differences | 4.1s to 4.3s, C12 | |
+| 4.11d | Phase 4 exit checks in the app | Daily use with the Gateway stopped | — | macOS: three days with the Gateway stopped | 4.9d, 4.11s | macOS |
+
+## Phase 5. Devices and placement
+
+Exit (spec 0027 §5): a bot starts a Worker with no device named and it runs on the device with the most free memory, with the reason shown; a pinned job goes to its pin or says why not; with the network cut, a joined device shows its settings, its Worker keeps running, and its events arrive after reconnect; the orchestrator bot adds a device and connects an agent after one approval each.
+
+| ID | Title | Scope | Files / areas | Acceptance check | Depends on | macOS |
+| --- | --- | --- | --- | --- | --- | --- |
+| 5.1s | `maru serve --join` | A joined daemon: it pairs with a one-time code, dials the primary on the same connection a client uses, and resumes by `seq`; the device kind `joined`; `maru service install` for it; no secrets on it | `apps/server/src/join/`, `src/daemon/` | With two daemons in temporary homes: join, drop, and resume with every event once; a revoked joined device is disconnected; a joined daemon refuses to store a secret | 0.4, 0.5 | |
+| 5.2s | Settings cache and offline behaviour | The read-only copy of the settings (bots, accounts without secrets, model lists, devices, agents, pins) and of recent conversation events on a joined daemon, filled through `seq` resume; offline, the copy stays readable and a new turn or a settings change is refused with the "primary unreachable" state; no offline edits | `apps/server/src/join/cache.ts` | With the connection cut: `bot.list` answers from the cache and `conversation.send` is refused with the state; after reconnect the cache equals the primary | 5.1s | |
+| 5.3s | Workers and terminals on a joined device | The primary asks the joined daemon to start, steer, and stop a Worker and to open a terminal, and relays the bytes; Worker events are stored on the device while it is offline and sent on reconnect with an id each, applied once; a key a Worker needs arrives in its environment for that job and is never written on the device; the owner bot stays the one that started the Worker | `apps/server/src/workers/`, `src/terminal/`, `src/join/` | With two daemons: a Worker on the joined device keeps running through a cut, and its events arrive once after reconnect; terminal bytes pass through the primary; the key is not on the joined device's disk | 5.1s, 2.3s, 2.5s | |
+| 5.4s | Capacity reports | A joined device reports cores, load, total and free memory, and running Workers every 30 seconds into its device row; an ssh device is probed when a job is placed and the answer is kept for a minute; `device.list` returns the latest values; a `device` event only for a change of state | `apps/server/src/devices/capacity.ts` | With a fake clock: a report updates the row and sends no event; a change of state sends one; a second placement within a minute does not probe again | 5.1s, 2.2s | |
+| 5.5s | Agents per device | The migration for `agents`; each device reports its agent CLIs (name, version, signed in); `agent.list / connect / disconnect` and `maru agent ls / connect / disconnect`; the `agent` event | `apps/server/src/agents/`, `src/cli/`, `packages/protocol` | With dummy CLIs on two daemons: each device lists its own; `agent.connect` enables an engine on that device only; the parity test passes | 5.1s, 2.6s | |
+| 5.6s | Automatic placement | The whole of §2.12: the filter with the engine's memory floor; step 5 (a device where the workspace exists, then the most free memory, then the lowest load per core, then the primary); `needs-input` with the reason and the choices when no device is left; the reason on the row; a running Worker does not move | `apps/server/src/workers/place.ts` | A table test of the whole decision order | 2.7s, 5.4s, 5.5s | |
+| 5.7s | The generic ACP engine | One Worker engine adapter for agent CLIs that speak ACP, on the ACP client of 1.9b | `apps/server/src/engines/acp.ts` | With a fake ACP agent: start, steer, stop, and transcript rows. Opt-in: one installed CLI | 1.9b, 2.6s | |
+| 5.8s | Device and agent commands for the orchestrator bot | `maru device add / revoke` and `maru agent connect` from the orchestrator bot's token create an approval in every mode; another bot's token is refused; setting a pin is allowed and leaves an `event` row | `apps/server/src/approvals/`, `src/cli/` | A table test over every mode; a device is added and an agent connected after one approval each | 1.5, 2.7s, 5.5s | |
+| 5.9d | Desktop: devices, agents, and placement | Settings → Devices gains capacity, the agent CLIs with their sign-in state, and connect; Sign in opens a terminal pane on that device; the Worker device chip shows the automatic reasons | `D/renderer/` settings, `D/renderer/assistant/` | Component tests for each device kind and state. macOS: a Worker with no device named runs on the device with the most free memory, with the reason shown | 2.12d, 2.13d, 5.4s to 5.6s | macOS |
+| 5.10d | Desktop: cache and offline | The app's read-only copy of the settings and of recent conversation events; with the primary unreachable, a banner, read-only settings, and cached history | `D/main/server/`, `D/renderer/` | Unit tests against a fake server that drops: cached history is readable and a send is refused with the state. macOS: the same with the network cut | 5.2s | macOS |
+| 5.11d | Desktop: remove the replaced runs code | The phase 5 deletion of spec 0027 §5: the `D/main/runs/` code that `packages/runner` and the device list replace | `D/main/runs/` | `npm run check` and `npm run e2e:terminal` pass | 5.9d | |
+| 5.12s | Phase 5 exit checks on the server | A scripted run with three daemons and a dummy CLI: automatic placement with its reason, a pinned job that cannot run, a network cut and reconnect, the orchestrator's two approvals | `apps/server/test/` | The run passes and is part of `npm run check` | 5.1s to 5.8s | |
+| 5.12d | Phase 5 exit checks in the app | The exit criteria above on real devices | — | macOS: the four exit criteria on a home server and a laptop | 5.9d to 5.11d, 5.12s | macOS |
+
+## Open questions for the owner
+
+The tables above hold only what specs 0027 and 0028 decide. These points are not decided there. Each names the tasks that wait for it.
+
+| # | Question | Tasks that wait |
+| --- | --- | --- |
+| 1 | Which desktop parts must be in the app before the three days of use start: all of 1.10d to 1.15d and C7 to C9d, or may the trial start with some steps done through `maru` in a terminal? | 1.16d, C11d |
+| 2 | May server tasks of later phases whose dependencies are met (2.1s, 2.11s, 3.1s, 4.4s) start before phase 1 ends? Spec 0027 §5 orders the phases, and each still ends with its own exit check | 2.1s, 2.11s, 3.1s, 4.4s |
+| 3 | 2.1s copies the runs code into `packages/runner` while the desktop keeps its copy until 2.1d. Is a period with two copies acceptable, or does phase 2 wait until the desktop can take 2.1d at once? | 2.1s, 2.2s, 2.5s |
+| 4 | Spec 0027 §5 deletes the file-record Worker scripts in phase 2 and the desktop memory cleanup timer in phase 3, and also keeps Gateway bots working until phase 4. Do Gateway bots lose file-record Workers and memory cleanup at those points, or do the two deletions move to phase 4? | 2.15d, 3.5d |
+| 5 | Groups on the server. Spec 0018 says a bot named in a group answers there itself. Who answers a post that names no bot, and does a member's turn run in the group conversation or in its own `main`? | 2.10s, 2.14d |
+| 6 | Bot-to-bot messages. Does the receiving bot's answer go back to the sending bot by itself, and is there a limit on how long two bots may answer each other? | 2.9s |
+| 7 | Before automatic placement (phase 5), where does a Worker run when nothing names a device: the account's default device from `settings`, or always the primary? | 2.7s |
+| 8 | `profile.md` is shared and sits outside every bot folder, and `bot.files.*` works inside one bot folder. Which method reads and writes the shared profile for Settings → Memory? | 1.11s, 1.11d |
+| 9 | §2.1 lists no `maru` command for groups, runs, or `worker.dismiss`. Do `group.*`, `run.*`, and `pin.*` count as settings methods that need one under the parity rule? | 2.2s, 2.7s, 2.10s |
+| 10 | How does a user install Maru Server (spec 0027 §1 item 72 keeps "`maru` install"): the one-line installer of spec 0007, an npm package, or the desktop app? In which phase? | 4.10s |
+| 11 | `maru backup` is in phase 4 here because spec 0027 §5 names no phase for it. Should it land before the three days of use, and is restore a command or a documented manual step? | 4.4s |
+| 12 | The sign-in module of 1.9a and C6 is used by the `maru` CLI and by the desktop app. Does it live in `apps/server` or in its own package, so that the desktop does not import the server? | 1.9a, C6, 1.10d, C7 |
+
+## Not in this plan
+
+The LATER rows of spec 0027 §1, the out-of-scope lists of specs 0027 and 0028, and the Web and iOS clients.
