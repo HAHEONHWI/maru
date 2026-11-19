@@ -15,6 +15,7 @@ import { readResolvedMode } from "../permissions/mode.js";
 import { botFolder, contained } from "../permissions/paths.js";
 import { commandSegments } from "../permissions/segments.js";
 import { SECRETS_FILENAME } from "../secrets/store.js";
+import { readSkill } from "../skills/skills.js";
 import { redactStoredText } from "./redact.js";
 
 const TEXT_LIMIT = 40_000;
@@ -103,6 +104,9 @@ async function runCall(env: ToolEnvironment, call: StoredToolCall): Promise<Tool
     const refused = refusal(classified.decision);
     if (refused !== null) return refused;
   }
+  if (classified.action.kind === "read" && isSkillPath(classified.action.path)) {
+    return readSkillTool(env.dataDir, classified.action.path.slice("skill:".length), classified.action.offset, classified.action.limit);
+  }
   return perform(classified.folder, resolve(env.dataDir, SECRETS_FILENAME), classified.action, call.signal, env, call.turnId);
 }
 
@@ -164,6 +168,17 @@ function describe(action: Action): { readonly summary: string; readonly detail: 
     default:
       return unreachable(action);
   }
+}
+
+function isSkillPath(path: string): boolean {
+  return /^skill:[a-z0-9-]{1,32}$/.test(path);
+}
+
+function readSkillTool(dataDir: string, name: string, offset: number, limit: number): ToolOutcome {
+  const body = readSkill(dataDir, name);
+  if (body === null) return outcome("failed", "No such skill", "No such skill");
+  const text = textLines(body).slice(offset, offset + limit).join("\n");
+  return outcome("done", text, text);
 }
 
 function storedOutcome(db: DatabaseSync, messageId: string): ToolOutcome | "missing" | "run" {

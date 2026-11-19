@@ -77,6 +77,9 @@ export interface RunOptions {
    * deadline, or if a handle is still keeping the loop alive. The binary sets this.
    */
   readonly exitProcess?: boolean;
+  readonly open?: (authorizeUrl: string) => boolean | Promise<boolean>;
+  readonly readPaste?: () => string | Promise<string>;
+  readonly fetch?: typeof fetch;
 }
 
 type ServeArgs = {

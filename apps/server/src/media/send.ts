@@ -1,0 +1,119 @@
+import { randomUUID } from "node:crypto";
+import { createReadStream, type Stats } from "node:fs";
+import { realpath, stat } from "node:fs/promises";
+import { basename, resolve } from "node:path";
+import type { DatabaseSync } from "node:sqlite";
+import { insertMessage } from "../conversations/messages.js";
+import { appendEvent, withTransaction } from "../db/database.js";
+import { text } from "../db/rows.js";
+import { MethodError } from "../protocol/errors.js";
+import { secretsFile } from "../secrets/store.js";
+import { MEDIA_LIMIT_BYTES, mediaLabel, storeStream } from "./store.js";
+
+const EXTENSION_TYPES: Readonly<Record<string, string>> = {
+  png: "image/png",
+  jpg: "image/jpeg",
+  jpeg: "image/jpeg",
+  gif: "image/gif",
+  webp: "image/webp",
+  txt: "text/plain",
+  md: "text/markdown",
+  json: "application/json",
+  pdf: "application/pdf",
+};
+
+export async function sendBotFile(input: {
+  db: DatabaseSync;
+  dataDir: string;
+  conversationId: string;
+  sourcePath: string;
+  now: string;
+  name?: string;
+  type?: string;
+  text?: string;
+  limit?: number;
+  hub?: { flush(): void };
+}): Promise<{ message: string; media: string; name: string; type: string; size: number }> {
+  const conversation = input.db.prepare("SELECT bot_id FROM conversations WHERE id = ?").get(input.conversationId);
+  if (conversation === undefined) throw new MethodError("not_found", `no conversation ${input.conversationId}`);
+  const botId = text(conversation, "bot_id");
+  const source = await sourceFile(input.sourcePath, input.dataDir, input.limit ?? MEDIA_LIMIT_BYTES);
+  const name = mediaLabel(input.name ?? basename(source.path), "name");
+  const type = mediaLabel(input.type ?? typeForName(name), "type");
+  const stored = await storeStream({
+    db: input.db,
+    dataDir: input.dataDir,
+    body: createReadStream(source.path),
+    name,
+    type,
+    now: input.now,
+    limit: source.limit,
+  });
+  const messageId = randomUUID();
+  withTransaction(input.db, () => {
+    if (stored.conversationId === null) {
+      input.db
+        .prepare("UPDATE media SET conversation_id = ? WHERE id = ? AND conversation_id IS NULL")
+        .run(input.conversationId, stored.id);
+    }
+    insertMessage(input.db, {
+      id: messageId,
+      conversationId: input.conversationId,
+      kind: "assistant",
+      authorBotId: botId,
+      turnId: null,
+      text: input.text ?? "",
+      data: {
+        post: "file",
+        attachments: [{ media: stored.id, name: stored.name, type: stored.type, size: stored.size }],
+        model: null,
+      },
+      createdAt: input.now,
+      unread: true,
+    });
+    appendEvent(input.db, { type: "message", ref: messageId, createdAt: input.now });
+  });
+  input.hub?.flush();
+  return { message: messageId, media: stored.id, name: stored.name, type: stored.type, size: stored.size };
+}
+
+async function sourceFile(
+  sourcePath: string,
+  dataDir: string,
+  limit: number,
+): Promise<{ path: string; limit: number }> {
+  let path: string;
+  try {
+    path = await realpath(sourcePath);
+  } catch (error) {
+    throw new MethodError("not_found", "the file is missing", { cause: error });
+  }
+  if (path === (await secretsRealPath(dataDir))) {
+    throw new MethodError("forbidden", "refusing to copy the secrets file");
+  }
+  let info: Stats;
+  try {
+    info = await stat(path);
+  } catch (error) {
+    throw new MethodError("not_found", "the file is missing", { cause: error });
+  }
+  if (!info.isFile()) throw new MethodError("invalid_params", "the path is not a file");
+  if (info.size > limit) throw new MethodError("invalid_params", "upload is over the limit");
+  return { path, limit };
+}
+
+async function secretsRealPath(dataDir: string): Promise<string> {
+  const file = secretsFile(dataDir);
+  try {
+    return await realpath(file);
+  } catch (error) {
+    if (!(error instanceof Error)) throw error;
+    return resolve(file);
+  }
+}
+
+function typeForName(name: string): string {
+  const dot = name.lastIndexOf(".");
+  const ext = dot <= 0 ? "" : name.slice(dot + 1).toLowerCase();
+  return EXTENSION_TYPES[ext] ?? "application/octet-stream";
+}

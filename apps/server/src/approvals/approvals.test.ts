@@ -266,7 +266,7 @@ function makeHost(db: DatabaseSync): LoopHost {
 function scripted(): Provider {
   return {
     wire: "messages",
-    models: () => Promise.resolve([]),
+    models: () => Promise.resolve({ models: [], builtIn: false }),
     stream: (request) => {
       const latest = request.messages.at(-1);
       if (latest?.role === "tool") return answer("done");

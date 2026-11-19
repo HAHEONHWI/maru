@@ -2,7 +2,7 @@
 
 - Status: accepted (with first implementation)
 - Milestone: M2 Desktop workspace
-- Issue: #211, #269 (new-messages count), #368 (scroll to bottom), #408 (scroll-to-bottom overlap)
+- Issue: #211, #269 (new-messages count), #368 (scroll to bottom), #408 (scroll-to-bottom overlap), #418 (true bottom, typing and the count)
 - Related: DESIGN.md (Thread / Scroll to bottom), `Thread.tsx`, `stickToBottom.ts`
 
 ## Goal
@@ -18,11 +18,12 @@ While an assistant reply streams, the conversation follows the growing tail only
 - Auto-scroll follows the stream only while the viewport is within a small threshold of the bottom.
 - Any user scroll toward older content (wheel, trackpad, keyboard page/home, scrollbar drag, touch) immediately pauses auto-follow; later chunks must not move the view.
 - While the view is away from the bottom, one round **Scroll to bottom** button sits centred below the thread scroller, just above the Workers dock (above the composer when the dock is hidden), in its own strip so it does not cover message text or links. A down arrow is the icon. The accessible name is "Scroll to bottom".
-- Clicking it scrolls to the latest message and resumes following. The scroll is smooth, or an instant jump when the user prefers reduced motion. The button hides whenever the view is at the bottom, including right after that click.
-- A new-content dot on the button marks streaming growth that arrived during the pause and is not a whole message yet.
+- Clicking it scrolls to the true bottom (`scrollHeight - clientHeight`, within a few pixels) and resumes following. The scroll is smooth, or an instant jump when the user prefers reduced motion. A scroll event during that animation does not pause follow and does not stop the jump. When the animation ends short, or the 1200ms deadline arrives first, the view finishes at the true bottom. A typing row or other growth during the jump retargets that same jump. The button hides once the view is following the bottom.
+- A new-content dot on the button marks streaming growth that arrived during the pause and is not a whole message yet. While a typing row is visible, that dot stays unlabeled. It does not say "new messages".
 - Sending a new message scrolls to the bottom and resumes following.
 - Height changes above the viewport (images loading, a work trace expanding) keep the reading position stable via overflow anchoring; the growing stream itself opts out of the anchor so the browser does not pin to the draft.
 - When whole messages arrive while paused, the same button shows "New message" or "N new messages" beside the arrow. It is not a second control. The count is part of the accessible name ("Scroll to bottom, N new messages"). Clicking still scrolls to the latest message and clears the count. Reaching the bottom or sending also clears it (#269, #368).
+- While any typing row is visible, the button omits that count and every "New message" / "N new messages" label. The ids stay in `unseen`. When the typing row is gone and the view is still away from the bottom, the count shows again. A typing row does not reveal the button while the view is already following the bottom (#418).
 - Opening a chat that has a NEW divider still lands a third of the way above that divider and does not start in follow mode until the user returns to the bottom or scrolls to the latest message.
 - Scrolling near the top of a Gateway chat loads the previous page. The view stays on the same message, a loading row shows while the page is in flight, and a start marker shows when nothing older remains.
 
@@ -44,15 +45,15 @@ State lives in the thread scroller (`following`, `hasNew`, `unseen`), reduced by
 - **content-grew** — tail signature changed; if paused, set `hasNew` and append the event's `newIds` to `unseen` (in order, once each). While following it changes nothing.
 - **near-bottom-changed** — scroll settles within the threshold → resume and clear `hasNew` and `unseen`.
 - **jump-to-latest** / **user-sent** → follow, clear `unseen`, and scroll to the bottom.
-- Programmatic scrolls set a short ignore flag so they do not flip the near-bottom reducer incorrectly. A smooth scroll to the bottom keeps that flag until the scroll ends (`scrollend`, or the next frame when the view is already near the bottom).
+- Programmatic scrolls set an ignore flag so their scroll events do not flip the near-bottom reducer. A jump to the bottom keeps that flag until `scrollTop` is within a few pixels of `scrollHeight - clientHeight`. `scrollend`, or a 1200ms deadline, finishes the jump when the view is still short. A newer jump replaces the one before it.
 
 ### Scroll to bottom (#269, #368)
 
 `Thread` keeps a set of message ids it has already shown. A message is an assistant or system bubble or a briefing card; the user's own bubbles never count. On each tail change it passes the ids not yet in the set as `newIds`, so a streaming draft growing, a message re-rendering, or a transcript reload with the same ids adds nothing. The tail signature includes the last such message, so a reply that lands above a trailing row still counts.
 
-The button is hidden while `following` is true. Otherwise it is the only scroll-to-bottom control. With `unseen` empty its accessible name is "Scroll to bottom". With unseen messages the visible label is "New message" or "N new messages" and the accessible name is "Scroll to bottom, …" with that same text. Streaming chunks set `hasNew` without a count; the button then keeps an accent dot and its accessible name gains ", new messages". The thread is already an `aria-live` log, so the count is not announced separately. `following` still reaches the main process through `onFollowingChange` (spec 0024), so reading above the bottom does not mark the chat read.
+The button is hidden while `following` is true. Otherwise it is the only scroll-to-bottom control. With `unseen` empty its accessible name is "Scroll to bottom". With unseen messages the visible label is "New message" or "N new messages" and the accessible name is "Scroll to bottom, …" with that same text. Streaming chunks set `hasNew` without a count. The button then keeps an accent dot and its accessible name gains ", new messages". While any mounted row is a typing row, the label is "Scroll to bottom", the count and the `data-count` treatment stay off, and the dot, if `hasNew` is set, has no "new messages" text. `unseen` is left as it is, so the count returns when the typing row leaves and the view is still paused. The thread is already an `aria-live` log, so the count is not announced separately. `following` still reaches the main process through `onFollowingChange` (spec 0024), so reading above the bottom does not mark the chat read.
 
-Clicking the button dispatches `jump-to-latest` and scrolls the scroller to its latest message (`scrollTo` with `behavior: 'smooth'`, or an instant `scrollTop` write when `prefers-reduced-motion: reduce`). The button then hides because the view is following the bottom.
+Clicking the button dispatches `jump-to-latest` and scrolls the scroller to `scrollHeight - clientHeight` (`scrollTo` with `behavior: 'smooth'`, or an instant `scrollTop` write when `prefers-reduced-motion: reduce`). The button row is removed before that measurement. The button hides because the view is following the bottom. Scroll events until the view is at the true bottom do not pause follow.
 
 The button sits in `.scroll-to-bottom-bar`, a non-shrinking flex row inside `.thread-frame` directly below `.thread-scroll` and above the composer dock (the Workers dock is the first block in that dock when it is shown). Because `.thread-scroll` clips its overflow above that row, the button never covers message text or links at any window size. It is not inside the scrolling content. Streaming drafts use `overflow-anchor: none` so anchoring prefers content above the viewport while paused.
 
@@ -67,7 +68,7 @@ Chunked mount (#338) finishes the rows already loaded before the next page is re
 ## Test plan
 
 - Unit: near-bottom math, wheel/touch intent, reducer transitions (including `unseen` collection and every event that clears it), trailing user id for resume-on-send.
-- Component: streaming growth while paused does not change `scrollTop`; the button is hidden at the bottom, appears after scrolling up, and a click scrolls to the bottom (smooth, instant under reduced motion) and hides it. A new user bubble resumes. Count: two new bubbles while paused read on that same button, with `scrollTop` unchanged and no second control; draft growth and re-renders show no count; scrolling back to the bottom or sending clears it; following never shows the button.
+- Component: streaming growth while paused does not change `scrollTop`; the button is hidden at the bottom, appears after scrolling up, and a click scrolls to the true bottom (smooth, instant under reduced motion) and hides it. A scroll event during the smooth jump still ends at `scrollHeight - clientHeight`, and the button stays unmounted. A typing row that grows the thread during that jump does the same. A new user bubble resumes. Count: two new bubbles while paused read on that same button, with `scrollTop` unchanged and no second control; draft growth and re-renders show no count; scrolling back to the bottom or sending clears it; following never shows the button. A visible typing row hides the count. After the typing row is gone, a remembered count shows again while the view is still away from the bottom. Following the bottom does not show the button when only a typing row appears.
 - Older pages: scrolling near the top requests the previous page once; prepending grows `scrollTop` by the added height; the loading row and the start marker show; a boundary id is kept once. A `nextOffset` that does not advance stops the cursor.
 
 ## Open questions

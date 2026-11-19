@@ -7,6 +7,7 @@ import type { Message, Run } from '../../shared/assistant'
 import { AssistantContext, type AssistantEnvironment } from './context'
 import type { AssistantState, AssistantStore } from './store'
 import type { OlderStatus } from './olderHistory'
+import { isAtTrueBottom } from './stickToBottom'
 import { Thread, type ThreadItem } from './Thread'
 import type { MessageActions } from './thread-context'
 import { UiProvider } from './ui'
@@ -81,6 +82,30 @@ function scrollerBox(): ScrollBox {
   const scroller = document.querySelector('.thread-scroll')
   if (!(scroller instanceof HTMLElement)) throw new Error('missing thread-scroll')
   return scroller as ScrollBox
+}
+
+function atTrueBottom(box: HTMLElement): boolean {
+  return isAtTrueBottom({
+    scrollTop: box.scrollTop,
+    scrollHeight: box.scrollHeight,
+    clientHeight: box.clientHeight,
+  })
+}
+
+function stallSmoothScroll() {
+  vi.mocked(Element.prototype.scrollTo).mockImplementation(function scrollTo(
+    this: HTMLElement,
+    options?: ScrollToOptions | number,
+  ) {
+    const behavior = typeof options === 'object' ? options?.behavior : 'auto'
+    const top = typeof options === 'number' ? options : options?.top
+    if (behavior === 'smooth') {
+      this.scrollTop += 48
+      this.dispatchEvent(new Event('scroll', { bubbles: true }))
+      return
+    }
+    if (typeof top === 'number') this.scrollTop = top
+  })
 }
 
 function renderThread(
@@ -252,7 +277,7 @@ describe('Thread typing row', () => {
 
   it('follows the bottom when a typing row appears', () => {
     const { box, rerenderItems } = renderThread([bubble('u1', 'user', 'Hello')])
-    expect(box.scrollTop).toBe(box.scrollHeight)
+    expect(box.scrollTop).toBe(box.scrollHeight - box.clientHeight)
     box._scrollHeight = 2400
     act(() => {
       rerenderItems([
@@ -260,7 +285,7 @@ describe('Thread typing row', () => {
         { kind: 'typing', key: 'typing-writing', agentId: 'writing' },
       ])
     })
-    expect(box.scrollTop).toBe(2400)
+    expect(box.scrollTop).toBe(box.scrollHeight - box.clientHeight)
 
     box._scrollHeight = 2800
     act(() => {
@@ -270,7 +295,7 @@ describe('Thread typing row', () => {
         { kind: 'typing', key: 'typing-writing', agentId: 'writing' },
       ])
     })
-    expect(box.scrollTop).toBe(2800)
+    expect(box.scrollTop).toBe(box.scrollHeight - box.clientHeight)
   })
 })
 
@@ -279,13 +304,13 @@ const SCROLL_BUTTON = /Scroll to bottom/
 describe('Thread stick-to-bottom', () => {
   it('follows streaming growth while at the bottom, then pauses on wheel-away', () => {
     const { box, rerenderItems } = renderThread([bubble('u1', 'user', 'Hello'), streaming('Hi')])
-    expect(box.scrollTop).toBe(box.scrollHeight)
+    expect(box.scrollTop).toBe(box.scrollHeight - box.clientHeight)
     expect(screen.queryByRole('button', { name: SCROLL_BUTTON })).toBeNull()
 
     act(() => {
       rerenderItems([bubble('u1', 'user', 'Hello'), streaming('Hi there')])
     })
-    expect(box.scrollTop).toBe(box.scrollHeight)
+    expect(box.scrollTop).toBe(box.scrollHeight - box.clientHeight)
     expect(screen.queryByRole('button', { name: SCROLL_BUTTON })).toBeNull()
 
     box._scrollHeight = 2600
@@ -315,8 +340,86 @@ describe('Thread stick-to-bottom', () => {
     const scrollTo = vi.mocked(Element.prototype.scrollTo)
     scrollTo.mockClear()
     fireEvent.click(screen.getByRole('button', { name: /Scroll to bottom/ }))
-    expect(scrollTo).toHaveBeenCalledWith({ top: box.scrollHeight, behavior: 'smooth' })
-    expect(box.scrollTop).toBe(box.scrollHeight)
+    expect(scrollTo).toHaveBeenCalledWith({
+      top: box.scrollHeight - box.clientHeight,
+      behavior: 'smooth',
+    })
+    expect(box.scrollTop).toBe(box.scrollHeight - box.clientHeight)
+    expect(screen.queryByRole('button', { name: SCROLL_BUTTON })).toBeNull()
+  })
+
+  it('finishes at the true bottom when a scroll event fires during the smooth jump', () => {
+    const { box, rerenderItems } = renderThread([bubble('u1', 'user', 'Hello'), streaming('Draft')])
+    fireEvent.wheel(box, { deltaY: -20 })
+    box._scrollTop = 50
+    box._scrollHeight = 3000
+    act(() => {
+      rerenderItems([bubble('u1', 'user', 'Hello'), streaming('Draft grew')])
+    })
+    expect(box.scrollTop).toBe(50)
+
+    stallSmoothScroll()
+    fireEvent.click(screen.getByRole('button', { name: /Scroll to bottom/ }))
+    expect(box.scrollTop).toBe(98)
+    expect(screen.queryByRole('button', { name: SCROLL_BUTTON })).toBeNull()
+
+    act(() => {
+      box.dispatchEvent(new Event('scrollend'))
+    })
+    fireEvent.scroll(box)
+
+    expect(atTrueBottom(box)).toBe(true)
+    expect(box.scrollTop).toBe(box.scrollHeight - box.clientHeight)
+    expect(box.contains(document.querySelector('[data-streaming="true"]'))).toBe(true)
+    expect(screen.queryByRole('button', { name: SCROLL_BUTTON })).toBeNull()
+  })
+
+  it('finishes at the true bottom when the smooth jump never emits scrollend', () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    try {
+      const { box } = renderThread([bubble('u1', 'user', 'Hello'), streaming('Draft')])
+      fireEvent.wheel(box, { deltaY: -20 })
+      box._scrollTop = 50
+      box._scrollHeight = 3000
+      stallSmoothScroll()
+      fireEvent.click(screen.getByRole('button', { name: /Scroll to bottom/ }))
+      expect(box.scrollTop).toBe(98)
+
+      act(() => {
+        vi.advanceTimersByTime(1200)
+      })
+
+      expect(atTrueBottom(box)).toBe(true)
+      expect(box.scrollTop).toBe(box.scrollHeight - box.clientHeight)
+      expect(screen.queryByRole('button', { name: SCROLL_BUTTON })).toBeNull()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('keeps the jump when a typing row grows the thread during the animation', () => {
+    const items = [bubble('u1', 'user', 'Hello'), streaming('Draft')]
+    const { box, rerenderItems } = renderThread(items)
+    fireEvent.wheel(box, { deltaY: -20 })
+    box._scrollTop = 40
+    box._scrollHeight = 3000
+
+    stallSmoothScroll()
+    fireEvent.click(screen.getByRole('button', { name: /Scroll to bottom/ }))
+    expect(box.scrollTop).toBe(88)
+
+    box._scrollHeight = 3480
+    act(() => {
+      rerenderItems([...items, { kind: 'typing', key: 'typing-writing', agentId: 'writing' }])
+    })
+    act(() => {
+      box.dispatchEvent(new Event('scrollend'))
+    })
+    fireEvent.scroll(box)
+
+    expect(atTrueBottom(box)).toBe(true)
+    expect(box.scrollTop).toBe(box.scrollHeight - box.clientHeight)
+    expect(box.contains(screen.getByRole('status', { name: /is typing/ }))).toBe(true)
     expect(screen.queryByRole('button', { name: SCROLL_BUTTON })).toBeNull()
   })
 
@@ -330,7 +433,7 @@ describe('Thread stick-to-bottom', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Scroll to bottom' }))
     expect(scrollTo).not.toHaveBeenCalled()
-    expect(box.scrollTop).toBe(box.scrollHeight)
+    expect(box.scrollTop).toBe(box.scrollHeight - box.clientHeight)
     expect(screen.queryByRole('button', { name: SCROLL_BUTTON })).toBeNull()
   })
 
@@ -351,7 +454,7 @@ describe('Thread stick-to-bottom', () => {
         streaming(''),
       ])
     })
-    expect(box.scrollTop).toBe(box.scrollHeight)
+    expect(box.scrollTop).toBe(box.scrollHeight - box.clientHeight)
     expect(screen.queryByRole('button', { name: SCROLL_BUTTON })).toBeNull()
   })
 
@@ -471,8 +574,11 @@ describe('Thread new-messages count', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Scroll to bottom, 2 new messages' }))
 
-    expect(scrollTo).toHaveBeenCalledWith({ top: box.scrollHeight, behavior: 'smooth' })
-    expect(box.scrollTop).toBe(box.scrollHeight)
+    expect(scrollTo).toHaveBeenCalledWith({
+      top: box.scrollHeight - box.clientHeight,
+      behavior: 'smooth',
+    })
+    expect(box.scrollTop).toBe(box.scrollHeight - box.clientHeight)
     expect(screen.queryByRole('button', { name: SCROLL_BUTTON })).toBeNull()
     expect(screen.queryByText(NEW_COUNT)).toBeNull()
   })
@@ -487,7 +593,7 @@ describe('Thread new-messages count', () => {
     scrollTo.mockClear()
     fireEvent.click(screen.getByRole('button', { name: 'Scroll to bottom, New message' }))
     expect(scrollTo).not.toHaveBeenCalled()
-    expect(box.scrollTop).toBe(box.scrollHeight)
+    expect(box.scrollTop).toBe(box.scrollHeight - box.clientHeight)
   })
 
   it('clears the count when the user scrolls back to the bottom', () => {
@@ -518,7 +624,7 @@ describe('Thread new-messages count', () => {
     })
     expect(screen.queryByRole('button', { name: SCROLL_BUTTON })).toBeNull()
     expect(screen.queryByText(NEW_COUNT)).toBeNull()
-    expect(box.scrollTop).toBe(box.scrollHeight)
+    expect(box.scrollTop).toBe(box.scrollHeight - box.clientHeight)
   })
 
   it('never shows a count while following the bottom', () => {
@@ -528,7 +634,64 @@ describe('Thread new-messages count', () => {
     })
     expect(screen.queryByRole('button', { name: SCROLL_BUTTON })).toBeNull()
     expect(screen.queryByText(NEW_COUNT)).toBeNull()
-    expect(box.scrollTop).toBe(box.scrollHeight)
+    expect(box.scrollTop).toBe(box.scrollHeight - box.clientHeight)
+  })
+
+  it('hides a remembered count while a typing row is visible and shows it again after', () => {
+    const { box, rerenderItems, start } = pausedReading()
+    act(() => {
+      rerenderItems([...start, bubble('a1', 'assistant', 'One'), bubble('a2', 'assistant', 'Two')])
+    })
+    expect(screen.getByText('2 new messages')).toBeTruthy()
+
+    act(() => {
+      rerenderItems([
+        ...start,
+        bubble('a1', 'assistant', 'One'),
+        bubble('a2', 'assistant', 'Two'),
+        { kind: 'typing', key: 'typing-research', agentId: 'research' },
+      ])
+    })
+    const button = screen.getByRole('button', { name: 'Scroll to bottom' })
+    expect(box.scrollTop).toBe(100)
+    expect(screen.queryByText(NEW_COUNT)).toBeNull()
+    expect(screen.queryByText('New messages')).toBeNull()
+    expect(button.querySelector('.scroll-to-bottom-count')).toBeNull()
+    expect(button.getAttribute('aria-label')).toBe('Scroll to bottom')
+
+    act(() => {
+      rerenderItems([...start, bubble('a1', 'assistant', 'One'), bubble('a2', 'assistant', 'Two')])
+    })
+    expect(screen.getByRole('button', { name: 'Scroll to bottom, 2 new messages' })).toBeTruthy()
+    expect(screen.getByText('2 new messages')).toBeTruthy()
+    expect(box.scrollTop).toBe(100)
+  })
+
+  it('does not call a visible typing row new messages', () => {
+    const { rerenderItems, start } = pausedReading()
+    act(() => {
+      rerenderItems([...start, { kind: 'typing', key: 'typing-research', agentId: 'research' }])
+    })
+    const button = screen.getByRole('button', { name: 'Scroll to bottom' })
+    expect(screen.queryByText(NEW_COUNT)).toBeNull()
+    expect(screen.queryByText('New messages')).toBeNull()
+    expect(button.getAttribute('aria-label')).toBe('Scroll to bottom')
+    expect(button.querySelector('.scroll-to-bottom-count')).toBeNull()
+  })
+
+  it('does not show the button when a typing row appears while following the bottom', () => {
+    const { box, rerenderItems } = renderThread([bubble('u1', 'user', 'Hello')])
+    box._scrollHeight = 2400
+    act(() => {
+      rerenderItems([
+        bubble('u1', 'user', 'Hello'),
+        { kind: 'typing', key: 'typing-writing', agentId: 'writing' },
+      ])
+    })
+    fireEvent.scroll(box)
+    expect(screen.queryByRole('button', { name: SCROLL_BUTTON })).toBeNull()
+    expect(screen.queryByText(NEW_COUNT)).toBeNull()
+    expect(screen.queryByText('New messages')).toBeNull()
   })
 })
 
@@ -592,7 +755,7 @@ describe('Thread long history', () => {
       expect(rowCount()).toBe(60)
       expect(document.querySelector('[data-message-id="m149"]')).not.toBeNull()
       expect(document.querySelector('[data-message-id="m0"]')).toBeNull()
-      expect(box.scrollTop).toBe(box.scrollHeight)
+      expect(box.scrollTop).toBe(box.scrollHeight - box.clientHeight)
 
       await allRows(150)
       const ids = Array.from(document.querySelectorAll('[data-message-id]')).map(
@@ -600,7 +763,7 @@ describe('Thread long history', () => {
       )
       expect(ids[0]).toBe('m0')
       expect(ids.at(-1)).toBe('m149')
-      expect(box.scrollTop).toBe(box.scrollHeight)
+      expect(box.scrollTop).toBe(box.scrollHeight - box.clientHeight)
     },
   )
 

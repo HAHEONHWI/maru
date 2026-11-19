@@ -4,7 +4,7 @@ import { safeMessage } from "./classify.js";
 import { errorSignal } from "./reduce.js";
 import { liveReduce, type ModelEvent, type Wire } from "./reduce.js";
 import { readSse } from "./sse.js";
-import { buildRequest, WIRE_PATH } from "./request.js";
+import { buildRequest, WIRE_PATH, type BuiltRequest } from "./request.js";
 import {
   Cancelled,
   ProviderError,
@@ -46,7 +46,16 @@ export async function* streamWire(
   account: ProviderAccount,
   fetchImpl: FetchLike = fetch,
 ): AsyncGenerator<ModelEvent> {
-  const built = buildRequest(wire, request);
+  yield* streamBuilt(wire, request, account, buildRequest(wire, request), fetchImpl);
+}
+
+export async function* streamBuilt(
+  wire: "messages" | "responses",
+  request: Parameters<Provider["stream"]>[0],
+  account: ProviderAccount,
+  built: BuiltRequest,
+  fetchImpl: FetchLike = fetch,
+): AsyncGenerator<ModelEvent> {
   let response: Response;
   try {
     response = await fetchImpl(joinUrl(account.baseUrl, built.path), {

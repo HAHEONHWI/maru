@@ -29,7 +29,7 @@ describe.skipIf(!enabled)("provider contract", () => {
   it.skipIf(anthropicKey === undefined)("anthropic lists models and streams a short reply", async () => {
     const key = anthropicKey ?? "";
     const loaded = account("anthropic", key);
-    const models = await messagesProvider.models(loaded);
+    const models = (await messagesProvider.models(loaded)).models;
     expect(models.length).toBeGreaterThan(0);
     const model = process.env.MARU_WIRE_MODEL_ANTHROPIC ?? models[0]?.id ?? "claude-haiku-4-5";
     const events = [];
@@ -47,7 +47,7 @@ describe.skipIf(!enabled)("provider contract", () => {
   it.skipIf(openaiKey === undefined)("openai lists models and streams a short reply", async () => {
     const key = openaiKey ?? "";
     const loaded = account("openai", key);
-    const models = await responsesProvider.models(loaded);
+    const models = (await responsesProvider.models(loaded)).models;
     expect(models.length).toBeGreaterThan(0);
     const model = process.env.MARU_WIRE_MODEL_OPENAI ?? "gpt-5-mini";
     const events = [];

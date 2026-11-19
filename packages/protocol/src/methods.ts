@@ -174,6 +174,16 @@ export const METHODS = {
         { baseUrl: url },
       ),
       subscription: object({ id, label, engine: oneOf(AGENT_ENGINES) }),
+      chatgpt: object({
+        id,
+        label,
+        clientId: string({ min: 1, max: 256 }),
+        accessToken: string({ min: 1, max: 16_384 }),
+        refreshToken: string({ min: 1, max: 16_384 }),
+        expiresAt: timestamp,
+        scopes: array(string({ min: 1, max: 200 }), { max: 32 }),
+        idToken: string({ min: 1, max: 16_384 }),
+      }),
     }),
     result: account,
   },
@@ -196,6 +206,10 @@ export const METHODS = {
   "model.refresh": {
     params: object({ key }, { account: id }),
     result: empty,
+  },
+  "skill.list": {
+    params: empty,
+    result: object({ skills: array(object({ name: slug, description: text })) }),
   },
 
   "settings.get": {

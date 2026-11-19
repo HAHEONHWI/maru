@@ -118,6 +118,15 @@ export const sampleAccounts: readonly Account[] = [
     skipUntil: null,
     error: "sign-in expired",
   },
+  {
+    kind: "chatgpt",
+    id: "acct-chatgpt",
+    label: "Test plan",
+    status: "ok",
+    skipUntil: null,
+    error: null,
+    clientId: "oaiapp_example",
+  },
 ];
 
 const modelListBase = {
@@ -315,6 +324,17 @@ export const METHOD_SAMPLES: MethodSamples = {
         baseUrl: "https://llm.example.com/v1",
       },
       { kind: "subscription", id: "acct-sub", label: "Test subscription", engine: "codex" },
+      {
+        kind: "chatgpt",
+        id: "acct-chatgpt",
+        label: "Test plan",
+        clientId: "oaiapp_example",
+        accessToken: "test-access-token",
+        refreshToken: "test-refresh-token",
+        expiresAt: at,
+        scopes: ["openid", "chatgpt.tokens.use.direct"],
+        idToken: "test-id-token",
+      },
     ],
     result: sampleAccounts,
   },
@@ -325,6 +345,10 @@ export const METHOD_SAMPLES: MethodSamples = {
   },
   "model.list": { params: [{}, { account: "acct-key" }], result: [{ accounts: sampleModelLists }] },
   "model.refresh": { params: [{ key: "k-14" }, { key: "k-15", account: "acct-key" }], result: [{}] },
+  "skill.list": {
+    params: [{}],
+    result: [{ skills: [{ name: "maru", description: "Commands a bot can run." }] }],
+  },
   "settings.get": { params: [{}], result: [sampleSettings] },
   "settings.update": {
     params: [{ key: "k-16", effort: "high" }, { key: "k-17", permission: "full", confirm: "full-access", folder: null }],

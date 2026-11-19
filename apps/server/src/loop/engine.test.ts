@@ -533,6 +533,7 @@ function makeHost(db: DatabaseSync, fake: Provider | null, fetchImpl?: FetchLike
     secrets: memorySecrets({ "acct-1": "test-key" }),
     fetch: fetchImpl ?? (() => Promise.reject(new Error("fetch was not used"))),
     now: () => new Date(NOW),
+    wait: () => Promise.resolve(),
     ...(fake === null
       ? {}
       : {
@@ -587,7 +588,7 @@ interface Scripted {
 function providerOf(script: Scripted): Provider {
   return {
     wire: script.wire,
-    models: () => Promise.resolve([]),
+    models: () => Promise.resolve({ models: [], builtIn: false }),
     stream: (request) => script.stream(request),
     classify: (error) => {
       if (isPlainObject(error) && (error.stop === "end" || error.stop === "tool_use" || error.stop === "max_tokens")) {
@@ -630,7 +631,7 @@ function done(stop: Stop, output: readonly unknown[] = []): ModelEvent {
 }
 
 function failure(kind: FailureClass["failure"], message: string): FailureClass {
-  const action = kind === "context_too_long" ? "compact" : kind === "refusal" ? "stop" : "retry";
+  const action = kind === "context_too_long" ? "compact" : "stop";
   return { failure: kind, action, retryAfterSeconds: null, message };
 }
 

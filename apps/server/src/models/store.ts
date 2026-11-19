@@ -1,7 +1,7 @@
 import type { DatabaseSync } from "node:sqlite";
 import { modelList, parse, timestamp, type ModelInfo, type ModelList } from "@chaeyn/maru-protocol";
 import { appendEvent, withTransaction } from "../db/database.js";
-import { json, text, textOrNull, type Row } from "../db/rows.js";
+import { int, json, text, textOrNull, type Row } from "../db/rows.js";
 import type { ModelListState } from "../db/schema.js";
 import { MethodError } from "../protocol/errors.js";
 import { wireForProvider } from "../providers/index.js";
@@ -50,12 +50,14 @@ export type ListHeader = {
   readonly provider: string;
   readonly state: ModelListState;
   readonly error: string | null;
+  readonly builtIn: boolean;
 };
 
 type ModelWrite = {
   readonly state: ModelListState;
   readonly error: string | null;
   readonly models: readonly StoredModel[] | "keep";
+  readonly builtIn?: boolean;
 };
 
 /** Every account, or one. A missing id is `not_found`, not an empty list. */
@@ -89,11 +91,15 @@ export function commitModelList(db: DatabaseSync, id: string, write: ModelWrite,
     if (header === undefined) return false;
     const current = readModels(db, id);
     const nextModels = write.models === "keep" ? current : write.models;
-    if (header.state === write.state && header.error === write.error && sameModels(current, nextModels)) return false;
+    const builtIn = write.builtIn ?? header.builtIn;
+    if (header.state === write.state && header.error === write.error && builtIn === header.builtIn && sameModels(current, nextModels)) {
+      return false;
+    }
     if (write.models !== "keep") replaceModels(db, id, nextModels);
-    db.prepare("UPDATE accounts SET model_list_state = ?, model_list_error = ? WHERE id = ?").run(
+    db.prepare("UPDATE accounts SET model_list_state = ?, model_list_error = ?, model_list_builtin = ? WHERE id = ?").run(
       write.state,
       write.error,
+      builtIn ? 1 : 0,
       id,
     );
     appendEvent(db, { type: "model", ref: id, createdAt: now });
@@ -102,13 +108,14 @@ export function commitModelList(db: DatabaseSync, id: string, write: ModelWrite,
 }
 
 export function readHeader(db: DatabaseSync, id: string): ListHeader | undefined {
-  const row = db.prepare("SELECT id, provider, model_list_state, model_list_error FROM accounts WHERE id = ?").get(id);
+  const row = db.prepare("SELECT id, provider, model_list_state, model_list_error, model_list_builtin FROM accounts WHERE id = ?").get(id);
   if (row === undefined) return undefined;
   return {
     id: text(row, "id"),
     provider: text(row, "provider"),
     state: modelState(text(row, "model_list_state"), id),
     error: textOrNull(row, "model_list_error"),
+    builtIn: int(row, "model_list_builtin") === 1,
   };
 }
 
@@ -150,7 +157,8 @@ export function normalizeModels(models: readonly ModelInfo[], fetchedAt: string)
 
 function present(db: DatabaseSync, header: ListHeader, models: readonly StoredModel[], now: Date): ModelList {
   const fetchedAt = latestOf(models);
-  const builtIn = wireForProvider(header.provider) === undefined && shippedModels(header.provider) !== null && models.length > 0;
+  const builtIn =
+    header.builtIn || (wireForProvider(header.provider) === undefined && shippedModels(header.provider) !== null && models.length > 0);
   const info = models.map((model) => decorateModel(model));
   const base = { account: header.id, models: info, builtIn, fetchedAt };
   let value: ModelList;

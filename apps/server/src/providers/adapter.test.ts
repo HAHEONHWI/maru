@@ -6,7 +6,8 @@ import { reduceWire, type FailureCase, type Wire } from "./reduce.js";
 import { buildRequest } from "./request.js";
 import { messagesProvider } from "./messages.js";
 import { responsesProvider } from "./responses.js";
-import { classifyMessages, classifyResponses } from "./classify.js";
+import { classifyMessages, classifyResponses, safeMessage } from "./classify.js";
+import { buildPlanRequest } from "./responses.js";
 import { Cancelled, ProviderError, type FetchLike, type ModelEvent, type ModelRequest, type Provider, type ProviderAccount } from "./types.js";
 
 const CANARY = "sk-test-canary-7f3a9c2e1b84d0aa91";
@@ -148,6 +149,62 @@ describe("classify from recorded errors", () => {
     const tool = reduceWire("messages", parseSse(read("messages/anthropic-tool-turn.sse"))).events.at(-1);
     expect(() => classifyMessages(tool)).toThrow(/does not apply/);
   });
+
+  const sharing = [
+    ["subscription_sharing_usage_limit_exceeded", 429, "quota", "skip", "ten-minutes"],
+    ["subscription_sharing_workplace_individual_usage_limit_exceeded", 429, "quota", "skip", "ten-minutes"],
+    ["subscription_sharing_user_not_eligible", 403, "quota", "skip", "until-fixed"],
+    ["subscription_sharing_invalid_user", 401, "auth", "skip", "until-fixed"],
+    ["chatpass_v2_scope_not_authorized", 403, "auth", "skip", "until-fixed"],
+    ["chatpass_v2_invalid_authorization_context", 403, "auth", "skip", "until-fixed"],
+    ["subscription_sharing_unsupported_capability", 400, "invalid_request", "skip", "none"],
+    ["subscription_sharing_route_not_supported", 403, "invalid_request", "skip", "none"],
+    ["subscription_sharing_usage_unavailable", 503, "overload", "retry", undefined],
+    ["subscription_sharing_user_unavailable", 503, "overload", "retry", undefined],
+  ] as const;
+
+  it.each(sharing)("%s is %s/%s", (code, status, failure, action, skip) => {
+    const classified = classifyResponses({
+      status,
+      headers: { "retry-after": "30" },
+      body: { error: { code, message: "limit reached", param: "temperature" } },
+    });
+    expect(classified.failure).toBe(failure);
+    expect(classified.action).toBe(action);
+    expect(classified.retryAfterSeconds).toBeNull();
+    expect(classified.skip).toBe(skip);
+    if (code === "subscription_sharing_unsupported_capability" || code === "subscription_sharing_route_not_supported") {
+      expect(classified.message).toContain("temperature");
+    }
+  });
+
+  it("classifies a sharing code on a failed response and on a provider error", () => {
+    const failed = classifyResponses({
+      type: "response.failed",
+      response: { error: { code: "subscription_sharing_usage_limit_exceeded", message: "limit" } },
+    });
+    expect(failed).toMatchObject({ failure: "quota", action: "skip", skip: "ten-minutes", retryAfterSeconds: null });
+    const providerError = new ProviderError("responses", "limit", 429, { "retry-after": "30" }, {
+      error: { code: "subscription_sharing_usage_limit_exceeded", message: "limit" },
+    });
+    expect(classifyResponses(providerError)).toMatchObject({ failure: "quota", action: "skip", retryAfterSeconds: null });
+    expect(classifyResponses({ error: { code: "subscription_sharing_user_unavailable" } })).toMatchObject({
+      failure: "overload",
+      action: "retry",
+    });
+    expect(classifyResponses({ status: 401, body: { error: { message: "no" } } }).failure).toBe("auth");
+    expect(classifyResponses({ status: 403, body: { error: { message: "no" } } }).failure).toBe("auth");
+    expect(classifyResponses({ status: 503, body: { error: { message: "down" } } }).failure).toBe("overload");
+  });
+
+  it("redacts a jwt and a refresh token field", () => {
+    const jwt = "aaaaaaaaaa.bbbbbbbbbb.cccccccccc";
+    expect(safeMessage(`token ${jwt}`)).not.toContain(jwt);
+    expect(safeMessage("keep 1.2.3")).toContain("1.2.3");
+    const refresh = "test-refresh-token-canary-bbbbbbbbbbbbbbbb";
+    expect(safeMessage(`{"refresh_token":"${refresh}"}`)).not.toContain(refresh);
+    expect(safeMessage(`{"refresh_token":"${refresh}"}`)).toContain("[redacted]");
+  });
 });
 
 describe("request bodies", () => {
@@ -231,6 +288,52 @@ describe("request bodies", () => {
     expect(sent.find((tool) => tool.name === "get_time")).not.toHaveProperty("strict");
   });
 
+  it("omits the plan preview fields and still sends max_output_tokens for an API key", async () => {
+    const omitted = [
+      "background",
+      "conversation",
+      "max_output_tokens",
+      "max_tool_calls",
+      "metadata",
+      "moderation",
+      "multi_agent",
+      "prompt",
+      "prompt_cache_retention",
+      "safety_identifier",
+      "temperature",
+      "top_logprobs",
+      "top_p",
+      "truncation",
+      "user",
+      "previous_response_id",
+    ];
+    const planRequest: ModelRequest = { ...request, system: "be brief" };
+    const built = buildPlanRequest(planRequest);
+    for (const field of omitted) expect(built.body).not.toHaveProperty(field);
+    expect(built.body).toMatchObject({
+      model: "test-model",
+      store: false,
+      stream: true,
+      instructions: "be brief",
+      include: ["reasoning.encrypted_content"],
+    });
+    expect(JSON.stringify(built.body.input)).not.toContain('"role":"system"');
+    expect(JSON.stringify(built.body.tools)).toContain("get_weather");
+    expect(buildRequest("responses", planRequest).body).toHaveProperty("max_output_tokens");
+    let seen = "";
+    await collect(
+      responsesProvider.stream(planRequest, { ...accountFor("responses"), plan: true }, {
+        fetch: asFetch((_url, init) => {
+          seen = bodyText(init?.body);
+          return sseResponse('data: {"type":"ping"}\n\n');
+        }),
+      }),
+    );
+    const sentBody = JSON.parse(seen) as Record<string, unknown>;
+    for (const field of omitted) expect(sentBody).not.toHaveProperty(field);
+    expect(sentBody.store).toBe(false);
+  });
+
   it("sends that body and refuses tool arguments that are not JSON", async () => {
     let seen: { url: string; authorization: string | null; apiKey: string | null; body: string } | undefined;
     const fetchImpl = asFetch((url, init) => {
@@ -311,7 +414,7 @@ describe("model lists", () => {
         "content-type": "application/json",
       });
     });
-    const models = await messagesProvider.models(accountFor("messages"), { fetch: fetchImpl });
+    const models = (await messagesProvider.models(accountFor("messages"), { fetch: fetchImpl })).models;
     expect(models).toEqual([
       { id: "claude-synthetic", label: "Claude Synthetic", efforts: [], contextWindow: null, images: true },
       { id: "claude-synthetic-2", label: null, efforts: [], contextWindow: null, images: true },
@@ -328,7 +431,35 @@ describe("model lists", () => {
       });
     });
     const listed = await responsesProvider.models(accountFor("responses"), { fetch: openai });
-    expect(listed.map((model) => model.id)).toEqual(["gpt-synthetic"]);
+    expect(listed.builtIn).toBe(false);
+    expect(listed.models.map((model) => model.id)).toEqual(["gpt-synthetic"]);
     expect(openaiUrls).toEqual(["https://api.openai.com/v1/models"]);
+  });
+
+  it("keeps plan models with visibility list and falls back to the built-in ids", async () => {
+    const plan = { ...accountFor("responses"), plan: true as const };
+    const live = await responsesProvider.models(plan, {
+      fetch: asFetch(() =>
+        sseResponse(
+          JSON.stringify({
+            models: [
+              { slug: "gpt-6.2-sol", display_name: "GPT 6.2", visibility: "list" },
+              { slug: "gpt-hidden", display_name: "Hidden", visibility: "hidden" },
+            ],
+          }),
+          200,
+          { "content-type": "application/json" },
+        ),
+      ),
+    });
+    expect(live.builtIn).toBe(false);
+    expect(live.models.map((model) => model.id)).toEqual(["gpt-6.2-sol"]);
+    const failed = await responsesProvider.models(plan, {
+      fetch: asFetch(() => {
+        throw new Error("down");
+      }),
+    });
+    expect(failed.builtIn).toBe(true);
+    expect(failed.models.map((model) => model.id)).toEqual(["gpt-6.2-sol", "gpt-6.1-sol"]);
   });
 });

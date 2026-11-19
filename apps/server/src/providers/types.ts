@@ -15,6 +15,12 @@ export type ProviderAccount = {
   readonly wire: "messages" | "responses";
   readonly baseUrl: string;
   readonly apiKey: string;
+  readonly plan?: true;
+};
+
+export type ModelCatalog = {
+  readonly models: readonly ModelInfo[];
+  readonly builtIn: boolean;
 };
 
 export type ModelTool = {
@@ -24,7 +30,13 @@ export type ModelTool = {
 };
 
 export type ModelContent =
-  | { readonly role: "user"; readonly text: string }
+  | {
+      readonly role: "user";
+      readonly text: string;
+      /** Present only when this turn carries image bytes. Base64, no `data:` prefix. */
+      readonly images?: readonly { readonly mediaType: string; readonly data: string }[];
+      readonly files?: readonly { readonly name: string; readonly type: string; readonly size: number; readonly path: string }[];
+    }
   | {
       readonly role: "assistant";
       readonly text: string;
@@ -85,6 +97,7 @@ export type FailureClass = {
   readonly retryAfterSeconds: number | null;
   /** Safe to show and to store. A key has been removed. */
   readonly message: string;
+  readonly skip?: "ten-minutes" | "until-fixed" | "none";
 };
 
 /**
@@ -140,7 +153,7 @@ export class ProviderError extends Error {
  */
 export interface Provider {
   readonly wire: "messages" | "responses";
-  models(account: ProviderAccount, options?: ProviderCallOptions): Promise<readonly ModelInfo[]>;
+  models(account: ProviderAccount, options?: ProviderCallOptions): Promise<ModelCatalog>;
   stream(request: ModelRequest, account: ProviderAccount, options?: ProviderCallOptions): AsyncIterable<ModelEvent>;
   classify(error: unknown): FailureClass;
 }

@@ -32,8 +32,21 @@ export function createFakeTmux(windows: string[] = []) {
     state.calls.push([...args])
     const ok = (stdout = '') => ({ ok: true as const, stdout })
     switch (args[0]) {
-      case 'list-windows':
-        return ok([...state.windows].map((w) => `${w}\n`).join(''))
+      case 'list-windows': {
+        const formatAt = args.indexOf('-F')
+        const targetAt = args.indexOf('-t')
+        const format = formatAt === -1 ? '' : (args[formatAt + 1] ?? '')
+        const target = targetAt === -1 ? '' : (args[targetAt + 1] ?? '')
+        const sessionFilter = target.startsWith('=') ? (target.slice(1).split(':')[0] ?? '') : ''
+        const rows = [...state.windows].flatMap((w) => {
+          const tab = w.indexOf('\t')
+          const session = tab === -1 ? '' : w.slice(0, tab)
+          const name = tab === -1 ? w : w.slice(tab + 1)
+          if (sessionFilter !== '' && session !== sessionFilter) return []
+          return [format.includes('@maru-id') ? `\t${name}\t` : w]
+        })
+        return ok(rows.map((row) => `${row}\n`).join(''))
+      }
       case 'link-window':
         return state.windows.has(keyOf(args[args.indexOf('-s') + 1])) ? ok() : { ok: false }
       case 'kill-window':

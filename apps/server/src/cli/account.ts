@@ -1,7 +1,13 @@
+import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
+import { createInterface } from "node:readline";
+import { join } from "node:path";
 import type { Account } from "@chaeyn/maru-protocol";
 import { HTTP_PROVIDERS } from "@chaeyn/maru-protocol";
+import { ChatGptSignInError, CHATGPT_ISSUER, signInWithChatGpt } from "../accounts/chatgpt.js";
 import { UsageError } from "../daemon/errors.js";
+import { readOrCreateHostId, SIGNIN_HOST_ID_FILENAME } from "../daemon/host-id.js";
+import { resolveDataDir } from "../daemon/paths.js";
 import { passphraseFromText, promptPassphrase, readStdin } from "../secrets/passphrase.js";
 import { callMethod } from "./client.js";
 import type { CliResult, RunOptions } from "./run.js";
@@ -16,13 +22,15 @@ export type AccountArgs =
       readonly provider: (typeof HTTP_PROVIDERS)[number];
       readonly label: string;
       readonly baseUrl?: string;
-    };
+    }
+  | { readonly action: "signin"; readonly id: string; readonly label: string };
 
 export const ACCOUNT_USAGE = `  account ls                           list accounts
   account add <id> --provider <name> --label <label> [--base-url <url>]
                                        read an API key and store it
   account rm <id>                      remove an account and its key
   account test <id>                    check that the key is accepted
+  account signin <id> --label <label>  sign in with ChatGPT
 `;
 
 const TEST_TIMEOUT_MS = 30_000;
@@ -36,7 +44,8 @@ export function parseAccountArgs(argv: readonly string[]): AccountArgs {
   if (action === "rm") return { action, id: oneId(rest, "usage: maru account rm <id>") };
   if (action === "test") return { action, id: oneId(rest, "usage: maru account test <id>") };
   if (action === "add") return parseAdd(rest);
-  throw new UsageError("usage: maru account ls | add | rm | test");
+  if (action === "signin") return parseSignin(rest);
+  throw new UsageError("usage: maru account ls | add | rm | test | signin");
 }
 
 export async function runAccount(args: AccountArgs, socketPath: string, options: RunOptions): Promise<CliResult> {
@@ -55,8 +64,10 @@ export async function runAccount(args: AccountArgs, socketPath: string, options:
         apiKey,
         ...(args.baseUrl === undefined ? {} : { baseUrl: args.baseUrl }),
       }, undefined, options.env);
-      return { exitCode: 0, stdout: `added ${added.id} (${added.kind === "api-key" ? added.provider : added.engine})\n`, stderr: "" };
+      return { exitCode: 0, stdout: `added ${added.id} (${addedDetail(added)})\n`, stderr: "" };
     }
+    case "signin":
+      return signIn(args, socketPath, options);
     case "rm":
       await callMethod(socketPath, "account.remove", { id: args.id, key: randomUUID() }, undefined, options.env);
       return { exitCode: 0, stdout: `removed ${args.id}\n`, stderr: "" };
@@ -143,13 +154,131 @@ async function readApiKey(options: RunOptions): Promise<string> {
   return text;
 }
 
+function parseSignin(argv: readonly string[]): AccountArgs {
+  let id: string | undefined;
+  let label: string | undefined;
+  for (let index = 0; index < argv.length; index += 1) {
+    const token = argv[index];
+    if (token === undefined) break;
+    if (token === "--label" || token.startsWith("--label=")) {
+      const read = readOption(argv, index, "--label");
+      label = read.value;
+      index = read.index;
+      continue;
+    }
+    if (token.startsWith("-")) throw new UsageError(`unknown option ${token}`);
+    if (id !== undefined) throw new UsageError("usage: maru account signin <id> --label <label>");
+    id = token;
+  }
+  if (id === undefined || label === undefined) {
+    throw new UsageError("usage: maru account signin <id> --label <label>");
+  }
+  return { action: "signin", id, label };
+}
+
+async function signIn(
+  args: Extract<AccountArgs, { action: "signin" }>,
+  socketPath: string,
+  options: RunOptions,
+): Promise<CliResult> {
+  const dataDir = resolveDataDir(options.env ?? process.env, options.home);
+  const hostId = await readOrCreateHostId(join(dataDir, SIGNIN_HOST_ID_FILENAME));
+  const { accounts } = await callMethod(socketPath, "account.list", {}, undefined, options.env);
+  const existing = accounts.find((account) => account.id === args.id);
+  const clientId = existing?.kind === "chatgpt" ? existing.clientId : undefined;
+  const pasteAbort = new AbortController();
+  let pasted = "";
+  try {
+    const credential = await signInWithChatGpt({
+      fetch: options.fetch ?? fetch,
+      issuer: CHATGPT_ISSUER,
+      hostId,
+      ...(clientId === undefined ? {} : { clientId }),
+      open: async (authorizeUrl) => {
+        const opener = options.open ?? ((url: string) => openBrowser(url, options.platform ?? process.platform));
+        const opened = await opener(authorizeUrl);
+        if (!opened) pasted = `${authorizeUrl}\n`;
+        return opened;
+      },
+      readPaste: options.readPaste ?? (() => readRedirectLine(options, pasteAbort.signal)),
+      now: new Date(),
+      ...(options.signal === undefined ? {} : { signal: options.signal }),
+    });
+    await callMethod(socketPath, "account.add", {
+      kind: "chatgpt",
+      id: args.id,
+      label: args.label,
+      clientId: credential.clientId,
+      accessToken: credential.accessToken,
+      refreshToken: credential.refreshToken,
+      expiresAt: credential.expiresAt,
+      scopes: [...credential.scopes],
+      idToken: credential.idToken,
+    }, undefined, options.env);
+    return { exitCode: 0, stdout: `signed in ${args.id}\n`, stderr: pasted };
+  } catch (error) {
+    if (error instanceof ChatGptSignInError && error.code === "scope") {
+      return { exitCode: 1, stdout: "", stderr: "maru: the plan was not shared\n" };
+    }
+    throw error;
+  } finally {
+    pasteAbort.abort();
+  }
+}
+
+function openBrowser(url: string, platform: NodeJS.Platform): Promise<boolean> {
+  const command = platform === "darwin" ? "open" : platform === "linux" ? "xdg-open" : undefined;
+  if (command === undefined) return Promise.resolve(false);
+  return new Promise((resolve) => {
+    const child = spawn(command, [url], { detached: true, stdio: "ignore" });
+    child.once("error", () => {
+      resolve(false);
+    });
+    child.once("spawn", () => {
+      child.unref();
+      resolve(true);
+    });
+  });
+}
+
+async function readRedirectLine(options: RunOptions, signal: AbortSignal): Promise<string> {
+  if (options.stdinText !== undefined) return options.stdinText.split(/\r?\n/, 1)[0] ?? "";
+  const lines = createInterface({ input: process.stdin, terminal: false });
+  const onAbort = (): void => {
+    lines.close();
+  };
+  if (signal.aborted) lines.close();
+  else signal.addEventListener("abort", onAbort, { once: true });
+  try {
+    for await (const line of lines) return line.trim();
+    return "";
+  } finally {
+    signal.removeEventListener("abort", onAbort);
+    lines.close();
+  }
+}
+
+function addedDetail(account: Account): string {
+  if (account.kind === "api-key") return account.provider;
+  if (account.kind === "subscription") return account.engine;
+  return account.clientId;
+}
+
 function formatAccounts(accounts: readonly Account[]): string {
   if (accounts.length === 0) return "no accounts\n";
   return accounts
     .map((account) => {
-      const kind = account.kind === "api-key" ? `${account.provider}${account.baseUrl === null ? "" : `  ${account.baseUrl}`}` : account.engine;
+      const kind = describeAccount(account);
       const problem = account.error === null ? "" : `  ${account.error}`;
       return `${account.id}  ${account.kind}  ${kind}  ${account.label}  ${account.status}${problem}\n`;
     })
     .join("");
+}
+
+function describeAccount(account: Account): string {
+  if (account.kind === "api-key") {
+    return `${account.provider}${account.baseUrl === null ? "" : `  ${account.baseUrl}`}`;
+  }
+  if (account.kind === "subscription") return account.engine;
+  return account.clientId;
 }

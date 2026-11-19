@@ -1,12 +1,13 @@
 import { randomUUID } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
-import type { Attempt, Params, Result } from "@chaeyn/maru-protocol";
-import { chainEntry, id, parse } from "@chaeyn/maru-protocol";
+import type { Attempt, ChainEntry, Message, Params, Result } from "@chaeyn/maru-protocol";
+import { id, parse } from "@chaeyn/maru-protocol";
 import { providerAccountFor } from "../accounts/accounts.js";
 import { denyAllPending } from "../approvals/store.js";
 import { beginTurnToken, endTurnToken } from "../approvals/token.js";
 import { approveToolCall } from "../approvals/tool.js";
 import { readBot } from "../bots/bots.js";
+import { readTurnSources } from "../bots/files.js";
 import {
   clipText,
   insertMessage,
@@ -16,6 +17,8 @@ import {
 } from "../conversations/messages.js";
 import { appendEvent, newestSeq, withTransaction } from "../db/database.js";
 import { int, text, textOrNull, type Row } from "../db/rows.js";
+import { attachMedia } from "../media/attach.js";
+import { bindAttachments } from "../media/store.js";
 import type { TurnTrigger } from "../db/schema.js";
 import { MethodError } from "../protocol/errors.js";
 import type { Hub } from "../protocol/hub.js";
@@ -33,7 +36,20 @@ import {
 import type { SecretStore } from "../secrets/store.js";
 import { MODEL_TOOLS } from "../tools/catalog.js";
 import { redactStoredText } from "../tools/redact.js";
-import { contextFor } from "./context.js";
+import { compactTurn, type CompactRequest } from "./compact.js";
+import { composeSystem, contextFor } from "./context.js";
+import {
+  chainFor,
+  delay,
+  entrySkipReason,
+  errorRowText,
+  nextStreamEvent,
+  persistSkip,
+  STREAM_IDLE_MS,
+  switchRowText,
+  walkChain,
+  type CallResult,
+} from "./fallback.js";
 
 export { MODEL_TOOLS };
 
@@ -111,15 +127,18 @@ export interface LoopHost {
   readonly secrets: SecretStore;
   readonly fetch: FetchLike;
   readonly now: () => Date;
+  /** When set, the request carries the bot folder's instructions. Tests omit it. */
+  readonly dataDir?: string;
   /** Defaults to {@link providerAccountFor}. */
   readonly loadProvider?: ProviderSource;
   /** Defaults to {@link MODEL_TOOLS}. The last step of a turn sends none. */
   readonly tools?: readonly ModelTool[];
-}
-
-interface ChainChoice {
-  readonly account: string;
-  readonly model: string;
+  /** Defaults to {@link delay}. */
+  readonly wait?: (ms: number, signal: AbortSignal) => Promise<void>;
+  /** Defaults to {@link STREAM_IDLE_MS}. */
+  readonly streamIdleMs?: number;
+  /** Defaults to {@link compactTurn}. */
+  readonly compact?: (request: CompactRequest) => Promise<boolean>;
 }
 
 interface ActiveTurn {
@@ -129,7 +148,7 @@ interface ActiveTurn {
   readonly trigger: TurnTrigger;
   readonly routineId: string | null;
   readonly prompt: string | null;
-  readonly entry: ChainChoice | null;
+  readonly entry: ChainEntry | null;
   readonly accountLabel: string | null;
 }
 
@@ -139,6 +158,8 @@ interface Collected {
   calls: ToolCall[];
   done: Extract<ModelEvent, { type: "done" }> | null;
 }
+
+type CollectResult = { readonly kind: "ok"; readonly collected: Collected } | { readonly kind: "idle"; readonly failure: FailureClass };
 
 /** The turn finished by another path. Do not overwrite its status. */
 class TurnEnded extends Error {
@@ -150,6 +171,8 @@ class TurnEnded extends Error {
 
 const controllers = new WeakMap<DatabaseSync, Map<string, AbortController>>();
 const stopKeys = new WeakMap<DatabaseSync, Set<string>>();
+const retryKeys = new WeakMap<DatabaseSync, Map<string, string>>();
+const KEY_LIMIT = 256;
 
 /**
  * Store the user message and its turn, then return. The model is called
@@ -178,7 +201,7 @@ export function sendConversation(host: LoopHost, params: Params<"conversation.se
       authorBotId: null,
       turnId,
       text: params.text,
-      data: { attachments: params.attachments ?? [] },
+      data: { attachments: bindAttachments(host.db, params.conversation, params.attachments ?? []) },
       createdAt: nowIso(host),
       unread: false,
     });
@@ -255,6 +278,44 @@ export function stopConversation(host: LoopHost, params: Params<"conversation.st
   return {};
 }
 
+export function retryConversation(host: LoopHost, params: Params<"conversation.retry">): Result<"conversation.retry"> {
+  const remembered = retryKeys.get(host.db)?.get(params.key);
+  if (remembered !== undefined) return { turn: remembered };
+  const created = withTransaction(host.db, () => {
+    requireConversation(host.db, params.conversation);
+    const row = host.db
+      .prepare(
+        `SELECT id, status, prompt, routine_id FROM turns
+         WHERE conversation_id = ? ORDER BY rowid DESC LIMIT 1`,
+      )
+      .get(params.conversation);
+    if (row === undefined || text(row, "id") !== params.turn) {
+      throw new MethodError("conflict", "retry is offered on the newest turn only");
+    }
+    const status = text(row, "status");
+    if (status !== "error" && status !== "interrupted") {
+      throw new MethodError("conflict", "retry is offered on an error or interrupted turn");
+    }
+    const turnId = randomUUID();
+    const queued = hasActiveWorkTurn(host.db, params.conversation);
+    insertTurn(
+      host,
+      turnId,
+      params.conversation,
+      "retry",
+      queued,
+      textOrNull(row, "routine_id"),
+      textOrNull(row, "prompt"),
+    );
+    appendEvent(host.db, { type: "turn", ref: turnId, createdAt: nowIso(host) });
+    return { turnId, launch: !queued };
+  });
+  rememberRetry(host.db, params.key, created.turnId);
+  host.hub.flush();
+  if (created.launch) launch(host, created.turnId);
+  return { turn: created.turnId };
+}
+
 /**
  * A turn left `running` when the process stopped. Called once at startup,
  * before the daemon accepts clients. Writes the interrupted row, including Retry.
@@ -282,66 +343,130 @@ function launch(host: LoopHost, turnId: string): void {
 }
 
 async function runTurn(host: LoopHost, turnId: string, signal: AbortSignal): Promise<void> {
-  let provider: Provider | undefined;
   try {
     if (isAborted(signal)) throw new Cancelled();
     const active = loadActive(host, turnId);
     if (active === null) return;
     beginTurnToken({ turnId: active.id, botId: active.botId, conversationId: active.conversationId });
     if (active.trigger === "routine" && (active.prompt === null || active.prompt.length === 0)) {
-      endTurn(host, turnId, { state: "error", message: "this routine has no prompt", entry: active.entry, label: active.accountLabel });
+      endTurn(host, turnId, { state: "error", message: "this routine has no prompt", entry: null, label: null });
       return;
     }
-    if (active.entry === null) {
+    const entries = chainFor(host.db, active.conversationId);
+    if (entries.length === 0) {
       endTurn(host, turnId, { state: "error", message: "this bot has no model", entry: null, label: null });
       return;
     }
-    const loaded = await (host.loadProvider ?? providerAccountFor)(host.db, host.secrets, active.entry.account);
-    provider = loaded.provider;
-    if (isAborted(signal)) throw new Cancelled();
-    for (let step = 0; step < STEP_LIMIT; step += 1) {
-      if (isAborted(signal)) throw new Cancelled();
-      if (!stillRunning(host.db, turnId)) return;
-      const last = step === STEP_LIMIT - 1;
-      const collected = await collect(host, active, loaded.provider, loaded.account, signal, last);
-      if (isAborted(signal)) throw new Cancelled();
-      if (!stillRunning(host.db, turnId)) return;
-      if (collected.done === null) {
-        endFromFailure(host, active, loaded.provider.classify(new Error("the stream ended before done")));
-        return;
-      }
-      if (isFailureStop(collected.done.stop)) {
-        endFromFailure(host, active, loaded.provider.classify(collected.done));
-        return;
-      }
-      if (!last && collected.calls.length > 0) {
-        await runTools(host, active, collected, signal, loaded.account.wire);
-        continue;
-      }
-      finishAnswer(host, active, collected, loaded.account.wire);
-      return;
-    }
+    const steps = { n: 0 };
+    const outcome = await walkChain(entries, {
+      signal,
+      wait: (ms, waitSignal) => (host.wait ?? delay)(ms, waitSignal),
+      call: (entry) => pursue(host, active, entry, signal, steps),
+      onStatus: (status) => {
+        setStatus(host, turnId, status);
+      },
+      onAttempt: (attempt) => {
+        pushAttempt(host, turnId, attempt);
+      },
+      onDiscard: () => {
+        discardPartial(host, turnId);
+      },
+      compact: (entry) =>
+        (host.compact ?? compactTurn)({
+          conversationId: active.conversationId,
+          turnId,
+          account: entry.account,
+          model: entry.model,
+        }),
+      noteSkip: (entry, failure) => {
+        persistSkip(host.db, entry, failure, host.now());
+      },
+      skipped: (entry) => entrySkipReason(host.db, entry, host.now()),
+      label: (entry) => accountLabel(host.db, entry.account),
+    });
+    if (outcome.kind === "answered" || outcome.kind === "ended") return;
+    const row = host.db.prepare("SELECT attempts FROM turns WHERE id = ?").get(turnId);
+    const attempts = row === undefined ? [] : attemptsFrom(row);
+    endTurn(host, turnId, { state: "error", message: errorRowText(attempts), entry: null, label: null });
   } catch (error) {
     if (error instanceof TurnEnded) return;
     if (error instanceof Cancelled) {
       endQuiet(host, turnId, { state: "stopped" });
       return;
     }
-    const failure = provider === undefined ? plainFailure(error) : provider.classify(error);
-    if (failure.failure === "cancelled") {
-      endQuiet(host, turnId, { state: "stopped" });
-      return;
-    }
-    const active = loadActive(host, turnId);
-    endQuiet(host, turnId, {
-      state: "error",
-      message: failure.message,
-      entry: active?.entry ?? null,
-      label: active?.accountLabel ?? null,
-    });
+    endQuiet(host, turnId, { state: "error", message: plainFailure(error).message, entry: null, label: null });
   } finally {
     endTurnToken(turnId);
     controllerMap(host.db).delete(turnId);
+  }
+}
+
+async function pursue(
+  host: LoopHost,
+  active: ActiveTurn,
+  entry: ChainEntry,
+  turnSignal: AbortSignal,
+  steps: { n: number },
+): Promise<CallResult> {
+  if (steps.n >= STEP_LIMIT) {
+    return {
+      kind: "failed",
+      failure: {
+        failure: "invalid_request",
+        action: "stop",
+        retryAfterSeconds: null,
+        message: "the step limit was reached",
+      },
+    };
+  }
+  const last = steps.n === STEP_LIMIT - 1;
+  steps.n += 1;
+  const bound: ActiveTurn = { ...active, entry, accountLabel: accountLabel(host.db, entry.account) };
+  const attempt = new AbortController();
+  const onAbort = (): void => {
+    attempt.abort();
+  };
+  turnSignal.addEventListener("abort", onAbort);
+  let provider: Provider | undefined;
+  try {
+    if (isAborted(turnSignal)) return { kind: "cancelled" };
+    const loaded = await (host.loadProvider ?? providerAccountFor)(host.db, host.secrets, entry.account);
+    provider = loaded.provider;
+    if (isAborted(turnSignal)) return { kind: "cancelled" };
+    if (!stillRunning(host.db, active.id)) return { kind: "ended" };
+    const read = await collect(host, bound, loaded.provider, loaded.account, turnSignal, attempt, last);
+    if (read.kind === "idle") return { kind: "failed", failure: read.failure };
+    const collected = read.collected;
+    if (isAborted(turnSignal)) return { kind: "cancelled" };
+    if (!stillRunning(host.db, active.id)) return { kind: "ended" };
+    if (collected.done === null) {
+      return { kind: "failed", failure: loaded.provider.classify(new Error("the stream ended before done")) };
+    }
+    if (isFailureStop(collected.done.stop)) {
+      const failure = loaded.provider.classify(collected.done);
+      if (failure.failure === "cancelled") return { kind: "cancelled" };
+      return { kind: "failed", failure };
+    }
+    if (!last && collected.calls.length > 0) {
+      await runTools(host, bound, collected, turnSignal, loaded.account.wire);
+      return { kind: "continue" };
+    }
+    finishAnswer(host, bound, collected, loaded.account.wire);
+    return { kind: "answered" };
+  } catch (error) {
+    if (error instanceof TurnEnded) return { kind: "ended" };
+    if (error instanceof Cancelled || isAborted(turnSignal)) return { kind: "cancelled" };
+    if (error instanceof MethodError) {
+      return {
+        kind: "failed",
+        failure: { failure: "auth", action: "skip", retryAfterSeconds: null, message: clipText(error.message) },
+      };
+    }
+    const failure = provider === undefined ? plainFailure(error) : provider.classify(error);
+    if (failure.failure === "cancelled") return { kind: "cancelled" };
+    return { kind: "failed", failure };
+  } finally {
+    turnSignal.removeEventListener("abort", onAbort);
   }
 }
 
@@ -350,42 +475,81 @@ async function collect(
   active: ActiveTurn,
   provider: Provider,
   account: ProviderAccount,
-  signal: AbortSignal,
+  turnSignal: AbortSignal,
+  attempt: AbortController,
   last: boolean,
-): Promise<Collected> {
+): Promise<CollectResult> {
   const collected: Collected = { text: "", messageId: null, calls: [], done: null };
   const tools = toolsFor(host, last);
+  const system = systemFor(host, active.botId);
+  const rows = listStoredMessages(host.db, active.conversationId);
+  const replayPrompt =
+    active.trigger === "routine" || (active.trigger === "retry" && active.prompt !== null && active.prompt.length > 0);
+  const contextRows = replayPrompt ? rows.filter((row) => row.message.turn === active.id) : rows;
   const request: ModelRequest = {
     model: active.entry?.model ?? "",
-    messages: contextFor(listStoredMessages(host.db, active.conversationId), active, active.prompt),
-    signal,
+    messages: await attachMedia({
+      contents: contextFor(rows, active, active.prompt),
+      rows: contextRows,
+      model: active.entry?.model ?? "",
+      dataDir: host.dataDir,
+    }),
+    signal: attempt.signal,
+    ...(system === undefined ? {} : { system }),
     ...(tools === undefined ? {} : { tools }),
   };
-  for await (const event of provider.stream(request, account, { fetch: host.fetch })) {
-    if (isAborted(signal)) throw new Cancelled();
-    if (event.type === "text") {
-      const next = clipText(collected.text + event.text);
-      const piece = next.slice(collected.text.length);
-      if (piece.length === 0) continue;
-      collected.text = next;
-      if (collected.messageId === null) collected.messageId = randomUUID();
-      const messageId = collected.messageId;
-      const updated = host.db
-        .prepare("UPDATE turns SET partial_message_id = ?, partial_text = ? WHERE id = ? AND status = 'running'")
-        .run(messageId, collected.text, active.id);
-      if (Number(updated.changes) === 0) throw new TurnEnded();
-      host.hub.pass({
-        event: "message.delta",
-        seq: newestSeq(host.db),
-        data: { conversation: active.conversationId, turn: active.id, message: messageId, text: piece },
-      });
-    } else if (event.type === "tool_call") {
-      collected.calls.push(event.call);
-    } else if (event.type === "done" && collected.done === null) {
-      collected.done = event;
+  let iterator: AsyncIterator<ModelEvent> | undefined;
+  let finished = false;
+  try {
+    iterator = provider.stream(request, account, { fetch: host.fetch })[Symbol.asyncIterator]();
+    for (;;) {
+      if (isAborted(turnSignal)) throw new Cancelled();
+      const read = await nextStreamEvent(iterator, turnSignal, attempt, host.streamIdleMs ?? STREAM_IDLE_MS);
+      if (read.kind === "idle") return read;
+      const next = read.result;
+      if (next.done === true) {
+        finished = true;
+        return { kind: "ok", collected };
+      }
+      const event = next.value;
+      if (event.type === "text") {
+        const piece = appendText(host, active, collected, event.text);
+        if (piece === null) continue;
+        host.hub.pass({
+          event: "message.delta",
+          seq: newestSeq(host.db),
+          data: { conversation: active.conversationId, turn: active.id, message: collected.messageId ?? "", text: piece },
+        });
+      } else if (event.type === "tool_call") {
+        collected.calls.push(event.call);
+      } else if (event.type === "done" && collected.done === null) {
+        collected.done = event;
+      }
+    }
+  } finally {
+    if (iterator !== undefined && !finished) {
+      const returned = iterator.return?.();
+      if (returned !== undefined) {
+        void returned.then(
+          () => undefined,
+          () => undefined,
+        );
+      }
     }
   }
-  return collected;
+}
+
+function appendText(host: LoopHost, active: ActiveTurn, collected: Collected, delta: string): string | null {
+  const next = clipText(collected.text + delta);
+  const piece = next.slice(collected.text.length);
+  if (piece.length === 0) return null;
+  collected.text = next;
+  if (collected.messageId === null) collected.messageId = randomUUID();
+  const updated = host.db
+    .prepare("UPDATE turns SET partial_message_id = ?, partial_text = ? WHERE id = ? AND status = 'running'")
+    .run(collected.messageId, collected.text, active.id);
+  if (Number(updated.changes) === 0) throw new TurnEnded();
+  return piece;
 }
 
 async function runTools(
@@ -466,24 +630,24 @@ function finishAnswer(host: LoopHost, active: ActiveTurn, collected: Collected, 
   const output = wire === "responses" ? collected.done?.output ?? null : null;
   const messageId = collected.messageId ?? randomUUID();
   const textBody = clipText(collected.text);
+  const entry = active.entry;
+  const prior = entry === null ? [] : attemptsFromRow(host.db, active.id).filter((attempt) => attempt.outcome !== "answered");
+  const switchText = entry === null || prior.length === 0 ? undefined : switchRowText(entry.model, prior);
   endTurn(host, active.id, {
     state: "done",
-    entry: active.entry,
+    entry,
     label: active.accountLabel,
     answer: { messageId, text: textBody, output },
+    ...(switchText === undefined ? {} : { switchText }),
   });
-}
-
-function endFromFailure(host: LoopHost, active: ActiveTurn, failure: FailureClass): void {
-  if (failure.failure === "cancelled") throw new Cancelled();
-  endTurn(host, active.id, { state: "error", message: failure.message, entry: active.entry, label: active.accountLabel });
 }
 
 interface EndOptions {
   readonly state: "done" | "error" | "stopped" | "interrupted";
   readonly message?: string;
-  readonly entry?: ChainChoice | null;
+  readonly entry?: ChainEntry | null;
   readonly label?: string | null;
+  readonly switchText?: string;
   readonly answer?: {
     readonly messageId: string;
     readonly text: string;
@@ -537,6 +701,7 @@ function writeEndRow(
   now: string,
 ): void {
   const botId = botOf(db, conversationId);
+  if (options.state === "done") writeSwitch(db, conversationId, turnId, botId, options.switchText, now);
   if (options.state === "done" && trigger === "routine") {
     const messageId = options.answer?.messageId ?? randomUUID();
     insertMessage(db, {
@@ -579,7 +744,7 @@ function writeEndRow(
   }
   if (options.state === "error" && trigger === "routine") {
     const messageId = randomUUID();
-    insertMessage(db, {
+    const stored = insertMessage(db, {
       id: messageId,
       conversationId,
       kind: "card",
@@ -592,6 +757,7 @@ function writeEndRow(
     });
     appendEvent(db, { type: "message", ref: messageId, createdAt: now });
     appendEvent(db, { type: "conversation", ref: conversationId, createdAt: now });
+    writeFailureNotice(db, conversationId, stored, now);
     return;
   }
   const messageId = randomUUID();
@@ -602,7 +768,7 @@ function writeEndRow(
       : options.state === "stopped"
         ? "Stopped."
         : "Interrupted. Retry to run this turn again.";
-  insertMessage(db, {
+  const stored = insertMessage(db, {
     id: messageId,
     conversationId,
     kind: "event",
@@ -614,6 +780,7 @@ function writeEndRow(
     unread: false,
   });
   appendEvent(db, { type: "message", ref: messageId, createdAt: now });
+  if (options.state === "error") writeFailureNotice(db, conversationId, stored, now);
 }
 
 function failOpenSteps(db: DatabaseSync, turnId: string, reason: string, now: string): void {
@@ -670,7 +837,6 @@ function loadActive(host: LoopHost, turnId: string): ActiveTurn | null {
   if (row === undefined || text(row, "status") !== "running" || int(row, "queued") === 1) return null;
   const conversationId = text(row, "conversation_id");
   const conversation = requireConversation(host.db, conversationId);
-  const entry = chainHead(host.db, conversationId, conversation.botId);
   return {
     id: turnId,
     conversationId,
@@ -678,8 +844,8 @@ function loadActive(host: LoopHost, turnId: string): ActiveTurn | null {
     trigger: triggerFrom(text(row, "trigger")),
     routineId: textOrNull(row, "routine_id"),
     prompt: textOrNull(row, "prompt"),
-    entry,
-    accountLabel: entry === null ? null : accountLabel(host.db, entry.account),
+    entry: null,
+    accountLabel: null,
   };
 }
 
@@ -722,22 +888,92 @@ function clearPartial(db: DatabaseSync, turnId: string): void {
   db.prepare("UPDATE turns SET partial_message_id = NULL, partial_text = NULL WHERE id = ?").run(turnId);
 }
 
-function chainHead(db: DatabaseSync, conversationId: string, botId: string): ChainChoice | null {
-  const row = db.prepare("SELECT model_override FROM conversations WHERE id = ?").get(conversationId);
-  const raw = row === undefined ? null : textOrNull(row, "model_override");
-  if (raw !== null) {
-    const parsed = parse(chainEntry, JSON.parse(raw) as unknown);
-    if (!parsed.ok) throw new Error("stored model override does not match the protocol");
-    return parsed.value;
+function setStatus(host: LoopHost, turnId: string, status: string): void {
+  const wrote = withTransaction(host.db, () => {
+    const updated = host.db
+      .prepare("UPDATE turns SET status_text = ? WHERE id = ? AND status = 'running'")
+      .run(status, turnId);
+    if (Number(updated.changes) === 0) return false;
+    appendEvent(host.db, { type: "turn", ref: turnId, createdAt: nowIso(host) });
+    return true;
+  });
+  if (wrote) host.hub.flush();
+}
+
+function pushAttempt(host: LoopHost, turnId: string, attempt: Attempt): void {
+  const wrote = withTransaction(host.db, () => {
+    const row = host.db.prepare("SELECT attempts, status FROM turns WHERE id = ?").get(turnId);
+    if (row === undefined || text(row, "status") !== "running") return false;
+    const attempts = attemptsFrom(row);
+    attempts.push(attempt);
+    host.db.prepare("UPDATE turns SET attempts = ? WHERE id = ? AND status = 'running'").run(JSON.stringify(attempts), turnId);
+    appendEvent(host.db, { type: "turn", ref: turnId, createdAt: nowIso(host) });
+    return true;
+  });
+  if (wrote) host.hub.flush();
+}
+
+function discardPartial(host: LoopHost, turnId: string): void {
+  const wrote = withTransaction(host.db, () => {
+    const row = host.db.prepare("SELECT partial_text, status FROM turns WHERE id = ?").get(turnId);
+    if (row === undefined || text(row, "status") !== "running" || textOrNull(row, "partial_text") === null) return false;
+    clearPartial(host.db, turnId);
+    appendEvent(host.db, { type: "turn", ref: turnId, createdAt: nowIso(host) });
+    return true;
+  });
+  if (wrote) host.hub.flush();
+}
+
+function writeSwitch(
+  db: DatabaseSync,
+  conversationId: string,
+  turnId: string,
+  botId: string | null,
+  switchText: string | undefined,
+  now: string,
+): void {
+  if (switchText === undefined || switchText.length === 0) return;
+  const messageId = randomUUID();
+  insertMessage(db, {
+    id: messageId,
+    conversationId,
+    kind: "event",
+    authorBotId: botId,
+    turnId,
+    text: switchText,
+    data: { type: "model-switched" },
+    createdAt: now,
+    unread: false,
+  });
+  appendEvent(db, { type: "message", ref: messageId, createdAt: now });
+}
+
+function writeFailureNotice(db: DatabaseSync, conversationId: string, message: Message, now: string): void {
+  const botId = botOf(db, conversationId);
+  if (botId === null || readBot(db, botId) === null) return;
+  appendEvent(db, { type: "notice", ref: message.id, createdAt: now });
+}
+
+function attemptsFromRow(db: DatabaseSync, turnId: string): Attempt[] {
+  const row = db.prepare("SELECT attempts FROM turns WHERE id = ?").get(turnId);
+  return row === undefined ? [] : attemptsFrom(row);
+}
+
+function rememberRetry(db: DatabaseSync, key: string, turnId: string): void {
+  const keys = retryKeys.get(db) ?? new Map<string, string>();
+  if (!retryKeys.has(db)) retryKeys.set(db, keys);
+  if (keys.size >= KEY_LIMIT && !keys.has(key)) {
+    const oldest = keys.keys().next().value;
+    if (oldest !== undefined) keys.delete(oldest);
   }
-  const bot = readBot(db, botId);
-  return bot?.chain[0] ?? null;
+  keys.set(key, turnId);
 }
 
 function accountLabel(db: DatabaseSync, accountId: string): string {
   const row = db.prepare("SELECT label FROM accounts WHERE id = ?").get(accountId);
-  if (row === undefined) return accountId.slice(0, 200);
-  return text(row, "label");
+  const raw = row === undefined ? accountId : text(row, "label");
+  const clipped = raw.length <= 200 ? raw : raw.slice(0, 200);
+  return clipped.length > 0 ? clipped : "account";
 }
 
 function requireConversation(db: DatabaseSync, id: string): { readonly botId: string; readonly kind: string } {
@@ -752,16 +988,25 @@ function botOf(db: DatabaseSync, conversationId: string): string | null {
 }
 
 function attemptsFor(options: EndOptions, row: Row): Attempt[] {
-  if (options.entry === undefined || options.entry === null || options.label === undefined || options.label === null) {
-    return attemptsFrom(row);
+  const stored = attemptsFrom(row);
+  if (options.state === "done" && options.entry !== undefined && options.entry !== null && options.label !== undefined && options.label !== null) {
+    const answered: Attempt = {
+      account: options.entry.account,
+      accountLabel: options.label,
+      model: options.entry.model,
+      outcome: "answered",
+      error: null,
+    };
+    return [...stored, answered];
   }
-  const outcome = options.state === "done" ? "answered" : "failed";
+  if (stored.length > 0) return stored;
+  if (options.entry === undefined || options.entry === null || options.label === undefined || options.label === null) return stored;
   const attempt: Attempt = {
     account: options.entry.account,
     accountLabel: options.label,
     model: options.entry.model,
-    outcome,
-    error: outcome === "failed" ? clipText(options.message ?? "the turn failed") : null,
+    outcome: "failed",
+    error: clipText(options.message ?? "the turn failed"),
   };
   return [attempt];
 }
@@ -800,6 +1045,12 @@ function readStep(row: Row): StepData | null {
   } catch {
     return null;
   }
+}
+
+function systemFor(host: LoopHost, botId: string): string | undefined {
+  if (host.dataDir === undefined) return undefined;
+  const text = composeSystem(readTurnSources(host.dataDir, botId));
+  return text.length === 0 ? undefined : text;
 }
 
 function toolsFor(host: LoopHost, last: boolean): readonly ModelTool[] | undefined {
