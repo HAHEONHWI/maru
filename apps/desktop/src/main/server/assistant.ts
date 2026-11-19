@@ -1,0 +1,411 @@
+import { randomUUID } from 'node:crypto'
+import type {
+  EventFrame,
+  Message as ServerMessage,
+  MethodName,
+  Params,
+  Result,
+  Turn,
+} from '@chaeyn/maru-protocol'
+import {
+  mainSessionKey,
+  type AssistantPush,
+  type CreateAgentResult,
+  type DeleteAgentResult,
+  type Message,
+  type Run,
+  type RunState,
+  type RunStep,
+  type SendInput,
+  type SendResult,
+  type SessionHistory,
+} from '../../shared/assistant'
+import type { ServerRoster } from './client'
+
+/** Rows in a page. The server's default; named here so the paging test can count. */
+export const PAGE_SIZE = 50
+
+export type ServerAssistantDeps = {
+  call<M extends MethodName>(
+    method: M,
+    params: Params<M>,
+    answered?: (result: Result<M>) => void,
+  ): Promise<Result<M>>
+  roster(): ServerRoster
+  emit(push: AssistantPush): void
+  newId?: () => string
+}
+
+export type CreateServerBotInput = {
+  id: string
+  name: string
+  emoji?: string | null
+  title?: string | null
+}
+
+/**
+ * Chat with Maru Server bots for the existing renderer store: the server's rows become the
+ * store's `Message` and its turns become `Run`, with no Gateway parsing. A bot has one `main`
+ * conversation, shown under `agent:<bot>:main`.
+ */
+export type ServerAssistant = {
+  /** Every live event, in frame order. */
+  apply(frame: EventFrame): void
+  /** The connection came back: read each running turn's text so far. */
+  resume(): void
+  /** The newest page. Events after its `seq` are folded in, so each row comes once. */
+  openSession(sessionKey: string): Promise<SessionHistory>
+  /** The page before the oldest row read so far. */
+  loadOlder(sessionKey: string): Promise<SessionHistory>
+  send(input: SendInput): Promise<SendResult>
+  abort(sessionKey: string): Promise<void>
+  createBot(input: CreateServerBotInput): Promise<CreateAgentResult>
+  deleteBot(botId: string): Promise<DeleteAgentResult>
+  /** Turns running now, for the renderer's snapshot. */
+  runs(): Run[]
+}
+
+type Live = { turn: Turn; run: Run; partial: string | null }
+
+type MessageFrame = Extract<EventFrame, { event: 'message' }>
+type DeltaFrame = Extract<EventFrame, { event: 'message.delta' }>
+type StepRow = Extract<ServerMessage, { kind: 'step' }>
+
+/** One newest-page read in flight: the message events its answer may or may not hold. */
+type Read = { held: MessageFrame[] }
+
+const RUN_STATES: Record<Turn['state'], RunState | null> = {
+  queued: null,
+  running: 'running',
+  done: 'done',
+  error: 'error',
+  stopped: 'aborted',
+  interrupted: 'aborted',
+}
+
+function time(iso: string): number {
+  return Date.parse(iso)
+}
+
+function stepStatus(status: 'running' | 'done' | 'failed' | 'denied'): RunStep['status'] {
+  if (status === 'running') return 'running'
+  return status === 'done' ? 'done' : 'error'
+}
+
+/** A server row as the thread draws it, or null for a row an edit replaced. */
+export function toMessage(row: ServerMessage): Message | null {
+  if (row.replaced) return null
+  const base = { id: row.id, timestamp: time(row.createdAt), error: false, tool: null }
+  switch (row.kind) {
+    case 'user':
+    case 'assistant':
+      return {
+        ...base,
+        role: row.kind,
+        text: row.text,
+        attachments: row.attachments.map((file) => ({
+          name: file.name,
+          mimeType: file.type,
+          size: file.size,
+          ref: `media://${file.media}`,
+        })),
+      }
+    case 'step':
+      return {
+        ...base,
+        role: 'tool',
+        text: row.summary,
+        attachments: [],
+        error: row.status === 'failed' || row.status === 'denied',
+        tool: { tool: row.tool, title: row.summary || row.tool, input: null, output: row.summary },
+      }
+    case 'event':
+      return { ...base, role: 'system', text: row.text, attachments: [] }
+    case 'card':
+      return { ...base, role: 'assistant', text: row.text, attachments: [] }
+  }
+}
+
+function toStep(row: StepRow): RunStep {
+  const at = time(row.createdAt)
+  return {
+    id: row.id,
+    tool: row.tool,
+    title: row.summary || row.tool,
+    status: stepStatus(row.status),
+    startedAt: at,
+    endedAt: row.status === 'running' ? null : at,
+    input: null,
+    output: row.summary || null,
+  }
+}
+
+/** Steps updated by id, new ones after, in the order they started. */
+function withSteps(steps: readonly RunStep[], updates: readonly RunStep[]): RunStep[] {
+  if (updates.length === 0) return [...steps]
+  const byId = new Map(steps.map((step) => [step.id, step]))
+  for (const step of updates) byId.set(step.id, step)
+  return [...byId.values()].sort((a, b) => a.startedAt - b.startedAt)
+}
+
+function errorText(error: unknown): string {
+  return error instanceof Error ? error.message : String(error)
+}
+
+export function createServerAssistant(deps: ServerAssistantDeps): ServerAssistant {
+  const newId = deps.newId ?? randomUUID
+  const live = new Map<string, Live>()
+  /** Conversations the renderer has read, with the oldest `seq` it holds. */
+  const loaded = new Map<string, { oldest: number | null; more: boolean }>()
+  const reads = new Map<string, Set<Read>>()
+  /** The newest page's `seq` per conversation: a message event at or before it is in that page. */
+  const through = new Map<string, number>()
+
+  const conversationOf = (sessionKey: string): { id: string; bot: string } | null => {
+    for (const conversation of deps.roster().conversations) {
+      if (conversation.kind === 'main' && mainSessionKey(conversation.bot) === sessionKey) {
+        return { id: conversation.id, bot: conversation.bot }
+      }
+    }
+    return null
+  }
+  const botOf = (conversationId: string): string | null =>
+    deps.roster().conversations.find((conversation) => conversation.id === conversationId)?.bot ??
+    null
+
+  const require = (sessionKey: string) => {
+    const conversation = conversationOf(sessionKey)
+    if (!conversation) throw new Error('This chat is not on the Maru Server.')
+    return conversation
+  }
+
+  const emitRun = (entry: Live) => {
+    if (entry.run.state === 'running' && entry.turn.state === 'queued') return
+    deps.emit({ type: 'run', run: entry.run })
+    if (entry.run.state !== 'running') live.delete(entry.turn.id)
+  }
+
+  /** A turn row is a snapshot: its state, and the text streamed so far for `partial`. */
+  const applyTurn = (turn: Turn, steps: readonly RunStep[] = []) => {
+    const bot = botOf(turn.conversation)
+    const state = RUN_STATES[turn.state]
+    if (!bot) return
+    const previous = live.get(turn.id)
+    const run: Run = {
+      runId: turn.id,
+      sessionKey: mainSessionKey(bot),
+      agentId: bot,
+      state: state ?? 'running',
+      startedAt: time(turn.startedAt),
+      endedAt: turn.endedAt ? time(turn.endedAt) : null,
+      progress: turn.status,
+      draft: turn.partial?.text ?? '',
+      error: null,
+      steps: withSteps(previous?.run.steps ?? [], steps),
+    }
+    const entry: Live = { turn, run, partial: turn.partial?.message ?? null }
+    live.set(turn.id, entry)
+    emitRun(entry)
+  }
+
+  const updateRun = (turnId: string, change: (entry: Live) => Partial<Live['run']>) => {
+    const entry = live.get(turnId)
+    if (!entry) return
+    entry.run = { ...entry.run, ...change(entry) }
+    emitRun(entry)
+  }
+
+  const applyDelta = (data: DeltaFrame['data']) => {
+    updateRun(data.turn, (entry) => {
+      if (entry.partial === data.message) return { draft: entry.run.draft + data.text }
+      entry.partial = data.message
+      return { draft: data.text }
+    })
+  }
+
+  /** Effects of a row on its turn: a step joins the trace, the reply ends the draft. */
+  const applyRowToTurn = (row: ServerMessage) => {
+    if (row.turn === null) return
+    if (row.kind === 'step') {
+      const step = toStep(row)
+      updateRun(row.turn, (entry) => {
+        entry.partial = null
+        return { draft: '', steps: withSteps(entry.run.steps, [step]) }
+      })
+    } else if (row.kind === 'assistant' && live.get(row.turn)?.partial === row.id) {
+      updateRun(row.turn, (entry) => {
+        entry.partial = null
+        return { draft: '' }
+      })
+    }
+  }
+
+  const pushRow = (row: ServerMessage) => {
+    const message = toMessage(row)
+    const bot = botOf(row.conversation)
+    if (message && bot) deps.emit({ type: 'message', sessionKey: mainSessionKey(bot), message })
+  }
+
+  /** Turns in a page that run now or that ran when last seen, at the page's place in the stream. */
+  const applyPageTurns = (page: Result<'conversation.read'>) => {
+    for (const turn of page.turns) {
+      if (turn.state !== 'running' && turn.state !== 'queued' && !live.has(turn.id)) continue
+      const steps = page.messages.flatMap((row) =>
+        row.turn === turn.id && row.kind === 'step' ? [toStep(row)] : [],
+      )
+      applyTurn(turn, steps)
+    }
+  }
+
+  /**
+   * Reads the newest page. Message events of the conversation are held while it is in flight,
+   * then those after the page's `seq` are laid on top; those at or before it are in the page.
+   */
+  const readNewest = async (conversationId: string): Promise<SessionHistory> => {
+    const read: Read = { held: [] }
+    const open = reads.get(conversationId) ?? new Set<Read>()
+    open.add(read)
+    reads.set(conversationId, open)
+    const release = () => {
+      open.delete(read)
+      if (open.size === 0) reads.delete(conversationId)
+    }
+    let page: Result<'conversation.read'>
+    try {
+      page = await deps.call('conversation.read', { conversation: conversationId }, applyPageTurns)
+    } catch (error) {
+      release()
+      if (open.size === 0) for (const frame of read.held) pushRow(frame.data)
+      throw error
+    }
+    release()
+    const rows = [...page.messages]
+    for (const frame of read.held) {
+      if (frame.seq <= page.eventSeq) continue
+      const at = rows.findIndex((row) => row.id === frame.data.id)
+      if (at >= 0) rows[at] = frame.data
+      else rows.push(frame.data)
+    }
+    through.set(conversationId, Math.max(through.get(conversationId) ?? 0, page.eventSeq))
+    loaded.set(conversationId, { oldest: page.messages[0]?.seq ?? null, more: page.more })
+    return {
+      messages: rows.flatMap((row) => toMessage(row) ?? []),
+      hasMore: page.more,
+    }
+  }
+
+  const applyMessage = (frame: MessageFrame) => {
+    if (frame.seq <= (through.get(frame.data.conversation) ?? -1)) return
+    applyRowToTurn(frame.data)
+    const open = reads.get(frame.data.conversation)
+    if (open) for (const read of open) read.held.push(frame)
+    else pushRow(frame.data)
+  }
+
+  const refresh = (conversationId: string) => {
+    const bot = botOf(conversationId)
+    if (!bot) return
+    readNewest(conversationId).then(
+      (page) =>
+        deps.emit({
+          type: 'backfill',
+          sessionKey: mainSessionKey(bot),
+          messages: page.messages,
+          hasMore: page.hasMore,
+          replace: true,
+        }),
+      () => undefined,
+    )
+  }
+
+  return {
+    apply(frame) {
+      switch (frame.event) {
+        case 'message':
+          applyMessage(frame)
+          return
+        case 'message.delta':
+          applyDelta(frame.data)
+          return
+        case 'turn':
+          applyTurn(frame.data)
+          return
+        case 'reset':
+          for (const conversationId of loaded.keys()) refresh(conversationId)
+          return
+        default:
+          return
+      }
+    },
+    resume() {
+      const conversations = new Set([...live.values()].map((entry) => entry.turn.conversation))
+      for (const conversation of conversations) {
+        deps
+          .call('conversation.read', { conversation, limit: 1 }, applyPageTurns)
+          .catch(() => undefined)
+      }
+    },
+    async openSession(sessionKey) {
+      return readNewest(require(sessionKey).id)
+    },
+    async loadOlder(sessionKey) {
+      const { id } = require(sessionKey)
+      const paging = loaded.get(id)
+      if (!paging || !paging.more || paging.oldest === null) return { messages: [], hasMore: false }
+      const page = await deps.call('conversation.read', { conversation: id, before: paging.oldest })
+      loaded.set(id, { oldest: page.messages[0]?.seq ?? paging.oldest, more: page.more })
+      return { messages: page.messages.flatMap((row) => toMessage(row) ?? []), hasMore: page.more }
+    },
+    async send(input) {
+      if (input.files.length > 0) {
+        return { ok: false, error: 'Files for Maru Server bots arrive with media upload (1.13d).' }
+      }
+      if (input.replaceId) {
+        return { ok: false, error: 'Edit and resend for Maru Server bots is not available yet.' }
+      }
+      try {
+        const { id } = require(input.sessionKey)
+        // Send now: end the running turn, then this message starts the next one.
+        if (input.queueMode === 'interrupt') {
+          await deps.call('conversation.stop', { conversation: id, key: newId() })
+        }
+        const result = await deps.call('conversation.send', {
+          conversation: id,
+          id: newId(),
+          text: input.text,
+        })
+        return { ok: true, runId: result.turn }
+      } catch (error) {
+        return { ok: false, error: errorText(error) }
+      }
+    },
+    async abort(sessionKey) {
+      await deps.call('conversation.stop', { conversation: require(sessionKey).id, key: newId() })
+    },
+    async createBot(input) {
+      const appearance = {
+        ...(input.emoji ? { emoji: input.emoji } : {}),
+        ...(input.title ? { role: input.title } : {}),
+      }
+      try {
+        const bot = await deps.call('bot.create', { id: input.id, name: input.name, appearance })
+        return { ok: true, agentId: bot.id }
+      } catch (error) {
+        return { ok: false, error: errorText(error) }
+      }
+    },
+    async deleteBot(botId) {
+      try {
+        await deps.call('bot.delete', { id: botId, key: newId() })
+        return { ok: true }
+      } catch (error) {
+        return { ok: false, error: errorText(error) }
+      }
+    },
+    runs() {
+      return [...live.values()]
+        .filter((entry) => entry.turn.state !== 'queued')
+        .map((entry) => entry.run)
+    },
+  }
+}

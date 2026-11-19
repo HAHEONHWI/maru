@@ -1,0 +1,396 @@
+import {
+  createDeviceIdentity,
+  publicKeyRawBase64Url,
+  signDevicePayload,
+} from '@chaeyn/maru-openclaw-bridge'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import type { AssistantPush, Message, Run } from '../../shared/assistant'
+import { createServerAssistant, type ServerAssistant } from './assistant'
+import { connectMaruServer, type MaruServerClient } from './client'
+import { FakeMaruServer } from './fake-server'
+
+const KEY = 'agent:scout:main'
+const CONVERSATION = 'scout-main'
+
+const cleanups: (() => Promise<void> | void)[] = []
+afterEach(async () => {
+  for (const cleanup of cleanups.splice(0).reverse()) await cleanup()
+})
+
+async function setup() {
+  const server = await FakeMaruServer.start()
+  cleanups.push(() => server.close())
+  server.createBot('scout', 'Scout')
+  const keys = createDeviceIdentity()
+  const device = server.addDevice(publicKeyRawBase64Url(keys.publicKeyPem))
+  const pushes: AssistantPush[] = []
+  let ids = 0
+  let wasLive = false
+  let chat: ServerAssistant | null = null
+  const client: MaruServerClient = connectMaruServer({
+    url: server.url,
+    device,
+    sign: (text) => signDevicePayload(keys.privateKeyPem, text),
+    headers: () => undefined,
+    // The same wiring as the main process: a connection that comes back reads the turn snapshot.
+    onStatus: (status) => {
+      if (status.kind === 'connected' && wasLive) chat?.resume()
+      if (status.kind === 'connected') wasLive = true
+    },
+    onRoster: () => undefined,
+    onEvent: (frame) => chat?.apply(frame),
+    delay: () => 5,
+  })
+  cleanups.push(() => client.stop())
+  chat = createServerAssistant({
+    call: (method, params, answered) => client.call(method, params, answered),
+    roster: () => client.roster(),
+    emit: (push) => pushes.push(push),
+    newId: () => `id-${String(++ids)}`,
+  })
+  await vi.waitFor(() => expect(client.roster().bots.map((bot) => bot.id)).toEqual(['scout']))
+  const runs = () => pushes.flatMap((push) => (push.type === 'run' ? [push.run] : []))
+  const messages = () => pushes.flatMap((push) => (push.type === 'message' ? [push.message] : []))
+  const lastRun = (runId: string): Run | undefined => runs().findLast((run) => run.runId === runId)
+  return { server, client, chat, pushes, runs, messages, lastRun }
+}
+
+const until = (check: () => boolean) => vi.waitFor(() => expect(check()).toBe(true))
+
+const ids = (rows: readonly Message[]) => rows.map((row) => row.id)
+
+function userRows(server: FakeMaruServer, count: number) {
+  for (let index = 1; index <= count; index += 1) {
+    server.addRow({
+      kind: 'user',
+      id: `m-${String(index)}`,
+      conversation: CONVERSATION,
+      turn: null,
+      text: `message ${String(index)}`,
+      attachments: [],
+    })
+  }
+}
+
+describe('Maru Server chat: history', () => {
+  it('opens on the newest page and reads older pages with before', async () => {
+    const h = await setup()
+    userRows(h.server, 120)
+
+    const newest = await h.chat.openSession(KEY)
+    expect(newest.hasMore).toBe(true)
+    expect(ids(newest.messages)).toEqual(
+      Array.from({ length: 50 }, (_, index) => `m-${String(index + 71)}`),
+    )
+
+    const older = await h.chat.loadOlder(KEY)
+    expect(older.hasMore).toBe(true)
+    expect(ids(older.messages)[0]).toBe('m-21')
+    expect(ids(older.messages).at(-1)).toBe('m-70')
+
+    const oldest = await h.chat.loadOlder(KEY)
+    expect(oldest.hasMore).toBe(false)
+    expect(ids(oldest.messages)).toEqual(
+      Array.from({ length: 20 }, (_, index) => `m-${String(index + 1)}`),
+    )
+    expect(await h.chat.loadOlder(KEY)).toEqual({ messages: [], hasMore: false })
+
+    const reads = h.server.requests.flatMap((request) =>
+      request.method === 'conversation.read' ? [request.params] : [],
+    )
+    expect(reads).toEqual([
+      { conversation: CONVERSATION },
+      { conversation: CONVERSATION, before: 71 },
+      { conversation: CONVERSATION, before: 21 },
+    ])
+  })
+
+  it('keeps the server’s ids and kinds on the rows it draws', async () => {
+    const h = await setup()
+    h.server.userMessage(CONVERSATION, 'q-1', 'Hello')
+    h.server.step('turn-q-1', 'step-1', 'shell', 'ls', 'done')
+    h.server.reply('turn-q-1', 'Hi there')
+    h.server.addRow({
+      kind: 'user',
+      id: 'edited',
+      conversation: CONVERSATION,
+      turn: null,
+      text: 'replaced',
+      attachments: [],
+    })
+    h.server.updateRow('edited', { replaced: true })
+
+    const page = await h.chat.openSession(KEY)
+    expect(page.messages.map((row) => [row.id, row.role])).toEqual([
+      ['q-1', 'user'],
+      ['step-1', 'tool'],
+      ['reply-turn-q-1', 'assistant'],
+    ])
+    expect(page.messages[1]?.tool).toMatchObject({ tool: 'shell', title: 'ls' })
+  })
+})
+
+describe('Maru Server chat: a reply that lands while history loads', () => {
+  it('folds a reply sent before the page’s answer into the page, once', async () => {
+    const h = await setup()
+    userRows(h.server, 3)
+    h.server.beforeReadAnswer = () => {
+      h.server.beforeReadAnswer = null
+      h.server.addRow({
+        kind: 'assistant',
+        id: 'late-reply',
+        conversation: CONVERSATION,
+        turn: null,
+        text: 'Done.',
+        post: 'reply',
+        attachments: [],
+        model: null,
+      })
+    }
+
+    const page = await h.chat.openSession(KEY)
+    expect(ids(page.messages)).toEqual(['m-1', 'm-2', 'm-3', 'late-reply'])
+    expect(ids(h.messages())).toEqual([])
+  })
+
+  it('skips an event the page already holds when it arrives after the answer', async () => {
+    const h = await setup()
+    userRows(h.server, 2)
+    h.server.holdEvents = true
+    h.server.addRow({
+      kind: 'assistant',
+      id: 'stored-before-read',
+      conversation: CONVERSATION,
+      turn: null,
+      text: 'Already stored.',
+      post: 'reply',
+      attachments: [],
+      model: null,
+    })
+
+    const page = await h.chat.openSession(KEY)
+    expect(ids(page.messages)).toEqual(['m-1', 'm-2', 'stored-before-read'])
+    // The held event goes out after the answer, at a seq the page covers.
+    await until(() => h.server.sentSeqs().includes(h.server.newestSeq()))
+    h.server.addRow({
+      kind: 'user',
+      id: 'after',
+      conversation: CONVERSATION,
+      turn: null,
+      text: 'Next',
+      attachments: [],
+    })
+    await until(() => h.messages().length > 0)
+    expect(ids(h.messages())).toEqual(['after'])
+  })
+})
+
+describe('Maru Server chat: streaming', () => {
+  it('streams deltas into the draft and completes it with the reply under the same id', async () => {
+    const h = await setup()
+    await h.chat.openSession(KEY)
+    const sent = await h.chat.send({ sessionKey: KEY, text: 'Plan my day', files: [] })
+    expect(sent).toEqual({ ok: true, runId: 'turn-id-1' })
+    await until(() => h.lastRun('turn-id-1')?.state === 'running')
+
+    h.server.delta('turn-id-1', 'answer-1', 'Good ')
+    h.server.delta('turn-id-1', 'answer-1', 'morning')
+    await until(() => h.lastRun('turn-id-1')?.draft === 'Good morning')
+    expect(h.lastRun('turn-id-1')).toMatchObject({ sessionKey: KEY, agentId: 'scout' })
+
+    h.server.reply('turn-id-1')
+    await until(() => h.lastRun('turn-id-1')?.state === 'done')
+    const replies = h.messages().filter((row) => row.role === 'assistant')
+    expect(replies).toEqual([expect.objectContaining({ id: 'answer-1', text: 'Good morning' })])
+    expect(h.lastRun('turn-id-1')?.draft).toBe('')
+    expect(ids(h.messages())).toEqual(['id-1', 'answer-1'])
+    expect(h.chat.runs()).toEqual([])
+  })
+
+  it('draws steps in the trace and clears the narrated text from the draft', async () => {
+    const h = await setup()
+    h.server.userMessage(CONVERSATION, 'q', 'Check the disk')
+    await until(() => h.lastRun('turn-q')?.state === 'running')
+    h.server.delta('turn-q', 'narration', 'Let me look.')
+    await until(() => h.lastRun('turn-q')?.draft === 'Let me look.')
+
+    h.server.step('turn-q', 'step-1', 'shell', 'df -h')
+    await until(() => h.lastRun('turn-q')?.steps.length === 1)
+    expect(h.lastRun('turn-q')).toMatchObject({
+      draft: '',
+      steps: [{ id: 'step-1', tool: 'shell', title: 'df -h', status: 'running' }],
+    })
+    h.server.updateRow('step-1', { status: 'done', summary: '42% used' })
+    await until(() => h.lastRun('turn-q')?.steps[0]?.status === 'done')
+    expect(h.lastRun('turn-q')?.steps).toHaveLength(1)
+    expect(
+      h
+        .messages()
+        .filter((row) => row.id === 'step-1')
+        .map((row) => row.text),
+    ).toEqual(['df -h', '42% used'])
+  })
+
+  it('picks up a running turn’s text from the page when the chat opens mid-reply', async () => {
+    const h = await setup()
+    // Started before this client knew the turn: only the stored text tells it what came so far.
+    h.server.holdEvents = true
+    h.server.userMessage(CONVERSATION, 'q', 'Write a poem')
+    h.server.delta('turn-q', 'poem', 'Roses ')
+    h.server.dropHeld()
+
+    const page = await h.chat.openSession(KEY)
+    expect(ids(page.messages)).toEqual(['q'])
+    expect(h.lastRun('turn-q')).toMatchObject({ state: 'running', draft: 'Roses ' })
+    h.server.delta('turn-q', 'poem', 'are red')
+    await until(() => h.lastRun('turn-q')?.draft === 'Roses are red')
+  })
+
+  it('resumes the draft from the turn snapshot after a reconnect', async () => {
+    const h = await setup()
+    h.server.userMessage(CONVERSATION, 'q', 'Tell me a story')
+    await until(() => h.lastRun('turn-q')?.state === 'running')
+    h.server.delta('turn-q', 'story', 'Once ')
+    await until(() => h.lastRun('turn-q')?.draft === 'Once ')
+
+    // Deltas are never stored or replayed: this one reaches no client.
+    h.server.dropNext = 1
+    h.server.cut()
+    h.server.delta('turn-q', 'story', 'upon a ')
+    await until(() => h.server.hellos.length === 2 && h.client.status().kind === 'connected')
+    await until(() => h.lastRun('turn-q')?.draft === 'Once upon a ')
+
+    h.server.delta('turn-q', 'story', 'time')
+    await until(() => h.lastRun('turn-q')?.draft === 'Once upon a time')
+    h.server.reply('turn-q')
+    await until(() => h.lastRun('turn-q')?.state === 'done')
+    expect(
+      h
+        .messages()
+        .filter((row) => row.role === 'assistant')
+        .map((row) => row.text),
+    ).toEqual(['Once upon a time'])
+  })
+})
+
+describe('Maru Server chat: send, queue, interrupt, stop', () => {
+  it('queues a second message behind the running turn and runs it after', async () => {
+    const h = await setup()
+    await h.chat.send({ sessionKey: KEY, text: 'First', files: [] })
+    await until(() => h.lastRun('turn-id-1')?.state === 'running')
+
+    await h.chat.send({ sessionKey: KEY, text: 'Second', files: [] })
+    await until(() => h.messages().some((row) => row.id === 'id-2'))
+    // A queued turn is not a run yet: it must not take the streaming draft.
+    expect(h.lastRun('turn-id-2')).toBeUndefined()
+    expect(h.chat.runs().map((run) => run.runId)).toEqual(['turn-id-1'])
+
+    h.server.reply('turn-id-1', 'One')
+    await until(() => h.lastRun('turn-id-2')?.state === 'running')
+    expect(h.lastRun('turn-id-1')?.state).toBe('done')
+  })
+
+  it('Send now stops the running turn, then sends', async () => {
+    const h = await setup()
+    await h.chat.send({ sessionKey: KEY, text: 'Long job', files: [] })
+    await until(() => h.lastRun('turn-id-1')?.state === 'running')
+
+    const sent = await h.chat.send({
+      sessionKey: KEY,
+      text: 'Do this instead',
+      files: [],
+      queueMode: 'interrupt',
+    })
+    expect(sent).toEqual({ ok: true, runId: 'turn-id-3' })
+    const calls = h.server.requests.flatMap((request) =>
+      request.method === 'conversation.stop' || request.method === 'conversation.send'
+        ? [request.method]
+        : [],
+    )
+    expect(calls).toEqual(['conversation.send', 'conversation.stop', 'conversation.send'])
+    await until(() => h.lastRun('turn-id-3')?.state === 'running')
+    expect(h.lastRun('turn-id-1')?.state).toBe('aborted')
+  })
+
+  it('Stop ends the turn and draws the server’s end row', async () => {
+    const h = await setup()
+    await h.chat.send({ sessionKey: KEY, text: 'Go', files: [] })
+    await until(() => h.lastRun('turn-id-1')?.state === 'running')
+    h.server.delta('turn-id-1', 'partial', 'Half')
+
+    await h.chat.abort(KEY)
+    await until(() => h.lastRun('turn-id-1')?.state === 'aborted')
+    expect(h.server.requests.at(-1)).toMatchObject({
+      method: 'conversation.stop',
+      params: { conversation: CONVERSATION },
+    })
+    expect(h.messages().at(-1)).toMatchObject({ role: 'system', text: 'Stopped.' })
+  })
+
+  it.each([
+    ['done', 'done'],
+    ['error', 'error'],
+    ['stopped', 'aborted'],
+    ['interrupted', 'aborted'],
+  ] as const)('a turn that ends %s ends its run %s', async (end, state) => {
+    const h = await setup()
+    await h.chat.send({ sessionKey: KEY, text: 'Hi', files: [] })
+    await until(() => h.lastRun('turn-id-1')?.state === 'running')
+    h.server.endTurn('turn-id-1', end)
+    await until(() => h.lastRun('turn-id-1')?.state === state)
+    expect(h.lastRun('turn-id-1')?.endedAt).toEqual(expect.any(Number))
+    expect(h.chat.runs()).toEqual([])
+  })
+
+  it('refuses files and edits it cannot send yet, and reports a failed send', async () => {
+    const h = await setup()
+    const file = { name: 'a.txt', mimeType: 'text/plain', data: new Uint8Array([1]) }
+    expect(await h.chat.send({ sessionKey: KEY, text: 'x', files: [file] })).toMatchObject({
+      ok: false,
+    })
+    expect(
+      await h.chat.send({ sessionKey: KEY, text: 'x', files: [], replaceId: 'q' }),
+    ).toMatchObject({ ok: false })
+    h.server.failNext = 'conversation.send'
+    expect(await h.chat.send({ sessionKey: KEY, text: 'x', files: [] })).toEqual({
+      ok: false,
+      error: 'conversation.send failed',
+    })
+  })
+})
+
+describe('Maru Server chat: bots', () => {
+  it('creates a bot under the client-made id and deletes it with bot.delete', async () => {
+    const h = await setup()
+    const created = await h.chat.createBot({ id: 'new-bot', name: 'Analyst', emoji: '📈' })
+    expect(created).toEqual({ ok: true, agentId: 'new-bot' })
+    expect(h.server.requests.find((request) => request.method === 'bot.create')).toMatchObject({
+      params: { id: 'new-bot', name: 'Analyst', appearance: { emoji: '📈' } },
+    })
+    await until(() => h.client.roster().bots.some((bot) => bot.id === 'new-bot'))
+
+    // A retry sends the same id, so the server keeps one bot.
+    expect(await h.chat.createBot({ id: 'new-bot', name: 'Analyst' })).toEqual(created)
+    expect(h.server.bots().filter((bot) => bot.id === 'new-bot')).toHaveLength(1)
+
+    expect(await h.chat.deleteBot('new-bot')).toEqual({ ok: true })
+    expect(h.server.requests.at(-1)).toMatchObject({
+      method: 'bot.delete',
+      params: { id: 'new-bot', key: expect.any(String) },
+    })
+    await until(() => !h.client.roster().bots.some((bot) => bot.id === 'new-bot'))
+  })
+
+  it('reports a failed create and delete so the store can roll back', async () => {
+    const h = await setup()
+    h.server.failNext = 'bot.create'
+    expect(await h.chat.createBot({ id: 'new-bot', name: 'Analyst' })).toEqual({
+      ok: false,
+      error: 'bot.create failed',
+    })
+    expect(h.server.bots().map((bot) => bot.id)).toEqual(['scout'])
+    h.server.failNext = 'bot.delete'
+    expect(await h.chat.deleteBot('scout')).toEqual({ ok: false, error: 'bot.delete failed' })
+    expect(h.server.bots().map((bot) => bot.id)).toEqual(['scout'])
+  })
+})

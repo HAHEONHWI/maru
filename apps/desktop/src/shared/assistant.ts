@@ -137,6 +137,8 @@ export type AssistantIndex = {
   agents: Agent[]
   sessions: Session[]
   routines: Routine[]
+  /** A Maru Server is paired: new bots are created there, with ids the app makes (spec 0023). */
+  serverPaired?: boolean
 }
 
 export type RunState = 'running' | 'done' | 'error' | 'aborted'
@@ -384,6 +386,8 @@ export type AssistantPush =
   | { type: 'open-session'; sessionKey: string }
 
 export type CreateAgentInput = {
+  /** Set for a bot created on the Maru Server: the id the app made for it (spec 0023). */
+  id?: string
   name: string
   title?: string | null
   model?: string | null

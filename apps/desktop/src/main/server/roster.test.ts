@@ -97,6 +97,23 @@ describe('roster merge with a Maru Server', () => {
     )
   })
 
+  it('gives each shown server bot its main chat and flags a paired server', async () => {
+    const { server, service } = await pairedService()
+    server.createBot('helper', 'Helper')
+    server.createBot('shared-id', 'Server twin')
+    await service.pair({ url: server.url, code: server.issueCode() })
+    await until(() => service.roster().bots.length === 2)
+
+    const merged = mergeRoster(gatewayIndex, service.roster(), { paired: true })
+    expect(merged.index.serverPaired).toBe(true)
+    expect(merged.index.sessions.map((session) => [session.key, session.agentId])).toEqual([
+      ['agent:helper:main', 'helper'],
+    ])
+    expect(mergeRoster(gatewayIndex, { bots: [], conversations: [] }).index.serverPaired).toBe(
+      undefined,
+    )
+  })
+
   it('updates the roster as server bots change and empties it on remove', async () => {
     const { server, service } = await pairedService()
     const rosters: string[][] = []

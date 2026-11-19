@@ -11,7 +11,9 @@ import {
   type Conversation,
   type ErrorCode,
   type EventFrame,
+  type Message,
   type RequestFrame,
+  type Turn,
 } from '@chaeyn/maru-protocol'
 import { WebSocket, WebSocketServer } from 'ws'
 
@@ -51,6 +53,17 @@ type Live = { socket: WebSocket; device: string; sent: number[] }
 
 type Pending = { socket: WebSocket; nonce: string }
 
+type StepStatus = Extract<Message, { kind: 'step' }>['status']
+
+/** A row before the server gives it a `seq` and a time. */
+type NewRow = Message extends infer M
+  ? M extends Message
+    ? Omit<M, 'seq' | 'createdAt' | 'replaced'>
+    : never
+  : never
+
+const TERMINAL = new Set<Turn['state']>(['done', 'error', 'stopped', 'interrupted'])
+
 /**
  * A Maru Server stand-in for desktop tests: `POST /pair`, the `challenge` and
  * `hello` handshake with a real Ed25519 check, `bot.list`, and resume by `seq`
@@ -82,6 +95,16 @@ export class FakeMaruServer {
   failHello: ErrorCode | null = null
   /** Leave the next `hello` unanswered, as a server that hangs would. */
   ignoreHello = false
+  /** Runs after a `conversation.read` page is taken and before it is answered. */
+  beforeReadAnswer: (() => void) | null = null
+  /** Store events without sending them until `flushHeld()`, as a server that flushes late. */
+  holdEvents = false
+  readonly #heldFrames: EventFrame[] = []
+  /** Refuse the next call of this method with `unavailable`. */
+  failNext: string | null = null
+  readonly #messages = new Map<string, Message[]>()
+  readonly #turns = new Map<string, Turn>()
+  #clock = 0
 
   private constructor(http: Server, port: number) {
     this.#http = http
@@ -146,9 +169,213 @@ export class FakeMaruServer {
   }
 
   deleteBot(id: string): void {
+    this.#messages.delete(`${id}-main`)
     this.#bots.delete(id)
     this.#conversations.delete(`${id}-main`)
     this.#store({ event: 'bot', seq: 0, data: { change: 'delete', id } })
+  }
+
+  messages(conversation: string): Message[] {
+    return this.#messages.get(conversation) ?? []
+  }
+
+  turn(id: string): Turn {
+    const turn = this.#turns.get(id)
+    if (!turn) throw new Error(`no turn ${id}`)
+    return turn
+  }
+
+  #at(): string {
+    this.#clock += 1
+    return new Date(Date.parse(AT) + this.#clock * 1000).toISOString()
+  }
+
+  /** Store a row at the next per-conversation `seq` and send its `message` event. */
+  addRow(row: NewRow): Message {
+    const rows = this.#messages.get(row.conversation) ?? []
+    const stored = {
+      replaced: false,
+      ...row,
+      seq: (rows.at(-1)?.seq ?? 0) + 1,
+      createdAt: this.#at(),
+    } as Message
+    rows.push(stored)
+    this.#messages.set(row.conversation, rows)
+    this.#store({ event: 'message', seq: 0, data: stored })
+    return stored
+  }
+
+  /** Change a stored row, as a step that finishes does, and send its `message` event. */
+  updateRow(id: string, change: Partial<Message>): void {
+    for (const rows of this.#messages.values()) {
+      const at = rows.findIndex((row) => row.id === id)
+      const row = rows[at]
+      if (!row) continue
+      rows[at] = { ...row, ...change } as Message
+      this.#store({ event: 'message', seq: 0, data: rows[at] })
+      return
+    }
+    throw new Error(`no message ${id}`)
+  }
+
+  #setTurn(turn: Turn): void {
+    this.#turns.set(turn.id, turn)
+    this.#store({ event: 'turn', seq: 0, data: turn })
+  }
+
+  /** A user message and its turn, `queued` behind a running one, as `conversation.send` stores them. */
+  userMessage(conversation: string, id: string, text: string): Turn {
+    const busy = [...this.#turns.values()].some(
+      (turn) => turn.conversation === conversation && !TERMINAL.has(turn.state),
+    )
+    const turn: Turn = {
+      id: `turn-${id}`,
+      conversation,
+      trigger: 'user',
+      state: busy ? 'queued' : 'running',
+      status: null,
+      attempts: [],
+      partial: null,
+      startedAt: this.#at(),
+      endedAt: null,
+    }
+    this.#turns.set(turn.id, turn)
+    this.addRow({ kind: 'user', id, conversation, turn: turn.id, text, attachments: [] })
+    this.#store({ event: 'turn', seq: 0, data: turn })
+    return turn
+  }
+
+  /** Text streamed for the turn's reply: stored on the turn, passed as `message.delta`. */
+  delta(turnId: string, message: string, text: string): void {
+    const turn = this.turn(turnId)
+    const sofar = turn.partial?.message === message ? turn.partial.text : ''
+    this.#turns.set(turnId, { ...turn, partial: { message, text: sofar + text } })
+    const frame = {
+      event: 'message.delta',
+      seq: this.#seq,
+      data: { conversation: turn.conversation, turn: turnId, message, text },
+    }
+    for (const live of this.#live) live.socket.send(JSON.stringify(frame))
+  }
+
+  /** A tool call of the turn. The text streamed before it becomes its narration. */
+  step(
+    turnId: string,
+    id: string,
+    tool: string,
+    summary: string,
+    status: StepStatus = 'running',
+  ): void {
+    const turn = this.turn(turnId)
+    this.#turns.set(turnId, { ...turn, partial: null })
+    this.addRow({
+      kind: 'step',
+      id,
+      conversation: turn.conversation,
+      turn: turnId,
+      tool,
+      status,
+      summary,
+      narration: turn.partial?.text ?? null,
+    })
+  }
+
+  /** The reply row under the streamed message id, then the turn's end. */
+  reply(turnId: string, text?: string): void {
+    const turn = this.turn(turnId)
+    const id = turn.partial?.message ?? `reply-${turnId}`
+    this.addRow({
+      kind: 'assistant',
+      id,
+      conversation: turn.conversation,
+      turn: turnId,
+      text: text ?? turn.partial?.text ?? '',
+      post: 'reply',
+      attachments: [],
+      model: null,
+    })
+    this.endTurn(turnId, 'done')
+  }
+
+  /** End a turn; every end but `done` writes an event row. The next queued turn starts. */
+  endTurn(turnId: string, state: 'done' | 'error' | 'stopped' | 'interrupted'): void {
+    const turn = this.turn(turnId)
+    if (state !== 'done') {
+      const text = { error: 'The model failed.', stopped: 'Stopped.', interrupted: 'Interrupted.' }[
+        state
+      ]
+      this.addRow({
+        kind: 'event',
+        id: `end-${turnId}`,
+        conversation: turn.conversation,
+        turn: turnId,
+        type: `turn-${state}`,
+        text,
+      })
+    }
+    this.#setTurn({ ...turn, state, partial: null, endedAt: this.#at() })
+    const next = [...this.#turns.values()].find(
+      (candidate) => candidate.conversation === turn.conversation && candidate.state === 'queued',
+    )
+    if (next) this.#setTurn({ ...next, state: 'running' })
+  }
+
+  #read(conversation: string, before: number | undefined, limit = 50) {
+    const rows = this.messages(conversation).filter(
+      (row) => before === undefined || row.seq < before,
+    )
+    const messages = rows.slice(-limit)
+    const ids = new Set(messages.flatMap((row) => (row.turn ? [row.turn] : [])))
+    const turns = [...this.#turns.values()].filter(
+      (turn) =>
+        turn.conversation === conversation && (ids.has(turn.id) || !TERMINAL.has(turn.state)),
+    )
+    return { eventSeq: this.#seq, messages, turns, more: rows.length > messages.length }
+  }
+
+  #call(request: RequestFrame): object {
+    const fail = (code: ErrorCode, message: string) => ({ ok: false, error: { code, message } })
+    if (this.failNext === request.method) {
+      this.failNext = null
+      return fail('unavailable', `${request.method} failed`)
+    }
+    switch (request.method) {
+      case 'bot.list':
+        return {
+          ok: true,
+          result: { bots: this.bots(), conversations: [...this.#conversations.values()] },
+        }
+      case 'bot.create': {
+        const { id, name, appearance } = request.params
+        if (!this.#bots.has(id)) this.createBot(id, name)
+        const bot = { ...this.#bots.get(id)!, ...(appearance ? { appearance } : {}) }
+        this.#bots.set(id, bot)
+        return { ok: true, result: bot }
+      }
+      case 'bot.delete':
+        if (!this.#bots.has(request.params.id)) return fail('not_found', 'no such bot')
+        this.deleteBot(request.params.id)
+        return { ok: true, result: {} }
+      case 'conversation.read': {
+        const { conversation, before, limit } = request.params
+        if (!this.#conversations.has(conversation)) return fail('not_found', 'no conversation')
+        return { ok: true, result: this.#read(conversation, before, limit) }
+      }
+      case 'conversation.send': {
+        const { conversation, id, text } = request.params
+        const turn = this.userMessage(conversation, id, text)
+        return { ok: true, result: { message: id, turn: turn.id } }
+      }
+      case 'conversation.stop':
+        for (const turn of [...this.#turns.values()]) {
+          if (turn.conversation === request.params.conversation && !TERMINAL.has(turn.state)) {
+            this.endTurn(turn.id, 'stopped')
+          }
+        }
+        return { ok: true, result: {} }
+      default:
+        return fail('not_found', `${request.method} is not in the fake`)
+    }
   }
 
   setUnread(conversationId: string, unread: number): void {
@@ -208,7 +435,22 @@ export class FakeMaruServer {
     this.#seq += 1
     const stored = { ...frame, seq: this.#seq } as EventFrame
     this.#log.push(stored)
-    for (const live of this.#live) this.#sendEvent(live, stored)
+    if (this.holdEvents) this.#heldFrames.push(stored)
+    else for (const live of this.#live) this.#sendEvent(live, stored)
+  }
+
+  /** Forget the events stored while `holdEvents` was on, as if no client was there for them. */
+  dropHeld(): void {
+    this.holdEvents = false
+    this.#heldFrames.length = 0
+  }
+
+  /** Send the events stored while `holdEvents` was on. */
+  flushHeld(): void {
+    this.holdEvents = false
+    for (const frame of this.#heldFrames.splice(0)) {
+      for (const live of this.#live) this.#sendEvent(live, frame)
+    }
   }
 
   #sendEvent(live: Live, frame: EventFrame): void {
@@ -292,16 +534,9 @@ export class FakeMaruServer {
       this.#live.add(live)
       return
     }
-    if (request.method === 'bot.list') {
-      respond({
-        ok: true,
-        result: { bots: this.bots(), conversations: [...this.#conversations.values()] },
-      })
-      return
-    }
-    respond({
-      ok: false,
-      error: { code: 'not_found', message: `${request.method} is not in the fake` },
-    })
+    const answer = this.#call(request)
+    if (request.method === 'conversation.read') this.beforeReadAnswer?.()
+    respond(answer)
+    if (request.method === 'conversation.read' && this.holdEvents) this.flushHeld()
   }
 }

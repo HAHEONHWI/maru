@@ -1,4 +1,11 @@
-import { id, parse } from '@chaeyn/maru-protocol'
+import {
+  id,
+  parse,
+  type EventFrame,
+  type MethodName,
+  type Params,
+  type Result,
+} from '@chaeyn/maru-protocol'
 import {
   maruServerUrlError,
   type MaruServerPairInput,
@@ -9,6 +16,7 @@ import type { SettingsFile } from '../connection/config'
 import {
   connectMaruServer,
   EMPTY_ROSTER,
+  MaruServerCallError,
   type MaruServerClient,
   type MaruServerClientOptions,
   type ServerRoster,
@@ -65,6 +73,14 @@ export type MaruServerService = {
   stop(): void
   onView(listener: (view: MaruServerView) => void): () => void
   onRoster(listener: (roster: ServerRoster) => void): () => void
+  /** Live events of the connected server, in frame order. */
+  onEvent(listener: (frame: EventFrame) => void): () => void
+  /** A method call on the connected server; see `MaruServerClient.call` for `answered`. */
+  call<M extends MethodName>(
+    method: M,
+    params: Params<M>,
+    answered?: (result: Result<M>) => void,
+  ): Promise<Result<M>>
 }
 
 /** The Maru Server connection setting: off until the user pairs a server. */
@@ -73,6 +89,7 @@ export function createMaruServerService(deps: MaruServerServiceDeps): MaruServer
   let client: MaruServerClient | null = null
   const viewListeners = new Set<(view: MaruServerView) => void>()
   const rosterListeners = new Set<(roster: ServerRoster) => void>()
+  const eventListeners = new Set<(frame: EventFrame) => void>()
 
   const view = (): MaruServerView => ({
     url: paired?.url ?? null,
@@ -107,6 +124,9 @@ export function createMaruServerService(deps: MaruServerServiceDeps): MaruServer
         emitView()
       },
       onRoster: emitRoster,
+      onEvent: (frame) => {
+        for (const listener of eventListeners) listener(frame)
+      },
     })
     emitView()
   }
@@ -161,6 +181,16 @@ export function createMaruServerService(deps: MaruServerServiceDeps): MaruServer
     onRoster(listener) {
       rosterListeners.add(listener)
       return () => rosterListeners.delete(listener)
+    },
+    onEvent(listener) {
+      eventListeners.add(listener)
+      return () => eventListeners.delete(listener)
+    },
+    call(method, params, answered) {
+      if (!client) {
+        return Promise.reject(new MaruServerCallError('unavailable', 'No Maru Server is paired'))
+      }
+      return client.call(method, params, answered)
     },
   }
 }
