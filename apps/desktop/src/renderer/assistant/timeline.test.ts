@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { Message, Run, RunStep, Subagent } from '../../shared/assistant'
+import { withDirectGroupPreamble } from '../../shared/groupRouting'
 import { buildTimeline, firstUnreadId, type TimelineItem, type Work } from './timeline'
 
 const at = (day: number, hour: number, minute: number, second = 0) =>
@@ -412,6 +413,57 @@ describe('group timeline', () => {
       retry: true,
       failure: { error: 'Overloaded', model: null },
     })
+  })
+
+  it('strips [Maru group: …] preambles on owner bubbles and keeps already-clean text unchanged', () => {
+    const withPreamble: Message = {
+      ...message('u-pre', 'user', at(15, 10, 0)),
+      text: [
+        '[Maru group: Design review]',
+        'You are the coordinator for this group chat.',
+        'Members (coordinator first):',
+        '- chief (Chief of Staff) [coordinator]',
+        'User message:',
+        'Please review the layout.',
+      ].join('\n'),
+    }
+    const clean: Message = {
+      ...message('u-clean', 'user', at(15, 10, 1)),
+      text: 'Already clean text.',
+    }
+    const items = build([withPreamble, clean], null, { group: { coordinatorId: 'chief' } })
+    const bubbles = items.filter((item) => item.kind === 'bubble')
+    expect(
+      bubbles.map((item) => [item.key, item.message.text, item.speakerAgentId ?? null]),
+    ).toEqual([
+      ['u-pre', 'Please review the layout.', null],
+      ['u-clean', 'Already clean text.', null],
+    ])
+  })
+
+  it('renders [Maru group direct: …] openers as from group <name> system events in 1:1 chats', () => {
+    const opener: Message = {
+      ...message('direct-u1', 'user', at(15, 10, 0)),
+      text: withDirectGroupPreamble(
+        { id: 'design-review', name: 'Design review' },
+        [
+          { id: 'chief', name: 'Chief', displayName: 'Chief' },
+          { id: 'research', name: 'Research', displayName: 'Research' },
+        ],
+        'p1',
+        '@Research check contrast.',
+      ),
+    }
+    const reply: Message = {
+      ...message('direct-a1', 'assistant', at(15, 10, 1)),
+      text: 'Contrast passes.',
+    }
+    const items = build([opener, reply])
+    expect(items.map(describeItem)).toEqual([
+      'stamp Today 10:00 AM',
+      'system-event from group Design review',
+      'bubble direct-a1',
+    ])
   })
 })
 

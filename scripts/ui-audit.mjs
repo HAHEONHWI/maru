@@ -98,6 +98,7 @@ export const STATES = [
   // Scrolled away from the latest message so the scroll-to-bottom button is on screen.
   { id: "chat-scrolled", scenario: "long", enter: ["scroll-up"] },
   { id: "sidebar-pins", scenario: "default", enter: ["roster"] },
+  { id: "group-live-reply", scenario: "group", enter: ["group-live"] },
   { id: "group-mention", scenario: "default", enter: ["group-mention"] },
 ];
 
@@ -228,15 +229,14 @@ async function enterState(action, arg, mac) {
   if (action === "group") {
     return wait(() => document.querySelector(arg), arg).then((button) => {
       button.click();
-      return wait(
-        () =>
-          document
-            .querySelector(".thread-scroll")
-            ?.textContent?.includes("Please review the layout.")
-            ? true
-            : null,
-        "group transcript",
-      );
+      return wait(() => {
+        const text = document.querySelector(".thread-scroll")?.textContent || "";
+        return text.includes("Please review the layout.") &&
+          text.includes("Both themes clear 4.5:1") &&
+          !text.includes("[Maru group:")
+          ? true
+          : null;
+      }, "group transcript");
     });
   }
   if (action === "palette") {
@@ -248,6 +248,23 @@ async function enterState(action, arg, mac) {
     return wait(() => document.querySelector(".palette"), "palette").then(
       () => true,
     );
+  }
+  if (action === "group-live") {
+    return wait(
+      () =>
+        [...document.querySelectorAll("button")].find(
+          (button) => button.getAttribute("aria-label") === "Desk, 2 bots",
+        ),
+      "Desk group",
+    ).then((button) => {
+      button.click();
+      return wait(
+        () =>
+          document.querySelector("[data-streaming='true']") &&
+          document.body.textContent.includes("I checked the shared notes"),
+        "live group reply",
+      ).then(() => true);
+    });
   }
   if (action === "scroll-up") {
     return wait(() => document.querySelector(".thread-scroll"), "thread").then(
@@ -730,7 +747,10 @@ async function reload(cdp) {
 async function runScenario(name, states, sizes, themes, options, mac) {
   const results = [];
   const scenario = SCENARIOS[name];
-  const app = await launch({ messages: scenario.messages, query: scenario.query });
+  const app = await launch({
+    messages: scenario.messages,
+    query: scenario.query ?? {},
+  });
   try {
     const { cdp } = app;
     await cdp.send("Page.enable");

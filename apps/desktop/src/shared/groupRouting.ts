@@ -7,7 +7,7 @@
  * {@link mergeGroupThread} is the data contract the group thread renders.
  */
 
-import { mainSessionKey, type Message } from './assistant'
+import { isSilentAssistantText, mainSessionKey, type Message } from './assistant'
 import type { BotGroup } from './groups'
 
 export type GroupMemberName = {
@@ -109,8 +109,25 @@ export function routeGroupPost(
   }
 }
 
+const GROUP_PREAMBLE_RE = /^\[Maru group:\s*.+\]$/
 const DIRECT_MARKER_RE = /^\[Maru group direct: group-(\S+) post=(\S+)\]$/
+const DIRECT_GROUP_NAME_RE = /^The user addressed you by name in the group chat "([^"]+)"\./
 const USER_MESSAGE_LINE = 'User message:'
+
+function normalizeNewlines(text: string): string {
+  return text.includes('\r\n') ? text.replace(/\r\n/g, '\n') : text
+}
+
+function firstLine(text: string): string {
+  const newline = text.indexOf('\n')
+  return (newline < 0 ? text : text.slice(0, newline)).trim()
+}
+
+function textAfterUserMessageLine(text: string): string {
+  const lines = text.split('\n')
+  const body = lines.indexOf(USER_MESSAGE_LINE)
+  return body < 0 ? '' : lines.slice(body + 1).join('\n')
+}
 
 /**
  * The text Maru sends to an addressed bot's main session. The first line is a
@@ -137,14 +154,67 @@ export function withDirectGroupPreamble(
 export function readDirectGroupMarker(
   text: string,
 ): { slug: string; postId: string; userText: string } | null {
-  const newline = text.indexOf('\n')
-  const first = (newline < 0 ? text : text.slice(0, newline)).trim()
-  const match = DIRECT_MARKER_RE.exec(first)
+  const normalized = normalizeNewlines(text)
+  const match = DIRECT_MARKER_RE.exec(firstLine(normalized))
   if (!match?.[1] || !match[2]) return null
-  const lines = text.split('\n')
+  return { slug: match[1], postId: match[2], userText: textAfterUserMessageLine(normalized) }
+}
+
+/** The words the user typed in a group or direct-group post. Other text is unchanged. */
+export function stripGroupPostPreamble(text: string): string {
+  const normalized = normalizeNewlines(text)
+  const direct = readDirectGroupMarker(normalized)
+  if (direct) return direct.userText
+  if (!GROUP_PREAMBLE_RE.test(firstLine(normalized))) return text
+  return textAfterUserMessageLine(normalized)
+}
+
+/** Reads the display name embedded in line 2 of {@link withDirectGroupPreamble}, if present. */
+export function readDirectGroupName(text: string): string | null {
+  const normalized = normalizeNewlines(text)
+  const lines = normalized.split('\n')
+  if (!DIRECT_MARKER_RE.test(lines[0]?.trim() ?? '')) return null
+  const match = DIRECT_GROUP_NAME_RE.exec(lines[1]?.trim() ?? '')
+  return match?.[1]?.trim() || null
+}
+
+/**
+ * Strips a `[Maru group: …]` or `[Maru group direct: …]` preamble, returning
+ * only the user's words. Already-clean text passes through unchanged.
+ */
+export function stripGroupPreamble(text: string): string {
+  const normalized = normalizeNewlines(text)
+  const newline = normalized.indexOf('\n')
+  if (newline < 0) return text
+  const first = normalized.slice(0, newline).trim()
+  const direct = readDirectGroupMarker(normalized)
+  if (direct) {
+    const lines = normalized.split('\n')
+    return lines.includes(USER_MESSAGE_LINE) ? direct.userText : lines.slice(1).join('\n')
+  }
+  if (!GROUP_PREAMBLE_RE.test(first)) return text
+  const lines = normalized.split('\n')
   const body = lines.indexOf(USER_MESSAGE_LINE)
-  const userText = body < 0 ? '' : lines.slice(body + 1).join('\n')
-  return { slug: match[1], postId: match[2], userText }
+  return body >= 0 ? lines.slice(body + 1).join('\n') : lines.slice(1).join('\n')
+}
+
+function isVisibleDirectReply(message: Message): boolean {
+  if (message.role !== 'assistant') return false
+  if (message.failure) return true
+  return !isSilentAssistantText(message.text) || message.attachments.length > 0
+}
+
+/**
+ * True when a member's loaded transcript starts mid-turn: visible assistant
+ * replies appear before the first user message, so the turn's group marker may
+ * live on an older page.
+ */
+export function hasLeadingMidTurnReplies(messages: readonly Message[]): boolean {
+  for (const message of messages) {
+    if (message.role === 'user') return false
+    if (isVisibleDirectReply(message)) return true
+  }
+  return false
 }
 
 /** One row of the group thread, oldest first. */
@@ -179,6 +249,13 @@ export function mergeGroupThread(input: {
   groupMessages: readonly Message[]
   /** Main-session transcripts keyed by member agent id. */
   memberMessages: Readonly<Record<string, readonly Message[]>>
+  /**
+   * Controls whether leading mid-turn assistant replies (before the first user
+   * message on a member's loaded pages) render at their own timestamps without
+   * a `postId`. Defaults to `true` so replies never vanish; pass a member-id
+   * set to hold back only members whose older-page lookup is still in flight.
+   */
+  includeOrphanReplies?: boolean | ReadonlySet<string>
 }): GroupThreadEntry[] {
   const { group } = input
   const rows: Collected[] = []
@@ -186,12 +263,21 @@ export function mergeGroupThread(input: {
   const directReplies = new Set<string>()
   const posts = new Map<string, Collected>()
 
+  const allowsOrphans = (agentId: string): boolean => {
+    const setting = input.includeOrphanReplies
+    if (setting === undefined) return true
+    return typeof setting === 'boolean' ? setting : setting.has(agentId)
+  }
+
   for (const agentId of group.memberIds) {
     const messages = input.memberMessages[agentId] ?? []
     const sessionKey = mainSessionKey(agentId)
+    let sawUser = false
     let postId: string | null = null
+    const orphanFallback = allowsOrphans(agentId)
     for (const message of messages) {
       if (message.role === 'user') {
+        sawUser = true
         const marker = readDirectGroupMarker(message.text)
         postId = marker?.slug === group.id ? marker.postId : null
         if (!marker || !postId) continue
@@ -209,17 +295,29 @@ export function mergeGroupThread(input: {
         })
         continue
       }
-      if (!postId || message.role !== 'assistant' || message.text.trim() === '') continue
-      directReplies.add(`${agentId}\n${message.text.trim()}`)
-      rows.push({
-        message,
-        speakerAgentId: agentId,
-        source: 'direct',
-        sessionKey,
-        postId,
-        rank: 2,
-        seq: seq++,
-      })
+      if (!isVisibleDirectReply(message)) continue
+      if (postId) {
+        if (message.text.trim()) directReplies.add(`${agentId}\n${message.text.trim()}`)
+        rows.push({
+          message,
+          speakerAgentId: agentId,
+          source: 'direct',
+          sessionKey,
+          postId,
+          rank: 2,
+          seq: seq++,
+        })
+      } else if (!sawUser && orphanFallback) {
+        if (message.text.trim()) directReplies.add(`${agentId}\n${message.text.trim()}`)
+        rows.push({
+          message,
+          speakerAgentId: agentId,
+          source: 'direct',
+          sessionKey,
+          rank: 2,
+          seq: seq++,
+        })
+      }
     }
   }
 

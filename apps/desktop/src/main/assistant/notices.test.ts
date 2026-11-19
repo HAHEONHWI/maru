@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { withDirectGroupPreamble } from '../../shared/groupRouting'
 import { NOTIFICATION_DEFAULTS } from '../../shared/notifications'
 import {
   describeNotice,
@@ -413,6 +414,30 @@ describe('describeNotice', () => {
     )
     expect(describeNotice(state, DESK, { kind: 'needs-input', body: null })?.body).toBe(
       'Needs your input',
+    )
+  })
+
+  it('shows only the typed text of a group post and a direct post', () => {
+    const typed = 'Plan the launch.\nThen the budget.'
+    const group = [
+      '[Maru group: Desk]',
+      'You are the coordinator for this group chat.',
+      'Members (coordinator first):',
+      '- chief (Chief) [coordinator]',
+      'User message:',
+      typed,
+    ].join('\n')
+    const direct = withDirectGroupPreamble(
+      { id: 'desk', name: 'Desk' },
+      [{ id: 'chief', name: 'Chief', displayName: 'Chief' }],
+      'p1',
+      typed,
+    )
+    expect(describeNotice(state, DESK, { kind: 'done', body: group })?.body).toBe(
+      'Plan the launch.',
+    )
+    expect(describeNotice(state, DESK, { kind: 'done', body: direct })?.body).toBe(
+      'Plan the launch.',
     )
   })
 })

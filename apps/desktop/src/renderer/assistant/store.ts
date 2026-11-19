@@ -25,13 +25,21 @@ import {
   type RoutineScheduleInput,
   type Run,
   type Session,
+  type SessionHistory,
   type Subagent,
 } from '../../shared/assistant'
 import { asSessionHistory, prependOlderMessages } from './olderHistory'
 import type { AccountCapabilities } from '../../shared/account-capabilities'
+import {
+  hasLeadingMidTurnReplies,
+  mergeGroupThread,
+  readDirectGroupMarker,
+  stripGroupPreamble,
+} from '../../shared/groupRouting'
+import { parseGroupSessionKey } from '../../shared/groups'
 import { agentAppearanceStore } from './agentAppearance'
 import { withGroupPreamble } from './groupPreamble'
-import { getBotGroup } from './groups'
+import { getBotGroup, subscribeBotGroups } from './groups'
 import type {
   ControlsTarget,
   ControlsView,
@@ -150,6 +158,11 @@ export type AssistantState = {
    * already in flight is dropped instead of prepended onto the new tail.
    */
   historyPaging: Record<string, { older: 'more' | 'start' | 'loading'; epoch: number }>
+  /**
+   * Member main sessions currently loading older pages (at most 3) to locate
+   * the group marker for leading mid-turn assistant replies.
+   */
+  memberMarkerSearch: Record<string, boolean>
   outbox: Record<string, TimelineEntry[]>
   view: View | null
   rail: Rail
@@ -185,7 +198,16 @@ export type LocalEvent =
   | { type: 'select-subagent'; sessionKey: string | null }
   | { type: 'transcript'; sessionKey: string; transcript: Transcript; hasMore?: boolean }
   | { type: 'history-requested'; sessionKey: string }
-  | { type: 'history'; sessionKey: string; transcript: Transcript; hasMore?: boolean }
+  | { type: 'history-stale'; sessionKey: string }
+  | {
+      type: 'history'
+      sessionKey: string
+      transcript: Transcript
+      hasMore?: boolean
+      /** Preserves live messages strictly newer than the fetched tail on member refreshes. */
+      keepNewerLive?: boolean
+    }
+  | { type: 'member-marker-search'; sessionKey: string; active: boolean }
   | { type: 'history-older-requested'; sessionKey: string }
   | {
       type: 'history-older'
@@ -212,6 +234,8 @@ export type StoreEvent = AssistantPush | LocalEvent
 
 const MAX_FINISHED_RUNS = 50
 const MAX_LOCAL_EVENTS = 200
+const MAX_MEMBER_OLDER_PAGES = 3
+const LIVE_DUPLICATE_WINDOW_MS = 10_000
 
 export const initialState: AssistantState = {
   index: { connection: { kind: 'connecting' }, agents: [], sessions: [], routines: [] },
@@ -221,6 +245,7 @@ export const initialState: AssistantState = {
   transcripts: {},
   historyReads: {},
   historyPaging: {},
+  memberMarkerSearch: {},
   outbox: {},
   view: null,
   rail: { open: true, tab: 'workers', child: null },
@@ -302,24 +327,92 @@ function settleOlderPage(
   }
 }
 
-/** Drops optimistic user messages once the Gateway echoes the same text back. */
-function reconcileOutbox(
+function dropMatchedOutbox(
   outbox: AssistantState['outbox'],
   sessionKey: string,
-  incoming: Message[],
+  userTexts: readonly string[],
 ): AssistantState['outbox'] {
+  if (userTexts.length === 0) return outbox
   const pending = outbox[sessionKey]
   if (!pending?.length) return outbox
   const remaining = [...pending]
-  for (const message of incoming) {
-    if (message.role !== 'user') continue
+  for (const text of userTexts) {
     const match = remaining.findIndex(
-      (entry) => entry.delivery.state !== 'failed' && entry.message.text === message.text,
+      (entry) =>
+        entry.delivery.state !== 'failed' && stripGroupPreamble(entry.message.text) === text,
     )
     if (match >= 0) remaining.splice(match, 1)
   }
   if (remaining.length === pending.length) return outbox
   return remaining.length ? { ...outbox, [sessionKey]: remaining } : omit(outbox, sessionKey)
+}
+
+/**
+ * Drops optimistic user messages once a stored or direct copy appears, stripping
+ * `[Maru group: …]` and `[Maru group direct: …]` preambles before comparing.
+ * When `crossSession` is true, a direct group post landing on a member's `main`
+ * session also clears the matching optimistic entry from that group's outbox.
+ */
+function reconcileOutbox(
+  outbox: AssistantState['outbox'],
+  sessionKey: string,
+  incoming: Message[],
+  options: { crossSession?: boolean; previousIds?: ReadonlySet<string> } = {},
+): AssistantState['outbox'] {
+  const userMessages = incoming.filter((message) => message.role === 'user')
+  if (userMessages.length === 0) return outbox
+
+  let next = dropMatchedOutbox(
+    outbox,
+    sessionKey,
+    userMessages.map((message) => stripGroupPreamble(message.text)),
+  )
+
+  if (options.crossSession === false) return next
+
+  const bySlug = new Map<string, string[]>()
+  for (const message of userMessages) {
+    if (options.previousIds?.has(message.id)) continue
+    const marker = readDirectGroupMarker(message.text)
+    if (!marker) continue
+    const list = bySlug.get(marker.slug)
+    if (list) list.push(marker.userText)
+    else bySlug.set(marker.slug, [marker.userText])
+  }
+  if (bySlug.size === 0) return next
+
+  for (const outboxKey of Object.keys(next)) {
+    if (outboxKey === sessionKey) continue
+    const slug = parseGroupSessionKey(outboxKey)?.slug
+    if (!slug) continue
+    const texts = bySlug.get(slug)
+    if (texts) next = dropMatchedOutbox(next, outboxKey, texts)
+  }
+  return next
+}
+
+/** Keeps live messages strictly newer than a fetched tail when a refresh raced ahead of persistence. */
+function mergeNewerLiveMessages(
+  previous: readonly Message[],
+  fetched: readonly Message[],
+): Message[] {
+  if (previous.length === 0) return [...fetched]
+  const maxFetched = fetched.reduce(
+    (max, message) => Math.max(max, message.timestamp),
+    Number.NEGATIVE_INFINITY,
+  )
+  const kept = previous.filter(
+    (message) =>
+      message.timestamp > maxFetched &&
+      !fetched.some(
+        (candidate) =>
+          candidate.id === message.id ||
+          (candidate.role === message.role &&
+            candidate.text === message.text &&
+            Math.abs(candidate.timestamp - message.timestamp) <= LIVE_DUPLICATE_WINDOW_MS),
+      ),
+  )
+  return kept.length > 0 ? upsertMessages([...fetched], kept) : [...fetched]
 }
 
 function pruneRuns(runs: Record<string, Run>): Record<string, Run> {
@@ -564,7 +657,9 @@ export function applyPush(state: AssistantState, event: StoreEvent): AssistantSt
       return {
         ...withLiveRows(state, event.sessionKey, [event.message]),
         transcripts,
-        outbox: reconcileOutbox(state.outbox, event.sessionKey, [event.message]),
+        outbox: reconcileOutbox(state.outbox, event.sessionKey, [event.message], {
+          crossSession: transcript?.status === 'ready',
+        }),
         streaming:
           event.message.role === 'assistant'
             ? omit(state.streaming, event.sessionKey)
@@ -577,6 +672,7 @@ export function applyPush(state: AssistantState, event: StoreEvent): AssistantSt
       if (transcript?.status !== 'ready') {
         return withOlderPage(base, event.sessionKey, event.hasMore)
       }
+      const previousIds = new Set(transcript.messages.map((message) => message.id))
       const reads = base.historyReads[event.sessionKey]
       const messages = event.replace
         ? upsertMessages(event.messages, reads?.live ?? [])
@@ -588,7 +684,7 @@ export function applyPush(state: AssistantState, event: StoreEvent): AssistantSt
             ...state.transcripts,
             [event.sessionKey]: { status: 'ready', messages },
           },
-          outbox: reconcileOutbox(state.outbox, event.sessionKey, event.messages),
+          outbox: reconcileOutbox(state.outbox, event.sessionKey, event.messages, { previousIds }),
         },
         event.sessionKey,
         event.hasMore,
@@ -636,21 +732,47 @@ export function applyPush(state: AssistantState, event: StoreEvent): AssistantSt
         },
       }
     }
+    case 'history-stale': {
+      const reads = state.historyReads[event.sessionKey]
+      if (!reads) return state
+      const historyReads =
+        reads.pending > 1
+          ? { ...state.historyReads, [event.sessionKey]: { ...reads, pending: reads.pending - 1 } }
+          : omit(state.historyReads, event.sessionKey)
+      return { ...state, historyReads }
+    }
     case 'history': {
       const reads = state.historyReads[event.sessionKey]
       const historyReads =
         reads && reads.pending > 1
           ? { ...state.historyReads, [event.sessionKey]: { ...reads, pending: reads.pending - 1 } }
           : omit(state.historyReads, event.sessionKey)
-      const transcript: Transcript =
-        event.transcript.status === 'ready' && reads
-          ? { status: 'ready', messages: upsertMessages(event.transcript.messages, reads.live) }
-          : event.transcript
+      const previous = state.transcripts[event.sessionKey]
+      let transcript: Transcript = event.transcript
+      if (event.transcript.status === 'ready') {
+        let messages = reads
+          ? upsertMessages(event.transcript.messages, reads.live)
+          : event.transcript.messages
+        if (event.keepNewerLive && previous?.status === 'ready') {
+          messages = mergeNewerLiveMessages(previous.messages, messages)
+        }
+        transcript = { status: 'ready', messages }
+      }
       const next = applyPush(
         { ...state, historyReads },
         { type: 'transcript', sessionKey: event.sessionKey, transcript },
       )
       return withOlderPage(next, event.sessionKey, event.hasMore)
+    }
+    case 'member-marker-search': {
+      const current = state.memberMarkerSearch[event.sessionKey] === true
+      if (current === event.active) return state
+      return {
+        ...state,
+        memberMarkerSearch: event.active
+          ? { ...state.memberMarkerSearch, [event.sessionKey]: true }
+          : omit(state.memberMarkerSearch, event.sessionKey),
+      }
     }
     case 'history-older-requested': {
       const paging = state.historyPaging[event.sessionKey]
@@ -698,6 +820,10 @@ export function applyPush(state: AssistantState, event: StoreEvent): AssistantSt
     }
     case 'transcript': {
       const previous = state.transcripts[event.sessionKey]
+      const previousIds =
+        previous?.status === 'ready'
+          ? new Set(previous.messages.map((message) => message.id))
+          : undefined
       const transcript =
         event.transcript.status === 'failed' && previous?.status === 'ready'
           ? previous
@@ -710,7 +836,7 @@ export function applyPush(state: AssistantState, event: StoreEvent): AssistantSt
       )
       const outbox =
         transcript.status === 'ready'
-          ? reconcileOutbox(state.outbox, event.sessionKey, transcript.messages)
+          ? reconcileOutbox(state.outbox, event.sessionKey, transcript.messages, { previousIds })
           : state.outbox
       return withOlderPage({ ...state, transcripts, view, outbox }, event.sessionKey, event.hasMore)
     }
@@ -891,10 +1017,64 @@ function runsForGroup(
   if (!memberIds || memberIds.length === 0) return sessionRuns
   const members = new Set(memberIds)
   const seen = new Set(sessionRuns.map((run) => run.runId))
-  const extra = Object.values(state.runs).filter(
-    (run) => run.state === 'running' && !seen.has(run.runId) && members.has(run.agentId),
-  )
+  const extra = Object.values(state.runs).filter((run) => {
+    if (run.state !== 'running' || seen.has(run.runId)) return false
+    const agentId = run.agentId || agentIdFromKey(run.sessionKey)
+    return !!agentId && members.has(agentId) && run.sessionKey === mainSessionKey(agentId)
+  })
   return extra.length === 0 ? sessionRuns : [...sessionRuns, ...extra]
+}
+
+function groupTimelineFor(
+  state: AssistantState,
+  groupId: string,
+  coordinatorId: string,
+  sessionKey: string,
+  unreadId: string | null,
+  now: number,
+): TimelineItem[] {
+  const storedGroup = getBotGroup(groupId)
+  const memberIds = storedGroup?.memberIds
+  const groupTranscript = state.transcripts[sessionKey]
+  const groupMessages = groupTranscript?.status === 'ready' ? groupTranscript.messages : []
+  const memberMessages: Record<string, readonly Message[]> = {}
+  const includeOrphanReplies = new Set<string>()
+  for (const memberId of memberIds ?? []) {
+    const memberKey = mainSessionKey(memberId)
+    const transcript = state.transcripts[memberKey]
+    if (transcript?.status === 'ready') memberMessages[memberId] = transcript.messages
+    if (!state.memberMarkerSearch[memberKey]) includeOrphanReplies.add(memberId)
+  }
+  const merged = mergeGroupThread({
+    group: {
+      id: groupId,
+      sessionKey,
+      coordinatorId,
+      memberIds: memberIds ?? [],
+    },
+    groupMessages,
+    memberMessages,
+    includeOrphanReplies,
+  })
+  const delivered: TimelineEntry[] = merged.map((entry) => ({
+    message: entry.message,
+    delivery: { state: 'delivered' },
+    speakerAgentId: entry.speakerAgentId,
+    source: entry.source,
+    sessionKey: entry.sessionKey,
+    ...(entry.postId ? { postId: entry.postId } : {}),
+  }))
+  const thread: GroupThread = { coordinatorId, coordinatorSessionKey: sessionKey }
+  return buildTimeline({
+    entries: [...delivered, ...(state.outbox[sessionKey] ?? [])],
+    firstUnreadId: unreadId,
+    runs: runsForGroup(state, sessionKey, memberIds),
+    draft: selectActiveRun(state, sessionKey),
+    subagents: selectSubagents(state, sessionKey),
+    now,
+    topicAt: state.topicDividers[sessionKey] ?? [],
+    group: thread,
+  })
 }
 
 function timelineFor(
@@ -902,27 +1082,21 @@ function timelineFor(
   sessionKey: string,
   unreadId: string | null,
   now: number,
-  group?: { coordinatorId: string; memberIds?: readonly string[] } | null,
 ): TimelineItem[] {
   const transcript = state.transcripts[sessionKey]
   const delivered: TimelineEntry[] =
     transcript?.status === 'ready'
       ? transcript.messages.map((message) => ({ message, delivery: { state: 'delivered' } }))
       : []
-  const thread: GroupThread | null = group
-    ? { coordinatorId: group.coordinatorId, coordinatorSessionKey: sessionKey }
-    : null
   return buildTimeline({
     entries: [...delivered, ...(state.outbox[sessionKey] ?? [])],
     firstUnreadId: unreadId,
-    runs: group
-      ? runsForGroup(state, sessionKey, group.memberIds)
-      : selectSessionRuns(state, sessionKey),
+    runs: selectSessionRuns(state, sessionKey),
     draft: selectActiveRun(state, sessionKey),
     subagents: selectSubagents(state, sessionKey),
     now,
     topicAt: state.topicDividers[sessionKey] ?? [],
-    group: thread,
+    group: null,
   })
 }
 
@@ -955,10 +1129,7 @@ export function selectTimeline(state: AssistantState, now: number): Conversation
   const unreadId =
     session.kind === 'existing' && session.unread.kind === 'at' ? session.unread.messageId : null
   if (view.kind === 'group') {
-    return timelineFor(state, session.key, unreadId, now, {
-      coordinatorId: view.coordinatorId,
-      memberIds: getBotGroup(view.groupId)?.memberIds,
-    })
+    return groupTimelineFor(state, view.groupId, view.coordinatorId, session.key, unreadId, now)
   }
   return mergeConversationFeed({
     mainItems: timelineFor(state, session.key, unreadId, now),
@@ -1148,6 +1319,117 @@ export function createAssistantStore(
     )
   }
 
+  function openGroupId(current: AssistantState): string | null {
+    return current.view?.kind === 'group' ? current.view.groupId : null
+  }
+
+  function openGroupMemberKeys(current: AssistantState): string[] {
+    if (current.view?.kind !== 'group') return []
+    const group = getBotGroup(current.view.groupId)
+    if (!group) return []
+    return group.memberIds.map(mainSessionKey)
+  }
+
+  const memberReadSeq = new Map<string, number>()
+
+  async function seekMemberMarker(sessionKey: string, epoch: number): Promise<void> {
+    if (!api.loadOlder) return
+    let pages = 0
+    while (pages < MAX_MEMBER_OLDER_PAGES) {
+      if (!openGroupMemberKeys(state).includes(sessionKey)) break
+      const paging = state.historyPaging[sessionKey]
+      const transcript = state.transcripts[sessionKey]
+      if (!paging || paging.epoch !== epoch || paging.older !== 'more') break
+      if (transcript?.status !== 'ready' || !hasLeadingMidTurnReplies(transcript.messages)) break
+      const beforeCount = transcript.messages.length
+      pages += 1
+      dispatch({ type: 'history-older-requested', sessionKey })
+      let result: SessionHistory
+      try {
+        result = await api.loadOlder(sessionKey)
+      } catch {
+        const current = state.historyPaging[sessionKey]
+        if (current && current.epoch === epoch && current.older === 'loading') {
+          dispatch({ type: 'history-older-failed', sessionKey })
+        }
+        break
+      }
+      const current = state.historyPaging[sessionKey]
+      if (!current || current.epoch !== epoch || current.older !== 'loading') break
+      const page = asSessionHistory(result)
+      dispatch({
+        type: 'history-older',
+        sessionKey,
+        messages: page.messages,
+        hasMore: page.hasMore === true,
+        ...(page.replace ? { replace: true } : {}),
+      })
+      if (page.replace) break
+      const after = state.transcripts[sessionKey]
+      const afterCount = after?.status === 'ready' ? after.messages.length : beforeCount
+      if (afterCount <= beforeCount) break
+    }
+    if (state.memberMarkerSearch[sessionKey] && state.historyPaging[sessionKey]?.epoch === epoch) {
+      dispatch({ type: 'member-marker-search', sessionKey, active: false })
+    }
+  }
+
+  function loadMember(sessionKey: string): void {
+    const seq = (memberReadSeq.get(sessionKey) ?? 0) + 1
+    memberReadSeq.set(sessionKey, seq)
+    dispatch({ type: 'history-requested', sessionKey })
+    api.readSession(sessionKey).then(
+      (result) => {
+        if (memberReadSeq.get(sessionKey) !== seq) {
+          dispatch({ type: 'history-stale', sessionKey })
+          return
+        }
+        const page = asSessionHistory(result)
+        const reads = state.historyReads[sessionKey]
+        const combined = reads ? upsertMessages(page.messages, reads.live) : page.messages
+        const needsOlder =
+          !!api.loadOlder &&
+          page.hasMore === true &&
+          openGroupMemberKeys(state).includes(sessionKey) &&
+          hasLeadingMidTurnReplies(combined)
+        if (needsOlder) {
+          dispatch({ type: 'member-marker-search', sessionKey, active: true })
+        } else if (state.memberMarkerSearch[sessionKey]) {
+          dispatch({ type: 'member-marker-search', sessionKey, active: false })
+        }
+        dispatch({
+          type: 'history',
+          sessionKey,
+          transcript: { status: 'ready', messages: page.messages },
+          ...(page.hasMore === undefined ? {} : { hasMore: page.hasMore }),
+          keepNewerLive: true,
+        })
+        if (needsOlder) {
+          const epoch = state.historyPaging[sessionKey]?.epoch
+          if (epoch !== undefined) void seekMemberMarker(sessionKey, epoch)
+        }
+      },
+      (error: unknown) => {
+        if (memberReadSeq.get(sessionKey) !== seq) {
+          dispatch({ type: 'history-stale', sessionKey })
+          return
+        }
+        if (state.memberMarkerSearch[sessionKey]) {
+          dispatch({ type: 'member-marker-search', sessionKey, active: false })
+        }
+        const transcript: Transcript = { status: 'failed', error: errorText(error) }
+        dispatch({ type: 'history', sessionKey, transcript })
+      },
+    )
+  }
+
+  function refreshGroupMembers(onlyMissing = false): void {
+    for (const memberKey of openGroupMemberKeys(state)) {
+      if (onlyMissing && state.transcripts[memberKey]) continue
+      loadMember(memberKey)
+    }
+  }
+
   function ensureRoutineTranscripts(agentId: string): void {
     for (const session of agentRoutineSessions(state.index.sessions, agentId)) {
       if (state.transcripts[session.key]) continue
@@ -1171,6 +1453,53 @@ export function createAssistantStore(
     ) {
       ensureRoutineTranscripts(mainAgent)
     }
+    const groupId = openGroupId(state)
+    if (groupId) {
+      const reconnected =
+        previous.index.connection.kind !== 'connected' &&
+        state.index.connection.kind === 'connected'
+      if (groupId !== openGroupId(previous) || event.type === 'snapshot' || reconnected) {
+        refreshGroupMembers()
+      } else {
+        const memberKeys = openGroupMemberKeys(state)
+        if (event.type === 'run' && memberKeys.includes(event.run.sessionKey)) {
+          const prevRun = previous.runs[event.run.runId]
+          const started = prevRun?.state !== 'running' && event.run.state === 'running'
+          const ended = (prevRun?.state === 'running' || !prevRun) && event.run.state !== 'running'
+          if (started || ended) loadMember(event.run.sessionKey)
+        } else if (event.type === 'index') {
+          for (const memberKey of memberKeys) {
+            const nextSession = state.index.sessions.find((session) => session.key === memberKey)
+            if (!nextSession) continue
+            const prevSession = previous.index.sessions.find((session) => session.key === memberKey)
+            const changed =
+              !state.transcripts[memberKey] ||
+              (prevSession !== undefined &&
+                (nextSession.updatedAt !== prevSession.updatedAt ||
+                  nextSession.preview !== prevSession.preview ||
+                  (prevSession.running && !nextSession.running)))
+            if (changed) loadMember(memberKey)
+          }
+        } else if (event.type === 'message' && memberKeys.includes(event.sessionKey)) {
+          const transcript = state.transcripts[event.sessionKey]
+          if (transcript?.status !== 'ready') {
+            if (!state.historyReads[event.sessionKey]) loadMember(event.sessionKey)
+          } else if (
+            api.loadOlder &&
+            !state.memberMarkerSearch[event.sessionKey] &&
+            state.historyPaging[event.sessionKey]?.older === 'more' &&
+            hasLeadingMidTurnReplies(transcript.messages)
+          ) {
+            const epoch = state.historyPaging[event.sessionKey]?.epoch
+            if (epoch !== undefined) void seekMemberMarker(event.sessionKey, epoch)
+          } else if (event.message.role === 'assistant' && !state.historyReads[event.sessionKey]) {
+            const lastUser = transcript.messages.findLast((row) => row.role === 'user')
+            const direct = lastUser ? readDirectGroupMarker(lastUser.text) : null
+            if (lastUser && direct?.slug !== groupId) loadMember(event.sessionKey)
+          }
+        }
+      }
+    }
   }
 
   const store: AssistantStore = {
@@ -1182,11 +1511,17 @@ export function createAssistantStore(
     dispatch,
     start() {
       const unsubscribe = api.subscribe(dispatch)
+      const unsubscribeGroups = subscribeBotGroups(() => {
+        if (openGroupId(state)) refreshGroupMembers(true)
+      })
       api.snapshot().then(
         ({ index, runs, subagents }) => dispatch({ type: 'snapshot', index, runs, subagents }),
         (error: unknown) => dispatch({ type: 'snapshot-failed', error: errorText(error) }),
       )
-      return unsubscribe
+      return () => {
+        unsubscribe()
+        unsubscribeGroups()
+      }
     },
     controls: (target) => api.controls(target),
     loadTranscript: (sessionKey) => loadChild(sessionKey),

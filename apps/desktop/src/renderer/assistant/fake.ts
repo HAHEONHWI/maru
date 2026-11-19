@@ -12,6 +12,8 @@ import type {
 } from '../../shared/assistant'
 import type { AccountCapabilities } from '../../shared/account-capabilities'
 import { groupSessionKey } from '../../shared/groups'
+import { withDirectGroupPreamble } from '../../shared/groupRouting'
+import { withGroupPreamble } from './groupPreamble'
 import {
   buildCronFromDraft,
   DEFAULT_ROUTINE_TZ,
@@ -143,6 +145,9 @@ type SessionSeed = [
 ]
 
 const PRICES_KEY = 'agent:chief:prices'
+
+const GROUP_THREAD_KEY = groupSessionKey('chief', 'desk')
+const GROUP_THREAD_DRAFT = 'I checked the shared notes. The first line stays inside the bubble.'
 
 const seeds: SessionSeed[] = [
   [
@@ -866,11 +871,13 @@ export function longThreadHistory(count: number): Message[] {
 export type FakeAssistantOptions = {
   /** Prepends this many synthetic messages to the first bot's chat and streams a long reply. */
   longThread?: number
+  /** Seeds group threads (including one whose reply is still arriving under a running turn). */
   groupThread?: boolean
 }
 
 export function createFakeAssistant(options: FakeAssistantOptions = {}): AssistantApi {
   const longThread = Math.max(0, Math.floor(options.longThread ?? 0))
+  const groupThread = options.groupThread === true
   const reply = longThread > 0 ? LONG_REPLY : REPLY
   const listeners = new Set<(push: AssistantPush) => void>()
   const sessions = [
@@ -935,7 +942,7 @@ export function createFakeAssistant(options: FakeAssistantOptions = {}): Assista
   let runs: Run[] = [
     demo.run,
     ...demo.children.map((child) => child.run),
-    ...(options.groupThread ? [] : [researchBattery]),
+    ...(groupThread ? [] : [researchBattery]),
     {
       runId: 'fake-run-trends',
       sessionKey: 'agent:trends:digest',
@@ -973,7 +980,8 @@ export function createFakeAssistant(options: FakeAssistantOptions = {}): Assista
       steps: [],
     },
   ]
-  if (options.groupThread) {
+  if (groupThread) {
+    const groupStartedAt = Date.now() - 3 * SECOND
     const sessionKey = groupSessionKey('chief', 'design-review')
     const sendInput = JSON.stringify({
       agentId: 'research',
@@ -981,36 +989,68 @@ export function createFakeAssistant(options: FakeAssistantOptions = {}): Assista
       timeoutSeconds: 90,
     })
     const sendTitle = 'Session Send session agent:research:main, agent research, timeout 90'
+    const designGroup = {
+      id: 'design-review',
+      name: 'Design review',
+      coordinatorId: 'chief',
+      memberIds: ['chief', 'research', 'writing'],
+      sessionKey,
+      createdAt: at(0, 9, 40),
+      updatedAt: at(0, 9, 48),
+    }
+    const groupMembers = designGroup.memberIds.map((id) => {
+      const name = agents.find((candidate) => candidate.id === id)?.name ?? id
+      return { id, name, displayName: name }
+    })
     saveBotGroups([
+      designGroup,
       {
-        id: 'design-review',
-        name: 'Design review',
+        id: 'desk',
+        name: 'Desk',
         coordinatorId: 'chief',
-        memberIds: ['chief', 'research', 'writing'],
-        sessionKey,
-        createdAt: at(0, 9, 40),
-        updatedAt: at(0, 9, 46),
+        memberIds: ['chief', 'research'],
+        sessionKey: GROUP_THREAD_KEY,
+        createdAt: groupStartedAt,
+        updatedAt: groupStartedAt,
       },
     ])
+    sessions.unshift(
+      toSession([GROUP_THREAD_KEY, 'Desk', GROUP_THREAD_DRAFT, groupStartedAt], false),
+    )
+    transcripts[GROUP_THREAD_KEY] = [
+      msg('user', 'What did we decide about the shared notes?', groupStartedAt - 2 * MINUTE),
+    ]
+    runs.unshift({
+      runId: 'fake-run-group-desk',
+      sessionKey: GROUP_THREAD_KEY,
+      agentId: 'chief',
+      state: 'running',
+      startedAt: groupStartedAt,
+      endedAt: null,
+      progress: null,
+      draft: GROUP_THREAD_DRAFT,
+      error: null,
+      steps: [],
+    })
     sessions.push(
       toSession(
         [
           sessionKey,
           'Design review',
-          'Research will check the copy. Writing will check the structure.',
-          at(0, 9, 46),
+          'Both themes clear 4.5:1 on body text and 3:1 on avatars.',
+          at(0, 9, 48),
         ],
         false,
       ),
     )
     const arrivalOrder = [
-      msg('user', 'Please review the layout.', at(0, 9, 40)),
       msg(
-        'assistant',
-        'Research will check the copy. Writing will check the structure.',
-        at(0, 9, 46),
+        'user',
+        withGroupPreamble(designGroup, agents, 'Please review the layout.'),
+        at(0, 9, 40),
       ),
-      msg('tool', sendTitle, at(0, 9, 45), {
+      msg('assistant', 'Writing checked the structure.', at(0, 9, 45)),
+      msg('tool', sendTitle, at(0, 9, 44), {
         tool: {
           tool: 'sessions_send',
           title: sendTitle,
@@ -1020,20 +1060,8 @@ export function createFakeAssistant(options: FakeAssistantOptions = {}): Assista
       }),
       msg(
         'user',
-        '[Inter-session message] sourceSession=agent:research:main sourceTool=sessions_send\nCopy looks consistent.',
-        at(0, 9, 44),
-        {
-          provenance: {
-            kind: 'inter_session',
-            sourceSessionKey: 'agent:research:main',
-            sourceTool: 'sessions_send',
-          },
-        },
-      ),
-      msg(
-        'user',
         '[Inter-session message] sourceSession=agent:writing:main sourceTool=sessions_send\nStructure is clear.',
-        at(0, 9, 45),
+        at(0, 9, 44),
         {
           provenance: {
             kind: 'inter_session',
@@ -1042,9 +1070,21 @@ export function createFakeAssistant(options: FakeAssistantOptions = {}): Assista
           },
         },
       ),
-      msg('user', 'Also check the empty state.', at(0, 9, 42)),
     ]
     transcripts[sessionKey] = arrivalOrder
+    transcripts['agent:research:main'] = [
+      msg(
+        'user',
+        withDirectGroupPreamble(
+          designGroup,
+          groupMembers,
+          'post-contrast',
+          '@Research check contrast in light and dark themes.',
+        ),
+        at(0, 9, 47),
+      ),
+      msg('assistant', 'Both themes clear 4.5:1 on body text and 3:1 on avatars.', at(0, 9, 48)),
+    ]
     runs.push({
       runId: 'fake-run-group-design',
       sessionKey,

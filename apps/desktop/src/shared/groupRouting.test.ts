@@ -1,10 +1,13 @@
 import { describe, expect, it } from 'vitest'
 import type { Message } from './assistant'
 import {
+  hasLeadingMidTurnReplies,
   mergeGroupThread,
   parseGroupMentions,
   readDirectGroupMarker,
+  readDirectGroupName,
   routeGroupPost,
+  stripGroupPreamble,
   withDirectGroupPreamble,
   type GroupMemberName,
 } from './groupRouting'
@@ -201,5 +204,85 @@ describe('mergeGroupThread', () => {
       memberMessages: { writer: [msg('w1', 'user', direct('p1', 'x'), 100)] },
     })
     expect(thread.map((e) => e.message.id)).toEqual(['g1', 'w1'])
+  })
+
+  it('renders leading mid-turn orphan replies at their own timestamps with no postId', () => {
+    const thread = mergeGroupThread({
+      group,
+      groupMessages: [msg('g1', 'user', 'earlier post', 50)],
+      memberMessages: {
+        writer: [
+          msg('w-orphan', 'assistant', 'Answer after many tool calls.', 150),
+          msg('w-u2', 'user', direct('p2', '@writer follow-up'), 200),
+          msg('w-a2', 'assistant', 'Follow-up answer.', 250),
+        ],
+      },
+    })
+    expect(thread.map((e) => [e.message.id, e.speakerAgentId, e.source, e.postId ?? null])).toEqual(
+      [
+        ['g1', null, 'group', null],
+        ['w-orphan', 'writer', 'direct', null],
+        ['w-u2', null, 'direct', 'p2'],
+        ['w-a2', 'writer', 'direct', 'p2'],
+      ],
+    )
+
+    // While an older-page lookup is in flight for writer, hold back only its orphan reply.
+    const searching = mergeGroupThread({
+      group,
+      groupMessages: [msg('g1', 'user', 'earlier post', 50)],
+      memberMessages: {
+        writer: [
+          msg('w-orphan', 'assistant', 'Answer after many tool calls.', 150),
+          msg('w-u2', 'user', direct('p2', '@writer follow-up'), 200),
+          msg('w-a2', 'assistant', 'Follow-up answer.', 250),
+        ],
+      },
+      includeOrphanReplies: new Set<string>(),
+    })
+    expect(searching.map((e) => e.message.id)).toEqual(['g1', 'w-u2', 'w-a2'])
+  })
+})
+
+describe('stripGroupPreamble and mid-turn detection', () => {
+  it('strips coordinator and direct preambles and leaves already-clean text unchanged', () => {
+    const coordinator = [
+      '[Maru group: Launch]',
+      'You are the coordinator for this group chat.',
+      'Members (coordinator first):',
+      '- chief (Chief) [coordinator]',
+      'User message:',
+      'First line\nUser message:\nSecond line',
+    ].join('\n')
+    expect(stripGroupPreamble(coordinator)).toBe('First line\nUser message:\nSecond line')
+    expect(stripGroupPreamble('[Maru group: Launch]\nplan it')).toBe('plan it')
+
+    const directText = withDirectGroupPreamble(group, members, 'p1', '@writer check this')
+    expect(stripGroupPreamble(directText)).toBe('@writer check this')
+    expect(readDirectGroupName(directText)).toBe('Launch')
+
+    expect(stripGroupPreamble('Already clean text')).toBe('Already clean text')
+    expect(stripGroupPreamble('  keep spacing  ')).toBe('  keep spacing  ')
+    expect(stripGroupPreamble('Line 1\nUser message:\nLine 2')).toBe(
+      'Line 1\nUser message:\nLine 2',
+    )
+    expect(stripGroupPreamble('[Maru group: Launch]')).toBe('[Maru group: Launch]')
+  })
+
+  it('detects leading mid-turn assistant replies before the first user message', () => {
+    expect(hasLeadingMidTurnReplies([])).toBe(false)
+    expect(
+      hasLeadingMidTurnReplies([msg('u1', 'user', 'hi', 1), msg('a1', 'assistant', 'yo', 2)]),
+    ).toBe(false)
+    expect(
+      hasLeadingMidTurnReplies([
+        msg('t1', 'tool', '', 1),
+        msg('a1', 'assistant', 'NO_REPLY', 2),
+        msg('u1', 'user', 'hi', 3),
+      ]),
+    ).toBe(false)
+    expect(
+      hasLeadingMidTurnReplies([msg('t1', 'tool', '', 1), msg('a1', 'assistant', 'hi', 2)]),
+    ).toBe(true)
   })
 })

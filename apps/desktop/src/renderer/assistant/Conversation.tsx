@@ -10,7 +10,7 @@ import {
 } from 'react'
 import { resolveAgentAppearance } from '../../shared/agent-appearance'
 import { type Agent, type ConnectionState, type Message } from '../../shared/assistant'
-import type { GroupMemberName } from '../../shared/groupRouting'
+import { stripGroupPreamble, type GroupMemberName } from '../../shared/groupRouting'
 import type { SessionSettings } from '../../shared/session-settings'
 import { agentAppearanceStore, useResolvedAppearance } from './agentAppearance'
 import { AgentAvatar } from './Avatar'
@@ -184,7 +184,7 @@ function EmptyConversation({ agent }: { agent: Agent | null }) {
 function composerIntent(intent: ComposeIntent | null): ComposerIntent | null {
   if (!intent) return null
   if (intent.kind === 'edit') {
-    return { kind: 'edit', id: intent.message.id, text: intent.message.text }
+    return { kind: 'edit', id: intent.message.id, text: stripGroupPreamble(intent.message.text) }
   }
   return {
     kind: 'reply',
