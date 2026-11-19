@@ -314,6 +314,84 @@ const FAKE_CROP_IMAGE =
     </svg>`,
   )
 
+function syntheticPreviewSvg(
+  width: number,
+  height: number,
+  bg: string,
+  card: string,
+  accent: string,
+  ink: string,
+  label: string,
+): string {
+  return (
+    'data:image/svg+xml,' +
+    encodeURIComponent(
+      `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}">
+        <rect width="${width}" height="${height}" fill="${bg}"/>
+        <rect x="36" y="36" width="${width - 72}" height="56" rx="12" fill="${card}"/>
+        <circle cx="72" cy="64" r="12" fill="${accent}"/>
+        <rect x="100" y="54" width="220" height="20" rx="6" fill="${ink}" opacity="0.25"/>
+        <rect x="36" y="116" width="${Math.round((width - 96) * 0.58)}" height="${height - 196}" rx="12" fill="${card}"/>
+        <rect x="${Math.round((width - 96) * 0.58) + 60}" y="116" width="${Math.round((width - 96) * 0.42)}" height="${height - 196}" rx="12" fill="${card}"/>
+        <rect x="64" y="148" width="200" height="20" rx="6" fill="${accent}" opacity="0.85"/>
+        <rect x="64" y="186" width="280" height="14" rx="5" fill="${ink}" opacity="0.2"/>
+        <rect x="64" y="214" width="240" height="14" rx="5" fill="${ink}" opacity="0.16"/>
+        <text x="36" y="${height - 32}" fill="${ink}" opacity="0.7" font-family="system-ui,sans-serif" font-size="22">${label}</text>
+      </svg>`,
+    )
+  )
+}
+
+const FAKE_SINGLE_MOCK = syntheticPreviewSvg(
+  880,
+  540,
+  '#1e2430',
+  '#2b3445',
+  '#38bdf8',
+  '#e2e8f0',
+  'layout-mock.png',
+)
+
+const FAKE_SINGLE_ANNOTATED = syntheticPreviewSvg(
+  880,
+  540,
+  '#18202c',
+  '#253042',
+  '#34d399',
+  '#e2e8f0',
+  'layout-annotated.png',
+)
+
+const FAKE_GRID_SHOT_1 = syntheticPreviewSvg(
+  800,
+  520,
+  '#1c1f26',
+  '#2a303c',
+  '#60a5fa',
+  '#e5e7eb',
+  'shot-dark.png',
+)
+
+const FAKE_GRID_SHOT_2 = syntheticPreviewSvg(
+  800,
+  520,
+  '#f3f4f6',
+  '#ffffff',
+  '#2563eb',
+  '#111827',
+  'shot-light.png',
+)
+
+const FAKE_GRID_SHOT_3 = syntheticPreviewSvg(
+  800,
+  520,
+  '#231f2e',
+  '#342e45',
+  '#a78bfa',
+  '#f3f4f6',
+  'shot-compact.png',
+)
+
 const PLAN = `Here's a plan for **tomorrow**:
 
 | Time | Block | Notes |
@@ -577,6 +655,68 @@ function seedTranscripts(): Record<string, Message[]> {
         'assistant',
         'Reminder: the proposal draft is due **Wednesday**. I moved your 3 PM review to tomorrow so you have room, and Research expects to finish its summary tonight.',
         at(0, 16, 33),
+      ),
+    ],
+    'agent:study:main': [
+      msg('user', 'Here is the updated layout mock.', at(0, 10, 10), {
+        attachments: [
+          {
+            name: 'layout-mock.png',
+            mimeType: 'image/svg+xml',
+            size: 48_200,
+            url: FAKE_SINGLE_MOCK,
+            localPath: '/tmp/layout-mock.png',
+            alt: 'Synthetic single layout mock',
+          },
+        ],
+      }),
+      msg('assistant', 'Looks balanced. Here is the annotated version:', at(0, 10, 12), {
+        attachments: [
+          {
+            name: 'layout-annotated.png',
+            mimeType: 'image/svg+xml',
+            size: 52_400,
+            url: FAKE_SINGLE_ANNOTATED,
+            localPath: '/tmp/layout-annotated.png',
+            alt: 'Synthetic annotated single preview',
+          },
+        ],
+      }),
+    ],
+    'agent:projects:main': [
+      msg('user', 'Can you share the three layout captures?', at(0, 11, 0)),
+      msg(
+        'assistant',
+        'Here are the three captures across dark, light, and compact views.',
+        at(0, 11, 2),
+        {
+          attachments: [
+            {
+              name: 'shot-dark.png',
+              mimeType: 'image/svg+xml',
+              size: 38_400,
+              url: FAKE_GRID_SHOT_1,
+              localPath: '/tmp/shot-dark.png',
+              alt: 'Synthetic dark theme capture',
+            },
+            {
+              name: 'shot-light.png',
+              mimeType: 'image/svg+xml',
+              size: 36_100,
+              url: FAKE_GRID_SHOT_2,
+              localPath: '/tmp/shot-light.png',
+              alt: 'Synthetic light theme capture',
+            },
+            {
+              name: 'shot-compact.png',
+              mimeType: 'image/svg+xml',
+              size: 41_200,
+              url: FAKE_GRID_SHOT_3,
+              localPath: '/tmp/shot-compact.png',
+              alt: 'Synthetic compact capture',
+            },
+          ],
+        },
       ),
     ],
     'agent:research:battery': [

@@ -65,6 +65,12 @@ test("every state has a unique id and a known scenario", () => {
   const mention = STATES.find((state) => state.id === "group-mention");
   assert.equal(mention?.scenario, "default");
   assert.deepEqual(mention?.enter, ["group-mention"]);
+  const singleImg = STATES.find((state) => state.id === "chat-image-single");
+  assert.equal(singleImg?.scenario, "default");
+  assert.deepEqual(singleImg?.enter, ["bot-image", 4]);
+  const gridImg = STATES.find((state) => state.id === "chat-image-grid");
+  assert.equal(gridImg?.scenario, "default");
+  assert.deepEqual(gridImg?.enter, ["bot-image", 5]);
 });
 
 test("group-live waits for the group typing row instead of data-streaming", async () => {

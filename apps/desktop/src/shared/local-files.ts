@@ -7,8 +7,11 @@ export const LOCAL_FILE_CHANNELS = {
   save: 'local-files:save',
 } as const
 
-/** Longest edge for chat thumbnails (covers 72px @2x). */
+/** Longest edge for small thumbnails (composer and inline lists, covers 72px @2x). */
 export const THUMB_MAX_EDGE = 144
+
+/** Longest edge for message image previews in chat (covers 720px column @2x). */
+export const MESSAGE_IMAGE_MAX_EDGE = 1440
 
 /** Longest edge for the lightbox rendition of a file with no browser-loadable original. */
 export const PREVIEW_MAX_EDGE = 2048
