@@ -3,6 +3,7 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { ACCOUNT_USAGE, parseAccountArgs, runAccount, type AccountArgs } from "./account.js";
 import { CONNECTOR_USAGE, parseConnectorArgs, runConnector, type ConnectorArgs } from "./connector.js";
+import { parsePluginArgs, PLUGIN_USAGE, runPlugin, type PluginArgs } from "./plugin.js";
 import { fetchStatus, formatStatus } from "./client.js";
 import { DEVICE_USAGE, parseDeviceArgs, runDevice, type DeviceArgs } from "./device.js";
 import { MODEL_USAGE, parseModelArgs, runModel, type ModelArgs } from "./model.js";
@@ -31,6 +32,7 @@ export const COMMANDS = {
   device: "client",
   account: "client",
   connector: "client",
+  plugin: "client",
   model: "client",
   send: "client",
   unlock: "client",
@@ -45,7 +47,7 @@ commands:
   doctor                               check the local daemon
   unlock                               give the fallback passphrase
   service install                      install the user service
-${ACCOUNT_USAGE}${CONNECTOR_USAGE}${MODEL_USAGE}${DEVICE_USAGE}${SEND_USAGE}
+${ACCOUNT_USAGE}${CONNECTOR_USAGE}${PLUGIN_USAGE}${MODEL_USAGE}${DEVICE_USAGE}${SEND_USAGE}
 The data directory is ~/.maru, or MARU_HOME when that is set.
 The daemon listens on loopback only: 127.0.0.1, or ::1.
 maru serve --join is not available yet.
@@ -97,6 +99,7 @@ type Parsed =
   | { readonly command: "device"; readonly device: DeviceArgs }
   | { readonly command: "account"; readonly account: AccountArgs }
   | { readonly command: "connector"; readonly connector: ConnectorArgs }
+  | { readonly command: "plugin"; readonly plugin: PluginArgs }
   | { readonly command: "model"; readonly model: ModelArgs }
   | { readonly command: "send"; readonly send: SendArgs }
   | { readonly command: "unlock" }
@@ -112,6 +115,7 @@ export function parseArgs(argv: readonly string[]): Parsed {
   if (command === "device") return { command, device: parseDeviceArgs(argv.slice(1)) };
   if (command === "account") return { command, account: parseAccountArgs(argv.slice(1)) };
   if (command === "connector") return { command, connector: parseConnectorArgs(argv.slice(1)) };
+  if (command === "plugin") return { command, plugin: parsePluginArgs(argv.slice(1)) };
   if (command === "model") return { command, model: parseModelArgs(argv.slice(1)) };
   if (command === "send") return { command, send: parseSendArgs(argv.slice(1)) };
   if (command === "service") return parseService(argv.slice(1));
@@ -155,6 +159,9 @@ export async function run(argv: readonly string[], options: RunOptions = {}): Pr
     }
     if (parsed.command === "connector") {
       return await runConnector(parsed.connector, dataPaths(dataDir).socketPath, { ...options, env });
+    }
+    if (parsed.command === "plugin") {
+      return await runPlugin(parsed.plugin, dataPaths(dataDir).socketPath, { ...options, env });
     }
     if (parsed.command === "model") {
       return await runModel(parsed.model, dataPaths(dataDir).socketPath, env);

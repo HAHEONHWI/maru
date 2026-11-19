@@ -1,0 +1,12 @@
+{
+  "connectors": {
+    "figma": {
+      "server": "figma",
+      "title": "Figma",
+      "auth": "oauth",
+      "guidelines": "Look at the file before changing a design.",
+      "fields": [],
+      "tools": {}
+    }
+  }
+}

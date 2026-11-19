@@ -33,7 +33,7 @@ export function listSkills(dataDir: string): SkillInfo[] {
       continue;
     }
     if (!info.isDirectory()) continue;
-    skills.push({ name, description: descriptionOf(join(root, name, "SKILL.md")) });
+    skills.push({ name, description: skillDescription(join(root, name, "SKILL.md")) });
   }
   skills.sort((left, right) => left.name.localeCompare(right.name));
   return skills;
@@ -103,7 +103,7 @@ function skillsRoot(dataDir: string): string {
   return join(dataDir, "skills");
 }
 
-function descriptionOf(file: string): string {
+export function skillDescription(file: string): string {
   let fd: number | null = null;
   try {
     fd = openSync(file, "r");
