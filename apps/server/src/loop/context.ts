@@ -30,16 +30,14 @@ export function toContents(rows: readonly StoredMessage[]): ModelContent[] {
   return out;
 }
 
-/**
- * A routine turn reads its prompt and its own steps, not the chat history.
- * Every other trigger reads the conversation.
- */
 export function contextFor(
   rows: readonly StoredMessage[],
   turn: { readonly id: string; readonly trigger: string },
   routinePrompt: string | null,
 ): ModelContent[] {
-  if (turn.trigger !== "routine") return toContents(rows);
+  const replayPrompt =
+    turn.trigger === "routine" || (turn.trigger === "retry" && routinePrompt !== null && routinePrompt.length > 0);
+  if (!replayPrompt) return toContents(rows);
   const own = rows.filter((row) => row.message.turn === turn.id);
   return [{ role: "user", text: routinePrompt ?? "" }, ...toContents(own)];
 }
