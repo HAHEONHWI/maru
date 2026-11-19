@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
   distanceFromBottom,
+  isAtTrueBottom,
   isNearBottom,
   reduceStick,
   STICK_THRESHOLD_PX,
@@ -19,6 +20,8 @@ describe('stickToBottom metrics', () => {
   it('measures distance from the bottom and the near-bottom threshold', () => {
     expect(distanceFromBottom({ scrollTop: 400, scrollHeight: 1000, clientHeight: 500 })).toBe(100)
     expect(isNearBottom({ scrollTop: 404, scrollHeight: 1000, clientHeight: 500 })).toBe(true)
+    expect(isAtTrueBottom({ scrollTop: 596, scrollHeight: 1000, clientHeight: 400 })).toBe(true)
+    expect(isAtTrueBottom({ scrollTop: 500, scrollHeight: 1000, clientHeight: 400 })).toBe(false)
     expect(
       isNearBottom({ scrollTop: 400, scrollHeight: 1000, clientHeight: 500 }, STICK_THRESHOLD_PX),
     ).toBe(false)

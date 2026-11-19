@@ -1,6 +1,8 @@
 /** Threshold from the bottom that still counts as "following" the stream. */
 export const STICK_THRESHOLD_PX = 96
 
+export const BOTTOM_SLOP_PX = 4
+
 export type StickState = {
   /** Auto-scroll follows new chunks while true. */
   following: boolean
@@ -32,6 +34,10 @@ export function distanceFromBottom(metrics: StickMetrics): number {
 
 export function isNearBottom(metrics: StickMetrics, thresholdPx = STICK_THRESHOLD_PX): boolean {
   return distanceFromBottom(metrics) <= thresholdPx
+}
+
+export function isAtTrueBottom(metrics: StickMetrics, slopPx = BOTTOM_SLOP_PX): boolean {
+  return distanceFromBottom(metrics) <= slopPx
 }
 
 /** Wheel / trackpad motion toward older content (negative deltaY). */
