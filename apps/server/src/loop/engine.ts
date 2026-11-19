@@ -13,6 +13,8 @@ import {
 } from "../conversations/messages.js";
 import { appendEvent, newestSeq, withTransaction } from "../db/database.js";
 import { int, text, textOrNull, type Row } from "../db/rows.js";
+import { attachMedia } from "../media/attach.js";
+import { bindAttachments } from "../media/store.js";
 import type { TurnTrigger } from "../db/schema.js";
 import { MethodError } from "../protocol/errors.js";
 import type { Hub } from "../protocol/hub.js";
@@ -107,6 +109,7 @@ export interface LoopHost {
   readonly loadProvider?: ProviderSource;
   /** Defaults to {@link MODEL_TOOLS}. The last step of a turn sends none. */
   readonly tools?: readonly ModelTool[];
+  readonly dataDir?: string;
 }
 
 interface ChainChoice {
@@ -170,7 +173,7 @@ export function sendConversation(host: LoopHost, params: Params<"conversation.se
       authorBotId: null,
       turnId,
       text: params.text,
-      data: { attachments: params.attachments ?? [] },
+      data: { attachments: bindAttachments(host.db, params.conversation, params.attachments ?? []) },
       createdAt: nowIso(host),
       unread: false,
     });
@@ -344,9 +347,16 @@ async function collect(
 ): Promise<Collected> {
   const collected: Collected = { text: "", messageId: null, calls: [], done: null };
   const tools = toolsFor(host, last);
+  const rows = listStoredMessages(host.db, active.conversationId);
+  const contextRows = active.trigger === "routine" ? rows.filter((row) => row.message.turn === active.id) : rows;
   const request: ModelRequest = {
     model: active.entry?.model ?? "",
-    messages: contextFor(listStoredMessages(host.db, active.conversationId), active, active.prompt),
+    messages: await attachMedia({
+      contents: contextFor(rows, active, active.prompt),
+      rows: contextRows,
+      model: active.entry?.model ?? "",
+      dataDir: host.dataDir,
+    }),
     signal,
     ...(tools === undefined ? {} : { tools }),
   };

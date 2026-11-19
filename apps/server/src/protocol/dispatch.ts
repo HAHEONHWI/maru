@@ -32,6 +32,8 @@ export interface Services {
   readonly fetch: FetchLike;
   readonly mcp: McpClient;
   readonly now: () => Date;
+  readonly dataDir: string;
+  readonly mediaLimitBytes?: number;
 }
 
 /** Who is calling: the local owner over the Unix socket, or a paired device after `hello`. */

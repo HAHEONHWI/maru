@@ -24,7 +24,13 @@ export type ModelTool = {
 };
 
 export type ModelContent =
-  | { readonly role: "user"; readonly text: string }
+  | {
+      readonly role: "user";
+      readonly text: string;
+      /** Present only when this turn carries image bytes. Base64, no `data:` prefix. */
+      readonly images?: readonly { readonly mediaType: string; readonly data: string }[];
+      readonly files?: readonly { readonly name: string; readonly type: string; readonly size: number; readonly path: string }[];
+    }
   | {
       readonly role: "assistant";
       readonly text: string;

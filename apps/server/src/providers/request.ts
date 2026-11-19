@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import type { Wire } from "./reduce.js";
 import { ProviderError, type ModelContent, type ModelRequest, type ModelTool } from "./types.js";
 
@@ -77,7 +78,7 @@ function messagesOf(messages: readonly ModelContent[]): unknown[] {
       continue;
     }
     if (message.role === "user") {
-      out.push({ role: "user", content: message.text });
+      out.push({ role: "user", content: messageParts(message) ? messageBlocks(message) : message.text });
     } else {
       out.push({ role: "assistant", content: assistantContent(message) });
     }
@@ -101,7 +102,7 @@ function responsesOf(messages: readonly ModelContent[]): unknown[] {
   const input: unknown[] = [];
   for (const message of messages) {
     if (message.role === "user") {
-      input.push({ role: "user", content: message.text });
+      input.push({ role: "user", content: messageParts(message) ? responseBlocks(message) : message.text });
       continue;
     }
     if (message.role === "tool") {
@@ -123,6 +124,54 @@ function responsesOf(messages: readonly ModelContent[]): unknown[] {
     }
   }
   return input;
+}
+
+type UserContent = Extract<ModelContent, { role: "user" }>;
+
+function messageParts(message: UserContent): boolean {
+  return (message.images?.length ?? 0) > 0 || (message.files?.length ?? 0) > 0;
+}
+
+function messageBlocks(message: UserContent): unknown[] {
+  const blocks: unknown[] = [];
+  if (message.text.length > 0) blocks.push({ type: "text", text: message.text });
+  for (const image of message.images ?? []) {
+    blocks.push({ type: "image", source: { type: "base64", media_type: image.mediaType, data: image.data } });
+  }
+  for (const file of message.files ?? []) {
+    assertReadable("messages", file.path);
+    blocks.push({ type: "text", text: fileText(file) });
+  }
+  return blocks;
+}
+
+function responseBlocks(message: UserContent): unknown[] {
+  const blocks: unknown[] = [];
+  if (message.text.length > 0) blocks.push({ type: "input_text", text: message.text });
+  for (const image of message.images ?? []) {
+    blocks.push({ type: "input_image", image_url: `data:${image.mediaType};base64,${image.data}` });
+  }
+  for (const file of message.files ?? []) {
+    assertReadable("responses", file.path);
+    blocks.push({ type: "input_text", text: fileText(file) });
+  }
+  return blocks;
+}
+
+function fileText(file: { readonly name: string; readonly type: string; readonly size: number; readonly path: string }): string {
+  return JSON.stringify({ file: { name: file.name, type: file.type, size: file.size, path: file.path } });
+}
+
+function assertReadable(wire: "messages" | "responses", path: string): void {
+  try {
+    readFileSync(path);
+  } catch (error) {
+    const failure = new ProviderError(wire, "the provider cannot read the file", 400, {}, {
+      error: { type: "invalid_request_error", message: "the provider cannot read the file" },
+    });
+    failure.cause = error;
+    throw failure;
+  }
 }
 
 function parseArguments(text: string): unknown {

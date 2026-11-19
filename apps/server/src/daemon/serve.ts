@@ -77,6 +77,7 @@ export interface ServeOptions {
   readonly keychain?: Keychain;
   /** Provider HTTP calls. Tests pass a fake. The default is the global fetch. */
   readonly fetch?: FetchLike;
+  readonly mediaLimitBytes?: number;
   /** Tool listing. Tests pass a fake. The default does not open a network. */
   readonly mcp?: McpClient;
   /**
@@ -190,6 +191,8 @@ async function openListeners(options: ServeOptions, paths: DataPaths, host: stri
     fetch: options.fetch ?? globalThis.fetch,
     mcp: options.mcp ?? unavailableMcpClient,
     now: () => new Date(),
+    dataDir: paths.root,
+    ...(options.mediaLimitBytes === undefined ? {} : { mediaLimitBytes: options.mediaLimitBytes }),
   };
   const tcp = createServer(handleHttp(() => snapshot(state), services, "tcp"));
   const unix = createServer(handleHttp(() => snapshot(state), services, "unix", async (passphrase) => {
