@@ -56,6 +56,7 @@ import {
 import { array, boolean, integer, nullable, object, oneOf, string, tagged, type Infer, type Schema } from "./schema.js";
 
 const empty = object({});
+const watermark = { eventSeq: seq };
 
 /** `connection.update` `default` and `conversation.send` `interrupt` accept `true` and nothing else. */
 const onlyTrue: Schema<true> = {
@@ -89,7 +90,7 @@ export const METHODS = {
 
   "bot.list": {
     params: empty,
-    result: object({ bots: array(bot), conversations: array(conversation) }),
+    result: object({ bots: array(bot), conversations: array(conversation) }, watermark),
   },
   "bot.create": {
     params: object({ id, name: label }, { conversation: id, ...botSettings }),
@@ -277,7 +278,7 @@ export const METHODS = {
 
   "account.list": {
     params: empty,
-    result: object({ accounts: array(account) }),
+    result: object({ accounts: array(account) }, watermark),
   },
   "account.add": {
     params: tagged("kind", {
@@ -313,7 +314,7 @@ export const METHODS = {
 
   "model.list": {
     params: object({}, { account: id }),
-    result: object({ accounts: array(modelList) }),
+    result: object({ accounts: array(modelList) }, watermark),
   },
   "model.refresh": {
     params: object({ key }, { account: id }),
@@ -326,7 +327,15 @@ export const METHODS = {
 
   "settings.get": {
     params: empty,
-    result: settings,
+    result: object(
+      {
+        permission: permissionMode,
+        effort: nullable(effort),
+        device: nullable(id),
+        folder: nullable(filePath),
+      },
+      watermark,
+    ),
   },
   "settings.update": {
     params: object(
@@ -344,7 +353,7 @@ export const METHODS = {
 
   "device.list": {
     params: empty,
-    result: object({ devices: array(device) }),
+    result: object({ devices: array(device) }, watermark),
   },
   "device.add": {
     params: object({ name: label, kind: oneOf(["joined", "client"]), key }),

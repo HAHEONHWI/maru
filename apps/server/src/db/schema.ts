@@ -640,6 +640,16 @@ ALTER TABLE import_sources_v16 RENAME TO import_sources;
 CREATE UNIQUE INDEX import_sources_row ON import_sources (kind, row_id);
 `;
 
+const CACHE_ROWS_SQL = `
+CREATE TABLE cache_rows (
+  domain TEXT NOT NULL,
+  row_id TEXT NOT NULL,
+  ord INTEGER NOT NULL,
+  body TEXT NOT NULL CHECK (json_valid(body)),
+  PRIMARY KEY (domain, row_id)
+);
+`;
+
 export const MIGRATIONS: readonly Migration[] = [
   {
     version: 1,
@@ -723,6 +733,11 @@ export const MIGRATIONS: readonly Migration[] = [
     version: 16,
     name: "import_source_kinds",
     sql: IMPORT_SOURCE_KINDS_SQL,
+  },
+  {
+    version: 17,
+    name: "cache_rows",
+    sql: CACHE_ROWS_SQL,
   },
 ];
 

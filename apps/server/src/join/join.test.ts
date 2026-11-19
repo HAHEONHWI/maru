@@ -241,7 +241,7 @@ describe("maru serve --join", () => {
         apiKey: "sk-test-canary",
       }),
     ).rejects.toMatchObject({ code: "forbidden" });
-    await expect(callMethod(joined.socketPath, "bot.list", {})).rejects.toMatchObject({ code: "unavailable" });
+    await expect(callMethod(joined.socketPath, "bot.list", {})).resolves.toMatchObject({ bots: [], conversations: [] });
 
     const unlock = await run(["unlock"], { env: { MARU_HOME: dataDir }, home, stdinText: "a long passphrase\n" });
     expect(unlock.exitCode).toBe(1);
@@ -254,6 +254,108 @@ describe("maru serve --join", () => {
     expect(await readdir(dataDir)).not.toContain("secrets.enc");
     const files = await Promise.all((await readdir(dataDir)).filter((name) => name.endsWith(".json")).map((name) => readFile(join(dataDir, name), "utf8")));
     expect(files.join("")).not.toContain("sk-test-canary");
+  });
+
+  it("serves the settings cache offline and refuses a turn", async () => {
+    const primary = await startPrimary();
+    const proxy = await startProxy(primary.port);
+    const url = `http://127.0.0.1:${String(proxy.port)}`;
+    const { home, dataDir } = tempHome();
+    const joined = await startJoined(dataDir, home, url, { code: await joinCode(primary) });
+    await until(() => linkState(joined) === "connected", "connected");
+    await createBot(primary, "bot-a");
+    await until(async () => {
+      try {
+        const listed = await callMethod(joined.socketPath, "bot.list", {});
+        return listed.bots.some((bot) => bot.id === "bot-a") && listed.conversations.some((item) => item.bot === "bot-a");
+      } catch {
+        return false;
+      }
+    }, "cached bot");
+
+    const primaryList = await callMethod(primary.socketPath, "bot.list", {});
+    const joinedList = await callMethod(joined.socketPath, "bot.list", {});
+    expect(joinedList.bots).toEqual(primaryList.bots);
+    expect(joinedList.conversations).toEqual(primaryList.conversations);
+    const conversation = joinedList.conversations.find((item) => item.bot === "bot-a");
+    if (conversation === undefined) throw new Error("no conversation");
+    const primaryPage = await callMethod(primary.socketPath, "conversation.read", { conversation: conversation.id });
+    const joinedPage = await callMethod(joined.socketPath, "conversation.read", { conversation: conversation.id });
+    expect(joinedPage.messages).toEqual(primaryPage.messages);
+    expect(joinedPage.turns).toEqual(primaryPage.turns);
+    expect(joinedPage.more).toBe(primaryPage.more);
+
+    await callMethod(primary.socketPath, "settings.update", { key: randomUUID(), permission: "read-only" });
+    await until(async () => {
+      const current = await callMethod(joined.socketPath, "settings.get", {});
+      return current.permission === "read-only";
+    }, "settings");
+    expect((await callMethod(joined.socketPath, "account.list", {})).accounts).toEqual(
+      (await callMethod(primary.socketPath, "account.list", {})).accounts,
+    );
+    expect(await callMethod(joined.socketPath, "model.list", {})).toMatchObject({ accounts: [] });
+    const stable = (item: { id: string; name: string; kind: string; revoked: boolean }) => ({
+      id: item.id,
+      name: item.name,
+      kind: item.kind,
+      revoked: item.revoked,
+    });
+    const byId = (left: { id: string }, right: { id: string }) => (left.id < right.id ? -1 : left.id > right.id ? 1 : 0);
+    const primaryDevices = (await callMethod(primary.socketPath, "device.list", {})).devices.map(stable).sort(byId);
+    const joinedDevices = (await callMethod(joined.socketPath, "device.list", {})).devices.map(stable).sort(byId);
+    expect(joinedDevices).toEqual(primaryDevices);
+
+    await callMethod(joined.socketPath, "bot.update", { id: "bot-a", key: randomUUID(), name: "Renamed" });
+    await until(async () => {
+      const listed = await callMethod(joined.socketPath, "bot.list", {});
+      return listed.bots.some((bot) => bot.name === "Renamed");
+    }, "forwarded rename");
+
+    proxy.down();
+    await until(() => linkState(joined) === "offline", "offline");
+    const offline = await callMethod(joined.socketPath, "bot.list", {});
+    expect(offline.bots.map((bot) => bot.id)).toContain("bot-a");
+    await expect(
+      callMethod(joined.socketPath, "conversation.send", { conversation: conversation.id, id: "msg-1", text: "hi" }),
+    ).rejects.toMatchObject({ code: "unavailable", message: "primary unreachable" });
+    await expect(
+      callMethod(joined.socketPath, "settings.update", { key: randomUUID(), permission: "guarded" }),
+    ).rejects.toMatchObject({ code: "unavailable", message: "primary unreachable" });
+    await expect(
+      callMethod(joined.socketPath, "bot.update", { id: "bot-a", key: randomUUID(), name: "Nope" }),
+    ).rejects.toMatchObject({ code: "unavailable", message: "primary unreachable" });
+    await expect(
+      callMethod(joined.socketPath, "account.add", {
+        kind: "api-key",
+        id: "acct-1",
+        label: "Test",
+        provider: "anthropic",
+        apiKey: "sk-test-canary",
+      }),
+    ).rejects.toMatchObject({ code: "forbidden" });
+
+    proxy.up();
+    await until(() => linkState(joined) === "connected", "reconnected");
+    await callMethod(primary.socketPath, "bot.update", { id: "bot-a", key: randomUUID(), name: "Final" });
+    await until(async () => {
+      const listed = await callMethod(joined.socketPath, "bot.list", {});
+      return listed.bots.some((bot) => bot.name === "Final");
+    }, "resumed rename");
+    const againPrimary = await callMethod(primary.socketPath, "bot.list", {});
+    const againJoined = await callMethod(joined.socketPath, "bot.list", {});
+    expect(againJoined.bots).toEqual(againPrimary.bots);
+    expect(againJoined.conversations).toEqual(againPrimary.conversations);
+
+    await stop(joined);
+    const restarted = await startJoined(dataDir, home, url);
+    await until(async () => {
+      try {
+        const listed = await callMethod(restarted.socketPath, "bot.list", {});
+        return listed.bots.some((bot) => bot.name === "Final");
+      } catch {
+        return false;
+      }
+    }, "restarted cache");
   });
 
   it("keeps a client code and a joined code apart", async () => {
