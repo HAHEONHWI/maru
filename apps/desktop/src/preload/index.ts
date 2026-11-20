@@ -155,6 +155,9 @@ const assistant: AssistantApi = {
     ipcRenderer.invoke(ASSISTANT_CHANNELS.deleteGroupSession, sessionKey),
   setSessionLabel: (sessionKey, label) =>
     ipcRenderer.invoke(ASSISTANT_CHANNELS.setSessionLabel, sessionKey, label),
+  createTeam: (input) => ipcRenderer.invoke(ASSISTANT_CHANNELS.createTeam, input),
+  updateTeam: (input) => ipcRenderer.invoke(ASSISTANT_CHANNELS.updateTeam, input),
+  deleteTeam: (id) => ipcRenderer.invoke(ASSISTANT_CHANNELS.deleteTeam, id),
   agentToAgentPolicy: () => ipcRenderer.invoke(ASSISTANT_CHANNELS.agentToAgentPolicy),
   enableAgentToAgent: () => ipcRenderer.invoke(ASSISTANT_CHANNELS.enableAgentToAgent),
   accountCapabilities: () => ipcRenderer.invoke(ASSISTANT_CHANNELS.accountCapabilities),

@@ -5,6 +5,7 @@ import {
   type Session,
 } from '../../shared/assistant'
 import type { MaruServerStatus } from '../../shared/connection'
+import { SERVER_TEAM, teamSessionKey, type ServerTeam } from '../../shared/teams'
 import type { ServerRoster } from './client'
 
 export function serverAgents({ bots, conversations }: ServerRoster): Agent[] {
@@ -46,6 +47,31 @@ export function serverSessions({ bots, conversations }: ServerRoster): Session[]
   })
 }
 
+export function serverTeams({ bots, conversations }: ServerRoster): ServerTeam[] {
+  const known = new Set(bots.map((bot) => bot.id))
+  return conversations.flatMap((conversation) => {
+    const members = conversation.members
+    if (conversation.kind !== 'team' || !members || !known.has(conversation.bot)) return []
+    const memberIds = [
+      conversation.bot,
+      ...members.map((member) => member.bot).filter((id) => id !== conversation.bot),
+    ].filter((id) => known.has(id))
+    const at = Date.parse(conversation.lastAt ?? '') || 0
+    return [
+      {
+        id: conversation.id,
+        name: conversation.title ?? 'Team',
+        coordinatorId: conversation.bot,
+        memberIds,
+        sessionKey: teamSessionKey(conversation.bot, conversation.id),
+        createdAt: at,
+        updatedAt: at,
+        backend: SERVER_TEAM,
+      },
+    ]
+  })
+}
+
 export type MergedRoster = {
   index: AssistantIndex
   /** Server bots left out because a Gateway bot has the same id. */
@@ -73,11 +99,13 @@ export function mergeRoster(
   }
   const shown = new Set(agents.map((agent) => agent.id))
   const sessions = serverSessions(roster).filter((session) => shown.has(session.agentId))
+  const teams = serverTeams(roster).filter((team) => team.memberIds.every((id) => shown.has(id)))
   return {
     index: {
       ...flagged,
       agents: [...index.agents, ...agents],
       sessions: [...index.sessions, ...sessions],
+      ...(teams.length > 0 ? { serverTeams: teams } : {}),
     },
     shadowed,
   }

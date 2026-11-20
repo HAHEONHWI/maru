@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import type {
   Attachment,
+  Bot,
   EventFrame,
   Message as ServerMessage,
   MethodName,
@@ -22,6 +23,7 @@ import {
   type SendResult,
   type SessionHistory,
 } from '../../shared/assistant'
+import { teamSessionKey, type SaveTeamInput, type TeamResult } from '../../shared/teams'
 import { MaruServerCallError, type ServerRoster } from './client'
 
 export const PAGE_SIZE = 50
@@ -54,6 +56,10 @@ export type ServerAssistant = {
   createBot(input: CreateServerBotInput): Promise<CreateAgentResult>
   deleteBot(botId: string): Promise<DeleteAgentResult>
   runs(): Run[]
+  isChat(sessionKey: string): boolean
+  createTeam(input: SaveTeamInput): Promise<TeamResult>
+  updateTeam(input: SaveTeamInput): Promise<TeamResult>
+  deleteTeam(id: string): Promise<TeamResult>
 }
 
 type Live = { turn: Turn; run: Run; partial: string | null }
@@ -122,6 +128,25 @@ export function toMessage(
   }
 }
 
+const BOT_MESSAGE = /^Message from ([^\n]+)\n([\s\S]*)$/
+
+export function fromBot(message: Message, row: ServerMessage, bots: readonly Bot[]): Message {
+  if (row.kind !== 'event' || row.type !== 'bot-message') return message
+  const match = BOT_MESSAGE.exec(row.text)
+  const name = match?.[1]?.trim() ?? ''
+  const sender = bots.find((bot) => bot.name === name || bot.id === name)
+  return {
+    ...message,
+    role: 'user',
+    text: match?.[2] ?? row.text,
+    provenance: {
+      kind: 'inter_session',
+      sourceTool: 'bot.message',
+      ...(sender ? { sourceSessionKey: mainSessionKey(sender.id) } : {}),
+    },
+  }
+}
+
 function toAttachment(file: Attachment) {
   return { name: file.name, mimeType: file.type, size: file.size, ref: `media://${file.media}` }
 }
@@ -158,17 +183,26 @@ export function createServerAssistant(deps: ServerAssistantDeps): ServerAssistan
   const reads = new Map<string, Set<Read>>()
   const through = new Map<string, number>()
 
+  const keyOf = (conversation: { id: string; bot: string; kind: string }): string | null => {
+    if (conversation.kind === 'main') return mainSessionKey(conversation.bot)
+    if (conversation.kind === 'team') return teamSessionKey(conversation.bot, conversation.id)
+    return null
+  }
   const conversationOf = (sessionKey: string): { id: string; bot: string } | null => {
     for (const conversation of deps.roster().conversations) {
-      if (conversation.kind === 'main' && mainSessionKey(conversation.bot) === sessionKey) {
-        return { id: conversation.id, bot: conversation.bot }
-      }
+      if (keyOf(conversation) === sessionKey) return { id: conversation.id, bot: conversation.bot }
     }
     return null
   }
   const botOf = (conversationId: string): string | null =>
     deps.roster().conversations.find((conversation) => conversation.id === conversationId)?.bot ??
     null
+  const sessionKeyOf = (conversationId: string): string | null => {
+    const conversation = deps
+      .roster()
+      .conversations.find((candidate) => candidate.id === conversationId)
+    return conversation ? keyOf(conversation) : null
+  }
 
   const require = (sessionKey: string) => {
     const conversation = conversationOf(sessionKey)
@@ -184,12 +218,13 @@ export function createServerAssistant(deps: ServerAssistantDeps): ServerAssistan
 
   const applyTurn = (turn: Turn, steps: readonly RunStep[] = []) => {
     const bot = botOf(turn.conversation)
+    const sessionKey = sessionKeyOf(turn.conversation)
     const state = RUN_STATES[turn.state]
-    if (!bot) return
+    if (!bot || !sessionKey) return
     const previous = live.get(turn.id)
     const run: Run = {
       runId: turn.id,
-      sessionKey: mainSessionKey(bot),
+      sessionKey,
       agentId: bot,
       state: state ?? 'running',
       startedAt: time(turn.startedAt),
@@ -249,13 +284,16 @@ export function createServerAssistant(deps: ServerAssistantDeps): ServerAssistan
   }
   const draw = (rows: readonly ServerMessage[]): Message[] => {
     for (const row of rows) remember(row)
-    return rows.flatMap((row) => toMessage(row, quote) ?? [])
+    return rows.flatMap((row) => {
+      const message = toMessage(row, quote)
+      return message ? [fromBot(message, row, deps.roster().bots)] : []
+    })
   }
 
   const pushRow = (row: ServerMessage) => {
     const [message] = draw([row])
-    const bot = botOf(row.conversation)
-    if (message && bot) deps.emit({ type: 'message', sessionKey: mainSessionKey(bot), message })
+    const sessionKey = sessionKeyOf(row.conversation)
+    if (message && sessionKey) deps.emit({ type: 'message', sessionKey, message })
   }
 
   const applyPageTurns = (page: Result<'conversation.read'>) => {
@@ -310,13 +348,13 @@ export function createServerAssistant(deps: ServerAssistantDeps): ServerAssistan
   }
 
   const refresh = (conversationId: string) => {
-    const bot = botOf(conversationId)
-    if (!bot) return
+    const sessionKey = sessionKeyOf(conversationId)
+    if (!sessionKey) return
     readNewest(conversationId).then(
       (page) =>
         deps.emit({
           type: 'backfill',
-          sessionKey: mainSessionKey(bot),
+          sessionKey,
           messages: page.messages,
           hasMore: page.hasMore,
           replace: true,
@@ -417,6 +455,43 @@ export function createServerAssistant(deps: ServerAssistantDeps): ServerAssistan
       return [...live.values()]
         .filter((entry) => entry.turn.state !== 'queued')
         .map((entry) => entry.run)
+    },
+    isChat: (sessionKey) => conversationOf(sessionKey) !== null,
+    async createTeam(input) {
+      try {
+        await deps.call('team.create', {
+          id: input.id,
+          title: input.name,
+          coordinator: input.coordinatorId,
+          members: input.memberIds,
+        })
+        return { ok: true }
+      } catch (error) {
+        return { ok: false, error: errorText(error) }
+      }
+    },
+    async updateTeam(input) {
+      try {
+        await deps.call('team.update', {
+          id: input.id,
+          key: newId(),
+          title: input.name,
+          coordinator: input.coordinatorId,
+          members: input.memberIds,
+        })
+        return { ok: true }
+      } catch (error) {
+        return { ok: false, error: errorText(error) }
+      }
+    },
+    async deleteTeam(id) {
+      try {
+        await deps.call('team.delete', { id, key: newId() })
+        return { ok: true }
+      } catch (error) {
+        if (error instanceof MaruServerCallError && error.code === 'not_found') return { ok: true }
+        return { ok: false, error: errorText(error) }
+      }
     },
   }
 }

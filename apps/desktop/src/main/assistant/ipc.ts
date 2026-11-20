@@ -21,6 +21,8 @@ import { MODEL_ACCOUNTS_CHANNELS } from '../../shared/model-accounts'
 import type { ConnectionConfig } from '../connection/config'
 import type { DeviceRegistry } from '../connection/device'
 import { loadApprovedOperatorScopes, openGatewayBridge } from '../connection/gateway'
+import { parseGroupSessionKey } from '../../shared/groups'
+import { parseSaveTeamInput } from '../../shared/teams'
 import { createServerAssistant } from '../server/assistant'
 import { mergeRoster } from '../server/roster'
 import type { MaruServerService } from '../server/service'
@@ -171,7 +173,9 @@ export function startAssistant(
   const isServerChat = (sessionKey: unknown): sessionKey is string => {
     if (typeof sessionKey !== 'string') return false
     const agentId = /^agent:([^:]+):main$/.exec(sessionKey)?.[1]
-    return agentId !== undefined && isServerBot(agentId)
+    if (agentId !== undefined) return isServerBot(agentId)
+    const leader = parseGroupSessionKey(sessionKey)?.coordinatorId
+    return leader !== undefined && isServerBot(leader) && serverChat.isChat(sessionKey)
   }
   const SERVER_SETTINGS_LATER = 'Chat settings for Maru Server bots are not available yet.'
   // Electron drops click handlers of notifications that were garbage collected.
@@ -433,6 +437,19 @@ export function startAssistant(
       label.trim() !== ''
         ? service.setSessionLabel(sessionKey, label.trim())
         : { ok: false, error: 'Invalid session label' },
+  )
+  ipcMain.handle(ASSISTANT_CHANNELS.createTeam, (_event, raw: unknown) => {
+    const input = parseSaveTeamInput(raw)
+    return input ? serverChat.createTeam(input) : { ok: false, error: 'Invalid team' }
+  })
+  ipcMain.handle(ASSISTANT_CHANNELS.updateTeam, (_event, raw: unknown) => {
+    const input = parseSaveTeamInput(raw)
+    return input ? serverChat.updateTeam(input) : { ok: false, error: 'Invalid team' }
+  })
+  ipcMain.handle(ASSISTANT_CHANNELS.deleteTeam, (_event, id: unknown) =>
+    typeof id === 'string' && id !== ''
+      ? serverChat.deleteTeam(id)
+      : { ok: false, error: 'Invalid team' },
   )
   ipcMain.handle(ASSISTANT_CHANNELS.agentToAgentPolicy, () => service.agentToAgentPolicy())
   ipcMain.handle(ASSISTANT_CHANNELS.enableAgentToAgent, () => service.enableAgentToAgent())

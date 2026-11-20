@@ -1,4 +1,5 @@
 import * as Dialog from '@radix-ui/react-dialog'
+import * as RadioGroup from '@radix-ui/react-radio-group'
 import { useMemo, useState } from 'react'
 import type { Agent } from '../../shared/assistant'
 import {
@@ -11,7 +12,7 @@ import {
 import { useResolvedAppearance } from './agentAppearance'
 import { AgentAvatar } from './Avatar'
 import { useAssistant, usePortalContainer } from './context'
-import { createGroupOptimistic, GROUP_MEMBERS_HINT } from './groupMutations'
+import { createGroupOptimistic, createTeamOptimistic, GROUP_MEMBERS_HINT } from './groupMutations'
 import { AgentToAgentNotice } from './AgentToAgentNotice'
 
 type Props = {
@@ -27,12 +28,14 @@ function MemberToggle({
   disabled,
   locked,
   onChange,
+  note = 'Coordinator',
 }: {
   agent: Agent
   checked: boolean
   disabled: boolean
   locked: boolean
   onChange(next: boolean): void
+  note?: string
 }) {
   const appearance = useResolvedAppearance(agent.id, agent.name)
   return (
@@ -47,7 +50,7 @@ function MemberToggle({
       <span className="group-member-meta">
         <span className="group-member-name">{appearance.displayName}</span>
         {agent.title && <span className="group-member-title">{agent.title}</span>}
-        {locked && <span className="group-member-note">Coordinator</span>}
+        {locked && <span className="group-member-note">{note}</span>}
       </span>
     </label>
   )
@@ -57,13 +60,35 @@ export function NewGroupDialog({ agents: roster, connected, onClose }: Props) {
   const { store } = useAssistant()
   const container = usePortalContainer()
   // Create-bot placeholders (`pending:…`) have no Gateway id yet and cannot join a group.
-  const agents = useMemo(() => roster.filter((agent) => !agent.id.startsWith('pending:')), [roster])
-  const coordinator = useMemo(
-    () => agents.find((agent) => agent.isDefault) ?? agents[0] ?? null,
-    [agents],
+  const ready = useMemo(() => roster.filter((agent) => !agent.id.startsWith('pending:')), [roster])
+  const serverBots = useMemo(
+    () => ready.filter((agent) => agent.backend === 'maru-server'),
+    [ready],
   )
+  const gatewayBots = useMemo(
+    () => ready.filter((agent) => agent.backend !== 'maru-server'),
+    [ready],
+  )
+  const [where, setWhere] = useState<'gateway' | 'server'>(() =>
+    gatewayBots.length === 0 && serverBots.length > 0 ? 'server' : 'gateway',
+  )
+  const onServer = where === 'server'
+  const agents = onServer ? serverBots : serverBots.length > 0 ? gatewayBots : ready
+  const [leaderId, setLeaderId] = useState<string | null>(() => serverBots[0]?.id ?? null)
+  const coordinator = onServer
+    ? (agents.find((agent) => agent.id === leaderId) ?? agents[0] ?? null)
+    : (agents.find((agent) => agent.isDefault) ?? agents[0] ?? null)
   const [name, setName] = useState('')
   const [selected, setSelected] = useState<string[]>(() => (coordinator ? [coordinator.id] : []))
+  const pick = (next: 'gateway' | 'server') => {
+    if (next === where) return
+    const pool = next === 'server' ? serverBots : gatewayBots
+    const lead = next === 'server' ? pool[0] : (pool.find((agent) => agent.isDefault) ?? pool[0])
+    setWhere(next)
+    setLeaderId(next === 'server' ? (lead?.id ?? null) : leaderId)
+    setSelected(lead ? [lead.id] : [])
+    setError(null)
+  }
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [policyNotice, setPolicyNotice] = useState<{
@@ -73,11 +98,12 @@ export function NewGroupDialog({ agents: roster, connected, onClose }: Props) {
 
   const others = agents.filter((agent) => agent.id !== coordinator?.id)
   const memberCount = selected.length
-  const blocker = !connected
-    ? 'Connect to the Gateway to create a team.'
-    : agents.length < MIN_GROUP_MEMBERS
-      ? `A team needs at least ${String(MIN_GROUP_MEMBERS)} bots. Create another bot first.`
-      : null
+  const blocker =
+    !onServer && !connected
+      ? 'Connect to the Gateway to create a team.'
+      : agents.length < MIN_GROUP_MEMBERS
+        ? `A team needs at least ${String(MIN_GROUP_MEMBERS)} bots. Create another bot first.`
+        : null
   const canSubmit =
     !blocker &&
     !!coordinator &&
@@ -99,6 +125,16 @@ export function NewGroupDialog({ agents: roster, connected, onClose }: Props) {
 
   const submit = async () => {
     if (!canSubmit || !coordinator) return
+    if (onServer) {
+      const draft = { name: name.trim(), coordinatorId: coordinator.id, memberIds: selected }
+      if (!normalizeGroupMembers(draft.coordinatorId, draft.memberIds)) {
+        setError(GROUP_MEMBERS_HINT)
+        return
+      }
+      onClose()
+      void createTeamOptimistic(store, draft)
+      return
+    }
     setBusy(true)
     setError(null)
     let policyResult: AgentToAgentPolicyResult
@@ -144,9 +180,27 @@ export function NewGroupDialog({ agents: roster, connected, onClose }: Props) {
           <Dialog.Content className="memory-dialog group-dialog" aria-describedby={undefined}>
             <Dialog.Title className="memory-dialog-title">New team</Dialog.Title>
             <Dialog.Description className="memory-dialog-description">
-              The default bot coordinates the room. Pick {String(MIN_GROUP_MEMBERS)}–
-              {String(MAX_GROUP_MEMBERS)} bots total.
+              {onServer
+                ? 'The leader answers posts that name no bot. '
+                : 'The default bot coordinates the room. '}
+              Pick {String(MIN_GROUP_MEMBERS)}–{String(MAX_GROUP_MEMBERS)} bots total.
             </Dialog.Description>
+            {serverBots.length > 0 && gatewayBots.length > 0 && (
+              <RadioGroup.Root
+                className="segmented"
+                aria-label="Team backend"
+                orientation="horizontal"
+                value={where}
+                onValueChange={(value) => pick(value === 'server' ? 'server' : 'gateway')}
+              >
+                <RadioGroup.Item value="gateway" className="segment" disabled={busy}>
+                  Gateway
+                </RadioGroup.Item>
+                <RadioGroup.Item value="server" className="segment" disabled={busy}>
+                  Maru Server
+                </RadioGroup.Item>
+              </RadioGroup.Root>
+            )}
             <label className="group-field">
               <span className="group-field-label">Name</span>
               <input
@@ -168,6 +222,7 @@ export function NewGroupDialog({ agents: roster, connected, onClose }: Props) {
                   disabled={busy}
                   locked
                   onChange={() => undefined}
+                  {...(onServer ? { note: 'Leader' } : {})}
                 />
               )}
               {others.map((agent) => {
@@ -185,6 +240,21 @@ export function NewGroupDialog({ agents: roster, connected, onClose }: Props) {
                 )
               })}
             </fieldset>
+            {onServer && selected.length > 1 && (
+              <RadioGroup.Root
+                className="segmented"
+                aria-label="Team leader"
+                orientation="horizontal"
+                value={coordinator?.id ?? ''}
+                onValueChange={(value) => setLeaderId(value)}
+              >
+                {selected.map((id) => (
+                  <RadioGroup.Item key={id} value={id} className="segment" disabled={busy}>
+                    {agents.find((agent) => agent.id === id)?.name ?? id}
+                  </RadioGroup.Item>
+                ))}
+              </RadioGroup.Root>
+            )}
             {blocker && (
               <p className="memory-dialog-description" data-tone="danger" role="status">
                 {blocker}
