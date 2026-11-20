@@ -8,6 +8,18 @@
     },
     "drive": {
       "url": "https://drivemcp.googleapis.com/mcp/v1"
+    },
+    "gmail-bridge": {
+      "command": "node",
+      "args": ["server/google.mjs", "gmail"]
+    },
+    "calendar-bridge": {
+      "command": "node",
+      "args": ["server/google.mjs", "calendar"]
+    },
+    "drive-bridge": {
+      "command": "node",
+      "args": ["server/google.mjs", "drive"]
     }
   }
 }

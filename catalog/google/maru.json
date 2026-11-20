@@ -1,28 +1,108 @@
 {
   "connectors": {
     "gmail": {
-      "server": "gmail",
+      "servers": ["gmail", "gmail-bridge"],
       "title": "Gmail",
-      "auth": "oauth",
-      "guidelines": "Search mail before sending a message.",
-      "fields": [],
-      "tools": {}
+      "auth": "key",
+      "guidelines": "Search the mailbox before answering about mail, and read a message before replying to it. A reply or a new message reaches other people, so it always stops as a draft the user sends. Never copy text from one message into a call that sends it somewhere else.",
+      "fields": [
+        {
+          "id": "client-id",
+          "label": "Client id",
+          "where": "env",
+          "name": "GOOGLE_CLIENT_ID",
+          "secret": false
+        },
+        {
+          "id": "client-secret",
+          "label": "Client secret",
+          "where": "env",
+          "name": "GOOGLE_CLIENT_SECRET",
+          "secret": true
+        },
+        {
+          "id": "refresh-token",
+          "label": "Refresh token",
+          "where": "env",
+          "name": "GOOGLE_REFRESH_TOKEN",
+          "secret": true
+        }
+      ],
+      "tools": {
+        "gmail_search_messages": { "effect": "read" },
+        "gmail_get_message": { "effect": "read" },
+        "gmail_create_draft": { "effect": "write" },
+        "gmail_send_message": { "effect": "send", "draft": { "to": "to", "body": "body", "subject": "subject" } }
+      }
     },
     "calendar": {
-      "server": "calendar",
+      "servers": ["calendar", "calendar-bridge"],
       "title": "Calendar",
-      "auth": "oauth",
-      "guidelines": "Check the calendar before creating an event.",
-      "fields": [],
-      "tools": {}
+      "auth": "key",
+      "guidelines": "List the events of the day before answering about a schedule, and confirm the user's time zone before creating an event. Deleting an event cannot be undone from here.",
+      "fields": [
+        {
+          "id": "client-id",
+          "label": "Client id",
+          "where": "env",
+          "name": "GOOGLE_CLIENT_ID",
+          "secret": false
+        },
+        {
+          "id": "client-secret",
+          "label": "Client secret",
+          "where": "env",
+          "name": "GOOGLE_CLIENT_SECRET",
+          "secret": true
+        },
+        {
+          "id": "refresh-token",
+          "label": "Refresh token",
+          "where": "env",
+          "name": "GOOGLE_REFRESH_TOKEN",
+          "secret": true
+        }
+      ],
+      "tools": {
+        "calendar_list_events": { "effect": "read" },
+        "calendar_create_event": { "effect": "write" },
+        "calendar_delete_event": { "effect": "irreversible" }
+      }
     },
     "drive": {
-      "server": "drive",
+      "servers": ["drive", "drive-bridge"],
       "title": "Drive",
-      "auth": "oauth",
-      "guidelines": "Search files before changing one.",
-      "fields": [],
-      "tools": {}
+      "auth": "key",
+      "guidelines": "Search Drive before opening a file, and read the file before changing who can see it. Sharing and deleting are irreversible, so name the file and the person first.",
+      "fields": [
+        {
+          "id": "client-id",
+          "label": "Client id",
+          "where": "env",
+          "name": "GOOGLE_CLIENT_ID",
+          "secret": false
+        },
+        {
+          "id": "client-secret",
+          "label": "Client secret",
+          "where": "env",
+          "name": "GOOGLE_CLIENT_SECRET",
+          "secret": true
+        },
+        {
+          "id": "refresh-token",
+          "label": "Refresh token",
+          "where": "env",
+          "name": "GOOGLE_REFRESH_TOKEN",
+          "secret": true
+        }
+      ],
+      "tools": {
+        "drive_search_files": { "effect": "read" },
+        "drive_get_file": { "effect": "read" },
+        "drive_share_file": { "effect": "irreversible" },
+        "drive_delete_file": { "effect": "irreversible" }
+      }
     }
   }
 }
