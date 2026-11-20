@@ -6,7 +6,9 @@ import { DatabaseSync } from "node:sqlite";
 import { pathToFileURL } from "node:url";
 import { createBot } from "../bots/bots.js";
 import { provisionBotFolder } from "../bots/files.js";
-import { migrate, openDatabase, withTransaction } from "../db/database.js";
+import { insertMessage } from "../conversations/messages.js";
+import { recountUnread } from "../conversations/read.js";
+import { migrate, openDatabase, withTransaction, appendEvent } from "../db/database.js";
 import { text } from "../db/rows.js";
 import { errorCode } from "../daemon/errors.js";
 import { assertDataDirAllowed, DATABASE_FILENAME, DIRECTORY_MODE, FILE_MODE } from "../daemon/paths.js";
@@ -21,10 +23,13 @@ import {
   type KnownConnector,
   type PlannedBot,
   type PlannedFile,
+  type PlannedMessage,
+  type PlannedTranscript,
   type Skipped,
 } from "./model.js";
 import { applyImportedConnectors, connectorsPending, knownConnectorFromRow } from "./mcp.js";
 import { readOpenClawState } from "./read.js";
+import { compareMessages } from "./transcripts.js";
 
 export interface RunImportInput {
   readonly stateDir: string;
@@ -60,11 +65,17 @@ export async function runImport(input: RunImportInput): Promise<string> {
   const dbPath = join(dataDir, DATABASE_FILENAME);
   const snapshot = readSnapshot(dbPath);
   const folder = snapshot.folder ?? importFolderName(input.now);
-  const plan = readOpenClawState(stateDir, snapshot.accounts, folder, {
-    connectors: snapshot.connectors,
-    sources: snapshot.sources,
-    accountIds: snapshot.accountIds,
-  });
+  const plan = readOpenClawState(
+    stateDir,
+    snapshot.accounts,
+    folder,
+    {
+      connectors: snapshot.connectors,
+      sources: snapshot.sources,
+      accountIds: snapshot.accountIds,
+    },
+    input.now,
+  );
   const decisions = plan.files.map((file) => decideFile(dataDir, file, plan.bots, snapshot.sources));
   const finished = finishPlan(plan, decisions);
   const report = renderReport(finished);
@@ -79,6 +90,7 @@ export async function runImport(input: RunImportInput): Promise<string> {
   try {
     migrate(db);
     applyBots(db, plan.bots, input.now);
+    applyTranscripts(db, plan.transcripts, snapshot.sources, input.now);
     applyImportedConnectors(db, dataDir, finished.connectors, input.now);
     for (const bot of plan.bots) await provisionBotFolder(dataDir, bot.id, bot.name);
     for (const decision of decisions) {
@@ -290,8 +302,81 @@ function applyBots(db: DatabaseSync, bots: readonly PlannedBot[], now: string): 
   });
 }
 
-function recordFiles(db: DatabaseSync, decisions: readonly FileDecision[], reportRelative: string): void {
+function applyTranscripts(
+  db: DatabaseSync,
+  transcripts: readonly PlannedTranscript[],
+  sources: ReadonlySet<string>,
+  now: string,
+): void {
   withTransaction(db, () => {
+    for (const transcript of transcripts) {
+      const conversationId = mainConversation(db, transcript.botId);
+      if (conversationId === undefined) continue;
+      const fresh = transcript.messages.filter((message) => !sources.has(sourceKey("message", message.sourceId)));
+      if (fresh.length === 0 && transcript.turns.every((turn) => sources.has(sourceKey("turn", turn.sourceId)))) {
+        continue;
+      }
+      const turnIds = new Map<string, string>();
+      for (const turn of transcript.turns) {
+        if (sources.has(sourceKey("turn", turn.sourceId))) {
+          const existing = db.prepare("SELECT row_id FROM import_sources WHERE kind = 'turn' AND source_id = ?").get(turn.sourceId);
+          if (existing !== undefined) turnIds.set(turn.sourceId, text(existing, "row_id"));
+          continue;
+        }
+        db.prepare(
+          `INSERT INTO turns (
+            id, conversation_id, trigger, status, started_at, ended_at, attempts, error,
+            queued, status_text, partial_message_id, partial_text, routine_id, prompt
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, NULL, NULL, NULL, NULL, NULL)`,
+        ).run(
+          turn.id,
+          conversationId,
+          turn.trigger,
+          turn.status,
+          turn.startedAt,
+          turn.endedAt,
+          JSON.stringify(turn.attempts),
+          turn.error,
+        );
+        insertSource(db, "turn", turn.sourceId, turn.id);
+        turnIds.set(turn.sourceId, turn.id);
+      }
+      const ordered = [...fresh].sort(compareMessages);
+      for (const message of ordered) {
+        const turnId = message.turnSourceId === null ? null : (turnIds.get(message.turnSourceId) ?? null);
+        insertMessage(db, {
+          id: message.id,
+          conversationId,
+          kind: message.kind,
+          authorBotId: message.kind === "user" || message.kind === "event" ? null : transcript.botId,
+          turnId,
+          text: message.text,
+          data: message.data,
+          createdAt: message.createdAt,
+          unread: false,
+        });
+        db.prepare("UPDATE messages SET raw = ? WHERE id = ?").run(message.raw, message.id);
+        insertSource(db, "message", message.sourceId, message.id);
+      }
+      for (const reaction of transcript.reactions) {
+        if (sources.has(sourceKey("reaction", reaction.sourceId))) continue;
+        db.prepare(
+          `INSERT INTO reactions (id, message_id, actor, emoji, created_at) VALUES (?, ?, ?, ?, ?)`,
+        ).run(reaction.sourceId, reaction.messageId, reaction.actor, reaction.emoji, reaction.createdAt);
+        insertSource(db, "reaction", reaction.sourceId, reaction.sourceId);
+      }
+      db.prepare(
+        `UPDATE conversations
+         SET read_through_seq = (SELECT coalesce(max(seq), 0) FROM messages WHERE conversation_id = ?)
+         WHERE id = ?`,
+      ).run(conversationId, conversationId);
+      recountUnread(db, conversationId);
+      appendEvent(db, { type: "conversation", ref: conversationId, createdAt: now });
+    }
+  });
+}
+
+function recordFiles(db: DatabaseSync, decisions: readonly FileDecision[], reportRelative: string): void {  withTransaction(db, () => {
     for (const decision of decisions) {
       if (decision.action !== "write" && decision.action !== "record") continue;
       if (hasSource(db, "file", decision.file.sourceId)) continue;

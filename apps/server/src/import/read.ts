@@ -11,8 +11,13 @@ import {
   type ImportPlan,
   type PlannedBot,
   type PlannedFile,
+  type PlannedMessage,
+  type PlannedReaction,
+  type PlannedTranscript,
+  type PlannedTurn,
   type Skipped,
 } from "./model.js";
+import { readTranscript, sessionKind } from "./transcripts.js";
 
 const INSTRUCTION_FILES = ["AGENTS.md", "SOUL.md", "IDENTITY.md"] as const;
 const CREDENTIAL_NAMES = new Set([
@@ -43,12 +48,14 @@ export function readOpenClawState(
   accounts: readonly ImportAccount[],
   importFolder: string,
   facts: ImportFacts,
+  now: string,
 ): ImportPlan {
   const root = resolve(stateDir);
   const config = readConfig(root);
   const skipped: Skipped[] = [];
   const bots: PlannedBot[] = [];
   const files: PlannedFile[] = [];
+  const transcripts: PlannedTranscript[] = [];
   const destinations = new Set<string>();
   const credentialPaths = new Set<string>();
   const mediaPaths = new Set<string>();
@@ -106,9 +113,10 @@ export function readOpenClawState(
     });
     fileSource += workspace.files;
     media += workspace.media;
-    const sessionCounts = readSessions(root, agent.id, skipped);
-    messages += sessionCounts.messages;
-    cards += sessionCounts.cards;
+    const sessions = readSessions(root, agent.id, now, skipped);
+    messages += sessions.messages;
+    cards += sessions.cards;
+    if (sessions.transcript !== null) transcripts.push(sessions.transcript);
   }
 
   collectCredentials(root, credentialPaths, skipped);
@@ -124,11 +132,12 @@ export function readOpenClawState(
     bots,
     files,
     connectors: mcp.connectors,
+    transcripts,
     skipped: [...skipped, ...mcp.skipped],
     counts: {
       bots: { source: botSource, imported: bots.length },
-      messages: { source: messages, imported: 0 },
-      cards: { source: cards, imported: 0 },
+      messages: { source: messages, imported: messages },
+      cards: { source: cards, imported: cards },
       routines: { source: routines, imported: 0 },
       files: { source: fileSource, imported: fileSource },
       media: { source: media, imported: 0 },
@@ -329,12 +338,20 @@ function chooseDefault(agents: readonly ReadyAgent[], requested: string | undefi
   return agents[0]?.id;
 }
 
-function readSessions(stateDir: string, agentId: string, skipped: Skipped[]): { readonly messages: number; readonly cards: number } {
+function readSessions(
+  stateDir: string,
+  agentId: string,
+  now: string,
+  skipped: Skipped[],
+): { readonly messages: number; readonly cards: number; readonly transcript: PlannedTranscript | null } {
   const indexPath = join(stateDir, "agents", agentId, "sessions", "sessions.json");
   const index = readSessionIndex(stateDir, indexPath, skipped);
-  if (index === undefined) return { messages: 0, cards: 0 };
-  let messages = 0;
-  let cards = 0;
+  if (index === undefined) return { messages: 0, cards: 0, transcript: null };
+  const messages: PlannedMessage[] = [];
+  const turns: PlannedTurn[] = [];
+  const reactions: PlannedReaction[] = [];
+  let sourceMessages = 0;
+  let sourceCards = 0;
   for (const [key, value] of Object.entries(index)) {
     if (!isPlainObject(value) || typeof value.sessionId !== "string") {
       skipped.push({ kind: "transcript", sourceId: oneLine(key), reason: "session id is missing" });
@@ -345,11 +362,23 @@ function readSessions(stateDir: string, agentId: string, skipped: Skipped[]): { 
       skipped.push({ kind: "transcript", sourceId: oneLine(key), reason: "session id is missing" });
       continue;
     }
-    const counted = countTranscript(transcript, key, skipped);
-    messages += counted.messages;
-    cards += counted.cards;
+    const kind = sessionKind(key);
+    if (kind === null) {
+      skipped.push({ kind: "transcript", sourceId: oneLine(key), reason: "session kind not imported" });
+      continue;
+    }
+    const lines = readSessionLines(transcript, key, skipped);
+    if (lines === null) continue;
+    const read = readTranscript(lines, { botId: agentId, key, kind, name: basename(transcript) }, now);
+    sourceMessages += read.sourceMessages;
+    sourceCards += read.sourceCards;
+    messages.push(...read.messages);
+    turns.push(...read.turns);
+    reactions.push(...read.reactions);
+    skipped.push(...read.skipped);
   }
-  return { messages, cards };
+  const transcript = messages.length === 0 && turns.length === 0 ? null : { botId: agentId, messages, turns, reactions };
+  return { messages: sourceMessages, cards: sourceCards, transcript };
 }
 
 function readSessionIndex(stateDir: string, file: string, skipped: Skipped[]): Record<string, unknown> | undefined {
@@ -390,40 +419,23 @@ function sessionFile(stateDir: string, agentId: string, sessionId: string): stri
   return absolute;
 }
 
-function countTranscript(file: string, sessionKey: string, skipped: Skipped[]): { readonly messages: number; readonly cards: number } {
+function readSessionLines(file: string, sessionKey: string, skipped: Skipped[]): readonly string[] | null {
   let info;
   try {
     info = lstatSync(file);
   } catch (error) {
     if (errorCode(error) === "ENOENT") {
-      skipped.push({ kind: "transcript", sourceId: basename(file), reason: "missing" });
-      return { messages: 0, cards: 0 };
+      skipped.push({ kind: "transcript", sourceId: oneLine(sessionKey), reason: "missing" });
+      return null;
     }
     throw error;
   }
   if (info.isSymbolicLink()) {
     skipped.push({ kind: "symlink", sourceId: basename(file), reason: "not followed" });
-    return { messages: 0, cards: 0 };
+    return null;
   }
-  if (!info.isFile()) return { messages: 0, cards: 0 };
-  const card = sessionKey.includes(":briefing") || sessionKey.includes(":cron:");
-  const lines = readFileSync(file, "utf8").split("\n");
-  let messages = 0;
-  let cards = 0;
-  for (const [index, line] of lines.entries()) {
-    if (line.length === 0) continue;
-    let parsed: unknown;
-    try {
-      parsed = JSON.parse(line) as unknown;
-    } catch {
-      skipped.push({ kind: "transcript", sourceId: `${basename(file)}:${String(index + 1)}`, reason: "not JSON" });
-      continue;
-    }
-    if (!isPlainObject(parsed) || parsed.type !== "message") continue;
-    if (card) cards += 1;
-    else messages += 1;
-  }
-  return { messages, cards };
+  if (!info.isFile()) return null;
+  return readFileSync(file, "utf8").split("\n");
 }
 
 function readJobs(stateDir: string, skipped: Skipped[]): number {
