@@ -126,6 +126,48 @@ export interface PlannedConnector {
   readonly target: PlannedTarget;
 }
 
+export type PlannedMessageKind = "user" | "assistant" | "step" | "event" | "card";
+
+export interface PlannedMessage {
+  readonly sourceId: string;
+  readonly id: string;
+  readonly botId: string;
+  readonly kind: PlannedMessageKind;
+  readonly text: string;
+  readonly data: Readonly<Record<string, unknown>>;
+  readonly turnSourceId: string | null;
+  readonly createdAt: string;
+  readonly raw: string;
+}
+
+export interface PlannedAttempt {
+  readonly account: string;
+  readonly accountLabel: string;
+  readonly model: string;
+  readonly outcome: "failed";
+  readonly error: string;
+}
+
+export interface PlannedTurn {
+  readonly sourceId: string;
+  readonly id: string;
+  readonly botId: string;
+  readonly trigger: "user";
+  readonly status: "error";
+  readonly startedAt: string;
+  readonly endedAt: string;
+  readonly attempts: readonly PlannedAttempt[];
+  readonly error: string;
+}
+
+export interface PlannedReaction {
+  readonly sourceId: string;
+  readonly messageId: string;
+  readonly actor: string;
+  readonly emoji: string;
+  readonly createdAt: string;
+}
+
 export interface ImportCount {
   readonly source: number;
   readonly imported: number;
@@ -149,8 +191,16 @@ export interface ImportPlan {
   readonly media: readonly PlannedMedia[];
   readonly files: readonly PlannedFile[];
   readonly connectors: readonly PlannedConnector[];
+  readonly transcripts: readonly PlannedTranscript[];
   readonly skipped: readonly Skipped[];
   readonly counts: ImportCounts;
+}
+
+export interface PlannedTranscript {
+  readonly botId: string;
+  readonly messages: readonly PlannedMessage[];
+  readonly turns: readonly PlannedTurn[];
+  readonly reactions: readonly PlannedReaction[];
 }
 
 export const REPORT_SOURCE_ID = "report";

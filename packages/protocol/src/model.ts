@@ -658,6 +658,26 @@ export const workerRequest = tagged("kind", {
 });
 export type WorkerRequest = Infer<typeof workerRequest>;
 
+export const ADAPTER_NAMES = ["cursor-cloud", "github"] as const;
+export const adapterName = oneOf(ADAPTER_NAMES);
+export type AdapterName = Infer<typeof adapterName>;
+
+const adapterRepo = string({
+  min: 3,
+  max: 200,
+  pattern: /^[A-Za-z0-9._-]+\/[A-Za-z0-9._-]+$/,
+  message: "must be owner/name",
+});
+const adapterNumber = string({ min: 1, max: 64, pattern: /^[0-9]+$/, message: "must be a number" });
+const adapterEvery = integer({ min: 1, max: 3600 });
+
+/** How the daemon watches a cloud or CI Worker. `github` needs `runId` or `pr`, not both. */
+export const workerAdapter = tagged("name", {
+  "cursor-cloud": object({ agentId: string({ min: 1, max: 200 }) }, { everySeconds: adapterEvery }),
+  github: object({ repo: adapterRepo }, { runId: adapterNumber, pr: adapterNumber, everySeconds: adapterEvery }),
+});
+export type WorkerAdapter = Infer<typeof workerAdapter>;
+
 export const worker = object({
   id,
   bot: id,

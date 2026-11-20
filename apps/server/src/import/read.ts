@@ -22,11 +22,16 @@ import {
   type PlannedConversation,
   type PlannedFile,
   type PlannedMedia,
+  type PlannedMessage,
+  type PlannedReaction,
   type PlannedRoutine,
+  type PlannedTranscript,
+  type PlannedTurn,
   type PlannedWorker,
   type Skipped,
 } from "./model.js";
 import { routineSchedule } from "./schedule.js";
+import { readTranscript, sessionKind } from "./transcripts.js";
 import { plannedJob, sessionConversationId, sessionShape, teamTitle } from "./worker.js";
 
 const INSTRUCTION_FILES = ["AGENTS.md", "SOUL.md", "IDENTITY.md"] as const;
@@ -87,6 +92,7 @@ export function readOpenClawState(
   const sessionFiles: SessionFile[] = [];
   const mediaSites: MediaRefSite[] = [];
   const workspaceMedia: MediaCandidate[] = [];
+  const transcripts: PlannedTranscript[] = [];
   const destinations = new Set<string>();
   const credentialPaths = new Set<string>();
   const mediaPaths = new Set<string>();
@@ -147,9 +153,10 @@ export function readOpenClawState(
       jobFiles,
     });
     fileSource += workspace.files;
-    const sessionCounts = readSessions(root, agent.id, skipped, sessionFiles, mediaSites);
-    messages += sessionCounts.messages;
-    cards += sessionCounts.cards;
+    const sessions = readSessions(root, agent.id, now, skipped, sessionFiles, mediaSites);
+    messages += sessions.messages;
+    cards += sessions.cards;
+    if (sessions.transcript !== null) transcripts.push(sessions.transcript);
   }
 
   collectCredentials(root, credentialPaths, skipped);
@@ -169,6 +176,7 @@ export function readOpenClawState(
     ready.map((agent) => agent.workspace),
     facts,
   );
+  const written = countWritten(transcripts);
 
   return {
     bots,
@@ -178,17 +186,30 @@ export function readOpenClawState(
     media: mediaPlans,
     files,
     connectors: mcp.connectors,
+    transcripts,
     skipped: [...skipped, ...routines.skipped, ...teams.skipped, ...workers.skipped, ...mcp.skipped],
     counts: {
       bots: { source: botSource, imported: bots.length },
-      messages: { source: messages, imported: 0 },
-      cards: { source: cards, imported: 0 },
+      messages: { source: messages, imported: written.messages },
+      cards: { source: cards, imported: written.cards },
       routines: { source: routines.source, imported: routines.planned.length },
       files: { source: fileSource, imported: fileSource },
       media: { source: Math.max(media, mediaPlans.length), imported: mediaPlans.length },
       connectors: { source: mcp.source, imported: mcp.connectors.length },
     },
   };
+}
+
+function countWritten(transcripts: readonly PlannedTranscript[]): { readonly messages: number; readonly cards: number } {
+  let messages = 0;
+  let cards = 0;
+  for (const transcript of transcripts) {
+    for (const message of transcript.messages) {
+      if (message.kind === "card") cards += 1;
+      else messages += 1;
+    }
+  }
+  return { messages, cards };
 }
 
 interface WorkspaceInput {
@@ -394,15 +415,19 @@ function chooseDefault(agents: readonly ReadyAgent[], requested: string | undefi
 function readSessions(
   stateDir: string,
   agentId: string,
+  now: string,
   skipped: Skipped[],
   sessionFiles: SessionFile[],
   mediaSites: MediaRefSite[],
-): { readonly messages: number; readonly cards: number } {
+): { readonly messages: number; readonly cards: number; readonly transcript: PlannedTranscript | null } {
   const indexPath = join(stateDir, "agents", agentId, "sessions", "sessions.json");
   const index = readSessionIndex(stateDir, indexPath, skipped);
-  if (index === undefined) return { messages: 0, cards: 0 };
-  let messages = 0;
-  let cards = 0;
+  if (index === undefined) return { messages: 0, cards: 0, transcript: null };
+  const messages: PlannedMessage[] = [];
+  const turns: PlannedTurn[] = [];
+  const reactions: PlannedReaction[] = [];
+  let sourceMessages = 0;
+  let sourceCards = 0;
   for (const [key, value] of Object.entries(index)) {
     if (!isPlainObject(value) || typeof value.sessionId !== "string") {
       skipped.push({ kind: "transcript", sourceId: oneLine(key), reason: "session id is missing" });
@@ -413,12 +438,27 @@ function readSessions(
       skipped.push({ kind: "transcript", sourceId: oneLine(key), reason: "session id is missing" });
       continue;
     }
-    const counted = countTranscript(transcript, key, skipped, mediaSites);
-    messages += counted.messages;
-    cards += counted.cards;
-    if (counted.present) sessionFiles.push({ agentId, key, file: transcript });
+    const lines = readSessionLines(transcript, key, skipped);
+    if (lines === null) continue;
+    sessionFiles.push({ agentId, key, file: transcript });
+    collectMediaSites(lines, agentId, key, mediaSites);
+    const kind = sessionKind(key);
+    if (kind === null) {
+      if (sessionShape(key).kind === "other") {
+        skipped.push({ kind: "transcript", sourceId: oneLine(key), reason: "session kind not imported" });
+      }
+      continue;
+    }
+    const read = readTranscript(lines, { botId: agentId, key, kind, name: basename(transcript) }, now);
+    sourceMessages += read.sourceMessages;
+    sourceCards += read.sourceCards;
+    messages.push(...read.messages);
+    turns.push(...read.turns);
+    reactions.push(...read.reactions);
+    skipped.push(...read.skipped);
   }
-  return { messages, cards };
+  const transcript = messages.length === 0 && turns.length === 0 ? null : { botId: agentId, messages, turns, reactions };
+  return { messages: sourceMessages, cards: sourceCards, transcript };
 }
 
 function readSessionIndex(stateDir: string, file: string, skipped: Skipped[]): Record<string, unknown> | undefined {
@@ -459,52 +499,39 @@ function sessionFile(stateDir: string, agentId: string, sessionId: string): stri
   return absolute;
 }
 
-function countTranscript(
-  file: string,
-  sessionKey: string,
-  skipped: Skipped[],
-  mediaSites: MediaRefSite[],
-): { readonly messages: number; readonly cards: number; readonly present: boolean } {
+function readSessionLines(file: string, sessionKey: string, skipped: Skipped[]): readonly string[] | null {
   let info;
   try {
     info = lstatSync(file);
   } catch (error) {
     if (errorCode(error) === "ENOENT") {
-      skipped.push({ kind: "transcript", sourceId: basename(file), reason: "missing" });
-      return { messages: 0, cards: 0, present: false };
+      skipped.push({ kind: "transcript", sourceId: oneLine(sessionKey), reason: "missing" });
+      return null;
     }
     throw error;
   }
   if (info.isSymbolicLink()) {
     skipped.push({ kind: "symlink", sourceId: basename(file), reason: "not followed" });
-    return { messages: 0, cards: 0, present: false };
+    return null;
   }
-  if (!info.isFile()) return { messages: 0, cards: 0, present: false };
-  const card = sessionKey.includes(":briefing") || sessionKey.includes(":cron:");
-  const agentId = sessionKey.split(":")[1] ?? "";
-  const conversationSource = sessionConversationId(sessionKey);
-  const lines = readFileSync(file, "utf8").split("\n");
-  let messages = 0;
-  let cards = 0;
-  for (const [index, line] of lines.entries()) {
+  if (!info.isFile()) return null;
+  return readFileSync(file, "utf8").split("\n");
+}
+
+function collectMediaSites(lines: readonly string[], agentId: string, key: string, mediaSites: MediaRefSite[]): void {
+  const conversationSource = sessionConversationId(key);
+  for (const line of lines) {
     if (line.length === 0) continue;
     let parsed: unknown;
     try {
       parsed = JSON.parse(line) as unknown;
     } catch {
-      skipped.push({ kind: "transcript", sourceId: `${basename(file)}:${String(index + 1)}`, reason: "not JSON" });
       continue;
     }
     if (!isPlainObject(parsed)) continue;
-    if (parsed.type === "message") {
-      if (card) cards += 1;
-      else messages += 1;
-      for (const ref of mediaRefsIn(line)) mediaSites.push({ agentId, ref, conversationSource });
-      continue;
-    }
-    for (const ref of mediaRefsInEntry(parsed)) mediaSites.push({ agentId, ref, conversationSource });
+    const refs = parsed.type === "message" ? mediaRefsIn(line) : mediaRefsInEntry(parsed);
+    for (const ref of refs) mediaSites.push({ agentId, ref, conversationSource });
   }
-  return { messages, cards, present: true };
 }
 
 interface Routines {

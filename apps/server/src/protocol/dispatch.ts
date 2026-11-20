@@ -17,6 +17,7 @@ import {
   stopWorker,
   updateWorker,
 } from "../workers/workers.js";
+import { armAdapter, setAdapterKey, syncAdapters } from "../workers/adapters.js";
 import { deleteBotFile, listBotFiles, provisionBotFolder, readBotFile, removeBotFolder, writeBotFile } from "../bots/files.js";
 import { readProfile, writeProfile } from "../bots/profile.js";
 import { proposeConnectCard, resolveConnectCards } from "../connectors/card.js";
@@ -212,7 +213,11 @@ const HANDLERS: { readonly [M in MethodName]?: Handler<M> } = {
   },
   "routine.run": (services, caller, params) => runRoutine(services, caller, params),
   "worker.list": ({ db }, caller, params) => listWorkersFor(db, caller, params.bot, params.finishedBefore),
-  "worker.start": (services, caller, params) => startWorker(services, caller, params),
+  "worker.start": async (services, caller, params) => {
+    const worker = startWorker(services, caller, params);
+    if (params.adapter === undefined) return worker;
+    return armAdapter(services, worker.id, params.adapter);
+  },
   "worker.update": (services, caller, params) => updateWorker(services, caller, params),
   "worker.finish": (services, caller, params) => finishWorker(services, caller, params),
   "worker.inbox": ({ db }, caller, params) => readWorkerInbox(db, caller, params.id),
@@ -224,8 +229,13 @@ const HANDLERS: { readonly [M in MethodName]?: Handler<M> } = {
     stopWorker(services, caller, params);
     return {};
   },
-  "worker.rerun": (services, caller, params) => rerunWorker(services, caller, params),
+  "worker.rerun": async (services, caller, params) => {
+    const worker = rerunWorker(services, caller, params);
+    await syncAdapters(services);
+    return worker;
+  },
   "worker.dismiss": (services, caller, params) => dismissWorker(services, caller, params),
+  "adapter.key.set": (services, _caller, params) => setAdapterKey(services, params.name, params.apiKey),
   "approval.list": (services) => ({ approvals: listApprovals(services.db, services.hub, services.now().toISOString()) }),
   "approval.resolve": (services, caller, params) =>
     resolveApproval(
@@ -292,6 +302,7 @@ export async function dispatch(services: Services, caller: Caller, request: Requ
     if (handler === undefined) throw new MethodError("unavailable", `${request.method} is not available yet`);
     const result = await handler(services, caller, request.params);
     noteBotChange(services, caller, request.method);
+    if (request.method.startsWith("worker.")) void syncAdapters(services).catch(() => undefined);
     return { id: request.id, ok: true, result };
   } catch (error) {
     if (error instanceof MethodError) {

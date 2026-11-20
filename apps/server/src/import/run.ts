@@ -3,14 +3,17 @@ import { existsSync, lstatSync, readFileSync } from "node:fs";
 import { chmod, mkdir, rename, rm, writeFile } from "node:fs/promises";
 import { basename, dirname, join, resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
+import { Readable } from "node:stream";
 import { pathToFileURL } from "node:url";
 import { createBot } from "../bots/bots.js";
 import { provisionBotFolder } from "../bots/files.js";
+import { insertMessage } from "../conversations/messages.js";
+import { recountUnread } from "../conversations/read.js";
 import { appendEvent, migrate, openDatabase, withTransaction } from "../db/database.js";
 import { text } from "../db/rows.js";
 import { errorCode } from "../daemon/errors.js";
 import { assertDataDirAllowed, DATABASE_FILENAME, DIRECTORY_MODE, FILE_MODE } from "../daemon/paths.js";
-import { storeBytes } from "../media/store.js";
+import { storeStream } from "../media/store.js";
 import { nextRun } from "../routines/schedule.js";
 import { CAPABILITIES } from "../workers/workers.js";
 import {
@@ -27,11 +30,13 @@ import {
   type PlannedFile,
   type PlannedMedia,
   type PlannedRoutine,
+  type PlannedTranscript,
   type PlannedWorker,
   type Skipped,
 } from "./model.js";
 import { applyImportedConnectors, connectorsPending, knownConnectorFromRow } from "./mcp.js";
 import { readOpenClawState } from "./read.js";
+import { compareMessages } from "./transcripts.js";
 
 export interface RunImportInput {
   readonly stateDir: string;
@@ -92,6 +97,7 @@ export async function runImport(input: RunImportInput): Promise<string> {
   try {
     migrate(db);
     applyBots(db, plan.bots, input.now);
+    applyTranscripts(db, plan.transcripts, snapshot.sources, input.now);
     applyImportedConnectors(db, dataDir, finished.connectors, input.now);
     for (const bot of plan.bots) await provisionBotFolder(dataDir, bot.id, bot.name);
     applyConversations(db, plan.conversations, input.now);
@@ -422,10 +428,10 @@ async function applyMedia(
     } catch {
       continue;
     }
-    const result = await storeBytes({
+    const result = await storeStream({
       db,
       dataDir,
-      bytes,
+      body: Readable.from([bytes]),
       name: item.name,
       type: item.type,
       now,
@@ -472,6 +478,80 @@ function linksJson(links: PlannedWorker["links"]): string | null {
   if (links.prUrl !== undefined) body.prUrl = links.prUrl;
   if (links.logPath !== undefined) body.logPath = links.logPath;
   return JSON.stringify(body);
+}
+
+function applyTranscripts(
+  db: DatabaseSync,
+  transcripts: readonly PlannedTranscript[],
+  sources: ReadonlySet<string>,
+  now: string,
+): void {
+  withTransaction(db, () => {
+    for (const transcript of transcripts) {
+      const conversationId = mainConversation(db, transcript.botId);
+      if (conversationId === undefined) continue;
+      const fresh = transcript.messages.filter((message) => !sources.has(sourceKey("message", message.sourceId)));
+      if (fresh.length === 0 && transcript.turns.every((turn) => sources.has(sourceKey("turn", turn.sourceId)))) {
+        continue;
+      }
+      const turnIds = new Map<string, string>();
+      for (const turn of transcript.turns) {
+        if (sources.has(sourceKey("turn", turn.sourceId))) {
+          const existing = db.prepare("SELECT row_id FROM import_sources WHERE kind = 'turn' AND source_id = ?").get(turn.sourceId);
+          if (existing !== undefined) turnIds.set(turn.sourceId, text(existing, "row_id"));
+          continue;
+        }
+        db.prepare(
+          `INSERT INTO turns (
+            id, conversation_id, trigger, status, started_at, ended_at, attempts, error,
+            queued, status_text, partial_message_id, partial_text, routine_id, prompt
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, NULL, NULL, NULL, NULL, NULL)`,
+        ).run(
+          turn.id,
+          conversationId,
+          turn.trigger,
+          turn.status,
+          turn.startedAt,
+          turn.endedAt,
+          JSON.stringify(turn.attempts),
+          turn.error,
+        );
+        insertSource(db, "turn", turn.sourceId, turn.id);
+        turnIds.set(turn.sourceId, turn.id);
+      }
+      const ordered = [...fresh].sort(compareMessages);
+      for (const message of ordered) {
+        const turnId = message.turnSourceId === null ? null : (turnIds.get(message.turnSourceId) ?? null);
+        insertMessage(db, {
+          id: message.id,
+          conversationId,
+          kind: message.kind,
+          authorBotId: message.kind === "user" || message.kind === "event" ? null : transcript.botId,
+          turnId,
+          text: message.text,
+          data: message.data,
+          createdAt: message.createdAt,
+          unread: false,
+        });
+        db.prepare("UPDATE messages SET raw = ? WHERE id = ?").run(message.raw, message.id);
+        insertSource(db, "message", message.sourceId, message.id);
+      }
+      for (const reaction of transcript.reactions) {
+        if (sources.has(sourceKey("reaction", reaction.sourceId))) continue;
+        db.prepare(
+          `INSERT INTO reactions (id, message_id, actor, emoji, created_at) VALUES (?, ?, ?, ?, ?)`,
+        ).run(reaction.sourceId, reaction.messageId, reaction.actor, reaction.emoji, reaction.createdAt);
+        insertSource(db, "reaction", reaction.sourceId, reaction.sourceId);
+      }
+      db.prepare(
+        `UPDATE conversations
+         SET read_through_seq = (SELECT coalesce(max(seq), 0) FROM messages WHERE conversation_id = ?)
+         WHERE id = ?`,
+      ).run(conversationId, conversationId);
+      recountUnread(db, conversationId);
+      appendEvent(db, { type: "conversation", ref: conversationId, createdAt: now });
+    }
+  });
 }
 
 function recordFiles(db: DatabaseSync, decisions: readonly FileDecision[], reportRelative: string): void {

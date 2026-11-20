@@ -142,30 +142,6 @@ export async function storeStream(input: {
   }
 }
 
-export async function storeBytes(input: {
-  db: DatabaseSync;
-  dataDir: string;
-  bytes: Buffer;
-  name: string;
-  type: string;
-  now: string;
-  limit?: number;
-}): Promise<StoredMedia> {
-  return storeStream({
-    db: input.db,
-    dataDir: input.dataDir,
-    body: single(input.bytes),
-    name: input.name,
-    type: input.type,
-    now: input.now,
-    ...(input.limit === undefined ? {} : { limit: input.limit }),
-  });
-}
-
-async function* single(bytes: Buffer): AsyncIterable<Uint8Array> {
-  yield bytes;
-}
-
 async function place(
   db: DatabaseSync,
   dataDir: string,

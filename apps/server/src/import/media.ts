@@ -71,8 +71,7 @@ export function mediaRefsIn(text: string): string[] {
   const found = new Set<string>();
   for (const pattern of REF_PATTERNS) {
     for (const match of text.matchAll(pattern)) {
-      const value = match[1] ?? match[0];
-      if (value !== undefined) found.add(trimRef(value));
+      found.add(trimRef(match[1] ?? match[0]));
     }
   }
   return [...found];

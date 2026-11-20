@@ -3,24 +3,14 @@
  * Optional Cursor Cloud Agents adapter (Cloud Agents API v1).
  * Uses the user's own API key from CURSOR_API_KEY; never writes it anywhere.
  *
- *   node cursor-cloud.mjs sync  --id <job-id> --agent-id <cloud-agent-id> [--title …] [--jobs-dir …]
- *   node cursor-cloud.mjs watch --id <job-id> --agent-id <cloud-agent-id> [--every 30]
+ *   node cursor-cloud.mjs watch --id <worker-id> --agent-id <cloud-agent-id> [--every 30]
  *
- * Each pass applies Desktop's follow-ups (steer) and stop requests from the
- * control inbox, then mirrors the agent's latest run into the Worker record.
+ * Each pass drains the Worker inbox through the daemon, applies steer and stop
+ * at Cursor, then mirrors the agent's latest run into the Worker row.
  */
 
 import { readableText } from '../scripts/launch.mjs'
-import { writeJob } from '../scripts/record.mjs'
-import {
-  drainProviderControls,
-  ensureProviderRecord,
-  everyMsFrom,
-  jobsDirFrom,
-  parseArgs,
-  runIfEntry,
-  watchUntilTerminal,
-} from './common.mjs'
+import { everyMsFrom, exitCodeOf, parseArgs, runAdapter, runIfEntry } from './common.mjs'
 
 export { parseArgs }
 
@@ -73,7 +63,6 @@ export function createCursorClient(options = {}) {
       })
       const text = await response.text()
       if (!response.ok) {
-        // Error bodies are short JSON; never echo request headers.
         throw new Error(`Cursor API ${method} ${path} → ${response.status} ${text.slice(0, 200)}`)
       }
       return text ? JSON.parse(text) : {}
@@ -114,66 +103,56 @@ async function readAgent(client, agentId) {
 }
 
 /**
- * @param {{ flags: Record<string, string | boolean>, client?: CursorClient }} options
+ * @param {{
+ *   flags: Record<string, string | boolean>,
+ *   call?: Function,
+ *   client?: CursorClient,
+ *   waitMs?: (ms: number) => Promise<void>,
+ * }} options
  */
-export async function syncCursorCloud(options) {
+export async function watchCursorCloud(options) {
   const { flags } = options
   const id = String(flags.id ?? '')
   const agentId = String(flags['agent-id'] ?? '')
-  if (!id || !agentId) throw new Error('sync needs --id and --agent-id')
-  const jobsDir = jobsDirFrom(flags)
+  if (!id || !agentId) throw new Error('watch needs --id and --agent-id')
   const client = options.client ?? createCursorClient()
   const agentPath = `/v1/agents/${encodeURIComponent(agentId)}`
-
-  let current = ensureProviderRecord({
-    jobsDir,
-    id,
-    start: {
-      title: String(flags.title ?? `Cloud agent ${agentId}`),
-      kind: 'cloud-agent',
-      'where-kind': 'cloud',
-      'where-label': 'Cursor Cloud',
-      status: 'queued',
-      progress: 'Syncing Cursor Cloud Agent',
-    },
-    control: { kind: 'provider', provider: 'cursor-cloud', remoteId: agentId },
-    capabilities: ['steer', 'stop'],
-  })
-
   let summary = await readAgent(client, agentId)
-  const handled = await drainProviderControls(jobsDir, id, {
-    steer: async (req) => {
-      const text = typeof req.text === 'string' ? req.text.trim() : ''
-      if (!text) return 'empty follow-up'
-      // A running turn takes the text as a steer; otherwise it starts a follow-up run.
+  let seenPrUrl = summary.prUrl ?? ''
+  await runAdapter({
+    id,
+    everyMs: everyMsFrom(flags),
+    ...(options.call === undefined ? {} : { call: options.call }),
+    ...(options.waitMs === undefined ? {} : { waitMs: options.waitMs }),
+    poll: async () => {
+      summary = await readAgent(client, agentId)
+      if (summary.prUrl) seenPrUrl = summary.prUrl
+      const links = {
+        ...(summary.url ? { url: summary.url } : {}),
+        ...(seenPrUrl ? { prUrl: seenPrUrl } : {}),
+      }
+      return {
+        status: summary.status,
+        progress: summary.progress,
+        ...(Object.keys(links).length > 0 ? { links } : {}),
+      }
+    },
+    steer: async (text) => {
+      const prompt = text.trim()
+      if (!prompt) throw new Error('empty follow-up')
       await client.request('POST', `${agentPath}/runs`, {
-        prompt: { text },
+        prompt: { text: prompt },
         ...(summary.live ? { delivery: 'steer' } : {}),
       })
-      return undefined
     },
     stop: async () => {
-      if (!summary.live || !summary.runId) return 'nothing is running'
+      if (!summary.live || !summary.runId) throw new Error('nothing is running')
       await client.request('POST', `${agentPath}/runs/${encodeURIComponent(summary.runId)}/cancel`)
-      return undefined
+    },
+    rerun: async () => {
+      await client.request('POST', `${agentPath}/runs`, { prompt: { text: 'Continue the previous task.' } })
     },
   })
-  if (handled > 0) summary = await readAgent(client, agentId)
-
-  const links = { ...(current.links ?? {}) }
-  if (summary.url) links.url = summary.url
-  if (summary.prUrl) links.prUrl = summary.prUrl
-  current = writeJob(jobsDir, {
-    ...current,
-    status: summary.status,
-    progress: summary.progress,
-    engine: 'cursor',
-    ...(summary.output ? { output: summary.output } : {}),
-    ...(Object.keys(links).length ? { links } : {}),
-    capabilities: Object.keys(links).length ? ['steer', 'stop', 'open'] : ['steer', 'stop'],
-    updatedAt: new Date().toISOString(),
-  })
-  return { ok: true, record: current, handled }
 }
 
 /**
@@ -182,23 +161,14 @@ export async function syncCursorCloud(options) {
 async function main(argv) {
   try {
     const parsed = parseArgs(argv)
-    if (parsed.command !== 'sync' && parsed.command !== 'watch') {
-      process.stdout.write(
-        'usage: cursor-cloud.mjs sync|watch --id <job-id> --agent-id <cloud-agent-id> [--every 30]\n',
-      )
+    if (parsed.command !== 'watch') {
+      process.stdout.write('usage: cursor-cloud.mjs watch --id <worker-id> --agent-id <cloud-agent-id> [--every 30]\n')
       return parsed.command === 'help' ? 0 : 1
     }
-    const client = createCursorClient()
-    const sync = () => syncCursorCloud({ flags: parsed.flags, client })
-    const result =
-      parsed.command === 'watch'
-        ? await watchUntilTerminal({ sync, everyMs: everyMsFrom(parsed.flags) })
-        : await sync()
-    process.stdout.write(`${JSON.stringify(result, null, 2)}\n`)
+    await watchCursorCloud({ flags: parsed.flags })
     return 0
   } catch (error) {
-    process.stderr.write(`${error instanceof Error ? error.message : String(error)}\n`)
-    return 1
+    return exitCodeOf(error)
   }
 }
 

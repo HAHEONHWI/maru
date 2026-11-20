@@ -26,6 +26,7 @@ export function createFakeTmux(windows: string[] = []) {
     windows: new Set(windows.map((w) => w.replace(':', '\t'))),
     sessions: [] as string[],
     alternateScreen: false,
+    pane: '',
     calls: [] as string[][],
   }
   const tmux: Tmux = (args) => {
@@ -58,6 +59,7 @@ export function createFakeTmux(windows: string[] = []) {
       case 'list-sessions':
         return ok(state.sessions.map((s) => `${s}\n`).join(''))
       case 'display-message':
+        if (args.at(-1)?.includes('pane_current_command')) return ok(state.pane)
         return ok(state.alternateScreen ? '1\n' : '0\n')
       default:
         return ok()

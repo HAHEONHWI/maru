@@ -28,7 +28,7 @@ export function mergeReactions(
   const views: ReactionView[] = summaries.map((summary) => ({
     emoji: summary.emoji,
     count: summary.count,
-    mine: mine.has(summary.emoji),
+    mine: summary.mine ?? mine.has(summary.emoji),
     localOnly: null,
   }))
   for (const emoji of local) {

@@ -4,6 +4,7 @@ import type {
   SaveModelChainResult,
 } from '../../shared/model-chains'
 import {
+  firstUnreadAfterSeq,
   isGatewayMessageId,
   isHistoricalMaruChat,
   isSilentAssistantText,
@@ -23,8 +24,11 @@ import {
   type ReplyRef,
   type Routine,
   type RoutineActionResult,
+  type RoutineDraftInput,
+  type RoutineEditInput,
   type RoutineScheduleInput,
   type Run,
+  type SendResult,
   type Session,
   type SessionHistory,
   type Subagent,
@@ -40,7 +44,19 @@ import {
 import { parseGroupSessionKey } from '../../shared/groups'
 import { agentAppearanceStore } from './agentAppearance'
 import { withGroupPreamble } from './groupPreamble'
-import { getBotGroup, subscribeBotGroups } from './groups'
+import { showToast } from './toasts'
+import {
+  followServerTeams,
+  getBotGroup,
+  getBotGroupBySessionKey,
+  subscribeBotGroups,
+} from './groups'
+import {
+  isServerTeam,
+  mergeTeamThread,
+  type SaveTeamInput,
+  type TeamResult,
+} from '../../shared/teams'
 import type {
   ControlsTarget,
   ControlsView,
@@ -102,7 +118,7 @@ import { clearPinnedAgent, isPinned, pinAgent } from './pinnedAgents'
 /** Where the NEW divider goes, frozen when an unread session is opened. */
 export type UnreadMark =
   | { kind: 'none' }
-  | { kind: 'pending'; lastReadAt: number | null }
+  | { kind: 'pending'; lastReadAt: number | null; readSeq?: number }
   | { kind: 'at'; messageId: string }
 
 /** A draft session has a minted key but does not exist on the Gateway until its first send succeeds. */
@@ -376,6 +392,17 @@ function reconcileOutbox(
 
   if (options.crossSession === false) return next
 
+  const fresh = userMessages
+    .filter((message) => !options.previousIds?.has(message.id))
+    .map((message) => message.text)
+  for (const outboxKey of Object.keys(next)) {
+    const team = getBotGroupBySessionKey(outboxKey)
+    if (!isServerTeam(team) || !team.memberIds.some((id) => mainSessionKey(id) === sessionKey)) {
+      continue
+    }
+    next = dropMatchedOutbox(next, outboxKey, fresh)
+  }
+
   const bySlug = new Map<string, string[]>()
   for (const message of userMessages) {
     if (options.previousIds?.has(message.id)) continue
@@ -447,14 +474,19 @@ function applySubagent(state: AssistantState, subagent: Subagent): AssistantStat
 
 function resolveMark(mark: UnreadMark, transcript: Transcript | undefined): UnreadMark {
   if (mark.kind !== 'pending' || transcript?.status !== 'ready') return mark
-  const messageId = firstUnreadId(transcript.messages, mark.lastReadAt)
+  const messageId =
+    mark.readSeq === undefined
+      ? firstUnreadId(transcript.messages, mark.lastReadAt)
+      : firstUnreadAfterSeq(transcript.messages, mark.readSeq)
   return messageId ? { kind: 'at', messageId } : { kind: 'none' }
 }
 
 function openExisting(state: AssistantState, session: Session): OpenSession {
-  const mark: UnreadMark = session.unread
-    ? { kind: 'pending', lastReadAt: session.readThrough }
-    : { kind: 'none' }
+  const mark: UnreadMark = !session.unread
+    ? { kind: 'none' }
+    : session.readSeq === undefined
+      ? { kind: 'pending', lastReadAt: session.readThrough }
+      : { kind: 'pending', lastReadAt: null, readSeq: session.readSeq }
   return {
     kind: 'existing',
     key: session.key,
@@ -564,9 +596,10 @@ function withRoutineDiffs(state: AssistantState, nextIndex: AssistantIndex): Ass
   }
   const at = Date.now()
   const seq = state.localEventSeq + 1
+  const gateway = (routine: Routine) => routine.backend !== 'maru-server'
   const events = diffRoutineEvents(
-    state.index.routines,
-    nextIndex.routines,
+    state.index.routines.filter(gateway),
+    nextIndex.routines.filter(gateway),
     at,
     `idx-${String(seq)}`,
   )
@@ -895,6 +928,20 @@ export function applyPush(state: AssistantState, event: StoreEvent): AssistantSt
           : state.view
       return withView({ ...state, outbox }, view)
     }
+    case 'reactions': {
+      const previous = state.reactions[event.sessionKey]?.[event.messageId] ?? []
+      return applyPush(state, {
+        type: 'reactions-set',
+        sessionKey: event.sessionKey,
+        messageId: event.messageId,
+        views: mergeReactions(
+          event.reactions,
+          previous,
+          localEmojis(previous),
+          'Saved on this device only.',
+        ),
+      })
+    }
     case 'reactions-loaded':
       return { ...state, reactions: { ...state.reactions, [event.sessionKey]: event.reactions } }
     case 'reactions-set': {
@@ -1110,17 +1157,24 @@ function groupTimelineFor(
     if (transcript?.status === 'ready') memberMessages[memberId] = transcript.messages
     if (!state.memberMarkerSearch[memberKey]) includeOrphanReplies.add(memberId)
   }
-  const merged = mergeGroupThread({
-    group: {
-      id: groupId,
-      sessionKey,
-      coordinatorId,
-      memberIds: memberIds ?? [],
-    },
-    groupMessages,
-    memberMessages,
-    includeOrphanReplies,
-  })
+  const merged = isServerTeam(storedGroup)
+    ? mergeTeamThread({
+        team: { sessionKey, coordinatorId, memberIds: memberIds ?? [] },
+        members: state.index.agents.map((agent) => ({ id: agent.id, name: agent.name })),
+        teamMessages: groupMessages,
+        memberMessages,
+      })
+    : mergeGroupThread({
+        group: {
+          id: groupId,
+          sessionKey,
+          coordinatorId,
+          memberIds: memberIds ?? [],
+        },
+        groupMessages,
+        memberMessages,
+        includeOrphanReplies,
+      })
   const delivered: TimelineEntry[] = merged.map((entry) => ({
     message: entry.message,
     delivery: { state: 'delivered' },
@@ -1204,6 +1258,13 @@ export function selectTimeline(state: AssistantState, now: number): Conversation
   })
 }
 
+const NO_TEAMS: TeamResult = { ok: false, error: 'Maru Server teams need the desktop app.' }
+
+const NO_ROUTINES: RoutineActionResult = {
+  ok: false,
+  error: 'Maru Server routines need the desktop app.',
+}
+
 export type AssistantStore = {
   getState(): AssistantState
   subscribe(listener: () => void): () => void
@@ -1215,6 +1276,8 @@ export type AssistantStore = {
   regenerate(messageId: string): Promise<void>
   /** Resends the open chat's newest prompt after its turn failed, replacing the failed turn. */
   retryLastTurn(): Promise<void>
+  /** Runs a failed Maru Server turn of the open chat again with `conversation.retry`. */
+  retryTurn(turnId: string): Promise<void>
   /** Adds the user's `emoji` reaction to a message in the open conversation, or removes it. */
   react(messageId: string, emoji: string): Promise<void>
   controls(target: ControlsTarget): Promise<ControlsView>
@@ -1231,11 +1294,17 @@ export type AssistantStore = {
   updateRoutineSchedule(id: string, schedule: RoutineScheduleInput): Promise<RoutineActionResult>
   runRoutine(id: string): Promise<RoutineActionResult>
   openRoutineSession(id: string): Promise<OpenRoutineResult>
+  createRoutine(input: RoutineDraftInput): Promise<RoutineActionResult>
+  editRoutine(input: RoutineEditInput): Promise<RoutineActionResult>
+  deleteRoutine(id: string): Promise<RoutineActionResult>
   createAgent(input: CreateAgentInput): Promise<CreateAgentResult>
   deleteAgent(agentId: string): Promise<DeleteAgentResult>
   createGroupSession: AssistantApi['createGroupSession']
   deleteGroupSession: AssistantApi['deleteGroupSession']
   setSessionLabel: AssistantApi['setSessionLabel']
+  createTeam(input: SaveTeamInput): Promise<TeamResult>
+  updateTeam(input: SaveTeamInput): Promise<TeamResult>
+  deleteTeam(id: string): Promise<TeamResult>
   agentToAgentPolicy: AssistantApi['agentToAgentPolicy']
   enableAgentToAgent: AssistantApi['enableAgentToAgent']
   accountCapabilities(): Promise<AccountCapabilities>
@@ -1506,6 +1575,7 @@ export function createAssistantStore(
     const previous = state
     state = applyPush(state, event)
     if (state === previous) return
+    if (state.index !== previous.index) followServerTeams(state.index.serverTeams ?? [])
     for (const listener of listeners) listener()
     const nextKey = subscribedKey(state)
     if (nextKey !== subscribedKey(previous)) load(nextKey)
@@ -1630,7 +1700,7 @@ export function createAssistantStore(
       let groupPost: GroupPost | undefined
       if (view.kind === 'group' && !target) {
         const group = getBotGroup(view.groupId)
-        if (group) {
+        if (group && !isServerTeam(group)) {
           const displayName = (id: string, fallback: string) => {
             const agent = state.index.agents.find((candidate) => candidate.id === id)
             return agentAppearanceStore.resolve(id, agent?.name ?? fallback).displayName
@@ -1714,6 +1784,14 @@ export function createAssistantStore(
         ...(prompt.replyTo ? { replyTo: prompt.replyTo } : {}),
       })
     },
+    async retryTurn(turnId) {
+      const sessionKey = openSessionKey(state)
+      if (!sessionKey || !api.retryTurn) return
+      const result = await api
+        .retryTurn(sessionKey, turnId)
+        .catch((error: unknown): SendResult => ({ ok: false, error: errorText(error) }))
+      if (!result.ok) showToast(`Couldn’t retry: ${result.error}`)
+    },
     async react(messageId, emoji) {
       const sessionKey = openSessionKey(state)
       if (!sessionKey) return
@@ -1721,6 +1799,12 @@ export function createAssistantStore(
       const { views, remove } = toggleReaction(current, emoji)
       dispatch({ type: 'reactions-set', sessionKey, messageId, views })
       const wasLocal = current.some((view) => view.emoji === emoji && view.localOnly !== null)
+      const agentId = agentIdFromKey(sessionKey)
+      const refuser = state.index.agents.some(
+        (agent) => agent.id === agentId && agent.backend === 'maru-server',
+      )
+        ? 'Maru Server'
+        : 'The Gateway'
       let reason: string | null = null
       if (wasLocal || !isGatewayMessageId(messageId)) {
         reason = wasLocal ? 'Saved on this device only.' : LOCAL_ONLY_REASON
@@ -1739,9 +1823,9 @@ export function createAssistantStore(
             dispatch({ type: 'reactions-set', sessionKey, messageId, views: merged })
             return
           }
-          reason = `The Gateway didn’t take it: ${result.error}`
+          reason = `${refuser} didn’t take it: ${result.error}`
         } catch (error) {
-          reason = `The Gateway didn’t take it: ${errorText(error)}`
+          reason = `${refuser} didn’t take it: ${errorText(error)}`
         }
         // The reaction still stands on the Gateway, so show it again.
         if (remove) {
@@ -1816,6 +1900,15 @@ export function createAssistantStore(
       }
       dispatch({ type: 'select-session', sessionKey: result.sessionKey })
       return result
+    },
+    async createRoutine(input) {
+      return api.createRoutine ? api.createRoutine(input) : NO_ROUTINES
+    },
+    async editRoutine(input) {
+      return api.editRoutine ? api.editRoutine(input) : NO_ROUTINES
+    },
+    async deleteRoutine(id) {
+      return api.deleteRoutine ? api.deleteRoutine(id) : NO_ROUTINES
     },
     async createAgent(input) {
       const create = api.createAgent
@@ -1907,6 +2000,9 @@ export function createAssistantStore(
     createGroupSession: (input) => api.createGroupSession(input),
     deleteGroupSession: (sessionKey) => api.deleteGroupSession(sessionKey),
     setSessionLabel: (sessionKey, label) => api.setSessionLabel(sessionKey, label),
+    createTeam: (input) => api.createTeam?.(input) ?? Promise.resolve(NO_TEAMS),
+    updateTeam: (input) => api.updateTeam?.(input) ?? Promise.resolve(NO_TEAMS),
+    deleteTeam: (id) => api.deleteTeam?.(id) ?? Promise.resolve(NO_TEAMS),
     agentToAgentPolicy: () => api.agentToAgentPolicy(),
     enableAgentToAgent: () => api.enableAgentToAgent(),
     accountCapabilities: () => {

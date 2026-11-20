@@ -1,0 +1,222 @@
+import {
+  createDeviceIdentity,
+  publicKeyRawBase64Url,
+  signDevicePayload,
+} from '@chaeyn/maru-openclaw-bridge'
+import type { EventFrame } from '@chaeyn/maru-protocol'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { firstUnreadAfterSeq, type Session } from '../../shared/assistant'
+import { NOTIFICATION_DEFAULTS, type NotificationSettings } from '../../shared/notifications'
+import type { ShownNotice } from '../assistant/notices'
+import { createDockBadge } from '../dock-badge'
+import { createServerAssistant } from './assistant'
+import { connectMaruServer } from './client'
+import { FakeMaruServer } from './fake-server'
+import { serverSessions, serverUnreadTotal } from './roster'
+import { createServerUnread } from './unread'
+
+const KEY = 'agent:scout:main'
+const CONVERSATION = 'scout-main'
+
+const cleanups: (() => Promise<void> | void)[] = []
+afterEach(async () => {
+  for (const cleanup of cleanups.splice(0).reverse()) await cleanup()
+})
+
+function connect(server: FakeMaruServer, name: string) {
+  const keys = createDeviceIdentity()
+  const device = server.addDevice(publicKeyRawBase64Url(keys.publicKeyPem))
+  const state = { focused: true, settings: NOTIFICATION_DEFAULTS as NotificationSettings }
+  const shown: ShownNotice[] = []
+  const badges: number[] = []
+  const badge = createDockBadge((count) => badges.push(count))
+  let ids = 0
+  const parts: { apply: (frame: EventFrame) => void }[] = []
+  const client = connectMaruServer({
+    url: server.url,
+    device,
+    sign: (text) => signDevicePayload(keys.privateKeyPem, text),
+    headers: () => undefined,
+    onStatus: () => undefined,
+    onRoster: (roster) => {
+      badge.set('server-unread', serverUnreadTotal(roster, new Set()))
+      unread.rosterChanged()
+    },
+    onEvent: (frame) => {
+      for (const part of parts) part.apply(frame)
+    },
+    delay: () => 5,
+  })
+  cleanups.push(() => client.stop())
+  const chat = createServerAssistant({
+    call: (method, params, answered) => client.call(method, params, answered),
+    roster: () => client.roster(),
+    emit: () => undefined,
+    newId: () => `${name}-${String(++ids)}`,
+  })
+  const unread = createServerUnread({
+    call: (method, params) => client.call(method, params),
+    roster: () => client.roster(),
+    isFocused: () => state.focused,
+    settings: () => state.settings,
+    show: (notice) => shown.push(notice),
+  })
+  parts.push(chat, unread)
+  const session = (): Session | undefined =>
+    serverSessions(client.roster()).find((entry) => entry.key === KEY)
+  const open = async () => {
+    unread.open(KEY)
+    const history = await chat.openSession(KEY)
+    unread.shown(KEY, history.messages)
+    return history
+  }
+  return { client, chat, unread, state, shown, badges, session, open }
+}
+
+async function setup() {
+  const server = await FakeMaruServer.start()
+  cleanups.push(() => server.close())
+  server.createBot('scout', 'Scout')
+  const one = connect(server, 'one')
+  const two = connect(server, 'two')
+  for (const side of [one, two]) {
+    await vi.waitFor(() =>
+      expect(side.client.roster().bots.map((bot) => bot.id)).toEqual(['scout']),
+    )
+  }
+  return { server, one, two }
+}
+
+function replies(server: FakeMaruServer) {
+  server.userMessage(CONVERSATION, 'q-1', 'Plan the week')
+  server.reply('turn-q-1', 'Here is Monday')
+  server.addRow({
+    kind: 'assistant',
+    id: 'reply-2',
+    conversation: CONVERSATION,
+    turn: null,
+    text: 'And Tuesday',
+    post: 'reply',
+    attachments: [],
+    model: null,
+  })
+}
+
+const requests = (server: FakeMaruServer, method: string) =>
+  server.requests.filter((request) => request.method === method)
+
+describe('Maru Server unread on two clients', () => {
+  it('shows the same count, read-through seq, divider, and Dock badge on both', async () => {
+    const { server, one, two } = await setup()
+    replies(server)
+
+    for (const side of [one, two]) {
+      await vi.waitFor(() => expect(side.session()?.unreadCount).toBe(2))
+      expect(side.badges.at(-1)).toBe(2)
+    }
+    expect(one.session()).toMatchObject({ unread: true, readSeq: 0 })
+    expect(two.session()?.readSeq).toBe(one.session()?.readSeq)
+
+    one.state.focused = false
+    two.state.focused = false
+    const [first, second] = [await one.open(), await two.open()]
+    const divider = (side: typeof one, messages: typeof first.messages) =>
+      firstUnreadAfterSeq(messages, side.session()?.readSeq ?? -1)
+    expect(divider(one, first.messages)).toBe('reply-turn-q-1')
+    expect(divider(two, second.messages)).toBe('reply-turn-q-1')
+    expect(requests(server, 'conversation.markRead')).toHaveLength(0)
+  })
+
+  it('marks read from one client and updates the other from the read event', async () => {
+    const { server, one, two } = await setup()
+    replies(server)
+    await vi.waitFor(() => expect(two.session()?.unreadCount).toBe(2))
+    const rosterReads = requests(server, 'bot.list').length
+
+    await one.open()
+    expect(requests(server, 'conversation.markRead')).toHaveLength(0)
+    one.unread.reading(KEY, true)
+
+    await vi.waitFor(() => expect(two.session()).toMatchObject({ unread: false, unreadCount: 0 }))
+    expect(two.session()?.readSeq).toBe(3)
+    expect(one.session()).toMatchObject({ unreadCount: 0, readSeq: 3 })
+    expect(two.badges.at(-1)).toBe(0)
+    expect(requests(server, 'conversation.markRead').map((request) => request.params)).toEqual([
+      { conversation: CONVERSATION, seq: 3 },
+    ])
+    expect(requests(server, 'bot.list')).toHaveLength(rosterReads)
+    expect(requests(server, 'conversation.read')).toHaveLength(1)
+  })
+
+  it('keeps a reply unread while the reader is scrolled up or unfocused', async () => {
+    const { server, one } = await setup()
+    await one.open()
+    one.unread.reading(KEY, false)
+    replies(server)
+    await vi.waitFor(() => expect(one.session()?.unreadCount).toBe(2))
+
+    one.state.focused = false
+    one.unread.reading(KEY, true)
+    expect(requests(server, 'conversation.markRead')).toHaveLength(0)
+
+    one.state.focused = true
+    one.unread.focused()
+    await vi.waitFor(() => expect(one.session()?.unreadCount).toBe(0))
+  })
+
+  it('marks a reply read as it lands in the chat being read', async () => {
+    const { server, one, two } = await setup()
+    await one.open()
+    one.unread.reading(KEY, true)
+    replies(server)
+
+    await vi.waitFor(() => expect(two.session()).toMatchObject({ unreadCount: 0, readSeq: 3 }))
+    expect(one.session()?.unreadCount).toBe(0)
+  })
+})
+
+describe('Maru Server notices', () => {
+  it('shows one notification per notice, and its click opens the chat at the divider', async () => {
+    const { server, one, two } = await setup()
+    one.state.focused = false
+    await two.open()
+    replies(server)
+    server.notice('reply', CONVERSATION, 'Here is Monday')
+
+    await vi.waitFor(() => expect(one.shown).toHaveLength(1))
+    expect(one.shown[0]).toEqual({
+      title: 'Scout',
+      body: 'Here is Monday',
+      sessionKey: KEY,
+      silent: false,
+    })
+    expect(two.shown).toEqual([])
+
+    await vi.waitFor(() => expect(one.session()?.unreadCount).toBe(2))
+    const opened = await one.open()
+    expect(firstUnreadAfterSeq(opened.messages, one.session()?.readSeq ?? -1)).toBe(
+      'reply-turn-q-1',
+    )
+  })
+
+  it('follows the notification settings and per-bot mute', async () => {
+    const { server, one } = await setup()
+    server.createBot('atlas', 'Atlas')
+    await vi.waitFor(() => expect(one.client.roster().bots).toHaveLength(2))
+    one.state.focused = false
+    one.state.settings = { ...NOTIFICATION_DEFAULTS, preview: false, sound: false }
+    server.notice('failed', CONVERSATION, 'All models failed')
+    await vi.waitFor(() => expect(one.shown).toHaveLength(1))
+    expect(one.shown[0]).toMatchObject({ body: 'Reply failed', silent: true })
+
+    one.state.settings = { ...NOTIFICATION_DEFAULTS, mutedAgents: ['scout'] }
+    server.notice('reply', CONVERSATION, 'Muted')
+    server.notice('input', 'atlas-main', 'Which branch?')
+    await vi.waitFor(() => expect(one.shown).toHaveLength(2))
+    expect(one.shown[1]).toMatchObject({
+      title: 'Atlas',
+      body: 'Which branch?',
+      sessionKey: 'agent:atlas:main',
+    })
+  })
+})

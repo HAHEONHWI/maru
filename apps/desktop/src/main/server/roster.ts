@@ -4,6 +4,8 @@ import {
   type AssistantIndex,
   type Session,
 } from '../../shared/assistant'
+import type { MaruServerStatus } from '../../shared/connection'
+import { SERVER_TEAM, teamSessionKey, type ServerTeam } from '../../shared/teams'
 import type { ServerRoster } from './client'
 
 export function serverAgents({ bots, conversations }: ServerRoster): Agent[] {
@@ -24,20 +26,32 @@ export function serverAgents({ bots, conversations }: ServerRoster): Agent[] {
   }))
 }
 
+export function conversationSessionKey(conversation: {
+  id: string
+  bot: string
+  kind: string
+}): string | null {
+  if (conversation.kind === 'main') return mainSessionKey(conversation.bot)
+  if (conversation.kind === 'team') return teamSessionKey(conversation.bot, conversation.id)
+  return null
+}
+
 export function serverSessions({ bots, conversations }: ServerRoster): Session[] {
   return conversations.flatMap((conversation) => {
     const bot = bots.find((candidate) => candidate.id === conversation.bot)
-    if (!bot || conversation.kind !== 'main') return []
+    const key = conversationSessionKey(conversation)
+    if (!bot || !key) return []
     return [
       {
-        key: mainSessionKey(bot.id),
+        key,
         agentId: bot.id,
-        title: bot.name,
+        title: conversation.kind === 'main' ? bot.name : (conversation.title ?? 'Team'),
         preview: conversation.preview ?? '',
         updatedAt: Date.parse(conversation.lastAt ?? bot.createdAt),
-        unread: false,
-        unreadCount: 0,
+        unread: conversation.unread > 0,
+        unreadCount: conversation.unread,
         readThrough: null,
+        readSeq: conversation.readSeq,
         running: false,
         briefing: false,
       },
@@ -45,10 +59,42 @@ export function serverSessions({ bots, conversations }: ServerRoster): Session[]
   })
 }
 
+export function serverTeams({ bots, conversations }: ServerRoster): ServerTeam[] {
+  const known = new Set(bots.map((bot) => bot.id))
+  return conversations.flatMap((conversation) => {
+    const members = conversation.members
+    if (conversation.kind !== 'team' || !members || !known.has(conversation.bot)) return []
+    const memberIds = [
+      conversation.bot,
+      ...members.map((member) => member.bot).filter((id) => id !== conversation.bot),
+    ].filter((id) => known.has(id))
+    const at = Date.parse(conversation.lastAt ?? '') || 0
+    return [
+      {
+        id: conversation.id,
+        name: conversation.title ?? 'Team',
+        coordinatorId: conversation.bot,
+        memberIds,
+        sessionKey: teamSessionKey(conversation.bot, conversation.id),
+        createdAt: at,
+        updatedAt: at,
+        backend: SERVER_TEAM,
+      },
+    ]
+  })
+}
+
+export function serverUnreadTotal(roster: ServerRoster, hidden: ReadonlySet<string>): number {
+  return serverSessions(roster)
+    .filter((session) => !hidden.has(session.agentId))
+    .reduce((sum, session) => sum + session.unreadCount, 0)
+}
+
 export type MergedRoster = {
   index: AssistantIndex
   /** Server bots left out because a Gateway bot has the same id. */
   shadowed: string[]
+  unread: number
 }
 
 /**
@@ -59,10 +105,10 @@ export type MergedRoster = {
 export function mergeRoster(
   index: AssistantIndex,
   roster: ServerRoster,
-  server: { paired: boolean } = { paired: false },
+  server: MaruServerStatus = { kind: 'off' },
 ): MergedRoster {
-  const flagged = server.paired ? { ...index, serverPaired: true } : index
-  if (roster.bots.length === 0) return { index: flagged, shadowed: [] }
+  const flagged = server.kind === 'off' ? index : { ...index, serverPaired: true, server }
+  if (roster.bots.length === 0) return { index: flagged, shadowed: [], unread: 0 }
   const gateway = new Set(index.agents.map((agent) => agent.id))
   const shadowed: string[] = []
   const agents: Agent[] = []
@@ -72,12 +118,15 @@ export function mergeRoster(
   }
   const shown = new Set(agents.map((agent) => agent.id))
   const sessions = serverSessions(roster).filter((session) => shown.has(session.agentId))
+  const teams = serverTeams(roster).filter((team) => team.memberIds.every((id) => shown.has(id)))
   return {
     index: {
       ...flagged,
       agents: [...index.agents, ...agents],
       sessions: [...index.sessions, ...sessions],
+      ...(teams.length > 0 ? { serverTeams: teams } : {}),
     },
     shadowed,
+    unread: serverUnreadTotal(roster, new Set(shadowed)),
   }
 }

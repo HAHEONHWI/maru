@@ -57,7 +57,11 @@ function Harness({
   sessionKey: string | null
   connection: ConnectionState
 }) {
-  const model = useChatControls('chief', sessionKey, connection)
+  const model = useChatControls('chief', sessionKey, {
+    backend: 'gateway',
+    connected: connection.kind === 'connected',
+    connection,
+  })
   return (
     <>
       <PermissionControl model={model} agentName="Chief" />

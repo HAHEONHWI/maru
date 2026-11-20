@@ -6,6 +6,7 @@ import type { AssistantApi, AssistantIndex, Message, Run, Subagent } from '../..
 import type {
   WorkersApi,
   WorkersControlResult,
+  WorkersDismissInput,
   WorkersListInput,
   WorkersSnapshot,
 } from '../../shared/jobs'
@@ -146,9 +147,9 @@ const draftWorker = worker('draft', {
   progress: 'Outline saved',
 })
 
-function stubApi() {
+function stubApi(shown: AssistantIndex = index) {
   return {
-    snapshot: vi.fn(async () => ({ index, runs: [] as Run[], subagents: [research] })),
+    snapshot: vi.fn(async () => ({ index: shown, runs: [] as Run[], subagents: [research] })),
     openSession: vi.fn(async (key: string | null) =>
       key === WRITER
         ? [message('w1', 'user', 'Outline the essay.', 70_000)]
@@ -220,7 +221,7 @@ function fakeWorkers(byAgent: Record<string, WorkerView[]>) {
         watch.open = false
       }
     }),
-    dismiss: vi.fn(async () => ok),
+    dismiss: vi.fn(async (_input: WorkersDismissInput) => ok),
     steer: vi.fn(async () => ok),
     stop: vi.fn(async (): Promise<WorkersControlResult> => ok),
     takeControl: vi.fn(async () => ({
@@ -240,9 +241,12 @@ function fakeWorkers(byAgent: Record<string, WorkerView[]>) {
   return { api, watches, update, snapshot }
 }
 
-async function renderApp(chief: WorkerView[] = [fixWorker, researchWorker, heartbeat]) {
+async function renderApp(
+  chief: WorkerView[] = [fixWorker, researchWorker, heartbeat],
+  shown: AssistantIndex = index,
+) {
   const workers = fakeWorkers({ chief, writer: [draftWorker] })
-  const api = stubApi()
+  const api = stubApi(shown)
   render(
     <AssistantApp
       api={api}
@@ -634,6 +638,111 @@ describe('Workers pane', () => {
     fireEvent.click(screen.getByRole('menuitem', { name: 'Stop' }))
     await waitFor(() =>
       expect(workers.api.stop).toHaveBeenCalledWith({ agentId: 'chief', workerId: 'fix' }),
+    )
+  })
+})
+
+describe('Workers of a Maru Server bot', () => {
+  const serverIndex: AssistantIndex = {
+    ...index,
+    connection: { kind: 'connecting' },
+    server: { kind: 'connected' },
+    agents: index.agents.map((row) =>
+      row.id === 'chief' ? { ...row, backend: 'maru-server' as const } : row,
+    ),
+  }
+  const serverWorker = (id: string, fields: Partial<WorkerView>) =>
+    worker(id, {
+      agentId: 'chief',
+      where: { kind: 'unknown', label: 'Maru Server' },
+      engine: 'claude',
+      instruction: `Work on ${id}`,
+      capabilities: ['steer', 'stop', 'rerun'],
+      seen: true,
+      stopRequested: false,
+      ...fields,
+    })
+  const running = serverWorker('fix', { title: 'Fix login test', progress: 'Editing login.ts' })
+  const fresh = serverWorker('docs', {
+    title: 'Write docs',
+    status: 'done',
+    progress: 'Docs written',
+    seen: false,
+  })
+  const overnight = serverWorker('audit', {
+    title: 'Audit deps',
+    status: 'failed',
+    updatedAt: iso(8 * 60 * 60 * 1000),
+    seen: false,
+  })
+  const seenBefore = serverWorker('lint', { title: 'Lint', status: 'done', seen: true })
+
+  it('counts finished Workers from the seen flag, not from this window', async () => {
+    await renderApp([running, fresh, overnight, seenBefore], serverIndex)
+    expect(within(dock()).getByRole('button', { name: /Workers\s*1 running/ })).toBeTruthy()
+    expect(within(dock()).getByRole('button', { name: '2 Workers finished' })).toBeTruthy()
+  })
+
+  it('dismisses finishes on the server and hides them once the rows say seen', async () => {
+    const { workers } = await renderApp([running, fresh, overnight, seenBefore], serverIndex)
+    fireEvent.click(within(dock()).getByRole('button', { name: 'Dismiss' }))
+    expect(workers.api.dismiss.mock.calls.map(([input]) => input)).toEqual([
+      { agentId: 'chief', workerId: 'docs' },
+      { agentId: 'chief', workerId: 'audit' },
+    ])
+    expect(within(dock()).getByRole('button', { name: '2 Workers finished' })).toBeTruthy()
+    workers.update('chief', [
+      running,
+      { ...fresh, seen: true },
+      { ...overnight, seen: true },
+      seenBefore,
+    ])
+    expect(within(dock()).queryByRole('button', { name: /finished/ })).toBeNull()
+  })
+
+  it('steers, stops and re-runs from the Worker pane, showing Stopping from the row', async () => {
+    const { workers } = await renderApp([running, fresh], serverIndex)
+    const opened = await openWorker(/Fix login test/)
+    expect(within(opened).getByText('Running · Claude Code')).toBeTruthy()
+    const input = within(opened).getByRole('textbox', { name: 'Send follow-up to worker' })
+    fireEvent.change(input, { target: { value: 'Also run lint.' } })
+    fireEvent.keyDown(input, { key: 'Enter' })
+    await waitFor(() =>
+      expect(workers.api.steer).toHaveBeenCalledExactlyOnceWith({
+        agentId: 'chief',
+        workerId: 'fix',
+        text: 'Also run lint.',
+      }),
+    )
+
+    workers.update('chief', [{ ...running, stopRequested: true }, fresh])
+    expect(within(opened).getByRole('button', { name: 'Stopping…' })).toHaveProperty(
+      'disabled',
+      true,
+    )
+    workers.update('chief', [{ ...running, status: 'cancelled', stopRequested: true }, fresh])
+    expect(within(opened).queryByRole('button', { name: /^Stop/ })).toBeNull()
+
+    fireEvent.keyDown(within(opened).getByRole('button', { name: 'Worker actions' }), {
+      key: 'Enter',
+    })
+    await act(async () => undefined)
+    expect(screen.queryByRole('menuitem', { name: 'Take control' })).toBeNull()
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Re-run' }))
+    await waitFor(() =>
+      expect(workers.api.rerun).toHaveBeenCalledWith({ agentId: 'chief', workerId: 'fix' }),
+    )
+  })
+
+  it('stops a running Worker from the pane composer', async () => {
+    const { workers } = await renderApp([running], serverIndex)
+    const opened = await openWorker(/Fix login test/)
+    fireEvent.click(within(opened).getByRole('button', { name: 'Stop' }))
+    await waitFor(() =>
+      expect(workers.api.stop).toHaveBeenCalledExactlyOnceWith({
+        agentId: 'chief',
+        workerId: 'fix',
+      }),
     )
   })
 })

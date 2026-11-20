@@ -105,8 +105,7 @@ function expandField(field: string, min: number, max: number): number[] | null {
 
 function isTimeZone(value: string): boolean {
   try {
-    new Intl.DateTimeFormat("en-US", { timeZone: value });
-    return true;
+    return new Intl.DateTimeFormat("en-US", { timeZone: value }).resolvedOptions().timeZone.length > 0;
   } catch {
     return false;
   }

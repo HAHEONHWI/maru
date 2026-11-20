@@ -1,0 +1,230 @@
+import {
+  createDeviceIdentity,
+  publicKeyRawBase64Url,
+  signDevicePayload,
+} from '@chaeyn/maru-openclaw-bridge'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import type { ServerSettingsSnapshot } from '../../shared/server-settings'
+import type { SettingsFile } from '../connection/config'
+import { maruServerAccountSource } from './accounts'
+import { overlayBotAppearance } from './appearance'
+import { FakeMaruServer, testBot } from './fake-server'
+import { createMaruServerService, type MaruServerService } from './service'
+import { createServerSettingsService, type ServerSettingsService } from './settings'
+
+const cleanups: (() => Promise<void> | void)[] = []
+afterEach(async () => {
+  for (const cleanup of cleanups.splice(0).reverse()) await cleanup()
+})
+
+function memoryFile(): SettingsFile {
+  let text: string | null = null
+  return { read: () => text, write: (next) => (text = next) }
+}
+
+type Device = {
+  connection: MaruServerService
+  settings: ServerSettingsService
+  snapshots: ServerSettingsSnapshot[]
+}
+
+function openDevice(): Device {
+  const keys = createDeviceIdentity()
+  const connection = createMaruServerService({
+    file: memoryFile(),
+    identity: {
+      publicKey: publicKeyRawBase64Url(keys.publicKeyPem),
+      sign: (payload) => signDevicePayload(keys.privateKeyPem, payload),
+    },
+    headers: () => undefined,
+    fetch: (url, init) => fetch(url, init),
+    deviceName: 'Maru (desktop)',
+    log: () => undefined,
+    client: { delay: () => 5 },
+  })
+  const settings = createServerSettingsService({ source: maruServerAccountSource(connection) })
+  const snapshots: ServerSettingsSnapshot[] = []
+  settings.onChange((snapshot) => snapshots.push(snapshot))
+  cleanups.push(() => {
+    settings.stop()
+    connection.stop()
+  })
+  return { connection, settings, snapshots }
+}
+
+async function startServer() {
+  const server = await FakeMaruServer.start()
+  cleanups.push(() => server.close())
+  return server
+}
+
+async function pair(server: FakeMaruServer, device: Device) {
+  const paired = await device.connection.pair({ url: server.url, code: server.issueCode() })
+  expect(paired.ok).toBe(true)
+  await vi.waitFor(() => expect(device.settings.snapshot().state).toBe('ready'))
+}
+
+describe('server settings service', () => {
+  it('is off until a server is paired', () => {
+    const device = openDevice()
+    expect(device.settings.snapshot()).toEqual({ state: 'off' })
+  })
+
+  it('reads the account defaults with settings.get once connected', async () => {
+    const server = await startServer()
+    server.setSettings({ permission: 'read-only', effort: 'high' })
+    const device = openDevice()
+    await pair(server, device)
+
+    expect(device.settings.snapshot()).toEqual({
+      state: 'ready',
+      defaults: { permission: 'read-only', effort: 'high', device: null },
+    })
+    expect(server.requests.some((request) => request.method === 'settings.get')).toBe(true)
+  })
+
+  it('shows a default saved on one device on a second device', async () => {
+    const server = await startServer()
+    const first = openDevice()
+    const second = openDevice()
+    await pair(server, first)
+    await pair(server, second)
+
+    expect(await first.settings.update({ permission: 'workspace', effort: 'low' })).toEqual({
+      ok: true,
+    })
+
+    await vi.waitFor(() =>
+      expect(second.settings.snapshot()).toEqual({
+        state: 'ready',
+        defaults: { permission: 'workspace', effort: 'low', device: null },
+      }),
+    )
+    expect(server.settings()).toMatchObject({ permission: 'workspace', effort: 'low' })
+  })
+
+  it('sends the Full access confirmation only with full', async () => {
+    const server = await startServer()
+    const device = openDevice()
+    await pair(server, device)
+
+    await device.settings.update({ permission: 'guarded' })
+    await device.settings.update({ permission: 'full' })
+
+    const updates = server.requests.filter((request) => request.method === 'settings.update')
+    expect(updates.map((request) => request.params)).toEqual([
+      { key: expect.any(String), permission: 'guarded' },
+      { key: expect.any(String), permission: 'full', confirm: 'full-access' },
+    ])
+    expect(server.settings().permission).toBe('full')
+  })
+
+  it('reports a refused change and keeps the stored defaults', async () => {
+    const server = await startServer()
+    const device = openDevice()
+    await pair(server, device)
+    server.failNext = 'settings.update'
+
+    const result = await device.settings.update({ effort: 'max' })
+
+    expect(result).toEqual({ ok: false, error: 'settings.update failed' })
+    expect(device.settings.snapshot()).toEqual({
+      state: 'ready',
+      defaults: { permission: 'guarded', effort: null, device: null },
+    })
+  })
+
+  it('saves a bot name and appearance through bot.update', async () => {
+    const server = await startServer()
+    server.createBot('helper', 'Helper')
+    const device = openDevice()
+    await pair(server, device)
+
+    const result = await device.settings.updateBot({
+      id: 'helper',
+      name: 'Researcher',
+      avatarId: 'star',
+      colorSlot: 3,
+    })
+
+    expect(result).toEqual({ ok: true })
+    const update = server.requests.find((request) => request.method === 'bot.update')
+    expect(update?.params).toEqual({
+      id: 'helper',
+      key: expect.any(String),
+      name: 'Researcher',
+      appearance: { avatar: 'star', color: '#059669' },
+    })
+    expect(server.bots()[0]).toMatchObject({
+      name: 'Researcher',
+      appearance: { emoji: '🤖', role: 'Helper', avatar: 'star', color: '#059669' },
+    })
+    await vi.waitFor(() =>
+      expect(device.connection.roster().bots[0]?.appearance.avatar).toBe('star'),
+    )
+  })
+
+  it('reports a missing bot', async () => {
+    const server = await startServer()
+    const device = openDevice()
+    await pair(server, device)
+
+    expect(
+      await device.settings.updateBot({ id: 'gone', name: 'Gone', avatarId: 'ball', colorSlot: 1 }),
+    ).toEqual({ ok: false, error: 'no such bot' })
+  })
+
+  it('reads and writes the shared profile', async () => {
+    const server = await startServer()
+    const device = openDevice()
+    await pair(server, device)
+
+    expect(await device.settings.readProfile()).toEqual({
+      ok: true,
+      profile: { text: '', modifiedAt: null },
+    })
+    const written = await device.settings.writeProfile({
+      text: 'Test Person likes short answers.',
+      baseModifiedAt: null,
+    })
+    expect(written).toMatchObject({
+      ok: true,
+      profile: { text: 'Test Person likes short answers.' },
+    })
+    expect(server.profile().text).toBe('Test Person likes short answers.')
+
+    const stale = await device.settings.writeProfile({
+      text: 'Other text',
+      baseModifiedAt: '2020-01-01T00:00:00.000Z',
+    })
+    expect(stale).toEqual({ ok: false, error: 'the file changed' })
+  })
+
+  it('refuses changes while the server is not connected', async () => {
+    const server = await startServer()
+    const device = openDevice()
+    await pair(server, device)
+    await server.close()
+
+    await vi.waitFor(() => expect(device.settings.snapshot().state).toBe('offline'))
+    expect(device.settings.snapshot()).toEqual({
+      state: 'offline',
+      defaults: { permission: 'guarded', effort: null, device: null },
+    })
+    expect(await device.settings.update({ effort: 'low' })).toEqual({
+      ok: false,
+      error: 'Maru Server is not connected.',
+    })
+  })
+})
+
+describe('overlayBotAppearance', () => {
+  it('lays the bot row appearance over the client prefs override', () => {
+    const helper = testBot('helper').bot
+    const map = overlayBotAppearance({ helper: { displayName: 'Help', colorSlot: 1 } }, [
+      { ...helper, appearance: { avatar: 'gem', color: '#8b5cf6' } },
+      testBot('plain').bot,
+    ])
+    expect(map).toEqual({ helper: { displayName: 'Help', avatarId: 'gem', colorSlot: 2 } })
+  })
+})

@@ -1,4 +1,4 @@
-import type { GatewayLink } from '../../shared/approvals'
+import type { GatewayLink, ServerApprovalsState } from '../../shared/approvals'
 import { PROBLEMS } from '../../shared/problems'
 import { ApprovalCard } from './ApprovalCard'
 import { useApprovals, useNow } from './useApprovals'
@@ -19,11 +19,16 @@ function linkText(link: GatewayLink | undefined): string | null {
   }
 }
 
-export function ApprovalsSection() {
+function serverText(state: ServerApprovalsState | undefined): string | null {
+  return state === 'offline' ? 'Maru Server is offline. Reconnecting…' : null
+}
+
+export function ApprovalsSection({ gateway = true }: { gateway?: boolean }) {
   const snapshot = useApprovals()
   const now = useNow(1000)
   const pending = snapshot?.pending ?? []
-  const status = linkText(snapshot?.link)
+  const status = gateway ? linkText(snapshot?.link) : null
+  const serverStatus = serverText(snapshot?.server)
 
   return (
     <section id="approvals" className="approvals" aria-label="Approvals">
@@ -31,6 +36,11 @@ export function ApprovalsSection() {
       {status && (
         <p className="approvals-status" role="status">
           {status}
+        </p>
+      )}
+      {serverStatus && (
+        <p className="approvals-status" role="status">
+          {serverStatus}
         </p>
       )}
       {pending.length === 0 ? (
@@ -42,7 +52,11 @@ export function ApprovalsSection() {
               key={request.id}
               request={request}
               now={now}
-              canResolve={snapshot?.link.state === 'connected'}
+              canResolve={
+                request.source === 'maru-server'
+                  ? snapshot?.server === 'connected'
+                  : snapshot?.link.state === 'connected'
+              }
             />
           ))}
         </ul>

@@ -1,13 +1,18 @@
 import type { Bridge } from '@chaeyn/maru-openclaw-bridge'
 import { app, ipcMain, Notification, type BrowserWindow } from 'electron'
 import { join } from 'node:path'
-import { APPROVALS_CHANNELS, type ApprovalRequest } from '../../shared/approvals'
+import {
+  APPROVALS_CHANNELS,
+  type ApprovalRequest,
+  type ApprovalsSnapshot,
+} from '../../shared/approvals'
 import type { ConnectionConfig, GatewayTarget } from '../connection/config'
 import type { DeviceRegistry } from '../connection/device'
 import { loadApprovedOperatorScopes, openGatewayBridge } from '../connection/gateway'
 import { canFallBackToApprovedScopes } from '../connection/scope-fallback'
 import type { DockBadge } from '../dock-badge'
 import { INVALID_CONFIG } from '../connection/problem'
+import { createServerApprovalsService, type ServerApprovalsSource } from '../server/approvals'
 import { createFileAudit } from './audit'
 import { keepReopening } from './reopen'
 import { createApprovalsService, type ApprovalsBridge, type ApprovalsService } from './service'
@@ -56,6 +61,7 @@ export function startApprovals(
   connection: ConnectionConfig,
   devices: DeviceRegistry,
   dockBadge: DockBadge,
+  serverSource?: ServerApprovalsSource,
 ): () => Promise<void> {
   const writeAudit = createFileAudit(join(app.getPath('userData'), 'approvals-audit.jsonl'))
   // Electron drops click handlers of notifications that get garbage collected.
@@ -76,6 +82,25 @@ export function startApprovals(
     })
     notification.on('close', () => shown.delete(notification))
     notification.show()
+  }
+
+  const server = serverSource
+    ? createServerApprovalsService({
+        source: serverSource,
+        notify,
+        log: (message) => console.error(`approvals: ${message}`),
+      })
+    : undefined
+
+  const merged = (service: ApprovalsService): ApprovalsSnapshot => {
+    const gateway = service.snapshot()
+    if (!server) return gateway
+    const fromServer = server.snapshot()
+    return {
+      ...gateway,
+      pending: [...gateway.pending, ...fromServer.pending],
+      server: fromServer.state,
+    }
   }
 
   // After a scope-upgrade pairing-required, the next reopen uses saved scopes.
@@ -115,17 +140,19 @@ export function startApprovals(
       notify,
     })
     const publish = () => {
-      const snapshot = service.snapshot()
+      const snapshot = merged(service)
       mainWindow()?.webContents.send(APPROVALS_CHANNELS.changed, snapshot)
       dockBadge.set('approvals', snapshot.pending.length)
     }
     service.onChange(publish)
+    const offServer = server?.onChange(publish)
     publish()
     return {
       bridge,
       service,
       close: async () => {
         offStatus()
+        offServer?.()
         service.dispose()
         await close()
       },
@@ -142,15 +169,22 @@ export function startApprovals(
   })
   const offConfig = connection.onConfigChange(() => links.reopen())
 
-  ipcMain.handle(APPROVALS_CHANNELS.snapshot, () => links.current().service.snapshot())
-  ipcMain.handle(APPROVALS_CHANNELS.resolve, (event, id: unknown, decision: unknown) =>
-    event.sender === mainWindow()?.webContents
-      ? links.current().service.resolve(id, decision)
-      : { ok: false, reason: 'failed', message: 'Unknown sender.' },
-  )
+  ipcMain.handle(APPROVALS_CHANNELS.snapshot, () => merged(links.current().service))
+  ipcMain.handle(APPROVALS_CHANNELS.resolve, (event, id: unknown, decision: unknown) => {
+    if (event.sender !== mainWindow()?.webContents) {
+      return { ok: false, reason: 'failed', message: 'Unknown sender.' }
+    }
+    if (server && typeof id === 'string' && server.has(id)) {
+      return decision === 'allow-once' || decision === 'deny'
+        ? server.resolve(id, decision)
+        : { ok: false, reason: 'failed', message: 'Unknown decision.' }
+    }
+    return links.current().service.resolve(id, decision)
+  })
 
   return async () => {
     offConfig()
+    server?.stop()
     ipcMain.removeHandler(APPROVALS_CHANNELS.snapshot)
     ipcMain.removeHandler(APPROVALS_CHANNELS.resolve)
     await links.close()

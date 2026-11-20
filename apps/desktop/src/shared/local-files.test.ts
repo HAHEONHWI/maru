@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest'
-import { parseGatewayMediaPath, parseLocalFilePath } from './local-files'
+import {
+  isRemoteMedia,
+  parseGatewayMediaPath,
+  parseLocalFilePath,
+  parseServerMediaRef,
+  serverMediaRef,
+} from './local-files'
 
 describe('parseLocalFilePath', () => {
   it('accepts absolute unix paths', () => {
@@ -58,5 +64,21 @@ describe('parseGatewayMediaPath', () => {
     expect(parseGatewayMediaPath('/api/chat/media/outgoing/a/full?x=1')).toBeNull()
     expect(parseGatewayMediaPath('/tmp/shot.png')).toBeNull()
     expect(parseGatewayMediaPath(42)).toBeNull()
+  })
+})
+
+describe('parseServerMediaRef', () => {
+  const id = 'f'.repeat(64)
+
+  it('reads a media id and keeps it apart from Gateway refs', () => {
+    expect(serverMediaRef(id)).toBe(`media://${id}`)
+    expect(parseServerMediaRef(`media://${id}`)).toBe(id)
+    expect(parseServerMediaRef('media://inbound/a.png')).toBeNull()
+    expect(parseServerMediaRef(`media://${id.toUpperCase()}`)).toBeNull()
+    expect(parseServerMediaRef(`media://${id}/x`)).toBeNull()
+    expect(parseGatewayMediaPath(`media://${id}`)).toBeNull()
+    expect(isRemoteMedia(`media://${id}`)).toBe(true)
+    expect(isRemoteMedia('media://inbound/a.png')).toBe(true)
+    expect(isRemoteMedia('/tmp/a.png')).toBe(false)
   })
 })
