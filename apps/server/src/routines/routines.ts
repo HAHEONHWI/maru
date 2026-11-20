@@ -125,7 +125,7 @@ export function deleteRoutine(db: DatabaseSync, caller: Caller, params: Params<"
 
 export function readRoutine(db: DatabaseSync, id: string): Routine | null {
   const row = db.prepare(`SELECT ${COLUMNS} FROM routines WHERE id = ?`).get(id);
-  return row === undefined ? null : toRoutine(row);
+  return row === undefined ? null : toRoutine(db, row);
 }
 
 function listRoutines(db: DatabaseSync, botId: string | undefined): Routine[] {
@@ -134,7 +134,7 @@ function listRoutines(db: DatabaseSync, botId: string | undefined): Routine[] {
     botId === undefined
       ? db.prepare(`SELECT ${COLUMNS} FROM routines ORDER BY name, id`).all()
       : db.prepare(`SELECT ${COLUMNS} FROM routines WHERE bot_id = ? ORDER BY name, id`).all(botId);
-  return rows.map((row) => toRoutine(row));
+  return rows.map((row) => toRoutine(db, row));
 }
 
 function due(schedule: Schedule, enabled: boolean, now: Date): string | null {
@@ -182,7 +182,8 @@ function ownBot(): MethodError {
   return new MethodError("forbidden", "a bot can only use its own routines");
 }
 
-function toRoutine(row: Row): Routine {
+function toRoutine(db: DatabaseSync, row: Row): Routine {
+  const lastRun = lastRunOf(db, text(row, "id"));
   return stored(routineSchema, {
     id: text(row, "id"),
     bot: text(row, "bot_id"),
@@ -192,7 +193,29 @@ function toRoutine(row: Row): Routine {
     enabled: int(row, "enabled") === 1,
     lastRunAt: textOrNull(row, "last_run_at"),
     nextRunAt: textOrNull(row, "next_run_at"),
+    ...(lastRun === null ? {} : { lastRun }),
   });
+}
+
+function lastRunOf(db: DatabaseSync, routineId: string): { readonly at: string; readonly result: "ok" | "failed" | "quiet" } | null {
+  const row = db
+    .prepare(
+      `SELECT status, ended_at FROM routine_runs
+       WHERE routine_id = ? AND ended_at IS NOT NULL AND status IN ('done', 'error', 'quiet')
+       ORDER BY ended_at DESC LIMIT 1`,
+    )
+    .get(routineId);
+  if (row === undefined) return null;
+  const result = lastRunResult(text(row, "status"));
+  if (result === null) return null;
+  return { at: text(row, "ended_at"), result };
+}
+
+function lastRunResult(status: string): "ok" | "failed" | "quiet" | null {
+  if (status === "done") return "ok";
+  if (status === "error") return "failed";
+  if (status === "quiet") return "quiet";
+  return null;
 }
 
 function stored(schema: Schema<Routine>, value: unknown): Routine {

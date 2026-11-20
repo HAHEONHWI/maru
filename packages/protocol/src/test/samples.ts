@@ -112,6 +112,17 @@ export const sampleMessages: readonly Message[] = [
   },
   { ...messageBase, kind: "event", id: "msg-event", seq: 4, type: "model-switched", text: "Switched to model-b" },
   { ...messageBase, kind: "card", id: "msg-card", seq: 5, turn: null, text: "Morning card", routine: "routine-1" },
+  {
+    ...messageBase,
+    kind: "card",
+    id: "msg-card-failed",
+    seq: 6,
+    turn: null,
+    text: "the run failed",
+    routine: "routine-2",
+    routineName: "Evening",
+    error: { code: "run_failed", message: "the run failed" },
+  },
   sampleConnect,
 ];
 
@@ -326,6 +337,12 @@ const sampleRoutine = {
   enabled: true,
   lastRunAt: null,
   nextRunAt: at,
+} satisfies Routine;
+
+const sampleRoutineWithRun = {
+  ...sampleRoutine,
+  id: "routine-2",
+  lastRun: { at, result: "ok" },
 } satisfies Routine;
 
 const sampleWorker = {
@@ -551,7 +568,7 @@ export const METHOD_SAMPLES: MethodSamples = {
   },
   "routine.list": {
     params: [{}, { bot: "bot-test" }],
-    result: [{ routines: [sampleRoutine] }],
+    result: [{ routines: [sampleRoutine, sampleRoutineWithRun] }],
   },
   "routine.create": {
     params: [

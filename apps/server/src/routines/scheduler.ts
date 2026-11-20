@@ -142,6 +142,7 @@ function finishRoutineTurn(db: DatabaseSync, nowIso: string, end: RoutineEnd): v
       .run(end.outcome, end.card, nowIso, runId);
     if (Number(updated.changes) === 0) return;
     appendEvent(db, { type: "routine.run", ref: runId, createdAt: nowIso });
+    appendEvent(db, { type: "routine", ref: routineId, createdAt: nowIso });
   });
 }
 
@@ -284,6 +285,7 @@ function reconcileOrphans(db: DatabaseSync, nowIso: string): void {
         .run(nowIso, runId);
       if (Number(updated.changes) === 0) return;
       appendEvent(db, { type: "routine.run", ref: runId, createdAt: nowIso });
+      appendEvent(db, { type: "routine", ref: text(row, "routine_id"), createdAt: nowIso });
     });
   }
 }
