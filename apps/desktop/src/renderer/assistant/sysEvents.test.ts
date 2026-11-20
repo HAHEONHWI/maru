@@ -162,6 +162,65 @@ describe('readSystemEvent', () => {
     })
   })
 
+  it('fills handoff rawText from the sessions_send input instead of the empty tool text', () => {
+    const tool = {
+      id: 'tool-send-2',
+      role: 'tool' as const,
+      text: '',
+      timestamp: 1,
+      attachments: [],
+      error: false,
+      tool: {
+        tool: 'sessions_send',
+        title: 'sessions_send',
+        input: JSON.stringify(
+          {
+            sessionKey: 'agent:research:main',
+            message: 'Please check the queue.\nThen report back.',
+          },
+          null,
+          2,
+        ),
+        output: 'ok',
+      },
+    }
+    expect(readSystemEvent(tool)?.rawText).toBe(
+      'To: research\n\nPlease check the queue.\nThen report back.',
+    )
+  })
+
+  it('names a non-main handoff session and falls back to the raw input', () => {
+    const base = {
+      id: 'tool-send-3',
+      role: 'tool' as const,
+      text: '',
+      timestamp: 1,
+      attachments: [],
+      error: false,
+    }
+    const named = readSystemEvent({
+      ...base,
+      tool: {
+        tool: 'sessions_send',
+        title: 'sessions_send',
+        input: '{"sessionKey":"agent:research:group-desk","message":"Ship it."}',
+        output: null,
+      },
+    })
+    expect(named?.rawText).toBe('To: research (agent:research:group-desk)\n\nShip it.')
+    const clipped = '{"agentId":"research","message":"Long body cut off…'
+    const fallback = readSystemEvent({
+      ...base,
+      tool: { tool: 'sessions_send', title: 'sessions_send', input: clipped, output: null },
+    })
+    expect(fallback?.rawText).toBe(clipped)
+    const empty = readSystemEvent({
+      ...base,
+      tool: { tool: 'sessions_send', title: 'sessions_send', input: null, output: null },
+    })
+    expect(empty?.rawText).toBe('')
+  })
+
   it('classifies subagent completion provenance as Subagent finished', () => {
     expect(FIXTURES.subagentAnnounce.provenance).toMatchObject({
       kind: 'inter_session',
