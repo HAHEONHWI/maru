@@ -148,6 +148,8 @@ const PRICES_KEY = 'agent:chief:prices'
 
 const GROUP_THREAD_KEY = groupSessionKey('chief', 'desk')
 const GROUP_THREAD_DRAFT = 'I checked the shared notes. The first line stays inside the bubble.'
+const WRITING_THREAD_KEY = groupSessionKey('writing', 'studio')
+const WRITING_THREAD_DRAFT = 'Here is the outline for the launch note.'
 
 const seeds: SessionSeed[] = [
   [
@@ -1165,10 +1167,49 @@ export function createFakeAssistant(options: FakeAssistantOptions = {}): Assista
         createdAt: groupStartedAt,
         updatedAt: groupStartedAt,
       },
+      {
+        id: 'studio',
+        name: 'Studio',
+        coordinatorId: 'writing',
+        memberIds: ['writing', 'research'],
+        sessionKey: WRITING_THREAD_KEY,
+        createdAt: groupStartedAt - MINUTE,
+        updatedAt: groupStartedAt - MINUTE,
+      },
     ])
     sessions.unshift(
       toSession([GROUP_THREAD_KEY, 'Desk', GROUP_THREAD_DRAFT, groupStartedAt], false),
+      toSession(
+        [WRITING_THREAD_KEY, 'Studio', WRITING_THREAD_DRAFT, groupStartedAt - MINUTE],
+        false,
+      ),
     )
+    transcripts[WRITING_THREAD_KEY] = [
+      msg('user', 'Draft the launch note from the brief.', groupStartedAt - 3 * MINUTE),
+    ]
+    runs.unshift({
+      runId: 'fake-run-group-studio',
+      sessionKey: WRITING_THREAD_KEY,
+      agentId: 'writing',
+      state: 'running',
+      startedAt: groupStartedAt - 2 * MINUTE,
+      endedAt: null,
+      progress: null,
+      draft: WRITING_THREAD_DRAFT,
+      error: null,
+      steps: [
+        {
+          id: 'fake-step-group-studio-1',
+          tool: 'memory_search',
+          title: 'Read launch brief',
+          status: 'done',
+          startedAt: groupStartedAt - 2 * MINUTE,
+          endedAt: groupStartedAt - MINUTE,
+          input: '{"query":"launch brief"}',
+          output: 'brief.md',
+        },
+      ],
+    })
     transcripts[GROUP_THREAD_KEY] = [
       msg('user', 'What did we decide about the shared notes?', groupStartedAt - 2 * MINUTE),
     ]

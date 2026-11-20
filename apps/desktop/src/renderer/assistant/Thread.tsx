@@ -79,10 +79,12 @@ function TeamActivityRow({
   agentId,
   work,
   progress,
+  writing = false,
 }: {
   agentId: string
   work?: Work | null
   progress?: string | null
+  writing?: boolean
 }) {
   const agents = useAssistantSelector((state) => state.index.agents)
   const agent = agents.find((candidate) => candidate.id === agentId)
@@ -102,6 +104,7 @@ function TeamActivityRow({
     (Boolean(progress?.trim()) &&
       !steps.some((step) => step.status === 'running') &&
       progress?.trim() !== liveStep?.label.trim())
+  const showDots = writing && !work?.steps.some((step) => step.status === 'running')
 
   return (
     <Collapsible.Root asChild open={expanded} onOpenChange={setExpanded}>
@@ -112,10 +115,15 @@ function TeamActivityRow({
           aria-label={accessibleName}
         >
           <AgentAvatar id={agentId} name={agent?.name ?? agentId} size="xs" />
-          <span className="typing-row-dots" aria-hidden="true">
-            <Icon name="more" size={14} />
-          </span>
-          <span className="typing-row-label">{stepLabel}</span>
+          {showDots ? (
+            <span className="typing-row-dots" aria-hidden="true">
+              <span className="typing-row-dot" />
+              <span className="typing-row-dot" />
+              <span className="typing-row-dot" />
+            </span>
+          ) : (
+            <span className="typing-row-label">{stepLabel}</span>
+          )}
         </Collapsible.Trigger>
         <Collapsible.Content className="typing-row-body">
           {hasWorkBody && work && <WorkBody work={work} now={now} />}
@@ -202,7 +210,14 @@ const Item = memo(function Item({
     case 'streaming-run':
       return <StreamingRun run={item.run} />
     case 'typing':
-      return <TeamActivityRow agentId={item.agentId} work={item.work} progress={item.progress} />
+      return (
+        <TeamActivityRow
+          agentId={item.agentId}
+          work={item.work}
+          progress={item.progress}
+          writing={item.writing}
+        />
+      )
     case 'run-error':
       return <RunErrorRow failure={item.failure} retry={item.retry} />
     case 'briefing-card':
@@ -222,7 +237,7 @@ function tailSignature(items: ThreadItem[]): string {
     .flatMap((item) =>
       item.kind === 'typing'
         ? [
-            `${item.key}:${item.work ? item.work.steps.length + item.work.subagents.length : 0}:${item.progress ?? ''}`,
+            `${item.key}:${item.work ? item.work.steps.length + item.work.subagents.length : 0}:${item.progress ?? ''}:${item.writing ? '1' : '0'}`,
           ]
         : [],
     )
