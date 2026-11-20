@@ -4,7 +4,10 @@ import {
   type ChainEntry,
   type ConnectorAuth,
   type KeyField,
+  type Schedule,
   type ToolRule,
+  type Worker,
+  type WorkerLinks,
 } from "@chaeyn/maru-protocol";
 
 export interface ImportAccount {
@@ -26,6 +29,50 @@ export interface PlannedFile {
   readonly destination: string;
   readonly bytes: Buffer;
   readonly origins: readonly string[];
+}
+
+export interface PlannedRoutine {
+  readonly sourceId: string;
+  readonly id: string;
+  readonly botId: string;
+  readonly name: string;
+  readonly prompt: string;
+  readonly schedule: Schedule;
+  readonly enabled: boolean;
+}
+
+export interface PlannedConversation {
+  readonly sourceId: string;
+  readonly id: string;
+  readonly botId: string;
+  readonly kind: "team" | "worker";
+  readonly title: string;
+}
+
+export interface PlannedWorker {
+  readonly sourceId: string;
+  readonly id: string;
+  readonly botId: string;
+  readonly conversationSource: string;
+  readonly kind: Worker["kind"];
+  readonly status: Worker["status"];
+  readonly title: string;
+  readonly prompt: string;
+  readonly engine: string | null;
+  readonly progress: string | null;
+  readonly links: WorkerLinks | null;
+  readonly startedAt: string;
+  readonly updatedAt: string;
+  readonly transcriptConversationId: string | null;
+}
+
+export interface PlannedMedia {
+  readonly sourceId: string;
+  readonly absolute: string;
+  readonly hash: string;
+  readonly name: string;
+  readonly type: string;
+  readonly conversationSource: string | null;
 }
 
 export interface Skipped {
@@ -138,6 +185,10 @@ export interface ImportCounts {
 
 export interface ImportPlan {
   readonly bots: readonly PlannedBot[];
+  readonly routines: readonly PlannedRoutine[];
+  readonly conversations: readonly PlannedConversation[];
+  readonly workers: readonly PlannedWorker[];
+  readonly media: readonly PlannedMedia[];
   readonly files: readonly PlannedFile[];
   readonly connectors: readonly PlannedConnector[];
   readonly transcripts: readonly PlannedTranscript[];
