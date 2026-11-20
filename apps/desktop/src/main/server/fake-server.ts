@@ -1,7 +1,20 @@
-import { createPublicKey, randomBytes, randomUUID, verify, type KeyObject } from 'node:crypto'
-import { createServer, type IncomingMessage, type Server } from 'node:http'
+import {
+  createHash,
+  createPublicKey,
+  randomBytes,
+  randomUUID,
+  verify,
+  type KeyObject,
+} from 'node:crypto'
+import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http'
 import {
   helloSignedText,
+  MEDIA_DEVICE_HEADER,
+  MEDIA_EXPIRES_HEADER,
+  MEDIA_NAME_HEADER,
+  MEDIA_SIGNATURE_HEADER,
+  MEDIA_URL_TTL_SECONDS,
+  mediaSignedText,
   pairRequest,
   parse,
   parseJson,
@@ -9,6 +22,7 @@ import {
   PROTOCOL_VERSION,
   type Account,
   type Approval,
+  type Attachment,
   type Bot,
   type BotAppearance,
   type BotFile,
@@ -194,6 +208,10 @@ export class FakeMaruServer {
   onModelRefresh: (() => void) | null = null
   readonly #workers = new Map<string, Worker>()
   readonly steers: { id: string; text: string }[] = []
+  readonly #media = new Map<string, { attachment: Attachment; bytes: Buffer }>()
+  readonly mediaRequests: { method: string; pathname: string }[] = []
+  mediaLimit = 100 * 1024 * 1024
+  failMedia: { status: number; code: ErrorCode; message: string } | null = null
 
   private constructor(http: Server, port: number) {
     this.#http = http
@@ -205,10 +223,7 @@ export class FakeMaruServer {
   static async start(): Promise<FakeMaruServer> {
     let server: FakeMaruServer | null = null
     const http = createServer((request, response) => {
-      void server?.pair(request).then(({ status, body }) => {
-        response.writeHead(status, { 'content-type': 'application/json' })
-        response.end(JSON.stringify(body))
-      })
+      if (server) void server.#serve(request, response)
     })
     await new Promise<void>((resolve) => http.listen(0, '127.0.0.1', resolve))
     const address = http.address()
@@ -232,6 +247,106 @@ export class FakeMaruServer {
       createPublicKey({ key: { kty: 'OKP', crv: 'Ed25519', x: publicKey }, format: 'jwk' }),
     )
     return device
+  }
+
+  async #serve(request: IncomingMessage, response: ServerResponse): Promise<void> {
+    const pathname = new URL(request.url ?? '/', 'http://127.0.0.1').pathname
+    const answer = (status: number, body: unknown) => {
+      response.writeHead(status, { 'content-type': 'application/json' })
+      response.end(JSON.stringify(body))
+    }
+    if (!pathname.startsWith('/media')) {
+      const { status, body } = await this.pair(request)
+      answer(status, body)
+      return
+    }
+    this.mediaRequests.push({ method: request.method ?? '', pathname })
+    const refuse = (status: number, code: ErrorCode, message: string) =>
+      answer(status, { ok: false, error: { code, message } })
+    const method = request.method === 'PUT' ? 'PUT' : 'GET'
+    if (!this.#mediaSigned(request, method, pathname)) {
+      request.resume()
+      refuse(401, 'unauthorized', 'unknown device or bad signature')
+      return
+    }
+    if (this.failMedia) {
+      request.resume()
+      refuse(this.failMedia.status, this.failMedia.code, this.failMedia.message)
+      return
+    }
+    if (method === 'PUT' && pathname === '/media') {
+      const name = String(request.headers[MEDIA_NAME_HEADER] ?? '').trim()
+      const type = String(request.headers['content-type'] ?? '')
+        .split(';')[0]
+        ?.trim()
+      const chunks: Buffer[] = []
+      let size = 0
+      for await (const chunk of request) {
+        size += (chunk as Buffer).byteLength
+        if (size > this.mediaLimit) {
+          refuse(413, 'bad_frame', 'upload is over the limit')
+          request.destroy()
+          return
+        }
+        chunks.push(chunk as Buffer)
+      }
+      if (!name || !type) {
+        refuse(400, 'invalid_params', 'name must be 1 to 200 characters')
+        return
+      }
+      const bytes = Buffer.concat(chunks)
+      const id = createHash('sha256').update(bytes).digest('hex')
+      const known = this.#media.get(id)
+      const attachment = known?.attachment ?? { media: id, name, type, size: bytes.byteLength }
+      if (!known) this.#media.set(id, { attachment, bytes })
+      answer(known ? 200 : 201, {
+        id,
+        name: attachment.name,
+        type: attachment.type,
+        size: attachment.size,
+      })
+      return
+    }
+    const stored = this.#media.get(pathname.slice('/media/'.length))
+    if (method !== 'GET' || !stored) {
+      refuse(404, 'not_found', 'no media')
+      return
+    }
+    response.writeHead(200, {
+      'content-type': stored.attachment.type,
+      'content-length': String(stored.bytes.byteLength),
+      'content-disposition': `inline; filename="${stored.attachment.name}"`,
+    })
+    response.end(stored.bytes)
+  }
+
+  #mediaSigned(request: IncomingMessage, method: 'GET' | 'PUT', pathname: string): boolean {
+    const device = request.headers[MEDIA_DEVICE_HEADER]
+    const expires = Number(request.headers[MEDIA_EXPIRES_HEADER])
+    const signature = request.headers[MEDIA_SIGNATURE_HEADER]
+    if (typeof device !== 'string' || typeof signature !== 'string') return false
+    const key = this.#keys.get(device)
+    const now = Math.floor(Date.now() / 1000)
+    if (!key || this.#revoked.has(device)) return false
+    if (!(expires > now && expires <= now + MEDIA_URL_TTL_SECONDS)) return false
+    return verify(
+      null,
+      Buffer.from(mediaSignedText({ method, pathname, expires, device }), 'utf8'),
+      key,
+      Buffer.from(signature, 'base64url'),
+    )
+  }
+
+  addMedia(bytes: Uint8Array, name: string, type: string): Attachment {
+    const data = Buffer.from(bytes)
+    const id = createHash('sha256').update(data).digest('hex')
+    const attachment = { media: id, name, type, size: data.byteLength }
+    this.#media.set(id, { attachment, bytes: data })
+    return attachment
+  }
+
+  media(id: string): Attachment | undefined {
+    return this.#media.get(id)?.attachment
   }
 
   async pair(request: IncomingMessage): Promise<{ status: number; body: unknown }> {
@@ -607,7 +722,7 @@ export class FakeMaruServer {
     conversation: string,
     id: string,
     text: string,
-    options: { replyTo?: string; interrupt?: true } = {},
+    options: { replyTo?: string; interrupt?: true; attachments?: Attachment[] } = {},
   ): Turn {
     const sent = this.#turns.get(`turn-${id}`)
     if (sent) return sent
@@ -638,7 +753,7 @@ export class FakeMaruServer {
       conversation,
       turn: turn.id,
       text,
-      attachments: [],
+      attachments: options.attachments ?? [],
       ...(options.replyTo ? { replyTo: options.replyTo } : {}),
     })
     this.#store({ event: 'turn', seq: 0, data: turn })
@@ -788,8 +903,19 @@ export class FakeMaruServer {
         return { ok: true, result: this.#read(conversation, before, limit) }
       }
       case 'conversation.send': {
-        const { conversation, id, text, replyTo, interrupt } = request.params
+        const { conversation, id, text, replyTo, interrupt, attachments } = request.params
         if (!this.#conversations.has(conversation)) return fail('not_found', 'no conversation')
+        for (const attachment of attachments ?? []) {
+          const stored = this.#media.get(attachment.media)?.attachment
+          if (!stored) return fail('not_found', `no media ${attachment.media}`)
+          if (
+            stored.name !== attachment.name ||
+            stored.type !== attachment.type ||
+            stored.size !== attachment.size
+          ) {
+            return fail('invalid_params', 'attachment does not match the stored media')
+          }
+        }
         if (replyTo && !this.messages(conversation).some((row) => row.id === replyTo)) {
           return fail('not_found', 'no such message to reply to')
         }
@@ -797,6 +923,7 @@ export class FakeMaruServer {
         const turn = this.userMessage(first ?? conversation, id, text, {
           ...(replyTo ? { replyTo } : {}),
           ...(interrupt ? { interrupt } : {}),
+          ...(attachments ? { attachments: [...attachments] } : {}),
         })
         this.onSend?.(turn)
         for (const destination of rest) {

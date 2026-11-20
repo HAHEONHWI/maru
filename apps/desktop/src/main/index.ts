@@ -59,6 +59,7 @@ import { createServerSettingsService } from './server/settings'
 import { registerServerSettingsIpc } from './server/settings-ipc'
 import { createServerDevicesService } from './server/devices'
 import { registerServerDevicesIpc } from './server/devices-ipc'
+import { createServerMedia } from './server/media'
 import { createMaruServerService } from './server/service'
 import { probeGatewayWithScopeFallback } from './connection/probe'
 import { diagnosticsReport } from './diagnostics'
@@ -557,9 +558,17 @@ async function runApp(): Promise<void> {
     },
     fetch: (url, init) => net.fetch(url, init),
   })
+  const serverMedia = createServerMedia({
+    cacheDir: join(userData, 'server-media-cache'),
+    target: () => maruServer.paired(),
+    sign: (text) => devices.sign(text),
+    headers: (url) => resolveCloudflareAccessHeaders(url, connection.current().cloudflareAccess),
+    fetch: (url, init) => net.fetch(url, init),
+  })
   const stopLocalFiles = registerLocalFiles({
     getWindow: () => mainWindow,
     gatewayMedia: (ref) => gatewayMedia.resolve(ref),
+    serverMedia: (ref) => serverMedia.resolve(ref),
   })
   app.on('will-quit', stopLocalFiles)
   const notificationSettings = createNotificationSettingsStore(
@@ -582,7 +591,12 @@ async function runApp(): Promise<void> {
       clipboard.write([
         new ClipboardItem({ 'image/png': new Blob([new Uint8Array(png)], { type: 'image/png' }) }),
       ]),
-    readImageFile: (raw) => readLocalImageBytes(raw, (ref) => gatewayMedia.resolve(ref)),
+    readImageFile: (raw) =>
+      readLocalImageBytes(
+        raw,
+        (ref) => gatewayMedia.resolve(ref),
+        (ref) => serverMedia.resolve(ref),
+      ),
   })
   app.on('will-quit', stopClipboardIpc)
   const updaterSettings = createUpdaterSettingsStore(join(userData, 'updater-settings.json'))
@@ -632,6 +646,7 @@ async function runApp(): Promise<void> {
     notificationSettings,
     dockBadge,
     serverRoster: maruServer,
+    serverMedia,
     warn: (message) => log.warn('maru-server', message),
   })
   assistantService = assistant
