@@ -214,7 +214,8 @@ function hasRun(state: AssistantState, sessionKey: string): boolean {
   return false
 }
 
-export type NoticeKind = 'reply' | 'worker-done' | 'worker-failed' | 'needs-input'
+export type NoticeKind =
+  'reply' | 'worker-done' | 'worker-failed' | 'needs-input' | 'turn-failed' | 'worker' | 'approval'
 
 /** A notice tied to its bot. `sessionKey` is the chat a click opens and that hides it while open. */
 export type Notice = {
@@ -234,6 +235,9 @@ const QUIET_BODY: Record<NoticeKind, string> = {
   'worker-done': 'Worker finished',
   'worker-failed': 'Worker failed',
   'needs-input': 'Needs your input',
+  'turn-failed': 'Reply failed',
+  worker: 'Worker update',
+  approval: 'Needs your approval',
 }
 
 /** A Worker's notice goes to its parent bot and opens the parent chat. */

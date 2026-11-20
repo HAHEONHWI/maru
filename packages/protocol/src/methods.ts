@@ -47,6 +47,8 @@ import {
   workerLinks,
   workerPrompt,
   workerRequest,
+  workerAdapter,
+  ADAPTER_NAMES,
   pinnedBots,
   pluginRecord,
   pluginSkipped,
@@ -236,7 +238,14 @@ export const METHODS = {
   "worker.start": {
     params: object(
       { id, title: label, kind: oneOf(WORKER_KINDS), prompt: workerPrompt },
-      { bot: id, conversation: id, engine: workerEngine, status: oneOf(WORKER_STATUSES), links: workerLinks },
+      {
+        bot: id,
+        conversation: id,
+        engine: workerEngine,
+        status: oneOf(WORKER_STATUSES),
+        links: workerLinks,
+        adapter: workerAdapter,
+      },
     ),
     result: worker,
   },
@@ -276,6 +285,11 @@ export const METHODS = {
   "worker.dismiss": {
     params: object({ id, key }),
     result: worker,
+  },
+
+  "adapter.key.set": {
+    params: object({ name: oneOf(ADAPTER_NAMES), apiKey: nullable(string({ min: 1, max: 4096 })) }),
+    result: object({ name: oneOf(ADAPTER_NAMES), configured: boolean }),
   },
 
   "approval.list": {

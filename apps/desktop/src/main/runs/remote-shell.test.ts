@@ -1,4 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import type { RunsSource } from '@chaeyn/maru-runner'
+import { createFakeTmux } from '@chaeyn/maru-runner/test-support'
 import type { RemoteShell } from '../../shared/remote-shell'
 import type { SessionKey } from '../../shared/runs'
 import {
@@ -7,8 +9,6 @@ import {
   probeTmuxPane,
   type ForegroundProbe,
 } from './remote-shell'
-import type { RunsSource } from './source'
-import { createFakeTmux } from './test-support'
 
 const KEY = 'term/local/shell-1' as SessionKey
 
