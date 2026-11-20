@@ -224,6 +224,17 @@ export const turn = object({
 });
 export type Turn = Infer<typeof turn>;
 
+export const queuedItem = object({
+  turn: id,
+  message: id,
+  text,
+  attachments: array(attachment, { max: 20 }),
+  createdAt: timestamp,
+  editedAt: nullable(timestamp),
+  position: count,
+});
+export type QueuedItem = Infer<typeof queuedItem>;
+
 const approvalFields = {
   id,
   bot: id,
@@ -350,6 +361,13 @@ export const device = tagged("kind", {
   ssh: object({ ...deviceFields, sshAlias: sshHost }),
 });
 export type Device = Infer<typeof device>;
+
+export const pin = object({
+  scope: oneOf(["workspace", "bot"]),
+  target: string({ min: 1, max: 4096 }),
+  device: id,
+});
+export type Pin = Infer<typeof pin>;
 
 export const RUN_STATES = ["running", "succeeded", "failed", "stopped", "interrupted"] as const;
 export const RUN_ENGINES = ["claude-code", "cursor"] as const;

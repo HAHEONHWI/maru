@@ -1,6 +1,8 @@
 import type { DatabaseSync } from "node:sqlite";
+import type { Attachment } from "@chaeyn/maru-protocol";
 import { appendEvent } from "../db/database.js";
-import { int, text, textOrNull } from "../db/rows.js";
+import { int, jsonOrNull, text, textOrNull, type Row } from "../db/rows.js";
+import { bindAttachments } from "../media/store.js";
 import { MethodError } from "../protocol/errors.js";
 import { recountUnread } from "./read.js";
 
@@ -10,11 +12,12 @@ export function editMessage(
     readonly conversationId: string;
     readonly messageId: string;
     readonly text: string;
+    readonly attachments?: readonly Attachment[];
     readonly now: string;
   },
 ): void {
   const row = db
-    .prepare("SELECT conversation_id, kind, replaced_by, seq FROM messages WHERE id = ?")
+    .prepare("SELECT conversation_id, kind, replaced_by, seq, data FROM messages WHERE id = ?")
     .get(input.messageId);
   if (row === undefined || text(row, "conversation_id") !== input.conversationId) {
     throw new MethodError("not_found", `no message ${input.messageId}`);
@@ -22,7 +25,12 @@ export function editMessage(
   if (text(row, "kind") !== "user" || textOrNull(row, "replaced_by") !== null) {
     throw new MethodError("conflict", "that message cannot be edited");
   }
-  db.prepare("UPDATE messages SET text = ? WHERE id = ?").run(input.text, input.messageId);
+  if (input.attachments === undefined) {
+    db.prepare("UPDATE messages SET text = ? WHERE id = ?").run(input.text, input.messageId);
+  } else {
+    const data = { ...dataOf(row), attachments: bindAttachments(db, input.conversationId, input.attachments) };
+    db.prepare("UPDATE messages SET text = ?, data = ? WHERE id = ?").run(input.text, JSON.stringify(data), input.messageId);
+  }
   const marked = db
     .prepare(
       `SELECT id FROM messages
@@ -37,4 +45,10 @@ export function editMessage(
   appendEvent(db, { type: "message", ref: input.messageId, createdAt: input.now });
   for (const id of marked) appendEvent(db, { type: "message", ref: id, createdAt: input.now });
   recountUnread(db, input.conversationId);
+}
+
+function dataOf(row: Row): Record<string, unknown> {
+  const value = jsonOrNull(row, "data");
+  if (value === null || typeof value !== "object" || Array.isArray(value)) return {};
+  return value as Record<string, unknown>;
 }

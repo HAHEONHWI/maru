@@ -36,6 +36,7 @@ import {
   modelList,
   oauthCredential,
   permissionMode,
+  pin,
   routine,
   routineRun,
   schedule,
@@ -52,6 +53,7 @@ import {
   pinnedBots,
   pluginRecord,
   pluginSkipped,
+  queuedItem,
   seq,
   settingValues,
   settings,
@@ -169,7 +171,30 @@ export const METHODS = {
     result: object({ turn: id }),
   },
   "conversation.edit": {
-    params: object({ conversation: id, message: id, text, key }),
+    params: object(
+      { conversation: id, message: id, text, key },
+      { attachments: array(attachment, { max: 20 }) },
+    ),
+    result: object({ turn: id }),
+  },
+  "conversation.queue.list": {
+    params: object({ conversation: id }),
+    result: object({ items: array(queuedItem, { max: 1000 }) }),
+  },
+  "conversation.queue.edit": {
+    params: object({ conversation: id, turn: id, text, key }),
+    result: queuedItem,
+  },
+  "conversation.queue.remove": {
+    params: object({ conversation: id, turn: id, key }),
+    result: object({}),
+  },
+  "conversation.queue.move": {
+    params: object({ conversation: id, turn: id, index: count, key }),
+    result: object({ items: array(queuedItem, { max: 1000 }) }),
+  },
+  "conversation.queue.sendNow": {
+    params: object({ conversation: id, turn: id, key }),
     result: object({ turn: id }),
   },
   "conversation.settings": {
@@ -245,6 +270,8 @@ export const METHODS = {
         status: oneOf(WORKER_STATUSES),
         links: workerLinks,
         adapter: workerAdapter,
+        folder: filePath,
+        device: id,
       },
     ),
     result: worker,
@@ -417,6 +444,23 @@ export const METHODS = {
     params: object({ id, key }),
     result: empty,
   },
+  "pin.list": {
+    params: object({}),
+    result: object({ pins: array(pin) }),
+  },
+  "pin.set": {
+    params: object({
+      scope: oneOf(["workspace", "bot"]),
+      target: string({ min: 1, max: 4096 }),
+      device: id,
+      key,
+    }),
+    result: pin,
+  },
+  "pin.clear": {
+    params: object({ scope: oneOf(["workspace", "bot"]), target: string({ min: 1, max: 4096 }), key }),
+    result: empty,
+  },
   "run.list": {
     params: object({}, { device: id }),
     result: object({ runs: array(run) }, { problems: array(object({ device: id, problem: text })) }),
@@ -431,6 +475,16 @@ export const METHODS = {
   "run.stop": {
     params: object({ device: id, id, key }),
     result: object({ run }),
+  },
+  "terminal.open": {
+    params: object({
+      target: tagged("kind", {
+        run: object({ device: id, id }),
+        worker: object({ id }),
+      }),
+      mode: oneOf(["watch", "control"]),
+    }),
+    result: object({ ticket: text, path: text, expiresAt: text }),
   },
 
   "connector.list": {

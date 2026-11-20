@@ -446,17 +446,28 @@ function statMode(path: string): number {
 }
 
 function commandPids(needle: string): number[] {
-  const output = execFileSync("ps", ["-eo", "pid=,args="], { encoding: "utf8", maxBuffer: 16 * 1024 * 1024 });
-  const pids: number[] = [];
+  const output = execFileSync("ps", ["-eo", "pid=,ppid=,args="], { encoding: "utf8", maxBuffer: 16 * 1024 * 1024 });
+  const parent = new Map<number, number>();
+  const matched: { pid: number; ppid: number }[] = [];
   for (const line of output.split("\n")) {
-    const trimmed = line.trim();
-    if (!trimmed.includes(needle)) continue;
-    const space = trimmed.indexOf(" ");
-    const pidText = space === -1 ? trimmed : trimmed.slice(0, space);
-    const pid = Number(pidText);
-    if (Number.isInteger(pid) && pid > 0) pids.push(pid);
+    const parts = line.trim().split(/\s+/);
+    const pid = Number(parts[0]);
+    const ppid = Number(parts[1]);
+    if (!Number.isInteger(pid) || pid <= 0) continue;
+    parent.set(pid, Number.isInteger(ppid) ? ppid : 0);
+    if (line.includes(needle)) matched.push({ pid, ppid: parent.get(pid) ?? 0 });
   }
-  return pids;
+  const own = (pid: number): boolean => {
+    let current = pid;
+    for (let steps = 0; steps < 64; steps += 1) {
+      if (current === process.pid) return true;
+      const next = parent.get(current);
+      if (next === undefined || next <= 0) return false;
+      current = next;
+    }
+    return false;
+  };
+  return matched.filter((item) => item.pid !== process.pid && own(item.pid)).map((item) => item.pid);
 }
 
 function alive(pid: number): boolean {

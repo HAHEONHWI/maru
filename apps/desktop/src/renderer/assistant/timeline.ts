@@ -1,5 +1,7 @@
 import {
   isOwnerUserTurn,
+  type ConnectCard,
+  type DraftCard,
   isSilentAssistantText,
   type Message,
   type Run,
@@ -57,6 +59,8 @@ export type TimelineItem =
       speakerAgentId?: string
     }
   | { kind: 'system-line'; key: string; message: Message }
+  | { kind: 'connect-card'; key: string; message: Message; card: ConnectCard }
+  | { kind: 'draft-card'; key: string; message: Message; card: DraftCard }
   | {
       kind: 'system-event'
       key: string
@@ -412,6 +416,8 @@ function itemTimestamp(item: TimelineItem): number | null {
   switch (item.kind) {
     case 'bubble':
     case 'system-line':
+    case 'connect-card':
+    case 'draft-card':
     case 'system-event':
     case 'no-reply':
       return item.message.timestamp
@@ -598,7 +604,11 @@ export function buildTimeline(input: {
   const pushMessage = ({ message, delivery }: TimelineEntry) => {
     pushStamp(message)
     const systemEvent = readSystemEvent(message)
-    if (message.card) {
+    if (message.connect) {
+      items.push({ kind: 'connect-card', key: message.id, message, card: message.connect })
+    } else if (message.draft) {
+      items.push({ kind: 'draft-card', key: message.id, message, card: message.draft })
+    } else if (message.card) {
       items.push({
         kind: 'briefing-card',
         key: message.id,

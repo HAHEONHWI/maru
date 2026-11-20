@@ -4,6 +4,7 @@ import type {
   Attempt,
   Bot,
   EventFrame,
+  Approval,
   Message as ServerMessage,
   MethodName,
   Params,
@@ -32,6 +33,7 @@ import {
 import { serverMediaRef } from '../../shared/local-files'
 import { teamSessionKey, type SaveTeamInput, type TeamResult } from '../../shared/teams'
 import { MaruServerCallError, type ServerRoster } from './client'
+import { toDraftMessage, type DraftApproval } from './drafts'
 import type { ServerMedia } from './media'
 
 export const PAGE_SIZE = 50
@@ -149,7 +151,19 @@ export function toMessage(
     case 'card':
       return { ...base, role: 'assistant', text: row.text, attachments: [] }
     case 'connect':
-      return null
+      return {
+        ...base,
+        role: 'system',
+        text: row.text,
+        attachments: [],
+        connect: {
+          plugin: row.plugin,
+          connector: row.connector,
+          label: row.label,
+          reason: row.reason,
+          connected: row.state === 'connected',
+        },
+      }
   }
 }
 
@@ -225,6 +239,7 @@ export function createServerAssistant(deps: ServerAssistantDeps): ServerAssistan
   const routineSteps = new Map<string, RunStep[]>()
   const cards = new Map<string, CardRow>()
   const failedCards = new Set<string>()
+  const drafts = new Map<string, { approval: DraftApproval; at: number }>()
   const cardKey = (conversation: string, seq: number) => `${conversation}:${String(seq)}`
 
   const noteTurn = (turn: Turn) => {
@@ -412,6 +427,31 @@ export function createServerAssistant(deps: ServerAssistantDeps): ServerAssistan
     if (message && sessionKey) deps.emit({ type: 'message', sessionKey, message })
   }
 
+  const noteDraft = (approval: Approval): Message | null => {
+    if (approval.kind !== 'draft' || approval.conversation === null) return null
+    const at = drafts.get(approval.id)?.at ?? Date.now()
+    drafts.set(approval.id, { approval, at })
+    return toDraftMessage(approval, at)
+  }
+
+  const applyApproval = (approval: Approval) => {
+    const message = noteDraft(approval)
+    const sessionKey = approval.conversation ? sessionKeyOf(approval.conversation) : null
+    if (message && sessionKey) deps.emit({ type: 'message', sessionKey, message })
+  }
+
+  const withDrafts = (messages: Message[], conversationId: string): Message[] => {
+    const cards = [...drafts.values()]
+      .filter((entry) => entry.approval.conversation === conversationId)
+      .map((entry) => toDraftMessage(entry.approval, entry.at))
+    const merged = [...messages]
+    for (const card of cards.sort((a, b) => a.timestamp - b.timestamp)) {
+      const at = merged.findIndex((message) => !message.draft && message.timestamp > card.timestamp)
+      merged.splice(at < 0 ? merged.length : at, 0, card)
+    }
+    return merged
+  }
+
   const applyPageTurns = (page: Result<'conversation.read'>) => {
     for (const turn of page.turns) noteTurn(turn)
     for (const turn of page.turns) {
@@ -432,6 +472,12 @@ export function createServerAssistant(deps: ServerAssistantDeps): ServerAssistan
       open.delete(read)
       if (open.size === 0) reads.delete(conversationId)
     }
+    const listed = deps.call('approval.list', {}).then(
+      (result) => {
+        for (const approval of result.approvals) noteDraft(approval)
+      },
+      () => undefined,
+    )
     let page: Result<'conversation.read'>
     try {
       page = await deps.call('conversation.read', { conversation: conversationId }, applyPageTurns)
@@ -441,6 +487,7 @@ export function createServerAssistant(deps: ServerAssistantDeps): ServerAssistan
       throw error
     }
     release()
+    await listed
     const rows = [...page.messages]
     for (const frame of read.held) {
       if (frame.seq <= page.eventSeq) continue
@@ -451,7 +498,7 @@ export function createServerAssistant(deps: ServerAssistantDeps): ServerAssistan
     through.set(conversationId, Math.max(through.get(conversationId) ?? 0, page.eventSeq))
     loaded.set(conversationId, { oldest: page.messages[0]?.seq ?? null, more: page.more })
     return {
-      messages: draw(rows),
+      messages: withDrafts(draw(rows), conversationId),
       hasMore: page.more,
     }
   }
@@ -539,6 +586,9 @@ export function createServerAssistant(deps: ServerAssistantDeps): ServerAssistan
           return
         case 'notice':
           applyNotice(frame.data)
+          return
+        case 'approval':
+          applyApproval(frame.data)
           return
         case 'reset':
           for (const conversationId of loaded.keys()) refresh(conversationId)

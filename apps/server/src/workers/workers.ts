@@ -31,9 +31,9 @@ const COLUMNS = `id, bot_id, conversation_id, turn_id, kind, engine, prompt, sta
   capabilities, links, started_at, updated_at`;
 
 const ENDED = new Set(["done", "failed", "cancelled"]);
-const FINISHED = new Set(["done", "failed", "cancelled", "stale"]);
+export const FINISHED_WORKER_STATUSES: ReadonlySet<string> = new Set(["done", "failed", "cancelled", "stale"]);
 
-const CAPABILITIES: { readonly [K in Worker["kind"]]: readonly Worker["capabilities"][number][] } = {
+export const CAPABILITIES: { readonly [K in Worker["kind"]]: readonly Worker["capabilities"][number][] } = {
   terminal: ["steer", "stop", "rerun", "terminal"],
   "local-agent": ["steer", "stop", "rerun", "terminal"],
   "cloud-agent": ["steer", "stop", "rerun"],
@@ -42,12 +42,18 @@ const CAPABILITIES: { readonly [K in Worker["kind"]]: readonly Worker["capabilit
   other: ["stop"],
 };
 
-interface Patch {
+export interface WorkerPatch {
   readonly status?: Worker["status"];
   readonly title?: string;
   readonly progress?: string | null;
   readonly activity?: string | null;
   readonly links?: Worker["links"];
+  readonly device?: string;
+  readonly folder?: string;
+  readonly placement?: string;
+  readonly tmux?: string | null;
+  readonly capabilities?: Worker["capabilities"];
+  readonly stopRequested?: false;
 }
 
 interface Begun {
@@ -77,9 +83,9 @@ export function startWorker(host: LoopHost, caller: Caller, params: Params<"work
 
 export function updateWorker(host: LoopHost, caller: Caller, params: Params<"worker.update">): Worker {
   const remembered = updateKeys.get(host.db)?.get(params.key);
-  if (remembered !== undefined) return owned(host.db, caller, remembered);
+  if (remembered !== undefined) return ownedWorker(host.db, caller, remembered);
   const begun = withTransaction(host.db, () => {
-    const current = owned(host.db, caller, params.id);
+    const current = ownedWorker(host.db, caller, params.id);
     return patchWorker(host.db, current, patchFrom(params), host.now().toISOString());
   });
   remember(updateKeys, host.db, params.key, begun.worker.id);
@@ -89,9 +95,9 @@ export function updateWorker(host: LoopHost, caller: Caller, params: Params<"wor
 
 export function finishWorker(host: LoopHost, caller: Caller, params: Params<"worker.finish">): Worker {
   const remembered = finishKeys.get(host.db)?.get(params.key);
-  if (remembered !== undefined) return owned(host.db, caller, remembered);
+  if (remembered !== undefined) return ownedWorker(host.db, caller, remembered);
   const begun = withTransaction(host.db, () => {
-    const current = owned(host.db, caller, params.id);
+    const current = ownedWorker(host.db, caller, params.id);
     return patchWorker(host.db, current, { status: params.status }, host.now().toISOString());
   });
   remember(finishKeys, host.db, params.key, begun.worker.id);
@@ -99,9 +105,31 @@ export function finishWorker(host: LoopHost, caller: Caller, params: Params<"wor
   return begun.worker;
 }
 
+export function settleWorker(host: LoopHost, id: string, patch: WorkerPatch): Worker {
+  const begun = withTransaction(host.db, () => {
+    const current = readWorker(host.db, id);
+    if (current === null) throw new MethodError("not_found", `no worker ${id}`);
+    return patchWorker(host.db, current, patch, host.now().toISOString());
+  });
+  beginWorkerTurn(host, begun.start);
+  return begun.worker;
+}
+
+export function listWatchedWorkerIds(db: DatabaseSync): string[] {
+  const rows = db
+    .prepare(
+      `SELECT id FROM workers
+       WHERE tmux_target IS NOT NULL
+         AND EXISTS (SELECT 1 FROM json_each(workers.capabilities) WHERE value = 'terminal')
+       ORDER BY started_at, id`,
+    )
+    .all();
+  return rows.map((row) => text(row, "id"));
+}
+
 export function readWorkerInbox(db: DatabaseSync, caller: Caller, id: string): { requests: WorkerRequest[] } {
   return withTransaction(db, () => {
-    const worker = owned(db, caller, id);
+    const worker = ownedWorker(db, caller, id);
     const row = db.prepare("SELECT inbox FROM workers WHERE id = ?").get(worker.id);
     if (row === undefined) throw new Error("worker inbox row missing");
     const parsed = parse(array(workerRequest), json(row, "inbox"));
@@ -114,7 +142,7 @@ export function readWorkerInbox(db: DatabaseSync, caller: Caller, id: string): {
 export function steerWorker(host: LoopHost, caller: Caller, params: Params<"worker.steer">): void {
   if (steerKeys.get(host.db)?.get(params.key) === params.id) return;
   withTransaction(host.db, () => {
-    const current = owned(host.db, caller, params.id);
+    const current = ownedWorker(host.db, caller, params.id);
     requireCapability(current, "steer");
     appendInbox(host.db, current.id, { kind: "steer", text: params.text });
   });
@@ -124,10 +152,10 @@ export function steerWorker(host: LoopHost, caller: Caller, params: Params<"work
 export function stopWorker(host: LoopHost, caller: Caller, params: Params<"worker.stop">): void {
   if (stopKeys.get(host.db)?.get(params.key) === params.id) return;
   withTransaction(host.db, () => {
-    const current = owned(host.db, caller, params.id);
+    const current = ownedWorker(host.db, caller, params.id);
     requireCapability(current, "stop");
     const now = host.now().toISOString();
-    appendInbox(host.db, current.id, { kind: "stop" });
+    if (current.tmux === null) appendInbox(host.db, current.id, { kind: "stop" });
     if (!current.stopRequested) {
       host.db.prepare("UPDATE workers SET stop_requested = 1, updated_at = ? WHERE id = ?").run(now, current.id);
       appendEvent(host.db, { type: "worker", ref: current.id, createdAt: now });
@@ -138,13 +166,13 @@ export function stopWorker(host: LoopHost, caller: Caller, params: Params<"worke
 
 export function rerunWorker(host: LoopHost, caller: Caller, params: Params<"worker.rerun">): Worker {
   const remembered = rerunKeys.get(host.db)?.get(params.key);
-  if (remembered !== undefined) return owned(host.db, caller, remembered);
+  if (remembered !== undefined) return ownedWorker(host.db, caller, remembered);
   const worker = withTransaction(host.db, () => {
-    const current = owned(host.db, caller, params.id);
+    const current = ownedWorker(host.db, caller, params.id);
     requireCapability(current, "rerun");
     const now = host.now().toISOString();
     appendInbox(host.db, current.id, { kind: "rerun" });
-    if (!FINISHED.has(current.status)) return current;
+    if (!FINISHED_WORKER_STATUSES.has(current.status)) return current;
     host.db
       .prepare("UPDATE workers SET status = 'running', stop_requested = 0, seen = 1, updated_at = ? WHERE id = ?")
       .run(now, current.id);
@@ -157,9 +185,9 @@ export function rerunWorker(host: LoopHost, caller: Caller, params: Params<"work
 
 export function dismissWorker(host: LoopHost, caller: Caller, params: Params<"worker.dismiss">): Worker {
   const remembered = dismissKeys.get(host.db)?.get(params.key);
-  if (remembered !== undefined) return owned(host.db, caller, remembered);
+  if (remembered !== undefined) return ownedWorker(host.db, caller, remembered);
   const worker = withTransaction(host.db, () => {
-    const current = owned(host.db, caller, params.id);
+    const current = ownedWorker(host.db, caller, params.id);
     if (!current.seen) {
       const now = host.now().toISOString();
       host.db.prepare("UPDATE workers SET seen = 1, updated_at = ? WHERE id = ?").run(now, current.id);
@@ -251,22 +279,50 @@ function insertWorker(db: DatabaseSync, caller: Caller, params: Params<"worker.s
   return { worker, start: ENDED.has(worker.status) ? { conversationId: worker.conversation, prompt: endedLine(worker) } : null };
 }
 
-function patchWorker(db: DatabaseSync, current: Worker, patch: Patch, now: string): Begun {
+function patchWorker(db: DatabaseSync, current: Worker, patch: WorkerPatch, now: string): Begun {
   const status = patch.status ?? current.status;
   const title = patch.title ?? current.title;
   const progress = patch.progress === undefined ? current.progress : patch.progress;
   const activity = patch.activity === undefined ? current.activity : patch.activity;
   const links = patch.links === undefined ? current.links : patch.links;
+  const device = patch.device ?? current.device;
+  const folder = patch.folder ?? current.folder;
+  const placement = patch.placement ?? current.placement;
+  const tmux = patch.tmux === undefined ? current.tmux : patch.tmux;
+  const capabilities = patch.capabilities ?? current.capabilities;
+  const stopRequested = patch.stopRequested ?? current.stopRequested;
   const same =
     status === current.status &&
     title === current.title &&
     progress === current.progress &&
     activity === current.activity &&
-    linksJson(links) === linksJson(current.links);
+    linksJson(links) === linksJson(current.links) &&
+    device === current.device &&
+    folder === current.folder &&
+    placement === current.placement &&
+    tmux === current.tmux &&
+    stopRequested === current.stopRequested &&
+    JSON.stringify(capabilities) === JSON.stringify(current.capabilities);
   if (same) return { worker: current, start: null };
   db.prepare(
-    "UPDATE workers SET status = ?, title = ?, progress = ?, activity = ?, links = ?, seen = ?, updated_at = ? WHERE id = ?",
-  ).run(status, title, progress, activity, linksJson(links), status === current.status ? boolBit(current.seen) : seenBit(status), now, current.id);
+    `UPDATE workers SET status = ?, title = ?, progress = ?, activity = ?, links = ?, device_id = ?, folder = ?,
+       placement_reason = ?, tmux_target = ?, capabilities = ?, stop_requested = ?, seen = ?, updated_at = ? WHERE id = ?`,
+  ).run(
+    status,
+    title,
+    progress,
+    activity,
+    linksJson(links),
+    device,
+    folder,
+    placement,
+    tmux,
+    JSON.stringify(capabilities),
+    boolBit(stopRequested),
+    status === current.status ? boolBit(current.seen) : seenBit(status),
+    now,
+    current.id,
+  );
   appendEvent(db, { type: "worker", ref: current.id, createdAt: now });
   const worker = readRequired(db, current.id);
   let start: Begun["start"] = null;
@@ -277,7 +333,7 @@ function patchWorker(db: DatabaseSync, current: Worker, patch: Patch, now: strin
   return { worker, start };
 }
 
-function patchFrom(params: Params<"worker.update">): Patch {
+function patchFrom(params: Params<"worker.update">): WorkerPatch {
   return {
     ...(params.status === undefined ? {} : { status: params.status }),
     ...(params.title === undefined ? {} : { title: params.title }),
@@ -325,7 +381,7 @@ function listWorkers(db: DatabaseSync, botId: string, finishedBefore: string | u
 }
 
 function listed(worker: Worker, finishedBefore: string | undefined): boolean {
-  if (finishedBefore === undefined || !FINISHED.has(worker.status)) return true;
+  if (finishedBefore === undefined || !FINISHED_WORKER_STATUSES.has(worker.status)) return true;
   return Date.parse(worker.updatedAt) >= Date.parse(finishedBefore);
 }
 
@@ -360,7 +416,7 @@ function mainConversation(db: DatabaseSync, botId: string): string {
   return text(row, "id");
 }
 
-function owned(db: DatabaseSync, caller: Caller, id: string): Worker {
+export function ownedWorker(db: DatabaseSync, caller: Caller, id: string): Worker {
   const worker = readWorker(db, id);
   if (worker === null) throw new MethodError("not_found", `no worker ${id}`);
   assertOwn(caller, worker.bot);
@@ -382,7 +438,7 @@ function ownWorker(): MethodError {
   return new MethodError("forbidden", "a bot can only use its own workers");
 }
 
-function requireCapability(worker: Worker, action: "steer" | "stop" | "rerun"): void {
+export function requireCapability(worker: Worker, action: "steer" | "stop" | "rerun"): void {
   if (!worker.capabilities.includes(action)) throw new MethodError("forbidden", `this worker cannot ${action}`);
 }
 
@@ -395,7 +451,7 @@ function appendInbox(db: DatabaseSync, id: string, request: WorkerRequest): void
 }
 
 function seenBit(status: string): number {
-  return FINISHED.has(status) ? 0 : 1;
+  return FINISHED_WORKER_STATUSES.has(status) ? 0 : 1;
 }
 
 function boolBit(value: boolean): number {
@@ -467,7 +523,7 @@ function readRequired(db: DatabaseSync, id: string): Worker {
   return worker;
 }
 
-function remember(map: WeakMap<DatabaseSync, Map<string, string>>, db: DatabaseSync, key: string, id: string): void {
+export function remember(map: WeakMap<DatabaseSync, Map<string, string>>, db: DatabaseSync, key: string, id: string): void {
   const keys = map.get(db) ?? new Map<string, string>();
   if (!map.has(db)) map.set(db, keys);
   if (keys.size >= KEY_LIMIT && !keys.has(key)) {

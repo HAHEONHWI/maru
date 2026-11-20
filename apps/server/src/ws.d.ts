@@ -1,5 +1,6 @@
 declare module "ws" {
-  import type { Server as HttpServer } from "node:http";
+  import type { ClientRequest, IncomingMessage, Server as HttpServer } from "node:http";
+  import type { Duplex } from "node:stream";
 
   export type RawData = Buffer | ArrayBuffer | Buffer[];
 
@@ -10,7 +11,7 @@ declare module "ws" {
     static readonly CLOSED: 3;
     constructor(url: string, options?: { readonly perMessageDeflate?: boolean; readonly handshakeTimeout?: number });
     readonly readyState: number;
-    send(data: string): void;
+    send(data: string | Buffer, options?: { readonly binary?: boolean }): void;
     close(code?: number, reason?: string): void;
     ping(): void;
     terminate(): void;
@@ -18,13 +19,21 @@ declare module "ws" {
     on(event: "error", listener: (error: Error) => void): void;
     on(event: "close", listener: (code: number, reason: Buffer) => void): void;
     on(event: "open" | "ping" | "pong", listener: () => void): void;
+    on(event: "unexpected-response", listener: (request: ClientRequest, response: IncomingMessage) => void): void;
     once(event: "open", listener: () => void): void;
     once(event: "error", listener: (error: Error) => void): void;
     once(event: "close", listener: (code: number, reason: Buffer) => void): void;
   }
 
   export class WebSocketServer {
-    constructor(options: { readonly server: HttpServer; readonly maxPayload: number; readonly perMessageDeflate: boolean });
+    constructor(
+      options: ({ readonly server: HttpServer } | { readonly noServer: true }) & {
+        readonly maxPayload: number;
+        readonly perMessageDeflate: boolean;
+      },
+    );
+    handleUpgrade(request: IncomingMessage, socket: Duplex, head: Buffer, callback: (socket: WebSocket) => void): void;
+    emit(event: "connection", socket: WebSocket, request: IncomingMessage): boolean;
     readonly clients: Set<WebSocket>;
     on(event: "connection", listener: (socket: WebSocket) => void): void;
     on(event: "error", listener: (error: Error) => void): void;

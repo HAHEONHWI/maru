@@ -4,7 +4,6 @@ import { createInterface } from "node:readline";
 import { join } from "node:path";
 import type { Account } from "@chaeyn/maru-protocol";
 import { HTTP_PROVIDERS } from "@chaeyn/maru-protocol";
-import { ChatGptSignInError, CHATGPT_ISSUER, signInWithChatGpt } from "../accounts/chatgpt.js";
 import { UsageError } from "../daemon/errors.js";
 import { readOrCreateHostId, SIGNIN_HOST_ID_FILENAME } from "../daemon/host-id.js";
 import { resolveDataDir } from "../daemon/paths.js";
@@ -183,6 +182,7 @@ async function signIn(
 ): Promise<CliResult> {
   const dataDir = resolveDataDir(options.env ?? process.env, options.home);
   const hostId = await readOrCreateHostId(join(dataDir, SIGNIN_HOST_ID_FILENAME));
+  const { ChatGptSignInError, CHATGPT_ISSUER, signInWithChatGpt } = await import("../accounts/chatgpt.js");
   const { accounts } = await callMethod(socketPath, "account.list", {}, undefined, options.env);
   const existing = accounts.find((account) => account.id === args.id);
   const clientId = existing?.kind === "chatgpt" ? existing.clientId : undefined;

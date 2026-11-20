@@ -12,6 +12,7 @@ import { SERVER_TEAM, teamSessionKey, type ServerTeam } from '../../shared/teams
 import {
   BOT_GROUPS_KEY,
   createBotGroup,
+  followServerTeams,
   getBotGroup,
   loadBotGroups,
   resetBotGroupsCache,
@@ -193,5 +194,28 @@ describe('server team chat', () => {
     }[]
     expect(saved.map((group) => group.id)).toEqual(['gateway-desk'])
     expect(loadBotGroups().map((group) => group.id)).toEqual(['gateway-desk', 'desk'])
+  })
+
+  it('shows a handed-over team once, as the server team with the Gateway session key', () => {
+    const gateway = createBotGroup({
+      name: 'Ops',
+      coordinatorId: 'lead',
+      memberIds: ['lead', 'scout'],
+    })
+    expect(gateway).not.toBeNull()
+    const sessionKey = gateway?.sessionKey ?? ''
+    const handed: ServerTeam = {
+      id: sessionKey,
+      name: 'Ops',
+      coordinatorId: 'lead',
+      memberIds: ['lead', 'scout'],
+      sessionKey: teamSessionKey('lead', sessionKey),
+      createdAt: 0,
+      updatedAt: 0,
+      backend: SERVER_TEAM,
+    }
+    followServerTeams([handed])
+    expect(handed.sessionKey).toBe(sessionKey)
+    expect(loadBotGroups()).toEqual([handed])
   })
 })

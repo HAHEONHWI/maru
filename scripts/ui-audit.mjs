@@ -140,12 +140,102 @@ export const STATES = [
     enter: ["subscriptions-settings"],
   },
   { id: "queue-edit", scenario: "default", enter: ["queue-edit", 2] },
+  {
+    id: "routine-card",
+    scenario: "server",
+    enter: ["routine-card", "collapsed"],
+    reveal: ".briefing-card:not([data-state='error'])",
+  },
+  {
+    id: "routine-card-open",
+    scenario: "server",
+    enter: ["routine-card", "open"],
+    reveal: ".briefing-card:not([data-state='error']) .work",
+  },
+  {
+    id: "routine-card-error",
+    scenario: "server",
+    enter: ["routine-card", "error"],
+    reveal: ".briefing-card[data-state='error']",
+  },
+  {
+    id: "routine-dialog-weekly",
+    scenario: "server",
+    enter: ["routine-dialog", "weekly"],
+  },
+  {
+    id: "routine-dialog-interval",
+    scenario: "server",
+    enter: ["routine-dialog", "interval"],
+  },
+  {
+    id: "routine-dialog-once",
+    scenario: "server",
+    enter: ["routine-dialog", "once"],
+  },
+  { id: "settings-connectors", scenario: "server", enter: ["connectors", "list"] },
+  {
+    id: "connectors-details",
+    scenario: "server",
+    enter: ["connectors", "details"],
+    reveal: ".connector-details",
+  },
+  {
+    id: "connectors-signin",
+    scenario: "server",
+    enter: ["connectors", "signin"],
+    reveal: ".connector-signin",
+  },
+  {
+    id: "connectors-custom",
+    scenario: "server",
+    enter: ["connectors", "custom"],
+    reveal: ".connectors-settings > section:last-of-type",
+  },
+  { id: "connectors-remove", scenario: "server", enter: ["connectors", "remove"] },
+  {
+    id: "connect-card-install",
+    scenario: "server",
+    enter: ["connect-card", "list"],
+    reveal: ".connect-card[data-reason='install']",
+  },
+  {
+    id: "connect-card-signin",
+    scenario: "server",
+    enter: ["connect-card", "list"],
+    reveal: ".connect-card[data-reason='sign-in']",
+  },
+  {
+    id: "connect-card-permission",
+    scenario: "server",
+    enter: ["connect-card", "list"],
+    reveal: ".connect-card[data-reason='permission']",
+  },
+  {
+    id: "connect-card-connected",
+    scenario: "server",
+    enter: ["connect-card", "list"],
+    reveal: ".connect-card[data-state='connected']",
+  },
+  {
+    id: "connect-card-key",
+    scenario: "server",
+    enter: ["connect-card", "key"],
+    reveal: ".connect-card:has(.connect-card-form)",
+  },
+  ...["mapped", "table", "sent", "discarded", "expired"].map((name) => ({
+    id: `draft-card-${name}`,
+    scenario: "server",
+    enter: ["draft-card"],
+    reveal: `.draft-card[data-message-id='draft:fake-draft-${name}']`,
+  })),
 ];
 
 const SCENARIOS = {
   default: { messages: 0 },
   long: { messages: 300 },
   group: { messages: 0, query: { fakeGroup: "1" } },
+  server: { messages: 0, query: { fakeServer: "1" } },
 };
 
 /** @param {string[]} argv */
@@ -639,6 +729,166 @@ export async function enterState(action, arg, mac) {
       document.activeElement.blur();
     return true;
   }
+  if (action === "routine-card" || action === "routine-dialog") {
+    const bot = await wait(
+      () =>
+        [...document.querySelectorAll(".sidebar button")].find((button) =>
+          (button.getAttribute("aria-label") || "").startsWith("Operations"),
+        ),
+      "Operations server bot",
+    );
+    bot.click();
+    await wait(
+      () => document.querySelectorAll(".thread-scroll .briefing-card").length === 2,
+      "two routine cards",
+    );
+    if (action === "routine-dialog") {
+      const routine = {
+        weekly: ["Morning digest", ".schedule-day-chips"],
+        interval: ["Check the deploy queue", ".schedule-interval"],
+        once: ["Release notes reminder", ".schedule-once-input"],
+      }[arg];
+      if (!routine) throw new Error(`unknown routine kind ${arg}`);
+      const [name, fields] = routine;
+      if (document.querySelector(".assistant[data-rail='closed']"))
+        document.querySelector(".titlebar button[aria-label='Show activity']")?.click();
+      const edit = await wait(
+        () =>
+          document.querySelector(`.right-rail button[aria-label='Edit ${name}']`),
+        `Edit ${name} in the rail`,
+      );
+      edit.click();
+      await wait(
+        () => document.querySelector(`.routine-dialog ${fields}`),
+        `${arg} routine dialog`,
+      );
+      if (document.activeElement instanceof HTMLElement)
+        document.activeElement.blur();
+      return true;
+    }
+    if (document.querySelector(".assistant[data-rail='open']")) {
+      document.querySelector(".titlebar button[aria-label='Hide activity']").click();
+      await wait(
+        () => document.querySelector(".assistant[data-rail='closed']"),
+        "activity rail hidden",
+      );
+    }
+    const card = document.querySelector(
+      arg === "error"
+        ? ".briefing-card[data-state='error']"
+        : ".briefing-card:not([data-state='error'])",
+    );
+    if (arg === "collapsed") {
+      card.querySelector(".briefing-card-toggle").click();
+      await wait(
+        () =>
+          card.querySelector(".briefing-card-toggle[aria-label='Expand Morning digest']"),
+        "collapsed routine card",
+      );
+    }
+    if (arg === "open") {
+      card.querySelector(".work-toggle").click();
+      await wait(
+        () => card.querySelectorAll(".step-list .step").length === 3,
+        "routine card steps",
+      );
+    }
+    return true;
+  }
+  if (action === "connect-card") {
+    const bot = await wait(
+      () =>
+        [...document.querySelectorAll(".sidebar button")].find((button) =>
+          (button.getAttribute("aria-label") || "").startsWith("Operations"),
+        ),
+      "Operations server bot",
+    );
+    bot.click();
+    await wait(
+      () => document.querySelectorAll(".thread-scroll .connect-card").length === 5,
+      "five connect cards",
+    );
+    if (document.querySelector(".assistant[data-rail='open']")) {
+      document.querySelector(".titlebar button[aria-label='Hide activity']").click();
+      await wait(
+        () => document.querySelector(".assistant[data-rail='closed']"),
+        "activity rail hidden",
+      );
+    }
+    if (arg === "key") {
+      const card = document.querySelector(
+        ".connect-card[aria-label='Sign in to Design (studio)']",
+      );
+      card.querySelector("button[data-variant='primary']").click();
+      await wait(() => card.querySelector(".connect-card-form input[type='password']"), "key form");
+    }
+    if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+    return true;
+  }
+  if (action === "draft-card") {
+    const bot = await wait(
+      () =>
+        [...document.querySelectorAll(".sidebar button")].find((button) =>
+          (button.getAttribute("aria-label") || "").startsWith("Operations"),
+        ),
+      "Operations server bot",
+    );
+    bot.click();
+    await wait(
+      () => document.querySelectorAll(".thread-scroll .draft-card").length === 5,
+      "five draft cards",
+    );
+    if (document.querySelector(".assistant[data-rail='open']")) {
+      document.querySelector(".titlebar button[aria-label='Hide activity']").click();
+      await wait(
+        () => document.querySelector(".assistant[data-rail='closed']"),
+        "activity rail hidden",
+      );
+    }
+    if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+    return true;
+  }
+  if (action === "connectors") {
+    chord(",", "Comma");
+    const tab = await wait(
+      () =>
+        [...document.querySelectorAll(".modal [role='tab']")].find(
+          (item) => item.textContent.trim() === "Connectors",
+        ),
+      "settings tab Connectors",
+    );
+    tab.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, button: 0 }));
+    tab.dispatchEvent(new MouseEvent("mousedown", { bubbles: true }));
+    tab.click();
+    await wait(() => document.querySelector(".connector-card"), "connector cards");
+    const press = async (selector, label) => {
+      const button = await wait(() => document.querySelector(selector), label);
+      button.click();
+      return button;
+    };
+    if (arg === "details") {
+      await press("button[aria-label='Show details for notes/work']", "notes/work details");
+      await wait(() => document.querySelector(".connector-details"), "details open");
+    }
+    if (arg === "signin") {
+      await press("button[aria-label='Add Files account']", "Add Files account");
+      const own = await wait(
+        () => document.querySelector(".connector-signin button[role='switch']"),
+        "own app switch",
+      );
+      own.click();
+      await wait(
+        () => document.querySelectorAll(".connector-signin .settings-row").length === 4,
+        "client fields",
+      );
+    }
+    if (arg === "remove") {
+      await press("button[aria-label='Remove Team wiki']", "Remove Team wiki");
+      await settleDialog();
+    }
+    if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+    return true;
+  }
   if (action === "settings") {
     chord(",", "Comma");
     return wait(
@@ -991,6 +1241,18 @@ async function runScenario(name, states, sizes, themes, options, mac) {
         for (const size of sizes) {
           await setSize(cdp, size);
           await cdp.evaluate(settle);
+          if (state.reveal) {
+            await cdp.evaluate((selector) => {
+              const el = document.querySelector(selector);
+              const scroller = el?.closest(".thread-scroll");
+              scroller?.dispatchEvent(
+                new WheelEvent("wheel", { deltaY: -120, bubbles: true }),
+              );
+              el?.scrollIntoView({ block: "start" });
+              scroller?.dispatchEvent(new Event("scroll", { bubbles: true }));
+            }, state.reveal);
+            await cdp.evaluate(settle);
+          }
           if (state.hover) {
             const point = await cdp.evaluate((selector) => {
               const el = document.querySelector(selector);

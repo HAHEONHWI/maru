@@ -1,4 +1,3 @@
-import { request as httpRequest } from "node:http";
 import {
   boolean,
   integer,
@@ -12,7 +11,7 @@ import {
   type Params,
   type Result,
 } from "@chaeyn/maru-protocol";
-import { APPROVAL_WAIT_MS, TURN_TOKEN_ENV, TURN_TOKEN_HEADER } from "../approvals/token.js";
+import { APPROVAL_WAIT_MS, TURN_TOKEN_ENV, TURN_TOKEN_HEADER } from "../approvals/constants.js";
 import { JOIN_STATES, type DaemonStatus } from "../daemon/status.js";
 import { DaemonError } from "../daemon/errors.js";
 
@@ -53,6 +52,7 @@ export function requestDaemon(
   timeoutMs: number = REQUEST_TIMEOUT_MS,
   headers?: Readonly<Record<string, string>>,
 ): Promise<DaemonResponse> {
+  const { request: httpRequest } = process.getBuiltinModule("node:http");
   return new Promise((resolve, reject) => {
     const method = body === undefined ? "GET" : "POST";
     const req = httpRequest({ socketPath, path: pathname, method, headers }, (res) => {

@@ -4,16 +4,7 @@ import { readBot } from "../bots/bots.js";
 import { MethodError } from "../protocol/errors.js";
 import type { Caller } from "../protocol/dispatch.js";
 
-export const TURN_TOKEN_ENV = "MARU_TURN_TOKEN";
-
-/** Node lowercases header names. */
-export const TURN_TOKEN_HEADER = "x-maru-turn-token";
-
-export const APPROVAL_TTL_MS = 10 * 60 * 1000;
-
-const APPROVAL_CLIENT_GRACE_MS = 15_000;
-
-export const APPROVAL_WAIT_MS = APPROVAL_TTL_MS + APPROVAL_CLIENT_GRACE_MS;
+export { APPROVAL_TTL_MS, APPROVAL_WAIT_MS, TURN_TOKEN_ENV, TURN_TOKEN_HEADER } from "./constants.js";
 
 export interface TurnGrant {
   readonly token: string;

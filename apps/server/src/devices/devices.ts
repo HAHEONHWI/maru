@@ -28,6 +28,17 @@ export function listDevices(db: DatabaseSync): Device[] {
     .map((row) => toDevice(row));
 }
 
+export function readFreeMemory(db: DatabaseSync): Map<string, number> {
+  const rows = db
+    .prepare("SELECT id, json_extract(capacity, '$.freeMemory') AS free FROM devices WHERE capacity IS NOT NULL")
+    .all();
+  const known = new Map<string, number>();
+  for (const row of rows) {
+    if (typeof row.free === "number") known.set(text(row, "id"), row.free);
+  }
+  return known;
+}
+
 export function registerPrimary(db: DatabaseSync, now: string): void {
   if (readPrimary(db) !== null) return;
   const id = randomUUID();
@@ -156,7 +167,7 @@ function audit(db: DatabaseSync, time: string, actor: string, action: string, ta
   db.prepare("INSERT INTO audit (time, actor, action, target) VALUES (?, ?, ?, ?)").run(time, actor, action, target);
 }
 
-function readPrimary(db: DatabaseSync): string | null {
+export function readPrimary(db: DatabaseSync): string | null {
   const row = db.prepare("SELECT id FROM devices WHERE kind = 'primary' AND revoked_at IS NULL").get();
   return row === undefined ? null : text(row, "id");
 }

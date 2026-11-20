@@ -3,6 +3,8 @@ import type {
   AssistantApi,
   AssistantIndex,
   AssistantPush,
+  ConnectCard,
+  DraftCard,
   Message,
   Routine,
   Run,
@@ -19,6 +21,7 @@ import {
   DEFAULT_ROUTINE_TZ,
   describeEvery,
   describeOnce,
+  humanSchedule,
 } from '../../shared/routine-schedule'
 import {
   NO_OVERRIDES,
@@ -906,6 +909,260 @@ let routines: Routine[] = [
   },
 ]
 
+const SERVER_BOT: Agent = {
+  id: 'ops',
+  name: 'Operations',
+  emoji: '🛠️',
+  title: 'Runs on Maru Server',
+  isDefault: false,
+  status: 'idle',
+  unread: 0,
+  activity: null,
+  backend: 'maru-server',
+}
+
+const SERVER_BOT_KEY = 'agent:ops:main'
+
+function serverRoutines(): Routine[] {
+  const base = {
+    agentId: SERVER_BOT.id,
+    enabled: true,
+    cronExpr: null,
+    tz: null,
+    lastStatus: null,
+    sessionKey: SERVER_BOT_KEY,
+    backend: 'maru-server' as const,
+  }
+  const times = [
+    { hour: 8, minute: 0 },
+    { hour: 13, minute: 30 },
+  ]
+  const once = at(-2, 10, 0)
+  return [
+    {
+      ...base,
+      id: 'srv-digest',
+      name: 'Morning digest',
+      schedule: humanSchedule([1, 2, 3, 4, 5], times, 'Asia/Seoul'),
+      scheduleKind: 'cron',
+      tz: 'Asia/Seoul',
+      weekly: { days: [1, 2, 3, 4, 5], times },
+      prompt: 'Summarize overnight alerts and the open incidents.',
+      nextRunAt: at(-1, 8, 0),
+      lastStatus: 'ok',
+    },
+    {
+      ...base,
+      id: 'srv-deploys',
+      name: 'Check the deploy queue',
+      schedule: describeEvery(3 * HOUR),
+      scheduleKind: 'every',
+      everyMs: 3 * HOUR,
+      prompt: 'List deploys stuck for more than 30 minutes.',
+      nextRunAt: Date.now() + 2 * HOUR,
+      lastStatus: 'error',
+    },
+    {
+      ...base,
+      id: 'srv-release',
+      name: 'Release notes reminder',
+      schedule: describeOnce(once),
+      scheduleKind: 'at',
+      atMs: once,
+      prompt: 'Remind me to send the release notes to the team.',
+      nextRunAt: once,
+    },
+  ]
+}
+
+function connectCard(
+  text: string,
+  timestamp: number,
+  connect: Partial<ConnectCard> & Pick<ConnectCard, 'reason'>,
+): Message {
+  return msg('system', text, timestamp, {
+    connect: { plugin: null, connector: null, label: null, connected: false, ...connect },
+  })
+}
+
+function seedConnectCards(): Message[] {
+  return [
+    msg('user', 'Find the release checklist and mail it to the school list.', at(2, 9, 10)),
+    connectCard('Connect Code hosting', at(2, 9, 11), { reason: 'install', plugin: 'code' }),
+    connectCard('Sign in to Notes (personal)', at(2, 9, 12), {
+      reason: 'sign-in',
+      plugin: 'notes',
+      connector: 'notes',
+      label: 'personal',
+    }),
+    connectCard('Allow Mail (school)', at(2, 9, 13), {
+      reason: 'permission',
+      plugin: 'workspace',
+      connector: 'mail',
+      label: 'school',
+    }),
+    connectCard('Sign in to Design (studio)', at(2, 9, 14), {
+      reason: 'sign-in',
+      plugin: 'design',
+      connector: 'design',
+      label: 'studio',
+    }),
+    connectCard('Connected', at(2, 9, 15), {
+      reason: 'sign-in',
+      plugin: 'notes',
+      connector: 'notes',
+      label: 'work',
+      connected: true,
+    }),
+  ]
+}
+
+function seedServerThread(): Message[] {
+  const digestAt = at(0, 8, 0)
+  const deploysAt = at(0, 11, 0)
+  return [
+    ...seedConnectCards(),
+    msg(
+      'user',
+      'Check the deploy queue every three hours and tell me what is stuck.',
+      at(1, 17, 40),
+    ),
+    msg('assistant', 'Done. **Check the deploy queue** runs every 3 hours.', at(1, 17, 41)),
+    msg(
+      'assistant',
+      '**Overnight**\n\n- Two disk alerts on the build runners, both cleared by 03:10.\n- One open incident: search latency, owner on call.\n\nNothing needs you before the 10:00 sync.',
+      digestAt + 40 * SECOND,
+      {
+        card: {
+          routine: 'srv-digest',
+          name: 'Morning digest',
+          error: false,
+          steps: [
+            step('srv-digest-1', 'web_fetch', 'Read the alert feed', digestAt, '14 alerts, 2 open'),
+            step(
+              'srv-digest-2',
+              'memory_search',
+              'Search incident notes',
+              digestAt + 10 * SECOND,
+              '1 open incident',
+              '{"query":"open incidents"}',
+            ),
+            step(
+              'srv-digest-3',
+              'read',
+              'Read on-call schedule',
+              digestAt + 20 * SECOND,
+              'oncall.md',
+            ),
+          ],
+        },
+      },
+    ),
+    msg(
+      'assistant',
+      'The deploy service did not answer within 30 seconds.',
+      deploysAt + 35 * SECOND,
+      {
+        card: {
+          routine: 'srv-deploys',
+          name: 'Check the deploy queue',
+          error: true,
+          steps: [
+            {
+              ...step('srv-deploys-1', 'web_fetch', 'Read the deploy queue', deploysAt, null),
+              status: 'error',
+              endedAt: deploysAt + 30 * SECOND,
+              output: 'timed out after 30 s',
+            },
+          ],
+        },
+      },
+    ),
+    ...seedDraftCards(deploysAt + 60 * SECOND),
+  ]
+}
+
+function draftCard(
+  approval: string,
+  timestamp: number,
+  draft: Omit<DraftCard, 'approval'>,
+): Message {
+  return msg('system', '', timestamp, { id: `draft:${approval}`, draft: { approval, ...draft } })
+}
+
+function seedDraftCards(start: number): Message[] {
+  const later = Date.now() + 8 * 60_000
+  const earlier = start - 60_000
+  return [
+    msg('user', 'Mail the release checklist to the school list.', start),
+    draftCard('fake-draft-mapped', start + SECOND, {
+      state: 'pending',
+      address: 'mail/school',
+      tool: 'send_message',
+      review: 'Matches your request to mail the checklist.',
+      expiresAt: later,
+      preview: {
+        form: 'mapped',
+        to: 'staff@example.com',
+        subject: 'Release checklist for Friday',
+        body: 'Hi all,\n\nThe release checklist for Friday is attached. Please tick your items by Thursday noon.\n\nThanks',
+        attachments: ['release-checklist.pdf', 'rollback-plan.md'],
+      },
+    }),
+    draftCard('fake-draft-table', start + 2 * SECOND, {
+      state: 'pending',
+      address: 'chat/work',
+      tool: 'post_reply',
+      review: null,
+      expiresAt: later,
+      preview: {
+        form: 'table',
+        rows: [
+          { name: 'channel', value: 'release' },
+          { name: 'text', value: 'The checklist went out to the school list.' },
+          { name: 'thread', value: '1712.0042' },
+        ],
+      },
+    }),
+    draftCard('fake-draft-sent', start + 3 * SECOND, {
+      state: 'allowed',
+      address: 'mail/default',
+      tool: 'send_message',
+      review: null,
+      expiresAt: later,
+      preview: {
+        form: 'mapped',
+        to: 'team@example.com',
+        subject: 'Standup notes',
+        body: 'Notes from today are in the shared folder.',
+        attachments: [],
+      },
+    }),
+    draftCard('fake-draft-discarded', start + 4 * SECOND, {
+      state: 'denied',
+      address: 'chat/work',
+      tool: 'post_message',
+      review: null,
+      expiresAt: later,
+      preview: { form: 'table', rows: [{ name: 'text', value: 'Deploy is stuck again.' }] },
+    }),
+    draftCard('fake-draft-expired', start + 5 * SECOND, {
+      state: 'pending',
+      address: 'mail/school',
+      tool: 'send_message',
+      review: null,
+      expiresAt: earlier,
+      preview: {
+        form: 'mapped',
+        to: 'parents@example.com',
+        subject: null,
+        body: 'The trip is moved to next week.',
+        attachments: [],
+      },
+    }),
+  ]
+}
+
 const LONG_THREAD_KEY = 'agent:chief:main'
 
 const LEVELS = ['low', 'medium', 'high', 'xhigh', 'max'].map((id) => ({ id, label: id }))
@@ -971,11 +1228,13 @@ export type FakeAssistantOptions = {
   longThread?: number
   /** Seeds group threads (including one whose reply is still arriving under a running turn). */
   groupThread?: boolean
+  serverBot?: boolean
 }
 
 export function createFakeAssistant(options: FakeAssistantOptions = {}): AssistantApi {
   const longThread = Math.max(0, Math.floor(options.longThread ?? 0))
   const groupThread = options.groupThread === true
+  const serverBot = options.serverBot === true
   const reply = longThread > 0 ? LONG_REPLY : REPLY
   const listeners = new Set<(push: AssistantPush) => void>()
   const sessions = [
@@ -987,6 +1246,20 @@ export function createFakeAssistant(options: FakeAssistantOptions = {}): Assista
     ...seedTranscripts(),
     [PRICES_KEY]: demo.transcript,
     ...Object.fromEntries(demo.children.map((child) => [child.key, child.history])),
+  }
+  if (serverBot) {
+    if (!agents.some((agent) => agent.id === SERVER_BOT.id)) agents.push(SERVER_BOT)
+    routines = [
+      ...routines.filter((routine) => routine.backend !== 'maru-server'),
+      ...serverRoutines(),
+    ]
+    transcripts[SERVER_BOT_KEY] = seedServerThread()
+    sessions.unshift(
+      toSession(
+        [SERVER_BOT_KEY, 'Operations', 'The deploy service did not answer.', at(0, 11, 1)],
+        false,
+      ),
+    )
   }
   if (longThread > 0) {
     transcripts[LONG_THREAD_KEY] = [
@@ -1282,6 +1555,7 @@ export function createFakeAssistant(options: FakeAssistantOptions = {}): Assista
     agents,
     sessions: [...sessions],
     routines,
+    ...(serverBot ? { server: { kind: 'connected' as const } } : {}),
   })
   const setRun = (run: Run) => {
     runs = [...runs.filter((existing) => existing.runId !== run.runId), run]

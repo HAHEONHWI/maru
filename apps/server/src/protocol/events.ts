@@ -5,6 +5,7 @@ import { readBot, readConversation } from "../bots/bots.js";
 import { readConnection, readConnector } from "../connectors/connectors.js";
 import { readPluginRecord } from "../plugins/install.js";
 import { readProtocolMessage, readProtocolTurn } from "../conversations/messages.js";
+import { listQueue } from "../conversations/queue.js";
 import { readReaction } from "../conversations/reactions.js";
 import { newestSeq, type StoredEvent } from "../db/database.js";
 import { readApproval } from "../approvals/store.js";
@@ -12,6 +13,7 @@ import { readRoutine } from "../routines/routines.js";
 import { readRoutineRun } from "../routines/scheduler.js";
 import { readWorker, workerNotice } from "../workers/workers.js";
 import { readDevice } from "../devices/devices.js";
+import { listPins } from "../devices/pins.js";
 import { readEventRun, type RunsContext } from "../runs/runs.js";
 import { readPresented } from "../models/store.js";
 import { readSettings } from "../settings/settings.js";
@@ -138,6 +140,8 @@ export function renderEvent(db: DatabaseSync, event: StoredEvent, runs: RunsCont
     }
     case "settings":
       return { event: "settings", seq: event.seq, data: readSettings(db) };
+    case "pin":
+      return { event: "pin", seq: event.seq, data: { pins: listPins(db) } };
     case "prefs": {
       const prefs = parsePrefsRef(ref);
       if (prefs === null) return null;
@@ -146,6 +150,10 @@ export function renderEvent(db: DatabaseSync, event: StoredEvent, runs: RunsCont
         return { event: "prefs", seq: event.seq, data: { change: "groups", groups: readGroups(db) } };
       }
       return { event: "prefs", seq: event.seq, data: { change: "appearance", ...readAppearance(db, prefs.bot) } };
+    }
+    case "queue": {
+      if (readConversation(db, ref) === null) return null;
+      return { event: "conversation.queue", seq: event.seq, data: { conversation: ref, items: listQueue(db, ref) } };
     }
     case "routine": {
       const routine = readRoutine(db, ref);

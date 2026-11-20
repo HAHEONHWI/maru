@@ -15,6 +15,7 @@ import {
   updateStep,
   type StepData,
 } from "../conversations/messages.js";
+import { applyOnce, clearTurnRead, listQueue, noteTurnRead, QUEUE_ORDER, requireQueued } from "../conversations/queue.js";
 import { userReactionLines } from "../conversations/reactions.js";
 import { namedMembers, teamRoster } from "../conversations/teams.js";
 import { flushRoutineConnectCards, writeConnectCard, type ConnectIntent } from "../connectors/card.js";
@@ -274,6 +275,7 @@ function storeUserSend(
   });
   appendEvent(host.db, { type: "message", ref: messageId, createdAt: nowIso(host) });
   appendEvent(host.db, { type: "turn", ref: turnId, createdAt: nowIso(host) });
+  if (queued) appendEvent(host.db, { type: "queue", ref: conversationId, createdAt: nowIso(host) });
   return { messageId, turnId, launches: queued ? [] : [turnId], interrupted };
 }
 
@@ -373,12 +375,14 @@ export function stopConversation(host: LoopHost, params: Params<"conversation.st
   const rows = host.db
     .prepare("SELECT id, queued FROM turns WHERE conversation_id = ? AND status = 'running'")
     .all(params.conversation);
+  const waiting = listQueue(host.db, params.conversation).length;
   const active: string[] = [];
   for (const row of rows) {
     const id = text(row, "id");
     if (int(row, "queued") === 1) endTurn(host, id, { state: "stopped" }, false);
     else active.push(id);
   }
+  if (waiting > 0) appendEvent(host.db, { type: "queue", ref: params.conversation, createdAt: nowIso(host) });
   for (const id of active) controllerFor(host.db, id)?.abort();
   host.hub.flush();
   return {};
@@ -428,12 +432,15 @@ export function editConversation(host: LoopHost, params: Params<"conversation.ed
   const created = withTransaction(host.db, () => {
     requireConversation(host.db, params.conversation);
     const now = nowIso(host);
+    const waiting = listQueue(host.db, params.conversation).length;
     editMessage(host.db, {
       conversationId: params.conversation,
       messageId: params.message,
       text: params.text,
+      ...(params.attachments === undefined ? {} : { attachments: params.attachments }),
       now,
     });
+    if (waiting > 0) appendEvent(host.db, { type: "queue", ref: params.conversation, createdAt: now });
     const turnId = randomUUID();
     const queued = hasActiveWorkTurn(host.db, params.conversation);
     insertTurn(host, turnId, params.conversation, "user", queued, null, null);
@@ -447,14 +454,42 @@ export function editConversation(host: LoopHost, params: Params<"conversation.ed
 }
 
 /**
+ * Start a waiting user turn at once, as a send with `interrupt` would: the
+ * running work turn ends `interrupted` and the other waiting turns stay queued.
+ */
+export function sendQueuedNow(
+  host: LoopHost,
+  params: Params<"conversation.queue.sendNow">,
+): Result<"conversation.queue.sendNow"> {
+  return applyOnce(host.db, `sendNow:${params.key}`, () => {
+    const interrupted = withTransaction(host.db, () => {
+      requireQueued(host.db, params.conversation, params.turn);
+      const ended = interruptActive(host, params.conversation);
+      host.db.prepare("UPDATE turns SET queued = 0 WHERE id = ?").run(params.turn);
+      appendEvent(host.db, { type: "turn", ref: params.turn, createdAt: nowIso(host) });
+      appendEvent(host.db, { type: "queue", ref: params.conversation, createdAt: nowIso(host) });
+      return ended;
+    });
+    for (const id of interrupted) controllerFor(host.db, id)?.abort();
+    host.hub.flush();
+    launch(host, params.turn);
+    return { turn: params.turn };
+  });
+}
+
+/**
  * A turn left `running` when the process stopped. Called once at startup,
  * before the daemon accepts clients. Writes the interrupted row, including Retry.
  */
 export function interruptRunningTurns(db: DatabaseSync, now: string): number {
   return withTransaction(db, () => {
     denyAllPending(db, now);
+    const waiting = db
+      .prepare("SELECT DISTINCT conversation_id FROM turns WHERE status = 'running' AND queued = 1 AND trigger = 'user'")
+      .all();
     const rows = db.prepare("SELECT id FROM turns WHERE status = 'running'").all();
     for (const row of rows) endTurnRow(db, text(row, "id"), { state: "interrupted" }, now);
+    for (const row of waiting) appendEvent(db, { type: "queue", ref: text(row, "conversation_id"), createdAt: now });
     return rows.length;
   });
 }
@@ -624,6 +659,8 @@ async function collect(
   const replayPrompt =
     active.trigger === "routine" || (active.trigger === "retry" && active.prompt !== null && active.prompt.length > 0);
   const contextRows = replayPrompt ? rows.filter((row) => row.message.turn === active.id) : rows;
+  const newest = rows.at(-1);
+  if (!replayPrompt && newest !== undefined) noteTurnRead(host.db, active.conversationId, newest.message.seq);
   const request: ModelRequest = {
     model: chain?.model ?? "",
     messages: await attachMedia({
@@ -922,7 +959,7 @@ function endTurnRow(
 ): { readonly conversationId: string; readonly trigger: TurnTrigger } | null {
   const row = db
     .prepare(
-      "SELECT conversation_id, trigger, status, attempts, routine_id, partial_message_id, partial_text FROM turns WHERE id = ?",
+      "SELECT conversation_id, trigger, status, queued, attempts, routine_id, partial_message_id, partial_text FROM turns WHERE id = ?",
     )
     .get(turnId);
   if (row === undefined || text(row, "status") !== "running") return null;
@@ -941,6 +978,7 @@ function endTurnRow(
   ).run(options.state, now, JSON.stringify(attempts), error, turnId);
   writeEndRow(db, conversationId, turnId, trigger, routineId, options, kept, now);
   appendEvent(db, { type: "turn", ref: turnId, createdAt: now });
+  if (int(row, "queued") === 0 && trigger !== "routine") clearTurnRead(db, conversationId);
   return { conversationId, trigger };
 }
 
@@ -1110,9 +1148,9 @@ function claimNext(host: LoopHost, conversationId: string): void {
     if (hasActiveWorkTurn(host.db, conversationId)) return null;
     const row = host.db
       .prepare(
-        `SELECT id FROM turns
+        `SELECT id, trigger FROM turns
          WHERE conversation_id = ? AND status = 'running' AND queued = 1
-         ORDER BY rowid ASC LIMIT 1`,
+         ORDER BY ${QUEUE_ORDER} LIMIT 1`,
       )
       .get(conversationId);
     if (row === undefined) return null;
@@ -1122,6 +1160,9 @@ function claimNext(host: LoopHost, conversationId: string): void {
       .run(id);
     if (Number(updated.changes) === 0) return null;
     appendEvent(host.db, { type: "turn", ref: id, createdAt: nowIso(host) });
+    if (text(row, "trigger") === "user") {
+      appendEvent(host.db, { type: "queue", ref: conversationId, createdAt: nowIso(host) });
+    }
     return id;
   });
   if (next === null) return;
