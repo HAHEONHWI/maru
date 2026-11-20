@@ -9,6 +9,9 @@ import {
   PROTOCOL_VERSION,
   type Account,
   type Bot,
+  type BotAppearance,
+  type BotGroup,
+  type ClientPrefs,
   type Conversation,
   type Device,
   type ErrorCode,
@@ -107,6 +110,10 @@ export class FakeMaruServer {
   readonly #messages = new Map<string, Message[]>()
   readonly #turns = new Map<string, Turn>()
   readonly #deleteKeys = new Map<string, string>()
+  readonly #prefsKeys = new Set<string>()
+  #pins: string[] = []
+  #groups: BotGroup[] = []
+  readonly #appearance = new Map<string, BotAppearance>()
   #clock = 0
 
   private constructor(http: Server, port: number) {
@@ -221,6 +228,41 @@ export class FakeMaruServer {
     }
     this.#devices.set(id, device)
     this.#store({ event: 'device', seq: 0, data: device })
+  }
+
+  prefs(): ClientPrefs {
+    return {
+      pins: [...this.#pins],
+      groups: [...this.#groups],
+      appearance: [...this.#appearance.values()].sort((a, b) => a.bot.localeCompare(b.bot)),
+    }
+  }
+
+  setPins(pins: readonly string[]): void {
+    if (JSON.stringify(pins) === JSON.stringify(this.#pins)) return
+    this.#pins = [...pins]
+    this.#store({ event: 'prefs', seq: 0, data: { change: 'pins', pins: this.#pins } })
+  }
+
+  setGroups(groups: readonly BotGroup[]): void {
+    if (JSON.stringify(groups) === JSON.stringify(this.#groups)) return
+    this.#groups = [...groups]
+    this.#store({ event: 'prefs', seq: 0, data: { change: 'groups', groups: this.#groups } })
+  }
+
+  setAppearance(appearance: BotAppearance): void {
+    const { bot, ...fields } = appearance
+    const next: BotAppearance = {
+      bot,
+      ...(fields.avatarId === undefined ? {} : { avatarId: fields.avatarId }),
+      ...(fields.colorSlot === undefined ? {} : { colorSlot: fields.colorSlot }),
+      ...(fields.displayName === undefined ? {} : { displayName: fields.displayName.trim() }),
+    }
+    const before = this.#appearance.get(bot) ?? { bot }
+    if (JSON.stringify(before) === JSON.stringify(next)) return
+    if (Object.keys(next).length === 1) this.#appearance.delete(bot)
+    else this.#appearance.set(bot, next)
+    this.#store({ event: 'prefs', seq: 0, data: { change: 'appearance', ...next } })
   }
 
   messages(conversation: string): Message[] {
@@ -524,6 +566,40 @@ export class FakeMaruServer {
         const updated: Account = { ...existing, status: 'signed-in', error: null, skipUntil: null }
         this.setAccount(updated)
         return { ok: true, result: { outcome: 'ok' } }
+      }
+      case 'prefs.get':
+        return { ok: true, result: { ...this.prefs(), eventSeq: this.#seq } }
+      case 'prefs.pins.set': {
+        const { pins, key } = request.params
+        if (this.#prefsKeys.has(key)) return { ok: true, result: { pins: this.#pins } }
+        if (new Set(pins).size !== pins.length) return fail('invalid_params', 'pin listed twice')
+        this.#prefsKeys.add(key)
+        this.setPins(pins)
+        return { ok: true, result: { pins: this.#pins } }
+      }
+      case 'prefs.groups.set': {
+        const { groups, key } = request.params
+        if (this.#prefsKeys.has(key)) return { ok: true, result: { groups: this.#groups } }
+        if (new Set(groups.map((group) => group.id)).size !== groups.length) {
+          return fail('invalid_params', 'group listed twice')
+        }
+        if (groups.some((group) => !group.memberIds.includes(group.coordinatorId))) {
+          return fail('invalid_params', 'coordinator missing from members')
+        }
+        this.#prefsKeys.add(key)
+        this.setGroups(groups)
+        return { ok: true, result: { groups: this.#groups } }
+      }
+      case 'prefs.appearance.set': {
+        const { key, ...appearance } = request.params
+        if (!this.#prefsKeys.has(key)) {
+          this.#prefsKeys.add(key)
+          this.setAppearance(appearance)
+        }
+        return {
+          ok: true,
+          result: this.#appearance.get(appearance.bot) ?? { bot: appearance.bot },
+        }
       }
       case 'device.list':
         if (this.#devices.size === 0) return fail('not_found', 'device.list is not in the fake')

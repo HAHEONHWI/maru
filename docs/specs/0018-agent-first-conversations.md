@@ -128,7 +128,7 @@ Events are readable, actionable where useful (open routine, open other bot, open
 | Piece | Decision |
 | --- | --- |
 | Team session | Dedicated Gateway session `agent:<coordinator>:group-<slug>`, owned by the default bot (coordinator). Created with `sessions.create` + `label` / `displayName` = team name. |
-| Maru metadata | Members and name also stored in renderer `localStorage` key `maru.bot-groups`. Other OpenClaw clients can open the session and read the label/transcript; **member lists stay Maru-local** unless/until the Gateway exposes structured group membership. |
+| Maru metadata | Members and name also stored in renderer `localStorage` key `maru.bot-groups`, or in the paired Maru Server's client prefs (`prefs.groups.set`, spec 0027) when one is paired. Other OpenClaw clients can open the session and read the label/transcript; **member lists stay Maru-local** unless/until the Gateway exposes structured group membership. |
 | Create UI | Sidebar → Teams → New team: name + checkboxes (2–6 bots). Coordinator is always included and locked. |
 | User post (unaddressed) | Composer shows the user's text; `chat.send` prepends a `[Maru group: …]` preamble listing member ids, display names, titles, and `[coordinator]` / `[member]` so the coordinator can `sessions_send`. |
 | User post (addressed) | A post that names members goes to each named bot's own `agent:<id>:main` with `chat.send`, one bot at a time in mention order, and not to the coordinator. Routing runs in the main process (`service.send`, `shared/groupRouting.ts`); the renderer passes the team's members and display names with the post. |

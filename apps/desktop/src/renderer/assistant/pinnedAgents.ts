@@ -6,6 +6,7 @@ type Listener = () => void
 
 const listeners = new Set<Listener>()
 let cached: string[] | null = null
+let serverWrite: ((ids: string[]) => void) | null = null
 
 function read(): string[] {
   try {
@@ -28,8 +29,30 @@ export function loadPinnedAgents(): string[] {
   return cached
 }
 
+export function localPinnedAgents(): string[] {
+  return read()
+}
+
+export function followServerPins(ids: readonly string[], write: (ids: string[]) => void): void {
+  serverWrite = write
+  cached = [...ids]
+  emit()
+}
+
+export function followLocalPins(): void {
+  if (serverWrite === null) return
+  serverWrite = null
+  cached = read()
+  emit()
+}
+
 export function savePinnedAgents(ids: readonly string[]): void {
   cached = [...ids]
+  if (serverWrite) {
+    serverWrite(cached)
+    emit()
+    return
+  }
   try {
     window.localStorage.setItem(PINNED_AGENTS_KEY, JSON.stringify(cached))
   } catch {
@@ -66,4 +89,5 @@ export function subscribePinnedAgents(listener: Listener): () => void {
 /** Test helper. */
 export function resetPinnedAgentsCache(): void {
   cached = null
+  serverWrite = null
 }
