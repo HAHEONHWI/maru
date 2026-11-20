@@ -6,6 +6,7 @@ import type {
   IpcMainInvokeEvent,
   WebContents,
 } from 'electron'
+import { hostname } from 'node:os'
 import { broadcastToWindows } from '../broadcast'
 import {
   INPUT_MAX_BYTES,
@@ -59,7 +60,14 @@ import {
   type NotifySendInput,
   type NotifySendResult,
 } from './notify-complete'
+import type { RemoteShell } from '../../shared/remote-shell'
 import { createPlainTerminals } from './plain-terminals'
+import {
+  createForegroundReader,
+  createRemoteShellWatch,
+  probeTmuxPane,
+  type ReadForeground,
+} from './remote-shell'
 import type { StoredWorkspaces, WorkspacesStore } from './settings'
 import { expandHome, RunsSourceError, type RunsSource } from './source'
 import { createStopper } from './stop'
@@ -99,6 +107,9 @@ export interface RunsIpcDeps {
   readonly sendCompletion?: (input: NotifySendInput) => Promise<NotifySendResult>
   /** The main log. A terminal that cannot open or attach says why here, not only in its pane. */
   readonly log?: Pick<MainLog, 'warn' | 'info'>
+  readonly readForeground?: ReadForeground
+  readonly hostname?: string
+  readonly remoteProbeDelayMs?: number
 }
 
 const SLOW_LIST_MS = 3000
@@ -202,6 +213,23 @@ export function registerRunsIpc({
         ? deps.sendCompletion(input)
         : Promise.resolve({ ok: false, error: 'Completion notify is not wired.' }),
   })
+  const readForeground = deps.readForeground ?? createForegroundReader()
+  const localHost = deps.hostname ?? hostname()
+  const remote = createRemoteShellWatch({
+    delayMs: deps.remoteProbeDelayMs,
+    probe: async (key) => {
+      const ref = parseSessionKey(key)
+      if (!ref || ref.kind !== 'term') return null
+      const source = (await registry).sources.get(ref.location)
+      if (!source) return null
+      const shellHost = source.location.kind === 'local' ? localHost : null
+      const pid = plain.pid(key)
+      if (pid === null) return probeTmuxPane(source, ref.id, readForeground, shellHost)
+      if (source.location.kind !== 'local') return null
+      const argv = await readForeground(source, pid)
+      return argv ? { argv, path: '', title: '', shellHost } : null
+    },
+  })
   /** Last logged listing per location, so only a change is logged, not every poll. */
   const loggedListing = new Map<LocationId, string>()
   /** Terminals opened here, by key, with when. */
@@ -270,13 +298,20 @@ export function registerRunsIpc({
     .then((stored) => build(stored.settings))
 
   function sinkFor(sender: WebContents): RunSink {
+    const sendRemote = (key: SessionKey, shell: RemoteShell | null) => {
+      if (!sender.isDestroyed()) sender.send(RUNS_CHANNEL.remote, key, shell)
+    }
     return {
       id: sender.id,
       data: (key, data) => {
-        if (!sender.isDestroyed()) sender.send(RUNS_CHANNEL.data, key, data)
+        if (sender.isDestroyed()) return
+        sender.send(RUNS_CHANNEL.data, key, data)
+        if (parseSessionKey(key)?.kind === 'term') remote.poke(key, sender.id, sendRemote)
       },
       status: (key, status) => {
-        if (!sender.isDestroyed()) sender.send(RUNS_CHANNEL.status, key, status)
+        if (sender.isDestroyed()) return
+        sender.send(RUNS_CHANNEL.status, key, status)
+        if (status === 'disconnected') remote.forget(key)
       },
     }
   }
@@ -601,6 +636,7 @@ export function registerRunsIpc({
     const sinkId = event.sender.id
     if (plain.has(key)) plain.detach(sinkId, key)
     else attachments.detach(sinkId, key)
+    remote.unlisten(sinkId, key)
   })
 
   on(RUNS_CHANNEL.input, (rawKey, rawData) => {
@@ -651,6 +687,7 @@ export function registerRunsIpc({
     if (details.isMainFrame && !details.isSameDocument) {
       attachments.detachAll(contents.id)
       plain.detachAll(contents.id)
+      remote.unlisten(contents.id)
     }
   }
   contents.on('did-start-navigation', onNavigate)
@@ -664,6 +701,7 @@ export function registerRunsIpc({
     stopRemotePoll?.()
     stopRemotePoll = null
     notifier.dispose()
+    remote.dispose()
     attachments.dispose()
     plain.dispose()
     for (const channel of handled) ipcMain.removeHandler(channel)

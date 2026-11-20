@@ -1,3 +1,5 @@
+import type { RemoteShell } from './remote-shell'
+
 declare const runIdBrand: unique symbol
 
 export type RunId = string & { readonly [runIdBrand]: true }
@@ -315,6 +317,7 @@ export const RUNS_CHANNEL = {
   readClipboard: 'runs:read-clipboard',
   data: 'runs:data',
   status: 'runs:status',
+  remote: 'runs:remote',
   capabilities: 'runs:capabilities',
   openTerminal: 'runs:open-terminal',
   closeTerminal: 'runs:close-terminal',
@@ -476,5 +479,6 @@ export interface RunsApi {
   readClipboard(): Promise<string>
   onData(key: SessionKey, callback: (data: string) => void): () => void
   onStatus(key: SessionKey, callback: (status: ConnectionStatus) => void): () => void
+  onRemote(key: SessionKey, callback: (remote: RemoteShell | null) => void): () => void
   onChanged(callback: () => void): () => void
 }
