@@ -29,7 +29,7 @@ import {
   text,
   turn,
 } from "./model.js";
-import { boolean, integer, nullable, object, oneOf, tagged, type Infer, type Schema } from "./schema.js";
+import { array, boolean, integer, nullable, object, oneOf, tagged, type Infer, type Schema } from "./schema.js";
 
 /**
  * Every event phases 0 and 1 of spec 0027 use, plus connector events of spec
