@@ -9,6 +9,7 @@ import { parseExport, type ExportFile } from "./export.js";
 import { render } from "./render.js";
 
 const MARKER = ".maru-memory-import";
+const DATA_DIRNAME = ".maru";
 
 const USAGE = "usage: maru-memory-import <grok-export-dir> --out <output-dir>";
 
@@ -53,11 +54,12 @@ function within(child: string, parent: string): boolean {
   return rel === "" || (!rel.startsWith("..") && !isAbsolute(rel));
 }
 
-function guardPaths({ input, out }: Args): void {
+function guardPaths({ input, out }: Args, env: NodeJS.ProcessEnv, home: string): void {
   const o = real(out);
   const i = real(input);
-  const openclaw = real(join(homedir(), ".openclaw"));
-  if (within(o, openclaw)) throw new UsageError(`refusing to write inside ${openclaw}; choose a private folder outside OpenClaw`);
+  const override = env.MARU_HOME?.trim();
+  const dataDir = real(override !== undefined && override.length > 0 ? resolve(override) : join(home, DATA_DIRNAME));
+  if (within(o, dataDir)) throw new UsageError(`refusing to write inside ${dataDir}; review the output, then copy what you keep`);
   if (within(o, i) || within(i, o)) throw new UsageError("output and input folders must not contain each other");
 }
 
@@ -94,9 +96,11 @@ async function readExports(input: string): Promise<ExportFile[]> {
   );
 }
 
-export async function run(argv: readonly string[]): Promise<Counts> {
+export type RunOptions = { readonly env?: NodeJS.ProcessEnv; readonly home?: string };
+
+export async function run(argv: readonly string[], options: RunOptions = {}): Promise<Counts> {
   const args = parseArgs(argv);
-  guardPaths(args);
+  guardPaths(args, options.env ?? process.env, options.home ?? homedir());
   const conversion = convert(await readExports(args.input));
   await prepareOut(args.out);
   for (const [path, content] of render(conversion)) {
