@@ -12,6 +12,7 @@ import {
   MEDIA_QUERY_EXPIRES,
   MEDIA_QUERY_SIGNATURE,
   MEDIA_SIGNATURE_HEADER,
+  encodeMediaName,
   mediaSignedText,
   type MethodName,
   type ResponseFrame,
@@ -286,6 +287,60 @@ describe("media on the server", () => {
       text: "",
       attachments: [{ media: sent.media, name: "note.txt", type: "text/plain", size: bytes.length }],
     });
+  });
+
+  it("stores a percent-encoded UTF-8 name, a plain ASCII name, and a name that is not valid percent-encoding", async () => {
+    const korean = "사진.png";
+    expect(encodeMediaName(korean)).toBe("%EC%82%AC%EC%A7%84.png");
+    const fixture = await serve();
+    await callMethod(fixture.daemon.socketPath, "bot.create", { id: "name-bot", name: "Name bot" });
+    const listed = await callMethod(fixture.daemon.socketPath, "bot.list", {});
+    const conversation = listed.conversations.find((item) => item.bot === "name-bot")?.id;
+    if (conversation === undefined) throw new Error("no conversation");
+    const device = await pairedDevice(fixture);
+    const client = await connect(fixture);
+    expect((await client.hello(device.id, device.key, null)).ok).toBe(true);
+
+    const uploaded = await signedPut(
+      fixture.daemon.port,
+      device.id,
+      device.key,
+      IMAGE,
+      encodeMediaName(korean),
+      "image/png",
+    );
+    expect(uploaded.status).toBe(201);
+    const media = (await uploaded.json()) as { id: string; name: string; type: string; size: number };
+    expect(media.name).toBe(korean);
+    const attachment = { media: media.id, name: media.name, type: media.type, size: media.size };
+
+    const sent = okResult<"conversation.send">(
+      await client.call("conversation.send", {
+        conversation,
+        id: "msg-korean",
+        text: "see this",
+        attachments: [attachment],
+      }),
+    );
+    expect(sent.message).toBe("msg-korean");
+    const page = okResult<"conversation.read">(await client.call("conversation.read", { conversation }));
+    const user = page.messages.find((item) => item.kind === "user");
+    expect(user?.kind === "user" ? user.attachments : []).toEqual([{ ...attachment, name: korean }]);
+
+    const ascii = await signedPut(fixture.daemon.port, device.id, device.key, SAME, "plain.png", "image/png");
+    expect(ascii.status).toBe(201);
+    expect(await ascii.json()).toMatchObject({ name: "plain.png" });
+
+    const malformed = await signedPut(
+      fixture.daemon.port,
+      device.id,
+      device.key,
+      Buffer.from("synthetic-malformed-name-bytes"),
+      "100%.png",
+      "image/png",
+    );
+    expect(malformed.status).toBe(201);
+    expect(await malformed.json()).toMatchObject({ name: "100%.png" });
   });
 });
 
