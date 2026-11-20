@@ -62,6 +62,11 @@ import {
   type NotificationsApi,
 } from '../shared/notifications'
 import { RUNS_CHANNEL, type RunsApi, type SessionKey } from '../shared/runs'
+import {
+  SERVER_SETTINGS_CHANNELS,
+  type ServerSettingsApi,
+  type ServerSettingsSnapshot,
+} from '../shared/server-settings'
 import { SETUP_CHANNELS, type SetupApi, type SetupInstallInput } from '../shared/setup'
 import {
   SUBSCRIPTIONS_CHANNELS,
@@ -249,6 +254,16 @@ const clientPrefs: ClientPrefsApi = {
   onChange: (listener) => listen<ClientPrefsSnapshot>(CLIENT_PREFS_CHANNELS.changed, listener),
 }
 
+const serverSettings: ServerSettingsApi = {
+  snapshot: () => ipcRenderer.invoke(SERVER_SETTINGS_CHANNELS.snapshot),
+  update: (patch) => ipcRenderer.invoke(SERVER_SETTINGS_CHANNELS.update, patch),
+  updateBot: (edit) => ipcRenderer.invoke(SERVER_SETTINGS_CHANNELS.updateBot, edit),
+  readProfile: () => ipcRenderer.invoke(SERVER_SETTINGS_CHANNELS.readProfile),
+  writeProfile: (input) => ipcRenderer.invoke(SERVER_SETTINGS_CHANNELS.writeProfile, input),
+  onChange: (listener) =>
+    listen<ServerSettingsSnapshot>(SERVER_SETTINGS_CHANNELS.changed, listener),
+}
+
 const cleanup: CleanupApi = {
   settings: () => ipcRenderer.invoke(CLEANUP_CHANNEL.settings),
   saveSettings: (settings) => ipcRenderer.invoke(CLEANUP_CHANNEL.saveSettings, settings),
@@ -387,6 +402,7 @@ const bridge: MaruBridge = {
   subscriptions,
   agentAppearance,
   clientPrefs,
+  serverSettings,
   cleanup,
   setup,
   workspaceLayout,

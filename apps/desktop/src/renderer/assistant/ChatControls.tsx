@@ -135,12 +135,14 @@ export function ChoiceMenu({
 export function FullAccessDialog({
   open,
   subject,
+  host = 'the Gateway host',
   onCancel,
   onConfirm,
 }: {
   open: boolean
   /** Who gets full access, such as an agent's name or "new chats". */
   subject: string
+  host?: string
   onCancel(): void
   onConfirm(): void
 }) {
@@ -155,9 +157,9 @@ export function FullAccessDialog({
               Turn on full access for {subject}?
             </Dialog.Title>
             <Dialog.Description className="confirm-dialog-description">
-              The agent can then read and change any file and run any command on the Gateway host
-              without asking you. Pending approvals are canceled, and switching back does not undo
-              what it already did.
+              The agent can then read and change any file and run any command on {host} without
+              asking you. Pending approvals are canceled, and switching back does not undo what it
+              already did.
             </Dialog.Description>
             <div className="confirm-dialog-actions">
               <Dialog.Close asChild>
