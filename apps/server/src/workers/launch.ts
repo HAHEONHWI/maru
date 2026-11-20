@@ -22,6 +22,7 @@ import { readPrimary } from "../devices/devices.js";
 import { openSource, requireRunnable } from "../runs/runs.js";
 import { readSettings } from "../settings/settings.js";
 import { nextWorkerStatus, type RunFact } from "./status.js";
+import { followWorkerTranscript, forgetTranscript, type TranscriptRun } from "./transcript.js";
 import {
   FINISHED_WORKER_STATUSES,
   listWatchedWorkerIds,
@@ -330,10 +331,21 @@ async function watchAll(host: WorkerHost): Promise<void> {
 async function watchOne(host: WorkerHost, id: string): Promise<void> {
   try {
     const worker = await checkWorker(host, id);
-    if (worker !== null && worker.stopRequested && worker.capabilities.includes("stop")) beginStop(host, id);
+    if (worker === null) return;
+    if (worker.stopRequested && worker.capabilities.includes("stop")) beginStop(host, id);
+    await followWorkerTranscript(host, worker, () => localRun(host, worker));
+    if (!worker.capabilities.includes("terminal")) forgetTranscript(host.db, id);
   } catch {
     return;
   }
+}
+
+async function localRun(host: WorkerHost, worker: Worker): Promise<TranscriptRun | null> {
+  if (worker.device === null || requireRunnable(host.db, worker.device).kind !== "primary") return null;
+  const run = openRun(host, worker);
+  if (run === null) return null;
+  const record = await run.source.find(run.id);
+  return record === null ? null : { id: run.id, startedAt: record.summary.startedAt };
 }
 
 function beginStop(host: WorkerHost, id: string): void {
