@@ -1,5 +1,7 @@
 import {
+  useLayoutEffect,
   useRef,
+  useState,
   useSyncExternalStore,
   type DragEvent,
   type KeyboardEvent,
@@ -50,6 +52,40 @@ function QueueRow({
   onReorder(from: number, to: number): void
   onSendNow(): void
 }) {
+  const rowRef = useRef<HTMLDivElement>(null)
+  const textRef = useRef<HTMLTextAreaElement>(null)
+  const [draft, setDraft] = useState<string | null>(null)
+  const editing = draft !== null
+  const value = draft ?? item.text
+
+  useLayoutEffect(() => {
+    const element = textRef.current
+    if (!element) return
+    element.style.height = 'auto'
+    element.style.height = `${element.scrollHeight}px`
+  }, [value])
+
+  useLayoutEffect(() => {
+    const element = textRef.current
+    if (!element) return
+    if (editing) {
+      element.focus()
+      element.setSelectionRange(element.value.length, element.value.length)
+    } else if (document.activeElement === element) {
+      rowRef.current?.focus()
+    }
+  }, [editing])
+
+  const startEditing = () => {
+    if (!editing) setDraft(item.text)
+  }
+
+  const finishEditing = (save: boolean) => {
+    if (draft === null) return
+    if (save && draft.trim() && draft !== item.text) onEdit(draft)
+    setDraft(null)
+  }
+
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     if (event.target !== event.currentTarget) return
     if (event.key === 'ArrowUp' && !event.altKey) {
@@ -91,6 +127,7 @@ function QueueRow({
 
   return (
     <div
+      ref={rowRef}
       className="message-queue-item"
       role="option"
       aria-selected="false"
@@ -111,18 +148,27 @@ function QueueRow({
         <Icon name="grip" size={14} />
       </button>
       <textarea
+        ref={textRef}
         className="message-queue-text"
         rows={1}
-        value={item.text}
+        value={value}
+        readOnly={!editing}
+        tabIndex={editing ? 0 : -1}
+        data-editing={editing || undefined}
         aria-label={`Edit queued message ${index + 1}`}
-        onChange={(event) => {
-          onEdit(event.target.value)
-          const element = event.currentTarget
-          element.style.height = 'auto'
-          element.style.height = `${element.scrollHeight}px`
-        }}
+        onClick={startEditing}
+        onChange={(event) => setDraft(event.target.value)}
+        onBlur={() => finishEditing(true)}
         onKeyDown={(event) => {
-          if (event.key === 'Enter' && !event.shiftKey) event.preventDefault()
+          if (!editing || event.nativeEvent.isComposing) return
+          if (event.key === 'Enter' && !event.shiftKey) {
+            event.preventDefault()
+            finishEditing(true)
+          } else if (event.key === 'Escape') {
+            event.preventDefault()
+            event.stopPropagation()
+            finishEditing(false)
+          }
         }}
       />
       <div className="message-queue-actions">
@@ -145,6 +191,14 @@ function QueueRow({
         <button type="button" className="message-queue-send-now" onClick={onSendNow}>
           Send now
         </button>
+        <IconButton
+          label={`Edit queued message ${index + 1}`}
+          icon="edit"
+          iconSize={14}
+          size="sm"
+          onMouseDown={(event) => event.preventDefault()}
+          onClick={startEditing}
+        />
         <IconButton
           label="Remove from queue"
           icon="close"
