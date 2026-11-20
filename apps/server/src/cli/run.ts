@@ -20,6 +20,7 @@ import { parseRoutineArgs, ROUTINE_USAGE, runRoutine, type RoutineArgs } from ".
 import { parseWorkerArgs, runWorker, WORKER_USAGE, type WorkerArgs } from "./worker.js";
 import { parseRunArgs, RUN_USAGE, runRuns, type RunArgs } from "./runs.js";
 import { parseSendArgs, runSend, SEND_USAGE, type SendArgs } from "./send.js";
+import { parseTerminalArgs, runTerminal, TERMINAL_USAGE, type TerminalArgs } from "./terminal.js";
 import { parseSettingsArgs, runSettings, SETTINGS_USAGE, type SettingsArgs } from "./settings.js";
 import { parsePrefsArgs, PREFS_USAGE, runPrefs, type PrefsArgs } from "./prefs.js";
 import { parseSkillArgs, runSkill, SKILL_USAGE, type SkillArgs } from "./skill.js";
@@ -51,6 +52,7 @@ export const COMMANDS = {
   routine: "client",
   worker: "client",
   run: "client",
+  terminal: "client",
   settings: "client",
   prefs: "client",
   bot: "client",
@@ -77,7 +79,7 @@ commands:
   backup <file>                        copy the data directory to a file
   restore <file>                       replace the data directory from a file
   import openclaw [--from <dir>] [--dry-run]   read an OpenClaw state directory
-${ACCOUNT_USAGE}${CONNECTOR_USAGE}${PLUGIN_USAGE}${MODEL_USAGE}${DEVICE_USAGE}${RUN_USAGE}${TEAM_USAGE}${SEND_USAGE}${REACT_USAGE}${ROUTINE_USAGE}${WORKER_USAGE}${SETTINGS_USAGE}${PREFS_USAGE}${BOT_USAGE}${PROFILE_USAGE}${SKILL_USAGE}${APPROVAL_USAGE}${CONVERSATION_USAGE}
+${ACCOUNT_USAGE}${CONNECTOR_USAGE}${PLUGIN_USAGE}${MODEL_USAGE}${DEVICE_USAGE}${RUN_USAGE}${TERMINAL_USAGE}${TEAM_USAGE}${SEND_USAGE}${REACT_USAGE}${ROUTINE_USAGE}${WORKER_USAGE}${SETTINGS_USAGE}${PREFS_USAGE}${BOT_USAGE}${PROFILE_USAGE}${SKILL_USAGE}${APPROVAL_USAGE}${CONVERSATION_USAGE}
 The data directory is ~/.maru, or MARU_HOME when that is set.
 The OpenClaw state directory is OPENCLAW_STATE_DIR, or ~/.openclaw. --from overrides both.
 The daemon listens on loopback only: 127.0.0.1, or ::1.
@@ -140,6 +142,7 @@ type Parsed =
   | { readonly command: "routine"; readonly routine: RoutineArgs }
   | { readonly command: "worker"; readonly worker: WorkerArgs }
   | { readonly command: "run"; readonly run: RunArgs }
+  | { readonly command: "terminal"; readonly terminal: TerminalArgs }
   | { readonly command: "settings"; readonly settings: SettingsArgs }
   | { readonly command: "prefs"; readonly prefs: PrefsArgs }
   | { readonly command: "bot"; readonly bot: BotArgs }
@@ -171,6 +174,7 @@ export function parseArgs(argv: readonly string[]): Parsed {
   if (command === "routine") return { command, routine: parseRoutineArgs(argv.slice(1)) };
   if (command === "worker") return { command, worker: parseWorkerArgs(argv.slice(1)) };
   if (command === "run") return { command, run: parseRunArgs(argv.slice(1)) };
+  if (command === "terminal") return { command, terminal: parseTerminalArgs(argv.slice(1)) };
   if (command === "settings") return { command, settings: parseSettingsArgs(argv.slice(1)) };
   if (command === "prefs") return { command, prefs: parsePrefsArgs(argv.slice(1)) };
   if (command === "bot") return { command, bot: parseBotArgs(argv.slice(1)) };
@@ -246,6 +250,9 @@ export async function run(argv: readonly string[], options: RunOptions = {}): Pr
     }
     if (parsed.command === "run") {
       return { exitCode: 0, stdout: await runRuns(parsed.run, dataPaths(dataDir).socketPath, env), stderr: "" };
+    }
+    if (parsed.command === "terminal") {
+      return { exitCode: 0, stdout: await runTerminal(parsed.terminal, dataPaths(dataDir).socketPath, env), stderr: "" };
     }
     if (parsed.command === "settings") {
       return { exitCode: 0, stdout: await runSettings(parsed.settings, dataPaths(dataDir).socketPath, env), stderr: "" };
