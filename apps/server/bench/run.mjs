@@ -2,6 +2,7 @@
 import { spawn, spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { request } from "node:http";
+import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -84,8 +85,22 @@ function rpc(socketPath, method, params) {
   });
 }
 
-function startServe(env) {
-  const child = spawn(process.execPath, [bin, "serve", "--port", "0"], {
+function freePort() {
+  return new Promise((resolve, reject) => {
+    const probe = createServer();
+    probe.once("error", reject);
+    probe.listen(0, "127.0.0.1", () => {
+      const { port } = probe.address();
+      probe.close(() => {
+        resolve(port);
+      });
+    });
+  });
+}
+
+async function startServe(env) {
+  const port = await freePort();
+  const child = spawn(process.execPath, [bin, "serve", "--port", String(port)], {
     env,
     stdio: ["ignore", "pipe", "pipe"],
   });
@@ -178,7 +193,7 @@ async function measureReady(env) {
   const samples = [];
   for (let run = 0; run < RUNS + 1; run += 1) {
     const started = performance.now();
-    const serve = startServe(env);
+    const serve = await startServe(env);
     try {
       await waitForListening(serve);
       const elapsed = performance.now() - started;
@@ -234,7 +249,7 @@ async function main() {
     });
 
     const model = await startFakeModel();
-    const serve = startServe(env);
+    const serve = await startServe(env);
     try {
       const port = await waitForListening(serve);
       const socketPath = path.join(dataDir, "server.sock");
