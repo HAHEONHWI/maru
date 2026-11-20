@@ -343,7 +343,10 @@ export function createServerAssistant(deps: ServerAssistantDeps): ServerAssistan
         entry.partial = null
         return { draft: '', steps: withSteps(entry.run.steps, [step]) }
       })
-    } else if (row.kind === 'assistant' && live.get(row.turn)?.partial === row.id) {
+    } else if (
+      (row.kind === 'assistant' || row.kind === 'card') &&
+      live.get(row.turn)?.partial === row.id
+    ) {
       updateRun(row.turn, (entry) => {
         entry.partial = null
         return { draft: '' }

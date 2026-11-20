@@ -261,7 +261,11 @@ describe('Maru Server routines', () => {
     })
     const at = Date.parse('2026-04-01T06:30:00.000Z')
     await h.invoke(ASSISTANT_CHANNELS.updateRoutineSchedule, 'once', { kind: 'at', atMs: at })
-    expect(h.calls('routine.update').map((request) => request.params.schedule)).toEqual([
+    expect(
+      h
+        .calls('routine.update')
+        .map((request) => (request.params as { schedule?: unknown }).schedule),
+    ).toEqual([
       { kind: 'every', minutes: 120 },
       { kind: 'once', at: '2026-04-01T06:30:00.000Z' },
     ])
