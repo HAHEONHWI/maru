@@ -234,7 +234,11 @@ function ConnectFlow({
   return (
     <>
       {step.kind === 'choose' ? (
-        <div className="connect-card-actions" role="group" aria-label={`Choose a ${title} connector`}>
+        <div
+          className="connect-card-actions"
+          role="group"
+          aria-label={`Choose a ${title} connector`}
+        >
           {step.connectors.map((item) => (
             <button
               key={item.id}

@@ -329,9 +329,7 @@ describe('connect cards in a Maru Server conversation', () => {
     await press(card.getByRole('button', { name: 'Connect' }))
 
     expect((await findCard(log, 'Notes connected')).getByText('Connected')).toBeTruthy()
-    expect(
-      server.requests.filter((request) => request.method === 'plugin.install'),
-    ).toHaveLength(1)
+    expect(server.requests.filter((request) => request.method === 'plugin.install')).toHaveLength(1)
     expect(server.connector('notes')?.plugin).toBe('notes')
     expect(server.connectionAdds.at(-1)).toMatchObject({
       connector: 'notes',
@@ -347,7 +345,13 @@ describe('connect cards in a Maru Server conversation', () => {
         title: 'Design',
         auth: 'key',
         keyFields: [
-          { id: 'token', label: 'Access token', where: 'header', name: 'Authorization', secret: true },
+          {
+            id: 'token',
+            label: 'Access token',
+            where: 'header',
+            name: 'Authorization',
+            secret: true,
+          },
         ],
       }),
     )
