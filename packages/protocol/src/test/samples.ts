@@ -452,8 +452,75 @@ export const METHOD_SAMPLES: MethodSamples = {
     result: [{ turn: "turn-3" }],
   },
   "conversation.edit": {
-    params: [{ conversation: "conv-main", message: "msg-user", text: "Hello again", key: "k-7" }],
+    params: [
+      { conversation: "conv-main", message: "msg-user", text: "Hello again", key: "k-7" },
+      {
+        conversation: "conv-main",
+        message: "msg-user",
+        text: "Hello again",
+        key: "k-7b",
+        attachments: [{ media: "media-1", name: "a.png", type: "image/png", size: 1 }],
+      },
+    ],
     result: [{ turn: "turn-4" }],
+  },
+  "conversation.queue.list": {
+    params: [{ conversation: "conv-main" }],
+    result: [
+      {
+        items: [
+          {
+            turn: "turn-2",
+            message: "msg-9",
+            text: "later",
+            attachments: [],
+            createdAt: at,
+            editedAt: null,
+            position: 0,
+          },
+        ],
+      },
+    ],
+  },
+  "conversation.queue.edit": {
+    params: [{ conversation: "conv-main", turn: "turn-2", text: "later", key: "k-q1" }],
+    result: [
+      {
+        turn: "turn-2",
+        message: "msg-9",
+        text: "later",
+        attachments: [],
+        createdAt: at,
+        editedAt: at,
+        position: 0,
+      },
+    ],
+  },
+  "conversation.queue.remove": {
+    params: [{ conversation: "conv-main", turn: "turn-2", key: "k-q2" }],
+    result: [{}],
+  },
+  "conversation.queue.move": {
+    params: [{ conversation: "conv-main", turn: "turn-2", index: 0, key: "k-q3" }],
+    result: [
+      {
+        items: [
+          {
+            turn: "turn-2",
+            message: "msg-9",
+            text: "later",
+            attachments: [],
+            createdAt: at,
+            editedAt: at,
+            position: 0,
+          },
+        ],
+      },
+    ],
+  },
+  "conversation.queue.sendNow": {
+    params: [{ conversation: "conv-main", turn: "turn-2", key: "k-q4" }],
+    result: [{ turn: "turn-2" }],
   },
   "conversation.settings": {
     params: [
@@ -547,6 +614,7 @@ export const METHOD_SAMPLES: MethodSamples = {
         prompt: "Watch the cloud run",
         adapter: { name: "cursor-cloud", agentId: "agent-1", everySeconds: 30 },
       },
+      { id: "worker-4", title: "Fix", kind: "local-agent", prompt: "Fix the test", bot: "bot-test", engine: "claude", folder: "/srv/work" },
     ],
     result: [sampleWorker],
   },
@@ -830,5 +898,21 @@ export const EVENT_SAMPLES: EventSamples = {
     { change: "groups", groups: [sampleGroup] },
     { change: "appearance", bot: "bot-test", avatarId: "star", colorSlot: 3, displayName: "Ada" },
     { change: "appearance", bot: "bot-test" },
+  ],
+  "conversation.queue": [
+    {
+      conversation: "conv-main",
+      items: [
+        {
+          turn: "turn-2",
+          message: "msg-9",
+          text: "later",
+          attachments: [],
+          createdAt: at,
+          editedAt: null,
+          position: 0,
+        },
+      ],
+    },
   ],
 };

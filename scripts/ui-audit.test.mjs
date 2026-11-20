@@ -55,7 +55,7 @@ test("every state has a unique id and a known scenario", () => {
   const ids = STATES.map((state) => state.id);
   assert.equal(new Set(ids).size, ids.length);
   for (const state of STATES)
-    assert.ok(["default", "long", "group"].includes(state.scenario), state.id);
+    assert.ok(["default", "long", "group", "server"].includes(state.scenario), state.id);
   const live = STATES.find((state) => state.id === "group-live");
   assert.equal(live?.scenario, "group");
   assert.deepEqual(live?.enter, ["group-live"]);
@@ -89,6 +89,19 @@ test("every state has a unique id and a known scenario", () => {
   const settingsSubs = STATES.find((state) => state.id === "subscriptions-settings");
   assert.equal(settingsSubs?.scenario, "default");
   assert.deepEqual(settingsSubs?.enter, ["subscriptions-settings"]);
+  for (const [id, enter, reveal] of [
+    ["routine-card", ["routine-card", "collapsed"], ".briefing-card:not([data-state='error'])"],
+    ["routine-card-open", ["routine-card", "open"], ".briefing-card:not([data-state='error']) .work"],
+    ["routine-card-error", ["routine-card", "error"], ".briefing-card[data-state='error']"],
+    ["routine-dialog-weekly", ["routine-dialog", "weekly"], undefined],
+    ["routine-dialog-interval", ["routine-dialog", "interval"], undefined],
+    ["routine-dialog-once", ["routine-dialog", "once"], undefined],
+  ]) {
+    const state = STATES.find((candidate) => candidate.id === id);
+    assert.equal(state?.scenario, "server", id);
+    assert.deepEqual(state?.enter, enter);
+    assert.equal(state?.reveal, reveal, id);
+  }
 });
 
 test("group-live waits for the group activity row instead of data-streaming", async () => {
@@ -177,6 +190,97 @@ test("group-live-reply waits for a dots-only activity row while the bot writes",
     assert.equal(await enterState("group-live-reply"), true);
     assert.equal(dots, 3);
     assert.equal(label, "");
+  } finally {
+    if (previousDocument === undefined) delete globalThis.document;
+    else globalThis.document = previousDocument;
+  }
+});
+
+function serverBotDocument({ onEdit, card }) {
+  let opened = false;
+  const bot = {
+    getAttribute: (name) => (name === "aria-label" ? "Operations, Maru Server" : null),
+    click: () => {
+      opened = true;
+    },
+  };
+  return {
+    activeElement: null,
+    querySelectorAll: (selector) => {
+      if (selector === ".sidebar button") return [bot];
+      if (selector === ".thread-scroll .briefing-card" && opened) return [card, card];
+      return [];
+    },
+    querySelector: (selector) => {
+      if (selector === ".assistant[data-rail='closed']") return null;
+      if (selector === ".assistant[data-rail='open']") return null;
+      if (selector.startsWith(".briefing-card")) return card;
+      return onEdit(selector);
+    },
+  };
+}
+
+test("routine-dialog opens Edit on the routine of each kind and waits for its fields", async () => {
+  const previousDocument = globalThis.document;
+  const expected = {
+    weekly: ["Morning digest", ".schedule-day-chips"],
+    interval: ["Check the deploy queue", ".schedule-interval"],
+    once: ["Release notes reminder", ".schedule-once-input"],
+  };
+  const previousElement = globalThis.HTMLElement;
+  globalThis.HTMLElement = class {};
+  try {
+    for (const [kind, [name, fields]] of Object.entries(expected)) {
+      let dialogOpen = false;
+      globalThis.document = serverBotDocument({
+        card: {},
+        onEdit: (selector) => {
+          if (selector === `.right-rail button[aria-label='Edit ${name}']`)
+            return {
+              click: () => {
+                setTimeout(() => {
+                  dialogOpen = true;
+                }, 10);
+              },
+            };
+          if (selector === `.routine-dialog ${fields}`) return dialogOpen ? {} : null;
+          return null;
+        },
+      });
+      assert.equal(await enterState("routine-dialog", kind), true, kind);
+      assert.equal(dialogOpen, true, kind);
+    }
+    globalThis.document = serverBotDocument({ card: {}, onEdit: () => null });
+    await assert.rejects(enterState("routine-dialog", "nope"), /unknown routine kind nope/);
+  } finally {
+    if (previousDocument === undefined) delete globalThis.document;
+    else globalThis.document = previousDocument;
+    if (previousElement === undefined) delete globalThis.HTMLElement;
+    else globalThis.HTMLElement = previousElement;
+  }
+});
+
+test("routine-card open waits for the card's three steps", async () => {
+  let steps = 0;
+  const card = {
+    querySelector: (selector) =>
+      selector === ".work-toggle"
+        ? {
+            click: () => {
+              setTimeout(() => {
+                steps = 3;
+              }, 10);
+            },
+          }
+        : null,
+    querySelectorAll: (selector) =>
+      selector === ".step-list .step" ? Array.from({ length: steps }) : [],
+  };
+  const previousDocument = globalThis.document;
+  globalThis.document = serverBotDocument({ card, onEdit: () => null });
+  try {
+    assert.equal(await enterState("routine-card", "open"), true);
+    assert.equal(steps, 3);
   } finally {
     if (previousDocument === undefined) delete globalThis.document;
     else globalThis.document = previousDocument;

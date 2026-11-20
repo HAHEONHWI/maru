@@ -11,12 +11,9 @@ import {
   listWorkersFor,
   markConversationWorkersSeen,
   readWorkerInbox,
-  rerunWorker,
-  startWorker,
-  steerWorker,
-  stopWorker,
   updateWorker,
 } from "../workers/workers.js";
+import { rerunWorkerNow, startWorkerNow, steerWorkerNow, stopWorkerNow } from "../workers/launch.js";
 import { armAdapter, setAdapterKey, syncAdapters } from "../workers/adapters.js";
 import { deleteBotFile, listBotFiles, provisionBotFolder, readBotFile, removeBotFolder, writeBotFile } from "../bots/files.js";
 import { readProfile, writeProfile } from "../bots/profile.js";
@@ -39,6 +36,7 @@ import { postConversation } from "../approvals/post.js";
 import { readConversationPage } from "../conversations/messages.js";
 import { createTeam, deleteTeam, updateTeam } from "../conversations/teams.js";
 import { reactToMessage } from "../conversations/reactions.js";
+import { editQueued, moveQueued, readQueue, removeQueued } from "../conversations/queue.js";
 import { markRead } from "../conversations/read.js";
 import { displayCode, type PairingCodes } from "../devices/pairing.js";
 import { addSshDevice, listDevices, renameDevice, revokeDevice } from "../devices/devices.js";
@@ -47,6 +45,7 @@ import {
   editConversation,
   retryConversation,
   sendConversation,
+  sendQueuedNow,
   startTurn,
   stopConversation,
   type ProviderSource,
@@ -195,6 +194,11 @@ const HANDLERS: { readonly [M in MethodName]?: Handler<M> } = {
   "conversation.stop": (services, _caller, params) => stopConversation(services, params),
   "conversation.retry": (services, _caller, params) => retryConversation(services, params),
   "conversation.edit": (services, _caller, params) => editConversation(services, params),
+  "conversation.queue.list": ({ db }, _caller, params) => readQueue(db, params),
+  "conversation.queue.edit": ({ db, now }, _caller, params) => editQueued(db, params, now().toISOString()),
+  "conversation.queue.remove": ({ db, now }, _caller, params) => removeQueued(db, params, now().toISOString()),
+  "conversation.queue.move": ({ db, now }, _caller, params) => moveQueued(db, params, now().toISOString()),
+  "conversation.queue.sendNow": (services, _caller, params) => sendQueuedNow(services, params),
   "conversation.settings": ({ db, now }, _caller, params) => updateConversationSettings(db, params, now().toISOString()),
   "conversation.markRead": ({ db }, _caller, params) => markRead(db, params),
   "team.create": ({ db, now }, _caller, params) => createTeam(db, params, now().toISOString()),
@@ -214,23 +218,23 @@ const HANDLERS: { readonly [M in MethodName]?: Handler<M> } = {
   "routine.run": (services, caller, params) => runRoutine(services, caller, params),
   "worker.list": ({ db }, caller, params) => listWorkersFor(db, caller, params.bot, params.finishedBefore),
   "worker.start": async (services, caller, params) => {
-    const worker = startWorker(services, caller, params);
+    const worker = await startWorkerNow(services, caller, params);
     if (params.adapter === undefined) return worker;
     return armAdapter(services, worker.id, params.adapter);
   },
   "worker.update": (services, caller, params) => updateWorker(services, caller, params),
   "worker.finish": (services, caller, params) => finishWorker(services, caller, params),
   "worker.inbox": ({ db }, caller, params) => readWorkerInbox(db, caller, params.id),
-  "worker.steer": (services, caller, params) => {
-    steerWorker(services, caller, params);
+  "worker.steer": async (services, caller, params) => {
+    await steerWorkerNow(services, caller, params);
     return {};
   },
   "worker.stop": (services, caller, params) => {
-    stopWorker(services, caller, params);
+    stopWorkerNow(services, caller, params);
     return {};
   },
   "worker.rerun": async (services, caller, params) => {
-    const worker = rerunWorker(services, caller, params);
+    const worker = await rerunWorkerNow(services, caller, params);
     await syncAdapters(services);
     return worker;
   },

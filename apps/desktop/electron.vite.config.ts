@@ -33,6 +33,10 @@ export default defineConfig({
           replacement: resolve(__dirname, '../../packages/protocol/src/index.ts'),
         },
         {
+          find: /^@chaeyn\/maru-sign-in$/,
+          replacement: resolve(__dirname, '../../packages/sign-in/src/index.ts'),
+        },
+        {
           find: /^@chaeyn\/maru-runner\/model$/,
           replacement: resolve(__dirname, '../../packages/runner/src/model.ts'),
         },

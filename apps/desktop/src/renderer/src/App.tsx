@@ -25,6 +25,7 @@ function PopoutApp({ environment }: { environment: ResolvedEnvironment }) {
     modelAccounts: environment.modelAccounts,
     subscriptions: environment.subscriptions,
     serverSettings: environment.serverSettings,
+    serverConnectors: environment.serverConnectors,
     workspaceLayout: environment.workspaceLayout,
   }))
 
@@ -59,6 +60,7 @@ export function App({ environment }: { environment: ResolvedEnvironment }) {
     modelAccounts,
     subscriptions,
     serverSettings,
+    serverConnectors,
     workspaceLayout,
   } = environment
   return (
@@ -73,6 +75,7 @@ export function App({ environment }: { environment: ResolvedEnvironment }) {
       modelAccounts={modelAccounts}
       subscriptions={subscriptions}
       serverSettings={serverSettings}
+      serverConnectors={serverConnectors}
       workspaceLayout={workspaceLayout}
     />
   )
