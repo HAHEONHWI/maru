@@ -415,6 +415,9 @@ function SessionPaneBody({
   const terminal = listing?.terminals.find((candidate) => candidate.key === sessionKey)
   const name = isTerm ? (terminal?.name ?? sessionRef.id) : (run?.name ?? runName(sessionRef.id))
   const location = locationLabel(listing?.locations, sessionRef.location)
+  const terminalsUnread = listing?.locations.some(
+    (entry) => entry.id === sessionRef.location && entry.terminalsUnread,
+  )
   const remote = useRemoteShell(sessionKey, isTerm)
   const cwd = remoteCwd(terminal?.cwd, remote)
   const title = name
@@ -428,7 +431,7 @@ function SessionPaneBody({
   const shellEnded =
     isTerm &&
     disconnected &&
-    (sessionRef.location === LOCAL_LOCATION || (listing !== null && !terminal))
+    (sessionRef.location === LOCAL_LOCATION || (listing !== null && !terminal && !terminalsUnread))
   useEffect(() => {
     if (isTerm && disconnected) refreshRuns()
   }, [isTerm, disconnected])

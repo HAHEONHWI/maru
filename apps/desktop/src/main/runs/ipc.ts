@@ -406,8 +406,14 @@ export function registerRunsIpc({
         source.list(),
         listTerminals(source, (read) => logTerminalsRead(source, read)),
       ])
-      const listing: LocationListing = { ...source.location, problem }
-      return { listing, runs: records.map((r) => located(r.summary)), terminals }
+      const listing: LocationListing = terminals
+        ? { ...source.location, problem }
+        : { ...source.location, problem, terminalsUnread: true }
+      return {
+        listing,
+        runs: records.map((r) => located(r.summary)),
+        terminals: terminals ?? [],
+      }
     } catch (error) {
       const problem = problemOf(error, 'Could not read the runs.')
       return { listing: { ...source.location, problem }, runs: [], terminals: [] }

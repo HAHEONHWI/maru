@@ -1,7 +1,13 @@
 import { execFile } from 'node:child_process'
 import { describe, expect, it } from 'vitest'
 import { shellJoin } from './shell.js'
-import { describeSshFailure, describeSshFailureWithFix, sshOptions, sshPtyCommand } from './ssh.js'
+import {
+  describeSshFailure,
+  describeSshFailureWithFix,
+  sshOptions,
+  sshPtyCommand,
+  sshTmux,
+} from './ssh.js'
 
 const echoed = (command: string) =>
   new Promise<string>((resolve, reject) => {
@@ -96,5 +102,34 @@ describe('describeSshFailure', () => {
   it('tells a remote command failure and a timeout apart from ssh errors', () => {
     expect(describeSshFailure('test-box', 2, '')).toMatch(/exit 2/)
     expect(describeSshFailure('test-box', null, '')).toMatch(/Timed out/)
+  })
+})
+
+describe('sshTmux', () => {
+  it('tells an answer from remote tmux apart from no answer at all', async () => {
+    const answered = sshTmux(() =>
+      Promise.resolve({
+        ok: false,
+        problem: 'The command on test-box failed (exit 1).',
+        stdout: '',
+        exitCode: 1,
+      }),
+    )
+    expect(await answered(['list-windows'])).toEqual({
+      ok: false,
+      error: 'The command on test-box failed (exit 1).',
+    })
+    const stalled = sshTmux(() =>
+      Promise.resolve({
+        ok: false,
+        problem: 'Timed out talking to test-box.',
+        stdout: '',
+      }),
+    )
+    expect(await stalled(['list-windows'])).toEqual({
+      ok: false,
+      error: 'Timed out talking to test-box.',
+      unanswered: true,
+    })
   })
 })
