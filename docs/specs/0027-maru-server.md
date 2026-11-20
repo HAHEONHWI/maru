@@ -192,6 +192,7 @@ What the migration removes from the desktop app, measured on `main` (2026-11-18)
 | `maru agent ls / connect / disconnect` | Agent CLIs on each device |
 | `maru account ls / add / rm / test / signin`, `maru model ls / refresh` (`signin` runs on a computer with a browser and hands the credential to the server) | Model accounts and the model list |
 | `maru settings get / set` | Account defaults: permission mode and effort for bots that set none, default device and folder for new terminals and Workers |
+| `maru prefs get / pin / unpin / pins / groups / appearance` | Client prefs shared by every device: the pinned bots in order, the bot groups, and per-bot icon, colour, and display name overrides |
 | `maru import openclaw [--from <dir>] [--dry-run]`, `maru backup <file>`, `maru restore <file>` | Import, backup, and restore. Backup and restore run on the host and are not socket methods. Restore refuses while the server is running. |
 
 ### 2.2 How bots run
@@ -402,6 +403,7 @@ One WebSocket per client, JSON text frames, plus plain HTTP for bytes. Joined de
 | Devices | `device.list / add / rename / revoke`, `agent.list / connect / disconnect`, `pin.list / set / clear` | `device`, `agent` |
 | Terminals | `run.list / start / stop`, `terminal.open` (a run or a Worker, to watch or to control; returns a ticket) | `run` |
 | Defaults | `settings.get / update` (permission mode and effort for bots that set none, default device and folder) | `settings` |
+| Client prefs | `prefs.get`, `prefs.pins.set`, `prefs.groups.set`, `prefs.appearance.set` (the desktop's pinned bots, bot groups, and per-bot appearance overrides, keyed by any agent id; the server stores what it is given, the client merges; separate from `team.*` and `bot.appearance`) | `prefs` (`change`: `pins`, `groups`, or `appearance`) |
 | Notices | — | `notice` (reply finished, turn failed, Worker finished or failed, needs input, approval needed) |
 
 #### Chat with a server bot: the client contract (task 1.7)
