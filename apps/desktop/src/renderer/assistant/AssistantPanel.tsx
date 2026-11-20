@@ -5,6 +5,7 @@ import type { ConnectionApi } from '../../shared/connection'
 import type { WorkersApi } from '../../shared/jobs'
 import type { MemoryApi } from '../../shared/memory'
 import type { ModelAccountsApi } from '../../shared/model-accounts'
+import type { ServerConnectorsApi } from '../../shared/server-connectors'
 import type { ServerSettingsApi } from '../../shared/server-settings'
 import type { SubscriptionsApi } from '../../shared/subscriptions'
 import type { WorkspaceLayoutApi } from '../../shared/workspace-layout'
@@ -323,6 +324,7 @@ type AppProps = {
   modelAccounts?: ModelAccountsApi | null
   subscriptions?: SubscriptionsApi | null
   serverSettings?: ServerSettingsApi | null
+  serverConnectors?: ServerConnectorsApi | null
   workspaceLayout?: WorkspaceLayoutApi | null
 }
 
@@ -337,6 +339,7 @@ export function AssistantApp({
   modelAccounts = null,
   subscriptions = null,
   serverSettings = null,
+  serverConnectors = null,
   workspaceLayout = null,
 }: AppProps) {
   const [environment] = useState<AssistantEnvironment>(() => ({
@@ -350,6 +353,7 @@ export function AssistantApp({
     modelAccounts,
     subscriptions,
     serverSettings,
+    serverConnectors,
     workspaceLayout,
   }))
   return (

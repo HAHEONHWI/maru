@@ -9,6 +9,7 @@
       "@chaeyn/maru-openclaw-bridge": ["../../packages/openclaw-bridge/src/node.ts"],
       "@chaeyn/maru-jobs": ["../../packages/maru-jobs/src/index.ts"],
       "@chaeyn/maru-protocol": ["../../packages/protocol/src/index.ts"],
+      "@chaeyn/maru-sign-in": ["../../packages/sign-in/src/index.ts"],
       "@chaeyn/maru-runner": ["../../packages/runner/src/index.ts"],
       "@chaeyn/maru-runner/model": ["../../packages/runner/src/model.ts"],
       "@chaeyn/maru-runner/test-support": ["../../packages/runner/src/test-support.ts"]
@@ -28,6 +29,8 @@
     "../../packages/openclaw-bridge/src/cloudflare-access.ts",
     "../../packages/maru-jobs/src/**/*.ts",
     "../../packages/protocol/src/**/*.ts",
+    "../../packages/sign-in/src/index.ts",
+    "../../packages/sign-in/src/mcp.ts",
     "../../packages/runner/src/**/*.ts"
   ],
   "exclude": ["../../packages/runner/src/**/*.test.ts"]

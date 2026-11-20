@@ -6186,3 +6186,169 @@ html[data-accent-ink='dark'] .send-button:not([data-variant='stop']):not(:disabl
   margin-top: var(--space-1);
   color: var(--text-muted);
 }
+
+.connectors-settings .connector-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.connector-card[data-enabled='false'] .connector-connection {
+  opacity: 0.6;
+}
+
+.connector-head {
+  align-items: flex-start;
+}
+
+.connector-source,
+.connector-state-detail,
+.connector-tool-description {
+  overflow-wrap: anywhere;
+}
+
+.connector-connection,
+.connector-empty,
+.connector-signin,
+.connector-add-account {
+  border-top: var(--hairline) solid var(--border);
+}
+
+.connector-connection-row {
+  align-items: flex-start;
+}
+
+.connector-actions {
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+
+.connector-state {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-2);
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+}
+
+.connector-state-dot {
+  flex-shrink: 0;
+  width: var(--size-dot);
+  height: var(--size-dot);
+  border-radius: var(--radius-full);
+  background: var(--warning);
+}
+
+.connector-state-dot[data-tone='ok'] {
+  background: var(--status-working);
+}
+
+.connector-state-dot[data-tone='error'] {
+  background: var(--danger);
+}
+
+.connector-state-dot[data-tone='muted'] {
+  background: var(--status-idle);
+}
+
+.connector-state-label {
+  color: var(--text);
+  font-weight: var(--weight-medium);
+}
+
+.connector-state[data-state='error'] .connector-state-label {
+  color: var(--danger);
+}
+
+.connector-details {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  padding: 0 var(--space-4) var(--space-3);
+}
+
+.connector-notes {
+  min-height: calc(var(--size-input) * 2);
+  margin: var(--space-1) 0 0;
+  padding: var(--space-2);
+  resize: vertical;
+  border: var(--hairline) solid var(--border-strong);
+  border-radius: var(--radius-md);
+  outline: none;
+  background: var(--bg);
+  color: var(--text);
+  font-size: var(--text-sm);
+}
+
+.assistant .connector-notes:focus-visible {
+  border-color: var(--accent-line);
+  background: var(--surface-input-focus);
+}
+
+.connector-details-actions,
+.connector-form-actions {
+  justify-content: flex-end;
+}
+
+.connector-details-actions {
+  margin-bottom: var(--space-2);
+}
+
+.connector-form-actions,
+.connector-add-account {
+  padding: var(--space-3) var(--space-4);
+}
+
+.connector-tools,
+.connector-catalog {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.connector-tools {
+  gap: var(--space-1);
+  margin-top: var(--space-1);
+}
+
+.connector-tool {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding: var(--space-1) var(--space-2);
+  border-radius: var(--radius-md);
+  background: var(--surface-sunken);
+}
+
+.connector-tool-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.connector-tool-name {
+  font-size: var(--text-sm);
+}
+
+.connector-tool-description {
+  color: var(--text-muted);
+  font-size: var(--text-xs);
+}
+
+.connector-catalog-item {
+  border-top: var(--hairline) solid var(--border);
+}
+
+.connector-details-head {
+  flex-wrap: wrap;
+  margin-bottom: var(--space-2);
+}
+
+.connector-details-head > .settings-row-description {
+  flex: 1;
+  min-width: 0;
+}

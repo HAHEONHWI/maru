@@ -29,6 +29,8 @@ import { NotificationsSettings } from './NotificationsSettings'
 import { AccountSettings } from './AccountSettings'
 import { DevicesSettings } from './DevicesSettings'
 import { useServerDevices } from './useServerDevices'
+import { ConnectorsSettings } from './ConnectorsSettings'
+import { useServerConnectors, useServerConnectorsApi } from './useServerConnectors'
 import { ScheduleEditorInline } from './ScheduleEditor'
 import { UpdateSettings } from './UpdateSettings'
 import { Group, IconButton, Row } from './ui'
@@ -57,6 +59,7 @@ const SECTIONS: {
   { id: 'briefings', label: 'Briefings', icon: 'clock' },
   { id: 'workspaces', label: 'Workspaces', icon: 'terminal' },
   { id: 'devices', label: 'Devices', icon: 'computer' },
+  { id: 'connectors', label: 'Connectors', icon: 'share' },
   { id: 'setup', label: 'Setup check', icon: 'shield' },
   { id: 'cleanup', label: 'Cleanup', icon: 'tool' },
   { id: 'usage', label: 'Usage', icon: 'usage' },
@@ -285,11 +288,15 @@ export function SettingsModal({ section, versions, connection, onSectionChange, 
   const container = usePortalContainer()
   const tabsRef = useRef<HTMLDivElement>(null)
   const serverPaired = useServerDevices().state !== 'off'
+  const connectorsApi = useServerConnectorsApi()
+  const connectorsShown = useServerConnectors(connectorsApi).state !== 'off'
   const agents = useAssistantState().index.agents
   const serverOnly = agents.length > 0 && agents.every((agent) => agent.backend === 'maru-server')
   const sections = SECTIONS.filter(
     (candidate) =>
-      (candidate.id !== 'devices' || serverPaired) && (candidate.id !== 'briefings' || !serverOnly),
+      (candidate.id !== 'devices' || serverPaired) &&
+      (candidate.id !== 'connectors' || connectorsShown) &&
+      (candidate.id !== 'briefings' || !serverOnly),
   )
   const shown = sections.some((candidate) => candidate.id === section) ? section : 'general'
   // The strip becomes a horizontal scroller under 760px. Selecting a tab, or
@@ -351,6 +358,7 @@ export function SettingsModal({ section, versions, connection, onSectionChange, 
                   {candidate.id === 'briefings' && <BriefingsSettings />}
                   {candidate.id === 'workspaces' && <WorkspacesSettings />}
                   {candidate.id === 'devices' && <DevicesSettings />}
+                  {candidate.id === 'connectors' && <ConnectorsSettings api={connectorsApi} />}
                   {candidate.id === 'setup' && <SetupCheckSettings />}
                   {candidate.id === 'cleanup' && <CleanupSettings />}
                   {candidate.id === 'usage' && <Usage />}

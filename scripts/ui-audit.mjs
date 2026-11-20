@@ -173,6 +173,26 @@ export const STATES = [
     scenario: "server",
     enter: ["routine-dialog", "once"],
   },
+  { id: "settings-connectors", scenario: "server", enter: ["connectors", "list"] },
+  {
+    id: "connectors-details",
+    scenario: "server",
+    enter: ["connectors", "details"],
+    reveal: ".connector-details",
+  },
+  {
+    id: "connectors-signin",
+    scenario: "server",
+    enter: ["connectors", "signin"],
+    reveal: ".connector-signin",
+  },
+  {
+    id: "connectors-custom",
+    scenario: "server",
+    enter: ["connectors", "custom"],
+    reveal: ".connectors-settings > section:last-of-type",
+  },
+  { id: "connectors-remove", scenario: "server", enter: ["connectors", "remove"] },
 ];
 
 const SCENARIOS = {
@@ -737,6 +757,47 @@ export async function enterState(action, arg, mac) {
         "routine card steps",
       );
     }
+    return true;
+  }
+  if (action === "connectors") {
+    chord(",", "Comma");
+    const tab = await wait(
+      () =>
+        [...document.querySelectorAll(".modal [role='tab']")].find(
+          (item) => item.textContent.trim() === "Connectors",
+        ),
+      "settings tab Connectors",
+    );
+    tab.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, button: 0 }));
+    tab.dispatchEvent(new MouseEvent("mousedown", { bubbles: true }));
+    tab.click();
+    await wait(() => document.querySelector(".connector-card"), "connector cards");
+    const press = async (selector, label) => {
+      const button = await wait(() => document.querySelector(selector), label);
+      button.click();
+      return button;
+    };
+    if (arg === "details") {
+      await press("button[aria-label='Show details for notes/work']", "notes/work details");
+      await wait(() => document.querySelector(".connector-details"), "details open");
+    }
+    if (arg === "signin") {
+      await press("button[aria-label='Add Files account']", "Add Files account");
+      const own = await wait(
+        () => document.querySelector(".connector-signin button[role='switch']"),
+        "own app switch",
+      );
+      own.click();
+      await wait(
+        () => document.querySelectorAll(".connector-signin .settings-row").length === 4,
+        "client fields",
+      );
+    }
+    if (arg === "remove") {
+      await press("button[aria-label='Remove Team wiki']", "Remove Team wiki");
+      await settleDialog();
+    }
+    if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
     return true;
   }
   if (action === "settings") {
