@@ -195,7 +195,7 @@ export async function checkWorker(host: WorkerHost, id: string, followUp = false
     ...(status === null ? {} : { status }),
     ...(view.run === "running" ? {} : { capabilities: ENDED_CAPABILITIES }),
   });
-  if (settled !== worker) host.hub.flush();
+  if (settled.updatedAt !== worker.updatedAt) host.hub.flush();
   return settled;
 }
 
