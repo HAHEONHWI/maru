@@ -580,3 +580,80 @@ describe('Maru Server chat: reactions', () => {
     expect(result).toEqual({ ok: false, error: 'no message missing' })
   })
 })
+
+const ATTEMPTS = [
+  {
+    account: 'work',
+    accountLabel: 'Work key',
+    model: 'claude-sonnet',
+    outcome: 'failed' as const,
+    error: 'HTTP 529 overloaded',
+  },
+  {
+    account: 'home',
+    accountLabel: 'Home key',
+    model: 'gpt-5',
+    outcome: 'failed' as const,
+    error: 'HTTP 401 invalid key',
+  },
+]
+
+describe('Maru Server chat: failed turns', () => {
+  it('draws the turn-failed row with the attempts of its turn', async () => {
+    const h = await setup()
+    await h.chat.openSession(KEY)
+    h.server.userMessage(CONVERSATION, 'q-1', 'Hello')
+    h.server.failTurn('turn-q-1', ATTEMPTS)
+
+    await until(() =>
+      h.messages().some((row) => row.id === 'end-turn-q-1' && row.failure?.attempts?.length === 2),
+    )
+    const row = h.messages().findLast((message) => message.id === 'end-turn-q-1')
+    expect(row).toMatchObject({
+      role: 'assistant',
+      text: '',
+      failure: {
+        error:
+          'Work key / claude-sonnet: HTTP 529 overloaded\nHome key / gpt-5: HTTP 401 invalid key',
+        model: 'gpt-5',
+        attempts: ATTEMPTS,
+        turnId: 'turn-q-1',
+      },
+    })
+    expect(h.lastRun('turn-q-1')).toMatchObject({ state: 'error', error: null })
+  })
+
+  it('reads the attempts from history', async () => {
+    const h = await setup()
+    h.server.userMessage(CONVERSATION, 'q-1', 'Hello')
+    h.server.failTurn('turn-q-1', ATTEMPTS.slice(0, 1))
+
+    const page = await h.chat.openSession(KEY)
+    expect(page.messages.at(-1)?.failure).toEqual({
+      error: 'HTTP 529 overloaded',
+      model: 'claude-sonnet',
+      attempts: ATTEMPTS.slice(0, 1),
+      turnId: 'turn-q-1',
+    })
+  })
+
+  it('retries the newest failed turn with conversation.retry', async () => {
+    const h = await setup()
+    h.server.userMessage(CONVERSATION, 'q-1', 'Hello')
+    h.server.failTurn('turn-q-1', ATTEMPTS)
+    await h.chat.openSession(KEY)
+
+    expect(await h.chat.retry(KEY, 'turn-q-1')).toEqual({ ok: true, runId: 'turn-id-1' })
+    expect(
+      h.server.requests.flatMap((request) =>
+        request.method === 'conversation.retry' ? [request.params] : [],
+      ),
+    ).toEqual([{ conversation: CONVERSATION, turn: 'turn-q-1', key: 'id-1' }])
+    await until(() => h.lastRun('turn-id-1')?.state === 'running')
+
+    expect(await h.chat.retry(KEY, 'turn-q-1')).toEqual({
+      ok: false,
+      error: 'retry is offered on the newest turn only',
+    })
+  })
+})

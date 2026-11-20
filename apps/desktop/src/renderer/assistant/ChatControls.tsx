@@ -38,7 +38,9 @@ export function ChoiceMenu({
   align,
   side = 'top',
   status,
+  open,
   onOpen,
+  onOpenChange,
   onSelect,
 }: {
   name: string
@@ -51,7 +53,9 @@ export function ChoiceMenu({
   align: 'start' | 'end'
   side?: 'top' | 'bottom'
   status?: MenuStatus | null
+  open?: boolean
   onOpen?: () => void
+  onOpenChange?: (open: boolean) => void
   onSelect(id: string): void
 }) {
   const container = usePortalContainer()
@@ -79,7 +83,13 @@ export function ChoiceMenu({
     )
   }
   return (
-    <DropdownMenu.Root onOpenChange={(open) => open && onOpen?.()}>
+    <DropdownMenu.Root
+      {...(open === undefined ? {} : { open })}
+      onOpenChange={(next) => {
+        if (next) onOpen?.()
+        onOpenChange?.(next)
+      }}
+    >
       <DropdownMenu.Trigger className="control-chip" data-tone={tone} aria-label={label}>
         {content}
       </DropdownMenu.Trigger>
@@ -283,7 +293,15 @@ export function PermissionControl({
 }
 
 /** Right of the composer's bottom row: the model, then its reasoning effort. */
-export function ModelControls({ model }: { model: ChatControlsModel }) {
+export function ModelControls({
+  model,
+  menuOpen,
+  onMenuOpenChange,
+}: {
+  model: ChatControlsModel
+  menuOpen?: boolean
+  onMenuOpenChange?: (open: boolean) => void
+}) {
   const { loaded, access, settings, select, reload, revalidate } = model
   const gate = gateFor(loaded)
   const gateModel = gateFor(loaded, 'Switching model…')
@@ -304,7 +322,9 @@ export function ModelControls({ model }: { model: ChatControlsModel }) {
         tone={status?.tone === 'error' ? 'warning' : undefined}
         availability={modelAvailability}
         status={status}
+        {...(menuOpen === undefined ? {} : { open: menuOpen })}
         onOpen={revalidate}
+        {...(onMenuOpenChange ? { onOpenChange: onMenuOpenChange } : {})}
         items={[
           {
             id: DEFAULT_CHOICE,

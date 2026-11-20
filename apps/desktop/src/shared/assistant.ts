@@ -174,8 +174,25 @@ export type Run = {
   steps: RunStep[]
 }
 
-/** A turn the model could not answer: the provider's error and the model that gave it. */
-export type RunFailure = { error: string; model: string | null }
+/** One model tried for a Maru Server turn, in chain order. */
+export type RunAttempt = {
+  account: string
+  accountLabel: string
+  model: string
+  outcome: 'answered' | 'failed' | 'skipped'
+  error: string | null
+}
+
+/**
+ * A turn the model could not answer: the provider's error and the model that gave it. A Maru
+ * Server turn adds the models it tried and its id, which `conversation.retry` takes.
+ */
+export type RunFailure = {
+  error: string
+  model: string | null
+  attempts?: RunAttempt[]
+  turnId?: string
+}
 
 export type Subagent = {
   sessionKey: string
@@ -423,6 +440,8 @@ export interface AssistantApi {
   /** Models, the chat's overrides, and the agent's defaults. A null session key reads a new chat. */
   controls(target: ControlsTarget): Promise<ControlsView>
   patchSession(sessionKey: string, patch: SettingsPatch): Promise<PatchResult>
+  /** Runs a failed Maru Server turn again with `conversation.retry`. */
+  retryTurn?(sessionKey: string, turnId: string): Promise<SendResult>
   /** Adds or removes the user's reaction on a message through `session.reactions.set`. */
   react(input: ReactInput): Promise<ReactResult>
   /** Reactions per message id, from `session.reactions.list`. Empty when the Gateway has none. */
@@ -482,6 +501,7 @@ export const ASSISTANT_CHANNELS = {
   reading: 'assistant:reading',
   send: 'assistant:send',
   abort: 'assistant:abort',
+  retryTurn: 'assistant:retry-turn',
   controls: 'assistant:controls',
   patchSession: 'assistant:patch-session',
   react: 'assistant:react',

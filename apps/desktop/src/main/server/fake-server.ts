@@ -8,6 +8,7 @@ import {
   parseRequestFrame,
   PROTOCOL_VERSION,
   type Account,
+  type Approval,
   type Bot,
   type BotAppearance,
   type BotGroup,
@@ -153,6 +154,8 @@ export class FakeMaruServer {
   readonly #conversationKeys = new Map<string, Conversation>()
   readonly #turnKeys = new Map<string, string>()
   readonly #reactKeys = new Set<string>()
+  readonly #approvals = new Map<string, Approval>()
+  readonly #approvalKeys = new Map<string, Approval>()
   /** Called on `model.refresh`; by default every list turns fresh with the models it had. */
   onModelRefresh: (() => void) | null = null
 
@@ -287,6 +290,45 @@ export class FakeMaruServer {
       seq: 0,
       data: { message, conversation: row.conversation, bot, emoji, removed },
     })
+  }
+
+  requestApproval(input: {
+    id: string
+    bot: string
+    tool: string
+    summary: string
+    detail?: string
+    conversation?: string | null
+  }): Approval {
+    const approval: Approval = {
+      kind: 'ask',
+      id: input.id,
+      bot: input.bot,
+      conversation: input.conversation === undefined ? `${input.bot}-main` : input.conversation,
+      tool: input.tool,
+      summary: input.summary,
+      detail: input.detail ?? '',
+      expiresAt: new Date(Date.now() + 10 * 60_000).toISOString(),
+      state: 'pending',
+      decidedBy: null,
+      decidedAt: null,
+    }
+    this.#approvals.set(approval.id, approval)
+    this.#store({ event: 'approval', seq: 0, data: approval })
+    return approval
+  }
+
+  approval(id: string): Approval | undefined {
+    return this.#approvals.get(id)
+  }
+
+  decideApproval(id: string, state: 'allowed' | 'denied' | 'expired', by: string | null): Approval {
+    const current = this.#approvals.get(id)
+    if (!current) throw new Error(`no approval ${id}`)
+    const decided: Approval = { ...current, state, decidedBy: by, decidedAt: this.#at() }
+    this.#approvals.set(id, decided)
+    this.#store({ event: 'approval', seq: 0, data: decided })
+    return decided
   }
 
   editMessage(conversation: string, message: string, text: string, turnId: string): Turn {
@@ -552,11 +594,28 @@ export class FakeMaruServer {
     this.endTurn(turnId, 'done')
   }
 
-  endTurn(turnId: string, state: 'done' | 'error' | 'stopped' | 'interrupted', claim = true): void {
+  failTurn(turnId: string, attempts: Turn['attempts']): void {
+    this.#turns.set(turnId, { ...this.turn(turnId), attempts })
+    const failed = attempts.filter((attempt) => attempt.outcome !== 'answered')
+    const text =
+      failed.length === 1
+        ? (failed[0]?.error ?? 'the turn failed')
+        : failed
+            .map((attempt) => `${attempt.accountLabel} / ${attempt.model}: ${attempt.error ?? ''}`)
+            .join('\n')
+    this.endTurn(turnId, 'error', true, text)
+  }
+
+  endTurn(
+    turnId: string,
+    state: 'done' | 'error' | 'stopped' | 'interrupted',
+    claim = true,
+    failure = 'The model failed.',
+  ): void {
     const turn = this.turn(turnId)
     if (state !== 'done') {
       const text = {
-        error: 'The model failed.',
+        error: failure,
         stopped: 'Stopped.',
         interrupted: claim
           ? 'Interrupted. Retry to run this turn again.'
@@ -567,7 +626,7 @@ export class FakeMaruServer {
         id: `end-${turnId}`,
         conversation: turn.conversation,
         turn: turnId,
-        type: `turn-${state}`,
+        type: state === 'error' ? 'turn-failed' : `turn-${state}`,
         text,
       })
     }
@@ -845,6 +904,32 @@ export class FakeMaruServer {
         this.#conversationKeys.set(key, updated)
         return { ok: true, result: updated }
       }
+      case 'conversation.retry': {
+        const { conversation, turn, key } = request.params
+        const replay = this.#turnKeys.get(key)
+        if (replay) return { ok: true, result: { turn: replay } }
+        const newest = [...this.#turns.values()].findLast(
+          (candidate) => candidate.conversation === conversation,
+        )
+        if (newest?.id !== turn) return fail('conflict', 'retry is offered on the newest turn only')
+        if (newest.state !== 'error' && newest.state !== 'interrupted') {
+          return fail('conflict', 'retry is offered on an error or interrupted turn')
+        }
+        const retried: Turn = {
+          ...newest,
+          id: `turn-${key}`,
+          trigger: 'retry',
+          state: 'running',
+          attempts: [],
+          partial: null,
+          startedAt: this.#at(),
+          endedAt: null,
+        }
+        this.#setTurn(retried)
+        this.#turnKeys.set(key, retried.id)
+        this.onSend?.(retried)
+        return { ok: true, result: { turn: retried.id } }
+      }
       case 'conversation.edit': {
         const { conversation, message, text, key } = request.params
         const replay = this.#turnKeys.get(key)
@@ -867,6 +952,26 @@ export class FakeMaruServer {
         this.#reactKeys.add(key)
         this.react(message, emoji, null, remove === true)
         return { ok: true, result: {} }
+      }
+      case 'approval.list':
+        return {
+          ok: true,
+          result: {
+            approvals: [...this.#approvals.values()].filter((item) => item.state === 'pending'),
+          },
+        }
+      case 'approval.resolve': {
+        const { id, decision, key } = request.params
+        const replay = this.#approvalKeys.get(key)
+        if (replay) return { ok: true, result: replay }
+        const current = this.#approvals.get(id)
+        if (!current) return fail('not_found', `no approval ${id}`)
+        if (current.state !== 'pending')
+          return fail('conflict', 'that approval was already answered')
+        const allowed = decision === 'allow-once' || decision === 'send'
+        const decided = this.decideApproval(id, allowed ? 'allowed' : 'denied', 'device')
+        this.#approvalKeys.set(key, decided)
+        return { ok: true, result: decided }
       }
       case 'device.list':
         if (this.#devices.size === 0) return fail('not_found', 'device.list is not in the fake')
