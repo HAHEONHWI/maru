@@ -256,8 +256,8 @@ describe("maru import openclaw", () => {
     expect(result.exitCode).toBe(0);
     expect(result.stderr).toBe("");
     expect(result.stdout).toContain("| bots | 2 | 2 |");
-    expect(result.stdout).toContain("| messages | 3 | 0 |");
-    expect(result.stdout).toContain("| cards | 1 | 0 |");
+    expect(result.stdout).toContain("| messages | 10 | 9 |");
+    expect(result.stdout).toContain("| cards | 2 | 1 |");
     expect(result.stdout).toContain("| routines | 2 | 0 |");
     expect(result.stdout).toContain("| files | 11 | 11 |");
     expect(result.stdout).toContain("| media | 1 | 0 |");
