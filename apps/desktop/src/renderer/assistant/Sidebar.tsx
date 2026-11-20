@@ -68,6 +68,7 @@ export type SettingsSection =
   | 'briefings'
   | 'workspaces'
   | 'devices'
+  | 'connectors'
   | 'setup'
   | 'cleanup'
   | 'usage'
