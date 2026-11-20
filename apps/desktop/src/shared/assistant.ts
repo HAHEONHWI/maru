@@ -157,6 +157,16 @@ export type RoutineCard = {
   steps: RunStep[]
 }
 
+export type ConnectReason = 'install' | 'sign-in' | 'permission'
+
+export type ConnectCard = {
+  plugin: string | null
+  connector: string | null
+  label: string | null
+  reason: ConnectReason
+  connected: boolean
+}
+
 export type OpenRoutineResult = { ok: true; sessionKey: string } | { ok: false; error: string }
 
 export type AssistantIndex = {
@@ -303,6 +313,7 @@ export type Message = {
   groupName?: string
   seq?: number
   card?: RoutineCard
+  connect?: ConnectCard
 }
 
 export function firstUnreadAfterSeq(messages: readonly Message[], readSeq: number): string | null {
