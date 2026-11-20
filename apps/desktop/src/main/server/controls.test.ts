@@ -5,7 +5,7 @@ import {
 } from '@chaeyn/maru-openclaw-bridge'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { connectMaruServer } from './client'
-import { createServerControls, parseModelRef } from './controls'
+import { createServerControls, parseModelRef, withServerChains } from './controls'
 import { FakeMaruServer, SONNET, testApiAccount as apiAccount } from './fake-server'
 
 const KEY = 'agent:scout:main'
@@ -206,5 +206,68 @@ describe('Maru Server chat controls', () => {
       model: 'meta/llama',
     })
     expect(parseModelRef('no-slash')).toBeNull()
+  })
+
+  it('lists each server bot’s chain and saves it with bot.update', async () => {
+    const h = await setup()
+    expect(h.controls.chains()).toEqual([
+      { agentId: 'scout', name: 'Scout', primary: null, fallbacks: [], backend: 'maru-server' },
+    ])
+
+    const saved = await h.controls.saveChain({
+      agentId: 'scout',
+      primary: 'work/claude-sonnet',
+      fallbacks: ['work/claude-haiku'],
+    })
+
+    expect(saved).toEqual({ ok: true })
+    expect(h.sent('bot.update')).toEqual([
+      {
+        id: 'scout',
+        key: 'key-1',
+        chain: [
+          { account: 'work', model: 'claude-sonnet' },
+          { account: 'work', model: 'claude-haiku' },
+        ],
+      },
+    ])
+    expect(h.controls.chains()[0]).toMatchObject({
+      primary: 'work/claude-sonnet',
+      fallbacks: ['work/claude-haiku'],
+    })
+    expect(
+      await h.controls.saveChain({ agentId: 'gone', primary: 'work/x', fallbacks: [] }),
+    ).toEqual({
+      ok: false,
+      error: 'no such bot',
+    })
+  })
+
+  it('lists server chains after the Gateway’s, or alone when the Gateway has none', () => {
+    const server = {
+      agentId: 'scout',
+      name: 'Scout',
+      primary: null,
+      fallbacks: [],
+      backend: 'maru-server' as const,
+    }
+    const gateway = { agentId: 'chief', name: 'Chief', primary: 'openai/gpt-5', fallbacks: [] }
+    expect(
+      withServerChains({ ok: true, chains: [gateway], readOnlyReason: null }, [server]),
+    ).toEqual({
+      ok: true,
+      chains: [gateway, server],
+      readOnlyReason: null,
+    })
+    expect(withServerChains({ ok: false, error: 'offline' }, [server])).toEqual({
+      ok: true,
+      chains: [server],
+      readOnlyReason: null,
+      gatewayError: 'offline',
+    })
+    expect(withServerChains({ ok: false, error: 'offline' }, [])).toEqual({
+      ok: false,
+      error: 'offline',
+    })
   })
 })

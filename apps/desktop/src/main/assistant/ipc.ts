@@ -18,7 +18,7 @@ import { loadApprovedOperatorScopes, openGatewayBridge } from '../connection/gat
 import { parseGroupSessionKey } from '../../shared/groups'
 import { parseSaveTeamInput } from '../../shared/teams'
 import { createServerAssistant } from '../server/assistant'
-import { createServerControls } from '../server/controls'
+import { createServerControls, withServerChains } from '../server/controls'
 import { mergeRoster } from '../server/roster'
 import type { MaruServerService } from '../server/service'
 import { parseControlsTarget, parseSettingsPatch } from './controls'
@@ -457,10 +457,18 @@ export function startAssistant(
   ipcMain.handle(ASSISTANT_CHANNELS.agentToAgentPolicy, () => service.agentToAgentPolicy())
   ipcMain.handle(ASSISTANT_CHANNELS.enableAgentToAgent, () => service.enableAgentToAgent())
   ipcMain.handle(ASSISTANT_CHANNELS.accountCapabilities, () => service.accountCapabilities())
-  ipcMain.handle(ASSISTANT_CHANNELS.modelChains, () => service.modelChains())
+  ipcMain.handle(ASSISTANT_CHANNELS.modelChains, async () =>
+    withServerChains(
+      await service.modelChains(),
+      serverControls.chains().filter((chain) => isServerBot(chain.agentId)),
+    ),
+  )
   ipcMain.handle(ASSISTANT_CHANNELS.saveModelChain, (_event, raw: unknown) => {
     const parsed = parseSaveModelChainInput(raw)
-    return parsed.ok ? service.saveModelChain(parsed.input) : parsed
+    if (!parsed.ok) return parsed
+    return isServerBot(parsed.input.agentId)
+      ? serverControls.saveChain(parsed.input)
+      : service.saveModelChain(parsed.input)
   })
 
   ipcMain.handle(ASSISTANT_CHANNELS.react, (_event, raw: unknown) => {
