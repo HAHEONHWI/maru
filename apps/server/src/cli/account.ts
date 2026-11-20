@@ -142,7 +142,7 @@ function readOption(argv: readonly string[], index: number, flag: string): { rea
   return { value: next, index: index + 1 };
 }
 
-async function readApiKey(options: RunOptions): Promise<string> {
+export async function readApiKey(options: RunOptions): Promise<string> {
   const text = options.stdinText !== undefined
     ? passphraseFromText(options.stdinText)
     : process.stdin.isTTY
