@@ -2,6 +2,8 @@
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { JobView } from '@chaeyn/maru-jobs'
+import type { Agent } from '../../shared/assistant'
+import type { MaruServerStatus } from '../../shared/connection'
 import type { WorkersApi, WorkersGap, WorkersSnapshot } from '../../shared/jobs'
 import { AssistantContext, type AssistantEnvironment } from './context'
 import { JobsPanel } from './JobsPanel'
@@ -36,31 +38,50 @@ const heartbeat: JobView = {
   source: 'cron',
 }
 
-function renderPanel(workers: JobView[], gaps: WorkersGap[] = []) {
+const GATEWAY_DOWN = 'Not connected to the Gateway'
+
+function renderPanel(
+  workers: JobView[],
+  gaps: WorkersGap[] = [],
+  {
+    backend,
+    server,
+    error,
+  }: { backend?: Agent['backend']; server?: MaruServerStatus; error?: string } = {},
+) {
   const snapshot: WorkersSnapshot = {
     agentId: 'chief',
     sessionKey: null,
     workers,
     gaps,
     fetchedAt: 0,
+    ...(error ? { error } : {}),
   }
-  const jobs = {
-    watch: (_input, callback) => {
-      callback(snapshot)
-      return () => undefined
-    },
-  } as Partial<WorkersApi> as WorkersApi
+  const watch = vi.fn<WorkersApi['watch']>((_input, callback) => {
+    callback(snapshot)
+    return () => undefined
+  })
+  const jobs = { watch } as Partial<WorkersApi> as WorkersApi
   const state = {
     view: { kind: 'agent', agentId: 'chief' },
-    index: { agents: [{ id: 'chief', name: 'Chief' }], sessions: [], routines: [] },
+    index: {
+      agents: [{ id: 'chief', name: 'Chief', ...(backend ? { backend } : {}) }],
+      sessions: [],
+      routines: [],
+      connection: { kind: 'connecting' },
+      ...(server ? { server } : {}),
+    },
   } as unknown as AssistantState
   const store = { subscribe: () => () => undefined, getState: () => state }
   const environment = { workers: jobs, store } as unknown as AssistantEnvironment
-  return render(
-    <AssistantContext.Provider value={environment}>
-      <JobsPanel state={state} agentId="chief" now={Date.parse('2026-11-17T10:02:00.000Z')} />
-    </AssistantContext.Provider>,
-  )
+  return {
+    watch,
+    ...render(
+      <AssistantContext.Provider value={environment}>
+        <JobsPanel state={state} agentId="chief" now={Date.parse('2026-11-17T10:02:00.000Z')} />
+      </AssistantContext.Provider>,
+    ),
+  }
 }
 
 describe('JobsPanel', () => {
@@ -85,5 +106,33 @@ describe('JobsPanel', () => {
     expect(container.textContent).not.toContain('Gateway gaps')
     expect(container.textContent).not.toContain('workspace-list')
     expect(debug).toHaveBeenCalledWith(expect.stringContaining('workspace-list'))
+  })
+
+  it('shows the Gateway error for a Gateway bot while the Gateway is offline', () => {
+    renderPanel([], [], { error: GATEWAY_DOWN })
+    expect(screen.getByText(GATEWAY_DOWN)).toBeTruthy()
+    expect(screen.getByText('No workers for this bot.')).toBeTruthy()
+  })
+
+  it('shows a quiet empty state for a Maru Server bot while the Gateway is offline', () => {
+    const { container, watch } = renderPanel([], [], {
+      backend: 'maru-server',
+      server: { kind: 'connected' },
+      error: GATEWAY_DOWN,
+    })
+    expect(container.textContent).not.toContain('Gateway')
+    expect(screen.getByText('No Workers yet.')).toBeTruthy()
+    expect(watch).not.toHaveBeenCalled()
+  })
+
+  it('names Maru Server when a server bot has no server connection', () => {
+    const { container } = renderPanel([], [], {
+      backend: 'maru-server',
+      server: { kind: 'reconnecting', retryInMs: 2000, reason: 'socket closed' },
+      error: GATEWAY_DOWN,
+    })
+    expect(container.textContent).not.toContain('Gateway')
+    expect(screen.getByRole('status').textContent).toBe('Maru Server is offline. Reconnecting…')
+    expect(screen.queryByText('No Workers yet.')).toBeNull()
   })
 })
