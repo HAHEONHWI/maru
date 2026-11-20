@@ -23,6 +23,7 @@ import {
   type RequestFrame,
   type Settings,
   type Turn,
+  type Worker,
 } from '@chaeyn/maru-protocol'
 import { WebSocket, WebSocketServer } from 'ws'
 
@@ -82,6 +83,34 @@ export function testApiAccount(
     baseUrl: null,
     skipUntil: null,
     error: null,
+  }
+}
+
+export function testWorker(id: string, bot: string, change: Partial<Worker> = {}): Worker {
+  return {
+    id,
+    bot,
+    conversation: `${bot}-main`,
+    turn: null,
+    kind: 'local-agent',
+    engine: 'claude',
+    prompt: `Work on ${id}`,
+    status: 'running',
+    title: `Worker ${id}`,
+    progress: null,
+    activity: null,
+    stopRequested: false,
+    seen: true,
+    device: null,
+    folder: null,
+    placement: null,
+    tmux: null,
+    transcript: null,
+    capabilities: ['steer', 'stop', 'rerun', 'terminal'],
+    links: null,
+    startedAt: AT,
+    updatedAt: AT,
+    ...change,
   }
 }
 
@@ -147,6 +176,8 @@ export class FakeMaruServer {
   readonly #settingsKeys = new Map<string, Settings>()
   readonly #botKeys = new Map<string, Bot>()
   readonly #profileKeys = new Map<string, { text: string; modifiedAt: string }>()
+  readonly #deviceKeys = new Map<string, Device>()
+  readonly probeFailures = new Map<string, string>()
   #settings: Settings = { permission: 'guarded', effort: null, device: null, folder: null }
   #profile: { text: string; modifiedAt: string | null } = { text: '', modifiedAt: null }
   #clock = 0
@@ -158,6 +189,8 @@ export class FakeMaruServer {
   readonly #approvalKeys = new Map<string, Approval>()
   /** Called on `model.refresh`; by default every list turns fresh with the models it had. */
   onModelRefresh: (() => void) | null = null
+  readonly #workers = new Map<string, Worker>()
+  readonly steers: { id: string; text: string }[] = []
 
   private constructor(http: Server, port: number) {
     this.#http = http
@@ -236,6 +269,28 @@ export class FakeMaruServer {
     }
     this.#bots.delete(id)
     this.#store({ event: 'bot', seq: 0, data: { change: 'delete', id } })
+  }
+
+  workers(): Worker[] {
+    return [...this.#workers.values()]
+  }
+
+  setWorker(worker: Worker): Worker {
+    this.#workers.set(worker.id, worker)
+    this.#store({ event: 'worker', seq: 0, data: worker })
+    return worker
+  }
+
+  updateWorker(id: string, change: Partial<Worker>): Worker {
+    const worker = this.#workers.get(id)
+    if (!worker) throw new Error(`no worker ${id}`)
+    const ended = ['done', 'failed', 'cancelled', 'stale'].includes(change.status ?? '')
+    return this.setWorker({
+      ...worker,
+      ...(ended && change.status !== worker.status ? { seen: false } : {}),
+      ...change,
+      updatedAt: this.#at(),
+    })
   }
 
   accounts(): Account[] {
@@ -366,6 +421,29 @@ export class FakeMaruServer {
     }
     this.#devices.set(id, device)
     this.#store({ event: 'device', seq: 0, data: device })
+  }
+
+  devices(): Device[] {
+    return [...this.#devices.values()]
+  }
+
+  setDevice(device: Device): void {
+    this.#devices.set(device.id, device)
+    this.#store({ event: 'device', seq: 0, data: device })
+  }
+
+  addSshDevice(name: string, host: string, id: string = randomUUID()): Device {
+    const device: Device = {
+      id,
+      name,
+      kind: 'ssh',
+      sshAlias: host,
+      pairedAt: AT,
+      lastSeenAt: null,
+      revoked: false,
+    }
+    this.setDevice(device)
+    return device
   }
 
   prefs(): ClientPrefs {
@@ -973,9 +1051,83 @@ export class FakeMaruServer {
         this.#approvalKeys.set(key, decided)
         return { ok: true, result: decided }
       }
+      case 'worker.list': {
+        const { bot } = request.params
+        if (bot === undefined) return fail('invalid_params', 'worker.list needs a bot')
+        return { ok: true, result: { workers: this.workers().filter((row) => row.bot === bot) } }
+      }
+      case 'worker.steer':
+      case 'worker.stop':
+      case 'worker.rerun':
+      case 'worker.dismiss': {
+        const { id } = request.params
+        const worker = this.#workers.get(id)
+        if (!worker) return fail('not_found', 'no such worker')
+        const action = request.method.slice('worker.'.length) as
+          'steer' | 'stop' | 'rerun' | 'dismiss'
+        if (action !== 'dismiss' && !worker.capabilities.includes(action)) {
+          return fail('forbidden', `this worker cannot ${action}`)
+        }
+        if (request.method === 'worker.steer') {
+          this.steers.push({ id, text: request.params.text })
+          return { ok: true, result: {} }
+        }
+        if (action === 'stop') {
+          this.updateWorker(id, { stopRequested: true })
+          return { ok: true, result: {} }
+        }
+        if (action === 'rerun') {
+          return {
+            ok: true,
+            result: this.updateWorker(id, { status: 'running', stopRequested: false, seen: true }),
+          }
+        }
+        return {
+          ok: true,
+          result: worker.seen ? worker : this.updateWorker(id, { seen: true }),
+        }
+      }
       case 'device.list':
         if (this.#devices.size === 0) return fail('not_found', 'device.list is not in the fake')
         return { ok: true, result: { devices: [...this.#devices.values()] } }
+      case 'device.add': {
+        const params = request.params
+        if (params.kind !== 'ssh') return fail('not_found', 'pairing codes are not in the fake')
+        const replay = this.#deviceKeys.get(params.key)
+        if (replay) return { ok: true, result: { kind: 'ssh', device: replay } }
+        const taken = [...this.#devices.values()].some(
+          (device) => device.kind === 'ssh' && !device.revoked && device.sshAlias === params.host,
+        )
+        if (taken) return fail('conflict', 'an ssh device for this host already exists')
+        const problem = this.probeFailures.get(params.host)
+        if (problem !== undefined) return fail('unavailable', problem)
+        const device = this.addSshDevice(params.name, params.host)
+        this.#deviceKeys.set(params.key, device)
+        return { ok: true, result: { kind: 'ssh', device } }
+      }
+      case 'device.rename': {
+        const { id, name, key } = request.params
+        const replay = this.#deviceKeys.get(key)
+        if (replay) return { ok: true, result: replay }
+        const existing = this.#devices.get(id)
+        if (!existing) return fail('not_found', `no device ${id}`)
+        const device = { ...existing, name }
+        this.setDevice(device)
+        this.#deviceKeys.set(key, device)
+        return { ok: true, result: device }
+      }
+      case 'device.revoke': {
+        const existing = this.#devices.get(request.params.id)
+        if (!existing) return fail('not_found', `no device ${request.params.id}`)
+        if (existing.kind === 'primary') {
+          return fail('forbidden', 'the primary device cannot be revoked')
+        }
+        if (!existing.revoked) {
+          this.setDevice({ ...existing, revoked: true })
+          this.revoke(existing.id)
+        }
+        return { ok: true, result: {} }
+      }
       default:
         return fail('not_found', `${request.method} is not in the fake`)
     }

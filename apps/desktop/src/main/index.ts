@@ -57,6 +57,8 @@ import { registerClientPrefsIpc } from './server/prefs-ipc'
 import { withServerBotAppearance } from './server/appearance'
 import { createServerSettingsService } from './server/settings'
 import { registerServerSettingsIpc } from './server/settings-ipc'
+import { createServerDevicesService } from './server/devices'
+import { registerServerDevicesIpc } from './server/devices-ipc'
 import { createMaruServerService } from './server/service'
 import { probeGatewayWithScopeFallback } from './connection/probe'
 import { diagnosticsReport } from './diagnostics'
@@ -504,6 +506,20 @@ async function runApp(): Promise<void> {
     stopAppearanceIpc()
     stopClientPrefsIpc()
     serverPrefs.stop()
+  })
+  const serverDevices = createServerDevicesService({
+    source: maruServerAccountSource(maruServer),
+    self: () => maruServer.paired()?.device ?? null,
+    log: (message) => log.warn('maru-server', message),
+  })
+  const stopServerDevicesIpc = registerServerDevicesIpc({
+    ipc: ipcMain,
+    service: serverDevices,
+    getWindow: () => mainWindow,
+  })
+  app.on('will-quit', () => {
+    stopServerDevicesIpc()
+    serverDevices.stop()
   })
   const stopLayoutIpc = registerWorkspaceLayoutIpc({
     ipc: ipcMain,

@@ -1,0 +1,199 @@
+import { generateKeyPairSync, sign } from 'node:crypto'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import type { ServerDevicesSnapshot } from '../../shared/server-devices'
+import { maruServerAccountSource } from './accounts'
+import { createServerDevicesService, type ServerDevicesService } from './devices'
+import { FakeMaruServer } from './fake-server'
+import { createMaruServerService, type MaruServerService } from './service'
+
+const cleanups: (() => Promise<void> | void)[] = []
+afterEach(async () => {
+  for (const step of cleanups.splice(0).reverse()) await step()
+})
+
+function identity() {
+  const { publicKey, privateKey } = generateKeyPairSync('ed25519')
+  return {
+    publicKey: String(publicKey.export({ format: 'jwk' }).x),
+    sign: (text: string) => sign(null, Buffer.from(text, 'utf8'), privateKey).toString('base64url'),
+  }
+}
+
+type Client = {
+  connection: MaruServerService
+  devices: ServerDevicesService
+  snapshots: ServerDevicesSnapshot[]
+}
+
+function openClient(): Client {
+  let text: string | null = null
+  const connection = createMaruServerService({
+    file: { read: () => text, write: (next) => (text = next) },
+    identity: identity(),
+    headers: () => undefined,
+    fetch: (url, init) => fetch(url, init),
+    deviceName: 'Maru (desktop)',
+    log: () => undefined,
+    client: { delay: () => 5 },
+  })
+  const devices = createServerDevicesService({
+    source: maruServerAccountSource(connection),
+    self: () => connection.paired()?.device ?? null,
+  })
+  const snapshots: ServerDevicesSnapshot[] = []
+  devices.onChange((snapshot) => snapshots.push(snapshot))
+  cleanups.push(() => {
+    devices.stop()
+    connection.stop()
+  })
+  return { connection, devices, snapshots }
+}
+
+async function startServer() {
+  const server = await FakeMaruServer.start()
+  cleanups.push(() => server.close())
+  server.setPrimaryDevice('home-server', 'primary')
+  return server
+}
+
+async function pair(server: FakeMaruServer, client: Client) {
+  const paired = await client.connection.pair({ url: server.url, code: server.issueCode() })
+  expect(paired.ok).toBe(true)
+  await vi.waitFor(() => expect(client.devices.snapshot().state).toBe('ready'))
+}
+
+function listed(client: Client) {
+  const snapshot = client.devices.snapshot()
+  return snapshot.state === 'ready' ? snapshot.devices : []
+}
+
+describe('server devices service', () => {
+  it('is off until a server is paired', () => {
+    expect(openClient().devices.snapshot()).toEqual({ state: 'off' })
+  })
+
+  it('lists the primary first, marks this device, and leaves out revoked devices', async () => {
+    const server = await startServer()
+    server.addSshDevice('Build box', 'build-box', 'ssh-1')
+    const old = server.addSshDevice('Old box', 'old-box', 'ssh-2')
+    server.setDevice({ ...old, revoked: true })
+    const client = openClient()
+    await pair(server, client)
+    const self = client.connection.paired()?.device ?? ''
+    server.setDevice({
+      id: self,
+      kind: 'client',
+      name: 'Laptop',
+      pairedAt: null,
+      lastSeenAt: null,
+      revoked: false,
+    })
+
+    await vi.waitFor(() => expect(listed(client)).toHaveLength(3))
+    expect(listed(client).map((device) => [device.name, device.kind, device.self])).toEqual([
+      ['home-server', 'primary', false],
+      ['Build box', 'ssh', false],
+      ['Laptop', 'client', true],
+    ])
+    expect(listed(client)[1]?.sshAlias).toBe('build-box')
+  })
+
+  it('adds an ssh device by host alias', async () => {
+    const server = await startServer()
+    const client = openClient()
+    await pair(server, client)
+
+    expect(await client.devices.add({ name: 'Build box', host: 'build-box' })).toEqual({ ok: true })
+
+    const request = server.requests.find((frame) => frame.method === 'device.add')
+    expect(request?.params).toEqual({
+      kind: 'ssh',
+      name: 'Build box',
+      host: 'build-box',
+      key: expect.any(String),
+    })
+    expect(listed(client).map((device) => device.sshAlias)).toEqual([null, 'build-box'])
+  })
+
+  it('returns the probe failure class and adds nothing', async () => {
+    const server = await startServer()
+    server.probeFailures.set('far-box', 'host-key-unknown: far-box: host key is not known')
+    const client = openClient()
+    await pair(server, client)
+
+    expect(await client.devices.add({ name: 'far-box', host: 'far-box' })).toEqual({
+      ok: false,
+      problem: 'host-key-unknown',
+      error: 'far-box: host key is not known',
+    })
+    expect(listed(client)).toHaveLength(1)
+  })
+
+  it('renames and revokes a device', async () => {
+    const server = await startServer()
+    server.addSshDevice('Build box', 'build-box', 'ssh-1')
+    const client = openClient()
+    await pair(server, client)
+
+    expect(await client.devices.rename({ id: 'ssh-1', name: 'GPU box' })).toEqual({ ok: true })
+    expect(listed(client)[1]?.name).toBe('GPU box')
+
+    expect(await client.devices.revoke('ssh-1')).toEqual({ ok: true })
+    expect(server.devices().find((device) => device.id === 'ssh-1')?.revoked).toBe(true)
+    expect(listed(client).map((device) => device.id)).toEqual(['primary'])
+  })
+
+  it('shows a refused revoke as an error', async () => {
+    const server = await startServer()
+    const client = openClient()
+    await pair(server, client)
+
+    expect(await client.devices.revoke('primary')).toEqual({
+      ok: false,
+      error: 'the primary device cannot be revoked',
+      problem: null,
+    })
+  })
+
+  it('updates the list from device events sent by another client', async () => {
+    const server = await startServer()
+    const first = openClient()
+    const second = openClient()
+    await pair(server, first)
+    await pair(server, second)
+
+    await first.devices.add({ name: 'Build box', host: 'build-box' })
+    await vi.waitFor(() =>
+      expect(listed(second).map((device) => device.name)).toContain('Build box'),
+    )
+
+    const added = listed(second).find((device) => device.name === 'Build box')?.id ?? ''
+    await first.devices.rename({ id: added, name: 'GPU box' })
+    await vi.waitFor(() => expect(listed(second).map((device) => device.name)).toContain('GPU box'))
+
+    await first.devices.revoke(added)
+    await vi.waitFor(() => expect(listed(second).map((device) => device.id)).toEqual(['primary']))
+  })
+
+  it('refuses changes while the server is offline', async () => {
+    const server = await startServer()
+    const client = openClient()
+    await pair(server, client)
+    await server.close()
+    await vi.waitFor(() => expect(client.devices.snapshot().state).toBe('offline'))
+
+    expect(await client.devices.add({ name: 'x', host: 'x' })).toEqual({
+      ok: false,
+      error: 'Maru Server is not connected.',
+      problem: null,
+    })
+  })
+
+  it('goes off again when the server is removed', async () => {
+    const server = await startServer()
+    const client = openClient()
+    await pair(server, client)
+    client.connection.remove()
+    expect(client.devices.snapshot()).toEqual({ state: 'off' })
+  })
+})

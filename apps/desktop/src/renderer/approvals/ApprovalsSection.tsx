@@ -23,11 +23,11 @@ function serverText(state: ServerApprovalsState | undefined): string | null {
   return state === 'offline' ? 'Maru Server is offline. Reconnecting…' : null
 }
 
-export function ApprovalsSection() {
+export function ApprovalsSection({ gateway = true }: { gateway?: boolean }) {
   const snapshot = useApprovals()
   const now = useNow(1000)
   const pending = snapshot?.pending ?? []
-  const status = linkText(snapshot?.link)
+  const status = gateway ? linkText(snapshot?.link) : null
   const serverStatus = serverText(snapshot?.server)
 
   return (
