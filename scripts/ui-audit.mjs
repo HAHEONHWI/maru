@@ -139,6 +139,7 @@ export const STATES = [
     scenario: "default",
     enter: ["subscriptions-settings"],
   },
+  { id: "queue-edit", scenario: "default", enter: ["queue-edit", 2] },
 ];
 
 const SCENARIOS = {
@@ -259,6 +260,38 @@ export async function enterState(action, arg, mac) {
   if (action === "bot") {
     chord(String(arg), `Digit${arg}`, true);
     return wait(() => document.querySelector(".composer-input"), "composer");
+  }
+  if (action === "queue-edit") {
+    const key = "maru.messageQueue";
+    localStorage.setItem(
+      key,
+      JSON.stringify({
+        "agent:research:main": [
+          { id: "audit-queue-1", text: "Also compare the two battery papers from last week." },
+          {
+            id: "audit-queue-2",
+            text: "Then draft a short summary I can send to the team,\nwith the open questions at the end.",
+          },
+          { id: "audit-queue-3", text: "Skip the charts for now." },
+        ],
+      }),
+    );
+    chord(String(arg), `Digit${arg}`, true);
+    try {
+      await wait(
+        () => document.querySelectorAll(".message-queue-item").length === 3,
+        "three queued messages",
+      );
+    } finally {
+      localStorage.removeItem(key);
+    }
+    document
+      .querySelector("button[aria-label='Edit queued message 2']")
+      .click();
+    return wait(
+      () => document.querySelector(".message-queue-text[data-editing]"),
+      "queued message in edit mode",
+    ).then(() => true);
   }
   if (action === "bot-image") {
     chord(String(arg), `Digit${arg}`, true);
