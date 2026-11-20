@@ -605,6 +605,7 @@ export const METHOD_SAMPLES: MethodSamples = {
         prompt: "Watch the cloud run",
         adapter: { name: "cursor-cloud", agentId: "agent-1", everySeconds: 30 },
       },
+      { id: "worker-4", title: "Fix", kind: "local-agent", prompt: "Fix the test", bot: "bot-test", engine: "claude", folder: "/srv/work" },
     ],
     result: [sampleWorker],
   },

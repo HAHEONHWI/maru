@@ -266,6 +266,7 @@ export const METHODS = {
         status: oneOf(WORKER_STATUSES),
         links: workerLinks,
         adapter: workerAdapter,
+        folder: filePath,
       },
     ),
     result: worker,

@@ -4660,6 +4660,11 @@ html:lang(ko) .composer-input {
 }
 
 .schedule-editor-dialog {
+  position: fixed;
+  top: 50%;
+  left: 50%;
+  z-index: var(--z-overlay);
+  transform: translate(-50%, -50%);
   width: min(420px, calc(100vw - 48px));
   padding: var(--space-5);
   border-radius: var(--radius-xl);

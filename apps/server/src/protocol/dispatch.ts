@@ -11,12 +11,9 @@ import {
   listWorkersFor,
   markConversationWorkersSeen,
   readWorkerInbox,
-  rerunWorker,
-  startWorker,
-  steerWorker,
-  stopWorker,
   updateWorker,
 } from "../workers/workers.js";
+import { rerunWorkerNow, startWorkerNow, steerWorkerNow, stopWorkerNow } from "../workers/launch.js";
 import { armAdapter, setAdapterKey, syncAdapters } from "../workers/adapters.js";
 import { deleteBotFile, listBotFiles, provisionBotFolder, readBotFile, removeBotFolder, writeBotFile } from "../bots/files.js";
 import { readProfile, writeProfile } from "../bots/profile.js";
@@ -221,23 +218,23 @@ const HANDLERS: { readonly [M in MethodName]?: Handler<M> } = {
   "routine.run": (services, caller, params) => runRoutine(services, caller, params),
   "worker.list": ({ db }, caller, params) => listWorkersFor(db, caller, params.bot, params.finishedBefore),
   "worker.start": async (services, caller, params) => {
-    const worker = startWorker(services, caller, params);
+    const worker = await startWorkerNow(services, caller, params);
     if (params.adapter === undefined) return worker;
     return armAdapter(services, worker.id, params.adapter);
   },
   "worker.update": (services, caller, params) => updateWorker(services, caller, params),
   "worker.finish": (services, caller, params) => finishWorker(services, caller, params),
   "worker.inbox": ({ db }, caller, params) => readWorkerInbox(db, caller, params.id),
-  "worker.steer": (services, caller, params) => {
-    steerWorker(services, caller, params);
+  "worker.steer": async (services, caller, params) => {
+    await steerWorkerNow(services, caller, params);
     return {};
   },
   "worker.stop": (services, caller, params) => {
-    stopWorker(services, caller, params);
+    stopWorkerNow(services, caller, params);
     return {};
   },
   "worker.rerun": async (services, caller, params) => {
-    const worker = rerunWorker(services, caller, params);
+    const worker = await rerunWorkerNow(services, caller, params);
     await syncAdapters(services);
     return worker;
   },
