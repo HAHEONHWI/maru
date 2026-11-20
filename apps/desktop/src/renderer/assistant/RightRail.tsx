@@ -264,19 +264,21 @@ function WorkersRail({
       <Approvals gateway={!server} />
       {(routines.length > 0 || (server && agentId)) && (
         <section className="rail-card" aria-labelledby="rail-routines">
-          <h3 className="rail-card-title" id="rail-routines">
-            <Icon name="clock" size={14} />
-            Upcoming routines
+          <div className="rail-card-header">
+            <h3 className="rail-card-title" id="rail-routines">
+              <Icon name="clock" size={14} />
+              Upcoming routines
+            </h3>
             {server && agentId && (
               <button
                 type="button"
-                className="routine-run-button rail-card-action"
+                className="routine-run-button"
                 onClick={() => setCreating(true)}
               >
                 New routine
               </button>
             )}
-          </h3>
+          </div>
           {routines.length > 0 ? (
             <ul className="rail-list">
               {routines.map((routine) => (

@@ -4720,8 +4720,16 @@ html:lang(ko) .composer-input {
   font-size: var(--text-sm);
 }
 
-.rail-card-action {
-  margin-left: auto;
+.rail-card-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  margin-bottom: var(--space-1);
+}
+
+.rail-card-header .rail-card-title {
+  margin-bottom: 0;
 }
 
 .settings-card {

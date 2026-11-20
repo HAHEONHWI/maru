@@ -216,3 +216,74 @@ describe('Upcoming routines', () => {
     expect(screen.getByText('Weekdays at 7:30 AM')).toBeTruthy()
   })
 })
+
+describe('Upcoming routines for a Maru Server bot', () => {
+  const serverRoutine: Routine = {
+    id: 'srv-brief',
+    name: 'Server brief',
+    agentId: 'briefing',
+    enabled: true,
+    schedule: 'Weekdays at 8:15 AM (Asia/Seoul)',
+    cronExpr: null,
+    tz: 'Asia/Seoul',
+    scheduleKind: 'cron',
+    weekly: { days: [1, 2, 3, 4, 5], times: [{ hour: 8, minute: 15 }] },
+    nextRunAt: now + 60_000,
+    lastStatus: null,
+    sessionKey: MAIN,
+    backend: 'maru-server',
+    prompt: 'Brief me',
+  }
+  const serverIndex = (list: Routine[]): AssistantIndex => ({
+    ...index,
+    agents: index.agents.map((agent) => ({ ...agent, backend: 'maru-server' as const })),
+    sessions: index.sessions.filter((session) => !session.briefing),
+    routines: list,
+  })
+  const serverApi = (list: Routine[], overrides: Partial<AssistantApi> = {}) =>
+    stubApi({
+      snapshot: vi.fn(async () => ({ index: serverIndex(list), runs: [], subagents: [] })),
+      createRoutine: vi.fn(async () => ({ ok: true as const })),
+      editRoutine: vi.fn(async () => ({ ok: true as const })),
+      deleteRoutine: vi.fn(async () => ({ ok: true as const })),
+      ...overrides,
+    })
+
+  it('offers New routine with no routines yet and creates one on the server', async () => {
+    const api = serverApi([])
+    await renderPanel(api)
+    expect(screen.getByText('No routines yet.')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'New routine' }))
+    fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Alerts' } })
+    fireEvent.change(screen.getByLabelText('Prompt'), { target: { value: 'Check my inbox' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Create routine' }))
+    await waitFor(() =>
+      expect(api.createRoutine).toHaveBeenCalledWith(
+        expect.objectContaining({ agentId: 'briefing', name: 'Alerts', prompt: 'Check my inbox' }),
+      ),
+    )
+  })
+
+  it('edits name, prompt, and schedule of a server routine and runs it on the server', async () => {
+    const api = serverApi([serverRoutine])
+    await renderPanel(api)
+    fireEvent.click(screen.getByRole('button', { name: 'Run Server brief now' }))
+    expect(screen.getByText(/asks the Maru Server to start this routine now/)).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Run now' }))
+    await waitFor(() => expect(api.runRoutine).toHaveBeenCalledWith('srv-brief'))
+
+    fireEvent.click(screen.getByRole('button', { name: 'Edit Server brief' }))
+    expect(screen.getByRole('heading', { name: 'Edit Server brief' })).toBeTruthy()
+    fireEvent.change(screen.getByLabelText('Prompt'), { target: { value: 'Brief me shorter' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+    await waitFor(() =>
+      expect(api.editRoutine).toHaveBeenCalledWith({
+        id: 'srv-brief',
+        name: 'Server brief',
+        prompt: 'Brief me shorter',
+        schedule: { days: [1, 2, 3, 4, 5], times: [{ hour: 8, minute: 15 }] },
+      }),
+    )
+    expect(api.updateRoutineSchedule).not.toHaveBeenCalled()
+  })
+})
