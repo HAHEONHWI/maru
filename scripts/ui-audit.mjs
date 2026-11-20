@@ -515,7 +515,7 @@ export async function enterState(action, arg, mac) {
       () => document.querySelector("textarea.composer-input"),
       "team composer",
     );
-    if (!document.querySelector(".mention-chip")) {
+    if (!document.querySelector(".mention-sent")) {
       composer.focus();
       setReactValue(
         composer,
@@ -528,7 +528,7 @@ export async function enterState(action, arg, mac) {
         "enabled send button",
       );
       sendButton.click();
-      await wait(() => document.querySelector(".mention-chip"), "mention chip");
+      await wait(() => document.querySelector(".mention-sent"), "sent mention");
     }
     composer.focus();
     setReactValue(composer, "Hey @");
