@@ -17,6 +17,7 @@ import { Icon } from '../assistant/icons'
 import { selectCurrentAgent, selectTranscript } from '../assistant/store'
 import { IconButton } from '../assistant/ui'
 import { locationLabel, STATE_LABEL } from '../runs/format'
+import { remoteCwd, remoteLabel, useRemoteShell } from '../runs/remoteShell'
 import { LocationBadge } from '../runs/RunsSection'
 import { TerminalPlaceDialog } from '../runs/LaunchDialogs'
 import { openNewTerminal } from '../runs/newTerminal'
@@ -437,6 +438,8 @@ function SessionPaneBody({
   const terminal = listing?.terminals.find((candidate) => candidate.key === sessionKey)
   const name = isTerm ? (terminal?.name ?? sessionRef.id) : (run?.name ?? runName(sessionRef.id))
   const location = locationLabel(listing?.locations, sessionRef.location)
+  const remote = useRemoteShell(sessionKey, isTerm)
+  const cwd = remoteCwd(terminal?.cwd, remote)
   const title = name
   // The listing drops a terminal once its shell exits; Restart shell still
   // reopens in the folder it last showed.
@@ -454,14 +457,14 @@ function SessionPaneBody({
   }, [isTerm, disconnected])
   const secondary = (
     <>
-      <LocationBadge label={location} />
+      <LocationBadge label={remoteLabel(location, remote)} />
       {paneApi ? (
         <span className="pane-header-state" role="status">
           {shellEnded ? 'Shell ended' : paneApi.status}
         </span>
       ) : null}
       {!isTerm && run && <span className="pane-header-state">{STATE_LABEL[run.state]}</span>}
-      {isTerm && terminal?.cwd ? <span className="pane-header-cwd">{terminal.cwd}</span> : null}
+      {isTerm && cwd ? <span className="pane-header-cwd">{cwd}</span> : null}
     </>
   )
 

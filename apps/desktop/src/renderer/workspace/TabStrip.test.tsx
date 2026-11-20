@@ -153,7 +153,9 @@ beforeEach(() => {
   resetWorkspaceState()
   resetPaneIds()
   closeTerminal.mockResolvedValue({ ok: true })
-  ;(window as unknown as { maru: unknown }).maru = { runs: { closeTerminal } }
+  ;(window as unknown as { maru: unknown }).maru = {
+    runs: { closeTerminal, onData: () => () => undefined, onRemote: () => () => undefined },
+  }
 })
 
 afterEach(() => {
