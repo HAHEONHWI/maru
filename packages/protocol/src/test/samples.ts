@@ -464,6 +464,64 @@ export const METHOD_SAMPLES: MethodSamples = {
     ],
     result: [{ turn: "turn-4" }],
   },
+  "conversation.queue.list": {
+    params: [{ conversation: "conv-main" }],
+    result: [
+      {
+        items: [
+          {
+            turn: "turn-2",
+            message: "msg-9",
+            text: "later",
+            attachments: [],
+            createdAt: at,
+            editedAt: null,
+            position: 0,
+          },
+        ],
+      },
+    ],
+  },
+  "conversation.queue.edit": {
+    params: [{ conversation: "conv-main", turn: "turn-2", text: "later", key: "k-q1" }],
+    result: [
+      {
+        turn: "turn-2",
+        message: "msg-9",
+        text: "later",
+        attachments: [],
+        createdAt: at,
+        editedAt: at,
+        position: 0,
+      },
+    ],
+  },
+  "conversation.queue.remove": {
+    params: [{ conversation: "conv-main", turn: "turn-2", key: "k-q2" }],
+    result: [{}],
+  },
+  "conversation.queue.move": {
+    params: [{ conversation: "conv-main", turn: "turn-2", index: 0, key: "k-q3" }],
+    result: [
+      {
+        items: [
+          {
+            turn: "turn-2",
+            message: "msg-9",
+            text: "later",
+            attachments: [],
+            createdAt: at,
+            editedAt: at,
+            position: 0,
+          },
+        ],
+      },
+    ],
+  },
+  "conversation.queue.sendNow": {
+    params: [{ conversation: "conv-main", turn: "turn-2", key: "k-q4" }],
+    result: [{ turn: "turn-2" }],
+  },
   "conversation.settings": {
     params: [
       { conversation: "conv-main", key: "k-8", model: { account: "acct-key", model: "model-a" } },
@@ -684,6 +742,19 @@ export const METHOD_SAMPLES: MethodSamples = {
     params: [{ device: "dev-1", id: "20260102-0304-say-hello", key: "k-33" }],
     result: [{ run: { ...sampleRun, state: "stopped", live: false, endedAt: at } }],
   },
+  "terminal.open": {
+    params: [
+      { target: { kind: "run", device: "dev-1", id: "20260102-0304-say-hello" }, mode: "control" },
+      { target: { kind: "worker", id: "worker-1" }, mode: "watch" },
+    ],
+    result: [
+      {
+        ticket: "ticket-sample",
+        path: "/terminal/ticket-sample",
+        expiresAt: "2026-01-02T03:05:05.000Z",
+      },
+    ],
+  },
   "connector.list": { params: [{}], result: [{ connectors: [sampleConnector, sampleStdioConnector] }] },
   "connector.add": {
     params: [
@@ -840,5 +911,21 @@ export const EVENT_SAMPLES: EventSamples = {
     { change: "groups", groups: [sampleGroup] },
     { change: "appearance", bot: "bot-test", avatarId: "star", colorSlot: 3, displayName: "Ada" },
     { change: "appearance", bot: "bot-test" },
+  ],
+  "conversation.queue": [
+    {
+      conversation: "conv-main",
+      items: [
+        {
+          turn: "turn-2",
+          message: "msg-9",
+          text: "later",
+          attachments: [],
+          createdAt: at,
+          editedAt: null,
+          position: 0,
+        },
+      ],
+    },
   ],
 };

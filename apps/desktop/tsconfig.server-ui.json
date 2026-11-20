@@ -8,6 +8,7 @@
       "@chaeyn/maru-openclaw-bridge": ["../../packages/openclaw-bridge/src/node.ts"],
       "@chaeyn/maru-jobs": ["../../packages/maru-jobs/src/index.ts"],
       "@chaeyn/maru-protocol": ["../../packages/protocol/src/index.ts"],
+      "@chaeyn/maru-sign-in": ["../../packages/sign-in/src/index.ts"],
       "@chaeyn/maru-runner/model": ["../../packages/runner/src/model.ts"]
     }
   },

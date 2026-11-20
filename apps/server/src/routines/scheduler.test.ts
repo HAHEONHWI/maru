@@ -10,6 +10,7 @@ import { migrate, openDatabase } from "../db/database.js";
 import { int, text, textOrNull } from "../db/rows.js";
 import { removeTempDirs, tempDatabaseFile } from "../db/temp-database.test-util.js";
 import { PairingCodes } from "../devices/pairing.js";
+import { createTicketStore } from "../terminal/tickets.js";
 import { sendConversation, type LoopHost } from "../loop/engine.js";
 import { Hub } from "../protocol/hub.js";
 import { renderEvent } from "../protocol/events.js";
@@ -224,7 +225,7 @@ describe("routine scheduler", () => {
         stream: async function* () {
           const turnId = routineTurn(db);
           await postConversation(
-            { ...host, pairing: new PairingCodes(), mcp: unavailableMcpClient, dataDir: "", runEnv: {} },
+            { ...host, pairing: new PairingCodes(), mcp: unavailableMcpClient, dataDir: "", runEnv: {}, tickets: createTicketStore(host.now) },
             { kind: "bot", botId: "bot-1", conversationId, turnId, orchestrator: false },
             { id: "quiet-1", text: "", key: "quiet-key", post: "quiet", conversation: conversationId },
           );

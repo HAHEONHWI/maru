@@ -1,0 +1,266 @@
+import { randomBytes } from "node:crypto";
+import type { IncomingMessage } from "node:http";
+import { join } from "node:path";
+import type { Duplex } from "node:stream";
+import { StringDecoder } from "node:string_decoder";
+import { isPlainObject, parseJson } from "@chaeyn/maru-protocol";
+import {
+  createSshExec,
+  createTmux,
+  ptyEnv,
+  sshPtyCommand,
+  sshTmux,
+  TMUX_UTF8,
+  VIEWER_PREFIX,
+  type Pty,
+  type SpawnPty,
+  type Tmux,
+} from "@chaeyn/maru-runner";
+import { WebSocketServer, type RawData, type WebSocket } from "ws";
+import type { TerminalGrant, TicketStore } from "./tickets.js";
+
+export type { SpawnPty };
+
+const TERMINAL_PREFIX = "/terminal/";
+
+const PLACEHOLDER_WINDOW = "maru-placeholder";
+
+const DEFAULT_COLS = 80;
+const DEFAULT_ROWS = 24;
+const MIN_SIZE = 2;
+const MAX_SIZE = 500;
+
+const MAX_FRAME_BYTES = 1_000_000;
+
+const SOCKET_OPEN = 1;
+
+const CLOSE_NORMAL = 1000;
+const CLOSE_GOING_AWAY = 1001;
+const CLOSE_FAILED = 1011;
+
+const CLOSE_HANDSHAKE_MS = 1_000;
+
+export interface TerminalServices {
+  readonly tickets: TicketStore;
+  readonly dataDir: string;
+  readonly runEnv: NodeJS.ProcessEnv;
+}
+
+export interface TerminalHandler {
+  handle(request: IncomingMessage, socket: Duplex, head: Buffer): void;
+  close(): Promise<void>;
+}
+
+interface Source {
+  readonly tmux: Tmux;
+  readonly ptyCommand: (args: readonly string[]) => [string, string[]];
+}
+
+interface TermSize {
+  readonly cols: number;
+  readonly rows: number;
+}
+
+export function isTerminalPath(url: string | undefined): boolean {
+  return url !== undefined && url.startsWith(TERMINAL_PREFIX);
+}
+
+export async function loadNodePty(): Promise<SpawnPty> {
+  const module = await import("node-pty");
+  return (file, args, options) => {
+    const base = { name: options.name, cols: options.cols, rows: options.rows, env: options.env };
+    return options.cwd === undefined
+      ? module.spawn(file, args, base)
+      : module.spawn(file, args, { ...base, cwd: options.cwd });
+  };
+}
+
+export function attachTerminals(services: TerminalServices, loadPty: () => Promise<SpawnPty>): TerminalHandler {
+  const terminals = new WebSocketServer({
+    noServer: true,
+    maxPayload: MAX_FRAME_BYTES,
+    perMessageDeflate: false,
+  });
+  let closing: Promise<void> | undefined;
+
+  const session = (socket: WebSocket, grant: TerminalGrant, spawnPty: SpawnPty): void => {
+    const viewer = `${VIEWER_PREFIX}${randomBytes(8).toString("hex")}`;
+    const source = sourceOf(grant, services);
+    const decoder = new StringDecoder("utf8");
+    let size: TermSize = { cols: DEFAULT_COLS, rows: DEFAULT_ROWS };
+    let pty: Pty | null = null;
+    let exited = false;
+    let ended = false;
+    const opened = openViewer(source, grant, viewer, spawnPty, services.runEnv, () => size).catch(() => null);
+    const end = (): void => {
+      if (ended) return;
+      ended = true;
+      void opened.then(async (started) => {
+        if (started !== null && !exited) started.kill();
+        await source.tmux(["kill-session", "-t", `=${viewer}`]).catch(() => undefined);
+      });
+    };
+    socket.on("message", (data, isBinary) => {
+      if (isBinary) {
+        if (grant.mode === "control" && pty !== null && !exited) pty.write(decoder.write(bytesOf(data)));
+        return;
+      }
+      const next = readSize(bytesOf(data).toString("utf8"));
+      if (next === null) return;
+      size = next;
+      if (pty !== null && !exited) pty.resize(next.cols, next.rows);
+    });
+    socket.on("close", end);
+    socket.on("error", end);
+    void opened.then((started) => {
+      if (started === null) {
+        end();
+        socket.close(CLOSE_FAILED, "attach failed");
+        return;
+      }
+      if (ended) return;
+      pty = started;
+      started.onData((chunk) => {
+        if (socket.readyState === SOCKET_OPEN) socket.send(Buffer.from(chunk, "utf8"), { binary: true });
+      });
+      started.onExit((event) => {
+        exited = true;
+        end();
+        socket.close(CLOSE_NORMAL, `exit:${String(event.exitCode)}`);
+      });
+    });
+  };
+
+  const start = async (request: IncomingMessage, socket: Duplex, head: Buffer): Promise<void> => {
+    const drop = (): void => {
+      socket.destroy();
+    };
+    socket.on("error", drop);
+    const ticket = ticketOf(request.url);
+    const grant = ticket === null ? null : services.tickets.redeem(ticket);
+    if (grant === null) {
+      refuse(socket, "403 Forbidden");
+      return;
+    }
+    let spawnPty: SpawnPty;
+    try {
+      spawnPty = await loadPty();
+    } catch {
+      refuse(socket, "503 Service Unavailable");
+      return;
+    }
+    if (closing !== undefined || socket.destroyed) {
+      socket.destroy();
+      return;
+    }
+    socket.off("error", drop);
+    terminals.handleUpgrade(request, socket, head, (upgraded) => {
+      session(upgraded, grant, spawnPty);
+    });
+  };
+
+  const close = (): Promise<void> => {
+    if (closing !== undefined) return closing;
+    for (const socket of [...terminals.clients]) socket.close(CLOSE_GOING_AWAY, "going away");
+    closing = new Promise((resolve, reject) => {
+      const timer = setTimeout(() => {
+        for (const socket of [...terminals.clients]) socket.terminate();
+      }, CLOSE_HANDSHAKE_MS);
+      terminals.close((error) => {
+        clearTimeout(timer);
+        if (error) reject(error);
+        else resolve();
+      });
+    });
+    return closing;
+  };
+
+  return {
+    handle(request, socket, head) {
+      void start(request, socket, head).catch(() => {
+        socket.destroy();
+      });
+    },
+    close,
+  };
+}
+
+function sourceOf(grant: TerminalGrant, services: TerminalServices): Source {
+  if (grant.sshAlias === null) {
+    return {
+      tmux: createTmux(services.runEnv),
+      ptyCommand: (args) => ["tmux", [TMUX_UTF8, ...args]],
+    };
+  }
+  const target = { host: grant.sshAlias, socketDir: join(services.dataDir, "ssh") };
+  return {
+    tmux: sshTmux(createSshExec(target, undefined, services.runEnv)),
+    ptyCommand: (args) => sshPtyCommand(target, ["tmux", TMUX_UTF8, ...args]),
+  };
+}
+
+async function openViewer(
+  source: Source,
+  grant: TerminalGrant,
+  viewer: string,
+  spawnPty: SpawnPty,
+  env: NodeJS.ProcessEnv,
+  size: () => TermSize,
+): Promise<Pty> {
+  const window = windowOf(grant.tmuxTarget);
+  if (window === null) throw new Error("the grant has no tmux window");
+  const steps = [
+    ["new-session", "-d", "-s", viewer, "-n", PLACEHOLDER_WINDOW, "sleep", "86400"],
+    ["link-window", "-k", "-s", window, "-t", `=${viewer}:=${PLACEHOLDER_WINDOW}`],
+    ["set-option", "-t", `=${viewer}:`, "status", "off"],
+  ];
+  for (const args of steps) {
+    const result = await source.tmux(args);
+    if (!result.ok) throw new Error(`tmux ${args[0] ?? ""} failed`);
+  }
+  const flags = grant.mode === "watch" ? ["-r"] : [];
+  const [file, args] = source.ptyCommand(["attach-session", ...flags, "-t", `=${viewer}`]);
+  const { cols, rows } = size();
+  return spawnPty(file, args, { name: "xterm-256color", cols, rows, env: ptyEnv(env) });
+}
+
+function windowOf(tmuxTarget: string): string | null {
+  const at = tmuxTarget.indexOf(":");
+  if (at <= 0 || at === tmuxTarget.length - 1) return null;
+  return `=${tmuxTarget.slice(0, at)}:=${tmuxTarget.slice(at + 1)}`;
+}
+
+function ticketOf(url: string | undefined): string | null {
+  if (url === undefined) return null;
+  const path = url.split("?")[0] ?? "";
+  if (!path.startsWith(TERMINAL_PREFIX)) return null;
+  const ticket = path.slice(TERMINAL_PREFIX.length);
+  return ticket === "" ? null : ticket;
+}
+
+function readSize(text: string): TermSize | null {
+  const json = parseJson(text);
+  if (!json.ok || !isPlainObject(json.value)) return null;
+  if (json.value.type !== "resize") return null;
+  const cols = json.value.cols;
+  const rows = json.value.rows;
+  if (!isSize(cols) || !isSize(rows)) return null;
+  return { cols, rows };
+}
+
+function isSize(value: unknown): value is number {
+  return typeof value === "number" && Number.isInteger(value) && value >= MIN_SIZE && value <= MAX_SIZE;
+}
+
+function bytesOf(data: RawData): Buffer {
+  if (Buffer.isBuffer(data)) return data;
+  if (Array.isArray(data)) return Buffer.concat(data);
+  return Buffer.from(data);
+}
+
+function refuse(socket: Duplex, status: string): void {
+  socket.once("finish", () => {
+    socket.destroy();
+  });
+  socket.end(`HTTP/1.1 ${status}\r\nConnection: close\r\nContent-Length: 0\r\n\r\n`);
+}

@@ -3,6 +3,7 @@ import type {
   AssistantApi,
   AssistantIndex,
   AssistantPush,
+  ConnectCard,
   Message,
   Routine,
   Run,
@@ -973,10 +974,53 @@ function serverRoutines(): Routine[] {
   ]
 }
 
+function connectCard(
+  text: string,
+  timestamp: number,
+  connect: Partial<ConnectCard> & Pick<ConnectCard, 'reason'>,
+): Message {
+  return msg('system', text, timestamp, {
+    connect: { plugin: null, connector: null, label: null, connected: false, ...connect },
+  })
+}
+
+function seedConnectCards(): Message[] {
+  return [
+    msg('user', 'Find the release checklist and mail it to the school list.', at(2, 9, 10)),
+    connectCard('Connect Code hosting', at(2, 9, 11), { reason: 'install', plugin: 'code' }),
+    connectCard('Sign in to Notes (personal)', at(2, 9, 12), {
+      reason: 'sign-in',
+      plugin: 'notes',
+      connector: 'notes',
+      label: 'personal',
+    }),
+    connectCard('Allow Mail (school)', at(2, 9, 13), {
+      reason: 'permission',
+      plugin: 'workspace',
+      connector: 'mail',
+      label: 'school',
+    }),
+    connectCard('Sign in to Design (studio)', at(2, 9, 14), {
+      reason: 'sign-in',
+      plugin: 'design',
+      connector: 'design',
+      label: 'studio',
+    }),
+    connectCard('Connected', at(2, 9, 15), {
+      reason: 'sign-in',
+      plugin: 'notes',
+      connector: 'notes',
+      label: 'work',
+      connected: true,
+    }),
+  ]
+}
+
 function seedServerThread(): Message[] {
   const digestAt = at(0, 8, 0)
   const deploysAt = at(0, 11, 0)
   return [
+    ...seedConnectCards(),
     msg(
       'user',
       'Check the deploy queue every three hours and tell me what is stuck.',

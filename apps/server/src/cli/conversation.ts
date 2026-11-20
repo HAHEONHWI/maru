@@ -7,6 +7,7 @@ import {
   type Attachment,
   type Message,
   type PermissionMode,
+  type QueuedItem,
 } from "@chaeyn/maru-protocol";
 import { UsageError } from "../daemon/errors.js";
 import { callMethod } from "./client.js";
@@ -33,7 +34,11 @@ export type ConversationArgs =
       readonly permission?: PermissionMode;
       readonly confirm?: "full-access";
     }
-  | { readonly action: "mark-read"; readonly id: string; readonly seq: number };
+  | { readonly action: "mark-read"; readonly id: string; readonly seq: number }
+  | { readonly action: "queue"; readonly sub: "list"; readonly id: string }
+  | { readonly action: "queue"; readonly sub: "edit"; readonly id: string; readonly turn: string; readonly text: string }
+  | { readonly action: "queue"; readonly sub: "rm" | "send-now"; readonly id: string; readonly turn: string }
+  | { readonly action: "queue"; readonly sub: "move"; readonly id: string; readonly turn: string; readonly index: number };
 
 export const CONVERSATION_USAGE = `  conversation read <id> [--before <seq>] [--limit <n>]
                                        print one page of a conversation
@@ -48,6 +53,14 @@ export const CONVERSATION_USAGE = `  conversation read <id> [--before <seq>] [--
                [--effort <level> | --no-effort] [--permission <mode>]
                [--confirm full-access]
   conversation mark-read <id> <seq>    set read-through
+  conversation queue list <id>         list the turns waiting to run
+  conversation queue edit <id> <turn> <text>
+                                       replace a waiting message
+  conversation queue rm <id> <turn>    drop a waiting turn
+  conversation queue move <id> <turn> <index>
+                                       put a waiting turn at a position
+  conversation queue send-now <id> <turn>
+                                       start a waiting turn now
 `;
 
 export function parseConversationArgs(argv: readonly string[]): ConversationArgs {
@@ -59,7 +72,8 @@ export function parseConversationArgs(argv: readonly string[]): ConversationArgs
   if (action === "edit") return parseEdit(rest);
   if (action === "settings") return parseSettings(rest);
   if (action === "mark-read") return parseMarkRead(rest);
-  throw new UsageError("usage: maru conversation read | send | stop | retry | edit | settings | mark-read");
+  if (action === "queue") return parseQueue(rest);
+  throw new UsageError("usage: maru conversation read | send | stop | retry | edit | settings | mark-read | queue");
 }
 
 export async function runConversation(args: ConversationArgs, socketPath: string, env?: NodeJS.ProcessEnv): Promise<string> {
@@ -146,6 +160,8 @@ export async function runConversation(args: ConversationArgs, socketPath: string
       );
       return `read ${String(marked.readSeq)}\nunread ${String(marked.unread)}\n`;
     }
+    case "queue":
+      return runQueue(args, socketPath, env);
   }
 }
 
@@ -336,6 +352,92 @@ function parseMarkRead(argv: readonly string[]): ConversationArgs {
     throw new UsageError("usage: maru conversation mark-read <id> <seq>");
   }
   return { action: "mark-read", id, seq: integerOf(seq, "seq") };
+}
+
+const QUEUE_USAGE = "usage: maru conversation queue list | edit | rm | move | send-now";
+
+function parseQueue(argv: readonly string[]): ConversationArgs {
+  const [sub, ...rest] = argv;
+  if (sub === "list") return { action: "queue", sub, id: one(rest, "usage: maru conversation queue list <id>") };
+  if (sub === "edit") {
+    const usage = "usage: maru conversation queue edit <id> <turn> <text>";
+    const [id, turn] = turnOf(rest, usage);
+    const body = rest[2];
+    if (body === undefined || rest.length !== 3) throw new UsageError(usage);
+    return { action: "queue", sub, id, turn, text: body };
+  }
+  if (sub === "rm" || sub === "send-now") {
+    const usage = `usage: maru conversation queue ${sub} <id> <turn>`;
+    const [id, turn] = turnOf(rest, usage);
+    if (rest.length !== 2) throw new UsageError(usage);
+    return { action: "queue", sub, id, turn };
+  }
+  if (sub === "move") {
+    const usage = "usage: maru conversation queue move <id> <turn> <index>";
+    const [id, turn] = turnOf(rest, usage);
+    const index = rest[2];
+    if (index === undefined || rest.length !== 3) throw new UsageError(usage);
+    return { action: "queue", sub, id, turn, index: integerOf(index, "index") };
+  }
+  throw new UsageError(QUEUE_USAGE);
+}
+
+function turnOf(argv: readonly string[], usage: string): readonly [string, string] {
+  const [id, turn] = argv;
+  if (id === undefined || turn === undefined || id.startsWith("-") || turn.startsWith("-")) throw new UsageError(usage);
+  return [id, turn];
+}
+
+async function runQueue(
+  args: Extract<ConversationArgs, { readonly action: "queue" }>,
+  socketPath: string,
+  env?: NodeJS.ProcessEnv,
+): Promise<string> {
+  const target = { conversation: args.id };
+  switch (args.sub) {
+    case "list": {
+      const listed = await callMethod(socketPath, "conversation.queue.list", target, undefined, env);
+      return formatQueue(listed.items);
+    }
+    case "edit": {
+      const item = await callMethod(
+        socketPath,
+        "conversation.queue.edit",
+        { ...target, turn: args.turn, text: args.text, key: randomUUID() },
+        undefined,
+        env,
+      );
+      return formatQueue([item]);
+    }
+    case "rm":
+      await callMethod(socketPath, "conversation.queue.remove", { ...target, turn: args.turn, key: randomUUID() }, undefined, env);
+      return `removed ${args.turn}\n`;
+    case "move": {
+      const moved = await callMethod(
+        socketPath,
+        "conversation.queue.move",
+        { ...target, turn: args.turn, index: args.index, key: randomUUID() },
+        undefined,
+        env,
+      );
+      return formatQueue(moved.items);
+    }
+    case "send-now": {
+      const sent = await callMethod(
+        socketPath,
+        "conversation.queue.sendNow",
+        { ...target, turn: args.turn, key: randomUUID() },
+        undefined,
+        env,
+      );
+      return `${sent.turn}\n`;
+    }
+  }
+}
+
+function formatQueue(items: readonly QueuedItem[]): string {
+  if (items.length === 0) return "no queued turns\n";
+  return items.map((item) => `${String(item.position)}  ${item.turn}  ${item.text}\n`).join("");
 }
 
 function formatMessage(message: Message): string {
