@@ -141,7 +141,10 @@ export function createSshExec(target: SshTarget, timeoutMs = 15_000, env = proce
       })
       child.on('close', (code) => {
         clearTimeout(timer)
-        if (!timedOut && code === 0) return resolve({ ok: true, stdout })
+        if (!timedOut && code === 0) {
+          resolve({ ok: true, stdout })
+          return
+        }
         const exit = timedOut ? null : code
         const problem = describeSshFailureWithFix(target.host, exit, stderr)
         resolve(

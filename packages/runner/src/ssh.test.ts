@@ -107,21 +107,25 @@ describe('describeSshFailure', () => {
 
 describe('sshTmux', () => {
   it('tells an answer from remote tmux apart from no answer at all', async () => {
-    const answered = sshTmux(async () => ({
-      ok: false,
-      problem: 'The command on test-box failed (exit 1).',
-      stdout: '',
-      exitCode: 1,
-    }))
+    const answered = sshTmux(() =>
+      Promise.resolve({
+        ok: false,
+        problem: 'The command on test-box failed (exit 1).',
+        stdout: '',
+        exitCode: 1,
+      }),
+    )
     expect(await answered(['list-windows'])).toEqual({
       ok: false,
       error: 'The command on test-box failed (exit 1).',
     })
-    const stalled = sshTmux(async () => ({
-      ok: false,
-      problem: 'Timed out talking to test-box.',
-      stdout: '',
-    }))
+    const stalled = sshTmux(() =>
+      Promise.resolve({
+        ok: false,
+        problem: 'Timed out talking to test-box.',
+        stdout: '',
+      }),
+    )
     expect(await stalled(['list-windows'])).toEqual({
       ok: false,
       error: 'Timed out talking to test-box.',
