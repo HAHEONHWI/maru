@@ -105,7 +105,13 @@ export function toMessage(
   quote: (id: string) => ReplyRef = (id) => ({ id, text: '', sender: null }),
 ): Message | null {
   if (row.replaced) return null
-  const base = { id: row.id, timestamp: time(row.createdAt), error: false, tool: null }
+  const base = {
+    id: row.id,
+    seq: row.seq,
+    timestamp: time(row.createdAt),
+    error: false,
+    tool: null,
+  }
   switch (row.kind) {
     case 'user':
       return {
