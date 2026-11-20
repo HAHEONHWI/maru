@@ -42,12 +42,6 @@ export function rowId(kind: string, sourceId: string): string {
   return `imp-${kind}-${createHash("sha256").update(sourceId).digest("hex").slice(0, 24)}`;
 }
 
-/**
- * One session's JSONL lines become visible rows. A user or assistant line is one
- * bubble plus one step per tool call; a briefing or cron line is one card; a saved
- * failed entry is a failed turn. Rows the chat does not draw (delivery mirrors,
- * silent acks, scheduler prompts) are reported and leave no row behind.
- */
 export function readTranscript(lines: readonly string[], session: TranscriptSession, now: string): TranscriptResult {
   const messages: PlannedMessage[] = [];
   const turns: PlannedTurn[] = [];
