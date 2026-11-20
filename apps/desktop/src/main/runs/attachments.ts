@@ -4,7 +4,7 @@ import type { RunsAudit } from './audit'
 import type { RunsSource } from './source'
 import { isWindowAlive, windowArg, type TmuxTarget } from './tmux-target'
 
-export type Pty = Pick<IPty, 'onData' | 'onExit' | 'write' | 'resize' | 'kill'>
+export type Pty = Pick<IPty, 'pid' | 'onData' | 'onExit' | 'write' | 'resize' | 'kill'>
 
 export type SpawnPty = (
   file: string,

@@ -115,6 +115,7 @@ const runs: RunsApi = {
   readClipboard: () => ipcRenderer.invoke(RUNS_CHANNEL.readClipboard),
   onData: (key, callback) => subscribe(RUNS_CHANNEL.data, key, callback),
   onStatus: (key, callback) => subscribe(RUNS_CHANNEL.status, key, callback),
+  onRemote: (key, callback) => subscribe(RUNS_CHANNEL.remote, key, callback),
   onChanged: (callback) => {
     const listener = () => callback()
     ipcRenderer.on(RUNS_CHANNEL.changed, listener)
