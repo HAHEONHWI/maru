@@ -1,0 +1,197 @@
+import { describe, expect, it } from "vitest";
+import { followClaude } from "./claude-transcript.js";
+import { EMPTY_TRANSCRIPT, clip, splitLines } from "./transcript.js";
+import type { TranscriptState } from "./transcript.js";
+
+function lines(entries: readonly unknown[]): string {
+  return entries.map((entry) => JSON.stringify(entry)).join("\n");
+}
+
+function sessionLines(): readonly unknown[] {
+  return [
+    { type: "user", message: { role: "user", content: "Read the example file" } },
+    {
+      type: "assistant",
+      message: {
+        role: "assistant",
+        content: [{ type: "text", text: "Reading it now." }],
+        stop_reason: "tool_use",
+      },
+    },
+    {
+      type: "assistant",
+      message: {
+        role: "assistant",
+        content: [{ type: "tool_use", id: "tool-1", name: "Read", input: { file_path: "/tmp/example.txt" } }],
+        stop_reason: "tool_use",
+      },
+    },
+    {
+      type: "user",
+      message: {
+        role: "user",
+        content: [{ type: "tool_result", tool_use_id: "tool-1", content: "hello" }],
+      },
+    },
+    {
+      type: "assistant",
+      message: {
+        role: "assistant",
+        content: [{ type: "text", text: "The file says hello." }],
+        stop_reason: "end_turn",
+      },
+    },
+  ];
+}
+
+function followAll(text: string): TranscriptState {
+  return followClaude(EMPTY_TRANSCRIPT, text);
+}
+
+describe("splitLines", () => {
+  it("keeps the unfinished tail as rest", () => {
+    expect(splitLines("", "one\ntw")).toEqual({ lines: ["one"], rest: "tw" });
+  });
+
+  it("joins rest with the chunk", () => {
+    expect(splitLines("tw", "o\n")).toEqual({ lines: ["two"], rest: "" });
+  });
+
+  it("keeps blank complete lines", () => {
+    expect(splitLines("", "one\n\n")).toEqual({ lines: ["one", ""], rest: "" });
+  });
+
+  it("returns nothing for a chunk without a newline", () => {
+    expect(splitLines("", "one")).toEqual({ lines: [], rest: "one" });
+  });
+});
+
+describe("clip", () => {
+  it("returns short text unchanged", () => {
+    expect(clip("abc", 3)).toBe("abc");
+  });
+
+  it("appends an ellipsis when it cuts", () => {
+    expect(clip("abcd", 3)).toBe("abc…");
+  });
+
+  it("keeps the ellipsis when max is zero", () => {
+    expect(clip("abc", 0)).toBe("…");
+  });
+});
+
+describe("followClaude", () => {
+  it("turns a session into ordered rows", () => {
+    const state = followAll(`${lines(sessionLines())}\n`);
+    expect(state.rows.map((row) => row.kind)).toEqual(["user", "assistant", "step", "assistant"]);
+    expect(state.rows).toEqual([
+      { kind: "user", text: "Read the example file" },
+      { kind: "assistant", text: "Reading it now." },
+      {
+        kind: "step",
+        id: "tool-1",
+        tool: "Read",
+        summary: JSON.stringify({ file_path: "/tmp/example.txt" }),
+        state: "done",
+      },
+      { kind: "assistant", text: "The file says hello." },
+    ]);
+  });
+
+  it("marks a failed tool result as an error", () => {
+    const text = `${lines([
+      {
+        type: "assistant",
+        message: {
+          content: [{ type: "tool_use", id: "tool-2", name: "Read", input: { file_path: "/tmp/example.txt" } }],
+          stop_reason: "tool_use",
+        },
+      },
+      {
+        type: "user",
+        message: {
+          content: [{ type: "tool_result", tool_use_id: "tool-2", content: "missing", is_error: true }],
+        },
+      },
+    ])}\n`;
+    const state = followAll(text);
+    expect(state.rows).toEqual([
+      {
+        kind: "step",
+        id: "tool-2",
+        tool: "Read",
+        summary: JSON.stringify({ file_path: "/tmp/example.txt" }),
+        state: "error",
+      },
+    ]);
+  });
+
+  it("ends the turn only on the closing line", () => {
+    const entries = sessionLines();
+    const throughTool = followAll(`${lines(entries.slice(0, 3))}\n`);
+    expect(throughTool.turnEnded).toBe(false);
+    const complete = followAll(`${lines(entries)}\n`);
+    expect(complete.turnEnded).toBe(true);
+  });
+
+  it("gives the same state for one chunk and two", () => {
+    const text = `${lines(sessionLines())}\n`;
+    const cut = text.indexOf("The file says");
+    const one = followAll(text);
+    const two = followClaude(followClaude(EMPTY_TRANSCRIPT, text.slice(0, cut)), text.slice(cut));
+    expect(two).toEqual(one);
+  });
+
+  it("ignores broken and sidechain lines", () => {
+    const text = `${lines([
+      { type: "user", message: { content: "kept" } },
+      { type: "user", message: { content: "sidechain" }, isSidechain: true },
+      { type: "user", message: { content: "meta" }, isMeta: true },
+      { type: "summary", summary: "ignored" },
+    ])}\n{"type":"user",`;
+    const state = followAll(text);
+    expect(state.rows).toEqual([{ kind: "user", text: "kept" }]);
+    expect(state.rest).toBe('{"type":"user",');
+  });
+
+  it("reopens the turn on a new user line", () => {
+    const ended = followAll(`${lines(sessionLines())}\n`);
+    expect(ended.turnEnded).toBe(true);
+    const reopened = followClaude(ended, `${JSON.stringify({ type: "user", message: { content: "again" } })}\n`);
+    expect(reopened.turnEnded).toBe(false);
+    expect(reopened.rows.at(-1)).toEqual({ kind: "user", text: "again" });
+  });
+
+  it("joins text blocks and skips empty ones", () => {
+    const state = followAll(
+      `${lines([
+        { type: "user", message: { content: [{ type: "text", text: "one" }, { type: "text", text: "two" }] } },
+        { type: "assistant", message: { content: [{ type: "thinking", thinking: "hmm" }], stop_reason: null } },
+        { type: "user", message: { content: "" } },
+      ])}\n`,
+    );
+    expect(state.rows).toEqual([{ kind: "user", text: "one\ntwo" }]);
+    expect(state.turnEnded).toBe(false);
+  });
+
+  it("clips a long tool input", () => {
+    const input = { file_path: `/${"a".repeat(300)}` };
+    const state = followAll(
+      `${lines([
+        { type: "assistant", message: { content: [{ type: "tool_use", id: "tool-3", name: "Read", input }] } },
+      ])}\n`,
+    );
+    const row = state.rows[0];
+    expect(row?.kind).toBe("step");
+    if (row?.kind !== "step") return;
+    expect(row.summary).toBe(clip(JSON.stringify(input), 200));
+    expect(row.summary.endsWith("…")).toBe(true);
+  });
+
+  it("does not mutate the input state", () => {
+    const before = followAll("");
+    const frozen: TranscriptState = { rows: before.rows, turnEnded: false, rest: "" };
+    followClaude(frozen, `${lines(sessionLines())}\n`);
+    expect(frozen).toEqual({ rows: [], turnEnded: false, rest: "" });
+  });
+});

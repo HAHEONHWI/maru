@@ -13,6 +13,9 @@ export {
   readClaudeSignIn,
 } from "./claude.js";
 export type { ClaudeCli, ClaudeSignIn } from "./claude.js";
+export { followClaude } from "./claude-transcript.js";
+export { EMPTY_TRANSCRIPT, clip, splitLines } from "./transcript.js";
+export type { TranscriptFollower, TranscriptRow, TranscriptState } from "./transcript.js";
 export { ENGINES, WORKER_ENGINES, detectEngine, engineCapabilities, engineModes, launchArgs, parseVersion, readSignIn } from "./worker.js";
 export type { Runner, WorkerEngine, WorkerEngineName } from "./worker.js";
 
