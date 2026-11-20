@@ -256,16 +256,51 @@ async function waitForListings(world, count, timeoutMs) {
   await sleep(300);
 }
 
-async function press(cdp, key, mac) {
-  const modifiers = mac ? 4 : 2;
+async function press(cdp, key, mac, shift = false) {
+  const modifiers = (mac ? 4 : 2) | (shift ? 8 : 0);
   for (const type of ["keyDown", "keyUp"])
     await cdp.send("Input.dispatchKeyEvent", {
       type,
-      key,
+      key: shift ? key.toUpperCase() : key,
       code: `Key${key.toUpperCase()}`,
       windowsVirtualKeyCode: key.toUpperCase().charCodeAt(0),
       modifiers,
     });
+}
+
+async function pressNamedKey(cdp, key, windowsVirtualKeyCode, text) {
+  for (const type of ["keyDown", "keyUp"])
+    await cdp.send("Input.dispatchKeyEvent", {
+      type,
+      key,
+      code: key,
+      windowsVirtualKeyCode,
+      ...(type === "keyDown" && text ? { text } : {}),
+    });
+}
+
+function closeDialogState() {
+  const dialog = document.querySelector("[role='dialog']");
+  if (!dialog) return null;
+  const active = document.activeElement;
+  return {
+    title: dialog.querySelector(".runs-dialog-title")?.textContent?.trim() ?? "",
+    activeTag: active?.tagName ?? "",
+    activeText: active?.textContent?.trim() ?? "",
+  };
+}
+
+async function waitForDialog(cdp, expectedOpen, timeoutMs) {
+  const deadline = Date.now() + timeoutMs;
+  let last = null;
+  while (Date.now() < deadline) {
+    last = await cdp.evaluate(closeDialogState);
+    if (Boolean(last) === expectedOpen) return last;
+    await sleep(50);
+  }
+  throw new Error(
+    `dialog ${expectedOpen ? "open" : "closed"} timed out; last: ${JSON.stringify(last)}`,
+  );
 }
 
 function clickButton(label, selector) {
@@ -427,6 +462,34 @@ async function run(options) {
     );
     await step("typing runs in the new shell", () =>
       typeAndSee(world, app.cdp, "maru-e2e-second"),
+    );
+    await step(
+      "Cmd/Ctrl+Shift+W close dialog focuses Close terminal, Escape cancels, Enter closes",
+      async () => {
+        world.slow(false);
+        await press(app.cdp, "w", mac, !mac);
+        const first = await waitForDialog(app.cdp, true, 5000);
+        if (first.activeTag !== "BUTTON" || first.activeText !== "Close terminal")
+          throw new Error(`expected Close terminal focused, got ${JSON.stringify(first)}`);
+        await pressNamedKey(app.cdp, "Escape", 27);
+        await waitForDialog(app.cdp, false, 5000);
+        const afterEsc = await app.cdp.evaluate(terminalPanes);
+        if (!afterEsc.some(live))
+          throw new Error("Escape closed the terminal instead of cancelling");
+
+        await press(app.cdp, "w", mac, !mac);
+        const second = await waitForDialog(app.cdp, true, 5000);
+        if (second.activeTag !== "BUTTON" || second.activeText !== "Close terminal")
+          throw new Error(`expected Close terminal focused, got ${JSON.stringify(second)}`);
+        await pressNamedKey(app.cdp, "Enter", 13, "\r");
+        await waitForDialog(app.cdp, false, 5000);
+        await waitFor(
+          app.cdp,
+          "terminal pane closed after Enter",
+          (panes) => !panes.some(live),
+          5000,
+        );
+      },
     );
     await app.close();
     if (app.errors.length) {
