@@ -79,7 +79,12 @@ export const STATES = [
   { id: "chat-bot2", scenario: "default", enter: ["bot", 2] },
   { id: "chat-bot3", scenario: "default", enter: ["bot", 3] },
   { id: "palette", scenario: "default", enter: ["palette"] },
-  { id: "workspace-tabs", scenario: "default", enter: ["tabs"] },
+  {
+    id: "workspace-tabs",
+    scenario: "default",
+    enter: ["tabs"],
+    hover: ".workspace-tab:not([data-active])",
+  },
   {
     id: "new-bot",
     scenario: "default",
@@ -286,12 +291,13 @@ export async function enterState(action, arg, mac) {
       option.click();
     };
     await pick("Chat");
-    chord("t", "KeyT");
+    await pick("Open URL");
+    document.querySelector(".workspace-tab-new")?.click();
     return wait(
       () =>
         document.querySelectorAll("[role='tablist'] [role='tab'][data-tab-id]")
-          .length >= 2,
-      "two tabs",
+          .length >= 3 && Boolean(document.querySelector(".pane-header-merged")),
+      "three tabs with the merged header",
     );
   }
   if (action === "click") {
