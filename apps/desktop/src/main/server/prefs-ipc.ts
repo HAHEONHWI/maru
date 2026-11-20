@@ -7,6 +7,7 @@ import {
   type ClientPrefsSnapshot,
 } from '../../shared/client-prefs'
 import { broadcastToWindows } from '../broadcast'
+import type { ServerHandover } from './handover'
 import type { ServerPrefsService } from './prefs'
 
 type IpcMainLike = Pick<IpcMain, 'handle' | 'removeHandler'>
@@ -14,12 +15,14 @@ type IpcMainLike = Pick<IpcMain, 'handle' | 'removeHandler'>
 export type ClientPrefsIpcDeps = {
   ipc: IpcMainLike
   service: ServerPrefsService
+  handover?: Pick<ServerHandover, 'offerLocal'>
   getWindow: () => BrowserWindow | null
 }
 
 export function registerClientPrefsIpc({
   ipc,
   service,
+  handover,
   getWindow,
 }: ClientPrefsIpcDeps): () => void {
   const fromWindow = (sender: unknown) => {
@@ -45,7 +48,10 @@ export function registerClientPrefsIpc({
   ipc.handle(CLIENT_PREFS_CHANNELS.start, (event, raw: unknown): ClientPrefsSnapshot => {
     if (!fromWindow(event.sender)) return service.snapshot()
     const local = parseLocalClientPrefs(raw)
-    if (local) service.offerLocal(local)
+    if (local) {
+      service.offerLocal(local)
+      handover?.offerLocal(local)
+    }
     return service.snapshot()
   })
   ipc.handle(CLIENT_PREFS_CHANNELS.setPins, async (event, raw: unknown): Promise<void> => {

@@ -18,6 +18,7 @@ import {
   pinnedBots,
   NOTICE_KINDS,
   pluginRecord,
+  queuedItem,
   routine,
   routineRun,
   run,
@@ -28,7 +29,7 @@ import {
   text,
   turn,
 } from "./model.js";
-import { boolean, integer, nullable, object, oneOf, tagged, type Infer, type Schema } from "./schema.js";
+import { array, boolean, integer, nullable, object, oneOf, tagged, type Infer, type Schema } from "./schema.js";
 
 /**
  * Every event phases 0 and 1 of spec 0027 use, plus connector events of spec
@@ -88,6 +89,7 @@ export const EVENTS = {
     groups: object({ groups: botGroups }),
     appearance: botAppearance,
   }),
+  "conversation.queue": object({ conversation: id, items: array(queuedItem, { max: 1000 }) }),
   worker: workerRecord,
 } as const satisfies Record<string, Schema<unknown>>;
 

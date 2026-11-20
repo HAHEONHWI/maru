@@ -45,7 +45,13 @@ function gatewayGroups(): BotGroup[] {
 export function loadBotGroups(): BotGroup[] {
   if (listed === null) {
     const own = gatewayGroups()
-    listed = teams.length === 0 ? own : [...own, ...teams]
+    listed =
+      teams.length === 0
+        ? own
+        : [
+            ...own.filter((group) => !teams.some((team) => team.sessionKey === group.sessionKey)),
+            ...teams,
+          ]
   }
   return listed
 }

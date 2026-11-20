@@ -20,6 +20,7 @@ import { registerPrimary } from "../devices/devices.js";
 import { PairingCodes } from "../devices/pairing.js";
 import { noteSecretsUnlocked, startModelMaintenance } from "../models/refresh.js";
 import { startScheduler } from "../routines/scheduler.js";
+import { createWorkerWatcher } from "../workers/launch.js";
 import type { Services } from "../protocol/dispatch.js";
 import type { FetchLike } from "../providers/index.js";
 import { Hub } from "../protocol/hub.js";
@@ -48,6 +49,8 @@ import {
 } from "./listen.js";
 import { createLogger, type Logger } from "./log.js";
 import { runEnvOf } from "./run-env.js";
+import { createTicketStore } from "../terminal/tickets.js";
+import { attachTerminals, loadNodePty, type SpawnPty } from "../terminal/attach.js";
 import {
   DEFAULT_HOST,
   assertDataDirAllowed,
@@ -103,6 +106,8 @@ export interface ServeOptions {
   /** Model calls. Tests pass a fake. The default loads the account's provider. */
   readonly loadProvider?: ProviderSource;
   readonly ready?: (services: Services) => void;
+  readonly loadPty?: () => Promise<SpawnPty>;
+  readonly workerWatchMs?: number;
   /**
    * When true, exit the process if shutdown is still running after
    * {@link STOP_DEADLINE_MS}, or if a handle is still keeping the loop alive.
@@ -128,6 +133,7 @@ interface Started {
   readonly mcp: McpClient;
   readonly state: DaemonStatus;
   readonly stopModels: () => void;
+  readonly stopWorkers: () => Promise<void>;
 }
 
 /**
@@ -156,6 +162,7 @@ export async function startDaemon(options: ServeOptions): Promise<RunningDaemon>
     if (closed) return;
     closed = true;
     started.stopModels();
+    await closeQuietly(() => started.stopWorkers());
     stopAdapters(started.db);
     armExitDeadline(options.exitProcess);
     started.logger.write("info", "stopping");
@@ -225,6 +232,7 @@ async function openListeners(options: ServeOptions, paths: DataPaths, host: stri
       },
     });
   const runEnv = runEnvOf(options.runEnv ?? process.env);
+  const now = () => new Date();
   const services: Services = {
     db,
     hub: new Hub(db, { dataDir: paths.root, runEnv }),
@@ -232,9 +240,10 @@ async function openListeners(options: ServeOptions, paths: DataPaths, host: stri
     secrets,
     fetch: options.fetch ?? globalThis.fetch,
     mcp,
-    now: () => new Date(),
+    now,
     dataDir: paths.root,
     runEnv,
+    tickets: createTicketStore(now),
     ...(options.mediaLimitBytes === undefined ? {} : { mediaLimitBytes: options.mediaLimitBytes }),
     ...(options.loadProvider === undefined ? {} : { loadProvider: options.loadProvider }),
   };
@@ -260,7 +269,7 @@ async function openListeners(options: ServeOptions, paths: DataPaths, host: stri
     registerPrimary(db, services.now().toISOString());
     interruptRunningTurns(db, services.now().toISOString());
     previousRunner = installToolRunner({ db, dataDir: paths.root, secrets, mcp, fetch: services.fetch });
-    sockets = attachWebSocket(tcp, logger, services, options.pingIntervalMs);
+    sockets = attachWebSocket(tcp, logger, services, attachTerminals(services, options.loadPty ?? loadNodePty), options.pingIntervalMs);
     await listenTcp(tcp, listenPort, host);
     state.port = boundPort(tcp);
     await prepareSocket(paths.socketPath);
@@ -275,6 +284,8 @@ async function openListeners(options: ServeOptions, paths: DataPaths, host: stri
     void syncAdapters(services).catch(() => undefined);
     const maintenance = startModelMaintenance(services);
     const stopScheduler = startScheduler(services);
+    const watcher = createWorkerWatcher(services, options.workerWatchMs);
+    watcher.start();
     return {
       paths,
       host,
@@ -290,6 +301,7 @@ async function openListeners(options: ServeOptions, paths: DataPaths, host: stri
         maintenance.stop();
         stopScheduler();
       },
+      stopWorkers: () => watcher.stop(),
     };
   } catch (error) {
     const attached = sockets;

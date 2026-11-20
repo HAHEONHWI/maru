@@ -54,8 +54,12 @@ import { createServerAccountsService, maruServerAccountSource } from './server/a
 import { registerSubscriptionsIpc } from './server/accounts-ipc'
 import { createServerPrefsService, maruServerPrefsSource } from './server/prefs'
 import { registerClientPrefsIpc } from './server/prefs-ipc'
+import { createServerHandover, maruServerHandoverSource } from './server/handover'
 import { withServerBotAppearance } from './server/appearance'
 import { createServerSettingsService } from './server/settings'
+import { desktopConnectorSignIn } from './server/connector-signin'
+import { createServerConnectorsService } from './server/connectors'
+import { registerServerConnectorsIpc } from './server/connectors-ipc'
 import { registerServerSettingsIpc } from './server/settings-ipc'
 import { createServerDevicesService } from './server/devices'
 import { registerServerDevicesIpc } from './server/devices-ipc'
@@ -475,9 +479,16 @@ async function runApp(): Promise<void> {
     local: createAgentAppearanceStore(join(userData, 'agent-appearance.json')),
     log: (message) => log.warn('maru-server', message),
   })
+  const serverHandover = createServerHandover({
+    source: maruServerHandoverSource(maruServer),
+    records: settingsFile(join(userData, 'maru-server-handover.json')),
+    appearance: () => serverPrefs.appearance.load(),
+    log: (message) => log.warn('maru-server', message),
+  })
   const stopClientPrefsIpc = registerClientPrefsIpc({
     ipc: ipcMain,
     service: serverPrefs,
+    handover: serverHandover,
     getWindow: () => mainWindow,
   })
   const botAppearance = withServerBotAppearance({
@@ -506,6 +517,7 @@ async function runApp(): Promise<void> {
     serverSettings.stop()
     stopAppearanceIpc()
     stopClientPrefsIpc()
+    serverHandover.stop()
     serverPrefs.stop()
   })
   const serverDevices = createServerDevicesService({
@@ -521,6 +533,25 @@ async function runApp(): Promise<void> {
   app.on('will-quit', () => {
     stopServerDevicesIpc()
     serverDevices.stop()
+  })
+  const serverConnectors = createServerConnectorsService({
+    source: maruServerAccountSource(maruServer),
+    signIn: desktopConnectorSignIn({
+      open: async (url) => {
+        await shell.openExternal(url)
+        return true
+      },
+    }),
+    log: (message) => log.warn('maru-server', message),
+  })
+  const stopServerConnectorsIpc = registerServerConnectorsIpc({
+    ipc: ipcMain,
+    service: serverConnectors,
+    getWindow: () => mainWindow,
+  })
+  app.on('will-quit', () => {
+    stopServerConnectorsIpc()
+    serverConnectors.stop()
   })
   const stopLayoutIpc = registerWorkspaceLayoutIpc({
     ipc: ipcMain,
