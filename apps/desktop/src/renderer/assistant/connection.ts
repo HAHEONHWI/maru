@@ -1,14 +1,6 @@
 import { useEffect, useState } from 'react'
 import type { Agent, AssistantIndex, ConnectionState } from '../../shared/assistant'
-import type {
-  ConnectionApi,
-  ConnectionSource,
-  ConnectionView,
-  MaruServerApi,
-  MaruServerStatus,
-  MaruServerView,
-  TestResult,
-} from '../../shared/connection'
+import type { MaruServerApi, MaruServerStatus, MaruServerView } from '../../shared/connection'
 import { PROBLEMS, type ConnectionProblem } from '../../shared/problems'
 
 export type Tone = 'ok' | 'pending' | 'error'
@@ -81,23 +73,6 @@ export function statusSummary(status: ConnectionState): Summary {
   }
 }
 
-export function testSummary(result: TestResult): Summary {
-  switch (result.kind) {
-    case 'ok':
-      return { tone: 'ok', text: `Connection works. Gateway ${result.serverVersion}.` }
-    case 'pairing-required':
-      return statusSummary({
-        kind: 'pairing-required',
-        requestId: result.requestId,
-        deviceId: result.deviceId,
-      })
-    case 'failed':
-      return problemSummary(result.problem)
-    case 'invalid':
-      return { tone: 'error', text: result.reason }
-  }
-}
-
 export function maruServerSummary(status: MaruServerStatus): Summary {
   switch (status.kind) {
     case 'off':
@@ -150,30 +125,6 @@ export function serverOfflineSummary(status: MaruServerStatus): Summary | null {
     case 'refused':
       return { tone: 'error', text: 'Maru Server refused this device.', detail: status.reason }
   }
-}
-
-export const SOURCE_LABEL: Record<ConnectionSource, string> = {
-  saved: 'Saved in this app',
-  env: 'From environment variables',
-  'local-openclaw': 'From the local OpenClaw config',
-  default: 'Default local Gateway',
-}
-
-export function useConnectionView(api: ConnectionApi | null): ConnectionView | null {
-  const [view, setView] = useState<ConnectionView | null>(null)
-  useEffect(() => {
-    if (!api) return
-    let live = true
-    const off = api.onChange((next) => setView(next))
-    void api.get().then((next) => {
-      if (live) setView(next)
-    })
-    return () => {
-      live = false
-      off()
-    }
-  }, [api])
-  return view
 }
 
 export function useMaruServerView(api: MaruServerApi): MaruServerView | null {

@@ -48,25 +48,8 @@ export type TestResult =
 export type SaveResult = { ok: true; view: ConnectionView } | { ok: false; error: string }
 
 export interface ConnectionApi {
-  get(): Promise<ConnectionView>
-  save(draft: ConnectionDraft): Promise<SaveResult>
-  test(draft: ConnectionDraft): Promise<TestResult>
-  /** Puts a secret-free diagnostics report on the clipboard. */
-  copyDiagnostics(): Promise<void>
-  /** Opens the folder that holds main.log. */
-  openLogs(): Promise<void>
-  onChange(listener: (view: ConnectionView) => void): () => void
   readonly maruServer: MaruServerApi
 }
-
-export const CONNECTION_CHANNELS = {
-  get: 'connection:get',
-  save: 'connection:save',
-  test: 'connection:test',
-  copyDiagnostics: 'connection:copy-diagnostics',
-  openLogs: 'connection:open-logs',
-  changed: 'connection:changed',
-} as const
 
 /** A refused `hello` or a revoke: retrying cannot help until the owner acts. */
 export type MaruServerRefusal = 'unauthorized' | 'revoked' | 'version_mismatch'

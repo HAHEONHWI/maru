@@ -460,17 +460,8 @@ async function runApp(): Promise<void> {
   })
   const stopConnectionIpc = registerConnectionIpc({
     ipc: ipcMain,
-    connection,
-    devices,
     maruServer,
     getWindow: () => mainWindow,
-    diagnostics: {
-      copy: () => clipboard.writeText(report(loaded)),
-      openLogs: async () => {
-        const error = await shell.openPath(log.dir)
-        if (error) log.warn('app', `could not open the log folder: ${error}`)
-      },
-    },
   })
   app.on('will-quit', stopConnectionIpc)
   const serverPrefs = createServerPrefsService({

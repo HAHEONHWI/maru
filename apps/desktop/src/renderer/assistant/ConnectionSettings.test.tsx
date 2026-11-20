@@ -2,67 +2,24 @@
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { AssistantApi, ConnectionState } from '../../shared/assistant'
-import type {
-  ConnectionApi,
-  ConnectionView,
-  MaruServerView,
-  TestResult,
-} from '../../shared/connection'
+import type { MaruServerView } from '../../shared/connection'
 import { AssistantApp } from './AssistantPanel'
+import { ConnectionSettings } from './ConnectionSettings'
 
 afterEach(cleanup)
 
-const DEVICE_ID = 'a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f90'
-const WAITING: ConnectionState = {
-  kind: 'pairing-required',
-  requestId: 'req-1',
-  deviceId: DEVICE_ID,
-}
-
-const view = (extra: Partial<ConnectionView> = {}): ConnectionView => ({
-  url: 'ws://127.0.0.1:18789',
-  hasToken: false,
-  hasCfAccessClientId: false,
-  hasCfAccessClientSecret: false,
-  source: 'default',
+const URL = 'wss://maru.example.com'
+const REVOKED: MaruServerView = {
+  url: URL,
   status: {
-    kind: 'unavailable',
-    problem: { code: 'gateway-auth-failed', detail: 'AUTH_TOKEN_MISSING: token missing' },
+    kind: 'refused',
+    code: 'revoked',
+    reason: 'This device was revoked on the server. Pair it again to reconnect.',
   },
-  canSaveToken: true,
-  deviceId: DEVICE_ID,
-  deviceUnsavedReason: null,
-  ...extra,
-})
-
-function connectionApi(initial = view()) {
-  let current = initial
-  const api = {
-    get: vi.fn(async () => current),
-    save: vi.fn(async () => {
-      current = {
-        ...current,
-        hasToken: true,
-        hasCfAccessClientId: true,
-        hasCfAccessClientSecret: true,
-        source: 'saved' as const,
-      }
-      return { ok: true as const, view: current }
-    }),
-    test: vi.fn(async (): Promise<TestResult> => ({
-      kind: 'failed',
-      problem: { code: 'gateway-auth-failed', detail: 'AUTH_TOKEN_MISMATCH: token mismatch' },
-    })),
-    copyDiagnostics: vi.fn(async () => undefined),
-    openLogs: vi.fn(async () => undefined),
-    onChange: vi.fn(() => () => undefined),
-    maruServer: maruServerApi(),
-  } satisfies ConnectionApi
-  return api
 }
 
-function maruServerApi() {
-  let current: MaruServerView = { url: null, status: { kind: 'off' } }
+function maruServerApi(initial: MaruServerView = { url: null, status: { kind: 'off' } }) {
+  let current = initial
   let listener: ((view: MaruServerView) => void) | null = null
   const set = (next: MaruServerView) => {
     current = next
@@ -137,240 +94,99 @@ function disconnectedAssistant(
   }
 }
 
-async function openConnectionFromEmptyState(connection: ConnectionApi) {
-  render(
-    <AssistantApp
-      api={disconnectedAssistant()}
-      platform="linux"
-      versions={null}
-      hasApprovals={false}
-      connection={connection}
-    />,
-  )
-  expect(
-    await screen.findByRole('heading', { name: 'The Gateway rejected the token.' }),
-  ).toBeTruthy()
-  expect(screen.getByRole('status').textContent).toContain('The Gateway rejected the token.')
-  fireEvent.click(screen.getByRole('button', { name: 'Open Connection settings' }))
-  return screen.findByRole('textbox', { name: 'Gateway URL' })
+function expectNoGatewayRows() {
+  expect(screen.queryByRole('textbox', { name: 'Gateway URL' })).toBeNull()
+  expect(screen.queryByText('Token')).toBeNull()
+  expect(screen.queryByText('Cloudflare Access (optional)')).toBeNull()
+  expect(screen.queryByRole('button', { name: 'Test connection' })).toBeNull()
+  expect(screen.queryByRole('button', { name: 'Copy diagnostics' })).toBeNull()
+  expect(screen.queryByText('This device')).toBeNull()
 }
 
 describe('Connection settings', () => {
-  it('opens from the disconnected empty state and saves a new URL and token', async () => {
-    const api = connectionApi()
-    const url = await openConnectionFromEmptyState(api)
-
-    fireEvent.change(url, { target: { value: 'wss://gateway.example.com' } })
-    fireEvent.click(screen.getByRole('button', { name: 'Set token' }))
-    fireEvent.change(screen.getByLabelText('New Gateway token'), {
-      target: { value: 'synthetic-token' },
-    })
-    fireEvent.click(screen.getByRole('button', { name: 'Save' }))
-
-    expect(await screen.findByText('Saved. Reconnecting with the new settings.')).toBeTruthy()
-    expect(api.save).toHaveBeenCalledWith({
-      url: 'wss://gateway.example.com',
-      token: { kind: 'replace', value: 'synthetic-token' },
-      cfAccessClientId: { kind: 'keep' },
-      cfAccessClientSecret: { kind: 'keep' },
-    })
-    expect(screen.queryByLabelText('New Gateway token')).toBeNull()
-  })
-
-  it('saves Cloudflare Access credentials from the optional section', async () => {
-    const api = connectionApi()
-    await openConnectionFromEmptyState(api)
-
-    expect(screen.getByRole('heading', { name: 'Cloudflare Access (optional)' })).toBeTruthy()
-    fireEvent.click(screen.getByRole('button', { name: 'Set Client ID' }))
-    fireEvent.change(screen.getByLabelText('Cloudflare Access Client ID'), {
-      target: { value: 'client.access' },
-    })
-    fireEvent.click(screen.getByRole('button', { name: 'Set Client Secret' }))
-    fireEvent.change(screen.getByLabelText('Cloudflare Access Client Secret'), {
-      target: { value: 'client-secret' },
-    })
-    fireEvent.click(screen.getByRole('button', { name: 'Save' }))
-
-    expect(await screen.findByText('Saved. Reconnecting with the new settings.')).toBeTruthy()
-    expect(api.save).toHaveBeenCalledWith({
-      url: 'ws://127.0.0.1:18789',
-      token: { kind: 'keep' },
-      cfAccessClientId: { kind: 'replace', value: 'client.access' },
-      cfAccessClientSecret: { kind: 'replace', value: 'client-secret' },
-    })
-  })
-
-  it('shows the test result and clears a saved token on save', async () => {
-    const api = connectionApi(view({ hasToken: true, source: 'saved' }))
-    await openConnectionFromEmptyState(api)
-
-    fireEvent.click(screen.getByRole('button', { name: 'Test connection' }))
-    expect(await screen.findByText('AUTH_TOKEN_MISMATCH: token mismatch')).toBeTruthy()
-
-    fireEvent.click(screen.getByRole('button', { name: 'Clear' }))
-    fireEvent.click(screen.getByRole('button', { name: 'Save' }))
-    await screen.findByText('Saved. Reconnecting with the new settings.')
-    expect(api.save).toHaveBeenCalledWith({
-      url: 'ws://127.0.0.1:18789',
-      token: { kind: 'clear' },
-      cfAccessClientId: { kind: 'keep' },
-      cfAccessClientSecret: { kind: 'keep' },
-    })
-  })
-
-  it('shows Access rejected from Test connection', async () => {
-    const api = connectionApi()
-    api.test.mockResolvedValue({
-      kind: 'failed' as const,
-      problem: { code: 'access-rejected', detail: 'Cloudflare Access rejected the request.' },
-    })
-    await openConnectionFromEmptyState(api)
-    fireEvent.click(screen.getByRole('button', { name: 'Test connection' }))
-    expect(
-      await screen.findByText('Cloudflare Access rejected the request.', { selector: 'p' }),
-    ).toBeTruthy()
-    expect(
-      screen.getAllByText('Check the Access client id and secret in Connection settings.').length,
-    ).toBeGreaterThan(0)
-  })
-
-  it('names the cause and the next step instead of a bare connection lost', async () => {
+  it('opens from the empty state with the Maru Server card only', async () => {
+    const maruServer = maruServerApi()
     render(
       <AssistantApp
-        api={disconnectedAssistant({
-          kind: 'reconnecting',
-          retryInMs: null,
-          problem: { code: 'dns', detail: 'getaddrinfo ENOTFOUND gateway.example.com' },
-        })}
-        platform="linux"
-        versions={null}
-        connection={connectionApi()}
-        hasApprovals={false}
-      />,
-    )
-    expect(
-      await screen.findByRole('heading', { name: 'Can’t find the Gateway host.' }),
-    ).toBeTruthy()
-    expect(screen.getByText('getaddrinfo ENOTFOUND gateway.example.com')).toBeTruthy()
-    const banner = screen.getByRole('status')
-    expect(banner.textContent).toContain('Can’t find the Gateway host.')
-    expect(banner.textContent).toContain('Check the host name in the Gateway URL')
-    expect(banner.textContent).not.toContain('Connection lost')
-  })
-
-  it('shows the approve command and device code while the Gateway waits for approval', async () => {
-    render(
-      <AssistantApp
-        api={disconnectedAssistant(WAITING)}
+        api={disconnectedAssistant()}
         platform="linux"
         versions={null}
         hasApprovals={false}
-        connection={connectionApi(view({ status: WAITING }))}
+        connection={{ maruServer }}
       />,
     )
-
-    expect(
-      await screen.findByRole('heading', { name: 'Waiting for approval on your Gateway' }),
-    ).toBeTruthy()
-    expect(screen.queryByRole('heading', { name: 'Connect to your Gateway' })).toBeNull()
-    const banner = screen.getByRole('status')
-    expect(banner.textContent).toBe('Waiting for approval on your Gateway')
-    expect(screen.getByText('Approve device a1b2c3d4 on the Gateway host:')).toBeTruthy()
-    expect(screen.getByText('openclaw devices approve req-1')).toBeTruthy()
-    expect(screen.getByText(/connects once you approve it/)).toBeTruthy()
-
-    fireEvent.click(screen.getByRole('button', { name: 'Open Connection settings' }))
-    await screen.findByRole('textbox', { name: 'Gateway URL' })
-    const settings = within(screen.getByRole('dialog'))
-    expect(settings.getByText('This device')).toBeTruthy()
-    expect(settings.getByText('a1b2c3d4')).toBeTruthy()
-    expect(settings.getByText('openclaw devices approve req-1')).toBeTruthy()
-  })
-
-  it('copies diagnostics, opens the log folder, and says why the identity is not saved', async () => {
-    const api = connectionApi(
-      view({ deviceUnsavedReason: 'secure storage did not answer within 10 s' }),
+    fireEvent.click(await screen.findByRole('button', { name: 'Open Connection settings' }))
+    const settings = within(await screen.findByRole('dialog'))
+    expect(await settings.findByRole('textbox', { name: 'Maru Server address' })).toBeTruthy()
+    expect(settings.getAllByRole('heading').map((item) => item.textContent)).toContain(
+      'Maru Server',
     )
-    await openConnectionFromEmptyState(api)
-    const settings = within(screen.getByRole('dialog'))
-    expect(settings.getByText('This run only')).toBeTruthy()
-    expect(settings.getByText(/secure storage did not answer within 10 s/)).toBeTruthy()
-    fireEvent.click(settings.getByRole('button', { name: 'Copy diagnostics' }))
-    expect(await settings.findByRole('button', { name: 'Copied' })).toBeTruthy()
-    fireEvent.click(settings.getByRole('button', { name: 'Open logs folder' }))
-    expect(api.copyDiagnostics).toHaveBeenCalledTimes(1)
-    expect(api.openLogs).toHaveBeenCalledTimes(1)
+    expectNoGatewayRows()
   })
 
-  it('shows the pairing hint from Test connection', async () => {
-    const api = connectionApi()
-    api.test.mockResolvedValue({
-      kind: 'pairing-required' as const,
-      requestId: null,
-      deviceId: DEVICE_ID,
-    })
-    await openConnectionFromEmptyState(api)
-    fireEvent.click(screen.getByRole('button', { name: 'Test connection' }))
-
-    const result = await screen.findByText('openclaw devices list')
-    expect(result.closest('[role="status"]')?.textContent).toContain(
-      'Waiting for approval on your Gateway',
-    )
-    expect(
-      screen.getByText('Find the request from device a1b2c3d4 on the Gateway host:'),
-    ).toBeTruthy()
-  })
-
-  it('blocks saving a URL that is not a WebSocket URL', async () => {
-    const url = await openConnectionFromEmptyState(connectionApi())
-    fireEvent.change(url, { target: { value: 'http://gateway.example.com' } })
-    expect((screen.getByRole('button', { name: 'Save' }) as HTMLButtonElement).disabled).toBe(true)
-  })
-
-  it('pairs a Maru Server, shows its live status, and removes it', async () => {
-    const api = connectionApi()
-    await openConnectionFromEmptyState(api)
-    const settings = within(screen.getByRole('dialog'))
-    const address = await settings.findByRole('textbox', { name: 'Maru Server address' })
-    expect(settings.getByText(/^Off\. Pair a Maru Server/)).toBeTruthy()
-    const pair = settings.getByRole('button', { name: 'Pair' }) as HTMLButtonElement
+  it('pairs a Maru Server while off and shows a refused code', async () => {
+    const maruServer = maruServerApi()
+    render(<ConnectionSettings api={{ maruServer }} />)
+    const address = await screen.findByRole('textbox', { name: 'Maru Server address' })
+    expect(screen.getByText(/^Off\. Pair a Maru Server/)).toBeTruthy()
+    const pair = screen.getByRole('button', { name: 'Pair' }) as HTMLButtonElement
     expect(pair.disabled).toBe(true)
 
     fireEvent.change(address, { target: { value: 'https://maru.example.com' } })
-    fireEvent.change(settings.getByRole('textbox', { name: 'Pairing code' }), {
+    fireEvent.change(screen.getByRole('textbox', { name: 'Pairing code' }), {
       target: { value: 'USED01' },
     })
     expect(pair.disabled).toBe(true)
-    fireEvent.change(address, { target: { value: 'wss://maru.example.com' } })
+    fireEvent.change(address, { target: { value: URL } })
     fireEvent.click(pair)
-    expect(await settings.findByText('The pairing code is unknown, used, or expired.')).toBeTruthy()
+    expect(await screen.findByText('The pairing code is unknown, used, or expired.')).toBeTruthy()
 
-    fireEvent.change(settings.getByRole('textbox', { name: 'Pairing code' }), {
+    fireEvent.change(screen.getByRole('textbox', { name: 'Pairing code' }), {
       target: { value: 'GOOD01' },
     })
-    fireEvent.click(settings.getByRole('button', { name: 'Pair' }))
-    expect(await settings.findByText('wss://maru.example.com')).toBeTruthy()
-    expect(api.maruServer.pair).toHaveBeenLastCalledWith({
-      url: 'wss://maru.example.com',
-      code: 'GOOD01',
-    })
+    fireEvent.click(screen.getByRole('button', { name: 'Pair' }))
+    expect(await screen.findByText(URL)).toBeTruthy()
+    expect(maruServer.pair).toHaveBeenLastCalledWith({ url: URL, code: 'GOOD01' })
+    expectNoGatewayRows()
+  })
 
-    act(() => api.maruServer.set({ url: 'wss://maru.example.com', status: { kind: 'connected' } }))
-    expect(settings.getByText('Connected')).toBeTruthy()
+  it('shows the paired server, its live status, and removes it', async () => {
+    const maruServer = maruServerApi({ url: URL, status: { kind: 'connected' } })
+    render(<ConnectionSettings api={{ maruServer }} />)
+    expect(await screen.findByText(URL)).toBeTruthy()
+    expect(screen.getByText('Connected')).toBeTruthy()
+    expect(screen.getByText('Every bot in the sidebar runs on this server.')).toBeTruthy()
+    expectNoGatewayRows()
+
     act(() =>
-      api.maruServer.set({
-        url: 'wss://maru.example.com',
-        status: {
-          kind: 'refused',
-          code: 'revoked',
-          reason: 'This device was revoked on the server. Pair it again to reconnect.',
-        },
+      maruServer.set({
+        url: URL,
+        status: { kind: 'reconnecting', retryInMs: 4000, reason: 'socket closed' },
       }),
     )
-    expect(settings.getByText(/was revoked on the server/)).toBeTruthy()
+    expect(screen.getByText('Reconnecting in 4 s')).toBeTruthy()
 
-    fireEvent.click(settings.getByRole('button', { name: 'Remove' }))
-    expect(await settings.findByRole('textbox', { name: 'Maru Server address' })).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Remove' }))
+    expect(await screen.findByRole('textbox', { name: 'Maru Server address' })).toBeTruthy()
+    expect(maruServer.remove).toHaveBeenCalledTimes(1)
+  })
+
+  it('shows why the server refused this device', async () => {
+    render(<ConnectionSettings api={{ maruServer: maruServerApi(REVOKED) }} />)
+    expect(await screen.findByText(/was revoked on the server/)).toBeTruthy()
+    expect(screen.getByText(/was revoked on the server/).closest('.status-line')).toBeTruthy()
+    expect(
+      screen
+        .getByText(/was revoked on the server/)
+        .closest('[data-tone]')
+        ?.getAttribute('data-tone'),
+    ).toBe('error')
+    expect(screen.getByRole('button', { name: 'Remove' })).toBeTruthy()
+  })
+
+  it('says pairing needs the desktop app in the browser preview', () => {
+    render(<ConnectionSettings api={null} />)
+    expect(screen.getByText('Browser preview')).toBeTruthy()
+    expectNoGatewayRows()
   })
 })

@@ -23,7 +23,6 @@ export type ResolvedEnvironment = {
   versions: MaruBridge['versions'] | null
   /** Approvals talk to the main process directly, so they need the preload bridge. */
   hasApprovals: boolean
-  /** Gateway connection settings live in the main process, so the browser preview has none. */
   connection: ConnectionApi | null
   memory: MemoryApi | null
   workers: WorkersApi | null
@@ -90,6 +89,7 @@ export async function resolveEnvironment(): Promise<ResolvedEnvironment> {
     { createFakeModelAccounts },
     { createFakeSubscriptions },
     { createFakeConnectors },
+    { createFakeConnection, fakeConnectionState },
   ] = await Promise.all([
     import('./fake'),
     import('./fakeMemory'),
@@ -97,6 +97,7 @@ export async function resolveEnvironment(): Promise<ResolvedEnvironment> {
     import('./fakeModelAccounts'),
     import('./fakeSubscriptions'),
     import('./fakeConnectors'),
+    import('./fakeConnection'),
   ])
   const agentAppearance = createFakeAgentAppearanceApi()
   agentAppearanceStore.use(agentAppearance)
@@ -109,7 +110,7 @@ export async function resolveEnvironment(): Promise<ResolvedEnvironment> {
     platform: bridge?.platform ?? (navigator.userAgent.includes('Mac') ? 'darwin' : 'linux'),
     versions: bridge?.versions ?? null,
     hasApprovals,
-    connection: null,
+    connection: createFakeConnection(fakeConnectionState(query)),
     memory: createFakeMemory(),
     workers: createFakeJobs(),
     modelAccounts: createFakeModelAccounts(),

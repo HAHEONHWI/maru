@@ -354,7 +354,7 @@ export function registerBuiltinPaletteActions(): void {
   registerPaletteAction({
     id: 'settings:connection',
     group: 'settings',
-    title: 'Gateway connection',
+    title: 'Maru Server connection',
     icon: 'globe',
     run: (ctx) => ctx.openSettings('connection'),
   })
