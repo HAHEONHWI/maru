@@ -18,6 +18,7 @@ import {
   pinnedBots,
   NOTICE_KINDS,
   pluginRecord,
+  queuedItem,
   routine,
   routineRun,
   run,
@@ -88,6 +89,7 @@ export const EVENTS = {
     groups: object({ groups: botGroups }),
     appearance: botAppearance,
   }),
+  "conversation.queue": object({ conversation: id, items: array(queuedItem, { max: 1000 }) }),
   worker: workerRecord,
 } as const satisfies Record<string, Schema<unknown>>;
 

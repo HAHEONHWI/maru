@@ -19,7 +19,8 @@ export type ConversationArgs =
       readonly permission?: PermissionMode;
       readonly confirm?: "full-access";
     }
-  | { readonly action: "mark-read"; readonly id: string; readonly seq: number };
+  | { readonly action: "mark-read"; readonly id: string; readonly seq: number }
+  | { readonly action: "queue"; readonly sub: "list"; readonly id: string };
 
 export const CONVERSATION_USAGE = `  conversation read <id> [--before <seq>] [--limit <n>]
                                        print one page of a conversation
@@ -32,6 +33,7 @@ export const CONVERSATION_USAGE = `  conversation read <id> [--before <seq>] [--
                [--effort <level> | --no-effort] [--permission <mode>]
                [--confirm full-access]
   conversation mark-read <id> <seq>    set read-through
+  conversation queue list <id>         list the turns waiting to run
 `;
 
 export function parseConversationArgs(argv: readonly string[]): ConversationArgs {
@@ -43,7 +45,8 @@ export function parseConversationArgs(argv: readonly string[]): ConversationArgs
   if (action === "edit") return parseEdit(rest);
   if (action === "settings") return parseSettings(rest);
   if (action === "mark-read") return parseMarkRead(rest);
-  throw new UsageError("usage: maru conversation read | send | stop | retry | edit | settings | mark-read");
+  if (action === "queue") return parseQueue(rest);
+  throw new UsageError("usage: maru conversation read | send | stop | retry | edit | settings | mark-read | queue");
 }
 
 export async function runConversation(args: ConversationArgs, socketPath: string, env?: NodeJS.ProcessEnv): Promise<string> {
@@ -123,6 +126,11 @@ export async function runConversation(args: ConversationArgs, socketPath: string
         env,
       );
       return `read ${String(marked.readSeq)}\nunread ${String(marked.unread)}\n`;
+    }
+    case "queue": {
+      const listed = await callMethod(socketPath, "conversation.queue.list", { conversation: args.id }, undefined, env);
+      if (listed.items.length === 0) return "no queued turns\n";
+      return listed.items.map((item) => `${String(item.position)}  ${item.turn}  ${item.text}\n`).join("");
     }
   }
 }
@@ -283,6 +291,14 @@ function parseMarkRead(argv: readonly string[]): ConversationArgs {
     throw new UsageError("usage: maru conversation mark-read <id> <seq>");
   }
   return { action: "mark-read", id, seq: integerOf(seq, "seq") };
+}
+
+function parseQueue(argv: readonly string[]): ConversationArgs {
+  const [sub, id, ...extra] = argv;
+  if (sub !== "list" || id === undefined || id.startsWith("-") || extra.length > 0) {
+    throw new UsageError("usage: maru conversation queue list <id>");
+  }
+  return { action: "queue", sub, id };
 }
 
 function formatMessage(message: Message): string {

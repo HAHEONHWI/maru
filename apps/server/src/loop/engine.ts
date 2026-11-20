@@ -274,6 +274,7 @@ function storeUserSend(
   });
   appendEvent(host.db, { type: "message", ref: messageId, createdAt: nowIso(host) });
   appendEvent(host.db, { type: "turn", ref: turnId, createdAt: nowIso(host) });
+  if (queued) appendEvent(host.db, { type: "queue", ref: conversationId, createdAt: nowIso(host) });
   return { messageId, turnId, launches: queued ? [] : [turnId], interrupted };
 }
 
@@ -374,11 +375,15 @@ export function stopConversation(host: LoopHost, params: Params<"conversation.st
     .prepare("SELECT id, queued FROM turns WHERE conversation_id = ? AND status = 'running'")
     .all(params.conversation);
   const active: string[] = [];
+  let endedQueued = false;
   for (const row of rows) {
     const id = text(row, "id");
-    if (int(row, "queued") === 1) endTurn(host, id, { state: "stopped" }, false);
-    else active.push(id);
+    if (int(row, "queued") === 1) {
+      endTurn(host, id, { state: "stopped" }, false);
+      endedQueued = true;
+    } else active.push(id);
   }
+  if (endedQueued) appendEvent(host.db, { type: "queue", ref: params.conversation, createdAt: nowIso(host) });
   for (const id of active) controllerFor(host.db, id)?.abort();
   host.hub.flush();
   return {};
@@ -1115,6 +1120,7 @@ function claimNext(host: LoopHost, conversationId: string): void {
       .run(id);
     if (Number(updated.changes) === 0) return null;
     appendEvent(host.db, { type: "turn", ref: id, createdAt: nowIso(host) });
+    appendEvent(host.db, { type: "queue", ref: conversationId, createdAt: nowIso(host) });
     return id;
   });
   if (next === null) return;

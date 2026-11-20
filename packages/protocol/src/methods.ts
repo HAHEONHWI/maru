@@ -52,6 +52,7 @@ import {
   pinnedBots,
   pluginRecord,
   pluginSkipped,
+  queuedItem,
   seq,
   settingValues,
   settings,
@@ -171,6 +172,10 @@ export const METHODS = {
   "conversation.edit": {
     params: object({ conversation: id, message: id, text, key }),
     result: object({ turn: id }),
+  },
+  "conversation.queue.list": {
+    params: object({ conversation: id }),
+    result: object({ items: array(queuedItem, { max: 1000 }) }),
   },
   "conversation.settings": {
     params: object(
