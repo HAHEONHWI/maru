@@ -89,7 +89,7 @@ step("notices:check", "npm", ["run", "notices:check"]);
 step("check:case-collisions", "npm", ["run", "check:case-collisions"]);
 // Workspace packages that others import by name must be built before
 // type-aware lint and typecheck can resolve them.
-step("build:deps", "npm", ["run", "build", "-w", "@chaeyn/maru-protocol"]);
+step("build:deps", "npm", ["run", "build", "-w", "@chaeyn/maru-protocol", "-w", "@chaeyn/maru-runner", "-w", "@chaeyn/maru-sign-in"]);
 step("lint", "npm", ["run", "lint"]);
 step("typecheck", "npm", ["run", "typecheck"]);
 step("test:changed", "npm", ["run", "test:changed"]);
