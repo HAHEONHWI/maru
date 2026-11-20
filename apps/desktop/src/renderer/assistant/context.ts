@@ -81,3 +81,7 @@ export function hasModifier(event: KeyboardEvent | ReactKeyboardEvent, platform:
 export function shortcutLabel(platform: string, key: string): string {
   return isMac(platform) ? `⌘${key}` : `Ctrl+${key}`
 }
+
+export function botShortcutLabel(platform: string, slot: number): string {
+  return isMac(platform) ? `⌘⌥${slot}` : `Ctrl+Alt+${slot}`
+}

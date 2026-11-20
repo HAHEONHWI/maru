@@ -269,7 +269,7 @@ describe('serializeLayout', () => {
   })
 
   it('rejects an unknown or invalid document', () => {
-    expect(parseLayoutDocument({ version: 2, tree: createDefaultLayout() })).toBeNull()
+    expect(parseLayoutDocument({ version: 3, tree: createDefaultLayout() })).toBeNull()
     expect(parseLayoutDocument({ version: 1, tree: { type: 'pane' } })).toBeNull()
     expect(
       parseLayoutDocument({

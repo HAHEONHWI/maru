@@ -18,6 +18,8 @@ export type PaneKeyAction =
   | { readonly type: 'pop-out' }
   | { readonly type: 'close' }
   | { readonly type: 'cycle-region' }
+  | { readonly type: 'select-tab'; readonly position: number }
+  | { readonly type: 'cycle-tab'; readonly delta: 1 | -1 }
 
 type KeyFields = Pick<KeyboardEvent, 'key' | 'code' | 'shiftKey' | 'ctrlKey' | 'altKey' | 'metaKey'>
 
@@ -48,10 +50,20 @@ export function isShortcutBlockedTarget(target: EventTarget | null): boolean {
   )
 }
 
-/**
- * Match a pane shortcut. Returns null when the event is not a pane chord.
- * Callers should `preventDefault` when this returns an action.
- */
+function tabPosition(event: KeyFields): number | null {
+  const match = /^Digit([1-9])$/.exec(event.code) ?? /^([1-9])$/.exec(event.key)
+  return match ? Number(match[1]) : null
+}
+
+function matchTabCycle(event: KeyFields, mac: boolean): PaneKeyAction | null {
+  if (!event.ctrlKey || event.metaKey || event.altKey) return null
+  if (event.key === 'Tab') return { type: 'cycle-tab', delta: event.shiftKey ? -1 : 1 }
+  if (mac || event.shiftKey) return null
+  if (event.key === 'PageDown') return { type: 'cycle-tab', delta: 1 }
+  if (event.key === 'PageUp') return { type: 'cycle-tab', delta: -1 }
+  return null
+}
+
 export function matchPaneKey(event: KeyFields, platform: string): PaneKeyAction | null {
   const mac = isMac(platform)
   const arrow = arrowDirection(event.key)
@@ -59,6 +71,9 @@ export function matchPaneKey(event: KeyFields, platform: string): PaneKeyAction 
   if (event.key === 'F6' && !event.metaKey && !event.ctrlKey && !event.altKey && !event.shiftKey) {
     return { type: 'cycle-region' }
   }
+
+  const cycle = matchTabCycle(event, mac)
+  if (cycle) return cycle
 
   if (mac) {
     if (!event.metaKey || event.ctrlKey) return null
@@ -70,6 +85,11 @@ export function matchPaneKey(event: KeyFields, platform: string): PaneKeyAction 
     }
 
     if (event.altKey) return null
+
+    if (event.shiftKey && event.code === 'BracketLeft') return { type: 'cycle-tab', delta: -1 }
+    if (event.shiftKey && event.code === 'BracketRight') return { type: 'cycle-tab', delta: 1 }
+    const position = event.shiftKey ? null : tabPosition(event)
+    if (position) return { type: 'select-tab', position }
 
     if (event.code === 'KeyT' && !event.shiftKey) {
       return { type: 'new-tab' }
@@ -97,15 +117,10 @@ export function matchPaneKey(event: KeyFields, platform: string): PaneKeyAction 
     return event.shiftKey ? { type: 'move', direction: arrow } : { type: 'focus', direction: arrow }
   }
 
-  // New tab uses Ctrl+T (like a browser), not Ctrl+Shift+T (#191).
-  if (
-    event.ctrlKey &&
-    !event.metaKey &&
-    !event.altKey &&
-    !event.shiftKey &&
-    event.code === 'KeyT'
-  ) {
-    return { type: 'new-tab' }
+  if (event.ctrlKey && !event.metaKey && !event.altKey && !event.shiftKey) {
+    if (event.code === 'KeyT') return { type: 'new-tab' }
+    const position = tabPosition(event)
+    if (position) return { type: 'select-tab', position }
   }
 
   if (!event.ctrlKey || !event.shiftKey || event.metaKey) return null
@@ -139,9 +154,15 @@ export function paneShortcutLabels(platform: string): {
   popOut: string
   close: string
   cycleRegion: string
+  selectTab: string
+  nextTab: string
+  previousTab: string
 } {
   if (isMac(platform)) {
     return {
+      selectTab: '⌘1–⌘9',
+      nextTab: '⌘⇧]',
+      previousTab: '⌘⇧[',
       newTab: '⌘T',
       splitRight: '⌘D',
       splitDown: '⌘⇧D',
@@ -154,6 +175,9 @@ export function paneShortcutLabels(platform: string): {
     }
   }
   return {
+    selectTab: 'Ctrl+1–Ctrl+9',
+    nextTab: 'Ctrl+Tab',
+    previousTab: 'Ctrl+Shift+Tab',
     newTab: 'Ctrl+T',
     splitRight: 'Ctrl+Shift+D',
     splitDown: 'Ctrl+Alt+Shift+D',
@@ -170,9 +194,9 @@ export function paneShortcutLabels(platform: string): {
 export function paneAriaKeyshortcuts(platform: string): string {
   const labels = paneShortcutLabels(platform)
   if (isMac(platform)) {
-    return 'Meta+T Meta+D Meta+Shift+D Meta+Alt+ArrowLeft Meta+Alt+Shift+ArrowLeft Meta+Shift+Enter Meta+Shift+O Meta+W F6'
+    return 'Meta+T Meta+D Meta+Shift+D Meta+Alt+ArrowLeft Meta+Alt+Shift+ArrowLeft Meta+Shift+Enter Meta+Shift+O Meta+W Meta+1 Meta+Shift+BracketRight Meta+Shift+BracketLeft Control+Tab F6'
   }
-  return `${labels.newTab} ${labels.splitRight} ${labels.splitDown} Control+Alt+ArrowLeft Control+Alt+Shift+ArrowLeft ${labels.maximize} ${labels.popOut} ${labels.close} F6`
+  return `${labels.newTab} ${labels.splitRight} ${labels.splitDown} Control+Alt+ArrowLeft Control+Alt+Shift+ArrowLeft ${labels.maximize} ${labels.popOut} ${labels.close} Control+1 Control+Tab Control+Shift+Tab Control+PageDown Control+PageUp F6`
 }
 
 /** Map a guest-relayed shortcut to a pane action. */
@@ -206,7 +230,13 @@ export function paneActionFromBrowserShortcut(shortcut: BrowserAppShortcut): Pan
       return { type: 'pop-out' }
     case 'close-pane':
       return { type: 'close' }
-    default:
-      return null
+    case 'next-tab':
+      return { type: 'cycle-tab', delta: 1 }
+    case 'previous-tab':
+      return { type: 'cycle-tab', delta: -1 }
+    default: {
+      const tab = /^tab-([1-9])$/.exec(shortcut)
+      return tab ? { type: 'select-tab', position: Number(tab[1]) } : null
+    }
   }
 }

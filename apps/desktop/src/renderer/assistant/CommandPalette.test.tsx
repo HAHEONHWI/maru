@@ -98,6 +98,13 @@ async function renderPanel() {
 }
 
 const press = (key: string) => fireEvent.keyDown(window, { key, ctrlKey: true })
+const pressBot = (slot: number) =>
+  fireEvent.keyDown(window, {
+    key: String(slot),
+    code: `Digit${slot}`,
+    ctrlKey: true,
+    altKey: true,
+  })
 const optionNames = () => screen.getAllByRole('option').map((option) => option.textContent)
 
 describe('CommandPalette', () => {
@@ -134,16 +141,16 @@ describe('CommandPalette', () => {
     expect(screen.getByLabelText('Research')).toBeTruthy()
   })
 
-  it('jumps to agents with Ctrl+1 through Ctrl+9 and lists the shortcut', async () => {
+  it('jumps to agents with Ctrl+Alt+1 through Ctrl+Alt+8 and lists the shortcut', async () => {
     await renderPanel()
-    press('3')
+    pressBot(3)
     expect(screen.getByLabelText('Writing')).toBeTruthy()
 
-    press('1')
+    pressBot(1)
     expect(screen.getByLabelText('Chief of Staff')).toBeTruthy()
 
     press('k')
-    expect(optionNames()[1]).toContain('Ctrl+2')
+    expect(optionNames()[1]).toContain('Ctrl+Alt+2')
   })
 
   it('closes on Escape', async () => {

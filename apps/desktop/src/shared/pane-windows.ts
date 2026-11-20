@@ -26,13 +26,24 @@ export type PaneWindowOpenInput = {
   readonly title: string
 }
 
+export type PaneDockTarget = 'split' | 'tabs'
+
+export type PaneDockRequest = {
+  readonly pane: PaneNode
+  readonly target: PaneDockTarget
+}
+
+export function parsePaneDockTarget(raw: unknown): PaneDockTarget {
+  return raw === 'tabs' ? 'tabs' : 'split'
+}
+
 export type PaneWindowsApi = {
   open(input: PaneWindowOpenInput): Promise<void>
   /** Dock back into the main window (also used for window close / ⌘W). */
-  dock(id: string): Promise<void>
+  dock(id: string, target?: PaneDockTarget): Promise<void>
   /** Close the pane itself without docking (header Close / confirm). */
   closePane(id: string): Promise<void>
-  onDockRequest(listener: (pane: PaneNode) => void): () => void
+  onDockRequest(listener: (pane: PaneNode, target: PaneDockTarget) => void): () => void
   onClosedPane(listener: (paneId: string) => void): () => void
 }
 

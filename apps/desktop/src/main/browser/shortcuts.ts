@@ -24,13 +24,19 @@ export function matchBrowserAppShortcut(
   const key = input.key.length === 1 ? input.key.toLowerCase() : input.key
   const code = input.code
 
+  if (input.control && !input.meta && !input.alt && key === 'Tab') {
+    return input.shift ? 'previous-tab' : 'next-tab'
+  }
+
   if (mac) {
     if (!input.meta || input.control) return null
     if (isFocusMove(input) && input.alt) {
       return focusOrMove(input, input.shift)
     }
-    if (input.alt) return null
+    if (input.alt) return input.shift ? null : botSlot(key, code)
     if (input.shift) {
+      if (code === 'BracketLeft' || key === '{') return 'previous-tab'
+      if (code === 'BracketRight' || key === '}') return 'next-tab'
       if (key === 'd' || code === 'KeyD') return 'split-down'
       if (key === 'o' || code === 'KeyO') return 'pop-out'
       if (key === 'Enter') return 'maximize'
@@ -50,14 +56,15 @@ export function matchBrowserAppShortcut(
     return 'split-down'
   }
 
-  if (input.alt) return null
+  if (input.alt) return input.shift ? null : botSlot(key, code)
 
   if (!input.shift) {
     if (key === 'k' || code === 'KeyK') return 'palette'
     if (key === ',' || code === 'Comma') return 'settings'
-    // Ctrl+T opens a new tab (#191); other letter pane keys stay on Ctrl+Shift.
     if (key === 't' || code === 'KeyT') return 'new-tab'
-    return botSlot(key, code)
+    if (key === 'PageDown') return 'next-tab'
+    if (key === 'PageUp') return 'previous-tab'
+    return tabSlot(key, code)
   }
 
   return simpleNonMacShift(key, code)
@@ -77,7 +84,7 @@ function simpleMac(key: string, code: string): BrowserAppShortcut | null {
   if (key === '=' || key === '+' || code === 'Equal') return 'zoom-in'
   if (key === '-' || code === 'Minus') return 'zoom-out'
   if (key === '0' || code === 'Digit0') return 'zoom-reset'
-  return botSlot(key, code)
+  return tabSlot(key, code)
 }
 
 function simpleNonMacShift(key: string, code: string): BrowserAppShortcut | null {
@@ -96,14 +103,19 @@ function simpleNonMacShift(key: string, code: string): BrowserAppShortcut | null
   return null
 }
 
+function digit(key: string, code: string): number | null {
+  const match = /^Digit([1-9])$/.exec(code) ?? /^([1-9])$/.exec(key)
+  return match ? Number(match[1]) : null
+}
+
 function botSlot(key: string, code: string): BrowserAppShortcut | null {
-  const fromKey = Number(key)
-  if (Number.isInteger(fromKey) && fromKey >= 1 && fromKey <= 8) {
-    return `bot-${fromKey}` as BrowserAppShortcut
-  }
-  const match = /^Digit([1-8])$/.exec(code)
-  if (match) return `bot-${match[1]}` as BrowserAppShortcut
-  return null
+  const slot = digit(key, code)
+  return slot && slot <= 8 ? (`bot-${slot}` as BrowserAppShortcut) : null
+}
+
+function tabSlot(key: string, code: string): BrowserAppShortcut | null {
+  const slot = digit(key, code)
+  return slot ? (`tab-${slot}` as BrowserAppShortcut) : null
 }
 
 function isFocusMove(input: ShortcutInput): boolean {

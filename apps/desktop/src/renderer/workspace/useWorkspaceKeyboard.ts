@@ -11,12 +11,14 @@ import {
   type PaneKeyAction,
 } from './workspaceKeys'
 import {
-  closeWorkspacePane,
+  closeTabOrPane,
+  cycleTab,
   focusNeighborPane,
   getWorkspaceState,
   moveFocusedPane,
-  requestClosePane,
+  openNewTab,
   requestPopOut,
+  selectTab,
   splitFocusedPane,
   toggleMaximizeFocused,
 } from './workspaceStore'
@@ -46,8 +48,15 @@ function runPaneAction(action: PaneKeyAction): void {
       return
     }
     case 'new-tab': {
-      // Same as split right: a New pane picker, focused for keyboard pick (#191).
-      focusAfterAction(splitFocusedPane('row'))
+      focusAfterAction(openNewTab())
+      return
+    }
+    case 'select-tab': {
+      focusAfterAction(selectTab(action.position))
+      return
+    }
+    case 'cycle-tab': {
+      focusAfterAction(cycleTab(action.delta))
       return
     }
     case 'focus': {
@@ -75,11 +84,8 @@ function runPaneAction(action: PaneKeyAction): void {
       const state = getWorkspaceState()
       const pane = findPane(state.tree, state.focusedPaneId)
       if (!pane) return
-      if (pane.kind === 'terminal' && pane.ref) {
-        requestClosePane(pane.id)
-        return
-      }
-      closeWorkspacePane(pane.id)
+      closeTabOrPane(pane.id)
+      if (pane.kind === 'terminal' && pane.ref) return
       focusAfterAction(getWorkspaceState().focusedPaneId)
       return
     }
@@ -92,6 +98,8 @@ function runPaneAction(action: PaneKeyAction): void {
 function actionFromAppMenu(action: AppMenuAction): PaneKeyAction | null {
   if (action === 'new-tab') return { type: 'new-tab' }
   if (action === 'close-tab') return { type: 'close' }
+  if (action === 'next-tab') return { type: 'cycle-tab', delta: 1 }
+  if (action === 'previous-tab') return { type: 'cycle-tab', delta: -1 }
   return null
 }
 

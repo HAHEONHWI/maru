@@ -1,14 +1,16 @@
-import type { ReactNode } from 'react'
-import { Icon, type IconName } from '../assistant/icons'
+import * as DropdownMenu from '@radix-ui/react-dropdown-menu'
+import type { DragEvent, PointerEvent as ReactPointerEvent, ReactNode } from 'react'
+import { createPortal } from 'react-dom'
+import { Icon } from '../assistant/icons'
 import { IconButton } from '../assistant/ui'
+import { KIND_ICON } from './paneLabel'
 import type { PaneKind } from './splitTree'
+import { POPOUT_DRAG_TYPE } from './tabDrag'
 
-const KIND_ICON: Record<PaneKind, IconName> = {
-  chat: 'chat',
-  terminal: 'terminal',
-  run: 'terminal',
-  browser: 'globe',
-  new: 'plus',
+export type PaneMoveAction = {
+  readonly id: string
+  readonly label: string
+  onSelect(): void
 }
 
 type Props = {
@@ -24,6 +26,11 @@ type Props = {
   popOutShortcut?: string
   /** When set, the window is a pop-out: show Dock back, hide Maximize. */
   poppedOut?: boolean
+  moveActions?: readonly PaneMoveAction[]
+  inTabs?: boolean
+  tabSlot?: HTMLElement | null
+  onTitlePointerDown?: (event: ReactPointerEvent<HTMLElement>) => void
+  dockDragId?: string
   onPopOut?: () => void
   onDockBack?: () => void
   onMaximize(): void
@@ -42,6 +49,11 @@ export function PaneHeader({
   closeShortcut,
   popOutShortcut,
   poppedOut = false,
+  moveActions = [],
+  inTabs = false,
+  tabSlot = null,
+  onTitlePointerDown,
+  dockDragId,
   onPopOut,
   onDockBack,
   onMaximize,
@@ -53,50 +65,63 @@ export function PaneHeader({
   const popOutHint = popOutShortcut ? `Pop out (${popOutShortcut})` : 'Pop out'
   const dockHint = popOutShortcut ? `Dock back (${popOutShortcut})` : 'Dock back'
 
-  return (
-    <header
-      className="pane-header"
-      data-focused={focused || undefined}
-      data-popped-out={poppedOut || undefined}
-    >
-      <span className="pane-header-main">
-        <Icon name={KIND_ICON[kind]} size={14} />
-        <span className="pane-header-title">{title}</span>
-        {secondary ? <span className="pane-header-secondary">{secondary}</span> : null}
-      </span>
-      <span className="pane-header-actions">
-        {leadingActions}
-        {poppedOut ? (
-          onDockBack ? (
+  const actions = (
+    <span className="pane-header-actions">
+      {leadingActions}
+      {moveActions.length > 0 ? (
+        <DropdownMenu.Root>
+          <DropdownMenu.Trigger asChild>
             <IconButton
               className="pane-header-button"
-              label={dockHint}
-              icon="share"
+              label="Move pane"
+              icon="panelRight"
               iconSize={14}
               size="sm"
-              onClick={onDockBack}
             />
-          ) : null
-        ) : onPopOut ? (
+          </DropdownMenu.Trigger>
+          <DropdownMenu.Portal>
+            <DropdownMenu.Content className="menu" side="bottom" align="end" sideOffset={6}>
+              {moveActions.map((action) => (
+                <DropdownMenu.Item key={action.id} className="menu-item" onSelect={action.onSelect}>
+                  {action.label}
+                </DropdownMenu.Item>
+              ))}
+            </DropdownMenu.Content>
+          </DropdownMenu.Portal>
+        </DropdownMenu.Root>
+      ) : null}
+      {poppedOut ? (
+        onDockBack ? (
           <IconButton
             className="pane-header-button"
-            label={popOutHint}
+            label={dockHint}
             icon="share"
             iconSize={14}
             size="sm"
-            onClick={onPopOut}
+            onClick={onDockBack}
           />
-        ) : null}
-        {!poppedOut ? (
-          <IconButton
-            className="pane-header-button"
-            label={maximizeHint}
-            icon={maximized ? 'restore' : 'maximize'}
-            iconSize={14}
-            size="sm"
-            onClick={onMaximize}
-          />
-        ) : null}
+        ) : null
+      ) : onPopOut ? (
+        <IconButton
+          className="pane-header-button"
+          label={popOutHint}
+          icon="share"
+          iconSize={14}
+          size="sm"
+          onClick={onPopOut}
+        />
+      ) : null}
+      {!poppedOut ? (
+        <IconButton
+          className="pane-header-button"
+          label={maximizeHint}
+          icon={maximized ? 'restore' : 'maximize'}
+          iconSize={14}
+          size="sm"
+          onClick={onMaximize}
+        />
+      ) : null}
+      {inTabs ? null : (
         <IconButton
           className="pane-header-button"
           label={closeHint}
@@ -105,7 +130,55 @@ export function PaneHeader({
           size="sm"
           onClick={onClose}
         />
+      )}
+    </span>
+  )
+
+  if (inTabs) {
+    if (!tabSlot) return null
+    return createPortal(
+      <div className="pane-header pane-header-merged" data-focused={focused || undefined}>
+        {secondary ? <span className="pane-header-secondary">{secondary}</span> : null}
+        {actions}
+      </div>,
+      tabSlot,
+    )
+  }
+
+  function onGripDragStart(event: DragEvent<HTMLSpanElement>): void {
+    if (!dockDragId) return
+    event.dataTransfer.setData(POPOUT_DRAG_TYPE, dockDragId)
+    event.dataTransfer.setData('text/plain', title)
+    event.dataTransfer.effectAllowed = 'move'
+  }
+
+  return (
+    <header
+      className="pane-header"
+      data-focused={focused || undefined}
+      data-popped-out={poppedOut || undefined}
+    >
+      <span
+        className="pane-header-main"
+        data-draggable={onTitlePointerDown ? true : undefined}
+        onPointerDown={onTitlePointerDown}
+      >
+        {dockDragId ? (
+          <span
+            className="pane-header-grip"
+            draggable
+            title="Drag onto a tab strip to dock as a tab"
+            onDragStart={onGripDragStart}
+          >
+            <Icon name={KIND_ICON[kind]} size={14} />
+          </span>
+        ) : (
+          <Icon name={KIND_ICON[kind]} size={14} />
+        )}
+        <span className="pane-header-title">{title}</span>
+        {secondary ? <span className="pane-header-secondary">{secondary}</span> : null}
       </span>
+      {actions}
     </header>
   )
 }

@@ -8,6 +8,8 @@ import { run } from "../cli/run.js";
 import { migrate, openDatabase } from "../db/database.js";
 import { DATABASE_FILENAME } from "../daemon/paths.js";
 import { removeTempHomes, tempHome } from "../daemon/temp-home.test-util.js";
+import { loadCatalog, shippedCatalogRoot } from "../plugins/catalog.js";
+import { readPlugin } from "../plugins/read.js";
 import {
   ATLAS,
   BEACON,
@@ -125,9 +127,15 @@ describe("maru import openclaw", () => {
         enabled: "1",
         url: "https://mcp.notion.com/mcp",
         key_fields: "[]",
-        tool_rules: "[]",
         default_connection_id: "mcp-notion",
       });
+      const importedNotionRules: unknown = JSON.parse(byId.get("notion")?.tool_rules ?? "null");
+      expect(importedNotionRules).toEqual(
+        [...notionCatalogRules()].sort((left, right) => (left.name < right.name ? -1 : left.name > right.name ? 1 : 0)),
+      );
+      expect(importedNotionRules).toEqual(
+        expect.arrayContaining([{ name: "notion-search", effect: "read" }]),
+      );
       expect(byId.get("legacy")).toMatchObject({
         plugin_id: null,
         transport: "http",
@@ -468,4 +476,15 @@ function rows(db: DatabaseSync, sql: string): Record<string, string | null>[] {
     }
     return out;
   });
+}
+
+/** The rules the shipped catalog gives the Notion connector, which an import adopts. */
+function notionCatalogRules(): { readonly name: string; readonly effect: string }[] {
+  const root = shippedCatalogRoot();
+  if (root === null) throw new Error("shipped catalog missing");
+  const entry = loadCatalog(root).find((item) => item.id === "notion");
+  if (entry === undefined) throw new Error("missing catalog plugin notion");
+  const connector = readPlugin(entry.dir).connectors.find((item) => item.id === "notion");
+  if (connector === undefined) throw new Error("missing catalog connector notion");
+  return connector.toolRules.map((rule) => ({ name: rule.name, effect: rule.effect }));
 }

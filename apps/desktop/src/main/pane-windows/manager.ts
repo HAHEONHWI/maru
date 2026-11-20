@@ -3,6 +3,8 @@ import { join } from 'node:path'
 import {
   PANE_WINDOW_CHANNELS,
   PANE_WINDOW_QUERY,
+  type PaneDockRequest,
+  type PaneDockTarget,
   type PaneWindowOpenInput,
 } from '../../shared/pane-windows'
 import type { PaneNode, PoppedOutWindowV1, WindowBounds } from '../../shared/workspace-layout'
@@ -15,7 +17,7 @@ export type PaneWindowManager = {
   open(input: PaneWindowOpenInput): void
   /** Restore every saved popped-out window after the main window is up. */
   restoreAll(entries: readonly PoppedOutWindowV1[]): void
-  dock(id: string): void
+  dock(id: string, target?: PaneDockTarget): void
   closePane(id: string): void
   closeAll(): void
   isPaneWindow(sender: WebContents): boolean
@@ -100,13 +102,21 @@ export function createPaneWindowManager(deps: {
     if (main && !main.isDestroyed()) main.webContents.send(channel, payload)
   }
 
-  function destroyEntry(id: string, options: { dock: boolean; closedPane: boolean }): void {
+  function requestDock(pane: PaneNode, target: PaneDockTarget): void {
+    const request: PaneDockRequest = { pane, target }
+    notifyMain(PANE_WINDOW_CHANNELS.dockRequest, request)
+  }
+
+  function destroyEntry(
+    id: string,
+    options: { dock: PaneDockTarget | null; closedPane: boolean },
+  ): void {
     const entry = open.get(id)
     if (!entry) return
     entry.suppressDock = true
     open.delete(id)
     if (options.dock) {
-      notifyMain(PANE_WINDOW_CHANNELS.dockRequest, entry.pane)
+      requestDock(entry.pane, options.dock)
     } else if (options.closedPane) {
       notifyMain(PANE_WINDOW_CHANNELS.closedPane, entry.pane.id)
     }
@@ -149,7 +159,7 @@ export function createPaneWindowManager(deps: {
       entry.suppressDock = true
       captureBounds(entry)
       open.delete(input.id)
-      notifyMain(PANE_WINDOW_CHANNELS.dockRequest, entry.pane)
+      requestDock(entry.pane, 'split')
       void deps.store.removePoppedOut(input.id)
       window.destroy()
     })
@@ -188,13 +198,13 @@ export function createPaneWindowManager(deps: {
       }
     },
 
-    dock(id) {
-      destroyEntry(id, { dock: true, closedPane: false })
+    dock(id, target = 'split') {
+      destroyEntry(id, { dock: target, closedPane: false })
       void deps.store.removePoppedOut(id)
     },
 
     closePane(id) {
-      destroyEntry(id, { dock: false, closedPane: true })
+      destroyEntry(id, { dock: null, closedPane: true })
       void deps.store.removePoppedOut(id)
     },
 

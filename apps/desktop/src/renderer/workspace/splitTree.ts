@@ -13,22 +13,39 @@ import {
   isLayoutNode,
   isPane as sharedIsPane,
   isSplit as sharedIsSplit,
+  isTabs as sharedIsTabs,
   parseWorkspaceLayoutDocument,
   type LayoutNode,
   type PaneKind,
   type PaneNode,
   type PaneRef,
   type SplitNode,
+  type TabsNode,
   type WorkspaceLayoutDocument,
   type WorkspaceLayoutDocumentV1,
 } from '../../shared/workspace-layout'
 
-export type { LayoutNode, PaneKind, PaneNode, PaneRef, SplitNode, WorkspaceLayoutDocumentV1 }
+export type {
+  LayoutNode,
+  PaneKind,
+  PaneNode,
+  PaneRef,
+  SplitNode,
+  TabsNode,
+  WorkspaceLayoutDocumentV1,
+}
 
 export type LayoutDocumentV1 = WorkspaceLayoutDocumentV1
 
 export const isPane = sharedIsPane
 export const isSplit = sharedIsSplit
+export const isTabs = sharedIsTabs
+
+type LeafNode = PaneNode | TabsNode
+
+function isLeaf(node: LayoutNode): node is LeafNode {
+  return !isSplit(node)
+}
 
 const SIZE_EPSILON = 1e-9
 
@@ -60,11 +77,35 @@ export function createDefaultLayout(): PaneNode {
 /** Every pane leaf, depth-first. */
 export function listPanes(node: LayoutNode): PaneNode[] {
   if (isPane(node)) return [node]
+  if (isTabs(node)) return [...node.tabs]
   return node.children.flatMap(listPanes)
+}
+
+export function listTabGroups(node: LayoutNode): TabsNode[] {
+  if (isPane(node)) return []
+  if (isTabs(node)) return [node]
+  return node.children.flatMap(listTabGroups)
+}
+
+export function findTabGroup(node: LayoutNode, paneId: string): TabsNode | null {
+  return listTabGroups(node).find((group) => group.tabs.some((tab) => tab.id === paneId)) ?? null
+}
+
+export function leafIdOf(root: LayoutNode, id: string): string | null {
+  const node = findNode(root, id)
+  if (!node || isSplit(node)) return null
+  if (isTabs(node)) return node.id
+  return findTabGroup(root, id)?.id ?? id
+}
+
+export function isActivePane(node: LayoutNode, paneId: string): boolean {
+  const group = findTabGroup(node, paneId)
+  return group ? group.activeId === paneId : findPane(node, paneId) !== null
 }
 
 export function findPane(node: LayoutNode, id: string): PaneNode | null {
   if (isPane(node)) return node.id === id ? node : null
+  if (isTabs(node)) return node.tabs.find((tab) => tab.id === id) ?? null
   for (const child of node.children) {
     const found = findPane(child, id)
     if (found) return found
@@ -75,6 +116,7 @@ export function findPane(node: LayoutNode, id: string): PaneNode | null {
 export function findNode(node: LayoutNode, id: string): LayoutNode | null {
   if (node.id === id) return node
   if (isPane(node)) return null
+  if (isTabs(node)) return node.tabs.find((tab) => tab.id === id) ?? null
   for (const child of node.children) {
     const found = findNode(child, id)
     if (found) return found
@@ -103,9 +145,28 @@ function normalizeSizes(sizes: readonly number[]): number[] {
   return sizes.map((size) => size / total)
 }
 
+function nextActiveAfterRemoval(tabs: readonly PaneNode[], removedIndex: number): string | null {
+  return (tabs[removedIndex + 1] ?? tabs[removedIndex - 1])?.id ?? null
+}
+
+function replaceInTabs(group: TabsNode, id: string, next: LayoutNode | null): LayoutNode | null {
+  const index = group.tabs.findIndex((tab) => tab.id === id)
+  if (index < 0) return group
+  if (next !== null && !isPane(next)) return group
+  if (next !== null) {
+    const tabs = group.tabs.map((tab) => (tab.id === id ? next : tab))
+    return { ...group, tabs, activeId: group.activeId === id ? next.id : group.activeId }
+  }
+  const tabs = group.tabs.filter((tab) => tab.id !== id)
+  const fallback = nextActiveAfterRemoval(group.tabs, index)
+  if (tabs.length === 0 || !fallback) return null
+  return { ...group, tabs, activeId: group.activeId === id ? fallback : group.activeId }
+}
+
 function replaceNode(root: LayoutNode, id: string, next: LayoutNode | null): LayoutNode | null {
   if (root.id === id) return next
   if (isPane(root)) return root
+  if (isTabs(root)) return replaceInTabs(root, id, next)
 
   const children: LayoutNode[] = []
   const sizes: number[] = []
@@ -148,27 +209,26 @@ export function splitPane(
   root: LayoutNode,
   paneId: string,
   direction: 'row' | 'column',
-  incoming: PaneNode,
+  incoming: LayoutNode,
   side: 'before' | 'after' = 'after',
 ): LayoutNode {
-  const target = findPane(root, paneId)
-  if (!target) return root
-  if (findPane(root, incoming.id)) {
-    throw new Error(`Pane id already in tree: ${incoming.id}`)
+  const leafId = leafIdOf(root, paneId)
+  if (!leafId) return root
+  for (const id of isTabs(incoming)
+    ? [incoming.id, ...incoming.tabs.map((tab) => tab.id)]
+    : [incoming.id]) {
+    if (findNode(root, id)) throw new Error(`Pane id already in tree: ${id}`)
   }
 
   const splitId = newPaneId('split')
   const apply = (node: LayoutNode): LayoutNode => {
-    if (isPane(node)) {
-      if (node.id !== paneId) return node
+    if (isLeaf(node)) {
+      if (node.id !== leafId) return node
       const children = side === 'before' ? [incoming, node] : [node, incoming]
       return { type: 'split', id: splitId, direction, children, sizes: [0.5, 0.5] }
     }
-    // Prefer joining an existing split in the same direction that already holds the pane.
-    const index = node.children.findIndex((child) => isPane(child) && child.id === paneId)
+    const index = node.children.findIndex((child) => isLeaf(child) && child.id === leafId)
     if (index >= 0 && node.direction === direction) {
-      const pane = node.children[index]
-      if (!pane || !isPane(pane)) return node
       const children = [...node.children]
       const share = 1 / (children.length + 1)
       const sizes = normalizeSizes(node.sizes).map((size) => size * (1 - share))
@@ -190,6 +250,97 @@ export function closePane(root: LayoutNode, paneId: string): LayoutNode {
   return next ?? createDefaultLayout()
 }
 
+export function removePane(root: LayoutNode, paneId: string): LayoutNode | null {
+  if (!findPane(root, paneId)) return root
+  return replaceNode(root, paneId, null)
+}
+
+export function createTabGroup(
+  tabs: readonly PaneNode[],
+  activeId: string = tabs.at(-1)?.id ?? '',
+  id: string = newPaneId('tabs'),
+): TabsNode {
+  return { type: 'tabs', id, tabs: [...tabs], activeId }
+}
+
+export function addTab(
+  root: LayoutNode,
+  groupId: string,
+  pane: PaneNode,
+  index?: number,
+): LayoutNode {
+  if (findPane(root, pane.id)) throw new Error(`Pane id already in tree: ${pane.id}`)
+  const apply = (node: LayoutNode): LayoutNode => {
+    if (isPane(node)) return node
+    if (isTabs(node)) {
+      if (node.id !== groupId) return node
+      const tabs = [...node.tabs]
+      const at = index === undefined ? tabs.length : Math.max(0, Math.min(tabs.length, index))
+      tabs.splice(at, 0, pane)
+      return { ...node, tabs, activeId: pane.id }
+    }
+    return { ...node, children: node.children.map(apply) }
+  }
+  return apply(root)
+}
+
+export function activateTab(root: LayoutNode, paneId: string): LayoutNode {
+  const group = findTabGroup(root, paneId)
+  if (!group || group.activeId === paneId) return root
+  return replaceNode(root, group.id, { ...group, activeId: paneId }) ?? root
+}
+
+export function reorderTab(root: LayoutNode, paneId: string, toIndex: number): LayoutNode {
+  const group = findTabGroup(root, paneId)
+  if (!group) return root
+  const from = group.tabs.findIndex((tab) => tab.id === paneId)
+  const tab = group.tabs[from]
+  const to = Math.max(0, Math.min(group.tabs.length - 1, toIndex))
+  if (!tab || from === to) return root
+  const tabs = [...group.tabs]
+  tabs.splice(from, 1)
+  tabs.splice(to, 0, tab)
+  return replaceNode(root, group.id, { ...group, tabs }) ?? root
+}
+
+export function moveIntoTabGroup(
+  root: LayoutNode,
+  paneId: string,
+  groupId: string,
+  index?: number,
+): LayoutNode {
+  const pane = findPane(root, paneId)
+  const target = findNode(root, groupId)
+  if (!pane || !target || !isTabs(target)) return root
+  if (target.tabs.some((tab) => tab.id === paneId)) {
+    return reorderTab(root, paneId, index ?? target.tabs.length - 1)
+  }
+  const without = replaceNode(root, paneId, null)
+  if (!without || !findNode(without, groupId)) return root
+  return addTab(without, groupId, pane, index)
+}
+
+export function detachTabToSplit(
+  root: LayoutNode,
+  paneId: string,
+  direction: 'row' | 'column' = 'row',
+  side: 'before' | 'after' = 'after',
+): LayoutNode {
+  const group = findTabGroup(root, paneId)
+  const pane = findPane(root, paneId)
+  if (!group || !pane) return root
+  if (group.tabs.length === 1) return replaceNode(root, group.id, pane) ?? root
+  const without = replaceNode(root, paneId, null)
+  if (!without) return root
+  return splitPane(without, group.id, direction, pane, side)
+}
+
+export function wrapInTabGroup(root: LayoutNode, paneId: string, groupId?: string): LayoutNode {
+  const pane = findPane(root, paneId)
+  if (!pane || findTabGroup(root, paneId)) return root
+  return replaceNode(root, paneId, createTabGroup([pane], pane.id, groupId)) ?? root
+}
+
 /** Update a pane's kind/ref in place. */
 export function updatePane(
   root: LayoutNode,
@@ -199,6 +350,13 @@ export function updatePane(
   const apply = (node: LayoutNode): LayoutNode => {
     if (isPane(node)) {
       return node.id === paneId ? { ...node, ...patch } : node
+    }
+    if (isTabs(node)) {
+      if (!node.tabs.some((tab) => tab.id === paneId)) return node
+      return {
+        ...node,
+        tabs: node.tabs.map((tab) => (tab.id === paneId ? { ...tab, ...patch } : tab)),
+      }
     }
     return { ...node, children: node.children.map(apply) }
   }
@@ -215,7 +373,7 @@ export function resizeSplit(
   sizes: readonly number[],
 ): LayoutNode {
   const apply = (node: LayoutNode): LayoutNode => {
-    if (isPane(node)) return node
+    if (!isSplit(node)) return node
     if (node.id !== splitId) return { ...node, children: node.children.map(apply) }
     if (sizes.length !== node.children.length) return node
     const positive = sizes.map((size) => Math.max(SIZE_EPSILON, size))
@@ -265,12 +423,14 @@ export function swapPanes(root: LayoutNode, aId: string, bId: string): LayoutNod
   const a = findPane(root, aId)
   const b = findPane(root, bId)
   if (!a || !b || aId === bId) return root
+  const swap = (node: PaneNode): PaneNode => {
+    if (node.id === aId) return { ...b, id: aId }
+    if (node.id === bId) return { ...a, id: bId }
+    return node
+  }
   const apply = (node: LayoutNode): LayoutNode => {
-    if (isPane(node)) {
-      if (node.id === aId) return { ...b, id: aId }
-      if (node.id === bId) return { ...a, id: bId }
-      return node
-    }
+    if (isPane(node)) return swap(node)
+    if (isTabs(node)) return { ...node, tabs: node.tabs.map(swap) }
     return { ...node, children: node.children.map(apply) }
   }
   return apply(root)
@@ -292,6 +452,10 @@ export function listPaneBoxes(
   box: { x: number; y: number; w: number; h: number } = { x: 0, y: 0, w: 1, h: 1 },
 ): PaneBox[] {
   if (isPane(node)) return [{ pane: node, ...box }]
+  if (isTabs(node)) {
+    const active = node.tabs.find((tab) => tab.id === node.activeId) ?? node.tabs[0]
+    return active ? [{ pane: active, ...box }] : []
+  }
   const out: PaneBox[] = []
   let offset = 0
   for (let index = 0; index < node.children.length; index += 1) {
