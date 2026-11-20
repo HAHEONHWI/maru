@@ -18,6 +18,7 @@ import {
   type EventFrame,
   type Message,
   type RequestFrame,
+  type Settings,
   type Turn,
 } from '@chaeyn/maru-protocol'
 import { WebSocket, WebSocketServer } from 'ws'
@@ -115,6 +116,11 @@ export class FakeMaruServer {
   #pins: string[] = []
   #groups: BotGroup[] = []
   readonly #appearance = new Map<string, BotAppearance>()
+  readonly #settingsKeys = new Map<string, Settings>()
+  readonly #botKeys = new Map<string, Bot>()
+  readonly #profileKeys = new Map<string, { text: string; modifiedAt: string }>()
+  #settings: Settings = { permission: 'guarded', effort: null, device: null, folder: null }
+  #profile: { text: string; modifiedAt: string | null } = { text: '', modifiedAt: null }
   #clock = 0
 
   private constructor(http: Server, port: number) {
@@ -264,6 +270,44 @@ export class FakeMaruServer {
     if (Object.keys(next).length === 1) this.#appearance.delete(bot)
     else this.#appearance.set(bot, next)
     this.#store({ event: 'prefs', seq: 0, data: { change: 'appearance', ...next } })
+  }
+
+  settings(): Settings {
+    return { ...this.#settings }
+  }
+
+  setSettings(change: Partial<Settings>): void {
+    const next = { ...this.#settings, ...change }
+    if (JSON.stringify(next) === JSON.stringify(this.#settings)) return
+    this.#settings = next
+    this.#store({ event: 'settings', seq: 0, data: { ...next } })
+  }
+
+  updateBot(id: string, change: { name?: string; appearance?: Bot['appearance'] }): Bot {
+    const bot = this.#bots.get(id)
+    if (!bot) throw new Error(`no bot ${id}`)
+    const next: Bot = {
+      ...bot,
+      ...(change.name === undefined ? {} : { name: change.name }),
+      appearance: { ...bot.appearance, ...change.appearance },
+    }
+    if (JSON.stringify(next) === JSON.stringify(bot)) return bot
+    this.#bots.set(id, next)
+    this.#store({ event: 'bot', seq: 0, data: { change: 'upsert', bot: next } })
+    return next
+  }
+
+  profile(): { text: string; modifiedAt: string | null } {
+    return { ...this.#profile }
+  }
+
+  writeProfile(text: string): { text: string; modifiedAt: string } {
+    if (text === this.#profile.text && this.#profile.modifiedAt !== null) {
+      return { text, modifiedAt: this.#profile.modifiedAt }
+    }
+    const written = { text, modifiedAt: this.#at() }
+    this.#profile = written
+    return written
   }
 
   messages(conversation: string): Message[] {
@@ -602,6 +646,47 @@ export class FakeMaruServer {
           ok: true,
           result: this.#appearance.get(appearance.bot) ?? { bot: appearance.bot },
         }
+      }
+      case 'settings.get':
+        return { ok: true, result: { ...this.settings(), eventSeq: this.#seq } }
+      case 'settings.update': {
+        const { key, confirm, ...change } = request.params
+        const replay = this.#settingsKeys.get(key)
+        if (replay) return { ok: true, result: replay }
+        if (change.permission === 'full' && confirm !== 'full-access') {
+          return fail('invalid_params', 'full access needs confirm: full-access')
+        }
+        this.setSettings(change)
+        this.#settingsKeys.set(key, this.settings())
+        return { ok: true, result: this.settings() }
+      }
+      case 'bot.update': {
+        const { id, key, name, appearance, permission, confirm } = request.params
+        const replay = this.#botKeys.get(key)
+        if (replay) return { ok: true, result: replay }
+        if (!this.#bots.has(id)) return fail('not_found', 'no such bot')
+        if (permission === 'full' && confirm !== 'full-access') {
+          return fail('invalid_params', 'full access needs confirm: full-access')
+        }
+        const bot = this.updateBot(id, {
+          ...(name === undefined ? {} : { name }),
+          ...(appearance === undefined ? {} : { appearance }),
+        })
+        this.#botKeys.set(key, bot)
+        return { ok: true, result: bot }
+      }
+      case 'profile.read':
+        return { ok: true, result: this.profile() }
+      case 'profile.write': {
+        const { text, key, baseModifiedAt } = request.params
+        const replay = this.#profileKeys.get(key)
+        if (replay) return { ok: true, result: replay }
+        if (baseModifiedAt !== undefined && baseModifiedAt !== this.#profile.modifiedAt) {
+          return fail('conflict', 'the file changed')
+        }
+        const written = this.writeProfile(text)
+        this.#profileKeys.set(key, written)
+        return { ok: true, result: written }
       }
       case 'device.list':
         if (this.#devices.size === 0) return fail('not_found', 'device.list is not in the fake')
