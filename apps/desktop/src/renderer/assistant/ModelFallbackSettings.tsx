@@ -18,7 +18,11 @@ function label(view: ControlsView | null, ref: string): string {
 
 /** "Primary → first fallback → …", or what happens when there is no fallback. */
 function chainSummary(chain: ModelChain, view: ControlsView | null = null): string {
-  if (!chain.primary) return 'The Gateway reports no model for this bot.'
+  if (!chain.primary) {
+    return chain.backend === 'maru-server'
+      ? 'No model yet. Pick one so this bot can answer.'
+      : 'The Gateway reports no model for this bot.'
+  }
   const primary = label(view, chain.primary)
   if (chain.fallbacks.length === 0) {
     return `${primary} only. If it fails, this bot cannot answer.`
@@ -248,6 +252,11 @@ export function ModelFallbackSettings() {
             {view.readOnlyReason}
           </p>
         )}
+        {view.gatewayError && (
+          <p className="settings-card-note model-chain-note" role="status">
+            {view.gatewayError}
+          </p>
+        )}
         {view.chains.map((chain) =>
           editing === chain.agentId ? (
             <ChainEditor
@@ -266,7 +275,10 @@ export function ModelFallbackSettings() {
                   type="button"
                   className="text-button"
                   aria-label={`Edit fallbacks for ${chain.name}`}
-                  disabled={Boolean(view.readOnlyReason) || editing !== null}
+                  disabled={
+                    (Boolean(view.readOnlyReason) && chain.backend !== 'maru-server') ||
+                    editing !== null
+                  }
                   onClick={() => setEditing(chain.agentId)}
                 >
                   Edit
@@ -282,8 +294,9 @@ export function ModelFallbackSettings() {
   return (
     <>
       <p className="settings-lede">
-        When a bot’s model fails or is unavailable, the Gateway tries the next model in its chain.
-        Maru changes the Gateway config only when you press Save.
+        {view?.ok && view.chains.some((chain) => chain.backend === 'maru-server')
+          ? 'When a bot’s model fails or is unavailable, the next model in its chain answers. Maru saves a chain, in the Gateway config or on Maru Server, only when you press Save.'
+          : 'When a bot’s model fails or is unavailable, the Gateway tries the next model in its chain. Maru changes the Gateway config only when you press Save.'}
       </p>
       <Group title="Model fallbacks">{body}</Group>
     </>

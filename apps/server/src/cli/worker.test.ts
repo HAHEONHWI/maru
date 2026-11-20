@@ -49,6 +49,8 @@ describe("maru worker", () => {
         "conv-1",
         "--engine",
         "codex",
+        "--folder",
+        "/srv/work",
         "--status",
         "queued",
         "--url",
@@ -69,6 +71,7 @@ describe("maru worker", () => {
         kind: "cloud-agent",
         prompt: "Look",
         engine: "codex",
+        folder: "/srv/work",
         status: "queued",
         links: { url: "https://example.com/job/1", prUrl: "https://example.com/pull/1", logPath: "job.log" },
       },
@@ -91,9 +94,178 @@ describe("maru worker", () => {
     expect(help.exitCode).toBe(0);
     expect(help.stdout).toContain("worker ls");
     expect(help.stdout).toContain("worker dismiss");
+    expect(help.stdout).toContain("adapter key set");
     const usage = await run(["worker", "start", "--title", "T"]);
     expect(usage.exitCode).toBe(2);
     expect(usage.stderr).toContain("worker start needs --title, --kind, and --prompt");
+  });
+
+  it("parses the adapter flags and refuses an adapter argument with no adapter", () => {
+    expect(parseArgs([
+      "worker",
+      "start",
+      "--title",
+      "Cloud",
+      "--kind",
+      "cloud-agent",
+      "--prompt",
+      "Watch",
+      "--adapter",
+      "cursor-cloud",
+      "--adapter-arg",
+      "agent-id=agent-1",
+      "--adapter-arg",
+      "every=15",
+    ])).toEqual({
+      command: "worker",
+      worker: {
+        action: "start",
+        title: "Cloud",
+        kind: "cloud-agent",
+        prompt: "Watch",
+        adapter: { name: "cursor-cloud", agentId: "agent-1", everySeconds: 15 },
+      },
+    });
+    expect(parseArgs([
+      "worker",
+      "start",
+      "--title",
+      "CI",
+      "--kind",
+      "ci",
+      "--prompt",
+      "Watch",
+      "--adapter",
+      "github",
+      "--adapter-arg",
+      "repo=example/repo",
+      "--adapter-arg",
+      "run-id=99",
+    ])).toMatchObject({ worker: { adapter: { name: "github", repo: "example/repo", runId: "99" } } });
+    expect(parseArgs([
+      "worker",
+      "start",
+      "--title",
+      "PR",
+      "--kind",
+      "pr",
+      "--prompt",
+      "Watch",
+      "--adapter",
+      "github",
+      "--adapter-arg=repo=example/repo",
+      "--adapter-arg=pr=7",
+    ])).toMatchObject({ worker: { adapter: { name: "github", repo: "example/repo", pr: "7" } } });
+    expect(parseArgs(["adapter", "key", "set", "github"])).toEqual({
+      command: "adapter",
+      adapter: { action: "key-set", name: "github" },
+    });
+    expect(parseArgs(["adapter", "key", "rm", "cursor-cloud"])).toEqual({
+      command: "adapter",
+      adapter: { action: "key-rm", name: "cursor-cloud" },
+    });
+    expect(() => parseArgs(["adapter", "key", "set", "jenkins"])).toThrow("unknown adapter jenkins");
+    expect(() => parseArgs(["adapter", "key"])).toThrow(/maru adapter key set/);
+    expect(() => parseArgs(["adapter", "key", "set"])).toThrow(/maru adapter key set/);
+    expect(() => parseArgs(["worker", "start", "--title", "T", "--kind", "other", "--prompt", "p", "--adapter-arg", "repo=a/b"])).toThrow(
+      "--adapter-arg needs --adapter",
+    );
+    expect(() => parseArgs(["worker", "start", "--title", "T", "--kind", "other", "--prompt", "p", "--adapter", "jenkins"])).toThrow(
+      /--adapter must be/,
+    );
+    expect(() => parseArgs(["worker", "start", "--title", "T", "--kind", "other", "--prompt", "p", "--adapter", "cursor-cloud"])).toThrow(
+      /agent-id/,
+    );
+    expect(() => parseArgs([
+      "worker",
+      "start",
+      "--title",
+      "T",
+      "--kind",
+      "ci",
+      "--prompt",
+      "p",
+      "--adapter",
+      "github",
+      "--adapter-arg",
+      "repo=example/repo",
+    ])).toThrow(/run-id=<id> or --adapter-arg pr=<number>/);
+    expect(() => parseArgs([
+      "worker",
+      "start",
+      "--title",
+      "T",
+      "--kind",
+      "ci",
+      "--prompt",
+      "p",
+      "--adapter",
+      "github",
+      "--adapter-arg",
+      "repo=example/repo",
+      "--adapter-arg",
+      "run-id=99",
+      "--adapter-arg",
+      "pr=7",
+    ])).toThrow(/run-id=<id> or --adapter-arg pr=<number>/);
+    expect(() => parseArgs([
+      "worker",
+      "start",
+      "--title",
+      "T",
+      "--kind",
+      "cloud-agent",
+      "--prompt",
+      "p",
+      "--adapter",
+      "cursor-cloud",
+      "--adapter-arg",
+      "agent-id=a",
+      "--adapter-arg",
+      "every=0",
+    ])).toThrow(/every=<seconds>/);
+    expect(() => parseArgs([
+      "worker",
+      "start",
+      "--title",
+      "T",
+      "--kind",
+      "cloud-agent",
+      "--prompt",
+      "p",
+      "--adapter",
+      "cursor-cloud",
+      "--adapter-arg",
+      "agent-id=a",
+      "--adapter-arg",
+      "nope=1",
+    ])).toThrow("unknown adapter argument nope");
+    expect(() => parseArgs([
+      "worker",
+      "start",
+      "--title",
+      "T",
+      "--kind",
+      "cloud-agent",
+      "--prompt",
+      "p",
+      "--adapter",
+      "cursor-cloud",
+      "--adapter-arg",
+      "agent-id=a",
+      "--adapter-arg",
+      "agent-id=b",
+    ])).toThrow("repeat --adapter-arg agent-id");
+    expect(() => parseArgs([
+      "worker",
+      "update",
+      "--id",
+      "wrk-1",
+      "--adapter",
+      "github",
+      "--adapter-arg",
+      "repo=example/repo",
+    ])).toThrow("usage: maru worker update --id <id>");
   });
 
   it("starts, updates, and finishes a worker through the socket", async () => {

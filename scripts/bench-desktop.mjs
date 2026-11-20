@@ -7,12 +7,17 @@
  * DevTools Protocol, and prints startup, long-thread, streaming, scroll,
  * idle, and memory numbers. Nothing here reads or writes real settings.
  *
+ * The same flows then run against a fake Maru Server in this process, through
+ * the real main-process path (protocol client, store, IPC), side by side.
+ *
  * Options:
  *   --runs <n>       startup launches to take the median of (default 5)
  *   --messages <n>   size of the long thread (default 600)
  *   --json <file>    also write the raw numbers as JSON
  *   --skip-build     use the existing apps/desktop/out as is
  *   --startup-only   skip the long-thread part
+ *   --server-only    measure only the Maru Server bot
+ *   --gateway-only   measure only the fake Gateway bot
  *
  * Linux without a display re-runs itself under xvfb-run.
  */
@@ -35,6 +40,26 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const appDir = path.join(root, "apps", "desktop");
 const rendererDir = path.join(appDir, "out", "renderer");
+const fakeServerModule = path.join(
+  appDir,
+  "src",
+  "main",
+  "server",
+  "fake-server.ts",
+);
+const fakeTextModule = path.join(
+  appDir,
+  "src",
+  "renderer",
+  "assistant",
+  "fakeText.ts",
+);
+
+export const SERVER_BOTS = [
+  { id: "bench-long", name: "Long Thread" },
+  { id: "bench-empty", name: "Empty Chat" },
+];
+const STARTUP_MESSAGES = 8;
 
 /** @param {string[]} argv */
 export function parseArgs(argv) {
@@ -44,11 +69,16 @@ export function parseArgs(argv) {
     json: null,
     skipBuild: false,
     startupOnly: false,
+    only: null,
   };
   for (let at = 0; at < argv.length; at += 1) {
     const arg = argv[at];
     if (arg === "--skip-build") options.skipBuild = true;
     else if (arg === "--startup-only") options.startupOnly = true;
+    else if (arg === "--server-only")
+      options.only = pickOnly(options, "server");
+    else if (arg === "--gateway-only")
+      options.only = pickOnly(options, "gateway");
     else if (arg === "--runs") options.runs = positive(argv[++at], "--runs");
     else if (arg === "--messages")
       options.messages = positive(argv[++at], "--messages");
@@ -56,6 +86,12 @@ export function parseArgs(argv) {
     else throw new Error(`unknown option ${arg}`);
   }
   return options;
+}
+
+function pickOnly(options, backend) {
+  if (options.only !== null && options.only !== backend)
+    throw new Error("--server-only and --gateway-only exclude each other");
+  return backend;
 }
 
 function positive(value, name) {
@@ -159,23 +195,29 @@ export async function connect(url) {
 }
 
 /**
- * @param {{ messages?: number, query?: Record<string, string> }} options
+ * @param {{ messages?: number, query?: Record<string, string>, fake?: boolean, home?: string | null }} options
  *   `query` adds URL parameters on top of `?fake=1` (ui-audit uses it).
  */
-export async function launch({ messages = 0, query = {} }) {
-  const home = mkdtempSync(path.join(tmpdir(), "maru-bench-"));
+export async function launch({
+  messages = 0,
+  query = {},
+  fake = true,
+  home: profile = null,
+}) {
+  const home = profile ?? mkdtempSync(path.join(tmpdir(), "maru-bench-"));
   const userData = path.join(home, "user-data");
   // A fresh profile would open the Setup check dialog over the chat.
   mkdirSync(userData, { recursive: true });
+  rmSync(path.join(userData, "logs"), { recursive: true, force: true });
   writeFileSync(
     path.join(userData, "setup-check.json"),
     JSON.stringify({ dismissedAt: 1 }),
   );
   const electron = createRequire(path.join(appDir, "package.json"))("electron");
   const page = pathToFileURL(path.join(rendererDir, "index.html"));
-  const search = new URLSearchParams({ fake: "1", ...query });
-  if (messages) search.set("fakeLong", String(messages));
-  page.search = `?${search}`;
+  const search = new URLSearchParams(fake ? { fake: "1", ...query } : query);
+  if (fake && messages) search.set("fakeLong", String(messages));
+  page.search = search.size > 0 ? `?${search}` : "";
   const env = { ...process.env };
   for (const name of Object.keys(env)) {
     if (/^(MARU_|OPENCLAW_)/.test(name)) delete env[name];
@@ -206,7 +248,7 @@ export async function launch({ messages = 0, query = {} }) {
         sleep(3000).then(() => child.kill("SIGKILL")),
       ]);
     }
-    rmSync(home, { recursive: true, force: true, maxRetries: 3 });
+    if (!profile) rmSync(home, { recursive: true, force: true, maxRetries: 3 });
   };
   try {
     const browserUrl = await new Promise((resolve, reject) => {
@@ -299,8 +341,8 @@ function windowShownMs(userData) {
   return null;
 }
 
-async function measureStartup() {
-  const app = await launch({ messages: 0 });
+async function measureStartup(profile) {
+  const app = await launch({ messages: 0, ...profile });
   try {
     const ready = await app.cdp.evaluate(pageReady);
     const navigation = ready.timeOrigin - app.startedAt;
@@ -332,9 +374,11 @@ export function switchBot(slot, mac, expectThread) {
     window.dispatchEvent(
       new KeyboardEvent("keydown", {
         key: String(slot),
+        code: `Digit${slot}`,
         bubbles: true,
         ctrlKey: !mac,
         metaKey: mac,
+        altKey: true,
       }),
     );
     const frames = (done) =>
@@ -460,8 +504,38 @@ async function heap(cdp) {
   };
 }
 
-async function measureLongThread(messages) {
-  const app = await launch({ messages });
+async function sendFromComposer(cdp) {
+  await cdp.evaluate(() => document.querySelector(".composer-input")?.focus());
+  await cdp.send("Input.insertText", { text: "benchmark" });
+  return async () => {
+    const key = {
+      key: "Enter",
+      code: "Enter",
+      windowsVirtualKeyCode: 13,
+      nativeVirtualKeyCode: 13,
+    };
+    await cdp.send("Input.dispatchKeyEvent", { type: "rawKeyDown", ...key });
+    await cdp.send("Input.dispatchKeyEvent", { type: "keyUp", ...key });
+  };
+}
+
+export function sendThroughBridge(sessionKey) {
+  return async (cdp) => async () => {
+    const result = await cdp.evaluate(
+      (key) =>
+        window.maru.assistant.send({
+          sessionKey: key,
+          text: "benchmark",
+          files: [],
+        }),
+      sessionKey,
+    );
+    if (!result.ok) throw new Error(`send failed: ${result.error}`);
+  };
+}
+
+async function measureLongThread(messages, profile, prepareSend) {
+  const app = await launch({ messages, ...profile });
   const mac = process.platform === "darwin";
   const { cdp } = app;
   try {
@@ -478,21 +552,10 @@ async function measureLongThread(messages) {
     );
     const domNodes = (await heap(cdp)).nodes;
 
-    // Streaming: send one message and let the fake Gateway stream a long reply.
-    await cdp.evaluate(() =>
-      document.querySelector(".composer-input")?.focus(),
-    );
-    await cdp.send("Input.insertText", { text: "benchmark" });
+    const send = await prepareSend(cdp);
     const beforeStream = await cdp.metrics();
     await cdp.evaluate(startFrames);
-    const key = {
-      key: "Enter",
-      code: "Enter",
-      windowsVirtualKeyCode: 13,
-      nativeVirtualKeyCode: 13,
-    };
-    await cdp.send("Input.dispatchKeyEvent", { type: "rawKeyDown", ...key });
-    await cdp.send("Input.dispatchKeyEvent", { type: "keyUp", ...key });
+    await send();
     const stream = await cdp.evaluate(waitForStreamEnd);
     const streamFrames = await cdp.evaluate(() => window.__benchStop());
     const afterStream = await cdp.metrics();
@@ -544,6 +607,168 @@ async function measureLongThread(messages) {
   }
 }
 
+export async function loadServerFakes() {
+  const [{ FakeMaruServer }, text] = await Promise.all([
+    import(pathToFileURL(fakeServerModule).href),
+    import(pathToFileURL(fakeTextModule).href),
+  ]);
+  return { FakeMaruServer, text };
+}
+
+export function seedServer(server, messages, text) {
+  for (const bot of SERVER_BOTS) server.createBot(bot.id, bot.name);
+  const conversation = `${SERVER_BOTS[0].id}-main`;
+  const questions = text.LONG_THREAD_QUESTIONS;
+  const replies = text.LONG_THREAD_REPLIES;
+  for (let index = 0; index < messages; index += 1) {
+    const pair = Math.floor(index / 2);
+    const id = `seed-${index + 1}`;
+    if (index % 2 === 0)
+      server.addRow({
+        kind: "user",
+        id,
+        conversation,
+        turn: null,
+        text: `${questions[pair % questions.length]} (#${pair + 1})`,
+        attachments: [],
+      });
+    else
+      server.addRow({
+        kind: "assistant",
+        id,
+        conversation,
+        turn: null,
+        text: replies[pair % replies.length],
+        post: "reply",
+        attachments: [],
+        model: null,
+      });
+  }
+  return conversation;
+}
+
+export function streamReply(
+  server,
+  turnId,
+  reply,
+  { startMs = 1600, wordMs = 45 } = {},
+) {
+  const words = reply.split(" ");
+  const message = `reply-${turnId}`;
+  return new Promise((resolve) => {
+    words.forEach((word, index) =>
+      setTimeout(
+        () => server.delta(turnId, message, index === 0 ? word : ` ${word}`),
+        startMs + index * wordMs,
+      ),
+    );
+    setTimeout(
+      () => {
+        server.reply(turnId);
+        resolve();
+      },
+      startMs + 200 + words.length * wordMs,
+    );
+  });
+}
+
+export async function pairServer(server) {
+  const home = mkdtempSync(path.join(tmpdir(), "maru-bench-"));
+  try {
+    const app = await launch({ fake: false, home });
+    try {
+      const result = await app.cdp.evaluate(
+        (url, code) => window.maru.connection.maruServer.pair({ url, code }),
+        server.url,
+        server.issueCode("bench-box"),
+      );
+      if (!result.ok) throw new Error(`pairing failed: ${result.error}`);
+    } finally {
+      await app.close();
+    }
+    return home;
+  } catch (error) {
+    rmSync(home, { recursive: true, force: true, maxRetries: 3 });
+    throw error;
+  }
+}
+
+async function withServer(fakes, messages, work) {
+  const server = await fakes.FakeMaruServer.start();
+  let home = null;
+  try {
+    seedServer(server, messages, fakes.text);
+    server.onSend = (turn) =>
+      void streamReply(server, turn.id, fakes.text.LONG_REPLY);
+    home = await pairServer(server);
+    return await work({ fake: false, home });
+  } finally {
+    await server.close();
+    if (home) rmSync(home, { recursive: true, force: true, maxRetries: 3 });
+  }
+}
+
+async function measureStartups(runs, profile) {
+  const startups = [];
+  for (let run = 0; run < runs; run += 1) {
+    startups.push(await measureStartup(profile));
+    process.stdout.write(".");
+  }
+  process.stdout.write("\n");
+  const pick = (name) =>
+    round(
+      median(
+        startups.map((entry) => entry[name]).filter((value) => value !== null),
+      ),
+      0,
+    );
+  return {
+    startups,
+    startup: {
+      windowShownMs: pick("windowShown"),
+      rendererStartMs: pick("rendererStart"),
+      firstPaintMs: pick("firstPaint"),
+      chatReadyMs: pick("chatReady"),
+    },
+  };
+}
+
+async function measureGateway(options) {
+  console.log(
+    `\n==> Gateway bot: startup (${options.runs} launches, fake mode)`,
+  );
+  const { startup, startups } = await measureStartups(options.runs, {});
+  if (options.startupOnly) return { startup, startups, thread: null };
+  console.log(`==> Gateway bot: long thread (${options.messages} messages)`);
+  return {
+    startup,
+    startups,
+    thread: await measureLongThread(options.messages, {}, sendFromComposer),
+  };
+}
+
+async function measureServer(options) {
+  const fakes = await loadServerFakes();
+  console.log(
+    `\n==> Server bot: startup (${options.runs} launches, fake Maru Server)`,
+  );
+  const { startup, startups } = await withServer(
+    fakes,
+    STARTUP_MESSAGES,
+    (profile) => measureStartups(options.runs, profile),
+  );
+  if (options.startupOnly) return { startup, startups, thread: null };
+  console.log(`==> Server bot: long thread (${options.messages} messages)`);
+  const thread = await withServer(fakes, options.messages, (profile) =>
+    measureLongThread(
+      options.messages,
+      profile,
+      sendThroughBridge(`agent:${SERVER_BOTS[0].id}:main`),
+    ),
+  );
+  return { startup, startups, thread };
+}
+
 function needsXvfb() {
   return (
     process.platform === "linux" &&
@@ -553,9 +778,127 @@ function needsXvfb() {
 }
 
 const ms = (value) => (Number.isFinite(value) ? `${value} ms` : "n/a");
+const LABEL_WIDTH = 44;
+const COLUMN_WIDTH = 26;
 
-function row(label, value) {
-  console.log(`  ${label.padEnd(44)} ${value}`);
+const STARTUP_ROWS = [
+  ["renderer starts loading", (startup) => ms(startup.rendererStartMs)],
+  ["first contentful paint", (startup) => ms(startup.firstPaintMs)],
+  [
+    "window shown (main-process uptime)",
+    (startup) => ms(startup.windowShownMs),
+  ],
+  [
+    "chat interactive (thread + composer)",
+    (startup) => ms(startup.chatReadyMs),
+  ],
+];
+
+const threadSections = (messages) => [
+  [
+    `Long thread (${messages} messages)`,
+    [
+      ["message rows in the DOM", (thread) => String(thread.bubblesInDom)],
+      ["DOM nodes", (thread) => String(thread.domNodes)],
+      ["first open after app render", (thread) => ms(thread.firstOpenMs)],
+      ["reopen: latest messages on screen", (thread) => ms(thread.reopenMs)],
+      ["reopen: whole thread mounted", (thread) => ms(thread.reopenCompleteMs)],
+    ],
+  ],
+  [
+    "Streaming a long reply into that thread",
+    [
+      ["main-thread busy", (thread) => ms(thread.stream.taskMs)],
+      [
+        "  script / layout / style",
+        (thread) =>
+          `${thread.stream.scriptMs} / ${thread.stream.layoutMs} / ${thread.stream.styleMs} ms`,
+      ],
+      [
+        "frames slower than 34 ms",
+        (thread) => `${thread.stream.slowFrames} of ${thread.stream.frames}`,
+      ],
+      [
+        "p95 / worst frame",
+        (thread) =>
+          `${thread.stream.p95FrameMs} / ${thread.stream.maxFrameMs} ms`,
+      ],
+    ],
+  ],
+  [
+    "Scrolling the thread top to bottom",
+    [
+      ["main-thread busy", (thread) => ms(thread.scroll.taskMs)],
+      [
+        "  layout / style",
+        (thread) => `${thread.scroll.layoutMs} / ${thread.scroll.styleMs} ms`,
+      ],
+      [
+        "p95 / worst frame",
+        (thread) =>
+          `${thread.scroll.p95FrameMs} / ${thread.scroll.maxFrameMs} ms`,
+      ],
+    ],
+  ],
+  [
+    "Idle and memory",
+    [
+      ["renderer busy during 5 s idle", (thread) => ms(thread.idle5s.taskMs)],
+      ["JS heap", (thread) => `${thread.memory.before.heapMb} MB`],
+      [
+        "heap growth after 20 bot switches",
+        (thread) => `${thread.memory.heapGrowthMb} MB`,
+      ],
+      [
+        "DOM node / listener growth",
+        (thread) =>
+          `${thread.memory.nodeGrowth} / ${thread.memory.listenerGrowth}`,
+      ],
+    ],
+  ],
+];
+
+function line(label, values) {
+  return `  ${label.padEnd(LABEL_WIDTH)} ${values
+    .map((value) => value.padEnd(COLUMN_WIDTH))
+    .join(" ")}`.trimEnd();
+}
+
+export function reportLines({ bundle, columns, messages }) {
+  const lines = [
+    "Maru desktop benchmark (median; lower is better)",
+    "",
+    "Bundle",
+    line("startup JS", [`${bundle.startupJsKb} kB`]),
+    line("startup CSS", [`${bundle.startupCssKb} kB`]),
+    line("all JS chunks", [`${bundle.totalJsKb} kB`]),
+    "",
+    line(
+      "",
+      columns.map((column) => column.label),
+    ),
+    "Startup (from process launch)",
+    ...STARTUP_ROWS.map(([label, value]) =>
+      line(
+        label,
+        columns.map((column) => value(column.startup)),
+      ),
+    ),
+  ];
+  if (columns.every((column) => column.thread === null)) return lines;
+  for (const [title, rows] of threadSections(messages)) {
+    lines.push(title);
+    for (const [label, value] of rows)
+      lines.push(
+        line(
+          label,
+          columns.map((column) =>
+            column.thread === null ? "n/a" : value(column.thread),
+          ),
+        ),
+      );
+  }
+  return lines;
 }
 
 async function main() {
@@ -571,6 +914,7 @@ async function main() {
         "-s",
         "-screen 0 1440x900x24",
         process.execPath,
+        ...process.execArgv,
         ...process.argv.slice(1),
       ],
       { stdio: "inherit" },
@@ -591,92 +935,40 @@ async function main() {
   }
 
   const bundle = bundleSizes();
-  console.log(`\n==> startup (${options.runs} launches, fake mode)`);
-  const startups = [];
-  for (let run = 0; run < options.runs; run += 1) {
-    startups.push(await measureStartup());
-    process.stdout.write(".");
-  }
-  process.stdout.write("\n");
-  const pick = (name) =>
-    round(
-      median(
-        startups.map((entry) => entry[name]).filter((value) => value !== null),
-      ),
-      0,
-    );
-  const startup = {
-    windowShownMs: pick("windowShown"),
-    rendererStartMs: pick("rendererStart"),
-    firstPaintMs: pick("firstPaint"),
-    chatReadyMs: pick("chatReady"),
-  };
-  if (!options.startupOnly)
-    console.log(`==> long thread (${options.messages} messages)`);
-  const thread = options.startupOnly
-    ? null
-    : await measureLongThread(options.messages);
+  const gateway =
+    options.only === "server" ? null : await measureGateway(options);
+  const server =
+    options.only === "gateway" ? null : await measureServer(options);
+  const columns = [
+    ...(gateway ? [{ label: "Gateway bot", ...gateway }] : []),
+    ...(server ? [{ label: "Server bot", ...server }] : []),
+  ];
 
-  console.log("\nMaru desktop benchmark (median; lower is better)\n");
-  console.log("Bundle");
-  row("startup JS", `${bundle.startupJsKb} kB`);
-  row("startup CSS", `${bundle.startupCssKb} kB`);
-  row("all JS chunks", `${bundle.totalJsKb} kB`);
-  console.log("Startup (from process launch)");
-  row("renderer starts loading", `${startup.rendererStartMs} ms`);
-  row("first contentful paint", ms(startup.firstPaintMs));
-  row("window shown (main-process uptime)", ms(startup.windowShownMs));
-  row("chat interactive (thread + composer)", `${startup.chatReadyMs} ms`);
-  if (thread) reportThread(thread);
+  console.log("");
+  for (const text of reportLines({
+    bundle,
+    columns,
+    messages: options.messages,
+  }))
+    console.log(text);
 
   if (options.json) {
     writeFileSync(
       options.json,
-      `${JSON.stringify({ bundle, startup, startups, thread }, null, 2)}\n`,
+      `${JSON.stringify(
+        {
+          bundle,
+          startup: gateway?.startup ?? null,
+          startups: gateway?.startups ?? null,
+          thread: gateway?.thread ?? null,
+          server,
+        },
+        null,
+        2,
+      )}\n`,
     );
     console.log(`\nwrote ${options.json}`);
   }
-}
-
-function reportThread(thread) {
-  console.log(`Long thread (${thread.messages} messages)`);
-  row("message rows in the DOM", String(thread.bubblesInDom));
-  row("DOM nodes", String(thread.domNodes));
-  row("first open after app render", `${thread.firstOpenMs} ms`);
-  row("reopen: latest messages on screen", `${thread.reopenMs} ms`);
-  row("reopen: whole thread mounted", `${thread.reopenCompleteMs} ms`);
-  console.log("Streaming a long reply into that thread");
-  row("main-thread busy", `${thread.stream.taskMs} ms`);
-  row(
-    "  script / layout / style",
-    `${thread.stream.scriptMs} / ${thread.stream.layoutMs} / ${thread.stream.styleMs} ms`,
-  );
-  row(
-    "frames slower than 34 ms",
-    `${thread.stream.slowFrames} of ${thread.stream.frames}`,
-  );
-  row(
-    "p95 / worst frame",
-    `${thread.stream.p95FrameMs} / ${thread.stream.maxFrameMs} ms`,
-  );
-  console.log("Scrolling the thread top to bottom");
-  row("main-thread busy", `${thread.scroll.taskMs} ms`);
-  row(
-    "  layout / style",
-    `${thread.scroll.layoutMs} / ${thread.scroll.styleMs} ms`,
-  );
-  row(
-    "p95 / worst frame",
-    `${thread.scroll.p95FrameMs} / ${thread.scroll.maxFrameMs} ms`,
-  );
-  console.log("Idle and memory");
-  row("renderer busy during 5 s idle", `${thread.idle5s.taskMs} ms`);
-  row("JS heap", `${thread.memory.before.heapMb} MB`);
-  row("heap growth after 20 bot switches", `${thread.memory.heapGrowthMb} MB`);
-  row(
-    "DOM node / listener growth",
-    `${thread.memory.nodeGrowth} / ${thread.memory.listenerGrowth}`,
-  );
 }
 
 if (

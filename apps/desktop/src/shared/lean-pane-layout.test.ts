@@ -11,6 +11,7 @@ describe('createLeanPaneReferenceLayout', () => {
       ...mainIds.map((id) => {
         const find = (node: typeof layout.tree): string | null => {
           if (node.type === 'pane') return node.id === id ? node.kind : null
+          if (node.type === 'tabs') return node.tabs.find((tab) => tab.id === id)?.kind ?? null
           for (const child of node.children) {
             const hit = find(child)
             if (hit) return hit

@@ -1,6 +1,8 @@
 import { randomUUID } from 'node:crypto'
 import type {
   Attachment,
+  Attempt,
+  Bot,
   EventFrame,
   Message as ServerMessage,
   MethodName,
@@ -14,7 +16,12 @@ import {
   type CreateAgentResult,
   type DeleteAgentResult,
   type Message,
+  type ReactInput,
+  type ReactionSummary,
+  type ReactResult,
   type ReplyRef,
+  type RoutineCard,
+  type RunAttempt,
   type Run,
   type RunState,
   type RunStep,
@@ -22,7 +29,10 @@ import {
   type SendResult,
   type SessionHistory,
 } from '../../shared/assistant'
+import { serverMediaRef } from '../../shared/local-files'
+import { teamSessionKey, type SaveTeamInput, type TeamResult } from '../../shared/teams'
 import { MaruServerCallError, type ServerRoster } from './client'
+import type { ServerMedia } from './media'
 
 export const PAGE_SIZE = 50
 
@@ -34,7 +44,9 @@ export type ServerAssistantDeps = {
   ): Promise<Result<M>>
   roster(): ServerRoster
   emit(push: AssistantPush): void
+  upload?: ServerMedia['upload']
   newId?: () => string
+  routineName?: (id: string | null) => string
 }
 
 export type CreateServerBotInput = {
@@ -51,9 +63,16 @@ export type ServerAssistant = {
   loadOlder(sessionKey: string): Promise<SessionHistory>
   send(input: SendInput): Promise<SendResult>
   abort(sessionKey: string): Promise<void>
+  retry(sessionKey: string, turnId: string): Promise<SendResult>
+  react(input: ReactInput): Promise<ReactResult>
+  reactions(sessionKey: string): Record<string, ReactionSummary[]>
   createBot(input: CreateServerBotInput): Promise<CreateAgentResult>
   deleteBot(botId: string): Promise<DeleteAgentResult>
   runs(): Run[]
+  isChat(sessionKey: string): boolean
+  createTeam(input: SaveTeamInput): Promise<TeamResult>
+  updateTeam(input: SaveTeamInput): Promise<TeamResult>
+  deleteTeam(id: string): Promise<TeamResult>
 }
 
 type Live = { turn: Turn; run: Run; partial: string | null }
@@ -61,8 +80,14 @@ type Live = { turn: Turn; run: Run; partial: string | null }
 type MessageFrame = Extract<EventFrame, { event: 'message' }>
 type DeltaFrame = Extract<EventFrame, { event: 'message.delta' }>
 type StepRow = Extract<ServerMessage, { kind: 'step' }>
+type CardRow = Extract<ServerMessage, { kind: 'card' }>
+type NoticeFrame = Extract<EventFrame, { event: 'notice' }>
+
+type ReactionFrame = Extract<EventFrame, { event: 'reaction' }>
 
 type Read = { held: MessageFrame[] }
+
+const ME = ''
 
 const RUN_STATES: Record<Turn['state'], RunState | null> = {
   queued: null,
@@ -87,7 +112,13 @@ export function toMessage(
   quote: (id: string) => ReplyRef = (id) => ({ id, text: '', sender: null }),
 ): Message | null {
   if (row.replaced) return null
-  const base = { id: row.id, timestamp: time(row.createdAt), error: false, tool: null }
+  const base = {
+    id: row.id,
+    seq: row.seq,
+    timestamp: time(row.createdAt),
+    error: false,
+    tool: null,
+  }
   switch (row.kind) {
     case 'user':
       return {
@@ -122,8 +153,37 @@ export function toMessage(
   }
 }
 
+const BOT_MESSAGE = /^Message from ([^\n]+)\n([\s\S]*)$/
+
+export function fromBot(message: Message, row: ServerMessage, bots: readonly Bot[]): Message {
+  if (row.kind !== 'event' || row.type !== 'bot-message') return message
+  const match = BOT_MESSAGE.exec(row.text)
+  const name = match?.[1]?.trim() ?? ''
+  const sender = bots.find((bot) => bot.name === name || bot.id === name)
+  return {
+    ...message,
+    role: 'user',
+    text: match?.[2] ?? row.text,
+    provenance: {
+      kind: 'inter_session',
+      sourceTool: 'bot.message',
+      ...(sender ? { sourceSessionKey: mainSessionKey(sender.id) } : {}),
+    },
+  }
+}
+
+function toRunAttempt(attempt: Attempt): RunAttempt {
+  return {
+    account: attempt.account,
+    accountLabel: attempt.accountLabel,
+    model: attempt.model,
+    outcome: attempt.outcome,
+    error: attempt.error,
+  }
+}
+
 function toAttachment(file: Attachment) {
-  return { name: file.name, mimeType: file.type, size: file.size, ref: `media://${file.media}` }
+  return { name: file.name, mimeType: file.type, size: file.size, ref: serverMediaRef(file.media) }
 }
 
 function toStep(row: StepRow): RunStep {
@@ -157,23 +217,68 @@ export function createServerAssistant(deps: ServerAssistantDeps): ServerAssistan
   const loaded = new Map<string, { oldest: number | null; more: boolean }>()
   const reads = new Map<string, Set<Read>>()
   const through = new Map<string, number>()
+  const attempts = new Map<string, readonly Attempt[]>()
+  const failedRows = new Map<string, ServerMessage>()
+  const reacted = new Map<string, { conversation: string; by: Map<string, Set<string>> }>()
+  const stale = new Set<string>()
+  const routineTurns = new Map<string, Turn['state']>()
+  const routineSteps = new Map<string, RunStep[]>()
+  const cards = new Map<string, CardRow>()
+  const failedCards = new Set<string>()
+  const cardKey = (conversation: string, seq: number) => `${conversation}:${String(seq)}`
 
+  const noteTurn = (turn: Turn) => {
+    attempts.set(turn.id, turn.attempts)
+    if (turn.trigger === 'routine') routineTurns.set(turn.id, turn.state)
+  }
+  const cardOf = (row: CardRow): RoutineCard => ({
+    routine: row.routine,
+    name: deps.routineName?.(row.routine) ?? 'Routine',
+    error:
+      failedCards.has(cardKey(row.conversation, row.seq)) ||
+      (row.turn !== null && routineTurns.get(row.turn) === 'error'),
+    steps: row.turn ? (routineSteps.get(row.turn) ?? []) : [],
+  })
+  const routineStep = (row: ServerMessage): row is StepRow =>
+    row.kind === 'step' && row.turn !== null && routineTurns.has(row.turn)
+  const keepStep = (row: StepRow) => {
+    if (row.turn === null) return
+    routineSteps.set(row.turn, withSteps(routineSteps.get(row.turn) ?? [], [toStep(row)]))
+  }
+
+  const keyOf = (conversation: { id: string; bot: string; kind: string }): string | null => {
+    if (conversation.kind === 'main') return mainSessionKey(conversation.bot)
+    if (conversation.kind === 'team') return teamSessionKey(conversation.bot, conversation.id)
+    return null
+  }
   const conversationOf = (sessionKey: string): { id: string; bot: string } | null => {
     for (const conversation of deps.roster().conversations) {
-      if (conversation.kind === 'main' && mainSessionKey(conversation.bot) === sessionKey) {
-        return { id: conversation.id, bot: conversation.bot }
-      }
+      if (keyOf(conversation) === sessionKey) return { id: conversation.id, bot: conversation.bot }
     }
     return null
   }
   const botOf = (conversationId: string): string | null =>
     deps.roster().conversations.find((conversation) => conversation.id === conversationId)?.bot ??
     null
+  const sessionKeyOf = (conversationId: string): string | null => {
+    const conversation = deps
+      .roster()
+      .conversations.find((candidate) => candidate.id === conversationId)
+    return conversation ? keyOf(conversation) : null
+  }
 
   const require = (sessionKey: string) => {
     const conversation = conversationOf(sessionKey)
     if (!conversation) throw new Error('This chat is not on the Maru Server.')
     return conversation
+  }
+
+  function noteAttempts(turn: Turn) {
+    if (turn.attempts.length === 0) return
+    const known = attempts.get(turn.id)
+    attempts.set(turn.id, turn.attempts)
+    const row = failedRows.get(turn.id)
+    if (row && JSON.stringify(known) !== JSON.stringify(turn.attempts)) pushRow(row)
   }
 
   const emitRun = (entry: Live) => {
@@ -183,13 +288,21 @@ export function createServerAssistant(deps: ServerAssistantDeps): ServerAssistan
   }
 
   const applyTurn = (turn: Turn, steps: readonly RunStep[] = []) => {
+    noteAttempts(turn)
+    if (turn.trigger === 'routine') {
+      const before = routineTurns.get(turn.id)
+      routineTurns.set(turn.id, turn.state)
+      const card = cards.get(turn.id)
+      if (card && before !== turn.state && turn.state === 'error') pushRow(card)
+    }
     const bot = botOf(turn.conversation)
+    const sessionKey = sessionKeyOf(turn.conversation)
     const state = RUN_STATES[turn.state]
-    if (!bot) return
+    if (!bot || !sessionKey) return
     const previous = live.get(turn.id)
     const run: Run = {
       runId: turn.id,
-      sessionKey: mainSessionKey(bot),
+      sessionKey,
       agentId: bot,
       state: state ?? 'running',
       startedAt: time(turn.startedAt),
@@ -197,7 +310,10 @@ export function createServerAssistant(deps: ServerAssistantDeps): ServerAssistan
       progress: turn.status,
       draft: turn.partial?.text ?? '',
       error: null,
-      steps: withSteps(previous?.run.steps ?? [], steps),
+      steps:
+        turn.trigger === 'routine' && state !== null && state !== 'running'
+          ? []
+          : withSteps(previous?.run.steps ?? [], steps),
     }
     const entry: Live = { turn, run, partial: turn.partial?.message ?? null }
     live.set(turn.id, entry)
@@ -227,7 +343,10 @@ export function createServerAssistant(deps: ServerAssistantDeps): ServerAssistan
         entry.partial = null
         return { draft: '', steps: withSteps(entry.run.steps, [step]) }
       })
-    } else if (row.kind === 'assistant' && live.get(row.turn)?.partial === row.id) {
+    } else if (
+      (row.kind === 'assistant' || row.kind === 'card') &&
+      live.get(row.turn)?.partial === row.id
+    ) {
       updateRun(row.turn, (entry) => {
         entry.partial = null
         return { draft: '' }
@@ -247,18 +366,54 @@ export function createServerAssistant(deps: ServerAssistantDeps): ServerAssistan
       quoted.set(row.id, { text: row.text.slice(0, 500), sender: bot?.name ?? null })
     }
   }
+  const failureOf = (row: ServerMessage, message: Message): Message => {
+    if (row.kind !== 'event' || row.type !== 'turn-failed' || row.turn === null) return message
+    failedRows.set(row.turn, row)
+    const tried = (attempts.get(row.turn) ?? []).map(toRunAttempt)
+    const failed = tried.findLast((attempt) => attempt.outcome === 'failed')
+    return {
+      ...message,
+      role: 'assistant',
+      text: '',
+      failure: {
+        error: row.text,
+        model: failed?.model ?? null,
+        attempts: tried,
+        turnId: row.turn,
+      },
+    }
+  }
   const draw = (rows: readonly ServerMessage[]): Message[] => {
-    for (const row of rows) remember(row)
-    return rows.flatMap((row) => toMessage(row, quote) ?? [])
+    for (const row of rows) {
+      remember(row)
+      if (routineStep(row)) keepStep(row)
+      if (row.kind === 'card' && row.turn !== null) cards.set(row.turn, row)
+    }
+    return rows.flatMap((row) => {
+      if (routineStep(row)) return []
+      const message = toMessage(row, quote)
+      if (!message) return []
+      if (row.kind === 'card') return [{ ...message, card: cardOf(row) }]
+      return [failureOf(row, fromBot(message, row, deps.roster().bots))]
+    })
+  }
+
+  const applyNotice = (data: NoticeFrame['data']) => {
+    if (data.kind !== 'failed') return
+    failedCards.add(cardKey(data.conversation, data.seq))
+    for (const card of cards.values()) {
+      if (card.conversation === data.conversation && card.seq === data.seq) pushRow(card)
+    }
   }
 
   const pushRow = (row: ServerMessage) => {
     const [message] = draw([row])
-    const bot = botOf(row.conversation)
-    if (message && bot) deps.emit({ type: 'message', sessionKey: mainSessionKey(bot), message })
+    const sessionKey = sessionKeyOf(row.conversation)
+    if (message && sessionKey) deps.emit({ type: 'message', sessionKey, message })
   }
 
   const applyPageTurns = (page: Result<'conversation.read'>) => {
+    for (const turn of page.turns) noteTurn(turn)
     for (const turn of page.turns) {
       if (turn.state !== 'running' && turn.state !== 'queued' && !live.has(turn.id)) continue
       const steps = page.messages.flatMap((row) =>
@@ -303,20 +458,62 @@ export function createServerAssistant(deps: ServerAssistantDeps): ServerAssistan
 
   const applyMessage = (frame: MessageFrame) => {
     if (frame.seq <= (through.get(frame.data.conversation) ?? -1)) return
+    if (frame.data.replaced) {
+      const conversationId = frame.data.conversation
+      if (!stale.has(conversationId)) {
+        stale.add(conversationId)
+        queueMicrotask(() => {
+          stale.delete(conversationId)
+          refresh(conversationId)
+        })
+      }
+      return
+    }
     applyRowToTurn(frame.data)
     const open = reads.get(frame.data.conversation)
     if (open) for (const read of open) read.held.push(frame)
     else pushRow(frame.data)
   }
 
+  const summaries = (messageId: string): ReactionSummary[] =>
+    [...(reacted.get(messageId)?.by ?? new Map<string, Set<string>>())].flatMap(
+      ([emoji, actors]) =>
+        actors.size > 0 ? [{ emoji, count: actors.size, mine: actors.has(ME) }] : [],
+    )
+
+  const setReaction = (
+    data: Pick<ReactionFrame['data'], 'message' | 'conversation' | 'emoji' | 'removed'>,
+    actor: string,
+  ) => {
+    const entry = reacted.get(data.message) ?? { conversation: data.conversation, by: new Map() }
+    const actors = entry.by.get(data.emoji) ?? new Set<string>()
+    if (data.removed) actors.delete(actor)
+    else actors.add(actor)
+    entry.by.set(data.emoji, actors)
+    reacted.set(data.message, entry)
+  }
+
+  const applyReaction = (data: ReactionFrame['data']) => {
+    setReaction(data, data.bot ?? ME)
+    const sessionKey = sessionKeyOf(data.conversation)
+    if (sessionKey) {
+      deps.emit({
+        type: 'reactions',
+        sessionKey,
+        messageId: data.message,
+        reactions: summaries(data.message),
+      })
+    }
+  }
+
   const refresh = (conversationId: string) => {
-    const bot = botOf(conversationId)
-    if (!bot) return
+    const sessionKey = sessionKeyOf(conversationId)
+    if (!sessionKey) return
     readNewest(conversationId).then(
       (page) =>
         deps.emit({
           type: 'backfill',
-          sessionKey: mainSessionKey(bot),
+          sessionKey,
           messages: page.messages,
           hasMore: page.hasMore,
           replace: true,
@@ -336,6 +533,12 @@ export function createServerAssistant(deps: ServerAssistantDeps): ServerAssistan
           return
         case 'turn':
           applyTurn(frame.data)
+          return
+        case 'reaction':
+          applyReaction(frame.data)
+          return
+        case 'notice':
+          applyNotice(frame.data)
           return
         case 'reset':
           for (const conversationId of loaded.keys()) refresh(conversationId)
@@ -360,22 +563,41 @@ export function createServerAssistant(deps: ServerAssistantDeps): ServerAssistan
       const paging = loaded.get(id)
       if (!paging || !paging.more || paging.oldest === null) return { messages: [], hasMore: false }
       const page = await deps.call('conversation.read', { conversation: id, before: paging.oldest })
+      for (const turn of page.turns) noteTurn(turn)
       loaded.set(id, { oldest: page.messages[0]?.seq ?? paging.oldest, more: page.more })
       return { messages: draw(page.messages), hasMore: page.more }
     },
     async send(input) {
-      if (input.files.length > 0) {
-        return { ok: false, error: 'Files for Maru Server bots arrive with media upload (1.13d).' }
-      }
-      if (input.replaceId) {
-        return { ok: false, error: 'Edit and resend for Maru Server bots is not available yet.' }
-      }
       try {
         const { id } = require(input.sessionKey)
+        if (input.replaceId && input.files.length > 0) {
+          return {
+            ok: false,
+            error: 'Editing a message to a Maru Server bot cannot change its files.',
+          }
+        }
+        const attachments: Attachment[] = []
+        for (const file of input.files) {
+          const uploaded = deps.upload
+            ? await deps.upload(file)
+            : { ok: false as const, error: 'Media upload is not available.' }
+          if (!uploaded.ok) return uploaded
+          attachments.push(uploaded.attachment)
+        }
+        if (input.replaceId) {
+          const edited = await deps.call('conversation.edit', {
+            conversation: id,
+            message: input.replaceId,
+            text: input.text,
+            key: newId(),
+          })
+          return { ok: true, runId: edited.turn }
+        }
         const result = await deps.call('conversation.send', {
           conversation: id,
           id: newId(),
           text: input.text,
+          ...(attachments.length > 0 ? { attachments } : {}),
           ...(input.replyToId ? { replyTo: input.replyToId } : {}),
           ...(input.queueMode === 'interrupt' ? { interrupt: true as const } : {}),
         })
@@ -386,6 +608,46 @@ export function createServerAssistant(deps: ServerAssistantDeps): ServerAssistan
     },
     async abort(sessionKey) {
       await deps.call('conversation.stop', { conversation: require(sessionKey).id, key: newId() })
+    },
+    async retry(sessionKey, turnId) {
+      try {
+        const result = await deps.call('conversation.retry', {
+          conversation: require(sessionKey).id,
+          turn: turnId,
+          key: newId(),
+        })
+        return { ok: true, runId: result.turn }
+      } catch (error) {
+        return { ok: false, error: errorText(error) }
+      }
+    },
+    async react(input) {
+      try {
+        const { id } = require(input.sessionKey)
+        await deps.call('message.react', {
+          message: input.messageId,
+          emoji: input.emoji,
+          key: newId(),
+          ...(input.remove ? { remove: true } : {}),
+        })
+        setReaction(
+          { message: input.messageId, conversation: id, emoji: input.emoji, removed: input.remove },
+          ME,
+        )
+        return { ok: true, reactions: summaries(input.messageId) }
+      } catch (error) {
+        return { ok: false, error: errorText(error) }
+      }
+    },
+    reactions(sessionKey) {
+      const conversation = conversationOf(sessionKey)
+      const all: Record<string, ReactionSummary[]> = {}
+      for (const [messageId, entry] of reacted) {
+        if (entry.conversation !== conversation?.id) continue
+        const list = summaries(messageId)
+        if (list.length > 0) all[messageId] = list
+      }
+      return all
     },
     async createBot(input) {
       const appearance = {
@@ -417,6 +679,43 @@ export function createServerAssistant(deps: ServerAssistantDeps): ServerAssistan
       return [...live.values()]
         .filter((entry) => entry.turn.state !== 'queued')
         .map((entry) => entry.run)
+    },
+    isChat: (sessionKey) => conversationOf(sessionKey) !== null,
+    async createTeam(input) {
+      try {
+        await deps.call('team.create', {
+          id: input.id,
+          title: input.name,
+          coordinator: input.coordinatorId,
+          members: input.memberIds,
+        })
+        return { ok: true }
+      } catch (error) {
+        return { ok: false, error: errorText(error) }
+      }
+    },
+    async updateTeam(input) {
+      try {
+        await deps.call('team.update', {
+          id: input.id,
+          key: newId(),
+          title: input.name,
+          coordinator: input.coordinatorId,
+          members: input.memberIds,
+        })
+        return { ok: true }
+      } catch (error) {
+        return { ok: false, error: errorText(error) }
+      }
+    },
+    async deleteTeam(id) {
+      try {
+        await deps.call('team.delete', { id, key: newId() })
+        return { ok: true }
+      } catch (error) {
+        if (error instanceof MaruServerCallError && error.code === 'not_found') return { ok: true }
+        return { ok: false, error: errorText(error) }
+      }
     },
   }
 }

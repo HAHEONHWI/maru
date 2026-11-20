@@ -46,6 +46,7 @@ const SETTINGS_ASK: ReadonlySet<string> = new Set([
   "device.revoke",
   "account.add",
   "account.remove",
+  "adapter.key.set",
   ...CONNECTOR_CHANGE_METHODS,
   "plugin.install",
   "plugin.remove",

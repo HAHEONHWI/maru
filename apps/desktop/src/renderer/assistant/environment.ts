@@ -5,9 +5,12 @@ import type { ConnectionApi } from '../../shared/connection'
 import type { WorkersApi } from '../../shared/jobs'
 import type { MemoryApi } from '../../shared/memory'
 import type { ModelAccountsApi } from '../../shared/model-accounts'
+import type { ServerConnectorsApi } from '../../shared/server-connectors'
+import type { ServerSettingsApi } from '../../shared/server-settings'
 import type { SubscriptionsApi } from '../../shared/subscriptions'
 import {
   createDefaultWorkspaceLayout,
+  WORKSPACE_LAYOUT_VERSION,
   type WorkspaceLayoutApi,
   type WorkspaceLayoutDocument,
 } from '../../shared/workspace-layout'
@@ -26,6 +29,8 @@ export type ResolvedEnvironment = {
   workers: WorkersApi | null
   modelAccounts: ModelAccountsApi | null
   subscriptions: SubscriptionsApi | null
+  serverSettings: ServerSettingsApi | null
+  serverConnectors: ServerConnectorsApi | null
   agentAppearance: AgentAppearanceApi
   workspaceLayout: WorkspaceLayoutApi
 }
@@ -37,7 +42,7 @@ function createFakeWorkspaceLayoutApi(): WorkspaceLayoutApi {
     set: async (patch) => {
       document = {
         ...document,
-        version: 1,
+        version: WORKSPACE_LAYOUT_VERSION,
         tree: patch.tree,
         focusedPaneId: patch.focusedPaneId,
         maximizedPaneId: patch.maximizedPaneId,
@@ -72,6 +77,8 @@ export async function resolveEnvironment(): Promise<ResolvedEnvironment> {
       workers: bridge.workers,
       modelAccounts: bridge.modelAccounts,
       subscriptions: bridge.subscriptions,
+      serverSettings: bridge.serverSettings,
+      serverConnectors: bridge.serverConnectors,
       agentAppearance: bridge.agentAppearance,
       workspaceLayout: bridge.workspaceLayout,
     }
@@ -82,12 +89,14 @@ export async function resolveEnvironment(): Promise<ResolvedEnvironment> {
     { createFakeJobs },
     { createFakeModelAccounts },
     { createFakeSubscriptions },
+    { createFakeConnectors },
   ] = await Promise.all([
     import('./fake'),
     import('./fakeMemory'),
     import('./fakeJobs'),
     import('./fakeModelAccounts'),
     import('./fakeSubscriptions'),
+    import('./fakeConnectors'),
   ])
   const agentAppearance = createFakeAgentAppearanceApi()
   agentAppearanceStore.use(agentAppearance)
@@ -95,6 +104,7 @@ export async function resolveEnvironment(): Promise<ResolvedEnvironment> {
     api: createFakeAssistant({
       longThread: Number(query.get('fakeLong')) || 0,
       groupThread: query.get('fakeGroup') === '1',
+      serverBot: query.get('fakeServer') === '1',
     }),
     platform: bridge?.platform ?? (navigator.userAgent.includes('Mac') ? 'darwin' : 'linux'),
     versions: bridge?.versions ?? null,
@@ -104,6 +114,8 @@ export async function resolveEnvironment(): Promise<ResolvedEnvironment> {
     workers: createFakeJobs(),
     modelAccounts: createFakeModelAccounts(),
     subscriptions: createFakeSubscriptions({ empty: query.get('fakeSubscriptions') === 'empty' }),
+    serverSettings: null,
+    serverConnectors: query.get('fakeServer') === '1' ? createFakeConnectors() : null,
     agentAppearance,
     workspaceLayout: createFakeWorkspaceLayoutApi(),
   }

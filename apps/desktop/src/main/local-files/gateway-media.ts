@@ -1,10 +1,17 @@
-import { createHash, randomUUID } from 'node:crypto'
-import { mkdir, readdir, rename, rm, stat, utimes, writeFile } from 'node:fs/promises'
-import { extname, join } from 'node:path'
+import { createHash } from 'node:crypto'
 import { parseGatewayMediaPath, THUMB_MAX_BYTES } from '../../shared/local-files'
+import {
+  extensionOfName,
+  extensionOfType,
+  findCached,
+  MEDIA_CACHE_BYTES,
+  readCapped,
+  touchCached,
+  writeCached,
+} from './cache'
 
 /** Cached Gateway media past this total is pruned, oldest first. */
-export const GATEWAY_MEDIA_CACHE_BYTES = 256 * 1024 * 1024
+export const GATEWAY_MEDIA_CACHE_BYTES = MEDIA_CACHE_BYTES
 
 const FETCH_TIMEOUT_MS = 30_000
 const TOO_LARGE = 'The file is too large.'
@@ -51,61 +58,7 @@ function cacheKey(url: string): string {
 /** The extension the system needs to pick an app: the source file's, else the served type's. */
 function extensionOf(url: string, contentType: string): string {
   const source = new URL(url).searchParams.get('source') ?? ''
-  const fromName = extname(source.split(/[\\/]/).at(-1) ?? '').toLowerCase()
-  if (/^\.[a-z0-9]{1,8}$/.test(fromName)) return fromName
-  const subtype = /^[a-z]+\/([a-z0-9]{1,8})(?:[;+\s]|$)/i.exec(contentType)?.[1]?.toLowerCase()
-  return subtype ? `.${subtype}` : ''
-}
-
-async function findCached(dir: string, key: string): Promise<string | null> {
-  const names = await readdir(dir).catch(() => [] as string[])
-  const name = names.find(
-    (entry) => (entry === key || entry.startsWith(`${key}.`)) && !entry.endsWith('.part'),
-  )
-  return name ? join(dir, name) : null
-}
-
-async function readCapped(response: Response, maxBytes: number): Promise<Uint8Array | null> {
-  const reader = response.body?.getReader()
-  if (!reader) return null
-  const chunks: Uint8Array[] = []
-  let total = 0
-  for (;;) {
-    const { done, value } = await reader.read()
-    if (done) break
-    total += value.byteLength
-    if (total > maxBytes) {
-      await reader.cancel()
-      return null
-    }
-    chunks.push(value)
-  }
-  const out = new Uint8Array(total)
-  let offset = 0
-  for (const chunk of chunks) {
-    out.set(chunk, offset)
-    offset += chunk.byteLength
-  }
-  return out
-}
-
-async function prune(dir: string, keep: string, limit: number): Promise<void> {
-  const names = await readdir(dir).catch(() => [] as string[])
-  const files = (
-    await Promise.all(
-      names.map(async (name) => {
-        const info = await stat(join(dir, name)).catch(() => null)
-        return info?.isFile() ? { name, size: info.size, mtime: info.mtimeMs } : null
-      }),
-    )
-  ).filter((file) => file !== null)
-  let total = files.reduce((sum, file) => sum + file.size, 0)
-  for (const file of files.sort((a, b) => a.mtime - b.mtime)) {
-    if (total <= limit) break
-    if (file.name === keep) continue
-    await rm(join(dir, file.name), { force: true })
-    total -= file.size
-  }
+  return extensionOfName(source) || extensionOfType(contentType)
 }
 
 /**
@@ -136,15 +89,12 @@ export function createGatewayMediaCache(deps: GatewayMediaDeps) {
     }
     const bytes = await readCapped(response, maxBytes)
     if (!bytes) return { ok: false as const, error: TOO_LARGE }
-    const file = join(
+    const file = await writeCached(
       deps.cacheDir,
       `${key}${extensionOf(url, response.headers.get('content-type') ?? '')}`,
+      bytes,
+      cacheBytes,
     )
-    await mkdir(deps.cacheDir, { recursive: true })
-    const partial = `${file}.${randomUUID()}.part`
-    await writeFile(partial, bytes)
-    await rename(partial, file)
-    await prune(deps.cacheDir, file.slice(deps.cacheDir.length + 1), cacheBytes)
     return { ok: true as const, path: file }
   }
 
@@ -157,8 +107,7 @@ export function createGatewayMediaCache(deps: GatewayMediaDeps) {
       const key = cacheKey(url)
       const file = await findCached(deps.cacheDir, key)
       if (file) {
-        const now = new Date()
-        await utimes(file, now, now).catch(() => undefined)
+        await touchCached(file)
         return { ok: true, path: file }
       }
       const pending = inflight.get(key)

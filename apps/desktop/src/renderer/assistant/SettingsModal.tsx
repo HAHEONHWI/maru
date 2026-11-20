@@ -20,12 +20,17 @@ import type { SettingsSection } from './Sidebar'
 import { usePortalContainer } from './context'
 import { revealSelectedTab } from './settingsTabStrip'
 import { ChatDefaults } from './ChatDefaults'
+import { ServerDefaults } from './ServerDefaults'
 import { ConnectionSettings } from './ConnectionSettings'
 import type { ConnectionApi } from '../../shared/connection'
 import { useAssistantState } from './context'
 import { MemorySettings } from './MemorySettings'
 import { NotificationsSettings } from './NotificationsSettings'
 import { AccountSettings } from './AccountSettings'
+import { DevicesSettings } from './DevicesSettings'
+import { useServerDevices } from './useServerDevices'
+import { ConnectorsSettings } from './ConnectorsSettings'
+import { useServerConnectors, useServerConnectorsApi } from './useServerConnectors'
 import { ScheduleEditorInline } from './ScheduleEditor'
 import { UpdateSettings } from './UpdateSettings'
 import { Group, IconButton, Row } from './ui'
@@ -53,6 +58,8 @@ const SECTIONS: {
   { id: 'memory', label: 'Memory', icon: 'file' },
   { id: 'briefings', label: 'Briefings', icon: 'clock' },
   { id: 'workspaces', label: 'Workspaces', icon: 'terminal' },
+  { id: 'devices', label: 'Devices', icon: 'computer' },
+  { id: 'connectors', label: 'Connectors', icon: 'share' },
   { id: 'setup', label: 'Setup check', icon: 'shield' },
   { id: 'cleanup', label: 'Cleanup', icon: 'tool' },
   { id: 'usage', label: 'Usage', icon: 'usage' },
@@ -216,6 +223,7 @@ function General({ versions }: { versions: MaruBridge['versions'] | null }) {
         </Row>
       </Group>
       <ChatDefaults />
+      <ServerDefaults />
       <UpdateSettings />
       <AboutBuildLabel versions={versions} />
     </>
@@ -234,7 +242,9 @@ function Usage() {
 
 function BriefingsSettings() {
   const state = useAssistantState()
-  const routines = [...state.index.routines].sort((a, b) => a.name.localeCompare(b.name))
+  const routines = state.index.routines
+    .filter((routine) => routine.backend !== 'maru-server')
+    .sort((a, b) => a.name.localeCompare(b.name))
   return (
     <section className="settings-group" aria-labelledby="briefings-schedules-title">
       <h4 className="settings-group-title" id="briefings-schedules-title">
@@ -277,6 +287,18 @@ type Props = {
 export function SettingsModal({ section, versions, connection, onSectionChange, onClose }: Props) {
   const container = usePortalContainer()
   const tabsRef = useRef<HTMLDivElement>(null)
+  const serverPaired = useServerDevices().state !== 'off'
+  const connectorsApi = useServerConnectorsApi()
+  const connectorsShown = useServerConnectors(connectorsApi).state !== 'off'
+  const agents = useAssistantState().index.agents
+  const serverOnly = agents.length > 0 && agents.every((agent) => agent.backend === 'maru-server')
+  const sections = SECTIONS.filter(
+    (candidate) =>
+      (candidate.id !== 'devices' || serverPaired) &&
+      (candidate.id !== 'connectors' || connectorsShown) &&
+      (candidate.id !== 'briefings' || !serverOnly),
+  )
+  const shown = sections.some((candidate) => candidate.id === section) ? section : 'general'
   // The strip becomes a horizontal scroller under 760px. Selecting a tab, or
   // shrinking the window after it was selected, must keep that tab in view.
   useLayoutEffect(() => {
@@ -291,7 +313,7 @@ export function SettingsModal({ section, versions, connection, onSectionChange, 
       window.removeEventListener('resize', reveal)
       observer?.disconnect()
     }
-  }, [section])
+  }, [shown])
   return (
     <Dialog.Root open onOpenChange={(open) => !open && onClose()}>
       <Dialog.Portal container={container}>
@@ -300,13 +322,13 @@ export function SettingsModal({ section, versions, connection, onSectionChange, 
             <Tabs.Root
               className="modal-tabs"
               orientation="vertical"
-              value={section}
+              value={shown}
               onValueChange={(value) => isSection(value) && onSectionChange(value)}
             >
               <div className="modal-nav">
                 <Dialog.Title className="modal-nav-title">Settings</Dialog.Title>
                 <Tabs.List ref={tabsRef} className="modal-nav-list" aria-label="Settings sections">
-                  {SECTIONS.map((candidate) => (
+                  {sections.map((candidate) => (
                     <Tabs.Trigger
                       key={candidate.id}
                       value={candidate.id}
@@ -318,7 +340,7 @@ export function SettingsModal({ section, versions, connection, onSectionChange, 
                   ))}
                 </Tabs.List>
               </div>
-              {SECTIONS.map((candidate) => (
+              {sections.map((candidate) => (
                 <Tabs.Content key={candidate.id} value={candidate.id} className="modal-body">
                   <header className="modal-header">
                     <h3 className="modal-title">{candidate.label}</h3>
@@ -335,6 +357,8 @@ export function SettingsModal({ section, versions, connection, onSectionChange, 
                   {candidate.id === 'memory' && <MemorySettings />}
                   {candidate.id === 'briefings' && <BriefingsSettings />}
                   {candidate.id === 'workspaces' && <WorkspacesSettings />}
+                  {candidate.id === 'devices' && <DevicesSettings />}
+                  {candidate.id === 'connectors' && <ConnectorsSettings api={connectorsApi} />}
                   {candidate.id === 'setup' && <SetupCheckSettings />}
                   {candidate.id === 'cleanup' && <CleanupSettings />}
                   {candidate.id === 'usage' && <Usage />}

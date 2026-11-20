@@ -25,12 +25,18 @@ import {
   type SetupLocationView,
   type SetupSnapshot,
 } from '../../shared/setup'
-import { resolveLoginPath } from '../runs/login-env'
-import type { WorkspacesStore } from '../runs/settings'
-import { createLocalExec, type ShellExec } from '../runs/shell'
-import { createLocalSource, createSshSource, type RunsSource } from '../runs/source'
-import { createSshExec } from '../runs/ssh'
-import { createTmux } from '../runs/tmux'
+import {
+  createLocalExec,
+  createLocalSource,
+  createSshExec,
+  createSshSource,
+  createTmux,
+  resolveLoginPath,
+  type RunsSource,
+  type ShellExec,
+  type SshConnection,
+  type WorkspacesStore,
+} from '@chaeyn/maru-runner'
 import type { SetupPrefsStore } from './prefs'
 
 const INSTALL_TIMEOUT_MS = 5 * 60 * 1000
@@ -48,13 +54,13 @@ export interface SetupIpcDeps {
 function createSources(
   settings: WorkspacesSettings,
   env: NodeJS.ProcessEnv,
-  socketDir: string,
+  ssh: SshConnection,
 ): RunsSource[] {
   const tmux = createTmux(env)
   const exec = createLocalExec(env)
   return [
     createLocalSource(settings.local, { tmux, exec, shell: env['SHELL'] }),
-    ...settings.remotes.map((remote) => createSshSource(remote, socketDir)),
+    ...settings.remotes.map((remote) => createSshSource(remote, ssh)),
   ]
 }
 
@@ -86,12 +92,12 @@ function installExec(
   settings: WorkspacesSettings,
   locationId: string,
   env: NodeJS.ProcessEnv,
-  socketDir: string,
+  ssh: SshConnection,
 ): ShellExec | null {
   if (locationId === LOCAL_LOCATION) return createLocalExec(env, INSTALL_TIMEOUT_MS)
   const remote = settings.remotes.find((entry) => sshLocation(entry.host) === locationId)
   if (!remote) return null
-  return createSshExec({ host: remote.host, socketDir }, INSTALL_TIMEOUT_MS)
+  return createSshExec({ ...ssh, host: remote.host }, INSTALL_TIMEOUT_MS)
 }
 
 export function registerSetupIpc({
@@ -107,7 +113,7 @@ export function registerSetupIpc({
     event.sender === contents && event.senderFrame === contents.mainFrame
 
   const env: NodeJS.ProcessEnv = { ...(deps.env ?? process.env) }
-  const socketDir = join(deps.userData, 'ssh')
+  const ssh: SshConnection = { socketDir: join(deps.userData, 'ssh'), hostKeys: 'ssh-config' }
   const ready = resolveLoginPath(env).then((path) => {
     env['PATH'] = path
   })
@@ -124,7 +130,7 @@ export function registerSetupIpc({
 
   handle(SETUP_CHANNELS.snapshot, async (): Promise<SetupSnapshot> => {
     const { settings } = await deps.workspaces.load()
-    const sources = createSources(settings, env, socketDir)
+    const sources = createSources(settings, env, ssh)
     const locations = await Promise.all(sources.map((source) => probeSource(source)))
     const local = locations.find((entry) => entry.location === LOCAL_LOCATION)
     const prefs = deps.prefs.load()
@@ -145,7 +151,7 @@ export function registerSetupIpc({
     if (command.length > COPY_MAX_CHARS) return { ok: false, reason: 'Command is too long.' }
 
     const { settings } = await deps.workspaces.load()
-    const sources = createSources(settings, env, socketDir)
+    const sources = createSources(settings, env, ssh)
     const source = sources.find((entry) => entry.location.id === location)
     if (!source) return { ok: false, reason: 'That location is not configured.' }
 
@@ -157,7 +163,7 @@ export function registerSetupIpc({
       return { ok: false, reason: 'That install command is not in the Setup check catalog.' }
     }
 
-    const exec = installExec(settings, location, env, socketDir)
+    const exec = installExec(settings, location, env, ssh)
     if (!exec) return { ok: false, reason: 'That location is not configured.' }
 
     const result = await exec(command)

@@ -47,6 +47,7 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const appDir = path.join(root, "apps", "desktop");
 const ENDED = "This terminal ended when Maru quit.";
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+const SAME_ACTION_GUARD_MS = 50;
 
 /** @param {string[]} argv */
 export function parseArgs(argv) {
@@ -230,7 +231,7 @@ function terminalPanes() {
     .filter((pane) => !pane.querySelector("[data-pane-id]"))
     .map((pane) => ({
       id: pane.getAttribute("data-pane-id"),
-      text: pane.innerText,
+      text: (pane.closest(".workspace-tabs") ?? pane).innerText,
       canvas: Boolean(pane.querySelector("canvas")),
     }));
 }
@@ -254,6 +255,22 @@ async function waitForListings(world, count, timeoutMs) {
   }
   // The answer still has to cross IPC and render.
   await sleep(300);
+}
+
+function slowListings(world) {
+  const log = path.join(world.userData, "logs", "main.log");
+  if (!existsSync(log)) return 0;
+  return readFileSync(log, "utf8")
+    .split("\n")
+    .filter((line) => line.includes("listing took")).length;
+}
+
+async function waitForSlowListing(world, count, timeoutMs) {
+  const deadline = Date.now() + timeoutMs;
+  while (slowListings(world) <= count) {
+    if (Date.now() > deadline) throw new Error("the stalled listing never came back");
+    await sleep(100);
+  }
 }
 
 async function press(cdp, key, mac, shift = false) {
@@ -426,6 +443,7 @@ async function run(options) {
     world.tmux("kill-server");
     const before = world.listings();
     app = await launch(world, options.app);
+    let stalled = 0;
     await step(
       "after a relaunch the pane says the terminal ended",
       async () => {
@@ -441,6 +459,7 @@ async function run(options) {
     await step(
       "its New terminal button opens a live terminal with a slow listing",
       async () => {
+        stalled = slowListings(world);
         world.slow(true);
         if (
           !(await app.cdp.evaluate(
@@ -467,6 +486,13 @@ async function run(options) {
       "Cmd/Ctrl+Shift+W close dialog focuses Close terminal, Escape cancels, Enter closes",
       async () => {
         world.slow(false);
+        await waitForSlowListing(world, stalled, 20_000);
+        const afterListing = await app.cdp.evaluate(terminalPanes);
+        if (!afterListing.some(live) || afterListing.some((pane) => pane.text.includes(ENDED)))
+          throw new Error(
+            `a listing that timed out ended the live terminal: ${JSON.stringify(afterListing)}`,
+          );
+        const firstAt = Date.now();
         await press(app.cdp, "w", mac, !mac);
         const first = await waitForDialog(app.cdp, true, 5000);
         if (first.activeTag !== "BUTTON" || first.activeText !== "Close terminal")
@@ -477,6 +503,7 @@ async function run(options) {
         if (!afterEsc.some(live))
           throw new Error("Escape closed the terminal instead of cancelling");
 
+        await sleep(Math.max(0, firstAt + SAME_ACTION_GUARD_MS * 2 - Date.now()));
         await press(app.cdp, "w", mac, !mac);
         const second = await waitForDialog(app.cdp, true, 5000);
         if (second.activeTag !== "BUTTON" || second.activeText !== "Close terminal")

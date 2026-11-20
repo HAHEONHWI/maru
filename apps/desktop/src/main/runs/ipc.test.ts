@@ -8,12 +8,16 @@ import {
   type RunsListing,
   type WorkspacesSettings,
 } from '../../shared/runs'
-import type { Pty, SpawnPty } from './attachments'
-import { createRunsAudit } from './audit'
+import {
+  createLocalSource,
+  createRunsAudit,
+  type Pty,
+  type RunsSource,
+  type ShellExec,
+  type SpawnPty,
+} from '@chaeyn/maru-runner'
+import { createFakeTmux, writeRun } from '@chaeyn/maru-runner/test-support'
 import { registerRunsIpc, type RunsIpcDeps } from './ipc'
-import type { ShellExec } from './shell'
-import { createLocalSource, type RunsSource } from './source'
-import { createFakeTmux, writeRun } from './test-support'
 
 const LIVE = '20261115-1800-alpha'
 const ENDED = '20261115-1700-done'
@@ -31,6 +35,8 @@ const localSettings = (root: string): WorkspacesSettings => ({
 type Listener = (event: unknown, ...args: unknown[]) => unknown
 
 class FakePty implements Pty {
+  static nextPid = 5000
+  readonly pid = FakePty.nextPid++
   readonly written: string[] = []
   killed = false
   private readonly dataListeners: ((data: string) => void)[] = []
@@ -120,6 +126,7 @@ function setup(
     remotesFor = null as ((settings: WorkspacesSettings) => RunsSource[]) | null,
     shell = (() => '') as (script: string) => string,
     spawnError = null as Error | null,
+    foreground = null as { argv: string[] | null; pids: number[] } | null,
   } = {},
 ) {
   const handlers = new Map<string, Listener>()
@@ -184,6 +191,16 @@ function setup(
     audit: createRunsAudit(auditFile),
     env: { PATH: '/usr/bin', TMUX: '/tmp/tmux-1000/default,1,0', TMUX_PANE: '%1' },
     pid: 4242,
+    hostname: 'test-mac',
+    ...(foreground
+      ? {
+          remoteProbeDelayMs: 1,
+          readForeground: async (_source: RunsSource, pid: number) => {
+            foreground.pids.push(pid)
+            return foreground.argv
+          },
+        }
+      : {}),
     nodeStatus: async () => ({ kind: 'not-paired', hostname: 'test-mac' }),
     log: {
       warn: (scope: string, message: string, error?: unknown) =>
@@ -426,6 +443,66 @@ describe('runs IPC', () => {
     expect(await t.invoke(RUNS_CHANNEL.closeTerminal, opened.terminal.key)).toEqual({ ok: true })
     expect(pty?.killed).toBe(true)
     expect(((await t.invoke(RUNS_CHANNEL.list)) as RunsListing).terminals).toEqual([])
+  })
+
+  it('shows where an ssh in a plain shell is connected, display only', async () => {
+    const foreground = { argv: ['-bash'] as string[] | null, pids: [] as number[] }
+    const t = setup(root, auditFile, { shell: () => 'E no-tmux\n', foreground })
+    const opened = (await t.invoke(RUNS_CHANNEL.openTerminal, {
+      location: 'local',
+      folder: '~/code',
+    })) as { ok: true; terminal: { key: string } }
+    const { key } = opened.terminal
+    const [pty] = t.ptys
+    const remotes = () => t.sent.filter((m) => m[0] === RUNS_CHANNEL.remote && m[1] === key)
+    await t.invoke(RUNS_CHANNEL.attach, key, 80, 24)
+
+    pty?.emitData('$ ')
+    await vi.waitFor(() => expect(foreground.pids).toEqual([pty?.pid]))
+    expect(remotes()).toEqual([])
+
+    foreground.argv = ['ssh', '-p', '22', '-i', 'key', 'test@build-box', 'uptime']
+    pty?.emitData('ssh build-box\r\n')
+    await vi.waitFor(() =>
+      expect(remotes()).toEqual([
+        [RUNS_CHANNEL.remote, key, { host: 'build-box', cwd: null, shellHost: 'test-mac' }],
+      ]),
+    )
+    const listing = (await t.invoke(RUNS_CHANNEL.list)) as RunsListing
+    expect(listing.locations.map((l) => [l.id, l.label])).toEqual([[LOCAL_LOCATION, 'This Mac']])
+    expect(listing.terminals.map((term) => [term.key, term.location, term.cwd])).toEqual([
+      [key, LOCAL_LOCATION, '/home/test/code'],
+    ])
+
+    foreground.argv = ['-bash']
+    pty?.emitData('logout\r\n$ ')
+    await vi.waitFor(() => expect(remotes().at(-1)).toEqual([RUNS_CHANNEL.remote, key, null]))
+    expect(remotes()).toHaveLength(2)
+  })
+
+  it('reads the ssh host of a tmux terminal from its pane', async () => {
+    const foreground = { argv: ['/usr/bin/ssh', '-J', 'jump', 'build-box'], pids: [] as number[] }
+    const t = setup(root, auditFile, {
+      shell: (script) => (script.includes('maru-term') ? 'O\t/home/test/code\n' : ''),
+      foreground,
+    })
+    const opened = (await t.invoke(RUNS_CHANNEL.openTerminal, {
+      location: 'local',
+      folder: '~/code',
+    })) as { ok: true; terminal: { key: string } }
+    const { key } = opened.terminal
+    t.tmux.state.windows.add(`maru-term\t${key.split('/')[2]}`)
+    t.tmux.state.pane = 'ssh\t4321\tfile://test-mac/home/test/code\ttest-mac\n'
+    await t.invoke(RUNS_CHANNEL.attach, key, 80, 24)
+    t.ptys.at(-1)?.emitData('ssh build-box\r\n')
+    await vi.waitFor(() =>
+      expect(t.sent).toContainEqual([
+        RUNS_CHANNEL.remote,
+        key,
+        { host: 'build-box', cwd: null, shellHost: 'test-mac' },
+      ]),
+    )
+    expect(foreground.pids).toEqual([4321])
   })
 
   it('closes a plain shell that already exited as a success (#304)', async () => {

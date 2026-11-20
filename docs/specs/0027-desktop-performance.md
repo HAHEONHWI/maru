@@ -20,6 +20,10 @@ Maru stays responsive as conversations grow. Performance is measured by a script
 | `--json <file>`  | Also write the raw numbers                         |
 | `--skip-build`   | Use the existing `apps/desktop/out`                |
 | `--startup-only` | Skip the long-thread part                          |
+| `--server-only`  | Measure only the Maru Server bot                   |
+| `--gateway-only` | Measure only the fake-mode Gateway bot             |
+
+The same flows then run for a Maru Server bot (plan task 1.16d of spec [0027-maru-server](0027-maru-server-plan.md)), and both print side by side in a Gateway bot and a Server bot column. The bench starts `FakeMaruServer` (`apps/desktop/src/main/server/fake-server.ts`) in its own process and seeds two bots, one with the long thread made from the same text as fake mode (`fakeText.ts`). It launches the app without `?fake=1`, so the renderer uses the preload bridge, and pairs it the way a user does: `maruServer.pair` with a code from the fake, then `POST /pair`, `maru-server.json`, and a signed `hello`. The measured launches reuse that profile. Every event takes the shipped path: protocol client, `ServerAssistant`, IPC push, renderer store. When the bench's send arrives, the fake streams the same ~320-word reply as fake mode with `message.delta` events, one word per 45 ms, then the `message` row and the `done` turn. No Gateway listens, so the composer is disabled (it waits for a Gateway connection, also for a server bot), and the bench sends through `window.maru.assistant.send`, which takes the same IPC path as the composer's send. The `--json` file keeps the Gateway numbers at the top level and adds a `server` object with the same fields.
 
 Every launch gets a throwaway `HOME` and user-data folder (`MARU_USER_DATA_DIR`) and a Gateway URL nothing listens on, so a run never reads real settings, `~/.openclaw`, or a real Gateway.
 
@@ -83,11 +87,32 @@ Linux x64 container under Xvfb (software rendering), Electron 45, 600-message th
 
 Mounting every row takes a little longer in total than before because it now yields to the user between chunks. Renderer time while idle (about 350 ms per 5 s, before and after) is the three spinners of the fake data's running Workers under software rendering, not script.
 
+### Server bot beside the Gateway bot
+
+`npm run bench:desktop` on the same Linux x64 container under Xvfb, 5 startup launches, 600-message thread, medians, 2026-11-20:
+
+| Measure                                           | Gateway bot (fake mode) | Server bot (fake Maru Server) |
+| ------------------------------------------------- | ----------------------- | ----------------------------- |
+| Chat interactive, from process launch             | 805 ms                  | 537 ms                        |
+| Window shown (main-process uptime)                | 282 ms                  | 303 ms                        |
+| Message rows in the DOM after open                | 610                     | 50                            |
+| Open the long thread at startup                   | 519 ms                  | 339 ms                        |
+| Reopen the long thread: latest messages on screen | 300 ms                  | 166 ms                        |
+| Reopen the long thread: every row mounted         | 3913 ms                 | 213 ms                        |
+| Streamed reply: main-thread time                  | 16.7 s                  | 10.8 s                        |
+| Streamed reply: frames slower than 34 ms          | 3 of 1230               | 2 of 1285                     |
+| Scripted scroll: worst frame                      | 50 ms                   | 167 ms                        |
+| Renderer busy during 5 s idle                     | 421 ms                  | 65 ms                         |
+| JS heap                                           | 109.6 MB                | 24.8 MB                       |
+| Heap growth after 20 bot switches                 | -7.3 MB                 | -7.2 MB                       |
+
+The columns do not measure the same amount of work. A server bot's chat opens with the newest page of 50 rows from `conversation.read` and loads older pages on scroll, while fake mode puts all 600 rows in the store. Fake mode also runs the demo Workers' spinners while idle. The server column's worst scroll frame is likely the older page that loads when the scroll reaches the top; its negative DOM node growth fits that, because the reopen goes back to the newest page (not traced frame by frame). The server column has no Gateway: the Gateway-offline banner is on screen, and the reply is sent through the bridge, not the composer (see Benchmark).
+
 ## Test plan
 
 - `stableItems.test.ts`, `progressiveRows.test.ts`: the row-identity and chunk arithmetic.
 - `Thread.test.tsx`, `MessageActions.test.tsx`: unchanged thread behavior (stick-to-bottom, pill, keyboard, actions).
-- `scripts/bench-desktop.test.mjs`: option parsing and bundle accounting.
+- `scripts/bench-desktop.test.mjs`: option parsing, bundle accounting, the side-by-side rows, the fake server's seed, and the streamed reply.
 
 ## Open questions
 

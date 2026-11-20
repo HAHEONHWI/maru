@@ -1,6 +1,7 @@
 import type { Account } from '@chaeyn/maru-protocol'
 import { describe, expect, it } from 'vitest'
 import {
+  deviceActionOf,
   groupSubscriptions,
   statusPresentation,
   subscriptionAriaLabel,
@@ -195,5 +196,13 @@ describe('groupSubscriptions', () => {
       ['openai', 'warn', 'Unusable'],
       ['anthropic', 'ok', 'OK'],
     ])
+  })
+})
+
+describe('deviceActionOf', () => {
+  it('removes an API key and signs a subscription in or out', () => {
+    expect(deviceActionOf(apiKey('work', 'Work key', 'anthropic', 'ok'))).toBe('remove')
+    expect(deviceActionOf(chatgpt('plan', 'Plan', 'signed-in'))).toBe('sign-out')
+    expect(deviceActionOf(chatgpt('plan', 'Plan', 'signed-out'))).toBe('sign-in')
   })
 })

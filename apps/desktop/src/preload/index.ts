@@ -36,15 +36,8 @@ import {
   type LocalFilesApi,
   type LocalFileThumbnailResult,
 } from '../shared/local-files'
+import { createMemoryApi } from './memoryApi'
 import { createWorkersApi } from './workersApi'
-import {
-  MEMORY_CHANNELS,
-  type MemoryApi,
-  type MemoryDeleteInput,
-  type MemoryDeleteTypeInput,
-  type MemorySaveInput,
-  type MemoryType,
-} from '../shared/memory'
 import {
   MODEL_ACCOUNTS_CHANNELS,
   type LoginNextInput,
@@ -62,6 +55,21 @@ import {
   type NotificationsApi,
 } from '../shared/notifications'
 import { RUNS_CHANNEL, type RunsApi, type SessionKey } from '../shared/runs'
+import {
+  SERVER_SETTINGS_CHANNELS,
+  type ServerSettingsApi,
+  type ServerSettingsSnapshot,
+} from '../shared/server-settings'
+import {
+  SERVER_DEVICES_CHANNELS,
+  type ServerDevicesApi,
+  type ServerDevicesSnapshot,
+} from '../shared/server-devices'
+import {
+  SERVER_CONNECTORS_CHANNELS,
+  type ServerConnectorsApi,
+  type ServerConnectorsSnapshot,
+} from '../shared/server-connectors'
 import { SETUP_CHANNELS, type SetupApi, type SetupInstallInput } from '../shared/setup'
 import {
   SUBSCRIPTIONS_CHANNELS,
@@ -71,10 +79,12 @@ import {
 import { UPDATER_CHANNELS, type UpdaterApi, type UpdaterSnapshot } from '../shared/updater'
 import {
   PANE_WINDOW_CHANNELS,
+  parsePaneDockTarget,
+  type PaneDockRequest,
+  type PaneDockTarget,
   type PaneWindowOpenInput,
   type PaneWindowsApi,
 } from '../shared/pane-windows'
-import type { PaneNode } from '../shared/workspace-layout'
 import {
   WORKSPACE_LAYOUT_CHANNELS,
   type WorkspaceLayoutApi,
@@ -113,6 +123,7 @@ const runs: RunsApi = {
   readClipboard: () => ipcRenderer.invoke(RUNS_CHANNEL.readClipboard),
   onData: (key, callback) => subscribe(RUNS_CHANNEL.data, key, callback),
   onStatus: (key, callback) => subscribe(RUNS_CHANNEL.status, key, callback),
+  onRemote: (key, callback) => subscribe(RUNS_CHANNEL.remote, key, callback),
   onChanged: (callback) => {
     const listener = () => callback()
     ipcRenderer.on(RUNS_CHANNEL.changed, listener)
@@ -129,6 +140,8 @@ const assistant: AssistantApi = {
     ipcRenderer.invoke(ASSISTANT_CHANNELS.reading, sessionKey, atBottom),
   send: (input) => ipcRenderer.invoke(ASSISTANT_CHANNELS.send, input),
   abort: (sessionKey) => ipcRenderer.invoke(ASSISTANT_CHANNELS.abort, sessionKey),
+  retryTurn: (sessionKey, turnId) =>
+    ipcRenderer.invoke(ASSISTANT_CHANNELS.retryTurn, sessionKey, turnId),
   controls: (target) => ipcRenderer.invoke(ASSISTANT_CHANNELS.controls, target),
   patchSession: (sessionKey, patch) =>
     ipcRenderer.invoke(ASSISTANT_CHANNELS.patchSession, sessionKey, patch),
@@ -140,6 +153,9 @@ const assistant: AssistantApi = {
     ipcRenderer.invoke(ASSISTANT_CHANNELS.updateRoutineSchedule, id, schedule),
   runRoutine: (id) => ipcRenderer.invoke(ASSISTANT_CHANNELS.runRoutine, id),
   openRoutineSession: (id) => ipcRenderer.invoke(ASSISTANT_CHANNELS.openRoutineSession, id),
+  createRoutine: (input) => ipcRenderer.invoke(ASSISTANT_CHANNELS.createRoutine, input),
+  editRoutine: (input) => ipcRenderer.invoke(ASSISTANT_CHANNELS.editRoutine, input),
+  deleteRoutine: (id) => ipcRenderer.invoke(ASSISTANT_CHANNELS.deleteRoutine, id),
   createAgent: (input) => ipcRenderer.invoke(ASSISTANT_CHANNELS.createAgent, input),
   deleteAgent: (agentId) => ipcRenderer.invoke(ASSISTANT_CHANNELS.deleteAgent, agentId),
   createGroupSession: (input) => ipcRenderer.invoke(ASSISTANT_CHANNELS.createGroupSession, input),
@@ -147,6 +163,9 @@ const assistant: AssistantApi = {
     ipcRenderer.invoke(ASSISTANT_CHANNELS.deleteGroupSession, sessionKey),
   setSessionLabel: (sessionKey, label) =>
     ipcRenderer.invoke(ASSISTANT_CHANNELS.setSessionLabel, sessionKey, label),
+  createTeam: (input) => ipcRenderer.invoke(ASSISTANT_CHANNELS.createTeam, input),
+  updateTeam: (input) => ipcRenderer.invoke(ASSISTANT_CHANNELS.updateTeam, input),
+  deleteTeam: (id) => ipcRenderer.invoke(ASSISTANT_CHANNELS.deleteTeam, id),
   agentToAgentPolicy: () => ipcRenderer.invoke(ASSISTANT_CHANNELS.agentToAgentPolicy),
   enableAgentToAgent: () => ipcRenderer.invoke(ASSISTANT_CHANNELS.enableAgentToAgent),
   accountCapabilities: () => ipcRenderer.invoke(ASSISTANT_CHANNELS.accountCapabilities),
@@ -189,19 +208,7 @@ const connection: ConnectionApi = {
   },
 }
 
-const memory: MemoryApi = {
-  load: (agentId) => ipcRenderer.invoke(MEMORY_CHANNELS.load, agentId),
-  save: (input: MemorySaveInput) => ipcRenderer.invoke(MEMORY_CHANNELS.save, input),
-  listByType: (agentId, type: MemoryType) =>
-    ipcRenderer.invoke(MEMORY_CHANNELS.listByType, agentId, type),
-  read: (agentId, name) => ipcRenderer.invoke(MEMORY_CHANNELS.read, agentId, name),
-  deleteItem: (input: MemoryDeleteInput) => ipcRenderer.invoke(MEMORY_CHANNELS.deleteItem, input),
-  deleteType: (input: MemoryDeleteTypeInput) =>
-    ipcRenderer.invoke(MEMORY_CHANNELS.deleteType, input),
-  migrate: (agentId) => ipcRenderer.invoke(MEMORY_CHANNELS.migrate, agentId),
-  assessLoading: (agentId, activeTask) =>
-    ipcRenderer.invoke(MEMORY_CHANNELS.assessLoading, agentId, activeTask ?? null),
-}
+const memory = createMemoryApi(ipcRenderer)
 
 const workers = createWorkersApi(ipcRenderer)
 
@@ -246,6 +253,41 @@ const clientPrefs: ClientPrefsApi = {
   onChange: (listener) => listen<ClientPrefsSnapshot>(CLIENT_PREFS_CHANNELS.changed, listener),
 }
 
+const serverSettings: ServerSettingsApi = {
+  snapshot: () => ipcRenderer.invoke(SERVER_SETTINGS_CHANNELS.snapshot),
+  update: (patch) => ipcRenderer.invoke(SERVER_SETTINGS_CHANNELS.update, patch),
+  updateBot: (edit) => ipcRenderer.invoke(SERVER_SETTINGS_CHANNELS.updateBot, edit),
+  readProfile: () => ipcRenderer.invoke(SERVER_SETTINGS_CHANNELS.readProfile),
+  writeProfile: (input) => ipcRenderer.invoke(SERVER_SETTINGS_CHANNELS.writeProfile, input),
+  onChange: (listener) =>
+    listen<ServerSettingsSnapshot>(SERVER_SETTINGS_CHANNELS.changed, listener),
+}
+
+const serverDevices: ServerDevicesApi = {
+  snapshot: () => ipcRenderer.invoke(SERVER_DEVICES_CHANNELS.snapshot),
+  add: (input) => ipcRenderer.invoke(SERVER_DEVICES_CHANNELS.add, input),
+  rename: (input) => ipcRenderer.invoke(SERVER_DEVICES_CHANNELS.rename, input),
+  revoke: (id) => ipcRenderer.invoke(SERVER_DEVICES_CHANNELS.revoke, id),
+  onChange: (listener) => listen<ServerDevicesSnapshot>(SERVER_DEVICES_CHANNELS.changed, listener),
+}
+
+const serverConnectors: ServerConnectorsApi = {
+  snapshot: () => ipcRenderer.invoke(SERVER_CONNECTORS_CHANNELS.snapshot),
+  catalog: (query) => ipcRenderer.invoke(SERVER_CONNECTORS_CHANNELS.catalog, query),
+  install: (plugin) => ipcRenderer.invoke(SERVER_CONNECTORS_CHANNELS.install, plugin),
+  add: (input) => ipcRenderer.invoke(SERVER_CONNECTORS_CHANNELS.add, input),
+  update: (input) => ipcRenderer.invoke(SERVER_CONNECTORS_CHANNELS.update, input),
+  remove: (id) => ipcRenderer.invoke(SERVER_CONNECTORS_CHANNELS.remove, id),
+  connect: (input) => ipcRenderer.invoke(SERVER_CONNECTORS_CHANNELS.connect, input),
+  cancel: () => ipcRenderer.invoke(SERVER_CONNECTORS_CHANNELS.cancel),
+  updateConnection: (input) =>
+    ipcRenderer.invoke(SERVER_CONNECTORS_CHANNELS.updateConnection, input),
+  signOut: (id) => ipcRenderer.invoke(SERVER_CONNECTORS_CHANNELS.signOut, id),
+  test: (id) => ipcRenderer.invoke(SERVER_CONNECTORS_CHANNELS.test, id),
+  onChange: (listener) =>
+    listen<ServerConnectorsSnapshot>(SERVER_CONNECTORS_CHANNELS.changed, listener),
+}
+
 const cleanup: CleanupApi = {
   settings: () => ipcRenderer.invoke(CLEANUP_CHANNEL.settings),
   saveSettings: (settings) => ipcRenderer.invoke(CLEANUP_CHANNEL.saveSettings, settings),
@@ -268,10 +310,12 @@ const workspaceLayout: WorkspaceLayoutApi = {
 
 const paneWindows: PaneWindowsApi = {
   open: (input: PaneWindowOpenInput) => ipcRenderer.invoke(PANE_WINDOW_CHANNELS.open, input),
-  dock: (id: string) => ipcRenderer.invoke(PANE_WINDOW_CHANNELS.dock, id),
+  dock: (id: string, target?: PaneDockTarget) =>
+    ipcRenderer.invoke(PANE_WINDOW_CHANNELS.dock, id, target ?? 'split'),
   closePane: (id: string) => ipcRenderer.invoke(PANE_WINDOW_CHANNELS.closePane, id),
   onDockRequest: (listener) => {
-    const forward = (_event: IpcRendererEvent, pane: PaneNode) => listener(pane)
+    const forward = (_event: IpcRendererEvent, request: PaneDockRequest) =>
+      listener(request.pane, parsePaneDockTarget(request.target))
     ipcRenderer.on(PANE_WINDOW_CHANNELS.dockRequest, forward)
     return () => {
       ipcRenderer.removeListener(PANE_WINDOW_CHANNELS.dockRequest, forward)
@@ -382,6 +426,9 @@ const bridge: MaruBridge = {
   subscriptions,
   agentAppearance,
   clientPrefs,
+  serverSettings,
+  serverDevices,
+  serverConnectors,
   cleanup,
   setup,
   workspaceLayout,

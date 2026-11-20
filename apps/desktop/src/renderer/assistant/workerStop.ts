@@ -20,5 +20,5 @@ export function workerStopButton(
   if (!canControl || !worker.capabilities.includes('stop') || !isLiveWorker(worker)) {
     return 'hidden'
   }
-  return stopRequestedFor === worker.startedAt ? 'stopping' : 'stop'
+  return worker.stopRequested || stopRequestedFor === worker.startedAt ? 'stopping' : 'stop'
 }

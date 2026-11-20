@@ -30,8 +30,11 @@ describe('matchBrowserAppShortcut', () => {
       'zoom-in',
     )
     expect(matchBrowserAppShortcut(key({ key: '3', code: 'Digit3', meta: true }), 'darwin')).toBe(
-      'bot-3',
+      'tab-3',
     )
+    expect(
+      matchBrowserAppShortcut(key({ key: '£', code: 'Digit3', meta: true, alt: true }), 'darwin'),
+    ).toBe('bot-3')
   })
 
   it('matches macOS pane focus and move arrows', () => {
@@ -100,5 +103,47 @@ describe('matchBrowserAppShortcut', () => {
       matchBrowserAppShortcut(key({ type: 'keyUp', key: 'k', code: 'KeyK', meta: true }), 'darwin'),
     ).toBeNull()
     expect(matchBrowserAppShortcut(key({ key: 'k', code: 'KeyK' }), 'darwin')).toBeNull()
+  })
+
+  it('relays tab chords and moves bots to the Alt chord', () => {
+    expect(matchBrowserAppShortcut(key({ key: '9', code: 'Digit9', meta: true }), 'darwin')).toBe(
+      'tab-9',
+    )
+    expect(
+      matchBrowserAppShortcut(
+        key({ key: '}', code: 'BracketRight', meta: true, shift: true }),
+        'darwin',
+      ),
+    ).toBe('next-tab')
+    expect(
+      matchBrowserAppShortcut(
+        key({ key: '{', code: 'BracketLeft', meta: true, shift: true }),
+        'darwin',
+      ),
+    ).toBe('previous-tab')
+    expect(matchBrowserAppShortcut(key({ key: 'Tab', code: 'Tab', control: true }), 'darwin')).toBe(
+      'next-tab',
+    )
+    expect(matchBrowserAppShortcut(key({ key: '2', code: 'Digit2', control: true }), 'linux')).toBe(
+      'tab-2',
+    )
+    expect(
+      matchBrowserAppShortcut(key({ key: '2', code: 'Digit2', control: true, alt: true }), 'linux'),
+    ).toBe('bot-2')
+    expect(
+      matchBrowserAppShortcut(
+        key({ key: 'Tab', code: 'Tab', control: true, shift: true }),
+        'linux',
+      ),
+    ).toBe('previous-tab')
+    expect(
+      matchBrowserAppShortcut(key({ key: 'PageDown', code: 'PageDown', control: true }), 'linux'),
+    ).toBe('next-tab')
+    expect(
+      matchBrowserAppShortcut(
+        key({ key: '{', code: 'BracketLeft', control: true, shift: true }),
+        'linux',
+      ),
+    ).toBe('back')
   })
 })

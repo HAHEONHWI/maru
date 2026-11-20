@@ -1,0 +1,353 @@
+import type {
+  ServerCatalogPlugin,
+  ServerConnection,
+  ServerConnector,
+  ServerConnectorResult,
+  ServerConnectorsApi,
+  ServerConnectorsSnapshot,
+  ServerConnectorTool,
+} from '../../shared/server-connectors'
+
+const AT = '2026-11-20T09:30:00.000Z'
+
+function tool(name: string, effect: ServerConnectorTool['effect'], description: string) {
+  return { name, title: name.replace(/_/g, ' '), description, effect, chosen: false }
+}
+
+function connection(
+  connector: string,
+  label: string,
+  change: Partial<ServerConnection> = {},
+): ServerConnection {
+  return {
+    id: `${connector}-${label}`,
+    connector,
+    label,
+    state: 'connected',
+    detail: null,
+    lastError: null,
+    scopes: [],
+    notes: '',
+    tools: [],
+    toolsFetchedAt: AT,
+    isDefault: false,
+    ...change,
+  }
+}
+
+function seed(): ServerConnector[] {
+  return [
+    {
+      id: 'notes',
+      title: 'Notes',
+      plugin: 'notes',
+      transport: 'http',
+      target: 'https://notes.example.com/mcp',
+      auth: 'oauth',
+      enabled: true,
+      keyFields: [],
+      connections: [
+        connection('notes', 'work', {
+          isDefault: true,
+          notes: 'The company workspace. Search before creating a page.',
+          tools: [
+            tool('search_pages', 'read', 'Search pages by title and text.'),
+            tool('create_page', 'write', 'Create a page in a workspace.'),
+            tool('send_comment', 'send', 'Comment on a page as you.'),
+            tool('delete_page', 'irreversible', 'Delete a page for everyone.'),
+          ],
+        }),
+        connection('notes', 'personal', { state: 'needs_auth', toolsFetchedAt: null }),
+      ],
+    },
+    {
+      id: 'mail',
+      title: 'Mail',
+      plugin: 'workspace',
+      transport: 'http',
+      target: 'https://mail.example.com/mcp',
+      auth: 'oauth',
+      enabled: true,
+      keyFields: [],
+      connections: [
+        connection('mail', 'school', {
+          isDefault: true,
+          state: 'needs_permission',
+          detail: 'mail.send',
+        }),
+      ],
+    },
+    {
+      id: 'chat',
+      title: 'Team chat',
+      plugin: 'chat',
+      transport: 'http',
+      target: 'https://chat.example.com/mcp',
+      auth: 'oauth',
+      enabled: true,
+      keyFields: [],
+      connections: [
+        connection('chat', 'work', {
+          isDefault: true,
+          state: 'error',
+          lastError: 'The server did not answer in 30 seconds.',
+        }),
+      ],
+    },
+    {
+      id: 'design',
+      title: 'Design',
+      plugin: 'design',
+      transport: 'stdio',
+      target: 'node server/index.js',
+      auth: 'key',
+      enabled: true,
+      keyFields: [{ id: 'token', label: 'Personal access token', secret: true }],
+      connections: [connection('design', 'studio', { isDefault: true, state: 'loading' })],
+    },
+    {
+      id: 'files',
+      title: 'Files',
+      plugin: 'workspace',
+      transport: 'http',
+      target: 'https://files.example.com/mcp',
+      auth: 'oauth',
+      enabled: true,
+      keyFields: [],
+      connections: [],
+    },
+    {
+      id: 'wiki',
+      title: 'Team wiki',
+      plugin: null,
+      transport: 'http',
+      target: 'https://wiki.example.com/mcp',
+      auth: 'key',
+      enabled: false,
+      keyFields: [{ id: 'key', label: 'Key', secret: true }],
+      connections: [connection('wiki', 'work', { isDefault: true, state: 'disabled' })],
+    },
+  ]
+}
+
+const CATALOG: ServerCatalogPlugin[] = [
+  {
+    id: 'notes',
+    title: 'Notes',
+    summary: 'Search, create, and comment on pages.',
+    version: '1.0.0',
+    installed: true,
+  },
+  {
+    id: 'workspace',
+    title: 'Mail, calendar, and files',
+    summary: 'Read and draft mail, events, and files.',
+    version: '1.0.0',
+    installed: true,
+  },
+  {
+    id: 'chat',
+    title: 'Team chat',
+    summary: 'Read channels and draft messages.',
+    version: '1.0.0',
+    installed: true,
+  },
+  {
+    id: 'design',
+    title: 'Design',
+    summary: 'Read files and frames, and post comments.',
+    version: '1.0.0',
+    installed: true,
+  },
+  {
+    id: 'code',
+    title: 'Code hosting',
+    summary: 'Issues, pull requests, and reviews.',
+    version: '1.0.0',
+    installed: false,
+  },
+  {
+    id: 'infra',
+    title: 'Infrastructure',
+    summary: 'Zones, workers, and deployments.',
+    version: '1.0.0',
+    installed: false,
+  },
+]
+
+export function createFakeConnectors(): ServerConnectorsApi {
+  let connectors = seed()
+  let catalog = CATALOG.map((plugin) => ({ ...plugin }))
+  const listeners = new Set<(snapshot: ServerConnectorsSnapshot) => void>()
+  const snapshot = (): ServerConnectorsSnapshot => ({ state: 'ready', connectors })
+  const emit = () => {
+    for (const listener of listeners) listener(snapshot())
+  }
+  const ok = (message: string): ServerConnectorResult => {
+    emit()
+    return { ok: true, message }
+  }
+  const mapConnection = (
+    id: string,
+    change: (item: ServerConnection) => ServerConnection | null,
+  ) => {
+    connectors = connectors.map((connector) => ({
+      ...connector,
+      connections: connector.connections.flatMap((item) => {
+        if (item.id !== id) return [item]
+        const next = change(item)
+        return next ? [next] : []
+      }),
+    }))
+  }
+  return {
+    snapshot: async () => snapshot(),
+    catalog: async (query) => {
+      const text = query.trim().toLowerCase()
+      return {
+        ok: true,
+        plugins: catalog.filter(
+          (plugin) =>
+            !text ||
+            plugin.title.toLowerCase().includes(text) ||
+            plugin.summary.toLowerCase().includes(text),
+        ),
+      }
+    },
+    install: async (id) => {
+      catalog = catalog.map((plugin) =>
+        plugin.id === id ? { ...plugin, installed: true } : plugin,
+      )
+      const plugin = catalog.find((item) => item.id === id)
+      connectors = [
+        ...connectors,
+        {
+          id,
+          title: plugin?.title ?? id,
+          plugin: id,
+          transport: 'http',
+          target: `https://${id}.example.com/mcp`,
+          auth: 'oauth',
+          enabled: true,
+          keyFields: [],
+          connections: [],
+        },
+      ]
+      return ok(`Installed ${plugin?.title ?? id}.`)
+    },
+    add: async (input) => {
+      connectors = [
+        ...connectors,
+        {
+          id: input.id,
+          title: input.title,
+          plugin: null,
+          transport: input.target.transport,
+          target:
+            input.target.transport === 'http'
+              ? input.target.url
+              : [input.target.command, ...input.target.args].join(' '),
+          auth: input.auth,
+          enabled: true,
+          keyFields: input.keyFields.map((field) => ({
+            id: field.id,
+            label: field.label,
+            secret: field.secret,
+          })),
+          connections: [],
+        },
+      ]
+      return ok(`Added ${input.title}.`)
+    },
+    update: async (input) => {
+      connectors = connectors.map((connector) =>
+        connector.id !== input.id
+          ? connector
+          : {
+              ...connector,
+              enabled: input.enabled ?? connector.enabled,
+              connections: connector.connections.map((item) => ({
+                ...item,
+                state:
+                  input.enabled === undefined
+                    ? item.state
+                    : input.enabled
+                      ? 'connected'
+                      : 'disabled',
+                tools: item.tools.map((entry) =>
+                  entry.name === input.tool?.name
+                    ? { ...entry, effect: input.tool.effect, chosen: true }
+                    : entry,
+                ),
+              })),
+            },
+      )
+      return ok('Saved.')
+    },
+    remove: async (id) => {
+      connectors = connectors.filter((connector) => connector.id !== id)
+      return ok('Removed.')
+    },
+    connect: async (input) => {
+      const id = input.connection ?? `${input.connector}-${input.label}`
+      const exists = connectors.some((connector) =>
+        connector.connections.some((item) => item.id === id),
+      )
+      if (exists)
+        mapConnection(id, (item) => ({
+          ...item,
+          state: 'connected',
+          detail: null,
+          lastError: null,
+        }))
+      else
+        connectors = connectors.map((connector) =>
+          connector.id !== input.connector
+            ? connector
+            : {
+                ...connector,
+                connections: [
+                  ...connector.connections,
+                  connection(connector.id, input.label, {
+                    id,
+                    isDefault: connector.connections.length === 0,
+                  }),
+                ],
+              },
+        )
+      return ok(`Signed in to ${input.connector}/${input.label}.`)
+    },
+    cancel: async () => undefined,
+    updateConnection: async (input) => {
+      if (input.default) {
+        const owner = connectors.find((connector) =>
+          connector.connections.some((item) => item.id === input.id),
+        )
+        connectors = connectors.map((connector) =>
+          connector !== owner
+            ? connector
+            : {
+                ...connector,
+                connections: connector.connections.map((item) => ({
+                  ...item,
+                  isDefault: item.id === input.id,
+                })),
+              },
+        )
+      } else mapConnection(input.id, (item) => ({ ...item, notes: input.notes ?? item.notes }))
+      return ok('Saved.')
+    },
+    signOut: async (id) => {
+      mapConnection(id, () => null)
+      return ok('Signed out.')
+    },
+    test: async (id) => {
+      mapConnection(id, (item) => ({ ...item, state: 'connected', lastError: null }))
+      return ok('Works.')
+    },
+    onChange: (listener) => {
+      listeners.add(listener)
+      return () => listeners.delete(listener)
+    },
+  }
+}

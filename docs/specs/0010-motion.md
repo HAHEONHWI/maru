@@ -45,12 +45,13 @@ Give the desktop assistant panel a small, CSS-first motion system so panels, ove
 - **Menus, dialogs, palette.** Scale + fade on Radix `data-state="open"|"closed"`.
 - **Messages.** Short fade + translateY on enter.
 - **Working for…** Soft shimmer while `data-run="running"`.
+- **Team typing dots.** Each dot dims and returns in turn, staggered by `--duration`, as a left-to-right wave.
 - **Tabs.** Sliding indicator driven by `--tab-index` / `--tab-count` on the rail tab list.
 - **Connection banner.** Slide + fade on appear.
 
 ### Reduced motion
 
-`prefers-reduced-motion: reduce` sets animation and transition durations near zero and stops infinite loops (spinner, pulse, shimmer, breathe). Timer text still updates.
+`prefers-reduced-motion: reduce` sets animation and transition durations near zero and stops infinite loops (spinner, pulse, shimmer, breathe, typing dots). Timer text still updates.
 
 ## Test plan
 

@@ -15,7 +15,7 @@ import {
 import type { Agent } from '../../shared/assistant'
 import { agentAppearanceStore } from './agentAppearance'
 import { AvatarPreview } from './Avatar'
-import { usePortalContainer } from './context'
+import { useAssistant, usePortalContainer } from './context'
 
 type Props = {
   agent: Agent
@@ -24,6 +24,8 @@ type Props = {
 
 export function EditAgentDialog({ agent, onClose }: Props) {
   const container = usePortalContainer()
+  const { serverSettings = null } = useAssistant()
+  const server = agent.backend === 'maru-server' ? serverSettings : null
   const initial = resolveAgentAppearance(
     agent.id,
     agent.name,
@@ -33,10 +35,29 @@ export function EditAgentDialog({ agent, onClose }: Props) {
   const [avatarId, setAvatarId] = useState<AvatarId>(initial.avatarId)
   const [colorSlot, setColorSlot] = useState(initial.colorSlot)
   const [saving, setSaving] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+
+  const saveOnServer = async (
+    api: NonNullable<typeof server>,
+    edit: { name: string; avatarId: AvatarId; colorSlot: number },
+  ) => {
+    setSaving(true)
+    setError(null)
+    const result = await api.updateBot({ id: agent.id, ...edit })
+    if (result.ok) await agentAppearanceStore.set(agent.id, null)
+    else setError(result.error)
+    setSaving(false)
+    return result.ok
+  }
 
   const save = async () => {
-    setSaving(true)
     const trimmed = displayName.trim()
+    if (server) {
+      if (await saveOnServer(server, { name: trimmed || agent.name, avatarId, colorSlot }))
+        onClose()
+      return
+    }
+    setSaving(true)
     const override: AgentAppearanceOverride = {
       avatarId,
       colorSlot,
@@ -52,12 +73,21 @@ export function EditAgentDialog({ agent, onClose }: Props) {
   }
 
   const reset = async () => {
-    setSaving(true)
-    await agentAppearanceStore.set(agent.id, null)
-    setDisplayName(agent.name)
-    setAvatarId(defaultAvatarId(agent.id))
-    setColorSlot(defaultColorSlot(agent.id))
-    setSaving(false)
+    const defaults = {
+      name: agent.name,
+      avatarId: defaultAvatarId(agent.id),
+      colorSlot: defaultColorSlot(agent.id),
+    }
+    if (server) {
+      if (!(await saveOnServer(server, defaults))) return
+    } else {
+      setSaving(true)
+      await agentAppearanceStore.set(agent.id, null)
+      setSaving(false)
+    }
+    setDisplayName(defaults.name)
+    setAvatarId(defaults.avatarId)
+    setColorSlot(defaults.colorSlot)
   }
 
   return (
@@ -120,6 +150,12 @@ export function EditAgentDialog({ agent, onClose }: Props) {
                 })}
               </div>
             </fieldset>
+
+            {error && (
+              <p className="memory-dialog-description" data-tone="danger" role="alert">
+                Couldn’t save on Maru Server: {error}
+              </p>
+            )}
 
             <div className="edit-agent-actions">
               <button

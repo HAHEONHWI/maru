@@ -20,9 +20,11 @@ import { registerPrimary } from "../devices/devices.js";
 import { PairingCodes } from "../devices/pairing.js";
 import { noteSecretsUnlocked, startModelMaintenance } from "../models/refresh.js";
 import { startScheduler } from "../routines/scheduler.js";
+import { createWorkerWatcher } from "../workers/launch.js";
 import type { Services } from "../protocol/dispatch.js";
 import type { FetchLike } from "../providers/index.js";
 import { Hub } from "../protocol/hub.js";
+import { stopAdapters, syncAdapters } from "../workers/adapters.js";
 import { loadConfig } from "./config.js";
 import { HOST_ID_FILENAME, readOrCreateHostId } from "./host-id.js";
 import { DaemonError } from "./errors.js";
@@ -105,6 +107,7 @@ export interface ServeOptions {
   readonly loadProvider?: ProviderSource;
   readonly ready?: (services: Services) => void;
   readonly loadPty?: () => Promise<SpawnPty>;
+  readonly workerWatchMs?: number;
   /**
    * When true, exit the process if shutdown is still running after
    * {@link STOP_DEADLINE_MS}, or if a handle is still keeping the loop alive.
@@ -130,6 +133,7 @@ interface Started {
   readonly mcp: McpClient;
   readonly state: DaemonStatus;
   readonly stopModels: () => void;
+  readonly stopWorkers: () => Promise<void>;
 }
 
 /**
@@ -158,6 +162,8 @@ export async function startDaemon(options: ServeOptions): Promise<RunningDaemon>
     if (closed) return;
     closed = true;
     started.stopModels();
+    await closeQuietly(() => started.stopWorkers());
+    stopAdapters(started.db);
     armExitDeadline(options.exitProcess);
     started.logger.write("info", "stopping");
     await closeQuietly(() => started.sockets.close());
@@ -247,6 +253,7 @@ async function openListeners(options: ServeOptions, paths: DataPaths, host: stri
     try {
       await secrets.unlock(passphrase);
       noteSecretsUnlocked(services);
+      void syncAdapters(services).catch(() => undefined);
       return { ok: true };
     } catch (error) {
       if (error instanceof DaemonError) return { ok: false, code: error.code, message: error.message };
@@ -274,8 +281,11 @@ async function openListeners(options: ServeOptions, paths: DataPaths, host: stri
       pid: state.pid,
     });
     options.ready?.(services);
+    void syncAdapters(services).catch(() => undefined);
     const maintenance = startModelMaintenance(services);
     const stopScheduler = startScheduler(services);
+    const watcher = createWorkerWatcher(services, options.workerWatchMs);
+    watcher.start();
     return {
       paths,
       host,
@@ -291,6 +301,7 @@ async function openListeners(options: ServeOptions, paths: DataPaths, host: stri
         maintenance.stop();
         stopScheduler();
       },
+      stopWorkers: () => watcher.stop(),
     };
   } catch (error) {
     const attached = sockets;

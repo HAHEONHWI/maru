@@ -1,7 +1,7 @@
 import { useSyncExternalStore } from 'react'
 import { clampBrowserZoom } from '../../shared/browser'
 import { normalizeAddress } from '../../shared/browser-address'
-import type { PaneWindowsApi } from '../../shared/pane-windows'
+import type { PaneDockTarget, PaneWindowsApi } from '../../shared/pane-windows'
 import { parseSessionKey, type SessionKey } from '../../shared/runs'
 import { destroyGuest, transferGuests } from '../browser/guestRegistry'
 import {
@@ -14,23 +14,35 @@ import {
   type WorkspaceLayoutPatch,
 } from '../../shared/workspace-layout'
 import {
+  activateTab,
+  addTab,
   closePane,
   createDefaultLayout,
   createPane,
+  createTabGroup,
+  detachTabToSplit,
   evenSplit,
   findNeighborPane,
+  findNode,
   findPane,
   findPaneByRef,
+  findTabGroup,
+  isActivePane,
+  isTabs,
   listPanes,
+  listTabGroups,
+  moveIntoTabGroup,
   nudgeSplit,
   resizeSplit,
   splitPane,
   swapPanes,
   updatePane,
+  wrapInTabGroup,
   type LayoutNode,
   type PaneDirection,
   type PaneKind,
   type PaneNode,
+  type TabsNode,
 } from './splitTree'
 
 /**
@@ -100,15 +112,71 @@ function dropAbandonedPicker(previous: WorkspaceState, next: WorkspaceState): Wo
   }
 }
 
+function withActiveFocus(next: WorkspaceState): WorkspaceState {
+  const tree = activateTab(next.tree, next.focusedPaneId)
+  return tree === next.tree ? next : { ...next, tree }
+}
+
 function setState(next: WorkspaceState): void {
-  state = dropAbandonedPicker(state, next)
+  state = withActiveFocus(dropAbandonedPicker(state, next))
   emit()
   scheduleSave()
 }
 
 function ensureFocus(tree: LayoutNode, preferred: string | null): string {
   if (preferred && findPane(tree, preferred)) return preferred
-  return listPanes(tree)[0]?.id ?? createDefaultLayout().id
+  const panes = listPanes(tree)
+  return (
+    panes.find((pane) => isActivePane(tree, pane.id))?.id ??
+    panes[0]?.id ??
+    createDefaultLayout().id
+  )
+}
+
+function focusAfterRemoval(
+  previous: LayoutNode,
+  next: LayoutNode,
+  paneId: string,
+  focusedPaneId: string,
+): string {
+  if (focusedPaneId !== paneId) return ensureFocus(next, focusedPaneId)
+  const group = findTabGroup(previous, paneId)
+  const survivor = group ? findNode(next, group.id) : null
+  if (survivor && isTabs(survivor)) return survivor.activeId
+  return ensureFocus(next, neighborPreference(previous, paneId))
+}
+
+export function defaultTabGroup(
+  tree: LayoutNode = state.tree,
+  focusedPaneId: string = state.focusedPaneId,
+): TabsNode | null {
+  return findTabGroup(tree, focusedPaneId) ?? listTabGroups(tree)[0] ?? null
+}
+
+function withTab(
+  current: WorkspaceState,
+  pane: PaneNode,
+  target?: { readonly groupId?: string; readonly index?: number },
+): WorkspaceState {
+  const named = target?.groupId ? findNode(current.tree, target.groupId) : null
+  const group =
+    named && isTabs(named) ? named : defaultTabGroup(current.tree, current.focusedPaneId)
+  if (group) {
+    return {
+      ...current,
+      tree: addTab(current.tree, group.id, pane, target?.index),
+      focusedPaneId: pane.id,
+      maximizedPaneId: null,
+    }
+  }
+  const anchor = findPane(current.tree, current.focusedPaneId)?.id ?? listPanes(current.tree)[0]?.id
+  const created = createTabGroup([pane])
+  return {
+    ...current,
+    tree: anchor ? splitPane(current.tree, anchor, 'row', created, 'after') : created,
+    focusedPaneId: pane.id,
+    maximizedPaneId: null,
+  }
 }
 
 function toPatch(current: WorkspaceState): WorkspaceLayoutPatch {
@@ -188,11 +256,16 @@ function withoutPickers(tree: LayoutNode): LayoutNode {
 
 export function hydrateWorkspace(document: WorkspaceLayoutDocument, notice: string | null): void {
   const tree = withoutPickers(document.tree)
-  const focusedPaneId = ensureFocus(tree, document.focusedPaneId)
+  const saved = document.focusedPaneId
+  const focusedPaneId =
+    saved && !findPane(tree, saved)
+      ? focusAfterRemoval(document.tree, tree, saved, saved)
+      : ensureFocus(tree, saved)
+  const activeTree = activateTab(tree, focusedPaneId)
   paneZooms = { ...document.paneZooms }
   poppedOutEntries = [...document.poppedOut]
   state = {
-    tree,
+    tree: activeTree,
     focusedPaneId,
     maximizedPaneId:
       document.maximizedPaneId && findPane(tree, document.maximizedPaneId)
@@ -222,8 +295,8 @@ export async function startWorkspacePersistence(api: WorkspaceLayoutApi): Promis
 /** Wire pop-out window IPC (main window only). */
 export function startPaneWindows(api: PaneWindowsApi): () => void {
   paneWindowsApi = api
-  const stopDock = api.onDockRequest((pane) => {
-    dockPaneIntoWorkspace(pane)
+  const stopDock = api.onDockRequest((pane, target) => {
+    dockPaneIntoWorkspace(pane, target)
   })
   const stopClosed = api.onClosedPane((paneId) => {
     markPaneClosedFromPopout(paneId)
@@ -290,12 +363,6 @@ export function nudgeWorkspaceSplit(splitId: string, index: number, delta: numbe
   setState({ ...state, tree })
 }
 
-/**
- * Open a terminal or run in a pane.
- * Focuses an existing pane that already shows it. `intoPaneId` names the New
- * pane picker that asked for it, which the session replaces. Otherwise fills a
- * focused picker or splits the focused pane to the right.
- */
 export function openSessionInPane(key: SessionKey, opts?: { intoPaneId?: string }): void {
   const parsed = parseSessionKey(key)
   if (!parsed) return
@@ -318,23 +385,13 @@ export function openSessionInPane(key: SessionKey, opts?: { intoPaneId?: string 
   }
 
   const focused = findPane(state.tree, state.focusedPaneId)
-  const focusId = focused?.id ?? listPanes(state.tree)[0]?.id
-  if (!focusId) return
-
   if (focused && (focused.kind === 'new' || (focused.kind === kind && focused.ref === null))) {
-    const tree = updatePane(state.tree, focusId, { kind, ref: key })
-    setState({ ...state, tree, focusedPaneId: focusId, maximizedPaneId: null })
+    const tree = updatePane(state.tree, focused.id, { kind, ref: key })
+    setState({ ...state, tree, focusedPaneId: focused.id, maximizedPaneId: null })
     return
   }
 
-  const incoming = createPane(kind, key)
-  const tree = splitPane(state.tree, focusId, 'row', incoming, 'after')
-  setState({
-    ...state,
-    tree,
-    focusedPaneId: incoming.id,
-    maximizedPaneId: null,
-  })
+  setState(withTab(state, createPane(kind, key)))
 }
 
 function resolveOpenUrl(raw: string): string | null {
@@ -343,12 +400,6 @@ function resolveOpenUrl(raw: string): string | null {
   return result.url
 }
 
-/**
- * Open a URL in a browser pane (spec 0013).
- * Focuses a pane that already shows it; fills a focused empty browser/`new` pane;
- * otherwise uses the focused browser pane, or splits to the right.
- * `fromPaneId` (guest window.open) always splits that pane to the right.
- */
 export function openUrlInPane(raw: string, opts?: { fromPaneId?: string }): void {
   const url = resolveOpenUrl(raw)
   if (!url) return
@@ -364,60 +415,24 @@ export function openUrlInPane(raw: string, opts?: { fromPaneId?: string }): void
   }
 
   if (opts?.fromPaneId && findPane(state.tree, opts.fromPaneId)) {
-    const incoming = createPane('browser', url)
-    const tree = splitPane(state.tree, opts.fromPaneId, 'row', incoming, 'after')
-    setState({
-      ...state,
-      tree,
-      focusedPaneId: incoming.id,
-      maximizedPaneId: null,
-    })
+    const group = findTabGroup(state.tree, opts.fromPaneId)
+    const index = group ? group.tabs.findIndex((tab) => tab.id === opts.fromPaneId) + 1 : undefined
+    setState(withTab(state, createPane('browser', url), { groupId: group?.id, index }))
     return
   }
 
   const focused = findPane(state.tree, state.focusedPaneId)
-  const focusId = focused?.id ?? listPanes(state.tree)[0]?.id
-  if (!focusId) return
-
   if (
     focused &&
     (focused.kind === 'new' ||
       (focused.kind === 'browser' && (focused.ref === null || focused.ref === '')))
   ) {
-    const tree = updatePane(state.tree, focusId, { kind: 'browser', ref: url })
-    setState({ ...state, tree, focusedPaneId: focusId, maximizedPaneId: null })
+    const tree = updatePane(state.tree, focused.id, { kind: 'browser', ref: url })
+    setState({ ...state, tree, focusedPaneId: focused.id, maximizedPaneId: null })
     return
   }
 
-  if (focused?.kind === 'browser') {
-    const tree = updatePane(state.tree, focusId, { ref: url })
-    setState({ ...state, tree, focusedPaneId: focusId, maximizedPaneId: null })
-    return
-  }
-
-  const browser =
-    listPanes(state.tree).find(
-      (pane) => pane.kind === 'browser' && pane.id === state.focusedPaneId,
-    ) ?? listPanes(state.tree).find((pane) => pane.kind === 'browser')
-  if (browser) {
-    const tree = updatePane(state.tree, browser.id, { ref: url })
-    setState({
-      ...state,
-      tree,
-      focusedPaneId: browser.id,
-      maximizedPaneId: null,
-    })
-    return
-  }
-
-  const incoming = createPane('browser', url)
-  const tree = splitPane(state.tree, focusId, 'row', incoming, 'after')
-  setState({
-    ...state,
-    tree,
-    focusedPaneId: incoming.id,
-    maximizedPaneId: null,
-  })
+  setState(withTab(state, createPane('browser', url)))
 }
 
 /** Return to the default one-chat layout; closes pop-outs, destroys guests, clears zoom. */
@@ -495,10 +510,8 @@ export function closeWorkspacePane(paneId: string): void {
     }
     paneZooms = restZooms
   }
-  const fallback =
-    state.focusedPaneId === paneId ? neighborPreference(state.tree, paneId) : state.focusedPaneId
   const tree = closePane(state.tree, paneId)
-  const focusedPaneId = ensureFocus(tree, fallback)
+  const focusedPaneId = focusAfterRemoval(state.tree, tree, paneId, state.focusedPaneId)
   setState({
     tree,
     focusedPaneId,
@@ -575,6 +588,99 @@ export function splitFocusedPane(direction: 'row' | 'column'): string | null {
     maximizedPaneId: null,
   })
   return incoming.id
+}
+
+export function openNewTab(): string | null {
+  const openPicker = listPanes(state.tree).find((pane) => pane.kind === 'new')
+  if (openPicker) {
+    focusPane(openPicker.id)
+    return openPicker.id
+  }
+  const picker = createPane('new', null)
+  setState(withTab(state, picker))
+  return picker.id
+}
+
+function tabGroupForKeys(): TabsNode | null {
+  return defaultTabGroup(state.tree, state.focusedPaneId)
+}
+
+export function selectTab(position: number): string | null {
+  const group = tabGroupForKeys()
+  if (!group || position < 1) return null
+  const tab = position >= 9 ? group.tabs.at(-1) : group.tabs[position - 1]
+  if (!tab) return null
+  focusPane(tab.id)
+  return tab.id
+}
+
+export function cycleTab(delta: 1 | -1): string | null {
+  const group = tabGroupForKeys()
+  if (!group) return null
+  const current = group.tabs.findIndex((tab) => tab.id === group.activeId)
+  const next = group.tabs[(current + delta + group.tabs.length) % group.tabs.length]
+  if (!next) return null
+  focusPane(next.id)
+  return next.id
+}
+
+export function moveTab(paneId: string, toIndex: number, groupId?: string): void {
+  const targetId = groupId ?? findTabGroup(state.tree, paneId)?.id
+  if (!targetId) return
+  const tree = moveIntoTabGroup(state.tree, paneId, targetId, toIndex)
+  if (tree === state.tree) return
+  setState({ ...state, tree, focusedPaneId: paneId, maximizedPaneId: null })
+}
+
+export type TabDetachTarget =
+  | {
+      readonly kind: 'pane'
+      readonly direction?: 'row' | 'column'
+      readonly side?: 'before' | 'after'
+    }
+  | { readonly kind: 'window'; readonly title?: string }
+
+export function detachTab(paneId: string, target: TabDetachTarget = { kind: 'pane' }): void {
+  const pane = findPane(state.tree, paneId)
+  if (!pane || !findTabGroup(state.tree, paneId)) return
+  if (target.kind === 'window') {
+    requestPopOut(paneId, target.title ?? pane.ref ?? pane.kind)
+    return
+  }
+  const tree = detachTabToSplit(state.tree, paneId, target.direction, target.side)
+  if (tree === state.tree) return
+  setState({ ...state, tree, focusedPaneId: paneId, maximizedPaneId: null })
+}
+
+export function mergePaneIntoTabs(paneId: string, groupId?: string): void {
+  const popped = poppedOutEntries.find((entry) => entry.pane.id === paneId)
+  if (popped) {
+    void paneWindowsBridge()?.dock(popped.id, 'tabs')
+    return
+  }
+  if (!findPane(state.tree, paneId)) return
+  const own = findTabGroup(state.tree, paneId)
+  const named = groupId ? findNode(state.tree, groupId) : null
+  const target =
+    named && isTabs(named)
+      ? named
+      : (listTabGroups(state.tree).find((group) => group.id !== own?.id) ?? null)
+  if (!target) {
+    if (own) return
+    setState({ ...state, tree: wrapInTabGroup(state.tree, paneId), focusedPaneId: paneId })
+    return
+  }
+  moveTab(paneId, target.tabs.length, target.id)
+}
+
+export function closeTabOrPane(paneId: string): void {
+  const pane = findPane(state.tree, paneId)
+  if (!pane) return
+  if (pane.kind === 'terminal' && pane.ref) {
+    requestClosePane(pane.id)
+    return
+  }
+  closeWorkspacePane(pane.id)
 }
 
 /** Move focus to the spatial neighbor, if any. */
@@ -670,10 +776,8 @@ export function requestPopOut(paneId: string, title = 'Pane'): void {
     displayId: null,
   }
 
-  const fallback =
-    state.focusedPaneId === paneId ? neighborPreference(state.tree, paneId) : state.focusedPaneId
   const tree = closePane(state.tree, paneId)
-  const focusedPaneId = ensureFocus(tree, fallback)
+  const focusedPaneId = focusAfterRemoval(state.tree, tree, paneId, state.focusedPaneId)
   poppedOutEntries = [...poppedOutEntries.filter((item) => item.pane.id !== paneId), entry]
   setState({
     tree,
@@ -694,9 +798,15 @@ export function requestPopOut(paneId: string, title = 'Pane'): void {
   })
 }
 
-/** Insert a docked pane to the right of the focused pane (spec 0013). */
-export function dockPaneIntoWorkspace(pane: PaneNode): void {
+export function dockPaneIntoWorkspace(pane: PaneNode, target: PaneDockTarget = 'split'): void {
   poppedOutEntries = poppedOutEntries.filter((item) => item.pane.id !== pane.id)
+  if (target === 'tabs' && !findPane(state.tree, pane.id)) {
+    setState({
+      ...withTab(state, pane),
+      poppedOutPaneIds: poppedOutEntries.map((item) => item.pane.id),
+    })
+    return
+  }
   if (findPane(state.tree, pane.id)) {
     setState({
       ...state,
@@ -748,8 +858,8 @@ function paneWindowsBridge(): PaneWindowsApi | null {
 }
 
 /** Ask main to dock the focused (or given) popped-out pane — used from a pop-out window. */
-export function requestDockBack(windowId: string): void {
-  void paneWindowsBridge()?.dock(windowId)
+export function requestDockBack(windowId: string, target: PaneDockTarget = 'split'): void {
+  void paneWindowsBridge()?.dock(windowId, target)
 }
 
 /** Dock every popped-out window back into the main tree (palette / main window). */
@@ -791,4 +901,4 @@ export function consumeCloseRequest(paneId: string): boolean {
   return true
 }
 
-export type { WorkspaceLayoutLoadNotice }
+export type { PaneDockTarget, WorkspaceLayoutLoadNotice }

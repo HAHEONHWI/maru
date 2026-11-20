@@ -11,6 +11,7 @@ import {
   MEDIA_QUERY_EXPIRES,
   MEDIA_QUERY_SIGNATURE,
   MEDIA_SIGNATURE_HEADER,
+  decodeMediaName,
   type ErrorCode,
 } from "@chaeyn/maru-protocol";
 import { MethodError } from "../protocol/errors.js";
@@ -38,7 +39,7 @@ export async function putMedia(req: IncomingMessage, res: ServerResponse, ctx: M
   let name: string;
   let type: string;
   try {
-    name = mediaLabel(header(req, MEDIA_NAME_HEADER) ?? "", "name");
+    name = mediaLabel(decodeMediaName(header(req, MEDIA_NAME_HEADER) ?? ""), "name");
     type = mediaTypeOf(header(req, "content-type"));
   } catch (error) {
     if (error instanceof MethodError) {

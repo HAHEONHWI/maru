@@ -171,6 +171,7 @@ const spawnScript: SpawnPty = (file, args, options) => {
     for (const listener of exitListeners) listener({ exitCode: code ?? 0 });
   });
   return {
+    pid: child.pid ?? 0,
     onData(listener) {
       dataListeners.push(listener);
       return {
@@ -343,6 +344,7 @@ describe.skipIf(!available("script", ["--version"]) || !available("tmux", ["-V"]
     const fake: SpawnPty = (_file, _args, options) => {
       sizes.push(`${String(options.cols)}x${String(options.rows)}`);
       return {
+        pid: 0,
         onData: (listener) => {
           listener("open");
           return { dispose: () => undefined };

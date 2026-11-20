@@ -1,0 +1,178 @@
+import { isSilentAssistantText, mainSessionKey, type Message } from './assistant'
+import type { GroupThreadEntry } from './groupRouting'
+import { groupSessionKey, type BotGroup } from './groups'
+
+export const SERVER_TEAM = 'maru-server'
+
+export type ServerTeam = BotGroup & { backend: typeof SERVER_TEAM }
+
+export type TeamRosterMember = { id: string; name: string }
+
+export type SaveTeamInput = {
+  id: string
+  name: string
+  coordinatorId: string
+  memberIds: string[]
+}
+
+export type TeamResult = { ok: true } | { ok: false; error: string }
+
+export function isServerTeam(group: BotGroup | null | undefined): group is ServerTeam {
+  return group?.backend === SERVER_TEAM
+}
+
+export function teamSessionKey(leader: string, conversation: string): string {
+  return groupSessionKey(leader, conversation)
+}
+
+type Candidate = { botId: string; label: string; order: number }
+
+function wordChar(char: string): boolean {
+  return /[\p{L}\p{N}]/u.test(char)
+}
+
+function quotedLine(line: string): boolean {
+  return line.trimStart().startsWith('>')
+}
+
+function candidatesOf(members: readonly TeamRosterMember[]): Candidate[] {
+  const candidates: Candidate[] = []
+  members.forEach((member, order) => {
+    ;[member.id, member.name].forEach((label, place) => {
+      if (label.length === 0) return
+      candidates.push({ botId: member.id, label: label.toLowerCase(), order: order * 2 + place })
+    })
+  })
+  return candidates.sort((a, b) => b.label.length - a.label.length || a.order - b.order)
+}
+
+function matchAt(source: string, index: number, candidates: readonly Candidate[]) {
+  const rest = source.slice(index).toLowerCase()
+  for (const candidate of candidates) {
+    if (!rest.startsWith(candidate.label)) continue
+    const after = rest[candidate.label.length]
+    if (after !== undefined && wordChar(after)) continue
+    return { botId: candidate.botId, end: index + candidate.label.length }
+  }
+  return null
+}
+
+export function namedMembers(text: string, members: readonly TeamRosterMember[]): string[] {
+  const candidates = candidatesOf(members)
+  const found: string[] = []
+  const add = (id: string) => {
+    if (!found.includes(id)) found.push(id)
+  }
+  const lines = text.split('\n')
+  if (!quotedLine(lines[0] ?? '')) {
+    const started = matchAt(text, 0, candidates)
+    const next = started === null ? undefined : text[started.end]
+    if (started !== null && (next === ',' || next === ':')) add(started.botId)
+  }
+  for (const line of lines) {
+    if (quotedLine(line)) continue
+    let index = 0
+    while (index < line.length) {
+      const previous = index === 0 ? undefined : line[index - 1]
+      if (line[index] !== '@' || (previous !== undefined && wordChar(previous))) {
+        index += 1
+        continue
+      }
+      const matched = matchAt(line, index + 1, candidates)
+      if (matched === null) {
+        index += 1
+        continue
+      }
+      add(matched.botId)
+      index = matched.end
+    }
+  }
+  return found
+}
+
+const SAME_POST_MS = 5000
+
+function visibleReply(message: Message): boolean {
+  if (message.role !== 'assistant') return false
+  if (message.failure) return true
+  return !isSilentAssistantText(message.text) || message.attachments.length > 0
+}
+
+export function mergeTeamThread(input: {
+  team: Pick<BotGroup, 'sessionKey' | 'coordinatorId' | 'memberIds'>
+  members: readonly TeamRosterMember[]
+  teamMessages: readonly Message[]
+  memberMessages: Readonly<Record<string, readonly Message[]>>
+}): GroupThreadEntry[] {
+  const { team } = input
+  const roster = input.members.filter((member) => team.memberIds.includes(member.id))
+  const rows: (GroupThreadEntry & { rank: number; seq: number })[] = []
+  let seq = 0
+  for (const message of input.teamMessages) {
+    rows.push({
+      message,
+      speakerAgentId: message.role === 'assistant' ? team.coordinatorId : null,
+      source: 'group',
+      sessionKey: team.sessionKey,
+      rank: 0,
+      seq: seq++,
+    })
+  }
+  const posts: { text: string; timestamp: number; postId: string }[] = []
+  for (const agentId of team.memberIds) {
+    const sessionKey = mainSessionKey(agentId)
+    let postId: string | null = null
+    for (const message of input.memberMessages[agentId] ?? []) {
+      if (message.role === 'user') {
+        postId = namedMembers(message.text, roster).includes(agentId) ? message.id : null
+        if (!postId) continue
+        const text = message.text
+        const same = posts.find(
+          (post) =>
+            post.text === text && Math.abs(post.timestamp - message.timestamp) <= SAME_POST_MS,
+        )
+        if (same) {
+          postId = same.postId
+          continue
+        }
+        posts.push({ text, timestamp: message.timestamp, postId })
+        rows.push({
+          message,
+          speakerAgentId: null,
+          source: 'direct',
+          sessionKey,
+          postId,
+          rank: 1,
+          seq: seq++,
+        })
+        continue
+      }
+      if (!postId || !visibleReply(message)) continue
+      rows.push({
+        message,
+        speakerAgentId: agentId,
+        source: 'direct',
+        sessionKey,
+        postId,
+        rank: 2,
+        seq: seq++,
+      })
+    }
+  }
+  return rows
+    .sort((a, b) => a.message.timestamp - b.message.timestamp || a.rank - b.rank || a.seq - b.seq)
+    .map(({ rank: _rank, seq: _seq, ...entry }) => entry)
+}
+
+export function parseSaveTeamInput(raw: unknown): SaveTeamInput | null {
+  if (typeof raw !== 'object' || raw === null) return null
+  const value = raw as Record<string, unknown>
+  const { id, name, coordinatorId, memberIds } = value
+  if (typeof id !== 'string' || id === '') return null
+  if (typeof name !== 'string' || name.trim() === '') return null
+  if (typeof coordinatorId !== 'string' || coordinatorId === '') return null
+  if (!Array.isArray(memberIds) || !memberIds.every((member) => typeof member === 'string')) {
+    return null
+  }
+  return { id, name: name.trim(), coordinatorId, memberIds }
+}

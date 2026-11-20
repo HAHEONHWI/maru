@@ -444,6 +444,40 @@ describe('applyPush', () => {
     expect(kinds(applyPush(state, { type: 'index', index: read }))).toContain('new-divider')
   })
 
+  it('opens a Maru Server chat from a notice at the reply after its read-through seq', () => {
+    const key = 'agent:chief:main'
+    const seqd = (row: Message, seq: number): Message => ({ ...row, seq })
+    const server: AssistantIndex = {
+      ...index,
+      sessions: index.sessions.map((row) =>
+        row.key === key
+          ? { ...row, unread: true, unreadCount: 2, readThrough: null, readSeq: 2 }
+          : row,
+      ),
+    }
+    const state = reduce(
+      { type: 'index', index: server },
+      transcript(key, [
+        seqd(message('u1', 'user', 'draft the memo', 100), 1),
+        seqd(message('a1', 'assistant', 'On it', 200), 2),
+        seqd(message('t1', 'tool', 'ls', 300), 3),
+        seqd(message('a2', 'assistant', 'Done', 400), 4),
+        seqd(message('a3', 'assistant', 'One more thing', 500), 5),
+      ]),
+    )
+    const opened = applyPush(state, { type: 'open-session', sessionKey: key })
+    expect(opened.view?.session).toMatchObject({ key, unread: { kind: 'at', messageId: 'a2' } })
+    expect(kinds(opened)).toEqual([
+      'day-stamp',
+      'bubble',
+      'bubble',
+      'work',
+      'new-divider',
+      'bubble',
+      'bubble',
+    ])
+  })
+
   it('shows a sent message immediately and once after the Gateway echoes it', () => {
     const key = 'agent:chief:main'
     const pending = reduce({ type: 'index', index }, transcript(key, []), {

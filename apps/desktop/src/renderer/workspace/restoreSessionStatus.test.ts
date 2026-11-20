@@ -94,6 +94,22 @@ describe('restoreSessionStatus', () => {
     expect(restoreSessionStatus(listing(), sessionKey(ref), ref)).toEqual({ kind: 'ended' })
   })
 
+  it('waits, not ended, for a terminal missing from a listing whose terminals were unread', () => {
+    const ref = { kind: 'term' as const, location: LOCAL_LOCATION, id: 'live' as RunId }
+    const unread = listing({
+      locations: [
+        {
+          id: LOCAL_LOCATION,
+          kind: 'local',
+          label: 'This Mac',
+          problem: null,
+          terminalsUnread: true,
+        },
+      ],
+    })
+    expect(restoreSessionStatus(unread, sessionKey(ref), ref)).toEqual({ kind: 'waiting' })
+  })
+
   it('marks a missing run unavailable when the location is fine', () => {
     const ref = { kind: 'run' as const, location: LOCAL_LOCATION, id: 'gone' as RunId }
     expect(restoreSessionStatus(listing(), sessionKey(ref), ref)).toEqual({

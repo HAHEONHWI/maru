@@ -1,5 +1,5 @@
 /** Each part of the app that counts something for the Dock badge. */
-export type DockBadgeSource = 'approvals' | 'unread'
+export type DockBadgeSource = 'approvals' | 'unread' | 'server-unread'
 
 export type DockBadge = {
   set(source: DockBadgeSource, count: number): void

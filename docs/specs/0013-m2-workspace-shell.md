@@ -3,7 +3,7 @@
 - Status: draft
 - Milestone: M2 (Desktop workspace)
 - Issue: #112
-- Related: [PRODUCT.md](../PRODUCT.md) §6 and §9, [DESIGN.md](../../DESIGN.md), ADR [0010](../adr/0010-tiled-pane-layout.md), specs [0005](0005-background-runs.md)·[0021](0021-orchestrated-jobs.md) (Workers rail replaces Activity/Runs split), issues #114–#124
+- Related: [PRODUCT.md](../PRODUCT.md) §6 and §9, [DESIGN.md](../../DESIGN.md), ADR [0010](../adr/0010-tiled-pane-layout.md), ADR [0014](../adr/0014-workspace-tab-groups.md), specs [0005](0005-background-runs.md)·[0021](0021-orchestrated-jobs.md) (Workers rail replaces Activity/Runs split), issues #114–#124
 
 ## Decisions
 
@@ -17,6 +17,7 @@ Answered by the owner on 2026-11-16:
 | d | Browser | An in-app browser pane for the human. Logins persist in an app session partition. Links from chat and terminals open in a browser pane by default, with "Open in Aside" (the system default browser) as an option. Agent control of the pane comes later. |
 | e | M2 exit | 5 days using only Maru for terminals and agent runs, with no separate terminal app. Target: end of December 2026. |
 | f | Rail tabs | Activity, Runs, Memory, as in the mock. Subagents becomes a section of Activity. Library moves to the chat pane's header menu. |
+| g | Tabs (2026-11-20) | New terminals, runs, links, and ⌘T open as browser-style tabs in one default tab group beside the chat, not as new panes or windows. A tab can move to its own pane or window and back. ⌘1–⌘9 switch tabs; bots move to ⌘⌥1–⌘⌥8. See Tab groups. |
 
 ## Goal
 
@@ -52,26 +53,44 @@ All names and content in the shots are synthetic.
 | Chat, terminal, run, and browser panes | Editor and notes panes (M3) |
 | Pop a pane out to its own window and dock it back | Splits inside a popped-out window |
 | Restore the last layout, including popped-out windows | Named layouts (#118) |
-| Keyboard split, focus, move, maximize, close, pop out | Tabs inside a pane |
+| Keyboard split, focus, move, maximize, close, pop out | Tab groups nested in tab groups, tabs in a popped-out window |
 | ⌘K palette with workspace actions | Agent control of the browser pane |
+| Tab groups: open, switch, close, reorder, move to a pane or window and back | |
 | ⌘F find in terminal and run panes | Find in page, devtools, extensions, per-site permission prompts |
 | Browser pane with persisted logins, address suggestions, history, downloads, zoom | Sync with the system browser's cookies or bookmarks |
 
 ## Layout model
 
 - The main window has four regions: title bar, sidebar, workspace, and right rail. Sidebar and rail behave as in M1 (resize, collapse, rail floating below 1100 px). Below 1100 px the open rail floats under the title bar, and the workspace keeps a right margin of the rail's width so the chat, its title, and the Workers dock stay beside the rail. When the window cannot fit the sidebar, that rail, and a 240 px chat, the sidebar uses the avatar rail until the rail closes or the window grows. Expanding the sidebar in that state closes the rail.
-- The workspace holds a split tree. An inner node splits its area into a row or a column of two or more children with fractional sizes. A leaf is one pane. ADR 0010 fixes the data shape.
-- Every pane shows one thing. There are no tab strips. To swap what a pane shows, open something into it from the sidebar, rail, palette, or address field.
+- The workspace holds a split tree. An inner node splits its area into a row or a column of two or more children with fractional sizes. A leaf is one pane or a tab group. ADR 0010 fixes the data shape; ADR 0014 adds the tab group.
+- Every pane shows one thing. A tab group shows one of its tabs at a time under a tab strip (see Tab groups).
 - The default layout is one chat pane, so a fresh install looks like M1.
 - A pane is at least 240 px wide and 120 px tall. When the window is too small for the tree, the focused pane fills the workspace and the others stay in the tree; focus keys and the palette still reach them.
 - Closing a pane removes only that leaf. A split collapses only when it is left with one child, and the remaining panes keep their ids, contents, and order. Splitting, closing, or moving a pane never remounts the other panes: each pane body renders into its own host element that the tree slot adopts, so a chat keeps its open Workers pane, Worker dock, and unsent text, and a terminal keeps its screen (#325).
-- Opening a chat from the sidebar fills the focused chat pane in the main window, or the most recently focused one. Opening a run or terminal focuses the pane that already shows it, in whichever window, or else splits the focused pane to the right. Opening a link fills the most recently focused browser pane, or else splits the focused pane to the right.
+- Opening a chat from the sidebar fills the focused chat pane in the main window, or the most recently focused one. Opening a run, terminal, or link focuses the pane or tab that already shows it, in whichever window. Otherwise it fills a focused New pane picker or empty browser pane, or else opens as a new tab in the default tab group. A page's new-window request opens as the next tab after its opener.
+
+## Tab groups
+
+- A tab group is a leaf of the split tree that holds an ordered list of panes and the id of the active one. Only the active tab shows; the others stay mounted and suspended like a concealed maximized sibling, so a terminal keeps its screen and a page keeps its guest.
+- The default tab group is the group that holds the focused pane, or else the first group in the tree. When there is none, the first tab creates one by splitting the focused pane to the right, so a fresh chat gets the chat on the left and the tabs on the right.
+- ⌘T opens a New pane picker as a tab in the default group (an open picker is focused instead). New terminal, Open run, Open URL in pane, chat and terminal links, and the rail open tabs the same way. Split right and Split down still make separate panes.
+- Focusing a tab makes it active. Closing the active tab activates the tab to its right, else the one to its left, and focus follows. Closing the last tab removes the group, and the split collapses as for a pane. A terminal tab keeps the close confirmation.
+- Move to new pane puts the tab into its own pane to the right of its group. Move to window pops it out as any pane. Move to tabs puts a plain pane, or a popped-out window, back into the default group (a plain pane with no group becomes a one-tab group). Tabs reorder in their strip. Each of these is a store action (`moveTab`, `detachTab`, `mergePaneIntoTabs`) for the drag gestures to reuse.
+- The strip is a `tablist` labelled "Tabs"; each tab is a `tab` with `aria-selected` and `data-tab-id`, and its pane slot is the `tabpanel`. Click, ⌘1–⌘9, ⌘⇧[ / ⌘⇧], arrow keys inside the strip, or the palette switch tabs. Right-click a tab for Move to new pane, Move to window, and Close tab; the pane header's Move pane menu has the same moves.
+- A tab group has one header row: the strip. The active tab's pane actions (Find, Library, Move pane, Pop out, Maximize) and its status sit at the strip's right side, and the pane itself shows no title row. The tab's close button replaces the pane's Close. A browser tab keeps its toolbar (Back, Forward, Reload, address) under the strip.
+- Drag gestures reuse the same store actions. A pointer drag starts after 4 px and shows a ghost of the tab under the pointer; every page stops taking pointer input until it ends, as for a separator drag. Esc, a lost pointer, or a lost window focus cancels it with no change.
+  - Over a tab strip, an insertion marker shows where the tab lands. Dropping there reorders it in its own strip (`moveTab(id, index)`) or moves it to that group (`moveTab(id, index, groupId)`).
+  - Over the outer quarter of its own group's pane area (when the group has two or more tabs), an edge indicator covers the half the tab will take. Dropping there splits it out on that side (`detachTab(id, { kind: 'pane', direction, side })`).
+  - Released outside the main window, the tab pops out into its own window (`detachTab(id, { kind: 'window', title })`).
+  - Dragging a plain pane's header title onto a strip merges the pane into that group at the marker (`mergePaneIntoTabs(paneId, groupId)`, then `moveTab` to the marker).
+  - A popped-out window's header icon is a drag handle. Dropping it on a strip in the main window docks the window into that group (the group's tab is focused, then `requestDockBack(windowId, 'tabs')`).
+  - Anywhere else the drop does nothing. Every drag has a keyboard or menu equivalent: Alt+Shift+←/→, the tab context menu, the Move pane menu, and the palette.
 
 ## Pop-out windows
 
 - Any pane can pop out. It leaves the tree and opens in its own window at the pane's current size, next to the main window. Its slot in the tree closes as if the pane were closed.
 - A popped-out window holds exactly one pane. It has no sidebar, rail, or splits. Its title bar is the pane header with the traffic lights before it; the header is the drag region.
-- Dock back puts the pane into the main window, splitting the focused pane to the right. Closing the window with its close button or ⌘W also docks it back, so nothing is lost by closing a window. "Close pane" in the header menu closes the pane itself, with the same confirm as in the tree.
+- Dock back puts the pane into the main window, splitting the focused pane to the right. Move to tabs (header Move pane menu) docks it as a tab in the default tab group instead. Closing the window with its close button or ⌘W also docks it back, so nothing is lost by closing a window. "Close pane" in the header menu closes the pane itself, with the same confirm as in the tree.
 - The content moves, not a copy, and reattaches in the new window. A terminal or run reattaches to its tmux window (the same path as restore); a run always arrives watching. A chat reloads its session. A browser page reloads its current URL and zoom in the same session partition, so logins hold; its back and forward history does not move.
 - Closing the main window saves the layout and closes its popped-out windows with it. On macOS the app keeps running as in M1, and reopening the main window restores them. Quitting Maru saves and closes all windows.
 - Popped-out windows are part of the app's window list and Window menu, titled by the pane title.
@@ -84,11 +103,11 @@ All names and content in the shots are synthetic.
 | Terminal | The user's own shell (spec 0005 terminal pane) | Opens in control, right away, at the last used location and folder (default: this machine, `~`); no dialog. The header overflow menu has Change location or folder… and Screen reader mode. The quick key bar shows only on a touch (coarse) pointer. Close asks to confirm and ends the shell; a shell that already exited shows "Shell ended" with Restart shell, and Close then closes at once without the confirm (an already-gone shell never blocks closing, #304). |
 | Run | A background run's live terminal | Opens watching. The floating pill switches to control and back. Closing the pane only detaches; the run keeps going. |
 | Browser | One web page | See Browser pane. |
-| New pane | A short picker | ⌘T opens it as the new pane itself: next to a lone chat it takes the right half, and with two panes the row becomes thirds (the new pane gets 1/n and the others keep their ratio). Options: Chat, New terminal, Open run, Open URL. A choice replaces the picker in place, so it never leaves an empty pane. Esc, a click outside, or focusing another pane removes it. Another ⌘T while one is open focuses it. A saved layout never restores a picker. Choosing anything never opens or closes the sidebar or the right rail (#246). |
+| New pane | A short picker | ⌘T opens it as a new tab in the default tab group (next to a lone chat, the new group takes the right half). Split right and Split down open it as a separate pane: with two panes the row becomes thirds (the new pane gets 1/n and the others keep their ratio). Options: Chat, New terminal, Open run, Open URL. A choice replaces the picker in place, so it never leaves an empty pane. Esc, a click outside, or focusing another pane removes it. Another ⌘T while one is open focuses it. A saved layout never restores a picker. Choosing anything never opens or closes the sidebar or the right rail (#246). |
 
 ## Pane chrome
 
-- One-line header, `--size-control` tall, on `--bg`, separated by a hairline. Left: kind icon and title in muted text, then a secondary label: the location badge for terminals and runs ("train-eval · tmux" with `test-box`), or a non-`main` session label for chat. In the default single-pane layout (`data-pane-count='1'`), the chat pane hides its redundant title and bottom border (since the title bar already names the active bot) and floats its header actions in the top-right corner on hover or focus-within. The chat column keeps a top band the height of those actions so they do not cover the thread, including an image's open button. A browser pane's header is described under Browser pane.
+- One-line header, `--size-control` tall, on `--bg`, separated by a hairline. Left: kind icon and title in muted text, then a secondary label: the location badge for terminals and runs ("train-eval · tmux" with `test-box`), or a non-`main` session label for chat. While a terminal's foreground process is ssh or mosh, the badge reads "<location> → <host>" (host from a remote OSC 7, then a `user@host` title, then the ssh destination argument) and the folder shows the remote OSC 7 path or nothing. The main process reads the pty's foreground process group (Linux `/proc`, `ps` elsewhere and on ssh locations, `tmux display` for tmux panes) at most twice a second while the terminal prints. This is display only: run records, the listing, and completion notices keep the real location. In the default single-pane layout (`data-pane-count='1'`), the chat pane hides its redundant title and bottom border (since the title bar already names the active bot) and floats its header actions in the top-right corner on hover or focus-within. The chat column keeps a top band the height of those actions so they do not cover the thread, including an image's open button. A browser pane's header is described under Browser pane.
 - Right: icon buttons that appear on pane hover or when focus is inside the pane, and stay hidden otherwise. Terminal and run: status text ("Live") in the secondary label, Reconnect when disconnected, Stop for a running run, Find, an overflow menu, Pop out, Maximize, Close. Every pane has exactly one header row; nothing inside the body repeats these controls. Chat: Library (files in this chat), Pop out, Maximize, Close. In a popped-out window, Pop out becomes Dock back and Maximize is hidden. Each icon has a tooltip and an accessible name.
 - The focused pane's header text is full contrast and its outline is `--border-strong`. Others use muted text and `--border`. When two or more panes are visible, the focused pane that contains focus also gets a subtle `--hairline` `--border-focus` ring. A single pane (the default layout or a popped-out window) has no pane focus ring. The keyboard focus ring on controls stays the accent ring (`:focus-visible`).
 - Between panes, a separator reuses the panel resize handle: drag, arrow keys move by 2% of the parent, double-click splits evenly. Horizontal and vertical orientations.
@@ -144,7 +163,9 @@ Shortcuts use ⌘ on macOS. On Linux and Windows most letter chords use Ctrl+Shi
 | Action | macOS | Linux / Windows |
 | --- | --- | --- |
 | Command palette | ⌘K | Ctrl+K |
-| Open bot 1–8 (sidebar order) | ⌘1–⌘8 | Ctrl+1–Ctrl+8 |
+| Open bot 1–8 (sidebar order) | ⌘⌥1–⌘⌥8 | Ctrl+Alt+1–Ctrl+Alt+8 |
+| Select tab 1–8, last tab | ⌘1–⌘8, ⌘9 | Ctrl+1–Ctrl+8, Ctrl+9 |
+| Next / previous tab | ⌘⇧] / ⌘⇧[, ⌃Tab / ⌃⇧Tab | Ctrl+Tab / Ctrl+Shift+Tab, Ctrl+PageDown / Ctrl+PageUp |
 | Find in terminal or run pane | ⌘F | Ctrl+Shift+F |
 | New tab (New pane picker) | ⌘T | Ctrl+T |
 | Split right / split down | ⌘D / ⌘⇧D | Ctrl+Shift+D / Ctrl+Alt+Shift+D |
@@ -152,12 +173,13 @@ Shortcuts use ⌘ on macOS. On Linux and Windows most letter chords use Ctrl+Shi
 | Move focused pane | ⌘⌥⇧ + arrow (swaps with the neighbor) | Ctrl+Alt+Shift + arrow |
 | Maximize or restore focused pane | ⌘⇧↩ | Ctrl+Shift+Enter |
 | Pop out / dock back focused pane | ⌘⇧O | Ctrl+Shift+O |
-| Close focused pane (docks back in a popped-out window) | ⌘W | Ctrl+Shift+W |
+| Close the current tab or focused pane (docks back in a popped-out window) | ⌘W | Ctrl+Shift+W |
 | Browser: address, reload, back, forward | ⌘L, ⌘R, ⌘[, ⌘] | Ctrl+Shift+L / R / [ / ] |
 | Browser: zoom in, out, reset | ⌘+, ⌘−, ⌘0 | Ctrl+Shift+= / − / 0 |
 | Focus sidebar / workspace / rail | F6 cycles regions | F6 |
 | Next window | ⌘\` (system) | system |
 
+- Tabs take ⌘1–⌘9 like a browser (⌘9 is the last tab), so bots moved from ⌘1–⌘8 to ⌘⌥1–⌘⌥8. On Linux and Windows Ctrl+Shift+[ / ] stay browser back and forward, so tab cycling uses Ctrl+Tab and Ctrl+PageDown / PageUp. Tab keys act on the group that holds the focused pane, or on the default group when focus is in a plain pane such as the chat. Window → Show Next Tab / Show Previous Tab register the cycling chords as menu accelerators, and a focused page relays the tab chords like the other pane keys.
 - Each window has its own focused pane. The active window is the one the OS says is focused.
 - ⌘K opens the palette in the active window. Workspace actions act on that window's focused pane; split and move are disabled in a popped-out window. Opening a bot or chat always targets the main window and brings it forward.
 - Focus moves to the pane's main control: the composer for chat, the terminal for terminal and run, the page for a loaded browser pane, the address for an empty one.
@@ -167,14 +189,14 @@ Shortcuts use ⌘ on macOS. On Linux and Windows most letter chords use Ctrl+Shi
 
 ## Layout restore
 
-- Maru saves the tree, sizes, focused pane, maximized pane, popped-out windows with their bounds and display, and each pane's content reference after every change (debounced) and on quit. Storage and versioning are in ADR 0010.
+- Maru saves the tree (including tab groups with their tab order and active tab), sizes, focused pane, maximized pane, popped-out windows with their bounds and display, and each pane's content reference after every change (debounced) and on quit. Storage and versioning are in ADR 0010; the file is version 2 since ADR 0014, and a version 1 file loads unchanged.
 - Popped-out windows reopen at their saved bounds when that display is still connected. When it is not, the window opens on the main window's display, cascaded from its top left. A window that would be off screen is moved on screen.
 - What each pane restores:
 
 | Kind | Restores | When it cannot |
 | --- | --- | --- |
 | Chat | The session key, scrolled to the NEW divider as in M1 | The session is gone: the pane shows the bot's newest chat. |
-| Terminal | Reattach to the tmux window (#117) | No tmux at that location or the window ended: "This terminal ended when Maru quit." with New terminal. |
+| Terminal | Reattach to the tmux window (#117) | No tmux at that location or the window ended: "This terminal ended when Maru quit." with New terminal. Only a tmux that answered counts: a terminal listing that timed out leaves the pane attached. |
 | Run | Reattach, always watching | The run's window is gone: the run's finished view from its run directory. |
 | Browser | The last URL and zoom; logins from the partition. Not back and forward history. | The load error shows in the page area as usual. |
 
@@ -193,9 +215,9 @@ Same look as the mock: a centered field reading "Search bots, chats, actions…"
 
 | Group | Rows |
 | --- | --- |
-| Bots | Each bot with avatar and its last message as a one-line preview, ⌘1–⌘8 |
+| Bots | Each bot with avatar and its last message as a one-line preview, ⌘⌥1–⌘⌥8 |
 | Chats | Recent chats by title and bot |
-| Workspace | New tab, Split right, Split down, Focus pane…, Move pane…, Maximize pane, Pop out pane, Dock back pane, Close pane, Reset layout |
+| Workspace | New tab, Next tab, Previous tab, Move tab to new pane, Move pane to tabs, Split right, Split down, Focus pane…, Move pane…, Maximize pane, Pop out pane, Dock back pane, Close pane, Reset layout |
 | Open | New terminal, Open run in pane… (lists runs from every location), Open URL in pane… (a typed URL becomes "Open <url> in browser pane") |
 | Settings | Settings sections, theme, clear browsing history |
 
@@ -272,6 +294,7 @@ M2 is done when the owner works 5 days using only Maru for terminals and agent r
 ## Test plan
 
 - Tree operations (split, close, move, resize, maximize, pop out, dock back) keep fractions summing to 1 and never produce an empty inner node.
+- Tabs: open into the default group, switch by click and keys, close (next active, last tab removes the group), reorder, move to a pane, move to a window, merge a pane or a window back, the drag outcomes (reorder, move to another group, edge split, window, pane header merge, pop-out dock, Esc cancel), ⌘W on a terminal tab with the close confirmation, and a round trip of tab order and active tab through a restart, including a version 1 file.
 - Saved layout round-trips with popped-out windows; an unknown or newer version falls back to the default layout without losing the file.
 - Restore with a missing tmux window, a removed session, an unreachable location, and a disconnected display shows the fallback states above.
 - Pop out and dock back each pane kind: a run returns watching, a shell keeps its state, a page keeps its login and URL.

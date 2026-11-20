@@ -20,6 +20,14 @@ export function closeTabAccelerator(platform: NodeJS.Platform): string {
   return platform === 'darwin' ? 'Cmd+W' : 'Ctrl+Shift+W'
 }
 
+export function nextTabAccelerator(platform: NodeJS.Platform): string {
+  return platform === 'darwin' ? 'Cmd+Shift+]' : 'Ctrl+Tab'
+}
+
+export function previousTabAccelerator(platform: NodeJS.Platform): string {
+  return platform === 'darwin' ? 'Cmd+Shift+[' : 'Ctrl+Shift+Tab'
+}
+
 /** Settings. ⌘, on macOS, Ctrl+, elsewhere. */
 export function settingsAccelerator(): string {
   return 'CmdOrCtrl+,'
@@ -111,12 +119,34 @@ export function buildAppMenuTemplate(deps: AppMenuDeps): MenuItemConstructorOpti
     ],
   })
 
+  const tabItems: MenuItemConstructorOptions[] = [
+    {
+      label: 'Show Next Tab',
+      accelerator: nextTabAccelerator(platform),
+      click: (_item, browserWindow) =>
+        sendMenuAction('next-tab', browserWindow ?? undefined, getMainWindow),
+    },
+    {
+      label: 'Show Previous Tab',
+      accelerator: previousTabAccelerator(platform),
+      click: (_item, browserWindow) =>
+        sendMenuAction('previous-tab', browserWindow ?? undefined, getMainWindow),
+    },
+    { type: 'separator' },
+  ]
+
   template.push({
     label: 'Window',
     submenu:
       platform === 'darwin'
-        ? [{ role: 'minimize' }, { role: 'zoom' }, { type: 'separator' }, { role: 'front' }]
-        : [{ role: 'minimize' }, { role: 'close' }],
+        ? [
+            ...tabItems,
+            { role: 'minimize' },
+            { role: 'zoom' },
+            { type: 'separator' },
+            { role: 'front' },
+          ]
+        : [...tabItems, { role: 'minimize' }, { role: 'close' }],
   })
 
   return template

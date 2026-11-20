@@ -248,8 +248,9 @@ export function createServerAccountsService(
       const state = requireConnected(input.serverId)
       if ('ok' in state) return state
       try {
+        const apiKey = state.accounts.get(input.accountId)?.kind === 'api-key'
         await state.source.call('account.remove', { id: input.accountId, key: newId() })
-        return { ok: true, message: 'Signed out.' }
+        return { ok: true, message: apiKey ? 'Removed.' : 'Signed out.' }
       } catch (error) {
         return { ok: false, error: errorText(error) }
       }

@@ -8,13 +8,17 @@ import { run } from "../cli/run.js";
 import { migrate, openDatabase } from "../db/database.js";
 import { DATABASE_FILENAME } from "../daemon/paths.js";
 import { removeTempHomes, tempHome } from "../daemon/temp-home.test-util.js";
+import { loadCatalog, shippedCatalogRoot } from "../plugins/catalog.js";
+import { readPlugin } from "../plugins/read.js";
 import {
   ATLAS,
   BEACON,
   CLIENT_SECRET,
   IMPORT_FOLDER,
+  JOBS,
   LINES,
   MCP_SECRET,
+  MEDIA_BODY,
   NOW,
   OAUTH_TOKEN,
   OUTSIDE_BODY,
@@ -47,10 +51,10 @@ describe("maru import openclaw", () => {
       expect(result.stderr).not.toContain(secret);
       expect(treeContains(dataDir, secret)).toBe(false);
     }
-    expect(treeContains(dataDir, LINES.helloAtlas)).toBe(false);
-    expect(treeContains(dataDir, LINES.replyAtlas)).toBe(false);
-    expect(treeContains(dataDir, LINES.cardAtlas)).toBe(false);
-    expect(treeContains(dataDir, LINES.helloBeacon)).toBe(false);
+    expect(treeContains(dataDir, LINES.helloAtlas)).toBe(true);
+    expect(treeContains(dataDir, LINES.replyAtlas)).toBe(true);
+    expect(treeContains(dataDir, LINES.cardAtlas)).toBe(true);
+    expect(treeContains(dataDir, LINES.helloBeacon)).toBe(true);
     expect(treeContains(dataDir, OUTSIDE_BODY)).toBe(false);
     expect(existsSync(join(dataDir, "bots", "atlas", "link"))).toBe(false);
     expect(existsSync(join(dataDir, "bots", "atlas", "media", "pic.bin"))).toBe(false);
@@ -61,13 +65,15 @@ describe("maru import openclaw", () => {
         { id: "atlas", name: "Atlas", fallback_chain: '[{"account":"acct-anthropic","model":"claude-sonnet-4-5"}]' },
         { id: "beacon", name: "Beacon", fallback_chain: "[]" },
       ]);
-      const conversations = rows(db, "SELECT id, bot_id, kind FROM conversations ORDER BY bot_id");
-      expect(conversations.map((row) => ({ bot_id: row.bot_id, kind: row.kind }))).toEqual([
-        { bot_id: "atlas", kind: "main" },
-        { bot_id: "beacon", kind: "main" },
+      const conversations = rows(db, "SELECT id, bot_id, kind, title FROM conversations ORDER BY bot_id, kind");
+      expect(conversations.map((row) => ({ bot_id: row.bot_id, kind: row.kind, title: row.title }))).toEqual([
+        { bot_id: "atlas", kind: "main", title: null },
+        { bot_id: "atlas", kind: "team", title: "desk" },
+        { bot_id: "atlas", kind: "worker", title: "1" },
+        { bot_id: "beacon", kind: "main", title: null },
       ]);
-      const atlasMain = conversations.find((row) => row.bot_id === "atlas")?.id;
-      const beaconMain = conversations.find((row) => row.bot_id === "beacon")?.id;
+      const atlasMain = conversations.find((row) => row.bot_id === "atlas" && row.kind === "main")?.id;
+      const beaconMain = conversations.find((row) => row.bot_id === "beacon" && row.kind === "main")?.id;
       expect(typeof atlasMain).toBe("string");
       expect(typeof beaconMain).toBe("string");
       const sources = rows(db, "SELECT kind, source_id, row_id FROM import_sources ORDER BY kind, source_id");
@@ -89,6 +95,7 @@ describe("maru import openclaw", () => {
         "bots/atlas/memory/episodic/2030-01-02.md",
         "bots/atlas/work/notes.txt",
         "bots/atlas/work/jobs/job-1.json",
+        "bots/beacon/work/jobs/job-2.json",
         "bots/atlas/extra/readme.txt",
         "profile.md",
         "bots/beacon/instructions.md",
@@ -125,9 +132,15 @@ describe("maru import openclaw", () => {
         enabled: "1",
         url: "https://mcp.notion.com/mcp",
         key_fields: "[]",
-        tool_rules: "[]",
         default_connection_id: "mcp-notion",
       });
+      const importedNotionRules: unknown = JSON.parse(byId.get("notion")?.tool_rules ?? "null");
+      expect(importedNotionRules).toEqual(
+        [...notionCatalogRules()].sort((left, right) => (left.name < right.name ? -1 : left.name > right.name ? 1 : 0)),
+      );
+      expect(importedNotionRules).toEqual(
+        expect.arrayContaining([{ name: "notion-search", effect: "read" }]),
+      );
       expect(byId.get("legacy")).toMatchObject({
         plugin_id: null,
         transport: "http",
@@ -179,6 +192,47 @@ describe("maru import openclaw", () => {
         },
       ]);
       expect(rows(db, "SELECT id FROM plugins ORDER BY id")).toEqual([{ id: "notion" }]);
+      expect(
+        rows(db, "SELECT id, bot_id, schedule, CAST(enabled AS TEXT) AS enabled, next_run_at FROM routines ORDER BY id"),
+      ).toEqual([
+        {
+          id: JOBS.unsupported,
+          bot_id: "atlas",
+          schedule: JSON.stringify({ kind: "once", at: NOW }),
+          enabled: "0",
+          next_run_at: null,
+        },
+        { id: JOBS.hourly, bot_id: "beacon", schedule: JSON.stringify({ kind: "every", minutes: 60 }), enabled: "0", next_run_at: null },
+        {
+          id: JOBS.morning,
+          bot_id: "atlas",
+          schedule: JSON.stringify({ kind: "weekly", days: [1, 2, 3, 4, 5], times: [{ hour: 7, minute: 30 }], tz: "Asia/Seoul" }),
+          enabled: "1",
+          next_run_at: "2030-01-02T22:30:00.000Z",
+        },
+        {
+          id: JOBS.soon,
+          bot_id: "atlas",
+          schedule: JSON.stringify({ kind: "once", at: "2030-03-04T05:06:07.000Z" }),
+          enabled: "1",
+          next_run_at: "2030-03-04T05:06:07.000Z",
+        },
+      ]);
+      expect(rows(db, "SELECT id, bot_id, conversation_id, kind, status, title FROM workers ORDER BY id")).toEqual([
+        {
+          id: "atlas:agent:atlas:subagent:1",
+          bot_id: "atlas",
+          conversation_id: atlasMain,
+          kind: "local-agent",
+          status: "done",
+          title: "1",
+        },
+        { id: "atlas:job-1", bot_id: "atlas", conversation_id: atlasMain, kind: "local-agent", status: "done", title: "Refresh the deck" },
+        { id: "beacon:job-2", bot_id: "beacon", conversation_id: beaconMain, kind: "ci", status: "failed", title: "Nightly build" },
+      ]);
+      expect(rows(db, "SELECT conversation_id, name, type, CAST(size AS TEXT) AS size FROM media")).toEqual([
+        { conversation_id: atlasMain, name: "shot-1.png", type: "image/png", size: String(MEDIA_BODY.length) },
+      ]);
     } finally {
       db.close();
     }
@@ -208,11 +262,11 @@ describe("maru import openclaw", () => {
     expect(readFileSync(join(dataDir, "bots", "beacon", "instructions.md"), "utf8")).toContain(BEACON.agents);
 
     expect(result.stdout).toContain("| bots | 2 | 2 |");
-    expect(result.stdout).toContain("| messages | 3 | 0 |");
-    expect(result.stdout).toContain("| cards | 1 | 0 |");
-    expect(result.stdout).toContain("| routines | 2 | 0 |");
-    expect(result.stdout).toContain("| files | 11 | 11 |");
-    expect(result.stdout).toContain("| media | 1 | 0 |");
+    expect(result.stdout).toContain("| messages | 10 | 9 |");
+    expect(result.stdout).toContain("| cards | 2 | 1 |");
+    expect(result.stdout).toContain("| routines | 5 | 4 |");
+    expect(result.stdout).toContain("| files | 12 | 12 |");
+    expect(result.stdout).toContain("| media | 2 | 1 |");
     expect(result.stdout).toContain("| connectors | 8 | 6 |");
     expect(result.stdout).toContain("sign in again");
     expect(result.stdout).toContain("sse imported disabled");
@@ -226,10 +280,9 @@ describe("maru import openclaw", () => {
     expect(result.stdout).toContain("heartbeat");
     expect(result.stdout).toContain("system job left out");
     expect(result.stdout).toContain("daily-note");
-    expect(result.stdout).toContain("routine not imported");
+    expect(result.stdout).toContain('imported disabled; the schedule "*/5 * * * *" is not supported');
     expect(result.stdout).toContain("media/pic.bin");
-    expect(result.stdout).toContain("work/jobs/job-1.json");
-    expect(result.stdout).toContain("worker row not imported");
+    expect(result.stdout).toContain("media/inbound/unused.png: media not referenced");
     expect(result.stdout).toContain("beacon/USER.md");
     expect(result.stdout).not.toContain("anthropic/claude-sonnet-4-5");
   });
@@ -248,11 +301,11 @@ describe("maru import openclaw", () => {
     expect(result.exitCode).toBe(0);
     expect(result.stderr).toBe("");
     expect(result.stdout).toContain("| bots | 2 | 2 |");
-    expect(result.stdout).toContain("| messages | 3 | 0 |");
-    expect(result.stdout).toContain("| cards | 1 | 0 |");
-    expect(result.stdout).toContain("| routines | 2 | 0 |");
-    expect(result.stdout).toContain("| files | 11 | 11 |");
-    expect(result.stdout).toContain("| media | 1 | 0 |");
+    expect(result.stdout).toContain("| messages | 10 | 9 |");
+    expect(result.stdout).toContain("| cards | 2 | 1 |");
+    expect(result.stdout).toContain("| routines | 5 | 4 |");
+    expect(result.stdout).toContain("| files | 12 | 12 |");
+    expect(result.stdout).toContain("| media | 2 | 1 |");
     expect(result.stdout).toContain("| connectors | 8 | 6 |");
     expect(result.stdout).not.toContain(SECRET);
     expect(result.stdout).not.toContain(MCP_SECRET);
@@ -468,4 +521,15 @@ function rows(db: DatabaseSync, sql: string): Record<string, string | null>[] {
     }
     return out;
   });
+}
+
+/** The rules the shipped catalog gives the Notion connector, which an import adopts. */
+function notionCatalogRules(): { readonly name: string; readonly effect: string }[] {
+  const root = shippedCatalogRoot();
+  if (root === null) throw new Error("shipped catalog missing");
+  const entry = loadCatalog(root).find((item) => item.id === "notion");
+  if (entry === undefined) throw new Error("missing catalog plugin notion");
+  const connector = readPlugin(entry.dir).connectors.find((item) => item.id === "notion");
+  if (connector === undefined) throw new Error("missing catalog connector notion");
+  return connector.toolRules.map((rule) => ({ name: rule.name, effect: rule.effect }));
 }

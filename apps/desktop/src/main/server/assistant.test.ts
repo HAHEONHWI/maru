@@ -454,4 +454,206 @@ describe('Maru Server chat: bots', () => {
     expect(await h.chat.deleteBot('scout')).toEqual({ ok: false, error: 'bot.delete failed' })
     expect(h.server.bots().map((bot) => bot.id)).toEqual(['scout'])
   })
+
+  it('hands each sent turn to the fake server onSend hook, which the benchmark streams into', async () => {
+    const h = await setup()
+    const seen: string[] = []
+    h.server.onSend = (turn) => {
+      seen.push(`${turn.conversation} ${turn.state}`)
+      h.server.delta(turn.id, 'bench-reply', 'streamed')
+    }
+    const sent = await h.chat.send({ sessionKey: KEY, text: 'benchmark', files: [] })
+    expect(sent).toEqual({ ok: true, runId: 'turn-id-1' })
+    expect(seen).toEqual([`${CONVERSATION} running`])
+    await until(() => h.lastRun('turn-id-1')?.draft === 'streamed')
+  })
+})
+
+describe('Maru Server chat: edit and resend', () => {
+  it('edits the message with conversation.edit and drops the replaced rows', async () => {
+    const h = await setup()
+    h.server.userMessage(CONVERSATION, 'q-1', 'First')
+    h.server.reply('turn-q-1', 'Answer one')
+    h.server.userMessage(CONVERSATION, 'q-2', 'Second')
+    h.server.reply('turn-q-2', 'Answer two')
+    await h.chat.openSession(KEY)
+
+    const sent = await h.chat.send({
+      sessionKey: KEY,
+      text: 'First, edited',
+      files: [],
+      replaceId: 'q-1',
+    })
+
+    expect(sent).toEqual({ ok: true, runId: 'turn-id-1' })
+    const edits = h.server.requests.flatMap((request) =>
+      request.method === 'conversation.edit' ? [request.params] : [],
+    )
+    expect(edits).toEqual([
+      { conversation: CONVERSATION, message: 'q-1', text: 'First, edited', key: 'id-1' },
+    ])
+    await until(() => h.pushes.some((push) => push.type === 'backfill' && push.replace === true))
+    const backfill = h.pushes.findLast((push) => push.type === 'backfill')
+    expect(
+      backfill?.type === 'backfill' && backfill.messages.map((row) => [row.id, row.text]),
+    ).toEqual([['q-1', 'First, edited']])
+  })
+
+  it('returns the server’s refusal', async () => {
+    const h = await setup()
+    h.server.userMessage(CONVERSATION, 'q-1', 'First')
+    h.server.reply('turn-q-1', 'Answer')
+    const refused = await h.chat.send({
+      sessionKey: KEY,
+      text: 'edit',
+      files: [],
+      replaceId: 'reply-turn-q-1',
+    })
+    expect(refused).toEqual({ ok: false, error: 'that message cannot be edited' })
+  })
+})
+
+describe('Maru Server chat: reactions', () => {
+  it('adds and removes the user’s reaction with message.react', async () => {
+    const h = await setup()
+    h.server.userMessage(CONVERSATION, 'q-1', 'Hello')
+    h.server.reply('turn-q-1', 'Hi')
+    await h.chat.openSession(KEY)
+
+    const added = await h.chat.react({
+      sessionKey: KEY,
+      messageId: 'reply-turn-q-1',
+      emoji: '👍',
+      remove: false,
+    })
+    expect(added).toEqual({ ok: true, reactions: [{ emoji: '👍', count: 1, mine: true }] })
+    expect(h.chat.reactions(KEY)).toEqual({
+      'reply-turn-q-1': [{ emoji: '👍', count: 1, mine: true }],
+    })
+
+    const removed = await h.chat.react({
+      sessionKey: KEY,
+      messageId: 'reply-turn-q-1',
+      emoji: '👍',
+      remove: true,
+    })
+    expect(removed).toEqual({ ok: true, reactions: [] })
+    expect(h.chat.reactions(KEY)).toEqual({})
+    const reacts = h.server.requests.flatMap((request) =>
+      request.method === 'message.react' ? [request.params] : [],
+    )
+    expect(reacts).toEqual([
+      { message: 'reply-turn-q-1', emoji: '👍', key: 'id-1' },
+      { message: 'reply-turn-q-1', emoji: '👍', key: 'id-2', remove: true },
+    ])
+  })
+
+  it('pushes a bot’s reaction event to the chat', async () => {
+    const h = await setup()
+    h.server.userMessage(CONVERSATION, 'q-1', 'Hello')
+    await h.chat.openSession(KEY)
+
+    h.server.react('q-1', '🎉', 'scout')
+    await until(() => h.pushes.some((push) => push.type === 'reactions'))
+    expect(h.pushes.findLast((push) => push.type === 'reactions')).toEqual({
+      type: 'reactions',
+      sessionKey: KEY,
+      messageId: 'q-1',
+      reactions: [{ emoji: '🎉', count: 1, mine: false }],
+    })
+
+    h.server.react('q-1', '🎉', 'scout', true)
+    await until(() => {
+      const last = h.pushes.findLast((push) => push.type === 'reactions')
+      return last?.type === 'reactions' && last.reactions.length === 0
+    })
+  })
+
+  it('returns the server’s refusal', async () => {
+    const h = await setup()
+    const result = await h.chat.react({
+      sessionKey: KEY,
+      messageId: 'missing',
+      emoji: '👍',
+      remove: false,
+    })
+    expect(result).toEqual({ ok: false, error: 'no message missing' })
+  })
+})
+
+const ATTEMPTS = [
+  {
+    account: 'work',
+    accountLabel: 'Work key',
+    model: 'claude-sonnet',
+    outcome: 'failed' as const,
+    error: 'HTTP 529 overloaded',
+  },
+  {
+    account: 'home',
+    accountLabel: 'Home key',
+    model: 'gpt-5',
+    outcome: 'failed' as const,
+    error: 'HTTP 401 invalid key',
+  },
+]
+
+describe('Maru Server chat: failed turns', () => {
+  it('draws the turn-failed row with the attempts of its turn', async () => {
+    const h = await setup()
+    await h.chat.openSession(KEY)
+    h.server.userMessage(CONVERSATION, 'q-1', 'Hello')
+    h.server.failTurn('turn-q-1', ATTEMPTS)
+
+    await until(() =>
+      h.messages().some((row) => row.id === 'end-turn-q-1' && row.failure?.attempts?.length === 2),
+    )
+    const row = h.messages().findLast((message) => message.id === 'end-turn-q-1')
+    expect(row).toMatchObject({
+      role: 'assistant',
+      text: '',
+      failure: {
+        error:
+          'Work key / claude-sonnet: HTTP 529 overloaded\nHome key / gpt-5: HTTP 401 invalid key',
+        model: 'gpt-5',
+        attempts: ATTEMPTS,
+        turnId: 'turn-q-1',
+      },
+    })
+    expect(h.lastRun('turn-q-1')).toMatchObject({ state: 'error', error: null })
+  })
+
+  it('reads the attempts from history', async () => {
+    const h = await setup()
+    h.server.userMessage(CONVERSATION, 'q-1', 'Hello')
+    h.server.failTurn('turn-q-1', ATTEMPTS.slice(0, 1))
+
+    const page = await h.chat.openSession(KEY)
+    expect(page.messages.at(-1)?.failure).toEqual({
+      error: 'HTTP 529 overloaded',
+      model: 'claude-sonnet',
+      attempts: ATTEMPTS.slice(0, 1),
+      turnId: 'turn-q-1',
+    })
+  })
+
+  it('retries the newest failed turn with conversation.retry', async () => {
+    const h = await setup()
+    h.server.userMessage(CONVERSATION, 'q-1', 'Hello')
+    h.server.failTurn('turn-q-1', ATTEMPTS)
+    await h.chat.openSession(KEY)
+
+    expect(await h.chat.retry(KEY, 'turn-q-1')).toEqual({ ok: true, runId: 'turn-id-1' })
+    expect(
+      h.server.requests.flatMap((request) =>
+        request.method === 'conversation.retry' ? [request.params] : [],
+      ),
+    ).toEqual([{ conversation: CONVERSATION, turn: 'turn-q-1', key: 'id-1' }])
+    await until(() => h.lastRun('turn-id-1')?.state === 'running')
+
+    expect(await h.chat.retry(KEY, 'turn-q-1')).toEqual({
+      ok: false,
+      error: 'retry is offered on the newest turn only',
+    })
+  })
 })

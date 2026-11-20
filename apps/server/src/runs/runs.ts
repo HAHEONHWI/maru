@@ -53,9 +53,9 @@ interface RunServices {
   readonly now: () => Date;
 }
 
-type Runnable = Extract<Device, { kind: "primary" | "ssh" }>;
+export type Runnable = Extract<Device, { kind: "primary" | "ssh" }>;
 
-interface Opened {
+export interface Opened {
   readonly source: RunsSource;
   readonly place: { readonly session: string; readonly root: string };
 }
@@ -190,7 +190,7 @@ export function openSource(device: Runnable, dataDir: string, env: NodeJS.Proces
     const socketDir = join(dataDir, "ssh");
     return {
       place,
-      source: createSshSource(place, socketDir, createSshExec({ host: device.sshAlias, socketDir }, SSH_TIMEOUT_MS, env)),
+      source: createSshSource(place, { socketDir }, createSshExec({ host: device.sshAlias, socketDir }, SSH_TIMEOUT_MS, env)),
     };
   }
   const place = { session: RUN_SESSION, root: join(dataDir, "runs") };

@@ -2,6 +2,7 @@ import { stat } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { ACCOUNT_USAGE, parseAccountArgs, runAccount, type AccountArgs } from "./account.js";
+import { ADAPTER_USAGE, parseAdapterArgs, runAdapter, type AdapterArgs } from "./adapter.js";
 import { APPROVAL_USAGE, parseApprovalArgs, runApproval, type ApprovalArgs } from "./approval.js";
 import { backupData, restoreData } from "../backup/backup.js";
 import { parseBackupFile } from "./backup.js";
@@ -44,6 +45,7 @@ export const COMMANDS = {
   device: "client",
   team: "client",
   account: "client",
+  adapter: "client",
   connector: "client",
   plugin: "client",
   model: "client",
@@ -79,7 +81,7 @@ commands:
   backup <file>                        copy the data directory to a file
   restore <file>                       replace the data directory from a file
   import openclaw [--from <dir>] [--dry-run]   read an OpenClaw state directory
-${ACCOUNT_USAGE}${CONNECTOR_USAGE}${PLUGIN_USAGE}${MODEL_USAGE}${DEVICE_USAGE}${RUN_USAGE}${TERMINAL_USAGE}${TEAM_USAGE}${SEND_USAGE}${REACT_USAGE}${ROUTINE_USAGE}${WORKER_USAGE}${SETTINGS_USAGE}${PREFS_USAGE}${BOT_USAGE}${PROFILE_USAGE}${SKILL_USAGE}${APPROVAL_USAGE}${CONVERSATION_USAGE}
+${ACCOUNT_USAGE}${ADAPTER_USAGE}${CONNECTOR_USAGE}${PLUGIN_USAGE}${MODEL_USAGE}${DEVICE_USAGE}${RUN_USAGE}${TERMINAL_USAGE}${TEAM_USAGE}${SEND_USAGE}${REACT_USAGE}${ROUTINE_USAGE}${WORKER_USAGE}${SETTINGS_USAGE}${PREFS_USAGE}${BOT_USAGE}${PROFILE_USAGE}${SKILL_USAGE}${APPROVAL_USAGE}${CONVERSATION_USAGE}
 The data directory is ~/.maru, or MARU_HOME when that is set.
 The OpenClaw state directory is OPENCLAW_STATE_DIR, or ~/.openclaw. --from overrides both.
 The daemon listens on loopback only: 127.0.0.1, or ::1.
@@ -134,6 +136,7 @@ type Parsed =
   | { readonly command: "device"; readonly device: DeviceArgs }
   | { readonly command: "team"; readonly team: TeamArgs }
   | { readonly command: "account"; readonly account: AccountArgs }
+  | { readonly command: "adapter"; readonly adapter: AdapterArgs }
   | { readonly command: "connector"; readonly connector: ConnectorArgs }
   | { readonly command: "plugin"; readonly plugin: PluginArgs }
   | { readonly command: "model"; readonly model: ModelArgs }
@@ -166,6 +169,7 @@ export function parseArgs(argv: readonly string[]): Parsed {
   if (command === "device") return { command, device: parseDeviceArgs(argv.slice(1)) };
   if (command === "team") return { command, team: parseTeamArgs(argv.slice(1)) };
   if (command === "account") return { command, account: parseAccountArgs(argv.slice(1)) };
+  if (command === "adapter") return { command, adapter: parseAdapterArgs(argv.slice(1)) };
   if (command === "connector") return { command, connector: parseConnectorArgs(argv.slice(1)) };
   if (command === "plugin") return { command, plugin: parsePluginArgs(argv.slice(1)) };
   if (command === "model") return { command, model: parseModelArgs(argv.slice(1)) };
@@ -226,6 +230,9 @@ export async function run(argv: readonly string[], options: RunOptions = {}): Pr
     }
     if (parsed.command === "account") {
       return await runAccount(parsed.account, dataPaths(dataDir).socketPath, { ...options, env });
+    }
+    if (parsed.command === "adapter") {
+      return await runAdapter(parsed.adapter, dataPaths(dataDir).socketPath, { ...options, env });
     }
     if (parsed.command === "connector") {
       return await runConnector(parsed.connector, dataPaths(dataDir).socketPath, { ...options, env });

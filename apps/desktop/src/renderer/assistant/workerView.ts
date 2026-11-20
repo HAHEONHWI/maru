@@ -119,13 +119,12 @@ export function workerDock(
 ): WorkerDock {
   const shown = chatWorkers(workers)
   const running = shown.filter(isLiveWorker).reverse()
+  const unseen = (worker: WorkerView) =>
+    worker.seen === undefined
+      ? !seen.has(workerEndKey(worker)) && now - Date.parse(worker.updatedAt) <= RECENT_WORKER_MS
+      : !worker.seen
   const finished = shown
-    .filter(
-      (worker) =>
-        !isLiveWorker(worker) &&
-        !seen.has(workerEndKey(worker)) &&
-        now - Date.parse(worker.updatedAt) <= RECENT_WORKER_MS,
-    )
+    .filter((worker) => !isLiveWorker(worker) && unseen(worker))
     .sort((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt))
   if (running.length > 0) return { kind: 'live', running, finished }
   if (finished.length > 0) return { kind: 'finished', finished }

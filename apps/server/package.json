@@ -27,6 +27,7 @@
     "lint": "oxlint --config .oxlintrc.json .",
     "test": "vitest run",
     "build": "tsc -p tsconfig.build.json",
+    "bench": "node bench/run.mjs",
     "proof:wire": "node proofs/wire/run.ts",
     "proof:connectors": "node proofs/connectors/run.ts"
   },
