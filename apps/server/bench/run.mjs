@@ -1,17 +1,20 @@
 #!/usr/bin/env node
+import { Buffer } from "node:buffer";
 import { spawn, spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { request } from "node:http";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
+import { performance } from "node:perf_hooks";
+import process from "node:process";
 import { DatabaseSync } from "node:sqlite";
+import { clearTimeout, setTimeout } from "node:timers";
+import { fileURLToPath } from "node:url";
 import { startFakeModel } from "./fake-model.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const serverDir = path.resolve(here, "..");
-const root = path.resolve(serverDir, "../..");
 const bin = path.join(serverDir, "dist/cli/bin.js");
 
 export const TARGETS = [
