@@ -9,6 +9,7 @@ import type {
   Conversation,
   Device,
   Message,
+  Run,
   ModelList,
   PluginRecord,
   Routine,
@@ -193,6 +194,27 @@ export const sampleDevice: Device = {
   pairedAt: at,
   lastSeenAt: null,
   revoked: false,
+};
+
+export const sampleSshDevice: Device = {
+  id: "dev-ssh",
+  name: "test-box",
+  kind: "ssh",
+  sshAlias: "test-box",
+  pairedAt: at,
+  lastSeenAt: null,
+  revoked: false,
+};
+
+export const sampleRun: Run = {
+  id: "20260102-0304-say-hello",
+  device: "dev-1",
+  name: "say-hello",
+  state: "running",
+  engine: "claude-code",
+  startedAt: at,
+  endedAt: null,
+  live: true,
 };
 
 const hash = "a".repeat(64);
@@ -573,12 +595,37 @@ export const METHOD_SAMPLES: MethodSamples = {
     params: [{ key: "k-16", effort: "high" }, { key: "k-17", permission: "full", confirm: "full-access", folder: null }],
     result: [sampleSettings],
   },
-  "device.list": { params: [{}], result: [{ devices: [sampleDevice] }] },
+  "device.list": { params: [{}], result: [{ devices: [sampleDevice, sampleSshDevice] }] },
   "device.add": {
-    params: [{ name: "test-box", kind: "client", key: "k-18" }],
-    result: [{ code: "ABC-123", expiresAt: at }],
+    params: [
+      { name: "test-box", kind: "client", key: "k-18" },
+      { name: "test-box", kind: "ssh", host: "test-box", key: "k-29" },
+    ],
+    result: [
+      { kind: "client", code: "ABC-123", expiresAt: at },
+      { kind: "ssh", device: sampleSshDevice },
+    ],
   },
+  "device.rename": { params: [{ id: "dev-1", name: "Home", key: "k-30" }], result: [sampleDevice] },
   "device.revoke": { params: [{ id: "dev-1", key: "k-19" }], result: [{}] },
+  "run.list": {
+    params: [{}, { device: "dev-1" }],
+    result: [
+      { runs: [sampleRun] },
+      { runs: [], problems: [{ device: "dev-ssh", problem: "Could not reach test-box." }] },
+    ],
+  },
+  "run.start": {
+    params: [
+      { device: "dev-1", folder: "/srv/work", prompt: "Say hello", engine: "claude-code", key: "k-31" },
+      { device: "dev-ssh", folder: "/srv/work", prompt: "Say hello", engine: "cursor", key: "k-32", notify: false },
+    ],
+    result: [{ run: sampleRun }],
+  },
+  "run.stop": {
+    params: [{ device: "dev-1", id: "20260102-0304-say-hello", key: "k-33" }],
+    result: [{ run: { ...sampleRun, state: "stopped", live: false, endedAt: at } }],
+  },
   "connector.list": { params: [{}], result: [{ connectors: [sampleConnector, sampleStdioConnector] }] },
   "connector.add": {
     params: [
@@ -687,7 +734,8 @@ export const EVENT_SAMPLES: EventSamples = {
   account: [{ change: "upsert", account: sampleAccounts[0] as Account }, { change: "delete", id: "acct-key" }],
   model: sampleModelLists,
   settings: [sampleSettings],
-  device: [sampleDevice],
+  device: [sampleDevice, sampleSshDevice],
+  run: [sampleRun],
   notice: [
     { kind: "reply", bot: "bot-test", conversation: "conv-main", seq: 2, title: "Test Bot", text: "Hi" },
     { kind: "worker", bot: "bot-test", conversation: "conv-main", seq: 3, title: "Test Bot", text: "Worker worker-1 done. Review" },

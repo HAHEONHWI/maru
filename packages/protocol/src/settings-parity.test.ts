@@ -21,4 +21,9 @@ describe("settings parity", () => {
     const commands = MARU_COMMANDS.filter((entry) => entry.method !== "settings.update");
     expect(missingSettingsCommands(SETTINGS_METHODS, commands)).toContain("settings.update");
   });
+
+  it("fails when a run or device method has no command", () => {
+    const methods = METHOD_NAMES.filter((method) => method.startsWith("run.") || method.startsWith("device."));
+    expect(missingSettingsCommands(methods, MARU_COMMANDS)).toEqual([]);
+  });
 });

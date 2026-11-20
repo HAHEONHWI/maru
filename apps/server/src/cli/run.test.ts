@@ -37,6 +37,16 @@ describe("maru commands", () => {
     expect(() => parseArgs(["serve", "--port", "0"])).toThrow(/1 to 65535/);
     expect(() => parseArgs(["serve", "--host", "0.0.0.0", "--nope"])).toThrow(/unknown option/);
     expect(parseArgs(["bot", "ls"])).toEqual({ command: "bot", bot: { action: "ls" } });
+    expect(parseArgs(["device", "add", "Box", "test-box"])).toEqual({
+      command: "device",
+      device: { action: "add", name: "Box", host: "test-box" },
+    });
+    expect(parseArgs(["device", "rename", "dev-1", "Home"])).toEqual({
+      command: "device",
+      device: { action: "rename", id: "dev-1", name: "Home" },
+    });
+    expect(() => parseArgs(["device", "add", "Box"])).toThrow(/maru device add/);
+    expect(() => parseArgs(["device", "rename", "dev-1"])).toThrow(/maru device rename/);
     expect(parseArgs(["settings", "get"])).toEqual({ command: "settings", settings: { action: "get" } });
     expect(parseArgs(["settings", "set", "--permission", "read-only", "--no-device"])).toEqual({
       command: "settings",
@@ -178,6 +188,57 @@ describe("maru commands", () => {
     expect(() => parseArgs(["backup", "snap.tar", "extra"])).toThrow(/usage: maru backup <file>/);
     expect(() => parseArgs(["restore"])).toThrow(/usage: maru restore <file>/);
     expect(() => parseArgs(["restore", "snap.tar", "extra"])).toThrow(/usage: maru restore <file>/);
+    expect(parseArgs(["run", "ls"])).toEqual({ command: "run", run: { action: "ls" } });
+    expect(parseArgs(["run", "ls", "--device", "dev-1"])).toEqual({
+      command: "run",
+      run: { action: "ls", device: "dev-1" },
+    });
+    expect(parseArgs(["run", "ls", "--device=dev-1"])).toEqual({
+      command: "run",
+      run: { action: "ls", device: "dev-1" },
+    });
+    expect(parseArgs(["run", "start", "--folder", "/srv/work", "--engine", "claude-code", "--prompt", "Say hello"])).toEqual({
+      command: "run",
+      run: { action: "start", folder: "/srv/work", engine: "claude-code", prompt: "Say hello" },
+    });
+    expect(parseArgs([
+      "run",
+      "start",
+      "--device",
+      "dev-1",
+      "--folder",
+      "/srv/work",
+      "--engine",
+      "cursor",
+      "--prompt",
+      "Say hello",
+      "--notify",
+      "false",
+    ])).toEqual({
+      command: "run",
+      run: {
+        action: "start",
+        device: "dev-1",
+        folder: "/srv/work",
+        engine: "cursor",
+        prompt: "Say hello",
+        notify: false,
+      },
+    });
+    expect(parseArgs(["run", "stop", "20260102-0304-say-hello"])).toEqual({
+      command: "run",
+      run: { action: "stop", id: "20260102-0304-say-hello" },
+    });
+    expect(parseArgs(["run", "stop", "--device", "dev-1", "20260102-0304-say-hello"])).toEqual({
+      command: "run",
+      run: { action: "stop", device: "dev-1", id: "20260102-0304-say-hello" },
+    });
+    expect(() => parseArgs(["run"])).toThrow(/maru run ls \| start \| stop/);
+    expect(() => parseArgs(["run", "start", "--folder", "/srv/work"])).toThrow(/--folder, --engine, and --prompt/);
+    expect(() => parseArgs(["run", "start", "--folder", "/srv/work", "--engine", "codex", "--prompt", "Say hello"])).toThrow(
+      /claude-code or cursor/,
+    );
+    expect(() => parseArgs(["run", "stop"])).toThrow(/maru run stop/);
   });
 
   it("prints usage for help and unknown commands", async () => {
@@ -197,6 +258,9 @@ describe("maru commands", () => {
     expect(help.stdout).toContain("settings get");
     expect(help.stdout).toContain("profile read");
     expect(help.stdout).toContain("import openclaw");
+    expect(help.stdout).toContain("run ls");
+    expect(help.stdout).toContain("run start");
+    expect(help.stdout).toContain("run stop");
 
     const unknown = await run(["nope"], { env, home });
     expect(unknown.exitCode).toBe(2);

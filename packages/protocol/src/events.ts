@@ -17,6 +17,7 @@ import {
   pluginRecord,
   routine,
   routineRun,
+  run,
   seq,
   worker as workerRecord,
   settings,
@@ -78,6 +79,7 @@ export const EVENTS = {
     delete: object({ id }),
   }),
   "routine.run": routineRun,
+  run,
   worker: workerRecord,
 } as const satisfies Record<string, Schema<unknown>>;
 

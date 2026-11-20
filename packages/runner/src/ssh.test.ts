@@ -26,6 +26,9 @@ describe('sshOptions', () => {
     expect(options).toContain('-o ControlMaster=auto')
     expect(options).toMatch(/-o ControlPath=\/tmp\/maru\/ssh\/[0-9a-f]{12} /)
     expect(options).toContain('-o ControlPersist=')
+    expect(options).toContain('-o StrictHostKeyChecking=yes')
+    expect(options).toContain('-o UpdateHostKeys=no')
+    expect(options).not.toContain('accept-new')
   })
 
   it('skips multiplexing when the socket path would be too long for a unix socket', () => {

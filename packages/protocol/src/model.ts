@@ -330,15 +330,38 @@ export type Settings = Infer<typeof settings>;
 
 export const DEVICE_KINDS = ["primary", "joined", "ssh", "client"] as const;
 
-export const device = object({
+const sshHost = string({ min: 1, max: 1024 });
+
+const deviceFields = {
   id,
   name: label,
-  kind: oneOf(DEVICE_KINDS),
   pairedAt: nullable(timestamp),
   lastSeenAt: nullable(timestamp),
   revoked: boolean,
+};
+
+export const device = tagged("kind", {
+  primary: object(deviceFields),
+  joined: object(deviceFields),
+  client: object(deviceFields),
+  ssh: object({ ...deviceFields, sshAlias: sshHost }),
 });
 export type Device = Infer<typeof device>;
+
+export const RUN_STATES = ["running", "succeeded", "failed", "stopped", "interrupted"] as const;
+export const RUN_ENGINES = ["claude-code", "cursor"] as const;
+
+export const run = object({
+  id,
+  device: id,
+  name: label,
+  state: oneOf(RUN_STATES),
+  engine: nullable(oneOf(RUN_ENGINES)),
+  startedAt: timestamp,
+  endedAt: nullable(timestamp),
+  live: boolean,
+});
+export type Run = Infer<typeof run>;
 
 export const botFile = object({ path: filePath, size: count, modifiedAt: timestamp });
 export type BotFile = Infer<typeof botFile>;

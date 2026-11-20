@@ -206,7 +206,8 @@ describe("approvals", () => {
     expect(stopped.exitCode).not.toBe(0);
     await first.waitFor((event) => event.event === "approval" && event.data.id === asking.data.id && event.data.state === "denied");
     const devices = await callMethod(daemon.socketPath, "device.list", {});
-    expect(devices.devices).toHaveLength(2);
+    expect(devices.devices).toHaveLength(3);
+    expect(devices.devices.some((device) => device.kind === "primary")).toBe(true);
   });
 });
 

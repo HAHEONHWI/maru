@@ -177,6 +177,7 @@ async function connect(fixture: DaemonFixture): Promise<TestClient> {
     kind: "client",
     key: randomUUID(),
   });
+  if (paired.kind === "ssh") throw new Error("expected a pairing code");
   const response = await pairOver(fixture.port, paired.code, key);
   expect(response.status).toBe(200);
   const body = (await response.json()) as { device: string };
