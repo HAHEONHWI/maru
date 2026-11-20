@@ -5,9 +5,14 @@ import path from "node:path";
 import { test } from "node:test";
 import {
   bundleSizes,
+  loadServerFakes,
   median,
   parseArgs,
   percentile,
+  reportLines,
+  seedServer,
+  SERVER_BOTS,
+  streamReply,
 } from "./bench-desktop.mjs";
 
 test("parseArgs reads the options and keeps the defaults", () => {
@@ -17,6 +22,7 @@ test("parseArgs reads the options and keeps the defaults", () => {
     json: null,
     skipBuild: false,
     startupOnly: false,
+    only: null,
   });
   assert.deepEqual(
     parseArgs([
@@ -34,14 +40,22 @@ test("parseArgs reads the options and keeps the defaults", () => {
       json: "out.json",
       skipBuild: true,
       startupOnly: false,
+      only: null,
     },
   );
+  assert.equal(parseArgs(["--server-only"]).only, "server");
+  assert.equal(parseArgs(["--gateway-only"]).only, "gateway");
+  assert.equal(parseArgs(["--server-only", "--server-only"]).only, "server");
 });
 
 test("parseArgs rejects bad input", () => {
   assert.throws(() => parseArgs(["--runs", "0"]), /positive whole number/);
   assert.throws(() => parseArgs(["--runs"]), /positive whole number/);
   assert.throws(() => parseArgs(["--fast"]), /unknown option/);
+  assert.throws(
+    () => parseArgs(["--server-only", "--gateway-only"]),
+    /exclude each other/,
+  );
 });
 
 test("median and percentile", () => {
@@ -70,5 +84,138 @@ test("bundleSizes counts what index.html loads and every chunk", () => {
     });
   } finally {
     rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+const bundle = { startupJsKb: 700, startupCssKb: 150, totalJsKb: 1800 };
+const startup = (chatReadyMs) => ({
+  windowShownMs: 300,
+  rendererStartMs: 250,
+  firstPaintMs: null,
+  chatReadyMs,
+});
+const thread = (heapMb) => ({
+  messages: 10,
+  bubblesInDom: 10,
+  domNodes: 900,
+  firstOpenMs: 120,
+  reopenMs: 40,
+  reopenCompleteMs: 60,
+  stream: {
+    domUpdates: 5,
+    taskMs: 800,
+    scriptMs: 500,
+    layoutMs: 100,
+    styleMs: 50,
+    frames: 300,
+    p95FrameMs: 16.7,
+    maxFrameMs: 40,
+    slowFrames: 1,
+  },
+  scroll: {
+    taskMs: 200,
+    scriptMs: 20,
+    layoutMs: 90,
+    styleMs: 30,
+    frames: 120,
+    p95FrameMs: 16.7,
+    maxFrameMs: 20,
+    slowFrames: 0,
+  },
+  idle5s: { taskMs: 30, scriptMs: 5, layoutMs: 0, styleMs: 0 },
+  memory: {
+    before: { heapMb, nodes: 900, listeners: 80 },
+    heapGrowthMb: 0.5,
+    nodeGrowth: 4,
+    listenerGrowth: 0,
+  },
+});
+
+test("reportLines prints the Gateway and server values on the same rows", () => {
+  const lines = reportLines({
+    bundle,
+    messages: 10,
+    columns: [
+      { label: "Gateway bot", startup: startup(500), thread: thread(20) },
+      { label: "Server bot", startup: startup(650), thread: thread(24) },
+    ],
+  });
+  const find = (label) =>
+    lines.find((text) => text.trimStart().startsWith(label));
+  assert.match(find("Gateway bot"), /Gateway bot\s+Server bot$/);
+  assert.match(
+    find("chat interactive (thread + composer)"),
+    /500 ms\s+650 ms$/,
+  );
+  assert.match(find("first contentful paint"), /n\/a\s+n\/a$/);
+  assert.match(find("JS heap"), /20 MB\s+24 MB$/);
+  assert.match(find("startup JS"), /700 kB$/);
+  assert.ok(lines.includes("Long thread (10 messages)"));
+  const header = find("Gateway bot");
+  const row = find("chat interactive (thread + composer)");
+  assert.equal(row.indexOf("650 ms"), header.indexOf("Server bot"));
+});
+
+test("reportLines leaves out the thread rows on a startup-only run", () => {
+  const lines = reportLines({
+    bundle,
+    messages: 10,
+    columns: [{ label: "Server bot", startup: startup(650), thread: null }],
+  });
+  assert.ok(lines.some((text) => /Server bot$/.test(text)));
+  assert.ok(!lines.some((text) => text.startsWith("Long thread")));
+  assert.ok(!lines.some((text) => text.includes("Gateway bot")));
+});
+
+test("seedServer adds the bench bots and a long thread on the first", async () => {
+  const fakes = await loadServerFakes();
+  const server = await fakes.FakeMaruServer.start();
+  try {
+    const conversation = seedServer(server, 5, fakes.text);
+    assert.deepEqual(
+      server.bots().map((bot) => [bot.id, bot.name]),
+      SERVER_BOTS.map((bot) => [bot.id, bot.name]),
+    );
+    const rows = server.messages(conversation);
+    assert.deepEqual(
+      rows.map((row) => row.kind),
+      ["user", "assistant", "user", "assistant", "user"],
+    );
+    assert.deepEqual(
+      rows.map((row) => row.seq),
+      [1, 2, 3, 4, 5],
+    );
+    assert.equal(rows[0].text, `${fakes.text.LONG_THREAD_QUESTIONS[0]} (#1)`);
+    assert.equal(rows[3].text, fakes.text.LONG_THREAD_REPLIES[1]);
+    assert.equal(rows[4].text, `${fakes.text.LONG_THREAD_QUESTIONS[2]} (#3)`);
+    assert.deepEqual(server.messages(`${SERVER_BOTS[1].id}-main`), []);
+  } finally {
+    await server.close();
+  }
+});
+
+test("streamReply streams the reply word by word and ends the turn", async () => {
+  const fakes = await loadServerFakes();
+  const server = await fakes.FakeMaruServer.start();
+  try {
+    const conversation = seedServer(server, 0, fakes.text);
+    const turn = server.userMessage(conversation, "bench-send", "benchmark");
+    const deltas = [];
+    const delta = server.delta.bind(server);
+    server.delta = (turnId, message, text) => {
+      deltas.push(text);
+      delta(turnId, message, text);
+    };
+    await streamReply(server, turn.id, "one two three", {
+      startMs: 0,
+      wordMs: 0,
+    });
+    assert.deepEqual(deltas, ["one", " two", " three"]);
+    assert.equal(server.turn(turn.id).state, "done");
+    const reply = server.messages(conversation).at(-1);
+    assert.equal(reply.kind, "assistant");
+    assert.equal(reply.text, "one two three");
+  } finally {
+    await server.close();
   }
 });

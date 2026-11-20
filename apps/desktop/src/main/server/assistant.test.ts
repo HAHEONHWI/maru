@@ -454,4 +454,17 @@ describe('Maru Server chat: bots', () => {
     expect(await h.chat.deleteBot('scout')).toEqual({ ok: false, error: 'bot.delete failed' })
     expect(h.server.bots().map((bot) => bot.id)).toEqual(['scout'])
   })
+
+  it('hands each sent turn to the fake server onSend hook, which the benchmark streams into', async () => {
+    const h = await setup()
+    const seen: string[] = []
+    h.server.onSend = (turn) => {
+      seen.push(`${turn.conversation} ${turn.state}`)
+      h.server.delta(turn.id, 'bench-reply', 'streamed')
+    }
+    const sent = await h.chat.send({ sessionKey: KEY, text: 'benchmark', files: [] })
+    expect(sent).toEqual({ ok: true, runId: 'turn-id-1' })
+    expect(seen).toEqual([`${CONVERSATION} running`])
+    await until(() => h.lastRun('turn-id-1')?.draft === 'streamed')
+  })
 })

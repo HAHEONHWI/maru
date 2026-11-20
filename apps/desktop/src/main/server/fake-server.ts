@@ -107,6 +107,7 @@ export class FakeMaruServer {
   holdEvents = false
   readonly #heldFrames: EventFrame[] = []
   failNext: string | null = null
+  onSend: ((turn: Turn) => void) | null = null
   readonly #messages = new Map<string, Message[]>()
   readonly #turns = new Map<string, Turn>()
   readonly #deleteKeys = new Map<string, string>()
@@ -500,6 +501,7 @@ export class FakeMaruServer {
           ...(replyTo ? { replyTo } : {}),
           ...(interrupt ? { interrupt } : {}),
         })
+        this.onSend?.(turn)
         return { ok: true, result: { message: id, turn: turn.id } }
       }
       case 'conversation.stop':
