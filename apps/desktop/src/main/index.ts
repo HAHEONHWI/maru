@@ -57,6 +57,9 @@ import { registerClientPrefsIpc } from './server/prefs-ipc'
 import { createServerHandover, maruServerHandoverSource } from './server/handover'
 import { withServerBotAppearance } from './server/appearance'
 import { createServerSettingsService } from './server/settings'
+import { desktopConnectorSignIn } from './server/connector-signin'
+import { createServerConnectorsService } from './server/connectors'
+import { registerServerConnectorsIpc } from './server/connectors-ipc'
 import { registerServerSettingsIpc } from './server/settings-ipc'
 import { createServerDevicesService } from './server/devices'
 import { registerServerDevicesIpc } from './server/devices-ipc'
@@ -530,6 +533,25 @@ async function runApp(): Promise<void> {
   app.on('will-quit', () => {
     stopServerDevicesIpc()
     serverDevices.stop()
+  })
+  const serverConnectors = createServerConnectorsService({
+    source: maruServerAccountSource(maruServer),
+    signIn: desktopConnectorSignIn({
+      open: async (url) => {
+        await shell.openExternal(url)
+        return true
+      },
+    }),
+    log: (message) => log.warn('maru-server', message),
+  })
+  const stopServerConnectorsIpc = registerServerConnectorsIpc({
+    ipc: ipcMain,
+    service: serverConnectors,
+    getWindow: () => mainWindow,
+  })
+  app.on('will-quit', () => {
+    stopServerConnectorsIpc()
+    serverConnectors.stop()
   })
   const stopLayoutIpc = registerWorkspaceLayoutIpc({
     ipc: ipcMain,

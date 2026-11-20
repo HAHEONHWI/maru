@@ -65,6 +65,11 @@ import {
   type ServerDevicesApi,
   type ServerDevicesSnapshot,
 } from '../shared/server-devices'
+import {
+  SERVER_CONNECTORS_CHANNELS,
+  type ServerConnectorsApi,
+  type ServerConnectorsSnapshot,
+} from '../shared/server-connectors'
 import { SETUP_CHANNELS, type SetupApi, type SetupInstallInput } from '../shared/setup'
 import {
   SUBSCRIPTIONS_CHANNELS,
@@ -266,6 +271,23 @@ const serverDevices: ServerDevicesApi = {
   onChange: (listener) => listen<ServerDevicesSnapshot>(SERVER_DEVICES_CHANNELS.changed, listener),
 }
 
+const serverConnectors: ServerConnectorsApi = {
+  snapshot: () => ipcRenderer.invoke(SERVER_CONNECTORS_CHANNELS.snapshot),
+  catalog: (query) => ipcRenderer.invoke(SERVER_CONNECTORS_CHANNELS.catalog, query),
+  install: (plugin) => ipcRenderer.invoke(SERVER_CONNECTORS_CHANNELS.install, plugin),
+  add: (input) => ipcRenderer.invoke(SERVER_CONNECTORS_CHANNELS.add, input),
+  update: (input) => ipcRenderer.invoke(SERVER_CONNECTORS_CHANNELS.update, input),
+  remove: (id) => ipcRenderer.invoke(SERVER_CONNECTORS_CHANNELS.remove, id),
+  connect: (input) => ipcRenderer.invoke(SERVER_CONNECTORS_CHANNELS.connect, input),
+  cancel: () => ipcRenderer.invoke(SERVER_CONNECTORS_CHANNELS.cancel),
+  updateConnection: (input) =>
+    ipcRenderer.invoke(SERVER_CONNECTORS_CHANNELS.updateConnection, input),
+  signOut: (id) => ipcRenderer.invoke(SERVER_CONNECTORS_CHANNELS.signOut, id),
+  test: (id) => ipcRenderer.invoke(SERVER_CONNECTORS_CHANNELS.test, id),
+  onChange: (listener) =>
+    listen<ServerConnectorsSnapshot>(SERVER_CONNECTORS_CHANNELS.changed, listener),
+}
+
 const cleanup: CleanupApi = {
   settings: () => ipcRenderer.invoke(CLEANUP_CHANNEL.settings),
   saveSettings: (settings) => ipcRenderer.invoke(CLEANUP_CHANNEL.saveSettings, settings),
@@ -406,6 +428,7 @@ const bridge: MaruBridge = {
   clientPrefs,
   serverSettings,
   serverDevices,
+  serverConnectors,
   cleanup,
   setup,
   workspaceLayout,
