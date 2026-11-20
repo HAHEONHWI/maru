@@ -1,6 +1,3 @@
-import type { ConnectionState } from './assistant'
-
-/** OpenClaw session permission modes (`sessions.patch` `permissionMode`). */
 export const PERMISSION_MODES = ['read-only', 'guarded', 'workspace', 'full'] as const
 
 export type PermissionMode = (typeof PERMISSION_MODES)[number]
@@ -142,41 +139,11 @@ export type ControlAccess = {
   fullAccess: Availability
 }
 
-const OK: Availability = { ok: true }
-
-function scopeList(scopes: readonly string[]): string {
-  return scopes.length ? scopes.join(', ') : 'no scopes'
-}
-
-/** Which controls this connection may change, and why not when it may not. */
-export function controlAccess(connection: ConnectionState): ControlAccess {
-  if (connection.kind !== 'connected') {
-    const off: Availability = { ok: false, reason: 'Connect to the Gateway to change this.' }
-    return { model: off, thinking: off, permission: off, fullAccess: off }
-  }
-  const { scopes, methods } = connection
-  const admin = scopes.includes('operator.admin')
-  let patch: Availability = OK
-  if (!methods.includes('sessions.patch')) {
-    patch = { ok: false, reason: 'This Gateway does not offer sessions.patch.' }
-  } else if (!admin && !scopes.includes('operator.write')) {
-    patch = {
-      ok: false,
-      reason: `Needs the operator.write scope. This device has ${scopeList(scopes)}.`,
-    }
-  }
-  const model: Availability =
-    patch.ok && !methods.includes('models.list')
-      ? { ok: false, reason: 'This Gateway does not offer models.list.' }
-      : patch
-  const fullAccess: Availability =
-    patch.ok && !admin
-      ? {
-          ok: false,
-          reason: `Full access needs the operator.admin scope. This device has ${scopeList(scopes)}.`,
-        }
-      : patch
-  return { model, thinking: patch, permission: patch, fullAccess }
+export function controlAccess(connected: boolean): ControlAccess {
+  const state: Availability = connected
+    ? { ok: true }
+    : { ok: false, reason: 'Connect to Maru Server to change this.' }
+  return { model: state, thinking: state, permission: state, fullAccess: state }
 }
 
 /** Drops defaults this connection or model list cannot apply to a new chat. */

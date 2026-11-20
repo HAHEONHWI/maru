@@ -11,7 +11,6 @@ import { UiProvider } from './ui'
 const panelCss = readFileSync(path.resolve(__dirname, 'panel.css'), 'utf8')
 const tokensCss = readFileSync(path.resolve(__dirname, 'tokens.css'), 'utf8')
 
-/** Shapes `parseMessage` produces for Gateway image content / `__openclaw.media` rows. */
 const transcriptImageFromContent: AttachmentInfo = {
   name: 'shot.png',
   mimeType: 'image/png',
@@ -36,12 +35,11 @@ const transcriptLocalImage: AttachmentInfo = {
   alt: 'Local desk photo',
 }
 
-/** What `parseMessage` makes of a `__openclaw.media` fact for an image sent from Maru. */
-const sentGatewayImage: AttachmentInfo = {
+const sentServerImage: AttachmentInfo = {
   name: 'Screenshot 2026-11-18 at 7.33.20 PM.png',
   mimeType: 'image/png',
   size: 1_500_000,
-  ref: 'media://inbound/Screenshot-2026-11-18---ab12.png',
+  ref: `media://${'d'.repeat(64)}`,
 }
 
 afterEach(() => {
@@ -101,7 +99,7 @@ describe('AttachmentList', () => {
     expect(screen.getByText('board.png')).toBeTruthy()
   })
 
-  it('shows a sent Gateway image as a thumbnail read through main', async () => {
+  it('shows a sent Maru Server image as a thumbnail read through main', async () => {
     const thumbnail = vi.fn(async () => ({
       ok: true as const,
       url: 'data:image/png;base64,iVBORw0KGgo=',
@@ -113,17 +111,17 @@ describe('AttachmentList', () => {
       value: { localFiles: { open: vi.fn(), reveal: vi.fn(), thumbnail, pathForFile: () => null } },
     })
 
-    renderList([sentGatewayImage], 'above-bubble')
+    renderList([sentServerImage], 'above-bubble')
     expect(
       await screen.findByRole('img', { name: 'Screenshot 2026-11-18 at 7.33.20 PM.png' }),
     ).toBeTruthy()
-    expect(thumbnail).toHaveBeenCalledWith(sentGatewayImage.ref, MESSAGE_IMAGE_MAX_EDGE)
+    expect(thumbnail).toHaveBeenCalledWith(sentServerImage.ref, MESSAGE_IMAGE_MAX_EDGE)
 
     fireEvent.click(
       screen.getByRole('button', { name: 'Open Screenshot 2026-11-18 at 7.33.20 PM.png' }),
     )
     expect(within(screen.getByRole('dialog')).getByRole('img')).toBeTruthy()
-    expect(thumbnail).toHaveBeenCalledWith(sentGatewayImage.ref, 2048)
+    expect(thumbnail).toHaveBeenCalledWith(sentServerImage.ref, 2048)
   })
 
   it('keeps small 144px thumbnails for inline attachments', async () => {
@@ -138,21 +136,21 @@ describe('AttachmentList', () => {
       value: { localFiles: { open: vi.fn(), reveal: vi.fn(), thumbnail, pathForFile: () => null } },
     })
 
-    renderList([sentGatewayImage], 'inline')
+    renderList([sentServerImage], 'inline')
     expect(
       await screen.findByRole('img', { name: 'Screenshot 2026-11-18 at 7.33.20 PM.png' }),
     ).toBeTruthy()
-    expect(thumbnail).toHaveBeenCalledWith(sentGatewayImage.ref, THUMB_MAX_EDGE)
+    expect(thumbnail).toHaveBeenCalledWith(sentServerImage.ref, THUMB_MAX_EDGE)
   })
 
-  it('keeps a sent Gateway image as a chip when main cannot read it', async () => {
+  it('keeps a sent Maru Server image as a chip when main cannot read it', async () => {
     const thumbnail = vi.fn(async () => ({ ok: false as const, error: 'File not found.' }))
     Object.defineProperty(window, 'maru', {
       configurable: true,
       value: { localFiles: { open: vi.fn(), reveal: vi.fn(), thumbnail, pathForFile: () => null } },
     })
 
-    renderList([sentGatewayImage], 'above-bubble')
+    renderList([sentServerImage], 'above-bubble')
     expect(
       await screen.findByText('Screenshot 2026-11-18 at 7.33.20 PM.png', {
         selector: '.attachment-chip .attachment-name',
@@ -161,7 +159,7 @@ describe('AttachmentList', () => {
     expect(screen.queryByRole('img')).toBeNull()
   })
 
-  it('offers Open and Save for a file the bot sent through the Gateway', () => {
+  it('offers Open and Save for a file the bot sent through Maru Server', () => {
     const open = vi.fn(async () => ({ ok: true as const }))
     const save = vi.fn(async () => ({ ok: true as const }))
     Object.defineProperty(window, 'maru', {
@@ -174,7 +172,7 @@ describe('AttachmentList', () => {
       name: 'report.pdf',
       mimeType: 'application/pdf',
       size: 0,
-      ref: '/__openclaw__/assistant-media?source=notes%2Freport.pdf&sessionKey=agent%3Atest-box%3Amain',
+      ref: `media://${'e'.repeat(64)}`,
     }
 
     renderList([report])
@@ -185,7 +183,7 @@ describe('AttachmentList', () => {
     expect(screen.queryByRole('button', { name: 'Reveal report.pdf in folder' })).toBeNull()
   })
 
-  it('saves an image the bot sent at full size from the Gateway', async () => {
+  it('saves an image the bot sent at full size from Maru Server', async () => {
     const save = vi.fn(async () => ({ ok: true as const }))
     const thumbnail = vi.fn(async () => ({
       ok: true as const,
@@ -203,7 +201,7 @@ describe('AttachmentList', () => {
       name: 'avatar-01.png',
       mimeType: 'image/png',
       size: 8605,
-      ref: '/api/chat/media/outgoing/agent%3Atest-box%3Amain/0001/full',
+      ref: `media://${'f'.repeat(64)}`,
       alt: 'avatar-01.png',
     }
 
@@ -244,7 +242,7 @@ describe('AttachmentList', () => {
     expect(screen.getByRole('dialog')).toBeTruthy()
   })
 
-  it('renders http media from __openclaw.media transcript fixtures inline', () => {
+  it('renders http media from transcript fixtures inline', () => {
     renderList([transcriptImageFromMedia])
     expect(screen.getByRole('img', { name: 'shot.jpg' })).toBeTruthy()
   })

@@ -1,12 +1,8 @@
-import type { ConnectionProblem } from './problems'
-
 export type ApprovalKind = 'exec' | 'plugin'
 
 export interface ApprovalRequest {
   readonly id: string
   readonly kind: ApprovalKind
-  /** Set on a request from a Maru Server bot; absent for the Gateway. */
-  readonly source?: 'maru-server'
   readonly agentId: string | null
   readonly sessionKey: string | null
   readonly action: string
@@ -19,19 +15,11 @@ export interface ApprovalRequest {
 
 export type ApprovalDecision = 'allow-once' | 'deny'
 
-export type GatewayLink =
-  | { readonly state: 'connecting' }
-  | { readonly state: 'connected' }
-  | { readonly state: 'offline'; readonly problem: ConnectionProblem }
-  | { readonly state: 'pairing-required'; readonly requestId: string | null }
-
 export type ServerApprovalsState = 'off' | 'connected' | 'offline'
 
 export interface ApprovalsSnapshot {
-  readonly link: GatewayLink
+  readonly state: ServerApprovalsState
   readonly pending: readonly ApprovalRequest[]
-  /** The Maru Server link for requests with `source: 'maru-server'`. */
-  readonly server?: ServerApprovalsState
 }
 
 export type ResolveResult =

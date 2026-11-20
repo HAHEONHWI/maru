@@ -1,9 +1,5 @@
 // @vitest-environment jsdom
-import {
-  createDeviceIdentity,
-  publicKeyRawBase64Url,
-  signDevicePayload,
-} from '@chaeyn/maru-openclaw-bridge'
+import { testDevice } from '../../main/server/test-device'
 import type { EventFrame } from '@chaeyn/maru-protocol'
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -39,7 +35,6 @@ afterEach(async () => {
 })
 
 const index: AssistantIndex = {
-  connection: { kind: 'connected', serverVersion: 'test', scopes: [], methods: [] },
   agents: [
     {
       id: 'scout',
@@ -102,8 +97,8 @@ function browserSignIn(provider: FakeOAuthProvider): ConnectorSignIn {
 }
 
 async function openPanel(server: FakeMaruServer, signIn: ConnectorSignIn = NO_SIGN_IN) {
-  const keys = createDeviceIdentity()
-  const device = server.addDevice(publicKeyRawBase64Url(keys.publicKeyPem))
+  const keys = testDevice()
+  const device = server.addDevice(keys.publicKey)
   const pushes = new Set<(push: AssistantPush) => void>()
   const frames = new Set<(frame: EventFrame) => void>()
   const statuses = new Set<() => void>()
@@ -111,7 +106,7 @@ async function openPanel(server: FakeMaruServer, signIn: ConnectorSignIn = NO_SI
   const client = connectMaruServer({
     url: server.url,
     device,
-    sign: (text) => signDevicePayload(keys.privateKeyPem, text),
+    sign: keys.sign,
     headers: () => undefined,
     onStatus: () => {
       for (const listener of statuses) listener()

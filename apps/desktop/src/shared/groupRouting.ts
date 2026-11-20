@@ -355,15 +355,8 @@ function headerSource(text: string): string | undefined {
   return /\bsourceSession=([^\s\]]+)/.exec(text)?.[1]
 }
 
-/** Strips the OpenClaw inter-session header so the group thread can show the body. */
 export function stripInterSessionHeader(text: string): string {
   const trimmed = text.trim()
   if (!trimmed.startsWith('[Inter-session message]')) return trimmed
-  const lines = trimmed.split('\n')
-  let start = 1
-  if (lines[1]?.includes('This content was routed by OpenClaw')) {
-    start = 2
-    while (start < lines.length && lines[start]?.trim() === '') start += 1
-  }
-  return lines.slice(start).join('\n').trim() || trimmed
+  return trimmed.split('\n').slice(1).join('\n').trim() || trimmed
 }

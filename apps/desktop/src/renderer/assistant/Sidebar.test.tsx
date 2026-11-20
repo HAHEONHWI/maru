@@ -36,7 +36,6 @@ const agent = (id: string, extra: Partial<Agent> = {}): Agent => ({
 })
 
 const index: AssistantIndex = {
-  connection: { kind: 'connecting' },
   server: { kind: 'connected' },
   agents: [
     agent('chief', { name: 'Chief', status: 'working', activity: 'Reading notes' }),
@@ -100,17 +99,6 @@ function stubApi(current: AssistantIndex = index): AssistantApi {
     runRoutine: vi.fn(async () => ({ ok: true as const })),
     openRoutineSession: vi.fn(async () => ({ ok: false as const, error: 'No session yet' })),
     deleteAgent: vi.fn(async () => ({ ok: true as const })),
-    createGroupSession: vi.fn(async (input) => ({
-      ok: true as const,
-      sessionKey: input.sessionKey,
-    })),
-    deleteGroupSession: vi.fn(async () => ({ ok: true as const })),
-    setSessionLabel: vi.fn(async () => ({ ok: true as const })),
-    agentToAgentPolicy: vi.fn(async () => ({
-      ok: true as const,
-      policy: { enabled: true, allow: null, canPatch: true },
-    })),
-    enableAgentToAgent: vi.fn(async () => ({ ok: true as const })),
     subscribe: vi.fn(() => () => undefined),
   } satisfies AssistantApi
 }
@@ -147,7 +135,6 @@ async function renderSidebar(
         memory: null,
         workers: null,
         workspaceLayout: null,
-        modelAccounts: null,
       }}
     >
       <UiProvider container={document.body}>

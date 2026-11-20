@@ -29,7 +29,6 @@ import {
   workerStatusLabel,
   type WorkerSections,
 } from './workerView'
-import { WorkspaceRecommendations } from '../runs/WorkspaceRecommendations'
 import './workers.css'
 
 const WORKED: Record<WorkerView['status'], string> = {
@@ -274,7 +273,6 @@ function TerminalHint({ worker, id }: { worker: WorkerView; id: string }) {
         Add {worker.where.label} as a location in Settings → Workspaces to watch this terminal, or
         run <code>tmux attach -t {worker.attach.target}</code> there.
       </p>
-      <WorkspaceRecommendations title={null} />
     </div>
   )
 }

@@ -24,7 +24,6 @@ export type SaveModelChainInput = { agentId: string; primary: string; fallbacks:
 
 export type SaveModelChainResult = { ok: true } | { ok: false; error: string }
 
-/** OpenClaw keeps fallback chains short; a longer chain only delays the error. */
 export const MAX_FALLBACKS = 8
 
 /** Model refs are `provider/model`; the model part may hold more slashes and colons. */

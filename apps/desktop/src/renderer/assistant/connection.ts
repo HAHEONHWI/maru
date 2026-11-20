@@ -1,63 +1,14 @@
 import { useEffect, useState } from 'react'
-import type { AssistantIndex, ConnectionState } from '../../shared/assistant'
+import type { AssistantIndex } from '../../shared/assistant'
 import type { MaruServerApi, MaruServerStatus, MaruServerView } from '../../shared/connection'
-import { PROBLEMS, type ConnectionProblem } from '../../shared/problems'
 
 export type Tone = 'ok' | 'pending' | 'error'
 
-export type Pairing = { requestId: string | null; deviceId: string }
-
-/** `detail` is the raw cause and `action` the next step, both shown under `text`. */
 export type Summary = {
   tone: Tone
   text: string
   detail?: string
   action?: string
-  pairing?: Pairing
-}
-
-export function problemSummary(problem: ConnectionProblem, tone: Tone = 'error'): Summary {
-  const { title, action } = PROBLEMS[problem.code]
-  return { tone, text: title, detail: problem.detail, action }
-}
-
-export const PAIRING_TITLE = 'Waiting for approval on your Gateway'
-
-/** The id prefix `openclaw devices list` shows, so the owner can match this device. */
-export function shortDeviceCode(deviceId: string): string {
-  return deviceId.slice(0, 8)
-}
-
-export function approveHint({ requestId, deviceId }: Pairing): { lead: string; command: string } {
-  const code = shortDeviceCode(deviceId)
-  return requestId
-    ? {
-        lead: `Approve device ${code} on the Gateway host:`,
-        command: `openclaw devices approve ${requestId}`,
-      }
-    : {
-        lead: `Find the request from device ${code} on the Gateway host:`,
-        command: 'openclaw devices list',
-      }
-}
-
-export function statusSummary(status: ConnectionState): Summary {
-  switch (status.kind) {
-    case 'connected':
-      return { tone: 'ok', text: `Connected to Gateway ${status.serverVersion}` }
-    case 'connecting':
-      return { tone: 'pending', text: 'Connecting…' }
-    case 'reconnecting':
-      return problemSummary(status.problem, 'pending')
-    case 'pairing-required':
-      return {
-        tone: 'pending',
-        text: PAIRING_TITLE,
-        pairing: { requestId: status.requestId, deviceId: status.deviceId },
-      }
-    case 'unavailable':
-      return problemSummary(status.problem)
-  }
 }
 
 export function maruServerSummary(status: MaruServerStatus): Summary {

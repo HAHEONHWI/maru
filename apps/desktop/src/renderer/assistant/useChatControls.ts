@@ -1,7 +1,7 @@
 import { useEffect, useState, useSyncExternalStore } from 'react'
 import {
   applicableOverrides,
-  type Availability,
+  controlAccess,
   type ControlAccess,
   type ControlsView,
   type SessionSettings,
@@ -47,13 +47,6 @@ export type ChatControlsModel = {
   revalidate(): void
 }
 
-function serverAccess(connected: boolean): ControlAccess {
-  const state: Availability = connected
-    ? { ok: true }
-    : { ok: false, reason: 'Connect to Maru Server to change this.' }
-  return { model: state, thinking: state, permission: state, fullAccess: state }
-}
-
 function errorText(error: unknown): string {
   const message = error instanceof Error ? error.message : String(error)
   return message.replace(/^Error invoking remote method '[^']*': (?:\w*Error: )?/, '')
@@ -73,7 +66,7 @@ export function useChatControls(
   const [draft, setDraft] = useState<SessionSettings | null>(null)
   const [error, setError] = useState<string | null>(null)
   const defaults = useSyncExternalStore(chatDefaultsStore.subscribe, chatDefaultsStore.get)
-  const access = serverAccess(link.connected)
+  const access = controlAccess(link.connected)
   const connected = link.connected
 
   // Bumped by Retry; `refresh` rides along so only an explicit retry rebuilds the catalog.

@@ -2,7 +2,6 @@ import type { Message, MessageProvenance } from '../../shared/assistant'
 import { readDirectGroupMarker, readDirectGroupName } from '../../shared/groupRouting'
 import { isGroupSessionKey, parseGroupSessionKey } from '../../shared/groups'
 import { hasInternalWakeTextMarker, isSchedulerProvenance } from '../../shared/sessionPreview'
-import { targetFromSessionsSendInput } from './groupPreamble'
 
 export { isSchedulerProvenance }
 
@@ -25,26 +24,14 @@ const SUBAGENT_COMPLETION_TOOLS = new Set([
   'video_generate',
 ])
 
-/** Leading `[cron:<id> <name>]` tag OpenClaw puts on scheduled prompts. */
-const CRON_TAG_RE = /^\[cron:([^\s\]]+)(?:\s+([^\]]+))?\]/
-
-const INTER_SESSION_PREFIX = '[Inter-session message]'
-const OUTSIDE_SESSION_NOTE_RE =
-  /^\[OpenClaw: \d+ (?:messages occurred outside this Claude session|earlier messages in this chat|messages recorded in this chat since your last reply here(?: \(possibly already in this session\))?) from [\s\S]*?\. Their contents are not included here\.[\s\S]*\]$/
-const ASYNC_COMMAND_PREFIX = 'An async command you ran earlier has completed'
-const EXEC_COMPLETED_RE = /^Exec completed\b/i
-const CLI_RESUME_PREFIX = 'OpenClaw resumed this CLI session after prompt content changed.'
-
 export type SystemEventKind =
   | 'background-task'
   | 'routine'
   | 'routine-lifecycle'
   | 'settings'
-  | 'handoff'
   | 'inter-session'
   | 'group-message'
   | 'subagent'
-  | 'session-resume'
   | 'internal'
   | 'memory-speak-up'
 
@@ -186,104 +173,7 @@ function fromProvenance(message: Message): SystemEvent | null {
   return null
 }
 
-function fromTextMarkers(message: Message): SystemEvent | null {
-  const trimmed = message.text.trim()
-  if (!trimmed) return null
-
-  if (trimmed.startsWith(INTER_SESSION_PREFIX)) {
-    const sessionMatch = /\bsourceSession=([^\s\]]+)/.exec(trimmed)
-    const sourceSessionKey = sessionMatch?.[1]
-    const sourceAgentId = agentIdFromSessionKey(sourceSessionKey)
-    const toolMatch = /\bsourceTool=([^\s\]]+)/.exec(trimmed)
-    const tool = toolMatch?.[1]?.toLowerCase() ?? ''
-    if (SUBAGENT_COMPLETION_TOOLS.has(tool)) {
-      return event('subagent', 'Subagent finished', message, { sourceSessionKey, sourceAgentId })
-    }
-    if (sourceSessionKey && isGroupSessionKey(sourceSessionKey)) {
-      const slug = parseGroupSessionKey(sourceSessionKey)?.slug ?? 'team'
-      return event('group-message', `from team ${slug}`, message, {
-        sourceSessionKey,
-        sourceAgentId,
-      })
-    }
-    const name = sourceAgentId ?? 'another bot'
-    return event('inter-session', `Message from ${name}`, message, {
-      sourceSessionKey,
-      sourceAgentId,
-    })
-  }
-
-  if (
-    trimmed.startsWith(ASYNC_COMMAND_PREFIX) ||
-    trimmed.startsWith('[OpenClaw exec completion]') ||
-    EXEC_COMPLETED_RE.test(trimmed)
-  ) {
-    return event('background-task', 'Background task finished', message)
-  }
-
-  if (trimmed.startsWith(CLI_RESUME_PREFIX)) {
-    return event('session-resume', 'Session resumed', message)
-  }
-
-  if (
-    CRON_TAG_RE.test(trimmed) ||
-    trimmed.startsWith('[OpenClaw heartbeat poll]') ||
-    trimmed.startsWith('[OpenClaw cron wake]')
-  ) {
-    return event('routine', 'Routine ran', message)
-  }
-
-  if (trimmed.startsWith('[OpenClaw session event]')) {
-    return event('internal', 'System notice', message)
-  }
-
-  if (OUTSIDE_SESSION_NOTE_RE.test(trimmed)) {
-    return event('internal', 'System notice', message)
-  }
-
-  return null
-}
-
-function fromSessionsSendTool(message: Message): SystemEvent | null {
-  if (message.role !== 'tool') return null
-  const tool = message.tool?.tool?.trim().toLowerCase() ?? ''
-  if (tool !== 'sessions_send') return null
-  const input = message.tool?.input ?? null
-  const target = targetFromSessionsSendInput(input) ?? 'another bot'
-  return event('handoff', `→ handed to ${target}`, message, {
-    sourceAgentId: target,
-    rawText: handoffDetail(input, target),
-  })
-}
-
-function handoffDetail(input: string | null, target: string): string {
-  const raw = input?.trim() ?? ''
-  if (!raw) return ''
-  let parsed: unknown
-  try {
-    parsed = JSON.parse(raw)
-  } catch {
-    return raw
-  }
-  if (!parsed || typeof parsed !== 'object') return raw
-  const record = parsed as Record<string, unknown>
-  const body = typeof record.message === 'string' ? record.message.trim() : ''
-  if (!body) return raw
-  const session = typeof record.sessionKey === 'string' ? record.sessionKey.trim() : ''
-  const to = session && session !== `agent:${target}:main` ? `${target} (${session})` : target
-  return `To: ${to}\n\n${body}`
-}
-
-/**
- * Classifies a host-generated transcript entry as a compact system event.
- * Provenance and `display: false` win; stable text markers are a fallback only.
- * Outbound `sessions_send` tool rows become "→ handed to <bot>".
- * Real user messages (including `external_user`) return null.
- */
 export function readSystemEvent(message: Message): SystemEvent | null {
-  const handoff = fromSessionsSendTool(message)
-  if (handoff) return handoff
-
   if (message.role !== 'user') return null
 
   const directGroup = readDirectGroupOrigin(message)
@@ -299,16 +189,12 @@ export function readSystemEvent(message: Message): SystemEvent | null {
   const fromMeta = fromProvenance(message)
   if (fromMeta) return fromMeta
 
-  if (message.display === false) {
-    return event('internal', 'System notice', message)
-  }
-
-  return fromTextMarkers(message)
+  return message.display === false ? event('internal', 'System notice', message) : null
 }
 
 export function systemEventIcon(
   kind: SystemEventKind,
-): 'bolt' | 'clock' | 'chat' | 'subagents' | 'retry' | 'alert' | 'file' {
+): 'bolt' | 'clock' | 'chat' | 'subagents' | 'alert' | 'file' {
   switch (kind) {
     case 'background-task':
       return 'bolt'
@@ -317,14 +203,11 @@ export function systemEventIcon(
       return 'clock'
     case 'settings':
       return 'alert'
-    case 'handoff':
     case 'inter-session':
     case 'group-message':
       return 'chat'
     case 'subagent':
       return 'subagents'
-    case 'session-resume':
-      return 'retry'
     case 'memory-speak-up':
       return 'file'
     case 'internal':

@@ -12,15 +12,7 @@ import { stripGroupPostPreamble } from './groupRouting'
 
 export const NOTHING_NEW_PREVIEW = 'Nothing new'
 
-/** Leading `[cron:<id> <name>]` tag OpenClaw puts on scheduled prompts. */
 const CRON_TAG_RE = /^\[cron:([^\s\]]+)(?:\s+([^\]]+))?\]/
-
-const WAKE_MARKERS = [
-  '[OpenClaw heartbeat poll]',
-  '[OpenClaw cron wake]',
-  '[OpenClaw exec completion]',
-  '[OpenClaw session event]',
-] as const
 
 const SCHEDULER_SOURCE_TOOLS = new Set([
   'cron',
@@ -47,8 +39,7 @@ export function isSchedulerProvenance(provenance: MessageProvenance | undefined)
 export function hasInternalWakeTextMarker(text: string): boolean {
   const trimmed = text.trim()
   if (!trimmed) return false
-  if (CRON_TAG_RE.test(trimmed)) return true
-  return WAKE_MARKERS.some((marker) => trimmed === marker || trimmed.startsWith(`${marker}\n`))
+  return CRON_TAG_RE.test(trimmed)
 }
 
 /**

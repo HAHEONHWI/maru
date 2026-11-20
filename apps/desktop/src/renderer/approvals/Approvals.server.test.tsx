@@ -61,7 +61,7 @@ async function openApprovals() {
 function windowApi(service: ServerApprovalsService): ApprovalsApi {
   const merged = (): ApprovalsSnapshot => {
     const fromServer = service.snapshot()
-    return { link: { state: 'connected' }, pending: fromServer.pending, server: fromServer.state }
+    return { state: fromServer.state, pending: fromServer.pending }
   }
   return {
     snapshot: async () => merged(),

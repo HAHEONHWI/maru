@@ -19,7 +19,7 @@ vi.mock('../assistant/context', () => ({
     view: null,
     rail: { open: true, tab: 'workers' },
     index: {
-      connection: { kind: 'connected' },
+      server: { kind: 'connected' },
       agents: [],
       sessions: [],
       routines: [],

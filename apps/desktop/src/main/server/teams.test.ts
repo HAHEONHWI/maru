@@ -1,8 +1,4 @@
-import {
-  createDeviceIdentity,
-  publicKeyRawBase64Url,
-  signDevicePayload,
-} from '@chaeyn/maru-openclaw-bridge'
+import { testDevice } from './test-device'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { AssistantPush } from '../../shared/assistant'
 import { teamSessionKey } from '../../shared/teams'
@@ -26,15 +22,15 @@ async function setup() {
   server.createBot('scout', 'Scout')
   server.createBot('writer', 'Writer')
   server.createTeam(TEAM, 'Research desk', 'lead', ['lead', 'scout', 'writer'])
-  const keys = createDeviceIdentity()
-  const device = server.addDevice(publicKeyRawBase64Url(keys.publicKeyPem))
+  const keys = testDevice()
+  const device = server.addDevice(keys.publicKey)
   const pushes: AssistantPush[] = []
   let ids = 0
   let chat: ServerAssistant | null = null
   const client: MaruServerClient = connectMaruServer({
     url: server.url,
     device,
-    sign: (text) => signDevicePayload(keys.privateKeyPem, text),
+    sign: keys.sign,
     headers: () => undefined,
     onStatus: () => undefined,
     onRoster: () => undefined,
@@ -61,7 +57,7 @@ async function setup() {
 describe('Maru Server teams: members', () => {
   it('lists the team from team.* with its leader and members', async () => {
     const h = await setup()
-    const { index } = serverIndex({ kind: 'connecting' }, h.client.roster())
+    const { index } = serverIndex(h.client.roster())
     expect(index.serverTeams).toEqual([
       expect.objectContaining({
         id: TEAM,

@@ -1,10 +1,6 @@
-import {
-  createDeviceIdentity,
-  publicKeyRawBase64Url,
-  signDevicePayload,
-} from '@chaeyn/maru-openclaw-bridge'
+import { testDevice } from './test-device'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import type { ConnectionState, Routine } from '../../shared/assistant'
+import type { Routine } from '../../shared/assistant'
 import { FakeMaruServer } from './fake-server'
 import { serverIndex } from './roster'
 import { createMaruServerService } from './service'
@@ -13,8 +9,6 @@ const cleanups: (() => Promise<void> | void)[] = []
 afterEach(async () => {
   for (const cleanup of cleanups.splice(0).reverse()) await cleanup()
 })
-
-const connection: ConnectionState = { kind: 'connecting' }
 
 function routine(id: string, agentId: string | null): Routine {
   return {
@@ -36,14 +30,14 @@ function routine(id: string, agentId: string | null): Routine {
 async function pairedService() {
   const server = await FakeMaruServer.start()
   cleanups.push(() => server.close())
-  const keys = createDeviceIdentity()
+  const keys = testDevice()
   let text: string | null = null
   const open = () => {
     const service = createMaruServerService({
       file: { read: () => text, write: (next) => (text = next) },
       identity: {
-        publicKey: publicKeyRawBase64Url(keys.publicKeyPem),
-        sign: (payload) => signDevicePayload(keys.privateKeyPem, payload),
+        publicKey: keys.publicKey,
+        sign: keys.sign,
       },
       headers: () => undefined,
       fetch: (url, init) => fetch(url, init),
@@ -63,8 +57,8 @@ describe('roster from Maru Server only', () => {
   it('is off by default and lists no bots', async () => {
     const { service } = await pairedService()
     expect(service.view()).toEqual({ url: null, status: { kind: 'off' } })
-    expect(serverIndex(connection, service.roster())).toEqual({
-      index: { connection, agents: [], sessions: [], routines: [] },
+    expect(serverIndex(service.roster())).toEqual({
+      index: { agents: [], sessions: [], routines: [] },
       unread: 0,
     })
   })
@@ -81,7 +75,7 @@ describe('roster from Maru Server only', () => {
     await until(() => service.view().status.kind === 'connected')
     await until(() => service.roster().bots.length === 2)
 
-    const built = serverIndex(connection, service.roster())
+    const built = serverIndex(service.roster())
     expect(built.index.agents.map((agent) => [agent.id, agent.backend])).toEqual([
       ['helper', 'maru-server'],
       ['main', 'maru-server'],
@@ -103,17 +97,14 @@ describe('roster from Maru Server only', () => {
     await service.pair({ url: server.url, code: server.issueCode() })
     await until(() => service.roster().bots.length === 2)
 
-    const built = serverIndex(connection, service.roster(), { kind: 'connected' })
+    const built = serverIndex(service.roster(), { kind: 'connected' })
     expect(built.index.serverPaired).toBe(true)
     expect(built.index.server).toEqual({ kind: 'connected' })
-    expect(built.index.connection).toBe(connection)
     expect(built.index.sessions.map((session) => [session.key, session.agentId])).toEqual([
       ['agent:helper:main', 'helper'],
       ['agent:main:main', 'main'],
     ])
-    expect(serverIndex(connection, { bots: [], conversations: [] }).index.serverPaired).toBe(
-      undefined,
-    )
+    expect(serverIndex({ bots: [], conversations: [] }).index.serverPaired).toBe(undefined)
   })
 
   it('keeps only the routines of server bots', async () => {
@@ -123,9 +114,9 @@ describe('roster from Maru Server only', () => {
     await until(() => service.roster().bots.length === 1)
 
     const routines = [routine('digest', 'helper'), routine('gone', 'other'), routine('free', null)]
-    expect(
-      serverIndex(connection, service.roster(), { kind: 'connected' }, routines).index.routines,
-    ).toEqual([routines[0]])
+    expect(serverIndex(service.roster(), { kind: 'connected' }, routines).index.routines).toEqual([
+      routines[0],
+    ])
   })
 
   it('orders and previews a server chat by its last row, live from conversation events', async () => {
@@ -133,7 +124,7 @@ describe('roster from Maru Server only', () => {
     server.createBot('helper', 'Helper')
     await service.pair({ url: server.url, code: server.issueCode() })
     await until(() => service.roster().bots.length === 1)
-    const chat = () => serverIndex(connection, service.roster()).index.sessions.at(-1)
+    const chat = () => serverIndex(service.roster()).index.sessions.at(-1)
     expect(chat()).toMatchObject({ preview: '', updatedAt: Date.parse('2026-01-02T03:04:05.000Z') })
 
     server.userMessage('helper-main', 'q', 'Plan the week\nwith details')
@@ -156,7 +147,7 @@ describe('roster from Maru Server only', () => {
 
     expect(service.remove()).toEqual({ url: null, status: { kind: 'off' } })
     expect(rosters.at(-1)).toEqual([])
-    expect(serverIndex(connection, service.roster()).index.agents).toEqual([])
+    expect(serverIndex(service.roster()).index.agents).toEqual([])
   })
 
   it('refuses a used code and keeps the setting off', async () => {

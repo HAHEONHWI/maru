@@ -57,7 +57,6 @@ function renderPicker(paneId: string) {
     connection: null,
     memory: null,
     workers: null,
-    modelAccounts: null,
     workspaceLayout: null,
   }
   const view = render(

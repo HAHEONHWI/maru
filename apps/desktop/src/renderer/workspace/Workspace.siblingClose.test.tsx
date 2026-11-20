@@ -43,7 +43,7 @@ vi.mock('../assistant/context', async (importOriginal) => {
     useAssistantState: () => ({
       view: null,
       rail: { open: true, tab: 'workers' },
-      index: { connection: { kind: 'connected' }, agents: [], sessions: [], routines: [] },
+      index: { server: { kind: 'connected' }, agents: [], sessions: [], routines: [] },
     }),
   }
 })

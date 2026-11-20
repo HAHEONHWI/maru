@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import type { AssistantApi, ConnectionState } from '../../shared/assistant'
+import type { AssistantApi } from '../../shared/assistant'
 import type { MaruServerView } from '../../shared/connection'
 import { AssistantApp } from './AssistantPanel'
 import { ConnectionSettings } from './ConnectionSettings'
@@ -48,16 +48,10 @@ function maruServerApi(initial: MaruServerView = { url: null, status: { kind: 'o
   }
 }
 
-function disconnectedAssistant(
-  connection: ConnectionState = {
-    kind: 'unavailable',
-    problem: { code: 'gateway-auth-failed', detail: 'AUTH_TOKEN_MISSING: token missing' },
-  },
-): AssistantApi {
+function disconnectedAssistant(): AssistantApi {
   return {
     snapshot: vi.fn(async () => ({
       index: {
-        connection,
         agents: [],
         sessions: [],
         routines: [],
@@ -77,17 +71,6 @@ function disconnectedAssistant(
     updateRoutineSchedule: vi.fn(async () => ({ ok: true as const })),
     runRoutine: vi.fn(async () => ({ ok: true as const })),
     deleteAgent: vi.fn(async () => ({ ok: false as const, error: 'unavailable' })),
-    createGroupSession: vi.fn(async (input) => ({
-      ok: true as const,
-      sessionKey: input.sessionKey,
-    })),
-    deleteGroupSession: vi.fn(async () => ({ ok: true as const })),
-    setSessionLabel: vi.fn(async () => ({ ok: true as const })),
-    agentToAgentPolicy: vi.fn(async () => ({
-      ok: true as const,
-      policy: { enabled: true, allow: null, canPatch: true },
-    })),
-    enableAgentToAgent: vi.fn(async () => ({ ok: true as const })),
     openRoutineSession: vi.fn(async () => ({ ok: false as const, error: 'No session yet' })),
     subscribe: vi.fn(() => () => undefined),
   }

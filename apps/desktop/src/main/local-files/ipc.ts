@@ -2,15 +2,15 @@ import { copyFile } from 'node:fs/promises'
 import type { BrowserWindow, IpcMain, WebContents } from 'electron'
 import {
   LOCAL_FILE_CHANNELS,
-  parseGatewayMediaPath,
   parseServerMediaRef,
   type LocalFileOpenResult,
   type LocalFileThumbnailResult,
 } from '../../shared/local-files'
-import type { GatewayMediaResult } from './gateway-media'
 import { resolveLocalFile, resolveLocalPath } from './paths'
 
 type IpcMainLike = Pick<IpcMain, 'handle' | 'removeHandler'>
+
+export type MediaResult = { ok: true; path: string } | { ok: false; error: string }
 
 export type LocalFilesIpcDeps = {
   ipc: IpcMainLike
@@ -19,9 +19,7 @@ export type LocalFilesIpcDeps = {
   showItemInFolder: (path: string) => void
   /** Asks where to save a file named `name`; null when the user cancels. */
   chooseSavePath?: (name: string) => Promise<string | null>
-  /** Fetches a Gateway media ref into a local cache file. */
-  gatewayMedia?: (ref: string) => Promise<GatewayMediaResult>
-  serverMedia?: (ref: string) => Promise<GatewayMediaResult>
+  serverMedia?: (ref: string) => Promise<MediaResult>
 }
 
 function fromAppWindow(getWindow: () => BrowserWindow | null, sender: WebContents): boolean {
@@ -36,20 +34,12 @@ export function registerLocalFilesIpc({
   openPath,
   showItemInFolder,
   chooseSavePath,
-  gatewayMedia,
   serverMedia,
 }: LocalFilesIpcDeps): () => void {
-  // Gateway and Maru Server media become cached local files; every other value passes through to the path checks.
-  const materialize = async (
-    raw: unknown,
-  ): Promise<GatewayMediaResult | { ok: true; path: unknown }> => {
-    if (parseServerMediaRef(raw)) {
-      if (!serverMedia) return { ok: false, error: 'Not connected to a Maru Server.' }
-      return serverMedia(raw as string)
-    }
-    if (!parseGatewayMediaPath(raw)) return { ok: true, path: raw }
-    if (!gatewayMedia) return { ok: false, error: 'Not connected to a Gateway.' }
-    return gatewayMedia(raw as string)
+  const materialize = async (raw: unknown): Promise<MediaResult | { ok: true; path: unknown }> => {
+    if (!parseServerMediaRef(raw)) return { ok: true, path: raw }
+    if (!serverMedia) return { ok: false, error: 'Not connected to a Maru Server.' }
+    return serverMedia(raw as string)
   }
 
   ipc.handle(

@@ -1,8 +1,3 @@
-/**
- * Per-bot memory / artifacts folder map (spec 0020).
- * Canonical OpenClaw paths stay the write targets for bootstrap injection.
- */
-
 export type MemoryType =
   | 'profile'
   | 'facts'
@@ -113,7 +108,6 @@ export function memoryTypeOfPath(name: string): MemoryType | null {
   return classifyMemoryPath(name)?.type ?? null
 }
 
-/** Preferred OpenClaw write path for a type (bootstrap-safe). */
 export function canonicalPathForType(type: MemoryType, detail?: string): string | null {
   switch (type) {
     case 'profile':
@@ -250,7 +244,6 @@ export type MigrationPlanItem = {
   readonly action: 'copy-if-missing'
 }
 
-/** Non-destructive migration steps from legacy OpenClaw files to the target layout. */
 export function planMemoryMigration(listedNames: readonly string[]): MigrationPlanItem[] {
   const set = new Set(listedNames)
   const plan: MigrationPlanItem[] = []

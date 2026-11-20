@@ -20,7 +20,7 @@ function renderEvent(event: SystemEventModel, agents: Agent[] = []) {
     index: {
       agents,
       sessions: [],
-      connection: { kind: 'connected' },
+      server: { kind: 'connected' },
       routines: [],
     },
   } as unknown as AssistantState
@@ -49,36 +49,14 @@ describe('SystemEvent', () => {
     expect(screen.getByText(/Output: ok/)).toBeTruthy()
   })
 
-  it('expands a handoff row to the passed message', () => {
-    const event = readSystemEvent({
-      id: 'tool-send-1',
-      role: 'tool',
-      text: '',
-      timestamp: 1,
-      attachments: [],
-      error: false,
-      tool: {
-        tool: 'sessions_send',
-        title: 'sessions_send',
-        input: '{"agentId":"research","message":"Please check the queue."}',
-        output: 'ok',
-      },
-    })
-    if (!event) throw new Error('expected handoff system event')
-    renderEvent(event)
-    fireEvent.click(screen.getByRole('button', { name: /handed to research/ }))
-    expect(screen.getByText(/To: research/)).toBeTruthy()
-    expect(screen.getByText(/Please check the queue\./)).toBeTruthy()
-  })
-
   it('renders no expandable detail when there is nothing to show', () => {
     const { container } = renderEvent({
-      kind: 'handoff',
-      label: '→ handed to research',
+      kind: 'inter-session',
+      label: 'Message from research',
       rawText: '',
       sourceAgentId: 'research',
     })
-    expect(screen.getByText('→ handed to research')).toBeTruthy()
+    expect(screen.getByText('Message from research')).toBeTruthy()
     expect(screen.queryByRole('button')).toBeNull()
     expect(container.querySelector('.system-event-raw')).toBeNull()
   })

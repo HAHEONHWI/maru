@@ -1,5 +1,4 @@
 import { describe, expect, it } from 'vitest'
-import type { ConnectionState } from './assistant'
 import {
   applicableOverrides,
   controlAccess,
@@ -7,46 +6,17 @@ import {
   type ControlsView,
 } from './session-settings'
 
-const connected = (
-  scopes: string[],
-  methods = ['models.list', 'sessions.patch'],
-): ConnectionState => ({
-  kind: 'connected',
-  serverVersion: 'test',
-  scopes,
-  methods,
-})
-
 describe('controlAccess', () => {
-  it('allows everything but full access with write scope', () => {
-    const access = controlAccess(connected(['operator.read', 'operator.write']))
-    expect(access.model).toEqual({ ok: true })
-    expect(access.permission).toEqual({ ok: true })
-    expect(access.fullAccess).toEqual({
-      ok: false,
-      reason:
-        'Full access needs the operator.admin scope. This device has operator.read, operator.write.',
+  it('allows every control only while Maru Server is connected', () => {
+    expect(controlAccess(true)).toEqual({
+      model: { ok: true },
+      thinking: { ok: true },
+      permission: { ok: true },
+      fullAccess: { ok: true },
     })
-  })
-
-  it('allows full access with the admin scope', () => {
-    expect(controlAccess(connected(['operator.admin'])).fullAccess).toEqual({ ok: true })
-  })
-
-  it('names the missing scope, the missing method, or the lost connection', () => {
-    expect(controlAccess(connected(['operator.read'])).thinking).toEqual({
+    expect(controlAccess(false).permission).toEqual({
       ok: false,
-      reason: 'Needs the operator.write scope. This device has operator.read.',
-    })
-    const noModels = controlAccess(connected(['operator.write'], ['sessions.patch']))
-    expect(noModels.model).toEqual({
-      ok: false,
-      reason: 'This Gateway does not offer models.list.',
-    })
-    expect(noModels.thinking).toEqual({ ok: true })
-    expect(controlAccess({ kind: 'connecting' }).permission).toEqual({
-      ok: false,
-      reason: 'Connect to the Gateway to change this.',
+      reason: 'Connect to Maru Server to change this.',
     })
   })
 })
@@ -75,13 +45,20 @@ describe('applicableOverrides', () => {
     },
   }
 
-  it('drops defaults the Gateway or this device cannot apply', () => {
-    const access = controlAccess(connected(['operator.write']))
+  it('drops defaults the server cannot apply, and every default while offline', () => {
+    const access = controlAccess(true)
     expect(
       applicableOverrides(
         { model: 'acme/b', thinkingLevel: 'max', permissionMode: 'full' },
         view,
         access,
+      ),
+    ).toEqual({ model: null, thinkingLevel: null, permissionMode: 'full' })
+    expect(
+      applicableOverrides(
+        { model: 'acme/a', thinkingLevel: 'high', permissionMode: 'guarded' },
+        view,
+        controlAccess(false),
       ),
     ).toEqual({ model: null, thinkingLevel: null, permissionMode: null })
     expect(

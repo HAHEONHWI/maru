@@ -32,15 +32,6 @@ import {
 } from '../shared/local-files'
 import { createMemoryApi } from './memoryApi'
 import { createWorkersApi } from './workersApi'
-import {
-  MODEL_ACCOUNTS_CHANNELS,
-  type LoginNextInput,
-  type LoginStartInput,
-  type ModelAccountsApi,
-  type ProbeInput,
-  type RemoveAccountInput,
-  type SetApiKeyInput,
-} from '../shared/model-accounts'
 import { CLEANUP_CHANNEL, type CleanupApi } from '../shared/cleanup'
 import { CLIPBOARD_CHANNELS, type ClipboardApi } from '../shared/clipboard'
 import {
@@ -110,8 +101,6 @@ const runs: RunsApi = {
   openTerminal: (input) => ipcRenderer.invoke(RUNS_CHANNEL.openTerminal, input),
   closeTerminal: (key) => ipcRenderer.invoke(RUNS_CHANNEL.closeTerminal, key),
   launch: (input) => ipcRenderer.invoke(RUNS_CHANNEL.launch, input),
-  nodeStatus: () => ipcRenderer.invoke(RUNS_CHANNEL.nodeStatus),
-  candidates: () => ipcRenderer.invoke(RUNS_CHANNEL.candidates),
   testHost: (host) => ipcRenderer.invoke(RUNS_CHANNEL.testHost, host),
   copy: (text) => ipcRenderer.invoke(RUNS_CHANNEL.copy, text),
   readClipboard: () => ipcRenderer.invoke(RUNS_CHANNEL.readClipboard),
@@ -152,17 +141,9 @@ const assistant: AssistantApi = {
   deleteRoutine: (id) => ipcRenderer.invoke(ASSISTANT_CHANNELS.deleteRoutine, id),
   createAgent: (input) => ipcRenderer.invoke(ASSISTANT_CHANNELS.createAgent, input),
   deleteAgent: (agentId) => ipcRenderer.invoke(ASSISTANT_CHANNELS.deleteAgent, agentId),
-  createGroupSession: (input) => ipcRenderer.invoke(ASSISTANT_CHANNELS.createGroupSession, input),
-  deleteGroupSession: (sessionKey) =>
-    ipcRenderer.invoke(ASSISTANT_CHANNELS.deleteGroupSession, sessionKey),
-  setSessionLabel: (sessionKey, label) =>
-    ipcRenderer.invoke(ASSISTANT_CHANNELS.setSessionLabel, sessionKey, label),
   createTeam: (input) => ipcRenderer.invoke(ASSISTANT_CHANNELS.createTeam, input),
   updateTeam: (input) => ipcRenderer.invoke(ASSISTANT_CHANNELS.updateTeam, input),
   deleteTeam: (id) => ipcRenderer.invoke(ASSISTANT_CHANNELS.deleteTeam, id),
-  agentToAgentPolicy: () => ipcRenderer.invoke(ASSISTANT_CHANNELS.agentToAgentPolicy),
-  enableAgentToAgent: () => ipcRenderer.invoke(ASSISTANT_CHANNELS.enableAgentToAgent),
-  accountCapabilities: () => ipcRenderer.invoke(ASSISTANT_CHANNELS.accountCapabilities),
   modelChains: () => ipcRenderer.invoke(ASSISTANT_CHANNELS.modelChains),
   saveModelChain: (input) => ipcRenderer.invoke(ASSISTANT_CHANNELS.saveModelChain, input),
   subscribe: (listener) => {
@@ -192,19 +173,6 @@ const connection: ConnectionApi = {
 const memory = createMemoryApi(ipcRenderer)
 
 const workers = createWorkersApi(ipcRenderer)
-
-const modelAccounts: ModelAccountsApi = {
-  list: (agentId) => ipcRenderer.invoke(MODEL_ACCOUNTS_CHANNELS.list, agentId ?? null),
-  setApiKey: (input: SetApiKeyInput) =>
-    ipcRenderer.invoke(MODEL_ACCOUNTS_CHANNELS.setApiKey, input),
-  probe: (input: ProbeInput) => ipcRenderer.invoke(MODEL_ACCOUNTS_CHANNELS.probe, input),
-  remove: (input: RemoveAccountInput) => ipcRenderer.invoke(MODEL_ACCOUNTS_CHANNELS.remove, input),
-  loginStart: (input: LoginStartInput) =>
-    ipcRenderer.invoke(MODEL_ACCOUNTS_CHANNELS.loginStart, input),
-  loginNext: (input: LoginNextInput) =>
-    ipcRenderer.invoke(MODEL_ACCOUNTS_CHANNELS.loginNext, input),
-  loginCancel: (sessionId) => ipcRenderer.invoke(MODEL_ACCOUNTS_CHANNELS.loginCancel, sessionId),
-}
 
 const subscriptions: SubscriptionsApi = {
   snapshot: () => ipcRenderer.invoke(SUBSCRIPTIONS_CHANNELS.snapshot),
@@ -403,7 +371,6 @@ const bridge: MaruBridge = {
   connection,
   memory,
   workers,
-  modelAccounts,
   subscriptions,
   agentAppearance,
   clientPrefs,

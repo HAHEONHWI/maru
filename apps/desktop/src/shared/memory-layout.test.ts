@@ -11,7 +11,7 @@ import {
 } from './memory-layout'
 
 describe('classifyMemoryPath', () => {
-  it('maps OpenClaw bootstrap names and target aliases', () => {
+  it('maps bootstrap names and target aliases', () => {
     expect(classifyMemoryPath('USER.md')).toEqual({ type: 'profile', canonical: true })
     expect(classifyMemoryPath('memory/profile.md')).toEqual({ type: 'profile', canonical: false })
     expect(classifyMemoryPath('MEMORY.md')).toEqual({ type: 'facts', canonical: true })

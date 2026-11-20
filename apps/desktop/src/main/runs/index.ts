@@ -1,6 +1,5 @@
 import { app, clipboard, ipcMain, type BrowserWindow } from 'electron'
 import { mkdirSync } from 'node:fs'
-import { hostname } from 'node:os'
 import { join } from 'node:path'
 import type { MainLog } from '../log'
 import {
@@ -10,11 +9,7 @@ import {
   createSshSource,
   createTmux,
   createWorkspacesStore,
-  nodeStatusFrom,
-  nodeStatusProblem,
   resolveLoginPath,
-  type NotifySendInput,
-  type NotifySendResult,
   type SpawnPty,
   type SshConnection,
   type WorkspacesStore,
@@ -23,14 +18,8 @@ import { registerCandidatesIpc, spawnSsh } from './candidates-ipc'
 import { registerRunsIpc } from './ipc'
 
 export interface RunsHost {
-  /** The Gateway's `node.list`, from the assistant connection. */
-  readonly listNodes: () => Promise<unknown>
-  /** The configured Gateway URL, for recommending its host as a location. */
-  readonly gatewayUrl?: () => string | null
   /** Shared with Cleanup so both read the same workspaces file. */
   readonly settings?: WorkspacesStore
-  /** One chat.send to the bot that owns a finished run (issue #151). */
-  readonly sendCompletion?: (input: NotifySendInput) => Promise<NotifySendResult>
   readonly log?: Pick<MainLog, 'warn' | 'info'>
 }
 
@@ -66,10 +55,6 @@ export function registerRuns(window: BrowserWindow, host: RunsHost): () => void 
     )
   const disposeCandidates = registerCandidatesIpc({
     ipcMain,
-    settings,
-    gatewayUrl: host.gatewayUrl ?? (() => null),
-    listNodes: host.listNodes,
-    hostname: hostname(),
     ssh,
     runSsh: spawnSsh(env),
     ready,
@@ -89,14 +74,6 @@ export function registerRuns(window: BrowserWindow, host: RunsHost): () => void 
       env,
       ready,
       pid: process.pid,
-      nodeStatus: async () => {
-        try {
-          return nodeStatusFrom(await host.listNodes(), hostname())
-        } catch (error) {
-          return nodeStatusProblem(error)
-        }
-      },
-      sendCompletion: host.sendCompletion,
       log: host.log,
     },
   })

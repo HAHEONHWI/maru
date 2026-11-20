@@ -3,11 +3,7 @@ import { mkdtemp, readdir, readFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { IpcMain } from 'electron'
-import {
-  createDeviceIdentity,
-  publicKeyRawBase64Url,
-  signDevicePayload,
-} from '@chaeyn/maru-openclaw-bridge'
+import { testDevice } from './test-device'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { OutgoingFile } from '../../shared/assistant'
 import { LOCAL_FILE_CHANNELS, serverMediaRef } from '../../shared/local-files'
@@ -43,9 +39,9 @@ async function setup() {
   const server = await FakeMaruServer.start()
   cleanups.push(() => server.close())
   server.createBot('scout', 'Scout')
-  const keys = createDeviceIdentity()
-  const device = server.addDevice(publicKeyRawBase64Url(keys.publicKeyPem))
-  const sign = (text: string) => signDevicePayload(keys.privateKeyPem, text)
+  const keys = testDevice()
+  const device = server.addDevice(keys.publicKey)
+  const sign = (text: string) => keys.sign(text)
   const client = connectMaruServer({
     url: server.url,
     device,
@@ -220,14 +216,12 @@ describe('Maru Server media: a received attachment renders from the reference', 
 
     const target = join(await tempDir(), '..', 'saved.png')
     const { ipc, handlers } = fakeIpc()
-    const gatewayMedia = vi.fn()
     registerLocalFilesIpc({
       ipc,
       getWindow: () => null,
       openPath: vi.fn(),
       showItemInFolder: vi.fn(),
       chooseSavePath: async () => target,
-      gatewayMedia,
       serverMedia: (value) => h.media.resolve(value),
     })
     const event = { sender: { getType: () => 'window' } }
@@ -236,9 +230,8 @@ describe('Maru Server media: a received attachment renders from the reference', 
     ).resolves.toEqual({ ok: true })
     expect(new Uint8Array(await readFile(target))).toEqual(PNG)
 
-    const copied = await readLocalImageBytes(ref, gatewayMedia, (value) => h.media.resolve(value))
+    const copied = await readLocalImageBytes(ref, (value) => h.media.resolve(value))
     expect(copied.ok && new Uint8Array(copied.bytes)).toEqual(PNG)
-    expect(gatewayMedia).not.toHaveBeenCalled()
     expect(h.server.mediaRequests).toEqual([{ method: 'GET', pathname: `/media/${sent.media}` }])
   })
 })
@@ -310,9 +303,8 @@ describe('Maru Server media: an upload error surfaces', () => {
   })
 })
 
-describe('Maru Server media: the Gateway path is untouched', () => {
-  it('sends Gateway refs to the Gateway cache and server refs to the server cache', async () => {
-    const gatewayMedia = vi.fn(async () => ({ ok: false as const, error: 'gateway' }))
+describe('Maru Server media: opening a reference', () => {
+  it('sends server refs to the server cache', async () => {
     const serverMedia = vi.fn(async () => ({ ok: false as const, error: 'server' }))
     const { ipc, handlers } = fakeIpc()
     registerLocalFilesIpc({
@@ -320,34 +312,28 @@ describe('Maru Server media: the Gateway path is untouched', () => {
       getWindow: () => null,
       openPath: vi.fn(),
       showItemInFolder: vi.fn(),
-      gatewayMedia,
       serverMedia,
     })
     const event = { sender: { getType: () => 'window' } }
-    const open = handlers.get(LOCAL_FILE_CHANNELS.open)
-    const gatewayRef = 'media://inbound/a---1.png'
     const serverRef = serverMediaRef(sha(PNG))
-
-    await expect(open?.(event, gatewayRef)).resolves.toEqual({ ok: false, error: 'gateway' })
-    await expect(open?.(event, serverRef)).resolves.toEqual({ ok: false, error: 'server' })
-    expect(gatewayMedia.mock.calls).toEqual([[gatewayRef]])
+    await expect(handlers.get(LOCAL_FILE_CHANNELS.open)?.(event, serverRef)).resolves.toEqual({
+      ok: false,
+      error: 'server',
+    })
     expect(serverMedia.mock.calls).toEqual([[serverRef]])
   })
 
-  it('keeps a server ref away from a Gateway-only setup', async () => {
-    const gatewayMedia = vi.fn()
+  it('says so when no server is paired', async () => {
     const { ipc, handlers } = fakeIpc()
     registerLocalFilesIpc({
       ipc,
       getWindow: () => null,
       openPath: vi.fn(),
       showItemInFolder: vi.fn(),
-      gatewayMedia,
     })
     const event = { sender: { getType: () => 'window' } }
     await expect(
       handlers.get(LOCAL_FILE_CHANNELS.open)?.(event, serverMediaRef(sha(PNG))),
     ).resolves.toEqual({ ok: false, error: 'Not connected to a Maru Server.' })
-    expect(gatewayMedia).not.toHaveBeenCalled()
   })
 })

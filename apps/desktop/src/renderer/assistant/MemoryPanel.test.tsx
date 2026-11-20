@@ -11,7 +11,7 @@ afterEach(cleanup)
 const now = Date.now()
 
 const index: AssistantIndex = {
-  connection: { kind: 'connected', serverVersion: 'test', scopes: [], methods: [] },
+  server: { kind: 'connected' },
   agents: [
     {
       id: 'chief',
@@ -54,17 +54,6 @@ function stubAssistant(): AssistantApi {
     updateRoutineSchedule: vi.fn(async () => ({ ok: true as const })),
     runRoutine: vi.fn(async () => ({ ok: true as const })),
     deleteAgent: vi.fn(async () => ({ ok: false as const, error: 'unavailable' })),
-    createGroupSession: vi.fn(async (input) => ({
-      ok: true as const,
-      sessionKey: input.sessionKey,
-    })),
-    deleteGroupSession: vi.fn(async () => ({ ok: true as const })),
-    setSessionLabel: vi.fn(async () => ({ ok: true as const })),
-    agentToAgentPolicy: vi.fn(async () => ({
-      ok: true as const,
-      policy: { enabled: true, allow: null, canPatch: true },
-    })),
-    enableAgentToAgent: vi.fn(async () => ({ ok: true as const })),
     openRoutineSession: vi.fn(async () => ({ ok: false as const, error: 'No session yet' })),
     controls: vi.fn(() => new Promise<never>(() => undefined)),
     patchSession: vi.fn(async () => ({ ok: false as const, error: 'unused' })),

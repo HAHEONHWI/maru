@@ -3,7 +3,6 @@ import { act, cleanup, render, screen } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { Agent, AssistantApi, Routine } from '../../shared/assistant'
 import { AssistantContext } from './context'
-import { createFakeModelAccounts } from './fakeModelAccounts'
 import { SettingsModal } from './SettingsModal'
 import { createAssistantStore } from './store'
 import { UiProvider } from './ui'
@@ -42,7 +41,7 @@ async function renderSettings(agents: Agent[], routines: Routine[]) {
   const api = new Proxy(
     {
       snapshot: vi.fn(async () => ({
-        index: { connection: { kind: 'connecting' as const }, agents, sessions: [], routines },
+        index: { agents, sessions: [], routines },
         runs: [],
         subagents: [],
       })),
@@ -69,7 +68,6 @@ async function renderSettings(agents: Agent[], routines: Routine[]) {
         connection: null,
         memory: null,
         workers: null,
-        modelAccounts: createFakeModelAccounts(),
         workspaceLayout: null,
       }}
     >

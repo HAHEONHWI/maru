@@ -241,7 +241,7 @@ function stubThreadEnvironment(): AssistantEnvironment {
     index: {
       agents: [],
       sessions: [],
-      connection: { kind: 'connected' },
+      server: { kind: 'connected' },
       routines: [],
     },
   } as unknown as AssistantState
@@ -463,12 +463,7 @@ describe('Conversation group vs 1:1 mention wiring', () => {
 
   function makeIndex(): AssistantIndex {
     return {
-      connection: {
-        kind: 'connected',
-        serverVersion: 'test',
-        scopes: ['operator.read', 'operator.write'],
-        methods: ['chat.send'],
-      },
+      server: { kind: 'connected' },
       agents,
       sessions: [
         {
@@ -516,17 +511,6 @@ describe('Conversation group vs 1:1 mention wiring', () => {
       runRoutine: vi.fn(async () => ({ ok: true as const })),
       openRoutineSession: vi.fn(async () => ({ ok: false as const, error: 'none' })),
       deleteAgent: vi.fn(async () => ({ ok: true as const })),
-      createGroupSession: vi.fn(async (input) => ({
-        ok: true as const,
-        sessionKey: input.sessionKey,
-      })),
-      deleteGroupSession: vi.fn(async () => ({ ok: true as const })),
-      setSessionLabel: vi.fn(async () => ({ ok: true as const })),
-      agentToAgentPolicy: vi.fn(async () => ({
-        ok: true as const,
-        policy: { enabled: true, allow: null, canPatch: false },
-      })),
-      enableAgentToAgent: vi.fn(async () => ({ ok: true as const })),
       subscribe: vi.fn(() => () => undefined),
     }
   }
@@ -554,7 +538,6 @@ describe('Conversation group vs 1:1 mention wiring', () => {
           memory: null,
           workers: null,
           workspaceLayout: null,
-          modelAccounts: null,
         }}
       >
         <UiProvider container={null}>

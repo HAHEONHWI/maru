@@ -1,8 +1,4 @@
-import {
-  createDeviceIdentity,
-  publicKeyRawBase64Url,
-  signDevicePayload,
-} from '@chaeyn/maru-openclaw-bridge'
+import { testDevice } from './test-device'
 import { id as protocolId, parse, type RequestFrame } from '@chaeyn/maru-protocol'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { AgentAppearanceMap } from '../../shared/agent-appearance'
@@ -65,20 +61,20 @@ type Device = {
 function openDevice(
   options: {
     file?: ReturnType<typeof memoryFile>
-    keys?: ReturnType<typeof createDeviceIdentity>
+    keys?: ReturnType<typeof testDevice>
     markers?: ReturnType<typeof memoryFile>
     local?: ReturnType<typeof memoryAppearance>
   } = {},
-): Device & { file: ReturnType<typeof memoryFile>; keys: ReturnType<typeof createDeviceIdentity> } {
+): Device & { file: ReturnType<typeof memoryFile>; keys: ReturnType<typeof testDevice> } {
   const file = options.file ?? memoryFile()
-  const keys = options.keys ?? createDeviceIdentity()
+  const keys = options.keys ?? testDevice()
   const markers = options.markers ?? memoryFile()
   const local = options.local ?? memoryAppearance()
   const connection = createMaruServerService({
     file,
     identity: {
-      publicKey: publicKeyRawBase64Url(keys.publicKeyPem),
-      sign: (payload) => signDevicePayload(keys.privateKeyPem, payload),
+      publicKey: keys.publicKey,
+      sign: keys.sign,
     },
     headers: () => undefined,
     fetch: (url, init) => fetch(url, init),
