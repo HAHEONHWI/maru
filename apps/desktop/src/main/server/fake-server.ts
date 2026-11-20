@@ -11,6 +11,7 @@ import {
   type Approval,
   type Bot,
   type BotAppearance,
+  type BotFile,
   type BotGroup,
   type ClientPrefs,
   type Conversation,
@@ -176,6 +177,8 @@ export class FakeMaruServer {
   readonly #settingsKeys = new Map<string, Settings>()
   readonly #botKeys = new Map<string, Bot>()
   readonly #profileKeys = new Map<string, { text: string; modifiedAt: string }>()
+  readonly #files = new Map<string, Map<string, { text: string; modifiedAt: string }>>()
+  readonly #fileKeys = new Map<string, BotFile>()
   readonly #deviceKeys = new Map<string, Device>()
   readonly probeFailures = new Map<string, string>()
   #settings: Settings = { permission: 'guarded', effort: null, device: null, folder: null }
@@ -523,6 +526,19 @@ export class FakeMaruServer {
     return written
   }
 
+  botFile(bot: string, path: string): { text: string; modifiedAt: string } | undefined {
+    return this.#files.get(bot)?.get(path)
+  }
+
+  writeBotFile(bot: string, path: string, text: string): BotFile {
+    const files = this.#files.get(bot) ?? new Map<string, { text: string; modifiedAt: string }>()
+    this.#files.set(bot, files)
+    const existing = files.get(path)
+    const modifiedAt = existing?.text === text ? existing.modifiedAt : this.#at()
+    files.set(path, { text, modifiedAt })
+    return { path, size: Buffer.byteLength(text), modifiedAt }
+  }
+
   messages(conversation: string): Message[] {
     return this.#messages.get(conversation) ?? []
   }
@@ -548,7 +564,6 @@ export class FakeMaruServer {
     } as Message
     rows.push(stored)
     this.#messages.set(row.conversation, rows)
-    this.#store({ event: 'message', seq: 0, data: stored })
     const conversation = this.#conversations.get(row.conversation)
     if (conversation && stored.kind !== 'step') {
       const line =
@@ -557,10 +572,17 @@ export class FakeMaruServer {
           .find((part) => part.trim().length > 0)
           ?.trim() ?? ''
       const preview = line.length <= 200 ? line : `${line.slice(0, 199)}…`
-      const next = { ...conversation, lastAt: stored.createdAt, preview }
+      const next = {
+        ...conversation,
+        lastAt: stored.createdAt,
+        preview,
+        lastSeq: stored.seq,
+        unread: this.#unreadAfter(conversation.id, conversation.readSeq),
+      }
       this.#conversations.set(next.id, next)
       this.#store({ event: 'conversation', seq: 0, data: next })
     }
+    this.#store({ event: 'message', seq: 0, data: stored })
     return stored
   }
 
@@ -947,6 +969,47 @@ export class FakeMaruServer {
         this.#profileKeys.set(key, written)
         return { ok: true, result: written }
       }
+      case 'bot.files.list': {
+        const { bot, dir } = request.params
+        if (!this.#bots.has(bot)) return fail('not_found', 'no such bot')
+        const prefix = dir === undefined || dir === '' ? '' : `${dir}/`
+        const files = [
+          ...(this.#files.get(bot) ?? new Map<string, { text: string; modifiedAt: string }>()),
+        ]
+          .filter(([path]) => path.startsWith(prefix))
+          .map(([path, file]) => ({
+            path,
+            size: Buffer.byteLength(file.text),
+            modifiedAt: file.modifiedAt,
+          }))
+          .sort((left, right) => left.path.localeCompare(right.path))
+        if (prefix !== '' && files.length === 0) return fail('not_found', 'no such directory')
+        return { ok: true, result: { files } }
+      }
+      case 'bot.files.read': {
+        const { bot, path } = request.params
+        const file = this.botFile(bot, path)
+        if (!file) return fail('not_found', 'no such file')
+        return { ok: true, result: { path, ...file } }
+      }
+      case 'bot.files.write': {
+        const { bot, path, text, key, baseModifiedAt } = request.params
+        const replay = this.#fileKeys.get(key)
+        if (replay) return { ok: true, result: replay }
+        if (!this.#bots.has(bot)) return fail('not_found', 'no such bot')
+        const existing = this.botFile(bot, path)
+        if (existing?.text !== text && baseModifiedAt !== undefined) {
+          if (existing?.modifiedAt !== baseModifiedAt) return fail('conflict', 'the file changed')
+        }
+        const written = this.writeBotFile(bot, path, text)
+        this.#fileKeys.set(key, written)
+        return { ok: true, result: written }
+      }
+      case 'bot.files.delete': {
+        const { bot, path } = request.params
+        if (!this.#files.get(bot)?.delete(path)) return fail('not_found', 'no such file')
+        return { ok: true, result: {} }
+      }
       case 'model.list':
         return { ok: true, result: { accounts: this.modelLists(), eventSeq: this.#seq } }
       case 'model.refresh':
@@ -1020,6 +1083,12 @@ export class FakeMaruServer {
         this.#turnKeys.set(key, turn.id)
         this.onSend?.(turn)
         return { ok: true, result: { turn: turn.id } }
+      }
+      case 'conversation.markRead': {
+        const { conversation, seq } = request.params
+        if (!this.#conversations.has(conversation))
+          return fail('not_found', `no conversation ${conversation}`)
+        return { ok: true, result: this.markRead(conversation, seq) }
       }
       case 'message.react': {
         const { message, emoji, key, remove } = request.params
@@ -1192,6 +1261,51 @@ export class FakeMaruServer {
       turn: null,
       type: 'bot-message',
       text: `Message from ${sender?.name ?? from}\n${text}`,
+    })
+  }
+
+  #unreadAfter(conversationId: string, readSeq: number): number {
+    return this.messages(conversationId).filter(
+      (row) =>
+        !row.replaced && row.seq > readSeq && (row.kind === 'assistant' || row.kind === 'card'),
+    ).length
+  }
+
+  markRead(conversationId: string, seq: number): { readSeq: number; unread: number } {
+    const conversation = this.#conversations.get(conversationId)
+    if (!conversation) throw new Error(`no conversation ${conversationId}`)
+    if (seq <= conversation.readSeq) {
+      return { readSeq: conversation.readSeq, unread: conversation.unread }
+    }
+    const unread = this.#unreadAfter(conversationId, seq)
+    this.#conversations.set(conversationId, { ...conversation, readSeq: seq, unread })
+    this.#store({
+      event: 'read',
+      seq: 0,
+      data: { conversation: conversationId, readSeq: seq, unread },
+    })
+    return { readSeq: seq, unread }
+  }
+
+  notice(
+    kind: 'reply' | 'failed' | 'worker' | 'input' | 'approval',
+    conversationId: string,
+    text: string,
+  ): void {
+    const conversation = this.conversation(conversationId)
+    const bot = this.#bots.get(conversation.bot)
+    const seq = this.messages(conversationId).at(-1)?.seq ?? 0
+    this.#store({
+      event: 'notice',
+      seq: 0,
+      data: {
+        kind,
+        bot: conversation.bot,
+        conversation: conversationId,
+        seq,
+        title: bot?.name ?? conversation.bot,
+        text,
+      },
     })
   }
 

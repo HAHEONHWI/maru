@@ -46,44 +46,43 @@ import {
   type WorkspacesSettingsView,
 } from '../../shared/runs'
 import {
+  byStart,
   createAttachments,
-  ptyEnv,
-  type RunSink,
-  type SpawnPty,
-  type TermSize,
-} from './attachments'
-import type { MainLog } from '../log'
-import type { RunsAudit } from './audit'
-import { byStart } from './discovery'
-import {
   createCompletionNotifier,
+  createPlainTerminals,
+  createStopper,
+  ENGINES,
+  expandHome,
+  launch,
+  listTerminals,
+  newTerminalId,
+  openTerminalScript,
+  openTerminalTmux,
+  parseOpenTerminal,
+  probe,
+  ptyEnv,
+  RunsSourceError,
+  terminalKey,
+  watchRunsRoot,
   type NotifySendInput,
   type NotifySendResult,
-} from './notify-complete'
+  type RunSink,
+  type RunsAudit,
+  type RunsSource,
+  type SpawnPty,
+  type StoredWorkspaces,
+  type TerminalsRead,
+  type TermSize,
+  type WorkspacesStore,
+} from '@chaeyn/maru-runner'
+import type { MainLog } from '../log'
 import type { RemoteShell } from '../../shared/remote-shell'
-import { createPlainTerminals } from './plain-terminals'
 import {
   createForegroundReader,
   createRemoteShellWatch,
   probeTmuxPane,
   type ReadForeground,
 } from './remote-shell'
-import type { StoredWorkspaces, WorkspacesStore } from './settings'
-import { expandHome, RunsSourceError, type RunsSource } from './source'
-import { createStopper } from './stop'
-import { watchRunsRoot } from './watch'
-import {
-  ENGINES,
-  launch,
-  listTerminals,
-  newTerminalId,
-  openTerminalScript,
-  openTerminalTmux,
-  type TerminalsRead,
-  parseOpenTerminal,
-  probe,
-  terminalKey,
-} from './workspace'
 
 const COPY_MAX_CHARS = 1024 * 1024
 const NEW_TERMINAL_SIZE: TermSize = { cols: 80, rows: 24 }

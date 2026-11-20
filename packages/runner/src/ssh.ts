@@ -5,10 +5,15 @@ import { sshFixHint, type SshProblem } from './model.js'
 import { shellJoin, type ShellExec } from './shell.js'
 import { TMUX_UTF8, type Tmux } from './tmux.js'
 
-export interface SshTarget {
-  readonly host: string
+export type SshHostKeys = 'strict' | 'ssh-config'
 
+export interface SshConnection {
   readonly socketDir: string
+  readonly hostKeys?: SshHostKeys
+}
+
+export interface SshTarget extends SshConnection {
+  readonly host: string
 }
 
 const SOCKET_PATH_MAX = 80
@@ -30,8 +35,7 @@ export function sshOptions(target: SshTarget): string[] {
     'ServerAliveInterval=15',
     'ServerAliveCountMax=2',
     'Compression=yes',
-    'StrictHostKeyChecking=yes',
-    'UpdateHostKeys=no',
+    ...(target.hostKeys === 'ssh-config' ? [] : ['StrictHostKeyChecking=yes', 'UpdateHostKeys=no']),
     ...multiplex,
   ].flatMap((option) => ['-o', option])
 }
@@ -137,13 +141,14 @@ export function createSshExec(target: SshTarget, timeoutMs = 15_000, env = proce
       })
       child.on('close', (code) => {
         clearTimeout(timer)
-        if (!timedOut && code === 0) resolve({ ok: true, stdout })
-        else
-          resolve({
-            ok: false,
-            problem: describeSshFailureWithFix(target.host, timedOut ? null : code, stderr),
-            stdout,
-          })
+        if (!timedOut && code === 0) return resolve({ ok: true, stdout })
+        const exit = timedOut ? null : code
+        const problem = describeSshFailureWithFix(target.host, exit, stderr)
+        resolve(
+          exit !== null && sshProblemOf(exit, stderr) === 'remote'
+            ? { ok: false, problem, stdout, exitCode: exit }
+            : { ok: false, problem, stdout },
+        )
       })
       child.stdin.on('error', () => {})
       child.stdin.end(stdin ?? '')
@@ -153,7 +158,10 @@ export function createSshExec(target: SshTarget, timeoutMs = 15_000, env = proce
 export function sshTmux(exec: ShellExec): Tmux {
   return async (args) => {
     const result = await exec(shellJoin(['tmux', TMUX_UTF8, ...args]))
-    return result.ok ? result : { ok: false, error: result.problem }
+    if (result.ok) return result
+    return result.exitCode === undefined
+      ? { ok: false, error: result.problem, unanswered: true }
+      : { ok: false, error: result.problem }
   }
 }
 

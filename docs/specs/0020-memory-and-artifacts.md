@@ -137,6 +137,19 @@ Delete-all requires typing the type name (and for Code, an extra explicit acknow
 
 Right-rail **Memory** (M1) remains a quick editor for Profile / Facts / recent episodic. Settings → Memory is the full control surface.
 
+### Maru Server bots
+
+A Maru Server bot (spec 0027, task 1.11d) uses the same Settings → Memory and right-rail editors. The desktop picks the backend by the bot's kind:
+
+| Type | Maru Server source |
+| --- | --- |
+| Profile | The shared `profile.md` through `profile.read` / `profile.write`. One file for every server bot; it sits outside the bot folders |
+| Facts | `memory/facts.md` through `bot.files.read` / `bot.files.write` |
+| Episodic, Site memory, Work files, Artifacts, Shared | `bot.files.list` with the folder (`memory/episodic`, `memory/sites`, `work`, `artifacts/code`, …) |
+| History | The local mirror only |
+
+`modifiedAt` stands in for the Gateway hash: a save sends it as `baseModifiedAt`, and a `conflict` reloads the newer copy. Delete unlinks the file with `bot.files.delete`; clearing the shared profile writes it empty. A failed save keeps the edited text and shows the server's reason in place. There is nothing to migrate, so the migration row is hidden.
+
 ### Background cleanup
 
 | Trigger | Behavior |

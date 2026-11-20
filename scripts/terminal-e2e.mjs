@@ -229,19 +229,11 @@ async function launch(world, app) {
 function terminalPanes() {
   return [...document.querySelectorAll("[data-pane-id]")]
     .filter((pane) => !pane.querySelector("[data-pane-id]"))
-    .map((pane) => {
-      const tab = document.querySelector(
-        `[role='tab'][aria-selected='true'][aria-controls='${pane.id}']`,
-      );
-      const header = tab
-        ?.closest(".workspace-tab-strip")
-        ?.querySelector(".workspace-tab-actions");
-      return {
-        id: pane.getAttribute("data-pane-id"),
-        text: [header?.innerText, pane.innerText].filter(Boolean).join("\n"),
-        canvas: Boolean(pane.querySelector("canvas")),
-      };
-    });
+    .map((pane) => ({
+      id: pane.getAttribute("data-pane-id"),
+      text: (pane.closest(".workspace-tabs") ?? pane).innerText,
+      canvas: Boolean(pane.querySelector("canvas")),
+    }));
 }
 
 async function waitFor(cdp, what, test, timeoutMs) {

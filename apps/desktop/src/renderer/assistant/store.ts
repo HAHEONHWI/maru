@@ -4,6 +4,7 @@ import type {
   SaveModelChainResult,
 } from '../../shared/model-chains'
 import {
+  firstUnreadAfterSeq,
   isGatewayMessageId,
   isHistoricalMaruChat,
   isSilentAssistantText,
@@ -115,7 +116,7 @@ import { clearPinnedAgent, isPinned, pinAgent } from './pinnedAgents'
 /** Where the NEW divider goes, frozen when an unread session is opened. */
 export type UnreadMark =
   | { kind: 'none' }
-  | { kind: 'pending'; lastReadAt: number | null }
+  | { kind: 'pending'; lastReadAt: number | null; readSeq?: number }
   | { kind: 'at'; messageId: string }
 
 /** A draft session has a minted key but does not exist on the Gateway until its first send succeeds. */
@@ -471,14 +472,19 @@ function applySubagent(state: AssistantState, subagent: Subagent): AssistantStat
 
 function resolveMark(mark: UnreadMark, transcript: Transcript | undefined): UnreadMark {
   if (mark.kind !== 'pending' || transcript?.status !== 'ready') return mark
-  const messageId = firstUnreadId(transcript.messages, mark.lastReadAt)
+  const messageId =
+    mark.readSeq === undefined
+      ? firstUnreadId(transcript.messages, mark.lastReadAt)
+      : firstUnreadAfterSeq(transcript.messages, mark.readSeq)
   return messageId ? { kind: 'at', messageId } : { kind: 'none' }
 }
 
 function openExisting(state: AssistantState, session: Session): OpenSession {
-  const mark: UnreadMark = session.unread
-    ? { kind: 'pending', lastReadAt: session.readThrough }
-    : { kind: 'none' }
+  const mark: UnreadMark = !session.unread
+    ? { kind: 'none' }
+    : session.readSeq === undefined
+      ? { kind: 'pending', lastReadAt: session.readThrough }
+      : { kind: 'pending', lastReadAt: null, readSeq: session.readSeq }
   return {
     kind: 'existing',
     key: session.key,

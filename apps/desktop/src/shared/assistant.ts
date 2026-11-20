@@ -93,6 +93,7 @@ export type Session = {
   unreadCount: number
   /** Timestamp of the newest message the user has read. The NEW divider sits after it. */
   readThrough: number | null
+  readSeq?: number
   running: boolean
   briefing: boolean
 }
@@ -276,6 +277,14 @@ export type Message = {
   senderKind?: SenderKind
   /** Explicit group display name when carried on a message from a group chat. */
   groupName?: string
+  seq?: number
+}
+
+export function firstUnreadAfterSeq(messages: readonly Message[], readSeq: number): string | null {
+  const index = messages.findIndex(
+    (message) => message.role === 'assistant' && message.seq !== undefined && message.seq > readSeq,
+  )
+  return index > 0 ? (messages[index]?.id ?? null) : null
 }
 
 /**
