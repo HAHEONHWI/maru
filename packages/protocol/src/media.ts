@@ -5,6 +5,19 @@ export const MEDIA_EXPIRES_HEADER = "x-maru-expires";
 export const MEDIA_SIGNATURE_HEADER = "x-maru-signature";
 export const MEDIA_NAME_HEADER = "x-maru-name";
 
+export function encodeMediaName(name: string): string {
+  return encodeURIComponent(name);
+}
+
+export function decodeMediaName(value: string): string {
+  try {
+    return decodeURIComponent(value);
+  } catch (error) {
+    if (!(error instanceof URIError)) throw error;
+    return value;
+  }
+}
+
 export const MEDIA_QUERY_DEVICE = "device";
 export const MEDIA_QUERY_EXPIRES = "expires";
 export const MEDIA_QUERY_SIGNATURE = "signature";
