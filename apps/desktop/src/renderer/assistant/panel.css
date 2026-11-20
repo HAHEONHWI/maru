@@ -899,12 +899,19 @@ html:lang(ko)
   flex-shrink: 0;
   align-items: center;
   justify-content: center;
-  height: var(--size-avatar-xs);
-  padding: 0 var(--space-1-5);
+  gap: var(--space-1);
+  height: var(--size-control-sm);
+  padding: 0 var(--space-2);
   border: var(--hairline) solid var(--border);
   border-radius: var(--radius-full);
   background: var(--surface-2);
-  color: var(--text-muted);
+}
+
+.typing-row-dot {
+  width: var(--size-dot);
+  height: var(--size-dot);
+  border-radius: var(--radius-full);
+  background: var(--text-muted);
 }
 
 .typing-row-label {

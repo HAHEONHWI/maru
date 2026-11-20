@@ -388,7 +388,7 @@ describe('Thread team activity row', () => {
       ])
     })
     const streamingButton = screen.getByRole('button', { name: 'Research: Working' })
-    expect(streamingButton.querySelector('.typing-row-dots svg')).toBeTruthy()
+    expect(streamingButton.querySelectorAll('.typing-row-dot')).toHaveLength(3)
 
     act(() => {
       rerenderItems([
@@ -422,11 +422,89 @@ describe('Thread team activity row', () => {
     const resumedButton = screen.getByRole('button', {
       name: 'Research: Session History session agent:research:main, limit 15',
     })
-    expect(resumedButton.querySelector('.typing-row-dots svg')).toBeTruthy()
+    expect(resumedButton.querySelectorAll('.typing-row-dot')).toHaveLength(3)
     fireEvent.click(resumedButton)
     expect(screen.getByRole('list', { name: 'Steps' }).textContent).toContain(
       'Session History session agent:research:main, limit 15',
     )
+  })
+
+  it('renders only the typing dots and no label text while the bot writes its answer', () => {
+    renderThread(
+      [
+        bubble('u1', 'user', 'Draft the launch note.'),
+        {
+          kind: 'typing',
+          key: 'typing-writing',
+          agentId: 'writing',
+          work: {
+            state: 'running',
+            startedAt: 1_000,
+            endedAt: null,
+            steps: [
+              {
+                id: 'w1',
+                tool: 'memory_search',
+                title: 'Read launch brief',
+                status: 'done',
+                startedAt: 1_000,
+                endedAt: 2_000,
+                input: '{"query":"launch brief"}',
+                output: 'brief.md',
+              },
+            ],
+            subagents: [],
+          },
+          progress: 'Read launch brief',
+          writing: true,
+        },
+      ],
+      [{ id: 'writing', name: 'Writing' }],
+    )
+    const button = screen.getByRole('button', { name: 'Writing: Read launch brief' })
+    expect(button.querySelector('.avatar svg')).toBeTruthy()
+    expect(button.querySelectorAll('.typing-row-dots .typing-row-dot')).toHaveLength(3)
+    expect(button.querySelector('.typing-row-label')).toBeNull()
+    expect(button.textContent?.trim()).toBe('')
+    fireEvent.click(button)
+    expect(screen.getByRole('list', { name: 'Steps' }).textContent).toContain('Read launch brief')
+  })
+
+  it('renders the step label and no typing dots during a tool call even when text was streaming', () => {
+    renderThread(
+      [
+        bubble('u1', 'user', 'Draft the launch note.'),
+        {
+          kind: 'typing',
+          key: 'typing-writing',
+          agentId: 'writing',
+          work: {
+            state: 'running',
+            startedAt: 1_000,
+            endedAt: null,
+            steps: [
+              {
+                id: 'w2',
+                tool: 'web_search',
+                title: 'Search launch dates',
+                status: 'running',
+                startedAt: 1_000,
+                endedAt: null,
+                input: '{"q":"launch dates"}',
+                output: null,
+              },
+            ],
+            subagents: [],
+          },
+          progress: 'Search launch dates',
+          writing: true,
+        },
+      ],
+      [{ id: 'writing', name: 'Writing' }],
+    )
+    const button = screen.getByRole('button', { name: 'Writing: Search launch dates' })
+    expect(button.querySelector('.typing-row-dots')).toBeNull()
+    expect(button.querySelector('.typing-row-label')?.textContent).toBe('Search launch dates')
   })
 
   it('falls back to Working when no step label exists yet and reveals thinking on toggle', () => {

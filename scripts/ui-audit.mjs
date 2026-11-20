@@ -103,7 +103,8 @@ export const STATES = [
   // Scrolled away from the latest message so the scroll-to-bottom button is on screen.
   { id: "chat-scrolled", scenario: "long", enter: ["scroll-up"] },
   { id: "sidebar-pins", scenario: "default", enter: ["roster"] },
-  { id: "group-live-reply", scenario: "group", enter: ["group-live"] },
+  { id: "group-live", scenario: "group", enter: ["group-live"] },
+  { id: "group-live-reply", scenario: "group", enter: ["group-live-reply"] },
   { id: "group-mention", scenario: "default", enter: ["group-mention"] },
   {
     id: "chat-image-single",
@@ -299,13 +300,21 @@ export async function enterState(action, arg, mac) {
       () => true,
     );
   }
-  if (action === "group-live") {
+  if (action === "group-live" || action === "group-live-reply") {
+    const writing = action === "group-live-reply";
+    const team = writing ? "Studio, 2 bots" : "Desk, 2 bots";
+    const name = writing
+      ? "Writing: Read launch brief"
+      : "Chief of Staff: Search shared notes";
+    const prompt = writing
+      ? "Draft the launch note from the brief."
+      : "What did we decide about the shared notes?";
     return wait(
       () =>
         [...document.querySelectorAll("button")].find(
-          (button) => button.getAttribute("aria-label") === "Desk, 2 bots",
+          (button) => button.getAttribute("aria-label") === team,
         ),
-      "Desk team",
+      `${team} team`,
     ).then((button) => {
       button.click();
       return wait(() => {
@@ -314,19 +323,20 @@ export async function enterState(action, arg, mac) {
         const text = thread.textContent || "";
         const activity = [
           ...thread.querySelectorAll(".typing-row button.typing-row-toggle"),
-        ].find(
-          (row) =>
-            row.getAttribute("aria-label") ===
-              "Chief of Staff: Search shared notes" &&
-            (row.textContent || "").includes("Search shared notes") &&
-            !(row.textContent || "").includes("is typing") &&
-            !row.querySelector?.(".typing-row-dots"),
-        );
-        return activity &&
-          text.includes("What did we decide about the shared notes?")
-          ? true
-          : null;
-      }, "live team activity row").then(() => true);
+        ].find((row) => {
+          if (row.getAttribute("aria-label") !== name) return false;
+          const label = (row.textContent || "").trim();
+          const dots = row.querySelectorAll?.(".typing-row-dot").length ?? 0;
+          return writing
+            ? dots === 3 && label === ""
+            : dots === 0 &&
+                label.includes("Search shared notes") &&
+                !label.includes("is typing");
+        });
+        return activity && text.includes(prompt) ? true : null;
+      }, writing ? "dots-only activity row" : "live team activity row").then(
+        () => true,
+      );
     });
   }
   if (action === "scroll-up") {

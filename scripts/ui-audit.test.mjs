@@ -56,9 +56,12 @@ test("every state has a unique id and a known scenario", () => {
   assert.equal(new Set(ids).size, ids.length);
   for (const state of STATES)
     assert.ok(["default", "long", "group"].includes(state.scenario), state.id);
-  const live = STATES.find((state) => state.id === "group-live-reply");
+  const live = STATES.find((state) => state.id === "group-live");
   assert.equal(live?.scenario, "group");
   assert.deepEqual(live?.enter, ["group-live"]);
+  const reply = STATES.find((state) => state.id === "group-live-reply");
+  assert.equal(reply?.scenario, "group");
+  assert.deepEqual(reply?.enter, ["group-live-reply"]);
   const pins = STATES.find((state) => state.id === "sidebar-pins");
   assert.equal(pins?.scenario, "default");
   assert.deepEqual(pins?.enter, ["roster"]);
@@ -125,6 +128,52 @@ test("group-live waits for the group activity row instead of data-streaming", as
     assert.equal(await enterState("group-live"), true);
     assert.equal(clicked, true);
     assert.equal(activityReady, true);
+  } finally {
+    if (previousDocument === undefined) delete globalThis.document;
+    else globalThis.document = previousDocument;
+  }
+});
+
+test("group-live-reply waits for a dots-only activity row while the bot writes", async () => {
+  let clicked = false;
+  let dots = 0;
+  let label = "Read launch brief";
+  const button = {
+    getAttribute: (name) => (name === "aria-label" ? "Studio, 2 bots" : null),
+    click: () => {
+      clicked = true;
+      setTimeout(() => {
+        dots = 3;
+      }, 10);
+      setTimeout(() => {
+        label = "";
+      }, 25);
+    },
+  };
+  const activityRow = {
+    getAttribute: (name) =>
+      name === "aria-label" ? "Writing: Read launch brief" : null,
+    get textContent() {
+      return label;
+    },
+    querySelectorAll: (selector) =>
+      selector === ".typing-row-dot" ? Array.from({ length: dots }) : [],
+  };
+  const thread = {
+    textContent: "Draft the launch note from the brief.",
+    querySelectorAll: (selector) =>
+      selector === ".typing-row button.typing-row-toggle" ? [activityRow] : [],
+  };
+  const previousDocument = globalThis.document;
+  globalThis.document = {
+    querySelectorAll: (selector) => (selector === "button" ? [button] : []),
+    querySelector: (selector) =>
+      selector === ".thread-scroll" && clicked ? thread : null,
+  };
+  try {
+    assert.equal(await enterState("group-live-reply"), true);
+    assert.equal(dots, 3);
+    assert.equal(label, "");
   } finally {
     if (previousDocument === undefined) delete globalThis.document;
     else globalThis.document = previousDocument;

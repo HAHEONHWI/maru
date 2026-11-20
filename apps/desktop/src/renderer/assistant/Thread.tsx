@@ -115,12 +115,15 @@ function TeamActivityRow({
           aria-label={accessibleName}
         >
           <AgentAvatar id={agentId} name={agent?.name ?? agentId} size="xs" />
-          {showDots && (
+          {showDots ? (
             <span className="typing-row-dots" aria-hidden="true">
-              <Icon name="more" size={14} />
+              <span className="typing-row-dot" />
+              <span className="typing-row-dot" />
+              <span className="typing-row-dot" />
             </span>
+          ) : (
+            <span className="typing-row-label">{stepLabel}</span>
           )}
-          <span className="typing-row-label">{stepLabel}</span>
         </Collapsible.Trigger>
         <Collapsible.Content className="typing-row-body">
           {hasWorkBody && work && <WorkBody work={work} now={now} />}
