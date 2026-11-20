@@ -354,7 +354,8 @@ export type GroupPost = {
   userText: string
 }
 
-export type ReactionSummary = { emoji: string; count: number }
+/** `mine` is set when the backend knows whether the user is among the reactors. */
+export type ReactionSummary = { emoji: string; count: number; mine?: boolean }
 
 export type ReactInput = { sessionKey: string; messageId: string; emoji: string; remove: boolean }
 
@@ -387,6 +388,7 @@ export type AssistantPush =
       replace?: boolean
     }
   | { type: 'open-session'; sessionKey: string }
+  | { type: 'reactions'; sessionKey: string; messageId: string; reactions: ReactionSummary[] }
 
 export type CreateAgentInput = {
   id?: string

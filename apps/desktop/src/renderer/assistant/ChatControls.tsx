@@ -185,11 +185,12 @@ export function FullAccessDialog({
 
 const LOADING: Availability = { ok: false, reason: 'Loading chat settings…' }
 
-function gateFor(loaded: Loaded) {
+function gateFor(loaded: Loaded, saving = 'Saving…') {
   return (availability: Availability): Availability => {
     if (loaded.status === 'failed') return { ok: false, reason: loaded.error }
     if (!availability.ok) return availability
-    return loaded.status === 'ready' && !loaded.saving ? availability : LOADING
+    if (loaded.status !== 'ready') return LOADING
+    return loaded.saving ? { ok: false, reason: saving } : availability
   }
 }
 
@@ -204,6 +205,7 @@ export function PermissionMenu({
   availability,
   fullAccess,
   subject,
+  host,
   align,
   side,
   onChange,
@@ -215,6 +217,7 @@ export function PermissionMenu({
   fullAccess: Availability
   /** Who gets full access in the confirmation, such as an agent's name or "new chats". */
   subject: string
+  host?: string
   align: 'start' | 'end'
   side?: 'top' | 'bottom'
   onChange(permissionMode: PermissionMode | null): void
@@ -232,7 +235,7 @@ export function PermissionMenu({
         text={text}
         tone={effective === 'full' ? 'warning' : undefined}
         availability={availability}
-        items={permissionItems(agentDefault, fullAccess)}
+        items={permissionItems(agentDefault, fullAccess, host)}
         value={value ?? DEFAULT_CHOICE}
         align={align}
         side={side}
@@ -244,6 +247,7 @@ export function PermissionMenu({
       <FullAccessDialog
         open={confirming}
         subject={subject}
+        {...(host ? { host } : {})}
         onCancel={() => setConfirming(false)}
         onConfirm={() => {
           setConfirming(false)
@@ -262,7 +266,7 @@ export function PermissionControl({
   model: ChatControlsModel
   agentName: string
 }) {
-  const { loaded, access, settings, select } = model
+  const { loaded, access, host, settings, select } = model
   return (
     <PermissionMenu
       name="Permissions"
@@ -271,6 +275,7 @@ export function PermissionControl({
       availability={gateFor(loaded)(access.permission)}
       fullAccess={access.fullAccess}
       subject={agentName}
+      {...(host === 'Maru Server' ? { host } : {})}
       align="start"
       onChange={(permissionMode) => select({ permissionMode })}
     />
@@ -281,6 +286,7 @@ export function PermissionControl({
 export function ModelControls({ model }: { model: ChatControlsModel }) {
   const { loaded, access, settings, select, reload, revalidate } = model
   const gate = gateFor(loaded)
+  const gateModel = gateFor(loaded, 'Switching model…')
   const view = loaded.status === 'ready' ? loaded.view : null
   const defaults = view?.defaults
   const effectiveModel = settings.model ?? defaults?.model ?? null
@@ -289,7 +295,7 @@ export function ModelControls({ model }: { model: ChatControlsModel }) {
   const status = modelListStatus(loaded, () => reload(true))
   // A list that failed to load still opens, so the error and Retry are one click away.
   const modelAvailability =
-    status?.tone === 'error' && access.model.ok ? access.model : gate(access.model)
+    status?.tone === 'error' && access.model.ok ? access.model : gateModel(access.model)
   return (
     <>
       <ChoiceMenu

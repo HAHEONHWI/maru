@@ -1,0 +1,210 @@
+import {
+  createDeviceIdentity,
+  publicKeyRawBase64Url,
+  signDevicePayload,
+} from '@chaeyn/maru-openclaw-bridge'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { connectMaruServer } from './client'
+import { createServerControls, parseModelRef } from './controls'
+import { FakeMaruServer, SONNET, testApiAccount as apiAccount } from './fake-server'
+
+const KEY = 'agent:scout:main'
+
+const cleanups: (() => Promise<void> | void)[] = []
+afterEach(async () => {
+  for (const cleanup of cleanups.splice(0).reverse()) await cleanup()
+})
+
+async function setup() {
+  const server = await FakeMaruServer.start()
+  cleanups.push(() => server.close())
+  server.createBot('scout', 'Scout')
+  server.setAccount(apiAccount('work', 'Work key'))
+  server.setModelList({
+    state: 'fresh',
+    account: 'work',
+    models: [SONNET],
+    builtIn: false,
+    fetchedAt: '2026-01-02T03:04:05.000Z',
+  })
+  const keys = createDeviceIdentity()
+  const device = server.addDevice(publicKeyRawBase64Url(keys.publicKeyPem))
+  const client = connectMaruServer({
+    url: server.url,
+    device,
+    sign: (text) => signDevicePayload(keys.privateKeyPem, text),
+    headers: () => undefined,
+    onStatus: () => undefined,
+    onRoster: () => undefined,
+    delay: () => 5,
+  })
+  cleanups.push(() => client.stop())
+  let ids = 0
+  const controls = createServerControls({
+    call: (method, params) => client.call(method, params),
+    roster: () => client.roster(),
+    newId: () => `key-${String(++ids)}`,
+  })
+  await vi.waitFor(() => expect(client.roster().bots).toHaveLength(1))
+  const sent = (method: string) =>
+    server.requests.flatMap((request) => (request.method === method ? [request.params] : []))
+  return { server, client, controls, sent }
+}
+
+describe('Maru Server chat controls', () => {
+  it('lists each account’s models with their efforts and the bot’s defaults', async () => {
+    const h = await setup()
+    h.server.updateBot('scout', {
+      chain: [{ account: 'work', model: 'claude-sonnet' }],
+      effort: 'low',
+      permission: 'guarded',
+    })
+    await vi.waitFor(() => expect(h.client.roster().bots[0]?.effort).toBe('low'))
+    const view = await h.controls.controls({ agentId: 'scout', sessionKey: KEY })
+    expect(view.models).toEqual([
+      {
+        ref: 'work/claude-sonnet',
+        name: 'Claude Sonnet',
+        unavailable: null,
+        thinkingLevels: [
+          { id: 'low', label: 'low' },
+          { id: 'high', label: 'high' },
+        ],
+        thinkingDefault: null,
+      },
+    ])
+    expect(view.defaults).toEqual({
+      model: 'work/claude-sonnet',
+      thinkingLevel: 'low',
+      thinkingLevels: [
+        { id: 'low', label: 'low' },
+        { id: 'high', label: 'high' },
+      ],
+      permissionMode: 'guarded',
+    })
+    expect(view.settings).toEqual({ model: null, thinkingLevel: null, permissionMode: null })
+    expect(view.modelsError).toBeNull()
+    expect(view.modelsNotice).toBeNull()
+  })
+
+  it('says why the list is empty when every list failed, and Retry asks for a refresh', async () => {
+    const h = await setup()
+    h.server.setModelList({
+      state: 'failed',
+      account: 'work',
+      models: [],
+      builtIn: false,
+      fetchedAt: null,
+      error: 'HTTP 401',
+    })
+    const failed = await h.controls.controls({ agentId: 'scout', sessionKey: KEY })
+    expect(failed.models).toEqual([])
+    expect(failed.modelsError).toBe('Work key: HTTP 401')
+
+    h.server.onModelRefresh = () =>
+      h.server.setModelList({
+        state: 'fresh',
+        account: 'work',
+        models: [SONNET],
+        builtIn: false,
+        fetchedAt: '2026-01-02T03:05:00.000Z',
+      })
+    const retried = await h.controls.controls({ agentId: 'scout', sessionKey: KEY, refresh: true })
+    expect(h.sent('model.refresh')).toEqual([{ key: 'key-1' }])
+    expect(retried.models.map((option) => option.ref)).toEqual(['work/claude-sonnet'])
+    expect(retried.modelsError).toBeNull()
+  })
+
+  it('keeps a stale or refreshing list and says so', async () => {
+    const h = await setup()
+    h.server.setModelList({
+      state: 'stale',
+      account: 'work',
+      models: [SONNET],
+      builtIn: false,
+      fetchedAt: '2026-01-02T03:04:05.000Z',
+      reason: 'the provider did not answer',
+    })
+    const stale = await h.controls.controls({ agentId: 'scout', sessionKey: KEY })
+    expect(stale.models).toHaveLength(1)
+    expect(stale.modelsNotice).toBe('Work key may be out of date: the provider did not answer')
+
+    h.server.setModelList({
+      state: 'refreshing',
+      account: 'work',
+      models: [SONNET],
+      builtIn: false,
+      fetchedAt: null,
+    })
+    const refreshing = await h.controls.controls({ agentId: 'scout', sessionKey: KEY })
+    expect(refreshing.modelsNotice).toBe('Updating the Work key list…')
+  })
+
+  it('marks models of an account that needs sign-in as unavailable', async () => {
+    const h = await setup()
+    h.server.setAccount(apiAccount('work', 'Work key', 'needs-sign-in'))
+    const view = await h.controls.controls({ agentId: 'scout', sessionKey: KEY })
+    expect(view.models[0]?.unavailable).toBe('Work key: needs sign-in')
+  })
+
+  it('saves the model, effort, and permission through conversation.settings', async () => {
+    const h = await setup()
+    const result = await h.controls.patch(KEY, {
+      model: 'work/claude-sonnet',
+      thinkingLevel: 'high',
+      permissionMode: 'workspace',
+    })
+    expect(result.ok && result.view.settings).toEqual({
+      model: 'work/claude-sonnet',
+      thinkingLevel: 'high',
+      permissionMode: 'workspace',
+    })
+    expect(h.sent('conversation.settings')).toEqual([
+      {
+        conversation: 'scout-main',
+        key: 'key-1',
+        model: { account: 'work', model: 'claude-sonnet' },
+        effort: 'high',
+        permission: 'workspace',
+      },
+    ])
+    expect(h.server.conversation('scout-main').model).toEqual({
+      account: 'work',
+      model: 'claude-sonnet',
+    })
+
+    await h.controls.patch(KEY, { model: null })
+    expect(h.sent('conversation.settings').at(-1)).toEqual({
+      conversation: 'scout-main',
+      key: 'key-2',
+      model: null,
+    })
+  })
+
+  it('sends the Full access confirmation only with full', async () => {
+    const h = await setup()
+    const result = await h.controls.patch(KEY, { permissionMode: 'full' })
+    expect(result.ok).toBe(true)
+    expect(h.sent('conversation.settings')).toEqual([
+      { conversation: 'scout-main', key: 'key-1', permission: 'full', confirm: 'full-access' },
+    ])
+  })
+
+  it('returns the server’s refusal', async () => {
+    const h = await setup()
+    const result = await h.controls.patch(KEY, { model: 'work/gone' })
+    expect(result).toEqual({ ok: false, error: 'no model gone on work' })
+    expect(await h.controls.patch('agent:nobody:main', { model: null })).toEqual({
+      ok: false,
+      error: 'This chat is not on the Maru Server.',
+    })
+  })
+
+  it('splits a model ref at its first slash', () => {
+    expect(parseModelRef('openrouter/meta/llama')).toEqual({
+      account: 'openrouter',
+      model: 'meta/llama',
+    })
+    expect(parseModelRef('no-slash')).toBeNull()
+  })
+})

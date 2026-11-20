@@ -36,6 +36,8 @@ export function modelListStatus(loaded: Loaded, onRetry: () => void): MenuStatus
 export type ChatControlsModel = {
   loaded: Loaded
   access: ControlAccess
+  /** Where the chat's settings live, named in the Full access confirmation and menu details. */
+  host: 'Gateway' | 'Maru Server'
   /** The chat's overrides; for a new chat, what its first send will create it with. */
   settings: SessionSettings
   error: string | null
@@ -47,13 +49,10 @@ export type ChatControlsModel = {
 }
 
 function serverAccess(connected: boolean): ControlAccess {
-  const off: Availability = {
-    ok: false,
-    reason: connected
-      ? 'Chat settings for Maru Server bots are not available yet.'
-      : 'Connect to Maru Server to change this.',
-  }
-  return { model: off, thinking: off, permission: off, fullAccess: off }
+  const state: Availability = connected
+    ? { ok: true }
+    : { ok: false, reason: 'Connect to Maru Server to change this.' }
+  return { model: state, thinking: state, permission: state, fullAccess: state }
 }
 
 function errorText(error: unknown): string {
@@ -148,5 +147,6 @@ export function useChatControls(
     )
   }
 
-  return { loaded, access, settings, error, select, reload, revalidate }
+  const host = link.backend === 'maru-server' ? 'Maru Server' : 'Gateway'
+  return { loaded, access, host, settings, error, select, reload, revalidate }
 }

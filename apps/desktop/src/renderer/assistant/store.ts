@@ -917,6 +917,20 @@ export function applyPush(state: AssistantState, event: StoreEvent): AssistantSt
           : state.view
       return withView({ ...state, outbox }, view)
     }
+    case 'reactions': {
+      const previous = state.reactions[event.sessionKey]?.[event.messageId] ?? []
+      return applyPush(state, {
+        type: 'reactions-set',
+        sessionKey: event.sessionKey,
+        messageId: event.messageId,
+        views: mergeReactions(
+          event.reactions,
+          previous,
+          localEmojis(previous),
+          'Saved on this device only.',
+        ),
+      })
+    }
     case 'reactions-loaded':
       return { ...state, reactions: { ...state.reactions, [event.sessionKey]: event.reactions } }
     case 'reactions-set': {
@@ -1756,6 +1770,12 @@ export function createAssistantStore(
       const { views, remove } = toggleReaction(current, emoji)
       dispatch({ type: 'reactions-set', sessionKey, messageId, views })
       const wasLocal = current.some((view) => view.emoji === emoji && view.localOnly !== null)
+      const agentId = agentIdFromKey(sessionKey)
+      const refuser = state.index.agents.some(
+        (agent) => agent.id === agentId && agent.backend === 'maru-server',
+      )
+        ? 'Maru Server'
+        : 'The Gateway'
       let reason: string | null = null
       if (wasLocal || !isGatewayMessageId(messageId)) {
         reason = wasLocal ? 'Saved on this device only.' : LOCAL_ONLY_REASON
@@ -1774,9 +1794,9 @@ export function createAssistantStore(
             dispatch({ type: 'reactions-set', sessionKey, messageId, views: merged })
             return
           }
-          reason = `The Gateway didn’t take it: ${result.error}`
+          reason = `${refuser} didn’t take it: ${result.error}`
         } catch (error) {
-          reason = `The Gateway didn’t take it: ${errorText(error)}`
+          reason = `${refuser} didn’t take it: ${errorText(error)}`
         }
         // The reaction still stands on the Gateway, so show it again.
         if (remove) {
