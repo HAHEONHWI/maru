@@ -96,7 +96,6 @@ function openWindow(api: Partial<AssistantApi>, link: BotConnection = LIVE) {
         connection: null,
         memory: null,
         workers: null,
-        modelAccounts: null,
         workspaceLayout: null,
       }}
     >

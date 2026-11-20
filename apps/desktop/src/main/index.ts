@@ -12,12 +12,9 @@ import {
   session,
   shell,
 } from 'electron'
-import { resolveCloudflareAccessHeaders } from '@chaeyn/maru-openclaw-bridge/core'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
-import type { ConnectionState } from '../shared/assistant'
-import { gatewayUrlError, type TestResult } from '../shared/connection'
-import { describeProblem } from '../shared/problems'
+import type { MaruServerView } from '../shared/connection'
 import {
   WINDOW_MATERIAL_CHANNEL,
   isResolvedTheme,
@@ -31,24 +28,18 @@ import { createSetupPrefsStore, registerSetupIpc } from './setup'
 import { registerAgentAppearanceIpc } from './agent-appearance/ipc'
 import { createAgentAppearanceStore } from './agent-appearance/store'
 import { registerBrowser } from './browser'
-import { createGatewayMediaCache, readLocalImageBytes, registerLocalFiles } from './local-files'
+import { readLocalImageBytes, registerLocalFiles } from './local-files'
 import { startAssistant } from './assistant/ipc'
-import type { AssistantService } from './assistant/service'
-import { startApprovals } from './approvals/connect'
+import { startApprovals } from './approvals/ipc'
 import { BUILD_COMMIT } from './build-info'
 import {
   boundedSecrets,
-  loadConnectionConfig,
-  readOpenclawConfig,
+  cloudflareAccessHeaders,
+  loadCloudflareAccess,
   settingsFile,
-  type ConnectionConfig,
+  type CloudflareAccess,
 } from './connection/config'
 import { loadDeviceRegistry, type DeviceRegistry } from './connection/device'
-import {
-  CLIENT_DISPLAY_NAME,
-  loadApprovedOperatorScopes,
-  openGatewayBridge,
-} from './connection/gateway'
 import { registerConnectionIpc } from './connection/ipc'
 import { createServerAccountsService, maruServerAccountSource } from './server/accounts'
 import { registerSubscriptionsIpc } from './server/accounts-ipc'
@@ -64,8 +55,7 @@ import { registerServerSettingsIpc } from './server/settings-ipc'
 import { createServerDevicesService } from './server/devices'
 import { registerServerDevicesIpc } from './server/devices-ipc'
 import { createServerMedia } from './server/media'
-import { createMaruServerService } from './server/service'
-import { probeGatewayWithScopeFallback } from './connection/probe'
+import { createMaruServerService, type MaruServerService } from './server/service'
 import { diagnosticsReport } from './diagnostics'
 import { createDockBadge } from './dock-badge'
 import { APP_NAME, migrateUserData, userDataDir, type Migration } from './identity'
@@ -92,7 +82,6 @@ import {
 
 // Before ready, so menus, notifications, the Keychain, and the data folder all say "Maru".
 app.setName(APP_NAME)
-// MARU_USER_DATA_DIR keeps a benchmark or test run away from the real settings and Gateway.
 const userData = process.env['MARU_USER_DATA_DIR'] || userDataDir(app.getPath('appData'))
 app.setPath('userData', userData)
 
@@ -106,17 +95,13 @@ const measureMemoryPanesLean = process.argv.includes('--measure-memory-panes-lea
     ? false
     : undefined
 
-type Gateway = { devices: DeviceRegistry; connection: ConnectionConfig }
-let gateway: Gateway | null = null
+const DEVICE_NAME = 'Maru (desktop)'
+const DIAG_WAIT_MS = 10_000
 
-const secretsInUse = () => {
-  const current = gateway?.connection.current()
-  return [
-    current?.token,
-    current?.cloudflareAccess?.clientId,
-    current?.cloudflareAccess?.clientSecret,
-  ]
-}
+type Identity = { devices: DeviceRegistry; access: CloudflareAccess | undefined }
+let identity: Identity | null = null
+
+const secretsInUse = () => [identity?.access?.clientId, identity?.access?.clientSecret]
 
 const log = createMainLog({ dir: join(userData, 'logs'), secrets: secretsInUse })
 process.on('unhandledRejection', (error) => log.error('app', 'unhandled rejection', error))
@@ -135,7 +120,6 @@ log.info(
 )
 
 let mainWindow: BrowserWindow | null = null
-let assistantService: AssistantService | null = null
 let layoutStore: WorkspaceLayoutStore | null = null
 let paneWindows: PaneWindowManager | null = null
 let boundsTimer: ReturnType<typeof setTimeout> | null = null
@@ -244,15 +228,6 @@ async function createMainWindow(): Promise<void> {
   const disposeRuns = registerRuns(window, {
     settings: workspaces,
     log,
-    listNodes: () =>
-      assistantService
-        ? assistantService.listNodes()
-        : Promise.reject(new Error('Not connected to the Gateway')),
-    gatewayUrl: () => gateway?.connection.current().url ?? null,
-    sendCompletion: (input) =>
-      assistantService
-        ? assistantService.sendCompletionNotice(input)
-        : Promise.resolve({ ok: false, error: 'Not connected to the Gateway' }),
   })
   const cleanupSettings = createCleanupSettingsStore(join(userData, 'cleanup-settings.json'))
   const disposeCleanup = registerCleanupIpc({
@@ -307,51 +282,57 @@ async function createMainWindow(): Promise<void> {
   }
 }
 
-async function loadGateway(): Promise<Gateway> {
+async function loadIdentity(): Promise<Identity> {
   const secrets = boundedSecrets(safeStorage)
   const devices = await loadDeviceRegistry({
     file: settingsFile(join(userData, 'gateway-device.json')),
     secrets,
     log: (message) => log.warn('device', message),
   })
-  const connection = await loadConnectionConfig({
+  const access = await loadCloudflareAccess({
     file: settingsFile(join(userData, 'gateway-connection.json')),
     secrets,
     env: process.env,
-    readOpenclawConfig,
-    deviceId: devices.deviceId,
-    deviceUnsavedReason: devices.unsavedReason,
     log: (message) => log.warn('connection', message),
   })
-  gateway = { devices, connection }
-  const config = connection.current()
+  identity = { devices, access }
   log.info(
     'connection',
-    `gateway ${config.url} from ${config.source}; token ${config.token ? 'set' : 'not set'}; Cloudflare Access ${config.cloudflareAccess ? 'set' : 'not set'}; device ${devices.deviceId.slice(0, 8)} ${devices.persistent ? 'saved' : `not saved (${devices.unsavedReason ?? 'unknown'})`}`,
+    `Cloudflare Access ${access ? 'set' : 'not set'}; device ${devices.deviceId.slice(0, 8)} ${devices.persistent ? 'saved' : `not saved (${devices.unsavedReason ?? 'unknown'})`}`,
   )
-  return gateway
+  return identity
 }
 
-function logStatus(previous: ConnectionState | null, next: ConnectionState): void {
-  if (previous && JSON.stringify(previous) === JSON.stringify(next)) return
-  switch (next.kind) {
-    case 'reconnecting':
-    case 'unavailable':
-      log.warn('connection', `${next.kind}: ${describeProblem(next.problem)}`)
-      return
-    case 'pairing-required':
-      log.info('connection', `pairing required, request ${next.requestId ?? 'unknown'}`)
-      return
-    case 'connected':
-      log.info('connection', `connected to Gateway ${next.serverVersion}`)
-      return
-    case 'connecting':
-      log.info('connection', 'connecting')
-  }
+function openMaruServer({ devices, access }: Identity): MaruServerService {
+  return createMaruServerService({
+    file: settingsFile(join(userData, 'maru-server.json')),
+    identity: devices,
+    headers: (url) => cloudflareAccessHeaders(url, access),
+    fetch: (url, init) => net.fetch(url, init),
+    deviceName: DEVICE_NAME,
+    log: (message) => log.info('maru-server', message),
+  })
 }
 
-function report({ devices, connection }: Gateway, extra: { attempt?: TestResult } = {}): string {
-  const view = connection.view()
+function settled(server: MaruServerService): Promise<MaruServerView> {
+  const done = (view: MaruServerView) =>
+    view.status.kind !== 'connecting' && view.status.kind !== 'reconnecting'
+  if (done(server.view())) return Promise.resolve(server.view())
+  return new Promise((resolve) => {
+    const timer = setTimeout(() => {
+      off()
+      resolve(server.view())
+    }, DIAG_WAIT_MS)
+    const off = server.onView((view) => {
+      if (!done(view)) return
+      clearTimeout(timer)
+      off()
+      resolve(view)
+    })
+  })
+}
+
+function report({ devices, access }: Identity, server: MaruServerView): string {
   return diagnosticsReport({
     app: {
       version: app.getVersion(),
@@ -363,19 +344,13 @@ function report({ devices, connection }: Gateway, extra: { attempt?: TestResult 
     userData,
     home: homedir(),
     migration,
-    connection: {
-      url: view.url,
-      source: view.source,
-      hasToken: view.hasToken,
-      hasCfAccess: view.hasCfAccessClientId && view.hasCfAccessClientSecret,
-    },
-    secureStorage: { available: view.canSaveToken, reason: devices.unsavedReason },
+    hasCfAccess: access !== undefined,
     device: {
       id: devices.deviceId,
       persistent: devices.persistent,
       unsavedReason: devices.unsavedReason,
     },
-    ...(extra.attempt ? { attempt: extra.attempt } : { status: view.status }),
+    server,
     logTail: log.tail(20),
     secrets: secretsInUse(),
   })
@@ -396,47 +371,22 @@ async function runMeasureMemory(): Promise<void> {
   })
 }
 
-/** `Maru --diag`: one connect attempt with the real settings, a report on stdout, then exit. */
 async function runDiag(): Promise<void> {
   app.dock?.hide()
-  const loaded = await loadGateway()
-  const config = loaded.connection.current()
-  const urlError = gatewayUrlError(config.url)
-  const attempt: TestResult = urlError
-    ? { kind: 'invalid', reason: urlError }
-    : await probeGatewayWithScopeFallback({
-        createFull: () => openGatewayBridge(config, loaded.devices),
-        createApproved: (scopes) => openGatewayBridge(config, loaded.devices, { scopes }),
-        approvedScopes: loadApprovedOperatorScopes(loaded.devices, config.url),
-        deviceId: loaded.devices.deviceId,
-      })
-  log.info(
-    'diag',
-    `connect attempt: ${attempt.kind === 'failed' ? describeProblem(attempt.problem) : attempt.kind}`,
-  )
-  process.stdout.write(`${report(loaded, { attempt })}\n`)
-  app.exit(attempt.kind === 'ok' || attempt.kind === 'pairing-required' ? 0 : 1)
+  const loaded = await loadIdentity()
+  const server = openMaruServer(loaded)
+  const view = await settled(server)
+  server.stop()
+  process.stdout.write(`${report(loaded, view)}\n`)
+  app.exit(view.status.kind === 'connected' ? 0 : 1)
 }
 
 async function runApp(): Promise<void> {
   session.defaultSession.setPermissionRequestHandler((_webContents, _permission, callback) =>
     callback(false),
   )
-  const loaded = await loadGateway()
-  const { connection, devices } = loaded
-  let lastStatus: ConnectionState | null = null
-  connection.onViewChange((view) => {
-    logStatus(lastStatus, view.status)
-    lastStatus = view.status
-  })
-  const maruServer = createMaruServerService({
-    file: settingsFile(join(userData, 'maru-server.json')),
-    identity: devices,
-    headers: (url) => resolveCloudflareAccessHeaders(url, connection.current().cloudflareAccess),
-    fetch: (url, init) => net.fetch(url, init),
-    deviceName: CLIENT_DISPLAY_NAME,
-    log: (message) => log.info('maru-server', message),
-  })
+  const loaded = await loadIdentity()
+  const maruServer = openMaruServer(loaded)
   powerMonitor.on('resume', () => maruServer.wake())
   app.on('will-quit', () => maruServer.stop())
   const serverAccounts = createServerAccountsService({
@@ -559,32 +509,15 @@ async function runApp(): Promise<void> {
     getWindow: () => mainWindow,
   })
   app.on('will-quit', stopBrowser)
-  const gatewayMedia = createGatewayMediaCache({
-    cacheDir: join(userData, 'gateway-media-cache'),
-    target: () => {
-      const config = connection.current()
-      const device = devices
-        .forGateway(config.url)
-        .hostDeps.loadDeviceAuthToken?.({ deviceId: devices.deviceId, role: 'operator' }) as
-        { token: string } | null | undefined
-      return {
-        url: config.url,
-        bearer: config.token ?? device?.token,
-        headers: resolveCloudflareAccessHeaders(config.url, config.cloudflareAccess),
-      }
-    },
-    fetch: (url, init) => net.fetch(url, init),
-  })
   const serverMedia = createServerMedia({
     cacheDir: join(userData, 'server-media-cache'),
     target: () => maruServer.paired(),
-    sign: (text) => devices.sign(text),
-    headers: (url) => resolveCloudflareAccessHeaders(url, connection.current().cloudflareAccess),
+    sign: (text) => loaded.devices.sign(text),
+    headers: (url) => cloudflareAccessHeaders(url, loaded.access),
     fetch: (url, init) => net.fetch(url, init),
   })
   const stopLocalFiles = registerLocalFiles({
     getWindow: () => mainWindow,
-    gatewayMedia: (ref) => gatewayMedia.resolve(ref),
     serverMedia: (ref) => serverMedia.resolve(ref),
   })
   app.on('will-quit', stopLocalFiles)
@@ -608,12 +541,7 @@ async function runApp(): Promise<void> {
       clipboard.write([
         new ClipboardItem({ 'image/png': new Blob([new Uint8Array(png)], { type: 'image/png' }) }),
       ]),
-    readImageFile: (raw) =>
-      readLocalImageBytes(
-        raw,
-        (ref) => gatewayMedia.resolve(ref),
-        (ref) => serverMedia.resolve(ref),
-      ),
+    readImageFile: (raw) => readLocalImageBytes(raw, (ref) => serverMedia.resolve(ref)),
   })
   app.on('will-quit', stopClipboardIpc)
   const updaterSettings = createUpdaterSettingsStore(join(userData, 'updater-settings.json'))
@@ -659,23 +587,19 @@ async function runApp(): Promise<void> {
   })
   await createMainWindow()
   const dockBadge = createDockBadge((count) => app.setBadgeCount(count))
-  const assistant = startAssistant(() => mainWindow, connection, devices, {
+  startAssistant(() => mainWindow, {
     notificationSettings,
     dockBadge,
-    serverRoster: maruServer,
+    server: maruServer,
     serverMedia,
     warn: (message) => log.warn('maru-server', message),
   })
-  assistantService = assistant
-  app.on('before-quit', () => void assistant.close())
   const stopApprovals = startApprovals(
     () => BrowserWindow.getAllWindows()[0] ?? null,
-    connection,
-    devices,
     dockBadge,
     maruServerAccountSource(maruServer),
   )
-  app.on('will-quit', () => void stopApprovals())
+  app.on('will-quit', stopApprovals)
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) void createMainWindow()
   })

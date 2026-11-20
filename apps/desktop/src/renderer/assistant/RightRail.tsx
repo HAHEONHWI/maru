@@ -213,25 +213,20 @@ export function RoutineRow({ routine, now }: { routine: Routine; now: number }) 
   )
 }
 
-function ApprovalsCard({ gateway }: { gateway: boolean }) {
+function ApprovalsCard() {
   const snapshot = useApprovals()
-  const pending = snapshot?.pending ?? []
-  const link = snapshot?.link
-  const hasStatus = Boolean(link && link.state !== 'connected' && link.state !== 'connecting')
-  // Hide the card while connected with nothing waiting; keep it for offline/pairing status.
-  if (snapshot && pending.length === 0 && !hasStatus && link?.state === 'connected') return null
-  if (!gateway && pending.length === 0) return null
+  if (!snapshot || (snapshot.pending.length === 0 && snapshot.state !== 'offline')) return null
   return (
     <div className="rail-card rail-approvals">
-      <ApprovalsSection gateway={gateway} />
+      <ApprovalsSection />
     </div>
   )
 }
 
-function Approvals({ gateway }: { gateway: boolean }) {
+function Approvals() {
   const { hasApprovals } = useAssistant()
   if (!hasApprovals) return null
-  return <ApprovalsCard gateway={gateway} />
+  return <ApprovalsCard />
 }
 
 function WorkersRail({
@@ -261,7 +256,7 @@ function WorkersRail({
           <SubagentList subagents={subagents} now={now} label="Recent subagents" />
         </section>
       )}
-      <Approvals gateway={!server} />
+      <Approvals />
       {(routines.length > 0 || (server && agentId)) && (
         <section className="rail-card" aria-labelledby="rail-routines">
           <div className="rail-card-header">

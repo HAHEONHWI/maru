@@ -1,10 +1,5 @@
-import {
-  createDeviceIdentity,
-  publicKeyRawBase64Url,
-  signDevicePayload,
-} from '@chaeyn/maru-openclaw-bridge'
+import { testDevice } from './test-device'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import type { MemoryFile, MemorySnapshot } from '../../shared/memory'
 import { createMemoryApi } from '../../preload/memoryApi'
 import { ipcPair } from '../assistant/fakeIpc'
 import { registerMemoryIpc } from '../assistant/memoryIpc'
@@ -17,29 +12,16 @@ afterEach(async () => {
   for (const cleanup of cleanups.splice(0).reverse()) await cleanup()
 })
 
-function gatewayFile(name: string, content: string): MemoryFile {
-  return {
-    name,
-    kind: 'notes',
-    content,
-    hash: 'gateway-hash',
-    missing: false,
-    updatedAtMs: 1,
-    size: content.length,
-    memoryType: 'facts',
-  }
-}
-
 async function setup() {
   const server = await FakeMaruServer.start()
   cleanups.push(() => server.close())
   server.createBot('chief', 'Chief')
-  const keys = createDeviceIdentity()
-  const device = server.addDevice(publicKeyRawBase64Url(keys.publicKeyPem))
+  const keys = testDevice()
+  const device = server.addDevice(keys.publicKey)
   const client = connectMaruServer({
     url: server.url,
     device,
-    sign: (text) => signDevicePayload(keys.privateKeyPem, text),
+    sign: keys.sign,
     headers: () => undefined,
     onStatus: () => undefined,
     onRoster: () => undefined,
@@ -51,44 +33,12 @@ async function setup() {
     call: (method, params) => client.call(method, params),
     newId: () => `key-${String(++ids)}`,
   })
-  const gatewaySnapshot: MemorySnapshot = {
-    agentId: 'helper',
-    workspace: null,
-    access: { canWrite: true },
-    profile: { ...gatewayFile('USER.md', 'Gateway profile'), kind: 'profile' },
-    notes: gatewayFile('MEMORY.md', 'Gateway facts'),
-    journals: [],
-  }
-  const gateway = {
-    loadMemory: vi.fn(async () => gatewaySnapshot),
-    saveMemory: vi.fn(async (input: { name: string; content: string }) => ({
-      ok: true as const,
-      file: gatewayFile(input.name, input.content),
-    })),
-    listMemoryByType: vi.fn(async () => ({ error: 'unused' })),
-    readMemory: vi.fn(async () => ({ error: 'unused' })),
-    deleteMemoryItem: vi.fn(async () => ({
-      ok: false as const,
-      code: 'error' as const,
-      reason: 'unused',
-    })),
-    deleteMemoryType: vi.fn(async () => ({
-      ok: false as const,
-      code: 'error' as const,
-      reason: 'unused',
-    })),
-    migrateMemory: vi.fn(async () => ({ error: 'unused' })),
-    assessMemoryLoading: vi.fn(async () => ({ error: 'unused' })),
-  }
   const ipc = ipcPair()
-  registerMemoryIpc(ipc.ipcMain, gateway, {
-    owns: (agentId) => client.roster().bots.some((bot) => bot.id === agentId),
-    memory,
-  })
+  registerMemoryIpc(ipc.ipcMain, memory)
   const api = createMemoryApi(ipc.ipcRenderer)
   await vi.waitFor(() => expect(client.roster().bots).toHaveLength(1))
   const sent = (method: string) => server.requests.filter((request) => request.method === method)
-  return { server, api, gateway, sent }
+  return { server, api, sent }
 }
 
 describe('server bot memory', () => {
@@ -212,29 +162,5 @@ describe('server bot memory', () => {
 
     expect(saved).toMatchObject({ ok: false, code: 'conflict', file: { content: 'Likes coffee.' } })
     expect(server.profile().text).toBe('Likes coffee.')
-  })
-
-  it('keeps a Gateway bot on the Gateway path', async () => {
-    const { api, gateway, sent } = await setup()
-
-    const loaded = await api.load('helper')
-    const saved = await api.save({
-      agentId: 'helper',
-      name: 'MEMORY.md',
-      content: 'Gateway facts, edited',
-      expectedHash: 'gateway-hash',
-    })
-
-    expect(loaded).toMatchObject({ profile: { name: 'USER.md' } })
-    expect(saved).toMatchObject({ ok: true, file: { content: 'Gateway facts, edited' } })
-    expect(gateway.loadMemory).toHaveBeenCalledWith('helper')
-    expect(gateway.saveMemory).toHaveBeenCalledWith({
-      agentId: 'helper',
-      name: 'MEMORY.md',
-      content: 'Gateway facts, edited',
-      expectedHash: 'gateway-hash',
-    })
-    expect(sent('profile.read')).toHaveLength(0)
-    expect(sent('bot.files.write')).toHaveLength(0)
   })
 })

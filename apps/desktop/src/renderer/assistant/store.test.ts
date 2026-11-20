@@ -12,7 +12,6 @@ import type {
   Subagent,
 } from '../../shared/assistant'
 import { withDirectGroupPreamble } from '../../shared/groupRouting'
-import { withGroupPreamble } from './groupPreamble'
 import { saveBotGroups } from './groups'
 import {
   applyPush,
@@ -26,6 +25,9 @@ import {
   type AssistantState,
   type StoreEvent,
 } from './store'
+
+const withGroupPreamble = (group: { name: string }, _agents: unknown, text: string) =>
+  `[Maru group: ${group.name}]\nUser message:\n${text}`
 
 const agent = (id: string, isDefault = false): Agent => ({
   id,
@@ -103,7 +105,7 @@ const child = (key: string, state: Subagent['state'], startedAt: number): Subage
 })
 
 const index: AssistantIndex = {
-  connection: { kind: 'connected', serverVersion: '1', scopes: [], methods: [] },
+  server: { kind: 'connected' },
   agents: [agent('research'), agent('chief', true), agent('briefing')],
   sessions: [
     session('agent:chief:main', 'chief', { updatedAt: 30 }),
@@ -662,17 +664,6 @@ describe('createAssistantStore', () => {
       updateRoutineSchedule: vi.fn(async () => ({ ok: true as const })),
       runRoutine: vi.fn(async () => ({ ok: true as const })),
       deleteAgent: vi.fn(async () => ({ ok: false as const, error: 'unavailable' })),
-      createGroupSession: vi.fn(async (input) => ({
-        ok: true as const,
-        sessionKey: input.sessionKey,
-      })),
-      deleteGroupSession: vi.fn(async () => ({ ok: true as const })),
-      setSessionLabel: vi.fn(async () => ({ ok: true as const })),
-      agentToAgentPolicy: vi.fn(async () => ({
-        ok: true as const,
-        policy: { enabled: true, allow: null, canPatch: true },
-      })),
-      enableAgentToAgent: vi.fn(async () => ({ ok: true as const })),
       openRoutineSession: vi.fn(async () => ({ ok: false as const, error: 'No session yet' })),
       subscribe: vi.fn(() => () => undefined),
     } satisfies AssistantApi
@@ -1241,17 +1232,6 @@ describe('group thread merge and direct replies', () => {
       updateRoutineSchedule: vi.fn(async () => ({ ok: true as const })),
       runRoutine: vi.fn(async () => ({ ok: true as const })),
       deleteAgent: vi.fn(async () => ({ ok: false as const, error: 'unavailable' })),
-      createGroupSession: vi.fn(async (input) => ({
-        ok: true as const,
-        sessionKey: input.sessionKey,
-      })),
-      deleteGroupSession: vi.fn(async () => ({ ok: true as const })),
-      setSessionLabel: vi.fn(async () => ({ ok: true as const })),
-      agentToAgentPolicy: vi.fn(async () => ({
-        ok: true as const,
-        policy: { enabled: true, allow: null, canPatch: true },
-      })),
-      enableAgentToAgent: vi.fn(async () => ({ ok: true as const })),
       openRoutineSession: vi.fn(async () => ({ ok: false as const, error: 'No session yet' })),
       subscribe: vi.fn((listener: (event: AssistantPush) => void) => {
         push = listener

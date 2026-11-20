@@ -74,7 +74,6 @@ function renderTerminalPane() {
         connection: null,
         memory: null,
         workers: null,
-        modelAccounts: null,
         workspaceLayout: null,
       }}
     >

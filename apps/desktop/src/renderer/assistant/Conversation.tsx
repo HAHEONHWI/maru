@@ -12,7 +12,6 @@ import { resolveAgentAppearance } from '../../shared/agent-appearance'
 import { userBubbleName, type Agent, type Message } from '../../shared/assistant'
 import { stripGroupPreamble, type GroupMemberName } from '../../shared/groupRouting'
 import type { MaruServerStatus } from '../../shared/connection'
-import type { SessionSettings } from '../../shared/session-settings'
 import { agentAppearanceStore, useResolvedAppearance } from './agentAppearance'
 import { AgentAvatar } from './Avatar'
 import { ModelControls, PermissionControl } from './ChatControls'
@@ -123,7 +122,7 @@ type ChatComposerProps = Omit<
   link: BotConnection
   modelMenuOpen: boolean
   onModelMenuOpenChange(open: boolean): void
-  onSend(text: string, files: File[], newSession: SessionSettings): void
+  onSend(text: string, files: File[]): void
 }
 
 /** The conversation's composer with this chat's model, effort, and permission controls. */
@@ -153,7 +152,7 @@ function ChatComposer({
         )
       }
       notice={controls.error}
-      onSend={(text, files) => onSend(text, files, controls.settings)}
+      onSend={onSend}
     />
   )
 }
@@ -487,13 +486,13 @@ export function Conversation({
               mentionMembers={isGroup ? groupMembers : undefined}
               running={running}
               disabled={!connected}
-              onSend={(text, files, newSession) => {
+              onSend={(text, files) => {
                 markDockSeen()
                 if (running && openKey) {
                   messageQueueStore.enqueue(openKey, text, files)
                   return
                 }
-                void store.send(text, files, undefined, { ...sendOptions(compose), newSession })
+                void store.send(text, files, undefined, sendOptions(compose))
               }}
               onAbort={() => void store.abort()}
               intent={composerIntent(compose)}

@@ -1,23 +1,8 @@
-import type { AccountCapabilities } from './account-capabilities'
 import type { ModelChainsView, SaveModelChainInput, SaveModelChainResult } from './model-chains'
-import type {
-  AgentToAgentPolicyResult,
-  CreateGroupSessionInput,
-  CreateGroupSessionResult,
-  DeleteGroupSessionResult,
-  EnableAgentToAgentResult,
-} from './groups'
 import type { MaruServerStatus } from './connection'
-import type { ConnectionProblem } from './problems'
 import type { RoutineScheduleKind } from './routine-schedule'
 import type { SaveTeamInput, ServerTeam, TeamResult } from './teams'
-import type {
-  ControlsTarget,
-  ControlsView,
-  PatchResult,
-  SessionSettings,
-  SettingsPatch,
-} from './session-settings'
+import type { ControlsTarget, ControlsView, PatchResult, SettingsPatch } from './session-settings'
 
 export const MAX_ATTACHMENT_BYTES = 20 * 1024 * 1024
 
@@ -26,19 +11,6 @@ const BRIEFING_KEY_MARKERS = [':briefing', ':cron:'] as const
 export function isBriefingSession(sessionKey: string): boolean {
   return BRIEFING_KEY_MARKERS.some((marker) => sessionKey.includes(marker))
 }
-
-export type ConnectionState =
-  | { kind: 'connecting' }
-  | {
-      kind: 'connected'
-      serverVersion: string
-      scopes: readonly string[]
-      /** Methods the Gateway advertised when it accepted the connection. */
-      methods: readonly string[]
-    }
-  | { kind: 'reconnecting'; retryInMs: number | null; problem: ConnectionProblem }
-  | { kind: 'pairing-required'; requestId: string | null; deviceId: string }
-  | { kind: 'unavailable'; problem: ConnectionProblem }
 
 /** Presence on a bot avatar (spec 0018). Mapped from session / run / approval signals. */
 export type AgentStatus = 'idle' | 'thinking' | 'working' | 'waiting' | 'blocked' | 'done'
@@ -104,7 +76,6 @@ export type Routine = {
   everyMs?: number | null
   /** Run time (epoch ms) when the schedule is a one-shot `kind: "at"`. */
   atMs?: number | null
-  /** Heartbeat and other OpenClaw-managed jobs: shown, never edited from Maru. */
   system?: boolean
   nextRunAt: number | null
   lastStatus: 'ok' | 'error' | 'skipped' | null
@@ -181,7 +152,6 @@ export type DraftCard = {
 export type OpenRoutineResult = { ok: true; sessionKey: string } | { ok: false; error: string }
 
 export type AssistantIndex = {
-  connection: ConnectionState
   agents: Agent[]
   sessions: Session[]
   routines: Routine[]
@@ -271,11 +241,6 @@ export type ReplyRef = { id: string; text: string; sender: string | null }
 
 export type SenderKind = 'bot' | 'human' | 'unknown'
 
-/**
- * OpenClaw input provenance on a transcript user message. Scheduler and heartbeat
- * turns use `kind: "internal_system"` with a cron/heartbeat `sourceTool`. Routed
- * inter-session prompts use `kind: "inter_session"` (optionally with `sourceRole`).
- */
 export type MessageProvenance = {
   kind: string
   sourceTool?: string
@@ -312,10 +277,6 @@ export type Message = {
   failure?: RunFailure
   /** Optional group origin metadata when a turn in `main` came from a group chat. */
   fromGroup?: string | { id?: string; name?: string }
-  /**
-   * Gateway `__openclaw.senderIsOwner`. Absent on older transcripts, which stay
-   * owner bubbles. `false` is someone else.
-   */
   senderIsOwner?: boolean
   senderId?: string
   senderName?: string
@@ -377,7 +338,6 @@ export function userBubbleName(
   return message.senderKind === 'bot' ? 'Bot' : 'Sender'
 }
 
-/** OpenClaw silent / skip tokens that must not appear as chat bubbles. */
 const SILENT_OUTPUT_TOKENS = new Set(['NO_REPLY', 'HEARTBEAT_OK', 'ANNOUNCE_SKIP', 'REPLY_SKIP'])
 
 const SILENT_PHRASES = new Set(['visible reply sent.'])
@@ -392,7 +352,6 @@ export function isSilentAssistantText(text: string): boolean {
 
 export type OutgoingFile = { name: string; mimeType: string; data: Uint8Array }
 
-/** OpenClaw `chat.send` queueMode when a run is already active. */
 export type ChatQueueMode = 'steer' | 'followup' | 'collect' | 'interrupt'
 
 export type SendInput = {
@@ -408,24 +367,6 @@ export type SendInput = {
   replaceId?: string
   /** When set, forwarded to Gateway `chat.send` (e.g. interrupt for Send now). */
   queueMode?: ChatQueueMode
-  /** Set on the first send of a new chat: the Gateway creates it with these overrides. */
-  newSession?: SessionSettings
-  /**
-   * Set on a new post in a group thread (spec 0018). `text` is then the coordinator's
-   * version; a post that names members goes to their main chats with `userText` instead.
-   */
-  group?: GroupPost
-}
-
-/** A group post as the renderer knows it: Maru-local membership plus display names. */
-export type GroupPost = {
-  id: string
-  name: string
-  coordinatorId: string
-  memberIds: string[]
-  members: { id: string; name: string; displayName: string }[]
-  /** The user's words without the coordinator preamble. */
-  userText: string
 }
 
 /** `mine` is set when the backend knows whether the user is among the reactors. */
@@ -478,7 +419,7 @@ export type CreateAgentResult = { ok: true; agentId: string } | { ok: false; err
 export type DeleteAgentResult = { ok: true } | { ok: false; error: string }
 
 export interface AssistantApi {
-  snapshot(): Promise<{ index: AssistantIndex; runs: Run[]; subagents: Subagent[] }>
+  snapshot(): Promise<{ index: AssistantIndex; runs: Run[]; subagents?: Subagent[] }>
   /**
    * A `SessionHistory` reports whether an older page exists. A bare `Message[]`
    * (fake mode and older callers) does not, and the thread does not page it.
@@ -520,30 +461,9 @@ export interface AssistantApi {
    * Refuses the default bot; the UI also blocks delete without confirmation.
    */
   deleteAgent(agentId: string): Promise<DeleteAgentResult>
-  /**
-   * Creates a Gateway session for a bot group (`sessions.create` with label).
-   * Member lists stay in Maru local metadata (spec 0018 phase 3).
-   */
-  createGroupSession(input: CreateGroupSessionInput): Promise<CreateGroupSessionResult>
-  /** Deletes a group session via `sessions.delete` after local confirm. */
-  deleteGroupSession(sessionKey: string): Promise<DeleteGroupSessionResult>
-  /** Renames a session label (`sessions.patch`) — used when renaming a group. */
-  setSessionLabel(
-    sessionKey: string,
-    label: string,
-  ): Promise<{ ok: true } | { ok: false; error: string }>
   createTeam?(input: SaveTeamInput): Promise<TeamResult>
   updateTeam?(input: SaveTeamInput): Promise<TeamResult>
   deleteTeam?(id: string): Promise<TeamResult>
-  /** Reads `tools.agentToAgent` from Gateway `config.get` (defaults enabled). */
-  agentToAgentPolicy(): Promise<AgentToAgentPolicyResult>
-  /**
-   * Enables cross-agent messaging with `config.patch` after an explicit UI confirm.
-   * Never called without that dialog.
-   */
-  enableAgentToAgent(): Promise<EnableAgentToAgentResult>
-  /** Tools (`tools.catalog`) and skills (`skills.status`) shared by every bot. Never rejects. */
-  accountCapabilities?(): Promise<AccountCapabilities>
   /** Each bot's primary model and ordered fallbacks, from `agents.list`. Never rejects. */
   modelChains?(): Promise<ModelChainsView>
   /** Saves one bot's chain with `config.patch` (`operator.admin`), only when the user saves. */
@@ -573,15 +493,9 @@ export const ASSISTANT_CHANNELS = {
   deleteRoutine: 'assistant:delete-routine',
   createAgent: 'assistant:create-agent',
   deleteAgent: 'assistant:delete-agent',
-  createGroupSession: 'assistant:create-group-session',
-  deleteGroupSession: 'assistant:delete-group-session',
-  setSessionLabel: 'assistant:set-session-label',
   createTeam: 'assistant:create-team',
   updateTeam: 'assistant:update-team',
   deleteTeam: 'assistant:delete-team',
-  agentToAgentPolicy: 'assistant:agent-to-agent-policy',
-  enableAgentToAgent: 'assistant:enable-agent-to-agent',
-  accountCapabilities: 'assistant:account-capabilities',
   modelChains: 'assistant:model-chains',
   saveModelChain: 'assistant:save-model-chain',
   push: 'assistant:push',

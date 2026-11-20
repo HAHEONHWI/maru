@@ -1,8 +1,4 @@
-import {
-  createDeviceIdentity,
-  publicKeyRawBase64Url,
-  signDevicePayload,
-} from '@chaeyn/maru-openclaw-bridge'
+import { testDevice } from './test-device'
 import type { RequestFrame } from '@chaeyn/maru-protocol'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { AgentAppearanceMap } from '../../shared/agent-appearance'
@@ -50,21 +46,21 @@ const DESK = group('desk', 'helper', ['helper', 'scout'])
 type Disk = {
   file: ReturnType<typeof memoryFile>
   records: ReturnType<typeof memoryFile>
-  keys: ReturnType<typeof createDeviceIdentity>
+  keys: ReturnType<typeof testDevice>
 }
 
 type Launch = { connection: MaruServerService; handover: ServerHandover }
 
 function disk(): Disk {
-  return { file: memoryFile(), records: memoryFile(), keys: createDeviceIdentity() }
+  return { file: memoryFile(), records: memoryFile(), keys: testDevice() }
 }
 
 function launch(on: Disk, local: { groups: BotGroup[]; appearance: AgentAppearanceMap }): Launch {
   const connection = createMaruServerService({
     file: on.file,
     identity: {
-      publicKey: publicKeyRawBase64Url(on.keys.publicKeyPem),
-      sign: (payload) => signDevicePayload(on.keys.privateKeyPem, payload),
+      publicKey: on.keys.publicKey,
+      sign: on.keys.sign,
     },
     headers: () => undefined,
     fetch: (url, init) => fetch(url, init),

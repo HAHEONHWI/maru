@@ -749,7 +749,6 @@ export function Sidebar({
   const jobSubtitles = useJobSubtitles(agentIds)
   const sessions = state.index.sessions
   const view = state.view
-  const connection = state.index.connection
   const serverConnected = state.index.server?.kind === 'connected'
   const layout = rosterLayout(width, collapsed)
   const pinnedIds = useSyncExternalStore(subscribePinnedAgents, loadPinnedAgents, loadPinnedAgents)
@@ -1149,13 +1148,7 @@ export function Sidebar({
       {deleting && (
         <DeleteAgentDialog key={deleting.id} agent={deleting} onClose={() => setDeleting(null)} />
       )}
-      {creatingGroup && (
-        <NewGroupDialog
-          agents={agents}
-          connected={connection.kind === 'connected'}
-          onClose={() => setCreatingGroup(false)}
-        />
-      )}
+      {creatingGroup && <NewGroupDialog agents={agents} onClose={() => setCreatingGroup(false)} />}
       {managingGroup && (
         <ManageGroupDialog
           key={`${managingGroup.group.id}:${managingGroup.mode}`}

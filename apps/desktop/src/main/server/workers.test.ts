@@ -1,8 +1,4 @@
-import {
-  createDeviceIdentity,
-  publicKeyRawBase64Url,
-  signDevicePayload,
-} from '@chaeyn/maru-openclaw-bridge'
+import { testDevice } from './test-device'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { WorkersSnapshot } from '../../shared/jobs'
 import { createWorkersApi } from '../../preload/workersApi'
@@ -26,8 +22,8 @@ async function setup() {
   server.setWorker(
     testWorker('outline', 'writer', { title: 'Draft outline', status: 'done', seen: false }),
   )
-  const keys = createDeviceIdentity()
-  const device = server.addDevice(publicKeyRawBase64Url(keys.publicKeyPem))
+  const keys = testDevice()
+  const device = server.addDevice(keys.publicKey)
   let ids = 0
   let connected = false
   const workers = createServerWorkers({
@@ -38,7 +34,7 @@ async function setup() {
   const client = connectMaruServer({
     url: server.url,
     device,
-    sign: (text) => signDevicePayload(keys.privateKeyPem, text),
+    sign: keys.sign,
     headers: () => undefined,
     onStatus: (status) => {
       const was = connected
@@ -50,26 +46,8 @@ async function setup() {
     delay: () => 5,
   })
   cleanups.push(() => client.stop())
-  const gateway = {
-    loadWorkers: vi.fn(async (input: { agentId: string }) => ({
-      agentId: input.agentId,
-      sessionKey: null,
-      workers: [],
-      gaps: [],
-      fetchedAt: 0,
-      error: 'Not connected to the Gateway',
-    })),
-    steerWorker: vi.fn(async () => ({ ok: true as const })),
-    stopWorker: vi.fn(async () => ({ ok: true as const })),
-    releaseWorker: vi.fn(async () => ({ ok: true as const })),
-    rerunWorker: vi.fn(async () => ({ ok: true as const })),
-    takeControlWorker: vi.fn(async () => ({ ok: false as const, error: 'unused' })),
-  }
   const ipc = ipcPair()
-  registerWorkersIpc(ipc.ipcMain, gateway, {
-    owns: (agentId) => client.roster().bots.some((bot) => bot.id === agentId),
-    workers,
-  })
+  registerWorkersIpc(ipc.ipcMain, workers)
   const api = createWorkersApi(ipc.ipcRenderer)
   await vi.waitFor(() => expect(client.roster().bots).toHaveLength(2))
   const lists = () => server.requests.filter((request) => request.method === 'worker.list')
@@ -80,7 +58,7 @@ async function setup() {
     const last = () => seen.at(-1)?.workers ?? []
     return { seen, last, stop }
   }
-  return { server, client, api, gateway, lists, watch }
+  return { server, client, api, lists, watch }
 }
 
 describe('Workers from Maru Server', () => {
@@ -99,7 +77,6 @@ describe('Workers from Maru Server', () => {
       stopRequested: false,
     })
     expect(h.lists().map((request) => request.params)).toEqual([{ bot: 'chief' }])
-    expect(h.gateway.loadWorkers).not.toHaveBeenCalled()
   })
 
   it('lists a bot once for watches that start together', async () => {
@@ -190,9 +167,6 @@ describe('Workers from Maru Server', () => {
         )
         .map((request) => request.method),
     ).toEqual(['worker.steer', 'worker.stop', 'worker.rerun'])
-    expect(h.gateway.steerWorker).not.toHaveBeenCalled()
-    expect(h.gateway.stopWorker).not.toHaveBeenCalled()
-    expect(h.gateway.rerunWorker).not.toHaveBeenCalled()
   })
 
   it("returns the server error and refuses another bot's Worker", async () => {
@@ -221,24 +195,5 @@ describe('Workers from Maru Server', () => {
     expect(h.lists().every((request) => JSON.stringify(request.params) === '{"bot":"chief"}')).toBe(
       true,
     )
-  })
-
-  it('keeps Gateway bots on the Gateway worker list', async () => {
-    const h = await setup()
-    const seen: WorkersSnapshot[] = []
-    cleanups.push(h.api.watch({ agentId: 'gateway-bot' }, (snapshot) => seen.push(snapshot)))
-    await vi.waitFor(() => expect(seen[0]?.error).toBe('Not connected to the Gateway'))
-    expect(h.gateway.loadWorkers).toHaveBeenCalledWith({ agentId: 'gateway-bot' })
-    await h.api.steer({ agentId: 'gateway-bot', workerId: 'job', text: 'go' })
-    await h.api.stop({ agentId: 'gateway-bot', workerId: 'job' })
-    await h.api.rerun({ agentId: 'gateway-bot', workerId: 'job' })
-    expect(h.gateway.steerWorker).toHaveBeenCalledWith({
-      agentId: 'gateway-bot',
-      workerId: 'job',
-      text: 'go',
-    })
-    expect(h.gateway.stopWorker).toHaveBeenCalled()
-    expect(h.gateway.rerunWorker).toHaveBeenCalled()
-    expect(h.lists()).toHaveLength(0)
   })
 })

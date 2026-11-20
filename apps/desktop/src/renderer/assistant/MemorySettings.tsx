@@ -474,12 +474,6 @@ function TypePanel({
         {server && type === 'profile' && (
           <p className="settings-card-note">Every Maru Server bot reads this one profile.</p>
         )}
-        {listed?.gap && (
-          <p className="settings-card-note">
-            Gateway gap: {listed.gap}. Maru can manage allowlisted OpenClaw files today; this type
-            needs a workspace file RPC (spec 0020).
-          </p>
-        )}
         {error && <p className="settings-card-note">{error}</p>}
         {status && <p className="settings-card-note">{status}</p>}
       </div>
@@ -688,7 +682,6 @@ export function MemorySettings() {
   const agents = useAssistantState().index.agents
   const [agentId, setAgentId] = useState('')
   const [tab, setTab] = useState<MemorySettingsTab>('profile')
-  const [migrateStatus, setMigrateStatus] = useState<string | null>(null)
   const [writeReason, setWriteReason] = useState<string | null>(null)
   const [canWrite, setCanWrite] = useState(false)
 
@@ -731,28 +724,6 @@ export function MemorySettings() {
     return <p className="settings-row-description">No bots yet. Connect to the Gateway first.</p>
   }
 
-  const migrate = async () => {
-    setMigrateStatus('Migrating…')
-    const result = await memory.migrate(selectedAgentId)
-    if ('error' in result) {
-      setMigrateStatus(result.error)
-      return
-    }
-    appendMemoryHistory({
-      id: `hist-${Date.now()}`,
-      at: Date.now(),
-      agentId: selectedAgentId,
-      name: 'migration',
-      type: 'profile',
-      action: 'migrate',
-      source: 'user',
-    })
-    const copied = result.copied.length
-    const skipped = result.skipped.length
-    const gaps = result.gaps.length ? `; gaps: ${result.gaps.join(', ')}` : ''
-    setMigrateStatus(`Copied ${copied}, skipped ${skipped}${gaps}. Legacy files were kept.`)
-  }
-
   return (
     <section className="memory-settings" aria-label="Memory">
       <Group title="Bot">
@@ -793,26 +764,6 @@ export function MemorySettings() {
             }}
           />
         </Row>
-        {!server && (
-          <Row
-            label="Legacy files"
-            description="Copies legacy OpenClaw files into the new layout. The originals stay."
-          >
-            <button
-              type="button"
-              className="text-button"
-              disabled={!canWrite}
-              onClick={() => void migrate()}
-            >
-              Run migration
-            </button>
-          </Row>
-        )}
-        {migrateStatus && (
-          <p className="settings-card-note" role="status">
-            {migrateStatus}
-          </p>
-        )}
       </Group>
 
       {tab === 'history' ? (

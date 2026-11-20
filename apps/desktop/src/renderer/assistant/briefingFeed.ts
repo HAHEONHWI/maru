@@ -9,7 +9,6 @@ import type { TimelineEntry } from './timeline'
 
 export { isSchedulerProvenance, isSchedulerUserTurn }
 
-/** Leading `[cron:<id> <name>]` tag OpenClaw puts on scheduled prompts. */
 const CRON_TAG_RE = /^\[cron:([^\s\]]+)(?:\s+([^\]]+))?\]/
 
 /** One routine run that produced output, shown as a card in the bot's main conversation. */

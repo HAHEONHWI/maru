@@ -10,7 +10,6 @@ import type { MaruBridge } from '../../shared/bridge'
 import type { ConnectionApi } from '../../shared/connection'
 import type { WorkersApi } from '../../shared/jobs'
 import type { MemoryApi } from '../../shared/memory'
-import type { ModelAccountsApi } from '../../shared/model-accounts'
 import type { ServerConnectorsApi } from '../../shared/server-connectors'
 import type { ServerSettingsApi } from '../../shared/server-settings'
 import type { SubscriptionsApi } from '../../shared/subscriptions'
@@ -25,7 +24,6 @@ export type AssistantEnvironment = {
   connection: ConnectionApi | null
   memory: MemoryApi | null
   workers: WorkersApi | null
-  modelAccounts: ModelAccountsApi | null
   subscriptions?: SubscriptionsApi | null
   serverSettings?: ServerSettingsApi | null
   serverConnectors?: ServerConnectorsApi | null

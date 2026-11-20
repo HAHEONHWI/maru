@@ -6,8 +6,6 @@ import {
   NOTIFY_DEFAULTS,
   PLACE_DEFAULTS,
   sshLocation,
-  type NodeStatus,
-  type WorkspaceCandidate,
   type WorkspacesSettings as Settings,
   type WorkspacesSettingsView,
 } from '../../shared/runs'
@@ -46,19 +44,13 @@ const EMPTY: Settings = {
   ...NOTIFY_DEFAULTS,
 }
 
-async function renderSettings(
-  initial: Settings = EMPTY,
-  node: NodeStatus = { kind: 'paired', name: 'test-box', connected: true, pendingApproval: false },
-  candidates: WorkspaceCandidate[] = [],
-) {
+async function renderSettings(initial: Settings = EMPTY) {
   const runs = {
     settings: vi.fn(async () => view(initial)),
     saveSettings: vi.fn(async (settings: Settings) => ({
       ok: true as const,
       view: view(settings),
     })),
-    nodeStatus: vi.fn(async () => node),
-    candidates: vi.fn(async () => candidates),
     testHost: vi.fn(async () => ({ ok: true as const, tmux: true })),
   }
   Object.assign(window, {
@@ -67,7 +59,6 @@ async function renderSettings(
       assistant: {
         snapshot: vi.fn(async () => ({
           index: {
-            connection: { kind: 'connecting' },
             agents: [
               {
                 id: 'chief',
@@ -172,52 +163,6 @@ describe('WorkspacesSettings', () => {
 
     expect(runs.saveSettings).not.toHaveBeenCalled()
     expect(screen.getByText(/Enter an ssh host or alias/)).toBeTruthy()
-  })
-
-  it.each<[NodeStatus, string]>([
-    [
-      { kind: 'paired', name: 'test-box', connected: true, pendingApproval: false },
-      'Paired · agents can act on this Mac',
-    ],
-    [
-      { kind: 'paired', name: 'test-box', connected: false, pendingApproval: false },
-      'Paired · offline',
-    ],
-    [
-      { kind: 'paired', name: 'test-box', connected: true, pendingApproval: true },
-      'Paired · waiting for approval on the Gateway',
-    ],
-    [{ kind: 'not-paired', hostname: 'test-box' }, 'Not paired'],
-    [{ kind: 'unavailable', reason: 'Needs operator.read.' }, 'Needs operator.read.'],
-  ])('reports the OpenClaw node status %#', async (node, line) => {
-    await renderSettings(EMPTY, node)
-
-    expect(await screen.findByText(line)).toBeTruthy()
-    const docs = screen.getByRole('link', { name: 'How pairing works' })
-    expect(docs.getAttribute('href')).toBe('https://docs.openclaw.ai/nodes/pairing-and-status')
-    expect(docs.getAttribute('target')).toBe('_blank')
-  })
-
-  it('recommends the Gateway host and adds it with one click', async () => {
-    const runs = await renderSettings(EMPTY, undefined, [
-      {
-        source: 'gateway',
-        label: 'gateway-box',
-        detail: 'Runs your Gateway.',
-        suggested: { host: 'gateway-box', session: 'maru', root: '~/.maru/runs' },
-      },
-    ])
-    await screen.findByRole('heading', { name: 'Add gateway-box as an SSH workspace' })
-    await act(async () => {
-      fireEvent.click(screen.getByRole('button', { name: 'Add' }))
-    })
-
-    expect(runs.testHost).toHaveBeenCalledWith('gateway-box')
-    expect(runs.saveSettings).toHaveBeenCalledWith({
-      ...EMPTY,
-      remotes: [{ host: 'gateway-box', session: 'maru', root: '~/.maru/runs' }],
-    })
-    expect(screen.getByRole('group', { name: 'gateway-box' })).toBeTruthy()
   })
 })
 

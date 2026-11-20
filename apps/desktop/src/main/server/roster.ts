@@ -2,7 +2,6 @@ import {
   mainSessionKey,
   type Agent,
   type AssistantIndex,
-  type ConnectionState,
   type Routine,
   type Session,
 } from '../../shared/assistant'
@@ -96,7 +95,6 @@ export type ServerIndex = {
 }
 
 export function serverIndex(
-  connection: ConnectionState,
   roster: ServerRoster,
   server: MaruServerStatus = { kind: 'off' },
   routines: readonly Routine[] = [],
@@ -105,7 +103,6 @@ export function serverIndex(
   const teams = serverTeams(roster)
   return {
     index: {
-      connection,
       agents: serverAgents(roster),
       sessions: serverSessions(roster),
       routines: routines.filter(

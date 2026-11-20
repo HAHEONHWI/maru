@@ -21,11 +21,10 @@ export function ChatDefaults() {
   const [loaded, setLoaded] = useState<Loaded>({ status: 'loading' })
   // Bumped by Retry, which also asks the Gateway to rebuild its model catalog.
   const [attempt, setAttempt] = useState({ count: 0, refresh: false })
-  const connection = state.index.connection
-  const access = controlAccess(connection)
+  const connected = state.index.server?.kind === 'connected'
+  const access = controlAccess(connected)
   const agent = state.index.agents.find((candidate) => candidate.isDefault) ?? state.index.agents[0]
   const agentId = agent?.id ?? null
-  const connected = connection.kind === 'connected'
 
   useEffect(() => {
     if (!agentId || !connected) return

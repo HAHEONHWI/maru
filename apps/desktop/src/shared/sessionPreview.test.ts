@@ -28,13 +28,12 @@ const message = (
 })
 
 describe('sanitizeSessionPreviewText', () => {
-  it('replaces cron / wake prompts with Nothing new', () => {
+  it('replaces cron prompts and silent replies with Nothing new', () => {
     expect(
       sanitizeSessionPreviewText(
         '[cron:abc maru-brief-new-tasks] maru-brief 스킬을 먼저 읽고 새 할 일을 찾아.',
       ),
     ).toBe(NOTHING_NEW_PREVIEW)
-    expect(sanitizeSessionPreviewText('[OpenClaw heartbeat poll]')).toBe(NOTHING_NEW_PREVIEW)
     expect(sanitizeSessionPreviewText('NO_REPLY')).toBe(NOTHING_NEW_PREVIEW)
   })
 

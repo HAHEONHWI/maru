@@ -1,24 +1,13 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import type {
-  Agent,
-  AssistantApi,
-  AssistantIndex,
-  ConnectionState,
-  Session,
-} from '../../shared/assistant'
+import type { Agent, AssistantApi, AssistantIndex, Session } from '../../shared/assistant'
 import type { MaruServerStatus } from '../../shared/connection'
 import { Conversation } from './Conversation'
 import { AssistantContext } from './context'
 import { resetBotGroupsCache } from './groups'
 import { createAssistantStore } from './store'
 import { UiProvider } from './ui'
-
-const GATEWAY_OFFLINE: ConnectionState = {
-  kind: 'unavailable',
-  problem: { code: 'unreachable', detail: 'connect ECONNREFUSED' },
-}
 
 function bot(id: string, name: string): Agent {
   return {
@@ -54,7 +43,6 @@ function makeIndex(
   agents = [bot('chief', 'Chief'), bot('helper', 'Helper')],
 ): AssistantIndex {
   return {
-    connection: GATEWAY_OFFLINE,
     agents,
     sessions: agents.map((agent) => mainSession(agent.id)),
     routines: [],
@@ -79,17 +67,6 @@ function stubApi(index: AssistantIndex): AssistantApi {
     runRoutine: vi.fn(async () => ({ ok: true as const })),
     openRoutineSession: vi.fn(async () => ({ ok: false as const, error: 'none' })),
     deleteAgent: vi.fn(async () => ({ ok: true as const })),
-    createGroupSession: vi.fn(async (input) => ({
-      ok: true as const,
-      sessionKey: input.sessionKey,
-    })),
-    deleteGroupSession: vi.fn(async () => ({ ok: true as const })),
-    setSessionLabel: vi.fn(async () => ({ ok: true as const })),
-    agentToAgentPolicy: vi.fn(async () => ({
-      ok: true as const,
-      policy: { enabled: true, allow: null, canPatch: false },
-    })),
-    enableAgentToAgent: vi.fn(async () => ({ ok: true as const })),
     subscribe: vi.fn(() => () => undefined),
   }
 }
@@ -107,7 +84,6 @@ function renderConversation(store: ReturnType<typeof createAssistantStore>) {
         memory: null,
         workers: null,
         workspaceLayout: null,
-        modelAccounts: null,
       }}
     >
       <UiProvider container={null}>

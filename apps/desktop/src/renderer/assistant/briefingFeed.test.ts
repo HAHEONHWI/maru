@@ -68,15 +68,12 @@ describe('isSchedulerUserTurn', () => {
     ).toBe(false)
   })
 
-  it('falls back to leading [cron:…] and known wake markers', () => {
+  it('falls back to a leading [cron:…] tag and display: false', () => {
     expect(
       isSchedulerUserTurn(
         message('u4', 'user', '[cron:job-1 Morning briefing] Check the calendar.', at(8, 3)),
       ),
     ).toBe(true)
-    expect(isSchedulerUserTurn(message('u5', 'user', '[OpenClaw heartbeat poll]', at(8, 4)))).toBe(
-      true,
-    )
     expect(
       isSchedulerUserTurn(message('u6', 'user', 'display hidden', at(8, 5), { display: false })),
     ).toBe(true)

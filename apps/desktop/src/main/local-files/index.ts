@@ -1,11 +1,9 @@
 import { dialog, ipcMain, shell, type BrowserWindow } from 'electron'
-import type { GatewayMediaResult } from './gateway-media'
-import { registerLocalFilesIpc } from './ipc'
+import { registerLocalFilesIpc, type MediaResult } from './ipc'
 
 export type RegisterLocalFilesDeps = {
   getWindow: () => BrowserWindow | null
-  gatewayMedia?: (ref: string) => Promise<GatewayMediaResult>
-  serverMedia?: (ref: string) => Promise<GatewayMediaResult>
+  serverMedia?: (ref: string) => Promise<MediaResult>
 }
 
 export function registerLocalFiles(deps: RegisterLocalFilesDeps): () => void {
@@ -22,12 +20,10 @@ export function registerLocalFiles(deps: RegisterLocalFilesDeps): () => void {
         : await dialog.showSaveDialog(options)
       return result.canceled ? null : (result.filePath ?? null)
     },
-    ...(deps.gatewayMedia ? { gatewayMedia: deps.gatewayMedia } : {}),
     ...(deps.serverMedia ? { serverMedia: deps.serverMedia } : {}),
   })
 }
 
-export { createGatewayMediaCache } from './gateway-media'
 export { registerLocalFilesIpc } from './ipc'
 export { resolveLocalFile, resolveLocalPath } from './paths'
 export { readLocalImageBytes } from './image-bytes'

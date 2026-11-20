@@ -56,7 +56,7 @@ function ChildView({ subagent }: { subagent: Subagent }) {
           placeholder="Send follow-up with subagent."
           compact
           running={running}
-          disabled={state.index.connection.kind !== 'connected'}
+          disabled={state.index.server?.kind !== 'connected'}
           onSend={(text, files) => void store.send(text, files, key)}
           onAbort={() => void store.abort(key)}
         />

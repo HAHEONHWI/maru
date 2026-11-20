@@ -130,7 +130,6 @@ function environment(serverConnectors: ServerConnectorsApi | null) {
     connection: null,
     memory: null,
     workers: null,
-    modelAccounts: null,
     workspaceLayout: null,
     serverConnectors,
   }

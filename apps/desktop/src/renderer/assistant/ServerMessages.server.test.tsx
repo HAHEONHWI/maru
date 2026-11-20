@@ -1,9 +1,5 @@
 // @vitest-environment jsdom
-import {
-  createDeviceIdentity,
-  publicKeyRawBase64Url,
-  signDevicePayload,
-} from '@chaeyn/maru-openclaw-bridge'
+import { testDevice } from '../../main/server/test-device'
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { AssistantApi, AssistantIndex, AssistantPush } from '../../shared/assistant'
@@ -28,7 +24,6 @@ afterEach(async () => {
 })
 
 const index: AssistantIndex = {
-  connection: { kind: 'connected', serverVersion: 'test', scopes: [], methods: [] },
   agents: [
     {
       id: 'scout',
@@ -81,14 +76,14 @@ async function serverPanel(seed = twoTurns, shown = 'Blocked Tuesday.') {
     fetchedAt: '2026-01-02T03:04:05.000Z',
   })
   seed(server)
-  const keys = createDeviceIdentity()
-  const device = server.addDevice(publicKeyRawBase64Url(keys.publicKeyPem))
+  const keys = testDevice()
+  const device = server.addDevice(keys.publicKey)
   const listeners = new Set<(push: AssistantPush) => void>()
   let chat: ReturnType<typeof createServerAssistant> | null = null
   const client = connectMaruServer({
     url: server.url,
     device,
-    sign: (text) => signDevicePayload(keys.privateKeyPem, text),
+    sign: keys.sign,
     headers: () => undefined,
     onStatus: () => undefined,
     onRoster: () => undefined,

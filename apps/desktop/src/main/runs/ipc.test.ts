@@ -201,7 +201,6 @@ function setup(
           },
         }
       : {}),
-    nodeStatus: async () => ({ kind: 'not-paired', hostname: 'test-mac' }),
     log: {
       warn: (scope: string, message: string, error?: unknown) =>
         void warnings.push(`${scope}: ${message}${error ? `: ${String(error)}` : ''}`),

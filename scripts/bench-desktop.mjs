@@ -220,7 +220,7 @@ export async function launch({
   page.search = search.size > 0 ? `?${search}` : "";
   const env = { ...process.env };
   for (const name of Object.keys(env)) {
-    if (/^(MARU_|OPENCLAW_)/.test(name)) delete env[name];
+    if (/^MARU_/.test(name)) delete env[name];
   }
   Object.assign(env, {
     HOME: home,

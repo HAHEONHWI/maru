@@ -298,7 +298,7 @@ export function Workspace({ onOpenConnection }: { onOpenConnection(): void }) {
   useEffect(() => {
     if (!workspace.hydrated) return
 
-    if (!chatRestoreDone.current && assistant.index.connection.kind !== 'connecting') {
+    if (!chatRestoreDone.current && assistant.index.server?.kind !== 'connecting') {
       chatRestoreDone.current = true
       const restored = restoredChatSessionKey(workspace.tree)
       if (restored) {

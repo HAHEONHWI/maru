@@ -1,8 +1,4 @@
-import {
-  createDeviceIdentity,
-  publicKeyRawBase64Url,
-  signDevicePayload,
-} from '@chaeyn/maru-openclaw-bridge'
+import { testDevice } from './test-device'
 import type { EventFrame } from '@chaeyn/maru-protocol'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { ApprovalRequest } from '../../shared/approvals'
@@ -20,15 +16,15 @@ async function setup(before?: (server: FakeMaruServer) => void) {
   cleanups.push(() => server.close())
   server.createBot('scout', 'Scout')
   before?.(server)
-  const keys = createDeviceIdentity()
-  const device = server.addDevice(publicKeyRawBase64Url(keys.publicKeyPem))
+  const keys = testDevice()
+  const device = server.addDevice(keys.publicKey)
   const statusListeners = new Set<() => void>()
   const eventListeners = new Set<(frame: EventFrame) => void>()
   let connected = false
   const client = connectMaruServer({
     url: server.url,
     device,
-    sign: (text) => signDevicePayload(keys.privateKeyPem, text),
+    sign: keys.sign,
     headers: () => undefined,
     onStatus: (status) => {
       connected = status.kind === 'connected'
@@ -74,7 +70,6 @@ describe('Maru Server approvals', () => {
     expect(h.approvals.snapshot().pending[0]).toEqual({
       id: 'ap-1',
       kind: 'plugin',
-      source: 'maru-server',
       agentId: 'scout',
       sessionKey: 'agent:scout:main',
       action: 'rm -rf build',

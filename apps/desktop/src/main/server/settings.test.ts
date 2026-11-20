@@ -1,8 +1,4 @@
-import {
-  createDeviceIdentity,
-  publicKeyRawBase64Url,
-  signDevicePayload,
-} from '@chaeyn/maru-openclaw-bridge'
+import { testDevice } from './test-device'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { ServerSettingsSnapshot } from '../../shared/server-settings'
 import type { SettingsFile } from '../connection/config'
@@ -29,12 +25,12 @@ type Device = {
 }
 
 function openDevice(): Device {
-  const keys = createDeviceIdentity()
+  const keys = testDevice()
   const connection = createMaruServerService({
     file: memoryFile(),
     identity: {
-      publicKey: publicKeyRawBase64Url(keys.publicKeyPem),
-      sign: (payload) => signDevicePayload(keys.privateKeyPem, payload),
+      publicKey: keys.publicKey,
+      sign: keys.sign,
     },
     headers: () => undefined,
     fetch: (url, init) => fetch(url, init),

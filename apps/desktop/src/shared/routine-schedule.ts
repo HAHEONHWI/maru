@@ -322,7 +322,7 @@ export function routineEditorFor(routine: RoutineEditorInput): RoutineEditor {
   if (routine.system) {
     return {
       kind: 'readonly',
-      reason: 'System job managed by OpenClaw. Change it in the Gateway config.',
+      reason: 'System job. Maru cannot change its schedule.',
     }
   }
   if (routine.weekly) return { kind: 'weekly' }

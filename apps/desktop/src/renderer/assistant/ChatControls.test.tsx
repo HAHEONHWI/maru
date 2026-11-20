@@ -87,7 +87,6 @@ function setup({
         connection: null,
         memory: null,
         workers: null,
-        modelAccounts: null,
         workspaceLayout: null,
       }}
     >

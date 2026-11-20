@@ -74,7 +74,6 @@ function renderPanel(
       agents: [{ id: 'chief', name: 'Chief', ...(backend ? { backend } : {}) }],
       sessions: [],
       routines: [],
-      connection: { kind: 'connecting' },
       server,
     },
   } as unknown as AssistantState

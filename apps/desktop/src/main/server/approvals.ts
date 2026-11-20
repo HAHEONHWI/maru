@@ -42,7 +42,6 @@ export function toApprovalRequest(approval: Ask): ApprovalRequest {
   return {
     id: approval.id,
     kind: 'plugin',
-    source: 'maru-server',
     agentId: approval.bot,
     sessionKey: approval.conversation ? mainSessionKey(approval.bot) : null,
     action: approval.summary || approval.tool,

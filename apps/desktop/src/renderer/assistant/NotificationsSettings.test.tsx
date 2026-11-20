@@ -25,7 +25,7 @@ const agent = (id: string, name: string): Agent => ({
 })
 
 const index: AssistantIndex = {
-  connection: { kind: 'connected', serverVersion: 'test', scopes: [], methods: [] },
+  server: { kind: 'connected' },
   agents: [agent('chief', 'Chief'), agent('research', 'Research')],
   sessions: [],
   routines: [],
@@ -76,7 +76,6 @@ async function renderSettings(initial: NotificationSettings = NOTIFICATION_DEFAU
         connection: null,
         memory: null,
         workers: null,
-        modelAccounts: null,
         workspaceLayout: null,
       }}
     >

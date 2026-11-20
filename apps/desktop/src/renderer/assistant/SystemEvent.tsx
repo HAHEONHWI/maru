@@ -44,18 +44,13 @@ export function SystemEvent({
         (event.sourceSessionKey ? getBotGroupBySessionKey(event.sourceSessionKey) : undefined))
       : undefined
   const showAvatar =
-    (event.kind === 'inter-session' ||
-      event.kind === 'handoff' ||
-      event.kind === 'group-message') &&
-    !!sourceAgentId
+    (event.kind === 'inter-session' || event.kind === 'group-message') && !!sourceAgentId
   const label =
     event.kind === 'group-message'
       ? `from team ${event.groupName ?? group?.name ?? event.label.replace(/^from (?:team|group) /, '')}`
       : event.kind === 'inter-session' && sourceAgentId
         ? `Message from ${appearance.displayName || sourceAgentId}`
-        : event.kind === 'handoff' && sourceAgentId
-          ? `→ handed to ${appearance.displayName || sourceAgentId}`
-          : event.label
+        : event.label
   const [dismissed, setDismissed] = useState(false)
   if (dismissed) return null
 

@@ -1,8 +1,4 @@
-import {
-  createDeviceIdentity,
-  publicKeyRawBase64Url,
-  signDevicePayload,
-} from '@chaeyn/maru-openclaw-bridge'
+import { testDevice } from './test-device'
 import type { EventFrame } from '@chaeyn/maru-protocol'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { firstUnreadAfterSeq, type Session } from '../../shared/assistant'
@@ -24,8 +20,8 @@ afterEach(async () => {
 })
 
 function connect(server: FakeMaruServer, name: string) {
-  const keys = createDeviceIdentity()
-  const device = server.addDevice(publicKeyRawBase64Url(keys.publicKeyPem))
+  const keys = testDevice()
+  const device = server.addDevice(keys.publicKey)
   const state = { focused: true, settings: NOTIFICATION_DEFAULTS as NotificationSettings }
   const shown: ShownNotice[] = []
   const badges: number[] = []
@@ -35,7 +31,7 @@ function connect(server: FakeMaruServer, name: string) {
   const client = connectMaruServer({
     url: server.url,
     device,
-    sign: (text) => signDevicePayload(keys.privateKeyPem, text),
+    sign: keys.sign,
     headers: () => undefined,
     onStatus: () => undefined,
     onRoster: (roster) => {

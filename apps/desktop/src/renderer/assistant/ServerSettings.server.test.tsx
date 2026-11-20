@@ -83,7 +83,6 @@ function openWindow(api: ServerSettingsApi, children: React.ReactNode) {
         connection: null,
         memory: null,
         workers: null,
-        modelAccounts: null,
         workspaceLayout: null,
         serverSettings: api,
       }}

@@ -11,11 +11,7 @@ import {
   type Subagent,
 } from '../../shared/assistant'
 import { parseBotId } from '../../shared/runs'
-import {
-  stripGroupPreamble,
-  stripInterSessionHeader,
-  targetFromSessionsSendInput,
-} from './groupPreamble'
+import { stripGroupPreamble, stripInterSessionHeader } from '../../shared/groupRouting'
 import type { BriefingFeedItem } from './briefingFeed'
 import { readSystemEvent, type SystemEvent } from './sysEvents'
 
@@ -594,17 +590,6 @@ export function buildTimeline(input: {
 
   entries.forEach((entry, index) => {
     pushUnits(index)
-    const toolEvent = entry.message.role === 'tool' ? readSystemEvent(entry.message) : null
-    if (toolEvent) {
-      pushStamp(entry.message)
-      items.push({
-        kind: 'system-event',
-        key: `handoff-${entry.message.id}`,
-        message: entry.message,
-        event: toolEvent,
-      })
-      previous = entry.message
-    }
     const { failure } = entry.message
     if (failure && entry.message.text.trim() === '') {
       pushStamp(entry.message)
@@ -789,12 +774,6 @@ function typingRows(
       const agentId = run.agentId || agentIdFromSessionKey(run.sessionKey)
       if (agentId) addRun(agentId, run)
       if (onGroupSession(run)) addRun(group.coordinatorId, run)
-    }
-    for (const step of run.steps) {
-      if (step.status !== 'running') continue
-      if (step.tool.trim().toLowerCase() !== 'sessions_send') continue
-      const target = targetFromSessionsSendInput(step.input)
-      if (target) working.add(target)
     }
   }
   const ordered = [...working]

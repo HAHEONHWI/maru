@@ -30,7 +30,6 @@ import {
   type LocationCapabilities,
   type LocationId,
   type LocationListing,
-  type NodeStatus,
   type OpenTerminalResult,
   type PlaceSettings,
   type RunControl,
@@ -48,7 +47,6 @@ import {
 import {
   byStart,
   createAttachments,
-  createCompletionNotifier,
   createPlainTerminals,
   createStopper,
   ENGINES,
@@ -64,8 +62,6 @@ import {
   RunsSourceError,
   terminalKey,
   watchRunsRoot,
-  type NotifySendInput,
-  type NotifySendResult,
   type RunSink,
   type RunsAudit,
   type RunsSource,
@@ -98,12 +94,9 @@ export interface RunsIpcDeps {
   /** With the login PATH already in place. */
   readonly env: NodeJS.ProcessEnv
   readonly pid: number
-  readonly nodeStatus: () => Promise<NodeStatus>
   /** Settles once `env` holds the login PATH; every call waits for it. */
   readonly ready?: Promise<unknown>
   readonly stopGraceMs?: number
-  /** When omitted, finished runs are not sent to a bot (tests can leave this out). */
-  readonly sendCompletion?: (input: NotifySendInput) => Promise<NotifySendResult>
   /** The main log. A terminal that cannot open or attach says why here, not only in its pane. */
   readonly log?: Pick<MainLog, 'warn' | 'info'>
   readonly readForeground?: ReadForeground
@@ -205,13 +198,6 @@ export function registerRunsIpc({
   const plain = createPlainTerminals({ spawnPty: deps.spawnPty, env: () => ptyEnv(deps.env) })
   const stop = createStopper({ audit: deps.audit, graceMs: deps.stopGraceMs })
   let stopWatch: (() => void) | null = null
-  let stopRemotePoll: (() => void) | null = null
-  const notifier = createCompletionNotifier({
-    send: (input) =>
-      deps.sendCompletion
-        ? deps.sendCompletion(input)
-        : Promise.resolve({ ok: false, error: 'Completion notify is not wired.' }),
-  })
   const readForeground = deps.readForeground ?? createForegroundReader()
   const localHost = deps.hostname ?? hostname()
   const remote = createRemoteShellWatch({
@@ -266,29 +252,11 @@ export function registerRunsIpc({
     broadcastToWindows(RUNS_CHANNEL.changed, [], contents)
   }
 
-  function scanCompletions(sources: Iterable<RunsSource>, settings: WorkspacesSettings) {
-    if (!deps.sendCompletion) return
-    void notifier.scan(sources, settings)
-  }
-
   function build(settings: WorkspacesSettings): Registry {
     const sources = new Map(deps.createSources(settings).map((s) => [s.location.id, s] as const))
     for (const source of sources.values()) void attachments.reapStaleViewers(source.tmux)
     stopWatch?.()
-    stopWatch = watchRunsRoot(expandHome(settings.local.root), () => {
-      notifyChanged()
-      const local = sources.get(LOCAL_LOCATION)
-      if (local) scanCompletions([local], settings)
-    })
-    stopRemotePoll?.()
-    stopRemotePoll = deps.sendCompletion
-      ? notifier.startRemotePoll(async () => {
-          const current = await registry
-          return { sources: current.sources.values(), settings: current.settings }
-        })
-      : null
-    // Catch up after a restart: local and remote finished runs still missing `.reported`.
-    scanCompletions(sources.values(), settings)
+    stopWatch = watchRunsRoot(expandHome(settings.local.root), notifyChanged)
     return { settings, sources }
   }
 
@@ -509,7 +477,6 @@ export function registerRunsIpc({
     plain.closeWhere((terminal) => !next.sources.has(terminal.location))
     registry = Promise.resolve(next)
     notifyChanged()
-    scanCompletions(next.sources.values(), settings)
     return { ok: true, view: view(stored, next.sources.values()) }
   })
 
@@ -632,8 +599,6 @@ export function registerRunsIpc({
     }
   })
 
-  handle(RUNS_CHANNEL.nodeStatus, () => deps.nodeStatus())
-
   onWithEvent(RUNS_CHANNEL.detach, (event, rawKey) => {
     const ref = parseSessionKey(rawKey)
     if (!ref) return
@@ -703,9 +668,6 @@ export function registerRunsIpc({
     disposed = true
     stopWatch?.()
     stopWatch = null
-    stopRemotePoll?.()
-    stopRemotePoll = null
-    notifier.dispose()
     remote.dispose()
     attachments.dispose()
     plain.dispose()

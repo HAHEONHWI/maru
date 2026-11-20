@@ -1,8 +1,4 @@
-import {
-  createDeviceIdentity,
-  publicKeyRawBase64Url,
-  signDevicePayload,
-} from '@chaeyn/maru-openclaw-bridge'
+import { testDevice } from './test-device'
 import type { Routine as ServerRoutine } from '@chaeyn/maru-protocol'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { ASSISTANT_CHANNELS, type AssistantPush, type Message } from '../../shared/assistant'
@@ -44,8 +40,8 @@ async function setup(seed: ServerRoutine[] = []) {
   cleanups.push(() => server.close())
   server.createBot('scout', 'Scout')
   for (const row of seed) server.setRoutine(row)
-  const keys = createDeviceIdentity()
-  const device = server.addDevice(publicKeyRawBase64Url(keys.publicKeyPem))
+  const keys = testDevice()
+  const device = server.addDevice(keys.publicKey)
   const pushes: AssistantPush[] = []
   let ids = 0
   let changes = 0
@@ -54,7 +50,7 @@ async function setup(seed: ServerRoutine[] = []) {
   const client = connectMaruServer({
     url: server.url,
     device,
-    sign: (text) => signDevicePayload(keys.privateKeyPem, text),
+    sign: keys.sign,
     headers: () => undefined,
     onStatus: (status) => {
       if (status.kind === 'connected') routines?.resume()
@@ -83,22 +79,8 @@ async function setup(seed: ServerRoutine[] = []) {
     newId: () => `chat-${String(++ids)}`,
     routineName: (id) => serverRoutines.name(id),
   })
-  const gateway = {
-    setRoutineEnabled: vi.fn(async () => ({ ok: true as const })),
-    updateRoutineSchedule: vi.fn(async () => ({ ok: true as const })),
-    runRoutine: vi.fn(async () => ({ ok: true as const })),
-    openRoutineSession: vi.fn(async () => ({ ok: true as const, sessionKey: 'agent:jarvis:main' })),
-  }
   const ipc = ipcPair()
-  const serverBot = (agentId: string) => client.roster().bots.some((bot) => bot.id === agentId)
-  registerRoutinesIpc(ipc.ipcMain, gateway, {
-    owns: (id) => {
-      const bot = serverRoutines.botOf(id)
-      return bot !== null && serverBot(bot)
-    },
-    ownsBot: serverBot,
-    routines: serverRoutines,
-  })
+  registerRoutinesIpc(ipc.ipcMain, serverRoutines)
   const invoke = (channel: string, ...args: unknown[]) => ipc.ipcRenderer.invoke(channel, ...args)
   await vi.waitFor(() => expect(client.roster().bots).toHaveLength(1))
   await vi.waitFor(() => expect(serverRoutines.routines()).toHaveLength(seed.length))
@@ -110,7 +92,6 @@ async function setup(seed: ServerRoutine[] = []) {
     server,
     chat,
     routines: serverRoutines,
-    gateway,
     invoke,
     calls,
     pushes,
@@ -244,10 +225,6 @@ describe('Maru Server routines', () => {
     ])
     expect(h.server.routines()).toEqual([])
     expect(h.routines.routines()).toEqual([])
-    expect(h.gateway.setRoutineEnabled).not.toHaveBeenCalled()
-    expect(h.gateway.updateRoutineSchedule).not.toHaveBeenCalled()
-    expect(h.gateway.runRoutine).not.toHaveBeenCalled()
-    expect(h.gateway.openRoutineSession).not.toHaveBeenCalled()
   })
 
   it('sends interval and one-time schedules in the server shape', async () => {
@@ -278,40 +255,6 @@ describe('Maru Server routines', () => {
     await expect(
       h.invoke(ASSISTANT_CHANNELS.updateRoutineSchedule, 'every', { kind: 'at', atMs: at }),
     ).resolves.toEqual({ ok: false, error: 'an edit keeps the schedule kind' })
-  })
-
-  it("keeps a Gateway bot's routine calls on the Gateway service", async () => {
-    const h = await setup([routine('weekly')])
-    const before = h.server.requests.length
-
-    await h.invoke(ASSISTANT_CHANNELS.setRoutineEnabled, 'gateway-job', false)
-    await h.invoke(ASSISTANT_CHANNELS.updateRoutineSchedule, 'gateway-job', {
-      days: [1],
-      times: [{ hour: 8, minute: 0 }],
-    })
-    await h.invoke(ASSISTANT_CHANNELS.runRoutine, 'gateway-job')
-    await h.invoke(ASSISTANT_CHANNELS.openRoutineSession, 'gateway-job')
-
-    expect(h.gateway.setRoutineEnabled).toHaveBeenCalledWith('gateway-job', false)
-    expect(h.gateway.updateRoutineSchedule).toHaveBeenCalledWith('gateway-job', {
-      days: [1],
-      times: [{ hour: 8, minute: 0 }],
-    })
-    expect(h.gateway.runRoutine).toHaveBeenCalledWith('gateway-job')
-    expect(h.gateway.openRoutineSession).toHaveBeenCalledWith('gateway-job')
-
-    await expect(
-      h.invoke(ASSISTANT_CHANNELS.createRoutine, {
-        agentId: 'jarvis',
-        name: 'Brief',
-        prompt: 'Brief me',
-        schedule: { days: [1], times: [{ hour: 8, minute: 0 }] },
-      }),
-    ).resolves.toMatchObject({ ok: false })
-    await expect(h.invoke(ASSISTANT_CHANNELS.deleteRoutine, 'gateway-job')).resolves.toMatchObject({
-      ok: false,
-    })
-    expect(h.server.requests.slice(before)).toEqual([])
   })
 })
 

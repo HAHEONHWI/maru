@@ -69,7 +69,7 @@ const session = (key: string, agentId: string, title: string) => ({
 })
 
 const index: AssistantIndex = {
-  connection: { kind: 'connected', serverVersion: 'test', scopes: [], methods: [] },
+  server: { kind: 'connected' },
   agents: [agent('chief', 'Chief', true), agent('writer', 'Writer', false)],
   sessions: [session(CHIEF, 'chief', 'Chief desk'), session(WRITER, 'writer', 'Writer desk')],
   routines: [],
@@ -176,17 +176,6 @@ function stubApi(shown: AssistantIndex = index) {
     updateRoutineSchedule: vi.fn(async () => ({ ok: true as const })),
     runRoutine: vi.fn(async () => ({ ok: true as const })),
     deleteAgent: vi.fn(async () => ({ ok: false as const, error: 'unavailable' })),
-    createGroupSession: vi.fn(async (input) => ({
-      ok: true as const,
-      sessionKey: input.sessionKey,
-    })),
-    deleteGroupSession: vi.fn(async () => ({ ok: true as const })),
-    setSessionLabel: vi.fn(async () => ({ ok: true as const })),
-    agentToAgentPolicy: vi.fn(async () => ({
-      ok: true as const,
-      policy: { enabled: true, allow: null, canPatch: true },
-    })),
-    enableAgentToAgent: vi.fn(async () => ({ ok: true as const })),
     openRoutineSession: vi.fn(async () => ({ ok: false as const, error: 'No session yet' })),
     subscribe: vi.fn(() => () => undefined),
   } satisfies AssistantApi
@@ -644,7 +633,6 @@ describe('Workers pane', () => {
 describe('Workers of a Maru Server bot', () => {
   const serverIndex: AssistantIndex = {
     ...index,
-    connection: { kind: 'connecting' },
     server: { kind: 'connected' },
     agents: index.agents.map((row) =>
       row.id === 'chief' ? { ...row, backend: 'maru-server' as const } : row,

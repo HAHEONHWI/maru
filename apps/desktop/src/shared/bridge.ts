@@ -11,7 +11,6 @@ import type { ConnectionApi } from './connection'
 import type { LocalFilesApi } from './local-files'
 import type { WorkersApi } from './jobs'
 import type { MemoryApi } from './memory'
-import type { ModelAccountsApi } from './model-accounts'
 import type { NotificationsApi } from './notifications'
 import type { PaneWindowsApi } from './pane-windows'
 import type { ServerSettingsApi } from './server-settings'
@@ -36,7 +35,6 @@ export interface MaruBridge {
   readonly connection: ConnectionApi
   readonly memory: MemoryApi
   readonly workers: WorkersApi
-  readonly modelAccounts: ModelAccountsApi
   readonly subscriptions: SubscriptionsApi
   readonly agentAppearance: AgentAppearanceApi
   readonly clientPrefs: ClientPrefsApi

@@ -4,7 +4,6 @@ import type { MaruBridge } from '../../shared/bridge'
 import type { ConnectionApi } from '../../shared/connection'
 import type { WorkersApi } from '../../shared/jobs'
 import type { MemoryApi } from '../../shared/memory'
-import type { ModelAccountsApi } from '../../shared/model-accounts'
 import type { ServerConnectorsApi } from '../../shared/server-connectors'
 import type { ServerSettingsApi } from '../../shared/server-settings'
 import type { SubscriptionsApi } from '../../shared/subscriptions'
@@ -310,7 +309,6 @@ type AppProps = {
   connection: ConnectionApi | null
   memory?: MemoryApi | null
   workers?: WorkersApi | null
-  modelAccounts?: ModelAccountsApi | null
   subscriptions?: SubscriptionsApi | null
   serverSettings?: ServerSettingsApi | null
   serverConnectors?: ServerConnectorsApi | null
@@ -325,7 +323,6 @@ export function AssistantApp({
   connection,
   memory = null,
   workers = null,
-  modelAccounts = null,
   subscriptions = null,
   serverSettings = null,
   serverConnectors = null,
@@ -339,7 +336,6 @@ export function AssistantApp({
     connection,
     memory,
     workers,
-    modelAccounts,
     subscriptions,
     serverSettings,
     serverConnectors,

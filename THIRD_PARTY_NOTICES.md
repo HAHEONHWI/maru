@@ -273,8 +273,6 @@ the full license text.
 
 | Package | Version | License | Repository |
 | --- | --- | --- | --- |
-| `@openclaw/gateway-client` | 2026.11.3 | MIT | [https://github.com/openclaw/openclaw/tree/HEAD/packages/gateway-client](https://github.com/openclaw/openclaw/tree/HEAD/packages/gateway-client) |
-| `@openclaw/gateway-protocol` | 2026.11.3 | MIT | [https://github.com/openclaw/openclaw/tree/HEAD/packages/gateway-protocol](https://github.com/openclaw/openclaw/tree/HEAD/packages/gateway-protocol) |
 | `@radix-ui/primitive` | 1.2.0 | MIT | [https://github.com/radix-ui/primitives/tree/HEAD/packages/core/primitive](https://github.com/radix-ui/primitives/tree/HEAD/packages/core/primitive) |
 | `@radix-ui/react-arrow` | 1.1.17 | MIT | [https://github.com/radix-ui/primitives/tree/HEAD/packages/react/arrow](https://github.com/radix-ui/primitives/tree/HEAD/packages/react/arrow) |
 | `@radix-ui/react-collapsible` | 1.2.1 | MIT | [https://github.com/radix-ui/primitives/tree/HEAD/packages/react/collapsible](https://github.com/radix-ui/primitives/tree/HEAD/packages/react/collapsible) |
@@ -337,7 +335,6 @@ Copyright notices:
 - Copyright (c) 2025 Coder
 - Copyright (c) 2025 Colin McDonnell
 - Copyright (c) 2026 Espen Hovlandsdal <espen@hovlandsdal.com>
-- Copyright (c) 2026 OpenClaw Foundation
 - Copyright (c) Anton Korzunov
 - Copyright (c) Meta Platforms, Inc. and affiliates.
 - Copyright (c) Vladimir Krivosheev
@@ -1203,37 +1200,7 @@ The above copyright notice and this permission notice shall be included in all c
 THE SOFTWARE IS PROVIDED 'AS IS', WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 </pre>
 
-### 19. MIT
-
-| Package | Version | License | Repository |
-| --- | --- | --- | --- |
-| `ipaddr.js` | 2.5.0 | MIT | [https://github.com/whitequark/ipaddr.js](https://github.com/whitequark/ipaddr.js) |
-
-Copyright notices:
-
-- Copyright (C) 2011-2017 whitequark <whitequark@whitequark.org>
-
-<pre>
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in
-all copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
-THE SOFTWARE.
-</pre>
-
-### 20. ISC
+### 19. ISC
 
 | Package | Version | License | Repository |
 | --- | --- | --- | --- |
@@ -1261,7 +1228,7 @@ ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF OR
 IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 </pre>
 
-### 21. MIT
+### 20. MIT
 
 | Package | Version | License | Repository |
 | --- | --- | --- | --- |
@@ -1317,7 +1284,7 @@ licenses; we recommend you read them, as their terms may differ from the
 terms above.
 </pre>
 
-### 22. MIT
+### 21. MIT
 
 | Package | Version | License | Repository |
 | --- | --- | --- | --- |
@@ -1373,7 +1340,7 @@ licenses; we recommend you read them, as their terms may differ from the
 terms above.
 </pre>
 
-### 23. MIT
+### 22. MIT
 
 | Package | Version | License | Repository |
 | --- | --- | --- | --- |
@@ -1393,7 +1360,7 @@ The above copyright notice and this permission notice shall be included in all c
 THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 </pre>
 
-### 24. MIT
+### 23. MIT
 
 | Package | Version | License | Repository |
 | --- | --- | --- | --- |
@@ -1467,7 +1434,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 </pre>
 
-### 25. 0BSD
+### 24. 0BSD
 
 | Package | Version | License | Repository |
 | --- | --- | --- | --- |
@@ -1490,41 +1457,7 @@ OTHER TORTIOUS ACTION, ARISING OUT OF OR IN CONNECTION WITH THE USE OR
 PERFORMANCE OF THIS SOFTWARE.
 </pre>
 
-### 26. MIT
-
-| Package | Version | License | Repository |
-| --- | --- | --- | --- |
-| `typebox` | 1.3.35 | MIT | [https://github.com/sinclairzx81/typebox](https://github.com/sinclairzx81/typebox) |
-
-Copyright notices:
-
-- Copyright (c) 2017-2026 Haydn Paterson
-
-<pre>
-TypeBox
-
-The MIT License (MIT)
-
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in
-all copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
-THE SOFTWARE.
-</pre>
-
-### 27. MIT
+### 25. MIT
 
 | Package | Version | License | Repository |
 | --- | --- | --- | --- |
@@ -1557,7 +1490,7 @@ TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE
 SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 </pre>
 
-### 28. MIT
+### 26. MIT
 
 | Package | Version | License | Repository |
 | --- | --- | --- | --- |
@@ -1588,7 +1521,7 @@ IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
 CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 </pre>
 
-### 29. MIT
+### 27. MIT
 
 | Package | Version | License | Repository |
 | --- | --- | --- | --- |

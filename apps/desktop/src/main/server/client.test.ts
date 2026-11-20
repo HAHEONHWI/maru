@@ -1,8 +1,4 @@
-import {
-  createDeviceIdentity,
-  publicKeyRawBase64Url,
-  signDevicePayload,
-} from '@chaeyn/maru-openclaw-bridge'
+import { testDevice } from './test-device'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { MaruServerStatus } from '../../shared/connection'
 import {
@@ -23,10 +19,10 @@ afterEach(async () => {
 })
 
 function identity() {
-  const keys = createDeviceIdentity()
+  const keys = testDevice()
   return {
-    publicKey: publicKeyRawBase64Url(keys.publicKeyPem),
-    sign: (text: string) => signDevicePayload(keys.privateKeyPem, text),
+    publicKey: keys.publicKey,
+    sign: (text: string) => keys.sign(text),
   }
 }
 

@@ -1,8 +1,4 @@
-import {
-  createDeviceIdentity,
-  publicKeyRawBase64Url,
-  signDevicePayload,
-} from '@chaeyn/maru-openclaw-bridge'
+import { testDevice } from './test-device'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { AssistantPush, Message, Run } from '../../shared/assistant'
 import { createServerAssistant, type ServerAssistant } from './assistant'
@@ -21,8 +17,8 @@ async function setup() {
   const server = await FakeMaruServer.start()
   cleanups.push(() => server.close())
   server.createBot('scout', 'Scout')
-  const keys = createDeviceIdentity()
-  const device = server.addDevice(publicKeyRawBase64Url(keys.publicKeyPem))
+  const keys = testDevice()
+  const device = server.addDevice(keys.publicKey)
   const pushes: AssistantPush[] = []
   let ids = 0
   let wasLive = false
@@ -30,7 +26,7 @@ async function setup() {
   const client: MaruServerClient = connectMaruServer({
     url: server.url,
     device,
-    sign: (text) => signDevicePayload(keys.privateKeyPem, text),
+    sign: keys.sign,
     headers: () => undefined,
     onStatus: (status) => {
       if (status.kind === 'connected' && wasLive) chat?.resume()
