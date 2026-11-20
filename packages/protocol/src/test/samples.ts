@@ -452,7 +452,16 @@ export const METHOD_SAMPLES: MethodSamples = {
     result: [{ turn: "turn-3" }],
   },
   "conversation.edit": {
-    params: [{ conversation: "conv-main", message: "msg-user", text: "Hello again", key: "k-7" }],
+    params: [
+      { conversation: "conv-main", message: "msg-user", text: "Hello again", key: "k-7" },
+      {
+        conversation: "conv-main",
+        message: "msg-user",
+        text: "Hello again",
+        key: "k-7b",
+        attachments: [{ media: "media-1", name: "a.png", type: "image/png", size: 1 }],
+      },
+    ],
     result: [{ turn: "turn-4" }],
   },
   "conversation.settings": {
