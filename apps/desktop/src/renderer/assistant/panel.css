@@ -5250,6 +5250,12 @@ html[data-accent-ink='dark'] .send-button:not([data-variant='stop']):not(:disabl
   margin: 0;
 }
 
+.settings-card > .status-line {
+  margin: 0;
+  padding: var(--space-3) var(--space-4);
+  border-top: var(--hairline) solid var(--border);
+}
+
 .status-line-dot {
   flex-shrink: 0;
   width: var(--size-dot);

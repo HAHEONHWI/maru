@@ -10,5 +10,6 @@
       "@chaeyn/maru-jobs": ["../../packages/maru-jobs/src/index.ts"]
     }
   },
-  "include": ["src/renderer", "src/shared", "../../packages/maru-jobs/src/**/*.ts"]
+  "include": ["src/renderer", "src/shared", "../../packages/maru-jobs/src/**/*.ts"],
+  "exclude": ["src/renderer/**/*.server.test.tsx"]
 }

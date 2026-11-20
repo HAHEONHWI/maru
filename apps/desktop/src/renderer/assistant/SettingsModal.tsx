@@ -20,6 +20,7 @@ import type { SettingsSection } from './Sidebar'
 import { usePortalContainer } from './context'
 import { revealSelectedTab } from './settingsTabStrip'
 import { ChatDefaults } from './ChatDefaults'
+import { ServerDefaults } from './ServerDefaults'
 import { ConnectionSettings } from './ConnectionSettings'
 import type { ConnectionApi } from '../../shared/connection'
 import { useAssistantState } from './context'
@@ -216,6 +217,7 @@ function General({ versions }: { versions: MaruBridge['versions'] | null }) {
         </Row>
       </Group>
       <ChatDefaults />
+      <ServerDefaults />
       <UpdateSettings />
       <AboutBuildLabel versions={versions} />
     </>
