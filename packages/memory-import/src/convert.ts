@@ -1,4 +1,5 @@
 import type { ExportFile, GrokRoutine, Text } from "./export.js";
+import { cronToSchedule, type MaruSchedule } from "./cron.js";
 import { findSecrets, stringLeaves, type SecretKind } from "./secrets.js";
 
 export type IsoDate = `${number}-${number}-${number}`;
@@ -10,8 +11,15 @@ export type Fact = { agent: string; text: string; observed: IsoDate | null; sour
 export type JournalLine = { agent: string; date: IsoDate | null; text: string; sources: Source[] };
 
 export type Automation =
-  | { kind: "cron"; cron: string; tz: string; disabled: boolean }
-  | { kind: "one-shot"; when: string; disabled: boolean }
+  | {
+      kind: "cron";
+      cron: string;
+      tz: string;
+      disabled: boolean;
+      schedule: MaruSchedule | null;
+      note: string | null;
+    }
+  | { kind: "one-shot"; when: string; at: string | null; disabled: boolean }
   | { kind: "gmail-hook"; disabled: boolean }
   | { kind: "webhook"; disabled: boolean }
   | { kind: "manual"; trigger: string; disabled: boolean };
@@ -155,13 +163,32 @@ function merge<T extends { text: string; observed: IsoDate | null; sources: Sour
 
 export const WITHHELD = "<withheld: looks like a secret>";
 
+const ISO_TIMESTAMP = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/;
+
+function isoTime(text: string): string | null {
+  const trimmed = text.trim();
+  return ISO_TIMESTAMP.test(trimmed) ? trimmed : null;
+}
+
 type Reveal = (t: Text) => string;
 
 const AUTOMATION: Record<string, (r: GrokRoutine, show: Reveal) => Automation> = {
-  schedule: (r, show) =>
-    r.scheduleCron.value
-      ? { kind: "cron", cron: show(r.scheduleCron), tz: show(r.timezone), disabled: r.paused }
-      : { kind: "one-shot", when: show(r.scheduleText), disabled: r.paused },
+  schedule: (r, show) => {
+    if (!r.scheduleCron.value) {
+      const when = show(r.scheduleText);
+      const at = when === r.scheduleText.value ? isoTime(when) : null;
+      return { kind: "one-shot", when, at, disabled: r.paused };
+    }
+    const cron = show(r.scheduleCron);
+    const tz = show(r.timezone);
+    if (cron !== r.scheduleCron.value || tz !== r.timezone.value) {
+      return { kind: "cron", cron, tz, disabled: r.paused, schedule: null, note: "the expression contains a secret" };
+    }
+    const result = cronToSchedule(cron, tz);
+    return result.ok
+      ? { kind: "cron", cron, tz, disabled: r.paused, schedule: result.schedule, note: null }
+      : { kind: "cron", cron, tz, disabled: r.paused, schedule: null, note: result.reason };
+  },
   email: (r) => ({ kind: "gmail-hook", disabled: r.paused }),
   webhook: (r) => ({ kind: "webhook", disabled: r.paused }),
 };

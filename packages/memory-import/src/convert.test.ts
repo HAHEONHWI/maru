@@ -11,8 +11,8 @@ function run() {
 }
 
 describe("convert", () => {
-  it("writes USER.md directives in imperative form with observed and status lines", () => {
-    const user = run().files.get("USER.md") ?? "";
+  it("writes profile.md directives in imperative form with observed and status lines", () => {
+    const user = run().files.get("profile.md") ?? "";
     expect(user).toContain("- Address the user as 'Captain'.\n  <!-- observed: 2030-01-01 | status: active -->");
     expect(user).toContain("- Use Etc/UTC as the user's time zone.\n  <!-- observed: unknown | status: active -->");
     expect(user).toContain("- Communicate with the user in English.");
@@ -24,22 +24,31 @@ describe("convert", () => {
     const short = conversion.directives.filter((d) => /short replies/i.test(d.text));
     expect(short).toHaveLength(1);
     expect(short[0]?.observed).toBe("2030-02-01");
-    expect(files.get("USER.md")).toContain("<!-- from: Alpha, Beta -->");
+    expect(files.get("profile.md")).toContain("<!-- from: Alpha, Beta -->");
   });
 
-  it("routes non-profile facts to the owning agent's MEMORY.md with an as-of date", () => {
+  it("routes non-profile facts to the owning bot's facts file with an as-of date", () => {
     const { files } = run();
-    expect(files.get("agents/alpha/MEMORY.md")).toContain("- The user's laptop hostname is test-laptop.local. (2030-01-01)");
-    expect(files.get("agents/alpha/MEMORY.md")).toContain("staging server named test-box. (2030-01-02)");
-    expect(files.get("agents/beta/MEMORY.md")).toContain("staging server named test-box. (date unknown)");
+    expect(files.get("bots/alpha/memory/facts.md")).toContain("- The user's laptop hostname is test-laptop.local. (2030-01-01)");
+    expect(files.get("bots/alpha/memory/facts.md")).toContain("staging server named test-box. (2030-01-02)");
+    expect(files.get("bots/beta/memory/facts.md")).toContain("staging server named test-box. (date unknown)");
   });
 
-  it("sends journal entries to dated journal files of the named agent", () => {
+  it("sends journal entries to the episodic folder of the named bot", () => {
     const { files } = run();
-    expect(files.get("agents/alpha/memory/2030-01-03.md")).toContain("- imported: Ran the nightly sync, exit 0.");
-    expect(files.get("agents/alpha/memory/2030-01-05.md")).toContain("- imported: Shipped the demo build.");
-    expect(files.get("agents/alpha/memory/2030-01-10.md")).toContain("- imported: Ran the nightly sync, exit 0.");
-    expect(files.get("agents/alpha/MEMORY.md")).not.toContain("nightly sync");
+    expect(files.get("bots/alpha/memory/episodic/2030-01-03.md")).toContain("- imported: Ran the nightly sync, exit 0.");
+    expect(files.get("bots/alpha/memory/episodic/2030-01-05.md")).toContain("- imported: Shipped the demo build.");
+    expect(files.get("bots/alpha/memory/episodic/2030-01-10.md")).toContain("- imported: Ran the nightly sync, exit 0.");
+    expect(files.get("bots/alpha/memory/facts.md")).not.toContain("nightly sync");
+  });
+
+  it("writes nothing outside the Maru layout", () => {
+    const paths = [...run().files.keys()];
+    expect(paths.filter((path) => path.endsWith(".md")).every((path) => /^(?:profile|routines|skills|redactions)\.md$|^bots\/[^/]+\/memory\/(?:facts\.md|episodic\/[^/]+\.md)$/.test(path))).toBe(true);
+    const all = paths.join("\n");
+    expect(all).not.toContain("agents/");
+    expect(all).not.toContain("USER.md");
+    expect(all).not.toContain("MEMORY.md");
   });
 
   it("drops secret-bearing entries and reports only file and field", () => {
@@ -51,7 +60,7 @@ describe("convert", () => {
     const report = files.get("redactions.md") ?? "";
     expect(report).toContain("| export-alpha-part1.json | bots[0].memories[3] | assigned-credential, openai-style-key |");
     expect(report).toContain("| export-alpha-part1.json | bots[0].apps[0].mcp_url |");
-    expect(report).toContain("| export-alpha-part1.json | bots[0].routines[3].instruction | assigned-credential |");
+    expect(report).toContain("| export-alpha-part1.json | bots[0].routines[5].instruction | assigned-credential |");
     expect(conversion.counts.droppedForSecrets).toBe(1);
   });
 
@@ -61,19 +70,29 @@ describe("convert", () => {
     expect(all).not.toContain(FAKE_TOKEN);
     expect(all).not.toContain(FAKE_PASSWORD);
     expect(all).not.toMatch(/Gamma password|Leaky|key sk-/);
-    expect(files.get("agents/agent-4/MEMORY.md")).toContain("Keeps a test fact.");
-    expect(files.get("skills-and-routines.md")).toContain("## beta: <withheld: looks like a secret>");
+    expect(files.get("bots/agent-4/memory/facts.md")).toContain("- Keeps a test fact.");
+    expect(files.get("routines.md")).toContain("## beta: <withheld: looks like a secret>");
   });
 
-  it("proposes an OpenClaw automation per routine without creating anything", () => {
-    const report = run().files.get("skills-and-routines.md") ?? "";
+  it("proposes a maru routine add command per routine without creating anything", () => {
+    const report = run().files.get("routines.md") ?? "";
     expect(report).toContain(
-      "`openclaw cron add --name 'Morning brief' --agent alpha --cron '0 8 * * 1-5' --tz Asia/Seoul --session isolated --message 'Send the morning brief.'`",
+      "`maru routine add --bot alpha --name 'Morning brief' --prompt 'Send the morning brief.' --days mon,tue,wed,thu,fri --at 08:00 --tz Asia/Seoul`",
     );
-    expect(report).toMatch(/--name 'Old digest' .* --disabled`/);
-    expect(report).toContain("openclaw webhooks gmail");
+    expect(report).toContain("--days sun,mon,tue,wed,thu,fri,sat --at 20:00 --tz Etc/UTC --enabled false");
+    expect(report).toContain("`maru routine add --bot alpha --name 'Hourly check' --prompt 'Check the queue.' --every 30`");
+    expect(report).toContain(
+      "`maru routine add --bot alpha --name 'Reminder' --prompt 'Ping me once.' --once '2030-06-01T09:00:00Z'`",
+    );
+    expect(report).toContain("## alpha: Vague reminder");
+    expect(report).toMatch(/## alpha: Vague reminder[\s\S]*?- No command: the Grok schedule text names no time Maru can store/);
+    expect(report).toMatch(/## alpha: Secret when[\s\S]*?- No command: the Grok schedule text names no time Maru can store/);
+    expect(report).not.toMatch(/## alpha: Secret when[\s\S]*?--once/);
+    expect(report).toContain("- No command: a day-of-month or month rule has no Maru form");
+    expect(report).toContain("- Grok schedule text: <withheld: looks like a secret>");
     expect(report).toContain("- Prompt summary: withheld, the instruction contains a secret");
-    expect(report).toContain("manual review: unknown trigger 'carrier-pigeon'");
+    expect(report).toContain("unknown trigger 'carrier-pigeon'");
+    expect(report).not.toContain("cron add");
   });
 
   it("deduplicates skills across bots and split files", () => {
@@ -85,11 +104,11 @@ describe("convert", () => {
     expect(run().conversion.counts).toMatchObject({
       files: 4,
       bots: 3,
-      input: { memories: 6, userFacts: 7, routines: 6, skillEntries: 4 },
+      input: { memories: 6, userFacts: 7, routines: 11, skillEntries: 4 },
       directives: 4,
       facts: 4,
       journal: 3,
-      routines: 6,
+      routines: 11,
       uniqueSkills: 2,
     });
   });
