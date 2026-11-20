@@ -1,0 +1,131 @@
+import { existsSync } from "node:fs";
+import { join } from "node:path";
+import { text } from "../db/rows.js";
+import { refreshModelListsDue, type ModelDeps } from "../models/refresh.js";
+import { cleanBotFolder } from "./memory.js";
+import { collectMedia, pruneWorkers } from "./retention.js";
+
+export const DAILY_HOUR = 4;
+
+interface Timer {
+  unref(): void;
+  cancel(): void;
+}
+
+export type Later = (ms: number, run: () => void) => Timer;
+
+export interface DailyLogger {
+  warn(message: string): void;
+}
+
+export type DailyHost = ModelDeps & {
+  readonly dataDir: string;
+  readonly logger?: DailyLogger;
+};
+
+export interface DailyReport {
+  readonly memory: "ok" | "failed";
+  readonly workers: "ok" | "failed";
+  readonly media: "ok" | "failed";
+  readonly models: "ok" | "failed";
+}
+
+export interface DailyParts {
+  readonly memory: (host: DailyHost) => void | Promise<void>;
+  readonly workers: (host: DailyHost) => void | Promise<void>;
+  readonly media: (host: DailyHost) => void | Promise<void>;
+  readonly models: (host: DailyHost) => void | Promise<void>;
+}
+
+type Outcome = "ok" | "failed";
+
+export function nextDailyRun(now: Date): Date {
+  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate(), DAILY_HOUR, 0, 0, 0);
+  if (today.getTime() > now.getTime()) return today;
+  return new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1, DAILY_HOUR, 0, 0, 0);
+}
+
+export async function runDailyJob(host: DailyHost, parts: DailyParts = DEFAULT_PARTS): Promise<DailyReport> {
+  return {
+    memory: await attempt(host, "memory", () => parts.memory(host)),
+    workers: await attempt(host, "workers", () => parts.workers(host)),
+    media: await attempt(host, "media", () => parts.media(host)),
+    models: await attempt(host, "models", () => parts.models(host)),
+  };
+}
+
+export function startDailyJob(host: DailyHost, later: Later = defaultLater): () => void {
+  let stopped = false;
+  let timer: Timer | null = null;
+
+  const arm = (): void => {
+    timer?.cancel();
+    timer = null;
+    if (stopped) return;
+    const now = host.now();
+    const wait = Math.max(0, nextDailyRun(now).getTime() - now.getTime());
+    const handle = later(wait, () => {
+      timer = null;
+      if (stopped) return;
+      void runDailyJob(host).then(() => {
+        arm();
+      });
+    });
+    handle.unref();
+    timer = handle;
+  };
+
+  arm();
+  return () => {
+    stopped = true;
+    timer?.cancel();
+    timer = null;
+  };
+}
+
+async function attempt(host: DailyHost, part: string, run: () => void | Promise<void>): Promise<Outcome> {
+  try {
+    await run();
+    return "ok";
+  } catch (error) {
+    if (host.logger !== undefined) host.logger.warn(`${part} failed: ${messageOf(error)}`);
+    return "failed";
+  }
+}
+
+function cleanMemory(host: DailyHost): void {
+  const now = host.now();
+  const rows = host.db.prepare("SELECT id FROM bots ORDER BY id").all();
+  for (const row of rows) {
+    const root = join(host.dataDir, "bots", text(row, "id"));
+    if (!existsSync(root)) continue;
+    cleanBotFolder(root, now);
+  }
+}
+
+function messageOf(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}
+
+const DEFAULT_PARTS: DailyParts = {
+  memory: cleanMemory,
+  workers: (host) => {
+    pruneWorkers(host.db, host.now());
+  },
+  media: (host) => {
+    collectMedia(host.db, host.dataDir, host.now());
+  },
+  models: (host) => refreshModelListsDue(host),
+};
+
+function defaultLater(ms: number, run: () => void): Timer {
+  const timer = setTimeout(run, ms);
+  return {
+    unref() {
+      timer.unref();
+    },
+    cancel() {
+      clearTimeout(timer);
+    },
+  };
+}

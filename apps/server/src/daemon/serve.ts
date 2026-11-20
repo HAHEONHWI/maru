@@ -18,6 +18,7 @@ import { installToolRunner } from "../tools/run.js";
 import { SCHEMA_VERSION } from "../db/schema.js";
 import { registerPrimary } from "../devices/devices.js";
 import { PairingCodes } from "../devices/pairing.js";
+import { startDailyJob } from "../daily/daily.js";
 import { noteSecretsUnlocked, startModelMaintenance } from "../models/refresh.js";
 import { startScheduler } from "../routines/scheduler.js";
 import { createWorkerWatcher } from "../workers/launch.js";
@@ -284,6 +285,7 @@ async function openListeners(options: ServeOptions, paths: DataPaths, host: stri
     void syncAdapters(services).catch(() => undefined);
     const maintenance = startModelMaintenance(services);
     const stopScheduler = startScheduler(services);
+    const stopDaily = startDailyJob(services);
     const watcher = createWorkerWatcher(services, options.workerWatchMs);
     watcher.start();
     return {
@@ -300,6 +302,7 @@ async function openListeners(options: ServeOptions, paths: DataPaths, host: stri
       stopModels: () => {
         maintenance.stop();
         stopScheduler();
+        stopDaily();
       },
       stopWorkers: () => watcher.stop(),
     };
