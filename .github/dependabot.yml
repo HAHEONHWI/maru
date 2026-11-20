@@ -19,7 +19,6 @@ updates:
       npm:
         patterns: ["*"]
     ignore:
-      - dependency-name: "@openclaw/*"
       - dependency-name: typescript
         update-types: ["version-update:semver-minor", "version-update:semver-major"]
       - dependency-name: eslint

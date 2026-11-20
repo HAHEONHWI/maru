@@ -21,10 +21,6 @@ export default defineConfig({
     resolve: {
       alias: [
         {
-          find: /^@chaeyn\/maru-openclaw-bridge$/,
-          replacement: resolve(__dirname, '../../packages/openclaw-bridge/src/node.ts'),
-        },
-        {
           find: /^@chaeyn\/maru-jobs$/,
           replacement: resolve(__dirname, '../../packages/maru-jobs/src/index.ts'),
         },
