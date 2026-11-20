@@ -52,7 +52,6 @@ function assistantApi(): AssistantApi {
       policy: { enabled: true, allow: null, canPatch: true },
     })),
     enableAgentToAgent: vi.fn(async () => ({ ok: true as const })),
-    requestScopeUpgrade: vi.fn(async () => undefined),
     controls: vi.fn(async () => ({
       models: [],
       settings: NO_OVERRIDES,

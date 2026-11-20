@@ -527,7 +527,6 @@ describe('Conversation group vs 1:1 mention wiring', () => {
         policy: { enabled: true, allow: null, canPatch: false },
       })),
       enableAgentToAgent: vi.fn(async () => ({ ok: true as const })),
-      requestScopeUpgrade: vi.fn(async () => undefined),
       subscribe: vi.fn(() => () => undefined),
     }
   }

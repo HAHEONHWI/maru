@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import type { Agent, AssistantIndex, ConnectionState } from '../../shared/assistant'
+import type { AssistantIndex, ConnectionState } from '../../shared/assistant'
 import type { MaruServerApi, MaruServerStatus, MaruServerView } from '../../shared/connection'
 import { PROBLEMS, type ConnectionProblem } from '../../shared/problems'
 
@@ -41,19 +41,6 @@ export function approveHint({ requestId, deviceId }: Pairing): { lead: string; c
       }
 }
 
-export function scopeUpgradeSummary(
-  status: Extract<ConnectionState, { kind: 'connected' }>,
-): Summary | null {
-  if (!status.scopeUpgrade) return null
-  const id = status.scopeUpgrade.requestId ?? 'unknown'
-  return {
-    tone: 'pending',
-    text: `Routine and memory editing need operator.admin approval — request ${id}`,
-    action: 'Retry approval',
-    pairing: undefined,
-  }
-}
-
 export function statusSummary(status: ConnectionState): Summary {
   switch (status.kind) {
     case 'connected':
@@ -92,20 +79,11 @@ export function maruServerSummary(status: MaruServerStatus): Summary {
   }
 }
 
-export type BotConnection =
-  | { backend: 'gateway'; connected: boolean; connection: ConnectionState }
-  | { backend: 'maru-server'; connected: boolean; status: MaruServerStatus }
+export type BotConnection = { connected: boolean; status: MaruServerStatus }
 
-export function botConnection(index: AssistantIndex, agent: Agent | null): BotConnection {
-  if (agent?.backend === 'maru-server') {
-    const status = index.server ?? { kind: 'off' }
-    return { backend: 'maru-server', connected: status.kind === 'connected', status }
-  }
-  return {
-    backend: 'gateway',
-    connected: index.connection.kind === 'connected',
-    connection: index.connection,
-  }
+export function botConnection(index: AssistantIndex): BotConnection {
+  const status = index.server ?? { kind: 'off' }
+  return { connected: status.kind === 'connected', status }
 }
 
 export function serverOfflineSummary(status: MaruServerStatus): Summary | null {

@@ -1803,7 +1803,6 @@ describe('assistant service', () => {
       serverVersion: '2026.11.3',
       scopes: approved,
       methods: [],
-      scopeUpgrade: { requestId: 'req-upgrade', missingScopes: ['operator.admin'] },
     })
     expect(h.timers.map((timer) => timer.ms)).toContain(5 * 60 * 1000)
     expect(h.sent('sessions.subscribe')).toHaveLength(1)
@@ -1851,7 +1850,7 @@ describe('assistant service', () => {
     await flush()
     expect(h.of('index').at(-1)?.index.connection).toMatchObject({
       kind: 'connected',
-      scopeUpgrade: { requestId: 'req-2', missingScopes: ['operator.admin'] },
+      scopes: approved,
     })
 
     h.service.requestScopeUpgrade()

@@ -81,7 +81,6 @@ export function diagnosticsReport(input: DiagnosticsInput): string {
     if (input.status.kind === 'connected') {
       const scopes = scopesLine(input.status.scopes)
       if (scopes) lines.push(scopes)
-      if (input.status.scopeUpgrade) lines.push(upgradeLine(input.status.scopeUpgrade))
     }
   }
   if (input.attempt) {

@@ -105,7 +105,6 @@ function stubApi(overrides: Partial<AssistantApi> = {}) {
     })),
     enableAgentToAgent: vi.fn(async () => ({ ok: true as const })),
     openRoutineSession: vi.fn(async () => ({ ok: true as const, sessionKey: CRON })),
-    requestScopeUpgrade: vi.fn(async () => undefined),
     controls: vi.fn(() => new Promise<never>(() => undefined)),
     patchSession: vi.fn(async () => ({ ok: false as const, error: 'unused' })),
     subscribe: vi.fn(() => () => undefined),

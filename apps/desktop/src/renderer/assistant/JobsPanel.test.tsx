@@ -45,7 +45,7 @@ function renderPanel(
   gaps: WorkersGap[] = [],
   {
     backend,
-    server,
+    server = { kind: 'connected' },
     error,
     dismiss,
   }: {
@@ -75,7 +75,7 @@ function renderPanel(
       sessions: [],
       routines: [],
       connection: { kind: 'connecting' },
-      ...(server ? { server } : {}),
+      server,
     },
   } as unknown as AssistantState
   const store = { subscribe: () => () => undefined, getState: () => state }
@@ -112,12 +112,6 @@ describe('JobsPanel', () => {
     expect(container.textContent).not.toContain('Gateway gaps')
     expect(container.textContent).not.toContain('workspace-list')
     expect(debug).toHaveBeenCalledWith(expect.stringContaining('workspace-list'))
-  })
-
-  it('shows the Gateway error for a Gateway bot while the Gateway is offline', () => {
-    renderPanel([], [], { error: GATEWAY_DOWN })
-    expect(screen.getByText(GATEWAY_DOWN)).toBeTruthy()
-    expect(screen.getByText('No workers for this bot.')).toBeTruthy()
   })
 
   it('shows a quiet empty state for a Maru Server bot while the Gateway is offline', () => {

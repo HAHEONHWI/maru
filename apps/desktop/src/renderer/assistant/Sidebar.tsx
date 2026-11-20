@@ -9,12 +9,7 @@ import {
   type KeyboardEvent,
   type ReactElement,
 } from 'react'
-import {
-  mainSessionKey,
-  type Agent,
-  type ConnectionState,
-  type Session,
-} from '../../shared/assistant'
+import { mainSessionKey, type Agent, type Session } from '../../shared/assistant'
 import type { BotGroup } from '../../shared/groups'
 import { useResolvedAppearance } from './agentAppearance'
 import {
@@ -88,23 +83,9 @@ type Props = {
   onResizeDragChange(dragging: boolean): void
 }
 
-function canDeleteAgent(agent: Agent, connection: ConnectionState): boolean {
-  if (agent.isDefault) return false
-  if (connection.kind !== 'connected') return false
-  return (
-    connection.methods.includes('agents.delete') && connection.scopes.includes('operator.admin')
-  )
-}
-
-function deleteDisabledReason(agent: Agent, connection: ConnectionState): string | null {
+function deleteDisabledReason(agent: Agent, serverConnected: boolean): string | null {
   if (agent.isDefault) return 'The default bot cannot be deleted.'
-  if (connection.kind !== 'connected') return 'Connect to the Gateway to delete a bot.'
-  if (!connection.methods.includes('agents.delete')) {
-    return 'This Gateway does not advertise agents.delete.'
-  }
-  if (!connection.scopes.includes('operator.admin')) {
-    return 'Deleting a bot needs operator.admin.'
-  }
+  if (!serverConnected) return 'Connect to Maru Server to delete a bot.'
   return null
 }
 
@@ -318,7 +299,7 @@ function BotMenu({
   agent,
   pinned,
   hidden,
-  connection,
+  serverConnected,
   onSelect,
   onEdit,
   onInfo,
@@ -333,7 +314,7 @@ function BotMenu({
   agent: Agent
   pinned: boolean
   hidden: boolean
-  connection: ConnectionState
+  serverConnected: boolean
   onSelect(): void
   onEdit(): void
   onInfo(): void
@@ -348,8 +329,7 @@ function BotMenu({
   const container = usePortalContainer()
   const [menuOpen, setMenuOpen] = useState(false)
   const [anchor, setAnchor] = useState<{ x: number; y: number } | null>(null)
-  const deleteReason = deleteDisabledReason(agent, connection)
-  const deleteOk = canDeleteAgent(agent, connection)
+  const deleteReason = deleteDisabledReason(agent, serverConnected)
   const muted = useNotificationSettings().mutedAgents.includes(agent.id)
 
   return (
@@ -439,7 +419,7 @@ function BotMenu({
             <DropdownMenu.Item
               className="menu-item"
               data-tone="danger"
-              disabled={!deleteOk}
+              disabled={deleteReason !== null}
               title={deleteReason ?? undefined}
               onSelect={onDelete}
             >
@@ -456,7 +436,7 @@ function PinnedTile({
   agent,
   selected,
   layout,
-  connection,
+  serverConnected,
   subtitle,
   reorder,
   onSelect,
@@ -467,7 +447,7 @@ function PinnedTile({
   agent: Agent
   selected: boolean
   layout: RosterLayout
-  connection: ConnectionState
+  serverConnected: boolean
   subtitle: string | null
   reorder: BotReorderProps
   onSelect(): void
@@ -490,7 +470,7 @@ function PinnedTile({
       agent={agent}
       pinned
       hidden={false}
-      connection={connection}
+      serverConnected={serverConnected}
       gridCell={!rail}
       canMoveUp={reorder.canMoveUp}
       canMoveDown={reorder.canMoveDown}
@@ -543,7 +523,7 @@ function UnpinnedRow({
   layout,
   preview,
   hidden = false,
-  connection,
+  serverConnected,
   subtitle,
   reorder,
   onSelect,
@@ -556,7 +536,7 @@ function UnpinnedRow({
   layout: RosterLayout
   preview: string
   hidden?: boolean
-  connection: ConnectionState
+  serverConnected: boolean
   subtitle: string | null
   reorder?: BotReorderProps
   onSelect(): void
@@ -583,7 +563,7 @@ function UnpinnedRow({
       agent={agent}
       pinned={false}
       hidden={hidden}
-      connection={connection}
+      serverConnected={serverConnected}
       canMoveUp={reorder?.canMoveUp}
       canMoveDown={reorder?.canMoveDown}
       onMoveUp={reorder?.onMoveUp}
@@ -635,7 +615,7 @@ function HiddenRow({
   selected,
   layout,
   preview,
-  connection,
+  serverConnected,
   subtitle,
   onSelect,
   onEdit,
@@ -646,7 +626,7 @@ function HiddenRow({
   selected: boolean
   layout: RosterLayout
   preview: string
-  connection: ConnectionState
+  serverConnected: boolean
   subtitle: string | null
   onSelect(): void
   onEdit(): void
@@ -668,7 +648,7 @@ function HiddenRow({
       agent={agent}
       pinned={false}
       hidden
-      connection={connection}
+      serverConnected={serverConnected}
       onSelect={onSelect}
       onEdit={onEdit}
       onInfo={onInfo}
@@ -770,6 +750,7 @@ export function Sidebar({
   const sessions = state.index.sessions
   const view = state.view
   const connection = state.index.connection
+  const serverConnected = state.index.server?.kind === 'connected'
   const layout = rosterLayout(width, collapsed)
   const pinnedIds = useSyncExternalStore(subscribePinnedAgents, loadPinnedAgents, loadPinnedAgents)
   const hiddenIds = useSyncExternalStore(subscribeHiddenAgents, loadHiddenAgents, loadHiddenAgents)
@@ -955,7 +936,7 @@ export function Sidebar({
                 agent={agent}
                 selected={view?.kind === 'agent' && view.agentId === agent.id}
                 layout={layout}
-                connection={connection}
+                serverConnected={serverConnected}
                 subtitle={jobSubtitles.get(agent.id) ?? null}
                 reorder={reorderPropsFor('pinned', agent.id, index, pinned.length)}
                 onSelect={() => selectAgent(agent.id)}
@@ -980,7 +961,7 @@ export function Sidebar({
                   selected={view?.kind === 'agent' && view.agentId === agent.id}
                   layout={layout}
                   preview={mainPreview(sessions, agent.id)}
-                  connection={connection}
+                  serverConnected={serverConnected}
                   subtitle={jobSubtitles.get(agent.id) ?? null}
                   reorder={reorderPropsFor('unpinned', agent.id, index, unpinned.length)}
                   onSelect={() => selectAgent(agent.id)}
@@ -1013,7 +994,7 @@ export function Sidebar({
                       selected={view?.kind === 'agent' && view.agentId === agent.id}
                       layout={layout}
                       preview={mainPreview(sessions, agent.id)}
-                      connection={connection}
+                      serverConnected={serverConnected}
                       subtitle={jobSubtitles.get(agent.id) ?? null}
                       onSelect={() => selectAgent(agent.id)}
                       onEdit={() => setEditing(agent)}
@@ -1041,7 +1022,7 @@ export function Sidebar({
                     layout={layout}
                     preview={mainPreview(sessions, agent.id)}
                     hidden
-                    connection={connection}
+                    serverConnected={serverConnected}
                     subtitle={jobSubtitles.get(agent.id) ?? null}
                     onSelect={() => selectAgent(agent.id)}
                     onEdit={() => setEditing(agent)}

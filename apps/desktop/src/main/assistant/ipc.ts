@@ -423,9 +423,6 @@ export function startAssistant(
       ? service.patchSession(sessionKey, patch)
       : { ok: false, error: 'Invalid settings change' }
   })
-  ipcMain.handle(ASSISTANT_CHANNELS.requestScopeUpgrade, () => {
-    service.requestScopeUpgrade()
-  })
 
   connection.onConfigChange(() => service.reconnect())
   service.start()

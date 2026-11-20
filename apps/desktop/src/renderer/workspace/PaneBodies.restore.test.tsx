@@ -75,7 +75,6 @@ const idleApi: AssistantApi = {
   }),
   enableAgentToAgent: async () => ({ ok: true as const }),
   openRoutineSession: async () => ({ ok: false, error: 'offline' }),
-  requestScopeUpgrade: async () => undefined,
   subscribe: () => () => undefined,
 }
 

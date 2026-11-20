@@ -17,7 +17,6 @@ import type {
   Routine,
   RunFailure,
   RunStep,
-  ScopeUpgradePending,
   SendInput,
 } from '../../shared/assistant'
 import { isInternalPreviewText, sanitizeSessionPreviewText } from '../../shared/sessionPreview'
@@ -852,7 +851,6 @@ export function readRunId(ack: unknown): string | null {
 export function toConnection(
   status: BridgeStatus,
   deviceId: string,
-  scopeUpgrade?: ScopeUpgradePending,
 ): ConnectionState {
   switch (status.kind) {
     case 'idle':
@@ -864,7 +862,6 @@ export function toConnection(
         serverVersion: status.serverVersion,
         scopes: status.scopes,
         methods: status.methods,
-        ...(scopeUpgrade ? { scopeUpgrade } : {}),
       }
     case 'reconnecting':
       return { kind: 'reconnecting', retryInMs: null, problem: problemFromStatus(status) }

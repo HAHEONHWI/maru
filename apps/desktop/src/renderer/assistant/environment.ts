@@ -89,7 +89,7 @@ export async function resolveEnvironment(): Promise<ResolvedEnvironment> {
     { createFakeModelAccounts },
     { createFakeSubscriptions },
     { createFakeConnectors },
-    { createFakeConnection, fakeConnectionState },
+    { createFakeConnection, fakeConnectionState, fakeServerStatus },
   ] = await Promise.all([
     import('./fake'),
     import('./fakeMemory'),
@@ -106,6 +106,7 @@ export async function resolveEnvironment(): Promise<ResolvedEnvironment> {
       longThread: Number(query.get('fakeLong')) || 0,
       groupThread: query.get('fakeGroup') === '1',
       serverBot: query.get('fakeServer') === '1',
+      server: fakeServerStatus(query),
     }),
     platform: bridge?.platform ?? (navigator.userAgent.includes('Mac') ? 'darwin' : 'linux'),
     versions: bridge?.versions ?? null,
