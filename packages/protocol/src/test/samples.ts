@@ -742,6 +742,19 @@ export const METHOD_SAMPLES: MethodSamples = {
     params: [{ device: "dev-1", id: "20260102-0304-say-hello", key: "k-33" }],
     result: [{ run: { ...sampleRun, state: "stopped", live: false, endedAt: at } }],
   },
+  "terminal.open": {
+    params: [
+      { target: { kind: "run", device: "dev-1", id: "20260102-0304-say-hello" }, mode: "control" },
+      { target: { kind: "worker", id: "worker-1" }, mode: "watch" },
+    ],
+    result: [
+      {
+        ticket: "ticket-sample",
+        path: "/terminal/ticket-sample",
+        expiresAt: "2026-01-02T03:05:05.000Z",
+      },
+    ],
+  },
   "connector.list": { params: [{}], result: [{ connectors: [sampleConnector, sampleStdioConnector] }] },
   "connector.add": {
     params: [
