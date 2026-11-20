@@ -463,6 +463,7 @@ function applyFrame(db: DatabaseSync, frame: EventFrame, marks: Marks): void {
     case "routine.run":
     case "run":
     case "worker":
+    case "prefs":
       return;
     default: {
       const unreachable: never = frame;

@@ -7,7 +7,10 @@ import {
   attachment,
   base64url,
   bot,
+  botAppearance,
   botFile,
+  botGroups,
+  appearanceFields,
   chain,
   chainEntry,
   catalogPlugin,
@@ -28,6 +31,7 @@ import {
   idempotencyKey as key,
   keyField,
   label,
+  clientPrefs,
   message,
   modelList,
   oauthCredential,
@@ -43,6 +47,7 @@ import {
   workerLinks,
   workerPrompt,
   workerRequest,
+  pinnedBots,
   pluginRecord,
   pluginSkipped,
   seq,
@@ -355,6 +360,23 @@ export const METHODS = {
       },
     ),
     result: settings,
+  },
+
+  "prefs.get": {
+    params: empty,
+    result: object(clientPrefs.required, watermark),
+  },
+  "prefs.pins.set": {
+    params: object({ pins: pinnedBots, key }),
+    result: object({ pins: pinnedBots }),
+  },
+  "prefs.groups.set": {
+    params: object({ groups: botGroups, key }),
+    result: object({ groups: botGroups }),
+  },
+  "prefs.appearance.set": {
+    params: object({ bot: id, key }, appearanceFields),
+    result: botAppearance,
   },
 
   "device.list": {

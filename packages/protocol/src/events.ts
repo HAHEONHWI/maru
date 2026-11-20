@@ -3,6 +3,8 @@ import {
   approval,
   base64url,
   bot,
+  botAppearance,
+  botGroups,
   connection,
   connector,
   conversation,
@@ -13,6 +15,7 @@ import {
   label,
   message,
   modelList,
+  pinnedBots,
   NOTICE_KINDS,
   pluginRecord,
   routine,
@@ -80,6 +83,11 @@ export const EVENTS = {
   }),
   "routine.run": routineRun,
   run,
+  prefs: tagged("change", {
+    pins: object({ pins: pinnedBots }),
+    groups: object({ groups: botGroups }),
+    appearance: botAppearance,
+  }),
   worker: workerRecord,
 } as const satisfies Record<string, Schema<unknown>>;
 

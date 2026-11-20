@@ -650,6 +650,30 @@ CREATE TABLE cache_rows (
 );
 `;
 
+const CLIENT_PREFS_SQL = `
+CREATE TABLE client_prefs_pins (
+  bot_id TEXT PRIMARY KEY,
+  ord INTEGER NOT NULL
+);
+CREATE TABLE client_prefs_groups (
+  id TEXT PRIMARY KEY,
+  ord INTEGER NOT NULL,
+  name TEXT NOT NULL,
+  coordinator_id TEXT NOT NULL,
+  member_ids TEXT NOT NULL CHECK (json_valid(member_ids)),
+  session_key TEXT NOT NULL,
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL
+);
+CREATE TABLE client_prefs_appearance (
+  bot_id TEXT PRIMARY KEY,
+  avatar_id TEXT,
+  color_slot INTEGER,
+  display_name TEXT,
+  CHECK (avatar_id IS NOT NULL OR color_slot IS NOT NULL OR display_name IS NOT NULL)
+);
+`;
+
 export const MIGRATIONS: readonly Migration[] = [
   {
     version: 1,
@@ -738,6 +762,11 @@ export const MIGRATIONS: readonly Migration[] = [
     version: 17,
     name: "cache_rows",
     sql: CACHE_ROWS_SQL,
+  },
+  {
+    version: 18,
+    name: "client_prefs",
+    sql: CLIENT_PREFS_SQL,
   },
 ];
 
