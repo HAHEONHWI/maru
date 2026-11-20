@@ -1,5 +1,14 @@
 import { randomUUID } from "node:crypto";
-import { PERMISSION_MODES, type Message, type PermissionMode, type QueuedItem } from "@chaeyn/maru-protocol";
+import {
+  array,
+  attachment,
+  parse,
+  PERMISSION_MODES,
+  type Attachment,
+  type Message,
+  type PermissionMode,
+  type QueuedItem,
+} from "@chaeyn/maru-protocol";
 import { UsageError } from "../daemon/errors.js";
 import { callMethod } from "./client.js";
 
@@ -10,7 +19,13 @@ export type ConversationArgs =
   | { readonly action: "send"; readonly id: string; readonly text: string }
   | { readonly action: "stop"; readonly id: string }
   | { readonly action: "retry"; readonly id: string; readonly turn: string }
-  | { readonly action: "edit"; readonly id: string; readonly message: string; readonly text: string }
+  | {
+      readonly action: "edit";
+      readonly id: string;
+      readonly message: string;
+      readonly text: string;
+      readonly attachments?: readonly Attachment[];
+    }
   | {
       readonly action: "settings";
       readonly id: string;
@@ -30,8 +45,10 @@ export const CONVERSATION_USAGE = `  conversation read <id> [--before <seq>] [--
   conversation send <id> <text>        send as the person
   conversation stop <id>               stop the running turn
   conversation retry <id> <turn>       run a turn again
-  conversation edit <id> <message> <text>
-                                       replace a message and run again
+  conversation edit <id> <message> <text> [--attachments <json>]
+                                       replace a message and run again; the JSON
+                                       array of { media, name, type, size }
+                                       replaces its files, omitted keeps them
   conversation settings <id> [--model <account> <model> | --no-model]
                [--effort <level> | --no-effort] [--permission <mode>]
                [--confirm full-access]
@@ -103,7 +120,13 @@ export async function runConversation(args: ConversationArgs, socketPath: string
       const edited = await callMethod(
         socketPath,
         "conversation.edit",
-        { conversation: args.id, message: args.message, text: args.text, key: randomUUID() },
+        {
+          conversation: args.id,
+          message: args.message,
+          text: args.text,
+          key: randomUUID(),
+          ...(args.attachments === undefined ? {} : { attachments: args.attachments }),
+        },
         undefined,
         env,
       );
@@ -199,15 +222,46 @@ function parseEdit(argv: readonly string[]): ConversationArgs {
   const id = argv[0];
   const message = argv[1];
   if (id === undefined || message === undefined || id.startsWith("-") || message.startsWith("-")) {
-    throw new UsageError("usage: maru conversation edit <id> <message> <text>");
+    throw new UsageError("usage: maru conversation edit <id> <message> <text> [--attachments <json>]");
   }
+  let attachments: readonly Attachment[] | undefined;
   const words: string[] = [];
-  for (const token of argv.slice(2)) {
+  for (let index = 2; index < argv.length; index += 1) {
+    const token = argv[index];
+    if (token === undefined) break;
+    if (token === "--attachments" || token.startsWith("--attachments=")) {
+      if (attachments !== undefined) throw new UsageError("--attachments was given twice");
+      const read = readValue(argv, index, "--attachments");
+      attachments = parseAttachments(read.value);
+      index = read.index;
+      continue;
+    }
     if (token.startsWith("-")) throw new UsageError(`unknown option ${token}`);
     words.push(token);
   }
-  if (words.length === 0) throw new UsageError("usage: maru conversation edit <id> <message> <text>");
-  return { action: "edit", id, message, text: words.join(" ") };
+  if (words.length === 0) throw new UsageError("usage: maru conversation edit <id> <message> <text> [--attachments <json>]");
+  return {
+    action: "edit",
+    id,
+    message,
+    text: words.join(" "),
+    ...(attachments === undefined ? {} : { attachments }),
+  };
+}
+
+function parseAttachments(value: string): readonly Attachment[] {
+  let raw: unknown;
+  try {
+    raw = JSON.parse(value);
+  } catch {
+    throw new UsageError("--attachments needs a JSON array");
+  }
+  const parsed = parse(array(attachment, { max: 20 }), raw);
+  if (!parsed.ok) {
+    const issue = parsed.issues[0];
+    throw new UsageError(issue === undefined ? "--attachments needs a JSON array" : `attachments${issue.path}: ${issue.message}`);
+  }
+  return parsed.value;
 }
 
 function parseSettings(argv: readonly string[]): ConversationArgs {

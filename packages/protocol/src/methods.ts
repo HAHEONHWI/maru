@@ -170,7 +170,10 @@ export const METHODS = {
     result: object({ turn: id }),
   },
   "conversation.edit": {
-    params: object({ conversation: id, message: id, text, key }),
+    params: object(
+      { conversation: id, message: id, text, key },
+      { attachments: array(attachment, { max: 20 }) },
+    ),
     result: object({ turn: id }),
   },
   "conversation.queue.list": {

@@ -437,6 +437,7 @@ export function editConversation(host: LoopHost, params: Params<"conversation.ed
       conversationId: params.conversation,
       messageId: params.message,
       text: params.text,
+      ...(params.attachments === undefined ? {} : { attachments: params.attachments }),
       now,
     });
     if (waiting > 0) appendEvent(host.db, { type: "queue", ref: params.conversation, createdAt: now });
