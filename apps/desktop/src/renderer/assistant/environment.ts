@@ -8,10 +8,12 @@ import type { ModelAccountsApi } from '../../shared/model-accounts'
 import type { SubscriptionsApi } from '../../shared/subscriptions'
 import {
   createDefaultWorkspaceLayout,
+  WORKSPACE_LAYOUT_VERSION,
   type WorkspaceLayoutApi,
   type WorkspaceLayoutDocument,
 } from '../../shared/workspace-layout'
 import { agentAppearanceStore, createFakeAgentAppearanceApi } from './agentAppearance'
+import { startClientPrefs } from './clientPrefs'
 
 export type ResolvedEnvironment = {
   api: AssistantApi
@@ -36,7 +38,7 @@ function createFakeWorkspaceLayoutApi(): WorkspaceLayoutApi {
     set: async (patch) => {
       document = {
         ...document,
-        version: 1,
+        version: WORKSPACE_LAYOUT_VERSION,
         tree: patch.tree,
         focusedPaneId: patch.focusedPaneId,
         maximizedPaneId: patch.maximizedPaneId,
@@ -60,6 +62,7 @@ export async function resolveEnvironment(): Promise<ResolvedEnvironment> {
   const hasApprovals = bridge?.approvals !== undefined
   if (bridge?.assistant && !wantsFake) {
     agentAppearanceStore.use(bridge.agentAppearance)
+    if (bridge.clientPrefs) startClientPrefs(bridge.clientPrefs)
     return {
       api: bridge.assistant,
       platform: bridge.platform,

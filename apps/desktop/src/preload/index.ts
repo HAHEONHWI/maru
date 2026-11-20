@@ -17,6 +17,11 @@ import {
   type BrowserOpenUrlEvent,
 } from '../shared/browser'
 import type { MaruBridge } from '../shared/bridge'
+import {
+  CLIENT_PREFS_CHANNELS,
+  type ClientPrefsApi,
+  type ClientPrefsSnapshot,
+} from '../shared/client-prefs'
 import { WINDOW_MATERIAL_CHANNEL } from '../shared/window-material'
 import {
   CONNECTION_CHANNELS,
@@ -66,10 +71,12 @@ import {
 import { UPDATER_CHANNELS, type UpdaterApi, type UpdaterSnapshot } from '../shared/updater'
 import {
   PANE_WINDOW_CHANNELS,
+  parsePaneDockTarget,
+  type PaneDockRequest,
+  type PaneDockTarget,
   type PaneWindowOpenInput,
   type PaneWindowsApi,
 } from '../shared/pane-windows'
-import type { PaneNode } from '../shared/workspace-layout'
 import {
   WORKSPACE_LAYOUT_CHANNELS,
   type WorkspaceLayoutApi,
@@ -108,6 +115,7 @@ const runs: RunsApi = {
   readClipboard: () => ipcRenderer.invoke(RUNS_CHANNEL.readClipboard),
   onData: (key, callback) => subscribe(RUNS_CHANNEL.data, key, callback),
   onStatus: (key, callback) => subscribe(RUNS_CHANNEL.status, key, callback),
+  onRemote: (key, callback) => subscribe(RUNS_CHANNEL.remote, key, callback),
   onChanged: (callback) => {
     const listener = () => callback()
     ipcRenderer.on(RUNS_CHANNEL.changed, listener)
@@ -234,6 +242,13 @@ const agentAppearance: AgentAppearanceApi = {
   },
 }
 
+const clientPrefs: ClientPrefsApi = {
+  start: (local) => ipcRenderer.invoke(CLIENT_PREFS_CHANNELS.start, local),
+  setPins: (pins) => ipcRenderer.invoke(CLIENT_PREFS_CHANNELS.setPins, pins),
+  setGroups: (groups) => ipcRenderer.invoke(CLIENT_PREFS_CHANNELS.setGroups, groups),
+  onChange: (listener) => listen<ClientPrefsSnapshot>(CLIENT_PREFS_CHANNELS.changed, listener),
+}
+
 const cleanup: CleanupApi = {
   settings: () => ipcRenderer.invoke(CLEANUP_CHANNEL.settings),
   saveSettings: (settings) => ipcRenderer.invoke(CLEANUP_CHANNEL.saveSettings, settings),
@@ -256,10 +271,12 @@ const workspaceLayout: WorkspaceLayoutApi = {
 
 const paneWindows: PaneWindowsApi = {
   open: (input: PaneWindowOpenInput) => ipcRenderer.invoke(PANE_WINDOW_CHANNELS.open, input),
-  dock: (id: string) => ipcRenderer.invoke(PANE_WINDOW_CHANNELS.dock, id),
+  dock: (id: string, target?: PaneDockTarget) =>
+    ipcRenderer.invoke(PANE_WINDOW_CHANNELS.dock, id, target ?? 'split'),
   closePane: (id: string) => ipcRenderer.invoke(PANE_WINDOW_CHANNELS.closePane, id),
   onDockRequest: (listener) => {
-    const forward = (_event: IpcRendererEvent, pane: PaneNode) => listener(pane)
+    const forward = (_event: IpcRendererEvent, request: PaneDockRequest) =>
+      listener(request.pane, parsePaneDockTarget(request.target))
     ipcRenderer.on(PANE_WINDOW_CHANNELS.dockRequest, forward)
     return () => {
       ipcRenderer.removeListener(PANE_WINDOW_CHANNELS.dockRequest, forward)
@@ -369,6 +386,7 @@ const bridge: MaruBridge = {
   modelAccounts,
   subscriptions,
   agentAppearance,
+  clientPrefs,
   cleanup,
   setup,
   workspaceLayout,

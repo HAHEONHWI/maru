@@ -29,8 +29,14 @@ describe('matchGlobalAppShortcut', () => {
       matchGlobalAppShortcut(key({ key: ',', code: 'Comma', metaKey: true }), 'darwin'),
     ).toEqual({ type: 'settings' })
     expect(
-      matchGlobalAppShortcut(key({ key: '3', code: 'Digit3', metaKey: true }), 'darwin'),
+      matchGlobalAppShortcut(
+        key({ key: '£', code: 'Digit3', metaKey: true, altKey: true }),
+        'darwin',
+      ),
     ).toEqual({ type: 'bot', slot: 3 })
+    expect(
+      matchGlobalAppShortcut(key({ key: '3', code: 'Digit3', metaKey: true }), 'darwin'),
+    ).toBeNull()
     expect(
       matchGlobalAppShortcut(
         key({ key: 'n', code: 'KeyN', metaKey: true, shiftKey: true }),
@@ -93,5 +99,45 @@ describe('terminalDefersToApp', () => {
     expect(terminalDefersToApp(key({ key: 'c', code: 'KeyC', ctrlKey: true }), 'darwin')).toBe(
       false,
     )
+  })
+})
+
+describe('tab and bot chords', () => {
+  it('opens bots with Ctrl+Alt+digit on Linux and Cmd+Alt+digit on macOS', () => {
+    expect(
+      matchGlobalAppShortcut(
+        key({ key: '2', code: 'Digit2', ctrlKey: true, altKey: true }),
+        'linux',
+      ),
+    ).toEqual({ type: 'bot', slot: 2 })
+    expect(
+      matchGlobalAppShortcut(
+        key({ key: '0', code: 'Digit0', ctrlKey: true, altKey: true }),
+        'linux',
+      ),
+    ).toBeNull()
+    expect(
+      matchGlobalAppShortcut(
+        key({ key: '¡', code: 'Digit1', metaKey: true, altKey: true }),
+        'darwin',
+      ),
+    ).toEqual({ type: 'bot', slot: 1 })
+    expect(
+      matchGlobalAppShortcut(key({ key: '2', code: 'Digit2', ctrlKey: true }), 'linux'),
+    ).toBeNull()
+  })
+
+  it('keeps tab chords out of the terminal', () => {
+    expect(terminalDefersToApp(key({ key: '2', code: 'Digit2', ctrlKey: true }), 'linux')).toBe(
+      true,
+    )
+    expect(
+      terminalDefersToApp(key({ key: '2', code: 'Digit2', ctrlKey: true, altKey: true }), 'linux'),
+    ).toBe(true)
+    expect(terminalDefersToApp(key({ key: 'Tab', code: 'Tab', ctrlKey: true }), 'linux')).toBe(true)
+    expect(terminalDefersToApp(key({ key: 'Tab', code: 'Tab', ctrlKey: true }), 'darwin')).toBe(
+      true,
+    )
+    expect(terminalDefersToApp(key({ key: 'Tab', code: 'Tab' }), 'linux')).toBe(false)
   })
 })

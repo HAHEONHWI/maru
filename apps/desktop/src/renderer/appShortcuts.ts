@@ -26,7 +26,14 @@ export function matchGlobalAppShortcut(
   event: KeyFields,
   platform: string,
 ): GlobalAppShortcut | null {
-  if (!hasAppModifier(event, platform) || event.altKey) return null
+  if (!hasAppModifier(event, platform)) return null
+
+  if (event.altKey) {
+    if (event.shiftKey) return null
+    const match = /^Digit([1-9])$/.exec(event.code) ?? /^([1-9])$/.exec(event.key)
+    const slot = match ? Number(match[1]) : 0
+    return slot >= 1 && slot <= AGENT_SHORTCUT_COUNT ? { type: 'bot', slot } : null
+  }
 
   if (event.shiftKey) {
     if (event.code === 'KeyN' || event.key.toLowerCase() === 'n') {
@@ -40,11 +47,6 @@ export function matchGlobalAppShortcut(
   }
   if (event.code === 'KeyK' || event.key.toLowerCase() === 'k') {
     return { type: 'palette' }
-  }
-
-  const slot = Number(event.key)
-  if (Number.isInteger(slot) && slot >= 1 && slot <= AGENT_SHORTCUT_COUNT) {
-    return { type: 'bot', slot }
   }
   return null
 }

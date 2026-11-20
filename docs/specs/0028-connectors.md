@@ -89,6 +89,8 @@ Three tables, created by the task that first writes them. They replace `mcp_serv
 
 A plugin can list several ways to reach one service in order (`"servers": ["remote", "bridge"]` in `maru.json`). The first one whose sign-in the user can complete is used, and Settings shows which one is active. A Maru-maintained `stdio` server lives in the plugin's catalog folder, is reviewed like any code in the repository, and runs on the primary (§4.3).
 
+**The step list lives in the plugin's skill.** `maru.json` is a closed object, so a connector's step list for a sign-in the user must set up by hand (a Slack app, a Google Cloud project, a Figma token) is written in the plugin's `skills/<name>/SKILL.md`, and Settings shows it beside the connector. Nothing about it is typed through a model.
+
 ## 4. Sign-in
 
 `connection.add` creates a connection. What it needs depends on the connector's `auth`. For a custom remote connector with no `auth` set, the client probes the URL once without credentials: a normal answer means `none`, a 401 with an OAuth challenge means `oauth`, a 401 without one means `key`.

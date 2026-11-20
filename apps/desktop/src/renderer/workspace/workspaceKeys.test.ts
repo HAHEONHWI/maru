@@ -174,3 +174,87 @@ describe('isShortcutBlockedTarget', () => {
     dialog.remove()
   })
 })
+
+describe('tab shortcuts', () => {
+  it('selects tabs 1–9 with Cmd on macOS and Ctrl elsewhere', () => {
+    expect(matchPaneKey(key({ key: '1', code: 'Digit1', metaKey: true }), 'darwin')).toEqual({
+      type: 'select-tab',
+      position: 1,
+    })
+    expect(matchPaneKey(key({ key: '9', code: 'Digit9', metaKey: true }), 'darwin')).toEqual({
+      type: 'select-tab',
+      position: 9,
+    })
+    expect(matchPaneKey(key({ key: '4', code: 'Digit4', ctrlKey: true }), 'linux')).toEqual({
+      type: 'select-tab',
+      position: 4,
+    })
+    expect(matchPaneKey(key({ key: '0', code: 'Digit0', metaKey: true }), 'darwin')).toBeNull()
+  })
+
+  it('leaves Cmd+Alt and Ctrl+Alt digits to the bot shortcuts', () => {
+    expect(
+      matchPaneKey(key({ key: '¡', code: 'Digit1', metaKey: true, altKey: true }), 'darwin'),
+    ).toBeNull()
+    expect(
+      matchPaneKey(key({ key: '1', code: 'Digit1', ctrlKey: true, altKey: true }), 'linux'),
+    ).toBeNull()
+  })
+
+  it('cycles tabs with Cmd+Shift+[ / ] on macOS', () => {
+    expect(
+      matchPaneKey(
+        key({ key: '}', code: 'BracketRight', metaKey: true, shiftKey: true }),
+        'darwin',
+      ),
+    ).toEqual({ type: 'cycle-tab', delta: 1 })
+    expect(
+      matchPaneKey(key({ key: '{', code: 'BracketLeft', metaKey: true, shiftKey: true }), 'darwin'),
+    ).toEqual({ type: 'cycle-tab', delta: -1 })
+    expect(matchPaneKey(key({ key: '[', code: 'BracketLeft', metaKey: true }), 'darwin')).toBeNull()
+  })
+
+  it('cycles tabs with Ctrl+Tab everywhere and Ctrl+PageUp/PageDown off macOS', () => {
+    expect(matchPaneKey(key({ key: 'Tab', code: 'Tab', ctrlKey: true }), 'darwin')).toEqual({
+      type: 'cycle-tab',
+      delta: 1,
+    })
+    expect(
+      matchPaneKey(key({ key: 'Tab', code: 'Tab', ctrlKey: true, shiftKey: true }), 'linux'),
+    ).toEqual({ type: 'cycle-tab', delta: -1 })
+    expect(
+      matchPaneKey(key({ key: 'PageDown', code: 'PageDown', ctrlKey: true }), 'linux'),
+    ).toEqual({ type: 'cycle-tab', delta: 1 })
+    expect(matchPaneKey(key({ key: 'PageUp', code: 'PageUp', ctrlKey: true }), 'win32')).toEqual({
+      type: 'cycle-tab',
+      delta: -1,
+    })
+    expect(matchPaneKey(key({ key: 'PageUp', code: 'PageUp', ctrlKey: true }), 'darwin')).toBeNull()
+  })
+
+  it('keeps Ctrl+Shift+[ / ] for browser back and forward on Linux', () => {
+    expect(
+      matchPaneKey(key({ key: '{', code: 'BracketLeft', ctrlKey: true, shiftKey: true }), 'linux'),
+    ).toBeNull()
+  })
+
+  it('maps relayed guest tab shortcuts', () => {
+    expect(paneActionFromBrowserShortcut('tab-3')).toEqual({ type: 'select-tab', position: 3 })
+    expect(paneActionFromBrowserShortcut('next-tab')).toEqual({ type: 'cycle-tab', delta: 1 })
+    expect(paneActionFromBrowserShortcut('previous-tab')).toEqual({ type: 'cycle-tab', delta: -1 })
+    expect(paneActionFromBrowserShortcut('bot-3')).toBeNull()
+  })
+
+  it('labels the tab shortcuts per platform', () => {
+    expect(paneShortcutLabels('darwin')).toMatchObject({
+      selectTab: '⌘1–⌘9',
+      nextTab: '⌘⇧]',
+      previousTab: '⌘⇧[',
+    })
+    expect(paneShortcutLabels('linux')).toMatchObject({
+      selectTab: 'Ctrl+1–Ctrl+9',
+      nextTab: 'Ctrl+Tab',
+      previousTab: 'Ctrl+Shift+Tab',
+    })
+  })
+})

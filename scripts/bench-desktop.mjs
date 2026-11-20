@@ -332,9 +332,11 @@ export function switchBot(slot, mac, expectThread) {
     window.dispatchEvent(
       new KeyboardEvent("keydown", {
         key: String(slot),
+        code: `Digit${slot}`,
         bubbles: true,
         ctrlKey: !mac,
         metaKey: mac,
+        altKey: true,
       }),
     );
     const frames = (done) =>

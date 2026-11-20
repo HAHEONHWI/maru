@@ -144,6 +144,8 @@ beforeEach(() => {
             persistent: true,
           },
         })),
+        onData: () => () => undefined,
+        onRemote: () => () => undefined,
       },
     },
   })

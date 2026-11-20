@@ -3,7 +3,7 @@
  * Main owns `workspace-layout.json`; renderers send tree patches over IPC.
  */
 
-export const WORKSPACE_LAYOUT_VERSION = 1 as const
+export const WORKSPACE_LAYOUT_VERSION = 2 as const
 
 export const WORKSPACE_LAYOUT_CHANNELS = {
   get: 'workspace-layout:get',
@@ -31,7 +31,20 @@ export type SplitNode = {
   readonly sizes: readonly number[]
 }
 
-export type LayoutNode = PaneNode | SplitNode
+export type TabsNode = {
+  readonly type: 'tabs'
+  readonly id: string
+  readonly tabs: readonly PaneNode[]
+  readonly activeId: string
+}
+
+export type SplitNodeV1 = Omit<SplitNode, 'children'> & {
+  readonly children: readonly LayoutNodeV1[]
+}
+
+export type LayoutNodeV1 = PaneNode | SplitNodeV1
+
+export type LayoutNode = PaneNode | SplitNode | TabsNode
 
 export type WindowBounds = {
   readonly x: number
@@ -50,7 +63,7 @@ export type PoppedOutWindowV1 = {
 /** Persisted shape. Popped-out windows are included from v1 (ADR 0010). */
 export type WorkspaceLayoutDocumentV1 = {
   readonly version: 1
-  readonly tree: LayoutNode
+  readonly tree: LayoutNodeV1
   readonly focusedPaneId: string | null
   readonly maximizedPaneId: string | null
   readonly mainWindow: {
@@ -63,7 +76,12 @@ export type WorkspaceLayoutDocumentV1 = {
   readonly paneZooms: Readonly<Record<string, number>>
 }
 
-export type WorkspaceLayoutDocument = WorkspaceLayoutDocumentV1
+export type WorkspaceLayoutDocumentV2 = Omit<WorkspaceLayoutDocumentV1, 'version' | 'tree'> & {
+  readonly version: 2
+  readonly tree: LayoutNode
+}
+
+export type WorkspaceLayoutDocument = WorkspaceLayoutDocumentV2
 
 export type WorkspaceLayoutLoadNotice =
   | { readonly kind: 'invalid'; readonly detail: string }
@@ -104,33 +122,75 @@ export function isSplit(node: LayoutNode): node is SplitNode {
   return node.type === 'split'
 }
 
-export function isLayoutNode(value: unknown): value is LayoutNode {
+export function isTabs(node: LayoutNode): node is TabsNode {
+  return node.type === 'tabs'
+}
+
+function isPaneNode(value: unknown): value is PaneNode {
   if (!value || typeof value !== 'object') return false
-  const node = value as Partial<LayoutNode>
-  if (node.type === 'pane') {
-    return (
-      typeof node.id === 'string' &&
-      node.id.length > 0 &&
-      typeof node.kind === 'string' &&
-      PANE_KINDS.has(node.kind) &&
-      (node.ref === null || typeof node.ref === 'string')
-    )
-  }
-  if (node.type === 'split') {
-    return (
-      typeof node.id === 'string' &&
-      node.id.length > 0 &&
-      (node.direction === 'row' || node.direction === 'column') &&
-      Array.isArray(node.children) &&
-      Array.isArray(node.sizes) &&
-      node.children.length === node.sizes.length &&
-      node.children.length >= 2 &&
-      node.children.every(isLayoutNode) &&
-      node.sizes.every((size) => typeof size === 'number' && Number.isFinite(size) && size > 0) &&
-      Math.abs(sum(node.sizes) - 1) < SIZE_EPSILON
-    )
-  }
-  return false
+  const node = value as Partial<PaneNode>
+  return (
+    node.type === 'pane' &&
+    typeof node.id === 'string' &&
+    node.id.length > 0 &&
+    typeof node.kind === 'string' &&
+    PANE_KINDS.has(node.kind) &&
+    (node.ref === null || typeof node.ref === 'string')
+  )
+}
+
+function isTabsNode(value: unknown): value is TabsNode {
+  if (!value || typeof value !== 'object') return false
+  const node = value as Partial<TabsNode>
+  return (
+    node.type === 'tabs' &&
+    typeof node.id === 'string' &&
+    node.id.length > 0 &&
+    Array.isArray(node.tabs) &&
+    node.tabs.length >= 1 &&
+    node.tabs.every(isPaneNode) &&
+    typeof node.activeId === 'string' &&
+    node.tabs.some((tab) => tab.id === node.activeId)
+  )
+}
+
+function hasUniqueIds(node: LayoutNode): boolean {
+  const ids = listNodeIds(node)
+  return new Set(ids).size === ids.length
+}
+
+function listNodeIds(node: LayoutNode): string[] {
+  if (node.type === 'pane') return [node.id]
+  if (node.type === 'tabs') return [node.id, ...node.tabs.map((tab) => tab.id)]
+  return [node.id, ...node.children.flatMap(listNodeIds)]
+}
+
+export function isLayoutNodeV1(value: unknown): value is LayoutNodeV1 {
+  if (isPaneNode(value)) return true
+  return isSplitShape(value, isLayoutNodeV1)
+}
+
+function isSplitShape(value: unknown, child: (value: unknown) => boolean): boolean {
+  if (!value || typeof value !== 'object') return false
+  const node = value as Partial<SplitNode>
+  return (
+    node.type === 'split' &&
+    typeof node.id === 'string' &&
+    node.id.length > 0 &&
+    (node.direction === 'row' || node.direction === 'column') &&
+    Array.isArray(node.children) &&
+    Array.isArray(node.sizes) &&
+    node.children.length === node.sizes.length &&
+    node.children.length >= 2 &&
+    node.children.every(child) &&
+    node.sizes.every((size) => typeof size === 'number' && Number.isFinite(size) && size > 0) &&
+    Math.abs(sum(node.sizes) - 1) < SIZE_EPSILON
+  )
+}
+
+export function isLayoutNode(value: unknown): value is LayoutNode {
+  if (isPaneNode(value) || isTabsNode(value)) return true
+  return isSplitShape(value, isLayoutNode)
 }
 
 function isWindowBounds(value: unknown): value is WindowBounds {
@@ -171,7 +231,7 @@ function parsePoppedOut(raw: unknown): PoppedOutWindowV1[] | null {
     if (!entry || typeof entry !== 'object') return null
     const item = entry as Partial<PoppedOutWindowV1>
     if (typeof item.id !== 'string' || item.id.length === 0) return null
-    if (!item.pane || !isLayoutNode(item.pane) || item.pane.type !== 'pane') return null
+    if (!isPaneNode(item.pane)) return null
     if (!isWindowBounds(item.bounds)) return null
     if (
       item.displayId !== null &&
@@ -237,6 +297,7 @@ export function createDefaultWorkspaceLayout(
 
 function firstPaneId(node: LayoutNode): string {
   if (node.type === 'pane') return node.id
+  if (node.type === 'tabs') return node.activeId
   for (const child of node.children) {
     const id = firstPaneId(child)
     if (id) return id
@@ -246,6 +307,7 @@ function firstPaneId(node: LayoutNode): string {
 
 export function listPaneIds(node: LayoutNode): string[] {
   if (node.type === 'pane') return [node.id]
+  if (node.type === 'tabs') return node.tabs.map((tab) => tab.id)
   return node.children.flatMap(listPaneIds)
 }
 
@@ -269,43 +331,51 @@ export function parseWorkspaceLayoutDocument(
   }
   if (doc.version < 1) return { error: `unknown version ${doc.version}` }
 
-  // v1 is the first persisted shape. Future versions migrate here from every older one.
   if (doc.version === 1) {
     const v1 = raw as Partial<WorkspaceLayoutDocumentV1>
-    if (!v1.tree || !isLayoutNode(v1.tree)) return { error: 'invalid tree' }
-    const paneIds = new Set(listPaneIds(v1.tree))
-    const focused =
-      typeof v1.focusedPaneId === 'string' && paneIds.has(v1.focusedPaneId)
-        ? v1.focusedPaneId
-        : (paneIds.values().next().value ?? null)
-    const maximized =
-      typeof v1.maximizedPaneId === 'string' && paneIds.has(v1.maximizedPaneId)
-        ? v1.maximizedPaneId
-        : null
-    const mainWindow = parseMainWindow(v1.mainWindow)
-    if (mainWindow === undefined) return { error: 'invalid mainWindow' }
-    const poppedOut = parsePoppedOut(v1.poppedOut)
-    if (poppedOut === null) return { error: 'invalid poppedOut' }
-    const paneZooms = parsePaneZooms(v1.paneZooms)
-    if (paneZooms === null) return { error: 'invalid paneZooms' }
-    return {
-      version: 1,
-      tree: v1.tree,
-      focusedPaneId: focused,
-      maximizedPaneId: maximized,
-      mainWindow,
-      poppedOut,
-      paneZooms,
-    }
+    if (!v1.tree || !isLayoutNodeV1(v1.tree)) return { error: 'invalid tree' }
+    return parseCurrent({ ...v1, version: 2, tree: v1.tree })
   }
-
+  if (doc.version === 2) return parseCurrent(raw as Partial<WorkspaceLayoutDocumentV2>)
   return { error: `unmigrated version ${doc.version}` }
+}
+
+function parseCurrent(
+  raw: Partial<WorkspaceLayoutDocumentV2>,
+): WorkspaceLayoutDocument | { error: string } {
+  if (!raw.tree || !isLayoutNode(raw.tree) || !hasUniqueIds(raw.tree)) {
+    return { error: 'invalid tree' }
+  }
+  const paneIds = new Set(listPaneIds(raw.tree))
+  const focused =
+    typeof raw.focusedPaneId === 'string' && paneIds.has(raw.focusedPaneId)
+      ? raw.focusedPaneId
+      : (paneIds.values().next().value ?? null)
+  const maximized =
+    typeof raw.maximizedPaneId === 'string' && paneIds.has(raw.maximizedPaneId)
+      ? raw.maximizedPaneId
+      : null
+  const mainWindow = parseMainWindow(raw.mainWindow)
+  if (mainWindow === undefined) return { error: 'invalid mainWindow' }
+  const poppedOut = parsePoppedOut(raw.poppedOut)
+  if (poppedOut === null) return { error: 'invalid poppedOut' }
+  const paneZooms = parsePaneZooms(raw.paneZooms)
+  if (paneZooms === null) return { error: 'invalid paneZooms' }
+  return {
+    version: WORKSPACE_LAYOUT_VERSION,
+    tree: raw.tree,
+    focusedPaneId: focused,
+    maximizedPaneId: maximized,
+    mainWindow,
+    poppedOut,
+    paneZooms,
+  }
 }
 
 export function parseWorkspaceLayoutPatch(raw: unknown): WorkspaceLayoutPatch | string {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return 'not an object'
   const patch = raw as Partial<WorkspaceLayoutPatch>
-  if (!patch.tree || !isLayoutNode(patch.tree)) return 'invalid tree'
+  if (!patch.tree || !isLayoutNode(patch.tree) || !hasUniqueIds(patch.tree)) return 'invalid tree'
   const paneIds = new Set(listPaneIds(patch.tree))
   const focused =
     patch.focusedPaneId === null

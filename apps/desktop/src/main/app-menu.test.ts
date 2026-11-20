@@ -52,4 +52,23 @@ describe('buildAppMenuTemplate', () => {
     expect(settings && 'accelerator' in settings ? settings.accelerator : null).toBe('CmdOrCtrl+,')
     expect(template.some((item) => item.label === 'File')).toBe(true)
   })
+
+  it('puts Show Next Tab and Show Previous Tab in the Window menu', () => {
+    for (const [platform, next, previous] of [
+      ['darwin', 'Cmd+Shift+]', 'Cmd+Shift+['],
+      ['linux', 'Ctrl+Tab', 'Ctrl+Shift+Tab'],
+    ] as const) {
+      const template = buildAppMenuTemplate({ platform, getMainWindow: () => null })
+      const window = template.find((item) => item.label === 'Window')
+      const submenu = Array.isArray(window?.submenu) ? window.submenu : []
+      const find = (label: string) =>
+        submenu.find((item) => 'label' in item && item.label === label)
+      const nextItem = find('Show Next Tab')
+      const previousItem = find('Show Previous Tab')
+      expect(nextItem && 'accelerator' in nextItem ? nextItem.accelerator : null).toBe(next)
+      expect(previousItem && 'accelerator' in previousItem ? previousItem.accelerator : null).toBe(
+        previous,
+      )
+    }
+  })
 })

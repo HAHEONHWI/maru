@@ -7,7 +7,7 @@ import { agentAppearanceStore, useResolvedAppearance } from './agentAppearance'
 import { AgentAvatar } from './Avatar'
 import {
   AGENT_SHORTCUT_COUNT,
-  shortcutLabel,
+  botShortcutLabel,
   useAssistant,
   useAssistantState,
   usePortalContainer,
@@ -160,8 +160,7 @@ function buildRootSections(
           id: `agent:${agent.id}`,
           agent,
           preview: selectAgentSessions(state, agent.id)[0]?.preview ?? '',
-          shortcut:
-            index < AGENT_SHORTCUT_COUNT ? shortcutLabel(platform, String(index + 1)) : null,
+          shortcut: index < AGENT_SHORTCUT_COUNT ? botShortcutLabel(platform, index + 1) : null,
         }))
         .filter((item) => {
           const name = agentAppearanceStore.resolve(item.agent.id, item.agent.name).displayName

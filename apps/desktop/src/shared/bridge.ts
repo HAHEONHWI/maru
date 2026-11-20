@@ -2,6 +2,7 @@ import type { AgentAppearanceApi } from './agent-appearance'
 import type { AppMenuApi } from './app-menu'
 import type { BrowserApi } from './browser'
 import type { CleanupApi } from './cleanup'
+import type { ClientPrefsApi } from './client-prefs'
 import type { ClipboardApi } from './clipboard'
 import type { RunsApi } from './runs'
 import type { AssistantApi } from './assistant'
@@ -35,6 +36,7 @@ export interface MaruBridge {
   readonly modelAccounts: ModelAccountsApi
   readonly subscriptions: SubscriptionsApi
   readonly agentAppearance: AgentAppearanceApi
+  readonly clientPrefs: ClientPrefsApi
   readonly cleanup: CleanupApi
   readonly setup: SetupApi
   readonly workspaceLayout: WorkspaceLayoutApi

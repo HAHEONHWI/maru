@@ -1,12 +1,26 @@
 {
   "connectors": {
     "figma": {
-      "server": "figma",
+      "servers": ["figma", "figma-bridge"],
       "title": "Figma",
-      "auth": "oauth",
-      "guidelines": "Look at the file before changing a design.",
-      "fields": [],
-      "tools": {}
+      "auth": "key",
+      "guidelines": "Read the file or the frame before describing a design, and name the file key and the node ids you looked at. This connector cannot edit a design: it reads files, frames, images, and comments, and it posts comments. A comment notifies everyone who follows the file, so write it as the user would send it.",
+      "fields": [
+        {
+          "id": "token",
+          "label": "Personal access token",
+          "where": "env",
+          "name": "FIGMA_TOKEN",
+          "secret": true
+        }
+      ],
+      "tools": {
+        "figma_get_file": { "effect": "read" },
+        "figma_get_file_nodes": { "effect": "read" },
+        "figma_get_image": { "effect": "read" },
+        "figma_list_comments": { "effect": "read" },
+        "figma_post_comment": { "effect": "send", "draft": { "to": "file_key", "body": "message" } }
+      }
     }
   }
 }
