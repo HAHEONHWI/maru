@@ -5,10 +5,15 @@ import { sshFixHint, type SshProblem } from './model.js'
 import { shellJoin, type ShellExec } from './shell.js'
 import { TMUX_UTF8, type Tmux } from './tmux.js'
 
-export interface SshTarget {
-  readonly host: string
+export type SshHostKeys = 'strict' | 'ssh-config'
 
+export interface SshConnection {
   readonly socketDir: string
+  readonly hostKeys?: SshHostKeys
+}
+
+export interface SshTarget extends SshConnection {
+  readonly host: string
 }
 
 const SOCKET_PATH_MAX = 80
@@ -30,8 +35,7 @@ export function sshOptions(target: SshTarget): string[] {
     'ServerAliveInterval=15',
     'ServerAliveCountMax=2',
     'Compression=yes',
-    'StrictHostKeyChecking=yes',
-    'UpdateHostKeys=no',
+    ...(target.hostKeys === 'ssh-config' ? [] : ['StrictHostKeyChecking=yes', 'UpdateHostKeys=no']),
     ...multiplex,
   ].flatMap((option) => ['-o', option])
 }

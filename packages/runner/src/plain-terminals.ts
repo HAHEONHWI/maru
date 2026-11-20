@@ -30,6 +30,8 @@ export function createPlainTerminals(deps: {
   return {
     has: (key: SessionKey) => terminals.has(key),
 
+    pid: (key: SessionKey): number | null => terminals.get(key)?.pty.pid ?? null,
+
     list: (): TerminalSummary[] => [...terminals.values()].map((t) => t.summary),
 
     closeWhere(match: (summary: TerminalSummary) => boolean): void {

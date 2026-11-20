@@ -230,7 +230,7 @@ function terminalPanes() {
     .filter((pane) => !pane.querySelector("[data-pane-id]"))
     .map((pane) => ({
       id: pane.getAttribute("data-pane-id"),
-      text: pane.innerText,
+      text: (pane.closest(".workspace-tabs") ?? pane).innerText,
       canvas: Boolean(pane.querySelector("canvas")),
     }));
 }

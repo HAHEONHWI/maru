@@ -39,7 +39,7 @@ const listing = [
 describe('ssh source', () => {
   it('discovers runs with one ssh call that feeds the script on stdin', async () => {
     const { exec, calls } = fakeExec(() => ({ ok: true, stdout: listing }))
-    const source = createSshSource(settings, '/tmp/ssh', exec)
+    const source = createSshSource(settings, { socketDir: '/tmp/ssh' }, exec)
 
     const { records, problem } = await source.list()
 
@@ -56,7 +56,7 @@ describe('ssh source', () => {
   it('surfaces ssh failures as the problem, and as an error when looking up one run', async () => {
     const problem = 'test-box refused the ssh key.'
     const { exec } = fakeExec(() => ({ ok: false, problem, stdout: '' }))
-    const source = createSshSource(settings, '/tmp/ssh', exec)
+    const source = createSshSource(settings, { socketDir: '/tmp/ssh' }, exec)
 
     expect(await source.list()).toEqual({ records: [], problem })
     await expect(source.find('remote-runs' as never)).rejects.toThrow(RunsSourceError)
@@ -64,7 +64,7 @@ describe('ssh source', () => {
 
   it('runs tmux remotely with quoted arguments and attaches through ssh -tt', async () => {
     const { exec, calls } = fakeExec(() => ({ ok: true, stdout: '' }))
-    const source = createSshSource(settings, '/tmp/ssh', exec)
+    const source = createSshSource(settings, { socketDir: '/tmp/ssh' }, exec)
 
     await source.tmux(['send-keys', '-t', '=maru:=remote-runs', 'C-c'])
     const [file, args] = source.ptyCommand(['attach-session', '-f', 'ignore-size,read-only'])
@@ -79,13 +79,23 @@ describe('ssh source', () => {
     expect(source.closeWindowAfterStop).toBe(false)
   })
 
+  it('carries the host key policy into attach and plain shell commands', () => {
+    const { exec } = fakeExec(() => ({ ok: true, stdout: '' }))
+    const strict = createSshSource(settings, { socketDir: '/tmp/ssh' }, exec)
+    const config = createSshSource(settings, { socketDir: '/tmp/ssh', hostKeys: 'ssh-config' }, exec)
+
+    expect(strict.ptyCommand(['attach-session'])[1]).toContain('StrictHostKeyChecking=yes')
+    expect(config.ptyCommand(['attach-session'])[1].join(' ')).not.toContain('StrictHostKeyChecking')
+    expect(config.plainShell('~').args.join(' ')).not.toContain('UpdateHostKeys')
+  })
+
   it('reads an ended run’s log and marks a stop in the run directory on the host', async () => {
     const { exec, calls } = fakeExec((command) =>
       command.startsWith('tail')
         ? { ok: true, stdout: `${b64('one\ntwo\n')}\n` }
         : { ok: true, stdout: '' },
     )
-    const source = createSshSource(settings, '/tmp/ssh', exec)
+    const source = createSshSource(settings, { socketDir: '/tmp/ssh' }, exec)
     const run = { dir: '~/dev/maru-runs/remote-runs' } as RunRecord
 
     expect(await source.readLog(run)).toBe('one\ntwo\n')
@@ -115,7 +125,7 @@ describe('plain shells', () => {
 
   it('starts a remote login shell over ssh -tt after changing folder', () => {
     const { exec } = fakeExec(() => ({ ok: true, stdout: '' }))
-    const source = createSshSource(settings, '/tmp/ssh', exec)
+    const source = createSshSource(settings, { socketDir: '/tmp/ssh' }, exec)
     const { file, args, cwd } = source.plainShell('~/my app')
     expect([file, cwd]).toEqual(['ssh', undefined])
     expect(args.slice(-3)).toEqual([
