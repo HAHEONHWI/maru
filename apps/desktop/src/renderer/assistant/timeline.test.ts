@@ -1,7 +1,13 @@
 import { describe, expect, it } from 'vitest'
 import type { Message, Run, RunStep, Subagent } from '../../shared/assistant'
 import { withDirectGroupPreamble } from '../../shared/groupRouting'
-import { buildTimeline, firstUnreadId, type TimelineItem, type Work } from './timeline'
+import {
+  buildTimeline,
+  firstUnreadId,
+  isRunWritingText,
+  type TimelineItem,
+  type Work,
+} from './timeline'
 
 const at = (day: number, hour: number, minute: number, second = 0) =>
   new Date(2026, 10, day, hour, minute, second).getTime()
@@ -380,6 +386,117 @@ describe('group timeline', () => {
         steps: [searchStep],
         subagents: [{ sessionKey: 'agent:chief:subagent:1' }],
       },
+    })
+    expect(row?.kind === 'typing' && row.writing).toBeUndefined()
+  })
+
+  it('marks writing only while streaming text, hiding it during tools, thinking, and waiting, and showing it again after a tool finishes', () => {
+    const group = { coordinatorId: 'chief', coordinatorSessionKey: 'agent:chief:group-desk' }
+    const userMsg = message('u1', 'user', at(15, 10, 0))
+    const typingRow = (liveRun: Run) => {
+      const items = build([userMsg], null, { runs: [liveRun], group })
+      return items.find((item) => item.kind === 'typing')
+    }
+
+    const streaming = run('r-stream', at(15, 10, 1), {
+      sessionKey: 'agent:chief:group-desk',
+      draft: 'Here is the summary.',
+      progress: null,
+      steps: [],
+    })
+    expect(isRunWritingText(streaming)).toBe(true)
+    expect(typingRow(streaming)).toMatchObject({
+      kind: 'typing',
+      agentId: 'chief',
+      writing: true,
+    })
+
+    const runningTool = run('r-tool', at(15, 10, 1), {
+      sessionKey: 'agent:chief:group-desk',
+      draft: 'Earlier partial text',
+      progress: 'Session History session agent:research:main, limit 15',
+      steps: [
+        {
+          id: 'hist-1',
+          tool: 'sessions_history',
+          title: 'Session History session agent:research:main, limit 15',
+          status: 'running',
+          startedAt: at(15, 10, 1),
+          endedAt: null,
+          input: '{"sessionKey":"agent:research:main","limit":15}',
+          output: null,
+        },
+      ],
+    })
+    expect(isRunWritingText(runningTool)).toBe(false)
+    const toolRow = typingRow(runningTool)
+    expect(toolRow?.kind === 'typing' && toolRow.writing).toBeUndefined()
+    expect(toolRow?.kind === 'typing' && toolRow.work?.steps).toHaveLength(1)
+
+    const thinkingEmpty = run('r-think-empty', at(15, 10, 1), {
+      sessionKey: 'agent:chief:group-desk',
+      draft: '',
+      progress: 'Thinking…',
+      steps: [],
+    })
+    const thinkingStale = run('r-think-stale', at(15, 10, 1), {
+      sessionKey: 'agent:chief:group-desk',
+      draft: 'Checking...',
+      progress: 'Thinking…',
+      steps: [],
+    })
+    expect(isRunWritingText(thinkingEmpty)).toBe(false)
+    expect(isRunWritingText(thinkingStale)).toBe(false)
+    const thinkRow = typingRow(thinkingEmpty)
+    expect(thinkRow?.kind === 'typing' && thinkRow.writing).toBeUndefined()
+
+    const waiting = run('r-wait', at(15, 10, 1), {
+      sessionKey: 'agent:chief:group-desk',
+      draft: '',
+      progress: null,
+      steps: [],
+    })
+    const silent = run('r-silent', at(15, 10, 1), {
+      sessionKey: 'agent:chief:group-desk',
+      draft: 'NO_REPLY',
+      progress: null,
+      steps: [],
+    })
+    expect(isRunWritingText(waiting)).toBe(false)
+    expect(isRunWritingText(silent)).toBe(false)
+    const waitRow = typingRow(waiting)
+    expect(waitRow?.kind === 'typing' && waitRow.writing).toBeUndefined()
+
+    const afterToolWaiting = run('r-tool', at(15, 10, 1), {
+      sessionKey: 'agent:chief:group-desk',
+      draft: '',
+      progress: null,
+      steps: [
+        {
+          id: 'hist-1',
+          tool: 'sessions_history',
+          title: 'Session History session agent:research:main, limit 15',
+          status: 'done',
+          startedAt: at(15, 10, 1),
+          endedAt: at(15, 10, 2),
+          input: '{"sessionKey":"agent:research:main","limit":15}',
+          output: '[]',
+        },
+      ],
+    })
+    expect(isRunWritingText(afterToolWaiting)).toBe(false)
+    const afterWaitRow = typingRow(afterToolWaiting)
+    expect(afterWaitRow?.kind === 'typing' && afterWaitRow.writing).toBeUndefined()
+
+    const resumedText = {
+      ...afterToolWaiting,
+      draft: 'I reviewed the last 15 messages.',
+    }
+    expect(isRunWritingText(resumedText)).toBe(true)
+    expect(typingRow(resumedText)).toMatchObject({
+      kind: 'typing',
+      agentId: 'chief',
+      writing: true,
     })
   })
 

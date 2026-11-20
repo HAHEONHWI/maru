@@ -319,7 +319,8 @@ export async function enterState(action, arg, mac) {
             row.getAttribute("aria-label") ===
               "Chief of Staff: Search shared notes" &&
             (row.textContent || "").includes("Search shared notes") &&
-            !(row.textContent || "").includes("is typing"),
+            !(row.textContent || "").includes("is typing") &&
+            !row.querySelector?.(".typing-row-dots"),
         );
         return activity &&
           text.includes("What did we decide about the shared notes?")

@@ -102,6 +102,7 @@ test("group-live waits for the group activity row instead of data-streaming", as
     getAttribute: (name) =>
       name === "aria-label" ? "Chief of Staff: Search shared notes" : null,
     textContent: "Search shared notes",
+    querySelector: () => null,
   };
   const thread = {
     get textContent() {

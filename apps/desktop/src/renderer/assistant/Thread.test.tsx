@@ -259,7 +259,7 @@ describe('Thread streaming focus', () => {
 })
 
 describe('Thread team activity row', () => {
-  it('shows the live step text with avatar and ellipsis, not is typing, and reveals hidden steps when activated', () => {
+  it('shows the live step text with avatar without typing dots during a running tool, and reveals hidden steps when activated', () => {
     renderThread(
       [
         bubble('u1', 'user', 'Please review the layout.'),
@@ -295,7 +295,7 @@ describe('Thread team activity row', () => {
     expect(button.textContent).toContain('Search GPU pricing')
     expect(button.textContent).not.toContain('is typing')
     expect(button.querySelector('.avatar svg')).toBeTruthy()
-    expect(button.querySelector('.typing-row-dots svg')).toBeTruthy()
+    expect(button.querySelector('.typing-row-dots')).toBeNull()
     expect(screen.queryByText('Thinking…')).toBeNull()
     expect(screen.queryByText(/Working for/)).toBeNull()
     expect(screen.queryByRole('list', { name: 'Steps' })).toBeNull()
@@ -315,6 +315,120 @@ describe('Thread team activity row', () => {
     expect(document.activeElement).toBe(button)
   })
 
+  it('shows typing dots only while writing text, hiding them during tools, thinking, and waiting, and showing them again after a tool finishes', () => {
+    const agents = [{ id: 'research', name: 'Research' }]
+    const userBubble = bubble('u1', 'user', 'Check the latest session history.')
+    const runningToolItem: ThreadItem = {
+      kind: 'typing',
+      key: 'typing-research',
+      agentId: 'research',
+      work: {
+        state: 'running',
+        startedAt: 1_000,
+        endedAt: null,
+        steps: [
+          {
+            id: 'hist-1',
+            tool: 'sessions_history',
+            title: 'Session History session agent:research:main, limit 15',
+            status: 'running',
+            startedAt: 1_000,
+            endedAt: null,
+            input: '{"sessionKey":"agent:research:main","limit":15}',
+            output: null,
+          },
+        ],
+        subagents: [],
+      },
+      progress: 'Session History session agent:research:main, limit 15',
+    }
+    const { rerenderItems } = renderThread([userBubble, runningToolItem], agents)
+
+    const toolButton = screen.getByRole('button', {
+      name: 'Research: Session History session agent:research:main, limit 15',
+    })
+    expect(toolButton.querySelector('.typing-row-dots')).toBeNull()
+
+    act(() => {
+      rerenderItems([
+        userBubble,
+        {
+          kind: 'typing',
+          key: 'typing-research',
+          agentId: 'research',
+          progress: 'Thinking…',
+        },
+      ])
+    })
+    const thinkingButton = screen.getByRole('button', { name: 'Research: Working' })
+    expect(thinkingButton.querySelector('.typing-row-dots')).toBeNull()
+
+    act(() => {
+      rerenderItems([
+        userBubble,
+        {
+          kind: 'typing',
+          key: 'typing-research',
+          agentId: 'research',
+        },
+      ])
+    })
+    const waitingButton = screen.getByRole('button', { name: 'Research: Working' })
+    expect(waitingButton.querySelector('.typing-row-dots')).toBeNull()
+
+    act(() => {
+      rerenderItems([
+        userBubble,
+        {
+          kind: 'typing',
+          key: 'typing-research',
+          agentId: 'research',
+          writing: true,
+        },
+      ])
+    })
+    const streamingButton = screen.getByRole('button', { name: 'Research: Working' })
+    expect(streamingButton.querySelector('.typing-row-dots svg')).toBeTruthy()
+
+    act(() => {
+      rerenderItems([
+        userBubble,
+        {
+          kind: 'typing',
+          key: 'typing-research',
+          agentId: 'research',
+          work: {
+            state: 'running',
+            startedAt: 1_000,
+            endedAt: null,
+            steps: [
+              {
+                id: 'hist-1',
+                tool: 'sessions_history',
+                title: 'Session History session agent:research:main, limit 15',
+                status: 'done',
+                startedAt: 1_000,
+                endedAt: 2_000,
+                input: '{"sessionKey":"agent:research:main","limit":15}',
+                output: '[]',
+              },
+            ],
+            subagents: [],
+          },
+          writing: true,
+        },
+      ])
+    })
+    const resumedButton = screen.getByRole('button', {
+      name: 'Research: Session History session agent:research:main, limit 15',
+    })
+    expect(resumedButton.querySelector('.typing-row-dots svg')).toBeTruthy()
+    fireEvent.click(resumedButton)
+    expect(screen.getByRole('list', { name: 'Steps' }).textContent).toContain(
+      'Session History session agent:research:main, limit 15',
+    )
+  })
+
   it('falls back to Working when no step label exists yet and reveals thinking on toggle', () => {
     renderThread(
       [
@@ -327,6 +441,7 @@ describe('Thread team activity row', () => {
     expect(button.textContent).toContain('Working')
     expect(button.textContent).not.toContain('is typing')
     expect(button.querySelector('.avatar svg')).toBeTruthy()
+    expect(button.querySelector('.typing-row-dots')).toBeNull()
     expect(screen.queryByText('Thinking…')).toBeNull()
 
     fireEvent.click(button)
