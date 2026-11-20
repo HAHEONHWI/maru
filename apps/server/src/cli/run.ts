@@ -4,10 +4,9 @@ import { join } from "node:path";
 import { ACCOUNT_USAGE, parseAccountArgs, runAccount, type AccountArgs } from "./account.js";
 import { ADAPTER_USAGE, parseAdapterArgs, runAdapter, type AdapterArgs } from "./adapter.js";
 import { APPROVAL_USAGE, parseApprovalArgs, runApproval, type ApprovalArgs } from "./approval.js";
-import { backupData, restoreData } from "../backup/backup.js";
 import { parseBackupFile } from "./backup.js";
 import { BOT_USAGE, parseBotArgs, runBot, type BotArgs } from "./bot.js";
-import { parseImportArgs, runImportCommand, type ImportArgs } from "./import.js";
+import { parseImportArgs, type ImportArgs } from "./import.js";
 import { CONNECTOR_USAGE, parseConnectorArgs, runConnector, type ConnectorArgs } from "./connector.js";
 import { CONVERSATION_USAGE, parseConversationArgs, runConversation, type ConversationArgs } from "./conversation.js";
 import { parsePluginArgs, PLUGIN_USAGE, runPlugin, type PluginArgs } from "./plugin.js";
@@ -25,17 +24,10 @@ import { parseTerminalArgs, runTerminal, TERMINAL_USAGE, type TerminalArgs } fro
 import { parseSettingsArgs, runSettings, SETTINGS_USAGE, type SettingsArgs } from "./settings.js";
 import { parsePrefsArgs, PREFS_USAGE, runPrefs, type PrefsArgs } from "./prefs.js";
 import { parseSkillArgs, runSkill, SKILL_USAGE, type SkillArgs } from "./skill.js";
-import { doctorExitCode, formatDoctor, runDoctor } from "./doctor.js";
 import { DaemonError, errorCode, UsageError } from "../daemon/errors.js";
 import { dataPaths, resolveDataDir } from "../daemon/paths.js";
-import { startDaemon } from "../daemon/serve.js";
 import type { Keychain } from "../secrets/keychain.js";
-import { passphraseFromText, promptPassphrase, readStdin } from "../secrets/passphrase.js";
 import { SECRETS_FILENAME } from "../secrets/names.js";
-import { postUnlock } from "../secrets/socket.js";
-import { readJoin } from "../join/files.js";
-import { installService } from "../service/install.js";
-import { stableNodePath } from "../service/node-path.js";
 import type { CommandRunner } from "../secrets/command.js";
 
 export const COMMANDS = {
@@ -285,14 +277,17 @@ export async function run(argv: readonly string[], options: RunOptions = {}): Pr
     if (parsed.command === "unlock") return await unlockCommand(dataDir, options);
     if (parsed.command === "service-install") return await serviceInstallCommand(dataDir, home, env, options);
     if (parsed.command === "backup") {
+      const { backupData } = await import("../backup/backup.js");
       await backupData({ dataDir, file: parsed.file });
       return { exitCode: 0, stdout: "", stderr: "" };
     }
     if (parsed.command === "restore") {
+      const { restoreData } = await import("../backup/backup.js");
       await restoreData({ dataDir, file: parsed.file });
       return { exitCode: 0, stdout: "", stderr: "" };
     }
     if (parsed.command === "import") {
+      const { runImportCommand } = await import("./import.js");
       return await runImportCommand(parsed.importArgs, dataDir, home, options.now ?? new Date().toISOString(), env);
     }
     return await serveCommand(parsed, dataDir, home, options);
@@ -311,6 +306,7 @@ async function statusCommand(dataDir: string): Promise<CliResult> {
 }
 
 async function doctorCommand(dataDir: string): Promise<CliResult> {
+  const { doctorExitCode, formatDoctor, runDoctor } = await import("./doctor.js");
   const checks = await runDoctor(dataDir);
   return { exitCode: doctorExitCode(checks), stdout: formatDoctor(checks), stderr: "" };
 }
@@ -320,11 +316,13 @@ async function unlockCommand(dataDir: string, options: RunOptions): Promise<CliR
   if (passphrase.length < 8 || passphrase.length > 256) {
     return { exitCode: 1, stdout: "", stderr: "maru: a passphrase must be 8 to 256 characters\n" };
   }
+  const { postUnlock } = await import("../secrets/socket.js");
   await postUnlock(dataPaths(dataDir).socketPath, passphrase);
   return { exitCode: 0, stdout: "unlocked\n", stderr: "" };
 }
 
 async function readUnlockPassphrase(dataDir: string, options: RunOptions): Promise<string> {
+  const { passphraseFromText, promptPassphrase, readStdin } = await import("../secrets/passphrase.js");
   if (options.stdinText !== undefined) return passphraseFromText(options.stdinText);
   const creating = !(await fileExists(join(dataDir, SECRETS_FILENAME)));
   if (process.stdin.isTTY) {
@@ -357,6 +355,9 @@ async function serviceInstallCommand(
   if (program.scriptPath.length === 0) {
     throw new DaemonError("internal", "cannot find the maru program path");
   }
+  const { readJoin } = await import("../join/files.js");
+  const { installService } = await import("../service/install.js");
+  const { stableNodePath } = await import("../service/node-path.js");
   const joined = await readJoin(dataDir);
   const installed = await installService({
     platform: options.platform ?? process.platform,
@@ -378,6 +379,7 @@ async function serveCommand(
   home: string,
   options: RunOptions,
 ): Promise<CliResult> {
+  const { startDaemon } = await import("../daemon/serve.js");
   const running = await startDaemon({
     dataDir,
     home,
