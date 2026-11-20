@@ -11,6 +11,8 @@ const BOT_READS: ReadonlySet<string> = new Set([
   "bot.list",
   "conversation.read",
   "device.list",
+  "pin.list",
+  "pin.set",
   "run.list",
   "terminal.open",
   "account.list",
