@@ -156,7 +156,7 @@ function audit(db: DatabaseSync, time: string, actor: string, action: string, ta
   db.prepare("INSERT INTO audit (time, actor, action, target) VALUES (?, ?, ?, ?)").run(time, actor, action, target);
 }
 
-function readPrimary(db: DatabaseSync): string | null {
+export function readPrimary(db: DatabaseSync): string | null {
   const row = db.prepare("SELECT id FROM devices WHERE kind = 'primary' AND revoked_at IS NULL").get();
   return row === undefined ? null : text(row, "id");
 }
