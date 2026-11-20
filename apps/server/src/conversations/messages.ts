@@ -262,9 +262,19 @@ function toMessage(row: Row): Message {
     case "event":
       value = { ...common, kind: "event", type: clipLabel(stringField(data, "type", "event")), text: body };
       break;
-    case "card":
-      value = { ...common, kind: "card", text: body, routine: stringOrNull(data["routine"]) };
+    case "card": {
+      const routineName = stringOrNull(data["routineName"]);
+      const error = cardError(data["error"]);
+      value = {
+        ...common,
+        kind: "card",
+        text: body,
+        routine: stringOrNull(data["routine"]),
+        ...(routineName === null ? {} : { routineName }),
+        ...(error === null ? {} : { error }),
+      };
       break;
+    }
     case "connect":
       value = {
         ...common,
@@ -424,6 +434,15 @@ function arrayOrNull(value: unknown): readonly unknown[] | null {
 function recordOrNull(value: unknown): Record<string, unknown> | null {
   if (typeof value !== "object" || value === null || Array.isArray(value)) return null;
   return value as Record<string, unknown>;
+}
+
+function cardError(value: unknown): { readonly code: string; readonly message: string } | null {
+  const record = recordOrNull(value);
+  if (record === null) return null;
+  const code = stringOrNull(record["code"]);
+  const message = stringOrNull(record["message"]);
+  if (code === null || message === null) return null;
+  return { code, message };
 }
 
 function check<T>(schema: Schema<T>, value: unknown, label: string): T {

@@ -22,6 +22,7 @@ import {
   PROTOCOL_VERSION,
   type Account,
   type Approval,
+  type DraftPreview,
   type Attachment,
   type Bot,
   type BotAppearance,
@@ -566,6 +567,33 @@ export class FakeMaruServer {
       state: 'pending',
       decidedBy: null,
       decidedAt: null,
+    }
+    this.#approvals.set(approval.id, approval)
+    this.#store({ event: 'approval', seq: 0, data: approval })
+    return approval
+  }
+
+  requestDraft(input: {
+    id: string
+    bot: string
+    summary: string
+    preview: DraftPreview
+    conversation?: string
+    expiresAt?: string
+  }): Approval {
+    const approval: Approval = {
+      kind: 'draft',
+      id: input.id,
+      bot: input.bot,
+      conversation: input.conversation ?? `${input.bot}-main`,
+      tool: 'connector_call',
+      summary: input.summary,
+      detail: '',
+      expiresAt: input.expiresAt ?? new Date(Date.now() + 10 * 60_000).toISOString(),
+      state: 'pending',
+      decidedBy: null,
+      decidedAt: null,
+      preview: input.preview,
     }
     this.#approvals.set(approval.id, approval)
     this.#store({ event: 'approval', seq: 0, data: approval })
@@ -1782,6 +1810,9 @@ export class FakeMaruServer {
         if (!current) return fail('not_found', `no approval ${id}`)
         if (current.state !== 'pending')
           return fail('conflict', 'that approval was already answered')
+        const draftDecision = decision === 'send' || decision === 'discard'
+        if (draftDecision !== (current.kind === 'draft'))
+          return fail('invalid_params', `${decision} does not answer a ${current.kind} approval`)
         const allowed = decision === 'allow-once' || decision === 'send'
         const decided = this.decideApproval(id, allowed ? 'allowed' : 'denied', 'device')
         this.#approvalKeys.set(key, decided)

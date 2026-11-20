@@ -19,6 +19,8 @@ export interface ApprovalRequest {
 
 export type ApprovalDecision = 'allow-once' | 'deny'
 
+export type DraftDecision = 'send' | 'discard'
+
 export type GatewayLink =
   | { readonly state: 'connecting' }
   | { readonly state: 'connected' }
@@ -45,7 +47,7 @@ export type ResolveResult =
 export interface ApprovalsApi {
   snapshot(): Promise<ApprovalsSnapshot>
   onChange(listener: (snapshot: ApprovalsSnapshot) => void): () => void
-  resolve(id: string, decision: ApprovalDecision): Promise<ResolveResult>
+  resolve(id: string, decision: ApprovalDecision | DraftDecision): Promise<ResolveResult>
 }
 
 export const APPROVALS_CHANNELS = {

@@ -1,0 +1,80 @@
+import { describe, expect, it } from "vitest";
+import type { PermissionMode } from "@chaeyn/maru-protocol";
+import {
+  ENGINES,
+  WORKER_ENGINES,
+  detectEngine,
+  engineCapabilities,
+  engineModes,
+  launchArgs,
+  parseVersion,
+  readSignIn,
+} from "./index.js";
+import type { Runner } from "./index.js";
+
+const versionRunner = (stdout: string, code: number | null = 0): Runner => () => Promise.resolve({ code, stdout });
+
+describe("worker engines", () => {
+  it("lists the three worker engines", () => {
+    expect(WORKER_ENGINES).toEqual(["claude", "codex", "cursor"]);
+  });
+
+  const modeCases: readonly [string, readonly PermissionMode[], Readonly<Partial<Record<PermissionMode, readonly string[]>>>][] =
+    [
+      ["claude", ["read-only", "guarded", "workspace", "full"], ENGINES.claude.modes],
+      ["codex", ["read-only", "workspace", "full"], ENGINES.codex.modes],
+      ["cursor", ["guarded", "full"], ENGINES.cursor.modes],
+    ];
+
+  for (const [name, modes, launch] of modeCases) {
+    it(`reports the modes ${name} can enforce`, () => {
+      expect(engineModes(ENGINES[name as keyof typeof ENGINES])).toEqual(modes);
+    });
+
+    it(`maps each enforced ${name} mode to its flags`, () => {
+      const engine = ENGINES[name as keyof typeof ENGINES];
+      for (const mode of modeCases.flatMap(([, all]) => all)) {
+        const expected = launch[mode];
+        expect(launchArgs(engine, mode)).toEqual(expected ?? null);
+      }
+    });
+  }
+
+  it("hides the controls an engine cannot honour", () => {
+    expect(engineCapabilities(ENGINES.claude)).toEqual(["steer", "stop", "rerun", "terminal", "transcript"]);
+    expect(engineCapabilities(ENGINES.codex)).toEqual(["steer", "stop", "rerun", "terminal", "transcript"]);
+    expect(engineCapabilities(ENGINES.cursor)).toEqual(["steer", "stop", "rerun", "terminal"]);
+  });
+
+  it("parses the first non-empty version line", () => {
+    expect(parseVersion("")).toBeNull();
+    expect(parseVersion("  \n\t\n")).toBeNull();
+    expect(parseVersion("1.2.3\n")).toBe("1.2.3");
+    expect(parseVersion("\n\n  1.2.3 extra  \nsecond line")).toBe("1.2.3 extra");
+    expect(parseVersion("x".repeat(100))).toHaveLength(80);
+  });
+
+  it("detects an installed engine", async () => {
+    expect(await detectEngine(ENGINES.codex, versionRunner("0.166.0\n"))).toEqual({
+      installed: true,
+      version: "0.166.0",
+    });
+  });
+
+  it("treats a missing engine as not installed", async () => {
+    expect(await detectEngine(ENGINES.cursor, versionRunner("", null))).toEqual({ installed: false, version: null });
+    expect(await detectEngine(ENGINES.cursor, versionRunner("", 127))).toEqual({ installed: false, version: null });
+    expect(await detectEngine(ENGINES.cursor, versionRunner("\n\n", 0))).toEqual({ installed: false, version: null });
+  });
+
+  it("reads sign-in status from the exit code", async () => {
+    expect(await readSignIn(ENGINES.claude, versionRunner("", 0))).toBe("signed-in");
+    expect(await readSignIn(ENGINES.codex, versionRunner("", 1))).toBe("signed-out");
+    expect(await readSignIn(ENGINES.cursor, versionRunner("", null))).toBe("unknown");
+  });
+
+  it("reports unknown sign-in when the engine has no status command", async () => {
+    const engine = { ...ENGINES.claude, signInArgs: null };
+    expect(await readSignIn(engine, versionRunner("", 0))).toBe("unknown");
+  });
+});
