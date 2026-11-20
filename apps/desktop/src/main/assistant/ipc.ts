@@ -3,13 +3,7 @@ import { app, ipcMain, Notification, type BrowserWindow } from 'electron'
 import { broadcastToWindows } from '../broadcast'
 import type { DockBadge } from '../dock-badge'
 import type { NotificationSettingsStore } from '../notifications/settings'
-import {
-  ASSISTANT_CHANNELS,
-  type AssistantIndex,
-  type AssistantPush,
-  type ReactResult,
-} from '../../shared/assistant'
-import { NO_OVERRIDES, type ControlsView, type PatchResult } from '../../shared/session-settings'
+import { ASSISTANT_CHANNELS, type AssistantIndex, type AssistantPush } from '../../shared/assistant'
 import {
   MEMORY_CHANNELS,
   type MemoryDeleteInput,
@@ -24,6 +18,7 @@ import { loadApprovedOperatorScopes, openGatewayBridge } from '../connection/gat
 import { parseGroupSessionKey } from '../../shared/groups'
 import { parseSaveTeamInput } from '../../shared/teams'
 import { createServerAssistant } from '../server/assistant'
+import { createServerControls } from '../server/controls'
 import { createServerWorkers } from '../server/workers'
 import { mergeRoster } from '../server/roster'
 import type { MaruServerService } from '../server/service'
@@ -154,6 +149,10 @@ export function startAssistant(
     roster: () => serverRoster.roster(),
     emit: broadcast,
   })
+  const serverControls = createServerControls({
+    call: (method, params) => serverRoster.call(method, params),
+    roster: () => serverRoster.roster(),
+  })
   const serverWorkers = createServerWorkers({
     call: (method, params) => serverRoster.call(method, params),
     connected: () => serverRoster.view().status.kind === 'connected',
@@ -189,7 +188,6 @@ export function startAssistant(
     const leader = parseGroupSessionKey(sessionKey)?.coordinatorId
     return leader !== undefined && isServerBot(leader) && serverChat.isChat(sessionKey)
   }
-  const SERVER_SETTINGS_LATER = 'Chat settings for Maru Server bots are not available yet.'
   // Electron drops click handlers of notifications that were garbage collected.
   const shown = new Set<Notification>()
   const show = (notice: ShownNotice) => {
@@ -475,17 +473,10 @@ export function startAssistant(
   ipcMain.handle(ASSISTANT_CHANNELS.react, (_event, raw: unknown) => {
     const input = parseReactInput(raw)
     if (!input) return { ok: false, error: 'Invalid reaction' }
-    if (isServerChat(input.sessionKey)) {
-      const later: ReactResult = {
-        ok: false,
-        error: 'Reactions for Maru Server bots are not available yet.',
-      }
-      return later
-    }
-    return service.react(input)
+    return isServerChat(input.sessionKey) ? serverChat.react(input) : service.react(input)
   })
   ipcMain.handle(ASSISTANT_CHANNELS.listReactions, (_event, sessionKey: unknown) => {
-    if (isServerChat(sessionKey)) return {}
+    if (isServerChat(sessionKey)) return serverChat.reactions(sessionKey)
     return typeof sessionKey === 'string' && sessionKey !== ''
       ? service.listReactions(sessionKey)
       : {}
@@ -494,23 +485,15 @@ export function startAssistant(
   ipcMain.handle(ASSISTANT_CHANNELS.controls, (_event, raw: unknown) => {
     const target = parseControlsTarget(raw)
     if (!target) throw new Error('Invalid controls request')
-    if (isServerBot(target.agentId)) {
-      const view: ControlsView = {
-        models: [],
-        settings: NO_OVERRIDES,
-        defaults: { model: null, thinkingLevel: null, thinkingLevels: [], permissionMode: null },
-        modelsError: SERVER_SETTINGS_LATER,
-      }
-      return view
-    }
-    return service.controls(target)
+    return isServerBot(target.agentId) ? serverControls.controls(target) : service.controls(target)
   })
   ipcMain.handle(ASSISTANT_CHANNELS.patchSession, (_event, sessionKey: unknown, raw: unknown) => {
-    if (isServerChat(sessionKey)) {
-      const refused: PatchResult = { ok: false, error: SERVER_SETTINGS_LATER }
-      return refused
-    }
     const patch = parseSettingsPatch(raw)
+    if (isServerChat(sessionKey)) {
+      return patch
+        ? serverControls.patch(sessionKey, patch)
+        : { ok: false, error: 'Invalid settings change' }
+    }
     return typeof sessionKey === 'string' && sessionKey !== '' && patch
       ? service.patchSession(sessionKey, patch)
       : { ok: false, error: 'Invalid settings change' }

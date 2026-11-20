@@ -1,0 +1,190 @@
+import { randomUUID } from 'node:crypto'
+import type {
+  Account,
+  Bot,
+  ChainEntry,
+  Conversation,
+  MethodName,
+  ModelList,
+  Params,
+  Result,
+} from '@chaeyn/maru-protocol'
+import { mainSessionKey } from '../../shared/assistant'
+import type {
+  Choice,
+  ControlsTarget,
+  ControlsView,
+  ModelOption,
+  PatchResult,
+  SessionSettings,
+  SettingsPatch,
+} from '../../shared/session-settings'
+import { teamSessionKey } from '../../shared/teams'
+import type { ServerRoster } from './client'
+
+export type ServerControlsDeps = {
+  call<M extends MethodName>(method: M, params: Params<M>): Promise<Result<M>>
+  roster(): ServerRoster
+  newId?: () => string
+}
+
+export type ServerControls = {
+  controls(target: ControlsTarget): Promise<ControlsView>
+  patch(sessionKey: string, patch: SettingsPatch): Promise<PatchResult>
+}
+
+const READY_STATUSES = new Set<Account['status']>(['ok', 'unknown', 'signed-in'])
+
+const STATUS_TEXT: Partial<Record<Account['status'], string>> = {
+  'needs-sign-in': 'needs sign-in',
+  'signed-out': 'signed out',
+  unusable: 'cannot be used',
+  'plan-sharing-not-granted': 'plan sharing is not granted',
+  'usage-limit-reached': 'usage limit reached',
+}
+
+export function modelRef(entry: ChainEntry | null): string | null {
+  return entry ? `${entry.account}/${entry.model}` : null
+}
+
+export function parseModelRef(ref: string): ChainEntry | null {
+  const slash = ref.indexOf('/')
+  if (slash <= 0 || slash === ref.length - 1) return null
+  return { account: ref.slice(0, slash), model: ref.slice(slash + 1) }
+}
+
+function levels(efforts: readonly string[]): Choice[] {
+  return efforts.map((id) => ({ id, label: id }))
+}
+
+function unavailable(account: Account | undefined): string | null {
+  if (!account) return 'This account is not on Maru Server.'
+  if (READY_STATUSES.has(account.status)) return null
+  return `${account.label}: ${STATUS_TEXT[account.status] ?? account.status}`
+}
+
+function listNotes(lists: readonly ModelList[], accounts: ReadonlyMap<string, Account>) {
+  const name = (list: ModelList) => accounts.get(list.account)?.label ?? list.account
+  const failed = lists.filter((list) => list.state === 'failed')
+  const usable = lists.filter((list) => list.state !== 'failed' || list.models.length > 0)
+  const errors = failed.map((list) => `${name(list)}: ${list.error}`)
+  if (lists.length === 0) {
+    return {
+      modelsError: 'No model accounts on Maru Server. Add one in Settings → Account.',
+      modelsNotice: null,
+    }
+  }
+  if (usable.length === 0) return { modelsError: errors.join(' '), modelsNotice: null }
+  const notes = [
+    ...errors.map((error) => `Couldn’t load ${error}`),
+    ...lists.flatMap((list) =>
+      list.state === 'stale' ? [`${name(list)} may be out of date: ${list.reason}`] : [],
+    ),
+    ...lists.flatMap((list) =>
+      list.state === 'refreshing' ? [`Updating the ${name(list)} list…`] : [],
+    ),
+  ]
+  return { modelsError: null, modelsNotice: notes.length > 0 ? notes.join(' ') : null }
+}
+
+export function serverControlsView(input: {
+  bot: Bot
+  conversation: Conversation | null
+  lists: readonly ModelList[]
+  accounts: readonly Account[]
+}): ControlsView {
+  const accounts = new Map(input.accounts.map((account) => [account.id, account]))
+  const named = input.lists.filter((list) => list.models.length > 0).length > 1
+  const models: ModelOption[] = input.lists.flatMap((list) => {
+    const account = accounts.get(list.account)
+    return list.models.map((model) => ({
+      ref: `${list.account}/${model.id}`,
+      name: named
+        ? `${model.label ?? model.id} · ${account?.label ?? list.account}`
+        : (model.label ?? model.id),
+      unavailable: unavailable(account),
+      thinkingLevels: levels(model.efforts),
+      thinkingDefault: null,
+    }))
+  })
+  const primary = modelRef(input.bot.chain[0] ?? null)
+  const settings: SessionSettings = {
+    model: modelRef(input.conversation?.model ?? null),
+    thinkingLevel: input.conversation?.effort ?? null,
+    permissionMode: input.conversation?.permission ?? null,
+  }
+  return {
+    models,
+    settings,
+    defaults: {
+      model: primary,
+      thinkingLevel: input.bot.effort,
+      thinkingLevels: models.find((option) => option.ref === primary)?.thinkingLevels ?? [],
+      permissionMode: input.bot.permission,
+    },
+    ...listNotes(input.lists, accounts),
+  }
+}
+
+function errorText(error: unknown): string {
+  return error instanceof Error ? error.message : String(error)
+}
+
+export function createServerControls(deps: ServerControlsDeps): ServerControls {
+  const newId = deps.newId ?? randomUUID
+
+  const keyOf = (conversation: Conversation): string | null => {
+    if (conversation.kind === 'main') return mainSessionKey(conversation.bot)
+    if (conversation.kind === 'team') return teamSessionKey(conversation.bot, conversation.id)
+    return null
+  }
+  const conversationOf = (sessionKey: string): Conversation | null =>
+    deps.roster().conversations.find((conversation) => keyOf(conversation) === sessionKey) ?? null
+  const botOf = (id: string): Bot => {
+    const bot = deps.roster().bots.find((candidate) => candidate.id === id)
+    if (!bot) throw new Error('This bot is not on the Maru Server.')
+    return bot
+  }
+
+  const view = async (bot: Bot, conversation: Conversation | null, refresh = false) => {
+    if (refresh) await deps.call('model.refresh', { key: newId() })
+    const [lists, accounts] = await Promise.all([
+      deps.call('model.list', {}),
+      deps.call('account.list', {}),
+    ])
+    return serverControlsView({
+      bot,
+      conversation,
+      lists: lists.accounts,
+      accounts: accounts.accounts,
+    })
+  }
+
+  return {
+    controls(target) {
+      const bot = botOf(target.agentId)
+      const conversation = conversationOf(target.sessionKey ?? mainSessionKey(bot.id))
+      return view(bot, conversation, target.refresh === true)
+    },
+    async patch(sessionKey, patch) {
+      const conversation = conversationOf(sessionKey)
+      if (!conversation) return { ok: false, error: 'This chat is not on the Maru Server.' }
+      const model =
+        patch.model === undefined ? undefined : patch.model ? parseModelRef(patch.model) : null
+      if (patch.model && !model) return { ok: false, error: 'Choose a model from the list.' }
+      try {
+        const updated = await deps.call('conversation.settings', {
+          conversation: conversation.id,
+          key: newId(),
+          ...(model === undefined ? {} : { model }),
+          ...(patch.thinkingLevel === undefined ? {} : { effort: patch.thinkingLevel }),
+          ...(patch.permissionMode === undefined ? {} : { permission: patch.permissionMode }),
+          ...(patch.permissionMode === 'full' ? { confirm: 'full-access' as const } : {}),
+        })
+        return { ok: true, view: await view(botOf(updated.bot), updated) }
+      } catch (error) {
+        return { ok: false, error: errorText(error) }
+      }
+    },
+  }
+}

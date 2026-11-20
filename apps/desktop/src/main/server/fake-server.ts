@@ -17,6 +17,8 @@ import {
   type ErrorCode,
   type EventFrame,
   type Message,
+  type ModelInfo,
+  type ModelList,
   type RequestFrame,
   type Settings,
   type Turn,
@@ -55,6 +57,31 @@ export function testBot(id: string, name = `Bot ${id}`): { bot: Bot; conversatio
       lastAt: null,
       preview: null,
     },
+  }
+}
+
+export const SONNET: ModelInfo = {
+  id: 'claude-sonnet',
+  label: 'Claude Sonnet',
+  efforts: ['low', 'high'],
+  contextWindow: null,
+  images: true,
+}
+
+export function testApiAccount(
+  id: string,
+  label: string,
+  status: Extract<Account, { kind: 'api-key' }>['status'] = 'ok',
+): Account {
+  return {
+    kind: 'api-key',
+    id,
+    label,
+    status,
+    provider: 'anthropic',
+    baseUrl: null,
+    skipUntil: null,
+    error: null,
   }
 }
 
@@ -153,6 +180,12 @@ export class FakeMaruServer {
   #settings: Settings = { permission: 'guarded', effort: null, device: null, folder: null }
   #profile: { text: string; modifiedAt: string | null } = { text: '', modifiedAt: null }
   #clock = 0
+  readonly #models = new Map<string, ModelList>()
+  readonly #conversationKeys = new Map<string, Conversation>()
+  readonly #turnKeys = new Map<string, string>()
+  readonly #reactKeys = new Set<string>()
+  /** Called on `model.refresh`; by default every list turns fresh with the models it had. */
+  onModelRefresh: (() => void) | null = null
   readonly #workers = new Map<string, Worker>()
   readonly steers: { id: string; text: string }[] = []
 
@@ -279,6 +312,62 @@ export class FakeMaruServer {
     this.#store({ event: 'account', seq: 0, data: { change: 'delete', id } })
   }
 
+  modelLists(): ModelList[] {
+    return [...this.#models.values()]
+  }
+
+  setModelList(list: ModelList): void {
+    this.#models.set(list.account, list)
+    this.#store({ event: 'model', seq: 0, data: list })
+  }
+
+  conversation(id: string): Conversation {
+    const conversation = this.#conversations.get(id)
+    if (!conversation) throw new Error(`no conversation ${id}`)
+    return conversation
+  }
+
+  updateConversation(id: string, change: Partial<Conversation>): Conversation {
+    const next = { ...this.conversation(id), ...change }
+    this.#conversations.set(id, next)
+    this.#store({ event: 'conversation', seq: 0, data: next })
+    return next
+  }
+
+  react(message: string, emoji: string, bot: string | null, removed = false): void {
+    const row = [...this.#messages.values()].flat().find((candidate) => candidate.id === message)
+    if (!row) throw new Error(`no message ${message}`)
+    this.#store({
+      event: 'reaction',
+      seq: 0,
+      data: { message, conversation: row.conversation, bot, emoji, removed },
+    })
+  }
+
+  editMessage(conversation: string, message: string, text: string, turnId: string): Turn {
+    const rows = this.messages(conversation)
+    const at = rows.findIndex((row) => row.id === message)
+    const row = rows[at]
+    if (!row || row.kind !== 'user' || row.replaced) throw new Error(`cannot edit ${message}`)
+    this.updateRow(message, { text })
+    for (const later of rows.slice(at + 1)) {
+      if (!later.replaced) this.updateRow(later.id, { replaced: true })
+    }
+    const turn: Turn = {
+      id: turnId,
+      conversation,
+      trigger: 'user',
+      state: 'running',
+      status: null,
+      attempts: [],
+      partial: null,
+      startedAt: this.#at(),
+      endedAt: null,
+    }
+    this.#setTurn(turn)
+    return turn
+  }
+
   setPrimaryDevice(name: string, id = 'primary'): void {
     const device: Device = {
       id,
@@ -361,13 +450,17 @@ export class FakeMaruServer {
     this.#store({ event: 'settings', seq: 0, data: { ...next } })
   }
 
-  updateBot(id: string, change: { name?: string; appearance?: Bot['appearance'] }): Bot {
+  updateBot(
+    id: string,
+    change: Partial<Pick<Bot, 'name' | 'appearance' | 'chain' | 'effort' | 'permission'>>,
+  ): Bot {
     const bot = this.#bots.get(id)
     if (!bot) throw new Error(`no bot ${id}`)
+    const { appearance, ...rest } = change
     const next: Bot = {
       ...bot,
-      ...(change.name === undefined ? {} : { name: change.name }),
-      appearance: { ...bot.appearance, ...change.appearance },
+      ...Object.fromEntries(Object.entries(rest).filter(([, value]) => value !== undefined)),
+      appearance: { ...bot.appearance, ...appearance },
     }
     if (JSON.stringify(next) === JSON.stringify(bot)) return bot
     this.#bots.set(id, next)
@@ -771,17 +864,14 @@ export class FakeMaruServer {
         return { ok: true, result: this.settings() }
       }
       case 'bot.update': {
-        const { id, key, name, appearance, permission, confirm } = request.params
+        const { id, key, name, appearance, chain, effort, permission, confirm } = request.params
         const replay = this.#botKeys.get(key)
         if (replay) return { ok: true, result: replay }
         if (!this.#bots.has(id)) return fail('not_found', 'no such bot')
         if (permission === 'full' && confirm !== 'full-access') {
           return fail('invalid_params', 'full access needs confirm: full-access')
         }
-        const bot = this.updateBot(id, {
-          ...(name === undefined ? {} : { name }),
-          ...(appearance === undefined ? {} : { appearance }),
-        })
+        const bot = this.updateBot(id, { name, appearance, chain, effort, permission })
         this.#botKeys.set(key, bot)
         return { ok: true, result: bot }
       }
@@ -797,6 +887,64 @@ export class FakeMaruServer {
         const written = this.writeProfile(text)
         this.#profileKeys.set(key, written)
         return { ok: true, result: written }
+      }
+      case 'model.list':
+        return { ok: true, result: { accounts: this.modelLists(), eventSeq: this.#seq } }
+      case 'model.refresh':
+        if (this.onModelRefresh) this.onModelRefresh()
+        else {
+          for (const list of this.modelLists()) {
+            this.setModelList({
+              state: 'fresh',
+              account: list.account,
+              models: list.models,
+              builtIn: list.builtIn,
+              fetchedAt: this.#at(),
+            })
+          }
+        }
+        return { ok: true, result: {} }
+      case 'conversation.settings': {
+        const { conversation, key, confirm, model, effort, permission } = request.params
+        const replay = this.#conversationKeys.get(key)
+        if (replay) return { ok: true, result: replay }
+        if (!this.#conversations.has(conversation)) return fail('not_found', 'no conversation')
+        if (permission === 'full' && confirm !== 'full-access') {
+          return fail('invalid_params', 'full access needs confirm: full-access')
+        }
+        if (model && !this.#models.get(model.account)?.models.some((m) => m.id === model.model)) {
+          return fail('not_found', `no model ${model.model} on ${model.account}`)
+        }
+        const updated = this.updateConversation(conversation, {
+          ...(model === undefined ? {} : { model }),
+          ...(effort === undefined ? {} : { effort }),
+          ...(permission === undefined ? {} : { permission }),
+        })
+        this.#conversationKeys.set(key, updated)
+        return { ok: true, result: updated }
+      }
+      case 'conversation.edit': {
+        const { conversation, message, text, key } = request.params
+        const replay = this.#turnKeys.get(key)
+        if (replay) return { ok: true, result: { turn: replay } }
+        const row = this.messages(conversation).find((candidate) => candidate.id === message)
+        if (!row) return fail('not_found', `no message ${message}`)
+        if (row.kind !== 'user' || row.replaced)
+          return fail('conflict', 'that message cannot be edited')
+        const turn = this.editMessage(conversation, message, text, `turn-${key}`)
+        this.#turnKeys.set(key, turn.id)
+        this.onSend?.(turn)
+        return { ok: true, result: { turn: turn.id } }
+      }
+      case 'message.react': {
+        const { message, emoji, key, remove } = request.params
+        if (this.#reactKeys.has(key)) return { ok: true, result: {} }
+        if (![...this.#messages.values()].flat().some((row) => row.id === message)) {
+          return fail('not_found', `no message ${message}`)
+        }
+        this.#reactKeys.add(key)
+        this.react(message, emoji, null, remove === true)
+        return { ok: true, result: {} }
       }
       case 'worker.list': {
         const { bot } = request.params

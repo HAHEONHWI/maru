@@ -468,3 +468,115 @@ describe('Maru Server chat: bots', () => {
     await until(() => h.lastRun('turn-id-1')?.draft === 'streamed')
   })
 })
+
+describe('Maru Server chat: edit and resend', () => {
+  it('edits the message with conversation.edit and drops the replaced rows', async () => {
+    const h = await setup()
+    h.server.userMessage(CONVERSATION, 'q-1', 'First')
+    h.server.reply('turn-q-1', 'Answer one')
+    h.server.userMessage(CONVERSATION, 'q-2', 'Second')
+    h.server.reply('turn-q-2', 'Answer two')
+    await h.chat.openSession(KEY)
+
+    const sent = await h.chat.send({
+      sessionKey: KEY,
+      text: 'First, edited',
+      files: [],
+      replaceId: 'q-1',
+    })
+
+    expect(sent).toEqual({ ok: true, runId: 'turn-id-1' })
+    const edits = h.server.requests.flatMap((request) =>
+      request.method === 'conversation.edit' ? [request.params] : [],
+    )
+    expect(edits).toEqual([
+      { conversation: CONVERSATION, message: 'q-1', text: 'First, edited', key: 'id-1' },
+    ])
+    await until(() => h.pushes.some((push) => push.type === 'backfill' && push.replace === true))
+    const backfill = h.pushes.findLast((push) => push.type === 'backfill')
+    expect(
+      backfill?.type === 'backfill' && backfill.messages.map((row) => [row.id, row.text]),
+    ).toEqual([['q-1', 'First, edited']])
+  })
+
+  it('returns the server’s refusal', async () => {
+    const h = await setup()
+    h.server.userMessage(CONVERSATION, 'q-1', 'First')
+    h.server.reply('turn-q-1', 'Answer')
+    const refused = await h.chat.send({
+      sessionKey: KEY,
+      text: 'edit',
+      files: [],
+      replaceId: 'reply-turn-q-1',
+    })
+    expect(refused).toEqual({ ok: false, error: 'that message cannot be edited' })
+  })
+})
+
+describe('Maru Server chat: reactions', () => {
+  it('adds and removes the user’s reaction with message.react', async () => {
+    const h = await setup()
+    h.server.userMessage(CONVERSATION, 'q-1', 'Hello')
+    h.server.reply('turn-q-1', 'Hi')
+    await h.chat.openSession(KEY)
+
+    const added = await h.chat.react({
+      sessionKey: KEY,
+      messageId: 'reply-turn-q-1',
+      emoji: '👍',
+      remove: false,
+    })
+    expect(added).toEqual({ ok: true, reactions: [{ emoji: '👍', count: 1, mine: true }] })
+    expect(h.chat.reactions(KEY)).toEqual({
+      'reply-turn-q-1': [{ emoji: '👍', count: 1, mine: true }],
+    })
+
+    const removed = await h.chat.react({
+      sessionKey: KEY,
+      messageId: 'reply-turn-q-1',
+      emoji: '👍',
+      remove: true,
+    })
+    expect(removed).toEqual({ ok: true, reactions: [] })
+    expect(h.chat.reactions(KEY)).toEqual({})
+    const reacts = h.server.requests.flatMap((request) =>
+      request.method === 'message.react' ? [request.params] : [],
+    )
+    expect(reacts).toEqual([
+      { message: 'reply-turn-q-1', emoji: '👍', key: 'id-1' },
+      { message: 'reply-turn-q-1', emoji: '👍', key: 'id-2', remove: true },
+    ])
+  })
+
+  it('pushes a bot’s reaction event to the chat', async () => {
+    const h = await setup()
+    h.server.userMessage(CONVERSATION, 'q-1', 'Hello')
+    await h.chat.openSession(KEY)
+
+    h.server.react('q-1', '🎉', 'scout')
+    await until(() => h.pushes.some((push) => push.type === 'reactions'))
+    expect(h.pushes.findLast((push) => push.type === 'reactions')).toEqual({
+      type: 'reactions',
+      sessionKey: KEY,
+      messageId: 'q-1',
+      reactions: [{ emoji: '🎉', count: 1, mine: false }],
+    })
+
+    h.server.react('q-1', '🎉', 'scout', true)
+    await until(() => {
+      const last = h.pushes.findLast((push) => push.type === 'reactions')
+      return last?.type === 'reactions' && last.reactions.length === 0
+    })
+  })
+
+  it('returns the server’s refusal', async () => {
+    const h = await setup()
+    const result = await h.chat.react({
+      sessionKey: KEY,
+      messageId: 'missing',
+      emoji: '👍',
+      remove: false,
+    })
+    expect(result).toEqual({ ok: false, error: 'no message missing' })
+  })
+})
