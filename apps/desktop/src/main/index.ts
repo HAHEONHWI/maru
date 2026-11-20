@@ -54,6 +54,7 @@ import { createServerAccountsService, maruServerAccountSource } from './server/a
 import { registerSubscriptionsIpc } from './server/accounts-ipc'
 import { createServerPrefsService, maruServerPrefsSource } from './server/prefs'
 import { registerClientPrefsIpc } from './server/prefs-ipc'
+import { createServerHandover, maruServerHandoverSource } from './server/handover'
 import { withServerBotAppearance } from './server/appearance'
 import { createServerSettingsService } from './server/settings'
 import { desktopConnectorSignIn } from './server/connector-signin'
@@ -478,9 +479,16 @@ async function runApp(): Promise<void> {
     local: createAgentAppearanceStore(join(userData, 'agent-appearance.json')),
     log: (message) => log.warn('maru-server', message),
   })
+  const serverHandover = createServerHandover({
+    source: maruServerHandoverSource(maruServer),
+    records: settingsFile(join(userData, 'maru-server-handover.json')),
+    appearance: () => serverPrefs.appearance.load(),
+    log: (message) => log.warn('maru-server', message),
+  })
   const stopClientPrefsIpc = registerClientPrefsIpc({
     ipc: ipcMain,
     service: serverPrefs,
+    handover: serverHandover,
     getWindow: () => mainWindow,
   })
   const botAppearance = withServerBotAppearance({
@@ -509,6 +517,7 @@ async function runApp(): Promise<void> {
     serverSettings.stop()
     stopAppearanceIpc()
     stopClientPrefsIpc()
+    serverHandover.stop()
     serverPrefs.stop()
   })
   const serverDevices = createServerDevicesService({

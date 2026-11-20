@@ -250,6 +250,7 @@ export class FakeMaruServer {
   holdEvents = false
   readonly #heldFrames: EventFrame[] = []
   failNext: string | null = null
+  beforeCall: ((request: RequestFrame) => void) | null = null
   onSend: ((turn: Turn) => void) | null = null
   readonly #messages = new Map<string, Message[]>()
   readonly #turns = new Map<string, Turn>()
@@ -260,6 +261,7 @@ export class FakeMaruServer {
   readonly #appearance = new Map<string, BotAppearance>()
   readonly #settingsKeys = new Map<string, Settings>()
   readonly #botKeys = new Map<string, Bot>()
+  readonly #teamKeys = new Map<string, string>()
   readonly #profileKeys = new Map<string, { text: string; modifiedAt: string }>()
   readonly #files = new Map<string, Map<string, { text: string; modifiedAt: string }>>()
   readonly #fileKeys = new Map<string, BotFile>()
@@ -1360,6 +1362,7 @@ export class FakeMaruServer {
 
   #call(request: RequestFrame): object {
     const fail = (code: ErrorCode, message: string) => ({ ok: false, error: { code, message } })
+    this.beforeCall?.(request)
     if (this.failNext === request.method) {
       this.failNext = null
       return fail('unavailable', `${request.method} failed`)
@@ -1435,17 +1438,21 @@ export class FakeMaruServer {
         return { ok: true, result: this.createTeam(id, title, coordinator, members) }
       }
       case 'team.update': {
-        const { id, title, coordinator, members } = request.params
+        const { id, key, title, coordinator, members } = request.params
+        const replay = this.#teamKeys.get(key)
+        const remembered = replay === undefined ? undefined : this.#conversations.get(replay)
+        if (remembered) return { ok: true, result: remembered }
         const current = this.#conversations.get(id)
         if (current?.kind !== 'team') return fail('not_found', `no team ${id}`)
         const lead = coordinator ?? current.bot
         const ids = members ?? (current.members ?? []).map((member) => member.bot)
         if (new Set([lead, ...ids]).size > 6)
           return fail('invalid_params', 'a team has 2 to 6 bots')
-        return {
-          ok: true,
-          result: this.createTeam(id, title ?? current.title ?? 'Team', lead, ids),
-        }
+        if ([lead, ...ids].some((bot) => !this.#bots.has(bot)))
+          return fail('not_found', 'no such bot')
+        const team = this.createTeam(id, title ?? current.title ?? 'Team', lead, ids)
+        this.#teamKeys.set(key, id)
+        return { ok: true, result: team }
       }
       case 'team.delete': {
         const current = this.#conversations.get(request.params.id)
@@ -1837,6 +1844,13 @@ export class FakeMaruServer {
       title,
       members: ids.map((bot) => ({ bot, role: bot === coordinator ? 'leader' : 'member' })),
     }
+    this.#conversations.set(id, team)
+    this.#store({ event: 'conversation', seq: 0, data: team })
+    return team
+  }
+
+  importTeam(id: string, title: string, leader: string): Conversation {
+    const team: Conversation = { ...testBot(leader).conversation, id, kind: 'team', title }
     this.#conversations.set(id, team)
     this.#store({ event: 'conversation', seq: 0, data: team })
     return team
