@@ -273,6 +273,11 @@ export function startAssistant(
     if (!input) return { ok: false, error: 'Invalid message' }
     return isServerChat(input.sessionKey) ? serverChat.send(input) : service.send(input)
   })
+  ipcMain.handle(ASSISTANT_CHANNELS.retryTurn, (_event, sessionKey: unknown, turnId: unknown) =>
+    isServerChat(sessionKey) && typeof turnId === 'string' && turnId !== ''
+      ? serverChat.retry(sessionKey, turnId)
+      : { ok: false, error: 'Retry is for a Maru Server chat.' },
+  )
   ipcMain.handle(ASSISTANT_CHANNELS.abort, async (_event, sessionKey: unknown) => {
     if (isServerChat(sessionKey)) await serverChat.abort(sessionKey)
     else if (typeof sessionKey === 'string') await service.abort(sessionKey)

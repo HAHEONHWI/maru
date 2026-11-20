@@ -641,6 +641,7 @@ async function runApp(): Promise<void> {
     connection,
     devices,
     dockBadge,
+    maruServerAccountSource(maruServer),
   )
   app.on('will-quit', () => void stopApprovals())
   app.on('activate', () => {

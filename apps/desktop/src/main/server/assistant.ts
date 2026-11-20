@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import type {
   Attachment,
+  Attempt,
   Bot,
   EventFrame,
   Message as ServerMessage,
@@ -19,6 +20,7 @@ import {
   type ReactionSummary,
   type ReactResult,
   type ReplyRef,
+  type RunAttempt,
   type Run,
   type RunState,
   type RunStep,
@@ -56,6 +58,7 @@ export type ServerAssistant = {
   loadOlder(sessionKey: string): Promise<SessionHistory>
   send(input: SendInput): Promise<SendResult>
   abort(sessionKey: string): Promise<void>
+  retry(sessionKey: string, turnId: string): Promise<SendResult>
   react(input: ReactInput): Promise<ReactResult>
   reactions(sessionKey: string): Record<string, ReactionSummary[]>
   createBot(input: CreateServerBotInput): Promise<CreateAgentResult>
@@ -156,6 +159,16 @@ export function fromBot(message: Message, row: ServerMessage, bots: readonly Bot
   }
 }
 
+function toRunAttempt(attempt: Attempt): RunAttempt {
+  return {
+    account: attempt.account,
+    accountLabel: attempt.accountLabel,
+    model: attempt.model,
+    outcome: attempt.outcome,
+    error: attempt.error,
+  }
+}
+
 function toAttachment(file: Attachment) {
   return { name: file.name, mimeType: file.type, size: file.size, ref: `media://${file.media}` }
 }
@@ -191,6 +204,8 @@ export function createServerAssistant(deps: ServerAssistantDeps): ServerAssistan
   const loaded = new Map<string, { oldest: number | null; more: boolean }>()
   const reads = new Map<string, Set<Read>>()
   const through = new Map<string, number>()
+  const attempts = new Map<string, readonly Attempt[]>()
+  const failedRows = new Map<string, ServerMessage>()
   const reacted = new Map<string, { conversation: string; by: Map<string, Set<string>> }>()
   const stale = new Set<string>()
 
@@ -221,6 +236,14 @@ export function createServerAssistant(deps: ServerAssistantDeps): ServerAssistan
     return conversation
   }
 
+  function noteAttempts(turn: Turn) {
+    if (turn.attempts.length === 0) return
+    const known = attempts.get(turn.id)
+    attempts.set(turn.id, turn.attempts)
+    const row = failedRows.get(turn.id)
+    if (row && JSON.stringify(known) !== JSON.stringify(turn.attempts)) pushRow(row)
+  }
+
   const emitRun = (entry: Live) => {
     if (entry.run.state === 'running' && entry.turn.state === 'queued') return
     deps.emit({ type: 'run', run: entry.run })
@@ -228,6 +251,7 @@ export function createServerAssistant(deps: ServerAssistantDeps): ServerAssistan
   }
 
   const applyTurn = (turn: Turn, steps: readonly RunStep[] = []) => {
+    noteAttempts(turn)
     const bot = botOf(turn.conversation)
     const sessionKey = sessionKeyOf(turn.conversation)
     const state = RUN_STATES[turn.state]
@@ -293,11 +317,28 @@ export function createServerAssistant(deps: ServerAssistantDeps): ServerAssistan
       quoted.set(row.id, { text: row.text.slice(0, 500), sender: bot?.name ?? null })
     }
   }
+  const failureOf = (row: ServerMessage, message: Message): Message => {
+    if (row.kind !== 'event' || row.type !== 'turn-failed' || row.turn === null) return message
+    failedRows.set(row.turn, row)
+    const tried = (attempts.get(row.turn) ?? []).map(toRunAttempt)
+    const failed = tried.findLast((attempt) => attempt.outcome === 'failed')
+    return {
+      ...message,
+      role: 'assistant',
+      text: '',
+      failure: {
+        error: row.text,
+        model: failed?.model ?? null,
+        attempts: tried,
+        turnId: row.turn,
+      },
+    }
+  }
   const draw = (rows: readonly ServerMessage[]): Message[] => {
     for (const row of rows) remember(row)
     return rows.flatMap((row) => {
       const message = toMessage(row, quote)
-      return message ? [fromBot(message, row, deps.roster().bots)] : []
+      return message ? [failureOf(row, fromBot(message, row, deps.roster().bots))] : []
     })
   }
 
@@ -308,6 +349,7 @@ export function createServerAssistant(deps: ServerAssistantDeps): ServerAssistan
   }
 
   const applyPageTurns = (page: Result<'conversation.read'>) => {
+    for (const turn of page.turns) attempts.set(turn.id, turn.attempts)
     for (const turn of page.turns) {
       if (turn.state !== 'running' && turn.state !== 'queued' && !live.has(turn.id)) continue
       const steps = page.messages.flatMap((row) =>
@@ -454,6 +496,7 @@ export function createServerAssistant(deps: ServerAssistantDeps): ServerAssistan
       const paging = loaded.get(id)
       if (!paging || !paging.more || paging.oldest === null) return { messages: [], hasMore: false }
       const page = await deps.call('conversation.read', { conversation: id, before: paging.oldest })
+      for (const turn of page.turns) attempts.set(turn.id, turn.attempts)
       loaded.set(id, { oldest: page.messages[0]?.seq ?? paging.oldest, more: page.more })
       return { messages: draw(page.messages), hasMore: page.more }
     },
@@ -486,6 +529,18 @@ export function createServerAssistant(deps: ServerAssistantDeps): ServerAssistan
     },
     async abort(sessionKey) {
       await deps.call('conversation.stop', { conversation: require(sessionKey).id, key: newId() })
+    },
+    async retry(sessionKey, turnId) {
+      try {
+        const result = await deps.call('conversation.retry', {
+          conversation: require(sessionKey).id,
+          turn: turnId,
+          key: newId(),
+        })
+        return { ok: true, runId: result.turn }
+      } catch (error) {
+        return { ok: false, error: errorText(error) }
+      }
     },
     async react(input) {
       try {

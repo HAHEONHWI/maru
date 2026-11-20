@@ -1560,8 +1560,30 @@ html:lang(ko)
   overflow-wrap: anywhere;
 }
 
-.run-error > .text-button {
+.run-error-actions {
+  display: flex;
   flex-shrink: 0;
+  gap: var(--space-1);
+}
+
+.run-error-attempts {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  margin: var(--space-1) 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.run-error-attempts li {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.run-error-model {
+  font-size: var(--text-sm);
+  overflow-wrap: anywhere;
 }
 
 .message {

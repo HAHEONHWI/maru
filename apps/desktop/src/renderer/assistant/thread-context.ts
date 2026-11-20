@@ -1,5 +1,5 @@
 import { createContext } from 'react'
-import type { Message } from '../../shared/assistant'
+import type { Message, RunFailure } from '../../shared/assistant'
 import type { GroupMemberName } from '../../shared/groupRouting'
 import type { MessageTargets } from './messages'
 import type { SessionReactions } from './reactions'
@@ -14,8 +14,10 @@ export type MessageActions = {
   reply(message: Message): void
   edit(message: Message): void
   regenerate(message: Message): void
-  /** Sends the newest turn's prompt again after the model failed to answer it. */
-  retryFailed?(): void
+  /** Runs the newest turn again after the model failed to answer it. */
+  retryFailed?(failure: RunFailure): void
+  /** Opens the composer's model menu, offered beside Retry on a failed turn. */
+  changeModel?(): void
   react(message: Message, emoji: string): void
   targets: MessageTargets
   reactions: SessionReactions

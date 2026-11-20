@@ -25,6 +25,7 @@ import {
   type RoutineActionResult,
   type RoutineScheduleInput,
   type Run,
+  type SendResult,
   type Session,
   type SessionHistory,
   type Subagent,
@@ -40,6 +41,7 @@ import {
 import { parseGroupSessionKey } from '../../shared/groups'
 import { agentAppearanceStore } from './agentAppearance'
 import { withGroupPreamble } from './groupPreamble'
+import { showToast } from './toasts'
 import {
   followServerTeams,
   getBotGroup,
@@ -1260,6 +1262,8 @@ export type AssistantStore = {
   regenerate(messageId: string): Promise<void>
   /** Resends the open chat's newest prompt after its turn failed, replacing the failed turn. */
   retryLastTurn(): Promise<void>
+  /** Runs a failed Maru Server turn of the open chat again with `conversation.retry`. */
+  retryTurn(turnId: string): Promise<void>
   /** Adds the user's `emoji` reaction to a message in the open conversation, or removes it. */
   react(messageId: string, emoji: string): Promise<void>
   controls(target: ControlsTarget): Promise<ControlsView>
@@ -1762,6 +1766,14 @@ export function createAssistantStore(
         attachments: prompt.attachments,
         ...(prompt.replyTo ? { replyTo: prompt.replyTo } : {}),
       })
+    },
+    async retryTurn(turnId) {
+      const sessionKey = openSessionKey(state)
+      if (!sessionKey || !api.retryTurn) return
+      const result = await api
+        .retryTurn(sessionKey, turnId)
+        .catch((error: unknown): SendResult => ({ ok: false, error: errorText(error) }))
+      if (!result.ok) showToast(`Couldn’t retry: ${result.error}`)
     },
     async react(messageId, emoji) {
       const sessionKey = openSessionKey(state)

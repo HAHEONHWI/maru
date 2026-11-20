@@ -194,11 +194,21 @@ type ChatComposerProps = Omit<
   agent: Agent | null
   sessionKey: string | null
   link: BotConnection
+  modelMenuOpen: boolean
+  onModelMenuOpenChange(open: boolean): void
   onSend(text: string, files: File[], newSession: SessionSettings): void
 }
 
 /** The conversation's composer with this chat's model, effort, and permission controls. */
-function ChatComposer({ agent, sessionKey, link, onSend, ...props }: ChatComposerProps) {
+function ChatComposer({
+  agent,
+  sessionKey,
+  link,
+  modelMenuOpen,
+  onModelMenuOpenChange,
+  onSend,
+  ...props
+}: ChatComposerProps) {
   const controls = useChatControls(agent?.id ?? null, sessionKey, link)
   const name = agent?.name ?? 'agent'
   return (
@@ -206,7 +216,15 @@ function ChatComposer({ agent, sessionKey, link, onSend, ...props }: ChatCompose
       {...props}
       placeholder={`Message ${name}`}
       leading={agent && <PermissionControl model={controls} agentName={name} />}
-      trailing={agent && <ModelControls model={controls} />}
+      trailing={
+        agent && (
+          <ModelControls
+            model={controls}
+            menuOpen={modelMenuOpen}
+            onMenuOpenChange={onModelMenuOpenChange}
+          />
+        )
+      }
       notice={controls.error}
       onSend={(text, files) => onSend(text, files, controls.settings)}
     />
@@ -282,6 +300,7 @@ export function Conversation({
   const now = useNow(true, 60_000)
   const composer = useRef<ComposerHandle>(null)
   const [dragging, setDragging] = useState(false)
+  const [modelMenuOpen, setModelMenuOpen] = useState(false)
   const view = state.view
   const agent = selectCurrentAgent(state)
   const agentName = useResolvedAppearance(agent?.id ?? '', agent?.name ?? '').displayName
@@ -408,7 +427,9 @@ export function Conversation({
       },
       edit: startEdit,
       regenerate: (message) => void store.regenerate(message.id),
-      retryFailed: () => void store.retryLastTurn(),
+      retryFailed: (failure) =>
+        void (failure.turnId ? store.retryTurn(failure.turnId) : store.retryLastTurn()),
+      changeModel: () => setModelMenuOpen(true),
       react: (message, emoji) => void store.react(message.id, emoji),
     }
   }, [openKey, agentName, targets, sessionReactions, store])
@@ -551,6 +572,8 @@ export function Conversation({
               agent={agent}
               sessionKey={view.session?.kind === 'existing' ? view.session.key : null}
               link={link}
+              modelMenuOpen={modelMenuOpen}
+              onModelMenuOpenChange={setModelMenuOpen}
               mentionMembers={isGroup ? groupMembers : undefined}
               running={running}
               disabled={!connected}
