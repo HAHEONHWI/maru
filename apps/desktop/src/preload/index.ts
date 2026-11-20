@@ -67,6 +67,11 @@ import {
   type ServerSettingsApi,
   type ServerSettingsSnapshot,
 } from '../shared/server-settings'
+import {
+  SERVER_DEVICES_CHANNELS,
+  type ServerDevicesApi,
+  type ServerDevicesSnapshot,
+} from '../shared/server-devices'
 import { SETUP_CHANNELS, type SetupApi, type SetupInstallInput } from '../shared/setup'
 import {
   SUBSCRIPTIONS_CHANNELS,
@@ -269,6 +274,14 @@ const serverSettings: ServerSettingsApi = {
     listen<ServerSettingsSnapshot>(SERVER_SETTINGS_CHANNELS.changed, listener),
 }
 
+const serverDevices: ServerDevicesApi = {
+  snapshot: () => ipcRenderer.invoke(SERVER_DEVICES_CHANNELS.snapshot),
+  add: (input) => ipcRenderer.invoke(SERVER_DEVICES_CHANNELS.add, input),
+  rename: (input) => ipcRenderer.invoke(SERVER_DEVICES_CHANNELS.rename, input),
+  revoke: (id) => ipcRenderer.invoke(SERVER_DEVICES_CHANNELS.revoke, id),
+  onChange: (listener) => listen<ServerDevicesSnapshot>(SERVER_DEVICES_CHANNELS.changed, listener),
+}
+
 const cleanup: CleanupApi = {
   settings: () => ipcRenderer.invoke(CLEANUP_CHANNEL.settings),
   saveSettings: (settings) => ipcRenderer.invoke(CLEANUP_CHANNEL.saveSettings, settings),
@@ -408,6 +421,7 @@ const bridge: MaruBridge = {
   agentAppearance,
   clientPrefs,
   serverSettings,
+  serverDevices,
   cleanup,
   setup,
   workspaceLayout,

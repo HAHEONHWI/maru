@@ -295,7 +295,7 @@ export function Conversation({
   onOpenConnection(): void
   visible?: boolean
 }) {
-  const { store, platform } = useAssistant()
+  const { store, platform, workers: workersApi } = useAssistant()
   const state = useAssistantState()
   const now = useNow(true, 60_000)
   const composer = useRef<ComposerHandle>(null)
@@ -358,8 +358,11 @@ export function Conversation({
     (agentId && computerStore.seenWorkerEnds[agentId]) || new Set(),
   )
   const markDockSeen = () => {
-    if (agentId && dock.kind !== 'hidden') {
-      botComputerStore.markWorkersSeen(agentId, dock.finished.map(workerEndKey))
+    if (!agentId || dock.kind === 'hidden') return
+    const local = dock.finished.filter((worker) => worker.seen === undefined)
+    botComputerStore.markWorkersSeen(agentId, local.map(workerEndKey))
+    for (const worker of dock.finished) {
+      if (worker.seen === false) void workersApi?.dismiss({ agentId, workerId: worker.id })
     }
   }
   const dockListsSubagents =

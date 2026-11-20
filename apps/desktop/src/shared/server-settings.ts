@@ -14,6 +14,7 @@ export const SERVER_EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'] as const
 export type ServerDefaults = {
   permission: PermissionMode
   effort: string | null
+  device: string | null
 }
 
 export type ServerSettingsSnapshot =
@@ -86,7 +87,7 @@ export function serverBotAppearanceParams(edit: Pick<ServerBotEdit, 'avatarId' |
 
 export function parseDefaultsPatch(raw: unknown): ServerDefaultsPatch | null {
   if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) return null
-  const { permission, effort } = raw as Record<string, unknown>
+  const { permission, effort, device } = raw as Record<string, unknown>
   const patch: ServerDefaultsPatch = {}
   if (permission !== undefined) {
     if (!isPermissionMode(permission)) return null
@@ -96,6 +97,11 @@ export function parseDefaultsPatch(raw: unknown): ServerDefaultsPatch | null {
     if (effort !== null && (typeof effort !== 'string' || effort.length < 1 || effort.length > 32))
       return null
     patch.effort = effort
+  }
+  if (device !== undefined) {
+    if (device !== null && (typeof device !== 'string' || device === '' || device.length > 128))
+      return null
+    patch.device = device
   }
   return Object.keys(patch).length > 0 ? patch : null
 }
