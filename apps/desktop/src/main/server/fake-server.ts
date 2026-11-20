@@ -200,6 +200,8 @@ type Pending = { socket: WebSocket; nonce: string }
 
 type StepStatus = Extract<Message, { kind: 'step' }>['status']
 
+type ConnectRow = Extract<Message, { kind: 'connect' }>
+
 type NewRow = Message extends infer M
   ? M extends Message
     ? Omit<M, 'seq' | 'createdAt' | 'replaced'>
@@ -994,6 +996,41 @@ export class FakeMaruServer {
     }
   }
 
+  connectCard(
+    conversation: string,
+    card: Pick<ConnectRow, 'plugin' | 'connector' | 'label' | 'reason' | 'text'> & {
+      id?: string
+      turn?: string | null
+    },
+  ): Message {
+    return this.addRow({
+      kind: 'connect',
+      id: card.id ?? `connect-${randomUUID()}`,
+      conversation,
+      turn: card.turn ?? null,
+      text: card.text,
+      plugin: card.plugin,
+      connector: card.connector,
+      label: card.label,
+      reason: card.reason,
+      state: card.reason === 'permission' ? 'needs_permission' : 'needs_auth',
+    })
+  }
+
+  #resolveConnectCards(added: Connection): void {
+    const plugin = this.#connectors.get(added.connector)?.plugin ?? null
+    for (const rows of this.#messages.values()) {
+      for (const row of rows) {
+        if (row.kind !== 'connect' || row.state === 'connected') continue
+        if (row.label !== null && row.label !== added.label) continue
+        const same =
+          row.connector === added.connector ||
+          (row.connector === null && row.plugin !== null && row.plugin === plugin)
+        if (same) this.updateRow(row.id, { text: 'Connected', state: 'connected' })
+      }
+    }
+  }
+
   setCatalog(entries: readonly FakeCatalogEntry[]): void {
     this.#catalog.clear()
     for (const entry of entries) this.#catalog.set(entry.plugin.id, entry)
@@ -1097,7 +1134,9 @@ export class FakeMaruServer {
               toolsFetchedAt: this.#at(),
             }
           : { ...base, state: owner.auth === 'none' ? 'loading' : 'needs_auth' }
-        return ok(this.setConnection(connection))
+        const added = this.setConnection(connection)
+        this.#resolveConnectCards(added)
+        return ok(added)
       }
       case 'connection.update': {
         const params = request.params
