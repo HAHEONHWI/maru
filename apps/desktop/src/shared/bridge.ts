@@ -16,6 +16,7 @@ import type { NotificationsApi } from './notifications'
 import type { PaneWindowsApi } from './pane-windows'
 import type { ServerSettingsApi } from './server-settings'
 import type { ServerDevicesApi } from './server-devices'
+import type { ServerConnectorsApi } from './server-connectors'
 import type { SetupApi } from './setup'
 import type { SubscriptionsApi } from './subscriptions'
 import type { UpdaterApi } from './updater'
@@ -41,6 +42,7 @@ export interface MaruBridge {
   readonly clientPrefs: ClientPrefsApi
   readonly serverSettings: ServerSettingsApi
   readonly serverDevices: ServerDevicesApi
+  readonly serverConnectors: ServerConnectorsApi
   readonly cleanup: CleanupApi
   readonly setup: SetupApi
   readonly workspaceLayout: WorkspaceLayoutApi

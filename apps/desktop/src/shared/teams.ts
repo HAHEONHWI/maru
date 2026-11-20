@@ -1,6 +1,6 @@
 import { isSilentAssistantText, mainSessionKey, type Message } from './assistant'
 import type { GroupThreadEntry } from './groupRouting'
-import { groupSessionKey, type BotGroup } from './groups'
+import { groupSessionKey, parseGroupSessionKey, type BotGroup } from './groups'
 
 export const SERVER_TEAM = 'maru-server'
 
@@ -22,6 +22,7 @@ export function isServerTeam(group: BotGroup | null | undefined): group is Serve
 }
 
 export function teamSessionKey(leader: string, conversation: string): string {
+  if (parseGroupSessionKey(conversation)?.coordinatorId === leader) return conversation
   return groupSessionKey(leader, conversation)
 }
 

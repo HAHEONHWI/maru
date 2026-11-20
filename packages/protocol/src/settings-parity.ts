@@ -45,6 +45,11 @@ export const SETTINGS_METHODS = [
   "conversation.stop",
   "conversation.retry",
   "conversation.edit",
+  "conversation.queue.list",
+  "conversation.queue.edit",
+  "conversation.queue.remove",
+  "conversation.queue.move",
+  "conversation.queue.sendNow",
   "conversation.settings",
   "conversation.markRead",
   "team.create",
@@ -76,6 +81,7 @@ export const SETTINGS_METHODS = [
   "run.list",
   "run.start",
   "run.stop",
+  "terminal.open",
 ] as const satisfies readonly MethodName[];
 
 export const HANDSHAKE_METHODS = ["hello"] as const satisfies readonly MethodName[];
@@ -132,6 +138,11 @@ export const MARU_COMMANDS = [
   { command: "maru conversation stop", method: "conversation.stop" },
   { command: "maru conversation retry", method: "conversation.retry" },
   { command: "maru conversation edit", method: "conversation.edit" },
+  { command: "maru conversation queue list", method: "conversation.queue.list" },
+  { command: "maru conversation queue edit", method: "conversation.queue.edit" },
+  { command: "maru conversation queue rm", method: "conversation.queue.remove" },
+  { command: "maru conversation queue move", method: "conversation.queue.move" },
+  { command: "maru conversation queue send-now", method: "conversation.queue.sendNow" },
   { command: "maru conversation settings", method: "conversation.settings" },
   { command: "maru conversation mark-read", method: "conversation.markRead" },
   { command: "maru team add", method: "team.create" },
@@ -166,6 +177,7 @@ export const MARU_COMMANDS = [
   { command: "maru run ls", method: "run.list" },
   { command: "maru run start", method: "run.start" },
   { command: "maru run stop", method: "run.stop" },
+  { command: "maru terminal open", method: "terminal.open" },
 ] as const satisfies readonly MaruCommand[];
 
 export function missingSettingsCommands(

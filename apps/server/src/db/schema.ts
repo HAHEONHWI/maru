@@ -678,6 +678,10 @@ const WORKER_ADAPTER_SQL = `
 ALTER TABLE workers ADD COLUMN adapter TEXT CHECK (adapter IS NULL OR json_valid(adapter));
 `;
 
+const QUEUE_ORDER_SQL = `
+ALTER TABLE turns ADD COLUMN queue_order INTEGER;
+`;
+
 const PINS_SQL = `
 CREATE TABLE pins (
   scope TEXT NOT NULL CHECK (scope IN ('workspace', 'bot')),
@@ -789,6 +793,11 @@ export const MIGRATIONS: readonly Migration[] = [
   },
   {
     version: 20,
+    name: "queue_order",
+    sql: QUEUE_ORDER_SQL,
+  },
+  {
+    version: 21,
     name: "pins",
     sql: PINS_SQL,
   },

@@ -36,15 +36,19 @@ import { postConversation } from "../approvals/post.js";
 import { readConversationPage } from "../conversations/messages.js";
 import { createTeam, deleteTeam, updateTeam } from "../conversations/teams.js";
 import { reactToMessage } from "../conversations/reactions.js";
+import { editQueued, moveQueued, readQueue, removeQueued } from "../conversations/queue.js";
 import { markRead } from "../conversations/read.js";
 import { displayCode, type PairingCodes } from "../devices/pairing.js";
 import { addSshDevice, listDevices, renameDevice, revokeDevice } from "../devices/devices.js";
 import { clearPin, listPins, setPin } from "../devices/pins.js";
 import { listRuns, startRun, stopRun } from "../runs/runs.js";
+import type { TicketStore } from "../terminal/tickets.js";
+import { openTerminal } from "../terminal/open.js";
 import {
   editConversation,
   retryConversation,
   sendConversation,
+  sendQueuedNow,
   startTurn,
   stopConversation,
   type ProviderSource,
@@ -71,6 +75,7 @@ export interface Services {
   readonly now: () => Date;
   readonly dataDir: string;
   readonly runEnv: NodeJS.ProcessEnv;
+  readonly tickets: TicketStore;
   readonly mediaLimitBytes?: number;
   /** Defaults to the account's provider. Tests pass a fake. */
   readonly loadProvider?: ProviderSource;
@@ -165,6 +170,7 @@ const HANDLERS: { readonly [M in MethodName]?: Handler<M> } = {
   "run.list": (services, _caller, params) => listRuns(services, params),
   "run.start": (services, caller, params) => startRun(services, actorOf(caller), params),
   "run.stop": (services, caller, params) => stopRun(services, actorOf(caller), params),
+  "terminal.open": (services, caller, params) => openTerminal(services, caller, params),
   "account.list": ({ db }) => atSeq(db, () => listAccounts(db)),
   "account.add": async (services, _caller, params) => {
     const account = await addAccount(services.db, services.secrets, params, services.now().toISOString(), services.fetch);
@@ -196,6 +202,11 @@ const HANDLERS: { readonly [M in MethodName]?: Handler<M> } = {
   "conversation.stop": (services, _caller, params) => stopConversation(services, params),
   "conversation.retry": (services, _caller, params) => retryConversation(services, params),
   "conversation.edit": (services, _caller, params) => editConversation(services, params),
+  "conversation.queue.list": ({ db }, _caller, params) => readQueue(db, params),
+  "conversation.queue.edit": ({ db, now }, _caller, params) => editQueued(db, params, now().toISOString()),
+  "conversation.queue.remove": ({ db, now }, _caller, params) => removeQueued(db, params, now().toISOString()),
+  "conversation.queue.move": ({ db, now }, _caller, params) => moveQueued(db, params, now().toISOString()),
+  "conversation.queue.sendNow": (services, _caller, params) => sendQueuedNow(services, params),
   "conversation.settings": ({ db, now }, _caller, params) => updateConversationSettings(db, params, now().toISOString()),
   "conversation.markRead": ({ db }, _caller, params) => markRead(db, params),
   "team.create": ({ db, now }, _caller, params) => createTeam(db, params, now().toISOString()),

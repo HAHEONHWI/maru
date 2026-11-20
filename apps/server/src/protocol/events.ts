@@ -5,6 +5,7 @@ import { readBot, readConversation } from "../bots/bots.js";
 import { readConnection, readConnector } from "../connectors/connectors.js";
 import { readPluginRecord } from "../plugins/install.js";
 import { readProtocolMessage, readProtocolTurn } from "../conversations/messages.js";
+import { listQueue } from "../conversations/queue.js";
 import { readReaction } from "../conversations/reactions.js";
 import { newestSeq, type StoredEvent } from "../db/database.js";
 import { readApproval } from "../approvals/store.js";
@@ -149,6 +150,10 @@ export function renderEvent(db: DatabaseSync, event: StoredEvent, runs: RunsCont
         return { event: "prefs", seq: event.seq, data: { change: "groups", groups: readGroups(db) } };
       }
       return { event: "prefs", seq: event.seq, data: { change: "appearance", ...readAppearance(db, prefs.bot) } };
+    }
+    case "queue": {
+      if (readConversation(db, ref) === null) return null;
+      return { event: "conversation.queue", seq: event.seq, data: { conversation: ref, items: listQueue(db, ref) } };
     }
     case "routine": {
       const routine = readRoutine(db, ref);

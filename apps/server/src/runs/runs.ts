@@ -200,7 +200,7 @@ export function openSource(device: Runnable, dataDir: string, env: NodeJS.Proces
   };
 }
 
-async function findRecord(source: RunsSource, id: RunId): Promise<RunRecord | null> {
+export async function findRecord(source: RunsSource, id: RunId): Promise<RunRecord | null> {
   try {
     return await source.find(id);
   } catch (error) {
