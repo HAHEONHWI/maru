@@ -343,3 +343,6 @@ export {
 } from "./mcp.js";
 
 export type { ConnectorCredential, RefreshResult, SignInResult } from "./mcp.js";
+
+export * from "./chatgpt.js";
+export * from "./host-id.js";

@@ -1,17 +1,17 @@
-import { mkdir, readFile, readdir } from "node:fs/promises";
+import { readFile, readdir } from "node:fs/promises";
 import { join } from "node:path";
+import { signInWithChatGpt } from "@chaeyn/maru-sign-in";
 import { afterEach, describe, expect, it } from "vitest";
 import { callMethod } from "../cli/client.js";
 import { run } from "../cli/run.js";
+import { HOST_ID_FILENAME, SIGNIN_HOST_ID_FILENAME } from "../daemon/host-id.js";
 import { dataPaths } from "../daemon/paths.js";
-import { HOST_ID_FILENAME, readOrCreateHostId, SIGNIN_HOST_ID_FILENAME } from "../daemon/host-id.js";
 import { startDaemon, type RunningDaemon } from "../daemon/serve.js";
 import { removeTempHomes, tempHome } from "../daemon/temp-home.test-util.js";
 import { openDatabase } from "../db/database.js";
 import { newKey, pairOver, TestClient } from "../protocol/test-client.test-util.js";
 import { isHttpAccount, type FetchLike } from "../providers/index.js";
 import { providerAccountFor } from "./accounts.js";
-import { ChatGptSignInError, signInWithChatGpt } from "./chatgpt.js";
 import { signIdToken, testKey, type TestKey } from "./jwt.test-util.js";
 
 const ISSUER = "https://auth.openai.com";
@@ -148,77 +148,6 @@ function callbackFor(authorize: string, query: Record<string, string>): string {
   for (const [key, value] of Object.entries(query)) url.searchParams.set(key, value);
   return url.toString();
 }
-
-async function signIn(
-  issuer: ReturnType<typeof createIssuer>,
-  extra: { readonly clientId?: string; readonly hostId?: string; readonly query?: Record<string, string> } = {},
-) {
-  let authorize = "";
-  const credential = await signInWithChatGpt({
-    fetch: issuer.fetch,
-    issuer: ISSUER,
-    hostId: extra.hostId ?? HOST,
-    ...(extra.clientId === undefined ? {} : { clientId: extra.clientId }),
-    now: new Date(),
-    open: (url) => {
-      authorize = url;
-      issuer.setAuthorize(url);
-      return false;
-    },
-    readPaste: () => {
-      const state = new URL(authorize).searchParams.get("state") ?? "";
-      return callbackFor(authorize, { code: "test-code", state, client_id: ISSUED, ...extra.query });
-    },
-  });
-  return { credential, authorize };
-}
-
-describe("ChatGPT sign-in", () => {
-  const key = testKey("RS256", "kid-test");
-
-  it("saves the issued client id and writes no token", async () => {
-    const { dataDir } = tempHome();
-    await mkdir(dataDir, { recursive: true });
-    const hostId = await readOrCreateHostId(join(dataDir, SIGNIN_HOST_ID_FILENAME));
-    const issuer = createIssuer(key);
-    const { credential, authorize } = await signIn(issuer, { hostId });
-    const url = new URL(authorize);
-    expect(url.searchParams.get("client_id")).toBe("dynamic_agent_client");
-    expect(url.searchParams.get("agent_name_hint")).toBe("Maru");
-    expect(url.searchParams.get("ext_agent_host_id")).toBe(hostId);
-    expect(url.searchParams.get("id_token_hint")).toBeNull();
-    expect(credential.clientId).toBe(ISSUED);
-    expect(credential.clientId).not.toBe("dynamic_agent_client");
-    expect(issuer.forms.some((form) => form.includes("client_secret"))).toBe(false);
-    expect(issuer.forms.some((form) => form.includes(encodeURIComponent(ISSUED)))).toBe(true);
-    expect(issuer.forms.some((form) => form.includes("dynamic_agent_client"))).toBe(false);
-    const tree = (await treeBytes(dataDir)).toString("latin1");
-    expect(tree).not.toContain(ACCESS);
-    expect(tree).not.toContain(REFRESH);
-    expect(tree).not.toContain(issuer.lastIdToken);
-    expect(await readdir(dataDir)).toEqual([SIGNIN_HOST_ID_FILENAME]);
-  });
-
-  it("refuses a missing sharing scope, a bad state, a bad nonce, and a mismatched client id", async () => {
-    const issuer = createIssuer(key);
-    issuer.setMode("no-scope");
-    await expect(signIn(issuer)).rejects.toMatchObject({ name: "ChatGptSignInError", code: "scope" });
-    issuer.setMode("ok");
-    await expect(signIn(issuer, { query: { state: "wrong-state" } })).rejects.toMatchObject({ code: "state" });
-    issuer.setMode("bad-nonce");
-    await expect(signIn(issuer)).rejects.toBeInstanceOf(ChatGptSignInError);
-    issuer.setMode("ok");
-    await expect(signIn(issuer, { clientId: ISSUED, query: { client_id: OTHER } })).rejects.toMatchObject({ code: "client" });
-  });
-
-  it("reuses an issued client id without the registration hint", async () => {
-    const issuer = createIssuer(key);
-    const { authorize } = await signIn(issuer, { clientId: ISSUED, query: { client_id: ISSUED } });
-    const url = new URL(authorize);
-    expect(url.searchParams.get("client_id")).toBe(ISSUED);
-    expect(url.searchParams.has("agent_name_hint")).toBe(false);
-  });
-});
 
 describe("ChatGPT account on the server", () => {
   const key = testKey("RS256", "kid-server");

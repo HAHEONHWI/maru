@@ -4,7 +4,7 @@ import { createInterface } from "node:readline";
 import { join } from "node:path";
 import type { Account } from "@chaeyn/maru-protocol";
 import { HTTP_PROVIDERS } from "@chaeyn/maru-protocol";
-import { ChatGptSignInError, CHATGPT_ISSUER, signInWithChatGpt } from "../accounts/chatgpt.js";
+import { ChatGptSignInError, CHATGPT_ISSUER, signInWithChatGpt } from "@chaeyn/maru-sign-in";
 import { UsageError } from "../daemon/errors.js";
 import { readOrCreateHostId, SIGNIN_HOST_ID_FILENAME } from "../daemon/host-id.js";
 import { resolveDataDir } from "../daemon/paths.js";
