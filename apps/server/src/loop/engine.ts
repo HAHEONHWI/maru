@@ -15,7 +15,7 @@ import {
   updateStep,
   type StepData,
 } from "../conversations/messages.js";
-import { applyOnce, listQueue, QUEUE_ORDER, requireQueued } from "../conversations/queue.js";
+import { applyOnce, clearTurnRead, listQueue, noteTurnRead, QUEUE_ORDER, requireQueued } from "../conversations/queue.js";
 import { userReactionLines } from "../conversations/reactions.js";
 import { namedMembers, teamRoster } from "../conversations/teams.js";
 import { flushRoutineConnectCards, writeConnectCard, type ConnectIntent } from "../connectors/card.js";
@@ -659,6 +659,8 @@ async function collect(
   const replayPrompt =
     active.trigger === "routine" || (active.trigger === "retry" && active.prompt !== null && active.prompt.length > 0);
   const contextRows = replayPrompt ? rows.filter((row) => row.message.turn === active.id) : rows;
+  const newest = rows.at(-1);
+  if (!replayPrompt && newest !== undefined) noteTurnRead(host.db, active.conversationId, newest.message.seq);
   const request: ModelRequest = {
     model: chain?.model ?? "",
     messages: await attachMedia({
@@ -957,7 +959,7 @@ function endTurnRow(
 ): { readonly conversationId: string; readonly trigger: TurnTrigger } | null {
   const row = db
     .prepare(
-      "SELECT conversation_id, trigger, status, attempts, routine_id, partial_message_id, partial_text FROM turns WHERE id = ?",
+      "SELECT conversation_id, trigger, status, queued, attempts, routine_id, partial_message_id, partial_text FROM turns WHERE id = ?",
     )
     .get(turnId);
   if (row === undefined || text(row, "status") !== "running") return null;
@@ -976,6 +978,7 @@ function endTurnRow(
   ).run(options.state, now, JSON.stringify(attempts), error, turnId);
   writeEndRow(db, conversationId, turnId, trigger, routineId, options, kept, now);
   appendEvent(db, { type: "turn", ref: turnId, createdAt: now });
+  if (int(row, "queued") === 0 && trigger !== "routine") clearTurnRead(db, conversationId);
   return { conversationId, trigger };
 }
 
@@ -1008,6 +1011,7 @@ function writeEndRow(
   if (options.state === "done") writeSwitch(db, conversationId, turnId, botId, options.switchText, now);
   if (options.state === "done" && trigger === "routine") {
     const messageId = options.answer?.messageId ?? randomUUID();
+    const routineName = routineNameOf(db, routineId);
     const stored = insertMessage(db, {
       id: messageId,
       conversationId,
@@ -1015,7 +1019,7 @@ function writeEndRow(
       authorBotId: botId,
       turnId,
       text: options.answer?.text ?? "",
-      data: { routine: routineId },
+      data: { routine: routineId, ...(routineName === null ? {} : { routineName }) },
       createdAt: now,
       unread: true,
     });
@@ -1050,14 +1054,20 @@ function writeEndRow(
   }
   if (options.state === "error" && trigger === "routine") {
     const messageId = randomUUID();
+    const routineName = routineNameOf(db, routineId);
+    const cardText = clipText(options.message ?? "the turn failed");
     const stored = insertMessage(db, {
       id: messageId,
       conversationId,
       kind: "card",
       authorBotId: botId,
       turnId,
-      text: clipText(options.message ?? "the turn failed"),
-      data: { routine: routineId },
+      text: cardText,
+      data: {
+        routine: routineId,
+        ...(routineName === null ? {} : { routineName }),
+        error: { code: "run_failed", message: cardText },
+      },
       createdAt: now,
       unread: true,
     });
@@ -1313,6 +1323,12 @@ function requireConversation(db: DatabaseSync, id: string): { readonly botId: st
 function botOf(db: DatabaseSync, conversationId: string): string | null {
   const row = db.prepare("SELECT bot_id FROM conversations WHERE id = ?").get(conversationId);
   return row === undefined ? null : text(row, "bot_id");
+}
+
+function routineNameOf(db: DatabaseSync, routineId: string | null): string | null {
+  if (routineId === null) return null;
+  const row = db.prepare("SELECT name FROM routines WHERE id = ?").get(routineId);
+  return row === undefined ? null : text(row, "name");
 }
 
 function attemptsFor(options: EndOptions, row: Row): Attempt[] {

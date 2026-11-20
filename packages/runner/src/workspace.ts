@@ -4,6 +4,7 @@ import {
   TERMINAL_SESSION,
   parseRunId,
   sessionKey,
+  type LaunchEngine,
   type LaunchInput,
   type LocationCapabilities,
   type PlaceSettings,
@@ -26,6 +27,14 @@ export const ENGINES: Record<
 }
 
 const ENGINE_IDS = Object.keys(ENGINES) as RunEngine[]
+
+export const LAUNCH_ENGINES: Record<
+  LaunchEngine,
+  { readonly bins: readonly string[]; readonly label: string }
+> = {
+  ...ENGINES,
+  codex: { bins: ['codex'], label: 'Codex' },
+}
 
 const PATH_PRELUDE = `set -u
 PATH="$PATH:$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin"; export PATH
@@ -121,7 +130,7 @@ date -u +%Y-%m-%dT%H:%M:%SZ > "$dir/ended_at"
 export interface LaunchPlan {
   readonly place: PlaceSettings
   readonly key: RunId
-  readonly engine: RunEngine
+  readonly engine: LaunchEngine
   readonly folder: string
   readonly prompt: string
   
@@ -150,7 +159,7 @@ export function launchScript(
   const delimiter = delimiterFor(plan.prompt, random)
   const session = shellQuote(plan.place.session)
   return `${PATH_PRELUDE}q() { printf "'%s'" "$(printf '%s' "$1" | sed "s/'/'\\\\\\\\''/g")"; }
-${findBin('cli', ENGINES[plan.engine].bins)}
+${findBin('cli', LAUNCH_ENGINES[plan.engine].bins)}
 [ -n "$cli" ] || { echo 'E no-engine'; exit 0; }
 command -v tmux >/dev/null 2>&1 || { echo 'E no-tmux'; exit 0; }
 cd ${shellPath(plan.folder)} 2>/dev/null || { echo 'E no-folder'; exit 0; }
@@ -199,8 +208,8 @@ echo "K $key"
 `
 }
 
-const LAUNCH_PROBLEMS: Record<string, (label: string, engine: RunEngine) => string> = {
-  'no-engine': (label, engine) => `${ENGINES[engine].label} is not installed on ${label}.`,
+const LAUNCH_PROBLEMS: Record<string, (label: string, engine: LaunchEngine) => string> = {
+  'no-engine': (label, engine) => `${LAUNCH_ENGINES[engine].label} is not installed on ${label}.`,
   'no-tmux': (label) =>
     `tmux is not installed on ${label}. Runs need tmux. Open Settings → Setup check to install it.`,
   'no-folder': (label) => `That folder does not exist on ${label}.`,
@@ -212,7 +221,7 @@ const LAUNCH_PROBLEMS: Record<string, (label: string, engine: RunEngine) => stri
 export type LaunchOutcome =
   { readonly ok: true; readonly id: RunId } | { readonly ok: false; readonly reason: string }
 
-export function parseLaunch(stdout: string, label: string, engine: RunEngine): LaunchOutcome {
+export function parseLaunch(stdout: string, label: string, engine: LaunchEngine): LaunchOutcome {
   for (const line of stdout.split('\n')) {
     const [tag, value = ''] = line.split(' ')
     if (tag === 'K') {

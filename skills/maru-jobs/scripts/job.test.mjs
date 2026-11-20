@@ -107,6 +107,11 @@ test('launch builds engine argv and updates record with mocked tmux', async () =
     args: ['--', 'do the thing'],
     engine: 'claude',
   })
+  assert.deepEqual(buildLaunchCommand({ engine: 'codex', prompt: 'do the thing' }), {
+    bin: 'codex',
+    args: ['--', 'do the thing'],
+    engine: 'codex',
+  })
 
   const calls = []
   const result = await runLaunch({
@@ -144,6 +149,8 @@ test('a finished run records its outcome', () => {
   assert.equal(readFileSync(join(run, 'result.md'), 'utf8'), 'all green\n')
   assert.equal(readFileSync(join(run, 'exit_code'), 'utf8'), '0\n')
   assert.throws(() => registerRun({ runsRoot: dir, id: 'r1', target: 'maru-jobs:r1', engine: 'cursor' }))
+  const codex = registerRun({ runsRoot: dir, id: 'r2', target: 'maru-jobs:r2', engine: 'codex' })
+  assert.equal(readFileSync(join(codex, 'meta.txt'), 'utf8'), 'engine=codex notify=0 worker=1\n')
 })
 
 test('parseArgs help', () => {
