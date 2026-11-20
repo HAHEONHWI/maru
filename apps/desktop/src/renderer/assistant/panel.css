@@ -1264,7 +1264,9 @@ html:lang(ko)
   animation: pulse 1.6s ease-in-out infinite;
 }
 
-.connection-banner[data-kind='unavailable'] .connection-dot {
+.connection-banner[data-kind='unavailable'] .connection-dot,
+.connection-banner[data-kind='refused'] .connection-dot,
+.connection-banner[data-kind='off'] .connection-dot {
   background: var(--danger);
   animation: none;
 }
@@ -2714,13 +2716,30 @@ html:lang(ko)
   padding: var(--space-0) var(--space-1);
   overflow-y: auto;
   border: 0;
+  border-radius: var(--radius-sm);
   outline: none;
   background: transparent;
   color: var(--text);
   font: inherit;
   font-size: var(--text-md);
   line-height: var(--leading);
+  cursor: text;
   resize: none;
+}
+
+.message-queue-text:read-only:hover {
+  background: var(--hover);
+}
+
+.message-queue-text[data-editing] {
+  background: var(--surface-input-focus);
+  box-shadow: inset 0 0 0 var(--hairline) var(--border-strong);
+}
+
+.message-queue-text[data-editing]:focus-visible {
+  box-shadow:
+    inset 0 0 0 var(--hairline) var(--border-strong),
+    0 0 0 var(--focus-ring-width) var(--accent-line);
 }
 
 .message-queue-actions {
