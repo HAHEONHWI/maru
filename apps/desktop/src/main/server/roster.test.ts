@@ -104,8 +104,9 @@ describe('roster merge with a Maru Server', () => {
     await service.pair({ url: server.url, code: server.issueCode() })
     await until(() => service.roster().bots.length === 2)
 
-    const merged = mergeRoster(gatewayIndex, service.roster(), { paired: true })
+    const merged = mergeRoster(gatewayIndex, service.roster(), { kind: 'connected' })
     expect(merged.index.serverPaired).toBe(true)
+    expect(merged.index.server).toEqual({ kind: 'connected' })
     expect(merged.index.sessions.map((session) => [session.key, session.agentId])).toEqual([
       ['agent:helper:main', 'helper'],
     ])

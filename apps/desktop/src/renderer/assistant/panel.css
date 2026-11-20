@@ -1264,7 +1264,9 @@ html:lang(ko)
   animation: pulse 1.6s ease-in-out infinite;
 }
 
-.connection-banner[data-kind='unavailable'] .connection-dot {
+.connection-banner[data-kind='unavailable'] .connection-dot,
+.connection-banner[data-kind='refused'] .connection-dot,
+.connection-banner[data-kind='off'] .connection-dot {
   background: var(--danger);
   animation: none;
 }
