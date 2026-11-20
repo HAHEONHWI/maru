@@ -4,6 +4,7 @@ import {
   type DragEvent,
   type KeyboardEvent,
   type ReactNode,
+  type RefObject,
 } from 'react'
 import { Icon } from './icons'
 import {
@@ -32,6 +33,7 @@ function QueueRow({
   item,
   index,
   total,
+  dragFromRef,
   onEdit,
   onRemove,
   onMove,
@@ -41,14 +43,13 @@ function QueueRow({
   item: QueuedMessage
   index: number
   total: number
+  dragFromRef: RefObject<number | null>
   onEdit(text: string): void
   onRemove(): void
   onMove(delta: -1 | 1): void
   onReorder(from: number, to: number): void
   onSendNow(): void
 }) {
-  const dragFrom = useRef<number | null>(null)
-
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     if (event.target !== event.currentTarget) return
     if (event.key === 'ArrowUp' && !event.altKey) {
@@ -64,7 +65,7 @@ function QueueRow({
   }
 
   const onDragStart = (event: DragEvent<HTMLButtonElement>) => {
-    dragFrom.current = index
+    dragFromRef.current = index
     event.currentTarget.closest('.message-queue-item')?.setAttribute('data-dragging', 'true')
     event.dataTransfer.effectAllowed = 'move'
     event.dataTransfer.setData('text/plain', item.id)
@@ -81,8 +82,8 @@ function QueueRow({
 
   const onDrop = (event: DragEvent<HTMLDivElement>) => {
     event.preventDefault()
-    const from = dragFrom.current
-    dragFrom.current = null
+    const from = dragFromRef.current
+    dragFromRef.current = null
     clearDragging(event)
     if (from === null || from === index) return
     onReorder(from, index)
@@ -162,6 +163,7 @@ export function MessageQueue({
   onSendNow,
 }: Props): ReactNode {
   const queue = useSessionQueue(sessionKey, store)
+  const dragFromRef = useRef<number | null>(null)
   if (queue.length === 0) return null
 
   return (
@@ -179,6 +181,7 @@ export function MessageQueue({
             item={item}
             index={index}
             total={queue.length}
+            dragFromRef={dragFromRef}
             onEdit={(text) => store.updateText(sessionKey, item.id, text)}
             onRemove={() => store.remove(sessionKey, item.id)}
             onMove={(delta) => store.move(sessionKey, item.id, delta)}

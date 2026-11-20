@@ -61,6 +61,20 @@ describe('MessageQueue', () => {
     expect(store.get(sessionKey).map((item) => item.text)).toEqual(['Second follow-up'])
   })
 
+  it('reorders by dragging the handle onto another row', () => {
+    renderQueue()
+    const handle = screen.getByRole('button', { name: 'Reorder queued message 1' })
+    const target = screen.getByRole('option', { name: 'Queued message 2 of 2' })
+    const dataTransfer = { setData: vi.fn(), effectAllowed: '', dropEffect: '' }
+    fireEvent.dragStart(handle, { dataTransfer })
+    fireEvent.dragOver(target, { dataTransfer })
+    fireEvent.drop(target, { dataTransfer })
+    expect(store.get(sessionKey).map((item) => item.text)).toEqual([
+      'Second follow-up',
+      'First follow-up',
+    ])
+  })
+
   it('reorders with arrow keys and calls Send now', () => {
     const onSendNow = renderQueue()
     const firstId = store.get(sessionKey)[0]?.id
