@@ -128,8 +128,9 @@ describe('Maru Server media: upload then send', () => {
     })
 
     expect(result).toMatchObject({ ok: true })
-    const sent = h.sends().at(-1)?.params as { attachments: { media: string }[] }
-    expect(sent.attachments.map((file) => file.media)).toEqual([sha(PNG), sha(other)])
+    expect(h.sends().at(-1)?.params).toMatchObject({
+      attachments: [{ media: sha(PNG) }, { media: sha(other) }],
+    })
   })
 })
 

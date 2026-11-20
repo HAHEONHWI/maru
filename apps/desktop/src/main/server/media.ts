@@ -146,7 +146,7 @@ export function createServerMedia(deps: ServerMediaDeps): ServerMedia {
             'content-type': file.mimeType || 'application/octet-stream',
             [MEDIA_NAME_HEADER]: headerName(file.name),
           },
-          body: file.data,
+          body: new Uint8Array(file.data),
           redirect: 'error',
           signal: AbortSignal.timeout(UPLOAD_TIMEOUT_MS),
         })
