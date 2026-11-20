@@ -5,6 +5,8 @@ export type ModelChain = {
   /** `provider/model`, or null when the Gateway reports none for this bot. */
   primary: string | null
   fallbacks: string[]
+  /** Set for a Maru Server bot, whose chain is saved with `bot.update`. */
+  backend?: 'maru-server'
 }
 
 export type ModelChainsView =
@@ -13,6 +15,8 @@ export type ModelChainsView =
       chains: ModelChain[]
       /** Null when this device can save chains; otherwise why not, such as a missing scope. */
       readOnlyReason: string | null
+      /** Why the Gateway's chains are missing while Maru Server bots are listed. */
+      gatewayError?: string
     }
   | { ok: false; error: string }
 

@@ -40,6 +40,12 @@ function slugAccountId(prefix: string, label: string): string {
   return cleaned ? `${prefix}-${cleaned}` : `${prefix}-${Date.now().toString(36)}`
 }
 
+const ACTION_LABEL: Record<SubscriptionDeviceState['action'], string> = {
+  'sign-in': 'Sign in',
+  'sign-out': 'Sign out',
+  remove: 'Remove',
+}
+
 function DeviceRow({
   device,
   busy,
@@ -80,7 +86,7 @@ function DeviceRow({
           disabled={busy}
           onClick={device.action === 'sign-in' ? onSignIn : onSignOut}
         >
-          {device.action === 'sign-in' ? 'Sign in' : 'Sign out'}
+          {ACTION_LABEL[device.action]}
         </button>
       </div>
     </div>

@@ -11,6 +11,12 @@ import type {
 } from '@chaeyn/maru-protocol'
 import { mainSessionKey } from '../../shared/assistant'
 import type {
+  ModelChain,
+  ModelChainsView,
+  SaveModelChainInput,
+  SaveModelChainResult,
+} from '../../shared/model-chains'
+import type {
   Choice,
   ControlsTarget,
   ControlsView,
@@ -31,6 +37,8 @@ export type ServerControlsDeps = {
 export type ServerControls = {
   controls(target: ControlsTarget): Promise<ControlsView>
   patch(sessionKey: string, patch: SettingsPatch): Promise<PatchResult>
+  chains(): ModelChain[]
+  saveChain(input: SaveModelChainInput): Promise<SaveModelChainResult>
 }
 
 const READY_STATUSES = new Set<Account['status']>(['ok', 'unknown', 'signed-in'])
@@ -126,6 +134,26 @@ export function serverControlsView(input: {
   }
 }
 
+export function serverChain(bot: Bot): ModelChain {
+  const [primary, ...fallbacks] = bot.chain
+  return {
+    agentId: bot.id,
+    name: bot.name,
+    primary: modelRef(primary ?? null),
+    fallbacks: fallbacks.map((entry) => `${entry.account}/${entry.model}`),
+    backend: 'maru-server',
+  }
+}
+
+export function withServerChains(
+  gateway: ModelChainsView,
+  server: readonly ModelChain[],
+): ModelChainsView {
+  if (server.length === 0) return gateway
+  if (gateway.ok) return { ...gateway, chains: [...gateway.chains, ...server] }
+  return { ok: true, chains: [...server], readOnlyReason: null, gatewayError: gateway.error }
+}
+
 function errorText(error: unknown): string {
   return error instanceof Error ? error.message : String(error)
 }
@@ -165,6 +193,23 @@ export function createServerControls(deps: ServerControlsDeps): ServerControls {
       const bot = botOf(target.agentId)
       const conversation = conversationOf(target.sessionKey ?? mainSessionKey(bot.id))
       return view(bot, conversation, target.refresh === true)
+    },
+    chains: () => deps.roster().bots.map(serverChain),
+    async saveChain(input) {
+      const chain = [input.primary, ...input.fallbacks].map(parseModelRef)
+      if (chain.some((entry) => entry === null)) {
+        return { ok: false, error: 'Each model must be an account/model reference' }
+      }
+      try {
+        await deps.call('bot.update', {
+          id: input.agentId,
+          key: newId(),
+          chain: chain.flatMap((entry) => (entry ? [entry] : [])),
+        })
+        return { ok: true }
+      } catch (error) {
+        return { ok: false, error: errorText(error) }
+      }
     },
     async patch(sessionKey, patch) {
       const conversation = conversationOf(sessionKey)
