@@ -26,6 +26,7 @@ import { PAIRING_TITLE, scopeUpgradeSummary, statusSummary } from './connection'
 import { ProblemDetail } from './ProblemDetail'
 import { useAssistant, useAssistantState, useNow } from './context'
 import { loadBotGroups, subscribeBotGroups } from './groups'
+import { isServerTeam } from '../../shared/teams'
 import { Icon } from './icons'
 import { BotComputerPreview, BotComputerTakeover } from './BotComputer'
 import {
@@ -270,7 +271,10 @@ export function Conversation({
   const running = selectActiveRun(state, openKey) !== null
   const runningSubagents = selectRunningSubagentCount(state, openKey)
   const showComposer = view !== null
-  const connected = state.index.connection.kind === 'connected'
+  const onServer =
+    state.index.serverPaired === true &&
+    (isServerTeam(activeGroup) || (!isGroup && agent?.backend === 'maru-server'))
+  const connected = state.index.connection.kind === 'connected' || onServer
   const compose = state.compose?.sessionKey === openKey ? state.compose : null
   const messages = transcript?.status === 'ready' ? transcript.messages : null
   const sessionReactions = openKey ? state.reactions[openKey] : undefined
@@ -410,8 +414,9 @@ export function Conversation({
         <Icon name="chat" size={28} />
         <h2 className="page-title">Team chat</h2>
         <p className="page-subtitle">
-          Messages go to the coordinator with a member roster preamble. Replies show which bot
-          spoke.
+          {isServerTeam(activeGroup)
+            ? 'The leader answers posts that name no bot. A named bot answers from its own chat.'
+            : 'Messages go to the coordinator with a member roster preamble. Replies show which bot spoke.'}
         </p>
       </div>
     ) : (

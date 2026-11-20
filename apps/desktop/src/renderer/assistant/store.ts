@@ -40,7 +40,18 @@ import {
 import { parseGroupSessionKey } from '../../shared/groups'
 import { agentAppearanceStore } from './agentAppearance'
 import { withGroupPreamble } from './groupPreamble'
-import { getBotGroup, subscribeBotGroups } from './groups'
+import {
+  followServerTeams,
+  getBotGroup,
+  getBotGroupBySessionKey,
+  subscribeBotGroups,
+} from './groups'
+import {
+  isServerTeam,
+  mergeTeamThread,
+  type SaveTeamInput,
+  type TeamResult,
+} from '../../shared/teams'
 import type {
   ControlsTarget,
   ControlsView,
@@ -375,6 +386,17 @@ function reconcileOutbox(
   )
 
   if (options.crossSession === false) return next
+
+  const fresh = userMessages
+    .filter((message) => !options.previousIds?.has(message.id))
+    .map((message) => message.text)
+  for (const outboxKey of Object.keys(next)) {
+    const team = getBotGroupBySessionKey(outboxKey)
+    if (!isServerTeam(team) || !team.memberIds.some((id) => mainSessionKey(id) === sessionKey)) {
+      continue
+    }
+    next = dropMatchedOutbox(next, outboxKey, fresh)
+  }
 
   const bySlug = new Map<string, string[]>()
   for (const message of userMessages) {
@@ -1110,17 +1132,24 @@ function groupTimelineFor(
     if (transcript?.status === 'ready') memberMessages[memberId] = transcript.messages
     if (!state.memberMarkerSearch[memberKey]) includeOrphanReplies.add(memberId)
   }
-  const merged = mergeGroupThread({
-    group: {
-      id: groupId,
-      sessionKey,
-      coordinatorId,
-      memberIds: memberIds ?? [],
-    },
-    groupMessages,
-    memberMessages,
-    includeOrphanReplies,
-  })
+  const merged = isServerTeam(storedGroup)
+    ? mergeTeamThread({
+        team: { sessionKey, coordinatorId, memberIds: memberIds ?? [] },
+        members: state.index.agents.map((agent) => ({ id: agent.id, name: agent.name })),
+        teamMessages: groupMessages,
+        memberMessages,
+      })
+    : mergeGroupThread({
+        group: {
+          id: groupId,
+          sessionKey,
+          coordinatorId,
+          memberIds: memberIds ?? [],
+        },
+        groupMessages,
+        memberMessages,
+        includeOrphanReplies,
+      })
   const delivered: TimelineEntry[] = merged.map((entry) => ({
     message: entry.message,
     delivery: { state: 'delivered' },
@@ -1204,6 +1233,8 @@ export function selectTimeline(state: AssistantState, now: number): Conversation
   })
 }
 
+const NO_TEAMS: TeamResult = { ok: false, error: 'Maru Server teams need the desktop app.' }
+
 export type AssistantStore = {
   getState(): AssistantState
   subscribe(listener: () => void): () => void
@@ -1236,6 +1267,9 @@ export type AssistantStore = {
   createGroupSession: AssistantApi['createGroupSession']
   deleteGroupSession: AssistantApi['deleteGroupSession']
   setSessionLabel: AssistantApi['setSessionLabel']
+  createTeam(input: SaveTeamInput): Promise<TeamResult>
+  updateTeam(input: SaveTeamInput): Promise<TeamResult>
+  deleteTeam(id: string): Promise<TeamResult>
   agentToAgentPolicy: AssistantApi['agentToAgentPolicy']
   enableAgentToAgent: AssistantApi['enableAgentToAgent']
   accountCapabilities(): Promise<AccountCapabilities>
@@ -1506,6 +1540,7 @@ export function createAssistantStore(
     const previous = state
     state = applyPush(state, event)
     if (state === previous) return
+    if (state.index !== previous.index) followServerTeams(state.index.serverTeams ?? [])
     for (const listener of listeners) listener()
     const nextKey = subscribedKey(state)
     if (nextKey !== subscribedKey(previous)) load(nextKey)
@@ -1630,7 +1665,7 @@ export function createAssistantStore(
       let groupPost: GroupPost | undefined
       if (view.kind === 'group' && !target) {
         const group = getBotGroup(view.groupId)
-        if (group) {
+        if (group && !isServerTeam(group)) {
           const displayName = (id: string, fallback: string) => {
             const agent = state.index.agents.find((candidate) => candidate.id === id)
             return agentAppearanceStore.resolve(id, agent?.name ?? fallback).displayName
@@ -1907,6 +1942,9 @@ export function createAssistantStore(
     createGroupSession: (input) => api.createGroupSession(input),
     deleteGroupSession: (sessionKey) => api.deleteGroupSession(sessionKey),
     setSessionLabel: (sessionKey, label) => api.setSessionLabel(sessionKey, label),
+    createTeam: (input) => api.createTeam?.(input) ?? Promise.resolve(NO_TEAMS),
+    updateTeam: (input) => api.updateTeam?.(input) ?? Promise.resolve(NO_TEAMS),
+    deleteTeam: (id) => api.deleteTeam?.(id) ?? Promise.resolve(NO_TEAMS),
     agentToAgentPolicy: () => api.agentToAgentPolicy(),
     enableAgentToAgent: () => api.enableAgentToAgent(),
     accountCapabilities: () => {

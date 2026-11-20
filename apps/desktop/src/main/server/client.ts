@@ -356,6 +356,9 @@ export function connectMaruServer(options: MaruServerClientOptions): MaruServerC
         })
       })
       if (!frame.ok) throw new MaruServerCallError(frame.error.code, frame.error.message)
+      if (method === 'team.delete' && conversations.delete((params as Params<'team.delete'>).id)) {
+        options.onRoster(roster())
+      }
       return frame.result as Result<typeof method>
     },
     wake() {

@@ -497,12 +497,44 @@ export class FakeMaruServer {
         if (replyTo && !this.messages(conversation).some((row) => row.id === replyTo)) {
           return fail('not_found', 'no such message to reply to')
         }
-        const turn = this.userMessage(conversation, id, text, {
+        const [first, ...rest] = this.sendTo(conversation, text)
+        const turn = this.userMessage(first ?? conversation, id, text, {
           ...(replyTo ? { replyTo } : {}),
           ...(interrupt ? { interrupt } : {}),
         })
         this.onSend?.(turn)
+        for (const destination of rest) {
+          this.onSend?.(this.userMessage(destination, `${id}-${destination}`, text))
+        }
         return { ok: true, result: { message: id, turn: turn.id } }
+      }
+      case 'team.create': {
+        const { id, title, coordinator, members } = request.params
+        const existing = this.#conversations.get(id)
+        if (existing) return { ok: true, result: existing }
+        const ids = new Set([coordinator, ...members])
+        if (ids.size < 2 || ids.size > 6) return fail('invalid_params', 'a team has 2 to 6 bots')
+        if ([...ids].some((bot) => !this.#bots.has(bot))) return fail('not_found', 'no such bot')
+        return { ok: true, result: this.createTeam(id, title, coordinator, members) }
+      }
+      case 'team.update': {
+        const { id, title, coordinator, members } = request.params
+        const current = this.#conversations.get(id)
+        if (current?.kind !== 'team') return fail('not_found', `no team ${id}`)
+        const lead = coordinator ?? current.bot
+        const ids = members ?? (current.members ?? []).map((member) => member.bot)
+        if (new Set([lead, ...ids]).size > 6)
+          return fail('invalid_params', 'a team has 2 to 6 bots')
+        return {
+          ok: true,
+          result: this.createTeam(id, title ?? current.title ?? 'Team', lead, ids),
+        }
+      }
+      case 'team.delete': {
+        const current = this.#conversations.get(request.params.id)
+        if (current?.kind !== 'team') return fail('not_found', `no team ${request.params.id}`)
+        this.deleteTeam(request.params.id)
+        return { ok: true, result: {} }
       }
       case 'conversation.stop':
         for (const turn of [...this.#turns.values()]) {
@@ -609,6 +641,68 @@ export class FakeMaruServer {
       default:
         return fail('not_found', `${request.method} is not in the fake`)
     }
+  }
+
+  createTeam(
+    id: string,
+    title: string,
+    coordinator: string,
+    members: readonly string[],
+  ): Conversation {
+    const ids = [coordinator, ...members.filter((member) => member !== coordinator)]
+    const team: Conversation = {
+      ...testBot(coordinator).conversation,
+      id,
+      kind: 'team',
+      title,
+      members: ids.map((bot) => ({ bot, role: bot === coordinator ? 'leader' : 'member' })),
+    }
+    this.#conversations.set(id, team)
+    this.#store({ event: 'conversation', seq: 0, data: team })
+    return team
+  }
+
+  deleteTeam(id: string): void {
+    this.#conversations.delete(id)
+    this.#messages.delete(id)
+  }
+
+  sendTo(conversation: string, text: string): string[] {
+    const team = this.#conversations.get(conversation)
+    if (team?.kind !== 'team' || !team.members) return [conversation]
+    const lower = text.toLowerCase()
+    const named = team.members.flatMap((member) => {
+      const bot = this.#bots.get(member.bot)
+      if (!bot) return []
+      const at = Math.min(
+        ...[bot.id, bot.name].map((label) => {
+          const index = lower.indexOf(`@${label.toLowerCase()}`)
+          return index < 0 ? Number.POSITIVE_INFINITY : index
+        }),
+      )
+      const leading = [`${bot.name.toLowerCase()},`, `${bot.name.toLowerCase()}:`].some((start) =>
+        lower.startsWith(start),
+      )
+      return leading
+        ? [{ bot: bot.id, at: -1 }]
+        : at === Number.POSITIVE_INFINITY
+          ? []
+          : [{ bot: bot.id, at }]
+    })
+    if (named.length === 0) return [conversation]
+    return named.sort((a, b) => a.at - b.at).map((entry) => `${entry.bot}-main`)
+  }
+
+  botMessage(from: string, to: string, text: string, id = `bot-${randomUUID()}`): Message {
+    const sender = this.#bots.get(from)
+    return this.addRow({
+      kind: 'event',
+      id,
+      conversation: `${to}-main`,
+      turn: null,
+      type: 'bot-message',
+      text: `Message from ${sender?.name ?? from}\n${text}`,
+    })
   }
 
   setUnread(conversationId: string, unread: number): void {

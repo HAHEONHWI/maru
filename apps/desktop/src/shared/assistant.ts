@@ -9,6 +9,7 @@ import type {
 } from './groups'
 import type { ConnectionProblem } from './problems'
 import type { RoutineScheduleKind } from './routine-schedule'
+import type { SaveTeamInput, ServerTeam, TeamResult } from './teams'
 import type {
   ControlsTarget,
   ControlsView,
@@ -138,6 +139,7 @@ export type AssistantIndex = {
   sessions: Session[]
   routines: Routine[]
   serverPaired?: boolean
+  serverTeams?: ServerTeam[]
 }
 
 export type RunState = 'running' | 'done' | 'error' | 'aborted'
@@ -447,6 +449,9 @@ export interface AssistantApi {
     sessionKey: string,
     label: string,
   ): Promise<{ ok: true } | { ok: false; error: string }>
+  createTeam?(input: SaveTeamInput): Promise<TeamResult>
+  updateTeam?(input: SaveTeamInput): Promise<TeamResult>
+  deleteTeam?(id: string): Promise<TeamResult>
   /** Reads `tools.agentToAgent` from Gateway `config.get` (defaults enabled). */
   agentToAgentPolicy(): Promise<AgentToAgentPolicyResult>
   /**
@@ -486,6 +491,9 @@ export const ASSISTANT_CHANNELS = {
   createGroupSession: 'assistant:create-group-session',
   deleteGroupSession: 'assistant:delete-group-session',
   setSessionLabel: 'assistant:set-session-label',
+  createTeam: 'assistant:create-team',
+  updateTeam: 'assistant:update-team',
+  deleteTeam: 'assistant:delete-team',
   agentToAgentPolicy: 'assistant:agent-to-agent-policy',
   enableAgentToAgent: 'assistant:enable-agent-to-agent',
   accountCapabilities: 'assistant:account-capabilities',

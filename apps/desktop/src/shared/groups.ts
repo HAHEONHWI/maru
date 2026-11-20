@@ -18,6 +18,7 @@ export type BotGroup = {
   sessionKey: string
   createdAt: number
   updatedAt: number
+  backend?: 'maru-server'
 }
 
 export function isBotGroup(value: unknown): value is BotGroup {
