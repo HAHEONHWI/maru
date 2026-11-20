@@ -121,7 +121,7 @@ function setUp(listDelay) {
   );
   const env = { ...process.env };
   for (const name of Object.keys(env)) {
-    if (/^(MARU_|OPENCLAW_|TMUX)/.test(name)) delete env[name];
+    if (/^(MARU_|TMUX)/.test(name)) delete env[name];
   }
   Object.assign(env, {
     HOME: home,
