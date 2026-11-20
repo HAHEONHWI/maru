@@ -1141,9 +1141,29 @@ export function longThreadHistory(count: number): Message[] {
   })
 }
 
+export function importedChatHistory(): Message[] {
+  return [
+    msg('user', 'Which venues are still open for the March offsite?', at(6, 10, 2)),
+    msg(
+      'assistant',
+      'Two venues still have the week of March 9 free: the lakeside lodge and the city loft. The lodge fits 24 people.',
+      at(6, 10, 3),
+    ),
+    msg('user', 'Book the lodge and send me the contract.', at(6, 10, 9)),
+    msg('assistant', 'Requested the contract. It should arrive by Friday.', at(6, 10, 10)),
+    msg('user', 'Summarize the quarterly survey results in three bullets.', at(3, 16, 40)),
+    msg(
+      'assistant',
+      '- Satisfaction rose to 4.3 of 5.\n- Onboarding is the top complaint.\n- Most people want fewer status meetings.',
+      at(3, 16, 41),
+    ),
+  ]
+}
+
 export type FakeAssistantOptions = {
   /** Prepends this many synthetic messages to the first bot's chat and streams a long reply. */
   longThread?: number
+  importedHistory?: boolean
   /** Seeds group threads (including one whose reply is still arriving under a running turn). */
   groupThread?: boolean
   serverBot?: boolean
@@ -1179,6 +1199,12 @@ export function createFakeAssistant(options: FakeAssistantOptions = {}): Assista
         false,
       ),
     )
+  }
+  if (options.importedHistory === true) {
+    transcripts[LONG_THREAD_KEY] = [
+      ...importedChatHistory(),
+      ...(transcripts[LONG_THREAD_KEY] ?? []),
+    ]
   }
   if (longThread > 0) {
     transcripts[LONG_THREAD_KEY] = [

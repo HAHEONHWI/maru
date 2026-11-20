@@ -103,6 +103,19 @@ export const STATES = [
   })),
   { id: "chat-long", scenario: "long", enter: null },
   {
+    id: "chat-imported",
+    scenario: "imported",
+    enter: null,
+    reveal: ".thread-scroll .day-stamp",
+  },
+  { id: "chat-imported-latest", scenario: "imported", enter: null },
+  {
+    id: "composer-attach",
+    scenario: "default",
+    enter: null,
+    hover: ".composer-row button[aria-label='Attach files']",
+  },
+  {
     id: "group-thread",
     scenario: "group",
     enter: ["group", "button[aria-label='Design review, 3 bots']"],
@@ -242,6 +255,7 @@ const SCENARIOS = {
   group: { messages: 0, query: { fakeGroup: "1" } },
   server: { messages: 0, query: { fakeServer: "1" } },
   refused: { messages: 0, query: { fakeConnection: "refused" } },
+  imported: { messages: 0, query: { fakeImported: "1" } },
 };
 
 /** @param {string[]} argv */
