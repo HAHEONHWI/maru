@@ -271,6 +271,7 @@ export const METHODS = {
         links: workerLinks,
         adapter: workerAdapter,
         folder: filePath,
+        device: id,
       },
     ),
     result: worker,

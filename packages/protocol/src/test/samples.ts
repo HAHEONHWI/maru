@@ -618,6 +618,7 @@ export const METHOD_SAMPLES: MethodSamples = {
         adapter: { name: "cursor-cloud", agentId: "agent-1", everySeconds: 30 },
       },
       { id: "worker-4", title: "Fix", kind: "local-agent", prompt: "Fix the test", bot: "bot-test", engine: "claude", folder: "/srv/work" },
+      { id: "worker-5", title: "Fix", kind: "local-agent", prompt: "Fix the test", engine: "claude", device: "dev-1" },
     ],
     result: [sampleWorker],
   },
