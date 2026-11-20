@@ -78,7 +78,7 @@ describe('server settings service', () => {
 
     expect(device.settings.snapshot()).toEqual({
       state: 'ready',
-      defaults: { permission: 'read-only', effort: 'high' },
+      defaults: { permission: 'read-only', effort: 'high', device: null },
     })
     expect(server.requests.some((request) => request.method === 'settings.get')).toBe(true)
   })
@@ -97,7 +97,7 @@ describe('server settings service', () => {
     await vi.waitFor(() =>
       expect(second.settings.snapshot()).toEqual({
         state: 'ready',
-        defaults: { permission: 'workspace', effort: 'low' },
+        defaults: { permission: 'workspace', effort: 'low', device: null },
       }),
     )
     expect(server.settings()).toMatchObject({ permission: 'workspace', effort: 'low' })
@@ -130,7 +130,7 @@ describe('server settings service', () => {
     expect(result).toEqual({ ok: false, error: 'settings.update failed' })
     expect(device.settings.snapshot()).toEqual({
       state: 'ready',
-      defaults: { permission: 'guarded', effort: null },
+      defaults: { permission: 'guarded', effort: null, device: null },
     })
   })
 
@@ -209,7 +209,7 @@ describe('server settings service', () => {
     await vi.waitFor(() => expect(device.settings.snapshot().state).toBe('offline'))
     expect(device.settings.snapshot()).toEqual({
       state: 'offline',
-      defaults: { permission: 'guarded', effort: null },
+      defaults: { permission: 'guarded', effort: null, device: null },
     })
     expect(await device.settings.update({ effort: 'low' })).toEqual({
       ok: false,

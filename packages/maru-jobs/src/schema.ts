@@ -163,6 +163,8 @@ export type WorkerView = WorkerRecord & {
   readonly source: WorkerSource;
   readonly stale: boolean;
   readonly capabilities: readonly WorkerCapability[];
+  readonly seen?: boolean;
+  readonly stopRequested?: boolean;
 };
 
 export type JobView = WorkerView;
