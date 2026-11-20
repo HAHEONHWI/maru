@@ -14,12 +14,13 @@ type Draft = {
   content: string
   mode: Mode
   status: string | null
+  failed: boolean
   saving: boolean
   confirm: boolean
 }
 
 function emptyDraft(content: string): Draft {
-  return { content, mode: 'preview', status: null, saving: false, confirm: false }
+  return { content, mode: 'preview', status: null, failed: false, saving: false, confirm: false }
 }
 
 function FileEditor({
@@ -27,12 +28,14 @@ function FileEditor({
   canWrite,
   api,
   agentId,
+  where,
   onReloaded,
 }: {
   file: MemoryFile
   canWrite: boolean
   api: MemoryApi
   agentId: string
+  where: string
   onReloaded: (next: MemoryFile) => void
 }) {
   const container = usePortalContainer()
@@ -56,14 +59,16 @@ function FileEditor({
       onReloaded(result.file)
       setDraft({
         ...emptyDraft(result.file.content),
-        status: 'Changed on the Gateway. Reloaded the latest copy.',
+        status: `Changed on ${where}. Reloaded the latest copy.`,
+        failed: true,
       })
       return
     }
     setDraft((current) => ({
       ...current,
       saving: false,
-      status: result.reason,
+      status: `Not saved: ${result.reason}`,
+      failed: true,
     }))
   }
 
@@ -102,7 +107,12 @@ function FileEditor({
           spellCheck={false}
           aria-label={`Edit ${file.name}`}
           onChange={(event) =>
-            setDraft((current) => ({ ...current, content: event.target.value, status: null }))
+            setDraft((current) => ({
+              ...current,
+              content: event.target.value,
+              status: null,
+              failed: false,
+            }))
           }
         />
       ) : draft.content.trim() ? (
@@ -113,12 +123,12 @@ function FileEditor({
         </div>
       ) : (
         <p className="rail-empty">
-          {file.missing ? 'No file yet on the Gateway.' : 'This file is empty.'}
+          {file.missing ? `No file yet on ${where}.` : 'This file is empty.'}
         </p>
       )}
       <footer className="memory-file-footer">
         {draft.status && (
-          <p className="memory-note" role="status">
+          <p className="memory-note" role={draft.failed ? 'alert' : 'status'}>
             {draft.status}
           </p>
         )}
@@ -129,7 +139,12 @@ function FileEditor({
               className="text-button"
               disabled={!dirty || draft.saving}
               onClick={() =>
-                setDraft((current) => ({ ...current, content: file.content, status: null }))
+                setDraft((current) => ({
+                  ...current,
+                  content: file.content,
+                  status: null,
+                  failed: false,
+                }))
               }
             >
               Reset
@@ -155,8 +170,8 @@ function FileEditor({
                   <Dialog.Content className="memory-dialog">
                     <Dialog.Title className="memory-dialog-title">Save {file.name}?</Dialog.Title>
                     <Dialog.Description className="memory-dialog-description">
-                      Maru writes this file through the Gateway. A change on the server since you
-                      opened it will reload instead of overwriting.
+                      Maru writes this file through {where}. A change there since you opened it
+                      will reload instead of overwriting.
                     </Dialog.Description>
                     <div className="memory-dialog-actions">
                       <Dialog.Close asChild>
@@ -234,10 +249,12 @@ function applyFile(snapshot: MemorySnapshot, file: MemoryFile): MemorySnapshot {
 function MemoryPanelBody({
   agentId,
   api,
+  where,
   onBudgetWarning,
 }: {
   agentId: string
   api: MemoryApi
+  where: string
   onBudgetWarning?: (assessment: NonNullable<MemorySnapshot['loading']>) => void
 }) {
   const [snapshot, setSnapshot] = useState<MemorySnapshot | null>(null)
@@ -287,6 +304,7 @@ function MemoryPanelBody({
         canWrite={canWrite}
         api={api}
         agentId={agentId}
+        where={where}
         onReloaded={(file) =>
           setSnapshot((current) => (current ? applyFile(current, file) : current))
         }
@@ -296,6 +314,7 @@ function MemoryPanelBody({
         canWrite={canWrite}
         api={api}
         agentId={agentId}
+        where={where}
         onReloaded={(file) =>
           setSnapshot((current) => (current ? applyFile(current, file) : current))
         }
@@ -327,6 +346,7 @@ export function MemoryPanel() {
       key={agent.id}
       agentId={agent.id}
       api={api}
+      where={agent.backend === 'maru-server' ? 'Maru Server' : 'the Gateway'}
       onBudgetWarning={(assessment) => {
         const event = speakUpForBudget(agent.id, assessment)
         if (event) store.dispatch({ type: 'local-events', events: [event] })

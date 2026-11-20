@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import type { AssistantApi } from '../../shared/assistant'
+import type { Agent, AssistantApi } from '../../shared/assistant'
+import type { MemoryApi } from '../../shared/memory'
 import { NO_OVERRIDES } from '../../shared/session-settings'
 import { AssistantContext } from './context'
 import { createFakeMemory } from './fakeMemory'
@@ -14,7 +15,7 @@ afterEach(() => {
   window.localStorage.clear()
 })
 
-function assistantApi(): AssistantApi {
+function assistantApi(agent: Partial<Agent> = {}): AssistantApi {
   return {
     snapshot: vi.fn(async () => ({
       index: {
@@ -34,6 +35,7 @@ function assistantApi(): AssistantApi {
             status: 'idle' as const,
             unread: 0,
             activity: null,
+            ...agent,
           },
         ],
         sessions: [],
@@ -92,8 +94,10 @@ function assistantApi(): AssistantApi {
   }
 }
 
-async function renderMemorySettings() {
-  const store = createAssistantStore(assistantApi())
+async function renderMemorySettings(
+  options: { agent?: Partial<Agent>; memory?: MemoryApi } = {},
+) {
+  const store = createAssistantStore(assistantApi(options.agent))
   store.start()
   await act(async () => {
     await Promise.resolve()
@@ -106,7 +110,7 @@ async function renderMemorySettings() {
         versions: null,
         hasApprovals: false,
         connection: null,
-        memory: createFakeMemory(),
+        memory: options.memory ?? createFakeMemory(),
         workers: null,
         modelAccounts: null,
         workspaceLayout: null,
@@ -159,6 +163,35 @@ describe('MemorySettings', () => {
     await pickType('Episodic')
     fireEvent.click(await screen.findByRole('radio', { name: '30 days' }))
     expect(screen.getByRole('radio', { name: '30 days' }).getAttribute('aria-checked')).toBe('true')
+  })
+
+  it('shows a Maru Server bot the shared profile and no OpenClaw migration', async () => {
+    await renderMemorySettings({ agent: { backend: 'maru-server' } })
+    expect(await screen.findByText('Every Maru Server bot reads this one profile.')).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'Run migration' })).toBeNull()
+  })
+
+  it('reports a failed save in place and keeps the edited text', async () => {
+    const memory = createFakeMemory()
+    memory.save = vi.fn(async () => ({
+      ok: false as const,
+      code: 'error' as const,
+      reason: 'Maru Server is not connected',
+    }))
+    await renderMemorySettings({ agent: { backend: 'maru-server' }, memory })
+    fireEvent.click(await screen.findByRole('button', { name: 'View' }))
+    const dialog = await screen.findByRole('dialog')
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Edit' }))
+    const editor = within(dialog).getByRole('textbox')
+    fireEvent.change(editor, { target: { value: 'Likes green tea.' } })
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Save' }))
+
+    expect((await within(dialog).findByRole('alert')).textContent).toBe(
+      'Not saved: Maru Server is not connected',
+    )
+    expect((within(dialog).getByRole('textbox') as HTMLTextAreaElement).value).toBe(
+      'Likes green tea.',
+    )
   })
 
   it('picks the bot with the app select menu, not a native select', async () => {

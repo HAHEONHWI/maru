@@ -45,12 +45,14 @@ function ConfirmDelete({
   label,
   confirmWord,
   extraCodeAck,
+  server,
   busy,
   onCancel,
   onConfirm,
 }: {
   label: string
   confirmWord: string
+  server: boolean
   extraCodeAck?: boolean
   busy: boolean
   onCancel(): void
@@ -68,8 +70,10 @@ function ConfirmDelete({
           <Dialog.Content className="modal memory-confirm-dialog" aria-describedby={undefined}>
             <Dialog.Title className="modal-title">Delete {label}</Dialog.Title>
             <p className="settings-row-description">
-              Type <strong>{confirmWord}</strong> to confirm. This clears the file content through
-              the Gateway; true unlink still needs an upstream delete RPC.
+              Type <strong>{confirmWord}</strong> to confirm.{' '}
+              {server
+                ? 'This deletes the files on Maru Server. The shared profile is cleared instead.'
+                : 'This clears the file content through the Gateway; true unlink still needs an upstream delete RPC.'}
             </p>
             {extraCodeAck && (
               <label className="settings-row">
@@ -115,6 +119,7 @@ function ItemEditor({
   agentId,
   file,
   canWrite,
+  server,
   onClose,
   onSaved,
 }: {
@@ -122,13 +127,14 @@ function ItemEditor({
   agentId: string
   file: MemoryFile
   canWrite: boolean
+  server: boolean
   onClose(): void
   onSaved(file: MemoryFile): void
 }) {
   const container = usePortalContainer()
   const [content, setContent] = useState(file.content)
   const [mode, setMode] = useState<'edit' | 'preview'>('preview')
-  const [status, setStatus] = useState<string | null>(null)
+  const [status, setStatus] = useState<{ text: string; failed: boolean } | null>(null)
   const [busy, setBusy] = useState(false)
   const dirty = content !== file.content
 
@@ -158,16 +164,19 @@ function ItemEditor({
         previousHash,
       })
       onSaved(result.file)
-      setStatus('Saved.')
+      setStatus({ text: 'Saved.', failed: false })
       return
     }
     if (result.code === 'conflict') {
       onSaved(result.file)
       setContent(result.file.content)
-      setStatus('Changed on the Gateway. Reloaded the latest copy.')
+      setStatus({
+        text: `Changed on ${server ? 'Maru Server' : 'the Gateway'}. Reloaded the latest copy.`,
+        failed: true,
+      })
       return
     }
-    setStatus(result.reason)
+    setStatus({ text: `Not saved: ${result.reason}`, failed: true })
   }
 
   return (
@@ -217,7 +226,11 @@ function ItemEditor({
                 </div>
               </Suspense>
             )}
-            {status && <p className="settings-row-description">{status}</p>}
+            {status && (
+              <p className="settings-row-description" role={status.failed ? 'alert' : 'status'}>
+                {status.text}
+              </p>
+            )}
             <div className="inline-controls">
               <button type="button" className="text-button" onClick={onClose}>
                 Close
@@ -247,12 +260,14 @@ function TypePanel({
   type,
   canWrite,
   writeReason,
+  server,
 }: {
   api: MemoryApi
   agentId: string
   type: MemoryType
   canWrite: boolean
   writeReason: string | null
+  server: boolean
 }) {
   const [listed, setListed] = useState<MemoryTypeList | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -456,6 +471,9 @@ function TypePanel({
           </div>
         </Row>
         {!canWrite && writeReason && <p className="settings-card-note">{writeReason}</p>}
+        {server && type === 'profile' && (
+          <p className="settings-card-note">Every Maru Server bot reads this one profile.</p>
+        )}
         {listed?.gap && (
           <p className="settings-card-note">
             Gateway gap: {listed.gap}. Maru can manage allowlisted OpenClaw files today; this type
@@ -545,6 +563,7 @@ function TypePanel({
           agentId={agentId}
           file={editing}
           canWrite={canWrite}
+          server={server}
           onClose={() => setEditing(null)}
           onSaved={(file) => {
             setEditing(file)
@@ -557,6 +576,7 @@ function TypePanel({
           label={pendingName}
           confirmWord={pendingName.split('/').pop() ?? pendingName}
           extraCodeAck={type === 'artifacts-code'}
+          server={server}
           busy={busy}
           onCancel={() => {
             setConfirm(null)
@@ -570,6 +590,7 @@ function TypePanel({
           label={`all ${tabMeta?.label ?? type}`}
           confirmWord={tabMeta?.label ?? type}
           extraCodeAck={type === 'artifacts-code'}
+          server={server}
           busy={busy}
           onCancel={() => setConfirm(null)}
           onConfirm={() => void clearAll()}
@@ -673,6 +694,7 @@ export function MemorySettings() {
 
   const selectedAgentId =
     agentId && agents.some((agent) => agent.id === agentId) ? agentId : (agents[0]?.id ?? '')
+  const server = agents.find((agent) => agent.id === selectedAgentId)?.backend === 'maru-server'
 
   useEffect(() => {
     if (!memory || !selectedAgentId) return
@@ -734,7 +756,14 @@ export function MemorySettings() {
   return (
     <section className="memory-settings" aria-label="Memory">
       <Group title="Bot">
-        <Row label="Bot" description="Memory and artifacts are per bot workspace.">
+        <Row
+          label="Bot"
+          description={
+            server
+              ? 'Memory files live in the bot folder on Maru Server.'
+              : 'Memory and artifacts are per bot workspace.'
+          }
+        >
           <ChoiceMenu
             name="Bot"
             text={agentOptions.find((agent) => agent.id === selectedAgentId)?.label ?? 'Pick a bot'}
@@ -764,19 +793,21 @@ export function MemorySettings() {
             }}
           />
         </Row>
-        <Row
-          label="Legacy files"
-          description="Copies legacy OpenClaw files into the new layout. The originals stay."
-        >
-          <button
-            type="button"
-            className="text-button"
-            disabled={!canWrite}
-            onClick={() => void migrate()}
+        {!server && (
+          <Row
+            label="Legacy files"
+            description="Copies legacy OpenClaw files into the new layout. The originals stay."
           >
-            Run migration
-          </button>
-        </Row>
+            <button
+              type="button"
+              className="text-button"
+              disabled={!canWrite}
+              onClick={() => void migrate()}
+            >
+              Run migration
+            </button>
+          </Row>
+        )}
         {migrateStatus && (
           <p className="settings-card-note" role="status">
             {migrateStatus}
@@ -798,6 +829,7 @@ export function MemorySettings() {
           type={tab}
           canWrite={canWrite}
           writeReason={writeReason}
+          server={server}
         />
       )}
     </section>
