@@ -11,12 +11,10 @@ import {
   listWorkersFor,
   markConversationWorkersSeen,
   readWorkerInbox,
-  rerunWorker,
   startWorker,
-  steerWorker,
-  stopWorker,
   updateWorker,
 } from "../workers/workers.js";
+import { rerunWorkerNow, steerWorkerNow, stopWorkerNow } from "../workers/launch.js";
 import { deleteBotFile, listBotFiles, provisionBotFolder, readBotFile, removeBotFolder, writeBotFile } from "../bots/files.js";
 import { readProfile, writeProfile } from "../bots/profile.js";
 import { proposeConnectCard, resolveConnectCards } from "../connectors/card.js";
@@ -216,15 +214,15 @@ const HANDLERS: { readonly [M in MethodName]?: Handler<M> } = {
   "worker.update": (services, caller, params) => updateWorker(services, caller, params),
   "worker.finish": (services, caller, params) => finishWorker(services, caller, params),
   "worker.inbox": ({ db }, caller, params) => readWorkerInbox(db, caller, params.id),
-  "worker.steer": (services, caller, params) => {
-    steerWorker(services, caller, params);
+  "worker.steer": async (services, caller, params) => {
+    await steerWorkerNow(services, caller, params);
     return {};
   },
   "worker.stop": (services, caller, params) => {
-    stopWorker(services, caller, params);
+    stopWorkerNow(services, caller, params);
     return {};
   },
-  "worker.rerun": (services, caller, params) => rerunWorker(services, caller, params),
+  "worker.rerun": (services, caller, params) => rerunWorkerNow(services, caller, params),
   "worker.dismiss": (services, caller, params) => dismissWorker(services, caller, params),
   "approval.list": (services) => ({ approvals: listApprovals(services.db, services.hub, services.now().toISOString()) }),
   "approval.resolve": (services, caller, params) =>

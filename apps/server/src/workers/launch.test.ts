@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import type { Worker } from "@chaeyn/maru-protocol";
 import { callMethod } from "../cli/client.js";
+import { DaemonError } from "../daemon/errors.js";
 import { MethodError } from "../protocol/errors.js";
 import {
   WORKER_RUN_ENGINES,
@@ -14,6 +15,7 @@ import {
   parseWorkerTarget,
   runEngineOf,
   runFactOf,
+  tmuxLiteral,
 } from "./launch.js";
 import { bootTmuxWorld, closeTmuxWorlds, killWindow, tmuxWindows, until, type TmuxWorld } from "./tmux-world.test-util.js";
 
@@ -148,6 +150,98 @@ describe("launchWorker and checkWorker", () => {
   }, 60_000);
 });
 
+describe("controls and the watcher", () => {
+  it("steers at once, reopens on a follow-up, stops, and reruns under the same owner", async () => {
+    const world = await bootTmuxWorld();
+    const socket = world.daemon.socketPath;
+    const recorded = await record(world, "wrk-1", "claude");
+    const launched = await launchWorker(world.services, "wrk-1", { device: world.primary, folder: world.work });
+    await ready(world, launched);
+    const input = (): string[] => (existsSync(join(world.work, "input.log")) ? readFileSync(join(world.work, "input.log"), "utf8").split("\n").filter((line) => line !== "") : []);
+
+    await callMethod(socket, "worker.steer", { id: "wrk-1", key: "k-s1", text: "note; -l two;" });
+    await callMethod(socket, "worker.steer", { id: "wrk-1", key: "k-s1", text: "note; -l two;" });
+    await until(input, (lines) => lines.length > 0, "the first steer");
+    expect(input()).toEqual(["note; -l two;"]);
+    expect(await inbox(world, "wrk-1")).toEqual([]);
+
+    await callMethod(socket, "worker.steer", { id: "wrk-1", key: "k-s2", text: "finish" });
+    const turnEnded = await until(() => read(world, "wrk-1"), (worker) => worker.status === "done", "the watcher to see the turn end");
+    expect(turnEnded).toMatchObject({ seen: false, capabilities: LIVE, tmux: launched.tmux });
+
+    await callMethod(socket, "worker.steer", { id: "wrk-1", key: "k-s3", text: "more" });
+    expect(await read(world, "wrk-1")).toMatchObject({ status: "running", seen: true });
+    await until(input, (lines) => lines.includes("more"), "the follow-up");
+    for (let round = 0; round < 5; round += 1) {
+      await new Promise((resolve) => setTimeout(resolve, 100));
+      expect((await read(world, "wrk-1")).status).toBe("running");
+    }
+    await callMethod(socket, "worker.steer", { id: "wrk-1", key: "k-s4", text: "finish" });
+    await until(() => read(world, "wrk-1"), (worker) => worker.status === "done", "the second turn end");
+
+    await callMethod(socket, "worker.steer", { id: "wrk-1", key: "k-s5", text: "again" });
+    expect((await read(world, "wrk-1")).status).toBe("running");
+    expect((await callMethod(socket, "worker.rerun", { id: "wrk-1", key: "k-r0" })).tmux).toBe(launched.tmux);
+
+    await callMethod(socket, "worker.stop", { id: "wrk-1", key: "k-stop" });
+    expect((await read(world, "wrk-1")).stopRequested).toBe(true);
+    const cancelled = await until(() => read(world, "wrk-1"), (worker) => worker.status === "cancelled", "the stop");
+    expect(cancelled).toMatchObject({ capabilities: ["rerun"], stopRequested: true, tmux: launched.tmux });
+    await until(() => tmuxWindows(world.runEnv), (windows) => windows.length === 0, "the window to close");
+    expect(await inbox(world, "wrk-1")).toEqual([]);
+    expect(await refusal(() => callMethod(socket, "worker.steer", { id: "wrk-1", key: "k-s6", text: "late" }))).toEqual({
+      code: "forbidden",
+      message: "this worker cannot steer",
+    });
+
+    const rerun = await callMethod(socket, "worker.rerun", { id: "wrk-1", key: "k-r1" });
+    expect(rerun).toMatchObject({
+      id: "wrk-1",
+      bot: recorded.bot,
+      conversation: recorded.conversation,
+      status: "running",
+      stopRequested: false,
+      seen: true,
+      capabilities: LIVE,
+      device: world.primary,
+      folder: world.work,
+    });
+    expect(rerun.tmux).not.toBe(launched.tmux);
+    expect(tmuxWindows(world.runEnv)).toEqual([rerun.tmux]);
+    expect((await callMethod(socket, "worker.rerun", { id: "wrk-1", key: "k-r1" })).tmux).toBe(rerun.tmux);
+    expect(tmuxWindows(world.runEnv)).toEqual([rerun.tmux]);
+
+    await ready(world, rerun);
+    await callMethod(socket, "worker.steer", { id: "wrk-1", key: "k-s7", text: "quit" });
+    const done = await until(() => read(world, "wrk-1"), (worker) => worker.status !== "running", "the rerun to exit");
+    expect(done).toMatchObject({ status: "done", bot: "bot-1", capabilities: ["rerun"] });
+    expect(input()).toEqual(["note; -l two;", "finish", "more", "finish", "again", "quit"]);
+  }, 60_000);
+
+  it("escapes a trailing semicolon for tmux", () => {
+    expect(tmuxLiteral("plain")).toBe("plain");
+    expect(tmuxLiteral("a; b")).toBe("a; b");
+    expect(tmuxLiteral("done;")).toBe("done\\;");
+  });
+});
+
+async function read(world: TmuxWorld, id: string): Promise<Worker> {
+  const { workers } = await callMethod(world.daemon.socketPath, "worker.list", { bot: "bot-1" });
+  const worker = workers.find((item) => item.id === id);
+  if (worker === undefined) throw new Error(`no worker ${id}`);
+  return worker;
+}
+
+async function inbox(world: TmuxWorld, id: string): Promise<readonly unknown[]> {
+  return (await callMethod(world.daemon.socketPath, "worker.inbox", { id })).requests;
+}
+
+async function ready(world: TmuxWorld, worker: Worker): Promise<void> {
+  if (worker.tmux === null) throw new Error("no tmux target");
+  const dir = join(world.dataDir, "runs", worker.tmux.slice("maru-runs:".length));
+  await until(() => (existsSync(join(dir, "tty.log")) ? readFileSync(join(dir, "tty.log"), "utf8") : ""), (log) => log.includes("ready"), "the agent to be ready");
+}
+
 async function record(world: TmuxWorld, id: string, engine: string): Promise<Worker> {
   return callMethod(world.daemon.socketPath, "worker.start", {
     id,
@@ -161,9 +255,8 @@ async function record(world: TmuxWorld, id: string, engine: string): Promise<Wor
 }
 
 async function type(world: TmuxWorld, worker: Worker, line: string): Promise<void> {
+  await ready(world, worker);
   if (worker.tmux === null) throw new Error("no tmux target");
-  const dir = join(world.dataDir, "runs", worker.tmux.slice("maru-runs:".length));
-  await until(() => readFileSync(join(dir, "tty.log"), "utf8"), (log) => log.includes("ready"), "the agent to be ready");
   const [session = "", window = ""] = worker.tmux.split(":");
   execFileSync("tmux", ["-u", "send-keys", "-t", `=${session}:=${window}`, "-l", line], { env: world.runEnv, timeout: 5_000 });
   execFileSync("tmux", ["-u", "send-keys", "-t", `=${session}:=${window}`, "Enter"], { env: world.runEnv, timeout: 5_000 });
@@ -183,7 +276,7 @@ async function refusal(attempt: () => Promise<unknown>): Promise<{ code: string;
   try {
     await attempt();
   } catch (error) {
-    if (error instanceof MethodError) return { code: error.code, message: error.message };
+    if (error instanceof MethodError || error instanceof DaemonError) return { code: error.code, message: error.message };
     throw error;
   }
   throw new Error("expected a refusal");

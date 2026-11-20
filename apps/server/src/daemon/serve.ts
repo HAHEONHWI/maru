@@ -20,6 +20,7 @@ import { registerPrimary } from "../devices/devices.js";
 import { PairingCodes } from "../devices/pairing.js";
 import { noteSecretsUnlocked, startModelMaintenance } from "../models/refresh.js";
 import { startScheduler } from "../routines/scheduler.js";
+import { createWorkerWatcher } from "../workers/launch.js";
 import type { Services } from "../protocol/dispatch.js";
 import type { FetchLike } from "../providers/index.js";
 import { Hub } from "../protocol/hub.js";
@@ -102,6 +103,7 @@ export interface ServeOptions {
   /** Model calls. Tests pass a fake. The default loads the account's provider. */
   readonly loadProvider?: ProviderSource;
   readonly ready?: (services: Services) => void;
+  readonly workerWatchMs?: number;
   /**
    * When true, exit the process if shutdown is still running after
    * {@link STOP_DEADLINE_MS}, or if a handle is still keeping the loop alive.
@@ -127,6 +129,7 @@ interface Started {
   readonly mcp: McpClient;
   readonly state: DaemonStatus;
   readonly stopModels: () => void;
+  readonly stopWorkers: () => Promise<void>;
 }
 
 /**
@@ -155,6 +158,7 @@ export async function startDaemon(options: ServeOptions): Promise<RunningDaemon>
     if (closed) return;
     closed = true;
     started.stopModels();
+    await closeQuietly(() => started.stopWorkers());
     armExitDeadline(options.exitProcess);
     started.logger.write("info", "stopping");
     await closeQuietly(() => started.sockets.close());
@@ -271,6 +275,8 @@ async function openListeners(options: ServeOptions, paths: DataPaths, host: stri
     options.ready?.(services);
     const maintenance = startModelMaintenance(services);
     const stopScheduler = startScheduler(services);
+    const watcher = createWorkerWatcher(services, options.workerWatchMs);
+    watcher.start();
     return {
       paths,
       host,
@@ -286,6 +292,7 @@ async function openListeners(options: ServeOptions, paths: DataPaths, host: stri
         maintenance.stop();
         stopScheduler();
       },
+      stopWorkers: () => watcher.stop(),
     };
   } catch (error) {
     const attached = sockets;

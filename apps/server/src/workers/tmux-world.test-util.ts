@@ -115,6 +115,7 @@ async function serve(home: string, dataDir: string, runEnv: NodeJS.ProcessEnv): 
     env: {},
     stderr: () => undefined,
     runEnv,
+    workerWatchMs: 100,
     ready: (services) => {
       held.services = services;
     },
