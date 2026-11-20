@@ -47,6 +47,7 @@ import {
 } from "./listen.js";
 import { createLogger, type Logger } from "./log.js";
 import { runEnvOf } from "./run-env.js";
+import { createTicketStore } from "../terminal/tickets.js";
 import {
   DEFAULT_HOST,
   assertDataDirAllowed,
@@ -223,6 +224,7 @@ async function openListeners(options: ServeOptions, paths: DataPaths, host: stri
       },
     });
   const runEnv = runEnvOf(options.runEnv ?? process.env);
+  const now = () => new Date();
   const services: Services = {
     db,
     hub: new Hub(db, { dataDir: paths.root, runEnv }),
@@ -230,9 +232,10 @@ async function openListeners(options: ServeOptions, paths: DataPaths, host: stri
     secrets,
     fetch: options.fetch ?? globalThis.fetch,
     mcp,
-    now: () => new Date(),
+    now,
     dataDir: paths.root,
     runEnv,
+    tickets: createTicketStore(now),
     ...(options.mediaLimitBytes === undefined ? {} : { mediaLimitBytes: options.mediaLimitBytes }),
     ...(options.loadProvider === undefined ? {} : { loadProvider: options.loadProvider }),
   };
