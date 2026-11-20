@@ -779,7 +779,7 @@ function needsXvfb() {
 
 const ms = (value) => (Number.isFinite(value) ? `${value} ms` : "n/a");
 const LABEL_WIDTH = 44;
-const COLUMN_WIDTH = 18;
+const COLUMN_WIDTH = 26;
 
 const STARTUP_ROWS = [
   ["renderer starts loading", (startup) => ms(startup.rendererStartMs)],
