@@ -586,6 +586,7 @@ Decision order:
 - The Worker row stores where it ran and why ("pinned by you", "chosen by the bot", "most free memory"), and the dock shows it.
 - A running Worker does not move. Moving is stop and start again.
 - Bot turns run on the primary and are not placed.
+- **Pins on the wire.** A standing pin is `{ scope, target, device }` with scope `workspace` (target: the folder) or `bot` (target: the bot id), one per target. `pin.list`, `pin.set`, and `pin.clear` read and change them, `maru device pin ls / set / clear` are the commands, and each change sends a `pin` event with the whole list. A bot may call `pin.list` and `pin.set`; `pin.clear` is for the owner. Migration 21 `pins` holds them.
 
 ### 2.13 What changes in the app
 
