@@ -28,8 +28,10 @@ import {
   type SendResult,
   type SessionHistory,
 } from '../../shared/assistant'
+import { serverMediaRef } from '../../shared/local-files'
 import { teamSessionKey, type SaveTeamInput, type TeamResult } from '../../shared/teams'
 import { MaruServerCallError, type ServerRoster } from './client'
+import type { ServerMedia } from './media'
 
 export const PAGE_SIZE = 50
 
@@ -41,6 +43,7 @@ export type ServerAssistantDeps = {
   ): Promise<Result<M>>
   roster(): ServerRoster
   emit(push: AssistantPush): void
+  upload?: ServerMedia['upload']
   newId?: () => string
 }
 
@@ -176,7 +179,7 @@ function toRunAttempt(attempt: Attempt): RunAttempt {
 }
 
 function toAttachment(file: Attachment) {
-  return { name: file.name, mimeType: file.type, size: file.size, ref: `media://${file.media}` }
+  return { name: file.name, mimeType: file.type, size: file.size, ref: serverMediaRef(file.media) }
 }
 
 function toStep(row: StepRow): RunStep {
@@ -507,11 +510,22 @@ export function createServerAssistant(deps: ServerAssistantDeps): ServerAssistan
       return { messages: draw(page.messages), hasMore: page.more }
     },
     async send(input) {
-      if (input.files.length > 0) {
-        return { ok: false, error: 'Files for Maru Server bots arrive with media upload (1.13d).' }
-      }
       try {
         const { id } = require(input.sessionKey)
+        if (input.replaceId && input.files.length > 0) {
+          return {
+            ok: false,
+            error: 'Editing a message to a Maru Server bot cannot change its files.',
+          }
+        }
+        const attachments: Attachment[] = []
+        for (const file of input.files) {
+          const uploaded = deps.upload
+            ? await deps.upload(file)
+            : { ok: false as const, error: 'Media upload is not available.' }
+          if (!uploaded.ok) return uploaded
+          attachments.push(uploaded.attachment)
+        }
         if (input.replaceId) {
           const edited = await deps.call('conversation.edit', {
             conversation: id,
@@ -525,6 +539,7 @@ export function createServerAssistant(deps: ServerAssistantDeps): ServerAssistan
           conversation: id,
           id: newId(),
           text: input.text,
+          ...(attachments.length > 0 ? { attachments } : {}),
           ...(input.replyToId ? { replyTo: input.replyToId } : {}),
           ...(input.queueMode === 'interrupt' ? { interrupt: true as const } : {}),
         })

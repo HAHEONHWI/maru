@@ -11,6 +11,7 @@ import { loadApprovedOperatorScopes, openGatewayBridge } from '../connection/gat
 import { parseGroupSessionKey } from '../../shared/groups'
 import { parseSaveTeamInput } from '../../shared/teams'
 import { createServerAssistant } from '../server/assistant'
+import type { ServerMedia } from '../server/media'
 import { createServerControls, withServerChains } from '../server/controls'
 import { createServerMemory } from '../server/memory'
 import { createServerWorkers } from '../server/workers'
@@ -41,6 +42,7 @@ export function startAssistant(
     notificationSettings,
     dockBadge,
     serverRoster,
+    serverMedia,
     warn,
   }: {
     notificationSettings: NotificationSettingsStore
@@ -50,6 +52,7 @@ export function startAssistant(
       MaruServerService,
       'roster' | 'onRoster' | 'onEvent' | 'call' | 'view' | 'onView'
     >
+    serverMedia: Pick<ServerMedia, 'upload'>
     warn: (message: string) => void
   },
 ): AssistantService {
@@ -128,6 +131,7 @@ export function startAssistant(
     call: (method, params, answered) => serverRoster.call(method, params, answered),
     roster: () => serverRoster.roster(),
     emit: broadcast,
+    upload: (file) => serverMedia.upload(file),
   })
   const serverControls = createServerControls({
     call: (method, params) => serverRoster.call(method, params),

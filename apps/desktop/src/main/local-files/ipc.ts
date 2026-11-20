@@ -3,6 +3,7 @@ import type { BrowserWindow, IpcMain, WebContents } from 'electron'
 import {
   LOCAL_FILE_CHANNELS,
   parseGatewayMediaPath,
+  parseServerMediaRef,
   type LocalFileOpenResult,
   type LocalFileThumbnailResult,
 } from '../../shared/local-files'
@@ -20,6 +21,7 @@ export type LocalFilesIpcDeps = {
   chooseSavePath?: (name: string) => Promise<string | null>
   /** Fetches a Gateway media ref into a local cache file. */
   gatewayMedia?: (ref: string) => Promise<GatewayMediaResult>
+  serverMedia?: (ref: string) => Promise<GatewayMediaResult>
 }
 
 function fromAppWindow(getWindow: () => BrowserWindow | null, sender: WebContents): boolean {
@@ -35,11 +37,16 @@ export function registerLocalFilesIpc({
   showItemInFolder,
   chooseSavePath,
   gatewayMedia,
+  serverMedia,
 }: LocalFilesIpcDeps): () => void {
-  // Gateway media becomes a cached local file; every other value passes through to the path checks.
+  // Gateway and Maru Server media become cached local files; every other value passes through to the path checks.
   const materialize = async (
     raw: unknown,
   ): Promise<GatewayMediaResult | { ok: true; path: unknown }> => {
+    if (parseServerMediaRef(raw)) {
+      if (!serverMedia) return { ok: false, error: 'Not connected to a Maru Server.' }
+      return serverMedia(raw as string)
+    }
     if (!parseGatewayMediaPath(raw)) return { ok: true, path: raw }
     if (!gatewayMedia) return { ok: false, error: 'Not connected to a Gateway.' }
     return gatewayMedia(raw as string)

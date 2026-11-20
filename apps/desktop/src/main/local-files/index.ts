@@ -5,6 +5,7 @@ import { registerLocalFilesIpc } from './ipc'
 export type RegisterLocalFilesDeps = {
   getWindow: () => BrowserWindow | null
   gatewayMedia?: (ref: string) => Promise<GatewayMediaResult>
+  serverMedia?: (ref: string) => Promise<GatewayMediaResult>
 }
 
 export function registerLocalFiles(deps: RegisterLocalFilesDeps): () => void {
@@ -22,6 +23,7 @@ export function registerLocalFiles(deps: RegisterLocalFilesDeps): () => void {
       return result.canceled ? null : (result.filePath ?? null)
     },
     ...(deps.gatewayMedia ? { gatewayMedia: deps.gatewayMedia } : {}),
+    ...(deps.serverMedia ? { serverMedia: deps.serverMedia } : {}),
   })
 }
 

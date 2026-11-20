@@ -1,7 +1,8 @@
 import type { AttachmentInfo } from '../../shared/assistant'
 import { isHttpUrl } from '../../shared/browser'
 import { writeClipboardImage, writeClipboardText } from '../clipboard'
-import { isGatewayMedia, localPathOf, type PreviewImage } from './attachmentModel'
+import { isRemoteMedia } from '../../shared/local-files'
+import { localPathOf, type PreviewImage } from './attachmentModel'
 
 /** `image` put the bitmap on the clipboard; `link` copied the remote URL instead. */
 export type ImageCopyResult = 'image' | 'link'
@@ -68,9 +69,9 @@ export async function copyImageToClipboard(image: PreviewImage): Promise<ImageCo
   return 'link'
 }
 
-/** Save as… for the image: the full Gateway file when it has one, else the shown bytes. */
+/** Save as… for the image: the full media file when it has one, else the shown bytes. */
 export function saveImageAs(image: PreviewImage): void {
-  if (isGatewayMedia(image.localPath) && window.maru?.localFiles?.save) {
+  if (isRemoteMedia(image.localPath) && window.maru?.localFiles?.save) {
     void window.maru.localFiles.save(image.localPath, image.name)
     return
   }
