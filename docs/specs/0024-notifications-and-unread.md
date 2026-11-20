@@ -90,6 +90,17 @@ Clicking a notice focuses the window and pushes `open-session` for the session (
 
 `main/dock-badge.ts` owns `app.setBadgeCount`. Approvals and the assistant each set their own source; the badge shows the sum.
 
+### Maru Server bots (spec 0027, task 1.14d)
+
+A bot on a paired Maru Server has no settle window, no notice reducer, and no main-owned counts. The server owns the facts (spec 0027 §2.3) and the desktop renders them; the Gateway path above is unchanged.
+
+- **Counts.** Each server conversation (main and team) is a `Session` with `unreadCount` = the server's `unread` and `readSeq` = its read-through `seq`. A `read` event or a `conversation` event updates the roster, which re-broadcasts the index, so every device shows the same numbers without polling.
+- **Read marking.** `main/server/unread.ts` marks a chat read with `conversation.markRead` and the newest `seq` it has shown, only while the chat is open, the window is focused, and the renderer reports the bottom (`assistant.reading`). It sends nothing when the server already reads zero unread or is read through that `seq`. The other devices update from the `read` event.
+- **NEW divider.** Server messages carry their `seq`. The divider sits above the first assistant row with a `seq` after the `readSeq` captured when the chat opens (`firstUnreadAfterSeq`).
+- **Notifications.** Each `notice` event is one candidate notification. It passes through the same `gateNotice` (enabled, muted bot, muted team, focused and open). With preview off the body is "New message", "Reply failed", "Worker update", "Needs your input", or "Needs your approval". A click opens the notice's chat, which lands on the NEW divider.
+- **Dock badge.** A separate `server-unread` source adds the server's unread counts of the bots the roster shows to the Gateway count and pending approvals.
+- **Reactions, edit, and resend** call `message.react`, `conversation.edit`, and `conversation.retry` (1.8d). The `reaction` event from the server is applied to the same per-actor set as the call's result, so there is no optimistic copy that has to be reconciled.
+
 ## Security & approvals
 
 No new outward action. Notification bodies use text the user already receives. Settings hold no secrets.
@@ -99,6 +110,7 @@ No new outward action. Notification bodies use text the user already receives. S
 - Unit: the notice reducer (one notice per turn, mirror after final dropped, progress then final coalesced, reply outside a turn, internal and inter-session turns silent, burst collapsed to the latest, Worker done / failed only for a `subagent` session key, a parented group is a reply), gating (off, muted bot, muted group, visible, other bot open, unfocused), plain first line, settings parser, unread count and `readThrough` through Gateway changes and index reloads, Dock badge sum.
 - Unit: a quiet routine run neither notifies nor adds unread; a visible routine reply notifies with the bot's main chat as its target.
 - Renderer: sidebar badge sums replies and routine cards, and is not drawn when the bot is in `mutedAgents`; the divider uses `readThrough`; Notifications settings and the bot menu toggle `mutedAgents`; a team's menu toggles `mutedGroups`.
+- Maru Server bots: two protocol clients on `FakeMaruServer` show the same count, read-through `seq`, divider, and Dock badge; a read on one updates the other from the `read` event with no new `bot.list` or `conversation.read`; a scrolled-up or unfocused reader marks nothing; a notice shows once, follows preview, sound, and mute, and its chat opens at the divider.
 - Real macOS app: notification appearance, sound, click-to-open, Dock badge, Focus mode. Agents cannot run these on Linux CI.
 
 ## Open questions

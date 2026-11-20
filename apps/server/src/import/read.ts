@@ -1,8 +1,17 @@
-import { lstatSync, readdirSync, readFileSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { lstatSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { basename, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { id, isPlainObject, label, parse } from "@chaeyn/maru-protocol";
 import { errorCode } from "../daemon/errors.js";
 import { planOpenClawMcp } from "./mcp.js";
+import {
+  mediaName,
+  mediaRefsIn,
+  mediaRefsInEntry,
+  mediaTypeForName,
+  parseMediaRef,
+  resolveMediaFile,
+} from "./media.js";
 import {
   isInsideDirectory,
   matchChain,
@@ -10,9 +19,20 @@ import {
   type ImportFacts,
   type ImportPlan,
   type PlannedBot,
+  type PlannedConversation,
   type PlannedFile,
+  type PlannedMedia,
+  type PlannedMessage,
+  type PlannedReaction,
+  type PlannedRoutine,
+  type PlannedTranscript,
+  type PlannedTurn,
+  type PlannedWorker,
   type Skipped,
 } from "./model.js";
+import { routineSchedule } from "./schedule.js";
+import { readTranscript, sessionKind } from "./transcripts.js";
+import { plannedJob, sessionConversationId, sessionShape, teamTitle } from "./worker.js";
 
 const INSTRUCTION_FILES = ["AGENTS.md", "SOUL.md", "IDENTITY.md"] as const;
 const CREDENTIAL_NAMES = new Set([
@@ -38,17 +58,41 @@ interface ListedPath {
   readonly kind: "file" | "symlink";
 }
 
+interface SessionFile {
+  readonly agentId: string;
+  readonly key: string;
+  readonly file: string;
+}
+
+interface JobFile {
+  readonly agentId: string;
+  readonly relative: string;
+  readonly absolute: string;
+}
+
+interface MediaRefSite {
+  readonly agentId: string;
+  readonly ref: string;
+  readonly conversationSource: string;
+}
+
 export function readOpenClawState(
   stateDir: string,
   accounts: readonly ImportAccount[],
   importFolder: string,
   facts: ImportFacts,
+  now: string,
 ): ImportPlan {
   const root = resolve(stateDir);
   const config = readConfig(root);
   const skipped: Skipped[] = [];
   const bots: PlannedBot[] = [];
   const files: PlannedFile[] = [];
+  const jobFiles: JobFile[] = [];
+  const sessionFiles: SessionFile[] = [];
+  const mediaSites: MediaRefSite[] = [];
+  const workspaceMedia: MediaCandidate[] = [];
+  const transcripts: PlannedTranscript[] = [];
   const destinations = new Set<string>();
   const credentialPaths = new Set<string>();
   const mediaPaths = new Set<string>();
@@ -78,6 +122,7 @@ export function readOpenClawState(
   }
 
   const defaultId = chooseDefault(ready, config.defaultId);
+  const workspaces = new Map<string, string>();
   for (const agent of ready) {
     const matched = matchChain(agent.refs, accounts);
     bots.push({
@@ -93,6 +138,7 @@ export function readOpenClawState(
     for (const ref of matched.overflow) {
       skipped.push({ kind: "model", sourceId: `${agent.id} ${ref}`, reason: "chain is full" });
     }
+    workspaces.set(agent.id, agent.workspace);
     const workspace = readWorkspace({
       stateDir: root,
       agent,
@@ -103,38 +149,67 @@ export function readOpenClawState(
       destinations,
       credentialPaths,
       mediaPaths,
+      workspaceMedia,
+      jobFiles,
     });
     fileSource += workspace.files;
-    media += workspace.media;
-    const sessionCounts = readSessions(root, agent.id, skipped);
-    messages += sessionCounts.messages;
-    cards += sessionCounts.cards;
+    const sessions = readSessions(root, agent.id, now, skipped, sessionFiles, mediaSites);
+    messages += sessions.messages;
+    cards += sessions.cards;
+    if (sessions.transcript !== null) transcripts.push(sessions.transcript);
   }
 
   collectCredentials(root, credentialPaths, skipped);
-  media += collectStateMedia(root, mediaPaths, credentialPaths, skipped);
-  const routines = readJobs(root, skipped);
+  const mediaPlans = planMedia(root, workspaces, mediaSites, skipped);
+  const referenced = new Set(mediaPlans.map((item) => item.absolute));
+  for (const candidate of workspaceMedia) {
+    if (referenced.has(resolve(candidate.absolute))) continue;
+    media += 1;
+    skipped.push({ kind: "media", sourceId: candidate.sourceId, reason: "media not referenced" });
+  }
+  media += collectStateMedia(root, mediaPaths, credentialPaths, skipped, referenced);
+  const routines = readJobs(root, bots, defaultId, now);
+  const teams = planTeams(sessionFiles, bots);
+  const workers = planWorkers(root, sessionFiles, jobFiles, bots);
   const mcp = planOpenClawMcp(
     root,
     ready.map((agent) => agent.workspace),
     facts,
   );
+  const written = countWritten(transcripts);
 
   return {
     bots,
+    routines: routines.planned,
+    conversations: [...teams.conversations, ...workers.conversations],
+    workers: workers.workers,
+    media: mediaPlans,
     files,
     connectors: mcp.connectors,
-    skipped: [...skipped, ...mcp.skipped],
+    transcripts,
+    skipped: [...skipped, ...routines.skipped, ...teams.skipped, ...workers.skipped, ...mcp.skipped],
     counts: {
       bots: { source: botSource, imported: bots.length },
-      messages: { source: messages, imported: 0 },
-      cards: { source: cards, imported: 0 },
-      routines: { source: routines, imported: 0 },
+      messages: { source: messages, imported: written.messages },
+      cards: { source: cards, imported: written.cards },
+      routines: { source: routines.source, imported: routines.planned.length },
       files: { source: fileSource, imported: fileSource },
-      media: { source: media, imported: 0 },
+      media: { source: Math.max(media, mediaPlans.length), imported: mediaPlans.length },
       connectors: { source: mcp.source, imported: mcp.connectors.length },
     },
   };
+}
+
+function countWritten(transcripts: readonly PlannedTranscript[]): { readonly messages: number; readonly cards: number } {
+  let messages = 0;
+  let cards = 0;
+  for (const transcript of transcripts) {
+    for (const message of transcript.messages) {
+      if (message.kind === "card") cards += 1;
+      else messages += 1;
+    }
+  }
+  return { messages, cards };
 }
 
 interface WorkspaceInput {
@@ -147,13 +222,19 @@ interface WorkspaceInput {
   readonly destinations: Set<string>;
   readonly credentialPaths: Set<string>;
   readonly mediaPaths: Set<string>;
+  readonly workspaceMedia: MediaCandidate[];
+  readonly jobFiles: JobFile[];
 }
 
-function readWorkspace(input: WorkspaceInput): { readonly files: number; readonly media: number } {
+interface MediaCandidate {
+  readonly sourceId: string;
+  readonly absolute: string;
+}
+
+function readWorkspace(input: WorkspaceInput): { readonly files: number } {
   const instructions = new Map<string, Buffer>();
   const instructionOrigins: string[] = [];
   let fileSource = 0;
-  let media = 0;
   for (const listed of listTree(input.agent.workspace)) {
     const noted = `${input.agent.id}/${listed.relative}`;
     if (listed.kind === "symlink") {
@@ -166,11 +247,9 @@ function readWorkspace(input: WorkspaceInput): { readonly files: number; readonl
       continue;
     }
     if (isUnderMediaDir(listed.relative)) {
-      if (!input.mediaPaths.has(listed.absolute)) {
-        input.mediaPaths.add(listed.absolute);
-        input.skipped.push({ kind: "media", sourceId: noted, reason: "media not imported" });
-        media += 1;
-      }
+      if (input.mediaPaths.has(listed.absolute)) continue;
+      input.mediaPaths.add(listed.absolute);
+      input.workspaceMedia.push({ sourceId: noted, absolute: listed.absolute });
       continue;
     }
     const bytes = readFileSync(listed.absolute);
@@ -212,7 +291,11 @@ function readWorkspace(input: WorkspaceInput): { readonly files: number; readonl
     const destination = `bots/${input.agent.id}/${listed.relative}`;
     pushFile(input, { sourceId: destination, destination, bytes, origins: [origin] });
     if (WORKER_JOB.test(listed.relative)) {
-      input.skipped.push({ kind: "worker", sourceId: noted, reason: "worker row not imported" });
+      input.jobFiles.push({
+        agentId: input.agent.id,
+        relative: listed.relative,
+        absolute: listed.absolute,
+      });
     }
   }
   if (instructionOrigins.length > 0) {
@@ -230,7 +313,7 @@ function readWorkspace(input: WorkspaceInput): { readonly files: number; readonl
       origins: instructionOrigins,
     });
   }
-  return { files: fileSource, media };
+  return { files: fileSource };
 }
 
 function pushFile(input: WorkspaceInput, file: PlannedFile): void {
@@ -329,12 +412,22 @@ function chooseDefault(agents: readonly ReadyAgent[], requested: string | undefi
   return agents[0]?.id;
 }
 
-function readSessions(stateDir: string, agentId: string, skipped: Skipped[]): { readonly messages: number; readonly cards: number } {
+function readSessions(
+  stateDir: string,
+  agentId: string,
+  now: string,
+  skipped: Skipped[],
+  sessionFiles: SessionFile[],
+  mediaSites: MediaRefSite[],
+): { readonly messages: number; readonly cards: number; readonly transcript: PlannedTranscript | null } {
   const indexPath = join(stateDir, "agents", agentId, "sessions", "sessions.json");
   const index = readSessionIndex(stateDir, indexPath, skipped);
-  if (index === undefined) return { messages: 0, cards: 0 };
-  let messages = 0;
-  let cards = 0;
+  if (index === undefined) return { messages: 0, cards: 0, transcript: null };
+  const messages: PlannedMessage[] = [];
+  const turns: PlannedTurn[] = [];
+  const reactions: PlannedReaction[] = [];
+  let sourceMessages = 0;
+  let sourceCards = 0;
   for (const [key, value] of Object.entries(index)) {
     if (!isPlainObject(value) || typeof value.sessionId !== "string") {
       skipped.push({ kind: "transcript", sourceId: oneLine(key), reason: "session id is missing" });
@@ -345,11 +438,27 @@ function readSessions(stateDir: string, agentId: string, skipped: Skipped[]): { 
       skipped.push({ kind: "transcript", sourceId: oneLine(key), reason: "session id is missing" });
       continue;
     }
-    const counted = countTranscript(transcript, key, skipped);
-    messages += counted.messages;
-    cards += counted.cards;
+    const lines = readSessionLines(transcript, key, skipped);
+    if (lines === null) continue;
+    sessionFiles.push({ agentId, key, file: transcript });
+    collectMediaSites(lines, agentId, key, mediaSites);
+    const kind = sessionKind(key);
+    if (kind === null) {
+      if (sessionShape(key).kind === "other") {
+        skipped.push({ kind: "transcript", sourceId: oneLine(key), reason: "session kind not imported" });
+      }
+      continue;
+    }
+    const read = readTranscript(lines, { botId: agentId, key, kind, name: basename(transcript) }, now);
+    sourceMessages += read.sourceMessages;
+    sourceCards += read.sourceCards;
+    messages.push(...read.messages);
+    turns.push(...read.turns);
+    reactions.push(...read.reactions);
+    skipped.push(...read.skipped);
   }
-  return { messages, cards };
+  const transcript = messages.length === 0 && turns.length === 0 ? null : { botId: agentId, messages, turns, reactions };
+  return { messages: sourceMessages, cards: sourceCards, transcript };
 }
 
 function readSessionIndex(stateDir: string, file: string, skipped: Skipped[]): Record<string, unknown> | undefined {
@@ -390,75 +499,381 @@ function sessionFile(stateDir: string, agentId: string, sessionId: string): stri
   return absolute;
 }
 
-function countTranscript(file: string, sessionKey: string, skipped: Skipped[]): { readonly messages: number; readonly cards: number } {
+function readSessionLines(file: string, sessionKey: string, skipped: Skipped[]): readonly string[] | null {
   let info;
   try {
     info = lstatSync(file);
   } catch (error) {
     if (errorCode(error) === "ENOENT") {
-      skipped.push({ kind: "transcript", sourceId: basename(file), reason: "missing" });
-      return { messages: 0, cards: 0 };
+      skipped.push({ kind: "transcript", sourceId: oneLine(sessionKey), reason: "missing" });
+      return null;
     }
     throw error;
   }
   if (info.isSymbolicLink()) {
     skipped.push({ kind: "symlink", sourceId: basename(file), reason: "not followed" });
-    return { messages: 0, cards: 0 };
+    return null;
   }
-  if (!info.isFile()) return { messages: 0, cards: 0 };
-  const card = sessionKey.includes(":briefing") || sessionKey.includes(":cron:");
-  const lines = readFileSync(file, "utf8").split("\n");
-  let messages = 0;
-  let cards = 0;
-  for (const [index, line] of lines.entries()) {
+  if (!info.isFile()) return null;
+  return readFileSync(file, "utf8").split("\n");
+}
+
+function collectMediaSites(lines: readonly string[], agentId: string, key: string, mediaSites: MediaRefSite[]): void {
+  const conversationSource = sessionConversationId(key);
+  for (const line of lines) {
     if (line.length === 0) continue;
     let parsed: unknown;
     try {
       parsed = JSON.parse(line) as unknown;
     } catch {
-      skipped.push({ kind: "transcript", sourceId: `${basename(file)}:${String(index + 1)}`, reason: "not JSON" });
       continue;
     }
-    if (!isPlainObject(parsed) || parsed.type !== "message") continue;
-    if (card) cards += 1;
-    else messages += 1;
+    if (!isPlainObject(parsed)) continue;
+    const refs = parsed.type === "message" ? mediaRefsIn(line) : mediaRefsInEntry(parsed);
+    for (const ref of refs) mediaSites.push({ agentId, ref, conversationSource });
   }
-  return { messages, cards };
 }
 
-function readJobs(stateDir: string, skipped: Skipped[]): number {
+interface Routines {
+  readonly planned: readonly PlannedRoutine[];
+  readonly source: number;
+  readonly skipped: readonly Skipped[];
+}
+
+function readJobs(
+  stateDir: string,
+  bots: readonly PlannedBot[],
+  defaultId: string | undefined,
+  now: string,
+): Routines {
   const file = join(stateDir, "cron", "jobs.json");
+  const skipped: Skipped[] = [];
   let info;
   try {
     info = lstatSync(file);
   } catch (error) {
-    if (errorCode(error) === "ENOENT") return 0;
+    if (errorCode(error) === "ENOENT") return { planned: [], source: 0, skipped };
     throw error;
   }
   if (info.isSymbolicLink()) {
     skipped.push({ kind: "symlink", sourceId: "cron/jobs.json", reason: "not followed" });
-    return 0;
+    return { planned: [], source: 0, skipped };
   }
-  if (!info.isFile()) return 0;
+  if (!info.isFile()) return { planned: [], source: 0, skipped };
   let parsed: unknown;
   try {
     parsed = JSON.parse(readFileSync(file, "utf8")) as unknown;
   } catch {
     skipped.push({ kind: "routine", sourceId: "cron/jobs.json", reason: "not JSON" });
-    return 0;
+    return { planned: [], source: 0, skipped };
   }
-  if (!isPlainObject(parsed) || !Array.isArray(parsed.jobs)) return 0;
-  let count = 0;
+  if (!isPlainObject(parsed) || !Array.isArray(parsed.jobs)) return { planned: [], source: 0, skipped };
+  const planned: PlannedRoutine[] = [];
+  const seen = new Set<string>();
+  let source = 0;
   for (const job of parsed.jobs) {
     if (!isPlainObject(job) || typeof job.id !== "string" || job.id.length === 0) continue;
-    count += 1;
-    skipped.push({
-      kind: "routine",
-      sourceId: oneLine(job.id),
-      reason: job.system === true ? "system job left out" : "routine not imported",
+    source += 1;
+    const jobId = oneLine(job.id);
+    if (isSystemJob(job)) {
+      skipped.push({ kind: "routine", sourceId: jobId, reason: "system job left out" });
+      continue;
+    }
+    const botId = jobBot(job, bots, defaultId);
+    if (botId === null) {
+      skipped.push({ kind: "routine", sourceId: jobId, reason: "no bot to own the routine" });
+      continue;
+    }
+    const id = routineId(botId, job.id, seen);
+    if (id === null) {
+      skipped.push({ kind: "routine", sourceId: jobId, reason: "id is not usable" });
+      continue;
+    }
+    seen.add(id);
+    const name = routineName(job, job.id);
+    const prompt = typeof job.prompt === "string" ? oneLine(job.prompt) : "";
+    const converted = routineSchedule(job.schedule);
+    if (!converted.ok) {
+      const expression = converted.expression ?? "";
+      skipped.push({
+        kind: "routine",
+        sourceId: jobId,
+        reason:
+          expression.length > 0
+            ? `imported disabled; the schedule "${expression}" is not supported`
+            : "imported disabled; the schedule is not supported",
+      });
+      planned.push({
+        sourceId: jobId,
+        id,
+        botId,
+        name,
+        prompt: prompt.length > 0 ? prompt : name,
+        schedule: { kind: "once", at: now },
+        enabled: false,
+      });
+      continue;
+    }
+    planned.push({
+      sourceId: jobId,
+      id,
+      botId,
+      name,
+      prompt: prompt.length > 0 ? prompt : name,
+      schedule: converted.schedule,
+      enabled: job.enabled !== false,
     });
   }
-  return count;
+  return { planned, source, skipped };
+}
+
+const SYSTEM_NAMES = new Set(["heartbeat"]);
+
+function isSystemJob(job: Record<string, unknown>): boolean {
+  if (job.system === true || job.builtin === true || job.managed === true) return true;
+  const candidates = [job.id, job.name];
+  return candidates.some((value) => typeof value === "string" && SYSTEM_NAMES.has(value.toLowerCase()));
+}
+
+function jobBot(job: Record<string, unknown>, bots: readonly PlannedBot[], defaultId: string | undefined): string | null {
+  const named = [job.agentId, job.effectiveAgentId].filter((value): value is string => typeof value === "string");
+  for (const candidate of named) {
+    if (bots.some((bot) => bot.id === candidate)) return candidate;
+  }
+  if (defaultId !== undefined && bots.some((bot) => bot.id === defaultId)) return defaultId;
+  return bots[0]?.id ?? null;
+}
+
+function routineId(botId: string, raw: string, seen: ReadonlySet<string>): string | null {
+  const trimmed = raw.trim();
+  const direct = parse(id, trimmed).ok ? trimmed : null;
+  if (direct !== null && !seen.has(direct)) return direct;
+  const cleaned = trimmed.replace(/[^A-Za-z0-9._:-]/g, "-").replace(/^[^A-Za-z0-9]+/, "");
+  const base = cleaned.length > 0 ? cleaned : "routine";
+  const prefixed = `${botId}-${base}`.slice(0, 128);
+  if (parse(id, prefixed).ok && !seen.has(prefixed)) return prefixed;
+  for (let index = 2; index < 100; index += 1) {
+    const candidate = `${prefixed}-${String(index)}`.slice(0, 128);
+    if (parse(id, candidate).ok && !seen.has(candidate)) return candidate;
+  }
+  return null;
+}
+
+function routineName(job: Record<string, unknown>, fallback: string): string {
+  for (const field of ["displayName", "name", "title"]) {
+    const value = job[field];
+    if (typeof value === "string") {
+      const parsed = parse(label, oneLine(value));
+      if (parsed.ok) return parsed.value;
+    }
+  }
+  const parsed = parse(label, oneLine(fallback));
+  return parsed.ok ? parsed.value : "Routine";
+}
+
+interface PlannedTeams {
+  readonly conversations: readonly PlannedConversation[];
+  readonly skipped: readonly Skipped[];
+}
+
+function planTeams(sessionFiles: readonly SessionFile[], bots: readonly PlannedBot[]): PlannedTeams {
+  const conversations: PlannedConversation[] = [];
+  const skipped: Skipped[] = [];
+  const seen = new Set<string>();
+  for (const session of sessionFiles) {
+    const shape = sessionShape(session.key);
+    if (shape.kind !== "team") continue;
+    const coordinator = session.key.split(":")[1];
+    if (coordinator === undefined || !bots.some((bot) => bot.id === coordinator)) {
+      skipped.push({ kind: "team", sourceId: oneLine(session.key), reason: "no imported bot leads the team" });
+      continue;
+    }
+    const id = sessionConversationId(session.key);
+    if (seen.has(id)) continue;
+    seen.add(id);
+    conversations.push({
+      sourceId: session.key,
+      id,
+      botId: coordinator,
+      kind: "team",
+      title: teamTitle(shape.slug),
+    });
+  }
+  return { conversations, skipped };
+}
+
+interface PlannedWorkers {
+  readonly conversations: readonly PlannedConversation[];
+  readonly workers: readonly PlannedWorker[];
+  readonly skipped: readonly Skipped[];
+}
+
+function planWorkers(
+  stateDir: string,
+  sessionFiles: readonly SessionFile[],
+  jobFiles: readonly JobFile[],
+  bots: readonly PlannedBot[],
+): PlannedWorkers {
+  const conversations: PlannedConversation[] = [];
+  const workers: PlannedWorker[] = [];
+  const skipped: Skipped[] = [];
+  const seen = new Set<string>();
+  const known = new Set(bots.map((bot) => bot.id));
+
+  for (const session of sessionFiles) {
+    const shape = sessionShape(session.key);
+    if (shape.kind !== "subagent") continue;
+    const owner = session.key.split(":")[1];
+    if (owner === undefined || !known.has(owner)) {
+      skipped.push({ kind: "worker", sourceId: oneLine(session.key), reason: "no imported bot owns the session" });
+      continue;
+    }
+    const conversationId = sessionConversationId(session.key);
+    const id = workerId(owner, session.key);
+    if (id === null || seen.has(id)) continue;
+    seen.add(id);
+    conversations.push({
+      sourceId: session.key,
+      id: conversationId,
+      botId: owner,
+      kind: "worker",
+      title: shape.label,
+    });
+    workers.push({
+      sourceId: session.key,
+      id,
+      botId: owner,
+      conversationSource: `agent:${owner}:main`,
+      kind: "local-agent",
+      status: "done",
+      title: shape.label,
+      prompt: shape.label,
+      engine: null,
+      progress: null,
+      links: null,
+      startedAt: fileTime(session.file),
+      updatedAt: fileTime(session.file),
+      transcriptConversationId: conversationId,
+    });
+  }
+
+  for (const job of jobFiles) {
+    const sourceId = posixRelative(stateDir, job.absolute);
+    let value: unknown;
+    try {
+      value = JSON.parse(readFileSync(job.absolute, "utf8")) as unknown;
+    } catch {
+      skipped.push({ kind: "worker", sourceId, reason: "not JSON" });
+      continue;
+    }
+    const record = plannedJob(value);
+    if (record === null) {
+      skipped.push({ kind: "worker", sourceId, reason: "not a worker record" });
+      continue;
+    }
+    const owner = record.agentId !== null && known.has(record.agentId) ? record.agentId : job.agentId;
+    if (!known.has(owner)) {
+      skipped.push({ kind: "worker", sourceId, reason: "no imported bot owns the record" });
+      continue;
+    }
+    const id = workerId(owner, record.id);
+    if (id === null || seen.has(id)) {
+      skipped.push({ kind: "worker", sourceId, reason: "id is not usable" });
+      continue;
+    }
+    seen.add(id);
+    workers.push({
+      sourceId,
+      id,
+      botId: owner,
+      conversationSource: `agent:${owner}:main`,
+      kind: record.kind,
+      status: record.status,
+      title: record.title,
+      prompt: record.prompt,
+      engine: record.engine,
+      progress: record.progress,
+      links: record.links,
+      startedAt: record.startedAt,
+      updatedAt: record.updatedAt,
+      transcriptConversationId: null,
+    });
+  }
+
+  return { conversations, workers, skipped };
+}
+
+function workerId(botId: string, recordId: string): string | null {
+  const combined = `${botId}:${recordId}`;
+  if (parse(id, combined).ok) return combined;
+  const cleaned = combined.replace(/[^A-Za-z0-9._:-]/g, "-").replace(/^[^A-Za-z0-9]+/, "");
+  const candidate = cleaned.slice(0, 128);
+  return parse(id, candidate).ok ? candidate : null;
+}
+
+function fileTime(path: string): string {
+  try {
+    return statSync(path).mtime.toISOString();
+  } catch {
+    return new Date(0).toISOString();
+  }
+}
+
+function planMedia(
+  stateDir: string,
+  workspaces: ReadonlyMap<string, string>,
+  sites: readonly MediaRefSite[],
+  skipped: Skipped[],
+): PlannedMedia[] {
+  const planned: PlannedMedia[] = [];
+  const byHash = new Set<string>();
+  const reported = new Set<string>();
+  for (const site of sites) {
+    const ref = parseMediaRef(site.ref);
+    if (ref === null) {
+      if (isMediaRefShape(site.ref) && !reported.has(site.ref)) {
+        reported.add(site.ref);
+        skipped.push({ kind: "media", sourceId: oneLine(site.ref), reason: "media reference is not understood" });
+      }
+      continue;
+    }
+    const workspace = workspaces.get(site.agentId) ?? stateDir;
+    const absolute = resolveMediaFile({ stateDir, workspace }, ref);
+    if (absolute === null) {
+      if (!reported.has(site.ref)) {
+        reported.add(site.ref);
+        skipped.push({ kind: "media", sourceId: oneLine(site.ref), reason: "file is missing" });
+      }
+      continue;
+    }
+    const name = mediaName(absolute);
+    let hash: string;
+    try {
+      hash = createHash("sha256").update(readFileSync(absolute)).digest("hex");
+    } catch {
+      skipped.push({ kind: "media", sourceId: oneLine(site.ref), reason: "file is not readable" });
+      continue;
+    }
+    if (byHash.has(hash)) continue;
+    byHash.add(hash);
+    planned.push({
+      sourceId: `media:${posixRelative(stateDir, absolute)}`,
+      absolute,
+      hash,
+      name,
+      type: mediaTypeForName(name),
+      conversationSource: site.conversationSource,
+    });
+  }
+  return planned;
+}
+
+function isMediaRefShape(value: string): boolean {
+  return (
+    /^media:\/\/inbound\//i.test(value) ||
+    value.startsWith("/api/chat/media/outgoing/") ||
+    value.startsWith("/__openclaw__/assistant-media")
+  );
 }
 
 function collectCredentials(stateDir: string, seen: Set<string>, skipped: Skipped[]): void {
@@ -517,7 +932,13 @@ function noteTree(dir: string, stateDir: string, seen: Set<string>, skipped: Ski
   }
 }
 
-function collectStateMedia(stateDir: string, seen: Set<string>, credentials: Set<string>, skipped: Skipped[]): number {
+function collectStateMedia(
+  stateDir: string,
+  seen: Set<string>,
+  credentials: Set<string>,
+  skipped: Skipped[],
+  referenced: ReadonlySet<string>,
+): number {
   const root = join(stateDir, "media");
   let info;
   try {
@@ -551,10 +972,10 @@ function collectStateMedia(stateDir: string, seen: Set<string>, credentials: Set
         noteCredential(credentials, skipped, sourceId);
         continue;
       }
-      if (seen.has(absolute)) continue;
+      if (seen.has(absolute) || referenced.has(resolve(absolute))) continue;
       seen.add(absolute);
       count += 1;
-      skipped.push({ kind: "media", sourceId, reason: "media not imported" });
+      skipped.push({ kind: "media", sourceId, reason: "media not referenced" });
     }
   };
   walk(root, "");

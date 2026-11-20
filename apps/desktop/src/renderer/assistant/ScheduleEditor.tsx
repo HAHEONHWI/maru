@@ -1,14 +1,9 @@
 import * as Dialog from '@radix-ui/react-dialog'
 import * as RadioGroup from '@radix-ui/react-radio-group'
 import { useId, useState } from 'react'
-import type { Routine, RoutineScheduleInput } from '../../shared/assistant'
+import type { Routine } from '../../shared/assistant'
+import { buildScheduleInput, initialDraft, type ScheduleDraft } from './scheduleDraft'
 import {
-  buildCronFromDraft,
-  buildInterval,
-  buildOnce,
-  draftFromRoutine,
-  localDateTimeValue,
-  parseLocalDateTime,
   routineAllowsMultipleTimes,
   routineEditorFor,
   WEEKDAY_CHIPS,
@@ -204,61 +199,6 @@ function WeeklyFields({
   )
 }
 
-/** Everything the three editors can hold; only the one matching the routine is shown. */
-type ScheduleDraft = {
-  weekly: RoutineScheduleDraft
-  amount: string
-  unit: IntervalUnit
-  at: string
-}
-
-const HOUR_MS = 3_600_000
-
-function initialDraft(routine: Routine, editor: RoutineEditor): ScheduleDraft {
-  const at = editor.kind === 'once' && editor.atMs !== null ? editor.atMs : Date.now() + HOUR_MS
-  return {
-    weekly: draftFromRoutine(routine.cronExpr, routine.tz),
-    amount: editor.kind === 'interval' ? String(editor.amount) : '30',
-    unit: editor.kind === 'interval' ? editor.unit : 'minutes',
-    at: localDateTimeValue(at),
-  }
-}
-
-type BuiltSchedule =
-  { ok: true; input: RoutineScheduleInput; schedule: string } | { ok: false; error: string }
-
-/** Validates the visible editor and turns it into a `cron.update` request. */
-function buildScheduleInput(
-  editor: RoutineEditor,
-  draft: ScheduleDraft,
-  now: number,
-): BuiltSchedule {
-  switch (editor.kind) {
-    case 'weekly': {
-      const built = buildCronFromDraft(draft.weekly)
-      if (!built.ok) return built
-      return {
-        ok: true,
-        input: { days: draft.weekly.days, times: draft.weekly.times },
-        schedule: built.schedule,
-      }
-    }
-    case 'interval': {
-      const amount = /^\d+$/.test(draft.amount.trim()) ? Number(draft.amount.trim()) : Number.NaN
-      const built = buildInterval(amount, draft.unit)
-      if (!built.ok) return built
-      return { ok: true, input: { kind: 'every', everyMs: built.value }, schedule: built.schedule }
-    }
-    case 'once': {
-      const built = buildOnce(parseLocalDateTime(draft.at), now)
-      if (!built.ok) return built
-      return { ok: true, input: { kind: 'at', atMs: built.value }, schedule: built.schedule }
-    }
-    case 'readonly':
-      return { ok: false, error: editor.reason }
-  }
-}
-
 const UNITS: { id: IntervalUnit; label: string }[] = [
   { id: 'minutes', label: 'Minutes' },
   { id: 'hours', label: 'Hours' },
@@ -344,7 +284,7 @@ function OnceFields({
   )
 }
 
-function ScheduleFields({
+export function ScheduleFields({
   routine,
   editor,
   draft,
@@ -362,7 +302,10 @@ function ScheduleFields({
       return (
         <WeeklyFields
           draft={draft.weekly}
-          allowMultiple={routineAllowsMultipleTimes(routine.name, routine.cronExpr)}
+          allowMultiple={
+            routine.backend === 'maru-server' ||
+            routineAllowsMultipleTimes(routine.name, routine.cronExpr)
+          }
           disabled={disabled}
           onChange={(weekly) => onChange({ ...draft, weekly })}
         />
@@ -427,7 +370,7 @@ export function ScheduleEditorDialog({
   }
 
   const save = () => {
-    const built = buildScheduleInput(editor, draft, Date.now())
+    const built = buildScheduleInput(routine, editor, draft, Date.now())
     if (!built.ok) {
       setLocalError(built.error)
       return
@@ -455,9 +398,11 @@ export function ScheduleEditorDialog({
             Edit schedule · {routine.name}
           </Dialog.Title>
           <Dialog.Description className="schedule-editor-dialog-description">
-            {editor.kind === 'weekly'
-              ? `Pick the days and times. Maru saves a cron expression in ${draft.weekly.tz}.`
-              : DIALOG_HINT[editor.kind]}
+            {editor.kind !== 'weekly'
+              ? DIALOG_HINT[editor.kind]
+              : routine.backend === 'maru-server'
+                ? `Pick the days and times in ${draft.weekly.tz}.`
+                : `Pick the days and times. Maru saves a cron expression in ${draft.weekly.tz}.`}
           </Dialog.Description>
           <ScheduleFields
             routine={routine}
@@ -512,7 +457,7 @@ export function ScheduleEditorInline({
   const label = optimistic ?? routine.schedule
 
   const save = () => {
-    const built = buildScheduleInput(editor, draft, Date.now())
+    const built = buildScheduleInput(routine, editor, draft, Date.now())
     if (!built.ok) {
       setError(built.error)
       return

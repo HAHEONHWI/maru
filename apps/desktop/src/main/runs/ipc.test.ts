@@ -8,12 +8,16 @@ import {
   type RunsListing,
   type WorkspacesSettings,
 } from '../../shared/runs'
-import type { Pty, SpawnPty } from './attachments'
-import { createRunsAudit } from './audit'
+import {
+  createLocalSource,
+  createRunsAudit,
+  type Pty,
+  type RunsSource,
+  type ShellExec,
+  type SpawnPty,
+} from '@chaeyn/maru-runner'
+import { createFakeTmux, writeRun } from '@chaeyn/maru-runner/test-support'
 import { registerRunsIpc, type RunsIpcDeps } from './ipc'
-import type { ShellExec } from './shell'
-import { createLocalSource, type RunsSource } from './source'
-import { createFakeTmux, writeRun } from './test-support'
 
 const LIVE = '20261115-1800-alpha'
 const ENDED = '20261115-1700-done'

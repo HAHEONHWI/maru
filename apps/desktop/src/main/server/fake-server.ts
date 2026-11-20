@@ -1,15 +1,31 @@
-import { createPublicKey, randomBytes, randomUUID, verify, type KeyObject } from 'node:crypto'
-import { createServer, type IncomingMessage, type Server } from 'node:http'
+import {
+  createHash,
+  createPublicKey,
+  randomBytes,
+  randomUUID,
+  verify,
+  type KeyObject,
+} from 'node:crypto'
+import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http'
 import {
   helloSignedText,
+  MEDIA_DEVICE_HEADER,
+  MEDIA_EXPIRES_HEADER,
+  MEDIA_NAME_HEADER,
+  MEDIA_SIGNATURE_HEADER,
+  MEDIA_URL_TTL_SECONDS,
+  mediaSignedText,
   pairRequest,
   parse,
   parseJson,
   parseRequestFrame,
   PROTOCOL_VERSION,
   type Account,
+  type Approval,
+  type Attachment,
   type Bot,
   type BotAppearance,
+  type BotFile,
   type BotGroup,
   type ClientPrefs,
   type Conversation,
@@ -17,8 +33,15 @@ import {
   type ErrorCode,
   type EventFrame,
   type Message,
+  type ModelInfo,
+  type ModelList,
   type RequestFrame,
+  type Routine,
+  type RoutineRun,
+  type Schedule,
+  type Settings,
   type Turn,
+  type Worker,
 } from '@chaeyn/maru-protocol'
 import { WebSocket, WebSocketServer } from 'ws'
 
@@ -56,6 +79,59 @@ export function testBot(id: string, name = `Bot ${id}`): { bot: Bot; conversatio
   }
 }
 
+export const SONNET: ModelInfo = {
+  id: 'claude-sonnet',
+  label: 'Claude Sonnet',
+  efforts: ['low', 'high'],
+  contextWindow: null,
+  images: true,
+}
+
+export function testApiAccount(
+  id: string,
+  label: string,
+  status: Extract<Account, { kind: 'api-key' }>['status'] = 'ok',
+): Account {
+  return {
+    kind: 'api-key',
+    id,
+    label,
+    status,
+    provider: 'anthropic',
+    baseUrl: null,
+    skipUntil: null,
+    error: null,
+  }
+}
+
+export function testWorker(id: string, bot: string, change: Partial<Worker> = {}): Worker {
+  return {
+    id,
+    bot,
+    conversation: `${bot}-main`,
+    turn: null,
+    kind: 'local-agent',
+    engine: 'claude',
+    prompt: `Work on ${id}`,
+    status: 'running',
+    title: `Worker ${id}`,
+    progress: null,
+    activity: null,
+    stopRequested: false,
+    seen: true,
+    device: null,
+    folder: null,
+    placement: null,
+    tmux: null,
+    transcript: null,
+    capabilities: ['steer', 'stop', 'rerun', 'terminal'],
+    links: null,
+    startedAt: AT,
+    updatedAt: AT,
+    ...change,
+  }
+}
+
 type Live = { socket: WebSocket; device: string; sent: number[] }
 
 type Pending = { socket: WebSocket; nonce: string }
@@ -69,6 +145,11 @@ type NewRow = Message extends infer M
   : never
 
 const TERMINAL = new Set<Turn['state']>(['done', 'error', 'stopped', 'interrupted'])
+
+function nextRun(schedule: Schedule): string | null {
+  if (schedule.kind === 'once') return schedule.at
+  return new Date(Date.parse(AT) + 3_600_000).toISOString()
+}
 
 /**
  * A Maru Server stand-in for desktop tests: `POST /pair`, the `challenge` and
@@ -107,6 +188,7 @@ export class FakeMaruServer {
   holdEvents = false
   readonly #heldFrames: EventFrame[] = []
   failNext: string | null = null
+  onSend: ((turn: Turn) => void) | null = null
   readonly #messages = new Map<string, Message[]>()
   readonly #turns = new Map<string, Turn>()
   readonly #deleteKeys = new Map<string, string>()
@@ -114,7 +196,32 @@ export class FakeMaruServer {
   #pins: string[] = []
   #groups: BotGroup[] = []
   readonly #appearance = new Map<string, BotAppearance>()
+  readonly #settingsKeys = new Map<string, Settings>()
+  readonly #botKeys = new Map<string, Bot>()
+  readonly #profileKeys = new Map<string, { text: string; modifiedAt: string }>()
+  readonly #files = new Map<string, Map<string, { text: string; modifiedAt: string }>>()
+  readonly #fileKeys = new Map<string, BotFile>()
+  readonly #deviceKeys = new Map<string, Device>()
+  readonly probeFailures = new Map<string, string>()
+  #settings: Settings = { permission: 'guarded', effort: null, device: null, folder: null }
+  #profile: { text: string; modifiedAt: string | null } = { text: '', modifiedAt: null }
   #clock = 0
+  readonly #models = new Map<string, ModelList>()
+  readonly #conversationKeys = new Map<string, Conversation>()
+  readonly #turnKeys = new Map<string, string>()
+  readonly #reactKeys = new Set<string>()
+  readonly #approvals = new Map<string, Approval>()
+  readonly #approvalKeys = new Map<string, Approval>()
+  /** Called on `model.refresh`; by default every list turns fresh with the models it had. */
+  onModelRefresh: (() => void) | null = null
+  readonly #workers = new Map<string, Worker>()
+  readonly #routines = new Map<string, Routine>()
+  readonly #routineKeys = new Map<string, unknown>()
+  readonly steers: { id: string; text: string }[] = []
+  readonly #media = new Map<string, { attachment: Attachment; bytes: Buffer }>()
+  readonly mediaRequests: { method: string; pathname: string }[] = []
+  mediaLimit = 100 * 1024 * 1024
+  failMedia: { status: number; code: ErrorCode; message: string } | null = null
 
   private constructor(http: Server, port: number) {
     this.#http = http
@@ -126,10 +233,7 @@ export class FakeMaruServer {
   static async start(): Promise<FakeMaruServer> {
     let server: FakeMaruServer | null = null
     const http = createServer((request, response) => {
-      void server?.pair(request).then(({ status, body }) => {
-        response.writeHead(status, { 'content-type': 'application/json' })
-        response.end(JSON.stringify(body))
-      })
+      if (server) void server.#serve(request, response)
     })
     await new Promise<void>((resolve) => http.listen(0, '127.0.0.1', resolve))
     const address = http.address()
@@ -153,6 +257,106 @@ export class FakeMaruServer {
       createPublicKey({ key: { kty: 'OKP', crv: 'Ed25519', x: publicKey }, format: 'jwk' }),
     )
     return device
+  }
+
+  async #serve(request: IncomingMessage, response: ServerResponse): Promise<void> {
+    const pathname = new URL(request.url ?? '/', 'http://127.0.0.1').pathname
+    const answer = (status: number, body: unknown) => {
+      response.writeHead(status, { 'content-type': 'application/json' })
+      response.end(JSON.stringify(body))
+    }
+    if (!pathname.startsWith('/media')) {
+      const { status, body } = await this.pair(request)
+      answer(status, body)
+      return
+    }
+    this.mediaRequests.push({ method: request.method ?? '', pathname })
+    const refuse = (status: number, code: ErrorCode, message: string) =>
+      answer(status, { ok: false, error: { code, message } })
+    const method = request.method === 'PUT' ? 'PUT' : 'GET'
+    if (!this.#mediaSigned(request, method, pathname)) {
+      request.resume()
+      refuse(401, 'unauthorized', 'unknown device or bad signature')
+      return
+    }
+    if (this.failMedia) {
+      request.resume()
+      refuse(this.failMedia.status, this.failMedia.code, this.failMedia.message)
+      return
+    }
+    if (method === 'PUT' && pathname === '/media') {
+      const name = String(request.headers[MEDIA_NAME_HEADER] ?? '').trim()
+      const type = String(request.headers['content-type'] ?? '')
+        .split(';')[0]
+        ?.trim()
+      const chunks: Buffer[] = []
+      let size = 0
+      for await (const chunk of request) {
+        size += (chunk as Buffer).byteLength
+        if (size > this.mediaLimit) {
+          refuse(413, 'bad_frame', 'upload is over the limit')
+          request.destroy()
+          return
+        }
+        chunks.push(chunk as Buffer)
+      }
+      if (!name || !type) {
+        refuse(400, 'invalid_params', 'name must be 1 to 200 characters')
+        return
+      }
+      const bytes = Buffer.concat(chunks)
+      const id = createHash('sha256').update(bytes).digest('hex')
+      const known = this.#media.get(id)
+      const attachment = known?.attachment ?? { media: id, name, type, size: bytes.byteLength }
+      if (!known) this.#media.set(id, { attachment, bytes })
+      answer(known ? 200 : 201, {
+        id,
+        name: attachment.name,
+        type: attachment.type,
+        size: attachment.size,
+      })
+      return
+    }
+    const stored = this.#media.get(pathname.slice('/media/'.length))
+    if (method !== 'GET' || !stored) {
+      refuse(404, 'not_found', 'no media')
+      return
+    }
+    response.writeHead(200, {
+      'content-type': stored.attachment.type,
+      'content-length': String(stored.bytes.byteLength),
+      'content-disposition': `inline; filename="${stored.attachment.name}"`,
+    })
+    response.end(stored.bytes)
+  }
+
+  #mediaSigned(request: IncomingMessage, method: 'GET' | 'PUT', pathname: string): boolean {
+    const device = request.headers[MEDIA_DEVICE_HEADER]
+    const expires = Number(request.headers[MEDIA_EXPIRES_HEADER])
+    const signature = request.headers[MEDIA_SIGNATURE_HEADER]
+    if (typeof device !== 'string' || typeof signature !== 'string') return false
+    const key = this.#keys.get(device)
+    const now = Math.floor(Date.now() / 1000)
+    if (!key || this.#revoked.has(device)) return false
+    if (!(expires > now && expires <= now + MEDIA_URL_TTL_SECONDS)) return false
+    return verify(
+      null,
+      Buffer.from(mediaSignedText({ method, pathname, expires, device }), 'utf8'),
+      key,
+      Buffer.from(signature, 'base64url'),
+    )
+  }
+
+  addMedia(bytes: Uint8Array, name: string, type: string): Attachment {
+    const data = Buffer.from(bytes)
+    const id = createHash('sha256').update(data).digest('hex')
+    const attachment = { media: id, name, type, size: data.byteLength }
+    this.#media.set(id, { attachment, bytes: data })
+    return attachment
+  }
+
+  media(id: string): Attachment | undefined {
+    return this.#media.get(id)?.attachment
   }
 
   async pair(request: IncomingMessage): Promise<{ status: number; body: unknown }> {
@@ -195,6 +399,28 @@ export class FakeMaruServer {
     this.#store({ event: 'bot', seq: 0, data: { change: 'delete', id } })
   }
 
+  workers(): Worker[] {
+    return [...this.#workers.values()]
+  }
+
+  setWorker(worker: Worker): Worker {
+    this.#workers.set(worker.id, worker)
+    this.#store({ event: 'worker', seq: 0, data: worker })
+    return worker
+  }
+
+  updateWorker(id: string, change: Partial<Worker>): Worker {
+    const worker = this.#workers.get(id)
+    if (!worker) throw new Error(`no worker ${id}`)
+    const ended = ['done', 'failed', 'cancelled', 'stale'].includes(change.status ?? '')
+    return this.setWorker({
+      ...worker,
+      ...(ended && change.status !== worker.status ? { seen: false } : {}),
+      ...change,
+      updatedAt: this.#at(),
+    })
+  }
+
   accounts(): Account[] {
     return [...this.#accounts.values()]
   }
@@ -217,6 +443,101 @@ export class FakeMaruServer {
     this.#store({ event: 'account', seq: 0, data: { change: 'delete', id } })
   }
 
+  modelLists(): ModelList[] {
+    return [...this.#models.values()]
+  }
+
+  setModelList(list: ModelList): void {
+    this.#models.set(list.account, list)
+    this.#store({ event: 'model', seq: 0, data: list })
+  }
+
+  conversation(id: string): Conversation {
+    const conversation = this.#conversations.get(id)
+    if (!conversation) throw new Error(`no conversation ${id}`)
+    return conversation
+  }
+
+  updateConversation(id: string, change: Partial<Conversation>): Conversation {
+    const next = { ...this.conversation(id), ...change }
+    this.#conversations.set(id, next)
+    this.#store({ event: 'conversation', seq: 0, data: next })
+    return next
+  }
+
+  react(message: string, emoji: string, bot: string | null, removed = false): void {
+    const row = [...this.#messages.values()].flat().find((candidate) => candidate.id === message)
+    if (!row) throw new Error(`no message ${message}`)
+    this.#store({
+      event: 'reaction',
+      seq: 0,
+      data: { message, conversation: row.conversation, bot, emoji, removed },
+    })
+  }
+
+  requestApproval(input: {
+    id: string
+    bot: string
+    tool: string
+    summary: string
+    detail?: string
+    conversation?: string | null
+  }): Approval {
+    const approval: Approval = {
+      kind: 'ask',
+      id: input.id,
+      bot: input.bot,
+      conversation: input.conversation === undefined ? `${input.bot}-main` : input.conversation,
+      tool: input.tool,
+      summary: input.summary,
+      detail: input.detail ?? '',
+      expiresAt: new Date(Date.now() + 10 * 60_000).toISOString(),
+      state: 'pending',
+      decidedBy: null,
+      decidedAt: null,
+    }
+    this.#approvals.set(approval.id, approval)
+    this.#store({ event: 'approval', seq: 0, data: approval })
+    return approval
+  }
+
+  approval(id: string): Approval | undefined {
+    return this.#approvals.get(id)
+  }
+
+  decideApproval(id: string, state: 'allowed' | 'denied' | 'expired', by: string | null): Approval {
+    const current = this.#approvals.get(id)
+    if (!current) throw new Error(`no approval ${id}`)
+    const decided: Approval = { ...current, state, decidedBy: by, decidedAt: this.#at() }
+    this.#approvals.set(id, decided)
+    this.#store({ event: 'approval', seq: 0, data: decided })
+    return decided
+  }
+
+  editMessage(conversation: string, message: string, text: string, turnId: string): Turn {
+    const rows = this.messages(conversation)
+    const at = rows.findIndex((row) => row.id === message)
+    const row = rows[at]
+    if (!row || row.kind !== 'user' || row.replaced) throw new Error(`cannot edit ${message}`)
+    this.updateRow(message, { text })
+    for (const later of rows.slice(at + 1)) {
+      if (!later.replaced) this.updateRow(later.id, { replaced: true })
+    }
+    const turn: Turn = {
+      id: turnId,
+      conversation,
+      trigger: 'user',
+      state: 'running',
+      status: null,
+      attempts: [],
+      partial: null,
+      startedAt: this.#at(),
+      endedAt: null,
+    }
+    this.#setTurn(turn)
+    return turn
+  }
+
   setPrimaryDevice(name: string, id = 'primary'): void {
     const device: Device = {
       id,
@@ -228,6 +549,29 @@ export class FakeMaruServer {
     }
     this.#devices.set(id, device)
     this.#store({ event: 'device', seq: 0, data: device })
+  }
+
+  devices(): Device[] {
+    return [...this.#devices.values()]
+  }
+
+  setDevice(device: Device): void {
+    this.#devices.set(device.id, device)
+    this.#store({ event: 'device', seq: 0, data: device })
+  }
+
+  addSshDevice(name: string, host: string, id: string = randomUUID()): Device {
+    const device: Device = {
+      id,
+      name,
+      kind: 'ssh',
+      sshAlias: host,
+      pairedAt: AT,
+      lastSeenAt: null,
+      revoked: false,
+    }
+    this.setDevice(device)
+    return device
   }
 
   prefs(): ClientPrefs {
@@ -265,6 +609,61 @@ export class FakeMaruServer {
     this.#store({ event: 'prefs', seq: 0, data: { change: 'appearance', ...next } })
   }
 
+  settings(): Settings {
+    return { ...this.#settings }
+  }
+
+  setSettings(change: Partial<Settings>): void {
+    const next = { ...this.#settings, ...change }
+    if (JSON.stringify(next) === JSON.stringify(this.#settings)) return
+    this.#settings = next
+    this.#store({ event: 'settings', seq: 0, data: { ...next } })
+  }
+
+  updateBot(
+    id: string,
+    change: Partial<Pick<Bot, 'name' | 'appearance' | 'chain' | 'effort' | 'permission'>>,
+  ): Bot {
+    const bot = this.#bots.get(id)
+    if (!bot) throw new Error(`no bot ${id}`)
+    const { appearance, ...rest } = change
+    const next: Bot = {
+      ...bot,
+      ...Object.fromEntries(Object.entries(rest).filter(([, value]) => value !== undefined)),
+      appearance: { ...bot.appearance, ...appearance },
+    }
+    if (JSON.stringify(next) === JSON.stringify(bot)) return bot
+    this.#bots.set(id, next)
+    this.#store({ event: 'bot', seq: 0, data: { change: 'upsert', bot: next } })
+    return next
+  }
+
+  profile(): { text: string; modifiedAt: string | null } {
+    return { ...this.#profile }
+  }
+
+  writeProfile(text: string): { text: string; modifiedAt: string } {
+    if (text === this.#profile.text && this.#profile.modifiedAt !== null) {
+      return { text, modifiedAt: this.#profile.modifiedAt }
+    }
+    const written = { text, modifiedAt: this.#at() }
+    this.#profile = written
+    return written
+  }
+
+  botFile(bot: string, path: string): { text: string; modifiedAt: string } | undefined {
+    return this.#files.get(bot)?.get(path)
+  }
+
+  writeBotFile(bot: string, path: string, text: string): BotFile {
+    const files = this.#files.get(bot) ?? new Map<string, { text: string; modifiedAt: string }>()
+    this.#files.set(bot, files)
+    const existing = files.get(path)
+    const modifiedAt = existing?.text === text ? existing.modifiedAt : this.#at()
+    files.set(path, { text, modifiedAt })
+    return { path, size: Buffer.byteLength(text), modifiedAt }
+  }
+
   messages(conversation: string): Message[] {
     return this.#messages.get(conversation) ?? []
   }
@@ -290,7 +689,6 @@ export class FakeMaruServer {
     } as Message
     rows.push(stored)
     this.#messages.set(row.conversation, rows)
-    this.#store({ event: 'message', seq: 0, data: stored })
     const conversation = this.#conversations.get(row.conversation)
     if (conversation && stored.kind !== 'step') {
       const line =
@@ -299,10 +697,17 @@ export class FakeMaruServer {
           .find((part) => part.trim().length > 0)
           ?.trim() ?? ''
       const preview = line.length <= 200 ? line : `${line.slice(0, 199)}…`
-      const next = { ...conversation, lastAt: stored.createdAt, preview }
+      const next = {
+        ...conversation,
+        lastAt: stored.createdAt,
+        preview,
+        lastSeq: stored.seq,
+        unread: this.#unreadAfter(conversation.id, conversation.readSeq),
+      }
       this.#conversations.set(next.id, next)
       this.#store({ event: 'conversation', seq: 0, data: next })
     }
+    this.#store({ event: 'message', seq: 0, data: stored })
     return stored
   }
 
@@ -327,7 +732,7 @@ export class FakeMaruServer {
     conversation: string,
     id: string,
     text: string,
-    options: { replyTo?: string; interrupt?: true } = {},
+    options: { replyTo?: string; interrupt?: true; attachments?: Attachment[] } = {},
   ): Turn {
     const sent = this.#turns.get(`turn-${id}`)
     if (sent) return sent
@@ -358,7 +763,7 @@ export class FakeMaruServer {
       conversation,
       turn: turn.id,
       text,
-      attachments: [],
+      attachments: options.attachments ?? [],
       ...(options.replyTo ? { replyTo: options.replyTo } : {}),
     })
     this.#store({ event: 'turn', seq: 0, data: turn })
@@ -414,11 +819,28 @@ export class FakeMaruServer {
     this.endTurn(turnId, 'done')
   }
 
-  endTurn(turnId: string, state: 'done' | 'error' | 'stopped' | 'interrupted', claim = true): void {
+  failTurn(turnId: string, attempts: Turn['attempts']): void {
+    this.#turns.set(turnId, { ...this.turn(turnId), attempts })
+    const failed = attempts.filter((attempt) => attempt.outcome !== 'answered')
+    const text =
+      failed.length === 1
+        ? (failed[0]?.error ?? 'the turn failed')
+        : failed
+            .map((attempt) => `${attempt.accountLabel} / ${attempt.model}: ${attempt.error ?? ''}`)
+            .join('\n')
+    this.endTurn(turnId, 'error', true, text)
+  }
+
+  endTurn(
+    turnId: string,
+    state: 'done' | 'error' | 'stopped' | 'interrupted',
+    claim = true,
+    failure = 'The model failed.',
+  ): void {
     const turn = this.turn(turnId)
     if (state !== 'done') {
       const text = {
-        error: 'The model failed.',
+        error: failure,
         stopped: 'Stopped.',
         interrupted: claim
           ? 'Interrupted. Retry to run this turn again.'
@@ -429,7 +851,7 @@ export class FakeMaruServer {
         id: `end-${turnId}`,
         conversation: turn.conversation,
         turn: turnId,
-        type: `turn-${state}`,
+        type: state === 'error' ? 'turn-failed' : `turn-${state}`,
         text,
       })
     }
@@ -439,6 +861,162 @@ export class FakeMaruServer {
       (candidate) => candidate.conversation === turn.conversation && candidate.state === 'queued',
     )
     if (next) this.#setTurn({ ...next, state: 'running' })
+  }
+
+  routines(): Routine[] {
+    return [...this.#routines.values()]
+  }
+
+  setRoutine(routine: Routine): Routine {
+    this.#routines.set(routine.id, routine)
+    this.#store({ event: 'routine', seq: 0, data: { change: 'upsert', routine } })
+    return routine
+  }
+
+  #routineEvent(routine: Routine, text: string): void {
+    this.addRow({
+      kind: 'event',
+      id: `routine-event-${randomUUID()}`,
+      conversation: `${routine.bot}-main`,
+      turn: null,
+      type: 'routine',
+      text,
+    })
+  }
+
+  runRoutine(
+    id: string,
+    run: {
+      turn?: string
+      steps?: { id: string; tool: string; summary: string; status?: StepStatus }[]
+      text?: string
+      error?: string
+    } = {},
+  ): { turn: Turn; card: Message; run: RoutineRun } {
+    const routine = this.#routines.get(id)
+    if (!routine) throw new Error(`no routine ${id}`)
+    const conversation = `${routine.bot}-main`
+    const turn: Turn = {
+      id: run.turn ?? `routine-turn-${randomUUID()}`,
+      conversation,
+      trigger: 'routine',
+      state: 'running',
+      status: null,
+      attempts: [],
+      partial: null,
+      startedAt: this.#at(),
+      endedAt: null,
+    }
+    const record: RoutineRun = {
+      id: `run-${turn.id}`,
+      routine: id,
+      status: 'running',
+      card: null,
+      startedAt: turn.startedAt,
+      endedAt: null,
+    }
+    this.#setTurn(turn)
+    this.#store({ event: 'routine.run', seq: 0, data: record })
+    for (const step of run.steps ?? []) {
+      this.step(turn.id, step.id, step.tool, step.summary, step.status ?? 'done')
+    }
+    const failed = run.error !== undefined
+    const text = run.error ?? run.text ?? ''
+    const card = this.addRow({
+      kind: 'card',
+      id: `card-${turn.id}`,
+      conversation,
+      turn: turn.id,
+      text,
+      routine: id,
+    })
+    this.notice(failed ? 'failed' : 'reply', conversation, text.split('\n')[0] ?? '')
+    const endedAt = this.#at()
+    this.#setTurn({ ...this.turn(turn.id), state: failed ? 'error' : 'done', endedAt })
+    const ended: RoutineRun = {
+      ...record,
+      status: failed ? 'error' : 'done',
+      card: card.id,
+      endedAt,
+    }
+    this.#store({ event: 'routine.run', seq: 0, data: ended })
+    this.setRoutine({ ...routine, lastRunAt: endedAt })
+    return { turn: this.turn(turn.id), card, run: ended }
+  }
+
+  #routineCall(request: RequestFrame): object | null {
+    const fail = (code: ErrorCode, message: string) => ({ ok: false, error: { code, message } })
+    const replay = (key: string, answer: () => object): object => {
+      const known = this.#routineKeys.get(key)
+      if (known) return known
+      const result = answer()
+      if ((result as { ok: boolean }).ok) this.#routineKeys.set(key, result)
+      return result
+    }
+    switch (request.method) {
+      case 'routine.list': {
+        const { bot } = request.params
+        const routines = this.routines().filter((row) => bot === undefined || row.bot === bot)
+        return { ok: true, result: { routines } }
+      }
+      case 'routine.create': {
+        const params = request.params
+        const existing = this.#routines.get(params.id)
+        if (existing) return { ok: true, result: existing }
+        if (!this.#bots.has(params.bot)) return fail('not_found', `no bot ${params.bot}`)
+        const routine = this.setRoutine({
+          id: params.id,
+          bot: params.bot,
+          name: params.name,
+          prompt: params.prompt,
+          schedule: params.schedule,
+          enabled: params.enabled ?? true,
+          lastRunAt: null,
+          nextRunAt: nextRun(params.schedule),
+        })
+        this.#routineEvent(routine, `Created routine ${routine.name}`)
+        return { ok: true, result: routine }
+      }
+      case 'routine.update': {
+        const { id, key, ...change } = request.params
+        return replay(key, () => {
+          const current = this.#routines.get(id)
+          if (!current) return fail('not_found', `no routine ${id}`)
+          if (change.schedule && change.schedule.kind !== current.schedule.kind) {
+            return fail('invalid_params', 'an edit keeps the schedule kind')
+          }
+          const next: Routine = {
+            ...current,
+            ...Object.fromEntries(
+              Object.entries(change).filter(([, value]) => value !== undefined),
+            ),
+          }
+          const routine = this.setRoutine({ ...next, nextRunAt: nextRun(next.schedule) })
+          this.#routineEvent(routine, `Changed routine ${routine.name}`)
+          return { ok: true, result: routine }
+        })
+      }
+      case 'routine.delete': {
+        const { id, key } = request.params
+        return replay(key, () => {
+          const current = this.#routines.get(id)
+          if (!current) return fail('not_found', `no routine ${id}`)
+          this.#routines.delete(id)
+          this.#store({ event: 'routine', seq: 0, data: { change: 'delete', id } })
+          this.#routineEvent(current, `Deleted routine ${current.name}`)
+          return { ok: true, result: {} }
+        })
+      }
+      case 'routine.run': {
+        const { id, key } = request.params
+        return replay(key, () => {
+          if (!this.#routines.has(id)) return fail('not_found', `no routine ${id}`)
+          return { ok: true, result: this.runRoutine(id, { text: 'Ran now.' }).run }
+        })
+      }
+      default:
+        return null
+    }
   }
 
   #read(conversation: string, before: number | undefined, limit = 50) {
@@ -460,6 +1038,8 @@ export class FakeMaruServer {
       this.failNext = null
       return fail('unavailable', `${request.method} failed`)
     }
+    const routineAnswer = this.#routineCall(request)
+    if (routineAnswer) return routineAnswer
     switch (request.method) {
       case 'bot.list':
         return {
@@ -491,16 +1071,61 @@ export class FakeMaruServer {
         return { ok: true, result: this.#read(conversation, before, limit) }
       }
       case 'conversation.send': {
-        const { conversation, id, text, replyTo, interrupt } = request.params
+        const { conversation, id, text, replyTo, interrupt, attachments } = request.params
         if (!this.#conversations.has(conversation)) return fail('not_found', 'no conversation')
+        for (const attachment of attachments ?? []) {
+          const stored = this.#media.get(attachment.media)?.attachment
+          if (!stored) return fail('not_found', `no media ${attachment.media}`)
+          if (
+            stored.name !== attachment.name ||
+            stored.type !== attachment.type ||
+            stored.size !== attachment.size
+          ) {
+            return fail('invalid_params', 'attachment does not match the stored media')
+          }
+        }
         if (replyTo && !this.messages(conversation).some((row) => row.id === replyTo)) {
           return fail('not_found', 'no such message to reply to')
         }
-        const turn = this.userMessage(conversation, id, text, {
+        const [first, ...rest] = this.sendTo(conversation, text)
+        const turn = this.userMessage(first ?? conversation, id, text, {
           ...(replyTo ? { replyTo } : {}),
           ...(interrupt ? { interrupt } : {}),
+          ...(attachments ? { attachments: [...attachments] } : {}),
         })
+        this.onSend?.(turn)
+        for (const destination of rest) {
+          this.onSend?.(this.userMessage(destination, `${id}-${destination}`, text))
+        }
         return { ok: true, result: { message: id, turn: turn.id } }
+      }
+      case 'team.create': {
+        const { id, title, coordinator, members } = request.params
+        const existing = this.#conversations.get(id)
+        if (existing) return { ok: true, result: existing }
+        const ids = new Set([coordinator, ...members])
+        if (ids.size < 2 || ids.size > 6) return fail('invalid_params', 'a team has 2 to 6 bots')
+        if ([...ids].some((bot) => !this.#bots.has(bot))) return fail('not_found', 'no such bot')
+        return { ok: true, result: this.createTeam(id, title, coordinator, members) }
+      }
+      case 'team.update': {
+        const { id, title, coordinator, members } = request.params
+        const current = this.#conversations.get(id)
+        if (current?.kind !== 'team') return fail('not_found', `no team ${id}`)
+        const lead = coordinator ?? current.bot
+        const ids = members ?? (current.members ?? []).map((member) => member.bot)
+        if (new Set([lead, ...ids]).size > 6)
+          return fail('invalid_params', 'a team has 2 to 6 bots')
+        return {
+          ok: true,
+          result: this.createTeam(id, title ?? current.title ?? 'Team', lead, ids),
+        }
+      }
+      case 'team.delete': {
+        const current = this.#conversations.get(request.params.id)
+        if (current?.kind !== 'team') return fail('not_found', `no team ${request.params.id}`)
+        this.deleteTeam(request.params.id)
+        return { ok: true, result: {} }
       }
       case 'conversation.stop':
         for (const turn of [...this.#turns.values()]) {
@@ -601,12 +1226,382 @@ export class FakeMaruServer {
           result: this.#appearance.get(appearance.bot) ?? { bot: appearance.bot },
         }
       }
+      case 'settings.get':
+        return { ok: true, result: { ...this.settings(), eventSeq: this.#seq } }
+      case 'settings.update': {
+        const { key, confirm, ...change } = request.params
+        const replay = this.#settingsKeys.get(key)
+        if (replay) return { ok: true, result: replay }
+        if (change.permission === 'full' && confirm !== 'full-access') {
+          return fail('invalid_params', 'full access needs confirm: full-access')
+        }
+        this.setSettings(change)
+        this.#settingsKeys.set(key, this.settings())
+        return { ok: true, result: this.settings() }
+      }
+      case 'bot.update': {
+        const { id, key, name, appearance, chain, effort, permission, confirm } = request.params
+        const replay = this.#botKeys.get(key)
+        if (replay) return { ok: true, result: replay }
+        if (!this.#bots.has(id)) return fail('not_found', 'no such bot')
+        if (permission === 'full' && confirm !== 'full-access') {
+          return fail('invalid_params', 'full access needs confirm: full-access')
+        }
+        const bot = this.updateBot(id, { name, appearance, chain, effort, permission })
+        this.#botKeys.set(key, bot)
+        return { ok: true, result: bot }
+      }
+      case 'profile.read':
+        return { ok: true, result: this.profile() }
+      case 'profile.write': {
+        const { text, key, baseModifiedAt } = request.params
+        const replay = this.#profileKeys.get(key)
+        if (replay) return { ok: true, result: replay }
+        if (baseModifiedAt !== undefined && baseModifiedAt !== this.#profile.modifiedAt) {
+          return fail('conflict', 'the file changed')
+        }
+        const written = this.writeProfile(text)
+        this.#profileKeys.set(key, written)
+        return { ok: true, result: written }
+      }
+      case 'bot.files.list': {
+        const { bot, dir } = request.params
+        if (!this.#bots.has(bot)) return fail('not_found', 'no such bot')
+        const prefix = dir === undefined || dir === '' ? '' : `${dir}/`
+        const files = [
+          ...(this.#files.get(bot) ?? new Map<string, { text: string; modifiedAt: string }>()),
+        ]
+          .filter(([path]) => path.startsWith(prefix))
+          .map(([path, file]) => ({
+            path,
+            size: Buffer.byteLength(file.text),
+            modifiedAt: file.modifiedAt,
+          }))
+          .sort((left, right) => left.path.localeCompare(right.path))
+        if (prefix !== '' && files.length === 0) return fail('not_found', 'no such directory')
+        return { ok: true, result: { files } }
+      }
+      case 'bot.files.read': {
+        const { bot, path } = request.params
+        const file = this.botFile(bot, path)
+        if (!file) return fail('not_found', 'no such file')
+        return { ok: true, result: { path, ...file } }
+      }
+      case 'bot.files.write': {
+        const { bot, path, text, key, baseModifiedAt } = request.params
+        const replay = this.#fileKeys.get(key)
+        if (replay) return { ok: true, result: replay }
+        if (!this.#bots.has(bot)) return fail('not_found', 'no such bot')
+        const existing = this.botFile(bot, path)
+        if (existing?.text !== text && baseModifiedAt !== undefined) {
+          if (existing?.modifiedAt !== baseModifiedAt) return fail('conflict', 'the file changed')
+        }
+        const written = this.writeBotFile(bot, path, text)
+        this.#fileKeys.set(key, written)
+        return { ok: true, result: written }
+      }
+      case 'bot.files.delete': {
+        const { bot, path } = request.params
+        if (!this.#files.get(bot)?.delete(path)) return fail('not_found', 'no such file')
+        return { ok: true, result: {} }
+      }
+      case 'model.list':
+        return { ok: true, result: { accounts: this.modelLists(), eventSeq: this.#seq } }
+      case 'model.refresh':
+        if (this.onModelRefresh) this.onModelRefresh()
+        else {
+          for (const list of this.modelLists()) {
+            this.setModelList({
+              state: 'fresh',
+              account: list.account,
+              models: list.models,
+              builtIn: list.builtIn,
+              fetchedAt: this.#at(),
+            })
+          }
+        }
+        return { ok: true, result: {} }
+      case 'conversation.settings': {
+        const { conversation, key, confirm, model, effort, permission } = request.params
+        const replay = this.#conversationKeys.get(key)
+        if (replay) return { ok: true, result: replay }
+        if (!this.#conversations.has(conversation)) return fail('not_found', 'no conversation')
+        if (permission === 'full' && confirm !== 'full-access') {
+          return fail('invalid_params', 'full access needs confirm: full-access')
+        }
+        if (model && !this.#models.get(model.account)?.models.some((m) => m.id === model.model)) {
+          return fail('not_found', `no model ${model.model} on ${model.account}`)
+        }
+        const updated = this.updateConversation(conversation, {
+          ...(model === undefined ? {} : { model }),
+          ...(effort === undefined ? {} : { effort }),
+          ...(permission === undefined ? {} : { permission }),
+        })
+        this.#conversationKeys.set(key, updated)
+        return { ok: true, result: updated }
+      }
+      case 'conversation.retry': {
+        const { conversation, turn, key } = request.params
+        const replay = this.#turnKeys.get(key)
+        if (replay) return { ok: true, result: { turn: replay } }
+        const newest = [...this.#turns.values()].findLast(
+          (candidate) => candidate.conversation === conversation,
+        )
+        if (newest?.id !== turn) return fail('conflict', 'retry is offered on the newest turn only')
+        if (newest.state !== 'error' && newest.state !== 'interrupted') {
+          return fail('conflict', 'retry is offered on an error or interrupted turn')
+        }
+        const retried: Turn = {
+          ...newest,
+          id: `turn-${key}`,
+          trigger: 'retry',
+          state: 'running',
+          attempts: [],
+          partial: null,
+          startedAt: this.#at(),
+          endedAt: null,
+        }
+        this.#setTurn(retried)
+        this.#turnKeys.set(key, retried.id)
+        this.onSend?.(retried)
+        return { ok: true, result: { turn: retried.id } }
+      }
+      case 'conversation.edit': {
+        const { conversation, message, text, key } = request.params
+        const replay = this.#turnKeys.get(key)
+        if (replay) return { ok: true, result: { turn: replay } }
+        const row = this.messages(conversation).find((candidate) => candidate.id === message)
+        if (!row) return fail('not_found', `no message ${message}`)
+        if (row.kind !== 'user' || row.replaced)
+          return fail('conflict', 'that message cannot be edited')
+        const turn = this.editMessage(conversation, message, text, `turn-${key}`)
+        this.#turnKeys.set(key, turn.id)
+        this.onSend?.(turn)
+        return { ok: true, result: { turn: turn.id } }
+      }
+      case 'conversation.markRead': {
+        const { conversation, seq } = request.params
+        if (!this.#conversations.has(conversation))
+          return fail('not_found', `no conversation ${conversation}`)
+        return { ok: true, result: this.markRead(conversation, seq) }
+      }
+      case 'message.react': {
+        const { message, emoji, key, remove } = request.params
+        if (this.#reactKeys.has(key)) return { ok: true, result: {} }
+        if (![...this.#messages.values()].flat().some((row) => row.id === message)) {
+          return fail('not_found', `no message ${message}`)
+        }
+        this.#reactKeys.add(key)
+        this.react(message, emoji, null, remove === true)
+        return { ok: true, result: {} }
+      }
+      case 'approval.list':
+        return {
+          ok: true,
+          result: {
+            approvals: [...this.#approvals.values()].filter((item) => item.state === 'pending'),
+          },
+        }
+      case 'approval.resolve': {
+        const { id, decision, key } = request.params
+        const replay = this.#approvalKeys.get(key)
+        if (replay) return { ok: true, result: replay }
+        const current = this.#approvals.get(id)
+        if (!current) return fail('not_found', `no approval ${id}`)
+        if (current.state !== 'pending')
+          return fail('conflict', 'that approval was already answered')
+        const allowed = decision === 'allow-once' || decision === 'send'
+        const decided = this.decideApproval(id, allowed ? 'allowed' : 'denied', 'device')
+        this.#approvalKeys.set(key, decided)
+        return { ok: true, result: decided }
+      }
+      case 'worker.list': {
+        const { bot } = request.params
+        if (bot === undefined) return fail('invalid_params', 'worker.list needs a bot')
+        return { ok: true, result: { workers: this.workers().filter((row) => row.bot === bot) } }
+      }
+      case 'worker.steer':
+      case 'worker.stop':
+      case 'worker.rerun':
+      case 'worker.dismiss': {
+        const { id } = request.params
+        const worker = this.#workers.get(id)
+        if (!worker) return fail('not_found', 'no such worker')
+        const action = request.method.slice('worker.'.length) as
+          'steer' | 'stop' | 'rerun' | 'dismiss'
+        if (action !== 'dismiss' && !worker.capabilities.includes(action)) {
+          return fail('forbidden', `this worker cannot ${action}`)
+        }
+        if (request.method === 'worker.steer') {
+          this.steers.push({ id, text: request.params.text })
+          return { ok: true, result: {} }
+        }
+        if (action === 'stop') {
+          this.updateWorker(id, { stopRequested: true })
+          return { ok: true, result: {} }
+        }
+        if (action === 'rerun') {
+          return {
+            ok: true,
+            result: this.updateWorker(id, { status: 'running', stopRequested: false, seen: true }),
+          }
+        }
+        return {
+          ok: true,
+          result: worker.seen ? worker : this.updateWorker(id, { seen: true }),
+        }
+      }
       case 'device.list':
         if (this.#devices.size === 0) return fail('not_found', 'device.list is not in the fake')
         return { ok: true, result: { devices: [...this.#devices.values()] } }
+      case 'device.add': {
+        const params = request.params
+        if (params.kind !== 'ssh') return fail('not_found', 'pairing codes are not in the fake')
+        const replay = this.#deviceKeys.get(params.key)
+        if (replay) return { ok: true, result: { kind: 'ssh', device: replay } }
+        const taken = [...this.#devices.values()].some(
+          (device) => device.kind === 'ssh' && !device.revoked && device.sshAlias === params.host,
+        )
+        if (taken) return fail('conflict', 'an ssh device for this host already exists')
+        const problem = this.probeFailures.get(params.host)
+        if (problem !== undefined) return fail('unavailable', problem)
+        const device = this.addSshDevice(params.name, params.host)
+        this.#deviceKeys.set(params.key, device)
+        return { ok: true, result: { kind: 'ssh', device } }
+      }
+      case 'device.rename': {
+        const { id, name, key } = request.params
+        const replay = this.#deviceKeys.get(key)
+        if (replay) return { ok: true, result: replay }
+        const existing = this.#devices.get(id)
+        if (!existing) return fail('not_found', `no device ${id}`)
+        const device = { ...existing, name }
+        this.setDevice(device)
+        this.#deviceKeys.set(key, device)
+        return { ok: true, result: device }
+      }
+      case 'device.revoke': {
+        const existing = this.#devices.get(request.params.id)
+        if (!existing) return fail('not_found', `no device ${request.params.id}`)
+        if (existing.kind === 'primary') {
+          return fail('forbidden', 'the primary device cannot be revoked')
+        }
+        if (!existing.revoked) {
+          this.setDevice({ ...existing, revoked: true })
+          this.revoke(existing.id)
+        }
+        return { ok: true, result: {} }
+      }
       default:
         return fail('not_found', `${request.method} is not in the fake`)
     }
+  }
+
+  createTeam(
+    id: string,
+    title: string,
+    coordinator: string,
+    members: readonly string[],
+  ): Conversation {
+    const ids = [coordinator, ...members.filter((member) => member !== coordinator)]
+    const team: Conversation = {
+      ...testBot(coordinator).conversation,
+      id,
+      kind: 'team',
+      title,
+      members: ids.map((bot) => ({ bot, role: bot === coordinator ? 'leader' : 'member' })),
+    }
+    this.#conversations.set(id, team)
+    this.#store({ event: 'conversation', seq: 0, data: team })
+    return team
+  }
+
+  deleteTeam(id: string): void {
+    this.#conversations.delete(id)
+    this.#messages.delete(id)
+  }
+
+  sendTo(conversation: string, text: string): string[] {
+    const team = this.#conversations.get(conversation)
+    if (team?.kind !== 'team' || !team.members) return [conversation]
+    const lower = text.toLowerCase()
+    const named = team.members.flatMap((member) => {
+      const bot = this.#bots.get(member.bot)
+      if (!bot) return []
+      const at = Math.min(
+        ...[bot.id, bot.name].map((label) => {
+          const index = lower.indexOf(`@${label.toLowerCase()}`)
+          return index < 0 ? Number.POSITIVE_INFINITY : index
+        }),
+      )
+      const leading = [`${bot.name.toLowerCase()},`, `${bot.name.toLowerCase()}:`].some((start) =>
+        lower.startsWith(start),
+      )
+      return leading
+        ? [{ bot: bot.id, at: -1 }]
+        : at === Number.POSITIVE_INFINITY
+          ? []
+          : [{ bot: bot.id, at }]
+    })
+    if (named.length === 0) return [conversation]
+    return named.sort((a, b) => a.at - b.at).map((entry) => `${entry.bot}-main`)
+  }
+
+  botMessage(from: string, to: string, text: string, id = `bot-${randomUUID()}`): Message {
+    const sender = this.#bots.get(from)
+    return this.addRow({
+      kind: 'event',
+      id,
+      conversation: `${to}-main`,
+      turn: null,
+      type: 'bot-message',
+      text: `Message from ${sender?.name ?? from}\n${text}`,
+    })
+  }
+
+  #unreadAfter(conversationId: string, readSeq: number): number {
+    return this.messages(conversationId).filter(
+      (row) =>
+        !row.replaced && row.seq > readSeq && (row.kind === 'assistant' || row.kind === 'card'),
+    ).length
+  }
+
+  markRead(conversationId: string, seq: number): { readSeq: number; unread: number } {
+    const conversation = this.#conversations.get(conversationId)
+    if (!conversation) throw new Error(`no conversation ${conversationId}`)
+    if (seq <= conversation.readSeq) {
+      return { readSeq: conversation.readSeq, unread: conversation.unread }
+    }
+    const unread = this.#unreadAfter(conversationId, seq)
+    this.#conversations.set(conversationId, { ...conversation, readSeq: seq, unread })
+    this.#store({
+      event: 'read',
+      seq: 0,
+      data: { conversation: conversationId, readSeq: seq, unread },
+    })
+    return { readSeq: seq, unread }
+  }
+
+  notice(
+    kind: 'reply' | 'failed' | 'worker' | 'input' | 'approval',
+    conversationId: string,
+    text: string,
+  ): void {
+    const conversation = this.conversation(conversationId)
+    const bot = this.#bots.get(conversation.bot)
+    const seq = this.messages(conversationId).at(-1)?.seq ?? 0
+    this.#store({
+      event: 'notice',
+      seq: 0,
+      data: {
+        kind,
+        bot: conversation.bot,
+        conversation: conversationId,
+        seq,
+        title: bot?.name ?? conversation.bot,
+        text,
+      },
+    })
   }
 
   setUnread(conversationId: string, unread: number): void {

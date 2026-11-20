@@ -190,7 +190,7 @@ export function openSource(device: Runnable, dataDir: string, env: NodeJS.Proces
     const socketDir = join(dataDir, "ssh");
     return {
       place,
-      source: createSshSource(place, socketDir, createSshExec({ host: device.sshAlias, socketDir }, SSH_TIMEOUT_MS, env)),
+      source: createSshSource(place, { socketDir }, createSshExec({ host: device.sshAlias, socketDir }, SSH_TIMEOUT_MS, env)),
     };
   }
   const place = { session: RUN_SESSION, root: join(dataDir, "runs") };

@@ -17,7 +17,7 @@
     "test": "node scripts/ci-test.mjs",
     "test:changed": "node scripts/test-changed.mjs",
     "test:skills": "node --test skills/*/scripts/*.test.mjs",
-    "test:scripts": "node --test scripts/*.test.mjs",
+    "test:scripts": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --test scripts/*.test.mjs",
     "build": "npm run build --workspaces --if-present",
     "check": "node scripts/check.mjs",
     "check:case-collisions": "node scripts/check-case-collisions.mjs",
@@ -25,7 +25,7 @@
     "notices": "node scripts/third-party-notices.mjs",
     "notices:check": "node scripts/third-party-notices.mjs --check",
     "cleanup": "node scripts/maru-cleanup.mjs",
-    "bench:desktop": "node scripts/bench-desktop.mjs",
+    "bench:desktop": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/bench-desktop.mjs",
     "ui:audit": "node scripts/ui-audit.mjs",
     "e2e:terminal": "node scripts/terminal-e2e.mjs",
     "dist:mac:dev": "npm run dist:mac:dev -w @chaeyn/maru-desktop"

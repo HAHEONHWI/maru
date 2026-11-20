@@ -160,6 +160,9 @@ describe("worker.start", () => {
     expect(launchesOnStart({ kind: "local-agent" })).toBe(false);
     expect(launchesOnStart({ kind: "cloud-agent", engine: "cursor" })).toBe(false);
     expect(launchesOnStart({ kind: "local-agent", engine: "claude", status: "running" })).toBe(false);
+    const adapter = { name: "cursor-cloud", agentId: "agent-1" } as const;
+    expect(launchesOnStart({ kind: "local-agent", engine: "claude", adapter })).toBe(false);
+    expect(refused(() => launchesOnStart({ kind: "local-agent", engine: "claude", folder: "/srv/work", adapter })).code).toBe("invalid_params");
     expect(refused(() => launchesOnStart({ kind: "local-agent", engine: "codex", folder: "/srv/work" }))).toEqual({
       code: "invalid_params",
       message: "the engine codex has no launcher yet",

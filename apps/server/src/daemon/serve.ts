@@ -24,6 +24,7 @@ import { createWorkerWatcher } from "../workers/launch.js";
 import type { Services } from "../protocol/dispatch.js";
 import type { FetchLike } from "../providers/index.js";
 import { Hub } from "../protocol/hub.js";
+import { stopAdapters, syncAdapters } from "../workers/adapters.js";
 import { loadConfig } from "./config.js";
 import { HOST_ID_FILENAME, readOrCreateHostId } from "./host-id.js";
 import { DaemonError } from "./errors.js";
@@ -159,6 +160,7 @@ export async function startDaemon(options: ServeOptions): Promise<RunningDaemon>
     closed = true;
     started.stopModels();
     await closeQuietly(() => started.stopWorkers());
+    stopAdapters(started.db);
     armExitDeadline(options.exitProcess);
     started.logger.write("info", "stopping");
     await closeQuietly(() => started.sockets.close());
@@ -246,6 +248,7 @@ async function openListeners(options: ServeOptions, paths: DataPaths, host: stri
     try {
       await secrets.unlock(passphrase);
       noteSecretsUnlocked(services);
+      void syncAdapters(services).catch(() => undefined);
       return { ok: true };
     } catch (error) {
       if (error instanceof DaemonError) return { ok: false, code: error.code, message: error.message };
@@ -273,6 +276,7 @@ async function openListeners(options: ServeOptions, paths: DataPaths, host: stri
       pid: state.pid,
     });
     options.ready?.(services);
+    void syncAdapters(services).catch(() => undefined);
     const maintenance = startModelMaintenance(services);
     const stopScheduler = startScheduler(services);
     const watcher = createWorkerWatcher(services, options.workerWatchMs);

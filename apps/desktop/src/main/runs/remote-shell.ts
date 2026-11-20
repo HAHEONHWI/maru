@@ -1,8 +1,7 @@
 import { readFile } from 'node:fs/promises'
 import { TERMINAL_SESSION, type SessionKey } from '../../shared/runs'
 import { parseOsc7, remoteShell, sshHost, type RemoteShell } from '../../shared/remote-shell'
-import type { ShellExec } from './shell'
-import type { RunsSource } from './source'
+import type { RunsSource, ShellExec } from '@chaeyn/maru-runner'
 
 export interface ForegroundProbe {
   readonly argv: readonly string[]

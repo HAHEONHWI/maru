@@ -33,7 +33,7 @@ const COLUMNS = `id, bot_id, conversation_id, turn_id, kind, engine, prompt, sta
 const ENDED = new Set(["done", "failed", "cancelled"]);
 export const FINISHED_WORKER_STATUSES: ReadonlySet<string> = new Set(["done", "failed", "cancelled", "stale"]);
 
-const CAPABILITIES: { readonly [K in Worker["kind"]]: readonly Worker["capabilities"][number][] } = {
+export const CAPABILITIES: { readonly [K in Worker["kind"]]: readonly Worker["capabilities"][number][] } = {
   terminal: ["steer", "stop", "rerun", "terminal"],
   "local-agent": ["steer", "stop", "rerun", "terminal"],
   "cloud-agent": ["steer", "stop", "rerun"],

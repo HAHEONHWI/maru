@@ -139,12 +139,47 @@ export const STATES = [
     scenario: "default",
     enter: ["subscriptions-settings"],
   },
+  { id: "queue-edit", scenario: "default", enter: ["queue-edit", 2] },
+  {
+    id: "routine-card",
+    scenario: "server",
+    enter: ["routine-card", "collapsed"],
+    reveal: ".briefing-card:not([data-state='error'])",
+  },
+  {
+    id: "routine-card-open",
+    scenario: "server",
+    enter: ["routine-card", "open"],
+    reveal: ".briefing-card:not([data-state='error']) .work",
+  },
+  {
+    id: "routine-card-error",
+    scenario: "server",
+    enter: ["routine-card", "error"],
+    reveal: ".briefing-card[data-state='error']",
+  },
+  {
+    id: "routine-dialog-weekly",
+    scenario: "server",
+    enter: ["routine-dialog", "weekly"],
+  },
+  {
+    id: "routine-dialog-interval",
+    scenario: "server",
+    enter: ["routine-dialog", "interval"],
+  },
+  {
+    id: "routine-dialog-once",
+    scenario: "server",
+    enter: ["routine-dialog", "once"],
+  },
 ];
 
 const SCENARIOS = {
   default: { messages: 0 },
   long: { messages: 300 },
   group: { messages: 0, query: { fakeGroup: "1" } },
+  server: { messages: 0, query: { fakeServer: "1" } },
 };
 
 /** @param {string[]} argv */
@@ -259,6 +294,38 @@ export async function enterState(action, arg, mac) {
   if (action === "bot") {
     chord(String(arg), `Digit${arg}`, true);
     return wait(() => document.querySelector(".composer-input"), "composer");
+  }
+  if (action === "queue-edit") {
+    const key = "maru.messageQueue";
+    localStorage.setItem(
+      key,
+      JSON.stringify({
+        "agent:research:main": [
+          { id: "audit-queue-1", text: "Also compare the two battery papers from last week." },
+          {
+            id: "audit-queue-2",
+            text: "Then draft a short summary I can send to the team,\nwith the open questions at the end.",
+          },
+          { id: "audit-queue-3", text: "Skip the charts for now." },
+        ],
+      }),
+    );
+    chord(String(arg), `Digit${arg}`, true);
+    try {
+      await wait(
+        () => document.querySelectorAll(".message-queue-item").length === 3,
+        "three queued messages",
+      );
+    } finally {
+      localStorage.removeItem(key);
+    }
+    document
+      .querySelector("button[aria-label='Edit queued message 2']")
+      .click();
+    return wait(
+      () => document.querySelector(".message-queue-text[data-editing]"),
+      "queued message in edit mode",
+    ).then(() => true);
   }
   if (action === "bot-image") {
     chord(String(arg), `Digit${arg}`, true);
@@ -604,6 +671,72 @@ export async function enterState(action, arg, mac) {
     );
     if (document.activeElement instanceof HTMLElement)
       document.activeElement.blur();
+    return true;
+  }
+  if (action === "routine-card" || action === "routine-dialog") {
+    const bot = await wait(
+      () =>
+        [...document.querySelectorAll(".sidebar button")].find((button) =>
+          (button.getAttribute("aria-label") || "").startsWith("Operations"),
+        ),
+      "Operations server bot",
+    );
+    bot.click();
+    await wait(
+      () => document.querySelectorAll(".thread-scroll .briefing-card").length === 2,
+      "two routine cards",
+    );
+    if (action === "routine-dialog") {
+      const routine = {
+        weekly: ["Morning digest", ".schedule-day-chips"],
+        interval: ["Check the deploy queue", ".schedule-interval"],
+        once: ["Release notes reminder", ".schedule-once-input"],
+      }[arg];
+      if (!routine) throw new Error(`unknown routine kind ${arg}`);
+      const [name, fields] = routine;
+      if (document.querySelector(".assistant[data-rail='closed']"))
+        document.querySelector(".titlebar button[aria-label='Show activity']")?.click();
+      const edit = await wait(
+        () =>
+          document.querySelector(`.right-rail button[aria-label='Edit ${name}']`),
+        `Edit ${name} in the rail`,
+      );
+      edit.click();
+      await wait(
+        () => document.querySelector(`.routine-dialog ${fields}`),
+        `${arg} routine dialog`,
+      );
+      if (document.activeElement instanceof HTMLElement)
+        document.activeElement.blur();
+      return true;
+    }
+    if (document.querySelector(".assistant[data-rail='open']")) {
+      document.querySelector(".titlebar button[aria-label='Hide activity']").click();
+      await wait(
+        () => document.querySelector(".assistant[data-rail='closed']"),
+        "activity rail hidden",
+      );
+    }
+    const card = document.querySelector(
+      arg === "error"
+        ? ".briefing-card[data-state='error']"
+        : ".briefing-card:not([data-state='error'])",
+    );
+    if (arg === "collapsed") {
+      card.querySelector(".briefing-card-toggle").click();
+      await wait(
+        () =>
+          card.querySelector(".briefing-card-toggle[aria-label='Expand Morning digest']"),
+        "collapsed routine card",
+      );
+    }
+    if (arg === "open") {
+      card.querySelector(".work-toggle").click();
+      await wait(
+        () => card.querySelectorAll(".step-list .step").length === 3,
+        "routine card steps",
+      );
+    }
     return true;
   }
   if (action === "settings") {
@@ -958,6 +1091,18 @@ async function runScenario(name, states, sizes, themes, options, mac) {
         for (const size of sizes) {
           await setSize(cdp, size);
           await cdp.evaluate(settle);
+          if (state.reveal) {
+            await cdp.evaluate((selector) => {
+              const el = document.querySelector(selector);
+              const scroller = el?.closest(".thread-scroll");
+              scroller?.dispatchEvent(
+                new WheelEvent("wheel", { deltaY: -120, bubbles: true }),
+              );
+              el?.scrollIntoView({ block: "start" });
+              scroller?.dispatchEvent(new Event("scroll", { bubbles: true }));
+            }, state.reveal);
+            await cdp.evaluate(settle);
+          }
           if (state.hover) {
             const point = await cdp.evaluate((selector) => {
               const el = document.querySelector(selector);

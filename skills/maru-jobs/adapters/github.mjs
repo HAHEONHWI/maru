@@ -2,26 +2,16 @@
 /**
  * Optional GitHub Actions / PR adapter using `gh` (the user's existing auth).
  *
- *   node github.mjs sync  --id <job-id> --repo owner/name --run-id <id>
- *   node github.mjs sync  --id <job-id> --repo owner/name --pr <number>
- *   node github.mjs watch … [--every 30]
+ *   node github.mjs watch --id <worker-id> --repo owner/name --run-id <id> [--every 30]
+ *   node github.mjs watch --id <worker-id> --repo owner/name --pr <number> [--every 30]
  *
- * Each pass applies Desktop's control requests from the inbox: rerun
- * (`gh run rerun`, failed jobs only when the run failed; for a PR, every failed
- * run on its head branch) and stop (`gh run cancel`, Actions runs only).
+ * Each pass drains the Worker inbox through the daemon, then mirrors the run or
+ * the PR into the Worker row. Rerun re-runs the failed jobs; stop cancels an
+ * Actions run.
  */
 
 import { spawn } from 'node:child_process'
-import { writeJob } from '../scripts/record.mjs'
-import {
-  drainProviderControls,
-  ensureProviderRecord,
-  everyMsFrom,
-  jobsDirFrom,
-  parseArgs,
-  runIfEntry,
-  watchUntilTerminal,
-} from './common.mjs'
+import { everyMsFrom, exitCodeOf, parseArgs, runAdapter, runIfEntry } from './common.mjs'
 
 export { parseArgs }
 
@@ -144,39 +134,27 @@ async function ghJson(runGh, args) {
  */
 async function ghAction(runGh, args) {
   const result = await runGh(args)
-  return result.ok ? undefined : result.stderr.trim() || `gh ${args.slice(0, 2).join(' ')} failed`
+  if (result.ok) return
+  throw new Error(result.stderr.trim() || `gh ${args.slice(0, 2).join(' ')} failed`)
 }
 
 /**
- * @param {{ flags: Record<string, string | boolean>, runGh?: RunGh }} options
+ * @param {{
+ *   flags: Record<string, string | boolean>,
+ *   call?: Function,
+ *   runGh?: RunGh,
+ *   waitMs?: (ms: number) => Promise<void>,
+ * }} options
  */
-export async function syncGithub(options) {
+export async function watchGithub(options) {
   const { flags } = options
   const id = String(flags.id ?? '')
   const repo = String(flags.repo ?? '')
-  if (!id || !repo) throw new Error('sync needs --id and --repo')
+  if (!id || !repo) throw new Error('watch needs --id and --repo')
   const runId = typeof flags['run-id'] === 'string' ? flags['run-id'] : ''
   const pr = typeof flags.pr === 'string' ? flags.pr : ''
-  if (!runId && !pr) throw new Error('sync needs --run-id or --pr')
-
-  const jobsDir = jobsDirFrom(flags)
+  if (!runId && !pr) throw new Error('watch needs --run-id or --pr')
   const runGh = options.runGh ?? defaultGh
-  const capabilities = runId ? ['rerun', 'stop'] : ['rerun']
-
-  let current = ensureProviderRecord({
-    jobsDir,
-    id,
-    start: {
-      title: String(flags.title ?? (pr ? `PR #${pr}` : `Actions run ${runId}`)),
-      kind: pr ? 'pr' : 'ci',
-      'where-kind': 'cloud',
-      'where-label': 'GitHub',
-      status: 'waiting',
-      progress: 'Syncing GitHub',
-    },
-    control: { kind: 'provider', provider: 'github', remoteId: `${repo}#${runId ? `run/${runId}` : `pr/${pr}`}` },
-    capabilities,
-  })
 
   const read = async () =>
     runId
@@ -184,26 +162,40 @@ export async function syncGithub(options) {
           await ghJson(runGh, ['run', 'view', runId, '--repo', repo, '--json', 'status,conclusion,url,workflowName']),
         )
       : parseGhPr(
-          await ghJson(runGh, [
-            'pr',
-            'view',
-            pr,
-            '--repo',
-            repo,
-            '--json',
-            'state,mergedAt,url,headRefName,statusCheckRollup',
-          ]),
+          await ghJson(runGh, ['pr', 'view', pr, '--repo', repo, '--json', 'state,mergedAt,url,headRefName,statusCheckRollup']),
         )
 
-  let parsed = await read()
-  const handled = await drainProviderControls(jobsDir, id, {
+  await runAdapter({
+    id,
+    everyMs: everyMsFrom(flags),
+    ...(options.call === undefined ? {} : { call: options.call }),
+    ...(options.waitMs === undefined ? {} : { waitMs: options.waitMs }),
+    poll: async () => {
+      const parsed = await read()
+      const links = {
+        ...('url' in parsed && parsed.url ? { url: parsed.url } : {}),
+        ...('prUrl' in parsed && parsed.prUrl ? { prUrl: parsed.prUrl } : {}),
+      }
+      return {
+        status: parsed.status,
+        progress: parsed.progress,
+        ...(Object.keys(links).length > 0 ? { links } : {}),
+      }
+    },
+    stop: async () => {
+      if (!runId) throw new Error('a pull request cannot be stopped')
+      await ghAction(runGh, ['run', 'cancel', runId, '--repo', repo])
+    },
     rerun: async () => {
       if (runId) {
+        const parsed = await read()
         const failedOnly = 'failed' in parsed && parsed.failed ? ['--failed'] : []
-        return ghAction(runGh, ['run', 'rerun', runId, '--repo', repo, ...failedOnly])
+        await ghAction(runGh, ['run', 'rerun', runId, '--repo', repo, ...failedOnly])
+        return
       }
+      const parsed = await read()
       const head = 'headRefName' in parsed ? parsed.headRefName : ''
-      if (!head) return 'the PR has no head branch'
+      if (!head) throw new Error('the PR has no head branch')
       const runs = await ghJson(runGh, [
         'run',
         'list',
@@ -219,29 +211,12 @@ export async function syncGithub(options) {
       const failed = (Array.isArray(runs) ? runs : []).filter(
         (run) => run?.status === 'completed' && run.conclusion !== 'success' && run.conclusion !== 'cancelled',
       )
-      if (failed.length === 0) return 'no failed runs to re-run'
+      if (failed.length === 0) throw new Error('no failed runs to re-run')
       for (const run of failed) {
-        const error = await ghAction(runGh, ['run', 'rerun', String(run.databaseId), '--repo', repo, '--failed'])
-        if (error) return error
+        await ghAction(runGh, ['run', 'rerun', String(run.databaseId), '--repo', repo, '--failed'])
       }
-      return undefined
     },
-    stop: async () => (runId ? ghAction(runGh, ['run', 'cancel', runId, '--repo', repo]) : 'a PR cannot be stopped'),
   })
-  if (handled > 0) parsed = await read()
-
-  const links = { ...(current.links ?? {}) }
-  if ('url' in parsed && parsed.url) links.url = parsed.url
-  if ('prUrl' in parsed && parsed.prUrl) links.prUrl = parsed.prUrl
-  current = writeJob(jobsDir, {
-    ...current,
-    status: parsed.status,
-    progress: parsed.progress,
-    ...(Object.keys(links).length ? { links } : {}),
-    capabilities: Object.keys(links).length ? [...capabilities, 'open'] : capabilities,
-    updatedAt: new Date().toISOString(),
-  })
-  return { ok: true, record: current, handled }
 }
 
 /**
@@ -250,22 +225,16 @@ export async function syncGithub(options) {
 async function main(argv) {
   try {
     const parsed = parseArgs(argv)
-    if (parsed.command !== 'sync' && parsed.command !== 'watch') {
+    if (parsed.command !== 'watch') {
       process.stdout.write(
-        'usage: github.mjs sync|watch --id <job-id> --repo owner/name (--run-id <id>|--pr <n>) [--every 30]\n',
+        'usage: github.mjs watch --id <worker-id> --repo owner/name (--run-id <id>|--pr <n>) [--every 30]\n',
       )
       return parsed.command === 'help' ? 0 : 1
     }
-    const sync = () => syncGithub({ flags: parsed.flags })
-    const result =
-      parsed.command === 'watch'
-        ? await watchUntilTerminal({ sync, everyMs: everyMsFrom(parsed.flags) })
-        : await sync()
-    process.stdout.write(`${JSON.stringify(result, null, 2)}\n`)
+    await watchGithub({ flags: parsed.flags })
     return 0
   } catch (error) {
-    process.stderr.write(`${error instanceof Error ? error.message : String(error)}\n`)
-    return 1
+    return exitCodeOf(error)
   }
 }
 

@@ -116,10 +116,10 @@ export async function startWorkerNow(host: WorkerHost, caller: Caller, params: P
   }
 }
 
-export function launchesOnStart(params: Pick<Params<"worker.start">, "kind" | "engine" | "status" | "folder">): boolean {
+export function launchesOnStart(params: Pick<Params<"worker.start">, "kind" | "engine" | "status" | "folder" | "adapter">): boolean {
   const asked = params.folder !== undefined;
-  if (!LAUNCH_KINDS.has(params.kind) || params.status !== undefined) {
-    if (asked) throw new MethodError("invalid_params", "only a terminal or local-agent worker with no status takes a folder");
+  if (!LAUNCH_KINDS.has(params.kind) || params.status !== undefined || params.adapter !== undefined) {
+    if (asked) throw new MethodError("invalid_params", "only a terminal or local-agent worker with no status and no adapter takes a folder");
     return false;
   }
   if (asked) runEngineOf(params.engine ?? null);

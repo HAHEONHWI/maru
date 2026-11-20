@@ -84,5 +84,9 @@ asked), worst first:
 States live in `STATES` in `scripts/ui-audit.mjs`. Each one is reached from a
 fresh chat by `enter`: `["bot", n]`, `["palette"]`, `["settings", "Tab label"]`,
 or `["click", "<css selector>"]`. Add a state whenever a new screen, dialog, or
-panel ships, so the sweep keeps covering everything. Mark decorative or
+panel ships, so the sweep keeps covering everything. A state reached in a
+scenario with extra fake data names it in `SCENARIOS` (for example `server`,
+which loads `?fakeServer=1` for a Maru Server bot with routines and cards). Set
+`reveal: "<css selector>"` to scroll that element of the thread into view again
+after each window resize. Mark decorative or
 intentionally overflowing elements with `data-ui-audit-ignore`.

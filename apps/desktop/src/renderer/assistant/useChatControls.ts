@@ -1,13 +1,14 @@
 import { useEffect, useState, useSyncExternalStore } from 'react'
-import type { ConnectionState } from '../../shared/assistant'
 import {
   applicableOverrides,
   controlAccess,
+  type Availability,
   type ControlAccess,
   type ControlsView,
   type SessionSettings,
   type SettingsPatch,
 } from '../../shared/session-settings'
+import type { BotConnection } from './connection'
 import { useAssistant } from './context'
 import { chatDefaultsStore } from './settings'
 
@@ -35,6 +36,8 @@ export function modelListStatus(loaded: Loaded, onRetry: () => void): MenuStatus
 export type ChatControlsModel = {
   loaded: Loaded
   access: ControlAccess
+  /** Where the chat's settings live, named in the Full access confirmation and menu details. */
+  host: 'Gateway' | 'Maru Server'
   /** The chat's overrides; for a new chat, what its first send will create it with. */
   settings: SessionSettings
   error: string | null
@@ -43,6 +46,13 @@ export type ChatControlsModel = {
   reload(refresh?: boolean): void
   /** Reads the controls again in the background and keeps the current list until it answers. */
   revalidate(): void
+}
+
+function serverAccess(connected: boolean): ControlAccess {
+  const state: Availability = connected
+    ? { ok: true }
+    : { ok: false, reason: 'Connect to Maru Server to change this.' }
+  return { model: state, thinking: state, permission: state, fullAccess: state }
 }
 
 function errorText(error: unknown): string {
@@ -57,15 +67,16 @@ function errorText(error: unknown): string {
 export function useChatControls(
   agentId: string | null,
   sessionKey: string | null,
-  connection: ConnectionState,
+  link: BotConnection,
 ): ChatControlsModel {
   const { store } = useAssistant()
   const [loaded, setLoaded] = useState<Loaded>({ status: 'loading' })
   const [draft, setDraft] = useState<SessionSettings | null>(null)
   const [error, setError] = useState<string | null>(null)
   const defaults = useSyncExternalStore(chatDefaultsStore.subscribe, chatDefaultsStore.get)
-  const access = controlAccess(connection)
-  const connected = connection.kind === 'connected'
+  const access =
+    link.backend === 'maru-server' ? serverAccess(link.connected) : controlAccess(link.connection)
+  const connected = link.connected
 
   // Bumped by Retry; `refresh` rides along so only an explicit retry rebuilds the catalog.
   const [attempt, setAttempt] = useState({ count: 0, refresh: false })
@@ -136,5 +147,6 @@ export function useChatControls(
     )
   }
 
-  return { loaded, access, settings, error, select, reload, revalidate }
+  const host = link.backend === 'maru-server' ? 'Maru Server' : 'Gateway'
+  return { loaded, access, host, settings, error, select, reload, revalidate }
 }

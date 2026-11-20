@@ -25,7 +25,7 @@ import {
 } from '../shared/window-material'
 import { describeLayoutNotice } from '../shared/workspace-layout'
 import { registerCleanupIpc, startCleanupScheduler, createCleanupSettingsStore } from './cleanup'
-import { createWorkspacesStore } from './runs/settings'
+import { createWorkspacesStore } from '@chaeyn/maru-runner'
 import { registerRuns } from './runs'
 import { createSetupPrefsStore, registerSetupIpc } from './setup'
 import { registerAgentAppearanceIpc } from './agent-appearance/ipc'
@@ -54,6 +54,12 @@ import { createServerAccountsService, maruServerAccountSource } from './server/a
 import { registerSubscriptionsIpc } from './server/accounts-ipc'
 import { createServerPrefsService, maruServerPrefsSource } from './server/prefs'
 import { registerClientPrefsIpc } from './server/prefs-ipc'
+import { withServerBotAppearance } from './server/appearance'
+import { createServerSettingsService } from './server/settings'
+import { registerServerSettingsIpc } from './server/settings-ipc'
+import { createServerDevicesService } from './server/devices'
+import { registerServerDevicesIpc } from './server/devices-ipc'
+import { createServerMedia } from './server/media'
 import { createMaruServerService } from './server/service'
 import { probeGatewayWithScopeFallback } from './connection/probe'
 import { diagnosticsReport } from './diagnostics'
@@ -474,16 +480,47 @@ async function runApp(): Promise<void> {
     service: serverPrefs,
     getWindow: () => mainWindow,
   })
+  const botAppearance = withServerBotAppearance({
+    store: serverPrefs.appearance,
+    roster: () => maruServer.roster(),
+    onRoster: (listener) => maruServer.onRoster(listener),
+    onAppearance: (listener) => serverPrefs.onAppearance(listener),
+  })
   const stopAppearanceIpc = registerAgentAppearanceIpc({
     ipc: ipcMain,
-    store: serverPrefs.appearance,
-    changes: serverPrefs.onAppearance,
+    store: botAppearance.store,
+    changes: botAppearance.changes,
+    getWindow: () => mainWindow,
+  })
+  const serverSettings = createServerSettingsService({
+    source: maruServerAccountSource(maruServer),
+    log: (message) => log.warn('maru-server', message),
+  })
+  const stopServerSettingsIpc = registerServerSettingsIpc({
+    ipc: ipcMain,
+    service: serverSettings,
     getWindow: () => mainWindow,
   })
   app.on('will-quit', () => {
+    stopServerSettingsIpc()
+    serverSettings.stop()
     stopAppearanceIpc()
     stopClientPrefsIpc()
     serverPrefs.stop()
+  })
+  const serverDevices = createServerDevicesService({
+    source: maruServerAccountSource(maruServer),
+    self: () => maruServer.paired()?.device ?? null,
+    log: (message) => log.warn('maru-server', message),
+  })
+  const stopServerDevicesIpc = registerServerDevicesIpc({
+    ipc: ipcMain,
+    service: serverDevices,
+    getWindow: () => mainWindow,
+  })
+  app.on('will-quit', () => {
+    stopServerDevicesIpc()
+    serverDevices.stop()
   })
   const stopLayoutIpc = registerWorkspaceLayoutIpc({
     ipc: ipcMain,
@@ -521,9 +558,17 @@ async function runApp(): Promise<void> {
     },
     fetch: (url, init) => net.fetch(url, init),
   })
+  const serverMedia = createServerMedia({
+    cacheDir: join(userData, 'server-media-cache'),
+    target: () => maruServer.paired(),
+    sign: (text) => devices.sign(text),
+    headers: (url) => resolveCloudflareAccessHeaders(url, connection.current().cloudflareAccess),
+    fetch: (url, init) => net.fetch(url, init),
+  })
   const stopLocalFiles = registerLocalFiles({
     getWindow: () => mainWindow,
     gatewayMedia: (ref) => gatewayMedia.resolve(ref),
+    serverMedia: (ref) => serverMedia.resolve(ref),
   })
   app.on('will-quit', stopLocalFiles)
   const notificationSettings = createNotificationSettingsStore(
@@ -546,7 +591,12 @@ async function runApp(): Promise<void> {
       clipboard.write([
         new ClipboardItem({ 'image/png': new Blob([new Uint8Array(png)], { type: 'image/png' }) }),
       ]),
-    readImageFile: (raw) => readLocalImageBytes(raw, (ref) => gatewayMedia.resolve(ref)),
+    readImageFile: (raw) =>
+      readLocalImageBytes(
+        raw,
+        (ref) => gatewayMedia.resolve(ref),
+        (ref) => serverMedia.resolve(ref),
+      ),
   })
   app.on('will-quit', stopClipboardIpc)
   const updaterSettings = createUpdaterSettingsStore(join(userData, 'updater-settings.json'))
@@ -596,6 +646,7 @@ async function runApp(): Promise<void> {
     notificationSettings,
     dockBadge,
     serverRoster: maruServer,
+    serverMedia,
     warn: (message) => log.warn('maru-server', message),
   })
   assistantService = assistant
@@ -605,6 +656,7 @@ async function runApp(): Promise<void> {
     connection,
     devices,
     dockBadge,
+    maruServerAccountSource(maruServer),
   )
   app.on('will-quit', () => void stopApprovals())
   app.on('activate', () => {

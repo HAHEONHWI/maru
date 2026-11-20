@@ -1,0 +1,165 @@
+import { randomUUID } from 'node:crypto'
+import type { Approval, EventFrame } from '@chaeyn/maru-protocol'
+import { mainSessionKey } from '../../shared/assistant'
+import type {
+  ApprovalDecision,
+  ApprovalRequest,
+  ResolveResult,
+  ServerApprovalsState,
+} from '../../shared/approvals'
+import type { ServerAccountSource } from './accounts'
+import { MaruServerCallError } from './client'
+
+export type ServerApprovalsSource = Pick<
+  ServerAccountSource,
+  'url' | 'isConnected' | 'call' | 'onEvent' | 'onStatusChange'
+>
+
+export type ServerApprovalsSnapshot = {
+  state: ServerApprovalsState
+  pending: readonly ApprovalRequest[]
+}
+
+export type ServerApprovalsService = {
+  snapshot(): ServerApprovalsSnapshot
+  has(id: string): boolean
+  resolve(id: string, decision: ApprovalDecision): Promise<ResolveResult>
+  onChange(listener: (snapshot: ServerApprovalsSnapshot) => void): () => void
+  stop(): void
+}
+
+export type ServerApprovalsServiceDeps = {
+  source: ServerApprovalsSource
+  notify?: (request: ApprovalRequest) => void
+  newId?: () => string
+  log?: (message: string) => void
+}
+
+type Ask = Extract<Approval, { kind: 'ask' }>
+
+export function toApprovalRequest(approval: Ask): ApprovalRequest {
+  return {
+    id: approval.id,
+    kind: 'plugin',
+    source: 'maru-server',
+    agentId: approval.bot,
+    sessionKey: approval.conversation ? mainSessionKey(approval.bot) : null,
+    action: approval.summary || approval.tool,
+    detail: approval.detail || null,
+    target: approval.tool,
+    severity: null,
+    createdAtMs: null,
+    expiresAtMs: Date.parse(approval.expiresAt),
+  }
+}
+
+function errorText(error: unknown): string {
+  return error instanceof Error ? error.message : String(error)
+}
+
+export function createServerApprovalsService(
+  deps: ServerApprovalsServiceDeps,
+): ServerApprovalsService {
+  const { source } = deps
+  const newKey = deps.newId ?? randomUUID
+  const listeners = new Set<(snapshot: ServerApprovalsSnapshot) => void>()
+  const pending = new Map<string, Ask>()
+  let generation = 0
+  let connected = false
+
+  const snapshot = (): ServerApprovalsSnapshot => {
+    const state: ServerApprovalsState =
+      source.url() === null ? 'off' : source.isConnected() ? 'connected' : 'offline'
+    return { state, pending: [...pending.values()].map(toApprovalRequest) }
+  }
+
+  const emit = () => {
+    const next = snapshot()
+    for (const listener of listeners) listener(next)
+  }
+
+  const apply = (approval: Approval, announce: boolean) => {
+    if (approval.kind !== 'ask') return
+    const known = pending.has(approval.id)
+    if (approval.state === 'pending') pending.set(approval.id, approval)
+    else pending.delete(approval.id)
+    if (announce && !known && approval.state === 'pending') {
+      deps.notify?.(toApprovalRequest(approval))
+    }
+  }
+
+  const hydrate = async () => {
+    generation += 1
+    const run = generation
+    try {
+      const result = await source.call('approval.list', {})
+      if (run !== generation) return
+      pending.clear()
+      for (const approval of result.approvals) apply(approval, false)
+      emit()
+    } catch (failure) {
+      deps.log?.(`approval.list failed: ${errorText(failure)}`)
+    }
+  }
+
+  const handleStatus = () => {
+    if (source.url() === null) {
+      generation += 1
+      pending.clear()
+      connected = false
+      emit()
+      return
+    }
+    const now = source.isConnected()
+    if (now && !connected) void hydrate()
+    connected = now
+    emit()
+  }
+
+  const handleEvent = (frame: EventFrame) => {
+    if (frame.event === 'approval') {
+      apply(frame.data, true)
+      emit()
+    } else if (frame.event === 'reset' && source.isConnected()) void hydrate()
+  }
+
+  const offEvent = source.onEvent(handleEvent)
+  const offStatus = source.onStatusChange(handleStatus)
+  connected = source.isConnected()
+  if (connected) void hydrate()
+
+  return {
+    snapshot,
+    has: (id) => pending.has(id),
+    async resolve(id, decision) {
+      if (!pending.has(id)) return { ok: false, reason: 'not-pending' }
+      try {
+        const approval = await source.call('approval.resolve', { id, decision, key: newKey() })
+        apply(approval, false)
+        emit()
+        return { ok: true }
+      } catch (failure) {
+        if (failure instanceof MaruServerCallError && failure.code === 'conflict') {
+          pending.delete(id)
+          emit()
+          return { ok: false, reason: 'already-resolved' }
+        }
+        if (failure instanceof MaruServerCallError && failure.code === 'not_found') {
+          pending.delete(id)
+          emit()
+          return { ok: false, reason: 'not-pending' }
+        }
+        return { ok: false, reason: 'failed', message: errorText(failure) }
+      }
+    },
+    onChange(listener) {
+      listeners.add(listener)
+      return () => listeners.delete(listener)
+    },
+    stop() {
+      offEvent()
+      offStatus()
+      listeners.clear()
+    },
+  }
+}

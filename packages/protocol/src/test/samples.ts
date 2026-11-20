@@ -540,7 +540,14 @@ export const METHOD_SAMPLES: MethodSamples = {
         status: "running",
         links: { url: "https://example.com/job/1" },
       },
-      { id: "worker-3", title: "Fix", kind: "local-agent", prompt: "Fix the test", bot: "bot-test", engine: "claude", folder: "/srv/work" },
+      {
+        id: "worker-3",
+        title: "Cloud run",
+        kind: "cloud-agent",
+        prompt: "Watch the cloud run",
+        adapter: { name: "cursor-cloud", agentId: "agent-1", everySeconds: 30 },
+      },
+      { id: "worker-4", title: "Fix", kind: "local-agent", prompt: "Fix the test", bot: "bot-test", engine: "claude", folder: "/srv/work" },
     ],
     result: [sampleWorker],
   },
@@ -566,6 +573,13 @@ export const METHOD_SAMPLES: MethodSamples = {
   "worker.stop": { params: [{ id: "worker-1", key: "k-w5" }], result: [{}] },
   "worker.rerun": { params: [{ id: "worker-1", key: "k-w6" }], result: [sampleWorker] },
   "worker.dismiss": { params: [{ id: "worker-1", key: "k-w7" }], result: [sampleWorker] },
+  "adapter.key.set": {
+    params: [
+      { name: "cursor-cloud", apiKey: "test-not-a-key" },
+      { name: "github", apiKey: null },
+    ],
+    result: [{ name: "cursor-cloud", configured: true }],
+  },
   "approval.list": { params: [{}], result: [{ approvals: [sampleApproval] }] },
   "approval.resolve": {
     params: [{ id: "appr-1", decision: "allow-once", key: "k-12" }],
