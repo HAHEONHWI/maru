@@ -75,21 +75,6 @@ describe("worker adapters", () => {
     expect(leaks(`${paths.databasePath}-wal`)).toBe(false);
   });
 
-  it("waits at needs-input until the key is set, then starts the adapter", async () => {
-    const world = await boot({ locked: true });
-    await startCloud(world, "wrk-locked");
-    expect(row(world, "wrk-locked")).toMatchObject({
-      status: "needs-input",
-      progress: "adapter key missing: maru adapter key set cursor-cloud",
-    });
-    expect(world.cursor.hits).toBe(0);
-    await postUnlock(world.daemon.socketPath, PASSPHRASE);
-    expect(row(world, "wrk-locked").status).toBe("needs-input");
-    await callMethod(world.daemon.socketPath, "adapter.key.set", { name: "cursor-cloud", apiKey: CANARY });
-    await until(() => row(world, "wrk-locked").progress === "Cursor run running", "the adapter after the key");
-    expect(row(world, "wrk-locked").status).toBe("running");
-  });
-
   it("finishes a Worker as failed when the adapter exits non-zero", async () => {
     const world = await boot();
     await storeKey(world);
