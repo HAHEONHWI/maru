@@ -39,7 +39,7 @@ function connect(server: FakeMaruServer, name: string) {
     headers: () => undefined,
     onStatus: () => undefined,
     onRoster: (roster) => {
-      badge.set('server-unread', serverUnreadTotal(roster, new Set()))
+      badge.set('server-unread', serverUnreadTotal(roster))
       unread.rosterChanged()
     },
     onEvent: (frame) => {
