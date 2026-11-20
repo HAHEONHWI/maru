@@ -8,8 +8,7 @@ import {
   type SettingValue,
   type ToolRule,
 } from "@chaeyn/maru-protocol";
-import { clientMetadataUrl, signInConnector } from "@chaeyn/maru-sign-in";
-import { TURN_TOKEN_ENV } from "../approvals/token.js";
+import { TURN_TOKEN_ENV } from "../approvals/constants.js";
 import { DaemonError, UsageError } from "../daemon/errors.js";
 import { promptPassphrase, readStdin } from "../secrets/passphrase.js";
 import { openBrowser, readRedirectLine } from "./account.js";
