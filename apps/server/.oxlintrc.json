@@ -16,7 +16,7 @@
   "env": {
     "builtin": true
   },
-  "ignorePatterns": ["dist/", "node_modules/"],
+  "ignorePatterns": ["dist/", "node_modules/", "bench/"],
   "rules": {
     "constructor-super": "error",
     "for-direction": "error",

@@ -794,6 +794,18 @@ What Maru Server avoids:
 
 Targets for Maru Server, checked at the phase 1 exit on the same kind of run: `maru` CLI start under 100 ms; daemon ready under 1 second; idle memory under 150 MB; under 100 ms from `conversation.send` to the model request in a warm daemon; under 5 KB stored for a short text turn.
 
+Measured at the phase 1 exit (task 1.16s) with `npm run bench -w @chaeyn/maru-server`: a fake model on Linux, Node 24.16.
+
+| Target | Limit | Measured | Result |
+|---|---|---|---|
+| `maru` CLI start | under 100 ms | 289 ms | Fail |
+| Daemon ready | under 1 second | 299 ms | Pass |
+| Idle memory | under 150 MB | 98 MB | Pass |
+| `conversation.send` to the model request | under 100 ms | 16 ms | Pass |
+| Stored per short text turn | under 5 KB | 3.2 KB | Pass |
+
+CLI start misses its target. A bare `node -e ""` takes about 40 ms on the same machine, and `maru --help` takes about 280 ms because the entry file imports every command before it reads the arguments. Loading each command only when it is named is the fix. It is not part of 1.16s.
+
 Sources (paths inside each clone). opencode: `specs/v2/session.md`, `specs/v2/claude-agent-provider.md`, `packages/core/src/plugin/provider/chatgpt.ts`, `openai.ts`, and `refresh.ts` in the same folder, `packages/core/test/plugin/provider-chatgpt.test.ts`, `packages/core/src/session/to-session-error.ts`, `packages/core/src/session/runner/`, `packages/core/src/permission.ts`, `packages/ai/src/schema/errors.ts`. Grok Build: `crates/codegen/xai-grok-pager/docs/user-guide/` (11, 14, 15, 17, 22), `crates/codegen/xai-grok-sampler/src/retry.rs`. OpenClaw: `docs/concepts/model-failover.md`, `docs/concepts/agent-loop.md`, `docs/concepts/session.md`, `docs/reference/release-performance-sweep.md`, `src/gateway/methods/core-descriptors.ts`. OpenBot: `docs/architecture/providers.md`, `docs/architecture/structure.md`, `src/backend/agent-client.ts`. "OpenBot" is ambiguous; the table's column is the one Maru's specs 0018 and 0020 already cite.
 
 **How opencode reaches a ChatGPT plan** (MIT, read at 723e0a9 for §8 Q1b):
