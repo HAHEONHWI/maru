@@ -26,20 +26,32 @@ export function serverAgents({ bots, conversations }: ServerRoster): Agent[] {
   }))
 }
 
+export function conversationSessionKey(conversation: {
+  id: string
+  bot: string
+  kind: string
+}): string | null {
+  if (conversation.kind === 'main') return mainSessionKey(conversation.bot)
+  if (conversation.kind === 'team') return teamSessionKey(conversation.bot, conversation.id)
+  return null
+}
+
 export function serverSessions({ bots, conversations }: ServerRoster): Session[] {
   return conversations.flatMap((conversation) => {
     const bot = bots.find((candidate) => candidate.id === conversation.bot)
-    if (!bot || conversation.kind !== 'main') return []
+    const key = conversationSessionKey(conversation)
+    if (!bot || !key) return []
     return [
       {
-        key: mainSessionKey(bot.id),
+        key,
         agentId: bot.id,
-        title: bot.name,
+        title: conversation.kind === 'main' ? bot.name : (conversation.title ?? 'Team'),
         preview: conversation.preview ?? '',
         updatedAt: Date.parse(conversation.lastAt ?? bot.createdAt),
-        unread: false,
-        unreadCount: 0,
+        unread: conversation.unread > 0,
+        unreadCount: conversation.unread,
         readThrough: null,
+        readSeq: conversation.readSeq,
         running: false,
         briefing: false,
       },
@@ -72,10 +84,17 @@ export function serverTeams({ bots, conversations }: ServerRoster): ServerTeam[]
   })
 }
 
+export function serverUnreadTotal(roster: ServerRoster, hidden: ReadonlySet<string>): number {
+  return serverSessions(roster)
+    .filter((session) => !hidden.has(session.agentId))
+    .reduce((sum, session) => sum + session.unreadCount, 0)
+}
+
 export type MergedRoster = {
   index: AssistantIndex
   /** Server bots left out because a Gateway bot has the same id. */
   shadowed: string[]
+  unread: number
 }
 
 /**
@@ -89,7 +108,7 @@ export function mergeRoster(
   server: MaruServerStatus = { kind: 'off' },
 ): MergedRoster {
   const flagged = server.kind === 'off' ? index : { ...index, serverPaired: true, server }
-  if (roster.bots.length === 0) return { index: flagged, shadowed: [] }
+  if (roster.bots.length === 0) return { index: flagged, shadowed: [], unread: 0 }
   const gateway = new Set(index.agents.map((agent) => agent.id))
   const shadowed: string[] = []
   const agents: Agent[] = []
@@ -108,5 +127,6 @@ export function mergeRoster(
       ...(teams.length > 0 ? { serverTeams: teams } : {}),
     },
     shadowed,
+    unread: serverUnreadTotal(roster, new Set(shadowed)),
   }
 }

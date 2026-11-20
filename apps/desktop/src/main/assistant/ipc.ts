@@ -14,7 +14,8 @@ import { createServerAssistant } from '../server/assistant'
 import { createServerControls, withServerChains } from '../server/controls'
 import { createServerMemory } from '../server/memory'
 import { createServerWorkers } from '../server/workers'
-import { mergeRoster } from '../server/roster'
+import { mergeRoster, serverUnreadTotal } from '../server/roster'
+import { createServerUnread } from '../server/unread'
 import type { MaruServerService } from '../server/service'
 import { parseControlsTarget, parseSettingsPatch } from './controls'
 import {
@@ -69,6 +70,7 @@ export function startAssistant(
       warn(`Maru Server bots hidden behind a Gateway bot with the same id: ${names}`)
     }
     shadowed = names
+    dockBadge.set('server-unread', merged.unread)
     return merged.index
   }
   const push = (message: AssistantPush) => {
@@ -81,10 +83,47 @@ export function startAssistant(
     }
     broadcast(message)
   }
+  // Electron drops click handlers of notifications that were garbage collected.
+  const shown = new Set<Notification>()
+  const show = (notice: ShownNotice) => {
+    if (!Notification.isSupported()) return
+    const notification = new Notification({
+      title: notice.title,
+      body: notice.body,
+      silent: notice.silent,
+      // Same id replaces the chat's banner still on screen (macOS identifier, Windows tag).
+      id: notice.sessionKey,
+    })
+    shown.add(notification)
+    notification.on('close', () => shown.delete(notification))
+    notification.on('click', () => {
+      shown.delete(notification)
+      const window = liveWindow()
+      if (!window) return
+      if (window.isMinimized()) window.restore()
+      window.show()
+      window.focus()
+      push({ type: 'open-session', sessionKey: notice.sessionKey })
+    })
+    notification.show()
+  }
+  const serverUnread = createServerUnread({
+    call: (method, params) => serverRoster.call(method, params),
+    roster: () => serverRoster.roster(),
+    isFocused: () => liveWindow()?.isFocused() ?? false,
+    settings: () => notificationSettings.current(),
+    show,
+    owns: (botId) => isServerBot(botId),
+    log: warn,
+  })
   const rebroadcast = () => {
     if (gatewayIndex) broadcast({ type: 'index', index: withServerBots(gatewayIndex) })
+    else dockBadge.set('server-unread', serverUnreadTotal(serverRoster.roster(), new Set()))
   }
-  const offServerRoster = serverRoster.onRoster(rebroadcast)
+  const offServerRoster = serverRoster.onRoster(() => {
+    rebroadcast()
+    serverUnread.rosterChanged()
+  })
   const serverChat = createServerAssistant({
     call: (method, params, answered) => serverRoster.call(method, params, answered),
     roster: () => serverRoster.roster(),
@@ -105,6 +144,7 @@ export function startAssistant(
   const offServerEvents = serverRoster.onEvent((frame) => {
     serverChat.apply(frame)
     serverWorkers.apply(frame)
+    serverUnread.apply(frame)
   })
   let serverStatus = serverRoster.view().status.kind
   const offServerView = serverRoster.onView((view) => {
@@ -131,30 +171,6 @@ export function startAssistant(
     if (agentId !== undefined) return isServerBot(agentId)
     const leader = parseGroupSessionKey(sessionKey)?.coordinatorId
     return leader !== undefined && isServerBot(leader) && serverChat.isChat(sessionKey)
-  }
-  // Electron drops click handlers of notifications that were garbage collected.
-  const shown = new Set<Notification>()
-  const show = (notice: ShownNotice) => {
-    if (!Notification.isSupported()) return
-    const notification = new Notification({
-      title: notice.title,
-      body: notice.body,
-      silent: notice.silent,
-      // Same id replaces the chat's banner still on screen (macOS identifier, Windows tag).
-      id: notice.sessionKey,
-    })
-    shown.add(notification)
-    notification.on('close', () => shown.delete(notification))
-    notification.on('click', () => {
-      shown.delete(notification)
-      const window = liveWindow()
-      if (!window) return
-      if (window.isMinimized()) window.restore()
-      window.show()
-      window.focus()
-      push({ type: 'open-session', sessionKey: notice.sessionKey })
-    })
-    notification.show()
   }
 
   const service = createAssistantService({
@@ -185,8 +201,13 @@ export function startAssistant(
   ipcMain.handle(ASSISTANT_CHANNELS.openSession, (_event, sessionKey: unknown) => {
     if (isServerChat(sessionKey)) {
       void service.openSession(null)
-      return serverChat.openSession(sessionKey)
+      serverUnread.open(sessionKey)
+      return serverChat.openSession(sessionKey).then((history) => {
+        serverUnread.shown(sessionKey, history.messages)
+        return history
+      })
     }
+    serverUnread.open(null)
     return service.openSession(
       typeof sessionKey === 'string' && sessionKey !== '' ? sessionKey : null,
     )
@@ -204,13 +225,18 @@ export function startAssistant(
       : { messages: [], hasMore: false }
   })
   ipcMain.handle(ASSISTANT_CHANNELS.reading, (_event, sessionKey: unknown, atBottom: unknown) => {
-    if (isServerChat(sessionKey)) return
+    if (isServerChat(sessionKey)) {
+      if (typeof atBottom === 'boolean') serverUnread.reading(sessionKey, atBottom)
+      return
+    }
     if (typeof sessionKey === 'string' && typeof atBottom === 'boolean') {
       service.reading(sessionKey, atBottom)
     }
   })
   app.on('browser-window-focus', (_event, window) => {
-    if (window === liveWindow()) service.windowFocused()
+    if (window !== liveWindow()) return
+    service.windowFocused()
+    serverUnread.focused()
   })
   ipcMain.handle(ASSISTANT_CHANNELS.send, (_event, raw: unknown) => {
     const input = parseSendInput(raw)
