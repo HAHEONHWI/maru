@@ -31,6 +31,17 @@ describe('sshOptions', () => {
     expect(options).not.toContain('accept-new')
   })
 
+  it('leaves host key checking to the ssh config when asked', () => {
+    const options = sshOptions({
+      host: 'test-box',
+      socketDir: '/tmp/maru/ssh',
+      hostKeys: 'ssh-config',
+    }).join(' ')
+    expect(options).toContain('-o BatchMode=yes')
+    expect(options).not.toContain('StrictHostKeyChecking')
+    expect(options).not.toContain('UpdateHostKeys')
+  })
+
   it('skips multiplexing when the socket path would be too long for a unix socket', () => {
     const options = sshOptions({ host: 'test-box', socketDir: `/${'x'.repeat(90)}` }).join(' ')
     expect(options).toContain('-o ControlMaster=no')
