@@ -1,6 +1,5 @@
 import { join } from "node:path";
 import { UsageError } from "../daemon/errors.js";
-import { runImport } from "../import/run.js";
 import type { CliResult } from "./run.js";
 
 export interface ImportArgs {
@@ -40,6 +39,7 @@ export async function runImportCommand(
 ): Promise<CliResult> {
   const configured = env.OPENCLAW_STATE_DIR;
   const fromEnv = typeof configured === "string" && configured.length > 0 ? configured : undefined;
+  const { runImport } = await import("../import/run.js");
   const report = await runImport({
     stateDir: args.from ?? fromEnv ?? join(home, ".openclaw"),
     dataDir,

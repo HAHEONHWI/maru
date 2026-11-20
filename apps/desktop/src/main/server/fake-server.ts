@@ -27,7 +27,11 @@ import {
   type BotAppearance,
   type BotFile,
   type BotGroup,
+  type CatalogPlugin,
   type ClientPrefs,
+  type Connection,
+  type ConnectionTool,
+  type Connector,
   type Conversation,
   type Device,
   type ErrorCode,
@@ -35,7 +39,9 @@ import {
   type Message,
   type ModelInfo,
   type ModelList,
+  type Params,
   type RequestFrame,
+  type Result,
   type Routine,
   type RoutineRun,
   type Schedule,
@@ -132,6 +138,62 @@ export function testWorker(id: string, bot: string, change: Partial<Worker> = {}
   }
 }
 
+export function testTool(name: string, change: Partial<ConnectionTool> = {}): ConnectionTool {
+  return {
+    name,
+    title: name.replace(/_/g, ' '),
+    description: `Synthetic ${name} tool`,
+    inputSchema: { type: 'object' },
+    effect: 'read',
+    definitionHash: createHash('sha256').update(name).digest('hex'),
+    ...change,
+  }
+}
+
+export function testConnection(
+  connector: string,
+  label: string,
+  change: Partial<Connection> = {},
+): Connection {
+  return {
+    id: `${connector}-${label}`,
+    connector,
+    label,
+    state: 'connected',
+    detail: null,
+    issuer: null,
+    clientId: null,
+    scopes: [],
+    settings: [],
+    notes: '',
+    tools: [testTool('search'), testTool('send_message', { effect: 'send' })],
+    toolsFetchedAt: AT,
+    lastError: null,
+    createdAt: AT,
+    ...change,
+  }
+}
+
+export function testConnector(id: string, change: Partial<Connector> = {}): Connector {
+  return {
+    id,
+    title: id.charAt(0).toUpperCase() + id.slice(1),
+    plugin: null,
+    target: { transport: 'http', url: `https://${id}.example.com/mcp` },
+    auth: 'oauth',
+    keyFields: [],
+    guidelines: '',
+    toolRules: [],
+    trustReadOnly: false,
+    defaultConnection: change.connections?.[0]?.id ?? null,
+    enabled: true,
+    connections: [],
+    ...change,
+  }
+}
+
+export type FakeCatalogEntry = { plugin: CatalogPlugin; connectors: readonly Connector[] }
+
 type Live = { socket: WebSocket; device: string; sent: number[] }
 
 type Pending = { socket: WebSocket; nonce: string }
@@ -188,6 +250,7 @@ export class FakeMaruServer {
   holdEvents = false
   readonly #heldFrames: EventFrame[] = []
   failNext: string | null = null
+  beforeCall: ((request: RequestFrame) => void) | null = null
   onSend: ((turn: Turn) => void) | null = null
   readonly #messages = new Map<string, Message[]>()
   readonly #turns = new Map<string, Turn>()
@@ -198,6 +261,7 @@ export class FakeMaruServer {
   readonly #appearance = new Map<string, BotAppearance>()
   readonly #settingsKeys = new Map<string, Settings>()
   readonly #botKeys = new Map<string, Bot>()
+  readonly #teamKeys = new Map<string, string>()
   readonly #profileKeys = new Map<string, { text: string; modifiedAt: string }>()
   readonly #files = new Map<string, Map<string, { text: string; modifiedAt: string }>>()
   readonly #fileKeys = new Map<string, BotFile>()
@@ -219,6 +283,11 @@ export class FakeMaruServer {
   readonly #routineKeys = new Map<string, unknown>()
   readonly steers: { id: string; text: string }[] = []
   readonly #media = new Map<string, { attachment: Attachment; bytes: Buffer }>()
+  readonly #connectors = new Map<string, Connector>()
+  readonly #catalog = new Map<string, FakeCatalogEntry>()
+  readonly #connectorKeys = new Map<string, object>()
+  readonly connectionAdds: Params<'connection.add'>[] = []
+  readonly testOutcomes = new Map<string, Result<'connection.test'>>()
   readonly mediaRequests: { method: string; pathname: string }[] = []
   mediaLimit = 100 * 1024 * 1024
   failMedia: { status: number; code: ErrorCode; message: string } | null = null
@@ -863,6 +932,265 @@ export class FakeMaruServer {
     if (next) this.#setTurn({ ...next, state: 'running' })
   }
 
+  connectors(): Connector[] {
+    return [...this.#connectors.values()]
+  }
+
+  connector(id: string): Connector | undefined {
+    return this.#connectors.get(id)
+  }
+
+  setConnector(connector: Connector): Connector {
+    this.#connectors.set(connector.id, connector)
+    this.#store({ event: 'connector', seq: 0, data: { change: 'upsert', connector } })
+    return connector
+  }
+
+  removeConnector(id: string): void {
+    const current = this.#connectors.get(id)
+    if (!current) return
+    this.#connectors.delete(id)
+    for (const connection of current.connections) {
+      this.#store({ event: 'connection', seq: 0, data: { change: 'delete', id: connection.id } })
+    }
+    this.#store({ event: 'connector', seq: 0, data: { change: 'delete', id } })
+  }
+
+  setConnection(connection: Connection): Connection {
+    const owner = this.#connectors.get(connection.connector)
+    if (!owner) throw new Error(`no connector ${connection.connector}`)
+    const known = owner.connections.some((item) => item.id === connection.id)
+    const connections = known
+      ? owner.connections.map((item) => (item.id === connection.id ? connection : item))
+      : [...owner.connections, connection]
+    const next = {
+      ...owner,
+      connections,
+      defaultConnection: owner.defaultConnection ?? connection.id,
+    }
+    this.#connectors.set(owner.id, next)
+    this.#store({ event: 'connection', seq: 0, data: { change: 'upsert', connection } })
+    if (owner.defaultConnection !== next.defaultConnection) {
+      this.#store({ event: 'connector', seq: 0, data: { change: 'upsert', connector: next } })
+    }
+    return connection
+  }
+
+  removeConnection(id: string): void {
+    for (const owner of this.#connectors.values()) {
+      if (!owner.connections.some((item) => item.id === id)) continue
+      const connections = owner.connections.filter((item) => item.id !== id)
+      const wasDefault = owner.defaultConnection === id
+      const next = {
+        ...owner,
+        connections,
+        defaultConnection: wasDefault ? (connections[0]?.id ?? null) : owner.defaultConnection,
+      }
+      this.#connectors.set(owner.id, next)
+      this.#store({ event: 'connection', seq: 0, data: { change: 'delete', id } })
+      if (wasDefault)
+        this.#store({ event: 'connector', seq: 0, data: { change: 'upsert', connector: next } })
+      return
+    }
+  }
+
+  setCatalog(entries: readonly FakeCatalogEntry[]): void {
+    this.#catalog.clear()
+    for (const entry of entries) this.#catalog.set(entry.plugin.id, entry)
+  }
+
+  #findConnection(id: string): Connection | undefined {
+    for (const owner of this.#connectors.values()) {
+      const found = owner.connections.find((item) => item.id === id)
+      if (found) return found
+    }
+    return undefined
+  }
+
+  #connectorCall(request: RequestFrame): object | null {
+    const fail = (code: ErrorCode, message: string) => ({ ok: false, error: { code, message } })
+    const once = (key: string, answer: () => object): object => {
+      const known = this.#connectorKeys.get(key)
+      if (known) return known
+      const result = answer()
+      if ((result as { ok: boolean }).ok) this.#connectorKeys.set(key, result)
+      return result
+    }
+    const ok = (result: object) => ({ ok: true, result })
+    switch (request.method) {
+      case 'connector.list':
+        return ok({ connectors: this.connectors() })
+      case 'connector.add': {
+        const params = request.params
+        if (this.#connectors.has(params.id)) return fail('conflict', 'that connector id is taken')
+        return ok(
+          this.setConnector(
+            testConnector(params.id, {
+              title: params.title,
+              target: params.target,
+              auth: params.auth,
+              keyFields: params.keyFields ?? [],
+              trustReadOnly: params.trustReadOnly ?? false,
+            }),
+          ),
+        )
+      }
+      case 'connector.update': {
+        const params = request.params
+        return once(params.key, () => {
+          const current = this.#connectors.get(params.id)
+          if (!current) return fail('not_found', `no connector ${params.id}`)
+          const enabled = params.enabled ?? current.enabled
+          const connections = current.connections.map((connection) =>
+            enabled === current.enabled
+              ? connection
+              : { ...connection, state: enabled ? ('loading' as const) : ('disabled' as const) },
+          )
+          const next = {
+            ...current,
+            enabled,
+            connections,
+            toolRules: params.toolRules ?? current.toolRules,
+            guidelines: params.guidelines ?? current.guidelines,
+            trustReadOnly: params.trustReadOnly ?? current.trustReadOnly,
+          }
+          for (const connection of connections) {
+            if (current.connections.find((item) => item.id === connection.id) !== connection) {
+              this.#store({ event: 'connection', seq: 0, data: { change: 'upsert', connection } })
+            }
+          }
+          return ok(this.setConnector(next))
+        })
+      }
+      case 'connector.remove':
+        this.removeConnector(request.params.id)
+        return ok({})
+      case 'connection.add': {
+        const params = request.params
+        this.connectionAdds.push(params)
+        const owner = this.#connectors.get(params.connector)
+        if (!owner) return fail('not_found', `no connector ${params.connector}`)
+        if (owner.auth === 'oauth' && !params.oauth) {
+          return fail('invalid_params', 'an oauth connection needs a credential')
+        }
+        if (owner.auth !== 'oauth' && params.oauth) {
+          return fail('invalid_params', 'this connector does not take an oauth credential')
+        }
+        const existing = owner.connections.find((item) => item.id === params.id)
+        if (!existing && owner.connections.some((item) => item.label === params.label)) {
+          return fail('conflict', 'that label is already used')
+        }
+        const oauth = params.oauth
+        const base =
+          existing ??
+          testConnection(owner.id, params.label, { id: params.id, tools: [], toolsFetchedAt: null })
+        const connection: Connection = oauth
+          ? {
+              ...base,
+              state: 'connected',
+              detail: null,
+              lastError: null,
+              issuer: oauth.issuer,
+              clientId: oauth.clientId,
+              scopes: [...oauth.scopes],
+              tools: [testTool('search'), testTool('send_message', { effect: 'send' })],
+              toolsFetchedAt: this.#at(),
+            }
+          : { ...base, state: owner.auth === 'none' ? 'loading' : 'needs_auth' }
+        return ok(this.setConnection(connection))
+      }
+      case 'connection.update': {
+        const params = request.params
+        return once(params.key, () => {
+          const current = this.#findConnection(params.id)
+          if (!current) return fail('not_found', `no connection ${params.id}`)
+          const next = this.setConnection({
+            ...current,
+            label: params.label ?? current.label,
+            notes: params.notes ?? current.notes,
+            settings: params.settings ?? current.settings,
+          })
+          if (params.default) {
+            const owner = this.#connectors.get(next.connector)
+            if (owner) this.setConnector({ ...owner, defaultConnection: next.id })
+          }
+          return ok(next)
+        })
+      }
+      case 'connection.remove':
+        this.removeConnection(request.params.id)
+        return ok({})
+      case 'connection.test': {
+        const current = this.#findConnection(request.params.id)
+        if (!current) return fail('not_found', `no connection ${request.params.id}`)
+        const outcome = this.testOutcomes.get(current.id)
+        if (outcome?.outcome === 'failed') {
+          this.setConnection({ ...current, state: 'error', lastError: outcome.error })
+          return ok(outcome)
+        }
+        const tools = current.tools.length > 0 ? current.tools : [testTool('search')]
+        this.setConnection({
+          ...current,
+          state: 'connected',
+          detail: null,
+          lastError: null,
+          tools,
+          toolsFetchedAt: this.#at(),
+        })
+        return ok(outcome ?? { outcome: 'ok', tools: tools.length })
+      }
+      case 'plugin.catalog': {
+        const query = request.params.query?.toLowerCase() ?? ''
+        const plugins = [...this.#catalog.values()]
+          .map((entry) => entry.plugin)
+          .filter(
+            (plugin) =>
+              query === '' ||
+              plugin.title.toLowerCase().includes(query) ||
+              plugin.summary.toLowerCase().includes(query),
+          )
+        return ok({ plugins })
+      }
+      case 'plugin.install': {
+        const params = request.params
+        return once(params.key, () => {
+          const entry = params.catalog ? this.#catalog.get(params.catalog) : undefined
+          if (!entry) return fail('not_found', `no plugin ${params.catalog ?? params.folder ?? ''}`)
+          for (const connector of entry.connectors)
+            this.setConnector({ ...connector, plugin: entry.plugin.id })
+          this.#catalog.set(entry.plugin.id, {
+            ...entry,
+            plugin: { ...entry.plugin, installed: true },
+          })
+          return ok({
+            plugin: {
+              id: entry.plugin.id,
+              version: entry.plugin.version,
+              title: entry.plugin.title,
+              source: 'catalog',
+              hash: createHash('sha256').update(entry.plugin.id).digest('hex'),
+              installedAt: this.#at(),
+              skills: [],
+            },
+            skipped: [],
+          })
+        })
+      }
+      case 'plugin.remove': {
+        const params = request.params
+        for (const connector of this.connectors()) {
+          if (connector.plugin === params.id) this.removeConnector(connector.id)
+        }
+        const entry = this.#catalog.get(params.id)
+        if (entry)
+          this.#catalog.set(params.id, { ...entry, plugin: { ...entry.plugin, installed: false } })
+        return ok({})
+      }
+      default:
+        return null
+    }
+  }
+
   routines(): Routine[] {
     return [...this.#routines.values()]
   }
@@ -1034,11 +1362,12 @@ export class FakeMaruServer {
 
   #call(request: RequestFrame): object {
     const fail = (code: ErrorCode, message: string) => ({ ok: false, error: { code, message } })
+    this.beforeCall?.(request)
     if (this.failNext === request.method) {
       this.failNext = null
       return fail('unavailable', `${request.method} failed`)
     }
-    const routineAnswer = this.#routineCall(request)
+    const routineAnswer = this.#routineCall(request) ?? this.#connectorCall(request)
     if (routineAnswer) return routineAnswer
     switch (request.method) {
       case 'bot.list':
@@ -1109,17 +1438,21 @@ export class FakeMaruServer {
         return { ok: true, result: this.createTeam(id, title, coordinator, members) }
       }
       case 'team.update': {
-        const { id, title, coordinator, members } = request.params
+        const { id, key, title, coordinator, members } = request.params
+        const replay = this.#teamKeys.get(key)
+        const remembered = replay === undefined ? undefined : this.#conversations.get(replay)
+        if (remembered) return { ok: true, result: remembered }
         const current = this.#conversations.get(id)
         if (current?.kind !== 'team') return fail('not_found', `no team ${id}`)
         const lead = coordinator ?? current.bot
         const ids = members ?? (current.members ?? []).map((member) => member.bot)
         if (new Set([lead, ...ids]).size > 6)
           return fail('invalid_params', 'a team has 2 to 6 bots')
-        return {
-          ok: true,
-          result: this.createTeam(id, title ?? current.title ?? 'Team', lead, ids),
-        }
+        if ([lead, ...ids].some((bot) => !this.#bots.has(bot)))
+          return fail('not_found', 'no such bot')
+        const team = this.createTeam(id, title ?? current.title ?? 'Team', lead, ids)
+        this.#teamKeys.set(key, id)
+        return { ok: true, result: team }
       }
       case 'team.delete': {
         const current = this.#conversations.get(request.params.id)
@@ -1511,6 +1844,13 @@ export class FakeMaruServer {
       title,
       members: ids.map((bot) => ({ bot, role: bot === coordinator ? 'leader' : 'member' })),
     }
+    this.#conversations.set(id, team)
+    this.#store({ event: 'conversation', seq: 0, data: team })
+    return team
+  }
+
+  importTeam(id: string, title: string, leader: string): Conversation {
+    const team: Conversation = { ...testBot(leader).conversation, id, kind: 'team', title }
     this.#conversations.set(id, team)
     this.#store({ event: 'conversation', seq: 0, data: team })
     return team

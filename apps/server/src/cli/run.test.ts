@@ -73,6 +73,33 @@ describe("maru commands", () => {
       command: "conversation",
       conversation: { action: "mark-read", id: "conv-1", seq: 3 },
     });
+    expect(parseArgs(["conversation", "edit", "conv-1", "msg-1", "new", "words"])).toEqual({
+      command: "conversation",
+      conversation: { action: "edit", id: "conv-1", message: "msg-1", text: "new words" },
+    });
+    expect(
+      parseArgs([
+        "conversation",
+        "edit",
+        "conv-1",
+        "msg-1",
+        "new",
+        "--attachments",
+        '[{"media":"m1","name":"a.txt","type":"text/plain","size":3}]',
+      ]),
+    ).toEqual({
+      command: "conversation",
+      conversation: {
+        action: "edit",
+        id: "conv-1",
+        message: "msg-1",
+        text: "new",
+        attachments: [{ media: "m1", name: "a.txt", type: "text/plain", size: 3 }],
+      },
+    });
+    expect(() => parseArgs(["conversation", "edit", "conv-1", "msg-1", "new", "--attachments", "nope"])).toThrow(
+      /--attachments needs a JSON array/,
+    );
     expect(parseArgs(["--help"])).toEqual({ command: "help" });
     expect(parseArgs(["unlock"])).toEqual({ command: "unlock" });
     expect(parseArgs(["service", "install"])).toEqual({ command: "service-install" });
