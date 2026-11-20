@@ -848,10 +848,7 @@ export function readRunId(ack: unknown): string | null {
   return isRecord(ack) ? str(ack.runId) : null
 }
 
-export function toConnection(
-  status: BridgeStatus,
-  deviceId: string,
-): ConnectionState {
+export function toConnection(status: BridgeStatus, deviceId: string): ConnectionState {
   switch (status.kind) {
     case 'idle':
     case 'connecting':
