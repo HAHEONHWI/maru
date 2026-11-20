@@ -239,7 +239,9 @@ function Usage() {
 
 function BriefingsSettings() {
   const state = useAssistantState()
-  const routines = [...state.index.routines].sort((a, b) => a.name.localeCompare(b.name))
+  const routines = state.index.routines
+    .filter((routine) => routine.backend !== 'maru-server')
+    .sort((a, b) => a.name.localeCompare(b.name))
   return (
     <section className="settings-group" aria-labelledby="briefings-schedules-title">
       <h4 className="settings-group-title" id="briefings-schedules-title">
@@ -283,7 +285,12 @@ export function SettingsModal({ section, versions, connection, onSectionChange, 
   const container = usePortalContainer()
   const tabsRef = useRef<HTMLDivElement>(null)
   const serverPaired = useServerDevices().state !== 'off'
-  const sections = SECTIONS.filter((candidate) => candidate.id !== 'devices' || serverPaired)
+  const agents = useAssistantState().index.agents
+  const serverOnly = agents.length > 0 && agents.every((agent) => agent.backend === 'maru-server')
+  const sections = SECTIONS.filter(
+    (candidate) =>
+      (candidate.id !== 'devices' || serverPaired) && (candidate.id !== 'briefings' || !serverOnly),
+  )
   const shown = sections.some((candidate) => candidate.id === section) ? section : 'general'
   // The strip becomes a horizontal scroller under 760px. Selecting a tab, or
   // shrinking the window after it was selected, must keep that tab in view.

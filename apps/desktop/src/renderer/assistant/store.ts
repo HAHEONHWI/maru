@@ -24,6 +24,8 @@ import {
   type ReplyRef,
   type Routine,
   type RoutineActionResult,
+  type RoutineDraftInput,
+  type RoutineEditInput,
   type RoutineScheduleInput,
   type Run,
   type SendResult,
@@ -594,9 +596,10 @@ function withRoutineDiffs(state: AssistantState, nextIndex: AssistantIndex): Ass
   }
   const at = Date.now()
   const seq = state.localEventSeq + 1
+  const gateway = (routine: Routine) => routine.backend !== 'maru-server'
   const events = diffRoutineEvents(
-    state.index.routines,
-    nextIndex.routines,
+    state.index.routines.filter(gateway),
+    nextIndex.routines.filter(gateway),
     at,
     `idx-${String(seq)}`,
   )
@@ -1257,6 +1260,11 @@ export function selectTimeline(state: AssistantState, now: number): Conversation
 
 const NO_TEAMS: TeamResult = { ok: false, error: 'Maru Server teams need the desktop app.' }
 
+const NO_ROUTINES: RoutineActionResult = {
+  ok: false,
+  error: 'Maru Server routines need the desktop app.',
+}
+
 export type AssistantStore = {
   getState(): AssistantState
   subscribe(listener: () => void): () => void
@@ -1286,6 +1294,9 @@ export type AssistantStore = {
   updateRoutineSchedule(id: string, schedule: RoutineScheduleInput): Promise<RoutineActionResult>
   runRoutine(id: string): Promise<RoutineActionResult>
   openRoutineSession(id: string): Promise<OpenRoutineResult>
+  createRoutine(input: RoutineDraftInput): Promise<RoutineActionResult>
+  editRoutine(input: RoutineEditInput): Promise<RoutineActionResult>
+  deleteRoutine(id: string): Promise<RoutineActionResult>
   createAgent(input: CreateAgentInput): Promise<CreateAgentResult>
   deleteAgent(agentId: string): Promise<DeleteAgentResult>
   createGroupSession: AssistantApi['createGroupSession']
@@ -1889,6 +1900,15 @@ export function createAssistantStore(
       }
       dispatch({ type: 'select-session', sessionKey: result.sessionKey })
       return result
+    },
+    async createRoutine(input) {
+      return api.createRoutine ? api.createRoutine(input) : NO_ROUTINES
+    },
+    async editRoutine(input) {
+      return api.editRoutine ? api.editRoutine(input) : NO_ROUTINES
+    },
+    async deleteRoutine(id) {
+      return api.deleteRoutine ? api.deleteRoutine(id) : NO_ROUTINES
     },
     async createAgent(input) {
       const create = api.createAgent

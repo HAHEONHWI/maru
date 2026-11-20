@@ -36,6 +36,9 @@ import {
   type ModelInfo,
   type ModelList,
   type RequestFrame,
+  type Routine,
+  type RoutineRun,
+  type Schedule,
   type Settings,
   type Turn,
   type Worker,
@@ -143,6 +146,11 @@ type NewRow = Message extends infer M
 
 const TERMINAL = new Set<Turn['state']>(['done', 'error', 'stopped', 'interrupted'])
 
+function nextRun(schedule: Schedule): string | null {
+  if (schedule.kind === 'once') return schedule.at
+  return new Date(Date.parse(AT) + 3_600_000).toISOString()
+}
+
 /**
  * A Maru Server stand-in for desktop tests: `POST /pair`, the `challenge` and
  * `hello` handshake with a real Ed25519 check, `bot.list`, and resume by `seq`
@@ -207,6 +215,8 @@ export class FakeMaruServer {
   /** Called on `model.refresh`; by default every list turns fresh with the models it had. */
   onModelRefresh: (() => void) | null = null
   readonly #workers = new Map<string, Worker>()
+  readonly #routines = new Map<string, Routine>()
+  readonly #routineKeys = new Map<string, unknown>()
   readonly steers: { id: string; text: string }[] = []
   readonly #media = new Map<string, { attachment: Attachment; bytes: Buffer }>()
   readonly mediaRequests: { method: string; pathname: string }[] = []
@@ -853,6 +863,162 @@ export class FakeMaruServer {
     if (next) this.#setTurn({ ...next, state: 'running' })
   }
 
+  routines(): Routine[] {
+    return [...this.#routines.values()]
+  }
+
+  setRoutine(routine: Routine): Routine {
+    this.#routines.set(routine.id, routine)
+    this.#store({ event: 'routine', seq: 0, data: { change: 'upsert', routine } })
+    return routine
+  }
+
+  #routineEvent(routine: Routine, text: string): void {
+    this.addRow({
+      kind: 'event',
+      id: `routine-event-${randomUUID()}`,
+      conversation: `${routine.bot}-main`,
+      turn: null,
+      type: 'routine',
+      text,
+    })
+  }
+
+  runRoutine(
+    id: string,
+    run: {
+      turn?: string
+      steps?: { id: string; tool: string; summary: string; status?: StepStatus }[]
+      text?: string
+      error?: string
+    } = {},
+  ): { turn: Turn; card: Message; run: RoutineRun } {
+    const routine = this.#routines.get(id)
+    if (!routine) throw new Error(`no routine ${id}`)
+    const conversation = `${routine.bot}-main`
+    const turn: Turn = {
+      id: run.turn ?? `routine-turn-${randomUUID()}`,
+      conversation,
+      trigger: 'routine',
+      state: 'running',
+      status: null,
+      attempts: [],
+      partial: null,
+      startedAt: this.#at(),
+      endedAt: null,
+    }
+    const record: RoutineRun = {
+      id: `run-${turn.id}`,
+      routine: id,
+      status: 'running',
+      card: null,
+      startedAt: turn.startedAt,
+      endedAt: null,
+    }
+    this.#setTurn(turn)
+    this.#store({ event: 'routine.run', seq: 0, data: record })
+    for (const step of run.steps ?? []) {
+      this.step(turn.id, step.id, step.tool, step.summary, step.status ?? 'done')
+    }
+    const failed = run.error !== undefined
+    const text = run.error ?? run.text ?? ''
+    const card = this.addRow({
+      kind: 'card',
+      id: `card-${turn.id}`,
+      conversation,
+      turn: turn.id,
+      text,
+      routine: id,
+    })
+    this.notice(failed ? 'failed' : 'reply', conversation, text.split('\n')[0] ?? '')
+    const endedAt = this.#at()
+    this.#setTurn({ ...this.turn(turn.id), state: failed ? 'error' : 'done', endedAt })
+    const ended: RoutineRun = {
+      ...record,
+      status: failed ? 'error' : 'done',
+      card: card.id,
+      endedAt,
+    }
+    this.#store({ event: 'routine.run', seq: 0, data: ended })
+    this.setRoutine({ ...routine, lastRunAt: endedAt })
+    return { turn: this.turn(turn.id), card, run: ended }
+  }
+
+  #routineCall(request: RequestFrame): object | null {
+    const fail = (code: ErrorCode, message: string) => ({ ok: false, error: { code, message } })
+    const replay = (key: string, answer: () => object): object => {
+      const known = this.#routineKeys.get(key)
+      if (known) return known
+      const result = answer()
+      if ((result as { ok: boolean }).ok) this.#routineKeys.set(key, result)
+      return result
+    }
+    switch (request.method) {
+      case 'routine.list': {
+        const { bot } = request.params
+        const routines = this.routines().filter((row) => bot === undefined || row.bot === bot)
+        return { ok: true, result: { routines } }
+      }
+      case 'routine.create': {
+        const params = request.params
+        const existing = this.#routines.get(params.id)
+        if (existing) return { ok: true, result: existing }
+        if (!this.#bots.has(params.bot)) return fail('not_found', `no bot ${params.bot}`)
+        const routine = this.setRoutine({
+          id: params.id,
+          bot: params.bot,
+          name: params.name,
+          prompt: params.prompt,
+          schedule: params.schedule,
+          enabled: params.enabled ?? true,
+          lastRunAt: null,
+          nextRunAt: nextRun(params.schedule),
+        })
+        this.#routineEvent(routine, `Created routine ${routine.name}`)
+        return { ok: true, result: routine }
+      }
+      case 'routine.update': {
+        const { id, key, ...change } = request.params
+        return replay(key, () => {
+          const current = this.#routines.get(id)
+          if (!current) return fail('not_found', `no routine ${id}`)
+          if (change.schedule && change.schedule.kind !== current.schedule.kind) {
+            return fail('invalid_params', 'an edit keeps the schedule kind')
+          }
+          const next: Routine = {
+            ...current,
+            ...Object.fromEntries(
+              Object.entries(change).filter(([, value]) => value !== undefined),
+            ),
+          }
+          const routine = this.setRoutine({ ...next, nextRunAt: nextRun(next.schedule) })
+          this.#routineEvent(routine, `Changed routine ${routine.name}`)
+          return { ok: true, result: routine }
+        })
+      }
+      case 'routine.delete': {
+        const { id, key } = request.params
+        return replay(key, () => {
+          const current = this.#routines.get(id)
+          if (!current) return fail('not_found', `no routine ${id}`)
+          this.#routines.delete(id)
+          this.#store({ event: 'routine', seq: 0, data: { change: 'delete', id } })
+          this.#routineEvent(current, `Deleted routine ${current.name}`)
+          return { ok: true, result: {} }
+        })
+      }
+      case 'routine.run': {
+        const { id, key } = request.params
+        return replay(key, () => {
+          if (!this.#routines.has(id)) return fail('not_found', `no routine ${id}`)
+          return { ok: true, result: this.runRoutine(id, { text: 'Ran now.' }).run }
+        })
+      }
+      default:
+        return null
+    }
+  }
+
   #read(conversation: string, before: number | undefined, limit = 50) {
     const rows = this.messages(conversation).filter(
       (row) => before === undefined || row.seq < before,
@@ -872,6 +1038,8 @@ export class FakeMaruServer {
       this.failNext = null
       return fail('unavailable', `${request.method} failed`)
     }
+    const routineAnswer = this.#routineCall(request)
+    if (routineAnswer) return routineAnswer
     switch (request.method) {
       case 'bot.list':
         return {

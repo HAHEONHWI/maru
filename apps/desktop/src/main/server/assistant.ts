@@ -20,6 +20,7 @@ import {
   type ReactionSummary,
   type ReactResult,
   type ReplyRef,
+  type RoutineCard,
   type RunAttempt,
   type Run,
   type RunState,
@@ -45,6 +46,7 @@ export type ServerAssistantDeps = {
   emit(push: AssistantPush): void
   upload?: ServerMedia['upload']
   newId?: () => string
+  routineName?: (id: string | null) => string
 }
 
 export type CreateServerBotInput = {
@@ -78,6 +80,8 @@ type Live = { turn: Turn; run: Run; partial: string | null }
 type MessageFrame = Extract<EventFrame, { event: 'message' }>
 type DeltaFrame = Extract<EventFrame, { event: 'message.delta' }>
 type StepRow = Extract<ServerMessage, { kind: 'step' }>
+type CardRow = Extract<ServerMessage, { kind: 'card' }>
+type NoticeFrame = Extract<EventFrame, { event: 'notice' }>
 
 type ReactionFrame = Extract<EventFrame, { event: 'reaction' }>
 
@@ -217,6 +221,30 @@ export function createServerAssistant(deps: ServerAssistantDeps): ServerAssistan
   const failedRows = new Map<string, ServerMessage>()
   const reacted = new Map<string, { conversation: string; by: Map<string, Set<string>> }>()
   const stale = new Set<string>()
+  const routineTurns = new Map<string, Turn['state']>()
+  const routineSteps = new Map<string, RunStep[]>()
+  const cards = new Map<string, CardRow>()
+  const failedCards = new Set<string>()
+  const cardKey = (conversation: string, seq: number) => `${conversation}:${String(seq)}`
+
+  const noteTurn = (turn: Turn) => {
+    attempts.set(turn.id, turn.attempts)
+    if (turn.trigger === 'routine') routineTurns.set(turn.id, turn.state)
+  }
+  const cardOf = (row: CardRow): RoutineCard => ({
+    routine: row.routine,
+    name: deps.routineName?.(row.routine) ?? 'Routine',
+    error:
+      failedCards.has(cardKey(row.conversation, row.seq)) ||
+      (row.turn !== null && routineTurns.get(row.turn) === 'error'),
+    steps: row.turn ? (routineSteps.get(row.turn) ?? []) : [],
+  })
+  const routineStep = (row: ServerMessage): row is StepRow =>
+    row.kind === 'step' && row.turn !== null && routineTurns.has(row.turn)
+  const keepStep = (row: StepRow) => {
+    if (row.turn === null) return
+    routineSteps.set(row.turn, withSteps(routineSteps.get(row.turn) ?? [], [toStep(row)]))
+  }
 
   const keyOf = (conversation: { id: string; bot: string; kind: string }): string | null => {
     if (conversation.kind === 'main') return mainSessionKey(conversation.bot)
@@ -261,6 +289,12 @@ export function createServerAssistant(deps: ServerAssistantDeps): ServerAssistan
 
   const applyTurn = (turn: Turn, steps: readonly RunStep[] = []) => {
     noteAttempts(turn)
+    if (turn.trigger === 'routine') {
+      const before = routineTurns.get(turn.id)
+      routineTurns.set(turn.id, turn.state)
+      const card = cards.get(turn.id)
+      if (card && before !== turn.state && turn.state === 'error') pushRow(card)
+    }
     const bot = botOf(turn.conversation)
     const sessionKey = sessionKeyOf(turn.conversation)
     const state = RUN_STATES[turn.state]
@@ -276,7 +310,10 @@ export function createServerAssistant(deps: ServerAssistantDeps): ServerAssistan
       progress: turn.status,
       draft: turn.partial?.text ?? '',
       error: null,
-      steps: withSteps(previous?.run.steps ?? [], steps),
+      steps:
+        turn.trigger === 'routine' && state !== null && state !== 'running'
+          ? []
+          : withSteps(previous?.run.steps ?? [], steps),
     }
     const entry: Live = { turn, run, partial: turn.partial?.message ?? null }
     live.set(turn.id, entry)
@@ -306,7 +343,10 @@ export function createServerAssistant(deps: ServerAssistantDeps): ServerAssistan
         entry.partial = null
         return { draft: '', steps: withSteps(entry.run.steps, [step]) }
       })
-    } else if (row.kind === 'assistant' && live.get(row.turn)?.partial === row.id) {
+    } else if (
+      (row.kind === 'assistant' || row.kind === 'card') &&
+      live.get(row.turn)?.partial === row.id
+    ) {
       updateRun(row.turn, (entry) => {
         entry.partial = null
         return { draft: '' }
@@ -344,11 +384,26 @@ export function createServerAssistant(deps: ServerAssistantDeps): ServerAssistan
     }
   }
   const draw = (rows: readonly ServerMessage[]): Message[] => {
-    for (const row of rows) remember(row)
+    for (const row of rows) {
+      remember(row)
+      if (routineStep(row)) keepStep(row)
+      if (row.kind === 'card' && row.turn !== null) cards.set(row.turn, row)
+    }
     return rows.flatMap((row) => {
+      if (routineStep(row)) return []
       const message = toMessage(row, quote)
-      return message ? [failureOf(row, fromBot(message, row, deps.roster().bots))] : []
+      if (!message) return []
+      if (row.kind === 'card') return [{ ...message, card: cardOf(row) }]
+      return [failureOf(row, fromBot(message, row, deps.roster().bots))]
     })
+  }
+
+  const applyNotice = (data: NoticeFrame['data']) => {
+    if (data.kind !== 'failed') return
+    failedCards.add(cardKey(data.conversation, data.seq))
+    for (const card of cards.values()) {
+      if (card.conversation === data.conversation && card.seq === data.seq) pushRow(card)
+    }
   }
 
   const pushRow = (row: ServerMessage) => {
@@ -358,7 +413,7 @@ export function createServerAssistant(deps: ServerAssistantDeps): ServerAssistan
   }
 
   const applyPageTurns = (page: Result<'conversation.read'>) => {
-    for (const turn of page.turns) attempts.set(turn.id, turn.attempts)
+    for (const turn of page.turns) noteTurn(turn)
     for (const turn of page.turns) {
       if (turn.state !== 'running' && turn.state !== 'queued' && !live.has(turn.id)) continue
       const steps = page.messages.flatMap((row) =>
@@ -482,6 +537,9 @@ export function createServerAssistant(deps: ServerAssistantDeps): ServerAssistan
         case 'reaction':
           applyReaction(frame.data)
           return
+        case 'notice':
+          applyNotice(frame.data)
+          return
         case 'reset':
           for (const conversationId of loaded.keys()) refresh(conversationId)
           return
@@ -505,7 +563,7 @@ export function createServerAssistant(deps: ServerAssistantDeps): ServerAssistan
       const paging = loaded.get(id)
       if (!paging || !paging.more || paging.oldest === null) return { messages: [], hasMore: false }
       const page = await deps.call('conversation.read', { conversation: id, before: paging.oldest })
-      for (const turn of page.turns) attempts.set(turn.id, turn.attempts)
+      for (const turn of page.turns) noteTurn(turn)
       loaded.set(id, { oldest: page.messages[0]?.seq ?? paging.oldest, more: page.more })
       return { messages: draw(page.messages), hasMore: page.more }
     },

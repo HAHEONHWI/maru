@@ -48,3 +48,56 @@ describe('BriefingCard', () => {
     ).toBe('false')
   })
 })
+
+const step = (id: string, title: string, status: 'done' | 'error' = 'done') => ({
+  id,
+  tool: 'mail.search',
+  title,
+  status,
+  startedAt: output.timestamp - 60_000,
+  endedAt: output.timestamp - 30_000,
+  input: null,
+  output: title,
+})
+
+describe('BriefingCard for a Maru Server routine run', () => {
+  it('shows the steps the run took above its output', async () => {
+    render(
+      <UiProvider container={document.body}>
+        <BriefingCard
+          run={{ ...run, steps: [step('s1', 'Read 4 new mails'), step('s2', 'Read today')] }}
+        />
+      </UiProvider>,
+    )
+
+    expect(await screen.findByText('Two meetings today.')).toBeTruthy()
+    const trace = screen.getByRole('button', { name: /Worked for/ })
+    fireEvent.click(trace)
+    expect(screen.getByText('Read 4 new mails')).toBeTruthy()
+    expect(screen.getByText('Read today')).toBeTruthy()
+    expect(screen.queryByText('Failed')).toBeNull()
+  })
+
+  it('shows the error card with its reason and failed step', () => {
+    render(
+      <UiProvider container={document.body}>
+        <BriefingCard
+          run={{
+            ...run,
+            output: { ...output, text: 'Every model in the chain failed.' },
+            steps: [step('s1', 'Mail search', 'error')],
+            error: true,
+          }}
+        />
+      </UiProvider>,
+    )
+
+    const card = screen.getByRole('article')
+    expect(card.getAttribute('data-state')).toBe('error')
+    expect(card.getAttribute('aria-label')).toContain('Morning briefing failed')
+    expect(screen.getByText('Failed')).toBeTruthy()
+    expect(screen.getByText('Every model in the chain failed.')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Failed after 30s' }))
+    expect(screen.getByText('Mail search')).toBeTruthy()
+  })
+})
