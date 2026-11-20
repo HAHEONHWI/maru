@@ -390,6 +390,7 @@ async function signInOAuth(
   if (connector.target.transport !== "http") {
     throw new DaemonError("invalid-params", "an oauth connector needs a remote url");
   }
+  const { clientMetadataUrl, signInConnector } = await import("@chaeyn/maru-sign-in");
   const id = args.id ?? `${args.connector}-${args.label}`;
   const existing = connector.connections.find((item) => item.id === id);
   const storedClient = existing?.clientId;
