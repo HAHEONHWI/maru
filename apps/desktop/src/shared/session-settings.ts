@@ -118,12 +118,13 @@ export type MenuChoice = {
 export function permissionItems(
   agentDefault: PermissionMode | null,
   fullAccess: Availability,
+  host = 'the Gateway',
 ): MenuChoice[] {
   return [
     {
       id: DEFAULT_CHOICE,
       label: agentDefault ? `Default (${PERMISSION_COPY[agentDefault].label})` : 'Default',
-      detail: 'Follows the agent’s setting on the Gateway.',
+      detail: `Follows the agent’s setting on ${host}.`,
     },
     ...PERMISSION_MODES.map((mode) => ({
       id: mode,

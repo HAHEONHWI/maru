@@ -182,7 +182,7 @@ function formatDowField(days: number[]): string {
   return parts.join(',')
 }
 
-function humanSchedule(days: number[], times: ClockTime[], tz: string): string {
+export function humanSchedule(days: number[], times: ClockTime[], tz: string): string {
   const when = describeDays(days) ?? 'Custom days'
   const clocks = times.map((time) => formatClock(time.hour, time.minute))
   const at =
@@ -258,6 +258,17 @@ export function parseTimeInput(value: string): ClockTime | null {
   return { hour, minute }
 }
 
+export function buildWeeklyDraft(
+  draft: RoutineScheduleDraft,
+): { ok: true; schedule: string } | { ok: false; error: string } {
+  if (draft.days.length === 0) return { ok: false, error: 'Pick at least one day.' }
+  if (draft.times.length === 0) return { ok: false, error: 'Add at least one time.' }
+  const times = uniqueTimes(draft.times)
+  if (times.length !== draft.times.length)
+    return { ok: false, error: 'Each time can be listed once.' }
+  return { ok: true, schedule: humanSchedule(draft.days, times, draft.tz) }
+}
+
 /** Alert-style jobs show an “Add time” control by default. */
 export function routineAllowsMultipleTimes(name: string, cronExpr: string | null): boolean {
   if (/alert|break|check|triage|digest/i.test(name)) return true
@@ -293,6 +304,7 @@ export type RoutineEditorInput = {
   everyMs?: number | null
   atMs?: number | null
   system?: boolean
+  weekly?: { days: number[]; times: ClockTime[] }
 }
 
 export function intervalFromMs(everyMs: number): { amount: number; unit: IntervalUnit } | null {
@@ -313,6 +325,7 @@ export function routineEditorFor(routine: RoutineEditorInput): RoutineEditor {
       reason: 'System job managed by OpenClaw. Change it in the Gateway config.',
     }
   }
+  if (routine.weekly) return { kind: 'weekly' }
   const kind = routine.scheduleKind ?? (routine.cronExpr ? 'cron' : 'other')
   if (kind === 'cron') {
     if (routine.cronExpr && parseCronToDraft(routine.cronExpr)) return { kind: 'weekly' }

@@ -63,30 +63,45 @@ node $SKILL/scripts/launch.mjs \
 
 ## Optional adapters
 
-Optional helpers; skip them when the credential is missing. Each `sync` pass first applies Desktop's control requests from `work/jobs/<id>.control.json`, then mirrors the provider into the Worker record. `watch` repeats `sync` every `--every` seconds (default 30, at least 5) until the Worker is done, failed, or cancelled. Run `watch` (or `sync` from a cron) on the Gateway host, in the bot workspace, so Maru's follow-ups reach the provider.
+Optional helpers for Workers the daemon cannot observe on its own: a Cursor Cloud Agent or a GitHub Actions run / PR. The adapter never writes a Worker record. The daemon is the only writer: it spawns the adapter's `watch` while the Worker is live, the adapter mirrors the provider into the row through the daemon's socket, and the daemon stops the child when the Worker ends.
 
-The record declares `control: { kind: "provider", … }`, and the adapter creates the inbox file first: the Gateway lets Maru clients rewrite existing workspace files only (`sessions.files.set`).
+```bash
+maru adapter key set cursor-cloud      # reads the key from a prompt or stdin, seals it, never echoes it
+maru adapter key set github
+maru adapter key rm cursor-cloud
+```
+
+- The key is sealed in the daemon's secret store and passed to the adapter child in its environment only (`CURSOR_API_KEY`, `GH_TOKEN`). It is not in any Worker row, event, message, or log.
+- `watch` drains `worker.inbox` over the daemon socket (`MARU_SOCKET`, else `$MARU_HOME/server.sock`) each pass, applies `steer` / `stop` / `rerun` at the provider, then writes the provider's status, progress, and links into the Worker. It repeats every `--every` seconds (default 30, at least 1) until the Worker is done, failed, or cancelled.
+- A Worker whose adapter has no key becomes `needs-input` with the command to run. An adapter that exits non-zero while the Worker is still live finishes it as `failed` with `adapter exited with code N`.
+- Start one through `worker.start` with an `adapter`, or the CLI:
+
+```bash
+maru worker start --id <id> --title "…" --kind cloud-agent --prompt "…" --adapter cursor-cloud --adapter-arg agent-id=<cloud-agent-id> [--adapter-arg every=30]
+maru worker start --id <id> --title "…" --kind ci --prompt "…" --adapter github --adapter-arg repo=owner/name --adapter-arg run-id=<id>
+maru worker start --id <id> --title "…" --kind pr --prompt "…" --adapter github --adapter-arg repo=owner/name --adapter-arg pr=<number>
+```
 
 ### Cursor Cloud Agents
 
 ```bash
-CURSOR_API_KEY=… node $SKILL/adapters/cursor-cloud.mjs watch --id <job-id> --agent-id <cloud-agent-id> [--title "…"]
+CURSOR_API_KEY=… node $SKILL/adapters/cursor-cloud.mjs watch --id <worker-id> --agent-id <cloud-agent-id> [--every 30]
 ```
 
-- Uses the Cloud Agents API (`https://api.cursor.com/v1/agents/…`) with the user's own API key from `CURSOR_API_KEY` (Bearer). The key is never written to the record or printed. `CURSOR_API_BASE` overrides the host for tests.
-- Status comes from the agent's latest run (`CREATING` → queued, `RUNNING` / `WAITING_FOR_BACKGROUND_WORK` → running, `FINISHED` → done, `CANCELLED` → cancelled, `ERROR` / `EXPIRED` → failed). The run's `result` becomes the Worker's `output`; the agent URL and the run's PR URL become links.
-- Controls: `steer` → `POST /v1/agents/<id>/runs` (`delivery: "steer"` while a run is live, otherwise a follow-up run); `stop` → cancel the live run.
+- Uses the Cloud Agents API (`https://api.cursor.com/v1/agents/…`) with the user's own API key (Bearer). The key is never written to a record or printed. `CURSOR_API_BASE` overrides the host for tests.
+- Status comes from the agent's latest run (`CREATING` → queued, `RUNNING` / `WAITING_FOR_BACKGROUND_WORK` → running, `FINISHED` → done, `CANCELLED` → cancelled, `ERROR` / `EXPIRED` → failed). The agent URL and the run's PR URL become links.
+- Controls: `steer` → `POST /v1/agents/<id>/runs` (`delivery: "steer"` while a run is live, otherwise a follow-up run); `stop` → cancel the live run; `rerun` → a new run with the previous task.
 
 ### GitHub Actions / PR
 
 ```bash
-node $SKILL/adapters/github.mjs watch --id <job-id> --repo owner/name --run-id <id>
-node $SKILL/adapters/github.mjs watch --id <job-id> --repo owner/name --pr <number>
+node $SKILL/adapters/github.mjs watch --id <worker-id> --repo owner/name --run-id <id> [--every 30]
+node $SKILL/adapters/github.mjs watch --id <worker-id> --repo owner/name --pr <number> [--every 30]
 ```
 
 - Uses `gh` with the user's existing auth. Never prints tokens.
 - An Actions run is a `ci` Worker: status from `gh run view`; `rerun` → `gh run rerun` (`--failed` when it failed); `stop` → `gh run cancel`.
-- A PR is a `pr` Worker: waiting while open (progress shows the check summary), done when merged, cancelled when closed; `rerun` re-runs the failed runs on the PR's head branch.
+- A PR is a `pr` Worker: waiting while open (progress shows the check summary), done when merged, cancelled when closed; `rerun` re-runs the failed runs on the PR's head branch. A pull request cannot be cancelled, so `stop` reports that and leaves the Worker live.
 
 ## When to use
 

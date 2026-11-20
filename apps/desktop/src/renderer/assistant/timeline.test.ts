@@ -1125,3 +1125,32 @@ describe('failed turns', () => {
     expect(items.find((item) => item.kind === 'run-error')).toMatchObject({ retry: false })
   })
 })
+
+describe('Maru Server routine cards in the timeline', () => {
+  it('turns a card row into a routine card with its steps after the NEW divider', () => {
+    const card: Message = {
+      ...message('card-1', 'assistant', at(15, 8, 16)),
+      text: 'Two meetings today.',
+      card: { routine: 'brief', name: 'Morning brief', error: false, steps: [step('s1')] },
+    }
+    const items = buildTimeline({
+      entries: [
+        message('u1', 'user', at(15, 8, 0)),
+        message('a1', 'assistant', at(15, 8, 1)),
+        card,
+      ].map((entry) => ({ message: entry, delivery: { state: 'delivered' as const } })),
+      firstUnreadId: 'card-1',
+      runs: [],
+      draft: null,
+      subagents: [],
+      now,
+    })
+    const kinds = items.filter((item) => item.kind !== 'day-stamp').map((item) => item.kind)
+    expect(kinds).toEqual(['bubble', 'bubble', 'new-divider', 'briefing-card'])
+    const shown = items.find((item) => item.kind === 'briefing-card')
+    expect(shown).toMatchObject({
+      key: 'card-1',
+      run: { id: 'card-1', routineName: 'Morning brief', error: false, steps: [step('s1')] },
+    })
+  })
+})

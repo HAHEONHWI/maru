@@ -3,26 +3,21 @@ import { app, ipcMain, Notification, type BrowserWindow } from 'electron'
 import { broadcastToWindows } from '../broadcast'
 import type { DockBadge } from '../dock-badge'
 import type { NotificationSettingsStore } from '../notifications/settings'
-import {
-  ASSISTANT_CHANNELS,
-  type AssistantIndex,
-  type AssistantPush,
-  type ReactResult,
-} from '../../shared/assistant'
-import { NO_OVERRIDES, type ControlsView, type PatchResult } from '../../shared/session-settings'
-import {
-  MEMORY_CHANNELS,
-  type MemoryDeleteInput,
-  type MemoryDeleteTypeInput,
-  type MemorySaveInput,
-  type MemoryType,
-} from '../../shared/memory'
+import { ASSISTANT_CHANNELS, type AssistantIndex, type AssistantPush } from '../../shared/assistant'
 import { MODEL_ACCOUNTS_CHANNELS } from '../../shared/model-accounts'
 import type { ConnectionConfig } from '../connection/config'
 import type { DeviceRegistry } from '../connection/device'
 import { loadApprovedOperatorScopes, openGatewayBridge } from '../connection/gateway'
+import { parseGroupSessionKey } from '../../shared/groups'
+import { parseSaveTeamInput } from '../../shared/teams'
 import { createServerAssistant } from '../server/assistant'
-import { mergeRoster } from '../server/roster'
+import type { ServerMedia } from '../server/media'
+import { createServerControls, withServerChains } from '../server/controls'
+import { createServerMemory } from '../server/memory'
+import { createServerRoutines } from '../server/routines'
+import { createServerWorkers } from '../server/workers'
+import { mergeRoster, serverUnreadTotal } from '../server/roster'
+import { createServerUnread } from '../server/unread'
 import type { MaruServerService } from '../server/service'
 import { parseControlsTarget, parseSettingsPatch } from './controls'
 import {
@@ -33,65 +28,12 @@ import {
   parseSetApiKeyInput,
 } from './model-accounts'
 import { parseReactInput, parseSendInput } from './parse'
-import { parseRoutineScheduleInput } from './schedule'
 import type { ShownNotice } from './notices'
 import { createAssistantService, type AssistantService } from './service'
 import { unreadTotal } from './state'
+import { registerMemoryIpc } from './memoryIpc'
+import { registerRoutinesIpc } from './routinesIpc'
 import { registerWorkersIpc } from './workersIpc'
-
-const MEMORY_TYPES = new Set<MemoryType>([
-  'profile',
-  'facts',
-  'episodic',
-  'site',
-  'work',
-  'artifacts-code',
-  'artifacts-logs',
-  'artifacts-cache',
-  'history',
-  'shared',
-])
-
-function isMemoryType(value: unknown): value is MemoryType {
-  return typeof value === 'string' && MEMORY_TYPES.has(value as MemoryType)
-}
-
-function parseMemorySave(raw: unknown): MemorySaveInput | null {
-  if (typeof raw !== 'object' || raw === null) return null
-  const value = raw as Record<string, unknown>
-  if (typeof value.agentId !== 'string' || value.agentId === '') return null
-  if (typeof value.name !== 'string' || value.name === '') return null
-  if (typeof value.content !== 'string') return null
-  if (value.expectedHash !== null && typeof value.expectedHash !== 'string') return null
-  return {
-    agentId: value.agentId,
-    name: value.name,
-    content: value.content,
-    expectedHash: value.expectedHash,
-  }
-}
-
-function parseMemoryDeleteItem(raw: unknown): MemoryDeleteInput | null {
-  if (typeof raw !== 'object' || raw === null) return null
-  const value = raw as Record<string, unknown>
-  if (typeof value.agentId !== 'string' || value.agentId === '') return null
-  if (typeof value.name !== 'string' || value.name === '') return null
-  if (value.expectedHash !== null && typeof value.expectedHash !== 'string') return null
-  return {
-    agentId: value.agentId,
-    name: value.name,
-    expectedHash: value.expectedHash,
-    mode: 'clear',
-  }
-}
-
-function parseMemoryDeleteType(raw: unknown): MemoryDeleteTypeInput | null {
-  if (typeof raw !== 'object' || raw === null) return null
-  const value = raw as Record<string, unknown>
-  if (typeof value.agentId !== 'string' || value.agentId === '') return null
-  if (!isMemoryType(value.type)) return null
-  return { agentId: value.agentId, type: value.type }
-}
 
 export function startAssistant(
   getWindow: () => BrowserWindow | null,
@@ -101,6 +43,7 @@ export function startAssistant(
     notificationSettings,
     dockBadge,
     serverRoster,
+    serverMedia,
     warn,
   }: {
     notificationSettings: NotificationSettingsStore
@@ -110,6 +53,7 @@ export function startAssistant(
       MaruServerService,
       'roster' | 'onRoster' | 'onEvent' | 'call' | 'view' | 'onView'
     >
+    serverMedia: Pick<ServerMedia, 'upload'>
     warn: (message: string) => void
   },
 ): AssistantService {
@@ -122,17 +66,31 @@ export function startAssistant(
     broadcastToWindows(ASSISTANT_CHANNELS.push, [message], main ? main.webContents : null)
   }
   let gatewayIndex: AssistantIndex | null = null
+  const serverRoutines = createServerRoutines({
+    call: (method, params) => serverRoster.call(method, params),
+    changed: () => rebroadcast(),
+    log: warn,
+  })
   let shadowed = ''
   const withServerBots = (index: AssistantIndex): AssistantIndex => {
-    const merged = mergeRoster(index, serverRoster.roster(), {
-      paired: serverRoster.view().status.kind !== 'off',
-    })
+    const merged = mergeRoster(index, serverRoster.roster(), serverRoster.view().status)
     const names = merged.shadowed.join(', ')
     if (names !== shadowed && names !== '') {
       warn(`Maru Server bots hidden behind a Gateway bot with the same id: ${names}`)
     }
     shadowed = names
-    return merged.index
+    dockBadge.set('server-unread', merged.unread)
+    const routines = serverRoutines
+      .routines()
+      .filter(
+        (routine) =>
+          routine.agentId !== null &&
+          !index.agents.some((agent) => agent.id === routine.agentId) &&
+          merged.index.agents.some((agent) => agent.id === routine.agentId),
+      )
+    return routines.length > 0
+      ? { ...merged.index, routines: [...merged.index.routines, ...routines] }
+      : merged.index
   }
   const push = (message: AssistantPush) => {
     if (message.type === 'index') {
@@ -144,38 +102,6 @@ export function startAssistant(
     }
     broadcast(message)
   }
-  const rebroadcast = () => {
-    if (gatewayIndex) broadcast({ type: 'index', index: withServerBots(gatewayIndex) })
-  }
-  const offServerRoster = serverRoster.onRoster(rebroadcast)
-  const serverChat = createServerAssistant({
-    call: (method, params, answered) => serverRoster.call(method, params, answered),
-    roster: () => serverRoster.roster(),
-    emit: broadcast,
-  })
-  const offServerEvents = serverRoster.onEvent((frame) => serverChat.apply(frame))
-  let serverStatus = serverRoster.view().status.kind
-  const offServerView = serverRoster.onView((view) => {
-    const previous = serverStatus
-    serverStatus = view.status.kind
-    if (previous === serverStatus) return
-    if (serverStatus === 'connected') serverChat.resume()
-    rebroadcast()
-  })
-  app.on('will-quit', () => {
-    offServerRoster()
-    offServerEvents()
-    offServerView()
-  })
-  const isServerBot = (agentId: string): boolean =>
-    !gatewayIndex?.agents.some((agent) => agent.id === agentId) &&
-    serverRoster.roster().bots.some((bot) => bot.id === agentId)
-  const isServerChat = (sessionKey: unknown): sessionKey is string => {
-    if (typeof sessionKey !== 'string') return false
-    const agentId = /^agent:([^:]+):main$/.exec(sessionKey)?.[1]
-    return agentId !== undefined && isServerBot(agentId)
-  }
-  const SERVER_SETTINGS_LATER = 'Chat settings for Maru Server bots are not available yet.'
   // Electron drops click handlers of notifications that were garbage collected.
   const shown = new Set<Notification>()
   const show = (notice: ShownNotice) => {
@@ -199,6 +125,76 @@ export function startAssistant(
       push({ type: 'open-session', sessionKey: notice.sessionKey })
     })
     notification.show()
+  }
+  const serverUnread = createServerUnread({
+    call: (method, params) => serverRoster.call(method, params),
+    roster: () => serverRoster.roster(),
+    isFocused: () => liveWindow()?.isFocused() ?? false,
+    settings: () => notificationSettings.current(),
+    show,
+    owns: (botId) => isServerBot(botId),
+    log: warn,
+  })
+  const rebroadcast = () => {
+    if (gatewayIndex) broadcast({ type: 'index', index: withServerBots(gatewayIndex) })
+    else dockBadge.set('server-unread', serverUnreadTotal(serverRoster.roster(), new Set()))
+  }
+  const offServerRoster = serverRoster.onRoster(() => {
+    rebroadcast()
+    serverUnread.rosterChanged()
+  })
+  const serverChat = createServerAssistant({
+    call: (method, params, answered) => serverRoster.call(method, params, answered),
+    roster: () => serverRoster.roster(),
+    emit: broadcast,
+    upload: (file) => serverMedia.upload(file),
+    routineName: (id) => serverRoutines.name(id),
+  })
+  const serverControls = createServerControls({
+    call: (method, params) => serverRoster.call(method, params),
+    roster: () => serverRoster.roster(),
+  })
+  const serverMemory = createServerMemory({
+    call: (method, params) => serverRoster.call(method, params),
+  })
+  const serverWorkers = createServerWorkers({
+    call: (method, params) => serverRoster.call(method, params),
+    connected: () => serverRoster.view().status.kind === 'connected',
+    log: warn,
+  })
+  const offServerEvents = serverRoster.onEvent((frame) => {
+    serverRoutines.apply(frame)
+    serverChat.apply(frame)
+    serverWorkers.apply(frame)
+    serverUnread.apply(frame)
+  })
+  let serverStatus = serverRoster.view().status.kind
+  if (serverStatus === 'connected') serverRoutines.resume()
+  const offServerView = serverRoster.onView((view) => {
+    const previous = serverStatus
+    serverStatus = view.status.kind
+    if (previous === serverStatus) return
+    if (serverStatus === 'connected') {
+      serverRoutines.resume()
+      serverChat.resume()
+      serverWorkers.resume()
+    }
+    rebroadcast()
+  })
+  app.on('will-quit', () => {
+    offServerRoster()
+    offServerEvents()
+    offServerView()
+  })
+  const isServerBot = (agentId: string): boolean =>
+    !gatewayIndex?.agents.some((agent) => agent.id === agentId) &&
+    serverRoster.roster().bots.some((bot) => bot.id === agentId)
+  const isServerChat = (sessionKey: unknown): sessionKey is string => {
+    if (typeof sessionKey !== 'string') return false
+    const agentId = /^agent:([^:]+):main$/.exec(sessionKey)?.[1]
+    if (agentId !== undefined) return isServerBot(agentId)
+    const leader = parseGroupSessionKey(sessionKey)?.coordinatorId
+    return leader !== undefined && isServerBot(leader) && serverChat.isChat(sessionKey)
   }
 
   const service = createAssistantService({
@@ -229,8 +225,13 @@ export function startAssistant(
   ipcMain.handle(ASSISTANT_CHANNELS.openSession, (_event, sessionKey: unknown) => {
     if (isServerChat(sessionKey)) {
       void service.openSession(null)
-      return serverChat.openSession(sessionKey)
+      serverUnread.open(sessionKey)
+      return serverChat.openSession(sessionKey).then((history) => {
+        serverUnread.shown(sessionKey, history.messages)
+        return history
+      })
     }
+    serverUnread.open(null)
     return service.openSession(
       typeof sessionKey === 'string' && sessionKey !== '' ? sessionKey : null,
     )
@@ -248,86 +249,36 @@ export function startAssistant(
       : { messages: [], hasMore: false }
   })
   ipcMain.handle(ASSISTANT_CHANNELS.reading, (_event, sessionKey: unknown, atBottom: unknown) => {
-    if (isServerChat(sessionKey)) return
+    if (isServerChat(sessionKey)) {
+      if (typeof atBottom === 'boolean') serverUnread.reading(sessionKey, atBottom)
+      return
+    }
     if (typeof sessionKey === 'string' && typeof atBottom === 'boolean') {
       service.reading(sessionKey, atBottom)
     }
   })
   app.on('browser-window-focus', (_event, window) => {
-    if (window === liveWindow()) service.windowFocused()
+    if (window !== liveWindow()) return
+    service.windowFocused()
+    serverUnread.focused()
   })
   ipcMain.handle(ASSISTANT_CHANNELS.send, (_event, raw: unknown) => {
     const input = parseSendInput(raw)
     if (!input) return { ok: false, error: 'Invalid message' }
     return isServerChat(input.sessionKey) ? serverChat.send(input) : service.send(input)
   })
+  ipcMain.handle(ASSISTANT_CHANNELS.retryTurn, (_event, sessionKey: unknown, turnId: unknown) =>
+    isServerChat(sessionKey) && typeof turnId === 'string' && turnId !== ''
+      ? serverChat.retry(sessionKey, turnId)
+      : { ok: false, error: 'Retry is for a Maru Server chat.' },
+  )
   ipcMain.handle(ASSISTANT_CHANNELS.abort, async (_event, sessionKey: unknown) => {
     if (isServerChat(sessionKey)) await serverChat.abort(sessionKey)
     else if (typeof sessionKey === 'string') await service.abort(sessionKey)
   })
-  ipcMain.handle(MEMORY_CHANNELS.load, (_event, agentId: unknown) =>
-    typeof agentId === 'string' && agentId !== ''
-      ? service.loadMemory(agentId)
-      : { error: 'Select an agent to view memory.' },
-  )
-  ipcMain.handle(MEMORY_CHANNELS.save, (_event, raw: unknown) => {
-    const input = parseMemorySave(raw)
-    return input
-      ? service.saveMemory(input)
-      : { ok: false, code: 'error', reason: 'Invalid memory save request' }
-  })
+  registerWorkersIpc(ipcMain, service, { owns: isServerBot, workers: serverWorkers })
 
-  registerWorkersIpc(ipcMain, service)
-
-  ipcMain.handle(MEMORY_CHANNELS.listByType, (_event, agentId: unknown, type: unknown) => {
-    if (typeof agentId !== 'string' || agentId === '') {
-      return { error: 'Select an agent to view memory.' }
-    }
-    if (!isMemoryType(type)) return { error: 'Unknown memory type.' }
-    return service.listMemoryByType(agentId, type)
-  })
-  ipcMain.handle(MEMORY_CHANNELS.read, (_event, agentId: unknown, name: unknown) => {
-    if (typeof agentId !== 'string' || agentId === '') {
-      return { error: 'Select an agent to view memory.' }
-    }
-    if (typeof name !== 'string' || name === '') return { error: 'Missing memory file name.' }
-    return service.readMemory(agentId, name)
-  })
-  ipcMain.handle(MEMORY_CHANNELS.deleteItem, (_event, raw: unknown) => {
-    const input = parseMemoryDeleteItem(raw)
-    return input
-      ? service.deleteMemoryItem(input)
-      : { ok: false, code: 'error', reason: 'Invalid memory delete request' }
-  })
-  ipcMain.handle(MEMORY_CHANNELS.deleteType, (_event, raw: unknown) => {
-    const input = parseMemoryDeleteType(raw)
-    return input
-      ? service.deleteMemoryType(input)
-      : { ok: false, code: 'error', reason: 'Invalid memory delete-type request' }
-  })
-  ipcMain.handle(MEMORY_CHANNELS.migrate, (_event, agentId: unknown) =>
-    typeof agentId === 'string' && agentId !== ''
-      ? service.migrateMemory(agentId)
-      : { error: 'Select an agent to migrate memory.' },
-  )
-  ipcMain.handle(MEMORY_CHANNELS.assessLoading, (_event, agentId: unknown, activeTask: unknown) => {
-    if (typeof agentId !== 'string' || agentId === '') {
-      return { error: 'Select an agent to assess memory loading.' }
-    }
-    let task: { briefName: string; decisionsName: string } | null = null
-    if (typeof activeTask === 'object' && activeTask !== null) {
-      const value = activeTask as Record<string, unknown>
-      if (
-        typeof value.briefName === 'string' &&
-        value.briefName !== '' &&
-        typeof value.decisionsName === 'string' &&
-        value.decisionsName !== ''
-      ) {
-        task = { briefName: value.briefName, decisionsName: value.decisionsName }
-      }
-    }
-    return service.assessMemoryLoading(agentId, task)
-  })
+  registerMemoryIpc(ipcMain, service, { owns: isServerBot, memory: serverMemory })
   ipcMain.handle(MODEL_ACCOUNTS_CHANNELS.list, (_event, agentId: unknown) =>
     service.listModelAccounts(typeof agentId === 'string' && agentId !== '' ? agentId : null),
   )
@@ -358,24 +309,14 @@ export function startAssistant(
       await service.cancelModelLogin(sessionId)
     }
   })
-  ipcMain.handle(ASSISTANT_CHANNELS.setRoutineEnabled, (_event, id: unknown, enabled: unknown) =>
-    typeof id === 'string' && typeof enabled === 'boolean'
-      ? service.setRoutineEnabled(id, enabled)
-      : { ok: false, error: 'Invalid routine toggle' },
-  )
-  ipcMain.handle(ASSISTANT_CHANNELS.updateRoutineSchedule, (_event, id: unknown, raw: unknown) => {
-    const schedule = typeof id === 'string' ? parseRoutineScheduleInput(raw) : null
-    if (typeof id !== 'string' || !schedule) return { ok: false, error: 'Invalid routine schedule' }
-    return service.updateRoutineSchedule(id, schedule)
+  registerRoutinesIpc(ipcMain, service, {
+    owns: (id) => {
+      const bot = serverRoutines.botOf(id)
+      return bot !== null && isServerBot(bot)
+    },
+    ownsBot: isServerBot,
+    routines: serverRoutines,
   })
-  ipcMain.handle(ASSISTANT_CHANNELS.runRoutine, (_event, id: unknown) =>
-    typeof id === 'string' ? service.runRoutine(id) : { ok: false, error: 'Invalid routine id' },
-  )
-  ipcMain.handle(ASSISTANT_CHANNELS.openRoutineSession, (_event, id: unknown) =>
-    typeof id === 'string'
-      ? service.openRoutineSession(id)
-      : { ok: false, error: 'Invalid routine id' },
-  )
   ipcMain.handle(ASSISTANT_CHANNELS.createAgent, (_event, raw: unknown) => {
     if (typeof raw !== 'object' || raw === null) {
       return { ok: false, error: 'Invalid bot request' }
@@ -436,29 +377,43 @@ export function startAssistant(
         ? service.setSessionLabel(sessionKey, label.trim())
         : { ok: false, error: 'Invalid session label' },
   )
+  ipcMain.handle(ASSISTANT_CHANNELS.createTeam, (_event, raw: unknown) => {
+    const input = parseSaveTeamInput(raw)
+    return input ? serverChat.createTeam(input) : { ok: false, error: 'Invalid team' }
+  })
+  ipcMain.handle(ASSISTANT_CHANNELS.updateTeam, (_event, raw: unknown) => {
+    const input = parseSaveTeamInput(raw)
+    return input ? serverChat.updateTeam(input) : { ok: false, error: 'Invalid team' }
+  })
+  ipcMain.handle(ASSISTANT_CHANNELS.deleteTeam, (_event, id: unknown) =>
+    typeof id === 'string' && id !== ''
+      ? serverChat.deleteTeam(id)
+      : { ok: false, error: 'Invalid team' },
+  )
   ipcMain.handle(ASSISTANT_CHANNELS.agentToAgentPolicy, () => service.agentToAgentPolicy())
   ipcMain.handle(ASSISTANT_CHANNELS.enableAgentToAgent, () => service.enableAgentToAgent())
   ipcMain.handle(ASSISTANT_CHANNELS.accountCapabilities, () => service.accountCapabilities())
-  ipcMain.handle(ASSISTANT_CHANNELS.modelChains, () => service.modelChains())
+  ipcMain.handle(ASSISTANT_CHANNELS.modelChains, async () =>
+    withServerChains(
+      await service.modelChains(),
+      serverControls.chains().filter((chain) => isServerBot(chain.agentId)),
+    ),
+  )
   ipcMain.handle(ASSISTANT_CHANNELS.saveModelChain, (_event, raw: unknown) => {
     const parsed = parseSaveModelChainInput(raw)
-    return parsed.ok ? service.saveModelChain(parsed.input) : parsed
+    if (!parsed.ok) return parsed
+    return isServerBot(parsed.input.agentId)
+      ? serverControls.saveChain(parsed.input)
+      : service.saveModelChain(parsed.input)
   })
 
   ipcMain.handle(ASSISTANT_CHANNELS.react, (_event, raw: unknown) => {
     const input = parseReactInput(raw)
     if (!input) return { ok: false, error: 'Invalid reaction' }
-    if (isServerChat(input.sessionKey)) {
-      const later: ReactResult = {
-        ok: false,
-        error: 'Reactions for Maru Server bots are not available yet.',
-      }
-      return later
-    }
-    return service.react(input)
+    return isServerChat(input.sessionKey) ? serverChat.react(input) : service.react(input)
   })
   ipcMain.handle(ASSISTANT_CHANNELS.listReactions, (_event, sessionKey: unknown) => {
-    if (isServerChat(sessionKey)) return {}
+    if (isServerChat(sessionKey)) return serverChat.reactions(sessionKey)
     return typeof sessionKey === 'string' && sessionKey !== ''
       ? service.listReactions(sessionKey)
       : {}
@@ -467,23 +422,15 @@ export function startAssistant(
   ipcMain.handle(ASSISTANT_CHANNELS.controls, (_event, raw: unknown) => {
     const target = parseControlsTarget(raw)
     if (!target) throw new Error('Invalid controls request')
-    if (isServerBot(target.agentId)) {
-      const view: ControlsView = {
-        models: [],
-        settings: NO_OVERRIDES,
-        defaults: { model: null, thinkingLevel: null, thinkingLevels: [], permissionMode: null },
-        modelsError: SERVER_SETTINGS_LATER,
-      }
-      return view
-    }
-    return service.controls(target)
+    return isServerBot(target.agentId) ? serverControls.controls(target) : service.controls(target)
   })
   ipcMain.handle(ASSISTANT_CHANNELS.patchSession, (_event, sessionKey: unknown, raw: unknown) => {
-    if (isServerChat(sessionKey)) {
-      const refused: PatchResult = { ok: false, error: SERVER_SETTINGS_LATER }
-      return refused
-    }
     const patch = parseSettingsPatch(raw)
+    if (isServerChat(sessionKey)) {
+      return patch
+        ? serverControls.patch(sessionKey, patch)
+        : { ok: false, error: 'Invalid settings change' }
+    }
     return typeof sessionKey === 'string' && sessionKey !== '' && patch
       ? service.patchSession(sessionKey, patch)
       : { ok: false, error: 'Invalid settings change' }

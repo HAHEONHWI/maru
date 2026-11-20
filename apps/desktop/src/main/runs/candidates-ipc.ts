@@ -1,8 +1,13 @@
 import { spawn } from 'node:child_process'
 import type { IpcMain } from 'electron'
 import { RUNS_CHANNEL, type HostTestResult, type WorkspaceCandidate } from '../../shared/runs'
-import { testSshHost, workspaceCandidates, type SshRunner } from './candidates'
-import type { WorkspacesStore } from './settings'
+import {
+  testSshHost,
+  workspaceCandidates,
+  type SshConnection,
+  type SshRunner,
+  type WorkspacesStore,
+} from '@chaeyn/maru-runner'
 
 const TEST_TIMEOUT_MS = 12_000
 
@@ -39,7 +44,7 @@ export interface CandidatesIpcDeps {
   /** The Gateway's `node.list`; rejects when not connected or not allowed. */
   readonly listNodes: () => Promise<unknown>
   readonly hostname: string
-  readonly socketDir: string
+  readonly ssh: SshConnection
   readonly runSsh: SshRunner
   readonly ready?: Promise<unknown>
 }
@@ -65,7 +70,7 @@ export function registerCandidatesIpc(deps: CandidatesIpcDeps): () => void {
     async (_event, raw: unknown): Promise<HostTestResult> => {
       const host = typeof raw === 'string' ? raw.trim() : ''
       await deps.ready
-      return testSshHost({ host, socketDir: deps.socketDir }, deps.runSsh)
+      return testSshHost({ ...deps.ssh, host }, deps.runSsh)
     },
   )
   return () => {

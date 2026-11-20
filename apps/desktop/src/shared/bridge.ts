@@ -14,6 +14,8 @@ import type { MemoryApi } from './memory'
 import type { ModelAccountsApi } from './model-accounts'
 import type { NotificationsApi } from './notifications'
 import type { PaneWindowsApi } from './pane-windows'
+import type { ServerSettingsApi } from './server-settings'
+import type { ServerDevicesApi } from './server-devices'
 import type { SetupApi } from './setup'
 import type { SubscriptionsApi } from './subscriptions'
 import type { UpdaterApi } from './updater'
@@ -37,6 +39,8 @@ export interface MaruBridge {
   readonly subscriptions: SubscriptionsApi
   readonly agentAppearance: AgentAppearanceApi
   readonly clientPrefs: ClientPrefsApi
+  readonly serverSettings: ServerSettingsApi
+  readonly serverDevices: ServerDevicesApi
   readonly cleanup: CleanupApi
   readonly setup: SetupApi
   readonly workspaceLayout: WorkspaceLayoutApi

@@ -4,6 +4,7 @@ import type { RunsSource } from './source.js'
 import { isWindowAlive, windowArg, type TmuxTarget } from './tmux-target.js'
 
 export type Pty = {
+  readonly pid: number
   onData(listener: (data: string) => void): { dispose(): void }
   onExit(listener: (event: { exitCode: number; signal?: number }) => void): { dispose(): void }
   write(data: string): void
