@@ -446,6 +446,7 @@ Notifications stay a client decision (focus, per-bot mute, sound, preview; spec 
 - **Cards live in the bot's chat**, whatever chat the routine was made from. There is no Briefings tab and no briefing conversation. The client draws a card as a collapsible card, not as an ordinary reply. The user replies in the chat right under it, and that turn reads the card as part of the history.
 - **Create, edit, delete** from the UI and from the bot (`maru routine …`). Each change writes an `event` into the bot's main conversation.
 - Server housekeeping (memory cleanup, Worker retention, media garbage collection, model list refresh) is one internal daily job, not routines.
+- The daily job runs at 04:00 local time: memory cleanup, Worker retention (ended Workers older than 30 days), media collection (unreferenced files older than 24 hours), then the model list refresh; a part that fails does not stop the others.
 
 ### 2.6 Tool execution and permissions
 
