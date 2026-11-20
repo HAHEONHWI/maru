@@ -1,6 +1,6 @@
 import * as Dialog from '@radix-ui/react-dialog'
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu'
-import { useCallback, useEffect, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import {
   LOCAL_LOCATION,
   parseSessionKey,
@@ -132,7 +132,7 @@ function ChatLibraryMenu() {
   )
 }
 
-function CloseTerminalDialog({
+export function CloseTerminalDialog({
   open,
   name,
   onOpenChange,
@@ -148,6 +148,11 @@ function CloseTerminalDialog({
 }) {
   const [busy, setBusy] = useState(false)
   const [failure, setFailure] = useState<string | null>(null)
+  const closeButtonRef = useRef<HTMLButtonElement>(null)
+
+  useEffect(() => {
+    if (open && failure) closeButtonRef.current?.focus()
+  }, [open, failure])
 
   async function confirm() {
     setBusy(true)
@@ -166,7 +171,13 @@ function CloseTerminalDialog({
     <Dialog.Root open={open} onOpenChange={(next) => onOpenChange(next && !busy)}>
       <Dialog.Portal>
         <Dialog.Overlay className="runs-dialog-overlay" />
-        <Dialog.Content className="runs-dialog">
+        <Dialog.Content
+          className="runs-dialog"
+          onOpenAutoFocus={(event) => {
+            event.preventDefault()
+            closeButtonRef.current?.focus()
+          }}
+        >
           <Dialog.Title className="runs-dialog-title">Close {name}?</Dialog.Title>
           <Dialog.Description className="runs-dialog-description">
             Maru ends the shell and anything still running in it.
@@ -184,6 +195,7 @@ function CloseTerminalDialog({
             </Dialog.Close>
             {failure ? (
               <button
+                ref={closeButtonRef}
                 type="button"
                 className="runs-button runs-button-danger"
                 onClick={() => {
@@ -195,6 +207,7 @@ function CloseTerminalDialog({
               </button>
             ) : (
               <button
+                ref={closeButtonRef}
                 type="button"
                 className="runs-button runs-button-danger"
                 disabled={busy}

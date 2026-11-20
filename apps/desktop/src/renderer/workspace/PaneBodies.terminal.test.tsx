@@ -7,9 +7,9 @@ import { AssistantContext } from '../assistant/context'
 import { createAssistantStore } from '../assistant/store'
 import { UiProvider } from '../assistant/ui'
 import type { SessionPaneApi } from '../runs/SessionTerminal'
-import { PaneBody } from './PaneBodies'
+import { CloseTerminalDialog, PaneBody } from './PaneBodies'
 import { createPane, resetPaneIds } from './splitTree'
-import { resetWorkspaceState } from './workspaceStore'
+import { requestClosePane, resetWorkspaceState } from './workspaceStore'
 
 const KEY = sessionKey({ kind: 'term', location: LOCAL_LOCATION, id: 'shell-1' as RunId })
 const setScreenReader = vi.fn()
@@ -194,5 +194,106 @@ describe('closing a terminal pane (#304)', () => {
     expect(openTerminal).toHaveBeenCalledWith({ location: LOCAL_LOCATION, folder: '~' })
     expect(closeTerminal).toHaveBeenCalledWith(KEY)
     expect(closePane).not.toHaveBeenCalled()
+  })
+})
+
+function pressEnterOnActive() {
+  const active = document.activeElement
+  if (!(active instanceof HTMLElement)) throw new Error('expected focused element')
+  const allowed = fireEvent.keyDown(active, { key: 'Enter' })
+  if (allowed && active instanceof HTMLButtonElement && !active.disabled) {
+    fireEvent.click(active)
+  }
+}
+
+describe('CloseTerminalDialog default focus', () => {
+  it('focuses Close terminal on open so Enter triggers onConfirm', async () => {
+    const onOpenChange = vi.fn()
+    const onConfirm = vi.fn().mockResolvedValue(undefined)
+    const onCloseAnyway = vi.fn()
+    render(
+      <CloseTerminalDialog
+        open
+        name="shell-1"
+        onOpenChange={onOpenChange}
+        onConfirm={onConfirm}
+        onCloseAnyway={onCloseAnyway}
+      />,
+    )
+    const closeButton = screen.getByRole('button', { name: 'Close terminal' })
+    expect(document.activeElement).toBe(closeButton)
+    await act(async () => {
+      pressEnterOnActive()
+    })
+    expect(onConfirm).toHaveBeenCalledTimes(1)
+    expect(onOpenChange).toHaveBeenCalledWith(false)
+    expect(onCloseAnyway).not.toHaveBeenCalled()
+  })
+
+  it('calls onOpenChange(false) on Escape without triggering onConfirm', () => {
+    const onOpenChange = vi.fn()
+    const onConfirm = vi.fn().mockResolvedValue(undefined)
+    const onCloseAnyway = vi.fn()
+    render(
+      <CloseTerminalDialog
+        open
+        name="shell-1"
+        onOpenChange={onOpenChange}
+        onConfirm={onConfirm}
+        onCloseAnyway={onCloseAnyway}
+      />,
+    )
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Close terminal' }))
+    fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' })
+    expect(onOpenChange).toHaveBeenCalledWith(false)
+    expect(onConfirm).not.toHaveBeenCalled()
+  })
+
+  it('focuses Close anyway when the failure state shows', async () => {
+    const onOpenChange = vi.fn()
+    const onConfirm = vi.fn().mockRejectedValue(new Error('unreachable'))
+    const onCloseAnyway = vi.fn()
+    render(
+      <CloseTerminalDialog
+        open
+        name="shell-1"
+        onOpenChange={onOpenChange}
+        onConfirm={onConfirm}
+        onCloseAnyway={onCloseAnyway}
+      />,
+    )
+    await act(async () => {
+      pressEnterOnActive()
+    })
+    expect(screen.getByRole('alert').textContent).toBe('Could not close the terminal.')
+    const closeAnyway = screen.getByRole('button', { name: 'Close anyway' })
+    expect(document.activeElement).toBe(closeAnyway)
+    await act(async () => {
+      pressEnterOnActive()
+    })
+    expect(onCloseAnyway).toHaveBeenCalledTimes(1)
+    expect(onOpenChange).toHaveBeenCalledWith(false)
+  })
+
+  it('focuses Close terminal on Cmd+W close request and keeps Escape working', async () => {
+    renderTerminalPane()
+    act(() => {
+      requestClosePane('term-1')
+    })
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Close terminal' }))
+    fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' })
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(closeTerminal).not.toHaveBeenCalled()
+    expect(closePane).not.toHaveBeenCalled()
+
+    act(() => {
+      requestClosePane('term-1')
+    })
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Close terminal' }))
+    await act(async () => {
+      pressEnterOnActive()
+    })
+    expect(closeTerminal).toHaveBeenCalledWith(KEY)
+    expect(closePane).toHaveBeenCalledTimes(1)
   })
 })
