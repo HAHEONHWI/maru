@@ -1,3 +1,4 @@
+import * as DropdownMenu from '@radix-ui/react-dropdown-menu'
 import type { ReactNode } from 'react'
 import { Icon, type IconName } from '../assistant/icons'
 import { IconButton } from '../assistant/ui'
@@ -9,6 +10,12 @@ const KIND_ICON: Record<PaneKind, IconName> = {
   run: 'terminal',
   browser: 'globe',
   new: 'plus',
+}
+
+export type PaneMoveAction = {
+  readonly id: string
+  readonly label: string
+  onSelect(): void
 }
 
 type Props = {
@@ -24,6 +31,7 @@ type Props = {
   popOutShortcut?: string
   /** When set, the window is a pop-out: show Dock back, hide Maximize. */
   poppedOut?: boolean
+  moveActions?: readonly PaneMoveAction[]
   onPopOut?: () => void
   onDockBack?: () => void
   onMaximize(): void
@@ -42,6 +50,7 @@ export function PaneHeader({
   closeShortcut,
   popOutShortcut,
   poppedOut = false,
+  moveActions = [],
   onPopOut,
   onDockBack,
   onMaximize,
@@ -66,6 +75,32 @@ export function PaneHeader({
       </span>
       <span className="pane-header-actions">
         {leadingActions}
+        {moveActions.length > 0 ? (
+          <DropdownMenu.Root>
+            <DropdownMenu.Trigger asChild>
+              <IconButton
+                className="pane-header-button"
+                label="Move pane"
+                icon="panelRight"
+                iconSize={14}
+                size="sm"
+              />
+            </DropdownMenu.Trigger>
+            <DropdownMenu.Portal>
+              <DropdownMenu.Content className="menu" side="bottom" align="end" sideOffset={6}>
+                {moveActions.map((action) => (
+                  <DropdownMenu.Item
+                    key={action.id}
+                    className="menu-item"
+                    onSelect={action.onSelect}
+                  >
+                    {action.label}
+                  </DropdownMenu.Item>
+                ))}
+              </DropdownMenu.Content>
+            </DropdownMenu.Portal>
+          </DropdownMenu.Root>
+        ) : null}
         {poppedOut ? (
           onDockBack ? (
             <IconButton

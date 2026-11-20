@@ -3,6 +3,7 @@ import {
   createDefaultTree,
   createDefaultWorkspaceLayout,
   describeLayoutNotice,
+  listPaneIds,
   parseWorkspaceLayoutDocument,
   parseWorkspaceLayoutPatch,
   WORKSPACE_LAYOUT_VERSION,
@@ -20,7 +21,7 @@ describe('createDefaultWorkspaceLayout', () => {
 })
 
 describe('parseWorkspaceLayoutDocument', () => {
-  it('round-trips a valid v1 document', () => {
+  it('migrates a valid v1 document to v2 with the same tree and windows', () => {
     const tree = {
       type: 'split' as const,
       id: 'split-1',
@@ -52,7 +53,7 @@ describe('parseWorkspaceLayoutDocument', () => {
       paneZooms: { 'browser-1': 110 },
     }
     const parsed = parseWorkspaceLayoutDocument(raw)
-    expect(parsed).toEqual(raw)
+    expect(parsed).toEqual({ ...raw, version: 2 })
   })
 
   it('rejects a corrupted tree and a newer version without throwing', () => {
@@ -74,7 +75,7 @@ describe('parseWorkspaceLayoutDocument', () => {
       maximizedPaneId: 'gone',
     })
     expect(parsed).toMatchObject({
-      version: 1,
+      version: 2,
       focusedPaneId: 'chat-1',
       maximizedPaneId: null,
     })
@@ -129,5 +130,73 @@ describe('describeLayoutNotice', () => {
   it('explains invalid and newer fallbacks', () => {
     expect(describeLayoutNotice({ kind: 'invalid', detail: 'not JSON' })).toContain('reset')
     expect(describeLayoutNotice({ kind: 'newer', version: 3 })).toContain('newer Maru')
+  })
+})
+
+describe('tab groups in the layout document', () => {
+  const chat = { type: 'pane' as const, id: 'chat-1', kind: 'chat' as const, ref: null }
+  const term = {
+    type: 'pane' as const,
+    id: 'term-1',
+    kind: 'terminal' as const,
+    ref: 'term/local/a',
+  }
+  const web = {
+    type: 'pane' as const,
+    id: 'web-1',
+    kind: 'browser' as const,
+    ref: 'https://example.com/',
+  }
+  const group = { type: 'tabs' as const, id: 'tabs-1', tabs: [term, web], activeId: 'term-1' }
+  const tabsTree = {
+    type: 'split' as const,
+    id: 'split-1',
+    direction: 'row' as const,
+    children: [chat, group],
+    sizes: [0.5, 0.5],
+  }
+
+  it('round-trips a v2 document with a tab group', () => {
+    const raw = {
+      ...createDefaultWorkspaceLayout(tabsTree),
+      focusedPaneId: 'web-1',
+    }
+    expect(raw.version).toBe(2)
+    expect(parseWorkspaceLayoutDocument(JSON.parse(JSON.stringify(raw)))).toEqual(raw)
+  })
+
+  it('lists every tab as a pane id', () => {
+    expect(listPaneIds(tabsTree)).toEqual(['chat-1', 'term-1', 'web-1'])
+  })
+
+  it('rejects broken tab groups', () => {
+    const broken = (tabs: unknown) =>
+      parseWorkspaceLayoutDocument({
+        version: 2,
+        tree: { ...tabsTree, children: [chat, tabs] },
+      })
+    expect(broken({ ...group, tabs: [] })).toEqual({ error: 'invalid tree' })
+    expect(broken({ ...group, activeId: 'gone' })).toEqual({ error: 'invalid tree' })
+    expect(broken({ ...group, tabs: [term, tabsTree] })).toEqual({ error: 'invalid tree' })
+    expect(broken({ ...group, tabs: [term, { ...web, id: 'chat-1' }] })).toEqual({
+      error: 'invalid tree',
+    })
+  })
+
+  it('does not accept tab groups in a v1 document', () => {
+    expect(parseWorkspaceLayoutDocument({ version: 1, tree: tabsTree })).toEqual({
+      error: 'invalid tree',
+    })
+  })
+
+  it('accepts a tab group in a renderer patch', () => {
+    const patch = parseWorkspaceLayoutPatch({
+      tree: tabsTree,
+      focusedPaneId: 'web-1',
+      maximizedPaneId: null,
+      poppedOut: [],
+      paneZooms: {},
+    })
+    expect(patch).toMatchObject({ tree: tabsTree, focusedPaneId: 'web-1' })
   })
 })

@@ -3,6 +3,7 @@ import { dirname } from 'node:path'
 import {
   createDefaultWorkspaceLayout,
   parseWorkspaceLayoutDocument,
+  WORKSPACE_LAYOUT_VERSION,
   type PoppedOutWindowV1,
   type WindowBounds,
   type WorkspaceLayoutDocument,
@@ -137,7 +138,7 @@ export function createWorkspaceLayoutStore(
         })
         return write({
           ...document,
-          version: 1,
+          version: WORKSPACE_LAYOUT_VERSION,
           tree: patch.tree,
           focusedPaneId: patch.focusedPaneId,
           maximizedPaneId: patch.maximizedPaneId,

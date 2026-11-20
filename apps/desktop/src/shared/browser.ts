@@ -65,6 +65,17 @@ export type BrowserAppShortcut =
   | 'bot-6'
   | 'bot-7'
   | 'bot-8'
+  | 'next-tab'
+  | 'previous-tab'
+  | 'tab-1'
+  | 'tab-2'
+  | 'tab-3'
+  | 'tab-4'
+  | 'tab-5'
+  | 'tab-6'
+  | 'tab-7'
+  | 'tab-8'
+  | 'tab-9'
 
 export type BrowserOpenUrlEvent = {
   readonly url: string
