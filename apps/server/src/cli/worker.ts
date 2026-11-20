@@ -198,6 +198,9 @@ function parseStart(argv: readonly string[]): WorkerArgs {
   if (bag.title === undefined || bag.kind === undefined || bag.prompt === undefined) {
     throw new UsageError("worker start needs --title, --kind, and --prompt");
   }
+  if (bag.adapter === undefined && bag.adapterArgs !== undefined) {
+    throw new UsageError("--adapter-arg needs --adapter");
+  }
   const links = linksOf(bag);
   return {
     action: "start",
@@ -216,7 +219,7 @@ function parseStart(argv: readonly string[]): WorkerArgs {
 
 function parseUpdate(argv: readonly string[]): WorkerArgs {
   const bag = parseFlags(argv);
-  if (bag.positionals.length > 0 || bag.bot !== undefined || bag.conversation !== undefined || bag.prompt !== undefined || bag.kind !== undefined || bag.engine !== undefined || bag.finishedBefore !== undefined) {
+  if (bag.positionals.length > 0 || bag.bot !== undefined || bag.conversation !== undefined || bag.prompt !== undefined || bag.kind !== undefined || bag.engine !== undefined || bag.finishedBefore !== undefined || bag.adapter !== undefined || bag.adapterArgs !== undefined) {
     throw new UsageError("usage: maru worker update --id <id>");
   }
   if (bag.id === undefined) throw new UsageError("usage: maru worker update --id <id>");

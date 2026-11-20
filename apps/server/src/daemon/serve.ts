@@ -244,6 +244,7 @@ async function openListeners(options: ServeOptions, paths: DataPaths, host: stri
     try {
       await secrets.unlock(passphrase);
       noteSecretsUnlocked(services);
+      void syncAdapters(services).catch(() => undefined);
       return { ok: true };
     } catch (error) {
       if (error instanceof DaemonError) return { ok: false, code: error.code, message: error.message };

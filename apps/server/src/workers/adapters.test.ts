@@ -74,6 +74,36 @@ describe("worker adapters", () => {
     expect(leaks(paths.databasePath)).toBe(false);
     expect(leaks(`${paths.databasePath}-wal`)).toBe(false);
   });
+
+  it("waits at needs-input until the key is set, then starts the adapter", async () => {
+    const world = await boot({ locked: true });
+    await startCloud(world, "wrk-locked");
+    expect(row(world, "wrk-locked")).toMatchObject({
+      status: "needs-input",
+      progress: "adapter key missing: maru adapter key set cursor-cloud",
+    });
+    expect(world.cursor.hits).toBe(0);
+    await postUnlock(world.daemon.socketPath, PASSPHRASE);
+    expect(row(world, "wrk-locked").status).toBe("needs-input");
+    await callMethod(world.daemon.socketPath, "adapter.key.set", { name: "cursor-cloud", apiKey: CANARY });
+    await until(() => row(world, "wrk-locked").progress === "Cursor run running", "the adapter after the key");
+    expect(row(world, "wrk-locked").status).toBe("running");
+  });
+
+  it("finishes a Worker as failed when the adapter exits non-zero", async () => {
+    const world = await boot();
+    await storeKey(world);
+    await callMethod(world.daemon.socketPath, "worker.start", {
+      id: "wrk-gone",
+      title: "Cursor agent",
+      kind: "cloud-agent",
+      prompt: "fix the build",
+      bot: "bot-1",
+      adapter: { name: "cursor-cloud", agentId: "agent-missing", everySeconds: 1 },
+    });
+    await until(() => row(world, "wrk-gone").status === "failed", "the failed Worker");
+    expect(row(world, "wrk-gone").progress).toBe("adapter exited with code 1");
+  });
 });
 
 interface World {
@@ -86,21 +116,23 @@ interface World {
 interface FakeCursor {
   base: string;
   status: string;
+  hits: number;
   readonly cancels: string[];
 }
 
-async function boot(): Promise<World> {
+async function boot(options: { readonly locked?: boolean } = {}): Promise<World> {
   const { home, dataDir } = tempHome();
   const cursor = await fakeCursor();
   const credentials = join(home, "credentials");
   mkdirSync(credentials, { recursive: true });
-  writeFileSync(join(credentials, CREDENTIAL_NAME), randomBytes(KEY_BYTES), { mode: 0o600 });
+  const env: NodeJS.ProcessEnv = options.locked === true ? {} : { CREDENTIALS_DIRECTORY: credentials };
+  if (options.locked !== true) writeFileSync(join(credentials, CREDENTIAL_NAME), randomBytes(KEY_BYTES), { mode: 0o600 });
   const daemon = await startDaemon({
     dataDir,
     home,
     port: 0,
     platform: "linux",
-    env: { CREDENTIALS_DIRECTORY: credentials },
+    env,
     runEnv: { ...process.env, CURSOR_API_BASE: cursor.base },
     stderr: () => undefined,
   });
@@ -115,22 +147,27 @@ async function storeKey(world: World): Promise<void> {
   await callMethod(world.daemon.socketPath, "adapter.key.set", { name: "cursor-cloud", apiKey: CANARY });
 }
 
-async function startCloudWorker(world: World, id: string): Promise<void> {
+async function startCloud(world: World, id: string, agentId = "agent-1"): Promise<void> {
   const worker = await callMethod(world.daemon.socketPath, "worker.start", {
     id,
     title: "Cursor agent",
     kind: "cloud-agent",
     prompt: "fix the build",
     bot: "bot-1",
-    adapter: { name: "cursor-cloud", agentId: "agent-1", everySeconds: 1 },
+    adapter: { name: "cursor-cloud", agentId, everySeconds: 1 },
   });
   expect(worker.id).toBe(id);
   expect(worker.status).toBe("running");
 }
 
+async function startCloudWorker(world: World, id: string): Promise<void> {
+  await startCloud(world, id);
+}
+
 async function fakeCursor(): Promise<FakeCursor> {
-  const cursor: FakeCursor = { base: "", status: "RUNNING", cancels: [] };
+  const cursor: FakeCursor = { base: "", status: "RUNNING", hits: 0, cancels: [] };
   const server = createServer((request, response) => {
+    cursor.hits += 1;
     const url = request.url ?? "";
     const bearer = request.headers.authorization ?? "";
     const key = bearer.startsWith("Bearer ") ? bearer.slice("Bearer ".length) : "";
