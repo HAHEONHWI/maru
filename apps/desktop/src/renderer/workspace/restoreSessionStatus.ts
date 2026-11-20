@@ -38,6 +38,7 @@ export function restoreSessionStatus(
       ? listing.terminals.some((terminal) => terminal.key === sessionKey)
       : listing.runs.some((run) => run.key === sessionKey)
   if (present) return { kind: 'ready' }
+  if (sessionRef.kind === 'term' && location?.terminalsUnread) return { kind: 'waiting' }
 
   return sessionRef.kind === 'term' ? { kind: 'ended' } : { kind: 'unavailable' }
 }

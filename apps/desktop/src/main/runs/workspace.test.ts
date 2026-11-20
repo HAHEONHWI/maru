@@ -423,11 +423,11 @@ describe('listTerminals', () => {
     } satisfies RunsSource
 
     const listed = await listTerminals(source)
-    expect(listed.map((terminal) => terminal.key)).toEqual([
+    expect(listed?.map((terminal) => terminal.key)).toEqual([
       `term/${LOCAL_LOCATION}/${renamed}`,
       `term/${LOCAL_LOCATION}/${legacy}`,
     ])
-    expect(listed.find((terminal) => terminal.key.endsWith(renamed))).toMatchObject({
+    expect(listed?.find((terminal) => terminal.key.endsWith(renamed))).toMatchObject({
       cwd: '/home/work',
       name: 'work',
     })

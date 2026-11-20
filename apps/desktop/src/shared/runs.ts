@@ -128,6 +128,7 @@ export interface TerminalSummary {
 export interface LocationListing extends LocationView {
   /** Why this location could not be read, in words for the user. */
   readonly problem: string | null
+  readonly terminalsUnread?: boolean
 }
 
 export interface RunsListing {

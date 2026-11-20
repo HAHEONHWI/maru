@@ -287,7 +287,7 @@ echo 'Said hello.' > "$dir/result.md"
     const opened = await local.exec('sh -s', openTerminalScript(terminalId, join(home, 'work')))
     expect(opened.ok && parseOpenTerminal(opened.stdout)).toMatchObject({ ok: true })
     const find = async () =>
-      (await listTerminals(local)).find((t) => t.key.endsWith(terminalId ?? ''))
+      (await listTerminals(local))?.find((t) => t.key.endsWith(terminalId ?? ''))
     // Right after the fork, tmux still reads the server's folder as the pane's.
     await vi.waitFor(async () =>
       expect(await find()).toMatchObject({ persistent: true, name: 'work' }),
@@ -325,7 +325,7 @@ echo 'Said hello.' > "$dir/result.md"
     const opened = await local.exec('sh -s', openTerminalScript(id, join(home, 'work')))
     expect(opened.ok && parseOpenTerminal(opened.stdout)).toMatchObject({ ok: true })
     try {
-      const found = (await listTerminals(local)).find((terminal) => terminal.key.endsWith(id))
+      const found = (await listTerminals(local))?.find((terminal) => terminal.key.endsWith(id))
       expect(found).toMatchObject({ persistent: true })
       expect(await liveWindows(local.tmux)).toContain(windowKey(TERMINAL_SESSION, id))
     } finally {
@@ -350,7 +350,7 @@ echo 'Said hello.' > "$dir/result.md"
     )
     try {
       await run('rename-window', '-t', wid, 'zsh')
-      const found = (await listTerminals(local)).find((terminal) => terminal.key.endsWith(id))
+      const found = (await listTerminals(local))?.find((terminal) => terminal.key.endsWith(id))
       expect(found).toMatchObject({ persistent: true, cwd: join(home, 'work') })
     } finally {
       await tmux(['kill-window', '-t', wid])

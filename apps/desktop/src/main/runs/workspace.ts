@@ -305,7 +305,7 @@ export interface TerminalsRead {
 export async function listTerminals(
   source: RunsSource,
   onRead?: (read: TerminalsRead) => void,
-): Promise<TerminalSummary[]> {
+): Promise<TerminalSummary[] | null> {
   const result = await source.tmux([
     'list-windows',
     '-t',
@@ -315,7 +315,7 @@ export async function listTerminals(
   ])
   if (!result.ok) {
     onRead?.({ result, lines: 0, terminals: [] })
-    return []
+    return result.unanswered ? null : []
   }
   const lines = result.stdout.split('\n').filter((line) => line !== '')
   const terminals = lines.flatMap((line): TerminalSummary[] => {

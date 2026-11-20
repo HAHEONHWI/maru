@@ -3,7 +3,7 @@ import { execFile } from 'node:child_process'
 export type TmuxResult =
   | { readonly ok: true; readonly stdout: string }
   /** `error` is the exit code or spawn error and tmux's stderr, for the main log. */
-  | { readonly ok: false; readonly error?: string }
+  | { readonly ok: false; readonly error?: string; readonly unanswered?: true }
 
 /** Runs one tmux command. Arguments go to tmux as argv, never through a shell. */
 export type Tmux = (args: readonly string[]) => Promise<TmuxResult>
@@ -30,7 +30,11 @@ export function createTmux(env: NodeJS.ProcessEnv = process.env, timeoutMs = 500
           if (!error) return resolve({ ok: true, stdout })
           const code = (error as NodeJS.ErrnoException).code ?? 'failed'
           const detail = `${code} ${stderr.trim()}`.trim().slice(0, ERROR_MAX_CHARS)
-          resolve({ ok: false, error: detail })
+          resolve(
+            error.killed
+              ? { ok: false, error: detail, unanswered: true }
+              : { ok: false, error: detail },
+          )
         },
       )
     })
