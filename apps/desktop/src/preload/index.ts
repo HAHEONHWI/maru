@@ -23,13 +23,7 @@ import {
   type ClientPrefsSnapshot,
 } from '../shared/client-prefs'
 import { WINDOW_MATERIAL_CHANNEL } from '../shared/window-material'
-import {
-  CONNECTION_CHANNELS,
-  MARU_SERVER_CHANNELS,
-  type ConnectionApi,
-  type ConnectionView,
-  type MaruServerView,
-} from '../shared/connection'
+import { MARU_SERVER_CHANNELS, type ConnectionApi, type MaruServerView } from '../shared/connection'
 import {
   LOCAL_FILE_CHANNELS,
   type LocalFileOpenResult,
@@ -182,18 +176,6 @@ const assistant: AssistantApi = {
 }
 
 const connection: ConnectionApi = {
-  get: () => ipcRenderer.invoke(CONNECTION_CHANNELS.get),
-  save: (draft) => ipcRenderer.invoke(CONNECTION_CHANNELS.save, draft),
-  test: (draft) => ipcRenderer.invoke(CONNECTION_CHANNELS.test, draft),
-  copyDiagnostics: () => ipcRenderer.invoke(CONNECTION_CHANNELS.copyDiagnostics),
-  openLogs: () => ipcRenderer.invoke(CONNECTION_CHANNELS.openLogs),
-  onChange: (listener) => {
-    const forward = (_event: IpcRendererEvent, view: ConnectionView) => listener(view)
-    ipcRenderer.on(CONNECTION_CHANNELS.changed, forward)
-    return () => {
-      ipcRenderer.removeListener(CONNECTION_CHANNELS.changed, forward)
-    }
-  },
   maruServer: {
     get: () => ipcRenderer.invoke(MARU_SERVER_CHANNELS.get),
     pair: (input) => ipcRenderer.invoke(MARU_SERVER_CHANNELS.pair, input),

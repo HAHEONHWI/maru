@@ -173,6 +173,16 @@ export const STATES = [
     scenario: "server",
     enter: ["routine-dialog", "once"],
   },
+  {
+    id: "settings-connection-paired",
+    scenario: "server",
+    enter: ["settings", "Connection"],
+  },
+  {
+    id: "settings-connection-refused",
+    scenario: "refused",
+    enter: ["settings", "Connection"],
+  },
   { id: "settings-connectors", scenario: "server", enter: ["connectors", "list"] },
   {
     id: "connectors-details",
@@ -230,6 +240,7 @@ const SCENARIOS = {
   long: { messages: 300 },
   group: { messages: 0, query: { fakeGroup: "1" } },
   server: { messages: 0, query: { fakeServer: "1" } },
+  refused: { messages: 0, query: { fakeConnection: "refused" } },
 };
 
 /** @param {string[]} argv */
