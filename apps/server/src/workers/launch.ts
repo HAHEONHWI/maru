@@ -1,6 +1,6 @@
 import { posix } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
-import type { Params, Worker } from "@chaeyn/maru-protocol";
+import type { Device, Params, Worker } from "@chaeyn/maru-protocol";
 import {
   STOP_GRACE_MS,
   isWindowAlive,
@@ -18,9 +18,12 @@ import {
 import type { LoopHost } from "../loop/engine.js";
 import type { Caller } from "../protocol/dispatch.js";
 import { MethodError } from "../protocol/errors.js";
-import { readPrimary } from "../devices/devices.js";
+import { readBot } from "../bots/bots.js";
+import { listDevices, readDevice, readFreeMemory } from "../devices/devices.js";
+import { listPins } from "../devices/pins.js";
 import { openSource, requireRunnable } from "../runs/runs.js";
 import { readSettings } from "../settings/settings.js";
+import { placeWorker, type PlaceDevice, type PlaceInput } from "./place.js";
 import { nextWorkerStatus, type RunFact } from "./status.js";
 import { followWorkerTranscript, forgetTranscript, type TranscriptRun } from "./transcript.js";
 import {
@@ -67,6 +70,7 @@ export interface WorkerHost extends LoopHost {
 export interface WorkerPlace {
   readonly device: string;
   readonly folder: string;
+  readonly reason?: string;
 }
 
 export interface RunProbe {
@@ -104,13 +108,28 @@ export function runEngineOf(engine: string | null): LaunchEngine {
 export async function startWorkerNow(host: WorkerHost, caller: Caller, params: Params<"worker.start">): Promise<Worker> {
   const launching = launchesOnStart(params);
   const fresh = readWorker(host.db, params.id) === null;
+  if (launching && fresh && params.device !== undefined && readDevice(host.db, params.device) === null) {
+    throw new MethodError("not_found", `no device ${params.device}`);
+  }
   const worker = startWorker(host, caller, params);
   if (!launching || !fresh) return worker;
-  try {
-    return await launchWorker(host, worker.id, {
-      device: readSettings(host.db).device ?? primaryDevice(host),
-      folder: params.folder ?? readSettings(host.db).folder ?? HOME_FOLDER,
+  const settings = readSettings(host.db);
+  const folder = params.folder ?? settings.folder ?? HOME_FOLDER;
+  const placement = placeWorker(placeInputOf(host.db, worker.bot, folder, params.device ?? null, settings.device));
+  if (!placement.placed) {
+    const waiting = settleWorker(host, worker.id, {
+      status: "needs-input",
+      progress: placement.reason.slice(0, PROGRESS_MAX),
+      placement: placement.reason.slice(0, PROGRESS_MAX),
+      folder,
+      capabilities: [],
+      ...(placement.device === null ? {} : { device: placement.device }),
     });
+    host.hub.flush();
+    return waiting;
+  }
+  try {
+    return await launchWorker(host, worker.id, { device: placement.device, folder, reason: placement.reason });
   } catch (error) {
     const failed = settleWorker(host, worker.id, { status: "failed", progress: problemOf(error).slice(0, PROGRESS_MAX), capabilities: [] });
     host.hub.flush();
@@ -118,10 +137,42 @@ export async function startWorkerNow(host: WorkerHost, caller: Caller, params: P
   }
 }
 
-export function launchesOnStart(params: Pick<Params<"worker.start">, "kind" | "engine" | "status" | "folder" | "adapter">): boolean {
-  const asked = params.folder !== undefined;
+export function placeInputOf(
+  db: DatabaseSync,
+  botId: string,
+  folder: string,
+  jobDevice: string | null,
+  defaultDevice: string | null,
+): PlaceInput {
+  const pins = listPins(db);
+  const freeMemory = readFreeMemory(db);
+  return {
+    devices: listDevices(db).map((device) => placeDeviceOf(device, freeMemory.get(device.id) ?? null)),
+    folder,
+    jobDevice,
+    workspacePins: pins.filter((pin) => pin.scope === "workspace").map((pin) => ({ folder: pin.target, device: pin.device })),
+    botPin: pins.find((pin) => pin.scope === "bot" && pin.target === botId)?.device ?? null,
+    botChoice: readBot(db, botId)?.device ?? null,
+    defaultDevice,
+  };
+}
+
+function placeDeviceOf(device: Device, freeMemory: number | null): PlaceDevice {
+  return { id: device.id, primary: device.kind === "primary", problem: problemWith(device), freeMemory };
+}
+
+function problemWith(device: Device): string | null {
+  if (device.revoked) return `the device ${device.name} is revoked`;
+  if (device.kind !== "primary" && device.kind !== "ssh") return `the device ${device.name} cannot run Workers`;
+  return null;
+}
+
+export function launchesOnStart(
+  params: Pick<Params<"worker.start">, "kind" | "engine" | "status" | "folder" | "device" | "adapter">,
+): boolean {
+  const asked = params.folder !== undefined || params.device !== undefined;
   if (!LAUNCH_KINDS.has(params.kind) || params.status !== undefined || params.adapter !== undefined) {
-    if (asked) throw new MethodError("invalid_params", "only a terminal or local-agent worker with no status and no adapter takes a folder");
+    if (asked) throw new MethodError("invalid_params", "only a terminal or local-agent worker with no status and no adapter takes a folder or a device");
     return false;
   }
   if (asked) runEngineOf(params.engine ?? null);
@@ -144,6 +195,7 @@ export async function launchWorker(host: WorkerHost, id: string, place: WorkerPl
     device: device.id,
     folder: place.folder,
     stopRequested: false,
+    ...(place.reason === undefined ? {} : { placement: place.reason }),
     ...(outcome.ok
       ? { status: "running", progress: null, tmux: `${opened.place.session}:${outcome.id}`, capabilities: LIVE_CAPABILITIES }
       : { status: "failed", progress: outcome.reason.slice(0, PROGRESS_MAX), tmux: null, capabilities: ENDED_CAPABILITIES }),
@@ -286,12 +338,6 @@ exit 0
 function exitCodeOf(raw: string): number {
   const code = Number(raw.trim());
   return Number.isInteger(code) ? code : 1;
-}
-
-function primaryDevice(host: WorkerHost): string {
-  const primary = readPrimary(host.db);
-  if (primary === null) throw new MethodError("unavailable", "this server has no primary device");
-  return primary;
 }
 
 function placeOf(worker: Worker): WorkerPlace | null {

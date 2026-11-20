@@ -18,6 +18,8 @@ import type { GroupMemberName } from '../../shared/groupRouting'
 import { useResolvedAppearance } from './agentAppearance'
 import { AgentAvatar } from './Avatar'
 import { BriefingCard } from './BriefingCard'
+import { ConnectCard } from './ConnectCard'
+import { DraftCard } from './DraftCard'
 import { useAssistantSelector, useNow } from './context'
 import type { BriefingFeedItem } from './briefingFeed'
 import { Icon } from './icons'
@@ -256,6 +258,10 @@ const Item = memo(function Item({
       return <RunErrorRow failure={item.failure} retry={item.retry} />
     case 'briefing-card':
       return <BriefingCard run={item.run} />
+    case 'connect-card':
+      return <ConnectCard message={item.message} card={item.card} />
+    case 'draft-card':
+      return <DraftCard message={item.message} card={item.card} />
   }
 })
 

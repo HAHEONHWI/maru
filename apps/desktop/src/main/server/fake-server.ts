@@ -22,6 +22,7 @@ import {
   PROTOCOL_VERSION,
   type Account,
   type Approval,
+  type DraftPreview,
   type Attachment,
   type Bot,
   type BotAppearance,
@@ -199,6 +200,8 @@ type Live = { socket: WebSocket; device: string; sent: number[] }
 type Pending = { socket: WebSocket; nonce: string }
 
 type StepStatus = Extract<Message, { kind: 'step' }>['status']
+
+type ConnectRow = Extract<Message, { kind: 'connect' }>
 
 type NewRow = Message extends infer M
   ? M extends Message
@@ -564,6 +567,33 @@ export class FakeMaruServer {
       state: 'pending',
       decidedBy: null,
       decidedAt: null,
+    }
+    this.#approvals.set(approval.id, approval)
+    this.#store({ event: 'approval', seq: 0, data: approval })
+    return approval
+  }
+
+  requestDraft(input: {
+    id: string
+    bot: string
+    summary: string
+    preview: DraftPreview
+    conversation?: string
+    expiresAt?: string
+  }): Approval {
+    const approval: Approval = {
+      kind: 'draft',
+      id: input.id,
+      bot: input.bot,
+      conversation: input.conversation ?? `${input.bot}-main`,
+      tool: 'connector_call',
+      summary: input.summary,
+      detail: '',
+      expiresAt: input.expiresAt ?? new Date(Date.now() + 10 * 60_000).toISOString(),
+      state: 'pending',
+      decidedBy: null,
+      decidedAt: null,
+      preview: input.preview,
     }
     this.#approvals.set(approval.id, approval)
     this.#store({ event: 'approval', seq: 0, data: approval })
@@ -994,6 +1024,41 @@ export class FakeMaruServer {
     }
   }
 
+  connectCard(
+    conversation: string,
+    card: Pick<ConnectRow, 'plugin' | 'connector' | 'label' | 'reason' | 'text'> & {
+      id?: string
+      turn?: string | null
+    },
+  ): Message {
+    return this.addRow({
+      kind: 'connect',
+      id: card.id ?? `connect-${randomUUID()}`,
+      conversation,
+      turn: card.turn ?? null,
+      text: card.text,
+      plugin: card.plugin,
+      connector: card.connector,
+      label: card.label,
+      reason: card.reason,
+      state: card.reason === 'permission' ? 'needs_permission' : 'needs_auth',
+    })
+  }
+
+  #resolveConnectCards(added: Connection): void {
+    const plugin = this.#connectors.get(added.connector)?.plugin ?? null
+    for (const rows of this.#messages.values()) {
+      for (const row of rows) {
+        if (row.kind !== 'connect' || row.state === 'connected') continue
+        if (row.label !== null && row.label !== added.label) continue
+        const same =
+          row.connector === added.connector ||
+          (row.connector === null && row.plugin !== null && row.plugin === plugin)
+        if (same) this.updateRow(row.id, { text: 'Connected', state: 'connected' })
+      }
+    }
+  }
+
   setCatalog(entries: readonly FakeCatalogEntry[]): void {
     this.#catalog.clear()
     for (const entry of entries) this.#catalog.set(entry.plugin.id, entry)
@@ -1097,7 +1162,9 @@ export class FakeMaruServer {
               toolsFetchedAt: this.#at(),
             }
           : { ...base, state: owner.auth === 'none' ? 'loading' : 'needs_auth' }
-        return ok(this.setConnection(connection))
+        const added = this.setConnection(connection)
+        this.#resolveConnectCards(added)
+        return ok(added)
       }
       case 'connection.update': {
         const params = request.params
@@ -1743,6 +1810,9 @@ export class FakeMaruServer {
         if (!current) return fail('not_found', `no approval ${id}`)
         if (current.state !== 'pending')
           return fail('conflict', 'that approval was already answered')
+        const draftDecision = decision === 'send' || decision === 'discard'
+        if (draftDecision !== (current.kind === 'draft'))
+          return fail('invalid_params', `${decision} does not answer a ${current.kind} approval`)
         const allowed = decision === 'allow-once' || decision === 'send'
         const decided = this.decideApproval(id, allowed ? 'allowed' : 'denied', 'device')
         this.#approvalKeys.set(key, decided)

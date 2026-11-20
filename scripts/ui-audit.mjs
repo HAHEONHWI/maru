@@ -193,6 +193,42 @@ export const STATES = [
     reveal: ".connectors-settings > section:last-of-type",
   },
   { id: "connectors-remove", scenario: "server", enter: ["connectors", "remove"] },
+  {
+    id: "connect-card-install",
+    scenario: "server",
+    enter: ["connect-card", "list"],
+    reveal: ".connect-card[data-reason='install']",
+  },
+  {
+    id: "connect-card-signin",
+    scenario: "server",
+    enter: ["connect-card", "list"],
+    reveal: ".connect-card[data-reason='sign-in']",
+  },
+  {
+    id: "connect-card-permission",
+    scenario: "server",
+    enter: ["connect-card", "list"],
+    reveal: ".connect-card[data-reason='permission']",
+  },
+  {
+    id: "connect-card-connected",
+    scenario: "server",
+    enter: ["connect-card", "list"],
+    reveal: ".connect-card[data-state='connected']",
+  },
+  {
+    id: "connect-card-key",
+    scenario: "server",
+    enter: ["connect-card", "key"],
+    reveal: ".connect-card:has(.connect-card-form)",
+  },
+  ...["mapped", "table", "sent", "discarded", "expired"].map((name) => ({
+    id: `draft-card-${name}`,
+    scenario: "server",
+    enter: ["draft-card"],
+    reveal: `.draft-card[data-message-id='draft:fake-draft-${name}']`,
+  })),
 ];
 
 const SCENARIOS = {
@@ -757,6 +793,59 @@ export async function enterState(action, arg, mac) {
         "routine card steps",
       );
     }
+    return true;
+  }
+  if (action === "connect-card") {
+    const bot = await wait(
+      () =>
+        [...document.querySelectorAll(".sidebar button")].find((button) =>
+          (button.getAttribute("aria-label") || "").startsWith("Operations"),
+        ),
+      "Operations server bot",
+    );
+    bot.click();
+    await wait(
+      () => document.querySelectorAll(".thread-scroll .connect-card").length === 5,
+      "five connect cards",
+    );
+    if (document.querySelector(".assistant[data-rail='open']")) {
+      document.querySelector(".titlebar button[aria-label='Hide activity']").click();
+      await wait(
+        () => document.querySelector(".assistant[data-rail='closed']"),
+        "activity rail hidden",
+      );
+    }
+    if (arg === "key") {
+      const card = document.querySelector(
+        ".connect-card[aria-label='Sign in to Design (studio)']",
+      );
+      card.querySelector("button[data-variant='primary']").click();
+      await wait(() => card.querySelector(".connect-card-form input[type='password']"), "key form");
+    }
+    if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+    return true;
+  }
+  if (action === "draft-card") {
+    const bot = await wait(
+      () =>
+        [...document.querySelectorAll(".sidebar button")].find((button) =>
+          (button.getAttribute("aria-label") || "").startsWith("Operations"),
+        ),
+      "Operations server bot",
+    );
+    bot.click();
+    await wait(
+      () => document.querySelectorAll(".thread-scroll .draft-card").length === 5,
+      "five draft cards",
+    );
+    if (document.querySelector(".assistant[data-rail='open']")) {
+      document.querySelector(".titlebar button[aria-label='Hide activity']").click();
+      await wait(
+        () => document.querySelector(".assistant[data-rail='closed']"),
+        "activity rail hidden",
+      );
+    }
+    if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
     return true;
   }
   if (action === "connectors") {

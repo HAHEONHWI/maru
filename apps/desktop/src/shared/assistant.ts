@@ -157,6 +157,38 @@ export type RoutineCard = {
   steps: RunStep[]
 }
 
+export type ConnectReason = 'install' | 'sign-in' | 'permission'
+
+export type ConnectCard = {
+  plugin: string | null
+  connector: string | null
+  label: string | null
+  reason: ConnectReason
+  connected: boolean
+}
+
+export type DraftState = 'pending' | 'allowed' | 'denied' | 'expired'
+
+export type DraftPreview =
+  | {
+      form: 'mapped'
+      to: string | null
+      subject: string | null
+      body: string | null
+      attachments: string[]
+    }
+  | { form: 'table'; rows: { name: string; value: string }[] }
+
+export type DraftCard = {
+  approval: string
+  state: DraftState
+  address: string
+  tool: string | null
+  review: string | null
+  expiresAt: number
+  preview: DraftPreview
+}
+
 export type OpenRoutineResult = { ok: true; sessionKey: string } | { ok: false; error: string }
 
 export type AssistantIndex = {
@@ -303,6 +335,8 @@ export type Message = {
   groupName?: string
   seq?: number
   card?: RoutineCard
+  connect?: ConnectCard
+  draft?: DraftCard
 }
 
 export function firstUnreadAfterSeq(messages: readonly Message[], readSeq: number): string | null {

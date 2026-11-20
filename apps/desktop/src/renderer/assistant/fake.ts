@@ -3,6 +3,8 @@ import type {
   AssistantApi,
   AssistantIndex,
   AssistantPush,
+  ConnectCard,
+  DraftCard,
   Message,
   Routine,
   Run,
@@ -973,10 +975,53 @@ function serverRoutines(): Routine[] {
   ]
 }
 
+function connectCard(
+  text: string,
+  timestamp: number,
+  connect: Partial<ConnectCard> & Pick<ConnectCard, 'reason'>,
+): Message {
+  return msg('system', text, timestamp, {
+    connect: { plugin: null, connector: null, label: null, connected: false, ...connect },
+  })
+}
+
+function seedConnectCards(): Message[] {
+  return [
+    msg('user', 'Find the release checklist and mail it to the school list.', at(2, 9, 10)),
+    connectCard('Connect Code hosting', at(2, 9, 11), { reason: 'install', plugin: 'code' }),
+    connectCard('Sign in to Notes (personal)', at(2, 9, 12), {
+      reason: 'sign-in',
+      plugin: 'notes',
+      connector: 'notes',
+      label: 'personal',
+    }),
+    connectCard('Allow Mail (school)', at(2, 9, 13), {
+      reason: 'permission',
+      plugin: 'workspace',
+      connector: 'mail',
+      label: 'school',
+    }),
+    connectCard('Sign in to Design (studio)', at(2, 9, 14), {
+      reason: 'sign-in',
+      plugin: 'design',
+      connector: 'design',
+      label: 'studio',
+    }),
+    connectCard('Connected', at(2, 9, 15), {
+      reason: 'sign-in',
+      plugin: 'notes',
+      connector: 'notes',
+      label: 'work',
+      connected: true,
+    }),
+  ]
+}
+
 function seedServerThread(): Message[] {
   const digestAt = at(0, 8, 0)
   const deploysAt = at(0, 11, 0)
   return [
+    ...seedConnectCards(),
     msg(
       'user',
       'Check the deploy queue every three hours and tell me what is stuck.',
@@ -1033,6 +1078,88 @@ function seedServerThread(): Message[] {
         },
       },
     ),
+    ...seedDraftCards(deploysAt + 60 * SECOND),
+  ]
+}
+
+function draftCard(
+  approval: string,
+  timestamp: number,
+  draft: Omit<DraftCard, 'approval'>,
+): Message {
+  return msg('system', '', timestamp, { id: `draft:${approval}`, draft: { approval, ...draft } })
+}
+
+function seedDraftCards(start: number): Message[] {
+  const later = Date.now() + 8 * 60_000
+  const earlier = start - 60_000
+  return [
+    msg('user', 'Mail the release checklist to the school list.', start),
+    draftCard('fake-draft-mapped', start + SECOND, {
+      state: 'pending',
+      address: 'mail/school',
+      tool: 'send_message',
+      review: 'Matches your request to mail the checklist.',
+      expiresAt: later,
+      preview: {
+        form: 'mapped',
+        to: 'staff@example.com',
+        subject: 'Release checklist for Friday',
+        body: 'Hi all,\n\nThe release checklist for Friday is attached. Please tick your items by Thursday noon.\n\nThanks',
+        attachments: ['release-checklist.pdf', 'rollback-plan.md'],
+      },
+    }),
+    draftCard('fake-draft-table', start + 2 * SECOND, {
+      state: 'pending',
+      address: 'chat/work',
+      tool: 'post_reply',
+      review: null,
+      expiresAt: later,
+      preview: {
+        form: 'table',
+        rows: [
+          { name: 'channel', value: 'release' },
+          { name: 'text', value: 'The checklist went out to the school list.' },
+          { name: 'thread', value: '1712.0042' },
+        ],
+      },
+    }),
+    draftCard('fake-draft-sent', start + 3 * SECOND, {
+      state: 'allowed',
+      address: 'mail/default',
+      tool: 'send_message',
+      review: null,
+      expiresAt: later,
+      preview: {
+        form: 'mapped',
+        to: 'team@example.com',
+        subject: 'Standup notes',
+        body: 'Notes from today are in the shared folder.',
+        attachments: [],
+      },
+    }),
+    draftCard('fake-draft-discarded', start + 4 * SECOND, {
+      state: 'denied',
+      address: 'chat/work',
+      tool: 'post_message',
+      review: null,
+      expiresAt: later,
+      preview: { form: 'table', rows: [{ name: 'text', value: 'Deploy is stuck again.' }] },
+    }),
+    draftCard('fake-draft-expired', start + 5 * SECOND, {
+      state: 'pending',
+      address: 'mail/school',
+      tool: 'send_message',
+      review: null,
+      expiresAt: earlier,
+      preview: {
+        form: 'mapped',
+        to: 'parents@example.com',
+        subject: null,
+        body: 'The trip is moved to next week.',
+        attachments: [],
+      },
+    }),
   ]
 }
 

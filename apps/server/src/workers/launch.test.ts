@@ -229,6 +229,59 @@ describe("worker.start", () => {
 });
 
 describe("controls and the watcher", () => {
+  it("places a start by its pins and never moves a pin that cannot run the job", async () => {
+    const world = await bootTmuxWorld();
+    const socket = world.daemon.socketPath;
+    const db = world.services.db;
+    const at = "2026-01-02T03:04:05.000Z";
+    db.prepare("INSERT INTO devices (id, name, kind, paired_at) VALUES ('dev-laptop', 'Laptop', 'client', ?)").run(at);
+    db.prepare(
+      "INSERT INTO devices (id, name, kind, ssh_alias, paired_at, revoked_at) VALUES ('dev-old', 'Old', 'ssh', 'old-host', ?, ?)",
+    ).run(at, at);
+    const bare = { title: "Hello", kind: "local-agent", prompt: "Say hello", bot: "bot-1", engine: "claude" } as const;
+
+    const free = await callMethod(socket, "worker.start", { ...bare, id: "wrk-free", folder: world.work });
+    expect(free).toMatchObject({ status: "running", device: world.primary, placement: "the primary device" });
+
+    const job = await callMethod(socket, "worker.start", { ...bare, id: "wrk-job", folder: world.work, device: world.primary });
+    expect(job).toMatchObject({ status: "running", device: world.primary, placement: "pinned for this job" });
+
+    const revoked = await callMethod(socket, "worker.start", { ...bare, id: "wrk-revoked", folder: world.work, device: "dev-old" });
+    expect(revoked).toMatchObject({
+      status: "needs-input",
+      device: "dev-old",
+      folder: world.work,
+      tmux: null,
+      capabilities: [],
+      placement: "pinned for this job, but the device Old is revoked",
+      progress: "pinned for this job, but the device Old is revoked",
+    });
+
+    await callMethod(socket, "pin.set", { scope: "bot", target: "bot-1", device: world.primary, key: "k-pin-bot" });
+    await callMethod(socket, "pin.set", { scope: "workspace", target: world.work, device: "dev-laptop", key: "k-pin-work" });
+    const before = tmuxWindows(world.runEnv);
+    const pinned = await callMethod(socket, "worker.start", { ...bare, id: "wrk-pinned", folder: join(world.work, "inner") });
+    expect(pinned).toMatchObject({
+      status: "needs-input",
+      device: "dev-laptop",
+      tmux: null,
+      placement: "pinned to the workspace, but the device Laptop cannot run Workers",
+    });
+    expect(tmuxWindows(world.runEnv)).toEqual(before);
+    expect(await read(world, "wrk-pinned")).toMatchObject({ status: "needs-input", device: "dev-laptop" });
+
+    await callMethod(socket, "pin.clear", { scope: "workspace", target: world.work, key: "k-pin-clear" });
+    const bot = await callMethod(socket, "worker.start", { ...bare, id: "wrk-bot", folder: world.work });
+    expect(bot).toMatchObject({ status: "running", device: world.primary, placement: "pinned to the bot" });
+
+    const unknown = await refusal(() => callMethod(socket, "worker.start", { ...bare, id: "wrk-unknown", device: "dev-none" }));
+    expect(unknown).toEqual({ code: "not_found", message: "no device dev-none" });
+    const tracked = await refusal(() =>
+      callMethod(socket, "worker.start", { ...bare, id: "wrk-tracked", engine: "codex", status: "running", device: world.primary }),
+    );
+    expect(tracked.code).toBe("invalid_params");
+  });
+
   it("steers at once, reopens on a follow-up, stops, and reruns under the same owner", async () => {
     const world = await bootTmuxWorld();
     const socket = world.daemon.socketPath;

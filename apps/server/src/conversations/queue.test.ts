@@ -344,6 +344,137 @@ describe("conversation queue", () => {
     expect(stateOf(world.db, second.turn)).toBe("stopped");
   });
 
+  it("refuses an edit or a remove once the running turn has read the message", async () => {
+    const world = await boot();
+    world.model.callTool(0);
+    const holdFirst = world.model.hold(0);
+    const holdSecond = world.model.hold(1);
+    const first = await send(world.a, world.conversation, "msg-1", "alpha");
+    await world.model.called(1);
+    const second = await send(world.a, world.conversation, "msg-2", "bravo");
+    const third = await send(world.a, world.conversation, "msg-3", "charlie");
+
+    const early = ok<"conversation.queue.edit">(
+      await world.a.call("conversation.queue.edit", {
+        conversation: world.conversation,
+        turn: second.turn,
+        text: "delta",
+        key: "edit-early",
+      }),
+    );
+    expect(early).toMatchObject({ turn: second.turn, text: "delta" });
+
+    holdFirst.release();
+    await world.model.called(2);
+    expect(stateOf(world.db, first.turn)).toBe("running");
+    expect(JSON.stringify(world.model.requests[1]?.messages)).toContain("delta");
+    expect(JSON.stringify(world.model.requests[1]?.messages)).toContain("charlie");
+    const before = queueEvents(world.db);
+
+    const conflict = {
+      code: "conflict",
+      message: `turn ${second.turn} is queued, but the running turn has already read this message`,
+    };
+    const edit = await world.a.call("conversation.queue.edit", {
+      conversation: world.conversation,
+      turn: second.turn,
+      text: "echo",
+      key: "edit-late",
+    });
+    expect(errorOf(edit)).toEqual(conflict);
+    const remove = await world.b.call("conversation.queue.remove", {
+      conversation: world.conversation,
+      turn: second.turn,
+      key: "rm-late",
+    });
+    expect(errorOf(remove)).toEqual(conflict);
+    expect((await list(world.a, world.conversation)).map((item) => [item.turn, item.text])).toEqual([
+      [second.turn, "delta"],
+      [third.turn, "charlie"],
+    ]);
+    expect(queueEvents(world.db)).toBe(before);
+    expect(stateOf(world.db, second.turn)).toBe("running");
+    expect(queuedFlag(world.db, second.turn)).toBe(1);
+
+    const fourth = await send(world.a, world.conversation, "msg-4", "foxtrot");
+    const unread = ok<"conversation.queue.edit">(
+      await world.a.call("conversation.queue.edit", {
+        conversation: world.conversation,
+        turn: fourth.turn,
+        text: "golf",
+        key: "edit-unread",
+      }),
+    );
+    expect(unread).toMatchObject({ turn: fourth.turn, text: "golf" });
+    expect((await move(world.a, world.conversation, third.turn, 0, "move-read")).map((item) => item.turn)).toEqual([
+      third.turn,
+      second.turn,
+      fourth.turn,
+    ]);
+
+    holdSecond.release();
+    await untilState(world.db, fourth.turn, "done");
+    expect(stateOf(world.db, second.turn)).toBe("done");
+    expect(world.model.requests.some((request) => JSON.stringify(request.messages).includes("echo"))).toBe(false);
+  });
+
+  it("sends the queue event when conversation.edit replaces waiting messages", async () => {
+    const world = await boot();
+    world.model.hold(0);
+    const first = await send(world.a, world.conversation, "msg-1", "alpha");
+    await world.model.called(1);
+    const second = await send(world.a, world.conversation, "msg-2", "bravo");
+    expect((await lastQueue(world.b, world.conversation, 1)).map((item) => item.message)).toEqual(["msg-2"]);
+
+    const edited = ok<"conversation.edit">(
+      await world.a.call("conversation.edit", {
+        conversation: world.conversation,
+        message: "msg-1",
+        text: "delta",
+        key: "edit-first",
+      }),
+    );
+    const frames = await queueFrames(world.b, world.conversation, 2);
+    expect(frames).toHaveLength(2);
+    expect(frames[1]?.items.some((item) => item.message === "msg-2" || item.turn === second.turn)).toBe(false);
+    expect((await list(world.a, world.conversation)).some((item) => item.message === "msg-2")).toBe(false);
+    expect(edited.turn).not.toBe(first.turn);
+  });
+
+  it("sends the queue event when a restart ends waiting turns", async () => {
+    const world = await boot();
+    world.model.hold(0);
+    const first = await send(world.a, world.conversation, "msg-1", "alpha");
+    await world.model.called(1);
+    const second = await send(world.a, world.conversation, "msg-2", "bravo");
+    expect((await lastQueue(world.b, world.conversation, 1)).map((item) => item.turn)).toEqual([second.turn]);
+    const lastSeq = world.b.lastSeq();
+    world.b.cut();
+
+    await world.daemon.close();
+    const restarted = await startDaemon({
+      dataDir: world.dataDir,
+      home: world.home,
+      port: 0,
+      platform: "linux",
+      stderr: () => undefined,
+      loadProvider: () => Promise.resolve({ provider: world.model.provider(), account: account() }),
+    });
+    running.push(restarted);
+    expect(stateOf(world.db, first.turn)).toBe("interrupted");
+    expect(stateOf(world.db, second.turn)).toBe("interrupted");
+
+    const resumed = await connect(restarted.port);
+    expect((await resumed.hello(world.second.id, world.second.key, lastSeq)).ok).toBe(true);
+    const replayed = await queueFrames(resumed, world.conversation, 1);
+    expect(replayed).toEqual([{ seq: expect.any(Number) as number, items: [] }]);
+    expect(queueFramesOf(resumed.events, world.other)).toEqual([]);
+    const seqs = resumed.events.filter((event) => event.event !== "challenge").map((event) => event.seq);
+    expect(seqs.every((seq) => seq > lastSeq)).toBe(true);
+    expect(seqs).toEqual([...seqs].sort((left, right) => left - right));
+    expect(await list(resumed, world.conversation)).toEqual([]);
+  });
+
   it("runs the queue commands", async () => {
     const world = await boot();
     const hold = world.model.hold(0);
@@ -407,10 +538,15 @@ interface Gate {
   release(): void;
 }
 
-/** A model whose numbered calls can be held open. Every call answers with one line. */
+/** A model whose numbered calls can be held open. A call answers with one line, or with a tool call when asked. */
 class FakeModel {
   readonly requests: ModelRequest[] = [];
   readonly #gates = new Map<number, Gate>();
+  readonly #toolCalls = new Set<number>();
+
+  callTool(index: number): void {
+    this.#toolCalls.add(index);
+  }
 
   hold(index: number): Gate {
     let open = (): void => undefined;
@@ -443,6 +579,11 @@ class FakeModel {
     const index = this.requests.length;
     this.requests.push(request);
     await this.#gates.get(index)?.opened;
+    if (this.#toolCalls.has(index)) {
+      yield { type: "tool_call", call: { id: `call-${String(index)}`, name: "search", arguments: "{}" } };
+      yield { type: "done", stop: "tool_use", rawStop: "tool_use", refusal: "", output: [], error: undefined };
+      return;
+    }
     yield { type: "text", text: `reply-${String(index)}` };
     yield { type: "done", stop: "end", rawStop: "end", refusal: "", output: [], error: undefined };
   }
