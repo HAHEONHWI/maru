@@ -3410,6 +3410,132 @@ html:lang(ko) .composer-input {
   white-space: pre-wrap;
 }
 
+/* Connect cards in a Maru Server conversation */
+
+.connect-card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  box-sizing: border-box;
+  width: 100%;
+  margin-block: var(--space-2);
+  padding: var(--space-4) var(--space-5);
+  border-radius: var(--radius-card);
+  background: var(--surface);
+  box-shadow:
+    inset 0 0 0 var(--hairline) var(--border),
+    var(--shadow-card);
+}
+
+.connect-card[data-state='connected'] {
+  padding-block: var(--space-3);
+  background: transparent;
+  box-shadow: inset 0 0 0 var(--hairline) var(--border);
+}
+
+.connect-card-head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.connect-card-icon {
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  width: var(--space-5);
+  height: var(--space-5);
+  border-radius: var(--radius-sm);
+  background: var(--hover);
+  color: var(--text-muted);
+}
+
+.connect-card-icon[data-tone='ok'] {
+  background: transparent;
+  color: var(--success);
+}
+
+.connect-card-title {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text);
+  font-size: var(--text-sm);
+  font-weight: var(--weight-medium);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.connect-card-reason {
+  flex-shrink: 0;
+  margin-left: auto;
+  color: var(--text-weak);
+  font-size: var(--text-xs);
+}
+
+.connect-card-lede {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+  line-height: var(--leading-normal);
+}
+
+.connect-card-address {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text-weak);
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.connect-card[data-state='connected'] .connect-card-address {
+  margin-left: auto;
+}
+
+.connect-card-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: var(--space-2);
+}
+
+.connect-card > .status-line {
+  margin: 0;
+}
+
+.connect-card-form .connector-signin {
+  border-top: var(--hairline) solid var(--border);
+}
+
+.connect-card-form .settings-row {
+  flex-direction: column;
+  align-items: stretch;
+  gap: var(--space-2);
+  padding: var(--space-3) 0;
+}
+
+.connect-card-form .settings-row-control {
+  flex: none;
+  width: 100%;
+  margin-left: 0;
+}
+
+.connect-card-form .text-input {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+}
+
+.connect-card-form .connector-form-actions {
+  padding: var(--space-3) 0 0;
+}
+
+.connect-card-form .status-line {
+  margin: var(--space-3) 0 0;
+}
+
 /* Right rail */
 
 .right-rail {

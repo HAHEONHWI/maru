@@ -361,9 +361,13 @@ function ConnectionRow({
   )
 }
 
-type SignInTarget = { connection: ServerConnection | null }
+export type SignInTarget = {
+  connection: ServerConnection | null
+  label?: string
+  ownApp?: boolean
+}
 
-function SignInForm({
+export function SignInForm({
   api,
   connector,
   target,
@@ -378,10 +382,10 @@ function SignInForm({
 }) {
   const existing = target.connection
   const [label, setLabel] = useState(
-    existing?.label ?? (connector.connections.length === 0 ? 'default' : ''),
+    existing?.label ?? target.label ?? (connector.connections.length === 0 ? 'default' : ''),
   )
   const [fields, setFields] = useState<Record<string, string>>({})
-  const [ownApp, setOwnApp] = useState(false)
+  const [ownApp, setOwnApp] = useState(target.ownApp ?? false)
   const [clientId, setClientId] = useState('')
   const [clientSecret, setClientSecret] = useState('')
   const [busy, setBusy] = useState(false)
@@ -454,7 +458,7 @@ function SignInForm({
             maxLength={32}
             placeholder="work"
             value={label}
-            disabled={existing !== null}
+            disabled={existing !== null || target.label !== undefined}
             aria-invalid={label !== '' && !labelOk}
             onChange={(event) => setLabel(event.target.value.toLowerCase())}
           />

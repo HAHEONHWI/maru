@@ -149,7 +149,19 @@ export function toMessage(
     case 'card':
       return { ...base, role: 'assistant', text: row.text, attachments: [] }
     case 'connect':
-      return null
+      return {
+        ...base,
+        role: 'system',
+        text: row.text,
+        attachments: [],
+        connect: {
+          plugin: row.plugin,
+          connector: row.connector,
+          label: row.label,
+          reason: row.reason,
+          connected: row.state === 'connected',
+        },
+      }
   }
 }
 
