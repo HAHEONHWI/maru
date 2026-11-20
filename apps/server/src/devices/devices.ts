@@ -28,6 +28,17 @@ export function listDevices(db: DatabaseSync): Device[] {
     .map((row) => toDevice(row));
 }
 
+export function readFreeMemory(db: DatabaseSync): Map<string, number> {
+  const rows = db
+    .prepare("SELECT id, json_extract(capacity, '$.freeMemory') AS free FROM devices WHERE capacity IS NOT NULL")
+    .all();
+  const known = new Map<string, number>();
+  for (const row of rows) {
+    if (typeof row.free === "number") known.set(text(row, "id"), row.free);
+  }
+  return known;
+}
+
 export function registerPrimary(db: DatabaseSync, now: string): void {
   if (readPrimary(db) !== null) return;
   const id = randomUUID();

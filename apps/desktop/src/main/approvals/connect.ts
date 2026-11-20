@@ -175,7 +175,10 @@ export function startApprovals(
       return { ok: false, reason: 'failed', message: 'Unknown sender.' }
     }
     if (server && typeof id === 'string' && server.has(id)) {
-      return decision === 'allow-once' || decision === 'deny'
+      return decision === 'allow-once' ||
+        decision === 'deny' ||
+        decision === 'send' ||
+        decision === 'discard'
         ? server.resolve(id, decision)
         : { ok: false, reason: 'failed', message: 'Unknown decision.' }
     }

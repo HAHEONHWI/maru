@@ -36,6 +36,7 @@ import {
   modelList,
   oauthCredential,
   permissionMode,
+  pin,
   routine,
   routineRun,
   schedule,
@@ -270,6 +271,7 @@ export const METHODS = {
         links: workerLinks,
         adapter: workerAdapter,
         folder: filePath,
+        device: id,
       },
     ),
     result: worker,
@@ -440,6 +442,23 @@ export const METHODS = {
   },
   "device.revoke": {
     params: object({ id, key }),
+    result: empty,
+  },
+  "pin.list": {
+    params: object({}),
+    result: object({ pins: array(pin) }),
+  },
+  "pin.set": {
+    params: object({
+      scope: oneOf(["workspace", "bot"]),
+      target: string({ min: 1, max: 4096 }),
+      device: id,
+      key,
+    }),
+    result: pin,
+  },
+  "pin.clear": {
+    params: object({ scope: oneOf(["workspace", "bot"]), target: string({ min: 1, max: 4096 }), key }),
     result: empty,
   },
   "run.list": {
