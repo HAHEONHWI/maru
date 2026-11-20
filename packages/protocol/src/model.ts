@@ -221,6 +221,17 @@ export const turn = object({
 });
 export type Turn = Infer<typeof turn>;
 
+export const queuedItem = object({
+  turn: id,
+  message: id,
+  text,
+  attachments: array(attachment, { max: 20 }),
+  createdAt: timestamp,
+  editedAt: nullable(timestamp),
+  position: count,
+});
+export type QueuedItem = Infer<typeof queuedItem>;
+
 const approvalFields = {
   id,
   bot: id,

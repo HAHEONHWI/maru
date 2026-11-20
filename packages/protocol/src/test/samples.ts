@@ -464,6 +464,64 @@ export const METHOD_SAMPLES: MethodSamples = {
     ],
     result: [{ turn: "turn-4" }],
   },
+  "conversation.queue.list": {
+    params: [{ conversation: "conv-main" }],
+    result: [
+      {
+        items: [
+          {
+            turn: "turn-2",
+            message: "msg-9",
+            text: "later",
+            attachments: [],
+            createdAt: at,
+            editedAt: null,
+            position: 0,
+          },
+        ],
+      },
+    ],
+  },
+  "conversation.queue.edit": {
+    params: [{ conversation: "conv-main", turn: "turn-2", text: "later", key: "k-q1" }],
+    result: [
+      {
+        turn: "turn-2",
+        message: "msg-9",
+        text: "later",
+        attachments: [],
+        createdAt: at,
+        editedAt: at,
+        position: 0,
+      },
+    ],
+  },
+  "conversation.queue.remove": {
+    params: [{ conversation: "conv-main", turn: "turn-2", key: "k-q2" }],
+    result: [{}],
+  },
+  "conversation.queue.move": {
+    params: [{ conversation: "conv-main", turn: "turn-2", index: 0, key: "k-q3" }],
+    result: [
+      {
+        items: [
+          {
+            turn: "turn-2",
+            message: "msg-9",
+            text: "later",
+            attachments: [],
+            createdAt: at,
+            editedAt: at,
+            position: 0,
+          },
+        ],
+      },
+    ],
+  },
+  "conversation.queue.sendNow": {
+    params: [{ conversation: "conv-main", turn: "turn-2", key: "k-q4" }],
+    result: [{ turn: "turn-2" }],
+  },
   "conversation.settings": {
     params: [
       { conversation: "conv-main", key: "k-8", model: { account: "acct-key", model: "model-a" } },
@@ -840,5 +898,21 @@ export const EVENT_SAMPLES: EventSamples = {
     { change: "groups", groups: [sampleGroup] },
     { change: "appearance", bot: "bot-test", avatarId: "star", colorSlot: 3, displayName: "Ada" },
     { change: "appearance", bot: "bot-test" },
+  ],
+  "conversation.queue": [
+    {
+      conversation: "conv-main",
+      items: [
+        {
+          turn: "turn-2",
+          message: "msg-9",
+          text: "later",
+          attachments: [],
+          createdAt: at,
+          editedAt: null,
+          position: 0,
+        },
+      ],
+    },
   ],
 };
