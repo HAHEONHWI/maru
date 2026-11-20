@@ -1,4 +1,5 @@
 import { parseSessionKey, runName, type RunsListing } from '../../shared/runs'
+import type { IconName } from '../assistant/icons'
 import type { PaneKind, PaneNode } from './splitTree'
 
 const KIND_LABEL: Record<PaneKind, string> = {
@@ -50,4 +51,12 @@ export function tabElementId(paneId: string): string {
 
 export function tabPanelId(paneId: string): string {
   return `workspace-tabpanel-${paneId}`
+}
+
+export const KIND_ICON: Record<PaneKind, IconName> = {
+  chat: 'chat',
+  terminal: 'terminal',
+  run: 'terminal',
+  browser: 'globe',
+  new: 'plus',
 }

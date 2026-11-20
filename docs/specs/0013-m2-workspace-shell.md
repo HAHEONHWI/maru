@@ -77,7 +77,14 @@ All names and content in the shots are synthetic.
 - Focusing a tab makes it active. Closing the active tab activates the tab to its right, else the one to its left, and focus follows. Closing the last tab removes the group, and the split collapses as for a pane. A terminal tab keeps the close confirmation.
 - Move to new pane puts the tab into its own pane to the right of its group. Move to window pops it out as any pane. Move to tabs puts a plain pane, or a popped-out window, back into the default group (a plain pane with no group becomes a one-tab group). Tabs reorder in their strip. Each of these is a store action (`moveTab`, `detachTab`, `mergePaneIntoTabs`) for the drag gestures to reuse.
 - The strip is a `tablist` labelled "Tabs"; each tab is a `tab` with `aria-selected` and `data-tab-id`, and its pane slot is the `tabpanel`. Click, ⌘1–⌘9, ⌘⇧[ / ⌘⇧], arrow keys inside the strip, or the palette switch tabs. Right-click a tab for Move to new pane, Move to window, and Close tab; the pane header's Move pane menu has the same moves.
-- Drag to reorder, drag out to a pane edge or another window, and drag back in come in a follow-up PR.
+- A tab group has one header row: the strip. The active tab's pane actions (Find, Library, Move pane, Pop out, Maximize) and its status sit at the strip's right side, and the pane itself shows no title row. The tab's close button replaces the pane's Close. A browser tab keeps its toolbar (Back, Forward, Reload, address) under the strip.
+- Drag gestures reuse the same store actions. A pointer drag starts after 4 px and shows a ghost of the tab under the pointer; every page stops taking pointer input until it ends, as for a separator drag. Esc, a lost pointer, or a lost window focus cancels it with no change.
+  - Over a tab strip, an insertion marker shows where the tab lands. Dropping there reorders it in its own strip (`moveTab(id, index)`) or moves it to that group (`moveTab(id, index, groupId)`).
+  - Over the outer quarter of its own group's pane area (when the group has two or more tabs), an edge indicator covers the half the tab will take. Dropping there splits it out on that side (`detachTab(id, { kind: 'pane', direction, side })`).
+  - Released outside the main window, the tab pops out into its own window (`detachTab(id, { kind: 'window', title })`).
+  - Dragging a plain pane's header title onto a strip merges the pane into that group at the marker (`mergePaneIntoTabs(paneId, groupId)`, then `moveTab` to the marker).
+  - A popped-out window's header icon is a drag handle. Dropping it on a strip in the main window docks the window into that group (the group's tab is focused, then `requestDockBack(windowId, 'tabs')`).
+  - Anywhere else the drop does nothing. Every drag has a keyboard or menu equivalent: Alt+Shift+←/→, the tab context menu, the Move pane menu, and the palette.
 
 ## Pop-out windows
 
@@ -287,7 +294,7 @@ M2 is done when the owner works 5 days using only Maru for terminals and agent r
 ## Test plan
 
 - Tree operations (split, close, move, resize, maximize, pop out, dock back) keep fractions summing to 1 and never produce an empty inner node.
-- Tabs: open into the default group, switch by click and keys, close (next active, last tab removes the group), reorder, move to a pane, move to a window, merge a pane or a window back, ⌘W on a terminal tab with the close confirmation, and a round trip of tab order and active tab through a restart, including a version 1 file.
+- Tabs: open into the default group, switch by click and keys, close (next active, last tab removes the group), reorder, move to a pane, move to a window, merge a pane or a window back, the drag outcomes (reorder, move to another group, edge split, window, pane header merge, pop-out dock, Esc cancel), ⌘W on a terminal tab with the close confirmation, and a round trip of tab order and active tab through a restart, including a version 1 file.
 - Saved layout round-trips with popped-out windows; an unknown or newer version falls back to the default layout without losing the file.
 - Restore with a missing tmux window, a removed session, an unreachable location, and a disconnected display shows the fallback states above.
 - Pop out and dock back each pane kind: a run returns watching, a shell keeps its state, a page keeps its login and URL.

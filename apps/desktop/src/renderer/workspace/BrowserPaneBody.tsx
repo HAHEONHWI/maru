@@ -4,9 +4,13 @@ import { normalizeAddress } from '../../shared/browser-address'
 import { useBrowserChrome } from '../browser/browserChromeStore'
 import { BrowserView, type BrowserDownloadRow } from '../browser/BrowserView'
 import { destroyGuest, guestWebContentsId } from '../browser/guestRegistry'
+import { useAssistant } from '../assistant/context'
+import { usePaneChrome } from './paneChrome'
+import { PaneHeader } from './PaneHeader'
 import { useClosePane, useDockBack, usePaneWindowMode } from './paneWindowContext'
 import type { PaneNode } from './splitTree'
 import { usePaneActivity } from './usePaneActivity'
+import { paneShortcutLabels } from './workspaceKeys'
 import {
   getPaneZoom,
   openUrlInPane,
@@ -139,6 +143,9 @@ export function BrowserPaneBody({
 
   const pageTitle = resolvePaneUrl(pane.ref) || 'Browser'
   const suspended = activity === 'suspended'
+  const chrome = usePaneChrome(pane, pageTitle)
+  const { platform } = useAssistant()
+  const shortcuts = paneShortcutLabels(platform)
 
   return (
     <section
@@ -149,11 +156,28 @@ export function BrowserPaneBody({
       data-focused={focused || undefined}
       data-maximized={maximized || undefined}
       data-popped-out={poppedOut || undefined}
+      data-in-tabs={chrome.inTabs || undefined}
       data-activity={activity}
       data-concealed={concealed || undefined}
       aria-label="Browser"
       aria-hidden={concealed || undefined}
     >
+      {chrome.inTabs ? (
+        <PaneHeader
+          kind="browser"
+          title={pageTitle}
+          focused={focused}
+          maximized={maximized}
+          maximizeShortcut={shortcuts.maximize}
+          popOutShortcut={shortcuts.popOut}
+          moveActions={chrome.moveActions}
+          inTabs
+          tabSlot={chrome.slot}
+          onPopOut={() => requestPopOut(pane.id, pageTitle)}
+          onMaximize={() => toggleMaximize(pane.id)}
+          onClose={onClose}
+        />
+      ) : null}
       <BrowserView
         paneId={pane.id}
         src={resolvePaneUrl(pane.ref)}
@@ -164,10 +188,10 @@ export function BrowserPaneBody({
         active={focused && !suspended}
         downloads={downloads}
         poppedOut={poppedOut}
-        onPopOut={poppedOut ? undefined : () => requestPopOut(pane.id, pageTitle)}
+        onPopOut={poppedOut || chrome.inTabs ? undefined : () => requestPopOut(pane.id, pageTitle)}
         onDockBack={dockBack}
-        onMaximize={poppedOut ? undefined : () => toggleMaximize(pane.id)}
-        onClose={onClose}
+        onMaximize={poppedOut || chrome.inTabs ? undefined : () => toggleMaximize(pane.id)}
+        onClose={chrome.inTabs ? undefined : onClose}
         onOpenInAside={onOpenInAside}
         onNewWindow={onNewWindow}
         onVisit={onVisit}

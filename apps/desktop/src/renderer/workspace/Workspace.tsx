@@ -27,7 +27,9 @@ import {
   type TabsNode,
 } from './splitTree'
 import { tabElementId, tabPanelId } from './paneLabel'
+import { TabDragLayer } from './TabDragLayer'
 import { TabStrip } from './TabStrip'
+import { cancelTabDrag, useTabDrag } from './tabDrag'
 import { focusPaneContent } from './focusPaneContent'
 import { useWorkspaceKeyboard } from './useWorkspaceKeyboard'
 import {
@@ -261,6 +263,8 @@ export function Workspace({ onOpenConnection }: { onOpenConnection(): void }) {
   const assistant = useAssistantState()
   const { store } = useAssistant()
   const [resizing, setResizing] = useState(false)
+  const tabDrag = useTabDrag()
+  const dragging = resizing || tabDrag !== null
   const openKey = openSessionKey(assistant)
   const panes = useMemo(() => listPanes(workspace.tree), [workspace.tree])
   const hiddenTabIds = useMemo(
@@ -275,6 +279,8 @@ export function Workspace({ onOpenConnection }: { onOpenConnection(): void }) {
   const chatRestoreDone = useRef(false)
   const keyshortcuts = useWorkspaceKeyboard()
   const [hosts] = useState(createPaneHosts)
+
+  useEffect(() => cancelTabDrag, [])
 
   useEffect(() => {
     hosts.prune(new Set(panes.map((pane) => pane.id)))
@@ -343,6 +349,7 @@ export function Workspace({ onOpenConnection }: { onOpenConnection(): void }) {
       tabIndex={-1}
       data-pane-count={panes.length}
       data-resizing={resizing || undefined}
+      data-tab-dragging={tabDrag ? tabDrag.source.kind : undefined}
       data-maximized={workspace.maximizedPaneId || undefined}
     >
       {workspace.loadNotice && (
@@ -374,13 +381,14 @@ export function Workspace({ onOpenConnection }: { onOpenConnection(): void }) {
             concealed={
               (Boolean(workspace.maximizedPaneId) && !maximized) || hiddenTabIds.has(pane.id)
             }
-            pointerPassthrough={resizing}
+            pointerPassthrough={dragging}
             onOpenConnection={onOpenConnection}
           />,
           hosts.get(pane.id),
           pane.id,
         )
       })}
+      <TabDragLayer />
       {window.maru?.runs ? <RunLaunchHost /> : null}
     </div>
   )
