@@ -20,6 +20,7 @@ import {
   type RequestFrame,
   type Settings,
   type Turn,
+  type Worker,
 } from '@chaeyn/maru-protocol'
 import { WebSocket, WebSocketServer } from 'ws'
 
@@ -54,6 +55,34 @@ export function testBot(id: string, name = `Bot ${id}`): { bot: Bot; conversatio
       lastAt: null,
       preview: null,
     },
+  }
+}
+
+export function testWorker(id: string, bot: string, change: Partial<Worker> = {}): Worker {
+  return {
+    id,
+    bot,
+    conversation: `${bot}-main`,
+    turn: null,
+    kind: 'local-agent',
+    engine: 'claude',
+    prompt: `Work on ${id}`,
+    status: 'running',
+    title: `Worker ${id}`,
+    progress: null,
+    activity: null,
+    stopRequested: false,
+    seen: true,
+    device: null,
+    folder: null,
+    placement: null,
+    tmux: null,
+    transcript: null,
+    capabilities: ['steer', 'stop', 'rerun', 'terminal'],
+    links: null,
+    startedAt: AT,
+    updatedAt: AT,
+    ...change,
   }
 }
 
@@ -124,6 +153,8 @@ export class FakeMaruServer {
   #settings: Settings = { permission: 'guarded', effort: null, device: null, folder: null }
   #profile: { text: string; modifiedAt: string | null } = { text: '', modifiedAt: null }
   #clock = 0
+  readonly #workers = new Map<string, Worker>()
+  readonly steers: { id: string; text: string }[] = []
 
   private constructor(http: Server, port: number) {
     this.#http = http
@@ -202,6 +233,28 @@ export class FakeMaruServer {
     }
     this.#bots.delete(id)
     this.#store({ event: 'bot', seq: 0, data: { change: 'delete', id } })
+  }
+
+  workers(): Worker[] {
+    return [...this.#workers.values()]
+  }
+
+  setWorker(worker: Worker): Worker {
+    this.#workers.set(worker.id, worker)
+    this.#store({ event: 'worker', seq: 0, data: worker })
+    return worker
+  }
+
+  updateWorker(id: string, change: Partial<Worker>): Worker {
+    const worker = this.#workers.get(id)
+    if (!worker) throw new Error(`no worker ${id}`)
+    const ended = ['done', 'failed', 'cancelled', 'stale'].includes(change.status ?? '')
+    return this.setWorker({
+      ...worker,
+      ...(ended && change.status !== worker.status ? { seen: false } : {}),
+      ...change,
+      updatedAt: this.#at(),
+    })
   }
 
   accounts(): Account[] {
@@ -744,6 +797,42 @@ export class FakeMaruServer {
         const written = this.writeProfile(text)
         this.#profileKeys.set(key, written)
         return { ok: true, result: written }
+      }
+      case 'worker.list': {
+        const { bot } = request.params
+        if (bot === undefined) return fail('invalid_params', 'worker.list needs a bot')
+        return { ok: true, result: { workers: this.workers().filter((row) => row.bot === bot) } }
+      }
+      case 'worker.steer':
+      case 'worker.stop':
+      case 'worker.rerun':
+      case 'worker.dismiss': {
+        const { id } = request.params
+        const worker = this.#workers.get(id)
+        if (!worker) return fail('not_found', 'no such worker')
+        const action = request.method.slice('worker.'.length) as
+          'steer' | 'stop' | 'rerun' | 'dismiss'
+        if (action !== 'dismiss' && !worker.capabilities.includes(action)) {
+          return fail('forbidden', `this worker cannot ${action}`)
+        }
+        if (request.method === 'worker.steer') {
+          this.steers.push({ id, text: request.params.text })
+          return { ok: true, result: {} }
+        }
+        if (action === 'stop') {
+          this.updateWorker(id, { stopRequested: true })
+          return { ok: true, result: {} }
+        }
+        if (action === 'rerun') {
+          return {
+            ok: true,
+            result: this.updateWorker(id, { status: 'running', stopRequested: false, seen: true }),
+          }
+        }
+        return {
+          ok: true,
+          result: worker.seen ? worker : this.updateWorker(id, { seen: true }),
+        }
       }
       case 'device.list':
         if (this.#devices.size === 0) return fail('not_found', 'device.list is not in the fake')

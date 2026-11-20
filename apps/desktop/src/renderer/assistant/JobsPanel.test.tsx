@@ -47,7 +47,13 @@ function renderPanel(
     backend,
     server,
     error,
-  }: { backend?: Agent['backend']; server?: MaruServerStatus; error?: string } = {},
+    dismiss,
+  }: {
+    backend?: Agent['backend']
+    server?: MaruServerStatus
+    error?: string
+    dismiss?: WorkersApi['dismiss']
+  } = {},
 ) {
   const snapshot: WorkersSnapshot = {
     agentId: 'chief',
@@ -61,7 +67,7 @@ function renderPanel(
     callback(snapshot)
     return () => undefined
   })
-  const jobs = { watch } as Partial<WorkersApi> as WorkersApi
+  const jobs = { watch, ...(dismiss ? { dismiss } : {}) } as Partial<WorkersApi> as WorkersApi
   const state = {
     view: { kind: 'agent', agentId: 'chief' },
     index: {
@@ -122,7 +128,45 @@ describe('JobsPanel', () => {
     })
     expect(container.textContent).not.toContain('Gateway')
     expect(screen.getByText('No Workers yet.')).toBeTruthy()
-    expect(watch).not.toHaveBeenCalled()
+    expect(watch).toHaveBeenCalledWith({ agentId: 'chief' }, expect.any(Function))
+  })
+
+  it("lists a server bot's Workers and dismisses a finish it has not seen", () => {
+    const running: JobView = {
+      ...build,
+      id: 'fix',
+      title: 'Fix login test',
+      kind: 'local-agent',
+      where: { kind: 'unknown', label: 'Maru Server' },
+      seen: true,
+      stopRequested: true,
+    }
+    const finished: JobView = {
+      ...running,
+      id: 'docs',
+      title: 'Write docs',
+      status: 'done',
+      seen: false,
+      stopRequested: false,
+    }
+    const read: JobView = { ...finished, id: 'old', title: 'Old docs', seen: true }
+    const dismiss = vi.fn<WorkersApi['dismiss']>(async () => ({ ok: true }))
+    const { container } = renderPanel([running, finished, read], [], {
+      backend: 'maru-server',
+      server: { kind: 'connected' },
+      dismiss,
+    })
+    expect(container.textContent).not.toContain('Gateway')
+    expect(screen.getByText('Fix login test').closest('li')?.textContent).toContain('stopping')
+    const rows = [...container.querySelectorAll('.runs-row')]
+    expect(rows.map((row) => row.querySelector('button')?.textContent ?? null)).toEqual([
+      null,
+      'Dismiss',
+      null,
+    ])
+    fireEvent.click(screen.getByRole('button', { name: 'Dismiss' }))
+    expect(dismiss).toHaveBeenCalledWith({ agentId: 'chief', workerId: 'docs' })
+    expect(screen.getByText('Write docs')).toBeTruthy()
   })
 
   it('names Maru Server when a server bot has no server connection', () => {

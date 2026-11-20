@@ -270,7 +270,7 @@ function RailAgentHeader({ agent }: { agent: Agent }) {
   const appearance = useResolvedAppearance(agent.id, agent.name)
   const [editing, setEditing] = useState(false)
   const sessionKey = null
-  const snapshot = useJobs(agent.backend === 'maru-server' ? null : agent.id, sessionKey)
+  const snapshot = useJobs(agent.id, sessionKey)
   const jobLine = snapshot ? rosterJobSubtitle(snapshot.workers) : null
   return (
     <>
