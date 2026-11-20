@@ -4,7 +4,7 @@ import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, expect, it, describe } from "vitest";
-import type { Pty, SpawnPty } from "@chaeyn/maru-runner";
+import type { SpawnPty } from "@chaeyn/maru-runner";
 import { WebSocket, type RawData } from "ws";
 import { runEnvOf } from "../daemon/run-env.js";
 import { startDaemon, type RunningDaemon } from "../daemon/serve.js";
@@ -53,6 +53,14 @@ function startPane(): string {
   return `${session}:w`;
 }
 
+function viewers(): string[] {
+  const out = execFileSync("tmux", ["-u", "list-sessions", "-F", "#{session_name}"], {
+    env: harnessOf().env,
+    encoding: "utf8",
+  });
+  return out.split("\n").filter((name) => name.startsWith("maru-view-"));
+}
+
 function grantOf(target: string, mode: TerminalGrant["mode"]): TerminalGrant {
   return { mode, device: "dev-test", tmuxTarget: target, sshAlias: null, actor: "local" };
 }
@@ -85,7 +93,7 @@ function attach(url: string): Promise<Attached> {
     });
   });
   socket.on("message", (data, isBinary) => {
-    accumulated += isBinary ? bufferText(data) : String(data);
+    if (isBinary) accumulated += bufferText(data);
     for (const waiter of [...waiters]) {
       if (!accumulated.includes(waiter.pattern)) continue;
       waiters.delete(waiter);
@@ -198,11 +206,12 @@ interface Stub {
   readonly close: () => Promise<void>;
 }
 
-async function stubServer(): Promise<Stub> {
+async function stubServer(spawnPty?: SpawnPty): Promise<Stub> {
   let offset = 0;
   const store = createTicketStore(() => new Date(Date.now() + offset), 1_000);
-  const terminals = attachTerminals({ tickets: store, dataDir: tmpdir(), runEnv: process.env }, () =>
-    Promise.reject(new Error("the stub never opens a pty")),
+  const runEnv = harness === undefined ? process.env : harness.env;
+  const terminals = attachTerminals({ tickets: store, dataDir: tmpdir(), runEnv }, () =>
+    spawnPty === undefined ? Promise.reject(new Error("the stub has no pty")) : Promise.resolve(spawnPty),
   );
   const server = createServer();
   server.on("upgrade", (request, socket, head) => {
@@ -251,6 +260,7 @@ describe.skipIf(!available("script", ["--version"]) || !available("tmux", ["-V"]
       env: {},
       stderr: () => undefined,
       runEnv: env,
+      loadPty: () => Promise.resolve(spawnScript),
       ready: (services) => {
         store = services.tickets;
       },
@@ -300,18 +310,79 @@ describe.skipIf(!available("script", ["--version"]) || !available("tmux", ["-V"]
   });
 
   it("refuses a used ticket and an expired ticket", async () => {
+    const used = harnessOf().tickets.issue(grantOf(startPane(), "watch")).ticket;
+    const first = await attach(terminalUrl(used));
+    await first.waitForText("ready", REPLY_TIMEOUT_MS);
+    expect(await refusal(terminalUrl(used))).toBe(403);
+    first.socket.close();
+    expect(await refusal(terminalUrl("unknown"))).toBe(403);
+
     const stub = await stubServer();
     try {
-      const used = stub.store.issue(grantOf("maru-test:1", "watch")).ticket;
-      stub.store.redeem(used);
-      expect(await refusal(stub.url(used))).toBe(403);
-
-      const late = stub.store.issue(grantOf("maru-test:1", "watch")).ticket;
+      const late = stub.store.issue(grantOf("maru-test:w", "watch")).ticket;
       stub.advance(2_000);
       expect(await refusal(stub.url(late))).toBe(403);
     } finally {
       await stub.close();
     }
+  });
+
+  it("answers 503 when the pty cannot be loaded", async () => {
+    const stub = await stubServer();
+    try {
+      const ticket = stub.store.issue(grantOf("maru-test:w", "watch")).ticket;
+      expect(await refusal(stub.url(ticket))).toBe(503);
+    } finally {
+      await stub.close();
+    }
+  });
+
+  it("opens at 80x24 and applies only valid resize frames", async () => {
+    const sizes: string[] = [];
+    const written: string[] = [];
+    const fake: SpawnPty = (_file, _args, options) => {
+      sizes.push(`${String(options.cols)}x${String(options.rows)}`);
+      return {
+        onData: (listener) => {
+          listener("open");
+          return { dispose: () => undefined };
+        },
+        onExit: () => ({ dispose: () => undefined }),
+        write: (data) => {
+          written.push(data);
+        },
+        resize: (cols, rows) => {
+          sizes.push(`${String(cols)}x${String(rows)}`);
+        },
+        kill: () => undefined,
+      };
+    };
+    const stub = await stubServer(fake);
+    try {
+      const client = await attach(stub.url(stub.store.issue(grantOf(startPane(), "watch")).ticket));
+      await client.waitForText("open", REPLY_TIMEOUT_MS);
+      client.socket.send(JSON.stringify({ type: "resize", cols: 1, rows: 40 }));
+      client.socket.send(JSON.stringify({ type: "resize", cols: 120, rows: 501 }));
+      client.socket.send(JSON.stringify({ type: "resize", cols: 120.5, rows: 40 }));
+      client.socket.send("not json");
+      client.socket.send(Buffer.from("typed"), { binary: true });
+      client.socket.send(JSON.stringify({ type: "resize", cols: 120, rows: 40 }));
+      await expect.poll(() => sizes, { timeout: REPLY_TIMEOUT_MS, interval: 20 }).toEqual(["80x24", "120x40"]);
+      expect(written).toEqual([]);
+      client.socket.close();
+      await client.closed();
+    } finally {
+      await stub.close();
+    }
+  });
+
+  it("removes the viewer session when the client leaves", async () => {
+    const client = await attach(terminalUrl(harnessOf().tickets.issue(grantOf(startPane(), "watch")).ticket));
+    await client.waitForText("ready", REPLY_TIMEOUT_MS);
+    expect(viewers()).toHaveLength(1);
+    client.socket.close();
+    await client.closed();
+    await expect.poll(viewers, { timeout: REPLY_TIMEOUT_MS, interval: 50 }).toHaveLength(0);
   });
 
   it("closes with the exit code when the pane ends", async () => {
@@ -329,7 +400,7 @@ describe.skipIf(!available("script", ["--version"]) || !available("tmux", ["-V"]
     const socket = new WebSocket(`ws://127.0.0.1:${String(harnessOf().daemon.port)}`);
     const first = await new Promise<string>((resolve, reject) => {
       socket.on("message", (data) => {
-        resolve(String(data));
+        resolve(bufferText(data));
       });
       socket.on("error", reject);
     });

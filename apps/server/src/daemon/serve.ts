@@ -48,7 +48,7 @@ import {
 import { createLogger, type Logger } from "./log.js";
 import { runEnvOf } from "./run-env.js";
 import { createTicketStore } from "../terminal/tickets.js";
-import { attachTerminals, loadNodePty } from "../terminal/attach.js";
+import { attachTerminals, loadNodePty, type SpawnPty } from "../terminal/attach.js";
 import {
   DEFAULT_HOST,
   assertDataDirAllowed,
@@ -104,6 +104,7 @@ export interface ServeOptions {
   /** Model calls. Tests pass a fake. The default loads the account's provider. */
   readonly loadProvider?: ProviderSource;
   readonly ready?: (services: Services) => void;
+  readonly loadPty?: () => Promise<SpawnPty>;
   /**
    * When true, exit the process if shutdown is still running after
    * {@link STOP_DEADLINE_MS}, or if a handle is still keeping the loop alive.
@@ -261,7 +262,7 @@ async function openListeners(options: ServeOptions, paths: DataPaths, host: stri
     registerPrimary(db, services.now().toISOString());
     interruptRunningTurns(db, services.now().toISOString());
     previousRunner = installToolRunner({ db, dataDir: paths.root, secrets, mcp, fetch: services.fetch });
-    sockets = attachWebSocket(tcp, logger, services, attachTerminals(services, loadNodePty), options.pingIntervalMs);
+    sockets = attachWebSocket(tcp, logger, services, attachTerminals(services, options.loadPty ?? loadNodePty), options.pingIntervalMs);
     await listenTcp(tcp, listenPort, host);
     state.port = boundPort(tcp);
     await prepareSocket(paths.socketPath);

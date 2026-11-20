@@ -87,22 +87,17 @@ export function attachWebSocket(
     for (const socket of [...sockets.clients]) {
       socket.close(CLOSE_GOING_AWAY, "going away");
     }
-    closing = (async () => {
+    const protocolClosed = new Promise<void>((resolve, reject) => {
       const timer = setTimeout(() => {
         for (const socket of [...sockets.clients]) socket.terminate();
       }, CLOSE_HANDSHAKE_MS);
-      try {
-        await terminals.close();
-        await new Promise<void>((resolve, reject) => {
-          sockets.close((error) => {
-            if (error) reject(error);
-            else resolve();
-          });
-        });
-      } finally {
+      sockets.close((error) => {
         clearTimeout(timer);
-      }
-    })();
+        if (error) reject(error);
+        else resolve();
+      });
+    });
+    closing = Promise.all([terminals.close(), protocolClosed]).then(() => undefined);
     return closing;
   };
   sockets.on("connection", (socket) => {

@@ -2,6 +2,7 @@ import { randomBytes } from "node:crypto";
 import type { IncomingMessage } from "node:http";
 import { join } from "node:path";
 import type { Duplex } from "node:stream";
+import { StringDecoder } from "node:string_decoder";
 import { isPlainObject, parseJson } from "@chaeyn/maru-protocol";
 import {
   createSshExec,
@@ -11,11 +12,9 @@ import {
   sshTmux,
   TMUX_UTF8,
   VIEWER_PREFIX,
-  windowArg,
   type Pty,
   type SpawnPty,
   type Tmux,
-  type TmuxTarget,
 } from "@chaeyn/maru-runner";
 import { WebSocketServer, type RawData, type WebSocket } from "ws";
 import type { TerminalGrant, TicketStore } from "./tickets.js";
@@ -57,11 +56,6 @@ interface Source {
   readonly ptyCommand: (args: readonly string[]) => [string, string[]];
 }
 
-interface Live {
-  readonly socket: WebSocket;
-  stop(): void;
-}
-
 interface TermSize {
   readonly cols: number;
   readonly rows: number;
@@ -87,59 +81,61 @@ export function attachTerminals(services: TerminalServices, loadPty: () => Promi
     maxPayload: MAX_FRAME_BYTES,
     perMessageDeflate: false,
   });
-  const live = new Set<Live>();
   let closing: Promise<void> | undefined;
 
-  const track = (entry: Live): (() => void) => {
-    live.add(entry);
-    return () => {
-      live.delete(entry);
-    };
-  };
-
-  const session = async (socket: WebSocket, grant: TerminalGrant, spawnPty: SpawnPty): Promise<void> => {
+  const session = (socket: WebSocket, grant: TerminalGrant, spawnPty: SpawnPty): void => {
     const viewer = `${VIEWER_PREFIX}${randomBytes(8).toString("hex")}`;
     const source = sourceOf(grant, services);
-    const killViewer = (): void => {
-      void source.tmux(["kill-session", "-t", `=${viewer}`]);
+    const decoder = new StringDecoder("utf8");
+    let size: TermSize = { cols: DEFAULT_COLS, rows: DEFAULT_ROWS };
+    let pty: Pty | null = null;
+    let exited = false;
+    let ended = false;
+    const opened = openViewer(source, grant, viewer, spawnPty, services.runEnv, () => size).catch(() => null);
+    const end = (): void => {
+      if (ended) return;
+      ended = true;
+      void opened.then(async (started) => {
+        if (started !== null && !exited) started.kill();
+        await source.tmux(["kill-session", "-t", `=${viewer}`]).catch(() => undefined);
+      });
     };
-    let pty: Pty;
-    try {
-      pty = await openViewer(source, grant, viewer, spawnPty, services.runEnv);
-    } catch {
-      killViewer();
-      socket.close(CLOSE_FAILED, "attach failed");
-      return;
-    }
-    const cleanup = (): void => {
-      pty.kill();
-      killViewer();
-      untrack();
-    };
-    const untrack = track({ socket, stop: cleanup });
-    pty.onData((chunk) => {
-      if (socket.readyState !== SOCKET_OPEN) return;
-      socket.send(Buffer.from(chunk, "utf8"), { binary: true });
-    });
-    pty.onExit((event) => {
-      killViewer();
-      untrack();
-      socket.close(CLOSE_NORMAL, `exit:${String(event.exitCode)}`);
-    });
     socket.on("message", (data, isBinary) => {
-      const text = textOf(data);
       if (isBinary) {
-        if (grant.mode === "control") pty.write(text);
+        if (grant.mode === "control" && pty !== null && !exited) pty.write(decoder.write(bytesOf(data)));
         return;
       }
-      const size = readSize(text);
-      if (size !== null) pty.resize(size.cols, size.rows);
+      const next = readSize(bytesOf(data).toString("utf8"));
+      if (next === null) return;
+      size = next;
+      if (pty !== null && !exited) pty.resize(next.cols, next.rows);
     });
-    socket.on("close", cleanup);
-    socket.on("error", cleanup);
+    socket.on("close", end);
+    socket.on("error", end);
+    void opened.then((started) => {
+      if (started === null) {
+        end();
+        socket.close(CLOSE_FAILED, "attach failed");
+        return;
+      }
+      if (ended) return;
+      pty = started;
+      started.onData((chunk) => {
+        if (socket.readyState === SOCKET_OPEN) socket.send(Buffer.from(chunk, "utf8"), { binary: true });
+      });
+      started.onExit((event) => {
+        exited = true;
+        end();
+        socket.close(CLOSE_NORMAL, `exit:${String(event.exitCode)}`);
+      });
+    });
   };
 
   const start = async (request: IncomingMessage, socket: Duplex, head: Buffer): Promise<void> => {
+    const drop = (): void => {
+      socket.destroy();
+    };
+    socket.on("error", drop);
     const ticket = ticketOf(request.url);
     const grant = ticket === null ? null : services.tickets.redeem(ticket);
     if (grant === null) {
@@ -153,21 +149,22 @@ export function attachTerminals(services: TerminalServices, loadPty: () => Promi
       refuse(socket, "503 Service Unavailable");
       return;
     }
-    try {
-      terminals.handleUpgrade(request, socket, head, (opened) => {
-        void session(opened, grant, spawnPty);
-      });
-    } catch {
+    if (closing !== undefined || socket.destroyed) {
       socket.destroy();
+      return;
     }
+    socket.off("error", drop);
+    terminals.handleUpgrade(request, socket, head, (upgraded) => {
+      session(upgraded, grant, spawnPty);
+    });
   };
 
   const close = (): Promise<void> => {
     if (closing !== undefined) return closing;
-    for (const entry of live) entry.socket.close(CLOSE_GOING_AWAY, "going away");
+    for (const socket of [...terminals.clients]) socket.close(CLOSE_GOING_AWAY, "going away");
     closing = new Promise((resolve, reject) => {
       const timer = setTimeout(() => {
-        for (const entry of live) entry.socket.terminate();
+        for (const socket of [...terminals.clients]) socket.terminate();
       }, CLOSE_HANDSHAKE_MS);
       terminals.close((error) => {
         clearTimeout(timer);
@@ -180,7 +177,9 @@ export function attachTerminals(services: TerminalServices, loadPty: () => Promi
 
   return {
     handle(request, socket, head) {
-      void start(request, socket, head);
+      void start(request, socket, head).catch(() => {
+        socket.destroy();
+      });
     },
     close,
   };
@@ -206,12 +205,13 @@ async function openViewer(
   viewer: string,
   spawnPty: SpawnPty,
   env: NodeJS.ProcessEnv,
+  size: () => TermSize,
 ): Promise<Pty> {
-  const target = targetOf(grant.tmuxTarget);
-  if (target === null) throw new Error("the grant has no tmux target");
+  const window = windowOf(grant.tmuxTarget);
+  if (window === null) throw new Error("the grant has no tmux window");
   const steps = [
     ["new-session", "-d", "-s", viewer, "-n", PLACEHOLDER_WINDOW, "sleep", "86400"],
-    ["link-window", "-k", "-s", windowArg(target), "-t", `=${viewer}:=${PLACEHOLDER_WINDOW}`],
+    ["link-window", "-k", "-s", window, "-t", `=${viewer}:=${PLACEHOLDER_WINDOW}`],
     ["set-option", "-t", `=${viewer}:`, "status", "off"],
   ];
   for (const args of steps) {
@@ -220,18 +220,14 @@ async function openViewer(
   }
   const flags = grant.mode === "watch" ? ["-r"] : [];
   const [file, args] = source.ptyCommand(["attach-session", ...flags, "-t", `=${viewer}`]);
-  return spawnPty(file, args, {
-    name: "xterm-256color",
-    cols: DEFAULT_COLS,
-    rows: DEFAULT_ROWS,
-    env: ptyEnv(env),
-  });
+  const { cols, rows } = size();
+  return spawnPty(file, args, { name: "xterm-256color", cols, rows, env: ptyEnv(env) });
 }
 
-function targetOf(tmuxTarget: string): TmuxTarget | null {
+function windowOf(tmuxTarget: string): string | null {
   const at = tmuxTarget.indexOf(":");
   if (at <= 0 || at === tmuxTarget.length - 1) return null;
-  return { session: tmuxTarget.slice(0, at), window: tmuxTarget.slice(at + 1) };
+  return `=${tmuxTarget.slice(0, at)}:=${tmuxTarget.slice(at + 1)}`;
 }
 
 function ticketOf(url: string | undefined): string | null {
@@ -256,11 +252,10 @@ function isSize(value: unknown): value is number {
   return typeof value === "number" && Number.isInteger(value) && value >= MIN_SIZE && value <= MAX_SIZE;
 }
 
-function textOf(data: RawData): string {
-  if (Buffer.isBuffer(data)) return data.toString("utf8");
-  if (data instanceof ArrayBuffer) return Buffer.from(data).toString("utf8");
-  if (Array.isArray(data)) return Buffer.concat(data).toString("utf8");
-  return "";
+function bytesOf(data: RawData): Buffer {
+  if (Buffer.isBuffer(data)) return data;
+  if (Array.isArray(data)) return Buffer.concat(data);
+  return Buffer.from(data);
 }
 
 function refuse(socket: Duplex, status: string): void {
