@@ -11,6 +11,7 @@ import {
   type Approval,
   type Bot,
   type BotAppearance,
+  type BotFile,
   type BotGroup,
   type ClientPrefs,
   type Conversation,
@@ -176,6 +177,8 @@ export class FakeMaruServer {
   readonly #settingsKeys = new Map<string, Settings>()
   readonly #botKeys = new Map<string, Bot>()
   readonly #profileKeys = new Map<string, { text: string; modifiedAt: string }>()
+  readonly #files = new Map<string, Map<string, { text: string; modifiedAt: string }>>()
+  readonly #fileKeys = new Map<string, BotFile>()
   readonly #deviceKeys = new Map<string, Device>()
   readonly probeFailures = new Map<string, string>()
   #settings: Settings = { permission: 'guarded', effort: null, device: null, folder: null }
@@ -521,6 +524,19 @@ export class FakeMaruServer {
     const written = { text, modifiedAt: this.#at() }
     this.#profile = written
     return written
+  }
+
+  botFile(bot: string, path: string): { text: string; modifiedAt: string } | undefined {
+    return this.#files.get(bot)?.get(path)
+  }
+
+  writeBotFile(bot: string, path: string, text: string): BotFile {
+    const files = this.#files.get(bot) ?? new Map<string, { text: string; modifiedAt: string }>()
+    this.#files.set(bot, files)
+    const existing = files.get(path)
+    const modifiedAt = existing?.text === text ? existing.modifiedAt : this.#at()
+    files.set(path, { text, modifiedAt })
+    return { path, size: Buffer.byteLength(text), modifiedAt }
   }
 
   messages(conversation: string): Message[] {
@@ -946,6 +962,47 @@ export class FakeMaruServer {
         const written = this.writeProfile(text)
         this.#profileKeys.set(key, written)
         return { ok: true, result: written }
+      }
+      case 'bot.files.list': {
+        const { bot, dir } = request.params
+        if (!this.#bots.has(bot)) return fail('not_found', 'no such bot')
+        const prefix = dir === undefined || dir === '' ? '' : `${dir}/`
+        const files = [
+          ...(this.#files.get(bot) ?? new Map<string, { text: string; modifiedAt: string }>()),
+        ]
+          .filter(([path]) => path.startsWith(prefix))
+          .map(([path, file]) => ({
+            path,
+            size: Buffer.byteLength(file.text),
+            modifiedAt: file.modifiedAt,
+          }))
+          .sort((left, right) => left.path.localeCompare(right.path))
+        if (prefix !== '' && files.length === 0) return fail('not_found', 'no such directory')
+        return { ok: true, result: { files } }
+      }
+      case 'bot.files.read': {
+        const { bot, path } = request.params
+        const file = this.botFile(bot, path)
+        if (!file) return fail('not_found', 'no such file')
+        return { ok: true, result: { path, ...file } }
+      }
+      case 'bot.files.write': {
+        const { bot, path, text, key, baseModifiedAt } = request.params
+        const replay = this.#fileKeys.get(key)
+        if (replay) return { ok: true, result: replay }
+        if (!this.#bots.has(bot)) return fail('not_found', 'no such bot')
+        const existing = this.botFile(bot, path)
+        if (existing?.text !== text && baseModifiedAt !== undefined) {
+          if (existing?.modifiedAt !== baseModifiedAt) return fail('conflict', 'the file changed')
+        }
+        const written = this.writeBotFile(bot, path, text)
+        this.#fileKeys.set(key, written)
+        return { ok: true, result: written }
+      }
+      case 'bot.files.delete': {
+        const { bot, path } = request.params
+        if (!this.#files.get(bot)?.delete(path)) return fail('not_found', 'no such file')
+        return { ok: true, result: {} }
       }
       case 'model.list':
         return { ok: true, result: { accounts: this.modelLists(), eventSeq: this.#seq } }
