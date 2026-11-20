@@ -2,6 +2,10 @@
   "mcpServers": {
     "figma": {
       "url": "https://mcp.figma.com/mcp"
+    },
+    "figma-bridge": {
+      "command": "node",
+      "args": ["server/figma.mjs"]
     }
   }
 }

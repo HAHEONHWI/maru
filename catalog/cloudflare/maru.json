@@ -4,17 +4,23 @@
       "server": "cloudflare",
       "title": "Cloudflare",
       "auth": "key",
-      "guidelines": "Read the zone before changing a record.",
+      "guidelines": "Read the zone and the record before changing either, and name the zone in your answer. The API server reaches everything with one tool, so say what you are about to run and why. A DNS change, a purge, or a deletion cannot be undone from here: show the record and the value first, and keep the change to what the user asked for.",
       "fields": [
         {
           "id": "token",
-          "label": "Token",
+          "label": "API token, typed as Bearer <token>",
           "where": "header",
           "name": "Authorization",
           "secret": true
         }
       ],
-      "tools": {}
+      "tools": {
+        "search": { "effect": "read" },
+        "docs": { "effect": "read" },
+        "whoami": { "effect": "read" },
+        "execute": { "effect": "irreversible" },
+        "submit_feedback": { "effect": "write" }
+      }
     }
   }
 }

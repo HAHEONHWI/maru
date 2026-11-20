@@ -203,33 +203,47 @@ function parseMaruConnector(id: string, value: unknown, servers: ReadonlyMap<str
   if (!Object.hasOwn(value, "fields") || !Object.hasOwn(value, "tools")) invalid("maru.json is missing a connector field");
   const fields = parseFields(value.fields);
   const toolRules = parseTools(value.tools);
-  const server = chosenServer(value, servers);
+  const server = chosenServer(value, servers, auth.value, fields);
   const keyFields = auth.value === "key" && fields.length === 0 ? fieldsFromNames(server.headerNames, server.envNames) : fields;
   if (auth.value === "key" && keyFields.length === 0) invalid("a key connector needs at least one field");
   if (auth.value === "none" && keyFields.length > 0) invalid("a connector with no auth cannot have key fields");
   return toParsed(id, value.title, auth.value, keyFields, value.guidelines, toolRules, server);
 }
 
-function chosenServer(value: Record<string, unknown>, servers: ReadonlyMap<string, RawServer>): RawServer {
+function chosenServer(
+  value: Record<string, unknown>,
+  servers: ReadonlyMap<string, RawServer>,
+  auth: ConnectorAuth,
+  fields: readonly KeyField[],
+): RawServer {
   if (Object.hasOwn(value, "server") && typeof value.server !== "string") invalid("maru.json server is invalid");
   if (Object.hasOwn(value, "servers")) {
     if (!Array.isArray(value.servers)) invalid("maru.json servers are invalid");
-    let found: RawServer | undefined;
+    let first: RawServer | undefined;
+    let usable: RawServer | undefined;
     for (const name of value.servers) {
       if (typeof name !== "string" || name.length === 0) invalid("maru.json servers are invalid");
       const server = servers.get(name);
-      if (server !== undefined) {
-        found = server;
-        break;
-      }
+      if (server === undefined) continue;
+      if (first === undefined) first = server;
+      if (usable === undefined && carries(server, auth, fields)) usable = server;
     }
-    if (found === undefined) invalid("maru.json servers are missing from the MCP file");
-    return found;
+    if (first === undefined) invalid("maru.json servers are missing from the MCP file");
+    if (usable === undefined) invalid("maru.json servers cannot carry this sign-in");
+    return usable;
   }
   if (typeof value.server !== "string" || value.server.length === 0) invalid("maru.json server is required");
   const server = servers.get(value.server);
   if (server === undefined) invalid("maru.json server is missing from the MCP file");
   return server;
+}
+
+function carries(server: RawServer, auth: ConnectorAuth, fields: readonly KeyField[]): boolean {
+  if (auth === "local") return server.transport === "stdio";
+  if (auth === "oauth") return server.transport === "http";
+  if (fields.length === 0) return true;
+  const where = server.transport === "http" ? "header" : "env";
+  return fields.every((field) => field.where === where);
 }
 
 function parseFields(value: unknown): KeyField[] {
