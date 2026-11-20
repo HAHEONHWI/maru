@@ -233,6 +233,90 @@ describe("media on the server", () => {
     expect(user?.kind === "user" ? user.attachments : []).toEqual([attachment]);
   });
 
+  it("keeps a message's media when an edit has none and uses the new media when it does", async () => {
+    const posts: { url: string; body: string }[] = [];
+    const fixture = await serve({
+      fetch: (input, init) => {
+        const url = httpUrl(input);
+        if ((init?.method ?? "GET") === "POST") posts.push({ url, body: bodyText(init?.body) });
+        if (url.endsWith("/messages")) return Promise.resolve(sse(HELLO_SSE));
+        return Promise.resolve(new Response(JSON.stringify({ data: [] }), { status: 200, headers: { "content-type": "application/json" } }));
+      },
+    });
+    const env = { MARU_HOME: fixture.dataDir };
+    expect((await run(["unlock"], { env, home: fixture.home, stdinText: PASSPHRASE })).exitCode).toBe(0);
+    await callMethod(fixture.daemon.socketPath, "account.add", {
+      kind: "api-key",
+      id: "anthropic-work",
+      label: "Work",
+      provider: "anthropic",
+      apiKey: "sk-test-edit-anthropic",
+    });
+    await callMethod(fixture.daemon.socketPath, "bot.create", {
+      id: "image-bot",
+      name: "Image bot",
+      chain: [{ account: "anthropic-work", model: "claude-sonnet-4-5" }],
+    });
+    const listed = await callMethod(fixture.daemon.socketPath, "bot.list", {});
+    const conversation = listed.conversations.find((item) => item.bot === "image-bot")?.id;
+    if (conversation === undefined) throw new Error("no conversation");
+
+    const device = await pairedDevice(fixture);
+    const client = await connect(fixture);
+    expect((await client.hello(device.id, device.key, null)).ok).toBe(true);
+
+    const firstUpload = await signedPut(fixture.daemon.port, device.id, device.key, IMAGE, "pixel.png", "image/png");
+    expect(firstUpload.status).toBe(201);
+    const first = (await firstUpload.json()) as { id: string; name: string; type: string; size: number };
+    const firstAttachment = { media: first.id, name: first.name, type: first.type, size: first.size };
+
+    const secondBytes = Buffer.from("synthetic-second-image-bytes");
+    const secondUpload = await signedPut(fixture.daemon.port, device.id, device.key, secondBytes, "other.png", "image/png");
+    expect(secondUpload.status).toBe(201);
+    const second = (await secondUpload.json()) as { id: string; name: string; type: string; size: number };
+    const secondAttachment = { media: second.id, name: second.name, type: second.type, size: second.size };
+
+    okResult<"conversation.send">(
+      await client.call("conversation.send", {
+        conversation,
+        id: "msg-image",
+        text: "see this",
+        attachments: [firstAttachment],
+      }),
+    );
+    await waitForNthPost(posts, "/messages", 1);
+
+    const textOnly = okResult<"conversation.edit">(
+      await client.call("conversation.edit", { conversation, message: "msg-image", text: "see it again", key: "edit-text" }),
+    );
+    expect(textOnly.turn.length).toBeGreaterThan(0);
+    const keptBody = await waitForNthPost(posts, "/messages", 2);
+    expect(keptBody).toContain(IMAGE.toString("base64"));
+    const keptPage = okResult<"conversation.read">(await client.call("conversation.read", { conversation }));
+    const keptUser = keptPage.messages.find((item) => item.id === "msg-image");
+    expect(keptUser?.kind === "user" ? { text: keptUser.text, attachments: keptUser.attachments } : null).toEqual({
+      text: "see it again",
+      attachments: [firstAttachment],
+    });
+
+    const replaced = okResult<"conversation.edit">(
+      await client.call("conversation.edit", {
+        conversation,
+        message: "msg-image",
+        text: "see this instead",
+        key: "edit-files",
+        attachments: [secondAttachment],
+      }),
+    );
+    expect(replaced.turn.length).toBeGreaterThan(0);
+    const replacedBody = await waitForNthPost(posts, "/messages", 3);
+    expect(replacedBody).toContain(secondBytes.toString("base64"));
+    expect(replacedBody).not.toContain(IMAGE.toString("base64"));
+    const replacedPage = okResult<"conversation.read">(await client.call("conversation.read", { conversation }));
+    const replacedUser = replacedPage.messages.find((item) => item.id === "msg-image");
+    expect(replacedUser?.kind === "user" ? replacedUser.attachments : null).toEqual([secondAttachment]);
+  });
+
   it("records a file a bot sends as one message with name, type, and size", async () => {
     const fixture = await serve();
     await callMethod(fixture.daemon.socketPath, "bot.create", { id: "file-bot", name: "File bot" });
@@ -460,11 +544,24 @@ function sse(text: string): Response {
 }
 
 async function waitForPost(posts: { url: string; body: string }[], suffix: string): Promise<string> {
+  const found = await waitFor(() => posts.find((post) => post.url.endsWith(suffix)));
+  return found.body;
+}
+
+async function waitForNthPost(posts: { url: string; body: string }[], suffix: string, n: number): Promise<string> {
+  const found = await waitFor(() => {
+    const matching = posts.filter((post) => post.url.endsWith(suffix));
+    return matching.length >= n ? matching[n - 1] : undefined;
+  });
+  return found.body;
+}
+
+async function waitFor<T>(find: () => T | undefined): Promise<T> {
   const deadline = Date.now() + 8_000;
   for (;;) {
-    const found = posts.find((post) => post.url.endsWith(suffix));
-    if (found !== undefined) return found.body;
-    if (Date.now() > deadline) throw new Error(`no POST ${suffix}`);
+    const found = find();
+    if (found !== undefined) return found;
+    if (Date.now() > deadline) throw new Error("timed out waiting for a request");
     await new Promise((resolve) => {
       setTimeout(resolve, 20);
     });
