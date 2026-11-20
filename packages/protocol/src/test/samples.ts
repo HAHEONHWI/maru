@@ -540,6 +540,7 @@ export const METHOD_SAMPLES: MethodSamples = {
         status: "running",
         links: { url: "https://example.com/job/1" },
       },
+      { id: "worker-3", title: "Fix", kind: "local-agent", prompt: "Fix the test", bot: "bot-test", engine: "claude", folder: "/srv/work" },
     ],
     result: [sampleWorker],
   },

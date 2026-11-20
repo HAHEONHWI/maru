@@ -11,10 +11,9 @@ import {
   listWorkersFor,
   markConversationWorkersSeen,
   readWorkerInbox,
-  startWorker,
   updateWorker,
 } from "../workers/workers.js";
-import { rerunWorkerNow, steerWorkerNow, stopWorkerNow } from "../workers/launch.js";
+import { rerunWorkerNow, startWorkerNow, steerWorkerNow, stopWorkerNow } from "../workers/launch.js";
 import { deleteBotFile, listBotFiles, provisionBotFolder, readBotFile, removeBotFolder, writeBotFile } from "../bots/files.js";
 import { readProfile, writeProfile } from "../bots/profile.js";
 import { proposeConnectCard, resolveConnectCards } from "../connectors/card.js";
@@ -210,7 +209,7 @@ const HANDLERS: { readonly [M in MethodName]?: Handler<M> } = {
   },
   "routine.run": (services, caller, params) => runRoutine(services, caller, params),
   "worker.list": ({ db }, caller, params) => listWorkersFor(db, caller, params.bot, params.finishedBefore),
-  "worker.start": (services, caller, params) => startWorker(services, caller, params),
+  "worker.start": (services, caller, params) => startWorkerNow(services, caller, params),
   "worker.update": (services, caller, params) => updateWorker(services, caller, params),
   "worker.finish": (services, caller, params) => finishWorker(services, caller, params),
   "worker.inbox": ({ db }, caller, params) => readWorkerInbox(db, caller, params.id),

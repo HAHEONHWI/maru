@@ -24,6 +24,7 @@ export type WorkerArgs =
       readonly kind: Kind;
       readonly prompt: string;
       readonly engine?: string;
+      readonly folder?: string;
       readonly status?: Status;
       readonly links?: WorkerLinks;
     }
@@ -46,7 +47,7 @@ export type WorkerArgs =
 export const WORKER_USAGE = `  worker ls [--bot <id>] [--finished-before <iso>]
   worker start --title <title> --kind <kind> --prompt <text>
                                        [--id <id>] [--bot <id>] [--conversation <id>]
-                                       [--engine <name>] [--status <status>]
+                                       [--engine <name>] [--folder <path>] [--status <status>]
                                        [--url <url>] [--pr <url>] [--log <path>]
   worker update --id <id> [--status <status>] [--title <title>] [--progress <text>] [--activity <text>]
                                        [--url <url>] [--pr <url>] [--log <path>]
@@ -66,6 +67,7 @@ type Bag = {
   id?: string;
   kind?: Kind;
   engine?: string;
+  folder?: string;
   status?: Status;
   progress?: string;
   activity?: string;
@@ -118,12 +120,16 @@ export async function runWorker(args: WorkerArgs, socketPath: string, options: R
           ...(args.bot === undefined ? {} : { bot: args.bot }),
           ...(args.conversation === undefined ? {} : { conversation: args.conversation }),
           ...(args.engine === undefined ? {} : { engine: args.engine }),
+          ...(args.folder === undefined ? {} : { folder: args.folder }),
           ...(args.status === undefined ? {} : { status: args.status }),
           ...(args.links === undefined ? {} : { links: args.links }),
         },
         undefined,
         env,
       );
+      if (started.status === "failed" && args.status === undefined) {
+        return { exitCode: 1, stdout: "", stderr: `worker ${started.id} failed to start: ${started.progress ?? "unknown reason"}\n` };
+      }
       return { exitCode: 0, stdout: `started ${started.id}\n`, stderr: "" };
     }
     case "update": {
@@ -201,6 +207,7 @@ function parseStart(argv: readonly string[]): WorkerArgs {
     ...(bag.bot === undefined ? {} : { bot: bag.bot }),
     ...(bag.conversation === undefined ? {} : { conversation: bag.conversation }),
     ...(bag.engine === undefined ? {} : { engine: bag.engine }),
+    ...(bag.folder === undefined ? {} : { folder: bag.folder }),
     ...(bag.status === undefined ? {} : { status: bag.status }),
     ...(links === undefined ? {} : { links }),
   };
@@ -208,7 +215,7 @@ function parseStart(argv: readonly string[]): WorkerArgs {
 
 function parseUpdate(argv: readonly string[]): WorkerArgs {
   const bag = parseFlags(argv);
-  if (bag.positionals.length > 0 || bag.bot !== undefined || bag.conversation !== undefined || bag.prompt !== undefined || bag.kind !== undefined || bag.engine !== undefined || bag.finishedBefore !== undefined) {
+  if (bag.positionals.length > 0 || bag.bot !== undefined || bag.conversation !== undefined || bag.prompt !== undefined || bag.kind !== undefined || bag.engine !== undefined || bag.folder !== undefined || bag.finishedBefore !== undefined) {
     throw new UsageError("usage: maru worker update --id <id>");
   }
   if (bag.id === undefined) throw new UsageError("usage: maru worker update --id <id>");
@@ -256,6 +263,7 @@ function extra(bag: Bag, allowed: readonly (keyof Bag)[]): boolean {
     "id",
     "kind",
     "engine",
+    "folder",
     "status",
     "progress",
     "activity",
@@ -295,7 +303,7 @@ function parseFlags(argv: readonly string[]): Bag {
 }
 
 function flagValue(token: string): { flag: string; inline: string | null } | null {
-  const known = ["--bot", "--conversation", "--title", "--prompt", "--id", "--kind", "--engine", "--status", "--progress", "--activity", "--finished-before", "--url", "--pr", "--log"];
+  const known = ["--bot", "--conversation", "--title", "--prompt", "--id", "--kind", "--engine", "--folder", "--status", "--progress", "--activity", "--finished-before", "--url", "--pr", "--log"];
   for (const flag of known) {
     if (token === flag) return { flag, inline: null };
     const prefix = `${flag}=`;
@@ -330,6 +338,7 @@ function assign(bag: Bag, flag: string, value: string): void {
     if (bag.kind !== undefined) throw new UsageError("repeat --kind");
     bag.kind = oneOf(KINDS, value, "--kind must be terminal, local-agent, cloud-agent, ci, pr, or other");
   } else if (flag === "--engine") bag.engine = single(bag.engine, flag, value);
+  else if (flag === "--folder") bag.folder = single(bag.folder, flag, value);
   else if (flag === "--status") {
     if (bag.status !== undefined) throw new UsageError("repeat --status");
     bag.status = oneOf(STATUSES, value, "--status must be a worker status");

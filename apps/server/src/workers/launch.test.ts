@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import type { Worker } from "@chaeyn/maru-protocol";
 import { callMethod } from "../cli/client.js";
+import { run } from "../cli/run.js";
 import { DaemonError } from "../daemon/errors.js";
 import { MethodError } from "../protocol/errors.js";
 import {
@@ -11,6 +12,7 @@ import {
   checkWorker,
   hasLauncher,
   launchWorker,
+  launchesOnStart,
   parseRunProbe,
   parseWorkerTarget,
   runEngineOf,
@@ -147,6 +149,67 @@ describe("launchWorker and checkWorker", () => {
     expect((await refusal(() => launchWorker(world.services, "wrk-lost", { device: "dev-missing", folder: world.work }))).code).toBe("not_found");
     expect(tmuxWindows(world.runEnv)).toEqual([]);
     expect(existsSync(join(world.work, "input.log"))).toBe(false);
+  }, 60_000);
+});
+
+describe("worker.start", () => {
+  it("launches only a new terminal or local-agent Worker whose engine has a launcher", () => {
+    expect(launchesOnStart({ kind: "local-agent", engine: "claude" })).toBe(true);
+    expect(launchesOnStart({ kind: "terminal", engine: "cursor", folder: "/srv/work" })).toBe(true);
+    expect(launchesOnStart({ kind: "local-agent", engine: "codex" })).toBe(false);
+    expect(launchesOnStart({ kind: "local-agent" })).toBe(false);
+    expect(launchesOnStart({ kind: "cloud-agent", engine: "cursor" })).toBe(false);
+    expect(launchesOnStart({ kind: "local-agent", engine: "claude", status: "running" })).toBe(false);
+    expect(refused(() => launchesOnStart({ kind: "local-agent", engine: "codex", folder: "/srv/work" }))).toEqual({
+      code: "invalid_params",
+      message: "the engine codex has no launcher yet",
+    });
+    expect(refused(() => launchesOnStart({ kind: "local-agent", folder: "/srv/work" })).code).toBe("invalid_params");
+    expect(refused(() => launchesOnStart({ kind: "ci", engine: "claude", folder: "/srv/work" })).code).toBe("invalid_params");
+    expect(refused(() => launchesOnStart({ kind: "local-agent", engine: "claude", folder: "/srv/work", status: "queued" })).code).toBe("invalid_params");
+  });
+
+  it("launches on the primary in the named folder, once, and reports a failed launch", async () => {
+    const world = await bootTmuxWorld();
+    const socket = world.daemon.socketPath;
+    const bare = { title: "Hello", kind: "local-agent", prompt: "Say hello", bot: "bot-1", engine: "claude" } as const;
+    const params = { ...bare, id: "wrk-1", folder: world.work };
+    const started = await callMethod(socket, "worker.start", params);
+    expect(started).toMatchObject({ status: "running", device: world.primary, folder: world.work, capabilities: LIVE, bot: "bot-1" });
+    expect(tmuxWindows(world.runEnv)).toEqual([started.tmux]);
+    expect((await callMethod(socket, "worker.start", params)).tmux).toBe(started.tmux);
+    expect(tmuxWindows(world.runEnv)).toEqual([started.tmux]);
+
+    const home = await callMethod(socket, "worker.start", { ...bare, id: "wrk-home" });
+    expect(home).toMatchObject({ status: "running", folder: "~" });
+    await callMethod(socket, "settings.update", { key: "k-set", folder: world.work });
+    const preset = await callMethod(socket, "worker.start", { ...bare, id: "wrk-preset" });
+    expect(preset).toMatchObject({ status: "running", folder: world.work });
+
+    const recorded = await callMethod(socket, "worker.start", { ...bare, id: "wrk-codex", engine: "codex" });
+    expect(recorded).toMatchObject({ status: "running", tmux: null, device: null, capabilities: LIVE });
+    const refusedStart = await refusal(() => callMethod(socket, "worker.start", { ...params, id: "wrk-no", engine: "codex" }));
+    expect(refusedStart).toEqual({ code: "invalid_params", message: "the engine codex has no launcher yet" });
+    expect((await callMethod(socket, "worker.list", { bot: "bot-1" })).workers.map((worker) => worker.id).sort()).toEqual([
+      "wrk-1",
+      "wrk-codex",
+      "wrk-home",
+      "wrk-preset",
+    ]);
+
+    const cli = await run(
+      ["worker", "start", "--id", "wrk-lost", "--bot", "bot-1", "--title", "Lost", "--kind", "local-agent", "--prompt", "Say hello", "--engine", "claude", "--folder", join(world.work, "missing")],
+      { home: world.home, env: { MARU_HOME: world.dataDir } },
+    );
+    expect(cli.exitCode).toBe(1);
+    expect(cli.stderr).toContain("does not exist");
+    expect(await read(world, "wrk-lost")).toMatchObject({ status: "failed", capabilities: ["rerun"], tmux: null });
+    const ok = await run(
+      ["worker", "start", "--id", "wrk-cli", "--bot", "bot-1", "--title", "Cli", "--kind", "local-agent", "--prompt", "Say hello", "--engine", "claude-code", "--folder", world.work],
+      { home: world.home, env: { MARU_HOME: world.dataDir } },
+    );
+    expect(ok).toEqual({ exitCode: 0, stdout: "started wrk-cli\n", stderr: "" });
+    expect((await read(world, "wrk-cli")).status).toBe("running");
   }, 60_000);
 });
 

@@ -18,7 +18,9 @@ import {
 import type { LoopHost } from "../loop/engine.js";
 import type { Caller } from "../protocol/dispatch.js";
 import { MethodError } from "../protocol/errors.js";
+import { readPrimary } from "../devices/devices.js";
 import { openSource, requireRunnable } from "../runs/runs.js";
+import { readSettings } from "../settings/settings.js";
 import { nextWorkerStatus, type RunFact } from "./status.js";
 import {
   FINISHED_WORKER_STATUSES,
@@ -29,6 +31,7 @@ import {
   requireCapability,
   rerunWorker,
   settleWorker,
+  startWorker,
   steerWorker,
   stopWorker,
 } from "./workers.js";
@@ -46,6 +49,8 @@ const FOLLOW_UP_FILE = ".follow_up";
 const WATCH_INTERVAL_MS = 2_000;
 const STOP_POLL_MS = 100;
 const TERMINAL_GONE = "the worker's terminal is gone";
+const HOME_FOLDER = "~";
+const LAUNCH_KINDS: ReadonlySet<Worker["kind"]> = new Set(["terminal", "local-agent"]);
 
 const steerKeys = new WeakMap<DatabaseSync, Map<string, string>>();
 const rerunKeys = new WeakMap<DatabaseSync, Map<string, string>>();
@@ -92,6 +97,33 @@ export function runEngineOf(engine: string | null): RunEngine {
   const found = Object.hasOwn(WORKER_RUN_ENGINES, engine) ? WORKER_RUN_ENGINES[engine] : undefined;
   if (found === undefined) throw new MethodError("invalid_params", `the engine ${engine} has no launcher yet`);
   return found;
+}
+
+export async function startWorkerNow(host: WorkerHost, caller: Caller, params: Params<"worker.start">): Promise<Worker> {
+  const launching = launchesOnStart(params);
+  const fresh = readWorker(host.db, params.id) === null;
+  const worker = startWorker(host, caller, params);
+  if (!launching || !fresh) return worker;
+  try {
+    return await launchWorker(host, worker.id, {
+      device: readSettings(host.db).device ?? primaryDevice(host),
+      folder: params.folder ?? readSettings(host.db).folder ?? HOME_FOLDER,
+    });
+  } catch (error) {
+    const failed = settleWorker(host, worker.id, { status: "failed", progress: problemOf(error).slice(0, PROGRESS_MAX), capabilities: [] });
+    host.hub.flush();
+    return failed;
+  }
+}
+
+export function launchesOnStart(params: Pick<Params<"worker.start">, "kind" | "engine" | "status" | "folder">): boolean {
+  const asked = params.folder !== undefined;
+  if (!LAUNCH_KINDS.has(params.kind) || params.status !== undefined) {
+    if (asked) throw new MethodError("invalid_params", "only a terminal or local-agent worker with no status takes a folder");
+    return false;
+  }
+  if (asked) runEngineOf(params.engine ?? null);
+  return hasLauncher(params.engine);
 }
 
 export async function launchWorker(host: WorkerHost, id: string, place: WorkerPlace): Promise<Worker> {
@@ -254,6 +286,12 @@ function exitCodeOf(raw: string): number {
   return Number.isInteger(code) ? code : 1;
 }
 
+function primaryDevice(host: WorkerHost): string {
+  const primary = readPrimary(host.db);
+  if (primary === null) throw new MethodError("unavailable", "this server has no primary device");
+  return primary;
+}
+
 function placeOf(worker: Worker): WorkerPlace | null {
   if (!hasLauncher(worker.engine) || worker.device === null || worker.folder === null) return null;
   return { device: worker.device, folder: worker.folder };
@@ -342,7 +380,7 @@ async function windowClosed(run: OpenRun, graceMs: number): Promise<boolean> {
 }
 
 function problemOf(error: unknown): string {
-  return error instanceof Error ? error.message : "Maru could not stop the worker.";
+  return error instanceof Error ? error.message : "Maru could not reach the worker's device.";
 }
 
 async function markFollowUp(run: OpenRun): Promise<void> {

@@ -236,7 +236,7 @@ export const METHODS = {
   "worker.start": {
     params: object(
       { id, title: label, kind: oneOf(WORKER_KINDS), prompt: workerPrompt },
-      { bot: id, conversation: id, engine: workerEngine, status: oneOf(WORKER_STATUSES), links: workerLinks },
+      { bot: id, conversation: id, engine: workerEngine, status: oneOf(WORKER_STATUSES), links: workerLinks, folder: filePath },
     ),
     result: worker,
   },
