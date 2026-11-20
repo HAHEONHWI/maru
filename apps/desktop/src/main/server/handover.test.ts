@@ -208,9 +208,10 @@ describe('handover to Maru Server', () => {
       ['bot.update', 'main'],
       ['bot.update', 'helper'],
     ])
-    expect((retried[0]?.params as { key: string }).key).toBe(
-      (failed?.params as { key: string }).key,
-    )
+    const keyOf = (call: RequestFrame | undefined) =>
+      call === undefined ? undefined : (call.params as { key?: string }).key
+    expect(keyOf(retried[0])).toBe(keyOf(failed))
+    expect(keyOf(failed)).toMatch(/^handover-/)
     expect(server.bots().find((bot) => bot.id === 'main')?.appearance.avatar).toBe('gem')
   })
 

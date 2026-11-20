@@ -278,7 +278,7 @@ export function createServerHandover(deps: ServerHandoverDeps): ServerHandover {
       if (connected) attempt()
     },
     async idle() {
-      while (running) await running
+      for (let current = running; current !== null; current = running) await current
     },
     stop() {
       stopped = true
