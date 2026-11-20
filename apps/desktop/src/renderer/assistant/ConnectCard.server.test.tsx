@@ -133,7 +133,6 @@ async function openPanel(server: FakeMaruServer, signIn: ConnectorSignIn = NO_SI
   })
   const service = createServerConnectorsService({
     source: {
-      serverId: 'primary',
       url: () => server.url,
       isConnected: () => client.status().kind === 'connected',
       call: (method, params, answered) => client.call(method, params, answered),
