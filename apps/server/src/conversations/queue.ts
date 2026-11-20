@@ -23,6 +23,7 @@ ORDER BY ${QUEUE_ORDER}
 
 const KEY_LIMIT = 256;
 const queueKeys = new WeakMap<DatabaseSync, Map<string, unknown>>();
+const readThrough = new WeakMap<DatabaseSync, Map<string, number>>();
 
 interface QueueRow {
   readonly turnId: string;
@@ -59,6 +60,7 @@ export function editQueued(db: DatabaseSync, params: Params<"conversation.queue.
   return applyOnce(db, `edit:${params.key}`, () =>
     withTransaction(db, () => {
       const messageId = requireQueued(db, params.conversation, params.turn);
+      requireUnread(db, params.conversation, params.turn, messageId);
       db.prepare("UPDATE messages SET text = ?, data = json_set(COALESCE(data, '{}'), '$.editedAt', ?) WHERE id = ?").run(
         params.text,
         now,
@@ -79,6 +81,7 @@ export function removeQueued(db: DatabaseSync, params: Params<"conversation.queu
   return applyOnce(db, `remove:${params.key}`, () =>
     withTransaction(db, () => {
       const messageId = requireQueued(db, params.conversation, params.turn);
+      requireUnread(db, params.conversation, params.turn, messageId);
       db.prepare("UPDATE turns SET status = 'stopped', queued = 0, ended_at = ? WHERE id = ?").run(now, params.turn);
       db.prepare("UPDATE messages SET replaced_by = id WHERE id = ?").run(messageId);
       appendEvent(db, { type: "message", ref: messageId, createdAt: now });
@@ -124,6 +127,21 @@ export function requireQueued(db: DatabaseSync, conversationId: string, turnId: 
   return text(row, "id");
 }
 
+export function noteTurnRead(db: DatabaseSync, conversationId: string, seq: number): void {
+  const seqs = readThrough.get(db) ?? new Map<string, number>();
+  if (!readThrough.has(db)) readThrough.set(db, seqs);
+  seqs.set(conversationId, Math.max(seq, seqs.get(conversationId) ?? seq));
+}
+
+export function clearTurnRead(db: DatabaseSync, conversationId: string): void {
+  readThrough.get(db)?.delete(conversationId);
+}
+
+export function wasRead(db: DatabaseSync, conversationId: string, messageSeq: number): boolean {
+  const through = readThrough.get(db)?.get(conversationId);
+  return through !== undefined && through >= messageSeq;
+}
+
 /** The first result of a key is the answer to every repeat while the process remembers it. */
 export function applyOnce<T>(db: DatabaseSync, key: string, apply: () => T): T {
   const keys = queueKeys.get(db) ?? new Map<string, unknown>();
@@ -136,6 +154,12 @@ export function applyOnce<T>(db: DatabaseSync, key: string, apply: () => T): T {
   }
   keys.set(key, result);
   return result;
+}
+
+function requireUnread(db: DatabaseSync, conversationId: string, turnId: string, messageId: string): void {
+  const row = db.prepare("SELECT seq FROM messages WHERE id = ?").get(messageId);
+  if (row === undefined || !wasRead(db, conversationId, int(row, "seq"))) return;
+  throw new MethodError("conflict", `turn ${turnId} is queued, but the running turn has already read this message`);
 }
 
 function queueRows(db: DatabaseSync, conversationId: string): QueueRow[] {
