@@ -127,6 +127,7 @@ export function readOpenClawState(
     ready.map((agent) => agent.workspace),
     facts,
   );
+  const written = countWritten(transcripts);
 
   return {
     bots,
@@ -136,14 +137,26 @@ export function readOpenClawState(
     skipped: [...skipped, ...mcp.skipped],
     counts: {
       bots: { source: botSource, imported: bots.length },
-      messages: { source: messages, imported: messages },
-      cards: { source: cards, imported: cards },
+      messages: { source: messages, imported: written.messages },
+      cards: { source: cards, imported: written.cards },
       routines: { source: routines, imported: 0 },
       files: { source: fileSource, imported: fileSource },
       media: { source: media, imported: 0 },
       connectors: { source: mcp.source, imported: mcp.connectors.length },
     },
   };
+}
+
+function countWritten(transcripts: readonly PlannedTranscript[]): { readonly messages: number; readonly cards: number } {
+  let messages = 0;
+  let cards = 0;
+  for (const transcript of transcripts) {
+    for (const message of transcript.messages) {
+      if (message.kind === "card") cards += 1;
+      else messages += 1;
+    }
+  }
+  return { messages, cards };
 }
 
 interface WorkspaceInput {

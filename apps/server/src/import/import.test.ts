@@ -49,10 +49,10 @@ describe("maru import openclaw", () => {
       expect(result.stderr).not.toContain(secret);
       expect(treeContains(dataDir, secret)).toBe(false);
     }
-    expect(treeContains(dataDir, LINES.helloAtlas)).toBe(false);
-    expect(treeContains(dataDir, LINES.replyAtlas)).toBe(false);
-    expect(treeContains(dataDir, LINES.cardAtlas)).toBe(false);
-    expect(treeContains(dataDir, LINES.helloBeacon)).toBe(false);
+    expect(treeContains(dataDir, LINES.helloAtlas)).toBe(true);
+    expect(treeContains(dataDir, LINES.replyAtlas)).toBe(true);
+    expect(treeContains(dataDir, LINES.cardAtlas)).toBe(true);
+    expect(treeContains(dataDir, LINES.helloBeacon)).toBe(true);
     expect(treeContains(dataDir, OUTSIDE_BODY)).toBe(false);
     expect(existsSync(join(dataDir, "bots", "atlas", "link"))).toBe(false);
     expect(existsSync(join(dataDir, "bots", "atlas", "media", "pic.bin"))).toBe(false);
@@ -216,8 +216,8 @@ describe("maru import openclaw", () => {
     expect(readFileSync(join(dataDir, "bots", "beacon", "instructions.md"), "utf8")).toContain(BEACON.agents);
 
     expect(result.stdout).toContain("| bots | 2 | 2 |");
-    expect(result.stdout).toContain("| messages | 3 | 0 |");
-    expect(result.stdout).toContain("| cards | 1 | 0 |");
+    expect(result.stdout).toContain("| messages | 10 | 9 |");
+    expect(result.stdout).toContain("| cards | 2 | 1 |");
     expect(result.stdout).toContain("| routines | 2 | 0 |");
     expect(result.stdout).toContain("| files | 11 | 11 |");
     expect(result.stdout).toContain("| media | 1 | 0 |");

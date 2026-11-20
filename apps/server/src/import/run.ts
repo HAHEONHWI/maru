@@ -23,7 +23,6 @@ import {
   type KnownConnector,
   type PlannedBot,
   type PlannedFile,
-  type PlannedMessage,
   type PlannedTranscript,
   type Skipped,
 } from "./model.js";
