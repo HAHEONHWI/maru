@@ -16,7 +16,6 @@ import { useChatControls } from './useChatControls'
 
 const KEY = 'agent:scout:main'
 const LIVE: BotConnection = {
-  backend: 'maru-server',
   connected: true,
   status: { kind: 'connected' },
 }
@@ -272,7 +271,7 @@ describe('composer controls for a Maru Server bot', () => {
   it('turns the controls off while Maru Server is not connected', async () => {
     const view = openWindow(
       { controls: () => Promise.reject(new Error('offline')) },
-      { backend: 'maru-server', connected: false, status: { kind: 'off' } },
+      { connected: false, status: { kind: 'off' } },
     )
     expect(
       await view.findByRole('button', {
