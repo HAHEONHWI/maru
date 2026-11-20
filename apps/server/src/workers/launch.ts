@@ -8,7 +8,7 @@ import {
   parseRunId,
   parseTmuxTarget,
   remotePath,
-  type RunEngine,
+  type LaunchEngine,
   type RunId,
   type RunState,
   type RunsSource,
@@ -36,9 +36,10 @@ import {
   stopWorker,
 } from "./workers.js";
 
-export const WORKER_RUN_ENGINES: Readonly<Record<string, RunEngine>> = {
+export const WORKER_RUN_ENGINES: Readonly<Record<string, LaunchEngine>> = {
   claude: "claude-code",
   "claude-code": "claude-code",
+  codex: "codex",
   cursor: "cursor",
 };
 
@@ -92,7 +93,7 @@ export function hasLauncher(engine: string | null | undefined): boolean {
   return engine !== null && engine !== undefined && Object.hasOwn(WORKER_RUN_ENGINES, engine);
 }
 
-export function runEngineOf(engine: string | null): RunEngine {
+export function runEngineOf(engine: string | null): LaunchEngine {
   if (engine === null) throw new MethodError("invalid_params", "a launched worker needs an engine");
   const found = Object.hasOwn(WORKER_RUN_ENGINES, engine) ? WORKER_RUN_ENGINES[engine] : undefined;
   if (found === undefined) throw new MethodError("invalid_params", `the engine ${engine} has no launcher yet`);
