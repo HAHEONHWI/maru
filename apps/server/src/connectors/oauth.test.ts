@@ -1,0 +1,420 @@
+import type { DatabaseSync } from "node:sqlite";
+import { afterEach, describe, expect, it } from "vitest";
+import { eventsAfter, migrate, openDatabase } from "../db/database.js";
+import { removeTempDirs, tempDatabaseFile } from "../db/temp-database.test-util.js";
+import { MethodError } from "../protocol/errors.js";
+import type { FetchLike } from "../providers/types.js";
+import type { SecretStore } from "../secrets/store.js";
+import {
+  addConnection,
+  addConnector,
+  callConnection,
+  listConnectors,
+  readConnection,
+  removeConnection,
+  testConnection,
+  type McpClient,
+  type McpToolList,
+} from "./connectors.js";
+
+const ORIGIN = "http://127.0.0.1:9";
+const RESOURCE = `${ORIGIN}/mcp`;
+const ACCESS = "access-canary-0123456789";
+const REFRESH = "refresh-canary-0123456789";
+const SECRET = "secret-canary-0123456789";
+const NOW = "2026-11-19T00:00:00.000Z";
+const NOW_MS = Date.parse(NOW);
+
+const tool: McpToolList = {
+  name: "search",
+  title: "Search",
+  description: "find pages",
+  inputSchema: { type: "object" },
+};
+
+const databases: DatabaseSync[] = [];
+
+afterEach(() => {
+  for (const db of databases.splice(0)) db.close();
+  removeTempDirs();
+});
+
+describe("oauth connections", () => {
+  it("seals a credential and keeps the refresh token and client secret out of the list", async () => {
+    const db = open();
+    const secrets = memorySecrets();
+    const issuer = scriptedIssuer();
+    addCloud(db);
+    const added = await addConnection(db, secrets, oauthParams("cloud-1", far()), NOW, {
+      fetch: issuer.fetch,
+      mcp: listing("ok"),
+    });
+    expect(added.state).toBe("connected");
+    expect(added.issuer).toBe(ORIGIN);
+    expect(added.clientId).toBe("client-1");
+    expect(added.scopes).toEqual(["files.read"]);
+    expect(added.tools).toHaveLength(1);
+    const seal = await secrets.get("connection/cloud-1");
+    expect(seal).toContain(REFRESH);
+    expect(seal).toContain(SECRET);
+    expect(seal).toContain(ACCESS);
+    const visible = JSON.stringify({ added, listed: listConnectors(db), events: eventsAfter(db, 0) });
+    expect(visible).not.toContain(REFRESH);
+    expect(visible).not.toContain(SECRET);
+    expect(visible).not.toContain(ACCESS);
+    expect(issuer.posts).toBe(0);
+    await removeConnection(db, secrets, "cloud-1", NOW);
+    expect(await secrets.get("connection/cloud-1")).toBeNull();
+    expect(readConnection(db, "cloud-1")).toBeNull();
+  });
+
+  it("refuses a wrong issuer and a bad resource without writing a seal", async () => {
+    const db = open();
+    const secrets = memorySecrets();
+    const issuer = scriptedIssuer();
+    addCloud(db);
+    const wrong = oauthParams("cloud-1", far());
+    wrong.oauth.issuer = "https://auth.example.test";
+    const refused = await refusal(
+      addConnection(db, secrets, wrong, NOW, { fetch: issuer.fetch, mcp: listing("ok") }),
+    );
+    expect(refused.code).toBe("invalid_params");
+    expect(refused.message).toBe("the authorization server does not match this connector");
+    expect(readConnection(db, "cloud-1")).toBeNull();
+    expect(await secrets.get("connection/cloud-1")).toBeNull();
+    expect(issuer.posts).toBe(0);
+
+    let fetched = false;
+    const quiet: FetchLike = () => {
+      fetched = true;
+      return Promise.reject(new Error("fetch was not used"));
+    };
+    const resource = oauthParams("cloud-2", far());
+    resource.oauth.resource = "https://example.com/other";
+    const mismatched = await refusal(
+      addConnection(db, secrets, resource, NOW, { fetch: quiet, mcp: listing("ok") }),
+    );
+    expect(mismatched.message).toBe("the resource does not match this connector");
+    expect(fetched).toBe(false);
+    expect(await secrets.get("connection/cloud-2")).toBeNull();
+
+    const endpoint = oauthParams("cloud-3", far());
+    endpoint.oauth.tokenEndpoint = `${ORIGIN}/other`;
+    const token = await refusal(
+      addConnection(db, secrets, endpoint, NOW, { fetch: issuer.fetch, mcp: listing("ok") }),
+    );
+    expect(token.message).toBe("the token endpoint does not match this connector");
+    expect(await secrets.get("connection/cloud-3")).toBeNull();
+
+    const offline: FetchLike = () => Promise.reject(new TypeError("offline"));
+    const discovered = await refusal(
+      addConnection(db, secrets, oauthParams("cloud-4", far()), NOW, { fetch: offline, mcp: listing("ok") }),
+    );
+    expect(discovered.message).toBe("the authorization server could not be discovered");
+    expect(readConnection(db, "cloud-4")).toBeNull();
+    expect(await secrets.get("connection/cloud-4")).toBeNull();
+  });
+
+  it("writes one rotated refresh token when two refreshes overlap", async () => {
+    const db = open();
+    const secrets = memorySecrets();
+    const issuer = scriptedIssuer();
+    issuer.delayMs = 50;
+    addCloud(db);
+    const mcp = listing("ok");
+    await addConnection(db, secrets, oauthParams("cloud-1", far()), NOW, { fetch: issuer.fetch, mcp });
+    await expireSoon(secrets, "cloud-1");
+    issuer.posts = 0;
+    const puts = secrets.puts;
+    const [first, second] = await Promise.all([
+      testConnection(db, secrets, mcp, "cloud-1", NOW, issuer.fetch),
+      testConnection(db, secrets, mcp, "cloud-1", NOW, issuer.fetch),
+    ]);
+    expect(first).toEqual({ outcome: "ok", tools: 1 });
+    expect(second).toEqual({ outcome: "ok", tools: 1 });
+    expect(issuer.posts).toBe(1);
+    expect(secrets.puts - puts).toBe(1);
+    const seal = await secrets.get("connection/cloud-1");
+    expect(seal).toContain("refresh-2");
+    expect(seal).not.toContain(REFRESH);
+    expect(readConnection(db, "cloud-1")?.state).toBe("connected");
+  });
+
+  it("ends invalid_grant in needs_auth and does not refresh again", async () => {
+    const db = open();
+    const secrets = memorySecrets();
+    const issuer = scriptedIssuer();
+    issuer.mode = "invalid_grant";
+    addCloud(db);
+    const mcp = listing("ok");
+    await addConnection(db, secrets, oauthParams("cloud-1", far()), NOW, { fetch: issuer.fetch, mcp });
+    await expireSoon(secrets, "cloud-1");
+    issuer.posts = 0;
+    const failed = await testConnection(db, secrets, mcp, "cloud-1", NOW, issuer.fetch);
+    expect(failed.outcome).toBe("failed");
+    expect(readConnection(db, "cloud-1")?.state).toBe("needs_auth");
+    expect(issuer.posts).toBe(1);
+    expect(await secrets.get("connection/cloud-1")).toContain(REFRESH);
+    const again = await testConnection(db, secrets, mcp, "cloud-1", NOW, issuer.fetch);
+    expect(again.outcome).toBe("failed");
+    await callConnection(db, secrets, mcp, "cloud-1", "search", {}, NOW, issuer.fetch);
+    expect(issuer.posts).toBe(1);
+    expect(await secrets.get("connection/cloud-1")).toContain(REFRESH);
+  });
+
+  it("remembers the scope union when the server returns insufficient_scope", async () => {
+    const db = open();
+    const secrets = memorySecrets();
+    const issuer = scriptedIssuer();
+    addCloud(db);
+    const added = await addConnection(db, secrets, oauthParams("cloud-1", far()), NOW, {
+      fetch: issuer.fetch,
+      mcp: listing("permission"),
+    });
+    expect(added.state).toBe("needs_permission");
+    expect(added.detail).toBe("need files");
+    expect(added.scopes).toEqual(["files.read", "files.write"]);
+    expect(issuer.posts).toBe(0);
+    expect(await secrets.get("connection/cloud-1")).toContain(REFRESH);
+  });
+
+  it("keeps the previous refresh token when refresh cannot reach the network", async () => {
+    const db = open();
+    const secrets = memorySecrets();
+    const issuer = scriptedIssuer();
+    issuer.mode = "network";
+    addCloud(db);
+    const mcp = listing("ok");
+    await addConnection(db, secrets, oauthParams("cloud-1", far()), NOW, { fetch: issuer.fetch, mcp });
+    await expireSoon(secrets, "cloud-1");
+    issuer.posts = 0;
+    const tested = await testConnection(db, secrets, mcp, "cloud-1", NOW, issuer.fetch);
+    expect(tested).toEqual({ outcome: "ok", tools: 1 });
+    expect(issuer.posts).toBe(1);
+    expect(readConnection(db, "cloud-1")?.state).toBe("connected");
+    expect(await secrets.get("connection/cloud-1")).toContain(REFRESH);
+    expect(await secrets.get("connection/cloud-1")).not.toContain("refresh-2");
+  });
+
+  it("refreshes once after a 401 and then needs sign-in", async () => {
+    const db = open();
+    const secrets = memorySecrets();
+    const issuer = scriptedIssuer();
+    addCloud(db);
+    let lists = 0;
+    const mcp: McpClient = {
+      listTools() {
+        lists += 1;
+        return Promise.resolve({ ok: false, error: "unauthorized", kind: "auth" });
+      },
+    };
+    const added = await addConnection(db, secrets, oauthParams("cloud-1", far()), NOW, { fetch: issuer.fetch, mcp });
+    expect(added.state).toBe("needs_auth");
+    expect(lists).toBe(2);
+    expect(issuer.posts).toBe(1);
+    lists = 0;
+    const again = await testConnection(db, secrets, mcp, "cloud-1", NOW, issuer.fetch);
+    expect(again.outcome).toBe("failed");
+    expect(lists).toBe(0);
+    expect(issuer.posts).toBe(1);
+  });
+
+  it("replaces the seal on a second sign-in and refuses the other shapes", async () => {
+    const db = open();
+    const secrets = memorySecrets();
+    const issuer = scriptedIssuer();
+    addCloud(db);
+    const mcp = listing("ok");
+    await addConnection(db, secrets, oauthParams("cloud-1", far()), NOW, { fetch: issuer.fetch, mcp });
+    const next = oauthParams("cloud-1", far(), "refresh-next");
+    const replaced = await addConnection(db, secrets, next, NOW, { fetch: issuer.fetch, mcp });
+    expect(replaced.state).toBe("connected");
+    expect(await secrets.get("connection/cloud-1")).toContain("refresh-next");
+    expect(await secrets.get("connection/cloud-1")).not.toContain(REFRESH);
+
+    const both = await refusal(
+      addConnection(
+        db,
+        secrets,
+        { ...oauthParams("cloud-2", far()), fields: [{ field: "token", value: "x" }] },
+        NOW,
+        { fetch: issuer.fetch, mcp },
+      ),
+    );
+    expect(both.message).toBe("a connection takes fields or an oauth credential");
+    expect(readConnection(db, "cloud-2")).toBeNull();
+
+    addConnector(db, {
+      id: "notes",
+      title: "Notes",
+      auth: "key",
+      target: { transport: "http", url: RESOURCE },
+      keyFields: [{ id: "token", label: "Token", where: "header", name: "Authorization", secret: true }],
+    }, NOW);
+    const keyed = await refusal(
+      addConnection(db, secrets, { ...oauthParams("notes-1", far()), connector: "notes", label: "work" }, NOW, {
+        fetch: issuer.fetch,
+        mcp,
+      }),
+    );
+    expect(keyed.message).toBe("this connector does not take an oauth credential");
+    expect(await secrets.get("connection/notes-1")).toBeNull();
+
+    addConnector(db, {
+      id: "desk",
+      title: "Desk",
+      auth: "oauth",
+      target: { transport: "stdio", command: "notes", args: [], cwd: null },
+    }, NOW);
+    let fetched = false;
+    const quiet: FetchLike = () => {
+      fetched = true;
+      return Promise.reject(new Error("fetch was not used"));
+    };
+    const local = await refusal(
+      addConnection(db, secrets, { ...oauthParams("desk-1", far()), connector: "desk" }, NOW, { fetch: quiet, mcp }),
+    );
+    expect(local.message).toBe("an oauth connector needs a remote url");
+    expect(fetched).toBe(false);
+    expect(await secrets.get("connection/desk-1")).toBeNull();
+  });
+});
+
+function open(): DatabaseSync {
+  const db = openDatabase(tempDatabaseFile());
+  migrate(db);
+  databases.push(db);
+  return db;
+}
+
+function addCloud(db: DatabaseSync): void {
+  addConnector(db, { id: "cloud", title: "Cloud", auth: "oauth", target: { transport: "http", url: RESOURCE } }, NOW);
+}
+
+function far(): string {
+  return new Date(NOW_MS + 3_600_000).toISOString();
+}
+
+function oauthParams(id: string, expiresAt: string, refresh = REFRESH) {
+  return {
+    id,
+    connector: "cloud",
+    label: "work",
+    oauth: {
+      issuer: ORIGIN,
+      tokenEndpoint: `${ORIGIN}/token`,
+      clientId: "client-1",
+      clientSecret: SECRET,
+      accessToken: ACCESS,
+      refreshToken: refresh,
+      expiresAt,
+      scopes: ["files.read"] as string[],
+      resource: RESOURCE,
+    },
+  };
+}
+
+function listing(kind: "ok" | "permission"): McpClient {
+  return {
+    listTools() {
+      if (kind === "permission") {
+        return Promise.resolve({ ok: false, error: "need files", kind: "permission", scope: "files.write" });
+      }
+      return Promise.resolve({ ok: true, tools: [tool] });
+    },
+  };
+}
+
+function scriptedIssuer(): { fetch: FetchLike; posts: number; mode: "ok" | "invalid_grant" | "network"; delayMs: number } {
+  const state: { fetch: FetchLike; posts: number; mode: "ok" | "invalid_grant" | "network"; delayMs: number } = {
+    posts: 0,
+    mode: "ok",
+    delayMs: 0,
+    fetch: () => Promise.reject(new Error("fetch was not installed")),
+  };
+  const fetch: FetchLike = async (input) => {
+    const url = requestUrl(input);
+    if (url.pathname.includes("oauth-protected-resource")) {
+      return json({ resource: RESOURCE, authorization_servers: [ORIGIN] });
+    }
+    if (url.pathname.includes("oauth-authorization-server")) {
+      return json({
+        issuer: ORIGIN,
+        authorization_endpoint: `${ORIGIN}/authorize`,
+        token_endpoint: `${ORIGIN}/token`,
+        response_types_supported: ["code"],
+        code_challenge_methods_supported: ["S256"],
+      });
+    }
+    if (url.pathname === "/token") {
+      state.posts += 1;
+      if (state.delayMs > 0) await new Promise((resolve) => setTimeout(resolve, state.delayMs));
+      if (state.mode === "invalid_grant") return json({ error: "invalid_grant" }, 400);
+      if (state.mode === "network") throw new TypeError("offline");
+      return json({
+        access_token: "access-2",
+        token_type: "Bearer",
+        expires_in: 3600,
+        refresh_token: "refresh-2",
+        scope: "files.read",
+      });
+    }
+    return json({ error: "not_found" }, 404);
+  };
+  state.fetch = fetch;
+  return state;
+}
+
+function requestUrl(input: Parameters<FetchLike>[0]): URL {
+  if (typeof input === "string") return new URL(input);
+  if (input instanceof URL) return input;
+  return new URL(input.url);
+}
+
+function json(body: unknown, status = 200): Response {
+  return new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
+}
+
+async function expireSoon(secrets: SecretStore, id: string): Promise<void> {
+  const blob = await secrets.get(`connection/${id}`);
+  if (blob === null) throw new Error("missing seal");
+  const parsed: unknown = JSON.parse(blob);
+  if (typeof parsed !== "object" || parsed === null) throw new Error("seal was not an object");
+  const next = { ...parsed, expiresAt: new Date(NOW_MS + 30_000).toISOString() };
+  await secrets.put(`connection/${id}`, JSON.stringify(next));
+}
+
+function memorySecrets(): SecretStore & { puts: number } {
+  const values = new Map<string, string>();
+  const store = {
+    puts: 0,
+    filePath: "memory",
+    source: () => "unlock" as const,
+    locked: () => false,
+    reason: () => "",
+    put(id: string, value: string) {
+      store.puts += 1;
+      values.set(id, value);
+      return Promise.resolve();
+    },
+    get: (id: string) => Promise.resolve(values.get(id) ?? null),
+    delete(id: string) {
+      values.delete(id);
+      return Promise.resolve();
+    },
+    ids: () => Promise.resolve([...values.keys()]),
+    unlock: () => Promise.resolve(),
+    close: () => Promise.resolve(),
+  };
+  return store;
+}
+
+async function refusal(value: Promise<unknown>): Promise<MethodError> {
+  try {
+    await value;
+  } catch (error) {
+    if (error instanceof MethodError) return error;
+    throw error;
+  }
+  throw new Error("expected a method error");
+}

@@ -243,7 +243,10 @@ const HANDLERS: { readonly [M in MethodName]?: Handler<M> } = {
   },
   "connection.add": async (services, _caller, params) => {
     const now = services.now().toISOString();
-    const added = await addConnection(services.db, services.secrets, params, now);
+    const added = await addConnection(services.db, services.secrets, params, now, {
+      fetch: services.fetch,
+      mcp: services.mcp,
+    });
     const plugin = readConnector(services.db, added.connector)?.plugin ?? null;
     const continuations = resolveConnectCards(
       services.db,
@@ -262,8 +265,8 @@ const HANDLERS: { readonly [M in MethodName]?: Handler<M> } = {
   "connection.update": ({ db, now }, _caller, params) => updateConnection(db, params, now().toISOString()),
   "connection.remove": ({ db, secrets, mcp, now }, _caller, params) =>
     removeConnection(db, secrets, params.id, now().toISOString(), mcp),
-  "connection.test": ({ db, secrets, mcp, now }, _caller, params) =>
-    testConnection(db, secrets, mcp, params.id, now().toISOString()),
+  "connection.test": ({ db, secrets, mcp, fetch, now }, _caller, params) =>
+    testConnection(db, secrets, mcp, params.id, now().toISOString(), fetch),
   "plugin.catalog": ({ db }, _caller, params) => catalogPlugins(db, params.query ?? ""),
   "plugin.install": ({ db, dataDir, now }, caller, params) =>
     installPlugin(db, dataDir, params, now().toISOString(), actorOf(caller)),

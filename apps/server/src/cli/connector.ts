@@ -8,9 +8,11 @@ import {
   type SettingValue,
   type ToolRule,
 } from "@chaeyn/maru-protocol";
+import { clientMetadataUrl, signInConnector } from "@chaeyn/maru-sign-in";
 import { TURN_TOKEN_ENV } from "../approvals/token.js";
 import { DaemonError, UsageError } from "../daemon/errors.js";
 import { promptPassphrase, readStdin } from "../secrets/passphrase.js";
+import { openBrowser, readRedirectLine } from "./account.js";
 import { callMethod } from "./client.js";
 import type { CliResult, RunOptions } from "./run.js";
 
@@ -47,7 +49,7 @@ export type ConnectorArgs =
       readonly settings?: readonly SettingValue[];
     }
   | { readonly action: "rm"; readonly id: string }
-  | { readonly action: "signin"; readonly connector: string; readonly label: string; readonly id?: string }
+  | { readonly action: "signin"; readonly connector: string; readonly label: string; readonly id?: string; readonly clientId?: string }
   | { readonly action: "signout"; readonly connector: string; readonly label: string }
   | { readonly action: "test"; readonly connector: string; readonly label: string };
 
@@ -61,8 +63,8 @@ export const CONNECTOR_USAGE = `  connector ls                         list conn
   connector set <connector>/<label> [--label <new>] [--notes <text>] [--default]
                                        [--setting <field>=<value>]
   connector rm <id>                    remove a connector
-  connector signin <connector> --label <label> [--id <id>]
-                                       read keys and store a connection
+  connector signin <connector> --label <label> [--id <id>] [--client-id <id>]
+                                       read keys, or sign in with oauth
   connector signout <connector>/<label>
                                        remove a connection
   connector test <connector>/<label>   check a connection
@@ -137,6 +139,7 @@ export async function runConnector(args: ConnectorArgs, socketPath: string, opti
       const listed = await callMethod(socketPath, "connector.list", {}, undefined, options.env);
       const connector = listed.connectors.find((item) => item.id === args.connector);
       if (connector === undefined) throw new DaemonError("not_found", `no connector ${args.connector}`);
+      if (connector.auth === "oauth") return signInOAuth(args, connector, socketPath, options);
       const fields = await readSecretFields(connector.keyFields, options);
       const added = await callMethod(socketPath, "connection.add", {
         id: args.id ?? `${args.connector}-${args.label}`,
@@ -345,6 +348,7 @@ function parseSignin(argv: readonly string[]): ConnectorArgs {
   let connector: string | undefined;
   let label: string | undefined;
   let id: string | undefined;
+  let clientId: string | undefined;
   for (let index = 0; index < argv.length; index += 1) {
     const token = argv[index];
     if (token === undefined) break;
@@ -361,6 +365,12 @@ function parseSignin(argv: readonly string[]): ConnectorArgs {
       index = read.index;
       continue;
     }
+    if (token === "--client-id" || token.startsWith("--client-id=")) {
+      const read = readOption(argv, index, "--client-id");
+      clientId = read.value;
+      index = read.index;
+      continue;
+    }
     if (token.startsWith("-")) throw new UsageError(`unknown option ${token}`);
     if (connector !== undefined) throw new UsageError("usage: maru connector signin <connector> --label <label>");
     connector = token;
@@ -368,7 +378,100 @@ function parseSignin(argv: readonly string[]): ConnectorArgs {
   if (connector === undefined || label === undefined) {
     throw new UsageError("usage: maru connector signin <connector> --label <label>");
   }
-  return { action: "signin", connector, label, ...(id === undefined ? {} : { id }) };
+  return { action: "signin", connector, label, ...(id === undefined ? {} : { id }), ...(clientId === undefined ? {} : { clientId }) };
+}
+
+async function signInOAuth(
+  args: Extract<ConnectorArgs, { action: "signin" }>,
+  connector: Connector,
+  socketPath: string,
+  options: RunOptions,
+): Promise<CliResult> {
+  if (connector.target.transport !== "http") {
+    throw new DaemonError("invalid-params", "an oauth connector needs a remote url");
+  }
+  const id = args.id ?? `${args.connector}-${args.label}`;
+  const existing = connector.connections.find((item) => item.id === id);
+  const storedClient = existing?.clientId;
+  const clientId = args.clientId ?? (storedClient === null || storedClient === undefined ? undefined : storedClient);
+  const remembered = existing?.scopes ?? [];
+  const scope = remembered.length > 0 ? remembered.join(" ") : undefined;
+  const secret = args.clientId === undefined ? undefined : await takeClientSecret(options);
+  const pasteAbort = new AbortController();
+  let pasted = "";
+  try {
+    const signed = await signInConnector({
+      serverUrl: connector.target.url,
+      fetch: options.fetch ?? fetch,
+      now: new Date(),
+      clientMetadataUrl: clientMetadataUrl(options.env ?? process.env),
+      ...(clientId === undefined ? {} : { clientId }),
+      ...(secret?.value === undefined ? {} : { clientSecret: secret.value }),
+      ...(scope === undefined ? {} : { scope }),
+      open: async (authorizeUrl) => {
+        const opener = options.open ?? ((url: string) => openBrowser(url, options.platform ?? process.platform));
+        const opened = await opener(authorizeUrl);
+        if (!opened) pasted = `${authorizeUrl}\n`;
+        return opened;
+      },
+      readPaste:
+        options.readPaste ??
+        (() => {
+          if (secret?.hold === true && options.stdinText === secret.source) return firstLine(secret.paste);
+          return readRedirectLine(options, pasteAbort.signal);
+        }),
+      ...(options.signal === undefined ? {} : { signal: options.signal }),
+    });
+    if (!signed.ok) throw new Error("a client id is required");
+    const credential = signed.credential;
+    const added = await callMethod(socketPath, "connection.add", {
+      id,
+      connector: args.connector,
+      label: args.label,
+      oauth: {
+        issuer: credential.issuer,
+        tokenEndpoint: credential.tokenEndpoint,
+        clientId: credential.clientId,
+        ...(credential.clientSecret === undefined ? {} : { clientSecret: credential.clientSecret }),
+        accessToken: credential.accessToken,
+        refreshToken: credential.refreshToken,
+        expiresAt: credential.expiresAt,
+        scopes: [...credential.scopes],
+        resource: credential.resource,
+      },
+    }, undefined, options.env);
+    return { exitCode: 0, stdout: `signed in ${added.connector}/${added.label}\n`, stderr: pasted };
+  } finally {
+    pasteAbort.abort();
+  }
+}
+
+async function takeClientSecret(options: RunOptions): Promise<{ readonly value?: string; readonly hold: boolean; readonly source?: string; readonly paste: string }> {
+  if (options.stdinText !== undefined) {
+    const split = splitSecret(options.stdinText);
+    return { ...split, source: options.stdinText };
+  }
+  if (process.stdin.isTTY) {
+    const value = await promptPassphrase("client secret: ");
+    return { hold: false, paste: "", ...(value.length === 0 ? {} : { value }) };
+  }
+  const split = splitSecret(await readStdin());
+  return { ...split, hold: true };
+}
+
+function splitSecret(text: string): { readonly value?: string; readonly hold: boolean; readonly paste: string } {
+  const parts = text.split(/\r?\n/);
+  const first = parts[0] ?? "";
+  const rest = parts.slice(1).join("\n");
+  const url = first.startsWith("http://") || first.startsWith("https://");
+  if (!url && rest.length > 0) {
+    return { hold: true, paste: rest, ...(first.length === 0 ? {} : { value: first }) };
+  }
+  return { hold: false, paste: text };
+}
+
+function firstLine(text: string): string {
+  return text.split(/\r?\n/, 1)[0] ?? "";
 }
 
 async function propose(

@@ -478,7 +478,7 @@ describe("calls and refresh", () => {
       T0,
     );
     await expect(addConnection(db, secrets, { id: "cloud-1", connector: "cloud", label: "work" }, T0)).rejects.toThrow(
-      "oauth sign-in is not available yet",
+      "an oauth connection needs a credential",
     );
     await expect(addConnection(db, secrets, { id: "desk-1", connector: "desk", label: "work" }, T0)).rejects.toThrow(
       "local sign-in is not available yet",
@@ -488,10 +488,11 @@ describe("calls and refresh", () => {
         id, connector_id, label, state, detail, issuer, client_id, granted_scopes, settings, notes, tools, tools_fetched_at, last_error, created_at
       ) VALUES ('cloud-1', 'cloud', 'work', 'loading', NULL, NULL, NULL, '[]', '[]', '', '[]', NULL, NULL, ?)`,
     ).run(T0);
-    await expect(testConnection(db, secrets, client, "cloud-1", T0)).rejects.toThrow("oauth sign-in is not available yet");
-    await expect(callConnection(db, secrets, client, "cloud-1", "echo", {}, T0)).rejects.toThrow(
-      "oauth sign-in is not available yet",
-    );
+    await expect(testConnection(db, secrets, client, "cloud-1", T0)).rejects.toThrow("this connection has no credential");
+    await expect(callConnection(db, secrets, client, "cloud-1", "echo", {}, T0)).resolves.toMatchObject({
+      ok: false,
+      state: "loading",
+    });
     expect(requests).toBe(0);
   });
 });

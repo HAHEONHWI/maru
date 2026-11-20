@@ -30,6 +30,7 @@ import {
   label,
   message,
   modelList,
+  oauthCredential,
   permissionMode,
   routine,
   routineRun,
@@ -433,7 +434,7 @@ export const METHODS = {
     result: message,
   },
   "connection.add": {
-    params: object({ id, connector: slug, label: slug }, { fields: settingValues }),
+    params: object({ id, connector: slug, label: slug }, { fields: settingValues, oauth: oauthCredential }),
     result: connection,
   },
   "connection.update": {

@@ -215,6 +215,7 @@ async function openListeners(options: ServeOptions, paths: DataPaths, host: stri
     options.mcp ??
     createMcpClient({
       env: options.env ?? process.env,
+      ...(options.fetch === undefined ? {} : { fetch: options.fetch }),
       onToolsChanged(session, tools) {
         const live = holder.services;
         if (live === undefined) return;
@@ -255,7 +256,7 @@ async function openListeners(options: ServeOptions, paths: DataPaths, host: stri
     migrate(db);
     registerPrimary(db, services.now().toISOString());
     interruptRunningTurns(db, services.now().toISOString());
-    previousRunner = installToolRunner({ db, dataDir: paths.root, secrets, mcp });
+    previousRunner = installToolRunner({ db, dataDir: paths.root, secrets, mcp, fetch: services.fetch });
     sockets = attachWebSocket(tcp, logger, services, options.pingIntervalMs);
     await listenTcp(tcp, listenPort, host);
     state.port = boundPort(tcp);

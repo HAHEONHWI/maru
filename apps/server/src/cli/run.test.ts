@@ -160,6 +160,10 @@ describe("maru commands", () => {
       command: "connector",
       connector: { action: "signin", connector: "notes", label: "work" },
     });
+    expect(parseArgs(["connector", "signin", "notes", "--label", "work", "--client-id", "client"])).toEqual({
+      command: "connector",
+      connector: { action: "signin", connector: "notes", label: "work", clientId: "client" },
+    });
     expect(parseArgs(["connector", "signout", "notes/work"])).toEqual({
       command: "connector",
       connector: { action: "signout", connector: "notes", label: "work" },

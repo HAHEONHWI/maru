@@ -22,8 +22,18 @@ import { canonicalJson } from "../permissions/canonical.js";
 import { effectFor, ruleEffect } from "../permissions/effect.js";
 import { DaemonError } from "../daemon/errors.js";
 import { MethodError } from "../protocol/errors.js";
+import type { FetchLike } from "../providers/types.js";
 import type { SecretStore } from "../secrets/store.js";
 import { STDIO_START_ERROR } from "./client.js";
+import {
+  assertOAuthCredential,
+  encodeOAuthSeal,
+  parseOAuthSeal,
+  sealSecretValues,
+  unionScopes,
+  useOAuthCredential,
+  type OAuthAccess,
+} from "./oauth.js";
 
 const CONNECTOR_COLUMNS =
   "id, title, plugin_id, transport, url, command, args, cwd, auth, key_fields, guidelines, tool_rules, trust_read_only, default_connection_id, enabled";
@@ -51,6 +61,7 @@ export type CallToolOutcome =
       readonly error: string;
       readonly kind: ListFailureKind;
       readonly deferred?: boolean;
+      readonly scope?: string;
     };
 
 export type ConnectionSignal = "disable" | "enable" | "attempt" | "listed" | "auth" | "permission" | "failed";
@@ -62,7 +73,7 @@ export type CallConnectionResult =
 export interface McpClient {
   listTools(input: {
     readonly target: ConnectorTarget;
-    readonly auth: "key" | "none";
+    readonly auth: "key" | "none" | "oauth";
     readonly headers: Readonly<Record<string, string>>;
     readonly env: Readonly<Record<string, string>>;
     readonly session?: string;
@@ -70,12 +81,18 @@ export interface McpClient {
   }): Promise<
     | { readonly ok: true; readonly tools: readonly McpToolList[] }
     | { readonly ok: false; readonly unavailable: true }
-    | { readonly ok: false; readonly error: string; readonly kind?: ListFailureKind; readonly deferred?: boolean }
+    | {
+        readonly ok: false;
+        readonly error: string;
+        readonly kind?: ListFailureKind;
+        readonly deferred?: boolean;
+        readonly scope?: string;
+      }
   >;
   deferred?(session: string): boolean;
   callTool?(input: {
     readonly target: ConnectorTarget;
-    readonly auth: "key" | "none";
+    readonly auth: "key" | "none" | "oauth";
     readonly headers: Readonly<Record<string, string>>;
     readonly env: Readonly<Record<string, string>>;
     readonly session?: string;
@@ -218,7 +235,7 @@ export async function removeConnector(
   const current = readConnector(db, id);
   if (current === null) return {};
   const ids = current.connections.map((connection) => connection.id);
-  await deleteSealed(secrets, ids, hasSecret(current));
+  await deleteSealed(secrets, ids, sealsCredential(current));
   const deleted = withTransaction(db, () => {
     if (readConnector(db, id) === null) return false;
     db.prepare("UPDATE connectors SET default_connection_id = NULL WHERE id = ?").run(id);
@@ -255,10 +272,20 @@ export async function addConnection(
   secrets: SecretStore,
   params: Params<"connection.add">,
   now: string,
+  deps?: { readonly fetch?: FetchLike; readonly mcp?: McpClient },
 ): Promise<Connection> {
   const connector = readConnector(db, params.connector);
   if (connector === null) throw new MethodError("not_found", `no connector ${params.connector}`);
-  if (connector.auth === "oauth" || connector.auth === "local") refuseLaterAuth(connector.auth);
+  if (params.oauth !== undefined && params.fields !== undefined) {
+    throw new MethodError("invalid_params", "a connection takes fields or an oauth credential");
+  }
+  if (connector.auth === "local") refuseLaterAuth();
+  if (connector.auth === "oauth") {
+    return addOAuthConnection(db, secrets, connector, params, now, deps?.fetch ?? fetch, deps?.mcp ?? unavailableMcpClient);
+  }
+  if (params.oauth !== undefined) {
+    throw new MethodError("invalid_params", "this connector does not take an oauth credential");
+  }
   const existing = readConnection(db, params.id);
   if (existing !== null) {
     await repairBlob(secrets, connector, existing.id, params.fields ?? []);
@@ -333,7 +360,7 @@ export async function removeConnection(
   if (current === null) return {};
   const connector = readConnector(db, current.connector);
   if (connector === null) throw new Error(`connection ${id} has no connector`);
-  await deleteSealed(secrets, [id], hasSecret(connector));
+  await deleteSealed(secrets, [id], sealsCredential(connector));
   const deleted = withTransaction(db, () => {
     const row = readConnection(db, id);
     if (row === null) return false;
@@ -362,12 +389,16 @@ export async function testConnection(
   mcp: McpClient,
   id: string,
   now: string,
+  fetchImpl?: FetchLike,
 ): Promise<Result<"connection.test">> {
   const current = readConnection(db, id);
   if (current === null) throw new MethodError("not_found", `no connection ${id}`);
   const connector = readConnector(db, current.connector);
   if (connector === null) throw new Error(`connection ${id} has no connector`);
-  if (connector.auth === "oauth" || connector.auth === "local") refuseLaterAuth(connector.auth);
+  if (connector.auth === "local") refuseLaterAuth();
+  if (connector.auth === "oauth") {
+    return testOAuthConnection(db, secrets, mcp, connector, current, now, fetchImpl ?? fetch);
+  }
   if (!connector.enabled || current.state === "disabled") {
     return { outcome: "failed", error: connectionStateMessage("disabled") };
   }
@@ -413,7 +444,7 @@ export async function replaceCachedTools(
   const current = readConnection(db, id);
   if (current === null || current.state === "disabled") return;
   const connector = readConnector(db, current.connector);
-  if (connector === null || connector.auth === "oauth" || connector.auth === "local") return;
+  if (connector === null || connector.auth === "local") return;
   const material = await loadMaterial(secrets, connector, current);
   const accepted = acceptTools(tools, material.secrets, connector);
   if (!accepted.ok) {
@@ -443,12 +474,16 @@ export async function callConnection(
   tool: string,
   args: unknown,
   now: string,
+  fetchImpl?: FetchLike,
 ): Promise<CallConnectionResult> {
   const current = readConnection(db, id);
   if (current === null) throw new MethodError("not_found", `no connection ${id}`);
   const connector = readConnector(db, current.connector);
   if (connector === null) throw new Error(`connection ${id} has no connector`);
-  if (connector.auth === "oauth" || connector.auth === "local") refuseLaterAuth(connector.auth);
+  if (connector.auth === "local") refuseLaterAuth();
+  if (connector.auth === "oauth") {
+    return callOAuthConnection(db, secrets, mcp, connector, current, tool, args, now, fetchImpl ?? fetch);
+  }
   if (!isPlainObject(args)) throw new MethodError("invalid_params", "arguments must be an object");
   if (!connector.enabled || current.state === "disabled") return refused("disabled");
   if (current.state !== "connected") return refused(current.state);
@@ -469,6 +504,274 @@ export async function callConnection(
   } catch (error) {
     const message = error instanceof Error ? error.message : "the MCP client failed";
     return finishCall(db, id, now, material.secrets, "failed", message);
+  }
+}
+
+const OAUTH_REJECTED = "the authorization server rejected the credential";
+const OAUTH_UNREACHABLE = "the authorization server could not be reached";
+
+async function addOAuthConnection(
+  db: DatabaseSync,
+  secrets: SecretStore,
+  connector: Connector,
+  params: Params<"connection.add">,
+  now: string,
+  fetchImpl: FetchLike,
+  mcp: McpClient,
+): Promise<Connection> {
+  const credential = params.oauth;
+  if (credential === undefined) throw new MethodError("invalid_params", "an oauth connection needs a credential");
+  const existing = readConnection(db, params.id);
+  if (existing !== null && existing.connector !== params.connector) return existing;
+  await assertOAuthCredential(connector, credential, fetchImpl);
+  if (secrets.locked()) throw lockedError(secrets);
+  const blob = encodeOAuthSeal(credential);
+  if (existing !== null) {
+    await putSeal(secrets, params.id, blob);
+    withTransaction(db, () => {
+      if (readConnection(db, params.id) === null) return;
+      db.prepare(
+        "UPDATE connections SET issuer = ?, client_id = ?, granted_scopes = ?, state = 'loading', detail = NULL, last_error = NULL WHERE id = ?",
+      ).run(credential.issuer, credential.clientId, JSON.stringify([...credential.scopes]), params.id);
+      appendEvent(db, { type: "connection", ref: params.id, createdAt: now });
+    });
+  } else {
+    if (accountExists(db, params.id)) throw new MethodError("conflict", "that id is already an account");
+    if (labelTaken(db, params.connector, params.label, null)) {
+      throw new MethodError("conflict", "that label is already used");
+    }
+    await putSeal(secrets, params.id, blob);
+    try {
+      insertConnection(db, params, [], "loading", now, {
+        issuer: credential.issuer,
+        clientId: credential.clientId,
+        scopes: credential.scopes,
+      });
+    } catch (error) {
+      if (readConnection(db, params.id) === null) {
+        await discardSecret(secrets, params.id);
+        if (isUnique(error)) throw new MethodError("conflict", "that label is already used");
+        throw error;
+      }
+    }
+  }
+  await settleOAuthList(db, secrets, mcp, connector, params.id, now, fetchImpl);
+  return mustConnection(db, params.id);
+}
+
+async function testOAuthConnection(
+  db: DatabaseSync,
+  secrets: SecretStore,
+  mcp: McpClient,
+  connector: Connector,
+  current: Connection,
+  now: string,
+  fetchImpl: FetchLike,
+): Promise<Result<"connection.test">> {
+  if (!connector.enabled || current.state === "disabled") {
+    return { outcome: "failed", error: connectionStateMessage("disabled") };
+  }
+  const exchanged = await settleOAuthList(db, secrets, mcp, connector, current.id, now, fetchImpl);
+  if (!exchanged.ok) return { outcome: "failed", error: exchanged.error };
+  const stored = readConnection(db, current.id);
+  if (stored === null) throw new MethodError("not_found", `no connection ${current.id}`);
+  if (stored.state !== "connected") return { outcome: "failed", error: connectionStateMessage(stored.state) };
+  return { outcome: "ok", tools: stored.tools.length };
+}
+
+async function callOAuthConnection(
+  db: DatabaseSync,
+  secrets: SecretStore,
+  mcp: McpClient,
+  connector: Connector,
+  current: Connection,
+  tool: string,
+  args: unknown,
+  now: string,
+  fetchImpl: FetchLike,
+): Promise<CallConnectionResult> {
+  if (!isPlainObject(args)) throw new MethodError("invalid_params", "arguments must be an object");
+  if (!connector.enabled || current.state === "disabled") return refused("disabled");
+  if (current.state !== "connected") return refused(current.state);
+  if (mcp.callTool === undefined) return finishCall(db, current.id, now, [], "failed", "the MCP client is not available yet");
+  const callTool = mcp.callTool.bind(mcp);
+  const exchanged = await withOAuth(db, secrets, current.id, now, fetchImpl, (access) =>
+    callTool({
+      target: connector.target,
+      auth: "oauth",
+      headers: { Authorization: access.authorization },
+      env: {},
+      session: current.id,
+      name: tool,
+      arguments: args,
+    }),
+  );
+  if (!exchanged.ok) {
+    const stored = readConnection(db, current.id);
+    const state = stored?.state ?? "error";
+    return { ok: false, state, message: connectionStateMessage(state) };
+  }
+  return { ok: true, result: exchanged.value.result };
+}
+
+async function settleOAuthList(
+  db: DatabaseSync,
+  secrets: SecretStore,
+  mcp: McpClient,
+  connector: Connector,
+  id: string,
+  now: string,
+  fetchImpl: FetchLike,
+): Promise<{ readonly ok: true } | { readonly ok: false; readonly error: string }> {
+  const exchanged = await withOAuth(db, secrets, id, now, fetchImpl, async (access) => {
+    if (mcp.deferred?.(id) === true) return { ok: false as const, error: STDIO_START_ERROR, kind: "error" as const };
+    try {
+      const listed = await mcp.listTools({
+        target: connector.target,
+        auth: "oauth",
+        headers: { Authorization: access.authorization },
+        env: {},
+        session: id,
+        onAttempt() {
+          applyConnection(db, id, now, { signal: "attempt" });
+        },
+      });
+      if (!listed.ok && "unavailable" in listed) {
+        return { ok: false as const, error: "the MCP client is not available yet", kind: "error" as const };
+      }
+      return listed;
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "the MCP client failed";
+      return { ok: false as const, error: message, kind: "error" as const };
+    }
+  });
+  if (!exchanged.ok) return exchanged;
+  const accepted = acceptTools(exchanged.value.tools, exchanged.secrets, connector);
+  if (!accepted.ok) {
+    const message = clip(redact(accepted.error, exchanged.secrets));
+    applyConnection(db, id, now, { signal: "failed", message });
+    return { ok: false, error: message };
+  }
+  const stored = applyConnection(db, id, now, { signal: "listed", tools: accepted.tools });
+  if (stored === null) throw new MethodError("not_found", `no connection ${id}`);
+  if (stored.state !== "connected") return { ok: false, error: connectionStateMessage(stored.state) };
+  return { ok: true };
+}
+
+async function withOAuth<
+  T extends
+    | { readonly ok: true }
+    | { readonly ok: false; readonly error?: string; readonly kind?: ListFailureKind; readonly scope?: string },
+>(
+  db: DatabaseSync,
+  secrets: SecretStore,
+  id: string,
+  now: string,
+  fetchImpl: FetchLike,
+  run: (access: { readonly authorization: string; readonly secrets: readonly string[] }) => Promise<T>,
+): Promise<
+  | { readonly ok: true; readonly value: Extract<T, { readonly ok: true }>; readonly secrets: readonly string[] }
+  | { readonly ok: false; readonly error: string }
+> {
+  const first = await accessFor(db, secrets, id, now, fetchImpl);
+  if (!first.ok) return failAccess(db, id, now, first);
+  const value = await run(first);
+  if (isOk(value)) return { ok: true, value, secrets: first.secrets };
+  const problem = failureOf(value);
+  if (!problem.auth) return storeOAuthProblem(db, id, now, problem, first.secrets);
+  const second = await accessFor(db, secrets, id, now, fetchImpl, first.accessToken);
+  if (!second.ok) return failAccess(db, id, now, second);
+  const retried = await run(second);
+  if (isOk(retried)) return { ok: true, value: retried, secrets: second.secrets };
+  const again = failureOf(retried);
+  return storeOAuthProblem(db, id, now, again.auth ? { ...again, error: OAUTH_REJECTED } : again, second.secrets);
+}
+
+function isOk<T extends { readonly ok: boolean }>(value: T): value is Extract<T, { readonly ok: true }> {
+  return value.ok;
+}
+
+function failureOf(value: {
+  readonly ok: boolean;
+  readonly error?: string;
+  readonly kind?: ListFailureKind;
+  readonly scope?: string;
+}): { readonly auth: boolean; readonly permission: boolean; readonly error: string; readonly scope?: string } {
+  return {
+    auth: value.kind === "auth",
+    permission: value.kind === "permission",
+    error: value.error ?? "the MCP client failed",
+    ...(value.scope === undefined ? {} : { scope: value.scope }),
+  };
+}
+
+function storeOAuthProblem(
+  db: DatabaseSync,
+  id: string,
+  now: string,
+  problem: { readonly auth: boolean; readonly permission: boolean; readonly error: string; readonly scope?: string },
+  hidden: readonly string[],
+): { readonly ok: false; readonly error: string } {
+  const message = clip(redact(problem.error, hidden));
+  const signal = problem.auth ? "auth" : problem.permission ? "permission" : "failed";
+  const scopes = problem.permission ? unionScopes(readConnection(db, id)?.scopes ?? [], problem.scope) : undefined;
+  applyConnection(db, id, now, { signal, message, ...(scopes === undefined ? {} : { scopes }) });
+  return { ok: false, error: message };
+}
+
+async function accessFor(
+  db: DatabaseSync,
+  secrets: SecretStore,
+  id: string,
+  now: string,
+  fetchImpl: FetchLike,
+  usedAccessToken?: string,
+): Promise<OAuthAccess> {
+  return useOAuthCredential({
+    id,
+    fetch: fetchImpl,
+    now: new Date(now),
+    scopes: readConnection(db, id)?.scopes ?? [],
+    ...(usedAccessToken === undefined ? {} : { force: true, usedAccessToken }),
+    readState: () => readConnection(db, id)?.state ?? null,
+    readBlob: async () => {
+      try {
+        return await secrets.get(connectionSecretId(id));
+      } catch (error) {
+        rethrowSeal(error);
+      }
+    },
+    writeBlob: (blob) => putSeal(secrets, id, blob),
+    markNeedsAuth: () => {
+      applyConnection(db, id, now, { signal: "auth", message: OAUTH_REJECTED });
+    },
+  });
+}
+
+function failAccess(
+  db: DatabaseSync,
+  id: string,
+  now: string,
+  access: Extract<OAuthAccess, { readonly ok: false }>,
+): { readonly ok: false; readonly error: string } {
+  if (access.reason === "missing") throw new MethodError("unavailable", "this connection has no credential");
+  if (access.reason === "needs_auth") {
+    const row = readConnection(db, id);
+    const message = row !== null && row.lastError !== null && row.lastError.length > 0 ? row.lastError : OAUTH_REJECTED;
+    if (row !== null && row.state !== "needs_auth") {
+      applyConnection(db, id, now, { signal: "auth", message });
+    }
+    return { ok: false, error: message };
+  }
+  applyConnection(db, id, now, { signal: "failed", message: OAUTH_UNREACHABLE });
+  return { ok: false, error: OAUTH_UNREACHABLE };
+}
+
+async function putSeal(secrets: SecretStore, id: string, blob: string): Promise<void> {
+  try {
+    await secrets.put(connectionSecretId(id), blob);
+  } catch (error) {
+    rethrowSeal(error);
   }
 }
 
@@ -502,6 +805,7 @@ function insertConnection(
   plain: readonly SettingValue[],
   state: "loading" | "needs_auth",
   now: string,
+  oauth?: { readonly issuer: string; readonly clientId: string; readonly scopes: readonly string[] },
 ): Connection {
   return withTransaction(db, () => {
     const already = readConnection(db, params.id);
@@ -514,8 +818,18 @@ function insertConnection(
       `INSERT INTO connections (
         id, connector_id, label, state, detail, issuer, client_id, granted_scopes, settings, notes,
         tools, tools_fetched_at, last_error, created_at
-      ) VALUES (?, ?, ?, ?, NULL, NULL, NULL, '[]', ?, '', '[]', NULL, NULL, ?)`,
-    ).run(params.id, params.connector, params.label, state, JSON.stringify(plain), now);
+      ) VALUES (?, ?, ?, ?, NULL, ?, ?, ?, ?, '', '[]', NULL, NULL, ?)`,
+    ).run(
+      params.id,
+      params.connector,
+      params.label,
+      state,
+      oauth?.issuer ?? null,
+      oauth?.clientId ?? null,
+      JSON.stringify(oauth?.scopes ?? []),
+      JSON.stringify(plain),
+      now,
+    );
     appendEvent(db, { type: "connection", ref: params.id, createdAt: now });
     if (existingCount === 0) {
       db.prepare("UPDATE connectors SET default_connection_id = ? WHERE id = ?").run(params.id, params.connector);
@@ -644,6 +958,17 @@ interface Material {
 }
 
 async function loadMaterial(secrets: SecretStore, connector: Connector, connection: Connection): Promise<Material> {
+  if (connector.auth === "oauth") {
+    if (secrets.locked()) throw lockedError(secrets);
+    let blob: string | null;
+    try {
+      blob = await secrets.get(connectionSecretId(connection.id));
+    } catch (error) {
+      rethrowSeal(error);
+    }
+    const seal = blob === null ? null : parseOAuthSeal(blob);
+    return { headers: {}, env: {}, secrets: seal === null ? [] : [...sealSecretValues(seal)] };
+  }
   const values = new Map<string, string>();
   const hidden: string[] = [];
   if (connector.auth === "key" && hasSecret(connector)) {
@@ -699,6 +1024,7 @@ interface ConnectionWrite {
   readonly signal: ConnectionSignal;
   readonly message?: string;
   readonly tools?: Connection["tools"];
+  readonly scopes?: readonly string[];
 }
 
 interface StoredFields {
@@ -759,10 +1085,19 @@ function applyConnection(db: DatabaseSync, id: string, now: string, write: Conne
       if (dropped.length > 0) dropConnectorAllowlist(db, row.connector, dropped, now);
     }
     const next = project(row, write, now);
-    if (next === null) return row;
+    const scopesChanged = write.scopes !== undefined && canonicalJson(write.scopes) !== canonicalJson(row.scopes);
+    if (next === null && !scopesChanged) return row;
+    const stored = next ?? {
+      state: row.state,
+      detail: row.detail,
+      lastError: row.lastError,
+      tools: row.tools,
+      toolsFetchedAt: row.toolsFetchedAt,
+    };
+    const scopes = write.scopes !== undefined && scopesChanged ? write.scopes : row.scopes;
     db.prepare(
-      "UPDATE connections SET state = ?, detail = ?, last_error = ?, tools = ?, tools_fetched_at = ? WHERE id = ?",
-    ).run(next.state, next.detail, next.lastError, JSON.stringify(next.tools), next.toolsFetchedAt, id);
+      "UPDATE connections SET state = ?, detail = ?, last_error = ?, tools = ?, tools_fetched_at = ?, granted_scopes = ? WHERE id = ?",
+    ).run(stored.state, stored.detail, stored.lastError, JSON.stringify(stored.tools), stored.toolsFetchedAt, JSON.stringify(scopes), id);
     appendEvent(db, { type: "connection", ref: id, createdAt: now });
     return mustConnection(db, id);
   });
@@ -942,13 +1277,16 @@ function assertDistinctFields(fields: readonly KeyField[]): void {
   if (ids.size !== fields.length) throw new MethodError("invalid_params", "key field ids must be unique");
 }
 
-function refuseLaterAuth(auth: "oauth" | "local"): never {
-  if (auth === "oauth") throw new MethodError("unavailable", "oauth sign-in is not available yet");
+function refuseLaterAuth(): never {
   throw new MethodError("unavailable", "local sign-in is not available yet");
 }
 
 function hasSecret(connector: Connector): boolean {
   return connector.keyFields.some((field) => field.secret);
+}
+
+function sealsCredential(connector: Connector): boolean {
+  return connector.auth === "oauth" || hasSecret(connector);
 }
 
 /** Seal key for a connection. The slash cannot appear in an account id. */
