@@ -678,6 +678,10 @@ const WORKER_ADAPTER_SQL = `
 ALTER TABLE workers ADD COLUMN adapter TEXT CHECK (adapter IS NULL OR json_valid(adapter));
 `;
 
+const QUEUE_ORDER_SQL = `
+ALTER TABLE turns ADD COLUMN queue_order INTEGER;
+`;
+
 export const MIGRATIONS: readonly Migration[] = [
   {
     version: 1,
@@ -776,6 +780,11 @@ export const MIGRATIONS: readonly Migration[] = [
     version: 19,
     name: "worker_adapter",
     sql: WORKER_ADAPTER_SQL,
+  },
+  {
+    version: 20,
+    name: "queue_order",
+    sql: QUEUE_ORDER_SQL,
   },
 ];
 

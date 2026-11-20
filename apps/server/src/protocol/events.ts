@@ -148,8 +148,10 @@ export function renderEvent(db: DatabaseSync, event: StoredEvent, runs: RunsCont
       }
       return { event: "prefs", seq: event.seq, data: { change: "appearance", ...readAppearance(db, prefs.bot) } };
     }
-    case "queue":
+    case "queue": {
+      if (readConversation(db, ref) === null) return null;
       return { event: "conversation.queue", seq: event.seq, data: { conversation: ref, items: listQueue(db, ref) } };
+    }
     case "routine": {
       const routine = readRoutine(db, ref);
       const data = routine === null ? { change: "delete" as const, id: ref } : { change: "upsert" as const, routine };

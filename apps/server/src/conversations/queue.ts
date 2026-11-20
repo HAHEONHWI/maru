@@ -1,68 +1,164 @@
 import type { DatabaseSync } from "node:sqlite";
-import type { Attachment, Params, QueuedItem, Result } from "@chaeyn/maru-protocol";
-import type { Row } from "../db/rows.js";
-import { text, textOrNull } from "../db/rows.js";
+import type { Params, QueuedItem, Result } from "@chaeyn/maru-protocol";
+import { appendEvent, withTransaction } from "../db/database.js";
+import { int, text, textOrNull } from "../db/rows.js";
 import { MethodError } from "../protocol/errors.js";
+import { readProtocolMessage, readProtocolTurn } from "./messages.js";
+
+/** Run order of waiting turns. A moved turn carries the sort key of the slot it took. */
+export const QUEUE_ORDER = "COALESCE(turns.queue_order, turns.rowid) ASC, turns.rowid ASC";
 
 const QUEUE_SQL = `
-SELECT turns.id AS turn_id, messages.id AS message_id, messages.text AS text, messages.data AS data,
-       messages.created_at AS created_at
+SELECT turns.id AS turn_id, messages.id AS message_id,
+       json_extract(messages.data, '$.editedAt') AS edited_at,
+       COALESCE(turns.queue_order, turns.rowid) AS sort_key
 FROM turns
 JOIN messages ON messages.turn_id = turns.id AND messages.kind = 'user' AND messages.replaced_by IS NULL
 WHERE turns.conversation_id = ?
   AND turns.status = 'running'
   AND turns.queued = 1
   AND turns.trigger = 'user'
-ORDER BY turns.rowid ASC
+ORDER BY ${QUEUE_ORDER}
 `;
 
+const KEY_LIMIT = 256;
+const queueKeys = new WeakMap<DatabaseSync, Map<string, unknown>>();
+
+interface QueueRow {
+  readonly turnId: string;
+  readonly messageId: string;
+  readonly editedAt: string | null;
+  readonly sortKey: number;
+}
+
 export function listQueue(db: DatabaseSync, conversationId: string): QueuedItem[] {
-  const rows = db.prepare(QUEUE_SQL).all(conversationId);
-  return rows.map((row, position) => toQueuedItem(row, position));
+  const items: QueuedItem[] = [];
+  for (const row of queueRows(db, conversationId)) {
+    const message = readProtocolMessage(db, row.messageId);
+    if (message?.kind !== "user") continue;
+    items.push({
+      turn: row.turnId,
+      message: message.id,
+      text: message.text,
+      attachments: message.attachments,
+      createdAt: message.createdAt,
+      editedAt: row.editedAt,
+      position: items.length,
+    });
+  }
+  return items;
 }
 
 export function readQueue(db: DatabaseSync, params: Params<"conversation.queue.list">): Result<"conversation.queue.list"> {
-  const conversation = db.prepare("SELECT 1 FROM conversations WHERE id = ?").get(params.conversation);
-  if (conversation === undefined) throw new MethodError("not_found", `no conversation ${params.conversation}`);
+  requireConversation(db, params.conversation);
   return { items: listQueue(db, params.conversation) };
 }
 
-function toQueuedItem(row: Row, position: number): QueuedItem {
-  const data = parseData(row);
-  const editedAt = data["editedAt"];
-  return {
-    turn: text(row, "turn_id"),
-    message: text(row, "message_id"),
-    text: textOrNull(row, "text") ?? "",
-    attachments: attachmentsOf(data["attachments"]),
-    createdAt: text(row, "created_at"),
-    editedAt: typeof editedAt === "string" ? editedAt : null,
-    position,
-  };
+export function editQueued(db: DatabaseSync, params: Params<"conversation.queue.edit">, now: string): QueuedItem {
+  if (params.text.trim().length === 0) throw new MethodError("invalid_params", "text must not be blank");
+  return applyOnce(db, `edit:${params.key}`, () =>
+    withTransaction(db, () => {
+      const messageId = requireQueued(db, params.conversation, params.turn);
+      db.prepare("UPDATE messages SET text = ?, data = json_set(COALESCE(data, '{}'), '$.editedAt', ?) WHERE id = ?").run(
+        params.text,
+        now,
+        messageId,
+      );
+      appendEvent(db, { type: "message", ref: messageId, createdAt: now });
+      appendEvent(db, { type: "conversation", ref: params.conversation, createdAt: now });
+      appendEvent(db, { type: "queue", ref: params.conversation, createdAt: now });
+      const item = listQueue(db, params.conversation).find((candidate) => candidate.turn === params.turn);
+      if (item === undefined) throw new Error("the edited turn left the queue");
+      return item;
+    }),
+  );
 }
 
-function parseData(row: Row): Record<string, unknown> {
-  const raw = textOrNull(row, "data");
-  if (raw === null) return {};
-  const value = JSON.parse(raw) as unknown;
-  if (typeof value !== "object" || value === null || Array.isArray(value)) return {};
-  return value as Record<string, unknown>;
+/** End a waiting turn as `stopped` and hide its message by marking the row replaced by itself. */
+export function removeQueued(db: DatabaseSync, params: Params<"conversation.queue.remove">, now: string): Record<string, never> {
+  return applyOnce(db, `remove:${params.key}`, () =>
+    withTransaction(db, () => {
+      const messageId = requireQueued(db, params.conversation, params.turn);
+      db.prepare("UPDATE turns SET status = 'stopped', queued = 0, ended_at = ? WHERE id = ?").run(now, params.turn);
+      db.prepare("UPDATE messages SET replaced_by = id WHERE id = ?").run(messageId);
+      appendEvent(db, { type: "message", ref: messageId, createdAt: now });
+      appendEvent(db, { type: "turn", ref: params.turn, createdAt: now });
+      appendEvent(db, { type: "conversation", ref: params.conversation, createdAt: now });
+      appendEvent(db, { type: "queue", ref: params.conversation, createdAt: now });
+      return {};
+    }),
+  );
 }
 
-function attachmentsOf(value: unknown): Attachment[] {
-  if (!Array.isArray(value)) return [];
-  const attachments: Attachment[] = [];
-  for (const item of value) {
-    if (typeof item !== "object" || item === null || Array.isArray(item)) continue;
-    const record = item as Record<string, unknown>;
-    const media = record["media"];
-    const name = record["name"];
-    const type = record["type"];
-    const size = record["size"];
-    if (typeof media !== "string" || typeof name !== "string" || typeof type !== "string" || typeof size !== "number") {
-      continue;
-    }
-    attachments.push({ media, name, type, size });
+export function moveQueued(db: DatabaseSync, params: Params<"conversation.queue.move">, now: string): Result<"conversation.queue.move"> {
+  return applyOnce(db, `move:${params.key}`, () =>
+    withTransaction(db, () => {
+      requireQueued(db, params.conversation, params.turn);
+      const rows = queueRows(db, params.conversation);
+      const from = rows.findIndex((row) => row.turnId === params.turn);
+      const to = Math.min(params.index, rows.length - 1);
+      if (from === to) return { items: listQueue(db, params.conversation) };
+      const moved = moveItem(rows, from, to);
+      const update = db.prepare("UPDATE turns SET queue_order = ? WHERE id = ?");
+      moved.forEach((row, slot) => update.run(rows[slot]?.sortKey ?? row.sortKey, row.turnId));
+      appendEvent(db, { type: "queue", ref: params.conversation, createdAt: now });
+      return { items: listQueue(db, params.conversation) };
+    }),
+  );
+}
+
+/**
+ * The user message of a turn that is still waiting, or a refusal. Call inside
+ * the transaction that writes, so a turn that started in between is `conflict`.
+ */
+export function requireQueued(db: DatabaseSync, conversationId: string, turnId: string): string {
+  const turn = readProtocolTurn(db, turnId);
+  if (turn === null || turn.conversation !== conversationId || turn.trigger !== "user") {
+    throw new MethodError("not_found", `no queued turn ${turnId}`);
   }
-  return attachments;
+  if (turn.state !== "queued") throw new MethodError("conflict", `turn ${turnId} is ${turn.state}`);
+  const row = db
+    .prepare("SELECT id FROM messages WHERE turn_id = ? AND kind = 'user' AND replaced_by IS NULL ORDER BY seq ASC LIMIT 1")
+    .get(turnId);
+  if (row === undefined) throw new MethodError("not_found", `no queued turn ${turnId}`);
+  return text(row, "id");
+}
+
+/** The first result of a key is the answer to every repeat while the process remembers it. */
+export function applyOnce<T>(db: DatabaseSync, key: string, apply: () => T): T {
+  const keys = queueKeys.get(db) ?? new Map<string, unknown>();
+  if (!queueKeys.has(db)) queueKeys.set(db, keys);
+  if (keys.has(key)) return keys.get(key) as T;
+  const result = apply();
+  if (keys.size >= KEY_LIMIT) {
+    const oldest = keys.keys().next().value;
+    if (oldest !== undefined) keys.delete(oldest);
+  }
+  keys.set(key, result);
+  return result;
+}
+
+function queueRows(db: DatabaseSync, conversationId: string): QueueRow[] {
+  return db
+    .prepare(QUEUE_SQL)
+    .all(conversationId)
+    .map((row) => ({
+      turnId: text(row, "turn_id"),
+      messageId: text(row, "message_id"),
+      editedAt: textOrNull(row, "edited_at"),
+      sortKey: int(row, "sort_key"),
+    }));
+}
+
+function moveItem<T>(items: readonly T[], from: number, to: number): T[] {
+  const next = [...items];
+  const [item] = next.splice(from, 1);
+  if (item === undefined) return next;
+  next.splice(to, 0, item);
+  return next;
+}
+
+function requireConversation(db: DatabaseSync, conversationId: string): void {
+  const row = db.prepare("SELECT 1 FROM conversations WHERE id = ?").get(conversationId);
+  if (row === undefined) throw new MethodError("not_found", `no conversation ${conversationId}`);
 }
