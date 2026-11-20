@@ -432,6 +432,7 @@ export function editConversation(host: LoopHost, params: Params<"conversation.ed
       conversationId: params.conversation,
       messageId: params.message,
       text: params.text,
+      ...(params.attachments === undefined ? {} : { attachments: params.attachments }),
       now,
     });
     const turnId = randomUUID();
