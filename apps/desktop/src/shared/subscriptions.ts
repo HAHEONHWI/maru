@@ -29,7 +29,7 @@ export type SubscriptionDeviceState = {
   readonly error: string | null
   readonly skipUntil: string | null
   readonly usage: number | null
-  readonly action: 'sign-in' | 'sign-out'
+  readonly action: 'sign-in' | 'sign-out' | 'remove'
   readonly canTest: boolean
 }
 
@@ -205,7 +205,7 @@ export function statusPresentation(
   return { tone: 'muted', label: 'Unknown' }
 }
 
-export function deviceActionOf(account: Account): 'sign-in' | 'sign-out' {
+export function deviceActionOf(account: Account): 'sign-in' | 'sign-out' | 'remove' {
   if (account.kind === 'chatgpt') {
     return account.status === 'signed-in' || account.status === 'usage-limit-reached'
       ? 'sign-out'
@@ -214,7 +214,7 @@ export function deviceActionOf(account: Account): 'sign-in' | 'sign-out' {
   if (account.kind === 'subscription') {
     return account.status === 'signed-in' ? 'sign-out' : 'sign-in'
   }
-  return 'sign-out'
+  return 'remove'
 }
 
 export function accountIdentityOf(entry: ServerAccountEntry): string | null {

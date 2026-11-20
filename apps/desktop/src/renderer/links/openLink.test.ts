@@ -1,6 +1,6 @@
 /** @vitest-environment jsdom */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { findPane, listPanes } from '../workspace/splitTree'
+import { findPane, findTabGroup, listPanes } from '../workspace/splitTree'
 import { getWorkspaceState, openUrlInPane, resetWorkspaceState } from '../workspace/workspaceStore'
 import {
   linkOpenTarget,
@@ -44,16 +44,18 @@ describe('openLinkInBrowserPane / openLinkInAside', () => {
     expect(getWorkspaceState().focusedPaneId).toBe(browser?.id)
   })
 
-  it('reuses the focused browser pane for a second link', () => {
+  it('opens a second link as a new tab next to the first page', () => {
     openUrlInPane('https://example.com/')
     const first = listPanes(getWorkspaceState().tree).find((pane) => pane.kind === 'browser')
-    expect(first).toBeTruthy()
     if (!first) throw new Error('expected browser')
     openLinkInBrowserPane('https://example.com/docs')
-    expect(findPane(getWorkspaceState().tree, first.id)?.ref).toBe('https://example.com/docs')
-    expect(
-      listPanes(getWorkspaceState().tree).filter((pane) => pane.kind === 'browser'),
-    ).toHaveLength(1)
+    const group = findTabGroup(getWorkspaceState().tree, first.id)
+    expect(group?.tabs.map((tab) => tab.ref)).toEqual([
+      'https://example.com/',
+      'https://example.com/docs',
+    ])
+    expect(findPane(getWorkspaceState().tree, first.id)?.ref).toBe('https://example.com/')
+    expect(getWorkspaceState().focusedPaneId).toBe(group?.activeId)
   })
 
   it('ignores javascript: and file: schemes', () => {

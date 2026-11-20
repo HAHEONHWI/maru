@@ -1,0 +1,137 @@
+import {
+  createDeviceIdentity,
+  publicKeyRawBase64Url,
+  signDevicePayload,
+} from '@chaeyn/maru-openclaw-bridge'
+import type { EventFrame } from '@chaeyn/maru-protocol'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import type { ApprovalRequest } from '../../shared/approvals'
+import { createServerApprovalsService } from './approvals'
+import { connectMaruServer } from './client'
+import { FakeMaruServer } from './fake-server'
+
+const cleanups: (() => Promise<void> | void)[] = []
+afterEach(async () => {
+  for (const cleanup of cleanups.splice(0).reverse()) await cleanup()
+})
+
+async function setup(before?: (server: FakeMaruServer) => void) {
+  const server = await FakeMaruServer.start()
+  cleanups.push(() => server.close())
+  server.createBot('scout', 'Scout')
+  before?.(server)
+  const keys = createDeviceIdentity()
+  const device = server.addDevice(publicKeyRawBase64Url(keys.publicKeyPem))
+  const statusListeners = new Set<() => void>()
+  const eventListeners = new Set<(frame: EventFrame) => void>()
+  let connected = false
+  const client = connectMaruServer({
+    url: server.url,
+    device,
+    sign: (text) => signDevicePayload(keys.privateKeyPem, text),
+    headers: () => undefined,
+    onStatus: (status) => {
+      connected = status.kind === 'connected'
+      for (const listener of statusListeners) listener()
+    },
+    onRoster: () => undefined,
+    onEvent: (frame) => {
+      for (const listener of eventListeners) listener(frame)
+    },
+    delay: () => 5,
+  })
+  cleanups.push(() => client.stop())
+  const notified: ApprovalRequest[] = []
+  let ids = 0
+  const approvals = createServerApprovalsService({
+    source: {
+      url: () => server.url,
+      isConnected: () => connected,
+      call: (method, params) => client.call(method, params),
+      onEvent: (listener) => {
+        eventListeners.add(listener)
+        return () => eventListeners.delete(listener)
+      },
+      onStatusChange: (listener) => {
+        statusListeners.add(listener)
+        return () => statusListeners.delete(listener)
+      },
+    },
+    notify: (request) => notified.push(request),
+    newId: () => `key-${String(++ids)}`,
+  })
+  cleanups.push(() => approvals.stop())
+  await vi.waitFor(() => expect(approvals.snapshot().state).toBe('connected'))
+  return { server, approvals, notified }
+}
+
+describe('Maru Server approvals', () => {
+  it('lists the pending approvals on connect', async () => {
+    const h = await setup((server) =>
+      server.requestApproval({ id: 'ap-1', bot: 'scout', tool: 'shell', summary: 'rm -rf build' }),
+    )
+    await vi.waitFor(() => expect(h.approvals.snapshot().pending).toHaveLength(1))
+    expect(h.approvals.snapshot().pending[0]).toEqual({
+      id: 'ap-1',
+      kind: 'plugin',
+      source: 'maru-server',
+      agentId: 'scout',
+      sessionKey: 'agent:scout:main',
+      action: 'rm -rf build',
+      detail: null,
+      target: 'shell',
+      severity: null,
+      createdAtMs: null,
+      expiresAtMs: expect.any(Number) as number,
+    })
+    expect(h.notified).toEqual([])
+  })
+
+  it('adds a new approval from its event and notifies once', async () => {
+    const h = await setup()
+    h.server.requestApproval({
+      id: 'ap-2',
+      bot: 'scout',
+      tool: 'shell',
+      summary: 'git push',
+      detail: 'in the repo folder',
+    })
+    await vi.waitFor(() => expect(h.approvals.has('ap-2')).toBe(true))
+    expect(h.notified.map((request) => request.id)).toEqual(['ap-2'])
+    expect(h.approvals.snapshot().pending[0]?.detail).toBe('in the repo folder')
+  })
+
+  it('resolves with approval.resolve and drops the card', async () => {
+    const h = await setup()
+    h.server.requestApproval({ id: 'ap-3', bot: 'scout', tool: 'shell', summary: 'ls' })
+    await vi.waitFor(() => expect(h.approvals.has('ap-3')).toBe(true))
+
+    expect(await h.approvals.resolve('ap-3', 'allow-once')).toEqual({ ok: true })
+    expect(h.approvals.snapshot().pending).toEqual([])
+    expect(h.server.approval('ap-3')?.state).toBe('allowed')
+    expect(
+      h.server.requests.flatMap((request) =>
+        request.method === 'approval.resolve' ? [request.params] : [],
+      ),
+    ).toEqual([{ id: 'ap-3', decision: 'allow-once', key: 'key-1' }])
+  })
+
+  it('denies, and says when another client answered first', async () => {
+    const h = await setup()
+    h.server.requestApproval({ id: 'ap-4', bot: 'scout', tool: 'shell', summary: 'ls' })
+    h.server.requestApproval({ id: 'ap-5', bot: 'scout', tool: 'shell', summary: 'pwd' })
+    await vi.waitFor(() => expect(h.approvals.snapshot().pending).toHaveLength(2))
+
+    expect(await h.approvals.resolve('ap-4', 'deny')).toEqual({ ok: true })
+    expect(h.server.approval('ap-4')?.state).toBe('denied')
+
+    h.server.holdEvents = true
+    h.server.decideApproval('ap-5', 'allowed', 'other-device')
+    expect(await h.approvals.resolve('ap-5', 'deny')).toEqual({
+      ok: false,
+      reason: 'already-resolved',
+    })
+    expect(h.approvals.snapshot().pending).toEqual([])
+    expect(await h.approvals.resolve('ap-5', 'deny')).toEqual({ ok: false, reason: 'not-pending' })
+  })
+})

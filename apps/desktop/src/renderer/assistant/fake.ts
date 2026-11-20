@@ -3,6 +3,7 @@ import type {
   AssistantApi,
   AssistantIndex,
   AssistantPush,
+  ConnectCard,
   Message,
   Routine,
   Run,
@@ -19,6 +20,7 @@ import {
   DEFAULT_ROUTINE_TZ,
   describeEvery,
   describeOnce,
+  humanSchedule,
 } from '../../shared/routine-schedule'
 import {
   NO_OVERRIDES,
@@ -26,6 +28,7 @@ import {
   type ModelOption,
   type SessionSettings,
 } from '../../shared/session-settings'
+import { LONG_REPLY, LONG_THREAD_QUESTIONS, LONG_THREAD_REPLIES, REPLY } from './fakeText'
 import { saveBotGroups } from './groups'
 
 // Synthetic data for layout work without a Gateway (browser preview or ?fake=1).
@@ -905,24 +908,179 @@ let routines: Routine[] = [
   },
 ]
 
-const REPLY = `Got it. This is **fake mode**, so no Gateway is connected and nothing was sent anywhere.
+const SERVER_BOT: Agent = {
+  id: 'ops',
+  name: 'Operations',
+  emoji: '🛠️',
+  title: 'Runs on Maru Server',
+  isDefault: false,
+  status: 'idle',
+  unread: 0,
+  activity: null,
+  backend: 'maru-server',
+}
 
-When the desktop app connects to a Gateway, this chat streams the agent's real reply instead.`
+const SERVER_BOT_KEY = 'agent:ops:main'
+
+function serverRoutines(): Routine[] {
+  const base = {
+    agentId: SERVER_BOT.id,
+    enabled: true,
+    cronExpr: null,
+    tz: null,
+    lastStatus: null,
+    sessionKey: SERVER_BOT_KEY,
+    backend: 'maru-server' as const,
+  }
+  const times = [
+    { hour: 8, minute: 0 },
+    { hour: 13, minute: 30 },
+  ]
+  const once = at(-2, 10, 0)
+  return [
+    {
+      ...base,
+      id: 'srv-digest',
+      name: 'Morning digest',
+      schedule: humanSchedule([1, 2, 3, 4, 5], times, 'Asia/Seoul'),
+      scheduleKind: 'cron',
+      tz: 'Asia/Seoul',
+      weekly: { days: [1, 2, 3, 4, 5], times },
+      prompt: 'Summarize overnight alerts and the open incidents.',
+      nextRunAt: at(-1, 8, 0),
+      lastStatus: 'ok',
+    },
+    {
+      ...base,
+      id: 'srv-deploys',
+      name: 'Check the deploy queue',
+      schedule: describeEvery(3 * HOUR),
+      scheduleKind: 'every',
+      everyMs: 3 * HOUR,
+      prompt: 'List deploys stuck for more than 30 minutes.',
+      nextRunAt: Date.now() + 2 * HOUR,
+      lastStatus: 'error',
+    },
+    {
+      ...base,
+      id: 'srv-release',
+      name: 'Release notes reminder',
+      schedule: describeOnce(once),
+      scheduleKind: 'at',
+      atMs: once,
+      prompt: 'Remind me to send the release notes to the team.',
+      nextRunAt: once,
+    },
+  ]
+}
+
+function connectCard(
+  text: string,
+  timestamp: number,
+  connect: Partial<ConnectCard> & Pick<ConnectCard, 'reason'>,
+): Message {
+  return msg('system', text, timestamp, {
+    connect: { plugin: null, connector: null, label: null, connected: false, ...connect },
+  })
+}
+
+function seedConnectCards(): Message[] {
+  return [
+    msg('user', 'Find the release checklist and mail it to the school list.', at(2, 9, 10)),
+    connectCard('Connect Code hosting', at(2, 9, 11), { reason: 'install', plugin: 'code' }),
+    connectCard('Sign in to Notes (personal)', at(2, 9, 12), {
+      reason: 'sign-in',
+      plugin: 'notes',
+      connector: 'notes',
+      label: 'personal',
+    }),
+    connectCard('Allow Mail (school)', at(2, 9, 13), {
+      reason: 'permission',
+      plugin: 'workspace',
+      connector: 'mail',
+      label: 'school',
+    }),
+    connectCard('Sign in to Design (studio)', at(2, 9, 14), {
+      reason: 'sign-in',
+      plugin: 'design',
+      connector: 'design',
+      label: 'studio',
+    }),
+    connectCard('Connected', at(2, 9, 15), {
+      reason: 'sign-in',
+      plugin: 'notes',
+      connector: 'notes',
+      label: 'work',
+      connected: true,
+    }),
+  ]
+}
+
+function seedServerThread(): Message[] {
+  const digestAt = at(0, 8, 0)
+  const deploysAt = at(0, 11, 0)
+  return [
+    ...seedConnectCards(),
+    msg(
+      'user',
+      'Check the deploy queue every three hours and tell me what is stuck.',
+      at(1, 17, 40),
+    ),
+    msg('assistant', 'Done. **Check the deploy queue** runs every 3 hours.', at(1, 17, 41)),
+    msg(
+      'assistant',
+      '**Overnight**\n\n- Two disk alerts on the build runners, both cleared by 03:10.\n- One open incident: search latency, owner on call.\n\nNothing needs you before the 10:00 sync.',
+      digestAt + 40 * SECOND,
+      {
+        card: {
+          routine: 'srv-digest',
+          name: 'Morning digest',
+          error: false,
+          steps: [
+            step('srv-digest-1', 'web_fetch', 'Read the alert feed', digestAt, '14 alerts, 2 open'),
+            step(
+              'srv-digest-2',
+              'memory_search',
+              'Search incident notes',
+              digestAt + 10 * SECOND,
+              '1 open incident',
+              '{"query":"open incidents"}',
+            ),
+            step(
+              'srv-digest-3',
+              'read',
+              'Read on-call schedule',
+              digestAt + 20 * SECOND,
+              'oncall.md',
+            ),
+          ],
+        },
+      },
+    ),
+    msg(
+      'assistant',
+      'The deploy service did not answer within 30 seconds.',
+      deploysAt + 35 * SECOND,
+      {
+        card: {
+          routine: 'srv-deploys',
+          name: 'Check the deploy queue',
+          error: true,
+          steps: [
+            {
+              ...step('srv-deploys-1', 'web_fetch', 'Read the deploy queue', deploysAt, null),
+              status: 'error',
+              endedAt: deploysAt + 30 * SECOND,
+              output: 'timed out after 30 s',
+            },
+          ],
+        },
+      },
+    ),
+  ]
+}
 
 const LONG_THREAD_KEY = 'agent:chief:main'
-
-/** A reply long enough to show what streaming costs: about 300 words with a list and code. */
-const LONG_REPLY = [
-  REPLY,
-  ...Array.from(
-    { length: 12 },
-    (_, index) =>
-      `Paragraph ${index + 1}: a streamed reply grows one word at a time, so every word re-parses the **whole draft** and lays the thread out again. A long answer makes that cost easy to see.`,
-  ),
-  '- first point\n- second point\n- third point',
-  '```ts\nconst total = prices.reduce((sum, price) => sum + price, 0)\n```',
-  'That is the end of the long fake reply.',
-].join('\n\n')
 
 const LEVELS = ['low', 'medium', 'high', 'xhigh', 'max'].map((id) => ({ id, label: id }))
 
@@ -967,45 +1125,6 @@ const FAKE_ACCOUNT_CAPABILITIES: AccountCapabilities = {
   },
 }
 
-/** Markdown shapes a long real chat mixes: prose, lists, a table, and fenced code. */
-const LONG_THREAD_REPLIES = [
-  'Here is the short version: the **second option** is cheaper and ships a day earlier. I would take it unless the warranty matters to you.',
-  `Three things changed since yesterday:
-
-- The review moved to **15:00**
-- The draft has two open comments
-- Nobody has claimed the follow-up yet
-
-Want me to claim it for you?`,
-  `This is the helper I would use:
-
-\`\`\`ts
-export function chunk<T>(items: readonly T[], size: number): T[][] {
-  const out: T[][] = []
-  for (let at = 0; at < items.length; at += size) out.push(items.slice(at, at + size))
-  return out
-}
-\`\`\`
-
-It keeps the input untouched and the last chunk may be shorter.`,
-  `| Shop | Price | Ships |
-| --- | --- | --- |
-| North | 41,000 | 2 days |
-| Harbor | 39,500 | 4 days |
-| Hill | 43,200 | tomorrow |
-
-Harbor is cheapest; Hill is fastest.`,
-  'Done. I saved the note and linked it from the weekly page, so it shows up in the next briefing. See [the example page](https://example.com/weekly) for the format.',
-]
-
-const LONG_THREAD_QUESTIONS = [
-  'Which of the two options would you pick, and why?',
-  'What changed since yesterday?',
-  'Can you show me a small helper for splitting a list into pages?',
-  'Compare the three shops for me.',
-  'Please save that and link it from the weekly page.',
-]
-
 /** `count` older messages for the long-thread benchmark and layout checks (`?fake=1&fakeLong=600`). */
 export function longThreadHistory(count: number): Message[] {
   const start = at(1, 21, 0) - count * MINUTE
@@ -1026,11 +1145,13 @@ export type FakeAssistantOptions = {
   longThread?: number
   /** Seeds group threads (including one whose reply is still arriving under a running turn). */
   groupThread?: boolean
+  serverBot?: boolean
 }
 
 export function createFakeAssistant(options: FakeAssistantOptions = {}): AssistantApi {
   const longThread = Math.max(0, Math.floor(options.longThread ?? 0))
   const groupThread = options.groupThread === true
+  const serverBot = options.serverBot === true
   const reply = longThread > 0 ? LONG_REPLY : REPLY
   const listeners = new Set<(push: AssistantPush) => void>()
   const sessions = [
@@ -1042,6 +1163,20 @@ export function createFakeAssistant(options: FakeAssistantOptions = {}): Assista
     ...seedTranscripts(),
     [PRICES_KEY]: demo.transcript,
     ...Object.fromEntries(demo.children.map((child) => [child.key, child.history])),
+  }
+  if (serverBot) {
+    if (!agents.some((agent) => agent.id === SERVER_BOT.id)) agents.push(SERVER_BOT)
+    routines = [
+      ...routines.filter((routine) => routine.backend !== 'maru-server'),
+      ...serverRoutines(),
+    ]
+    transcripts[SERVER_BOT_KEY] = seedServerThread()
+    sessions.unshift(
+      toSession(
+        [SERVER_BOT_KEY, 'Operations', 'The deploy service did not answer.', at(0, 11, 1)],
+        false,
+      ),
+    )
   }
   if (longThread > 0) {
     transcripts[LONG_THREAD_KEY] = [
@@ -1337,6 +1472,7 @@ export function createFakeAssistant(options: FakeAssistantOptions = {}): Assista
     agents,
     sessions: [...sessions],
     routines,
+    ...(serverBot ? { server: { kind: 'connected' as const } } : {}),
   })
   const setRun = (run: Run) => {
     runs = [...runs.filter((existing) => existing.runId !== run.runId), run]

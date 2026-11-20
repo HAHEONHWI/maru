@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { TURN_TOKEN_ENV } from "../approvals/token.js";
+import { TURN_TOKEN_ENV } from "../approvals/constants.js";
 import { UsageError } from "../daemon/errors.js";
 import { callMethod } from "./client.js";
 import type { CliResult } from "./run.js";

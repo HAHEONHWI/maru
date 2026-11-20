@@ -47,9 +47,12 @@ import {
   workerLinks,
   workerPrompt,
   workerRequest,
+  workerAdapter,
+  ADAPTER_NAMES,
   pinnedBots,
   pluginRecord,
   pluginSkipped,
+  queuedItem,
   seq,
   settingValues,
   settings,
@@ -167,7 +170,30 @@ export const METHODS = {
     result: object({ turn: id }),
   },
   "conversation.edit": {
-    params: object({ conversation: id, message: id, text, key }),
+    params: object(
+      { conversation: id, message: id, text, key },
+      { attachments: array(attachment, { max: 20 }) },
+    ),
+    result: object({ turn: id }),
+  },
+  "conversation.queue.list": {
+    params: object({ conversation: id }),
+    result: object({ items: array(queuedItem, { max: 1000 }) }),
+  },
+  "conversation.queue.edit": {
+    params: object({ conversation: id, turn: id, text, key }),
+    result: queuedItem,
+  },
+  "conversation.queue.remove": {
+    params: object({ conversation: id, turn: id, key }),
+    result: object({}),
+  },
+  "conversation.queue.move": {
+    params: object({ conversation: id, turn: id, index: count, key }),
+    result: object({ items: array(queuedItem, { max: 1000 }) }),
+  },
+  "conversation.queue.sendNow": {
+    params: object({ conversation: id, turn: id, key }),
     result: object({ turn: id }),
   },
   "conversation.settings": {
@@ -236,7 +262,15 @@ export const METHODS = {
   "worker.start": {
     params: object(
       { id, title: label, kind: oneOf(WORKER_KINDS), prompt: workerPrompt },
-      { bot: id, conversation: id, engine: workerEngine, status: oneOf(WORKER_STATUSES), links: workerLinks },
+      {
+        bot: id,
+        conversation: id,
+        engine: workerEngine,
+        status: oneOf(WORKER_STATUSES),
+        links: workerLinks,
+        adapter: workerAdapter,
+        folder: filePath,
+      },
     ),
     result: worker,
   },
@@ -276,6 +310,11 @@ export const METHODS = {
   "worker.dismiss": {
     params: object({ id, key }),
     result: worker,
+  },
+
+  "adapter.key.set": {
+    params: object({ name: oneOf(ADAPTER_NAMES), apiKey: nullable(string({ min: 1, max: 4096 })) }),
+    result: object({ name: oneOf(ADAPTER_NAMES), configured: boolean }),
   },
 
   "approval.list": {
@@ -417,6 +456,16 @@ export const METHODS = {
   "run.stop": {
     params: object({ device: id, id, key }),
     result: object({ run }),
+  },
+  "terminal.open": {
+    params: object({
+      target: tagged("kind", {
+        run: object({ device: id, id }),
+        worker: object({ id }),
+      }),
+      mode: oneOf(["watch", "control"]),
+    }),
+    result: object({ ticket: text, path: text, expiresAt: text }),
   },
 
   "connector.list": {

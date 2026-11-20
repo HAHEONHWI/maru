@@ -13,11 +13,12 @@ import {
   type KeyboardEvent,
 } from 'react'
 import { flushSync } from 'react-dom'
-import type { Run, RunFailure } from '../../shared/assistant'
+import type { Run, RunAttempt, RunFailure } from '../../shared/assistant'
 import type { GroupMemberName } from '../../shared/groupRouting'
 import { useResolvedAppearance } from './agentAppearance'
 import { AgentAvatar } from './Avatar'
 import { BriefingCard } from './BriefingCard'
+import { ConnectCard } from './ConnectCard'
 import { useAssistantSelector, useNow } from './context'
 import type { BriefingFeedItem } from './briefingFeed'
 import { Icon } from './icons'
@@ -139,22 +140,56 @@ function TeamActivityRow({
   )
 }
 
+function failureTitle(failure: RunFailure, exhausted: boolean): string {
+  if (exhausted) return 'Every model in the chain failed'
+  return failure.model ? `${failure.model} failed to answer` : 'The model failed to answer'
+}
+
+function attemptOutcome(attempt: RunAttempt): string {
+  if (attempt.outcome === 'answered') return 'Answered'
+  return attempt.error ?? (attempt.outcome === 'skipped' ? 'Skipped' : 'Failed')
+}
+
 function RunErrorRow({ failure, retry }: { failure: RunFailure; retry: boolean }) {
   const { actions } = useContext(ThreadContext)
-  const onRetry = retry ? actions?.retryFailed : undefined
+  const retryFailed = retry ? actions?.retryFailed : undefined
+  const changeModel = retry && failure.turnId ? actions?.changeModel : undefined
+  const attempts = failure.attempts ?? []
+  const exhausted =
+    attempts.length > 1 && attempts.every((attempt) => attempt.outcome !== 'answered')
   return (
-    <div className="run-error" role="alert">
+    <div className="run-error" role="alert" data-exhausted={exhausted || undefined}>
       <Icon name="alert" size={14} />
       <div className="run-error-text">
-        <p className="run-error-title">
-          {failure.model ? `${failure.model} failed to answer` : 'The model failed to answer'}
-        </p>
-        <p className="run-error-detail">{failure.error}</p>
+        <p className="run-error-title">{failureTitle(failure, exhausted)}</p>
+        {attempts.length > 0 ? (
+          <ol className="run-error-attempts" aria-label="Models tried">
+            {attempts.map((attempt, index) => (
+              <li key={`${attempt.account}/${attempt.model}/${String(index)}`}>
+                <span className="run-error-model">
+                  {attempt.accountLabel} · {attempt.model}
+                </span>
+                <span className="run-error-detail">{attemptOutcome(attempt)}</span>
+              </li>
+            ))}
+          </ol>
+        ) : (
+          <p className="run-error-detail">{failure.error}</p>
+        )}
       </div>
-      {onRetry && (
-        <button type="button" className="text-button" onClick={onRetry}>
-          Retry
-        </button>
+      {(retryFailed || changeModel) && (
+        <div className="run-error-actions">
+          {retryFailed && (
+            <button type="button" className="text-button" onClick={() => retryFailed(failure)}>
+              Retry
+            </button>
+          )}
+          {changeModel && (
+            <button type="button" className="text-button" onClick={changeModel}>
+              Change model
+            </button>
+          )}
+        </div>
       )}
     </div>
   )
@@ -222,6 +257,8 @@ const Item = memo(function Item({
       return <RunErrorRow failure={item.failure} retry={item.retry} />
     case 'briefing-card':
       return <BriefingCard run={item.run} />
+    case 'connect-card':
+      return <ConnectCard message={item.message} card={item.card} />
   }
 })
 

@@ -16,16 +16,25 @@ import {
   type Message,
 } from '../../shared/assistant'
 import { stripGroupPreamble, type GroupMemberName } from '../../shared/groupRouting'
+import type { MaruServerStatus } from '../../shared/connection'
 import type { SessionSettings } from '../../shared/session-settings'
 import { agentAppearanceStore, useResolvedAppearance } from './agentAppearance'
 import { AgentAvatar } from './Avatar'
 import { ModelControls, PermissionControl } from './ChatControls'
 import { Composer, type ComposerHandle, type ComposerIntent } from './Composer'
 import { useChatControls } from './useChatControls'
-import { PAIRING_TITLE, scopeUpgradeSummary, statusSummary } from './connection'
+import {
+  botConnection,
+  PAIRING_TITLE,
+  scopeUpgradeSummary,
+  serverOfflineSummary,
+  statusSummary,
+  type BotConnection,
+} from './connection'
 import { ProblemDetail } from './ProblemDetail'
 import { useAssistant, useAssistantState, useNow } from './context'
 import { loadBotGroups, subscribeBotGroups } from './groups'
+import { isServerTeam } from '../../shared/teams'
 import { Icon } from './icons'
 import { BotComputerPreview, BotComputerTakeover } from './BotComputer'
 import {
@@ -64,15 +73,44 @@ import { PairingHint } from './Pairing'
 import { useJobs } from './useJobs'
 import { subagentCountLabel } from './work'
 
+function ServerBanner({
+  status,
+  onOpenConnection,
+}: {
+  status: MaruServerStatus
+  onOpenConnection(): void
+}) {
+  const summary = serverOfflineSummary(status)
+  if (!summary) return null
+  return (
+    <div className="connection-banner" role="status" data-kind={status.kind}>
+      <span className="connection-dot" aria-hidden="true" />
+      <span>
+        {summary.text}
+        {summary.detail && <span className="connection-action"> {summary.detail}</span>}
+      </span>
+      {summary.tone === 'error' ? (
+        <button type="button" className="link-button" onClick={onOpenConnection}>
+          Connection settings
+        </button>
+      ) : null}
+    </div>
+  )
+}
+
 function ConnectionBanner({
-  connection,
+  link,
   onOpenConnection,
   onRequestScopeUpgrade,
 }: {
-  connection: ConnectionState
+  link: BotConnection
   onOpenConnection(): void
   onRequestScopeUpgrade(): void
 }) {
+  if (link.backend === 'maru-server') {
+    return <ServerBanner status={link.status} onOpenConnection={onOpenConnection} />
+  }
+  const connection = link.connection
   if (connection.kind === 'connected') {
     const upgrade = scopeUpgradeSummary(connection)
     if (!upgrade) return null
@@ -155,20 +193,38 @@ type ChatComposerProps = Omit<
 > & {
   agent: Agent | null
   sessionKey: string | null
-  connection: ConnectionState
+  link: BotConnection
+  modelMenuOpen: boolean
+  onModelMenuOpenChange(open: boolean): void
   onSend(text: string, files: File[], newSession: SessionSettings): void
 }
 
 /** The conversation's composer with this chat's model, effort, and permission controls. */
-function ChatComposer({ agent, sessionKey, connection, onSend, ...props }: ChatComposerProps) {
-  const controls = useChatControls(agent?.id ?? null, sessionKey, connection)
+function ChatComposer({
+  agent,
+  sessionKey,
+  link,
+  modelMenuOpen,
+  onModelMenuOpenChange,
+  onSend,
+  ...props
+}: ChatComposerProps) {
+  const controls = useChatControls(agent?.id ?? null, sessionKey, link)
   const name = agent?.name ?? 'agent'
   return (
     <Composer
       {...props}
       placeholder={`Message ${name}`}
       leading={agent && <PermissionControl model={controls} agentName={name} />}
-      trailing={agent && <ModelControls model={controls} />}
+      trailing={
+        agent && (
+          <ModelControls
+            model={controls}
+            menuOpen={modelMenuOpen}
+            onMenuOpenChange={onModelMenuOpenChange}
+          />
+        )
+      }
       notice={controls.error}
       onSend={(text, files) => onSend(text, files, controls.settings)}
     />
@@ -239,11 +295,12 @@ export function Conversation({
   onOpenConnection(): void
   visible?: boolean
 }) {
-  const { store, platform } = useAssistant()
+  const { store, platform, workers: workersApi } = useAssistant()
   const state = useAssistantState()
   const now = useNow(true, 60_000)
   const composer = useRef<ComposerHandle>(null)
   const [dragging, setDragging] = useState(false)
+  const [modelMenuOpen, setModelMenuOpen] = useState(false)
   const view = state.view
   const agent = selectCurrentAgent(state)
   const agentName = useResolvedAppearance(agent?.id ?? '', agent?.name ?? '').displayName
@@ -270,7 +327,14 @@ export function Conversation({
   const running = selectActiveRun(state, openKey) !== null
   const runningSubagents = selectRunningSubagentCount(state, openKey)
   const showComposer = view !== null
-  const connected = state.index.connection.kind === 'connected'
+  const link: BotConnection = isServerTeam(activeGroup)
+    ? {
+        backend: 'maru-server',
+        connected: state.index.server?.kind === 'connected',
+        status: state.index.server ?? { kind: 'off' },
+      }
+    : botConnection(state.index, agent)
+  const connected = link.connected
   const compose = state.compose?.sessionKey === openKey ? state.compose : null
   const messages = transcript?.status === 'ready' ? transcript.messages : null
   const sessionReactions = openKey ? state.reactions[openKey] : undefined
@@ -294,8 +358,11 @@ export function Conversation({
     (agentId && computerStore.seenWorkerEnds[agentId]) || new Set(),
   )
   const markDockSeen = () => {
-    if (agentId && dock.kind !== 'hidden') {
-      botComputerStore.markWorkersSeen(agentId, dock.finished.map(workerEndKey))
+    if (!agentId || dock.kind === 'hidden') return
+    const local = dock.finished.filter((worker) => worker.seen === undefined)
+    botComputerStore.markWorkersSeen(agentId, local.map(workerEndKey))
+    for (const worker of dock.finished) {
+      if (worker.seen === false) void workersApi?.dismiss({ agentId, workerId: worker.id })
     }
   }
   const dockListsSubagents =
@@ -360,7 +427,9 @@ export function Conversation({
       },
       edit: startEdit,
       regenerate: (message) => void store.regenerate(message.id),
-      retryFailed: () => void store.retryLastTurn(),
+      retryFailed: (failure) =>
+        void (failure.turnId ? store.retryTurn(failure.turnId) : store.retryLastTurn()),
+      changeModel: () => setModelMenuOpen(true),
       react: (message, emoji) => void store.react(message.id, emoji),
     }
   }, [openKey, agentName, targets, sessionReactions, store])
@@ -410,8 +479,9 @@ export function Conversation({
         <Icon name="chat" size={28} />
         <h2 className="page-title">Team chat</h2>
         <p className="page-subtitle">
-          Messages go to the coordinator with a member roster preamble. Replies show which bot
-          spoke.
+          {isServerTeam(activeGroup)
+            ? 'The leader answers posts that name no bot. A named bot answers from its own chat.'
+            : 'Messages go to the coordinator with a member roster preamble. Replies show which bot spoke.'}
         </p>
       </div>
     ) : (
@@ -465,7 +535,7 @@ export function Conversation({
     >
       <div className="conversation-main">
         <ConnectionBanner
-          connection={state.index.connection}
+          link={link}
           onOpenConnection={onOpenConnection}
           onRequestScopeUpgrade={() => {
             void store.requestScopeUpgrade()
@@ -501,7 +571,9 @@ export function Conversation({
               draftKey={`chat:${conversationId}`}
               agent={agent}
               sessionKey={view.session?.kind === 'existing' ? view.session.key : null}
-              connection={state.index.connection}
+              link={link}
+              modelMenuOpen={modelMenuOpen}
+              onModelMenuOpenChange={setModelMenuOpen}
               mentionMembers={isGroup ? groupMembers : undefined}
               running={running}
               disabled={!connected}

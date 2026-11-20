@@ -122,3 +122,18 @@ export function parseGatewayMediaPath(raw: unknown): string | null {
   const value = raw.trim()
   return inboundMediaPath(value) ?? outgoingMediaPath(value) ?? assistantRoutePath(value)
 }
+
+const SERVER_MEDIA = /^media:\/\/([0-9a-f]{64})$/
+
+export function serverMediaRef(id: string): string {
+  return `media://${id}`
+}
+
+export function parseServerMediaRef(raw: unknown): string | null {
+  if (typeof raw !== 'string') return null
+  return SERVER_MEDIA.exec(raw.trim())?.[1] ?? null
+}
+
+export function isRemoteMedia(raw: unknown): raw is string {
+  return parseGatewayMediaPath(raw) !== null || parseServerMediaRef(raw) !== null
+}

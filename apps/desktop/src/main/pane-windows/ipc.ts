@@ -1,5 +1,9 @@
 import type { BrowserWindow, IpcMain, WebContents } from 'electron'
-import { PANE_WINDOW_CHANNELS, parsePaneWindowOpen } from '../../shared/pane-windows'
+import {
+  PANE_WINDOW_CHANNELS,
+  parsePaneDockTarget,
+  parsePaneWindowOpen,
+} from '../../shared/pane-windows'
 import type { PaneWindowManager } from './manager'
 
 type IpcMainLike = Pick<IpcMain, 'handle' | 'removeHandler'>
@@ -35,10 +39,10 @@ export function registerPaneWindowsIpc({
     manager.open(input)
   })
 
-  ipc.handle(PANE_WINDOW_CHANNELS.dock, async (event, rawId: unknown) => {
+  ipc.handle(PANE_WINDOW_CHANNELS.dock, async (event, rawId: unknown, rawTarget: unknown) => {
     if (!fromAppWindow(getMainWindow, manager, event.sender)) return
     if (typeof rawId !== 'string' || rawId.length === 0) return
-    manager.dock(rawId)
+    manager.dock(rawId, parsePaneDockTarget(rawTarget))
   })
 
   ipc.handle(PANE_WINDOW_CHANNELS.closePane, async (event, rawId: unknown) => {

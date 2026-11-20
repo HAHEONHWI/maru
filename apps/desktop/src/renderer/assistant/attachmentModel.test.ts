@@ -86,6 +86,9 @@ describe('attachment preview helpers', () => {
     expect(localPathOf(localImage)).toBe('/tmp/desk.png')
     expect(localPathOf(mediaOnly)).toBe('media://inbound/hidden---1.png')
     expect(localPathOf({ ...mediaOnly, ref: 'media://outbound/x.png' })).toBeNull()
+    expect(localPathOf({ ...mediaOnly, ref: `media://${'a'.repeat(64)}` })).toBe(
+      `media://${'a'.repeat(64)}`,
+    )
     expect(isPreviewable(image)).toBe(true)
     expect(isPreviewable(localImage)).toBe(true)
     expect(isPreviewable(mediaOnly)).toBe(true)

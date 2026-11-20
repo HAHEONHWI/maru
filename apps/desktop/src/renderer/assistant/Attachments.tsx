@@ -1,12 +1,11 @@
 import { useEffect, useState, type Dispatch, type SetStateAction } from 'react'
 import type { AttachmentInfo } from '../../shared/assistant'
 import { isHttpUrl } from '../../shared/browser'
-import { MESSAGE_IMAGE_MAX_EDGE, THUMB_MAX_EDGE } from '../../shared/local-files'
+import { isRemoteMedia, MESSAGE_IMAGE_MAX_EDGE, THUMB_MAX_EDGE } from '../../shared/local-files'
 import {
   downscaleImageUrl,
   fileKindIcon,
   fileKindOf,
-  isGatewayMedia,
   isPreviewable,
   localPathOf,
   previewImagesOf,
@@ -49,8 +48,8 @@ function AttachmentChip({ attachment, removable = false, onRemove }: ChipProps) 
   const localPath = localPathOf(attachment)
   const http = attachment.url && isHttpUrl(attachment.url) ? attachment.url : null
   const canOpen = Boolean(localPath || http)
-  const fromGateway = isGatewayMedia(localPath)
-  const canReveal = Boolean(localPath) && !fromGateway
+  const remote = isRemoteMedia(localPath)
+  const canReveal = Boolean(localPath) && !remote
 
   const body = (
     <>
@@ -94,7 +93,7 @@ function AttachmentChip({ attachment, removable = false, onRemove }: ChipProps) 
           </button>
         </Hint>
       )}
-      {fromGateway && (
+      {remote && (
         <Hint label="Save as…">
           <button
             type="button"

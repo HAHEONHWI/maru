@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import type { Worker, WorkerLinks } from "@chaeyn/maru-protocol";
+import { ADAPTER_NAMES, type Worker, type WorkerAdapter, type WorkerLinks } from "@chaeyn/maru-protocol";
 import { UsageError } from "../daemon/errors.js";
 import { callMethod } from "./client.js";
 import type { CliResult, RunOptions } from "./run.js";
@@ -8,6 +8,8 @@ const KINDS = ["terminal", "local-agent", "cloud-agent", "ci", "pr", "other"] as
 const STATUSES = ["queued", "running", "waiting", "blocked", "done", "failed", "cancelled", "stale", "needs-input"] as const;
 const FINISH = ["done", "failed", "cancelled"] as const;
 const TIMESTAMP = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/;
+const REPO = /^[A-Za-z0-9._-]+\/[A-Za-z0-9._-]+$/;
+const NUMBER = /^[0-9]+$/;
 
 type Kind = (typeof KINDS)[number];
 type Status = (typeof STATUSES)[number];
@@ -24,8 +26,10 @@ export type WorkerArgs =
       readonly kind: Kind;
       readonly prompt: string;
       readonly engine?: string;
+      readonly folder?: string;
       readonly status?: Status;
       readonly links?: WorkerLinks;
+      readonly adapter?: WorkerAdapter;
     }
   | {
       readonly action: "update";
@@ -46,8 +50,9 @@ export type WorkerArgs =
 export const WORKER_USAGE = `  worker ls [--bot <id>] [--finished-before <iso>]
   worker start --title <title> --kind <kind> --prompt <text>
                                        [--id <id>] [--bot <id>] [--conversation <id>]
-                                       [--engine <name>] [--status <status>]
+                                       [--engine <name>] [--folder <path>] [--status <status>]
                                        [--url <url>] [--pr <url>] [--log <path>]
+                                       [--adapter cursor-cloud|github] [--adapter-arg <key=value>]…
   worker update --id <id> [--status <status>] [--title <title>] [--progress <text>] [--activity <text>]
                                        [--url <url>] [--pr <url>] [--log <path>]
   worker finish --id <id> --status done|failed|cancelled
@@ -66,6 +71,7 @@ type Bag = {
   id?: string;
   kind?: Kind;
   engine?: string;
+  folder?: string;
   status?: Status;
   progress?: string;
   activity?: string;
@@ -73,6 +79,8 @@ type Bag = {
   url?: string;
   pr?: string;
   log?: string;
+  adapter?: string;
+  adapterArgs?: string[];
   positionals: string[];
 };
 
@@ -118,12 +126,17 @@ export async function runWorker(args: WorkerArgs, socketPath: string, options: R
           ...(args.bot === undefined ? {} : { bot: args.bot }),
           ...(args.conversation === undefined ? {} : { conversation: args.conversation }),
           ...(args.engine === undefined ? {} : { engine: args.engine }),
+          ...(args.folder === undefined ? {} : { folder: args.folder }),
           ...(args.status === undefined ? {} : { status: args.status }),
           ...(args.links === undefined ? {} : { links: args.links }),
+          ...(args.adapter === undefined ? {} : { adapter: args.adapter }),
         },
         undefined,
         env,
       );
+      if (started.status === "failed" && args.status === undefined) {
+        return { exitCode: 1, stdout: "", stderr: `worker ${started.id} failed to start: ${started.progress ?? "unknown reason"}\n` };
+      }
       return { exitCode: 0, stdout: `started ${started.id}\n`, stderr: "" };
     }
     case "update": {
@@ -191,6 +204,9 @@ function parseStart(argv: readonly string[]): WorkerArgs {
   if (bag.title === undefined || bag.kind === undefined || bag.prompt === undefined) {
     throw new UsageError("worker start needs --title, --kind, and --prompt");
   }
+  if (bag.adapter === undefined && bag.adapterArgs !== undefined) {
+    throw new UsageError("--adapter-arg needs --adapter");
+  }
   const links = linksOf(bag);
   return {
     action: "start",
@@ -201,14 +217,16 @@ function parseStart(argv: readonly string[]): WorkerArgs {
     ...(bag.bot === undefined ? {} : { bot: bag.bot }),
     ...(bag.conversation === undefined ? {} : { conversation: bag.conversation }),
     ...(bag.engine === undefined ? {} : { engine: bag.engine }),
+    ...(bag.folder === undefined ? {} : { folder: bag.folder }),
     ...(bag.status === undefined ? {} : { status: bag.status }),
     ...(links === undefined ? {} : { links }),
+    ...(bag.adapter === undefined ? {} : { adapter: adapterOf(bag) }),
   };
 }
 
 function parseUpdate(argv: readonly string[]): WorkerArgs {
   const bag = parseFlags(argv);
-  if (bag.positionals.length > 0 || bag.bot !== undefined || bag.conversation !== undefined || bag.prompt !== undefined || bag.kind !== undefined || bag.engine !== undefined || bag.finishedBefore !== undefined) {
+  if (bag.positionals.length > 0 || bag.bot !== undefined || bag.conversation !== undefined || bag.prompt !== undefined || bag.kind !== undefined || bag.engine !== undefined || bag.folder !== undefined || bag.finishedBefore !== undefined || bag.adapter !== undefined || bag.adapterArgs !== undefined) {
     throw new UsageError("usage: maru worker update --id <id>");
   }
   if (bag.id === undefined) throw new UsageError("usage: maru worker update --id <id>");
@@ -256,6 +274,7 @@ function extra(bag: Bag, allowed: readonly (keyof Bag)[]): boolean {
     "id",
     "kind",
     "engine",
+    "folder",
     "status",
     "progress",
     "activity",
@@ -263,8 +282,63 @@ function extra(bag: Bag, allowed: readonly (keyof Bag)[]): boolean {
     "url",
     "pr",
     "log",
+    "adapter",
+    "adapterArgs",
   ];
   return keys.some((key) => !allowed.includes(key) && bag[key] !== undefined);
+}
+
+function adapterOf(bag: Bag): WorkerAdapter {
+  const name = ADAPTER_NAMES.find((item) => item === bag.adapter);
+  if (name === undefined) throw new UsageError(`--adapter must be ${ADAPTER_NAMES.join(" or ")}`);
+  const args = adapterArgs(bag.adapterArgs ?? []);
+  if (name === "cursor-cloud") {
+    const agentId = args.get("agent-id");
+    if (agentId === undefined) throw new UsageError("a cursor-cloud adapter needs --adapter-arg agent-id=<id>");
+    return withEvery({ name, agentId }, args);
+  }
+  const repo = args.get("repo");
+  const runId = args.get("run-id");
+  const pr = args.get("pr");
+  if (repo === undefined || !REPO.test(repo)) {
+    throw new UsageError("a github adapter needs --adapter-arg repo=owner/name");
+  }
+  if ((runId === undefined) === (pr === undefined)) {
+    throw new UsageError("a github adapter needs --adapter-arg run-id=<id> or --adapter-arg pr=<number>");
+  }
+  if (runId !== undefined && !NUMBER.test(runId)) throw new UsageError("run-id must be a number");
+  if (pr !== undefined && !NUMBER.test(pr)) throw new UsageError("pr must be a number");
+  return withEvery({ name, repo, ...(runId === undefined ? {} : { runId }), ...(pr === undefined ? {} : { pr }) }, args);
+}
+
+function withEvery(
+  adapter:
+    | { readonly name: "cursor-cloud"; readonly agentId: string }
+    | { readonly name: "github"; readonly repo: string; readonly runId?: string; readonly pr?: string },
+  args: ReadonlyMap<string, string>,
+): WorkerAdapter {
+  const raw = args.get("every");
+  if (raw === undefined) return adapter;
+  if (!NUMBER.test(raw) || Number(raw) < 1 || Number(raw) > 3600) {
+    throw new UsageError("--adapter-arg every=<seconds> must be 1 to 3600");
+  }
+  return { ...adapter, everySeconds: Number(raw) };
+}
+
+function adapterArgs(pairs: readonly string[]): Map<string, string> {
+  const known = new Set(["agent-id", "repo", "run-id", "pr", "every"]);
+  const found = new Map<string, string>();
+  for (const pair of pairs) {
+    const split = pair.indexOf("=");
+    if (split <= 0) throw new UsageError("--adapter-arg takes key=value");
+    const key = pair.slice(0, split);
+    const value = pair.slice(split + 1);
+    if (!known.has(key)) throw new UsageError(`unknown adapter argument ${key}`);
+    if (value.length === 0) throw new UsageError(`--adapter-arg ${key} needs a value`);
+    if (found.has(key)) throw new UsageError(`repeat --adapter-arg ${key}`);
+    found.set(key, value);
+  }
+  return found;
 }
 
 function linksOf(bag: Bag): WorkerLinks | undefined {
@@ -295,7 +369,7 @@ function parseFlags(argv: readonly string[]): Bag {
 }
 
 function flagValue(token: string): { flag: string; inline: string | null } | null {
-  const known = ["--bot", "--conversation", "--title", "--prompt", "--id", "--kind", "--engine", "--status", "--progress", "--activity", "--finished-before", "--url", "--pr", "--log"];
+  const known = ["--bot", "--conversation", "--title", "--prompt", "--id", "--kind", "--engine", "--folder", "--status", "--progress", "--activity", "--finished-before", "--url", "--pr", "--log", "--adapter", "--adapter-arg"];
   for (const flag of known) {
     if (token === flag) return { flag, inline: null };
     const prefix = `${flag}=`;
@@ -330,6 +404,7 @@ function assign(bag: Bag, flag: string, value: string): void {
     if (bag.kind !== undefined) throw new UsageError("repeat --kind");
     bag.kind = oneOf(KINDS, value, "--kind must be terminal, local-agent, cloud-agent, ci, pr, or other");
   } else if (flag === "--engine") bag.engine = single(bag.engine, flag, value);
+  else if (flag === "--folder") bag.folder = single(bag.folder, flag, value);
   else if (flag === "--status") {
     if (bag.status !== undefined) throw new UsageError("repeat --status");
     bag.status = oneOf(STATUSES, value, "--status must be a worker status");
@@ -342,6 +417,8 @@ function assign(bag: Bag, flag: string, value: string): void {
   } else if (flag === "--url") bag.url = single(bag.url, flag, value);
   else if (flag === "--pr") bag.pr = single(bag.pr, flag, value);
   else if (flag === "--log") bag.log = single(bag.log, flag, value);
+  else if (flag === "--adapter") bag.adapter = single(bag.adapter, flag, value);
+  else if (flag === "--adapter-arg") bag.adapterArgs = [...(bag.adapterArgs ?? []), value];
   else throw new UsageError(`unknown option ${flag}`);
 }
 

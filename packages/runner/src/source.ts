@@ -12,7 +12,7 @@ import {
 import { findRun, listRecords, type RunRecord } from './discovery.js'
 import { decodeTail, discoveryScript, parseDiscovery, remotePath } from './remote-discovery.js'
 import type { ShellExec } from './shell.js'
-import { createSshExec, sshPtyCommand, sshTmux, type SshTarget } from './ssh.js'
+import { createSshExec, sshPtyCommand, sshTmux, type SshConnection, type SshTarget } from './ssh.js'
 import { TMUX_UTF8, type Tmux } from './tmux.js'
 import { LOG_VIEW_MAX_BYTES, readTail } from './tty-log.js'
 
@@ -106,10 +106,10 @@ export class RunsSourceError extends Error {}
 
 export function createSshSource(
   remote: RemoteSettings,
-  socketDir: string,
-  exec: ShellExec = createSshExec({ host: remote.host, socketDir }),
+  ssh: SshConnection,
+  exec: ShellExec = createSshExec({ ...ssh, host: remote.host }),
 ): RunsSource {
-  const target: SshTarget = { host: remote.host, socketDir }
+  const target: SshTarget = { ...ssh, host: remote.host }
   const config = { root: remote.root, defaultSession: remote.session }
   const script = discoveryScript(config)
 

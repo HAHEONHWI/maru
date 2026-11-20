@@ -2,11 +2,11 @@ import { stat } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { ACCOUNT_USAGE, parseAccountArgs, runAccount, type AccountArgs } from "./account.js";
+import { ADAPTER_USAGE, parseAdapterArgs, runAdapter, type AdapterArgs } from "./adapter.js";
 import { APPROVAL_USAGE, parseApprovalArgs, runApproval, type ApprovalArgs } from "./approval.js";
-import { backupData, restoreData } from "../backup/backup.js";
 import { parseBackupFile } from "./backup.js";
 import { BOT_USAGE, parseBotArgs, runBot, type BotArgs } from "./bot.js";
-import { parseImportArgs, runImportCommand, type ImportArgs } from "./import.js";
+import { parseImportArgs, type ImportArgs } from "./import.js";
 import { CONNECTOR_USAGE, parseConnectorArgs, runConnector, type ConnectorArgs } from "./connector.js";
 import { CONVERSATION_USAGE, parseConversationArgs, runConversation, type ConversationArgs } from "./conversation.js";
 import { parsePluginArgs, PLUGIN_USAGE, runPlugin, type PluginArgs } from "./plugin.js";
@@ -20,20 +20,14 @@ import { parseRoutineArgs, ROUTINE_USAGE, runRoutine, type RoutineArgs } from ".
 import { parseWorkerArgs, runWorker, WORKER_USAGE, type WorkerArgs } from "./worker.js";
 import { parseRunArgs, RUN_USAGE, runRuns, type RunArgs } from "./runs.js";
 import { parseSendArgs, runSend, SEND_USAGE, type SendArgs } from "./send.js";
+import { parseTerminalArgs, runTerminal, TERMINAL_USAGE, type TerminalArgs } from "./terminal.js";
 import { parseSettingsArgs, runSettings, SETTINGS_USAGE, type SettingsArgs } from "./settings.js";
 import { parsePrefsArgs, PREFS_USAGE, runPrefs, type PrefsArgs } from "./prefs.js";
 import { parseSkillArgs, runSkill, SKILL_USAGE, type SkillArgs } from "./skill.js";
-import { doctorExitCode, formatDoctor, runDoctor } from "./doctor.js";
 import { DaemonError, errorCode, UsageError } from "../daemon/errors.js";
 import { dataPaths, resolveDataDir } from "../daemon/paths.js";
-import { startDaemon } from "../daemon/serve.js";
 import type { Keychain } from "../secrets/keychain.js";
-import { passphraseFromText, promptPassphrase, readStdin } from "../secrets/passphrase.js";
 import { SECRETS_FILENAME } from "../secrets/names.js";
-import { postUnlock } from "../secrets/socket.js";
-import { readJoin } from "../join/files.js";
-import { installService } from "../service/install.js";
-import { stableNodePath } from "../service/node-path.js";
 import type { CommandRunner } from "../secrets/command.js";
 
 export const COMMANDS = {
@@ -43,6 +37,7 @@ export const COMMANDS = {
   device: "client",
   team: "client",
   account: "client",
+  adapter: "client",
   connector: "client",
   plugin: "client",
   model: "client",
@@ -51,6 +46,7 @@ export const COMMANDS = {
   routine: "client",
   worker: "client",
   run: "client",
+  terminal: "client",
   settings: "client",
   prefs: "client",
   bot: "client",
@@ -77,7 +73,7 @@ commands:
   backup <file>                        copy the data directory to a file
   restore <file>                       replace the data directory from a file
   import openclaw [--from <dir>] [--dry-run]   read an OpenClaw state directory
-${ACCOUNT_USAGE}${CONNECTOR_USAGE}${PLUGIN_USAGE}${MODEL_USAGE}${DEVICE_USAGE}${RUN_USAGE}${TEAM_USAGE}${SEND_USAGE}${REACT_USAGE}${ROUTINE_USAGE}${WORKER_USAGE}${SETTINGS_USAGE}${PREFS_USAGE}${BOT_USAGE}${PROFILE_USAGE}${SKILL_USAGE}${APPROVAL_USAGE}${CONVERSATION_USAGE}
+${ACCOUNT_USAGE}${ADAPTER_USAGE}${CONNECTOR_USAGE}${PLUGIN_USAGE}${MODEL_USAGE}${DEVICE_USAGE}${RUN_USAGE}${TERMINAL_USAGE}${TEAM_USAGE}${SEND_USAGE}${REACT_USAGE}${ROUTINE_USAGE}${WORKER_USAGE}${SETTINGS_USAGE}${PREFS_USAGE}${BOT_USAGE}${PROFILE_USAGE}${SKILL_USAGE}${APPROVAL_USAGE}${CONVERSATION_USAGE}
 The data directory is ~/.maru, or MARU_HOME when that is set.
 The OpenClaw state directory is OPENCLAW_STATE_DIR, or ~/.openclaw. --from overrides both.
 The daemon listens on loopback only: 127.0.0.1, or ::1.
@@ -132,6 +128,7 @@ type Parsed =
   | { readonly command: "device"; readonly device: DeviceArgs }
   | { readonly command: "team"; readonly team: TeamArgs }
   | { readonly command: "account"; readonly account: AccountArgs }
+  | { readonly command: "adapter"; readonly adapter: AdapterArgs }
   | { readonly command: "connector"; readonly connector: ConnectorArgs }
   | { readonly command: "plugin"; readonly plugin: PluginArgs }
   | { readonly command: "model"; readonly model: ModelArgs }
@@ -140,6 +137,7 @@ type Parsed =
   | { readonly command: "routine"; readonly routine: RoutineArgs }
   | { readonly command: "worker"; readonly worker: WorkerArgs }
   | { readonly command: "run"; readonly run: RunArgs }
+  | { readonly command: "terminal"; readonly terminal: TerminalArgs }
   | { readonly command: "settings"; readonly settings: SettingsArgs }
   | { readonly command: "prefs"; readonly prefs: PrefsArgs }
   | { readonly command: "bot"; readonly bot: BotArgs }
@@ -163,6 +161,7 @@ export function parseArgs(argv: readonly string[]): Parsed {
   if (command === "device") return { command, device: parseDeviceArgs(argv.slice(1)) };
   if (command === "team") return { command, team: parseTeamArgs(argv.slice(1)) };
   if (command === "account") return { command, account: parseAccountArgs(argv.slice(1)) };
+  if (command === "adapter") return { command, adapter: parseAdapterArgs(argv.slice(1)) };
   if (command === "connector") return { command, connector: parseConnectorArgs(argv.slice(1)) };
   if (command === "plugin") return { command, plugin: parsePluginArgs(argv.slice(1)) };
   if (command === "model") return { command, model: parseModelArgs(argv.slice(1)) };
@@ -171,6 +170,7 @@ export function parseArgs(argv: readonly string[]): Parsed {
   if (command === "routine") return { command, routine: parseRoutineArgs(argv.slice(1)) };
   if (command === "worker") return { command, worker: parseWorkerArgs(argv.slice(1)) };
   if (command === "run") return { command, run: parseRunArgs(argv.slice(1)) };
+  if (command === "terminal") return { command, terminal: parseTerminalArgs(argv.slice(1)) };
   if (command === "settings") return { command, settings: parseSettingsArgs(argv.slice(1)) };
   if (command === "prefs") return { command, prefs: parsePrefsArgs(argv.slice(1)) };
   if (command === "bot") return { command, bot: parseBotArgs(argv.slice(1)) };
@@ -223,6 +223,9 @@ export async function run(argv: readonly string[], options: RunOptions = {}): Pr
     if (parsed.command === "account") {
       return await runAccount(parsed.account, dataPaths(dataDir).socketPath, { ...options, env });
     }
+    if (parsed.command === "adapter") {
+      return await runAdapter(parsed.adapter, dataPaths(dataDir).socketPath, { ...options, env });
+    }
     if (parsed.command === "connector") {
       return await runConnector(parsed.connector, dataPaths(dataDir).socketPath, { ...options, env });
     }
@@ -246,6 +249,9 @@ export async function run(argv: readonly string[], options: RunOptions = {}): Pr
     }
     if (parsed.command === "run") {
       return { exitCode: 0, stdout: await runRuns(parsed.run, dataPaths(dataDir).socketPath, env), stderr: "" };
+    }
+    if (parsed.command === "terminal") {
+      return { exitCode: 0, stdout: await runTerminal(parsed.terminal, dataPaths(dataDir).socketPath, env), stderr: "" };
     }
     if (parsed.command === "settings") {
       return { exitCode: 0, stdout: await runSettings(parsed.settings, dataPaths(dataDir).socketPath, env), stderr: "" };
@@ -271,14 +277,17 @@ export async function run(argv: readonly string[], options: RunOptions = {}): Pr
     if (parsed.command === "unlock") return await unlockCommand(dataDir, options);
     if (parsed.command === "service-install") return await serviceInstallCommand(dataDir, home, env, options);
     if (parsed.command === "backup") {
+      const { backupData } = await import("../backup/backup.js");
       await backupData({ dataDir, file: parsed.file });
       return { exitCode: 0, stdout: "", stderr: "" };
     }
     if (parsed.command === "restore") {
+      const { restoreData } = await import("../backup/backup.js");
       await restoreData({ dataDir, file: parsed.file });
       return { exitCode: 0, stdout: "", stderr: "" };
     }
     if (parsed.command === "import") {
+      const { runImportCommand } = await import("./import.js");
       return await runImportCommand(parsed.importArgs, dataDir, home, options.now ?? new Date().toISOString(), env);
     }
     return await serveCommand(parsed, dataDir, home, options);
@@ -297,6 +306,7 @@ async function statusCommand(dataDir: string): Promise<CliResult> {
 }
 
 async function doctorCommand(dataDir: string): Promise<CliResult> {
+  const { doctorExitCode, formatDoctor, runDoctor } = await import("./doctor.js");
   const checks = await runDoctor(dataDir);
   return { exitCode: doctorExitCode(checks), stdout: formatDoctor(checks), stderr: "" };
 }
@@ -306,11 +316,13 @@ async function unlockCommand(dataDir: string, options: RunOptions): Promise<CliR
   if (passphrase.length < 8 || passphrase.length > 256) {
     return { exitCode: 1, stdout: "", stderr: "maru: a passphrase must be 8 to 256 characters\n" };
   }
+  const { postUnlock } = await import("../secrets/socket.js");
   await postUnlock(dataPaths(dataDir).socketPath, passphrase);
   return { exitCode: 0, stdout: "unlocked\n", stderr: "" };
 }
 
 async function readUnlockPassphrase(dataDir: string, options: RunOptions): Promise<string> {
+  const { passphraseFromText, promptPassphrase, readStdin } = await import("../secrets/passphrase.js");
   if (options.stdinText !== undefined) return passphraseFromText(options.stdinText);
   const creating = !(await fileExists(join(dataDir, SECRETS_FILENAME)));
   if (process.stdin.isTTY) {
@@ -343,6 +355,9 @@ async function serviceInstallCommand(
   if (program.scriptPath.length === 0) {
     throw new DaemonError("internal", "cannot find the maru program path");
   }
+  const { readJoin } = await import("../join/files.js");
+  const { installService } = await import("../service/install.js");
+  const { stableNodePath } = await import("../service/node-path.js");
   const joined = await readJoin(dataDir);
   const installed = await installService({
     platform: options.platform ?? process.platform,
@@ -364,6 +379,7 @@ async function serveCommand(
   home: string,
   options: RunOptions,
 ): Promise<CliResult> {
+  const { startDaemon } = await import("../daemon/serve.js");
   const running = await startDaemon({
     dataDir,
     home,

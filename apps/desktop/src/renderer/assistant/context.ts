@@ -11,6 +11,8 @@ import type { ConnectionApi } from '../../shared/connection'
 import type { WorkersApi } from '../../shared/jobs'
 import type { MemoryApi } from '../../shared/memory'
 import type { ModelAccountsApi } from '../../shared/model-accounts'
+import type { ServerConnectorsApi } from '../../shared/server-connectors'
+import type { ServerSettingsApi } from '../../shared/server-settings'
 import type { SubscriptionsApi } from '../../shared/subscriptions'
 import type { WorkspaceLayoutApi } from '../../shared/workspace-layout'
 import type { AssistantState, AssistantStore } from './store'
@@ -25,6 +27,8 @@ export type AssistantEnvironment = {
   workers: WorkersApi | null
   modelAccounts: ModelAccountsApi | null
   subscriptions?: SubscriptionsApi | null
+  serverSettings?: ServerSettingsApi | null
+  serverConnectors?: ServerConnectorsApi | null
   workspaceLayout: WorkspaceLayoutApi | null
 }
 
@@ -80,4 +84,8 @@ export function hasModifier(event: KeyboardEvent | ReactKeyboardEvent, platform:
 
 export function shortcutLabel(platform: string, key: string): string {
   return isMac(platform) ? `⌘${key}` : `Ctrl+${key}`
+}
+
+export function botShortcutLabel(platform: string, slot: number): string {
+  return isMac(platform) ? `⌘⌥${slot}` : `Ctrl+Alt+${slot}`
 }

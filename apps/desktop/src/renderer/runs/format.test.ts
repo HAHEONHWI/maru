@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { parseRunId, type RunId, type RunSummary } from '../../shared/runs'
-import { formatAgo, formatDuration, runDetail, runElapsed } from './format'
+import { formatAgo, formatDuration, runDetail, runElapsed, serverLocationLabel } from './format'
 
 const run = (overrides: Partial<RunSummary>): RunSummary => ({
   id: parseRunId('20261115-1800-alpha') as RunId,
@@ -57,5 +57,18 @@ describe('runDetail', () => {
     expect(runDetail(run({ resultFirstLine: 'Done' }))).toBe('compiling')
     expect(runDetail(run({ state: 'succeeded', resultFirstLine: 'Done' }))).toBe('Done')
     expect(runDetail(run({ state: 'failed', resultFirstLine: null }))).toBe('compiling')
+  })
+})
+
+describe('serverLocationLabel', () => {
+  const locations = [
+    { id: 'device:p', device: 'p', kind: 'primary' as const, label: 'home-server' },
+    { id: 'device:s', device: 's', kind: 'ssh' as const, label: 'Build box' },
+  ]
+
+  it('names a server device location, Automatic for none, and a removed one', () => {
+    expect(serverLocationLabel(locations, null)).toBe('Automatic')
+    expect(serverLocationLabel(locations, 's')).toBe('Build box')
+    expect(serverLocationLabel(locations, 'gone')).toBe('Removed device')
   })
 })

@@ -14,6 +14,8 @@ type Listener = () => void
 
 const listeners = new Set<Listener>()
 let cached: BotGroup[] | null = null
+let teams: BotGroup[] = []
+let listed: BotGroup[] | null = null
 let serverWrite: ((groups: BotGroup[]) => void) | null = null
 /** Group ids whose Gateway session write is still in flight (spec 0023 pending dim). */
 let pending: ReadonlySet<string> = new Set()
@@ -31,12 +33,33 @@ function read(): BotGroup[] {
 }
 
 function emit(): void {
+  listed = null
   for (const listener of listeners) listener()
 }
 
-export function loadBotGroups(): BotGroup[] {
+function gatewayGroups(): BotGroup[] {
   if (cached === null) cached = read()
   return cached
+}
+
+export function loadBotGroups(): BotGroup[] {
+  if (listed === null) {
+    const own = gatewayGroups()
+    listed =
+      teams.length === 0
+        ? own
+        : [
+            ...own.filter((group) => !teams.some((team) => team.sessionKey === group.sessionKey)),
+            ...teams,
+          ]
+  }
+  return listed
+}
+
+export function followServerTeams(next: readonly BotGroup[]): void {
+  if (JSON.stringify(next) === JSON.stringify(teams)) return
+  teams = [...next]
+  emit()
 }
 
 export function localBotGroups(): BotGroup[] {
@@ -60,7 +83,7 @@ export function followLocalGroups(): void {
 }
 
 export function saveBotGroups(groups: readonly BotGroup[]): void {
-  cached = [...groups]
+  cached = groups.filter((group) => !group.backend)
   if (serverWrite) {
     serverWrite(cached)
     emit()
@@ -177,6 +200,8 @@ export function subscribeBotGroups(listener: Listener): () => void {
 /** Test helper. */
 export function resetBotGroupsCache(): void {
   cached = null
+  teams = []
+  listed = null
   serverWrite = null
   pending = new Set()
 }

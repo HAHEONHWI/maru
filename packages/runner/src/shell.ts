@@ -2,7 +2,12 @@ import { spawn } from 'node:child_process'
 
 export type ShellResult =
   | { readonly ok: true; readonly stdout: string }
-  | { readonly ok: false; readonly problem: string; readonly stdout: string }
+  | {
+      readonly ok: false
+      readonly problem: string
+      readonly stdout: string
+      readonly exitCode?: number
+    }
 
 export type ShellExec = (command: string, stdin?: string) => Promise<ShellResult>
 

@@ -103,6 +103,18 @@
   animation: motion-shimmer 1.4s var(--easing-standard) infinite;
 }
 
+.typing-row-dot {
+  animation: motion-dot-wave 1.2s var(--easing-standard) infinite;
+}
+
+.typing-row-dot:nth-child(2) {
+  animation-delay: var(--duration);
+}
+
+.typing-row-dot:nth-child(3) {
+  animation-delay: calc(2 * var(--duration));
+}
+
 /* Tab indicator (rail). --tab-count and --tab-index come from the list. */
 
 .tabs {
@@ -189,6 +201,18 @@
   }
 }
 
+@keyframes motion-dot-wave {
+  0%,
+  60%,
+  100% {
+    opacity: 1;
+  }
+
+  30% {
+    opacity: 0.4;
+  }
+}
+
 @keyframes motion-banner-in {
   from {
     opacity: 0;
@@ -215,5 +239,10 @@
     background-image: none;
     background-clip: border-box;
     color: var(--text-muted);
+  }
+
+  .typing-row-dot {
+    animation: none;
+    opacity: 1;
   }
 }

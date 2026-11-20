@@ -120,6 +120,7 @@ export interface TerminalSummary {
 export interface LocationListing extends LocationView {
   
   readonly problem: string | null
+  readonly terminalsUnread?: boolean
 }
 
 export interface RunsListing {

@@ -7,8 +7,10 @@ import type {
   DeleteGroupSessionResult,
   EnableAgentToAgentResult,
 } from './groups'
+import type { MaruServerStatus } from './connection'
 import type { ConnectionProblem } from './problems'
 import type { RoutineScheduleKind } from './routine-schedule'
+import type { SaveTeamInput, ServerTeam, TeamResult } from './teams'
 import type {
   ControlsTarget,
   ControlsView,
@@ -91,6 +93,7 @@ export type Session = {
   unreadCount: number
   /** Timestamp of the newest message the user has read. The NEW divider sits after it. */
   readThrough: number | null
+  readSeq?: number
   running: boolean
   briefing: boolean
 }
@@ -118,6 +121,9 @@ export type Routine = {
   lastStatus: 'ok' | 'error' | 'skipped' | null
   /** Last or sticky session for this job, when the Gateway reported one. */
   sessionKey: string | null
+  backend?: 'maru-server'
+  prompt?: string
+  weekly?: { days: number[]; times: RoutineClockTime[] }
 }
 
 export type RoutineClockTime = { hour: number; minute: number }
@@ -130,6 +136,37 @@ export type RoutineScheduleInput =
 
 export type RoutineActionResult = { ok: true } | { ok: false; error: string }
 
+export type RoutineDraftInput = {
+  agentId: string
+  name: string
+  prompt: string
+  schedule: RoutineScheduleInput
+}
+
+export type RoutineEditInput = {
+  id: string
+  name: string
+  prompt: string
+  schedule: RoutineScheduleInput
+}
+
+export type RoutineCard = {
+  routine: string | null
+  name: string
+  error: boolean
+  steps: RunStep[]
+}
+
+export type ConnectReason = 'install' | 'sign-in' | 'permission'
+
+export type ConnectCard = {
+  plugin: string | null
+  connector: string | null
+  label: string | null
+  reason: ConnectReason
+  connected: boolean
+}
+
 export type OpenRoutineResult = { ok: true; sessionKey: string } | { ok: false; error: string }
 
 export type AssistantIndex = {
@@ -138,6 +175,8 @@ export type AssistantIndex = {
   sessions: Session[]
   routines: Routine[]
   serverPaired?: boolean
+  serverTeams?: ServerTeam[]
+  server?: MaruServerStatus
 }
 
 export type RunState = 'running' | 'done' | 'error' | 'aborted'
@@ -170,8 +209,25 @@ export type Run = {
   steps: RunStep[]
 }
 
-/** A turn the model could not answer: the provider's error and the model that gave it. */
-export type RunFailure = { error: string; model: string | null }
+/** One model tried for a Maru Server turn, in chain order. */
+export type RunAttempt = {
+  account: string
+  accountLabel: string
+  model: string
+  outcome: 'answered' | 'failed' | 'skipped'
+  error: string | null
+}
+
+/**
+ * A turn the model could not answer: the provider's error and the model that gave it. A Maru
+ * Server turn adds the models it tried and its id, which `conversation.retry` takes.
+ */
+export type RunFailure = {
+  error: string
+  model: string | null
+  attempts?: RunAttempt[]
+  turnId?: string
+}
 
 export type Subagent = {
   sessionKey: string
@@ -255,6 +311,16 @@ export type Message = {
   senderKind?: SenderKind
   /** Explicit group display name when carried on a message from a group chat. */
   groupName?: string
+  seq?: number
+  card?: RoutineCard
+  connect?: ConnectCard
+}
+
+export function firstUnreadAfterSeq(messages: readonly Message[], readSeq: number): string | null {
+  const index = messages.findIndex(
+    (message) => message.role === 'assistant' && message.seq !== undefined && message.seq > readSeq,
+  )
+  return index > 0 ? (messages[index]?.id ?? null) : null
 }
 
 /**
@@ -350,7 +416,8 @@ export type GroupPost = {
   userText: string
 }
 
-export type ReactionSummary = { emoji: string; count: number }
+/** `mine` is set when the backend knows whether the user is among the reactors. */
+export type ReactionSummary = { emoji: string; count: number; mine?: boolean }
 
 export type ReactInput = { sessionKey: string; messageId: string; emoji: string; remove: boolean }
 
@@ -383,6 +450,7 @@ export type AssistantPush =
       replace?: boolean
     }
   | { type: 'open-session'; sessionKey: string }
+  | { type: 'reactions'; sessionKey: string; messageId: string; reactions: ReactionSummary[] }
 
 export type CreateAgentInput = {
   id?: string
@@ -417,6 +485,8 @@ export interface AssistantApi {
   /** Models, the chat's overrides, and the agent's defaults. A null session key reads a new chat. */
   controls(target: ControlsTarget): Promise<ControlsView>
   patchSession(sessionKey: string, patch: SettingsPatch): Promise<PatchResult>
+  /** Runs a failed Maru Server turn again with `conversation.retry`. */
+  retryTurn?(sessionKey: string, turnId: string): Promise<SendResult>
   /** Adds or removes the user's reaction on a message through `session.reactions.set`. */
   react(input: ReactInput): Promise<ReactResult>
   /** Reactions per message id, from `session.reactions.list`. Empty when the Gateway has none. */
@@ -425,6 +495,9 @@ export interface AssistantApi {
   updateRoutineSchedule(id: string, schedule: RoutineScheduleInput): Promise<RoutineActionResult>
   runRoutine(id: string): Promise<RoutineActionResult>
   openRoutineSession(id: string): Promise<OpenRoutineResult>
+  createRoutine?(input: RoutineDraftInput): Promise<RoutineActionResult>
+  editRoutine?(input: RoutineEditInput): Promise<RoutineActionResult>
+  deleteRoutine?(id: string): Promise<RoutineActionResult>
   /**
    * Creates a Gateway agent via `agents.create` (`operator.admin`) and writes
    * optional `IDENTITY.md` / `AGENTS.md` files.
@@ -447,6 +520,9 @@ export interface AssistantApi {
     sessionKey: string,
     label: string,
   ): Promise<{ ok: true } | { ok: false; error: string }>
+  createTeam?(input: SaveTeamInput): Promise<TeamResult>
+  updateTeam?(input: SaveTeamInput): Promise<TeamResult>
+  deleteTeam?(id: string): Promise<TeamResult>
   /** Reads `tools.agentToAgent` from Gateway `config.get` (defaults enabled). */
   agentToAgentPolicy(): Promise<AgentToAgentPolicyResult>
   /**
@@ -473,6 +549,7 @@ export const ASSISTANT_CHANNELS = {
   reading: 'assistant:reading',
   send: 'assistant:send',
   abort: 'assistant:abort',
+  retryTurn: 'assistant:retry-turn',
   controls: 'assistant:controls',
   patchSession: 'assistant:patch-session',
   react: 'assistant:react',
@@ -481,11 +558,17 @@ export const ASSISTANT_CHANNELS = {
   updateRoutineSchedule: 'assistant:update-routine-schedule',
   runRoutine: 'assistant:run-routine',
   openRoutineSession: 'assistant:open-routine-session',
+  createRoutine: 'assistant:create-routine',
+  editRoutine: 'assistant:edit-routine',
+  deleteRoutine: 'assistant:delete-routine',
   createAgent: 'assistant:create-agent',
   deleteAgent: 'assistant:delete-agent',
   createGroupSession: 'assistant:create-group-session',
   deleteGroupSession: 'assistant:delete-group-session',
   setSessionLabel: 'assistant:set-session-label',
+  createTeam: 'assistant:create-team',
+  updateTeam: 'assistant:update-team',
+  deleteTeam: 'assistant:delete-team',
   agentToAgentPolicy: 'assistant:agent-to-agent-policy',
   enableAgentToAgent: 'assistant:enable-agent-to-agent',
   accountCapabilities: 'assistant:account-capabilities',

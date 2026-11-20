@@ -1,5 +1,6 @@
 import {
   isOwnerUserTurn,
+  type ConnectCard,
   isSilentAssistantText,
   type Message,
   type Run,
@@ -14,6 +15,7 @@ import {
   stripInterSessionHeader,
   targetFromSessionsSendInput,
 } from './groupPreamble'
+import type { BriefingFeedItem } from './briefingFeed'
 import { readSystemEvent, type SystemEvent } from './sysEvents'
 
 export type Delivery =
@@ -56,6 +58,7 @@ export type TimelineItem =
       speakerAgentId?: string
     }
   | { kind: 'system-line'; key: string; message: Message }
+  | { kind: 'connect-card'; key: string; message: Message; card: ConnectCard }
   | {
       kind: 'system-event'
       key: string
@@ -86,6 +89,7 @@ export type TimelineItem =
    * `retry` is set on the newest turn only, where resending cannot cut later messages.
    */
   | { kind: 'run-error'; key: string; at: number; failure: RunFailure; retry: boolean }
+  | BriefingFeedItem
 
 const STAMP_GAP_MS = 30 * 60 * 1000
 
@@ -410,6 +414,7 @@ function itemTimestamp(item: TimelineItem): number | null {
   switch (item.kind) {
     case 'bubble':
     case 'system-line':
+    case 'connect-card':
     case 'system-event':
     case 'no-reply':
       return item.message.timestamp
@@ -419,6 +424,8 @@ function itemTimestamp(item: TimelineItem): number | null {
       return item.run.startedAt
     case 'run-error':
       return item.at
+    case 'briefing-card':
+      return item.run.at
     case 'day-stamp':
     case 'new-divider':
     case 'topic-divider':
@@ -594,7 +601,22 @@ export function buildTimeline(input: {
   const pushMessage = ({ message, delivery }: TimelineEntry) => {
     pushStamp(message)
     const systemEvent = readSystemEvent(message)
-    if (systemEvent) {
+    if (message.connect) {
+      items.push({ kind: 'connect-card', key: message.id, message, card: message.connect })
+    } else if (message.card) {
+      items.push({
+        kind: 'briefing-card',
+        key: message.id,
+        run: {
+          id: message.id,
+          at: message.timestamp,
+          routineName: message.card.name,
+          output: message,
+          steps: message.card.steps,
+          error: message.card.error,
+        },
+      })
+    } else if (systemEvent) {
       const folded = collapsedWork.get(message.id)
       const handledSilently = folded !== undefined
       const event = handledSilently

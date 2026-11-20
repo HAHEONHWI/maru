@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import type { ConnectionState } from '../../shared/assistant'
+import type { Agent, AssistantIndex, ConnectionState } from '../../shared/assistant'
 import type {
   ConnectionApi,
   ConnectionSource,
@@ -114,6 +114,41 @@ export function maruServerSummary(status: MaruServerStatus): Summary {
       }
     case 'refused':
       return { tone: 'error', text: status.reason }
+  }
+}
+
+export type BotConnection =
+  | { backend: 'gateway'; connected: boolean; connection: ConnectionState }
+  | { backend: 'maru-server'; connected: boolean; status: MaruServerStatus }
+
+export function botConnection(index: AssistantIndex, agent: Agent | null): BotConnection {
+  if (agent?.backend === 'maru-server') {
+    const status = index.server ?? { kind: 'off' }
+    return { backend: 'maru-server', connected: status.kind === 'connected', status }
+  }
+  return {
+    backend: 'gateway',
+    connected: index.connection.kind === 'connected',
+    connection: index.connection,
+  }
+}
+
+export function serverOfflineSummary(status: MaruServerStatus): Summary | null {
+  switch (status.kind) {
+    case 'connected':
+      return null
+    case 'off':
+      return { tone: 'error', text: 'Maru Server is not paired on this device.' }
+    case 'connecting':
+      return { tone: 'pending', text: 'Connecting to Maru Server…' }
+    case 'reconnecting':
+      return {
+        tone: 'pending',
+        text: 'Maru Server is offline. Reconnecting…',
+        detail: status.reason,
+      }
+    case 'refused':
+      return { tone: 'error', text: 'Maru Server refused this device.', detail: status.reason }
   }
 }
 
