@@ -99,6 +99,7 @@ export async function resolveEnvironment(): Promise<ResolvedEnvironment> {
     api: createFakeAssistant({
       longThread: Number(query.get('fakeLong')) || 0,
       groupThread: query.get('fakeGroup') === '1',
+      serverBot: query.get('fakeServer') === '1',
     }),
     platform: bridge?.platform ?? (navigator.userAgent.includes('Mac') ? 'darwin' : 'linux'),
     versions: bridge?.versions ?? null,
