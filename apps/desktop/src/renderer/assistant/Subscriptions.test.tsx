@@ -90,7 +90,6 @@ function stubAssistantApi(): AssistantApi {
       policy: { enabled: true, allow: null, canPatch: true },
     })),
     enableAgentToAgent: vi.fn(async () => ({ ok: true as const })),
-    requestScopeUpgrade: vi.fn(async () => undefined),
     subscribe: vi.fn(() => () => undefined),
   }
 }

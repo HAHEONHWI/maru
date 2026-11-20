@@ -1116,13 +1116,7 @@ export function createAssistantService(deps: AssistantServiceDeps): AssistantSer
     if (!(retryStart && state.connection.kind === 'pairing-required')) {
       dispatch({
         type: 'connection',
-        connection: toConnection(
-          status,
-          deps.deviceId,
-          status.kind === 'connected' && mode === 'approved' && pendingUpgrade
-            ? pendingUpgrade
-            : undefined,
-        ),
+        connection: toConnection(status, deps.deviceId),
       })
     }
     if (status.kind === 'connected') {

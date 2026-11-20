@@ -125,7 +125,6 @@ async function serverPanel(seed = twoTurns, shown = 'Blocked Tuesday.') {
       listeners.add(listener)
       return () => listeners.delete(listener)
     },
-    requestScopeUpgrade: async () => undefined,
   } satisfies Partial<AssistantApi> as unknown as AssistantApi
   render(
     <AssistantApp

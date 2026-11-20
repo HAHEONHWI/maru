@@ -13,6 +13,7 @@ import type {
   Subagent,
 } from '../../shared/assistant'
 import type { AccountCapabilities } from '../../shared/account-capabilities'
+import type { MaruServerStatus } from '../../shared/connection'
 import { groupSessionKey } from '../../shared/groups'
 import { withDirectGroupPreamble } from '../../shared/groupRouting'
 import { withGroupPreamble } from './groupPreamble'
@@ -1229,6 +1230,7 @@ export type FakeAssistantOptions = {
   /** Seeds group threads (including one whose reply is still arriving under a running turn). */
   groupThread?: boolean
   serverBot?: boolean
+  server?: MaruServerStatus
 }
 
 export function createFakeAssistant(options: FakeAssistantOptions = {}): AssistantApi {
@@ -1555,7 +1557,7 @@ export function createFakeAssistant(options: FakeAssistantOptions = {}): Assista
     agents,
     sessions: [...sessions],
     routines,
-    ...(serverBot ? { server: { kind: 'connected' as const } } : {}),
+    server: options.server ?? { kind: 'connected' },
   })
   const setRun = (run: Run) => {
     runs = [...runs.filter((existing) => existing.runId !== run.runId), run]
@@ -1872,7 +1874,6 @@ export function createFakeAssistant(options: FakeAssistantOptions = {}): Assista
       chains.set(input.agentId, { primary: input.primary, fallbacks: input.fallbacks })
       return { ok: true as const }
     },
-    async requestScopeUpgrade() {},
     async controls({ sessionKey }) {
       return controlsView(sessionKey)
     },

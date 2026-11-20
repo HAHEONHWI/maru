@@ -80,7 +80,6 @@ describe('diagnosticsReport', () => {
           serverVersion: '2026.11.3',
           scopes: ['operator.read', 'operator.write', 'operator.approvals'],
           methods: [],
-          scopeUpgrade: { requestId: 'req-9', missingScopes: ['operator.admin'] },
         },
         attempt: {
           kind: 'ok',

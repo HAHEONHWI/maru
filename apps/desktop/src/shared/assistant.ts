@@ -27,12 +27,6 @@ export function isBriefingSession(sessionKey: string): boolean {
   return BRIEFING_KEY_MARKERS.some((marker) => sessionKey.includes(marker))
 }
 
-/** Pending scope upgrade while connected on previously approved scopes. */
-export type ScopeUpgradePending = {
-  requestId: string | null
-  missingScopes: readonly string[]
-}
-
 export type ConnectionState =
   | { kind: 'connecting' }
   | {
@@ -41,11 +35,6 @@ export type ConnectionState =
       scopes: readonly string[]
       /** Methods the Gateway advertised when it accepted the connection. */
       methods: readonly string[]
-      /**
-       * Set when Maru connected with saved scopes after a full-scope connect
-       * got pairing-required (usually missing `operator.admin`).
-       */
-      scopeUpgrade?: ScopeUpgradePending
     }
   | { kind: 'reconnecting'; retryInMs: number | null; problem: ConnectionProblem }
   | { kind: 'pairing-required'; requestId: string | null; deviceId: string }
@@ -559,8 +548,6 @@ export interface AssistantApi {
   modelChains?(): Promise<ModelChainsView>
   /** Saves one bot's chain with `config.patch` (`operator.admin`), only when the user saves. */
   saveModelChain?(input: SaveModelChainInput): Promise<SaveModelChainResult>
-  /** Retries a full-scope connect while running on approved scopes (scope upgrade). */
-  requestScopeUpgrade(): Promise<void>
   subscribe(listener: (push: AssistantPush) => void): () => void
 }
 
@@ -597,6 +584,5 @@ export const ASSISTANT_CHANNELS = {
   accountCapabilities: 'assistant:account-capabilities',
   modelChains: 'assistant:model-chains',
   saveModelChain: 'assistant:save-model-chain',
-  requestScopeUpgrade: 'assistant:request-scope-upgrade',
   push: 'assistant:push',
 } as const

@@ -184,7 +184,6 @@ async function openPanel(server: FakeMaruServer, signIn: ConnectorSignIn = NO_SI
       pushes.add(listener)
       return () => pushes.delete(listener)
     },
-    requestScopeUpgrade: async () => undefined,
   } satisfies Partial<AssistantApi> as unknown as AssistantApi
   render(
     <AssistantApp

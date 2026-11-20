@@ -77,6 +77,7 @@ const SETTINGS_TABS = [
 export const STATES = [
   { id: "chat", scenario: "default", enter: null },
   { id: "chat-bot2", scenario: "default", enter: ["bot", 2] },
+  { id: "chat-server-refused", scenario: "refused", enter: null },
   { id: "chat-bot3", scenario: "default", enter: ["bot", 3] },
   { id: "palette", scenario: "default", enter: ["palette"] },
   {

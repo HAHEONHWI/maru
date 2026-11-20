@@ -79,7 +79,6 @@ function stubApi(): AssistantApi {
     })),
     enableAgentToAgent: vi.fn(async () => ({ ok: true as const })),
     openRoutineSession: vi.fn(async () => ({ ok: false as const, error: 'No session yet' })),
-    requestScopeUpgrade: vi.fn(async () => undefined),
     subscribe: vi.fn(() => () => undefined),
   }
 }

@@ -107,24 +107,20 @@ export function JobsPanel({
 }) {
   const { workers: api } = useAssistant()
   const agent = selectCurrentAgent(state)
-  const link = botConnection(state.index, agent)
+  const link = botConnection(state.index)
   const sessionKey = state.view?.session?.kind === 'existing' ? state.view.session.key : null
   const snapshot = useJobs(agentId, sessionKey)
-  const serverNote = link.backend === 'maru-server' ? serverOfflineSummary(link.status) : null
+  const serverNote = serverOfflineSummary(link.status)
   const [filter, setFilter] = useState<StatusFilter>('all')
   const [showRoutines, setShowRoutines] = useState(false)
-  const [dismissed, setDismissed] = useState<string[]>([])
 
   const allRows = snapshot?.workers
   const hasRoutines = useMemo(() => (allRows ?? []).some(isRoutineWorker), [allRows])
   const jobs = useMemo(() => {
-    const hidden = new Set(dismissed)
-    const rows = (allRows ?? []).filter(
-      (job) => !hidden.has(job.id) && (showRoutines || !isRoutineWorker(job)),
-    )
+    const rows = (allRows ?? []).filter((job) => showRoutines || !isRoutineWorker(job))
     if (filter === 'all') return rows
     return rows.filter((job) => job.status === filter || (filter === 'stale' && job.stale))
-  }, [allRows, filter, showRoutines, dismissed])
+  }, [allRows, filter, showRoutines])
 
   const gaps = snapshot?.gaps.join(', ')
   useEffect(() => {
@@ -177,17 +173,12 @@ export function JobsPanel({
             </Switch.Root>
           </div>
         )}
-        {link.backend === 'gateway' && snapshot?.error && (
-          <p className="runs-note">{snapshot.error}</p>
-        )}
         {serverNote ? (
           <p className="runs-note" role="status">
             {serverNote.text}
           </p>
         ) : jobs.length === 0 ? (
-          <p className="runs-note">
-            {link.backend === 'gateway' ? 'No workers for this bot.' : 'No Workers yet.'}
-          </p>
+          <p className="runs-note">No Workers yet.</p>
         ) : (
           <ul className="rail-list">
             {jobs.map((job) => (
@@ -200,16 +191,9 @@ export function JobsPanel({
                   void runOptimisticMutation({
                     failureLabel: "Couldn't dismiss worker",
                     apply() {
-                      if (link.backend === 'gateway') {
-                        setDismissed((current) =>
-                          current.includes(jobId) ? current : [...current, jobId],
-                        )
-                      }
                       return jobId
                     },
-                    rollback(id) {
-                      setDismissed((current) => current.filter((row) => row !== id))
-                    },
+                    rollback() {},
                     commit: () => api.dismiss({ agentId, workerId: jobId }),
                   })
                 }}

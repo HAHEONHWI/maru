@@ -9,12 +9,7 @@ import {
   type DragEvent,
 } from 'react'
 import { resolveAgentAppearance } from '../../shared/agent-appearance'
-import {
-  userBubbleName,
-  type Agent,
-  type ConnectionState,
-  type Message,
-} from '../../shared/assistant'
+import { userBubbleName, type Agent, type Message } from '../../shared/assistant'
 import { stripGroupPreamble, type GroupMemberName } from '../../shared/groupRouting'
 import type { MaruServerStatus } from '../../shared/connection'
 import type { SessionSettings } from '../../shared/session-settings'
@@ -23,15 +18,7 @@ import { AgentAvatar } from './Avatar'
 import { ModelControls, PermissionControl } from './ChatControls'
 import { Composer, type ComposerHandle, type ComposerIntent } from './Composer'
 import { useChatControls } from './useChatControls'
-import {
-  botConnection,
-  PAIRING_TITLE,
-  scopeUpgradeSummary,
-  serverOfflineSummary,
-  statusSummary,
-  type BotConnection,
-} from './connection'
-import { ProblemDetail } from './ProblemDetail'
+import { botConnection, serverOfflineSummary, type BotConnection } from './connection'
 import { useAssistant, useAssistantState, useNow } from './context'
 import { loadBotGroups, subscribeBotGroups } from './groups'
 import { isServerTeam } from '../../shared/teams'
@@ -69,7 +56,6 @@ import {
   type SendOptions,
 } from './store'
 import { Thread } from './Thread'
-import { PairingHint } from './Pairing'
 import { useJobs } from './useJobs'
 import { subagentCountLabel } from './work'
 
@@ -85,12 +71,15 @@ function ServerBanner({
   return (
     <div className="connection-banner" role="status" data-kind={status.kind}>
       <span className="connection-dot" aria-hidden="true" />
-      <span>
+      <span
+        className="connection-text"
+        title={summary.detail ? `${summary.text} ${summary.detail}` : summary.text}
+      >
         {summary.text}
         {summary.detail && <span className="connection-action"> {summary.detail}</span>}
       </span>
       {summary.tone === 'error' ? (
-        <button type="button" className="link-button" onClick={onOpenConnection}>
+        <button type="button" className="link-button connection-link" onClick={onOpenConnection}>
           Connection settings
         </button>
       ) : null}
@@ -98,87 +87,25 @@ function ServerBanner({
   )
 }
 
-function ConnectionBanner({
-  link,
-  onOpenConnection,
-  onRequestScopeUpgrade,
-}: {
-  link: BotConnection
-  onOpenConnection(): void
-  onRequestScopeUpgrade(): void
-}) {
-  if (link.backend === 'maru-server') {
-    return <ServerBanner status={link.status} onOpenConnection={onOpenConnection} />
-  }
-  const connection = link.connection
-  if (connection.kind === 'connected') {
-    const upgrade = scopeUpgradeSummary(connection)
-    if (!upgrade) return null
-    return (
-      <div className="connection-banner" role="status" data-kind="scope-upgrade">
-        <span className="connection-dot" aria-hidden="true" />
-        <span>{upgrade.text}</span>
-        <button type="button" className="link-button" onClick={onRequestScopeUpgrade}>
-          Retry approval
-        </button>
-      </div>
-    )
-  }
-  const summary = statusSummary(connection)
-  return (
-    <div className="connection-banner" role="status" data-kind={connection.kind}>
-      <span className="connection-dot" aria-hidden="true" />
-      <span>
-        {summary.text}
-        {summary.action && <span className="connection-action"> {summary.action}</span>}
-      </span>
-      {summary.tone !== 'pending' || summary.detail ? (
-        <button type="button" className="link-button" onClick={onOpenConnection}>
-          Connection settings
-        </button>
-      ) : null}
-    </div>
-  )
-}
-
-function ConnectEmptyState({
-  connection,
+function ServerEmptyState({
+  status,
   onOpenConnection,
 }: {
-  connection: ConnectionState
+  status: MaruServerStatus
   onOpenConnection(): void
 }) {
-  const pairing = connection.kind === 'pairing-required' ? connection : null
-  const problem =
-    connection.kind === 'reconnecting' || connection.kind === 'unavailable'
-      ? statusSummary(connection)
-      : null
+  const summary = serverOfflineSummary(status)
   return (
     <div className="conversation-empty">
       <Icon name="globe" size={28} />
-      {pairing ? (
-        <>
-          <h2 className="page-title">{PAIRING_TITLE}</h2>
-          <PairingHint pairing={pairing} />
-        </>
-      ) : problem ? (
-        <>
-          <h2 className="page-title">{problem.text}</h2>
-          <ProblemDetail summary={problem} />
-        </>
-      ) : (
-        <>
-          <h2 className="page-title">Connect to your Gateway</h2>
-          <p className="page-subtitle">
-            Agents appear here once Maru reaches your OpenClaw Gateway. Set its URL and token in
-            Connection settings.
-          </p>
-        </>
-      )}
+      <h2 className="page-title">{summary?.text ?? 'Maru Server is not paired on this device.'}</h2>
+      <p className="page-subtitle">
+        {summary?.detail ?? 'Bots appear here once this device is paired with Maru Server.'}
+      </p>
       <button
         type="button"
         className="text-button"
-        data-variant={pairing ? undefined : 'primary'}
+        data-variant="primary"
         onClick={onOpenConnection}
       >
         Open Connection settings
@@ -327,13 +254,7 @@ export function Conversation({
   const running = selectActiveRun(state, openKey) !== null
   const runningSubagents = selectRunningSubagentCount(state, openKey)
   const showComposer = view !== null
-  const link: BotConnection = isServerTeam(activeGroup)
-    ? {
-        backend: 'maru-server',
-        connected: state.index.server?.kind === 'connected',
-        status: state.index.server ?? { kind: 'off' },
-      }
-    : botConnection(state.index, agent)
+  const link = botConnection(state.index)
   const connected = link.connected
   const compose = state.compose?.sessionKey === openKey ? state.compose : null
   const messages = transcript?.status === 'ready' ? transcript.messages : null
@@ -456,21 +377,14 @@ export function Conversation({
       ? view.session.key
       : `new:${view?.kind === 'agent' ? view.agentId : view?.kind === 'group' ? view.groupId : ''}`
 
+  const unpaired = link.status.kind === 'off' || link.status.kind === 'refused'
   let body
-  if (
-    !view &&
-    state.index.connection.kind !== 'connected' &&
-    state.index.connection.kind !== 'connecting'
-  ) {
-    body = (
-      <ConnectEmptyState connection={state.index.connection} onOpenConnection={onOpenConnection} />
-    )
+  if (!view && unpaired) {
+    body = <ServerEmptyState status={link.status} onOpenConnection={onOpenConnection} />
   } else if (!view) {
     body = (
       <div className="center-note">
-        {state.index.connection.kind === 'connected'
-          ? 'No agents are configured on the Gateway.'
-          : 'Connecting to the Gateway…'}
+        {link.connected ? 'No bots on Maru Server yet.' : 'Connecting to Maru Server…'}
       </div>
     )
   } else if (!view.session || (transcript?.status === 'ready' && items.length === 0)) {
@@ -534,13 +448,9 @@ export function Conversation({
       {...dropHandlers}
     >
       <div className="conversation-main">
-        <ConnectionBanner
-          link={link}
-          onOpenConnection={onOpenConnection}
-          onRequestScopeUpgrade={() => {
-            void store.requestScopeUpgrade()
-          }}
-        />
+        {view || !unpaired ? (
+          <ServerBanner status={link.status} onOpenConnection={onOpenConnection} />
+        ) : null}
         {body}
         {showComposer && (
           <div className="composer-dock">

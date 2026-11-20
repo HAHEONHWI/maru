@@ -165,7 +165,6 @@ const assistant: AssistantApi = {
   accountCapabilities: () => ipcRenderer.invoke(ASSISTANT_CHANNELS.accountCapabilities),
   modelChains: () => ipcRenderer.invoke(ASSISTANT_CHANNELS.modelChains),
   saveModelChain: (input) => ipcRenderer.invoke(ASSISTANT_CHANNELS.saveModelChain, input),
-  requestScopeUpgrade: () => ipcRenderer.invoke(ASSISTANT_CHANNELS.requestScopeUpgrade),
   subscribe: (listener) => {
     const handler = (_event: IpcRendererEvent, push: AssistantPush) => listener(push)
     ipcRenderer.on(ASSISTANT_CHANNELS.push, handler)

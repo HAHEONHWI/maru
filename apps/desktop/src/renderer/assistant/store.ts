@@ -1310,8 +1310,6 @@ export type AssistantStore = {
   accountCapabilities(): Promise<AccountCapabilities>
   modelChains(): Promise<ModelChainsView>
   saveModelChain(input: SaveModelChainInput): Promise<SaveModelChainResult>
-  /** Retries a full-scope connect while running on approved scopes. */
-  requestScopeUpgrade(): Promise<void>
 }
 
 export type SendOptions = {
@@ -2018,7 +2016,6 @@ export function createAssistantStore(
       api.saveModelChain
         ? api.saveModelChain(input)
         : Promise.resolve({ ok: false, error: 'Model fallbacks need the desktop app.' } as const),
-    requestScopeUpgrade: () => api.requestScopeUpgrade(),
   }
   return store
 }

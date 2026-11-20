@@ -343,12 +343,7 @@ function logStatus(previous: ConnectionState | null, next: ConnectionState): voi
       log.info('connection', `pairing required, request ${next.requestId ?? 'unknown'}`)
       return
     case 'connected':
-      log.info(
-        'connection',
-        next.scopeUpgrade
-          ? `connected to Gateway ${next.serverVersion} with approved scopes; ${next.scopeUpgrade.missingScopes.join(', ') || 'scope'} upgrade pending (request ${next.scopeUpgrade.requestId ?? 'unknown'})`
-          : `connected to Gateway ${next.serverVersion}`,
-      )
+      log.info('connection', `connected to Gateway ${next.serverVersion}`)
       return
     case 'connecting':
       log.info('connection', 'connecting')

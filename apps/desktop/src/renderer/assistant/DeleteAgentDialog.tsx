@@ -27,9 +27,8 @@ export function DeleteAgentDialog({ agent, onClose }: Props) {
           <Dialog.Content className="memory-dialog" aria-describedby={undefined}>
             <Dialog.Title className="memory-dialog-title">Delete {name}?</Dialog.Title>
             <Dialog.Description className="memory-dialog-description">
-              This removes the Gateway agent <strong>{name}</strong> (<code>{agent.id}</code>).
-              Local appearance and pin state for this bot are cleared. The default bot cannot be
-              deleted.
+              This removes <strong>{name}</strong> (<code>{agent.id}</code>) from Maru Server. Local
+              appearance and pin state for this bot are cleared. The default bot cannot be deleted.
             </Dialog.Description>
             <div className="memory-dialog-actions">
               <Dialog.Close asChild>

@@ -111,7 +111,6 @@ function api(scopes: string[], capabilities: AccountCapabilities = CAPABILITIES)
     enableAgentToAgent: vi.fn(async () => ({ ok: true as const })),
     accountCapabilities: vi.fn(async () => capabilities),
     openRoutineSession: vi.fn(async () => ({ ok: false as const, error: 'No session yet' })),
-    requestScopeUpgrade: vi.fn(async () => undefined),
     controls: vi.fn(async () => VIEW),
     patchSession: vi.fn(async () => ({ ok: true as const, view: VIEW })),
     subscribe: vi.fn(() => () => undefined),

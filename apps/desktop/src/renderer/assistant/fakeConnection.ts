@@ -1,4 +1,4 @@
-import type { ConnectionApi, MaruServerView } from '../../shared/connection'
+import type { ConnectionApi, MaruServerStatus, MaruServerView } from '../../shared/connection'
 
 export type FakeConnectionState = 'off' | 'connected' | 'refused'
 
@@ -40,6 +40,13 @@ export function createFakeConnection(state: FakeConnectionState): ConnectionApi 
       },
     },
   }
+}
+
+export function fakeServerStatus(query: URLSearchParams): MaruServerStatus {
+  const wanted = query.get('fakeConnection')
+  return wanted === 'off' || wanted === 'refused'
+    ? initialView(wanted).status
+    : { kind: 'connected' }
 }
 
 export function fakeConnectionState(query: URLSearchParams): FakeConnectionState {

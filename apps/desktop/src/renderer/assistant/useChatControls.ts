@@ -1,7 +1,6 @@
 import { useEffect, useState, useSyncExternalStore } from 'react'
 import {
   applicableOverrides,
-  controlAccess,
   type Availability,
   type ControlAccess,
   type ControlsView,
@@ -74,8 +73,7 @@ export function useChatControls(
   const [draft, setDraft] = useState<SessionSettings | null>(null)
   const [error, setError] = useState<string | null>(null)
   const defaults = useSyncExternalStore(chatDefaultsStore.subscribe, chatDefaultsStore.get)
-  const access =
-    link.backend === 'maru-server' ? serverAccess(link.connected) : controlAccess(link.connection)
+  const access = serverAccess(link.connected)
   const connected = link.connected
 
   // Bumped by Retry; `refresh` rides along so only an explicit retry rebuilds the catalog.
@@ -147,6 +145,5 @@ export function useChatControls(
     )
   }
 
-  const host = link.backend === 'maru-server' ? 'Maru Server' : 'Gateway'
-  return { loaded, access, host, settings, error, select, reload, revalidate }
+  return { loaded, access, host: 'Maru Server', settings, error, select, reload, revalidate }
 }
