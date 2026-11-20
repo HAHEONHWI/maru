@@ -170,8 +170,8 @@ function FileEditor({
                   <Dialog.Content className="memory-dialog">
                     <Dialog.Title className="memory-dialog-title">Save {file.name}?</Dialog.Title>
                     <Dialog.Description className="memory-dialog-description">
-                      Maru writes this file through {where}. A change there since you opened it
-                      will reload instead of overwriting.
+                      Maru writes this file through {where}. A change there since you opened it will
+                      reload instead of overwriting.
                     </Dialog.Description>
                     <div className="memory-dialog-actions">
                       <Dialog.Close asChild>

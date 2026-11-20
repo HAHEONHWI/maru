@@ -137,8 +137,7 @@ export function registerMemoryIpc(
     if (!isAgentId(agentId)) return { error: 'Select an agent to assess memory loading.' }
     const task = parseActiveTask(activeTask)
     return (
-      serverFor(agentId)?.assessLoading(agentId, task) ??
-      service.assessMemoryLoading(agentId, task)
+      serverFor(agentId)?.assessLoading(agentId, task) ?? service.assessMemoryLoading(agentId, task)
     )
   })
 }

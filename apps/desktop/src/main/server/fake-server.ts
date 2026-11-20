@@ -967,7 +967,9 @@ export class FakeMaruServer {
         const { bot, dir } = request.params
         if (!this.#bots.has(bot)) return fail('not_found', 'no such bot')
         const prefix = dir === undefined || dir === '' ? '' : `${dir}/`
-        const files = [...(this.#files.get(bot) ?? new Map<string, { text: string; modifiedAt: string }>())]
+        const files = [
+          ...(this.#files.get(bot) ?? new Map<string, { text: string; modifiedAt: string }>()),
+        ]
           .filter(([path]) => path.startsWith(prefix))
           .map(([path, file]) => ({
             path,

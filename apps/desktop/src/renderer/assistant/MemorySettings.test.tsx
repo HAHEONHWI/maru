@@ -94,9 +94,7 @@ function assistantApi(agent: Partial<Agent> = {}): AssistantApi {
   }
 }
 
-async function renderMemorySettings(
-  options: { agent?: Partial<Agent>; memory?: MemoryApi } = {},
-) {
+async function renderMemorySettings(options: { agent?: Partial<Agent>; memory?: MemoryApi } = {}) {
   const store = createAssistantStore(assistantApi(options.agent))
   store.start()
   await act(async () => {

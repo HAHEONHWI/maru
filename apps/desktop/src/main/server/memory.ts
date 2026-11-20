@@ -85,7 +85,9 @@ function fileSummary(file: MemoryFile, type: MemoryType): MemoryItemSummary {
   }
 }
 
-function failed(error: unknown): Extract<MemorySaveResult, { ok: false; code: 'forbidden' | 'error' }> {
+function failed(
+  error: unknown,
+): Extract<MemorySaveResult, { ok: false; code: 'forbidden' | 'error' }> {
   if (codeOf(error) === 'forbidden') return { ok: false, code: 'forbidden', reason: message(error) }
   return { ok: false, code: 'error', reason: message(error) }
 }
@@ -107,7 +109,7 @@ export function createServerMemory(deps: ServerMemoryDeps): MemoryApi {
     }
   }
 
-  const list = async (bot: string, dir: string): Promise<BotFile[]> => {
+  const list = async (bot: string, dir: string): Promise<readonly BotFile[]> => {
     try {
       return (await deps.call('bot.files.list', { bot, dir })).files
     } catch (error) {
@@ -261,7 +263,11 @@ export function createServerMemory(deps: ServerMemoryDeps): MemoryApi {
         const result = await deleteItem({ agentId, name: item.name, expectedHash: item.hash })
         if (result.ok) cleared.push(item.name)
         else if (result.code === 'forbidden') return result
-        else skipped.push({ name: item.name, reason: result.code === 'conflict' ? 'conflict' : result.reason })
+        else
+          skipped.push({
+            name: item.name,
+            reason: result.code === 'conflict' ? 'conflict' : result.reason,
+          })
       }
       return { ok: true, cleared, skipped }
     },

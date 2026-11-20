@@ -67,8 +67,16 @@ async function setup() {
     })),
     listMemoryByType: vi.fn(async () => ({ error: 'unused' })),
     readMemory: vi.fn(async () => ({ error: 'unused' })),
-    deleteMemoryItem: vi.fn(async () => ({ ok: false as const, code: 'error' as const, reason: 'unused' })),
-    deleteMemoryType: vi.fn(async () => ({ ok: false as const, code: 'error' as const, reason: 'unused' })),
+    deleteMemoryItem: vi.fn(async () => ({
+      ok: false as const,
+      code: 'error' as const,
+      reason: 'unused',
+    })),
+    deleteMemoryType: vi.fn(async () => ({
+      ok: false as const,
+      code: 'error' as const,
+      reason: 'unused',
+    })),
     migrateMemory: vi.fn(async () => ({ error: 'unused' })),
     assessMemoryLoading: vi.fn(async () => ({ error: 'unused' })),
   }
