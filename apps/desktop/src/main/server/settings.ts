@@ -37,8 +37,8 @@ function errorText(error: unknown): string {
   return error instanceof Error ? error.message : String(error)
 }
 
-function toDefaults(settings: Pick<Settings, 'permission' | 'effort'>): ServerDefaults {
-  return { permission: settings.permission, effort: settings.effort }
+function toDefaults(settings: Pick<Settings, 'permission' | 'effort' | 'device'>): ServerDefaults {
+  return { permission: settings.permission, effort: settings.effort, device: settings.device }
 }
 
 export function createServerSettingsService(
@@ -70,7 +70,7 @@ export function createServerSettingsService(
     for (const listener of listeners) listener(next)
   }
 
-  const replace = (settings: Pick<Settings, 'permission' | 'effort'>) => {
+  const replace = (settings: Pick<Settings, 'permission' | 'effort' | 'device'>) => {
     defaults = toDefaults(settings)
     error = null
     emit()
