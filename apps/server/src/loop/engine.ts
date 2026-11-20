@@ -15,7 +15,7 @@ import {
   updateStep,
   type StepData,
 } from "../conversations/messages.js";
-import { applyOnce, listQueue, QUEUE_ORDER, requireQueued } from "../conversations/queue.js";
+import { applyOnce, clearTurnRead, listQueue, noteTurnRead, QUEUE_ORDER, requireQueued } from "../conversations/queue.js";
 import { userReactionLines } from "../conversations/reactions.js";
 import { namedMembers, teamRoster } from "../conversations/teams.js";
 import { flushRoutineConnectCards, writeConnectCard, type ConnectIntent } from "../connectors/card.js";
@@ -659,6 +659,8 @@ async function collect(
   const replayPrompt =
     active.trigger === "routine" || (active.trigger === "retry" && active.prompt !== null && active.prompt.length > 0);
   const contextRows = replayPrompt ? rows.filter((row) => row.message.turn === active.id) : rows;
+  const newest = rows.at(-1);
+  if (!replayPrompt && newest !== undefined) noteTurnRead(host.db, active.conversationId, newest.message.seq);
   const request: ModelRequest = {
     model: chain?.model ?? "",
     messages: await attachMedia({
@@ -957,7 +959,7 @@ function endTurnRow(
 ): { readonly conversationId: string; readonly trigger: TurnTrigger } | null {
   const row = db
     .prepare(
-      "SELECT conversation_id, trigger, status, attempts, routine_id, partial_message_id, partial_text FROM turns WHERE id = ?",
+      "SELECT conversation_id, trigger, status, queued, attempts, routine_id, partial_message_id, partial_text FROM turns WHERE id = ?",
     )
     .get(turnId);
   if (row === undefined || text(row, "status") !== "running") return null;
@@ -976,6 +978,7 @@ function endTurnRow(
   ).run(options.state, now, JSON.stringify(attempts), error, turnId);
   writeEndRow(db, conversationId, turnId, trigger, routineId, options, kept, now);
   appendEvent(db, { type: "turn", ref: turnId, createdAt: now });
+  if (int(row, "queued") === 0 && trigger !== "routine") clearTurnRead(db, conversationId);
   return { conversationId, trigger };
 }
 
