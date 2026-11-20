@@ -473,6 +473,46 @@ export const METHOD_SAMPLES: MethodSamples = {
       },
     ],
   },
+  "conversation.queue.edit": {
+    params: [{ conversation: "conv-main", turn: "turn-2", text: "later", key: "k-q1" }],
+    result: [
+      {
+        turn: "turn-2",
+        message: "msg-9",
+        text: "later",
+        attachments: [],
+        createdAt: at,
+        editedAt: at,
+        position: 0,
+      },
+    ],
+  },
+  "conversation.queue.remove": {
+    params: [{ conversation: "conv-main", turn: "turn-2", key: "k-q2" }],
+    result: [{}],
+  },
+  "conversation.queue.move": {
+    params: [{ conversation: "conv-main", turn: "turn-2", index: 0, key: "k-q3" }],
+    result: [
+      {
+        items: [
+          {
+            turn: "turn-2",
+            message: "msg-9",
+            text: "later",
+            attachments: [],
+            createdAt: at,
+            editedAt: at,
+            position: 0,
+          },
+        ],
+      },
+    ],
+  },
+  "conversation.queue.sendNow": {
+    params: [{ conversation: "conv-main", turn: "turn-2", key: "k-q4" }],
+    result: [{ turn: "turn-2" }],
+  },
   "conversation.settings": {
     params: [
       { conversation: "conv-main", key: "k-8", model: { account: "acct-key", model: "model-a" } },

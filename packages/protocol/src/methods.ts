@@ -177,6 +177,22 @@ export const METHODS = {
     params: object({ conversation: id }),
     result: object({ items: array(queuedItem, { max: 1000 }) }),
   },
+  "conversation.queue.edit": {
+    params: object({ conversation: id, turn: id, text, key }),
+    result: queuedItem,
+  },
+  "conversation.queue.remove": {
+    params: object({ conversation: id, turn: id, key }),
+    result: object({}),
+  },
+  "conversation.queue.move": {
+    params: object({ conversation: id, turn: id, index: count, key }),
+    result: object({ items: array(queuedItem, { max: 1000 }) }),
+  },
+  "conversation.queue.sendNow": {
+    params: object({ conversation: id, turn: id, key }),
+    result: object({ turn: id }),
+  },
   "conversation.settings": {
     params: object(
       { conversation: id, key },
