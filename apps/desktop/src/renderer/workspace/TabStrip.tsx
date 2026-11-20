@@ -1,0 +1,165 @@
+import * as DropdownMenu from '@radix-ui/react-dropdown-menu'
+import { useState, type KeyboardEvent } from 'react'
+import { Icon } from '../assistant/icons'
+import { IconButton } from '../assistant/ui'
+import { useRuns } from '../runs/useRuns'
+import { focusPaneContent } from './focusPaneContent'
+import { paneTabTitle, tabElementId, tabPanelId } from './paneLabel'
+import { findPane, type TabsNode } from './splitTree'
+import {
+  closeTabOrPane,
+  detachTab,
+  focusPane,
+  getWorkspaceState,
+  moveTab,
+  openNewTab,
+} from './workspaceStore'
+
+function focusContent(paneId: string | null): void {
+  if (!paneId) return
+  const pane = findPane(getWorkspaceState().tree, paneId)
+  if (!pane) return
+  requestAnimationFrame(() => focusPaneContent(pane.id, pane.kind))
+}
+
+function focusTabButton(paneId: string | undefined): void {
+  if (!paneId) return
+  requestAnimationFrame(() => document.getElementById(tabElementId(paneId))?.focus())
+}
+
+export function TabStrip({ group, focused }: { group: TabsNode; focused: boolean }) {
+  const [menuFor, setMenuFor] = useState<string | null>(null)
+  const { listing } = useRuns()
+
+  function onTabKeyDown(event: KeyboardEvent<HTMLButtonElement>, index: number): void {
+    const last = group.tabs.length - 1
+    const move = event.altKey && event.shiftKey
+    const target =
+      event.key === 'ArrowRight'
+        ? Math.min(last, index + 1)
+        : event.key === 'ArrowLeft'
+          ? Math.max(0, index - 1)
+          : event.key === 'Home'
+            ? 0
+            : event.key === 'End'
+              ? last
+              : null
+    if (target !== null) {
+      event.preventDefault()
+      const tab = group.tabs[index]
+      if (move && tab) {
+        moveTab(tab.id, target)
+        focusTabButton(tab.id)
+        return
+      }
+      const next = group.tabs[target]
+      if (!next) return
+      focusPane(next.id)
+      focusTabButton(next.id)
+      return
+    }
+    if (event.key === 'Delete') {
+      event.preventDefault()
+      const tab = group.tabs[index]
+      if (tab) closeTabOrPane(tab.id)
+    }
+  }
+
+  return (
+    <div
+      className="workspace-tab-strip"
+      data-tabs-id={group.id}
+      data-focused={focused || undefined}
+    >
+      <div className="workspace-tab-list" role="tablist" aria-label="Tabs">
+        {group.tabs.map((tab, index) => {
+          const active = tab.id === group.activeId
+          const title = paneTabTitle(tab, listing)
+          return (
+            <div
+              key={tab.id}
+              className="workspace-tab"
+              data-tab-id={tab.id}
+              data-active={active || undefined}
+            >
+              <DropdownMenu.Root
+                open={menuFor === tab.id}
+                onOpenChange={(open) => setMenuFor(open ? tab.id : null)}
+                modal={false}
+              >
+                <DropdownMenu.Trigger asChild>
+                  <span className="workspace-tab-menu-anchor" aria-hidden />
+                </DropdownMenu.Trigger>
+                <button
+                  type="button"
+                  role="tab"
+                  id={tabElementId(tab.id)}
+                  className="workspace-tab-button"
+                  data-tab-id={tab.id}
+                  data-kind={tab.kind}
+                  aria-selected={active}
+                  aria-controls={tabPanelId(tab.id)}
+                  tabIndex={active ? 0 : -1}
+                  title={title}
+                  onClick={() => {
+                    focusPane(tab.id)
+                    focusContent(tab.id)
+                  }}
+                  onAuxClick={(event) => {
+                    if (event.button !== 1) return
+                    event.preventDefault()
+                    closeTabOrPane(tab.id)
+                  }}
+                  onContextMenu={(event) => {
+                    event.preventDefault()
+                    setMenuFor(tab.id)
+                  }}
+                  onKeyDown={(event) => onTabKeyDown(event, index)}
+                >
+                  <span className="workspace-tab-title">{title}</span>
+                </button>
+                <DropdownMenu.Portal>
+                  <DropdownMenu.Content className="menu" side="bottom" align="start" sideOffset={4}>
+                    <DropdownMenu.Item className="menu-item" onSelect={() => detachTab(tab.id)}>
+                      Move to new pane
+                    </DropdownMenu.Item>
+                    <DropdownMenu.Item
+                      className="menu-item"
+                      onSelect={() => detachTab(tab.id, { kind: 'window', title })}
+                    >
+                      Move to window
+                    </DropdownMenu.Item>
+                    <DropdownMenu.Separator className="menu-separator" />
+                    <DropdownMenu.Item
+                      className="menu-item"
+                      onSelect={() => closeTabOrPane(tab.id)}
+                    >
+                      Close tab
+                    </DropdownMenu.Item>
+                  </DropdownMenu.Content>
+                </DropdownMenu.Portal>
+              </DropdownMenu.Root>
+              <button
+                type="button"
+                className="workspace-tab-close"
+                aria-label={`Close ${title}`}
+                tabIndex={-1}
+                onClick={() => closeTabOrPane(tab.id)}
+              >
+                <Icon name="close" size={12} />
+              </button>
+            </div>
+          )
+        })}
+      </div>
+      <IconButton
+        className="pane-header-button workspace-tab-new"
+        label="New tab"
+        icon="plus"
+        iconSize={14}
+        size="sm"
+        onClick={() => focusContent(openNewTab())}
+      />
+    </div>
+  )
+}

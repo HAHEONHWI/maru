@@ -16,7 +16,18 @@ import { guestWebContentsId } from '../browser/guestRegistry'
 import { RunLaunchHost } from '../runs/LaunchDialogs'
 import { PaneBody } from './PaneBodies'
 import { PaneSplitHandle } from './PaneSplitHandle'
-import { findPane, isPane, listPanes, type LayoutNode, type PaneNode } from './splitTree'
+import {
+  findPane,
+  isPane,
+  isTabs,
+  listPanes,
+  listTabGroups,
+  type LayoutNode,
+  type PaneNode,
+  type TabsNode,
+} from './splitTree'
+import { tabElementId, tabPanelId } from './paneLabel'
+import { TabStrip } from './TabStrip'
 import { focusPaneContent } from './focusPaneContent'
 import { useWorkspaceKeyboard } from './useWorkspaceKeyboard'
 import {
@@ -75,11 +86,13 @@ function PaneSlot({
   hosts,
   focusedPaneId,
   maximizedPaneId,
+  tab,
 }: {
   pane: PaneNode
   hosts: PaneHosts
   focusedPaneId: string
   maximizedPaneId: string | null
+  tab?: { readonly active: boolean }
 }): ReactNode {
   const slot = useRef<HTMLDivElement>(null)
   const maximized = maximizedPaneId === pane.id
@@ -107,7 +120,42 @@ function PaneSlot({
       data-focused={pane.id === focusedPaneId || undefined}
       data-maximized={maximized || undefined}
       data-concealed={concealed || undefined}
+      data-tab-hidden={(tab && !tab.active) || undefined}
+      role={tab ? 'tabpanel' : undefined}
+      id={tab ? tabPanelId(pane.id) : undefined}
+      aria-labelledby={tab ? tabElementId(pane.id) : undefined}
     />
+  )
+}
+
+function TabGroupView({
+  group,
+  hosts,
+  focusedPaneId,
+  maximizedPaneId,
+}: {
+  group: TabsNode
+  hosts: PaneHosts
+  focusedPaneId: string
+  maximizedPaneId: string | null
+}): ReactNode {
+  const focused = group.tabs.some((tab) => tab.id === focusedPaneId)
+  return (
+    <div className="workspace-tabs" data-tabs-id={group.id} data-focused={focused || undefined}>
+      <TabStrip group={group} focused={focused} />
+      <div className="workspace-tabs-body">
+        {group.tabs.map((tab) => (
+          <PaneSlot
+            key={tab.id}
+            pane={tab}
+            hosts={hosts}
+            focusedPaneId={focusedPaneId}
+            maximizedPaneId={maximizedPaneId}
+            tab={{ active: tab.id === group.activeId }}
+          />
+        ))}
+      </div>
+    </div>
   )
 }
 
@@ -128,6 +176,16 @@ function SplitView({
     return (
       <PaneSlot
         pane={node}
+        hosts={hosts}
+        focusedPaneId={focusedPaneId}
+        maximizedPaneId={maximizedPaneId}
+      />
+    )
+  }
+  if (isTabs(node)) {
+    return (
+      <TabGroupView
+        group={node}
         hosts={hosts}
         focusedPaneId={focusedPaneId}
         maximizedPaneId={maximizedPaneId}
@@ -205,6 +263,15 @@ export function Workspace({ onOpenConnection }: { onOpenConnection(): void }) {
   const [resizing, setResizing] = useState(false)
   const openKey = openSessionKey(assistant)
   const panes = useMemo(() => listPanes(workspace.tree), [workspace.tree])
+  const hiddenTabIds = useMemo(
+    () =>
+      new Set(
+        listTabGroups(workspace.tree).flatMap((group) =>
+          group.tabs.filter((tab) => tab.id !== group.activeId).map((tab) => tab.id),
+        ),
+      ),
+    [workspace.tree],
+  )
   const chatRestoreDone = useRef(false)
   const keyshortcuts = useWorkspaceKeyboard()
   const [hosts] = useState(createPaneHosts)
@@ -265,9 +332,7 @@ export function Workspace({ onOpenConnection }: { onOpenConnection(): void }) {
     })
   }, [])
 
-  // Keep the full tree mounted when a pane is maximized so terminals and
-  // browser guests are only suspended, not remounted (ADR 0010 / #123).
-  const layoutNode: LayoutNode = panes.length === 1 && panes[0] ? panes[0] : workspace.tree
+  const layoutNode: LayoutNode = workspace.tree
 
   return (
     <div
@@ -306,7 +371,9 @@ export function Workspace({ onOpenConnection }: { onOpenConnection(): void }) {
             pane={pane}
             focused={pane.id === workspace.focusedPaneId}
             maximized={maximized}
-            concealed={Boolean(workspace.maximizedPaneId) && !maximized}
+            concealed={
+              (Boolean(workspace.maximizedPaneId) && !maximized) || hiddenTabIds.has(pane.id)
+            }
             pointerPassthrough={resizing}
             onOpenConnection={onOpenConnection}
           />,

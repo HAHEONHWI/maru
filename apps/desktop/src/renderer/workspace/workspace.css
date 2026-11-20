@@ -114,6 +114,131 @@
   content-visibility: hidden;
 }
 
+.workspace-tabs {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: var(--pane-min-width);
+  min-height: var(--pane-min-height);
+}
+
+.workspace-tab-strip {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  height: var(--size-control);
+  padding: 0 var(--space-1);
+  border-bottom: var(--hairline) solid var(--border);
+  background: var(--bg);
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+}
+
+.workspace-tab-list {
+  display: flex;
+  align-items: center;
+  gap: var(--space-0);
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.workspace-tab {
+  position: relative;
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  max-width: 200px;
+  border-radius: var(--radius-sm);
+}
+
+.workspace-tab:hover {
+  background: var(--hover);
+}
+
+.workspace-tab[data-active] {
+  background: var(--hover-strong);
+  color: var(--text);
+}
+
+.workspace-tab-button {
+  min-width: 0;
+  padding: var(--space-1) var(--space-2);
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: default;
+}
+
+.workspace-tab-title {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.workspace-tab-close {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  width: var(--size-control-sm);
+  height: var(--size-control-sm);
+  margin-right: var(--space-0);
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: inherit;
+  opacity: 0;
+}
+
+.workspace-tab:hover .workspace-tab-close,
+.workspace-tab[data-active] .workspace-tab-close {
+  opacity: 1;
+}
+
+.workspace-tab-close:hover {
+  background: var(--hover-strong);
+}
+
+.workspace-tab-new {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+}
+
+.workspace-tab-menu-anchor {
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  width: 1px;
+  height: 1px;
+  pointer-events: none;
+}
+
+.workspace-tabs-body {
+  display: grid;
+  flex: 1;
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+  min-width: 0;
+  min-height: 0;
+}
+
+.workspace-tabs-body > .workspace-slot {
+  grid-area: 1 / 1;
+  min-width: 0;
+  min-height: 0;
+}
+
+.workspace-slot[data-tab-hidden] {
+  visibility: hidden;
+  pointer-events: none;
+  content-visibility: hidden;
+}
+
 .workspace-pane {
   position: relative;
   outline: var(--hairline) solid var(--border);

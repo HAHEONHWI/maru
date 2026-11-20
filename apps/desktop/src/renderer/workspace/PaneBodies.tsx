@@ -24,20 +24,23 @@ import { ConfirmAction, SessionTerminal, type SessionPaneApi } from '../runs/Ses
 import { refreshRuns, sessionOpened, useRuns } from '../runs/useRuns'
 import { BrowserPaneBody } from './BrowserPaneBody'
 import { NewPanePicker } from './NewPanePicker'
-import { PaneHeader } from './PaneHeader'
+import { PaneHeader, type PaneMoveAction } from './PaneHeader'
 import { paneAccessibleName } from './paneLabel'
 import { useClosePane, usePaneWindowMode } from './paneWindowContext'
-import type { PaneNode } from './splitTree'
+import { findTabGroup, type PaneNode } from './splitTree'
 import { usePaneActivity } from './usePaneActivity'
 import { paneShortcutLabels } from './workspaceKeys'
 import { restoreSessionStatus } from './restoreSessionStatus'
 import {
   consumeCloseRequest,
+  detachTab,
+  mergePaneIntoTabs,
   replacePaneSession,
   requestDockBack,
   requestPopOut,
   subscribeCloseRequest,
   toggleMaximize,
+  useWorkspaceState,
 } from './workspaceStore'
 
 export { PaneWindowProvider } from './paneWindowContext'
@@ -223,6 +226,32 @@ export function CloseTerminalDialog({
   )
 }
 
+function usePaneMoveActions(
+  pane: PaneNode,
+  title: string,
+  poppedOut: boolean,
+  windowId: string | null,
+): readonly PaneMoveAction[] {
+  const { tree } = useWorkspaceState()
+  if (pane.kind === 'new') return []
+  if (poppedOut) {
+    return windowId
+      ? [{ id: 'tabs', label: 'Move to tabs', onSelect: () => requestDockBack(windowId, 'tabs') }]
+      : []
+  }
+  if (findTabGroup(tree, pane.id)) {
+    return [
+      { id: 'pane', label: 'Move to new pane', onSelect: () => detachTab(pane.id) },
+      {
+        id: 'window',
+        label: 'Move to window',
+        onSelect: () => detachTab(pane.id, { kind: 'window', title }),
+      },
+    ]
+  }
+  return [{ id: 'tabs', label: 'Move to tabs', onSelect: () => mergePaneIntoTabs(pane.id) }]
+}
+
 function PaneShell({
   pane,
   focused,
@@ -249,6 +278,7 @@ function PaneShell({
   const { platform } = useAssistant()
   const shortcuts = paneShortcutLabels(platform)
   const { poppedOut, windowId } = usePaneWindowMode()
+  const moveActions = usePaneMoveActions(pane, title, poppedOut, windowId)
 
   useEffect(() => {
     return subscribeCloseRequest(() => {
@@ -278,6 +308,7 @@ function PaneShell({
         closeShortcut={shortcuts.close}
         popOutShortcut={shortcuts.popOut}
         poppedOut={poppedOut}
+        moveActions={moveActions}
         onPopOut={poppedOut ? undefined : () => requestPopOut(pane.id, title)}
         onDockBack={poppedOut && windowId ? () => requestDockBack(windowId) : undefined}
         onMaximize={() => toggleMaximize(pane.id)}

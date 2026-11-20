@@ -1,4 +1,5 @@
-import type { PaneKind } from './splitTree'
+import { parseSessionKey, runName, type RunsListing } from '../../shared/runs'
+import type { PaneKind, PaneNode } from './splitTree'
 
 const KIND_LABEL: Record<PaneKind, string> = {
   chat: 'Chat',
@@ -19,4 +20,34 @@ export function paneAccessibleName(
     return `${base}, ${location}`
   }
   return base
+}
+
+function hostOf(url: string): string | null {
+  try {
+    return new URL(url).host || null
+  } catch {
+    return null
+  }
+}
+
+export function paneTabTitle(pane: PaneNode, listing: RunsListing | null = null): string {
+  if (pane.kind === 'browser') return (pane.ref && hostOf(pane.ref)) || 'New tab'
+  if (pane.kind === 'new') return 'New tab'
+  if (pane.kind === 'terminal' || pane.kind === 'run') {
+    const ref = parseSessionKey(pane.ref)
+    if (!ref) return KIND_LABEL[pane.kind]
+    if (pane.kind === 'terminal') {
+      return listing?.terminals.find((terminal) => terminal.key === pane.ref)?.name ?? ref.id
+    }
+    return listing?.runs.find((run) => run.key === pane.ref)?.name ?? runName(ref.id)
+  }
+  return KIND_LABEL[pane.kind]
+}
+
+export function tabElementId(paneId: string): string {
+  return `workspace-tab-${paneId}`
+}
+
+export function tabPanelId(paneId: string): string {
+  return `workspace-tabpanel-${paneId}`
 }
