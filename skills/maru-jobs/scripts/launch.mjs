@@ -34,6 +34,7 @@ import { claudeSessionPath, claudeTranscript, claudeTurnEnded, readJsonlTail } f
 
 const ENGINES = {
   claude: 'claude',
+  codex: 'codex',
   cursor: 'cursor-agent',
 }
 
@@ -72,7 +73,7 @@ export function parseLaunchArgs(argv) {
 }
 
 /** Maru's own run engine names (spec 0005 `meta.txt`). */
-const RUN_ENGINES = { claude: 'claude-code', cursor: 'cursor' }
+const RUN_ENGINES = { claude: 'claude-code', codex: 'codex', cursor: 'cursor' }
 
 /**
  * Where Maru Desktop looks for runs on this machine (Settings → Workspaces).

@@ -60,7 +60,13 @@ export function startApprovals(
     if (event.sender !== mainWindow()?.webContents) {
       return { ok: false, reason: 'failed', message: 'Unknown sender.' }
     }
-    if (typeof id !== 'string' || (decision !== 'allow-once' && decision !== 'deny')) {
+    if (
+      typeof id !== 'string' ||
+      (decision !== 'allow-once' &&
+        decision !== 'deny' &&
+        decision !== 'send' &&
+        decision !== 'discard')
+    ) {
       return { ok: false, reason: 'failed', message: 'Unknown decision.' }
     }
     return service.resolve(id, decision)

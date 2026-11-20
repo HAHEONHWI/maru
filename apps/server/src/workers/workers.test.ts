@@ -209,12 +209,12 @@ describe("workers", () => {
         title: "Move",
         kind: "local-agent",
         prompt: "go",
-        engine: "codex",
+        engine: "recorded-only",
       }),
     );
     expect(started).toMatchObject({
       status: "running",
-      engine: "codex",
+      engine: "recorded-only",
       turn: null,
       seen: true,
       capabilities: ["steer", "stop", "rerun", "terminal"],

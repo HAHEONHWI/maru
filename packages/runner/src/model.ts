@@ -15,6 +15,8 @@ export function runName(id: RunId): string {
 
 export type RunEngine = 'claude-code' | 'cursor'
 
+export type LaunchEngine = RunEngine | 'codex'
+
 export type RunState = 'running' | 'succeeded' | 'failed' | 'stopped' | 'interrupted'
 
 export interface RunSummary {
@@ -355,7 +357,7 @@ export type OpenTerminalResult =
 
 export interface LaunchInput {
   readonly location: LocationId
-  readonly engine: RunEngine
+  readonly engine: LaunchEngine
   readonly folder: string
   readonly prompt: string
   

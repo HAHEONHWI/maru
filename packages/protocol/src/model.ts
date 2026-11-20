@@ -183,7 +183,10 @@ export const message = tagged("kind", {
     { worker: id },
   ),
   event: object({ ...messageCommon, type: label, text }),
-  card: object({ ...messageCommon, text, routine: nullable(id) }),
+  card: object(
+    { ...messageCommon, text, routine: nullable(id) },
+    { routineName: label, error: object({ code: label, message: text }) },
+  ),
   connect: object({
     ...messageCommon,
     text,
@@ -358,6 +361,13 @@ export const device = tagged("kind", {
   ssh: object({ ...deviceFields, sshAlias: sshHost }),
 });
 export type Device = Infer<typeof device>;
+
+export const pin = object({
+  scope: oneOf(["workspace", "bot"]),
+  target: string({ min: 1, max: 4096 }),
+  device: id,
+});
+export type Pin = Infer<typeof pin>;
 
 export const RUN_STATES = ["running", "succeeded", "failed", "stopped", "interrupted"] as const;
 export const RUN_ENGINES = ["claude-code", "cursor"] as const;
@@ -608,16 +618,19 @@ export const schedule = tagged("kind", {
 });
 export type Schedule = Infer<typeof schedule>;
 
-export const routine = object({
-  id,
-  bot: id,
-  name: label,
-  prompt: text,
-  schedule,
-  enabled: boolean,
-  lastRunAt: nullable(timestamp),
-  nextRunAt: nullable(timestamp),
-});
+export const routine = object(
+  {
+    id,
+    bot: id,
+    name: label,
+    prompt: text,
+    schedule,
+    enabled: boolean,
+    lastRunAt: nullable(timestamp),
+    nextRunAt: nullable(timestamp),
+  },
+  { lastRun: object({ at: timestamp, result: oneOf(["ok", "failed", "quiet"]) }) },
+);
 export type Routine = Infer<typeof routine>;
 
 export const routineRun = object({

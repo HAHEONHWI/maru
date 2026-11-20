@@ -127,6 +127,28 @@ export type ConnectCard = {
   connected: boolean
 }
 
+export type DraftState = 'pending' | 'allowed' | 'denied' | 'expired'
+
+export type DraftPreview =
+  | {
+      form: 'mapped'
+      to: string | null
+      subject: string | null
+      body: string | null
+      attachments: string[]
+    }
+  | { form: 'table'; rows: { name: string; value: string }[] }
+
+export type DraftCard = {
+  approval: string
+  state: DraftState
+  address: string
+  tool: string | null
+  review: string | null
+  expiresAt: number
+  preview: DraftPreview
+}
+
 export type OpenRoutineResult = { ok: true; sessionKey: string } | { ok: false; error: string }
 
 export type AssistantIndex = {
@@ -264,6 +286,7 @@ export type Message = {
   seq?: number
   card?: RoutineCard
   connect?: ConnectCard
+  draft?: DraftCard
 }
 
 export function firstUnreadAfterSeq(messages: readonly Message[], readSeq: number): string | null {

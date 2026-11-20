@@ -334,7 +334,17 @@ function parseAt(value: string, times: readonly Clock[]): Clock {
 
 function formatRoutines(routines: readonly Routine[]): string {
   if (routines.length === 0) return "";
-  return `${routines.map((item) => `${item.id}  ${item.name}  ${item.enabled ? "on" : "off"}  ${item.nextRunAt ?? ""}`).join("\n")}\n`;
+  return `${routines
+    .map(
+      (item) =>
+        `${item.id}  ${item.name}  ${item.enabled ? "on" : "off"}  ${item.nextRunAt ?? ""}  ${formatLastRun(item)}`,
+    )
+    .join("\n")}\n`;
+}
+
+function formatLastRun(routine: Routine): string {
+  if (routine.lastRun === undefined) return "last -";
+  return `last ${routine.lastRun.result} ${routine.lastRun.at}`;
 }
 
 function readOption(argv: readonly string[], index: number, flag: string): { readonly value: string; readonly index: number } {
