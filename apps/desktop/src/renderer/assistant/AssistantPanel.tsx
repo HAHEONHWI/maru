@@ -33,7 +33,7 @@ import { notificationSettingsStore } from './notificationPrefs'
 import { appearanceStore, resolveTheme, useAppearance } from './settings'
 import { Sidebar, type SettingsSection } from './Sidebar'
 import { bindSettingsNav } from './settingsNav'
-import { createAssistantStore, selectAgents, type AssistantState } from './store'
+import { createAssistantStore, selectAgents } from './store'
 import { TitleBar } from './TitleBar'
 import { ToastHost } from './ToastHost'
 import { UpdateNotice } from './UpdateNotice'
@@ -54,12 +54,6 @@ type Overlay =
   | { kind: 'new-bot' }
   | { kind: 'bot-info'; agentId: string }
   | { kind: 'settings'; section: SettingsSection }
-
-function newTopicTarget(state: AssistantState): string | null {
-  const view = state.view
-  if (view?.kind === 'agent') return view.agentId
-  return selectAgents(state)[0]?.id ?? null
-}
 
 /** Layout viewport width. The UI audit resizes with a window `resize` event. */
 function useLayoutWidth(): number {
@@ -173,11 +167,6 @@ function Panel() {
       if (!shortcut) return
       event.preventDefault()
       switch (shortcut.type) {
-        case 'new-topic': {
-          const agentId = newTopicTarget(store.getState())
-          if (agentId) store.dispatch({ type: 'new-topic', agentId })
-          return
-        }
         case 'settings':
           openSettingsShortcut()
           return

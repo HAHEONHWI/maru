@@ -31,7 +31,6 @@ function itemTimestamp(item: ConversationItem): number | null {
       return item.run.at
     case 'day-stamp':
     case 'new-divider':
-    case 'topic-divider':
     case 'typing':
       return null
   }
@@ -82,7 +81,7 @@ function localEventItem(local: LocalSystemEvent): TimelineItem {
 
 /**
  * Merges the bot's main chat timeline with routine cards and local system events,
- * ordered by time. Walks the main timeline in order so NEW / topic dividers stay put;
+ * ordered by time. Walks the main timeline in order so the NEW divider stays put;
  * inserts cards and local events at their timestamps. Day stamps are rebuilt.
  */
 export function mergeConversationFeed(input: {
@@ -124,7 +123,7 @@ export function mergeConversationFeed(input: {
 
   for (const item of input.mainItems) {
     if (item.kind === 'day-stamp') continue
-    if (item.kind === 'new-divider' || item.kind === 'topic-divider') {
+    if (item.kind === 'new-divider') {
       items.push(item)
       continue
     }

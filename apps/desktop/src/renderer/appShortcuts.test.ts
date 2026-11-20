@@ -21,7 +21,7 @@ const key = (
 })
 
 describe('matchGlobalAppShortcut', () => {
-  it('matches palette, settings, bots, and new topic on macOS', () => {
+  it('matches palette, settings, and bots on macOS', () => {
     expect(
       matchGlobalAppShortcut(key({ key: 'k', code: 'KeyK', metaKey: true }), 'darwin'),
     ).toEqual({ type: 'palette' })
@@ -42,7 +42,7 @@ describe('matchGlobalAppShortcut', () => {
         key({ key: 'n', code: 'KeyN', metaKey: true, shiftKey: true }),
         'darwin',
       ),
-    ).toEqual({ type: 'new-topic' })
+    ).toBeNull()
   })
 
   it('uses Ctrl on Linux and ignores Alt', () => {

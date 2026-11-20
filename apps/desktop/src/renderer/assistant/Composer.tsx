@@ -1,4 +1,3 @@
-import * as DropdownMenu from '@radix-ui/react-dropdown-menu'
 import {
   useEffect,
   useId,
@@ -16,7 +15,6 @@ import { fileToAttachment, revokePending, toPendingFile, type PendingFile } from
 import { AttachmentList } from './Attachments'
 import { composerDrafts } from './composerDrafts'
 import { applyComposerTextEdit, continueComposerList } from './composerListContinue'
-import { usePortalContainer } from './context'
 import { formatBytes } from './format'
 import {
   filterMentionMembers,
@@ -61,10 +59,6 @@ type Props = {
   onCancelIntent?(): void
   /** Up arrow in an empty composer edits the user's last message, when there is one. */
   onEditLast?(): void
-  /** Starts a new topic (inserts a topic divider in the current conversation). */
-  onNewTopic?(): void
-  /** Shortcut hint shown next to New topic in the composer + menu. */
-  newTopicShortcut?: string
   /**
    * The conversation this composer writes to. Unsent text is kept per key in
    * the draft store, so a remount, pane close, or bot switch never loses it.
@@ -92,12 +86,9 @@ export function Composer({
   intent = null,
   onCancelIntent,
   onEditLast,
-  onNewTopic,
-  newTopicShortcut,
   draftKey = null,
   mentionMembers,
 }: Props) {
-  const container = usePortalContainer()
   const mentionListId = useId()
   const storedDraft = () => (draftKey ? composerDrafts.get(draftKey) : '')
   const [text, setLocalText] = useState(storedDraft)
@@ -303,18 +294,6 @@ export function Composer({
         return
       }
     }
-    if (
-      onNewTopic &&
-      (event.metaKey || event.ctrlKey) &&
-      !event.altKey &&
-      event.shiftKey &&
-      event.key.toLowerCase() === 'n'
-    ) {
-      event.preventDefault()
-      event.stopPropagation()
-      onNewTopic()
-      return
-    }
     if (event.key === 'Escape' && intent) {
       event.preventDefault()
       cancelIntent()
@@ -458,28 +437,7 @@ export function Composer({
           />
         </div>
         <div className="composer-row">
-          {onNewTopic ? (
-            <DropdownMenu.Root>
-              <DropdownMenu.Trigger className="icon-button" aria-label="Attach or new topic">
-                <Icon name="plus" />
-              </DropdownMenu.Trigger>
-              <DropdownMenu.Portal container={container}>
-                <DropdownMenu.Content className="menu" side="top" align="start" sideOffset={6}>
-                  <DropdownMenu.Item className="menu-item" onSelect={() => picker.current?.click()}>
-                    <Icon name="paperclip" />
-                    Attach files
-                  </DropdownMenu.Item>
-                  <DropdownMenu.Item className="menu-item" onSelect={onNewTopic}>
-                    <Icon name="compose" />
-                    <span>New topic</span>
-                    {newTopicShortcut && <kbd className="menu-shortcut">{newTopicShortcut}</kbd>}
-                  </DropdownMenu.Item>
-                </DropdownMenu.Content>
-              </DropdownMenu.Portal>
-            </DropdownMenu.Root>
-          ) : (
-            <IconButton label="Attach files" icon="plus" onClick={() => picker.current?.click()} />
-          )}
+          <IconButton label="Attach files" icon="plus" onClick={() => picker.current?.click()} />
           <input
             ref={picker}
             type="file"

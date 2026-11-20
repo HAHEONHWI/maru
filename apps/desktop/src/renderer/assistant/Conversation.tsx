@@ -222,7 +222,7 @@ export function Conversation({
   onOpenConnection(): void
   visible?: boolean
 }) {
-  const { store, platform, workers: workersApi } = useAssistant()
+  const { store, workers: workersApi } = useAssistant()
   const state = useAssistantState()
   const now = useNow(true, 60_000)
   const composer = useRef<ComposerHandle>(null)
@@ -499,10 +499,6 @@ export function Conversation({
               intent={composerIntent(compose)}
               onCancelIntent={() => store.dispatch({ type: 'compose', intent: null })}
               onEditLast={targets.editable ? editLast : undefined}
-              onNewTopic={
-                agent ? () => store.dispatch({ type: 'new-topic', agentId: agent.id }) : undefined
-              }
-              newTopicShortcut={platform === 'darwin' ? '⌘⇧N' : 'Ctrl+Shift+N'}
             />
           </div>
         )}
