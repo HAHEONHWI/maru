@@ -615,7 +615,18 @@ function seedTranscripts(): Record<string, Message[]> {
         at(0, 8, 41),
         { attachments: [{ name: 'exports.zip', mimeType: 'application/zip', size: 2_457_600 }] },
       ),
-      msg('system', '→ Handed off to Research', at(0, 8, 41)),
+      msg('tool', '', at(0, 8, 41), {
+        tool: {
+          tool: 'sessions_send',
+          title: 'Session Send session agent:research:main',
+          input: JSON.stringify({
+            sessionKey: 'agent:research:main',
+            message:
+              'Look into battery recycling for the report: current recovery rates, the main processes, and two or three sources.',
+          }),
+          output: 'sent',
+        },
+      }),
       msg('assistant', RENAME, at(0, 8, 42)),
       msg('user', 'Perfect, that worked.', at(0, 8, 50)),
       msg('user', 'Does this board photo match the mock?', at(0, 12, 5), {
@@ -1126,6 +1137,7 @@ export function createFakeAssistant(options: FakeAssistantOptions = {}): Assista
     const sendInput = JSON.stringify({
       agentId: 'research',
       sessionKey: 'agent:research:main',
+      message: 'Check contrast for the new layout in light and dark themes.',
       timeoutSeconds: 90,
     })
     const sendTitle = 'Session Send session agent:research:main, agent research, timeout 90'
