@@ -6,6 +6,7 @@ import { openSessionInPane } from '../workspace/workspaceStore'
 import { NewRunDialog, NewTerminalButton } from '../runs/LaunchDialogs'
 import { RunsSection } from '../runs/RunsSection'
 import { TerminalsSection } from '../runs/TerminalsSection'
+import { botConnection, serverOfflineSummary } from './connection'
 import { useAssistant } from './context'
 import { formatDuration } from './format'
 import { Icon } from './icons'
@@ -97,8 +98,10 @@ export function JobsPanel({
 }) {
   const { workers: api } = useAssistant()
   const agent = selectCurrentAgent(state)
+  const link = botConnection(state.index, agent)
   const sessionKey = state.view?.session?.kind === 'existing' ? state.view.session.key : null
-  const snapshot = useJobs(agentId, sessionKey)
+  const snapshot = useJobs(link.backend === 'gateway' ? agentId : null, sessionKey)
+  const serverNote = link.backend === 'maru-server' ? serverOfflineSummary(link.status) : null
   const [filter, setFilter] = useState<StatusFilter>('all')
   const [showRoutines, setShowRoutines] = useState(false)
   const [dismissed, setDismissed] = useState<string[]>([])
@@ -165,9 +168,17 @@ export function JobsPanel({
             </Switch.Root>
           </div>
         )}
-        {snapshot?.error && <p className="runs-note">{snapshot.error}</p>}
-        {jobs.length === 0 ? (
-          <p className="runs-note">No workers for this bot.</p>
+        {link.backend === 'gateway' && snapshot?.error && (
+          <p className="runs-note">{snapshot.error}</p>
+        )}
+        {serverNote ? (
+          <p className="runs-note" role="status">
+            {serverNote.text}
+          </p>
+        ) : jobs.length === 0 ? (
+          <p className="runs-note">
+            {link.backend === 'gateway' ? 'No workers for this bot.' : 'No Workers yet.'}
+          </p>
         ) : (
           <ul className="rail-list">
             {jobs.map((job) => (

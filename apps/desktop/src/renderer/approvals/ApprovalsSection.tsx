@@ -19,11 +19,11 @@ function linkText(link: GatewayLink | undefined): string | null {
   }
 }
 
-export function ApprovalsSection() {
+export function ApprovalsSection({ gateway = true }: { gateway?: boolean }) {
   const snapshot = useApprovals()
   const now = useNow(1000)
   const pending = snapshot?.pending ?? []
-  const status = linkText(snapshot?.link)
+  const status = gateway ? linkText(snapshot?.link) : null
 
   return (
     <section id="approvals" className="approvals" aria-label="Approvals">
