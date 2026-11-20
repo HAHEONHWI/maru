@@ -1633,9 +1633,27 @@ html:lang(ko)
   box-decoration-break: clone;
 }
 
+.mention-sent {
+  display: inline;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  color: var(--accent-text);
+  font-weight: var(--weight-medium);
+}
+
 @media (forced-colors: active) {
   .mention-chip {
     border: var(--hairline) solid Highlight;
+  }
+
+  .mention-sent {
+    border: 0;
+    background: transparent;
+    box-shadow: none;
+    color: LinkText;
   }
 }
 

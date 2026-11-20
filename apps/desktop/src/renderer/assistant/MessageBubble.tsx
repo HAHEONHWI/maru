@@ -401,7 +401,7 @@ export const Bubble = memo(function Bubble({
             (role === 'user' ? (
               <p className="plain-text">
                 {mentionMembers.length > 0 ? (
-                  <MentionText text={message.text} members={mentionMembers} />
+                  <MentionText text={message.text} members={mentionMembers} variant="sent" />
                 ) : (
                   message.text
                 )}
