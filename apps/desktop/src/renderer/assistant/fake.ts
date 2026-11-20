@@ -19,6 +19,7 @@ import {
   DEFAULT_ROUTINE_TZ,
   describeEvery,
   describeOnce,
+  humanSchedule,
 } from '../../shared/routine-schedule'
 import {
   NO_OVERRIDES,
@@ -906,6 +907,135 @@ let routines: Routine[] = [
   },
 ]
 
+const SERVER_BOT: Agent = {
+  id: 'ops',
+  name: 'Operations',
+  emoji: '🛠️',
+  title: 'Runs on Maru Server',
+  isDefault: false,
+  status: 'idle',
+  unread: 0,
+  activity: null,
+  backend: 'maru-server',
+}
+
+const SERVER_BOT_KEY = 'agent:ops:main'
+
+function serverRoutines(): Routine[] {
+  const base = {
+    agentId: SERVER_BOT.id,
+    enabled: true,
+    cronExpr: null,
+    tz: null,
+    lastStatus: null,
+    sessionKey: SERVER_BOT_KEY,
+    backend: 'maru-server' as const,
+  }
+  const times = [
+    { hour: 8, minute: 0 },
+    { hour: 13, minute: 30 },
+  ]
+  const once = at(-2, 10, 0)
+  return [
+    {
+      ...base,
+      id: 'srv-digest',
+      name: 'Morning digest',
+      schedule: humanSchedule([1, 2, 3, 4, 5], times, 'Asia/Seoul'),
+      scheduleKind: 'cron',
+      tz: 'Asia/Seoul',
+      weekly: { days: [1, 2, 3, 4, 5], times },
+      prompt: 'Summarize overnight alerts and the open incidents.',
+      nextRunAt: at(-1, 8, 0),
+      lastStatus: 'ok',
+    },
+    {
+      ...base,
+      id: 'srv-deploys',
+      name: 'Check the deploy queue',
+      schedule: describeEvery(3 * HOUR),
+      scheduleKind: 'every',
+      everyMs: 3 * HOUR,
+      prompt: 'List deploys stuck for more than 30 minutes.',
+      nextRunAt: Date.now() + 2 * HOUR,
+      lastStatus: 'error',
+    },
+    {
+      ...base,
+      id: 'srv-release',
+      name: 'Release notes reminder',
+      schedule: describeOnce(once),
+      scheduleKind: 'at',
+      atMs: once,
+      prompt: 'Remind me to send the release notes to the team.',
+      nextRunAt: once,
+    },
+  ]
+}
+
+function seedServerThread(): Message[] {
+  const digestAt = at(0, 8, 0)
+  const deploysAt = at(0, 11, 0)
+  return [
+    msg(
+      'user',
+      'Check the deploy queue every three hours and tell me what is stuck.',
+      at(1, 17, 40),
+    ),
+    msg('assistant', 'Done. **Check the deploy queue** runs every 3 hours.', at(1, 17, 41)),
+    msg(
+      'assistant',
+      '**Overnight**\n\n- Two disk alerts on the build runners, both cleared by 03:10.\n- One open incident: search latency, owner on call.\n\nNothing needs you before the 10:00 sync.',
+      digestAt + 40 * SECOND,
+      {
+        card: {
+          routine: 'srv-digest',
+          name: 'Morning digest',
+          error: false,
+          steps: [
+            step('srv-digest-1', 'web_fetch', 'Read the alert feed', digestAt, '14 alerts, 2 open'),
+            step(
+              'srv-digest-2',
+              'memory_search',
+              'Search incident notes',
+              digestAt + 10 * SECOND,
+              '1 open incident',
+              '{"query":"open incidents"}',
+            ),
+            step(
+              'srv-digest-3',
+              'read',
+              'Read on-call schedule',
+              digestAt + 20 * SECOND,
+              'oncall.md',
+            ),
+          ],
+        },
+      },
+    ),
+    msg(
+      'assistant',
+      'The deploy service did not answer within 30 seconds.',
+      deploysAt + 35 * SECOND,
+      {
+        card: {
+          routine: 'srv-deploys',
+          name: 'Check the deploy queue',
+          error: true,
+          steps: [
+            {
+              ...step('srv-deploys-1', 'web_fetch', 'Read the deploy queue', deploysAt, null),
+              status: 'error',
+              endedAt: deploysAt + 30 * SECOND,
+              output: 'timed out after 30 s',
+            },
+          ],
+        },
+      },
+    ),
+  ]
+}
+
 const LONG_THREAD_KEY = 'agent:chief:main'
 
 const LEVELS = ['low', 'medium', 'high', 'xhigh', 'max'].map((id) => ({ id, label: id }))
@@ -971,11 +1101,13 @@ export type FakeAssistantOptions = {
   longThread?: number
   /** Seeds group threads (including one whose reply is still arriving under a running turn). */
   groupThread?: boolean
+  serverBot?: boolean
 }
 
 export function createFakeAssistant(options: FakeAssistantOptions = {}): AssistantApi {
   const longThread = Math.max(0, Math.floor(options.longThread ?? 0))
   const groupThread = options.groupThread === true
+  const serverBot = options.serverBot === true
   const reply = longThread > 0 ? LONG_REPLY : REPLY
   const listeners = new Set<(push: AssistantPush) => void>()
   const sessions = [
@@ -987,6 +1119,20 @@ export function createFakeAssistant(options: FakeAssistantOptions = {}): Assista
     ...seedTranscripts(),
     [PRICES_KEY]: demo.transcript,
     ...Object.fromEntries(demo.children.map((child) => [child.key, child.history])),
+  }
+  if (serverBot) {
+    if (!agents.some((agent) => agent.id === SERVER_BOT.id)) agents.push(SERVER_BOT)
+    routines = [
+      ...routines.filter((routine) => routine.backend !== 'maru-server'),
+      ...serverRoutines(),
+    ]
+    transcripts[SERVER_BOT_KEY] = seedServerThread()
+    sessions.unshift(
+      toSession(
+        [SERVER_BOT_KEY, 'Operations', 'The deploy service did not answer.', at(0, 11, 1)],
+        false,
+      ),
+    )
   }
   if (longThread > 0) {
     transcripts[LONG_THREAD_KEY] = [
@@ -1282,6 +1428,7 @@ export function createFakeAssistant(options: FakeAssistantOptions = {}): Assista
     agents,
     sessions: [...sessions],
     routines,
+    ...(serverBot ? { server: { kind: 'connected' as const } } : {}),
   })
   const setRun = (run: Run) => {
     runs = [...runs.filter((existing) => existing.runId !== run.runId), run]
