@@ -14,6 +14,7 @@ export type AgentAppearanceIpcDeps = {
   ipc: IpcMainLike
   store: AgentAppearanceStore
   getWindow: () => BrowserWindow | null
+  changes?: (listener: (map: AgentAppearanceMap) => void) => () => void
 }
 
 function fromWindow(getWindow: () => BrowserWindow | null, sender: unknown): boolean {
@@ -32,6 +33,7 @@ export function registerAgentAppearanceIpc({
   ipc,
   store,
   getWindow,
+  changes,
 }: AgentAppearanceIpcDeps): () => void {
   const push = (map: AgentAppearanceMap) => {
     const main = getWindow()
@@ -41,6 +43,8 @@ export function registerAgentAppearanceIpc({
       main && !main.isDestroyed() ? main.webContents : null,
     )
   }
+
+  const offChanges = changes?.(push) ?? (() => undefined)
 
   ipc.handle(AGENT_APPEARANCE_CHANNELS.get, async (event) => {
     if (!fromWindow(getWindow, event.sender)) return {}
@@ -68,6 +72,7 @@ export function registerAgentAppearanceIpc({
   )
 
   return () => {
+    offChanges()
     ipc.removeHandler(AGENT_APPEARANCE_CHANNELS.get)
     ipc.removeHandler(AGENT_APPEARANCE_CHANNELS.set)
   }

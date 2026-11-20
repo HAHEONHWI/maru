@@ -52,6 +52,8 @@ import {
 import { registerConnectionIpc } from './connection/ipc'
 import { createServerAccountsService, maruServerAccountSource } from './server/accounts'
 import { registerSubscriptionsIpc } from './server/accounts-ipc'
+import { createServerPrefsService, maruServerPrefsSource } from './server/prefs'
+import { registerClientPrefsIpc } from './server/prefs-ipc'
 import { createMaruServerService } from './server/service'
 import { probeGatewayWithScopeFallback } from './connection/probe'
 import { diagnosticsReport } from './diagnostics'
@@ -461,12 +463,28 @@ async function runApp(): Promise<void> {
     },
   })
   app.on('will-quit', stopConnectionIpc)
-  const stopAppearanceIpc = registerAgentAppearanceIpc({
+  const serverPrefs = createServerPrefsService({
+    source: maruServerPrefsSource(maruServer),
+    markers: settingsFile(join(userData, 'maru-server-prefs.json')),
+    local: createAgentAppearanceStore(join(userData, 'agent-appearance.json')),
+    log: (message) => log.warn('maru-server', message),
+  })
+  const stopClientPrefsIpc = registerClientPrefsIpc({
     ipc: ipcMain,
-    store: createAgentAppearanceStore(join(userData, 'agent-appearance.json')),
+    service: serverPrefs,
     getWindow: () => mainWindow,
   })
-  app.on('will-quit', stopAppearanceIpc)
+  const stopAppearanceIpc = registerAgentAppearanceIpc({
+    ipc: ipcMain,
+    store: serverPrefs.appearance,
+    changes: serverPrefs.onAppearance,
+    getWindow: () => mainWindow,
+  })
+  app.on('will-quit', () => {
+    stopAppearanceIpc()
+    stopClientPrefsIpc()
+    serverPrefs.stop()
+  })
   const stopLayoutIpc = registerWorkspaceLayoutIpc({
     ipc: ipcMain,
     store: workspaceLayoutStore(),

@@ -20,6 +20,21 @@ export type BotGroup = {
   updatedAt: number
 }
 
+export function isBotGroup(value: unknown): value is BotGroup {
+  if (!value || typeof value !== 'object') return false
+  const row = value as Record<string, unknown>
+  return (
+    typeof row.id === 'string' &&
+    typeof row.name === 'string' &&
+    typeof row.coordinatorId === 'string' &&
+    Array.isArray(row.memberIds) &&
+    row.memberIds.every((id) => typeof id === 'string') &&
+    typeof row.sessionKey === 'string' &&
+    typeof row.createdAt === 'number' &&
+    typeof row.updatedAt === 'number'
+  )
+}
+
 const GROUP_KEY_RE = /^agent:([^:]+):group-(.+)$/
 
 /** Canonical Gateway session key for a Maru bot group. */

@@ -12,6 +12,7 @@ import {
   type WorkspaceLayoutDocument,
 } from '../../shared/workspace-layout'
 import { agentAppearanceStore, createFakeAgentAppearanceApi } from './agentAppearance'
+import { startClientPrefs } from './clientPrefs'
 
 export type ResolvedEnvironment = {
   api: AssistantApi
@@ -60,6 +61,7 @@ export async function resolveEnvironment(): Promise<ResolvedEnvironment> {
   const hasApprovals = bridge?.approvals !== undefined
   if (bridge?.assistant && !wantsFake) {
     agentAppearanceStore.use(bridge.agentAppearance)
+    if (bridge.clientPrefs) startClientPrefs(bridge.clientPrefs)
     return {
       api: bridge.assistant,
       platform: bridge.platform,

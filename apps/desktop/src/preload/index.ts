@@ -17,6 +17,11 @@ import {
   type BrowserOpenUrlEvent,
 } from '../shared/browser'
 import type { MaruBridge } from '../shared/bridge'
+import {
+  CLIENT_PREFS_CHANNELS,
+  type ClientPrefsApi,
+  type ClientPrefsSnapshot,
+} from '../shared/client-prefs'
 import { WINDOW_MATERIAL_CHANNEL } from '../shared/window-material'
 import {
   CONNECTION_CHANNELS,
@@ -234,6 +239,13 @@ const agentAppearance: AgentAppearanceApi = {
   },
 }
 
+const clientPrefs: ClientPrefsApi = {
+  start: (local) => ipcRenderer.invoke(CLIENT_PREFS_CHANNELS.start, local),
+  setPins: (pins) => ipcRenderer.invoke(CLIENT_PREFS_CHANNELS.setPins, pins),
+  setGroups: (groups) => ipcRenderer.invoke(CLIENT_PREFS_CHANNELS.setGroups, groups),
+  onChange: (listener) => listen<ClientPrefsSnapshot>(CLIENT_PREFS_CHANNELS.changed, listener),
+}
+
 const cleanup: CleanupApi = {
   settings: () => ipcRenderer.invoke(CLEANUP_CHANNEL.settings),
   saveSettings: (settings) => ipcRenderer.invoke(CLEANUP_CHANNEL.saveSettings, settings),
@@ -369,6 +381,7 @@ const bridge: MaruBridge = {
   modelAccounts,
   subscriptions,
   agentAppearance,
+  clientPrefs,
   cleanup,
   setup,
   workspaceLayout,

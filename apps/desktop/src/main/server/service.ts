@@ -66,6 +66,7 @@ export type MaruServerServiceDeps = {
 
 export type MaruServerService = {
   view(): MaruServerView
+  paired(): PairedServer | null
   roster(): ServerRoster
   pair(input: MaruServerPairInput): Promise<MaruServerPairResult>
   remove(): MaruServerView
@@ -133,6 +134,7 @@ export function createMaruServerService(deps: MaruServerServiceDeps): MaruServer
 
   return {
     view,
+    paired: () => paired,
     roster: () => client?.roster() ?? EMPTY_ROSTER,
     async pair(input) {
       const url = input.url.trim()

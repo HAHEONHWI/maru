@@ -2,6 +2,7 @@
 
 import {
   groupSessionKey,
+  isBotGroup,
   normalizeGroupMembers,
   slugifyGroupName,
   type BotGroup,
@@ -13,23 +14,9 @@ type Listener = () => void
 
 const listeners = new Set<Listener>()
 let cached: BotGroup[] | null = null
+let serverWrite: ((groups: BotGroup[]) => void) | null = null
 /** Group ids whose Gateway session write is still in flight (spec 0023 pending dim). */
 let pending: ReadonlySet<string> = new Set()
-
-function isGroup(value: unknown): value is BotGroup {
-  if (!value || typeof value !== 'object') return false
-  const row = value as Record<string, unknown>
-  return (
-    typeof row.id === 'string' &&
-    typeof row.name === 'string' &&
-    typeof row.coordinatorId === 'string' &&
-    Array.isArray(row.memberIds) &&
-    row.memberIds.every((id) => typeof id === 'string') &&
-    typeof row.sessionKey === 'string' &&
-    typeof row.createdAt === 'number' &&
-    typeof row.updatedAt === 'number'
-  )
-}
 
 function read(): BotGroup[] {
   try {
@@ -37,7 +24,7 @@ function read(): BotGroup[] {
     if (raw == null || raw === '') return []
     const parsed: unknown = JSON.parse(raw)
     if (!Array.isArray(parsed)) return []
-    return parsed.filter(isGroup)
+    return parsed.filter(isBotGroup)
   } catch {
     return []
   }
@@ -52,8 +39,33 @@ export function loadBotGroups(): BotGroup[] {
   return cached
 }
 
+export function localBotGroups(): BotGroup[] {
+  return read()
+}
+
+export function followServerGroups(
+  groups: readonly BotGroup[],
+  write: (groups: BotGroup[]) => void,
+): void {
+  serverWrite = write
+  cached = [...groups]
+  emit()
+}
+
+export function followLocalGroups(): void {
+  if (serverWrite === null) return
+  serverWrite = null
+  cached = read()
+  emit()
+}
+
 export function saveBotGroups(groups: readonly BotGroup[]): void {
   cached = [...groups]
+  if (serverWrite) {
+    serverWrite(cached)
+    emit()
+    return
+  }
   try {
     window.localStorage.setItem(BOT_GROUPS_KEY, JSON.stringify(cached))
   } catch {
@@ -165,5 +177,6 @@ export function subscribeBotGroups(listener: Listener): () => void {
 /** Test helper. */
 export function resetBotGroupsCache(): void {
   cached = null
+  serverWrite = null
   pending = new Set()
 }
