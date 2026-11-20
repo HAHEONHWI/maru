@@ -1,0 +1,190 @@
+import { execFileSync } from "node:child_process";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { afterEach, describe, expect, it } from "vitest";
+import type { Worker } from "@chaeyn/maru-protocol";
+import { callMethod } from "../cli/client.js";
+import { MethodError } from "../protocol/errors.js";
+import {
+  WORKER_RUN_ENGINES,
+  checkWorker,
+  hasLauncher,
+  launchWorker,
+  parseRunProbe,
+  parseWorkerTarget,
+  runEngineOf,
+  runFactOf,
+} from "./launch.js";
+import { bootTmuxWorld, closeTmuxWorlds, killWindow, tmuxWindows, until, type TmuxWorld } from "./tmux-world.test-util.js";
+
+const LIVE = ["steer", "stop", "rerun", "terminal"];
+
+afterEach(async () => {
+  await closeTmuxWorlds();
+});
+
+describe("worker engines", () => {
+  it("maps Worker engines to the runner's engines and refuses the rest", () => {
+    expect(WORKER_RUN_ENGINES).toEqual({ claude: "claude-code", "claude-code": "claude-code", cursor: "cursor" });
+    expect(runEngineOf("claude")).toBe("claude-code");
+    expect(runEngineOf("cursor")).toBe("cursor");
+    expect(hasLauncher("claude-code")).toBe(true);
+    expect(hasLauncher("codex")).toBe(false);
+    expect(hasLauncher("constructor")).toBe(false);
+    expect(hasLauncher(null)).toBe(false);
+    expect(refused(() => runEngineOf("codex"))).toEqual({ code: "invalid_params", message: "the engine codex has no launcher yet" });
+    expect(refused(() => runEngineOf("constructor")).code).toBe("invalid_params");
+    expect(refused(() => runEngineOf(null)).code).toBe("invalid_params");
+  });
+});
+
+describe("runFactOf", () => {
+  const none = { exitCode: null, reopened: false };
+  it.each([
+    { name: "a missing run folder is gone", run: null, probe: none, expected: { run: "gone", turnEnded: false } },
+    { name: "a stop marker wins over an exit code", run: { state: "stopped", live: true }, probe: { exitCode: 130, reopened: false }, expected: { run: "stopped", turnEnded: false } },
+    { name: "exit 0 succeeded even with no result", run: { state: "failed", live: false }, probe: { exitCode: 0, reopened: false }, expected: { run: "succeeded", turnEnded: false } },
+    { name: "a non-zero exit failed even with a result", run: { state: "succeeded", live: true }, probe: { exitCode: 3, reopened: false }, expected: { run: "failed", turnEnded: false } },
+    { name: "a live window with no result is running", run: { state: "running", live: true }, probe: none, expected: { run: "running", turnEnded: false } },
+    { name: "a result in a live window ends the turn", run: { state: "succeeded", live: true }, probe: none, expected: { run: "running", turnEnded: true } },
+    { name: "a done marker in a live window ends the turn", run: { state: "failed", live: true }, probe: none, expected: { run: "running", turnEnded: true } },
+    { name: "a follow-up newer than the result reopens the turn", run: { state: "succeeded", live: true }, probe: { exitCode: null, reopened: true }, expected: { run: "running", turnEnded: false } },
+    { name: "a window that died with no exit code is interrupted", run: { state: "interrupted", live: false }, probe: none, expected: { run: "interrupted", turnEnded: false } },
+    { name: "a window that died after a result is gone", run: { state: "succeeded", live: false }, probe: none, expected: { run: "gone", turnEnded: false } },
+  ] as const)("$name", ({ run, probe, expected }) => {
+    expect(runFactOf(run, probe)).toEqual(expected);
+  });
+
+  it("reads the probe output and the stored tmux target", () => {
+    expect(parseRunProbe("")).toEqual({ exitCode: null, reopened: false });
+    expect(parseRunProbe("exit 0\n")).toEqual({ exitCode: 0, reopened: false });
+    expect(parseRunProbe("exit 130\nreopened\n")).toEqual({ exitCode: 130, reopened: true });
+    expect(parseRunProbe("exit what\n")).toEqual({ exitCode: 1, reopened: false });
+    expect(parseWorkerTarget("maru-runs:20260101-0000-say-hello")).toEqual({
+      target: { session: "maru-runs", window: "20260101-0000-say-hello" },
+      id: "20260101-0000-say-hello",
+    });
+    expect(parseWorkerTarget("maru-runs")).toBeNull();
+    expect(parseWorkerTarget("maru-runs:a:b")).toBeNull();
+    expect(parseWorkerTarget("-bad:run")).toBeNull();
+  });
+});
+
+describe("launchWorker and checkWorker", () => {
+  it("launches in tmux, stores the place, and follows the run to done", async () => {
+    const world = await bootTmuxWorld();
+    await record(world, "wrk-1", "claude");
+    const launched = await launchWorker(world.services, "wrk-1", { device: world.primary, folder: world.work });
+    expect(launched).toMatchObject({
+      id: "wrk-1",
+      bot: "bot-1",
+      status: "running",
+      progress: null,
+      device: world.primary,
+      folder: world.work,
+      stopRequested: false,
+      capabilities: LIVE,
+    });
+    const tmux = launched.tmux;
+    if (tmux === null) throw new Error("no tmux target");
+    expect(tmux).toMatch(/^maru-runs:\d{8}-\d{4}-say-hello$/);
+    expect(tmuxWindows(world.runEnv)).toContain(tmux);
+    const runDir = join(world.dataDir, "runs", tmux.slice("maru-runs:".length));
+    expect(readFileSync(join(runDir, "prompt.txt"), "utf8")).toContain("Say hello");
+    expect(readFileSync(join(runDir, "meta.txt"), "utf8")).toContain("notify=0");
+
+    expect(await checkWorker(world.services, "wrk-1")).toEqual(launched);
+    expect(await checkWorker(world.services, "missing")).toBeNull();
+
+    writeFileSync(join(runDir, "result.md"), "summary\n");
+    const turnEnded = await checkWorker(world.services, "wrk-1");
+    expect(turnEnded).toMatchObject({ status: "done", seen: false, capabilities: LIVE, tmux });
+    expect(await checkWorker(world.services, "wrk-1")).toEqual(turnEnded);
+    expect(await checkWorker(world.services, "wrk-1", true)).toMatchObject({ status: "running", seen: true });
+
+    killWindow(world.runEnv, tmux);
+    const gone = await until(() => checkWorker(world.services, "wrk-1"), (worker) => worker?.capabilities.length === 1, "the window to go");
+    expect(gone).toMatchObject({ status: "done", capabilities: ["rerun"], tmux, bot: "bot-1" });
+    expect(await checkWorker(world.services, "wrk-1", true)).toEqual(gone);
+  }, 60_000);
+
+  it("ends a Worker by the agent's exit code and never reopens a failed one", async () => {
+    const world = await bootTmuxWorld();
+    await record(world, "wrk-ok", "claude-code");
+    await record(world, "wrk-bad", "claude");
+    const ok = await launchWorker(world.services, "wrk-ok", { device: world.primary, folder: world.work });
+    const bad = await launchWorker(world.services, "wrk-bad", { device: world.primary, folder: world.work });
+    expect(ok.tmux).not.toBe(bad.tmux);
+    await type(world, ok, "quit");
+    await type(world, bad, "crash");
+    const done = await until(() => checkWorker(world.services, "wrk-ok"), (worker) => worker?.status !== "running", "exit 0");
+    expect(done).toMatchObject({ status: "done", capabilities: ["rerun"] });
+    const failed = await until(() => checkWorker(world.services, "wrk-bad"), (worker) => worker?.status !== "running", "exit 3");
+    expect(failed).toMatchObject({ status: "failed", capabilities: ["rerun"] });
+    expect(await checkWorker(world.services, "wrk-bad", true)).toEqual(failed);
+    expect(readFileSync(join(world.work, "input.log"), "utf8").split("\n").sort()).toEqual(["", "crash", "quit"]);
+  }, 60_000);
+
+  it("ends a Worker as failed when it cannot be launched", async () => {
+    const world = await bootTmuxWorld();
+    await record(world, "wrk-lost", "claude");
+    const lost = await launchWorker(world.services, "wrk-lost", { device: world.primary, folder: join(world.work, "missing") });
+    expect(lost).toMatchObject({ status: "failed", tmux: null, device: world.primary, capabilities: ["rerun"], seen: false });
+    expect(lost.progress).toContain("does not exist");
+    expect(await checkWorker(world.services, "wrk-lost")).toEqual(lost);
+
+    await record(world, "wrk-cursor", "cursor");
+    const cursor = await launchWorker(world.services, "wrk-cursor", { device: world.primary, folder: world.work });
+    expect(cursor.status).toBe("failed");
+    expect(cursor.progress).toContain("not installed");
+
+    await record(world, "wrk-codex", "codex");
+    const codex = await refusal(() => launchWorker(world.services, "wrk-codex", { device: world.primary, folder: world.work }));
+    expect(codex).toEqual({ code: "invalid_params", message: "the engine codex has no launcher yet" });
+    expect((await refusal(() => launchWorker(world.services, "wrk-none", { device: world.primary, folder: world.work }))).code).toBe("not_found");
+    expect((await refusal(() => launchWorker(world.services, "wrk-lost", { device: "dev-missing", folder: world.work }))).code).toBe("not_found");
+    expect(tmuxWindows(world.runEnv)).toEqual([]);
+    expect(existsSync(join(world.work, "input.log"))).toBe(false);
+  }, 60_000);
+});
+
+async function record(world: TmuxWorld, id: string, engine: string): Promise<Worker> {
+  return callMethod(world.daemon.socketPath, "worker.start", {
+    id,
+    title: "Hello",
+    kind: "local-agent",
+    prompt: "Say hello",
+    bot: "bot-1",
+    engine,
+    status: "queued",
+  });
+}
+
+async function type(world: TmuxWorld, worker: Worker, line: string): Promise<void> {
+  if (worker.tmux === null) throw new Error("no tmux target");
+  const dir = join(world.dataDir, "runs", worker.tmux.slice("maru-runs:".length));
+  await until(() => readFileSync(join(dir, "tty.log"), "utf8"), (log) => log.includes("ready"), "the agent to be ready");
+  const [session = "", window = ""] = worker.tmux.split(":");
+  execFileSync("tmux", ["-u", "send-keys", "-t", `=${session}:=${window}`, "-l", line], { env: world.runEnv, timeout: 5_000 });
+  execFileSync("tmux", ["-u", "send-keys", "-t", `=${session}:=${window}`, "Enter"], { env: world.runEnv, timeout: 5_000 });
+}
+
+function refused(attempt: () => unknown): { code: string; message: string } {
+  try {
+    attempt();
+  } catch (error) {
+    if (error instanceof MethodError) return { code: error.code, message: error.message };
+    throw error;
+  }
+  throw new Error("expected a refusal");
+}
+
+async function refusal(attempt: () => Promise<unknown>): Promise<{ code: string; message: string }> {
+  try {
+    await attempt();
+  } catch (error) {
+    if (error instanceof MethodError) return { code: error.code, message: error.message };
+    throw error;
+  }
+  throw new Error("expected a refusal");
+}

@@ -53,9 +53,9 @@ interface RunServices {
   readonly now: () => Date;
 }
 
-type Runnable = Extract<Device, { kind: "primary" | "ssh" }>;
+export type Runnable = Extract<Device, { kind: "primary" | "ssh" }>;
 
-interface Opened {
+export interface Opened {
   readonly source: RunsSource;
   readonly place: { readonly session: string; readonly root: string };
 }
@@ -170,7 +170,7 @@ export function readEventRun(db: DatabaseSync, ref: string, runs: RunsContext | 
   }
 }
 
-function requireRunnable(db: DatabaseSync, deviceId: string): Runnable {
+export function requireRunnable(db: DatabaseSync, deviceId: string): Runnable {
   const device = readDevice(db, deviceId);
   if (device === null) throw new MethodError("not_found", `no device ${deviceId}`);
   if (device.revoked) throw new MethodError("forbidden", "the device is revoked");
@@ -184,7 +184,7 @@ function isListed(device: Device): device is Runnable {
   return !device.revoked && (device.kind === "primary" || device.kind === "ssh");
 }
 
-function openSource(device: Runnable, dataDir: string, env: NodeJS.ProcessEnv): Opened {
+export function openSource(device: Runnable, dataDir: string, env: NodeJS.ProcessEnv): Opened {
   if (device.kind === "ssh") {
     const place = { session: RUN_SESSION, root: SSH_RUNS_ROOT, host: device.sshAlias };
     const socketDir = join(dataDir, "ssh");
