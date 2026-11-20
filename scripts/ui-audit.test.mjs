@@ -55,7 +55,7 @@ test("every state has a unique id and a known scenario", () => {
   const ids = STATES.map((state) => state.id);
   assert.equal(new Set(ids).size, ids.length);
   for (const state of STATES)
-    assert.ok(["default", "long", "group", "server"].includes(state.scenario), state.id);
+    assert.ok(["default", "long", "group", "server", "refused"].includes(state.scenario), state.id);
   const live = STATES.find((state) => state.id === "group-live");
   assert.equal(live?.scenario, "group");
   assert.deepEqual(live?.enter, ["group-live"]);
@@ -89,6 +89,15 @@ test("every state has a unique id and a known scenario", () => {
   const settingsSubs = STATES.find((state) => state.id === "subscriptions-settings");
   assert.equal(settingsSubs?.scenario, "default");
   assert.deepEqual(settingsSubs?.enter, ["subscriptions-settings"]);
+  for (const [id, scenario] of [
+    ["settings-connection", "default"],
+    ["settings-connection-paired", "server"],
+    ["settings-connection-refused", "refused"],
+  ]) {
+    const state = STATES.find((candidate) => candidate.id === id);
+    assert.equal(state?.scenario, scenario, id);
+    assert.deepEqual(state?.enter, ["settings", "Connection"]);
+  }
   for (const [id, enter, reveal] of [
     ["routine-card", ["routine-card", "collapsed"], ".briefing-card:not([data-state='error'])"],
     ["routine-card-open", ["routine-card", "open"], ".briefing-card:not([data-state='error']) .work"],
