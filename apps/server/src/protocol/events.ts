@@ -15,6 +15,7 @@ import { readDevice } from "../devices/devices.js";
 import { readEventRun, type RunsContext } from "../runs/runs.js";
 import { readPresented } from "../models/store.js";
 import { readSettings } from "../settings/settings.js";
+import { parsePrefsRef, readAppearance, readGroups, readPins } from "../prefs/prefs.js";
 
 export { newestSeq };
 
@@ -137,6 +138,15 @@ export function renderEvent(db: DatabaseSync, event: StoredEvent, runs: RunsCont
     }
     case "settings":
       return { event: "settings", seq: event.seq, data: readSettings(db) };
+    case "prefs": {
+      const prefs = parsePrefsRef(ref);
+      if (prefs === null) return null;
+      if (prefs.change === "pins") return { event: "prefs", seq: event.seq, data: { change: "pins", pins: readPins(db) } };
+      if (prefs.change === "groups") {
+        return { event: "prefs", seq: event.seq, data: { change: "groups", groups: readGroups(db) } };
+      }
+      return { event: "prefs", seq: event.seq, data: { change: "appearance", ...readAppearance(db, prefs.bot) } };
+    }
     case "routine": {
       const routine = readRoutine(db, ref);
       const data = routine === null ? { change: "delete" as const, id: ref } : { change: "upsert" as const, routine };

@@ -4,10 +4,12 @@ import type {
   Account,
   Approval,
   Bot,
+  BotGroup,
   Connection,
   Connector,
   Conversation,
   Device,
+  ClientPrefs,
   Message,
   Run,
   ModelList,
@@ -186,6 +188,22 @@ export const sampleModelLists: readonly ModelList[] = [
 ];
 
 export const sampleSettings: Settings = { permission: "guarded", effort: null, device: null, folder: "/srv/work" };
+
+export const sampleGroup: BotGroup = {
+  id: "research",
+  name: "Research",
+  coordinatorId: "bot-test",
+  memberIds: ["bot-test", "bot-other"],
+  sessionKey: "agent:bot-test:group-research",
+  createdAt: 1_700_000_000_000,
+  updatedAt: 1_700_000_100_000,
+};
+
+export const samplePrefs: ClientPrefs = {
+  pins: ["bot-test", "bot-other"],
+  groups: [sampleGroup],
+  appearance: [{ bot: "bot-test", avatarId: "star", colorSlot: 3, displayName: "Ada" }],
+};
 
 export const sampleDevice: Device = {
   id: "dev-1",
@@ -595,6 +613,22 @@ export const METHOD_SAMPLES: MethodSamples = {
     params: [{ key: "k-16", effort: "high" }, { key: "k-17", permission: "full", confirm: "full-access", folder: null }],
     result: [sampleSettings],
   },
+  "prefs.get": { params: [{}], result: [{ ...samplePrefs, eventSeq: 7 }] },
+  "prefs.pins.set": {
+    params: [{ pins: ["bot-test", "bot-other"], key: "k-40" }, { pins: [], key: "k-41" }],
+    result: [{ pins: ["bot-test", "bot-other"] }],
+  },
+  "prefs.groups.set": {
+    params: [{ groups: [sampleGroup], key: "k-42" }],
+    result: [{ groups: [sampleGroup] }],
+  },
+  "prefs.appearance.set": {
+    params: [
+      { bot: "bot-test", key: "k-43", avatarId: "star", colorSlot: 3, displayName: "Ada" },
+      { bot: "bot-test", key: "k-44" },
+    ],
+    result: [{ bot: "bot-test", avatarId: "star", colorSlot: 3, displayName: "Ada" }, { bot: "bot-test" }],
+  },
   "device.list": { params: [{}], result: [{ devices: [sampleDevice, sampleSshDevice] }] },
   "device.add": {
     params: [
@@ -777,4 +811,10 @@ export const EVENT_SAMPLES: EventSamples = {
     { id: "run-1", routine: "routine-1", status: "done", card: "msg-reply", startedAt: at, endedAt: at },
   ],
   worker: [sampleWorker],
+  prefs: [
+    { change: "pins", pins: ["bot-test"] },
+    { change: "groups", groups: [sampleGroup] },
+    { change: "appearance", bot: "bot-test", avatarId: "star", colorSlot: 3, displayName: "Ada" },
+    { change: "appearance", bot: "bot-test" },
+  ],
 };

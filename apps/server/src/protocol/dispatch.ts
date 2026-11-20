@@ -55,6 +55,7 @@ import { listModelAccounts } from "../models/store.js";
 import { Cancelled, safeMessage, type FetchLike } from "../providers/index.js";
 import { catalogPlugins, installPlugin, removePlugin } from "../plugins/install.js";
 import { readSettings, updateSettings } from "../settings/settings.js";
+import { readPrefs, setAppearance, setGroups, setPins } from "../prefs/prefs.js";
 import { listSkills } from "../skills/skills.js";
 import type { SecretStore } from "../secrets/store.js";
 import { newestSeq, withTransaction } from "../db/database.js";
@@ -179,6 +180,10 @@ const HANDLERS: { readonly [M in MethodName]?: Handler<M> } = {
   "skill.list": ({ dataDir }) => ({ skills: listSkills(dataDir) }),
   "settings.get": ({ db }) => atSeq(db, () => readSettings(db)),
   "settings.update": ({ db, now }, _caller, params) => updateSettings(db, params, now().toISOString()),
+  "prefs.get": ({ db }) => atSeq(db, () => readPrefs(db)),
+  "prefs.pins.set": ({ db, now }, _caller, params) => setPins(db, params, now().toISOString()),
+  "prefs.groups.set": ({ db, now }, _caller, params) => setGroups(db, params, now().toISOString()),
+  "prefs.appearance.set": ({ db, now }, _caller, params) => setAppearance(db, params, now().toISOString()),
   "conversation.read": (services, _caller, params) => readConversationPage(services.db, params),
   "conversation.send": (services, _caller, params) => {
     const result = sendConversation(services, params);

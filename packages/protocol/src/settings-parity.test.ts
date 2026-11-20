@@ -26,4 +26,12 @@ describe("settings parity", () => {
     const methods = METHOD_NAMES.filter((method) => method.startsWith("run.") || method.startsWith("device."));
     expect(missingSettingsCommands(methods, MARU_COMMANDS)).toEqual([]);
   });
+
+  it("fails when a prefs method has no command", () => {
+    const prefs = METHOD_NAMES.filter((method) => method.startsWith("prefs."));
+    expect(prefs).toHaveLength(4);
+    expect(missingSettingsCommands(prefs, MARU_COMMANDS)).toEqual([]);
+    const commands = MARU_COMMANDS.filter((entry) => !entry.method.startsWith("prefs."));
+    expect(missingSettingsCommands(SETTINGS_METHODS, commands)).toEqual(prefs);
+  });
 });
