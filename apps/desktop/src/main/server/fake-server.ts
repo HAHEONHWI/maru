@@ -148,6 +148,8 @@ export class FakeMaruServer {
   readonly #settingsKeys = new Map<string, Settings>()
   readonly #botKeys = new Map<string, Bot>()
   readonly #profileKeys = new Map<string, { text: string; modifiedAt: string }>()
+  readonly #deviceKeys = new Map<string, Device>()
+  readonly probeFailures = new Map<string, string>()
   #settings: Settings = { permission: 'guarded', effort: null, device: null, folder: null }
   #profile: { text: string; modifiedAt: string | null } = { text: '', modifiedAt: null }
   #clock = 0
@@ -288,6 +290,29 @@ export class FakeMaruServer {
     }
     this.#devices.set(id, device)
     this.#store({ event: 'device', seq: 0, data: device })
+  }
+
+  devices(): Device[] {
+    return [...this.#devices.values()]
+  }
+
+  setDevice(device: Device): void {
+    this.#devices.set(device.id, device)
+    this.#store({ event: 'device', seq: 0, data: device })
+  }
+
+  addSshDevice(name: string, host: string, id: string = randomUUID()): Device {
+    const device: Device = {
+      id,
+      name,
+      kind: 'ssh',
+      sshAlias: host,
+      pairedAt: AT,
+      lastSeenAt: null,
+      revoked: false,
+    }
+    this.setDevice(device)
+    return device
   }
 
   prefs(): ClientPrefs {
@@ -812,6 +837,44 @@ export class FakeMaruServer {
       case 'device.list':
         if (this.#devices.size === 0) return fail('not_found', 'device.list is not in the fake')
         return { ok: true, result: { devices: [...this.#devices.values()] } }
+      case 'device.add': {
+        const params = request.params
+        if (params.kind !== 'ssh') return fail('not_found', 'pairing codes are not in the fake')
+        const replay = this.#deviceKeys.get(params.key)
+        if (replay) return { ok: true, result: { kind: 'ssh', device: replay } }
+        const taken = [...this.#devices.values()].some(
+          (device) => device.kind === 'ssh' && !device.revoked && device.sshAlias === params.host,
+        )
+        if (taken) return fail('conflict', 'an ssh device for this host already exists')
+        const problem = this.probeFailures.get(params.host)
+        if (problem !== undefined) return fail('unavailable', problem)
+        const device = this.addSshDevice(params.name, params.host)
+        this.#deviceKeys.set(params.key, device)
+        return { ok: true, result: { kind: 'ssh', device } }
+      }
+      case 'device.rename': {
+        const { id, name, key } = request.params
+        const replay = this.#deviceKeys.get(key)
+        if (replay) return { ok: true, result: replay }
+        const existing = this.#devices.get(id)
+        if (!existing) return fail('not_found', `no device ${id}`)
+        const device = { ...existing, name }
+        this.setDevice(device)
+        this.#deviceKeys.set(key, device)
+        return { ok: true, result: device }
+      }
+      case 'device.revoke': {
+        const existing = this.#devices.get(request.params.id)
+        if (!existing) return fail('not_found', `no device ${request.params.id}`)
+        if (existing.kind === 'primary') {
+          return fail('forbidden', 'the primary device cannot be revoked')
+        }
+        if (!existing.revoked) {
+          this.setDevice({ ...existing, revoked: true })
+          this.revoke(existing.id)
+        }
+        return { ok: true, result: {} }
+      }
       default:
         return fail('not_found', `${request.method} is not in the fake`)
     }

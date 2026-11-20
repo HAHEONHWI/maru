@@ -13,9 +13,12 @@ import {
   thinkingLabel,
   type Availability,
 } from '../../shared/session-settings'
+import { serverLocations } from '../../shared/server-devices'
+import { serverLocationLabel, SERVER_LOCATION_AUTOMATIC } from '../runs/format'
 import { ChoiceMenu, FullAccessDialog } from './ChatControls'
 import { useAssistant } from './context'
 import { Group, Row } from './ui'
+import { useServerDevices } from './useServerDevices'
 
 function useServerSettings(api: ServerSettingsApi | null): ServerSettingsSnapshot {
   const [snapshot, setSnapshot] = useState<ServerSettingsSnapshot>({ state: 'off' })
@@ -49,6 +52,7 @@ function availabilityOf(snapshot: ServerSettingsSnapshot, saving: boolean): Avai
 export function ServerDefaults() {
   const { serverSettings = null } = useAssistant()
   const snapshot = useServerSettings(serverSettings)
+  const devices = useServerDevices()
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [confirming, setConfirming] = useState(false)
@@ -58,6 +62,9 @@ export function ServerDefaults() {
   const defaults =
     snapshot.state === 'ready' || snapshot.state === 'offline' ? snapshot.defaults : null
   const availability = availabilityOf(snapshot, saving)
+  const locations = serverLocations(
+    devices.state === 'ready' || devices.state === 'offline' ? (devices.devices ?? []) : [],
+  )
 
   const save = async (patch: ServerDefaultsPatch) => {
     setSaving(true)
@@ -123,6 +130,35 @@ export function ServerDefaults() {
           onSelect={(id) => void save({ effort: id || null })}
         />
       </Row>
+      {devices.state !== 'off' && (
+        <Row
+          label="Default location"
+          description="Where a server bot’s new Workers and terminals run when it names no device."
+        >
+          <ChoiceMenu
+            name="Server default location"
+            icon="computer"
+            text={defaults ? serverLocationLabel(locations, defaults.device) : 'Loading…'}
+            availability={availability}
+            items={[
+              {
+                id: DEFAULT_CHOICE,
+                label: SERVER_LOCATION_AUTOMATIC,
+                detail: 'Maru Server picks a device',
+              },
+              ...locations.map((location) => ({
+                id: location.device,
+                label: location.label,
+                detail: location.kind === 'primary' ? 'Primary' : 'SSH device',
+              })),
+            ]}
+            value={defaults ? (defaults.device ?? DEFAULT_CHOICE) : ''}
+            align="end"
+            side="bottom"
+            onSelect={(id) => void save({ device: id || null })}
+          />
+        </Row>
+      )}
       {error && (
         <p className="status-line" data-tone="error" role="alert">
           <span className="status-line-dot" aria-hidden="true" />
