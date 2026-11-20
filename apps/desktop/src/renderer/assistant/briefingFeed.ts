@@ -1,4 +1,9 @@
-import { isSilentAssistantText, type Message, type Routine } from '../../shared/assistant'
+import {
+  isSilentAssistantText,
+  type Message,
+  type Routine,
+  type RunStep,
+} from '../../shared/assistant'
 import { isSchedulerProvenance, isSchedulerUserTurn } from './sysEvents'
 import type { TimelineEntry } from './timeline'
 
@@ -14,6 +19,8 @@ export type BriefingRun = {
   at: number
   routineName: string
   output: Message
+  steps?: RunStep[]
+  error?: boolean
 }
 
 export type BriefingFeedItem = { kind: 'briefing-card'; key: string; run: BriefingRun }

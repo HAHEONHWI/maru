@@ -14,6 +14,7 @@ import { createServerAssistant } from '../server/assistant'
 import type { ServerMedia } from '../server/media'
 import { createServerControls, withServerChains } from '../server/controls'
 import { createServerMemory } from '../server/memory'
+import { createServerRoutines } from '../server/routines'
 import { createServerWorkers } from '../server/workers'
 import { mergeRoster, serverUnreadTotal } from '../server/roster'
 import { createServerUnread } from '../server/unread'
@@ -27,11 +28,11 @@ import {
   parseSetApiKeyInput,
 } from './model-accounts'
 import { parseReactInput, parseSendInput } from './parse'
-import { parseRoutineScheduleInput } from './schedule'
 import type { ShownNotice } from './notices'
 import { createAssistantService, type AssistantService } from './service'
 import { unreadTotal } from './state'
 import { registerMemoryIpc } from './memoryIpc'
+import { registerRoutinesIpc } from './routinesIpc'
 import { registerWorkersIpc } from './workersIpc'
 
 export function startAssistant(
@@ -65,6 +66,11 @@ export function startAssistant(
     broadcastToWindows(ASSISTANT_CHANNELS.push, [message], main ? main.webContents : null)
   }
   let gatewayIndex: AssistantIndex | null = null
+  const serverRoutines = createServerRoutines({
+    call: (method, params) => serverRoster.call(method, params),
+    changed: () => rebroadcast(),
+    log: warn,
+  })
   let shadowed = ''
   const withServerBots = (index: AssistantIndex): AssistantIndex => {
     const merged = mergeRoster(index, serverRoster.roster(), serverRoster.view().status)
@@ -74,7 +80,17 @@ export function startAssistant(
     }
     shadowed = names
     dockBadge.set('server-unread', merged.unread)
-    return merged.index
+    const routines = serverRoutines
+      .routines()
+      .filter(
+        (routine) =>
+          routine.agentId !== null &&
+          !index.agents.some((agent) => agent.id === routine.agentId) &&
+          merged.index.agents.some((agent) => agent.id === routine.agentId),
+      )
+    return routines.length > 0
+      ? { ...merged.index, routines: [...merged.index.routines, ...routines] }
+      : merged.index
   }
   const push = (message: AssistantPush) => {
     if (message.type === 'index') {
@@ -132,6 +148,7 @@ export function startAssistant(
     roster: () => serverRoster.roster(),
     emit: broadcast,
     upload: (file) => serverMedia.upload(file),
+    routineName: (id) => serverRoutines.name(id),
   })
   const serverControls = createServerControls({
     call: (method, params) => serverRoster.call(method, params),
@@ -146,16 +163,19 @@ export function startAssistant(
     log: warn,
   })
   const offServerEvents = serverRoster.onEvent((frame) => {
+    serverRoutines.apply(frame)
     serverChat.apply(frame)
     serverWorkers.apply(frame)
     serverUnread.apply(frame)
   })
   let serverStatus = serverRoster.view().status.kind
+  if (serverStatus === 'connected') serverRoutines.resume()
   const offServerView = serverRoster.onView((view) => {
     const previous = serverStatus
     serverStatus = view.status.kind
     if (previous === serverStatus) return
     if (serverStatus === 'connected') {
+      serverRoutines.resume()
       serverChat.resume()
       serverWorkers.resume()
     }
@@ -289,24 +309,14 @@ export function startAssistant(
       await service.cancelModelLogin(sessionId)
     }
   })
-  ipcMain.handle(ASSISTANT_CHANNELS.setRoutineEnabled, (_event, id: unknown, enabled: unknown) =>
-    typeof id === 'string' && typeof enabled === 'boolean'
-      ? service.setRoutineEnabled(id, enabled)
-      : { ok: false, error: 'Invalid routine toggle' },
-  )
-  ipcMain.handle(ASSISTANT_CHANNELS.updateRoutineSchedule, (_event, id: unknown, raw: unknown) => {
-    const schedule = typeof id === 'string' ? parseRoutineScheduleInput(raw) : null
-    if (typeof id !== 'string' || !schedule) return { ok: false, error: 'Invalid routine schedule' }
-    return service.updateRoutineSchedule(id, schedule)
+  registerRoutinesIpc(ipcMain, service, {
+    owns: (id) => {
+      const bot = serverRoutines.botOf(id)
+      return bot !== null && isServerBot(bot)
+    },
+    ownsBot: isServerBot,
+    routines: serverRoutines,
   })
-  ipcMain.handle(ASSISTANT_CHANNELS.runRoutine, (_event, id: unknown) =>
-    typeof id === 'string' ? service.runRoutine(id) : { ok: false, error: 'Invalid routine id' },
-  )
-  ipcMain.handle(ASSISTANT_CHANNELS.openRoutineSession, (_event, id: unknown) =>
-    typeof id === 'string'
-      ? service.openRoutineSession(id)
-      : { ok: false, error: 'Invalid routine id' },
-  )
   ipcMain.handle(ASSISTANT_CHANNELS.createAgent, (_event, raw: unknown) => {
     if (typeof raw !== 'object' || raw === null) {
       return { ok: false, error: 'Invalid bot request' }

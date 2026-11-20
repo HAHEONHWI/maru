@@ -3384,9 +3384,30 @@ html:lang(ko) .composer-input {
 }
 
 .briefing-card-body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
   color: var(--text);
   font-size: var(--text-base);
   line-height: var(--leading-normal);
+}
+
+.briefing-card[data-state='error'] {
+  background: var(--bubble-error);
+}
+
+.briefing-card-failed {
+  flex-shrink: 0;
+  margin-left: auto;
+  color: var(--danger);
+  font-size: var(--text-xs);
+  font-weight: var(--weight-medium);
+}
+
+.briefing-card-error {
+  margin: 0;
+  color: var(--danger);
+  white-space: pre-wrap;
 }
 
 /* Right rail */
@@ -4667,6 +4688,40 @@ html:lang(ko) .composer-input {
   justify-content: flex-end;
   gap: var(--space-2);
   margin-top: var(--space-4);
+}
+
+.routine-dialog {
+  width: min(480px, calc(100vw - 48px));
+  max-height: calc(100vh - 48px);
+  overflow-y: auto;
+}
+
+.routine-dialog-fields {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.routine-dialog-prompt {
+  min-height: calc(var(--size-input) * 3);
+  padding: var(--space-2) var(--space-3);
+  resize: vertical;
+}
+
+.routine-dialog-delete {
+  margin-right: auto;
+}
+
+.routine-dialog-confirm {
+  flex: 1;
+  align-self: center;
+  margin: 0;
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+}
+
+.rail-card-action {
+  margin-left: auto;
 }
 
 .settings-card {

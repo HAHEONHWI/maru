@@ -121,6 +121,9 @@ export type Routine = {
   lastStatus: 'ok' | 'error' | 'skipped' | null
   /** Last or sticky session for this job, when the Gateway reported one. */
   sessionKey: string | null
+  backend?: 'maru-server'
+  prompt?: string
+  weekly?: { days: number[]; times: RoutineClockTime[] }
 }
 
 export type RoutineClockTime = { hour: number; minute: number }
@@ -132,6 +135,27 @@ export type RoutineScheduleInput =
   | { kind: 'at'; atMs: number }
 
 export type RoutineActionResult = { ok: true } | { ok: false; error: string }
+
+export type RoutineDraftInput = {
+  agentId: string
+  name: string
+  prompt: string
+  schedule: RoutineScheduleInput
+}
+
+export type RoutineEditInput = {
+  id: string
+  name: string
+  prompt: string
+  schedule: RoutineScheduleInput
+}
+
+export type RoutineCard = {
+  routine: string | null
+  name: string
+  error: boolean
+  steps: RunStep[]
+}
 
 export type OpenRoutineResult = { ok: true; sessionKey: string } | { ok: false; error: string }
 
@@ -278,6 +302,7 @@ export type Message = {
   /** Explicit group display name when carried on a message from a group chat. */
   groupName?: string
   seq?: number
+  card?: RoutineCard
 }
 
 export function firstUnreadAfterSeq(messages: readonly Message[], readSeq: number): string | null {
@@ -459,6 +484,9 @@ export interface AssistantApi {
   updateRoutineSchedule(id: string, schedule: RoutineScheduleInput): Promise<RoutineActionResult>
   runRoutine(id: string): Promise<RoutineActionResult>
   openRoutineSession(id: string): Promise<OpenRoutineResult>
+  createRoutine?(input: RoutineDraftInput): Promise<RoutineActionResult>
+  editRoutine?(input: RoutineEditInput): Promise<RoutineActionResult>
+  deleteRoutine?(id: string): Promise<RoutineActionResult>
   /**
    * Creates a Gateway agent via `agents.create` (`operator.admin`) and writes
    * optional `IDENTITY.md` / `AGENTS.md` files.
@@ -519,6 +547,9 @@ export const ASSISTANT_CHANNELS = {
   updateRoutineSchedule: 'assistant:update-routine-schedule',
   runRoutine: 'assistant:run-routine',
   openRoutineSession: 'assistant:open-routine-session',
+  createRoutine: 'assistant:create-routine',
+  editRoutine: 'assistant:edit-routine',
+  deleteRoutine: 'assistant:delete-routine',
   createAgent: 'assistant:create-agent',
   deleteAgent: 'assistant:delete-agent',
   createGroupSession: 'assistant:create-group-session',

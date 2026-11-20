@@ -23,6 +23,7 @@ import {
   type RailTab,
 } from './store'
 import { routineEditorFor } from '../../shared/routine-schedule'
+import { RoutineDialog } from './RoutineDialog'
 import { ScheduleEditorDialog } from './ScheduleEditor'
 import { PanelResizeHandle } from './PanelResizeHandle'
 import { SubagentList } from './Subagents'
@@ -68,6 +69,7 @@ export function RoutineRow({ routine, now }: { routine: Routine; now: number }) 
   const [editOpen, setEditOpen] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const pending = selectRoutinePending(state, routine.id)
+  const server = routine.backend === 'maru-server'
   const enabled = routine.enabled
   const schedule = scheduleLabel ?? routine.schedule
 
@@ -120,11 +122,11 @@ export function RoutineRow({ routine, now }: { routine: Routine; now: number }) 
           </span>
         </button>
         <div className="routine-row-actions">
-          {routineEditorFor(routine).kind !== 'readonly' && (
+          {(server || routineEditorFor(routine).kind !== 'readonly') && (
             <button
               type="button"
               className="routine-run-button"
-              aria-label={`Edit schedule for ${routine.name}`}
+              aria-label={server ? `Edit ${routine.name}` : `Edit schedule for ${routine.name}`}
               onClick={() => {
                 setError(null)
                 setEditOpen(true)
@@ -133,7 +135,14 @@ export function RoutineRow({ routine, now }: { routine: Routine; now: number }) 
               Edit
             </button>
           )}
-          {editOpen && (
+          {editOpen && server && routine.agentId && (
+            <RoutineDialog
+              agentId={routine.agentId}
+              routine={routine}
+              onClose={() => setEditOpen(false)}
+            />
+          )}
+          {editOpen && !server && (
             <ScheduleEditorDialog
               routine={routine}
               open={editOpen}
@@ -162,7 +171,9 @@ export function RoutineRow({ routine, now }: { routine: Routine; now: number }) 
                   Run {routine.name} now?
                 </Dialog.Title>
                 <Dialog.Description className="routine-run-dialog-description">
-                  Maru asks the Gateway to start this routine immediately.
+                  {server
+                    ? 'Maru asks the Maru Server to start this routine now. Its card lands in the chat.'
+                    : 'Maru asks the Gateway to start this routine immediately.'}
                 </Dialog.Description>
                 <div className="routine-run-dialog-actions">
                   <Dialog.Close asChild>
@@ -233,6 +244,8 @@ function WorkersRail({
   now: number
 }) {
   const subagents = selectRecentSubagents(state, agentId).slice(0, RECENT_SUBAGENTS)
+  const [creating, setCreating] = useState(false)
+  const server = selectCurrentAgent(state)?.backend === 'maru-server'
   const routines = selectRoutines(state)
     .filter((routine) => agentId === null || routine.agentId === agentId)
     .sort((a, b) => (a.nextRunAt ?? Infinity) - (b.nextRunAt ?? Infinity))
@@ -248,18 +261,34 @@ function WorkersRail({
           <SubagentList subagents={subagents} now={now} label="Recent subagents" />
         </section>
       )}
-      <Approvals gateway={selectCurrentAgent(state)?.backend !== 'maru-server'} />
-      {routines.length > 0 && (
+      <Approvals gateway={!server} />
+      {(routines.length > 0 || (server && agentId)) && (
         <section className="rail-card" aria-labelledby="rail-routines">
           <h3 className="rail-card-title" id="rail-routines">
             <Icon name="clock" size={14} />
             Upcoming routines
+            {server && agentId && (
+              <button
+                type="button"
+                className="routine-run-button rail-card-action"
+                onClick={() => setCreating(true)}
+              >
+                New routine
+              </button>
+            )}
           </h3>
-          <ul className="rail-list">
-            {routines.map((routine) => (
-              <RoutineRow key={routine.id} routine={routine} now={now} />
-            ))}
-          </ul>
+          {routines.length > 0 ? (
+            <ul className="rail-list">
+              {routines.map((routine) => (
+                <RoutineRow key={routine.id} routine={routine} now={now} />
+              ))}
+            </ul>
+          ) : (
+            <p className="rail-empty">No routines yet.</p>
+          )}
+          {creating && agentId && (
+            <RoutineDialog agentId={agentId} onClose={() => setCreating(false)} />
+          )}
         </section>
       )}
     </div>
