@@ -29,14 +29,16 @@ afterEach(async () => {
 
 describe("worker engines", () => {
   it("maps Worker engines to the runner's engines and refuses the rest", () => {
-    expect(WORKER_RUN_ENGINES).toEqual({ claude: "claude-code", "claude-code": "claude-code", cursor: "cursor" });
+    expect(WORKER_RUN_ENGINES).toEqual({ claude: "claude-code", "claude-code": "claude-code", codex: "codex", cursor: "cursor" });
+    expect(runEngineOf("codex")).toBe("codex");
     expect(runEngineOf("claude")).toBe("claude-code");
     expect(runEngineOf("cursor")).toBe("cursor");
     expect(hasLauncher("claude-code")).toBe(true);
-    expect(hasLauncher("codex")).toBe(false);
+    expect(hasLauncher("codex")).toBe(true);
+    expect(hasLauncher("nope")).toBe(false);
     expect(hasLauncher("constructor")).toBe(false);
     expect(hasLauncher(null)).toBe(false);
-    expect(refused(() => runEngineOf("codex"))).toEqual({ code: "invalid_params", message: "the engine codex has no launcher yet" });
+    expect(refused(() => runEngineOf("nope"))).toEqual({ code: "invalid_params", message: "the engine nope has no launcher yet" });
     expect(refused(() => runEngineOf("constructor")).code).toBe("invalid_params");
     expect(refused(() => runEngineOf(null)).code).toBe("invalid_params");
   });
@@ -143,8 +145,13 @@ describe("launchWorker and checkWorker", () => {
     expect(cursor.progress).toContain("not installed");
 
     await record(world, "wrk-codex", "codex");
-    const codex = await refusal(() => launchWorker(world.services, "wrk-codex", { device: world.primary, folder: world.work }));
-    expect(codex).toEqual({ code: "invalid_params", message: "the engine codex has no launcher yet" });
+    const codex = await launchWorker(world.services, "wrk-codex", { device: world.primary, folder: world.work });
+    expect(codex.status).toBe("failed");
+    expect(codex.progress).toContain("Codex is not installed");
+
+    await record(world, "wrk-nope", "nope");
+    const nope = await refusal(() => launchWorker(world.services, "wrk-nope", { device: world.primary, folder: world.work }));
+    expect(nope).toEqual({ code: "invalid_params", message: "the engine nope has no launcher yet" });
     expect((await refusal(() => launchWorker(world.services, "wrk-none", { device: world.primary, folder: world.work }))).code).toBe("not_found");
     expect((await refusal(() => launchWorker(world.services, "wrk-lost", { device: "dev-missing", folder: world.work }))).code).toBe("not_found");
     expect(tmuxWindows(world.runEnv)).toEqual([]);
@@ -156,16 +163,17 @@ describe("worker.start", () => {
   it("launches only a new terminal or local-agent Worker whose engine has a launcher", () => {
     expect(launchesOnStart({ kind: "local-agent", engine: "claude" })).toBe(true);
     expect(launchesOnStart({ kind: "terminal", engine: "cursor", folder: "/srv/work" })).toBe(true);
-    expect(launchesOnStart({ kind: "local-agent", engine: "codex" })).toBe(false);
+    expect(launchesOnStart({ kind: "local-agent", engine: "codex" })).toBe(true);
+    expect(launchesOnStart({ kind: "local-agent", engine: "nope" })).toBe(false);
     expect(launchesOnStart({ kind: "local-agent" })).toBe(false);
     expect(launchesOnStart({ kind: "cloud-agent", engine: "cursor" })).toBe(false);
     expect(launchesOnStart({ kind: "local-agent", engine: "claude", status: "running" })).toBe(false);
     const adapter = { name: "cursor-cloud", agentId: "agent-1" } as const;
     expect(launchesOnStart({ kind: "local-agent", engine: "claude", adapter })).toBe(false);
     expect(refused(() => launchesOnStart({ kind: "local-agent", engine: "claude", folder: "/srv/work", adapter })).code).toBe("invalid_params");
-    expect(refused(() => launchesOnStart({ kind: "local-agent", engine: "codex", folder: "/srv/work" }))).toEqual({
+    expect(refused(() => launchesOnStart({ kind: "local-agent", engine: "nope", folder: "/srv/work" }))).toEqual({
       code: "invalid_params",
-      message: "the engine codex has no launcher yet",
+      message: "the engine nope has no launcher yet",
     });
     expect(refused(() => launchesOnStart({ kind: "local-agent", folder: "/srv/work" })).code).toBe("invalid_params");
     expect(refused(() => launchesOnStart({ kind: "ci", engine: "claude", folder: "/srv/work" })).code).toBe("invalid_params");
@@ -189,14 +197,18 @@ describe("worker.start", () => {
     const preset = await callMethod(socket, "worker.start", { ...bare, id: "wrk-preset" });
     expect(preset).toMatchObject({ status: "running", folder: world.work });
 
-    const recorded = await callMethod(socket, "worker.start", { ...bare, id: "wrk-codex", engine: "codex" });
+    const recorded = await callMethod(socket, "worker.start", { ...bare, id: "wrk-nope", engine: "nope" });
     expect(recorded).toMatchObject({ status: "running", tmux: null, device: null, capabilities: LIVE });
-    const refusedStart = await refusal(() => callMethod(socket, "worker.start", { ...params, id: "wrk-no", engine: "codex" }));
-    expect(refusedStart).toEqual({ code: "invalid_params", message: "the engine codex has no launcher yet" });
+    const codex = await callMethod(socket, "worker.start", { ...bare, id: "wrk-codex", engine: "codex" });
+    expect(codex.status).toBe("failed");
+    expect(codex.progress).toContain("Codex is not installed");
+    const refusedStart = await refusal(() => callMethod(socket, "worker.start", { ...params, id: "wrk-no", engine: "nope" }));
+    expect(refusedStart).toEqual({ code: "invalid_params", message: "the engine nope has no launcher yet" });
     expect((await callMethod(socket, "worker.list", { bot: "bot-1" })).workers.map((worker) => worker.id).sort()).toEqual([
       "wrk-1",
       "wrk-codex",
       "wrk-home",
+      "wrk-nope",
       "wrk-preset",
     ]);
 

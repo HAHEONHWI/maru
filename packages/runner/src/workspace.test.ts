@@ -7,6 +7,7 @@ import { LOCAL_LOCATION, parseRunId, type RunId } from './model.js'
 import { createLocalExec, type ShellExec } from './shell.js'
 import type { RunsSource } from './source.js'
 import {
+  LAUNCH_ENGINES,
   abandonLaunch,
   launch,
   launchScript,
@@ -95,6 +96,26 @@ describe('probe', () => {
 })
 
 describe('launch script', () => {
+  it('names the codex engine and looks for the codex CLI', () => {
+    const script = launchScript({
+      place,
+      key,
+      engine: 'codex',
+      folder: '~/code/app',
+      prompt: 'Say hello',
+      ownerSession: null,
+      notify: true,
+    })
+    expect(script).toContain('engine=codex\nnotify=1\n')
+    expect(script).toContain('command -v codex')
+    expect(script).toContain('"$3" -- "$(cat "$dir/prompt.txt")"')
+    expect(LAUNCH_ENGINES.codex).toEqual({ bins: ['codex'], label: 'Codex' })
+    expect(parseLaunch('E no-engine\n', 'This Mac', 'codex')).toEqual({
+      ok: false,
+      reason: 'Codex is not installed on This Mac.',
+    })
+  })
+
   it('records the owning bot session and notify flag in meta.txt', async () => {
     const stdout = await exec(
       'sh -s',
