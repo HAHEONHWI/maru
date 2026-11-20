@@ -1,7 +1,19 @@
 import { stat } from "node:fs/promises";
 import { PROTOCOL_VERSION, boolean, integer, object, parse } from "@chaeyn/maru-protocol";
 import { SCHEMA_VERSION } from "../db/schema.js";
-import { claudeDoctorDetail, detectClaudeCli } from "../engines/index.js";
+import {
+  ENGINES,
+  WORKER_ENGINES,
+  checkEngineContract,
+  claudeDoctorDetail,
+  detectClaudeCli,
+  detectEngine,
+  engineCapabilities,
+  engineModes,
+  readSignIn,
+} from "../engines/index.js";
+import type { Runner, WorkerEngine } from "../engines/index.js";
+import { WORKER_RUN_ENGINES } from "../workers/launch.js";
 import { readConfig } from "../daemon/config.js";
 import { DaemonError, errorCode } from "../daemon/errors.js";
 import { assertLoopbackHost, dataPaths, permissionBits, SOCKET_MODE } from "../daemon/paths.js";
@@ -23,8 +35,53 @@ export async function runDoctor(dataDir: string): Promise<DoctorCheck[]> {
   const daemon = await checkDaemon(paths.socketPath);
   const health = await checkHealth(daemon.status);
   const claude = await checkClaude();
-  return [directory, config, socket, daemon.check, health, claude];
+  const engines = await checkEngines(Object.keys(WORKER_RUN_ENGINES));
+  return [directory, config, socket, daemon.check, health, claude, ...engines];
 }
+
+export interface EngineFacts {
+  readonly installed: boolean;
+  readonly version: string | null;
+  readonly signIn: "signed-in" | "signed-out" | "unknown";
+}
+
+export async function checkEngines(launchers: readonly string[], run?: Runner): Promise<DoctorCheck[]> {
+  return Promise.all(
+    WORKER_ENGINES.map(async (name) => {
+      const engine = ENGINES[name];
+      return engineCheck(engine, await readEngineFacts(engine, run), checkEngineContract(engine, launchers));
+    }),
+  );
+}
+
+export async function readEngineFacts(engine: WorkerEngine, run?: Runner): Promise<EngineFacts> {
+  const found = await detectEngine(engine, run);
+  if (!found.installed) return { ...found, signIn: "unknown" };
+  return { ...found, signIn: await readSignIn(engine, run) };
+}
+
+export function engineCheck(engine: WorkerEngine, facts: EngineFacts, problems: readonly string[]): DoctorCheck {
+  const name = `engine-${engine.name}`;
+  if (problems.length > 0) return fail(name, `contract broken: ${problems.join("; ")}`);
+  return ok(name, engineDetail(engine, facts));
+}
+
+export function engineDetail(engine: WorkerEngine, facts: EngineFacts): string {
+  const modes = `modes ${engineModes(engine).join(", ")}`;
+  const capabilities = `capabilities ${engineCapabilities(engine).join(", ")}`;
+  return [installText(engine, facts), modes, capabilities].join("; ");
+}
+
+function installText(engine: WorkerEngine, facts: EngineFacts): string {
+  if (!facts.installed || facts.version === null) return `${engine.label} is not installed`;
+  return `${engine.label} ${facts.version}, ${SIGN_IN_TEXT[facts.signIn]}`;
+}
+
+const SIGN_IN_TEXT: Readonly<Record<EngineFacts["signIn"], string>> = {
+  "signed-in": "signed in",
+  "signed-out": "signed out",
+  unknown: "sign-in unknown",
+};
 
 export function formatDoctor(checks: readonly DoctorCheck[]): string {
   return `${checks
