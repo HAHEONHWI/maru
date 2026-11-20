@@ -67,27 +67,43 @@ export function SystemEvent({
     onAction?.(action, event)
   }
 
+  const rawText = event.rawText.trim()
+  const actions = event.actions ?? []
+  const lead =
+    showAvatar && sourceAgentId ? (
+      <AgentAvatar id={sourceAgentId} name={sourceAgent?.name ?? sourceAgentId} size="xs" />
+    ) : (
+      <Icon name={systemEventIcon(event.kind)} size={14} />
+    )
+
+  if (!rawText && !work && actions.length === 0) {
+    return (
+      <div className="system-event">
+        <div className="system-event-toggle" data-static="">
+          {lead}
+          <span className="system-event-label">{label}</span>
+        </div>
+      </div>
+    )
+  }
+
   return (
     <Collapsible.Root className="system-event">
       <Collapsible.Trigger className="system-event-toggle" aria-label={`${label}. Show details`}>
-        {showAvatar && sourceAgentId ? (
-          <AgentAvatar id={sourceAgentId} name={sourceAgent?.name ?? sourceAgentId} size="xs" />
-        ) : (
-          <Icon name={systemEventIcon(event.kind)} size={14} />
-        )}
+        {lead}
         <span className="system-event-label">{label}</span>
         <Icon name="chevronDown" size={12} />
       </Collapsible.Trigger>
       <Collapsible.Content className="system-event-detail">
-        <pre className="system-event-raw">{event.rawText}</pre>
+        {rawText && <pre className="system-event-raw">{event.rawText}</pre>}
         {work && (
           <div className="system-event-work">
             <WorkTrace work={work} />
           </div>
         )}
-        {event.actions && event.actions.length > 0 && (
+        {actions.length > 0 && (
           <div className="system-event-actions inline-controls">
-            {event.actions.map((action) => (
+            {actions.map((action) => (
               <button
                 key={action.id}
                 type="button"

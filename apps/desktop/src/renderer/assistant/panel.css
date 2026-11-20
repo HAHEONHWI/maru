@@ -1446,6 +1446,15 @@ html:lang(ko)
   color: var(--text-muted);
 }
 
+.system-event-toggle[data-static] {
+  cursor: default;
+}
+
+.system-event-toggle[data-static]:hover {
+  background: transparent;
+  color: var(--text-weak);
+}
+
 .system-event-toggle:focus-visible {
   outline: 2px solid var(--border-focus);
   outline-offset: 2px;

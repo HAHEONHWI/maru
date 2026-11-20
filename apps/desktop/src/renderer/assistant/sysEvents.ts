@@ -248,8 +248,30 @@ function fromSessionsSendTool(message: Message): SystemEvent | null {
   if (message.role !== 'tool') return null
   const tool = message.tool?.tool?.trim().toLowerCase() ?? ''
   if (tool !== 'sessions_send') return null
-  const target = targetFromSessionsSendInput(message.tool?.input) ?? 'another bot'
-  return event('handoff', `→ handed to ${target}`, message, { sourceAgentId: target })
+  const input = message.tool?.input ?? null
+  const target = targetFromSessionsSendInput(input) ?? 'another bot'
+  return event('handoff', `→ handed to ${target}`, message, {
+    sourceAgentId: target,
+    rawText: handoffDetail(input, target),
+  })
+}
+
+function handoffDetail(input: string | null, target: string): string {
+  const raw = input?.trim() ?? ''
+  if (!raw) return ''
+  let parsed: unknown
+  try {
+    parsed = JSON.parse(raw)
+  } catch {
+    return raw
+  }
+  if (!parsed || typeof parsed !== 'object') return raw
+  const record = parsed as Record<string, unknown>
+  const body = typeof record.message === 'string' ? record.message.trim() : ''
+  if (!body) return raw
+  const session = typeof record.sessionKey === 'string' ? record.sessionKey.trim() : ''
+  const to = session && session !== `agent:${target}:main` ? `${target} (${session})` : target
+  return `To: ${to}\n\n${body}`
 }
 
 /**
