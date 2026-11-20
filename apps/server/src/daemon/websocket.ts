@@ -3,6 +3,7 @@ import { isPlainObject, parseJson, parseRequestFrame, type ErrorCode } from "@ch
 import { WebSocketServer, type RawData, type WebSocket } from "ws";
 import type { Services } from "../protocol/dispatch.js";
 import { Session } from "../protocol/session.js";
+import { isTerminalPath, type TerminalHandler } from "../terminal/attach.js";
 import type { Logger } from "./log.js";
 
 /** One megabyte. A client frame is a small JSON object. */
@@ -44,12 +45,22 @@ export function attachWebSocket(
   server: HttpServer,
   logger: Logger,
   services: Services,
+  terminals: TerminalHandler,
   pingIntervalMs: number = PING_INTERVAL_MS,
 ): WebSocketHub {
   const sockets = new WebSocketServer({
-    server,
+    noServer: true,
     maxPayload: MAX_FRAME_BYTES,
     perMessageDeflate: false,
+  });
+  server.on("upgrade", (request, socket, head) => {
+    if (isTerminalPath(request.url)) {
+      terminals.handle(request, socket, head);
+      return;
+    }
+    sockets.handleUpgrade(request, socket, head, (upgraded) => {
+      sockets.emit("connection", upgraded, request);
+    });
   });
   const unanswered = new WeakSet<WebSocket>();
   const pinger = setInterval(() => {
@@ -76,16 +87,22 @@ export function attachWebSocket(
     for (const socket of [...sockets.clients]) {
       socket.close(CLOSE_GOING_AWAY, "going away");
     }
-    closing = new Promise((resolve, reject) => {
+    closing = (async () => {
       const timer = setTimeout(() => {
         for (const socket of [...sockets.clients]) socket.terminate();
       }, CLOSE_HANDSHAKE_MS);
-      sockets.close((error) => {
+      try {
+        await terminals.close();
+        await new Promise<void>((resolve, reject) => {
+          sockets.close((error) => {
+            if (error) reject(error);
+            else resolve();
+          });
+        });
+      } finally {
         clearTimeout(timer);
-        if (error) reject(error);
-        else resolve();
-      });
-    });
+      }
+    })();
     return closing;
   };
   sockets.on("connection", (socket) => {
