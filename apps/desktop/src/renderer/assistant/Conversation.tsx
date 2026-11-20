@@ -16,13 +16,21 @@ import {
   type Message,
 } from '../../shared/assistant'
 import { stripGroupPreamble, type GroupMemberName } from '../../shared/groupRouting'
+import type { MaruServerStatus } from '../../shared/connection'
 import type { SessionSettings } from '../../shared/session-settings'
 import { agentAppearanceStore, useResolvedAppearance } from './agentAppearance'
 import { AgentAvatar } from './Avatar'
 import { ModelControls, PermissionControl } from './ChatControls'
 import { Composer, type ComposerHandle, type ComposerIntent } from './Composer'
 import { useChatControls } from './useChatControls'
-import { PAIRING_TITLE, scopeUpgradeSummary, statusSummary } from './connection'
+import {
+  botConnection,
+  PAIRING_TITLE,
+  scopeUpgradeSummary,
+  serverOfflineSummary,
+  statusSummary,
+  type BotConnection,
+} from './connection'
 import { ProblemDetail } from './ProblemDetail'
 import { useAssistant, useAssistantState, useNow } from './context'
 import { loadBotGroups, subscribeBotGroups } from './groups'
@@ -64,15 +72,44 @@ import { PairingHint } from './Pairing'
 import { useJobs } from './useJobs'
 import { subagentCountLabel } from './work'
 
+function ServerBanner({
+  status,
+  onOpenConnection,
+}: {
+  status: MaruServerStatus
+  onOpenConnection(): void
+}) {
+  const summary = serverOfflineSummary(status)
+  if (!summary) return null
+  return (
+    <div className="connection-banner" role="status" data-kind={status.kind}>
+      <span className="connection-dot" aria-hidden="true" />
+      <span>
+        {summary.text}
+        {summary.detail && <span className="connection-action"> {summary.detail}</span>}
+      </span>
+      {summary.tone === 'error' ? (
+        <button type="button" className="link-button" onClick={onOpenConnection}>
+          Connection settings
+        </button>
+      ) : null}
+    </div>
+  )
+}
+
 function ConnectionBanner({
-  connection,
+  link,
   onOpenConnection,
   onRequestScopeUpgrade,
 }: {
-  connection: ConnectionState
+  link: BotConnection
   onOpenConnection(): void
   onRequestScopeUpgrade(): void
 }) {
+  if (link.backend === 'maru-server') {
+    return <ServerBanner status={link.status} onOpenConnection={onOpenConnection} />
+  }
+  const connection = link.connection
   if (connection.kind === 'connected') {
     const upgrade = scopeUpgradeSummary(connection)
     if (!upgrade) return null
@@ -155,13 +192,13 @@ type ChatComposerProps = Omit<
 > & {
   agent: Agent | null
   sessionKey: string | null
-  connection: ConnectionState
+  link: BotConnection
   onSend(text: string, files: File[], newSession: SessionSettings): void
 }
 
 /** The conversation's composer with this chat's model, effort, and permission controls. */
-function ChatComposer({ agent, sessionKey, connection, onSend, ...props }: ChatComposerProps) {
-  const controls = useChatControls(agent?.id ?? null, sessionKey, connection)
+function ChatComposer({ agent, sessionKey, link, onSend, ...props }: ChatComposerProps) {
+  const controls = useChatControls(agent?.id ?? null, sessionKey, link)
   const name = agent?.name ?? 'agent'
   return (
     <Composer
@@ -270,7 +307,8 @@ export function Conversation({
   const running = selectActiveRun(state, openKey) !== null
   const runningSubagents = selectRunningSubagentCount(state, openKey)
   const showComposer = view !== null
-  const connected = state.index.connection.kind === 'connected'
+  const link = botConnection(state.index, agent)
+  const connected = link.connected
   const compose = state.compose?.sessionKey === openKey ? state.compose : null
   const messages = transcript?.status === 'ready' ? transcript.messages : null
   const sessionReactions = openKey ? state.reactions[openKey] : undefined
@@ -465,7 +503,7 @@ export function Conversation({
     >
       <div className="conversation-main">
         <ConnectionBanner
-          connection={state.index.connection}
+          link={link}
           onOpenConnection={onOpenConnection}
           onRequestScopeUpgrade={() => {
             void store.requestScopeUpgrade()
@@ -501,7 +539,7 @@ export function Conversation({
               draftKey={`chat:${conversationId}`}
               agent={agent}
               sessionKey={view.session?.kind === 'existing' ? view.session.key : null}
-              connection={state.index.connection}
+              link={link}
               mentionMembers={isGroup ? groupMembers : undefined}
               running={running}
               disabled={!connected}
