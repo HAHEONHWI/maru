@@ -2,6 +2,7 @@
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { AssistantApi } from '../../shared/assistant'
+import type { RemoteShell } from '../../shared/remote-shell'
 import { LOCAL_LOCATION, sessionKey, type RunId, type RunsListing } from '../../shared/runs'
 import { AssistantContext } from '../assistant/context'
 import { createAssistantStore } from '../assistant/store'
@@ -91,16 +92,28 @@ function renderTerminalPane() {
 
 const closeTerminal = vi.fn()
 const openTerminal = vi.fn()
+const remoteListeners = new Set<(remote: RemoteShell | null) => void>()
+const subscribeRemote = (_key: string, listener: (remote: RemoteShell | null) => void) => {
+  remoteListeners.add(listener)
+  return () => remoteListeners.delete(listener)
+}
+const pushRemote = (remote: RemoteShell | null) =>
+  act(() => {
+    for (const listener of remoteListeners) listener(remote)
+  })
 
 beforeEach(() => {
   resetWorkspaceState()
   resetPaneIds()
   Object.assign(paneState, { interactive: true, canReconnect: false, status: 'Live' })
   closeTerminal.mockResolvedValue({ ok: true })
-  ;(window as unknown as { maru: unknown }).maru = { runs: { closeTerminal, openTerminal } }
+  ;(window as unknown as { maru: unknown }).maru = {
+    runs: { closeTerminal, openTerminal, onData: () => () => undefined, onRemote: subscribeRemote },
+  }
 })
 
 afterEach(() => {
+  remoteListeners.clear()
   cleanup()
   vi.clearAllMocks()
 })
@@ -128,6 +141,28 @@ describe('terminal pane chrome (#246)', () => {
       fireEvent.click(item)
     })
     expect(setScreenReader).toHaveBeenCalledWith(true)
+  })
+})
+
+describe('terminal header over ssh', () => {
+  function headerText(container: HTMLElement) {
+    return container.querySelector('.pane-header-secondary')?.textContent ?? ''
+  }
+
+  it('shows the ssh host and remote path, then the local location again', () => {
+    const { container } = renderTerminalPane()
+    expect(headerText(container)).toBe('This MacLive~')
+
+    pushRemote({ host: 'build-box', cwd: null, shellHost: 'test-mac' })
+    expect(headerText(container)).toBe('This Mac → build-boxLive')
+
+    pushRemote({ host: 'build-box', cwd: '/srv/app', shellHost: 'test-mac' })
+    expect(headerText(container)).toBe('This Mac → build-boxLive/srv/app')
+    expect(LISTING.terminals[0]?.location).toBe(LOCAL_LOCATION)
+    expect(LISTING.terminals[0]?.cwd).toBe('~')
+
+    pushRemote(null)
+    expect(headerText(container)).toBe('This MacLive~')
   })
 })
 

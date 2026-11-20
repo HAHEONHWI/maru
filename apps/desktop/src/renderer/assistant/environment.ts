@@ -8,6 +8,7 @@ import type { ModelAccountsApi } from '../../shared/model-accounts'
 import type { SubscriptionsApi } from '../../shared/subscriptions'
 import {
   createDefaultWorkspaceLayout,
+  WORKSPACE_LAYOUT_VERSION,
   type WorkspaceLayoutApi,
   type WorkspaceLayoutDocument,
 } from '../../shared/workspace-layout'
@@ -37,7 +38,7 @@ function createFakeWorkspaceLayoutApi(): WorkspaceLayoutApi {
     set: async (patch) => {
       document = {
         ...document,
-        version: 1,
+        version: WORKSPACE_LAYOUT_VERSION,
         tree: patch.tree,
         focusedPaneId: patch.focusedPaneId,
         maximizedPaneId: patch.maximizedPaneId,

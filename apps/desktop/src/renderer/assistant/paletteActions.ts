@@ -12,10 +12,14 @@ import { openNewTerminal } from '../runs/newTerminal'
 import { paneShortcutLabels } from '../workspace/workspaceKeys'
 import {
   closeWorkspacePane,
+  cycleTab,
+  detachTab,
   focusNeighborPane,
   focusPane,
   getWorkspaceState,
+  mergePaneIntoTabs,
   moveFocusedPane,
+  openNewTab,
   openUrlInPane,
   requestClosePane,
   requestDockAllPoppedOut,
@@ -24,7 +28,7 @@ import {
   splitFocusedPane,
   toggleMaximizeFocused,
 } from '../workspace/workspaceStore'
-import { findPane } from '../workspace/splitTree'
+import { findPane, findTabGroup, listTabGroups } from '../workspace/splitTree'
 import { focusPaneContent } from '../workspace/focusPaneContent'
 import { selectAgents, type AssistantStore } from './store'
 
@@ -138,7 +142,59 @@ export function registerBuiltinPaletteActions(): void {
     icon: 'plus',
     keywords: ['tab', 'pane', 'picker', 'new'],
     shortcut: (platform) => labels(platform).newTab,
-    run: () => focusAfter(splitFocusedPane('row')),
+    run: () => focusAfter(openNewTab()),
+  })
+  registerPaletteAction({
+    id: 'workspace:next-tab',
+    group: 'workspace',
+    title: 'Next tab',
+    icon: 'chevronRight',
+    keywords: ['tab', 'switch', 'next'],
+    shortcut: (platform) => labels(platform).nextTab,
+    disabled: () => listTabGroups(getWorkspaceState().tree).length === 0,
+    run: () => focusAfter(cycleTab(1)),
+  })
+  registerPaletteAction({
+    id: 'workspace:previous-tab',
+    group: 'workspace',
+    title: 'Previous tab',
+    icon: 'chevronLeft',
+    keywords: ['tab', 'switch', 'previous'],
+    shortcut: (platform) => labels(platform).previousTab,
+    disabled: () => listTabGroups(getWorkspaceState().tree).length === 0,
+    run: () => focusAfter(cycleTab(-1)),
+  })
+  registerPaletteAction({
+    id: 'workspace:move-to-pane',
+    group: 'workspace',
+    title: 'Move tab to new pane',
+    icon: 'panelRight',
+    keywords: ['tab', 'detach', 'split', 'pane'],
+    disabled: () => {
+      const state = getWorkspaceState()
+      return !findTabGroup(state.tree, state.focusedPaneId)
+    },
+    run: () => {
+      const id = getWorkspaceState().focusedPaneId
+      detachTab(id)
+      focusAfter(id)
+    },
+  })
+  registerPaletteAction({
+    id: 'workspace:move-to-tabs',
+    group: 'workspace',
+    title: 'Move pane to tabs',
+    icon: 'plus',
+    keywords: ['tab', 'merge', 'pane'],
+    disabled: () => {
+      const state = getWorkspaceState()
+      return Boolean(findTabGroup(state.tree, state.focusedPaneId))
+    },
+    run: () => {
+      const id = getWorkspaceState().focusedPaneId
+      mergePaneIntoTabs(id)
+      focusAfter(id)
+    },
   })
   registerPaletteAction({
     id: 'workspace:split-right',

@@ -80,6 +80,12 @@ export const STATES = [
   { id: "chat-bot3", scenario: "default", enter: ["bot", 3] },
   { id: "palette", scenario: "default", enter: ["palette"] },
   {
+    id: "workspace-tabs",
+    scenario: "default",
+    enter: ["tabs"],
+    hover: ".workspace-tab:not([data-active])",
+  },
+  {
     id: "new-bot",
     scenario: "default",
     enter: ["click", ".titlebar button[aria-label='New bot']"],
@@ -235,7 +241,7 @@ export async function enterState(action, arg, mac) {
       };
       tick();
     });
-  const chord = (key, code) =>
+  const chord = (key, code, altKey = false) =>
     window.dispatchEvent(
       new KeyboardEvent("keydown", {
         key,
@@ -243,6 +249,7 @@ export async function enterState(action, arg, mac) {
         bubbles: true,
         metaKey: mac,
         ctrlKey: !mac,
+        altKey,
       }),
     );
   const settleDialog = () =>
@@ -250,11 +257,11 @@ export async function enterState(action, arg, mac) {
       () => true,
     );
   if (action === "bot") {
-    chord(String(arg), `Digit${arg}`);
+    chord(String(arg), `Digit${arg}`, true);
     return wait(() => document.querySelector(".composer-input"), "composer");
   }
   if (action === "bot-image") {
-    chord(String(arg), `Digit${arg}`);
+    chord(String(arg), `Digit${arg}`, true);
     await wait(
       () => {
         const imgs = [
@@ -270,6 +277,28 @@ export async function enterState(action, arg, mac) {
       `bot ${arg} message images`,
     );
     return true;
+  }
+  if (action === "tabs") {
+    const pick = async (label) => {
+      chord("t", "KeyT");
+      const option = await wait(
+        () =>
+          [...document.querySelectorAll(".pane-new-option")].find((button) =>
+            button.textContent.includes(label),
+          ),
+        `new tab ${label}`,
+      );
+      option.click();
+    };
+    await pick("Chat");
+    await pick("Open URL");
+    document.querySelector(".workspace-tab-new")?.click();
+    return wait(
+      () =>
+        document.querySelectorAll("[role='tablist'] [role='tab'][data-tab-id]")
+          .length >= 3 && Boolean(document.querySelector(".pane-header-merged")),
+      "three tabs with the merged header",
+    );
   }
   if (action === "click") {
     return wait(() => document.querySelector(arg), arg).then((button) => {

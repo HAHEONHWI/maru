@@ -60,4 +60,19 @@ describe('motion system', () => {
     const reduced = motionCss.slice(motionCss.indexOf('@media (prefers-reduced-motion: reduce)'))
     expect(reduced).toMatch(/\.sidebar[\s\S]*?transition:\s*none\s*!important/)
   })
+
+  it('ripples the typing dots left to right and holds them still under reduced motion', () => {
+    expect(motionCss).toMatch(
+      /\.typing-row-dot\s*\{[^}]*animation:\s*motion-dot-wave\s+[^;]*infinite/,
+    )
+    expect(motionCss).toMatch(
+      /\.typing-row-dot:nth-child\(2\)\s*\{[^}]*animation-delay:\s*var\(--duration\)/,
+    )
+    expect(motionCss).toMatch(
+      /\.typing-row-dot:nth-child\(3\)\s*\{[^}]*animation-delay:\s*calc\(2 \* var\(--duration\)\)/,
+    )
+    expect(motionCss).toMatch(/@keyframes motion-dot-wave\s*\{[\s\S]*?opacity:\s*0\.4/)
+    const reduced = motionCss.slice(motionCss.indexOf('@media (prefers-reduced-motion: reduce)'))
+    expect(reduced).toMatch(/\.typing-row-dot\s*\{[^}]*animation:\s*none;[^}]*opacity:\s*1/)
+  })
 })

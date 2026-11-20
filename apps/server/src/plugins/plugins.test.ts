@@ -251,19 +251,25 @@ describe("plugins", () => {
     const root = shippedCatalogRoot();
     if (root === null) throw new Error("shipped catalog missing");
     const catalog = loadCatalog(root);
-    expect(catalog.map((entry) => entry.id)).toEqual(["cloudflare", "figma", "github", "google", "notion", "slack"]);
+    expect(catalog.map((entry) => entry.id)).toEqual(["cloudflare", "figma", "flow", "github", "google", "notion", "slack"]);
     expect(catalog.every((entry) => entry.version === "1.0.0")).toBe(true);
     for (const entry of catalog) {
       const manifest = readPlugin(entry.dir);
       expect(manifest.id).toBe(entry.id);
       expect(manifest.version).toBe("1.0.0");
       expect(JSON.stringify(manifest)).not.toContain(CANARY);
+      for (const connector of manifest.connectors) {
+        expect(connector.toolRules.length, `${entry.id}/${connector.id}`).toBeGreaterThan(0);
+      }
     }
     const google = readPlugin(catalogDir(catalog, "google"));
     expect(google.connectors.map((connector) => connector.id)).toEqual(["calendar", "drive", "gmail"]);
     const github = readPlugin(catalogDir(catalog, "github"));
     expect(github.connectors[0]?.auth).toBe("key");
-    expect(github.connectors[0]?.keyFields).toEqual([tokenField]);
+    const githubFields = github.connectors[0]?.keyFields ?? [];
+    expect(githubFields).toHaveLength(1);
+    expect(githubFields[0]).toMatchObject({ id: "token", where: "header", name: "Authorization", secret: true });
+    expect((githubFields[0]?.label ?? "").length).toBeGreaterThan(0);
     const db = open();
     const data = join(tempRoot(), "data");
     const calls: string[] = [];
@@ -284,6 +290,60 @@ describe("plugins", () => {
     expect(notion.plugin).toBe("notion");
     expect(notion.target).toEqual({ transport: "http", url: "https://mcp.notion.com/mcp" });
     expect(existsSync(join(data, "skills", "notion", "SKILL.md"))).toBe(true);
+  });
+
+  it("picks the first listed server that can carry the sign-in", () => {
+    const root = tempRoot();
+    const plugin = writePlugin(root, {
+      mcp: {
+        mcpServers: {
+          remote: { url: "https://example.com/mcp", headers: { Authorization: "x" } },
+          bridge: { command: "/bin/true", env: { API_TOKEN: "x" } },
+        },
+      },
+      maru: {
+        connectors: {
+          keyed: {
+            servers: ["remote", "bridge"],
+            title: "Keyed",
+            auth: "key",
+            guidelines: "",
+            fields: [{ id: "token", label: "Token", where: "env", name: "API_TOKEN", secret: true }],
+            tools: {},
+          },
+          headed: {
+            servers: ["bridge", "remote"],
+            title: "Headed",
+            auth: "key",
+            guidelines: "",
+            fields: [{ id: "token", label: "Token", where: "header", name: "Authorization", secret: true }],
+            tools: {},
+          },
+          oauth: {
+            servers: ["bridge", "remote"],
+            title: "OAuth",
+            auth: "oauth",
+            guidelines: "",
+            fields: [],
+            tools: {},
+          },
+          local: {
+            servers: ["remote", "bridge"],
+            title: "Local",
+            auth: "local",
+            guidelines: "",
+            fields: [],
+            tools: {},
+          },
+        },
+      },
+    });
+    const manifest = readPlugin(plugin);
+    const byId = new Map(manifest.connectors.map((connector) => [connector.id, connector]));
+    expect(byId.get("keyed")?.transport).toBe("stdio");
+    expect(byId.get("headed")?.transport).toBe("http");
+    expect(byId.get("oauth")?.transport).toBe("http");
+    expect(byId.get("local")?.transport).toBe("stdio");
   });
 
   it("installs the same folder twice as one row and restores missing files", () => {
