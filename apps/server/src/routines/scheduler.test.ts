@@ -24,7 +24,7 @@ import {
 } from "../providers/index.js";
 import type { SecretStore } from "../secrets/store.js";
 import { runRoutine, startScheduler } from "./scheduler.js";
-import { createRoutine } from "./routines.js";
+import { createRoutine, deleteRoutine, listRoutinesFor } from "./routines.js";
 
 const NOW = "2026-01-02T03:04:05.000Z";
 const HOUR = 3_600_000;
@@ -261,8 +261,35 @@ describe("routine scheduler", () => {
     expect(runStatus(db, "routine-due")).toBe("error");
     const card = listStoredMessages(db, conversationId).find((row) => row.message.kind === "card");
     expect(card?.message.kind === "card" ? card.message.text : "").toBe("boom");
+    expect(card?.message.kind === "card" ? card.message.routineName : undefined).toBe("routine-due");
+    expect(card?.message.kind === "card" ? card.message.error : undefined).toEqual({
+      code: "run_failed",
+      message: "boom",
+    });
+    expect(listRoutinesFor(db, { kind: "local" }, undefined).routines[0]?.lastRun?.result).toBe("failed");
     expect(unreadOf(db, conversationId)).toBe(1);
     expect(skippedCard(db, "routine-due")).not.toBeNull();
+  });
+
+  it("keeps the routine name on a card after the routine is deleted", async () => {
+    const db = open();
+    const { conversationId } = seed(db);
+    insertRoutine(db, "routine-due", "check the calendar", { kind: "once", at: NOW }, NOW);
+    const host = hostAt(
+      db,
+      mutableClock(Date.parse(NOW)),
+      providerOf({ wire: "messages", stream: () => answer("Morning card") }),
+    );
+    stops.push(startScheduler(host, fakeLater().later));
+    await settle(db, routineTurn(db));
+    const written = listStoredMessages(db, conversationId).find((row) => row.message.kind === "card");
+    expect(written?.message.kind === "card" ? written.message.routineName : undefined).toBe("routine-due");
+    expect(listRoutinesFor(db, { kind: "local" }, undefined).routines[0]?.lastRun?.result).toBe("ok");
+    deleteRoutine(db, { kind: "local" }, { id: "routine-due", key: "key-delete" }, new Date(NOW));
+    expect(db.prepare("SELECT id FROM routines WHERE id = ?").get("routine-due")).toBeUndefined();
+    const kept = listStoredMessages(db, conversationId).find((row) => row.message.kind === "card");
+    expect(kept?.message.kind === "card" ? kept.message.routineName : undefined).toBe("routine-due");
+    expect(kept?.message.kind === "card" ? kept.message.error : undefined).toBeUndefined();
   });
 
   it("expires an approval the routine cannot get and still ends the turn", async () => {

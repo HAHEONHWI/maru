@@ -183,7 +183,10 @@ export const message = tagged("kind", {
     { worker: id },
   ),
   event: object({ ...messageCommon, type: label, text }),
-  card: object({ ...messageCommon, text, routine: nullable(id) }),
+  card: object(
+    { ...messageCommon, text, routine: nullable(id) },
+    { routineName: label, error: object({ code: label, message: text }) },
+  ),
   connect: object({
     ...messageCommon,
     text,
@@ -597,16 +600,19 @@ export const schedule = tagged("kind", {
 });
 export type Schedule = Infer<typeof schedule>;
 
-export const routine = object({
-  id,
-  bot: id,
-  name: label,
-  prompt: text,
-  schedule,
-  enabled: boolean,
-  lastRunAt: nullable(timestamp),
-  nextRunAt: nullable(timestamp),
-});
+export const routine = object(
+  {
+    id,
+    bot: id,
+    name: label,
+    prompt: text,
+    schedule,
+    enabled: boolean,
+    lastRunAt: nullable(timestamp),
+    nextRunAt: nullable(timestamp),
+  },
+  { lastRun: object({ at: timestamp, result: oneOf(["ok", "failed", "quiet"]) }) },
+);
 export type Routine = Infer<typeof routine>;
 
 export const routineRun = object({
