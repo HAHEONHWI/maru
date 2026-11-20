@@ -71,12 +71,15 @@ function ServerBanner({
   return (
     <div className="connection-banner" role="status" data-kind={status.kind}>
       <span className="connection-dot" aria-hidden="true" />
-      <span>
+      <span
+        className="connection-text"
+        title={summary.detail ? `${summary.text} ${summary.detail}` : summary.text}
+      >
         {summary.text}
         {summary.detail && <span className="connection-action"> {summary.detail}</span>}
       </span>
       {summary.tone === 'error' ? (
-        <button type="button" className="link-button" onClick={onOpenConnection}>
+        <button type="button" className="link-button connection-link" onClick={onOpenConnection}>
           Connection settings
         </button>
       ) : null}
