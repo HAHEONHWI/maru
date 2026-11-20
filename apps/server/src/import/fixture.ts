@@ -17,7 +17,7 @@ export const ATLAS = {
   memory: "facts from atlas",
   day: "day note",
   note: "a note",
-  job: '{"id":"job-1"}',
+  job: `{"version":1,"id":"job-1","title":"Refresh the deck","kind":"local-agent","where":{"kind":"gateway","label":"gateway host"},"status":"done","startedAt":"2030-01-01T00:00:00.000Z","updatedAt":"2030-01-01T01:00:00.000Z","engine":"claude","instruction":"refresh the deck","links":{"logPath":"/tmp/run.log"}}`,
   extra: "extra",
   media: "not-a-secret",
 } as const;
@@ -25,6 +25,7 @@ export const ATLAS = {
 export const BEACON = {
   agents: "beacon rules",
   user: "profile from beacon",
+  job: `{"version":1,"id":"job-2","title":"Nightly build","kind":"ci","where":{"kind":"cloud","label":"ci"},"status":"failed","startedAt":"2029-12-31T10:00:00.000Z","updatedAt":"2029-12-31T10:30:00.000Z"}`,
 } as const;
 
 export const LINES = {
@@ -32,6 +33,18 @@ export const LINES = {
   replyAtlas: "reply atlas",
   cardAtlas: "card atlas",
   helloBeacon: "hello beacon",
+  subagentAtlas: "subagent atlas",
+  teamAtlas: "team atlas",
+  mediaNote: '[media attached: media://inbound/shot-1.png (image/png) "shot.png"]',
+} as const;
+
+export const MEDIA_BODY = "shot-bytes";
+
+export const JOBS = {
+  morning: "morning",
+  hourly: "hourly",
+  soon: "soon",
+  unsupported: "five",
 } as const;
 
 export const OUTSIDE_BODY = "outside-bytes";
@@ -122,9 +135,10 @@ export function writeOpenClawFixture(parent: string): { readonly stateDir: strin
   symlinkSync(outside, join(atlas, "link"));
 
   const beacon = join(stateDir, "workspace-beacon");
-  mkdirSync(beacon, { recursive: true });
+  mkdirSync(join(beacon, "work", "jobs"), { recursive: true });
   writeFileSync(join(beacon, "AGENTS.md"), BEACON.agents);
   writeFileSync(join(beacon, "USER.md"), BEACON.user);
+  writeFileSync(join(beacon, "work", "jobs", "job-2.json"), BEACON.job);
 
   const atlasAgent = join(stateDir, "agents", "atlas");
   mkdirSync(join(atlasAgent, "agent"), { recursive: true });
@@ -136,6 +150,8 @@ export function writeOpenClawFixture(parent: string): { readonly stateDir: strin
       {
         "agent:atlas:main": { sessionId: "sess-main", sessionFile: "ignored.jsonl" },
         "agent:atlas:briefing": { sessionId: "sess-brief" },
+        "agent:atlas:subagent:1": { sessionId: "sess-sub" },
+        "agent:atlas:group-desk": { sessionId: "sess-team" },
       },
       null,
       2,
@@ -143,11 +159,19 @@ export function writeOpenClawFixture(parent: string): { readonly stateDir: strin
   );
   writeFileSync(
     join(atlasAgent, "sessions", "sess-main.jsonl"),
-    `${JSON.stringify({ type: "session", id: "sess-main" })}\n${JSON.stringify({ type: "message", text: LINES.helloAtlas })}\n${JSON.stringify({ type: "message", text: LINES.replyAtlas })}\n`,
+    `${JSON.stringify({ type: "session", id: "sess-main" })}\n${JSON.stringify({ type: "message", text: LINES.helloAtlas })}\n${JSON.stringify({ type: "message", text: LINES.replyAtlas, media: [{ url: "media://inbound/shot-1.png", mimeType: "image/png" }] })}\n`,
   );
   writeFileSync(
     join(atlasAgent, "sessions", "sess-brief.jsonl"),
     `${JSON.stringify({ type: "message", text: LINES.cardAtlas })}\n`,
+  );
+  writeFileSync(
+    join(atlasAgent, "sessions", "sess-sub.jsonl"),
+    `${JSON.stringify({ type: "message", text: LINES.subagentAtlas })}\n`,
+  );
+  writeFileSync(
+    join(atlasAgent, "sessions", "sess-team.jsonl"),
+    `${JSON.stringify({ type: "message", text: LINES.teamAtlas })}\n`,
   );
   const beaconAgent = join(stateDir, "agents", "beacon", "sessions");
   mkdirSync(beaconAgent, { recursive: true });
@@ -162,8 +186,49 @@ export function writeOpenClawFixture(parent: string): { readonly stateDir: strin
   mkdirSync(join(stateDir, "cron"), { recursive: true });
   writeFileSync(
     join(stateDir, "cron", "jobs.json"),
-    `${JSON.stringify({ jobs: [{ id: "heartbeat", system: true }, { id: "daily-note", system: false }] }, null, 2)}\n`,
+    `${JSON.stringify(
+      {
+        jobs: [
+          { id: "heartbeat", system: true },
+          {
+            id: JOBS.morning,
+            name: "Morning note",
+            agentId: "atlas",
+            enabled: true,
+            schedule: { kind: "cron", expr: "30 7 * * 1-5", tz: "Asia/Seoul" },
+            prompt: "write the morning note",
+          },
+          {
+            id: JOBS.hourly,
+            name: "Hourly check",
+            agentId: "beacon",
+            enabled: false,
+            schedule: { kind: "every", everyMs: 3_600_000 },
+            prompt: "check the queue",
+          },
+          {
+            id: JOBS.soon,
+            name: "One shot",
+            agentId: "atlas",
+            schedule: { kind: "at", at: "2030-03-04T05:06:07.000Z" },
+            prompt: "one time",
+          },
+          {
+            id: JOBS.unsupported,
+            name: "Every five",
+            agentId: "atlas",
+            schedule: { kind: "cron", expr: "*/5 * * * *", tz: "UTC" },
+            prompt: "too many times",
+          },
+        ],
+      },
+      null,
+      2,
+    )}\n`,
   );
+  mkdirSync(join(stateDir, "media", "inbound"), { recursive: true });
+  writeFileSync(join(stateDir, "media", "inbound", "shot-1.png"), MEDIA_BODY);
+  writeFileSync(join(stateDir, "media", "inbound", "unused.png"), MEDIA_BODY);
   mkdirSync(join(stateDir, "state"), { recursive: true });
   writeFileSync(join(stateDir, "state", "openclaw.sqlite"), `token=${OAUTH_TOKEN}\nclient=${CLIENT_SECRET}\n`);
   mkdirSync(join(stateDir, "mcp-oauth"), { recursive: true });
