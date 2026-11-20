@@ -141,13 +141,17 @@ export function createSshExec(target: SshTarget, timeoutMs = 15_000, env = proce
       })
       child.on('close', (code) => {
         clearTimeout(timer)
-        if (!timedOut && code === 0) resolve({ ok: true, stdout })
-        else
-          resolve({
-            ok: false,
-            problem: describeSshFailureWithFix(target.host, timedOut ? null : code, stderr),
-            stdout,
-          })
+        if (!timedOut && code === 0) {
+          resolve({ ok: true, stdout })
+          return
+        }
+        const exit = timedOut ? null : code
+        const problem = describeSshFailureWithFix(target.host, exit, stderr)
+        resolve(
+          exit !== null && sshProblemOf(exit, stderr) === 'remote'
+            ? { ok: false, problem, stdout, exitCode: exit }
+            : { ok: false, problem, stdout },
+        )
       })
       child.stdin.on('error', () => {})
       child.stdin.end(stdin ?? '')
@@ -157,7 +161,10 @@ export function createSshExec(target: SshTarget, timeoutMs = 15_000, env = proce
 export function sshTmux(exec: ShellExec): Tmux {
   return async (args) => {
     const result = await exec(shellJoin(['tmux', TMUX_UTF8, ...args]))
-    return result.ok ? result : { ok: false, error: result.problem }
+    if (result.ok) return result
+    return result.exitCode === undefined
+      ? { ok: false, error: result.problem, unanswered: true }
+      : { ok: false, error: result.problem }
   }
 }
 
