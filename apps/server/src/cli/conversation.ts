@@ -443,7 +443,15 @@ function formatQueue(items: readonly QueuedItem[]): string {
 function formatMessage(message: Message): string {
   const seq = String(message.seq);
   if (message.kind === "step") return `${seq}  step  ${message.tool}  ${message.summary}`;
+  if (message.kind === "card") return `${seq}  card  ${message.text}${formatCardSuffix(message)}`;
   return `${seq}  ${message.kind}  ${message.text}`;
+}
+
+function formatCardSuffix(message: Extract<Message, { readonly kind: "card" }>): string {
+  const parts: string[] = [];
+  if (message.routineName !== undefined) parts.push(message.routineName);
+  if (message.error !== undefined) parts.push(`error ${message.error.code}: ${message.error.message}`);
+  return parts.length === 0 ? "" : `  ${parts.join("  ")}`;
 }
 
 function one(argv: readonly string[], usage: string): string {

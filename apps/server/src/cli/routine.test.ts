@@ -152,7 +152,7 @@ describe("maru routine", () => {
 
     const listed = await cli(["routine", "ls"]);
     expect(listed.exitCode).toBe(0);
-    expect(listed.stdout).toMatch(/^routine-1 {2}Morning {2}on {2}\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z\n$/);
+    expect(listed.stdout).toMatch(/^routine-1 {2}Morning {2}on {2}\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z {2}last -\n$/);
 
     const ran = await cli(["routine", "run", "routine-1"]);
     expect(ran.exitCode).toBe(0);
@@ -162,7 +162,9 @@ describe("maru routine", () => {
     expect(edited.exitCode).toBe(0);
     expect(edited.stdout).toBe("updated routine-1\n");
     const after = await cli(["routine", "ls", "--bot", "bot-1"]);
-    expect(after.stdout).toBe("routine-1  Evening  off  \n");
+    expect(after.stdout).toMatch(
+      /^routine-1 {2}Evening {2}off {4}last failed \d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z\n$/,
+    );
 
     const removed = await cli(["routine", "rm", "routine-1"]);
     expect(removed.exitCode).toBe(0);
