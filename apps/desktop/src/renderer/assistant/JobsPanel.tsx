@@ -13,6 +13,7 @@ import { Icon } from './icons'
 import { isRoutineWorker } from './jobEvents'
 import { runOptimisticMutation } from './optimisticMutation'
 import { useJobs } from './useJobs'
+import { isLiveWorker } from './workerView'
 import { selectCurrentAgent, type AssistantState } from './store'
 
 type StatusFilter = 'all' | JobStatus
@@ -59,7 +60,13 @@ function JobRow({
         <span className="runs-row-meta">
           <span>{job.where.label}</span>
           <span aria-hidden="true">·</span>
-          <span>{job.stale || job.status === 'stale' ? 'unknown/stale' : job.status}</span>
+          <span>
+            {job.stale || job.status === 'stale'
+              ? 'unknown/stale'
+              : job.stopRequested && isLiveWorker(job)
+                ? 'stopping'
+                : job.status}
+          </span>
           <span aria-hidden="true">·</span>
           <span>{job.kind}</span>
           {job.progress && (
@@ -75,7 +82,9 @@ function JobRow({
               Open
             </a>
           )}
-          {(job.stale || job.status === 'stale') && (
+          {(job.seen === undefined
+            ? job.stale || job.status === 'stale'
+            : !job.seen && !isLiveWorker(job)) && (
             <button type="button" className="link-button" onClick={() => onDismiss(job.id)}>
               Dismiss
             </button>
@@ -100,7 +109,7 @@ export function JobsPanel({
   const agent = selectCurrentAgent(state)
   const link = botConnection(state.index, agent)
   const sessionKey = state.view?.session?.kind === 'existing' ? state.view.session.key : null
-  const snapshot = useJobs(link.backend === 'gateway' ? agentId : null, sessionKey)
+  const snapshot = useJobs(agentId, sessionKey)
   const serverNote = link.backend === 'maru-server' ? serverOfflineSummary(link.status) : null
   const [filter, setFilter] = useState<StatusFilter>('all')
   const [showRoutines, setShowRoutines] = useState(false)
@@ -191,9 +200,11 @@ export function JobsPanel({
                   void runOptimisticMutation({
                     failureLabel: "Couldn't dismiss worker",
                     apply() {
-                      setDismissed((current) =>
-                        current.includes(jobId) ? current : [...current, jobId],
-                      )
+                      if (link.backend === 'gateway') {
+                        setDismissed((current) =>
+                          current.includes(jobId) ? current : [...current, jobId],
+                        )
+                      }
                       return jobId
                     },
                     rollback(id) {

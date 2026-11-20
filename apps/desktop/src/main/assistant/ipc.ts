@@ -24,6 +24,7 @@ import { loadApprovedOperatorScopes, openGatewayBridge } from '../connection/gat
 import { parseGroupSessionKey } from '../../shared/groups'
 import { parseSaveTeamInput } from '../../shared/teams'
 import { createServerAssistant } from '../server/assistant'
+import { createServerWorkers } from '../server/workers'
 import { mergeRoster } from '../server/roster'
 import type { MaruServerService } from '../server/service'
 import { parseControlsTarget, parseSettingsPatch } from './controls'
@@ -153,13 +154,24 @@ export function startAssistant(
     roster: () => serverRoster.roster(),
     emit: broadcast,
   })
-  const offServerEvents = serverRoster.onEvent((frame) => serverChat.apply(frame))
+  const serverWorkers = createServerWorkers({
+    call: (method, params) => serverRoster.call(method, params),
+    connected: () => serverRoster.view().status.kind === 'connected',
+    log: warn,
+  })
+  const offServerEvents = serverRoster.onEvent((frame) => {
+    serverChat.apply(frame)
+    serverWorkers.apply(frame)
+  })
   let serverStatus = serverRoster.view().status.kind
   const offServerView = serverRoster.onView((view) => {
     const previous = serverStatus
     serverStatus = view.status.kind
     if (previous === serverStatus) return
-    if (serverStatus === 'connected') serverChat.resume()
+    if (serverStatus === 'connected') {
+      serverChat.resume()
+      serverWorkers.resume()
+    }
     rebroadcast()
   })
   app.on('will-quit', () => {
@@ -279,7 +291,7 @@ export function startAssistant(
       : { ok: false, code: 'error', reason: 'Invalid memory save request' }
   })
 
-  registerWorkersIpc(ipcMain, service)
+  registerWorkersIpc(ipcMain, service, { owns: isServerBot, workers: serverWorkers })
 
   ipcMain.handle(MEMORY_CHANNELS.listByType, (_event, agentId: unknown, type: unknown) => {
     if (typeof agentId !== 'string' || agentId === '') {
