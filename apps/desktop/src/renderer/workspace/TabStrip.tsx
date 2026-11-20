@@ -1,11 +1,21 @@
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu'
-import { useState, type KeyboardEvent } from 'react'
+import { useEffect, useMemo, useState, type DragEvent, type KeyboardEvent } from 'react'
 import { Icon } from '../assistant/icons'
 import { IconButton } from '../assistant/ui'
 import { useRuns } from '../runs/useRuns'
 import { focusPaneContent } from './focusPaneContent'
-import { paneTabTitle, tabElementId, tabPanelId } from './paneLabel'
+import { tabStripSlotRef } from './paneChrome'
+import { KIND_ICON, paneTabTitle, tabElementId, tabPanelId } from './paneLabel'
 import { findPane, type TabsNode } from './splitTree'
+import {
+  commitTabDrop,
+  consumeDragClick,
+  endPopoutDrag,
+  POPOUT_DRAG_TYPE,
+  startTabDrag,
+  trackPopoutDragOver,
+  useTabDrag,
+} from './tabDrag'
 import {
   closeTabOrPane,
   detachTab,
@@ -30,6 +40,41 @@ function focusTabButton(paneId: string | undefined): void {
 export function TabStrip({ group, focused }: { group: TabsNode; focused: boolean }) {
   const [menuFor, setMenuFor] = useState<string | null>(null)
   const { listing } = useRuns()
+  const drag = useTabDrag()
+  const slotRef = useMemo(() => tabStripSlotRef(group.id), [group.id])
+
+  useEffect(() => {
+    document
+      .getElementById(tabElementId(group.activeId))
+      ?.closest('.workspace-tab')
+      ?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' })
+  }, [group.activeId, group.tabs.length])
+  const draggingId = drag && drag.source.kind === 'tab' ? drag.source.paneId : null
+  const dropping = drag?.target?.kind === 'strip' && drag.target.groupId === group.id
+
+  function onDragOver(event: DragEvent<HTMLDivElement>): void {
+    if (!event.dataTransfer.types.includes(POPOUT_DRAG_TYPE)) return
+    event.preventDefault()
+    event.dataTransfer.dropEffect = 'move'
+    trackPopoutDragOver(event.clientX, event.clientY)
+  }
+
+  function onDragLeave(event: DragEvent<HTMLDivElement>): void {
+    if (event.currentTarget.contains(event.relatedTarget as Node | null)) return
+    endPopoutDrag()
+  }
+
+  function onDrop(event: DragEvent<HTMLDivElement>): void {
+    const windowId = event.dataTransfer.getData(POPOUT_DRAG_TYPE)
+    endPopoutDrag()
+    if (!windowId) return
+    event.preventDefault()
+    commitTabDrop(
+      { kind: 'popout' },
+      { kind: 'strip', groupId: group.id, index: group.tabs.length },
+      windowId,
+    )
+  }
 
   function onTabKeyDown(event: KeyboardEvent<HTMLButtonElement>, index: number): void {
     const last = group.tabs.length - 1
@@ -70,6 +115,10 @@ export function TabStrip({ group, focused }: { group: TabsNode; focused: boolean
       className="workspace-tab-strip"
       data-tabs-id={group.id}
       data-focused={focused || undefined}
+      data-drop-target={dropping || undefined}
+      onDragOver={onDragOver}
+      onDragLeave={onDragLeave}
+      onDrop={onDrop}
     >
       <div className="workspace-tab-list" role="tablist" aria-label="Tabs">
         {group.tabs.map((tab, index) => {
@@ -81,6 +130,7 @@ export function TabStrip({ group, focused }: { group: TabsNode; focused: boolean
               className="workspace-tab"
               data-tab-id={tab.id}
               data-active={active || undefined}
+              data-dragging={draggingId === tab.id || undefined}
             >
               <DropdownMenu.Root
                 open={menuFor === tab.id}
@@ -101,7 +151,16 @@ export function TabStrip({ group, focused }: { group: TabsNode; focused: boolean
                   aria-controls={tabPanelId(tab.id)}
                   tabIndex={active ? 0 : -1}
                   title={title}
+                  onPointerDown={(event) =>
+                    startTabDrag(event, {
+                      kind: 'tab',
+                      paneId: tab.id,
+                      paneKind: tab.kind,
+                      title,
+                    })
+                  }
                   onClick={() => {
+                    if (consumeDragClick()) return
                     focusPane(tab.id)
                     focusContent(tab.id)
                   }}
@@ -116,6 +175,7 @@ export function TabStrip({ group, focused }: { group: TabsNode; focused: boolean
                   }}
                   onKeyDown={(event) => onTabKeyDown(event, index)}
                 >
+                  <Icon name={KIND_ICON[tab.kind]} size={14} />
                   <span className="workspace-tab-title">{title}</span>
                 </button>
                 <DropdownMenu.Portal>
@@ -160,6 +220,7 @@ export function TabStrip({ group, focused }: { group: TabsNode; focused: boolean
         size="sm"
         onClick={() => focusContent(openNewTab())}
       />
+      <div className="workspace-tab-actions" ref={slotRef} />
     </div>
   )
 }

@@ -24,23 +24,21 @@ import { ConfirmAction, SessionTerminal, type SessionPaneApi } from '../runs/Ses
 import { refreshRuns, sessionOpened, useRuns } from '../runs/useRuns'
 import { BrowserPaneBody } from './BrowserPaneBody'
 import { NewPanePicker } from './NewPanePicker'
-import { PaneHeader, type PaneMoveAction } from './PaneHeader'
+import { PaneHeader } from './PaneHeader'
+import { usePaneChrome } from './paneChrome'
 import { paneAccessibleName } from './paneLabel'
 import { useClosePane, usePaneWindowMode } from './paneWindowContext'
-import { findTabGroup, type PaneNode } from './splitTree'
+import type { PaneNode } from './splitTree'
 import { usePaneActivity } from './usePaneActivity'
 import { paneShortcutLabels } from './workspaceKeys'
 import { restoreSessionStatus } from './restoreSessionStatus'
 import {
   consumeCloseRequest,
-  detachTab,
-  mergePaneIntoTabs,
   replacePaneSession,
   requestDockBack,
   requestPopOut,
   subscribeCloseRequest,
   toggleMaximize,
-  useWorkspaceState,
 } from './workspaceStore'
 
 export { PaneWindowProvider } from './paneWindowContext'
@@ -226,32 +224,6 @@ export function CloseTerminalDialog({
   )
 }
 
-function usePaneMoveActions(
-  pane: PaneNode,
-  title: string,
-  poppedOut: boolean,
-  windowId: string | null,
-): readonly PaneMoveAction[] {
-  const { tree } = useWorkspaceState()
-  if (pane.kind === 'new') return []
-  if (poppedOut) {
-    return windowId
-      ? [{ id: 'tabs', label: 'Move to tabs', onSelect: () => requestDockBack(windowId, 'tabs') }]
-      : []
-  }
-  if (findTabGroup(tree, pane.id)) {
-    return [
-      { id: 'pane', label: 'Move to new pane', onSelect: () => detachTab(pane.id) },
-      {
-        id: 'window',
-        label: 'Move to window',
-        onSelect: () => detachTab(pane.id, { kind: 'window', title }),
-      },
-    ]
-  }
-  return [{ id: 'tabs', label: 'Move to tabs', onSelect: () => mergePaneIntoTabs(pane.id) }]
-}
-
 function PaneShell({
   pane,
   focused,
@@ -278,7 +250,7 @@ function PaneShell({
   const { platform } = useAssistant()
   const shortcuts = paneShortcutLabels(platform)
   const { poppedOut, windowId } = usePaneWindowMode()
-  const moveActions = usePaneMoveActions(pane, title, poppedOut, windowId)
+  const chrome = usePaneChrome(pane, title)
 
   useEffect(() => {
     return subscribeCloseRequest(() => {
@@ -293,6 +265,7 @@ function PaneShell({
       data-kind={pane.kind}
       data-focused={focused || undefined}
       data-popped-out={poppedOut || undefined}
+      data-in-tabs={chrome.inTabs || undefined}
       data-concealed={concealed || undefined}
       aria-label={accessibleName}
       aria-hidden={concealed || undefined}
@@ -308,7 +281,11 @@ function PaneShell({
         closeShortcut={shortcuts.close}
         popOutShortcut={shortcuts.popOut}
         poppedOut={poppedOut}
-        moveActions={moveActions}
+        moveActions={chrome.moveActions}
+        inTabs={chrome.inTabs}
+        tabSlot={chrome.slot}
+        onTitlePointerDown={chrome.onTitlePointerDown}
+        dockDragId={chrome.dockDragId}
         onPopOut={poppedOut ? undefined : () => requestPopOut(pane.id, title)}
         onDockBack={poppedOut && windowId ? () => requestDockBack(windowId) : undefined}
         onMaximize={() => toggleMaximize(pane.id)}
