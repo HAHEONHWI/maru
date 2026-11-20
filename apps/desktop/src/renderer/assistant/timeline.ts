@@ -1,6 +1,7 @@
 import {
   isOwnerUserTurn,
   type ConnectCard,
+  type DraftCard,
   isSilentAssistantText,
   type Message,
   type Run,
@@ -58,6 +59,7 @@ export type TimelineItem =
     }
   | { kind: 'system-line'; key: string; message: Message }
   | { kind: 'connect-card'; key: string; message: Message; card: ConnectCard }
+  | { kind: 'draft-card'; key: string; message: Message; card: DraftCard }
   | {
       kind: 'system-event'
       key: string
@@ -546,6 +548,8 @@ export function buildTimeline(input: {
     const systemEvent = readSystemEvent(message)
     if (message.connect) {
       items.push({ kind: 'connect-card', key: message.id, message, card: message.connect })
+    } else if (message.draft) {
+      items.push({ kind: 'draft-card', key: message.id, message, card: message.draft })
     } else if (message.card) {
       items.push({
         kind: 'briefing-card',

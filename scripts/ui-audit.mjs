@@ -247,6 +247,12 @@ export const STATES = [
     enter: ["connect-card", "key"],
     reveal: ".connect-card:has(.connect-card-form)",
   },
+  ...["mapped", "table", "sent", "discarded", "expired"].map((name) => ({
+    id: `draft-card-${name}`,
+    scenario: "server",
+    enter: ["draft-card"],
+    reveal: `.draft-card[data-message-id='draft:fake-draft-${name}']`,
+  })),
 ];
 
 const SCENARIOS = {
@@ -841,6 +847,29 @@ export async function enterState(action, arg, mac) {
       );
       card.querySelector("button[data-variant='primary']").click();
       await wait(() => card.querySelector(".connect-card-form input[type='password']"), "key form");
+    }
+    if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+    return true;
+  }
+  if (action === "draft-card") {
+    const bot = await wait(
+      () =>
+        [...document.querySelectorAll(".sidebar button")].find((button) =>
+          (button.getAttribute("aria-label") || "").startsWith("Operations"),
+        ),
+      "Operations server bot",
+    );
+    bot.click();
+    await wait(
+      () => document.querySelectorAll(".thread-scroll .draft-card").length === 5,
+      "five draft cards",
+    );
+    if (document.querySelector(".assistant[data-rail='open']")) {
+      document.querySelector(".titlebar button[aria-label='Hide activity']").click();
+      await wait(
+        () => document.querySelector(".assistant[data-rail='closed']"),
+        "activity rail hidden",
+      );
     }
     if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
     return true;

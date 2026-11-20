@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import type { Device } from "@chaeyn/maru-protocol";
+import type { Device, Pin } from "@chaeyn/maru-protocol";
 import { UsageError } from "../daemon/errors.js";
 import { callMethod } from "./client.js";
 
@@ -8,13 +8,24 @@ export type DeviceArgs =
   | { readonly action: "add"; readonly name: string; readonly host: string }
   | { readonly action: "ls" }
   | { readonly action: "rename"; readonly id: string; readonly name: string }
-  | { readonly action: "revoke"; readonly id: string };
+  | { readonly action: "revoke"; readonly id: string }
+  | { readonly action: "pin-ls" }
+  | { readonly action: "pin-set"; readonly scope: Pin["scope"]; readonly target: string; readonly device: string }
+  | { readonly action: "pin-clear"; readonly scope: Pin["scope"]; readonly target: string };
+
+const PIN_SET_USAGE = "usage: maru device pin set (--bot <id> | --workspace <folder>) <device>";
+const PIN_CLEAR_USAGE = "usage: maru device pin clear (--bot <id> | --workspace <folder>)";
 
 export const DEVICE_USAGE = `  device pair <name> [--joined]        print a one-time pairing code (ten minutes)
   device add <name> <host>             add an ssh device and probe it
   device ls                            list paired devices
   device rename <id> <name>            rename a device
   device revoke <id>                   revoke a device and disconnect it
+  device pin ls                        list the standing pins
+  device pin set (--bot <id> | --workspace <folder>) <device>
+                                       run a bot's or a folder's work on one device
+  device pin clear (--bot <id> | --workspace <folder>)
+                                       remove a standing pin
 `;
 
 export function parseDeviceArgs(argv: readonly string[]): DeviceArgs {
@@ -51,7 +62,37 @@ export function parseDeviceArgs(argv: readonly string[]): DeviceArgs {
     }
     return { action, name, kind: joined ? "joined" : "client" };
   }
-  throw new UsageError("usage: maru device pair | add | ls | rename | revoke");
+  if (action === "pin") return parsePinArgs(rest);
+  throw new UsageError("usage: maru device pair | add | ls | rename | revoke | pin");
+}
+
+function parsePinArgs(argv: readonly string[]): DeviceArgs {
+  const [action, ...rest] = argv;
+  if (action === "ls") {
+    if (rest.length > 0) throw new UsageError("device pin ls takes no arguments");
+    return { action: "pin-ls" };
+  }
+  if (action === "set") {
+    const [flag, target, device, ...extra] = rest;
+    const scope = pinScope(flag);
+    if (scope === null || target === undefined || device === undefined || device.startsWith("-") || extra.length > 0) {
+      throw new UsageError(PIN_SET_USAGE);
+    }
+    return { action: "pin-set", scope, target, device };
+  }
+  if (action === "clear") {
+    const [flag, target, ...extra] = rest;
+    const scope = pinScope(flag);
+    if (scope === null || target === undefined || extra.length > 0) throw new UsageError(PIN_CLEAR_USAGE);
+    return { action: "pin-clear", scope, target };
+  }
+  throw new UsageError("usage: maru device pin ls | set | clear");
+}
+
+function pinScope(flag: string | undefined): Pin["scope"] | null {
+  if (flag === "--bot") return "bot";
+  if (flag === "--workspace") return "workspace";
+  return null;
 }
 
 export async function runDevice(args: DeviceArgs, socketPath: string, env?: NodeJS.ProcessEnv): Promise<string> {
@@ -99,7 +140,33 @@ export async function runDevice(args: DeviceArgs, socketPath: string, env?: Node
     case "revoke":
       await callMethod(socketPath, "device.revoke", { id: args.id, key: randomUUID() }, undefined, env);
       return `revoked ${args.id}\n`;
+    case "pin-ls": {
+      const { pins } = await callMethod(socketPath, "pin.list", {}, undefined, env);
+      return formatPins(pins);
+    }
+    case "pin-set": {
+      const pin = await callMethod(
+        socketPath,
+        "pin.set",
+        { scope: args.scope, target: args.target, device: args.device, key: randomUUID() },
+        undefined,
+        env,
+      );
+      return `pinned ${formatPin(pin)}`;
+    }
+    case "pin-clear":
+      await callMethod(socketPath, "pin.clear", { scope: args.scope, target: args.target, key: randomUUID() }, undefined, env);
+      return `cleared ${args.scope}  ${args.target}\n`;
   }
+}
+
+function formatPins(pins: readonly Pin[]): string {
+  if (pins.length === 0) return "no pins\n";
+  return pins.map(formatPin).join("");
+}
+
+function formatPin(pin: Pin): string {
+  return `${pin.scope}  ${pin.target}  ${pin.device}\n`;
 }
 
 function formatDevices(devices: readonly Device[]): string {
