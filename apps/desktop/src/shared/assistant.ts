@@ -7,6 +7,7 @@ import type {
   DeleteGroupSessionResult,
   EnableAgentToAgentResult,
 } from './groups'
+import type { MaruServerStatus } from './connection'
 import type { ConnectionProblem } from './problems'
 import type { RoutineScheduleKind } from './routine-schedule'
 import type { SaveTeamInput, ServerTeam, TeamResult } from './teams'
@@ -140,6 +141,7 @@ export type AssistantIndex = {
   routines: Routine[]
   serverPaired?: boolean
   serverTeams?: ServerTeam[]
+  server?: MaruServerStatus
 }
 
 export type RunState = 'running' | 'done' | 'error' | 'aborted'

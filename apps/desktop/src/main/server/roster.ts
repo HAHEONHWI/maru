@@ -4,6 +4,7 @@ import {
   type AssistantIndex,
   type Session,
 } from '../../shared/assistant'
+import type { MaruServerStatus } from '../../shared/connection'
 import { SERVER_TEAM, teamSessionKey, type ServerTeam } from '../../shared/teams'
 import type { ServerRoster } from './client'
 
@@ -85,9 +86,9 @@ export type MergedRoster = {
 export function mergeRoster(
   index: AssistantIndex,
   roster: ServerRoster,
-  server: { paired: boolean } = { paired: false },
+  server: MaruServerStatus = { kind: 'off' },
 ): MergedRoster {
-  const flagged = server.paired ? { ...index, serverPaired: true } : index
+  const flagged = server.kind === 'off' ? index : { ...index, serverPaired: true, server }
   if (roster.bots.length === 0) return { index: flagged, shadowed: [] }
   const gateway = new Set(index.agents.map((agent) => agent.id))
   const shadowed: string[] = []

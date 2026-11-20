@@ -126,9 +126,7 @@ export function startAssistant(
   let gatewayIndex: AssistantIndex | null = null
   let shadowed = ''
   const withServerBots = (index: AssistantIndex): AssistantIndex => {
-    const merged = mergeRoster(index, serverRoster.roster(), {
-      paired: serverRoster.view().status.kind !== 'off',
-    })
+    const merged = mergeRoster(index, serverRoster.roster(), serverRoster.view().status)
     const names = merged.shadowed.join(', ')
     if (names !== shadowed && names !== '') {
       warn(`Maru Server bots hidden behind a Gateway bot with the same id: ${names}`)

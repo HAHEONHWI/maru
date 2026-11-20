@@ -1,13 +1,14 @@
 import { useEffect, useState, useSyncExternalStore } from 'react'
-import type { ConnectionState } from '../../shared/assistant'
 import {
   applicableOverrides,
   controlAccess,
+  type Availability,
   type ControlAccess,
   type ControlsView,
   type SessionSettings,
   type SettingsPatch,
 } from '../../shared/session-settings'
+import type { BotConnection } from './connection'
 import { useAssistant } from './context'
 import { chatDefaultsStore } from './settings'
 
@@ -45,6 +46,16 @@ export type ChatControlsModel = {
   revalidate(): void
 }
 
+function serverAccess(connected: boolean): ControlAccess {
+  const off: Availability = {
+    ok: false,
+    reason: connected
+      ? 'Chat settings for Maru Server bots are not available yet.'
+      : 'Connect to Maru Server to change this.',
+  }
+  return { model: off, thinking: off, permission: off, fullAccess: off }
+}
+
 function errorText(error: unknown): string {
   const message = error instanceof Error ? error.message : String(error)
   return message.replace(/^Error invoking remote method '[^']*': (?:\w*Error: )?/, '')
@@ -57,15 +68,16 @@ function errorText(error: unknown): string {
 export function useChatControls(
   agentId: string | null,
   sessionKey: string | null,
-  connection: ConnectionState,
+  link: BotConnection,
 ): ChatControlsModel {
   const { store } = useAssistant()
   const [loaded, setLoaded] = useState<Loaded>({ status: 'loading' })
   const [draft, setDraft] = useState<SessionSettings | null>(null)
   const [error, setError] = useState<string | null>(null)
   const defaults = useSyncExternalStore(chatDefaultsStore.subscribe, chatDefaultsStore.get)
-  const access = controlAccess(connection)
-  const connected = connection.kind === 'connected'
+  const access =
+    link.backend === 'maru-server' ? serverAccess(link.connected) : controlAccess(link.connection)
+  const connected = link.connected
 
   // Bumped by Retry; `refresh` rides along so only an explicit retry rebuilds the catalog.
   const [attempt, setAttempt] = useState({ count: 0, refresh: false })
