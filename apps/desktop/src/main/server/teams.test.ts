@@ -4,12 +4,12 @@ import {
   signDevicePayload,
 } from '@chaeyn/maru-openclaw-bridge'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import type { AssistantIndex, AssistantPush } from '../../shared/assistant'
+import type { AssistantPush } from '../../shared/assistant'
 import { teamSessionKey } from '../../shared/teams'
 import { createServerAssistant, type ServerAssistant } from './assistant'
 import { connectMaruServer, type MaruServerClient } from './client'
 import { FakeMaruServer } from './fake-server'
-import { mergeRoster } from './roster'
+import { serverIndex } from './roster'
 
 const TEAM = 'desk'
 const TEAM_KEY = teamSessionKey('lead', TEAM)
@@ -18,13 +18,6 @@ const cleanups: (() => Promise<void> | void)[] = []
 afterEach(async () => {
   for (const cleanup of cleanups.splice(0).reverse()) await cleanup()
 })
-
-const EMPTY_INDEX: AssistantIndex = {
-  connection: { kind: 'connecting' },
-  agents: [],
-  sessions: [],
-  routines: [],
-}
 
 async function setup() {
   const server = await FakeMaruServer.start()
@@ -68,7 +61,7 @@ async function setup() {
 describe('Maru Server teams: members', () => {
   it('lists the team from team.* with its leader and members', async () => {
     const h = await setup()
-    const { index } = mergeRoster(EMPTY_INDEX, h.client.roster())
+    const { index } = serverIndex({ kind: 'connecting' }, h.client.roster())
     expect(index.serverTeams).toEqual([
       expect.objectContaining({
         id: TEAM,
@@ -79,26 +72,6 @@ describe('Maru Server teams: members', () => {
         backend: 'maru-server',
       }),
     ])
-  })
-
-  it('leaves a team out when a member is hidden behind a Gateway bot', async () => {
-    const h = await setup()
-    const gateway: AssistantIndex = {
-      ...EMPTY_INDEX,
-      agents: [
-        {
-          id: 'scout',
-          name: 'Scout',
-          emoji: null,
-          title: null,
-          isDefault: true,
-          status: 'idle',
-          unread: 0,
-          activity: null,
-        },
-      ],
-    }
-    expect(mergeRoster(gateway, h.client.roster()).index.serverTeams).toBeUndefined()
   })
 
   it('creates, updates, and deletes a team through team.*', async () => {

@@ -3,7 +3,12 @@ import { app, ipcMain, Notification, type BrowserWindow } from 'electron'
 import { broadcastToWindows } from '../broadcast'
 import type { DockBadge } from '../dock-badge'
 import type { NotificationSettingsStore } from '../notifications/settings'
-import { ASSISTANT_CHANNELS, type AssistantIndex, type AssistantPush } from '../../shared/assistant'
+import {
+  ASSISTANT_CHANNELS,
+  type AssistantIndex,
+  type AssistantPush,
+  type ConnectionState,
+} from '../../shared/assistant'
 import { MODEL_ACCOUNTS_CHANNELS } from '../../shared/model-accounts'
 import type { ConnectionConfig } from '../connection/config'
 import type { DeviceRegistry } from '../connection/device'
@@ -16,7 +21,7 @@ import { createServerControls, withServerChains } from '../server/controls'
 import { createServerMemory } from '../server/memory'
 import { createServerRoutines } from '../server/routines'
 import { createServerWorkers } from '../server/workers'
-import { mergeRoster, serverUnreadTotal } from '../server/roster'
+import { serverIndex } from '../server/roster'
 import { createServerUnread } from '../server/unread'
 import type { MaruServerService } from '../server/service'
 import { parseControlsTarget, parseSettingsPatch } from './controls'
@@ -30,7 +35,6 @@ import {
 import { parseReactInput, parseSendInput } from './parse'
 import type { ShownNotice } from './notices'
 import { createAssistantService, type AssistantService } from './service'
-import { unreadTotal } from './state'
 import { registerMemoryIpc } from './memoryIpc'
 import { registerRoutinesIpc } from './routinesIpc'
 import { registerWorkersIpc } from './workersIpc'
@@ -48,7 +52,6 @@ export function startAssistant(
   }: {
     notificationSettings: NotificationSettingsStore
     dockBadge: DockBadge
-    /** Bots of a paired Maru Server, listed after the Gateway bots. */
     serverRoster: Pick<
       MaruServerService,
       'roster' | 'onRoster' | 'onEvent' | 'call' | 'view' | 'onView'
@@ -65,39 +68,27 @@ export function startAssistant(
     const main = liveWindow()
     broadcastToWindows(ASSISTANT_CHANNELS.push, [message], main ? main.webContents : null)
   }
-  let gatewayIndex: AssistantIndex | null = null
+  let gatewayConnection: ConnectionState = { kind: 'connecting' }
   const serverRoutines = createServerRoutines({
     call: (method, params) => serverRoster.call(method, params),
     changed: () => rebroadcast(),
     log: warn,
   })
-  let shadowed = ''
-  const withServerBots = (index: AssistantIndex): AssistantIndex => {
-    const merged = mergeRoster(index, serverRoster.roster(), serverRoster.view().status)
-    const names = merged.shadowed.join(', ')
-    if (names !== shadowed && names !== '') {
-      warn(`Maru Server bots hidden behind a Gateway bot with the same id: ${names}`)
-    }
-    shadowed = names
-    dockBadge.set('server-unread', merged.unread)
-    const routines = serverRoutines
-      .routines()
-      .filter(
-        (routine) =>
-          routine.agentId !== null &&
-          !index.agents.some((agent) => agent.id === routine.agentId) &&
-          merged.index.agents.some((agent) => agent.id === routine.agentId),
-      )
-    return routines.length > 0
-      ? { ...merged.index, routines: [...merged.index.routines, ...routines] }
-      : merged.index
+  const rosterIndex = (): AssistantIndex => {
+    const built = serverIndex(
+      gatewayConnection,
+      serverRoster.roster(),
+      serverRoster.view().status,
+      serverRoutines.routines(),
+    )
+    dockBadge.set('server-unread', built.unread)
+    return built.index
   }
   const push = (message: AssistantPush) => {
     if (message.type === 'index') {
-      gatewayIndex = message.index
+      gatewayConnection = message.index.connection
       connection.setStatus(message.index.connection)
-      dockBadge.set('unread', unreadTotal(message.index))
-      broadcast({ type: 'index', index: withServerBots(message.index) })
+      broadcast({ type: 'index', index: rosterIndex() })
       return
     }
     broadcast(message)
@@ -135,10 +126,7 @@ export function startAssistant(
     owns: (botId) => isServerBot(botId),
     log: warn,
   })
-  const rebroadcast = () => {
-    if (gatewayIndex) broadcast({ type: 'index', index: withServerBots(gatewayIndex) })
-    else dockBadge.set('server-unread', serverUnreadTotal(serverRoster.roster(), new Set()))
-  }
+  const rebroadcast = () => broadcast({ type: 'index', index: rosterIndex() })
   const offServerRoster = serverRoster.onRoster(() => {
     rebroadcast()
     serverUnread.rosterChanged()
@@ -187,7 +175,6 @@ export function startAssistant(
     offServerView()
   })
   const isServerBot = (agentId: string): boolean =>
-    !gatewayIndex?.agents.some((agent) => agent.id === agentId) &&
     serverRoster.roster().bots.some((bot) => bot.id === agentId)
   const isServerChat = (sessionKey: unknown): sessionKey is string => {
     if (typeof sessionKey !== 'string') return false
@@ -216,9 +203,10 @@ export function startAssistant(
 
   ipcMain.handle(ASSISTANT_CHANNELS.snapshot, async () => {
     const snapshot = await service.snapshot()
+    gatewayConnection = snapshot.index.connection
     return {
       ...snapshot,
-      index: withServerBots(snapshot.index),
+      index: rosterIndex(),
       runs: [...snapshot.runs, ...serverChat.runs()],
     }
   })
