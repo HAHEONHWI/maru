@@ -1411,24 +1411,6 @@ html:lang(ko)
   background: var(--accent-line);
 }
 
-.topic-divider {
-  display: flex;
-  align-items: center;
-  gap: var(--space-3);
-  margin: var(--space-5) 0 var(--space-2);
-  color: var(--text-weak);
-  font-size: var(--text-2xs);
-  font-weight: var(--weight-semibold);
-}
-
-.topic-divider::before,
-.topic-divider::after {
-  content: '';
-  flex: 1;
-  height: var(--hairline);
-  background: var(--border);
-}
-
 .system-line {
   align-self: center;
   max-width: 80%;

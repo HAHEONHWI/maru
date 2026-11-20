@@ -188,11 +188,6 @@ export type AssistantState = {
   reactions: Record<string, SessionReactions>
   compose: ComposeIntent | null
   /**
-   * Topic dividers from New chat (spec 0018): timestamps per session key.
-   * Local only; not a Gateway session.
-   */
-  topicDividers: Record<string, number[]>
-  /**
    * Maru-side system events (routine lifecycle, settings changes) merged into
    * each bot's main conversation. Not written to the Gateway transcript.
    */
@@ -211,7 +206,6 @@ export type LocalEvent =
   | { type: 'select-agent'; agentId: string }
   | { type: 'select-group'; groupId: string; coordinatorId: string; sessionKey: string }
   | { type: 'select-session'; sessionKey: string }
-  | { type: 'new-topic'; agentId: string }
   | { type: 'rail-open'; open: boolean }
   | { type: 'rail-tab'; tab: RailTab }
   /** Opens a subagent in the rail, or goes back to the list with null. */
@@ -271,7 +265,6 @@ export const initialState: AssistantState = {
   rail: { open: true, tab: 'workers', child: null },
   reactions: {},
   compose: null,
-  topicDividers: {},
   localEvents: [],
   localEventSeq: 0,
   optimistic: emptyOptimistic,
@@ -773,20 +766,6 @@ export function applyPush(state: AssistantState, event: StoreEvent): AssistantSt
       return withView(state, agentView(state, event.agentId))
     case 'select-group':
       return withView(state, groupView(state, event.groupId, event.coordinatorId, event.sessionKey))
-    case 'new-topic': {
-      // When already in a group, keep the group view and only stamp a topic divider.
-      const next =
-        state.view?.kind === 'group' ? state : withView(state, agentView(state, event.agentId))
-      const key = openSessionKey(next)
-      if (!key) return next
-      const stamp = Date.now()
-      const prior = next.topicDividers[key] ?? []
-      if (prior.at(-1) === stamp) return next
-      return {
-        ...next,
-        topicDividers: { ...next.topicDividers, [key]: [...prior, stamp] },
-      }
-    }
     case 'local-events':
       return appendLocalEvents(
         { ...state, localEventSeq: state.localEventSeq + event.events.length },
@@ -1191,7 +1170,6 @@ function groupTimelineFor(
     draft: selectActiveRun(state, sessionKey),
     subagents: subagentsForGroup(state, sessionKey, memberIds),
     now,
-    topicAt: state.topicDividers[sessionKey] ?? [],
     group: thread,
   })
 }
@@ -1214,7 +1192,6 @@ function timelineFor(
     draft: selectActiveRun(state, sessionKey),
     subagents: selectSubagents(state, sessionKey),
     now,
-    topicAt: state.topicDividers[sessionKey] ?? [],
     group: null,
   })
 }

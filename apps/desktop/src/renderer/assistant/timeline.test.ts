@@ -72,7 +72,6 @@ const build = (
     runs?: Run[]
     draft?: Run | null
     subagents?: Subagent[]
-    topicAt?: readonly number[]
     group?: { coordinatorId: string; coordinatorSessionKey?: string } | null
   } = {},
 ) =>
@@ -83,7 +82,6 @@ const build = (
     draft: extra.draft ?? null,
     subagents: extra.subagents ?? [],
     now,
-    topicAt: extra.topicAt,
     group: extra.group ?? null,
   })
 
@@ -1036,29 +1034,31 @@ describe('firstUnreadId', () => {
   })
 })
 
-describe('applyTopicDividers', () => {
-  it('omits trailing empty topic dividers when no message follows', () => {
-    const items = build([message('u1', 'user', at(15, 10, 0))], null, {
-      topicAt: [at(15, 10, 5), at(15, 10, 10)],
-    })
-    expect(items.some((item) => item.kind === 'topic-divider')).toBe(false)
-  })
-
-  it('collapses consecutive empty topic stamps into one divider once a message follows', () => {
-    const items = build(
-      [message('u1', 'user', at(15, 10, 0)), message('u2', 'user', at(15, 10, 20))],
-      null,
-      {
-        topicAt: [at(15, 10, 5), at(15, 10, 10), at(15, 10, 15), at(15, 10, 25)],
-      },
-    )
-    const dividers = items.filter((item) => item.kind === 'topic-divider')
-    expect(dividers).toHaveLength(1)
+describe('imported older chats', () => {
+  it('lays out older imported rows in time order above today with only day stamps between them', () => {
+    const items = build([
+      message('old-q', 'user', at(12, 9, 0)),
+      message('old-a', 'assistant', at(12, 9, 1)),
+      message('yesterday-q', 'user', at(14, 18, 0)),
+      message('today-q', 'user', at(15, 10, 0)),
+      message('today-a', 'assistant', at(15, 10, 1)),
+    ])
     expect(items.map((item) => item.kind)).toEqual([
       'day-stamp',
       'bubble',
-      'topic-divider',
       'bubble',
+      'day-stamp',
+      'bubble',
+      'day-stamp',
+      'bubble',
+      'bubble',
+    ])
+    expect(items.flatMap((item) => (item.kind === 'bubble' ? [item.message.id] : []))).toEqual([
+      'old-q',
+      'old-a',
+      'yesterday-q',
+      'today-q',
+      'today-a',
     ])
   })
 })

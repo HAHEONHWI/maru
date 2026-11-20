@@ -104,6 +104,7 @@ export async function resolveEnvironment(): Promise<ResolvedEnvironment> {
   return {
     api: createFakeAssistant({
       longThread: Number(query.get('fakeLong')) || 0,
+      importedHistory: query.get('fakeImported') === '1',
       groupThread: query.get('fakeGroup') === '1',
       serverBot: query.get('fakeServer') === '1',
       server: fakeServerStatus(query),

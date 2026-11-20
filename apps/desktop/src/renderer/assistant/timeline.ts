@@ -49,7 +49,6 @@ export type Work = {
 export type TimelineItem =
   | { kind: 'day-stamp'; key: string; label: string }
   | { kind: 'new-divider'; key: string }
-  | { kind: 'topic-divider'; key: string }
   | {
       kind: 'bubble'
       key: string
@@ -412,61 +411,6 @@ function turnEndedSilently(entries: TimelineEntry[], from: number, to: number): 
   return false
 }
 
-function itemTimestamp(item: TimelineItem): number | null {
-  switch (item.kind) {
-    case 'bubble':
-    case 'system-line':
-    case 'connect-card':
-    case 'draft-card':
-    case 'system-event':
-    case 'no-reply':
-      return item.message.timestamp
-    case 'work':
-      return item.work.startedAt
-    case 'streaming-run':
-      return item.run.startedAt
-    case 'run-error':
-      return item.at
-    case 'briefing-card':
-      return item.run.at
-    case 'day-stamp':
-    case 'new-divider':
-    case 'topic-divider':
-    case 'typing':
-      return null
-  }
-}
-
-/**
- * Places New-topic marks before the first item at or after each stamp.
- * Consecutive stamps with no message between them collapse into one divider,
- * and trailing stamps with no following message are never rendered.
- */
-export function applyTopicDividers(
-  items: TimelineItem[],
-  topicAt: readonly number[],
-): TimelineItem[] {
-  if (!topicAt.length) return items
-  const stamps = [...topicAt].sort((a, b) => a - b)
-  const result: TimelineItem[] = []
-  let index = 0
-  const flushBefore = (timestamp: number) => {
-    let lastAt: number | undefined
-    while (index < stamps.length && (stamps[index] ?? 0) <= timestamp) {
-      lastAt = stamps[index++]
-    }
-    if (lastAt !== undefined) {
-      result.push({ kind: 'topic-divider', key: `topic-${String(lastAt)}` })
-    }
-  }
-  for (const item of items) {
-    const timestamp = itemTimestamp(item)
-    if (timestamp !== null) flushBefore(timestamp)
-    result.push(item)
-  }
-  return result
-}
-
 /**
  * Lays out a transcript with one work item per run. Live steps and saved tool messages share
  * the tool call id, so a run claims its saved tool messages and nothing shows twice. Saved
@@ -481,8 +425,6 @@ export function buildTimeline(input: {
   draft: Run | null
   subagents: Subagent[]
   now: number
-  /** Local New topic marks (epoch ms) for this session. */
-  topicAt?: readonly number[]
   group?: GroupThread | null
 }): TimelineItem[] {
   if (input.group) return buildGroupTimeline({ ...input, group: input.group })
@@ -680,7 +622,7 @@ export function buildTimeline(input: {
   if (input.draft) {
     items.push({ kind: 'streaming-run', key: `run-${input.draft.runId}`, run: input.draft })
   }
-  return applyTopicDividers(items, input.topicAt ?? [])
+  return items
 }
 
 export type GroupThread = {
@@ -892,7 +834,6 @@ export function buildGroupTimeline(input: {
   draft: Run | null
   subagents?: Subagent[]
   now: number
-  topicAt?: readonly number[]
   group: GroupThread
 }): TimelineItem[] {
   const indexed = input.entries.map((entry, index) => ({ entry, index }))
@@ -970,7 +911,7 @@ export function buildGroupTimeline(input: {
   items.push(
     ...typingRows(runsForTyping(input.runs, input.draft), input.subagents ?? [], input.group),
   )
-  return applyTopicDividers(items, input.topicAt ?? [])
+  return items
 }
 
 function mergeTurnWork(works: Work[]): Work {

@@ -510,25 +510,6 @@ describe('applyPush', () => {
     expect(state.index.sessions.some((row) => row.key === 'agent:research:scan')).toBe(true)
   })
 
-  it('renders a topic divider only after a message follows and collapses consecutive stamps', () => {
-    const key = 'agent:chief:main'
-    const stamped = reduce(
-      { type: 'index', index },
-      transcript(key, [message('m1', 'user', 'hello', 10)]),
-      { type: 'new-topic', agentId: 'chief' },
-      { type: 'new-topic', agentId: 'chief' },
-    )
-    expect(stamped.view).toMatchObject({ session: { key } })
-    expect(kinds(stamped)).not.toContain('topic-divider')
-
-    const followed = applyPush(stamped, {
-      type: 'message',
-      sessionKey: key,
-      message: message('m2', 'user', 'next topic', Date.now() + 1000),
-    })
-    expect(kinds(followed).filter((kind) => kind === 'topic-divider')).toHaveLength(1)
-  })
-
   it('opens a group on agent:<coordinator>:group-<slug>', () => {
     const key = 'agent:chief:group-desk'
     const state = reduce(
@@ -884,6 +865,51 @@ describe('createAssistantStore', () => {
       'boundary',
       'newest',
     ])
+  })
+
+  it("shows imported older chats in time order above today's messages with no divider", async () => {
+    const day = 24 * 60 * 60 * 1000
+    const today = new Date(2026, 10, 20, 9, 0).getTime()
+    const api = {
+      ...stubApi(),
+      openSession: vi.fn(async () => ({
+        messages: [
+          message('today-q', 'user', 'Morning plan?', today),
+          message('today-a', 'assistant', 'Here is the plan.', today + 60_000),
+        ],
+        hasMore: true,
+      })),
+      loadOlder: vi.fn(async () => ({
+        messages: [
+          message('old-chat-1-q', 'user', 'Older chat question', today - 3 * day),
+          message('old-chat-1-a', 'assistant', 'Older chat answer', today - 3 * day + 60_000),
+          message('old-chat-2-q', 'user', 'Second older chat', today - day),
+          message('old-chat-2-a', 'assistant', 'Second older answer', today - day + 60_000),
+        ],
+        hasMore: false,
+      })),
+    } satisfies AssistantApi
+    const store = createAssistantStore(api)
+    store.start()
+    await vi.waitFor(() => expect(store.getState().historyPaging[mainKey]?.older).toBe('more'))
+
+    store.loadOlder(mainKey)
+    await vi.waitFor(() => expect(store.getState().historyPaging[mainKey]?.older).toBe('start'))
+
+    const items = selectTimeline(store.getState(), today + 2 * 60_000)
+    expect(items.some((item) => item.kind === 'new-divider')).toBe(false)
+    expect(items.flatMap((item) => (item.kind === 'bubble' ? [item.message.id] : []))).toEqual([
+      'old-chat-1-q',
+      'old-chat-1-a',
+      'old-chat-2-q',
+      'old-chat-2-a',
+      'today-q',
+      'today-a',
+    ])
+    const firstToday = items.findIndex(
+      (item) => item.kind === 'bubble' && item.message.id === 'today-q',
+    )
+    expect(items[firstToday - 1]?.kind).toBe('day-stamp')
   })
 
   it('drops an older page that arrives after a newer tail read', async () => {
