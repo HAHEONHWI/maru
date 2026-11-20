@@ -11,6 +11,7 @@ const BOT_READS: ReadonlySet<string> = new Set([
   "bot.list",
   "conversation.read",
   "device.list",
+  "run.list",
   "account.list",
   "model.list",
   "connector.list",
@@ -40,6 +41,7 @@ const WORKER_METHODS: ReadonlySet<string> = new Set([
 
 const SETTINGS_ASK: ReadonlySet<string> = new Set([
   "device.add",
+  "device.rename",
   "device.revoke",
   "account.add",
   "account.remove",

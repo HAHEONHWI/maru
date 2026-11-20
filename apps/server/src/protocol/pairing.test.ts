@@ -82,7 +82,7 @@ describe("pairing, hello, and resume", () => {
 
     const first = await connect(fixture);
     const hello = okResult(await first.hello(device.id, device.key, 0));
-    expect(hello).toEqual({ device: device.id, eventSeq: 1 });
+    expect(hello).toEqual({ device: device.id, eventSeq: 2 });
     await first.waitFor((event) => event.event === "device");
 
     okResult(await first.call("bot.create", { id: "bot-a", name: "Bot A" }));
@@ -111,7 +111,7 @@ describe("pairing, hello, and resume", () => {
     const second = await connect(fixture);
     const resumed = okResult(await second.hello(device.id, device.key, lastApplied));
     const eventSeq = resumed.eventSeq as number;
-    expect(eventSeq).toBe(1 + created.length * 2);
+    expect(eventSeq).toBe(2 + created.length * 2);
     await second.waitFor((event) => event.seq === eventSeq && event.event !== "challenge");
     expect(second.events.some((event) => event.event === "reset")).toBe(false);
 
@@ -215,7 +215,7 @@ describe("pairing, hello, and resume", () => {
 
     const fresh = await connect(fixture);
     const result = okResult(await fresh.hello(device.id, device.key, 3));
-    expect(stored(await settled(fresh, result.eventSeq as number)).map((event) => event.seq)).toEqual([4, 5, 6, 7]);
+    expect(stored(await settled(fresh, result.eventSeq as number)).map((event) => event.seq)).toEqual([4, 5, 6, 7, 8]);
 
     for (const lastSeq of [1, 99]) {
       const client = await connect(fixture);

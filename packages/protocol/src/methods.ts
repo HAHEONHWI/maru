@@ -19,6 +19,7 @@ import {
   count,
   device,
   effort,
+  run,
   emoji,
   filePath,
   fullAccessConfirmation,
@@ -361,12 +362,39 @@ export const METHODS = {
     result: object({ devices: array(device) }, watermark),
   },
   "device.add": {
-    params: object({ name: label, kind: oneOf(["joined", "client"]), key }),
-    result: object({ code: string({ min: 6, max: 64 }), expiresAt: timestamp }),
+    params: tagged("kind", {
+      joined: object({ name: label, key }),
+      client: object({ name: label, key }),
+      ssh: object({ name: label, host: string({ min: 1, max: 1024 }), key }),
+    }),
+    result: tagged("kind", {
+      joined: object({ code: string({ min: 6, max: 64 }), expiresAt: timestamp }),
+      client: object({ code: string({ min: 6, max: 64 }), expiresAt: timestamp }),
+      ssh: object({ device }),
+    }),
+  },
+  "device.rename": {
+    params: object({ id, name: label, key }),
+    result: device,
   },
   "device.revoke": {
     params: object({ id, key }),
     result: empty,
+  },
+  "run.list": {
+    params: object({}, { device: id }),
+    result: object({ runs: array(run) }, { problems: array(object({ device: id, problem: text })) }),
+  },
+  "run.start": {
+    params: object(
+      { device: id, folder: filePath, prompt: text, engine: oneOf(["claude-code", "cursor"]), key },
+      { notify: boolean },
+    ),
+    result: object({ run }),
+  },
+  "run.stop": {
+    params: object({ device: id, id, key }),
+    result: object({ run }),
   },
 
   "connector.list": {

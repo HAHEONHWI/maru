@@ -224,7 +224,7 @@ describe("routine scheduler", () => {
         stream: async function* () {
           const turnId = routineTurn(db);
           await postConversation(
-            { ...host, pairing: new PairingCodes(), mcp: unavailableMcpClient, dataDir: "" },
+            { ...host, pairing: new PairingCodes(), mcp: unavailableMcpClient, dataDir: "", runEnv: {} },
             { kind: "bot", botId: "bot-1", conversationId, turnId, orchestrator: false },
             { id: "quiet-1", text: "", key: "quiet-key", post: "quiet", conversation: conversationId },
           );

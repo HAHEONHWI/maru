@@ -53,6 +53,9 @@ export class Peer {
 
   constructor(input: Readable, output: Writable, handlers: RpcHandlers = {}) {
     this.output = output;
+    output.on("error", (error: unknown) => {
+      this.fail(error instanceof Error ? error : new Error("the stream failed"));
+    });
     const lines = createInterface({ input });
     lines.on("line", (line) => {
       if (line.trim() === "") return;
@@ -90,7 +93,11 @@ export class Peer {
   }
 
   private write(message: unknown): void {
-    if (!this.output.writable) return;
+    if (this.closedWith !== undefined) return;
+    if (!this.output.writable) {
+      this.fail(new Error("the stream is closed"));
+      return;
+    }
     this.output.write(`${JSON.stringify(message)}\n`);
   }
 

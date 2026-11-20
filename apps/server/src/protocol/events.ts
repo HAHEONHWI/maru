@@ -12,6 +12,7 @@ import { readRoutine } from "../routines/routines.js";
 import { readRoutineRun } from "../routines/scheduler.js";
 import { readWorker, workerNotice } from "../workers/workers.js";
 import { readDevice } from "../devices/devices.js";
+import { readEventRun, type RunsContext } from "../runs/runs.js";
 import { readPresented } from "../models/store.js";
 import { readSettings } from "../settings/settings.js";
 
@@ -57,7 +58,7 @@ export function planResume(db: DatabaseSync, lastSeq: number | null): Resume {
  * keeps the type and the row id, not a copy of the payload (spec §2.11).
  * Null when this build has nothing to send for it.
  */
-export function renderEvent(db: DatabaseSync, event: StoredEvent): EventFrame | null {
+export function renderEvent(db: DatabaseSync, event: StoredEvent, runs: RunsContext | null = null): EventFrame | null {
   const ref = event.ref;
   if (ref === null) return null;
   switch (event.type) {
@@ -148,6 +149,10 @@ export function renderEvent(db: DatabaseSync, event: StoredEvent): EventFrame | 
     case "worker": {
       const worker = readWorker(db, ref);
       return worker === null ? null : { event: "worker", seq: event.seq, data: worker };
+    }
+    case "run": {
+      const run = readEventRun(db, ref, runs);
+      return run === null ? null : { event: "run", seq: event.seq, data: run };
     }
     case "worker-notice": {
       const data = workerNotice(db, ref);

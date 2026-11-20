@@ -40,7 +40,8 @@ import { createTeam, deleteTeam, updateTeam } from "../conversations/teams.js";
 import { reactToMessage } from "../conversations/reactions.js";
 import { markRead } from "../conversations/read.js";
 import { displayCode, type PairingCodes } from "../devices/pairing.js";
-import { listDevices, revokeDevice } from "../devices/devices.js";
+import { addSshDevice, listDevices, renameDevice, revokeDevice } from "../devices/devices.js";
+import { listRuns, startRun, stopRun } from "../runs/runs.js";
 import {
   editConversation,
   retryConversation,
@@ -69,6 +70,7 @@ export interface Services {
   readonly mcp: McpClient;
   readonly now: () => Date;
   readonly dataDir: string;
+  readonly runEnv: NodeJS.ProcessEnv;
   readonly mediaLimitBytes?: number;
   /** Defaults to the account's provider. Tests pass a fake. */
   readonly loadProvider?: ProviderSource;
@@ -141,15 +143,25 @@ const HANDLERS: { readonly [M in MethodName]?: Handler<M> } = {
   "profile.read": ({ dataDir }) => readProfile(dataDir),
   "profile.write": ({ dataDir }, _caller, params) => writeProfile(dataDir, params),
   "device.list": ({ db }) => atSeq(db, () => ({ devices: listDevices(db) })),
-  "device.add": ({ pairing }, _caller, params) => {
-    const pending = pairing.issue(params.name, params.kind, params.key);
-    return { code: displayCode(pending.code), expiresAt: new Date(pending.expiresAt).toISOString() };
+  "device.add": async (services, _caller, params) => {
+    if (params.kind === "ssh") {
+      const device = await addSshDevice(services.db, params, services.now().toISOString(), services.dataDir, services.runEnv);
+      return { kind: "ssh", device };
+    }
+    const pending = services.pairing.issue(params.name, params.kind, params.key);
+    const issued = { code: displayCode(pending.code), expiresAt: new Date(pending.expiresAt).toISOString() };
+    if (params.kind === "joined") return { kind: "joined", ...issued };
+    return { kind: "client", ...issued };
   },
+  "device.rename": ({ db, now }, _caller, params) => renameDevice(db, params, now().toISOString()),
   "device.revoke": ({ db, hub, now }, caller, params) => {
     revokeDevice(db, params.id, actorOf(caller), now().toISOString());
     hub.disconnect(params.id);
     return {};
   },
+  "run.list": (services, _caller, params) => listRuns(services, params),
+  "run.start": (services, caller, params) => startRun(services, actorOf(caller), params),
+  "run.stop": (services, caller, params) => stopRun(services, actorOf(caller), params),
   "account.list": ({ db }) => atSeq(db, () => listAccounts(db)),
   "account.add": async (services, _caller, params) => {
     const account = await addAccount(services.db, services.secrets, params, services.now().toISOString(), services.fetch);
