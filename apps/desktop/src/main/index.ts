@@ -25,7 +25,7 @@ import {
 } from '../shared/window-material'
 import { describeLayoutNotice } from '../shared/workspace-layout'
 import { registerCleanupIpc, startCleanupScheduler, createCleanupSettingsStore } from './cleanup'
-import { createWorkspacesStore } from './runs/settings'
+import { createWorkspacesStore } from '@chaeyn/maru-runner'
 import { registerRuns } from './runs'
 import { createSetupPrefsStore, registerSetupIpc } from './setup'
 import { registerAgentAppearanceIpc } from './agent-appearance/ipc'

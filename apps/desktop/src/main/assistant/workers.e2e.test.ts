@@ -16,12 +16,11 @@ import {
 import { tmpdir } from 'node:os'
 import { join, relative, resolve } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { createTmux, listRecords } from '@chaeyn/maru-runner'
 import type { WorkersApi, WorkersSnapshot } from '../../shared/jobs'
 import { NOTIFICATION_DEFAULTS } from '../../shared/notifications'
 import { createWorkersApi } from '../../preload/workersApi'
 import { ipcPair } from './fakeIpc'
-import { listRecords } from '../runs/discovery'
-import { createTmux } from '../runs/tmux'
 import { createAssistantService, type GatewayBridge } from './service'
 import { registerWorkersIpc } from './workersIpc'
 
