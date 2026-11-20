@@ -39,6 +39,7 @@ import { reactToMessage } from "../conversations/reactions.js";
 import { markRead } from "../conversations/read.js";
 import { displayCode, type PairingCodes } from "../devices/pairing.js";
 import { addSshDevice, listDevices, renameDevice, revokeDevice } from "../devices/devices.js";
+import { clearPin, listPins, setPin } from "../devices/pins.js";
 import { listRuns, startRun, stopRun } from "../runs/runs.js";
 import {
   editConversation,
@@ -158,6 +159,9 @@ const HANDLERS: { readonly [M in MethodName]?: Handler<M> } = {
     hub.disconnect(params.id);
     return {};
   },
+  "pin.list": ({ db }) => atSeq(db, () => ({ pins: listPins(db) })),
+  "pin.set": ({ db, now }, _caller, params) => setPin(db, params, now().toISOString()),
+  "pin.clear": ({ db, now }, _caller, params) => clearPin(db, params, now().toISOString()),
   "run.list": (services, _caller, params) => listRuns(services, params),
   "run.start": (services, caller, params) => startRun(services, actorOf(caller), params),
   "run.stop": (services, caller, params) => stopRun(services, actorOf(caller), params),

@@ -82,6 +82,7 @@ describe("migrate from an empty file", () => {
       expect(names.has("workers")).toBe(true);
       expect(names.has("cache_rows")).toBe(true);
       expect(names.has("client_prefs_pins")).toBe(true);
+      expect(names.has("pins")).toBe(true);
 
       const recorded = db
         .prepare("SELECT version, name FROM schema_migrations ORDER BY version")
@@ -106,8 +107,9 @@ describe("migrate from an empty file", () => {
         { version: 17, name: "cache_rows" },
         { version: 18, name: "client_prefs" },
         { version: 19, name: "worker_adapter" },
+        { version: 20, name: "pins" },
       ]);
-      expect(SCHEMA_VERSION).toBe(19);
+      expect(SCHEMA_VERSION).toBe(20);
       expect(names.has("import_sources")).toBe(true);
       expect(columnNames(db, "reactions")).toEqual(expect.arrayContaining(["id", "removed_at"]));
       expect(names.has("plugins")).toBe(true);

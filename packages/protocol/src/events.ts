@@ -17,6 +17,7 @@ import {
   modelList,
   pinnedBots,
   NOTICE_KINDS,
+  pin,
   pluginRecord,
   routine,
   routineRun,
@@ -88,6 +89,7 @@ export const EVENTS = {
     groups: object({ groups: botGroups }),
     appearance: botAppearance,
   }),
+  pin: object({ pins: array(pin, { max: 1000 }) }),
   worker: workerRecord,
 } as const satisfies Record<string, Schema<unknown>>;
 

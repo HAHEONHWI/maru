@@ -348,6 +348,13 @@ export const device = tagged("kind", {
 });
 export type Device = Infer<typeof device>;
 
+export const pin = object({
+  scope: oneOf(["workspace", "bot"]),
+  target: string({ min: 1, max: 4096 }),
+  device: id,
+});
+export type Pin = Infer<typeof pin>;
+
 export const RUN_STATES = ["running", "succeeded", "failed", "stopped", "interrupted"] as const;
 export const RUN_ENGINES = ["claude-code", "cursor"] as const;
 

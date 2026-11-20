@@ -45,7 +45,7 @@ export const PHASE_0_1_TABLES = [
 ] as const;
 
 /** §3.2 tables created by a later phase, not by migration 1. */
-export const DEFERRED_TABLES = ["agents", "pins"] as const;
+export const DEFERRED_TABLES = ["agents"] as const;
 
 export interface Migration {
   readonly version: number;
@@ -678,6 +678,16 @@ const WORKER_ADAPTER_SQL = `
 ALTER TABLE workers ADD COLUMN adapter TEXT CHECK (adapter IS NULL OR json_valid(adapter));
 `;
 
+const PINS_SQL = `
+CREATE TABLE pins (
+  scope TEXT NOT NULL CHECK (scope IN ('workspace', 'bot')),
+  target TEXT NOT NULL,
+  device_id TEXT NOT NULL REFERENCES devices (id),
+  created_at TEXT NOT NULL,
+  PRIMARY KEY (scope, target)
+);
+`;
+
 export const MIGRATIONS: readonly Migration[] = [
   {
     version: 1,
@@ -776,6 +786,11 @@ export const MIGRATIONS: readonly Migration[] = [
     version: 19,
     name: "worker_adapter",
     sql: WORKER_ADAPTER_SQL,
+  },
+  {
+    version: 20,
+    name: "pins",
+    sql: PINS_SQL,
   },
 ];
 

@@ -13,6 +13,7 @@ import type {
   Message,
   Run,
   ModelList,
+  Pin,
   PluginRecord,
   Routine,
   Settings,
@@ -223,6 +224,8 @@ export const sampleSshDevice: Device = {
   lastSeenAt: null,
   revoked: false,
 };
+
+export const samplePin: Pin = { scope: "bot", target: "bot-test", device: "dev-1" };
 
 export const sampleRun: Run = {
   id: "20260102-0304-say-hello",
@@ -657,6 +660,12 @@ export const METHOD_SAMPLES: MethodSamples = {
   },
   "device.rename": { params: [{ id: "dev-1", name: "Home", key: "k-30" }], result: [sampleDevice] },
   "device.revoke": { params: [{ id: "dev-1", key: "k-19" }], result: [{}] },
+  "pin.list": { params: [{}], result: [{ pins: [samplePin] }] },
+  "pin.set": {
+    params: [{ scope: "bot", target: "bot-test", device: "dev-1", key: "k-45" }],
+    result: [samplePin],
+  },
+  "pin.clear": { params: [{ scope: "bot", target: "bot-test", key: "k-46" }], result: [{}] },
   "run.list": {
     params: [{}, { device: "dev-1" }],
     result: [
@@ -832,4 +841,5 @@ export const EVENT_SAMPLES: EventSamples = {
     { change: "appearance", bot: "bot-test", avatarId: "star", colorSlot: 3, displayName: "Ada" },
     { change: "appearance", bot: "bot-test" },
   ],
+  pin: [{ pins: [samplePin] }],
 };
