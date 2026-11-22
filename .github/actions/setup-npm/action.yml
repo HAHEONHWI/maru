@@ -1,5 +1,8 @@
 name: setup-npm
-description: Node 24, npm cache, and node_modules restore (skip npm ci on hit)
+description: >-
+  Node 24 and node_modules. GitHub-hosted runners restore the npm and
+  node_modules caches (skip npm ci on hit); self-hosted runners skip both
+  remote caches and run npm ci from their own ~/.npm.
 inputs:
   node-version:
     description: Node.js version
@@ -15,12 +18,20 @@ inputs:
 runs:
   using: composite
   steps:
+    # Remote caches pay off only on GitHub-hosted (ephemeral) runners. A
+    # self-hosted runner keeps ~/.npm on disk, so npm ci takes seconds there,
+    # while downloading the ~1.2 GB npm cache took 10+ minutes per job on the
+    # Mac (and could time out). package-manager-cache must be off too:
+    # setup-node otherwise enables the npm cache on its own because
+    # package.json has a packageManager field.
     - uses: actions/setup-node@v7
       with:
         node-version: ${{ inputs.node-version }}
-        cache: npm
+        cache: ${{ runner.environment == 'github-hosted' && 'npm' || '' }}
+        package-manager-cache: ${{ runner.environment == 'github-hosted' }}
     - name: Restore node_modules
       id: nm
+      if: runner.environment == 'github-hosted'
       uses: actions/cache@v4
       with:
         path: |
