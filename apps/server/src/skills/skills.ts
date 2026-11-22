@@ -1,5 +1,5 @@
-import { chmodSync, closeSync, existsSync, lstatSync, mkdirSync, openSync, readFileSync, readSync, readdirSync, statSync, symlinkSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { chmodSync, closeSync, existsSync, lstatSync, mkdirSync, openSync, readFileSync, readSync, readdirSync, readlinkSync, statSync, symlinkSync, unlinkSync } from "node:fs";
+import { dirname, join, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { errorCode } from "../daemon/errors.js";
 import { DIRECTORY_MODE } from "../daemon/paths.js";
@@ -51,7 +51,8 @@ export function readSkill(dataDir: string, name: string): string | null {
 
 /**
  * Link each shipped skill into `<data>/skills/<name>` when that name is
- * absent. A name the data directory already has is left as it is.
+ * absent. A name the data directory already has is left as it is, except a
+ * link to a shipped skill that no longer exists, which is removed.
  */
 export function ensureShippedSkills(dataDir: string): void {
   const shipped = shippedSkillsRoot();
@@ -59,6 +60,7 @@ export function ensureShippedSkills(dataDir: string): void {
   const root = skillsRoot(dataDir);
   mkdirSync(root, { recursive: true, mode: DIRECTORY_MODE });
   chmodSync(root, DIRECTORY_MODE);
+  removeStaleLinks(root, shipped);
   let names: string[];
   try {
     names = readdirSync(shipped);
@@ -83,6 +85,27 @@ export function ensureShippedSkills(dataDir: string): void {
       if (errorCode(error) !== "ENOENT") throw error;
     }
     symlinkSync(source, dest);
+  }
+}
+
+/** Remove links into the shipped folder whose skill is no longer shipped, so the name is free again. */
+function removeStaleLinks(root: string, shipped: string): void {
+  let names: string[];
+  try {
+    names = readdirSync(root);
+  } catch {
+    return;
+  }
+  for (const name of names) {
+    const link = join(root, name);
+    try {
+      if (!lstatSync(link).isSymbolicLink()) continue;
+      const target = resolve(root, readlinkSync(link));
+      if (!target.startsWith(shipped + sep) || existsSync(target)) continue;
+      unlinkSync(link);
+    } catch {
+      continue;
+    }
   }
 }
 
