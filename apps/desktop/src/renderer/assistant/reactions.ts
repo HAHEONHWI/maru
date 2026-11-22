@@ -15,7 +15,7 @@ export type LocalReactionStore = {
   write(sessionKey: string, messageId: string, emojis: string[]): void
 }
 
-export const LOCAL_ONLY_REASON = 'This message has no Gateway id yet.'
+export const LOCAL_ONLY_REASON = 'This message has no server id yet.'
 
 /** Builds the views for one message from Gateway summaries, keeping what this device knows. */
 export function mergeReactions(

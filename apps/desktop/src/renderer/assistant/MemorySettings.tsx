@@ -715,13 +715,13 @@ export function MemorySettings() {
   if (!memory) {
     return (
       <p className="settings-row-description">
-        Memory settings need the desktop app connected to a Gateway.
+        Memory settings need the desktop app connected to Maru Server.
       </p>
     )
   }
 
   if (agents.length === 0 || !selectedAgentId) {
-    return <p className="settings-row-description">No bots yet. Connect to the Gateway first.</p>
+    return <p className="settings-row-description">No bots yet. Connect to Maru Server first.</p>
   }
 
   return (
