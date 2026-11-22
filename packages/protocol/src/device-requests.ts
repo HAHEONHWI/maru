@@ -1,6 +1,6 @@
 import { anyObject, protocolError, stringRecord, type ProtocolError } from "./frames.js";
 import { id, timestamp, workerPrompt } from "./model.js";
-import { array, boolean, integer, isPlainObject, nullable, object, parse, string, type Infer, type Issue, type Schema } from "./schema.js";
+import { array, boolean, integer, isPlainObject, nullable, object, oneOf, parse, string, type Infer, type Issue, type Schema } from "./schema.js";
 
 export const DEVICE_REQUESTS = {
   "device.ping": {
@@ -40,6 +40,27 @@ export const DEVICE_REQUESTS = {
   },
   "worker.events.ack": {
     params: object({ through: integer({ min: 0 }) }),
+    part: object({}),
+    result: object({}),
+  },
+  "terminal.attach": {
+    params: object({
+      terminal: id,
+      tmux: string({ min: 1, max: 300 }),
+      mode: oneOf(["watch", "control"]),
+      cols: integer({ min: 1, max: 1000 }),
+      rows: integer({ min: 1, max: 1000 }),
+    }),
+    part: object({ data: string({ max: 200000 }) }),
+    result: object({ exitCode: nullable(integer()) }),
+  },
+  "terminal.write": {
+    params: object({ terminal: id, data: string({ max: 200000 }) }),
+    part: object({}),
+    result: object({}),
+  },
+  "terminal.resize": {
+    params: object({ terminal: id, cols: integer({ min: 1, max: 1000 }), rows: integer({ min: 1, max: 1000 }) }),
     part: object({}),
     result: object({}),
   },

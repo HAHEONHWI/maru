@@ -67,4 +67,22 @@ export const DEVICE_REQUEST_SAMPLES: DeviceRequestSamples = {
     part: [{}],
     result: [{}],
   },
+  "terminal.attach": {
+    params: [
+      { terminal: "term-1", tmux: "maru-runs:20260102-0304-say-hello", mode: "control", cols: 120, rows: 40 },
+      { terminal: "term-2", tmux: "maru-runs:20260102-0304-say-hello", mode: "watch", cols: 80, rows: 24 },
+    ],
+    part: [{ data: "aGVsbG8K" }, { data: "" }],
+    result: [{ exitCode: 0 }, { exitCode: null }],
+  },
+  "terminal.write": {
+    params: [{ terminal: "term-1", data: "bHMgLWxhCg==" }],
+    part: [{}],
+    result: [{}],
+  },
+  "terminal.resize": {
+    params: [{ terminal: "term-1", cols: 120, rows: 40 }],
+    part: [{}],
+    result: [{}],
+  },
 };
