@@ -42,7 +42,7 @@ type(scope): summary in the imperative, lower case, no trailing period
 Prefer an existing scope. Most-used first:
 
 - `desktop`: the Electron app in `apps/desktop`
-- `assistant`: OpenClaw bot behavior and bundled skills
+- `assistant`: bot behavior and bundled skills
 - `openclaw-bridge` (older commits: `bridge`), `memory-import`, `maru-jobs`:
   the packages of the same name
 - `spec`, `adr`, `design`, `product`, `future`: with `docs`, the document

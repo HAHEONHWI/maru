@@ -1,6 +1,6 @@
 # Contributing to Maru
 
-Thanks for your interest! Maru is currently a personal project in early development, but it is run like an open-source project from day one.
+Thanks for your interest! Maru is in early development and has one maintainer. Issues and pull requests are welcome.
 
 ## Host tools for Runs and terminals
 
@@ -12,13 +12,13 @@ Background runs and lasting terminals need **tmux** on each runs location. The L
 2. **Spec first.** Non-trivial features start with a spec in `docs/specs/`. Architecture decisions get an ADR in `docs/adr/`.
 3. **Branch.** `type/short-description`, e.g. `feat/assistant-panel`.
 4. **Commit** using [Conventional Commits](https://www.conventionalcommits.org/): `feat(assistant): stream replies`, `fix(sync): …`, `docs: …`, `chore: …`.
-5. **Open a PR** using the template. The PR title must also follow Conventional Commits; it becomes the merge commit title and a changelog line ([commit-titles skill](.claude/skills/commit-titles/SKILL.md)). CI does not run on PRs: run `npm run check` locally and paste the result; CI `check` runs on pushes to `main`. AI agents must also follow [docs/agent-pr-hygiene.md](docs/agent-pr-hygiene.md) (PR labels, English metadata, verification commands).
+5. **Open a PR** using the template. The PR title must also follow Conventional Commits; it becomes the merge commit title and a changelog line ([commit-titles skill](.claude/skills/commit-titles/SKILL.md)). CI does not run on PRs, because the CI runners are the maintainer's own machines and never run code from a pull request. Run `npm run check` locally and paste the command and its result in the PR; CI `check` runs on pushes to `main`. AI agents must also follow [docs/agent-pr-hygiene.md](docs/agent-pr-hygiene.md) (PR labels, English metadata, verification commands).
 6. **Run the same checks as CI locally** before asking for review: `npm run check` (Node 24 / npm from `.nvmrc` and `packageManager`). Use `npm run test:changed` alone when you only need affected tests; `npm test` still runs the full suite. Cursor Cloud Agents should run `bash scripts/cloud-agent-setup.sh` first.
-7. **CI must pass.** `main` is protected; PRs land as merge commits so every branch commit stays in history (squash and rebase are disabled).
+7. **Merging.** `main` is protected and the maintainer merges. PRs land as merge commits so every branch commit stays in history (squash and rebase are disabled).
 
 ## Privacy: never commit personal data
 
-Maru will be a public repository. Do not commit:
+Maru is a public repository. Do not commit:
 
 - Real names, email addresses, phone numbers, postal addresses, account IDs.
 - Tokens, keys, passwords, cookies, OAuth grants.
@@ -38,7 +38,9 @@ Keep private material in a private directory outside the repo and never referenc
 
 Record it in `docs/PROVENANCE.md` with source repo, path, commit, and license or permission. Apache-2.0 or other notice-bearing code also needs its notices in `THIRD_PARTY_NOTICES.md`.
 
-## Releases
+## Releases (maintainer)
+
+This section and the two below describe what the maintainer does to ship a build. They need the repository's signing secrets and release bucket, so contributors do not need them.
 
 Releases are cut on demand, usually when a milestone is done or a fix needs to ship.
 To start one, run the `release-please` workflow from the Actions tab (Run workflow) or
@@ -47,7 +49,7 @@ Conventional Commits on `main`; ordinary merges to `main` do not open release PR
 Versions stay on the `0.x` line while pre-1.0: `feat` bumps minor, `fix` bumps patch.
 Merging the release PR tags `vX.Y.Z` and updates `CHANGELOG.md`.
 The same PR also bumps workspace `package.json` / `package-lock.json` versions
-(`apps/desktop`, `packages/openclaw-bridge`, `packages/memory-import`) via
+(`apps/desktop`, `packages/memory-import`) via
 `extra-files` in `release-please-config.json`, so electron-builder asset names
 match the tag.
 Ship `1.0.0` only by explicit decision (commit footer `Release-As: 1.0.0`).

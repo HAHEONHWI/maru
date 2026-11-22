@@ -29,7 +29,7 @@ extraResources:
     to: fonts/NOTICE
 
 # Writes app-update.yml into the package and emits latest-*.yml + blockmaps.
-# Public feed is Cloudflare R2 (repo stays private). CI uploads with aws s3;
+# Public feed is Cloudflare R2. CI uploads with aws s3;
 # do not put credentials here. --publish never on dist scripts.
 publish:
   provider: generic

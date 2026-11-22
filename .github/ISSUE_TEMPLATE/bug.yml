@@ -22,7 +22,7 @@ body:
     attributes:
       label: Platform
       multiple: true
-      options: [Desktop (macOS), Web, iOS, Home server, OpenClaw Gateway]
+      options: [Desktop (macOS), Desktop (Linux), Maru Server / CLI, Installer]
     validations:
       required: true
   - type: input

@@ -3,7 +3,7 @@
 # Usage: curl -fsSL https://maru.chaeyn.com/install.sh | sh
 #        curl -fsSL https://maru.chaeyn.com/install.sh | sh -s -- --server
 # The landing page serves this file; downloads come from the public R2 host
-# https://releases.maru.chaeyn.com (repo can stay private).
+# https://releases.maru.chaeyn.com.
 #
 # Env:
 #   MARU_VERSION         release tag or "latest" (default: latest). Accepts v0.2.1 or 0.2.1
