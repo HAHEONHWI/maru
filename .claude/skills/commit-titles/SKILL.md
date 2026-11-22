@@ -42,6 +42,8 @@ type(scope): summary in the imperative, lower case, no trailing period
 Prefer an existing scope. Most-used first:
 
 - `desktop`: the Electron app in `apps/desktop`
+- `server`: Maru Server and the `maru` CLI in `apps/server`. Write `server`,
+  not `maru-server` (older commits used `maru-server`)
 - `assistant`: bot behavior and bundled skills
 - `openclaw-bridge` (older commits: `bridge`), `memory-import`, `maru-jobs`:
   the packages of the same name
@@ -58,6 +60,7 @@ Omit the scope only for changes that span the whole repo (e.g. `chore: …`).
 feat(desktop): show a bot's Workers as one list above the composer
 fix(desktop): focus the composer after a file is attached
 test(desktop): tear down the Workers e2e tmux server after each test
+fix(server): exit maru serve on SIGTERM while a client is connected
 docs(spec): document the local CI parity script
 ci: run check on main pushes only, on the Linux runner
 chore(deps): bump vitest to 5.1.0
