@@ -108,7 +108,7 @@ describe('launch script', () => {
     })
     expect(script).toContain('engine=codex\nnotify=1\n')
     expect(script).toContain('command -v codex')
-    expect(script).toContain('"$3" -- "$(cat "$dir/prompt.txt")"')
+    expect(script).toContain('"$cli" "$@" -- "$(cat "$dir/prompt.txt")"')
     expect(LAUNCH_ENGINES.codex).toEqual({ bins: ['codex'], label: 'Codex' })
     expect(parseLaunch('E no-engine\n', 'This Mac', 'codex')).toEqual({
       ok: false,
@@ -148,6 +148,25 @@ describe('launch script', () => {
     expect(seen.ok && seen.stdout).toBe(`PATH=${elsewhere}:${bin}:/usr/bin:/bin:${home}/.local/bin:/opt/homebrew/bin:/usr/local/bin|${cli}`)
     const missing = await exec('sh -s', launchScript({ ...plan, bin: join(home, 'no-such-codex') }))
     expect(missing.ok && parseLaunch(missing.stdout, 'This Mac', 'codex')).toEqual({ ok: false, reason: 'Codex is not installed on This Mac.' })
+  })
+
+  it('passes the given CLI arguments before the prompt, and none when none are given', async () => {
+    const plan = { place, key, engine: 'codex', folder: '~/code/app', prompt: '-run it', ownerSession: null, notify: true } as const
+    const fixed = () => 'abc'
+    expect(launchScript({ ...plan, args: [] }, fixed)).toBe(launchScript(plan, fixed))
+    const cli = join(bin, 'codex')
+    await writeFile(cli, '#!/bin/sh\nfor a in "$@"; do printf \'%s\\n\' "$a"; done > "$HOME/codex-args.txt"\nexit 0\n')
+    await chmod(cli, 0o755)
+    const result = await exec('sh -s', launchScript({ ...plan, args: ['--dangerously-bypass-approvals-and-sandbox', "it's"] }))
+    expect(result.ok && parseLaunch(result.stdout, 'This Mac', 'codex')).toMatchObject({ ok: true })
+    const command = (await tmuxCalls()).find((call) => call[0] === 'new-session')?.at(-1) ?? ''
+    const ran = await exec(`set -- ${command.slice(command.indexOf('exec env ') + 'exec env '.length)}; shift; "$@"`)
+    expect(ran.ok).toBe(true)
+    expect((await readFile(join(home, 'codex-args.txt'), 'utf8')).split('\n').slice(0, 3)).toEqual([
+      '--dangerously-bypass-approvals-and-sandbox',
+      "it's",
+      '--',
+    ])
   })
 
   it('records the owning bot session and notify flag in meta.txt', async () => {

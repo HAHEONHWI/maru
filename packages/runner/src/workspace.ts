@@ -126,7 +126,9 @@ function delimiterFor(text: string, random: () => string): string {
 
 const RUN_SH = `dir=$1
 cd "$2" || exit 1
-"$3" -- "$(cat "$dir/prompt.txt")"
+cli=$3
+shift 3
+"$cli" "$@" -- "$(cat "$dir/prompt.txt")"
 code=$?
 printf '%s\\n' "$code" > "$dir/exit_code"
 date -u +%Y-%m-%dT%H:%M:%SZ > "$dir/ended_at"
@@ -144,6 +146,7 @@ export interface LaunchPlan {
   readonly notify: boolean
   readonly env?: Readonly<Record<string, string>>
   readonly bin?: string
+  readonly args?: readonly string[]
 }
 
 export function isEnvName(name: string): boolean {
@@ -155,6 +158,10 @@ function launchEnv(env: Readonly<Record<string, string>> = {}): string {
     .filter(([name]) => isEnvName(name))
     .map(([name, value]) => ` ${name}=$(q ${shellQuote(value)})`)
     .join('')
+}
+
+function launchArgs(args: readonly string[] = []): string {
+  return args.map((arg) => ` $(q ${shellQuote(arg)})`).join('')
 }
 
 
@@ -204,7 +211,7 @@ cat > "$dir/run.sh" <<'MARU_RUN_SH'
 ${RUN_SH}MARU_RUN_SH
 date -u +%Y-%m-%dT%H:%M:%SZ > "$dir/started_at"
 chan="maru-start-$key"
-cmd="tmux wait-for $chan; exec env PATH=$(q "$PATH")${launchEnv(plan.env)} sh $(q "$dir/run.sh") $(q "$dir") $(q "$folder") $(q "$cli")"
+cmd="tmux wait-for $chan; exec env PATH=$(q "$PATH")${launchEnv(plan.env)} sh $(q "$dir/run.sh") $(q "$dir") $(q "$folder") $(q "$cli")${launchArgs(plan.args)}"
 if tmux has-session -t =${session} 2>/dev/null; then
   tmux new-window -d -t =${session}: -n "$key" -c "$folder" "$cmd"
 else
@@ -291,6 +298,7 @@ export async function launch(
     notify: input.notify !== false,
     ...(input.env === undefined ? {} : { env: input.env }),
     ...(input.bin === undefined ? {} : { bin: input.bin }),
+    ...(input.args === undefined ? {} : { args: input.args }),
   }
   const result = await source.exec('sh -s', launchScript(plan))
   if (!result.ok) {
