@@ -10,9 +10,12 @@ import {
   type Params,
   type Result,
 } from '@chaeyn/maru-protocol'
+import type { ChatGptCredential } from '@chaeyn/maru-sign-in'
 import { isLoopbackUrl } from '../../shared/connection'
+import { LOCAL_LOCATION, sshLocation } from '../../shared/runs'
 import {
   buildSubscriptionsSnapshot,
+  CLAUDE_SIGN_IN_COMMAND,
   type AddSubscriptionInput,
   type ConnectedServerSummary,
   type ServerAccountEntry,
@@ -43,14 +46,22 @@ export type ServerAccountsService = {
   signOut(input: SubscriptionActionInput): Promise<SubscriptionActionResult>
   test(input: SubscriptionActionInput): Promise<SubscriptionActionResult>
   add(input: AddSubscriptionInput): Promise<SubscriptionActionResult>
+  cancel(input: SubscriptionActionInput): Promise<SubscriptionActionResult>
   stop(): void
 }
+
+export type ChatGptSignIn = (input: {
+  clientId?: string
+  signal: AbortSignal
+}) => Promise<ChatGptCredential>
 
 export type ServerAccountsServiceDeps = {
   sources: readonly ServerAccountSource[]
   platform?: string
   newId?: () => string
   log?: (message: string) => void
+  chatgptSignIn?: ChatGptSignIn
+  sshHosts?: () => Promise<readonly string[]>
 }
 
 export function deriveServerDeviceName(url: string | null, platform: string): string {
@@ -88,8 +99,38 @@ type TrackedServer = {
   offStatus: () => void
 }
 
+type PendingSignIn = {
+  readonly serverId: string
+  readonly accountId: string
+  readonly controller: AbortController
+}
+
 function errorText(error: unknown): string {
   return error instanceof Error ? error.message : String(error)
+}
+
+function codeOf(error: unknown): unknown {
+  return typeof error === 'object' && error !== null && 'code' in error ? error.code : undefined
+}
+
+function chatgptErrorText(error: unknown, cancelled: boolean): string {
+  if (cancelled) return 'Sign-in cancelled.'
+  const name = error instanceof Error ? error.name : ''
+  const code = codeOf(error)
+  if (name === 'ChatGptSignInError' && code === 'scope') {
+    return 'Plan sharing was not granted. Sign in again and allow Maru to use your plan, or add an API key.'
+  }
+  if (name === 'ChatGptSignInError' && code === 'access_denied') {
+    return 'The sign-in was declined in the browser.'
+  }
+  if (name === 'OAuthError' && code === 'timeout') {
+    return 'The sign-in timed out. Select Sign in to try again.'
+  }
+  return `ChatGPT sign-in failed: ${errorText(error)}`
+}
+
+function bareHost(host: string): string {
+  return host.slice(host.lastIndexOf('@') + 1).toLowerCase()
 }
 
 export function createServerAccountsService(
@@ -99,6 +140,8 @@ export function createServerAccountsService(
   const newId = deps.newId ?? randomUUID
   const listeners = new Set<(snapshot: SubscriptionsSnapshot) => void>()
   const tracked = new Map<string, TrackedServer>()
+  const pending = new Map<string, PendingSignIn>()
+  const pendingKey = (serverId: string, accountId: string) => `${serverId}\u0000${accountId}`
 
   const deviceNameFor = (state: TrackedServer): string =>
     state.primaryName ??
@@ -126,7 +169,11 @@ export function createServerAccountsService(
         })
       }
     }
-    return buildSubscriptionsSnapshot(servers, entries)
+    return buildSubscriptionsSnapshot(
+      servers,
+      entries,
+      [...pending.values()].map(({ serverId, accountId }) => ({ serverId, accountId })),
+    )
   }
 
   let current = buildSnapshot()
@@ -238,6 +285,64 @@ export function createServerAccountsService(
     return state
   }
 
+  const claudeLocation = async (state: TrackedServer): Promise<string | null> => {
+    const url = state.source.url()
+    if (!url) return null
+    if (isLoopbackUrl(url)) return LOCAL_LOCATION
+    let hostname = ''
+    try {
+      hostname = new URL(url).hostname.toLowerCase()
+    } catch {
+      hostname = ''
+    }
+    const names = [hostname, state.primaryName?.toLowerCase() ?? ''].filter((name) => name !== '')
+    const hosts = (await deps.sshHosts?.().catch(() => [])) ?? []
+    const match = hosts.find((host) =>
+      names.some((name) => name === bareHost(host) || name === host.toLowerCase()),
+    )
+    return match ? sshLocation(match) : null
+  }
+
+  const signInChatGpt = async (
+    state: TrackedServer,
+    input: { accountId: string; label: string; clientId?: string },
+  ): Promise<SubscriptionActionResult> => {
+    if (!deps.chatgptSignIn) {
+      return { ok: false, error: 'ChatGPT sign-in is not available in this build.' }
+    }
+    const serverId = state.source.serverId
+    const key = pendingKey(serverId, input.accountId)
+    if (pending.has(key)) return { ok: false, error: 'A sign-in is already open for this account.' }
+    const controller = new AbortController()
+    pending.set(key, { serverId, accountId: input.accountId, controller })
+    emit()
+    try {
+      const credential = await deps.chatgptSignIn({
+        ...(input.clientId === undefined ? {} : { clientId: input.clientId }),
+        signal: controller.signal,
+      })
+      const added = await state.source.call('account.add', {
+        kind: 'chatgpt',
+        id: input.accountId,
+        label: input.label,
+        clientId: credential.clientId,
+        accessToken: credential.accessToken,
+        refreshToken: credential.refreshToken,
+        expiresAt: credential.expiresAt,
+        scopes: [...credential.scopes],
+        idToken: credential.idToken,
+      })
+      state.accounts.set(added.id, added)
+      return { ok: true, message: 'Signed in. Your plan is shared with Maru Server.' }
+    } catch (error) {
+      deps.log?.(`ChatGPT sign-in failed for ${serverId}: ${String(codeOf(error) ?? 'error')}`)
+      return { ok: false, error: chatgptErrorText(error, controller.signal.aborted) }
+    } finally {
+      pending.delete(key)
+      emit()
+    }
+  }
+
   return {
     snapshot: () => current,
     onChange(listener) {
@@ -272,25 +377,40 @@ export function createServerAccountsService(
       const account = state.accounts.get(input.accountId)
       if (!account) return { ok: false, error: 'Account not found on that server.' }
       if (account.kind === 'chatgpt') {
-        const device = deviceNameFor(state)
-        return {
-          ok: false,
-          error: `Run maru account signin ${account.id} --label "${account.label}" on ${device} to sign in.`,
-        }
+        return signInChatGpt(state, {
+          accountId: account.id,
+          label: account.label,
+          clientId: account.clientId,
+        })
       }
       try {
         const result = await state.source.call('account.test', { id: input.accountId })
         if (result.outcome === 'ok') return { ok: true, message: 'Signed in.' }
-        if (account.kind === 'subscription') {
+        if (account.kind !== 'subscription') {
+          return { ok: false, error: result.error || 'Sign-in check failed.' }
+        }
+        const location = await claudeLocation(state)
+        if (location) {
           return {
-            ok: false,
-            error: `Sign in with Claude Code on ${deviceNameFor(state)}, then select Sign in again.`,
+            ok: true,
+            message: 'Finish signing in to Claude Code in the terminal, then select Sign in again.',
+            terminal: { location, command: CLAUDE_SIGN_IN_COMMAND },
           }
         }
-        return { ok: false, error: result.error || 'Sign-in check failed.' }
+        return {
+          ok: false,
+          error: `Run this on ${deviceNameFor(state)}, then select Sign in again.`,
+          command: CLAUDE_SIGN_IN_COMMAND,
+        }
       } catch (error) {
         return { ok: false, error: errorText(error) }
       }
+    },
+    async cancel(input) {
+      const entry = pending.get(pendingKey(input.serverId, input.accountId))
+      if (!entry) return { ok: false, error: 'No sign-in is open for this account.' }
+      entry.controller.abort()
+      return { ok: true }
     },
     async add(input) {
       const state = requireConnected(input.serverId)
@@ -300,6 +420,17 @@ export function createServerAccountsService(
       }
       const label = input.label.trim()
       if (label.length === 0) return { ok: false, error: 'Enter a label for this account.' }
+      if (input.kind === 'chatgpt') {
+        const existing = state.accounts.get(input.id)
+        if (existing && existing.kind !== 'chatgpt') {
+          return { ok: false, error: 'That account id is already used.' }
+        }
+        return signInChatGpt(state, {
+          accountId: input.id,
+          label,
+          ...(existing?.kind === 'chatgpt' ? { clientId: existing.clientId } : {}),
+        })
+      }
       try {
         if (input.kind === 'subscription') {
           const added = await state.source.call('account.add', {
@@ -337,6 +468,7 @@ export function createServerAccountsService(
       }
     },
     stop() {
+      for (const entry of pending.values()) entry.controller.abort()
       for (const state of tracked.values()) {
         state.offEvent()
         state.offStatus()

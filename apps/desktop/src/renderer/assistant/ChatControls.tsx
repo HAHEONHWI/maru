@@ -1,6 +1,6 @@
 import * as Dialog from '@radix-ui/react-dialog'
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu'
-import { useState } from 'react'
+import { Fragment, useState } from 'react'
 import {
   DEFAULT_CHOICE,
   isPermissionMode,
@@ -25,7 +25,13 @@ import {
 /** Short menus show every item, so a disabled item's reason is never scrolled away. */
 const SCROLL_AFTER = 7
 
-type Item = { id: string; label: string; detail?: string; disabledReason?: string | null }
+type Item = {
+  id: string
+  label: string
+  detail?: string
+  disabledReason?: string | null
+  group?: string
+}
 
 export function ChoiceMenu({
   name,
@@ -60,6 +66,9 @@ export function ChoiceMenu({
 }) {
   const container = usePortalContainer()
   const label = `${name}: ${text}`
+  const rows =
+    items.length +
+    items.filter((item, index) => item.group && item.group !== items[index - 1]?.group).length
   const content = (
     <>
       {icon && <Icon name={icon} size={14} />}
@@ -95,7 +104,7 @@ export function ChoiceMenu({
       </DropdownMenu.Trigger>
       <DropdownMenu.Portal container={container}>
         <DropdownMenu.Content
-          className={items.length > SCROLL_AFTER ? 'menu menu-scroll' : 'menu'}
+          className={rows > SCROLL_AFTER ? 'menu menu-scroll' : 'menu'}
           side={side}
           align={align}
           sideOffset={6}
@@ -103,23 +112,28 @@ export function ChoiceMenu({
           aria-label={name}
         >
           <DropdownMenu.RadioGroup value={value} onValueChange={onSelect}>
-            {items.map((item) => (
-              <DropdownMenu.RadioItem
-                key={item.id}
-                value={item.id}
-                className="menu-item choice-item"
-                disabled={Boolean(item.disabledReason)}
-              >
-                <span className="choice-text">
-                  <span className="menu-item-title">{item.label}</span>
-                  {(item.disabledReason ?? item.detail) && (
-                    <span className="choice-detail">{item.disabledReason ?? item.detail}</span>
-                  )}
-                </span>
-                <DropdownMenu.ItemIndicator className="choice-check">
-                  <Icon name="check" size={14} />
-                </DropdownMenu.ItemIndicator>
-              </DropdownMenu.RadioItem>
+            {items.map((item, index) => (
+              <Fragment key={item.id}>
+                {item.group && item.group !== items[index - 1]?.group && (
+                  <DropdownMenu.Label className="menu-group-label">{item.group}</DropdownMenu.Label>
+                )}
+                <DropdownMenu.RadioItem
+                  value={item.id}
+                  className="menu-item choice-item"
+                  disabled={Boolean(item.disabledReason)}
+                  {...(item.group ? { 'aria-label': `${item.label}, ${item.group}` } : {})}
+                >
+                  <span className="choice-text">
+                    <span className="menu-item-title">{item.label}</span>
+                    {(item.disabledReason ?? item.detail) && (
+                      <span className="choice-detail">{item.disabledReason ?? item.detail}</span>
+                    )}
+                  </span>
+                  <DropdownMenu.ItemIndicator className="choice-check">
+                    <Icon name="check" size={14} />
+                  </DropdownMenu.ItemIndicator>
+                </DropdownMenu.RadioItem>
+              </Fragment>
             ))}
           </DropdownMenu.RadioGroup>
           {status && (
@@ -333,8 +347,9 @@ export function ModelControls({
           },
           ...(view?.models ?? []).map((option) => ({
             id: option.ref,
-            label: option.name,
+            label: option.group ? (option.short ?? option.name) : option.name,
             disabledReason: option.unavailable,
+            ...(option.group ? { group: option.group } : {}),
           })),
         ]}
         value={settings.model ?? DEFAULT_CHOICE}

@@ -181,6 +181,7 @@ const subscriptions: SubscriptionsApi = {
   signOut: (input) => ipcRenderer.invoke(SUBSCRIPTIONS_CHANNELS.signOut, input),
   test: (input) => ipcRenderer.invoke(SUBSCRIPTIONS_CHANNELS.test, input),
   add: (input) => ipcRenderer.invoke(SUBSCRIPTIONS_CHANNELS.add, input),
+  cancel: (input) => ipcRenderer.invoke(SUBSCRIPTIONS_CHANNELS.cancel, input),
 }
 
 const agentAppearance: AgentAppearanceApi = {

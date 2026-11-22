@@ -36,6 +36,9 @@ function parseAddInput(raw: unknown): AddSubscriptionInput | null {
   if (typeof value.serverId !== 'string' || value.serverId === '') return null
   if (typeof value.id !== 'string' || value.id === '') return null
   if (typeof value.label !== 'string') return null
+  if (value.kind === 'chatgpt') {
+    return { serverId: value.serverId, kind: 'chatgpt', id: value.id, label: value.label }
+  }
   if (value.kind === 'subscription') {
     if (value.engine !== 'claude') return null
     return {
@@ -119,6 +122,14 @@ export function registerSubscriptionsIpc({
     },
   )
   ipc.handle(
+    SUBSCRIPTIONS_CHANNELS.cancel,
+    async (event, raw: unknown): Promise<SubscriptionActionResult> => {
+      if (!fromWindow(event.sender)) return { ok: false, error: 'Unknown sender.' }
+      const input = parseActionInput(raw)
+      return input ? service.cancel(input) : { ok: false, error: 'Invalid cancel request.' }
+    },
+  )
+  ipc.handle(
     SUBSCRIPTIONS_CHANNELS.add,
     async (event, raw: unknown): Promise<SubscriptionActionResult> => {
       if (!fromWindow(event.sender)) return { ok: false, error: 'Unknown sender.' }
@@ -135,6 +146,7 @@ export function registerSubscriptionsIpc({
       SUBSCRIPTIONS_CHANNELS.signOut,
       SUBSCRIPTIONS_CHANNELS.test,
       SUBSCRIPTIONS_CHANNELS.add,
+      SUBSCRIPTIONS_CHANNELS.cancel,
     ]) {
       ipc.removeHandler(channel)
     }

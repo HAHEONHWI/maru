@@ -91,6 +91,7 @@ function createHarnessApi(initial: ServerAccountEntry[]) {
   const signOut = vi.fn(async () => ({ ok: true as const, message: 'Signed out.' }))
   const test = vi.fn(async () => ({ ok: true as const, message: 'OK.' }))
   const add = vi.fn(async () => ({ ok: true as const, message: 'Added.' }))
+  const cancel = vi.fn(async () => ({ ok: true as const }))
 
   const api: SubscriptionsApi = {
     snapshot: vi.fn(async () => snapshot()),
@@ -102,6 +103,7 @@ function createHarnessApi(initial: ServerAccountEntry[]) {
     signOut,
     test,
     add,
+    cancel,
   }
 
   return {

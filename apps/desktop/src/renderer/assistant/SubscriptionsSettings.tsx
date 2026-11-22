@@ -1,12 +1,18 @@
 import { useState } from 'react'
+import { parseLocationId } from '../../shared/runs'
 import {
   formatUsagePercent,
+  needsBackupAccount,
   type HttpProvider,
   type SubscriptionAccountGroup,
+  type SubscriptionActionInput,
+  type SubscriptionActionResult,
   type SubscriptionDeviceState,
   type SubscriptionRingTone,
   type SubscriptionsApi,
+  type TerminalSignIn,
 } from '../../shared/subscriptions'
+import { openNewTerminal } from '../runs/newTerminal'
 import { ChoiceMenu } from './ChatControls'
 import { useAssistant } from './context'
 import { ProviderRingAvatar } from './ProviderRingAvatar'
@@ -14,6 +20,52 @@ import { Group, Row } from './ui'
 import { useSubscriptions } from './useSubscriptions'
 
 type AddKind = 'api-key' | 'claude' | 'chatgpt'
+
+export type OpenSignInTerminal = (
+  terminal: TerminalSignIn,
+) => Promise<{ ok: true } | { ok: false; reason: string }>
+
+type Feedback = { tone: 'ok' | 'error'; text: string; command?: string }
+
+const openSignInTerminal: OpenSignInTerminal = async (terminal) => {
+  const location = parseLocationId(terminal.location)
+  if (!location) return { ok: false, reason: 'That location is not set up in Workspaces.' }
+  const opened = await openNewTerminal({
+    place: { location, folder: '~' },
+    command: terminal.command,
+  })
+  return opened.ok ? { ok: true } : { ok: false, reason: opened.reason }
+}
+
+const KIND_LABEL: Record<AddKind, string> = {
+  'api-key': 'API key',
+  claude: 'Claude subscription',
+  chatgpt: 'ChatGPT subscription',
+}
+
+function isSigningIn(
+  signingIn: readonly SubscriptionActionInput[],
+  serverId: string,
+  accountId: string | null,
+): boolean {
+  return signingIn.some((entry) => entry.serverId === serverId && entry.accountId === accountId)
+}
+
+function FeedbackLine({ feedback }: { feedback: Feedback }) {
+  return (
+    <div className="subscription-feedback">
+      <p className="status-line" data-tone={feedback.tone} role="status">
+        <span className="status-line-dot" aria-hidden="true" />
+        {feedback.text}
+      </p>
+      {feedback.command && (
+        <code className="subscription-command" aria-label="Command to run">
+          {feedback.command}
+        </code>
+      )}
+    </div>
+  )
+}
 
 const HTTP_PROVIDER_OPTIONS: readonly { id: HttpProvider; label: string }[] = [
   { id: 'anthropic', label: 'Anthropic' },
@@ -46,71 +98,129 @@ const ACTION_LABEL: Record<SubscriptionDeviceState['action'], string> = {
   remove: 'Remove',
 }
 
+function planText(device: SubscriptionDeviceState): string | null {
+  if (device.signingIn) return 'Finish in your browser'
+  if (device.planShared === true) return 'Plan shared'
+  return null
+}
+
 function DeviceRow({
   device,
   busy,
   onSignIn,
   onSignOut,
   onTest,
+  onCancel,
 }: {
   device: SubscriptionDeviceState
   busy: boolean
   onSignIn(): void
   onSignOut(): void
   onTest(): void
+  onCancel(): void
 }) {
   const showError =
+    !device.signingIn &&
     device.error !== null &&
     device.error.trim() !== '' &&
     device.error.trim().toLowerCase() !== device.statusLabel.toLowerCase()
+  const plan = planText(device)
+  const showUsage = device.usageUrl !== null && device.planShared === true && !device.signingIn
 
   return (
-    <div className="subscription-device-row">
+    <div className="subscription-device-row" data-signing-in={device.signingIn || undefined}>
       <div className="subscription-device-info">
         <span className="subscription-device-name">{device.deviceName}</span>
         <span className="subscription-device-status" data-tone={device.tone}>
           <span className="subscription-device-dot" aria-hidden="true" />
           <span>{device.statusLabel}</span>
+          {plan && <span className="subscription-device-error">· {plan}</span>}
           {showError && <span className="subscription-device-error">· {device.error}</span>}
         </span>
+        {device.planShared === false && !device.signingIn && (
+          <span className="subscription-device-hint">
+            Sign in again and allow Maru to use your plan, or add an API key.
+          </span>
+        )}
       </div>
       <div className="inline-controls">
-        {device.canTest && (
-          <button type="button" className="text-button" disabled={busy} onClick={onTest}>
-            Test
-          </button>
+        {showUsage && device.usageUrl && (
+          <a
+            className="link-button"
+            href={device.usageUrl}
+            target="_blank"
+            rel="noreferrer"
+            aria-label={`Usage on ChatGPT for ${device.deviceName}`}
+          >
+            Usage
+          </a>
         )}
-        <button
-          type="button"
-          className="text-button"
-          disabled={busy}
-          onClick={device.action === 'sign-in' ? onSignIn : onSignOut}
-        >
-          {ACTION_LABEL[device.action]}
-        </button>
+        {device.signingIn ? (
+          <button type="button" className="text-button" onClick={onCancel}>
+            Cancel
+          </button>
+        ) : (
+          <>
+            {device.canTest && (
+              <button type="button" className="text-button" disabled={busy} onClick={onTest}>
+                Test
+              </button>
+            )}
+            <button
+              type="button"
+              className="text-button"
+              disabled={busy}
+              onClick={device.action === 'sign-in' ? onSignIn : onSignOut}
+            >
+              {ACTION_LABEL[device.action]}
+            </button>
+          </>
+        )}
       </div>
     </div>
   )
 }
 
-function AccountCard({ group, api }: { group: SubscriptionAccountGroup; api: SubscriptionsApi }) {
+function AccountCard({
+  group,
+  api,
+  openTerminal,
+}: {
+  group: SubscriptionAccountGroup
+  api: SubscriptionsApi
+  openTerminal: OpenSignInTerminal
+}) {
   const [busyKey, setBusyKey] = useState<string | null>(null)
-  const [feedback, setFeedback] = useState<{ tone: 'ok' | 'error'; text: string } | null>(null)
+  const [feedback, setFeedback] = useState<Feedback | null>(null)
   const usage = formatUsagePercent(group.usage)
 
-  const runAction = async (
-    key: string,
-    action: () => Promise<{ ok: true; message?: string } | { ok: false; error: string }>,
-  ) => {
+  const runAction = async (key: string, action: () => Promise<SubscriptionActionResult>) => {
     setBusyKey(key)
     setFeedback(null)
     try {
       const result = await action()
-      if (result.ok) {
-        if (result.message) setFeedback({ tone: 'ok', text: result.message })
-      } else {
-        setFeedback({ tone: 'error', text: result.error })
+      if (!result.ok) {
+        setFeedback({
+          tone: 'error',
+          text: result.error,
+          ...(result.command ? { command: result.command } : {}),
+        })
+        return
       }
+      if (result.terminal) {
+        const opened = await openTerminal(result.terminal)
+        setFeedback(
+          opened.ok
+            ? { tone: 'ok', text: result.message ?? 'Opened a terminal.' }
+            : {
+                tone: 'error',
+                text: `${opened.reason} Run this instead, then select Sign in again.`,
+                command: result.terminal.command,
+              },
+        )
+        return
+      }
+      if (result.message) setFeedback({ tone: 'ok', text: result.message })
     } catch (caught) {
       setFeedback({
         tone: 'error',
@@ -147,37 +257,22 @@ function AccountCard({ group, api }: { group: SubscriptionAccountGroup; api: Sub
       <div className="subscription-device-list" role="list" aria-label={`${group.label} devices`}>
         {group.devices.map((device) => {
           const rowKey = `${device.serverId}:${device.accountId}`
+          const input = { serverId: device.serverId, accountId: device.accountId }
           return (
             <div key={rowKey} role="listitem">
               <DeviceRow
                 device={device}
                 busy={busyKey !== null}
-                onSignIn={() =>
-                  void runAction(rowKey, () =>
-                    api.signIn({ serverId: device.serverId, accountId: device.accountId }),
-                  )
-                }
-                onSignOut={() =>
-                  void runAction(rowKey, () =>
-                    api.signOut({ serverId: device.serverId, accountId: device.accountId }),
-                  )
-                }
-                onTest={() =>
-                  void runAction(rowKey, () =>
-                    api.test({ serverId: device.serverId, accountId: device.accountId }),
-                  )
-                }
+                onSignIn={() => void runAction(rowKey, () => api.signIn(input))}
+                onSignOut={() => void runAction(rowKey, () => api.signOut(input))}
+                onTest={() => void runAction(rowKey, () => api.test(input))}
+                onCancel={() => void api.cancel(input)}
               />
             </div>
           )
         })}
       </div>
-      {feedback && (
-        <p className="status-line" data-tone={feedback.tone} role="status">
-          <span className="status-line-dot" aria-hidden="true" />
-          {feedback.text}
-        </p>
-      )}
+      {feedback && <FeedbackLine feedback={feedback} />}
     </div>
   )
 }
@@ -185,29 +280,53 @@ function AccountCard({ group, api }: { group: SubscriptionAccountGroup; api: Sub
 function AddSubscriptionCard({
   api,
   servers,
+  signingIn,
+  initialKind,
   onDone,
 }: {
   api: SubscriptionsApi
   servers: readonly { serverId: string; deviceName: string }[]
+  signingIn: readonly SubscriptionActionInput[]
+  initialKind: AddKind
   onDone(): void
 }) {
   const [serverId, setServerId] = useState(servers[0]?.serverId ?? '')
-  const [kind, setKind] = useState<AddKind>('api-key')
+  const [kind, setKind] = useState<AddKind>(initialKind)
   const [provider, setProvider] = useState<HttpProvider>('anthropic')
   const [label, setLabel] = useState('')
   const [apiKey, setApiKey] = useState('')
   const [baseUrl, setBaseUrl] = useState('')
   const [busy, setBusy] = useState(false)
-  const [feedback, setFeedback] = useState<{ tone: 'ok' | 'error'; text: string } | null>(null)
+  const [pendingId, setPendingId] = useState<string | null>(null)
+  const [feedback, setFeedback] = useState<Feedback | null>(null)
 
   const targetServer = servers.find((server) => server.serverId === serverId) ?? servers[0]
   const resolvedServerId = targetServer?.serverId ?? ''
+  const waiting = isSigningIn(signingIn, resolvedServerId, pendingId)
 
   const submit = async () => {
     if (!resolvedServerId) return
     setBusy(true)
     setFeedback(null)
     try {
+      if (kind === 'chatgpt') {
+        const id = slugAccountId('chatgpt', label || 'chatgpt')
+        setPendingId(id)
+        const result = await api.add({
+          serverId: resolvedServerId,
+          kind: 'chatgpt',
+          id,
+          label: label.trim() || 'ChatGPT',
+        })
+        setPendingId(null)
+        if (!result.ok) {
+          setFeedback({ tone: 'error', text: result.error })
+          return
+        }
+        setLabel('')
+        onDone()
+        return
+      }
       if (kind === 'claude') {
         const result = await api.add({
           serverId: resolvedServerId,
@@ -268,14 +387,10 @@ function AddSubscriptionCard({
       <Row label="Kind" description="Choose a subscription or API key.">
         <ChoiceMenu
           name="Subscription kind"
-          text={
-            kind === 'api-key'
-              ? 'API key'
-              : kind === 'claude'
-                ? 'Claude subscription'
-                : 'ChatGPT subscription'
+          text={KIND_LABEL[kind]}
+          availability={
+            busy ? { ok: false, reason: 'Finish or cancel the sign-in first.' } : { ok: true }
           }
-          availability={{ ok: true }}
           items={[
             { id: 'api-key', label: 'API key' },
             { id: 'claude', label: 'Claude subscription' },
@@ -289,81 +404,107 @@ function AddSubscriptionCard({
           }}
         />
       </Row>
-      {kind === 'chatgpt' ? (
-        <div className="subscription-add-note">
-          <p className="settings-row-description">
-            ChatGPT sign-in uses OpenAI token sharing directly on your Maru Server so tokens never
-            pass through the desktop UI. Run on {targetServer?.deviceName ?? 'your server'}:
-          </p>
-          <code className="subscription-command">
-            maru account signin chatgpt --label &quot;you@example.com&quot;
-          </code>
-        </div>
-      ) : (
+      <Row
+        label="Label"
+        description={
+          kind === 'chatgpt'
+            ? 'Shown in the sidebar rail and Settings. Use the ChatGPT account email to group it across devices.'
+            : 'Shown in the sidebar rail and Settings. Use an account email to group across devices.'
+        }
+      >
+        <input
+          className="text-input"
+          aria-label="Subscription label"
+          autoComplete="off"
+          spellCheck={false}
+          disabled={busy}
+          placeholder={
+            kind === 'claude'
+              ? 'Claude Pro'
+              : kind === 'chatgpt'
+                ? 'ChatGPT Plus'
+                : 'Anthropic backup'
+          }
+          value={label}
+          onChange={(event) => setLabel(event.target.value)}
+        />
+      </Row>
+      {kind === 'chatgpt' && (
+        <p className="settings-row-description subscription-add-note">
+          Sign in with ChatGPT opens your browser on this computer. When you allow Maru to use your
+          plan, the sign-in moves to {targetServer?.deviceName ?? 'your Maru Server'} and nothing is
+          kept on this computer.
+        </p>
+      )}
+      {kind === 'claude' && (
+        <p className="settings-row-description subscription-add-note">
+          Maru uses Claude Code on {targetServer?.deviceName ?? 'your Maru Server'}. After you add
+          it, select Sign in to sign in to Claude Code there.
+        </p>
+      )}
+      {kind === 'api-key' && (
         <>
+          <Row label="Provider" description="Model provider for this API key.">
+            <ChoiceMenu
+              name="API key provider"
+              text={HTTP_PROVIDER_OPTIONS.find((item) => item.id === provider)?.label ?? provider}
+              availability={{ ok: true }}
+              items={HTTP_PROVIDER_OPTIONS.map((item) => ({ id: item.id, label: item.label }))}
+              value={provider}
+              align="end"
+              side="bottom"
+              onSelect={(next) => {
+                const matched = HTTP_PROVIDER_OPTIONS.find((item) => item.id === next)
+                if (matched) setProvider(matched.id)
+              }}
+            />
+          </Row>
           <Row
-            label="Label"
-            description="Shown in the sidebar rail and Settings. Use an account email to group across devices."
+            label="API key"
+            description="Sent directly to the server's sealed store. Never shown again."
           >
             <input
               className="text-input"
-              aria-label="Subscription label"
+              type="password"
+              aria-label="Subscription API key"
               autoComplete="off"
               spellCheck={false}
-              placeholder={kind === 'claude' ? 'Claude Pro' : 'Anthropic backup'}
-              value={label}
-              onChange={(event) => setLabel(event.target.value)}
+              value={apiKey}
+              onChange={(event) => setApiKey(event.target.value)}
             />
           </Row>
-          {kind === 'api-key' && (
-            <>
-              <Row label="Provider" description="Model provider for this API key.">
-                <ChoiceMenu
-                  name="API key provider"
-                  text={
-                    HTTP_PROVIDER_OPTIONS.find((item) => item.id === provider)?.label ?? provider
-                  }
-                  availability={{ ok: true }}
-                  items={HTTP_PROVIDER_OPTIONS.map((item) => ({ id: item.id, label: item.label }))}
-                  value={provider}
-                  align="end"
-                  side="bottom"
-                  onSelect={(next) => {
-                    const matched = HTTP_PROVIDER_OPTIONS.find((item) => item.id === next)
-                    if (matched) setProvider(matched.id)
-                  }}
-                />
-              </Row>
-              <Row
-                label="API key"
-                description="Sent directly to the server's sealed store. Never shown again."
-              >
-                <input
-                  className="text-input"
-                  type="password"
-                  aria-label="Subscription API key"
-                  autoComplete="off"
-                  spellCheck={false}
-                  value={apiKey}
-                  onChange={(event) => setApiKey(event.target.value)}
-                />
-              </Row>
-              {provider === 'openai-compatible' && (
-                <Row label="Base URL" description="Endpoint URL for this OpenAI-compatible key.">
-                  <input
-                    className="text-input"
-                    aria-label="Subscription base URL"
-                    autoComplete="off"
-                    spellCheck={false}
-                    placeholder="https://api.example.com/v1"
-                    value={baseUrl}
-                    onChange={(event) => setBaseUrl(event.target.value)}
-                  />
-                </Row>
-              )}
-            </>
+          {provider === 'openai-compatible' && (
+            <Row label="Base URL" description="Endpoint URL for this OpenAI-compatible key.">
+              <input
+                className="text-input"
+                aria-label="Subscription base URL"
+                autoComplete="off"
+                spellCheck={false}
+                placeholder="https://api.example.com/v1"
+                value={baseUrl}
+                onChange={(event) => setBaseUrl(event.target.value)}
+              />
+            </Row>
           )}
-          <div className="subscription-add-actions">
+        </>
+      )}
+      <div className="subscription-add-actions">
+        {waiting && pendingId ? (
+          <>
+            <p className="status-line" data-tone="pending" role="status">
+              <span className="status-line-dot" aria-hidden="true" />
+              Waiting for the browser…
+            </p>
+            <button
+              type="button"
+              className="text-button"
+              onClick={() => void api.cancel({ serverId: resolvedServerId, accountId: pendingId })}
+            >
+              Cancel sign-in
+            </button>
+          </>
+        ) : (
+          <>
             <button
               type="button"
               className="text-button"
@@ -371,28 +512,29 @@ function AddSubscriptionCard({
               disabled={busy || (kind === 'api-key' && apiKey.trim() === '')}
               onClick={() => void submit()}
             >
-              {busy ? 'Saving…' : 'Save'}
+              {kind === 'chatgpt' ? 'Sign in with ChatGPT' : busy ? 'Saving…' : 'Save'}
             </button>
             <button type="button" className="text-button" disabled={busy} onClick={onDone}>
               Cancel
             </button>
-          </div>
-        </>
-      )}
-      {feedback && (
-        <p className="status-line" data-tone={feedback.tone} role="status">
-          <span className="status-line-dot" aria-hidden="true" />
-          {feedback.text}
-        </p>
-      )}
+          </>
+        )}
+      </div>
+      {feedback && <FeedbackLine feedback={feedback} />}
     </Group>
   )
 }
 
-export function SubscriptionsSettings({ onOpenConnection }: { onOpenConnection?(): void }) {
+export function SubscriptionsSettings({
+  onOpenConnection,
+  openTerminal = openSignInTerminal,
+}: {
+  onOpenConnection?(): void
+  openTerminal?: OpenSignInTerminal
+}) {
   const { subscriptions: api } = useAssistant()
   const { snapshot, loading } = useSubscriptions()
-  const [adding, setAdding] = useState(false)
+  const [adding, setAdding] = useState<AddKind | null>(null)
 
   if (!api) return null
 
@@ -405,7 +547,11 @@ export function SubscriptionsSettings({ onOpenConnection }: { onOpenConnection?(
           Subscriptions
         </h4>
         {connectedServers.length > 0 && (
-          <button type="button" className="text-button" onClick={() => setAdding((open) => !open)}>
+          <button
+            type="button"
+            className="text-button"
+            onClick={() => setAdding((open) => (open ? null : 'api-key'))}
+          >
             {adding ? 'Close' : 'Add subscription'}
           </button>
         )}
@@ -415,7 +561,14 @@ export function SubscriptionsSettings({ onOpenConnection }: { onOpenConnection?(
         on the server.
       </p>
       {adding && connectedServers.length > 0 && (
-        <AddSubscriptionCard api={api} servers={connectedServers} onDone={() => setAdding(false)} />
+        <AddSubscriptionCard
+          key={adding}
+          api={api}
+          servers={connectedServers}
+          signingIn={snapshot.signingIn}
+          initialKind={adding}
+          onDone={() => setAdding(null)}
+        />
       )}
       {loading && snapshot.accounts.length === 0 ? (
         <div className="settings-card">
@@ -434,7 +587,7 @@ export function SubscriptionsSettings({ onOpenConnection }: { onOpenConnection?(
                 type="button"
                 className="text-button"
                 data-variant="primary"
-                onClick={() => setAdding(true)}
+                onClick={() => setAdding('api-key')}
               >
                 Add subscription
               </button>
@@ -455,8 +608,22 @@ export function SubscriptionsSettings({ onOpenConnection }: { onOpenConnection?(
       ) : (
         <div className="subscription-account-list">
           {snapshot.accounts.map((group) => (
-            <AccountCard key={group.key} group={group} api={api} />
+            <AccountCard key={group.key} group={group} api={api} openTerminal={openTerminal} />
           ))}
+          {needsBackupAccount(snapshot.accounts) && (
+            <div className="settings-card subscription-advice" role="note">
+              <p className="settings-row-description">
+                Add a second account behind each subscription, such as an API key, so a bot keeps
+                answering when a plan reaches its limit or its sign-in ends. Then add it as a
+                fallback in Model fallbacks.
+              </p>
+              {connectedServers.length > 0 && (
+                <button type="button" className="text-button" onClick={() => setAdding('api-key')}>
+                  Add an API key
+                </button>
+              )}
+            </div>
+          )}
         </div>
       )}
     </section>

@@ -39,6 +39,8 @@ export type ModelOption = {
   unavailable: string | null
   thinkingLevels: Choice[]
   thinkingDefault: string | null
+  group?: string
+  short?: string
 }
 
 /** A chat's own overrides. Null follows the agent's default. */
