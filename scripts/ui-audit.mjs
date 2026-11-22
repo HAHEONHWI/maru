@@ -312,6 +312,8 @@ export const STATES = [
     scenario: "server",
     enter: ["server-workers", "start"],
   },
+  { id: "first-run", scenario: "first-run", enter: null },
+  { id: "first-run-offline", scenario: "first-run-offline", enter: null },
 ];
 
 const SCENARIOS = {
@@ -327,6 +329,16 @@ const SCENARIOS = {
   "signin-device-code": { messages: 0, query: { fakeSignIn: "device-code" } },
   "signin-check-timeout": { messages: 0, query: { fakeSignIn: "check-timeout" } },
   "signin-codex-failed": { messages: 0, query: { fakeSignIn: "codex-failed" } },
+  "first-run": {
+    messages: 0,
+    empty: true,
+    query: { fakeEmpty: "1", fakeConnection: "connected", fakeSubscriptions: "empty" },
+  },
+  "first-run-offline": {
+    messages: 0,
+    empty: true,
+    query: { fakeEmpty: "1", fakeConnection: "off", fakeSubscriptions: "empty" },
+  },
 };
 
 /** @param {string[]} argv */
@@ -1481,10 +1493,28 @@ async function resetRosterAuditState() {
   await api.save({ ...current, mutedAgents: [] });
 }
 
-async function reload(cdp) {
+function emptyPageReady() {
+  return new Promise((resolve, reject) => {
+    const deadline = performance.now() + 30_000;
+    const check = () => {
+      const render = performance.getEntriesByName("maru:app-render")[0];
+      const empty = document.querySelector(".conversation-empty");
+      if (render && empty) {
+        requestAnimationFrame(() => requestAnimationFrame(() => resolve(true)));
+        return;
+      }
+      if (performance.now() > deadline)
+        reject(new Error("empty state never became ready"));
+      else setTimeout(check, 4);
+    };
+    check();
+  });
+}
+
+async function reload(cdp, empty = false) {
   await cdp.send("Page.reload", { ignoreCache: false });
   await sleep(150);
-  await cdp.evaluate(pageReady);
+  await cdp.evaluate(empty ? emptyPageReady : pageReady);
 }
 
 async function runScenario(name, states, sizes, themes, options, mac) {
@@ -1515,7 +1545,7 @@ async function runScenario(name, states, sizes, themes, options, mac) {
       }, theme);
       for (const state of states) {
         await setSize(cdp, sizes[sizes.length - 1]);
-        await reload(cdp);
+        await reload(cdp, Boolean(scenario.empty));
         await cdp.evaluate(inspect);
         let enterError = null;
         if (state.enter) {
