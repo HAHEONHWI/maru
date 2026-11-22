@@ -115,7 +115,7 @@ export async function startWorkerNow(host: WorkerHost, caller: Caller, params: P
   if (launching && fresh && params.device !== undefined && readDevice(host.db, params.device) === null) {
     throw new MethodError("not_found", `no device ${params.device}`);
   }
-  if (launching && fresh) await agentsReady(host.db);
+  if (launching && fresh) await agentsReady(host);
   const worker = startWorker(host, caller, params);
   if (!launching || !fresh) return worker;
   const settings = readSettings(host.db);
@@ -194,7 +194,7 @@ export async function launchWorker(host: WorkerHost, id: string, place: WorkerPl
   if (worker === null) throw new MethodError("not_found", `no worker ${id}`);
   const engine = runEngineOf(worker.engine);
   const device = requireRunnable(host.db, place.device);
-  await agentsReady(host.db);
+  await agentsReady(host);
   const problem = agentProblem(host.db, device, worker.engine);
   const opened = openSource(device, host.dataDir, host.runEnv);
   const outcome =

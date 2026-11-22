@@ -173,7 +173,7 @@ describe("agent detection", () => {
     const host = { db, hub: { flush: () => void (flushed += 1) }, now: () => new Date(NOW), runEnv: dummyBin(DUMMIES) };
     const first = refreshOwnAgents(host);
     expect(refreshOwnAgents(host)).toBe(first);
-    await agentsReady(db);
+    await agentsReady(host);
     expect((await first).map((agent) => [agent.device, agent.name, agent.connected])).toEqual([
       [primary, "claude", true],
       [primary, "codex", true],

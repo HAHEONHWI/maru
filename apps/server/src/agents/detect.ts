@@ -19,6 +19,7 @@ const SIGNED_IN: Readonly<Record<Awaited<ReturnType<typeof readSignIn>>, boolean
 };
 
 const running = new WeakMap<DatabaseSync, Promise<Agent[]>>();
+const detected = new WeakSet<DatabaseSync>();
 
 export async function detectAgents(run: Runner): Promise<AgentReport[]> {
   const found = await Promise.all(WORKER_ENGINES.map((name) => detectAgent(ENGINES[name], run)));
@@ -35,12 +36,14 @@ export function refreshOwnAgents(host: DetectHost, run: Runner = engineRunner(ho
   return next;
 }
 
-export async function agentsReady(db: DatabaseSync): Promise<void> {
-  await running.get(db)?.catch(() => undefined);
+export async function agentsReady(host: DetectHost): Promise<void> {
+  const current = running.get(host.db) ?? (detected.has(host.db) ? undefined : refreshOwnAgents(host));
+  await current?.catch(() => undefined);
 }
 
 async function detectOwn(host: DetectHost, run: Runner): Promise<Agent[]> {
   const report = await detectAgents(run);
+  detected.add(host.db);
   const own = readPrimary(host.db);
   if (own === null) return [];
   const agents = applyAgentReport(host.db, own, report, host.now().toISOString());
