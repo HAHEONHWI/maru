@@ -14,8 +14,10 @@ self-hosted Linux x64 runner. Desktop builds stay on the Mac runners
   `npm run check` before opening or updating a PR (see
   [AGENTS.md](../AGENTS.md)) and paste the result in the PR. To run CI on a
   branch anyway, dispatch it manually.
-- `concurrency: ci-<ref>` with `cancel-in-progress: true`: a newer push to the
-  same ref cancels the older run.
+- `concurrency: ci-<ref>` with `cancel-in-progress: false`: the run in
+  progress finishes, and a newer push to the same ref replaces only the run
+  that is still waiting. Pushes that arrive faster than a run takes still
+  produce a result about every run length.
 - There is no PR title workflow; title rules live in the
   [commit-titles skill](../.claude/skills/commit-titles/SKILL.md).
 
