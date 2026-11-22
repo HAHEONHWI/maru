@@ -5,7 +5,7 @@
 **Maru is the on-prem control plane for CLI-like agent bots across your machines.**  
 Coding-CLI UX. Your data stays home.
 
-It is an open-source (MIT) workspace built on [OpenClaw](https://github.com/openclaw/openclaw) as an **upstream dependency** (not a fork): desktop, web, and iOS clients talk to **your** gateway and workers.
+It is an open-source (MIT) workspace with its own server, **Maru Server**: desktop, web, and iOS clients talk to **your** server and workers.
 
 ## Wedge
 
@@ -26,7 +26,7 @@ Longer write-up: [docs/POSITIONING.md](docs/POSITIONING.md) · product plan: [do
 | --- | --- | --- | --- | --- | --- | --- |
 | In short | hosted assistant bot | open Grok-like chat app | strong open agent | open agent runtime | single-machine multi-agent coding | **on-prem bot control plane + workspace** |
 | Source | closed | open (Apache-2.0) | open (MIT) | open (MIT) | open / product mix | open (MIT) |
-| Agents run on | hosted service | local models + cloud computer per bot | your machine | your server | one dev machine (typical) | **your nodes** via OpenClaw Gateway |
+| Agents run on | hosted service | local models + cloud computer per bot | your machine | your server | one dev machine (typical) | **your nodes** via Maru Server |
 | Bot / skill packages | in-app | connected apps | skills, tools | plugins, skills | harness-specific | **Maru Bots + standard skills** |
 | Multi-device job continuity | app-bound | chat-first | out of scope | runtime only | usually single host | **control plane goal** (MVP: app + home server) |
 | Terminal / editor / live runs | no | chat-first | out of scope | out of scope | terminal-centric | built in (live runs, Claude Code attach) |
@@ -46,7 +46,7 @@ Maru is **not** “a coding-harness clone.” Coding CLIs stay excellent at repo
 - [Future features](docs/FUTURE.md) — ideas outside the current milestones
 - [Architecture decision records](docs/adr/)
 - [Specs](docs/specs/) — written before code
-- [Skills](skills/) — OpenClaw agent skills shipped with Maru, e.g. [maru-brief](skills/maru-brief/SKILL.md) for briefings and alerts, [maru-mail-send](skills/maru-mail-send/SKILL.md) for approval-gated Gmail send
+- [Skills](skills/) — Maru skills shipped with Maru, e.g. [maru-brief](skills/maru-brief/SKILL.md) for briefings and alerts, [maru-mail-send](skills/maru-mail-send/SKILL.md) for approval-gated Gmail send
 
 ## Install
 
@@ -179,9 +179,9 @@ Maru lists terminals and agent runs from two kinds of location side by side: **T
 
 Maru refreshes every 3 seconds while the Workers tab or a run pane is open. Each remote host costs one ssh command for runs and one for terminals over a shared connection (`ControlMaster`, socket under the app's user data folder). If a host fails, only that host's line says why, such as an unknown host key or a refused key. Maru reads tmux and the agent CLIs from your login shell's PATH, so Homebrew installs work even when Maru starts from the Dock.
 
-**Agents acting on this Mac.** Settings → Workspaces also shows whether this Mac is paired to the Gateway as an OpenClaw node, which is what lets agents run commands here. Maru reads this from the Gateway (it needs `operator.read`) and links to the [pairing docs](https://docs.openclaw.ai/nodes/pairing-and-status). Pairing itself happens in the OpenClaw app and on the Gateway.
+**Agents acting on this Mac.** Settings → Devices also shows whether this Mac is paired to Maru Server as a device, which is what lets agents run commands here. Pairing itself happens in the Maru app and is stored by Maru Server.
 
-**Run finished → bot session.** When a run ends on this computer or a remote host, Maru sends **one** Gateway `chat.send` to the owning bot’s session (`owner_session` in that run’s `meta.txt`, or the Default bot’s `agent:<id>:main` for hand-started runs). The message names the run id, location, outcome (succeeded / failed / stopped / interrupted), the `result.md` path, and an optional first-line summary. It does not include the prompt, `tty.log`, tokens, or other secrets. Desktop marks `.reported` after a successful send and reuses a stable `idempotencyKey`, so a restart does not deliver duplicates. Local runs use the runs-folder watch; remote hosts are scanned on a short interval because ssh has no filesystem events. Details: [spec 0005](docs/specs/0005-background-runs.md).
+**Run finished → bot session.** When a run ends on this computer or a remote host, Maru Server posts **one** message to the owning bot’s conversation (`owner_session` in that run’s `meta.txt`, or the Default bot’s `agent:<id>:main` for hand-started runs). The message names the run id, location, outcome (succeeded / failed / stopped / interrupted), the `result.md` path, and an optional first-line summary. It does not include the prompt, `tty.log`, tokens, or other secrets. Desktop marks `.reported` after a successful send and reuses a stable `idempotencyKey`, so a restart does not deliver duplicates. Local runs use the runs-folder watch; remote hosts are scanned on a short interval because ssh has no filesystem events. Details: [spec 0005](docs/specs/0005-background-runs.md).
 
 ## Contributing
 
