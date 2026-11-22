@@ -16,12 +16,17 @@ const versionRunner = (stdout: string, code: number | null = 0): Runner => () =>
 
 describe("worker engines", () => {
   it("lists the worker engines, the ACP engines last", () => {
-    expect(WORKER_ENGINES).toEqual(["claude", "codex", "cursor", "copilot"]);
+    expect(WORKER_ENGINES).toEqual(["claude", "codex", "cursor", "copilot", "auggie"]);
   });
 
   it("describes GitHub Copilot as an ACP engine with no terminal", () => {
     expect(ENGINES.copilot).toMatchObject({ name: "copilot", label: "GitHub Copilot", bin: "copilot", versionArgs: ["--version"], signInArgs: null, transcript: "live" });
     expect(engineCapabilities(ENGINES.copilot)).toEqual(["steer", "stop", "rerun", "transcript"]);
+  });
+
+  it("describes Auggie as an ACP engine with no terminal", () => {
+    expect(ENGINES.auggie).toMatchObject({ name: "auggie", label: "Auggie", bin: "auggie", installDirs: [], versionArgs: ["--version"], signInArgs: null, transcript: "live" });
+    expect(engineCapabilities(ENGINES.auggie)).toEqual(["steer", "stop", "rerun", "transcript"]);
   });
 
   const modeCases: readonly [string, readonly PermissionMode[], Readonly<Partial<Record<PermissionMode, readonly string[]>>>][] =

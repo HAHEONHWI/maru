@@ -7,6 +7,7 @@ import { closeSignIns, setSignInSessionMs } from "../accounts/sign-in.js";
 import { callMethod } from "../cli/client.js";
 import { startDaemon, type RunningDaemon } from "../daemon/serve.js";
 import { removeTempHomes, tempHome } from "../daemon/temp-home.test-util.js";
+import { ACP_ENGINES, type AcpEngineName } from "../engines/acp-engines.js";
 import { FAKE_ACP_AGENT } from "../engines/acp-fake.test-util.js";
 import type { Services } from "../protocol/dispatch.js";
 
@@ -56,7 +57,9 @@ export interface CopilotWorld {
 
 const worlds: CopilotWorld[] = [];
 
-export async function bootCopilotWorld(installed = true, mode = "hang"): Promise<CopilotWorld> {
+export async function bootCopilotWorld(installed = true, mode = "hang", engine: AcpEngineName = "copilot"): Promise<CopilotWorld> {
+  const entry = ACP_ENGINES[engine];
+  const command = entry.command[0] ?? engine;
   const box = mkdtempSync(join(tmpdir(), "test-box-"));
   const fakeDir = join(box, "fake");
   const marks = join(box, "marks");
@@ -67,8 +70,8 @@ export async function bootCopilotWorld(installed = true, mode = "hang"): Promise
   writeFileSync(agent, FAKE_ACP_AGENT);
   writeFileSync(join(fakeDir, "mode"), mode);
   if (installed) {
-    writeFileSync(join(bin, "copilot"), fakeCopilot(agent));
-    chmodSync(join(bin, "copilot"), 0o755);
+    writeFileSync(join(bin, command), fakeCopilot(agent));
+    chmodSync(join(bin, command), 0o755);
   }
   const { home, dataDir } = tempHome();
   const runEnv: NodeJS.ProcessEnv = {
@@ -76,7 +79,7 @@ export async function bootCopilotWorld(installed = true, mode = "hang"): Promise
     HOME: home,
     MARU_FAKE_DIR: fakeDir,
     ACP_FAKE_MARK: marks,
-    ACP_FAKE_ENV: "COPILOT_GITHUB_TOKEN",
+    ACP_FAKE_ENV: entry.signIn.tokenEnv ?? "",
   };
   const { spawnPty, record } = pipePty();
   const logs: string[] = [];
