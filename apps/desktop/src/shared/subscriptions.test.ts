@@ -1,6 +1,7 @@
 import type { Account } from '@chaeyn/maru-protocol'
 import { describe, expect, it } from 'vitest'
 import {
+  SUBSCRIPTION_ENGINES,
   accountKindLabel,
   deviceActionOf,
   formatElapsed,
@@ -11,6 +12,7 @@ import {
   statusPresentation,
   subscriptionAriaLabel,
   type ServerAccountEntry,
+  type SubscriptionAccount,
 } from './subscriptions'
 
 const chatgpt = (
@@ -299,33 +301,97 @@ describe('signInRowView', () => {
       { phase: 'downloading' },
       { phase: 'waiting-for-code', url: 'https://example.com/code' },
       { phase: 'waiting-for-browser', url: 'https://example.com/device', code: 'WXYZ-2345' },
+      {
+        phase: 'on-device',
+        message: 'Run auggie login on that device.',
+        command: 'auggie login',
+      },
       { phase: 'verifying' },
       { phase: 'done' },
       { phase: 'failed', reason: 'Claude Code is not installed on this device' },
     ]
     expect(phases.map(signInRowView)).toEqual([
-      { text: 'Finish in your browser', panel: null, url: null, code: null },
-      { text: 'Preparing…', panel: null, url: null, code: null },
-      { text: 'Downloading…', panel: null, url: null, code: null },
-      { text: 'Waiting for code…', panel: 'code', url: 'https://example.com/code', code: null },
+      { text: 'Finish in your browser', panel: null, url: null, code: null, message: null },
+      { text: 'Preparing…', panel: null, url: null, code: null, message: null },
+      { text: 'Downloading…', panel: null, url: null, code: null, message: null },
+      {
+        text: 'Waiting for code…',
+        panel: 'code',
+        url: 'https://example.com/code',
+        code: null,
+        message: null,
+      },
       {
         text: 'Waiting for the browser…',
         panel: 'device-code',
         url: 'https://example.com/device',
         code: 'WXYZ-2345',
+        message: null,
       },
-      { text: 'Checking…', panel: null, url: null, code: null },
-      { text: 'Signed in', panel: null, url: null, code: null },
+      {
+        text: 'Sign in on that device',
+        panel: 'on-device',
+        url: null,
+        code: 'auggie login',
+        message: 'Run auggie login on that device.',
+      },
+      { text: 'Checking…', panel: null, url: null, code: null, message: null },
+      { text: 'Signed in', panel: null, url: null, code: null, message: null },
       {
         text: 'Claude Code is not installed on this device',
         panel: null,
         url: null,
         code: null,
+        message: null,
       },
     ])
   })
 
   it('formats elapsed whole seconds', () => {
     expect([0, 999, 1000, 61_500, -5].map(formatElapsed)).toEqual(['0s', '0s', '1s', '61s', '0s'])
+  })
+
+  it('defines Copilot, Kiro and Auggie in the per-engine table with distinct sign-in variants', () => {
+    expect(SUBSCRIPTION_ENGINES.copilot).toMatchObject({
+      label: 'GitHub Copilot',
+      storage: 'agent',
+      signIn: 'device-code',
+    })
+    expect(SUBSCRIPTION_ENGINES.kiro).toMatchObject({
+      label: 'Kiro',
+      storage: 'agent',
+      signIn: 'device-code',
+    })
+    expect(SUBSCRIPTION_ENGINES.auggie).toMatchObject({
+      label: 'Auggie',
+      storage: 'agent',
+      signIn: 'on-device',
+      onDeviceCommand: 'auggie login',
+    })
+    const acpEntries: ServerAccountEntry[] = (['copilot', 'kiro', 'auggie'] as const).map(
+      (engine) => {
+        const account: SubscriptionAccount = {
+          kind: 'subscription',
+          id: 'primary',
+          label: SUBSCRIPTION_ENGINES[engine].label,
+          engine,
+          status: 'signed-out',
+          skipUntil: null,
+          error: null,
+        }
+        return { serverId: 'mac', deviceName: 'This Mac', account }
+      },
+    )
+    const grouped = groupSubscriptions(acpEntries)
+    expect(grouped.map((group) => [group.provider, group.label])).toEqual([
+      ['copilot', 'GitHub Copilot'],
+      ['kiro', 'Kiro'],
+      ['auggie', 'Auggie'],
+    ])
+    for (const group of grouped) {
+      expect(group.devices[0]?.action).toBe('sign-in')
+      expect(group.devices[0]?.canUseApiKey).toBe(true)
+    }
+    expect(needsBackupAccount(grouped)).toBe(false)
   })
 })

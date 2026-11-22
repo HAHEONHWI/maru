@@ -1,5 +1,7 @@
 import {
   clampUsage,
+  isSubscriptionEngine,
+  subscriptionEngineSpec,
   type SubscriptionProvider,
   type SubscriptionRingTone,
 } from '../../shared/subscriptions'
@@ -9,8 +11,8 @@ const RADIUS = 14
 const CIRCUMFERENCE = 2 * Math.PI * RADIUS
 
 function providerIconName(provider: SubscriptionProvider): IconName {
-  if (provider === 'chatgpt' || provider === 'codex') return 'providerChatgpt'
-  if (provider === 'claude') return 'providerClaude'
+  if (provider === 'chatgpt') return 'providerChatgpt'
+  if (isSubscriptionEngine(provider)) return subscriptionEngineSpec(provider).icon ?? 'terminal'
   return 'providerApiKey'
 }
 
