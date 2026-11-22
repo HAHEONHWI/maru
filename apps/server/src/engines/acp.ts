@@ -11,6 +11,11 @@ const CANCEL_GRACE_MS = 200;
 const KILL_AFTER_MS = 1_000;
 const DEFAULT_MODES = { guarded: [] } as const;
 
+export type AcpStatus = {
+  readonly args: readonly string[];
+  readonly signedInField: string;
+};
+
 export type AcpEngineConfig = {
   readonly name: string;
   readonly label: string;
@@ -19,6 +24,7 @@ export type AcpEngineConfig = {
   readonly installDirs?: readonly string[];
   readonly versionArgs?: readonly string[];
   readonly modes?: Readonly<Partial<Record<PermissionMode, readonly string[]>>>;
+  readonly status?: AcpStatus;
 };
 
 export type AcpWorkerOptions = {
@@ -63,7 +69,8 @@ export function acpEngine(config: AcpEngineConfig): WorkerEngine {
     bin,
     installDirs: config.installDirs ?? [],
     versionArgs: config.versionArgs ?? ["--version"],
-    signInArgs: null,
+    signInArgs: config.status?.args ?? null,
+    ...(config.status === undefined ? {} : { signInField: config.status.signedInField }),
     transcript: "live",
     modes: config.modes ?? DEFAULT_MODES,
   };

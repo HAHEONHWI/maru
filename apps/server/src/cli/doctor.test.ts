@@ -48,7 +48,7 @@ describe("engine checks in maru doctor", () => {
       "claude --version": { code: 0, stdout: "9.9.9 (Claude Code)\n" },
       "claude auth status": { code: 0, stdout: "" },
       "cursor-agent --version": { code: 0, stdout: "2099.01.01-test\n" },
-      "cursor-agent status": { code: 1, stdout: "" },
+      "cursor-agent status --format json": { code: 0, stdout: '{"status":"unauthenticated","isAuthenticated":false,"message":"Not logged in"}\n' },
       "copilot --version": { code: 0, stdout: "1.0.0-test\n" },
       "kiro-cli --version": { code: 0, stdout: "kiro-cli 3.5.0-test\n" },
       "grok --version": { code: 0, stdout: "grok 1.0.0-test (abc1234) [stable]\n" },
@@ -59,7 +59,7 @@ describe("engine checks in maru doctor", () => {
       [
         "ok engine-claude: Claude Code 9.9.9 (Claude Code), signed in; modes read-only, guarded, workspace, full; capabilities steer, stop, rerun, terminal, transcript",
         "ok engine-codex: Codex is not installed; modes read-only, workspace, full; capabilities steer, stop, rerun, terminal, transcript",
-        "ok engine-cursor: Cursor CLI 2099.01.01-test, signed out; modes guarded, full; capabilities steer, stop, rerun, terminal",
+        "ok engine-cursor: Cursor CLI 2099.01.01-test, signed out; modes guarded; capabilities steer, stop, rerun, transcript",
         "ok engine-copilot: GitHub Copilot 1.0.0-test, sign-in unknown; modes guarded; capabilities steer, stop, rerun, transcript",
         "ok engine-auggie: Auggie is not installed; modes guarded; capabilities steer, stop, rerun, transcript",
         "ok engine-kiro: Kiro kiro-cli 3.5.0-test, sign-in unknown; modes guarded; capabilities steer, stop, rerun, transcript",
@@ -91,6 +91,6 @@ describe("engine checks in maru doctor", () => {
     expect(engineCheck(ENGINES.cursor, facts, ["no launcher", "no permission mode"]).detail).toBe(
       "contract broken: no launcher; no permission mode",
     );
-    expect(engineDetail(ENGINES.cursor, facts)).toBe("Cursor CLI is not installed; modes guarded, full; capabilities steer, stop, rerun, terminal");
+    expect(engineDetail(ENGINES.cursor, facts)).toBe("Cursor CLI is not installed; modes guarded; capabilities steer, stop, rerun, transcript");
   });
 });

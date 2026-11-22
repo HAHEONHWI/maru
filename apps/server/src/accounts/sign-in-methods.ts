@@ -71,9 +71,18 @@ function deviceRecipe(engine: SignInEngine, id: string): DeviceCodeRecipe {
   if (pasted !== null) return pasted;
   const entry = acpEngineEntry(engine);
   const args = entry?.signIn.deviceArgs ?? null;
-  if (args !== null) return { engine: engineOf(engine), args };
+  if (entry !== null && args !== null) return acpDeviceRecipe(entry, engineOf(engine), args);
   if (entry?.signIn.tokenSource !== undefined) throw new MethodError("unavailable", noDeviceSignInText(entry, id));
   throw new MethodError("invalid_params", `${engineOf(engine).label} has no device-code sign-in`);
+}
+
+function acpDeviceRecipe(entry: AcpEngineEntry, engine: WorkerEngine, args: readonly string[]): DeviceCodeRecipe {
+  return {
+    engine,
+    args,
+    ...(entry.signIn.deviceUserCode === undefined ? {} : { userCode: entry.signIn.deviceUserCode }),
+    ...(entry.signIn.deviceEnv === undefined ? {} : { env: entry.signIn.deviceEnv }),
+  };
 }
 
 function noDeviceSignInText(entry: AcpEngineEntry, id: string): string {

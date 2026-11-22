@@ -35,6 +35,8 @@ const REDACTED = "[redacted]";
 export interface DeviceCodeRecipe {
   readonly engine: WorkerEngine;
   readonly args: readonly string[];
+  readonly userCode?: boolean;
+  readonly env?: Readonly<Record<string, string>>;
 }
 
 export interface DeviceCodeHost {
@@ -48,7 +50,7 @@ export type DeviceWaitOutcome = SignInOutcome | { readonly outcome: "pending" };
 
 export interface DeviceCodeStart {
   readonly url: string;
-  readonly userCode: string;
+  readonly userCode?: string;
   readonly signIn: string;
 }
 
@@ -89,18 +91,23 @@ export async function confirmSignedIn(
   signedIn?: () => Promise<void>,
 ): Promise<SignInOutcome> {
   progress.emit("verifying");
-  const args = engine.signInArgs;
-  if (args !== null && (await readSignIn(engine, engineRunner(runEnv))) !== "signed-in") {
-    return failedWith(progress, `${engine.label} finished the sign-in but ${[engine.bin, ...args].join(" ")} does not report a sign-in`);
-  }
+  const problem = engine.signInArgs === null ? null : signInProblem(engine, await readSignIn(engine, engineRunner(runEnv)));
+  if (problem !== null) return failedWith(progress, problem);
   await signedIn?.().catch(() => undefined);
   progress.emit("done");
   return { outcome: "ok" };
 }
 
+function signInProblem(engine: WorkerEngine, state: "signed-in" | "signed-out" | "unknown"): string | null {
+  if (state === "signed-in") return null;
+  const command = [engine.bin, ...(engine.signInArgs ?? [])].join(" ");
+  if (engine.signInField === undefined) return `${engine.label} finished the sign-in but ${command} does not report a sign-in`;
+  return state === "signed-out" ? `${engine.label} finished the sign-in but ${command} still reports it signed out` : null;
+}
+
 export function startDeviceCodeLogin(host: DeviceCodeHost, recipe: DeviceCodeRecipe, deviceId: string): Promise<DeviceCodeStart> {
   return reportStart(host, recipe, async (progress) => {
-    const { session, found } = await openPtyLogin(host, recipe, deviceId, progress, deviceCodeIn);
+    const { session, found } = await openPtyLogin(host, recipe, deviceId, progress, recipe.userCode === false ? signInLinkIn : deviceCodeIn);
     progress.emit("waiting-for-browser", found);
     settling.set(session.key, settleDeviceLogin(host, recipe, session));
     return { ...found, signIn: progress.id };
@@ -138,7 +145,7 @@ async function openPtyLogin<T>(
   const spawnPty = await loadSpawnPty(host, label);
   let session: SignInSession;
   try {
-    session = openSignIn(recipeKey(recipe, deviceId), ptyStarter(spawnPty, command.path, recipe.args, ptyEnv(command.env)), progress);
+    session = openSignIn(recipeKey(recipe, deviceId), ptyStarter(spawnPty, command.path, recipe.args, ptyEnv({ ...command.env, ...recipe.env })), progress);
   } catch {
     throw new MethodError("unavailable", `${label} sign-in did not start`);
   }

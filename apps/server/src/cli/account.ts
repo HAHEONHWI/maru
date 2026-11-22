@@ -69,6 +69,12 @@ export const ACCOUNT_USAGE = `  account ls                           list accoun
                                        sign in Antigravity on the primary: open the Google link, paste the code
   account signin <device> --engine antigravity --cancel
                                        end an open Antigravity sign-in
+  account signin <device> --engine cursor
+                                       sign in the Cursor CLI on the primary: show the page, wait
+  account signin <device> --engine cursor --api-key
+                                       seal a Cursor API key read from the terminal for Cursor Workers
+  account signin <device> --engine cursor --cancel
+                                       end an open Cursor CLI sign-in
 `;
 
 const SIGN_IN_TIMEOUT_MS = 90_000;
@@ -248,11 +254,11 @@ function parseSignin(argv: readonly string[]): AccountArgs {
     if (id !== undefined) throw new UsageError("usage: maru account signin <id> --label <label>");
     id = token;
   }
-  if (id === undefined) throw new UsageError("usage: maru account signin <id> [--label <label>] [--engine codex|copilot|auggie|kiro|grok|antigravity] [--cancel]");
+  if (id === undefined) throw new UsageError("usage: maru account signin <id> [--label <label>] [--engine codex|copilot|auggie|kiro|grok|antigravity|cursor] [--cancel]");
   if (engine !== undefined && !isSignInEngine(engine)) throw new UsageError(`unknown engine ${engine}`);
   if (engine !== undefined && label !== undefined) throw new UsageError("--engine takes no --label");
   const device = engine === undefined || engine === "claude" ? null : engine;
-  if (apiKey && device === null) throw new UsageError("--api-key signs in a device engine only: add --engine codex, --engine copilot, --engine auggie, --engine kiro or --engine grok");
+  if (apiKey && device === null) throw new UsageError("--api-key signs in a device engine only: add --engine codex, --engine copilot, --engine auggie, --engine kiro, --engine grok or --engine cursor");
   if (cancel) {
     if (label !== undefined) throw new UsageError("--cancel takes no --label");
     if (apiKey) throw new UsageError("--cancel takes no --api-key");
@@ -364,7 +370,8 @@ async function signInEngine(
   writePhase(options, "waiting-for-browser");
   const opener = options.open ?? ((page: string) => openBrowser(page, options.platform ?? process.platform));
   const opened = await Promise.resolve(opener(url)).catch(() => false);
-  writePrompt(options, `${opened ? "Opened" : "Open"} this page on any device, sign in, and enter the code ${userCode ?? ""}:\n${url}\nWaiting for the sign-in. Ctrl-C cancels.\n`);
+  const asked = userCode === undefined ? "and sign in" : `sign in, and enter the code ${userCode}`;
+  writePrompt(options, `${opened ? "Opened" : "Open"} this page on any device, ${asked}:\n${url}\nWaiting for the sign-in. Ctrl-C cancels.\n`);
   for (;;) {
     const result = await unlessAborted(
       callMethod(socketPath, "account.signIn.wait", { id, engine }, DEVICE_WAIT_CALL_MS, options.env),

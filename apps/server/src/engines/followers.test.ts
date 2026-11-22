@@ -19,9 +19,11 @@ describe("transcriptFollower", () => {
   });
 
   it("keeps the terminal capability only for an engine with no readable transcript", () => {
-    expect(ENGINES.cursor.transcript).toBe("none");
-    expect(engineCapabilities(ENGINES.cursor)).toContain("terminal");
-    expect(engineCapabilities(ENGINES.cursor)).not.toContain("transcript");
+    const bare = { ...ENGINES.claude, transcript: "none" } as const;
+    expect(engineCapabilities(bare)).toContain("terminal");
+    expect(engineCapabilities(bare)).not.toContain("transcript");
+    expect(ENGINES.cursor.transcript).toBe("live");
+    expect(engineCapabilities(ENGINES.cursor)).not.toContain("terminal");
   });
 
   it("has a follower exactly where the description says the transcript is readable", () => {
