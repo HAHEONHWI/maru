@@ -1,5 +1,8 @@
-import { describe, expect, it } from "vitest";
-import { ENGINES } from "../engines/index.js";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, describe, expect, it } from "vitest";
+import { ENGINES, detectClaudeCli, engineRunner } from "../engines/index.js";
 import type { Runner } from "../engines/index.js";
 import { checkEngines, doctorExitCode, engineCheck, engineDetail, formatDoctor, readEngineFacts } from "./doctor.js";
 
@@ -10,15 +13,36 @@ function fakeRunner(answers: Readonly<Record<string, { readonly code: number | n
   readonly calls: string[];
 } {
   const calls: string[] = [];
-  const run: Runner = (bin, args) => {
-    const call = [bin, ...args].join(" ");
+  const run: Runner = (engine, args) => {
+    const call = [engine.bin, ...args].join(" ");
     calls.push(call);
     return Promise.resolve(answers[call] ?? { code: null, stdout: "" });
   };
   return { run, calls };
 }
 
+const boxes: string[] = [];
+
+afterEach(() => {
+  for (const box of boxes.splice(0)) rmSync(box, { recursive: true, force: true });
+});
+
 describe("engine checks in maru doctor", () => {
+  it("finds a CLI in ~/.local/bin while PATH is /usr/bin:/bin, and lists every checked path when one is missing", async () => {
+    const box = mkdtempSync(join(tmpdir(), "maru-doctor-"));
+    boxes.push(box);
+    const bin = join(box, ".local", "bin");
+    mkdirSync(bin, { recursive: true });
+    writeFileSync(join(bin, "claude"), '#!/bin/sh\n[ "$1" = --version ] && echo "9.9.9 (Claude Code)"\nexit 0\n', { mode: 0o755 });
+    const env = { HOME: box, PATH: "/usr/bin:/bin", npm_config_prefix: join(box, "npm") };
+    const checks = await checkEngines(LAUNCHERS, engineRunner(env));
+    expect(checks.find((check) => check.name === "engine-claude")?.detail).toMatch(/^Claude Code 9\.9\.9 \(Claude Code\), signed in;/);
+    expect(checks.find((check) => check.name === "engine-codex")?.detail).toMatch(
+      new RegExp(`^Codex is not installed on this device\\. Checked: /usr/bin/codex, /bin/codex, ${bin}/codex, .*${box}/npm/bin/codex;`),
+    );
+    expect(await detectClaudeCli(env)).toEqual({ installed: true, version: "9.9.9 (Claude Code)" });
+  });
+
   it("reports each engine, and a missing CLI is not a failure", async () => {
     const { run, calls } = fakeRunner({
       "claude --version": { code: 0, stdout: "9.9.9 (Claude Code)\n" },

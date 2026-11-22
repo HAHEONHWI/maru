@@ -3,6 +3,7 @@ import type { PermissionMode } from "@chaeyn/maru-protocol";
 import { field, list, Peer, RpcError, text } from "../providers/agent/jsonrpc.js";
 import { clip } from "./transcript.js";
 import type { TranscriptRow } from "./transcript.js";
+import { notInstalledText, resolveEngine, withBinDir } from "./resolve.js";
 import type { WorkerEngine } from "./worker.js";
 
 const SUMMARY_MAX = 200;
@@ -15,6 +16,7 @@ export type AcpEngineConfig = {
   readonly label: string;
   readonly command: readonly string[];
   readonly env?: Readonly<Record<string, string>>;
+  readonly installDirs?: readonly string[];
   readonly versionArgs?: readonly string[];
   readonly modes?: Readonly<Partial<Record<PermissionMode, readonly string[]>>>;
 };
@@ -23,6 +25,7 @@ export type AcpWorkerOptions = {
   readonly folder: string;
   readonly prompt: string;
   readonly mode?: PermissionMode;
+  readonly env?: NodeJS.ProcessEnv;
 };
 
 export type AcpTurn = {
@@ -58,6 +61,7 @@ export function acpEngine(config: AcpEngineConfig): WorkerEngine {
     name: config.name,
     label: config.label,
     bin,
+    installDirs: config.installDirs ?? [],
     versionArgs: config.versionArgs ?? ["--version"],
     signInArgs: null,
     transcript: "live",
@@ -68,9 +72,12 @@ export function acpEngine(config: AcpEngineConfig): WorkerEngine {
 export async function startAcpWorker(config: AcpEngineConfig, options: AcpWorkerOptions): Promise<AcpWorker> {
   const bin = config.command[0];
   if (bin === undefined || bin.length === 0) throw new Error("the acp engine needs a command");
-  const child = spawn(bin, [...config.command.slice(1)], {
+  const env = childEnv(options.env ?? process.env, config.env ?? {});
+  const located = await resolveEngine({ label: config.label, bin, installDirs: config.installDirs ?? [] }, env);
+  if (!located.found) throw new Error(notInstalledText(config, located.checked));
+  const child = spawn(located.path, [...config.command.slice(1)], {
     cwd: options.folder,
-    env: childEnv(config.env ?? {}),
+    env: withBinDir(env, located.path),
     stdio: ["pipe", "pipe", "ignore"],
   });
   const stdin = child.stdin;
@@ -290,9 +297,9 @@ function delay(ms: number): Promise<void> {
   });
 }
 
-function childEnv(extra: Readonly<Record<string, string>>): NodeJS.ProcessEnv {
+function childEnv(base: NodeJS.ProcessEnv, extra: Readonly<Record<string, string>>): NodeJS.ProcessEnv {
   const env: NodeJS.ProcessEnv = {};
-  for (const [key, value] of Object.entries(process.env)) {
+  for (const [key, value] of Object.entries(base)) {
     if (typeof value === "string") env[key] = value;
   }
   for (const [key, value] of Object.entries(extra)) env[key] = value;

@@ -2,7 +2,7 @@ import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { createInterface } from "node:readline";
 import { join } from "node:path";
-import type { Account } from "@chaeyn/maru-protocol";
+import type { Account, SignInPhase } from "@chaeyn/maru-protocol";
 import { HTTP_PROVIDERS } from "@chaeyn/maru-protocol";
 import { UsageError } from "../daemon/errors.js";
 import { readOrCreateHostId, SIGNIN_HOST_ID_FILENAME } from "../daemon/host-id.js";
@@ -232,12 +232,12 @@ async function signInClaude(id: string, socketPath: string, options: RunOptions)
   if (existing?.kind !== "subscription") {
     throw new UsageError(`no Claude subscription ${id}; a ChatGPT sign-in needs --label`);
   }
+  writePhase(options, "preparing");
   const { url } = await callMethod(socketPath, "account.signIn", { id }, SIGN_IN_TIMEOUT_MS, options.env);
+  writePhase(options, "waiting-for-code");
   const opener = options.open ?? ((page: string) => openBrowser(page, options.platform ?? process.platform));
   const opened = await Promise.resolve(opener(url)).catch(() => false);
-  const prompt = `${opened ? "Opened" : "Open"} this page, sign in, and paste the code it shows:\n${url}\n`;
-  if (options.stderr) options.stderr(prompt);
-  else process.stderr.write(prompt);
+  writePrompt(options, `${opened ? "Opened" : "Open"} this page, sign in, and paste the code it shows:\n${url}\n`);
   const abort = new AbortController();
   try {
     const code = await (options.readPaste ? options.readPaste() : readRedirectLine(options, abort.signal));
@@ -245,12 +245,18 @@ async function signInClaude(id: string, socketPath: string, options: RunOptions)
       await callMethod(socketPath, "account.signIn.cancel", { id }, undefined, options.env);
       return { exitCode: 1, stdout: "", stderr: "maru: no code was pasted\n" };
     }
+    writePhase(options, "verifying");
     const result = await callMethod(socketPath, "account.signIn.code", { id, code: code.trim() }, SIGN_IN_TIMEOUT_MS, options.env);
+    writePhase(options, result.outcome === "failed" ? "failed" : "done");
     if (result.outcome === "failed") return { exitCode: 1, stdout: "", stderr: `maru: ${result.error}\n` };
     return { exitCode: 0, stdout: `signed in ${id}\n`, stderr: "" };
   } finally {
     abort.abort();
   }
+}
+
+function writePhase(options: RunOptions, phase: SignInPhase): void {
+  writePrompt(options, `sign-in: ${phase}\n`);
 }
 
 async function deviceIdFor(name: string, socketPath: string, options: RunOptions): Promise<string> {
@@ -302,11 +308,15 @@ async function signInCodex(
   const id = await deviceIdFor(args.id, socketPath, options);
   if (args.apiKey) {
     const apiKey = await readApiKey(options);
+    writePhase(options, "preparing");
     const result = await callMethod(socketPath, "account.signIn.key", { id, engine: "codex", apiKey }, SIGN_IN_TIMEOUT_MS, options.env);
+    writePhase(options, result.outcome === "failed" ? "failed" : "done");
     if (result.outcome === "failed") return { exitCode: 1, stdout: "", stderr: `maru: ${result.error}\n` };
     return { exitCode: 0, stdout: `signed in Codex on ${args.id}\n`, stderr: "" };
   }
+  writePhase(options, "preparing");
   const { url, userCode } = await callMethod(socketPath, "account.signIn", { id, engine: "codex" }, SIGN_IN_TIMEOUT_MS, options.env);
+  writePhase(options, "waiting-for-browser");
   const opener = options.open ?? ((page: string) => openBrowser(page, options.platform ?? process.platform));
   const opened = await Promise.resolve(opener(url)).catch(() => false);
   writePrompt(options, `${opened ? "Opened" : "Open"} this page on any device, sign in, and enter the code ${userCode ?? ""}:\n${url}\nWaiting for the sign-in. Ctrl-C cancels.\n`);
@@ -320,6 +330,7 @@ async function signInCodex(
       return { exitCode: 130, stdout: "", stderr: "maru: the sign-in was cancelled\n" };
     }
     if (result.outcome === "pending") continue;
+    writePhase(options, result.outcome === "failed" ? "failed" : "done");
     if (result.outcome === "failed") return { exitCode: 1, stdout: "", stderr: `maru: ${result.error}\n` };
     return { exitCode: 0, stdout: `signed in Codex on ${args.id}\n`, stderr: "" };
   }

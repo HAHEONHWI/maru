@@ -1,15 +1,17 @@
 import { spawn } from "node:child_process";
 import { PERMISSION_MODES } from "@chaeyn/maru-protocol";
 import type { PermissionMode } from "@chaeyn/maru-protocol";
+import { resolveEngine, withBinDir, type EngineBinary } from "./resolve.js";
 
 export const WORKER_ENGINES = ["claude", "codex", "cursor"] as const;
 
 export type WorkerEngineName = (typeof WORKER_ENGINES)[number];
 
-export interface WorkerEngine {
+export interface WorkerEngine extends EngineBinary {
   readonly name: string;
   readonly label: string;
   readonly bin: string;
+  readonly installDirs: readonly string[];
   readonly versionArgs: readonly string[];
   readonly signInArgs: readonly string[] | null;
   readonly transcript: "jsonl" | "live" | "none";
@@ -21,6 +23,7 @@ export const ENGINES: Readonly<Record<WorkerEngineName, WorkerEngine>> = {
     name: "claude",
     label: "Claude Code",
     bin: "claude",
+    installDirs: ["~/.claude/local"],
     versionArgs: ["--version"],
     signInArgs: ["auth", "status"],
     transcript: "jsonl",
@@ -35,6 +38,7 @@ export const ENGINES: Readonly<Record<WorkerEngineName, WorkerEngine>> = {
     name: "codex",
     label: "Codex",
     bin: "codex",
+    installDirs: [],
     versionArgs: ["--version"],
     signInArgs: ["login", "status"],
     transcript: "jsonl",
@@ -48,6 +52,7 @@ export const ENGINES: Readonly<Record<WorkerEngineName, WorkerEngine>> = {
     name: "cursor",
     label: "Cursor CLI",
     bin: "cursor-agent",
+    installDirs: [],
     versionArgs: ["--version"],
     signInArgs: ["status"],
     transcript: "none",
@@ -58,33 +63,40 @@ export const ENGINES: Readonly<Record<WorkerEngineName, WorkerEngine>> = {
   },
 };
 
-export type Runner = (
-  bin: string,
-  args: readonly string[],
-) => Promise<{ readonly code: number | null; readonly stdout: string }>;
+export interface RunResult {
+  readonly code: number | null;
+  readonly stdout: string;
+  readonly checked?: readonly string[];
+}
+
+export type Runner = (engine: EngineBinary, args: readonly string[]) => Promise<RunResult>;
 
 const VERSION_TIMEOUT_MS = 2_000;
 
 export function engineRunner(env: NodeJS.ProcessEnv): Runner {
-  return (bin, args) => runCommand(bin, args, env);
+  return async (engine, args) => {
+    const located = await resolveEngine(engine, env);
+    if (!located.found) return { code: null, stdout: "", checked: located.checked };
+    return runCommand(located.path, args, withBinDir(env, located.path));
+  };
 }
 
-const defaultRunner: Runner = (bin, args) => runCommand(bin, args, undefined);
+const defaultRunner: Runner = (engine, args) => engineRunner(process.env)(engine, args);
 
 function runCommand(
   bin: string,
   args: readonly string[],
-  env: NodeJS.ProcessEnv | undefined,
-): Promise<{ readonly code: number | null; readonly stdout: string }> {
+  env: NodeJS.ProcessEnv,
+): Promise<RunResult> {
   return new Promise((resolve) => {
     let settled = false;
-    const finish = (result: { readonly code: number | null; readonly stdout: string }): void => {
+    const finish = (result: RunResult): void => {
       if (settled) return;
       settled = true;
       clearTimeout(timer);
       resolve(result);
     };
-    const child = spawn(bin, [...args], { stdio: ["ignore", "pipe", "ignore"], ...(env === undefined ? {} : { env }) });
+    const child = spawn(bin, [...args], { stdio: ["ignore", "pipe", "ignore"], env });
     const timer = setTimeout(() => {
       child.kill("SIGKILL");
       finish({ code: null, stdout: "" });
@@ -129,11 +141,15 @@ export function parseVersion(stdout: string): string | null {
   return null;
 }
 
-export async function detectEngine(
-  engine: WorkerEngine,
-  run: Runner = defaultRunner,
-): Promise<{ readonly installed: boolean; readonly version: string | null }> {
-  const result = await run(engine.bin, engine.versionArgs);
+export interface EngineDetection {
+  readonly installed: boolean;
+  readonly version: string | null;
+  readonly checked?: readonly string[];
+}
+
+export async function detectEngine(engine: WorkerEngine, run: Runner = defaultRunner): Promise<EngineDetection> {
+  const result = await run(engine, engine.versionArgs);
+  if (result.checked !== undefined) return { installed: false, version: null, checked: result.checked };
   if (result.code !== 0) return { installed: false, version: null };
   const version = parseVersion(result.stdout);
   if (version === null) return { installed: false, version: null };
@@ -146,7 +162,7 @@ export async function readSignIn(
 ): Promise<"signed-in" | "signed-out" | "unknown"> {
   const args = engine.signInArgs;
   if (args === null) return "unknown";
-  const result = await run(engine.bin, args);
+  const result = await run(engine, args);
   if (result.code === null) return "unknown";
   return result.code === 0 ? "signed-in" : "signed-out";
 }
