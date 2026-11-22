@@ -18,7 +18,6 @@ import { promptBlocks } from "./prompt.js";
 
 const SOCKET_MODE = 0o600;
 
-/** How long `auth/status` may take, the process start and a first-run download included. */
 export const STATUS_TIMEOUT_MS = 15_000;
 
 let statusTimeoutMs: number | null = null;

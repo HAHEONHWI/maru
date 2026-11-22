@@ -57,7 +57,6 @@ export type ClaudeCli = {
   readonly checked?: readonly string[];
 };
 
-/** `claude --version` through the engine resolver, or not installed. A slow binary is treated as absent. */
 export function detectClaudeCli(env: NodeJS.ProcessEnv = process.env): Promise<ClaudeCli> {
   return detectEngine(ENGINES.claude, engineRunner(env));
 }

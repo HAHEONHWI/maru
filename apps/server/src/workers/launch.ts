@@ -296,7 +296,7 @@ export async function launchWorker(host: WorkerHost, id: string, place: WorkerPl
   return settled;
 }
 
-async function locateLocalEngine(
+export async function locateLocalEngine(
   engine: string | null,
   runEnv: NodeJS.ProcessEnv,
 ): Promise<{ readonly bin?: string; readonly problem?: string }> {

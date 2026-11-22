@@ -33,7 +33,6 @@ export const SILENT_PROGRESS: SignInProgress = { id: "sgn-silent", emit: () => u
 
 const TERMINAL_PHASES: ReadonlySet<SignInPhase> = new Set(["done", "failed"]);
 
-/** One sign-in's progress events. Nothing is sent after `done` or `failed`. */
 export function signInProgress(
   account: string,
   engine: SignInEvent["engine"],

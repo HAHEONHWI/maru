@@ -23,7 +23,6 @@ export interface InstallServiceOptions {
   readonly uid?: number;
   /** Defaults to a real process. Tests pass a fake and never install on this machine. */
   readonly run?: CommandRunner;
-  /** Reads the login-shell PATH written into the service file. Tests pass a fake. */
   readonly capturePath?: PathCapture;
 }
 
@@ -145,6 +144,7 @@ async function installLaunchd(
   await chmod(unitPath, 0o644);
 
   const domain = `gui/${String(uid)}`;
+  await run("launchctl", ["bootout", `${domain}/${LAUNCHD_LABEL}`]);
   const bootstrap = await run("launchctl", ["bootstrap", domain, unitPath]);
   if (bootstrap.status !== 0) {
     throw new DaemonError("refused", failed("launchctl bootstrap", bootstrap.stderr));

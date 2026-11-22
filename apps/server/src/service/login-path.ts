@@ -8,10 +8,6 @@ export const SYSTEM_PATH = "/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin";
 
 const FALLBACK_SHELL = "/bin/sh";
 
-/**
- * The PATH a service file carries: the user's login-shell PATH, else the
- * current process PATH, else the system directories. Never empty.
- */
 export async function servicePath(env: NodeJS.ProcessEnv, capture: PathCapture = loginShellPath): Promise<string> {
   const captured = cleanPath(await capture(env).catch(() => undefined));
   if (captured !== undefined) return captured;

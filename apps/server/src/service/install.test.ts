@@ -221,6 +221,7 @@ describe("maru service install", () => {
     expect(plist).not.toContain("LoadCredential");
     expect(plist).not.toContain(CREDENTIAL_NAME);
     expect(calls.map((call) => [call.command, ...call.args])).toEqual([
+      ["launchctl", "bootout", `gui/501/${LAUNCHD_LABEL}`],
       ["launchctl", "bootstrap", "gui/501", plistPath],
       ["launchctl", "enable", `gui/501/${LAUNCHD_LABEL}`],
     ]);
