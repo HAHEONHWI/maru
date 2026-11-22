@@ -10,7 +10,15 @@ import type { SecretStore } from "../secrets/store.js";
 import { loadNodePty } from "../terminal/attach.js";
 import { cancelSignInAccount, signInAccount, signInAccountCode } from "./accounts.js";
 import { CODEX_DEVICE_CODE, signInCodexWithKey } from "./codex-login.js";
-import { cancelDeviceCodeLogin, startDeviceCodeLogin, waitDeviceCodeLogin, type DeviceCodeRecipe } from "./device-code-login.js";
+import {
+  cancelDeviceCodeLogin,
+  finishPasteCodeLogin,
+  startDeviceCodeLogin,
+  startPasteCodeLogin,
+  waitDeviceCodeLogin,
+  type DeviceCodeHost,
+  type DeviceCodeRecipe,
+} from "./device-code-login.js";
 import { storeEngineToken } from "./engine-token.js";
 import { signInProgress, type SignInEvent, type SignInOutcome, type SignInProgress } from "./sign-in.js";
 
@@ -52,8 +60,15 @@ function engineOf(engine: SignInEngine): WorkerEngine {
   return ENGINES[name];
 }
 
+function pasteCodeRecipe(engine: SignInEngine | undefined): DeviceCodeRecipe | null {
+  const args = acpEngineEntry(engine)?.signIn.pasteCodeArgs;
+  return args === undefined || engine === undefined ? null : { engine: engineOf(engine), args };
+}
+
 function deviceRecipe(engine: SignInEngine, id: string): DeviceCodeRecipe {
   if (engine === "codex") return CODEX_DEVICE_CODE;
+  const pasted = pasteCodeRecipe(engine);
+  if (pasted !== null) return pasted;
   const entry = acpEngineEntry(engine);
   const args = entry?.signIn.deviceArgs ?? null;
   if (args !== null) return { engine: engineOf(engine), args };
@@ -71,8 +86,22 @@ function requirePrimaryDevice(services: SignInServices, id: string, engine: Work
   if (device === null) throw new MethodError("not_found", `no device ${id}`);
   throw new MethodError(
     "unavailable",
-    `${engine.label} signs in through Maru Server on the primary only; run ${engine.bin} login on ${device.name}`,
+    `${engine.label} signs in through Maru Server on the primary only; run ${loginCommandText(engine)} on ${device.name}`,
   );
+}
+
+function loginCommandText(engine: WorkerEngine): string {
+  const args = acpEngineEntry(engine.name)?.signIn.pasteCodeArgs;
+  return args === undefined ? `${engine.bin} login` : [engine.bin, ...args].join(" ");
+}
+
+function signInHost(services: SignInServices, id: string, engine: SignInEngine): DeviceCodeHost {
+  return {
+    runEnv: services.runEnv,
+    loadPty: services.loadPty ?? loadNodePty,
+    progress: progressFor(services, id, engine),
+    signedIn: agentsChanged(services),
+  };
 }
 
 async function noteOutcome<T extends SignInOutcome | { readonly outcome: "pending" }>(services: SignInServices, outcome: T): Promise<T> {
@@ -87,19 +116,17 @@ export async function signIn(services: SignInServices, params: Params<"account.s
   }
   const recipe = deviceRecipe(params.engine, params.id);
   requirePrimaryDevice(services, params.id, recipe.engine);
-  return startDeviceCodeLogin(
-    {
-      runEnv: services.runEnv,
-      loadPty: services.loadPty ?? loadNodePty,
-      progress: progressFor(services, params.id, params.engine),
-      signedIn: agentsChanged(services),
-    },
-    recipe,
-    params.id,
-  );
+  const host = signInHost(services, params.id, params.engine);
+  if (pasteCodeRecipe(params.engine) !== null) return startPasteCodeLogin(host, recipe, params.id);
+  return startDeviceCodeLogin(host, recipe, params.id);
 }
 
-export function signInCode(services: SignInServices, params: Params<"account.signIn.code">): Promise<Result<"account.signIn.code">> {
+export async function signInCode(services: SignInServices, params: Params<"account.signIn.code">): Promise<Result<"account.signIn.code">> {
+  const pasted = pasteCodeRecipe(params.engine);
+  if (pasted !== null) {
+    requirePrimaryDevice(services, params.id, pasted.engine);
+    return finishPasteCodeLogin(pasted, params.id, params.code, agentsChanged(services));
+  }
   if (params.engine !== undefined && !isAccountEngine(params.engine)) {
     throw new MethodError("invalid_params", `the ${engineOf(params.engine).label} device sign-in takes no code; wait for it with account.signIn.wait`);
   }
@@ -110,6 +137,8 @@ export async function signInWait(services: SignInServices, params: Params<"accou
   if (isAccountEngine(params.engine)) {
     throw new MethodError("invalid_params", "a Claude Code sign-in finishes with account.signIn.code");
   }
+  const pasted = pasteCodeRecipe(params.engine);
+  if (pasted !== null) throw new MethodError("invalid_params", `the ${pasted.engine.label} sign-in finishes with account.signIn.code`);
   const recipe = deviceRecipe(params.engine, params.id);
   requirePrimaryDevice(services, params.id, recipe.engine);
   return noteOutcome(services, await waitDeviceCodeLogin(recipe, params.id));
@@ -117,6 +146,10 @@ export async function signInWait(services: SignInServices, params: Params<"accou
 
 export async function signInWithKey(services: SignInServices, params: Params<"account.signIn.key">): Promise<Result<"account.signIn.key">> {
   const tokenEnv = acpEngineEntry(params.engine)?.signIn.tokenEnv ?? null;
+  const pasted = pasteCodeRecipe(params.engine);
+  if (pasted !== null) {
+    throw new MethodError("invalid_params", `${pasted.engine.label} takes no key in Maru Server; start its sign-in with account.signIn and paste the code with account.signIn.code`);
+  }
   if (params.engine !== "codex" && tokenEnv === null) {
     throw new MethodError("invalid_params", `only ${listText(KEY_ENGINES)} sign in with a key`);
   }

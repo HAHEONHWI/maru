@@ -659,6 +659,8 @@ export const METHOD_SAMPLES: MethodSamples = {
       { id: "worker-6", title: "Fix", kind: "local-agent", prompt: "Fix the test", bot: "bot-test", engine: "copilot", folder: "/srv/work" },
       { id: "worker-7", title: "Fix", kind: "local-agent", prompt: "Fix the test", bot: "bot-test", engine: "auggie", folder: "/srv/work" },
       { id: "worker-8", title: "Fix", kind: "local-agent", prompt: "Fix the test", bot: "bot-test", engine: "kiro", folder: "/srv/work" },
+      { id: "worker-9", title: "Fix", kind: "local-agent", prompt: "Fix the test", bot: "bot-test", engine: "grok", folder: "/srv/work" },
+      { id: "worker-10", title: "Fix", kind: "local-agent", prompt: "Fix the test", bot: "bot-test", engine: "antigravity", folder: "/srv/work" },
     ],
     result: [sampleWorker],
   },
@@ -729,7 +731,7 @@ export const METHOD_SAMPLES: MethodSamples = {
     result: [{ outcome: "ok" }, { outcome: "failed", error: "401 key rejected" }],
   },
   "account.signIn": {
-    params: [{ id: "acct-claude" }, { id: "acct-claude", engine: "claude" }, { id: "dev-primary", engine: "codex" }, { id: "dev-primary", engine: "copilot" }, { id: "dev-primary", engine: "kiro" }],
+    params: [{ id: "acct-claude" }, { id: "acct-claude", engine: "claude" }, { id: "dev-primary", engine: "codex" }, { id: "dev-primary", engine: "copilot" }, { id: "dev-primary", engine: "kiro" }, { id: "dev-primary", engine: "grok" }, { id: "dev-primary", engine: "antigravity" }],
     result: [
       { url: "https://claude.ai/oauth/authorize?code=true&client_id=test" },
       { url: "https://auth.example.com/codex/device", userCode: "TEST-CODE1" },
@@ -737,21 +739,23 @@ export const METHOD_SAMPLES: MethodSamples = {
       { url: "https://claude.ai/oauth/authorize?code=true&client_id=test", signIn: "sgn-test-1" },
       { url: "https://auth.example.com/login/device", userCode: "TEST-0002", signIn: "sgn-test-3" },
       { url: "https://auth.example.com/device?user_code=TEST-0003", userCode: "TEST-0003", signIn: "sgn-test-5" },
+      { url: "https://accounts.example.com/oauth2/device?user_code=TEST-0004", userCode: "TEST-0004", signIn: "sgn-test-6" },
+      { url: "https://accounts.example.com/o/oauth2/auth?client_id=test&state=test-state", signIn: "sgn-test-7" },
     ],
   },
   "account.signIn.code": {
-    params: [{ id: "acct-claude", code: "test-code#test-state" }, { id: "acct-claude", engine: "claude", code: "test-code#test-state" }],
+    params: [{ id: "acct-claude", code: "test-code#test-state" }, { id: "acct-claude", engine: "claude", code: "test-code#test-state" }, { id: "dev-primary", engine: "antigravity", code: "https://example.com/landing?code=test-code&state=test-state" }],
     result: [{ outcome: "ok" }, { outcome: "failed", error: "That code wasn't accepted." }],
   },
   "account.signIn.wait": {
-    params: [{ id: "dev-primary", engine: "codex" }, { id: "dev-primary", engine: "copilot" }, { id: "dev-primary", engine: "kiro" }],
+    params: [{ id: "dev-primary", engine: "codex" }, { id: "dev-primary", engine: "copilot" }, { id: "dev-primary", engine: "kiro" }, { id: "dev-primary", engine: "grok" }],
     result: [{ outcome: "ok" }, { outcome: "pending" }, { outcome: "failed", error: "the sign-in timed out; start again" }],
   },
   "account.signIn.key": {
-    params: [{ id: "dev-primary", engine: "codex", apiKey: "test-api-key" }, { id: "dev-primary", engine: "copilot", apiKey: "test-token" }, { id: "dev-primary", engine: "auggie", apiKey: '{"accessToken":"test-token","tenantURL":"https://tenant.example.com/"}' }, { id: "dev-primary", engine: "kiro", apiKey: "test-kiro-key" }],
+    params: [{ id: "dev-primary", engine: "codex", apiKey: "test-api-key" }, { id: "dev-primary", engine: "copilot", apiKey: "test-token" }, { id: "dev-primary", engine: "auggie", apiKey: '{"accessToken":"test-token","tenantURL":"https://tenant.example.com/"}' }, { id: "dev-primary", engine: "kiro", apiKey: "test-kiro-key" }, { id: "dev-primary", engine: "grok", apiKey: "test-xai-key" }],
     result: [{ outcome: "ok" }, { outcome: "failed", error: "Codex rejected the key" }],
   },
-  "account.signIn.cancel": { params: [{ id: "acct-claude" }, { id: "dev-primary", engine: "codex" }, { id: "dev-primary", engine: "copilot" }, { id: "dev-primary", engine: "kiro" }], result: [{}] },
+  "account.signIn.cancel": { params: [{ id: "acct-claude" }, { id: "dev-primary", engine: "codex" }, { id: "dev-primary", engine: "copilot" }, { id: "dev-primary", engine: "kiro" }, { id: "dev-primary", engine: "grok" }, { id: "dev-primary", engine: "antigravity" }], result: [{}] },
   "model.list": { params: [{}, { account: "acct-key" }], result: [{ accounts: sampleModelLists }] },
   "model.refresh": { params: [{ key: "k-14" }, { key: "k-15", account: "acct-key" }], result: [{}] },
   "skill.list": {
@@ -806,7 +810,7 @@ export const METHOD_SAMPLES: MethodSamples = {
     params: [{}, { device: "dev-1" }, { refresh: true }],
     result: [{ agents: [sampleAgent, { ...sampleAgent, name: "codex", signedIn: null, connected: false }], eventSeq: 7 }],
   },
-  "agent.connect": { params: [{ device: "dev-1", name: "claude", key: "k-47" }, { device: "dev-1", name: "copilot", key: "k-47c" }, { device: "dev-1", name: "kiro", key: "k-47k" }], result: [sampleAgent] },
+  "agent.connect": { params: [{ device: "dev-1", name: "claude", key: "k-47" }, { device: "dev-1", name: "copilot", key: "k-47c" }, { device: "dev-1", name: "kiro", key: "k-47k" }, { device: "dev-1", name: "grok", key: "k-47g" }, { device: "dev-1", name: "antigravity", key: "k-47a" }], result: [sampleAgent] },
   "agent.disconnect": {
     params: [{ device: "dev-1", name: "claude", key: "k-48" }],
     result: [{ ...sampleAgent, connected: false }],
@@ -971,6 +975,8 @@ export const EVENT_SAMPLES: EventSamples = {
     { signIn: "sgn-test-3", account: "dev-primary", engine: "copilot", phase: "waiting-for-browser", url: "https://auth.example.com/login/device", userCode: "TEST-0002" },
     { signIn: "sgn-test-4", account: "dev-primary", engine: "auggie", phase: "done" },
     { signIn: "sgn-test-5", account: "dev-primary", engine: "kiro", phase: "waiting-for-browser", url: "https://auth.example.com/device?user_code=TEST-0003", userCode: "TEST-0003" },
+    { signIn: "sgn-test-6", account: "dev-primary", engine: "grok", phase: "waiting-for-browser", url: "https://accounts.example.com/oauth2/device?user_code=TEST-0004", userCode: "TEST-0004" },
+    { signIn: "sgn-test-7", account: "dev-primary", engine: "antigravity", phase: "waiting-for-code", url: "https://accounts.example.com/o/oauth2/auth?client_id=test&state=test-state" },
     { signIn: "sgn-test-1", account: "acct-claude", engine: "claude", phase: "failed", reason: "the sign-in timed out; start again" },
   ],
   turn: [sampleTurn, { ...sampleTurn, state: "done", status: null, partial: null, endedAt: at }],

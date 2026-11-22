@@ -48,6 +48,11 @@ export const STATES = [
     hover: ".workspace-tab:not([data-active])",
   },
   {
+    id: "workspace-terminal-tab",
+    scenario: "default",
+    enter: ["terminal-tab"],
+  },
+  {
     id: "new-bot",
     scenario: "default",
     enter: ["click", ".titlebar button[aria-label='New bot']"],
@@ -366,6 +371,8 @@ export const STATES = [
     scenario: "server",
     enter: ["server-workers", "start"],
   },
+  { id: "first-run", scenario: "first-run", enter: null },
+  { id: "first-run-offline", scenario: "first-run-offline", enter: null },
 ];
 
 const SCENARIOS = {
@@ -381,6 +388,16 @@ const SCENARIOS = {
   "signin-device-code": { messages: 0, query: { fakeSignIn: "device-code" } },
   "signin-check-timeout": { messages: 0, query: { fakeSignIn: "check-timeout" } },
   "signin-codex-failed": { messages: 0, query: { fakeSignIn: "codex-failed" } },
+  "first-run": {
+    messages: 0,
+    empty: true,
+    query: { fakeEmpty: "1", fakeConnection: "connected", fakeSubscriptions: "empty" },
+  },
+  "first-run-offline": {
+    messages: 0,
+    empty: true,
+    query: { fakeEmpty: "1", fakeConnection: "off", fakeSubscriptions: "empty" },
+  },
 };
 
 /** @param {string[]} argv */
@@ -558,6 +575,24 @@ export async function enterState(action, arg, mac) {
         document.querySelectorAll("[role='tablist'] [role='tab'][data-tab-id]")
           .length >= 3 && Boolean(document.querySelector(".pane-header-merged")),
       "three tabs with the merged header",
+    );
+  }
+  if (action === "terminal-tab") {
+    chord("t", "KeyT");
+    const option = await wait(
+      () =>
+        [...document.querySelectorAll(".pane-new-option")].find((button) =>
+          button.textContent.includes("New terminal"),
+        ),
+      "new tab terminal option",
+    );
+    option.click();
+    return wait(
+      () =>
+        Boolean(
+          document.querySelector("[role='tablist'] [role='tab'][data-kind='terminal']"),
+        ) && Boolean(document.querySelector(".pane-header-merged")),
+      "single terminal tab with tab strip",
     );
   }
   if (action === "click") {
@@ -1566,10 +1601,28 @@ async function resetRosterAuditState() {
   await api.save({ ...current, mutedAgents: [] });
 }
 
-async function reload(cdp) {
+function emptyPageReady() {
+  return new Promise((resolve, reject) => {
+    const deadline = performance.now() + 30_000;
+    const check = () => {
+      const render = performance.getEntriesByName("maru:app-render")[0];
+      const empty = document.querySelector(".conversation-empty");
+      if (render && empty) {
+        requestAnimationFrame(() => requestAnimationFrame(() => resolve(true)));
+        return;
+      }
+      if (performance.now() > deadline)
+        reject(new Error("empty state never became ready"));
+      else setTimeout(check, 4);
+    };
+    check();
+  });
+}
+
+async function reload(cdp, empty = false) {
   await cdp.send("Page.reload", { ignoreCache: false });
   await sleep(150);
-  await cdp.evaluate(pageReady);
+  await cdp.evaluate(empty ? emptyPageReady : pageReady);
 }
 
 async function runScenario(name, states, sizes, themes, options, mac) {
@@ -1600,7 +1653,7 @@ async function runScenario(name, states, sizes, themes, options, mac) {
       }, theme);
       for (const state of states) {
         await setSize(cdp, sizes[sizes.length - 1]);
-        await reload(cdp);
+        await reload(cdp, Boolean(scenario.empty));
         await cdp.evaluate(inspect);
         let enterError = null;
         if (state.enter) {

@@ -57,7 +57,7 @@ const AT = '2026-01-02T03:04:05.000Z'
 
 const FAKE_DEVICE_ENGINES: Readonly<
   Record<
-    'codex' | 'copilot' | 'kiro',
+    string,
     {
       readonly label: string
       readonly bin: string
@@ -84,6 +84,17 @@ const FAKE_DEVICE_ENGINES: Readonly<
     url: 'https://auth.example.com/device?user_code=WXYZ-5678',
     userCode: 'WXYZ-5678',
   },
+}
+
+function fakeDeviceEngineMeta(engine: string) {
+  return (
+    FAKE_DEVICE_ENGINES[engine] ?? {
+      label: engine,
+      bin: engine,
+      url: `https://auth.example.com/${engine}/device`,
+      userCode: 'ABCD-1234',
+    }
+  )
 }
 
 export function testBot(id: string, name = `Bot ${id}`): { bot: Bot; conversation: Conversation } {
@@ -1676,7 +1687,7 @@ export class FakeMaruServer {
           }
           const device = this.#devices.get(request.params.id)
           if (!device) return fail('not_found', `no device ${request.params.id}`)
-          const meta = FAKE_DEVICE_ENGINES[engine]
+          const meta = fakeDeviceEngineMeta(engine)
           if (device.kind !== 'primary') {
             return fail(
               'unavailable',
@@ -1706,7 +1717,7 @@ export class FakeMaruServer {
       case 'account.signIn.code': {
         const engine = request.params.engine
         if (engine !== undefined && engine !== 'claude') {
-          const label = engine === 'auggie' ? 'Auggie' : FAKE_DEVICE_ENGINES[engine].label
+          const label = engine === 'auggie' ? 'Auggie' : fakeDeviceEngineMeta(engine).label
           return fail(
             'invalid_params',
             `the ${label} device sign-in takes no code; wait for it with account.signIn.wait`,
@@ -1748,7 +1759,7 @@ export class FakeMaruServer {
         }
         const device = this.#devices.get(request.params.id)
         if (!device) return fail('not_found', `no device ${request.params.id}`)
-        const meta = FAKE_DEVICE_ENGINES[engine]
+        const meta = fakeDeviceEngineMeta(engine)
         if (device.kind !== 'primary') {
           return fail(
             'unavailable',
@@ -1791,8 +1802,9 @@ export class FakeMaruServer {
         }
         const device = this.#devices.get(request.params.id)
         if (!device) return fail('not_found', `no device ${request.params.id}`)
-        const label = engine === 'auggie' ? 'Auggie' : FAKE_DEVICE_ENGINES[engine].label
-        const bin = engine === 'auggie' ? 'auggie' : FAKE_DEVICE_ENGINES[engine].bin
+        const meta = fakeDeviceEngineMeta(engine)
+        const label = engine === 'auggie' ? 'Auggie' : meta.label
+        const bin = engine === 'auggie' ? 'auggie' : meta.bin
         if (device.kind !== 'primary') {
           return fail(
             'unavailable',

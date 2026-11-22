@@ -52,6 +52,7 @@ import { messageTargets, replyQuote, replyRef } from './messages'
 import {
   openSessionKey,
   selectActiveRun,
+  selectAgents,
   selectCurrentAgent,
   selectRunningSubagentCount,
   selectTimeline,
@@ -59,6 +60,7 @@ import {
   type ComposeIntent,
   type SendOptions,
 } from './store'
+import { requestOpenSettings } from './settingsNav'
 import { Thread } from './Thread'
 import { useJobs } from './useJobs'
 import { subagentCountLabel } from './work'
@@ -91,29 +93,120 @@ function ServerBanner({
   )
 }
 
-function ServerEmptyState({
+function emptyServerStatus(status: MaruServerStatus): {
+  tone: 'ok' | 'pending' | 'error'
+  label: string
+} {
+  switch (status.kind) {
+    case 'connected':
+      return { tone: 'ok', label: 'Maru Server connected' }
+    case 'connecting':
+      return { tone: 'pending', label: 'Maru Server connecting…' }
+    case 'reconnecting':
+      return { tone: 'pending', label: 'Maru Server offline' }
+    case 'off':
+    case 'refused':
+      return { tone: 'error', label: 'Maru Server offline' }
+  }
+}
+
+function emptyCopy(
+  status: MaruServerStatus,
+  hasBots: boolean,
+): {
+  title: string
+  subtitle: string
+} {
+  const summary = serverOfflineSummary(status)
+  if (hasBots) {
+    if (status.kind === 'connected') {
+      return {
+        title: 'Select a bot or Team',
+        subtitle: 'Pick a bot or Team in the sidebar to open its chat, or create a new bot.',
+      }
+    }
+    if (status.kind === 'connecting') {
+      return {
+        title: 'Select a bot or Team',
+        subtitle:
+          'Connecting to Maru Server. Pick a bot or Team in the sidebar, or open Connection settings.',
+      }
+    }
+    return {
+      title: summary?.text ?? 'Maru Server is not paired on this device.',
+      subtitle:
+        summary?.detail ??
+        'Pick a bot or Team in the sidebar, or open Connection settings to reconnect.',
+    }
+  }
+  if (status.kind === 'connected') {
+    return {
+      title: 'No bots on Maru Server yet',
+      subtitle: 'Create your first bot to start chatting, or connect a model account in Settings.',
+    }
+  }
+  if (status.kind === 'connecting') {
+    return {
+      title: 'Connecting to Maru Server…',
+      subtitle: 'Your bots and Teams appear here once the server connects.',
+    }
+  }
+  return {
+    title: summary?.text ?? 'Maru Server is not paired on this device.',
+    subtitle:
+      summary?.detail ??
+      'Pair Maru Server in Connection settings, then create a bot or connect a model account.',
+  }
+}
+
+export function ServerEmptyState({
   status,
+  hasBots,
   onOpenConnection,
+  onNewBot,
+  onOpenAccount,
 }: {
   status: MaruServerStatus
+  hasBots: boolean
   onOpenConnection(): void
+  onNewBot?(): void
+  onOpenAccount?(): void
 }) {
-  const summary = serverOfflineSummary(status)
+  const serverStatus = emptyServerStatus(status)
+  const copy = emptyCopy(status, hasBots)
   return (
     <div className="conversation-empty">
-      <Icon name="globe" size={28} />
-      <h2 className="page-title">{summary?.text ?? 'Maru Server is not paired on this device.'}</h2>
-      <p className="page-subtitle">
-        {summary?.detail ?? 'Bots appear here once this device is paired with Maru Server.'}
-      </p>
-      <button
-        type="button"
-        className="text-button"
-        data-variant="primary"
-        onClick={onOpenConnection}
-      >
-        Open Connection settings
-      </button>
+      <div className="conversation-empty-server">
+        <div
+          className="conversation-empty-status"
+          role="status"
+          data-kind={status.kind}
+          data-tone={serverStatus.tone}
+        >
+          <span className="conversation-empty-dot" aria-hidden="true" />
+          <span>{serverStatus.label}</span>
+        </div>
+        {status.kind !== 'connected' ? (
+          <button type="button" className="link-button" onClick={onOpenConnection}>
+            Open Connection settings
+          </button>
+        ) : null}
+      </div>
+      <h2 className="page-title">{copy.title}</h2>
+      <p className="page-subtitle">{copy.subtitle}</p>
+      <div className="conversation-empty-actions">
+        <button
+          type="button"
+          className="text-button"
+          data-variant={hasBots ? undefined : 'primary'}
+          onClick={onNewBot}
+        >
+          {hasBots ? 'Create a bot' : 'Create your first bot'}
+        </button>
+        <button type="button" className="text-button" onClick={onOpenAccount}>
+          Connect account
+        </button>
+      </div>
     </div>
   )
 }
@@ -220,9 +313,13 @@ function SubagentChip({ count }: { count: number }) {
 
 export function Conversation({
   onOpenConnection,
+  onNewBot,
+  onOpenAccount,
   visible = true,
 }: {
   onOpenConnection(): void
+  onNewBot?(): void
+  onOpenAccount?(): void
   visible?: boolean
 }) {
   const { store, workers: workersApi, connection } = useAssistant()
@@ -381,15 +478,18 @@ export function Conversation({
       ? view.session.key
       : `new:${view?.kind === 'agent' ? view.agentId : view?.kind === 'group' ? view.groupId : ''}`
 
-  const unpaired = link.status.kind === 'off' || link.status.kind === 'refused'
+  const hasBots = selectAgents(state).length > 0
+  const openAccount = onOpenAccount ?? (() => requestOpenSettings('account'))
   let body
-  if (!view && unpaired) {
-    body = <ServerEmptyState status={link.status} onOpenConnection={onOpenConnection} />
-  } else if (!view) {
+  if (!view) {
     body = (
-      <div className="center-note">
-        {link.connected ? 'No bots on Maru Server yet.' : 'Connecting to Maru Server…'}
-      </div>
+      <ServerEmptyState
+        status={link.status}
+        hasBots={hasBots}
+        onOpenConnection={onOpenConnection}
+        onNewBot={onNewBot}
+        onOpenAccount={openAccount}
+      />
     )
   } else if (!view.session || (transcript?.status === 'ready' && items.length === 0)) {
     body = isGroup ? (
@@ -452,9 +552,7 @@ export function Conversation({
       {...dropHandlers}
     >
       <div className="conversation-main">
-        {view || !unpaired ? (
-          <ServerBanner status={link.status} onOpenConnection={onOpenConnection} />
-        ) : null}
+        {view ? <ServerBanner status={link.status} onOpenConnection={onOpenConnection} /> : null}
         {body}
         {showComposer && (
           <div className="composer-dock">

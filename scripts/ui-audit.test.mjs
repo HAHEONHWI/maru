@@ -55,7 +55,33 @@ test("every state has a unique id and a known scenario", () => {
   const ids = STATES.map((state) => state.id);
   assert.equal(new Set(ids).size, ids.length);
   for (const state of STATES)
-    assert.ok(["default", "long", "group", "server", "refused", "imported", "install-running", "install-failed", "signin-preparing", "signin-device-code", "signin-check-timeout", "signin-codex-failed"].includes(state.scenario), state.id);
+    assert.ok(
+      [
+        "default",
+        "long",
+        "group",
+        "server",
+        "refused",
+        "imported",
+        "install-running",
+        "install-failed",
+        "signin-preparing",
+        "signin-device-code",
+        "signin-check-timeout",
+        "signin-codex-failed",
+        "first-run",
+        "first-run-offline",
+      ].includes(state.scenario),
+      state.id,
+    );
+  for (const [id, scenario] of [
+    ["first-run", "first-run"],
+    ["first-run-offline", "first-run-offline"],
+  ]) {
+    const state = STATES.find((entry) => entry.id === id);
+    assert.equal(state?.scenario, scenario, id);
+    assert.equal(state?.enter, null, id);
+  }
   for (const [id, scenario, arg] of [
     ["setup-server-confirm", "default", "confirm"],
     ["setup-server-running", "install-running", "running"],
@@ -90,6 +116,9 @@ test("every state has a unique id and a known scenario", () => {
   const newTeam = STATES.find((state) => state.id === "new-team");
   assert.equal(newTeam?.scenario, "default");
   assert.deepEqual(newTeam?.enter, ["click", "button[aria-label='New team']"]);
+  const terminalTab = STATES.find((state) => state.id === "workspace-terminal-tab");
+  assert.equal(terminalTab?.scenario, "default");
+  assert.deepEqual(terminalTab?.enter, ["terminal-tab"]);
   const railExpanded = STATES.find((state) => state.id === "subscriptions-rail");
   assert.equal(railExpanded?.scenario, "default");
   assert.deepEqual(railExpanded?.enter, ["subscriptions-rail", "expanded"]);
