@@ -92,6 +92,7 @@ export async function resolveEnvironment(): Promise<ResolvedEnvironment> {
   agentAppearanceStore.use(agentAppearance)
   return {
     api: createFakeAssistant({
+      empty: query.get('fakeEmpty') === '1',
       longThread: Number(query.get('fakeLong')) || 0,
       importedHistory: query.get('fakeImported') === '1',
       groupThread: query.get('fakeGroup') === '1',
