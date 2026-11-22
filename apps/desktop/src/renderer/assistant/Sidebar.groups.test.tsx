@@ -221,7 +221,7 @@ describe('Sidebar groups', () => {
       expect(editInputStyle.boxSizing).toBe('border-box')
       expect(editInputStyle.minWidth).toBe('0px')
 
-      expect(getComputedStyle(settingsInput).width).toBe('var(--url-input-width)')
+      expect(getComputedStyle(settingsInput).width).toBe('260px')
     } finally {
       settingsInput.remove()
       style.remove()
