@@ -51,22 +51,42 @@ describe("placeWorker", () => {
     {
       name: "a job pin that cannot run the job never moves",
       input: { jobDevice: "gone", botPin: "big", botChoice: "small" },
-      expected: { placed: false, device: "gone", reason: "pinned for this job, but the device gone is revoked" },
+      expected: {
+        placed: false,
+        device: "gone",
+        reason: "pinned for this job, but the device gone is revoked",
+        choices: ["the device gone is revoked", "choose another device"],
+      },
     },
     {
       name: "a workspace pin that cannot run the job never moves",
       input: { workspacePins: [{ folder: "/work", device: "gone" }], botPin: "big" },
-      expected: { placed: false, device: "gone", reason: "pinned to the workspace, but the device gone is revoked" },
+      expected: {
+        placed: false,
+        device: "gone",
+        reason: "pinned to the workspace, but the device gone is revoked",
+        choices: ["the device gone is revoked", "choose another device"],
+      },
     },
     {
       name: "a bot pin that cannot run the job never moves",
       input: { botPin: "gone", botChoice: "big" },
-      expected: { placed: false, device: "gone", reason: "pinned to the bot, but the device gone is revoked" },
+      expected: {
+        placed: false,
+        device: "gone",
+        reason: "pinned to the bot, but the device gone is revoked",
+        choices: ["the device gone is revoked", "choose another device"],
+      },
     },
     {
       name: "a pin to an unknown device never moves",
       input: { jobDevice: "nowhere" },
-      expected: { placed: false, device: null, reason: "pinned for this job, but the device nowhere is not registered" },
+      expected: {
+        placed: false,
+        device: null,
+        reason: "pinned for this job, but the device nowhere is not registered",
+        choices: ["the device gone is revoked", "choose another device"],
+      },
     },
     {
       name: "a bot's choice that cannot run the job falls to the automatic choice",
@@ -101,14 +121,111 @@ describe("placeWorker", () => {
     {
       name: "no device left places nothing",
       input: { devices: [gone] },
-      expected: { placed: false, device: null, reason: "no device can run this job" },
+      expected: { placed: false, device: null, reason: "no device can run this job", choices: ["the device gone is revoked"] },
     },
   ] as const)("$name", ({ input, expected }) => {
     expect(placeWorker({ ...base, ...input })).toEqual(expected);
   });
 
-  it("picks the deepest workspace pin that covers the folder", () => {
-    const pins = [
+  it("follows the whole decision order", () => {
+    const rows = [
+      {
+        name: "job pin wins over workspace pin",
+        input: { jobDevice: "small", workspacePins: [{ folder: "/work/app", device: "big" }] },
+        expected: { placed: true, device: "small", reason: PLACEMENT_REASONS.job },
+      },
+      {
+        name: "workspace pin wins over bot pin",
+        input: { workspacePins: [{ folder: "/work/app", device: "small" }], botPin: "big" },
+        expected: { placed: true, device: "small", reason: PLACEMENT_REASONS.workspace },
+      },
+      {
+        name: "bot pin wins over the bot's choice",
+        input: { botPin: "small", botChoice: "big" },
+        expected: { placed: true, device: "small", reason: PLACEMENT_REASONS.bot },
+      },
+      {
+        name: "the bot's choice is used when it passes the filter",
+        input: { botChoice: "small" },
+        expected: { placed: true, device: "small", reason: PLACEMENT_REASONS.choice },
+      },
+      {
+        name: "the bot's choice is skipped when it fails the filter",
+        input: { botChoice: "gone" },
+        expected: { placed: true, device: "big", reason: PLACEMENT_REASONS.memory },
+      },
+      {
+        name: "a pinned offline device is not replaced",
+        input: { jobDevice: "laptop", devices: [{ id: "laptop", name: "Laptop", primary: false, problem: null, freeMemory: 64, online: false }, primary] },
+        expected: {
+          placed: false,
+          device: "laptop",
+          reason: "pinned for this job, but the device Laptop is offline",
+          choices: ["the device Laptop is offline", "choose another device"],
+        },
+      },
+      {
+        name: "an offline device is dropped",
+        input: { devices: [{ ...big, online: false }, small] },
+        expected: { placed: true, device: "small", reason: PLACEMENT_REASONS.memory },
+      },
+      {
+        name: "a device with an engine problem is dropped",
+        input: { devices: [{ ...big, engineProblem: "the agent codex is not connected on the device big" }, small] },
+        expected: { placed: true, device: "small", reason: PLACEMENT_REASONS.memory },
+      },
+      {
+        name: "a device below the memory floor is dropped and unknown memory is kept",
+        input: { devices: [{ ...big, freeMemory: 4 }, { ...primary, freeMemory: null }], memoryFloor: 8 },
+        expected: { placed: true, device: "primary", reason: PLACEMENT_REASONS.primary },
+      },
+      {
+        name: "the workspace beats more free memory",
+        input: { devices: [{ ...small, workspace: true }, big] },
+        expected: { placed: true, device: "small", reason: PLACEMENT_REASONS.workspaceHere },
+      },
+      {
+        name: "the most free memory wins",
+        input: { devices: [small, big] },
+        expected: { placed: true, device: "big", reason: PLACEMENT_REASONS.memory },
+      },
+      {
+        name: "equal memory is decided by the lower load per core",
+        input: { devices: [{ ...small, freeMemory: 8, loadPerCore: 2 }, { ...big, freeMemory: 8, loadPerCore: 1 }] },
+        expected: { placed: true, device: "big", reason: PLACEMENT_REASONS.memory },
+      },
+      {
+        name: "a full tie goes to the primary",
+        input: { devices: [{ ...small, freeMemory: 8, loadPerCore: 1 }, { ...primary, freeMemory: 8, loadPerCore: 1 }] },
+        expected: { placed: true, device: "primary", reason: PLACEMENT_REASONS.memory },
+      },
+      {
+        name: "nothing known goes to the default device",
+        input: { devices: [{ ...small, freeMemory: null }, primary], defaultDevice: "small" },
+        expected: { placed: true, device: "small", reason: PLACEMENT_REASONS.default },
+      },
+      {
+        name: "nothing known and no default goes to the primary",
+        input: { devices: [{ ...small, freeMemory: null }, primary] },
+        expected: { placed: true, device: "primary", reason: PLACEMENT_REASONS.primary },
+      },
+      {
+        name: "no device left gives the reason and the choices",
+        input: { devices: [gone, { ...big, online: false }] },
+        expected: {
+          placed: false,
+          device: null,
+          reason: "no device can run this job",
+          choices: ["the device gone is revoked", "the device big is offline"],
+        },
+      },
+    ];
+    for (const row of rows) {
+      expect(placeWorker({ ...base, ...row.input }), row.name).toEqual(row.expected);
+    }
+  });
+
+  it("picks the deepest workspace pin that covers the folder", () => {    const pins = [
       { folder: "/work", device: "big" },
       { folder: "/work/app", device: "small" },
     ];
