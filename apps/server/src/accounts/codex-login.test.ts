@@ -71,12 +71,13 @@ interface Booted {
   readonly options: { readonly env: NodeJS.ProcessEnv; readonly home: string; readonly platform: "linux" };
 }
 
-async function boot(mode: string, installed = true): Promise<Booted> {
+async function boot(mode: string, installed = true, place: "path" | "home" = "path"): Promise<Booted> {
   const fakeDir = mkdtempSync(join(tmpdir(), "maru-codex-"));
   dirs.push(fakeDir);
-  const binDir = join(fakeDir, "bin");
+  const fakeHome = join(fakeDir, "home");
+  const binDir = place === "path" ? join(fakeDir, "bin") : join(fakeHome, ".local", "bin");
   writeFileSync(join(fakeDir, "mode"), mode);
-  mkdirSync(binDir);
+  mkdirSync(binDir, { recursive: true });
   if (installed) {
     writeFileSync(join(binDir, "codex"), FAKE_CODEX);
     chmodSync(join(binDir, "codex"), 0o755);
@@ -91,7 +92,12 @@ async function boot(mode: string, installed = true): Promise<Booted> {
     env: {},
     platform: "linux",
     stderr: (line) => logs.push(line),
-    runEnv: { PATH: `${binDir}:/usr/bin:/bin`, MARU_FAKE_DIR: fakeDir },
+    runEnv: {
+      PATH: place === "path" ? `${binDir}:/usr/bin:/bin` : "/usr/bin:/bin",
+      HOME: fakeHome,
+      npm_config_prefix: join(fakeDir, "npm"),
+      MARU_FAKE_DIR: fakeDir,
+    },
     loadPty: () => Promise.resolve(spawnPty),
   });
   running.push(daemon);
@@ -188,8 +194,15 @@ describe("Codex sign-in driven by Maru Server", () => {
     ).rejects.toThrow(/only Codex/);
     const missing = await boot("hang", false);
     await expect(callMethod(missing.daemon.socketPath, "account.signIn", { id: missing.primary, engine: "codex" })).rejects.toThrow(
-      /not installed/,
+      /^Codex is not installed on this device\. Checked: \/.*\/bin\/codex, \/usr\/bin\/codex, \/bin\/codex, .*\/home\/\.local\/bin\/codex, .*\/npm\/bin\/codex$/,
     );
+  });
+
+  it("finds a Codex in ~/.local/bin while PATH is /usr/bin:/bin", async () => {
+    const booted = await boot("hang", true, "home");
+    const good = await callMethod(booted.daemon.socketPath, "account.signIn.key", { id: booted.primary, engine: "codex", apiKey: GOOD_KEY }, 30_000);
+    expect(good).toEqual({ outcome: "ok" });
+    expect(await codexSignedIn(booted)).toBe(true);
   });
 
   it("signs in with an API key on stdin and the key reaches no argument, row, event, log, or error", async () => {

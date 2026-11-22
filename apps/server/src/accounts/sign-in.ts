@@ -1,3 +1,6 @@
+import { notInstalledText, resolveEngine, withBinDir, type EngineBinary } from "../engines/resolve.js";
+import { MethodError } from "../protocol/errors.js";
+
 export const SIGN_IN_SESSION_MS = 15 * 60 * 1000;
 
 const OUTPUT_LIMIT = 32_768;
@@ -133,4 +136,15 @@ export function closeSignIns(prefix = ""): void {
   for (const key of [...sessions.keys()]) {
     if (key.startsWith(prefix)) closeSignIn(key);
   }
+}
+
+export interface EngineCommand {
+  readonly path: string;
+  readonly env: NodeJS.ProcessEnv;
+}
+
+export async function requireEngineCommand(engine: EngineBinary, env: NodeJS.ProcessEnv): Promise<EngineCommand> {
+  const located = await resolveEngine(engine, env);
+  if (!located.found) throw new MethodError("unavailable", notInstalledText(engine, located.checked));
+  return { path: located.path, env: withBinDir(env, located.path) };
 }

@@ -212,9 +212,9 @@ function requireAgentRow(db: DatabaseSync, id: string): StoredAccount {
   return row;
 }
 
-export async function signInAccount(db: DatabaseSync, id: string): Promise<Result<"account.signIn">> {
+export async function signInAccount(db: DatabaseSync, id: string, runEnv?: NodeJS.ProcessEnv): Promise<Result<"account.signIn">> {
   requireAgentRow(db, id);
-  return startClaudeLogin(id);
+  return startClaudeLogin(id, runEnv);
 }
 
 export async function signInAccountCode(

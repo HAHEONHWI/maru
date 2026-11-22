@@ -26,7 +26,7 @@ async function noteCodexOutcome<T extends SignInOutcome | { readonly outcome: "p
 }
 
 export async function signIn(services: SignInServices, params: Params<"account.signIn">): Promise<Result<"account.signIn">> {
-  if (params.engine !== "codex") return signInAccount(services.db, params.id);
+  if (params.engine !== "codex") return signInAccount(services.db, params.id, services.runEnv);
   requireCodexDevice(services, params.id);
   return startCodexLogin({ runEnv: services.runEnv, loadPty: services.loadPty ?? loadNodePty }, params.id);
 }

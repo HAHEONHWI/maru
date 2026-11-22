@@ -8,7 +8,8 @@ import { createServer, type Server } from "node:net";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { CLAUDE_ENGINE, claudeSessionFields } from "../../engines/index.js";
+import { CLAUDE_ENGINE, ENGINES, claudeSessionFields } from "../../engines/index.js";
+import { notInstalledText, resolveEngine, withBinDir } from "../../engines/resolve.js";
 import { MODEL_TOOLS } from "../../tools/catalog.js";
 import type { AgentToolCall, AgentToolResult, ModelRequest } from "../types.js";
 import { AgentError, STEP_LIMIT_FAILURE } from "./error.js";
@@ -185,8 +186,9 @@ async function startEntry(
 ): Promise<Entry> {
   const bin = command[0];
   if (bin === undefined) throw new AgentError("empty agent command", null, null);
+  const launch = await agentLaunch(bin, childEnv(env));
   const dir = await mkdtemp(join(tmpdir(), "maru-agent-"));
-  const child = spawn(bin, command.slice(1), { env: childEnv(env), stdio: ["pipe", "pipe", "ignore"] });
+  const child = spawn(launch.path, command.slice(1), { env: launch.env, stdio: ["pipe", "pipe", "ignore"] });
   const stdin = child.stdin;
   const stdout = child.stdout;
   const holder: { entry: Entry | undefined } = { entry: undefined };
@@ -511,6 +513,14 @@ function killChild(child: ChildProcess): Promise<void> {
 
 function alive(entry: Entry): boolean {
   return entry.child.exitCode === null && entry.child.signalCode === null;
+}
+
+async function agentLaunch(bin: string, env: NodeJS.ProcessEnv): Promise<{ readonly path: string; readonly env: NodeJS.ProcessEnv }> {
+  const adapter = await resolveEngine({ label: bin, bin }, env);
+  if (!adapter.found) throw new AgentError(notInstalledText({ label: bin }, adapter.checked), null, null);
+  const cli = await resolveEngine(ENGINES.claude, env);
+  const withCli = cli.found ? withBinDir(env, cli.path) : env;
+  return { path: adapter.path, env: withBinDir(withCli, adapter.path) };
 }
 
 function commandKey(command: readonly string[], env: Readonly<Record<string, string>>): string {

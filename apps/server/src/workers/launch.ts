@@ -27,6 +27,8 @@ import { listPins } from "../devices/pins.js";
 import { agentProblem } from "../agents/agents.js";
 import { agentsReady } from "../agents/detect.js";
 import { workerEngineName } from "../engines/followers.js";
+import { notInstalledText, resolveEngine } from "../engines/resolve.js";
+import { ENGINES } from "../engines/worker.js";
 import { openSource } from "../runs/runs.js";
 import { readSettings } from "../settings/settings.js";
 import { deviceAsks } from "../join/ask.js";
@@ -275,13 +277,12 @@ export async function launchWorker(host: WorkerHost, id: string, place: WorkerPl
   const engine = runEngineOf(worker.engine);
   const device = requireWorkerDevice(host.db, place.device);
   await agentsReady(host);
-  const problem = agentProblem(host.db, device, worker.engine);
-  if (device.kind === "joined") return launchOnJoined(host, worker, engine, device, place, problem);
+  if (device.kind === "joined") return launchOnJoined(host, worker, engine, device, place, agentProblem(host.db, device, worker.engine));
+  const local = device.kind === "primary" ? await locateLocalEngine(worker.engine, host.runEnv) : {};
+  const problem = local.problem ?? agentProblem(host.db, device, worker.engine);
   const opened = openSource(device, host.dataDir, host.runEnv);
-  const outcome =
-    problem !== null
-      ? ({ ok: false, reason: problem } as const)
-      : await launch(opened.source, opened.place, { engine, folder: place.folder, prompt: worker.prompt, notify: false }, host.now());
+  const input = { engine, folder: place.folder, prompt: worker.prompt, notify: false, ...(local.bin === undefined ? {} : { bin: local.bin }) };
+  const outcome = problem !== null ? ({ ok: false, reason: problem } as const) : await launch(opened.source, opened.place, input, host.now());
   const settled = settleWorker(host, id, {
     device: device.id,
     folder: place.folder,
@@ -293,6 +294,17 @@ export async function launchWorker(host: WorkerHost, id: string, place: WorkerPl
   });
   host.hub.flush();
   return settled;
+}
+
+async function locateLocalEngine(
+  engine: string | null,
+  runEnv: NodeJS.ProcessEnv,
+): Promise<{ readonly bin?: string; readonly problem?: string }> {
+  const name = workerEngineName(engine);
+  if (name === null) return {};
+  const located = await resolveEngine(ENGINES[name], runEnv);
+  if (!located.found) return { problem: notInstalledText(ENGINES[name], located.checked, PROGRESS_MAX) };
+  return { bin: located.path };
 }
 
 async function launchOnJoined(

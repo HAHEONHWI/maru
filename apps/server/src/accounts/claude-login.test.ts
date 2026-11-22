@@ -1,4 +1,4 @@
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -94,7 +94,27 @@ describe("Claude subscription sign-in driven by Maru Server", () => {
     const { daemon } = await boot();
     await expect(callMethod(daemon.socketPath, "account.signIn", { id: "nobody" })).rejects.toThrow(/no account nobody/);
     setClaudeLoginCommand(["maru-test-no-such-claude-binary"]);
-    await expect(callMethod(daemon.socketPath, "account.signIn", { id: "claude" })).rejects.toThrow(/not installed/);
+    await expect(callMethod(daemon.socketPath, "account.signIn", { id: "claude" })).rejects.toThrow(
+      /^Claude Code is not installed on this device\. Checked: .*\/maru-test-no-such-claude-binary, /,
+    );
+  });
+
+  it("finds Claude Code in ~/.local/bin while PATH is /usr/bin:/bin", async () => {
+    const box = mkdtempSync(join(tmpdir(), "maru-login-"));
+    dirs.push(box);
+    const bin = join(box, "home", ".local", "bin");
+    mkdirSync(bin, { recursive: true });
+    writeFileSync(join(bin, "claude"), `#!/bin/sh\n[ "$1 $2" = "auth login" ] || exit 9\necho "visit ${URL_SHOWN}"\nread code\necho "Login successful"\n`, {
+      mode: 0o755,
+    });
+    const { home, dataDir } = tempHome();
+    writeFileSync(join(box, "auth"), "unauthenticated\n");
+    setAgentRuntime({ command: [process.execPath, FAKE_AGENT], env: { MARU_FAKE_DIR: box }, idleMs: 60_000 });
+    const runEnv = { HOME: join(box, "home"), PATH: "/usr/bin:/bin", npm_config_prefix: join(box, "npm") };
+    const daemon = await startDaemon({ dataDir, home, port: 0, env: {}, platform: "linux", stderr: () => undefined, runEnv });
+    running.push(daemon);
+    await callMethod(daemon.socketPath, "account.add", { kind: "subscription", id: "claude", label: "Claude", engine: "claude" });
+    expect(await callMethod(daemon.socketPath, "account.signIn", { id: "claude" })).toEqual({ url: URL_SHOWN });
   });
 
   it("re-reads the sign-in on a test after Claude Code signed in elsewhere", async () => {

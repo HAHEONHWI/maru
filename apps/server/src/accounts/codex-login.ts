@@ -1,6 +1,6 @@
 import { spawn } from "node:child_process";
 import { ptyEnv, type SpawnPty } from "@chaeyn/maru-runner";
-import { ENGINES, detectEngine, engineRunner, readSignIn } from "../engines/worker.js";
+import { ENGINES, readSignIn, engineRunner } from "../engines/worker.js";
 import { MethodError } from "../protocol/errors.js";
 import {
   cleanOutput,
@@ -9,8 +9,10 @@ import {
   openSignIn,
   pendingSignIn,
   releaseSignIn,
+  requireEngineCommand,
   signInKey,
   waitForSignIn,
+  type EngineCommand,
   type LoginStarter,
   type SignInOutcome,
   type SignInSession,
@@ -63,9 +65,9 @@ function scrubbed(text: string, secret: string): string {
   return text.split(secret).join(REDACTED);
 }
 
-function ptyStarter(spawnPty: SpawnPty, env: Record<string, string>): LoginStarter {
+function ptyStarter(spawnPty: SpawnPty, bin: string, env: Record<string, string>): LoginStarter {
   return (sink) => {
-    const pty = spawnPty(ENGINES.codex.bin, [...DEVICE_ARGS], { name: "xterm-256color", cols: PTY_COLUMNS, rows: PTY_ROWS, env });
+    const pty = spawnPty(bin, [...DEVICE_ARGS], { name: "xterm-256color", cols: PTY_COLUMNS, rows: PTY_ROWS, env });
     pty.onData((text) => {
       sink.output(text);
     });
@@ -83,9 +85,9 @@ function ptyStarter(spawnPty: SpawnPty, env: Record<string, string>): LoginStart
   };
 }
 
-function keyStarter(env: NodeJS.ProcessEnv, apiKey: string): LoginStarter {
+function keyStarter(codex: EngineCommand, apiKey: string): LoginStarter {
   return (sink) => {
-    const child = spawn(ENGINES.codex.bin, [...KEY_ARGS], { env, stdio: ["pipe", "pipe", "pipe"] });
+    const child = spawn(codex.path, [...KEY_ARGS], { env: codex.env, stdio: ["pipe", "pipe", "pipe"] });
     const read = (chunk: Buffer): void => {
       sink.output(chunk.toString("utf8"));
     };
@@ -108,9 +110,8 @@ function keyStarter(env: NodeJS.ProcessEnv, apiKey: string): LoginStarter {
   };
 }
 
-async function requireCodex(runEnv: NodeJS.ProcessEnv): Promise<void> {
-  const found = await detectEngine(ENGINES.codex, engineRunner(runEnv));
-  if (!found.installed) throw new MethodError("unavailable", "Codex is not installed on this device");
+function requireCodex(runEnv: NodeJS.ProcessEnv): Promise<EngineCommand> {
+  return requireEngineCommand(ENGINES.codex, runEnv);
 }
 
 async function confirmSignedIn(runEnv: NodeJS.ProcessEnv): Promise<SignInOutcome> {
@@ -128,11 +129,11 @@ async function loadSpawnPty(host: CodexHost): Promise<SpawnPty> {
 }
 
 export async function startCodexLogin(host: CodexHost, deviceId: string): Promise<{ readonly url: string; readonly userCode: string }> {
-  await requireCodex(host.runEnv);
+  const codex = await requireCodex(host.runEnv);
   const spawnPty = await loadSpawnPty(host);
   let session: SignInSession;
   try {
-    session = openSignIn(codexKey(deviceId), ptyStarter(spawnPty, ptyEnv(host.runEnv)));
+    session = openSignIn(codexKey(deviceId), ptyStarter(spawnPty, codex.path, ptyEnv(codex.env)));
   } catch {
     throw new MethodError("unavailable", "Codex sign-in did not start");
   }
@@ -159,8 +160,8 @@ export async function waitCodexLogin(runEnv: NodeJS.ProcessEnv, deviceId: string
 }
 
 export async function signInCodexWithKey(runEnv: NodeJS.ProcessEnv, deviceId: string, apiKey: string): Promise<SignInOutcome> {
-  await requireCodex(runEnv);
-  const session = openSignIn(codexKey(deviceId), keyStarter(runEnv, apiKey));
+  const codex = await requireCodex(runEnv);
+  const session = openSignIn(codexKey(deviceId), keyStarter(codex, apiKey));
   await waitForSignIn(session, () => session.exited || session.stopped !== null, CODEX_KEY_TIMEOUT_MS);
   const stopped = session.stopped;
   const exited = session.exited;
