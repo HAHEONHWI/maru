@@ -100,21 +100,28 @@ function Harness() {
   )
 }
 
-function renderTabs() {
+function renderTabs(platform: 'linux' | 'darwin' = 'linux', single = false) {
   const chat = createPane('chat', null, 'chat-1')
-  const group = createTabGroup(
-    [
-      createPane('terminal', A, 'term-a'),
-      createPane('terminal', B, 'term-b'),
-      createPane('run', C, 'run-c'),
-    ],
-    'term-b',
-    'tabs-1',
-  )
+  const tree = single
+    ? chat
+    : splitPane(
+        chat,
+        'chat-1',
+        'row',
+        createTabGroup(
+          [
+            createPane('terminal', A, 'term-a'),
+            createPane('terminal', B, 'term-b'),
+            createPane('run', C, 'run-c'),
+          ],
+          'term-b',
+          'tabs-1',
+        ),
+      )
   hydrateWorkspace(
     {
-      ...createDefaultWorkspaceLayout(splitPane(chat, 'chat-1', 'row', group)),
-      focusedPaneId: 'term-b',
+      ...createDefaultWorkspaceLayout(tree),
+      focusedPaneId: single ? 'chat-1' : 'term-b',
     },
     null,
   )
@@ -122,7 +129,7 @@ function renderTabs() {
     <AssistantContext.Provider
       value={{
         store: createAssistantStore(api),
-        platform: 'linux',
+        platform,
         versions: null,
         hasApprovals: false,
         connection: null,
@@ -138,6 +145,7 @@ function renderTabs() {
   )
 }
 
+const openTerminal = vi.fn()
 const closeTerminal = vi.fn()
 
 function activeId(): string | undefined {
@@ -151,9 +159,18 @@ function tabNames(): string[] {
 beforeEach(() => {
   resetWorkspaceState()
   resetPaneIds()
+  openTerminal.mockResolvedValue({
+    ok: true,
+    terminal: { key: A, location: LOCAL_LOCATION, name: 'shell-a', cwd: '~', persistent: true },
+  })
   closeTerminal.mockResolvedValue({ ok: true })
   ;(window as unknown as { maru: unknown }).maru = {
-    runs: { closeTerminal, onData: () => () => undefined, onRemote: () => () => undefined },
+    runs: {
+      openTerminal,
+      closeTerminal,
+      onData: () => () => undefined,
+      onRemote: () => () => undefined,
+    },
   }
 })
 
@@ -288,5 +305,85 @@ describe('tab strip', () => {
       fireEvent.click(await screen.findByRole('menuitem', { name: 'Move to new pane' }))
     })
     expect(tabNames()).toEqual(['shell-a', 'job-c'])
+  })
+
+  it('Cmd+T then Cmd+W closes a picker tab on macOS', async () => {
+    renderTabs('darwin', true)
+    expect(screen.queryByRole('tablist', { name: 'Tabs' })).toBeNull()
+    await act(async () => {
+      fireEvent.keyDown(window, { key: 't', code: 'KeyT', metaKey: true })
+    })
+    expect(screen.getByRole('tablist', { name: 'Tabs' })).toBeTruthy()
+    expect(screen.getAllByRole('tab')).toHaveLength(1)
+    await act(async () => {
+      fireEvent.keyDown(window, { key: 'w', code: 'KeyW', metaKey: true })
+    })
+    expect(screen.queryByRole('tablist', { name: 'Tabs' })).toBeNull()
+    expect(listTabGroups(getWorkspaceState().tree)).toHaveLength(0)
+    expect(getWorkspaceState().focusedPaneId).toBe('chat-1')
+  })
+
+  it('Cmd+T opens a terminal tab with a visible tab strip and Cmd+W closes it through the dialog', async () => {
+    renderTabs('darwin', true)
+    await act(async () => {
+      fireEvent.keyDown(window, { key: 't', code: 'KeyT', metaKey: true })
+    })
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: /New terminal/ }))
+    })
+    expect(screen.getByRole('tablist', { name: 'Tabs' })).toBeTruthy()
+    expect(tabNames()).toEqual(['shell-a'])
+    expect(screen.getByRole('button', { name: 'Close shell-a' })).toBeTruthy()
+
+    await act(async () => {
+      fireEvent.keyDown(window, { key: 'w', code: 'KeyW', metaKey: true })
+    })
+    const dialog = await screen.findByRole('dialog', { name: 'Close shell-a?' })
+    const confirm = screen.getByRole('button', { name: 'Close terminal' })
+    expect(dialog.contains(confirm)).toBe(true)
+    expect(document.activeElement).toBe(confirm)
+
+    await act(async () => {
+      fireEvent.click(confirm)
+    })
+    expect(closeTerminal).toHaveBeenCalledWith(A)
+    expect(screen.queryByRole('tablist', { name: 'Tabs' })).toBeNull()
+    expect(listTabGroups(getWorkspaceState().tree)).toHaveLength(0)
+    expect(getWorkspaceState().focusedPaneId).toBe('chat-1')
+  })
+
+  it('shows the tab strip with one tab and with several, and the close button closes a lone terminal tab', async () => {
+    renderTabs('darwin', true)
+    await act(async () => {
+      fireEvent.keyDown(window, { key: 't', code: 'KeyT', metaKey: true })
+    })
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: /New terminal/ }))
+    })
+    expect(screen.getByRole('tablist', { name: 'Tabs' })).toBeTruthy()
+    expect(screen.getAllByRole('tab')).toHaveLength(1)
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'New tab' }))
+    })
+    expect(screen.getByRole('tablist', { name: 'Tabs' })).toBeTruthy()
+    expect(screen.getAllByRole('tab')).toHaveLength(2)
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Close New tab' }))
+    })
+    expect(screen.getByRole('tablist', { name: 'Tabs' })).toBeTruthy()
+    expect(tabNames()).toEqual(['shell-a'])
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Close shell-a' }))
+    })
+    const confirm = await screen.findByRole('button', { name: 'Close terminal' })
+    await act(async () => {
+      fireEvent.click(confirm)
+    })
+    expect(closeTerminal).toHaveBeenCalledWith(A)
+    expect(screen.queryByRole('tablist', { name: 'Tabs' })).toBeNull()
+    expect(getWorkspaceState().focusedPaneId).toBe('chat-1')
   })
 })
