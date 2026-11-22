@@ -57,6 +57,7 @@ import {
   type WorkerWatchTimer,
 } from "./worker-events.js";
 import { workerRequestHandlers } from "./worker-requests.js";
+import { terminalRequestHandlers } from "./terminal-requests.js";
 import { reportOwnAgents } from "./agents.js";
 
 export const SEQ_WRITE_MS = 1_000;
@@ -109,6 +110,7 @@ export async function startJoinedDaemon(options: JoinOptions): Promise<JoinedDae
     "device.ping": pingHandler(record.device),
     ...workerRequestHandlers({ db, dataDir: paths.root, runEnv: runEnvOf(options.runEnv ?? process.env) }),
     ...workerEventHandlers({ db, dataDir: paths.root, runEnv: runEnvOf(options.runEnv ?? process.env) }),
+    ...terminalRequestHandlers({ dataDir: paths.root, runEnv: runEnvOf(options.runEnv ?? process.env) }),
     ...options.deviceRequests,
   });
   const link = new PrimaryLink({
