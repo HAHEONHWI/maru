@@ -12,15 +12,18 @@ import {
 } from '@chaeyn/maru-protocol'
 import type { ChatGptCredential } from '@chaeyn/maru-sign-in'
 import { isLoopbackUrl } from '../../shared/connection'
-import { LOCAL_LOCATION, sshLocation } from '../../shared/runs'
 import {
   buildSubscriptionsSnapshot,
-  CLAUDE_SIGN_IN_COMMAND,
+  isClaudeSignInCode,
   type AddSubscriptionInput,
   type ConnectedServerSummary,
   type ServerAccountEntry,
+  type SignInNotice,
+  type SignInNoticeText,
+  type SignInProgress,
   type SubscriptionActionInput,
   type SubscriptionActionResult,
+  type SubscriptionCodeInput,
   type SubscriptionsSnapshot,
 } from '../../shared/subscriptions'
 import type { MaruServerService } from './service'
@@ -47,6 +50,8 @@ export type ServerAccountsService = {
   test(input: SubscriptionActionInput): Promise<SubscriptionActionResult>
   add(input: AddSubscriptionInput): Promise<SubscriptionActionResult>
   cancel(input: SubscriptionActionInput): Promise<SubscriptionActionResult>
+  submitCode(input: SubscriptionCodeInput): Promise<SubscriptionActionResult>
+  check(input: SubscriptionActionInput): Promise<SubscriptionActionResult>
   stop(): void
 }
 
@@ -61,8 +66,11 @@ export type ServerAccountsServiceDeps = {
   newId?: () => string
   log?: (message: string) => void
   chatgptSignIn?: ChatGptSignIn
-  sshHosts?: () => Promise<readonly string[]>
+  openUrl?: (url: string) => Promise<void>
+  claudeSignInMs?: number
 }
+
+export const CLAUDE_SIGN_IN_MS = 15 * 60 * 1000
 
 export function deriveServerDeviceName(url: string | null, platform: string): string {
   if (!url) return platform === 'darwin' ? 'This Mac' : 'This computer'
@@ -103,6 +111,12 @@ type PendingSignIn = {
   readonly serverId: string
   readonly accountId: string
   readonly controller: AbortController
+  readonly claude?: ClaudeSignIn
+}
+
+type ClaudeSignIn = {
+  readonly url: string
+  readonly timer: ReturnType<typeof setTimeout>
 }
 
 function errorText(error: unknown): string {
@@ -129,10 +143,6 @@ function chatgptErrorText(error: unknown, cancelled: boolean): string {
   return `ChatGPT sign-in failed: ${errorText(error)}`
 }
 
-function bareHost(host: string): string {
-  return host.slice(host.lastIndexOf('@') + 1).toLowerCase()
-}
-
 export function createServerAccountsService(
   deps: ServerAccountsServiceDeps,
 ): ServerAccountsService {
@@ -141,6 +151,7 @@ export function createServerAccountsService(
   const listeners = new Set<(snapshot: SubscriptionsSnapshot) => void>()
   const tracked = new Map<string, TrackedServer>()
   const pending = new Map<string, PendingSignIn>()
+  const notices = new Map<string, SignInNotice>()
   const pendingKey = (serverId: string, accountId: string) => `${serverId}\u0000${accountId}`
 
   const deviceNameFor = (state: TrackedServer): string =>
@@ -172,7 +183,11 @@ export function createServerAccountsService(
     return buildSubscriptionsSnapshot(
       servers,
       entries,
-      [...pending.values()].map(({ serverId, accountId }) => ({ serverId, accountId })),
+      [...pending.values()].map(
+        ({ serverId, accountId, claude }): SignInProgress =>
+          claude ? { serverId, accountId, code: { url: claude.url } } : { serverId, accountId },
+      ),
+      [...notices.values()],
     )
   }
 
@@ -285,22 +300,53 @@ export function createServerAccountsService(
     return state
   }
 
-  const claudeLocation = async (state: TrackedServer): Promise<string | null> => {
-    const url = state.source.url()
-    if (!url) return null
-    if (isLoopbackUrl(url)) return LOCAL_LOCATION
-    let hostname = ''
-    try {
-      hostname = new URL(url).hostname.toLowerCase()
-    } catch {
-      hostname = ''
+  const setNotice = (input: SubscriptionActionInput, notice: SignInNoticeText | null) => {
+    const key = pendingKey(input.serverId, input.accountId)
+    const had = notices.delete(key)
+    if (notice) notices.set(key, { serverId: input.serverId, accountId: input.accountId, ...notice })
+    return had || notice !== null
+  }
+
+  const finishClaude = (entry: PendingSignIn, notice: SignInNoticeText | null) => {
+    const key = pendingKey(entry.serverId, entry.accountId)
+    if (pending.get(key) !== entry) return
+    pending.delete(key)
+    clearTimeout(entry.claude?.timer)
+    setNotice(entry, notice)
+    emit()
+  }
+
+  const signInClaude = async (
+    state: TrackedServer,
+    accountId: string,
+  ): Promise<SubscriptionActionResult> => {
+    const serverId = state.source.serverId
+    const key = pendingKey(serverId, accountId)
+    const open = pending.get(key)
+    if (open) finishClaude(open, null)
+    const { url } = await state.source.call('account.signIn', { id: accountId })
+    const entry: PendingSignIn = {
+      serverId,
+      accountId,
+      controller: new AbortController(),
+      claude: {
+        url,
+        timer: setTimeout(
+          () =>
+            finishClaude(entry, {
+              tone: 'error',
+              text: 'The sign-in timed out. Select Sign in to try again.',
+            }),
+          deps.claudeSignInMs ?? CLAUDE_SIGN_IN_MS,
+        ),
+      },
     }
-    const names = [hostname, state.primaryName?.toLowerCase() ?? ''].filter((name) => name !== '')
-    const hosts = (await deps.sshHosts?.().catch(() => [])) ?? []
-    const match = hosts.find((host) =>
-      names.some((name) => name === bareHost(host) || name === host.toLowerCase()),
-    )
-    return match ? sshLocation(match) : null
+    pending.set(key, entry)
+    emit()
+    await deps.openUrl?.(url).catch((error: unknown) => {
+      deps.log?.(`could not open the Claude sign-in page: ${errorText(error)}`)
+    })
+    return { ok: true }
   }
 
   const signInChatGpt = async (
@@ -352,6 +398,7 @@ export function createServerAccountsService(
     async signOut(input) {
       const state = requireConnected(input.serverId)
       if ('ok' in state) return state
+      if (setNotice(input, null)) emit()
       try {
         const apiKey = state.accounts.get(input.accountId)?.kind === 'api-key'
         await state.source.call('account.remove', { id: input.accountId, key: newId() })
@@ -363,6 +410,7 @@ export function createServerAccountsService(
     async test(input) {
       const state = requireConnected(input.serverId)
       if ('ok' in state) return state
+      if (setNotice(input, null)) emit()
       try {
         const result = await state.source.call('account.test', { id: input.accountId })
         if (result.outcome === 'ok') return { ok: true, message: 'Account is ready.' }
@@ -376,6 +424,7 @@ export function createServerAccountsService(
       if ('ok' in state) return state
       const account = state.accounts.get(input.accountId)
       if (!account) return { ok: false, error: 'Account not found on that server.' }
+      if (setNotice(input, null)) emit()
       if (account.kind === 'chatgpt') {
         return signInChatGpt(state, {
           accountId: account.id,
@@ -389,19 +438,7 @@ export function createServerAccountsService(
         if (account.kind !== 'subscription') {
           return { ok: false, error: result.error || 'Sign-in check failed.' }
         }
-        const location = await claudeLocation(state)
-        if (location) {
-          return {
-            ok: true,
-            message: 'Finish signing in to Claude Code in the terminal, then select Sign in again.',
-            terminal: { location, command: CLAUDE_SIGN_IN_COMMAND },
-          }
-        }
-        return {
-          ok: false,
-          error: `Run this on ${deviceNameFor(state)}, then select Sign in again.`,
-          command: CLAUDE_SIGN_IN_COMMAND,
-        }
+        return await signInClaude(state, account.id)
       } catch (error) {
         return { ok: false, error: errorText(error) }
       }
@@ -410,7 +447,68 @@ export function createServerAccountsService(
       const entry = pending.get(pendingKey(input.serverId, input.accountId))
       if (!entry) return { ok: false, error: 'No sign-in is open for this account.' }
       entry.controller.abort()
+      if (entry.claude) {
+        finishClaude(entry, null)
+        const state = tracked.get(input.serverId)
+        if (state?.source.isConnected()) {
+          await state.source.call('account.signIn.cancel', { id: input.accountId }).catch(() => undefined)
+        }
+      }
       return { ok: true }
+    },
+    async submitCode(input) {
+      const state = requireConnected(input.serverId)
+      if ('ok' in state) return state
+      const entry = pending.get(pendingKey(input.serverId, input.accountId))
+      if (!entry?.claude) {
+        return { ok: false, error: 'No Claude Code sign-in is open. Select Sign in to start one.' }
+      }
+      const code = input.code.trim()
+      if (!isClaudeSignInCode(code)) {
+        return {
+          ok: false,
+          error: 'That does not look like a sign-in code. Copy the whole code from the browser.',
+        }
+      }
+      try {
+        const result = await state.source.call('account.signIn.code', {
+          id: input.accountId,
+          code,
+        })
+        if (result.outcome === 'ok') {
+          finishClaude(entry, { tone: 'ok', text: 'Signed in to Claude Code.' })
+          syncServer(state)
+          return { ok: true, message: 'Signed in to Claude Code.' }
+        }
+        finishClaude(entry, {
+          tone: 'error',
+          text: `${result.error} Select Sign in to try again.`,
+        })
+        return { ok: false, error: result.error }
+      } catch (error) {
+        finishClaude(entry, {
+          tone: 'error',
+          text: `${errorText(error)} Select Sign in to try again.`,
+        })
+        return { ok: false, error: errorText(error) }
+      }
+    },
+    async check(input) {
+      const state = requireConnected(input.serverId)
+      if ('ok' in state) return state
+      try {
+        const result = await state.source.call('account.test', { id: input.accountId })
+        if (result.outcome !== 'ok') return { ok: false, error: 'Claude Code is not signed in yet.' }
+      } catch (error) {
+        return { ok: false, error: errorText(error) }
+      }
+      const entry = pending.get(pendingKey(input.serverId, input.accountId))
+      if (entry?.claude) {
+        finishClaude(entry, { tone: 'ok', text: 'Signed in to Claude Code.' })
+        await state.source.call('account.signIn.cancel', { id: input.accountId }).catch(() => undefined)
+      }
+      syncServer(state)
+      return { ok: true, message: 'Signed in.' }
     },
     async add(input) {
       const state = requireConnected(input.serverId)
@@ -468,7 +566,10 @@ export function createServerAccountsService(
       }
     },
     stop() {
-      for (const entry of pending.values()) entry.controller.abort()
+      for (const entry of pending.values()) {
+        entry.controller.abort()
+        clearTimeout(entry.claude?.timer)
+      }
       for (const state of tracked.values()) {
         state.offEvent()
         state.offStatus()

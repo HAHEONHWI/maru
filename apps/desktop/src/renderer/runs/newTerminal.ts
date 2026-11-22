@@ -44,20 +44,16 @@ export type NewTerminalResult =
  * in a pane. `intoPaneId` is the New pane picker the terminal replaces.
  */
 export async function openNewTerminal(
-  opts: { place?: TerminalPlace; intoPaneId?: string; command?: string } = {},
+  opts: { place?: TerminalPlace; intoPaneId?: string } = {},
 ): Promise<NewTerminalResult> {
   const place = opts.place ?? lastTerminalPlace()
   const folder = parseAbsolutePath(place.folder)
   if (!folder) return { ok: false, reason: 'Enter a folder that starts with / or ~.' }
   const result = await window.maru.runs
-    .openTerminal({
-      location: place.location,
-      folder,
-      ...(opts.command === undefined ? {} : { command: opts.command }),
-    })
+    .openTerminal({ location: place.location, folder })
     .catch(() => ({ ok: false as const, reason: 'Could not open the terminal.' }))
   if (!result.ok) return result
-  if (opts.command === undefined) rememberTerminalPlace({ location: place.location, folder })
+  rememberTerminalPlace({ location: place.location, folder })
   sessionOpened(result.terminal.key)
   openSessionInPane(result.terminal.key, { intoPaneId: opts.intoPaneId })
   return { ok: true, key: result.terminal.key }

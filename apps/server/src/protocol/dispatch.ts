@@ -1,6 +1,14 @@
 import type { DatabaseSync } from "node:sqlite";
 import type { MethodName, Params, RequestFrame, ResponseFrame, Result } from "@chaeyn/maru-protocol";
-import { addAccount, listAccounts, removeAccount, testAccount } from "../accounts/accounts.js";
+import {
+  addAccount,
+  cancelSignInAccount,
+  listAccounts,
+  removeAccount,
+  signInAccount,
+  signInAccountCode,
+  testAccount,
+} from "../accounts/accounts.js";
 import { createBot, deleteBot, deletedWithKey, listBots, readBot, updateBot, updateConversationSettings } from "../bots/bots.js";
 import { deliverBotMessage } from "../bots/message.js";
 import { createRoutine, deleteRoutine, listRoutinesFor, updateRoutine } from "../routines/routines.js";
@@ -207,6 +215,10 @@ const HANDLERS: { readonly [M in MethodName]?: Handler<M> } = {
   "account.remove": ({ db, secrets, now }, _caller, params) => removeAccount(db, secrets, params.id, now().toISOString()),
   "account.test": ({ db, secrets, fetch, now }, _caller, params) =>
     testAccount(db, secrets, fetch, params.id, now().toISOString()),
+  "account.signIn": ({ db }, _caller, params) => signInAccount(db, params.id),
+  "account.signIn.code": ({ db, now }, _caller, params) =>
+    signInAccountCode(db, params.id, params.code, () => now().toISOString()),
+  "account.signIn.cancel": ({ db }, _caller, params) => cancelSignInAccount(db, params.id),
   "model.list": ({ db, now }, _caller, params) => {
     const at = now();
     return atSeq(db, () => listModelAccounts(db, at, params.account));

@@ -1,5 +1,4 @@
 import { useState } from 'react'
-import { parseLocationId } from '../../shared/runs'
 import {
   formatUsagePercent,
   needsBackupAccount,
@@ -10,9 +9,7 @@ import {
   type SubscriptionDeviceState,
   type SubscriptionRingTone,
   type SubscriptionsApi,
-  type TerminalSignIn,
 } from '../../shared/subscriptions'
-import { openNewTerminal } from '../runs/newTerminal'
 import { ChoiceMenu } from './ChatControls'
 import { useAssistant } from './context'
 import { ProviderRingAvatar } from './ProviderRingAvatar'
@@ -21,21 +18,7 @@ import { useSubscriptions } from './useSubscriptions'
 
 type AddKind = 'api-key' | 'claude' | 'chatgpt'
 
-export type OpenSignInTerminal = (
-  terminal: TerminalSignIn,
-) => Promise<{ ok: true } | { ok: false; reason: string }>
-
-type Feedback = { tone: 'ok' | 'error'; text: string; command?: string }
-
-const openSignInTerminal: OpenSignInTerminal = async (terminal) => {
-  const location = parseLocationId(terminal.location)
-  if (!location) return { ok: false, reason: 'That location is not set up in Workspaces.' }
-  const opened = await openNewTerminal({
-    place: { location, folder: '~' },
-    command: terminal.command,
-  })
-  return opened.ok ? { ok: true } : { ok: false, reason: opened.reason }
-}
+type Feedback = { tone: 'ok' | 'error'; text: string }
 
 const KIND_LABEL: Record<AddKind, string> = {
   'api-key': 'API key',
@@ -58,11 +41,6 @@ function FeedbackLine({ feedback }: { feedback: Feedback }) {
         <span className="status-line-dot" aria-hidden="true" />
         {feedback.text}
       </p>
-      {feedback.command && (
-        <code className="subscription-command" aria-label="Command to run">
-          {feedback.command}
-        </code>
-      )}
     </div>
   )
 }
@@ -104,6 +82,78 @@ function planText(device: SubscriptionDeviceState): string | null {
   return null
 }
 
+function CodeSignInPanel({
+  device,
+  onSubmitCode,
+  onCheck,
+}: {
+  device: SubscriptionDeviceState
+  onSubmitCode(code: string): Promise<SubscriptionActionResult>
+  onCheck(): Promise<SubscriptionActionResult>
+}) {
+  const [code, setCode] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [feedback, setFeedback] = useState<Feedback | null>(null)
+  const progress = device.codeSignIn
+  if (!progress) return null
+
+  const run = async (action: () => Promise<SubscriptionActionResult>) => {
+    setBusy(true)
+    setFeedback(null)
+    try {
+      const result = await action()
+      setFeedback(
+        result.ok
+          ? { tone: 'ok', text: result.message ?? 'Done.' }
+          : { tone: 'error', text: result.error },
+      )
+      return result.ok
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <div className="subscription-signin-panel">
+      <span className="subscription-device-hint">
+        Sign in to Claude in your browser, then paste the code it shows.
+      </span>
+      <form
+        className="subscription-code-form"
+        onSubmit={(event) => {
+          event.preventDefault()
+          const value = code.trim()
+          if (!value) return
+          void run(() => onSubmitCode(value)).then((ok) => ok && setCode(''))
+        }}
+      >
+        <input
+          className="text-input"
+          aria-label={`Sign-in code for ${device.deviceName}`}
+          placeholder="Paste the code"
+          autoComplete="off"
+          spellCheck={false}
+          value={code}
+          disabled={busy}
+          onChange={(event) => setCode(event.target.value)}
+        />
+        <button type="submit" className="text-button" disabled={busy || code.trim() === ''}>
+          Submit code
+        </button>
+      </form>
+      <div className="inline-controls">
+        <a className="link-button" href={progress.url} target="_blank" rel="noreferrer">
+          Open sign-in page
+        </a>
+        <button type="button" className="text-button" disabled={busy} onClick={() => void run(onCheck)}>
+          Check again
+        </button>
+      </div>
+      {feedback && <FeedbackLine feedback={feedback} />}
+    </div>
+  )
+}
+
 function DeviceRow({
   device,
   busy,
@@ -111,6 +161,8 @@ function DeviceRow({
   onSignOut,
   onTest,
   onCancel,
+  onSubmitCode,
+  onCheck,
 }: {
   device: SubscriptionDeviceState
   busy: boolean
@@ -118,6 +170,8 @@ function DeviceRow({
   onSignOut(): void
   onTest(): void
   onCancel(): void
+  onSubmitCode(code: string): Promise<SubscriptionActionResult>
+  onCheck(): Promise<SubscriptionActionResult>
 }) {
   const showError =
     !device.signingIn &&
@@ -177,19 +231,20 @@ function DeviceRow({
           </>
         )}
       </div>
+      {device.signingIn && device.codeSignIn && (
+        <CodeSignInPanel device={device} onSubmitCode={onSubmitCode} onCheck={onCheck} />
+      )}
+      {!device.signingIn && device.notice && (
+        <p className="status-line subscription-device-notice" data-tone={device.notice.tone} role="status">
+          <span className="status-line-dot" aria-hidden="true" />
+          {device.notice.text}
+        </p>
+      )}
     </div>
   )
 }
 
-function AccountCard({
-  group,
-  api,
-  openTerminal,
-}: {
-  group: SubscriptionAccountGroup
-  api: SubscriptionsApi
-  openTerminal: OpenSignInTerminal
-}) {
+function AccountCard({ group, api }: { group: SubscriptionAccountGroup; api: SubscriptionsApi }) {
   const [busyKey, setBusyKey] = useState<string | null>(null)
   const [feedback, setFeedback] = useState<Feedback | null>(null)
   const usage = formatUsagePercent(group.usage)
@@ -200,24 +255,7 @@ function AccountCard({
     try {
       const result = await action()
       if (!result.ok) {
-        setFeedback({
-          tone: 'error',
-          text: result.error,
-          ...(result.command ? { command: result.command } : {}),
-        })
-        return
-      }
-      if (result.terminal) {
-        const opened = await openTerminal(result.terminal)
-        setFeedback(
-          opened.ok
-            ? { tone: 'ok', text: result.message ?? 'Opened a terminal.' }
-            : {
-                tone: 'error',
-                text: `${opened.reason} Run this instead, then select Sign in again.`,
-                command: result.terminal.command,
-              },
-        )
+        setFeedback({ tone: 'error', text: result.error })
         return
       }
       if (result.message) setFeedback({ tone: 'ok', text: result.message })
@@ -267,6 +305,8 @@ function AccountCard({
                 onSignOut={() => void runAction(rowKey, () => api.signOut(input))}
                 onTest={() => void runAction(rowKey, () => api.test(input))}
                 onCancel={() => void api.cancel(input)}
+                onSubmitCode={(code) => api.submitCode({ ...input, code })}
+                onCheck={() => api.check(input)}
               />
             </div>
           )
@@ -525,13 +565,7 @@ function AddSubscriptionCard({
   )
 }
 
-export function SubscriptionsSettings({
-  onOpenConnection,
-  openTerminal = openSignInTerminal,
-}: {
-  onOpenConnection?(): void
-  openTerminal?: OpenSignInTerminal
-}) {
+export function SubscriptionsSettings({ onOpenConnection }: { onOpenConnection?(): void }) {
   const { subscriptions: api } = useAssistant()
   const { snapshot, loading } = useSubscriptions()
   const [adding, setAdding] = useState<AddKind | null>(null)
@@ -608,7 +642,7 @@ export function SubscriptionsSettings({
       ) : (
         <div className="subscription-account-list">
           {snapshot.accounts.map((group) => (
-            <AccountCard key={group.key} group={group} api={api} openTerminal={openTerminal} />
+            <AccountCard key={group.key} group={group} api={api} />
           ))}
           {needsBackupAccount(snapshot.accounts) && (
             <div className="settings-card subscription-advice" role="note">

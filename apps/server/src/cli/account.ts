@@ -22,7 +22,9 @@ export type AccountArgs =
       readonly label: string;
       readonly baseUrl?: string;
     }
-  | { readonly action: "signin"; readonly id: string; readonly label: string };
+  | { readonly action: "signin"; readonly id: string; readonly label: string }
+  | { readonly action: "signin-claude"; readonly id: string }
+  | { readonly action: "signin-cancel"; readonly id: string };
 
 export const ACCOUNT_USAGE = `  account ls                           list accounts
   account add <id> --provider <name> --label <label> [--base-url <url>]
@@ -30,7 +32,11 @@ export const ACCOUNT_USAGE = `  account ls                           list accoun
   account rm <id>                      remove an account and its key
   account test <id>                    check that the key is accepted
   account signin <id> --label <label>  sign in with ChatGPT
+  account signin <id>                  sign in a Claude subscription: open the page, paste the code
+  account signin <id> --cancel         end an open Claude sign-in
 `;
+
+const SIGN_IN_TIMEOUT_MS = 90_000;
 
 const TEST_TIMEOUT_MS = 30_000;
 
@@ -67,6 +73,11 @@ export async function runAccount(args: AccountArgs, socketPath: string, options:
     }
     case "signin":
       return signIn(args, socketPath, options);
+    case "signin-claude":
+      return signInClaude(args.id, socketPath, options);
+    case "signin-cancel":
+      await callMethod(socketPath, "account.signIn.cancel", { id: args.id }, undefined, options.env);
+      return { exitCode: 0, stdout: `cancelled ${args.id}\n`, stderr: "" };
     case "rm":
       await callMethod(socketPath, "account.remove", { id: args.id, key: randomUUID() }, undefined, options.env);
       return { exitCode: 0, stdout: `removed ${args.id}\n`, stderr: "" };
@@ -156,9 +167,14 @@ export async function readApiKey(options: RunOptions): Promise<string> {
 function parseSignin(argv: readonly string[]): AccountArgs {
   let id: string | undefined;
   let label: string | undefined;
+  let cancel = false;
   for (let index = 0; index < argv.length; index += 1) {
     const token = argv[index];
     if (token === undefined) break;
+    if (token === "--cancel") {
+      cancel = true;
+      continue;
+    }
     if (token === "--label" || token.startsWith("--label=")) {
       const read = readOption(argv, index, "--label");
       label = read.value;
@@ -169,10 +185,40 @@ function parseSignin(argv: readonly string[]): AccountArgs {
     if (id !== undefined) throw new UsageError("usage: maru account signin <id> --label <label>");
     id = token;
   }
-  if (id === undefined || label === undefined) {
-    throw new UsageError("usage: maru account signin <id> --label <label>");
+  if (id === undefined) throw new UsageError("usage: maru account signin <id> [--label <label>] [--cancel]");
+  if (cancel) {
+    if (label !== undefined) throw new UsageError("--cancel takes no --label");
+    return { action: "signin-cancel", id };
   }
-  return { action: "signin", id, label };
+  return label === undefined ? { action: "signin-claude", id } : { action: "signin", id, label };
+}
+
+async function signInClaude(id: string, socketPath: string, options: RunOptions): Promise<CliResult> {
+  const { accounts } = await callMethod(socketPath, "account.list", {}, undefined, options.env);
+  const existing = accounts.find((account) => account.id === id);
+  if (existing?.kind === "chatgpt") return signIn({ action: "signin", id, label: existing.label }, socketPath, options);
+  if (existing?.kind !== "subscription") {
+    throw new UsageError(`no Claude subscription ${id}; a ChatGPT sign-in needs --label`);
+  }
+  const { url } = await callMethod(socketPath, "account.signIn", { id }, SIGN_IN_TIMEOUT_MS, options.env);
+  const opener = options.open ?? ((page: string) => openBrowser(page, options.platform ?? process.platform));
+  const opened = await Promise.resolve(opener(url)).catch(() => false);
+  const prompt = `${opened ? "Opened" : "Open"} this page, sign in, and paste the code it shows:\n${url}\n`;
+  if (options.stderr) options.stderr(prompt);
+  else process.stderr.write(prompt);
+  const abort = new AbortController();
+  try {
+    const code = await (options.readPaste ? options.readPaste() : readRedirectLine(options, abort.signal));
+    if (code.trim().length === 0) {
+      await callMethod(socketPath, "account.signIn.cancel", { id }, undefined, options.env);
+      return { exitCode: 1, stdout: "", stderr: "maru: no code was pasted\n" };
+    }
+    const result = await callMethod(socketPath, "account.signIn.code", { id, code: code.trim() }, SIGN_IN_TIMEOUT_MS, options.env);
+    if (result.outcome === "failed") return { exitCode: 1, stdout: "", stderr: `maru: ${result.error}\n` };
+    return { exitCode: 0, stdout: `signed in ${id}\n`, stderr: "" };
+  } finally {
+    abort.abort();
+  }
 }
 
 async function signIn(

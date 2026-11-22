@@ -72,6 +72,8 @@ function subscriptionsApi(service: ServerAccountsService): SubscriptionsApi {
     test: (input) => service.test(input),
     add: (input) => service.add(input),
     cancel: (input) => service.cancel(input),
+    submitCode: (input) => service.submitCode(input),
+    check: (input) => service.check(input),
   }
 }
 
@@ -315,27 +317,21 @@ async function settings(
   server: FakeMaruServer,
   options: {
     chatgptSignIn?: ChatGptSignIn
-    sshHosts?: readonly string[]
     url?: string
-    openTerminal?: (terminal: { location: string; command: string }) => Promise<{ ok: true }>
   } = {},
 ) {
   const connection = await pair(server)
   const source = maruServerAccountSource(connection)
+  const openUrl = vi.fn(async (_url: string) => undefined)
   const accounts = createServerAccountsService({
     sources: [options.url ? { ...source, url: () => options.url ?? null } : source],
     platform: 'darwin',
     ...(options.chatgptSignIn ? { chatgptSignIn: options.chatgptSignIn } : {}),
-    sshHosts: async () => options.sshHosts ?? [],
+    openUrl,
   })
   cleanups.push(() => accounts.stop())
-  const openTerminal = vi.fn(options.openTerminal ?? (async () => ({ ok: true as const })))
-  const view = mount(
-    <SubscriptionsSettings openTerminal={openTerminal} />,
-    {},
-    subscriptionsApi(accounts),
-  )
-  return { view, accounts, openTerminal }
+  const view = mount(<SubscriptionsSettings />, {}, subscriptionsApi(accounts))
+  return { view, accounts, openUrl }
 }
 
 async function cardOf(view: ReturnType<typeof within>, label: string): Promise<HTMLElement> {
@@ -503,65 +499,145 @@ describe('subscription accounts in Settings → Account', () => {
     expect(await view.findByRole('note')).toBeTruthy()
   })
 
-  it('shows the Claude Code sign-in state and opens a terminal on this computer to sign in', async () => {
+  it('shows the Claude Code sign-in states the server reports', async () => {
     const server = await startServer()
     server.setAccount(claude('pro', 'Claude Pro', 'signed-out'))
     server.setAccount(claude('max', 'Claude Max', 'signed-in'))
     server.setAccount(claude('team', 'Claude Team', 'needs-sign-in'))
-    const { view, openTerminal } = await settings(server)
+    const { view } = await settings(server)
 
     const max = await cardOf(view, 'Claude Max')
     expect(within(max).getAllByText('Signed in').length).toBeGreaterThan(0)
     expect(within(max).getByRole('button', { name: 'Sign out' })).toBeTruthy()
     const team = await cardOf(view, 'Claude Team')
     expect(within(team).getAllByText('Needs sign-in').length).toBeGreaterThan(0)
-
     const pro = await cardOf(view, 'Claude Pro')
     expect(within(pro).getAllByText('Signed out').length).toBeGreaterThan(0)
+  })
+
+  it.each([
+    { where: 'on this computer', url: undefined, device: 'This Mac' },
+    { where: 'on a remote device', url: 'wss://gpu.example.test', device: 'gpu.example.test' },
+  ])(
+    'signs in a Claude subscription $where with the code from the browser and shows it with no refresh',
+    async ({ url, device }) => {
+      const server = await startServer()
+      server.setAccount(claude('pro', 'Claude Pro', 'signed-out'))
+      const { view, openUrl } = await settings(server, url ? { url } : {})
+      const card = await cardOf(view, 'Claude Pro')
+
+      await act(async () => {
+        fireEvent.click(within(card).getByRole('button', { name: 'Sign in' }))
+      })
+      const signInUrl = 'https://claude.ai/oauth/authorize?code=true&client_id=fake&state=pro'
+      await vi.waitFor(() => expect(openUrl).toHaveBeenCalledWith(signInUrl))
+      expect(within(card).getAllByText('Signing in…').length).toBeGreaterThan(0)
+      expect(
+        within(card).getByText('Sign in to Claude in your browser, then paste the code it shows.'),
+      ).toBeTruthy()
+      expect(
+        within(card).getByRole('link', { name: 'Open sign-in page' }).getAttribute('href'),
+      ).toBe(signInUrl)
+      expect(server.requests.map((request) => request.method)).toContain('account.signIn')
+
+      const input = within(card).getByLabelText(`Sign-in code for ${device}`)
+      fireEvent.change(input, { target: { value: '  good-code#fake-state  ' } })
+      await act(async () => {
+        fireEvent.click(within(card).getByRole('button', { name: 'Submit code' }))
+      })
+
+      expect(await within(card).findByText('Signed in to Claude Code.')).toBeTruthy()
+      expect(within(card).getAllByText('Signed in').length).toBeGreaterThan(0)
+      expect(within(card).getByRole('button', { name: 'Sign out' })).toBeTruthy()
+      expect(within(card).queryByLabelText(`Sign-in code for ${device}`)).toBeNull()
+      const sent = server.requests.find((request) => request.method === 'account.signIn.code')
+      expect(sent?.params).toEqual({ id: 'pro', code: 'good-code#fake-state' })
+      expect(server.requests.some((request) => request.method === 'terminal.open')).toBe(false)
+    },
+  )
+
+  it('shows a rejected code in the words Claude Code used and offers Sign in again', async () => {
+    const server = await startServer()
+    server.setAccount(claude('pro', 'Claude Pro', 'signed-out'))
+    const { view } = await settings(server)
+    const card = await cardOf(view, 'Claude Pro')
     await act(async () => {
-      fireEvent.click(within(pro).getByRole('button', { name: 'Sign in' }))
+      fireEvent.click(within(card).getByRole('button', { name: 'Sign in' }))
+    })
+    fireEvent.change(await within(card).findByLabelText('Sign-in code for This Mac'), {
+      target: { value: 'stale-code#old-state' },
+    })
+    await act(async () => {
+      fireEvent.click(within(card).getByRole('button', { name: 'Submit code' }))
     })
     expect(
-      await within(pro).findByText(
-        'Finish signing in to Claude Code in the terminal, then select Sign in again.',
+      await within(card).findByText(
+        "Couldn't log in: That code wasn't accepted. Select Sign in to try again.",
       ),
     ).toBeTruthy()
-    expect(openTerminal).toHaveBeenCalledWith({ location: 'local', command: 'claude auth login' })
-    expect(within(pro).queryByLabelText('Command to run')).toBeNull()
+    expect(within(card).getAllByText('Signed out').length).toBeGreaterThan(0)
+    expect(within(card).getByRole('button', { name: 'Sign in' })).toBeTruthy()
   })
 
-  it('opens the terminal on the ssh location of a remote primary', async () => {
-    const remote = await startServer()
-    remote.setAccount(claude('pro', 'Claude Pro', 'signed-out'))
-    const viaSsh = await settings(remote, {
-      url: 'wss://gpu.example.test',
-      sshHosts: ['test-box', 'me@gpu.example.test'],
-    })
-    const card = await cardOf(viaSsh.view, 'Claude Pro')
+  it('refuses text that is not a sign-in code without calling the server', async () => {
+    const server = await startServer()
+    server.setAccount(claude('pro', 'Claude Pro', 'signed-out'))
+    const { view } = await settings(server)
+    const card = await cardOf(view, 'Claude Pro')
     await act(async () => {
       fireEvent.click(within(card).getByRole('button', { name: 'Sign in' }))
     })
-    await vi.waitFor(() =>
-      expect(viaSsh.openTerminal).toHaveBeenCalledWith({
-        location: 'ssh:me@gpu.example.test',
-        command: 'claude auth login',
-      }),
-    )
-  })
-
-  it('shows the Claude Code sign-in command when the primary is not this computer or an ssh location', async () => {
-    const other = await startServer()
-    other.setAccount(claude('pro', 'Claude Pro', 'signed-out'))
-    const manual = await settings(other, { url: 'wss://gpu.example.test', sshHosts: ['test-box'] })
-    const card = await cardOf(manual.view, 'Claude Pro')
+    fireEvent.change(await within(card).findByLabelText('Sign-in code for This Mac'), {
+      target: { value: 'not a code; rm -rf ~' },
+    })
     await act(async () => {
-      fireEvent.click(within(card).getByRole('button', { name: 'Sign in' }))
+      fireEvent.click(within(card).getByRole('button', { name: 'Submit code' }))
     })
     expect(
-      await within(card).findByText('Run this on gpu.example.test, then select Sign in again.'),
+      await within(card).findByText(
+        'That does not look like a sign-in code. Copy the whole code from the browser.',
+      ),
     ).toBeTruthy()
-    expect(within(card).getByLabelText('Command to run').textContent).toBe('claude auth login')
-    expect(manual.openTerminal).not.toHaveBeenCalled()
+    expect(server.requests.some((request) => request.method === 'account.signIn.code')).toBe(false)
+  })
+
+  it('cancels an open Claude sign-in on the server', async () => {
+    const server = await startServer()
+    server.setAccount(claude('pro', 'Claude Pro', 'signed-out'))
+    const { view } = await settings(server)
+    const card = await cardOf(view, 'Claude Pro')
+    await act(async () => {
+      fireEvent.click(within(card).getByRole('button', { name: 'Sign in' }))
+    })
+    await within(card).findByLabelText('Sign-in code for This Mac')
+    await act(async () => {
+      fireEvent.click(within(card).getByRole('button', { name: 'Cancel' }))
+    })
+    await vi.waitFor(() => expect(within(card).queryByLabelText('Sign-in code for This Mac')).toBeNull())
+    expect(server.requests.some((request) => request.method === 'account.signIn.cancel')).toBe(true)
+    expect(server.claudeSignIns.size).toBe(0)
+  })
+
+  it('checks again when Claude Code was signed in another way', async () => {
+    const server = await startServer()
+    server.setAccount(claude('pro', 'Claude Pro', 'signed-out'))
+    const { view } = await settings(server)
+    const card = await cardOf(view, 'Claude Pro')
+    await act(async () => {
+      fireEvent.click(within(card).getByRole('button', { name: 'Sign in' }))
+    })
+    const check = await within(card).findByRole('button', { name: 'Check again' })
+    await act(async () => {
+      fireEvent.click(check)
+    })
+    expect(await within(card).findByText('Claude Code is not signed in yet.')).toBeTruthy()
+
+    server.setAccount(claude('pro', 'Claude Pro', 'needs-sign-in'))
+    await act(async () => {
+      fireEvent.click(within(card).getByRole('button', { name: 'Check again' }))
+    })
+    expect(await within(card).findByText('Signed in to Claude Code.')).toBeTruthy()
+    expect(within(card).getAllByText('Signed in').length).toBeGreaterThan(0)
   })
 
   it('advises a second account behind a subscription until one is added', async () => {

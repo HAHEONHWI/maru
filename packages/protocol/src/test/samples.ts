@@ -726,6 +726,15 @@ export const METHOD_SAMPLES: MethodSamples = {
     params: [{ id: "acct-key" }],
     result: [{ outcome: "ok" }, { outcome: "failed", error: "401 key rejected" }],
   },
+  "account.signIn": {
+    params: [{ id: "acct-claude" }],
+    result: [{ url: "https://claude.ai/oauth/authorize?code=true&client_id=test" }],
+  },
+  "account.signIn.code": {
+    params: [{ id: "acct-claude", code: "test-code#test-state" }],
+    result: [{ outcome: "ok" }, { outcome: "failed", error: "That code wasn't accepted." }],
+  },
+  "account.signIn.cancel": { params: [{ id: "acct-claude" }], result: [{}] },
   "model.list": { params: [{}, { account: "acct-key" }], result: [{ accounts: sampleModelLists }] },
   "model.refresh": { params: [{ key: "k-14" }, { key: "k-15", account: "acct-key" }], result: [{}] },
   "skill.list": {

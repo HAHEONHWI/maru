@@ -1,8 +1,9 @@
 import {
   buildSubscriptionsSnapshot,
-  CLAUDE_SIGN_IN_COMMAND,
   type ConnectedServerSummary,
   type ServerAccountEntry,
+  type SignInNotice,
+  type SignInProgress,
   type SubscriptionActionInput,
   type SubscriptionActionResult,
   type SubscriptionsApi,
@@ -66,6 +67,19 @@ function initialEntries(): ServerAccountEntry[] {
       },
     },
     {
+      serverId: 'local',
+      deviceName: 'This Mac',
+      account: {
+        kind: 'subscription',
+        id: 'claude-team',
+        label: 'Claude Team',
+        engine: 'claude',
+        status: 'signed-out',
+        skipUntil: null,
+        error: null,
+      },
+    },
+    {
       serverId: 'home',
       deviceName: 'Home server',
       account: {
@@ -112,12 +126,28 @@ export function createFakeSubscriptions(options: { empty?: boolean } = {}): Subs
   let entries: ServerAccountEntry[] = options.empty ? [] : initialEntries()
   const listeners = new Set<(snapshot: SubscriptionsSnapshot) => void>()
   const waiting = new Map<string, (result: SubscriptionActionResult) => void>()
+  const codes = new Map<string, SignInProgress>()
+  const notices = new Map<string, SignInNotice>()
   const keyOf = (input: SubscriptionActionInput) => `${input.serverId}/${input.accountId}`
-  const signingIn = (): SubscriptionActionInput[] =>
-    [...waiting.keys()].map((key) => {
+  const signingIn = (): SignInProgress[] => [
+    ...[...waiting.keys()].map((key) => {
       const [serverId = '', accountId = ''] = key.split('/')
       return { serverId, accountId }
-    })
+    }),
+    ...codes.values(),
+  ]
+  const markSignedIn = (input: SubscriptionActionInput) => {
+    entries = entries.map((entry) =>
+      entry.serverId === input.serverId &&
+      entry.account.id === input.accountId &&
+      entry.account.kind === 'subscription'
+        ? { ...entry, account: { ...entry.account, status: 'signed-in', error: null } }
+        : entry,
+    )
+    codes.delete(keyOf(input))
+    notices.set(keyOf(input), { ...input, tone: 'ok', text: 'Signed in to Claude Code.' })
+    emit()
+  }
   const waitForBrowser = (input: SubscriptionActionInput) =>
     new Promise<SubscriptionActionResult>((resolve) => {
       waiting.set(keyOf(input), resolve)
@@ -125,7 +155,7 @@ export function createFakeSubscriptions(options: { empty?: boolean } = {}): Subs
     })
 
   const current = (): SubscriptionsSnapshot =>
-    buildSubscriptionsSnapshot(FAKE_SERVERS, entries, signingIn())
+    buildSubscriptionsSnapshot(FAKE_SERVERS, entries, signingIn(), [...notices.values()])
   const emit = () => {
     const snap = current()
     for (const listener of listeners) listener(snap)
@@ -148,25 +178,35 @@ export function createFakeSubscriptions(options: { empty?: boolean } = {}): Subs
       if (!target) return { ok: false, error: 'Account not found.' }
       if (target.account.kind === 'chatgpt') return waitForBrowser({ serverId, accountId })
       if (target.account.kind === 'subscription') {
-        return serverId === 'local'
-          ? {
-              ok: true,
-              message:
-                'Finish signing in to Claude Code in the terminal, then select Sign in again.',
-              terminal: { location: 'local', command: CLAUDE_SIGN_IN_COMMAND },
-            }
-          : {
-              ok: false,
-              error: `Run this on ${target.deviceName}, then select Sign in again.`,
-              command: CLAUDE_SIGN_IN_COMMAND,
-            }
+        codes.set(keyOf({ serverId, accountId }), {
+          serverId,
+          accountId,
+          code: { url: 'https://claude.ai/oauth/authorize?code=true&client_id=synthetic' },
+        })
+        notices.delete(keyOf({ serverId, accountId }))
+        emit()
+        return { ok: true }
       }
       const account = { ...target.account, status: 'ok' as const, error: null }
       entries = entries.map((entry, idx) => (idx === index ? { ...entry, account } : entry))
       emit()
       return { ok: true, message: 'Signed in.' }
     },
+    async submitCode(input) {
+      if (!codes.has(keyOf(input))) return { ok: false, error: 'No sign-in is open.' }
+      markSignedIn(input)
+      return { ok: true, message: 'Code sent. Checking the sign-in…' }
+    },
+    async check(input) {
+      if (!codes.has(keyOf(input))) return { ok: false, error: 'Claude Code is not signed in yet.' }
+      markSignedIn(input)
+      return { ok: true, message: 'Signed in.' }
+    },
     async cancel(input) {
+      if (codes.delete(keyOf(input))) {
+        emit()
+        return { ok: true }
+      }
       const resolve = waiting.get(keyOf(input))
       if (!resolve) return { ok: false, error: 'No sign-in is open for this account.' }
       waiting.delete(keyOf(input))

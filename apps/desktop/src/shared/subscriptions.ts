@@ -32,6 +32,8 @@ export type SubscriptionDeviceState = {
   readonly action: 'sign-in' | 'sign-out' | 'remove'
   readonly canTest: boolean
   readonly signingIn: boolean
+  readonly codeSignIn: CodeSignInProgress | null
+  readonly notice: SignInNoticeText | null
   readonly planShared: boolean | null
   readonly usageUrl: string | null
 }
@@ -61,12 +63,32 @@ export type SubscriptionsSnapshot = {
   readonly servers: readonly ConnectedServerSummary[]
   readonly entries: readonly ServerAccountEntry[]
   readonly accounts: readonly SubscriptionAccountGroup[]
-  readonly signingIn: readonly SubscriptionActionInput[]
+  readonly signingIn: readonly SignInProgress[]
+  readonly notices: readonly SignInNotice[]
 }
 
 export type SubscriptionActionInput = {
   readonly serverId: string
   readonly accountId: string
+}
+
+export type CodeSignInProgress = {
+  readonly url: string
+}
+
+export type SignInProgress = SubscriptionActionInput & {
+  readonly code?: CodeSignInProgress
+}
+
+export type SignInNoticeText = {
+  readonly tone: 'ok' | 'error'
+  readonly text: string
+}
+
+export type SignInNotice = SubscriptionActionInput & SignInNoticeText
+
+export type SubscriptionCodeInput = SubscriptionActionInput & {
+  readonly code: string
 }
 
 export type AddSubscriptionInput =
@@ -93,14 +115,9 @@ export type AddSubscriptionInput =
       readonly label: string
     }
 
-export type TerminalSignIn = {
-  readonly location: string
-  readonly command: string
-}
-
 export type SubscriptionActionResult =
-  | { readonly ok: true; readonly message?: string; readonly terminal?: TerminalSignIn }
-  | { readonly ok: false; readonly error: string; readonly command?: string }
+  | { readonly ok: true; readonly message?: string }
+  | { readonly ok: false; readonly error: string }
 
 export interface SubscriptionsApi {
   snapshot(): Promise<SubscriptionsSnapshot>
@@ -110,6 +127,8 @@ export interface SubscriptionsApi {
   test(input: SubscriptionActionInput): Promise<SubscriptionActionResult>
   add(input: AddSubscriptionInput): Promise<SubscriptionActionResult>
   cancel(input: SubscriptionActionInput): Promise<SubscriptionActionResult>
+  submitCode(input: SubscriptionCodeInput): Promise<SubscriptionActionResult>
+  check(input: SubscriptionActionInput): Promise<SubscriptionActionResult>
 }
 
 export const SUBSCRIPTIONS_CHANNELS = {
@@ -120,9 +139,15 @@ export const SUBSCRIPTIONS_CHANNELS = {
   test: 'subscriptions:test',
   add: 'subscriptions:add',
   cancel: 'subscriptions:cancel',
+  submitCode: 'subscriptions:submit-code',
+  check: 'subscriptions:check',
 } as const
 
-export const CLAUDE_SIGN_IN_COMMAND = 'claude auth login'
+export const CLAUDE_SIGN_IN_CODE = /^[A-Za-z0-9_#.~-]{8,512}$/
+
+export function isClaudeSignInCode(code: string): boolean {
+  return CLAUDE_SIGN_IN_CODE.test(code)
+}
 
 export const CHATGPT_USAGE_URL = 'https://chatgpt.com/#settings/Usage'
 
@@ -131,6 +156,7 @@ export const EMPTY_SUBSCRIPTIONS_SNAPSHOT: SubscriptionsSnapshot = {
   entries: [],
   accounts: [],
   signingIn: [],
+  notices: [],
 }
 
 const HTTP_PROVIDER_LABELS: Record<HttpProvider, string> = {
@@ -303,7 +329,8 @@ function planSharedOf(account: Account): boolean | null {
 
 export function groupSubscriptions(
   entries: readonly ServerAccountEntry[],
-  signingIn: readonly SubscriptionActionInput[] = [],
+  signingIn: readonly SignInProgress[] = [],
+  notices: readonly SignInNotice[] = [],
 ): SubscriptionAccountGroup[] {
   const buckets = new Map<
     string,
@@ -326,9 +353,11 @@ export function groupSubscriptions(
       identity !== null
         ? `${bucket}::identity:${identity}`
         : `${bucket}::device:${entry.serverId}:${account.id}`
-    const pending = signingIn.some(
-      (input) => input.serverId === entry.serverId && input.accountId === account.id,
-    )
+    const sameAccount = (input: SubscriptionActionInput) =>
+      input.serverId === entry.serverId && input.accountId === account.id
+    const progress = signingIn.find(sameAccount)
+    const pending = progress !== undefined
+    const notice = notices.find(sameAccount)
     const presentation = pending
       ? { tone: 'muted' as const, label: 'Signing in…' }
       : statusPresentation(account)
@@ -345,6 +374,8 @@ export function groupSubscriptions(
       action: deviceActionOf(account),
       canTest: account.kind === 'api-key',
       signingIn: pending,
+      codeSignIn: progress?.code ?? null,
+      notice: notice ? { tone: notice.tone, text: notice.text } : null,
       planShared: planSharedOf(account),
       usageUrl: account.kind === 'chatgpt' ? CHATGPT_USAGE_URL : null,
     }
@@ -404,13 +435,15 @@ export function groupSubscriptions(
 export function buildSubscriptionsSnapshot(
   servers: readonly ConnectedServerSummary[],
   entries: readonly ServerAccountEntry[],
-  signingIn: readonly SubscriptionActionInput[] = [],
+  signingIn: readonly SignInProgress[] = [],
+  notices: readonly SignInNotice[] = [],
 ): SubscriptionsSnapshot {
   return {
     servers: [...servers],
     entries: [...entries],
-    accounts: groupSubscriptions(entries, signingIn),
+    accounts: groupSubscriptions(entries, signingIn, notices),
     signingIn: [...signingIn],
+    notices: [...notices],
   }
 }
 

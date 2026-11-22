@@ -6,6 +6,7 @@ import {
   type HttpProvider,
   type SubscriptionActionInput,
   type SubscriptionActionResult,
+  type SubscriptionCodeInput,
 } from '../../shared/subscriptions'
 import { broadcastToWindows } from '../broadcast'
 import type { ServerAccountsService } from './accounts'
@@ -24,6 +25,14 @@ function parseActionInput(raw: unknown): SubscriptionActionInput | null {
   if (typeof value.serverId !== 'string' || value.serverId === '') return null
   if (typeof value.accountId !== 'string' || value.accountId === '') return null
   return { serverId: value.serverId, accountId: value.accountId }
+}
+
+function parseCodeInput(raw: unknown): SubscriptionCodeInput | null {
+  const input = parseActionInput(raw)
+  if (!input) return null
+  const code = (raw as Record<string, unknown>).code
+  if (typeof code !== 'string' || code.length > 1024) return null
+  return { ...input, code }
 }
 
 function isHttpProvider(value: unknown): value is HttpProvider {
@@ -130,6 +139,22 @@ export function registerSubscriptionsIpc({
     },
   )
   ipc.handle(
+    SUBSCRIPTIONS_CHANNELS.submitCode,
+    async (event, raw: unknown): Promise<SubscriptionActionResult> => {
+      if (!fromWindow(event.sender)) return { ok: false, error: 'Unknown sender.' }
+      const input = parseCodeInput(raw)
+      return input ? service.submitCode(input) : { ok: false, error: 'Invalid code request.' }
+    },
+  )
+  ipc.handle(
+    SUBSCRIPTIONS_CHANNELS.check,
+    async (event, raw: unknown): Promise<SubscriptionActionResult> => {
+      if (!fromWindow(event.sender)) return { ok: false, error: 'Unknown sender.' }
+      const input = parseActionInput(raw)
+      return input ? service.check(input) : { ok: false, error: 'Invalid check request.' }
+    },
+  )
+  ipc.handle(
     SUBSCRIPTIONS_CHANNELS.add,
     async (event, raw: unknown): Promise<SubscriptionActionResult> => {
       if (!fromWindow(event.sender)) return { ok: false, error: 'Unknown sender.' }
@@ -147,6 +172,8 @@ export function registerSubscriptionsIpc({
       SUBSCRIPTIONS_CHANNELS.test,
       SUBSCRIPTIONS_CHANNELS.add,
       SUBSCRIPTIONS_CHANNELS.cancel,
+      SUBSCRIPTIONS_CHANNELS.submitCode,
+      SUBSCRIPTIONS_CHANNELS.check,
     ]) {
       ipc.removeHandler(channel)
     }

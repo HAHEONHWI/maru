@@ -394,7 +394,6 @@ async function runApp(): Promise<void> {
   const maruServer = openMaruServer(loaded)
   powerMonitor.on('resume', () => maruServer.wake())
   app.on('will-quit', () => maruServer.stop())
-  const accountWorkspaces = openWorkspaces()
   const serverAccounts = createServerAccountsService({
     sources: [maruServerAccountSource(maruServer)],
     platform: process.platform,
@@ -406,8 +405,7 @@ async function runApp(): Promise<void> {
         return true
       },
     }),
-    sshHosts: async () =>
-      (await accountWorkspaces.load()).settings.remotes.map((remote) => remote.host),
+    openUrl: (url) => shell.openExternal(url),
   })
   const stopSubscriptionsIpc = registerSubscriptionsIpc({
     ipc: ipcMain,
