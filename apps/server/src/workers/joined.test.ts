@@ -102,7 +102,7 @@ describe("a Worker on a joined device", () => {
       bot: "bot-1",
       device: joined.device,
       folder: joined.work,
-      capabilities: ["steer", "stop", "rerun"],
+      capabilities: ["steer", "stop", "rerun", "terminal"],
     });
     const tmux = started.tmux ?? "";
     expect(tmux).toMatch(/^maru-runs:/);

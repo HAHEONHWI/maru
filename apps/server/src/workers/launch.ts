@@ -55,7 +55,6 @@ export const WORKER_RUN_ENGINES: Readonly<Record<string, LaunchEngine>> = {
 };
 
 const LIVE_CAPABILITIES: Worker["capabilities"] = ["steer", "stop", "rerun", "terminal"];
-const JOINED_CAPABILITIES: Worker["capabilities"] = ["steer", "stop", "rerun"];
 const PROGRESS_MAX = 2000;
 const FOLLOW_UP_FILE = ".follow_up";
 const WATCH_INTERVAL_MS = 2_000;
@@ -237,7 +236,7 @@ async function launchOnJoined(
     stopRequested: false,
     ...(place.reason === undefined ? {} : { placement: place.reason }),
     ...(started.state === "running"
-      ? { status: "running", progress: null, tmux: started.tmux, capabilities: JOINED_CAPABILITIES }
+      ? { status: "running", progress: null, tmux: started.tmux, capabilities: LIVE_CAPABILITIES }
       : started.state === "offline"
         ? { status: "needs-input", progress: started.problem, tmux: null, capabilities: [] }
         : { status: "failed", progress: started.problem.slice(0, PROGRESS_MAX), tmux: null, capabilities: ENDED_CAPABILITIES }),

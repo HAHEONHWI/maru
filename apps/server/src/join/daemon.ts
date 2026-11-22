@@ -1,6 +1,7 @@
 import { createServer } from "node:http";
 import { hostname } from "node:os";
 import { PROTOCOL_VERSION, type EventFrame } from "@chaeyn/maru-protocol";
+import type { SpawnPty } from "@chaeyn/maru-runner";
 import { migrate, openDatabase } from "../db/database.js";
 import { SCHEMA_VERSION } from "../db/schema.js";
 import { loadConfig } from "../daemon/config.js";
@@ -78,6 +79,7 @@ export interface JoinOptions {
   readonly watchTimer?: WorkerWatchTimer;
   readonly onJoinEvent?: (frame: EventFrame) => void;
   readonly deviceRequests?: DeviceRequestHandlers;
+  readonly loadPty?: () => Promise<SpawnPty>;
   readonly exitProcess?: boolean;
 }
 
@@ -110,7 +112,11 @@ export async function startJoinedDaemon(options: JoinOptions): Promise<JoinedDae
     "device.ping": pingHandler(record.device),
     ...workerRequestHandlers({ db, dataDir: paths.root, runEnv: runEnvOf(options.runEnv ?? process.env) }),
     ...workerEventHandlers({ db, dataDir: paths.root, runEnv: runEnvOf(options.runEnv ?? process.env) }),
-    ...terminalRequestHandlers({ dataDir: paths.root, runEnv: runEnvOf(options.runEnv ?? process.env) }),
+    ...terminalRequestHandlers({
+      dataDir: paths.root,
+      runEnv: runEnvOf(options.runEnv ?? process.env),
+      ...(options.loadPty === undefined ? {} : { loadPty: options.loadPty }),
+    }),
     ...options.deviceRequests,
   });
   const link = new PrimaryLink({

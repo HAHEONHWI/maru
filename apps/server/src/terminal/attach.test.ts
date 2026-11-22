@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { afterAll, beforeAll, expect, it, describe } from "vitest";
 import type { SpawnPty } from "@chaeyn/maru-runner";
 import { WebSocket, type RawData } from "ws";
+import { openDatabase } from "../db/database.js";
 import { runEnvOf } from "../daemon/run-env.js";
 import { startDaemon, type RunningDaemon } from "../daemon/serve.js";
 import { removeTempHomes, tempHome } from "../daemon/temp-home.test-util.js";
@@ -211,7 +212,7 @@ async function stubServer(spawnPty?: SpawnPty): Promise<Stub> {
   let offset = 0;
   const store = createTicketStore(() => new Date(Date.now() + offset), 1_000);
   const runEnv = harness === undefined ? process.env : harness.env;
-  const terminals = attachTerminals({ tickets: store, dataDir: tmpdir(), runEnv }, () =>
+  const terminals = attachTerminals({ tickets: store, dataDir: tmpdir(), runEnv, db: openDatabase(":memory:") }, () =>
     spawnPty === undefined ? Promise.reject(new Error("the stub has no pty")) : Promise.resolve(spawnPty),
   );
   const server = createServer();
