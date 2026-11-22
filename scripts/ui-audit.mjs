@@ -275,6 +275,21 @@ export const STATES = [
     enter: ["draft-card"],
     reveal: `.draft-card[data-message-id='draft:fake-draft-${name}']`,
   })),
+  {
+    id: "worker-device-chip",
+    scenario: "server",
+    enter: ["server-workers", "dock"],
+  },
+  {
+    id: "worker-pane-detail",
+    scenario: "server",
+    enter: ["server-workers", "detail"],
+  },
+  {
+    id: "worker-start-dialog",
+    scenario: "server",
+    enter: ["server-workers", "start"],
+  },
 ];
 
 const SCENARIOS = {
@@ -945,6 +960,59 @@ export async function enterState(action, arg, mac) {
       );
       card.querySelector("button[data-variant='primary']").click();
       await wait(() => card.querySelector(".connect-card-form input[type='password']"), "key form");
+    }
+    if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+    return true;
+  }
+  if (action === "server-workers") {
+    const bot = await wait(
+      () =>
+        [...document.querySelectorAll(".sidebar button")].find((button) =>
+          (button.getAttribute("aria-label") || "").startsWith("Operations"),
+        ),
+      "Operations server bot",
+    );
+    bot.click();
+    await wait(
+      () => document.querySelector(".worker-dock .worker-device-chip"),
+      "server worker dock with device chip",
+    );
+    if (document.querySelector(".assistant[data-rail='open']")) {
+      document.querySelector(".titlebar button[aria-label='Hide activity']")?.click();
+      await wait(
+        () => document.querySelector(".assistant[data-rail='closed']"),
+        "activity rail hidden",
+      );
+    }
+    if (arg === "detail") {
+      const row = await wait(
+        () =>
+          [...document.querySelectorAll(".worker-dock .worker-row")].find((button) =>
+            (button.textContent || "").includes("Migrate deploy scripts"),
+          ),
+        "placed worker row",
+      );
+      row.click();
+      await wait(
+        () => document.querySelector(".worker-pane .worker-pane-placement .worker-device-chip"),
+        "worker detail pane with device chip",
+      );
+    }
+    if (arg === "start") {
+      const summary = await wait(
+        () => document.querySelector(".worker-dock .worker-dock-summary"),
+        "finished worker summary",
+      );
+      summary.click();
+      const trigger = await wait(
+        () => document.querySelector(".worker-pane button[aria-label='New Worker']"),
+        "New Worker button",
+      );
+      trigger.click();
+      await wait(
+        () => document.querySelector(".worker-start-dialog .worker-choice-group"),
+        "New Worker dialog options",
+      );
     }
     if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
     return true;

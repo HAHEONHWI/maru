@@ -607,6 +607,7 @@ async function runApp(): Promise<void> {
     dockBadge,
     server: maruServer,
     serverMedia,
+    headers: (url) => cloudflareAccessHeaders(url, loaded.access),
     warn: (message) => log.warn('maru-server', message),
   })
   const stopApprovals = startApprovals(

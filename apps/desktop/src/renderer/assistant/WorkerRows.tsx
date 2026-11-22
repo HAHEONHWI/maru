@@ -1,6 +1,6 @@
 import * as Collapsible from '@radix-ui/react-collapsible'
-import type { WorkerView } from '@chaeyn/maru-jobs'
 import { useState } from 'react'
+import type { WorkerView } from '../../shared/jobs'
 import { botComputerStore, focusedWorkerId, useBotComputerStore } from './botComputerModel'
 import { useAssistantState, useNow } from './context'
 import { formatAgo, formatDuration } from './format'
@@ -19,7 +19,6 @@ import {
 } from './workerView'
 import './workers.css'
 
-/** The model of a Worker that runs as a Gateway subagent, from the subagent the assistant tracks. */
 function useWorkerModel(worker: WorkerView): string | null {
   const state = useAssistantState()
   const key = workerSessionKey(worker)
@@ -30,7 +29,29 @@ export function WorkerDot({ worker }: { worker: WorkerView }) {
   return <SubagentDot sessionKey={workerSessionKey(worker) ?? worker.id} />
 }
 
-/** Rows in the Workers pane say when a Worker last updated; rows in the dock say how long it ran. */
+export function WorkerDeviceChip({ worker }: { worker: WorkerView }) {
+  if (!worker.deviceName && !worker.placement) return null
+  const label = [worker.deviceName, worker.placement].filter(Boolean).join(' · ')
+  const blocked =
+    worker.status === 'waiting' &&
+    Boolean(
+      worker.placement &&
+      (worker.placement.includes('but ') || worker.placement.includes('no device')),
+    )
+  return (
+    <span className="worker-device-chip" data-blocked={blocked || undefined} title={label}>
+      <Icon name="computer" size={11} />
+      {worker.deviceName ? <span className="worker-device-name">{worker.deviceName}</span> : null}
+      {worker.deviceName && worker.placement ? (
+        <span className="worker-device-sep" aria-hidden="true">
+          ·
+        </span>
+      ) : null}
+      {worker.placement ? <span className="worker-device-reason">{worker.placement}</span> : null}
+    </span>
+  )
+}
+
 type RowTime = 'ago' | 'elapsed'
 
 function WorkerRow({
@@ -67,6 +88,7 @@ function WorkerRow({
         <span className="worker-row-text">
           <span className="worker-row-title">{worker.title}</span>
           {line ? <span className="worker-row-result">{line}</span> : null}
+          <WorkerDeviceChip worker={worker} />
         </span>
         <span className="worker-row-meta">
           {worker.status === 'failed' ? <span className="worker-row-failed">Failed · </span> : null}
@@ -77,7 +99,6 @@ function WorkerRow({
   )
 }
 
-/** One compact row per Worker; a row opens that Worker in the bot's Workers pane. */
 export function WorkerList({
   agentId,
   workers,
@@ -110,7 +131,6 @@ export function WorkerList({
   )
 }
 
-/** "N Workers finished": opens the bot's Workers pane, or dismisses. Either marks them seen. */
 function FinishedSummary({
   agentId,
   count,
@@ -138,12 +158,6 @@ function FinishedSummary({
   )
 }
 
-/**
- * The chat's one Worker list, pinned above the composer. Its rows are the
- * running Workers only, matching the "N running" header; finishes the owner
- * has not seen fold into one "N Workers finished" line under them, or stand
- * alone once nothing runs.
- */
 export function WorkerDock({
   agentId,
   dock,

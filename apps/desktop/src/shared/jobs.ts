@@ -1,4 +1,4 @@
-/** Desktop IPC surface for Workers (spec 0021). Package path stays @chaeyn/maru-jobs. */
+import type { WorkerAttach, WorkerView as BaseWorkerView, WorkerWhere } from '@chaeyn/maru-jobs'
 
 export type {
   JobKind,
@@ -6,7 +6,6 @@ export type {
   JobRecord,
   JobSource,
   JobStatus,
-  JobView,
   JobWhere,
   WorkerAttach,
   WorkerCapability,
@@ -16,9 +15,17 @@ export type {
   WorkerRecord,
   WorkerSource,
   WorkerStatus,
-  WorkerView,
   WorkerWhere,
 } from '@chaeyn/maru-jobs'
+
+export type WorkerView = BaseWorkerView & {
+  readonly deviceId?: string
+  readonly deviceName?: string
+  readonly placement?: string
+  readonly serverTerminal?: boolean
+}
+
+export type JobView = WorkerView
 
 export type WorkersListInput = {
   readonly agentId: string
@@ -36,13 +43,12 @@ export type WorkersGap =
 export type WorkersSnapshot = {
   readonly agentId: string
   readonly sessionKey: string | null
-  readonly workers: readonly import('@chaeyn/maru-jobs').WorkerView[]
+  readonly workers: readonly WorkerView[]
   readonly gaps: readonly WorkersGap[]
   readonly fetchedAt: number
   readonly error?: string
 }
 
-/** One watch's snapshot, tagged so it reaches only the subscriber that started that watch. */
 export type WorkersWatchPush = { readonly watchId: string; readonly snapshot: WorkersSnapshot }
 
 export type WorkersDismissInput = {
@@ -71,17 +77,74 @@ export type WorkersReleaseInput = {
   readonly workerId: string
 }
 
+export type WorkerEngineStatus = 'ready' | 'signed-out' | 'unavailable'
+
+export type WorkerEngineOption = {
+  readonly id: string
+  readonly label: string
+  readonly status: WorkerEngineStatus
+  readonly reason?: string
+}
+
+export type WorkerDeviceOption = {
+  readonly id: string
+  readonly name: string
+  readonly kind: 'primary' | 'ssh'
+}
+
+export type WorkerStartOptions = {
+  readonly devices: readonly WorkerDeviceOption[]
+  readonly engines: readonly WorkerEngineOption[]
+  readonly defaultDevice: string | null
+  readonly defaultFolder: string | null
+}
+
+export type WorkersStartInput = {
+  readonly agentId: string
+  readonly title?: string
+  readonly prompt: string
+  readonly engine: string
+  readonly device?: string
+  readonly folder?: string
+}
+
+export type WorkersStartResult =
+  | { readonly ok: true; readonly worker: WorkerView }
+  | { readonly ok: false; readonly error: string }
+
 export type WorkersControlResult =
   { readonly ok: true } | { readonly ok: false; readonly error: string }
 
-/** Take control hands back the live terminal to attach to and where it runs. */
 export type WorkersTakeControlResult =
   | {
       readonly ok: true
-      readonly attach: import('@chaeyn/maru-jobs').WorkerAttach
-      readonly where: import('@chaeyn/maru-jobs').WorkerWhere
+      readonly attach: WorkerAttach
+      readonly where: WorkerWhere
     }
   | { readonly ok: false; readonly error: string }
+
+export type WorkerTerminalMode = 'watch' | 'control'
+
+export type WorkerTerminalAttachInput = {
+  readonly agentId: string
+  readonly workerId: string
+  readonly mode: WorkerTerminalMode
+  readonly cols: number
+  readonly rows: number
+}
+
+export type WorkerTerminalAttachResult =
+  | { readonly ok: true; readonly sessionId: string; readonly mode: WorkerTerminalMode }
+  | { readonly ok: false; readonly error: string }
+
+export type WorkerTerminalStatus = 'connected' | 'disconnected'
+
+export type WorkerTerminalDataPush = { readonly sessionId: string; readonly data: string }
+
+export type WorkerTerminalStatusPush = {
+  readonly sessionId: string
+  readonly status: WorkerTerminalStatus
+}
 
 export interface WorkersApi {
   list(input: WorkersListInput): Promise<WorkersSnapshot>
@@ -91,8 +154,15 @@ export interface WorkersApi {
   stop(input: WorkersStopInput): Promise<WorkersControlResult>
   takeControl(input: WorkersTakeControlInput): Promise<WorkersTakeControlResult>
   release(input: WorkersReleaseInput): Promise<WorkersControlResult>
-  /** Re-runs a CI or PR Worker through its provider adapter. */
   rerun(input: WorkersStopInput): Promise<WorkersControlResult>
+  start?(input: WorkersStartInput): Promise<WorkersStartResult>
+  startOptions?(): Promise<WorkerStartOptions>
+  terminalAttach?(input: WorkerTerminalAttachInput): Promise<WorkerTerminalAttachResult>
+  terminalInput?(sessionId: string, data: string): void
+  terminalResize?(sessionId: string, cols: number, rows: number): void
+  terminalDetach?(sessionId: string): void
+  onTerminalData?(sessionId: string, callback: (data: string) => void): () => void
+  onTerminalStatus?(sessionId: string, callback: (status: WorkerTerminalStatus) => void): () => void
 }
 
 export const WORKERS_CHANNELS = {
@@ -106,4 +176,12 @@ export const WORKERS_CHANNELS = {
   takeControl: 'workers:take-control',
   release: 'workers:release',
   rerun: 'workers:rerun',
+  start: 'workers:start',
+  startOptions: 'workers:start-options',
+  terminalAttach: 'workers:terminal-attach',
+  terminalInput: 'workers:terminal-input',
+  terminalResize: 'workers:terminal-resize',
+  terminalDetach: 'workers:terminal-detach',
+  terminalData: 'workers:terminal-data',
+  terminalStatus: 'workers:terminal-status',
 } as const
