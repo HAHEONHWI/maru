@@ -172,7 +172,8 @@ Steps, in order. Steps 1 to 5 write nothing.
 9. **Service.** The installer prints `maru service install` as the next step,
    or runs it with `--service`. The service file then names
    `app/apps/server/dist/cli/bin.js`, a path that stays the same across
-   reinstalls. After a reinstall the installer prints the restart command
+   reinstalls, and sets `PATH` to the user's login-shell `PATH`, so the
+   daemon finds agent CLIs in `~/.local/bin` and similar directories. After a reinstall the installer prints the restart command
    (`systemctl --user restart maru.service` or `launchctl kickstart -k`),
    because a running daemon keeps the old code.
 
