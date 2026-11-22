@@ -65,6 +65,10 @@ export const ACCOUNT_USAGE = `  account ls                           list accoun
                                        seal an xAI API key read from the terminal for Grok Build Workers
   account signin <device> --engine grok --cancel
                                        end an open Grok Build sign-in
+  account signin <device> --engine antigravity
+                                       sign in Antigravity on the primary: open the Google link, paste the code
+  account signin <device> --engine antigravity --cancel
+                                       end an open Antigravity sign-in
 `;
 
 const SIGN_IN_TIMEOUT_MS = 90_000;
@@ -244,7 +248,7 @@ function parseSignin(argv: readonly string[]): AccountArgs {
     if (id !== undefined) throw new UsageError("usage: maru account signin <id> --label <label>");
     id = token;
   }
-  if (id === undefined) throw new UsageError("usage: maru account signin <id> [--label <label>] [--engine codex|copilot|auggie|kiro|grok] [--cancel]");
+  if (id === undefined) throw new UsageError("usage: maru account signin <id> [--label <label>] [--engine codex|copilot|auggie|kiro|grok|antigravity] [--cancel]");
   if (engine !== undefined && !isSignInEngine(engine)) throw new UsageError(`unknown engine ${engine}`);
   if (engine !== undefined && label !== undefined) throw new UsageError("--engine takes no --label");
   const device = engine === undefined || engine === "claude" ? null : engine;
@@ -354,6 +358,7 @@ async function signInEngine(
     const done = engine === "codex" ? `signed in ${label} on ${args.id}` : `sealed the ${label} token on ${args.id}`;
     return { exitCode: 0, stdout: `${done}\n`, stderr: "" };
   }
+  if (acpEngineEntry(engine)?.signIn.pasteCodeArgs !== undefined) return signInPastedCode(id, args.id, engine, socketPath, options);
   writePhase(options, "preparing");
   const { url, userCode } = await callMethod(socketPath, "account.signIn", { id, engine }, SIGN_IN_TIMEOUT_MS, options.env);
   writePhase(options, "waiting-for-browser");
@@ -373,6 +378,33 @@ async function signInEngine(
     writePhase(options, result.outcome === "failed" ? "failed" : "done");
     if (result.outcome === "failed") return { exitCode: 1, stdout: "", stderr: `maru: ${result.error}\n` };
     return { exitCode: 0, stdout: `signed in ${label} on ${args.id}\n`, stderr: "" };
+  }
+}
+
+async function signInPastedCode(id: string, name: string, engine: DeviceEngine, socketPath: string, options: RunOptions): Promise<CliResult> {
+  const label = ENGINES[engine].label;
+  writePhase(options, "preparing");
+  const { url } = await callMethod(socketPath, "account.signIn", { id, engine }, SIGN_IN_TIMEOUT_MS, options.env);
+  writePhase(options, "waiting-for-code");
+  const opener = options.open ?? ((page: string) => openBrowser(page, options.platform ?? process.platform));
+  const opened = await Promise.resolve(opener(url)).catch(() => false);
+  writePrompt(options, `${opened ? "Opened" : "Open"} this link on any device, sign in with Google, then paste the authorization code or the full URL of the page you land on:\n${url}\n`);
+  const abort = new AbortController();
+  try {
+    const code = await unlessAborted(Promise.resolve(options.readPaste ? options.readPaste() : readRedirectLine(options, abort.signal)), options.signal);
+    if (code === null || code.trim().length === 0) {
+      await callMethod(socketPath, "account.signIn.cancel", { id, engine }, undefined, options.env);
+      return code === null
+        ? { exitCode: 130, stdout: "", stderr: "maru: the sign-in was cancelled\n" }
+        : { exitCode: 1, stdout: "", stderr: "maru: no code was pasted\n" };
+    }
+    writePhase(options, "verifying");
+    const result = await callMethod(socketPath, "account.signIn.code", { id, engine, code: code.trim() }, SIGN_IN_TIMEOUT_MS, options.env);
+    writePhase(options, result.outcome === "failed" ? "failed" : "done");
+    if (result.outcome === "failed") return { exitCode: 1, stdout: "", stderr: `maru: ${result.error}\n` };
+    return { exitCode: 0, stdout: `signed in ${label} on ${name}\n`, stderr: "" };
+  } finally {
+    abort.abort();
   }
 }
 

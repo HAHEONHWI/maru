@@ -20,6 +20,44 @@ export const KIRO_USER_CODE = "WXYZ-5678";
 export const GROK_DEVICE_URL = "https://accounts.x.ai/oauth2/device?user_code=ABCD-1234";
 export const GROK_USER_CODE = "ABCD-1234";
 
+export const ANTIGRAVITY_LOGIN_URL =
+  "https://accounts.google.com/o/oauth2/auth?access_type=offline&client_id=test-client.example.com&code_challenge=test-challenge&code_challenge_method=S256&redirect_uri=https%3A%2F%2Fexample.com%2Fcallback&response_type=code&scope=test-scope&state=test-state";
+export const ANTIGRAVITY_CODE = "4/0Atest-authorization-code-0123456789";
+export const ANTIGRAVITY_LANDING_URL = `https://example.com/callback?state=test-state&code=${encodeURIComponent(ANTIGRAVITY_CODE)}&scope=test-scope`;
+
+const PASTE_LOGIN = `const text = [
+  "Open this link in a browser to log in with Google:",
+  "  ${ANTIGRAVITY_LOGIN_URL}",
+  "Then paste the authorization code, or the full URL of the page you land on, and press Enter:",
+  "",
+].join("\\r\\n");
+const code = ${JSON.stringify(ANTIGRAVITY_CODE)};
+let line = "";
+let ended = false;
+const finish = (value) => {
+  if (ended) return;
+  ended = true;
+  process.stdin.pause();
+  process.stdout.write(value + "\\r\\n");
+  if (value.length === 0) {
+    process.stdout.write("login cancelled: no authorization code was entered\\r\\n");
+    process.exit(1);
+  }
+  if (value === code || value.includes("code=" + encodeURIComponent(code))) process.exit(0);
+  process.stdout.write("login failed: the authorization code " + value + " was not accepted\\r\\n");
+  process.exit(1);
+};
+process.stdout.write(text);
+process.stdin.setEncoding("utf8");
+process.stdin.on("data", (chunk) => {
+  for (const character of chunk) {
+    if (character === "\\r" || character === "\\n") return finish(line);
+    line += character;
+  }
+});
+process.stdin.on("end", () => finish(""));
+`;
+
 const COPILOT_DEVICE_OUTPUT = [
   "\\033[1mGitHub Copilot\\033[0m\\r\\nTo sign in, open https://auth.exam",
   "ple.com/login/device and enter the code ABCD-",
@@ -44,12 +82,14 @@ function fakeCli(engine: AcpEngineName, agent: string): string {
   const entry = ACP_ENGINES[engine];
   const output = DEVICE_OUTPUT[engine] ?? COPILOT_DEVICE_OUTPUT;
   const device = output.map((chunk) => `printf '${chunk}'`).join("\n  sleep 0.1\n  ");
+  const pasted = entry.signIn.pasteCodeArgs;
+  const paste = pasted === undefined ? "" : `if [ "$*" = "${pasted.join(" ")}" ]; then exec "${process.execPath}" "$dir/fake-paste-login.mjs"; fi\n`;
   return `#!/bin/sh
 dir="$MARU_FAKE_DIR"
 echo "$@" >> "$dir/argv"
 if [ "$1" = "--version" ]; then echo "1.0.0-test"; exit 0; fi
 if [ "$*" = "${entry.command.slice(1).join(" ")}" ]; then exec "${process.execPath}" "${agent}"; fi
-if [ "$*" = "${(entry.signIn.deviceArgs ?? []).join(" ")}" ]; then
+${paste}if [ "$*" = "${(entry.signIn.deviceArgs ?? []).join(" ")}" ]; then
   mode=$(cat "$dir/mode")
   ${device}
   case "$mode" in
@@ -93,6 +133,7 @@ export async function bootCopilotWorld(installed = true, mode = "hang", engine: 
   for (const dir of [fakeDir, marks, work, bin]) mkdirSync(dir, { recursive: true });
   const agent = join(fakeDir, "fake-acp-agent.mjs");
   writeFileSync(agent, FAKE_ACP_AGENT);
+  writeFileSync(join(fakeDir, "fake-paste-login.mjs"), PASTE_LOGIN);
   writeFileSync(join(fakeDir, "mode"), mode);
   if (installed) {
     writeFileSync(join(bin, command), fakeCli(engine, agent));
