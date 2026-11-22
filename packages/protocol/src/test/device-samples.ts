@@ -35,4 +35,36 @@ export const DEVICE_REQUEST_SAMPLES: DeviceRequestSamples = {
     part: [{}],
     result: [{}],
   },
+  "worker.events": {
+    params: [{ after: null, limit: 50 }, { after: 7, limit: 500 }],
+    part: [{}],
+    result: [
+      {
+        events: [
+          {
+            id: 1,
+            worker: "wrk-1",
+            tmux: "maru-runs:20260102-0304-say-hello",
+            time: "2026-01-02T03:04:05.000Z",
+            run: "running",
+            turnEnded: false,
+          },
+          {
+            id: 2,
+            worker: "wrk-1",
+            tmux: "maru-runs:20260102-0304-say-hello",
+            time: "2026-01-02T03:05:05.000Z",
+            run: "succeeded",
+            turnEnded: false,
+          },
+        ],
+      },
+      { events: [] },
+    ],
+  },
+  "worker.events.ack": {
+    params: [{ through: 2 }, { through: 0 }],
+    part: [{}],
+    result: [{}],
+  },
 };

@@ -1,6 +1,6 @@
 import { anyObject, protocolError, stringRecord, type ProtocolError } from "./frames.js";
 import { id, timestamp, workerPrompt } from "./model.js";
-import { boolean, integer, isPlainObject, nullable, object, parse, string, type Infer, type Issue, type Schema } from "./schema.js";
+import { array, boolean, integer, isPlainObject, nullable, object, parse, string, type Infer, type Issue, type Schema } from "./schema.js";
 
 export const DEVICE_REQUESTS = {
   "device.ping": {
@@ -26,6 +26,20 @@ export const DEVICE_REQUESTS = {
   },
   "worker.stop": {
     params: object({ tmux: string({ min: 1, max: 300 }) }),
+    part: object({}),
+    result: object({}),
+  },
+  "worker.events": {
+    params: object({ after: nullable(integer({ min: 0 })), limit: integer({ min: 1, max: 500 }) }),
+    part: object({}),
+    result: object({
+      events: array(
+        object({ id: integer({ min: 1 }), worker: id, tmux: string({ min: 1, max: 300 }), time: timestamp, run: string({ min: 1, max: 40 }), turnEnded: boolean }),
+      ),
+    }),
+  },
+  "worker.events.ack": {
+    params: object({ through: integer({ min: 0 }) }),
     part: object({}),
     result: object({}),
   },
