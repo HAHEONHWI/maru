@@ -17,6 +17,8 @@ files:
 afterPack: scripts/after-pack.cjs
 
 extraResources:
+  - from: ../../scripts/install.sh
+    to: install.sh
   - from: ../../LICENSE
     to: LICENSE
   - from: ../../THIRD_PARTY_NOTICES.md
