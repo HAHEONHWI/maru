@@ -182,7 +182,12 @@ export function projectIndex(index: AssistantIndex, overlay: OptimisticOverlay):
   return { ...index, agents, sessions, routines }
 }
 
-export function makePlaceholderAgent(id: string, name: string, title: string | null): Agent {
+export function makePlaceholderAgent(
+  id: string,
+  name: string,
+  title: string | null,
+  backend?: Agent['backend'],
+): Agent {
   return {
     id,
     name,
@@ -192,5 +197,6 @@ export function makePlaceholderAgent(id: string, name: string, title: string | n
     status: 'idle',
     unread: 0,
     activity: null,
+    ...(backend ? { backend } : {}),
   }
 }
