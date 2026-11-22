@@ -1,11 +1,19 @@
 import type { IpcMain } from 'electron'
-import { WORKERS_CHANNELS, type WorkersSnapshot } from '../../shared/jobs'
+import {
+  WORKERS_CHANNELS,
+  type WorkerTerminalAttachInput,
+  type WorkersSnapshot,
+  type WorkersStartInput,
+} from '../../shared/jobs'
 import type { ServerWorkers } from '../server/workers'
 
+function record(raw: unknown): Record<string, unknown> | null {
+  return typeof raw === 'object' && raw !== null ? (raw as Record<string, unknown>) : null
+}
+
 function parseWorkersList(raw: unknown): { agentId: string; sessionKey?: string } | null {
-  if (typeof raw !== 'object' || raw === null) return null
-  const value = raw as Record<string, unknown>
-  if (typeof value.agentId !== 'string' || value.agentId === '') return null
+  const value = record(raw)
+  if (!value || typeof value.agentId !== 'string' || value.agentId === '') return null
   if (value.sessionKey !== undefined && typeof value.sessionKey !== 'string') return null
   return {
     agentId: value.agentId,
@@ -16,16 +24,56 @@ function parseWorkersList(raw: unknown): { agentId: string; sessionKey?: string 
 }
 
 function parseWorkerTarget(raw: unknown): { agentId: string; workerId: string } | null {
-  if (typeof raw !== 'object' || raw === null) return null
-  const value = raw as Record<string, unknown>
+  const value = record(raw)
+  if (!value || typeof value.agentId !== 'string' || value.agentId === '') return null
+  if (typeof value.workerId !== 'string' || value.workerId === '') return null
+  return { agentId: value.agentId, workerId: value.workerId }
+}
+
+function parseWorkerStart(raw: unknown): WorkersStartInput | null {
+  const value = record(raw)
+  if (!value) return null
   if (typeof value.agentId !== 'string' || value.agentId === '') return null
-  const workerId = value.workerId
-  if (typeof workerId !== 'string' || workerId === '') return null
-  return { agentId: value.agentId, workerId }
+  if (typeof value.prompt !== 'string' || value.prompt.trim() === '') return null
+  if (typeof value.engine !== 'string' || value.engine.trim() === '') return null
+  if (value.title !== undefined && typeof value.title !== 'string') return null
+  if (value.device !== undefined && typeof value.device !== 'string') return null
+  if (value.folder !== undefined && typeof value.folder !== 'string') return null
+  return {
+    agentId: value.agentId,
+    prompt: value.prompt,
+    engine: value.engine,
+    ...(value.title !== undefined ? { title: value.title } : {}),
+    ...(value.device !== undefined ? { device: value.device } : {}),
+    ...(value.folder !== undefined ? { folder: value.folder } : {}),
+  }
+}
+
+function parseTerminalAttach(raw: unknown): WorkerTerminalAttachInput | null {
+  const value = record(raw)
+  if (!value) return null
+  const target = parseWorkerTarget(value)
+  if (!target) return null
+  if (value.mode !== 'watch' && value.mode !== 'control') return null
+  if (typeof value.cols !== 'number' || typeof value.rows !== 'number') return null
+  return { ...target, mode: value.mode, cols: value.cols, rows: value.rows }
 }
 
 export function registerWorkersIpc(ipc: Pick<IpcMain, 'handle' | 'on'>, workers: ServerWorkers) {
   const watches = new Map<string, () => void>()
+  const terminalOwners = new Map<number, Set<string>>()
+
+  const trackTerminal = (webContentsId: number, sessionId: string) => {
+    const set = terminalOwners.get(webContentsId) ?? new Set<string>()
+    set.add(sessionId)
+    terminalOwners.set(webContentsId, set)
+  }
+
+  const untrackTerminal = (sessionId: string) => {
+    for (const [owner, set] of terminalOwners) {
+      if (set.delete(sessionId) && set.size === 0) terminalOwners.delete(owner)
+    }
+  }
 
   ipc.handle(WORKERS_CHANNELS.list, (_event, raw: unknown) => {
     const input = parseWorkersList(raw)
@@ -87,5 +135,87 @@ export function registerWorkersIpc(ipc: Pick<IpcMain, 'handle' | 'on'>, workers:
   ipc.handle(WORKERS_CHANNELS.rerun, (_event, raw: unknown) => {
     const target = parseWorkerTarget(raw)
     return target ? workers.rerun(target) : { ok: false as const, error: 'Invalid rerun' }
+  })
+  ipc.handle(WORKERS_CHANNELS.takeControl, (_event, raw: unknown) => {
+    const target = parseWorkerTarget(raw)
+    return target
+      ? workers.takeControl(target)
+      : { ok: false as const, error: 'Invalid take control' }
+  })
+  ipc.handle(WORKERS_CHANNELS.release, (_event, raw: unknown) => {
+    const target = parseWorkerTarget(raw)
+    return target ? workers.release(target) : { ok: false as const, error: 'Invalid release' }
+  })
+  ipc.handle(WORKERS_CHANNELS.start, (_event, raw: unknown) => {
+    const input = parseWorkerStart(raw)
+    return input ? workers.start(input) : { ok: false as const, error: 'Invalid worker start' }
+  })
+  ipc.handle(WORKERS_CHANNELS.startOptions, () => workers.startOptions())
+  ipc.handle(WORKERS_CHANNELS.terminalAttach, async (event, raw: unknown) => {
+    const input = parseTerminalAttach(raw)
+    if (!input) return { ok: false as const, error: 'Invalid terminal request' }
+    const webContents = event.sender
+    let sessionId: string | null = null
+    const bufferedData: string[] = []
+    const bufferedStatus: ('connected' | 'disconnected')[] = []
+    const result = await workers.terminalAttach(input, {
+      data(data) {
+        if (webContents.isDestroyed()) return
+        if (sessionId === null) bufferedData.push(data)
+        else webContents.send(WORKERS_CHANNELS.terminalData, { sessionId, data })
+      },
+      status(status) {
+        if (sessionId !== null) untrackTerminal(sessionId)
+        if (webContents.isDestroyed()) return
+        if (sessionId === null) bufferedStatus.push(status)
+        else webContents.send(WORKERS_CHANNELS.terminalStatus, { sessionId, status })
+      },
+    })
+    if (!result.ok) return result
+    sessionId = result.sessionId
+    if (webContents.isDestroyed()) {
+      workers.terminalDetach(sessionId)
+      return { ok: false as const, error: 'Window closed.' }
+    }
+    const hadOwner = terminalOwners.has(webContents.id)
+    trackTerminal(webContents.id, sessionId)
+    if (!hadOwner) {
+      webContents.once('destroyed', () => {
+        const owned = terminalOwners.get(webContents.id)
+        if (!owned) return
+        terminalOwners.delete(webContents.id)
+        for (const id of owned) workers.terminalDetach(id)
+      })
+    }
+    for (const data of bufferedData) {
+      webContents.send(WORKERS_CHANNELS.terminalData, { sessionId, data })
+    }
+    for (const status of bufferedStatus) {
+      untrackTerminal(sessionId)
+      webContents.send(WORKERS_CHANNELS.terminalStatus, { sessionId, status })
+    }
+    return result
+  })
+  ipc.on(WORKERS_CHANNELS.terminalInput, (_event, raw: unknown) => {
+    const value = record(raw)
+    if (!value || typeof value.sessionId !== 'string' || typeof value.data !== 'string') return
+    workers.terminalInput(value.sessionId, value.data)
+  })
+  ipc.on(WORKERS_CHANNELS.terminalResize, (_event, raw: unknown) => {
+    const value = record(raw)
+    if (
+      !value ||
+      typeof value.sessionId !== 'string' ||
+      typeof value.cols !== 'number' ||
+      typeof value.rows !== 'number'
+    ) {
+      return
+    }
+    workers.terminalResize(value.sessionId, value.cols, value.rows)
+  })
+  ipc.on(WORKERS_CHANNELS.terminalDetach, (_event, raw: unknown) => {
+    if (typeof raw !== 'string' || raw === '') return
+    untrackTerminal(raw)
+    workers.terminalDetach(raw)
   })
 }

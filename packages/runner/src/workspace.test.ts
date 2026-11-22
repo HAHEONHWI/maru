@@ -358,6 +358,23 @@ describe('terminal script', () => {
     ])
   })
 
+  it('types a command into the new window when one is given', async () => {
+    const id = parseRunId('term-abc-123') as RunId
+    const result = await exec('sh -s', openTerminalScript(id, '~/code/app', 'claude auth login'))
+
+    expect(result.ok && parseOpenTerminal(result.stdout)).toMatchObject({ ok: true })
+    const sends = (await tmuxCalls()).filter((call) => call[0] === 'send-keys')
+    expect(sends).toEqual([
+      ['send-keys', '-t', `=maru-term:=${id}`, '-l', 'claude auth login'],
+      ['send-keys', '-t', `=maru-term:=${id}`, 'Enter'],
+    ])
+  })
+
+  it('types nothing without a command', () => {
+    const id = parseRunId('term-abc-123') as RunId
+    expect(openTerminalScript(id, '~/code/app')).not.toContain('send-keys')
+  })
+
   it('turns rename off and stores the id on the new window', () => {
     const id = parseRunId('term-abc-123') as RunId
     const script = openTerminalScript(id, '~/code/app')

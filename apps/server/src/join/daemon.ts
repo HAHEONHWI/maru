@@ -20,6 +20,8 @@ import {
   writeStderr,
 } from "../daemon/listen.js";
 import { createLogger } from "../daemon/log.js";
+import { runEnvOf } from "../daemon/run-env.js";
+import { readLocalCapacity } from "../devices/capacity.js";
 import {
   DEFAULT_HOST,
   assertDataDirAllowed,
@@ -44,7 +46,9 @@ import { handleJoinedHttp } from "./http.js";
 import { PrimaryLink } from "./link.js";
 import { pairWithPrimary } from "./pair.js";
 import { parsePrimary, type PrimaryAddress } from "./primary.js";
+import { startCapacityReports, type ReportTimer } from "./report.js";
 import { joinedSecretStore } from "./secrets.js";
+import { reportOwnAgents } from "./agents.js";
 
 export const SEQ_WRITE_MS = 1_000;
 
@@ -55,10 +59,12 @@ export interface JoinOptions {
   readonly host?: string;
   readonly port?: number;
   readonly home?: string;
+  readonly runEnv?: NodeJS.ProcessEnv;
   readonly stderr?: (line: string) => void;
   readonly fetch?: typeof fetch;
   readonly retryMs?: number;
   readonly idleMs?: number;
+  readonly reportTimer?: ReportTimer;
   readonly onJoinEvent?: (frame: EventFrame) => void;
   readonly exitProcess?: boolean;
 }
@@ -104,9 +110,23 @@ export async function startJoinedDaemon(options: JoinOptions): Promise<JoinedDae
     },
     onConnected: (resumed) => {
       cache?.onConnected(resumed);
+      void reportOwnAgents(link, runEnvOf(options.runEnv ?? process.env)).catch(() => undefined);
+      reporter.report();
     },
     ...(options.retryMs === undefined ? {} : { retryMs: options.retryMs }),
     ...(options.idleMs === undefined ? {} : { idleMs: options.idleMs }),
+  });
+  const reporter = startCapacityReports({
+    read: () => readLocalCapacity(0),
+    send: async (report) => {
+      const frame = await link.call("device.report", report);
+      if (!frame.ok) throw new Error(frame.error.message);
+    },
+    connected: () => link.state() === "connected",
+    fail: (message) => {
+      logger.write("error", "join-report", { message });
+    },
+    ...(options.reportTimer === undefined ? {} : { timer: options.reportTimer }),
   });
   const gate = { link, cache: () => cache };
   const base = {
@@ -129,6 +149,7 @@ export async function startJoinedDaemon(options: JoinOptions): Promise<JoinedDae
   ignoreClientErrors(tcp);
   ignoreClientErrors(unix);
   const shutdown = async (): Promise<void> => {
+    reporter.stop();
     await closeQuietly(() => link.stop());
     await closeQuietly(() => saver.flush());
     await closeQuietly(() => closeServer(tcp));

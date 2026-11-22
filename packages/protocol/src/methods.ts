@@ -21,6 +21,7 @@ import {
   conversation,
   count,
   device,
+  deviceReport,
   effort,
   run,
   emoji,
@@ -37,6 +38,7 @@ import {
   oauthCredential,
   permissionMode,
   pin,
+  agent,
   routine,
   routineRun,
   schedule,
@@ -444,6 +446,10 @@ export const METHODS = {
     params: object({ id, key }),
     result: empty,
   },
+  "device.report": {
+    params: deviceReport,
+    result: empty,
+  },
   "pin.list": {
     params: object({}),
     result: object({ pins: array(pin) }),
@@ -460,6 +466,22 @@ export const METHODS = {
   "pin.clear": {
     params: object({ scope: oneOf(["workspace", "bot"]), target: string({ min: 1, max: 4096 }), key }),
     result: empty,
+  },
+  "agent.list": {
+    params: object({}, { device: id, refresh: boolean }),
+    result: object({ agents: array(agent) }, watermark),
+  },
+  "agent.connect": {
+    params: object({ device: id, name: slug, key }),
+    result: agent,
+  },
+  "agent.disconnect": {
+    params: object({ device: id, name: slug, key }),
+    result: agent,
+  },
+  "agent.report": {
+    params: object({ agents: array(object({ name: slug, version: string({ min: 1, max: 80 }), signedIn: nullable(boolean) })) }),
+    result: object({ agents: array(agent) }),
   },
   "run.list": {
     params: object({}, { device: id }),

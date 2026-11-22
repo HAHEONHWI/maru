@@ -1178,6 +1178,29 @@ const MODELS: ModelOption[] = [
   thinkingDefault: 'medium',
 }))
 
+const SERVER_MODELS: ModelOption[] = (
+  [
+    ['plan/gpt-5', 'GPT-5', 'ChatGPT plan · alex@example.com', null],
+    ['plan/gpt-5-mini', 'GPT-5 mini', 'ChatGPT plan · alex@example.com', null],
+    ['claude-pro/claude-opus', 'Claude Opus', 'Claude subscription · Claude Pro', null],
+    [
+      'claude-max/claude-sonnet',
+      'Claude Sonnet',
+      'Claude subscription · Claude Max',
+      'Claude Max: signed out',
+    ],
+    ['backup/claude-sonnet', 'Claude Sonnet', 'Anthropic API key · Anthropic backup', null],
+  ] as const
+).map(([ref, short, group, unavailable]) => ({
+  ref,
+  name: short,
+  short,
+  group,
+  unavailable,
+  thinkingLevels: LEVELS,
+  thinkingDefault: 'medium',
+}))
+
 /** `count` older messages for the long-thread benchmark and layout checks (`?fake=1&fakeLong=600`). */
 export function longThreadHistory(count: number): Message[] {
   const start = at(1, 21, 0) - count * MINUTE
@@ -1268,7 +1291,20 @@ export function createFakeAssistant(options: FakeAssistantOptions = {}): Assista
   const overrides = new Map<string, SessionSettings>()
   // Fallbacks per bot, kept for the session like the Gateway's config.
   const chains = new Map<string, { primary: string; fallbacks: string[] }>()
-  const controlsView = (sessionKey: string | null): ControlsView => ({
+  const controlsView = (sessionKey: string | null): ControlsView =>
+    sessionKey === SERVER_BOT_KEY
+      ? {
+          models: SERVER_MODELS,
+          settings: overrides.get(sessionKey) ?? NO_OVERRIDES,
+          defaults: {
+            model: SERVER_MODELS[0]?.ref ?? null,
+            thinkingLevel: 'medium',
+            thinkingLevels: LEVELS,
+            permissionMode: 'guarded',
+          },
+        }
+      : gatewayControlsView(sessionKey)
+  const gatewayControlsView = (sessionKey: string | null): ControlsView => ({
     models: [
       ...MODELS,
       {

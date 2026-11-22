@@ -29,8 +29,10 @@ async function setup() {
   const workers = createServerWorkers({
     call: (method, params) => client.call(method, params),
     connected: () => connected,
+    serverUrl: () => server.url,
     newId: () => `key-${String(++ids)}`,
   })
+  cleanups.push(() => workers.dispose())
   const client = connectMaruServer({
     url: server.url,
     device,
@@ -195,5 +197,300 @@ describe('Workers from Maru Server', () => {
     expect(h.lists().every((request) => JSON.stringify(request.params) === '{"bot":"chief"}')).toBe(
       true,
     )
+  })
+
+  it('starts a Worker naming the bot, device and engine, and surfaces placement on the owner bot only', async () => {
+    const h = await setup()
+    h.server.setDevice({
+      id: 'dev-primary',
+      kind: 'primary',
+      name: 'Home server',
+      pairedAt: null,
+      lastSeenAt: null,
+      revoked: false,
+    })
+    h.server.setDevice({
+      id: 'dev-gpu',
+      kind: 'ssh',
+      name: 'GPU box',
+      sshAlias: 'gpu-box',
+      pairedAt: null,
+      lastSeenAt: null,
+      revoked: false,
+    })
+    const chief = h.watch('chief')
+    const writer = h.watch('writer')
+    await vi.waitFor(() => expect(chief.last()).toHaveLength(1))
+    await vi.waitFor(() => expect(writer.last()).toHaveLength(1))
+
+    const started = await h.api.start?.({
+      agentId: 'chief',
+      title: 'Run test suite',
+      prompt: 'Run npm run check on the GPU box',
+      engine: 'codex',
+      device: 'dev-gpu',
+      folder: '/srv/work',
+    })
+    expect(started?.ok).toBe(true)
+    if (!started?.ok) throw new Error('expected start to succeed')
+    expect(started.worker).toMatchObject({
+      title: 'Run test suite',
+      agentId: 'chief',
+      engine: 'codex',
+      status: 'running',
+      deviceId: 'dev-gpu',
+      deviceName: 'GPU box',
+      placement: 'pinned for this job',
+      serverTerminal: true,
+      capabilities: ['steer', 'stop', 'rerun', 'takeControl', 'release'],
+    })
+    expect(
+      h.server.requests.find((request) => request.method === 'worker.start')?.params,
+    ).toMatchObject({
+      bot: 'chief',
+      title: 'Run test suite',
+      kind: 'local-agent',
+      prompt: 'Run npm run check on the GPU box',
+      engine: 'codex',
+      device: 'dev-gpu',
+      folder: '/srv/work',
+    })
+    await vi.waitFor(() =>
+      expect(chief.last().find((row) => row.id === started.worker.id)?.deviceName).toBe('GPU box'),
+    )
+    expect(writer.last().some((row) => row.id === started.worker.id)).toBe(false)
+  })
+
+  it('places automatic starts on the primary device and marks blocked pins as waiting with reason', async () => {
+    const h = await setup()
+    h.server.setDevice({
+      id: 'dev-primary',
+      kind: 'primary',
+      name: 'Home server',
+      pairedAt: null,
+      lastSeenAt: null,
+      revoked: false,
+    })
+    h.server.setDevice({
+      id: 'dev-revoked',
+      kind: 'ssh',
+      name: 'Old box',
+      sshAlias: 'old-box',
+      pairedAt: null,
+      lastSeenAt: null,
+      revoked: true,
+    })
+    await h.api.startOptions?.()
+
+    const auto = await h.api.start?.({
+      agentId: 'chief',
+      prompt: 'Check build logs',
+      engine: 'claude',
+    })
+    expect(auto?.ok).toBe(true)
+    if (!auto?.ok) throw new Error('expected auto start')
+    expect(auto.worker).toMatchObject({
+      deviceId: 'dev-primary',
+      deviceName: 'Home server',
+      placement: 'the primary device',
+      status: 'running',
+    })
+
+    const blocked = await h.api.start?.({
+      agentId: 'chief',
+      prompt: 'Run on revoked box',
+      engine: 'claude',
+      device: 'dev-revoked',
+    })
+    expect(blocked?.ok).toBe(true)
+    if (!blocked?.ok) throw new Error('expected blocked start')
+    expect(blocked.worker).toMatchObject({
+      status: 'waiting',
+      deviceId: 'dev-revoked',
+      deviceName: 'Old box',
+      placement: 'pinned for this job, but the device Old box is revoked',
+      capabilities: [],
+    })
+    expect(blocked.worker.serverTerminal).toBeUndefined()
+  })
+
+  it('loads runnable devices and engine availability from the server and updates device names from events', async () => {
+    const h = await setup()
+    h.server.setDevice({
+      id: 'dev-primary',
+      kind: 'primary',
+      name: 'Home server',
+      pairedAt: null,
+      lastSeenAt: null,
+      revoked: false,
+    })
+    h.server.setDevice({
+      id: 'dev-gpu',
+      kind: 'ssh',
+      name: 'GPU box',
+      sshAlias: 'gpu-box',
+      pairedAt: null,
+      lastSeenAt: null,
+      revoked: false,
+    })
+    h.server.setDevice({
+      id: 'dev-client',
+      kind: 'client',
+      name: 'Laptop app',
+      pairedAt: null,
+      lastSeenAt: null,
+      revoked: false,
+    })
+    h.server.setDevice({
+      id: 'dev-gone',
+      kind: 'ssh',
+      name: 'Retired box',
+      sshAlias: 'retired',
+      pairedAt: null,
+      lastSeenAt: null,
+      revoked: true,
+    })
+    h.server.setAccount({
+      kind: 'subscription',
+      id: 'sub-claude',
+      label: 'Claude',
+      engine: 'claude',
+      status: 'signed-in',
+      skipUntil: null,
+      error: null,
+    })
+    h.server.setAccount({
+      kind: 'subscription',
+      id: 'sub-codex',
+      label: 'Codex',
+      engine: 'codex',
+      status: 'signed-out',
+      skipUntil: null,
+      error: 'Signed out on Home server',
+    })
+
+    const options = await h.api.startOptions?.()
+    expect(options?.devices).toEqual([
+      { id: 'dev-primary', name: 'Home server', kind: 'primary' },
+      { id: 'dev-gpu', name: 'GPU box', kind: 'ssh' },
+    ])
+    expect(options?.engines).toEqual([
+      { id: 'claude', label: 'Claude Code', status: 'ready' },
+      {
+        id: 'codex',
+        label: 'Codex',
+        status: 'signed-out',
+        reason: 'Signed out on Home server',
+      },
+      { id: 'cursor', label: 'Cursor CLI', status: 'ready' },
+    ])
+
+    h.server.setWorker(
+      testWorker('placed', 'chief', {
+        title: 'Placed job',
+        device: 'dev-gpu',
+        placement: 'most free memory',
+      }),
+    )
+    const chief = h.watch('chief')
+    await vi.waitFor(() =>
+      expect(chief.last().find((row) => row.id === 'placed')?.deviceName).toBe('GPU box'),
+    )
+    h.server.setDevice({
+      id: 'dev-gpu',
+      kind: 'ssh',
+      name: 'Build server',
+      sshAlias: 'gpu-box',
+      pairedAt: null,
+      lastSeenAt: null,
+      revoked: false,
+    })
+    await vi.waitFor(() =>
+      expect(chief.last().find((row) => row.id === 'placed')?.deviceName).toBe('Build server'),
+    )
+  })
+
+  it('opens a server Worker terminal in watch and control modes through terminal.open', async () => {
+    const h = await setup()
+    h.server.setWorker(
+      testWorker('term', 'chief', {
+        title: 'Live terminal job',
+        tmux: 'maru-runs:term',
+        capabilities: ['steer', 'stop', 'rerun', 'terminal'],
+      }),
+    )
+    const chief = h.watch('chief')
+    await vi.waitFor(() =>
+      expect(chief.last().find((row) => row.id === 'term')?.serverTerminal).toBe(true),
+    )
+
+    const watched = await h.api.terminalAttach?.({
+      agentId: 'chief',
+      workerId: 'term',
+      mode: 'watch',
+      cols: 100,
+      rows: 30,
+    })
+    expect(watched?.ok).toBe(true)
+    if (!watched?.ok) throw new Error('expected watch attach')
+    const watchChunks: string[] = []
+    const offWatch = h.api.onTerminalData?.(watched.sessionId, (chunk) => watchChunks.push(chunk))
+    cleanups.push(() => offWatch?.())
+    await vi.waitFor(() => expect(watchChunks.join('')).toContain('worker terminal ready'))
+    await vi.waitFor(() =>
+      expect(h.server.terminalResizes).toContainEqual({ workerId: 'term', cols: 100, rows: 30 }),
+    )
+    h.api.terminalInput?.(watched.sessionId, 'ignored\n')
+    await new Promise((resolve) => setTimeout(resolve, 40))
+    expect(h.server.terminalInputs).toEqual([])
+    h.api.terminalDetach?.(watched.sessionId)
+
+    const controlled = await h.api.terminalAttach?.({
+      agentId: 'chief',
+      workerId: 'term',
+      mode: 'control',
+      cols: 120,
+      rows: 40,
+    })
+    expect(controlled?.ok).toBe(true)
+    if (!controlled?.ok) throw new Error('expected control attach')
+    const controlChunks: string[] = []
+    const offControl = h.api.onTerminalData?.(controlled.sessionId, (chunk) =>
+      controlChunks.push(chunk),
+    )
+    cleanups.push(() => offControl?.())
+    h.api.terminalInput?.(controlled.sessionId, 'pwd\n')
+    await vi.waitFor(() =>
+      expect(h.server.terminalInputs).toContainEqual({
+        workerId: 'term',
+        mode: 'control',
+        data: 'pwd\n',
+      }),
+    )
+    await vi.waitFor(() => expect(controlChunks.join('')).toContain('echo:pwd\n'))
+    h.api.terminalDetach?.(controlled.sessionId)
+
+    expect(h.server.terminalOpens).toEqual([
+      { workerId: 'term', mode: 'watch' },
+      { workerId: 'term', mode: 'control' },
+    ])
+    await expect(
+      h.api.terminalAttach?.({
+        agentId: 'writer',
+        workerId: 'term',
+        mode: 'control',
+        cols: 80,
+        rows: 24,
+      }),
+    ).resolves.toEqual({ ok: false, error: 'This Worker is not listed for this bot.' })
+    await expect(
+      h.api.terminalAttach?.({
+        agentId: 'chief',
+        workerId: 'fix',
+        mode: 'watch',
+        cols: 80,
+        rows: 24,
+      }),
+    ).resolves.toEqual({ ok: false, error: 'This Worker has no live terminal.' })
   })
 })

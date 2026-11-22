@@ -31,6 +31,9 @@ export type SubscriptionDeviceState = {
   readonly usage: number | null
   readonly action: 'sign-in' | 'sign-out' | 'remove'
   readonly canTest: boolean
+  readonly signingIn: boolean
+  readonly planShared: boolean | null
+  readonly usageUrl: string | null
 }
 
 export type SubscriptionAccountGroup = {
@@ -58,6 +61,7 @@ export type SubscriptionsSnapshot = {
   readonly servers: readonly ConnectedServerSummary[]
   readonly entries: readonly ServerAccountEntry[]
   readonly accounts: readonly SubscriptionAccountGroup[]
+  readonly signingIn: readonly SubscriptionActionInput[]
 }
 
 export type SubscriptionActionInput = {
@@ -82,9 +86,21 @@ export type AddSubscriptionInput =
       readonly label: string
       readonly engine: 'claude'
     }
+  | {
+      readonly serverId: string
+      readonly kind: 'chatgpt'
+      readonly id: string
+      readonly label: string
+    }
+
+export type TerminalSignIn = {
+  readonly location: string
+  readonly command: string
+}
 
 export type SubscriptionActionResult =
-  { readonly ok: true; readonly message?: string } | { readonly ok: false; readonly error: string }
+  | { readonly ok: true; readonly message?: string; readonly terminal?: TerminalSignIn }
+  | { readonly ok: false; readonly error: string; readonly command?: string }
 
 export interface SubscriptionsApi {
   snapshot(): Promise<SubscriptionsSnapshot>
@@ -93,6 +109,7 @@ export interface SubscriptionsApi {
   signOut(input: SubscriptionActionInput): Promise<SubscriptionActionResult>
   test(input: SubscriptionActionInput): Promise<SubscriptionActionResult>
   add(input: AddSubscriptionInput): Promise<SubscriptionActionResult>
+  cancel(input: SubscriptionActionInput): Promise<SubscriptionActionResult>
 }
 
 export const SUBSCRIPTIONS_CHANNELS = {
@@ -102,12 +119,18 @@ export const SUBSCRIPTIONS_CHANNELS = {
   signOut: 'subscriptions:sign-out',
   test: 'subscriptions:test',
   add: 'subscriptions:add',
+  cancel: 'subscriptions:cancel',
 } as const
+
+export const CLAUDE_SIGN_IN_COMMAND = 'claude auth login'
+
+export const CHATGPT_USAGE_URL = 'https://chatgpt.com/#settings/Usage'
 
 export const EMPTY_SUBSCRIPTIONS_SNAPSHOT: SubscriptionsSnapshot = {
   servers: [],
   entries: [],
   accounts: [],
+  signingIn: [],
 }
 
 const HTTP_PROVIDER_LABELS: Record<HttpProvider, string> = {
@@ -163,6 +186,18 @@ export function providerLabelOf(account: Account): string {
     return account.engine === 'claude' ? 'Claude' : 'Codex'
   }
   return HTTP_PROVIDER_LABELS[account.provider]
+}
+
+export function accountKindLabel(account: Account): string {
+  if (account.kind === 'chatgpt') return 'ChatGPT plan'
+  if (account.kind === 'subscription') return `${providerLabelOf(account)} subscription`
+  return providerLabelOf(account)
+}
+
+const KIND_ORDER: Record<Account['kind'], number> = { chatgpt: 0, subscription: 1, 'api-key': 2 }
+
+export function accountKindOrder(account: Account | undefined): number {
+  return account ? KIND_ORDER[account.kind] : 3
 }
 
 export function statusPresentation(
@@ -259,8 +294,16 @@ function aggregateUsage(devices: readonly SubscriptionDeviceState[]): number | n
   return peak
 }
 
+function planSharedOf(account: Account): boolean | null {
+  if (account.kind !== 'chatgpt') return null
+  if (account.status === 'plan-sharing-not-granted') return false
+  if (account.status === 'signed-in' || account.status === 'usage-limit-reached') return true
+  return null
+}
+
 export function groupSubscriptions(
   entries: readonly ServerAccountEntry[],
+  signingIn: readonly SubscriptionActionInput[] = [],
 ): SubscriptionAccountGroup[] {
   const buckets = new Map<
     string,
@@ -283,7 +326,12 @@ export function groupSubscriptions(
       identity !== null
         ? `${bucket}::identity:${identity}`
         : `${bucket}::device:${entry.serverId}:${account.id}`
-    const presentation = statusPresentation(account)
+    const pending = signingIn.some(
+      (input) => input.serverId === entry.serverId && input.accountId === account.id,
+    )
+    const presentation = pending
+      ? { tone: 'muted' as const, label: 'Signing in…' }
+      : statusPresentation(account)
     const deviceState: SubscriptionDeviceState = {
       serverId: entry.serverId,
       deviceName: entry.deviceName,
@@ -296,6 +344,9 @@ export function groupSubscriptions(
       usage: clampUsage(entry.usage),
       action: deviceActionOf(account),
       canTest: account.kind === 'api-key',
+      signingIn: pending,
+      planShared: planSharedOf(account),
+      usageUrl: account.kind === 'chatgpt' ? CHATGPT_USAGE_URL : null,
     }
     const existing = buckets.get(key)
     if (existing) {
@@ -353,12 +404,30 @@ export function groupSubscriptions(
 export function buildSubscriptionsSnapshot(
   servers: readonly ConnectedServerSummary[],
   entries: readonly ServerAccountEntry[],
+  signingIn: readonly SubscriptionActionInput[] = [],
 ): SubscriptionsSnapshot {
   return {
     servers: [...servers],
     entries: [...entries],
-    accounts: groupSubscriptions(entries),
+    accounts: groupSubscriptions(entries, signingIn),
+    signingIn: [...signingIn],
   }
+}
+
+function isPlan(group: SubscriptionAccountGroup): boolean {
+  return group.kind === 'chatgpt' || group.kind === 'subscription'
+}
+
+export function needsBackupAccount(groups: readonly SubscriptionAccountGroup[]): boolean {
+  return groups.some(
+    (group) =>
+      isPlan(group) &&
+      !groups.some(
+        (other) =>
+          other.key !== group.key &&
+          (other.kind === 'api-key' || other.provider !== group.provider),
+      ),
+  )
 }
 
 export function formatUsagePercent(usage: number | null): string | null {

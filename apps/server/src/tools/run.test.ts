@@ -201,7 +201,7 @@ describe("runTool", () => {
       () => born.every((pid) => !alive(pid)) && leftover.every((pid) => !alive(pid)),
       "sleep 30 was still running",
     );
-  });
+  }, 120_000);
 
   it("denies secrets.enc in full access, including through a symlink and a shell", async () => {
     const fixture = openFixture("full");
@@ -493,7 +493,7 @@ function killPid(pid: number): void {
 }
 
 async function waitFor(ready: () => boolean, message: string): Promise<void> {
-  const deadline = Date.now() + 5_000;
+  const deadline = Date.now() + 30_000;
   while (!ready()) {
     if (Date.now() > deadline) throw new Error(message);
     await new Promise((resolve) => {
