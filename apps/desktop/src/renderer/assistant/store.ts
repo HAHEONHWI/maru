@@ -1524,14 +1524,40 @@ export function createAssistantStore(
     }
   }
 
+  function isPlaceholderSession(current: AssistantState, sessionKey: string | null): boolean {
+    if (!sessionKey) return false
+    if (current.index.sessions.some((session) => session.key === sessionKey)) return false
+    const agentId = agentIdFromKey(sessionKey)
+    if (!agentId) return false
+    return (
+      !current.index.agents.some((agent) => agent.id === agentId) &&
+      current.optimistic.placeholders.some((agent) => agent.id === agentId)
+    )
+  }
+
   function dispatch(event: StoreEvent): void {
     const previous = state
     state = applyPush(state, event)
     if (state === previous) return
     if (state.index !== previous.index) followServerTeams(state.index.serverTeams ?? [])
     for (const listener of listeners) listener()
+    const prevKey = subscribedKey(previous)
     const nextKey = subscribedKey(state)
-    if (nextKey !== subscribedKey(previous)) load(nextKey)
+    const placeholderNow = isPlaceholderSession(state, nextKey)
+    const placeholderBefore = isPlaceholderSession(previous, prevKey)
+    if (nextKey !== prevKey) {
+      if (!placeholderNow) load(nextKey)
+    } else if (nextKey && placeholderBefore && !placeholderNow) {
+      load(nextKey)
+    } else if (
+      nextKey &&
+      (event.type === 'index' || event.type === 'snapshot') &&
+      state.transcripts[nextKey]?.status === 'failed' &&
+      !previous.index.sessions.some((session) => session.key === nextKey) &&
+      state.index.sessions.some((session) => session.key === nextKey)
+    ) {
+      load(nextKey)
+    }
     const child = state.rail.child
     if (child && child !== previous.rail.child) loadChild(child)
     const mainAgent = openMainAgent(state)
@@ -1597,12 +1623,17 @@ export function createAssistantStore(
     },
     dispatch,
     start() {
-      const unsubscribe = api.subscribe(dispatch)
+      let pushedIndex = false
+      const unsubscribe = api.subscribe((event) => {
+        if (event.type === 'index') pushedIndex = true
+        dispatch(event)
+      })
       const unsubscribeGroups = subscribeBotGroups(() => {
         if (openGroupId(state)) refreshGroupMembers(true)
       })
       api.snapshot().then(
-        ({ index, runs, subagents }) => dispatch({ type: 'snapshot', index, runs, subagents }),
+        ({ index, runs, subagents }) =>
+          dispatch({ type: 'snapshot', index: pushedIndex ? state.index : index, runs, subagents }),
         (error: unknown) => showToast(`Couldn’t load your bots: ${errorText(error)}`),
       )
       return () => {
@@ -1841,7 +1872,12 @@ export function createAssistantStore(
       const name = input.name.trim()
       const serverId = state.index.serverPaired ? crypto.randomUUID() : null
       const placeholderId = serverId ?? `pending:${String(++localIds)}`
-      const placeholder = makePlaceholderAgent(placeholderId, name, input.title ?? null)
+      const placeholder = makePlaceholderAgent(
+        placeholderId,
+        name,
+        input.title ?? null,
+        serverId ? 'maru-server' : undefined,
+      )
       const snapshot = state.optimistic
       let createdId: string | null = null
       let error = `Couldn't create ${name || 'bot'}`
