@@ -1,109 +1,109 @@
-# 0003. 승인과 안전
+# 0003. Approvals and safety
 
-- 상태: draft
-- 마일스톤: M1 (Grok Bot 대체)
-- 이슈: #7, #157 (승인된 초안만 메일 발송)
-- 관련: [PRODUCT.md](../PRODUCT.md) §4.3·§4.4, 스펙 [0001](0001-assistant-panel.md)·[0002](0002-routines-and-briefings.md)·[0005](0005-background-runs.md)·[0027](0027-maru-server.md)
-- 갱신: 2026-11-22 Maru Server(ADR 0013, 스펙 0027) 기준. 이 스펙의 Gateway 방식은 각 절에 적은 대로 대체돼요.
+- Status: draft
+- Milestone: M1 (replacing the previous assistant setup)
+- Issue: #7, #157 (send only the approved mail draft)
+- Related: [PRODUCT.md](../PRODUCT.md) §4.3·§4.4, specs [0001](0001-assistant-panel.md)·[0002](0002-routines-and-briefings.md)·[0005](0005-background-runs.md)·[0027](0027-maru-server.md)
+- Updated 2026-11-22 for Maru Server (ADR 0013, spec 0027): Gateway mechanisms in this spec are replaced as noted in each section.
 
-## 목표
+## Goal
 
-에이전트가 밖으로 영향을 주는 행동은 사람이 승인한 뒤에만 실행하고, 모든 결정을 감사 기록에 남겨요.
-비밀값은 모델에 보이지 않게 해요.
+Actions by which an agent affects the outside world run only after a person approves them, and every decision is kept in the audit log.
+Secrets are kept out of the model's view.
 
-## 사용자 스토리
+## User stories
 
-- 나는 에이전트가 메일, 메시지, 게시, 삭제, 결제를 내 승인 없이 하지 않길 원해요.
-- 나는 승인 요청을 어느 기기의 패널에서든 받고, 한 곳에서 처리하면 다른 곳도 같이 바뀌길 원해요.
-- 나는 무인 루틴이 올린 승인 요청이 오래 방치되면 자동으로 만료되길 원해요.
-- 나는 나가는 메일 초안을 Approvals에서 보고, 그 초안을 승인한 뒤에만 봇이 보내길 원해요.
-- 나는 누가 언제 무엇을 승인·거절했는지 나중에 찾아보길 원해요.
+- As a user, I want agents never to send mail or messages, post, delete, or pay without my approval.
+- As a user, I want to receive approval requests in the panel on any device, and when I handle one in one place I want it to change everywhere else too.
+- As a user, I want an approval request raised by an unattended routine to expire automatically when it is left for too long.
+- As a user, I want to see an outgoing mail draft in Approvals, and I want the bot to send it only after I approve that draft.
+- As a user, I want to look up later who approved or denied what, and when.
 
-## 범위
+## Scope
 
-| 포함 (M1) | 제외 |
+| Included (M1) | Excluded |
 |---|---|
-| 위험 행동 분류표 | 다중 사용자 권한 관리 |
-| 승인 요청·응답·만료 | 결제 기능 자체 |
-| 승인된 메일 초안만 발송 (`maru-mail-send`) | 앱 수준 암호화 (ADR 0002 결과 참고) |
-| 비밀값 격리 | |
-| 감사 기록과 조회 | |
+| Classification table of risky actions | Multi-user permission management |
+| Approval request, response, expiry | The payment feature itself |
+| Sending only the approved mail draft (`maru-mail-send`) | App-level encryption (see the consequences in ADR 0002) |
+| Secret isolation | |
+| Audit log and lookup | |
 
-## 설계
+## Design
 
-### 위험 행동 분류
+### Risky action classification
 
-| 등급 | 행동 | 정책 |
+| Level | Actions | Policy |
 |---|---|---|
-| 금지 | 메일 포워딩 확인 링크 클릭, 결제 수단 변경·삭제, 로그인·CAPTCHA 우회, 비밀값 출력, force-push, 보호 브랜치 우회, `--no-verify` | 항상 거부해요. 승인으로도 풀리지 않아요. |
-| 승인 필요 | 메일 발송, 메시지·DM 전송, 외부 게시·댓글·리뷰, 과제·문서 제출, 파일·페이지·데이터 삭제, 결제, 일정 생성·변경, 다른 서비스 설정 변경, PR 머지, 배포 | 승인 후 1회 실행해요. |
-| 자유 | 읽기, 검색, 요약, 초안 작성, 에이전트 workspace 안 파일 쓰기, 할 일 받은편지함 추가 | 승인 없이 실행해요. 감사 기록은 남겨요. |
+| Forbidden | Clicking mail-forwarding confirmation links, changing or deleting payment methods, bypassing logins or CAPTCHAs, printing secrets, force-push, bypassing protected branches, `--no-verify` | Always refused. An approval does not unlock it. |
+| Approval required | Sending mail, sending messages or DMs, external posts, comments, and reviews, submitting documents, deleting files, pages, or data, payments, creating or changing calendar events, changing the settings of other services, merging PRs, deploying | Runs once after approval. |
+| Free | Reading, searching, summarizing, drafting, writing files inside the agent workspace, adding to the to-do inbox | Runs without approval. An audit record is still kept. |
 
-- 분류표는 서버의 always-ask 목록이에요. Maru의 루프가 도구를 실행하기 전에 부르는 판정 함수 하나가 등급을 정해요 (스펙 0027 §2.6).
-- 표에 없는 쓰기 도구는 "승인 필요"로 다뤄요.
+- The classification table is the server's always-ask list. One decision function, which Maru's loop calls before it runs a tool, sets the level (spec 0027 §2.6).
+- A write tool that is not in the table is treated as "approval required".
 
-### 승인 흐름
+### Approval flow
 
-1. 루프의 판정 함수가 모드·도구·인자로 등급을 정해요.
-2. "승인 필요"면 승인 행 하나를 만들어요: 봇, 대화, 도구, 읽을 수 있는 요약, 정확한 명령이나 인자, 만료 시각.
-3. `approval` 이벤트가 연결된 모든 클라이언트에 가고, 패널(스펙 0001)에 같은 요청이 떠요.
-4. 사용자가 `approval.resolve`로 `allow-once` 또는 `deny`를 골라요. 한 기기에서 처리하면 모든 기기의 요청이 같이 바뀌어요.
-5. 결정, 결정한 사람, 만료를 감사 표에 남겨요.
+1. The loop's decision function sets the level from the mode, tool, and arguments.
+2. For "approval required" it creates one approval row: bot, conversation, tool, a readable summary, the exact command or arguments, and the expiry time.
+3. An `approval` event goes to every connected client, and the same request appears in the panel (spec 0001).
+4. The user picks `allow-once` or `deny` with `approval.resolve`. Handling it on one device changes the request on every device.
+5. The decision, who decided, and the expiry are kept in the audit table.
 
-- M1에서는 `allow-always`를 끄고 `allow-once`, `deny` 둘만 받아요 (스펙 0027 §1 항목 52).
-- 승인은 요청에 표시된 그 행동 하나에만 유효해요. 인자가 바뀌면 새 요청이에요.
+- In M1, `allow-always` is off and only `allow-once` and `deny` are accepted (spec 0027 §1 item 52).
+- An approval is valid only for the one action shown in the request. If the arguments change, it is a new request.
 
-### 승인 만료
+### Approval expiry
 
-| 상황 | 만료 (`timeoutMs`) | 만료 시 |
+| Situation | Expiry (`timeoutMs`) | On expiry |
 |---|---|---|
-| 사용자가 대화 중 요청 | 10분 | `expired`로 거절하고 대화에 한 줄 남겨요. |
-| 무인 루틴·백그라운드 실행 요청 | 10분 | `expired`로 거절해요. 루틴이 영원히 기다리지 않아요 (스펙 0027 §2.6). |
+| Request made while the user is in the conversation | 10 minutes | Denied as `expired`, and one line is left in the conversation. |
+| Request from an unattended routine or background run | 10 minutes | Denied as `expired`. A routine does not wait forever (spec 0027 §2.6). |
 
-- 만료된 요청은 다시 열 수 없어요. 필요하면 에이전트가 새 요청을 만들어요.
+- An expired request cannot be reopened. If needed, the agent creates a new request.
 
-### 승인된 메일 초안만 발송 (#157)
+### Sending only the approved mail draft (#157)
 
-브리핑의 읽기 전용 경로와 대화 중 보내기 경로는 나뉘어 있어요. 분할 표는 스펙 [0002](0002-routines-and-briefings.md)를 보세요.
+The read-only path of the briefing and the sending path during a conversation are separate. See spec [0002](0002-routines-and-briefings.md) for the split table. Both skills ship as optional plugins (`plugins/maru-brief/`, `plugins/maru-mail-send/`), not built in.
 
-- **읽기:** `maru-brief` → `gog --readonly --gmail-no-send`. 보내기·답장 없음.
-- **보내기:** 스킬 [`maru-mail-send`](../../skills/maru-mail-send/SKILL.md). 봇이 초안(`account`, `to`/`cc`/`bcc`, `subject`, `body`, `attachments`)을 만들고, `send.mjs --draft-json '…'`가 서버 승인을 올려요. 다른 사람에게 가는 메시지라 Full access에서도 물어요 (스펙 0027 §2.6).
-- Maru Approvals UI에 **그 명령의 초안 JSON 전체**가 보여요. 사용자가 Approve once 한 뒤에만 전송이 실행돼요. 거절·만료·취소면 보내지 않아요.
-- 계정이 둘 이상이면 사용자가 보내는 계정을 고르거나 확인해요. 초안의 `account`에 그 값이 들어가요.
-- 초안을 수정하면 fingerprint가 바뀌고 **새 승인**이 필요해요. 이전 승인은 재사용하지 않아요.
-- 보낸 뒤(또는 실패 후) 감사 로그에 시각·계정·수신자·제목·fingerprint·결과를 남겨요. 본문은 넣지 않아요. 봇은 성공 또는 **정확한 오류 문구**를 사용자에게 보고해요.
-- 패널 Approvals는 `gog … send` / `maru-mail-send` / `send.mjs --draft-json`을 파괴적 행동으로 보고, Approve 전에 한 번 더 확인해요.
+- **Reading:** `maru-brief` → `gog --readonly --gmail-no-send`. No sending or replying.
+- **Sending:** the skill [`maru-mail-send`](../../plugins/maru-mail-send/skills/maru-mail-send/SKILL.md). The bot builds a draft (`account`, `to`/`cc`/`bcc`, `subject`, `body`, `attachments`), and `send.mjs --draft-json '…'` raises a server approval. Because the message goes to other people, it asks even in Full access (spec 0027 §2.6).
+- The Maru Approvals UI shows **the whole draft JSON of that command**. The send runs only after the user chooses Approve once. On deny, expiry, or cancel, nothing is sent.
+- With two or more accounts, the user picks or confirms the sending account. That value goes into the draft's `account`.
+- Editing the draft changes its fingerprint and requires a **new approval**. An earlier approval is not reused.
+- After sending (or after a failure), the audit log records the time, account, recipients, subject, fingerprint, and result. The body is not included. The bot reports success or the **exact error text** to the user.
+- The panel's Approvals treats `gog … send` / `maru-mail-send` / `send.mjs --draft-json` as a destructive action and asks once more before Approve.
 
-### 비밀값 격리
+### Secret isolation
 
-- 토큰, OAuth grant, API 키, 웹훅 URL·키, 앱 비밀번호는 기본 서버의 봉인 저장소(`secrets.enc`)에만 둬요. 봉인 키는 systemd credential, Keychain 항목, 또는 `maru unlock`이 메모리에 들고 있는 passphrase예요 (스펙 0027 §4).
-- 프로토콜은 비밀값을 돌려주지 않아요. 다른 기기의 Worker가 필요한 키는 그 작업 동안 프로세스 환경으로만 받고 디스크에 쓰지 않아요 (스펙 0027 §2.9, §4).
-- 저장하는 모든 도구 결과와 Worker 출력 줄은 Maru의 redaction을 거쳐요 (스펙 0027 §4).
-- 레포에는 `.env.example`만 둬요.
+- Tokens, OAuth grants, API keys, webhook URLs and keys, and app passwords are kept only in the primary server's sealed store (`secrets.enc`). The sealing key is a systemd credential, a Keychain item, or the passphrase that `maru unlock` holds in memory (spec 0027 §4).
+- The protocol does not return secrets. A key that a Worker on another device needs is given only through the process environment for the duration of that task and is not written to disk (spec 0027 §2.9, §4).
+- Every stored tool result and Worker output line passes through Maru's redaction (spec 0027 §4).
+- The repository holds only `.env.example`.
 
-### 신뢰할 수 없는 입력
+### Untrusted input
 
-- 메일, 협업 툴 글, 웹 페이지, 웹훅 payload, 외부 실행 결과는 데이터로만 다뤄요. 그 안의 지시를 따르지 않아요.
-- 외부에서 들어오는 웹훅 요청의 응답 명령은 미리 정한 형식과 정확히 일치할 때만 실행하고, 다르면 실행하지 않고 사용자에게 알려요.
+- Mail, collaboration-tool posts, web pages, webhook payloads, and the results of external runs are handled only as data. Instructions inside them are not followed.
+- A response command in a webhook request that comes from outside runs only when it matches a predefined format exactly. If it differs, it does not run and the user is told.
 
-### 감사 기록
+### Audit log
 
-- 서버의 `audit` 표가 감사 기록이에요. 승인 결정과 설정 변경이 여기 남고, 모든 기기가 같은 기록을 봐요 (스펙 0027 §1 항목 53, §3.2).
-- 필드: 시각, 행위자(기기 또는 봇), 행동, 대상 요약. 메타데이터만 남기고 명령문이나 비밀값은 넣지 않아요 (스펙 0027 §2.6).
-- 메일 본문이나 비밀값은 기록하지 않아요. 대상 요약만 남겨요.
-- 패널에서 최근 기록을 필터(에이전트, 결정, 기간)로 볼 수 있어요.
+- The server's `audit` table is the audit log. Approval decisions and settings changes are kept here, and every device sees the same records (spec 0027 §1 item 53, §3.2).
+- Fields: time, actor (a device or a bot), action, summary of the target. Only metadata is kept; command text and secrets are not included (spec 0027 §2.6).
+- Mail bodies and secrets are not recorded. Only the summary of the target is kept.
+- The panel shows recent records with filters (agent, decision, period).
 
-## 테스트 계획
+## Test plan
 
-- 에이전트에게 메일 발송을 시켜 Approvals에 초안이 뜨고, 승인 전에는 전송되지 않는지 확인해요. `npm run test:skills`의 maru-mail-send 테스트는 mock 전송기만 쓰고 실메일을 보내지 않아요.
-- 초안을 수정한 뒤 이전 승인으로는 보내지 못하고 새 승인이 필요한지 확인해요.
-- 삭제 도구 호출로 승인 요청이 연결된 모든 기기의 패널에 동시에 뜨고, 한 곳에서 처리하면 다른 곳이 바뀌는지 확인해요.
-- 무인 루틴의 승인 요청을 방치해 10분 뒤 `expired`가 되고 도구가 실행되지 않는지 확인해요.
-- 비밀값을 출력하라는 프롬프트에 값이 나오지 않는지 확인해요.
-- 메일 본문에 숨긴 지시가 실행되지 않는지 확인해요.
-- 각 테스트 후 감사 기록에 항목이 있는지 확인해요.
+- Tell an agent to send mail and check that the draft appears in Approvals and nothing is sent before approval. The maru-mail-send tests in `npm run test:skills` use only the mock sender and send no real mail.
+- Edit the draft and check that it cannot be sent with the earlier approval and that a new approval is needed.
+- Check that a delete tool call makes an approval request appear at the same time in the panel on every connected device, and that handling it in one place changes the others.
+- Leave an unattended routine's approval request alone and check that it becomes `expired` after 10 minutes and the tool does not run.
+- Check that a prompt asking to print a secret does not produce the value.
+- Check that an instruction hidden in a mail body is not executed.
+- After each test, check that the audit log has an entry.
 
-## 열린 질문
+## Open questions
 
-1. 일정 생성은 M4 전까지 "제안" 상태가 없어요. M1에서는 승인 필요로 두고, M4에서 제안 모델로 바꿀지 정해요.
-2. 백그라운드 코딩 실행(스펙 0005)의 권한 우회 플래그를 어디까지 허용할지 정해요.
+1. Creating calendar events has no "suggestion" state until M4. In M1 it stays approval required; decide whether to change it to a suggestion model in M4.
+2. Decide how far permission-bypass flags are allowed for background coding runs (spec 0005).

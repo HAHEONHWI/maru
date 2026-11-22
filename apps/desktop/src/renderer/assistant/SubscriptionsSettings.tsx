@@ -1,13 +1,16 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import {
+  formatElapsed,
   formatUsagePercent,
   needsBackupAccount,
+  signInRowView,
   type HttpProvider,
   type SubscriptionAccountGroup,
   type SubscriptionActionInput,
   type SubscriptionActionResult,
   type SubscriptionDeviceState,
   type SubscriptionRingTone,
+  type SignInRowView,
   type SubscriptionsApi,
 } from '../../shared/subscriptions'
 import { ChoiceMenu } from './ChatControls'
@@ -76,26 +79,40 @@ const ACTION_LABEL: Record<SubscriptionDeviceState['action'], string> = {
   remove: 'Remove',
 }
 
-function planText(device: SubscriptionDeviceState): string | null {
-  if (device.signingIn) return 'Finish in your browser'
+function useNow(active: boolean): number {
+  const [now, setNow] = useState(() => Date.now())
+  useEffect(() => {
+    if (!active) return
+    const timer = setInterval(() => setNow(Date.now()), 1000)
+    return () => clearInterval(timer)
+  }, [active])
+  return now
+}
+
+function planText(device: SubscriptionDeviceState, view: SignInRowView | null, now: number) {
+  if (view) {
+    const startedAt = device.signIn?.startedAt ?? null
+    return startedAt === null ? view.text : `${view.text} ${formatElapsed(now - startedAt)}`
+  }
   if (device.planShared === true) return 'Plan shared'
   return null
 }
 
-function CodeSignInPanel({
+function SignInPanel({
   device,
+  view,
   onSubmitCode,
   onCheck,
 }: {
   device: SubscriptionDeviceState
+  view: SignInRowView
   onSubmitCode(code: string): Promise<SubscriptionActionResult>
   onCheck(): Promise<SubscriptionActionResult>
 }) {
   const [code, setCode] = useState('')
   const [busy, setBusy] = useState(false)
   const [feedback, setFeedback] = useState<Feedback | null>(null)
-  const progress = device.codeSignIn
-  if (!progress) return null
+  if (!view.panel || !view.url) return null
 
   const run = async (action: () => Promise<SubscriptionActionResult>) => {
     setBusy(true)
@@ -114,35 +131,48 @@ function CodeSignInPanel({
   }
 
   return (
-    <div className="subscription-signin-panel">
-      <span className="subscription-device-hint">
-        Sign in to Claude in your browser, then paste the code it shows.
-      </span>
-      <form
-        className="subscription-code-form"
-        onSubmit={(event) => {
-          event.preventDefault()
-          const value = code.trim()
-          if (!value) return
-          void run(() => onSubmitCode(value)).then((ok) => ok && setCode(''))
-        }}
-      >
-        <input
-          className="text-input"
-          aria-label={`Sign-in code for ${device.deviceName}`}
-          placeholder="Paste the code"
-          autoComplete="off"
-          spellCheck={false}
-          value={code}
-          disabled={busy}
-          onChange={(event) => setCode(event.target.value)}
-        />
-        <button type="submit" className="text-button" disabled={busy || code.trim() === ''}>
-          Submit code
-        </button>
-      </form>
+    <div className="subscription-signin-panel" data-panel={view.panel}>
+      {view.panel === 'device-code' ? (
+        <>
+          <span className="subscription-device-hint">
+            Open the sign-in page and enter this code. Maru finishes when the browser is done.
+          </span>
+          <code className="subscription-user-code" aria-label={`Code for ${device.deviceName}`}>
+            {view.code}
+          </code>
+        </>
+      ) : (
+        <span className="subscription-device-hint">
+          Sign in to Claude in your browser, then paste the code it shows.
+        </span>
+      )}
+      {view.panel === 'code' && (
+        <form
+          className="subscription-code-form"
+          onSubmit={(event) => {
+            event.preventDefault()
+            const value = code.trim()
+            if (!value) return
+            void run(() => onSubmitCode(value)).then((ok) => ok && setCode(''))
+          }}
+        >
+          <input
+            className="text-input"
+            aria-label={`Sign-in code for ${device.deviceName}`}
+            placeholder="Paste the code"
+            autoComplete="off"
+            spellCheck={false}
+            value={code}
+            disabled={busy}
+            onChange={(event) => setCode(event.target.value)}
+          />
+          <button type="submit" className="text-button" disabled={busy || code.trim() === ''}>
+            Submit code
+          </button>
+        </form>
+      )}
       <div className="inline-controls">
-        <a className="link-button" href={progress.url} target="_blank" rel="noreferrer">
+        <a className="link-button" href={view.url} target="_blank" rel="noreferrer">
           Open sign-in page
         </a>
         <button
@@ -178,12 +208,14 @@ function DeviceRow({
   onSubmitCode(code: string): Promise<SubscriptionActionResult>
   onCheck(): Promise<SubscriptionActionResult>
 }) {
+  const view = device.signingIn ? signInRowView(device.signIn?.phase ?? null) : null
+  const now = useNow(device.signIn?.startedAt != null)
   const showError =
     !device.signingIn &&
     device.error !== null &&
     device.error.trim() !== '' &&
     device.error.trim().toLowerCase() !== device.statusLabel.toLowerCase()
-  const plan = planText(device)
+  const plan = planText(device, view, now)
   const showUsage = device.usageUrl !== null && device.planShared === true && !device.signingIn
 
   return (
@@ -236,8 +268,8 @@ function DeviceRow({
           </>
         )}
       </div>
-      {device.signingIn && device.codeSignIn && (
-        <CodeSignInPanel device={device} onSubmitCode={onSubmitCode} onCheck={onCheck} />
+      {view?.panel && (
+        <SignInPanel device={device} view={view} onSubmitCode={onSubmitCode} onCheck={onCheck} />
       )}
       {!device.signingIn && device.notice && (
         <p
@@ -247,6 +279,16 @@ function DeviceRow({
         >
           <span className="status-line-dot" aria-hidden="true" />
           {device.notice.text}
+          {device.notice.retry && (
+            <button
+              type="button"
+              className="link-button"
+              disabled={busy}
+              onClick={device.notice.retry === 'sign-in' ? onSignIn : onTest}
+            >
+              Retry
+            </button>
+          )}
         </p>
       )}
     </div>
@@ -264,7 +306,7 @@ function AccountCard({ group, api }: { group: SubscriptionAccountGroup; api: Sub
     try {
       const result = await action()
       if (!result.ok) {
-        setFeedback({ tone: 'error', text: result.error })
+        if (!result.onRow) setFeedback({ tone: 'error', text: result.error })
         return
       }
       if (result.message) setFeedback({ tone: 'ok', text: result.message })

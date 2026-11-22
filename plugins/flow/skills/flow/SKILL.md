@@ -4,7 +4,7 @@ description: Read the user's flow tasks for a briefing or an alert.
 
 # flow
 
-flow is the collaboration tool the briefing reads. This plugin reaches it through the flow MCP server the user already has, so the tools are whatever that server announces.
+flow is a team collaboration service. This plugin reaches it through a flow MCP server the user already has, so the tools are whatever that server announces. The plugin does not provide or host that server.
 
 ## Configuration
 

@@ -1,10 +1,10 @@
 # AGENTS.md — rules for AI coding agents
 
-These rules apply to every AI agent (Claude Code, Codex, OpenClaw subagents, …) working in this repository.
+These rules apply to every AI agent (Claude Code, Codex, Cursor, …) working in this repository.
 
 ## Privacy rule (read first)
 
-**Never commit personal data.** This repository will be public. Nothing below may appear in code, docs, tests, fixtures, commit messages, issues, or PR text:
+**Never commit personal data.** This repository is public. Nothing below may appear in code, docs, tests, fixtures, commit messages, issues, or PR text:
 
 - Real names, email addresses, phone numbers, postal addresses, account IDs.
 - Tokens, keys, passwords, cookies, OAuth grants.
@@ -25,7 +25,7 @@ Private material lives in a private directory **outside the repo**. Never refere
 - One logical change per commit, [Conventional Commits](https://www.conventionalcommits.org/) format (`feat(scope): …`). Types, scopes, examples, and how release-please reads merge commits: [.claude/skills/commit-titles/SKILL.md](.claude/skills/commit-titles/SKILL.md). No CI checks PR titles, so check yours before `gh pr create`.
 - Work on a branch and open a PR linked to an issue. Never push to `main`.
 - Before opening or updating a PR, follow [docs/agent-pr-hygiene.md](docs/agent-pr-hygiene.md) (labels on the PR, English title/body, real verification). Run `npm run check` (same steps as CI, fail-fast) and report the exact command and result in the PR. CI does not run on PRs; it runs on pushes to `main` ([docs/self-hosted-linux-runner.md](docs/self-hosted-linux-runner.md)), so your local run is the PR gate.
-- OpenClaw is being replaced by Maru Server ([ADR 0013](docs/adr/0013-replace-openclaw-with-maru-server.md), [spec 0027](docs/specs/0027-maru-server.md)). Until the switch-over phase lands, the existing Gateway integration stays an unpatched upstream dependency. Never copy or patch OpenClaw source, and do not build new features that depend on the Gateway. See PRODUCT.md §7.
+- Maru Server replaced the OpenClaw Gateway ([ADR 0013](docs/adr/0013-replace-openclaw-with-maru-server.md), [spec 0027](docs/specs/0027-maru-server.md)). Never copy or patch OpenClaw source, and do not build features that depend on the Gateway. See PRODUCT.md §7.
 - Code borrowed from the `lkh0310kr/workspace` design reference (or any other project) must be recorded in `docs/PROVENANCE.md` (source path, commit, what changed). Never copy the reference repo's vendored third-party bundles.
 - Adding a dependency or copying third-party code requires updating `THIRD_PARTY_NOTICES.md` (run `npm run notices`) in the same PR.
 - UI work follows [DESIGN.md](DESIGN.md) and updates it in the same PR. Build components in this repo on Radix Primitives; copy proven MIT or Apache-2.0 code only with provenance, and add a UI dependency only for a proven part that is hard to build.

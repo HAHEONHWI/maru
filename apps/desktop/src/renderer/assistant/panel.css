@@ -6284,6 +6284,17 @@ p.subscription-add-note {
   margin: 0;
 }
 
+.subscription-user-code {
+  align-self: flex-start;
+  padding: var(--space-1) var(--space-2);
+  border: var(--hairline) solid var(--border-strong);
+  border-radius: var(--radius-md);
+  color: var(--text);
+  font-family: var(--font-mono);
+  font-size: var(--text-md);
+  user-select: all;
+}
+
 .subscription-feedback {
   display: flex;
   flex-direction: column;

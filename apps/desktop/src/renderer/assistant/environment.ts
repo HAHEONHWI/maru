@@ -83,7 +83,7 @@ export async function resolveEnvironment(): Promise<ResolvedEnvironment> {
     { createFakeAssistant },
     { createFakeMemory },
     { createFakeJobs },
-    { createFakeSubscriptions },
+    { createFakeSubscriptions, fakeSignInOf },
     { createFakeConnectors },
     { createFakeConnection, fakeConnectionState, fakeServerStatus },
   ] = await Promise.all([
@@ -110,7 +110,10 @@ export async function resolveEnvironment(): Promise<ResolvedEnvironment> {
     connection: createFakeConnection(fakeConnectionState(query)),
     memory: createFakeMemory(),
     workers: createFakeJobs({ serverBot: query.get('fakeServer') === '1' }),
-    subscriptions: createFakeSubscriptions({ empty: query.get('fakeSubscriptions') === 'empty' }),
+    subscriptions: createFakeSubscriptions({
+      empty: query.get('fakeSubscriptions') === 'empty',
+      signIn: fakeSignInOf(query.get('fakeSignIn')),
+    }),
     serverSettings: null,
     serverConnectors: query.get('fakeServer') === '1' ? createFakeConnectors() : null,
     agentAppearance,

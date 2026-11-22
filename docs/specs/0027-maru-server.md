@@ -71,7 +71,7 @@ A KEEP means the user-visible feature stays. It does not mean the mechanism is c
 | 29 | Bootstrap injection and its truncation | inside OpenClaw | The bot knows the profile and its facts | **KEEP.** The server builds the prompt with spec 0020's budget (§2.2). |
 | 30 | Dreaming (journals summarized into facts) | not wired (`dreamingReady` is never set) | none | **LATER**, as an ordinary routine if wanted. |
 | 31 | Shared tools and skills lists (`tools.catalog`, `skills.status`) | `D/main/assistant/account-capabilities.ts` | Settings → Account | **KEEP** the skills list. **DROP** the tool catalog; show connectors and their states instead (spec [0028](0028-connectors.md)). |
-| 32 | Agent Skills loading (`SKILL.md`) | `skills/maru-brief`, `skills/maru-mail-send`, `skills/maru-jobs` | Bots use shipped skills | **KEEP.** Skills are plain folders. Maru's loop lists them and reads one when it is used; Worker CLIs load the same folders natively (§2.2). |
+| 32 | Agent Skills loading (`SKILL.md`) | `plugins/maru-brief`, `plugins/maru-mail-send`, `skills/maru-jobs` | Bots use shipped skills | **KEEP.** Skills are plain folders. Maru's loop lists them and reads one when it is used; Worker CLIs load the same folders natively (§2.2). |
 | 33 | Maru Bot as an OpenClaw template, ClawHub publishing, `openclaw migrate` provider | spec 0006 only (no code) | Share a bot | **DROP.** A bot is a folder; export / import of that folder is **LATER**. |
 | 34 | Grok export import into the OpenClaw file layout | `packages/memory-import` | Bring old memories | **KEEP**, retargeted to the Maru layout and `maru routine add`. |
 
@@ -109,7 +109,7 @@ A KEEP means the user-visible feature stays. It does not mean the mechanism is c
 | 52 | `allow-always` | accepted by the bridge, not offered in the UI | none | **LATER.** |
 | 53 | Approval audit log (desktop-local JSONL) | `D/main/approvals/audit.ts` | Record of decisions | **KEEP**, on the server, for every device. |
 | 54 | Permission modes (`permissionMode`: `read-only`, `guarded`, `workspace`, `full`, plus Default) | `D/shared/session-settings.ts`, `D/renderer/assistant/ChatControls.tsx` | The five permission modes | **KEEP** (§2.6). |
-| 55 | Mail send gated by an exec approval that shows the draft | `skills/maru-mail-send` | Approve the exact draft | **KEEP.** The command is on the always-ask list, and as a message to other people it asks in every mode, Full access included (spec [0028](0028-connectors.md) §7). |
+| 55 | Mail send gated by an exec approval that shows the draft | `plugins/maru-mail-send` | Approve the exact draft | **KEEP.** The command is on the always-ask list, and as a message to other people it asks in every mode, Full access included (spec [0028](0028-connectors.md) §7). |
 
 ### 1.7 Models and accounts
 
@@ -137,8 +137,8 @@ A KEEP means the user-visible feature stays. It does not mean the mechanism is c
 | 65 | Bot-to-bot messages (`sessions_send` tool, `tools.agentToAgent` config) | `D/main/assistant/agent-to-agent.ts`, `parse.ts` | Bots message each other (spec 0018) | **KEEP** as `maru bot message`. Always available; no config switch. |
 | 66 | Teams: coordinator session, members in one device's `localStorage`, a text preamble on every post | `D/shared/groups.ts`, `D/renderer/assistant/groupPreamble.ts` | Team chats of up to 6 bots | **KEEP**, with membership on the server and no preamble. |
 | 67 | Chat channels (Discord for notifications and approvals) | PRODUCT.md §3, spec 0003 (no code) | Approve from Discord | **DROP**, entirely. No chat channel and no outbound notifier. |
-| 68 | Google and iCloud through host CLIs and scripts | `skills/maru-brief`, `skills/maru-mail-send` | Briefings, mail | **KEEP**, unchanged. They never went through the Gateway. |
-| 69 | MCP servers whose sign-in the Gateway holds (flow, Figma) | `skills/maru-brief/SKILL.md` | flow tasks in the briefing | **KEEP** as connectors (spec [0028](0028-connectors.md)), added through typed settings and called by Maru's loop; sign in once more after the switch. |
+| 68 | Google and iCloud through host CLIs and scripts | `plugins/maru-brief`, `plugins/maru-mail-send` | Briefings, mail | **KEEP**, unchanged. They never went through the Gateway. |
+| 69 | MCP servers whose sign-in the Gateway holds (flow, Figma) | `plugins/maru-brief/skills/maru-brief/SKILL.md` | flow tasks in the briefing | **KEEP** as connectors (spec [0028](0028-connectors.md)), added through typed settings and called by Maru's loop; sign in once more after the switch. |
 | 70 | Plugins, the planned Maru OpenClaw plugin | PRODUCT.md §5 (never built) | none | **DROP.** |
 | 71 | Tool output secret scrubbing | spec 0003 (OpenClaw feature) | Secrets do not reach transcripts | **KEEP**, as the redaction Maru already applies to Worker output, run on every stored tool result. |
 | 72 | Install and update of the server (`openclaw update`) | README, PRODUCT.md §7 | Set up the home server | **KEEP** as `maru` install. Self-update is **LATER**. |

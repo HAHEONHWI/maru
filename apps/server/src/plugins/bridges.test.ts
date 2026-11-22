@@ -157,7 +157,7 @@ describe("shipped bridges", () => {
     });
     const endpoint = `${broken.base}/mcp/${CANARY}`;
     echoed = endpoint;
-    const exchange = await speak({ script: join(root, "flow", "server", "flow.mjs"), args: [] }, [
+    const exchange = await speak({ script: join(root, "..", "plugins", "flow", "server", "flow.mjs"), args: [] }, [
       listRequest(1),
     ], 1, { FLOW_MCP_URL: endpoint });
     expect(exchange.replies[0]?.result).toBeUndefined();

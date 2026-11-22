@@ -32,7 +32,7 @@ export type SubscriptionDeviceState = {
   readonly action: 'sign-in' | 'sign-out' | 'remove'
   readonly canTest: boolean
   readonly signingIn: boolean
-  readonly codeSignIn: CodeSignInProgress | null
+  readonly signIn: DeviceSignIn | null
   readonly notice: SignInNoticeText | null
   readonly planShared: boolean | null
   readonly usageUrl: string | null
@@ -72,17 +72,66 @@ export type SubscriptionActionInput = {
   readonly accountId: string
 }
 
-export type CodeSignInProgress = {
-  readonly url: string
+export type SignInPhase =
+  | { readonly phase: 'preparing' }
+  | { readonly phase: 'downloading' }
+  | { readonly phase: 'waiting-for-code'; readonly url: string }
+  | { readonly phase: 'waiting-for-browser'; readonly url: string; readonly code: string }
+  | { readonly phase: 'verifying' }
+  | { readonly phase: 'done' }
+  | { readonly phase: 'failed'; readonly reason: string }
+
+export type DeviceSignIn = {
+  readonly phase: SignInPhase | null
+  readonly startedAt: number | null
 }
 
-export type SignInProgress = SubscriptionActionInput & {
-  readonly code?: CodeSignInProgress
+export type SignInProgress = SubscriptionActionInput & Partial<DeviceSignIn>
+
+export type SignInRowView = {
+  readonly text: string
+  readonly panel: 'code' | 'device-code' | null
+  readonly url: string | null
+  readonly code: string | null
 }
+
+const NO_PANEL = { panel: null, url: null, code: null } as const
+
+export function signInRowView(phase: SignInPhase | null): SignInRowView {
+  if (!phase) return { text: 'Finish in your browser', ...NO_PANEL }
+  switch (phase.phase) {
+    case 'preparing':
+      return { text: 'Preparing…', ...NO_PANEL }
+    case 'downloading':
+      return { text: 'Downloading…', ...NO_PANEL }
+    case 'waiting-for-code':
+      return { text: 'Waiting for code…', panel: 'code', url: phase.url, code: null }
+    case 'waiting-for-browser':
+      return {
+        text: 'Waiting for the browser…',
+        panel: 'device-code',
+        url: phase.url,
+        code: phase.code,
+      }
+    case 'verifying':
+      return { text: 'Checking…', ...NO_PANEL }
+    case 'done':
+      return { text: 'Signed in', ...NO_PANEL }
+    case 'failed':
+      return { text: phase.reason, ...NO_PANEL }
+  }
+}
+
+export function formatElapsed(ms: number): string {
+  return `${String(Math.max(0, Math.floor(ms / 1000)))}s`
+}
+
+export type SignInRetry = 'sign-in' | 'test'
 
 export type SignInNoticeText = {
   readonly tone: 'ok' | 'error'
   readonly text: string
+  readonly retry?: SignInRetry
 }
 
 export type SignInNotice = SubscriptionActionInput & SignInNoticeText
@@ -116,7 +165,8 @@ export type AddSubscriptionInput =
     }
 
 export type SubscriptionActionResult =
-  { readonly ok: true; readonly message?: string } | { readonly ok: false; readonly error: string }
+  | { readonly ok: true; readonly message?: string }
+  | { readonly ok: false; readonly error: string; readonly onRow?: boolean }
 
 export interface SubscriptionsApi {
   snapshot(): Promise<SubscriptionsSnapshot>
@@ -373,8 +423,16 @@ export function groupSubscriptions(
       action: deviceActionOf(account),
       canTest: account.kind === 'api-key',
       signingIn: pending,
-      codeSignIn: progress?.code ?? null,
-      notice: notice ? { tone: notice.tone, text: notice.text } : null,
+      signIn: progress
+        ? { phase: progress.phase ?? null, startedAt: progress.startedAt ?? null }
+        : null,
+      notice: notice
+        ? {
+            tone: notice.tone,
+            text: notice.text,
+            ...(notice.retry ? { retry: notice.retry } : {}),
+          }
+        : null,
       planShared: planSharedOf(account),
       usageUrl: account.kind === 'chatgpt' ? CHATGPT_USAGE_URL : null,
     }

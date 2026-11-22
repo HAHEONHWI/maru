@@ -1,243 +1,244 @@
-# 0002. 루틴과 브리핑
+# 0002. Routines and briefings
 
-- 상태: draft
-- 마일스톤: M1 (Grok Bot 대체); 봇 대화 안의 루틴 카드는 M2 [0018](0018-agent-first-conversations.md)
-- 이슈: #7, #71 (패널에서 루틴 켜기/끄기·즉시 실행), #73 (maru-brief 스킬), #89 (일정 편집), #157 (승인 후 메일 보내기·읽기/보내기 분할), #166 (Briefings 피드), #192 (에이전트 우선 대화)
-- 관련: [PRODUCT.md](../PRODUCT.md) §6, 스펙 [0001](0001-assistant-panel.md)·[0003](0003-approvals-and-safety.md)·[0018](0018-agent-first-conversations.md)·[0027](0027-maru-server.md)
-- 갱신: 2026-11-22 Maru Server(ADR 0013, 스펙 0027) 기준. 이 스펙의 Gateway 방식은 각 절에 적은 대로 대체돼요.
+- Status: draft
+- Milestone: M1 (replacing the previous assistant setup); routine cards inside bot conversations are M2 [0018](0018-agent-first-conversations.md)
+- Issue: #7, #71 (routine on/off and run-now in the panel), #73 (maru-brief skill), #89 (schedule editing), #157 (send mail after approval; read/send split), #166 (Briefings feed), #192 (agent-first conversations)
+- Related: [PRODUCT.md](../PRODUCT.md) §6, specs [0001](0001-assistant-panel.md)·[0003](0003-approvals-and-safety.md)·[0018](0018-agent-first-conversations.md)·[0027](0027-maru-server.md)
+- Updated 2026-11-22 for Maru Server (ADR 0013, spec 0027): Gateway mechanisms in this spec are replaced as noted in each section.
 
-## 목표
+## Goal
 
-정해진 시각의 브리핑과 새 메일·협업 툴 글에 대한 즉시 알림을 Maru Server 루틴으로 옮겨요.
-알릴 게 없으면 조용히 끝나고, 이미 알린 건 다시 알리지 않아요.
+Move briefings at set times and immediate alerts for new mail and collaboration-tool posts into Maru Server routines.
+A routine ends quietly when there is nothing to report, and it does not report the same thing twice.
 
-## 사용자 스토리
+## User stories
 
-- 나는 평일 아침, 주말 아침, 주말 전날 밤에 각각 다른 범위의 브리핑을 받길 원해요.
-- 나는 하루 중 새로 생긴 할 일을 짧은 알림으로 받길 원해요. 새 게 없으면 아무 메시지도 받고 싶지 않아요.
-- 나는 메일이나 협업 툴에 내가 조치할 글이 올라오면 바로 알림을 받길 원해요.
-- 나는 무엇을 알리고 무엇을 건너뛸지 규칙을 설정으로 바꾸길 원해요.
-- 나는 한 번만 도는 알림(예: 특정 날짜 리마인더)을 만들고, 돈 뒤 자동으로 꺼지길 원해요.
+- As a user, I want briefings with a different scope on weekday mornings, weekend mornings, and the night before the weekend.
+- As a user, I want a short alert for to-dos that appeared during the day. When there is nothing new, I want no message at all.
+- As a user, I want an alert right away when mail arrives or a collaboration-tool post appears that needs action from me.
+- As a user, I want to change the rules for what is reported and what is skipped through settings.
+- As a user, I want to create an alert that runs only once (for example a reminder on a specific date) and have it turn itself off after it runs.
 
-## 범위
+## Scope
 
-| 포함 (M1) | 제외 |
+| Included (M1) | Excluded |
 |---|---|
-| 정기 브리핑 (평일·주말·주간 변형) | 루틴 생성·일정·프롬프트 편집 UI (설정 파일 / 서버 설정) |
-| 즉시 알림 (메일, 협업 툴 글) | 캘린더 쓰기 (M4, 제안만) |
-| 저녁 새 할 일 점검 | 할 일 저장소 자체 (M3 노트·지식) |
-| 중복 방지 저장소 | |
-| 분류 규칙 (설정 가능한 필터) | |
-| 일회성 루틴, 시작일 이전 건너뛰기 | |
-| Activity **Upcoming routines**: 목록·켜기/끄기·지금 실행·마지막 세션 열기 (#71), 일정 편집 (#89) | |
-| Settings → Briefings: 루틴별 요일·시각 편집 (#89) | |
-| Briefings 받은편지함·세션: 브리핑 피드 (스케줄러 프롬프트 숨김, 카드·조용한 줄) (#166) | |
+| Scheduled briefings (weekday, weekend, and weekly variants) | UI for creating routines and editing their schedule and prompt (settings file / server settings) |
+| Immediate alerts (mail, collaboration-tool posts) | Calendar writes (M4, suggestions only) |
+| Evening check for new to-dos | The to-do store itself (M3 notes and knowledge) |
+| Deduplication store | |
+| Triage rules (configurable filters) | |
+| One-time routines, skipping before a start date | |
+| Activity **Upcoming routines**: list, on/off, run now, open the last session (#71), schedule editing (#89) | |
+| Settings → Briefings: edit days and times per routine (#89) | |
+| Briefings inbox and session: the briefing feed (scheduler prompt hidden, cards and quiet lines) (#166) | |
 
-## 설계
+## Design
 
-### 루틴 종류
+### Routine kinds
 
-모든 시각은 사용자 시간대 기준이에요. 시각과 요일은 사용자 설정값이에요.
+All times are in the user's time zone. Times and days are user settings.
 
-| 루틴 | 기본 일정 (예시) | 읽는 곳 | 조용히 끝남? |
+| Routine | Default schedule (example) | Reads | Ends quietly? |
 |---|---|---|---|
-| 평일 아침 브리핑 | 평일, 사용자 지정 아침 시각 | 캘린더(오늘~이번 주 마지막 평일), 메일 계정 전부(지난 브리핑 이후), 협업 툴 공지, 할 일 | 아니요. 항상 보내요. |
-| 주말 아침 브리핑 | 토·일, 사용자 지정 시각 | 캘린더(주말 + 다음 주), 메일, 협업 툴, 할 일 | 아니요. 항상 보내요. |
-| 주말 전날 밤 브리핑 | 금요일 밤 | 캘린더(주말 + 다음 주), 오늘 아침 이후 메일·협업 툴, 할 일 | 아니요. 할 일이 없으면 "이번 주말 할 일 없음" 한 줄. |
-| 저녁 새 할 일 점검 | 매일 밤 1회 | 즉시 알림이 보지 못하는 메일, 메신저 DM·멘션 | 예 |
-| 협업 툴 확인 | 평일 여러 시각 (쉬는 시간 등 사용자 지정 슬롯) | 협업 툴 최근 알림 목록 | 예 |
-| 즉시 메일 알림 | 메일 도착 시 (이벤트) | 그 메일 하나 | 예 |
-| 소셜 트렌드 브리핑 | 하루 여러 번 | 타임라인 | 아니요. 매번 최소 1개 보내요. |
-| 일회성 리마인더 | 특정 날짜·시각 1회 | 루틴이 정한 곳 | 실행 뒤 스스로 꺼져요. |
-| 분기·주간 점검 | 사용자 지정 | 루틴이 정한 곳 | 예. 의미 있는 변화, 실패, 필요한 조치만 알려요. |
+| Weekday morning briefing | Weekdays, a morning time the user sets | Calendar (today through the last weekday of this week), every mail account (since the last briefing), collaboration-tool announcements, to-dos | No. It is always sent. |
+| Weekend morning briefing | Saturday and Sunday, a time the user sets | Calendar (the weekend + next week), mail, collaboration tool, to-dos | No. It is always sent. |
+| Night-before-weekend briefing | Friday night | Calendar (the weekend + next week), mail and collaboration-tool posts since this morning, to-dos | No. When there is nothing to do, one line saying there is nothing to do this weekend. |
+| Evening check for new to-dos | Once every night | Mail that immediate alerts do not see, messenger DMs and mentions | Yes |
+| Collaboration-tool check | Several times on weekdays (slots the user sets) | The collaboration tool's list of recent notifications | Yes |
+| Immediate mail alert | When mail arrives (event) | That one mail | Yes |
+| Social trend briefing | Several times a day | Timeline | No. It sends at least one item every time. |
+| One-time reminder | Once at a specific date and time | Whatever the routine names | It turns itself off after running. |
+| Quarterly and weekly checks | Set by the user | Whatever the routine names | Yes. It reports only meaningful changes, failures, and actions that are needed. |
 
-### 브리핑 구성
+### Briefing contents
 
-평일 아침 브리핑은 이 순서로 짧게 써요. 다른 변형은 범위만 바꿔요.
+The weekday morning briefing is written briefly in this order. Other variants only change the range.
 
-1. 오늘 꼭 해야 하는 것 (마감 시각 표시)
-2. 오늘 일정 (시간순)
-3. 이번 주 남은 할 일
-4. 새 메일 요약 (계정별, 중요한 것 먼저)
-5. 협업 툴 공지 요약
-6. 이번에 할 일 목록에 새로 넣은 항목
-7. 읽지 못한 소스가 있으면 한 줄 (예: 인증 만료)
+1. What must be done today (with the due time)
+2. Today's schedule (in time order)
+3. To-dos left this week
+4. Summary of new mail (per account, important items first)
+5. Summary of collaboration-tool announcements
+6. Items newly added to the to-do list in this run
+7. One line for any source that could not be read (for example an expired sign-in)
 
-- 마감 시각은 원문 그대로 옮겨요. 원문에 없으면 "미확인"이라고 써요.
-- 지난 브리핑 내용을 다시 요약하지 않아요.
-- 지난 마감 항목은 다중 선택 체크박스로 한 번 물어요. 거절하거나 답하지 않은 항목은 다시 묻지 않아요.
+- A due time is copied exactly as the source states it. When the source has none, it is written as "unconfirmed".
+- The contents of the previous briefing are not summarized again.
+- Items whose due time has passed are asked about once, with multi-select checkboxes. Items the user declines or does not answer are not asked about again.
 
-### 즉시 알림 형식
+### Immediate alert format
 
-- 항목당 최대 3줄이에요: 무엇, 마감·날짜, 원문 링크.
-- 인사말과 요약 반복은 넣지 않아요.
+- At most 3 lines per item: what, due time or date, link to the source.
+- No greeting and no repeated summary.
 
-### 패널: Briefings 피드 (#166) → M2 봇 대화 속 루틴 카드 (#192)
+### Panel: Briefings feed (#166) → M2 routine cards inside bot conversations (#192)
 
-**M1 (#166):** Briefings는 봇 채팅이 아니라 **브리핑 피드**로 읽혀야 해요. 일반 에이전트 채팅의 말풍선·Worked for 타임라인은 그대로 두고, `:briefing` / `:cron:` 세션만 아래 규칙을 적용해요.
+**M1 (#166):** Briefings must read as a **briefing feed**, not as a bot chat. The bubbles and Worked-for timeline of ordinary agent chats stay as they are, and the rules below apply only to `:briefing` / `:cron:` sessions.
 
-**M2 (스펙 0018, 2026-11-19 결정):** 루틴 설정과 실행 방식은 Maru Server가 맡아요. 별도 Briefings 탭은 없어요. 루틴 결과 **카드**는 봇 대화 `main` 안에 시간 순서로 들어가고, 접을 수 있어요. 루틴 생성·변경 같은 시스템 이벤트도 대화에 남아요 (스펙 0027 §2.5).
+**M2 (spec 0018, decided 2026-11-19):** Maru Server owns routine settings and how routines run. There is no separate Briefings tab. Routine result **cards** go into the bot's `main` conversation in time order and can be collapsed. System events such as creating or changing a routine also stay in the conversation (spec 0027 §2.5).
 
-- 루틴 실행은 봇의 `main` 대화 안의 턴이에요. 따로 읽을 루틴 세션 키가 없어요 (`:briefing`, `:cron:` 키는 스펙 0027 §1 항목 47에서 없어졌어요).
-- 미읽음: 루틴 카드의 미읽음은 봇 아바타 배지에 함께 세요. 따로 세는 브리핑 배지는 없어요. `conversation.markRead`가 그 대화의 `seq`까지 읽음으로 옮겨요 (스펙 0027 §2.3).
-- 알림: 루틴 답장 알림은 그 봇의 main 대화를 열어요. 조용한 실행(`maru send --quiet`)은 대화에 아무것도 남기지 않고, `notice`도 미읽음도 만들지 않아요 (스펙 0027 §2.5).
+- A routine run is a turn inside the bot's `main` conversation. There is no separate routine session key to read (the `:briefing` and `:cron:` keys were removed in spec 0027 §1 item 47).
+- Unread: unread routine cards are counted in the bot's avatar badge. There is no separately counted briefing badge. `conversation.markRead` moves the read position up to that conversation's `seq` (spec 0027 §2.3).
+- Notifications: a notification for a routine reply opens that bot's main conversation. A quiet run (`maru send --quiet`) leaves nothing in the conversation and creates neither a `notice` nor an unread count (spec 0027 §2.5).
 
-| 항목 | 동작 |
+| Item | Behavior |
 |---|---|
-| 스케줄러 턴 | 루틴 실행은 사용자 행 없이 시작하는 턴이에요. 카드 하나만 남고 스케줄러 프롬프트는 메시지가 되지 않아요. 가릴 텍스트도, 하트비트도 없어요 (스펙 0027 §2.3, §2.5). |
-| 한 번의 실행 | 카드 하나: 시각, 루틴 이름(카드에 저장된 `routineName`), 봇 출력(Markdown). 봇 main 대화에 시간 순서로 나타나고 접을 수 있어요. 실패한 실행은 `error { code, message }`를 든 오류 카드예요 (스펙 0027 §2.4). |
-| 세션·팔레트 preview | 대화의 `preview`는 step이 아니고 replaced가 아닌 최신 행의 첫 줄이에요. 루틴 카드가 그 행이 되고, 조용한 실행은 아무 행도 쓰지 않아요 (스펙 0027 §2.4). |
-| 조용한 실행 | 봇이 `maru send --quiet`로 끝내면 대화에 아무것도 보이지 않아요. |
-| 후속 질문 | 카드 아래 일반 composer로 답해요. 카드에는 "Ask about this" 같은 별도 동작이 없어요. 사람 follow-up은 main 대화의 말풍선으로 남아요. |
+| Scheduler turn | A routine run is a turn that starts without a user row. Only one card remains, and the scheduler prompt does not become a message. There is no text to hide and no heartbeat (spec 0027 §2.3, §2.5). |
+| One run | One card: the time, the routine name (the `routineName` stored on the card), and the bot's output (Markdown). It appears in the bot's main conversation in time order and can be collapsed. A failed run is an error card carrying `error { code, message }` (spec 0027 §2.4). |
+| Session and palette preview | A conversation's `preview` is the first line of the latest row that is not a step and not replaced. A routine card becomes that row, and a quiet run writes no row (spec 0027 §2.4). |
+| Quiet run | When the bot ends with `maru send --quiet`, nothing is shown in the conversation. |
+| Follow-up questions | The user answers with the ordinary composer below the card. The card has no separate action such as "Ask about this". A person's follow-up stays as a bubble in the main conversation. |
 
-### 패널: Upcoming routines (#71, #89)
+### Panel: Upcoming routines (#71, #89)
 
-Activity 탭의 Upcoming routines는 `routine.list`로 루틴을 그대로 보여 주고 조작해요. 루틴 생성·삭제·프롬프트 편집은 없어요. 일정(요일·시각)은 고칠 수 있어요.
+Upcoming routines in the Activity tab shows the routines from `routine.list` as they are and lets the user operate them. There is no creating, deleting, or prompt editing of routines. The schedule (days and times) can be edited.
 
-| 동작 | 서버 | UI |
+| Action | Server | UI |
 |---|---|---|
-| 목록 | `routine.list` (꺼진 루틴 포함) | 이름, 사람 말 일정, 다음 실행(또는 Paused), 마지막 상태(`lastRun`) |
-| 켜기/끄기 | `routine.update` `{ id, enabled }` | Radix Switch. 낙관적 반영, 실패 시 되돌리고 정확한 거부 사유 표시 |
-| 일정 편집 | `routine.update` `{ id, schedule }`. 일정 종류를 그대로 지켜요: `weekly { days, times, tz: "Asia/Seoul" }`, `every { minutes }`, `once { at }` | 편집기는 일정 종류를 따라가요. 요일·시각 → 요일 칩 + 시각 입력(알림형 루틴은 시각 여러 개), `every` → 간격(분/시간), `once` → 날짜·시각(미래만). 이벤트 트리거는 아직 없어요(스펙 0027 §1 항목 49). 검증 후 저장, 낙관적 반영, 실패 시 되돌림 |
-| 지금 실행 | `routine.run` `{ id, key }` | Run now → 확인 Dialog → 실행 |
-| 마지막 실행 | `routine`의 `lastRun { at, result }` (결과는 `ok` · `failed` · `quiet`) | 행 이름 클릭 → 그 루틴 카드가 있는 봇의 main 대화로 이동 |
+| List | `routine.list` (includes routines that are off) | Name, schedule in plain words, next run (or Paused), last status (`lastRun`) |
+| On/off | `routine.update` `{ id, enabled }` | Radix Switch. Applied optimistically; on failure it is reverted and the exact refusal reason is shown |
+| Edit schedule | `routine.update` `{ id, schedule }`. The schedule kind is kept as it is: `weekly { days, times, tz }` (`tz` defaults to the computer's time zone), `every { minutes }`, `once { at }` | The editor follows the schedule kind. Days and times → day chips + time inputs (several times for alert routines), `every` → interval (minutes/hours), `once` → date and time (future only). There are no event triggers yet (spec 0027 §1 item 49). Saved after validation, applied optimistically, reverted on failure |
+| Run now | `routine.run` `{ id, key }` | Run now → confirmation Dialog → run |
+| Last run | `lastRun { at, result }` on the `routine` (the result is `ok` · `failed` · `quiet`) | Click the row name → go to the main conversation of the bot that has that routine card |
 
-Settings → Briefings는 같은 일정 편집기를 루틴마다 인라인으로 보여 줘요. 대상은 `routine.list`가 주는 루틴 전부예요 (`maru-brief-*`만이 아님).
+Settings → Briefings shows the same schedule editor inline for each routine. It covers every routine that `routine.list` returns (not only `maru-brief-*`).
 
-사람 말 일정 ↔ `weekly` 일정: 요일 집합 + `HH:MM` 목록으로 파싱·조립해요. 저장하는 것은 cron 표현식이 아니라 구조화된 일정이에요. 서버에는 cron 파서가 없어요 (스펙 0027 §2.5).
+Plain-words schedule ↔ `weekly` schedule: parsed and assembled as a set of days + a list of `HH:MM` times. What is stored is a structured schedule, not a cron expression. The server has no cron parser (spec 0027 §2.5).
 
-프로토콜에 `routine.enable`이나 별도 `routine.patch` 메서드는 없어요. 켜기/끄기와 일정은 모두 `routine.update`의 필드예요. 실패하면 일반 "request failed" 대신 오류 코드(`invalid_params` 등)와 서버가 준 메시지를 보여 줘요. scope는 없어요 (스펙 0027 §1 항목 4, §2.4).
+The protocol has no `routine.enable` and no separate `routine.patch` method. On/off and the schedule are both fields of `routine.update`. On failure, the error code (such as `invalid_params`) and the message from the server are shown instead of a generic "request failed". There are no scopes (spec 0027 §1 item 4, §2.4).
 
-### Maru Server 매핑
+### Maru Server mapping
 
-| 요구 | Maru Server 기능 |
+| Need | Maru Server feature |
 |---|---|
-| 정기 브리핑, 점검 | 루틴 한 행: 봇, 이름, 프롬프트, 일정, 켜짐. 기본 서버의 타이머 하나가 다음 실행 시각을 지켜요 (스펙 0027 §2.5) |
-| 여러 시각 슬롯 | `weekly { days, times, tz }` 하나로 여러 시각을 담아요. 같은 프롬프트를 쓰는 루틴을 따로 둘 수도 있어요. |
-| 일회성 리마인더 | `once { at }` |
-| 메일 도착 알림 | 아직 없어요. 이벤트 트리거(hooks·webhooks)는 스펙 0027 §1 항목 49에서 LATER예요. 지금은 30분 루틴이에요. |
-| 협업 툴 새 글 | 위와 같아요. 정해진 슬롯의 루틴이 폴링해요. |
-| 조용히 끝남 | `maru send --quiet`. 행도 `notice`도 남기지 않아요. |
-| 결과 전달 | 실행의 최종 텍스트가 봇 `main` 대화의 `card` 행 하나가 돼요. 채팅 채널은 없어요 (스펙 0027 §1 항목 67). |
-| 실패 알림 | 오류 카드(`error { code, message }`)와 `notice` |
-| 공통 규칙 | 봇의 지시 파일 (스펙 0027 §2.2, §3) |
-| 패널·Settings에서 켜기/끄기·일정·즉시 실행 | `routine.update` / `routine.run` |
+| Scheduled briefings, checks | One routine row: bot, name, prompt, schedule, enabled. One timer on the primary server keeps the next run time (spec 0027 §2.5) |
+| Several time slots | One `weekly { days, times, tz }` holds several times. Separate routines that use the same prompt are also possible. |
+| One-time reminder | `once { at }` |
+| Alert on mail arrival | Not available yet. Event triggers (hooks, webhooks) are LATER in spec 0027 §1 item 49. For now it is a 30-minute routine. |
+| New collaboration-tool posts | Same as above. A routine on fixed slots polls. |
+| Ending quietly | `maru send --quiet`. It leaves neither a row nor a `notice`. |
+| Delivering the result | The final text of the run becomes one `card` row in the bot's `main` conversation. There are no chat channels (spec 0027 §1 item 67). |
+| Failure alert | An error card (`error { code, message }`) and a `notice` |
+| Shared rules | The bot's instruction file (spec 0027 §2.2, §3) |
+| On/off, schedule, and run-now from the panel and Settings | `routine.update` / `routine.run` |
 
-### maru-brief 스킬 (첫 구현)
+### maru-brief skill (first implementation)
 
-Grok Bot "Brief"를 대신하는 첫 조각은 레포의 [`skills/maru-brief/`](../../skills/maru-brief/SKILL.md)예요.
-데이터와 계정 정보는 들어 있지 않고, Maru Server의 봇이 이 스킬을 읽고 실행해요.
+The first implementation of the briefing is the `maru-brief` skill. It is not built in: it ships as the optional plugin [`plugins/maru-brief/`](../../plugins/maru-brief/skills/maru-brief/SKILL.md), installed with `maru plugin install --folder plugins/maru-brief`. A briefing routine is an ordinary routine, so this plugin is one possible setup, not the only one.
+The plugin needs the `gog` Google CLI for Google Calendar and Gmail. iCloud Calendar and flow tasks are optional sources. The plugin's skill text and its output are currently in Korean.
+It contains no data and no account information. A Maru Server bot reads the skill and runs it.
 
-| 파일 | 하는 일 |
+| File (under `skills/maru-brief/` in the plugin) | What it does |
 |---|---|
-| `SKILL.md` | 브리핑·알림 절차, 출력 형식, 안전 규칙 |
-| `scripts/collect.mjs` | `brief`/`alerts` 모드로 소스를 모아 JSON 출력. 소스마다 `{ name, ok, items \| error }` |
-| `scripts/gog.mjs` | Google Calendar·Gmail 읽기. `gog --readonly --gmail-no-send`로만 불러요 |
-| `scripts/caldav.mjs` | iCloud Calendar CalDAV 클라이언트 (의존성 없음, 반복 일정은 서버 `expand`) |
-| `scripts/seen.mjs` | 중복 방지 파일 `filter` / `mark` (`id=메모` 한 줄 형식) |
-| `brief.example.json` | 설정 예시 (가짜 계정) |
+| `SKILL.md` | Briefing and alert procedure, output format, safety rules |
+| `scripts/collect.mjs` | Collects the sources in `brief`/`alerts` mode and prints JSON. Each source is `{ name, ok, items \| error }` |
+| `scripts/gog.mjs` | Reads Google Calendar and Gmail. Always called as `gog --readonly --gmail-no-send` |
+| `scripts/caldav.mjs` | iCloud Calendar CalDAV client (no dependencies; recurring events use server-side `expand`) |
+| `scripts/seen.mjs` | `filter` / `mark` on the deduplication file (one `id=note` per line) |
+| `brief.example.json` | Example settings (fake accounts) |
 
-### 읽기(브리핑)와 보내기(승인) 분할 (#157)
+### Split between reading (briefing) and sending (approval) (#157)
 
-메일·캘린더 **읽기**와 메일 **보내기**는 스킬·gog 플래그·승인 경로가 달라요.
+**Reading** mail and calendars and **sending** mail use different skills, gog flags, and approval paths.
 
-| 경로 | 스킬 | gog | 승인 | 하는 일 |
+| Path | Plugin | gog | Approval | What it does |
 |---|---|---|---|---|
-| 브리핑·알림 | [`maru-brief`](../../skills/maru-brief/SKILL.md) | 항상 `--readonly --gmail-no-send` | 불필요 (읽기만) | 일정·메일 조회, 요약, 알림 |
-| 대화 중 발송 | [`maru-mail-send`](../../skills/maru-mail-send/SKILL.md) | send 시 위 플래그 금지 | 서버 승인(`approval.resolve`) → Maru Approvals에서 **그 초안 JSON** Allow once | 계정·수신자·제목·본문·첨부 초안을 보낸 뒤, 승인된 그 초안만 전송 |
+| Briefings and alerts | [`maru-brief`](../../plugins/maru-brief/skills/maru-brief/SKILL.md) | Always `--readonly --gmail-no-send` | Not needed (read only) | Looks up schedule and mail, summarizes, alerts |
+| Sending during a conversation | [`maru-mail-send`](../../plugins/maru-mail-send/skills/maru-mail-send/SKILL.md) | The flags above are forbidden when sending | Server approval (`approval.resolve`) → Allow once for **that draft JSON** in Maru Approvals | Submits a draft with account, recipients, subject, body, and attachments, then sends only that approved draft |
 
-- 브리핑 루틴·`maru-brief` 스크립트는 보내기·답장·라벨 변경을 하지 않아요. `send.mjs`를 부르지 않아요.
-- 보내기 초안이 바뀌면 fingerprint가 달라지고, 새 승인이 필요해요. 감사 로그는 시각·계정·수신자·제목만 남겨요 (본문 없음). 세부는 스펙 [0003](0003-approvals-and-safety.md)을 보세요.
+- Briefing routines and the `maru-brief` scripts do not send, reply, or change labels. They do not call `send.mjs`.
+- When a send draft changes, its fingerprint changes and a new approval is needed. The audit log keeps only the time, account, recipients, and subject (no body). See spec [0003](0003-approvals-and-safety.md) for details.
 
-- 설정은 레포 밖 `~/.config/maru/brief.json`, iCloud 자격 증명은 환경 변수 `ICLOUD_USER`·`ICLOUD_APP_PASSWORD` 또는 `~/.config/maru/icloud.env`예요.
-- flow 할 일은 스크립트가 아니라 에이전트가 flow MCP 도구로 읽어요. OAuth는 커넥터가 들고 있어요 (스펙 0027 §1 항목 69, 스펙 0028).
-- 한 소스가 실패해도 나머지는 계속 돌고, 실패한 소스는 "읽지 못한 소스"로 보고해요.
-- 알림 루틴은 판단한 항목을 모두 `seen.mjs mark`로 기록하고, 알릴 게 없으면 `maru send --quiet`로 끝나요. 브리핑도 보고한 메일·flow id를 기록해서 같은 항목이 알림으로 다시 오지 않아요.
-- 전달: 실행의 최종 텍스트가 봇 `main` 대화의 카드가 되고, `notice`가 macOS 알림을 띄워요. Briefings 받은편지함은 없어요 (스펙 0027 §2.5).
-- 테스트: `npm run test:skills` (`node:test`, 합성 데이터만).
+- Settings live outside the repository in `~/.config/maru/brief.json`. iCloud credentials are the environment variables `ICLOUD_USER` and `ICLOUD_APP_PASSWORD`, or `~/.config/maru/icloud.env`.
+- flow tasks are read by the agent with the flow MCP tools, not by the script. This needs the optional `flow` connector plugin (`plugins/flow/`), which is no longer in the built-in catalog. The connector holds the OAuth grant (spec 0027 §1 item 69, spec 0028).
+- When one source fails the others keep running, and the failed source is reported as a "source that could not be read".
+- An alert routine records every item it judged with `seen.mjs mark`, and ends with `maru send --quiet` when there is nothing to report. A briefing also records the mail and flow ids it reported, so the same item does not come back as an alert.
+- Delivery: the final text of the run becomes a card in the bot's `main` conversation, and a `notice` raises a macOS notification. There is no Briefings inbox (spec 0027 §2.5).
+- Tests: `npm run test:skills` (`node:test`, synthetic data only).
 
-제안 루틴 정의예요. 만드는 것은 사람이나 코디네이터 봇이 `maru routine add`로 해요.
+These are suggested routine definitions. A person or the coordinator bot creates them with `maru routine add`.
 
-| 이름 | 일정 (Asia/Seoul, `weekly`) | 메시지 요지 |
+| Name | Schedule (`weekly`, in the computer's time zone) | Gist of the message |
 |---|---|---|
-| `maru-brief-weekday` | 평일 08:15 | maru-brief `brief`, `--days 1` |
-| `maru-brief-weekend` | 토·일 09:00 | maru-brief `brief`, `--days 3` |
-| `maru-brief-friday-night` | 금 22:00 | maru-brief `brief`, `--date <내일> --days 3` |
-| `maru-brief-alerts` | 07:00–22:00 사이 30분마다 (`every { minutes: 30 }`) | maru-brief `alerts`, 없으면 조용히 끝남 |
+| `maru-brief-weekday` | Weekdays 08:15 | maru-brief `brief`, `--days 1` |
+| `maru-brief-weekend` | Saturday and Sunday 09:00 | maru-brief `brief`, `--days 3` |
+| `maru-brief-friday-night` | Friday 22:00 | maru-brief `brief`, `--date <tomorrow> --days 3` |
+| `maru-brief-alerts` | Every 30 minutes between 07:00 and 22:00 (`every { minutes: 30 }`) | maru-brief `alerts`; ends quietly when there is nothing |
 
-모두 `--session-key agent:<에이전트>:briefing`, `--tz Asia/Seoul`을 써요.
+The Gateway-era definitions all used `--session-key agent:<agent>:briefing`; that key no longer exists (see above). The time zone is passed with `--tz <zone>`, for example `--tz Asia/Seoul`.
 
-### 중복 방지 저장소
+### Deduplication store
 
-- 알린 항목의 안정적인 id(메일 Message-ID 또는 스레드 id, 글 id, URL)를 한 줄에 하나씩 기록해요.
-- 저장 위치는 브리핑 에이전트 workspace의 파일 하나예요. 모든 브리핑·알림 루틴이 같은 파일을 공유해요.
-- 루틴은 알리기 전에 id를 확인하고, 알린 뒤에 추가해요. 무시한 항목은 기록하지 않아도 돼요.
-- 같은 이벤트가 두 번 들어와도 결과는 한 번이에요.
-- 항목마다 짧은 메모(id=메모)를 붙일 수 있어요. 형식은 루틴끼리 공유하므로 바꾸지 않아요.
+- A stable id for each reported item (the mail Message-ID or thread id, a post id, a URL) is recorded one per line.
+- The store is one file in the briefing agent's workspace. Every briefing and alert routine shares the same file.
+- A routine checks the id before reporting and adds it after reporting. Ignored items do not have to be recorded.
+- When the same event comes in twice, the result is still one report.
+- Each item can carry a short note (id=note). Routines share the format, so it does not change.
 
-### 분류 규칙 (설정 가능한 필터)
+### Triage rules (configurable filters)
 
-분류 규칙은 코드가 아니라 설정 파일(예: `triage.yaml`)에 둬요. 루틴 프롬프트는 이 파일을 읽어요.
+Triage rules live in a settings file (for example `triage.yaml`), not in code. The routine prompt reads this file.
 
 ```yaml
 sources:
   mail.primary:
-    include: [과제, 제출, 마감, 일정 변경, 신청 기한, 선발, 합격, 결과, 직접 요청]
-    exclude: [광고, 뉴스레터, 인증 코드, 보안 알림, 영수증, 단순 서비스 알림, 지난 일]
+    include: [deadline, schedule change, review request, reply you are waiting for, direct request]
+    exclude: [ads, newsletters, verification codes, security alerts, receipts, plain service notices, things already past]
   mail.dev-tools:
-    include: [결제 실패, 서비스 정지, 크레딧 소진 임박, 계정·데이터 삭제 예정, 마감 있는 필수 조치]
-    exclude: [기능 소개, 환영 메일, 영수증]
+    include: [payment failure, service suspension, credits about to run out, scheduled account or data deletion, required action with a deadline]
+    exclude: [feature announcements, welcome mail, receipts]
   code-host:
-    include: [나에게 온 리뷰 요청, 내 PR의 사람 댓글, 나를 멘션한 이슈, 저장소 초대]
-    exclude: [CI 결과, 봇 댓글, push·merge 알림]
+    include: [review requests to me, human comments on my PRs, issues that mention me, repository invitations]
+    exclude: [CI results, bot comments, push and merge notices]
     add_to_tasks: false
   collab:
-    include: [공지, 과제, 제출, 마감, 일정 변경, 요청]
-    exclude: [생활 공지, 자료만 올린 글]
-    exception: 자료 글이라도 제출 요구나 마감 날짜가 있으면 포함
+    include: [announcement, deadline, schedule change, request]
+    exclude: [general notices, posts that only share material]
+    exception: include a material post when it asks for a deliverable or has a due date
 roster_check:
   identifiers_env: MARU_ROSTER_IDS
-  image_only_note: "이미지 명단이라 직접 확인 필요"
+  image_only_note: "The list is an image, so it needs a manual check"
 ```
 
-- 명단·결과 공지는 열어서 사용자 식별자(설정값, 레포 밖)를 찾아요. 명단이 이미지라 읽지 못하면 고정 문구로 알려요.
-- 메일 포워딩 확인 메일이 오면 링크를 누르지 않고, 확인 코드와 대상 계정만 알려요.
-- 1차 분류(act / ignore / unsure)는 싼 모델이나 스크립트가 하고, act와 unsure만 본문을 읽어요. 실패하면 직접 판단으로 돌아가요.
+- An announcement that lists people (a roster or a list of results) is opened and searched for the user's identifiers (a setting kept outside the repository). When the list is an image and cannot be read, the routine says so with a fixed sentence.
+- When a mail-forwarding confirmation mail arrives, the link is not clicked; only the confirmation code and the target account are reported.
+- The first-pass triage (act / ignore / unsure) is done by a cheap model or a script, and the body is read only for act and unsure. On failure, it falls back to judging directly.
 
-### 할 일 반영
+### Writing to-dos
 
-- 해야 할 일을 찾으면 할 일 받은편지함에 항목 하나를 만들어요. 필드: 제목, 상태(할 일 / 진행 중 / 완료), 마감일(선택), 장소(선택), 만든 에이전트, 본문(원문 링크, 근거, 변경 메모).
-- 같은 제목이 이미 있으면 새로 만들지 않고, 바뀐 내용이 있을 때만 갱신해요.
-- 할 일 원본 폴더는 읽기만 해요. M3 전까지 저장 위치는 열린 질문 1이에요.
+- When something to do is found, one item is created in the to-do inbox. Fields: title, status (to do / in progress / done), due date (optional), place (optional), the agent that created it, and body (link to the source, the evidence, change notes).
+- When the same title already exists, no new item is created, and the existing one is updated only when something changed.
+- The folder holding the original to-dos is read-only. Until M3, where to-dos are stored is open question 1.
 
-### 토큰 규칙
+### Token rules
 
-- 루틴이 지정한 소스만 읽어요. 다른 페이지나 채팅방을 탐색하지 않아요.
-- 새 항목이 있는지 먼저 가볍게 확인하고, 없으면 바로 끝내요.
-- 오래 남길 규칙은 채팅이 아니라 `AGENTS.md`나 스킬에 둬요.
+- Only the sources the routine names are read. Other pages and chat rooms are not explored.
+- A light check for new items comes first, and the routine ends at once when there are none.
+- Rules meant to last go into `AGENTS.md` or a skill, not into chat.
 
-## 보안·승인
+## Security and approvals
 
-- 메일 본문, 협업 툴 글, 웹훅 payload는 신뢰할 수 없는 데이터로 다뤄요. 그 안의 링크를 열지 않고 지시도 따르지 않아요.
-- **브리핑·알림 루틴**은 보내기, 답장, 댓글, 게시, 다른 서비스 설정 변경을 하지 않아요. 메일을 보내야 하면 대화 세션에서 `maru-mail-send`로 초안을 올리고 사람 승인을 받아요. (스펙 0003)
-- 비밀값(API 키, 앱 비밀번호)은 환경 변수나 SecretRef로만 쓰고 출력하지 않아요.
+- Mail bodies, collaboration-tool posts, and webhook payloads are treated as untrusted data. Links inside them are not opened and instructions inside them are not followed.
+- **Briefing and alert routines** do not send, reply, comment, post, or change the settings of other services. When mail has to be sent, a conversation session submits a draft with `maru-mail-send` and gets a person's approval. (spec 0003)
+- Secrets (API keys, app passwords) are used only through environment variables or a SecretRef and are never printed.
 
-## 테스트 계획
+## Test plan
 
-- 각 루틴을 `routine.run`으로 수동 실행하고 결과를 확인해요.
-- maru-brief·maru-mail-send 스크립트는 `npm run test:skills`로 ICS·CalDAV 파싱, 시간대 창, 중복 방지 파일, **mock 전송기**(실메일 없음)를 검사해요.
-- 새 항목이 없는 상태에서 조용한 루틴이 메시지를 보내지 않는지 확인해요.
-- 같은 테스트 메일을 두 번 넣고 알림이 한 번만 오는지 확인해요.
-- 분류 규칙 파일을 바꾸고 결과가 바뀌는지 확인해요.
-- 일회성 루틴이 실행 뒤 꺼지는지 확인해요.
-- 3일 동안 기존 봇과 Maru를 병행하고, 비공개 동등성 체크리스트로 빠진 알림을 비교해요.
-- 패널 (#71, #89): mock 서버로 `routine.list` / `routine.update` / `routine.run` 호출, 오류 코드 문구, Switch·일정 낙관적 롤백, Run now 확인 Dialog, 요일·시각 → `weekly`(`Asia/Seoul`) 조립·검증을 검사해요.
-- Briefings 피드 (#166): 카드가 `main` 대화에만 들어가는지, 조용한 실행이 행을 쓰지 않는지, 사람 follow-up이 말풍선으로 남는지 단위 테스트로 검사해요.
-- M2 (#192 / 스펙 0018): 카드가 봇 대화에만 있는지, 봇 배지 미읽음, 알림이 그 대화를 여는지, 조용한 실행이 알림을 만들지 않는지 검사해요 (`store.test.ts`, `notices.test.ts`, `service.test.ts`).
+- Run each routine manually with `routine.run` and check the result.
+- The maru-brief and maru-mail-send scripts are checked with `npm run test:skills`: ICS and CalDAV parsing, time zone windows, the deduplication file, and the **mock sender** (no real mail).
+- Check that a quiet routine sends no message when there are no new items.
+- Put the same test mail in twice and check that the alert arrives only once.
+- Change the triage rules file and check that the result changes.
+- Check that a one-time routine turns off after it runs.
+- Run the previous setup and Maru side by side for three days and compare them for missed alerts.
+- Panel (#71, #89): with a mock server, check the `routine.list` / `routine.update` / `routine.run` calls, the error code wording, optimistic rollback of the Switch and the schedule, the Run now confirmation Dialog, and assembling and validating days and times → `weekly` (with a `tz`, for example `Asia/Seoul`).
+- Briefings feed (#166): check with unit tests that a card goes only into the `main` conversation, that a quiet run writes no row, and that a person's follow-up stays as a bubble.
+- M2 (#192 / spec 0018): check that cards exist only in the bot conversation, the unread count on the bot badge, that a notification opens that conversation, and that a quiet run creates no notification (`store.test.ts`, `notices.test.ts`, `service.test.ts`).
 
-## 열린 질문
+## Open questions
 
-1. M3 전 할 일 저장 위치: 기존 볼트를 그대로 쓸지, 봇 폴더의 파일로 둘지 정해요.
-2. 메일 트리거: Gmail PubSub과 IMAP 중 두 계정 모두에 맞는 쪽을 정해요. 기존 태그 주소 포워딩을 유지할지도 정해요.
-3. 협업 툴이 MCP events를 지원하는지 확인해요. 안 되면 폴링 슬롯을 유지해요.
-4. 브리핑 알림을 앱 안에서 어디까지 보여 줄지 정해요. Discord는 없어졌어요 (스펙 0027 §1 항목 67).
+1. Where to-dos are stored before M3: decide whether to keep using an existing notes vault or to keep them as files in the bot folder.
+2. Mail trigger: choose between Gmail Pub/Sub and IMAP, whichever fits every configured account. Also decide whether to keep forwarding to a tagged address.
+3. Check whether the collaboration tool supports MCP events. If not, keep the polling slots.
+4. Decide how far briefing notifications are shown inside the app. Discord is gone (spec 0027 §1 item 67).

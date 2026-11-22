@@ -11,8 +11,7 @@ The installed Maru desktop app (macOS arm64 and Linux x64 AppImage) checks a
 public release host feed, downloads a newer build in the background, and
 restarts into it after the user agrees. Stable uses
 `https://releases.maru.chaeyn.com/desktop/latest`. Opt-in Beta and Nightly
-channels use `…/desktop/beta` and `…/desktop/nightly`. The GitHub repo can stay
-private. Unpackaged and unsigned builds stay quiet.
+channels use `…/desktop/beta` and `…/desktop/nightly`. Updates do not depend on GitHub. Unpackaged and unsigned builds stay quiet.
 
 ## User stories
 
@@ -186,9 +185,9 @@ selects the feed prefix (`latest` default). `nightly` also mirrors to `dev`.
 `desktop/beta/`; `nightly` → `desktop/nightly/`; legacy `dev` →
 `desktop/dev/`). An explicit `MARU_VERSION` still pins `desktop/<tag>/`.
 
-### Private repository
+### No GitHub dependency
 
-The source repo stays private. Public install and update traffic use R2 only.
+Install and update traffic use R2 only.
 No `GH_TOKEN` is required on user machines for desktop updates or `install.sh`.
 
 ## Test plan

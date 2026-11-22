@@ -1,0 +1,22 @@
+# Optional plugins
+
+Plugins in this folder are not in the built-in catalog (`catalog/`), so `maru plugin search` does not list them and Maru Server does not install them on its own. Install one from a checkout:
+
+```sh
+maru plugin install --folder plugins/<name>
+maru plugin rm <name>
+```
+
+A plugin installed from a folder is not trusted the way a catalog plugin is: the read-only tools of its connectors are not allowed automatically.
+
+| Plugin | What it adds | Needs |
+|---|---|---|
+| [`flow`](flow/) | A connector that reads the tasks assigned to you in the flow collaboration service. | The address of a flow MCP server for your workspace. The plugin does not provide one. |
+| [`maru-brief`](maru-brief/skills/maru-brief/SKILL.md) | The `maru-brief` skill: morning and evening briefings and new-item alerts from Google Calendar, Gmail and, when configured, iCloud Calendar and flow tasks. | The `gog` Google CLI, signed in. |
+| [`maru-mail-send`](maru-mail-send/skills/maru-mail-send/SKILL.md) | The `maru-mail-send` skill: sends a mail draft through `gog` after the draft is approved in Maru. | The `gog` Google CLI, signed in. |
+
+`maru-brief` and `maru-mail-send` are written in Korean and produce Korean output. The briefing uses the `Asia/Seoul` time zone unless `brief.json` sets another one. They were built for one setup and are kept here as working examples; adapt them before relying on them elsewhere.
+
+## Moving from a built-in copy
+
+Earlier versions shipped `maru-brief`, `maru-mail-send` and `flow` built in. Maru Server removes its old links to the two skills on start. Install the plugins above to keep using them. A `flow` plugin that is already installed keeps working.
