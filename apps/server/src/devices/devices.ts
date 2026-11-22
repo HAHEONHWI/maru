@@ -3,15 +3,16 @@ import type { DatabaseSync } from "node:sqlite";
 import { helloSignedText, type Device, type Params } from "@chaeyn/maru-protocol";
 import { isSshHost } from "@chaeyn/maru-runner";
 import { appendEvent, withTransaction } from "../db/database.js";
-import { text, textOrNull, type Row } from "../db/rows.js";
+import { jsonOrNull, text, textOrNull, type Row } from "../db/rows.js";
 import { MethodError } from "../protocol/errors.js";
 import type { PendingPairing } from "./pairing.js";
+import { statusOf } from "./capacity.js";
 import { probeSshHost } from "./ssh.js";
 
 const ED25519_PUBLIC_KEY_BYTES = 32;
 const KEY_LIMIT = 256;
 
-const DEVICE_COLUMNS = "id, name, kind, ssh_alias, paired_at, last_seen_at, revoked_at";
+const DEVICE_COLUMNS = "id, name, kind, ssh_alias, paired_at, last_seen_at, revoked_at, capacity";
 
 const sshKeys = new WeakMap<DatabaseSync, Map<string, string>>();
 const renameKeys = new WeakMap<DatabaseSync, Map<string, string>>();
@@ -30,7 +31,9 @@ export function listDevices(db: DatabaseSync): Device[] {
 
 export function readFreeMemory(db: DatabaseSync): Map<string, number> {
   const rows = db
-    .prepare("SELECT id, json_extract(capacity, '$.freeMemory') AS free FROM devices WHERE capacity IS NOT NULL")
+    .prepare(
+      "SELECT id, json_extract(capacity, '$.freeMemory') AS free FROM devices WHERE json_extract(capacity, '$.state') = 'online'",
+    )
     .all();
   const known = new Map<string, number>();
   for (const row of rows) {
@@ -201,6 +204,7 @@ function toDevice(row: Row): Device {
     pairedAt: textOrNull(row, "paired_at"),
     lastSeenAt: textOrNull(row, "last_seen_at"),
     revoked: textOrNull(row, "revoked_at") !== null,
+    ...statusOf(kind, jsonOrNull(row, "capacity")),
   };
   if (kind === "ssh") {
     const sshAlias = textOrNull(row, "ssh_alias");

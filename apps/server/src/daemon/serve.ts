@@ -16,6 +16,7 @@ import {
 import { ensureShippedSkills } from "../skills/skills.js";
 import { installToolRunner } from "../tools/run.js";
 import { SCHEMA_VERSION } from "../db/schema.js";
+import { startCapacitySweep } from "../devices/capacity.js";
 import { registerPrimary } from "../devices/devices.js";
 import { PairingCodes } from "../devices/pairing.js";
 import { startDailyJob } from "../daily/daily.js";
@@ -33,6 +34,7 @@ import type { Keychain } from "../secrets/keychain.js";
 import { openSecretStore, secretsFile, type SecretStore } from "../secrets/store.js";
 import { handleHttp } from "./http.js";
 import { startJoinedDaemon } from "../join/daemon.js";
+import type { ReportTimer } from "../join/report.js";
 import { fileExists, joinFile } from "../join/files.js";
 import {
   armExitDeadline,
@@ -79,6 +81,7 @@ export interface ServeOptions {
   readonly code?: string;
   readonly retryMs?: number;
   readonly idleMs?: number;
+  readonly reportTimer?: ReportTimer;
   readonly onJoinEvent?: (frame: EventFrame) => void;
   /** Home directory used only to recognize the OpenClaw state directory. */
   readonly home?: string;
@@ -288,6 +291,7 @@ async function openListeners(options: ServeOptions, paths: DataPaths, host: stri
     const stopDaily = startDailyJob(services);
     const watcher = createWorkerWatcher(services, options.workerWatchMs);
     watcher.start();
+    const stopCapacity = startCapacitySweep(services);
     return {
       paths,
       host,
@@ -303,6 +307,7 @@ async function openListeners(options: ServeOptions, paths: DataPaths, host: stri
         maintenance.stop();
         stopScheduler();
         stopDaily();
+        stopCapacity();
       },
       stopWorkers: () => watcher.stop(),
     };

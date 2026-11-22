@@ -19,6 +19,7 @@ import type { LoopHost } from "../loop/engine.js";
 import type { Caller } from "../protocol/dispatch.js";
 import { MethodError } from "../protocol/errors.js";
 import { readBot } from "../bots/bots.js";
+import { refreshSshCapacity, sshCapacityProbe, type CapacityProbe } from "../devices/capacity.js";
 import { listDevices, readDevice, readFreeMemory } from "../devices/devices.js";
 import { listPins } from "../devices/pins.js";
 import { openSource, requireRunnable } from "../runs/runs.js";
@@ -65,6 +66,7 @@ const relaunching = new WeakMap<DatabaseSync, Map<string, Promise<Worker>>>();
 export interface WorkerHost extends LoopHost {
   readonly dataDir: string;
   readonly runEnv: NodeJS.ProcessEnv;
+  readonly probeCapacity?: CapacityProbe;
 }
 
 export interface WorkerPlace {
@@ -115,6 +117,7 @@ export async function startWorkerNow(host: WorkerHost, caller: Caller, params: P
   if (!launching || !fresh) return worker;
   const settings = readSettings(host.db);
   const folder = params.folder ?? settings.folder ?? HOME_FOLDER;
+  await refreshSshCapacity(host.db, host.now, host.probeCapacity ?? sshCapacityProbe(host.dataDir, host.runEnv));
   const placement = placeWorker(placeInputOf(host.db, worker.bot, folder, params.device ?? null, settings.device));
   if (!placement.placed) {
     const waiting = settleWorker(host, worker.id, {

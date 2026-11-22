@@ -92,6 +92,22 @@ export function integer(options: { readonly min?: number; readonly max?: number 
   };
 }
 
+export function number(options: { readonly min?: number; readonly max?: number } = {}): Schema<number> {
+  const min = options.min ?? -Number.MAX_VALUE;
+  const max = options.max ?? Number.MAX_VALUE;
+  return {
+    check: (value, path, issues) => {
+      if (typeof value !== "number" || !Number.isFinite(value)) {
+        return fail(issues, path, "must be a finite number");
+      }
+      if (value < min || value > max) {
+        return fail(issues, path, `must be between ${String(min)} and ${String(max)}`);
+      }
+      return true;
+    },
+  };
+}
+
 export const boolean: Schema<boolean> = {
   check: (value, path, issues) =>
     typeof value === "boolean" || fail(issues, path, "must be true or false"),

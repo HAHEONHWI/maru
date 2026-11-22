@@ -45,6 +45,13 @@ export class Hub {
     this.#subscribers.delete(subscriber);
   }
 
+  connected(device: string): boolean {
+    for (const subscriber of this.#subscribers) {
+      if (subscriber.device === device) return true;
+    }
+    return false;
+  }
+
   /** Send each connection what was stored since its `sentSeq`. Call after every write. */
   flush(): void {
     for (const subscriber of this.#subscribers) this.#pump(subscriber);
