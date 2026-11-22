@@ -525,7 +525,6 @@ describe('runs IPC', () => {
       folder: '~/code',
     })) as { ok: true; terminal: { key: string } }
     const id = opened.terminal.key.split('/')[2] ?? ''
-    // `exit` closed the window, so kill-window finds nothing.
     expect(t.tmux.state.windows.has(`maru-term\t${id}`)).toBe(false)
 
     expect(await t.invoke(RUNS_CHANNEL.closeTerminal, opened.terminal.key)).toEqual({ ok: true })
@@ -571,7 +570,6 @@ describe('runs IPC', () => {
   })
 
   it('logs why a shell could not spawn, not only in the pane', async () => {
-    // Like node-pty on macOS when spawn-helper cannot run.
     const t = setup(root, auditFile, {
       shell: () => 'E no-tmux\n',
       spawnError: new Error('posix_spawnp failed.'),

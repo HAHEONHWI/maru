@@ -2,8 +2,6 @@
 # Maru one-line installer: the desktop app (default) or Maru Server (--server).
 # Usage: curl -fsSL https://maru.chaeyn.com/install.sh | sh
 #        curl -fsSL https://maru.chaeyn.com/install.sh | sh -s -- --server
-# The landing page serves this file; downloads come from the public R2 host
-# https://releases.maru.chaeyn.com.
 #
 # Env:
 #   MARU_VERSION         release tag or "latest" (default: latest). Accepts v0.2.1 or 0.2.1
@@ -39,14 +37,10 @@ INSTALL_TARGET="desktop"
 RUN_SERVICE_INSTALL=0
 LINUX_INSTALL_MODE=""
 
-# First line after the shebang of the maru command that --server writes. Both
-# installs use it to tell the server command from the desktop launcher.
 SERVER_LAUNCHER_MARK="# maru-server-launcher"
 SERVER_NODE_MAJOR=24
 SERVER_WORKSPACE="@chaeyn/maru-server"
 
-# Keep package commands in sync with apps/desktop/src/shared/required-tools.ts (spec 0022).
-# Literal $() for the printed Homebrew bootstrap; never evaluate it here.
 # shellcheck disable=SC2016
 HOMEBREW_INSTALL_COMMAND='/bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)"'
 
@@ -107,7 +101,6 @@ info() {
 }
 
 normalize_version_path() {
-  # latest stays latest; 0.2.1 -> v0.2.1; v0.2.1 stays.
   case "$1" in
     latest) printf '%s\n' "latest" ;;
     v*) printf '%s\n' "$1" ;;
@@ -439,7 +432,6 @@ if [ "${INSTALL_TARGET}" = "server" ]; then
   exit 0
 fi
 
-# Stable asset names published under desktop/<version>/ and desktop/latest/.
 case "${os}:${arch}" in
   Darwin:arm64 | Darwin:aarch64)
     PLATFORM="macos-arm64"
@@ -468,9 +460,6 @@ need_cmd awk
 need_cmd tr
 
 resolve_release_path() {
-  # Explicit MARU_VERSION pins desktop/<tag>/. Otherwise MARU_CHANNEL picks
-  # desktop/latest (stable), desktop/beta, desktop/nightly, or desktop/dev
-  # (legacy Nightly mirror for older Development clients).
   case "${MARU_VERSION}" in
     latest)
       case "${MARU_CHANNEL}" in
@@ -616,18 +605,14 @@ run_dep_cmd() {
       if ! confirm_dep_sudo "${cmd}"; then
         return 0
       fi
-      # shellcheck disable=SC2086
       sh -c "${cmd}" || info "host tool install failed; run: ${cmd}"
       ;;
     *)
-      # shellcheck disable=SC2086
       sh -c "${cmd}" || info "host tool install failed; run: ${cmd}"
       ;;
   esac
 }
 
-# Install required host tools after the app (tmux; libfuse2 on Linux when missing).
-# Catalog: apps/desktop/src/shared/required-tools.ts
 install_host_deps() {
   if [ "${NO_DEPS}" -eq 1 ]; then
     info "skipping host tool installs (--no-deps)"
@@ -761,7 +746,6 @@ fi
 info "checksum ok"
 
 confirm_sudo() {
-  # Never escalate silently. Ask only when a previous non-sudo attempt failed.
   if [ ! -t 0 ]; then
     die "install directory ${DEST_DIR} is not writable and no TTY to ask for sudo. Set MARU_INSTALL_DIR to a writable path (e.g. ~/Applications or ~/.local/bin)."
   fi
@@ -809,7 +793,6 @@ install_macos_dmg() {
 }
 
 write_maru_launcher() {
-  # Launcher lives next to maru.AppDir; resolves AppRun relative to the script path.
   launcher_path="$1"
   launcher_tmp="${launcher_path}.new.$$"
   # shellcheck disable=SC2016

@@ -1,15 +1,4 @@
 #!/usr/bin/env node
-/**
- * Launch a local coding agent and keep its Worker record updated.
- *
- * Prefer tmux (default). Use --no-tmux for a plain child process whose stdin
- * receives follow-ups. A supervisor owns the agent: it mirrors the output tail
- * into the record, applies Desktop steer/stop/release requests from the
- * control inbox, and finishes the record when the agent exits. The CLI starts
- * the supervisor in the background and returns; --wait runs it in the
- * foreground instead.
- */
-
 import { spawn, spawnSync } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import {
@@ -49,12 +38,8 @@ const CONTROL_CHARS = /[\x00-\x08\x0b-\x1f\x7f]/g
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 
-/**
- * @param {string[]} argv
- */
 export function parseLaunchArgs(argv) {
   const args = [...argv]
-  /** @type {Record<string, string | boolean>} */
   const flags = {}
   while (args.length) {
     const flag = args.shift()
@@ -72,30 +57,14 @@ export function parseLaunchArgs(argv) {
   return flags
 }
 
-/** Maru's own run engine names (spec 0005 `meta.txt`). */
 const RUN_ENGINES = { claude: 'claude-code', codex: 'codex', cursor: 'cursor' }
 
-/**
- * Where Maru Desktop looks for runs on this machine (Settings → Workspaces).
- * `none` turns registration off.
- *
- * @param {Record<string, string | boolean>} flags
- * @param {NodeJS.ProcessEnv} [env]
- */
 export function resolveRunsRoot(flags, env = process.env) {
   const raw = String(flags['runs-root'] ?? env.MARU_RUNS_ROOT ?? '~/.maru/runs').trim()
   if (raw === '' || raw === 'none') return null
   return raw === '~' || raw.startsWith('~/') ? join(homedir(), raw.slice(1)) : raw
 }
 
-/**
- * Registers the tmux window as a spec 0005 run, so Maru lists it at this
- * location and Take control opens it in a terminal pane (watching first,
- * then read-write). The window carries the run's tty.log; `notify=0` because
- * the Worker record already reports the finish.
- *
- * @param {{ runsRoot: string, id: string, target: string, engine: string, session?: string }} input
- */
 export function registerRun(input) {
   const dir = join(input.runsRoot, input.id)
   if (existsSync(join(dir, 'started_at'))) throw new Error(`run ${input.id} already exists in ${input.runsRoot}`)
@@ -109,10 +78,6 @@ export function registerRun(input) {
   return dir
 }
 
-/**
- * @param {string} dir
- * @param {{ status: string, output: string }} result
- */
 export function finishRun(dir, result) {
   if (result.status === 'cancelled') {
     writeFileSync(join(dir, '.stopped'), `${nowIso()}\n`, { mode: 0o600 })
@@ -124,11 +89,6 @@ export function finishRun(dir, result) {
   writeFileSync(join(dir, 'ended_at'), `${nowIso()}\n`, { mode: 0o600 })
 }
 
-/**
- * `--bin` runs any agent CLI; `--engine` then only names it for Maru.
- *
- * @param {Record<string, string | boolean>} flags
- */
 export function buildLaunchCommand(flags) {
   const engine = String(flags.engine ?? 'claude')
   if (!ENGINE_RE.test(engine)) throw new Error('engine must be a short name')
@@ -141,13 +101,6 @@ export function buildLaunchCommand(flags) {
   return { bin, args: ['--', prompt], engine }
 }
 
-/**
- * Terminal text as a person reads it: no escape codes, carriage-return
- * redraws collapsed, credential-looking lines redacted.
- *
- * @param {string} raw
- * @param {number} [max]
- */
 export function readableText(raw, max = OUTPUT_CHARS) {
   const text = raw
     .replace(ANSI, '')
@@ -160,9 +113,6 @@ export function readableText(raw, max = OUTPUT_CHARS) {
   return text.length > max ? text.slice(-max) : text
 }
 
-/**
- * @param {string} path
- */
 function readTail(path) {
   let fd
   try {
@@ -179,9 +129,6 @@ function readTail(path) {
   }
 }
 
-/**
- * @param {string[]} tmuxArgs
- */
 async function defaultTmux(tmuxArgs) {
   const child = spawn('tmux', tmuxArgs, { stdio: ['ignore', 'pipe', 'pipe'] })
   let stdout = ''
@@ -196,14 +143,6 @@ async function defaultTmux(tmuxArgs) {
   return { ok: code === 0, stdout, stderr }
 }
 
-/**
- * @param {{
- *   flags: Record<string, string | boolean>,
- *   spawnImpl?: typeof spawn,
- *   runTmux?: (args: string[]) => Promise<{ ok: boolean, stdout?: string, stderr?: string }>,
- *   waitMs?: (ms: number) => Promise<void>,
- * }} options
- */
 export async function runLaunch(options) {
   const { flags } = options
   const id = String(flags.id ?? '')
@@ -216,8 +155,6 @@ export async function runLaunch(options) {
   mkdirSync(jobsDir, { recursive: true, mode: 0o700 })
 
   const { bin, args: promptArgs, engine } = buildLaunchCommand(flags)
-  // Claude Code writes its session where the id says, which gives the Worker a real conversation.
-  // `--engine claude --bin <wrapper>` is still Claude Code behind a wrapper script.
   const claudeSession = engine === 'claude' || basename(bin) === 'claude' ? randomUUID() : null
   const args = claudeSession ? ['--session-id', claudeSession, ...promptArgs] : promptArgs
   const useTmux = flags['no-tmux'] !== true
@@ -234,21 +171,17 @@ export async function runLaunch(options) {
         ...(typeof flags.session === 'string' ? { session: flags.session } : {}),
       })
     : null
-  // A registered run owns the terminal log; the Worker's log path points at it.
   const logPath = runDir ? join(runDir, 'tty.log') : jobLog
   if (runDir) {
     try {
       symlinkSync(logPath, jobLog)
-    } catch {
-      // An old log from a reused id stays; the supervisor reads logPath directly.
-    }
+    } catch {}
   } else {
     writeFileSync(logPath, '', { encoding: 'utf8', mode: 0o600 })
   }
   const runTmux = options.runTmux ?? defaultTmux
   const waitMs = options.waitMs ?? sleep
 
-  /** @type {Record<string, string | boolean | undefined>} */
   const startFlags = {
     id,
     title,
@@ -269,26 +202,20 @@ export async function runLaunch(options) {
   if (claudeSession) record.claudeSessionId = claudeSession
   if (useTmux) record.attach = { kind: 'tmux', target }
   if (!supervised) {
-    // Nobody drains the control inbox without the supervisor, so only offer the terminal.
     delete record.control
     record.capabilities = useTmux ? ['takeControl'] : []
   }
 
-  // The inbox exists before the record, so Desktop never finds a worker it cannot reach.
   writeControlFile(jobsDir, emptyControlFile(id))
   let current = writeJob(jobsDir, record)
   let lastWrite = Date.now()
-  /** @param {Record<string, unknown>} fields */
   const update = (fields) => {
     current = writeJob(jobsDir, { ...current, ...fields, updatedAt: nowIso() })
     lastWrite = Date.now()
   }
 
-  /** @type {import('node:child_process').ChildProcess | null} */
   let child = null
-  /** @type {{ code: number | null } | null} */
   let exited = null
-  /** @type {Promise<void>} */
   let exit = Promise.resolve()
 
   if (useTmux) {
@@ -348,7 +275,6 @@ export async function runLaunch(options) {
   let stopRequested = false
   let lastOutput = ''
   let lastTranscript = ''
-  /** @type {string | null} */
   let sessionPath = null
   const readSession = () => {
     if (!claudeSession) return ''
@@ -357,7 +283,6 @@ export async function runLaunch(options) {
   }
   const runningProgress = useTmux ? `tmux ${target}` : 'background process'
   const mirrorOutput = () => {
-    /** @type {Record<string, unknown>} */
     const fields = {}
     const output = readableText(readTail(logPath))
     if (output && output !== lastOutput) {
@@ -371,7 +296,6 @@ export async function runLaunch(options) {
       lastTranscript = json
       fields.transcript = turns
     }
-    // A finished Claude turn is a finished Worker; a follow-up after it opens the Worker again.
     if (jsonl) {
       const [status, progress] = claudeTurnEnded(jsonl) ? ['done', 'Finished'] : ['running', runningProgress]
       if (current.status !== status) Object.assign(fields, { status, progress })
@@ -379,7 +303,6 @@ export async function runLaunch(options) {
     if (Object.keys(fields).length > 0 || Date.now() - lastWrite > HEARTBEAT_MS) update(fields)
   }
 
-  /** @param {Record<string, unknown>} req */
   const applyControl = async (req) => {
     if (req.action === 'steer') {
       const text = typeof req.text === 'string' ? req.text.trim() : ''
@@ -403,7 +326,6 @@ export async function runLaunch(options) {
       return { ...req, status: 'done' }
     }
     if (req.action === 'release') {
-      // Take control is a terminal attach; there is nothing to hand back here.
       return { ...req, status: 'done' }
     }
     return { ...req, status: 'failed', error: `unknown action ${String(req.action)}` }
@@ -448,9 +370,6 @@ const SUPERVISOR_ENV = ['PATH', 'HOME', 'MARU_JOBS_DIR', 'MARU_RUNS_ROOT', 'CLAU
  * child still sits in the caller's cgroup and dies when that cgroup is
  * cleaned up, so with a systemd user manager it runs as its own transient
  * unit instead.
- *
- * @param {{ argv: string[], id: string, systemd: boolean, env?: NodeJS.ProcessEnv, stamp?: number }} input
- * @returns {{ command: string, args: string[], detached: boolean }}
  */
 export function supervisorCommand(input) {
   const env = input.env ?? process.env
@@ -470,10 +389,6 @@ function hasSystemdUser() {
   return !probe.error && probe.status === 0
 }
 
-/**
- * @param {{ command: string, args: string[], detached: boolean }} plan
- * @returns {Promise<boolean>}
- */
 async function startSupervisor(plan) {
   const child = spawn(plan.command, plan.args, { detached: plan.detached, stdio: 'ignore' })
   if (plan.detached) {
@@ -488,19 +403,11 @@ async function startSupervisor(plan) {
   return code === 0
 }
 
-/**
- * Starts the supervisor (`--wait`) in the background and returns once the
- * agent is running, so the caller is not blocked for the agent's lifetime.
- *
- * @param {string[]} argv
- * @param {Record<string, string | boolean>} flags
- */
 async function launchInBackground(argv, flags) {
   const { engine } = buildLaunchCommand(flags)
   const id = String(flags.id ?? '')
   if (!id || !flags.title) throw new Error('launch needs --id and --title')
   const jobsDir = resolveJobsDir(typeof flags['jobs-dir'] === 'string' ? flags['jobs-dir'] : undefined)
-  // Workers whose supervisor died earlier still say running; settle them first.
   reconcileWorkers({ jobsDir })
   const supervisor =
     hasSystemdUser() && (await startSupervisor(supervisorCommand({ argv, id, systemd: true })))
@@ -516,9 +423,7 @@ async function launchInBackground(argv, flags) {
       if (record.progress !== `Starting ${engine}`) {
         return { ok: true, record, supervisor }
       }
-    } catch {
-      // The supervisor has not written the record yet.
-    }
+    } catch {}
   }
   throw new Error(`worker ${id} did not start; see ${join(jobsDir, `${id}.log`)}`)
 }

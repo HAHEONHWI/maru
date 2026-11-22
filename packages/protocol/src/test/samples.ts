@@ -395,7 +395,6 @@ type MethodSamples = {
   readonly [M in MethodName]: { readonly params: readonly Params<M>[]; readonly result: readonly Result<M>[] };
 };
 
-/** One valid example per method shape; the type makes a missing method a compile error. */
 export const METHOD_SAMPLES: MethodSamples = {
   hello: {
     params: [

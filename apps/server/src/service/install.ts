@@ -17,11 +17,9 @@ export interface InstallServiceOptions {
   readonly dataDir: string;
   readonly execPath: string;
   readonly scriptPath: string;
-  /** `XDG_CONFIG_HOME` selects the systemd user directory. */
   readonly env?: NodeJS.ProcessEnv;
   readonly join?: string;
   readonly uid?: number;
-  /** Defaults to a real process. Tests pass a fake and never install on this machine. */
   readonly run?: CommandRunner;
   readonly capturePath?: PathCapture;
 }
@@ -31,12 +29,6 @@ export interface InstallResult {
   readonly unitPath: string;
 }
 
-/**
- * Write a user service and enable it. Linux encrypts a new 32-byte sealing
- * key with `systemd-creds` and points `LoadCredentialEncrypted=` at that blob.
- * macOS writes a LaunchAgent and leaves the key in the Keychain. Root and a
- * plain-text key file are refused.
- */
 export async function installService(options: InstallServiceOptions): Promise<InstallResult> {
   const uid = options.uid ?? process.getuid?.();
   if (uid === undefined) {
@@ -165,10 +157,7 @@ async function installLaunchd(
   };
 }
 
-/**
- * Encrypt a fresh key on `systemd-creds`'s stdin. `--user` is a global flag
- * and has to come before `encrypt`. The key is wiped before this returns.
- */
+/** `--user` is a global `systemd-creds` flag and has to come before `encrypt`. */
 async function encryptKey(run: CommandRunner, dest: string): Promise<void> {
   const key = randomBytes(KEY_BYTES);
   try {

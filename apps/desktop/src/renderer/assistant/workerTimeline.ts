@@ -5,13 +5,6 @@ import { isLiveWorker } from './workerView'
 
 type ToolTurn = Extract<WorkerTurn, { kind: 'tool' }>
 
-/**
- * A Worker's recorded conversation as the items Thread renders for a chat:
- * bubbles for prompts and replies, one "Worked" step list per unbroken run of
- * tool calls, and the bot's "Thinking…" line while the Worker is live and has
- * not replied last. Turns carry no times, so the step lists are untimed and
- * every item takes the Worker's start time.
- */
 export function workerTimeline(worker: WorkerView): TimelineItem[] {
   const live = isLiveWorker(worker)
   const at = Date.parse(worker.startedAt)

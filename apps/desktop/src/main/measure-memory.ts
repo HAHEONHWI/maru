@@ -38,10 +38,6 @@ export type MeasureMemoryOptions = {
   readonly ipc: IpcMain
   readonly active: boolean
   readonly panes: boolean
-  /**
-   * When measuring panes, force lean on (`true`) or off (`false`).
-   * Omit to run both in one process (less accurate); prefer separate HOME dirs.
-   */
   readonly panesLean?: boolean
   readonly userData: string
   readonly createMainWindow: () => Promise<void>
@@ -50,10 +46,6 @@ export type MeasureMemoryOptions = {
   readonly paneWindows: () => PaneWindowManager
 }
 
-/**
- * `Maru --measure-memory` (+ optional `--measure-memory-active` / `--measure-memory-panes`).
- * Panes mode seeds the #123 reference layout and compares lean off vs on.
- */
 export async function runMeasureMemory(options: MeasureMemoryOptions): Promise<void> {
   app.dock?.hide()
   session.defaultSession.setPermissionRequestHandler((_webContents, _permission, callback) =>
@@ -149,7 +141,6 @@ async function samplePanes(window: BrowserWindow, leanEnabled: boolean) {
       }));
     })()`,
   )
-  // Sample mid-burst (fixture writes for ~2.5s) so CPU reflects redraw cost.
   await sleep(1200)
   const during = summarizeAppMemory()
   await sleep(3000)
@@ -162,7 +153,6 @@ async function samplePanes(window: BrowserWindow, leanEnabled: boolean) {
     afterBurstIdle: idle,
     totalWorkingSetMb: idle.totalWorkingSetMb,
     byType: idle.byType,
-    // Prefer the busier sample; Chromium often reports 0 right as WASM loads.
     cpuPercent: Math.max(during.cpuPercent, idle.cpuPercent),
     fixture,
   }

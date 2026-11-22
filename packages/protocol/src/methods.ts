@@ -72,7 +72,6 @@ import { array, boolean, integer, nullable, object, oneOf, string, tagged, type 
 const empty = object({});
 const watermark = { eventSeq: seq };
 
-/** `connection.update` `default` and `conversation.send` `interrupt` accept `true` and nothing else. */
 const onlyTrue: Schema<true> = {
   check: (value, path, issues) => {
     if (value === true) return true;

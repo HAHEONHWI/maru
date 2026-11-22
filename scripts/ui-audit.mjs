@@ -1,38 +1,4 @@
 #!/usr/bin/env node
-/**
- * Broken-UI sweep: `npm run ui:audit`.
- *
- * Launches the built Electron app in fake mode (synthetic data, no Gateway, a
- * throwaway HOME, same launcher as bench-desktop), walks every screen state x
- * window size x theme, and for each one:
- *
- *   - takes a PNG screenshot,
- *   - runs DOM checks that a machine can judge (content past the window edge,
- *     page-level horizontal scroll, clipped text without an ellipsis,
- *     overlapping controls, broken images, tiny click targets),
- *   - collects uncaught errors and console.error calls.
- *
- * Output (gitignored): .ui-audit/latest/
- *   shots/<scenario>__<state>__<size>__<theme>.png
- *   report.json   every shot with its machine findings
- *   report.md     the same, for a human or an AI reviewer
- *
- * The machine checks only catch what a rule can describe. An AI reviewer (see
- * .claude/skills/ui-audit/SKILL.md) then looks at the screenshots for the
- * rest: wrong contrast, awkward alignment, empty states without a message.
- *
- * Options:
- *   --skip-build           use the existing apps/desktop/out as is
- *   --only <a,b>           states to run (default: all)
- *   --sizes <a,b>          window sizes to run (default: all)
- *   --themes <a,b>         light, dark (default: both)
- *   --out <dir>            output folder (default .ui-audit/latest)
- *   --baseline <dir>       an earlier output folder; shots whose pixels did not
- *                          change are marked "unchanged" so a reviewer can skip them
- *   --list                 print the states and sizes, run nothing
- *
- * Linux without a display re-runs itself under xvfb-run.
- */
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import {
@@ -69,11 +35,6 @@ const SETTINGS_TABS = [
   "Usage",
 ];
 
-/**
- * A state is reached from a freshly loaded chat. `enter` runs in the page and
- * resolves once the state is on screen. Every state ends by reloading, so
- * states never leak into each other.
- */
 export const STATES = [
   { id: "chat", scenario: "default", enter: null },
   { id: "chat-bot2", scenario: "default", enter: ["bot", 2] },
@@ -140,7 +101,6 @@ export const STATES = [
     scenario: "group",
     enter: ["group", "button[aria-label='Design review, 3 bots']"],
   },
-  // Scrolled away from the latest message so the scroll-to-bottom button is on screen.
   { id: "chat-scrolled", scenario: "long", enter: ["scroll-up"] },
   { id: "sidebar-pins", scenario: "default", enter: ["roster"] },
   { id: "group-live", scenario: "group", enter: ["group-live"] },
@@ -402,7 +362,6 @@ export function parseArgs(argv) {
   return options;
 }
 
-/** Picks the matrix entries the options ask for; unknown names are an error. */
 export function selectMatrix(options) {
   const pick = (all, wanted, key, name) => {
     if (!wanted) return all;
@@ -423,12 +382,6 @@ export function shotName(scenario, state, size, theme) {
   return `${scenario}__${state}__${size}__${theme}.png`;
 }
 
-/* ------------------------------------------------------------------------ */
-/* In-page code. Everything below up to the next banner is serialized into   */
-/* the renderer, so it must not use anything from module scope.              */
-/* ------------------------------------------------------------------------ */
-
-/** Installed before the app loads: records errors and freezes motion. */
 const PAGE_INIT = `
   window.__uiAudit = { errors: [] };
   addEventListener("error", (event) => {
@@ -449,7 +402,6 @@ const PAGE_INIT = `
   });
 `;
 
-/** Puts the app into one state. Resolves when it is on screen. */
 export async function enterState(action, arg, mac) {
   const wait = (test, label, ms = 5000) =>
     new Promise((resolve, reject) => {
@@ -626,9 +578,6 @@ export async function enterState(action, arg, mac) {
     return wait(() => document.querySelector(".thread-scroll"), "thread").then(
       (box) => {
         box.scrollTop = 0;
-        // Pausing follow shows the button. A scroll event while still near the
-        // bottom would hide it again, so only settle the position when the
-        // thread is actually taller than the view.
         box.dispatchEvent(
           new WheelEvent("wheel", { deltaY: -120, bubbles: true }),
         );
@@ -1260,7 +1209,6 @@ export async function enterState(action, arg, mac) {
         () => tab.getAttribute("aria-selected") === "true",
         `tab ${arg} selected`,
       ).then(() => {
-        // A focus ring on the tab would show in every settings shot.
         if (document.activeElement instanceof HTMLElement)
           document.activeElement.blur();
         return true;
@@ -1270,7 +1218,6 @@ export async function enterState(action, arg, mac) {
   throw new Error(`unknown state action ${action}`);
 }
 
-/** Two frames and a short pause, so layout and lazy images settle. */
 function settle() {
   return new Promise((resolve) =>
     requestAnimationFrame(() =>
@@ -1279,7 +1226,6 @@ function settle() {
   );
 }
 
-/** Machine-checkable layout problems in the current state. */
 function inspect() {
   const findings = [];
   const add = (kind, element, detail) => {
@@ -1300,7 +1246,6 @@ function inspect() {
   };
   const vw = document.documentElement.clientWidth;
   const vh = document.documentElement.clientHeight;
-  /** Hidden by itself or by any ancestor (hover-only toolbars sit at opacity 0). */
   const shown = (el) => {
     for (
       let node = el;
@@ -1322,7 +1267,6 @@ function inspect() {
     const rect = el.getBoundingClientRect();
     return rect.width > 0 && rect.height > 0 ? rect : null;
   };
-  /** The part of an element that is really on screen after every clipping ancestor. */
   const onScreen = (el) => {
     const rect = visible(el);
     if (!rect) return null;
@@ -1357,7 +1301,6 @@ function inspect() {
       height: box.bottom - box.top,
     };
   };
-  /** True when an ancestor clips this element (so it cannot spill on screen). */
   const clippedByAncestor = (el, rect) => {
     for (
       let node = el.parentElement;
@@ -1389,7 +1332,6 @@ function inspect() {
     )
       continue;
     const rect = visible(el);
-    // Visually hidden helpers (1px boxes) are for screen readers, not layout.
     if (!rect || rect.width <= 1 || rect.height <= 1) continue;
     const style = getComputedStyle(el);
 
@@ -1433,7 +1375,6 @@ function inspect() {
         !item.el.closest("[aria-hidden='true'], [data-ui-audit-ignore]"),
     );
   for (const { el, rect, full } of controls) {
-    // A control half scrolled out of its list is not small, just clipped.
     const whole =
       Math.abs(rect.width - full.width) < 1 &&
       Math.abs(rect.height - full.height) < 1;
@@ -1475,9 +1416,7 @@ function inspect() {
         one.rect.width * one.rect.height,
         two.rect.width * two.rect.height,
       );
-      // Only real collisions: the overlap covers a quarter of the smaller control.
       if ((w * h) / smaller < 0.25) continue;
-      // Stacked layers (a dialog over the page) are fine; same-layer overlap is not.
       const top = document.elementFromPoint(
         Math.max(one.rect.left, two.rect.left) + w / 2,
         Math.max(one.rect.top, two.rect.top) + h / 2,
@@ -1521,10 +1460,6 @@ function inspect() {
   return findings;
 }
 
-/* ------------------------------------------------------------------------ */
-/* Node side.                                                                */
-/* ------------------------------------------------------------------------ */
-
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 async function setSize(cdp, size) {
@@ -1548,7 +1483,6 @@ async function resetRosterAuditState() {
 
 async function reload(cdp) {
   await cdp.send("Page.reload", { ignoreCache: false });
-  // The old document can answer pageReady before the reload replaces it.
   await sleep(150);
   await cdp.evaluate(pageReady);
 }
@@ -1582,7 +1516,7 @@ async function runScenario(name, states, sizes, themes, options, mac) {
       for (const state of states) {
         await setSize(cdp, sizes[sizes.length - 1]);
         await reload(cdp);
-        await cdp.evaluate(inspect); // drop load-time noise into the void
+        await cdp.evaluate(inspect);
         let enterError = null;
         if (state.enter) {
           try {

@@ -133,7 +133,6 @@ export function nextConnectionState(state: ConnectionState, signal: ConnectionSi
   }
 }
 
-/** sha256 hex of canonical JSON. Objects use sorted keys, arrays keep order, and undefined is rejected. */
 export function definitionHash(tool: {
   readonly name: string;
   readonly title: string;
@@ -1289,7 +1288,6 @@ function sealsCredential(connector: Connector): boolean {
   return connector.auth === "oauth" || hasSecret(connector);
 }
 
-/** Seal key for a connection. The slash cannot appear in an account id. */
 function connectionSecretId(id: string): string {
   return `connection/${id}`;
 }

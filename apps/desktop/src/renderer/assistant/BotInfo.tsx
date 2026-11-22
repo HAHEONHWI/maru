@@ -14,7 +14,6 @@ import type { SettingsSection } from './Sidebar'
 import { IconButton } from './ui'
 import './bot-computer.css'
 
-/** Per-bot folders shown as work files (spec 0020 layout). */
 const WORK_TYPES: readonly { type: MemoryType; label: string }[] = [
   { type: 'work', label: 'work/' },
   { type: 'artifacts-code', label: 'artifacts/code/' },
@@ -100,11 +99,6 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
   )
 }
 
-/**
- * Bot info (spec 0018 §Account-wide vs per-bot): what belongs to this bot
- * (identity, pin, memory, routines, work files) and a link to the skills
- * and tools every bot shares.
- */
 export function BotInfo({
   agent,
   onClose,

@@ -1,9 +1,4 @@
 #!/usr/bin/env bash
-# Setup for Cursor Cloud Agent VMs: Node 24 + npm ci + tools for `npm run check`.
-# Idempotent: skips npm ci when node_modules already matches package-lock.json,
-# and skips tool downloads when the pinned binaries are already present.
-# `--tools-only` installs just the pinned shellcheck/actionlint into
-# ~/.local/bin (used by the Linux CI runner, which has its own Node).
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -18,7 +13,6 @@ log() {
   printf '%s\n' "$*"
 }
 
-# Prefer the distro Node 24 over older PATH entries (e.g. nvm 22 / exec-daemon).
 prefer_node24_on_path() {
   if [[ -x /usr/bin/node ]] && /usr/bin/node -v 2>/dev/null | grep -qE '^v(2[4-9]|[3-9][0-9])'; then
     export PATH="/usr/bin:${LOCAL_BIN}:${PATH}"

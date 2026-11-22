@@ -129,7 +129,6 @@ test('launch builds engine argv and updates record with mocked tmux', async () =
   assert.deepEqual(result.record.attach, { kind: 'tmux', target: 'maru-jobs:launch-1' })
   assert.deepEqual(result.record.capabilities, ['takeControl'])
   assert.ok(calls.some((args) => args[0] === 'new-window'))
-  // Registered as a spec 0005 run, so Maru can open it in a terminal pane.
   const run = join(dir, 'runs', 'launch-1')
   assert.equal(readFileSync(join(run, 'tmux_target'), 'utf8'), 'maru-jobs:launch-1\n')
   assert.equal(readFileSync(join(run, 'meta.txt'), 'utf8'), 'engine=claude-code notify=0 worker=1\n')
@@ -326,7 +325,6 @@ test('a --bin wrapper for Claude Code still gets a session id the Worker can fol
     '--id', 'wrapped-1', '--title', 'Wrapped', '--engine', 'claude', '--bin', '/opt/bin/claude-sub',
     '--prompt', 'go', '--jobs-dir', dir, '--runs-root', 'none',
   ])
-  /** @type {string[]} */
   let window = []
   const result = await runLaunch({
     flags,
@@ -347,7 +345,6 @@ test('other engines behind --bin get no Claude session id', async () => {
     '--id', 'other-1', '--title', 'Other', '--engine', 'cursor', '--bin', '/opt/bin/agent',
     '--prompt', 'go', '--jobs-dir', dir, '--runs-root', 'none',
   ])
-  /** @type {string[]} */
   let window = []
   const result = await runLaunch({
     flags,
@@ -396,7 +393,6 @@ test('a tmux Worker finishes when its window closes, its agent exits, or its Cla
   assert.deepEqual(workerOutcome({ target: 'maru-jobs:crash', panes, sessionJsonl: '' }), { status: 'failed', progress: 'exited with code 2' })
   assert.equal(workerOutcome({ target: 'maru-jobs:alive', panes, sessionJsonl: '' }), null)
   assert.deepEqual(workerOutcome({ target: 'maru-jobs:alive', panes, sessionJsonl: ended }), { status: 'done', progress: 'Finished' })
-  // tmux could not be asked: only the transcript can finish the Worker.
   assert.equal(workerOutcome({ target: 'maru-jobs:gone', panes: null, sessionJsonl: '' }), null)
 })
 

@@ -4,7 +4,6 @@ import path from "node:path";
 
 const directories: string[] = [];
 
-/** Path to a `maru.db` file that does not exist yet, under a fresh temp directory. */
 export function tempDatabaseFile(): string {
   const dir = mkdtempSync(path.join(tmpdir(), "maru-db-"));
   directories.push(dir);

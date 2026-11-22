@@ -49,16 +49,9 @@ export interface OpenSecretStoreOptions {
   readonly env?: NodeJS.ProcessEnv;
   readonly platform?: NodeJS.Platform;
   readonly log?: SecretLog;
-  /** Defaults to the `security` command on macOS. Tests pass a fake. */
   readonly keychain?: Keychain;
 }
 
-/**
- * Platform the sealed store uses. An explicit `platform` wins. Otherwise, when
- * a test process sets `MARU_KEYCHAIN_GUARD=1` and `MARU_TEST_PLATFORM=linux`,
- * the store takes the non-macOS path and does not open the login Keychain.
- * Production leaves both unset, and they are ignored outside a test process.
- */
 function sealingPlatform(explicit: NodeJS.Platform | undefined, env: NodeJS.ProcessEnv): NodeJS.Platform {
   if (explicit !== undefined) return explicit;
   if (testForcesLinux(env) || testForcesLinux(process.env)) return "linux";
@@ -74,7 +67,6 @@ export interface SecretStore {
   readonly filePath: string;
   source(): SealingSource;
   locked(): boolean;
-  /** Why storing a secret fails, or an empty string when a key is available. */
   reason(): string;
   put(id: string, value: string): Promise<void>;
   get(id: string): Promise<string | null>;
@@ -95,19 +87,12 @@ interface State {
   source: SealingSource;
   locked: boolean;
   reason: string;
-  /** A broken or mismatched device key must not be replaced by a passphrase. */
   blockUnlock: boolean;
-  /** macOS can create the Keychain item on the first put. */
   createKeychain: boolean;
   key: Buffer | undefined;
   seal: SealMaterial | undefined;
 }
 
-/**
- * Open the sealed store. A missing key source does not throw: the daemon
- * still starts, and {@link SecretStore.put} refuses with the reason.
- * A present key that does not open the file is kept from writing over it.
- */
 export async function openSecretStore(options: OpenSecretStoreOptions): Promise<SecretStore> {
   const filePath = options.filePath;
   const env = options.env ?? process.env;

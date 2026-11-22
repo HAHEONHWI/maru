@@ -22,7 +22,6 @@ export type BrowserIpcDeps = {
 function fromAppWindow(getWindow: () => BrowserWindow | null, sender: WebContents): boolean {
   const window = getWindow()
   if (window && !window.isDestroyed() && sender === window.webContents) return true
-  // Popped-out windows (#114) will also call; accept any non-guest sender in this app.
   return sender.getType() === 'window'
 }
 

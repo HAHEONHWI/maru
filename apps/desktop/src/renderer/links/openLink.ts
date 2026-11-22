@@ -21,7 +21,6 @@ function focusOpenedPane(): void {
   focus()
 }
 
-/** Open an http(s) URL in a browser pane (spec 0013). Other schemes are ignored. */
 export function openLinkInBrowserPane(raw: string): void {
   const url = httpLinkFromHref(raw) ?? (isOpenableHttpUrl(raw) ? raw.trim() : null)
   if (!url) return
@@ -29,14 +28,12 @@ export function openLinkInBrowserPane(raw: string): void {
   focusOpenedPane()
 }
 
-/** Open a URL in the system default browser ("Aside"): http(s) and mailto only. */
 export function openLinkInAside(raw: string): void {
   const url = raw.trim()
   if (!isExternalUrl(url)) return
   void window.maru?.browser?.openExternal(url)
 }
 
-/** Copy the link text. Returns whether clipboard write was attempted. */
 export async function copyLink(raw: string): Promise<boolean> {
   const url = httpLinkFromHref(raw) ?? (isOpenableHttpUrl(raw) ? raw.trim() : null)
   if (!url) return false
@@ -44,7 +41,6 @@ export async function copyLink(raw: string): Promise<boolean> {
   return true
 }
 
-/** Chat links: plain click opens a browser pane, ⇧-click opens Aside. */
 export function linkOpenTarget(event: Pick<MouseEvent, 'shiftKey'>): 'pane' | 'aside' {
   return event.shiftKey ? 'aside' : 'pane'
 }

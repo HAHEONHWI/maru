@@ -27,7 +27,6 @@ const refreshRuns = vi.fn()
 vi.mock('../runs/useRuns', () => ({
   useRuns: () => ({ listing: mockListing, error: false, opening: mockOpening }),
   refreshRuns: () => refreshRuns(),
-  // Like the real one: the listing on screen was read before this session existed.
   sessionOpened: (key: SessionKey) => {
     mockOpening.add(key)
     refreshRuns()
@@ -170,7 +169,6 @@ describe('PaneBody restore states', () => {
   it('attaches the new terminal even though the listing on screen predates it', async () => {
     const oldKey = sessionKey({ kind: 'term', location: LOCAL_LOCATION, id: 'old' as RunId })
     const freshKey = sessionKey({ kind: 'term', location: LOCAL_LOCATION, id: 'fresh' as RunId })
-    // The listing that said "old" ended is the latest one; its refresh has not come back.
     mockListing = listing()
     openSessionInPane(oldKey)
     const paneId = listPanes(getWorkspaceState().tree).find((pane) => pane.ref === oldKey)?.id
@@ -229,7 +227,6 @@ describe('PaneBody restore states', () => {
     if (!paneId) throw new Error('expected terminal pane')
 
     const { rerender } = renderPane(createPane('terminal', oldKey, paneId))
-    // Session is present → would attach; flip to ended while keeping remembered cwd.
     mockListing = listing()
     rerender(
       <InPanel>

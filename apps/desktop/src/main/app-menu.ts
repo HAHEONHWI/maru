@@ -16,7 +16,6 @@ export function newTabAccelerator(_platform: NodeJS.Platform): string {
 }
 
 export function closeTabAccelerator(platform: NodeJS.Platform): string {
-  // Match pane chords: ⌘W on macOS; Ctrl+Shift+W elsewhere so Ctrl+W stays in the shell.
   return platform === 'darwin' ? 'Cmd+W' : 'Ctrl+Shift+W'
 }
 
@@ -28,7 +27,6 @@ export function previousTabAccelerator(platform: NodeJS.Platform): string {
   return platform === 'darwin' ? 'Cmd+Shift+[' : 'Ctrl+Shift+Tab'
 }
 
-/** Settings. ⌘, on macOS, Ctrl+, elsewhere. */
 export function settingsAccelerator(): string {
   return 'CmdOrCtrl+,'
 }
@@ -58,7 +56,6 @@ function sendMenuAction(
   target.webContents.send(APP_MENU_CHANNELS.action, action)
 }
 
-/** Pure template for tests; `installAppMenu` builds and sets it. */
 export function buildAppMenuTemplate(deps: AppMenuDeps): MenuItemConstructorOptions[] {
   const { platform, getMainWindow } = deps
   const settingsItem: MenuItemConstructorOptions = {
@@ -152,7 +149,6 @@ export function buildAppMenuTemplate(deps: AppMenuDeps): MenuItemConstructorOpti
   return template
 }
 
-/** Install the application menu once after `app.whenReady`. */
 export function installAppMenu(deps: AppMenuDeps): void {
   Menu.setApplicationMenu(Menu.buildFromTemplate(buildAppMenuTemplate(deps)))
 }

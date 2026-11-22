@@ -735,7 +735,6 @@ describe("turn engine", () => {
     const sink = recorder();
     sink.sentSeq = 0;
     host.hub.add(sink);
-    // A connection whose stored events are still owed when the delta is passed.
     sink.frames.length = 0;
     sink.sentSeq = 0;
     hold.release();
@@ -1052,7 +1051,6 @@ function recorder(): Subscriber & { frames: EventFrame[] } {
   };
 }
 
-/** Page rows, plus message events whose seq is newer than the page. */
 function apply(page: { eventSeq: number; messages: Message[] }, frames: readonly EventFrame[]): Message[] {
   const byId = new Map(page.messages.map((message) => [message.id, message]));
   for (const frame of frames) {

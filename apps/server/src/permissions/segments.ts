@@ -1,4 +1,3 @@
-/** Split on `&&`, `||`, `|`, `&`, `;`, newlines, `>`, and `<`. Quotes keep a separator inside a token. */
 export function commandSegments(command: string): string[][] {
   const segments: string[][] = [];
   let argv: string[] = [];

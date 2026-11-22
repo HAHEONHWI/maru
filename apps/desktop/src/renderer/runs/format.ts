@@ -41,7 +41,6 @@ export function runDetail(run: RunSummary): string | null {
   return run.state === 'running' ? run.lastLine : (run.resultFirstLine ?? run.lastLine)
 }
 
-/** Falls back to the host while a listing that names the location has not arrived. */
 export function locationLabel(
   locations: readonly LocationView[] | undefined,
   id: LocationId,

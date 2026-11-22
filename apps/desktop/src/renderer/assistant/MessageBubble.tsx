@@ -96,7 +96,6 @@ type ToolbarItem = {
   render(props: { tabIndex: number; onFocus(): void }): ReactElement
 }
 
-/** A toolbar with one tab stop; arrow keys, Home, and End move between its buttons. */
 function Toolbar({ items }: { items: ToolbarItem[] }) {
   const [current, setCurrent] = useState(0)
   const index = Math.min(current, items.length - 1)
@@ -161,10 +160,6 @@ function useCopy(announce: (text: string) => void) {
 
 const selectIndexAgents = (state: AssistantState) => state.index.agents
 
-/**
- * Memoised: a long thread holds hundreds of these, and a streamed token or an unrelated store
- * change must not render them again.
- */
 export const Bubble = memo(function Bubble({
   message,
   delivery,
@@ -174,10 +169,8 @@ export const Bubble = memo(function Bubble({
 }: {
   message: Message
   delivery: Delivery
-  /** The message that holds the thread's tab stop. */
   active: boolean
   onActivate(id: string): void
-  /** Group chats: attributed speaker from the timeline item. */
   speakerAgentId?: string
 }) {
   const thread = useContext(ThreadContext)
@@ -360,7 +353,6 @@ export const Bubble = memo(function Bubble({
   const showBubble = hasText || files.length > 0
 
   return (
-    // Messages take part in the thread's roving focus (arrow keys) and own their shortcuts.
     // eslint-disable-next-line jsx-a11y/no-noninteractive-element-interactions
     <article
       className="message"
@@ -368,7 +360,6 @@ export const Bubble = memo(function Bubble({
       data-message-id={message.id}
       data-delivery={delivery.state}
       data-error={message.error || undefined}
-      // Roving tab stop only — never a visual "active" outline by itself.
       data-active={active || undefined}
       // eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex
       tabIndex={active ? 0 : -1}

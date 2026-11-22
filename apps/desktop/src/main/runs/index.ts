@@ -18,15 +18,10 @@ import { registerCandidatesIpc, spawnSsh } from './candidates-ipc'
 import { registerRunsIpc } from './ipc'
 
 export interface RunsHost {
-  /** Shared with Cleanup so both read the same workspaces file. */
   readonly settings?: WorkspacesStore
   readonly log?: Pick<MainLog, 'warn' | 'info'>
 }
 
-/**
- * node-pty is a native module. Loading it at the first terminal keeps it off the path to the first
- * window, and a build without the native binding still starts.
- */
 const spawnPty: SpawnPty = (file, args, options) => {
   // eslint-disable-next-line @typescript-eslint/no-require-imports
   const pty = require('node-pty') as typeof import('node-pty')

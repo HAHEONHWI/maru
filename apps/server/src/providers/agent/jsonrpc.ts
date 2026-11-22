@@ -1,6 +1,3 @@
-/**
- * Newline-delimited JSON-RPC 2.0. ACP and the MCP socket both use this framing.
- */
 import { createInterface } from "node:readline";
 import type { Readable, Writable } from "node:stream";
 

@@ -9,9 +9,7 @@ export type PreviewImage = {
   size: number
   mimeType: string
   alt: string
-  /** Absolute path when the desktop can open or reveal the file. */
   localPath?: string | null
-  /** Remote http(s) URL when the image can open in the system browser. */
   openUrl?: string | null
 }
 
@@ -56,17 +54,14 @@ const IMAGE_MIME_BY_EXT: Record<string, string> = {
   avif: 'image/avif',
 }
 
-/** True when the file name uses a known image extension. */
 export function isImageFileName(name: string): boolean {
   return IMAGE_EXT.test(name)
 }
 
-/** True when mime or extension says this File is an image (paste often omits type). */
 export function isImageFile(file: Pick<File, 'name' | 'type'>): boolean {
   return isImageMime(file.type) || isImageFileName(file.name)
 }
 
-/** Prefer the File's type; for empty types, infer a mime from a known image extension. */
 export function mimeTypeOfFile(file: Pick<File, 'name' | 'type'>): string {
   if (file.type) return file.type
   const ext = /\.([a-z0-9]+)$/i.exec(file.name)?.[1]?.toLowerCase()
@@ -150,11 +145,6 @@ export function fileKindIcon(kind: FileKind): IconName {
   }
 }
 
-/**
- * A file the desktop main process can read: an absolute path, a `file://` URL, or a
- * Gateway or Maru Server media ref that main downloads into its cache. Media refs win
- * because an agent's paths name files on the bot's host, not on this machine.
- */
 export function localPathOf(attachment: AttachmentInfo): string | null {
   if (attachment.localPath) return parseLocalFilePath(attachment.localPath)
   if (attachment.ref) {
@@ -229,10 +219,6 @@ export function revokePending(pending: PendingFile): void {
   if (pending.previewUrl) URL.revokeObjectURL(pending.previewUrl)
 }
 
-/**
- * Downscales an image URL for chat thumbnails. Returns the original URL when
- * the image is already small, unsupported, or decoding fails.
- */
 export async function downscaleImageUrl(
   src: string,
   maxEdge: number = THUMB_MAX_EDGE,

@@ -1,6 +1,3 @@
-/**
- * Engines of the `agent` wire. Codex is not one of them (spec 0027 §2.2).
- */
 export {
   CLAUDE_ADAPTER_PACKAGE,
   CLAUDE_ADAPTER_VERSION,

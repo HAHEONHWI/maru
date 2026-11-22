@@ -7,7 +7,6 @@ import { MethodError } from "../protocol/errors.js";
 import { wireForProvider } from "../providers/index.js";
 import { decorateModel, shippedModels } from "./catalog.js";
 
-/** How long a stored list stays `fresh`. The daily job refreshes at this age. */
 export const MODEL_LIST_MAX_AGE_MS = 24 * 60 * 60 * 1000;
 
 export const NOT_FETCHED_REASON = "the model list has not been fetched";
@@ -16,13 +15,11 @@ export const NO_ENDPOINT_ERROR = "this provider has no model list endpoint";
 export const INTERRUPTED_REASON = "the refresh was interrupted";
 export const TIMEOUT_ERROR = "the provider did not answer";
 
-/** Protocol caps. A longer provider payload is cut so `model.list` stays valid. */
 const MAX_MODELS = 2000;
 const MAX_EFFORTS = 16;
 
 const LIVE = new WeakMap<DatabaseSync, Set<string>>();
 
-/** True while this process is inside a refresh for `id`. A restarted daemon is not. */
 export function refreshInFlight(db: DatabaseSync, id: string): boolean {
   return LIVE.get(db)?.has(id) === true;
 }
@@ -62,7 +59,6 @@ type ModelWrite = {
   readonly builtIn?: boolean;
 };
 
-/** Every account, or one. A missing id is `not_found`, not an empty list. */
 export function listModelAccounts(db: DatabaseSync, now: Date, account?: string): { accounts: ModelList[] } {
   if (account !== undefined) {
     const one = readPresented(db, account, now);
@@ -83,10 +79,6 @@ export function readPresented(db: DatabaseSync, id: string, now: Date): ModelLis
   return present(db, header, readModels(db, id), now);
 }
 
-/**
- * Write the account's list when the snapshot changed, and append one `model`
- * event. Returns false when nothing the client can see changed.
- */
 export function commitModelList(db: DatabaseSync, id: string, write: ModelWrite, now: string): boolean {
   return withTransaction(db, () => {
     const header = readHeader(db, id);

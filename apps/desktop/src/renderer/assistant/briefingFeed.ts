@@ -11,9 +11,7 @@ export { isSchedulerProvenance, isSchedulerUserTurn }
 
 const CRON_TAG_RE = /^\[cron:([^\s\]]+)(?:\s+([^\]]+))?\]/
 
-/** One routine run that produced output, shown as a card in the bot's main conversation. */
 export type BriefingRun = {
-  /** The id of the assistant message shown. */
   id: string
   at: number
   routineName: string
@@ -28,7 +26,6 @@ export function isSilentBriefingOutput(text: string): boolean {
   return isSilentAssistantText(text)
 }
 
-/** Job id and display name from a `[cron:id name]` prefix or provenance. */
 export function readCronTag(message: Message): { jobId: string; name: string | null } | null {
   const fromPrefix = parseCronTagText(message.provenance?.sourcePromptPrefix ?? message.text.trim())
   if (fromPrefix) return fromPrefix
@@ -59,10 +56,6 @@ export function routineNameForWake(
   return 'Scheduled run'
 }
 
-/**
- * Routine runs in a briefing or cron transcript that produced something to show, oldest first.
- * Scheduler prompts, quiet runs (NO_REPLY, empty), and human turns are left out.
- */
 export function routineRuns(input: {
   entries: readonly TimelineEntry[]
   routines: readonly Routine[]
@@ -86,7 +79,6 @@ function segmentEntries(entries: readonly TimelineEntry[]): Segment[] {
     if (!entry) break
 
     if (entry.message.role === 'tool') {
-      // Tools before a user turn belong to the following stretch; attach to the open human segment.
       const open = segments.at(-1)
       if (open?.kind === 'human') open.entries.push(entry)
       else segments.push({ kind: 'human', entries: [entry] })
@@ -108,7 +100,6 @@ function segmentEntries(entries: readonly TimelineEntry[]): Segment[] {
       continue
     }
 
-    // Orphan assistant/system (announce) — treat as a one-message scheduler card stretch.
     if (entry.message.role === 'assistant' || entry.message.role === 'system') {
       segments.push({ kind: 'scheduler', entries: [entry] })
       index += 1

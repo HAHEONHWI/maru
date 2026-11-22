@@ -206,7 +206,6 @@ describe('createUpdaterService', () => {
     await service.check()
     checkForUpdates.mockClear()
     await service.saveSettings({ autoCheck: false, channel: 'stable' })
-    // saveSettings kicks off check() without awaiting; flush the microtask queue.
     await Promise.resolve()
     await Promise.resolve()
     expect(auto.feedUrl).toBe('https://releases.maru.chaeyn.com/desktop/latest')

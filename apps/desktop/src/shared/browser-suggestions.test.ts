@@ -44,7 +44,6 @@ describe('rankSuggestions', () => {
       'https://alpha.test/example-path',
     ])
     expect(kinds).toContain('search')
-    // Title matches are weaker than Search; with TLD guesses they may fall off the cap of 8.
     const titleIndex = kinds.indexOf('history:title')
     if (titleIndex >= 0) {
       expect(titleIndex).toBeGreaterThan(kinds.indexOf('search'))

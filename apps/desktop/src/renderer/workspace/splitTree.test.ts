@@ -142,7 +142,6 @@ describe('closePane', () => {
   })
 
   it('in a nested split, closing one pane leaves its siblings and their positions alone', () => {
-    // chat | (terminal / browser)
     let tree: LayoutNode = createPane('chat', 'c', 'chat-1')
     tree = splitPane(tree, 'chat-1', 'row', createPane('terminal', 't1', 'term-1'), 'after')
     tree = splitPane(tree, 'term-1', 'column', createPane('browser', 'u', 'web-1'), 'after')
@@ -161,7 +160,6 @@ describe('closePane', () => {
   })
 
   it('collapses an inner split only when it is left with one child', () => {
-    // (chat / terminal) | browser: closing the browser keeps the column split whole.
     let tree: LayoutNode = createPane('chat', 'c', 'chat-1')
     tree = splitPane(tree, 'chat-1', 'row', createPane('browser', 'u', 'web-1'), 'after')
     tree = splitPane(tree, 'chat-1', 'column', createPane('terminal', 't1', 'term-1'), 'after')
@@ -251,7 +249,6 @@ describe('findNeighborPane', () => {
     let tree: LayoutNode = createPane('chat', null, 'chat-1')
     tree = splitPane(tree, 'chat-1', 'row', createPane('terminal', 't1', 'term-1'), 'after')
     tree = splitPane(tree, 'term-1', 'column', createPane('run', 'r1', 'run-1'), 'after')
-    // chat | (term / run) — chat's right neighbor is term (top of the column)
     expect(findNeighborPane(tree, 'chat-1', 'right')?.id).toBe('term-1')
     expect(findNeighborPane(tree, 'run-1', 'left')?.id).toBe('chat-1')
     expect(findNeighborPane(tree, 'term-1', 'down')?.id).toBe('run-1')

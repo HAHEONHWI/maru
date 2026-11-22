@@ -9,13 +9,11 @@ export type MainLog = {
   info(scope: string, message: string): void
   warn(scope: string, message: string, error?: unknown): void
   error(scope: string, message: string, error?: unknown): void
-  /** The last `count` lines of the current file, already redacted. */
   tail(count: number): string[]
 }
 
 export type MainLogOptions = {
   dir: string
-  /** Every secret Maru currently holds, so a value that leaks into a message is still removed. */
   secrets: () => readonly (string | undefined)[]
   maxBytes?: number
   now?: () => Date
@@ -53,7 +51,6 @@ function errorText(error: unknown): string {
   return String(error)
 }
 
-/** A small rotating file log for the main process. Logging never throws. */
 export function createMainLog({
   dir,
   secrets,

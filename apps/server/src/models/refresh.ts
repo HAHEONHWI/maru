@@ -56,11 +56,6 @@ function sessionFor(db: DatabaseSync): Session {
   return created;
 }
 
-/**
- * Fetch into the store. The same `key` waits for the first call and does not
- * fetch again. A second key for an account already in flight joins that fetch,
- * so one change is one event.
- */
 export async function refreshModels(deps: ModelDeps, key: string, account?: string): Promise<Record<string, never>> {
   const session = sessionFor(deps.db);
   const previous = session.keys.get(key);
@@ -74,7 +69,6 @@ export async function refreshModels(deps: ModelDeps, key: string, account?: stri
   return {};
 }
 
-/** Refresh lists the daily job owes: missing, a day old, or failed for a day. */
 export async function refreshModelListsDue(deps: ModelDeps): Promise<void> {
   for (const id of dueAccountIds(deps.db, deps.now())) {
     if (sessionFor(deps.db).stopped) return;
@@ -87,15 +81,10 @@ export async function refreshModelListsDue(deps: ModelDeps): Promise<void> {
   }
 }
 
-/** The sealing key just became available. Fetch the lists the startup pass skipped. */
 export function noteSecretsUnlocked(deps: ModelDeps): void {
   enqueueDue(deps);
 }
 
-/**
- * An added account starts stale. Fetch when that list is not already fresh.
- * This does not wait: `account.add` returns before the provider answers.
- */
 export function noteAccountAdded(deps: ModelDeps, id: string): void {
   if (sessionFor(deps.db).stopped) return;
   if (!isDue(deps.db, id, deps.now())) return;
@@ -106,7 +95,6 @@ export function noteAccountAdded(deps: ModelDeps, id: string): void {
   void run;
 }
 
-/** The daily refresh. It does not block startup, and it does not keep the process alive. */
 export function startModelMaintenance(deps: ModelDeps): { stop(): void } {
   const session = sessionFor(deps.db);
   session.stopped = false;
@@ -123,7 +111,6 @@ export function startModelMaintenance(deps: ModelDeps): { stop(): void } {
   return { stop: () => { stopMaintenance(session); } };
 }
 
-/** Run the due pass after any pass already in flight, so unlock retries a locked startup. */
 function enqueueDue(deps: ModelDeps): void {
   const session = sessionFor(deps.db);
   if (session.stopped) return;
@@ -187,8 +174,6 @@ async function refreshOne(deps: ModelDeps, id: string): Promise<void> {
     await existing;
     return;
   }
-  // Claim the account before `perform` reaches its first await. A second
-  // caller, including the one `account.add` starts, joins this fetch.
   const flight = deferred();
   session.inflight.set(id, flight.promise);
   void perform(deps, id).then(

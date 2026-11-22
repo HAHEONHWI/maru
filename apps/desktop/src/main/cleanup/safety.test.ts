@@ -87,9 +87,6 @@ describe('scanCleanup safety', () => {
     await writeFile(join(finished, 'started_at'), '2026-11-01T00:00:00.000Z\n')
     await writeFile(join(finished, 'ended_at'), '2026-11-01T01:00:00.000Z\n')
     await writeFile(join(finished, 'result.md'), 'done\n')
-    // Age the finished dir by writing through utimes via a far-past started marker only;
-    // scan uses mtime — force age by settings.maxAgeDays = 0 days via refuseAge with maxAgeDays 0
-    // is invalid (min 1). Instead set now far in the future.
     const now = Date.parse('2026-12-01T00:00:00.000Z')
 
     const git: GitRunner = async (args, cwd) => {

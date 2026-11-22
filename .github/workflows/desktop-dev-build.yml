@@ -1,19 +1,8 @@
 name: Desktop Nightly build
 
-# Opt-in Nightly channel: signed (when secrets present) builds from main,
-# versioned <base>-nightly.<n>: base is the next minor of the package, moved to
-# the next patch once Beta or Stable shipped it (0.7.1 after 0.7.0-beta.1);
-# n counts builds of that base on the Nightly feed (see
-# scripts/desktop-channel-version.mjs). Published under
-# desktop/nightly/ (and mirrored to desktop/dev/ for older Development clients). Never writes
-# desktop/latest/. Concurrency cancels superseded runs so macOS runner minutes
-# stay at one build per newest commit.
-#
 # Do not add pull_request here. Self-hosted mac runners must never run
-# untrusted PR code (the CI check runs on the Linux runner, on pushes to main only).
+# untrusted PR code.
 
-# Manual only: during development PRs merge without a Mac build. Run it
-# (gh workflow run desktop-dev-build.yml) when an update is wanted.
 on:
   workflow_dispatch:
     inputs:
@@ -37,8 +26,6 @@ jobs:
       version: ${{ steps.version.outputs.version }}
     steps:
       - uses: actions/checkout@v7
-      # No npm cache: this job only runs one Node script, and setup-node would
-      # otherwise download the ~1.2 GB npm cache (packageManager field).
       - uses: actions/setup-node@v7
         with:
           node-version: 24
@@ -53,10 +40,7 @@ jobs:
   build-mac:
     name: mac arm64 (nightly)
     needs: [version]
-    # Always the self-hosted Mac: no paid GitHub macOS fallback for Nightly builds.
-    # If the Mac is asleep the job waits in the queue.
     runs-on: [self-hosted, macOS, ARM64, maru-mac]
-    # One mac desktop build at a time (protects the persistent self-hosted Mac).
     concurrency:
       group: maru-mac-runner
       cancel-in-progress: false
@@ -206,9 +190,6 @@ jobs:
           fi
           bash scripts/publish-desktop-r2.sh "${TAG_NAME}" mac nightly
 
-  # Linux Nightly builds are skipped by default: only macOS is needed for now.
-  # Dispatch with -f linux=true to build one. The Linux feed then keeps its last
-  # version, which the version script still reads (it can only be older).
   build-linux:
     name: linux AppImage (nightly)
     needs: version

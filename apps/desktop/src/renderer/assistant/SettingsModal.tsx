@@ -297,8 +297,6 @@ export function SettingsModal({ section, versions, connection, onSectionChange, 
       (candidate.id !== 'briefings' || !serverOnly),
   )
   const shown = sections.some((candidate) => candidate.id === section) ? section : 'general'
-  // The strip becomes a horizontal scroller under 760px. Selecting a tab, or
-  // shrinking the window after it was selected, must keep that tab in view.
   useLayoutEffect(() => {
     const list = tabsRef.current
     if (!list) return

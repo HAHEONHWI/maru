@@ -21,7 +21,6 @@ function isStop(value: string): value is Stop {
   return (STOPS as readonly string[]).includes(value);
 }
 
-/** `classify` for the `messages` wire (Anthropic). */
 export function classifyMessages(error: unknown): FailureClass {
   const early = classifyStop(error);
   if (early !== undefined) return early;
@@ -54,7 +53,6 @@ function isSharingCode(value: string): value is SharingCode {
   return Object.hasOwn(SHARING, value);
 }
 
-/** `classify` for the `responses` wire (OpenAI). */
 export function classifyResponses(error: unknown): FailureClass {
   const early = classifyStop(error);
   if (early !== undefined) return early;
@@ -309,7 +307,6 @@ function result(failure: Failure, message: string, retryAfterSeconds: number | n
   };
 }
 
-/** One line, with anything that looks like a key removed. */
 export function safeMessage(text: string): string {
   const line = text.replace(/\s+/g, " ").trim();
   const redacted = line

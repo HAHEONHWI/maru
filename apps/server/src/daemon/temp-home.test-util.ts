@@ -5,7 +5,6 @@ import { join } from "node:path";
 
 const directories: string[] = [];
 
-/** A fresh directory that stands in for a home and a `MARU_HOME` under it. */
 export function tempHome(): { readonly home: string; readonly dataDir: string } {
   const home = mkdtempSync(join(tmpdir(), "maru-home-"));
   directories.push(home);
@@ -18,7 +17,6 @@ export function removeTempHomes(): void {
   }
 }
 
-/** Bind 127.0.0.1:0 and release it. The next listen may still race. */
 export async function freePort(): Promise<number> {
   const server = createServer();
   await new Promise<void>((resolve, reject) => {

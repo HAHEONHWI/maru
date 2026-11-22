@@ -3,13 +3,6 @@ import type { Message } from "@chaeyn/maru-protocol";
 import type { StoredMessage } from "../conversations/messages.js";
 import { fitBudget, noteWithUnread } from "../bots/budget.js";
 
-/**
- * One section of the model request. A later task adds a function and one
- * line in {@link composeSystem}. It does not edit another task's function.
- * summarySection is task 1.12. reactionSection is task 1.14s.
- * connectionSection is task C4. routingSection is task C11s.
- * History stays {@link toContents} and {@link contextFor}.
- */
 export interface ContextSection {
   readonly id: string;
   readonly text: string;
@@ -24,7 +17,6 @@ export interface TurnSources {
   readonly skills: readonly { readonly name: string; readonly description: string }[];
   readonly connections?: readonly ConnectionLine[];
   readonly reactions?: readonly string[];
-  /** Set when a prompt file was longer than the read cap. The true length is unknown. */
   readonly unread?: {
     readonly instructions?: boolean;
     readonly profile?: boolean;
@@ -32,7 +24,6 @@ export interface TurnSources {
   };
 }
 
-/** Fixed description of the maru commands a bot may run. Counted in the budget. */
 export const MARU_COMMANDS_TEXT = [
   "A bot runs maru through the shell tool. The per-turn token is in the environment. Do not print it.",
   "",
@@ -166,11 +157,6 @@ function headed(id: string, title: string, text: string): ContextSection {
   return { id, text: `# ${title}\n${text}` };
 }
 
-/**
- * Model input for one call, oldest first.
- * Text before a tool call is the assistant turn's narration. On `responses`,
- * `output` is `done.output` from that call and is sent back as input.
- */
 export function toContents(rows: readonly StoredMessage[]): ModelContent[] {
   const out: ModelContent[] = [];
   const byId = new Map(rows.map((row) => [row.message.id, row.message] as const));
@@ -215,7 +201,6 @@ export function contextFor(
   return [{ role: "user", text: routinePrompt ?? "" }, ...toContents(own)];
 }
 
-/** Longest quoted text a reply link gives the model. */
 export const QUOTE_LIMIT = 1000;
 
 function pushRow(out: ModelContent[], row: StoredMessage, byId: ReadonlyMap<string, Message>): void {
@@ -241,7 +226,6 @@ function pushRow(out: ModelContent[], row: StoredMessage, byId: ReadonlyMap<stri
   }
 }
 
-/** The user's message with the message it replies to quoted above it. */
 function withQuote(quoted: Message, body: string): string {
   const who = quoted.kind === "user" ? "my earlier message" : quoted.kind === "step" ? "this step" : "your message";
   const source = quoted.kind === "step" ? quoted.summary : quoted.text;

@@ -8,11 +8,6 @@ import {
   type WatchingPillDensity,
 } from './watchingPillChrome'
 
-/**
- * Floating watching / take-control control (spec 0013). Run panes and the
- * bot computer takeover (spec 0018) share it; `request` asks the owner to
- * switch and resolves to the control state that actually took effect.
- */
 export function WatchingPill({
   control,
   request,

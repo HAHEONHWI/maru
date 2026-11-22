@@ -1,6 +1,5 @@
 import { isHttpUrl } from '../../shared/browser'
 
-/** Return an http(s) URL, or null for other schemes / invalid values (spec 0013). */
 export function httpLinkFromHref(href: string | undefined | null): string | null {
   if (!href) return null
   const trimmed = href.trim()
@@ -14,15 +13,10 @@ export function httpLinkFromHref(href: string | undefined | null): string | null
   }
 }
 
-/** True when `value` is already a full http(s) URL (terminal / OSC text). */
 export function isOpenableHttpUrl(value: string): boolean {
   return isHttpUrl(value.trim())
 }
 
-/**
- * http(s) URLs in a terminal line. Trailing sentence punctuation is stripped,
- * matching ghostty-web's UrlRegexProvider habit without adopting its other schemes.
- */
 export const HTTP_URL_IN_TEXT = /https?:\/\/[\w\-.~:/?#@!$&*+,;=%]+/gi
 
 const TRAILING_PUNCTUATION = /[.,;:!?)\]]+$/

@@ -4,10 +4,6 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { closeAgentProcesses, createAgentProvider } from "./index.js";
 
-/**
- * One short turn against the installed Claude Code adapter.
- * The suite does nothing unless `MARU_AGENT_CONTRACT=1`. It prints no account data.
- */
 const enabled = process.env.MARU_AGENT_CONTRACT === "1";
 
 describe.skipIf(!enabled)("claude agent contract", () => {

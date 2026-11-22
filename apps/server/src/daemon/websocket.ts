@@ -6,13 +6,11 @@ import { Session } from "../protocol/session.js";
 import { isTerminalPath, type TerminalHandler } from "../terminal/attach.js";
 import type { Logger } from "./log.js";
 
-/** One megabyte. A client frame is a small JSON object. */
 const MAX_FRAME_BYTES = 1_000_000;
 
 /** Spec §2.10: keeps the tunnel from closing an idle connection. */
 export const PING_INTERVAL_MS = 25_000;
 
-/** Close code 1001. The daemon is stopping; the client reconnects. */
 export const CLOSE_GOING_AWAY = 1001;
 
 /**
@@ -22,21 +20,11 @@ export const CLOSE_GOING_AWAY = 1001;
  */
 const CLOSE_HANDSHAKE_MS = 1_000;
 
-/** The loopback WebSocket server. `close` is what `maru serve` runs on stop. */
 export interface WebSocketHub {
-  /**
-   * Stop the ping timer and close every connection with
-   * {@link CLOSE_GOING_AWAY}. A client that does not answer is destroyed
-   * so the HTTP server can finish closing.
-   */
   close(): Promise<void>;
 }
 
 /**
- * Accept the client protocol's text frames on the loopback HTTP server.
- * Each connection is a {@link Session}. A ping goes out every
- * `pingIntervalMs`; a connection that did not answer the last one is closed.
- *
  * `WebSocketServer.close()` on an external HTTP server does not close
  * clients, and it does not emit `close` until they leave. {@link WebSocketHub.close}
  * closes them first, or a connected desktop holds the daemon open.

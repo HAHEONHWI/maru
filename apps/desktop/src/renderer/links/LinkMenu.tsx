@@ -10,11 +10,9 @@ type LinkMenuProps = {
   readonly open: boolean
   readonly anchor: LinkMenuAnchor | null
   readonly onOpenChange: (open: boolean) => void
-  /** Override the Aside label (tests). */
   readonly asideLabel?: string
 }
 
-/** Context menu for http(s) links in chat and terminals (DESIGN.md Link menu). */
 export function LinkMenu({ url, open, anchor, onOpenChange, asideLabel }: LinkMenuProps) {
   const container = usePortalContainer()
   const defaultAside = useAsideLabel()

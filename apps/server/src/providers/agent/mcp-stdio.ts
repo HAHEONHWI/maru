@@ -1,7 +1,3 @@
-/**
- * Stdio MCP proxy. The Claude adapter spawns this process. It forwards
- * newline JSON-RPC to the server's private socket and does not run tools.
- */
 import { createInterface } from "node:readline";
 import { createConnection } from "node:net";
 

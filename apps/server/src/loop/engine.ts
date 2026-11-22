@@ -63,14 +63,8 @@ import {
 
 export { MODEL_TOOLS };
 
-/** Model calls in one turn. The last call is sent with no tools (spec 0027 §2.2). */
 export const STEP_LIMIT = 20;
 
-/**
- * One stored tool call. The step row is inserted with status `running` and no
- * `result` before {@link executeTool} runs. A step that already has `result`
- * is never passed here.
- */
 export interface StoredToolCall {
   readonly id: string;
   readonly name: string;
@@ -80,7 +74,6 @@ export interface StoredToolCall {
   readonly conversationId: string;
   readonly turnId: string;
   readonly messageId: string;
-  /** Aborted by `conversation.stop`. The runner stops the tool when this fires. */
   readonly signal: AbortSignal;
   readonly granted?: boolean;
   readonly complete?: (request: ModelRequest) => Promise<string>;
@@ -89,16 +82,10 @@ export interface StoredToolCall {
 export interface ToolOutcome {
   readonly status: "done" | "failed" | "denied";
   readonly summary: string;
-  /** Sent back to the model as the tool result. */
   readonly text: string;
   readonly connect?: ConnectIntent;
 }
 
-/**
- * Run one tool call. The default records a stored failure and does not run
- * anything, so a restart cannot run the call later. {@link setToolRunner}
- * installs the real tools.
- */
 export function unavailableTool(call: StoredToolCall): Promise<ToolOutcome> {
   return Promise.resolve({
     status: "failed",
@@ -113,7 +100,6 @@ export function executeTool(call: StoredToolCall): Promise<ToolOutcome> {
   return toolRunner(call);
 }
 
-/** Replace the process runner. Pass {@link unavailableTool} to restore the default. Returns the previous runner. */
 export function setToolRunner(
   next: (call: StoredToolCall) => Promise<ToolOutcome>,
 ): (call: StoredToolCall) => Promise<ToolOutcome> {
@@ -132,24 +118,17 @@ export type ProviderSource = (
   accountId: string,
 ) => Promise<{ readonly provider: Provider; readonly account: ProviderAccount }>;
 
-/** What the loop needs. `Services` satisfies this; tests pass a fake provider. */
 export interface LoopHost {
   readonly db: DatabaseSync;
   readonly hub: Hub;
   readonly secrets: SecretStore;
   readonly fetch: FetchLike;
   readonly now: () => Date;
-  /** When set, the request carries the bot folder's instructions. Tests omit it. */
   readonly dataDir?: string;
-  /** Defaults to {@link providerAccountFor}. */
   readonly loadProvider?: ProviderSource;
-  /** Defaults to {@link MODEL_TOOLS}. The last step of a turn sends none. */
   readonly tools?: readonly ModelTool[];
-  /** Defaults to {@link delay}. */
   readonly wait?: (ms: number, signal: AbortSignal) => Promise<void>;
-  /** Defaults to {@link STREAM_IDLE_MS}. */
   readonly streamIdleMs?: number;
-  /** Defaults to {@link compactTurn}. */
   readonly compact?: (request: CompactRequest) => Promise<boolean>;
 }
 
@@ -173,7 +152,6 @@ interface Collected {
 
 type CollectResult = { readonly kind: "ok"; readonly collected: Collected } | { readonly kind: "idle"; readonly failure: FailureClass };
 
-/** The turn finished by another path. Do not overwrite its status. */
 class TurnEnded extends Error {
   constructor() {
     super("turn ended");
@@ -207,15 +185,6 @@ const retryKeys = new WeakMap<DatabaseSync, Map<string, string>>();
 const editKeys = new WeakMap<DatabaseSync, Map<string, string>>();
 const KEY_LIMIT = 256;
 
-/**
- * Store the user message and its turn, then return. The model is called
- * after this returns (spec 0027 §2.2, store before run).
- * The same message id returns the turn already stored and changes nothing.
- *
- * While a turn runs, the new turn waits (`queued`). With `interrupt`, only the
- * running turn ends, as `interrupted`, and the new turn starts at once, ahead
- * of queued turns, which stay queued. A routine run is never interrupted.
- */
 export function sendConversation(host: LoopHost, params: Params<"conversation.send">): Result<"conversation.send"> {
   const created = withTransaction(host.db, () => {
     const conversation = requireConversation(host.db, params.conversation);
@@ -292,11 +261,6 @@ function mainConversation(db: DatabaseSync, botId: string): string {
   return text(row, "id");
 }
 
-/**
- * End the running work turn of a conversation as `interrupted`, inside the
- * caller's transaction. Its loop sees the row ended and writes nothing more;
- * the caller aborts it after commit. Queued turns are left as they are.
- */
 function interruptActive(host: LoopHost, conversationId: string): string[] {
   const rows = host.db
     .prepare(
@@ -319,11 +283,6 @@ function requireReplyTarget(db: DatabaseSync, conversationId: string, messageId:
   }
 }
 
-/**
- * Start a turn that is not a new user message. A routine runs beside user
- * turns and does not read their history. `retry` waits behind a user turn;
- * task 1.6 calls this from `conversation.retry` with the stored prompt.
- */
 export function startTurn(
   host: LoopHost,
   input: {
@@ -368,7 +327,6 @@ export function startTurn(
   return { turn: turnId };
 }
 
-/** Abort every running or queued turn in the conversation. The same key is applied once. */
 export function stopConversation(host: LoopHost, params: Params<"conversation.stop">): Record<string, never> {
   requireConversation(host.db, params.conversation);
   if (alreadyStopped(host.db, params.key)) return {};
@@ -453,10 +411,6 @@ export function editConversation(host: LoopHost, params: Params<"conversation.ed
   return { turn: created.turnId };
 }
 
-/**
- * Start a waiting user turn at once, as a send with `interrupt` would: the
- * running work turn ends `interrupted` and the other waiting turns stay queued.
- */
 export function sendQueuedNow(
   host: LoopHost,
   params: Params<"conversation.queue.sendNow">,
@@ -477,10 +431,6 @@ export function sendQueuedNow(
   });
 }
 
-/**
- * A turn left `running` when the process stopped. Called once at startup,
- * before the daemon accepts clients. Writes the interrupted row, including Retry.
- */
 export function interruptRunningTurns(db: DatabaseSync, now: string): number {
   return withTransaction(db, () => {
     denyAllPending(db, now);
@@ -499,7 +449,6 @@ function launch(host: LoopHost, turnId: string): void {
   if (existing !== undefined) return;
   const controller = new AbortController();
   controllerMap(host.db).set(turnId, controller);
-  // After the method's response. `setImmediate` runs once the current replies have been written.
   setImmediate(() => {
     void runTurn(host, turnId, controller.signal).catch(() => {
       // A closed database on shutdown rejects the write. The next start marks the turn interrupted.
@@ -676,8 +625,6 @@ async function collect(
   let iterator: AsyncIterator<ModelEvent> | undefined;
   let finished = false;
   try {
-    // The CLI calls Maru's tools and waits for each result, so this stream runs
-    // them. It does not yield tool_call events, or the loop would run them again.
     const agent = account.wire === "agent" && host.dataDir !== undefined ? agentCall(host, active, attempt.signal) : undefined;
     iterator = provider.stream(request, account, {
       fetch: host.fetch,
@@ -904,7 +851,6 @@ function finishAnswer(host: LoopHost, active: ActiveTurn, collected: Collected, 
 
 interface EndOptions {
   readonly state: "done" | "error" | "stopped" | "interrupted";
-  /** `interrupted` by a send with `interrupt`, not by a restart: no Retry line. */
   readonly byUser?: boolean;
   readonly hush?: boolean;
   readonly message?: string;

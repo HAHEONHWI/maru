@@ -33,10 +33,6 @@ function resolvePaneUrl(ref: string | null): string {
   return ''
 }
 
-/**
- * Mounts BrowserView as the full pane (its own header). No PaneShell — avoids
- * double chrome. Pop-out / dock-back use the same pane-window context as other panes.
- */
 export function BrowserPaneBody({
   pane,
   focused,
@@ -58,7 +54,6 @@ export function BrowserPaneBody({
   const activity = usePaneActivity({ focused, concealed, element: hostEl })
   const [downloads, setDownloads] = useState<readonly BrowserDownloadRow[]>([])
   const [guestId, setGuestId] = useState<number | null>(null)
-  // Remount local zoom when the pane id changes (content swap).
   const [zoom, setZoom] = useState(() => getPaneZoom(pane.id))
   const [zoomPaneId, setZoomPaneId] = useState(pane.id)
   if (pane.id !== zoomPaneId) {

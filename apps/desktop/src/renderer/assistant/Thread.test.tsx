@@ -203,7 +203,6 @@ describe('Thread streaming focus', () => {
     })
     expect(document.activeElement).toBe(before)
     expect(document.querySelector('.message:focus')).toBeNull()
-    // The new reply becomes the roving tab stop, but that alone must not paint a ring.
     const reply = document.querySelector('[data-message-id="a1"]')
     expect(reply).toBeTruthy()
     expect(reply).toHaveProperty('tabIndex', 0)
@@ -1000,7 +999,6 @@ describe('Thread following report', () => {
 
 describe('Thread long history', () => {
   const rowCount = () => document.querySelectorAll('[data-message-id]').length
-  // Chunks are sized from how long they take, so a busy test machine needs many small ones.
   const allRows = (count: number) =>
     waitFor(() => expect(rowCount()).toBe(count), { timeout: 20_000 })
   const long = (count: number) =>

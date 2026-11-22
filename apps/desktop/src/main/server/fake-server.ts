@@ -55,7 +55,6 @@ import { WebSocket, WebSocketServer } from 'ws'
 
 const AT = '2026-01-02T03:04:05.000Z'
 
-/** A synthetic bot with its main conversation. */
 export function testBot(id: string, name = `Bot ${id}`): { bot: Bot; conversation: Conversation } {
   return {
     bot: {
@@ -217,17 +216,10 @@ function nextRun(schedule: Schedule): string | null {
   return new Date(Date.parse(AT) + 3_600_000).toISOString()
 }
 
-/**
- * A Maru Server stand-in for desktop tests: `POST /pair`, the `challenge` and
- * `hello` handshake with a real Ed25519 check, `bot.list`, and resume by `seq`
- * as spec 0027 §2.4 describes. Every client frame is checked with the
- * protocol validators.
- */
 export class FakeMaruServer {
   readonly url: string
   readonly hellos: { device: string; lastSeq: number | null }[] = []
   readonly upgradeHeaders: Record<string, string | undefined>[] = []
-  /** Every request frame a client sent, after validation. */
   readonly requests: RequestFrame[] = []
   readonly codes = new Map<string, string>()
   readonly #http: Server
@@ -243,13 +235,9 @@ export class FakeMaruServer {
   readonly #live = new Set<Live>()
   readonly #challenged = new Map<WebSocket, Pending>()
   #seq = 0
-  /** Events at or below this `seq` were trimmed, so resuming from before it gets `reset`. */
   #trimmedThrough = 0
-  /** Close the next N connections right after they open. */
   dropNext = 0
-  /** Answer the next `hello` with this error instead of checking it. */
   failHello: ErrorCode | null = null
-  /** Leave the next `hello` unanswered, as a server that hangs would. */
   ignoreHello = false
   beforeReadAnswer: (() => void) | null = null
   holdEvents = false
@@ -282,7 +270,6 @@ export class FakeMaruServer {
   readonly #reactKeys = new Set<string>()
   readonly #approvals = new Map<string, Approval>()
   readonly #approvalKeys = new Map<string, Approval>()
-  /** Called on `model.refresh`; by default every list turns fresh with the models it had. */
   onModelRefresh: (() => void) | null = null
   readonly #workers = new Map<string, Worker>()
   readonly #routines = new Map<string, Routine>()
@@ -332,14 +319,12 @@ export class FakeMaruServer {
     return server
   }
 
-  /** A one-time code, as `maru device pair` prints it. */
   issueCode(name = 'test-box'): string {
     const code = randomBytes(6).toString('hex').toUpperCase()
     this.codes.set(code, name)
     return code
   }
 
-  /** Register a key directly, as a pairing from an earlier run did. */
   addDevice(publicKey: string): string {
     const device = randomUUID()
     this.#keys.set(
@@ -2293,7 +2278,6 @@ export class FakeMaruServer {
     this.#store({ event: 'read', seq: 0, data: { conversation: conversationId, readSeq, unread } })
   }
 
-  /** Forget every stored event so far, as the log trim does. */
   trim(): void {
     this.#trimmedThrough = this.#seq
     this.#log.length = 0
@@ -2303,7 +2287,6 @@ export class FakeMaruServer {
     return this.#seq
   }
 
-  /** Every `seq` sent to each connection in order, for checking nothing is sent twice. */
   sentSeqs(): number[] {
     return this.#sentHistory.flat()
   }
@@ -2314,7 +2297,6 @@ export class FakeMaruServer {
     return this.#live.size
   }
 
-  /** Drop every connection without a close handshake. */
   cut(): void {
     for (const live of this.#live) live.socket.terminate()
     for (const socket of this.#challenged.keys()) socket.terminate()
@@ -2327,7 +2309,6 @@ export class FakeMaruServer {
     for (const live of this.#live) if (live.device === device) live.socket.close(4403, 'revoked')
   }
 
-  /** Send raw text to every live connection. */
   sendRaw(text: string): void {
     for (const live of this.#live) live.socket.send(text)
   }

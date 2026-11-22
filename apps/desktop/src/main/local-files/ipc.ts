@@ -17,7 +17,6 @@ export type LocalFilesIpcDeps = {
   getWindow: () => BrowserWindow | null
   openPath: (path: string) => Promise<string>
   showItemInFolder: (path: string) => void
-  /** Asks where to save a file named `name`; null when the user cancels. */
   chooseSavePath?: (name: string) => Promise<string | null>
   serverMedia?: (ref: string) => Promise<MediaResult>
 }

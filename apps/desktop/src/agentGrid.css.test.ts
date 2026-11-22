@@ -4,10 +4,6 @@ import { describe, expect, it } from 'vitest'
 const read = (path: string) => readFileSync(new URL(path, import.meta.url), 'utf8')
 const panelCss = read('./renderer/assistant/panel.css')
 
-/**
- * Strip comments and collapse whitespace so selector/declaration checks stay
- * stable across formatting. Not a full CSS parser.
- */
 function squash(css: string): string {
   return css.replace(/\/\*[\s\S]*?\*\//g, ' ').replace(/\s+/g, ' ')
 }
@@ -44,8 +40,6 @@ describe('pinned agent-grid CSS contracts', () => {
       'calc( (100% - (var(--space-1) * (var(--agent-grid-cols) - 1))) / var(--agent-grid-cols) )',
     )
 
-    // The flex item is the menu wrapper. Width on the button alone does not
-    // stop a long name from stretching the cell.
     const cell = blockBody(panelCss, '.agent-grid > .agent-grid-cell')
     expect(hasDecl(cell, 'flex-grow', '0')).toBe(true)
     expect(hasDecl(cell, 'flex-shrink', '0')).toBe(true)

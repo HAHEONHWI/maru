@@ -590,7 +590,6 @@ function rows(db: DatabaseSync, sql: string): Record<string, string | null>[] {
   });
 }
 
-/** The rules the shipped catalog gives the Notion connector, which an import adopts. */
 function notionCatalogRules(): { readonly name: string; readonly effect: string }[] {
   const root = shippedCatalogRoot();
   if (root === null) throw new Error("shipped catalog missing");

@@ -1,4 +1,3 @@
-/** A failure the daemon or the CLI can explain in one line. */
 export class DaemonError extends Error {
   override name = "DaemonError";
 
@@ -10,7 +9,6 @@ export class DaemonError extends Error {
   }
 }
 
-/** A bad invocation. The CLI prints usage and exits 2. */
 export class UsageError extends Error {
   override name = "UsageError";
 }

@@ -15,12 +15,6 @@ export type SystemEventActionHandler = (action: SystemEventAction, event: System
 
 const selectIndexAgents = (state: AssistantState) => state.index.agents
 
-/**
- * Compact, collapsible host notice: icon (or sending-bot avatar) + one line.
- * Speaks-up rows can offer action buttons (spec 0020 memory).
- * Never rendered as a user bubble. Silent internal turns may fold their work
- * trace into the expanded detail ("… · handled silently").
- */
 export function SystemEvent({
   event,
   work,

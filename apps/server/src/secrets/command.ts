@@ -7,18 +7,12 @@ export interface CommandResult {
   readonly stderr: Buffer;
 }
 
-/** A process the installer or the Keychain helper runs. Tests pass a fake. */
 export type CommandRunner = (
   command: string,
   args: readonly string[],
   input?: Buffer,
 ) => Promise<CommandResult>;
 
-/**
- * Run a command. A non-zero exit is a result, not an exception, so the
- * caller's error text can drop the argument list. Spawn failures throw
- * without the arguments: they can contain a Keychain sealing key.
- */
 export function runCommand(command: string, args: readonly string[], input?: Buffer): Promise<CommandResult> {
   return new Promise((resolve, reject) => {
     const child = execFile(
@@ -43,7 +37,6 @@ export function runCommand(command: string, args: readonly string[], input?: Buf
     const stdin = child.stdin;
     if (stdin !== null) {
       stdin.on("error", () => {
-        // execFile reports a failed write. The arguments stay out of that error.
         return;
       });
       if (input === undefined) stdin.end();
@@ -52,7 +45,6 @@ export function runCommand(command: string, args: readonly string[], input?: Buf
   });
 }
 
-/** Drop known secret byte strings and clamp a tool's own error text. */
 export function redact(text: string, secrets: readonly Buffer[]): string {
   let out = text;
   for (const secret of secrets) {

@@ -1,5 +1,3 @@
-/** Local hidden-bot ids for the roster "Hidden bots" section (issue #225). */
-
 export const HIDDEN_AGENTS_KEY = 'maru.hidden-agents'
 
 type Listener = () => void
@@ -63,7 +61,6 @@ export function subscribeHiddenAgents(listener: Listener): () => void {
   }
 }
 
-/** Test helper. */
 export function resetHiddenAgentsCache(): void {
   cached = null
 }

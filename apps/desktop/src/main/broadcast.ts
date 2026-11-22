@@ -1,9 +1,5 @@
 import { BrowserWindow, type WebContents } from 'electron'
 
-/**
- * Send an IPC event to every Maru window. Falls back to a single contents
- * when BrowserWindow.getAllWindows is unavailable (unit tests).
- */
 export function broadcastToWindows(
   channel: string,
   args: readonly unknown[],

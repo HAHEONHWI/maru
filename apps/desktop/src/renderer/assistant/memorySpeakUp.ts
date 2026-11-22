@@ -8,7 +8,6 @@ function onceKey(agentId: string, speakUpCase: MemorySpeakUpCase, detail: string
   return `${agentId}:${speakUpCase}:${detail}`
 }
 
-/** Emit at most once per case+detail until the process restarts (spec 0020). */
 export function speakUpOnce(
   agentId: string,
   speakUpCase: MemorySpeakUpCase,
@@ -29,7 +28,6 @@ export function speakUpOnce(
   }
 }
 
-/** @internal tests */
 export function resetSpeakUpSeen(): void {
   seen.clear()
 }

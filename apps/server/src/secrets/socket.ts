@@ -4,10 +4,6 @@ import { DaemonError } from "../daemon/errors.js";
 
 const UNLOCK_TIMEOUT_MS = 15_000;
 
-/**
- * `maru unlock` sends the passphrase on the Unix socket and nowhere else.
- * The body is not logged. A response that echoes the passphrase is discarded.
- */
 export async function postUnlock(socketPath: string, passphrase: string): Promise<void> {
   const payload = JSON.stringify({ passphrase });
   const response = await post(socketPath, "/unlock", payload);

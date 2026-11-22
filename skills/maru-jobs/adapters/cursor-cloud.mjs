@@ -1,14 +1,4 @@
 #!/usr/bin/env node
-/**
- * Optional Cursor Cloud Agents adapter (Cloud Agents API v1).
- * Uses the user's own API key from CURSOR_API_KEY; never writes it anywhere.
- *
- *   node cursor-cloud.mjs watch --id <worker-id> --agent-id <cloud-agent-id> [--every 30]
- *
- * Each pass drains the Worker inbox through the daemon, applies steer and stop
- * at Cursor, then mirrors the agent's latest run into the Worker row.
- */
-
 import { readableText } from '../scripts/launch.mjs'
 import { everyMsFrom, exitCodeOf, parseArgs, runAdapter, runIfEntry } from './common.mjs'
 
@@ -16,9 +6,6 @@ export { parseArgs }
 
 const LIVE_RUN = new Set(['CREATING', 'RUNNING', 'WAITING_FOR_BACKGROUND_WORK'])
 
-/**
- * @param {string} status Cloud Agents run status
- */
 export function mapRunStatus(status) {
   switch (status) {
     case 'CREATING':
@@ -38,14 +25,6 @@ export function mapRunStatus(status) {
   }
 }
 
-/**
- * @typedef {{ request(method: string, path: string, body?: unknown): Promise<any> }} CursorClient
- */
-
-/**
- * @param {{ apiKey?: string, baseUrl?: string, fetchImpl?: typeof fetch }} [options]
- * @returns {CursorClient}
- */
 export function createCursorClient(options = {}) {
   const apiKey = options.apiKey ?? process.env.CURSOR_API_KEY ?? ''
   if (!apiKey) throw new Error('set CURSOR_API_KEY to your Cursor API key')
@@ -70,10 +49,6 @@ export function createCursorClient(options = {}) {
   }
 }
 
-/**
- * @param {Record<string, any>} agent
- * @param {Record<string, any> | null} run
- */
 export function summarizeCloudAgent(agent, run) {
   const runStatus = String(run?.status ?? '')
   const branches = Array.isArray(run?.git?.branches) ? run.git.branches : []
@@ -90,10 +65,6 @@ export function summarizeCloudAgent(agent, run) {
   }
 }
 
-/**
- * @param {CursorClient} client
- * @param {string} agentId
- */
 async function readAgent(client, agentId) {
   const path = `/v1/agents/${encodeURIComponent(agentId)}`
   const agent = await client.request('GET', path)
@@ -102,14 +73,6 @@ async function readAgent(client, agentId) {
   return summarizeCloudAgent(agent, run)
 }
 
-/**
- * @param {{
- *   flags: Record<string, string | boolean>,
- *   call?: Function,
- *   client?: CursorClient,
- *   waitMs?: (ms: number) => Promise<void>,
- * }} options
- */
 export async function watchCursorCloud(options) {
   const { flags } = options
   const id = String(flags.id ?? '')
@@ -155,9 +118,6 @@ export async function watchCursorCloud(options) {
   })
 }
 
-/**
- * @param {string[]} argv
- */
 async function main(argv) {
   try {
     const parsed = parseArgs(argv)

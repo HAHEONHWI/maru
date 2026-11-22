@@ -130,7 +130,6 @@ type ChatComposerProps = Omit<
   onSend(text: string, files: File[]): void
 }
 
-/** The conversation's composer with this chat's model, effort, and permission controls. */
 function ChatComposer({
   agent,
   sessionKey,

@@ -61,7 +61,6 @@ function readWorkerEvents(message: unknown): StoredEvent[] {
   });
 }
 
-/** Second connection. Runs the same insert `appendEvent` prepares. */
 function writeInWorker(filename: string, events: readonly NewEvent[]): Promise<StoredEvent[]> {
   const workerPath = path.join(path.dirname(filename), "writer.mjs");
   writeFileSync(workerPath, WRITER_SOURCE);

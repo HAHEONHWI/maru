@@ -39,7 +39,6 @@ function cssTokens(): Record<keyof typeof SELECTORS, Tokens> {
   }
 }
 
-/** Token table rows: `| `--token` | `value` |` or `| `--token` | `dark` | `light` |`. */
 function designTokens(): Record<keyof typeof SELECTORS, Tokens> {
   const tokens = { shared: {} as Tokens, dark: {} as Tokens, light: {} as Tokens }
   for (const line of designMarkdown.split('\n')) {
@@ -58,14 +57,12 @@ function designTokens(): Record<keyof typeof SELECTORS, Tokens> {
 
 type Rgba = [number, number, number, number]
 
-/** Resolves `var()` chains against the theme block, then the shared block. */
 function resolve(value: string, theme: Tokens, shared: Tokens, depth = 0): string {
   const ref = /^var\((--[\w-]+)\)$/.exec(value)
   if (!ref?.[1] || depth > 8) return value
   return resolve(theme[ref[1]] ?? shared[ref[1]] ?? '', theme, shared, depth + 1)
 }
 
-/** `#rrggbb`, `rgb(r g b / a)`, and `color-mix(in srgb, X N%, Y)`. */
 function parseColor(value: string, theme: Tokens, shared: Tokens): Rgba {
   const color = resolve(value.trim(), theme, shared)
   if (color === 'transparent') return [0, 0, 0, 0]
@@ -89,7 +86,6 @@ function parseColor(value: string, theme: Tokens, shared: Tokens): Rgba {
   throw new Error(`cannot parse color "${value}"`)
 }
 
-/** Paints `top` over an opaque `bottom`. */
 function over(top: Rgba, bottom: Rgba): Rgba {
   const [r, g, b, a] = top
   return [r * a + bottom[0] * (1 - a), g * a + bottom[1] * (1 - a), b * a + bottom[2] * (1 - a), 1]
@@ -108,7 +104,6 @@ function contrast(a: Rgba, b: Rgba): number {
   return ((light ?? 0) + 0.05) / ((dark ?? 0) + 0.05)
 }
 
-/** Text that must reach WCAG AA. `--text-weak` and `--text-tertiary` are for non-essential text. */
 const TEXT = [
   '--text',
   '--text-body',
@@ -117,7 +112,6 @@ const TEXT = [
   '--accent-text',
   '--danger',
 ]
-/** Surfaces text sits on. Alpha surfaces are painted over `--bg` first. */
 const BACKGROUNDS = [
   '--bg',
   '--bg-sidebar',
@@ -127,7 +121,6 @@ const BACKGROUNDS = [
   '--surface-overlay',
   '--surface-dropdown',
 ]
-/** The focused input bar only carries neutral text. */
 const INPUT_TEXT = ['--text', '--text-body', '--text-inactive', '--text-muted']
 const PAIRS = [
   ...TEXT.flatMap((text) => BACKGROUNDS.map((background) => [text, background] as const)),

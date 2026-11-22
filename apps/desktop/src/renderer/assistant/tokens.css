@@ -1,13 +1,3 @@
-/*
- * Design tokens for the assistant panel. Every color, size, radius, and type
- * value the panel uses lives here. Themes switch on <html data-theme>, and the
- * accent comes from --accent, which settings.ts writes on <html>.
- * data-material="transparent" replaces the chrome tokens with frost.
- *
- * Dark is the default. Neutrals are white at alpha over #171717; light inverts
- * them to black at alpha over #ffffff. Both themes define the same names.
- */
-
 :root {
   --font-sans:
     'Geist', -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, 'Noto Sans',
@@ -29,7 +19,6 @@
   --weight-regular: 400;
   --weight-medium: 500;
   --weight-semibold: 600;
-  /* Size-aware tracking. Hangul adds --tracking-hangul-extra under :lang(ko). Mono stays 0. */
   --tracking-tight-xs: 0;
   --tracking-body: -0.01em;
   --tracking-title: -0.02em;
@@ -324,7 +313,6 @@
   --syntax-meta: #6b6b6b;
 }
 
-/* Frost sits on the native vibrancy. Panes keep the opaque theme colors. */
 :root[data-material='transparent'],
 :root[data-theme='dark'][data-material='transparent'] {
   --chrome-bg: transparent;

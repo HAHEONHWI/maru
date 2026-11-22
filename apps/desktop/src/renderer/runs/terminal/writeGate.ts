@@ -12,14 +12,9 @@ function utf8Bytes(text: string): number {
 
 export type WriteGateSink = {
   write(data: string): void
-  /** Called when resume needs a full resync because suspended output was trimmed. */
   resync(): void
 }
 
-/**
- * Gates pty output into ghostty-web: passthrough when focused, coalesced when
- * background, buffered (capped) when suspended so hidden panes stop redrawing.
- */
 export class TerminalWriteGate {
   private activity: PaneActivity = 'foreground'
   private pending = ''
@@ -70,7 +65,6 @@ export class TerminalWriteGate {
     this.pending = ''
   }
 
-  /** Test helper. */
   pendingBytes(): number {
     return utf8Bytes(this.pending)
   }
@@ -98,7 +92,6 @@ export class TerminalWriteGate {
 
   private trimPending(): void {
     if (utf8Bytes(this.pending) <= this.suspendedCapBytes) return
-    // Keep the tail so a short suspend without overflow still looks continuous.
     while (this.pending.length > 0 && utf8Bytes(this.pending) > this.suspendedCapBytes) {
       const drop = Math.max(1, Math.floor(this.pending.length / 4))
       this.pending = this.pending.slice(drop)

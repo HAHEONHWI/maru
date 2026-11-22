@@ -1,9 +1,4 @@
 #!/usr/bin/env node
-/**
- * The protocol package is shared by the server (Node) and the desktop
- * renderer (a browser), so the built output must load in Node and the source
- * must bundle for a browser with no Node built-ins.
- */
 import { builtinModules } from "node:module";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";

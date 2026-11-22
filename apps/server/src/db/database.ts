@@ -7,7 +7,6 @@ import { MIGRATIONS, type Migration } from "./schema.js";
  */
 export const DEFAULT_BUSY_TIMEOUT_MS = 5_000;
 
-/** Statement `appendEvent` runs. One autocommit insert assigns `events.seq`. */
 export const APPEND_EVENT_SQL =
   "INSERT INTO events (type, ref, created_at) VALUES (?, ?, ?) RETURNING seq, type, ref, created_at";
 
@@ -65,12 +64,6 @@ export function openDatabase(filename: string, options?: OpenDatabaseOptions): D
  * Apply pending migrations. Each migration commits on its own, so a failed
  * one leaves the previous version in place. Running this twice is a no-op
  * once every migration in `migrations` is recorded.
- *
- * A database that recorded version 5 as `chatgpt_account` already rebuilt
- * `accounts`. When this list names version 5 `entry_skips` and version 6
- * `chatgpt_account`, that history is relabeled and `entry_skips` is created
- * without rebuilding `accounts` again. A database that already ran the
- * version 6 rebuild keeps the nulled columns and still gains `entry_skips`.
  */
 export function migrate(db: DatabaseSync, migrations: readonly Migration[] = MIGRATIONS): void {
   if (db.isTransaction) {

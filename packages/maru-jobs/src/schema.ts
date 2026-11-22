@@ -1,5 +1,3 @@
-/** Worker record schema (spec 0021). Stored under work/jobs/ (stable path). */
-
 export const WORKER_RECORD_VERSION = 1 as const;
 
 export const JOB_RECORD_VERSION = WORKER_RECORD_VERSION;
@@ -122,7 +120,6 @@ export type WorkerTurn =
       readonly status?: "done" | "error";
     };
 
-/** A live terminal a person can attach to for Take control. */
 export type WorkerAttach = { readonly kind: "tmux"; readonly target: string };
 
 /**
@@ -139,9 +136,7 @@ export type WorkerRecord = {
   readonly startedAt: string;
   readonly updatedAt: string;
   readonly progress?: string;
-  /** The task the worker was given, shown as its first user turn. */
   readonly instruction?: string;
-  /** What runs the worker, such as `claude` or `cursor`. */
   readonly engine?: string;
   /** Redacted tail of the worker's terminal output, newest last. */
   readonly output?: string;

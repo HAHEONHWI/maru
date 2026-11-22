@@ -1,17 +1,11 @@
 import { realpath } from "node:fs/promises";
 import { isAbsolute, join } from "node:path";
 
-/** Resolves a path to its real file, or `undefined` when nothing usable is there. */
 export type RealPath = (path: string) => Promise<string | undefined>;
 
 const CELLAR = /^(.+)\/Cellar\/([^/]+)\/[^/]+\/bin\/node$/;
 
-/**
- * Pick a Node path for the service file that survives a Node upgrade.
- * A Homebrew Cellar path names one version, so prefer the formula's `opt`
- * link, then a `node` on `PATH`. A candidate counts only when it resolves to
- * the very file running now. Otherwise keep `execPath`.
- */
+/** A Homebrew Cellar path names one Node version, so the formula's `opt` link survives an upgrade. */
 export async function stableNodePath(
   execPath: string,
   searchPath: string | undefined,

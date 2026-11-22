@@ -1,5 +1,3 @@
-/** Local pin order for the bot roster (spec 0018). Gateway config stays untouched. */
-
 export const PINNED_AGENTS_KEY = 'maru.pinned-agents'
 
 type Listener = () => void
@@ -86,7 +84,6 @@ export function subscribePinnedAgents(listener: Listener): () => void {
   }
 }
 
-/** Test helper. */
 export function resetPinnedAgentsCache(): void {
   cached = null
   serverWrite = null

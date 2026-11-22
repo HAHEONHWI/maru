@@ -538,7 +538,6 @@ interface Gate {
   release(): void;
 }
 
-/** A model whose numbered calls can be held open. A call answers with one line, or with a tool call when asked. */
 class FakeModel {
   readonly requests: ModelRequest[] = [];
   readonly #gates = new Map<number, Gate>();
@@ -682,7 +681,6 @@ async function queueFrames(client: TestClient, conversation: string, count: numb
   return queueFramesOf(client.events, conversation);
 }
 
-/** The list in the client's `count`-th queue event, which must be the newest one it has. */
 async function lastQueue(client: TestClient, conversation: string, count: number): Promise<readonly QueuedItem[]> {
   const frames = await queueFrames(client, conversation, count);
   expect(frames).toHaveLength(count);

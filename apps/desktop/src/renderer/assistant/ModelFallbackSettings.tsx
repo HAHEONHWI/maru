@@ -16,7 +16,6 @@ function label(view: ControlsView | null, ref: string): string {
   return view ? modelName(view, ref) : ref
 }
 
-/** "Primary → first fallback → …", or what happens when there is no fallback. */
 function chainSummary(chain: ModelChain, view: ControlsView | null = null): string {
   if (!chain.primary) {
     return chain.backend === 'maru-server'
@@ -203,7 +202,6 @@ function ChainEditor({
   )
 }
 
-/** Settings → Account: each bot's model and the fallbacks the Gateway tries when it fails. */
 export function ModelFallbackSettings() {
   const { store } = useAssistant()
   const connection = useAssistantState().index.server?.kind ?? 'off'

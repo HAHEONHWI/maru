@@ -1,7 +1,6 @@
 import { pairResponse, parse } from '@chaeyn/maru-protocol'
 
 export type PairInput = {
-  /** The server's WebSocket address; `/pair` is on the same host and port. */
   url: string
   code: string
   publicKey: string
@@ -12,7 +11,6 @@ export type PairInput = {
 
 export type PairOutcome = { ok: true; device: string } | { ok: false; error: string }
 
-/** `ws://host/x` → `http://host/pair`, `wss://` → `https://`. */
 export function pairUrl(url: string): string {
   const parsed = new URL(url)
   parsed.protocol = parsed.protocol === 'wss:' ? 'https:' : 'http:'
@@ -27,7 +25,6 @@ const STATUS_ERRORS: Record<number, string> = {
   409: 'This device is already paired with the server. Revoke it there with maru device revoke, then pair again.',
 }
 
-/** `POST /pair` with a one-time code and this device's public key (spec 0027 §2.9). */
 export async function pairWithServer(input: PairInput): Promise<PairOutcome> {
   let response: Response
   try {

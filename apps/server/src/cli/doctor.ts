@@ -28,7 +28,6 @@ export interface DoctorCheck {
   readonly detail: string;
 }
 
-/** Local file checks plus two calls to the running daemon. Doctor does not open the database. */
 export async function runDoctor(dataDir: string, env: NodeJS.ProcessEnv = process.env): Promise<DoctorCheck[]> {
   const paths = dataPaths(dataDir);
   const directory = await checkDirectory(paths.root);

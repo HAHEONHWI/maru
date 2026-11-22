@@ -1,11 +1,4 @@
 #!/usr/bin/env node
-/**
- * A fake ACP agent for the synthetic tests. FAKE_ACP_ENGINE picks whose adapter
- * shapes it copies (claude-code or codex). FAKE_ACP_FAULTS is a comma list of
- * faults: keeps-tools, ignores-cancel, signed-out, forgets-context. It starts
- * the MCP servers it is given and calls them, so the stub server and the proof
- * run for real; only the model is scripted.
- */
 import { spawn, type ChildProcess } from "node:child_process";
 import { ENGINES, type EngineId } from "./engines.ts";
 import { field, list, Peer, RpcError, text, type Json, type Params } from "./jsonrpc.ts";

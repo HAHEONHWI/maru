@@ -84,13 +84,11 @@ describe('Composer @mention picker', () => {
     expect(options[0]?.getAttribute('aria-selected')).toBe('true')
     expect(document.activeElement).toBe(input)
 
-    // Typing filters by name/id, prefix before substring
     typeInto(input, '@s')
     const filtered = within(listbox).getAllByRole('option')
     expect(filtered[0]?.textContent).toContain('Scout')
     expect(input.getAttribute('aria-activedescendant')).toBe(filtered[0]?.id)
 
-    // Arrow keys move selection and update aria-activedescendant while composer keeps focus
     fireEvent.keyDown(input, { key: 'ArrowDown' })
     expect(input.getAttribute('aria-activedescendant')).toBe(filtered[1]?.id)
     expect(filtered[1]?.getAttribute('aria-selected')).toBe('true')
@@ -104,7 +102,6 @@ describe('Composer @mention picker', () => {
     const { input, onSend } = renderGroupComposer(MEMBERS)
     input.focus()
 
-    // First mention picked via ArrowDown + Enter
     typeInto(input, '@')
     fireEvent.keyDown(input, { key: 'ArrowDown' })
     fireEvent.keyDown(input, { key: 'Enter' })
@@ -114,7 +111,6 @@ describe('Composer @mention picker', () => {
     expect(input.value).toBe('@Scout ')
     expect(document.activeElement).toBe(input)
 
-    // Second mention in the same message picked via filter + Tab
     typeInto(input, `${input.value}and @wri`)
     const listbox = screen.getByRole('listbox')
     expect(within(listbox).getAllByRole('option')).toHaveLength(1)
@@ -124,7 +120,6 @@ describe('Composer @mention picker', () => {
     expect(input.value).toBe('@Scout and @Copy Desk ')
     expect(document.activeElement).toBe(input)
 
-    // Exact inserted message routes to both bots via shared/groupRouting.ts
     const finalText = `${input.value}compare notes`
     expect(parseGroupMentions(finalText, MEMBERS).map((mention) => mention.agentId)).toEqual([
       'research',
@@ -165,11 +160,9 @@ describe('Composer @mention picker', () => {
     expect(input.getAttribute('aria-activedescendant')).toBeNull()
     expect(document.activeElement).toBe(input)
 
-    // Continuing the dismissed @ word does not reopen
     typeInto(input, '@sco')
     expect(screen.queryByRole('listbox')).toBeNull()
 
-    // Typing a fresh @ later opens the picker again
     typeInto(input, '@sco @')
     expect(screen.getByRole('listbox')).toBeTruthy()
   })
@@ -193,7 +186,6 @@ describe('Composer @mention picker', () => {
     const { input } = renderGroupComposer(MEMBERS)
     input.focus()
 
-    // Mounted even on an empty draft so the first keystroke never swaps text layers.
     const highlight = document.querySelector<HTMLElement>('.composer-highlight')
     expect(highlight).toBeTruthy()
     expect(input.classList.contains('is-mention-colored')).toBe(true)
@@ -205,7 +197,6 @@ describe('Composer @mention picker', () => {
     }
     expect(highlight?.querySelector('.mention-ink')?.textContent).toBe('@Scout')
 
-    // Korean IME composition keeps the same highlight node mounted instead of swapping layers.
     fireEvent.compositionStart(input, { data: 'ㅇ' })
     typeInto(input, 'hello @Scout 안')
     expect(document.querySelector('.composer-highlight')).toBe(highlight)
@@ -546,12 +537,10 @@ describe('Conversation group vs 1:1 mention wiring', () => {
       </AssistantContext.Provider>,
     )
 
-    // In 1:1 chat: typing @ does not open a picker
     const oneToOneInput = screen.getByRole<HTMLTextAreaElement>('textbox')
     typeInto(oneToOneInput, '@')
     expect(screen.queryByRole('listbox')).toBeNull()
 
-    // Switch to group chat: typing @ opens the picker with group members
     store.dispatch({
       type: 'select-group',
       groupId: group.id,

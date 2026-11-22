@@ -13,7 +13,6 @@ import {
   type RoutineScheduleDraft,
 } from '../../shared/routine-schedule'
 
-/** Everything the three editors can hold; only the one matching the routine is shown. */
 export type ScheduleDraft = {
   weekly: RoutineScheduleDraft
   amount: string

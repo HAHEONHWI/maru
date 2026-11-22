@@ -227,7 +227,6 @@ describe('mergeGroupThread', () => {
       ],
     )
 
-    // While an older-page lookup is in flight for writer, hold back only its orphan reply.
     const searching = mergeGroupThread({
       group,
       groupMessages: [msg('g1', 'user', 'earlier post', 50)],

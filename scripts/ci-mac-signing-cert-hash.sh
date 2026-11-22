@@ -1,8 +1,4 @@
 #!/usr/bin/env bash
-# Print the SHA-1 fingerprint of the leaf certificate in a PKCS#12 file.
-# Output: uppercase hex, no colons (codesign / CSC_NAME form). No secrets.
-#
-# Usage: ci-mac-signing-cert-hash.sh <p12-path> <password>
 set -euo pipefail
 
 if [ "$#" -ne 2 ]; then
@@ -18,11 +14,9 @@ if [ ! -f "${P12_PATH}" ]; then
   exit 1
 fi
 
-# Prefer the leaf/client cert. OpenSSL 3 may need -legacy for older bags.
+# OpenSSL 3 may need -legacy for older bags.
 extract_pem() {
-  local extra_flag=${1:-}
-  # shellcheck disable=SC2086
-  openssl pkcs12 -in "${P12_PATH}" -passin "pass:${PASSWORD}" -nokeys -clcerts ${extra_flag} 2>/dev/null
+  openssl pkcs12 -in "${P12_PATH}" -passin "pass:${PASSWORD}" -nokeys -clcerts "$@" 2>/dev/null
 }
 
 PEM="$(extract_pem || true)"

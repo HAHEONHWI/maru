@@ -1,14 +1,3 @@
-/**
- * Spec 0020 per-turn budget. Lengths are JavaScript string lengths of the
- * raw section texts. Headings, the note, and the skills catalog are not
- * part of the 20,000.
- *
- * Cut order when the total is over the budget. A soft cap does not cut
- * while the total still fits. Oldest decisions lines go first, then the
- * whole brief, then facts (soft cap, then the end), then profile (soft
- * cap, then the end), then the maru commands, then instructions.
- */
-
 export const TURN_BUDGET_CHARS = 20_000;
 export const PROFILE_SOFT_CAP = 4_000;
 export const FACTS_SOFT_CAP = 12_000;
@@ -112,7 +101,6 @@ export function fitBudget(parts: BudgetParts): FittedBudget {
   }
 }
 
-/** A file read stopped at the byte cap, so the true length is unknown. */
 export function noteWithUnread(note: string, unread: readonly { readonly kind: string; readonly kept: number }[]): string {
   if (unread.length === 0) return note;
   let next = note;

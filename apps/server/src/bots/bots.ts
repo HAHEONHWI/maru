@@ -27,7 +27,6 @@ const deleteKeys = new WeakMap<DatabaseSync, Map<string, string>>();
 const BOT_COLUMNS =
   "id, name, appearance, orchestrator, fallback_chain, effort, permission_mode, allowlist, device_pin, created_at";
 
-/** The newest row a sidebar shows: not a step, not replaced by an edit. */
 const NEWEST_SHOWN = `FROM messages WHERE conversation_id = conversations.id AND kind != 'step' AND replaced_by IS NULL
   ORDER BY seq DESC LIMIT 1`;
 
@@ -37,7 +36,6 @@ const CONVERSATION_COLUMNS = `id, bot_id, kind, title, model_override, effort, p
   (SELECT created_at ${NEWEST_SHOWN}) AS last_at,
   (SELECT substr(coalesce(text, ''), 1, 1000) ${NEWEST_SHOWN}) AS preview`;
 
-/** Longest `conversation.preview`. */
 export const PREVIEW_LIMIT = 200;
 
 export function listBots(db: DatabaseSync): { bots: Bot[]; conversations: Conversation[] } {
@@ -57,7 +55,6 @@ export function listBots(db: DatabaseSync): { bots: Bot[]; conversations: Conver
   return { bots, conversations };
 }
 
-/** A bot that is not archived, or null. */
 export function readBot(db: DatabaseSync, id: string): Bot | null {
   const row = db.prepare(`SELECT ${BOT_COLUMNS} FROM bots WHERE id = ? AND archived_at IS NULL`).get(id);
   return row === undefined ? null : toBot(row);
@@ -70,11 +67,6 @@ export function readConversation(db: DatabaseSync, id: string): Conversation | n
   return toConversation(row, members);
 }
 
-/**
- * Create a bot and its main conversation. The client chooses the bot id, and
- * may choose the conversation id, so a resend returns the bot it already made
- * and stores no second event (spec 0023).
- */
 export function createBot(db: DatabaseSync, params: Params<"bot.create">, now: string): Bot {
   if (params.permission === "full" && params.confirm !== "full-access") {
     throw new MethodError("confirmation_required", "Full access needs confirm: full-access");
@@ -120,11 +112,6 @@ export function createBot(db: DatabaseSync, params: Params<"bot.create">, now: s
   });
 }
 
-/**
- * True when `key` already deleted bot `id`: a resend after a lost response
- * answers `{}` again. Keys live in memory, so after a restart the resend is
- * `not_found`, which a client reads as "already gone".
- */
 export function deletedWithKey(db: DatabaseSync, key: string, id: string): boolean {
   return deleteKeys.get(db)?.get(key) === id;
 }

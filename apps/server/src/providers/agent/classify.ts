@@ -1,7 +1,3 @@
-/**
- * `classify` for the `agent` wire. Claude Code reports sign-in failure as
- * JSON-RPC `-32000` "Authentication required" (spec 0027 §2.2).
- */
 import { safeMessage } from "../classify.js";
 import { Cancelled, type Failure, type FailureAction, type FailureClass } from "../types.js";
 import { AgentError } from "./error.js";
@@ -39,6 +35,7 @@ export function classifyAgent(error: unknown): FailureClass {
   }
   const code = codeOf(error);
   const message = textOf(error);
+  // Claude Code reports sign-in failure as JSON-RPC `-32000` "Authentication required".
   if (code === -32000 || /authentication required|sign in|not authenticated/i.test(message)) {
     return {
       failure: "auth",

@@ -7,7 +7,6 @@ import { int, text, textOrNull } from "../db/rows.js";
 import { DIRECTORY_MODE, FILE_MODE } from "../daemon/paths.js";
 import { MethodError } from "../protocol/errors.js";
 
-/** Tunnel limit from PRODUCT.md §5.1. One upload larger than this is refused. */
 export const MEDIA_LIMIT_BYTES = 100 * 1024 * 1024;
 
 const SHA256_ID = /^[0-9a-f]{64}$/;

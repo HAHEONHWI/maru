@@ -5,7 +5,6 @@ import { hasInternalWakeTextMarker, isSchedulerProvenance } from '../../shared/s
 
 export { isSchedulerProvenance }
 
-/** Provenance `sourceTool` values that mark a scheduler or heartbeat wake. */
 const SCHEDULER_SOURCE_TOOLS = new Set([
   'cron',
   'cron_execution',
@@ -13,7 +12,6 @@ const SCHEDULER_SOURCE_TOOLS = new Set([
   'cron_failure_repair',
 ])
 
-/** Inter-session tools that announce a finished child / harness run. */
 const SUBAGENT_COMPLETION_TOOLS = new Set([
   'subagent_announce',
   'subagent_settle',
@@ -35,7 +33,6 @@ export type SystemEventKind =
   | 'internal'
   | 'memory-speak-up'
 
-/** Action chip on a speaks-up / system event row (spec 0020). */
 export type SystemEventAction = {
   readonly id: string
   readonly label: string
@@ -46,14 +43,11 @@ export type MemorySpeakUpCase =
 
 export type SystemEvent = {
   kind: SystemEventKind
-  /** One-line summary shown in the thread (never the user's name). */
   label: string
   rawText: string
   sourceAgentId?: string
   sourceSessionKey?: string
-  /** Group id / slug for a group-originated opener in a bot's 1:1 chat. */
   groupId?: string
-  /** Explicit group display name carried on the message (`groupName` / `fromGroup.name`). */
   groupName?: string
   actions?: readonly SystemEventAction[]
   speakUpCase?: MemorySpeakUpCase
@@ -61,17 +55,10 @@ export type SystemEvent = {
 
 export type DirectGroupOrigin = {
   groupId?: string
-  /** Explicit name from a structured `groupName` / `fromGroup.name` field. */
   groupName?: string
-  /** Name used in `from group <name>` when no local group lookup resolves `groupId`. */
   fallbackName: string
 }
 
-/**
- * Reads a direct group opener's group origin for a bot's 1:1 chat: prefers a
- * structured `groupName` / `fromGroup` field when present, otherwise reads the
- * `[Maru group direct: …]` marker via {@link readDirectGroupMarker}.
- */
 export function readDirectGroupOrigin(
   message: Pick<Message, 'text' | 'fromGroup' | 'groupName'>,
 ): DirectGroupOrigin | null {
@@ -98,10 +85,6 @@ export function readDirectGroupOrigin(
   }
 }
 
-/**
- * True when a user turn came from the scheduler or heartbeat.
- * Prefer transcript provenance; fall back to known wake markers such as `[cron:…]`.
- */
 export function isSchedulerUserTurn(message: Message): boolean {
   if (message.role !== 'user') return false
   if (message.display === false) return true
@@ -148,8 +131,6 @@ function fromProvenance(message: Message): SystemEvent | null {
         sourceAgentId,
       })
     }
-    // Inbound sessions_send (and other inter-session prompts) show as Message from <bot>.
-    // Outbound "→ handed to" comes from the sessions_send tool row on the sender side.
     const name = sourceAgentId ?? 'another bot'
     return event('inter-session', `Message from ${name}`, message, {
       sourceSessionKey,

@@ -1,8 +1,5 @@
 name: CI
 
-# Full CI runs on pushes to main (and release tags) and on manual dispatch only.
-# Agents and contributors run the same steps locally with `npm run check`
-# before opening a PR (AGENTS.md), so PR pushes do not queue CI.
 on:
   push:
     branches: [main]
@@ -12,18 +9,11 @@ on:
 permissions:
   contents: read
 
-# One run per ref; a newer push cancels the superseded run.
 concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
-  # Runs on the self-hosted Linux runner (label maru-ci-linux). The runner's
-  # g++ is too old to build node-pty, so setup-npm installs with
-  # --ignore-scripts; the only test that needs node-pty (live-tmux, opt-in via
-  # MARU_TMUX_IT=1) does not load it unless enabled. Mac-only work (desktop
-  # builds) stays on the Mac runners in the desktop-*.yml workflows.
-  # Keep the historical check name "check".
   check:
     name: check
     runs-on: [self-hosted, Linux, X64, maru-ci-linux]
@@ -42,8 +32,6 @@ jobs:
           for f in LICENSE README.md AGENTS.md CONTRIBUTING.md SECURITY.md docs/PRODUCT.md docs/PROVENANCE.md THIRD_PARTY_NOTICES.md; do
             test -f "$f" || { echo "missing $f"; exit 1; }
           done
-      # check's test:changed step compares against this commit (nothing
-      # changed, so no duplicate Vitest run); the full suite runs after it.
       - name: npm run check + full test suite
         env:
           MARU_TEST_CHANGED: ${{ github.sha }}
