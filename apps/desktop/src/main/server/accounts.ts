@@ -183,9 +183,8 @@ export function createServerAccountsService(
     return buildSubscriptionsSnapshot(
       servers,
       entries,
-      [...pending.values()].map(
-        ({ serverId, accountId, claude }): SignInProgress =>
-          claude ? { serverId, accountId, code: { url: claude.url } } : { serverId, accountId },
+      [...pending.values()].map(({ serverId, accountId, claude }): SignInProgress =>
+        claude ? { serverId, accountId, code: { url: claude.url } } : { serverId, accountId },
       ),
       [...notices.values()],
     )
@@ -303,7 +302,8 @@ export function createServerAccountsService(
   const setNotice = (input: SubscriptionActionInput, notice: SignInNoticeText | null) => {
     const key = pendingKey(input.serverId, input.accountId)
     const had = notices.delete(key)
-    if (notice) notices.set(key, { serverId: input.serverId, accountId: input.accountId, ...notice })
+    if (notice)
+      notices.set(key, { serverId: input.serverId, accountId: input.accountId, ...notice })
     return had || notice !== null
   }
 
@@ -451,7 +451,9 @@ export function createServerAccountsService(
         finishClaude(entry, null)
         const state = tracked.get(input.serverId)
         if (state?.source.isConnected()) {
-          await state.source.call('account.signIn.cancel', { id: input.accountId }).catch(() => undefined)
+          await state.source
+            .call('account.signIn.cancel', { id: input.accountId })
+            .catch(() => undefined)
         }
       }
       return { ok: true }
@@ -498,14 +500,17 @@ export function createServerAccountsService(
       if ('ok' in state) return state
       try {
         const result = await state.source.call('account.test', { id: input.accountId })
-        if (result.outcome !== 'ok') return { ok: false, error: 'Claude Code is not signed in yet.' }
+        if (result.outcome !== 'ok')
+          return { ok: false, error: 'Claude Code is not signed in yet.' }
       } catch (error) {
         return { ok: false, error: errorText(error) }
       }
       const entry = pending.get(pendingKey(input.serverId, input.accountId))
       if (entry?.claude) {
         finishClaude(entry, { tone: 'ok', text: 'Signed in to Claude Code.' })
-        await state.source.call('account.signIn.cancel', { id: input.accountId }).catch(() => undefined)
+        await state.source
+          .call('account.signIn.cancel', { id: input.accountId })
+          .catch(() => undefined)
       }
       syncServer(state)
       return { ok: true, message: 'Signed in.' }

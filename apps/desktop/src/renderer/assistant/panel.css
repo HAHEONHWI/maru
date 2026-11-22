@@ -6244,17 +6244,6 @@ html[data-accent-ink='dark'] .send-button:not([data-variant='stop']):not(:disabl
   padding: var(--space-3) var(--space-4);
 }
 
-.subscription-command {
-  display: block;
-  padding: var(--space-2) var(--space-3);
-  border-radius: var(--radius-sm);
-  background: var(--code-bg);
-  color: var(--text-body);
-  font-family: var(--font-mono);
-  font-size: var(--text-sm);
-  overflow-x: auto;
-}
-
 p.subscription-add-note {
   margin: 0;
 }

@@ -145,7 +145,12 @@ function CodeSignInPanel({
         <a className="link-button" href={progress.url} target="_blank" rel="noreferrer">
           Open sign-in page
         </a>
-        <button type="button" className="text-button" disabled={busy} onClick={() => void run(onCheck)}>
+        <button
+          type="button"
+          className="text-button"
+          disabled={busy}
+          onClick={() => void run(onCheck)}
+        >
           Check again
         </button>
       </div>
@@ -235,7 +240,11 @@ function DeviceRow({
         <CodeSignInPanel device={device} onSubmitCode={onSubmitCode} onCheck={onCheck} />
       )}
       {!device.signingIn && device.notice && (
-        <p className="status-line subscription-device-notice" data-tone={device.notice.tone} role="status">
+        <p
+          className="status-line subscription-device-notice"
+          data-tone={device.notice.tone}
+          role="status"
+        >
           <span className="status-line-dot" aria-hidden="true" />
           {device.notice.text}
         </p>

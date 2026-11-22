@@ -67,19 +67,6 @@ function initialEntries(): ServerAccountEntry[] {
       },
     },
     {
-      serverId: 'local',
-      deviceName: 'This Mac',
-      account: {
-        kind: 'subscription',
-        id: 'claude-team',
-        label: 'Claude Team',
-        engine: 'claude',
-        status: 'signed-out',
-        skipUntil: null,
-        error: null,
-      },
-    },
-    {
       serverId: 'home',
       deviceName: 'Home server',
       account: {

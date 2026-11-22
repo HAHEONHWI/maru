@@ -116,8 +116,7 @@ export type AddSubscriptionInput =
     }
 
 export type SubscriptionActionResult =
-  | { readonly ok: true; readonly message?: string }
-  | { readonly ok: false; readonly error: string }
+  { readonly ok: true; readonly message?: string } | { readonly ok: false; readonly error: string }
 
 export interface SubscriptionsApi {
   snapshot(): Promise<SubscriptionsSnapshot>

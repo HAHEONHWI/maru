@@ -1601,7 +1601,10 @@ export class FakeMaruServer {
         if (existing.kind !== 'subscription' || !this.claudeSignIns.delete(existing.id)) {
           return {
             ok: true,
-            result: { outcome: 'failed', error: 'no sign-in is open for this account; start again' },
+            result: {
+              outcome: 'failed',
+              error: 'no sign-in is open for this account; start again',
+            },
           }
         }
         if (request.params.code !== this.claudeSignInCode) {

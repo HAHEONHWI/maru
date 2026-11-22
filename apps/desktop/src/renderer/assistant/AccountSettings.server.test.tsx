@@ -613,7 +613,9 @@ describe('subscription accounts in Settings → Account', () => {
     await act(async () => {
       fireEvent.click(within(card).getByRole('button', { name: 'Cancel' }))
     })
-    await vi.waitFor(() => expect(within(card).queryByLabelText('Sign-in code for This Mac')).toBeNull())
+    await vi.waitFor(() =>
+      expect(within(card).queryByLabelText('Sign-in code for This Mac')).toBeNull(),
+    )
     expect(server.requests.some((request) => request.method === 'account.signIn.cancel')).toBe(true)
     expect(server.claudeSignIns.size).toBe(0)
   })
