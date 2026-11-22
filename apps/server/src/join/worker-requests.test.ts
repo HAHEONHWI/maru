@@ -73,6 +73,7 @@ afterEach(() => {
         stdio: "ignore",
       });
     } catch {
+      rmSync(home, { recursive: true, force: true });
       continue;
     }
     rmSync(home, { recursive: true, force: true });
@@ -89,7 +90,7 @@ describe("worker requests on a joined device", () => {
       { signal: new AbortController().signal, part: () => undefined },
     );
     const tmux = started?.tmux ?? "";
-    expect(tmux.startsWith("maru-runs:")).toBe(true);
+    expect(started).toEqual({ tmux: expect.stringMatching(/^maru-runs:/), problem: null });
     await until(() => windows(world.runEnv), (list) => list.includes(tmux), "the run window");
 
     const runDir = join(world.dataDir, "runs", tmux.split(":")[1] ?? "");
@@ -121,7 +122,7 @@ describe("worker requests on a joined device", () => {
     expect(statSync(runDir).isDirectory()).toBe(true);
   });
 
-  it("refuses a tmux target that names no run and a launch that cannot start", async () => {
+  it("refuses a tmux target that names no run and a bad env name, and answers a launch that cannot start with its problem", async () => {
     const world = box();
     const handlers = workerRequestHandlers({ dataDir: world.dataDir, runEnv: world.runEnv });
     const context = { signal: new AbortController().signal, part: () => undefined };
@@ -129,11 +130,20 @@ describe("worker requests on a joined device", () => {
     await expect(handlers["worker.steer"]?.({ tmux: "not a target", text: "hello" }, context)).rejects.toBeInstanceOf(
       MethodError,
     );
+    await expect(handlers["worker.steer"]?.({ tmux: "maru-runs:20260102-0304-gone", text: "hello" }, context)).rejects.toMatchObject({
+      code: "unavailable",
+    });
     await expect(
       handlers["worker.start"]?.(
-        { worker: "wrk-2", engine: "claude-code", folder: join(world.work, "missing"), prompt: null, env: {} },
+        { worker: "wrk-2", engine: "claude-code", folder: world.work, prompt: "say hello", env: { "BAD NAME": SECRET } },
         context,
       ),
-    ).rejects.toMatchObject({ code: "unavailable" });
+    ).rejects.toMatchObject({ code: "invalid_params", message: expect.not.stringContaining(SECRET) });
+    const missing = await handlers["worker.start"]?.(
+      { worker: "wrk-2", engine: "claude-code", folder: join(world.work, "missing"), prompt: "say hello", env: { MARU_TEST_VALUE: SECRET } },
+      context,
+    );
+    expect(missing).toEqual({ tmux: null, problem: expect.not.stringContaining(SECRET) });
+    expect(windows(world.runEnv)).toEqual([]);
   });
 });

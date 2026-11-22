@@ -141,11 +141,15 @@ export interface LaunchPlan {
   readonly env?: Readonly<Record<string, string>>
 }
 
-function launchEnv(env: Readonly<Record<string, string>> | undefined): string {
-  const entries = Object.entries(env ?? {})
-    .filter(([name]) => ENV_NAME.test(name))
-    .sort(([left], [right]) => (left < right ? -1 : left > right ? 1 : 0))
-  return entries.map(([name, value]) => ` ${name}=$(q ${shellQuote(value)})`).join('')
+export function isEnvName(name: string): boolean {
+  return ENV_NAME.test(name)
+}
+
+function launchEnv(env: Readonly<Record<string, string>> = {}): string {
+  return Object.entries(env)
+    .filter(([name]) => isEnvName(name))
+    .map(([name, value]) => ` ${name}=$(q ${shellQuote(value)})`)
+    .join('')
 }
 
 

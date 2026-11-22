@@ -1,5 +1,5 @@
 import { anyObject, protocolError, stringRecord, type ProtocolError } from "./frames.js";
-import { id, timestamp } from "./model.js";
+import { id, timestamp, workerPrompt } from "./model.js";
 import { boolean, integer, isPlainObject, nullable, object, parse, string, type Infer, type Issue, type Schema } from "./schema.js";
 
 export const DEVICE_REQUESTS = {
@@ -13,11 +13,11 @@ export const DEVICE_REQUESTS = {
       worker: id,
       engine: string({ min: 1, max: 100 }),
       folder: string({ min: 1, max: 4096 }),
-      prompt: nullable(string({ max: 8000 })),
+      prompt: workerPrompt,
       env: stringRecord,
     }),
     part: object({}),
-    result: object({ tmux: string({ min: 1, max: 300 }) }),
+    result: object({ tmux: nullable(string({ min: 1, max: 300 })), problem: nullable(string({ max: 2000 })) }),
   },
   "worker.steer": {
     params: object({ tmux: string({ min: 1, max: 300 }), text: string({ min: 1, max: 8000 }) }),

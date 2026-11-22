@@ -99,7 +99,7 @@ export async function startJoinedDaemon(options: JoinOptions): Promise<JoinedDae
   let cache: SettingsCache | null = null;
   const requests = createDeviceRequests({
     "device.ping": pingHandler(record.device),
-    ...workerRequestHandlers({ dataDir: paths.root, runEnv: runEnvOf(process.env) }),
+    ...workerRequestHandlers({ dataDir: paths.root, runEnv: runEnvOf(options.runEnv ?? process.env) }),
     ...options.deviceRequests,
   });
   const link = new PrimaryLink({
