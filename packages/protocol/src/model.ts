@@ -4,6 +4,7 @@ import {
   integer,
   jsonValue,
   nullable,
+  number,
   object,
   oneOf,
   string,
@@ -354,13 +355,29 @@ const deviceFields = {
   revoked: boolean,
 };
 
+export const DEVICE_STATES = ["online", "offline"] as const;
+
+export const deviceReport = object({
+  cores: integer({ min: 1, max: 65_536 }),
+  load: number({ min: 0, max: 1_000_000 }),
+  totalMemory: count,
+  freeMemory: count,
+  workers: count,
+});
+
+export const deviceCapacity = object({ ...deviceReport.required, reportedAt: timestamp });
+export type DeviceCapacity = Infer<typeof deviceCapacity>;
+
+const deviceStatus = { state: oneOf(DEVICE_STATES), capacity: deviceCapacity };
+
 export const device = tagged("kind", {
-  primary: object(deviceFields),
-  joined: object(deviceFields),
-  client: object(deviceFields),
-  ssh: object({ ...deviceFields, sshAlias: sshHost }),
+  primary: object(deviceFields, deviceStatus),
+  joined: object(deviceFields, deviceStatus),
+  client: object(deviceFields, deviceStatus),
+  ssh: object({ ...deviceFields, sshAlias: sshHost }, deviceStatus),
 });
 export type Device = Infer<typeof device>;
+export type DeviceState = (typeof DEVICE_STATES)[number];
 
 export const pin = object({
   scope: oneOf(["workspace", "bot"]),

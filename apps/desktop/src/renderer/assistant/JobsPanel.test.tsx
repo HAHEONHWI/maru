@@ -1,13 +1,22 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import type { JobView } from '@chaeyn/maru-jobs'
 import type { Agent } from '../../shared/assistant'
 import type { MaruServerStatus } from '../../shared/connection'
-import type { WorkersApi, WorkersGap, WorkersSnapshot } from '../../shared/jobs'
+import type { JobView, WorkersApi, WorkersGap, WorkersSnapshot } from '../../shared/jobs'
 import { AssistantContext, type AssistantEnvironment } from './context'
 import { JobsPanel } from './JobsPanel'
 import type { AssistantState } from './store'
+import { UiProvider } from './ui'
+
+vi.stubGlobal(
+  'ResizeObserver',
+  class {
+    observe() {}
+    unobserve() {}
+    disconnect() {}
+  },
+)
 
 afterEach(() => {
   cleanup()
@@ -48,11 +57,15 @@ function renderPanel(
     server = { kind: 'connected' },
     error,
     dismiss,
+    start,
+    startOptions,
   }: {
     backend?: Agent['backend']
     server?: MaruServerStatus
     error?: string
     dismiss?: WorkersApi['dismiss']
+    start?: WorkersApi['start']
+    startOptions?: WorkersApi['startOptions']
   } = {},
 ) {
   const snapshot: WorkersSnapshot = {
@@ -67,7 +80,12 @@ function renderPanel(
     callback(snapshot)
     return () => undefined
   })
-  const jobs = { watch, ...(dismiss ? { dismiss } : {}) } as Partial<WorkersApi> as WorkersApi
+  const jobs = {
+    watch,
+    ...(dismiss ? { dismiss } : {}),
+    ...(start ? { start } : {}),
+    ...(startOptions ? { startOptions } : {}),
+  } as Partial<WorkersApi> as WorkersApi
   const state = {
     view: { kind: 'agent', agentId: 'chief' },
     index: {
@@ -82,9 +100,11 @@ function renderPanel(
   return {
     watch,
     ...render(
-      <AssistantContext.Provider value={environment}>
-        <JobsPanel state={state} agentId="chief" now={Date.parse('2026-11-17T10:02:00.000Z')} />
-      </AssistantContext.Provider>,
+      <UiProvider container={null}>
+        <AssistantContext.Provider value={environment}>
+          <JobsPanel state={state} agentId="chief" now={Date.parse('2026-11-17T10:02:00.000Z')} />
+        </AssistantContext.Provider>
+      </UiProvider>,
     ),
   }
 }
@@ -171,5 +191,38 @@ describe('JobsPanel', () => {
     expect(container.textContent).not.toContain('Gateway')
     expect(screen.getByRole('status').textContent).toBe('Maru Server is offline. Reconnecting…')
     expect(screen.queryByText('No Workers yet.')).toBeNull()
+  })
+
+  it('shows the device chip and placement reason on a placed server Worker and offers New Worker when connected', async () => {
+    const placed: JobView = {
+      ...build,
+      id: 'placed',
+      title: 'Deploy release',
+      kind: 'local-agent',
+      where: { kind: 'node', label: 'GPU box' },
+      deviceId: 'dev-gpu',
+      deviceName: 'GPU box',
+      placement: 'pinned for this job',
+      seen: true,
+    }
+    const start = vi.fn(async () => ({ ok: true as const, worker: placed }))
+    const startOptions = vi.fn(async () => ({
+      devices: [{ id: 'dev-gpu', name: 'GPU box', kind: 'ssh' as const }],
+      engines: [{ id: 'claude', label: 'Claude Code', status: 'ready' as const }],
+      defaultDevice: 'dev-gpu',
+      defaultFolder: null,
+    }))
+    renderPanel([placed], [], {
+      backend: 'maru-server',
+      server: { kind: 'connected' },
+      start,
+      startOptions,
+    })
+    expect(screen.getByText('GPU box')).toBeTruthy()
+    expect(screen.getByText('pinned for this job')).toBeTruthy()
+    const trigger = screen.getByRole('button', { name: 'New Worker' })
+    expect(trigger).toHaveProperty('disabled', false)
+    fireEvent.click(trigger)
+    expect(await screen.findByRole('dialog', { name: 'New Worker' })).toBeTruthy()
   })
 })

@@ -1,0 +1,188 @@
+import { randomUUID } from 'node:crypto'
+import { StringDecoder } from 'node:string_decoder'
+import type { Params, Result } from '@chaeyn/maru-protocol'
+import { WebSocket, type RawData } from 'ws'
+import type {
+  WorkerTerminalAttachInput,
+  WorkerTerminalAttachResult,
+  WorkerTerminalMode,
+  WorkerTerminalStatus,
+} from '../../shared/jobs'
+
+const MIN_SIZE = 2
+const MAX_SIZE = 500
+const SOCKET_OPEN = 1
+
+export type WorkerTerminalSink = {
+  data(chunk: string): void
+  status(status: WorkerTerminalStatus): void
+}
+
+export type ServerWorkerTerminalsDeps = {
+  call(method: 'terminal.open', params: Params<'terminal.open'>): Promise<Result<'terminal.open'>>
+  serverUrl(): string | null
+  headers?: (url: string) => Record<string, string> | undefined
+  canOpen(target: {
+    agentId: string
+    workerId: string
+  }): { ok: true } | { ok: false; error: string }
+  newId?: () => string
+  log?: (message: string) => void
+}
+
+export type ServerWorkerTerminals = {
+  attach(
+    input: WorkerTerminalAttachInput,
+    sink: WorkerTerminalSink,
+  ): Promise<WorkerTerminalAttachResult>
+  input(sessionId: string, data: string): void
+  resize(sessionId: string, cols: number, rows: number): void
+  detach(sessionId: string): void
+  detachAll(): void
+}
+
+type Session = {
+  readonly socket: WebSocket
+  readonly mode: WorkerTerminalMode
+  readonly decoder: StringDecoder
+}
+
+function clampSize(value: number): number {
+  const rounded = Math.trunc(value)
+  if (!Number.isFinite(rounded)) return 80
+  return Math.max(MIN_SIZE, Math.min(MAX_SIZE, rounded))
+}
+
+function terminalWsUrl(base: string, path: string): string {
+  const wsBase = base.replace(/^http:/i, 'ws:').replace(/^https:/i, 'wss:')
+  return new URL(path, wsBase).toString()
+}
+
+function bytesOf(data: RawData): Buffer {
+  if (Buffer.isBuffer(data)) return data
+  if (Array.isArray(data)) return Buffer.concat(data)
+  return Buffer.from(data)
+}
+
+function errorText(error: unknown): string {
+  return error instanceof Error ? error.message : String(error)
+}
+
+function openSocket(
+  url: string,
+  headers: Record<string, string> | undefined,
+  onBinary: (chunk: Buffer) => void,
+): Promise<{ ok: true; socket: WebSocket } | { ok: false; error: string }> {
+  return new Promise((resolve) => {
+    const socket = new WebSocket(url, { headers })
+    let settled = false
+    const finish = (
+      result: { ok: true; socket: WebSocket } | { ok: false; error: string },
+    ): void => {
+      if (settled) return
+      settled = true
+      resolve(result)
+    }
+    socket.on('message', (data, isBinary) => {
+      if (isBinary) onBinary(bytesOf(data))
+    })
+    socket.once('open', () => finish({ ok: true, socket }))
+    socket.once('unexpected-response', (_request, response) => {
+      response.resume()
+      socket.terminate()
+      finish({
+        ok: false,
+        error: `Terminal connection refused (${String(response.statusCode ?? 0)}).`,
+      })
+    })
+    socket.once('error', (error) => {
+      socket.terminate()
+      finish({ ok: false, error: error.message || 'Could not open Worker terminal.' })
+    })
+    socket.once('close', (code, reason) => {
+      const text = Buffer.from(reason).toString('utf8')
+      finish({ ok: false, error: text || `Terminal closed (${String(code)}).` })
+    })
+  })
+}
+
+export function createServerWorkerTerminals(
+  deps: ServerWorkerTerminalsDeps,
+): ServerWorkerTerminals {
+  const newId = deps.newId ?? randomUUID
+  const sessions = new Map<string, Session>()
+
+  const sendResize = (socket: WebSocket, cols: number, rows: number) => {
+    if (socket.readyState !== SOCKET_OPEN) return
+    socket.send(JSON.stringify({ type: 'resize', cols: clampSize(cols), rows: clampSize(rows) }))
+  }
+
+  return {
+    async attach(input, sink) {
+      const allowed = deps.canOpen({ agentId: input.agentId, workerId: input.workerId })
+      if (!allowed.ok) return allowed
+      const base = deps.serverUrl()
+      if (!base) return { ok: false, error: 'Maru Server is not paired.' }
+      let opened: Result<'terminal.open'>
+      try {
+        opened = await deps.call('terminal.open', {
+          target: { kind: 'worker', id: input.workerId },
+          mode: input.mode,
+        })
+      } catch (error) {
+        return { ok: false, error: errorText(error) }
+      }
+      const wsUrl = terminalWsUrl(base, opened.path)
+      const decoder = new StringDecoder('utf8')
+      let ready = false
+      const early: string[] = []
+      const connected = await openSocket(wsUrl, deps.headers?.(base), (bytes) => {
+        const text = decoder.write(bytes)
+        if (!text) return
+        if (ready) sink.data(text)
+        else early.push(text)
+      })
+      if (!connected.ok) return connected
+      const sessionId = newId()
+      const { socket } = connected
+      sessions.set(sessionId, { socket, mode: input.mode, decoder })
+      ready = true
+      for (const chunk of early) sink.data(chunk)
+      socket.on('error', (error) => {
+        deps.log?.(`worker terminal ${sessionId} error: ${error.message}`)
+      })
+      socket.on('close', () => {
+        if (!sessions.delete(sessionId)) return
+        const tail = decoder.end()
+        if (tail) sink.data(tail)
+        sink.status('disconnected')
+      })
+      sendResize(socket, input.cols, input.rows)
+      return { ok: true, sessionId, mode: input.mode }
+    },
+    input(sessionId, data) {
+      const session = sessions.get(sessionId)
+      if (!session || session.mode !== 'control' || session.socket.readyState !== SOCKET_OPEN)
+        return
+      if (!data) return
+      session.socket.send(Buffer.from(data, 'utf8'), { binary: true })
+    },
+    resize(sessionId, cols, rows) {
+      const session = sessions.get(sessionId)
+      if (!session) return
+      sendResize(session.socket, cols, rows)
+    },
+    detach(sessionId) {
+      const session = sessions.get(sessionId)
+      if (!session) return
+      sessions.delete(sessionId)
+      session.socket.close()
+    },
+    detachAll() {
+      for (const [sessionId, session] of [...sessions]) {
+        sessions.delete(sessionId)
+        session.socket.close()
+      }
+    },
+  }
+}

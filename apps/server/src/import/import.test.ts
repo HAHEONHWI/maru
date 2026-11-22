@@ -26,6 +26,7 @@ import {
   SYMLINK_SECRET,
   writeOpenClawFixture,
 } from "./fixture.js";
+import { SQLITE_JOBS, SQLITE_LINES, STORE_SECRET, writeOpenClawSqliteFixture } from "./sqlite-fixture.js";
 
 const LATER = "2030-02-02T00:00:00.000Z";
 
@@ -416,6 +417,72 @@ describe("maru import openclaw", () => {
     const usage = await run(["import"], { env: { MARU_HOME: dataDir }, home, now: NOW });
     expect(usage.exitCode).toBe(2);
     expect(usage.stderr).toContain("import openclaw");
+  });
+});
+
+describe("maru import openclaw from 2026.11.3 SQLite state", () => {
+  it("dry-runs messages, routines, and teams from the databases", async () => {
+    const { home, dataDir } = tempHome();
+    const { stateDir } = writeOpenClawSqliteFixture(home);
+    const sourceBefore = hashTree(stateDir);
+    const result = await run(["import", "openclaw", "--from", stateDir, "--dry-run"], {
+      env: { MARU_HOME: dataDir },
+      home,
+      now: NOW,
+    });
+    expect(result.exitCode).toBe(0);
+    expect(result.stderr).toBe("");
+    expect(result.stdout).toContain("| bots | 2 | 2 |");
+    expect(result.stdout).toContain("| messages | 2 | 2 |");
+    expect(result.stdout).toContain("| routines | 2 | 2 |");
+    expect(result.stdout).toContain("| teams | 1 | 1 |");
+    expect(result.stdout).toContain("| files | 2 | 2 |");
+    expect(result.stdout).not.toContain("workspace is missing");
+    expect(result.stdout).not.toContain(STORE_SECRET);
+    expect(hashTree(stateDir)).toBe(sourceBefore);
+    expect(existsSync(dataDir)).toBe(false);
+  });
+
+  it("writes messages, routines, and the team without the stored secret", async () => {
+    const { home, dataDir } = tempHome();
+    const { stateDir } = writeOpenClawSqliteFixture(home);
+    const sourceBefore = hashTree(stateDir);
+    seedAccount(dataDir);
+    const result = await run(["import", "openclaw", "--from", stateDir], { env: { MARU_HOME: dataDir }, home, now: NOW });
+    expect(result.exitCode).toBe(0);
+    expect(result.stderr).toBe("");
+    expect(result.stdout).not.toContain(STORE_SECRET);
+    expect(hashTree(stateDir)).toBe(sourceBefore);
+    expect(treeContains(dataDir, STORE_SECRET)).toBe(false);
+    expect(treeContains(dataDir, SQLITE_LINES.hello)).toBe(true);
+    expect(treeContains(dataDir, SQLITE_LINES.reply)).toBe(true);
+    expect(readFileSync(join(dataDir, "bots", "atlas", "instructions.md"), "utf8")).toContain("atlas rules");
+
+    const db = openImmutable(join(dataDir, DATABASE_FILENAME));
+    try {
+      const bodies = rows(
+        db,
+        "SELECT m.text FROM messages m JOIN conversations c ON c.id = m.conversation_id WHERE c.bot_id = 'atlas' ORDER BY m.seq",
+      );
+      expect(bodies.map((row) => row.text)).toEqual([SQLITE_LINES.hello, SQLITE_LINES.reply]);
+      expect(rows(db, "SELECT id, bot_id, name, prompt FROM routines ORDER BY id")).toEqual([
+        { id: SQLITE_JOBS.hourly, bot_id: "beacon", name: "Hourly check", prompt: "check the queue" },
+        { id: SQLITE_JOBS.morning, bot_id: "atlas", name: "Morning brief", prompt: "write the morning brief" },
+      ]);
+      expect(rows(db, "SELECT id, bot_id, title FROM conversations WHERE kind = 'team'")).toEqual([
+        { id: "agent:atlas:group-desk", bot_id: "atlas", title: "Desk crew" },
+      ]);
+      expect(rows(db, "SELECT bot_id, role FROM team_members ORDER BY bot_id")).toEqual([
+        { bot_id: "atlas", role: "leader" },
+        { bot_id: "beacon", role: "member" },
+      ]);
+    } finally {
+      db.close();
+    }
+
+    const again = await run(["import", "openclaw", "--from", stateDir], { env: { MARU_HOME: dataDir }, home, now: NOW });
+    expect(again.exitCode).toBe(0);
+    expect(again.stdout).toBe(result.stdout);
   });
 });
 

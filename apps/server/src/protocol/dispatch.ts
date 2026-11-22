@@ -39,6 +39,7 @@ import { reactToMessage } from "../conversations/reactions.js";
 import { editQueued, moveQueued, readQueue, removeQueued } from "../conversations/queue.js";
 import { markRead } from "../conversations/read.js";
 import { displayCode, type PairingCodes } from "../devices/pairing.js";
+import { applyReport } from "../devices/capacity.js";
 import { addSshDevice, listDevices, readDevice, renameDevice, revokeDevice } from "../devices/devices.js";
 import { clearPin, listPins, setPin } from "../devices/pins.js";
 import { applyAgentReport, connectAgent, disconnectAgent, listAgentsFor } from "../agents/agents.js";
@@ -164,6 +165,11 @@ const HANDLERS: { readonly [M in MethodName]?: Handler<M> } = {
   "device.revoke": ({ db, hub, now }, caller, params) => {
     revokeDevice(db, params.id, actorOf(caller), now().toISOString());
     hub.disconnect(params.id);
+    return {};
+  },
+  "device.report": ({ db, now }, caller, params) => {
+    if (caller.kind !== "device") throw new MethodError("forbidden", "only a joined device reports its own capacity");
+    applyReport(db, caller.id, params, now());
     return {};
   },
   "pin.list": ({ db }) => atSeq(db, () => ({ pins: listPins(db) })),

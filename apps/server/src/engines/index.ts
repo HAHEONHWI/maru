@@ -13,6 +13,8 @@ export {
   readClaudeSignIn,
 } from "./claude.js";
 export type { ClaudeCli, ClaudeSignIn } from "./claude.js";
+export { acpEngine, acpPermissionChoice, startAcpWorker } from "./acp.js";
+export type { AcpEngineConfig, AcpRowsListener, AcpTurn, AcpWorker, AcpWorkerOptions } from "./acp.js";
 export { followClaude } from "./claude-transcript.js";
 export { followCodex } from "./codex-transcript.js";
 export { transcriptFollower, transcriptPlace, workerEngineName } from "./followers.js";

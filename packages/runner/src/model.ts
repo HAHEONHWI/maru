@@ -349,6 +349,7 @@ export interface OpenTerminalInput {
   readonly location: LocationId
   
   readonly folder: string
+  readonly command?: string
 }
 
 export type OpenTerminalResult =

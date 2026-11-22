@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import * as Switch from '@radix-ui/react-switch'
-import type { JobStatus, JobView } from '@chaeyn/maru-jobs'
+import type { JobStatus, JobView } from '../../shared/jobs'
 import type { SessionKey } from '../../shared/runs'
 import { openSessionInPane } from '../workspace/workspaceStore'
 import { NewRunDialog, NewTerminalButton } from '../runs/LaunchDialogs'
@@ -12,7 +12,9 @@ import { formatDuration } from './format'
 import { Icon } from './icons'
 import { isRoutineWorker } from './jobEvents'
 import { runOptimisticMutation } from './optimisticMutation'
+import { StartWorkerDialog } from './StartWorkerDialog'
 import { useJobs } from './useJobs'
+import { WorkerDeviceChip } from './WorkerRows'
 import { isLiveWorker } from './workerView'
 import { selectCurrentAgent, type AssistantState } from './store'
 
@@ -58,8 +60,12 @@ function JobRow({
           )}
         </span>
         <span className="runs-row-meta">
-          <span>{job.where.label}</span>
-          <span aria-hidden="true">·</span>
+          {!job.deviceName && (
+            <>
+              <span>{job.where.label}</span>
+              <span aria-hidden="true">·</span>
+            </>
+          )}
           <span>
             {job.stale || job.status === 'stale'
               ? 'unknown/stale'
@@ -76,6 +82,7 @@ function JobRow({
             </>
           )}
         </span>
+        <WorkerDeviceChip worker={job} />
         <span className="job-row-actions">
           {job.links?.url && (
             <a className="link-button" href={job.links.url} target="_blank" rel="noreferrer">
@@ -95,7 +102,6 @@ function JobRow({
   )
 }
 
-/** Workers rail: orchestrated workers plus New terminal / New run and location runs. */
 export function JobsPanel({
   state,
   agentId,
@@ -113,6 +119,7 @@ export function JobsPanel({
   const serverNote = serverOfflineSummary(link.status)
   const [filter, setFilter] = useState<StatusFilter>('all')
   const [showRoutines, setShowRoutines] = useState(false)
+  const [starting, setStarting] = useState(false)
 
   const allRows = snapshot?.workers
   const hasRoutines = useMemo(() => (allRows ?? []).some(isRoutineWorker), [allRows])
@@ -134,6 +141,16 @@ export function JobsPanel({
   return (
     <div className="jobs-panel rail-cards">
       <div className="runs-toolbar">
+        {api?.start && agentId ? (
+          <button
+            type="button"
+            className="runs-button"
+            disabled={Boolean(serverNote)}
+            onClick={() => setStarting(true)}
+          >
+            New Worker
+          </button>
+        ) : null}
         {window.maru?.runs && (
           <>
             <NewTerminalButton />
@@ -202,6 +219,15 @@ export function JobsPanel({
           </ul>
         )}
       </section>
+
+      {api?.start && agentId ? (
+        <StartWorkerDialog
+          agentId={agentId}
+          agentName={agent?.name ?? agentId}
+          open={starting}
+          onOpenChange={setStarting}
+        />
+      ) : null}
 
       {window.maru?.runs && (
         <>
