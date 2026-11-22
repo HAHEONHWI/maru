@@ -6,7 +6,7 @@ import { ENGINES, detectClaudeCli, engineRunner } from "../engines/index.js";
 import type { Runner } from "../engines/index.js";
 import { checkEngines, doctorExitCode, engineCheck, engineDetail, formatDoctor, readEngineFacts } from "./doctor.js";
 
-const LAUNCHERS = ["claude", "codex", "cursor", "copilot"] as const;
+const LAUNCHERS = ["claude", "codex", "cursor", "copilot", "auggie"] as const;
 
 function fakeRunner(answers: Readonly<Record<string, { readonly code: number | null; readonly stdout: string }>>): {
   readonly run: Runner;
@@ -58,6 +58,7 @@ describe("engine checks in maru doctor", () => {
         "ok engine-codex: Codex is not installed; modes read-only, workspace, full; capabilities steer, stop, rerun, terminal, transcript",
         "ok engine-cursor: Cursor CLI 2099.01.01-test, signed out; modes guarded, full; capabilities steer, stop, rerun, terminal",
         "ok engine-copilot: GitHub Copilot 1.0.0-test, sign-in unknown; modes guarded; capabilities steer, stop, rerun, transcript",
+        "ok engine-auggie: Auggie is not installed; modes guarded; capabilities steer, stop, rerun, transcript",
         "",
       ].join("\n"),
     );
@@ -68,7 +69,7 @@ describe("engine checks in maru doctor", () => {
   it("fails doctor when an engine breaks the contract", async () => {
     const { run } = fakeRunner({});
     const checks = await checkEngines(["claude", "cursor", "copilot"], run);
-    expect(checks.map((check) => check.ok)).toEqual([true, false, true, true]);
+    expect(checks.map((check) => check.ok)).toEqual([true, false, true, true, false]);
     expect(checks[1]).toEqual({ name: "engine-codex", ok: false, detail: "contract broken: no launcher" });
     expect(doctorExitCode(checks)).toBe(1);
   });

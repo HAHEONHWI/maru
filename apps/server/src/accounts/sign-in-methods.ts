@@ -3,7 +3,7 @@ import type { SpawnPty } from "@chaeyn/maru-runner";
 import { refreshOwnAgents, type DetectHost } from "../agents/detect.js";
 import { newestSeq } from "../db/database.js";
 import { readDevice, readPrimary } from "../devices/devices.js";
-import { ACP_ENGINES, ACP_ENGINE_NAMES, acpEngineEntry, acpEngineName } from "../engines/acp-engines.js";
+import { ACP_ENGINES, ACP_ENGINE_NAMES, acpEngineEntry, acpEngineName, type AcpEngineEntry } from "../engines/acp-engines.js";
 import { ENGINES, type WorkerEngine } from "../engines/worker.js";
 import { MethodError } from "../protocol/errors.js";
 import type { SecretStore } from "../secrets/store.js";
@@ -27,6 +27,11 @@ const KEY_ENGINES: readonly string[] = [
   ...ACP_ENGINE_NAMES.filter((name) => ACP_ENGINES[name].signIn.tokenEnv !== null).map((name) => ACP_ENGINES[name].label),
 ];
 
+function listText(names: readonly string[]): string {
+  if (names.length < 2) return names.join("");
+  return `${names.slice(0, -1).join(", ")} and ${names.at(-1) ?? ""}`;
+}
+
 function progressFor(services: SignInServices, account: string, engine: SignInEvent["engine"]): SignInProgress {
   return signInProgress(account, engine, (data) => {
     services.hub.pass({ event: "account.signIn", seq: newestSeq(services.db), data });
@@ -47,11 +52,17 @@ function engineOf(engine: SignInEngine): WorkerEngine {
   return ENGINES[name];
 }
 
-function deviceRecipe(engine: SignInEngine): DeviceCodeRecipe {
+function deviceRecipe(engine: SignInEngine, id: string): DeviceCodeRecipe {
   if (engine === "codex") return CODEX_DEVICE_CODE;
-  const args = acpEngineEntry(engine)?.signIn.deviceArgs ?? null;
-  if (args === null) throw new MethodError("invalid_params", `${engineOf(engine).label} has no device-code sign-in`);
-  return { engine: engineOf(engine), args };
+  const entry = acpEngineEntry(engine);
+  const args = entry?.signIn.deviceArgs ?? null;
+  if (args !== null) return { engine: engineOf(engine), args };
+  if (entry?.signIn.tokenSource !== undefined) throw new MethodError("unavailable", noDeviceSignInText(entry, id));
+  throw new MethodError("invalid_params", `${engineOf(engine).label} has no device-code sign-in`);
+}
+
+function noDeviceSignInText(entry: AcpEngineEntry, id: string): string {
+  return `${entry.label} has no sign-in that Maru Server can run; run ${entry.command[0] ?? entry.name} login on that device, or paste ${entry.signIn.tokenSource ?? "the token"} with maru account signin ${id} --engine ${entry.name} --api-key`;
 }
 
 function requirePrimaryDevice(services: SignInServices, id: string, engine: WorkerEngine): void {
@@ -74,7 +85,7 @@ export async function signIn(services: SignInServices, params: Params<"account.s
   if (params.engine === undefined || isAccountEngine(params.engine)) {
     return signInAccount(services.db, params.id, services.runEnv, progressFor(services, params.id, "claude"));
   }
-  const recipe = deviceRecipe(params.engine);
+  const recipe = deviceRecipe(params.engine, params.id);
   requirePrimaryDevice(services, params.id, recipe.engine);
   return startDeviceCodeLogin(
     {
@@ -99,7 +110,7 @@ export async function signInWait(services: SignInServices, params: Params<"accou
   if (isAccountEngine(params.engine)) {
     throw new MethodError("invalid_params", "a Claude Code sign-in finishes with account.signIn.code");
   }
-  const recipe = deviceRecipe(params.engine);
+  const recipe = deviceRecipe(params.engine, params.id);
   requirePrimaryDevice(services, params.id, recipe.engine);
   return noteOutcome(services, await waitDeviceCodeLogin(recipe, params.id));
 }
@@ -107,7 +118,7 @@ export async function signInWait(services: SignInServices, params: Params<"accou
 export async function signInWithKey(services: SignInServices, params: Params<"account.signIn.key">): Promise<Result<"account.signIn.key">> {
   const tokenEnv = acpEngineEntry(params.engine)?.signIn.tokenEnv ?? null;
   if (params.engine !== "codex" && tokenEnv === null) {
-    throw new MethodError("invalid_params", `only ${KEY_ENGINES.join(" and ")} sign in with a key`);
+    throw new MethodError("invalid_params", `only ${listText(KEY_ENGINES)} sign in with a key`);
   }
   const engine = engineOf(params.engine);
   requirePrimaryDevice(services, params.id, engine);
@@ -115,12 +126,26 @@ export async function signInWithKey(services: SignInServices, params: Params<"ac
   if (params.engine === "codex") {
     return noteOutcome(services, await signInCodexWithKey(services.runEnv, params.id, params.apiKey, progress, agentsChanged(services)));
   }
-  return sealEngineToken(services, engine, params.apiKey, progress);
+  return sealEngineToken(services, engine, tokenOf(params.engine, params.apiKey), progress);
 }
 
-async function sealEngineToken(services: SignInServices, engine: WorkerEngine, token: string, progress: SignInProgress): Promise<SignInOutcome> {
+function tokenOf(engine: SignInEngine, value: string): string | Error {
+  const entry = acpEngineEntry(engine);
+  if (entry?.signIn.tokenFormat !== "json") return value;
+  const problem = new MethodError("invalid_params", `the ${entry.label} token is ${entry.signIn.tokenSource ?? "a JSON object"}`);
+  try {
+    const parsed: unknown = JSON.parse(value);
+    if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed)) return problem;
+    return JSON.stringify(parsed);
+  } catch {
+    return problem;
+  }
+}
+
+async function sealEngineToken(services: SignInServices, engine: WorkerEngine, token: string | Error, progress: SignInProgress): Promise<SignInOutcome> {
   progress.emit("preparing");
   try {
+    if (token instanceof Error) throw token;
     await storeEngineToken(services.secrets, engine.name, token);
   } catch (error) {
     progress.emit("failed", { reason: error instanceof Error ? error.message : `${engine.label} could not keep the token` });
@@ -132,7 +157,7 @@ async function sealEngineToken(services: SignInServices, engine: WorkerEngine, t
 
 export function signInCancel(services: SignInServices, params: Params<"account.signIn.cancel">): Record<string, never> {
   if (params.engine === undefined || isAccountEngine(params.engine)) return cancelSignInAccount(services.db, params.id);
-  const recipe = deviceRecipe(params.engine);
+  const recipe = deviceRecipe(params.engine, params.id);
   requirePrimaryDevice(services, params.id, recipe.engine);
   cancelDeviceCodeLogin(recipe, params.id);
   return {};
