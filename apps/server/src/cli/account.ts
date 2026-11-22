@@ -59,6 +59,12 @@ export const ACCOUNT_USAGE = `  account ls                           list accoun
                                        seal a Kiro API key read from the terminal for Kiro Workers
   account signin <device> --engine kiro --cancel
                                        end an open Kiro sign-in
+  account signin <device> --engine grok
+                                       sign in Grok Build on the primary: show the page and the code, wait
+  account signin <device> --engine grok --api-key
+                                       seal an xAI API key read from the terminal for Grok Build Workers
+  account signin <device> --engine grok --cancel
+                                       end an open Grok Build sign-in
 `;
 
 const SIGN_IN_TIMEOUT_MS = 90_000;
@@ -238,11 +244,11 @@ function parseSignin(argv: readonly string[]): AccountArgs {
     if (id !== undefined) throw new UsageError("usage: maru account signin <id> --label <label>");
     id = token;
   }
-  if (id === undefined) throw new UsageError("usage: maru account signin <id> [--label <label>] [--engine codex|copilot|auggie|kiro] [--cancel]");
+  if (id === undefined) throw new UsageError("usage: maru account signin <id> [--label <label>] [--engine codex|copilot|auggie|kiro|grok] [--cancel]");
   if (engine !== undefined && !isSignInEngine(engine)) throw new UsageError(`unknown engine ${engine}`);
   if (engine !== undefined && label !== undefined) throw new UsageError("--engine takes no --label");
   const device = engine === undefined || engine === "claude" ? null : engine;
-  if (apiKey && device === null) throw new UsageError("--api-key signs in a device engine only: add --engine codex, --engine copilot, --engine auggie or --engine kiro");
+  if (apiKey && device === null) throw new UsageError("--api-key signs in a device engine only: add --engine codex, --engine copilot, --engine auggie, --engine kiro or --engine grok");
   if (cancel) {
     if (label !== undefined) throw new UsageError("--cancel takes no --label");
     if (apiKey) throw new UsageError("--cancel takes no --api-key");

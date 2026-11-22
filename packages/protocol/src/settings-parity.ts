@@ -174,6 +174,8 @@ export const MARU_COMMANDS = [
   { command: "maru account signin --engine auggie --api-key", method: "account.signIn.key" },
   { command: "maru account signin --engine kiro", method: "account.signIn.wait" },
   { command: "maru account signin --engine kiro --api-key", method: "account.signIn.key" },
+  { command: "maru account signin --engine grok", method: "account.signIn.wait" },
+  { command: "maru account signin --engine grok --api-key", method: "account.signIn.key" },
   { command: "maru account signin --cancel", method: "account.signIn.cancel" },
   { command: "maru model ls", method: "model.list" },
   { command: "maru model refresh", method: "model.refresh" },

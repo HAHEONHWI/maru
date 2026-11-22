@@ -11,7 +11,7 @@ export interface AcpEngineEntry extends AcpEngineConfig {
   readonly signIn: AcpSignIn;
 }
 
-export const ACP_ENGINE_NAMES = ["copilot", "auggie", "kiro"] as const;
+export const ACP_ENGINE_NAMES = ["copilot", "auggie", "kiro", "grok"] as const;
 
 export type AcpEngineName = (typeof ACP_ENGINE_NAMES)[number];
 
@@ -43,6 +43,14 @@ export const ACP_ENGINES: Readonly<Record<AcpEngineName, AcpEngineEntry>> = {
     installDirs: ["/Applications/Kiro CLI.app/Contents/MacOS"],
     versionArgs: ["--version"],
     signIn: { deviceArgs: ["login", "--use-device-flow"], tokenEnv: "KIRO_API_KEY" },
+  },
+  grok: {
+    name: "grok",
+    label: "Grok Build",
+    command: ["grok", "agent", "stdio"],
+    installDirs: ["~/.grok/bin"],
+    versionArgs: ["--version"],
+    signIn: { deviceArgs: ["login", "--device-auth"], tokenEnv: "XAI_API_KEY" },
   },
 };
 

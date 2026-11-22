@@ -17,6 +17,9 @@ export const COPILOT_USER_CODE = "ABCD-1234";
 export const KIRO_DEVICE_URL = "https://auth.example.com/device?user_code=WXYZ-5678";
 export const KIRO_USER_CODE = "WXYZ-5678";
 
+export const GROK_DEVICE_URL = "https://accounts.x.ai/oauth2/device?user_code=ABCD-1234";
+export const GROK_USER_CODE = "ABCD-1234";
+
 const COPILOT_DEVICE_OUTPUT = [
   "\\033[1mGitHub Copilot\\033[0m\\r\\nTo sign in, open https://auth.exam",
   "ple.com/login/device and enter the code ABCD-",
@@ -28,6 +31,12 @@ const DEVICE_OUTPUT: Readonly<Partial<Record<AcpEngineName, readonly string[]>>>
     "\\033[2mKiro\\033[0m\\r\\nOpen this URL: https://auth.example.com/dev",
     "ice?user_code=WXYZ-5678\\r\\nCode: WXYZ-",
     "5678\\r\\nWaiting for authorization...\\r\\n",
+  ],
+  grok: [
+    "To sign in, open this URL in your browser:\\r\\n  https://accounts.x.ai/oauth2/dev",
+    "ice?user_code=ABCD-1234\\r\\n  (Could not open browser automatically \u2014 open the URL above manually.)\\r\\n",
+    "Confirm this code in your browser:\\r\\n  ABCD-",
+    "1234\\r\\nOnly continue with a code you requested. Don'\\''t share it with anyone.\\r\\nWaiting for authorization...\\r\\n",
   ],
 };
 
