@@ -1,8 +1,3 @@
-/**
- * The generic ACP engine: one Worker adapter for agent CLIs that speak the
- * Agent Client Protocol (spec 0027 §2.3). The command, its arguments, its
- * environment, and its permission-mode flags come from the configuration.
- */
 import { spawn, type ChildProcess } from "node:child_process";
 import type { PermissionMode } from "@chaeyn/maru-protocol";
 import { field, list, Peer, RpcError, text } from "../providers/agent/jsonrpc.js";
