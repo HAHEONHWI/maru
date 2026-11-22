@@ -40,7 +40,7 @@ function parseCodeInput(raw: unknown): SubscriptionCodeInput | null {
   const input = parseActionInput(raw)
   if (!input) return null
   const code = (raw as Record<string, unknown>).code
-  if (typeof code !== 'string' || code.length > 1024) return null
+  if (typeof code !== 'string' || code.length > 2048) return null
   return { ...input, code }
 }
 
