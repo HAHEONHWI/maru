@@ -272,8 +272,8 @@ const HANDLERS: { readonly [M in MethodName]?: Handler<M> } = {
     await steerWorkerNow(services, caller, params);
     return {};
   },
-  "worker.stop": (services, caller, params) => {
-    stopWorkerNow(services, caller, params);
+  "worker.stop": async (services, caller, params) => {
+    await stopWorkerNow(services, caller, params);
     return {};
   },
   "worker.rerun": async (services, caller, params) => {

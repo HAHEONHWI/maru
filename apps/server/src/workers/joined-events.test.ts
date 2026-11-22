@@ -1,0 +1,247 @@
+import { randomUUID } from "node:crypto";
+import { execFileSync } from "node:child_process";
+import { chmodSync, mkdirSync, writeFileSync } from "node:fs";
+import { delimiter, join } from "node:path";
+import { afterEach, describe, expect, it } from "vitest";
+import type { DatabaseSync } from "node:sqlite";
+import type { Params } from "@chaeyn/maru-protocol";
+import { callMethod } from "../cli/client.js";
+import { openDatabase } from "../db/database.js";
+import { dataPaths } from "../daemon/paths.js";
+import { runEnvOf } from "../daemon/run-env.js";
+import { tempHome } from "../daemon/temp-home.test-util.js";
+import { deviceAsks } from "../join/ask.js";
+import { startJoinedDaemon, type JoinedDaemon } from "../join/daemon.js";
+import { readWorkerEvents } from "../join/worker-events.js";
+import { readWorker } from "../workers/workers.js";
+import { pullWorkerEvents, readWorkerCursor } from "./joined-events.js";
+import { AGENT_SCRIPT, bootTmuxWorld, closeTmuxWorlds, tmuxWindows, until, type TmuxWorld } from "./tmux-world.test-util.js";
+
+interface Joined {
+  readonly device: string;
+  readonly dataDir: string;
+  readonly home: string;
+  readonly work: string;
+  readonly runEnv: NodeJS.ProcessEnv;
+  readonly daemon: JoinedDaemon;
+}
+
+const daemons: JoinedDaemon[] = [];
+const tmuxEnvs: NodeJS.ProcessEnv[] = [];
+
+afterEach(async () => {
+  for (const daemon of daemons.splice(0)) await daemon.close();
+  for (const env of tmuxEnvs.splice(0)) {
+    try {
+      execFileSync("tmux", ["-u", "kill-server"], { env, timeout: 5_000, stdio: "ignore" });
+    } catch {
+      continue;
+    }
+  }
+  await closeTmuxWorlds();
+});
+
+function fastTimer(run: () => void): () => void {
+  const timer = setInterval(run, 100);
+  timer.unref();
+  return () => {
+    clearInterval(timer);
+  };
+}
+
+async function pairJoined(world: TmuxWorld): Promise<Joined> {
+  const { home, dataDir } = tempHome();
+  const work = join(home, "work");
+  const bin = join(home, "bin");
+  const tmuxDir = join(home, "tmux");
+  for (const dir of [work, bin, tmuxDir]) mkdirSync(dir, { recursive: true });
+  writeFileSync(join(bin, "claude"), AGENT_SCRIPT);
+  chmodSync(join(bin, "claude"), 0o755);
+  const runEnv = runEnvOf({ ...process.env, HOME: home, PATH: `${bin}${delimiter}/usr/bin${delimiter}/bin`, TMUX_TMPDIR: tmuxDir });
+  const issued = await callMethod(world.daemon.socketPath, "device.add", { name: "test-box", kind: "joined", key: randomUUID() });
+  if (issued.kind === "ssh") throw new Error("expected a pairing code");
+  const daemon = await startJoinedDaemon({
+    dataDir,
+    home,
+    port: 0,
+    join: `http://127.0.0.1:${String(world.daemon.port)}`,
+    code: issued.code,
+    retryMs: 20,
+    stderr: () => undefined,
+    runEnv,
+    watchTimer: (run) => fastTimer(run),
+  });
+  const device = daemon.status().join?.device;
+  if (device === undefined) throw new Error("no device id");
+  daemons.push(daemon);
+  tmuxEnvs.push(runEnv);
+  await until(() => deviceAsks(world.services.db).online(device), (online) => online, "the joined device to connect");
+  await until(
+    async () => (await callMethod(world.daemon.socketPath, "agent.list", {})).agents,
+    (agents) => agents.some((agent) => agent.device === device && agent.name === "claude"),
+    "the joined device to report its agent",
+  );
+  await callMethod(world.daemon.socketPath, "agent.connect", { device, name: "claude", key: randomUUID() });
+  return { device, dataDir, home, work, runEnv, daemon };
+}
+
+async function restartJoined(joined: Joined, world: TmuxWorld): Promise<JoinedDaemon> {
+  const daemon = await startJoinedDaemon({
+    dataDir: joined.dataDir,
+    home: joined.home,
+    port: 0,
+    join: `http://127.0.0.1:${String(world.daemon.port)}`,
+    retryMs: 20,
+    stderr: () => undefined,
+    runEnv: joined.runEnv,
+    watchTimer: (run) => fastTimer(run),
+  });
+  daemons.push(daemon);
+  return daemon;
+}
+
+function quitWindow(env: NodeJS.ProcessEnv, tmux: string): void {
+  const [session = "", window = ""] = tmux.split(":");
+  execFileSync("tmux", ["-u", "send-keys", "-t", `=${session}:=${window}`, "quit", "Enter"], {
+    env,
+    timeout: 5_000,
+    stdio: "ignore",
+  });
+}
+
+function deviceDb(joined: Joined): DatabaseSync {
+  return openDatabase(dataPaths(joined.dataDir).databasePath);
+}
+
+const startParams = (joined: Joined, id: string): Params<"worker.start"> => ({
+  id,
+  title: "Far",
+  kind: "local-agent",
+  prompt: "Say hello",
+  bot: "bot-1",
+  engine: "claude",
+  folder: joined.work,
+  device: joined.device,
+});
+
+describe("the primary applies a joined device's Worker events", () => {
+  it("ends the Worker when the run on the device ends, with no client call", async () => {
+    const world = await bootTmuxWorld();
+    const joined = await pairJoined(world);
+    const started = await callMethod(world.daemon.socketPath, "worker.start", startParams(joined, "wrk-far"));
+    expect(started.status).toBe("running");
+    const tmux = started.tmux ?? "";
+
+    quitWindow(joined.runEnv, tmux);
+
+    const settled = await until(
+      () => readWorker(world.services.db, "wrk-far"),
+      (worker) => worker?.status === "done",
+      "the primary to apply the run end",
+    );
+    expect(settled).toMatchObject({ status: "done", device: joined.device, tmux, capabilities: ["rerun"] });
+    await until(
+      () => {
+        const db = deviceDb(joined);
+        try {
+          return readWorkerEvents(db, null, 50).length;
+        } finally {
+          db.close();
+        }
+      },
+      (count) => count === 0,
+      "the device outbox to empty",
+    );
+  }, 60_000);
+
+  it("applies the same event twice to the row once", async () => {
+    const world = await bootTmuxWorld();
+    const joined = await pairJoined(world);
+    const started = await callMethod(world.daemon.socketPath, "worker.start", startParams(joined, "wrk-once"));
+    const tmux = started.tmux ?? "";
+    quitWindow(joined.runEnv, tmux);
+    await until(
+      () => readWorker(world.services.db, "wrk-once"),
+      (worker) => worker?.status === "done",
+      "the primary to apply the run end",
+    );
+
+    const before = "2026-01-01T00:00:00.000Z";
+    world.services.db
+      .prepare("UPDATE workers SET status = 'running', capabilities = ?, updated_at = ? WHERE id = ?")
+      .run(JSON.stringify(["steer", "stop", "rerun"]), before, "wrk-once");
+    const event = { id: 9_000, worker: "wrk-once", tmux, time: "2026-01-02T03:04:05.000Z", run: "succeeded", turnEnded: false };
+    const write = (): void => {
+      const db = deviceDb(joined);
+      try {
+        db.prepare("DELETE FROM worker_outbox WHERE id = ?").run(event.id);
+        db.prepare("INSERT INTO worker_outbox (id, worker, tmux, time, run, turn_ended) VALUES (?, ?, ?, ?, ?, ?)").run(
+          event.id,
+          event.worker,
+          event.tmux,
+          event.time,
+          event.run,
+          0,
+        );
+      } finally {
+        db.close();
+      }
+    };
+
+    world.services.db.prepare("DELETE FROM device_cursors WHERE device = ?").run(joined.device);
+    world.services.db.prepare("INSERT INTO device_cursors (device, worker_event) VALUES (?, ?)").run(joined.device, event.id);
+    write();
+    await pullWorkerEvents(world.services, joined.device);
+    expect(readWorker(world.services.db, "wrk-once")?.status).toBe("running");
+    expect(readWorkerCursor(world.services.db, joined.device)).toBe(event.id);
+
+    world.services.db.prepare("DELETE FROM device_cursors WHERE device = ?").run(joined.device);
+    write();
+    await pullWorkerEvents(world.services, joined.device);
+    const once = readWorker(world.services.db, "wrk-once");
+    expect(once).toMatchObject({ status: "done", capabilities: ["rerun"] });
+    expect(once?.updatedAt).not.toBe(before);
+
+    world.services.db.prepare("DELETE FROM device_cursors WHERE device = ?").run(joined.device);
+    write();
+    await pullWorkerEvents(world.services, joined.device);
+    expect(readWorker(world.services.db, "wrk-once")?.updatedAt).toBe(once?.updatedAt);
+  }, 60_000);
+
+  it("catches up after the device goes offline while its run ends", async () => {
+    const world = await bootTmuxWorld();
+    const joined = await pairJoined(world);
+    const started = await callMethod(world.daemon.socketPath, "worker.start", startParams(joined, "wrk-cut"));
+    const tmux = started.tmux ?? "";
+    expect(tmuxWindows(joined.runEnv)).toContain(tmux);
+
+    daemons.splice(daemons.indexOf(joined.daemon), 1);
+    await joined.daemon.close();
+    await until(() => deviceAsks(world.services.db).online(joined.device), (online) => !online, "the joined device to drop");
+
+    quitWindow(joined.runEnv, tmux);
+    await until(() => tmuxWindows(joined.runEnv), (list) => !list.includes(tmux), "the run window to close");
+    expect(readWorker(world.services.db, "wrk-cut")?.status).toBe("running");
+
+    await restartJoined(joined, world);
+    await until(() => deviceAsks(world.services.db).online(joined.device), (online) => online, "the joined device to reconnect");
+    const settled = await until(
+      () => readWorker(world.services.db, "wrk-cut"),
+      (worker) => worker?.status === "done",
+      "the primary to catch up after the reconnect",
+    );
+    expect(settled).toMatchObject({ status: "done", tmux, capabilities: ["rerun"] });
+    await until(
+      () => {
+        const db = deviceDb(joined);
+        try {
+          return readWorkerEvents(db, null, 50).length;
+        } finally {
+          db.close();
+        }
+      },
+      (count) => count === 0,
+      "the device outbox to empty",
+    );
+  }, 90_000);
+});

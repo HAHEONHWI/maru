@@ -84,6 +84,7 @@ function shellPath(path: string): string {
 
 const SLUG_WORDS = 5
 const SLUG_MAX = 40
+const ENV_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/
 
 export function slugOf(prompt: string): string {
   const words = prompt
@@ -137,6 +138,18 @@ export interface LaunchPlan {
   readonly ownerSession: string | null
   
   readonly notify: boolean
+  readonly env?: Readonly<Record<string, string>>
+}
+
+export function isEnvName(name: string): boolean {
+  return ENV_NAME.test(name)
+}
+
+function launchEnv(env: Readonly<Record<string, string>> = {}): string {
+  return Object.entries(env)
+    .filter(([name]) => isEnvName(name))
+    .map(([name, value]) => ` ${name}=$(q ${shellQuote(value)})`)
+    .join('')
 }
 
 
@@ -186,7 +199,7 @@ cat > "$dir/run.sh" <<'MARU_RUN_SH'
 ${RUN_SH}MARU_RUN_SH
 date -u +%Y-%m-%dT%H:%M:%SZ > "$dir/started_at"
 chan="maru-start-$key"
-cmd="tmux wait-for $chan; exec env PATH=$(q "$PATH") sh $(q "$dir/run.sh") $(q "$dir") $(q "$folder") $(q "$cli")"
+cmd="tmux wait-for $chan; exec env PATH=$(q "$PATH")${launchEnv(plan.env)} sh $(q "$dir/run.sh") $(q "$dir") $(q "$folder") $(q "$cli")"
 if tmux has-session -t =${session} 2>/dev/null; then
   tmux new-window -d -t =${session}: -n "$key" -c "$folder" "$cmd"
 else
@@ -271,6 +284,7 @@ export async function launch(
     prompt: input.prompt,
     ownerSession: input.ownerSession ?? null,
     notify: input.notify !== false,
+    ...(input.env === undefined ? {} : { env: input.env }),
   }
   const result = await source.exec('sh -s', launchScript(plan))
   if (!result.ok) {

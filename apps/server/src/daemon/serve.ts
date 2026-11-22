@@ -24,6 +24,8 @@ import { startDailyJob } from "../daily/daily.js";
 import { noteSecretsUnlocked, startModelMaintenance } from "../models/refresh.js";
 import { startScheduler } from "../routines/scheduler.js";
 import { createWorkerWatcher } from "../workers/launch.js";
+import { pullWorkerEvents } from "../workers/joined-events.js";
+import { deviceAsks } from "../join/ask.js";
 import type { Services } from "../protocol/dispatch.js";
 import type { FetchLike } from "../providers/index.js";
 import { Hub } from "../protocol/hub.js";
@@ -294,6 +296,7 @@ async function openListeners(options: ServeOptions, paths: DataPaths, host: stri
     const stopDaily = startDailyJob(services);
     const watcher = createWorkerWatcher(services, options.workerWatchMs);
     watcher.start();
+    const stopWorkerEvents = deviceAsks(db).onConnect((device) => void pullWorkerEvents(services, device).catch(() => undefined));
     const stopCapacity = startCapacitySweep(services);
     return {
       paths,
@@ -312,7 +315,10 @@ async function openListeners(options: ServeOptions, paths: DataPaths, host: stri
         stopDaily();
         stopCapacity();
       },
-      stopWorkers: () => watcher.stop(),
+      stopWorkers: () => {
+        stopWorkerEvents();
+        return watcher.stop();
+      },
     };
   } catch (error) {
     const attached = sockets;

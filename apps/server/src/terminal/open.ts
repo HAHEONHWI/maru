@@ -43,6 +43,7 @@ async function runGrant(
     tmuxTarget: formatTarget(record.target),
     sshAlias: device.kind === "ssh" ? device.sshAlias : null,
     actor: actorOf(caller),
+    joined: false,
   };
 }
 
@@ -68,6 +69,7 @@ function workerGrant(
     tmuxTarget: worker.tmux,
     sshAlias: device !== null && device.kind === "ssh" ? device.sshAlias : null,
     actor: actorOf(caller),
+    joined: device !== null && device.kind === "joined",
   };
 }
 

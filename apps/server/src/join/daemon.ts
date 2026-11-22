@@ -1,6 +1,7 @@
 import { createServer } from "node:http";
 import { hostname } from "node:os";
 import { PROTOCOL_VERSION, type EventFrame } from "@chaeyn/maru-protocol";
+import type { SpawnPty } from "@chaeyn/maru-runner";
 import { migrate, openDatabase } from "../db/database.js";
 import { SCHEMA_VERSION } from "../db/schema.js";
 import { loadConfig } from "../daemon/config.js";
@@ -44,10 +45,20 @@ import {
 import { SettingsCache } from "./cache.js";
 import { handleJoinedHttp } from "./http.js";
 import { PrimaryLink } from "./link.js";
+import { createDeviceRequests, pingHandler, type DeviceRequestHandlers } from "./requests.js";
 import { pairWithPrimary } from "./pair.js";
 import { parsePrimary, type PrimaryAddress } from "./primary.js";
 import { startCapacityReports, type ReportTimer } from "./report.js";
 import { joinedSecretStore } from "./secrets.js";
+import {
+  countDeviceWorkers,
+  startWorkerWatch,
+  workerEventHandlers,
+  type WorkerWatch,
+  type WorkerWatchTimer,
+} from "./worker-events.js";
+import { workerRequestHandlers } from "./worker-requests.js";
+import { terminalRequestHandlers } from "./terminal-requests.js";
 import { reportOwnAgents } from "./agents.js";
 
 export const SEQ_WRITE_MS = 1_000;
@@ -65,7 +76,10 @@ export interface JoinOptions {
   readonly retryMs?: number;
   readonly idleMs?: number;
   readonly reportTimer?: ReportTimer;
+  readonly watchTimer?: WorkerWatchTimer;
   readonly onJoinEvent?: (frame: EventFrame) => void;
+  readonly deviceRequests?: DeviceRequestHandlers;
+  readonly loadPty?: () => Promise<SpawnPty>;
   readonly exitProcess?: boolean;
 }
 
@@ -94,6 +108,17 @@ export async function startJoinedDaemon(options: JoinOptions): Promise<JoinedDae
     logger.write("error", "join-save", { message });
   });
   let cache: SettingsCache | null = null;
+  const requests = createDeviceRequests({
+    "device.ping": pingHandler(record.device),
+    ...workerRequestHandlers({ db, dataDir: paths.root, runEnv: runEnvOf(options.runEnv ?? process.env) }),
+    ...workerEventHandlers({ db, dataDir: paths.root, runEnv: runEnvOf(options.runEnv ?? process.env) }),
+    ...terminalRequestHandlers({
+      dataDir: paths.root,
+      runEnv: runEnvOf(options.runEnv ?? process.env),
+      ...(options.loadPty === undefined ? {} : { loadPty: options.loadPty }),
+    }),
+    ...options.deviceRequests,
+  });
   const link = new PrimaryLink({
     socketUrl: primary.socketUrl,
     device: record.device,
@@ -113,11 +138,13 @@ export async function startJoinedDaemon(options: JoinOptions): Promise<JoinedDae
       void reportOwnAgents(link, runEnvOf(options.runEnv ?? process.env)).catch(() => undefined);
       reporter.report();
     },
+    onAsk: requests.receive,
+    onDropped: requests.dropped,
     ...(options.retryMs === undefined ? {} : { retryMs: options.retryMs }),
     ...(options.idleMs === undefined ? {} : { idleMs: options.idleMs }),
   });
   const reporter = startCapacityReports({
-    read: () => readLocalCapacity(0),
+    read: () => readLocalCapacity(countDeviceWorkers(db)),
     send: async (report) => {
       const frame = await link.call("device.report", report);
       if (!frame.ok) throw new Error(frame.error.message);
@@ -148,7 +175,9 @@ export async function startJoinedDaemon(options: JoinOptions): Promise<JoinedDae
   const unix = createServer(handleJoinedHttp(status, "unix", gate));
   ignoreClientErrors(tcp);
   ignoreClientErrors(unix);
+  let watch: WorkerWatch | null = null;
   const shutdown = async (): Promise<void> => {
+    watch?.stop();
     reporter.stop();
     await closeQuietly(() => link.stop());
     await closeQuietly(() => saver.flush());
@@ -160,6 +189,15 @@ export async function startJoinedDaemon(options: JoinOptions): Promise<JoinedDae
   };
   try {
     migrate(db);
+    watch = startWorkerWatch({
+      db,
+      dataDir: paths.root,
+      runEnv: runEnvOf(options.runEnv ?? process.env),
+      fail: (message) => {
+        logger.write("error", "join-workers", { message });
+      },
+      ...(options.watchTimer === undefined ? {} : { timer: options.watchTimer }),
+    });
     cache = new SettingsCache(db, link, (level, event, fields) => {
       if (fields === undefined) logger.write(level, event);
       else logger.write(level, event, fields);

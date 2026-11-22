@@ -1,6 +1,7 @@
 import { randomBytes } from "node:crypto";
 import type { IncomingMessage } from "node:http";
 import { join } from "node:path";
+import type { DatabaseSync } from "node:sqlite";
 import type { Duplex } from "node:stream";
 import { StringDecoder } from "node:string_decoder";
 import { isPlainObject, parseJson } from "@chaeyn/maru-protocol";
@@ -17,6 +18,7 @@ import {
   type Tmux,
 } from "@chaeyn/maru-runner";
 import { WebSocketServer, type RawData, type WebSocket } from "ws";
+import { openRemotePty, type SessionPty } from "./remote.js";
 import type { TerminalGrant, TicketStore } from "./tickets.js";
 
 export type { SpawnPty };
@@ -44,6 +46,7 @@ export interface TerminalServices {
   readonly tickets: TicketStore;
   readonly dataDir: string;
   readonly runEnv: NodeJS.ProcessEnv;
+  readonly db: DatabaseSync;
 }
 
 export interface TerminalHandler {
@@ -51,12 +54,17 @@ export interface TerminalHandler {
   close(): Promise<void>;
 }
 
-interface Source {
+export interface Source {
   readonly tmux: Tmux;
   readonly ptyCommand: (args: readonly string[]) => [string, string[]];
 }
 
-interface TermSize {
+export interface ViewerTarget {
+  readonly tmuxTarget: string;
+  readonly mode: "watch" | "control";
+}
+
+export interface TermSize {
   readonly cols: number;
   readonly rows: number;
 }
@@ -83,21 +91,26 @@ export function attachTerminals(services: TerminalServices, loadPty: () => Promi
   });
   let closing: Promise<void> | undefined;
 
-  const session = (socket: WebSocket, grant: TerminalGrant, spawnPty: SpawnPty): void => {
+  const session = (socket: WebSocket, grant: TerminalGrant, spawnPty: SpawnPty | null): void => {
     const viewer = `${VIEWER_PREFIX}${randomBytes(8).toString("hex")}`;
-    const source = sourceOf(grant, services);
+    const source = grant.joined ? null : sourceOf(grant, services);
     const decoder = new StringDecoder("utf8");
     let size: TermSize = { cols: DEFAULT_COLS, rows: DEFAULT_ROWS };
-    let pty: Pty | null = null;
+    let pty: SessionPty | null = null;
     let exited = false;
     let ended = false;
-    const opened = openViewer(source, grant, viewer, spawnPty, services.runEnv, () => size).catch(() => null);
+    const openSession = (): Promise<SessionPty | null> => {
+      if (grant.joined) return Promise.resolve(openRemotePty(services.db, grant, size));
+      if (source === null || spawnPty === null) return Promise.resolve(null);
+      return openViewer(source, grant, viewer, spawnPty, services.runEnv, () => size).catch(() => null);
+    };
+    const opened = openSession();
     const end = (): void => {
       if (ended) return;
       ended = true;
       void opened.then(async (started) => {
         if (started !== null && !exited) started.kill();
-        await source.tmux(["kill-session", "-t", `=${viewer}`]).catch(() => undefined);
+        if (source !== null) await killViewer(source, viewer);
       });
     };
     socket.on("message", (data, isBinary) => {
@@ -142,12 +155,14 @@ export function attachTerminals(services: TerminalServices, loadPty: () => Promi
       refuse(socket, "403 Forbidden");
       return;
     }
-    let spawnPty: SpawnPty;
-    try {
-      spawnPty = await loadPty();
-    } catch {
-      refuse(socket, "503 Service Unavailable");
-      return;
+    let spawnPty: SpawnPty | null = null;
+    if (!grant.joined) {
+      try {
+        spawnPty = await loadPty();
+      } catch {
+        refuse(socket, "503 Service Unavailable");
+        return;
+      }
     }
     if (closing !== undefined || socket.destroyed) {
       socket.destroy();
@@ -185,13 +200,15 @@ export function attachTerminals(services: TerminalServices, loadPty: () => Promi
   };
 }
 
+export function localSource(runEnv: NodeJS.ProcessEnv): Source {
+  return {
+    tmux: createTmux(runEnv),
+    ptyCommand: (args) => ["tmux", [TMUX_UTF8, ...args]],
+  };
+}
+
 function sourceOf(grant: TerminalGrant, services: TerminalServices): Source {
-  if (grant.sshAlias === null) {
-    return {
-      tmux: createTmux(services.runEnv),
-      ptyCommand: (args) => ["tmux", [TMUX_UTF8, ...args]],
-    };
-  }
+  if (grant.sshAlias === null) return localSource(services.runEnv);
   const target = { host: grant.sshAlias, socketDir: join(services.dataDir, "ssh") };
   return {
     tmux: sshTmux(createSshExec(target, undefined, services.runEnv)),
@@ -199,16 +216,16 @@ function sourceOf(grant: TerminalGrant, services: TerminalServices): Source {
   };
 }
 
-async function openViewer(
+export async function openViewer(
   source: Source,
-  grant: TerminalGrant,
+  target: ViewerTarget,
   viewer: string,
   spawnPty: SpawnPty,
   env: NodeJS.ProcessEnv,
   size: () => TermSize,
 ): Promise<Pty> {
-  const window = windowOf(grant.tmuxTarget);
-  if (window === null) throw new Error("the grant has no tmux window");
+  const window = windowOf(target.tmuxTarget);
+  if (window === null) throw new Error("the target has no tmux window");
   const steps = [
     ["new-session", "-d", "-s", viewer, "-n", PLACEHOLDER_WINDOW, "sleep", "86400"],
     ["link-window", "-k", "-s", window, "-t", `=${viewer}:=${PLACEHOLDER_WINDOW}`],
@@ -218,10 +235,14 @@ async function openViewer(
     const result = await source.tmux(args);
     if (!result.ok) throw new Error(`tmux ${args[0] ?? ""} failed`);
   }
-  const flags = grant.mode === "watch" ? ["-r"] : [];
+  const flags = target.mode === "watch" ? ["-r"] : [];
   const [file, args] = source.ptyCommand(["attach-session", ...flags, "-t", `=${viewer}`]);
   const { cols, rows } = size();
   return spawnPty(file, args, { name: "xterm-256color", cols, rows, env: ptyEnv(env) });
+}
+
+export async function killViewer(source: Source, viewer: string): Promise<void> {
+  await source.tmux(["kill-session", "-t", `=${viewer}`]).catch(() => undefined);
 }
 
 function windowOf(tmuxTarget: string): string | null {

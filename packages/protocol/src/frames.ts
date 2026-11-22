@@ -2,6 +2,7 @@ import { EVENTS, isEventName, type EventData, type EventName } from "./events.js
 import { isMethodName, METHODS, type MethodName, type Params, type Result } from "./methods.js";
 import { seq } from "./model.js";
 import {
+  at,
   boolean,
   integer,
   isPlainObject,
@@ -41,11 +42,28 @@ export type ProtocolError = Infer<typeof protocolError>;
 
 const requestId = integer({ min: 0 });
 
-const anyObject: Schema<Record<string, unknown>> = {
+export const anyObject: Schema<Record<string, unknown>> = {
   check: (value, path, issues) => {
     if (isPlainObject(value)) return true;
     issues.push({ path, message: "must be an object" });
     return false;
+  },
+};
+
+export const stringRecord: Schema<Record<string, string>> = {
+  check: (value, path, issues) => {
+    if (!isPlainObject(value)) {
+      issues.push({ path, message: "must be an object" });
+      return false;
+    }
+    let ok = true;
+    for (const [key, entry] of Object.entries(value)) {
+      if (typeof entry !== "string") {
+        issues.push({ path: at(path, key), message: "must be a string" });
+        ok = false;
+      }
+    }
+    return ok;
   },
 };
 
