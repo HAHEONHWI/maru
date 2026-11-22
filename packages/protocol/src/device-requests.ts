@@ -1,0 +1,136 @@
+import { anyObject, protocolError, type ProtocolError } from "./frames.js";
+import { id, timestamp } from "./model.js";
+import { boolean, integer, isPlainObject, object, parse, string, type Infer, type Issue, type Schema } from "./schema.js";
+
+export const DEVICE_REQUESTS = {
+  "device.ping": {
+    params: object({}, { count: integer({ min: 0, max: 16 }) }),
+    part: object({ index: integer({ min: 0, max: 15 }) }),
+    result: object({ device: id, time: timestamp }),
+  },
+};
+
+export type DeviceRequests = typeof DEVICE_REQUESTS;
+export type DeviceRequestName = keyof DeviceRequests;
+export type DeviceParams<N extends DeviceRequestName> = Infer<DeviceRequests[N]["params"]>;
+export type DevicePart<N extends DeviceRequestName> = Infer<DeviceRequests[N]["part"]>;
+export type DeviceResult<N extends DeviceRequestName> = Infer<DeviceRequests[N]["result"]>;
+
+export const DEVICE_REQUEST_NAMES = Object.keys(DEVICE_REQUESTS) as DeviceRequestName[];
+
+export function isDeviceRequestName(value: unknown): value is DeviceRequestName {
+  return typeof value === "string" && Object.hasOwn(DEVICE_REQUESTS, value);
+}
+
+export type AskFrame = {
+  [N in DeviceRequestName]: { readonly ask: number; readonly name: N; readonly params: DeviceParams<N> };
+}[DeviceRequestName];
+
+export type CancelFrame = { readonly cancel: number };
+
+export type PartFrame<N extends DeviceRequestName = DeviceRequestName> = {
+  readonly part: number;
+  readonly data: DevicePart<N>;
+};
+
+export type AnswerFrame<N extends DeviceRequestName = DeviceRequestName> =
+  | { readonly answer: number; readonly ok: true; readonly result: DeviceResult<N> }
+  | { readonly answer: number; readonly ok: false; readonly error: ProtocolError };
+
+export type PrimaryFrame =
+  | { readonly kind: "ask"; readonly frame: AskFrame }
+  | { readonly kind: "cancel"; readonly frame: CancelFrame };
+
+export type DeviceFrame =
+  | { readonly kind: "part"; readonly name: DeviceRequestName; readonly frame: PartFrame }
+  | { readonly kind: "answer"; readonly name: DeviceRequestName; readonly frame: AnswerFrame };
+
+export type AskFailure = {
+  readonly ok: false;
+  readonly code: "bad_frame" | "unknown_method" | "invalid_params";
+  readonly id: number | null;
+  readonly issues: readonly Issue[];
+};
+
+export type DeviceFrameFailure = { readonly ok: false; readonly id: number | null; readonly issues: readonly Issue[] };
+
+const askId = integer({ min: 0 });
+const askEnvelope = object({ ask: askId, name: string({ min: 1, max: 100 }), params: anyObject });
+const cancelEnvelope = object({ cancel: askId });
+const partEnvelope = object({ part: askId, data: anyObject });
+const answerEnvelope = object({ answer: askId, ok: boolean }, { result: anyObject, error: protocolError });
+
+export function isPrimaryFrame(value: unknown): boolean {
+  return isPlainObject(value) && (Object.hasOwn(value, "ask") || Object.hasOwn(value, "cancel"));
+}
+
+export function isDeviceFrame(value: unknown): boolean {
+  return isPlainObject(value) && (Object.hasOwn(value, "part") || Object.hasOwn(value, "answer"));
+}
+
+export function parsePrimaryFrame(value: unknown): { readonly ok: true; readonly value: PrimaryFrame } | AskFailure {
+  if (isPlainObject(value) && Object.hasOwn(value, "cancel")) {
+    const envelope = parse(cancelEnvelope, value);
+    if (!envelope.ok) return { ok: false, code: "bad_frame", id: null, issues: envelope.issues };
+    return { ok: true, value: { kind: "cancel", frame: envelope.value } };
+  }
+  const envelope = parse(askEnvelope, value);
+  if (!envelope.ok) return { ok: false, code: "bad_frame", id: readId(value, "ask"), issues: envelope.issues };
+  const { ask, name, params } = envelope.value;
+  if (!isDeviceRequestName(name)) {
+    return { ok: false, code: "unknown_method", id: ask, issues: [{ path: "name", message: `unknown device request ${name}` }] };
+  }
+  const schema: Schema<unknown> = DEVICE_REQUESTS[name].params;
+  const checked = parse(schema, params);
+  if (!checked.ok) return { ok: false, code: "invalid_params", id: ask, issues: under("params", checked.issues) };
+  return { ok: true, value: { kind: "ask", frame: { ask, name, params: checked.value } as AskFrame } };
+}
+
+export function parseDeviceFrame(
+  value: unknown,
+  nameOf: (ask: number) => DeviceRequestName | undefined,
+): { readonly ok: true; readonly value: DeviceFrame } | DeviceFrameFailure {
+  if (isPlainObject(value) && Object.hasOwn(value, "part")) {
+    const envelope = parse(partEnvelope, value);
+    if (!envelope.ok) return { ok: false, id: readId(value, "part"), issues: envelope.issues };
+    const { part, data } = envelope.value;
+    const name = nameOf(part);
+    if (name === undefined) return noOpenAsk(part);
+    const schema: Schema<unknown> = DEVICE_REQUESTS[name].part;
+    const checked = parse(schema, data);
+    if (!checked.ok) return { ok: false, id: part, issues: under("data", checked.issues) };
+    return { ok: true, value: { kind: "part", name, frame: { part, data: checked.value } as PartFrame } };
+  }
+  const envelope = parse(answerEnvelope, value);
+  if (!envelope.ok) return { ok: false, id: readId(value, "answer"), issues: envelope.issues };
+  const { answer, ok, result, error } = envelope.value;
+  const name = nameOf(answer);
+  if (name === undefined) return noOpenAsk(answer);
+  if (!ok) {
+    if (!error || result !== undefined) {
+      return { ok: false, id: answer, issues: [{ path: "error", message: "a failed answer has an error and no result" }] };
+    }
+    return { ok: true, value: { kind: "answer", name, frame: { answer, ok, error } } };
+  }
+  if (error !== undefined || result === undefined) {
+    return { ok: false, id: answer, issues: [{ path: "result", message: "a successful answer has a result and no error" }] };
+  }
+  const schema: Schema<unknown> = DEVICE_REQUESTS[name].result;
+  const checked = parse(schema, result);
+  if (!checked.ok) return { ok: false, id: answer, issues: under("result", checked.issues) };
+  return { ok: true, value: { kind: "answer", name, frame: { answer, ok, result: checked.value } as AnswerFrame } };
+}
+
+function noOpenAsk(ask: number): DeviceFrameFailure {
+  return { ok: false, id: null, issues: [{ path: "", message: `no open ask ${String(ask)}` }] };
+}
+
+function readId(value: unknown, field: string): number | null {
+  if (!isPlainObject(value)) return null;
+  const candidate = value[field];
+  return askId.check(candidate, "", []) ? (candidate as number) : null;
+}
+
+function under(field: string, issues: readonly Issue[]): Issue[] {
+  return issues.map((issue) => ({ ...issue, path: issue.path === "" ? field : `${field}.${issue.path}` }));
+}

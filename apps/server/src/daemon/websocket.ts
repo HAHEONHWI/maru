@@ -1,5 +1,5 @@
 import type { Server as HttpServer } from "node:http";
-import { isPlainObject, parseJson, parseRequestFrame, type ErrorCode } from "@chaeyn/maru-protocol";
+import { isDeviceFrame, isPlainObject, parseJson, parseRequestFrame, type ErrorCode } from "@chaeyn/maru-protocol";
 import { WebSocketServer, type RawData, type WebSocket } from "ws";
 import type { Services } from "../protocol/dispatch.js";
 import { Session } from "../protocol/session.js";
@@ -147,6 +147,10 @@ function answer(socket: WebSocket, session: Session, data: RawData, isBinary: bo
   const json = parseJson(text);
   if (!json.ok) {
     reply(socket, 0, "bad_frame", clip(json.issues.map((issue) => issue.message).join("; ")));
+    return;
+  }
+  if (isDeviceFrame(json.value)) {
+    session.deviceFrame(json.value);
     return;
   }
   const request = parseRequestFrame(json.value);

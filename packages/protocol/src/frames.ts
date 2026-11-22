@@ -41,7 +41,7 @@ export type ProtocolError = Infer<typeof protocolError>;
 
 const requestId = integer({ min: 0 });
 
-const anyObject: Schema<Record<string, unknown>> = {
+export const anyObject: Schema<Record<string, unknown>> = {
   check: (value, path, issues) => {
     if (isPlainObject(value)) return true;
     issues.push({ path, message: "must be an object" });

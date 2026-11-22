@@ -42,6 +42,7 @@ import {
 import { SettingsCache } from "./cache.js";
 import { handleJoinedHttp } from "./http.js";
 import { PrimaryLink } from "./link.js";
+import { createDeviceRequests, pingHandler, type DeviceRequestHandlers } from "./requests.js";
 import { pairWithPrimary } from "./pair.js";
 import { parsePrimary, type PrimaryAddress } from "./primary.js";
 import { joinedSecretStore } from "./secrets.js";
@@ -60,6 +61,7 @@ export interface JoinOptions {
   readonly retryMs?: number;
   readonly idleMs?: number;
   readonly onJoinEvent?: (frame: EventFrame) => void;
+  readonly deviceRequests?: DeviceRequestHandlers;
   readonly exitProcess?: boolean;
 }
 
@@ -88,6 +90,7 @@ export async function startJoinedDaemon(options: JoinOptions): Promise<JoinedDae
     logger.write("error", "join-save", { message });
   });
   let cache: SettingsCache | null = null;
+  const requests = createDeviceRequests({ "device.ping": pingHandler(record.device), ...options.deviceRequests });
   const link = new PrimaryLink({
     socketUrl: primary.socketUrl,
     device: record.device,
@@ -105,6 +108,8 @@ export async function startJoinedDaemon(options: JoinOptions): Promise<JoinedDae
     onConnected: (resumed) => {
       cache?.onConnected(resumed);
     },
+    onAsk: requests.receive,
+    onDropped: requests.dropped,
     ...(options.retryMs === undefined ? {} : { retryMs: options.retryMs }),
     ...(options.idleMs === undefined ? {} : { idleMs: options.idleMs }),
   });

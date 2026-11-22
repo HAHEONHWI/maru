@@ -1,6 +1,7 @@
 import { sign, type KeyObject } from "node:crypto";
 import {
   helloSignedText,
+  isPrimaryFrame,
   parseJson,
   parseServerFrame,
   PROTOCOL_VERSION,
@@ -31,6 +32,8 @@ export interface LinkOptions {
   readonly onSeq: (seq: number) => void;
   readonly onEvent?: (frame: EventFrame) => boolean | undefined;
   readonly onConnected?: (resumed: boolean) => void;
+  readonly onAsk?: (value: unknown, send: (frame: object) => void) => void;
+  readonly onDropped?: () => void;
   readonly retryMs?: number;
   readonly maxRetryMs?: number;
   readonly idleMs?: number;
@@ -95,6 +98,7 @@ export class PrimaryLink {
     this.#clearTimers();
     const socket = this.#socket;
     this.#socket = null;
+    this.#options.onDropped?.();
     if (socket === null || socket.readyState === WebSocket.CLOSED) return;
     await new Promise<void>((resolve) => {
       const timer = setTimeout(() => {
@@ -144,6 +148,10 @@ export class PrimaryLink {
   #receive(socket: WebSocket, data: RawData): void {
     if (socket !== this.#socket || !Buffer.isBuffer(data)) return;
     const json = parseJson(data.toString("utf8"));
+    if (json.ok && isPrimaryFrame(json.value)) {
+      this.#ask(socket, json.value);
+      return;
+    }
     const parsed = json.ok ? parseServerFrame(json.value, (frameId) => this.#methodOf(frameId)) : null;
     if (parsed === null || !parsed.ok) {
       this.#options.log("error", "join-frame", { message: "the primary sent a frame this build cannot read" });
@@ -157,6 +165,13 @@ export class PrimaryLink {
       return;
     }
     this.#event(socket, parsed.value.frame);
+  }
+
+  #ask(socket: WebSocket, value: unknown): void {
+    if (this.#state !== "connected") return;
+    this.#options.onAsk?.(value, (frame) => {
+      if (socket === this.#socket && socket.readyState === WebSocket.OPEN) socket.send(JSON.stringify(frame));
+    });
   }
 
   #methodOf(frameId: number): MethodName | undefined {
@@ -220,6 +235,7 @@ export class PrimaryLink {
     if (socket !== this.#socket) return;
     this.#socket = null;
     this.#failPending();
+    this.#options.onDropped?.();
     if (this.#idle !== null) clearTimeout(this.#idle);
     this.#idle = null;
     if (this.#stopped) return;
