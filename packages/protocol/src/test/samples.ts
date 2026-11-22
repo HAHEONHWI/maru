@@ -14,6 +14,7 @@ import type {
   Run,
   ModelList,
   Pin,
+  Agent,
   PluginRecord,
   Routine,
   Settings,
@@ -237,6 +238,15 @@ export const sampleSshDevice: Device = {
 };
 
 export const samplePin: Pin = { scope: "bot", target: "bot-test", device: "dev-1" };
+
+export const sampleAgent: Agent = {
+  device: "dev-1",
+  name: "claude",
+  version: "2.0.0 (Claude Code)",
+  signedIn: true,
+  connected: true,
+  checkedAt: at,
+};
 
 export const sampleRun: Run = {
   id: "20260102-0304-say-hello",
@@ -751,6 +761,15 @@ export const METHOD_SAMPLES: MethodSamples = {
     result: [samplePin],
   },
   "pin.clear": { params: [{ scope: "bot", target: "bot-test", key: "k-46" }], result: [{}] },
+  "agent.list": {
+    params: [{}, { device: "dev-1" }, { refresh: true }],
+    result: [{ agents: [sampleAgent, { ...sampleAgent, name: "codex", signedIn: null, connected: false }], eventSeq: 7 }],
+  },
+  "agent.connect": { params: [{ device: "dev-1", name: "claude", key: "k-47" }], result: [sampleAgent] },
+  "agent.disconnect": {
+    params: [{ device: "dev-1", name: "claude", key: "k-48" }],
+    result: [{ ...sampleAgent, connected: false }],
+  },
   "run.list": {
     params: [{}, { device: "dev-1" }],
     result: [
@@ -956,4 +975,5 @@ export const EVENT_SAMPLES: EventSamples = {
     },
   ],
   pin: [{ pins: [samplePin] }],
+  agent: [{ agents: [sampleAgent] }, { agents: [] }],
 };

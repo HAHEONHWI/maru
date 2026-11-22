@@ -37,6 +37,7 @@ import {
   oauthCredential,
   permissionMode,
   pin,
+  agent,
   routine,
   routineRun,
   schedule,
@@ -460,6 +461,18 @@ export const METHODS = {
   "pin.clear": {
     params: object({ scope: oneOf(["workspace", "bot"]), target: string({ min: 1, max: 4096 }), key }),
     result: empty,
+  },
+  "agent.list": {
+    params: object({}, { device: id, refresh: boolean }),
+    result: object({ agents: array(agent) }, watermark),
+  },
+  "agent.connect": {
+    params: object({ device: id, name: slug, key }),
+    result: agent,
+  },
+  "agent.disconnect": {
+    params: object({ device: id, name: slug, key }),
+    result: agent,
   },
   "run.list": {
     params: object({}, { device: id }),

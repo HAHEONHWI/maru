@@ -22,6 +22,7 @@ import { startDailyJob } from "../daily/daily.js";
 import { noteSecretsUnlocked, startModelMaintenance } from "../models/refresh.js";
 import { startScheduler } from "../routines/scheduler.js";
 import { createWorkerWatcher } from "../workers/launch.js";
+import { refreshOwnAgents } from "../agents/detect.js";
 import type { Services } from "../protocol/dispatch.js";
 import type { FetchLike } from "../providers/index.js";
 import { Hub } from "../protocol/hub.js";
@@ -283,6 +284,7 @@ async function openListeners(options: ServeOptions, paths: DataPaths, host: stri
     });
     options.ready?.(services);
     void syncAdapters(services).catch(() => undefined);
+    void refreshOwnAgents(services).catch(() => undefined);
     const maintenance = startModelMaintenance(services);
     const stopScheduler = startScheduler(services);
     const stopDaily = startDailyJob(services);

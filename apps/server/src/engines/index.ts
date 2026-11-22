@@ -21,7 +21,7 @@ export { rowChanges, storedRow } from "./rows.js";
 export type { RowChange, StoredRow } from "./rows.js";
 export { EMPTY_TRANSCRIPT, clip, splitLines } from "./transcript.js";
 export type { TranscriptFollower, TranscriptRow, TranscriptState } from "./transcript.js";
-export { ENGINES, WORKER_ENGINES, detectEngine, engineCapabilities, engineModes, launchArgs, parseVersion, readSignIn } from "./worker.js";
+export { ENGINES, WORKER_ENGINES, detectEngine, engineCapabilities, engineRunner, engineModes, launchArgs, parseVersion, readSignIn } from "./worker.js";
 export type { Runner, WorkerEngine, WorkerEngineName } from "./worker.js";
 export { checkEngineContract } from "./contract.js";
 

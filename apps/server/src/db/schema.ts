@@ -45,7 +45,7 @@ export const PHASE_0_1_TABLES = [
 ] as const;
 
 /** §3.2 tables created by a later phase, not by migration 1. */
-export const DEFERRED_TABLES = ["agents"] as const;
+export const DEFERRED_TABLES: readonly string[] = [];
 
 export interface Migration {
   readonly version: number;
@@ -692,6 +692,18 @@ CREATE TABLE pins (
 );
 `;
 
+const AGENTS_SQL = `
+CREATE TABLE agents (
+  device_id TEXT NOT NULL REFERENCES devices (id),
+  name TEXT NOT NULL,
+  version TEXT NOT NULL,
+  signed_in INTEGER CHECK (signed_in IS NULL OR signed_in IN (0, 1)),
+  connected INTEGER NOT NULL DEFAULT 0 CHECK (connected IN (0, 1)),
+  checked_at TEXT NOT NULL,
+  PRIMARY KEY (device_id, name)
+);
+`;
+
 export const MIGRATIONS: readonly Migration[] = [
   {
     version: 1,
@@ -800,6 +812,11 @@ export const MIGRATIONS: readonly Migration[] = [
     version: 21,
     name: "pins",
     sql: PINS_SQL,
+  },
+  {
+    version: 22,
+    name: "agents",
+    sql: AGENTS_SQL,
   },
 ];
 

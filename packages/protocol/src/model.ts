@@ -369,6 +369,16 @@ export const pin = object({
 });
 export type Pin = Infer<typeof pin>;
 
+export const agent = object({
+  device: id,
+  name: slug,
+  version: string({ min: 1, max: 80 }),
+  signedIn: nullable(boolean),
+  connected: boolean,
+  checkedAt: timestamp,
+});
+export type Agent = Infer<typeof agent>;
+
 export const RUN_STATES = ["running", "succeeded", "failed", "stopped", "interrupted"] as const;
 export const RUN_ENGINES = ["claude-code", "cursor"] as const;
 
