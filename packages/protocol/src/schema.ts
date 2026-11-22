@@ -7,10 +7,6 @@ export type Parsed<T> =
   | { readonly ok: true; readonly value: T }
   | { readonly ok: false; readonly issues: readonly Issue[] };
 
-/**
- * A validator that also carries the TypeScript type it accepts, so every
- * protocol type is written once and checked the same way on both ends.
- */
 export type Schema<T> = {
   readonly check: (value: unknown, path: string, issues: Issue[]) => boolean;
   readonly type?: T;
@@ -22,13 +18,20 @@ type Shape = { readonly [key: string]: Schema<unknown> };
 
 type Simplify<T> = { [K in keyof T]: T[K] } & {};
 
-type ObjectType<R extends Shape, O extends Shape> = Simplify<
-  { readonly [K in keyof R]: Infer<R[K]> } & { readonly [K in keyof O]?: Infer<O[K]> }
->;
+type RequiredFields<R extends Shape> = { readonly [K in keyof R]: Infer<R[K]> };
 
-export type ObjectSchema<R extends Shape, O extends Shape> = Schema<ObjectType<R, O>> & {
+type OptionalFields<O extends Shape> = { readonly [K in keyof O]?: Infer<O[K]> };
+
+export type ObjectSchema<R extends Shape, O extends Shape> = Schema<
+  Simplify<RequiredFields<R> & OptionalFields<O>>
+> & {
   readonly required: R;
   readonly optional: O;
+};
+
+type RequiredOnlySchema<R extends Shape> = Schema<Simplify<RequiredFields<R>>> & {
+  readonly required: R;
+  readonly optional: Shape;
 };
 
 export function parse<T>(schema: Schema<T>, value: unknown): Parsed<T> {
@@ -150,8 +153,7 @@ export function array<T>(
 }
 
 /** A closed object: a field that is not in either shape is an error. */
-// oxlint-disable-next-line typescript/no-generated-empty-object-type -- no optional fields is the intended type
-export function object<R extends Shape>(required: R): ObjectSchema<R, Record<never, never>>;
+export function object<R extends Shape>(required: R): RequiredOnlySchema<R>;
 export function object<R extends Shape, O extends Shape>(required: R, optional: O): ObjectSchema<R, O>;
 export function object(required: Shape, optional: Shape = {}): ObjectSchema<Shape, Shape> {
   return {
@@ -181,7 +183,6 @@ type TaggedType<K extends string, V extends Variants> = {
   [N in keyof V & string]: Simplify<{ readonly [P in K]: N } & Infer<V[N]>>;
 }[keyof V & string];
 
-/** A union told apart by one string field, such as `kind`. */
 export function tagged<const K extends string, V extends Variants>(
   key: K,
   variants: V,
