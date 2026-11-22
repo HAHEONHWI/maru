@@ -2,7 +2,159 @@ import type { Account, HTTP_PROVIDERS } from '@chaeyn/maru-protocol'
 
 export type HttpProvider = (typeof HTTP_PROVIDERS)[number]
 
-export type SubscriptionProvider = 'chatgpt' | 'claude' | 'codex' | HttpProvider
+export const SUBSCRIPTION_ENGINE_IDS = ['claude', 'codex', 'copilot', 'kiro', 'auggie'] as const
+
+export type SubscriptionEngine = (typeof SUBSCRIPTION_ENGINE_IDS)[number]
+
+export type DeviceSignInEngine = Exclude<SubscriptionEngine, 'claude'>
+
+export type EngineSignInVariant = 'code-paste' | 'device-code' | 'api-key-only' | 'on-device'
+
+export type EngineIconName = 'providerClaude' | 'providerChatgpt' | 'providerApiKey'
+
+export type EngineApiKeySpec = {
+  readonly placeholder: string
+  readonly hint: string
+}
+
+export type SubscriptionEngineSpec = {
+  readonly id: SubscriptionEngine
+  readonly label: string
+  readonly signedInLabel: string
+  readonly subtitle: string
+  readonly addLabel: string
+  readonly addPlaceholder: string
+  readonly addNote: string
+  readonly icon: EngineIconName | null
+  readonly storage: 'account' | 'agent'
+  readonly signIn: EngineSignInVariant
+  readonly apiKey: EngineApiKeySpec | null
+  readonly onDeviceCommand: string | null
+  readonly order: number
+}
+
+export const SUBSCRIPTION_ENGINES: Readonly<Record<SubscriptionEngine, SubscriptionEngineSpec>> = {
+  claude: {
+    id: 'claude',
+    label: 'Claude',
+    signedInLabel: 'Claude Code',
+    subtitle: 'Claude',
+    addLabel: 'Claude subscription',
+    addPlaceholder: 'Claude Pro',
+    addNote:
+      'Maru uses Claude Code on {device}. After you add it, select Sign in to sign in to Claude Code there.',
+    icon: 'providerClaude',
+    storage: 'account',
+    signIn: 'code-paste',
+    apiKey: null,
+    onDeviceCommand: 'claude auth login',
+    order: 1,
+  },
+  codex: {
+    id: 'codex',
+    label: 'Codex',
+    signedInLabel: 'Codex',
+    subtitle: 'Codex CLI',
+    addLabel: 'Codex',
+    addPlaceholder: 'Codex',
+    addNote: 'Maru uses Codex on {device}. After you add it, select Sign in or Use an API key.',
+    icon: 'providerChatgpt',
+    storage: 'agent',
+    signIn: 'device-code',
+    apiKey: {
+      placeholder: 'Paste API key',
+      hint: 'Paste an OpenAI API key for Codex on {device}. Sent directly to the server and never stored by Maru.',
+    },
+    onDeviceCommand: 'codex login',
+    order: 2,
+  },
+  copilot: {
+    id: 'copilot',
+    label: 'GitHub Copilot',
+    signedInLabel: 'GitHub Copilot',
+    subtitle: 'GitHub Copilot CLI',
+    addLabel: 'GitHub Copilot',
+    addPlaceholder: 'GitHub Copilot',
+    addNote:
+      'Maru uses GitHub Copilot on {device}. After you add it, select Sign in or Use an API key.',
+    icon: null,
+    storage: 'agent',
+    signIn: 'device-code',
+    apiKey: {
+      placeholder: 'Paste GitHub token',
+      hint: 'Paste a GitHub token for GitHub Copilot on {device}. Sent directly to the server and never stored by Maru.',
+    },
+    onDeviceCommand: 'copilot login',
+    order: 3,
+  },
+  kiro: {
+    id: 'kiro',
+    label: 'Kiro',
+    signedInLabel: 'Kiro',
+    subtitle: 'Kiro CLI',
+    addLabel: 'Kiro',
+    addPlaceholder: 'Kiro',
+    addNote: 'Maru uses Kiro on {device}. After you add it, select Sign in or Use an API key.',
+    icon: null,
+    storage: 'agent',
+    signIn: 'device-code',
+    apiKey: {
+      placeholder: 'Paste API key',
+      hint: 'Paste a Kiro API key for Kiro on {device}. Sent directly to the server and never stored by Maru.',
+    },
+    onDeviceCommand: 'kiro-cli login',
+    order: 4,
+  },
+  auggie: {
+    id: 'auggie',
+    label: 'Auggie',
+    signedInLabel: 'Auggie',
+    subtitle: 'Auggie CLI',
+    addLabel: 'Auggie',
+    addPlaceholder: 'Auggie',
+    addNote:
+      'Maru uses Auggie on {device}. Paste the session JSON from auggie token print, or run auggie login on that device.',
+    icon: null,
+    storage: 'agent',
+    signIn: 'on-device',
+    apiKey: {
+      placeholder: 'Paste session JSON',
+      hint: 'Paste the session JSON that auggie token print shows for Auggie on {device}. Sent directly to the server and never stored by Maru.',
+    },
+    onDeviceCommand: 'auggie login',
+    order: 5,
+  },
+}
+
+export const SUBSCRIPTION_ENGINE_LIST: readonly SubscriptionEngineSpec[] =
+  SUBSCRIPTION_ENGINE_IDS.map((id) => SUBSCRIPTION_ENGINES[id])
+
+export const AGENT_ENGINE_SPECS: readonly SubscriptionEngineSpec[] =
+  SUBSCRIPTION_ENGINE_LIST.filter((spec) => spec.storage === 'agent')
+
+export function isSubscriptionEngine(value: unknown): value is SubscriptionEngine {
+  return typeof value === 'string' && SUBSCRIPTION_ENGINE_IDS.includes(value as SubscriptionEngine)
+}
+
+export function subscriptionEngineSpec(engine: SubscriptionEngine): SubscriptionEngineSpec {
+  return SUBSCRIPTION_ENGINES[engine]
+}
+
+export function isAgentStorageEngine(
+  engine: SubscriptionEngine | null | undefined,
+): engine is DeviceSignInEngine {
+  return engine !== undefined && engine !== null && SUBSCRIPTION_ENGINES[engine].storage === 'agent'
+}
+
+export type SubscriptionEngineAccount = Omit<
+  Extract<Account, { kind: 'subscription' }>,
+  'engine'
+> & { readonly engine: SubscriptionEngine }
+
+export type SubscriptionAccount =
+  Exclude<Account, { kind: 'subscription' }> | SubscriptionEngineAccount
+
+export type SubscriptionProvider = 'chatgpt' | SubscriptionEngine | HttpProvider
 
 export type SubscriptionRingTone = 'ok' | 'warn' | 'muted'
 
@@ -14,7 +166,7 @@ export type SubscriptionStatusPresentation = {
 export type ServerAccountEntry = {
   readonly serverId: string
   readonly deviceName: string
-  readonly account: Account
+  readonly account: SubscriptionAccount
   readonly identity?: string | null
   readonly usage?: number | null
 }
@@ -23,14 +175,14 @@ export type SubscriptionDeviceState = {
   readonly serverId: string
   readonly deviceName: string
   readonly accountId: string
-  readonly status: Account['status']
+  readonly status: SubscriptionAccount['status']
   readonly tone: SubscriptionRingTone
   readonly statusLabel: string
   readonly error: string | null
   readonly skipUntil: string | null
   readonly usage: number | null
   readonly action: 'sign-in' | 'sign-out' | 'remove' | null
-  readonly engine: 'claude' | 'codex' | null
+  readonly engine: SubscriptionEngine | null
   readonly canTest: boolean
   readonly canUseApiKey: boolean
   readonly signingIn: boolean
@@ -42,7 +194,7 @@ export type SubscriptionDeviceState = {
 
 export type SubscriptionAccountGroup = {
   readonly key: string
-  readonly kind: Account['kind']
+  readonly kind: SubscriptionAccount['kind']
   readonly provider: SubscriptionProvider
   readonly providerLabel: string
   readonly label: string
@@ -72,7 +224,7 @@ export type SubscriptionsSnapshot = {
 export type SubscriptionActionInput = {
   readonly serverId: string
   readonly accountId: string
-  readonly engine?: 'claude' | 'codex'
+  readonly engine?: SubscriptionEngine
 }
 
 export type SignInPhase =
@@ -80,6 +232,7 @@ export type SignInPhase =
   | { readonly phase: 'downloading' }
   | { readonly phase: 'waiting-for-code'; readonly url: string }
   | { readonly phase: 'waiting-for-browser'; readonly url: string; readonly code: string }
+  | { readonly phase: 'on-device'; readonly message: string; readonly command?: string }
   | { readonly phase: 'verifying' }
   | { readonly phase: 'done' }
   | { readonly phase: 'failed'; readonly reason: string }
@@ -93,12 +246,13 @@ export type SignInProgress = SubscriptionActionInput & Partial<DeviceSignIn>
 
 export type SignInRowView = {
   readonly text: string
-  readonly panel: 'code' | 'device-code' | null
+  readonly panel: 'code' | 'device-code' | 'on-device' | null
   readonly url: string | null
   readonly code: string | null
+  readonly message: string | null
 }
 
-const NO_PANEL = { panel: null, url: null, code: null } as const
+const NO_PANEL = { panel: null, url: null, code: null, message: null } as const
 
 export function signInRowView(phase: SignInPhase | null): SignInRowView {
   if (!phase) return { text: 'Finish in your browser', ...NO_PANEL }
@@ -108,13 +262,22 @@ export function signInRowView(phase: SignInPhase | null): SignInRowView {
     case 'downloading':
       return { text: 'Downloading…', ...NO_PANEL }
     case 'waiting-for-code':
-      return { text: 'Waiting for code…', panel: 'code', url: phase.url, code: null }
+      return { text: 'Waiting for code…', panel: 'code', url: phase.url, code: null, message: null }
     case 'waiting-for-browser':
       return {
         text: 'Waiting for the browser…',
         panel: 'device-code',
         url: phase.url,
         code: phase.code,
+        message: null,
+      }
+    case 'on-device':
+      return {
+        text: 'Sign in on that device',
+        panel: 'on-device',
+        url: null,
+        code: phase.command ?? null,
+        message: phase.message,
       }
     case 'verifying':
       return { text: 'Checking…', ...NO_PANEL }
@@ -162,7 +325,7 @@ export type AddSubscriptionInput =
       readonly kind: 'subscription'
       readonly id: string
       readonly label: string
-      readonly engine: 'claude'
+      readonly engine: SubscriptionEngine
     }
   | {
       readonly serverId: string
@@ -226,16 +389,19 @@ const HTTP_PROVIDER_LABELS: Record<HttpProvider, string> = {
   'openai-compatible': 'OpenAI-compatible API key',
 }
 
-const PROVIDER_ORDER: Record<SubscriptionProvider, number> = {
-  chatgpt: 0,
-  claude: 1,
-  codex: 2,
-  openai: 3,
-  anthropic: 4,
-  google: 5,
-  xai: 6,
-  openrouter: 7,
-  'openai-compatible': 8,
+const HTTP_PROVIDER_ORDER: Record<HttpProvider, number> = {
+  openai: 100,
+  anthropic: 101,
+  google: 102,
+  xai: 103,
+  openrouter: 104,
+  'openai-compatible': 105,
+}
+
+function providerOrderOf(provider: SubscriptionProvider): number {
+  if (provider === 'chatgpt') return 0
+  if (isSubscriptionEngine(provider)) return subscriptionEngineSpec(provider).order
+  return HTTP_PROVIDER_ORDER[provider]
 }
 
 const TONE_PRIORITY: Record<SubscriptionRingTone, number> = {
@@ -258,21 +424,23 @@ export function clampUsage(value: number | null | undefined): number | null {
   return value
 }
 
-export function providerOfAccount(account: Account): SubscriptionProvider {
+export function providerOfAccount(account: SubscriptionAccount): SubscriptionProvider {
   if (account.kind === 'chatgpt') return 'chatgpt'
   if (account.kind === 'subscription') return account.engine
   return account.provider
 }
 
-export function providerLabelOf(account: Account): string {
+export function providerLabelOf(account: SubscriptionAccount): string {
   if (account.kind === 'chatgpt') return 'ChatGPT'
-  if (account.kind === 'subscription') {
-    return account.engine === 'claude' ? 'Claude' : 'Codex'
-  }
+  if (account.kind === 'subscription') return subscriptionEngineSpec(account.engine).label
   return HTTP_PROVIDER_LABELS[account.provider]
 }
 
-export function accountKindLabel(account: Account): string {
+export function providerSubtitleOf(provider: SubscriptionProvider, fallback: string): string {
+  return isSubscriptionEngine(provider) ? subscriptionEngineSpec(provider).subtitle : fallback
+}
+
+export function accountKindLabel(account: SubscriptionAccount): string {
   if (account.kind === 'chatgpt') return 'ChatGPT plan'
   if (account.kind === 'subscription') return `${providerLabelOf(account)} subscription`
   return providerLabelOf(account)
@@ -280,12 +448,12 @@ export function accountKindLabel(account: Account): string {
 
 const KIND_ORDER: Record<Account['kind'], number> = { chatgpt: 0, subscription: 1, 'api-key': 2 }
 
-export function accountKindOrder(account: Account | undefined): number {
+export function accountKindOrder(account: SubscriptionAccount | undefined): number {
   return account ? KIND_ORDER[account.kind] : 3
 }
 
 export function statusPresentation(
-  account: Pick<Account, 'kind' | 'status'>,
+  account: Pick<SubscriptionAccount, 'kind' | 'status'>,
 ): SubscriptionStatusPresentation {
   if (account.kind === 'chatgpt') {
     switch (account.status) {
@@ -324,15 +492,19 @@ export function statusPresentation(
   return { tone: 'muted', label: 'Unknown' }
 }
 
-export function deviceActionOf(account: Account): 'sign-in' | 'sign-out' | 'remove' | null {
+export function deviceActionOf(
+  account: SubscriptionAccount,
+): 'sign-in' | 'sign-out' | 'remove' | null {
   if (account.kind === 'chatgpt') {
     return account.status === 'signed-in' || account.status === 'usage-limit-reached'
       ? 'sign-out'
       : 'sign-in'
   }
   if (account.kind === 'subscription') {
-    if (account.engine === 'codex') {
-      return account.status === 'signed-in' ? null : 'sign-in'
+    const spec = subscriptionEngineSpec(account.engine)
+    if (spec.storage === 'agent') {
+      if (account.status === 'signed-in') return null
+      return spec.signIn === 'api-key-only' ? null : 'sign-in'
     }
     return account.status === 'signed-in' ? 'sign-out' : 'sign-in'
   }
@@ -345,7 +517,7 @@ export function accountIdentityOf(entry: ServerAccountEntry): string | null {
   return extractAccountEmail(entry.account.label)
 }
 
-function providerBucket(account: Account): string {
+function providerBucket(account: SubscriptionAccount): string {
   if (account.kind === 'chatgpt') return 'chatgpt'
   if (account.kind === 'subscription') return `subscription:${account.engine}`
   return `api-key:${account.provider}${account.baseUrl ? `:${account.baseUrl}` : ''}`
@@ -381,11 +553,17 @@ function aggregateUsage(devices: readonly SubscriptionDeviceState[]): number | n
   return peak
 }
 
-function planSharedOf(account: Account): boolean | null {
+function planSharedOf(account: SubscriptionAccount): boolean | null {
   if (account.kind !== 'chatgpt') return null
   if (account.status === 'plan-sharing-not-granted') return false
   if (account.status === 'signed-in' || account.status === 'usage-limit-reached') return true
   return null
+}
+
+function normalizedEngine(
+  engine: SubscriptionEngine | null | undefined,
+): DeviceSignInEngine | undefined {
+  return isAgentStorageEngine(engine) ? engine : undefined
 }
 
 export function groupSubscriptions(
@@ -396,7 +574,7 @@ export function groupSubscriptions(
   const buckets = new Map<
     string,
     {
-      kind: Account['kind']
+      kind: SubscriptionAccount['kind']
       provider: SubscriptionProvider
       providerLabel: string
       label: string
@@ -415,11 +593,12 @@ export function groupSubscriptions(
         ? `${bucket}::identity:${identity}`
         : `${bucket}::device:${entry.serverId}:${account.id}`
     const engine = account.kind === 'subscription' ? account.engine : null
-    const entryEngine = engine === 'codex' ? 'codex' : undefined
+    const spec = engine ? subscriptionEngineSpec(engine) : null
+    const entryEngine = normalizedEngine(engine)
     const sameAccount = (input: SubscriptionActionInput) =>
       input.serverId === entry.serverId &&
       input.accountId === account.id &&
-      (input.engine === 'codex' ? 'codex' : undefined) === entryEngine
+      normalizedEngine(input.engine) === entryEngine
     const progress = signingIn.find(sameAccount)
     const pending = progress !== undefined
     const notice = notices.find(sameAccount)
@@ -439,7 +618,7 @@ export function groupSubscriptions(
       action: deviceActionOf(account),
       engine,
       canTest: account.kind === 'api-key',
-      canUseApiKey: engine === 'codex' && account.status !== 'signed-in',
+      canUseApiKey: spec !== null && spec.apiKey !== null && account.status !== 'signed-in',
       signingIn: pending,
       signIn: progress
         ? { phase: progress.phase ?? null, startedAt: progress.startedAt ?? null }
@@ -501,7 +680,7 @@ export function groupSubscriptions(
     })
     .sort(
       (a, b) =>
-        PROVIDER_ORDER[a.provider] - PROVIDER_ORDER[b.provider] ||
+        providerOrderOf(a.provider) - providerOrderOf(b.provider) ||
         a.label.localeCompare(b.label) ||
         a.key.localeCompare(b.key),
     )
@@ -522,8 +701,15 @@ export function buildSubscriptionsSnapshot(
   }
 }
 
+function isAgentEngineProvider(provider: SubscriptionProvider): boolean {
+  return isSubscriptionEngine(provider) && subscriptionEngineSpec(provider).storage === 'agent'
+}
+
 function isPlan(group: SubscriptionAccountGroup): boolean {
-  return group.kind === 'chatgpt' || (group.kind === 'subscription' && group.provider !== 'codex')
+  return (
+    group.kind === 'chatgpt' ||
+    (group.kind === 'subscription' && !isAgentEngineProvider(group.provider))
+  )
 }
 
 export function needsBackupAccount(groups: readonly SubscriptionAccountGroup[]): boolean {
@@ -533,7 +719,7 @@ export function needsBackupAccount(groups: readonly SubscriptionAccountGroup[]):
       !groups.some(
         (other) =>
           other.key !== group.key &&
-          other.provider !== 'codex' &&
+          !isAgentEngineProvider(other.provider) &&
           (other.kind === 'api-key' || other.provider !== group.provider),
       ),
   )

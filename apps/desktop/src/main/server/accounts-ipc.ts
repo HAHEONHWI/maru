@@ -2,6 +2,7 @@ import { HTTP_PROVIDERS } from '@chaeyn/maru-protocol'
 import type { BrowserWindow, IpcMain } from 'electron'
 import {
   SUBSCRIPTIONS_CHANNELS,
+  isSubscriptionEngine,
   type AddSubscriptionInput,
   type HttpProvider,
   type SubscriptionActionInput,
@@ -25,7 +26,7 @@ function parseActionInput(raw: unknown): SubscriptionActionInput | null {
   const value = raw as Record<string, unknown>
   if (typeof value.serverId !== 'string' || value.serverId === '') return null
   if (typeof value.accountId !== 'string' || value.accountId === '') return null
-  if (value.engine !== undefined && value.engine !== 'claude' && value.engine !== 'codex') {
+  if (value.engine !== undefined && !isSubscriptionEngine(value.engine)) {
     return null
   }
   return {
@@ -65,13 +66,13 @@ function parseAddInput(raw: unknown): AddSubscriptionInput | null {
     return { serverId: value.serverId, kind: 'chatgpt', id: value.id, label: value.label }
   }
   if (value.kind === 'subscription') {
-    if (value.engine !== 'claude') return null
+    if (!isSubscriptionEngine(value.engine)) return null
     return {
       serverId: value.serverId,
       kind: 'subscription',
       id: value.id,
       label: value.label,
-      engine: 'claude',
+      engine: value.engine,
     }
   }
   if (value.kind === 'api-key') {

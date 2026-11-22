@@ -1105,3 +1105,252 @@ describe('Codex sign-in on Maru Server', () => {
     })
   })
 })
+
+async function startEngineServer(
+  engine: 'copilot' | 'kiro' | 'auggie',
+  signedIn: boolean | null = false,
+) {
+  const server = await startServer()
+  server.setPrimaryDevice('This Mac', 'dev-primary')
+  server.setAgent('dev-primary', engine, signedIn)
+  return server
+}
+
+describe('Copilot, Kiro and Auggie accounts on Maru Server', () => {
+  it.each([
+    ['copilot', 'GitHub Copilot', 'GitHub Copilot CLI'],
+    ['kiro', 'Kiro', 'Kiro CLI'],
+    ['auggie', 'Auggie', 'Auggie CLI'],
+  ] as const)(
+    'adds a %s account from Settings → Account and refreshes agents on the primary',
+    async (engine, label, subtitle) => {
+      const server = await startServer()
+      server.setPrimaryDevice('This Mac', 'dev-primary')
+      const { view } = await settings(server)
+
+      const [add] = await view.findAllByRole('button', { name: 'Add subscription' })
+      if (!add) throw new Error('no Add subscription button')
+      fireEvent.click(add)
+      await pick(view, /^Subscription kind/, new RegExp(`^${label}$`))
+      await act(async () => {
+        fireEvent.click(view.getByRole('button', { name: 'Save' }))
+      })
+
+      const card = await cardOf(view, label)
+      expect(within(card).getByText(subtitle)).toBeTruthy()
+      expect(within(card).getAllByText('Signed out').length).toBeGreaterThan(0)
+      expect(button(card, 'Sign in')).toBeTruthy()
+      expect(button(card, 'Use an API key')).toBeTruthy()
+      expect(
+        server.requests.some(
+          (request) =>
+            request.method === 'agent.list' &&
+            (request.params as { device?: string; refresh?: boolean }).device === 'dev-primary' &&
+            (request.params as { device?: string; refresh?: boolean }).refresh === true,
+        ),
+      ).toBe(true)
+
+      server.setAgent('dev-primary', engine, true)
+      await vi.waitFor(() => {
+        expect(within(card).getAllByText('Signed in').length).toBeGreaterThan(0)
+        expect(within(card).queryByRole('button', { name: 'Sign in' })).toBeNull()
+        expect(within(card).queryByRole('button', { name: 'Use an API key' })).toBeNull()
+      })
+    },
+  )
+
+  it.each([
+    [
+      'copilot',
+      'GitHub Copilot',
+      'https://auth.example.com/login/device',
+      'ABCD-1234',
+      'ghp-copilot-synthetic-canary-12345',
+    ],
+    [
+      'kiro',
+      'Kiro',
+      'https://auth.example.com/device?user_code=WXYZ-5678',
+      'WXYZ-5678',
+      'kiro-synthetic-canary-67890',
+    ],
+  ] as const)(
+    'runs the %s device-code sign-in, wait loop, cancel, API key rule, and agent event',
+    async (engine, label, expectedUrl, expectedCode, secretKey) => {
+      const server = await startEngineServer(engine, false)
+      server.engineWaitQueues.set(engine, [{ outcome: 'pending' }, { outcome: 'ok' }])
+      const written = mockClipboard()
+      const logs: string[] = []
+      const { view, openUrl, accounts } = await settings(server, {
+        log: (message) => logs.push(message),
+      })
+      const card = await cardOf(view, label)
+
+      server.hold('account.signIn.wait')
+      await act(async () => {
+        fireEvent.click(button(card, 'Sign in'))
+      })
+
+      expect(
+        (await within(card).findByLabelText('Verification URL for This Mac')).textContent,
+      ).toBe(expectedUrl)
+      expect((await within(card).findByLabelText('Code for This Mac')).textContent).toBe(
+        expectedCode,
+      )
+      expect(openUrl).toHaveBeenCalledWith(expectedUrl)
+      expect(server.requests.find((r) => r.method === 'account.signIn')?.params).toEqual({
+        id: 'dev-primary',
+        engine,
+      })
+
+      await act(async () => {
+        fireEvent.click(button(card, 'Copy code for This Mac'))
+      })
+      expect(written).toEqual([expectedCode])
+
+      await vi.waitFor(() => expect(sent(server, 'account.signIn.wait')).toBe(1))
+      await act(async () => {
+        fireEvent.click(button(card, 'Cancel'))
+      })
+      await vi.waitFor(() => expect(button(card, 'Sign in').disabled).toBe(false))
+      expect(server.requests.find((r) => r.method === 'account.signIn.cancel')?.params).toEqual({
+        id: 'dev-primary',
+        engine,
+      })
+
+      server.release('account.signIn.wait')
+      server.engineWaitQueues.set(engine, [{ outcome: 'pending' }, { outcome: 'ok' }])
+      await act(async () => {
+        fireEvent.click(button(card, 'Sign in'))
+      })
+      expect(await within(card).findByText(`Signed in to ${label}.`)).toBeTruthy()
+
+      fireEvent.click(button(card, 'Use an API key'))
+      const input = await within(card).findByLabelText<HTMLInputElement>('API key for This Mac')
+      fireEvent.change(input, { target: { value: secretKey } })
+      server.engineKeyResults.set(engine, { outcome: 'failed', error: `rejected ${secretKey}` })
+      await act(async () => {
+        fireEvent.click(button(card, 'Submit key'))
+      })
+      expect(input.value).toBe('')
+      expect(await within(card).findByText('rejected [redacted]')).toBeTruthy()
+      expect(card.textContent).not.toContain(secretKey)
+      expect(JSON.stringify(accounts.snapshot())).not.toContain(secretKey)
+      expect(logs.join('\n')).not.toContain(secretKey)
+
+      server.engineKeyResults.set(engine, { outcome: 'ok' })
+      fireEvent.click(button(card, 'Retry'))
+      fireEvent.change(input, { target: { value: secretKey } })
+      await act(async () => {
+        fireEvent.click(button(card, 'Submit key'))
+      })
+      expect(await within(card).findByText(`Signed in to ${label}.`)).toBeTruthy()
+      const keyCalls = server.requests.filter((r) => r.method === 'account.signIn.key')
+      expect(keyCalls.at(-1)?.params).toEqual({ id: 'dev-primary', engine, apiKey: secretKey })
+      expect(card.textContent).not.toContain(secretKey)
+      expect(JSON.stringify(accounts.snapshot())).not.toContain(secretKey)
+      expect(logs.join('\n')).not.toContain(secretKey)
+
+      server.setAgent('dev-primary', engine, true)
+      await vi.waitFor(() => {
+        expect(within(card).getAllByText('Signed in').length).toBeGreaterThan(0)
+        expect(within(card).queryByRole('button', { name: 'Sign in' })).toBeNull()
+        expect(within(card).queryByRole('button', { name: 'Use an API key' })).toBeNull()
+      })
+    },
+  )
+
+  it('shows sign in on that device when the server says it cannot run Auggie sign-in, supports session JSON, and turns signed in from agent event', async () => {
+    const server = await startEngineServer('auggie', false)
+    const written = mockClipboard()
+    const logs: string[] = []
+    const { view, accounts } = await settings(server, { log: (message) => logs.push(message) })
+    const card = await cardOf(view, 'Auggie')
+
+    await act(async () => {
+      fireEvent.click(button(card, 'Sign in'))
+    })
+
+    expect(
+      await within(card).findByText(/Auggie has no sign-in that Maru Server can run/),
+    ).toBeTruthy()
+    expect(within(card).getByText(/Sign in on that device/)).toBeTruthy()
+    const cmd = await within(card).findByLabelText('Sign-in command for This Mac')
+    expect(cmd.textContent).toBe('auggie login')
+
+    await act(async () => {
+      fireEvent.click(button(card, 'Copy sign-in command for This Mac'))
+    })
+    expect(written).toEqual(['auggie login'])
+
+    await act(async () => {
+      fireEvent.click(button(card, 'Use an API key'))
+    })
+    const input = await within(card).findByLabelText<HTMLInputElement>('API key for This Mac')
+    const badSecret = 'auggie-not-json-canary-12345'
+    fireEvent.change(input, { target: { value: badSecret } })
+    await act(async () => {
+      fireEvent.click(button(card, 'Submit key'))
+    })
+    expect(input.value).toBe('')
+    expect(
+      await within(card).findByText(
+        'the Auggie token is the session JSON that auggie token print shows',
+      ),
+    ).toBeTruthy()
+    expect(card.textContent).not.toContain(badSecret)
+    expect(JSON.stringify(accounts.snapshot())).not.toContain(badSecret)
+    expect(logs.join('\n')).not.toContain(badSecret)
+
+    const sessionJson = JSON.stringify({
+      accessToken: 'test-auggie-canary-98765',
+      tenantURL: 'https://tenant.example.com/',
+    })
+    fireEvent.click(button(card, 'Retry'))
+    fireEvent.change(input, { target: { value: sessionJson } })
+    await act(async () => {
+      fireEvent.click(button(card, 'Submit key'))
+    })
+    expect(await within(card).findByText('Signed in to Auggie.')).toBeTruthy()
+    expect(card.textContent).not.toContain('test-auggie-canary-98765')
+    expect(JSON.stringify(accounts.snapshot())).not.toContain('test-auggie-canary-98765')
+    expect(logs.join('\n')).not.toContain('test-auggie-canary-98765')
+
+    await act(async () => {
+      fireEvent.click(button(card, 'Sign in'))
+    })
+    await within(card).findByLabelText('Sign-in command for This Mac')
+    server.setAgent('dev-primary', 'auggie', true)
+    await vi.waitFor(() => {
+      expect(within(card).getAllByText('Signed in').length).toBeGreaterThan(0)
+      expect(within(card).getByText('Signed in to Auggie.')).toBeTruthy()
+      expect(within(card).queryByRole('button', { name: 'Sign in' })).toBeNull()
+      expect(within(card).queryByRole('button', { name: 'Use an API key' })).toBeNull()
+    })
+  })
+
+  it('shows sign in on that device when the server says it cannot run a device-code engine sign-in', async () => {
+    const server = await startEngineServer('copilot', false)
+    server.engineSignInErrors.set('copilot', {
+      code: 'unavailable',
+      message:
+        'GitHub Copilot signs in through Maru Server on the primary only; run copilot login on Home server',
+    })
+    const { view } = await settings(server)
+    const card = await cardOf(view, 'GitHub Copilot')
+
+    await act(async () => {
+      fireEvent.click(button(card, 'Sign in'))
+    })
+
+    expect(
+      await within(card).findByText(
+        /GitHub Copilot signs in through Maru Server on the primary only/,
+      ),
+    ).toBeTruthy()
+    expect(within(card).getByText(/Sign in on that device/)).toBeTruthy()
+    expect((await within(card).findByLabelText('Sign-in command for This Mac')).textContent).toBe(
+      'copilot login',
+    )
+  })
+})

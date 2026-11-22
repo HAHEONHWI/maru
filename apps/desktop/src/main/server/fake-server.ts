@@ -55,6 +55,48 @@ import { WebSocket, WebSocketServer } from 'ws'
 
 const AT = '2026-01-02T03:04:05.000Z'
 
+const FAKE_DEVICE_ENGINES: Readonly<
+  Record<
+    string,
+    {
+      readonly label: string
+      readonly bin: string
+      readonly url: string
+      readonly userCode: string
+    }
+  >
+> = {
+  codex: {
+    label: 'Codex',
+    bin: 'codex',
+    url: 'https://auth.openai.com/codex/device',
+    userCode: 'ABCD-1234',
+  },
+  copilot: {
+    label: 'GitHub Copilot',
+    bin: 'copilot',
+    url: 'https://auth.example.com/login/device',
+    userCode: 'ABCD-1234',
+  },
+  kiro: {
+    label: 'Kiro',
+    bin: 'kiro-cli',
+    url: 'https://auth.example.com/device?user_code=WXYZ-5678',
+    userCode: 'WXYZ-5678',
+  },
+}
+
+function fakeDeviceEngineMeta(engine: string) {
+  return (
+    FAKE_DEVICE_ENGINES[engine] ?? {
+      label: engine,
+      bin: engine,
+      url: `https://auth.example.com/${engine}/device`,
+      userCode: 'ABCD-1234',
+    }
+  )
+}
+
 export function testBot(id: string, name = `Bot ${id}`): { bot: Bot; conversation: Conversation } {
   return {
     bot: {
@@ -296,6 +338,11 @@ export class FakeMaruServer {
   codexWaitQueue: Result<'account.signIn.wait'>[] = []
   codexKeyResult: Result<'account.signIn.key'> = { outcome: 'ok' }
   codexSignInEmitAgent = true
+  readonly engineSignIns = new Map<string, { url: string; userCode: string }>()
+  readonly engineWaitQueues = new Map<string, Result<'account.signIn.wait'>[]>()
+  readonly engineKeyResults = new Map<string, Result<'account.signIn.key'>>()
+  readonly engineSignInErrors = new Map<string, { code: ErrorCode; message: string }>()
+  readonly engineEmitAgent = new Map<string, boolean>()
   readonly mediaRequests: { method: string; pathname: string }[] = []
   mediaLimit = 100 * 1024 * 1024
   failMedia: { status: number; code: ErrorCode; message: string } | null = null
@@ -666,22 +713,32 @@ export class FakeMaruServer {
     this.#store({ event: 'agent', seq: 0, data: { agents: [...this.#agents] } })
   }
 
-  setCodexAgent(deviceId: string, signedIn: boolean | null, version = '0.1.0'): Agent {
+  setAgent(
+    deviceId: string,
+    name: string,
+    signedIn: boolean | null,
+    version = '0.1.0',
+    connected = true,
+  ): Agent {
     const next: Agent = {
       device: deviceId,
-      name: 'codex',
+      name,
       version,
       signedIn,
-      connected: true,
+      connected,
       checkedAt: AT,
     }
     const index = this.#agents.findIndex(
-      (agent) => agent.device === deviceId && agent.name === 'codex',
+      (agent) => agent.device === deviceId && agent.name === name,
     )
     if (index >= 0) this.#agents[index] = next
     else this.#agents.push(next)
     this.#store({ event: 'agent', seq: 0, data: { agents: [...this.#agents] } })
     return next
+  }
+
+  setCodexAgent(deviceId: string, signedIn: boolean | null, version = '0.1.0'): Agent {
+    return this.setAgent(deviceId, 'codex', signedIn, version)
   }
 
   setDevice(device: Device): void {
@@ -1618,17 +1675,31 @@ export class FakeMaruServer {
         this.removeAccount(request.params.id)
         return { ok: true, result: {} }
       case 'account.signIn': {
-        if (request.params.engine === 'codex') {
+        const engine = request.params.engine
+        if (engine !== undefined && engine !== 'claude') {
+          const override = this.engineSignInErrors.get(engine)
+          if (override) return fail(override.code, override.message)
+          if (engine === 'auggie') {
+            return fail(
+              'unavailable',
+              `Auggie has no sign-in that Maru Server can run; run auggie login on that device, or paste the session JSON that auggie token print shows with maru account signin ${request.params.id} --engine auggie --api-key`,
+            )
+          }
           const device = this.#devices.get(request.params.id)
           if (!device) return fail('not_found', `no device ${request.params.id}`)
+          const meta = fakeDeviceEngineMeta(engine)
           if (device.kind !== 'primary') {
             return fail(
               'unavailable',
-              `Codex signs in through Maru Server on the primary only; run codex login on ${device.name}`,
+              `${meta.label} signs in through Maru Server on the primary only; run ${meta.bin} login on ${device.name}`,
             )
           }
-          const session = { url: this.codexVerificationUrl, userCode: this.codexUserCode }
-          this.codexSignIns.set(device.id, session)
+          const session =
+            engine === 'codex'
+              ? { url: this.codexVerificationUrl, userCode: this.codexUserCode }
+              : { url: meta.url, userCode: meta.userCode }
+          this.engineSignIns.set(`${engine}:${device.id}`, session)
+          if (engine === 'codex') this.codexSignIns.set(device.id, session)
           return { ok: true, result: session }
         }
         const existing = this.#accounts.get(request.params.id)
@@ -1644,10 +1715,12 @@ export class FakeMaruServer {
         }
       }
       case 'account.signIn.code': {
-        if (request.params.engine === 'codex') {
+        const engine = request.params.engine
+        if (engine !== undefined && engine !== 'claude') {
+          const label = engine === 'auggie' ? 'Auggie' : fakeDeviceEngineMeta(engine).label
           return fail(
             'invalid_params',
-            'the Codex device sign-in takes no code; wait for it with account.signIn.wait',
+            `the ${label} device sign-in takes no code; wait for it with account.signIn.wait`,
           )
         }
         const existing = this.#accounts.get(request.params.id)
@@ -1674,57 +1747,117 @@ export class FakeMaruServer {
         return { ok: true, result: { outcome: 'ok' } }
       }
       case 'account.signIn.wait': {
-        if (request.params.engine !== 'codex') {
+        const engine = request.params.engine
+        if (engine === 'claude') {
           return fail('invalid_params', 'a Claude Code sign-in finishes with account.signIn.code')
+        }
+        if (engine === 'auggie') {
+          return fail(
+            'unavailable',
+            `Auggie has no sign-in that Maru Server can run; run auggie login on that device, or paste the session JSON that auggie token print shows with maru account signin ${request.params.id} --engine auggie --api-key`,
+          )
         }
         const device = this.#devices.get(request.params.id)
         if (!device) return fail('not_found', `no device ${request.params.id}`)
+        const meta = fakeDeviceEngineMeta(engine)
         if (device.kind !== 'primary') {
           return fail(
             'unavailable',
-            `Codex signs in through Maru Server on the primary only; run codex login on ${device.name}`,
+            `${meta.label} signs in through Maru Server on the primary only; run ${meta.bin} login on ${device.name}`,
           )
         }
-        if (!this.codexSignIns.has(device.id)) {
+        const key = `${engine}:${device.id}`
+        if (!this.engineSignIns.has(key)) {
           return {
             ok: true,
             result: {
               outcome: 'failed',
-              error: 'no Codex sign-in is open for this device; start again',
+              error: `no ${meta.label} sign-in is open for this device; start again`,
             },
           }
         }
-        const next = this.codexWaitQueue.shift() ?? { outcome: 'ok' as const }
+        const queue = engine === 'codex' ? this.codexWaitQueue : this.engineWaitQueues.get(engine)
+        const next = queue?.shift() ?? { outcome: 'ok' as const }
+        const shouldEmit =
+          engine === 'codex'
+            ? this.codexSignInEmitAgent
+            : (this.engineEmitAgent.get(engine) ?? false)
         if (next.outcome === 'ok') {
-          this.codexSignIns.delete(device.id)
-          if (this.codexSignInEmitAgent) this.setCodexAgent(device.id, true)
+          this.engineSignIns.delete(key)
+          if (engine === 'codex') this.codexSignIns.delete(device.id)
+          if (shouldEmit) this.setAgent(device.id, engine, true)
         } else if (next.outcome === 'failed') {
-          this.codexSignIns.delete(device.id)
+          this.engineSignIns.delete(key)
+          if (engine === 'codex') this.codexSignIns.delete(device.id)
         }
         return { ok: true, result: next }
       }
       case 'account.signIn.key': {
-        if (request.params.engine !== 'codex') {
-          return fail('invalid_params', 'only Codex signs in with an API key')
+        const engine = request.params.engine
+        if (engine === 'claude') {
+          return fail(
+            'invalid_params',
+            'only Codex, GitHub Copilot, Auggie and Kiro sign in with a key',
+          )
         }
         const device = this.#devices.get(request.params.id)
         if (!device) return fail('not_found', `no device ${request.params.id}`)
+        const meta = fakeDeviceEngineMeta(engine)
+        const label = engine === 'auggie' ? 'Auggie' : meta.label
+        const bin = engine === 'auggie' ? 'auggie' : meta.bin
         if (device.kind !== 'primary') {
           return fail(
             'unavailable',
-            `Codex signs in through Maru Server on the primary only; run codex login on ${device.name}`,
+            `${label} signs in through Maru Server on the primary only; run ${bin} login on ${device.name}`,
           )
         }
-        this.codexSignIns.delete(device.id)
-        if (this.codexKeyResult.outcome === 'ok' && this.codexSignInEmitAgent) {
-          this.setCodexAgent(device.id, true)
+        if (engine === 'auggie') {
+          try {
+            const parsed: unknown = JSON.parse(request.params.apiKey)
+            if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) {
+              return fail(
+                'invalid_params',
+                'the Auggie token is the session JSON that auggie token print shows',
+              )
+            }
+          } catch {
+            return fail(
+              'invalid_params',
+              'the Auggie token is the session JSON that auggie token print shows',
+            )
+          }
         }
-        return { ok: true, result: this.codexKeyResult }
+        this.engineSignIns.delete(`${engine}:${device.id}`)
+        if (engine === 'codex') this.codexSignIns.delete(device.id)
+        const result =
+          engine === 'codex'
+            ? this.codexKeyResult
+            : (this.engineKeyResults.get(engine) ?? { outcome: 'ok' as const })
+        const shouldEmit =
+          engine === 'codex'
+            ? this.codexSignInEmitAgent
+            : (this.engineEmitAgent.get(engine) ?? false)
+        if (result.outcome === 'ok' && shouldEmit) {
+          this.setAgent(device.id, engine, true)
+        }
+        return { ok: true, result }
       }
-      case 'account.signIn.cancel':
-        if (request.params.engine === 'codex') this.codexSignIns.delete(request.params.id)
-        else this.claudeSignIns.delete(request.params.id)
+      case 'account.signIn.cancel': {
+        const engine = request.params.engine
+        if (engine === 'auggie') {
+          return fail(
+            'unavailable',
+            `Auggie has no sign-in that Maru Server can run; run auggie login on that device, or paste the session JSON that auggie token print shows with maru account signin ${request.params.id} --engine auggie --api-key`,
+          )
+        }
+        if (engine !== undefined && engine !== 'claude') {
+          this.engineSignIns.delete(`${engine}:${request.params.id}`)
+          if (engine === 'codex') this.codexSignIns.delete(request.params.id)
+        } else {
+          this.claudeSignIns.delete(request.params.id)
+        }
         return { ok: true, result: {} }
+      }
       case 'account.test': {
         const existing = this.#accounts.get(request.params.id)
         if (!existing) return fail('not_found', `no account ${request.params.id}`)
@@ -2109,6 +2242,15 @@ export class FakeMaruServer {
             ? [...this.#agents]
             : this.#agents.filter((agent) => agent.device === device)
         return { ok: true, result: { agents, eventSeq: this.#seq } }
+      }
+      case 'agent.connect': {
+        const { device, name } = request.params
+        const existing = this.#agents.find(
+          (agent) => agent.device === device && agent.name === name,
+        )
+        if (!existing) return fail('not_found', `the device ${device} reported no agent ${name}`)
+        const updated = this.setAgent(device, name, existing.signedIn, existing.version, true)
+        return { ok: true, result: updated }
       }
       case 'device.list':
         if (this.#devices.size === 0) return fail('not_found', 'device.list is not in the fake')

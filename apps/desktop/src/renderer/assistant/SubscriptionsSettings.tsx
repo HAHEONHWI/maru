@@ -1,14 +1,20 @@
 import { useEffect, useRef, useState } from 'react'
 import {
+  AGENT_ENGINE_SPECS,
   formatElapsed,
   formatUsagePercent,
+  isAgentStorageEngine,
+  isSubscriptionEngine,
   needsBackupAccount,
+  providerSubtitleOf,
   signInRowView,
+  subscriptionEngineSpec,
   type HttpProvider,
   type SubscriptionAccountGroup,
   type SubscriptionActionInput,
   type SubscriptionActionResult,
   type SubscriptionDeviceState,
+  type SubscriptionEngine,
   type SubscriptionRingTone,
   type SignInRowView,
   type SubscriptionsApi,
@@ -20,14 +26,25 @@ import { ProviderRingAvatar } from './ProviderRingAvatar'
 import { Group, Row } from './ui'
 import { useSubscriptions } from './useSubscriptions'
 
-type AddKind = 'api-key' | 'claude' | 'chatgpt'
+type AddKind = 'api-key' | 'chatgpt' | SubscriptionEngine
 
 type Feedback = { tone: 'ok' | 'error'; text: string }
 
-const KIND_LABEL: Record<AddKind, string> = {
-  'api-key': 'API key',
-  claude: 'Claude subscription',
-  chatgpt: 'ChatGPT subscription',
+function addKindLabel(kind: AddKind): string {
+  if (kind === 'api-key') return 'API key'
+  if (kind === 'chatgpt') return 'ChatGPT subscription'
+  return subscriptionEngineSpec(kind).addLabel
+}
+
+const ADD_KIND_ITEMS: { id: AddKind; label: string }[] = [
+  { id: 'api-key', label: 'API key' },
+  { id: 'claude', label: subscriptionEngineSpec('claude').addLabel },
+  { id: 'chatgpt', label: 'ChatGPT subscription' },
+  ...AGENT_ENGINE_SPECS.map((spec) => ({ id: spec.id, label: spec.addLabel })),
+]
+
+function isAddKind(value: string): value is AddKind {
+  return value === 'api-key' || value === 'chatgpt' || isSubscriptionEngine(value)
 }
 
 function isSigningIn(
@@ -108,7 +125,8 @@ function useNow(active: boolean): number {
 
 function planText(device: SubscriptionDeviceState, view: SignInRowView | null, now: number) {
   if (view) {
-    const startedAt = device.signIn?.startedAt ?? null
+    const startedAt =
+      device.signIn?.phase?.phase === 'on-device' ? null : (device.signIn?.startedAt ?? null)
     return startedAt === null ? view.text : `${view.text} ${formatElapsed(now - startedAt)}`
   }
   if (device.planShared === true) return 'Plan shared'
@@ -120,11 +138,13 @@ function SignInPanel({
   view,
   onSubmitCode,
   onCheck,
+  onUseApiKey,
 }: {
   device: SubscriptionDeviceState
   view: SignInRowView
   onSubmitCode(code: string): Promise<SubscriptionActionResult>
   onCheck(): Promise<SubscriptionActionResult>
+  onUseApiKey?(): void
 }) {
   const [code, setCode] = useState('')
   const [busy, setBusy] = useState(false)
@@ -139,8 +159,9 @@ function SignInPanel({
     [],
   )
 
-  if (!view.panel || !view.url) return null
+  if (!view.panel || (view.panel !== 'on-device' && !view.url)) return null
   const verificationUrl = view.url
+  const engineLabel = device.engine ? subscriptionEngineSpec(device.engine).label : 'Claude'
 
   const copyField = async (kind: 'url' | 'code', value: string) => {
     const ok = await copyText(value)
@@ -171,7 +192,7 @@ function SignInPanel({
 
   return (
     <div className="subscription-signin-panel" data-panel={view.panel}>
-      {view.panel === 'device-code' ? (
+      {view.panel === 'device-code' && verificationUrl ? (
         <>
           <span className="subscription-device-hint">
             Open the sign-in page and enter this code. Maru finishes when the browser is done.
@@ -217,9 +238,36 @@ function SignInPanel({
             </div>
           )}
         </>
+      ) : view.panel === 'on-device' ? (
+        <>
+          <span className="subscription-device-hint">
+            {view.message ?? `Sign in to ${engineLabel} on ${device.deviceName}.`}
+          </span>
+          {view.code && (
+            <div className="subscription-device-field">
+              <span className="subscription-device-field-label">Command</span>
+              <div className="subscription-device-field-value">
+                <code
+                  className="subscription-device-url"
+                  aria-label={`Sign-in command for ${device.deviceName}`}
+                >
+                  {view.code}
+                </code>
+                <button
+                  type="button"
+                  className="text-button"
+                  aria-label={`Copy sign-in command for ${device.deviceName}`}
+                  onClick={() => void copyField('code', view.code ?? '')}
+                >
+                  {copied === 'code' ? 'Copied' : 'Copy'}
+                </button>
+              </div>
+            </div>
+          )}
+        </>
       ) : (
         <span className="subscription-device-hint">
-          Sign in to Claude in your browser, then paste the code it shows.
+          Sign in to {engineLabel} in your browser, then paste the code it shows.
         </span>
       )}
       {view.panel === 'code' && (
@@ -248,9 +296,16 @@ function SignInPanel({
         </form>
       )}
       <div className="inline-controls">
-        <a className="link-button" href={verificationUrl} target="_blank" rel="noreferrer">
-          {view.panel === 'device-code' ? 'Open browser' : 'Open sign-in page'}
-        </a>
+        {verificationUrl && (
+          <a className="link-button" href={verificationUrl} target="_blank" rel="noreferrer">
+            {view.panel === 'device-code' ? 'Open browser' : 'Open sign-in page'}
+          </a>
+        )}
+        {view.panel === 'on-device' && device.canUseApiKey && onUseApiKey && (
+          <button type="button" className="text-button" disabled={busy} onClick={onUseApiKey}>
+            Use an API key
+          </button>
+        )}
         <button
           type="button"
           className="text-button"
@@ -278,6 +333,11 @@ function ApiKeyPanel({
   const [busy, setBusy] = useState(false)
   const [feedback, setFeedback] = useState<Feedback | null>(null)
   const inputRef = useRef<HTMLInputElement | null>(null)
+  const spec = device.engine ? subscriptionEngineSpec(device.engine) : null
+  const hint =
+    spec?.apiKey?.hint.replace('{device}', device.deviceName) ??
+    `Paste an API key for ${device.deviceName}. Sent directly to the server and never stored by Maru.`
+  const placeholder = spec?.apiKey?.placeholder ?? 'Paste API key'
 
   const submit = async (value: string) => {
     setBusy(true)
@@ -301,10 +361,7 @@ function ApiKeyPanel({
 
   return (
     <div className="subscription-signin-panel" data-panel="api-key">
-      <span className="subscription-device-hint">
-        Paste an OpenAI API key for Codex on {device.deviceName}. Sent directly to the server and
-        never stored by Maru.
-      </span>
+      <span className="subscription-device-hint">{hint}</span>
       <form
         className="subscription-code-form"
         onSubmit={(event) => {
@@ -320,7 +377,7 @@ function ApiKeyPanel({
           className="text-input"
           type="password"
           aria-label={`API key for ${device.deviceName}`}
-          placeholder="Paste API key"
+          placeholder={placeholder}
           autoComplete="off"
           spellCheck={false}
           value={apiKey}
@@ -382,7 +439,9 @@ function DeviceRow({
 }) {
   const [keyOpen, setKeyOpen] = useState(false)
   const view = device.signingIn ? signInRowView(device.signIn?.phase ?? null) : null
-  const now = useNow(device.signIn?.startedAt != null)
+  const now = useNow(
+    device.signIn?.startedAt != null && device.signIn?.phase?.phase !== 'on-device',
+  )
   const showError =
     !device.signingIn &&
     device.error !== null &&
@@ -459,7 +518,20 @@ function DeviceRow({
         )}
       </div>
       {view?.panel && (
-        <SignInPanel device={device} view={view} onSubmitCode={onSubmitCode} onCheck={onCheck} />
+        <SignInPanel
+          device={device}
+          view={view}
+          onSubmitCode={onSubmitCode}
+          onCheck={onCheck}
+          onUseApiKey={
+            device.canUseApiKey
+              ? () => {
+                  onCancel()
+                  setKeyOpen(true)
+                }
+              : undefined
+          }
+        />
       )}
       {showKeyPanel && (
         <ApiKeyPanel device={device} onSubmitKey={onSubmitKey} onClose={() => setKeyOpen(false)} />
@@ -514,7 +586,11 @@ function AccountCard({ group, api }: { group: SubscriptionAccountGroup; api: Sub
   }
 
   return (
-    <div className="settings-card subscription-account-card" data-tone={group.tone}>
+    <div
+      className="settings-card subscription-account-card"
+      data-tone={group.tone}
+      data-provider={group.provider}
+    >
       <div className="subscription-account-head">
         <div className="subscription-account-id">
           <ProviderRingAvatar
@@ -526,7 +602,7 @@ function AccountCard({ group, api }: { group: SubscriptionAccountGroup; api: Sub
           <div className="subscription-account-meta">
             <div className="settings-row-label">{group.label}</div>
             <div className="settings-row-description">
-              {group.provider === 'codex' ? 'Codex CLI' : group.providerLabel}
+              {providerSubtitleOf(group.provider, group.providerLabel)}
               {group.devices.length > 1 ? ` · ${String(group.devices.length)} devices` : ''}
             </div>
           </div>
@@ -539,10 +615,11 @@ function AccountCard({ group, api }: { group: SubscriptionAccountGroup; api: Sub
       <div className="subscription-device-list" role="list" aria-label={`${group.label} devices`}>
         {group.devices.map((device) => {
           const rowKey = `${device.serverId}:${device.engine ?? 'account'}:${device.accountId}`
+          const agentEngine = isAgentStorageEngine(device.engine) ? device.engine : undefined
           const input: SubscriptionActionInput = {
             serverId: device.serverId,
             accountId: device.accountId,
-            ...(device.engine === 'codex' ? { engine: 'codex' as const } : {}),
+            ...(agentEngine ? { engine: agentEngine } : {}),
           }
           return (
             <div key={rowKey} role="listitem">
@@ -616,13 +693,14 @@ function AddSubscriptionCard({
         onDone()
         return
       }
-      if (kind === 'claude') {
+      if (isSubscriptionEngine(kind)) {
+        const spec = subscriptionEngineSpec(kind)
         const result = await api.add({
           serverId: resolvedServerId,
           kind: 'subscription',
-          id: slugAccountId('claude', label || 'claude'),
-          label: label.trim() || 'Claude',
-          engine: 'claude',
+          id: slugAccountId(spec.id, label || spec.id),
+          label: label.trim() || spec.label,
+          engine: spec.id,
         })
         if (!result.ok) {
           setFeedback({ tone: 'error', text: result.error })
@@ -676,20 +754,16 @@ function AddSubscriptionCard({
       <Row label="Kind" description="Choose a subscription or API key.">
         <ChoiceMenu
           name="Subscription kind"
-          text={KIND_LABEL[kind]}
+          text={addKindLabel(kind)}
           availability={
             busy ? { ok: false, reason: 'Finish or cancel the sign-in first.' } : { ok: true }
           }
-          items={[
-            { id: 'api-key', label: 'API key' },
-            { id: 'claude', label: 'Claude subscription' },
-            { id: 'chatgpt', label: 'ChatGPT subscription' },
-          ]}
+          items={ADD_KIND_ITEMS}
           value={kind}
           align="end"
           side="bottom"
           onSelect={(next) => {
-            if (next === 'api-key' || next === 'claude' || next === 'chatgpt') setKind(next)
+            if (isAddKind(next)) setKind(next)
           }}
         />
       </Row>
@@ -708,8 +782,8 @@ function AddSubscriptionCard({
           spellCheck={false}
           disabled={busy}
           placeholder={
-            kind === 'claude'
-              ? 'Claude Pro'
+            isSubscriptionEngine(kind)
+              ? subscriptionEngineSpec(kind).addPlaceholder
               : kind === 'chatgpt'
                 ? 'ChatGPT Plus'
                 : 'Anthropic backup'
@@ -725,10 +799,12 @@ function AddSubscriptionCard({
           kept on this computer.
         </p>
       )}
-      {kind === 'claude' && (
+      {isSubscriptionEngine(kind) && (
         <p className="settings-row-description subscription-add-note">
-          Maru uses Claude Code on {targetServer?.deviceName ?? 'your Maru Server'}. After you add
-          it, select Sign in to sign in to Claude Code there.
+          {subscriptionEngineSpec(kind).addNote.replace(
+            '{device}',
+            targetServer?.deviceName ?? 'your Maru Server',
+          )}
         </p>
       )}
       {kind === 'api-key' && (
