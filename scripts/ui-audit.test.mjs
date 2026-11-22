@@ -55,7 +55,7 @@ test("every state has a unique id and a known scenario", () => {
   const ids = STATES.map((state) => state.id);
   assert.equal(new Set(ids).size, ids.length);
   for (const state of STATES)
-    assert.ok(["default", "long", "group", "server", "refused", "imported", "install-running", "install-failed", "signin-preparing", "signin-device-code", "signin-check-timeout"].includes(state.scenario), state.id);
+    assert.ok(["default", "long", "group", "server", "refused", "imported", "install-running", "install-failed", "signin-preparing", "signin-device-code", "signin-check-timeout", "signin-codex-failed"].includes(state.scenario), state.id);
   for (const [id, scenario, arg] of [
     ["setup-server-confirm", "default", "confirm"],
     ["setup-server-running", "install-running", "running"],

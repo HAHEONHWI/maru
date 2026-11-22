@@ -5,6 +5,7 @@ import {
   parse,
   url as protocolUrl,
   type Account,
+  type Agent,
   type EventFrame,
   type MethodName,
   type Params,
@@ -25,6 +26,7 @@ import {
   type SubscriptionActionInput,
   type SubscriptionActionResult,
   type SubscriptionCodeInput,
+  type SubscriptionKeyInput,
   type SubscriptionsSnapshot,
 } from '../../shared/subscriptions'
 import type { MaruServerService } from './service'
@@ -52,6 +54,7 @@ export type ServerAccountsService = {
   add(input: AddSubscriptionInput): Promise<SubscriptionActionResult>
   cancel(input: SubscriptionActionInput): Promise<SubscriptionActionResult>
   submitCode(input: SubscriptionCodeInput): Promise<SubscriptionActionResult>
+  submitKey(input: SubscriptionKeyInput): Promise<SubscriptionActionResult>
   check(input: SubscriptionActionInput): Promise<SubscriptionActionResult>
   stop(): void
 }
@@ -70,11 +73,15 @@ export type ServerAccountsServiceDeps = {
   openUrl?: (url: string) => Promise<void>
   claudeSignInMs?: number
   accountTestMs?: number
+  codexWaitMs?: number
+  codexKeyMs?: number
   now?: () => number
 }
 
 export const CLAUDE_SIGN_IN_MS = 15 * 60 * 1000
 export const ACCOUNT_TEST_MS = 15 * 1000
+export const CODEX_WAIT_MS = 35 * 1000
+export const CODEX_KEY_MS = 35 * 1000
 
 export function signInPhaseOf(result: Result<'account.signIn'>): SignInPhase {
   return result.userCode === undefined
@@ -110,6 +117,8 @@ export function maruServerAccountSource(
 type TrackedServer = {
   source: ServerAccountSource
   accounts: Map<string, Account>
+  agents: Agent[]
+  primaryId: string | null
   primaryName: string | null
   connected: boolean
   syncSeq: number
@@ -120,6 +129,7 @@ type TrackedServer = {
 type PendingSignIn = {
   readonly serverId: string
   readonly accountId: string
+  readonly engine?: 'claude' | 'codex'
   readonly controller: AbortController
   readonly server?: ServerSignIn
 }
@@ -154,19 +164,58 @@ function chatgptErrorText(error: unknown, cancelled: boolean): string {
   return `ChatGPT sign-in failed: ${errorText(error)}`
 }
 
+function withinTimeout<T>(
+  promise: Promise<T>,
+  ms: number,
+  signal?: AbortSignal,
+): Promise<T | null> {
+  if (signal?.aborted) return Promise.resolve(null)
+  return new Promise((resolve, reject) => {
+    let settled = false
+    const done = (fn: () => void) => {
+      if (settled) return
+      settled = true
+      clearTimeout(timer)
+      signal?.removeEventListener('abort', onAbort)
+      fn()
+    }
+    const onAbort = () => done(() => resolve(null))
+    const timer = setTimeout(() => done(() => resolve(null)), ms)
+    signal?.addEventListener('abort', onAbort, { once: true })
+    void promise.then(
+      (value) => done(() => resolve(value)),
+      (error: unknown) =>
+        done(() => reject(error instanceof Error ? error : new Error(String(error)))),
+    )
+  })
+}
+
 export function createServerAccountsService(
   deps: ServerAccountsServiceDeps,
 ): ServerAccountsService {
   const platform = deps.platform ?? process.platform
   const now = deps.now ?? (() => Date.now())
   const accountTestMs = deps.accountTestMs ?? ACCOUNT_TEST_MS
+  const codexWaitMs = deps.codexWaitMs ?? CODEX_WAIT_MS
+  const codexKeyMs = deps.codexKeyMs ?? CODEX_KEY_MS
   const couldNotCheck = `Couldn't check. The Maru Server did not answer in ${String(Math.round(accountTestMs / 1000))} seconds.`
   const newId = deps.newId ?? randomUUID
   const listeners = new Set<(snapshot: SubscriptionsSnapshot) => void>()
   const tracked = new Map<string, TrackedServer>()
   const pending = new Map<string, PendingSignIn>()
   const notices = new Map<string, SignInNotice>()
-  const pendingKey = (serverId: string, accountId: string) => `${serverId}\u0000${accountId}`
+  const pendingKey = (serverId: string, accountId: string, engine?: 'claude' | 'codex') =>
+    engine === 'codex'
+      ? `${serverId}\u0000codex\u0000${accountId}`
+      : `${serverId}\u0000${accountId}`
+
+  const codexAgentOf = (state: TrackedServer): Agent | null => {
+    if (state.primaryId === null) return null
+    return (
+      state.agents.find((agent) => agent.device === state.primaryId && agent.name === 'codex') ??
+      null
+    )
+  }
 
   const deviceNameFor = (state: TrackedServer): string =>
     state.primaryName ??
@@ -193,15 +242,34 @@ export function createServerAccountsService(
           account,
         })
       }
+      const codex = codexAgentOf(state)
+      if (state.primaryId !== null && codex !== null) {
+        entries.push({
+          serverId: state.source.serverId,
+          deviceName,
+          account: {
+            kind: 'subscription',
+            id: state.primaryId,
+            label: 'Codex',
+            engine: 'codex',
+            status: codex.signedIn === true ? 'signed-in' : 'signed-out',
+            skipUntil: null,
+            error: null,
+          },
+        })
+      }
     }
     return buildSubscriptionsSnapshot(
       servers,
       entries,
-      [...pending.values()].map(({ serverId, accountId, server }): SignInProgress =>
-        server
-          ? { serverId, accountId, phase: server.phase, startedAt: server.startedAt }
-          : { serverId, accountId },
-      ),
+      [...pending.values()].map(({ serverId, accountId, engine, server }): SignInProgress => {
+        const base: SubscriptionActionInput = {
+          serverId,
+          accountId,
+          ...(engine === 'codex' ? { engine: 'codex' as const } : {}),
+        }
+        return server ? { ...base, phase: server.phase, startedAt: server.startedAt } : base
+      }),
       [...notices.values()],
     )
   }
@@ -235,12 +303,45 @@ export function createServerAccountsService(
         const primary = result.devices.find(
           (device) => device.kind === 'primary' && !device.revoked,
         )
-        if (primary && primary.name !== state.primaryName) {
+        if (primary && (primary.id !== state.primaryId || primary.name !== state.primaryName)) {
+          state.primaryId = primary.id
           state.primaryName = primary.name
           emit()
         }
       })
       .catch(() => undefined)
+    void state.source
+      .call('agent.list', {})
+      .then((result) => {
+        if (state.syncSeq !== seq || !state.source.isConnected()) return
+        state.agents = [...result.agents]
+        emit()
+      })
+      .catch(() => undefined)
+  }
+
+  const setNotice = (input: SubscriptionActionInput, notice: SignInNoticeText | null) => {
+    const key = pendingKey(input.serverId, input.accountId, input.engine)
+    const had = notices.delete(key)
+    if (notice) {
+      notices.set(key, {
+        serverId: input.serverId,
+        accountId: input.accountId,
+        ...(input.engine === 'codex' ? { engine: 'codex' as const } : {}),
+        ...notice,
+      })
+    }
+    return had || notice !== null
+  }
+
+  const finishServerSignIn = (entry: PendingSignIn, notice: SignInNoticeText | null) => {
+    const key = pendingKey(entry.serverId, entry.accountId, entry.engine)
+    if (pending.get(key) !== entry) return false
+    pending.delete(key)
+    clearTimeout(entry.server?.timer)
+    setNotice(entry, notice)
+    emit()
+    return true
   }
 
   const handleEvent = (state: TrackedServer, frame: EventFrame) => {
@@ -255,9 +356,22 @@ export function createServerAccountsService(
     }
     if (frame.event === 'device') {
       if (frame.data.kind === 'primary' && !frame.data.revoked) {
+        state.primaryId = frame.data.id
         state.primaryName = frame.data.name
         emit()
       }
+      return
+    }
+    if (frame.event === 'agent') {
+      state.agents = [...frame.data.agents]
+      if (state.primaryId !== null && codexAgentOf(state)?.signedIn === true) {
+        const open = pending.get(pendingKey(state.source.serverId, state.primaryId, 'codex'))
+        if (open?.server) {
+          open.controller.abort()
+          if (finishServerSignIn(open, { tone: 'ok', text: 'Signed in to Codex.' })) return
+        }
+      }
+      emit()
       return
     }
     if (frame.event === 'reset') {
@@ -270,8 +384,10 @@ export function createServerAccountsService(
     const url = state.source.url()
     if (!url) {
       state.connected = false
+      state.primaryId = null
       state.primaryName = null
       state.accounts.clear()
+      state.agents = []
       emit()
       return
     }
@@ -291,6 +407,8 @@ export function createServerAccountsService(
     const state: TrackedServer = {
       source,
       accounts: new Map(),
+      agents: [],
+      primaryId: null,
       primaryName: null,
       connected: source.isConnected(),
       syncSeq: 0,
@@ -315,52 +433,24 @@ export function createServerAccountsService(
     return state
   }
 
-  const setNotice = (input: SubscriptionActionInput, notice: SignInNoticeText | null) => {
-    const key = pendingKey(input.serverId, input.accountId)
-    const had = notices.delete(key)
-    if (notice)
-      notices.set(key, { serverId: input.serverId, accountId: input.accountId, ...notice })
-    return had || notice !== null
-  }
-
-  const finishServerSignIn = (entry: PendingSignIn, notice: SignInNoticeText | null) => {
-    const key = pendingKey(entry.serverId, entry.accountId)
-    if (pending.get(key) !== entry) return false
-    pending.delete(key)
-    clearTimeout(entry.server?.timer)
-    setNotice(entry, notice)
-    emit()
-    return true
-  }
-
-  const cancelOnServer = (state: TrackedServer, accountId: string) =>
+  const cancelOnServer = (state: TrackedServer, id: string, engine?: 'claude' | 'codex') =>
     state.source.isConnected()
-      ? state.source.call('account.signIn.cancel', { id: accountId }).then(
-          () => undefined,
-          () => undefined,
-        )
+      ? state.source
+          .call('account.signIn.cancel', engine === 'codex' ? { id, engine } : { id })
+          .then(
+            () => undefined,
+            () => undefined,
+          )
       : Promise.resolve()
 
   const testWithin = (
     state: TrackedServer,
     accountId: string,
   ): Promise<Result<'account.test'> | null> =>
-    new Promise((resolve, reject) => {
-      const timer = setTimeout(() => resolve(null), accountTestMs)
-      void state.source.call('account.test', { id: accountId }).then(
-        (result) => {
-          clearTimeout(timer)
-          resolve(result)
-        },
-        (error: unknown) => {
-          clearTimeout(timer)
-          reject(error instanceof Error ? error : new Error(String(error)))
-        },
-      )
-    })
+    withinTimeout(state.source.call('account.test', { id: accountId }), accountTestMs)
 
   const checkTimedOut = (input: SubscriptionActionInput): SubscriptionActionResult => {
-    if (pending.has(pendingKey(input.serverId, input.accountId))) {
+    if (pending.has(pendingKey(input.serverId, input.accountId, input.engine))) {
       return { ok: false, error: couldNotCheck }
     }
     setNotice(input, { tone: 'error', text: couldNotCheck, retry: 'test' })
@@ -369,13 +459,17 @@ export function createServerAccountsService(
   }
 
   const advanceSignIn = (state: TrackedServer, entry: PendingSignIn, phase: SignInPhase) => {
-    if (!entry.server || pending.get(pendingKey(entry.serverId, entry.accountId)) !== entry) return
+    const key = pendingKey(entry.serverId, entry.accountId, entry.engine)
+    if (!entry.server || pending.get(key) !== entry) return
     if (phase.phase === 'done') {
-      finishServerSignIn(entry, { tone: 'ok', text: 'Signed in to Claude Code.' })
+      entry.controller.abort()
+      const text = entry.engine === 'codex' ? 'Signed in to Codex.' : 'Signed in to Claude Code.'
+      finishServerSignIn(entry, { tone: 'ok', text })
       syncServer(state)
       return
     }
     if (phase.phase === 'failed') {
+      entry.controller.abort()
       finishServerSignIn(entry, { tone: 'error', text: phase.reason, retry: 'sign-in' })
       return
     }
@@ -383,55 +477,116 @@ export function createServerAccountsService(
     emit()
   }
 
-  const signInOnServer = (state: TrackedServer, accountId: string): SubscriptionActionResult => {
+  const waitForCodex = async (state: TrackedServer, entry: PendingSignIn, deviceId: string) => {
+    const key = pendingKey(entry.serverId, entry.accountId, 'codex')
+    const live = () => !entry.controller.signal.aborted && pending.get(key) === entry
+    while (live()) {
+      try {
+        const result = await withinTimeout(
+          state.source.call('account.signIn.wait', { id: deviceId, engine: 'codex' }),
+          codexWaitMs,
+          entry.controller.signal,
+        )
+        if (!live()) return
+        if (result === null) {
+          advanceSignIn(state, entry, {
+            phase: 'failed',
+            reason: 'The Maru Server did not answer in time.',
+          })
+          void cancelOnServer(state, deviceId, 'codex')
+          return
+        }
+        if (result.outcome === 'pending') continue
+        if (result.outcome === 'ok') {
+          advanceSignIn(state, entry, { phase: 'done' })
+          return
+        }
+        advanceSignIn(state, entry, { phase: 'failed', reason: result.error })
+        return
+      } catch (error: unknown) {
+        if (!live()) return
+        advanceSignIn(state, entry, { phase: 'failed', reason: errorText(error) })
+        return
+      }
+    }
+  }
+
+  const signInOnServer = (
+    state: TrackedServer,
+    accountId: string,
+    engine?: 'claude' | 'codex',
+  ): SubscriptionActionResult => {
+    const isCodex = engine === 'codex'
     const serverId = state.source.serverId
-    const key = pendingKey(serverId, accountId)
+    const key = pendingKey(serverId, accountId, engine)
     const open = pending.get(key)
-    if (open) finishServerSignIn(open, null)
+    if (open) {
+      open.controller.abort()
+      finishServerSignIn(open, null)
+    }
     const entry: PendingSignIn = {
       serverId,
       accountId,
+      ...(isCodex ? { engine: 'codex' as const } : {}),
       controller: new AbortController(),
       server: {
         phase: { phase: 'preparing' },
         startedAt: now(),
-        timer: setTimeout(
-          () =>
+        timer: setTimeout(() => {
+          entry.controller.abort()
+          if (
             finishServerSignIn(entry, {
               tone: 'error',
               text: 'The sign-in timed out.',
               retry: 'sign-in',
-            }),
-          deps.claudeSignInMs ?? CLAUDE_SIGN_IN_MS,
-        ),
+            })
+          ) {
+            void cancelOnServer(state, accountId, engine)
+          }
+        }, deps.claudeSignInMs ?? CLAUDE_SIGN_IN_MS),
       },
     }
     pending.set(key, entry)
     emit()
-    const live = () => pending.get(key) === entry
-    void state.source.call('account.signIn', { id: accountId }).then(
-      (result) => {
-        if (!live()) {
+    const live = () => !entry.controller.signal.aborted && pending.get(key) === entry
+    void state.source
+      .call('account.signIn', isCodex ? { id: accountId, engine: 'codex' } : { id: accountId })
+      .then(
+        (result) => {
+          if (!live()) {
+            void cancelOnServer(state, accountId, engine)
+            return
+          }
+          const phase = signInPhaseOf(result)
+          if (isCodex && phase.phase !== 'waiting-for-browser') {
+            advanceSignIn(state, entry, {
+              phase: 'failed',
+              reason: 'Codex did not return a sign-in code.',
+            })
+            void cancelOnServer(state, accountId, 'codex')
+            return
+          }
+          advanceSignIn(state, entry, phase)
+          void deps.openUrl?.(result.url).catch((error: unknown) => {
+            deps.log?.(`could not open the sign-in page: ${errorText(error)}`)
+          })
+          if (isCodex) void waitForCodex(state, entry, accountId)
+        },
+        (error: unknown) => {
+          if (!live()) return
+          advanceSignIn(state, entry, { phase: 'failed', reason: errorText(error) })
+        },
+      )
+    if (!isCodex) {
+      void testWithin(state, accountId).then(
+        (result) => {
+          if (result?.outcome !== 'ok' || !live()) return
+          advanceSignIn(state, entry, { phase: 'done' })
           void cancelOnServer(state, accountId)
-          return
-        }
-        advanceSignIn(state, entry, signInPhaseOf(result))
-        void deps.openUrl?.(result.url).catch((error: unknown) => {
-          deps.log?.(`could not open the sign-in page: ${errorText(error)}`)
-        })
-      },
-      (error: unknown) => {
-        advanceSignIn(state, entry, { phase: 'failed', reason: errorText(error) })
-      },
-    )
-    void testWithin(state, accountId).then(
-      (result) => {
-        if (result?.outcome !== 'ok' || !live()) return
-        advanceSignIn(state, entry, { phase: 'done' })
-        void cancelOnServer(state, accountId)
-      },
-      () => undefined,
-    )
+        },
+        () => undefined,
+      )
+    }
     return { ok: true }
   }
 
@@ -509,6 +664,18 @@ export function createServerAccountsService(
     async signIn(input) {
       const state = requireConnected(input.serverId)
       if ('ok' in state) return state
+      if (input.engine === 'codex') {
+        if (state.primaryId === null) {
+          return { ok: false, error: 'Primary device not found on that server.' }
+        }
+        const noticeInput: SubscriptionActionInput = {
+          serverId: input.serverId,
+          accountId: state.primaryId,
+          engine: 'codex',
+        }
+        if (setNotice(noticeInput, null)) emit()
+        return signInOnServer(state, state.primaryId, 'codex')
+      }
       const account = state.accounts.get(input.accountId)
       if (!account) return { ok: false, error: 'Account not found on that server.' }
       if (setNotice(input, null)) emit()
@@ -530,20 +697,20 @@ export function createServerAccountsService(
       }
     },
     async cancel(input) {
-      const entry = pending.get(pendingKey(input.serverId, input.accountId))
+      const entry = pending.get(pendingKey(input.serverId, input.accountId, input.engine))
       if (!entry) return { ok: false, error: 'No sign-in is open for this account.' }
       entry.controller.abort()
       if (entry.server) {
         finishServerSignIn(entry, null)
         const state = tracked.get(input.serverId)
-        if (state) await cancelOnServer(state, input.accountId)
+        if (state) await cancelOnServer(state, entry.accountId, entry.engine)
       }
       return { ok: true }
     },
     async submitCode(input) {
       const state = requireConnected(input.serverId)
       if ('ok' in state) return state
-      const entry = pending.get(pendingKey(input.serverId, input.accountId))
+      const entry = pending.get(pendingKey(input.serverId, input.accountId, input.engine))
       if (entry?.server?.phase.phase !== 'waiting-for-code') {
         return { ok: false, error: 'No Claude Code sign-in is open. Select Sign in to start one.' }
       }
@@ -577,9 +744,91 @@ export function createServerAccountsService(
         return { ok: false, error: errorText(error) }
       }
     },
+    async submitKey(input) {
+      const state = requireConnected(input.serverId)
+      if ('ok' in state) return state
+      if (input.engine !== 'codex') {
+        return { ok: false, error: 'Only Codex signs in with an API key.' }
+      }
+      const deviceId = state.primaryId
+      if (deviceId === null) {
+        return { ok: false, error: 'Primary device not found on that server.' }
+      }
+      const apiKey = input.apiKey.trim()
+      if (apiKey.length === 0) return { ok: false, error: 'Enter an API key.' }
+      if (apiKey.length > 4096) return { ok: false, error: 'That API key is too long.' }
+      const scrub = (text: string) => text.split(apiKey).join('[redacted]')
+      const noticeInput: SubscriptionActionInput = {
+        serverId: input.serverId,
+        accountId: deviceId,
+        engine: 'codex',
+      }
+      if (setNotice(noticeInput, null)) emit()
+      const open = pending.get(pendingKey(input.serverId, deviceId, 'codex'))
+      if (open) {
+        open.controller.abort()
+        finishServerSignIn(open, null)
+      }
+      try {
+        const result = await withinTimeout(
+          state.source.call('account.signIn.key', {
+            id: deviceId,
+            engine: 'codex',
+            apiKey,
+          }),
+          codexKeyMs,
+        )
+        if (!result) return { ok: false, error: 'Codex did not answer in time.' }
+        if (result.outcome === 'ok') {
+          setNotice(noticeInput, { tone: 'ok', text: 'Signed in to Codex.' })
+          emit()
+          syncServer(state)
+          return { ok: true, message: 'Signed in to Codex.' }
+        }
+        return { ok: false, error: scrub(result.error) }
+      } catch (error) {
+        return { ok: false, error: scrub(errorText(error)) }
+      }
+    },
     async check(input) {
       const state = requireConnected(input.serverId)
       if ('ok' in state) return state
+      if (input.engine === 'codex') {
+        const deviceId = state.primaryId
+        if (deviceId === null) {
+          return { ok: false, error: 'Primary device not found on that server.' }
+        }
+        try {
+          const result = await withinTimeout(
+            state.source.call('agent.list', { device: deviceId, refresh: true }),
+            accountTestMs,
+          )
+          if (!result) {
+            return checkTimedOut({
+              serverId: input.serverId,
+              accountId: deviceId,
+              engine: 'codex',
+            })
+          }
+          const codex = result.agents.find(
+            (agent) => agent.device === deviceId && agent.name === 'codex',
+          )
+          if (codex?.signedIn !== true) {
+            return { ok: false, error: 'Codex is not signed in yet.' }
+          }
+        } catch (error) {
+          return { ok: false, error: errorText(error) }
+        }
+        const entry = pending.get(pendingKey(input.serverId, deviceId, 'codex'))
+        if (entry?.server) {
+          entry.controller.abort()
+          if (finishServerSignIn(entry, { tone: 'ok', text: 'Signed in to Codex.' })) {
+            await cancelOnServer(state, deviceId, 'codex')
+          }
+        }
+        syncServer(state)
+        return { ok: true, message: 'Signed in.' }
+      }
       try {
         const result = await testWithin(state, input.accountId)
         if (!result) return checkTimedOut(input)

@@ -203,6 +203,30 @@ export const STATES = [
     reveal: ".subscription-device-row:has([data-panel='device-code'])",
   },
   {
+    id: "subscriptions-codex-device-code",
+    scenario: "default",
+    enter: ["subscriptions-settings", "codex-device-code"],
+    reveal: ".subscription-account-card:has([data-panel='device-code'])",
+  },
+  {
+    id: "subscriptions-codex-api-key",
+    scenario: "default",
+    enter: ["subscriptions-settings", "codex-api-key"],
+    reveal: ".subscription-account-card:has([data-panel='api-key'])",
+  },
+  {
+    id: "subscriptions-codex-signed-in",
+    scenario: "default",
+    enter: ["subscriptions-settings", "codex-signed-in"],
+    reveal: ".subscription-account-card:has(.subscription-device-notice)",
+  },
+  {
+    id: "subscriptions-codex-error",
+    scenario: "signin-codex-failed",
+    enter: ["subscriptions-settings", "codex-error"],
+    reveal: ".subscription-account-card:has(.subscription-device-notice)",
+  },
+  {
     id: "subscriptions-couldnt-check",
     scenario: "signin-check-timeout",
     enter: ["subscriptions-settings", "couldnt-check"],
@@ -347,6 +371,7 @@ const SCENARIOS = {
   "signin-preparing": { messages: 0, query: { fakeSignIn: "preparing" } },
   "signin-device-code": { messages: 0, query: { fakeSignIn: "device-code" } },
   "signin-check-timeout": { messages: 0, query: { fakeSignIn: "check-timeout" } },
+  "signin-codex-failed": { messages: 0, query: { fakeSignIn: "codex-failed" } },
 };
 
 /** @param {string[]} argv */
@@ -893,6 +918,43 @@ export async function enterState(action, arg, mac) {
       await wait(
         () => max.querySelector(".subscription-signin-panel[data-panel='device-code']"),
         "device-code panel",
+      );
+    }
+    if (arg === "codex-device-code") {
+      const codex = card("Codex");
+      press(codex, "Sign in");
+      await wait(
+        () => codex.querySelector(".subscription-signin-panel[data-panel='device-code']"),
+        "Codex device-code panel",
+      );
+    }
+    if (arg === "codex-api-key") {
+      const codex = card("Codex");
+      press(codex, "Use an API key");
+      await wait(
+        () => codex.querySelector(".subscription-signin-panel[data-panel='api-key']"),
+        "Codex API key panel",
+      );
+    }
+    if (arg === "codex-signed-in") {
+      const codex = card("Codex");
+      press(codex, "Sign in");
+      await wait(
+        () => codex.querySelector(".subscription-signin-panel[data-panel='device-code']"),
+        "Codex device-code panel",
+      );
+      press(codex, "Check again");
+      await wait(
+        () => codex.querySelector(".subscription-device-notice"),
+        "Codex signed-in notice",
+      );
+    }
+    if (arg === "codex-error") {
+      const codex = card("Codex");
+      press(codex, "Sign in");
+      await wait(
+        () => codex.querySelector(".subscription-device-notice"),
+        "Codex error notice",
       );
     }
     if (arg === "couldnt-check") {
