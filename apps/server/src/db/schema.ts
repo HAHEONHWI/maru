@@ -704,6 +704,24 @@ CREATE TABLE agents (
 );
 `;
 
+const WORKER_OUTBOX_SQL = `
+CREATE TABLE device_workers (
+  worker TEXT PRIMARY KEY,
+  tmux TEXT NOT NULL,
+  run TEXT NOT NULL,
+  turn_ended INTEGER NOT NULL DEFAULT 0
+);
+
+CREATE TABLE worker_outbox (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  worker TEXT NOT NULL,
+  tmux TEXT NOT NULL,
+  time TEXT NOT NULL,
+  run TEXT NOT NULL,
+  turn_ended INTEGER NOT NULL
+);
+`;
+
 export const MIGRATIONS: readonly Migration[] = [
   {
     version: 1,
@@ -817,6 +835,11 @@ export const MIGRATIONS: readonly Migration[] = [
     version: 22,
     name: "agents",
     sql: AGENTS_SQL,
+  },
+  {
+    version: 23,
+    name: "worker_outbox",
+    sql: WORKER_OUTBOX_SQL,
   },
 ];
 
