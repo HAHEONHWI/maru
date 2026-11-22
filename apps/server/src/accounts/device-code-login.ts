@@ -6,6 +6,7 @@ import {
   closeSignIn,
   lastOutputLine,
   openSignIn,
+  pendingSignIn,
   releaseSignIn,
   requireEngineCommand,
   signInKey,
@@ -21,12 +22,15 @@ import {
 
 export const DEVICE_CODE_TIMEOUT_MS = 30_000;
 export const DEVICE_WAIT_MS = 25_000;
+export const PASTE_CODE_TIMEOUT_MS = 60_000;
 
 const PTY_COLUMNS = 200;
 const PTY_ROWS = 40;
 const DEVICE_URL = /https:\/\/[^\s"'<>]+?(?=[.,;:)]?\s)/;
 const USER_CODE = /(?<![A-Za-z0-9-])[A-Z0-9]{4,12}(?:-[A-Z0-9]{4,12})+(?=[.,;:)]?\s)/;
 const URL_USER_CODE = /[?&]user_code=([A-Za-z0-9]{4,12}(?:-[A-Za-z0-9]{4,12})+)(?![A-Za-z0-9-])/;
+const PASTED_CODE = /^[!-~]{8,2048}$/;
+const REDACTED = "[redacted]";
 
 export interface DeviceCodeRecipe {
   readonly engine: WorkerEngine;
@@ -48,6 +52,11 @@ export interface DeviceCodeStart {
   readonly signIn: string;
 }
 
+export interface PasteCodeStart {
+  readonly url: string;
+  readonly signIn: string;
+}
+
 const settling = new Map<string, Promise<SignInOutcome>>();
 
 export function deviceCodeIn(output: string): { readonly url: string; readonly userCode: string } | null {
@@ -57,6 +66,11 @@ export function deviceCodeIn(output: string): { readonly url: string; readonly u
   const userCode = USER_CODE.exec(text.replace(DEVICE_URL, " "))?.[0] ?? URL_USER_CODE.exec(url)?.[1];
   if (userCode === undefined) return null;
   return { url, userCode };
+}
+
+export function signInLinkIn(output: string): { readonly url: string } | null {
+  const url = DEVICE_URL.exec(cleanOutput(output))?.[0];
+  return url === undefined ? null : { url };
 }
 
 export function signInFailed(error: string): SignInOutcome {
@@ -84,23 +98,41 @@ export async function confirmSignedIn(
   return { outcome: "ok" };
 }
 
-export async function startDeviceCodeLogin(host: DeviceCodeHost, recipe: DeviceCodeRecipe, deviceId: string): Promise<DeviceCodeStart> {
+export function startDeviceCodeLogin(host: DeviceCodeHost, recipe: DeviceCodeRecipe, deviceId: string): Promise<DeviceCodeStart> {
+  return reportStart(host, recipe, async (progress) => {
+    const { session, found } = await openPtyLogin(host, recipe, deviceId, progress, deviceCodeIn);
+    progress.emit("waiting-for-browser", found);
+    settling.set(session.key, settleDeviceLogin(host, recipe, session));
+    return { ...found, signIn: progress.id };
+  });
+}
+
+export function startPasteCodeLogin(host: DeviceCodeHost, recipe: DeviceCodeRecipe, deviceId: string): Promise<PasteCodeStart> {
+  return reportStart(host, recipe, async (progress) => {
+    const { found } = await openPtyLogin(host, recipe, deviceId, progress, signInLinkIn);
+    progress.emit("waiting-for-code", found);
+    return { ...found, signIn: progress.id };
+  });
+}
+
+async function reportStart<T>(host: DeviceCodeHost, recipe: DeviceCodeRecipe, open: (progress: SignInProgress) => Promise<T>): Promise<T> {
   const progress = host.progress ?? SILENT_PROGRESS;
   progress.emit("preparing");
   try {
-    return await openDeviceLogin(host, recipe, deviceId, progress);
+    return await open(progress);
   } catch (error) {
     progress.emit("failed", { reason: error instanceof Error ? error.message : `${recipe.engine.label} sign-in did not start` });
     throw error;
   }
 }
 
-async function openDeviceLogin(
+async function openPtyLogin<T>(
   host: DeviceCodeHost,
   recipe: DeviceCodeRecipe,
   deviceId: string,
   progress: SignInProgress,
-): Promise<DeviceCodeStart> {
+  scrape: (output: string) => T | null,
+): Promise<{ readonly session: SignInSession; readonly found: T }> {
   const label = recipe.engine.label;
   const command = await requireEngineCommand(recipe.engine, host.runEnv);
   const spawnPty = await loadSpawnPty(host, label);
@@ -110,13 +142,9 @@ async function openDeviceLogin(
   } catch {
     throw new MethodError("unavailable", `${label} sign-in did not start`);
   }
-  await waitForSignIn(session, () => session.exited || deviceCodeIn(session.output) !== null, DEVICE_CODE_TIMEOUT_MS);
-  const found = deviceCodeIn(session.output);
-  if (found !== null && !session.exited && session.stopped === null) {
-    progress.emit("waiting-for-browser", found);
-    settling.set(session.key, settleDeviceLogin(host, recipe, session));
-    return { ...found, signIn: progress.id };
-  }
+  await waitForSignIn(session, () => session.exited || scrape(session.output) !== null, DEVICE_CODE_TIMEOUT_MS);
+  const found = scrape(session.output);
+  if (found !== null && !session.exited && session.stopped === null) return { session, found };
   releaseSignIn(session);
   const detail = lastOutputLine(session.output);
   throw new MethodError("unavailable", detail.length > 0 ? `${label} sign-in did not start: ${detail}` : `${label} sign-in did not start`);
@@ -152,6 +180,47 @@ export async function waitDeviceCodeLogin(recipe: DeviceCodeRecipe, deviceId: st
   if (result.outcome === "pending") return result;
   if (settling.get(key) === outcome) settling.delete(key);
   return result;
+}
+
+export async function finishPasteCodeLogin(
+  recipe: DeviceCodeRecipe,
+  deviceId: string,
+  code: string,
+  signedIn?: () => Promise<void>,
+): Promise<SignInOutcome> {
+  const label = recipe.engine.label;
+  const session = pendingSignIn(recipeKey(recipe, deviceId));
+  if (session === undefined || session.exited) {
+    closeSignIn(recipeKey(recipe, deviceId));
+    return signInFailed(`no ${label} sign-in is open for this device; start again`);
+  }
+  const pasted = code.trim();
+  if (!PASTED_CODE.test(pasted)) return signInFailed("that is not a sign-in code");
+  const before = session.output.length;
+  session.progress.emit("verifying");
+  session.handle.write(`${pasted}\r`);
+  const exited = await waitForSignIn(session, () => session.exited || session.stopped !== null, PASTE_CODE_TIMEOUT_MS);
+  if (session.stopped !== null) return signInFailed(STOPPED_TEXT[session.stopped]);
+  if (exited && session.exitCode === 0) {
+    releaseSignIn(session);
+    await signedIn?.().catch(() => undefined);
+    session.progress.emit("done");
+    return { outcome: "ok" };
+  }
+  const detail = redact(exited ? lastOutputLine(session.output.slice(before)) : `${label} did not answer in time`, pasted);
+  const outcome = failedWith(session.progress, detail.length > 0 ? detail : `the ${label} sign-in failed`);
+  releaseSignIn(session);
+  return outcome;
+}
+
+function redact(text: string, pasted: string): string {
+  return pastedSecrets(pasted).reduce((clean, secret) => clean.split(secret).join(REDACTED), text);
+}
+
+function pastedSecrets(pasted: string): readonly string[] {
+  if (!URL.canParse(pasted)) return [pasted];
+  const code = new URL(pasted).searchParams.get("code");
+  return code === null || code.length === 0 ? [pasted] : [pasted, code, encodeURIComponent(code)];
 }
 
 export function cancelDeviceCodeLogin(recipe: DeviceCodeRecipe, deviceId: string): void {

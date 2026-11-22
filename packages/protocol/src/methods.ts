@@ -370,7 +370,7 @@ export const METHODS = {
     result: object({ url }, { userCode: string({ min: 1, max: 64 }), signIn: id }),
   },
   "account.signIn.code": {
-    params: object({ id, code: string({ min: 1, max: 1024 }) }, { engine: oneOf(SIGN_IN_ENGINES) }),
+    params: object({ id, code: string({ min: 1, max: 2048 }) }, { engine: oneOf(SIGN_IN_ENGINES) }),
     result: tagged("outcome", {
       ok: object({}),
       failed: object({ error: text }),

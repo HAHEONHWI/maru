@@ -2,6 +2,7 @@ import type { AcpEngineConfig } from "./acp.js";
 
 export interface AcpSignIn {
   readonly deviceArgs: readonly string[] | null;
+  readonly pasteCodeArgs?: readonly string[];
   readonly tokenEnv: string | null;
   readonly tokenSource?: string;
   readonly tokenFormat?: "json";
@@ -11,7 +12,7 @@ export interface AcpEngineEntry extends AcpEngineConfig {
   readonly signIn: AcpSignIn;
 }
 
-export const ACP_ENGINE_NAMES = ["copilot", "auggie", "kiro", "grok"] as const;
+export const ACP_ENGINE_NAMES = ["copilot", "auggie", "kiro", "grok", "antigravity"] as const;
 
 export type AcpEngineName = (typeof ACP_ENGINE_NAMES)[number];
 
@@ -51,6 +52,13 @@ export const ACP_ENGINES: Readonly<Record<AcpEngineName, AcpEngineEntry>> = {
     installDirs: ["~/.grok/bin"],
     versionArgs: ["--version"],
     signIn: { deviceArgs: ["login", "--device-auth"], tokenEnv: "XAI_API_KEY" },
+  },
+  antigravity: {
+    name: "antigravity",
+    label: "Antigravity",
+    command: ["agy", "acp"],
+    versionArgs: ["--version"],
+    signIn: { deviceArgs: null, pasteCodeArgs: ["acp", "--login"], tokenEnv: null },
   },
 };
 

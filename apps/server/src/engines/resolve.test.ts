@@ -123,6 +123,23 @@ describe("resolveEngine", () => {
     expect(await resolveEngine(ENGINES.grok, env)).toMatchObject({ found: true, path: own });
   });
 
+  it("looks for Antigravity as agy in the common folders only, and names each one when it is missing", async () => {
+    const { home, prefix, first } = await box();
+    const env = { HOME: home, PATH: first, npm_config_prefix: prefix };
+    const checked = [
+      join(first, "agy"),
+      join(home, ".local", "bin", "agy"),
+      "/opt/homebrew/bin/agy",
+      "/usr/local/bin/agy",
+      join(home, ".npm-global", "bin", "agy"),
+      join(prefix, "bin", "agy"),
+    ];
+    expect(await resolveEngine(ENGINES.antigravity, env)).toEqual({ found: false, checked });
+    expect(notInstalledText(ENGINES.antigravity, checked)).toBe(`Antigravity is not installed on this device. Checked: ${checked.join(", ")}`);
+    const local = await dummy(join(home, ".local", "bin"), "agy");
+    expect(await resolveEngine(ENGINES.antigravity, env)).toMatchObject({ found: true, path: local });
+  });
+
   it("skips a file that is not executable and a folder with the binary's name", async () => {
     const { home, prefix, first, second } = await box();
     await dummy(first, "codex", 0o644);
