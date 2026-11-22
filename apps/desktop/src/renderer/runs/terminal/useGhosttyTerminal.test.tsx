@@ -61,9 +61,13 @@ vi.mock('./appearance', () => ({
   useTerminalAppearance: () => APPEARANCE,
 }))
 
+function Screen({ mount }: { mount: (el: HTMLDivElement | null) => void }) {
+  return <div ref={mount} />
+}
+
 function Host({ transport }: { transport: TerminalTransport }) {
-  const term = useGhosttyTerminal(transport, { screenReader: false })
-  return <div ref={term.mount} />
+  const { mount } = useGhosttyTerminal(transport, { screenReader: false })
+  return <Screen mount={mount} />
 }
 
 function makeTransport(attach: TerminalTransport['attach']): TerminalTransport {
