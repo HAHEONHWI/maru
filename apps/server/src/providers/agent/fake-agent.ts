@@ -144,7 +144,11 @@ function authState(): string {
   }
 }
 
+const NEVER = new Promise<never>(() => undefined);
+
 async function handle(method: string, params: unknown): Promise<unknown> {
+  if (method === "initialize" && authState() === "silent") return NEVER;
+  if (method === "auth/status" && authState() === "hang") return NEVER;
   if (method === "initialize") {
     return {
       protocolVersion: 1,

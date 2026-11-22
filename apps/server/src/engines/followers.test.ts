@@ -27,7 +27,7 @@ describe("transcriptFollower", () => {
   it("has a follower exactly where the description says the transcript is readable", () => {
     for (const name of WORKER_ENGINES) {
       const readable = ENGINES[name].transcript !== "none";
-      expect(transcriptFollower(name) !== null).toBe(readable);
+      expect(transcriptFollower(name) !== null).toBe(ENGINES[name].transcript === "jsonl");
       expect(engineCapabilities(ENGINES[name]).includes("transcript")).toBe(readable);
     }
   });

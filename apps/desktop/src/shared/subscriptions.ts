@@ -29,10 +29,12 @@ export type SubscriptionDeviceState = {
   readonly error: string | null
   readonly skipUntil: string | null
   readonly usage: number | null
-  readonly action: 'sign-in' | 'sign-out' | 'remove'
+  readonly action: 'sign-in' | 'sign-out' | 'remove' | null
+  readonly engine: 'claude' | 'codex' | null
   readonly canTest: boolean
+  readonly canUseApiKey: boolean
   readonly signingIn: boolean
-  readonly codeSignIn: CodeSignInProgress | null
+  readonly signIn: DeviceSignIn | null
   readonly notice: SignInNoticeText | null
   readonly planShared: boolean | null
   readonly usageUrl: string | null
@@ -70,25 +72,79 @@ export type SubscriptionsSnapshot = {
 export type SubscriptionActionInput = {
   readonly serverId: string
   readonly accountId: string
+  readonly engine?: 'claude' | 'codex'
 }
 
-export type CodeSignInProgress = {
-  readonly url: string
+export type SignInPhase =
+  | { readonly phase: 'preparing' }
+  | { readonly phase: 'downloading' }
+  | { readonly phase: 'waiting-for-code'; readonly url: string }
+  | { readonly phase: 'waiting-for-browser'; readonly url: string; readonly code: string }
+  | { readonly phase: 'verifying' }
+  | { readonly phase: 'done' }
+  | { readonly phase: 'failed'; readonly reason: string }
+
+export type DeviceSignIn = {
+  readonly phase: SignInPhase | null
+  readonly startedAt: number | null
 }
 
-export type SignInProgress = SubscriptionActionInput & {
-  readonly code?: CodeSignInProgress
+export type SignInProgress = SubscriptionActionInput & Partial<DeviceSignIn>
+
+export type SignInRowView = {
+  readonly text: string
+  readonly panel: 'code' | 'device-code' | null
+  readonly url: string | null
+  readonly code: string | null
 }
+
+const NO_PANEL = { panel: null, url: null, code: null } as const
+
+export function signInRowView(phase: SignInPhase | null): SignInRowView {
+  if (!phase) return { text: 'Finish in your browser', ...NO_PANEL }
+  switch (phase.phase) {
+    case 'preparing':
+      return { text: 'Preparing…', ...NO_PANEL }
+    case 'downloading':
+      return { text: 'Downloading…', ...NO_PANEL }
+    case 'waiting-for-code':
+      return { text: 'Waiting for code…', panel: 'code', url: phase.url, code: null }
+    case 'waiting-for-browser':
+      return {
+        text: 'Waiting for the browser…',
+        panel: 'device-code',
+        url: phase.url,
+        code: phase.code,
+      }
+    case 'verifying':
+      return { text: 'Checking…', ...NO_PANEL }
+    case 'done':
+      return { text: 'Signed in', ...NO_PANEL }
+    case 'failed':
+      return { text: phase.reason, ...NO_PANEL }
+  }
+}
+
+export function formatElapsed(ms: number): string {
+  return `${String(Math.max(0, Math.floor(ms / 1000)))}s`
+}
+
+export type SignInRetry = 'sign-in' | 'test'
 
 export type SignInNoticeText = {
   readonly tone: 'ok' | 'error'
   readonly text: string
+  readonly retry?: SignInRetry
 }
 
 export type SignInNotice = SubscriptionActionInput & SignInNoticeText
 
 export type SubscriptionCodeInput = SubscriptionActionInput & {
   readonly code: string
+}
+
+export type SubscriptionKeyInput = SubscriptionActionInput & {
+  readonly apiKey: string
 }
 
 export type AddSubscriptionInput =
@@ -116,7 +172,8 @@ export type AddSubscriptionInput =
     }
 
 export type SubscriptionActionResult =
-  { readonly ok: true; readonly message?: string } | { readonly ok: false; readonly error: string }
+  | { readonly ok: true; readonly message?: string }
+  | { readonly ok: false; readonly error: string; readonly onRow?: boolean }
 
 export interface SubscriptionsApi {
   snapshot(): Promise<SubscriptionsSnapshot>
@@ -127,6 +184,7 @@ export interface SubscriptionsApi {
   add(input: AddSubscriptionInput): Promise<SubscriptionActionResult>
   cancel(input: SubscriptionActionInput): Promise<SubscriptionActionResult>
   submitCode(input: SubscriptionCodeInput): Promise<SubscriptionActionResult>
+  submitKey(input: SubscriptionKeyInput): Promise<SubscriptionActionResult>
   check(input: SubscriptionActionInput): Promise<SubscriptionActionResult>
 }
 
@@ -139,6 +197,7 @@ export const SUBSCRIPTIONS_CHANNELS = {
   add: 'subscriptions:add',
   cancel: 'subscriptions:cancel',
   submitCode: 'subscriptions:submit-code',
+  submitKey: 'subscriptions:submit-key',
   check: 'subscriptions:check',
 } as const
 
@@ -265,13 +324,16 @@ export function statusPresentation(
   return { tone: 'muted', label: 'Unknown' }
 }
 
-export function deviceActionOf(account: Account): 'sign-in' | 'sign-out' | 'remove' {
+export function deviceActionOf(account: Account): 'sign-in' | 'sign-out' | 'remove' | null {
   if (account.kind === 'chatgpt') {
     return account.status === 'signed-in' || account.status === 'usage-limit-reached'
       ? 'sign-out'
       : 'sign-in'
   }
   if (account.kind === 'subscription') {
+    if (account.engine === 'codex') {
+      return account.status === 'signed-in' ? null : 'sign-in'
+    }
     return account.status === 'signed-in' ? 'sign-out' : 'sign-in'
   }
   return 'remove'
@@ -352,8 +414,12 @@ export function groupSubscriptions(
       identity !== null
         ? `${bucket}::identity:${identity}`
         : `${bucket}::device:${entry.serverId}:${account.id}`
+    const engine = account.kind === 'subscription' ? account.engine : null
+    const entryEngine = engine === 'codex' ? 'codex' : undefined
     const sameAccount = (input: SubscriptionActionInput) =>
-      input.serverId === entry.serverId && input.accountId === account.id
+      input.serverId === entry.serverId &&
+      input.accountId === account.id &&
+      (input.engine === 'codex' ? 'codex' : undefined) === entryEngine
     const progress = signingIn.find(sameAccount)
     const pending = progress !== undefined
     const notice = notices.find(sameAccount)
@@ -371,10 +437,20 @@ export function groupSubscriptions(
       skipUntil: account.skipUntil,
       usage: clampUsage(entry.usage),
       action: deviceActionOf(account),
+      engine,
       canTest: account.kind === 'api-key',
+      canUseApiKey: engine === 'codex' && account.status !== 'signed-in',
       signingIn: pending,
-      codeSignIn: progress?.code ?? null,
-      notice: notice ? { tone: notice.tone, text: notice.text } : null,
+      signIn: progress
+        ? { phase: progress.phase ?? null, startedAt: progress.startedAt ?? null }
+        : null,
+      notice: notice
+        ? {
+            tone: notice.tone,
+            text: notice.text,
+            ...(notice.retry ? { retry: notice.retry } : {}),
+          }
+        : null,
       planShared: planSharedOf(account),
       usageUrl: account.kind === 'chatgpt' ? CHATGPT_USAGE_URL : null,
     }
@@ -447,7 +523,7 @@ export function buildSubscriptionsSnapshot(
 }
 
 function isPlan(group: SubscriptionAccountGroup): boolean {
-  return group.kind === 'chatgpt' || group.kind === 'subscription'
+  return group.kind === 'chatgpt' || (group.kind === 'subscription' && group.provider !== 'codex')
 }
 
 export function needsBackupAccount(groups: readonly SubscriptionAccountGroup[]): boolean {
@@ -457,6 +533,7 @@ export function needsBackupAccount(groups: readonly SubscriptionAccountGroup[]):
       !groups.some(
         (other) =>
           other.key !== group.key &&
+          other.provider !== 'codex' &&
           (other.kind === 'api-key' || other.provider !== group.provider),
       ),
   )
@@ -472,6 +549,10 @@ export function subscriptionAriaLabel(group: SubscriptionAccountGroup): string {
   const deviceSummary = group.devices
     .map((device) => `${device.deviceName}: ${device.statusLabel}`)
     .join(', ')
-  const parts = [`${group.providerLabel} ${group.label}`, usage ?? group.statusLabel, deviceSummary]
+  const title =
+    group.label.toLowerCase() === group.providerLabel.toLowerCase()
+      ? group.label
+      : `${group.providerLabel} ${group.label}`
+  const parts = [title, usage ?? group.statusLabel, deviceSummary]
   return parts.join(', ')
 }

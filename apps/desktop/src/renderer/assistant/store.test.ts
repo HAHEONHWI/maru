@@ -1186,6 +1186,36 @@ describe('createAssistantStore', () => {
       const outbox = h.store.getState().outbox['agent:scout:main'] ?? []
       expect(outbox[0]?.message).toMatchObject({ text: 'Yes', replyTo })
     })
+
+    it('keeps a pushed index when an older snapshot resolves afterwards', async () => {
+      let push: (event: AssistantPush) => void = () => undefined
+      let resolveSnapshot: (value: { index: AssistantIndex; runs: [] }) => void = () => undefined
+      const api = {
+        ...stubApi(),
+        snapshot: vi.fn(
+          () =>
+            new Promise<{ index: AssistantIndex; runs: [] }>((resolve) => {
+              resolveSnapshot = resolve
+            }),
+        ),
+        subscribe: vi.fn((listener: (event: AssistantPush) => void) => {
+          push = listener
+          return () => undefined
+        }),
+      } satisfies AssistantApi
+      const store = createAssistantStore(api)
+      store.start()
+      push({
+        type: 'index',
+        index: { ...serverIndex, server: { kind: 'connected' } },
+      })
+      resolveSnapshot({
+        index: { ...serverIndex, server: { kind: 'connecting' } },
+        runs: [],
+      })
+      await vi.waitFor(() => expect(api.snapshot).toHaveBeenCalledOnce())
+      expect(store.getState().index.server).toEqual({ kind: 'connected' })
+    })
   })
 })
 

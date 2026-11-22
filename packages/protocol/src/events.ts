@@ -1,4 +1,6 @@
 import {
+  SIGN_IN_ENGINES,
+  SIGN_IN_PHASES,
   account,
   approval,
   base64url,
@@ -30,12 +32,13 @@ import {
   slug,
   text,
   turn,
+  url,
 } from "./model.js";
-import { array, boolean, integer, nullable, object, oneOf, tagged, type Infer, type Schema } from "./schema.js";
+import { array, boolean, integer, nullable, object, oneOf, string, tagged, type Infer, type Schema } from "./schema.js";
 
 /**
  * Every event phases 0 and 1 of spec 0027 use, plus connector events of spec
- * 0028, with its `data`. `challenge` and `message.delta` are never stored:
+ * 0028, with its `data`. `challenge`, `message.delta` and `account.signIn` are never stored:
  * their frame carries the latest stored `seq` instead of a new one, and resume
  * does not replay them.
  */
@@ -57,6 +60,10 @@ export const EVENTS = {
     upsert: object({ account }),
     delete: object({ id }),
   }),
+  "account.signIn": object(
+    { signIn: id, account: id, engine: oneOf(SIGN_IN_ENGINES), phase: oneOf(SIGN_IN_PHASES) },
+    { url, userCode: string({ min: 1, max: 64 }), reason: text },
+  ),
   model: modelList,
   settings,
   device,

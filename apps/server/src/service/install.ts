@@ -6,6 +6,7 @@ import { DIRECTORY_MODE } from "../daemon/paths.js";
 import { redact, runCommand, type CommandRunner } from "../secrets/command.js";
 import { KEY_BYTES } from "../secrets/format.js";
 import { CREDENTIAL_NAME } from "../secrets/names.js";
+import { servicePath, type PathCapture } from "./login-path.js";
 
 export const SYSTEMD_UNIT = "maru.service";
 export const LAUNCHD_LABEL = "com.maru.server";
@@ -20,6 +21,7 @@ export interface InstallServiceOptions {
   readonly join?: string;
   readonly uid?: number;
   readonly run?: CommandRunner;
+  readonly capturePath?: PathCapture;
 }
 
 export interface InstallResult {
@@ -37,8 +39,8 @@ export async function installService(options: InstallServiceOptions): Promise<In
   }
   const env = options.env ?? process.env;
   const run = options.run ?? runCommand;
-  if (options.platform === "linux") return installSystemd(options, env, run);
-  if (options.platform === "darwin") return installLaunchd(options, run, uid);
+  if (options.platform === "linux") return installSystemd(options, env, run, await servicePath(env, options.capturePath));
+  if (options.platform === "darwin") return installLaunchd(options, run, uid, await servicePath(env, options.capturePath));
   throw new DaemonError(
     "refused",
     `maru service install does not support ${options.platform}. Run maru serve and maru unlock. Maru does not write a plain-text key file.`,
@@ -49,6 +51,7 @@ async function installSystemd(
   options: InstallServiceOptions,
   env: NodeJS.ProcessEnv,
   run: CommandRunner,
+  path: string,
 ): Promise<InstallResult> {
   const unitDir = join(configHome(options.home, env), "systemd", "user");
   const unitPath = join(unitDir, SYSTEMD_UNIT);
@@ -60,7 +63,7 @@ async function installSystemd(
 
   const primary = options.join;
   if (primary !== undefined) {
-    await writeFile(unitPath, systemdUnit({ ...options, join: primary }), { mode: 0o644 });
+    await writeFile(unitPath, systemdUnit({ ...options, join: primary, path }), { mode: 0o644 });
     await chmod(unitPath, 0o644);
     await enableSystemd(run);
     return {
@@ -68,6 +71,7 @@ async function installSystemd(
       summary: [
         `user service: ${unitPath}`,
         `node: ${options.execPath}`,
+        `PATH: ${path}`,
         `joined: ${primary}`,
         "sealing key: none, a joined device stores no secrets",
         `enable: systemctl --user enable --now ${SYSTEMD_UNIT}`,
@@ -88,6 +92,7 @@ async function installSystemd(
     scriptPath: options.scriptPath,
     dataDir: options.dataDir,
     credentialPath,
+    path,
   });
   await writeFile(unitPath, text, { mode: 0o644 });
   await chmod(unitPath, 0o644);
@@ -98,6 +103,7 @@ async function installSystemd(
     summary: [
       `user service: ${unitPath}`,
       `node: ${options.execPath}`,
+      `PATH: ${path}`,
       `sealing key: encrypted credential ${CREDENTIAL_NAME}`,
       `enable: systemctl --user enable --now ${SYSTEMD_UNIT}`,
     ].join("\n"),
@@ -119,16 +125,18 @@ async function installLaunchd(
   options: InstallServiceOptions,
   run: CommandRunner,
   uid: number,
+  path: string,
 ): Promise<InstallResult> {
   const dir = join(options.home, "Library", "LaunchAgents");
   const unitPath = join(dir, `${LAUNCHD_LABEL}.plist`);
   assertUserPath(unitPath, "LaunchAgent");
   await mkdir(dir, { recursive: true, mode: DIRECTORY_MODE });
   await chmod(dir, DIRECTORY_MODE);
-  await writeFile(unitPath, launchdPlist(options), { mode: 0o644 });
+  await writeFile(unitPath, launchdPlist(options, path), { mode: 0o644 });
   await chmod(unitPath, 0o644);
 
   const domain = `gui/${String(uid)}`;
+  await run("launchctl", ["bootout", `${domain}/${LAUNCHD_LABEL}`]);
   const bootstrap = await run("launchctl", ["bootstrap", domain, unitPath]);
   if (bootstrap.status !== 0) {
     throw new DaemonError("refused", failed("launchctl bootstrap", bootstrap.stderr));
@@ -142,6 +150,7 @@ async function installLaunchd(
     summary: [
       `user agent: ${unitPath}`,
       `node: ${options.execPath}`,
+      `PATH: ${path}`,
       options.join === undefined ? `sealing key: Keychain item ${CREDENTIAL_NAME}` : "sealing key: none, a joined device stores no secrets",
       `enable: launchctl bootstrap ${domain} ${unitPath}`,
     ].join("\n"),
@@ -174,6 +183,7 @@ function systemdUnit(options: {
   readonly dataDir: string;
   readonly credentialPath?: string;
   readonly join?: string;
+  readonly path: string;
 }): string {
   const serve = options.join === undefined ? "serve" : `serve --join ${systemdWord(options.join)}`;
   const credential = options.credentialPath === undefined
@@ -188,6 +198,7 @@ function systemdUnit(options: {
     "Type=simple",
     `ExecStart=${systemdWord(options.execPath)} ${systemdWord(options.scriptPath)} ${serve}`,
     `Environment=${systemdWord(`MARU_HOME=${options.dataDir}`)}`,
+    `Environment=${systemdWord(`PATH=${options.path}`)}`,
     "Restart=on-failure",
     "RestartSec=2",
     ...credential,
@@ -199,7 +210,7 @@ function systemdUnit(options: {
   ].join("\n");
 }
 
-function launchdPlist(options: InstallServiceOptions): string {
+function launchdPlist(options: InstallServiceOptions, path: string): string {
   return [
     `<?xml version="1.0" encoding="UTF-8"?>`,
     `<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">`,
@@ -218,6 +229,8 @@ function launchdPlist(options: InstallServiceOptions): string {
     `<dict>`,
     `<key>MARU_HOME</key>`,
     `<string>${xml(options.dataDir)}</string>`,
+    `<key>PATH</key>`,
+    `<string>${xml(path)}</string>`,
     `</dict>`,
     `<key>RunAtLoad</key>`,
     `<true/>`,
@@ -265,7 +278,7 @@ function failed(command: string, stderr: Buffer): string {
 
 function systemdWord(value: string): string {
   if (/^[A-Za-z0-9_./:@+=-]+$/.test(value)) return value;
-  return `"${value.replace(/[\\"]/g, (char) => `\\${char}`)}"`;
+  return `"${value.replace(/[\\"]/g, (char) => `\\${char}`).replaceAll("%", "%%")}"`;
 }
 
 function xml(value: string): string {

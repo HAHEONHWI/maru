@@ -10,10 +10,12 @@ import {
   detectEngine,
   engineCapabilities,
   engineModes,
+  engineRunner,
   readSignIn,
 } from "../engines/index.js";
+import { notInstalledText } from "../engines/resolve.js";
 import type { Runner, WorkerEngine } from "../engines/index.js";
-import { WORKER_RUN_ENGINES } from "../workers/launch.js";
+import { WORKER_LAUNCHERS } from "../workers/launch.js";
 import { readConfig } from "../daemon/config.js";
 import { DaemonError, errorCode } from "../daemon/errors.js";
 import { assertLoopbackHost, dataPaths, permissionBits, SOCKET_MODE } from "../daemon/paths.js";
@@ -26,21 +28,22 @@ export interface DoctorCheck {
   readonly detail: string;
 }
 
-export async function runDoctor(dataDir: string): Promise<DoctorCheck[]> {
+export async function runDoctor(dataDir: string, env: NodeJS.ProcessEnv = process.env): Promise<DoctorCheck[]> {
   const paths = dataPaths(dataDir);
   const directory = await checkDirectory(paths.root);
   const config = await checkConfig(paths.configPath);
   const socket = await checkSocket(paths.socketPath);
   const daemon = await checkDaemon(paths.socketPath);
   const health = await checkHealth(daemon.status);
-  const claude = await checkClaude();
-  const engines = await checkEngines(Object.keys(WORKER_RUN_ENGINES));
+  const claude = await checkClaude(env);
+  const engines = await checkEngines(WORKER_LAUNCHERS, engineRunner(env));
   return [directory, config, socket, daemon.check, health, claude, ...engines];
 }
 
 export interface EngineFacts {
   readonly installed: boolean;
   readonly version: string | null;
+  readonly checked?: readonly string[];
   readonly signIn: "signed-in" | "signed-out" | "unknown";
 }
 
@@ -72,6 +75,7 @@ export function engineDetail(engine: WorkerEngine, facts: EngineFacts): string {
 }
 
 function installText(engine: WorkerEngine, facts: EngineFacts): string {
+  if (facts.checked !== undefined) return notInstalledText(engine, facts.checked);
   if (!facts.installed || facts.version === null) return `${engine.label} is not installed`;
   return `${engine.label} ${facts.version}, ${SIGN_IN_TEXT[facts.signIn]}`;
 }
@@ -191,8 +195,8 @@ function isHealth(value: unknown): boolean {
   return parsed.ok && parsed.value.ok && parsed.value.protocol === PROTOCOL_VERSION;
 }
 
-async function checkClaude(): Promise<DoctorCheck> {
-  return ok("claude-code", claudeDoctorDetail(await detectClaudeCli()));
+async function checkClaude(env: NodeJS.ProcessEnv): Promise<DoctorCheck> {
+  return ok("claude-code", claudeDoctorDetail(await detectClaudeCli(env)));
 }
 
 function privateMode(mode: number): boolean {

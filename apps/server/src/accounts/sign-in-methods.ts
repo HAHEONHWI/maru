@@ -1,60 +1,164 @@
-import type { Params, Result } from "@chaeyn/maru-protocol";
+import type { EventFrame, Params, Result } from "@chaeyn/maru-protocol";
 import type { SpawnPty } from "@chaeyn/maru-runner";
 import { refreshOwnAgents, type DetectHost } from "../agents/detect.js";
+import { newestSeq } from "../db/database.js";
 import { readDevice, readPrimary } from "../devices/devices.js";
+import { ACP_ENGINES, ACP_ENGINE_NAMES, acpEngineEntry, acpEngineName, type AcpEngineEntry } from "../engines/acp-engines.js";
+import { ENGINES, type WorkerEngine } from "../engines/worker.js";
 import { MethodError } from "../protocol/errors.js";
+import type { SecretStore } from "../secrets/store.js";
 import { loadNodePty } from "../terminal/attach.js";
 import { cancelSignInAccount, signInAccount, signInAccountCode } from "./accounts.js";
-import { cancelCodexLogin, signInCodexWithKey, startCodexLogin, waitCodexLogin } from "./codex-login.js";
-import type { SignInOutcome } from "./sign-in.js";
+import { CODEX_DEVICE_CODE, signInCodexWithKey } from "./codex-login.js";
+import { cancelDeviceCodeLogin, startDeviceCodeLogin, waitDeviceCodeLogin, type DeviceCodeRecipe } from "./device-code-login.js";
+import { storeEngineToken } from "./engine-token.js";
+import { signInProgress, type SignInEvent, type SignInOutcome, type SignInProgress } from "./sign-in.js";
 
 export interface SignInServices extends DetectHost {
+  readonly secrets: SecretStore;
+  readonly hub: { flush(): void; pass(frame: EventFrame): void };
   readonly loadPty?: () => Promise<SpawnPty>;
 }
 
-function requireCodexDevice(services: SignInServices, id: string): void {
+type SignInEngine = NonNullable<Params<"account.signIn">["engine"]>;
+
+const KEY_ENGINES: readonly string[] = [
+  ENGINES.codex.label,
+  ...ACP_ENGINE_NAMES.filter((name) => ACP_ENGINES[name].signIn.tokenEnv !== null).map((name) => ACP_ENGINES[name].label),
+];
+
+function listText(names: readonly string[]): string {
+  if (names.length < 2) return names.join("");
+  return `${names.slice(0, -1).join(", ")} and ${names.at(-1) ?? ""}`;
+}
+
+function progressFor(services: SignInServices, account: string, engine: SignInEvent["engine"]): SignInProgress {
+  return signInProgress(account, engine, (data) => {
+    services.hub.pass({ event: "account.signIn", seq: newestSeq(services.db), data });
+  });
+}
+
+function agentsChanged(services: SignInServices): () => Promise<void> {
+  return () => refreshOwnAgents(services).then(() => undefined);
+}
+
+function isAccountEngine(engine: SignInEngine | undefined): boolean {
+  return engine === undefined || engine === "claude";
+}
+
+function engineOf(engine: SignInEngine): WorkerEngine {
+  const name = engine === "claude" ? null : (acpEngineName(engine) ?? engine);
+  if (name === null) throw new MethodError("invalid_params", "Claude Code signs in through its account");
+  return ENGINES[name];
+}
+
+function deviceRecipe(engine: SignInEngine, id: string): DeviceCodeRecipe {
+  if (engine === "codex") return CODEX_DEVICE_CODE;
+  const entry = acpEngineEntry(engine);
+  const args = entry?.signIn.deviceArgs ?? null;
+  if (args !== null) return { engine: engineOf(engine), args };
+  if (entry?.signIn.tokenSource !== undefined) throw new MethodError("unavailable", noDeviceSignInText(entry, id));
+  throw new MethodError("invalid_params", `${engineOf(engine).label} has no device-code sign-in`);
+}
+
+function noDeviceSignInText(entry: AcpEngineEntry, id: string): string {
+  return `${entry.label} has no sign-in that Maru Server can run; run ${entry.command[0] ?? entry.name} login on that device, or paste ${entry.signIn.tokenSource ?? "the token"} with maru account signin ${id} --engine ${entry.name} --api-key`;
+}
+
+function requirePrimaryDevice(services: SignInServices, id: string, engine: WorkerEngine): void {
   if (readPrimary(services.db) === id) return;
   const device = readDevice(services.db, id);
   if (device === null) throw new MethodError("not_found", `no device ${id}`);
-  throw new MethodError("unavailable", `Codex signs in through Maru Server on the primary only; run codex login on ${device.name}`);
+  throw new MethodError(
+    "unavailable",
+    `${engine.label} signs in through Maru Server on the primary only; run ${engine.bin} login on ${device.name}`,
+  );
 }
 
-async function noteCodexOutcome<T extends SignInOutcome | { readonly outcome: "pending" }>(services: SignInServices, outcome: T): Promise<T> {
+async function noteOutcome<T extends SignInOutcome | { readonly outcome: "pending" }>(services: SignInServices, outcome: T): Promise<T> {
   if (outcome.outcome !== "ok") return outcome;
   await refreshOwnAgents(services).catch(() => undefined);
   return outcome;
 }
 
 export async function signIn(services: SignInServices, params: Params<"account.signIn">): Promise<Result<"account.signIn">> {
-  if (params.engine !== "codex") return signInAccount(services.db, params.id);
-  requireCodexDevice(services, params.id);
-  return startCodexLogin({ runEnv: services.runEnv, loadPty: services.loadPty ?? loadNodePty }, params.id);
+  if (params.engine === undefined || isAccountEngine(params.engine)) {
+    return signInAccount(services.db, params.id, services.runEnv, progressFor(services, params.id, "claude"));
+  }
+  const recipe = deviceRecipe(params.engine, params.id);
+  requirePrimaryDevice(services, params.id, recipe.engine);
+  return startDeviceCodeLogin(
+    {
+      runEnv: services.runEnv,
+      loadPty: services.loadPty ?? loadNodePty,
+      progress: progressFor(services, params.id, params.engine),
+      signedIn: agentsChanged(services),
+    },
+    recipe,
+    params.id,
+  );
 }
 
 export function signInCode(services: SignInServices, params: Params<"account.signIn.code">): Promise<Result<"account.signIn.code">> {
-  if (params.engine === "codex") {
-    throw new MethodError("invalid_params", "the Codex device sign-in takes no code; wait for it with account.signIn.wait");
+  if (params.engine !== undefined && !isAccountEngine(params.engine)) {
+    throw new MethodError("invalid_params", `the ${engineOf(params.engine).label} device sign-in takes no code; wait for it with account.signIn.wait`);
   }
   return signInAccountCode(services.db, params.id, params.code, () => services.now().toISOString());
 }
 
 export async function signInWait(services: SignInServices, params: Params<"account.signIn.wait">): Promise<Result<"account.signIn.wait">> {
-  if (params.engine !== "codex") {
+  if (isAccountEngine(params.engine)) {
     throw new MethodError("invalid_params", "a Claude Code sign-in finishes with account.signIn.code");
   }
-  requireCodexDevice(services, params.id);
-  return noteCodexOutcome(services, await waitCodexLogin(services.runEnv, params.id));
+  const recipe = deviceRecipe(params.engine, params.id);
+  requirePrimaryDevice(services, params.id, recipe.engine);
+  return noteOutcome(services, await waitDeviceCodeLogin(recipe, params.id));
 }
 
 export async function signInWithKey(services: SignInServices, params: Params<"account.signIn.key">): Promise<Result<"account.signIn.key">> {
-  if (params.engine !== "codex") throw new MethodError("invalid_params", "only Codex signs in with an API key");
-  requireCodexDevice(services, params.id);
-  return noteCodexOutcome(services, await signInCodexWithKey(services.runEnv, params.id, params.apiKey));
+  const tokenEnv = acpEngineEntry(params.engine)?.signIn.tokenEnv ?? null;
+  if (params.engine !== "codex" && tokenEnv === null) {
+    throw new MethodError("invalid_params", `only ${listText(KEY_ENGINES)} sign in with a key`);
+  }
+  const engine = engineOf(params.engine);
+  requirePrimaryDevice(services, params.id, engine);
+  const progress = progressFor(services, params.id, params.engine);
+  if (params.engine === "codex") {
+    return noteOutcome(services, await signInCodexWithKey(services.runEnv, params.id, params.apiKey, progress, agentsChanged(services)));
+  }
+  return sealEngineToken(services, engine, tokenOf(params.engine, params.apiKey), progress);
+}
+
+function tokenOf(engine: SignInEngine, value: string): string | Error {
+  const entry = acpEngineEntry(engine);
+  if (entry?.signIn.tokenFormat !== "json") return value;
+  const problem = new MethodError("invalid_params", `the ${entry.label} token is ${entry.signIn.tokenSource ?? "a JSON object"}`);
+  try {
+    const parsed: unknown = JSON.parse(value);
+    if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed)) return problem;
+    return JSON.stringify(parsed);
+  } catch {
+    return problem;
+  }
+}
+
+async function sealEngineToken(services: SignInServices, engine: WorkerEngine, token: string | Error, progress: SignInProgress): Promise<SignInOutcome> {
+  progress.emit("preparing");
+  try {
+    if (token instanceof Error) throw token;
+    await storeEngineToken(services.secrets, engine.name, token);
+  } catch (error) {
+    progress.emit("failed", { reason: error instanceof Error ? error.message : `${engine.label} could not keep the token` });
+    throw error;
+  }
+  progress.emit("done");
+  return { outcome: "ok" };
 }
 
 export function signInCancel(services: SignInServices, params: Params<"account.signIn.cancel">): Record<string, never> {
-  if (params.engine !== "codex") return cancelSignInAccount(services.db, params.id);
-  requireCodexDevice(services, params.id);
-  cancelCodexLogin(params.id);
+  if (params.engine === undefined || isAccountEngine(params.engine)) return cancelSignInAccount(services.db, params.id);
+  const recipe = deviceRecipe(params.engine, params.id);
+  requirePrimaryDevice(services, params.id, recipe.engine);
+  cancelDeviceCodeLogin(recipe, params.id);
   return {};
 }

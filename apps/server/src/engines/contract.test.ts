@@ -2,14 +2,14 @@ import { describe, expect, it } from "vitest";
 import { checkEngineContract } from "./contract.js";
 import { ENGINES, WORKER_ENGINES } from "./worker.js";
 import type { WorkerEngine } from "./worker.js";
-import { WORKER_RUN_ENGINES } from "../workers/launch.js";
+import { WORKER_LAUNCHERS } from "../workers/launch.js";
 
 const LAUNCHERS = ["claude", "codex", "cursor"] as const;
 
 describe("checkEngineContract", () => {
   it("finds no problem in the engines the server ships", () => {
     for (const name of WORKER_ENGINES) {
-      expect(checkEngineContract(ENGINES[name], Object.keys(WORKER_RUN_ENGINES))).toEqual([]);
+      expect(checkEngineContract(ENGINES[name], WORKER_LAUNCHERS)).toEqual([]);
     }
   });
 

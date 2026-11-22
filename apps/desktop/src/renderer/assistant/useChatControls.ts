@@ -8,7 +8,7 @@ import {
   type SettingsPatch,
 } from '../../shared/session-settings'
 import type { BotConnection } from './connection'
-import { useAssistant } from './context'
+import { useAssistant, useAssistantSelector } from './context'
 import { chatDefaultsStore } from './settings'
 
 export type Loaded =
@@ -58,11 +58,17 @@ export function useChatControls(
   const defaults = useSyncExternalStore(chatDefaultsStore.subscribe, chatDefaultsStore.get)
   const access = controlAccess(link.connected)
   const connected = link.connected
+  const pendingCreate = useAssistantSelector(
+    (state) =>
+      agentId !== null &&
+      !state.index.agents.some((agent) => agent.id === agentId) &&
+      state.optimistic.placeholders.some((agent) => agent.id === agentId),
+  )
 
   const [attempt, setAttempt] = useState({ count: 0, refresh: false })
 
   useEffect(() => {
-    if (!agentId || !connected) return
+    if (!agentId || !connected || pendingCreate) return
     let live = true
     const target = attempt.refresh
       ? { agentId, sessionKey, refresh: true }
@@ -74,7 +80,7 @@ export function useChatControls(
     return () => {
       live = false
     }
-  }, [store, agentId, sessionKey, connected, attempt])
+  }, [store, agentId, sessionKey, connected, pendingCreate, attempt])
 
   const reload = (refresh = false) => {
     setError(null)
