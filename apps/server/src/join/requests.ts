@@ -40,12 +40,12 @@ export function createDeviceRequests(initial: DeviceRequestHandlers = {}): Devic
     const controller = new AbortController();
     running.set(id, controller);
     const { signal } = controller;
-    const part = (data: DevicePart<DeviceRequestName>): void => {
+    const part = (data: PartFrame["data"]): void => {
       if (!signal.aborted) send({ part: id, data });
     };
     try {
-      const result = (await handler(params, { signal, part })) as DeviceResult<DeviceRequestName>;
-      if (!signal.aborted) send({ answer: id, ok: true, result });
+      const result = await handler(params, { signal, part });
+      if (!signal.aborted) send({ answer: id, ok: true, result } as AnswerFrame);
     } catch (error) {
       if (!signal.aborted) send({ answer: id, ok: false, error: errorOf(error) });
     } finally {

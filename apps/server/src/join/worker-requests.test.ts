@@ -90,7 +90,8 @@ describe("worker requests on a joined device", () => {
       { signal: new AbortController().signal, part: () => undefined },
     );
     const tmux = started?.tmux ?? "";
-    expect(started).toEqual({ tmux: expect.stringMatching(/^maru-runs:/), problem: null });
+    expect(tmux).toMatch(/^maru-runs:/);
+    expect(started?.problem).toBeNull();
     await until(() => windows(world.runEnv), (list) => list.includes(tmux), "the run window");
 
     const runDir = join(world.dataDir, "runs", tmux.split(":")[1] ?? "");
@@ -138,12 +139,14 @@ describe("worker requests on a joined device", () => {
         { worker: "wrk-2", engine: "claude-code", folder: world.work, prompt: "say hello", env: { "BAD NAME": SECRET } },
         context,
       ),
-    ).rejects.toMatchObject({ code: "invalid_params", message: expect.not.stringContaining(SECRET) });
+    ).rejects.toMatchObject({ code: "invalid_params", message: "env has a name that is not an environment variable name" });
     const missing = await handlers["worker.start"]?.(
       { worker: "wrk-2", engine: "claude-code", folder: join(world.work, "missing"), prompt: "say hello", env: { MARU_TEST_VALUE: SECRET } },
       context,
     );
-    expect(missing).toEqual({ tmux: null, problem: expect.not.stringContaining(SECRET) });
+    expect(missing?.tmux).toBeNull();
+    expect(missing?.problem).not.toContain(SECRET);
+    expect(missing?.problem).not.toBe("");
     expect(windows(world.runEnv)).toEqual([]);
   });
 });

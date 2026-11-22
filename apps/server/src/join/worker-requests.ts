@@ -50,7 +50,7 @@ async function startWorker(
 async function steerWorker(
   deps: WorkerRequestDeps,
   params: DeviceParams<"worker.steer">,
-): Promise<DeviceResult<"worker.steer">> {
+): Promise<Record<string, never>> {
   const run = openWorkerRun(deps, params.tmux);
   await steerRun(run.source, run.target, run.id, params.text);
   return {};
@@ -59,7 +59,7 @@ async function steerWorker(
 async function stopWorker(
   deps: WorkerRequestDeps,
   params: DeviceParams<"worker.stop">,
-): Promise<DeviceResult<"worker.stop">> {
+): Promise<Record<string, never>> {
   const run = openWorkerRun(deps, params.tmux);
   const problem = await stopRun(run.source, run.target, run.id);
   if (problem !== null) throw new MethodError("unavailable", problem);

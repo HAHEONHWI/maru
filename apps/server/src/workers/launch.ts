@@ -24,8 +24,9 @@ import { listDevices, readDevice, readFreeMemory } from "../devices/devices.js";
 import { listPins } from "../devices/pins.js";
 import { agentProblem } from "../agents/agents.js";
 import { agentsReady } from "../agents/detect.js";
-import { openSource, requireRunnable } from "../runs/runs.js";
+import { openSource } from "../runs/runs.js";
 import { readSettings } from "../settings/settings.js";
+import { joinedDeviceOf, requireWorkerDevice, startOnJoined, steerOnJoined, stopOnJoined, type JoinedDevice } from "./joined.js";
 import { placeWorker, type PlaceDevice, type PlaceInput } from "./place.js";
 import { nextWorkerStatus, type RunFact } from "./status.js";
 import { followWorkerTranscript, forgetTranscript, type TranscriptRun } from "./transcript.js";
@@ -52,11 +53,12 @@ export const WORKER_RUN_ENGINES: Readonly<Record<string, LaunchEngine>> = {
 
 const LIVE_CAPABILITIES: Worker["capabilities"] = ["steer", "stop", "rerun", "terminal"];
 const ENDED_CAPABILITIES: Worker["capabilities"] = ["rerun"];
+const JOINED_CAPABILITIES: Worker["capabilities"] = ["steer", "stop", "rerun"];
 const PROGRESS_MAX = 2000;
 const FOLLOW_UP_FILE = ".follow_up";
 const WATCH_INTERVAL_MS = 2_000;
 const STOP_POLL_MS = 100;
-export const TERMINAL_GONE = "the worker's terminal is gone";
+const TERMINAL_GONE = "the worker's terminal is gone";
 const HOME_FOLDER = "~";
 const LAUNCH_KINDS: ReadonlySet<Worker["kind"]> = new Set(["terminal", "local-agent"]);
 
@@ -92,7 +94,7 @@ export interface WorkerWatcher {
   stop(): Promise<void>;
 }
 
-export interface OpenRun {
+interface OpenRun {
   readonly source: RunsSource;
   readonly target: TmuxTarget;
   readonly id: RunId;
@@ -173,7 +175,7 @@ function placeDeviceOf(device: Device, freeMemory: number | null, agent: string 
 
 function problemWith(device: Device): string | null {
   if (device.revoked) return `the device ${device.name} is revoked`;
-  if (device.kind !== "primary" && device.kind !== "ssh") return `the device ${device.name} cannot run Workers`;
+  if (device.kind !== "primary" && device.kind !== "ssh" && device.kind !== "joined") return `the device ${device.name} cannot run Workers`;
   return null;
 }
 
@@ -193,9 +195,10 @@ export async function launchWorker(host: WorkerHost, id: string, place: WorkerPl
   const worker = readWorker(host.db, id);
   if (worker === null) throw new MethodError("not_found", `no worker ${id}`);
   const engine = runEngineOf(worker.engine);
-  const device = requireRunnable(host.db, place.device);
+  const device = requireWorkerDevice(host.db, place.device);
   await agentsReady(host);
   const problem = agentProblem(host.db, device, worker.engine);
+  if (device.kind === "joined") return launchOnJoined(host, worker, engine, device, place, problem);
   const opened = openSource(device, host.dataDir, host.runEnv);
   const outcome =
     problem !== null
@@ -209,6 +212,33 @@ export async function launchWorker(host: WorkerHost, id: string, place: WorkerPl
     ...(outcome.ok
       ? { status: "running", progress: null, tmux: `${opened.place.session}:${outcome.id}`, capabilities: LIVE_CAPABILITIES }
       : { status: "failed", progress: outcome.reason.slice(0, PROGRESS_MAX), tmux: null, capabilities: ENDED_CAPABILITIES }),
+  });
+  host.hub.flush();
+  return settled;
+}
+
+async function launchOnJoined(
+  host: WorkerHost,
+  worker: Worker,
+  engine: LaunchEngine,
+  device: JoinedDevice,
+  place: WorkerPlace,
+  problem: string | null,
+): Promise<Worker> {
+  const started =
+    problem !== null
+      ? ({ state: "failed", problem } as const)
+      : await startOnJoined(host.db, device, { worker: worker.id, engine, folder: place.folder, prompt: worker.prompt });
+  const settled = settleWorker(host, worker.id, {
+    device: device.id,
+    folder: place.folder,
+    stopRequested: false,
+    ...(place.reason === undefined ? {} : { placement: place.reason }),
+    ...(started.state === "running"
+      ? { status: "running", progress: null, tmux: started.tmux, capabilities: JOINED_CAPABILITIES }
+      : started.state === "offline"
+        ? { status: "needs-input", progress: started.problem, tmux: null, capabilities: [] }
+        : { status: "failed", progress: started.problem.slice(0, PROGRESS_MAX), tmux: null, capabilities: ENDED_CAPABILITIES }),
   });
   host.hub.flush();
   return settled;
@@ -271,10 +301,16 @@ export async function steerWorkerNow(host: WorkerHost, caller: Caller, params: P
   }
   if (steerKeys.get(host.db)?.get(params.key) === params.id) return;
   requireCapability(worker, "steer");
+  const joined = joinedDeviceOf(host.db, worker);
+  if (joined !== null) {
+    await steerOnJoined(host.db, joined, worker.tmux, params.text);
+    remember(steerKeys, host.db, params.key, params.id);
+    return;
+  }
   const run = openRun(host, worker);
   if (run === null) throw new MethodError("unavailable", TERMINAL_GONE);
   await steerRun(run.source, run.target, run.id, params.text);
-  remember(steerKeys, host.db, params.key, worker.id);
+  remember(steerKeys, host.db, params.key, params.id);
   await checkWorker(host, worker.id, true);
 }
 
@@ -284,10 +320,31 @@ export async function steerRun(source: RunsSource, target: TmuxTarget, id: RunId
   if (!(await typeInto(run, text))) throw new MethodError("unavailable", TERMINAL_GONE);
 }
 
-export function stopWorkerNow(host: WorkerHost, caller: Caller, params: Params<"worker.stop">): void {
+export function stopWorkerNow(host: WorkerHost, caller: Caller, params: Params<"worker.stop">): void | Promise<void> {
+  const owned = ownedWorker(host.db, caller, params.id);
+  const joined = joinedDeviceOf(host.db, owned);
+  if (joined !== null && owned.tmux !== null && owned.capabilities.includes("stop")) {
+    return stopJoinedWorker(host, caller, params, joined, owned.tmux);
+  }
   stopWorker(host, caller, params);
   const worker = readWorker(host.db, params.id);
   if (worker !== null && worker.tmux !== null && worker.stopRequested) beginStop(host, worker.id);
+}
+
+async function stopJoinedWorker(
+  host: WorkerHost,
+  caller: Caller,
+  params: Params<"worker.stop">,
+  device: JoinedDevice,
+  tmux: string,
+): Promise<void> {
+  await stopOnJoined(host.db, device, tmux);
+  stopWorker(host, caller, params);
+  const worker = readWorker(host.db, params.id);
+  if (worker === null || worker.tmux !== tmux) return;
+  const status = nextWorkerStatus({ status: worker.status, stopRequested: true, run: "stopped", turnEnded: false, followUp: false });
+  settleWorker(host, worker.id, { ...(status === null ? {} : { status }), capabilities: ENDED_CAPABILITIES });
+  host.hub.flush();
 }
 
 export function rerunWorkerNow(host: WorkerHost, caller: Caller, params: Params<"worker.rerun">): Worker | Promise<Worker> {
@@ -338,7 +395,8 @@ function openRun(host: WorkerHost, worker: Worker): OpenRun | null {
   if (worker.tmux === null || worker.device === null) return null;
   const parsed = parseWorkerTarget(worker.tmux);
   if (parsed === null) return null;
-  const device = requireRunnable(host.db, worker.device);
+  const device = requireWorkerDevice(host.db, worker.device);
+  if (device.kind === "joined") return null;
   return { source: openSource(device, host.dataDir, host.runEnv).source, target: parsed.target, id: parsed.id };
 }
 
@@ -374,6 +432,8 @@ function relaunch(host: WorkerHost, worker: Worker, place: WorkerPlace): Promise
 
 async function dropWindow(host: WorkerHost, worker: Worker): Promise<void> {
   try {
+    const joined = joinedDeviceOf(host.db, worker);
+    if (joined !== null && worker.tmux !== null) await stopOnJoined(host.db, joined, worker.tmux);
     const run = openRun(host, worker);
     if (run !== null) await run.source.tmux(["kill-window", "-t", windowArg(run.target)]);
   } catch {
@@ -402,7 +462,7 @@ async function watchOne(host: WorkerHost, id: string): Promise<void> {
 }
 
 async function localRun(host: WorkerHost, worker: Worker): Promise<TranscriptRun | null> {
-  if (worker.device === null || requireRunnable(host.db, worker.device).kind !== "primary") return null;
+  if (worker.device === null || readDevice(host.db, worker.device)?.kind !== "primary") return null;
   const run = openRun(host, worker);
   if (run === null) return null;
   const record = await run.source.find(run.id);
