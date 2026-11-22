@@ -23,6 +23,7 @@ export type AcpWorkerOptions = {
   readonly folder: string;
   readonly prompt: string;
   readonly mode?: PermissionMode;
+  readonly env?: NodeJS.ProcessEnv;
 };
 
 export type AcpTurn = {
@@ -36,7 +37,7 @@ export type AcpWorker = {
   readonly sessionId: string;
   readonly rows: readonly TranscriptRow[];
   readonly first: Promise<AcpTurn>;
-  readonly exited: Promise<void>;
+  readonly exited: Promise<number | null>;
   steer(prompt: string): Promise<AcpTurn>;
   stop(): Promise<void>;
   onRows(listener: AcpRowsListener): () => void;
@@ -70,7 +71,7 @@ export async function startAcpWorker(config: AcpEngineConfig, options: AcpWorker
   if (bin === undefined || bin.length === 0) throw new Error("the acp engine needs a command");
   const child = spawn(bin, [...config.command.slice(1)], {
     cwd: options.folder,
-    env: childEnv(config.env ?? {}),
+    env: childEnv(options.env ?? process.env, config.env ?? {}),
     stdio: ["pipe", "pipe", "ignore"],
   });
   const stdin = child.stdin;
@@ -89,17 +90,17 @@ export async function startAcpWorker(config: AcpEngineConfig, options: AcpWorker
     },
     request: (method, params) => answerPermission(state, method, params),
   });
-  let resolveExited: () => void = () => undefined;
-  const exited = new Promise<void>((resolve) => {
+  let resolveExited: (code: number | null) => void = () => undefined;
+  const exited = new Promise<number | null>((resolve) => {
     resolveExited = resolve;
   });
   child.on("error", (error) => {
     peer.fail(error);
-    resolveExited();
+    resolveExited(null);
   });
-  child.on("exit", () => {
+  child.on("exit", (code) => {
     peer.fail(new Error("the acp agent exited"));
-    resolveExited();
+    resolveExited(code);
   });
   let chain: Promise<unknown> = Promise.resolve();
   const sequence = (prompt: string): Promise<AcpTurn> => {
@@ -290,9 +291,9 @@ function delay(ms: number): Promise<void> {
   });
 }
 
-function childEnv(extra: Readonly<Record<string, string>>): NodeJS.ProcessEnv {
+function childEnv(base: NodeJS.ProcessEnv, extra: Readonly<Record<string, string>>): NodeJS.ProcessEnv {
   const env: NodeJS.ProcessEnv = {};
-  for (const [key, value] of Object.entries(process.env)) {
+  for (const [key, value] of Object.entries(base)) {
     if (typeof value === "string") env[key] = value;
   }
   for (const [key, value] of Object.entries(extra)) env[key] = value;

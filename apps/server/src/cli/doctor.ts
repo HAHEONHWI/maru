@@ -13,7 +13,7 @@ import {
   readSignIn,
 } from "../engines/index.js";
 import type { Runner, WorkerEngine } from "../engines/index.js";
-import { WORKER_RUN_ENGINES } from "../workers/launch.js";
+import { WORKER_LAUNCHERS } from "../workers/launch.js";
 import { readConfig } from "../daemon/config.js";
 import { DaemonError, errorCode } from "../daemon/errors.js";
 import { assertLoopbackHost, dataPaths, permissionBits, SOCKET_MODE } from "../daemon/paths.js";
@@ -35,7 +35,7 @@ export async function runDoctor(dataDir: string): Promise<DoctorCheck[]> {
   const daemon = await checkDaemon(paths.socketPath);
   const health = await checkHealth(daemon.status);
   const claude = await checkClaude();
-  const engines = await checkEngines(Object.keys(WORKER_RUN_ENGINES));
+  const engines = await checkEngines(WORKER_LAUNCHERS);
   return [directory, config, socket, daemon.check, health, claude, ...engines];
 }
 

@@ -1,8 +1,10 @@
 import { spawn } from "node:child_process";
 import { PERMISSION_MODES } from "@chaeyn/maru-protocol";
 import type { PermissionMode } from "@chaeyn/maru-protocol";
+import { acpEngine } from "./acp.js";
+import { ACP_ENGINES, ACP_ENGINE_NAMES, type AcpEngineName } from "./acp-engines.js";
 
-export const WORKER_ENGINES = ["claude", "codex", "cursor"] as const;
+export const WORKER_ENGINES = ["claude", "codex", "cursor", ...ACP_ENGINE_NAMES] as const;
 
 export type WorkerEngineName = (typeof WORKER_ENGINES)[number];
 
@@ -16,7 +18,12 @@ export interface WorkerEngine {
   readonly modes: Readonly<Partial<Record<PermissionMode, readonly string[]>>>;
 }
 
+const ACP_WORKER_ENGINES = Object.fromEntries(
+  ACP_ENGINE_NAMES.map((name) => [name, acpEngine(ACP_ENGINES[name])]),
+) as Readonly<Record<AcpEngineName, WorkerEngine>>;
+
 export const ENGINES: Readonly<Record<WorkerEngineName, WorkerEngine>> = {
+  ...ACP_WORKER_ENGINES,
   claude: {
     name: "claude",
     label: "Claude Code",
@@ -117,6 +124,7 @@ export function engineCapabilities(
   engine: WorkerEngine,
 ): readonly ("steer" | "stop" | "rerun" | "terminal" | "transcript")[] {
   if (engine.transcript === "none") return ["steer", "stop", "rerun", "terminal"];
+  if (engine.transcript === "live") return ["steer", "stop", "rerun", "transcript"];
   return ["steer", "stop", "rerun", "terminal", "transcript"];
 }
 

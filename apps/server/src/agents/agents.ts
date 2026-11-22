@@ -3,6 +3,7 @@ import type { Agent, Device, Params } from "@chaeyn/maru-protocol";
 import { appendEvent, withTransaction } from "../db/database.js";
 import { int, text, type Row } from "../db/rows.js";
 import { readDevice } from "../devices/devices.js";
+import { acpEngineEntry } from "../engines/acp-engines.js";
 import { workerEngineName } from "../engines/followers.js";
 import { MethodError } from "../protocol/errors.js";
 
@@ -60,6 +61,8 @@ export function disconnectAgent(db: DatabaseSync, params: Params<"agent.disconne
 }
 
 export function agentProblem(db: DatabaseSync, device: Device, engine: string | null): string | null {
+  const acp = acpEngineEntry(engine);
+  if (acp !== null && device.kind !== "primary") return `${acp.label} runs Workers on the primary only, not on the device ${device.name}`;
   if (device.kind === "ssh") return null;
   const name = workerEngineName(engine);
   if (name === null) return null;

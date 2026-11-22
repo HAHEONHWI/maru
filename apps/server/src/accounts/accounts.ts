@@ -372,13 +372,13 @@ async function discardKey(secrets: SecretStore, id: string): Promise<void> {
   }
 }
 
-function lockedError(secrets: SecretStore): MethodError {
+export function lockedError(secrets: SecretStore): MethodError {
   const reason = secrets.reason();
   const mismatch = reason.includes("does not open") || reason.includes("will not overwrite");
   return new MethodError(mismatch ? "unavailable" : "no_key_source", clip(reason.length > 0 ? reason : "no sealing key"));
 }
 
-function rethrowSeal(error: unknown): never {
+export function rethrowSeal(error: unknown): never {
   if (error instanceof MethodError) throw error;
   if (error instanceof DaemonError) {
     if (error.code === "no-key") throw new MethodError("no_key_source", clip(error.message), { cause: error });
