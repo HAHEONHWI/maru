@@ -7,6 +7,7 @@ import {
   type ResponseFrame,
 } from "@chaeyn/maru-protocol";
 import { checkHello } from "../devices/devices.js";
+import { deviceAsks, type DeviceConnection } from "../join/ask.js";
 import { dispatch, type Services } from "./dispatch.js";
 import { newestSeq, planResume } from "./events.js";
 import type { Subscriber } from "./hub.js";
@@ -21,7 +22,7 @@ export interface Transport {
 
 type State =
   | { readonly kind: "challenged"; readonly nonce: string }
-  | { readonly kind: "live"; readonly subscriber: Subscriber }
+  | { readonly kind: "live"; readonly subscriber: Subscriber; readonly connection: DeviceConnection }
   | { readonly kind: "closed" };
 
 /**
@@ -82,9 +83,18 @@ export class Session {
     }
   }
 
+  deviceFrame(value: unknown): void {
+    const state = this.#state;
+    if (state.kind !== "live" || !this.#services.hub.has(state.subscriber)) return;
+    deviceAsks(this.#services.db).receive(state.connection, value);
+  }
+
   /** The socket is gone. */
   closed(): void {
-    if (this.#state.kind === "live") this.#services.hub.remove(this.#state.subscriber);
+    if (this.#state.kind === "live") {
+      this.#services.hub.remove(this.#state.subscriber);
+      deviceAsks(this.#services.db).detach(this.#state.connection);
+    }
     this.#state = { kind: "closed" };
   }
 
@@ -115,8 +125,15 @@ export class Session {
         transport.close(code, reason);
       },
     };
-    this.#state = { kind: "live", subscriber };
+    const connection: DeviceConnection = {
+      device: params.device,
+      send: (text) => {
+        transport.send(text);
+      },
+    };
+    this.#state = { kind: "live", subscriber, connection };
     hub.add(subscriber);
+    deviceAsks(db).attach(connection);
   }
 
   #refuse(id: number, code: "hello_required", message: string): void {

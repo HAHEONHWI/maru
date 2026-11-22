@@ -15,7 +15,7 @@ import { rowChanges } from "../engines/rows.js";
 import type { TranscriptRow } from "../engines/transcript.js";
 import type { Caller } from "../protocol/dispatch.js";
 import { MethodError } from "../protocol/errors.js";
-import { requireRunnable } from "../runs/runs.js";
+import { requireWorkerDevice } from "./joined.js";
 import { readSettings } from "../settings/settings.js";
 import { redactStoredText } from "../tools/redact.js";
 import type { WorkerHost, WorkerPlace } from "./launch.js";
@@ -52,7 +52,7 @@ export function isAcpWorker(worker: Pick<Worker, "engine">): boolean {
 export async function launchAcpWorker(host: WorkerHost, worker: Worker, place: WorkerPlace): Promise<Worker> {
   const entry = acpEngineEntry(worker.engine);
   if (entry === null) throw new MethodError("invalid_params", `the engine ${worker.engine ?? ""} is not an ACP engine`);
-  const device = requireRunnable(host.db, place.device);
+  const device = requireWorkerDevice(host.db, place.device);
   await agentsReady(host);
   await endLive(host.db, worker.id);
   const base: WorkerPatch = {

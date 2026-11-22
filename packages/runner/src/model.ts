@@ -367,6 +367,7 @@ export interface LaunchInput {
   readonly ownerSession?: string | null
   
   readonly notify?: boolean
+  readonly env?: Readonly<Record<string, string>>
 }
 
 export type LaunchResult =

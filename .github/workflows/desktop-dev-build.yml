@@ -37,9 +37,12 @@ jobs:
       version: ${{ steps.version.outputs.version }}
     steps:
       - uses: actions/checkout@v7
+      # No npm cache: this job only runs one Node script, and setup-node would
+      # otherwise download the ~1.2 GB npm cache (packageManager field).
       - uses: actions/setup-node@v7
         with:
           node-version: 24
+          package-manager-cache: false
       - id: version
         run: |
           set -euo pipefail

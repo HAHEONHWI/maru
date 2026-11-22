@@ -30,8 +30,9 @@ On the Mac that will build:
    `codesign`, `spctl`, and `xcrun stapler` work. A full Xcode.app is fine too.
 2. Install **Node.js 24** (the version `setup-npm` expects). Do not rely on
    global `npm install -g` for CI; workflows use the repo’s
-   `.github/actions/setup-npm` composite (Node 24 + `actions/cache` for npm and
-   `node_modules`).
+   `.github/actions/setup-npm` composite (Node 24 + `npm ci`). On self-hosted
+   runners it skips the Actions caches for npm and `node_modules` and installs
+   from the runner's own `~/.npm`.
 3. In the GitHub repo: **Settings → Actions → Runners → New self-hosted runner**,
    choose macOS ARM64, and follow the download / config commands GitHub shows.
 4. When `config.sh` asks for labels, include `maru-mac` (plus the defaults).
