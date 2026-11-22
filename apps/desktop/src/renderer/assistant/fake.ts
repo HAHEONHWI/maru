@@ -790,7 +790,7 @@ function seedTranscripts(): Record<string, Message[]> {
   }
 }
 
-let routines: Routine[] = [
+const routines: Routine[] = [
   {
     id: 'r-morning',
     name: 'Morning briefing',
@@ -1236,6 +1236,7 @@ export function importedChatHistory(): Message[] {
 }
 
 export type FakeAssistantOptions = {
+  empty?: boolean
   /** Prepends this many synthetic messages to the first bot's chat and streams a long reply. */
   longThread?: number
   importedHistory?: boolean
@@ -1246,25 +1247,32 @@ export type FakeAssistantOptions = {
 }
 
 export function createFakeAssistant(options: FakeAssistantOptions = {}): AssistantApi {
-  const longThread = Math.max(0, Math.floor(options.longThread ?? 0))
-  const groupThread = options.groupThread === true
-  const serverBot = options.serverBot === true
+  const empty = options.empty === true
+  const botList: Agent[] = empty ? [] : [...agents]
+  let routineList: Routine[] = empty ? [] : [...routines]
+  const longThread = empty ? 0 : Math.max(0, Math.floor(options.longThread ?? 0))
+  const groupThread = !empty && options.groupThread === true
+  const serverBot = !empty && options.serverBot === true
   const reply = longThread > 0 ? LONG_REPLY : REPLY
   const listeners = new Set<(push: AssistantPush) => void>()
-  const sessions = [
-    ...seeds.map((seed) => toSession(seed, false)),
-    ...briefingSeeds.map((seed) => toSession(seed, true)),
-  ]
+  const sessions = empty
+    ? []
+    : [
+        ...seeds.map((seed) => toSession(seed, false)),
+        ...briefingSeeds.map((seed) => toSession(seed, true)),
+      ]
   const demo = seedPriceCheck(Date.now() - 24 * SECOND)
-  const transcripts: Record<string, Message[]> = {
-    ...seedTranscripts(),
-    [PRICES_KEY]: demo.transcript,
-    ...Object.fromEntries(demo.children.map((child) => [child.key, child.history])),
-  }
+  const transcripts: Record<string, Message[]> = empty
+    ? {}
+    : {
+        ...seedTranscripts(),
+        [PRICES_KEY]: demo.transcript,
+        ...Object.fromEntries(demo.children.map((child) => [child.key, child.history])),
+      }
   if (serverBot) {
-    if (!agents.some((agent) => agent.id === SERVER_BOT.id)) agents.push(SERVER_BOT)
-    routines = [
-      ...routines.filter((routine) => routine.backend !== 'maru-server'),
+    if (!botList.some((agent) => agent.id === SERVER_BOT.id)) botList.push(SERVER_BOT)
+    routineList = [
+      ...routineList.filter((routine) => routine.backend !== 'maru-server'),
       ...serverRoutines(),
     ]
     transcripts[SERVER_BOT_KEY] = seedServerThread()
@@ -1275,7 +1283,7 @@ export function createFakeAssistant(options: FakeAssistantOptions = {}): Assista
       ),
     )
   }
-  if (options.importedHistory === true) {
+  if (!empty && options.importedHistory === true) {
     transcripts[LONG_THREAD_KEY] = [
       ...importedChatHistory(),
       ...(transcripts[LONG_THREAD_KEY] ?? []),
@@ -1329,7 +1337,7 @@ export function createFakeAssistant(options: FakeAssistantOptions = {}): Assista
   if (chiefPlan) reactions['agent:chief:main'] = { [chiefPlan.id]: { '👍': 1 } }
   const summaries = (counts: Record<string, number> = {}) =>
     Object.entries(counts).map(([emoji, count]) => ({ emoji, count }))
-  let subagents = demo.subagents
+  let subagents = empty ? [] : demo.subagents
   const researchBattery: Run = {
     runId: 'fake-run-research',
     sessionKey: 'agent:research:battery',
@@ -1343,47 +1351,49 @@ export function createFakeAssistant(options: FakeAssistantOptions = {}): Assista
     error: null,
     steps: [],
   }
-  let runs: Run[] = [
-    demo.run,
-    ...demo.children.map((child) => child.run),
-    ...(groupThread ? [] : [researchBattery]),
-    {
-      runId: 'fake-run-trends',
-      sessionKey: 'agent:trends:digest',
-      agentId: 'trends',
-      state: 'error',
-      startedAt: at(1, 19, 0),
-      endedAt: at(1, 19, 2),
-      progress: null,
-      draft: '',
-      error: 'Source feed timed out',
-      steps: [],
-    },
-    {
-      runId: 'fake-run-chief',
-      sessionKey: 'agent:chief:main',
-      agentId: 'chief',
-      state: 'done',
-      startedAt: at(0, 16, 31),
-      endedAt: at(0, 16, 33),
-      progress: null,
-      draft: '',
-      error: null,
-      steps: [],
-    },
-    {
-      runId: 'fake-run-brief',
-      sessionKey: 'agent:briefing:cron:morning-today',
-      agentId: 'briefing',
-      state: 'done',
-      startedAt: at(0, 7, 29),
-      endedAt: at(0, 7, 30),
-      progress: null,
-      draft: '',
-      error: null,
-      steps: [],
-    },
-  ]
+  let runs: Run[] = empty
+    ? []
+    : [
+        demo.run,
+        ...demo.children.map((child) => child.run),
+        ...(groupThread ? [] : [researchBattery]),
+        {
+          runId: 'fake-run-trends',
+          sessionKey: 'agent:trends:digest',
+          agentId: 'trends',
+          state: 'error',
+          startedAt: at(1, 19, 0),
+          endedAt: at(1, 19, 2),
+          progress: null,
+          draft: '',
+          error: 'Source feed timed out',
+          steps: [],
+        },
+        {
+          runId: 'fake-run-chief',
+          sessionKey: 'agent:chief:main',
+          agentId: 'chief',
+          state: 'done',
+          startedAt: at(0, 16, 31),
+          endedAt: at(0, 16, 33),
+          progress: null,
+          draft: '',
+          error: null,
+          steps: [],
+        },
+        {
+          runId: 'fake-run-brief',
+          sessionKey: 'agent:briefing:cron:morning-today',
+          agentId: 'briefing',
+          state: 'done',
+          startedAt: at(0, 7, 29),
+          endedAt: at(0, 7, 30),
+          progress: null,
+          draft: '',
+          error: null,
+          steps: [],
+        },
+      ]
   if (groupThread) {
     const groupStartedAt = Date.now() - 3 * SECOND
     const sessionKey = groupSessionKey('chief', 'design-review')
@@ -1565,9 +1575,9 @@ export function createFakeAssistant(options: FakeAssistantOptions = {}): Assista
     for (const listener of listeners) listener(push)
   }
   const index = (): AssistantIndex => ({
-    agents,
+    agents: [...botList],
     sessions: [...sessions],
-    routines,
+    routines: [...routineList],
     server: options.server ?? { kind: 'connected' },
   })
   const setRun = (run: Run) => {
@@ -1603,7 +1613,7 @@ export function createFakeAssistant(options: FakeAssistantOptions = {}): Assista
     if (subagent) setSubagent({ ...subagent, state: 'done', activity: 'Reported back', endedAt })
   }
   const [first] = demo.children
-  if (first) later(first.key, 8 * SECOND, () => finishChild(first))
+  if (!empty && first) later(first.key, 8 * SECOND, () => finishChild(first))
 
   const touch = (sessionKey: string, title: string, preview: string) => {
     const position = sessions.findIndex((session) => session.key === sessionKey)
@@ -1659,7 +1669,7 @@ export function createFakeAssistant(options: FakeAssistantOptions = {}): Assista
       if (replaceId && replaced < 0) return { ok: false, error: 'message entry not found' }
       if (replaced >= 0) transcripts[sessionKey] = history.slice(0, replaced)
       const quoted = replyToId ? history.find((message) => message.id === replyToId) : undefined
-      const agentName = agents.find((agent) => agent.id === agentId)?.name ?? null
+      const agentName = botList.find((agent) => agent.id === agentId)?.name ?? null
       append(
         sessionKey,
         msg('user', text, Date.now(), {
@@ -1733,9 +1743,9 @@ export function createFakeAssistant(options: FakeAssistantOptions = {}): Assista
       )
     },
     async setRoutineEnabled(id, enabled) {
-      const current = routines.find((routine) => routine.id === id)
+      const current = routineList.find((routine) => routine.id === id)
       if (!current) return { ok: false, error: `Unknown routine ${id}` }
-      routines = routines.map((routine) =>
+      routineList = routineList.map((routine) =>
         routine.id === id
           ? {
               ...routine,
@@ -1748,7 +1758,7 @@ export function createFakeAssistant(options: FakeAssistantOptions = {}): Assista
       return { ok: true }
     },
     async updateRoutineSchedule(id, schedule) {
-      const current = routines.find((routine) => routine.id === id)
+      const current = routineList.find((routine) => routine.id === id)
       if (!current) return { ok: false, error: `Unknown routine ${id}` }
       let patch: Partial<Routine>
       if (schedule.kind === 'every') {
@@ -1764,7 +1774,7 @@ export function createFakeAssistant(options: FakeAssistantOptions = {}): Assista
         if (!built.ok) return { ok: false, error: built.error }
         patch = { cronExpr: built.expr, tz: built.tz, schedule: built.schedule }
       }
-      routines = routines.map((routine) =>
+      routineList = routineList.map((routine) =>
         routine.id === id
           ? {
               ...routine,
@@ -1777,14 +1787,14 @@ export function createFakeAssistant(options: FakeAssistantOptions = {}): Assista
       return { ok: true }
     },
     async runRoutine(id) {
-      const routine = routines.find((row) => row.id === id)
+      const routine = routineList.find((row) => row.id === id)
       if (!routine) return { ok: false, error: `Unknown routine ${id}` }
-      routines = routines.map((row) => (row.id === id ? { ...row, lastStatus: 'ok' } : row))
+      routineList = routineList.map((row) => (row.id === id ? { ...row, lastStatus: 'ok' } : row))
       emit({ type: 'index', index: index() })
       return { ok: true }
     },
     async openRoutineSession(id) {
-      const routine = routines.find((row) => row.id === id)
+      const routine = routineList.find((row) => row.id === id)
       if (!routine) return { ok: false, error: `Unknown routine ${id}` }
       if (!routine.sessionKey) return { ok: false, error: 'No session yet for this routine' }
       return { ok: true, sessionKey: routine.sessionKey }
@@ -1799,10 +1809,10 @@ export function createFakeAssistant(options: FakeAssistantOptions = {}): Assista
           .replace(/^-+|-+$/g, '') || 'bot'
       let agentId = slug
       let suffix = 2
-      while (agents.some((agent) => agent.id === agentId)) {
+      while (botList.some((agent) => agent.id === agentId)) {
         agentId = `${slug}-${String(suffix++)}`
       }
-      agents.push({
+      botList.push({
         id: agentId,
         name,
         emoji: input.emoji?.trim() || null,
@@ -1816,18 +1826,18 @@ export function createFakeAssistant(options: FakeAssistantOptions = {}): Assista
       return { ok: true, agentId }
     },
     async deleteAgent(agentId) {
-      const target = agents.find((agent) => agent.id === agentId)
+      const target = botList.find((agent) => agent.id === agentId)
       if (!target) return { ok: false, error: 'Unknown bot.' }
       if (target.isDefault) return { ok: false, error: 'The default bot cannot be deleted.' }
-      const indexOf = agents.indexOf(target)
-      agents.splice(indexOf, 1)
+      const indexOf = botList.indexOf(target)
+      botList.splice(indexOf, 1)
       emit({ type: 'index', index: index() })
       return { ok: true }
     },
     async modelChains() {
       return {
         ok: true as const,
-        chains: agents.map((agent) => ({
+        chains: botList.map((agent) => ({
           agentId: agent.id,
           name: agent.name,
           primary: chains.get(agent.id)?.primary ?? MODELS[0]?.ref ?? null,

@@ -268,7 +268,11 @@ function Panel() {
             onCollapseToRail={collapseSidebarToRail}
             onResizeDragChange={setResizing}
           />
-          <Workspace onOpenConnection={() => openSettings('connection')} />
+          <Workspace
+            onOpenConnection={() => openSettings('connection')}
+            onNewBot={openNewBot}
+            onOpenAccount={() => openSettings('account')}
+          />
           <RightRail
             width={rightRail.width}
             widthMin={rightRail.min}

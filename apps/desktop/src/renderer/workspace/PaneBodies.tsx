@@ -303,12 +303,16 @@ function ChatPaneBody({
   maximized,
   concealed,
   onOpenConnection,
+  onNewBot,
+  onOpenAccount,
 }: {
   pane: PaneNode
   focused: boolean
   maximized: boolean
   concealed?: boolean
   onOpenConnection(): void
+  onNewBot?(): void
+  onOpenAccount?(): void
 }) {
   const state = useAssistantState()
   const agent = selectCurrentAgent(state)
@@ -335,7 +339,12 @@ function ChatPaneBody({
       leadingActions={<ChatLibraryMenu />}
       onClose={closePane}
     >
-      <Conversation onOpenConnection={onOpenConnection} visible={!concealed} />
+      <Conversation
+        onOpenConnection={onOpenConnection}
+        onNewBot={onNewBot}
+        onOpenAccount={onOpenAccount}
+        visible={!concealed}
+      />
     </PaneShell>
   )
 }
@@ -826,6 +835,8 @@ export function PaneBody({
   concealed = false,
   pointerPassthrough = false,
   onOpenConnection,
+  onNewBot,
+  onOpenAccount,
 }: {
   pane: PaneNode
   focused: boolean
@@ -834,6 +845,8 @@ export function PaneBody({
   concealed?: boolean
   pointerPassthrough?: boolean
   onOpenConnection(): void
+  onNewBot?(): void
+  onOpenAccount?(): void
 }) {
   if (pane.kind === 'chat') {
     return (
@@ -843,6 +856,8 @@ export function PaneBody({
         maximized={maximized}
         concealed={concealed}
         onOpenConnection={onOpenConnection}
+        onNewBot={onNewBot}
+        onOpenAccount={onOpenAccount}
       />
     )
   }
