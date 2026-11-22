@@ -105,6 +105,24 @@ describe("resolveEngine", () => {
     expect(await resolveEngine(ENGINES.kiro, env)).toMatchObject({ found: true, path: local });
   });
 
+  it("checks every folder for Grok Build, its installer's ~/.grok/bin last, and names each one when it is missing", async () => {
+    const { home, prefix, first } = await box();
+    const env = { HOME: home, PATH: first, npm_config_prefix: prefix };
+    const checked = [
+      join(first, "grok"),
+      join(home, ".local", "bin", "grok"),
+      "/opt/homebrew/bin/grok",
+      "/usr/local/bin/grok",
+      join(home, ".npm-global", "bin", "grok"),
+      join(prefix, "bin", "grok"),
+      join(home, ".grok", "bin", "grok"),
+    ];
+    expect(await resolveEngine(ENGINES.grok, env)).toEqual({ found: false, checked });
+    expect(notInstalledText(ENGINES.grok, checked)).toBe(`Grok Build is not installed on this device. Checked: ${checked.join(", ")}`);
+    const own = await dummy(join(home, ".grok", "bin"), "grok");
+    expect(await resolveEngine(ENGINES.grok, env)).toMatchObject({ found: true, path: own });
+  });
+
   it("skips a file that is not executable and a folder with the binary's name", async () => {
     const { home, prefix, first, second } = await box();
     await dummy(first, "codex", 0o644);
