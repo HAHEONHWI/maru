@@ -132,6 +132,24 @@ describe('launch script', () => {
     for (const name of await readdir(dir)) expect(await readFile(join(dir, name), 'utf8')).not.toContain('MARU_TEST_VALUE')
   })
 
+  it('runs a given absolute CLI path with its folder on PATH, and reports a missing one', async () => {
+    const plan = { place, key, engine: 'codex', folder: '~/code/app', prompt: 'Say hello', ownerSession: null, notify: true } as const
+    const elsewhere = join(home, 'tools dir & 100%')
+    await mkdir(elsewhere)
+    const cli = join(elsewhere, 'codex')
+    await writeFile(cli, '#!/bin/sh\nexit 0\n')
+    await chmod(cli, 0o755)
+    const script = launchScript({ ...plan, bin: cli })
+    expect(script).not.toContain('command -v codex')
+    const result = await exec('sh -s', script)
+    expect(result.ok && parseLaunch(result.stdout, 'This Mac', 'codex')).toMatchObject({ ok: true })
+    const command = (await tmuxCalls()).find((call) => call[0] === 'new-session')?.at(-1) ?? ''
+    const seen = await exec(`set -- ${command.slice(command.indexOf('exec env ') + 'exec env '.length)}; printf '%s|%s' "$1" "$6"`)
+    expect(seen.ok && seen.stdout).toBe(`PATH=${elsewhere}:${bin}:/usr/bin:/bin:${home}/.local/bin:/opt/homebrew/bin:/usr/local/bin|${cli}`)
+    const missing = await exec('sh -s', launchScript({ ...plan, bin: join(home, 'no-such-codex') }))
+    expect(missing.ok && parseLaunch(missing.stdout, 'This Mac', 'codex')).toEqual({ ok: false, reason: 'Codex is not installed on This Mac.' })
+  })
+
   it('records the owning bot session and notify flag in meta.txt', async () => {
     const stdout = await exec(
       'sh -s',

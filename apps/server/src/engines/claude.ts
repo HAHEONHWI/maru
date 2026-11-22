@@ -2,7 +2,7 @@
  * Claude Code as the only engine of the `agent` wire (spec 0027 §2.2).
  * Codex is a Worker engine, not a model on this wire.
  */
-import { spawn } from "node:child_process";
+import { ENGINES, detectEngine, engineRunner } from "./worker.js";
 
 export const CLAUDE_ADAPTER_PACKAGE = "@agentclientprotocol/claude-agent-acp";
 export const CLAUDE_ADAPTER_VERSION = "0.108.1";
@@ -54,46 +54,21 @@ export function readClaudeSignIn(result: unknown): ClaudeSignIn {
 export type ClaudeCli = {
   readonly installed: boolean;
   readonly version: string | null;
+  readonly checked?: readonly string[];
 };
 
-/** `claude --version`, or not installed. A slow binary is treated as absent. */
-export function detectClaudeCli(): Promise<ClaudeCli> {
-  return new Promise((resolve) => {
-    let settled = false;
-    const finish = (value: ClaudeCli): void => {
-      if (settled) return;
-      settled = true;
-      clearTimeout(timer);
-      resolve(value);
-    };
-    const child = spawn("claude", ["--version"], { stdio: ["ignore", "pipe", "ignore"] });
-    const timer = setTimeout(() => {
-      child.kill("SIGKILL");
-      finish({ installed: false, version: null });
-    }, 2_000);
-    let out = "";
-    const stdout = child.stdout;
-    stdout.setEncoding("utf8");
-    stdout.on("data", (chunk: string) => {
-      out += chunk;
-    });
-    child.on("error", () => {
-      finish({ installed: false, version: null });
-    });
-    child.on("close", (code) => {
-      if (code !== 0) {
-        finish({ installed: false, version: null });
-        return;
-      }
-      const line = out.split("\n")[0]?.trim() ?? "";
-      finish(line.length === 0 ? { installed: false, version: null } : { installed: true, version: line.slice(0, 80) });
-    });
-  });
+export function detectClaudeCli(env: NodeJS.ProcessEnv = process.env): Promise<ClaudeCli> {
+  return detectEngine(ENGINES.claude, engineRunner(env));
 }
 
 export function claudeDoctorDetail(detected: ClaudeCli): string {
-  const cli = detected.installed && detected.version !== null ? detected.version : "not installed";
+  const cli = detected.installed && detected.version !== null ? detected.version : missingText(detected);
   return `adapter ${CLAUDE_ADAPTER_PACKAGE}@${CLAUDE_ADAPTER_VERSION}, tools off, ${CLAUDE_ENGINE.signInMethod}, CLI ${cli}`;
+}
+
+function missingText(detected: ClaudeCli): string {
+  if (detected.checked === undefined) return "not installed";
+  return `not installed (checked: ${detected.checked.join(", ")})`;
 }
 
 function readText(value: unknown, ...keys: string[]): string | undefined {
