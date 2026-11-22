@@ -255,6 +255,9 @@ async function openListeners(options: ServeOptions, paths: DataPaths, host: stri
     ...(options.mediaLimitBytes === undefined ? {} : { mediaLimitBytes: options.mediaLimitBytes }),
     ...(options.loadProvider === undefined ? {} : { loadProvider: options.loadProvider }),
     loadPty: options.loadPty ?? loadNodePty,
+    log: (level, event, fields) => {
+      logger.write(level, event, fields);
+    },
   };
   holder.services = services;
   const tcp = createServer(handleHttp(() => snapshot(state), services, "tcp"));

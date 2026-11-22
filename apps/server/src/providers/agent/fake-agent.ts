@@ -2,6 +2,7 @@
  * A scripted ACP agent for tests. Spawned as a process. Markers in the prompt:
  * MARU_FAKE_WAIT, MARU_FAKE_FAIL, MARU_FAKE_SHELL <command>, MARU_FAKE_READ <path>,
  * MARU_FAKE_PERMISSION, MARU_FAKE_LIMIT. MARU_FAKE_DIR receives pid, ready, and cancel files.
+ * An auth file that says `hang` never answers auth/status; `silent` never answers initialize.
  */
 import { spawn, type ChildProcess } from "node:child_process";
 import { readFileSync, writeFileSync } from "node:fs";
@@ -149,7 +150,11 @@ function authState(): string {
   }
 }
 
+const NEVER = new Promise<never>(() => undefined);
+
 async function handle(method: string, params: unknown): Promise<unknown> {
+  if (method === "initialize" && authState() === "silent") return NEVER;
+  if (method === "auth/status" && authState() === "hang") return NEVER;
   if (method === "initialize") {
     return {
       protocolVersion: 1,

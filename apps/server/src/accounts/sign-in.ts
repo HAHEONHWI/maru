@@ -1,3 +1,8 @@
+import { randomUUID } from "node:crypto";
+import type { EventData } from "@chaeyn/maru-protocol";
+import { notInstalledText, resolveEngine, withBinDir, type EngineBinary } from "../engines/resolve.js";
+import { MethodError } from "../protocol/errors.js";
+
 export const SIGN_IN_SESSION_MS = 15 * 60 * 1000;
 
 const OUTPUT_LIMIT = 32_768;
@@ -8,6 +13,50 @@ const ANSI = new RegExp(`${ESC}\\][^${BEL}${ESC}]*(?:${BEL}|${ESC}\\\\)|${ESC}\\
 export type SignInOutcome = { readonly outcome: "ok" } | { readonly outcome: "failed"; readonly error: string };
 
 export type StopReason = "timeout" | "cancel" | "replaced";
+
+export const STOPPED_TEXT: Readonly<Record<StopReason, string>> = {
+  timeout: "the sign-in timed out; start again",
+  cancel: "the sign-in was cancelled",
+  replaced: "a newer sign-in replaced this one",
+};
+
+export type SignInEvent = EventData<"account.signIn">;
+export type SignInPhase = SignInEvent["phase"];
+export type SignInDetail = Pick<SignInEvent, "url" | "userCode" | "reason">;
+
+export interface SignInProgress {
+  readonly id: string;
+  emit(phase: SignInPhase, detail?: SignInDetail): void;
+}
+
+export const SILENT_PROGRESS: SignInProgress = { id: "sgn-silent", emit: () => undefined };
+
+const TERMINAL_PHASES: ReadonlySet<SignInPhase> = new Set(["done", "failed"]);
+
+export function signInProgress(
+  account: string,
+  engine: SignInEvent["engine"],
+  send: (event: SignInEvent) => void,
+): SignInProgress {
+  const id = `sgn-${randomUUID()}`;
+  let ended = false;
+  return {
+    id,
+    emit(phase, detail = {}) {
+      if (ended) return;
+      ended = TERMINAL_PHASES.has(phase);
+      send({ signIn: id, account, engine, phase, ...cleanDetail(detail) });
+    },
+  };
+}
+
+function cleanDetail(detail: SignInDetail): SignInDetail {
+  return {
+    ...(detail.url === undefined ? {} : { url: detail.url }),
+    ...(detail.userCode === undefined ? {} : { userCode: detail.userCode }),
+    ...(detail.reason === undefined ? {} : { reason: detail.reason.slice(0, 2000) }),
+  };
+}
 
 export interface LoginHandle {
   write(data: string): void;
@@ -24,6 +73,7 @@ export type LoginStarter = (sink: LoginSink) => LoginHandle;
 export interface SignInSession {
   readonly key: string;
   readonly handle: LoginHandle;
+  readonly progress: SignInProgress;
   output: string;
   exited: boolean;
   exitCode: number | null;
@@ -61,9 +111,9 @@ function wake(waiters: ReadonlySet<() => void>): void {
   for (const waiter of waiters) waiter();
 }
 
-export function openSignIn(key: string, start: LoginStarter): SignInSession {
+export function openSignIn(key: string, start: LoginStarter, progress: SignInProgress = SILENT_PROGRESS): SignInSession {
   closeSignIn(key, "replaced");
-  const state: Omit<SignInSession, "key" | "handle" | "timer"> = {
+  const state: Omit<SignInSession, "key" | "handle" | "timer" | "progress"> = {
     output: "",
     exited: false,
     exitCode: null,
@@ -87,7 +137,7 @@ export function openSignIn(key: string, start: LoginStarter): SignInSession {
     closeSignIn(key, "timeout");
   }, sessionMs ?? SIGN_IN_SESSION_MS);
   timer.unref();
-  const session: SignInSession = Object.assign(state, { key, handle, timer });
+  const session: SignInSession = Object.assign(state, { key, handle, timer, progress });
   sessions.set(key, session);
   return session;
 }
@@ -118,7 +168,10 @@ export function waitForSignIn(session: SignInSession, done: () => boolean, ms: n
 export function releaseSignIn(session: SignInSession, reason: StopReason = "cancel"): void {
   if (sessions.get(session.key) === session) sessions.delete(session.key);
   clearTimeout(session.timer);
-  if (session.stopped === null && !session.exited) session.stopped = reason;
+  if (session.stopped === null && !session.exited) {
+    session.stopped = reason;
+    session.progress.emit("failed", { reason: STOPPED_TEXT[reason] });
+  }
   if (!session.exited) session.handle.kill();
   wake(session.waiters);
 }
@@ -133,4 +186,15 @@ export function closeSignIns(prefix = ""): void {
   for (const key of [...sessions.keys()]) {
     if (key.startsWith(prefix)) closeSignIn(key);
   }
+}
+
+export interface EngineCommand {
+  readonly path: string;
+  readonly env: NodeJS.ProcessEnv;
+}
+
+export async function requireEngineCommand(engine: EngineBinary, env: NodeJS.ProcessEnv): Promise<EngineCommand> {
+  const located = await resolveEngine(engine, env);
+  if (!located.found) throw new MethodError("unavailable", notInstalledText(engine, located.checked));
+  return { path: located.path, env: withBinDir(env, located.path) };
 }

@@ -1,0 +1,93 @@
+import { chmod, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, describe, expect, it } from "vitest";
+import { notInstalledText, resolveEngine, withBinDir } from "./resolve.js";
+import { ENGINES } from "./worker.js";
+
+const dirs: string[] = [];
+
+afterEach(async () => {
+  for (const dir of dirs.splice(0)) await rm(dir, { recursive: true, force: true });
+});
+
+async function box(): Promise<{ readonly home: string; readonly prefix: string; readonly first: string; readonly second: string }> {
+  const root = await mkdtemp(join(tmpdir(), "maru-resolve-"));
+  dirs.push(root);
+  const home = join(root, "home");
+  const prefix = join(root, "npm-prefix");
+  const first = join(root, "first");
+  const second = join(root, "second");
+  for (const dir of [home, prefix, first, second]) await mkdir(dir, { recursive: true });
+  return { home, prefix, first, second };
+}
+
+async function dummy(dir: string, name: string, mode = 0o755): Promise<string> {
+  await mkdir(dir, { recursive: true });
+  const path = join(dir, name);
+  await writeFile(path, "#!/bin/sh\nexit 0\n");
+  await chmod(path, mode);
+  return path;
+}
+
+describe("resolveEngine", () => {
+  it("checks PATH, then ~/.local/bin and the common folders, then the npm prefix, then the engine's own folders", async () => {
+    const { home, prefix, first, second } = await box();
+    const env = { HOME: home, PATH: `${first}:relative/bin:${second}:${first}`, npm_config_prefix: prefix };
+    const missing = await resolveEngine(ENGINES.claude, env);
+    expect(missing).toEqual({
+      found: false,
+      checked: [
+        join(first, "claude"),
+        join(second, "claude"),
+        join(home, ".local", "bin", "claude"),
+        "/opt/homebrew/bin/claude",
+        "/usr/local/bin/claude",
+        join(home, ".npm-global", "bin", "claude"),
+        join(prefix, "bin", "claude"),
+        join(home, ".claude", "local", "claude"),
+      ],
+    });
+
+    const own = await dummy(join(home, ".claude", "local"), "claude");
+    expect(await resolveEngine(ENGINES.claude, env)).toMatchObject({ found: true, path: own });
+    const npm = await dummy(join(prefix, "bin"), "claude");
+    expect(await resolveEngine(ENGINES.claude, env)).toMatchObject({ found: true, path: npm });
+    const local = await dummy(join(home, ".local", "bin"), "claude");
+    expect(await resolveEngine(ENGINES.claude, env)).toMatchObject({ found: true, path: local });
+    const onPath = await dummy(second, "claude");
+    expect(await resolveEngine(ENGINES.claude, env)).toMatchObject({ found: true, path: onPath });
+  });
+
+  it("skips a file that is not executable and a folder with the binary's name", async () => {
+    const { home, prefix, first, second } = await box();
+    await dummy(first, "codex", 0o644);
+    await mkdir(join(home, ".local", "bin", "codex"), { recursive: true });
+    const found = await dummy(second, "codex");
+    const env = { HOME: home, PATH: `${first}:/usr/bin`, NPM_CONFIG_PREFIX: prefix };
+    expect((await resolveEngine({ ...ENGINES.codex, installDirs: [second] }, env)).found).toBe(true);
+    expect(await resolveEngine({ ...ENGINES.codex, installDirs: [second] }, env)).toMatchObject({ path: found });
+  });
+
+  it("takes an absolute command as it is", async () => {
+    const { first } = await box();
+    const path = await dummy(first, "agent");
+    expect(await resolveEngine({ label: "Agent", bin: path }, {})).toEqual({ found: true, path, checked: [path] });
+    expect(await resolveEngine({ label: "Agent", bin: join(first, "none") }, {})).toEqual({ found: false, checked: [join(first, "none")] });
+  });
+
+  it("names the engine and every checked path in one message, and points at maru doctor when cut", () => {
+    const checked = ["/usr/bin/claude", "/bin/claude", "/home/test-box/.local/bin/claude"];
+    expect(notInstalledText(ENGINES.claude, checked)).toBe(
+      "Claude Code is not installed on this device. Checked: /usr/bin/claude, /bin/claude, /home/test-box/.local/bin/claude",
+    );
+    const cut = notInstalledText(ENGINES.claude, checked, 80);
+    expect(cut.length).toBeLessThanOrEqual(80);
+    expect(cut).toMatch(/^Claude Code is not installed on this device\. Checked: .*\(full list: maru doctor\)$/);
+  });
+
+  it("puts the resolved folder first on a child's PATH once", () => {
+    expect(withBinDir({ PATH: "/usr/bin:/bin" }, "/home/test-box/.local/bin/claude")).toEqual({ PATH: "/home/test-box/.local/bin:/usr/bin:/bin" });
+    expect(withBinDir({ PATH: "/usr/bin:/bin" }, "/usr/bin/claude")).toEqual({ PATH: "/usr/bin:/bin" });
+  });
+});

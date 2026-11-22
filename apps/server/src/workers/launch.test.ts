@@ -1,10 +1,11 @@
 import { execFileSync } from "node:child_process";
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
 import type { Worker } from "@chaeyn/maru-protocol";
 import { applyAgentReport } from "../agents/agents.js";
+import { refreshOwnAgents } from "../agents/detect.js";
 import { callMethod } from "../cli/client.js";
 import { run } from "../cli/run.js";
 import { DaemonError } from "../daemon/errors.js";
@@ -28,7 +29,7 @@ import {
   type WorkerHost,
 } from "./launch.js";
 import { placeWorker, type PlaceInput } from "./place.js";
-import { bootTmuxWorld, closeTmuxWorlds, killWindow, tmuxWindows, until, type TmuxWorld } from "./tmux-world.test-util.js";
+import { AGENT_SCRIPT, bootTmuxWorld, closeTmuxWorlds, killWindow, tmuxWindows, until, type TmuxWorld } from "./tmux-world.test-util.js";
 
 const LIVE = ["steer", "stop", "rerun", "terminal"];
 const GIB = 1024 ** 3;
@@ -146,6 +147,22 @@ describe("launchWorker and checkWorker", () => {
     expect(readFileSync(join(world.work, "input.log"), "utf8").split("\n").sort()).toEqual(["", "crash", "quit"]);
   }, 60_000);
 
+  it("launches a CLI from ~/.local/bin and from the engine's own folder while PATH is /usr/bin:/bin", async () => {
+    const world = await bootTmuxWorld([]);
+    for (const [dir, name] of [[join(world.home, ".local", "bin"), "codex"], [join(world.home, ".claude", "local"), "claude"]] as const) {
+      mkdirSync(dir, { recursive: true });
+      writeFileSync(join(dir, name), AGENT_SCRIPT, { mode: 0o755 });
+    }
+    await refreshOwnAgents(world.services);
+    await record(world, "wrk-codex", "codex");
+    await record(world, "wrk-claude", "claude");
+    const codex = await launchWorker(world.services, "wrk-codex", { device: world.primary, folder: world.work });
+    const claude = await launchWorker(world.services, "wrk-claude", { device: world.primary, folder: world.work });
+    expect(codex).toMatchObject({ status: "running", progress: null });
+    expect(claude).toMatchObject({ status: "running", progress: null });
+    expect(new Set(tmuxWindows(world.runEnv))).toEqual(new Set([codex.tmux, claude.tmux]));
+  }, 60_000);
+
   it("ends a Worker as failed when it cannot be launched", async () => {
     const world = await bootTmuxWorld();
     await record(world, "wrk-lost", "claude");
@@ -157,12 +174,12 @@ describe("launchWorker and checkWorker", () => {
     await record(world, "wrk-cursor", "cursor");
     const cursor = await launchWorker(world.services, "wrk-cursor", { device: world.primary, folder: world.work });
     expect(cursor.status).toBe("failed");
-    expect(cursor.progress).toBe("the agent cursor is not installed on the device primary");
+    expect(cursor.progress).toMatch(/^Cursor CLI is not installed on this device\. Checked: .*\/cursor-agent$/);
 
     await record(world, "wrk-codex", "codex");
     const codex = await launchWorker(world.services, "wrk-codex", { device: world.primary, folder: world.work });
     expect(codex.status).toBe("failed");
-    expect(codex.progress).toBe("the agent codex is not installed on the device primary");
+    expect(codex.progress).toMatch(/^Codex is not installed on this device\. Checked: .*\/\.local\/bin\/codex, .*\/codex$/);
 
     await record(world, "wrk-nope", "nope");
     const nope = await refusal(() => launchWorker(world.services, "wrk-nope", { device: world.primary, folder: world.work }));
