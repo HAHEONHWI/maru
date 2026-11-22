@@ -20,6 +20,7 @@ import {
   type ServerAccountEntry,
   type SignInNotice,
   type SignInNoticeText,
+  type SignInPhase,
   type SignInProgress,
   type SubscriptionActionInput,
   type SubscriptionActionResult,
@@ -68,9 +69,18 @@ export type ServerAccountsServiceDeps = {
   chatgptSignIn?: ChatGptSignIn
   openUrl?: (url: string) => Promise<void>
   claudeSignInMs?: number
+  accountTestMs?: number
+  now?: () => number
 }
 
 export const CLAUDE_SIGN_IN_MS = 15 * 60 * 1000
+export const ACCOUNT_TEST_MS = 15 * 1000
+
+export function signInPhaseOf(result: Result<'account.signIn'>): SignInPhase {
+  return result.userCode === undefined
+    ? { phase: 'waiting-for-code', url: result.url }
+    : { phase: 'waiting-for-browser', url: result.url, code: result.userCode }
+}
 
 export function deriveServerDeviceName(url: string | null, platform: string): string {
   if (!url) return platform === 'darwin' ? 'This Mac' : 'This computer'
@@ -111,11 +121,12 @@ type PendingSignIn = {
   readonly serverId: string
   readonly accountId: string
   readonly controller: AbortController
-  readonly claude?: ClaudeSignIn
+  readonly server?: ServerSignIn
 }
 
-type ClaudeSignIn = {
-  readonly url: string
+type ServerSignIn = {
+  phase: SignInPhase
+  readonly startedAt: number
   readonly timer: ReturnType<typeof setTimeout>
 }
 
@@ -147,6 +158,9 @@ export function createServerAccountsService(
   deps: ServerAccountsServiceDeps,
 ): ServerAccountsService {
   const platform = deps.platform ?? process.platform
+  const now = deps.now ?? (() => Date.now())
+  const accountTestMs = deps.accountTestMs ?? ACCOUNT_TEST_MS
+  const couldNotCheck = `Couldn't check. The Maru Server did not answer in ${String(Math.round(accountTestMs / 1000))} seconds.`
   const newId = deps.newId ?? randomUUID
   const listeners = new Set<(snapshot: SubscriptionsSnapshot) => void>()
   const tracked = new Map<string, TrackedServer>()
@@ -183,8 +197,10 @@ export function createServerAccountsService(
     return buildSubscriptionsSnapshot(
       servers,
       entries,
-      [...pending.values()].map(({ serverId, accountId, claude }): SignInProgress =>
-        claude ? { serverId, accountId, code: { url: claude.url } } : { serverId, accountId },
+      [...pending.values()].map(({ serverId, accountId, server }): SignInProgress =>
+        server
+          ? { serverId, accountId, phase: server.phase, startedAt: server.startedAt }
+          : { serverId, accountId },
       ),
       [...notices.values()],
     )
@@ -307,35 +323,84 @@ export function createServerAccountsService(
     return had || notice !== null
   }
 
-  const finishClaude = (entry: PendingSignIn, notice: SignInNoticeText | null) => {
+  const finishServerSignIn = (entry: PendingSignIn, notice: SignInNoticeText | null) => {
     const key = pendingKey(entry.serverId, entry.accountId)
-    if (pending.get(key) !== entry) return
+    if (pending.get(key) !== entry) return false
     pending.delete(key)
-    clearTimeout(entry.claude?.timer)
+    clearTimeout(entry.server?.timer)
     setNotice(entry, notice)
+    emit()
+    return true
+  }
+
+  const cancelOnServer = (state: TrackedServer, accountId: string) =>
+    state.source.isConnected()
+      ? state.source.call('account.signIn.cancel', { id: accountId }).then(
+          () => undefined,
+          () => undefined,
+        )
+      : Promise.resolve()
+
+  const testWithin = (
+    state: TrackedServer,
+    accountId: string,
+  ): Promise<Result<'account.test'> | null> =>
+    new Promise((resolve, reject) => {
+      const timer = setTimeout(() => resolve(null), accountTestMs)
+      void state.source.call('account.test', { id: accountId }).then(
+        (result) => {
+          clearTimeout(timer)
+          resolve(result)
+        },
+        (error: unknown) => {
+          clearTimeout(timer)
+          reject(error instanceof Error ? error : new Error(String(error)))
+        },
+      )
+    })
+
+  const checkTimedOut = (input: SubscriptionActionInput): SubscriptionActionResult => {
+    if (pending.has(pendingKey(input.serverId, input.accountId))) {
+      return { ok: false, error: couldNotCheck }
+    }
+    setNotice(input, { tone: 'error', text: couldNotCheck, retry: 'test' })
+    emit()
+    return { ok: false, error: couldNotCheck, onRow: true }
+  }
+
+  const advanceSignIn = (state: TrackedServer, entry: PendingSignIn, phase: SignInPhase) => {
+    if (!entry.server || pending.get(pendingKey(entry.serverId, entry.accountId)) !== entry) return
+    if (phase.phase === 'done') {
+      finishServerSignIn(entry, { tone: 'ok', text: 'Signed in to Claude Code.' })
+      syncServer(state)
+      return
+    }
+    if (phase.phase === 'failed') {
+      finishServerSignIn(entry, { tone: 'error', text: phase.reason, retry: 'sign-in' })
+      return
+    }
+    entry.server.phase = phase
     emit()
   }
 
-  const signInClaude = async (
-    state: TrackedServer,
-    accountId: string,
-  ): Promise<SubscriptionActionResult> => {
+  const signInOnServer = (state: TrackedServer, accountId: string): SubscriptionActionResult => {
     const serverId = state.source.serverId
     const key = pendingKey(serverId, accountId)
     const open = pending.get(key)
-    if (open) finishClaude(open, null)
-    const { url } = await state.source.call('account.signIn', { id: accountId })
+    if (open) finishServerSignIn(open, null)
     const entry: PendingSignIn = {
       serverId,
       accountId,
       controller: new AbortController(),
-      claude: {
-        url,
+      server: {
+        phase: { phase: 'preparing' },
+        startedAt: now(),
         timer: setTimeout(
           () =>
-            finishClaude(entry, {
+            finishServerSignIn(entry, {
               tone: 'error',
-              text: 'The sign-in timed out. Select Sign in to try again.',
+              text: 'The sign-in timed out.',
+              retry: 'sign-in',
             }),
           deps.claudeSignInMs ?? CLAUDE_SIGN_IN_MS,
         ),
@@ -343,9 +408,30 @@ export function createServerAccountsService(
     }
     pending.set(key, entry)
     emit()
-    await deps.openUrl?.(url).catch((error: unknown) => {
-      deps.log?.(`could not open the Claude sign-in page: ${errorText(error)}`)
-    })
+    const live = () => pending.get(key) === entry
+    void state.source.call('account.signIn', { id: accountId }).then(
+      (result) => {
+        if (!live()) {
+          void cancelOnServer(state, accountId)
+          return
+        }
+        advanceSignIn(state, entry, signInPhaseOf(result))
+        void deps.openUrl?.(result.url).catch((error: unknown) => {
+          deps.log?.(`could not open the sign-in page: ${errorText(error)}`)
+        })
+      },
+      (error: unknown) => {
+        advanceSignIn(state, entry, { phase: 'failed', reason: errorText(error) })
+      },
+    )
+    void testWithin(state, accountId).then(
+      (result) => {
+        if (result?.outcome !== 'ok' || !live()) return
+        advanceSignIn(state, entry, { phase: 'done' })
+        void cancelOnServer(state, accountId)
+      },
+      () => undefined,
+    )
     return { ok: true }
   }
 
@@ -412,7 +498,8 @@ export function createServerAccountsService(
       if ('ok' in state) return state
       if (setNotice(input, null)) emit()
       try {
-        const result = await state.source.call('account.test', { id: input.accountId })
+        const result = await testWithin(state, input.accountId)
+        if (!result) return checkTimedOut(input)
         if (result.outcome === 'ok') return { ok: true, message: 'Account is ready.' }
         return { ok: false, error: result.error || 'Account check failed.' }
       } catch (error) {
@@ -432,13 +519,12 @@ export function createServerAccountsService(
           clientId: account.clientId,
         })
       }
+      if (account.kind === 'subscription') return signInOnServer(state, account.id)
       try {
-        const result = await state.source.call('account.test', { id: input.accountId })
+        const result = await testWithin(state, input.accountId)
+        if (!result) return checkTimedOut(input)
         if (result.outcome === 'ok') return { ok: true, message: 'Signed in.' }
-        if (account.kind !== 'subscription') {
-          return { ok: false, error: result.error || 'Sign-in check failed.' }
-        }
-        return await signInClaude(state, account.id)
+        return { ok: false, error: result.error || 'Sign-in check failed.' }
       } catch (error) {
         return { ok: false, error: errorText(error) }
       }
@@ -447,14 +533,10 @@ export function createServerAccountsService(
       const entry = pending.get(pendingKey(input.serverId, input.accountId))
       if (!entry) return { ok: false, error: 'No sign-in is open for this account.' }
       entry.controller.abort()
-      if (entry.claude) {
-        finishClaude(entry, null)
+      if (entry.server) {
+        finishServerSignIn(entry, null)
         const state = tracked.get(input.serverId)
-        if (state?.source.isConnected()) {
-          await state.source
-            .call('account.signIn.cancel', { id: input.accountId })
-            .catch(() => undefined)
-        }
+        if (state) await cancelOnServer(state, input.accountId)
       }
       return { ok: true }
     },
@@ -462,7 +544,7 @@ export function createServerAccountsService(
       const state = requireConnected(input.serverId)
       if ('ok' in state) return state
       const entry = pending.get(pendingKey(input.serverId, input.accountId))
-      if (!entry?.claude) {
+      if (entry?.server?.phase.phase !== 'waiting-for-code') {
         return { ok: false, error: 'No Claude Code sign-in is open. Select Sign in to start one.' }
       }
       const code = input.code.trim()
@@ -478,17 +560,17 @@ export function createServerAccountsService(
           code,
         })
         if (result.outcome === 'ok') {
-          finishClaude(entry, { tone: 'ok', text: 'Signed in to Claude Code.' })
+          finishServerSignIn(entry, { tone: 'ok', text: 'Signed in to Claude Code.' })
           syncServer(state)
           return { ok: true, message: 'Signed in to Claude Code.' }
         }
-        finishClaude(entry, {
+        finishServerSignIn(entry, {
           tone: 'error',
           text: `${result.error} Select Sign in to try again.`,
         })
         return { ok: false, error: result.error }
       } catch (error) {
-        finishClaude(entry, {
+        finishServerSignIn(entry, {
           tone: 'error',
           text: `${errorText(error)} Select Sign in to try again.`,
         })
@@ -499,18 +581,19 @@ export function createServerAccountsService(
       const state = requireConnected(input.serverId)
       if ('ok' in state) return state
       try {
-        const result = await state.source.call('account.test', { id: input.accountId })
+        const result = await testWithin(state, input.accountId)
+        if (!result) return checkTimedOut(input)
         if (result.outcome !== 'ok')
           return { ok: false, error: 'Claude Code is not signed in yet.' }
       } catch (error) {
         return { ok: false, error: errorText(error) }
       }
       const entry = pending.get(pendingKey(input.serverId, input.accountId))
-      if (entry?.claude) {
-        finishClaude(entry, { tone: 'ok', text: 'Signed in to Claude Code.' })
-        await state.source
-          .call('account.signIn.cancel', { id: input.accountId })
-          .catch(() => undefined)
+      if (
+        entry?.server &&
+        finishServerSignIn(entry, { tone: 'ok', text: 'Signed in to Claude Code.' })
+      ) {
+        await cancelOnServer(state, input.accountId)
       }
       syncServer(state)
       return { ok: true, message: 'Signed in.' }
@@ -573,7 +656,7 @@ export function createServerAccountsService(
     stop() {
       for (const entry of pending.values()) {
         entry.controller.abort()
-        clearTimeout(entry.claude?.timer)
+        clearTimeout(entry.server?.timer)
       }
       for (const state of tracked.values()) {
         state.offEvent()

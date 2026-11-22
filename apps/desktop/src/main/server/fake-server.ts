@@ -253,6 +253,7 @@ export class FakeMaruServer {
   holdEvents = false
   readonly #heldFrames: EventFrame[] = []
   failNext: string | null = null
+  readonly #held = new Map<string, (() => void)[]>()
   beforeCall: ((request: RequestFrame) => void) | null = null
   onSend: ((turn: Turn) => void) | null = null
   readonly #messages = new Map<string, Message[]>()
@@ -299,6 +300,7 @@ export class FakeMaruServer {
   readonly testOutcomes = new Map<string, Result<'connection.test'>>()
   readonly claudeSignIns = new Map<string, string>()
   claudeSignInCode = 'good-code#fake-state'
+  signInUserCode: string | null = null
   readonly mediaRequests: { method: string; pathname: string }[] = []
   mediaLimit = 100 * 1024 * 1024
   failMedia: { status: number; code: ErrorCode; message: string } | null = null
@@ -1435,6 +1437,16 @@ export class FakeMaruServer {
     return { eventSeq: this.#seq, messages, turns, more: rows.length > messages.length }
   }
 
+  hold(method: string): void {
+    if (!this.#held.has(method)) this.#held.set(method, [])
+  }
+
+  release(method: string): void {
+    const held = this.#held.get(method) ?? []
+    this.#held.delete(method)
+    for (const answer of held) answer()
+  }
+
   #call(request: RequestFrame): object {
     const fail = (code: ErrorCode, message: string) => ({ ok: false, error: { code, message } })
     this.beforeCall?.(request)
@@ -1593,7 +1605,10 @@ export class FakeMaruServer {
         }
         const url = `https://claude.ai/oauth/authorize?code=true&client_id=fake&state=${existing.id}`
         this.claudeSignIns.set(existing.id, url)
-        return { ok: true, result: { url } }
+        return {
+          ok: true,
+          result: this.signInUserCode === null ? { url } : { url, userCode: this.signInUserCode },
+        }
       }
       case 'account.signIn.code': {
         const existing = this.#accounts.get(request.params.id)
@@ -2360,6 +2375,11 @@ export class FakeMaruServer {
         }
       }
       this.#live.add(live)
+      return
+    }
+    const held = this.#held.get(request.method)
+    if (held) {
+      held.push(() => respond(this.#call(request)))
       return
     }
     const answer = this.#call(request)
