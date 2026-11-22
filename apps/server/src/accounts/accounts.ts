@@ -34,7 +34,7 @@ import {
   ChatGptSignInError,
   loadIssuerKeys,
   refreshChatGpt,
-} from "./chatgpt.js";
+} from "@chaeyn/maru-sign-in";
 import { OAuthError, verifyIdToken, type IdTokenClaims } from "./oauth.js";
 
 const COLUMNS = "id, provider, kind, label, base_url, status, error, skip_until, client_id, subject";

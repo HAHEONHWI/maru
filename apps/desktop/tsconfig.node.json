@@ -26,6 +26,8 @@
     "../../packages/maru-jobs/src/**/*.ts",
     "../../packages/protocol/src/**/*.ts",
     "../../packages/sign-in/src/index.ts",
+    "../../packages/sign-in/src/chatgpt.ts",
+    "../../packages/sign-in/src/host-id.ts",
     "../../packages/sign-in/src/mcp.ts",
     "../../packages/runner/src/**/*.ts"
   ],

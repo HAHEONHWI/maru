@@ -1,4 +1,3 @@
-import type { FetchLike } from "../providers/types.js";
 import {
   OAuthError,
   REGISTRATION_SENTINEL,
@@ -10,7 +9,9 @@ import {
   listenLoopback,
   verifyIdToken,
   type IdTokenClaims,
-} from "./oauth.js";
+} from "./index.js";
+
+export type FetchLike = typeof fetch;
 
 export const CHATGPT_ISSUER = "https://auth.openai.com";
 export const CHATGPT_AUTHORIZE_PATH = "/api/accounts/authorize";

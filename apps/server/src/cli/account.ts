@@ -182,7 +182,7 @@ async function signIn(
 ): Promise<CliResult> {
   const dataDir = resolveDataDir(options.env ?? process.env, options.home);
   const hostId = await readOrCreateHostId(join(dataDir, SIGNIN_HOST_ID_FILENAME));
-  const { ChatGptSignInError, CHATGPT_ISSUER, signInWithChatGpt } = await import("../accounts/chatgpt.js");
+  const { ChatGptSignInError, CHATGPT_ISSUER, signInWithChatGpt } = await import("@chaeyn/maru-sign-in");
   const { accounts } = await callMethod(socketPath, "account.list", {}, undefined, options.env);
   const existing = accounts.find((account) => account.id === args.id);
   const clientId = existing?.kind === "chatgpt" ? existing.clientId : undefined;
