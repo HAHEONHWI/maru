@@ -20,12 +20,14 @@ import { newLines } from './screen-reader'
 import type { TerminalSession, TerminalTransport } from './transport'
 import { TerminalWriteGate } from './writeGate'
 
-const PLATFORM = /Mac/.test(navigator.userAgent) ? 'darwin' : 'linux'
+function runtimePlatform(): string {
+  if (typeof window !== 'undefined' && window.maru?.platform) return window.maru.platform
+  return /Mac/.test(navigator.userAgent) ? 'darwin' : 'linux'
+}
 
 const ANNOUNCE_DELAY_MS = 500
 const SCROLL_FLUSH_MS = 50
 const FIT_RETRY_MS = 60
-const MAC = /Mac/.test(navigator.userAgent)
 const NO_OUTPUT_NOTICE = '\x1b[2m(No terminal output was recorded.)\x1b[0m'
 const HIDE_CURSOR = '\x1b[?25l'
 
@@ -140,15 +142,16 @@ export function useGhosttyTerminal(
       })
       const fit = new FitAddon()
       term.loadAddon(fit)
+      const platform = runtimePlatform()
+      const mac = platform === 'darwin'
       const previous = document.activeElement
       term.open(container)
-      // open() focuses the terminal. Keep focus where the user put it, so keys
-      // reach a run only after the user chose to type into it.
+      term.attachCustomKeyEventHandler((event) => terminalDefersToApp(event, platform))
       if (previous instanceof HTMLElement && previous !== document.body) previous.focus()
       fit.fit()
       cleanups.push(observeFit(container, fit, () => activityRef.current !== 'suspended'))
       cleanups.push(
-        installTerminalHttpLinks(term, MAC, (request) => {
+        installTerminalHttpLinks(term, mac, (request) => {
           setLinkMenuRequest(request)
         }),
       )
@@ -191,11 +194,11 @@ export function useGhosttyTerminal(
         term.options.disableStdin = true
         term.write((result.text || NO_OUTPUT_NOTICE) + HIDE_CURSOR)
         term.attachCustomKeyEventHandler((event) => {
-          if (keyAction(event, MAC) === 'find') {
+          if (keyAction(event, mac) === 'find') {
             setFindOpen(true)
             return true
           }
-          return terminalDefersToApp(event, PLATFORM)
+          return terminalDefersToApp(event, platform)
         })
         outputRef.current?.()
         setSession({ kind: 'log' })
@@ -214,7 +217,7 @@ export function useGhosttyTerminal(
         }
       }
       term.attachCustomKeyEventHandler((event) => {
-        switch (keyAction(event, MAC)) {
+        switch (keyAction(event, mac)) {
           case 'find':
             setFindOpen(true)
             return true
@@ -227,7 +230,7 @@ export function useGhosttyTerminal(
             void transport.readClipboard().then((text) => pasteTerminalText(term, text))
             return true
           case null:
-            return terminalDefersToApp(event, PLATFORM)
+            return terminalDefersToApp(event, platform)
         }
       })
       // Edit menu Paste and OS context-menu Paste deliver a paste event. ghostty's

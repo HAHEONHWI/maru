@@ -121,8 +121,10 @@
   flex-shrink: 0;
   align-items: center;
   gap: var(--space-1);
+  min-width: 0;
   height: var(--size-control);
   padding: 0 var(--space-1);
+  overflow: hidden;
   border-bottom: var(--hairline) solid var(--border);
   background: var(--bg);
   color: var(--text-muted);
@@ -138,7 +140,7 @@
   flex: 0 1 auto;
   align-items: center;
   gap: var(--space-0);
-  min-width: 0;
+  min-width: min(calc(var(--size-control) * 2 + var(--size-badge)), 50%);
   height: 100%;
   overflow-x: auto;
   overflow-y: hidden;
@@ -154,7 +156,8 @@
   display: flex;
   flex-shrink: 0;
   align-items: center;
-  max-width: var(--tab-max-width);
+  min-width: 0;
+  max-width: min(var(--tab-max-width), 100%);
   height: var(--size-control-sm);
   border-radius: var(--radius-sm);
   color: var(--text-inactive);
@@ -184,6 +187,7 @@
 
 .workspace-tab-button {
   display: flex;
+  flex: 1 1 auto;
   align-items: center;
   gap: var(--space-1-5);
   min-width: 0;
@@ -263,19 +267,55 @@
 
 .workspace-tab-actions {
   display: flex;
-  flex: 1 0 auto;
+  flex: 1 2 auto;
   align-items: center;
-  justify-content: flex-end;
-  min-width: 0;
+  justify-content: safe flex-end;
+  min-width: min(calc(var(--size-control-sm) * 2 + var(--space-1)), 30%);
+  overflow: hidden;
 }
 
-.pane-header-merged {
+.pane-header.pane-header-merged {
+  justify-content: safe flex-end;
   gap: var(--space-1);
+  min-width: 0;
+  max-width: 100%;
   height: auto;
   padding: 0;
+  overflow: hidden;
   border-bottom: 0;
   background: transparent;
   color: var(--text-muted);
+}
+
+.pane-header-merged .pane-header-secondary {
+  flex: 0 99 auto;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.pane-header-merged .pane-header-secondary .runs-location {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pane-header-merged .pane-header-actions {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.pane-header-merged .pane-header-actions .pane-header-button {
+  flex-shrink: 0;
+}
+
+.pane-header-merged .pane-header-actions .runs-button {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .pane-header-merged .pane-header-secondary .pane-header-cwd {
