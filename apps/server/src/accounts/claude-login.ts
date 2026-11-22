@@ -7,13 +7,16 @@ export const LOGIN_SESSION_MS = 15 * 60 * 1000;
 
 const URL_PATTERN = /https:\/\/claude\.(?:ai|com)\/[A-Za-z0-9/._~%-]*oauth\/authorize\?[A-Za-z0-9._~%&=+#-]+/g;
 const SUCCESS_LINE = "Login successful";
-const ANSI = /\u001b\][^\u0007\u001b]*(?:\u0007|\u001b\\)|\u001b\[[0-9;?]*[ -/]*[@-~]/g;
+const ESC = String.fromCharCode(27);
+const BEL = String.fromCharCode(7);
+const ANSI = new RegExp(`${ESC}\\][^${BEL}${ESC}]*(?:${BEL}|${ESC}\\\\)|${ESC}\\[[0-9;?]*[ -/]*[@-~]`, "g");
 
 type LoginSession = {
   readonly child: ChildProcess;
   output: string;
   exited: boolean;
   exitCode: number | null;
+  missing: boolean;
   readonly waiters: Set<() => void>;
   readonly timer: ReturnType<typeof setTimeout>;
 };
@@ -50,6 +53,10 @@ function childEnv(): NodeJS.ProcessEnv {
   return { ...env, ...loginEnv, BROWSER: "true" };
 }
 
+function ended(session: LoginSession): boolean {
+  return session.exited;
+}
+
 function wake(session: LoginSession): void {
   for (const waiter of session.waiters) waiter();
 }
@@ -66,7 +73,9 @@ function waitFor(session: LoginSession, done: () => boolean, ms: number): Promis
       session.waiters.delete(check);
       resolve(value);
     };
-    const timer = setTimeout(() => finish(done()), ms);
+    const timer = setTimeout(() => {
+      finish(done());
+    }, ms);
     session.waiters.add(check);
   });
 }
@@ -90,21 +99,23 @@ export async function startClaudeLogin(accountId: string): Promise<{ readonly ur
     output: "",
     exited: false,
     exitCode: null,
+    missing: false,
     waiters: new Set(),
-    timer: setTimeout(() => stop(accountId), LOGIN_SESSION_MS),
+    timer: setTimeout(() => {
+      stop(accountId);
+    }, LOGIN_SESSION_MS),
   };
   session.timer.unref();
   sessions.set(accountId, session);
-  let missing = false;
   const read = (chunk: Buffer): void => {
     session.output = (session.output + chunk.toString("utf8")).slice(-32_768);
     wake(session);
   };
-  child.stdout?.on("data", read);
-  child.stderr?.on("data", read);
-  child.stdin?.on("error", () => undefined);
+  child.stdout.on("data", read);
+  child.stderr.on("data", read);
+  child.stdin.on("error", () => undefined);
   child.on("error", (error: NodeJS.ErrnoException) => {
-    missing = error.code === "ENOENT";
+    session.missing = error.code === "ENOENT";
     session.exited = true;
     wake(session);
   });
@@ -113,11 +124,11 @@ export async function startClaudeLogin(accountId: string): Promise<{ readonly ur
     session.exitCode = code;
     wake(session);
   });
-  await waitFor(session, () => session.exited || loginUrlIn(session.output) !== null, LOGIN_URL_TIMEOUT_MS);
+  await waitFor(session, () => ended(session) || loginUrlIn(session.output) !== null, LOGIN_URL_TIMEOUT_MS);
   const url = loginUrlIn(session.output);
-  if (url !== null && !session.exited) return { url };
+  if (url !== null && !ended(session)) return { url };
   stop(accountId);
-  if (missing) throw new MethodError("unavailable", "Claude Code is not installed on this device");
+  if (session.missing) throw new MethodError("unavailable", "Claude Code is not installed on this device");
   const detail = lastLine(session.output);
   throw new MethodError("unavailable", detail.length > 0 ? `Claude Code sign-in did not start: ${detail}` : "Claude Code sign-in did not start");
 }
@@ -137,10 +148,11 @@ export async function finishClaudeLogin(
   }
   const before = session.output.length;
   session.child.stdin?.write(`${trimmed}\n`);
-  await waitFor(session, () => session.exited, LOGIN_CODE_TIMEOUT_MS);
+  await waitFor(session, () => ended(session), LOGIN_CODE_TIMEOUT_MS);
   const after = session.output.slice(before);
-  const succeeded = session.exited && (session.exitCode === 0 || after.includes(SUCCESS_LINE));
-  const failure = session.exited ? lastLine(after) : "Claude Code did not answer in time";
+  const exited = ended(session);
+  const succeeded = exited && (session.exitCode === 0 || after.includes(SUCCESS_LINE));
+  const failure = exited ? lastLine(after) : "Claude Code did not answer in time";
   stop(accountId);
   if (succeeded) return { outcome: "ok" };
   return { outcome: "failed", error: failure.length > 0 ? failure : "the sign-in failed" };
