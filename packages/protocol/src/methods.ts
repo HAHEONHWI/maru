@@ -21,6 +21,7 @@ import {
   conversation,
   count,
   device,
+  deviceReport,
   effort,
   run,
   emoji,
@@ -442,6 +443,10 @@ export const METHODS = {
   },
   "device.revoke": {
     params: object({ id, key }),
+    result: empty,
+  },
+  "device.report": {
+    params: deviceReport,
     result: empty,
   },
   "pin.list": {
