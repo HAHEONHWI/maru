@@ -8,6 +8,7 @@ export interface TerminalGrant {
   readonly tmuxTarget: string;
   readonly sshAlias: string | null;
   readonly actor: string;
+  readonly joined: boolean;
 }
 
 export interface TicketStore {

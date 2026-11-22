@@ -20,6 +20,7 @@ function grant(overrides: Partial<TerminalGrant> = {}): TerminalGrant {
     tmuxTarget: "main:0.0",
     sshAlias: null,
     actor: "Test Person",
+    joined: false,
     ...overrides,
   };
 }

@@ -62,7 +62,7 @@ function viewers(): string[] {
 }
 
 function grantOf(target: string, mode: TerminalGrant["mode"]): TerminalGrant {
-  return { mode, device: "dev-test", tmuxTarget: target, sshAlias: null, actor: "local" };
+  return { mode, device: "dev-test", tmuxTarget: target, sshAlias: null, actor: "local", joined: false };
 }
 
 function terminalUrl(ticket: string): string {
