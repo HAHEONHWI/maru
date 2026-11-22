@@ -657,3 +657,213 @@ describe('subscription accounts in Settings → Account', () => {
     await vi.waitFor(() => expect(view.queryByRole('note')).toBeNull())
   })
 })
+
+async function settle(check: () => void): Promise<void> {
+  const deadline = performance.now() + 5000
+  for (;;) {
+    try {
+      check()
+      return
+    } catch (error) {
+      if (performance.now() > deadline) throw error
+      await act(async () => {
+        await new Promise((resolve) => setImmediate(resolve))
+      })
+    }
+  }
+}
+
+function fakeClock() {
+  vi.useFakeTimers({
+    toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date'],
+  })
+  cleanups.push(() => {
+    vi.useRealTimers()
+  })
+  return async (ms: number) => {
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(ms)
+    })
+  }
+}
+
+const sent = (server: FakeMaruServer, method: string) =>
+  server.requests.filter((request) => request.method === method).length
+
+const button = (card: HTMLElement, name: string) =>
+  within(card).getByRole<HTMLButtonElement>('button', { name })
+
+describe('Claude sign-in when the server is slow', () => {
+  it('calls account.signIn while account.test hangs and finishes with the code', async () => {
+    const server = await startServer()
+    server.setAccount(claude('pro', 'Claude Pro', 'signed-out'))
+    server.hold('account.test')
+    const { view, openUrl } = await settings(server)
+    const card = await cardOf(view, 'Claude Pro')
+
+    await act(async () => {
+      fireEvent.click(button(card, 'Sign in'))
+    })
+    const input = await within(card).findByLabelText('Sign-in code for This Mac')
+    expect(sent(server, 'account.signIn')).toBe(1)
+    expect(sent(server, 'account.test')).toBe(1)
+    expect(openUrl).toHaveBeenCalledTimes(1)
+    expect(within(card).getByText(/Waiting for code…/)).toBeTruthy()
+
+    fireEvent.change(input, { target: { value: 'good-code#fake-state' } })
+    await act(async () => {
+      fireEvent.click(button(card, 'Submit code'))
+    })
+    expect(await within(card).findByText('Signed in to Claude Code.')).toBeTruthy()
+    expect(button(card, 'Sign out').disabled).toBe(false)
+  })
+
+  it('reads Preparing… until the URL arrives, then Waiting for code…, with elapsed seconds', async () => {
+    const server = await startServer()
+    server.setAccount(claude('pro', 'Claude Pro', 'signed-out'))
+    server.hold('account.test')
+    server.hold('account.signIn')
+    const { view, openUrl } = await settings(server)
+    const card = await cardOf(view, 'Claude Pro')
+    const advance = fakeClock()
+
+    await act(async () => {
+      fireEvent.click(button(card, 'Sign in'))
+    })
+    await settle(() => expect(within(card).getByText('· Preparing… 0s')).toBeTruthy())
+    expect(button(card, 'Cancel').disabled).toBe(false)
+    await advance(4000)
+    expect(within(card).getByText('· Preparing… 4s')).toBeTruthy()
+
+    server.release('account.signIn')
+    await settle(() => expect(within(card).getByText('· Waiting for code… 4s')).toBeTruthy())
+    expect(within(card).getByLabelText('Sign-in code for This Mac')).toBeTruthy()
+    expect(openUrl).toHaveBeenCalledTimes(1)
+    await advance(2000)
+    expect(within(card).getByText('· Waiting for code… 6s')).toBeTruthy()
+  })
+
+  it('cancels while preparing, sends account.signIn.cancel, and never opens a late URL', async () => {
+    const server = await startServer()
+    server.setAccount(claude('pro', 'Claude Pro', 'signed-out'))
+    server.hold('account.signIn')
+    const { view, openUrl } = await settings(server)
+    const card = await cardOf(view, 'Claude Pro')
+
+    await act(async () => {
+      fireEvent.click(button(card, 'Sign in'))
+    })
+    await within(card).findByText(/Preparing…/)
+    await act(async () => {
+      fireEvent.click(button(card, 'Cancel'))
+    })
+    await vi.waitFor(() => expect(button(card, 'Sign in').disabled).toBe(false))
+    expect(sent(server, 'account.signIn.cancel')).toBe(1)
+
+    server.release('account.signIn')
+    await vi.waitFor(() => expect(sent(server, 'account.signIn.cancel')).toBe(2))
+    expect(openUrl).not.toHaveBeenCalled()
+    expect(within(card).queryByLabelText('Sign-in code for This Mac')).toBeNull()
+    expect(server.claudeSignIns.size).toBe(0)
+  })
+
+  it('shows why the sign-in failed and retries it', async () => {
+    const server = await startServer()
+    server.setAccount(claude('pro', 'Claude Pro', 'signed-out'))
+    server.failNext = 'account.signIn'
+    const { view } = await settings(server)
+    const card = await cardOf(view, 'Claude Pro')
+
+    await act(async () => {
+      fireEvent.click(button(card, 'Sign in'))
+    })
+    expect(await within(card).findByText('account.signIn failed')).toBeTruthy()
+    expect(button(card, 'Sign in').disabled).toBe(false)
+    await act(async () => {
+      fireEvent.click(button(card, 'Retry'))
+    })
+    expect(await within(card).findByLabelText('Sign-in code for This Mac')).toBeTruthy()
+    expect(within(card).queryByText('account.signIn failed')).toBeNull()
+    expect(sent(server, 'account.signIn')).toBe(2)
+  })
+
+  it('shows the URL and code for a device-code sign-in', async () => {
+    const server = await startServer()
+    server.setAccount(claude('pro', 'Claude Pro', 'signed-out'))
+    server.signInUserCode = 'WXYZ-2345'
+    const { view, openUrl } = await settings(server)
+    const card = await cardOf(view, 'Claude Pro')
+
+    await act(async () => {
+      fireEvent.click(button(card, 'Sign in'))
+    })
+    const code = await within(card).findByLabelText('Code for This Mac')
+    expect(code.textContent).toBe('WXYZ-2345')
+    expect(within(card).getByText(/Waiting for the browser…/)).toBeTruthy()
+    expect(within(card).getByRole('link', { name: 'Open sign-in page' }).getAttribute('href')).toBe(
+      'https://claude.ai/oauth/authorize?code=true&client_id=fake&state=pro',
+    )
+    expect(within(card).queryByLabelText('Sign-in code for This Mac')).toBeNull()
+    expect(openUrl).toHaveBeenCalledTimes(1)
+  })
+
+  it('reads Couldn’t check after 15 s of a hanging test, frees the buttons, and retries', async () => {
+    const server = await startServer()
+    server.setAccount(testApiAccount('backup', 'Backup key', 'unknown'))
+    server.hold('account.test')
+    const { view } = await settings(server)
+    const card = await cardOf(view, 'Backup key')
+    const advance = fakeClock()
+
+    await act(async () => {
+      fireEvent.click(button(card, 'Test'))
+    })
+    await settle(() => expect(sent(server, 'account.test')).toBe(1))
+    expect(button(card, 'Test').disabled).toBe(true)
+    expect(button(card, 'Remove').disabled).toBe(true)
+    await advance(14_900)
+    expect(button(card, 'Test').disabled).toBe(true)
+    await advance(100)
+
+    const notice = "Couldn't check. The Maru Server did not answer in 15 seconds."
+    await settle(() => expect(within(card).getByText(notice)).toBeTruthy())
+    expect(within(card).getAllByText(notice)).toHaveLength(1)
+    expect(button(card, 'Test').disabled).toBe(false)
+    expect(button(card, 'Remove').disabled).toBe(false)
+    expect(button(card, 'Retry').disabled).toBe(false)
+
+    server.release('account.test')
+    await act(async () => {
+      fireEvent.click(button(card, 'Retry'))
+    })
+    await settle(() => expect(within(card).getByText('Account is ready.')).toBeTruthy())
+    expect(within(card).queryByText(notice)).toBeNull()
+  })
+
+  it('frees Check again when the check hangs during a Claude sign-in', async () => {
+    const server = await startServer()
+    server.setAccount(claude('pro', 'Claude Pro', 'signed-out'))
+    const { view } = await settings(server)
+    const card = await cardOf(view, 'Claude Pro')
+    await act(async () => {
+      fireEvent.click(button(card, 'Sign in'))
+    })
+    await within(card).findByLabelText('Sign-in code for This Mac')
+    server.hold('account.test')
+    const advance = fakeClock()
+
+    await act(async () => {
+      fireEvent.click(button(card, 'Check again'))
+    })
+    await settle(() => expect(button(card, 'Check again').disabled).toBe(true))
+    await advance(15_000)
+    await settle(() =>
+      expect(
+        within(card).getByText("Couldn't check. The Maru Server did not answer in 15 seconds."),
+      ).toBeTruthy(),
+    )
+    expect(button(card, 'Check again').disabled).toBe(false)
+    expect(button(card, 'Submit code')).toBeTruthy()
+    expect(button(card, 'Cancel').disabled).toBe(false)
+  })
+})

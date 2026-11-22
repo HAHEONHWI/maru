@@ -3,6 +3,7 @@ import {
   type ConnectedServerSummary,
   type ServerAccountEntry,
   type SignInNotice,
+  type SignInPhase,
   type SignInProgress,
   type SubscriptionActionInput,
   type SubscriptionActionResult,
@@ -109,7 +110,29 @@ function initialEntries(): ServerAccountEntry[] {
   ]
 }
 
-export function createFakeSubscriptions(options: { empty?: boolean } = {}): SubscriptionsApi {
+export type FakeSignIn = 'code' | 'preparing' | 'device-code' | 'check-timeout'
+
+export function fakeSignInOf(value: string | null): FakeSignIn {
+  return value === 'preparing' || value === 'device-code' || value === 'check-timeout'
+    ? value
+    : 'code'
+}
+
+function fakeSignInPhase(signIn: FakeSignIn): SignInPhase {
+  if (signIn === 'preparing') return { phase: 'preparing' }
+  if (signIn === 'device-code') {
+    return { phase: 'waiting-for-browser', url: 'https://example.com/device', code: 'WXYZ-2345' }
+  }
+  return {
+    phase: 'waiting-for-code',
+    url: 'https://claude.ai/oauth/authorize?code=true&client_id=synthetic',
+  }
+}
+
+export function createFakeSubscriptions(
+  options: { empty?: boolean; signIn?: FakeSignIn } = {},
+): SubscriptionsApi {
+  const fakeSignIn = options.signIn ?? 'code'
   let entries: ServerAccountEntry[] = options.empty ? [] : initialEntries()
   const listeners = new Set<(snapshot: SubscriptionsSnapshot) => void>()
   const waiting = new Map<string, (result: SubscriptionActionResult) => void>()
@@ -168,7 +191,8 @@ export function createFakeSubscriptions(options: { empty?: boolean } = {}): Subs
         codes.set(keyOf({ serverId, accountId }), {
           serverId,
           accountId,
-          code: { url: 'https://claude.ai/oauth/authorize?code=true&client_id=synthetic' },
+          phase: fakeSignInPhase(fakeSignIn),
+          startedAt: Date.now() - 12_000,
         })
         notices.delete(keyOf({ serverId, accountId }))
         emit()
@@ -229,6 +253,18 @@ export function createFakeSubscriptions(options: { empty?: boolean } = {}): Subs
       if (index < 0) return { ok: false, error: 'Account not found.' }
       const target = entries[index]
       if (!target) return { ok: false, error: 'Account not found.' }
+      if (fakeSignIn === 'check-timeout') {
+        const text = "Couldn't check. The Maru Server did not answer in 15 seconds."
+        notices.set(keyOf({ serverId, accountId }), {
+          serverId,
+          accountId,
+          tone: 'error',
+          text,
+          retry: 'test',
+        })
+        emit()
+        return { ok: false, error: text, onRow: true }
+      }
       const account =
         target.account.kind === 'api-key'
           ? { ...target.account, status: 'ok' as const, error: null }
